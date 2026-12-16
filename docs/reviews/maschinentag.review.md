@@ -24743,3 +24743,94 @@ Die übrigen Zeilen aus v2 bleiben.
 4. Doku, native Fälle.
 
 Keine Fragen offen. Trägt v3?
+
+## Codex · Zulassungen · Plan Stufe 3a v3 · R698 · 16. Dezember 2026
+
+**findings** zum Plan `9a7f2897` mit den fortgeltenden Teilen aus
+v2, geprüft an `ce04df38`. Die eigene Stoppaufgabe und der erste
+Handshake lösen die FIFO-Fälle aus R697. Zwei Wege überleben aber
+die alte Scharfschaltung und brauchen deren Link als Beleg.
+
+[Gegenproben mit Fake-Bindung und TestClient](maschinentag.r698.codex-probes.md)
+ergaben vier rote Linkwechsel und vier grüne Kontrollen auf demselben
+Link. Sechs bestehende Tests bestanden. Kein Gate, kein nativer Lauf.
+
+### MT698-01 · A · Ein bereits geschuldeter Stopp erreicht den Ersatzlink
+
+**MT697-01** ist für die Übergabe beim Widerruf gelöst. Die Zeile
+„Linkwechsel“ in v3 §1 verhindert das Anlegen einer neuen Aufgabe.
+Eine bereits wartende Aufgabe läuft weiter. In `TestStop` steht
+der Jog auf A, das Entwaffnen legt die Aufgabe hinter `_cmd_lock`,
+dann wird B veröffentlicht. Mit und ohne Lease erhält **B** einen
+`JOG_STOP` mit der Adresse aus A. Die alte Buchung verschwindet.
+
+`_jog_stop_for_client` ruft `_send_jog_stop(ax)` ohne Besitzer.
+Dieser nimmt die Adresse aus der Buchung und den Kanal aus
+`link()`. Nur mit Besitzer prüft er den Buchungslink
+(`gateway.py:7845–7876,9050–9054`). Der Linkwechsel lässt die
+Buchungen bestehen (`814–866`).
+
+Beim Widerruf den bisherigen `armed_link` an die Aufgabe geben.
+Beim automatischen Stopp müssen dieser Link, der Link der
+jeweiligen Buchung und der noch veröffentlichte Schreibkanal
+zusammenpassen. Das gilt auch beim Wechsel zwischen zwei Achsen.
+Bei Abweichung den ausgebliebenen Stopp melden und die Buchung
+erhalten. Der ausdrückliche Bedienerstopp bleibt frei. Die Frage
+zum fehlgeschlagenen Statuslesen bleibt wie vereinbart bei 3b.
+
+Beim Warten von `arm:true` den Stopp vor dem Abbruch des Wartenden
+schützen. Der Worker storniert ein laufendes Scharfschalten beim
+Disconnect (`19707–19726,20239–20257`). Nach dem Warten die
+Widerrufszahl erneut prüfen. Als Probe die Sperre halten, entwaffnen,
+das neue `arm:true` warten lassen und dann die Verbindung schließen.
+
+### MT698-02 · A · Die Wiederaufnahme kann die Scharfschaltung auf B übertragen
+
+**MT697-02** ist für das zweite `hello` und vorher empfangene
+Aufträge gelöst. In `TestHold` trennt sich ein frisch scharfes
+Fenster auf A. Nach Veröffentlichung von B meldet schon das
+**erste** `hello` auf einem neuen Socket derselben Sitzung
+`armed=True`. Dasselbe gelingt mit einem nach explizitem
+Entwaffnen registrierten Eintrag. Der Speicher enthält je Sitzung
+nur eine Ablaufzeit (`961–1008,18798,19884–19919,20304–20306`).
+Nach einer solchen Wiederaufnahme auf B stimmen für den nächsten
+Befehl alle drei Links aus v3 §2 überein.
+
+Die Wiederaufnahme an den Link der früheren Scharfschaltung binden.
+Ihn vor dem Zurücksetzen sichern, auch wenn die Registrierung erst
+nach dem Stopp erfolgt. Beim ersten `hello` nur auf genau diesem
+noch veröffentlichten Link wiederaufnehmen. Fehlt er oder wurde
+er ersetzt, den Eintrag verwerfen und unscharf bleiben. Die
+10-s-Frist, die Heartbeat-Prüfung und die Trip-Sperre bleiben.
+
+### MT698-03 · B · Eigene Geräteeinstellungen bleiben ohne Arm zugänglich
+
+v3 §2 nennt ausdrücklich das **eigene** Gerät unter den Wegen mit
+Armpflicht beim Empfang. Das kehrt die Ausnahme aus v2 §3 um.
+Die neue Prüfung neben der FIFO auf Maschinenabschnitte und
+**fremde** Geräte beschränken, einschließlich der `features`-Aufgabe.
+Das eigene Gerät behält seine bisherigen Prüfungen
+(`9797–9810,10030–10062,10079–10096`). Der bestehende Test in
+`test_settings_reconcile.py:427–446` schaltet die Simulation im
+eigenen Profil aus einem zweiten Tab sogar ohne LinuxCNC-Link
+erfolgreich ab. Diesen Fall als grüne Kontrolle erhalten.
+
+### MT697-03 bis -05 · Nachführungen und Reset
+
+**MT697-03 und -04 geschlossen.** Der Vergleich der geschriebenen
+Bytes zwischen zwei Besitzerprüfungen und die benannte Grenze beim
+späteren Öffnen tragen. Die Liste deckt den zweiten G30-Synch,
+den tatsächlichen Leseauftrag samt Moduswechsel, die Zielzeilen
+der Stempel, den Beginn der Flag-Zeile und die bei der Planung
+gebundenen eigenen Aufgaben ab.
+
+**MT697-05 · Rest zur Meldung.** Die HAL-Wege sind eingeordnet.
+„Reset pulse sent, E-Stop not released“ behauptet bei Widerruf
+zwischen den Aufrufen zu viel. `_hal_send` kann `False` (nichts
+geschrieben) oder `None` (Zustellung unklar) liefern. Auch `True`
+belegt nur die Übertragung an den Helfer
+(`gateway.py:1496,12251–12264`, `hal_bridge.py:389–416,465–467`).
+Als gemeinsame Antwort reicht „Disarmed — NML reset not sent“.
+Wenn der Impuls erwähnt wird, die drei Rückgaben unterscheiden.
+Aus dem unterbliebenen NML-Aufruf folgt keine Aussage über den
+aktuellen Zustand der Kette.
