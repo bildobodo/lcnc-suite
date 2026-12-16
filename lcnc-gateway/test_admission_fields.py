@@ -817,6 +817,39 @@ class TestServerSideEnd(unittest.TestCase):
             self.assertEqual([f["reason"] for f in h.tags("ws.disconnect")], [f"ended: {whys[0]}"])
             self.assertEqual(h.tags("ws.shutdown_goodbye_sent") + h.tags("ws.shutdown_goodbye_failed"), [])
 
+    def test_a_silent_client_whose_close_hangs_still_ends(self):
+        """The eviction's close is bounded like every other end (second review,
+        note 3): its reader ends, the client leaves — no client stays behind
+        without a status loop, its commands dropped unanswered."""
+        closes, gone = [], threading.Event()
+
+        async def close(_ws, code=1000, reason=None):
+            closes.append((code, reason))
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                gone.set()
+                raise
+        with ws_worker._Harness() as h, ws_worker.TestClient(gateway.app) as client:
+            with client.websocket_connect("/ws"), mock.patch.object(gateway.WebSocket, "close", close):
+                self.assertTrue(ws_worker._until(lambda: len(gateway._clients) == 1))
+                gateway._HB_STALL_SEC = 0.05   # the harness restores it
+                self.assertTrue(gone.wait(4), "the close has no bound")
+                self.assertTrue(h.wait_tag("ws.disconnect", 5.0))
+            self.assertEqual(closes, [(1000, "Heartbeat timeout")])
+            self.assertEqual([f["reason"] for f in h.tags("ws.disconnect")], ["ended: heartbeat timeout"])
+            self.assertTrue(ws_worker._until(lambda: not gateway._clients))
+
+    def test_an_end_signs_no_stop_and_no_disarm(self):
+        for msg, signed in (({"cmd": "mdi", "text": "x"}, True), ({"cmd": "arm", "armed": True}, True),
+                            ({"cmd": "arm", "armed": False}, False), ({"cmd": "jog_stop", "axis": 0}, False),
+                            ({"cmd": "cycle_pause"}, False), ({"cmd": "spindle_stop"}, False)):
+            with self.subTest(msg=msg):
+                c = gateway.ClientState(ip="t", ws=None)
+                c.cmd_abort_sign, c.cmd_inflight_msg = threading.Event(), msg
+                self.assertTrue(gateway._connection_ends(c, "disconnect"))
+                self.assertEqual(c.cmd_abort_sign.is_set(), signed)
+
     def test_the_lifespans_end_ends_every_connection_first(self):
         # before the goodbye broadcast is awaited
         seen = []
