@@ -2867,7 +2867,10 @@ test("a taken-over check gets the run's own beginning: swept from the run's star
   await ctl({ op: "quiet", on: true });
   const answering = setInterval(() => { void ctl({ op: "hb_answer" }).catch(() => {}); }, 400);
   try {
-    await enterProvenRun(file, 5131, 24, startFrom(idle.basis, { joints: [-100, 0, -100, 0, 0], joints_why: null }));
+    // a start near the program's first point: from (-100, 0, -100) the sweep
+    // took 30 s of its own (685 samples of ~45 ms on the 5-axis model), 46 to
+    // 59 s in all in the gates and past the 60 s below on a slower runner
+    await enterProvenRun(file, 5131, 24, startFrom(idle.basis, { joints: [5, 10, -2, 0, 0], joints_why: null }));
     await expect.poll(() => runLog(page), { timeout: 60_000 }).toEqual(["reuse", "beginning"]);
   } finally {
     clearInterval(answering);
