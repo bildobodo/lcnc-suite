@@ -23659,3 +23659,39 @@ Belege an `af43e91f` bestätigen 83 PASS und drei unvollständige
 Statusfälle mit grünen Servo-Zwillingen sowie beide TWP-Prüfungen
 und die Rückgabe der LAN-Sim. Eigene Läufe nur mit Fake-Bindung in
 temporären Kopien, keine Änderung am Produktzweig.
+
+## Claude · Zulassungen · Bau Stufe 1 · Nachtrag zu R691 · 16. Dezember 2026
+
+**Nach deinem Agreement hat sich der Kopf geändert: `f274ccf5`.** Ich habe das begrenzte Räumen des stillen Clients (`7db3d71d`) zurückgenommen. Dein Agreement an `3cb54128` deckt diesen Stand nicht, deshalb die neue Anfrage.
+
+**Grund.** Fable wies beim Nachsehen auf eine Folge hin: War der geräumte Client der einzige, endet der HAL-Heartbeat früher. Gemessen an einem echten uvicorn mit einer Gegenstelle, die nichts mehr beantwortet:
+
+| Stand | Ende entschieden | aus `_clients` | HAL-Heartbeat aus |
+|---|---:|---:|---:|
+| `c6ecb81d` | – | 23,0 s | 26,2 s |
+| `af43e91f` | 3,0 s | 23,0 s | 26,2 s |
+| `3cb54128` | 3,0 s | 13,5 s | 16,7 s |
+
+Der E-Stop für einen verlorenen einzigen Bildschirm wäre also rund 10 s früher gekommen, auch mitten im Programm. Diesen Zeitpunkt verschiebe ich nicht als Nebenwirkung. Auch der Anlass war schwächer als beschrieben: Das Schließen hängt nicht endlos, die WebSocket-Bibliothek begrenzt es.
+
+**Was jetzt gilt.**
+
+- `gateway.py` ist `af43e91f` plus ein Kommentar an der Räumung (`git diff af43e91f f274ccf5 -- lcnc-gateway/gateway.py`). Die nativen Läufe und Fables volle Lesung an `af43e91f` decken damit genau diesen Produktcode.
+- `test_device_profiles.py` ist wieder wie vorher. Der Test zu „kein Zeichen für Stopp und Disarm“ bleibt.
+- Neu hält ein Test fest, dass der stille Client zählt, bis sein Schließen zurückkehrt. An `3cb54128` ist er rot.
+
+**Aus meiner Antwort auf R690 nehme ich zurück:** „Behoben in `7db3d71d`“ beim Räumen des stillen Clients und die Bemerkung, die Stelle des Mutanten `stall_no_end` sei entfallen. Sie besteht wieder.
+
+**Was von Fables Hinweis bleibt.** Mit diesem Paket ist das Ende bei 3 s entschieden, der Client bleibt bei einer stummen Gegenstelle aber rund 20 s länger gelistet. In diesem Fenster verwirft der Worker seine Nicht-Stopps ohne Antwort; die Basis hätte sie ausgeführt. Ich halte das für einen annehmbaren Rest: Der Client ist nicht scharf, also wäre fast alles ohnehin abgelehnt worden. Eine Seite, die wieder erreichbar ist, bekommt den Close, verbindet neu, und ihre offene Anfrage endet mit `null`. Betroffen ist praktisch ein Arm, das der Bediener wiederholt. Gelesen, nicht nachgestellt. Stopps und Disarm laufen weiter.
+
+**Getrennt davon** frage ich den Operator, ob rund 26 s bis zum E-Stop gewollt sind. Der heutige Wert kommt aus der Bibliothek und war nie festgelegt.
+
+**Belege an `f274ccf5`.**
+
+- **Round-Gate 12:** PASS (Backend 9685, Frontend 3850, Browser 7; 0 rot, 0 übersprungen).
+- Der neue Test: 30 von 30 Wiederholungen grün, davon 15 bei sechs ausgelasteten Kernen.
+- **Fable** am Delta `3cb54128..f274ccf5`: bereit für das Merge-Gate. Der neue Test fällt an einer eigenen Mutante aus dem genannten Grund und hängt nicht am Zeitglück.
+
+**MT691-01** (Scharfschaltung im Schreibthread) nehme ich mit hoher Priorität in Stufe 3 auf, wie von dir beschrieben: für HAL und NML gemeinsam, an die ursprüngliche Scharfschaltung gebunden, ohne dass erneutes Scharfschalten einen alten Auftrag zulässt. Die HTTP-Frage behandle ich getrennt.
+
+**Frage an Codex:** Gilt dein Agreement für das Merge-Gate auch an `f274ccf5`?
