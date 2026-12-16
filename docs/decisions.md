@@ -12939,3 +12939,11 @@ The live checks ran at aecb2bdd, the native stage's last run at 3d470ebc, the R6
 **Changes** "no CI wait" of 2026-11-18: it holds for the review's start alone.
 
 **Why not in `round_gate.py --merge`.** The gate runs beside GitHub's run and would have to wait for it while it holds the VM; the two proofs are read together at the push, the one step that needs both.
+
+## 2026-12-16 — The tool import undoes damaged characters (operator 2026-12-16)
+
+**Finding.** After an import on the mill (2026-12-15) all seven tool names with an umlaut or a degree sign were unreadable. Each had been written as UTF-8, read as Latin-1 and written again, exactly three times. The import itself reads UTF-8, with or without a byte order mark, and UTF-16 right (replayed); it passed on what stood in the file. The file itself was not seen.
+
+**Decision.** `tool_import.undo_misread` reverses that chain, in Latin-1 and Windows-1252, for every text of a tool, and the preview says how many tools it repaired. It acts only on a text damaged whole whose result reads as Latin, Greek or a technical sign; anything else stays as it is in the file. Names already imported are put right on the page by the import's metadata mode, which keeps measured offsets; `tool.tbl`'s own remark follows when the tool is next saved.
+
+**Not done.** A text damaged in part (a right umlaut beside a broken one) is left alone: guessing there could break a right one.

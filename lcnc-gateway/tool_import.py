@@ -65,7 +65,64 @@ def initial_z_offset(tool):
     return tool.get('body_length') or tool.get('oal') or 0.0
 
 
+def _as_read_wrong(ch):
+    """The byte a wrong reader made `ch` of: Latin-1 and Windows-1252 in one,
+    as the programs that do it (a byte cp1252 leaves open stays itself)."""
+    n = ord(ch)
+    return n.to_bytes(1, 'big') if n < 256 else ch.encode('cp1252')
+
+
+def _readable(text):
+    """Letters and signs a tool is described with: Latin, Greek, punctuation
+    and technical signs (and cp1252's two accents: a text still damaged once
+    more). Two real signs side by side that happen to make ONE of another
+    script ("ß°") are no damage."""
+    return all(ord(c) <= 0x24F or c in '\u02c6\u02dc' or 0x370 <= ord(c) <= 0x3FF or 0x2000 <= ord(c) <= 0x2BFF
+               for c in text)
+
+
+def undo_misread(text):
+    """A text whose UTF-8 was read as Latin-1 / Windows-1252 and stored that
+    way, once or several times ("FrÃ¤ser"), as it was — or the text as it is.
+    Only a text that is damaged WHOLE is undone: every non-ASCII sign in it
+    must be part of a valid UTF-8 sequence, which real words never are."""
+    while not text.isascii():
+        try:
+            before = b''.join(map(_as_read_wrong, text)).decode('utf-8')
+        except UnicodeError:
+            return text
+        if not _readable(before):
+            return text
+        text = before
+    return text
+
+
+def _repair(value):
+    """`value` with every text in it undone (undo_misread), keys untouched."""
+    if isinstance(value, str):
+        return undo_misread(value)
+    if isinstance(value, dict):
+        return {k: _repair(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_repair(v) for v in value]
+    return value
+
+
 def decode_tool_blob(raw, unit):
+    """The file's tools → (parsed, skipped). A tool whose texts were damaged on
+    their way into the file carries them repaired and says so (`text_repaired`:
+    the preview names it; no field of the library). Seen 2026-12-15: every
+    umlaut and degree sign of a Fusion export read wrong three times over."""
+    both = _decode_tool_blob(raw, unit)
+    for tools in both:
+        for i, tool in enumerate(tools):
+            fixed = {k: _repair(v) for k, v in tool.items()}
+            if fixed != tool:
+                tools[i] = {**fixed, 'text_repaired': True}
+    return both
+
+
+def _decode_tool_blob(raw, unit):
     if raw.startswith(b'PK'):
         return decode_freecad_blob(raw, unit)
     data = _json(raw)

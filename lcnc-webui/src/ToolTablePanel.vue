@@ -580,11 +580,13 @@ interface ImportTool {
   oal: number | null;
   exists: boolean;
   fusion_type: string;
+  text_repaired?: boolean;                // its texts were damaged in the file (tool_import.undo_misread)
   [key: string]: any;
 }
 
 const importPreview = ref<ImportTool[] | null>(null);
 const importPreviewByNumber = computed(() => new Map(importPreview.value?.map(t => [t.T, t])));
+const importRepaired = computed(() => importPreview.value?.filter(t => t.text_repaired).length ?? 0);
 const importSkipped = ref<ImportTool[]>([]);
 const importExistingCount = ref(0);
 const importSummary = ref(summarizeToolImport([]));
@@ -1116,6 +1118,9 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
                 Will replace {{ importExistingCount }} existing tools.
               </template>
               {{ importSummary.replacementNotice }}
+            </div>
+            <div v-if="importRepaired" class="importStats">
+              {{ importRepaired }} {{ importRepaired === 1 ? 'tool had' : 'tools had' }} damaged characters in the file (ä, °) — repaired here.
             </div>
             <div v-if="importMode === 'metadata' && importRefreshError" class="statusNote error" role="alert">{{ importRefreshError }}</div>
             <div v-if="importError" class="statusNote error" role="alert">{{ importError }}</div>
