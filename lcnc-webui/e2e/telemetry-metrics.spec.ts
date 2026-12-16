@@ -55,10 +55,17 @@ async function open(page: Page) {
   await ctl({ op: "quiet", on: true });
 }
 
-const block = (page: Page, ms: number) => page.evaluate((ms) => {
-  const t = performance.now();
-  while (performance.now() - t < ms) { /* the main thread blocked */ }
-}, ms);
+/** The main thread blocked by a task of the page's OWN (a timer): the
+ *  browser's long-task list does not hold every block run inside
+ *  `page.evaluate` itself — CI 2026-12-16: the timer gap counted 291 ms, the
+ *  longest task listed was the page's load with 242 ms. */
+const block = (page: Page, ms: number) => page.evaluate((ms) => new Promise<void>((done) => {
+  setTimeout(() => {
+    const t = performance.now();
+    while (performance.now() - t < ms) { /* the main thread blocked */ }
+    done();
+  }, 0);
+}), ms);
 
 test("a block on the page reaches the trace as a stall row — whatever the viewer did", async ({ page }) => {
   const { events } = await capture(page);
