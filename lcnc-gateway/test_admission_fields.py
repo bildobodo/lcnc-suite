@@ -296,6 +296,14 @@ class TestGoToZero(_Base):
         self.assertEqual(r, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
         self.assertEqual(self._mdi_lines(), [])
 
+    def test_the_same_fixture_with_another_stamp(self):
+        # the index stands, the plan does not: a touch-off at 30 deg since
+        self._change_at_read(2, lambda: gateway._prov_cache.__setitem__(
+            1, {"kins": 0.0, "a": 30.0, "x": 0.0, "y": 0.0, "z": 0.0}))
+        r = self._zero()
+        self.assertEqual(r, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
+        self.assertEqual(self._mdi_lines(), [])
+
     def _fixture_changes_at(self, read, mode):
         """Fixed XYZ, no stamps: G54 and G55 plan the SAME line, for another
         X0 Y0 (MT-I141)."""
