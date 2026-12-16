@@ -179,6 +179,22 @@ class TestPollStatus(unittest.TestCase):
         self.assertEqual(_runtime(stat=stat).poll_status().joint_limits, [[-1.0, 1.0], None, None])
         self.assertIsNone(_runtime(stat=self._stat()).poll_status().joint_limits)
 
+    def test_a_status_asked_for_before_a_loads_open_proves_nothing_of_it(self):
+        """R701 MT-I150: the load begins in its write's thread while this
+        thread reads the status. What that status names was open before."""
+        stat = self._stat(file=None)
+        rt = _runtime(stat=stat)
+        rt.poll_status()
+
+        def the_load_begins():
+            stat.file = "/b.ngc"
+            rt.program.request_load("/b.ngc", status_runtime.time.monotonic(), before=None, gen=7)
+        with mock.patch.object(stat, "poll", the_load_begins):
+            self.assertIsNone(rt.poll_status().active_file)
+        self.assertTrue(rt.program.change_pending)
+        self.assertEqual(rt.poll_status().active_file, "/b.ngc", "the next one is asked for after it")
+        self.assertEqual((rt.program.loaded_gen, rt.program.change_pending), (7, False))
+
     def test_kins_type_rides_reader_snapshot_absent_is_none(self):
         # Live switchkins pin: raw float from the reader snapshot when the
         # gateway configured it (switchable kins), honest None otherwise —
