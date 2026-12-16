@@ -12919,3 +12919,13 @@ The live checks ran at aecb2bdd, the native stage's last run at 3d470ebc, the R6
 **What changes for the operator.** In ordinary work nothing. Whoever disarms, reloads the page or loses the connection during the tool measurement before "Run from line" starts it again: the measurement ends, the program does not start. A disarm during a tool change or a plane capture can leave the sequence half done; the answer says which half ("T5 sent, length offset not set — disarmed"). A program that runs goes on.
 
 **Evidence:** `test_write_right.py`, the adapted backend tests, the mutants and the native cases named in the review record.
+
+## 2026-12-16 — A merge into development needs a green GitHub run too (operator 2026-12-16)
+
+**Decision.** `scripts/merge_development.py` is the way into development. It pushes only when the merge gate's record is a PASS for exactly this commit on the branch's tip and the newest GitHub run for exactly this commit is green. The candidate goes to `harden/<name>` first, which starts that run beside the review.
+
+**Why.** GitHub's run came after the push and was nobody's condition. From 2026-11-26 (dbd14cab) to 2026-12-16 (f274ccf5) all 31 pushes of development were red, main's 5699b9dd among them, unread. Backend, all 31: the logs read (first, main's, last) name missing Python modules alone (`gcode`, `rs274`, `uvicorn`), no failed assertion. Browser, 18 of the 31, one or two tests of 1180–1362 each: `telemetry-metrics` "a block on the page" 9 times, `collisions.viewer` "a taken-over check" 9 times, the pulse's poles twice, one camera test twice, one layout test once; a red one there also kept the 11 tests of the serial tail from running. The first three are explained as the tests' own (two fixed by ce04df38, the third in this package); the camera test (last 2026-12-06) and the layout test (2026-12-05) are not examined. ce04df38 is the first green one.
+
+**Changes** "no CI wait" of 2026-11-18: it holds for the review's start alone.
+
+**Why not in `round_gate.py --merge`.** The gate runs beside GitHub's run and would have to wait for it while it holds the VM; the two proofs are read together at the push, the one step that needs both.

@@ -149,6 +149,7 @@ def offline_commands(component, out=None, run_id=None):
         # and never discovers scripts/ — the CSS linter's own pins ride here.
         commands.append(("audit-css", [python(), "-m", "pytest", str(ROOT / "scripts/test_audit_scoped_css.py")], ROOT))
         commands.append(("review-handshake", [python(), "-m", "pytest", str(ROOT / "scripts/test_review_handshake.py")], ROOT))
+        commands.append(("merge-development", [python(), "-m", "pytest", str(ROOT / "scripts/test_merge_development.py")], ROOT))
         commands.append(("readback-target", [python(), "-m", "pytest", str(ROOT / "scripts/test_toolsetter_readback_check.py")], ROOT))
         commands.append(("parity-compare", [python(), "-m", "pytest", str(ROOT / "scripts/test_parity_compare.py")], ROOT))
         commands.append(("test-select", [python(), "-m", "pytest", str(ROOT / "scripts/test_select/test_selector.py")], ROOT))

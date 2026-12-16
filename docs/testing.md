@@ -160,6 +160,16 @@ reused. Live checks (`live-twp`, `twp_buttons_check.py`, the macro and
 toolsetter read-backs, `perf_matrix.py`, the probe live check) stay owed before
 main and stand as `pending` in the record.
 
+**The merge itself** (operator 2026-12-16): `scripts/merge_development.py
+<full commit> --gate <the merge gate's record>` says what holds, `--push` does
+the fast-forward — only with the gate's PASS for exactly this commit on
+exactly the tip of origin/development AND a green GitHub run for exactly this
+commit, the newest one deciding. GitHub runs on a push to `harden/**`: push
+the candidate there while the review runs (about 2 h). The gate on the VM does
+not stand in for it: the runner has no LinuxCNC, other packages and fewer
+cores, and 31 pushes in a row were red there unread (2026-11-26 to 12-16). The
+agreement of the two reviews is not read by the script.
+
 **The install probe** (package I, operator 2026-11-07, Codex R329) is part of
 every merge gate (`round_gate.py --merge`, check `install-probe`): a fresh
 clone of HEAD in its own run folder, `install.sh --yes --no-root` with a NEW
