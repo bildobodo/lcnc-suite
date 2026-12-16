@@ -188,20 +188,23 @@ class _Base(unittest.TestCase):
         return self.run_async(gateway.handle_command(msg, True, key or self.key))
 
     def start(self, vars_=None, routine=ROUTINE):
-        return self.send({"cmd": "probe_run", "routine": routine, "vars": vars_ or CAL})
+        """A run, from an interpreter at rest. It reads from the call's write
+        on: a cycle of the poller between that write and the start's return
+        found it at rest and ended the run — "did not start" (on a busy
+        machine: GitHub, 2026-12-16)."""
+        self.stat.interp_state = linuxcnc.INTERP_IDLE
+
+        def reads(text):
+            if text.startswith("O<"):
+                self.stat.interp_state = linuxcnc.INTERP_READING
+        with unittest.mock.patch.object(self.cmd, "on_mdi", self.cmd.on_mdi or reads):
+            return self.send({"cmd": "probe_run", "routine": routine, "vars": vars_ or CAL})
 
     def result(self, run, value=0.0712, axis=0):
         return (13, f" LCNC_CAL_CANDIDATE run={run}.000000 value={value:.6f} axis={axis}.000000")
 
     def offered(self, value=0.0712):
-        # the interpreter reads from the call's write on: no cycle of the
-        # poller finds it at rest before the start returned ("did not start")
-        def reads(text):
-            if text.startswith("O<"):
-                self.stat.interp_state = linuxcnc.INTERP_READING
-        self.cmd.on_mdi = reads
         r = self.start()
-        self.cmd.on_mdi = None
         self.assertTrue(r["ok"], r)
         self.cycle(interp_state=linuxcnc.INTERP_READING, state=linuxcnc.RCS_EXEC, exec_state=3)
         self.cycle(self.result(r["run"], value))
