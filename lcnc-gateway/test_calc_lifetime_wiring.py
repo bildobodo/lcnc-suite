@@ -123,7 +123,14 @@ class TestTheBeginIsAtEveryWriter(unittest.TestCase):
         # central Abort: the supersede is the stop arrival's, for EVERY
         # connection's queue (_stop_arrival); a stop handed to a closed
         # connection's orphan task ends its hold when it ran
-        for site in ('_release_action(act, "superseded")', '_release_action(_da, "dropped")',
+        # an ended connection's queue drops through ONE helper: the worker's
+        # (the end decided, its close awaited) and the cleanup's drain
+        # (R688 MT-I142; the behaviour: test_admission_fields TestServerSideEnd)
+        (_n, drop), = [(n, s) for n, s in functions() if n.name == "_drop_at_end"]
+        self.assertIn('_release_action(act, "dropped")', drop)
+        for site in ("_drop_at_end(client_id, [(_wmsg, _wact)])",
+                     "_dropped = _drop_at_end(client_id, [it for it in _queued if not _kept_at_disconnect(it[0])])",
+                     '_release_action(act, "superseded")', '_release_action(act, "dropped")',
                      "inflight.add_done_callback(lambda _t, _a=_wact: _release_action(_a, _handler_end(_t)))",
                      '_release_action(act, _handler_end(t) if t.done() else "dropped")'):
             self.assertEqual(SRC.count(site), 1, site)

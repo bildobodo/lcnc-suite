@@ -674,8 +674,8 @@ class TestServerSideEnd(unittest.TestCase):
         thread is released only inside that close. Returns (what reached HAL,
         the commands begun, the traces)."""
         entered, release, ended, waited = (threading.Event() for _ in range(4))
-        sent, begun, at = [], [], []
-        call, close = gateway._admitted_hal_call, gateway.WebSocket.close
+        sent, begun, at, holds = [], [], [], []
+        call, close, hold = gateway._admitted_hal_call, gateway.WebSocket.close, gateway._actions.hold
 
         def held():
             entered.set()
@@ -713,6 +713,8 @@ class TestServerSideEnd(unittest.TestCase):
             client.portal.call(go)
         with ws_worker._Harness() as h, mock.patch.object(gateway.WebSocket, "close", at_close), \
                 mock.patch.object(gateway, "_admitted_hal_call", call_to_end), \
+                mock.patch.object(gateway._actions, "hold",
+                                  lambda *a, **kw: (holds.append(hold(*a, **kw)), holds[-1])[1]), \
                 mock.patch.object(gateway, "_hal_write", lambda req: (sent.append(req["n"]), True)[1]):
             gateway.handle_command = handler
             with ws_worker.TestClient(gateway.app) as client:
@@ -731,6 +733,10 @@ class TestServerSideEnd(unittest.TestCase):
                 self.assertTrue(h.wait_tag("ws.disconnect", 5.0))
             self.assertEqual(at, [code])
             self.assertTrue(ended.is_set())
+            # a leaked hold stops every idle parse for good
+            self.assertGreaterEqual(len(holds), 1)
+            self.assertTrue(ws_worker._until(lambda: not any(a.held for a in holds)),
+                            [(a.what, a.held, a.handler) for a in holds])
             return sent, begun, h
 
     async def _cancel_endpoint(self, _client):
