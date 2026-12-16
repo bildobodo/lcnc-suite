@@ -14066,8 +14066,9 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                                            + ("; connection changed" if lost else "")),
                     "table": [row.copy() for row in _wcs_cache]}
         why = await _wcs_read_back("clear_wcs", written, owner)
+        only = f"Only {', '.join(_WCS_NAMES[q - 1] for q in written)} cleared — {cut}" if cut is not None else None
         if why:
-            return {"ok": False, "error": why, "table": [row.copy() for row in _wcs_cache]}
+            return {"ok": False, "error": f"{only}; {why}" if only else why, "table": [row.copy() for row in _wcs_cache]}
         lost = _wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
         if lost:
             return lost
@@ -14079,9 +14080,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         await _stamp_wcs_provenance(
             written, {p: [finite_float(_wcs_cache[p - 1].get(k, 0.0)) for k in ("x", "y", "z")] for p in written},
             wrote_all_xyz=True, owner=owner)
-        if cut is not None:            # disarmed between two rows: the rows before it are read and stamped
-            return {"ok": False, "error": f"Only {', '.join(_WCS_NAMES[q - 1] for q in written)} cleared — {cut}",
-                    "table": [row.copy() for row in _wcs_cache]}
+        if only:                       # disarmed between two rows: the rows before it are read and stamped
+            return {"ok": False, "error": only, "table": [row.copy() for row in _wcs_cache]}
         # the stamp catches its own errors: the Link is judged once more
         # before the answer, as _g30_synch_read does (R520)
         return _wcs_link_lost(owner) or {"ok": True, "table": [row.copy() for row in _wcs_cache]}
@@ -20164,7 +20164,13 @@ async def ws_endpoint(ws: WebSocket):
                             _trace.emit("session.resume_denied_not_first", level="warn",
                                         client_id=client_id, session_id=_sid)
                         else:
-                            _hold_state = _resume_holds.peek(_sid, time.monotonic(), _link_is_current)
+                            _hold_state: str = _resume_holds.peek(_sid, time.monotonic(), _link_is_current)
+                            if _hold_state == "granted" and client.ending is not None:
+                                # its end is decided, the close still under
+                                # way: nothing arms this connection any more
+                                # (as _arm_refusal); the entry stays for the
+                                # session's next one
+                                _hold_state = "connection_ending"
                             if _hold_state == "granted" and _unacked_trip is not None:
                                 # an unacked trip blocks a real resume, but it
                                 # does not poison the trace for a fresh tab with

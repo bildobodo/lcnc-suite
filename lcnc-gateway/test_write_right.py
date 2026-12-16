@@ -298,6 +298,21 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
         by_name = [(r, w) for r, w, n in self.src.refs if r in self.WRITERS and id(n) not in called]
         self.assertEqual(sorted(by_name), sorted(k for k in HAL_SITES if k[0] in self.BY_NAME))
 
+    def test_the_resets_pulse_leaves_in_the_step_its_right_was_asked_in(self):
+        """`require_armed`, then the latch pulse, nothing awaited between:
+        the pulse asks no second time (Fable's second look, F2)."""
+        tree = ast.parse((Path(__file__).parent / "gateway.py").read_text(encoding="utf-8"))
+        pulse = next(n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_hal_send"
+                     and n.args and "trip_reset" in ast.unparse(n.args[0]))
+        asked = max(n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call)
+                    and getattr(n.func, "id", "") == "require_armed" and n.lineno < pulse.lineno)
+        block = next(n.body for n in ast.walk(tree) if isinstance(n, ast.If) and n.lineno < asked < pulse.lineno
+                     and any(s.lineno == asked for s in n.body) and any(s.lineno <= pulse.lineno <= s.end_lineno for s in n.body))
+        between = [s for s in block if asked <= s.lineno <= pulse.lineno]
+        self.assertEqual([type(n).__name__ for s in between for n in ast.walk(s)
+                          if isinstance(n, (ast.Await, ast.AsyncFor, ast.AsyncWith))], [])
+        self.assertEqual(len(between), 2, "asked and sent, nothing else in this step")
+
     def test_halcmd_runs_in_the_sim_trip_alone(self):
         at = {w for _name, w, n in self.src.calls for a in n.args if isinstance(a, ast.List) and a.elts
               and isinstance(a.elts[0], ast.Constant) and a.elts[0].value == "halcmd"
@@ -463,6 +478,12 @@ class TestASequenceCutShort(_Right):
             self.assertFalse(r["ok"])
             self.assertEqual([x.split()[2] for x in self.lines()], ["P1", "P2"])
             self.assertEqual(seen, [("read", [1, 2], "FollowUp"), ("stamp", [1, 2], [1, 2])])
+            # its read-back failing too hides neither
+            self.cmd.calls.clear()
+            self.writer.armed, self.writer.armed_link = True, gateway.link()
+            with mock.patch.object(gateway, "_wcs_read_back", mock.AsyncMock(return_value="not read")):
+                r = self.act({"cmd": "clear_wcs", "target": "all"}, at=_line("G10 L2 P3"), in_the_thread=True)
+            self.assertEqual((r["ok"], r["error"]), (False, "Only G54, G55 cleared — disarmed; not read"))
             # nothing cleared: nothing owed
             seen.clear()
             self.cmd.calls.clear()
@@ -1355,6 +1376,27 @@ class TestAResume(_Wire):
         end = time.monotonic() + 3
         while gateway._clients and time.monotonic() < end:
             time.sleep(0.01)
+
+    def test_a_connection_whose_end_is_decided_is_armed_by_nothing(self):
+        """Fable's second look, F1: its close still under way, its first hello
+        arrives. The entry stays for the session's next connection."""
+        with self.http() as http:
+            with self.page(http):
+                pass
+            self.wait_gone()
+            self.assertEqual(self.left(), "granted")
+            with http.websocket_connect("/ws") as ws:
+                self.until(ws, lambda: len(gateway._clients) == 1)
+                c = next(iter(gateway._clients.values()))
+                http.portal.call(lambda: gateway._connection_ends(c, "heartbeat timeout"))
+                self.assertFalse(self.hello(ws)["armed"])
+                self.assertEqual((c.armed, c.armed_link), (False, None))
+                self.assertEqual(gateway._writer_refusal(c.conn_key), "Not armed — press Arm")
+                self.assertTrue(self.tags("session.resume_denied_connection_ending"))
+            self.wait_gone()
+            self.assertEqual(self.left(), "granted")
+            with http.websocket_connect("/ws") as ws:
+                self.assertTrue(self.hello(ws)["armed"])
 
     def test_while_its_stop_is_owed_nothing_is_taken_up(self):
         """R699 TestResume: an older entry of the session never stands in."""

@@ -46,7 +46,7 @@ class Repo:
 
     def gate(self, **change):
         record = {"kind": "merge", "verdict": "PASS", "head": self.head, "base": self.base, "uncommitted": 0,
-                  "checks": [{"name": "build", "status": "PASS"}], **change}
+                  "omitted": [], "checks": [{"name": "build", "status": "PASS"}], **change}
         (self.tmp / "gate.json").write_text(json.dumps(record))
 
     def run_row(self, **change):
@@ -92,6 +92,7 @@ def refused(repo, *says):
 
 @pytest.mark.parametrize("change", [
     {"kind": "round"}, {"verdict": "FAIL"}, {"head": "0" * 40}, {"base": "0" * 40}, {"uncommitted": 1},
+    {"omitted": [{"check": "backend", "reason": "not selected"}]}, {"omitted": None},
     {"checks": []}, {"checks": None}, {"checks": [{"name": "build", "status": "PASS"}, {"name": "probe", "status": "FAIL"}]}])
 def test_another_gate_is_no_proof(repo, change):
     repo.gate(**change)

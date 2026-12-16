@@ -44,7 +44,8 @@ def gate_refusal(record: object, sha: str, tip: str) -> str | None:
     """Why this gate record is no proof for `sha` on top of `tip`."""
     if not isinstance(record, dict):
         return "the gate record is no object"
-    for key, want in (("kind", "merge"), ("verdict", "PASS"), ("head", sha), ("base", tip), ("uncommitted", 0)):
+    for key, want in (("kind", "merge"), ("verdict", "PASS"), ("head", sha), ("base", tip), ("uncommitted", 0),
+                      ("omitted", [])):
         if record.get(key) != want:
             return f"the gate record's {key} is {record.get(key)!r}, not {want!r}"
     checks = record.get("checks")
