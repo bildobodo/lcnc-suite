@@ -21,7 +21,7 @@ from command_policy import evaluate_permissions, permission_reasons  # noqa: E40
 from gateway_util import (GANTRY_AXIS, JOINT_ORDER_UNDECLARED, NO_JOINT_FOR_AXIS,  # noqa: E402
                           NO_JOINT_MAX_VEL, joint_jog_map, parse_joint_letters, trivkins_coordinates)
 from tool_io_fixture import publish_reader  # noqa: E402
-from test_button_gates import _payload, _run  # noqa: E402
+from test_button_gates import _payload, _run, joint_outside  # noqa: E402
 from test_button_gates_d import _Ini, _Writer, state  # noqa: E402
 
 MDI_RUNNING = {"task_mode": linuxcnc.MODE_MDI, "interp_state": linuxcnc.INTERP_READING}
@@ -458,6 +458,7 @@ class TestJoggingBeforeHoming(_Writer):
         # (over-strict for the homed ones, which their soft limits protect)
         self.controller()
         current().stat.homed = (1, 1, 0) + (0,) * 13
+        current().stat.motion_mode = linuxcnc.TRAJ_MODE_FREE
         gateway._shared_status = _payload(homed=False, inpos=True, current_vel=0.0)
         gateway._cmd_lock = None
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 0, "vel": 9.0}, True, self.writer.conn_key))
@@ -524,7 +525,9 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         self.controller(joints=joints)
         current().stat.homed = (1,) * joints + (0,) * (16 - joints)
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_FREE   # joint (free) mode
+        joint_outside(current().stat, "XYZ".index(axis_letter))
         gateway._kins_is_switchable = lambda: True
+        publish_reader(self, gateway, {"kins_type": 0.0, "z_eoffset_enable": False})
         gateway._shared_status = _payload(homed=True, inpos=True, current_vel=0.0,
                                           joints_beyond_limit=[axis_letter], kins_type=0.0, reader_fresh=True)
 

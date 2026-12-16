@@ -43,7 +43,7 @@ from command_policy import (
     permission_reasons,
 )
 from gateway_util import (
-    joints_beyond_limits, PROV_A_EPS, atomic_write_bytes, canonical_to_joint_order,
+    joint_window_sides, PROV_A_EPS, atomic_write_bytes, canonical_to_joint_order,
     twp_head_aligned,
                           LOAD_RECORD_UNSETTLED, LoadedProgram, read_load_record,
                           withdraw_load_record, write_load_record)
@@ -238,7 +238,7 @@ class StatusPayload:
     homed: Optional[bool]  # LinuxCNC stat truth (normalized)
     homed_joints: Optional[list]  # per-joint homed mask (configured joints only)
     # Joint LETTERS whose position lies outside the joint's own soft-limit
-    # window (gateway_util.joints_beyond_limits). Non-empty ⇒ motion refuses
+    # window (gateway_util.joint_window_sides). Non-empty ⇒ motion refuses
     # every world-mode move; the gateway jogs in joint mode meanwhile and the
     # UI says so. None = STAT exposes no joint limits (never silently empty).
     joints_beyond_limit: Optional[List[str]]
@@ -528,6 +528,21 @@ def homed_of(homed_val, joints) -> Optional[bool]:
     if not homed_val or not joints:
         return None
     return all(bool(x) for x in homed_val[:joints])
+
+
+def joint_windows_of(jpos, jinfo, joints) -> Optional[Tuple[Dict[int, str], List[int]]]:
+    """The configured joints against their own soft-limit windows, from one
+    STAT read (`joint_actual_position`, `joint`, `joints`): ({joint: side},
+    [joints not read]) — gateway_util.joint_window_sides; None when the
+    arrays themselves were not read. ONE calculation for the published
+    `joints_beyond_limit` and for the jog's own current read (admission
+    package stage 2). A malformed array raises; the caller says so. Pure."""
+    if jpos is None or not jinfo:
+        return None
+    nj = int(joints or 0) or len(jinfo)
+    lims = [(j.get("min_position_limit"), j.get("max_position_limit"))
+            if isinstance(j, dict) else (None, None) for j in jinfo[:nj]]
+    return joint_window_sides(list(jpos)[:nj], lims + [(None, None)] * (nj - len(lims)))
 
 
 def homing_active_of(jinfo, joints) -> Optional[bool]:
@@ -1330,12 +1345,10 @@ class StatusRuntime:
         jinfo = safe_get("joint", None)
         if jpos is not None and jinfo:
             try:
-                nj_lim = int(safe_get("joints", 0) or 0) or len(jinfo)
-                lims = [(j.get("min_position_limit"), j.get("max_position_limit"))
-                        if isinstance(j, dict) else (None, None) for j in jinfo[:nj_lim]]
+                windows = joint_windows_of(jpos, jinfo, safe_get("joints", 0))
                 jl = [L for i, L in enumerate("XYZABCUVW") if int(axis_mask) & (1 << i)]
-                joints_beyond_limit = [jl[i] if i < len(jl) else f"J{i}"
-                                       for i in joints_beyond_limits(list(jpos)[:nj_lim], lims)]
+                joints_beyond_limit = None if windows is None else [jl[i] if i < len(jl) else f"J{i}"
+                                                                    for i in sorted(windows[0])]
             except (TypeError, ValueError, AttributeError) as exc:
                 _trace.emit("poller.joint_limits_unreadable", level="warn", error=repr(exc))
                 joints_beyond_limit = None

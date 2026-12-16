@@ -126,6 +126,7 @@ class _SL(_Lease):
         self.jw, self.aw = list(JW), list(AW)
         self.motion = "teleop"
         self.seqs = {0: 0, 1: 0, 2: 0}
+        self.kins_raw = None     # motion.switchkins-type; None: this reader does not carry it
         self.clock, self.clock_runs, self.reader_on, self.servo_on = 100.0, True, True, True
         self.hal = None          # joint rows override: [(pos, vel, inpos), …]
         self.snap_seq = 0
@@ -156,7 +157,7 @@ class _SL(_Lease):
                          for j in range(16))
         st.axis = tuple({"min_position_limit": self.aw[c][0], "max_position_limit": self.aw[c][1]}
                         if c < 3 else {"min_position_limit": 0.0, "max_position_limit": 0.0} for c in range(9))
-        st.joint_position = tuple(self.jpos) + (0.0,) * 13
+        st.joint_position = st.joint_actual_position = tuple(self.jpos) + (0.0,) * 13
         st.position = tuple(self.jpos) + (0.0,) * 6
         st.motion_mode = linuxcnc.TRAJ_MODE_TELEOP if self.motion == "teleop" else linuxcnc.TRAJ_MODE_FREE
         if not hasattr(st, "echo_serial_number"):
@@ -191,6 +192,8 @@ class _SL(_Lease):
         for j, s in self.seqs.items():
             if s is not None:
                 snap[f"home_seq_{j}"] = float(s)
+        if self.kins_raw is not None:
+            snap["kins_type"] = self.kins_raw
         return snap
 
     def _reader_state(self):
@@ -388,16 +391,17 @@ class TheHeldMoveOff(_SL):
         < 1e-9 before the write — refused, NO motion write."""
         self.at(0.0, -0.3, -1.0)                          # Y in its axis gap; step to the axis MAX
         real = gateway._sl_pair_now
-        calls = {"n": 0}
+        late = {"on": False}
 
         def moved(axis):
-            calls["n"] += 1
-            p, b, ang = real(axis)
-            if calls["n"] >= 2 and b is not None:
-                b = sl.Bounds(b.j_min, b.j_max, b.a_min, b.a_max - 5e-10)
-            return p, b, ang
+            pr = real(axis)
+            b = pr["bounds"]
+            # the last read of the step's own write: the final admission's
+            return {**pr, "bounds": sl.Bounds(b.j_min, b.j_max, b.a_min, b.a_max - 5e-10)} if late["on"] else pr
         with mock.patch.object(gateway, "_sl_pair_now", moved):
-            r = self.send_as({"cmd": "jog_incr", "axis": 1, "vel": 5.0, "distance": 705.3})
+            # writes: the switch to joint mode (1), the step (2)
+            r = self.at_the_write({"cmd": "jog_incr", "axis": 1, "vel": 5.0, "distance": 705.3},
+                                  lambda: late.update(on=True), at=2)
         self.assertEqual(r, {"ok": False, "error": sl.LIMITS_CHANGED})
         self.assertEqual(self.incr_writes(), [])
 
@@ -636,10 +640,11 @@ class TheTeleopReturn(_SL):
 
     def test_the_non_identity_branch_admits_its_return_at_the_switch(self):
         # a switchable machine in TCP: _sl_start leaves the ordinary path, the
-        # second TELEOP-return branch of _jog_mode_flag runs (same class)
+        # second TELEOP-return branch of _jog_take_mode runs (same class)
         p = mock.patch.object(gateway, "_kins_is_switchable", lambda: True)
         p.start()
         self.addCleanup(p.stop)
+        self.kins_raw = 0.0
         tcp = _payload(inpos=True, current_vel=0.0, kins_type=0.0, reader_fresh=True)
         r = self.at_the_write(self.held(), self.moving, snapshot=tcp)
         self.assertEqual(gateway._sl_kins_class(), 1, "a KNOWN non-identity mode: the second branch")
@@ -681,7 +686,7 @@ class TheLeaseIsTheLastTerm(_SL):
     def test_the_move_offs_switch_to_joint_mode(self):
         self.at(-0.5, 0.0, -1.0)
         self.warm()
-        self.nothing_more(("teleop_enable", 0), "_homed_now")
+        self.nothing_more(("teleop_enable", 0), "_sl_pair_now")
 
     def test_the_move_off(self):
         self.at(-0.5, 0.0, -1.0)

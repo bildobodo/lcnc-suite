@@ -156,7 +156,8 @@ class _Lease(_Writer):
         return _run(run()), [(n, a) for n, a, _k in at]
 
     def calls(self):
-        return [(n, a) for n, a, _k in self.cmd.calls]
+        """What went to the controller; a wait writes nothing."""
+        return [(n, a) for n, a, _k in self.cmd.calls if n != "wait_complete"]
 
     def second_connection(self):
         other = gateway.ClientState(ip="e", ws=None, armed=True)
@@ -167,7 +168,7 @@ class _Lease(_Writer):
 class TestTheBooking(_Lease):
     def test_a_leased_jog_is_booked_with_its_lease(self):
         self.assertEqual(self.jog(1), {"ok": True})
-        self.assertEqual(self.starts(), [(JC, 1, 0, 5.0)])
+        self.assertEqual(self.starts(), [(JC, 0, 0, 5.0)])
         self.assertEqual(self.owner(0), (self.ck, 1))
 
     def test_a_jog_without_a_lease_keeps_the_jog_until_stop_contract(self):
@@ -207,11 +208,11 @@ class TestTheDeadline(_Lease):
     def test_a_multi_jog_whose_lease_dies_between_its_writes_stops_what_it_wrote(self):
         msg = self.receive({"cmd": "jog_cont_multi", "lease": 1,
                             "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]})
-        # writes: teleop on (1), the first jog (2), the second jog (3)
-        r = self.at_the_write(msg, lambda: self.run_out(1), at=3)
+        # writes: the first jog (1), the second jog (2)
+        r = self.at_the_write(msg, lambda: self.run_out(1), at=2)
         self.assertEqual(r, {"ok": False, "error": jog_lease.JOG_LEASE_DEAD, "expired": True})
-        self.assertEqual(self.starts(), [(JC, 1, 0, 5.0)], "the second axis was never written")
-        self.assertEqual(self.stops(), [(JS, 1, 0)], "the first one stops at once")
+        self.assertEqual(self.starts(), [(JC, 0, 0, 5.0)], "the second axis was never written")
+        self.assertEqual(self.stops(), [(JS, 0, 0)], "the first one stops at once")
         self.assertEqual(gateway._active_jogs, {})
 
     def test_a_lease_begun_on_another_controller_link_starts_nothing(self):
@@ -228,7 +229,7 @@ class TestTheExpiry(_Lease):
         self.jog(1, axis=0)
         self.jog(1, axis=1)          # the same gesture, a second axis (a stick diagonal)
         self.expire(1)
-        self.assertEqual(sorted(self.stops()), [(JS, 1, 0), (JS, 1, 1)])
+        self.assertEqual(sorted(self.stops()), [(JS, 0, 0), (JS, 0, 1)])
         self.assertEqual(gateway._active_jogs, {})
         self.assertEqual(self.notes, [(self.ck, {"type": "jog_lease_expired", "id": 1, "axes": [0, 1],
                                                  "stop_failed": []})])
@@ -311,14 +312,14 @@ class TestTheOwedStop(_Lease):
         self.assertEqual(self.stops(), [])
         self.run_out(1)
         self.fire(1)
-        self.assertEqual(self.stops(), [(JS, 1, 0)])
+        self.assertEqual(self.stops(), [(JS, 0, 0)])
         self.assertIsNone(self.lease(1), "settled by its expiry")
         self.assertEqual(self.notes[0][1]["reason"], "source", "an ended gesture: no page-delay words")
 
     def test_the_end_handler_settles_once_its_stop_ran(self):
         self.jog(1)
         self.assertEqual(self.end(1), {"ok": True})
-        self.assertEqual(self.stops(), [(JS, 1, 0)])
+        self.assertEqual(self.stops(), [(JS, 0, 0)])
         self.assertIsNone(self.lease(1))
 
     def test_an_end_whose_stop_failed_is_said_once_never_retried(self):
@@ -351,7 +352,7 @@ class TestTheOwedStop(_Lease):
         self.assertEqual([lz.lease_id for lz in gateway._jog_leases.unsettled(("abort",))], [2])
         self.run_out(2)
         self.fire(2)
-        self.assertIn((JS, 1, 1), self.stops())
+        self.assertIn((JS, 0, 1), self.stops())
 
     def test_an_estop_written_settles_the_ends_of_abort_and_estop(self):
         self.jog(1)
@@ -368,7 +369,7 @@ class TestTheOwedStop(_Lease):
         self.assertEqual([lz.lease_id for lz in gateway._jog_leases.unsettled(("disarm",))], [2])
         self.run_out(2)
         self.fire(2)
-        self.assertEqual(self.stops(), [(JS, 1, 1)], "the owed stop of the failed one, at its deadline")
+        self.assertEqual(self.stops(), [(JS, 0, 1)], "the owed stop of the failed one, at its deadline")
 
 
 class TestTheReportedFailure(_Lease):
@@ -421,7 +422,7 @@ class TestTheReportedFailure(_Lease):
         msg = self.receive({"cmd": "jog_cont_multi", "lease": 1,
                             "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]})
         attempts = self.refuse_stops()
-        reply = self.at_the_write(msg, lambda: self.run_out(1), at=3)
+        reply = self.at_the_write(msg, lambda: self.run_out(1), at=2)
         self.assertEqual(reply.get("stop_failed"), [0], reply)
         self.assertEqual(reply.get("error"), gateway.JOG_LEASE_STOP_FAILED)
         self.assertNotIn("expired", reply, "a failed stop is not shown as a page delay")
@@ -437,7 +438,7 @@ class TestTheReportedFailure(_Lease):
     def test_a_partial_start_cleanup_that_stops_is_still_an_expiry(self):
         msg = self.receive({"cmd": "jog_cont_multi", "lease": 1,
                             "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]})
-        reply = self.at_the_write(msg, lambda: self.run_out(1), at=3)
+        reply = self.at_the_write(msg, lambda: self.run_out(1), at=2)
         self.assertEqual(reply, {"ok": False, "error": jog_lease.JOG_LEASE_DEAD, "expired": True})
 
 
@@ -559,7 +560,7 @@ class TestTheChange(_Lease):
         self.jog(1, vel=5.0)
         r = self.change(1, [0], [{"axis": 0, "vel": -5.0}])
         self.assertEqual(r, {"ok": True})
-        self.assertEqual(self.writes(), [(JC, 1, 0, 5.0), (JS, 1, 0), (JC, 1, 0, -5.0)])
+        self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0), (JC, 0, 0, -5.0)])
         self.assertEqual(self.owner(0), (self.ck, 1))
 
     def test_a_reversal_after_the_deadline_only_stops(self):
@@ -568,23 +569,23 @@ class TestTheChange(_Lease):
         self.run_out(1)
         r = self.send_as(msg)
         self.assertEqual(r, {"ok": False, "error": jog_lease.JOG_LEASE_DEAD, "expired": True})
-        self.assertEqual(self.writes(), [(JC, 1, 0, 5.0), (JS, 1, 0)])
+        self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
 
     def test_a_connection_whose_end_is_decided_between_the_halves_starts_nothing(self):
         self.jog(1, axis=0)
         msg = self.receive({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": [{"axis": 1, "vel": 5.0}]})
         r = self.at_the_write(msg, lambda: gateway._connection_ends(self.writer, "disconnect"), at=1)
         self.assertTrue(r.get("expired"), r)
-        self.assertEqual((self.starts(), self.stops()), ([(JC, 1, 0, 5.0)], [(JS, 1, 0)]))
+        self.assertEqual((self.starts(), self.stops()), ([(JC, 0, 0, 5.0)], [(JS, 0, 0)]))
 
     def test_an_end_decided_in_the_starts_last_read_starts_nothing(self):
         """Codex R690 MT-I143: the lease is the write's LAST term — it lived
         when this admission began and ended while it read."""
         self.jog(1, axis=0)
         msg = self.receive({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": [{"axis": 1, "vel": 5.0}]})
-        r, at = self.ends_in_the_read(("jog", JC, 1, 1), "_homed_now", msg)
+        r, at = self.ends_in_the_read(("jog", JC, 0, 1), "_jog_basis", msg)
         self.assertTrue(r.get("expired"), r)
-        self.assertEqual([a for n, a in at if n == "jog"], [(JC, 1, 0, 5.0), (JS, 1, 0)], "Y not begun at the end")
+        self.assertEqual([a for n, a in at if n == "jog"], [(JC, 0, 0, 5.0), (JS, 0, 0)], "Y not begun at the end")
         self.assertEqual(self.calls(), at, "nothing after it")
         self.assertEqual(gateway._active_jogs, {})
 
@@ -600,10 +601,10 @@ class TestTheChange(_Lease):
         the same id starts nothing."""
         self.jog(1)
         self.assertEqual(self.end(1), {"ok": True})
-        self.assertEqual(self.stops(), [(JS, 1, 0)])
+        self.assertEqual(self.stops(), [(JS, 0, 0)])
         r = self.change(1, [], [{"axis": 0, "vel": 5.0}])
         self.assertEqual(r["error"], jog_lease.JOG_LEASE_DEAD)
-        self.assertEqual(self.starts(), [(JC, 1, 0, 5.0)], "no second start")
+        self.assertEqual(self.starts(), [(JC, 0, 0, 5.0)], "no second start")
 
     def test_a_stick_diagonal_then_one_axis_then_the_other(self):
         self.jog(1, axis=0)
@@ -611,7 +612,7 @@ class TestTheChange(_Lease):
         self.assertEqual(self.change(1, [0], []), {"ok": True})                      # X leaves, Y goes on
         self.assertEqual(self.owner(1), (self.ck, 1))
         self.assertEqual(self.change(1, [1], [{"axis": 0, "vel": 5.0}]), {"ok": True})  # Y leaves, X again
-        self.assertEqual(self.writes(), [(JC, 1, 0, 5.0), (JC, 1, 1, 5.0), (JS, 1, 0), (JS, 1, 1), (JC, 1, 0, 5.0)])
+        self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JC, 0, 1, 5.0), (JS, 0, 0), (JS, 0, 1), (JC, 0, 0, 5.0)])
         self.assertEqual(set(gateway._active_jogs), {0})
 
     def test_a_change_stops_only_what_its_lease_owns(self):
@@ -623,7 +624,7 @@ class TestTheChange(_Lease):
         gateway._active_jogs[2] = (1, 2)                       # a jog without a lease
         r = self.change(1, [0, 1, 2], [])
         self.assertEqual(r, {"ok": True})
-        self.assertEqual(self.stops(), [(JS, 1, 0)])
+        self.assertEqual(self.stops(), [(JS, 0, 0)])
         self.assertEqual(self.owner(1), (other, 7))
         self.assertIn(2, gateway._active_jogs)
 
@@ -634,8 +635,8 @@ class TestTheChange(_Lease):
         self.jog(1, axis=0)
         msg = self.receive({"cmd": "jog_change", "lease": 1, "stop": [0],
                             "axes": [{"axis": 1, "vel": 5.0}, {"axis": 2, "vel": 5.0}]})
-        # writes: the stop (1), teleop on (2), the first new jog (3), the second (4)
-        r = self.at_the_write(msg, lambda: controller_reads(current().stat, homed=False), at=4)
+        # writes: the stop (1), the first new jog (2), the second (3)
+        r = self.at_the_write(msg, lambda: controller_reads(current().stat, homed=False), at=3)
         self.assertFalse(r["ok"], r)
         self.assertNotIn("expired", r, "a refusal of the machine, not of the lease")
         self.assertNotIn("stop_failed", r)
@@ -647,13 +648,13 @@ class TestTheChange(_Lease):
         self.jog(1, axis=0)
         r = self.change(1, [0], [{"axis": 0, "vel": -5.0}], armed=False)
         self.assertEqual(r, {"ok": False, "error": NOT_ARMED})
-        self.assertEqual(self.writes(), [(JC, 1, 0, 5.0), (JS, 1, 0)], "the stop half ran, nothing started")
+        self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)], "the stop half ran, nothing started")
         with mock.patch.object(gateway, "_feature_refusal", side_effect=lambda f: "Gamepad switched off"
                                if f == "gamepad" else None):
             self.jog(2, axis=1)
             r = self.change(2, [1], [{"axis": 1, "vel": -5.0}], via="gamepad")
         self.assertEqual(r, {"ok": False, "error": "Gamepad switched off"})
-        self.assertEqual(self.stops()[-1], (JS, 1, 1), "the gamepad's stop half passes with the gamepad off")
+        self.assertEqual(self.stops()[-1], (JS, 0, 1), "the gamepad's stop half passes with the gamepad off")
         self.jog(3, axis=2)
         self.controller(task_mode=linuxcnc.MODE_MDI, interp_state=linuxcnc.INTERP_READING)
         r = self.change(3, [], [{"axis": 2, "vel": 1.0}])
@@ -664,7 +665,7 @@ class TestTheChange(_Lease):
         self.jog(1)
         r = self.change(1, [0], [{"axis": 0, "vel": "fast"}])
         self.assertEqual(r, {"ok": True})
-        self.assertEqual(self.stops(), [(JS, 1, 0)])
+        self.assertEqual(self.stops(), [(JS, 0, 0)])
         self.assertIsNone(self.lease(1))
         self.assertEqual(len(self.starts()), 1)
 
@@ -675,7 +676,7 @@ class TestTheChange(_Lease):
         self.jog(1, axis=2, ck=other)
         r = self.send_as(self.receive({"cmd": "jog_lease_end", "lease": "x"}))
         self.assertEqual(r, {"ok": True})
-        self.assertEqual(sorted(self.stops()), [(JS, 1, 0), (JS, 1, 1)])
+        self.assertEqual(sorted(self.stops()), [(JS, 0, 0), (JS, 0, 1)])
         self.assertEqual(self.owner(2), (other, 1), "another connection's gesture is not this one's")
 
 
@@ -805,12 +806,12 @@ class TestTheReceiptAnchor(_Ws):
             ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1, "req_id": "j1"})
             self.pump(ws, 1.5, renew=[1])
             self.assertEqual(self.reply("j1")["ok"], True)
-            self.assertEqual(self.writes(), [(JC, 1, 0, 5.0)], "1.5 s of renewals: no stop")
+            self.assertEqual(self.writes(), [(JC, 0, 0, 5.0)], "1.5 s of renewals: no stop")
             t_last = time.monotonic()
             got = self.pump(ws, 2.0, until=lambda f: f.get("type") == "jog_lease_expired")
             self.assertEqual(got[-1].get("type"), "jog_lease_expired", "the expiry reached the page")
             self.assertEqual((got[-1]["id"], got[-1]["axes"]), (1, [0]))
-            self.assertEqual(self.writes()[-1], (JS, 1, 0))
+            self.assertEqual(self.writes()[-1], (JS, 0, 0))
             self.assertEqual(gateway._active_jogs, {})
             took = got[-1]["_t"] - t_last
             self.assertLess(took, jog_lease.JOG_LEASE_TTL_S + 0.6, f"expiry after {took:.3f} s (bounded; the real overrun is the sim probe's)")
@@ -834,10 +835,10 @@ class TestTheReceiptAnchor(_Ws):
             ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 3, "req_id": "j3"})
             self.pump(ws, 3.0, until=lambda f: f.get("req_id") == "j3", renew=[3])
             self.assertEqual(self.reply("j3")["ok"], True)
-            self.assertEqual(self.writes(), [(JC, 1, 0, 5.0)])
+            self.assertEqual(self.writes(), [(JC, 0, 0, 5.0)])
             ws.send_json({"cmd": "jog_lease_end", "lease": 3, "req_id": "e3"})
             self.pump(ws, 2.0, until=lambda f: f.get("req_id") == "e3")
-            self.assertEqual(self.writes()[-1], (JS, 1, 0))
+            self.assertEqual(self.writes()[-1], (JS, 0, 0))
 
     def test_late_renewals_revive_nothing(self):
         with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
@@ -852,7 +853,7 @@ class TestTheReceiptAnchor(_Ws):
             late = [f for f in self.frames if f.get("type") == "jog_lease_expired" and f.get("late_renewal")]
             self.assertEqual(len(late), 5)
             self.assertEqual(self.reply("c4").get("expired"), True)
-            self.assertEqual([w for w in self.writes() if w[0] == JC], [(JC, 1, 0, 5.0)], "never a second start")
+            self.assertEqual([w for w in self.writes() if w[0] == JC], [(JC, 0, 0, 5.0)], "never a second start")
 
 
 class TestTheRefusedEnd(_Ws):
@@ -911,7 +912,7 @@ class TestTheClientsLeasesEnd(_Ws):
             self.pump(ws, 2.0, until=lambda f: f.get("req_id") == "j6", renew=[6])
             ws.send_json({"cmd": "arm", "armed": False, "req_id": "d6"})
             self.pump(ws, 2.0, until=lambda f: f.get("type") == "reply" and f.get("armed") is False)
-            self.assertEqual(self.writes()[-1], (JS, 1, 0), "the disarm stops the jog")
+            self.assertEqual(self.writes()[-1], (JS, 0, 0), "the disarm stops the jog")
             self.assertFalse(gateway._jog_leases.is_live((self.conn_key, 6), time.monotonic()))
             self.pump(ws, 1.0, until=lambda f: f.get("type") == "jog_lease_expired" and f.get("id") == 6)
             told = [f for f in self.frames if f.get("type") == "jog_lease_expired" and f.get("id") == 6]
@@ -950,9 +951,9 @@ class TestTheClientsLeasesEnd(_Ws):
             time.sleep(0.8)
         self.assertEqual([k.get("cmd") for t, k in seen if t == "ws.stop_written_after_disconnect"], ["jog_change"],
                          "the queued change was handed off and ran once")
-        self.assertNotIn((JC, 1, 1, 5.0), self.writes(), f"a start after the close: {self.writes()}")
-        self.assertIn((JS, 1, 0), self.writes())
-        self.assertEqual([w for w in self.writes() if w[0] == JC], [(JC, 1, 0, 5.0)],
+        self.assertNotIn((JC, 0, 1, 5.0), self.writes(), f"a start after the close: {self.writes()}")
+        self.assertIn((JS, 0, 0), self.writes())
+        self.assertEqual([w for w in self.writes() if w[0] == JC], [(JC, 0, 0, 5.0)],
                          "the only start is the gesture's own, before the close")
 
     def test_a_disconnect_drops_them(self):
@@ -968,7 +969,7 @@ class TestTheClientsLeasesEnd(_Ws):
             self.assertEqual(gateway._jog_leases.leases_of(key), [])
             while gateway._active_jogs and time.monotonic() < deadline:
                 time.sleep(0.02)
-            self.assertEqual(self.writes()[-1], (JS, 1, 0), "the armed disconnect stops it")
+            self.assertEqual(self.writes()[-1], (JS, 0, 0), "the armed disconnect stops it")
 
 
 if __name__ == "__main__":
@@ -1063,11 +1064,11 @@ class TestADecidedEndStartsNoJog(_Ws):
 
     def test_a_change_queued_at_a_server_shutdowns_cancel(self):
         at = self._end(1001, queued=[self.TO_Y], until=lambda done: "jog_change" in done)
-        self.assertEqual(at, [(JC, 1, 0, 5.0), (JS, 1, 0)])
+        self.assertEqual(at, [(JC, 0, 0, 5.0), (JS, 0, 0)])
 
     def test_a_change_queued_at_a_terminal_send_outcome(self):
         at = self._end(1011, queued=[self.TO_Y], until=lambda done: "jog_change" in done)
-        self.assertEqual(at, [(JC, 1, 0, 5.0), (JS, 1, 0)])
+        self.assertEqual(at, [(JC, 0, 0, 5.0), (JS, 0, 0)])
 
     def test_a_change_read_during_the_close(self):
         # a new gesture: its id is above every one this connection began
@@ -1076,8 +1077,8 @@ class TestADecidedEndStartsNoJog(_Ws):
 
     def test_renewals_during_the_close_keep_no_jog(self):
         at = self._end(1011, until=lambda _done: any(w[0] == JS for w in self.writes()))
-        self.assertEqual(at, [(JC, 1, 0, 5.0), (JS, 1, 0)], "stopped at its deadline, before the close returned")
+        self.assertEqual(at, [(JC, 0, 0, 5.0), (JS, 0, 0)], "stopped at its deadline, before the close returned")
 
     def test_a_release_during_the_close_still_stops(self):
         at = self._end(1011, during=[{"cmd": "jog_lease_end", "lease": 8}], until=lambda done: "jog_lease_end" in done)
-        self.assertEqual(at, [(JC, 1, 0, 5.0), (JS, 1, 0)])
+        self.assertEqual(at, [(JC, 0, 0, 5.0), (JS, 0, 0)])

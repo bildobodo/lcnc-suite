@@ -7,7 +7,12 @@ stop class of the command carries its stops alone.
 B: a start under a lease that is refused, whatever refused it, ends the
 gesture in the gateway before the next command is taken: what is queued of it
 starts nothing, what it already moves stops in the same command, a stop that
-failed is named once."""
+failed is named once.
+
+C: what a homed jog's mode, target and travel are CHOSEN under — the
+kinematics, the limit states, the joints outside their window — is read now,
+never taken from the published status, and holds at every mode switch and
+every axis' start; a value that was not read is unknown, never inside."""
 import asyncio
 import contextlib
 from unittest import mock
@@ -21,6 +26,7 @@ import gateway  # noqa: E402
 import jog_lease  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
+from link_fixture import current  # noqa: E402
 from test_button_gates import _payload, _run  # noqa: E402
 from test_jog_lease_gateway import JC, JS, _Lease, _Ws  # noqa: E402
 from test_sl_gateway import JI, _SL  # noqa: E402
@@ -277,3 +283,351 @@ class TestAStartTheFullQueueDropped(_Ws):
             self.assertIn("queue full", (self.reply("dropped") or {}).get("error", "").lower())
             self.assertTrue((self.reply("change") or {}).get("expired"), self.reply("change"))
             self.assertEqual([w[0] for w in self.writes()], [JC, JS], "X started and stopped, Y never ran")
+
+
+NAN = float("nan")
+
+
+class _Switchable(_SL):
+    """A switchable machine (the TWP family: raw 0 / 1 / 2 is identity / TCP /
+    TOOL), every axis inside, standing in teleop. X's joint window ends at
+    -0.1, Y's axis window at -0.1 and its joint's at -0.6."""
+    TWP = True
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("_kins_is_switchable", True), ("_twp_capable", self.TWP), ("_identity_first", True)):
+            p = mock.patch.object(gateway, name, lambda value=value: value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.kins_raw = 1.0
+        self.at(1.0, 1.0, -1.0)
+
+    def feedback(self, *pos):
+        current().stat.joint_actual_position = pos + (0.0,) * 13
+
+    def world(self, *pos):
+        current().stat.position = pos + (0.0,) * 6
+
+    def in_mode(self, motion):
+        self.motion = motion
+        self.controller()
+
+    def published(self, **over):
+        """The published status — every case here also passes with an old
+        one: the jog never asks it."""
+        return _payload(inpos=True, current_vel=0.0, **over)
+
+    def fresh(self):
+        """Nothing written, booked or under a lease yet."""
+        self.cmd.calls.clear()
+        gateway._active_jogs.clear()
+        gateway._jog_leases = jog_lease.LeaseTable()
+
+    def both(self, change=lambda: None, at=1):
+        """X and Y started together under one lease, the machine changed
+        before the `at`-th write."""
+        self.fresh()
+        msg = self.receive({"cmd": "jog_cont_multi", "lease": 1,
+                            "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]})
+        return self.at_the_write(msg, change, at=at, snapshot=self.published())
+
+    def one(self, axis=0, vel=5.0, lease=1):
+        self.fresh()
+        msg = self.receive({"cmd": "jog_cont", "axis": axis, "vel": vel, "lease": lease})
+        return self.at_the_write(msg, lambda: None, at=0, snapshot=self.published())
+
+    def refused_untouched(self, r, reason):
+        self.assertEqual(r, {"ok": False, "error": reason})
+        self.assertEqual(self.calls(), [], "no switch, no jog")
+
+
+class TestTheChoiceIsReadNow(_Switchable):
+    """Codex R682 MT682-02: an older published list opened joint mode inside
+    the window and, past it, sent the axis jog motion refuses."""
+
+    def published(self, **over):
+        return super().published(joints_beyond_limit=self.old, kins_type=1.0, reader_fresh=True)
+
+    def test_inside_stays_in_teleop_whatever_was_published(self):
+        self.old = ["X"]
+        self.assertTrue(self.one()["ok"])
+        self.assertEqual(self.calls(), [("jog", (JC, 0, 0, 5.0))])
+
+    def test_outside_goes_to_joint_mode_whatever_was_published(self):
+        self.old = []
+        self.feedback(-0.2, 1.0, -1.0)
+        self.assertTrue(self.one()["ok"])
+        self.assertEqual(self.calls(), [("teleop_enable", (0,)), ("jog", (JC, 1, 0, 5.0))])
+
+
+class TestTheChoiceHoldsAtEveryWrite(_Switchable):
+    """Codex R693 MT693-01 / -02: every switch and every axis' start judges
+    the choice again, on its own read."""
+
+    def stopped_after(self, r, reason, jf, at):
+        self.assertEqual(r, {"ok": False, "error": reason})
+        starts = [(JC, jf, 0, 5.0)][:at - 1]
+        self.assertEqual(self.writes(), starts + [(JS, jf, 0)] * len(starts), "what had started stops with it")
+        self.assertEqual(gateway._active_jogs, {})
+
+    def changes(self, cases, jf, at):
+        for name, (change, reason) in cases.items():
+            with self.subTest(name, at=at):
+                self.kins_raw = 1.0
+                self.in_mode("free" if jf else "teleop")
+                if jf:
+                    self.feedback(-0.2, 1.0, -1.0)
+                self.stopped_after(self.both(change, at), reason, jf, at)
+
+    def test_in_teleop(self):
+        unread = sl.LIMITS_UNREAD.format(L="Axis")
+        gap = sl.NONIDENTITY_GAP.format(L="Y")
+
+        def kins(raw):
+            return lambda: setattr(self, "kins_raw", raw)
+
+        def window():
+            current().stat.axis = ({"min_position_limit": -0.1},) + current().stat.axis[1:]
+        cases = {
+            "a joint left its window": (lambda: self.feedback(-0.2, 1.0, -1.0), gateway.JOG_MODE_CHANGED),
+            "an axis left its window": (lambda: self.world(1.0, -0.2, -1.0), gap),
+            "TCP to TOOL": (kins(2.0), gateway.JOG_MODE_CHANGED),
+            "TCP to Machine": (kins(0.0), gateway.JOG_MODE_CHANGED),
+            "the kinematics unread": (kins(None), gateway.JOG_MODE_CHANGED),
+            "a joint unread": (lambda: self.feedback(NAN, 1.0, -1.0), unread),
+            "an axis unread": (lambda: self.world(NAN, 1.0, -1.0), unread),
+            "an axis window unread": (window, unread),
+            "motion fell back to joint mode": (
+                lambda: setattr(current().stat, "motion_mode", linuxcnc.TRAJ_MODE_FREE), gateway.JOG_MODE_CHANGED),
+        }
+        for at in (1, 2):
+            self.changes(cases, 0, at)
+
+    def test_in_joint_mode(self):
+        unread = sl.LIMITS_UNREAD.format(L="Axis")
+        cases = {
+            "an axis left its window": (lambda: self.world(1.0, -0.2, -1.0), sl.NONIDENTITY_GAP.format(L="Y")),
+            "another joint": (lambda: self.feedback(1.0, -0.7, -1.0), gateway.JOG_MODE_CHANGED),
+            "one more joint": (lambda: self.feedback(-0.2, -0.7, -1.0), gateway.JOG_MODE_CHANGED),
+            "the other side": (lambda: self.feedback(685.2, 1.0, -1.0), gateway.JOG_MODE_CHANGED),
+            "TCP to TOOL": (lambda: setattr(self, "kins_raw", 2.0), gateway.JOG_MODE_CHANGED),
+            "a joint unread": (lambda: self.feedback(-0.2, NAN, -1.0), unread),
+            "motion returned to teleop": (
+                lambda: setattr(current().stat, "motion_mode", linuxcnc.TRAJ_MODE_TELEOP), gateway.JOG_MODE_CHANGED),
+        }
+        for at in (1, 2):
+            self.changes(cases, 1, at)
+
+    def test_the_joint_a_jog_brought_back_inside_holds_nothing(self):
+        self.in_mode("free")
+        self.feedback(-0.2, 1.0, -1.0)
+        self.assertTrue(self.both(lambda: self.feedback(1.0, 1.0, -1.0), at=2)["ok"])
+        self.assertEqual(self.starts(), [(JC, 1, 0, 5.0), (JC, 1, 1, 5.0)])
+
+    def test_back_inside_before_the_first_start_is_another_choice(self):
+        self.in_mode("free")
+        self.feedback(-0.2, 1.0, -1.0)
+        self.refused_untouched(self.both(lambda: self.feedback(1.0, 1.0, -1.0)), gateway.JOG_MODE_CHANGED)
+
+    def test_the_identity_machines_axis_window_holds_too(self):
+        """The joint list stays empty: the finding is Y's axis window alone."""
+        for at in (1, 2):
+            with self.subTest(at=at):
+                self.kins_raw = 0.0
+                self.at(1.0, 1.0, -1.0)
+                r = self.both(lambda: self.at(1.0, -0.3, -1.0), at)
+                self.stopped_after(r, sl.toward_reason("Y", "min", 1), 0, at)
+
+    def test_a_switch_whose_reason_is_gone_is_not_sent(self):
+        """The switch to joint mode, back to teleop and to MANUAL."""
+        def inside():
+            self.feedback(1.0, 1.0, -1.0)
+
+        def outside():
+            self.feedback(-0.2, 1.0, -1.0)
+        for name, motion, before, change in (("to joint mode", "teleop", outside, inside),
+                                             ("to teleop", "free", inside, outside)):
+            for mode in (linuxcnc.MODE_MANUAL, linuxcnc.MODE_MDI):
+                with self.subTest(name, task_mode=mode):
+                    self.in_mode(motion)
+                    before()
+                    current().stat.task_mode = mode
+                    self.refused_untouched(self.both(change), gateway.JOG_MODE_CHANGED)
+
+    def test_a_switch_that_did_not_take_starts_nothing(self):
+        self.cmd.teleop_enable = lambda enable: self.cmd.calls.append(("teleop_enable", (enable,), {}))
+        for motion, want in (("free", 1), ("teleop", 0)):
+            with self.subTest(wanted=want):
+                self.in_mode(motion)
+                if not want:
+                    self.feedback(-0.2, 1.0, -1.0)
+                self.assertEqual(self.one(), {"ok": False, "error": gateway.JOG_MODE_CHANGED})
+                self.assertEqual(self.calls(), [("teleop_enable", (want,))])
+
+    def test_before_homing_the_joint_jog_holds_its_motion_mode(self):
+        rows = [{"letter": L, "joint": j, "reason": None, "max_vel": 20.0, "joint_span": 100.0, "axis_span": 100.0}
+                for j, L in enumerate("XYZ")]
+        facts = {"enabled": True, "fraction": 1.0, "axes": rows, "reason": None}
+        before = self.published(homed=False)
+        with mock.patch.object(gateway, "_joint_jog_facts", lambda: facts):
+            for motion, starts in (("free", [(JC, 1, 0, 5.0)]), ("teleop", [])):
+                with self.subTest(motion):
+                    self.cmd.calls.clear()
+                    self.in_mode(motion)
+                    current().stat.homed = (0,) * 16
+                    r = self.at_the_write(self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 7}),
+                                          lambda: None, at=0, snapshot=before)
+                    self.assertEqual((r["ok"], self.starts()), (bool(starts), starts), r)
+
+
+class TestUnknownKinematics(_Switchable):
+    """Codex R694 MT694-01: with the reader stale a jog is free only when no
+    mode's own calculation finds anything; a finding closes every axis and no
+    switch goes out for it. X's joint window ends at -0.05 here, its axis
+    window at -0.1."""
+
+    def setUp(self):
+        super().setUp()
+        self.jw[0] = (-0.05, 685.1)
+        self.kins_raw = None
+        self.at(1.0, 1.0, -1.0)
+
+    def test_inside_in_every_mode_the_jog_is_free(self):
+        self.assertTrue(self.one()["ok"])
+        self.assertEqual(self.calls(), [("jog", (JC, 0, 0, 5.0))])
+
+    def test_a_finding_in_any_mode_closes_every_axis(self):
+        cases = {
+            "less than the feedback's tolerance": lambda: self.at(-0.0500001, 1.0, -1.0),
+            "ahead of its feedback": lambda: (self.at(-0.06, 1.0, -1.0), self.feedback(-0.0499, 1.0, -1.0)),
+            "the feedback alone": lambda: self.feedback(-0.06, 1.0, -1.0),
+            "the world window alone": lambda: self.world(-0.2, 1.0, -1.0),
+        }
+        for name, place in cases.items():
+            for axis in (0, 1):
+                with self.subTest(name, axis=axis):
+                    self.at(1.0, 1.0, -1.0)
+                    place()
+                    self.refused_untouched(self.one(axis), sl.KINS_UNREAD)
+                    # the status says it on every button, before the press
+                    states, _jbl = gateway._sl_status_now(gateway._controller_read(True).state)
+                    self.assertEqual([(x["letter"], x["reason"]) for x in states], [(L, sl.KINS_UNREAD) for L in "XYZ"])
+
+    def test_it_holds_at_the_write(self):
+        for at in (1, 2):
+            with self.subTest(at=at):
+                self.at(1.0, 1.0, -1.0)
+                r = self.both(lambda: self.at(-0.0500001, 1.0, -1.0), at)
+                self.assertEqual(r, {"ok": False, "error": sl.KINS_UNREAD})
+                self.assertEqual(len(self.starts()), at - 1)
+
+    def test_a_reader_that_answers_again_is_another_choice(self):
+        self.refused_untouched(self.both(lambda: setattr(self, "kins_raw", 0.0)), gateway.JOG_MODE_CHANGED)
+
+    def test_a_value_not_read_is_no_proof(self):
+        self.feedback(NAN, 1.0, -1.0)
+        self.refused_untouched(self.one(), sl.LIMITS_UNREAD.format(L="Axis"))
+
+    def test_without_a_proven_mapping_nothing_proves_the_identity_window(self):
+        with mock.patch.object(gateway, "_sl_mapping", return_value=None):
+            self.refused_untouched(self.one(), sl.KINS_UNREAD)
+            current().stat.axis_mask = None
+            self.assertIsNone(gateway._sl_status_now(None)[0], "no axis named: unknown, never none")
+
+    def test_a_declared_identity_machine_needs_no_reader(self):
+        with mock.patch.object(gateway, "_kins_is_switchable", lambda: False):
+            self.assertTrue(self.one()["ok"])
+        self.assertEqual(self.calls(), [("jog", (JC, 0, 0, 5.0))])
+
+
+class TestUnsupportedKinematics(_Switchable):
+    """Codex R694 MT694-02: several raw modes share semantic 3 — raw 2 and 3
+    on a TRT machine — so a homed jog starts in none of them, inside too."""
+    TWP = False
+
+    def test_no_homed_jog_inside_or_outside(self):
+        for raw in (2.0, 3.0):
+            for x in (1.0, -0.2):
+                with self.subTest(raw=raw, x=x):
+                    self.kins_raw = raw
+                    self.at(x, 1.0, -1.0)
+                    self.refused_untouched(self.one(), f"Kinematics mode {int(raw)} unsupported — select Machine")
+
+    def test_entered_before_a_write_it_starts_nothing(self):
+        """Raw 2 to 3 compares equal, 3 = 3: the class refuses, not the comparison."""
+        self.kins_raw = 2.0
+        self.in_mode("teleop")
+        with mock.patch.object(gateway, "check_command", return_value=None):
+            read = gateway._controller_read(True)
+            before = gateway._jog_basis(read.state)
+            self.kins_raw = 3.0
+            now = gateway._controller_read(True)
+            self.assertIsNone(gateway._jog_basis_refusal(before, gateway._jog_basis(now.state), 0, set()))
+            for r in (read, now):
+                self.assertIn("unsupported", gateway._gate_on("jog", r, True))
+        for at in (1, 2):
+            with self.subTest(at=at):
+                self.kins_raw = 1.0
+                r = self.both(lambda: setattr(self, "kins_raw", 2.0), at)
+                self.assertEqual(r, {"ok": False, "error": "Kinematics mode 2 unsupported — select Machine"})
+                self.assertEqual(len(self.starts()), at - 1)
+
+    def test_the_stops_stay_open(self):
+        self.kins_raw = 1.0
+        self.assertTrue(self.one()["ok"])
+        self.kins_raw = 3.0
+        self.assertEqual(self.end(1), {"ok": True})
+        self.assertEqual(self.stops(), [(JS, 0, 0)])
+
+
+class TestTheMoveOffsReasonAtItsSwitches(_SL):
+    """Codex R694 MT694-03: the axis still past that limit, its joint still
+    the one — asked before the switch to MANUAL and before joint mode too."""
+
+    def setUp(self):
+        super().setUp()
+        self.at(-0.5, 1.0, -1.0)
+        self.warm()
+
+    def switched(self, change, mode, motion="teleop"):
+        self.cmd.calls.clear()
+        gateway._jog_leases = jog_lease.LeaseTable()
+        self.motion = motion
+        self.at(-0.5, 1.0, -1.0)
+        current().stat.task_mode = mode
+
+        def changed():
+            change()
+            current().stat.task_mode = mode
+        with mock.patch.object(gateway, "_sl_mapping", gateway._sl_mapping):      # (a change may set another)
+            return self.at_the_write(self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1}), changed,
+                                     snapshot=_payload(inpos=True, current_vel=0.0, task_mode=mode))
+
+    def test_gone_unread_or_reversed_no_switch_goes_out(self):
+        def unread():
+            current().stat.joint = ({"homing": 0},) + current().stat.joint[1:]
+
+        def another_joint():
+            rows = [dict(r, joint=(r["joint"] + 1) % 3) for r in gateway._sl_mapping()]
+            gateway._sl_mapping = lambda: rows
+            # the new joint of X stands past the same limit, the same way
+            st = current().stat
+            st.joint_position = (-0.5, -0.7) + st.joint_position[2:]
+        cases = {
+            "gone": (lambda: self.at(1.0, 1.0, -1.0), sl.LIMITS_CHANGED),
+            "past the other limit": (lambda: self.at(686.0, 1.0, -1.0), sl.LIMITS_CHANGED),
+            "unread": (unread, sl.LIMITS_UNREAD.format(L="X")),
+            "another joint": (another_joint, sl.LIMITS_CHANGED),
+        }
+        for name, (change, reason) in cases.items():
+            for mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_MANUAL):
+                with self.subTest(name, task_mode=mode):
+                    r = self.switched(change, mode)
+                    self.assertEqual(r, {"ok": False, "error": reason})
+                    self.assertEqual(self.calls(), [], "no switch, no step")
+
+    def test_still_past_it_switches_and_steps(self):
+        r = self.switched(lambda: self.at(-0.4, 1.0, -1.0), linuxcnc.MODE_MDI)
+        self.assertEqual(r, {"ok": True})
+        self.assertEqual([c[0] for c in self.calls()], ["mode", "teleop_enable", "jog"])

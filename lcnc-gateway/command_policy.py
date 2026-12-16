@@ -204,6 +204,14 @@ _R_HOMED: Requirement = (lambda s: s.is_homed, "Not homed — press Home All")
 #: Jogging: homed, or joint-wise before homing where the machine declares it
 #: (package E) — which axes may move, and how fast, the handler decides.
 _R_HOMED_OR_JOINT_JOG: Requirement = (lambda s: s.is_homed or s.joint_jog_before_homing, _R_HOMED[1])
+#: A homed jog under a kinematics mode this gateway cannot name (semantic_kins
+#: 3) is closed, inside every window too (admission package stage 2, Codex
+#: R694 MT694-02): several raw modes share the 3, so neither the identity
+#: machine's move-off nor the joint-mode way back inside is proven right, and
+#: a change from one to the other would go unseen. Before homing the jog moves
+#: a joint, whatever the mode. The stops stay open.
+_R_JOG_KINS: Requirement = (lambda s: not s.is_homed or semantic_kins(s) != 3,
+                            "Kinematics mode unsupported — select Machine")
 _R_EOFFSET_KNOWN: Requirement = (lambda s: s.eoffset_enabled is not None,
                     "Surface compensation state unknown — HAL reader stale")
 _R_NO_EOFFSET: Requirement = (lambda s: s.eoffset_enabled is False,
@@ -646,7 +654,7 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # no NEW jog while homing runs (Codex R219 BG-35): motion rejects it
     # (command.c v2.9.4:785/853), and a booked jog's stop would cancel the
     # homing; an unread homing state opens nothing. The stops stay open.
-    "jog":      _BASE + _IDLE + (_R_HOMING_KNOWN, _R_NOT_HOMING, _R_HOMED_OR_JOINT_JOG),
+    "jog":      _BASE + _IDLE + (_R_HOMING_KNOWN, _R_NOT_HOMING, _R_HOMED_OR_JOINT_JOG, _R_JOG_KINS),
     "override": _BASE,
     "ready":    _BASE + _IDLE + (_R_HOMED,),
     # Program start (Cycle Start / run-from-line): `ready` plus the
@@ -763,6 +771,8 @@ def _gate_reason(gate: str, s: MachineState) -> Optional[str]:
             # The composite rules' reasons name the exact stranded state.
             if ok is _R_RUNNABLE[0]:
                 return kins_runnable(s) or message
+            if ok is _R_JOG_KINS[0]:
+                return _unsupported_mode_msg(s)
             if ok is _R_STEP[0]:
                 return step_refusal(s) or message
             if ok is _R_MACHINE_FRAME[0]:

@@ -205,12 +205,32 @@ def controller_reads(stat, *, homed=True, homing=False, **over):
     stat.axis = tuple({"min_position_limit": -1e6, "max_position_limit": 1e6} for _ in range(9))
     now = dict(estop=False, enabled=True, interp_state=linuxcnc.INTERP_IDLE, paused=False,
                task_mode=linuxcnc.MODE_MANUAL, inpos=True, current_vel=0.0, pocket_prepped=-1,
-               joint_position=(0.0,) * 16, position=(0.0,) * 9,
+               # a homed machine stands in teleop, an unhomed one in joint mode (task's)
+               motion_mode=linuxcnc.TRAJ_MODE_TELEOP if homed else linuxcnc.TRAJ_MODE_FREE,
+               joint_position=(0.0,) * 16, joint_actual_position=(0.0,) * 16, position=(0.0,) * 9,
                # the canonical position: rotaries parked, as the snapshot's
                # rotary_at_zero (a write's own read judges the tilt, stage 1)
                actual_position=(0.0,) * 9)
     for k, v in {**now, **over}.items():
         setattr(stat, k, v)
+
+
+def joint_outside(stat, *joints, by=0.5):
+    """These joints stand `by` past their own soft-limit maximum — on the
+    controller's read, where a jog looks (admission package stage 2), never
+    the published joints_beyond_limit."""
+    stat.joint = tuple({**row, "max_position_limit": stat.joint_actual_position[j] - by} if j in joints else row
+                       for j, row in enumerate(stat.joint))
+
+
+def takes_teleop(cmd):
+    """Motion takes a teleop switch (the recording CMD only records it): a
+    jog goes out only in the mode it was chosen for."""
+    def teleop_enable(enable):
+        cmd.calls.append(("teleop_enable", (enable,), {}))
+        current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP if enable else linuxcnc.TRAJ_MODE_FREE
+        return 0
+    cmd.teleop_enable = teleop_enable
 
 
 class TestPolicyInputsFromTheSnapshot(unittest.TestCase):

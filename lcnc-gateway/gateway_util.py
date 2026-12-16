@@ -2206,11 +2206,13 @@ def midrun_table_action(drift, published_for_file, has_params, pin_unsupported):
     return "pinned", None
 
 
-def joints_beyond_limits(joint_pos, limits, eps=1e-6):
-    """Indices of joints whose position lies OUTSIDE [min, max] (by more than
-    eps). `limits` is a sequence of (min, max) per joint (STAT.joint[i]
-    min_position_limit / max_position_limit); a None entry on either side
-    means unknown → never flagged. Pure.
+def joint_window_sides(joint_pos, limits, eps=1e-6):
+    """({joint: "min" | "max"}, [unread joints]): the joints whose position
+    lies OUTSIDE [min, max] by more than eps, with the side they left it on,
+    and the joints whose position or window was not read (missing, None, not
+    finite) — unknown, never inside (Codex R693 MT693-02). `limits` is a
+    sequence of (min, max) per joint (STAT.joint[i] min_position_limit /
+    max_position_limit). Pure.
 
     Why this exists (2026-09-05, TWP sim, Z0 = top of travel): under TCP/TOOL
     kins the WORLD Z window is lifted, so a +Z teleop jog toward the top can
@@ -2219,23 +2221,22 @@ def joints_beyond_limits(joint_pos, limits, eps=1e-6):
     soft limit") and REFUSES every further world-mode move — teleop jogs and
     MDI alike — while the joint sits outside its window. STAT's per-joint
     max_soft_limit flag read 0 in that state; the position vs its limits is
-    the truth. The gateway jogs in JOINT mode while this list is non-empty."""
-    out = []
-    for i, pos in enumerate(joint_pos or []):
-        if i >= len(limits or []):
-            break
-        lim = limits[i]
-        if not lim or lim[0] is None or lim[1] is None or pos is None:
-            continue
+    the truth. The gateway jogs in JOINT mode while a joint stands outside."""
+    pos, lims = list(joint_pos or []), list(limits or [])
+    sides, unread = {}, []
+    for i in range(max(len(pos), len(lims))):
         try:
-            p, lo, hi = float(pos), float(lim[0]), float(lim[1])
-        except (TypeError, ValueError):
+            p, lo, hi = float(pos[i]), float(lims[i][0]), float(lims[i][1])
+        except (TypeError, ValueError, IndexError):
+            unread.append(i)
             continue
         if not (math.isfinite(p) and math.isfinite(lo) and math.isfinite(hi)):
-            continue
-        if p < lo - eps or p > hi + eps:
-            out.append(i)
-    return out
+            unread.append(i)
+        elif p < lo - eps:
+            sides[i] = "min"
+        elif p > hi + eps:
+            sides[i] = "max"
+    return sides, unread
 
 
 def evaluate_rotary_drift(seed, rotary_abc, eps=0.01):

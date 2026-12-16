@@ -22,7 +22,8 @@ import gateway  # noqa: E402
 import command_policy as cp  # noqa: E402
 from gateway_util import step_span_refusal, STEP_TRAVEL_UNKNOWN, axis_joint_rows, limit_span  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
-from test_button_gates import controller_reads  # noqa: E402
+from test_button_gates import controller_reads, joint_outside  # noqa: E402
+from tool_io_fixture import publish_reader  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 
 LIMITS = cp.MachineLimits(n_axes=3, n_joints=3, max_jog_velocity=50.0, max_spindle_speed=3000.0,
@@ -545,15 +546,9 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
         super().setUp()
         st = current().stat
         st.joints, st.axis_mask, st.homed = 3, 0b111, (1, 1, 1, 0, 0, 0, 0, 0, 0)
-        self.flag = 0
-        for patch in (unittest.mock.patch.object(gateway, "_axis_joint_map", lambda: {"axes": self.ROWS, "reason": None}),
-                      unittest.mock.patch.object(gateway, "_jog_mode_flag", self._flag)):
-            patch.start()
-            self.addCleanup(patch.stop)
-
-    async def _flag(self, teleop_only=False, admit=None):
-        self.teleop_only = teleop_only       # SL (R545 MT-I72): the proven identity machine's teleop-only jog
-        return self.flag
+        patch = unittest.mock.patch.object(gateway, "_axis_joint_map", lambda: {"axes": self.ROWS, "reason": None})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def step(self, distance, beyond=(), mode=None, **over):
         current().stat.motion_mode = mode
@@ -574,7 +569,8 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
         p.start()
         self.addCleanup(p.stop)
         tcp = {"kins_type": 0.0, "reader_fresh": True}
-        self.flag = 1
+        publish_reader(self, gateway, {"kins_type": 0.0, "z_eoffset_enable": False})
+        joint_outside(current().stat, 0)         # where the jog looks: the controller's own read
         r = self.step(200.0, beyond=["X"], mode=linuxcnc.TRAJ_MODE_FREE, **tcp)
         self.assertFalse(r["ok"], r)
         self.assertIn("joint 0", r["error"])
@@ -584,7 +580,6 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
         self.assertEqual(self.jogs(), [(linuxcnc.JOG_INCREMENT, 1, 0, 5.0, 50.0)], "the joint, under its span")
 
     def test_in_teleop_the_axis_span_and_the_canonical_axis(self):
-        self.flag = 0
         r = self.step(200.0, mode=linuxcnc.TRAJ_MODE_TELEOP)
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.jogs(), [(linuxcnc.JOG_INCREMENT, 0, 0, 5.0, 200.0)])
@@ -593,21 +588,26 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
         self.assertIn("axis X", r["error"])
 
     def test_teleop_not_reached_writes_no_jog(self):
-        self.flag = 1                            # expected teleop, the helper ends in joint mode
+        # expected teleop; the switch is sent and motion stays in joint mode
         r = self.step(200.0, mode=linuxcnc.TRAJ_MODE_FREE)
+        self.assertIn(("teleop_enable", (1,), {}), self.cmd.calls)
         self.assertEqual(r, {"ok": False, "error": gateway.JOG_MODE_CHANGED})
         self.assertEqual(self.jogs(), [])
 
     def test_a_mode_change_after_the_match_is_caught_at_the_write(self):
-        self.flag = 0                            # the helper says teleop ...
-        r = self.step(200.0, mode=linuxcnc.TRAJ_MODE_FREE)   # ... the controller reads free at the write
+        taken = gateway._jog_take_mode
+
+        async def lost(*a):
+            await taken(*a)                      # teleop confirmed ...
+            current().stat.motion_mode = linuxcnc.TRAJ_MODE_FREE   # ... the controller reads free at the write
+        with unittest.mock.patch.object(gateway, "_jog_take_mode", lost):
+            r = self.step(200.0, mode=linuxcnc.TRAJ_MODE_TELEOP)
         self.assertFalse(r["ok"], r)
         self.assertIn("Jog mode changed", r["error"])
         self.assertEqual(self.jogs(), [])
 
     def test_an_unknown_travel_closes_the_step_but_not_the_continuous_jog(self):
         self.ROWS = [dict(r, axis_span=None) for r in self.ROWS]
-        self.flag = 0
         r = self.step(1.0, mode=linuxcnc.TRAJ_MODE_TELEOP)
         self.assertEqual(r, {"ok": False, "error": STEP_TRAVEL_UNKNOWN})
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP

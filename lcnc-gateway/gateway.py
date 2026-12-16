@@ -25,8 +25,8 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import replace as _dc_replace
 from types import SimpleNamespace
-from typing import (Any, AsyncIterator, Awaitable, Callable, Concatenate, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, Optional,
-                    ParamSpec, Sequence, Tuple, Union, cast)
+from typing import (AbstractSet, Any, AsyncIterator, Awaitable, Callable, Concatenate, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, Optional,
+                    ParamSpec, Sequence, Set, Tuple, Union, cast)
 from fastapi.staticfiles import StaticFiles
 import re
 from urllib.parse import urlsplit
@@ -7790,19 +7790,14 @@ def _auto_running() -> bool:
 #: A jog prepared homed met an unhomed machine at its write, or the reverse
 #: (Codex R219 BG-33): its target, gantry closure and cap no longer hold.
 JOG_HOMING_CHANGED = "Homing state changed — jog again"
-#: a step's mode (joint / teleop) is not the one its travel was judged under
-#: (package 3a, Codex R364–R365): no jog is written
-JOG_MODE_CHANGED = "Jog mode changed — step again"
+#: what a jog was chosen under — its mode (joint / teleop), its kinematics,
+#: the joints at a limit — is not what its write finds (package 3a, Codex
+#: R364–R365; every homed jog since admission package stage 2): none written
+JOG_MODE_CHANGED = "Jog mode changed — jog again"
 #: A multi-jog (the strip's diagonals) before homing starts two joints at once
 #: — no single joint, like a coordinated move (package F, operator
 #: 2026-10-28; AXIS and gmoccapy have no diagonals in joint mode).
 DIAGONAL_BEFORE_HOMING = "Diagonal jog after Home All"
-
-
-def _homed_now() -> Optional[bool]:
-    """Every configured joint homed, on a read taken now; None unread."""
-    link().stat.poll()
-    return _status_runtime_mod.homed_of(safe_get("homed", None), safe_get("joints", 0))
 
 
 def _lease_refused(why: str) -> Dict[str, Any]:
@@ -8058,47 +8053,94 @@ def _sl_pairs(stat_read: Callable[[str], Any]) -> Optional[List[Dict[str, Any]]]
 def _sl_states(stat_read: Callable[[str], Any], kins: Optional[int], homed: Optional[bool]) -> Optional[List[Dict[str, Any]]]:
     """The published `limit_state`: per state {axis, letter, joint, kind,
     side, away, windows, overshoot, reason, class}. [] = none. None =
-    unknown (no kins, no limits) — every jog closes then. Homed only (LinuxCNC
-    skips unhomed joints, control.c:1494–1496); before homing package E."""
+    unknown (the limits or a position unread) — every jog closes then. Homed
+    only (LinuxCNC skips unhomed joints, control.c:1494–1496); before homing
+    package E."""
     if homed is not True:
         return []
     pairs = _sl_pairs(stat_read)
     if pairs is None:
         return None
+    if kins is None:
+        return _sl_unknown_kins_states(stat_read, pairs)
+    return _sl_identity_states(pairs) if kins == 0 else _sl_world_states(stat_read, pairs)
+
+
+def _sl_identity_states(pairs: Sequence[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    """The proven identity machine: each joint's COMMANDED position against
+    its own and its axis' window (G1)."""
     out = []
-    if kins == 0:
-        for pr in pairs:
-            if pr["joint"] is None:
-                continue
-            c = _sl.classify(pr["letter"], pr["p"], pr["bounds"])
-            if c["kind"] == "inside":
-                continue
-            if c["kind"] == "unknown":
-                return None
-            ent = {"axis": pr["axis"], "letter": pr["letter"], "joint": pr["joint"], "kind": c["kind"],
-                   "class": "identity", "reason": c.get("reason")}
-            if c["kind"] == "past":
-                ent.update(side=c["side"], away=c["away"], windows=c["windows"], overshoot=c["overshoot"],
-                           reason=_sl.toward_reason(pr["letter"], c["side"], c["away"]))
-            out.append(ent)
-        return out
-    # non-identity (or unknown): the AXIS window from the commanded world
-    # position; joint-window states stay today's fallback (joints_beyond_limit)
+    for pr in pairs:
+        if pr["joint"] is None:
+            continue
+        c = _sl.classify(pr["letter"], pr["p"], pr["bounds"])
+        if c["kind"] == "inside":
+            continue
+        if c["kind"] == "unknown":
+            return None
+        ent = {"axis": pr["axis"], "letter": pr["letter"], "joint": pr["joint"], "kind": c["kind"],
+               "class": "identity", "reason": c.get("reason")}
+        if c["kind"] == "past":
+            ent.update(side=c["side"], away=c["away"], windows=c["windows"], overshoot=c["overshoot"],
+                       reason=_sl.toward_reason(pr["letter"], c["side"], c["away"]))
+        out.append(ent)
+    return out
+
+
+def _sl_world_states(stat_read: Callable[[str], Any], pairs: Sequence[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    """A known non-identity mode: the AXIS window from the commanded world
+    position; a joint outside its own window stays the joint-mode fallback's
+    (_JogBasis.beyond, published as joints_beyond_limit)."""
     pos, ainfo = stat_read("position"), stat_read("axis")
     if pos is None or ainfo is None:
         return None
+    out = []
     for pr in pairs:
         c_i = pr["canonical"]
         try:
+            if c_i < 0:
+                return None
             v = float(pos[c_i]); lo = float(ainfo[c_i]["min_position_limit"]); hi = float(ainfo[c_i]["max_position_limit"])
         except (IndexError, KeyError, TypeError, ValueError):
-            continue
-        if not (v < lo or v > hi):
-            continue
-        reason = _sl.KINS_UNREAD if kins is None else _sl.NONIDENTITY_GAP.format(L=pr["letter"])
-        out.append({"axis": pr["axis"], "letter": pr["letter"], "joint": pr["joint"], "kind": "closed",
-                    "class": "unknown" if kins is None else "other", "reason": reason})
+            return None      # a window not read is unknown, never inside (R693 MT693-02)
+        if not (math.isfinite(v) and math.isfinite(lo) and math.isfinite(hi)):
+            return None
+        if v < lo or v > hi:
+            out.append({"axis": pr["axis"], "letter": pr["letter"], "joint": pr["joint"], "kind": "closed",
+                        "class": "other", "reason": _sl.NONIDENTITY_GAP.format(L=pr["letter"])})
     return out
+
+
+def _sl_unknown_kins_states(stat_read: Callable[[str], Any], pairs: Sequence[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    """The kinematics unread (a switchable machine, a stale reader): a jog in
+    teleop is free only when EVERY mode's own calculation finds nothing on
+    this one read (Codex R694 MT694-01) — the identity machine's, which needs
+    the proven mapping, the world window's and the joints' feedback. The
+    world one alone hid an identity machine's joint past its window by less
+    than the feedback's tolerance, or ahead of its feedback. A finding in any
+    of them, or no mapping, closes every axis with the kinematics' reason:
+    which way would be off a limit depends on the mode nobody read."""
+    if pairs:
+        found = (_sl_identity_states(pairs), _sl_world_states(stat_read, pairs), _joints_beyond_now(stat_read))
+        if any(f is None for f in found):
+            return None
+        if not any(found):
+            return []
+    letters = _axes_from_mask(int(stat_read("axis_mask") or 0))
+    return [{"axis": i, "letter": L, "joint": None, "kind": "closed", "class": "unknown", "reason": _sl.KINS_UNREAD}
+            for i, L in enumerate(letters)] or None
+
+
+def _joints_beyond_now(stat_read: Callable[[str], Any]) -> Optional[Dict[int, str]]:
+    """The joints whose FEEDBACK stands outside their own window → the side;
+    None when one of them was not read — unknown, never inside."""
+    try:
+        windows = _status_runtime_mod.joint_windows_of(stat_read("joint_actual_position"), stat_read("joint"),
+                                                       stat_read("joints"))
+    except (TypeError, ValueError, AttributeError) as exc:
+        _trace.emit("jog.joint_windows_unreadable", level="warn", error=repr(exc)[:120])
+        return None
+    return None if windows is None or windows[1] else windows[0]
 
 
 def _sl_status_now(pstate: Any = None) -> Tuple[Optional[List[Dict[str, Any]]], Optional[List[str]]]:
@@ -8114,6 +8156,72 @@ def _sl_status_now(pstate: Any = None) -> Tuple[Optional[List[Dict[str, Any]]], 
     if kins == 0 and states is not None and _sl_mapping() is not None:
         return states, [s["letter"] for s in states if "joint" in (s.get("windows") or [])]
     return states, None
+
+
+@dataclass(frozen=True)
+class _JogBasis:
+    """What a homed jog's mode, its target and its step's span are CHOSEN
+    under (admission package stage 2, Codex R682 MT682-02 / R693): ONE STAT
+    poll and the live connection's reader snapshot (_controller_read), never
+    the published status. Read once per command, and again at each of its
+    writes (_jog_basis_refusal)."""
+    #: command_policy.semantic_kins — 0 identity, 1 TCP, 2 TOOL; None unknown.
+    #: Never 3: several unsupported modes share it, so the `jog` class itself
+    #: refuses a homed jog there (Codex R694 MT694-02)
+    kins: Optional[int]
+    #: _sl_states: the limit states; None unknown
+    states: Optional[List[Dict[str, Any]]]
+    #: the joints outside their own window → the side; None unknown
+    beyond: Optional[Dict[int, str]]
+
+
+def _jog_basis(state: Any) -> _JogBasis:
+    """The basis on the STAT poll the caller's _controller_read just took and
+    the policy `state` it built. The proven identity machine's joints follow
+    the COMMANDED positions, like its states (G1); every other machine's the
+    feedback, as the published `joints_beyond_limit`."""
+    from command_policy import semantic_kins
+
+    def stat_read(k: str) -> Any:
+        return safe_get(k, None)
+    kins = semantic_kins(state)
+    states = _sl_states(stat_read, kins, True)
+    if kins == 0 and _sl_mapping() is not None:
+        return _JogBasis(kins, states, None if states is None else {
+            s["joint"]: s.get("side", "") for s in states if "joint" in (s.get("windows") or [])})
+    return _JogBasis(kins, states, _joints_beyond_now(stat_read))
+
+
+def _jog_basis_refusal(prepared: _JogBasis, now: _JogBasis, jf: int, started: AbstractSet[int]) -> Optional[str]:
+    """Does the choice made under `prepared` still hold on `now`, the read of
+    this write's own admission (Codex R693 MT693-01)? None, or why not.
+
+    Teleop (`jf` 0) needs every window free, at every axis' write. The joint
+    mode (`jf` 1, a known non-identity mode's way back inside) needs the
+    joints that stood outside unchanged, side included: only a joint this
+    command already STARTED may have come back inside since. No axis window
+    may be violated in either. The kinematics are the prepared ones."""
+    if now.kins != prepared.kins:
+        why = JOG_MODE_CHANGED
+    elif now.states is None or now.beyond is None or prepared.beyond is None:
+        why = _sl.LIMITS_UNREAD.format(L="Axis")
+    elif now.states:
+        why = str(now.states[0].get("reason") or JOG_MODE_CHANGED)
+    elif not jf:
+        why = JOG_MODE_CHANGED if now.beyond else None
+    else:
+        came = now.beyond.items() - prepared.beyond.items()
+        gone = prepared.beyond.keys() - now.beyond.keys()
+        why = JOG_MODE_CHANGED if came or gone - started else None
+    if why:
+        _trace.emit("jog.basis_changed", level="info", reason=why, jf=jf, started=sorted(started),
+                    prepared=_jog_basis_public(prepared), now=_jog_basis_public(now))
+    return why
+
+
+def _jog_basis_public(b: _JogBasis) -> Dict[str, Any]:
+    return {"kins": b.kins, "states": None if b.states is None else [s.get("letter") for s in b.states],
+            "beyond": None if b.beyond is None else {str(j): side for j, side in sorted(b.beyond.items())}}
 
 
 def _sl_move_off_public() -> Optional[Dict[str, Any]]:
@@ -8234,36 +8342,37 @@ SL_ORDINARY_TELEOP = "teleop-only"
 
 
 async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float]]],
-                    lease_key: Optional[Tuple[str, int]], admit: Callable[[], Optional[str]]
-                    ) -> Any:
-    """The homed jog's SL decision. None: no SL situation on a machine
-    outside the proven identity class — the ordinary path as before (the
-    known non-identity fallback). SL_ORDINARY_TELEOP: the proven identity
-    machine with no state on this read — the ordinary jog in teleop only.
-    Otherwise the reply dict: a refusal, an absorbed follow-up, or the
-    move-off written. Caller holds `_cmd_lock`."""
+                    lease_key: Optional[Tuple[str, int]], admit: Callable[[], Optional[str]],
+                    basis: _JogBasis) -> Any:
+    """The homed jog's SL decision on its `basis`. None: no SL situation on a
+    machine outside the proven identity class — the ordinary path (with a
+    joint outside its window: the known non-identity fallback in joint mode).
+    SL_ORDINARY_TELEOP: the proven identity machine with no state on this
+    read — the ordinary jog. Otherwise the reply dict: a refusal, an absorbed
+    follow-up, or the move-off written. Caller holds `_cmd_lock`.
+
+    Kinematics UNKNOWN (a stale reader on a switchable machine): the ordinary
+    teleop jog while no mode's calculation finds anything
+    (_sl_unknown_kins_states) — a stale reader alone closes no jog — and
+    never the joint-mode fallback or the move-off."""
     global _move_off
     rec = _move_off
     if rec is not None and rec.ended:
         _move_off = rec = None
-    lk = link()
-    lk.stat.poll()
-    kins = _sl_kins_class()
-    states = _sl_states(lambda k: safe_get(k, None), kins, True)
+    kins, states = basis.kins, basis.states
     if rec is None and states == []:
-        beyond = getattr(_shared_status, "joints_beyond_limit", None) or []
-        if beyond and kins is None:
-            return {"ok": False, "error": _sl.KINS_UNREAD}
+        if basis.beyond is None:
+            return {"ok": False, "error": _sl.LIMITS_UNREAD.format(L="Axis")}
         if kins == 0 and _sl_mapping() is not None:
             # the proven identity machine with no state on THIS read: the
-            # ordinary jog runs in TELEOP only — a published (older)
-            # joints_beyond_limit never opens a FREE fallback (Codex R545
-            # MT-I72); the caller returns to teleop at a confirmed standstill
+            # ordinary jog runs in TELEOP only (Codex R545 MT-I72); the
+            # caller returns to teleop at a confirmed standstill
             return SL_ORDINARY_TELEOP
-        if beyond and kins == 0:
+        if basis.beyond and kins == 0:
             # an identity machine without a proven mapping: no move-off and
             # no guessed joint-mode fallback (plan v2 §1.1)
-            return {"ok": False, "error": _sl.NO_MAPPING.format(L=beyond[0])}
+            letters, j = _axes_from_mask(int(safe_get("axis_mask", 0) or 0)), min(basis.beyond)
+            return {"ok": False, "error": _sl.NO_MAPPING.format(L=letters[j] if j < len(letters) else f"J{j}")}
         return None
     if states is None:
         return {"ok": False, "error": _sl.LIMITS_UNREAD.format(L="Axis")}
@@ -8282,12 +8391,9 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
             rec.end_gesture("reversal")
             return {"ok": False, "error": "Release first, then jog again"}
         return {"ok": False, "error": rec.reason()}
-    # no record, a state stands
-    if kins is None:
-        return {"ok": False, "error": _sl.KINS_UNREAD}
+    # no record, a state stands: outside identity each is closed, its own reason
     if kins != 0:
-        gap = [s for s in states if s.get("class") == "other"]
-        return {"ok": False, "error": gap[0]["reason"]} if gap else None   # today's joint-window fallback
+        return {"ok": False, "error": states[0]["reason"]}
     if len(entries) != 1:
         return {"ok": False, "error": _sl.OTHER_FIRST.format(L=states[0]["letter"])}
     axis, vel, dist = entries[0]
@@ -8334,12 +8440,10 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
     return await _sl_write(axis, joint, letter, sign, speed, dist, lease_key, admit)
 
 
-def _sl_pair_now(axis: int) -> Tuple[Optional[float], Optional[_sl.Bounds], bool]:
+def _sl_pair_now(axis: int) -> Optional[Dict[str, Any]]:
+    """The axis' row of _sl_pairs on the poll just taken; None unread or unmapped."""
     pairs = _sl_pairs(lambda k: safe_get(k, None)) or []
-    pr = next((x for x in pairs if x["axis"] == axis), None)
-    if pr is None:
-        return None, None, False
-    return pr["p"], pr["bounds"], pr["angular"]
+    return next((x for x in pairs if x["axis"] == axis), None)
 
 
 async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float, dist: Optional[float],
@@ -8360,11 +8464,27 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
     wit0, why0 = _sl_witness(joint)
     if wit0 is None:
         return {"ok": False, "error": why0}
+
+    def finding_admit() -> Optional[str]:
+        # the REASON for the move-off, at every write of it — the switches to
+        # MANUAL and to joint mode too (Codex R694 MT694-03): the axis still
+        # maps to this joint and still stands past that limit, on the read
+        # admit() just took. Gone since: nothing is switched for it
+        why = admit()
+        if why:
+            return why
+        pr = _sl_pair_now(axis)
+        if pr is None or pr["bounds"] is None or pr["p"] is None:
+            return _sl.LIMITS_UNREAD.format(L=letter)
+        now = _sl.classify(letter, pr["p"], pr["bounds"])
+        if now["kind"] == "unknown":
+            return str(now["reason"])
+        return None if pr["joint"] == joint and now["kind"] == "past" and now["away"] == sign else _sl.LIMITS_CHANGED
     try:
-        await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
+        await set_mode(linuxcnc.MODE_MANUAL, admit=finding_admit)
         lk.stat.poll()
         if safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:
-            rc = await _cmd_blocking(lk, op(linuxcnc.command.teleop_enable, 0), wait=2, admit=admit)
+            rc = await _cmd_blocking(lk, op(linuxcnc.command.teleop_enable, 0), wait=2, admit=finding_admit)
             _trace.emit("jog.joint_mode_beyond_limit", level="warn", joints=[letter], rc=rc,
                         msg="soft-limit move-off — joint mode")
     except _WriteRefused as refused:
@@ -8375,9 +8495,10 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
     wit, why = _sl_witness(joint)
     if wit is None:
         return {"ok": False, "error": why}
-    p, bounds, angular = _sl_pair_now(axis)
-    if p is None or bounds is None or not bounds.known():
+    pr = _sl_pair_now(axis)
+    if pr is None or pr["p"] is None or pr["bounds"] is None or not pr["bounds"].known():
         return {"ok": False, "error": _sl.LIMITS_UNREAD.format(L=letter)}
+    p, bounds, angular = pr["p"], pr["bounds"], pr["angular"]
     cv = safe_get("current_vel", None)
     if not (wit.at_rest() and wit.pos == p and safe_get("inpos", None) is True
             and isinstance(cv, (int, float)) and abs(cv) <= 0.001):
@@ -8400,15 +8521,15 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
     box: Dict[str, Any] = {}
 
     def jog_admit() -> Optional[str]:
-        why = admit()
+        why = finding_admit()
         if why:
             return why
         if safe_get("motion_mode", None) != linuxcnc.TRAJ_MODE_FREE:
             return JOG_MODE_CHANGED
-        p_now, cur, _ang = _sl_pair_now(axis)
-        if cur is None or p_now != p:
+        pr_now = _sl_pair_now(axis)
+        if pr_now is None or pr_now["p"] != p:
             return _sl.LIMITS_CHANGED
-        why = _sl.final_admission(prepared, cur, end, c["side"], held)
+        why = _sl.final_admission(prepared, pr_now["bounds"], end, c["side"], held)
         if why:
             return why
         # the FULL preconditions again, on THIS thread's reads (Codex R545
@@ -8421,7 +8542,7 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         wit_now, why = _sl_witness(joint)
         if wit_now is None:
             return why
-        if not (wit_now.at_rest() and wit_now.pos == p_now):
+        if not (wit_now.at_rest() and wit_now.pos == p):
             return _sl.WAIT_STANDSTILL
         return None
 
@@ -8504,32 +8625,52 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         why = _lease_write_refusal(lease_key)
         if why:
             return _lease_refused(why)
-    gate = _gate_admit("jog", armed)
-    why = gate()
+    read = _controller_read(armed)
+    why = _gate_on("jog", read, armed)
     if why:
         return {"ok": False, "error": why}
-    before_homing = _homed_now() is not True
+    before_homing = not read.state.is_homed
+    # a homed jog's choice (_JogBasis), on the read just judged; before homing
+    # the declared joint and its cap are the whole choice
+    basis = None if before_homing else _jog_basis(read.state)
+    expected_jf = 1
+    started: Set[int] = set()   # the joints this command started (joint mode)
+
+    def class_admit() -> Tuple[Optional[str], _ControllerRead]:
+        """Each write's own read: the lease, the class, the homing state."""
+        now = _controller_read(armed)
+        why = _lease_write_refusal(lease_key) if lease_key is not None else None
+        why = why or _gate_on("jog", now, armed)
+        if why is None and (not now.state.is_homed) != before_homing:
+            why = JOG_HOMING_CHANGED
+        return why, now
 
     def admit() -> Optional[str]:
-        if lease_key is not None:
-            why = _lease_write_refusal(lease_key)
-            if why:
-                return why
-        why = gate()
-        if why:
+        # … and the choice, at every switch and at every jog
+        why, now = class_admit()
+        if why or basis is None:
             return why
-        return JOG_HOMING_CHANGED if (_homed_now() is not True) != before_homing else None
+        return _jog_basis_refusal(basis, _jog_basis(now.state), expected_jf, started)
+
+    def move_off_admit() -> Optional[str]:
+        # the bounded move-off judges its own finding and its windows at each
+        # write (_sl_write); its kinematics are the prepared ones too
+        why, now = class_admit()
+        if why or basis is None:
+            return why
+        from command_policy import semantic_kins
+        return None if semantic_kins(now.state) == basis.kins else JOG_MODE_CHANGED
 
     targets = None
     # A STEP addresses a target whose travel bounds it (package 3a, Q363-1,
     # Codex R364 VM364-01 / R365): the joint in joint mode, the axis in
-    # teleop — the mode EXPECTED here, before any preparatory write, by
-    # _jog_mode_flag's own rule, and confirmed AT THE CONTROLLER in the last
-    # admission inside each jog's write thread. An unknown target or travel
-    # closes the step jog; continuous jogs and the stops are not bounded.
+    # teleop — the mode CHOSEN here, before any preparatory write, and
+    # confirmed AT THE CONTROLLER in the last admission inside each jog's
+    # write thread. An unknown target or travel closes the step jog;
+    # continuous jogs and the stops are not bounded.
     step = any(dist is not None for _axis, _vel, dist in entries)
-    teleop_only = False        # the proven identity machine's ordinary jog (SL, MT-I72)
-    if before_homing:
+    identity = False           # the proven identity machine's ordinary jog (SL, MT-I72)
+    if basis is None:
         facts = _joint_jog_facts()
         if not facts["enabled"]:
             return {"ok": False, "error": facts["reason"] or "Not homed — press Home All"}
@@ -8547,16 +8688,15 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         # each axis' own closure first (the strip names it the same way)
         if len(targets) > 1:
             return {"ok": False, "error": DIAGONAL_BEFORE_HOMING}
-        expected_jf = 1
         span_rows = facts["axes"]
     else:
         # SL (plan SL v1–v5): a soft-limit state or a living move-off record
         # decides here, before any preparatory write
-        sl_reply = await _sl_start(cmd, list(entries), lease_key, admit)
+        sl_reply = await _sl_start(cmd, list(entries), lease_key, move_off_admit, basis)
         if isinstance(sl_reply, dict):
             return sl_reply
-        teleop_only = sl_reply == SL_ORDINARY_TELEOP
-        expected_jf = 0 if teleop_only else (1 if (getattr(_shared_status, "joints_beyond_limit", None) or []) else 0)
+        identity = sl_reply == SL_ORDINARY_TELEOP
+        expected_jf = 0 if identity or not basis.beyond else 1
         span_rows = _axis_joint_map()["axes"]
     if step:
         why = step_span_refusal(entries, expected_jf == 1, span_rows)
@@ -8564,32 +8704,31 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             return {"ok": False, "error": why}
 
     def jog_admit() -> Optional[str]:
-        # the jog's own last admission: the class and the homing state
-        # (admit), then — for a step — the mode its travel was judged under,
-        # on the controller read admit() just took in this thread
+        # the jog's own last admission: admit(), then motion in the mode the
+        # jog was chosen for — its target, and a step's travel, belong to it —
+        # on the controller read admit() just took in this thread. EVERY jog
+        # since stage 2 (Codex R693 MT693-02): a continuous one in teleop
+        # went out while motion stood in joint mode
         why = admit()
         if why:
             return why
-        # the mode the jog was chosen under, re-admitted at its write: a
-        # step's (its travel), the proven identity machine's teleop and the
-        # non-identity fallback's FREE (Codex R545 MT-I72)
-        if not (step or teleop_only or (not before_homing and expected_jf == 1)):
+        if safe_get("motion_mode", None) == _jog_motion_mode(expected_jf):
             return None
-        want = linuxcnc.TRAJ_MODE_FREE if expected_jf else linuxcnc.TRAJ_MODE_TELEOP
-        return None if safe_get("motion_mode", None) == want else JOG_MODE_CHANGED
+        _trace.emit("jog.motion_mode_changed", level="info", jf=expected_jf, motion_mode=safe_get("motion_mode", None))
+        return JOG_MODE_CHANGED
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
         if targets is None:
-            jf = await _jog_mode_flag(teleop_only=teleop_only, admit=admit)
-            if (step or teleop_only) and jf != expected_jf:
-                return {"ok": False, "error": JOG_MODE_CHANGED}
-            targets = [(axis, jf, _jog_axis_arg(axis, jf), vel, dist) for axis, vel, dist in entries]
+            await _jog_take_mode(expected_jf, identity, sorted(basis.beyond or ()) if basis else [], admit)
+            targets = [(axis, expected_jf, _jog_axis_arg(axis, expected_jf), vel, dist) for axis, vel, dist in entries]
         for axis, jf, arg, vel, dist in targets:
             lk = link()   # the write's Link — booked with it (MT-I09)
 
             def book(axis=axis, jf=jf, arg=arg, lk=lk):
                 _active_jogs[axis] = (jf, arg, lease_key if dist is None else None, next(_jog_gen), lk)
                 _jog_stop_failed.pop(axis, None)   # a new generation: its own stop is owed
+                if jf:
+                    started.add(arg)
             if dist is None:
                 rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel), wait=None, admit=jog_admit, written=book)
             else:
@@ -8653,15 +8792,6 @@ def _spawn_preview_task(coro):
     return task
 
 
-def _jog_joint_flag() -> int:
-    """Return the joint_flag for CMD.jog() based on current trajectory mode.
-    0 = Cartesian axis (TRAJ_MODE_TELEOP), 1 = joint (TRAJ_MODE_FREE, safe default)."""
-    link().stat.poll()
-    if safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:
-        return 0
-    return 1
-
-
 def _trace_jog(cmd: str, axis: int, jf: int, arg: int, **extra) -> None:
     """One `jog.cmd` event per NEW jog (never per stop): what was issued and
     what task/motion looked like at that instant. A jog that "did nothing"
@@ -8714,58 +8844,43 @@ def _teleop_return_admit(identity: bool, admit: Optional[Callable[[], Optional[s
     return check
 
 
-async def _jog_mode_flag(teleop_only: bool = False, admit: Optional[Callable[[], Optional[str]]] = None) -> int:
-    """joint_flag for a NEW jog, after putting motion in the right mode.
+def _jog_motion_mode(jf: int) -> int:
+    """The motion mode a jog of joint_flag `jf` runs in."""
+    return linuxcnc.TRAJ_MODE_FREE if jf else linuxcnc.TRAJ_MODE_TELEOP
 
-    While any joint sits outside its own soft-limit window (status
-    `joints_beyond_limit`, see gateway_util.joints_beyond_limits) motion
-    refuses every world-mode move — teleop jogs and MDI alike — and LinuxCNC's
-    own hint is "switch to joint mode to jog off soft limit". So: beyond →
-    FREE (joint) mode, jog the joint; back inside and homed → TELEOP again.
-    Both transitions are traced. jog_stop never switches mode (a stop must
-    address the jog that is running): it keeps using _jog_joint_flag()."""
+
+async def _jog_take_mode(jf: int, identity: bool, beyond: List[int], admit: Callable[[], Optional[str]]) -> None:
+    """Put motion in the mode a homed jog was CHOSEN for, or refuse the jog
+    (_WriteRefused) — never the other mode instead.
+
+    While a joint sits outside its own soft-limit window (_JogBasis.beyond,
+    gateway_util.joint_window_sides) motion refuses every world-mode move —
+    teleop jogs and MDI alike — and LinuxCNC's own hint is "switch to joint
+    mode to jog off soft limit". So: outside → FREE (joint) mode, jog the
+    joint; inside → TELEOP, back to it only with no move-off record and a
+    confirmed standstill, before the queue AND in the switch's own write (SL
+    plan v2 §2.6, Codex R547; `identity`: no limit state either). Both
+    switches are writes of their own, admitted like the jog, and traced. A
+    stop never comes here: it addresses the jog that is running."""
     link().stat.poll()
-    beyond = getattr(_shared_status, "joints_beyond_limit", None) or []
-    teleop = safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP
-    if teleop_only:
-        # the proven identity machine with no soft-limit state on the
-        # caller's read (SL, Codex R545 MT-I72): TELEOP or nothing — a
-        # published joints_beyond_limit never opens FREE here; back to teleop
-        # only with no record and a confirmed standstill
-        if teleop:
-            return 0
-        why = _teleop_return_refusal(True)            # before the queue: the early reason
+    if safe_get("motion_mode", None) == _jog_motion_mode(jf):
+        return
+    if jf:
+        rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 0), wait=2, admit=admit)
+        _trace.emit("jog.joint_mode_beyond_limit", level="warn", joints=beyond,
+                    rc=rc, msg="joint(s) outside their soft-limit window — jogging in joint mode")
+    else:
+        why = _teleop_return_refusal(identity)            # before the queue: the early reason
         if why:
             raise _WriteRefused(why)
         rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 1), wait=2,
-                                 admit=_teleop_return_admit(True, admit))
-        _trace.emit("jog.teleop_restored", level="info", rc=rc, sl=True)
-        link().stat.poll()
-        if safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:
-            return 0
-        raise _WriteRefused(JOG_MODE_CHANGED)
-    if beyond:
-        if teleop:
-            # the switch is a write of its own: the jog's class at it too
-            rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 0), wait=2, admit=admit)
-            _trace.emit("jog.joint_mode_beyond_limit", level="warn", joints=list(beyond),
-                        rc=rc, msg="joint(s) outside their soft-limit window — jogging in joint mode")
-        return 1
-    if not teleop and bool(getattr(_shared_status, "homed", False)):
-        # SL (plan v2 §2.6): back to teleop only with no move-off record and a
-        # confirmed standstill — before the queue AND in the switch's own
-        # write (Codex R547) — never a free joint-mode run instead
-        why = _teleop_return_refusal(False)
-        if why:
-            raise _WriteRefused(why)
-        rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 1), wait=2,
-                                 admit=_teleop_return_admit(False, admit))
+                                 admit=_teleop_return_admit(identity, admit))
         _trace.emit("jog.teleop_restored", level="info", rc=rc)
-        link().stat.poll()
-        if safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:
-            return 0
-        return 1
-    return 0 if teleop else 1
+    link().stat.poll()
+    if safe_get("motion_mode", None) != _jog_motion_mode(jf):
+        # the switch did not take: a joint jog must not go out as an axis', nor
+        # the reverse (Codex R693: the return that failed jogged the joint)
+        raise _WriteRefused(JOG_MODE_CHANGED)
 
 
 def _jog_axis_arg(idx: int, jf: int) -> int:

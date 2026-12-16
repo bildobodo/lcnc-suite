@@ -16,7 +16,7 @@ from pathlib import Path
 import gateway_util
 from gateway_util import (
     inflight_doomed_reason, rotary_hold_update, rotary_hold_settled,
-    joints_beyond_limits,
+    joint_window_sides,
     sanitize_filename,
     validate_extension,
     validate_path_within,
@@ -4269,22 +4269,30 @@ class TestWorldLimitCheck(unittest.TestCase):
         self.assertEqual(records[1]["axis"], "C")
 
 
-class TestJointsBeyondLimits(unittest.TestCase):
+class TestJointWindowSides(unittest.TestCase):
     def test_inside_is_empty(self):
-        self.assertEqual(joints_beyond_limits([0.0, -5.0, -1999.0], [(-5000, 5000), (-5000, 5000), (-2000, 0.01)]), [])
+        self.assertEqual(joint_window_sides([0.0, -5.0, -1999.0], [(-5000, 5000), (-5000, 5000), (-2000, 0.01)]), ({}, []))
 
     def test_beyond_ceiling_and_floor(self):
         lims = [(-5000, 5000), (-5000, 5000), (-2000, 0.01)]
-        self.assertEqual(joints_beyond_limits([0.0, 0.0, 0.057], lims), [2])      # the live case
-        self.assertEqual(joints_beyond_limits([0.0, 0.0, -2000.5], lims), [2])
-        self.assertEqual(joints_beyond_limits([5001.0, 0.0, 0.0], lims), [0])
+        self.assertEqual(joint_window_sides([0.0, 0.0, 0.057], lims), ({2: "max"}, []))      # the live case
+        self.assertEqual(joint_window_sides([0.0, 0.0, -2000.5], lims), ({2: "min"}, []))
+        self.assertEqual(joint_window_sides([5001.0, 0.0, 0.0], lims), ({0: "max"}, []))
 
-    def test_eps_and_unknowns_never_flag(self):
-        self.assertEqual(joints_beyond_limits([0.01 + 5e-7], [(-2000, 0.01)]), [])
-        self.assertEqual(joints_beyond_limits([9.0], [(None, 0.01)]), [])
-        self.assertEqual(joints_beyond_limits([9.0], [None]), [])
-        self.assertEqual(joints_beyond_limits([9.0, 9.0], [(-1, 1)]), [0])     # short limits → later joints unknown
-        self.assertEqual(joints_beyond_limits([float("nan")], [(-1, 1)]), [])
+    def test_eps_is_inside(self):
+        self.assertEqual(joint_window_sides([0.01 + 5e-7], [(-2000, 0.01)]), ({}, []))
+
+    def test_what_was_not_read_is_unknown_never_inside_and_never_flagged(self):
+        nan, inf = float("nan"), float("inf")
+        for pos, lims, unread in (([9.0], [(None, 0.01)], [0]), ([9.0], [None], [0]), ([None], [(-1, 1)], [0]),
+                                  ([9.0, 9.0], [(-1, 1)], [1]),            # short limits: the later joint
+                                  ([9.0], [(-1, 1), (-1, 1)], [1]),        # short positions, too
+                                  ([nan], [(-1, 1)], [0]), ([0.0], [(-1, nan)], [0]), ([0.0], [(-inf, 1)], [0]),
+                                  (["x"], [(-1, 1)], [0])):
+            with self.subTest(pos=pos, lims=lims):
+                sides, got = joint_window_sides(pos, lims)
+                self.assertEqual(got, unread)
+                self.assertEqual(sides, {0: "max"} if unread == [1] else {})
 
 
 class TestDriftGateOpen(unittest.TestCase):

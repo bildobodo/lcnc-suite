@@ -22,7 +22,7 @@ from link_fixture import connect_fake, current, use  # noqa: E402
 import fusion_import  # noqa: E402
 import bulk_pipeline  # noqa: E402
 from gateway_util import kins_mode_commands, read_load_record  # noqa: E402
-from test_button_gates import controller_reads  # noqa: E402
+from test_button_gates import controller_reads, joint_outside, takes_teleop  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 
 
@@ -362,16 +362,12 @@ class TestHandlerExecution(unittest.TestCase):
         # KNOWN non-identity mode only — here a switchable machine in TCP.
         current().stat.axis_mask = 0b111111
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
-
-        def teleop_enable(enable):
-            # motion takes the switch: the jog's write re-admits the mode it
-            # was chosen under (FREE here, Codex R545 MT-I72)
-            self.cmd.calls.append(("teleop_enable", (enable,), {}))
-            current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP if enable else linuxcnc.TRAJ_MODE_FREE
-        self.cmd.teleop_enable = teleop_enable
+        joint_outside(current().stat, 2)
+        takes_teleop(self.cmd)
         sw = gateway._kins_is_switchable
         gateway._kins_is_switchable = lambda: True
         self.addCleanup(lambda: setattr(gateway, "_kins_is_switchable", sw))
+        publish_reader(self, gateway, {"kins_type": 0.0, "z_eoffset_enable": False})
         gateway._shared_status = _payload(joints_beyond_limit=["Z"], kins_type=0.0, reader_fresh=True)
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 2, "vel": -5.0}, True))
         self.assertTrue(r["ok"])
@@ -392,6 +388,7 @@ class TestHandlerExecution(unittest.TestCase):
         # an identity machine whose axis→joint order is not proven
         current().stat.axis_mask = 0b111111
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
+        joint_outside(current().stat, 2)
         gateway._shared_status = _payload(joints_beyond_limit=["Z"])
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 2, "vel": -5.0}, True))
         self.assertEqual(r, {"ok": False, "error": "Z has no single joint — move-off closed"})
@@ -401,22 +398,35 @@ class TestHandlerExecution(unittest.TestCase):
     def test_jog_back_inside_restores_teleop(self):
         current().stat.axis_mask = 0b111111
         current().stat.motion_mode = getattr(linuxcnc, "TRAJ_MODE_FREE", 1)   # left there by the recovery jog (fake binding lacks the constant)
+        takes_teleop(self.cmd)
         gateway._shared_status = _payload(joints_beyond_limit=[], homed=True)
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 2, "vel": -5.0}, True))
         self.assertTrue(r["ok"])
         self.assertEqual(self.cmd.args_of("teleop_enable"), (1,))
 
     def test_joint_mode_jog_passes_list_index_through(self):
-        # No motion_mode attr -> _jog_joint_flag defaults to joint jog (1):
-        # the list index IS the joint number (trivkins follows COORDINATES).
+        # joint mode, no declared joint order: the list index IS the joint
+        # number (trivkins follows COORDINATES) — C of an XYZAC is joint 4
         current().stat.axis_mask = 0b101111
-        if hasattr(current().stat, "motion_mode"):
-            del current().stat.motion_mode
+        current().stat.joints, current().stat.homed = 5, (1,) * 5 + (0,) * 4
+        joint_outside(current().stat, 4)
+        takes_teleop(self.cmd)
+        sw = gateway._kins_is_switchable
+        gateway._kins_is_switchable = lambda: True
+        self.addCleanup(lambda: setattr(gateway, "_kins_is_switchable", sw))
+        publish_reader(self, gateway, {"kins_type": 0.0, "z_eoffset_enable": False})
         r = self._send({"cmd": "jog_cont", "axis": 4, "vel": 2.0})
-        self.assertTrue(r["ok"])
+        self.assertTrue(r["ok"], r)
         args = self.cmd.args_of("jog")
         self.assertEqual(args[1], 1)      # joint jog
         self.assertEqual(args[2], 4)      # joint number untouched
+
+    def test_a_homed_jog_with_the_motion_mode_unread_goes_out_nowhere(self):
+        # it went out as a joint jog (package stage 2, Codex R693 MT693-02)
+        current().stat.motion_mode = None
+        r = self._send({"cmd": "jog_cont", "axis": 2, "vel": 2.0})
+        self.assertEqual(r, {"ok": False, "error": gateway.JOG_MODE_CHANGED})
+        self.assertIsNone(self.cmd.args_of("jog"))
 
     def test_set_params_reports_the_mdi_set_on_rcs_done(self):
         # The REAL binding's wait_complete() returns RCS_DONE (1) on success,
@@ -2195,7 +2205,14 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         current().stat.interp_state = linuxcnc.INTERP_IDLE
         current().stat.estop, current().stat.enabled = False, True
         current().stat.joints, current().stat.homed = 5, (1,) * 5 + (0,) * 4
-        current().stat.joint = tuple({"homing": 0} for _ in range(9))   # no homing runs (R219 BG-35)
+        # no homing runs (R219 BG-35), every joint and axis inside its window,
+        # motion in teleop (a jog reads all of it now, admission stage 2)
+        window = {"min_position_limit": -1e6, "max_position_limit": 1e6}
+        current().stat.joint = tuple({"homing": 0, **window} for _ in range(9))
+        current().stat.axis = (window,) * 9
+        current().stat.joint_position = current().stat.joint_actual_position = (0.0,) * 16
+        current().stat.position = (0.0,) * 9
+        current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
         # standing (the binding always reads it): SL returns to teleop only
         # on a confirmed standstill (plan v2 §2.6)
         current().stat.inpos, current().stat.current_vel = True, 0.0
