@@ -59,9 +59,6 @@ class TestDeviceBinding(unittest.TestCase):
         h = _Harness()
         h.__enter__()
         self.addCleanup(h.__exit__)
-        # these tabs send no heartbeat, a page does: an evicted one leaves at
-        # once (the harness restores it)
-        gateway._HB_STALL_SEC = 60.0
 
     def saved(self, token, name="Dev"):
         """A saved device (M8: only its own "Save device" makes a profile)."""

@@ -817,28 +817,36 @@ class TestServerSideEnd(unittest.TestCase):
             self.assertEqual([f["reason"] for f in h.tags("ws.disconnect")], [f"ended: {whys[0]}"])
             self.assertEqual(h.tags("ws.shutdown_goodbye_sent") + h.tags("ws.shutdown_goodbye_failed"), [])
 
-    def test_a_silent_client_whose_close_hangs_still_ends(self):
-        """The eviction's close is bounded like every other end (second review,
-        note 3): its reader ends, the client leaves — no client stays behind
-        without a status loop, its commands dropped unanswered."""
-        closes, gone = [], threading.Event()
+    def test_a_silent_client_counts_until_its_close_returned(self):
+        """The eviction keeps the WS library's own bound on its close: the
+        last client's leaving ends the HAL heartbeat, so a shorter end would
+        be an earlier E-Stop (a peer that answers nothing, measured on a real
+        server: 26.2 s before and with this package, 16.7 s with the 0.5 s
+        bound of _end_ws_connection)."""
+        entered, let, returned = (threading.Event() for _ in range(3))
+        real, codes = gateway.WebSocket.close, []
 
-        async def close(_ws, code=1000, reason=None):
-            closes.append((code, reason))
+        async def close(ws, code=1000, reason=None):
+            codes.append((code, reason))
+            entered.set()
             try:
-                await asyncio.sleep(30)
-            except asyncio.CancelledError:
-                gone.set()
-                raise
+                await asyncio.to_thread(let.wait, 5)
+                returned.set()             # never reached by a close cut short
+            finally:
+                await real(ws, code=code, reason=reason)
         with ws_worker._Harness() as h, ws_worker.TestClient(gateway.app) as client:
             with client.websocket_connect("/ws"), mock.patch.object(gateway.WebSocket, "close", close):
                 self.assertTrue(ws_worker._until(lambda: len(gateway._clients) == 1))
                 gateway._HB_STALL_SEC = 0.05   # the harness restores it
-                self.assertTrue(gone.wait(4), "the close has no bound")
-                self.assertTrue(h.wait_tag("ws.disconnect", 5.0))
-            self.assertEqual(closes, [(1000, "Heartbeat timeout")])
-            self.assertEqual([f["reason"] for f in h.tags("ws.disconnect")], ["ended: heartbeat timeout"])
-            self.assertTrue(ws_worker._until(lambda: not gateway._clients))
+                try:
+                    self.assertTrue(entered.wait(4))
+                    time.sleep(gateway._END_CLOSE_S + 0.4)
+                    self.assertEqual([c.ending for c in gateway._clients.values()], ["heartbeat timeout"])
+                finally:
+                    let.set()
+                self.assertTrue(returned.wait(2), "the close was cut short")
+            self.assertTrue(h.wait_tag("ws.disconnect", 5.0))
+        self.assertEqual(codes, [(1000, "Heartbeat timeout")])
 
     def test_an_end_signs_no_stop_and_no_disarm(self):
         for msg, signed in (({"cmd": "mdi", "text": "x"}, True), ({"cmd": "arm", "armed": True}, True),

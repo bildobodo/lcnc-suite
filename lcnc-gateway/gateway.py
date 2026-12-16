@@ -9666,14 +9666,12 @@ def _drop_at_end(client_id: int, items: Sequence[Tuple[Dict[str, Any], Optional[
     return cmds
 
 
-async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["asyncio.Task"], why: str,
-                             *, code: int = 1011, reason: Optional[str] = None) -> None:
+async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["asyncio.Task"], why: str) -> None:
     """END this connection for good (Codex R516 rest A, plan checks v3 §1.2):
     a terminal send outcome — zero bytes after a send timeout (whose own close
     is already scheduled: taken over here), zero bytes after a RuntimeError
-    with NO close at all, or a raising send — or the eviction of a silent
-    disarmed client (1000 "Heartbeat timeout") must not leave an open socket
-    whose status producer stopped. A bounded close (`code`), then the READER
+    with NO close at all, or a raising send — must not leave an open socket
+    whose status producer stopped. A bounded close (1011), then the READER
     ends (its task is cancelled with `_END_CANCEL_MSG`; the endpoint's
     cleanup runs: the client leaves `_clients`, its leases and worker end).
     Idempotent: a second end, a close already sent, a reader already in its
@@ -9683,7 +9681,7 @@ async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["
     if _connection_ends(client, why):
         _trace.emit("ws.connection_ended", level="warn", client_id=client_id, why=why)
     try:
-        await asyncio.wait_for(ws.close(code=code, reason=reason), timeout=_END_CLOSE_S)
+        await asyncio.wait_for(ws.close(code=1011), timeout=_END_CLOSE_S)
     except Exception:  # noqa: BLE001 — closed or closing already (the send timeout's own close): taken over
         pass
     if client.reader_live and not client.end_cancelled and reader_task is not None and not reader_task.done():
@@ -19341,9 +19339,23 @@ async def ws_endpoint(ws: WebSocket):
                                     )
                             else:
                                 # Non-armed client stalled — evict to keep _clients accurate
-                                # Its end runs the finally block → removes from _clients → updates HAL pins
-                                await _end_ws_connection(ws, client, client_id, _reader_task, "heartbeat timeout",
-                                                         code=1000, reason="Heartbeat timeout")
+                                # Closing WS triggers finally block → removes from _clients → updates HAL pins.
+                                # The close keeps the WS library's own bound (NOT _END_CLOSE_S): until it
+                                # returns the client counts, and the last client's leaving ends the HAL
+                                # heartbeat — a shorter end is an earlier E-Stop, mid-program too.
+                                _connection_ends(client, "heartbeat timeout")   # before the close is awaited
+                                try:
+                                    await ws.close(code=1000, reason="Heartbeat timeout")
+                                except Exception as _e:
+                                    # Close failure is recoverable (finally block
+                                    # still runs cleanup) but worth surfacing —
+                                    # repeated occurrences indicate the WS layer
+                                    # is unhealthy.
+                                    _trace.emit(
+                                        "ws.close_failed", level="warn",
+                                        client_id=client_id, reason="hb_stall_nonarmed",
+                                        exc=type(_e).__name__, err=str(_e),
+                                    )
                                 return  # exit status_loop; finally block handles cleanup
 
                     # Full iteration completed without exception — reset failure counter.
