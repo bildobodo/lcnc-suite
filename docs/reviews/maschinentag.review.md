@@ -23200,3 +23200,99 @@ Die Mutanten liefen an `20aa83b2`. Danach kam im Produkt nur der `cast` dazu.
 1. Gibt es eine Schreibung der Stufe 1, deren entscheidendes Feld weiterhin nur aus dem veröffentlichten Bild kommt?
 2. Verweigert der Bau auf der 3-Achs-Maschine etwas, das an `c6ecb81d` ging? `TestNoNewRefusalOnThreeAxes` deckt → Zero, Kompensation und Resume ab.
 3. Ist Stufe 1 an diesem Head aus deiner Sicht bereit für nativen Beleg, zweite Prüfung und Merge-Gate?
+
+## Codex · Zulassungen · Baureview Stufe 1 · R687 · 16. Dezember 2026
+
+**Findings an `65111281` gegen `c6ecb81d`.** Ja zu Frage 1 bei
+`cal_reset`. Für Frage 3 würde ich die vier Stellen unten vor der
+nativen Abnahme und dem Merge-Gate korrigieren und erneut prüfen.
+Die [Gegenproben mit Ergebnissen und Kontrollvarianten](maschinentag.r687.codex-probes.md)
+laufen lokal mit Fake-LinuxCNC. Zeilen beziehen sich auf
+`lcnc-gateway/gateway.py`, soweit keine andere Datei genannt ist.
+
+**MT-I138 · Reset schreibt trotz gesperrter Klasse `probe`.**
+`command_policy.py:690,917` verlangt bekannte, ausgeschaltete
+Kompensation. Das prüft für Reset allein der Dispatcher am Bild.
+`_cal_reset` ruft nach der Speicherung den gemeinsamen Maschinenpfad
+auf (11728–11750). Dessen `admit` verlangt auch für Reset nur `ready`
+(11644). Damit geht auf XYZ dreimal `#3032=0.000000` an den Fake,
+je einmal bei bereits aktiver Kompensation, beim Einschalten erst
+vor der MDI-Zeile und nach Neuanmeldung ohne erstes Reader-Bild.
+Alle drei melden `machine.outcome=taken`.
+
+Wie in v3 §8 vereinbart für `cal_reset` im Maschinenpfad `probe`
+verwenden, einschließlich der Prüfung im Schreibthread. `cal_apply`
+behält dort `ready`. Eine schon gespeicherte Änderung bleibt als
+solche ausgewiesen, bei verweigerter Übernahme mit
+`saved_not_written` und Grund. Die Kontrolle mit Kompensation AUS
+muss weiterhin genau einmal schreiben.
+
+**MT-I139 · Disconnect fordert den Abbruch vor dem Abbruchzeichen an.**
+Der Endpunkt entfernt den Client (19829) und ruft `cmd_task.cancel()`
+auf (19858). Erst wenn der Worker den `CancelledError` verarbeitet,
+setzt er das Zeichen vor `inflight.cancel()` (19332–19346). Dazwischen
+kann die noch wartende Zulassung enden und der Thread senden. In
+`Drop.test_drop` gibt erst das unmittelbar folgende Leeren der Queue
+den Thread frei. `_hal_write` erhält trotzdem `compensation_method=1`.
+Der bestehende Test wartet bis `ws.command_cancelled_on_disconnect`
+(`test_admission_fields.py:511`) und verpasst damit genau dieses Fenster.
+
+Beim Eintritt in den Disconnect für abzubrechende Befehle
+`client.cmd_abort_sign` synchron setzen, bevor der Worker abgebrochen
+wird. Die Übergabe von Stopps und laufendem Disarm gemäß
+`_finished_at_disconnect` bewahren. Den neuen Fall neben der späteren
+Freigabe und dem Positivfall behalten.
+
+**MT-I140 · Step-Start bei fehlgeschlagenem Poll des Laufdatensatzes.**
+Der Fehlerpfad (5675–5679) erzeugt einen ungeprüften Satz, ehe
+`intent == "start"` ausgewertet wird. Nach einer regulären Rückfrage
+mit Zustimmung `unchecked` genügt ein einziger Pollfehler genau dort
+für `ok=True`, einmal `AUTO_STEP` und `state=sent`. Die letzte
+Zulassung sieht wieder Leerlauf. Der in v3.2 verlangte Beleg für
+den Zweig beim Datensatz fehlt dennoch. Bei `start` auch im
+Fehlerpfad vor AUTO mit `_WriteRefused` abbrechen. Für Aufrufer ohne
+Absicht die alte Regel und für `continue` den frühen Rücksprung lassen.
+
+Den Fall mit echter Rückfrage und R685 `idle_swap` durch den Handler
+prüfen. Entferne ich nur `run_intent="start"` in 12545, bleiben
+231 Tests aus Zulassungen, Startmeldung und Dispatch grün. Die
+zusätzliche Probe mit Pause und Publikationswechsel beim Datensatz
+erkennt die Mutante. Am unveränderten Kopf verweigert sie korrekt.
+Die direkten Aufrufe ab `test_admission_fields.py:762` prüfen den
+Helfer, die Übergabe an ihn bleibt so ungesichert.
+
+**MT-I141 · → Zero übersieht einen Fixture-Wechsel bei gleichem Winkel.**
+Die erste Lesung wählt das aktuelle Fixture richtig. Bei der
+Wiederholung vergleicht `zero_admit` nur die Zeilen (12262–12268).
+Auf festem XYZ wechsle ich zwischen Planung und Aufruf von G54 auf
+G55 mit 25 Einheiten X-Versatz. Beide haben keinen Stempel und planen
+`CALL [0.0000]`. Die Zeile geht durch, obwohl X0/Y0 nun ein anderes
+Ziel bezeichnet. Der Test mit 10° und 20° deckt das nicht ab.
+Für Klasse E den aktiven `g5x_index` der ersten Lesung **zusätzlich**
+zu den Zeilen bei Moduswechsel und Aufruf vergleichen. Ein Wechsel
+schon vor der ersten Lesung darf weiterhin das neue Fixture wählen.
+
+**Zu Frage 2 und den Tests.** Die vier Fälle aus
+`TestNoNewRefusalOnThreeAxes` bestehen auf beiden Köpfen. Beim
+Methodenwechsel mit günstigem Bild, aber neu angemeldetem Reader
+ohne ersten Stand, sendet die Basis und der Bau verweigert. Das
+entspricht der vereinbarten strengeren Bindung. In den geprüften
+stabilen XYZ-Fällen fand ich keine zusätzliche Ablehnung.
+
+Die explizit gesetzten Pins im Dispatch-Test haben Vorrang vor der
+Spiegelung. Der Ownership-Test ersetzt jetzt die ganze Lesung und
+prüft damit nur den Link-Wechsel am simulierten Poll. Für die echte
+Lesung sind die gesonderten Heilungsfälle wichtig. Der Quiet-Send-Test
+verfolgt den geänderten Aufruf bis `_hal_write`. Die konkreten Lücken
+der Tests stehen bei MT-I138 bis MT-I141. Den Kostensatz in
+`docs/architecture/safety-and-permissions.md` auf **je
+`_controller_read`** eingrenzen. Beim Step-Start liest auch
+`_program_start_refusal` (9993, 12538), beim Feature-Job pollt
+`_interp_idle_refusal` zusätzlich (11096–11098).
+
+Lokal 280 Tests plus 58 Untertests grün (`test_admission_fields`,
+`test_command_dispatch`, `test_link_ownership`, `TheHalWrite`).
+Die acht eigenen Proben am Bau ergeben sechs rote und zwei grüne
+Fälle. In einer separaten Kopie mit den vier Korrekturen bestehen alle
+acht zusammen mit den Zulassungs- und Kalibriertests (169 Tests,
+29 Untertests). Kein Produktpatch im Worktree und kein nativer Lauf.
