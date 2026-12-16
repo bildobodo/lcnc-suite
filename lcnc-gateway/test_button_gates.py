@@ -582,11 +582,12 @@ class TestDisarmJogStopUnhomed(_Handlers):
         current().stat.homed = [0, 0, 0]
         current().stat.joints = 3
         gateway._active_jogs.clear()
-        gateway._active_jogs[1] = (1, 1)   # a joint jog of joint 1, as started
+        # a joint jog of joint 1, as started on this connection
+        gateway._active_jogs[1] = (1, 1, None, next(gateway._jog_gen), gateway.current_link())
 
         async def go():
             async with gateway._get_cmd_lock():
-                await gateway._jog_stop_for_client()
+                await gateway._jog_stop_for_client(gateway.current_link())
         _run(go())
         args = self.cmd.args_of("jog")
         self.assertIsNotNone(args, "the jog was never stopped")

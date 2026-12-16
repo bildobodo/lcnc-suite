@@ -156,6 +156,7 @@ import start_ask as _sa
 from cal_runs import (CAL_ROUTINES, COUNTER_FILE, NOT_SETTLED, CalRun, CalState, CounterError, Cycle, DrainRequest,
                       WHY_ABORT, WHY_ESTOP, WHY_OFF, reserve_run, size_of)
 from probe_book import OFFSET_KEY, PROBE_KEYS, ProbeBook, machine_outcome, routine_effect, routine_reads_offset
+import arming as _arming
 import jog_lease as _jog_lease_mod
 import soft_limit as _sl
 from jog_lease import LeaseTable as _LeaseTable, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK
@@ -479,10 +480,11 @@ _JOG_LEASE_FRAMES = frozenset({"jog_cont", "jog_cont_multi", "jog_change", "jog_
 # … and the three that START under one: refused, they end it (admission
 # package stage 2, Codex R682 MT682-01).
 _JOG_LEASED_STARTS = _JOG_LEASE_FRAMES - {"jog_lease_end"}
-# Never cancelled by a preempt: the stops themselves, and `arm` — its disarm
-# branch jog-stops under _cmd_lock and flips client.armed; cancelling it
-# would leave the flip with no reply.
-_WS_NO_PREEMPT = _WS_STOP_CMDS | {"arm"}
+# Never cancelled by a preempt: the stops themselves. An `arm` in flight is
+# cancelled like any command (admission package stage 3a, Codex R699
+# MT699-01): a disarm acts at its receipt and never reaches the worker, and
+# arming is ONE step without an await — what has begun is done.
+_WS_NO_PREEMPT = _WS_STOP_CMDS
 
 
 def _is_disarm(msg: Mapping[str, Any]) -> bool:
@@ -494,37 +496,20 @@ def _is_disarm(msg: Mapping[str, Any]) -> bool:
 def _dropped_at_stop(msg: Mapping[str, Any]) -> bool:
     """Q505-1 (operator 2026-11-26, Codex R514): an Abort or E-Stop arrival
     drops every QUEUED command of EVERY connection except the stops — ONE
-    predicate for the sender's queue and every other one. `arm` is decided
-    by its payload: a queued re-arm drops (an Abort leaves nobody armed by a
-    command read before it); a queued DISARM stays with its owed jog stop.
-    Stop-class commands stay (a jog_change keeps only its stop half — its
-    lease ends at the arrival). An arm already in flight is never cancelled
-    (_WS_NO_PREEMPT): a dispatched state change is not taken back."""
-    cmd = msg.get("cmd")
-    if cmd in _WS_STOP_CMDS:
-        return False
-    if cmd == "arm":
-        return not _is_disarm(msg)
-    return True
+    predicate for the sender's queue and every other one. A queued `arm`
+    drops with them: an Abort leaves nobody armed by a command read before it
+    (a disarm is never queued, _receive_disarm). Stop-class commands stay (a
+    jog_change keeps only its stop half — its lease ends at the arrival)."""
+    return msg.get("cmd") not in _WS_STOP_CMDS
 
 
-def _kept_at_disconnect(msg: Mapping[str, Any]) -> bool:
-    """A closing connection's QUEUED command that still runs (plan v2 §1.3,
-    Codex R505 MT505-01): the stop class, handed to its orphan task in
-    order. `arm` never — a closed connection is never armed afterwards, and
-    a queued disarm's jog stop is the disconnect's own (the client is still
-    armed then)."""
-    return msg.get("cmd") in _WS_STOP_CMDS
-
-
-def _finished_at_disconnect(msg: Optional[Mapping[str, Any]]) -> bool:
-    """A command IN FLIGHT at the disconnect that runs to its end instead of
-    being cancelled: a stop, and a disarm — its state change happened at its
-    start, its jog stop is owed (Codex R514: an in-flight disarm must not
-    vanish between the two; the disconnect's own jog stop skips a client no
-    longer armed). A re-arm in flight is cancelled: nothing of it runs
-    after the close."""
-    return msg is not None and (_kept_at_disconnect(msg) or _is_disarm(msg))
+def _kept_at_disconnect(msg: Optional[Mapping[str, Any]]) -> bool:
+    """A closing connection's command that still runs (plan v2 §1.3, Codex
+    R505 MT505-01): the stop class — queued, it is handed to its orphan task
+    in order; in flight, it is awaited to its end instead of being cancelled.
+    `arm` never: a closed connection is never armed afterwards. The jog stop
+    a disarm owes is no command (_settle_disarm)."""
+    return msg is not None and msg.get("cmd") in _WS_STOP_CMDS
 # Client heartbeat budget (s): status_loop disarms an armed client whose
 # last heartbeat is older than this. Module-level so tests can shrink it.
 _HB_STALL_SEC = 3.0
@@ -951,70 +936,22 @@ ClientState = _ws_fanout_mod.ClientState
 _next_client_id = 0
 
 # ---- Armed-resume holds (Layer D, session-id resume) ----
-# When an armed client's WebSocket closes, we register a short-lived hold
-# keyed by session_id. If the same session reconnects within the window via
-# `cmd:"hello"`, the new connection silently inherits armed=true. This makes
-# Ctrl-R, Wi-Fi blips, and brief screen-lock-induced WS closes invisible.
+# When an armed client is disarmed or its WebSocket closes, its session gets a
+# short-lived entry (arming.ResumeHolds). If the same session reconnects
+# within the window via `cmd:"hello"`, the new connection inherits
+# armed=true. This makes Ctrl-R, Wi-Fi blips, and brief screen-lock-induced
+# WS closes invisible.
 #
 # tab close → new sessionId on next open → no resume (intentional)
 # Ctrl-R    → same sessionId → resume granted
-_ARMED_RESUME_GRACE_SEC = 10.0
-_armed_resume_holds: Dict[str, float] = {}  # session_id → expiry monotonic ts
-# Armed-resume is for a CLEAN brief reconnect (Ctrl-R, wifi blip) — the client was
-# beating normally right up to the drop. If the heartbeat was already lagging at
-# disconnect (a struggling/overloaded client), it's NOT a clean reconnect: do not
-# auto-restore armed, require an explicit operator re-arm. 2.0 s = at most ~1
-# missed 1 Hz beat; the disarm timeout is 3 s.
-_RESUME_MAX_HB_AGE = 2.0
+#
+# The entry is made by the revocation itself, LOCKED, and replaces any older
+# one; the jog stop it owes unlocks it (Codex R699 MT699-02), and it holds
+# only for the LinuxCNC connection the client was armed on (R698 MT698-02).
+# A disconnect leaves one only for a client that was beating normally right
+# up to the drop: one whose heartbeat already lagged arms again by hand.
+_resume_holds = _arming.ResumeHolds()
 
-
-def _register_armed_resume_hold(session_id: Optional[str], client_id: int) -> None:
-    """Register an armed-resume hold for a session_id. No-op if no session_id."""
-    if not session_id:
-        return
-    _prune_armed_resume_holds()
-    expiry = time.monotonic() + _ARMED_RESUME_GRACE_SEC
-    _armed_resume_holds[session_id] = expiry
-    _trace.emit(
-        "session.resume_hold_registered",
-        client_id=client_id, session_id=session_id,
-        grace_sec=_ARMED_RESUME_GRACE_SEC,
-    )
-
-
-def _peek_armed_resume_hold(session_id: Optional[str]) -> str:
-    """Inspect a session_id without consuming. Returns one of:
-      "granted" — hold exists and within grace window
-      "expired" — hold exists but past expiry
-      "no_match" — no hold registered for this session_id (or no id at all)
-    Used by the hello handler to decide which trace event to emit before
-    actually consuming the hold via _consume_armed_resume_hold."""
-    if not session_id:
-        return "no_match"
-    expiry = _armed_resume_holds.get(session_id)
-    if expiry is None:
-        return "no_match"
-    if time.monotonic() > expiry:
-        return "expired"
-    return "granted"
-
-
-def _consume_armed_resume_hold(session_id: Optional[str]) -> None:
-    """Remove the hold for this session_id (single-use). Caller should have
-    already peeked to decide whether to grant. Safe to call even if no hold
-    exists — pops with default."""
-    if not session_id:
-        return
-    _armed_resume_holds.pop(session_id, None)
-
-
-def _prune_armed_resume_holds() -> None:
-    """Drop expired holds. Bounded size in practice (one entry per recently-
-    disconnected armed client) but cheap to keep tidy."""
-    now = time.monotonic()
-    expired = [sid for sid, exp in _armed_resume_holds.items() if now > exp]
-    for sid in expired:
-        del _armed_resume_holds[sid]
 
 # ---- HAL IPC: watchdog + reader sockets ----
 # Extracted to hal_bridge.py (M6). The bridge owns both Unix-socket clients
@@ -2287,6 +2224,7 @@ async def _status_poller():
 
             # Scan completion: re-read file and push updated data to all clients
             if surface_scan_done:
+                scan_lk = current_link()   # the scan's own connection, before the file is read (stage 3a)
                 pts = await asyncio.to_thread(_bulk.read_probe_results_file)
                 if pts:
                     _bulk.surface_pending = pts
@@ -2297,6 +2235,10 @@ async def _status_poller():
                 # Tell compensation.py the file is complete and ready to load.
                 # Wrapped: compensation.py may not be loaded in all configs.
                 try:
+                    with _follow_up("comp_reload", scan_lk, _CALL_COMP_RELOAD):
+                        why_reload = _write_refusal(_CALL_COMP_RELOAD)
+                    if why_reload:
+                        raise _WriteRefused(why_reload)
                     _note_write()   # the reload bump is a HAL write (Q-F16-1 v3.1 A)
                     await _reader_request("set_p", pin="compensation.reload-req", value=str(int(time.time())))
                 except Exception as e:
@@ -3024,6 +2966,12 @@ def _start_message_reader() -> None:
 #: (_WS_STOP_CMDS, ONE source), _send_jog_stop for every jog stop; a jog
 #: START clears it (_start_jogs: jog_change's start half is no stop)
 _stop_write: contextvars.ContextVar[bool] = contextvars.ContextVar("stop_write", default=False)
+#: the right the running write carries (admission package stage 3a, plan v5
+#: §1; arming.py): the received frame's CommandRight — set by the reader for
+#: what it handles or starts itself and by the connection's worker for each
+#: command —, or a FollowUp in its own scope (_follow_up). None: no right,
+#: nothing but a stop is written (_write_refusal).
+_write_right: contextvars.ContextVar[Any] = contextvars.ContextVar("write_right", default=None)
 #: the running command's abort sign (admission package stage 1, Codex R684
 #: MT684-02 / R685): a threading.Event the preemption and the disconnect set
 #: BEFORE they cancel the command's task — a write thread checks it first, so
@@ -4163,6 +4111,10 @@ def _tool_files_attempt(tbl_path: str, scope: Optional[str],
     return data, scan, _tool_compare(scan, _stat_tool_table() if owner is None else _owner_tool_table(owner), scope)
 
 
+#: the tool table file is not what this write put there any more
+TOOL_RELOAD_FILE_CHANGED = "Tool table file changed again — load it in LinuxCNC"
+
+
 async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
     """Ask the write's OWN controller to load the table just written (`data`,
     its bytes) and book the write's JOB (not started: _finish_tool_write
@@ -4177,15 +4129,35 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
     of the table says what it holds. The file's signature after OUR write
     becomes the watch's baseline (P4-2: the watch does not count our own
     write a second time) — under the owner's name, and only while the
-    gateway still is the owner's. Inside a writer section (under _cmd_lock)."""
+    gateway still is the owner's. Inside a writer section (under _cmd_lock).
+
+    A follow-up of the replaced file (admission package stage 3a): it goes
+    out whoever disarmed meanwhile — the file and the controller would part
+    otherwise —, once, and only for the bytes this write put there: the last
+    admission reads the file again between two questions to the owner
+    (Codex R697 MT697-03). LinuxCNC opens the file itself after that; a
+    change in between it alone sees."""
     global _tool_write_seq, _tool_write_job
     outcome: Optional[str] = None
     began: List[bool] = []
+
+    def admit() -> Optional[str]:
+        why = owner.refusal()
+        if why:
+            return why
+        try:
+            now, same, _mtime = _read_table_bytes(owner.table or "")
+        except OSError as e:
+            return f"Tool table not read — {e.strerror or type(e).__name__}"
+        if not same or now != data:
+            return TOOL_RELOAD_FILE_CHANGED
+        return owner.refusal()
     try:
         if owner.link is None:
             raise NotConnected()
-        await _cmd_blocking(owner.link, op(linuxcnc.command.load_tool_table), wait=None,
-                            admit=owner.refusal, began=lambda: began.append(True))
+        with _follow_up("tool_table_reload", owner.link, ("load_tool_table",)):
+            await _cmd_blocking(owner.link, op(linuxcnc.command.load_tool_table), wait=None,
+                                admit=admit, began=lambda: began.append(True))
     except Exception as e:  # noqa: BLE001 — named: the table is written, its reload alone did not happen
         outcome = "reload failed" if began else "reload not sent"
         _trace.emit("tools.reload_failed" if began else "tools.reload_not_sent", level="warn",
@@ -6461,12 +6433,19 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                     _trace.emit("errsrc.write_refused", level="warn", op=command.name, at="start", reason=why_err)
                     raise _WriteRefused(why_err)
             if lease_key is not None:
-                # LAST, after every read above: a jog start's lease still
-                # lives (R690 MT-I143) — before `began` reserves anything
+                # after every read above: a jog start's lease still lives
+                # (R690 MT-I143) — before `began` reserves anything
                 why_lease = _lease_write_refusal(lease_key)
                 if why_lease:
                     _refused_before()
                     raise _WriteRefused(why_lease)
+            if not is_stop:
+                # LAST: this write's right, asked now (admission package
+                # stage 3a) — a disarm while it waited, read or was admitted
+                why_right = _write_refusal((command.name, *args), coord_job)
+                if why_right:
+                    _refused_before()
+                    raise _WriteRefused(why_right)
             # the BEGIN: the last check passed, the effect is next (P2b-3)
             if obs is not None:
                 _calc_gen.began(command.name)
@@ -7681,6 +7660,17 @@ def _wcs_file_identity() -> Optional[Tuple[str, int]]:
 
 
 async def _wcs_read_back(what: str, rows: Sequence[int], owner: Link) -> Optional[str]:
+    """_wcs_read_back_rows as a follow-up (admission package stage 3a): the
+    rows LinuxCNC confirmed are read back whoever disarmed meanwhile — the
+    synch and ONE read job of exactly them. No confirmed row, no follow-up:
+    the read is the command's own."""
+    if not rows:
+        return await _wcs_read_back_rows(what, rows, owner)
+    with _follow_up("wcs_read_back", owner, _CALL_SYNCH, _CALL_MDI_MODE, read_rows=rows):
+        return await _wcs_read_back_rows(what, rows, owner)
+
+
+async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: Link) -> Optional[str]:
     """After a named-row write (set_wcs / clear_wcs) answered DONE: the rows
     `rows` come back from the CONTROLLER as ONE bound, complete result —
     never from the request (a G20 value typed is no machine value) and never
@@ -7823,7 +7813,7 @@ JOG_STOP_NOT_OWNED = "Jog taken over — not this gesture's to stop"
 JOG_STOP_LINK_CHANGED = "Jog written on another controller link — not stopped by its lease"
 
 
-async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None) -> None:
+async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None, conn: Optional[Link] = None) -> None:
     """JOG_STOP for a jog the gateway started on wire `axis`, addressed as it
     was started, in whatever mode task is in — no switch to MANUAL (button
     gates package E, Codex R218): task 2.9.4 issues a jog stop in MANUAL, in
@@ -7846,14 +7836,20 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None) -> None:
     (Codex R427 MT-I09): through another Link — a new channel set, even of
     the same instance — its indices are not written (JOG_STOP_LINK_CHANGED,
     the booking kept, the caller says the stop failed). An operator's stop
-    is unbound: it acts on the Link there is."""
+    is unbound: it acts on the Link there is.
+
+    `conn` (admission package stage 3a, Codex R698 MT698-01): the Link an
+    AUTOMATIC stop without a lease is owed on — a disarm's (_settle_disarm),
+    the move-off's fence stop. It is the channel itself, never `link()`: the
+    write refuses once that Link is no longer the published one, and a jog
+    booked through another one keeps its booking."""
     row = _active_jogs[axis]
     jf, arg = row[0], row[1]
-    lk = link()
+    lk = conn if conn is not None else link()
 
     def still_owned() -> Optional[str]:
         now = _active_jogs.get(axis)
-        if _jog_row_owner(now) != owner:
+        if owner is not None and _jog_row_owner(now) != owner:
             return JOG_STOP_NOT_OWNED
         if _jog_row_link(now) is not lk:
             return JOG_STOP_LINK_CHANGED
@@ -7864,7 +7860,7 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None) -> None:
     sl_began, sl_written, sl_raised = _sl_record_stop_hooks(axis, "stop", lk)
     try:
         await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_STOP, jf, arg), wait=None,
-                            admit=still_owned if owner is not None else None,
+                            admit=still_owned if owner is not None or conn is not None else None,
                             began=sl_began, written=sl_written)
     except BaseException:
         sl_raised()
@@ -7876,12 +7872,14 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None) -> None:
     _jog_stop_failed.pop(axis, None)
 
 
-def _auto_running() -> bool:
+def _auto_running(lk: Optional[Link] = None) -> bool:
     """AUTO with the interpreter not idle, on a read taken now: no jog can run
-    there, and task answers a jog stop with an operator error."""
-    link().stat.poll()
-    return (safe_get("task_mode", None) == linuxcnc.MODE_AUTO
-            and safe_get("interp_state", None) != linuxcnc.INTERP_IDLE)
+    there, and task answers a jog stop with an operator error. `lk`: the Link
+    to ask (a stop owed on it) — the published one without."""
+    stat = (lk if lk is not None else link()).stat
+    stat.poll()
+    return (getattr(stat, "task_mode", None) == linuxcnc.MODE_AUTO
+            and getattr(stat, "interp_state", None) != linuxcnc.INTERP_IDLE)
 
 
 #: A jog prepared homed met an unhomed machine at its write, or the reverse
@@ -8398,7 +8396,9 @@ async def _sl_fence_stop(rec: _sl.MoveOff) -> None:
         if _move_off is not rec or rec.finished or rec.axis not in _active_jogs:
             return
         try:
-            await _send_jog_stop(rec.axis)
+            # on the Link the move-off was written through: a replacement is
+            # noticed by the next status cycle only (stage 3a, v4 §1)
+            await _send_jog_stop(rec.axis, conn=rec.link)
         except Exception as e:  # noqa: BLE001 — the record says it (stop_failed)
             _trace.emit("sl.fence_stop_failed", level="warn", axis=rec.axis, error=repr(e)[:120])
 
@@ -9007,13 +9007,15 @@ def _jog_axis_arg(idx: int, jf: int) -> int:
     return idx
 
 
-async def _jog_stop_for_client() -> None:
-    """Jog-stop every joint as part of a client disarm. Caller must hold _cmd_lock.
+async def _jog_stop_for_client(lk: Optional[Link]) -> List[int]:
+    """Jog-stop every joint booked on `lk` as part of a client's disarm
+    (_settle_disarm, its one caller) — `lk`: the LinuxCNC connection the
+    client was armed on. Caller must hold _cmd_lock. Returns the axes whose
+    stop did NOT go out, each traced; their jogs stay booked.
 
-    Called when a client transitions to disarmed via heartbeat stall or WS
-    close. The point is to stop any in-flight jog this client may have
-    started — without a follow-up jog_stop the machine continues moving
-    until it hits a limit.
+    The point is to stop any in-flight jog this client may have started —
+    without a follow-up jog_stop the machine continues moving until it hits
+    a limit.
 
     This function does NOT abort the program. A running G-code program is
     owned by LinuxCNC's interpreter, not by any single client. Motion abort
@@ -9027,31 +9029,45 @@ async def _jog_stop_for_client() -> None:
     interpreter running a jog cannot be in flight (jogging requires
     MANUAL/TELEOP) and task refuses a jog stop there: skipped.
 
-    Multi-armed-client note: today we stop every joint, which can interfere
-    with a parallel jog from another armed client. Per-client active-jog
-    tracking is a documented follow-up; for now, the bluntness is acceptable
-    because simultaneous multi-client jogging is rare and stopping is the
-    safe default.
+    One Link (admission package stage 3a, Codex R698 MT698-01): a jog booked
+    on another one than `lk` is not this debt's to stop, and a `lk` that is
+    no longer published takes nothing — both are said, before any question to
+    the controller: the state of the Link there is NOW decides nothing about
+    the jogs of the former one. A change after that meets the write itself
+    (_send_jog_stop's `conn`), between two axes too.
+
+    Multi-armed-client note: we stop every joint booked on `lk`, which can
+    interfere with a parallel jog from another armed client. Per-client
+    active-jog tracking is a documented follow-up; for now, the bluntness is
+    acceptable because simultaneous multi-client jogging is rare and stopping
+    is the safe default.
     """
-    if not bool(safe_get("enabled", False)):
-        return
     if not _active_jogs:
         # The gateway started no jog that is still running: nothing to stop,
         # and a forced MANUAL here is what aborted a fresh MDI on a disarm
         # (2026-09-03 follow-up, closed by construction).
         _trace.emit("jog.stop_for_client_noop", level="info")
-        return
-    if _auto_running():
-        return  # program running — no jog to stop
+        return []
+    if lk is None or not _link_is_current(lk):
+        _trace.emit("jog.stop_for_client_link_changed", level="error", axes=sorted(_active_jogs))
+        return sorted(_active_jogs)
+    failed = sorted(ax for ax, row in _active_jogs.items() if _jog_row_link(row) is not lk)
+    if failed:
+        _trace.emit("jog.stop_for_client_link_changed", level="error", axes=failed)
+    own = sorted(ax for ax in _active_jogs if ax not in failed)
+    if not own or _auto_running(lk) or not bool(getattr(lk.stat, "enabled", False)):
+        return failed   # program running or the machine off — no jog to stop
     # Homed or not: a jog the gateway started is stopped (button gates BG-07 —
     # a joint jog before homing must stop on a disarm like any other), each
     # as it was started and without a mode switch (_send_jog_stop). A failed
     # stop keeps its jog booked and says so; the others are still stopped.
-    for ax in sorted(_active_jogs):
+    for ax in own:
         try:
-            await _send_jog_stop(ax)
+            await _send_jog_stop(ax, conn=lk)
         except Exception as e:  # noqa: BLE001 - one failed stop must not skip the rest
             _trace.emit_exc("jog.stop_for_client_failed", e, axis=ax)
+            failed.append(ax)
+    return sorted(failed)
 
 
 def _lease_axes(lease_key: Tuple[str, int]) -> Tuple[List[int], List[int]]:
@@ -9096,19 +9112,22 @@ async def _stop_owned_axes(lease_key: Tuple[str, int],
         _trace.emit("jog.lease_stop_no_link", level="error", lease=lease_key[1], axes=todo)
         _stop_failure_said(lease_key, todo)
         return out
-    if _auto_running():
+    for ax in [a for a in todo if _jog_row_link(_active_jogs.get(a)) is not current_link()]:
+        # written through another Link (MT-I09): its indices are not applied
+        # here; the booking stays, the stop is said to have failed. FIRST —
+        # an AUTO running on the Link there is now says nothing about a jog of
+        # the former one (Codex R699 MT699-03)
+        _trace.emit("jog.lease_stop_link_changed", level="error", lease=lease_key[1], axis=ax)
+        out["failed"].append(ax)
+        todo.remove(ax)
+    if todo and _auto_running():
+        _stop_failure_said(lease_key, out["failed"])
         return out
     for ax in todo:
         row = _active_jogs.get(ax)
         owner = _jog_row_owner(row)
         if owner is None or owner[0] != lease_key:
             out["not_owned"].append(ax)
-            continue
-        if _jog_row_link(row) is not current_link():
-            # written through another Link (MT-I09): its indices are not
-            # applied here; the booking stays, the stop is said to have failed
-            _trace.emit("jog.lease_stop_link_changed", level="error", lease=lease_key[1], axis=ax)
-            out["failed"].append(ax)
             continue
         try:
             await _send_jog_stop(ax, owner=owner)
@@ -9395,8 +9414,16 @@ def _lease_key(conn_key: Optional[str], msg: Dict[str, Any],
 
 
 def require_armed(armed: bool):
+    """A handler's first question: armed — by what the dispatcher was told
+    and by the right the command carries, asked now (admission package stage
+    3a; each write asks again, _write_refusal)."""
     if not armed:
         raise PermissionError(NOT_ARMED)
+    right = _write_right.get()
+    if isinstance(right, _arming.CommandRight):
+        why = right.refusal(_link_is_current, LINK_CHANGED)
+        if why:
+            raise PermissionError(why)
 
 
 def require_no_eoffset():
@@ -9450,12 +9477,18 @@ def _writer_refusal(conn_key) -> Optional[str]:
     else the refusal (button gates BG-14, Codex R204). The key is the one
     THIS connection got with its hello; its registry entry goes as the
     disconnect cleanup's first step, so a key whose connection ended writes
-    nothing — no grace, and the resume id never stands in for it."""
+    nothing — no grace, and the resume id never stands in for it. A commit
+    of a WebSocket command or setting asks the right of ITS receipt too
+    (admission package stage 3a): armed again meanwhile is not armed then. An
+    HTTP request carries none — armed now decides."""
     if not isinstance(conn_key, str) or not conn_key:
         return CONN_UNKNOWN
     for c in list(_clients.values()):
         if hmac.compare_digest(c.conn_key, conn_key):
-            return None if c.armed else NOT_ARMED
+            if not c.armed:
+                return NOT_ARMED
+            right = _write_right.get()
+            return right.refusal(_link_is_current, LINK_CHANGED) if isinstance(right, _arming.CommandRight) else None
     return CONN_UNKNOWN
 
 
@@ -9794,6 +9827,15 @@ DEVICE_ALREADY_SAVED = "Device already saved"
 DEVICE_SAVE_GONE = "Connection gone — reload the page"
 
 
+def _beside_refusal(right: Any) -> Optional[str]:
+    """What the reader handles beside the command queue, asked of the frame's
+    own right (arming.CommandRight.beside_the_queue); no right — an HTTP
+    request — asks nothing here."""
+    if not isinstance(right, _arming.CommandRight):
+        return None
+    return right.beside_the_queue(_link_is_current, LINK_CHANGED)
+
+
 def _settings_admission(section: Optional[str], conn_key, *, foreign: bool = False):
     """settingsWrite(section) as the store's commit check (button gates
     BG-19, BG-24; settings split R335): a section of the writer's OWN device
@@ -9801,10 +9843,14 @@ def _settings_admission(section: Optional[str], conn_key, *, foreign: bool = Fal
     profile (`foreign`) and a machine reset (`section` None) need the
     writer's connection, registered and armed when the store's lock is held;
     no idle, no power. Raises a PermissionError to refuse. ONE rule for WS,
-    HTTP, the beacon."""
+    HTTP, the beacon. A WS frame is handled beside the command queue: its
+    connection was armed when it was RECEIVED (admission package stage 3a —
+    an `arm` still queued then opens nothing here)."""
+    right = _write_right.get()
+
     def admit():
         need = foreign or section is None or section_needs_arm(section)
-        why = _writer_refusal(conn_key) if need else None
+        why = (_beside_refusal(right) or _writer_refusal(conn_key)) if need else None
         if why:
             raise PermissionError(why)
     return admit
@@ -9878,6 +9924,190 @@ class _ConnectionEnded(BaseException):
     take it for a retryable error."""
 
 
+def _receipt_right(client: "ClientState") -> _arming.CommandRight:
+    """The right of a frame read NOW (the reader calls it per frame)."""
+    return _arming.CommandRight(client, client.revocation, _link, client.armed)
+
+
+#: the calls a follow-up names most: the parameter synch, the switch to MDI
+_CALL_SYNCH: Tuple[Any, ...] = ("task_plan_synch",)
+_CALL_MDI_MODE: Tuple[Any, ...] = ("mode", linuxcnc.MODE_MDI)
+#: … and the one HAL follow-up: the finished scan's file is ready to load
+_CALL_COMP_RELOAD: Tuple[Any, ...] = ("set_p", "compensation.reload-req")
+
+
+@contextlib.contextmanager
+def _follow_up(name: str, lk: Optional[Link], *allowed: Tuple[Any, ...],
+               read_rows: Optional[Iterable[int]] = None) -> Iterator[None]:
+    """A write the gateway owes after something the machine already TOOK —
+    entered only where that is proven (admission package stage 3a, plan v5
+    §7; the closed list: test_write_right holds it against the source). Only
+    the right is replaced: the pinned Link, the action and the abort sign of
+    the context stay."""
+    token = _write_right.set(_arming.FollowUp(name, lk, frozenset(allowed),
+                                              None if read_rows is None else frozenset(read_rows)))
+    try:
+        yield
+    finally:
+        _write_right.reset(token)
+
+
+def _cut_short(refused: BaseException) -> str:
+    """Why a LATER write of a sequence did not go out, for the reply that
+    names what did (plan v5 §9): the operator reads the state the machine is
+    left in, not only "Not armed"."""
+    why = str(refused)
+    return {NOT_ARMED: "disarmed", _arming.DISARMED_MEANWHILE: "disarmed", LINK_CHANGED: "connection changed"}.get(why, why)
+
+
+def _write_refusal(call: Tuple[Any, ...] = (), job: Optional[_cb.ReadJob] = None) -> Optional[str]:
+    """Why the running write may not go out now — its LAST question, in its
+    own thread (admission package stage 3a): the right of its context
+    (_write_right) asked now. `call` — (command name, *arguments) — and the
+    read `job` it belongs to are what a follow-up is held to. No right at all
+    is a defect: refused and traced loudly. A stop is never asked."""
+    right = _write_right.get()
+    if right is None:
+        _trace.emit("write.no_right", level="error", call=str(call[0]) if call else None)
+        return _arming.NO_RIGHT
+    if isinstance(right, _arming.CommandRight):
+        return right.refusal(_link_is_current, LINK_CHANGED)
+    why = right.refusal(_link_is_current, LINK_CHANGED, call, job)
+    if why == _arming.NO_RIGHT:
+        _trace.emit("write.outside_follow_up", level="error", name=right.name, call=[str(c)[:80] for c in call])
+    return why
+
+
+def _armed_right(armed: bool) -> bool:
+    """Is the running command still armed — what the dispatcher was told AND
+    the right it carries (admission package stage 3a: a disarm, a lost
+    heartbeat, a changed LinuxCNC connection while it waited)?"""
+    right = _write_right.get()
+    if isinstance(right, _arming.CommandRight):
+        return armed and right.refusal(_link_is_current, LINK_CHANGED) is None
+    return armed
+
+
+def _client_id_of(client: "ClientState") -> Optional[int]:
+    return next((cid for cid, c in list(_clients.items()) if c is client), None)
+
+
+def _arm_refusal(client: "ClientState", right: Any) -> Optional[str]:
+    """Why an `arm: true` may not arm now: no right of a received frame, an
+    unacknowledged trip, anything that disarmed or ended this connection
+    since it was received, or another LinuxCNC connection than the one
+    published then — or than the one the client is already armed on."""
+    if _unacked_trip is not None:
+        return "Safety trip not acknowledged"
+    if not isinstance(right, _arming.CommandRight) or right.client is not client:
+        _trace.emit("arm.no_right", level="error")
+        return _arming.NO_RIGHT
+    if right.revoked():
+        return _arming.DISARMED_MEANWHILE
+    if right.link is None:
+        return str(NotConnected())
+    if not _link_is_current(right.link) or (client.armed and client.armed_link is not right.link):
+        return _arming.DISARMED_MEANWHILE
+    return None
+
+
+def _arm(client: "ClientState", lk: Link) -> None:
+    """THE one place that arms — `arm: true` and a resume (admission package
+    stage 3a): on `lk`, with a fresh heartbeat budget; whatever an earlier
+    disarm of the session left to resume is gone."""
+    client.armed_link = lk
+    client.last_hb = time.time()
+    client.last_hb_mono = time.monotonic()
+    client.armed = True
+    _resume_holds.drop(client.session_id)
+
+
+#: the ways that owe a jog stop; the others owe none: LinuxCNC's connection
+#: changed or went (its joints' indices are not the new one's) and the server's
+#: shutdown (the HAL chain owns the motion then)
+_REVOKE_OWES_STOP = frozenset({"disarm", "hb_stall", "disconnect"})
+
+
+def _revoke(client: "ClientState", why: str, echo: Optional[Dict[str, Any]] = None) -> None:
+    """THE one place that disarms (admission package stage 3a, plan v5 §2) —
+    `why`: "disarm", "hb_stall", "disconnect", "not_connected",
+    "link_changed" or "shutdown". Synchronous, in one step of the loop:
+
+    - the connection's revocation number rises, armed or not: every frame
+      received before this one has lost its right, a queued `arm: true` too;
+    - `armed` goes, its jog leases end;
+    - was it armed, the jog stop is owed by a task of the GATEWAY
+      (_settle_disarm) — no queue, no Abort and no closing connection reaches
+      it. It is created HERE, directly on the loop, and its first await is
+      `_cmd_lock`: a jog received later gets its own task later and stands
+      behind it (Codex R700) — so an `arm: true` need not wait for it;
+    - and the session's resume entry is made, locked (arming.ResumeHolds), or
+      dropped. A second end of the same connection finds it unarmed and
+      leaves the entry as it is.
+
+    `echo`: the disarm frame's request id (_req_echo) — it is answered when
+    its stop has ended."""
+    client.revocation += 1
+    was, lk = client.armed, client.armed_link
+    hb_age = time.monotonic() - client.last_hb_mono
+    client.armed = False
+    client.armed_link = None
+    ended = _end_client_leases(client.conn_key, why=why)
+    if why not in ("disconnect", "shutdown"):
+        _tell_leases_ended(client, ended, why)
+    if not was:
+        if echo is not None:
+            _client_reply(client, {"type": "reply", "cmd": "arm", "ok": True, "armed": client.armed,
+                                   **echo})
+        return
+    client_id, session = _client_id_of(client), client.session_id
+    owes = why in _REVOKE_OWES_STOP and not _shutting_down
+    hold = None
+    if owes and (why == "disarm" or (why == "disconnect" and hb_age <= _arming.RESUME_MAX_HB_AGE)):
+        hold = _resume_holds.begin(session, lk)
+    else:
+        _resume_holds.drop(session)
+    if why == "disarm":
+        _trace.emit("safety.explicit_disarmed", client_id=client_id)
+    elif why == "disconnect" and owes:
+        if hb_age <= _arming.RESUME_MAX_HB_AGE:
+            _trace.emit("safety.disconnect_disarmed", client_id=client_id)
+        else:
+            _trace.emit("safety.disconnect_disarmed_no_resume", level="warn", client_id=client_id,
+                        hb_age_ms=round(hb_age * 1000))
+    elif why in ("not_connected", "link_changed"):
+        _trace.emit("safety.link_disarmed", level="warn", client_id=client_id, why=why)
+    if owes:
+        register_bg_task(asyncio.get_running_loop().create_task(
+            _settle_disarm(client_id, client, why, lk, session, hold, echo)))
+
+
+async def _settle_disarm(client_id: Optional[int], client: "ClientState", why: str, lk: Optional[Link],
+                         session: Optional[str], hold: Optional[_arming.ResumeHold],
+                         echo: Optional[Dict[str, Any]]) -> None:
+    """What ONE disarm still owes (_revoke): the stop of the jogs booked on
+    the LinuxCNC connection the client was armed on, then its leases settled,
+    its resume entry unlocked and its reply. A stop that did not go out keeps
+    its jog booked; it is named in the reply (`stop_failed`) and, for a jog
+    with a lease, by the lease's own expiry."""
+    failed: List[int] = []
+    try:
+        async with _get_cmd_lock():   # its FIRST await — its place in line (R700)
+            failed = await _jog_stop_for_client(lk)
+            _settle_leases_ended_by((why,), client.conn_key, only_unowned=True)
+    except Exception as e:  # noqa: BLE001 - the debt ends with its word, never silently
+        failed = sorted(_active_jogs)
+        _trace.emit("safety.disarm_jog_stop_failed", level="error", client_id=client_id, why=why,
+                    exc=type(e).__name__, err=str(e))
+    finally:
+        if _resume_holds.unlock(session, hold, time.monotonic()):
+            _trace.emit("session.resume_hold_registered", client_id=client_id, session_id=session,
+                        grace_sec=_resume_holds.grace)
+    if echo is not None:
+        _client_reply(client, {"type": "reply", "cmd": "arm", "ok": True, "armed": client.armed,
+                               **({"stop_failed": failed} if failed else {}), **echo})
+
+
 def _connection_ends(client: "ClientState", why: str) -> bool:
     """The connection's end is DECIDED — whoever decides it calls this in that
     step, before it awaits anything (a goodbye, a close): a terminal send
@@ -9885,19 +10115,19 @@ def _connection_ends(client: "ClientState", why: str) -> bool:
     cleanup (Codex R687 MT-I139, R688 MT-I142). From here on:
     - the command in flight begins no HAL write guarded by its abort sign (an
       NML write of it ends with the command's cancel, at the cleanup);
-    - the worker begins nothing more of the queue but a stop and a disarm
-      (_finished_at_disconnect);
-    - its jog leases are ended: a jog_change is a stop AND a start — queued,
-      in flight or read during the close it writes its stop half only, and no
-      renewal keeps a jog alive (R689 MT-I143). What a lease still owns stops
-      at the cleanup, or at the lease's own deadline when the close takes
-      longer; the reader begins no new one.
+    - the worker begins nothing more of the queue but a stop
+      (_kept_at_disconnect);
+    - it is disarmed (_revoke): no command of it writes any more, its jogs'
+      stop is owed at once, and its jog leases are ended: a jog_change is a
+      stop AND a start — queued, in flight or read during the close it writes
+      its stop half only, and no renewal keeps a jog alive (R689 MT-I143);
+      the reader begins no new one.
     The first reason stands. True: this call decided it."""
     first = client.ending is None
     if first:
         client.ending = why
-    _end_client_leases(client.conn_key, why="disconnect")
-    if not _finished_at_disconnect(client.cmd_inflight_msg):
+    _revoke(client, "shutdown" if why == "shutdown" else "disconnect")
+    if not _kept_at_disconnect(client.cmd_inflight_msg):
         _sign_abort(client)
     return first
 
@@ -9908,8 +10138,7 @@ def _drop_at_end(client_id: int, items: Sequence[Tuple[Dict[str, Any], Optional[
     for msg, act in items:
         _release_action(act, "dropped")
         if msg.get("cmd") == "arm":
-            _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id,
-                        queued=True, disarm=_is_disarm(msg))
+            _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id, queued=True)
     cmds = [msg.get("cmd") for msg, _ in items]
     if cmds:
         _trace.emit("ws.command_dropped_on_disconnect", level="warn",
@@ -10042,8 +10271,10 @@ async def _ws_device_command(client, msg: Dict[str, Any]) -> Dict[str, Any]:
     foreign = target != client.device_id
     if cmd == "device_delete" and not foreign:
         return _settings_refusal(echo, DEVICE_CONNECTED)
+    right = _write_right.get()
+
     def admit():
-        why = _writer_refusal(client.conn_key) if foreign else None
+        why = (_beside_refusal(right) or _writer_refusal(client.conn_key)) if foreign else None
         if not why and cmd == "device_delete" and any(c.device_id == target for c in list(_clients.values())):
             why = DEVICE_CONNECTED
         if why:
@@ -10374,8 +10605,12 @@ def _rfl_start(*args, start_ctx: Optional[_StartCtx] = None, **kwargs) -> asynci
 def _rfl_clear_flag() -> None:
     """Clear the one-shot skip flag after a sequence that armed it and did
     not start: a stale flag would silently skip a later measurement of that
-    tool. Loud when it fails — the operator is told, not only the trace."""
+    tool. Loud when it fails — the operator is told, not only the trace. The
+    gateway owes it (a follow-up of the line that began to set the flag): it
+    goes out whoever disarmed meanwhile, on the sequence's own Link."""
     global _rfl_flag_task
+    pin = _command_link.get()
+    lk = pin.link if pin is not None else _link
 
     async def clear():
         global _skip_flag_unknown
@@ -10400,7 +10635,8 @@ def _rfl_clear_flag() -> None:
                 if time.monotonic() - idle_since < 0.3:
                     await asyncio.sleep(0.05)
                     continue
-                ok, why = await _rfl_mdi_step("#3116=0", timeout_s=10.0)
+                with _follow_up("skip_flag_clear", lk, _CALL_MDI_MODE, ("mdi", "#3116=0")):
+                    ok, why = await _rfl_mdi_step("#3116=0", timeout_s=10.0)
                 if ok or "in progress" not in why:
                     break
                 idle_since = None
@@ -10465,14 +10701,15 @@ async def _rfl_wait_interp_idle(timeout_s: float, grace_s: float = 2.0):
     return False, f"timeout after {timeout_s:.0f}s"
 
 
-async def _rfl_mdi_step(text: str, timeout_s: float):
-    """One locked MDI dispatch + lock-free completion wait. Returns (ok, reason)."""
+async def _rfl_mdi_step(text: str, timeout_s: float, began: Optional[Callable[[], None]] = None):
+    """One locked MDI dispatch + lock-free completion wait. Returns (ok, reason).
+    `began`: called in the write's thread right before the line goes out."""
     async with _get_cmd_lock():
         blocked = reject_if_auto_running()
         if blocked:
             return False, blocked.get("error", "busy")
         await set_mode(linuxcnc.MODE_MDI)
-        await _cmd_blocking(link(), op(linuxcnc.command.mdi, text), wait=None)
+        await _cmd_blocking(link(), op(linuxcnc.command.mdi, text), wait=None, began=began)
     return await _rfl_wait_interp_idle(timeout_s)
 
 
@@ -10536,7 +10773,6 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                         entry: Optional[dict] = None, program=None,
                         basis: Optional[Dict[str, Any]] = None,
                         start_ctx: Optional[_StartCtx] = None) -> None:
-    global _skip_flag_unknown
     flag_armed = False
 
     async def still_bound() -> bool:
@@ -10572,13 +10808,16 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 return
             if not await still_bound():
                 return
-            # Armed BEFORE the send (Codex R18 XZ-11): a cancel while the step
-            # waits for the interpreter lands after the flag went out —
-            # _cmd_blocking completes a send it has begun — and the finally
-            # must clear it. Clearing a flag that never got set costs nothing.
-            flag_armed = True
-            _skip_flag_unknown = True
-            ok, why = await _rfl_mdi_step(f"#3116={pre_tool}", timeout_s=10.0)
+            # Armed as the line BEGINS (Codex R18 XZ-11, R697 MT697-04): a
+            # cancel while the step waits for the interpreter lands after the
+            # flag went out — _cmd_blocking completes a send it has begun —
+            # and the finally must clear it; a line refused before its begin
+            # set nothing, and nothing clears it.
+            def flag_began() -> None:
+                nonlocal flag_armed
+                global _skip_flag_unknown
+                flag_armed = _skip_flag_unknown = True
+            ok, why = await _rfl_mdi_step(f"#3116={pre_tool}", timeout_s=10.0, began=flag_began)
             if not ok:
                 _rfl_phase("flag_failed", False, why)
                 return
@@ -10672,6 +10911,11 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
         # abort/estop (_preempt_inflight): nothing further moves.
         _rfl_phase("aborted", False, "aborted")
         raise
+    except _WriteRefused as refused:
+        # disarmed, or another LinuxCNC connection, between two steps (stage
+        # 3a): the step that ran is done, nothing further goes out
+        _trace.emit("rfl.sequence_refused", level="warn", reason=str(refused))
+        _rfl_phase("failed", False, str(refused))
     except Exception as e:
         _trace.emit_exc("rfl.sequence_failed", e)
         _rfl_phase("failed", False, f"{type(e).__name__}: {e}")
@@ -10852,13 +11096,14 @@ def _ts_readback_task_done(task: "asyncio.Task[None]", attempt: tuple) -> None:
         _ts_readback_ended(attempt, "failed", why="no outcome")
 
 
-async def _ts_read_back(file: str, attempt: Optional[tuple] = None) -> None:
+async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[Link]) -> None:
     """A confirmed read of the toolsetter values (the G30 contract): the
     interpreter writes every line of the parameter file from its own values
     at a synch (_synch_interp_params; rs274ngc_pre.cc save_parameters), a
     NEW inode proves the fresh file (a failed write keeps it). Nothing is
     written to the machine. Under _cmd_lock then _var_file_lock; an abort cancels it
-    (_preempt_inflight). A failure leaves the basis as it was, said."""
+    (_preempt_inflight). A failure leaves the basis as it was, said. `lk`: the
+    Link the poll planned it on — it synchs there or not at all (stage 3a)."""
     global _ts_readback_tried
     keys = [str(k) for k in sorted(_REMAP_KEYS)]   # the same synch confirms the probe's values (P5)
     if attempt is None:
@@ -10870,7 +11115,9 @@ async def _ts_read_back(file: str, attempt: Optional[tuple] = None) -> None:
                 # wait, the file read AND the booking on ONE Link (package 2b,
                 # Codex R359 / R360 VM-I06): a completion whose Link was
                 # replaced meanwhile books nothing
-                with _pinned_link():
+                if lk is None or not _link_is_current(lk):
+                    raise NotConnected(LINK_CHANGED)
+                with _pinned_link(), _follow_up("toolsetter_read_back", lk, _CALL_SYNCH):
                     path = _resolve_var_file_path()
                     if not path:
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="no parameter file")
@@ -10954,7 +11201,7 @@ def _ts_poll(st) -> Optional[str]:
         # (Codex R430 MT-I15): a cancel before its first step still ends it
         attempt = _ts_attempt_key()
         _ts_readback_tried = _ts_readback_current = attempt
-        task = asyncio.create_task(_ts_read_back(st.active_file, attempt))
+        task = asyncio.create_task(_ts_read_back(st.active_file, attempt, current_link()))
         task.add_done_callback(lambda t, a=attempt: _ts_readback_task_done(t, a))
         _ts_readback_task = task
     reason = _ts_drift_reason()
@@ -12081,7 +12328,12 @@ def _sim_trip_sequence(run=None) -> Dict[str, Any]:
     the set ATTEMPTED before `sets probe-in 1`, hold 20 ms if it took, then
     — whenever the set was attempted, whatever came of it (an error, a
     timeout after the effect) — reset to 0, at most _SIM_TRIP_RESETS tries.
-    Returns {"set": "ok" | why, "resets": [why | "ok", …]}."""
+    Returns {"set": "ok" | why, "resets": [why | "ok", …]}. The command's
+    right is asked before the unlink and again before the set (admission
+    package stage 3a): refused there, nothing was set — no reset."""
+    why = _write_refusal()
+    if why:
+        raise _WriteRefused(why)
     run = run or subprocess.run
     out: Dict[str, Any] = {"set": None, "resets": []}
     try:
@@ -12093,6 +12345,9 @@ def _sim_trip_sequence(run=None) -> Dict[str, Any]:
     except Exception as e:  # noqa: BLE001 — traced; the set says whether halcmd works
         _trace.emit("halcmd.unlinkp_failed", level="warn", pin="qtpyvcp.probe-in.out", exc=type(e).__name__,
                     msg=str(e))
+    why = _write_refusal()
+    if why:
+        raise _WriteRefused(why)
     try:
         run(['halcmd', 'sets', 'probe-in', '1'], capture_output=True, text=True, timeout=2, check=True)
         out["set"] = "ok"
@@ -12155,8 +12410,9 @@ def _command_feature_refusal(cmd: str, msg: Dict[str, Any]) -> Optional[str]:
 async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[str] = None):
     # Acquire the CMD lock before dispatching. Every path that touches CMD.*
     # must hold this lock; see _cmd_lock docstring. `armed` is the client's
-    # arm at dispatch; `conn_key` its connection, which a protected write
-    # reads again at its commit (button gates BG-23, Codex R211).
+    # arm at dispatch, asked again under the lock (_armed_right); `conn_key`
+    # its connection, which a protected write reads again at its commit
+    # (button gates BG-23, Codex R211).
     jobs: List[_ToolWriteJob] = []
     token = _tool_jobs_of_command.set(jobs)
     try:
@@ -12164,6 +12420,10 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
             # the command runs on the Link published NOW (package 2b): every
             # write of it, and the tasks it starts, on that one
             with _pinned_link():
+                # disarmed while it waited for the lock: it is not armed now,
+                # whatever it was told (admission package stage 3a); each
+                # write asks again (_write_refusal)
+                armed = _armed_right(armed)
                 # a STOP's writes pass the message reader's admission (F-FLOOD
                 # v2 §3: stops stay reachable under the existing stop
                 # contract) — by the COMMAND's class, never by the binding op
@@ -12248,7 +12508,12 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # servo-thread estop_latch clears within a cycle. 20ms sleep ≈ 2×
         # hal_watchdog select slice, enough for the reset edge to propagate
         # and ok-out to land before STATE_ESTOP_RESET is evaluated.
-        _hal_send({"trip_reset": True})
+        why = _write_refusal()   # the right, right before the pulse (stage 3a)
+        if why:
+            return {"ok": False, "error": why}
+        pulsed = _hal_send({"trip_reset": True})
+        if pulsed is not True:
+            _trace.emit("safety.trip_reset_not_delivered", level="warn", delivered=pulsed)
         await asyncio.sleep(0.02)
         # the write booked in its own thread (P4-1, MT418-05): its serial,
         # its time, on THIS Link — what the outcome is proven against
@@ -12257,8 +12522,13 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
 
         def _reset_written() -> None:
             booked.update(serial=getattr(conn.cmd, "serial", None), t=time.monotonic())
-        await _cmd_blocking(conn, op(linuxcnc.command.state, linuxcnc.STATE_ESTOP_RESET), wait=None,
-                            written=_reset_written)
+        try:
+            await _cmd_blocking(conn, op(linuxcnc.command.state, linuxcnc.STATE_ESTOP_RESET), wait=None,
+                                written=_reset_written)
+        except _WriteRefused as refused:
+            # the latch pulse went out, LinuxCNC's reset did not: it stays in E-Stop
+            cut = _cut_short(refused)
+            return {"ok": False, "error": f"{cut[:1].upper()}{cut[1:]} — NML reset not sent"}
         _estop_hold = False
         _hal_send({"connected": True})
         return await _estop_reset_outcome(conn, booked)
@@ -12814,7 +13084,12 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         # change completes. LinuxCNC owns this queue and clears it on abort;
         # never wait for the operator here while holding _cmd_lock.
         await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"T{tool_num} M6"), wait=None)
-        await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"G43 H{tool_num}" if tool_num else "G49"), wait=None)
+        try:
+            await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"G43 H{tool_num}" if tool_num else "G49"), wait=None)
+        except _WriteRefused as refused:
+            # the change is LinuxCNC's already: say what it runs without
+            _trace.emit("tool.change_cut_short", level="warn", tool=tool_num, reason=str(refused))
+            return {"ok": False, "error": f"T{tool_num} sent, length offset not set — {_cut_short(refused)}"}
         return {"ok": True}
     return _UNHANDLED
 
@@ -13763,8 +14038,16 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         written: List[int] = []
         failed_at: Optional[int] = None
         failed_rc: Optional[int] = None
+        cut: Optional[str] = None
         for p in indices:
-            rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5)
+            try:
+                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5)
+            except _WriteRefused as refused:
+                if not written:
+                    raise              # nothing went out: the reason alone
+                cut = _cut_short(refused)
+                _trace.emit("wcs.clear_cut_short", level="warn", reason=str(refused), index=p, written=written)
+                break
             if _cmd_rc_failed(rc):
                 failed_at, failed_rc = p, rc
                 _trace.emit("wcs.clear_failed", level="warn", rc=rc, index=p, written=written)
@@ -13780,7 +14063,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                                            + (f" ({done} cleared)" if done else "")
                                            + ("; connection changed" if lost else "")),
                     "table": [row.copy() for row in _wcs_cache]}
-        why = await _wcs_read_back("clear_wcs", indices, owner)
+        why = await _wcs_read_back("clear_wcs", written, owner)
         if why:
             return {"ok": False, "error": why, "table": [row.copy() for row in _wcs_cache]}
         lost = _wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
@@ -13792,8 +14075,11 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # it describe an offset that no longer exists. (Full-triple
         # write, so the mixed-angle decision always stamps.)
         await _stamp_wcs_provenance(
-            indices, {p: [finite_float(_wcs_cache[p - 1].get(k, 0.0)) for k in ("x", "y", "z")] for p in indices},
+            written, {p: [finite_float(_wcs_cache[p - 1].get(k, 0.0)) for k in ("x", "y", "z")] for p in written},
             wrote_all_xyz=True, owner=owner)
+        if cut is not None:            # disarmed between two rows: the rows before it are read and stamped
+            return {"ok": False, "error": f"Only {', '.join(_WCS_NAMES[q - 1] for q in written)} cleared — {cut}",
+                    "table": [row.copy() for row in _wcs_cache]}
         # the stamp catches its own errors: the Link is judged once more
         # before the answer, as _g30_synch_read does (R520)
         return _wcs_link_lost(owner) or {"ok": True, "table": [row.copy() for row in _wcs_cache]}
@@ -13915,8 +14201,11 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _adopt_m535_datum(await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                               step="touchoff.plane")
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
-            _cnote = (await _coord_read_safe(_cconn, _COORD_PLANE_ROWS, deliberate=False, why="touchoff_after"))[1] \
-                if _cpost else None
+            _cnote = None
+            if _cpost:
+                with _follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows=_COORD_PLANE_ROWS):
+                    _cnote = (await _coord_read_safe(_cconn, _COORD_PLANE_ROWS, deliberate=False,
+                                                     why="touchoff_after"))[1]
             return {"ok": True, "route": "plane", "index": 6, "coord": _cnote}
         if "Z" in values:
             z_eoff = _reader_get("z_eoffset")
@@ -13946,7 +14235,10 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _trace.emit("touchoff.mdi_failed", level="warn", rc=rc, words=words)
             return {"ok": False, "error": "Touch-off failed — see the error channel"}
         # the post-write full read: the effect proof of the new row (v4 §4.1)
-        _cnote = (await _coord_read_safe(_cconn, {p}, deliberate=False, why="touchoff_after"))[1] if _cpost else None
+        _cnote = None
+        if _cpost:
+            with _follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows={p}):
+                _cnote = (await _coord_read_safe(_cconn, {p}, deliberate=False, why="touchoff_after"))[1]
         link().stat.poll()
         _p_after = finite_int(getattr(_stat_now(), "g5x_index", p))
         if _p_after != p:
@@ -14018,10 +14310,23 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # refusal beats a silently displaced plane origin.
             return {"ok": False, "error": "G54 carries a G10 R rotation — "
                     "clear it (G10 L2 P1 R0) before capturing"}
-        rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, "G69"), wait=10)
+        confirmed: Optional[str] = None      # the last step LinuxCNC confirmed
+
+        async def capture_step(line: str, wait: int) -> int:
+            """One step; a refused one ends the capture and names the last
+            confirmed (plan v5 §9): the operator knows which frame stands."""
+            try:
+                return await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=wait)
+            except _WriteRefused as refused:
+                if confirmed is None:
+                    raise
+                _trace.emit("twp.capture_cut_short", level="warn", reason=str(refused), after=confirmed, line=line)
+                raise _WriteRefused(f"Capture stopped after {confirmed} — {_cut_short(refused)}") from refused
+        rc = await capture_step("G69", 10)
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="G69")
             return {"ok": False, "error": "Capture plane failed at G69 — see the error channel"}
+        confirmed = "G69"
         link().stat.poll()
         if finite_int(getattr(_stat_now(), "g5x_index", 0)) != 1:
             return {"ok": False, "error": "Capture: G69 did not land in G54 — refusing"}
@@ -14036,11 +14341,12 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         tip = [finite_float(_pos[i]) - finite_float(_g5x[i]) - finite_float(_tofs[i])
                for i in range(3)]
         line = f"G68.3 X{tip[0]:.6f} Y{tip[1]:.6f} Z{tip[2]:.6f}"
-        rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=10)
+        rc = await capture_step(line, 10)
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc,
                         step="G68.3", line=line)
             return {"ok": False, "error": "Capture plane failed at G68.3 — see the error channel"}
+        confirmed = "G68.3"
         # Settle: the helper comp promotes twp-is-defined at 1 kHz from
         # the M68 the remap queued — bounded wait on the reader
         # snapshot (<=2 s), never a blind dwell, loud on timeout.
@@ -14058,10 +14364,11 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # verbatim. A plain G53.1 P0 may pick the OTHER (B,C) branch
         # (observed live: a 168-deg C swing with the tip on the part).
         # G69 already left identity kins, the wrapper's demote is moot.
-        rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, "M530 P0 Q2"), wait=30)
+        rc = await capture_step("M530 P0 Q2", 30)
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="M530 Q2")
             return {"ok": False, "error": "Capture plane failed at the orient — see the error channel"}
+        confirmed = "the orient"
         # The orient's kins switch and twp-is-active promote ride the
         # helper comp like the definition did — same bounded settle, so
         # the caller (and the operator's next action) sees TOOL kins
@@ -14087,7 +14394,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # remap stamps the provenance itself (kins 0 / A 0).
         _datum_before = _status_runtime_mod.assemble_twp_datum(_reader_get)
         _seq_before = _reader_get("twp_datum_seq")
-        rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, "o<twp_touchoff> call [7] [0] [0] [0]"), wait=30)
+        rc = await capture_step("o<twp_touchoff> call [7] [0] [0] [0]", 30)
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="M535 zero")
             return {"ok": False, "error": "Capture: the plane touch-off failed — see the error channel"}
@@ -14511,7 +14818,7 @@ def _reserved_fixture_heal_tick(st, polled_link: Optional["Link"] = None) -> Non
     if time.monotonic() - _reserved_heal_last_try < 5.0:
         return
     try:
-        _reserved_heal_task = asyncio.get_running_loop().create_task(_reserved_fixture_heal())
+        _reserved_heal_task = asyncio.get_running_loop().create_task(_reserved_fixture_heal(current_link()))
     except RuntimeError as exc:  # no loop — should not happen in the status loop
         _trace.emit("twp.reserved_fixture_heal_failed", level="warn", error=repr(exc))
 
@@ -14554,7 +14861,9 @@ def _reserved_heal_admit() -> Optional[str]:
     return why if verdict is not None else None
 
 
-async def _reserved_fixture_heal() -> None:
+async def _reserved_fixture_heal(lk: Optional[Link]) -> None:
+    """`lk`: the Link the tick judged and planned it on — the heal writes
+    there or not at all; the next tick judges a new one (stage 3a)."""
     global _reserved_fixture_warning, _reserved_heal_pending, _reserved_heal_inflight
     global _reserved_heal_last_try
     _reserved_heal_inflight = True
@@ -14565,7 +14874,11 @@ async def _reserved_fixture_heal() -> None:
         # (Codex R359 VM-I06, the same rule outside a command); the tick's
         # rules again once the lock is held, and at each write
         async with _get_cmd_lock():
-            with _pinned_link():
+            if lk is None or not _link_is_current(lk):
+                _trace.emit("twp.reserved_fixture_heal_deferred", level="info",
+                            index=_reserved_heal_pending, why=LINK_CHANGED)
+                return
+            with _pinned_link(), _follow_up("reserved_fixture_heal", lk, _CALL_MDI_MODE, ("mdi", "G54")):
                 verdict, why = _reserved_heal_check()
                 if verdict == "superseded":
                     # a lost owner defers and keeps the job (Codex R361 VM-I10,
@@ -14898,8 +15211,9 @@ async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
             n = wcs_prov_params(p)
             if action == "clear":
                 line = f"#{n['stamped']}=0.000000"
-                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5,
-                                         coord_own=_OwnParamWrite(line))
+                with _follow_up("wcs_stamp", owner, ("mdi", line)):
+                    rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5,
+                                             coord_own=_OwnParamWrite(line))
                 if _cmd_rc_failed(rc):
                     out[p] = "failed"
                     _trace.emit("wcs.provenance_stamp_failed", level="warn",
@@ -14926,8 +15240,9 @@ async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
             line = (f"#{n['kins']}={kins_val:.6f} #{n['a']}={a_val:.6f} "
                     f"#{n['x']}={xyz[0]:.6f} #{n['y']}={xyz[1]:.6f} "
                     f"#{n['z']}={xyz[2]:.6f} #{n['stamped']}={PROV_STAMPED:.6f}")
-            rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5,
-                                     coord_own=_OwnParamWrite(line))
+            with _follow_up("wcs_stamp", owner, ("mdi", line)):
+                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5,
+                                         coord_own=_OwnParamWrite(line))
             if _cmd_rc_failed(rc):
                 # wait_complete said no (1) or timed out (-1): the record may
                 # not exist. No success trace, no cache update — the next
@@ -15668,6 +15983,9 @@ def _admitted_hal_call(conn: Link, payload: Dict[str, Any], admit: Callable[[], 
         raise _WriteRefused(LINK_CHANGED)
     if sign is not None and sign.is_set():   # asked for during the admission
         raise _WriteRefused(_ABORTED_BEFORE_WRITE)
+    why = _write_refusal()                    # the command's right, last (stage 3a)
+    if why:
+        raise _WriteRefused(why)
     return _hal_write(payload)
 
 
@@ -18168,11 +18486,13 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
             return {"ok": False, "confirmed": True, "values": by_letter,
                     "error": "G30 changed meanwhile — reload"}
         await set_mode(linuxcnc.MODE_MDI)
-        rc = await _cmd_blocking(link(), op(linuxcnc.command.mdi, " ".join(f"#{keys[L]}={v:.6f}" for L, v in values.items())), wait=5)
+        conn = link()
+        rc = await _cmd_blocking(conn, op(linuxcnc.command.mdi, " ".join(f"#{keys[L]}={v:.6f}" for L, v in values.items())), wait=5)
         if _cmd_rc_failed(rc):
             return {"ok": False, "confirmed": False, "error": "LinuxCNC did not take the G30 values"}
         try:
-            after = await _g30_synch_read(path, list(keys.values()))
+            with _follow_up("g30_confirm", conn, _CALL_SYNCH):   # LinuxCNC took them: shown, whoever disarmed
+                after = await _g30_synch_read(path, list(keys.values()))
         except _G30Unconfirmed as e:
             return {"ok": False, "confirmed": False, "error": str(e)}
         after_l = {L: after[k] for L, k in keys.items()}
@@ -18675,7 +18995,7 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
             except Exception as e:  # noqa: BLE001 - one connection's fault never skips the stop
                 _trace.emit_exc("stop.drain_failed", e, client_id=cid, by=by)
         for _cid, _c, drop in dropped:                   # 2
-            for _m, _t, act in drop:
+            for _m, _t, act, _r in drop:
                 _release_action(act, "superseded")       # never run: only its hold ends
         voided = _void_start_asks_at_stop(by)            # 3
         _preempt_inflight(by=by, from_client=from_client)   # 4
@@ -18692,10 +19012,10 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
             _trace.emit_exc("stop.lane_admit_failed", e, by=by, from_client=from_client)
     for cid, c, drop in dropped:                         # 7
         text = f"Superseded by {by}" if cid == from_client else f"Superseded by {by} from another client"
-        for m, _t, _a in drop:
+        for m, _t, _a, _r in drop:
             _client_reply(c, {"type": "reply", "cmd": m.get("cmd"), "ok": False, "error": text, **_req_echo(m)})
         _trace.emit("ws.command_superseded", level="warn", client_id=cid, by=by, from_client=from_client,
-                    count=len(drop), cmds=[m.get("cmd") for m, _, _ in drop])
+                    count=len(drop), cmds=[it[0].get("cmd") for it in drop])
     for c, ids in ended:
         _tell_leases_ended(c, ids, by)
     _tell_start_asks_voided_at_stop(voided, by)
@@ -18711,8 +19031,8 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
 async def _orphan_stops(client_id: int, client: Any, inflight: Optional[asyncio.Task],
                         inflight_msg: Optional[Dict[str, Any]], stops: List[Tuple[Dict[str, Any], Any]]) -> None:
     """A closed connection's owed stops (plan v2 §1.3, Codex R505 MT505-01,
-    R506): the handler in flight at the close — a stop, or a disarm past its
-    state change — runs to its END; then the stops still queued run in their
+    R506): the stop in flight at the close runs to its END; then the stops
+    still queued run in their
     order, each exactly once, through the same command body, their replies
     discarded (the outbox is closed). A failure of one never drops the rest.
     A jog_change among them runs under its lease already ended at the close:
@@ -18743,12 +19063,12 @@ async def _execute_client_command(client_id: int, client, ws: Optional[WebSocket
     ws_endpoint, never by the reader (2026-09-03, see _WS_CMD_QUEUE_MAX).
 
     Verbatim the block that used to sit inline in the receive loop: the
-    `arm` handshake (its disarm branch takes _cmd_lock for the jog-stop,
-    which is exactly why it cannot stay in the reader) and the dispatch
-    through handle_command with the bounded-error catch, the unload_file
-    cache reset and the reply send. `client.armed` is read at EXECUTION
-    time. `handle_command` resolves as a module global so tests can stand
-    in a slow/raising handler.
+    `arm` handshake (arming alone: a disarm acts in the reader) and the
+    dispatch through handle_command with the bounded-error catch, the
+    unload_file cache reset and the reply send. Whether the command is armed
+    is its receipt's right, asked at EXECUTION time and again at every write
+    (_write_right). `handle_command` resolves as a module global so tests can
+    stand in a slow/raising handler.
     """
     # Request correlation (UI-12): a client that must match a reply to the
     # command it sent puts a `req_id` on the wire; EVERY reply path echoes it
@@ -18756,61 +19076,27 @@ async def _execute_client_command(client_id: int, client, ws: Optional[WebSocket
     # the last three live in the worker/reader below). Commands without one
     # get replies without one, so older clients see no change.
     _echo = _req_echo(msg)
+    right = _write_right.get()
     if msg.get("cmd") == "arm":
-        # Only the literal `true` arms (package 3a, R363): bool("false") was
-        # True. Anything else — missing, null, "false", 1 — disarms: the safe
-        # direction, never a refusal (N5).
-        want_armed = msg.get("armed") is True
-        # Re-arm gate: operator must acknowledge a sticky safety trip
-        # before the machine can come back up. Disarming is always
-        # allowed.
-        if want_armed and _unacked_trip is not None:
-            _client_reply(client, {
-                "type": "reply",
-                "cmd": "arm",
-                "ok": False,
-                "error": "Safety trip not acknowledged",
-                **_echo,
-            })
-            return
-        _was_armed = client.armed
-        client.armed = want_armed
-        client.last_hb = time.time()  # reset on arm change
-        client.last_hb_mono = time.monotonic()
-        # Symmetry with auto-disarm paths (Phase 2 / E1.2 + E2):
-        # explicit disarm must jog-stop any in-flight jog from this
-        # client AND register an armed-resume hold (so a deliberate
-        # disarm-then-Ctrl-R can still restore armed state). Closes
-        # the released-jog-button hazard and matches the "all paths
-        # to disarmed do the same thing" principle.
-        if _was_armed and not client.armed:
-            _tell_leases_ended(client, _end_client_leases(client.conn_key, why="disarm"), "disarm")
-            if _cmd_now() is not None and not _shutting_down:
-                try:
-                    async with _get_cmd_lock():
-                        await _jog_stop_for_client()
-                    _settle_leases_ended_by(("disarm",), client.conn_key, only_unowned=True)
-                except Exception as _e:
-                    _trace.emit(
-                        "safety.explicit_disarm_jog_stop_failed", level="error",
-                        client_id=client_id, exc=type(_e).__name__, err=str(_e),
-                    )
-            _register_armed_resume_hold(client.session_id, client_id)
-            _trace.emit(
-                "safety.explicit_disarmed",
-                client_id=client_id,
-            )
-        elif not _was_armed and client.armed:
-            _trace.emit(
-                "safety.explicit_armed",
-                client_id=client_id,
-            )
-        _client_reply(client, {"type": "reply", "cmd": "arm", "ok": True, "armed": client.armed, **_echo})
+        # Only the literal `true` comes here: anything else disarms and acted
+        # at its receipt (_receive_disarm). ONE step without an await — from
+        # its first question to its reply — so an Abort, a disarm or the
+        # connection's end comes either before it (refused, cancelled) or
+        # after it (Codex R699 MT699-01).
+        why = _arm_refusal(client, right)
+        if why is None:
+            if not client.armed:
+                _trace.emit("safety.explicit_armed", client_id=client_id)
+            _arm(client, right.link)
+            _client_reply(client, {"type": "reply", "cmd": "arm", "ok": True, "armed": client.armed, **_echo})
+        else:
+            _trace.emit("arm.refused", level="info", client_id=client_id, reason=why)
+            _client_reply(client, {"type": "reply", "cmd": "arm", "ok": False, "error": why, **_echo})
         return
 
     _set_phase(f"handle_command cmd={msg.get('cmd', '?')} client#{client_id}")
     try:
-        reply = await handle_command(msg, client.armed, client.conn_key)
+        reply = await handle_command(msg, _armed_right(client.armed), client.conn_key)
     except NotConnected as _nc_e:
         # The connection went away while the command ran (a revoked Link):
         # the same answer as a command that arrived without one.
@@ -19057,9 +19343,7 @@ async def ws_endpoint(ws: WebSocket):
                         if client.viewer_init_sent:
                             client.viewer_init_sent = False
                         if client.armed:
-                            client.armed = False
-                            _tell_leases_ended(client, _end_client_leases(client.conn_key, why="not_connected"),
-                                               "not_connected")
+                            _revoke(client, "not_connected")
                         try:
                             await _send_or_end({
                                 "type": "status_error",
@@ -19071,6 +19355,12 @@ async def ws_endpoint(ws: WebSocket):
                             break
                         await asyncio.sleep(2.0)
                         continue
+
+                    # Armed on a LinuxCNC connection that is not the one
+                    # published now — replaced between two cycles, without this
+                    # loop ever seeing none: that arming is over (stage 3a).
+                    if client.armed and client.armed_link is not current_link():
+                        _revoke(client, "link_changed")
 
                     # Wait for new data from shared poller. Awaiting the broadcast
                     # event replaces a 500Hz tight-poll — wakeups now match the
@@ -19551,22 +19841,10 @@ async def ws_endpoint(ws: WebSocket):
                         # (a backward step also can't keep a dead client "fresh").
                         if _hb_stalled(_clients[client_id].last_hb_mono, time.monotonic()):
                             if client.armed:
-                                client.armed = False
-                                _tell_leases_ended(client, _end_client_leases(client.conn_key, why="hb_stall"),
-                                                   "hb_stall")
-                                try:
-                                    async with _get_cmd_lock():
-                                        await _jog_stop_for_client()
-                                    _settle_leases_ended_by(("hb_stall",), client.conn_key, only_unowned=True)
-                                except Exception as _e:
-                                    _trace.emit(
-                                        "safety.hb_stall_jog_stop_failed", level="error",
-                                        client_id=client_id, exc=type(_e).__name__, err=str(_e),
-                                    )
-                                # Unhealthy client \u2014 drop any armed-resume hold so a
-                                # reconnect can't silently restore armed; the
-                                # operator must explicitly re-arm (safety clarity).
-                                _consume_armed_resume_hold(_clients[client_id].session_id)
+                                # disarmed, the jog stop owed by its own task; no
+                                # resume entry — an unhealthy client: the operator
+                                # must explicitly re-arm (safety clarity)
+                                _revoke(client, "hb_stall")
                                 # Forensics: arrival gaps (ms between the last hb
                                 # arrivals) + total frames received. "No frames at
                                 # all in the gap" = delivery-path stall (e.g. the
@@ -19665,8 +19943,8 @@ async def ws_endpoint(ws: WebSocket):
             _set_phase(f"ws.worker.entry client#{client_id}")
             while True:
                 _set_phase(f"ws.worker.idle client#{client_id}")
-                _wmsg, _enq, _wact = await cmd_queue.get()
-                if client.ending is not None and not _finished_at_disconnect(_wmsg):
+                _wmsg, _enq, _wact, _wright = await cmd_queue.get()
+                if client.ending is not None and not _kept_at_disconnect(_wmsg):
                     # the end is decided, its close still awaited: nothing
                     # queued begins any more (Codex R688 MT-I142)
                     _drop_at_end(client_id, [(_wmsg, _wact)])
@@ -19691,6 +19969,7 @@ async def ws_endpoint(ws: WebSocket):
                 # it ends, a preemption and a disconnect too — ends the hold
                 _wctx = contextvars.copy_context()
                 _wctx.run(_current_action.set, _wact)
+                _wctx.run(_write_right.set, _wright)   # its receipt's, never now's
                 _wsign = threading.Event()
                 _wctx.run(_cmd_abort_sign.set, _wsign)
                 client.cmd_abort_sign = _wsign
@@ -19706,13 +19985,11 @@ async def ws_endpoint(ws: WebSocket):
                         await asyncio.wait({inflight})
                     except asyncio.CancelledError:
                         # The disconnect (or the lifespan's end) cancels THIS
-                        # worker. A stop in flight — or a disarm, whose state
-                        # change already happened and whose jog stop is owed
-                        # (Codex R514) — is NOT cancelled: the disconnect hands
-                        # it to its orphan task, which awaits it to its end
-                        # (plan v2 §1.3, Codex R505 MT505-01). Everything else
-                        # is cancelled as before.
-                        if _finished_at_disconnect(_wmsg):
+                        # worker. A stop in flight is NOT cancelled: the
+                        # disconnect hands it to its orphan task, which awaits
+                        # it to its end (plan v2 §1.3, Codex R505 MT505-01).
+                        # Everything else is cancelled as before.
+                        if _kept_at_disconnect(_wmsg):
                             _trace.emit("ws.command_detached_on_disconnect", level="warn",
                                         client_id=client_id, cmd=_wcmd,
                                         ran_ms=round((time.monotonic() - client.cmd_inflight_since_mono) * 1000))
@@ -19771,11 +20048,6 @@ async def ws_endpoint(ws: WebSocket):
             client_id, client, end=lambda why: _end_ws_connection(ws, client, client_id, _reader_task, why))))
 
     _disc_reason = "unknown"
-    # Captured on `cmd:"hello"`; the finally block uses this to register
-    # the armed-resume hold so the next reconnect of the same tab can
-    # silently inherit armed. Stays None for old clients that don't send
-    # hello (they lose armed on reconnect, same as today).
-    _disc_session_id: Optional[str] = None
     _binary_frame_warned = False
     try:
         client.reader_live = True
@@ -19824,6 +20096,10 @@ async def ws_endpoint(ws: WebSocket):
                 _set_phase(f"handle_msg cmd={msg.get('cmd', '?')} client#{client_id}")
                 if client_id in _clients:
                     _clients[client_id].frames_rx += 1  # hb-stall forensics: ANY frame counts as delivery
+                # THIS frame's right, taken at its receipt — for what the
+                # reader handles itself, for every task it starts here, and
+                # with the command into the queue (admission package stage 3a)
+                _write_right.set(_receipt_right(client))
 
                 if msg.get("cmd") == "heartbeat":
                     if client_id in _clients:
@@ -19859,6 +20135,7 @@ async def ws_endpoint(ws: WebSocket):
                     # previous ordering (unacked-trip-before-peek) emitted
                     # `resume_denied_unacked_trip` for fresh tabs that never
                     # had a hold — misleading.
+                    _first_hello, client.hello_seen = not client.hello_seen, True
                     _sid = msg.get("session")
                     if "session" in msg and not (isinstance(_sid, str) and _sid):
                         # package 3a (R363 VM363-03): present, the session is a
@@ -19870,9 +20147,7 @@ async def ws_endpoint(ws: WebSocket):
                                                 "error": "Malformed hello — reload the page"})
                         continue
                     if isinstance(_sid, str) and _sid:
-                        _disc_session_id = _sid
-                        if client_id in _clients:
-                            _clients[client_id].session_id = _sid
+                        client.session_id = _sid
                     want_resume = msg.get("resume_armed") is True   # only the literal true resumes (R363)
                     if want_resume:
                         if not _sid:
@@ -19880,44 +20155,41 @@ async def ws_endpoint(ws: WebSocket):
                                 "session.hello_missing",
                                 client_id=client_id, reason="resume_requested_without_session_id",
                             )
+                        elif not _first_hello:
+                            # a connection takes up an arming once, at its
+                            # first hello (Codex R697 MT697-02): a later one
+                            # would arm what was queued in between
+                            _trace.emit("session.resume_denied_not_first", level="warn",
+                                        client_id=client_id, session_id=_sid)
                         else:
-                            _hold_state = _peek_armed_resume_hold(_sid)
-                            if _hold_state == "no_match":
+                            _hold_state = _resume_holds.peek(_sid, time.monotonic(), _link_is_current)
+                            if _hold_state == "granted" and _unacked_trip is not None:
+                                # an unacked trip blocks a real resume, but it
+                                # does not poison the trace for a fresh tab with
+                                # no hold. Not consumed: once the operator acks
+                                # the trip and reconnects (still within the
+                                # window), the resume is still theirs.
                                 _trace.emit(
-                                    "session.resume_denied_no_match",
-                                    client_id=client_id, session_id=_sid,
-                                )
-                            elif _hold_state == "expired":
-                                # Consume the stale hold so it doesn't linger.
-                                _consume_armed_resume_hold(_sid)
-                                _trace.emit(
-                                    "session.resume_denied_expired",
+                                    "session.resume_denied_unacked_trip",
                                     client_id=client_id, session_id=_sid,
                                 )
                             elif _hold_state == "granted":
-                                # Within grace. Trip check applies here, not earlier:
-                                # an unacked trip blocks a real resume, but it should
-                                # not poison the trace for a fresh tab with no hold.
-                                if _unacked_trip is not None:
-                                    # Don't consume — once the operator acks the
-                                    # trip and reconnects again (still within
-                                    # original window), they should still resume.
-                                    # Note: in practice the grace window is short
-                                    # so this is unlikely to matter; the choice
-                                    # here favours operator-friendly behaviour.
-                                    _trace.emit(
-                                        "session.resume_denied_unacked_trip",
-                                        client_id=client_id, session_id=_sid,
-                                    )
-                                else:
-                                    _consume_armed_resume_hold(_sid)
-                                    client.armed = True
-                                    client.last_hb = time.time()
-                                    client.last_hb_mono = time.monotonic()
-                                    _trace.emit(
-                                        "session.resume_granted",
-                                        client_id=client_id, session_id=_sid,
-                                    )
+                                # consumed by _arm; the number rises too: what
+                                # this connection sent before its resume keeps
+                                # no right (R697 MT697-02)
+                                client.revocation += 1
+                                _arm(client, link())
+                                _trace.emit(
+                                    "session.resume_granted",
+                                    client_id=client_id, session_id=_sid,
+                                )
+                            else:
+                                if _hold_state in ("expired", "link_changed"):
+                                    _resume_holds.drop(_sid)
+                                _trace.emit(
+                                    f"session.resume_denied_{_hold_state}",
+                                    client_id=client_id, session_id=_sid,
+                                )
                     # The device profile (settings split, R335–R337): bound ONCE,
                     # by the connection's first hello, never swapped inside it — a
                     # tab whose stored token changed opens a new connection.
@@ -20121,6 +20393,12 @@ async def ws_endpoint(ws: WebSocket):
                     # this connection's queue: no cap can refuse it.
                     _stop_arrival(str(_rcmd), client_id, client, msg)
                     continue
+                if _is_disarm(msg):
+                    # Disarming acts at its RECEIPT (admission package stage
+                    # 3a): it never waits behind a command, no full queue
+                    # refuses it and no Abort drops it.
+                    _revoke(client, "disarm", _req_echo(msg))
+                    continue
                 if _rcmd in _JOG_LEASE_FRAMES and client.ending is None:
                     # the deadline's anchor: receipt. Once the end is decided
                     # no lease begins (R689 MT-I143); a stop is queued below
@@ -20147,7 +20425,7 @@ async def ws_endpoint(ws: WebSocket):
                 # to its handler's end (P2b-3 queue ownership)
                 _qact = (_actions.hold(str(_rcmd), str(client_id))
                          if command_effect(str(_rcmd)) == "input_action" else None)
-                cmd_queue.put_nowait((msg, time.monotonic(), _qact))
+                cmd_queue.put_nowait((msg, time.monotonic(), _qact, _write_right.get()))
             except (WebSocketDisconnect, RuntimeError, asyncio.CancelledError):
                 raise
             except Exception as _frame_e:  # noqa: BLE001 — answered and traced; the reader reads on
@@ -20212,22 +20490,16 @@ async def ws_endpoint(ws: WebSocket):
         _connection_ends(client, "disconnect")
         _finally_t0 = time.monotonic()
         _set_phase(f"ws_endpoint.finally.entry client#{client_id}")
-        # Capture heartbeat freshness BEFORE removing the client (review #1): the
-        # resume-hold decision below needs it, and popping first made the later
-        # lookup always miss → 1e9 → even a healthy Ctrl-R reconnect could never
-        # register an armed-resume hold.
-        _last_hb_at_drop = _clients[client_id].last_hb_mono if client_id in _clients else None
         _dropped = _clients.pop(client_id, None)
         # the connection's jog leases end with it (P1b): nothing starts under
-        # them any more; an armed client's jogs stop below, a disarmed one's
-        # had already stopped at its disarm
+        # them any more; the jog stop is owed since _connection_ends (_revoke)
         _end_client_leases(client.conn_key, why="disconnect", drop=True)
         # its open start question ends with it (start message v3 §A.1)
         _asks.drop_conn(client.conn_key)
         if _dropped is not None and _dropped.device_id:
             _note_device_presence()   # the device list's online state and tab count
         _halshow_topology_sent.pop(client_id, None)
-        # Command worker: cancel FIRST — the armed jog-stop below needs
+        # Command worker: cancel — the owed jog stop (_settle_disarm) waits for
         # _cmd_lock, which an in-flight handler may hold; _cmd_blocking keeps
         # the lock until the NML call returns, so this is a request, not a
         # wait (never awaited here: the SIGTERM path must not linger behind a
@@ -20236,25 +20508,23 @@ async def ws_endpoint(ws: WebSocket):
         #
         # Every accepted stop has ONE owner to its write (central Abort, plan
         # v2 §1.3, Codex R505 MT505-01 / R506): Abort and E-Stop are the stop
-        # lane's (no client task). The handler in flight — a stop, or a
-        # disarm past its state change (R514) — is taken over BEFORE the
+        # lane's (no client task). A stop in flight is taken over BEFORE the
         # worker's own cleanup clears the fields: the worker does not cancel
         # it, ONE orphan task awaits it to its end, then runs the stops still
         # queued in their order. `arm` is never handed off: a queued one is
-        # dropped, a re-arm in flight cancelled.
+        # dropped, one in flight cancelled.
         _set_phase(f"ws_endpoint.finally.cancel_cmd_worker client#{client_id}")
         _inflight_at_drop = client.cmd_inflight
         _inflight_task = client.cmd_inflight_task
         _inflight_msg = client.cmd_inflight_msg
         cmd_task.cancel()
-        _queued = [(_dm, _da) for _dm, _, _da in _drain_queue(cmd_queue)]
+        _queued = [(_it[0], _it[2]) for _it in _drain_queue(cmd_queue)]
         _orphans = [it for it in _queued if _kept_at_disconnect(it[0])]
         _dropped = _drop_at_end(client_id, [it for it in _queued if not _kept_at_disconnect(it[0])])
-        if _inflight_msg is not None and _inflight_msg.get("cmd") == "arm" and not _is_disarm(_inflight_msg):
-            _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id,
-                        queued=False, disarm=False)
+        if _inflight_msg is not None and _inflight_msg.get("cmd") == "arm":
+            _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id, queued=False)
         _detached = (_inflight_task if _inflight_task is not None and not _inflight_task.done()
-                     and _finished_at_disconnect(_inflight_msg) else None)
+                     and _kept_at_disconnect(_inflight_msg) else None)
         if _detached is not None or _orphans:
             _trace.emit("ws.stops_handed_off", level="warn", client_id=client_id,
                         inflight=(_inflight_msg or {}).get("cmd") if _detached is not None else None,
@@ -20266,9 +20536,9 @@ async def ws_endpoint(ws: WebSocket):
         client.outbox_closed = True
         outbox_task.cancel()
         _outbox_undelivered(client, _drain_queue(client.outbox), "disconnect")
-        # Disconnect of an armed client: jog-stop any in-flight jog this
-        # client started, then register a 10s armed-resume hold keyed by
-        # session_id so a Ctrl-R / Wi-Fi blip can transparently re-arm.
+        # An armed client's jog stop and its 10 s resume entry are _revoke's
+        # (_connection_ends, above): the stop waits for _cmd_lock in its own
+        # task, never this cleanup.
         #
         # We do NOT abort a running program here. Per the architecture
         # cleanup: client liveness is not safety. The HAL chain (oneshot.0
@@ -20277,39 +20547,6 @@ async def ws_endpoint(ws: WebSocket):
         # A single armed client dropping while viewers (or even nothing)
         # remain must not abort the program — if everyone is gone, HAL
         # grace expires and the trip-latch handles it for real.
-        #
-        # During global lifespan shutdown the gateway has already broadcast
-        # server_shutdown and closed sockets; skip the jog-stop in that
-        # window so N clients don't all serialize on _cmd_lock during a
-        # LinuxCNC teardown.
-        if client.armed and _cmd_now() is not None and not _shutting_down:
-            _set_phase(f"ws_endpoint.finally.armed_jog_stop client#{client_id}")
-            try:
-                async with _get_cmd_lock():
-                    _set_phase(f"ws_endpoint.finally.armed_jog_stop.cmd_lock_held client#{client_id}")
-                    link().stat.poll()
-                    await _jog_stop_for_client()
-                _settle_leases_ended_by(("disconnect",), client.conn_key, only_unowned=True)
-            except Exception as _e:
-                _trace.emit(
-                    "safety.disconnect_jog_stop_failed", level="error",
-                    client_id=client_id, exc=type(_e).__name__, err=str(_e),
-                )
-            # Only arm-resume a client that was beating normally right up to the
-            # drop (clean Ctrl-R / wifi blip). A client whose heartbeat was already
-            # lagging was struggling/overloaded — don't silently auto-restore armed
-            # on reconnect; the operator must explicitly re-arm (safety clarity).
-            # Monotonic, same rationale as the hb-stall check: a wall-clock step
-            # must not veto (or wrongly grant) the armed-resume hold.
-            _hb_age = (time.monotonic() - _last_hb_at_drop) if _last_hb_at_drop is not None else 1e9
-            if _hb_age <= _RESUME_MAX_HB_AGE:
-                _register_armed_resume_hold(_disc_session_id, client_id)
-                _trace.emit("safety.disconnect_disarmed", client_id=client_id)
-            else:
-                _trace.emit(
-                    "safety.disconnect_disarmed_no_resume", level="warn",
-                    client_id=client_id, hb_age_ms=round(_hb_age * 1000),
-                )
         _set_phase(f"ws_endpoint.finally.cancel_status_task client#{client_id}")
         status_task.cancel()
         # Clear estop hold if no clients remain

@@ -59,7 +59,9 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
 
         test = self
 
-        async def _fake_mdi_step(text, timeout_s):
+        async def _fake_mdi_step(text, timeout_s, began=None):
+            if began is not None:
+                began()   # the line goes out
             test.mdi_calls.append(text)
             return (True, "")
 
@@ -124,7 +126,9 @@ class TestRflSequence(_SeqHarness):
         current().stat.tool_offset = (0, 0, 45.7, 0, 0, 0, 0, 0, 0)
         test = self
 
-        async def _mdi_with_error(text, timeout_s):
+        async def _mdi_with_error(text, timeout_s, began=None):
+            if began is not None:
+                began()   # the line goes out
             test.mdi_calls.append(text)
             if "M600" in text:
                 gateway._errors_total += 1   # abort → "probe interrupted" error
@@ -336,7 +340,9 @@ class TestRflSequenceBinding(_SeqHarness):
                 self.mdi_calls.clear()
                 self.auto_run_calls.clear()
 
-                async def step(text, timeout_s, change=change):
+                async def step(text, timeout_s, change=change, began=None):
+                    if began is not None:
+                        began()   # the line goes out
                     self.mdi_calls.append(text)
                     if text == "T5 M600":
                         change()
@@ -357,7 +363,9 @@ class TestRflSequenceBinding(_SeqHarness):
     async def test_a_republish_without_a_text_change_keeps_it_going(self):
         # The pre-measurement changes the TLO — the preview re-parses and its
         # version moves on; the text did not change, the run goes on.
-        async def step(text, timeout_s):
+        async def step(text, timeout_s, began=None):
+            if began is not None:
+                began()   # the line goes out
             self.mdi_calls.append(text)
             if text == "T5 M600":
                 gateway._bulk.preview_version += 1
@@ -380,7 +388,9 @@ class TestRflSequenceBinding(_SeqHarness):
     async def test_an_abort_from_any_client_ends_the_sequence(self):
         started, hold = asyncio.Event(), asyncio.Event()
 
-        async def step(text, timeout_s):
+        async def step(text, timeout_s, began=None):
+            if began is not None:
+                began()   # the line goes out
             self.mdi_calls.append(text)
             started.set()
             await hold.wait()
@@ -429,7 +439,9 @@ class TestRflLifecycle(_SeqHarness):
         blocks until cancelled; the clear runs `clear` (default: completes)."""
         self.retracting = asyncio.Event()
 
-        async def step(text, timeout_s):
+        async def step(text, timeout_s, began=None):
+            if began is not None:
+                began()   # the line goes out
             self.mdi_calls.append(text)
             if text == "G53 G0 Z0":
                 self.retracting.set()
@@ -470,7 +482,9 @@ class TestRflLifecycle(_SeqHarness):
         # next Cycle Start ran with it.
         setting = asyncio.Event()
 
-        async def step(text, timeout_s):
+        async def step(text, timeout_s, began=None):
+            if began is not None:
+                began()   # the line goes out
             self.mdi_calls.append(text)
             if text == "#3116=5":
                 setting.set()

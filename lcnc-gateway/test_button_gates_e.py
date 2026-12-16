@@ -40,9 +40,11 @@ class _Stops(_Writer):
         gateway._active_jogs.clear()
 
     def jogs(self, **booked):
-        """Jogs the gateway started: wire axis → (joint_flag, CMD.jog index)."""
+        """Jogs the gateway started on the connection of now: wire axis →
+        (joint_flag, CMD.jog index), without a lease."""
         gateway._active_jogs.clear()
-        gateway._active_jogs.update({int(k[1:]): v for k, v in booked.items()})
+        gateway._active_jogs.update({int(k[1:]): (*v, None, next(gateway._jog_gen), gateway.current_link())
+                                     for k, v in booked.items()})
 
     def stops(self):
         return [a for n, a, _k in self.cmd.calls if n == "jog" and a[0] == linuxcnc.JOG_STOP]
@@ -50,7 +52,7 @@ class _Stops(_Writer):
     def disarm_stop(self):
         async def go():
             async with gateway._get_cmd_lock():
-                await gateway._jog_stop_for_client()
+                await gateway._jog_stop_for_client(gateway.current_link())
         gateway._cmd_lock = None
         _run(go())
 
@@ -216,7 +218,7 @@ class TestNoSwitchOntoARunningInterpreter(_Writer):
                         return fn(*a)
                     return original(executor, changed_then_run, *args)
                 with mock.patch.object(loop, "run_in_executor", enqueue):
-                    await gateway._reserved_fixture_heal()
+                    await gateway._reserved_fixture_heal(gateway.current_link())
             _run(go())
         self.assertEqual([n for n in self.cmd.names() if n in ("mode", "mdi")], [])
         self.assertIn("twp.reserved_fixture_heal_failed", [t for t, _ in traced])
@@ -620,7 +622,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
                 self.assertIsInstance(result[0], asyncio.CancelledError)
                 booked = dict(gateway._active_jogs)
                 async with gateway._get_cmd_lock():
-                    await gateway._jog_stop_for_client()
+                    await gateway._jog_stop_for_client(gateway.current_link())
                 return booked
             finally:
                 release.set()
@@ -688,7 +690,7 @@ class TestAWriteOutlastsEveryCancel(_Writer):
                     result = await asyncio.gather(task, return_exceptions=True)
                 booked = dict(gateway._active_jogs)
                 async with gateway._get_cmd_lock():
-                    await gateway._jog_stop_for_client()
+                    await gateway._jog_stop_for_client(gateway.current_link())
                 return held, result[0], booked
             finally:
                 release.set()

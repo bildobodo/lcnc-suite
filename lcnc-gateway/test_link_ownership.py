@@ -136,7 +136,7 @@ class EntryPathsWithoutConnection(unittest.TestCase):
         saved = dict(gateway._active_jogs)
         gateway._active_jogs[0] = (0, 0)
         self.addCleanup(lambda: (gateway._active_jogs.clear(), gateway._active_jogs.update(saved)))
-        asyncio.run(gateway._jog_stop_for_client())   # no exception, nothing sent
+        asyncio.run(gateway._jog_stop_for_client(gateway.current_link()))   # no exception, nothing sent
         self.assertEqual(gateway._active_jogs, {0: (0, 0)})
 
     def test_a_write_whose_connection_is_gone_before_the_thread_is_refused(self):
@@ -919,7 +919,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
             await real_set_mode(*a, **k)
             swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", self.events)))
         with mock.patch.object(gateway, "set_mode", then_reconnect):
-            asyncio.run(gateway._reserved_fixture_heal())
+            asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
         self.assertEqual(self.events, [("old", ("mode", linuxcnc.MODE_MDI), 41)], "G54 went to the new Link")
         self.assertEqual(gateway._reserved_heal_pending, 7, "a refused heal is not healed")
 
@@ -929,7 +929,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         connect_fake(self, stat=stat, cmd=cmd)
         gateway._reserved_fixture_warning = "G59.1 active at the last shutdown"
         cmd.after_write = lambda: swap_connection(FakeConnection(stat=_ModeStat(linuxcnc.MODE_MDI)))
-        asyncio.run(gateway._reserved_fixture_heal())
+        asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
         self.assertEqual(self.events, [("old", ("mdi", "G54"), 41)])
         self.assertEqual(gateway._reserved_heal_pending, 7, "the replaced Link's G54 declared the row healed")
         self.assertEqual(gateway._reserved_fixture_warning, "G59.1 active at the last shutdown")
@@ -937,7 +937,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
     def test_the_heal_on_one_link_writes_both(self):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
-        asyncio.run(gateway._reserved_fixture_heal())
+        asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
         self.assertEqual(self.events, [("old", ("mode", linuxcnc.MODE_MDI), 41), ("old", ("mdi", "G54"), 42)])
         self.assertIsNone(gateway._reserved_heal_pending)
 
@@ -947,7 +947,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         async def go():
             lock = gateway._get_cmd_lock()
             await lock.acquire()
-            heal = asyncio.ensure_future(gateway._reserved_fixture_heal())
+            heal = asyncio.ensure_future(gateway._reserved_fixture_heal(gateway.current_link()))
             for _ in range(20):
                 await asyncio.sleep(0)
             during()
@@ -981,7 +981,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         cmd = _ModeCmd(stat, "old", self.events)
         connect_fake(self, stat=stat, cmd=cmd)
         cmd.after_write = lambda: setattr(stat, "g5x_index", 1)   # another GUI, after the switch
-        asyncio.run(gateway._reserved_fixture_heal())
+        asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
         self.assertEqual(self.events, [("old", ("mode", linuxcnc.MODE_MDI), 41)], "G54 written over G54's selection")
         self.assertEqual(gateway._reserved_heal_pending, 7, "refused at the write: tried again, then superseded")
 
@@ -992,7 +992,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         async def go():
             lock = gateway._get_cmd_lock()
             await lock.acquire()                   # a client's command holds it
-            heal = asyncio.ensure_future(gateway._reserved_fixture_heal())
+            heal = asyncio.ensure_future(gateway._reserved_fixture_heal(gateway.current_link()))
             for _ in range(20):
                 await asyncio.sleep(0)
             during = list(self.events)
@@ -1025,7 +1025,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         with mock.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
                 mock.patch.object(gateway, "read_var_snapshot", first_read_then_reconnect), \
                 mock.patch.object(gateway, "_ts_book", lambda *a, **k: booked.append(a)):
-            asyncio.run(gateway._ts_read_back("prog.ngc"))
+            asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
         self.assertEqual(self.events, [], "the synch went to the new Link")
         self.assertEqual(booked, [])
 
@@ -1082,14 +1082,14 @@ class CompletionsKeepTheirLink(unittest.TestCase):
         swap_connection(FakeConnection(stat=_ModeStat(linuxcnc.MODE_MDI)))
 
     def test_unchanged_the_read_back_books_the_synched_values(self):
-        asyncio.run(gateway._ts_read_back("prog.ngc"))
+        asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
         self.assertEqual([(o, set(v.values())) for o, v in self.booked], [("read", {2.0})])
 
     def test_a_link_replaced_in_the_synchs_wait_books_nothing(self):
         self.addCleanup(setattr, gateway, "_ts_readback_tried", gateway._ts_readback_tried)
         gateway._ts_readback_tried = (1, "prog.ngc")     # the once-per-version-and-program latch
         self.cmd.on_wait = self.replaced
-        asyncio.run(gateway._ts_read_back("prog.ngc"))
+        asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
         self.assertEqual(len(self.events), 1)            # the synch went out, on its Link
         self.assertEqual(self.booked, [], "a completion of a replaced Link was booked")
         self.assertIsNone(gateway._ts_readback_tried, "not tried again on the new Link")
@@ -1105,7 +1105,7 @@ class CompletionsKeepTheirLink(unittest.TestCase):
             raise PermissionError(13, "Permission denied", self.var)
         with mock.patch.object(gateway, "read_var_snapshot", denied), \
                 mock.patch.object(gateway._trace, "emit", lambda name, **kw: traced.append((name, kw))):
-            asyncio.run(gateway._ts_read_back("prog.ngc"))
+            asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
         whys = [kw.get("why") for n, kw in traced if n == "toolsetter.read_back_failed"]
         self.assertEqual(whys, ["file"])
         self.assertEqual(gateway._ts_readback_tried, (1, "prog.ngc"), "a file refusal released the latch")
@@ -1121,7 +1121,7 @@ class CompletionsKeepTheirLink(unittest.TestCase):
                 self.replaced()
             return out
         with mock.patch.object(gateway, "read_var_snapshot", second_read_replaces):
-            asyncio.run(gateway._ts_read_back("prog.ngc"))
+            asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
         self.assertEqual(self.booked, [], "a completion of a replaced Link was booked")
 
 
@@ -1319,7 +1319,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
             swap_connection(FakeConnection(stat=stat))
             return False                       # the new Link's declaration: a TCP trunnion
         with mock.patch.object(gateway, "_twp_capability", replaced_then_read_tcp, create=True):
-            asyncio.run(gateway._reserved_fixture_heal())
+            asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
         self.assertEqual(self.events, [])
         self.assertEqual(gateway._reserved_heal_pending, 7, "a pinned-out heal dropped its job")
         self.assertEqual(gateway._reserved_fixture_warning, "G59.1 active at the last shutdown")
@@ -1354,7 +1354,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
         with mock.patch.object(gateway, "_parse_kins_decl", lambda: None):
-            asyncio.run(gateway._reserved_fixture_heal())
+            asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
         self.assertEqual(self.events, [])
         self.assertEqual(gateway._reserved_heal_pending, 7, "an unknown declaration dropped the heal")
         self.assertEqual(gateway._reserved_fixture_warning, "G59.1 active at the last shutdown")
@@ -1383,7 +1383,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
         with mock.patch.object(gateway, "_twp_capability", lambda: False, create=True):
-            asyncio.run(gateway._reserved_fixture_heal())
+            asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
         self.assertEqual(self.events, [])
         self.assertIsNone(gateway._reserved_heal_pending)
 
@@ -1393,7 +1393,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
         with mock.patch.object(gateway, "_twp_capability", lambda: True, create=True), \
                 mock.patch.object(gateway, "_reader_fresh_get", lambda f: None):
-            asyncio.run(gateway._reserved_fixture_heal())
+            asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
         self.assertEqual(self.events, [])
         self.assertEqual(gateway._reserved_heal_pending, 7, "unknown defers, never heals or drops")
 
@@ -1461,7 +1461,7 @@ class AnAbortDuringTheHeal(unittest.TestCase):
         connect_fake(self, stat=stat, cmd=cmd)
 
         async def go():
-            gateway._reserved_heal_task = asyncio.ensure_future(gateway._reserved_fixture_heal())
+            gateway._reserved_heal_task = asyncio.ensure_future(gateway._reserved_fixture_heal(gateway.current_link()))
             deadline = time.monotonic() + 10.0
             while not cmd.g54_written.is_set():
                 self.assertLess(time.monotonic(), deadline, "the heal never wrote its G54")
@@ -1507,7 +1507,7 @@ class TheReadBackOnAChangedLinkAtItsWrite(unittest.TestCase):
         with mock.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
                 mock.patch.object(asyncio, "to_thread", replaced_at_the_write), \
                 mock.patch.object(gateway._trace, "emit", lambda name, **kw: traced.append((name, kw))):
-            asyncio.run(gateway._ts_read_back("prog.ngc"))
+            asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
         self.assertEqual(events, [])
         failed = [kw for name, kw in traced if name == "toolsetter.read_back_failed"]
         self.assertEqual([(kw["why"], kw["msg"]) for kw in failed], [("link", gateway.LINK_CHANGED)])

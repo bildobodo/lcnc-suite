@@ -32,6 +32,27 @@ def _host_nml_unreachable() -> bool:
     return False
 
 
+class _DirectCall:
+    """The right of a test that calls a handler or a write itself (admission
+    package stage 3a): no reader received a frame there, so the test says it —
+    every write may go out. What runs through the gateway's reader, its
+    worker or a follow-up sets its own right and is judged by that; a thread
+    a test starts itself carries none and is refused, as in the product."""
+    name = "a test's direct call"
+
+    def refusal(self, *_args: object, **_kw: object) -> None:
+        return None
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """In the runner's own context, before the test object is made: an
+    IsolatedAsyncioTestCase copies its context when it is created."""
+    gw = sys.modules.get("gateway")
+    if gw is not None:
+        gw._write_right.set(_DirectCall())
+
+
 @pytest.fixture(autouse=True)
 def _no_host_nml_and_the_connection_as_found():
     """Per test: the host's NML never answers (``gateway._nml_connectable``

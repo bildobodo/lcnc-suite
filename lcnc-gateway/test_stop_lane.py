@@ -99,7 +99,7 @@ class _Lane(unittest.TestCase):
         for m in msgs:
             a = gateway._actions.hold(str(m.get("cmd")), "t") if hold else None
             acts.append(a)
-            c.cmd_queue.put_nowait((m, time.monotonic(), a))
+            c.cmd_queue.put_nowait((m, time.monotonic(), a, gateway._receipt_right(c)))
         return acts
 
     @staticmethod
@@ -111,7 +111,7 @@ class _Lane(unittest.TestCase):
         items = gateway._drain_queue(c.cmd_queue)
         for it in items:
             c.cmd_queue.put_nowait(it)
-        return [m for m, _t, _a in items]
+        return [m for m, _t, _a, _r in items]
 
     async def settle(self, until, seconds=3.0):
         deadline = time.monotonic() + seconds
@@ -136,8 +136,9 @@ class _Lane(unittest.TestCase):
 
 class TestQ505DropSet(_Lane):
     """Q505-1 (operator 2026-11-26) by ONE predicate, for every connection's
-    queue: every queued non-stop drops, a queued re-arm drops, a queued
-    disarm and the stops stay in their order (Codex R514)."""
+    queue: every queued non-stop drops, an `arm` with them — only `arm: true`
+    is ever queued (a disarm acts at its receipt, admission package stage
+    3a) —, the stops stay in their order (Codex R514)."""
 
     def test_the_predicate(self):
         drop = gateway._dropped_at_stop
@@ -145,9 +146,16 @@ class TestQ505DropSet(_Lane):
                   {"cmd": "arm", "armed": True}):
             self.assertTrue(drop(m), m)
         for m in ({"cmd": "jog_stop"}, {"cmd": "jog_stop_multi"}, {"cmd": "cycle_pause"},
-                  {"cmd": "spindle_stop"}, {"cmd": "jog_change"}, {"cmd": "jog_lease_end"},
-                  {"cmd": "arm", "armed": False}, {"cmd": "arm", "armed": "false"}, {"cmd": "arm"}):
+                  {"cmd": "spindle_stop"}, {"cmd": "jog_change"}, {"cmd": "jog_lease_end"}):
             self.assertFalse(drop(m), m)
+
+    def test_everything_but_a_literal_true_is_a_disarm(self):
+        """What the reader takes out of the stream at once (_is_disarm)."""
+        for armed in (False, "false", "true", 1, None, [True]):
+            self.assertTrue(gateway._is_disarm({"cmd": "arm", "armed": armed}), armed)
+        self.assertTrue(gateway._is_disarm({"cmd": "arm"}))
+        self.assertFalse(gateway._is_disarm({"cmd": "arm", "armed": True}))
+        self.assertFalse(gateway._is_disarm({"cmd": "mdi", "armed": False}))
 
     def test_an_abort_drops_every_connections_queued_non_stops(self):
         async def body():
@@ -156,13 +164,12 @@ class TestQ505DropSet(_Lane):
                              {"cmd": "jog_stop", "req_id": "a3"}, hold=True)
             other = self.queue(b, {"cmd": "mdi", "req_id": "b1"}, {"cmd": "jog_cont", "req_id": "b2"},
                                {"cmd": "read_g30", "req_id": "b3"}, {"cmd": "jog_stop", "req_id": "b4"},
-                               {"cmd": "arm", "armed": True, "req_id": "b5"},
-                               {"cmd": "arm", "armed": False, "req_id": "b6"}, hold=True)
+                               {"cmd": "arm", "armed": True, "req_id": "b5"}, hold=True)
             self.queue(c, {"cmd": "arm", "armed": True, "req_id": "c1"})
             job = gateway._stop_arrival("abort", 1, a, {"cmd": "abort", "req_id": "ab"})
             self.assertIsNotNone(job)
             self.assertEqual([m["req_id"] for m in self.queued(a)], ["a3"])
-            self.assertEqual([m["req_id"] for m in self.queued(b)], ["b4", "b6"], "kept: the stops and the disarm")
+            self.assertEqual([m["req_id"] for m in self.queued(b)], ["b4"], "kept: the stops")
             self.assertEqual(self.queued(c), [], "a queued re-arm on any connection drops")
             ra = {f["req_id"]: f["error"] for f in self.outbox(a) if f.get("type") == "reply"}
             rb = {f["req_id"]: f["error"] for f in self.outbox(b) if f.get("type") == "reply"}
@@ -190,7 +197,7 @@ class TestQ505DropSet(_Lane):
     def test_the_estop_drops_the_same_set(self):
         async def body():
             a, b = self.client(1), self.client(2)
-            self.queue(b, {"cmd": "mdi", "req_id": "b1"}, {"cmd": "arm", "armed": False, "req_id": "b2"})
+            self.queue(b, {"cmd": "mdi", "req_id": "b1"}, {"cmd": "jog_stop", "req_id": "b2"})
             gateway._stop_arrival("estop", 1, a, {"cmd": "estop"})
             self.assertEqual([m["req_id"] for m in self.queued(b)], ["b2"])
             self.assertEqual([f["error"] for f in self.outbox(b)], ["Superseded by estop from another client"])
@@ -218,26 +225,31 @@ class TestArrivalTransaction(_Lane):
             await self.settle(lambda: self.cmd.stops())
         asyncio.run(body())
 
-    def test_inflight_handlers_preempted_but_never_an_arm(self):
+    def test_inflight_handlers_preempted_an_arm_too_but_never_a_stop(self):
+        """`arm: true` is one step without an await (admission package stage
+        3a): begun, it is done; a task still there has not begun and is taken
+        back like any other — the exception of Q505-1 / R514 is gone with the
+        disarm's stop, which no worker owes any more."""
         async def body():
             a, b, c, d = self.client(1), self.client(2), self.client(3), self.client(4)
             never = asyncio.Event()
 
             async def hang():
                 await never.wait()
-            for cl, cmd in ((b, "mdi"), (c, "arm"), (d, "arm")):
+            for cl, cmd in ((b, "mdi"), (c, "arm"), (d, "jog_stop")):
                 cl.cmd_inflight = cmd
                 cl.cmd_inflight_since_mono = time.monotonic()
                 cl.cmd_inflight_task = asyncio.get_running_loop().create_task(hang())
             c.cmd_inflight_msg = {"cmd": "arm", "armed": True}
-            d.cmd_inflight_msg = {"cmd": "arm", "armed": False}
+            d.cmd_inflight_msg = {"cmd": "jog_stop", "axis": 0}
             await asyncio.sleep(0)
             gateway._stop_arrival("abort", 1, a, {"cmd": "abort"})
             await asyncio.sleep(0.05)
             self.assertTrue(b.cmd_inflight_task.cancelled())
             self.assertEqual(b.cmd_preempted_by, "abort")
-            self.assertFalse(c.cmd_inflight_task.done(), "a dispatched re-arm is not taken back")
-            self.assertFalse(d.cmd_inflight_task.done(), "an in-flight disarm never vanishes")
+            self.assertTrue(c.cmd_inflight_task.cancelled(), "an arm that has not begun is taken back")
+            self.assertEqual(c.cmd_preempted_by, "abort")
+            self.assertFalse(d.cmd_inflight_task.done(), "a stop is never preempted")
             never.set()
             await self.settle(lambda: self.cmd.stops())
         asyncio.run(body())

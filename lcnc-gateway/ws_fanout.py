@@ -101,7 +101,16 @@ class ClientState:
     rest are server-internal."""
     ip: str
     ws: "WebSocket"
+    # Armed, and the LinuxCNC connection (Link) it was armed on — written by
+    # the gateway's _arm and _revoke alone. `revocation` counts every disarm,
+    # this connection's end and a resume: a frame carries the number of its
+    # receipt, and a later number means its permission is gone (admission
+    # package stage 3a, arming.CommandRight).
     armed: bool = False
+    armed_link: Any = None
+    revocation: int = 0
+    # a `hello` was read: only a connection's FIRST one takes up an arming again
+    hello_seen: bool = False
     halshow_live: bool = False
     last_hb: float = 0.0       # wall-clock time of last heartbeat from this client (forensics only — see last_hb_mono)
     last_hb_mono: float = 0.0  # monotonic ts of last heartbeat (refreshed on connect/arm). Liveness aging
@@ -211,14 +220,13 @@ class ClientState:
     # nothing (a threading.Event; the worker makes one per command).
     cmd_abort_sign: Optional[Any] = None
     # The command this connection's worker runs (the message itself): the
-    # disconnect hand-off reads WHICH arm it is (a disarm in flight finishes,
-    # Codex R514), not only its name.
+    # disconnect hand-off names it.
     cmd_inflight_msg: Optional[Dict[str, Any]] = None
     # The worker's queue (central Abort, plan v1 §6.2 / v2 §3.3): an Abort or
     # E-Stop arriving on ANY connection drains every connection's queue in
     # one loop step (_stop_arrival) — so it lives here, from the connection's
     # construction on, never only in the endpoint's closure. Items are
-    # (msg, enqueued_mono, action-hold).
+    # (msg, enqueued_mono, action-hold, the receipt's right).
     cmd_queue: "asyncio.Queue" = field(default_factory=asyncio.Queue)
     # The reply outbox (plan v2 §3.2, Codex R506 MT505-03): every frame that
     # ANSWERS this connection — a command's reply, a supersede / preempt, a

@@ -1,0 +1,152 @@
+"""Who may write to the machine, decided at the write (admission package
+stage 3a, plan v5, Codex R697–R700) — pure: no gateway, no LinuxCNC.
+
+Every write carries exactly ONE right, and a write without one is refused:
+
+- `CommandRight` — a client's command, stamped by the reader when the frame
+  was RECEIVED: it holds while the connection is armed, nothing revoked it
+  since the receipt (the connection's `revocation` counts every disarm, its
+  end and every resume) and the LinuxCNC connection of the receipt is still
+  the one the client was armed on and the published one;
+- a stop (the gateway's `_stop_write`) — always;
+- `FollowUp` — a named write owed by something the machine already took,
+  bound to its LinuxCNC connection and to exactly the calls it names.
+
+`ResumeHolds` is the other thing that outlives an arming: what a page reload
+may take up again."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, FrozenSet, Optional, Tuple
+
+from command_policy import NOT_ARMED
+
+#: how long a reconnecting page may take up its arming again, from the END of
+#: the jog stop its disarm or disconnect owed
+ARMED_RESUME_GRACE_SEC = 10.0
+#: … after a disconnect only with a heartbeat this fresh at that moment: an
+#: overloaded page arms again by hand
+RESUME_MAX_HB_AGE = 2.0
+
+#: a write that carries no right at all — a defect, never a state
+NO_RIGHT = "Not sent — no permission for this write"
+#: an `arm` older than a disarm, or received on another LinuxCNC connection
+DISARMED_MEANWHILE = "Disarmed meanwhile — arm again"
+
+
+@dataclass(frozen=True)
+class CommandRight:
+    """A received frame's permission to act. `client` is its connection
+    (ClientState), `link` the LinuxCNC connection published at the receipt
+    (None: none). Read in write threads: every field it compares is changed
+    by single assignments on the event loop."""
+    client: Any
+    revocation: int
+    link: Any
+    armed_at_receipt: bool
+
+    def revoked(self) -> bool:
+        """Was the connection disarmed, resumed or ended since the receipt?"""
+        return self.client.ending is not None or self.client.revocation != self.revocation
+
+    def refusal(self, is_current: Callable[[Any], bool], link_changed: str) -> Optional[str]:
+        """Why a write of this command may not go out now — None: it may."""
+        if self.revoked() or not self.client.armed:
+            return NOT_ARMED
+        if self.link is None or self.client.armed_link is not self.link or not is_current(self.link):
+            return link_changed
+        return None
+
+    def beside_the_queue(self, is_current: Callable[[Any], bool], link_changed: str) -> Optional[str]:
+        """… and for what the reader starts beside the command queue (a
+        machine setting): an `arm` still queued at the receipt, executed
+        later, opens nothing there."""
+        return NOT_ARMED if not self.armed_at_receipt else self.refusal(is_current, link_changed)
+
+
+@dataclass(frozen=True)
+class FollowUp:
+    """A write the gateway OWES after something the machine already took
+    (or, for its own tasks, planned): `allowed` names the exact calls —
+    (command name, *arguments) —, `read_rows` the fixture rows ONE
+    coordinate read job may read, the active one with them. It needs no arm;
+    it needs its own LinuxCNC connection."""
+    name: str
+    link: Any
+    allowed: FrozenSet[Tuple[Any, ...]]
+    read_rows: Optional[FrozenSet[int]] = None
+
+    def refusal(self, is_current: Callable[[Any], bool], link_changed: str, call: Tuple[Any, ...],
+                job: Any = None) -> Optional[str]:
+        if not is_current(self.link):
+            return link_changed
+        return None if call in self.allowed or self._reads(call, job) else NO_RIGHT
+
+    def _reads(self, call: Tuple[Any, ...], job: Any) -> bool:
+        """Is this a line of the gateway's own read job (coord_basis.ReadJob,
+        by the object) for exactly these rows?"""
+        if self.read_rows is None or job is None or not call or not job.owns(call[0], call[1:]):
+            return False
+        rows = frozenset(job.rows)
+        return self.read_rows <= rows and len(rows - self.read_rows) <= 1
+
+
+class ResumeHold:
+    """What ONE disarm or disconnect left for its session: the LinuxCNC
+    connection it was armed on, locked (`expiry` None) until the jog stop it
+    owes has ended."""
+    __slots__ = ("link", "expiry")
+
+    def __init__(self, link: Any) -> None:
+        self.link = link
+        self.expiry: Optional[float] = None
+
+
+class ResumeHolds:
+    """One entry per session id, by its OBJECT (Codex R699 MT699-02): a new
+    disarm replaces the older entry, and only the entry's own stop unlocks
+    it — an older stop that ends late finds another object, or none, and
+    opens nothing."""
+
+    def __init__(self, grace: float = ARMED_RESUME_GRACE_SEC) -> None:
+        self.grace = grace
+        self._holds: Dict[str, ResumeHold] = {}
+
+    def begin(self, session: Optional[str], link: Any) -> Optional[ResumeHold]:
+        """The revocation's own step: a LOCKED entry in place of any older."""
+        if not session:
+            return None
+        hold = self._holds[session] = ResumeHold(link)
+        return hold
+
+    def unlock(self, session: Optional[str], hold: Optional[ResumeHold], now: float) -> bool:
+        """The stop `hold` waited for has ended: its time runs from here.
+        False when it is no longer the session's entry."""
+        self.prune(now)
+        if not session or hold is None or self._holds.get(session) is not hold:
+            return False
+        hold.expiry = now + self.grace
+        return True
+
+    def drop(self, session: Optional[str]) -> None:
+        if session:
+            self._holds.pop(session, None)
+
+    def peek(self, session: Optional[str], now: float, is_current: Callable[[Any], bool]) -> str:
+        """`no_match` | `stop_pending` | `expired` | `link_changed` |
+        `granted` — nothing consumed."""
+        hold = self._holds.get(session) if session else None
+        if hold is None:
+            return "no_match"
+        if hold.expiry is None:
+            return "stop_pending"
+        if now > hold.expiry:
+            return "expired"
+        return "granted" if is_current(hold.link) else "link_changed"
+
+    def prune(self, now: float) -> None:
+        for sid in [s for s, h in self._holds.items() if h.expiry is not None and now > h.expiry]:
+            del self._holds[sid]
+
+    def __len__(self) -> int:
+        return len(self._holds)

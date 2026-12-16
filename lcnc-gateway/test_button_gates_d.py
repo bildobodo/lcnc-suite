@@ -8,6 +8,7 @@ input (BG-11); the confirmed G30 read is its own class, closed where the synch
 is refused (BG-13); the manual spindle runs before homing only on a machine
 that declares it, in MANUAL (Q1)."""
 import asyncio
+import threading
 import os
 import re
 import tempfile
@@ -236,13 +237,26 @@ class _Writer(_Handlers):
     def sent(self):
         return [(n, a) for n, a, _k in self.cmd.calls if n in ("mode", "spindle")]
 
+    def on_the_loop(self, fn):
+        """`fn` as a step of the loop, awaited from a write's thread — where
+        the gateway decides a disarm or a connection's end."""
+        done = threading.Event()
+
+        def step():
+            try:
+                fn()
+            finally:
+                done.set()
+        self.loop.call_soon_threadsafe(step)
+        self.assertTrue(done.wait(2))
+
     def at_the_write(self, msg, change, at=1, snapshot=None):
         """`msg`, the controller changed once its `at`-th write is queued for
         the executor and before that write's thread runs it (Codex R217's
         boundary): every check before the queue passed. `snapshot`: the
         published status (default: the standing default one)."""
         async def go():
-            loop = asyncio.get_running_loop()
+            loop = self.loop = asyncio.get_running_loop()
             original = loop.run_in_executor
             queued = []
 

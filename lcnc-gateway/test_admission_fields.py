@@ -666,10 +666,10 @@ class TestDisconnectSign(unittest.TestCase):
 class TestServerSideEnd(unittest.TestCase):
     """The GATEWAY ends a connection (Codex R688 MT-I142): the end is decided
     before the goodbye and the close are awaited. From that step on the
-    message in admission stays unsent and nothing queued begins — a stop and
-    a disarm still run."""
+    message in admission stays unsent and nothing queued begins but a stop; a
+    disarm acted when it was received (stage 3a)."""
 
-    def _end(self, code, trigger, *, armed=True, queue=()):
+    def _end(self, code, trigger, *, armed=True, queue=(), disarm=False):
         """`trigger(client, ws)` makes the gateway close with `code`; the held
         thread is released only inside that close. Returns (what reached HAL,
         the commands begun, the traces)."""
@@ -706,9 +706,9 @@ class TestServerSideEnd(unittest.TestCase):
             # every queued frame read, then the end
             async def go():
                 (c,), end = gateway._clients.values(), time.monotonic() + 3
-                while c.cmd_queue.qsize() < len(queue) and time.monotonic() < end:
+                while (c.cmd_queue.qsize() < len(queue) or (disarm and c.armed)) and time.monotonic() < end:
                     await asyncio.sleep(0.005)
-                self.assertEqual(c.cmd_queue.qsize(), len(queue))
+                self.assertEqual((c.cmd_queue.qsize(), c.armed), (len(queue), armed and not disarm))
                 await trigger(c)
             client.portal.call(go)
         with ws_worker._Harness() as h, mock.patch.object(gateway.WebSocket, "close", at_close), \
@@ -724,7 +724,7 @@ class TestServerSideEnd(unittest.TestCase):
                             ws_worker._arm(ws)
                         ws.send_json({"cmd": "mdi", "text": "first"})
                         self.assertTrue(entered.wait(4))
-                        for m in queue:
+                        for m in (*queue, *(({"cmd": "arm", "armed": False},) if disarm else ())):
                             ws.send_json(m)
                         call_later(client)
                         self.assertTrue(waited.wait(5), "the gateway never closed")
@@ -769,18 +769,22 @@ class TestServerSideEnd(unittest.TestCase):
     def test_a_silent_disarmed_client(self):
         self._check(1000, self._stall, armed=False)
 
-    def test_a_queued_disarm_still_runs(self):
-        disarmed = []
-        real = gateway._execute_client_command
+    def test_a_disarm_behind_a_command_owes_one_stop_before_the_end(self):
+        """The disarm acts at its receipt (stage 3a), past a full queue and a
+        command in admission: that one is not sent, and the connection's end
+        owes no second stop."""
+        stops = []
 
-        async def execute(client_id, client, ws, msg):
-            await real(client_id, client, ws, msg)
-            if msg["cmd"] == "arm" and client.ending is not None:   # not the test's own arm
-                disarmed.append((msg["armed"], client.armed, client.ending))
-        with mock.patch.object(gateway, "_execute_client_command", execute):
-            sent, begun, _h = self._end(1011, self._end_connection, queue=({"cmd": "arm", "armed": False},))
+        async def stop(lk):
+            stops.append(lk)
+            return []
+        with mock.patch.object(gateway, "_jog_stop_for_client", stop):
+            sent, begun, h = self._end(1011, self._end_connection, queue=({"cmd": "mdi", "text": "second"},),
+                                       disarm=True)
         self.assertEqual((sent, begun), ([], ["first"]))
-        self.assertEqual(disarmed, [(False, False, "status send delivered nothing")])
+        self.assertEqual(len(stops), 1)
+        self.assertEqual(len(h.tags("safety.explicit_disarmed")), 1)
+        self.assertEqual(h.tags("safety.disconnect_disarmed"), [])
 
     def test_two_ends_in_one_step_are_one_end(self):
         """The reply's send and the status send both gave up on a stalled
@@ -850,9 +854,9 @@ class TestServerSideEnd(unittest.TestCase):
             self.assertTrue(h.wait_tag("ws.disconnect", 5.0))
         self.assertEqual(codes, [(1000, "Heartbeat timeout")])
 
-    def test_an_end_signs_no_stop_and_no_disarm(self):
+    def test_an_end_signs_every_command_but_a_stop(self):
         for msg, signed in (({"cmd": "mdi", "text": "x"}, True), ({"cmd": "arm", "armed": True}, True),
-                            ({"cmd": "arm", "armed": False}, False), ({"cmd": "jog_stop", "axis": 0}, False),
+                            ({"cmd": "jog_stop", "axis": 0}, False),
                             ({"cmd": "cycle_pause"}, False), ({"cmd": "spindle_stop"}, False)):
             with self.subTest(msg=msg):
                 c = gateway.ClientState(ip="t", ws=None)

@@ -422,11 +422,11 @@ class TestPreemption(unittest.TestCase):
             self.assertEqual(h.tags("ws.command_preempt"), [])
             self.assertEqual(h.tags("ws.command_superseded"), [])
 
-    def test_arm_is_never_preempted(self):
-        """A disarm in flight (jog-stop under _cmd_lock) is not cancelled by an
-        abort — the abort waits for the write lock the disarm holds (Codex
-        R506 Q2-C1: the stop lane overtakes queued stops and `arm`, never a
-        lock already held). The stand-in handler takes _cmd_lock like the
+    def test_a_disarms_stop_is_never_preempted(self):
+        """The jog stop a disarm owes (under _cmd_lock, a task of the gateway
+        since the admission package stage 3a) is not cancelled by an abort —
+        the abort waits for the write lock it holds (Codex R506 Q2-C1: the
+        stop lane overtakes queued stops, never a lock already held). The stand-in handler takes _cmd_lock like the
         real handle_command."""
         orig_js = gateway._jog_stop_for_client
         with _Harness() as h:
@@ -438,8 +438,9 @@ class TestPreemption(unittest.TestCase):
                         return {"ok": True}
                 gateway.handle_command = ok
 
-                async def slow_jog_stop():
+                async def slow_jog_stop(_lk):
                     await ev.wait()
+                    return []
                 gateway._jog_stop_for_client = slow_jog_stop
                 try:
                     with client.websocket_connect("/ws") as ws:
@@ -881,7 +882,7 @@ class TestOrphanHandOff(unittest.TestCase):
             self.assertEqual(h.tags("ws.stops_handed_off")[0]["queued"], ["jog_stop", "jog_stop_multi"])
             self.assertEqual(h.tags("ws.command_dropped_on_disconnect")[0]["cmds"], ["mdi"])
 
-    def test_a_queued_rearm_never_runs_and_an_inflight_disarm_finishes_its_stop(self):
+    def test_a_queued_rearm_never_runs_and_a_disarm_finishes_its_stop(self):
         orig_js = gateway._jog_stop_for_client
         with _Harness() as h:
             log = []
@@ -891,10 +892,11 @@ class TestOrphanHandOff(unittest.TestCase):
                 gateway.handle_command = _stand_in(h._orig[2], {"mdi"}, ev, log)
                 stopped = []
 
-                async def slow_jog_stop():
+                async def slow_jog_stop(_lk):
                     stopped.append("begun")
                     await stop_ev.wait()
                     stopped.append("done")
+                    return []
                 gateway._jog_stop_for_client = slow_jog_stop
                 try:
                     # a re-arm queued behind a handler at the close: never runs
@@ -910,17 +912,19 @@ class TestOrphanHandOff(unittest.TestCase):
                     self.assertEqual(h.tags("safety.explicit_armed"), [], "a closed connection is never armed")
                     self.assertEqual(h.tags("ws.arm_dropped_on_disconnect")[0],
                                      {"client_id": h.tags("ws.arm_dropped_on_disconnect")[0]["client_id"],
-                                      "queued": True, "disarm": False})
-                    # a disarm in flight at the close: its jog stop runs to its end
+                                      "queued": True})
+                    # a disarm's stop running at the close: it is the gateway's,
+                    # not the connection's — it ends, and the close owes none
                     with client.websocket_connect("/ws") as ws:
                         _arm(ws, "disarm")
                         ws.send_json({"cmd": "arm", "armed": False, "req_id": "da"})
                         self.assertTrue(_until(lambda: stopped == ["begun"]))
-                    self.assertTrue(_until(lambda: h.tags("ws.command_detached_on_disconnect")))
-                    self.assertEqual(h.tags("ws.command_detached_on_disconnect")[-1]["cmd"], "arm")
+                    self.assertTrue(_until(lambda: len(h.tags("ws.disconnect")) == 2))
+                    self.assertEqual(len(h.tags("safety.explicit_disarmed")), 1)
                     client.portal.call(stop_ev.set)
-                    self.assertTrue(_until(lambda: stopped == ["begun", "done"]))
-                    self.assertTrue(_until(lambda: h.tags("safety.explicit_disarmed")))
+                    self.assertTrue(_until(lambda: stopped[-1] == "done"))
+                    time.sleep(0.2)
+                    self.assertEqual(stopped, ["begun", "done"], "one stop, whatever ended after it")
                 finally:
                     gateway._jog_stop_for_client = orig_js
 
@@ -1036,7 +1040,9 @@ class TestTheArrivalIsTheReadersStep(unittest.TestCase):
         def step(state):
             # B's worker waits in cmd_queue.get(): this put WAKES it; it
             # resumes only when the loop gets back to it
-            state["b"].cmd_queue.put_nowait(({"cmd": cmd, "req_id": "r1-b", **extra}, time.monotonic(), None))
+            b = state["b"]
+            b.cmd_queue.put_nowait(({"cmd": cmd, "req_id": "r1-b", **extra}, time.monotonic(), None,
+                                    gateway._receipt_right(b)))
         return step
 
     def test_r1_a_woken_worker_never_runs_the_dropped_item(self):

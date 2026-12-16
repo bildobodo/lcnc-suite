@@ -631,7 +631,8 @@ class TestTheChange(_Lease):
     def test_a_connection_whose_end_is_decided_between_the_halves_starts_nothing(self):
         self.jog(1, axis=0)
         msg = self.receive({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": [{"axis": 1, "vel": 5.0}]})
-        r = self.at_the_write(msg, lambda: gateway._connection_ends(self.writer, "disconnect"), at=1)
+        r = self.at_the_write(msg, lambda: self.on_the_loop(
+            lambda: gateway._connection_ends(self.writer, "disconnect")), at=1)
         self.assertTrue(r.get("expired"), r)
         self.assertEqual((self.starts(), self.stops()), ([(JC, 0, 0, 5.0)], [(JS, 0, 0)]))
 
