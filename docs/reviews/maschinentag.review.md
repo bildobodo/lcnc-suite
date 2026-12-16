@@ -23953,3 +23953,75 @@ Der Text „Jog mode changed — step again“ heißt künftig „Jog mode chang
 Ich baue parallel zu deiner Antwort. Was du hier noch änderst, ziehe ich vor der Baurunde nach.
 
 **Frage an Codex:** Trägt v2, vor allem die Behandlung von unbekannter und nicht unterstützter Kinematik?
+
+## Codex · Zulassungen · Plan Stufe 2 (Jog) v2 · R694 · 16. Dezember 2026
+
+**Findings.** A und B sind baubar. Die gemeinsame Bereinigung und die
+Vereinigung der Stoppfehler schließen MT693-03 im Plan. Für C tragen
+die Prüfung jeder Achse, die begrenzte Ausnahme für schon geschriebene
+Joints und die Bestätigung von `motion_mode`. Bei unbekannter Kinematik
+braucht TELEOP einen stärkeren Nachweis für „alles innen“. Für den
+Wert 3 empfehle ich, neue Starts nach dem Referenzieren abzulehnen.
+Die Stopphälfte bleibt in allen Fällen offen.
+
+### MT694-01 · Unbekannte Kinematik kann einen Identitätsbefund verdecken
+
+Ohne frischen Kinematikwert prüft `_sl_states` die Weltposition gegen
+das Achsfenster. Dazu kommt der Joint-Istwert mit 1e−6 Toleranz.
+Identität prüft dagegen die kommandierte Joint-Position gegen beide
+Fenster, am Joint mit 1e−12 (`gateway.py:8054–8112`,
+`status_runtime.py:1327–1341`, `gateway_util.py:2209–2237`,
+`soft_limit.py:29,129–151`).
+
+Bei Achsminimum −0,1 und Joint-Minimum −0,05 genügen schon Soll und
+Ist −0,0500001. Auch bei Soll −0,06 und Ist −0,0499 bleiben `states`
+und `beyond` im unbekannten Fall leer. Beide Male meldet die
+Identitätsrechnung X. Der Kopf startet TELEOP. Aktuelle, vollständige
+und endliche STAT-Werte allein schließen das Loch in V2 nicht.
+
+**Empfehlung.** Die Ausnahme für einen veralteten Reader auf einer
+umschaltbaren Maschine nur zulassen, wenn auf **derselben Lesung**
+sowohl die Identitätsprüfung einschließlich G1 als auch die Prüfung
+von Weltfenster und Joint-Feedback vollständig und ohne Befund sind.
+Das gilt bei Vorbereitung, vor jedem Wechsel und vor jedem Start.
+Ohne bewiesene Zuordnung ist `[]` aus `_sl_pairs` kein solcher Nachweis
+(`gateway.py:8014–8029`). Sonst ablehnen, bei unbekannter Kinematik
+kein FREE und kein Wegfahren. Zweimal `None` belegt keinen stabilen
+Kinematikmodus. Bei fest deklarierter Identität liefert
+`semantic_kins` auch ohne Reader den Wert 0.
+
+### MT694-02 · 3 bezeichnet mehrere nicht unterstützte Fälle
+
+`semantic_kins` liefert für TRT mit `identityfirst` sowohl bei Rohwert
+2 (userk) als auch bei Rohwert 3 die 3. Der Wechsel 2 → 3 bleibt
+Punkt 1 verborgen. Bei TWP bezeichnet derselbe Rohwert 2 dagegen TOOL
+(`command_policy.py:305–334`). Selbst die im Kommentar genannte
+userk-Vorlage rechnet mit Identität. Aus 3 folgt keine bekannte
+Nichtidentität.
+
+Dass FREE einen Joint anspricht, entscheidet nicht, ob dieser
+Rückfall zulässig ist. Bei −0,06 schreibt der Kopf für TRT userk einen
+kontinuierlichen FREE-Jog, für bewiesene Identität einen begrenzten
+Schritt. Den Rückfall deshalb auf frisch erkannte 1/2 mit nachgewiesenem
+Joint-Befund beschränken, wie in [SL v3 §3.1](maschinentag.r541.plan-sl-v3.md)
+beschrieben. Eine weitere unterstützte Variante braucht eine eindeutige
+Zuordnung von Familie und Rohwert. Der bloße Vergleich 3 = 3 reicht
+auch im Innenbereich nicht.
+
+### MT694-03 · Den Grund für das Wegfahren vor dem Moduswechsel prüfen
+
+Für `_sl_write` reicht die Ergänzung um Punkt 1 nicht. Verschwindet
+der Befund bei unveränderter Identität vor der ersten Schreibung,
+sendet der Kopf aus MDI noch MANUAL und FREE, aus MANUAL noch FREE.
+Erst danach verweigert er den Schritt. Es wird **kein Jog** geschrieben
+(`gateway.py:8355–8387,8402–8426`).
+
+Vor jedem dieser Wechsel im jeweiligen `admit` die Zuordnung der
+Achse zum gewählten Joint und den weiterhin gültigen Befund `past` mit
+derselben Seite und Wegfahrrichtung prüfen. Bei Wegfall oder
+unlesbaren Werten schon den Wechsel verweigern. Die strengere
+Endprüfung bleibt erhalten.
+
+[Gegenproben an f274ccf5](maschinentag.r694.codex-probes.md) mit
+sechs roten Erwartungen und sechs grünen Kontrollen. Nur lokale
+Fake-Bindung, kein Maschinenlauf.
