@@ -476,6 +476,9 @@ _WS_PREEMPT_CMDS = frozenset({"abort", "estop"})
 # or change begins / renews its lease, an end ends it — before the queue, so
 # queue and lock time never extend a deadline.
 _JOG_LEASE_FRAMES = frozenset({"jog_cont", "jog_cont_multi", "jog_change", "jog_lease_end"})
+# … and the three that START under one: refused, they end it (admission
+# package stage 2, Codex R682 MT682-01).
+_JOG_LEASED_STARTS = _JOG_LEASE_FRAMES - {"jog_lease_end"}
 # Never cancelled by a preempt: the stops themselves, and `arm` — its disarm
 # branch jog-stops under _cmd_lock and flips client.armed; cancelling it
 # would leave the flip with no reply.
@@ -8273,14 +8276,10 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
             if (1 if entries[0][1] > 0 else -1) == rec.sign:
                 _trace.emit("jog.move_off_absorbed", level="debug", axis=rec.axis, lease=lease_key[1])
                 return {"ok": True}
-            # a reversal under the same gesture: its move-off stops, the
-            # gesture is spent, the new jog is refused
+            # a reversal under the same gesture: the gesture is spent and the
+            # new jog refused — that refusal stops the move-off, once, and
+            # names a stop that failed (_end_refused_start, Codex R693)
             rec.end_gesture("reversal")
-            if not rec.finished and rec.axis in _active_jogs:
-                try:
-                    await _send_jog_stop(rec.axis)
-                except Exception as e:  # noqa: BLE001 — the record keeps the stop debt
-                    _trace.emit("sl.reversal_stop_failed", level="warn", error=repr(e)[:120])
             return {"ok": False, "error": "Release first, then jog again"}
         return {"ok": False, "error": rec.reason()}
     # no record, a state stands
@@ -8498,8 +8497,9 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
     `lease_key` (P1b): a continuous jog under a lease — checked first at
     every write it admits (the switch to MANUAL, each jog: _lease_write_
     refusal) and last before each one (_write_lease), and booked with it. A
-    leased write refused because the lease died stops at once what this
-    command already wrote under it."""
+    start refused at any of its writes returns the reason alone; what it and
+    its gesture already wrote is stopped in ONE place, handle_command's
+    _end_refused_start."""
     if lease_key is not None:
         why = _lease_write_refusal(lease_key)
         if why:
@@ -8521,7 +8521,6 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         return JOG_HOMING_CHANGED if (_homed_now() is not True) != before_homing else None
 
     targets = None
-    written: List[int] = []   # the axes this command wrote under its lease
     # A STEP addresses a target whose travel bounds it (package 3a, Q363-1,
     # Codex R364 VM364-01 / R365): the joint in joint mode, the axis in
     # teleop — the mode EXPECTED here, before any preparatory write, by
@@ -8591,8 +8590,6 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             def book(axis=axis, jf=jf, arg=arg, lk=lk):
                 _active_jogs[axis] = (jf, arg, lease_key if dist is None else None, next(_jog_gen), lk)
                 _jog_stop_failed.pop(axis, None)   # a new generation: its own stop is owed
-                if lease_key is not None and dist is None:
-                    written.append(axis)
             if dist is None:
                 rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel), wait=None, admit=jog_admit, written=book)
             else:
@@ -8600,18 +8597,8 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             _trace_jog(cmd, axis, jf, arg, vel=vel, dist=dist, rc=rc,
                        lease=lease_key[1] if lease_key is not None and dist is None else None)
     except _WriteRefused as refused:
-        if lease_key is not None and str(refused) in (JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK):
-            # the lease died between two writes of this command: what it
-            # wrote under the lease stops now, nothing more starts
-            _trace.emit("jog.lease_write_refused", level="warn", cmd=cmd, lease=lease_key[1],
-                        written=written, reason=str(refused))
-            cleanup = await _stop_owned_axes(lease_key, written)
-            if cleanup["failed"]:
-                # a failed stop is said, never hidden behind "page delayed"
-                # (Codex R428 MT-I11): the axis may still move
-                return {"ok": False, "error": JOG_LEASE_STOP_FAILED, "stop_failed": cleanup["failed"]}
-            return _lease_refused(str(refused))
-        return {"ok": False, "error": str(refused)}
+        why = str(refused)
+        return _lease_refused(why) if why in (JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK) else {"ok": False, "error": why}
     return {"ok": True}
 
 
@@ -8945,6 +8932,35 @@ def _stop_failure_said(lease_key: Tuple[str, int], axes: List[int]) -> None:
 
 #: the reply and the client message when a lease's stop could not be written
 JOG_LEASE_STOP_FAILED = "Jog stop failed — press E-Stop if it still moves"
+
+
+def _leased_start_key(conn_key: Optional[str], msg: Dict[str, Any]) -> Optional[Tuple[str, int]]:
+    """The lease a continuous jog's start names; None for every other command
+    and for a start without one (a step, a script: the jog-until-stop
+    contract)."""
+    if msg.get("cmd") not in _JOG_LEASED_STARTS or not conn_key:
+        return None
+    lease_id = _jog_lease_mod.lease_id_of(msg.get("lease"))
+    return None if lease_id is None else (conn_key, lease_id)
+
+
+async def _end_refused_start(key: Tuple[str, int], cmd: str, reply: Dict[str, Any]) -> Dict[str, Any]:
+    """A start under a lease was REFUSED, for whatever reason (admission
+    package stage 2, Codex R682 MT682-01 / R693 MT693-03): its gesture is
+    over here, before the next command is taken — a `jog_change` of it still
+    queued writes its stops and starts nothing (it ran the opposite way after
+    a refused first direction) — and what the lease still owns stops now, not
+    once the page has answered. Caller holds `_cmd_lock` and the command's
+    Link. Returns the reply: a stop that failed, the command's own or this
+    one's, is named once, all axes together; the booking and its failure mark
+    stay (_stop_owned_axes)."""
+    _jog_leases.end(key, by="refused")
+    result = await _stop_owned_axes(key)
+    _settle_lease(key)               # its stop ran, or its failure is in this reply
+    failed = sorted({*(reply.get("stop_failed") or []), *result["failed"]})
+    _trace.emit("jog.refused_start_ended", level="info", cmd=cmd, lease=key[1], reason=reply.get("error"),
+                stopped=result["stopped"], failed=failed)
+    return {"ok": False, "error": JOG_LEASE_STOP_FAILED, "stop_failed": failed} if failed else reply
 
 
 def _arm_lease_timer(lease: "_jog_lease_mod.Lease", delay: float) -> None:
@@ -11926,6 +11942,12 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
                 stop_tok = _stop_write.set(msg.get("cmd") in _WS_STOP_CMDS)
                 try:
                     reply = await _handle_command_impl(msg, armed, conn_key)
+                    # a refused start ends its jog lease HERE, whatever refused
+                    # it: the one place every refusal passes (the handler
+                    # answers its exceptions itself), still under the lock
+                    jog_lease = _leased_start_key(conn_key, msg)
+                    if jog_lease is not None and not reply.get("ok"):
+                        reply = await _end_refused_start(jog_lease, str(msg["cmd"]), reply)
                 finally:
                     _stop_write.reset(stop_tok)
     finally:
@@ -19869,6 +19891,11 @@ async def ws_endpoint(ws: WebSocket):
                 _depth = cmd_queue.qsize()
                 _cap = _WS_CMD_QUEUE_MAX * (4 if _rcmd in _WS_STOP_CMDS else 1)
                 if _depth >= _cap:
+                    _lkey = _leased_start_key(client.conn_key, msg)
+                    if _lkey is not None:
+                        # a start that never runs ends its gesture too; its
+                        # owed stop is the lease's timer's (no _cmd_lock here)
+                        _jog_leases.end(_lkey, by="refused")
                     _trace.emit("ws.command_queue_full", level="warn", client_id=client_id,
                                 cmd=_rcmd, depth=_depth, inflight_cmd=client.cmd_inflight,
                                 inflight_ms=(round((time.monotonic() - client.cmd_inflight_since_mono) * 1000)

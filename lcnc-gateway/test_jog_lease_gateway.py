@@ -477,7 +477,8 @@ class TestTheFailedBooking(_Lease):
         result = self.send_as(second)
         self.assertFalse(result["ok"], result)
         self.assertEqual(len(self.starts()), 1, "no start after the lease died")
-        self.assertEqual(self.lease(1).ended_by, "stop_failed")
+        self.assertIsNone(self.lease(1), "said in the first reply: nothing is owed by the lease")
+        self.assertEqual(self.owner(0), (self.ck, 1), "the booking stays")
 
     def test_a_newly_written_generation_owes_its_own_stop(self):
         """The memory names the booking, never the axis: a new write of X
@@ -534,10 +535,10 @@ class TestTheWriteLink(_Lease):
         self.jog(1, axis=1)
         newer = self.new_link()
         r = self.change(1, [0], [])
-        self.assertEqual(r.get("stop_failed"), [0], r)
-        r = self.end(1)
-        # X's failure was said by the change (R428: once) — the end says Y's
-        self.assertEqual(r["stop_failed"], [1], r)
+        # the refused change ends the gesture: Y's stop fails with X's, said
+        # together (R693 MT693-03) and once (R428) — the end has nothing left
+        self.assertEqual(r.get("stop_failed"), [0, 1], r)
+        self.assertEqual(self.end(1), {"ok": True})
         self.assertEqual([a for n, a, _k in newer.calls if n == "jog"], [])
         self.assertEqual(self.owner(0), (self.ck, 1), "both bookings stay for an operator stop")
 
@@ -626,10 +627,10 @@ class TestTheChange(_Lease):
         self.assertEqual(self.owner(1), (other, 7))
         self.assertIn(2, gateway._active_jogs)
 
-    def test_a_partial_failure_stays_booked_and_is_reported(self):
+    def test_a_partial_failure_stops_what_it_wrote_and_is_reported(self):
         """The change's stop is written, its first new axis too, the second
-        is refused at its write: the written one stays booked under the lease
-        (its expiry or end still reaches it), the refusal is the reply."""
+        is refused at its write: the refusal is the reply, and the written
+        axis stops in the same command (R693 MT693-03)."""
         self.jog(1, axis=0)
         msg = self.receive({"cmd": "jog_change", "lease": 1, "stop": [0],
                             "axes": [{"axis": 1, "vel": 5.0}, {"axis": 2, "vel": 5.0}]})
@@ -637,9 +638,10 @@ class TestTheChange(_Lease):
         r = self.at_the_write(msg, lambda: controller_reads(current().stat, homed=False), at=4)
         self.assertFalse(r["ok"], r)
         self.assertNotIn("expired", r, "a refusal of the machine, not of the lease")
-        self.assertEqual(self.owner(1), (self.ck, 1))
-        self.assertNotIn(2, gateway._active_jogs)
-        self.assertNotIn(0, gateway._active_jogs)
+        self.assertNotIn("stop_failed", r)
+        self.assertEqual([a[0] for a in self.writes()], [JC, JS, JC, JS])
+        self.assertEqual(self.writes()[-1][-1], 1, "the axis it had started")
+        self.assertEqual((gateway._active_jogs, self.lease(1)), ({}, None))
 
     def test_the_start_half_is_admitted_like_jog_cont(self):
         self.jog(1, axis=0)
