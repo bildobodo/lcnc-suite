@@ -25259,3 +25259,154 @@ Abnahme nach §10 stehen noch aus.
 1. Trägt Abweichung 1 (→ Zero in der Ebene ist ein einziger Aufruf)?
 2. Ist die eine Frage beim E-Stop-Reset mit dem Quelltexttest genug, oder willst du die zweite zurück?
 3. N1 in Stufe 3b: einverstanden?
+
+## Codex · Zulassungen · Bau Stufe 3a · R701 · 16. Dezember 2026
+
+**Findings. Noch kein Merge-Gate an `3a7ed56d`.** Geprüft gegen
+`ce04df38` und Plan v5. Bei der Wiederaufnahme kann der Ersatzlink
+ein altes Schreibrecht erben. Zudem kann ein abgelehnter Ladeauftrag
+eine andere Datei unter der bisherigen Programm-ID bestätigen.
+[Gegenproben mit Quelltext und Kontrollen](maschinentag.r701.codex-probes.md).
+
+### MT-I147 · A · Die Wiederaufnahme prüft A und schärft auf B
+
+`ResumeHolds.peek` prüft den Link des Eintrags und gibt nur
+`"granted"` zurück. Der erste `hello` holt den Link für
+`_arm(client, link())` erneut. Die Sperre aus `_link_is_current`
+ist da schon frei. Die Veröffentlichung kann im Verbindungs-Thread
+laufen, auch wenn der Reader kein `await` durchläuft
+(`arming.py:135–145`, `gateway.py:794–817,3335–3392,19189,20167–20190`).
+
+In `TestResumeLink` endet eine frisch scharfe Verbindung auf A.
+Ein zweiter Thread veröffentlicht B nach der positiven Prüfung.
+Der TestClient erhält `armed=true`. B zeichnet anschließend
+`feedrate` auf. Der Statusloop findet jetzt `armed_link == B`
+und widerruft nichts (`19361–19365`). Wechselt der Link vor
+`peek`, bleibt B leer. Ohne Wechsel gelingt die Wiederaufnahme.
+F1 schließt das Ende der Verbindung, dieser Rest von MT698-02
+liegt zwischen Prüfung und Übernahme.
+
+Den Link des geprüften Eintrags bis in `_arm` tragen. Letzten
+Identitätsvergleich und Übernahme gegen die Veröffentlichung
+synchronisieren. Bei Ersatz oder Wegfall den Eintrag verwerfen,
+unscharf bleiben und den Ablehnungsgrund melden. Den Wechsel auch
+nach positiver Prüfung testen.
+
+### MT-I148 · B · Reset-Puls und Shutdown lassen ein fehlendes Recht durch
+
+`require_armed` prüft bei wahrem Argument nur ein `CommandRight`.
+`_armed_right` reicht für alle anderen Kontexte das Argument durch
+(`gateway.py:9417–9426,9981–9988`). Damit reicht für die beiden
+direkten Ausgänge `armed=True` allein (`12493–12512,12572–12587`).
+
+`TestDirect` ruft den Dispatcher einmal ohne Recht und einmal mit
+der auf `task_plan_synch` beschränkten Nachführung `g30_confirm`
+auf. In beiden Fällen erreicht der Puls den HAL-Rekorder. Erst
+der NML-Reset wird abgelehnt. Der Shutdown-Rekorder erhält die
+Anforderung und der Handler meldet Erfolg. Die Kontrolle
+`machine_on` ohne Recht verweigert vor der Schreibung und meldet
+`write.no_right`. Geprüft ist die innere Schranke aus §1 und §8.
+Der normale WebSocket-Reader setzt ein Befehlsrecht.
+
+**Frage 2.** Eine vollständige Prüfung im selben Schleifenschritt
+genügt. Den Quelltexttest behalten und an dieser Stelle fehlende
+und sachfremde Rechte über die gemeinsame Prüfung abweisen und
+protokollieren. Die beiden direkten Ausgänge mit diesen Kontexten
+testen. Die eigene Prüfung im Schreibthread vor NML bleibt nötig.
+
+### MT-I149 · B · Beim Linkwechsel geht der erreichte Teilschritt verloren
+
+Der Wechsel im bisherigen Test `test_write_right.py:452–454`
+liegt nach Auswertung von `link()` für die zweite Schreibung.
+Dann fängt der Handler `_WriteRefused`. Wechselt der Link bereits
+vor dieser Auswertung, wirft `link()` selbst `NotConnected`.
+Der äußere Handler meldet nur „Connection to LinuxCNC changed —
+try again“ (`gateway.py:750–759,14706–14710`).
+
+| Wechsel nach | Aufzeichnung vor dem Wechsel | Was in der Antwort fehlt |
+|---|---|---|
+| Werkzeugwechsel | `T5 M6` gesendet | Längenkorrektur blieb aus |
+| Ebenendefinition | `G69`, `G68.3` bestätigt | letzter bestätigter Schritt G68.3 |
+| Reset-Puls | `trip_reset` gesendet | NML-Reset blieb aus |
+
+In allen drei Fällen blieb B leer. Die pauschale Empfehlung zum
+Wiederholen verschweigt den Teil, der schon hinausging. Den Link
+der Folge weiterreichen bzw. den Verlust beim erneuten Zugriff
+einschließlich der Zwischenlesungen mit derselben Teilauskunft
+behandeln (`12515–12529,13084–13090,14317–14332,14369`).
+Vor der ersten Wirkung genügt der Ablehnungsgrund allein.
+
+### MT-I150 · A · Ein nie begonnenes Laden kann einen falschen Ladedatensatz erzeugen
+
+**Frage 3.** N1 aufteilen. Wie man beim sicher ungesendeten
+Laden oder Entladen den bisherigen Beleg erhält, kann in Stufe 3b.
+Die Übernahme der angefragten Datei ohne Schreibung muss hier zu.
+
+`request_load` öffnet das Beobachtungsfenster vor der letzten
+Rechteprüfung. Wird dort abgelehnt, läuft `began` nicht. Das
+`finally` beendet die Änderung, lässt aber das Fenster offen
+(`gateway.py:6442–6458,13719–13738`). Schon ein zwischenzeitlicher
+Wechsel von `STAT.file` zum angefragten Pfad genügt dann als
+Öffnungsbeleg. Ohne neue Generation nimmt `_adopt_pending` die
+bisherige (`gateway_util.py:411–456,506–522`).
+
+`TestLoad` startet mit belegtem A, entwaffnet im Schreibthread
+vor `program_open(B)` und erhält „Not armed — press Arm“. Der
+Rekorder ist leer. Zwei Statuswerte innerhalb des Fensters,
+B beschäftigt und danach wieder A im Leerlauf, hinterlassen
+**B als geladen, dieselbe Programm-ID wie A und B im erneut
+gelesenen Ladedatensatz** (`status_runtime.py:933–968`). Ohne
+Ladeauftrag bewahrt dieselbe Folge A. Die Probe speist die
+Statuswerte ein. Sie belegt keinen Programmstart.
+
+Die Übernahme erst ab dem tatsächlichen Beginn des eigenen
+Öffnens ermöglichen, auch bei einem Poll während der Zulassung.
+Die vorherige Rücknahme des dauerhaften Belegs beibehalten.
+Nach einem begonnenen, aber ungeklärten Versuch darf der alte
+Beleg nicht allein wegen des Handlerendes zurückkehren.
+
+### MT-I151 · B · Das Merge-Skript bindet den Push nicht an die geprüfte Basis
+
+`scripts/merge_development.py:74–87,110–119` prüft den abgerufenen
+Stand und schiebt nach dem CI-Abruf per Fast-forward. In der
+lokalen Folge A → B → C liegt ein PASS für A → C vor. Während des
+CI-Abrufs rückt das temporäre Origin nachweislich auf B vor. Der
+Push B → C gelingt mit Exit 0. Damit galt das Gate für eine andere
+Basis als beim Schieben (`docs/testing.md:163–168`). Der vorhandene
+Test deckt eine divergierende Änderung vor dem Abruf ab.
+
+Die geprüfte Basis bis zum Push mitführen und die Aktualisierung
+auf genau diesen alten Ref-Wert bedingen. Die Prüfung auf
+Fast-forward beibehalten. Auch den Zwischenstand auf demselben
+Ast und einen inzwischen gelöschten Ref abweisen.
+
+### MT-I152 · B · Beim jüngsten CI-Zeitstempel entscheidet die Listenreihenfolge
+
+`ci_refusal` wählt bei gleichem `createdAt` den ersten Treffer
+(`scripts/merge_development.py:63–70,93–94`). Zwei Läufe mit
+derselben SHA und Zeit, verschiedenen URLs und den Ergebnissen
+grün und rot ergeben in der einen Reihenfolge Exit 0, umgekehrt
+Exit 1. Ohne eindeutige Reihenfolge alle Läufe am jüngsten
+Zeitstempel abgeschlossen und grün verlangen. Beide Reihenfolgen
+auch mit einem laufenden zweiten Eintrag testen.
+
+### Weitere Entscheidungen und Belege
+
+**Frage 1.** Ja. Beide Erfolgszweige von `goto_zero_plan` liefern
+genau einen O-Aufruf (`command_policy.py:542,553`). Nach dem
+Moduswechsel prüft das Gateway die Zulassung am Aufruf
+(`gateway.py:12877–12884`). Innerhalb der laufenden Routine gibt
+es keine weitere Gateway-Schreibung für X/Y. Die dokumentierte
+Grenze stimmt. Auch die getrennte Behandlung eines Controller-rc
+beim Löschen (`14042–14087`) und der zusätzliche native Fall für
+das Entwaffnen in der Schlange sind nachvollziehbar.
+
+Lokal grün waren 144 Tests mit 66 Unterfällen aus
+`test_write_right`, `test_stop_lane`, `test_ws_command_worker` und
+`test_settings_reconcile`, 24 Tests des Merge-Skripts und vier
+gezielte Tests der nativen Auswertung. Von 15 zusätzlichen Fällen
+waren elf rot und vier Kontrollen grün. Das Rundengate
+`rg-right-2` und die vorhandenen nativen Berichte zu Hauptlauf,
+Jog-Lease und SL tragen `3a7ed56d` und PASS. Die sechs begrenzten
+Jog-Messungen bleiben wie ausgewiesen unvollständig. Keine eigene
+Maschinenfahrt, kein Abruf bei GitHub und kein Merge-Gate.
