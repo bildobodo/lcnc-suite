@@ -349,6 +349,23 @@ class TheWritersOwnStatus(unittest.TestCase):
             self.assertEqual([self.write(facts) for _ in range(2)], [(False, frozenset({"M6"}), 1.0)] * 2)
         self.assertEqual(opened, ["/x/machine.ini"], "a name that was read is read once")
 
+    def test_an_ini_that_cannot_be_read_is_asked_once_for_its_link(self):
+        """The name was read, the file was not: that is the Link's answer —
+        the conservative facts stand, not one attempt per write."""
+        self.stat.ini_filename = "/x/machine.ini"
+        opened = []
+
+        def unreadable(path):
+            opened.append(path)
+            raise OSError("not readable")
+
+        def facts(_st):
+            cfg = gateway._coord_config(gateway.link())
+            return cfg["hook"], cfg["remapped"], cfg["unit_mm"]
+        with mock.patch.object(gateway, "_coord_cfg", None), mock.patch.object(linuxcnc, "ini", unreadable):
+            self.assertEqual([self.write(facts) for _ in range(2)], [(True, None, None)] * 2)
+        self.assertEqual(opened, ["/x/machine.ini"])
+
     def test_the_thread_is_everyones_again_after_every_end(self):
         """The poller runs in the same pool: a mark left behind would publish
         the writer's status."""
