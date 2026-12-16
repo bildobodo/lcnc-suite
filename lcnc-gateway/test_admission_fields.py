@@ -27,6 +27,8 @@ import coord_fixture  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 from reader_fixture import ReaderStandIn  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
+from test_feature_switches import TOOLSETTER, _Store  # noqa: E402
+import test_ws_command_worker as ws_worker  # noqa: E402
 
 
 class _Base(unittest.TestCase):
@@ -71,6 +73,14 @@ class _Base(unittest.TestCase):
 
     def _names(self):
         return [n for n, _a, _k in self.cmd.calls]
+
+    def _mode_follows(self):
+        """The controller takes a mode switch (set_mode verifies it)."""
+        def mode(m):
+            self.cmd.calls.append(("mode", (m,), {}))
+            current().stat.task_mode = m
+            return 0
+        self.cmd.mode = mode
 
     def _hal_calls(self):
         calls = []
@@ -395,6 +405,105 @@ class TestCompensation(_Base):
 
 
 # ---------------------------------------------------------------------------
+# 5b. The HAL message's own checks, in order (_admitted_hal_call)
+# ---------------------------------------------------------------------------
+class TestAdmittedHalCall(_Base):
+    """Sign → Link → admission → Link → sign → message. The first two spare
+    the admission a controller it must not judge on; the last two hold for
+    what changed while it judged."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = self._hal_calls()
+        self.asked = []
+
+    def _call(self, *, sign=None, conn=None, during=lambda: None):
+        def admit():
+            self.asked.append(1)
+            during()
+            return None
+        return gateway._admitted_hal_call(conn or gateway.link(), {"x": 1}, admit, sign)
+
+    def _refused(self, why, **kw):
+        with self.assertRaises(gateway._WriteRefused) as cm:
+            self._call(**kw)
+        self.assertEqual(str(cm.exception), why)
+        self.assertEqual(self.calls, [])
+
+    def test_admitted_it_is_sent_once(self):
+        self.assertTrue(self._call(sign=threading.Event()))
+        self.assertEqual((self.asked, self.calls), ([1], [{"x": 1}]))
+
+    def test_aborted_before_it_begins_asks_nothing(self):
+        sign = threading.Event()
+        sign.set()
+        self._refused(gateway._ABORTED_BEFORE_WRITE, sign=sign)
+        self.assertEqual(self.asked, [])
+
+    def test_another_link_before_it_begins_asks_nothing(self):
+        old = gateway.link()
+        connect_fake(self)
+        self.assertIsNot(gateway.link(), old)
+        self._refused(gateway.LINK_CHANGED, conn=old)
+        self.assertEqual(self.asked, [], "judged on a controller the command did not start on")
+
+    def test_the_link_replaced_during_the_admission(self):
+        self._refused(gateway.LINK_CHANGED, during=lambda: connect_fake(self))
+        self.assertEqual(self.asked, [1])
+
+    def test_aborted_during_the_admission(self):
+        sign = threading.Event()
+        self._refused(gateway._ABORTED_BEFORE_WRITE, sign=sign, during=sign.set)
+        self.assertEqual(self.asked, [1])
+
+
+class TestDisconnectSign(unittest.TestCase):
+    """A client's disconnect while its HAL message is still being admitted:
+    nothing is sent (the sign is set BEFORE the cancel, which alone cannot
+    stop a thread)."""
+
+    def _run_case(self, *, disconnect):
+        entered, release = threading.Event(), threading.Event()
+        sent, replies = [], []
+
+        def held():
+            entered.set()
+            release.wait(10)
+            return None
+
+        async def handler(msg, armed, conn_key=None):
+            r = await gateway._admitted_hal_write({"x": 1}, held)
+            replies.append(r)
+            return {"ok": True}
+        with ws_worker._Harness() as h, \
+                mock.patch.object(gateway, "_hal_write", lambda req: (sent.append(dict(req)), True)[1]):
+            gateway.handle_command = handler
+            with ws_worker.TestClient(gateway.app) as client:
+                with client.websocket_connect("/ws") as ws:
+                    ws_worker._arm(ws)
+                    ws.send_json({"cmd": "mdi", "text": "G4 P0"})
+                    self.assertTrue(entered.wait(5), "the admission never began")
+                    if not disconnect:
+                        release.set()
+                        ws_worker._drain(ws, 5.0, 0.5, stop=lambda f: ws_worker._is_reply(f, "mdi"))
+                if disconnect:
+                    hits = h.wait_tag("ws.command_cancelled_on_disconnect", 5.0)
+                    release.set()
+                    self.assertTrue(hits, "the disconnect never reached the command")
+                    self.assertTrue(h.wait_tag("ws.disconnect", 5.0))
+                    end = time.monotonic() + 0.3   # a late message would land here
+                    while not sent and time.monotonic() < end:
+                        time.sleep(0.01)
+        return sent, replies
+
+    def test_connected_it_is_sent(self):
+        self.assertEqual(self._run_case(disconnect=False), ([{"x": 1}], [True]))
+
+    def test_disconnected_during_the_admission_sends_nothing(self):
+        self.assertEqual(self._run_case(disconnect=True), ([], []))
+
+
+# ---------------------------------------------------------------------------
 # 6. The tool-change confirmation (MT683-02, MT684-02, R685 note)
 # ---------------------------------------------------------------------------
 class TestConfirmToolChange(_Base):
@@ -587,6 +696,35 @@ class TestStepAndResume(_Base):
         self.assertFalse(r["ok"], r)
         self.assertEqual(self._auto_steps(), [])
 
+    def _idle_in_manual(self):
+        self._mode_follows()
+        st = current().stat
+        st.task_mode, st.interp_state, st.paused = linuxcnc.MODE_MANUAL, linuxcnc.INTERP_IDLE, False
+        for name, value in (("_start_entry", None), ("_start_guard", None), ("_toolsetter_sync", (None, {})),
+                            ("_coord_start_read", None)):
+            p = mock.patch.object(gateway, name, mock.AsyncMock(return_value=value))
+            p.start()
+            self.addCleanup(p.stop)
+        # no start question here (test_start_ask_gateway's): the step's own writes
+        p = mock.patch.object(gateway, "_start_ctx_from", return_value=None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_step_from_idle_switches_to_auto_and_steps(self):
+        self._idle_in_manual()
+        r = self._send({"cmd": "auto_step"})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual([n for n in self._names() if n in ("mode", "auto")], ["mode", "auto"])
+
+    def test_a_pause_since_the_branch_stops_a_step_from_idle_before_auto(self):
+        # MT684-01: the step CLASS is open in a pause too — the start's own
+        # state is what refuses, before the switch to AUTO
+        self._idle_in_manual()
+        self._change_at_read(1, lambda: setattr(current().stat, "paused", True))
+        r = self._send({"cmd": "auto_step"})
+        self.assertEqual(r, {"ok": False, "error": gateway._STEP_STATE_CHANGED})
+        self.assertEqual([n for n in self._names() if n in ("mode", "auto")], [])
+
     def test_resume_on_the_current_read(self):
         self._change_at_read(1, lambda: setattr(current().stat, "paused", False) or
                              setattr(current().stat, "interp_state", linuxcnc.INTERP_IDLE))
@@ -660,18 +798,91 @@ class TestSoftLimitKins(_Base):
         self.assertEqual(len(seen), 1)
         self.assertTrue(hasattr(seen[0], "kins_type"), "the policy the build made")
 
+    def test_the_gateways_own_runtime_passes_it_on(self):
+        seen = []
+        with mock.patch.object(gateway, "_sl_status_now", lambda p=None: (seen.append(p), ([], None))[1]):
+            gateway._status_runtime._get_soft_limit("this poll's policy")
+        self.assertEqual(seen, ["this poll's policy"])
+
 
 # ---------------------------------------------------------------------------
 # 9. Feature jobs: their class on a current read too
 # ---------------------------------------------------------------------------
-class TestFeatureJobGate(_Base):
+class TestFeatureJobGate(_Store, _Base):
 
-    def test_a_tool_measure_with_the_compensation_on_now(self):
-        self.reader.snapshot(z_eoffset_enable=True)
-        with mock.patch.object(gateway, "_feature_refusal", return_value=None):
-            r = self._send({"cmd": "tool_measure", "tool": 1}, task_mode=linuxcnc.MODE_MDI)
+    def setUp(self):
+        super().setUp()
+        self.make_store()
+        self.put("toolsetter", dict(TOOLSETTER))   # set up: else that refuses first
+        self._mode_follows()
+
+    def _measure(self):
+        return self._send({"cmd": "tool_measure", "tool": 5}, task_mode=linuxcnc.MODE_MDI)
+
+    def test_a_tool_measure_runs(self):
+        r = self._measure()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self._mdi_lines()[-1], "T5 M600")
+
+    def test_not_homed_since_the_snapshot(self):
+        current().stat.homed = (0,) * 9
+        r = self._measure()
         self.assertFalse(r["ok"], r)
-        self.assertEqual(self._mdi_lines(), [])
+        self.assertEqual(r["error"], gateway._controller_gate_refusal("machineFrame", True))
+        self.assertEqual([n for n in self._names() if n in ("mode", "mdi")], [])
+
+
+# ---------------------------------------------------------------------------
+# 9b. Home per axis: the gate and the home group from ONE reader snapshot;
+#     the reserved-row heal under its class
+# ---------------------------------------------------------------------------
+class TestHomeAndHeal(_Base):
+    ALONE = {f"home_seq_{j}": j for j in range(5)}
+    GROUP = {**ALONE, "home_seq_0": -1, "home_seq_1": -1}
+
+    def setUp(self):
+        super().setUp()
+        rows = [{"letter": letter, "joint": j, "reason": None} for j, letter in enumerate("XYZAC")]
+        p = mock.patch.object(gateway, "_axis_joint_map", lambda: {"axes": rows, "reason": None})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _sequences(self, seqs):
+        self.reader.snapshot(z_eoffset_enable=False, **seqs)
+
+    def test_an_axis_homes(self):
+        self._sequences(self.ALONE)
+        r = self._send({"cmd": "home", "axis": 0})
+        self.assertEqual(r, {"ok": True})
+        self.assertEqual(self._names().count("home"), 1)
+
+    def test_the_group_of_the_gates_own_read_decides(self):
+        # the gate's read shows a group; the snapshot after it shows none:
+        # the admission takes both from the SAME read (R684)
+        self._sequences(self.ALONE)
+        real = gateway._controller_read
+
+        def read(armed):
+            self._sequences(self.GROUP)
+            try:
+                return real(armed)
+            finally:
+                self._sequences(self.ALONE)
+        with mock.patch.object(gateway, "_controller_read", read):
+            r = self._send({"cmd": "home", "axis": 0})
+        self.assertFalse(r["ok"], r)
+        self.assertIn("together", r["error"])
+        self.assertEqual([n for n in self._names() if n in ("mode", "home")], [])
+
+    def test_the_heal_waits_for_its_class(self):
+        current().stat.g5x_index = 7
+        self.reader.snapshot(twp_active=0, z_eoffset_enable=False)
+        gateway._shared_status = _payload()
+        with mock.patch.object(gateway, "_twp_capability", lambda: True):
+            self.assertEqual(gateway._reserved_heal_check(), (None, ""))
+            current().stat.homed = (0,) * 9
+            self.assertEqual(gateway._reserved_heal_check(),
+                             ("defer", gateway._controller_gate_refusal("ready", True)))
 
 
 # ---------------------------------------------------------------------------
