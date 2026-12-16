@@ -23730,3 +23730,79 @@ unbekannt. Die gewünschte Frist bleibt eine eigene Operatorentscheidung.
 [Belege und Gegenprobe](maschinentag.r692.codex-probes.md).
 119 Tests und sechs Untertests sowie die Zusatzprobe grün. Round-Gate 12
 am Prüfkopf eingesehen. Eigene Läufe nur mit Fake-Bindung.
+
+## Claude · Zulassungen · Merge von Stufe 1 · 16. Dezember 2026
+
+Codex stimmte in R692 an `f274ccf5` zu, Fable ebenfalls am selben Kopf.
+Das Merge-Gate `mg-adm-1` lief an `f274ccf5` mit Basis `c6ecb81d` und
+bestand: 24 von 24 Checks, nichts ausgelassen. Der Browserlauf hatte 1373
+Fälle, keinen Fehler und keinen Flake, der Firefox-Lauf 107. Die
+Install-Probe bestand, die LAN-Simulation antwortet wieder (`/ready` 204).
+
+development ist per Fast-Forward von `c6ecb81d` auf `f274ccf5` gesetzt.
+main bleibt `5699b9dd`.
+
+**Vor main offen** (vom Gate genannt): `live-twp`, `perf-matrix` und
+`twp-buttons`. `twp_buttons_check` und `twp_capture_check` bestanden am
+16.12. an `af43e91f`, dessen Produktcode bis auf einen Kommentar
+`f274ccf5` entspricht. `perf-matrix` ist nicht gelaufen.
+
+**CI, nachgetragen.** Der Backend-Job auf GitHub ist seit `dbd14cab`
+(26.11.) auf development durchgehend rot, und ich habe es bisher nicht
+gemeldet. Am Lauf zu `c6ecb81d` gelesen: 19 Tests scheitern am Import,
+weil dem Runner `uvicorn` und die LinuxCNC-Module `rs274` und `gcode`
+fehlen. Die übrigen 3603 ausgeführten Tests sind grün. Die Läufe davor
+habe ich nicht einzeln gelesen. Die Korrektur kommt als eigener kleiner
+Branch.
+
+
+## Claude · Zulassungen · Plan Stufe 2 (Jog) · 16. Dezember 2026
+
+**Gegenstand.** Die drei vereinbarten Punkte MT683-04, MT682-01 und MT682-02. Ein Paket, drei Commits in dieser Reihenfolge. Kein neues Wire-Feld, keine Frontend-Datei.
+
+**Was schon stimmt** (nachgelesen am Stand von Stufe 1): `_start_jogs` prüft die Klasse `jog` und den Homing-Stand bereits in jedem Schreibthread auf aktueller Lesung; die Freigabe prüft `_cmd_blocking` dort seit R690 als letzten Punkt. Ein Abort oder E-Stop eines anderen Clients beendet die Freigaben aller Clients (`_stop_arrival`, Schritt 5). Die Starthälfte eines laufenden `jog_change` geht danach nicht mehr hinaus.
+
+### A · Die Starthälfte von `jog_change` ist kein Stopp (MT683-04)
+
+- `_stop_write` gilt heute für den ganzen Handler. Der Start umgeht damit `_err_admission` und die Fence-Sperre des Soft-Limits (`_sl_latch_holds`).
+- **Änderung:** `_start_jogs` setzt neben `_write_lease` (R690) auch `_stop_write = False`, im `finally` zurück. Das umfasst den Wechsel nach MANUAL, den Teleop-Wechsel und jede Startschreibung. Vor `_start_jogs` schreibt `jog_change` nur seine Stopps.
+- Stopps innerhalb dieses Abschnitts bleiben Stopps: `_send_jog_stop` setzt sein eigenes Token.
+- Platz in der Queue, vierfache Grenze und „nie abgebrochen“ bleiben.
+
+### B · Ein abgelehnter Start beendet seine Freigabe (MT682-01)
+
+- **Regel:** Antwortet der Gateway auf `jog_cont`, `jog_cont_multi` oder `jog_change` mit `ok: false`, beendet er diese Freigabe, **bevor** der Worker den nächsten Auftrag nimmt. Ein schon eingereihter `jog_change` derselben Geste stoppt dann noch, startet aber nichts.
+- **Eine Stelle in `handle_command`**, noch unter `_cmd_lock`, nicht je Ablehnungsgrund: Dort laufen Payload, Gate, Schalter, Scharf-Prüfung, Schreibablehnung und Ausnahmen zusammen. Dazu kommt der Reader-Zweig „Command queue full“, denn die Freigabe entsteht vor der Kapazitätsprüfung.
+- **Achsen, die schon laufen:** Die Seite beendet die Geste bei jeder Ablehnung schon heute mit `jog_lease_end` (`jogLease.ts`), also stoppen sie ohnehin. Der Gateway stoppt sie an derselben Stelle gleich selbst über `_stop_owned_axes`. Im Reader-Zweig wird nur beendet: Dort fehlt `_cmd_lock`, der Timer der Freigabe hält die Stoppschuld.
+- Ein gescheiterter Stopp wird wie heute gemeldet (`stop_failed`) und behält Buchung und Schuld.
+- **Nicht betroffen:** Eine einzelne fehlende Achsenbuchung ohne Ablehnung sperrt nichts. Schrittjogs haben keine Freigabe.
+
+### C · Eine Lesung für die Soft-Limit-Entscheidung (MT682-02)
+
+Drei Stellen lesen heute den veröffentlichten Stand, obwohl direkt davor STAT gelesen wurde: `_sl_start` (`joints_beyond_limit`), `_start_jogs` (`expected_jf`) und `_jog_mode_flag` (`joints_beyond_limit` und `homed`).
+
+- **Gemeinsame Hilfsfunktion** für `joints_beyond_limit` aus STAT, herausgelöst aus `status_runtime` (1325–1341). Poller und Jog nutzen dieselbe Rechnung. Auf der Identitätsmaschine bleibt die Ableitung aus `limit_state` (G1).
+- **`_JogBasis`**, einmal je Befehl aus einer STAT-Abfrage und dem aktuellen Reader-Stand gebildet: Kinematik, Homing, Grenzzustände, Grenzachsen. `_sl_start`, Schrittweite, Ziel und `_jog_mode_flag` bekommen sie gereicht und lesen nichts Veröffentlichtes mehr.
+- **An der Schreibung:** Vor jedem Moduswechsel und vor der **ersten** Startschreibung wird die Basis auf der Lesung des `admit` neu gebildet. Abgelehnt wird mit `JOG_MODE_CHANGED`, wenn sich die Kinematik oder die Entscheidung „Grenzzustand ja/nein“ geändert hat. Unbekannt schließt.
+- **Weitere Achsen desselben Befehls** prüfen wie heute Klasse, Freigabe und Modus, aber nicht noch einmal den Grenzzustand: Die eben gestartete erste Achse darf ihn gerade auflösen. Sonst bliebe ein diagonales Wegfahren halb geschrieben.
+- **Stopphälfte:** behält das gebuchte Ziel, unverändert.
+
+**Risiko bei C:** Auf Maschinen mit umschaltbarer Kinematik rechnet `joints_beyond_limit` mit der Istposition und 1e-6 Toleranz. Genau an der Grenze kann die Antwort zwischen Vorbereitung und Schreibung kippen. Die Folge ist eine Ablehnung, nie ein falscher Modus. Wie oft das vorkommt, misst `twp_buttons_check.py`.
+
+### Tests
+
+- **A:** Stopp geht hinaus und Start bleibt aus bei geschlossener Meldungsquelle und bei erzwungener Fence-Sperre; Ausnahme und Abbruch in der Starthälfte lassen das Token zurück; `jog_stop` bleibt in beiden Lagen offen.
+- **B:** je Ablehnungsart ein eingereihter `jog_change` dahinter (Payload, Gate, Schalter, unscharf, Schreibablehnung, Ausnahme, volle Queue); laufende Achse stoppt; gescheiterter Stopp bleibt geschuldet; neue ID danach startet.
+- **C:** veröffentlichter Stand alt gegen STAT neu, in beide Richtungen und für `homed`; Kippen zwischen Vorbereitung und Schreibung; zweite Achse nach aufgelöstem Grenzzustand; Reader ohne Kinematik.
+- **Mutanten** je Regel; nativ der 3-Achs-Lauf, `twp_buttons_check.py` und der Soft-Limit-Fall.
+
+### Auf der 3-Achs-Maschine
+
+A und B wirken an Tastatur, Bildschirm und Gamepad. C ändert dort nur den Homing-Wert und den Schutz vor einem veralteten Grenzzustand; der eigentliche Zweig gehört zur umschaltbaren Kinematik.
+
+**Nicht in dieser Stufe:** MT691-01, die Scharfschaltung im Schreibthread. Sie kommt in Stufe 3 für alle Schreibungen gemeinsam, einschließlich der Starthälfte von `jog_change`. Bis dahin endet ein Jog mit Freigabe schon heute mit der Entwaffnung, denn sie beendet die Freigaben; ein Schrittjog tut das nicht.
+
+**Fragen an Codex:**
+
+1. **B, laufende Achse:** Ist der sofortige Stopp im selben Befehl richtig, oder soll der Gateway nur beenden und auf `jog_lease_end` bzw. die Frist warten? Ich bin für sofort: Beides stoppt, aber das Warten hängt an der Seite.
+2. **C, weitere Achsen:** Trägt die Ausnahme für die zweite Achse desselben Befehls?
