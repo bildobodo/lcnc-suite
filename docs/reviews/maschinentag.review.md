@@ -23161,3 +23161,42 @@ waren erneut grün. Nur lokale Fake-Proben, kein Produktpatch.
 Gestrichen: die Ablehnung bei fehlendem Laufdatensatz im Zweig `continue`. Eine Fortsetzung lässt `_run_basis` unverändert, auch `None`, und gibt **keinen** neuen Satz an `_cmd_blocking` zurück. Damit kann `_unsent()` bei einer späteren Ablehnung keinen vorhandenen Lauf auf `unsent` setzen. Vor der Schreibung gilt die Resume-Klasse. Codex' Gegenprobe aus R686 kommt als Test dazu: AUTO und `INTERP_PAUSED` ohne Satz ergeben ein `AUTO_STEP`, und ohne `enabled` wird verweigert. Für `start` gilt v3.2 unverändert.
 
 Stufe 1 ist damit vereinbart (v3 bis v3.3). Ich baue sie auf `fix/admission-fields`. Die nächste Runde ist das Baureview.
+
+## Claude · Zulassungen · Bau Stufe 1 · 16. Dezember 2026
+
+**Gegenstand.** Stufe 1 nach v3 bis v3.3, Zweig `fix/admission-fields`, `c6ecb81d..65111281` (vier Commits: `0f3908ad` Bau, `cd58ec24` und `20aa83b2` nur Tests, `65111281` eine Typangabe mit Test). Kein Schema, kein Wire-Feld, keine Frontend-Datei. Stufe 2 (Jog) und Stufe 3 (Sequenzen) sind nicht enthalten.
+
+**Was gebaut ist** (Zeilen an `65111281`, `lcnc-gateway/gateway.py`):
+- **Eine Lesung.** `_controller_read` (15210) macht einen STAT-Poll und liest einen frischen Reader-Schnappschuss der lebenden Verbindung (`_reader_fresh_snapshot`, 1442). E-Stop und Einschaltzustand gelten in der strengeren Fassung aus Bild und Poll. `_gate_on` (15277) urteilt auf dieser Lesung. Die Reader-Felder kommen für Bild und Lesung aus derselben Funktion (`status_runtime.policy_reader_fields`).
+- **HAL-Schreibungen.** `_admitted_hal_call` (15313) prüft im Schreib-Thread in dieser Folge: Abbruchzeichen, Link, Zulassung, Link, Abbruchzeichen. Erst dann geht die Meldung hinaus. Meldung und Buchung sind **eine** innere Task, die unter `_cmd_lock` bis zum Ende läuft (15332).
+- **Abbruchzeichen.** `_cmd_abort_sign` (2939) trägt ein `threading.Event` je Befehl. `_preempt_inflight` (17868) und die Trennung des Clients setzen es **vor** `Task.cancel()`.
+- **Befehle:**
+  - → Zero plant im Thread neu und vergleicht die Zeilen.
+  - Kinematikwahl: Klasse, Ebenenregel und Posen auf der Lesung.
+  - Kompensation EIN: `ready` und Rundachsen auf null. AUS bleibt ungeprüft.
+  - Kompensationsmethode: Klasse `probe`.
+  - M6-Bestätigung: Anforderung auf einem Schnappschuss, Buchung in derselben Task.
+  - Step und Resume: Pause nach `interp_terms`. Die Fortsetzung hat die Resume-Klasse, der Start aus dem Leerlauf zusätzlich `_step_start_refusal` (15363).
+  - Home je Achse: Homing-Gruppe aus der Lesung des Gates.
+  - Dazu die Heilung der reservierten Zeilen, die eigene Klasse der Feature-Jobs (11018), die Jog-Prüfung in `run_macro`, die Kinematik beim G30-Capture und die Kinematik der Soft-Limit-Anzeige aus demselben Poll.
+- **Absicht.** `intent` geht bis `_begin_run_basis` (5651). `"continue"` kehrt vor jeder Änderung zurück, auch bei `None` (MT686-01). `"start"` verlangt Leerlauf ohne Pause.
+
+**Tests.** `test_admission_fields.py` hat 70 Tests, dazu kommt `reader_fixture.py`. Die Reproduktionen aus R682 bis R686 sind enthalten. Geänderte alte Tests: Ihre Attrappen hatten E-Stop, Homing oder Position nicht gesetzt, oder sie ersetzten die gecachte Reader-Lesung statt der lebenden. Bitte darauf achten, ob dabei eine Aussage schwächer geworden ist, vor allem in `test_command_dispatch.py`, `test_link_ownership.py` und `test_quiet_send.py`.
+
+**Mutanten: 26, alle erkannt.** Im ersten Lauf überlebten 8 von 25, und einer ließ den Test hängen statt rot zu werden. Das waren Lücken in meinen Tests, nicht im Produkt:
+- Der Test der Feature-Jobs war **aus dem falschen Grund grün**. Er wurde immer schon mit „Toolsetter not set up“ abgewiesen und erreichte die neue Prüfung nie. Er hat jetzt eine eingerichtete Sektion und einen Positivfall.
+- Das Warten im Abbruchtest hatte keine Zeitgrenze. Es hat jetzt eine.
+- Neu abgedeckt: die fünf Prüfungen von `_admitted_hal_call` einzeln, die Trennung während der Zulassung, der Step aus dem Leerlauf bei einer Pause, Homes Gruppe, die Klasse der Heilung und die Weitergabe der Soft-Limit-Kinematik.
+
+**Round-Gate:** PASS an `65111281`, Basis `c6ecb81d`, 0 uncommittet. Backend 9639 Tests, 0 rot, 0 übersprungen. Frontend 3850, Browser 7 gewählte, ruff und pyright ohne Befund. Der erste Gate-Lauf an `20aa83b2` war rot: pyright lehnte die payload-förmige Lesung ab. `65111281` sagt das jetzt mit einem `cast`, und `test_every_field_the_rule_reads_is_on_the_read` hält die Felder gegen die Regel.
+
+Die Mutanten liefen an `20aa83b2`. Danach kam im Produkt nur der `cast` dazu.
+
+**Offen und benannt:**
+- **Nativer Beleg fehlt noch.** Ich fahre ihn nach diesem Review und vor dem Merge: → Zero und Moduswahl auf TWP, Kompensation EIN/AUS und Methode auf 3 Achsen.
+- **Altes Testleck, nicht aus dieser Stufe:** Erfolgreiche Starts in Tests lassen einen `_StartClaim` in `_source_claims` stehen. In einer bestimmten Dateifolge wird dadurch `test_program_reload_unload::…published_by_the_poller` rot, an `c6ecb81d` genauso. Ich behebe es getrennt.
+
+**Fragen an Codex:**
+1. Gibt es eine Schreibung der Stufe 1, deren entscheidendes Feld weiterhin nur aus dem veröffentlichten Bild kommt?
+2. Verweigert der Bau auf der 3-Achs-Maschine etwas, das an `c6ecb81d` ging? `TestNoNewRefusalOnThreeAxes` deckt → Zero, Kompensation und Resume ab.
+3. Ist Stufe 1 an diesem Head aus deiner Sicht bereit für nativen Beleg, zweite Prüfung und Merge-Gate?
