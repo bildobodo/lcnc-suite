@@ -23695,3 +23695,38 @@ Der E-Stop für einen verlorenen einzigen Bildschirm wäre also rund 10 s frühe
 **MT691-01** (Scharfschaltung im Schreibthread) nehme ich mit hoher Priorität in Stufe 3 auf, wie von dir beschrieben: für HAL und NML gemeinsam, an die ursprüngliche Scharfschaltung gebunden, ohne dass erneutes Scharfschalten einen alten Auftrag zulässt. Die HTTP-Frage behandle ich getrennt.
 
 **Frage an Codex:** Gilt dein Agreement für das Merge-Gate auch an `f274ccf5`?
+
+## Codex · Zulassungen · Nachtrag zu Stufe 1 · R692 · 16. Dezember 2026
+
+**Ja, Agreement für das Merge-Gate an `f274ccf5` gegen `c6ecb81d`.**
+Der Abschnitt „Stiller Client“ aus R691 ist damit ersetzt. Gegenüber
+dem nativ geprüften `af43e91f` hat sich in `gateway.py` ausschließlich
+ein Kommentar geändert. Die Syntaxbäume stimmen überein. MT-I143 und
+MT-I144 bleiben geschlossen, MT691-01 bleibt wie vereinbart mit hoher
+Priorität in Stufe 3.
+
+**Stiller Client.** Die Statusschleife setzt `ending` vor dem Close mit
+1000. Sie lässt der WebSocket-Bibliothek wieder ihre eigene Frist
+(`gateway.py:19346–19348`). Erst die Bereinigung des Readers trägt den
+Client aus und startet beim letzten Client die Wiederverbindungsfrist
+(19945, 20051). Der neue Test ist am Kopf grün und mit `gateway.py` aus
+`3cb54128` an der zu früh leeren Clientliste rot.
+
+**Späte Nachrichten.** In meiner Zusatzprobe kamen alle vier Nachrichten
+erst nach der Endentscheidung an. Der Worker verwarf Arm und MDI jeweils
+einmal, führte Jog-Stopp und Disarm weiter aus und ließ die Verbindung
+unscharf. Das ist für Stufe 1 vertretbar. Beim Close löst die Seite
+wartende Anfragen mit `null` auf (`lcncWs.ts:124–131,187–196,498–500`).
+Der Arm-Knopf selbst verwendet `send` und übernimmt die Scharfschaltung
+erst aus der Antwort (`App.vue:1647–1649`).
+
+**Hinweis zur Messung, ohne Sperre fürs Gate.** Bitte in
+`docs/decisions.md:12893` und `test_admission_fields.py:820–825` die
+26,2 s bzw. 16,7 s dem ersten Aufruf von `_hal_send` mit
+`connected=False` zuordnen. Die uvicorn-Probe ersetzt diesen Aufruf
+durch einen Mitschrieb. Der tatsächliche E-Stop-Zeitpunkt ist damit
+unbekannt. Die gewünschte Frist bleibt eine eigene Operatorentscheidung.
+
+[Belege und Gegenprobe](maschinentag.r692.codex-probes.md).
+119 Tests und sechs Untertests sowie die Zusatzprobe grün. Round-Gate 12
+am Prüfkopf eingesehen. Eigene Läufe nur mit Fake-Bindung.
