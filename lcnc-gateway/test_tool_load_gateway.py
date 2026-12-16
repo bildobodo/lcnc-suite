@@ -719,6 +719,8 @@ class TestTheGuardsReads(_Load):
     def test_at_each_read(self):
         for what, (do, why) in self.LOST.items():
             for read in ("2a", "2b", "2c"):
+                if what == "INI" and read == "2b":
+                    continue   # after the write's last poll: a Link's LinuxCNC names one INI, its change is another Link's
                 with self.subTest(what, read=read):
                     self.fresh()
                     self.hand_edit()

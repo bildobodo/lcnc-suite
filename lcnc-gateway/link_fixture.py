@@ -18,6 +18,13 @@ Nothing is filled in on the test's behalf: a default stat is the fake's
 empty status (every field unknown until the test sets it), a failed poll or
 an unknown instance stays the test's explicit negative case.
 
+The Link's TWO status channels (Codex R695 MT-I145) are both views of that
+one fake: the write thread's own (WriteChannel) holds what its last poll
+copied, as the binding's does — a field the test changes afterwards is not
+seen there before the next poll; the shared one (SharedStatus) is the fake
+itself, and notes every read a thread makes there while it writes to this
+Link (SHARED_READS — conftest fails the test). `conn.stat` stays the fake.
+
 The MESSAGE SOURCE (F-FLOOD): production Links carry err_client's
 ReaderSource — the reader's stream, writes admitted only while it is ready,
 never a fallback. A test's `err` is a fake channel (`poll()`); the fixture
@@ -28,6 +35,7 @@ installs one itself. The product never imports this.
 from __future__ import annotations
 
 import contextlib
+import copy
 import unittest
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -37,6 +45,7 @@ import linuxcnc
 
 import err_client
 import gateway
+from lcnc_iface import OPTIONAL_STAT_FIELDS, STAT_FIELDS
 
 
 class PollSource:
@@ -81,6 +90,82 @@ def raw_channel(err: Any) -> Any:
     return err.raw if isinstance(err, PollSource) else err
 
 
+#: (field, thread) of each read of a Link's SHARED status in a thread that
+#: was writing to that Link: the write's admission must read its own channel
+SHARED_READS: list[str] = []
+
+
+class SharedStatus:
+    """The shared status channel: `raw`, the test's fake, under every name."""
+
+    def __init__(self, raw: Any) -> None:
+        object.__setattr__(self, "raw", raw)
+
+    def __getattr__(self, name: str) -> Any:
+        mine = getattr(gateway._writing, "mine", None)
+        if mine is not None and mine[0].status is self:
+            SHARED_READS.append(name)
+        return getattr(self.raw, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(self.raw, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        delattr(self.raw, name)
+
+
+class WriteChannel:
+    """The write thread's own channel over the same fake: poll() polls the
+    fake (what the test lets happen at a poll happens) and copies its fields.
+    `tool_table` is read live, as the binding reads it (the mmap)."""
+
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+        self._seen: dict[str, Any] = {}
+
+    def poll(self) -> None:
+        self._raw.poll()
+        seen: dict[str, Any] = {}
+        # dir(): whatever the test set; the rest for a fake that passes names on
+        for name in {*dir(self._raw), *STAT_FIELDS, *OPTIONAL_STAT_FIELDS, "axis"}:
+            if not name.startswith("_") and name != "tool_table":
+                with contextlib.suppress(AttributeError):   # declared, not set by the test
+                    value = getattr(self._raw, name)
+                    if not callable(value):
+                        seen[name] = copy.deepcopy(value)
+        self._seen = seen
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "tool_table":
+            return self._raw.tool_table
+        try:
+            return self._seen[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+
+def raw_status(stat: Any) -> Any:
+    """The test's fake behind a Link's shared status."""
+    return stat.raw if isinstance(stat, SharedStatus) else stat
+
+
+def _channels(stat: Any) -> tuple[Any, Any]:
+    """The two status channels of a Link over one fake, as in production."""
+    return SharedStatus(stat), WriteChannel(stat)
+
+
+def link_over(stat: Any, cmd: Any, err: Any, seq: int) -> gateway.Link:
+    """A Link over the test's fakes."""
+    status, write_status = _channels(stat)
+    return gateway.Link(status=status, write_status=write_status, cmd=cmd, err=err, pid=None, seq=seq)
+
+
+def publish(stat: Any, cmd: Any = None, err: Any = None) -> Optional[gateway.Link]:
+    """The gateway's OWN publish (_publish_link: its traces, its cleared
+    caches) of a Link over these fakes — the test restores (restore_after)."""
+    return gateway._publish_link(*_channels(stat), cmd or linuxcnc.command(), err or linuxcnc.error_channel(), None)
+
+
 @dataclass
 class FakeConnection:
     """The channels a test installed — read and change them through here."""
@@ -115,7 +200,7 @@ def _install(conn: Optional[FakeConnection]) -> None:
         return
     _test_seq += 1
     with gateway._link_lock:
-        gateway._link = gateway.Link(stat=conn.stat, cmd=conn.cmd, err=source(conn.err), pid=None, seq=_test_seq)
+        gateway._link = link_over(conn.stat, conn.cmd, source(conn.err), _test_seq)
 
 
 def connect_fake(testcase: unittest.TestCase, *, stat: Any = None, cmd: Any = None,
@@ -166,7 +251,7 @@ def current() -> FakeConnection:
     current_link = gateway._link
     if current_link is None:
         raise AssertionError("no connection installed — connect_fake first")
-    return FakeConnection(stat=current_link.stat, cmd=current_link.cmd, err=raw_channel(current_link.err))
+    return FakeConnection(stat=raw_status(current_link.status), cmd=current_link.cmd, err=raw_channel(current_link.err))
 
 
 def _kept(stat: Any, cmd: Any, err: Any) -> FakeConnection:
@@ -175,7 +260,7 @@ def _kept(stat: Any, cmd: Any, err: Any) -> FakeConnection:
     conn = FakeConnection()
     installed = gateway._link
     if installed is not None:
-        conn.stat, conn.cmd, conn.err = installed.stat, installed.cmd, raw_channel(installed.err)
+        conn.stat, conn.cmd, conn.err = raw_status(installed.status), installed.cmd, raw_channel(installed.err)
     if stat is not None:
         conn.stat = stat
     if cmd is not None:

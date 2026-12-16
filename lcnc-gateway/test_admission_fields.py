@@ -1106,6 +1106,34 @@ class TestStepAndResume(_Base):
         self.assertFalse(r["ok"], r)
         self.assertNotIn("auto", self._names())
 
+    def test_resume_never_joins_two_polls(self):
+        """Codex R695 MT-I145, stage 1's side: power from a poll with nothing
+        paused, the pause from the next one with the machine off — the status
+        poller polled while the class was read field by field."""
+        st, real, polled = current().stat, status_runtime.homed_of, []
+        writer = threading.local()
+
+        def between(*a):
+            if getattr(writer, "asked", False) and not polled:
+                polled.append(True)
+                st.enabled, st.interp_state, st.paused = False, linuxcnc.INTERP_PAUSED, True
+                with futures.ThreadPoolExecutor(1) as pool:
+                    pool.submit(gateway._poll_and_serialize).result(timeout=5)
+            return real(*a)
+        asked = gateway._controller_gate_refusal
+
+        def ask(gate, armed):
+            writer.asked = True
+            try:
+                return asked(gate, armed)
+            finally:
+                writer.asked = False
+        self._change_at_read(1, lambda: (setattr(st, "paused", False), setattr(st, "interp_state", linuxcnc.INTERP_IDLE)))
+        with mock.patch.object(status_runtime, "homed_of", between), \
+                mock.patch.object(gateway, "_controller_gate_refusal", ask):
+            r = self._send({"cmd": "cycle_resume"}, **self._paused_state())
+        self.assertEqual((r["ok"], polled, self._names()), (False, [True], []), r)
+
     def test_resume_unchanged_is_sent(self):
         r = self._send({"cmd": "cycle_resume"}, **self._paused_state())
         self.assertEqual(r, {"ok": True})

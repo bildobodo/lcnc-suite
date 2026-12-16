@@ -494,6 +494,63 @@ class TestTheFailedBooking(_Lease):
         self.assertEqual(len(attempts), 2)
         self.assertNotIn(0, gateway._active_jogs)
 
+    def unreadable(self):
+        return mock.patch.object(current().stat, "poll", side_effect=linuxcnc.error("no status"))
+
+    def test_an_expiry_that_cannot_ask_the_controller_is_the_last_word_too(self):
+        """Codex R695 MT-I146: the refused start left its stop owed; at the
+        deadline the controller still cannot be asked — said once, and the
+        gesture's late end neither writes nor says it again."""
+        self.controller(motion_mode=linuxcnc.TRAJ_MODE_TELEOP)
+        self.assertTrue(self.jog(1)["ok"])
+        with self.unreadable():
+            self.assertFalse(self.jog(1, axis=1, armed=False)["ok"])
+            self.assertEqual(self.stops(), [], "owed, nothing claimed")
+            with mock.patch.object(gateway._trace, "emit") as said:
+                self.expire(1)
+        self.assertEqual(self.notes[-1][1]["stop_failed"], [0])
+        tags = {c.args[0]: c.kwargs for c in said.call_args_list}
+        self.assertEqual(tags["jog.lease_stop_not_tried"]["axes"], [0])
+        self.assertNotIn("jog.lease_stop_failed", tags, "no write was tried")
+        self.assertIsNone(self.lease(1))
+        self.assertEqual(self.end(1), {"ok": True})
+        self.assertEqual((self.stops(), self.owner(0)), ([], (self.ck, 1)))
+        self.assertTrue(self.send_as({"cmd": "jog_stop", "axis": 0})["ok"], "an operator's stop reaches it")
+        self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
+
+    def test_an_unreadable_expiry_names_only_what_was_not_said_yet(self):
+        """X's stop failed and was said; the controller went unread with it,
+        so the refused change left Y's owed: the expiry names that alone."""
+        self.controller(motion_mode=linuxcnc.TRAJ_MODE_TELEOP)
+        self.jog(1)
+        self.jog(1, axis=1)
+        attempts = self.stops_fail_once()
+        poll = current().stat.poll
+
+        def until_the_failure():
+            if attempts:
+                raise linuxcnc.error("no status")
+            return poll()
+        with mock.patch.object(current().stat, "poll", until_the_failure):
+            self.assertEqual(self.change(1, [0], [{"axis": 0, "vel": -5.0}]).get("stop_failed"), [0])
+            self.expire(1)
+        self.assertEqual(self.notes[-1][1]["stop_failed"], [1])
+        self.assertEqual(self.end(1), {"ok": True})
+        self.assertEqual(len(attempts), 1, "neither is tried again")
+        self.assertEqual((self.owner(0), self.owner(1)), ((self.ck, 1), (self.ck, 1)))
+
+    def test_an_unreadable_expiry_that_owes_nothing_says_no_failure(self):
+        self.controller(motion_mode=linuxcnc.TRAJ_MODE_TELEOP)
+        self.jog(1)
+        self.stops_fail_once()
+        self.jog(1, axis=1, armed=False)          # ends the gesture; X's stop fails and is said
+        self.assertIsNone(self.lease(1))
+        self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 2})
+        with self.unreadable():
+            self.expire(2)
+        self.assertEqual(self.notes[-1][1]["stop_failed"], [])
+        self.assertNotIn("error", self.notes[-1][1])
+
     def test_an_explicit_operator_stop_still_reaches_the_failed_booking(self):
         self.assertTrue(self.jog(1)["ok"])
         attempts = self.stops_fail_once()
@@ -513,7 +570,7 @@ class TestTheWriteLink(_Lease):
     def new_link(self):
         old = gateway._link
         newer = _RecordingCmd()
-        new = gateway._publish_link(old.stat, newer, old.err, old.pid)
+        new = link_fixture.publish(current().stat, newer, old.err)
         self.assertIsNot(new, old)
         return newer
 

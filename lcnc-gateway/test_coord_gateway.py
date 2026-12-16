@@ -779,7 +779,7 @@ class TestR518(_Base):
         orig = self.ctl.conn.stat.poll
 
         def poll():
-            if inspect.currentframe().f_back.f_code.co_name == "_own_done":
+            if any(f.function == "_own_done" for f in inspect.stack(0)):
                 raise RuntimeError("completion poll failed")
             return orig()
         self.ctl.conn.stat.poll = poll

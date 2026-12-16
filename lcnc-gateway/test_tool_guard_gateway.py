@@ -417,10 +417,12 @@ class TestStandstillAtTheSend(_Guard):
         for what, make in self.WRITES.items():
             with self.subTest(what):
                 self.fresh()
+                gateway.get_machine_limits()      # its cache filled: the polls below are the write's
                 stat, polls = self.conn.stat, []
-                # the import asks the admission once, an edit twice (a delete
-                # and a renumber read the spindle's tool before)
-                n = {"import": 1, "save": 2, "add": 2}.get(what, 3)
+                # the write's first read (the INI its owner names) polls its own
+                # status, then the import asks the admission once, an edit twice
+                # (a delete and a renumber read the spindle's tool before)
+                n = {"import": 2, "save": 3, "add": 3}.get(what, 4)
 
                 def poll():
                     polls.append(1)

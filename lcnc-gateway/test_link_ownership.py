@@ -11,11 +11,14 @@ STAT / CMD at each step: the probe saw the admission poll the NEW status, the
 write go to the OLD channel and the claim book the NEW channel's serial —
 these tests are expected failures until then."""
 import asyncio
+import contextlib
 import os
 import subprocess
 import sys
+import threading
 import types
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import fake_linuxcnc
@@ -24,7 +27,9 @@ fake_linuxcnc.install()
 
 import gateway  # noqa: E402
 import linuxcnc  # noqa: E402
-from link_fixture import FakeConnection, connect_fake, current, disconnect, swap_connection  # noqa: E402
+import link_fixture  # noqa: E402
+from link_fixture import (FakeConnection, connect_fake, current, disconnect, raw_status, restore_after,  # noqa: E402
+                          swap_connection)
 
 
 class _Chan:
@@ -71,7 +76,7 @@ class LinkOwnership(unittest.TestCase):
         connect_fake(self, stat=self.old.stat, cmd=self.old.cmd)
 
     def _admit(self):
-        current().stat.poll()   # the admission reads the controller in the write's thread
+        gateway.link().stat.poll()   # the admission reads the controller in the write's thread
         return None
 
     def _write(self, claim, wait=1.0):
@@ -238,6 +243,168 @@ class TheLinkContracts(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()), (503, {"ok": False, "error": "LinuxCNC not connected"}))
 
 
+class _CountedStat:
+    """A status channel that counts its polls and can refuse them."""
+
+    def __init__(self, **fields):
+        self.polls, self.fails = 0, False
+        self.__dict__.update(fields)
+
+    def poll(self):
+        self.polls += 1
+        if self.fails:
+            raise linuxcnc.error("no status")
+
+
+class TheWritersOwnStatus(unittest.TestCase):
+    """Codex R695 MT-I145: the thread that writes reads a status channel no
+    other thread polls; what it reads is what a poll of THIS write gave."""
+
+    def setUp(self):
+        self.stat = _CountedStat(interp_state=linuxcnc.INTERP_IDLE, task_mode=linuxcnc.MODE_MANUAL)
+        self.conn = connect_fake(self, stat=self.stat)
+
+    def write(self, fn):
+        """`fn(stat)` as a write's thread runs it."""
+        return asyncio.run(gateway._in_write_status(gateway.link(), lambda: fn(gateway.link().stat)))
+
+    def test_a_connect_publishes_two_proven_channels(self):
+        restore_after(self)
+        made = []
+
+        class Stat(_CountedStat):
+            def __init__(self):
+                super().__init__()
+                self.fails = len(made) in refusing
+                made.append(self)
+        for refusing in ((), (1,)):
+            made.clear()
+            with self.subTest(refusing=refusing), mock.patch.object(gateway.linuxcnc, "stat", Stat), \
+                    mock.patch.object(gateway, "_nml_connectable", lambda: True):
+                self.assertEqual(gateway.try_connect_lcnc(), not refusing)
+                self.assertEqual([s.polls for s in made], [1, 1])
+                if refusing:
+                    self.assertIsNone(gateway._link, "half a connection is none")
+                else:
+                    self.assertEqual([gateway._link.status, gateway._link.write_status], made)
+
+    def test_the_first_read_polls_once_and_what_changes_later_waits_for_a_poll(self):
+        def fn(st):
+            first = st.interp_state, st.task_mode
+            self.stat.interp_state = linuxcnc.INTERP_READING
+            held = st.interp_state
+            st.poll()
+            return first, held, st.interp_state
+        self.assertEqual(self.write(fn), ((linuxcnc.INTERP_IDLE, linuxcnc.MODE_MANUAL), linuxcnc.INTERP_IDLE,
+                                          linuxcnc.INTERP_READING))
+        self.assertEqual(self.stat.polls, 2)
+
+    def test_after_a_failed_poll_nothing_is_known_never_an_earlier_writes_value(self):
+        self.assertEqual(self.write(lambda st: st.interp_state), linuxcnc.INTERP_IDLE)
+        self.stat.fails = True
+
+        def fn(st):
+            with self.assertRaises(linuxcnc.error):
+                st.poll()
+            return getattr(st, "interp_state", None), gateway.safe_get("interp_state", "unread")
+        for name, read in {"asked": fn,
+                           "by itself": lambda st: (getattr(st, "interp_state", None),
+                                                    gateway.safe_get("interp_state", "unread"))}.items():
+            polls = self.stat.polls
+            with self.subTest(name):
+                self.assertEqual(self.write(read), (None, "unread"))
+                self.assertEqual(self.stat.polls, polls + 1, "unread stays unread: not asked for every field")
+
+        def again(st):
+            with self.assertRaises(linuxcnc.error):
+                st.poll()
+            self.stat.fails = False
+            st.poll()
+            return st.interp_state
+        self.assertEqual(self.write(again), linuxcnc.INTERP_IDLE)
+
+    def test_the_thread_is_everyones_again_after_every_end(self):
+        """The poller runs in the same pool: a mark left behind would publish
+        the writer's status."""
+        conn = gateway.link()
+
+        def seen():
+            return conn.stat is conn.status, conn.write_status_lock.locked()
+
+        def refused():
+            raise gateway._WriteRefused("no")
+
+        async def go():
+            loop = asyncio.get_running_loop()
+            with ThreadPoolExecutor(1) as one:
+                loop.set_default_executor(one)
+                for end in (lambda: conn.stat.interp_state, refused, lambda: 1 / 0):
+                    with contextlib.suppress(gateway._WriteRefused, ZeroDivisionError):
+                        await gateway._in_write_status(conn, end)
+                    self.assertEqual(await asyncio.to_thread(seen), (True, False))
+                held = threading.Event()
+                job = asyncio.ensure_future(gateway._in_write_status(conn, held.wait, 5.0, on_cancel=held.set))
+                while not conn.write_status_lock.locked():
+                    await asyncio.sleep(0.001)
+                job.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await job
+                self.assertTrue(held.is_set(), "a cancel waits for the thread's end")
+                self.assertEqual(await asyncio.to_thread(seen), (True, False))
+        asyncio.run(go())
+
+    def test_the_loop_reads_the_shared_one_also_in_a_callback_the_writer_sends(self):
+        conn, seen = gateway.link(), []
+
+        async def go():
+            loop = asyncio.get_running_loop()
+
+            def fn():
+                seen.append(conn.stat is conn.status)
+                loop.call_soon_threadsafe(lambda: seen.append(conn.stat is conn.status))
+            await gateway._in_write_status(conn, fn)
+            await asyncio.sleep(0)
+        asyncio.run(go())
+        self.assertEqual(seen, [False, True])
+
+    def test_another_links_status_stays_the_shared_one(self):
+        other = link_fixture.link_over(_CountedStat(), self.conn.cmd, self.conn.err, 1)
+        self.assertTrue(self.write(lambda _st: other.stat is other.status))
+
+    def test_a_second_writer_reads_nothing_and_a_stop_still_goes_out(self):
+        """A defect by itself (one `_cmd_lock`): said, never shared, never
+        waited for."""
+        conn = gateway.link()
+
+        async def both():
+            stop = gateway._stop_write.set(True)
+            try:
+                await gateway._cmd_blocking(conn, gateway.op(linuxcnc.command.abort), wait=None)
+            finally:
+                gateway._stop_write.reset(stop)
+            with self.assertRaises(gateway._WriteRefused) as e:
+                await gateway._cmd_blocking(conn, gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=None,
+                                            admit=gateway._interp_idle_refusal)
+            return str(e.exception)
+        gateway._shared_status = None
+        with conn.write_status_lock, mock.patch.object(gateway._trace, "emit") as said:
+            why = asyncio.run(both())
+        self.assertTrue(why)
+        self.assertEqual(self.conn.cmd.serial, 1, "the abort alone")
+        self.assertEqual([c.kwargs["level"] for c in said.call_args_list if c.args[0] == "lcnc.write_status_in_use"],
+                         ["error", "error"])
+
+    def test_without_a_connection_the_work_runs_and_reads_none(self):
+        self.assertIs(asyncio.run(gateway._in_write_status(None, lambda: gateway._writing.__dict__.get("mine"))), None)
+
+    def test_the_fixture_notes_a_shared_read_in_a_write(self):
+        self.write(lambda _st: gateway.link().status.interp_state)
+        self.assertEqual(link_fixture.SHARED_READS, ["interp_state"])
+        link_fixture.SHARED_READS.clear()
+        self.assertEqual(gateway.link().stat.interp_state, linuxcnc.INTERP_IDLE)
+        self.assertEqual(link_fixture.SHARED_READS, [])
+
+
 class OneLinkPerCommand(unittest.TestCase):
     """A command runs on ONE Link (Fable's review of R359): handle_command
     pins the published Link; a reconnect while the command runs makes its
@@ -259,13 +426,13 @@ class OneLinkPerCommand(unittest.TestCase):
                 asyncio.run(gateway.handle_command({"cmd": "x"}, True))
         self.assertEqual(str(cm.exception), gateway.LINK_CHANGED)
         self.assertIsNone(seen["stat"])
-        self.assertIs(gateway.link().stat, new.stat)   # outside the command: the new Link
+        self.assertIs(current().stat, new.stat)   # outside the command: the new Link
 
     def test_without_a_reconnect_the_command_reads_its_own_link(self):
         conn = connect_fake(self)
 
         async def impl(msg, armed, conn_key=None):
-            return {"ok": gateway.link().stat is conn.stat and gateway._stat_now() is conn.stat}
+            return {"ok": raw_status(gateway.link().stat) is conn.stat and raw_status(gateway._stat_now()) is conn.stat}
         with mock.patch.object(gateway, "_handle_command_impl", impl):
             self.assertEqual(asyncio.run(gateway.handle_command({"cmd": "x"}, True)), {"ok": True})
 
@@ -283,7 +450,7 @@ class OneLinkPerCommand(unittest.TestCase):
                 asyncio.run(gateway.handle_command({"cmd": "x"}, True))
         self.assertEqual(str(cm.exception), gateway.LINK_CHANGED)
         self.assertIsNone(seen["stat"])
-        self.assertIs(gateway.link().stat, new.stat)   # outside the command: the new Link
+        self.assertIs(current().stat, new.stat)   # outside the command: the new Link
 
     def test_without_a_connection_throughout_it_is_not_connected(self):
         disconnect(self)
@@ -422,9 +589,8 @@ class ClaimsOfAnEarlierLink(unittest.TestCase):
         published = {}
 
         def publish_b():
-            published["b"] = gateway._publish_link(quiet_b, linuxcnc.command(), linuxcnc.error_channel(), None)
-        a = gateway._publish_link(self._HookStat("echo_serial_number", publish_b, **busy_a),
-                                  linuxcnc.command(), linuxcnc.error_channel(), None)
+            published["b"] = link_fixture.publish(quiet_b)
+        a = link_fixture.publish(self._HookStat("echo_serial_number", publish_b, **busy_a))
         gateway._release_start_claims(100.000, a)        # A's poll; B published while it is read
         self.assertIsNone(self.claim.err_since, "A's poll started a window for B")
         b = published["b"]
@@ -435,9 +601,8 @@ class ClaimsOfAnEarlierLink(unittest.TestCase):
 
     def test_a_link_revoked_after_its_last_field_releases_nothing(self):
         self.claim.sent_t, self.claim.serial = 99.0, 5
-        a = gateway._publish_link(self._HookStat("exec_state", lambda: gateway._revoke_link("test"),
-                                                 **dict(self.QUIET, echo_serial_number=5)),
-                                  linuxcnc.command(), linuxcnc.error_channel(), None)
+        a = link_fixture.publish(self._HookStat("exec_state", lambda: gateway._revoke_link("test"),
+                                                 **dict(self.QUIET, echo_serial_number=5)))
         gateway._release_start_claims(100.000, a)
         self.assertEqual(gateway._source_claims, [self.claim], "a revoked Link's echo released an earlier claim")
 
@@ -472,8 +637,7 @@ class OneConnectAtATime(unittest.TestCase):
             def __init__(self):
                 assert gateway._connect_lock.locked(), "a connect runs under _connect_lock"
                 # someone else publishes while this attempt runs
-                published["link"] = gateway._publish_link(real_stat(), linuxcnc.command(),
-                                                         linuxcnc.error_channel(), None)
+                published["link"] = link_fixture.publish(real_stat())
 
             def poll(self):
                 raise linuxcnc.error("no status channel")
@@ -1002,7 +1166,7 @@ class TheViewerInitCacheIsTheLinks(unittest.TestCase):
 
         def cfg_then_reconnect():
             out = real_cfg()
-            gateway._publish_link(linuxcnc.stat(), linuxcnc.command(), linuxcnc.error_channel(), None)
+            link_fixture.publish(linuxcnc.stat())
             return out
         with mock.patch.object(gateway, "get_machine_cfg", cfg_then_reconnect):
             mine = gateway.build_viewer_init("/assets/")
@@ -1013,7 +1177,7 @@ class TheViewerInitCacheIsTheLinks(unittest.TestCase):
         connect_fake(self)
         gateway.build_viewer_init("/assets/")
         self.assertEqual(len(gateway._viewer_init_cache), 1)
-        gateway._publish_link(linuxcnc.stat(), linuxcnc.command(), linuxcnc.error_channel(), None)
+        link_fixture.publish(linuxcnc.stat())
         self.assertEqual(gateway._viewer_init_cache, {}, "a Link change left the old Link's entries")
 
 
@@ -1274,7 +1438,7 @@ class TheReadBackOnAChangedLinkAtItsWrite(unittest.TestCase):
         real = asyncio.to_thread
 
         async def replaced_at_the_write(fn, /, *args, **kwargs):
-            if getattr(fn, "__name__", "") == "_run":
+            if fn.__qualname__.startswith("_in_write_status."):
                 swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", events)))
             return await real(fn, *args, **kwargs)
         traced = []
@@ -1303,7 +1467,7 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
     def reconnect(self, stat):
         """A reconnect through the real publish (it clears the caches in the
         same step) — restored with the test's connection."""
-        return gateway._publish_link(stat, linuxcnc.command(), linuxcnc.error_channel(), None)
+        return link_fixture.publish(stat)
 
     def test_an_old_poll_never_publishes_its_bounds_for_the_new_link(self):
         old_stat, new_stat = _ModeStat(linuxcnc.MODE_MANUAL), _ModeStat(linuxcnc.MODE_MANUAL)
@@ -1335,7 +1499,7 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
 
         class _Ini:
             def __init__(self, path):
-                if path == "/old.ini" and gateway._link is not None and gateway._link.stat is conn.stat:
+                if path == "/old.ini" and gateway._link is not None and current().stat is conn.stat:
                     test.reconnect(new_stat)               # replaced while the old INI is read
 
             def find(self, section, key):
@@ -1365,7 +1529,7 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
         class _Ini:
             def __init__(self, path):
                 self.values = on if path == "/old.ini" else {}
-                if path == "/old.ini" and gateway._link is not None and gateway._link.stat is conn.stat:
+                if path == "/old.ini" and gateway._link is not None and current().stat is conn.stat:
                     test.reconnect(new_stat)               # replaced while the old INI is read
 
             def find(self, section, key):

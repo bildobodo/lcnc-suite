@@ -15,6 +15,7 @@ never taken from the published status, and holds at every mode switch and
 every axis' start; a value that was not read is unknown, never inside."""
 import asyncio
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import fake_linuxcnc
@@ -704,3 +705,58 @@ class TestTheMoveOffsKinematicsAtItsWrites(_Switchable):
                         r = self.at_the_write(self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1}),
                                               changed, snapshot=self.published(task_mode=mode))
                         self.refused_untouched(r, gateway.JOG_MODE_CHANGED)
+
+
+class TestOnePollDecidesAJog(_Switchable):
+    """Codex R695 MT-I145: the status poller polled between the world's check
+    and the joints' — the write took the world of one poll (A) and the joints
+    of the next (B), and started a jog each of them refuses. X's joint stands
+    outside its window in A, Y's axis outside its own in B; in both the other
+    one is inside."""
+    A, B = (-0.10001, -0.09999), (-0.09999, -0.10001)      # X at the joint, Y in the world
+
+    def frame(self, shown):
+        x, y = shown
+        self.world(-0.09998, y, -1.0)
+        self.feedback(x, y, -1.0)
+
+    def started(self, first, then=None):
+        """A teleop start of Z whose write polls `first`; the poller polls
+        `then` before that write reads the joints."""
+        st, seen, shown = current().stat, [], []
+        real = gateway._joints_beyond_now
+
+        def poll():
+            if shown:
+                self.frame(shown[0])
+
+        def poller_between(read):
+            if shown and then is not None and not seen:      # once: the status build asks it too
+                shown[0] = then
+                seen.append(then[0])
+                with ThreadPoolExecutor(1) as pool:
+                    pool.submit(gateway._poll_and_serialize).result(timeout=5)
+                self.assertEqual(st.joint_actual_position[0], then[0], "the poller polled")
+            return real(read)
+        self.fresh()
+        msg = self.receive({"cmd": "jog_cont", "axis": 2, "vel": 5.0, "lease": 1})
+        with mock.patch.object(st, "poll", poll), mock.patch.object(gateway, "_joints_beyond_now", poller_between):
+            r = self.at_the_write(msg, lambda: shown.append(first), snapshot=self.published())
+        self.assertEqual(seen, [] if then is None else [then[0]], "the poller's read came in between")
+        return r
+
+    def test_neither_poll_nor_a_mix_of_both_starts_it(self):
+        for kins in (1.0, None):
+            for first, then in ((self.A, None), (self.B, None), (self.A, self.B), (self.B, self.A)):
+                with self.subTest(kins=kins, first=first, then=then):
+                    self.kins_raw = 1.0
+                    self.at(1.0, 1.0, -1.0)
+                    self.kins_raw = kins
+                    r = self.started(first, then)
+                    self.assertFalse(r["ok"], r)
+                    self.assertEqual(self.calls(), [])
+
+    def test_inside_in_both_it_starts(self):
+        inside = (-0.09999, -0.09999)
+        self.assertTrue(self.started(inside, inside)["ok"])
+        self.assertEqual(self.starts(), [(JC, 0, 2, 5.0)])

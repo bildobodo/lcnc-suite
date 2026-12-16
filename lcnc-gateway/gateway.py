@@ -26,7 +26,7 @@ from dataclasses import field as dataclass_field
 from dataclasses import replace as _dc_replace
 from types import SimpleNamespace
 from typing import (AbstractSet, Any, AsyncIterator, Awaitable, Callable, Concatenate, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, Optional,
-                    ParamSpec, Sequence, Set, Tuple, Union, cast)
+                    ParamSpec, Sequence, Set, Tuple, TypeVar, Union, cast)
 from fastapi.staticfiles import StaticFiles
 import re
 from urllib.parse import urlsplit
@@ -593,8 +593,8 @@ async def require_token(request: Request):
 
 # ---- The connection to LinuxCNC: ONE Link (package 2b, plan vor-maschine
 # R352/R353 VM352-02) ----
-# A Link is a channel set prepared and checked AS A WHOLE (stat, command,
-# error channel, the instance it reached) and published in ONE step; a
+# A Link is a channel set prepared and checked AS A WHOLE (two status
+# channels, command, error channel, the instance it reached) and published in ONE step; a
 # failed connect publishes nothing. "Connected" means: a Link is published.
 # A write belongs to the Link it was prepared on — _cmd_blocking admits,
 # writes, books the serial and waits on THAT Link, and refuses a write whose
@@ -618,14 +618,104 @@ class NotConnected(Exception):
 @dataclass(frozen=True, eq=False)
 class Link:
     """One published connection: its channels and the instance it reached
-    (None when it could not be identified). Identity is the Link object."""
-    stat: linuxcnc.stat
+    (None when it could not be identified). Identity is the Link object.
+
+    TWO status channels (Codex R695 MT-I145): `status` is shared — the
+    poller's thread and the event loop poll it, and a poll replaces every
+    field at once; `write_status` belongs to the thread that writes to the
+    machine (_write_status), whose last admission reads many fields one by
+    one: from the shared one it could take the world position of one poll and
+    the joints of the next, and admit what each poll refuses. Each
+    `linuxcnc.stat()` has its own channel and its own copy of the status
+    (emcmodule.cc Stat_init / poll). `stat` is the right one of the two for
+    the thread that asks — read it there, never hand it to another thread."""
+    status: linuxcnc.stat
+    write_status: linuxcnc.stat
     cmd: linuxcnc.command
     #: the MESSAGE SOURCE (F-FLOOD): production's err_client.ReaderSource —
     #: never an NML error channel; the gateway reads none (Q-F1, no fallback)
     err: Any
     pid: Optional[int]
     seq: int
+    #: held by the one thread `write_status` belongs to now
+    write_status_lock: threading.Lock = dataclass_field(default_factory=threading.Lock)
+
+    @property
+    def stat(self) -> linuxcnc.stat:
+        mine = getattr(_writing, "mine", None)
+        return mine[1] if mine is not None and mine[0] is self else self.status
+
+
+class _WriteStatus:
+    """`write_status` for ONE write: a field is what a poll of THIS write
+    gave. The first read polls when nothing did yet; after a poll that failed
+    — or when another thread holds the channel — every field is unread
+    (AttributeError, what `getattr(…, None)` and safe_get take as unknown),
+    never an earlier write's value."""
+    __slots__ = ("_channel", "_seen")
+
+    def __init__(self, channel: Optional[linuxcnc.stat]) -> None:
+        self._channel = channel
+        self._seen: Optional[bool] = None    # None: not polled yet
+
+    def poll(self) -> None:
+        self._seen = False
+        if self._channel is None:
+            raise linuxcnc.error("status channel in use by another write")
+        self._channel.poll()
+        self._seen = True
+
+    def __getattr__(self, name: str) -> Any:
+        if self._seen is None:
+            try:
+                self.poll()
+            except Exception as e:  # noqa: BLE001 - unread is the answer, the reader decides
+                _trace.emit_exc("lcnc.write_status_unread", e, field=name)
+        if not self._seen:
+            raise AttributeError(name)
+        return getattr(self._channel, name)
+
+
+#: `.mine` = (Link, _WriteStatus) in a thread inside _write_status. The
+#: THREAD's, not a context variable: a callback handed to the event loop
+#: copies the context, and the loop must never read the writer's channel.
+_writing = threading.local()
+
+
+@contextlib.contextmanager
+def _write_status(conn: Optional[Link]) -> Iterator[None]:
+    """In a thread that writes to the machine or its tool table, or proves
+    what a write did, under `_cmd_lock`: `conn.stat` is that thread's own
+    channel until the end. The lock holds one such thread at a time; a second
+    one is a defect — traced, and its status stays unread (its admission
+    refuses, a stop still goes out), never shared and never waited for."""
+    if conn is None:     # no connection: nothing to read, the admission says so
+        yield
+        return
+    free = conn.write_status_lock.acquire(blocking=False)
+    if not free:
+        _trace.emit("lcnc.write_status_in_use", level="error", seq=conn.seq)
+    before = getattr(_writing, "mine", None)
+    _writing.mine = (conn, _WriteStatus(conn.write_status if free else None))
+    try:
+        yield
+    finally:
+        _writing.mine = before
+        if free:
+            conn.write_status_lock.release()
+
+
+_T = TypeVar("_T")
+
+
+async def _in_write_status(conn: Optional[Link], fn: Callable[..., _T], *args: Any,
+                           on_cancel: Optional[Callable[[], None]] = None) -> _T:
+    """`fn(*args)` in a thread with the writer's status channel, to its END
+    (_thread_to_end: the caller's `_cmd_lock` is never released under it)."""
+    def run() -> _T:
+        with _write_status(conn):
+            return fn(*args)
+    return await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(run)), on_cancel=on_cancel)
 
 
 _link: Optional[Link] = None
@@ -721,7 +811,7 @@ def _link_is_current(candidate: Link) -> bool:
         return _link is candidate
 
 
-def _publish_link(stat: linuxcnc.stat, cmd: linuxcnc.command, err: Any,
+def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, cmd: linuxcnc.command, err: Any,
                   pid: Optional[int]) -> Optional[Link]:
     """Publish a prepared, checked channel set as THE connection — one step.
     None, nothing published, once the bound instance ENDED: the end and the
@@ -732,7 +822,7 @@ def _publish_link(stat: linuxcnc.stat, cmd: linuxcnc.command, err: Any,
     with _link_lock:
         if not _instance_ended:
             _link_seq += 1
-            new = Link(stat=stat, cmd=cmd, err=err, pid=pid, seq=_link_seq)
+            new = Link(status=status, write_status=write_status, cmd=cmd, err=err, pid=pid, seq=_link_seq)
             _link = new
             _clear_session_caches()
     if new is None:
@@ -3322,9 +3412,11 @@ def _try_connect_lcnc() -> bool:
         return False
     try:
         stat = linuxcnc.stat()
+        write_status = linuxcnc.stat()   # the write thread's own (Link, Codex R695 MT-I145)
         cmd = linuxcnc.command()
         err = _message_source    # never error_channel(): err_reader.py is its only reader (F-FLOOD)
         stat.poll()  # verify it actually works
+        write_status.poll()
         pid = _get_lcnc_pid()
         inst = _session_bind.instance_for_pid(pid)
         if _bound_instance is None:
@@ -3349,7 +3441,7 @@ def _try_connect_lcnc() -> bool:
                         old=list(_bound_instance), new=list(inst) if inst else None)
             print(f"[SAFETY] re-binding to a new LinuxCNC instance {inst} (WEBUI_ALLOW_REBIND)", flush=True)
             _bound_instance = inst
-        if _publish_link(stat, cmd, err, pid) is None:
+        if _publish_link(stat, write_status, cmd, err, pid) is None:
             return False   # the bound instance ended meanwhile: nothing published
         _lcnc_pid = pid
         _ever_connected = True
@@ -4658,7 +4750,7 @@ async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
             return write_tool_table(tbl_path, tbl_tools)
 
     async def section() -> _ToolWriteJob:
-        data = await asyncio.to_thread(_replace)
+        data = await _in_write_status(owner.link, _replace)
         return await _finish_tool_write(data, library, owner)
     # table, reload and metadata are ONE input action (Codex R446 MT-I25):
     # it holds the idle parse from before the file's change to the section's
@@ -6437,8 +6529,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     # preemption, then the disconnect: Codex R220 BG-34; it released the
     # lock before the write and its booking were done). _thread_to_end
     # retrieves the inner result so nothing is reported as never-retrieved.
-    inner = asyncio.ensure_future(asyncio.to_thread(_run))
-    return await _thread_to_end(inner, on_cancel=cancel.set)
+    return await _in_write_status(conn, _run, on_cancel=cancel.set)
 
 
 _MODE_NAMES = {1: "MANUAL", 2: "AUTO", 3: "MDI"}
@@ -7108,12 +7199,14 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
     else:
         return False, COORD_TXT_UNKNOWN
     cfg = _coord_config(conn)
-    why_not = await asyncio.to_thread(_coord_standing, conn)
+
+    def _standing_at() -> Tuple[Optional[str], Tuple[float, ...], Tuple[int, ...], Any]:
+        # one poll says all four: standing, where, the axes, the fixture
+        return (_coord_standing(conn), tuple(getattr(conn.stat, "position", None) or ()), _coord_axes(conn.stat),
+                getattr(conn.stat, "g5x_index", None))
+    why_not, p0, axes, act = await _in_write_status(conn, _standing_at)
     if why_not:
         return False, why_not
-    p0 = tuple(getattr(conn.stat, "position", None) or ())
-    axes = _coord_axes(conn.stat)
-    act = getattr(conn.stat, "g5x_index", None)
     want = set(int(n) for n in rows) | ({act} if isinstance(act, int) and 1 <= act <= 9 else set())
     nonce = os.urandom(8).hex()
     job = (_cb.python_read_job if full else _cb.debug_read_job)(axes, want, nonce)
@@ -7157,7 +7250,7 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
                 conn.stat.poll()
                 return (getattr(conn.stat, "echo_serial_number", None) == serial
                         and getattr(conn.stat, "state", None) == getattr(linuxcnc, "RCS_DONE", 1))
-            if not await asyncio.to_thread(_own_done):
+            if not await _in_write_status(conn, _own_done):
                 outcome_reason = "changed"      # a higher echo: a foreign write after it
                 break
             last_serial = serial
@@ -7222,7 +7315,7 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
             _trace.emit("coord.read_not_drained", level="warn", why=d)
             reason = COORD_TXT_DRAIN
     if reason is None:
-        side, why2 = await asyncio.to_thread(_recheck)
+        side, why2 = await _in_write_status(conn, _recheck)
         if side is None:
             reason = why2
             if why2 not in (COORD_TXT_CHANGED,):
@@ -8957,6 +9050,15 @@ async def _jog_stop_for_client() -> None:
             _trace.emit_exc("jog.stop_for_client_failed", e, axis=ax)
 
 
+def _lease_axes(lease_key: Tuple[str, int]) -> Tuple[List[int], List[int]]:
+    """The axes a lease OWNS (the booking carries it), and those of them whose
+    failed stop was already said for exactly that booking (_stop_failure_said):
+    what is in the first and not in the second is still owed."""
+    owned = sorted(ax for ax, row in _active_jogs.items()
+                   if (_jog_row_owner(row) or (None, 0))[0] == lease_key)
+    return owned, [ax for ax in owned if _jog_stop_failed.get(ax) == _jog_row_owner(_active_jogs.get(ax))]
+
+
 async def _stop_owned_axes(lease_key: Tuple[str, int],
                            axes: Optional[List[int]] = None) -> Dict[str, List[int]]:
     """Stop the axes a lease still OWNS (P1b, Codex R425 MT425-01): every
@@ -8973,15 +9075,12 @@ async def _stop_owned_axes(lease_key: Tuple[str, int],
     whose stop under this lease already failed and was reported (the reply,
     the expiry notice) are not tried again by the lease — `reported`; the
     booking stays, an operator stop still reaches them."""
-    owned = sorted(ax for ax, row in _active_jogs.items()
-                   if (_jog_row_owner(row) or (None, 0))[0] == lease_key)
+    owned, said = _lease_axes(lease_key)
     named = owned if axes is None else sorted(set(axes))
-    def said(ax: int) -> bool:
-        return _jog_stop_failed.get(ax) == _jog_row_owner(_active_jogs.get(ax))
     out: Dict[str, List[int]] = {"stopped": [], "failed": [], "not_owned": [], "reported": []}
     out["not_owned"] = [ax for ax in named if ax not in owned]
-    out["reported"] = [ax for ax in named if ax in owned and said(ax)]
-    todo = [ax for ax in named if ax in owned and not said(ax)]
+    out["reported"] = [ax for ax in named if ax in said]
+    todo = [ax for ax in named if ax in owned and ax not in said]
     if out["not_owned"]:
         _trace.emit("jog.lease_stop_not_owned", level="info", lease=lease_key[1], axes=out["not_owned"],
                     owners={ax: (_jog_row_owner(_active_jogs.get(ax)) or (None, None))[0] is not None
@@ -9128,28 +9227,34 @@ async def _expire_jog_lease(lease: "_jog_lease_mod.Lease") -> None:
     still booked under this lease (after `_cmd_lock`, behind a write in
     progress), trace it and tell the owning connection — the page ends that
     gesture only (its id). A failed stop keeps the booking and says so; no
-    automatic retry (it would hide the failure). Skipped while the gateway
-    shuts down (the HAL chain owns the motion then)."""
+    automatic retry (it would hide the failure). A controller that cannot
+    even be asked (_auto_running's poll) ends the debt the same way, here and
+    for the last time: what is still owed is said to have failed, once, and
+    marked, so the gesture's own late end neither tries nor says it again
+    (Codex R695 MT-I146); an operator's stop still reaches the booking.
+    Skipped while the gateway shuts down (the HAL chain owns the motion
+    then)."""
     key = lease.key
     late_ms = round((time.monotonic() - lease.deadline) * 1000)
     if _shutting_down:
         _jog_leases.forget(key)
         return
-    result: Dict[str, List[int]] = {"stopped": [], "failed": [], "not_owned": []}
-    try:
-        async with _get_cmd_lock():
-            if _jog_leases.get(key) is not lease:
-                # settled while this expiry waited for the lock (its own end
-                # ran its stop, or reported its failure): nothing is owed
-                # any more — no second attempt (Codex R428 MT-I08 rest)
-                _trace.emit("jog.lease_expiry_settled", level="info", lease=key[1])
-                return
+    async with _get_cmd_lock():
+        if _jog_leases.get(key) is not lease:
+            # settled while this expiry waited for the lock (its own end
+            # ran its stop, or reported its failure): nothing is owed
+            # any more — no second attempt (Codex R428 MT-I08 rest)
+            _trace.emit("jog.lease_expiry_settled", level="info", lease=key[1])
+            return
+        try:
             with _pinned_link():
                 result = await _stop_owned_axes(key)
-    except Exception as e:  # noqa: BLE001 - the expiry must report, never vanish
-        _trace.emit_exc("jog.lease_expire_failed", e, lease=key[1])
-        result["failed"] = sorted(ax for ax, row in _active_jogs.items()
-                                  if (_jog_row_owner(row) or (None, 0))[0] == key)
+        except Exception as e:  # noqa: BLE001 - the expiry must report, never vanish
+            owned, said = _lease_axes(key)
+            owed = [ax for ax in owned if ax not in said]
+            _trace.emit_exc("jog.lease_stop_not_tried", e, level="error", lease=key[1], axes=owed)
+            _stop_failure_said(key, owed)
+            result = {"stopped": [], "failed": owed}
     _trace.emit("jog.lease_expired", level="warn" if (result["stopped"] or result["failed"]) else "info",
                 lease=key[1], stopped=result["stopped"], failed=result["failed"],
                 late_ms=late_ms, renewals=lease.renewals, ended_by=lease.ended_by,
@@ -9662,8 +9767,8 @@ async def _persist_tool_edit(tbl_path: str, tools: list, conn_key, update_librar
 
     async def section():
         global _tool_meta_version
-        data, library = await asyncio.to_thread(_write_tool_table_admitted, tbl_path, tools, conn_key, check, owner,
-                                                update_library)
+        data, library = await _in_write_status(owner.link, _write_tool_table_admitted, tbl_path, tools, conn_key,
+                                               check, owner, update_library)
         written.append(await _finish_tool_write(data, library, owner))
         if meta_dirty:
             _tool_meta_version += 1
@@ -15445,7 +15550,9 @@ def _controller_read(armed: bool) -> _ControllerRead:
     a plane changed since must not meet a write built on the old one (Codex
     R647 MT647-01/-02, reproduced at c6ecb81d).
 
-    From ONE STAT poll: E-Stop and power (the stricter of this poll and the
+    From ONE STAT poll — in a write's thread of its own channel
+    (Link.write_status), which no other thread polls between two fields
+    (Codex R695 MT-I145): E-Stop and power (the stricter of this poll and the
     snapshot, which carries the HAL safety chain), homed, the interpreter,
     the task mode, the motion, homing, the active fixture, the canonical
     position (tilt, the rotary angles), G92, and G54's rotary offsets when
@@ -15584,7 +15691,7 @@ async def _admitted_hal_write(payload: Dict[str, Any], admit: Callable[[], Optio
     _note_write()   # a HAL write: the quiet send's hold (Q-F16-1 v3.1 A)
 
     async def send() -> Any:
-        delivered = await asyncio.to_thread(_admitted_hal_call, conn, payload, admit, sign)
+        delivered = await _in_write_status(conn, _admitted_hal_call, conn, payload, admit, sign)
         if book is not None:
             book(delivered)
         return delivered

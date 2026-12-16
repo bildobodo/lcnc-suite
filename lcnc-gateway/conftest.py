@@ -55,10 +55,17 @@ def _no_host_nml_and_the_connection_as_found():
         gw._message_source = link_fixture.source()
         # a consumer failure a test caused never reaches another test's settle (MT-I67)
         gw._err_unsecured.clear()
+        link_fixture.SHARED_READS.clear()
     yield
     if gw is not None:
         gw._nml_connectable = saved_probe
     gw = sys.modules.get("gateway")
+    if gw is not None and "link_fixture" in sys.modules:
+        import link_fixture
+        read, link_fixture.SHARED_READS[:] = sorted(set(link_fixture.SHARED_READS)), []
+        shared = f"a thread that writes read the shared status: {', '.join(read)}" if read else None
+    else:
+        shared = None
     if gw is not None and gw._link is not before:
         leaked = gw._link
         with gw._link_lock:
@@ -68,3 +75,6 @@ def _no_host_nml_and_the_connection_as_found():
         gw._message_source = source_before
     if gw is not None:
         gw._err_unsecured.clear()
+    # what decides a write is one poll of the write's own channel (Codex R695
+    # MT-I145): the shared one may change between two fields
+    assert shared is None, shared

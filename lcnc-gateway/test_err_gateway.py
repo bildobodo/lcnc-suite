@@ -59,7 +59,7 @@ class TestWriteAdmission(unittest.TestCase):
         conn = connect_fake(self)
         lk = gateway._link
         with gateway._link_lock:
-            gateway._link = gateway.Link(stat=lk.stat, cmd=lk.cmd, err=src, pid=None, seq=lk.seq)
+            gateway._link = link_fixture.link_over(conn.stat, lk.cmd, src, lk.seq)
         return conn
 
     def test_refused_at_the_entry_nothing_written(self):
