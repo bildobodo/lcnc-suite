@@ -16,6 +16,7 @@ import contextvars
 import threading
 import time
 import unittest
+from concurrent import futures
 from types import SimpleNamespace
 from unittest import mock
 
@@ -31,6 +32,18 @@ from test_feature_switches import TOOLSETTER, _Store  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
 import test_start_ask_gateway as ask  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
+
+
+def ws_endpoint_task():
+    """The live ws_endpoint's task (under TestClient it is not the task's
+    outermost coroutine)."""
+    for task in asyncio.all_tasks():
+        coro = task.get_coro()
+        while coro is not None:
+            if getattr(coro, "__name__", "") == "ws_endpoint":
+                return task
+            coro = getattr(coro, "cr_await", None)
+    raise AssertionError("no live ws_endpoint")
 
 
 class _Base(unittest.TestCase):
@@ -636,8 +649,9 @@ class TestDisconnectSign(unittest.TestCase):
             ctx.run(gateway._cmd_abort_sign.set, sign)
             task = gateway.register_bg_task(asyncio.create_task(
                 gateway._admitted_hal_write({"x": 1}, held), context=ctx))
-            gateway._clients[99] = SimpleNamespace(cmd_abort_sign=sign)
-            gateway._clients[98] = SimpleNamespace(cmd_abort_sign=None)   # idle
+            busy, idle = (gateway.ClientState(ip="t", ws=None) for _ in range(2))
+            busy.cmd_abort_sign, busy.cmd_inflight_msg = sign, {"cmd": "mdi", "text": "x"}
+            gateway._clients.update({99: busy, 98: idle})
             self.assertTrue(await asyncio.to_thread(entered.wait, 5))
             tasks = gateway._cancel_bg_tasks()
             release.set()
@@ -647,6 +661,136 @@ class TestDisconnectSign(unittest.TestCase):
             out = asyncio.run(go())
         self.assertEqual(sent, [])
         self.assertIsInstance(out[0], (asyncio.CancelledError, gateway._WriteRefused))
+
+
+class TestServerSideEnd(unittest.TestCase):
+    """The GATEWAY ends a connection (Codex R688 MT-I142): the end is decided
+    before the goodbye and the close are awaited. From that step on the
+    message in admission stays unsent and nothing queued begins — a stop and
+    a disarm still run."""
+
+    def _end(self, code, trigger, *, armed=True, queue=()):
+        """`trigger(client, ws)` makes the gateway close with `code`; the held
+        thread is released only inside that close. Returns (what reached HAL,
+        the commands begun, the traces)."""
+        entered, release, ended, waited = (threading.Event() for _ in range(4))
+        sent, begun, at = [], [], []
+        call, close = gateway._admitted_hal_call, gateway.WebSocket.close
+
+        def held():
+            entered.set()
+            return None if release.wait(8) else "timed out"
+
+        def call_to_end(*a, **kw):
+            try:
+                return call(*a, **kw)
+            finally:
+                ended.set()
+
+        async def handler(msg, armed_now, conn_key=None):
+            begun.append(msg.get("text") or msg["cmd"])
+            if msg["cmd"] == "mdi":
+                await gateway._admitted_hal_write({"n": msg["text"]}, held if msg["text"] == "first" else lambda: None)
+            return {"ok": True}
+
+        async def at_close(ws, code=1000, reason=None):
+            if not at:
+                at.append(code)
+                release.set()
+                await asyncio.to_thread(ended.wait, 2)
+                await asyncio.sleep(0.05)      # the worker goes on while the close waits
+                waited.set()
+            await close(ws, code=code, reason=reason)
+
+        def call_later(client):
+            # every queued frame read, then the end
+            async def go():
+                (c,), end = gateway._clients.values(), time.monotonic() + 3
+                while c.cmd_queue.qsize() < len(queue) and time.monotonic() < end:
+                    await asyncio.sleep(0.005)
+                self.assertEqual(c.cmd_queue.qsize(), len(queue))
+                await trigger(c)
+            client.portal.call(go)
+        with ws_worker._Harness() as h, mock.patch.object(gateway.WebSocket, "close", at_close), \
+                mock.patch.object(gateway, "_admitted_hal_call", call_to_end), \
+                mock.patch.object(gateway, "_hal_write", lambda req: (sent.append(req["n"]), True)[1]):
+            gateway.handle_command = handler
+            with ws_worker.TestClient(gateway.app) as client:
+                try:
+                    with client.websocket_connect("/ws") as ws:
+                        if armed:
+                            ws_worker._arm(ws)
+                        ws.send_json({"cmd": "mdi", "text": "first"})
+                        self.assertTrue(entered.wait(4))
+                        for m in queue:
+                            ws.send_json(m)
+                        call_later(client)
+                        self.assertTrue(waited.wait(5), "the gateway never closed")
+                except (asyncio.CancelledError, futures.CancelledError):
+                    pass   # the cancelled endpoint is the test session's own task
+                self.assertTrue(h.wait_tag("ws.disconnect", 5.0))
+            self.assertEqual(at, [code])
+            self.assertTrue(ended.is_set())
+            return sent, begun, h
+
+    async def _cancel_endpoint(self, _client):
+        ws_endpoint_task().cancel()
+
+    async def _end_connection(self, c):
+        (cid, _c), = gateway._clients.items()
+        await gateway._end_ws_connection(c.ws, c, cid, ws_endpoint_task(), "status send delivered nothing")
+
+    async def _stall(self, c):
+        gateway._HB_STALL_SEC = 0.05   # the harness restores it
+
+    QUEUE = ({"cmd": "mdi", "text": "second"}, {"cmd": "jog_stop", "axis": 0}, {"cmd": "arm", "armed": True},
+             {"cmd": "mdi", "text": "third"})
+
+    def _check(self, code, trigger, **kw):
+        sent, begun, h = self._end(code, trigger, queue=self.QUEUE, **kw)
+        self.assertEqual(sent, [])
+        self.assertEqual(begun, ["first", "jog_stop"])
+        self.assertEqual([c for f in h.tags("ws.command_dropped_on_disconnect") for c in f["cmds"]],
+                         ["mdi", "arm", "mdi"], "each dropped command is named once")
+        self.assertEqual(len(h.tags("ws.arm_dropped_on_disconnect")), 1)
+
+    def test_a_server_shutdowns_cancel_of_the_endpoint(self):
+        self._check(1001, self._cancel_endpoint)
+
+    def test_a_terminal_send_outcome(self):
+        self._check(1011, self._end_connection)
+
+    def test_a_silent_disarmed_client(self):
+        self._check(1000, self._stall, armed=False)
+
+    def test_a_queued_disarm_still_runs(self):
+        disarmed = []
+        real = gateway._execute_client_command
+
+        async def execute(client_id, client, ws, msg):
+            await real(client_id, client, ws, msg)
+            if msg["cmd"] == "arm" and client.ending is not None:   # not the test's own arm
+                disarmed.append((msg["armed"], client.armed, client.ending))
+        with mock.patch.object(gateway, "_execute_client_command", execute):
+            sent, begun, _h = self._end(1011, self._end_connection, queue=({"cmd": "arm", "armed": False},))
+        self.assertEqual((sent, begun), ([], ["first"]))
+        self.assertEqual(disarmed, [(False, False, "status send delivered nothing")])
+
+    def test_the_lifespans_end_ends_every_connection_first(self):
+        # before the goodbye broadcast is awaited
+        seen = []
+        saved = dict(gateway._clients)
+        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(saved)))
+
+        async def send(ws, obj):
+            seen.append((obj["type"], c.ending, c.cmd_abort_sign.is_set()))
+        ws = SimpleNamespace(close=mock.AsyncMock())
+        c = gateway.ClientState(ip="t", ws=ws)
+        c.cmd_abort_sign, c.cmd_inflight_msg = threading.Event(), {"cmd": "mdi", "text": "x"}
+        with ws_worker._Harness(), mock.patch.object(gateway, "ws_send_json", send):
+            with ws_worker.TestClient(gateway.app) as client:
+                client.portal.call(gateway._clients.__setitem__, 77, c)
+        self.assertEqual(seen, [("server_shutdown", "shutdown", True)])
 
 
 # ---------------------------------------------------------------------------

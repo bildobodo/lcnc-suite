@@ -9601,6 +9601,38 @@ class _ConnectionEnded(BaseException):
     take it for a retryable error."""
 
 
+def _connection_ends(client: "ClientState", why: str) -> bool:
+    """The connection's end is DECIDED — whoever decides it calls this in that
+    step, before it awaits anything (a goodbye, a close): a terminal send
+    outcome, an evicted silent client, the server's shutdown, the endpoint's
+    cleanup (Codex R687 MT-I139, R688 MT-I142). From here on the command in
+    flight begins no write it has not begun (its abort sign) and the worker
+    begins nothing more of the queue — a stop and a disarm still run
+    (_finished_at_disconnect). The first reason stands. True: this call
+    decided it."""
+    first = client.ending is None
+    if first:
+        client.ending = why
+    if not _finished_at_disconnect(client.cmd_inflight_msg):
+        _sign_abort(client)
+    return first
+
+
+def _drop_at_end(client_id: int, items: Sequence[Tuple[Dict[str, Any], Optional[_Action]]]) -> List[Optional[str]]:
+    """Queued commands an ended connection never runs: only their actions'
+    hold ends; each is named once in the trace. Returns the commands."""
+    for msg, act in items:
+        _release_action(act, "dropped")
+        if msg.get("cmd") == "arm":
+            _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id,
+                        queued=True, disarm=_is_disarm(msg))
+    cmds = [msg.get("cmd") for msg, _ in items]
+    if cmds:
+        _trace.emit("ws.command_dropped_on_disconnect", level="warn",
+                    client_id=client_id, count=len(cmds), cmds=cmds)
+    return cmds
+
+
 async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["asyncio.Task"], why: str) -> None:
     """END this connection for good (Codex R516 rest A, plan checks v3 §1.2):
     a terminal send outcome — zero bytes after a send timeout (whose own close
@@ -9611,8 +9643,7 @@ async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["
     cleanup runs: the client leaves `_clients`, its leases and worker end).
     Idempotent: a second end, a close already sent, a reader already in its
     cleanup do nothing more."""
-    if client.ending is None:
-        client.ending = why
+    if _connection_ends(client, why):
         _trace.emit("ws.connection_ended", level="warn", client_id=client_id, why=why)
     try:
         await asyncio.wait_for(ws.close(code=1011), timeout=_END_CLOSE_S)
@@ -15737,10 +15768,11 @@ def register_bg_task(t: asyncio.Task) -> asyncio.Task:
 
 def _cancel_bg_tasks() -> List["asyncio.Task"]:
     """The shutdown's cancel of every registered task — the commands in
-    flight among them, each asked to begin no write first (_sign_abort).
+    flight among them, each asked to begin no write first (a connection the
+    teardown's start did not see yet).
     Returns the tasks, for the caller's bounded gather."""
     for c in list(_clients.values()):
-        _sign_abort(c)
+        _connection_ends(c, "shutdown")
     tasks = list(_bg_tasks)
     for t in tasks:
         t.cancel()
@@ -15842,8 +15874,11 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
         return f"+{(time.monotonic() - _T0) * 1000:.0f}ms"
     print(f"[SHUTDOWN] {_elapsed()} lifespan teardown begin", flush=True)
 
-    # 1. Notify all clients before tearing the connection.
+    # 1. Notify all clients before tearing the connection — each one's end is
+    # decided here, before the goodbye is awaited (Codex R688 MT-I142).
     snapshot = list(_clients.values())
+    for _ended in snapshot:
+        _connection_ends(_ended, "shutdown")
     if snapshot:
         try:
             await asyncio.wait_for(
@@ -17887,9 +17922,10 @@ def _retrieve_task_exc(t: asyncio.Task) -> None:
 def _sign_abort(client: Any) -> None:
     """Ask the client's in-flight command to write nothing it has not begun
     (_cmd_abort_sign). EVERY path that cancels such a command calls this
-    FIRST, in the same step as its cancel: the preemption, the disconnect,
-    the shutdown — a cancel reaches the command only at the loop's next
-    steps, its write thread runs on meanwhile (Codex R685, R687 MT-I139)."""
+    FIRST, in the same step: the preemption here, every end of a connection
+    through _connection_ends — a cancel reaches the command only at the
+    loop's next steps, its write thread runs on meanwhile (Codex R685, R687
+    MT-I139)."""
     sign = getattr(client, "cmd_abort_sign", None)
     if sign is not None:
         sign.set()
@@ -19269,6 +19305,7 @@ async def ws_endpoint(ws: WebSocket):
                             else:
                                 # Non-armed client stalled — evict to keep _clients accurate
                                 # Closing WS triggers finally block → removes from _clients → updates HAL pins
+                                _connection_ends(client, "heartbeat timeout")   # before the close is awaited
                                 try:
                                     await ws.close(code=1000, reason="Heartbeat timeout")
                                 except Exception as _e:
@@ -19324,6 +19361,11 @@ async def ws_endpoint(ws: WebSocket):
             while True:
                 _set_phase(f"ws.worker.idle client#{client_id}")
                 _wmsg, _enq, _wact = await cmd_queue.get()
+                if client.ending is not None and not _finished_at_disconnect(_wmsg):
+                    # the end is decided, its close still awaited: nothing
+                    # queued begins any more (Codex R688 MT-I142)
+                    _drop_at_end(client_id, [(_wmsg, _wact)])
+                    continue
                 _wcmd = _wmsg.get("cmd")
                 _wecho = _req_echo(_wmsg)
                 client.cmd_inflight = _wcmd
@@ -19830,6 +19872,7 @@ async def ws_endpoint(ws: WebSocket):
             # shutdown banner). Each await is hard-bounded so a stuck peer can't
             # stretch the graceful-shutdown window, and the CancelledError is
             # re-raised — the task must still report cancelled to uvicorn.
+            _connection_ends(client, "shutdown")   # before the goodbye is awaited
             _set_phase(f"ws_endpoint.cancelled client#{client_id}")
             _disc_reason = "CancelledError"
             try:
@@ -19849,10 +19892,8 @@ async def ws_endpoint(ws: WebSocket):
     finally:
         client.reader_live = False   # (before any await: an end in progress cancels no cleanup)
         # The command in flight is cancelled below, by its worker's next step:
-        # its write is asked to stay unwritten NOW. A stop and a disarm run to
-        # their end (_finished_at_disconnect).
-        if not _finished_at_disconnect(client.cmd_inflight_msg):
-            _sign_abort(client)
+        # its write is asked to stay unwritten NOW.
+        _connection_ends(client, "disconnect")
         _finally_t0 = time.monotonic()
         _set_phase(f"ws_endpoint.finally.entry client#{client_id}")
         # Capture heartbeat freshness BEFORE removing the client (review #1): the
@@ -19890,23 +19931,12 @@ async def ws_endpoint(ws: WebSocket):
         _inflight_task = client.cmd_inflight_task
         _inflight_msg = client.cmd_inflight_msg
         cmd_task.cancel()
-        _dropped = []
-        _orphans: List[Tuple[Dict[str, Any], Any]] = []
-        for _dm, _, _da in _drain_queue(cmd_queue):
-            if _kept_at_disconnect(_dm):
-                _orphans.append((_dm, _da))
-                continue
-            _release_action(_da, "dropped")   # never run: only its hold ends
-            _dropped.append(_dm.get("cmd"))
-            if _dm.get("cmd") == "arm":
-                _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id,
-                            queued=True, disarm=_is_disarm(_dm))
+        _queued = [(_dm, _da) for _dm, _, _da in _drain_queue(cmd_queue)]
+        _orphans = [it for it in _queued if _kept_at_disconnect(it[0])]
+        _dropped = _drop_at_end(client_id, [it for it in _queued if not _kept_at_disconnect(it[0])])
         if _inflight_msg is not None and _inflight_msg.get("cmd") == "arm" and not _is_disarm(_inflight_msg):
             _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id,
                         queued=False, disarm=False)
-        if _dropped:
-            _trace.emit("ws.command_dropped_on_disconnect", level="warn",
-                        client_id=client_id, count=len(_dropped), cmds=_dropped)
         _detached = (_inflight_task if _inflight_task is not None and not _inflight_task.done()
                      and _finished_at_disconnect(_inflight_msg) else None)
         if _detached is not None or _orphans:
