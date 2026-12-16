@@ -488,8 +488,14 @@ class TestConfirmToolChange(_Base):
                                      cmd_abort_sign=sign)
             gateway._clients.clear()
             gateway._clients[99] = client
-            while not entered.is_set():
+            # bounded: a write that never asks in its thread ends red, not hung
+            end = time.monotonic() + 5
+            while not entered.is_set() and not task.done() and time.monotonic() < end:
                 await asyncio.sleep(0.005)
+            if not entered.is_set():
+                release.set()
+                await asyncio.gather(task, return_exceptions=True)
+                return "never held in " + hold_in
             gateway._preempt_inflight("abort", 1)
             release.set()   # the held work goes on at once (Codex R685 note)
             try:
