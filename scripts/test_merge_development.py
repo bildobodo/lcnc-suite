@@ -53,9 +53,11 @@ class Repo:
         return {"headSha": self.head, "status": "completed", "conclusion": "success",
                 "createdAt": "2026-12-16T18:00:00Z", "url": URL, **change}
 
-    def ci(self, rows, code=0):
+    def ci(self, rows, code=0, meanwhile=()):
+        """GitHub's answer; `meanwhile`: a git command run while it is asked."""
         gh = self.tmp / "bin" / "gh"
-        gh.write_text("#!/usr/bin/env python3\nimport json, sys\n"
+        gh.write_text("#!/usr/bin/env python3\nimport json, subprocess, sys\n"
+                      f"{list(meanwhile)!r} and subprocess.run(['git', *{list(meanwhile)!r}], check=True, capture_output=True)\n"
                       f"open({str(self.tmp / 'gh.args')!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
                       f"print({(rows if isinstance(rows, str) else json.dumps(rows))!r}); sys.exit({code})\n")
         gh.chmod(0o755)
@@ -124,6 +126,17 @@ def test_the_newest_run_decides_in_any_order(repo):
     assert repo.merge().returncode == 0
 
 
+@pytest.mark.parametrize("other", [{"conclusion": "failure"}, {"status": "in_progress", "conclusion": ""}])
+def test_of_two_newest_runs_none_may_be_red_or_running(repo, other):
+    """Codex R701 MT-I152: one second, two runs — the list's order decided."""
+    rows = [repo.run_row(), repo.run_row(**other)]
+    for order in (rows, rows[::-1]):
+        repo.ci(order)
+        refused(repo, "ci: the CI run ")
+    repo.ci([repo.run_row(), repo.run_row()])
+    assert repo.merge().returncode == 0
+
+
 @pytest.mark.parametrize("answer,code", [("no network", 1), ("no json", 0), ('{"a": 1}', 0)])
 def test_github_unread_is_no_proof(repo, answer, code):
     repo.ci(answer, code)
@@ -137,6 +150,21 @@ def test_development_moved_meanwhile(repo):
     r = repo.merge("--push")
     assert (r.returncode, repo.development()) == (1, other)
     assert "ff: " in r.stdout and "gate: the gate record's base" in r.stdout
+
+
+@pytest.mark.parametrize("moved", ["on", "away"])
+def test_the_push_goes_onto_the_checked_tip_only(repo, moved):
+    """Codex R701 MT-I151: development moved after the fetch, to a commit the
+    candidate contains — a plain push took it, with a gate from another base."""
+    middle, repo.head = repo.head, repo.commit("next")
+    repo.gate()
+    ref = "refs/heads/development"
+    repo.ci([repo.run_row()], meanwhile=("push", "-q", "origin", f"{middle}:{ref}") if moved == "on"
+            else ("--git-dir", str(repo.origin), "update-ref", "-d", ref))
+    r = repo.merge("--push")
+    assert r.returncode == 1 and "NOT MERGED — push: " in r.stdout, r.stdout + r.stderr
+    left = repo.git("for-each-ref", "--format=%(objectname)", ref, cwd=repo.origin)
+    assert left == (middle if moved == "on" else "")
 
 
 def test_only_a_commits_full_name(repo):

@@ -164,7 +164,9 @@ main and stand as `pending` in the record.
 <full commit> --gate <the merge gate's record>` says what holds, `--push` does
 the fast-forward — only with the gate's PASS for exactly this commit on
 exactly the tip of origin/development AND a green GitHub run for exactly this
-commit, the newest one deciding. GitHub runs on a push to `harden/**`: push
+commit, the newest one deciding (of several of one second, all). The push
+carries that tip as its lease: development moved on or deleted meanwhile, it
+is refused. GitHub runs on a push to `harden/**`: push
 the candidate there while the review runs (about 2 h). The gate on the VM does
 not stand in for it: the runner has no LinuxCNC, other packages and fewer
 cores, and 31 pushes in a row were red there unread (2026-11-26 to 12-16). The
