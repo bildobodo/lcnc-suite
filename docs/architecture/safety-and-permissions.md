@@ -837,14 +837,19 @@ joint jog before homing in E.
   payload fault WIDENS — a faulted change becomes its lease's end, a faulted
   end ends every lease of the connection.
 - *Endings in the gateway*: `jog_lease_end` (marked ended at receipt — a start
-  of it still queued is refused at its write); abort / E-Stop end the
-  sending client's leases at receipt (a change it queued keeps its stop half,
+  of it still queued is refused at its write); abort / E-Stop end EVERY
+  connection's leases at receipt (a change queued keeps its stop half,
   starts nothing); a disarm (explicit, hb-stall, link loss) ends them; the
   connection's end ends them in the step that DECIDES it
   (`_connection_ends`, before its close is awaited; Codex R689 MT-I143): a
   change queued, in flight or read during the close writes its stop half
   only, no renewal keeps a jog alive through it, and the reader begins no
-  new lease (`client.ending`). ENDED IS NOT SETTLED (Codex R427 MT-I08): an end stops
+  new lease (`client.ending`). The lease is the LAST term of every write of a
+  leased start (`_write_lease`, read by `_cmd_blocking` in the write's thread
+  after the whole admission and before anything is reserved; Codex R690): the
+  switch to MANUAL, the teleop switch, each jog, the move-off — an end
+  decided while that admission reads writes nothing more. A stop stands under
+  no lease. ENDED IS NOT SETTLED (Codex R427 MT-I08): an end stops
   new starts at once, but the lease stays listed WITH its timer (`ended_by`
   names the path) until the stop of the path that ended it ran — the end
   handler's own stop, an abort / E-Stop written, a client jog stop that left

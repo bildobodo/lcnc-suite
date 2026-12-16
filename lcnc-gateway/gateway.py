@@ -2938,6 +2938,14 @@ _stop_write: contextvars.ContextVar[bool] = contextvars.ContextVar("stop_write",
 #: CancelledError). None outside a client command.
 _cmd_abort_sign: contextvars.ContextVar[Optional[threading.Event]] = contextvars.ContextVar(
     "cmd_abort_sign", default=None)
+#: the jog lease every write of the running START stands under (Codex R690
+#: MT-I143): set by _start_jogs for the whole start — the switch to MANUAL,
+#: the teleop switch, each jog, the move-off — and read by _cmd_blocking as
+#: the write's LAST term, after every read of its admission. An end decided
+#: while an admission reads is seen there. None for a start without a lease
+#: and for every stop (_send_jog_stop).
+_write_lease: contextvars.ContextVar[Optional[Tuple[str, int]]] = contextvars.ContextVar(
+    "write_lease", default=None)
 #: the message source's own notices for the message center (a loss, a dead
 #: reader) — the next status cycle forwards them, never as a consumer's input
 _err_notices: "collections.deque[Tuple[int, str]]" = collections.deque(maxlen=50)
@@ -6256,6 +6264,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         if _sl_latch_holds():
             _trace.emit("fence.write_held", level="info", op=command.name)
             raise _WriteRefused(_sl.FENCE_PENDING)
+    lease_key = _write_lease.get()
     cancel = threading.Event()
     args = command.args
     in_class = input_write_class(command.name, args, _TASK_MODES)
@@ -6355,6 +6364,13 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                     _refused_before()
                     _trace.emit("errsrc.write_refused", level="warn", op=command.name, at="start", reason=why_err)
                     raise _WriteRefused(why_err)
+            if lease_key is not None:
+                # LAST, after every read above: a jog start's lease still
+                # lives (R690 MT-I143) — before `began` reserves anything
+                why_lease = _lease_write_refusal(lease_key)
+                if why_lease:
+                    _refused_before()
+                    raise _WriteRefused(why_lease)
             # the BEGIN: the last check passed, the effect is next (P2b-3)
             if obs is not None:
                 _calc_gen.began(command.name)
@@ -7742,6 +7758,7 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None) -> None:
             return JOG_STOP_LINK_CHANGED
         return None
     stop_tok = _stop_write.set(True)     # a jog stop, whoever asks (disarm, lease, the stop commands)
+    lease_tok = _write_lease.set(None)   # a stop needs no live lease — also inside a leased start
     # the move-off record waits on this stop's own serial (SL, plan v4 §1.3)
     sl_began, sl_written, sl_raised = _sl_record_stop_hooks(axis, "stop", lk)
     try:
@@ -7752,6 +7769,7 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None) -> None:
         sl_raised()
         raise
     finally:
+        _write_lease.reset(lease_tok)
         _stop_write.reset(stop_tok)
     _active_jogs.pop(axis, None)
     _jog_stop_failed.pop(axis, None)
@@ -8385,10 +8403,6 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         why = admit()
         if why:
             return why
-        if held:
-            why = _lease_write_refusal(lease_key)   # type: ignore[arg-type]
-            if why:
-                return why
         if safe_get("motion_mode", None) != linuxcnc.TRAJ_MODE_FREE:
             return JOG_MODE_CHANGED
         p_now, cur, _ang = _sl_pair_now(axis)
@@ -8445,6 +8459,17 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
 
 async def _start_jogs(cmd: str, armed: bool, entries,
                       lease_key: Optional[Tuple[str, int]] = None) -> Dict[str, Any]:
+    """A jog start (_start_jogs_admitted), every write of it bound to
+    `lease_key`: the lease is the LAST term before each one (_write_lease)."""
+    tok = _write_lease.set(lease_key)
+    try:
+        return await _start_jogs_admitted(cmd, armed, entries, lease_key)
+    finally:
+        _write_lease.reset(tok)
+
+
+async def _start_jogs_admitted(cmd: str, armed: bool, entries,
+                               lease_key: Optional[Tuple[str, int]]) -> Dict[str, Any]:
     """jog_cont / jog_incr and their multi forms: `entries` (wire axis, vel,
     distance — None for a continuous jog). Caller holds `_cmd_lock` and has
     checked arm and a running AUTO / MDI.
@@ -8465,8 +8490,9 @@ async def _start_jogs(cmd: str, armed: bool, entries,
 
     `lease_key` (P1b): a continuous jog under a lease — checked first at
     every write it admits (the switch to MANUAL, each jog: _lease_write_
-    refusal) and booked with it. A leased write refused because the lease
-    died stops at once what this command already wrote under it."""
+    refusal) and last before each one (_write_lease), and booked with it. A
+    leased write refused because the lease died stops at once what this
+    command already wrote under it."""
     if lease_key is not None:
         why = _lease_write_refusal(lease_key)
         if why:

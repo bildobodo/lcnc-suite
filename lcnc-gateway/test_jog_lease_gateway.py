@@ -18,6 +18,7 @@ Lease receipt in the handler level is the reader's own function
 expiry itself); a deadline is put in the past on the lease object — the
 state the timer would find."""
 import asyncio
+import contextvars
 import json
 import threading
 import time
@@ -116,6 +117,46 @@ class _Lease(_Writer):
         gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **over})
         gateway._cmd_lock = None
         return _run(gateway.handle_command(msg, armed, ck or self.ck))
+
+    def ends_in_the_read(self, write, name, msg):
+        """`msg` handled while the loop decides the connection's end INSIDE
+        gateway.`name` on the thread of ONE write — `write`: the command's
+        name and its first arguments; a read of its admission: the lease
+        lived when that admission began. Returns the reply and the calls
+        written when the end was decided."""
+        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gateway._cmd_lock = None
+        real, blocking, at = getattr(gateway, name), gateway._cmd_blocking, []
+        this = contextvars.ContextVar("this write", default=False)
+
+        async def marked(conn, command, *a, **kw):
+            tok = this.set((command.name, *command.args)[:len(write)] == write)
+            try:
+                return await blocking(conn, command, *a, **kw)
+            finally:
+                this.reset(tok)
+
+        async def run():
+            loop, main, decided = asyncio.get_running_loop(), threading.get_ident(), threading.Event()
+
+            def end():
+                gateway._connection_ends(self.writer, "terminal")
+                at.extend(self.cmd.calls)
+                decided.set()
+
+            def read(*a, **kw):
+                if this.get() and threading.get_ident() != main and not decided.is_set():
+                    loop.call_soon_threadsafe(end)
+                    self.assertTrue(decided.wait(2))
+                return real(*a, **kw)
+            with mock.patch.object(gateway, name, read), mock.patch.object(gateway, "_cmd_blocking", marked):
+                reply = await gateway.handle_command(msg, True, self.ck)
+            self.assertTrue(decided.is_set(), f"{name} was not read in {write}")
+            return reply
+        return _run(run()), [(n, a) for n, a, _k in at]
+
+    def calls(self):
+        return [(n, a) for n, a, _k in self.cmd.calls]
 
     def second_connection(self):
         other = gateway.ClientState(ip="e", ws=None, armed=True)
@@ -535,6 +576,24 @@ class TestTheChange(_Lease):
         self.assertTrue(r.get("expired"), r)
         self.assertEqual((self.starts(), self.stops()), ([(JC, 1, 0, 5.0)], [(JS, 1, 0)]))
 
+    def test_an_end_decided_in_the_starts_last_read_starts_nothing(self):
+        """Codex R690 MT-I143: the lease is the write's LAST term — it lived
+        when this admission began and ended while it read."""
+        self.jog(1, axis=0)
+        msg = self.receive({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": [{"axis": 1, "vel": 5.0}]})
+        r, at = self.ends_in_the_read(("jog", JC, 1, 1), "_homed_now", msg)
+        self.assertTrue(r.get("expired"), r)
+        self.assertEqual([a for n, a in at if n == "jog"], [(JC, 1, 0, 5.0), (JS, 1, 0)], "Y not begun at the end")
+        self.assertEqual(self.calls(), at, "nothing after it")
+        self.assertEqual(gateway._active_jogs, {})
+
+    def test_an_end_decided_in_the_mode_switchs_last_read_switches_nothing(self):
+        current().stat.task_mode = gateway.linuxcnc.MODE_MDI
+        msg = self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1})
+        r, at = self.ends_in_the_read(("mode", gateway.linuxcnc.MODE_MANUAL), "_interp_idle_refusal", msg)
+        self.assertTrue(r.get("expired"), r)
+        self.assertEqual((at, self.calls()), ([], []), "neither the switch to MANUAL nor the jog")
+
     def test_an_ended_gesture_cannot_reopen_as_a_change(self):
         """The pad's Stop ends every lease (jog_lease_end): a later change of
         the same id starts nothing."""
@@ -925,9 +984,11 @@ class TestADecidedEndStartsNoJog(_Ws):
 
     def _end(self, code, *, moving=True, queued=(), during=(), until):
         """Returns the writes as the close returned: `until(commands done)`
-        held it open (bounded)."""
+        held it open (bounded) and MUST have come true before it returned —
+        the lease's own deadline stops a jog within that bound, too, so the
+        writes alone do not say that the commands ran (Codex R690 MT-I144)."""
         entered, at_close, closed = (threading.Event() for _ in range(3))
-        done, at, codes = [], [], []
+        done, at, codes, met = [], [], [], []
         real, close = self.real_handle, gateway.WebSocket.close
 
         async def handle(msg, armed, conn_key=None):
@@ -950,6 +1011,7 @@ class TestADecidedEndStartsNoJog(_Ws):
                         await asyncio.sleep(0.005)
                     await asyncio.sleep(0.03)      # a start would follow at once
                 finally:
+                    met.append((bool(until(done)), list(done)))
                     at.extend(self.writes())
                     closed.set()
             await close(ws, code=code, reason=reason)
@@ -992,6 +1054,7 @@ class TestADecidedEndStartsNoJog(_Ws):
             except (asyncio.CancelledError, futures.CancelledError):
                 pass   # the cancelled endpoint is the test session's own task
         self.assertTrue(closed.is_set())
+        self.assertEqual([ok for ok, _done in met], [True], (code, met, at))
         self.assertEqual(codes, [code])
         self.assertEqual(self.writes(), at, "nothing more was owed at the cleanup")
         return at

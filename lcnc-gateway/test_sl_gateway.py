@@ -653,6 +653,44 @@ class TheTeleopReturn(_SL):
         self.assertEqual(self.switches(), [(1,)])
 
 
+class TheLeaseIsTheLastTerm(_SL):
+    """Codex R690 MT-I143: a connection's end decided while a write of a
+    leased start reads its admission writes nothing more — the jog, the
+    return to teleop, the switch to joint mode and the move-off alike; the
+    move-off reserves nothing."""
+
+    def nothing_more(self, write, name):
+        for msg in ({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1},
+                    {"cmd": "jog_change", "lease": 2, "stop": [], "axes": [{"axis": 0, "vel": 5.0}]}):
+            with self.subTest(cmd=msg["cmd"]):
+                self.cmd.calls.clear()
+                self.writer.ending = None
+                r, at = self.ends_in_the_read(write, name, self.receive(msg))
+                self.assertFalse(r["ok"], r)
+                self.assertEqual((at, self.calls()), ([], []))
+                self.assertIsNone(gateway._move_off, "nothing reserved")
+                self.assertEqual(gateway._active_jogs, {})
+
+    def test_the_return_to_teleop(self):
+        self.at(1.0, 0.0, -1.0)
+        self.motion = "free"
+        self.controller()
+        self.warm()
+        self.nothing_more(("teleop_enable", 1), "_teleop_return_refusal")
+
+    def test_the_move_offs_switch_to_joint_mode(self):
+        self.at(-0.5, 0.0, -1.0)
+        self.warm()
+        self.nothing_more(("teleop_enable", 0), "_homed_now")
+
+    def test_the_move_off(self):
+        self.at(-0.5, 0.0, -1.0)
+        self.motion = "free"
+        self.controller()
+        self.warm()
+        self.nothing_more(("jog", JI, 1, 0), "_sl_witness")
+
+
 class TheStepMoveOff(_SL):
     def setUp(self):
         super().setUp()
