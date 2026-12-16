@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import os
 import re
+import shutil
 import tempfile
 import unittest
 from typing import Any, Dict, List, Optional, Tuple
@@ -51,6 +52,7 @@ def path(testcase: unittest.TestCase, p: str, cap: str = cb.CAP_UNTRIED) -> Dict
     saved = (gateway._coord_inst, gateway._coord_ledger, dict(gateway._coord_own), gateway._coord_last,
              dict(gateway._coord_obs))
     d = tempfile.mkdtemp(prefix="coordfx-")
+    testcase.addCleanup(shutil.rmtree, d, ignore_errors=True)   # 51,000 of them had filled a tmpfs
     ini = os.path.join(d, "m.ini")
     body = b"[PYTHON]\nTOPLEVEL = t.py\n" if p == cb.PATH_PYTHON else b"[DISPLAY]\n"
     with open(ini, "wb") as f:

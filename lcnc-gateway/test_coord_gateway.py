@@ -913,11 +913,13 @@ class TestR518NamedRows(_Base):
     def _detector_file(self, kind, value=7.0):
         """The DETECTOR path: the table only from a FRESH, COMPLETE file
         (`fresh_partial`: a NEW inode without 5221 — R520's detector case)."""
+        import shutil
         import tempfile
         from pathlib import Path
         self.inst["start_path"] = cb.PATH_DETECTOR
         coord_fixture.interim(self)          # interim keeps the DETECTOR touch-off path; set_wcs has no basis gate
         d = tempfile.mkdtemp(prefix="wcsrb-")
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
         p = Path(d) / "sim.var"
         rows = "".join(f"{5221 + i} {3.0 if i == 0 else 0.0}\n" for i in range(10))
         if kind in ("unchanged", "fresh"):
