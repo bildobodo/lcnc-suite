@@ -5666,9 +5666,10 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
     decision by this poll. "continue" (a step in a pause): the run's record
     stays exactly as it is, None included, and no record is returned (a
     later refusal must not mark a running run unsent). "start" (a step from
-    idle): this poll must show the interpreter idle WITHOUT a pause, else the
-    start is refused before AUTO (_WriteRefused, nothing written). None: the
-    callers without a branch (a program start) — the rule above."""
+    idle): this poll must show the interpreter idle WITHOUT a pause, else —
+    a failed poll too — the start is refused before AUTO (_WriteRefused,
+    nothing written). None: the callers without a branch (a program start)
+    — the rule above."""
     global _run_basis, _run_seq
     if intent == "continue":
         return None
@@ -5676,6 +5677,8 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
         link().stat.poll()
     except Exception as e:  # noqa: BLE001 - no poll: unknown whether this starts a run
         _trace.emit_exc("run_basis.poll_failed", e)
+        if intent == "start":   # the branch is not proven here (Codex R687 MT-I140)
+            raise _WriteRefused(_STATUS_NOT_READ) from e
         return _unverified_run_basis("controller status not read", None if step else start_line)
     if intent == "start":
         t = _status_runtime_mod.interp_terms(safe_get("interp_state", None), safe_get("paused", None))
@@ -11627,11 +11630,13 @@ async def _cal_store(record: Dict[str, Any], admit, origin: _CalOrigin) -> Dict[
 
 
 async def _cal_write_machine(record: Dict[str, Any], conn_key: Optional[str], job: str,
-                             origin: _CalOrigin) -> Dict[str, Any]:
+                             origin: _CalOrigin, *, gate: str) -> Dict[str, Any]:
     """The second step of Apply and Reset: #3032 into the machine — only
-    when it is ready and idle, admitted at the write again (arm NOW, the
-    switch, the origin, its record unchanged, the program unit — and what the
-    event loop changes once more after the reads, the writer last). The
+    when its class `gate` is open (Apply `ready`; Reset `probe`, as its
+    command — the compensation known off, Codex R687 MT-I138), admitted at
+    the write again (arm NOW, the switch, the origin, its record unchanged,
+    the program unit — and what the event loop changes once more after the
+    reads, the writer last). The
     machine's outcome is the booking's (probe_book.machine_outcome):
     `write_pending` from here to the end, whatever ends it. The record is
     stored: a machine step that raises is an OUTCOME with its reason, never
@@ -11641,7 +11646,7 @@ async def _cal_write_machine(record: Dict[str, Any], conn_key: Optional[str], jo
 
     def admit() -> Optional[str]:
         return (_writer_refusal(conn_key) or _feature_refusal("probing") or _cal_origin_refusal(origin)
-                or _controller_gate_refusal("ready", True) or _probe_unit_refusal()
+                or _controller_gate_refusal(gate, True) or _probe_unit_refusal()
                 or (None if _cal_rev_of(_settings_store.calibration(origin.ini)) == rev
                     else "The active offset changed meanwhile")
                 or _feature_refusal("probing") or _cal_origin_refusal(origin) or _writer_refusal(conn_key))
@@ -11706,7 +11711,7 @@ async def _cal_apply(msg: Dict[str, Any], conn_key: Optional[str]) -> Dict[str, 
         if out.get("cancelled"):
             _probe_book.refused({OFFSET_KEY: value}, "cancelled")
             raise asyncio.CancelledError()
-        machine = await _cal_write_machine(stored, conn_key, "cal_apply", origin)
+        machine = await _cal_write_machine(stored, conn_key, "cal_apply", origin, gate="ready")
         return {"ok": True, "run": run, "machine": machine}
 
 
@@ -11746,7 +11751,7 @@ async def _cal_reset(conn_key: Optional[str]) -> Dict[str, Any]:
         if out.get("cancelled"):
             _probe_book.refused({OFFSET_KEY: 0.0}, "cancelled")
             raise asyncio.CancelledError()
-        machine = await _cal_write_machine(stored, conn_key, "cal_reset", origin)
+        machine = await _cal_write_machine(stored, conn_key, "cal_reset", origin, gate=COMMAND_GATES["cal_reset"])
         return {"ok": True, "machine": machine}
 
 
@@ -12262,10 +12267,14 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         def zero_admit() -> Optional[str]:
             # the same plan on a read taken in the write thread: the switch
             # and the call write only what this read would plan
-            now, why_now = zero_plan(_controller_read(armed))
-            if why_now:
-                return why_now
-            return None if now == lines else _ZERO_BASIS_CHANGED
+            read = _controller_read(armed)
+            now, why_now = zero_plan(read)
+            if why_now or read.state is None:
+                return why_now or _STATUS_NOT_READ
+            # ...for the SAME fixture: two of one angle plan one line, for
+            # another X0 Y0 (Codex R687 MT-I141)
+            same = now == lines and read.state.g5x_index == read0.state.g5x_index
+            return None if same else _ZERO_BASIS_CHANGED
         conn = link()
         try:
             await set_mode(linuxcnc.MODE_MDI, admit=zero_admit, conn=conn)
@@ -15726,6 +15735,18 @@ def register_bg_task(t: asyncio.Task) -> asyncio.Task:
     return t
 
 
+def _cancel_bg_tasks() -> List["asyncio.Task"]:
+    """The shutdown's cancel of every registered task — the commands in
+    flight among them, each asked to begin no write first (_sign_abort).
+    Returns the tasks, for the caller's bounded gather."""
+    for c in list(_clients.values()):
+        _sign_abort(c)
+    tasks = list(_bg_tasks)
+    for t in tasks:
+        t.cancel()
+    return tasks
+
+
 @asynccontextmanager
 async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # A lifespan begins not-shutting-down. Production has one lifespan per
@@ -15863,9 +15884,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # if still running when step 4 writes the deterministic LOW, the watchdog
     # could see a flipped value on the wire.
     if _bg_tasks:
-        tasks = list(_bg_tasks)
-        for t in tasks:
-            t.cancel()
+        tasks = _cancel_bg_tasks()
         try:
             await asyncio.wait_for(
                 asyncio.gather(*tasks, return_exceptions=True),
@@ -17865,6 +17884,17 @@ def _retrieve_task_exc(t: asyncio.Task) -> None:
         t.exception()
 
 
+def _sign_abort(client: Any) -> None:
+    """Ask the client's in-flight command to write nothing it has not begun
+    (_cmd_abort_sign). EVERY path that cancels such a command calls this
+    FIRST, in the same step as its cancel: the preemption, the disconnect,
+    the shutdown — a cancel reaches the command only at the loop's next
+    steps, its write thread runs on meanwhile (Codex R685, R687 MT-I139)."""
+    sign = getattr(client, "cmd_abort_sign", None)
+    if sign is not None:
+        sign.set()
+
+
 def _preempt_inflight(by: str, from_client: int) -> int:
     """abort/estop from ANY client cancels every client's in-flight non-stop
     handler (2026-09-05, docs/decisions.md). The cancel propagates into
@@ -17880,9 +17910,7 @@ def _preempt_inflight(by: str, from_client: int) -> int:
         if t is None or t.done() or c.cmd_inflight in _WS_NO_PREEMPT:
             continue
         c.cmd_preempted_by = by
-        sign = getattr(c, "cmd_abort_sign", None)
-        if sign is not None:
-            sign.set()   # BEFORE the cancel (Codex R685): a write not begun stays unwritten
+        _sign_abort(c)
         t.cancel()
         victims.append({"client_id": cid, "cmd": c.cmd_inflight,
                         "ran_ms": round((now - c.cmd_inflight_since_mono) * 1000)})
@@ -19342,7 +19370,8 @@ async def ws_endpoint(ws: WebSocket):
                                         client_id=client_id, cmd=_wcmd,
                                         ran_ms=round((time.monotonic() - client.cmd_inflight_since_mono) * 1000))
                         else:
-                            _wsign.set()   # before the cancel: a write not begun stays unwritten
+                            # its abort sign: set by whoever cancelled this
+                            # worker, before that cancel (_sign_abort)
                             inflight.cancel()
                             _trace.emit("ws.command_cancelled_on_disconnect", level="warn",
                                         client_id=client_id, cmd=_wcmd,
@@ -19819,6 +19848,11 @@ async def ws_endpoint(ws: WebSocket):
             raise
     finally:
         client.reader_live = False   # (before any await: an end in progress cancels no cleanup)
+        # The command in flight is cancelled below, by its worker's next step:
+        # its write is asked to stay unwritten NOW. A stop and a disarm run to
+        # their end (_finished_at_disconnect).
+        if not _finished_at_disconnect(client.cmd_inflight_msg):
+            _sign_abort(client)
         _finally_t0 = time.monotonic()
         _set_phase(f"ws_endpoint.finally.entry client#{client_id}")
         # Capture heartbeat freshness BEFORE removing the client (review #1): the

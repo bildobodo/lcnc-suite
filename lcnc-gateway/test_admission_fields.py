@@ -28,6 +28,8 @@ from link_fixture import connect_fake, current, use  # noqa: E402
 from reader_fixture import ReaderStandIn  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 from test_feature_switches import TOOLSETTER, _Store  # noqa: E402
+import test_cal_gateway as cal  # noqa: E402
+import test_start_ask_gateway as ask  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 
 
@@ -294,6 +296,43 @@ class TestGoToZero(_Base):
         self.assertEqual(r, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
         self.assertEqual(self._mdi_lines(), [])
 
+    def _fixture_changes_at(self, read, mode):
+        """Fixed XYZ, no stamps: G54 and G55 plan the SAME line, for another
+        X0 Y0 (MT-I141)."""
+        st = current().stat
+        st.axis_mask, st.joints, st.homed = 0b111, 3, (1, 1, 1) + (0,) * 6
+        gateway._kins_is_switchable = lambda: False
+        gateway._twp_capable = lambda: False
+        gateway._prov_cache.clear()
+        self._mode_follows()
+        st.task_mode, st.g5x_index, st.g5x_offset = mode, 1, (0.0,) * 9
+
+        def switch():
+            st.g5x_index, st.g5x_offset = 2, (25.0,) + (0.0,) * 8
+        count = self._change_at_read(read, switch)
+        r = self._send({"cmd": "go_to_zero"}, task_mode=mode)
+        self.assertGreaterEqual(count[0], read, "the change never happened")
+        return r
+
+    def test_another_fixture_with_the_same_line(self):
+        for_the_call = self._fixture_changes_at(2, linuxcnc.MODE_MDI)
+        self.assertEqual(for_the_call, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_another_fixture_with_the_same_line_before_the_switch(self):
+        r = self._fixture_changes_at(2, linuxcnc.MODE_MANUAL)
+        self.assertEqual(r, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
+        self.assertEqual([n for n in self._names() if n in ("mode", "mdi")], [])
+
+    def test_another_fixture_between_the_switch_and_the_call(self):
+        r = self._fixture_changes_at(3, linuxcnc.MODE_MANUAL)
+        self.assertEqual(r, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
+        self.assertEqual([n for n in self._names() if n in ("mode", "mdi")], ["mode"])
+
+    def test_a_fixture_changed_before_the_first_read_is_the_one_meant(self):
+        r = self._fixture_changes_at(1, linuxcnc.MODE_MDI)
+        self.assertEqual(r, {"ok": True, "lines": ["O<go_to_zero> CALL [0.0000]"]})
+
     def test_the_switch_is_admitted_on_the_same_plan(self):
         current().stat.task_mode = linuxcnc.MODE_MANUAL
         self._change_at_read(2, lambda: setattr(current().stat, "g5x_index", 2))
@@ -520,8 +559,86 @@ class TestDisconnectSign(unittest.TestCase):
     def test_connected_it_is_sent(self):
         self.assertEqual(self._run_case(disconnect=False), ([{"x": 1}], [True]))
 
+    def _released_by(self, name, when, act):
+        """A command whose admission is held in its thread until `name` (a
+        function the ending path calls right after its cancel, in the same
+        step) runs; `act(client)` ends the connection or the gateway."""
+        entered, release, ended = threading.Event(), threading.Event(), threading.Event()
+        observed, sent = [], []
+        real, call = getattr(gateway, name), gateway._admitted_hal_call
+
+        def held():
+            entered.set()
+            return None if release.wait(5) else "timed out"
+
+        def freed(*a, **kw):
+            if entered.is_set() and not release.is_set() and when(*a, **kw):
+                release.set()
+                observed.append(ended.wait(2))   # the thread ran to its end before the worker's next step
+            return real(*a, **kw)
+
+        def call_to_end(*a, **kw):
+            try:
+                return call(*a, **kw)
+            finally:
+                ended.set()
+
+        async def handler(msg, armed, conn_key=None):
+            await gateway._admitted_hal_write({"x": 1}, held)
+            return {"ok": True}
+        with ws_worker._Harness() as h, mock.patch.object(gateway, name, freed), \
+                mock.patch.object(gateway, "_admitted_hal_call", call_to_end), \
+                mock.patch.object(gateway, "_hal_write", lambda req: (sent.append(dict(req)), True)[1]):
+            gateway.handle_command = handler
+            act(h, entered)
+        self.assertEqual(observed, [True], "the thread was not released in the window")
+        return sent
+
+    def test_a_thread_released_right_after_the_disconnects_cancel(self):
+        # MT-I139: before the worker handles its CancelledError
+        def act(h, entered):
+            with ws_worker.TestClient(gateway.app) as client:
+                with client.websocket_connect("/ws") as ws:
+                    ws_worker._arm(ws)
+                    ws.send_json({"cmd": "mdi", "text": "G4 P0"})
+                    self.assertTrue(entered.wait(5))
+                self.assertTrue(h.wait_tag("ws.disconnect", 5.0))
+        self.assertEqual(self._released_by("_drain_queue", lambda q: not gateway._clients, act), [])
+
     def test_disconnected_during_the_admission_sends_nothing(self):
         self.assertEqual(self._run_case(disconnect=True), ([], []))
+
+
+    def test_a_thread_released_right_after_the_shutdowns_cancel(self):
+        # the same window at the gateway's own end (_cancel_bg_tasks)
+        entered, release, sent = threading.Event(), threading.Event(), []
+
+        def held():
+            entered.set()
+            return None if release.wait(5) else "timed out"
+        saved = dict(gateway._clients), set(gateway._bg_tasks)
+        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(saved[0]),
+                                 gateway._bg_tasks.clear(), gateway._bg_tasks.update(saved[1])))
+        connect_fake(self)
+
+        async def go():
+            gateway._clients.clear()
+            gateway._bg_tasks.clear()
+            sign, ctx = threading.Event(), contextvars.copy_context()
+            ctx.run(gateway._cmd_abort_sign.set, sign)
+            task = gateway.register_bg_task(asyncio.create_task(
+                gateway._admitted_hal_write({"x": 1}, held), context=ctx))
+            gateway._clients[99] = SimpleNamespace(cmd_abort_sign=sign)
+            gateway._clients[98] = SimpleNamespace(cmd_abort_sign=None)   # idle
+            self.assertTrue(await asyncio.to_thread(entered.wait, 5))
+            tasks = gateway._cancel_bg_tasks()
+            release.set()
+            self.assertEqual(tasks, [task])
+            return await asyncio.gather(*tasks, return_exceptions=True)
+        with mock.patch.object(gateway, "_hal_write", lambda req: (sent.append(dict(req)), True)[1]):
+            out = asyncio.run(go())
+        self.assertEqual(sent, [])
+        self.assertIsInstance(out[0], (asyncio.CancelledError, gateway._WriteRefused))
 
 
 # ---------------------------------------------------------------------------
@@ -796,6 +913,80 @@ class TestRunRecordIntent(_Base):
 
 
 # ---------------------------------------------------------------------------
+# 7b. A Step from idle through the handler, with the real start question:
+#     the run record's own read decides the branch too (MT-I140)
+# ---------------------------------------------------------------------------
+class TestStepStartRecord(ask.StartAskBase):
+
+    def _autos(self):
+        return [a for n, a, _k in self.cmd.calls if n == "auto"]
+
+    def _at_the_record(self, before, after=lambda: None):
+        real = gateway._begin_run_basis
+
+        async def wrapped(*a, **kw):
+            before()
+            try:
+                return await real(*a, **kw)
+            finally:
+                after()
+        p = mock.patch.object(gateway, "_begin_run_basis", wrapped)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _clear(self):
+        return self.start(cmd="auto_step", check={"calc": "ended", "result": "full-clear", "version": 10})
+
+    def test_a_step_from_idle_is_sent(self):
+        r = self.send(self._clear())
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(self._autos()), 1)
+
+    def test_a_pause_only_at_the_record(self):
+        # R685 idle_swap through the handler: without run_intent="start" the
+        # record of the paused run would stand and the step go out
+        st = ask.current().stat
+
+        def pause():
+            self.publish(11)
+            st.interp_state, st.paused = linuxcnc.INTERP_PAUSED, True
+
+        def back():
+            st.interp_state, st.paused = linuxcnc.INTERP_IDLE, False
+        self._at_the_record(pause, back)
+        r = self.send(self._clear())
+        self.assertEqual(r, {"ok": False, "error": gateway._STEP_STATE_CHANGED})
+        self.assertEqual(self._autos(), [])
+
+    def _unchecked(self):
+        msg = self.start(cmd="auto_step", check={"calc": "none"})
+        self.verdict = (False, "a parse runs or is pending")
+        ask_id = self.send(msg)["ask"]["ask_id"]
+        return {**msg, "consent": {"ask_id": ask_id, "kind": "unchecked"}}
+
+    def test_an_unchecked_start_is_sent(self):
+        r = self.send(self._unchecked())
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(self._autos()), 1)
+
+    def test_a_failed_poll_at_the_record(self):
+        # consent given, every other read fine: the branch stays unproven here
+        msg, st, failed = self._unchecked(), ask.current().stat, []
+
+        def fail():
+            def poll():
+                st.__dict__.pop("poll", None)   # once
+                failed.append(1)
+                raise RuntimeError("record STAT unavailable")
+            st.poll = poll
+        self._at_the_record(fail)
+        r = self.send(msg)
+        self.assertEqual(failed, [1])
+        self.assertEqual(r, {"ok": False, "error": gateway._STATUS_NOT_READ})
+        self.assertEqual(self._autos(), [])
+
+
+# ---------------------------------------------------------------------------
 # 8. The status build's soft-limit callback takes THIS poll's kinematics
 # ---------------------------------------------------------------------------
 class TestSoftLimitKins(_Base):
@@ -851,6 +1042,54 @@ class TestFeatureJobGate(_Store, _Base):
         self.assertFalse(r["ok"], r)
         self.assertEqual(r["error"], gateway._controller_gate_refusal("machineFrame", True))
         self.assertEqual([n for n in self._names() if n in ("mode", "mdi")], [])
+
+
+class TestCalibrationReset(cal._Base):
+    """MT-I138 (plan v3 §8): Reset's machine write is judged by ITS class,
+    `probe` — Apply's stays `ready`. The record is stored before either."""
+
+    def setUp(self):
+        super().setUp()
+        self.stat.axis_mask = 0b111
+        self.reader = ReaderStandIn(self, gateway, {"z_eoffset_enable": False})
+
+    def _reset(self):
+        r = self.send({"cmd": "cal_reset"})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.rec()["value"], 0.0, "stored in every case")
+        return r["machine"]
+
+    def _not_written(self):
+        why = gateway._controller_gate_refusal("probe", True)
+        self.assertIsNotNone(why)
+        self.assertIsNone(gateway._controller_gate_refusal("ready", True), "only `probe` refuses here")
+        return {"outcome": "saved_not_written", "why": why}
+
+    def test_compensation_off_is_written_once(self):
+        self._reset()
+        self.assertEqual(self.cmd.mdis(), ["#3032=0.000000"])
+
+    def test_compensation_on_now(self):
+        self.reader.snapshot(z_eoffset_enable=True)
+        self.assertEqual(self._reset(), self._not_written())
+        self.assertEqual(self.cmd.mdis(), [])
+
+    def test_no_snapshot_on_the_new_connection(self):
+        self.reader.reconnect()
+        self.assertEqual(self._reset(), self._not_written())
+        self.assertEqual(self.cmd.mdis(), [])
+
+    def test_compensation_on_before_the_line(self):
+        real = gateway._cmd_blocking
+
+        async def before(conn, command, *a, **kw):
+            if command.name == "mdi":
+                self.reader.snapshot(z_eoffset_enable=True)
+            return await real(conn, command, *a, **kw)
+        with mock.patch.object(gateway, "_cmd_blocking", before):
+            machine = self._reset()
+        self.assertEqual(self.cmd.mdis(), [])
+        self.assertNotEqual(machine["outcome"], "taken", machine)
 
 
 # ---------------------------------------------------------------------------
