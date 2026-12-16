@@ -5869,7 +5869,9 @@ class _WriteRefused(PermissionError):
 #: asked again — between two writes, at a read between them. ONE cut: whoever
 #: catches the first catches the second, or the reply names only the lost
 #: connection and not how far the sequence got (Codex R701 MT-I149; the rule:
-#: test_write_right).
+#: test_write_right). One write may have gone under either name: set_mode's
+#: own switch, when its check afterwards finds another connection — nothing
+#: but the mode, and asking again is right.
 _NOT_WRITTEN = (_WriteRefused, NotConnected)
 
 
@@ -8828,6 +8830,8 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             return None
         _trace.emit("jog.motion_mode_changed", level="info", jf=expected_jf, motion_mode=safe_get("motion_mode", None))
         return JOG_MODE_CHANGED
+    letters = _axes_from_mask(int(safe_get("axis_mask", 0) or 0))
+    steps_sent: List[int] = []
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
         if targets is None:
@@ -8841,6 +8845,8 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
                 _jog_stop_failed.pop(axis, None)   # a new generation: its own stop is owed
                 if jf:
                     started.add(arg)
+                if dist is not None:
+                    steps_sent.append(axis)
             if dist is None:
                 rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel), wait=None, admit=jog_admit, written=book)
             else:
@@ -8849,6 +8855,14 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
                        lease=lease_key[1] if lease_key is not None and dist is None else None)
     except _NOT_WRITTEN as refused:
         why = str(refused)
+        if steps_sent:
+            # a step is out and no lease ends it: asked again without knowing,
+            # that axis goes twice as far (Fable on R701 MT-I149). What a
+            # continuous start had begun stops at once (_end_refused_start)
+            def named(axes: Iterable[int]) -> str:
+                return ", ".join(letters[a] if 0 <= a < len(letters) else f"axis {a}" for a in axes)
+            rest = [axis for axis, *_ in entries if axis not in steps_sent]
+            return {"ok": False, "error": f"{named(steps_sent)} step sent, {named(rest)} not — {_cut_short(refused)}"}
         return _lease_refused(why) if why in (JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK) else {"ok": False, "error": why}
     return {"ok": True}
 

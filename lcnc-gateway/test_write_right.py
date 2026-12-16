@@ -431,6 +431,9 @@ def _line(*texts):
     return lambda name, args: name == "mdi" and args[0].startswith(texts)
 
 
+JI = linuxcnc.JOG_INCREMENT
+
+
 class _Right(_Lease):
     """A received command's right, as the reader and the worker set it."""
 
@@ -600,6 +603,29 @@ class TestASequenceCutShort(_Right):
         self.assertFalse(r["ok"], r)
         self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
         self.assertEqual(gateway._active_jogs, {})
+
+    def test_a_step_of_two_axes_says_which_one_went(self):
+        """No lease ends a step: "try again" alone would send it twice."""
+        msg = {"cmd": "jog_incr_multi", "axes": [{"axis": 0, "vel": 5.0, "distance": 1.0},
+                                                 {"axis": 2, "vel": -5.0, "distance": -1.0}]}
+
+        def second(n, a):
+            return n == "jog" and a[0] == JI and a[2] == 2
+        self.enterContext(mock.patch.object(gateway, "step_span_refusal", lambda *_a: None))
+        current().stat.axis_mask = 7
+        self.assertEqual(self.act(msg), {"ok": True})
+        self.cmd.calls.clear()
+        r = self.act(msg, at=second, in_the_thread=True)
+        self.assertEqual(r, {"ok": False, "error": "X step sent, Z not — disarmed"})
+        self.assertEqual(self.writes()[0], (JI, 0, 0, 5.0, 1.0))
+        self.assertFalse([w for w in self.writes() if w[0] == JI and w[2] == 2], "Z went out")
+        self.cmd.calls.clear()
+        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        new = []
+        r = self.act(msg, after=lambda n, a: n == "jog" and a[0] == JI and a[2] == 0,
+                     change=lambda: new.append(_replace_link()))
+        self.assertEqual(r, {"ok": False, "error": "X step sent, Z not — connection changed"})
+        self.assertEqual((self.writes(), new[0].calls), ([(JI, 0, 0, 5.0, 1.0)], []))
 
 
 class TestRunFromLine(_Right):
