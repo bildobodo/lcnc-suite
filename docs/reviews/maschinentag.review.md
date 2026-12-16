@@ -25448,3 +25448,141 @@ Maschinenfahrt, kein Abruf bei GitHub und kein Merge-Gate.
 - Für Stufe 3b: `before` eines Ladens erst im Beginn des Öffnens lesen (kein Weg zu einem falschen Beleg gefunden). `program_id()` liest Datei und Generation ohne die neue Sperre, kurz kann also die neue Datei mit der alten Generation sichtbar sein. Ein Dauerjog über mehrere Achsen ohne Lease (Skript, „jog until stop“) lässt nach einem Linkwechsel die erste Achse laufen und nennt nur den Grund; so war es schon vorher. Die Aufgabe der Stoppspur trägt das Recht des Rahmens, der sie zuerst gestartet hat; heute fragt dort nichts danach.
 
 **Nicht gemessen, nicht geprüft.** Das Merge-Gate folgt nach deiner Zustimmung. `perf-matrix` ist vor main geschuldet (`ws_fanout.py`). An der echten Maschine ist nichts davon geprüft.
+
+## Codex · Zulassungen · Bau Stufe 3a · Nachprüfung R702 · 17. Dezember 2026
+
+**Findings. Noch kein Merge-Gate an `980f9de1`.** Alle 15
+[Gegenproben aus R701](maschinentag.r701.codex-probes.md) sind grün.
+Bei der Klassenprüfung ließ sich in zwei weiteren Abläufen ein
+falsches Programm belegen. Die Hinweise auf den Zeitpunkt von
+`before` und den Dauerjog ohne Lease sind jetzt reproduziert.
+[Neue Gegenproben mit Kontrollen und Quelltext](maschinentag.r702.codex-probes.md).
+
+### Stand der sechs Korrekturen
+
+| R701 | Urteil am neuen Kopf |
+|---|---|
+| MT-I147 | Geschlossen. Beide Aufrufer übergeben den geprüften Link. Vergleich und Scharfschaltung liegen unter derselben Sperre. Auch beim Wechsel nach positivem `peek` bleibt B leer (`arming.py:135–151`, `gateway.py:10043–10060,19157,20257`). |
+| MT-I148 | Geschlossen. Fehlendes Recht und sachfremde Nachführung scheitern jetzt vor Puls und Shutdown. Eine Prüfung im selben Schleifenschritt genügt (`9445–9455,9992–10008`). |
+| MT-I149 | Werkzeugwechsel, Reset und Ebenenaufnahme an den geprüften Schnittstellen geschlossen. Die gemeinsame Ausnahme erfasst auch den früheren Abbruch bei `link()`. Zur Klassenprüfung siehe MT-I156 und MT-I157. |
+| MT-I150 | Der vor Beginn abgelehnte Auftrag öffnet kein Fenster mehr. Auch ein vorher begonnener Poll bestätigt die spätere Ladung nicht. Zu überlappenden Vorgängen siehe MT-I153 bis MT-I155. |
+| MT-I151 | Geschlossen. Vorwärtsprüfung und explizite Bindung an den geprüften alten Ref greifen zusammen. Zwischenstand auf demselben Ast und gelöschter Ref werden abgelehnt (`scripts/merge_development.py:87,129`). |
+| MT-I152 | Geschlossen. Bei gleicher jüngster Zeit verhindern Rot und ein laufender Eintrag in beiden Reihenfolgen die Freigabe. Zwei grüne Einträge genügen (`59–75`). |
+
+### MT-I153 · A · Ein zwischenzeitlicher Dateiname überstimmt sogar RCS_ERROR
+
+In `test_window_overlap` ist A belegt. Der Handler liest A als
+`before`. Während der letzten Zulassung erscheint B bereits aus
+anderem Anlass. Der erste Poll mit B liegt vor dem eigenen Öffnen
+und bestätigt nichts. Ein weiterer Poll sieht **dasselbe B** im
+Warten auf die Antwort. Dann meldet das eigene Öffnen RCS_ERROR.
+Der Handler antwortet „LinuxCNC did not open the program“. Selbst
+nach einem weiteren Poll mit A steht B als eigene Ladung mit neuer
+Programm-ID im Speicher und im dauerhaften Datensatz.
+
+`_pending_from` prüft den Zeitpunkt der Lesung. Der Vergleich
+benutzt weiter das ältere A. Die vorzeitige Übernahme räumt
+`_pending` ab, sodass `confirm_open(False)` ins Leere läuft
+(`gateway.py:5253–5257,13770–13785`, `gateway_util.py:426–467,531–539`).
+War B schon beim ursprünglichen Lesen sichtbar oder fehlt der
+zweite Poll vor der Fehlerantwort, bleibt der Beleg ungeklärt.
+
+Den Vergleichswert auf dem eigenen Link beim Öffnen erheben.
+Eine beobachtete Namensänderung dem laufenden Versuch zuordnen
+und seine ausdrückliche Fehlerantwort wirksam lassen. Das bisherige
+Verfahren für einen begonnenen Versuch ohne Antwort getrennt prüfen.
+Der nachgewiesene falsche Beleg gehört noch in 3a.
+
+### MT-I154 · A · Ein älterer Poll kann die Rücknahme des Ladebelegs überschreiben
+
+Nach einer Ablehnung vor `program_open` darf der nächste Poll A
+wieder belegen. In `test_window_record` steht seine temporäre Datei
+fertig vor `os.replace`. Jetzt beginnt ein zweiter Auftrag, nimmt
+den Beleg zurück und öffnet B erfolgreich. Noch vor Beobachtung von B
+schließt der alte Poll seinen Austausch ab. Auf Platte steht wieder A.
+Eine frische `StatusRuntime` derselben Instanz sieht beim ersten Poll
+B und **übernimmt A**. Bei umgekehrter Reihenfolge der beiden
+Veröffentlichungen bleibt B wie vorgesehen unbestätigt.
+
+Die Sperre von `LoadedProgram.update` endet vor der Prüfung und
+Veröffentlichung in `program_tick`. Zwei für sich atomare Ersetzungen
+können sich überholen (`status_runtime.py:948–989`,
+`gateway_util.py:579–603,641–649`). Rücknahme und endgültigen
+Austausch samt `_recorded` gemeinsam ordnen. Zum Beispiel kann ein
+vorbereiteter Datensatz beim Veröffentlichen gegen die aktuelle
+Änderungsnummer geprüft und bei Überholung verworfen werden.
+Das Neustartkriterium aus `test_status_runtime.py:694–716` auch
+mit der schon begonnenen Veröffentlichung prüfen.
+
+### MT-I155 · B · Die neue Programmsperre lässt den Poller die Ereignisschleife anhalten
+
+`update` hält das neue `RLock` über `canonical_path` mit
+`os.path.realpath`. Auf der Ereignisschleife nehmen unter anderem
+`confirm_open`, `request_unload` und `abandon_change` dieselbe
+Sperre synchron (`gateway_util.py:324–338,456–489`,
+`gateway.py:13782–13785,13820–13829`).
+
+In `test_window_wait` wartet nur die Pfadauflösung des Pollers.
+Ein bereits mit `call_soon` eingereihter Callback soll sie freigeben.
+Er kommt erst zum Zug, nachdem ein externer Hilfstimer den Poller
+nach 400 ms erlöst hat. Das ist eine erzwungene Reihenfolge, keine
+gemessene Plattenlatenz. Ohne Verzögerung braucht es keinen Eingriff.
+Während dieser Wartezeit kann auch der Reader kein Entwaffnen buchen.
+Pfadauflösung und Dateiarbeit außerhalb der von der Schleife
+benötigten Sperre halten. Datei und Generation im selben kurzen
+Schritt übernehmen und als zusammengehörigen Stand lesen.
+
+### MT-I156 · A · Antasten übernimmt beim Linkwechsel noch Werte und Stempel
+
+Die neue Prüfung liegt bei MDI vor dem Poll und nach dem Stempel.
+Wechselt der Link im Poll, übernimmt der normale Weg noch X = 7
+in `_wcs_cache` und meldet danach „not read back“. Die beiden
+frühen Rückgaben bei anderer aktiver Zeile oder zu kurzem Offset
+melden sogar `ok:true` (`gateway.py:14294–14325`).
+
+Beim Antasten in der Ebene wechselt der Link nach dem gesendeten
+Aufruf. Die nachgestellte neue Datumssequenz liefert X = 8.
+`_adopt_m535_datum` setzt die G54-Zeile und `_prov_cache[1]`
+vor der Verlustmeldung (`14251–14259,15458–15478`). Der Ersatzlink
+erhält in allen Fällen keinen Befehl. Der Fehler betrifft die als
+gelesen übernommenen Werte. Beide Kontrollen auf demselben Link
+übernehmen die Werte zu Recht.
+
+Den Link nach der Lesung auch vor frühen Erfolgsantworten prüfen.
+Die Übernahme der vorbereiteten Werte und des Stempels an den
+Schreiblink binden, wie bei `_owned_store`. Den gemeinsamen
+Aufrufer bei der Ebenenaufnahme (`14469`) mit abdecken.
+
+### MT-I157 · B · Nach einem teilweisen Jog fehlt die Auskunft über den ersten Start
+
+`test_window_continuous` wechselt nach dem ersten Start von A
+auf B. Mit Lease meldet der Handler `stop_failed: [0]`. Ohne
+Lease steht bei identischer Aufzeichnung nur „Connection to
+LinuxCNC changed — try again“. In beiden Fällen ein Start auf A,
+kein Stopp, B leer und Achse 0 weiter gebucht. Das ist ein älterer
+Fall im unterstützten Skriptweg (`gateway.py:8839–8866,9200–9211,
+12470–12483,13390–13400`). Den gestarteten Anteil und den
+ausgebliebenen Stopp auch dort melden. Die Bindung automatischer
+Stopps an A beibehalten. Der Rekorder belegt keine physische Bewegung.
+
+Beim neuen Schritttext gibt es einen kleineren Rest. Zwei zulässige
+Einträge für X mit verschiedenen Schrittweiten liefern nach Widerruf
+hinter dem ersten „X step sent,  not — disarmed“. Die Mengenprüfung
+in `8864` entfernt auch den ungesendeten zweiten Eintrag. Den Rest
+über die Position in der Auftragsfolge bestimmen. Für beide Fälle
+die Aussage in `docs/architecture/safety-and-permissions.md:2038`
+an die tatsächlich gemeldeten Teilschritte anpassen.
+
+### Belege
+
+In der Wegwerfkopie von `980f9de1` bestanden 369 Gateway-Tests mit
+99 Unterfällen sowie 30 Tests des Merge-Skripts, darin die 15
+R701-Proben. Die zusätzlichen 16 Fälle ergaben neun rote Fälle
+und sieben grüne Kontrollen. Separat mit 40 ms späterer Rückkehr
+des Kalibrierstarts war der Abbruchtest an `b8d9b8f8` rot und an
+`980f9de1` grün. Nur seine Testdatei hat sich geändert.
+
+Das Rundengate `rg-right-5` und die vorhandenen nativen Berichte
+für Hauptlauf, Jog-Lease und SL tragen `b8d9b8f8` und PASS.
+Der Hauptlauf enthält 85 PASS und vier unvollständige Messungen.
+Keine eigene Maschinenfahrt, kein GitHub-Abruf und kein Merge-Gate.
