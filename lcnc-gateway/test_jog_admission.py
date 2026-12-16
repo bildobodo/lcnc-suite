@@ -129,6 +129,9 @@ class TestARefusedStartEndsItsGesture(_Lease):
             "AUTO": (start, mock.patch.object(gateway, "reject_if_auto_running", return_value={
                 "ok": False, "error": "Busy in AUTO"}), True),
             "channel": (start, mock.patch.object(self.cmd, "jog", raising, create=True), True),
+            # refusals that are no reply: raised before the handler's own catch
+            "an odd payload": ({**start, "via": []}, contextlib.nullcontext(), True),
+            "an exception at the gate": (start, mock.patch.object(gateway, "check_command", side_effect=KeyError("x")), True),
         }
         for name, (first, refuse, armed) in cases.items():
             with self.subTest(name):
@@ -202,6 +205,29 @@ class TestARefusedStartEndsItsGesture(_Lease):
         self.broken_stops()
         r = self.jog(2, axis=1, vel="fast")
         self.assertEqual(r, {"ok": False, "error": gateway.JOG_LEASE_STOP_FAILED, "stop_failed": [0]})
+
+    def test_an_exception_stops_what_moves_and_stays_the_callers_to_word(self):
+        self.jog(1, axis=0)
+        with mock.patch.object(gateway, "check_command", side_effect=KeyError("x")), self.assertRaises(KeyError):
+            self.jog(1, axis=1)
+        self.assertEqual((self.stops(), gateway._active_jogs, self.lease(1)), ([(JS, 0, 0)], {}, None))
+        # … but a stop that failed is the answer that counts
+        self.jog(2, axis=0)
+        self.broken_stops()
+        with mock.patch.object(gateway, "check_command", side_effect=KeyError("x")):
+            r = self.jog(2, axis=1)
+        self.assertEqual(r, {"ok": False, "error": gateway.JOG_LEASE_STOP_FAILED, "stop_failed": [0]})
+
+    def test_a_controller_that_cannot_be_asked_leaves_the_reason_and_owes_the_stop(self):
+        self.jog(1, axis=0)
+        with mock.patch.object(gateway, "_auto_running", side_effect=linuxcnc.error("no status")):
+            r = self.jog(1, axis=1, armed=False)
+        self.assertEqual(r, {"ok": False, "error": NOT_ARMED}, "nothing claimed about the stop")
+        lease = self.lease(1)
+        self.assertEqual((self.stops(), self.owner(0), lease.state, lease.ended_by), ([], (self.ck, 1), "ended", "refused"))
+        # listed, not settled: its timer runs this at the deadline
+        _run(gateway._expire_jog_lease(lease))
+        self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
 
     def test_a_cancel_leaves_the_stop_to_the_path_that_cancelled(self):
         """A preempted or disconnected start: the cancel is no refusal — the
@@ -283,6 +309,24 @@ class TestAStartTheFullQueueDropped(_Ws):
             self.assertIn("queue full", (self.reply("dropped") or {}).get("error", "").lower())
             self.assertTrue((self.reply("change") or {}).get("expired"), self.reply("change"))
             self.assertEqual([w[0] for w in self.writes()], [JC, JS], "X started and stopped, Y never ran")
+
+    def test_a_start_the_reader_could_not_queue_ends_its_gesture_too(self):
+        real = gateway.command_effect
+
+        def effect(cmd):
+            if cmd == "jog_cont_multi":
+                raise TypeError("odd frame")
+            return real(cmd)
+        with mock.patch.object(gateway, "command_effect", effect), \
+                TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            self.arm(ws)
+            ws.send_json({"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}], "lease": 1, "req_id": "start"})
+            ws.send_json({"cmd": "jog_change", "lease": 1, "stop": [], "axes": [{"axis": 0, "vel": -5.0}],
+                          "req_id": "change"})
+            self.pump(ws, 4, until=lambda f: f.get("req_id") == "change", renew=[1])
+            self.assertEqual((self.reply("start") or {}).get("error"), "Frame refused — TypeError")
+            self.assertTrue((self.reply("change") or {}).get("expired"), self.reply("change"))
+            self.assertEqual(self.writes(), [])
 
 
 NAN = float("nan")

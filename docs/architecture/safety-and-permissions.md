@@ -793,18 +793,21 @@ joint jog before homing in E.
   the deadline ahead NOW (the deadline decides, never whether the timer ran),
   nothing ended it, and its controller Link still the published one
   (`JOG_LEASE_FOREIGN_LINK`). A multi-jog whose lease dies between its writes
-  stops what it wrote under it at once and answers `expired`.
+  stops everything the lease owns at once and answers `expired`.
 - *A refused start ends its gesture in the gateway* (admission package stage
   2 B, Codex R682 MT682-01, R693 MT693-03): whatever refused a `jog_cont`,
   `jog_cont_multi` or `jog_change` that names a lease — the gate, the arm, the
-  switch, the payload, the class or the choice at its write, the channel —,
+  switch, the payload, the class or the choice at its write, the channel, an
+  exception nobody expected (a cancel is no refusal) —,
   `handle_command` ends that lease under the SAME `_cmd_lock`
   (`_end_refused_start`) and stops every axis it still owns: a change already
   queued behind it starts nothing (it started the opposite way after the first
   way had been refused). Its failed stops and the command's own are ONE answer
   (`stop_failed`), each tried and said once. A start the full queue dropped
-  never reaches the handler: the reader ends the lease, its timer stops what
-  it owns. A step and a start without a lease end nothing; a cancelled start
+  (or the reader could not queue) never reaches the handler: the reader ends
+  the lease, its timer stops what it owns — as it does when the controller
+  cannot even be asked in the handler: the reply keeps its reason and the
+  stop stays owed. A step and a start without a lease end nothing; a cancelled start
   is no refusal. A start under `jog_change` is an ordinary write: the stop
   class covers its stop half alone (2 A, MT683-04 — the start half went past
   the message reader's admission and the soft-limit fence).

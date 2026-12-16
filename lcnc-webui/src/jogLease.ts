@@ -167,9 +167,9 @@ function connectionGone(): void {
 
 /** The gateway's `jog_lease_expired` (lcncWs routes it here). A failed stop
  *  is said whatever the gesture's state — the axis may still move. With a
- *  `reason` a STOP ended the lease (abort, E-Stop, a disarm): the gesture
- *  ends without the page-delay words — the operator or the safety path
- *  stopped it, the page did not hang. */
+ *  `reason` a STOP ended the lease (abort, E-Stop, a disarm) or the gateway
+ *  refused a start of it (`refused`, answered in that command's reply): the
+ *  gesture ends without the page-delay words — the page did not hang. */
 export function onLeaseExpiredFrame(msg: { id?: unknown; axes?: unknown; stop_failed?: unknown; error?: unknown;
   late_renewal?: unknown; reason?: unknown }): void {
   if (Array.isArray(msg.stop_failed) && msg.stop_failed.length > 0) {

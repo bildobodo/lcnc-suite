@@ -8352,9 +8352,9 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
     follow-up, or the move-off written. Caller holds `_cmd_lock`.
 
     Kinematics UNKNOWN (a stale reader on a switchable machine): the ordinary
-    teleop jog while no mode's calculation finds anything
-    (_sl_unknown_kins_states) — a stale reader alone closes no jog — and
-    never the joint-mode fallback or the move-off."""
+    teleop jog while no mode's calculation finds anything, which takes the
+    proven axis-to-joint mapping (_sl_unknown_kins_states) — and never the
+    joint-mode fallback or the move-off."""
     global _move_off
     rec = _move_off
     if rec is not None and rec.ended:
@@ -9050,7 +9050,8 @@ def _leased_start_key(conn_key: Optional[str], msg: Dict[str, Any]) -> Optional[
     """The lease a continuous jog's start names; None for every other command
     and for a start without one (a step, a script: the jog-until-stop
     contract)."""
-    if msg.get("cmd") not in _JOG_LEASED_STARTS or not conn_key:
+    cmd = msg.get("cmd")
+    if not isinstance(cmd, str) or cmd not in _JOG_LEASED_STARTS or not conn_key:
         return None
     lease_id = _jog_lease_mod.lease_id_of(msg.get("lease"))
     return None if lease_id is None else (conn_key, lease_id)
@@ -9065,9 +9066,15 @@ async def _end_refused_start(key: Tuple[str, int], cmd: str, reply: Dict[str, An
     once the page has answered. Caller holds `_cmd_lock` and the command's
     Link. Returns the reply: a stop that failed, the command's own or this
     one's, is named once, all axes together; the booking and its failure mark
-    stay (_stop_owned_axes)."""
+    stay (_stop_owned_axes). A controller that could not even be asked leaves
+    the reason as it is and the stop OWED: not settled, the lease's timer
+    writes it at its deadline and says a failure itself."""
     _jog_leases.end(key, by="refused")
-    result = await _stop_owned_axes(key)
+    try:
+        result = await _stop_owned_axes(key)
+    except Exception as exc:  # noqa: BLE001 - traced; the refusal's own reason must reach the page
+        _trace.emit_exc("jog.refused_start_stop_owed", exc, cmd=cmd, lease=key[1])
+        return reply
     _settle_lease(key)               # its stop ran, or its failure is in this reply
     failed = sorted({*(reply.get("stop_failed") or []), *result["failed"]})
     _trace.emit("jog.refused_start_ended", level="info", cmd=cmd, lease=key[1], reason=reply.get("error"),
@@ -12013,7 +12020,7 @@ def _command_feature_refusal(cmd: str, msg: Dict[str, Any]) -> Optional[str]:
     stops. Free MDI is no job (the named exception, R336)."""
     via = msg.get("via")
     if via is not None:
-        if via not in _features.VIA_VALUES:
+        if not isinstance(via, str) or via not in _features.VIA_VALUES:
             return "Unknown input — reload the page"
         if cmd not in _WS_STOP_CMDS:
             why = _feature_refusal(_features.VIA_FEATURE[via])
@@ -12053,13 +12060,21 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
                 # contract) — by the COMMAND's class, never by the binding op
                 stop_tok = _stop_write.set(msg.get("cmd") in _WS_STOP_CMDS)
                 try:
-                    reply = await _handle_command_impl(msg, armed, conn_key)
                     # a refused start ends its jog lease HERE, whatever refused
-                    # it: the one place every refusal passes (the handler
-                    # answers its exceptions itself), still under the lock
+                    # it — a reply or an exception: the one place every refusal
+                    # passes, still under the lock. A cancel is no refusal
                     jog_lease = _leased_start_key(conn_key, msg)
-                    if jog_lease is not None and not reply.get("ok"):
-                        reply = await _end_refused_start(jog_lease, str(msg["cmd"]), reply)
+                    try:
+                        reply = await _handle_command_impl(msg, armed, conn_key)
+                    except Exception as exc:
+                        if jog_lease is None:
+                            raise
+                        reply = await _end_refused_start(jog_lease, str(msg["cmd"]), {"ok": False, "error": repr(exc)})
+                        if not reply.get("stop_failed"):
+                            raise            # the caller words it, as for every command
+                    else:
+                        if jog_lease is not None and not reply.get("ok"):
+                            reply = await _end_refused_start(jog_lease, str(msg["cmd"]), reply)
                 finally:
                     _stop_write.reset(stop_tok)
     finally:
@@ -15438,8 +15453,8 @@ def _controller_read(armed: bool) -> _ControllerRead:
     ONE fresh reader snapshot of the LIVE connection (_reader_fresh_snapshot,
     Codex R682 MT682-04): the kinematics, the compensation, the plane, the
     tool-change request — each unknown when there is none, closing only the
-    gates that need it (a stale reader closes no jog, no mode choice, no
-    manual spindle). Arm, the trip and the declaration facts are the
+    gates that need it (a stale reader alone closes no mode choice and no
+    manual spindle; a homed jog's own rule for it is _sl_unknown_kins_states). Arm, the trip and the declaration facts are the
     snapshot's. A failed poll is no read. Built by the snapshot's own rule
     (policy_state_from_payload over a payload-shaped read)."""
     if _shared_status is None:
@@ -20030,6 +20045,9 @@ async def ws_endpoint(ws: WebSocket):
                 # end of the connection. Each field still has its own check —
                 # this catch only keeps a missed form from tearing it down.
                 _trace.emit_exc("ws.reader_frame_failed", _frame_e, client_id=client_id, cmd=msg.get("cmd"))
+                _lkey = _leased_start_key(client.conn_key, msg)
+                if _lkey is not None:
+                    _jog_leases.end(_lkey, by="refused")     # like the full queue's: its stop is the timer's
                 _client_reply(client, {"type": "reply", "cmd": msg.get("cmd"), "ok": False,
                                         "error": f"Frame refused — {type(_frame_e).__name__}", **_req_echo(msg)})
 

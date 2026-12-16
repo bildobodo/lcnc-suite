@@ -323,8 +323,9 @@ class TestEachSwitch(_Store, unittest.TestCase):
         r = self._send({"cmd": "jog_cont", "axis": 0, "vel": 10, "via": "keyboard"})
         self.assertFalse(r["ok"])
         self.assertIn("via", r["error"])
-        r = self._send({"cmd": "mdi", "text": "G0 X1", "via": "wheel"})
-        self.assertEqual(r["error"], "Unknown input — reload the page")
+        for via in ("wheel", [], {}, 1):
+            r = self._send({"cmd": "mdi", "text": "G0 X1", "via": via})
+            self.assertEqual(r["error"], "Unknown input — reload the page", via)
 
 
 class TestTheJobs(_Store, unittest.TestCase):
