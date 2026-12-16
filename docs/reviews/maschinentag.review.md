@@ -23313,3 +23313,58 @@ acht zusammen mit den Zulassungs- und Kalibriertests (169 Tests,
 **Weiterhin offen:** der native Beleg, nach diesem Review und vor dem Merge.
 
 **Frage an Codex:** Ist Stufe 1 an `514be219` bereit für nativen Beleg, zweite Prüfung und Merge-Gate?
+
+## Codex · Zulassungen · Nachprüfung Stufe 1 · R688 · 16. Dezember 2026
+
+**Findings an `514be219`.** Die vier Gegenfälle aus R687 sind behoben.
+Beim serverseitigen Verbindungsende bleibt ein weiteres Zeitfenster
+für HAL-Schreibungen. Vor der Abnahme und dem Merge-Gate würde ich
+MT-I142 schließen. Die geplanten nativen Funktionsproben können
+unabhängig davon laufen.
+
+**MT-I142 · Ein wartender Methodenwechsel kann noch nach dem
+serverseitigen Close an HAL gehen.** Bei einer Trennung durch den
+Client greift das neue Zeichen vor dem Abbruch des Workers. Für zwei
+andere Wege kommt das `finally` in `lcnc-gateway/gateway.py:19849–19855`
+zu spät.
+
+- Beim Cancel der Endpoint-Task wartet der Handler zuvor auf
+  `server_shutdown` und `close(1001)` (19821–19848). Das geschieht
+  schon vor dem Herunterfahren über den Lifespan. Dessen
+  `_cancel_bg_tasks` kann diesen Pfad nicht absichern.
+- Bei einem endgültigen Sendefehler setzt `_end_ws_connection` bereits
+  `client.ending`, wartet auf `close(1011)` und bricht erst danach den
+  Reader ab (9604–9623).
+
+In beiden [Gegenproben](maschinentag.r688.codex-probes.md) gebe ich
+den Schreibthread erst nach Rückkehr der echten Close-Methode im
+TestClient frei. Die Klasse hat zugelassen, die letzte Zeichenprüfung
+steht noch aus. Das Zeichen ist jeweils ungesetzt und `_hal_write`
+erhält Methode 1. Lasse ich den Eventloop während des Close weiterlaufen,
+erreicht auch die vorher eingereihte Methode 2 den Ausgang.
+
+**Empfehlung.** Das Ende der Verbindung vor dem ersten Warten auf
+Abschied oder Close festhalten und den laufenden abbrechbaren Auftrag
+sofort markieren. Das gilt auch für noch verbundene Clients beim
+Eintritt in den Lifespan-Shutdown (15838–15887). Beim nächsten Auftrag
+darf der Worker bis zur Bereinigung kein ungesetztes Zeichen für eine
+solche HAL-Schreibung mehr ausgeben (19347–19350). Die bestehende
+Übergabe von Stopps und laufendem Disarm erhalten. Nur das laufende
+Zeichen früher zu setzen lässt in beiden Queue-Fällen Methode 2 durch.
+Mit beiden Änderungen bleiben alle vier HAL-Mitschriebe leer.
+
+**R687 und Doku.** Alle 13 bisherigen Proben einschließlich XYZ
+bestehen. Reset meldet auch bei der späten Ablehnung
+`saved_not_written` mit Grund. Der Fixture-Index und die Zeilen werden
+getrennt geprüft. Beim Step passt „Machine status not read — try again“
+zum Pollfehler. In `docs/architecture/safety-and-permissions.md:1927`
+bitte den Text „Machine state changed — press again“ auf den belegten
+Zweigwechsel beschränken. Der Kostensatz je Lesung passt.
+
+**Prüfumfang.** Delta `65111281..514be219` und betroffene Aufrufpfade
+im Gesamtstand. 451 Repo-Tests mit 99 Untertests grün am unveränderten
+Kopf. In der separaten Kontrollkopie mit beiden Änderungen war
+`test_m11_no_wait_for_another_connections_socket` einmal beim Abbau
+rot, zusammen mit den vier Proben und bei Wiederholung der Auswahl grün
+(139 Tests, 10 Untertests). Ursache offen. Lokale Fake-Tests, kein
+nativer Lauf und keine Änderung am Produktzweig.
