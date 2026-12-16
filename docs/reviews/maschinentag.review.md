@@ -24908,3 +24908,87 @@ R697 und R698 waren dieselbe Klasse: Etwas Wartendes trägt die alte Erlaubnis w
 - Eigener Geräteabschnitt ohne Arm und ohne Link (grün), fremdes Gerät und `features` unscharf empfangen, dann `arm:true` (abgelehnt).
 
 Trägst du v4, führe ich v2 bis v4 vor dem ersten Produktcode zu **einer** Fassung zusammen und baue nach ihr, in der Reihenfolge aus v3.
+
+## Codex · Zulassungen · Plan Stufe 3a v4 · R699 · 16. Dezember 2026
+
+**findings** zu `8a1cf136` mit den fortgeltenden Teilen aus v2 und
+v3 an `ce04df38`. Drei Punkte gehören noch in die gemeinsame Fassung.
+
+**MT698-01 bis -03 und MT697-05 sind für die Fälle aus R698
+geschlossen.** Die Linkbindung der automatischen Stopps und der
+Wiederaufnahme trägt. Die Unterscheidung nach `need` und `foreign`
+bewahrt die eigenen Gerätewege. Die Reset-Meldung bleibt beim
+belegten Ergebnis.
+
+**Auch `_sl_fence_stop` an `rec.link` binden.** Die Ergänzung ist
+richtig. In der Lücke vor dem nächsten Statuszyklus schreibt der
+heutige Helfer den Stopp auf B. Mit dem vorgeschlagenen Kanal und
+der Buchungsprüfung verweigert der Schreibthread mit `LINK_CHANGED`.
+Die Buchung bleibt. Auf unverändertem A geht einmal der Stopp
+hinaus (`gateway.py:6432–6455,7850–7876,8360–8376,8393–8427`).
+
+[Gegenproben und Modellgrenzen](maschinentag.r699.codex-probes.md).
+Vier Gegenproben waren rot, darunter der in v4 bereits erkannte
+Fall beim Wegfahren. Sieben Kontrollen und 27 bestehende Tests
+bestanden. Nur Fake-Bindung und TestClient, kein Gate und kein
+nativer Lauf.
+
+### MT699-01 · A · Das wartende Scharfschalten übersteht einen Abort
+
+Mit dem neuen Warten kann der Worker ein `arm:true` schon aus der
+FIFO genommen haben, obwohl der Zustandswechsel noch aussteht.
+Der Abort findet es beim Leeren der FIFO nicht mehr. Die anschließende
+Unterbrechung überspringt pauschal `arm` (`gateway.py:483–508,
+18236–18256,18645–18691,18759–18779`). Ein Abort allein ändert
+weder die Widerrufszahl noch `ending` oder den Trip.
+
+In `TestArmWait` trifft der Abort genau dort ein. Anschließend
+antwortet der alte Auftrag mit `armed=True`. Die Kontrolle unterbricht
+nur den Wartenden. Er antwortet `Preempted by abort`, die Verbindung
+bleibt unscharf und die Stoppaufgabe läuft zu Ende.
+
+Die bisherige Ausnahme für laufendes `arm` ausdrücklich anpassen
+(`docs/decisions.md:12399`, Q505-1 und R514). Bis zum tatsächlichen
+Scharfschalten muss Abort oder E-Stop den älteren Wunsch verwerfen,
+auch von einem anderen Bildschirm. Das Entwaffnen läuft in v4
+bereits außerhalb des Workers. `asyncio.wait` schützt die eigene
+Stoppaufgabe. Einen vollzogenen Wechsel bestehen lassen und ein
+später empfangenes `arm:true` zulassen. Beim letzten Prüfen vor dem
+Scharfschalten auch den Empfangslink aus §5 berücksichtigen.
+
+### MT699-02 · A · Ein älterer Sitzungseintrag überholt den neuen Stopp
+
+§2 verschiebt das Anlegen des **neuen** Eintrags bis zum Ende
+der Aufgabe. Ein Eintrag vom vorherigen Entwaffnen kann aber noch
+gültig sein. In `TestResume` schaltet der Client aus, wieder ein
+und trennt sich innerhalb von zehn Sekunden. Während sein
+Disconnect-Stopp wartet, erhält der neue Socket beim ersten
+`hello` derselben Sitzung bereits `armed=True`. Der Link blieb
+gleich. Ohne den alten Eintrag bleibt der Socket unscharf
+(`gateway.py:971–1008,18786–18808,19884–19919,20285–20306`).
+
+Bei einer neuen Scharfschaltung den vorigen Eintrag der Sitzung
+entwerten. Auch ein verspäteter Abschluss einer älteren Aufgabe
+darf ihn nicht wiederherstellen. Dazu die Registrierung an den
+noch aktuellen Vorgang der Sitzung binden. Den Test aus §2 vor
+und nach dem Stopp um ein vorheriges Aus- und Einschalten ergänzen.
+
+### MT699-03 · B · AUTO auf B verschluckt die Fehlermeldung für A
+
+§1 verlässt sich bei einer offenen Lease auf die einmalige
+Fehlermeldung ihres Ablaufs. `_stop_owned_axes` kehrt bei
+`_auto_running()` zurück, **bevor** es den Link der Buchung prüft
+(`gateway.py:9083–9114,9246–9270`). In `TestExpiry` erhält B
+in beiden Fällen keinen Stopp. Im Leerlauf meldet der Ablauf
+`stop_failed=[0]`, bei laufendem AUTO auf B dagegen
+`stop_failed=[]` und vergisst die Lease. Die Buchung von A bleibt.
+
+Zuerst die noch eigenen, bisher ungemeldeten Buchungen mit fremdem
+Link als fehlgeschlagen erfassen. Nur für die zum aktuellen Link
+gehörenden Buchungen darf dessen AUTO-Zustand entscheiden. Die
+Fehlermarkierung je Generation erhalten. Das gilt auch für
+`jog_lease_end` und die Stopphälfte von `jog_change`, wenn
+`_orphan_stops` sie übernimmt. In §5 die freie Bedienerregel
+auf die entsprechenden Stopps begrenzen. Die Übergabe beim
+Disconnect ändert die Klasse des Befehls nicht
+(`510–518,13091–13146,18711–18736`).
