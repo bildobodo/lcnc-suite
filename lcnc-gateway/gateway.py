@@ -8851,7 +8851,9 @@ def _jog_motion_mode(jf: int) -> int:
 
 async def _jog_take_mode(jf: int, identity: bool, beyond: List[int], admit: Callable[[], Optional[str]]) -> None:
     """Put motion in the mode a homed jog was CHOSEN for, or refuse the jog
-    (_WriteRefused) — never the other mode instead.
+    (_WriteRefused) — never the other mode instead: a switch that did not take
+    is refused at the jog's own write, which reads the motion mode again
+    (`jog_admit`; Codex R693: the return that failed jogged the joint).
 
     While a joint sits outside its own soft-limit window (_JogBasis.beyond,
     gateway_util.joint_window_sides) motion refuses every world-mode move —
@@ -8876,11 +8878,6 @@ async def _jog_take_mode(jf: int, identity: bool, beyond: List[int], admit: Call
         rc = await _cmd_blocking(link(), op(linuxcnc.command.teleop_enable, 1), wait=2,
                                  admit=_teleop_return_admit(identity, admit))
         _trace.emit("jog.teleop_restored", level="info", rc=rc)
-    link().stat.poll()
-    if safe_get("motion_mode", None) != _jog_motion_mode(jf):
-        # the switch did not take: a joint jog must not go out as an axis', nor
-        # the reverse (Codex R693: the return that failed jogged the joint)
-        raise _WriteRefused(JOG_MODE_CHANGED)
 
 
 def _jog_axis_arg(idx: int, jf: int) -> int:

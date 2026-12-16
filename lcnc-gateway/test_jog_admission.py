@@ -526,8 +526,13 @@ class TestUnknownKinematics(_Switchable):
         self.refused_untouched(self.both(lambda: setattr(self, "kins_raw", 0.0)), gateway.JOG_MODE_CHANGED)
 
     def test_a_value_not_read_is_no_proof(self):
-        self.feedback(NAN, 1.0, -1.0)
-        self.refused_untouched(self.one(), sl.LIMITS_UNREAD.format(L="Axis"))
+        cases = {"the feedback": lambda: self.feedback(NAN, 1.0, -1.0),
+                 "the world position": lambda: self.world(NAN, 1.0, -1.0)}
+        for name, unread in cases.items():
+            with self.subTest(name):
+                self.at(1.0, 1.0, -1.0)
+                unread()
+                self.refused_untouched(self.one(), sl.LIMITS_UNREAD.format(L="Axis"))
 
     def test_without_a_proven_mapping_nothing_proves_the_identity_window(self):
         with mock.patch.object(gateway, "_sl_mapping", return_value=None):
@@ -631,3 +636,27 @@ class TestTheMoveOffsReasonAtItsSwitches(_SL):
         r = self.switched(lambda: self.at(-0.4, 1.0, -1.0), linuxcnc.MODE_MDI)
         self.assertEqual(r, {"ok": True})
         self.assertEqual([c[0] for c in self.calls()], ["mode", "teleop_enable", "jog"])
+
+
+class TestTheMoveOffsKinematicsAtItsWrites(_Switchable):
+    """The bounded step off a limit belongs to the proven identity machine:
+    its joint past the limit is no reason in TCP, nor in a mode nobody read."""
+
+    def test_another_or_an_unread_mode_starts_nothing(self):
+        self.warm()
+        for raw in (1.0, None):
+            for mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_MANUAL):
+                for motion in ("teleop", "free"):
+                    with self.subTest(raw=raw, task_mode=mode, motion=motion):
+                        self.kins_raw = 0.0
+                        self.in_mode(motion)
+                        self.at(-0.5, 1.0, -1.0)
+                        current().stat.task_mode = mode
+                        self.fresh()
+
+                        def changed(raw=raw, mode=mode):
+                            self.kins_raw = raw
+                            current().stat.task_mode = mode
+                        r = self.at_the_write(self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1}),
+                                              changed, snapshot=self.published(task_mode=mode))
+                        self.refused_untouched(r, gateway.JOG_MODE_CHANGED)

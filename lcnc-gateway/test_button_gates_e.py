@@ -294,6 +294,12 @@ class TestTheJogGate(unittest.TestCase):
         self.assertTrue(evaluate_permissions(state(is_homed=False, joint_jog_before_homing=True))["jog"])
         self.assertTrue(evaluate_permissions(state(is_homed=True))["jog"])
 
+    def test_a_kinematics_mode_nobody_supports_closes_the_homed_jog_only(self):
+        # before homing the jog is the declared joint's, whatever the mode
+        raw3 = {"kins_switchable": True, "kins_type": 3}
+        self.assertTrue(evaluate_permissions(state(is_homed=False, joint_jog_before_homing=True, **raw3))["jog"])
+        self.assertFalse(evaluate_permissions(state(is_homed=True, **raw3))["jog"])
+
     def test_the_rest_still_applies(self):
         for over in ({"armed": False}, {"is_estop": True}, {"is_enabled": False},
                      {"is_idle": False, "is_running": True}):
