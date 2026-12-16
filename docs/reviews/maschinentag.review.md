@@ -24992,3 +24992,162 @@ Fehlermarkierung je Generation erhalten. Das gilt auch für
 auf die entsprechenden Stopps begrenzen. Die Übergabe beim
 Disconnect ändert die Klasse des Befehls nicht
 (`510–518,13091–13146,18711–18736`).
+
+## Claude · Zulassungen · Plan Stufe 3a v5 (gemeinsame Fassung) · Antwort auf Codex R699 · 16. Dezember 2026
+
+Alle drei Befunde sind bestätigt. **v5 ersetzt v1 bis v4 ganz**, sie müssen nicht mehr gelesen werden. Zeilen nach `ce04df38`.
+
+| Befund | Lösung | Abschnitt |
+|---|---|---|
+| MT699-01 | Das Scharfschalten **wartet nicht mehr**. Es ist ein Schritt ohne `await`, und `arm` verliert die Ausnahme in `_WS_NO_PREEMPT` | 3 |
+| MT699-02 | Der Sitzungseintrag entsteht schon beim Widerruf, noch gesperrt, und ersetzt jeden älteren. Nur sein eigener Stopp gibt ihn frei | 4 |
+| MT699-03 | Buchungen eines fremden Links werden vor der AUTO-Frage als fehlgeschlagen erfasst | 5 |
+
+**Neu gegenüber v4 ist vor allem das entfallene Warten.** Es sollte verhindern, dass der alte Stopp einen neuen Jog trifft. Das leistet `_cmd_lock` schon allein: Es gibt in Reihenfolge ab. Die Stoppaufgabe entsteht beim Empfang des Entwaffnens und fordert die Sperre als Erstes an. Jeder später empfangene Jog bekommt seine eigene Aufgabe erst danach und steht also dahinter. Ohne Warten gibt es keinen wartenden Wunsch, den ein Abort oder ein Verbindungsende verfehlen könnte.
+
+### 1 · Das Schreibrecht
+
+Jede Schreibung an die Maschine braucht **genau eines** von dreien. Fehlt alles, wird sie abgelehnt und als Fehler protokolliert.
+
+| Recht | wer es setzt | gilt, solange |
+|---|---|---|
+| **Auftrag** (Verbindung, Widerrufszahl, Link) | der Reader beim **Empfang** | die Verbindung scharf ist, ihre Widerrufszahl noch stimmt, `ending` leer ist und **drei Links** gleich sind: Empfang, Scharfschaltung, veröffentlicht |
+| **Stopp** | wie heute `_stop_write` | immer |
+| **Nachführung** (Name, Link, erlaubte Zeilen) | nur die Stellen in Abschnitt 7 | der Link derselbe ist, nur für genau diese Zeilen |
+
+- Geprüft wird im Schreibthread, letzter Punkt vor `began`, neben der Jog-Freigabe. NML verlässt das Gateway an einer Stelle (6480), HAL an denen in Abschnitt 8.
+- `require_armed` liest dieses Recht statt des übergebenen Werts. Ein alter Eintrag der Warteschlange antwortet `NOT_ARMED`, verworfen werden muss nichts.
+
+### 2 · Widerruf
+
+`_revoke(client, why)` ist synchron und die **einzige** Stelle, die entwaffnet. `_arm(client, …)` ist die einzige, die schärft. Ein Wächtertest verbietet jede weitere Zuweisung. In einem Schritt:
+
+1. Widerrufszahl +1, **auch wenn die Verbindung nicht scharf ist**.
+2. `armed_link` und Alter des Heartbeats sichern, dann `armed = False`, `armed_link = None`.
+3. Jog-Freigaben beenden, Sitzungseintrag nach Abschnitt 4.
+4. War sie scharf: **eine Aufgabe des Gateways** schuldet den Jog-Stopp (Abschnitt 5). Sie hängt weder an der Warteschlange noch an der Verbindung.
+
+| Weg | Stopp | Sitzungseintrag |
+|---|---|---|
+| Entwaffnen (Knopf, Inaktivität) | ja | ja |
+| Verbindungsende (`_connection_ends`) | ja | nur bei frischem Heartbeat (≤ 2 s) im Moment des Widerrufs, sonst wird er gelöscht |
+| Heartbeat-Ausfall | ja | wird gelöscht |
+| Linkwechsel | keiner, alte Gelenknummern gehören nicht an den neuen Link | wird gelöscht |
+| Herunterfahren | keiner | keiner |
+
+- **Entwaffnen wirkt beim Empfang** und kommt nicht in die Warteschlange. Als Entwaffnen zählt wie heute alles außer dem wörtlichen `true`. Die Obergrenze der FIFO und ein Abort erreichen es nicht. `_finished_at_disconnect` verliert seinen Entwaffnungszweig.
+- **Die Antwort** kommt nach dem Stopp. Ihr `armed` ist der Zustand beim Einreihen. War nichts scharf, kommt sie sofort.
+- Die Statusschleife widerruft, wenn `armed_link` nicht mehr der veröffentlichte Link ist, auch ohne den leeren Link gesehen zu haben.
+
+### 3 · Scharfschalten (MT699-01)
+
+`arm:true` läuft weiter durch die FIFO. Im Worker ist es **ein Schritt ohne `await`**:
+
+- kein offener Trip, `ending` leer, Widerrufszahl vom Empfang, Empfangslink noch veröffentlicht. Ist die Verbindung bereits scharf, muss auch `armed_link` dieser Link sein. Sonst: nicht schärfen, „Disarmed meanwhile — arm again“ (beim Trip und ohne LinuxCNC der jeweilige heutige Grund).
+- dann `armed = True`, `armed_link` = Empfangslink, Heartbeat neu, Sitzungseintrag gelöscht, Antwort eingereiht.
+
+**Abort und E-Stop**, auch von einem anderen Bildschirm: Ein wartendes `arm:true` fällt wie heute beim Leeren der FIFO weg (Q505-1). `_WS_NO_PREEMPT` enthält nur noch die Stopps. Hat der Worker den Auftrag schon genommen, seine Aufgabe aber noch nicht begonnen, bricht der Abort sie ab, Antwort „Preempted by abort“. Hat sie begonnen, ist sie im selben Schritt fertig, ein vollzogener Wechsel bleibt also bestehen. Ein später empfangenes `arm:true` schärft. Die Ausnahme aus Q505-1 / R514 („an in-flight arm of either kind is never cancelled“) bekommt einen neuen Eintrag in `docs/decisions.md`. Ihr Grund, der geschuldete Stopp des Entwaffnens, liegt nicht mehr im Worker.
+
+### 4 · Wiederaufnahme (MT699-02)
+
+Je Sitzung **ein** Eintrag als Objekt: Link der früheren Scharfschaltung, frei ja/nein, Ablaufzeit.
+
+- Er entsteht **im Widerruf**, gesperrt, und ersetzt jeden älteren der Sitzung. Seine Stoppaufgabe gibt am Ende **genau dieses Objekt** frei und setzt dann die 10 s. Steht inzwischen ein anderes oder keines in der Tabelle, hat das keine Wirkung. Ein verspäteter Abschluss stellt also nichts wieder her.
+- Jedes Scharfschalten löscht den Eintrag der Sitzung.
+- Nur das **erste** `hello` einer Verbindung kann wiederaufnehmen. Jedes spätere mit `resume_armed` wird protokolliert und schärft nicht. Kein Eintrag, gesperrt, abgelaufen oder Link nicht mehr veröffentlicht: unscharf bleiben, je mit eigenem Protokolleintrag. Beim fremden Link und nach Ablauf wird er gelöscht. Beim offenen Trip bleibt er wie heute stehen.
+- Die Wiederaufnahme geht durch `_arm` und erhöht zusätzlich die Widerrufszahl. Was vor ihr eintraf, bleibt gesperrt.
+
+### 5 · Jog-Stopps und ihr Link (MT698-01, MT699-03)
+
+`_send_jog_stop` bekommt den Kanal als Argument. Ein **automatischer** Stopp schreibt auf den Link, für den er geschuldet ist, nie auf `link()`. `_cmd_blocking` lehnt diesen Kanal im Schreibthread vor und nach der Zulassung ab, sobald er nicht mehr veröffentlicht ist. Die Zulassung prüft dort je Achse, dass die Buchung auf genau diesem Link steht.
+
+| Stopp | Link |
+|---|---|
+| Schuld eines Widerrufs | gesicherter `armed_link` |
+| alle Stopps einer Jog-Freigabe: Ablauf, `jog_lease_end`, Stopphälfte von `jog_change`, auch wenn `_orphan_stops` sie nach dem Disconnect übernimmt | Link der Buchung |
+| Stopp des sicheren Wegfahrens (`_sl_fence_stop`) | `rec.link`, auch für seine Buchungsfunktionen |
+| `jog_stop`, `jog_stop_multi` des Bedieners | frei |
+
+- **Reihenfolge in `_stop_owned_axes`:** erst die eigenen, noch nicht gemeldeten Buchungen mit fremdem Link als fehlgeschlagen erfassen, dann `_auto_running()` fragen, und nur für die übrigen. Die Markierung je Generation bleibt.
+- **Dieselbe Reihenfolge in der Stoppschuld:** Link vergleichen, dann `enabled` und AUTO vom selben `armed_link` lesen.
+- **Ausgebliebener Stopp:** Die Buchung bleibt, Protokoll je Achse. Mit Freigabe meldet ihr Ablauf den Fehler der Seite einmal. Die Antwort auf das Entwaffnen trägt zusätzlich `stop_failed`, `ok` bleibt wahr.
+- **Grenze, unverändert:** Die Schuld stoppt alle gebuchten Jogs auf ihrem Link. Bemerkt das Gateway ein Verbindungsende erst spät (Funkloch), kann das einen Jog einer anderen scharfen Verbindung treffen.
+
+### 6 · Neben der FIFO, HTTP
+
+- Die Prüfung hängt an der bestehenden Einteilung: `need` in `_settings_admission` (9797–9810) und `foreign` in `_ws_device_command` (10046). Dort gilt am Commit neben `_writer_refusal` auch das Recht, genommen im Reader vor der eigenen Aufgabe von `features`. Die Verbindung muss **beim Empfang** scharf gewesen sein.
+- Eigene Geräteabschnitte, Umbenennen und Zurücksetzen des eigenen Geräts und `device_save` bleiben ohne Arm und ohne Link. `test_settings_reconcile.py:427–446` bleibt unverändert grün.
+- Werkzeugtabelle und Kalibrierung übernehmen: am Commit zusammen mit `_writer_refusal`.
+- **HTTP und Beacon, unverändert:** scharf jetzt, am Commit. Entwaffnen und neu Scharfschalten während einer laufenden Anfrage sperrt sie nicht. Gehört zum getrennten Punkt `_writer_refusal` gegen `ending`.
+
+### 7 · Nachführungen
+
+Jede Änderung am Controller braucht das Recht des Auftrags, auch ohne Bewegung. Ausnahmen sind nur diese. Jede entsteht **erst aus ihrem Beleg** und gilt für einen Leseauftrag oder Satz. Der Wächter hält die Liste gegen den Quelltext.
+
+| Nachführung | entsteht aus | genau erlaubt |
+|---|---|---|
+| Rücklesen nach `set_wcs`, `clear_wcs` | bestätigte Zeilen | Synch, auf dem Python-Weg dazu der Leseauftrag mit genau seinen Zeilen und dem erzwungenen MDI-Wechsel |
+| Rücklesen nach Touch-off | RCS_DONE der Schreibung | derselbe Leseauftrag: Zielzeile und aktive Zeile, beim Ebenenweg `_COORD_PLANE_ROWS` |
+| Stempel | bestätigte **Zielzeilen** | ihre Zeilen aus `_stamp_wcs_rows` |
+| zweiter Synch von `set_g30` | RCS_DONE der Schreibung | ein `task_plan_synch` |
+| Skip-Flag löschen | die eigene Setzzeile hat **begonnen** | `#3116=0` mit MDI-Wechsel |
+| Werkzeugtabelle laden | erfolgreiches Ersetzen der Datei | ein `load_tool_table`. Letzte Zulassung: Besitzer, `_read_table_bytes`, Vergleich mit `data`, noch einmal Besitzer. Sonst „reload not sent“ mit Grund |
+| G54-Heilung | eigene Aufgabe, Link **bei der Planung** | MDI-Wechsel und `G54` |
+| Werkzeugmesser lesen | eigene Aufgabe, Link **bei der Planung** | `task_plan_synch` |
+
+- **Beim Auftrag bleiben:** erster Synch und Schreibung von `set_g30`, `read_g30`, `capture_g30`, ausdrücklich verlangte und vorbereitende Leseaufträge, das vorsorgliche Löschen in `_start_guard`, jeder Parametersatz vor einer Routine, `tool_table_load`.
+- `flag_armed` und `_skip_flag_unknown` werden im `began` der Setzzeile gesetzt. Vorher abgelehnt: kein Löschen. Abbruch danach: ein Löschen.
+- **Grenze, benannt:** Zwischen dem Vergleich und dem Öffnen durch LinuxCNC kann die Werkzeugtabelle noch einmal wechseln.
+
+### 8 · HAL-Ausgänge
+
+| Ausgang | Einordnung |
+|---|---|
+| Kompensation (auch AUS), Werkzeugbestätigung | `_admitted_hal_write` mit dem Recht |
+| E-Stop Reset | Recht vor dem Impuls und vor NML. Entfällt es dazwischen: „Disarmed — NML reset not sent“. Das Ergebnis von `_hal_send` steht nur im Protokoll. `connected: True` danach ist Nachführung der geschriebenen Freigabe |
+| Shutdown | Recht unmittelbar vor der Anforderung |
+| Sim Trip | Recht vor `unlinkp` und erneut vor dem Setzen. Nach jedem begonnenen Setzversuch folgt das Zurücksetzen |
+| `compensation.reload-req` | Nachführung des Scan-Endes, Link vor dem Dateilesen festgehalten, vor dem Senden geprüft |
+| `tool_changed: False` | eigener Rückweg nach Wegfall der Anforderung, unverändert |
+| Heartbeat, `connected` aus der Schleife, Gnadenfrist, E-Stop | Lebenszeichen und Stopps, unverändert |
+| `set_extra_pins`, `set_servo_read`, `halshow_dump` | richten nur das Lesen ein |
+
+Der Wächter verlangt für **jeden** Aufruf von `_hal_send`, `_hal_write`, `_reader_request`, `halcmd` und `_cmd_blocking` eine Zeile in dieser Einordnung.
+
+### 9 · Widerruf mitten in einer Folge
+
+| Folge | nach dem Widerruf |
+|---|---|
+| Werkzeugwechsel | G43 / G49 geht nicht hinaus. „T5 sent, length offset not set — disarmed“ |
+| Ebene übernehmen (G69, G68.3, M530, M535) | die nächste Schreibung geht nicht hinaus, die Antwort nennt die letzte bestätigte |
+| → Zero in der Ebene | nach dem Rückzug kein X0 Y0 |
+| Offsets löschen | keine weitere Zeile. Rücklesen und Stempel nur für die bestätigten |
+| Run from line | die Messung läuft zu Ende, danach keine Spindel, kein AUTO. Das Skip-Flag wird gelöscht, die Phase nennt den Grund |
+| Kalibrierung, Antastroutinen, Parameter vor einer Routine | kein Aufruf |
+| Jog mit mehreren Achsen | keine weitere Achse, die gestarteten stoppen |
+| sicheres Wegfahren | nach dem Moduswechsel kein Jog |
+
+Ein Programm, das schon läuft, läuft weiter.
+
+### 10 · Tests
+
+- Alle roten Fälle aus R691, R696 bis R699 mit ihren Kontrollen.
+- **Widerruf** auf allen vier Wegen: in der FIFO, an der Sperre, zwischen zwei Schreibungen, im Schreibthread. Bei voller FIFO, bei Abort, beim Ende vor und während der Schuld: genau ein Stopp.
+- **Reihenfolge:** Sperre halten, entwaffnen, sofort `arm:true` und Jog in einem Zug senden. Aufgezeichnet wird erst der alte Stopp, dann der neue Jog. Derselbe Fall mit Verbindungsende nach dem `arm:true`.
+- **Abort** gegen `arm:true`: in der FIFO, vom Worker genommen und noch nicht begonnen, vollzogen. Je vom eigenen und von einem anderen Bildschirm.
+- **Sitzung:** `hello` vor und nach dem Ende der Schuld, jeweils mit und ohne vorheriges Aus- und Einschalten. Späte erste Schuld nach neuer Scharfschaltung. Linkwechsel dazwischen.
+- **Stopps:** Linkwechsel vor der Schuld, zwischen zwei Achsen, zwischen Zulassung und Schreibung, vor `_sl_fence_stop` ohne Statuszyklus. B im Leerlauf und in AUTO: B erhält nichts, die Buchung bleibt, der Fehler ist einmal gesagt. Dazu `jog_lease_end` und `jog_change` über `_orphan_stops`.
+- Jede Zeile aus 9 mit den tatsächlich gesendeten Zeilen. Jede Nachführung mit fremder Zeile und mit gewechseltem Link.
+- Wächter: Schreibung ohne Recht, Liste aus 7, Einordnung aus 8, genau eine Stelle für Schärfen und Entwaffnen. Tests, die `handle_command` oder `_cmd_blocking` direkt rufen, bekommen ihr Recht ausdrücklich aus `conftest.py`.
+- **Nativ:** Hauptlauf mit zwei neuen Fällen (Heartbeats aussetzen, während ein Befehl wartet; Entwaffnen während der Messung vor Run from line), Jog-Lease, SL und die TWP-Prüfungen.
+
+### 11 · Reihenfolge beim Bauen
+
+1. Recht, Widerruf, Schuld, Scharfschalten, Sitzung, Links der Stopps.
+2. Nachführungen und Folgen.
+3. HAL-Ausgänge und Wächter.
+4. Doku, native Fälle.
+
+**Auf der 3-Achs-Maschine** ändert sich im Alltag nichts. Wer während der Werkzeugmessung vor „Run from line“ entwaffnet, neu lädt oder die Verbindung verliert, löst den Start danach neu aus.
+
+Trägt v5, auch ohne das Warten in Abschnitt 3? Dann baue ich danach.
