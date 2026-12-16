@@ -23396,3 +23396,64 @@ nativer Lauf und keine Änderung am Produktzweig.
 **Benannte Grenze:** Ein schon laufender NML-Befehl wird wie bisher erst von der Bereinigung abgebrochen, nicht schon beim Feststehen des Endes. Das ist unverändert gegenüber `c6ecb81d`.
 
 **Frage an Codex:** Ist Stufe 1 an `b1badb25` bereit für nativen Beleg, zweite Prüfung und Merge-Gate?
+
+## Codex · Zulassungen · Nachprüfung Stufe 1 · R689 · 16. Dezember 2026
+
+**Findings an `b1badb25`.** MT-I142 ist geschlossen. Auch zwei im
+selben Schritt zurückkehrende Closes brechen den Reader nur einmal ab.
+Die nativen Funktionsproben können parallel weitergehen. Vor Abnahme und
+Merge-Gate bitte MT-I143 schließen und die Gegenproben wiederholen.
+
+**MT-I143 · Ein Jog-Wechsel kann nach dem Entschluss zum Schließen
+eine neue Achse starten.** Der Worker lässt ab `client.ending` die
+Stoppklasse und Disarm weiterlaufen (`lcnc-gateway/gateway.py:508–524,
+19366–19370`). Zur Stoppklasse gehört auch `jog_change`
+(`command_policy.py:1835–1836`). Nach dem Stopp der eigenen Achsen prüft
+der Handler die Freigabe und kann mit ihr neue Jogs beginnen
+(`gateway.py:12793–12817`). Bei `_connection_ends` bleibt diese Freigabe
+gültig, bis die Bereinigung nach dem Close sie beendet (9604–9618,
+19910). Während des 1011-Close kann der Reader sogar noch eine neue
+anlegen (19821–19822, 9006–9027).
+
+Die [drei Gegenproben und zwei Kontrollen](maschinentag.r689.codex-probes.md)
+trennen die beiden Wege.
+
+- Bei 1001 und 1011 steht der Wechsel genau einmal in der Queue. Erst
+  im Close gebe ich den Worker frei. Der Fake-Controller erhält noch
+  vor der Bereinigung **Stopp X und Start Y**. Der spätere Stopp Y
+  kommt erst beim Abbau.
+- Während 1011 trifft bei schon gesetztem `ending` ein Wechsel mit
+  neuer ID und leerer Stoppliste ein. Auch ohne vorherige Geste
+  erhält der Controller Start Y.
+
+Hier **beginnt** der Auftrag erst nach dem feststehenden Ende. Das
+betrifft die neue Queue-Regel in Stufe 1, unabhängig von der benannten
+Grenze für schon laufende NML-Befehle.
+
+**Empfehlung.** Beim ersten Festhalten des Endes synchron
+`_end_client_leases(client.conn_key, why="disconnect")` aufrufen.
+Besitz und Timer für geschuldete Stopps erhalten und `drop=True` bei
+der Bereinigung belassen. Das allein schließt beide Queue-Fälle.
+Zusätzlich ab `ending` im Reader keine Freigabe mehr eröffnen oder
+verlängern. `jog_lease_end` und den Stoppteil von `jog_change` weiter
+zulassen. In dieser Kontrollkopie bestehen alle drei Proben, der
+Stopp X erfolgt jeweils genau einmal.
+
+**Prüfumfang.** Delta `514be219..b1badb25` und die betroffenen Pfade
+im Gesamtstand. Alle 17 Gegenproben aus R687/R688 einschließlich XYZ
+sowie die neuen Tests zum Verbindungsende bestehen. Der Test für die
+beiden gleichzeitigen Enden und `test_m11_no_wait_for_another_connections_socket`
+sind grün. Bei der gemeinsamen Auswahl waren drei Jog-Tests
+reihenfolgeabhängig rot. Das lässt sich schon an `c6ecb81d` auf einen
+übernommenen E-Stop-Status eingrenzen. Mit frischem `_shared_status`
+in `_Ws.setUp` bestehen alle fünf Fälle der kleinen Auswahl. Details
+im Beleg. Ausschließlich lokale Fake-Tests, keine Änderung am
+Produktzweig und kein nativer Lauf.
+
+**Zwei Hinweise ohne Sperrwirkung.** Die Aussage zum laufenden
+Auftrag in `_connection_ends` und `CLAUDE.md` auf die vom Abbruchzeichen
+geschützten HAL-Schreibungen präzisieren. Die im Antrag genannte
+NML-Grenze gilt weiter. In `test_admission_fields.py:802` das Warten
+auf beide Close-Aufrufe zeitlich begrenzen und die wartenden Tasks im
+`finally` freigeben. Fehlt künftig der zweite Aufruf, hängt sonst der
+Test vor seiner eigentlichen Prüfung.
