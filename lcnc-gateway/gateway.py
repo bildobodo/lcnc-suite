@@ -2928,7 +2928,8 @@ def _start_message_reader() -> None:
 
 #: a STOP's writes pass the message reader's admission (F-FLOOD v2 §3) — set
 #: by the caller's class: handle_command for the stop commands
-#: (_WS_STOP_CMDS, ONE source), _send_jog_stop for every jog stop
+#: (_WS_STOP_CMDS, ONE source), _send_jog_stop for every jog stop; a jog
+#: START clears it (_start_jogs: jog_change's start half is no stop)
 _stop_write: contextvars.ContextVar[bool] = contextvars.ContextVar("stop_write", default=False)
 #: the running command's abort sign (admission package stage 1, Codex R684
 #: MT684-02 / R685): a threading.Event the preemption and the disconnect set
@@ -8460,12 +8461,18 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
 async def _start_jogs(cmd: str, armed: bool, entries,
                       lease_key: Optional[Tuple[str, int]] = None) -> Dict[str, Any]:
     """A jog start (_start_jogs_admitted), every write of it bound to
-    `lease_key`: the lease is the LAST term before each one (_write_lease)."""
-    tok = _write_lease.set(lease_key)
+    `lease_key`: the lease is the LAST term before each one (_write_lease).
+    A start is never a stop's write (admission package stage 2, Codex R683
+    MT683-04): `jog_change` is of the stop class for its stop half, and its
+    start half went past the message reader's admission and the soft-limit
+    fence with it. The stops inside a start set their own (_send_jog_stop)."""
+    lease_tok = _write_lease.set(lease_key)
+    stop_tok = _stop_write.set(False)
     try:
         return await _start_jogs_admitted(cmd, armed, entries, lease_key)
     finally:
-        _write_lease.reset(tok)
+        _stop_write.reset(stop_tok)
+        _write_lease.reset(lease_tok)
 
 
 async def _start_jogs_admitted(cmd: str, armed: bool, entries,
