@@ -22,6 +22,7 @@ import json
 import threading
 import time
 import unittest
+from concurrent import futures
 from unittest import mock
 
 import fake_linuxcnc
@@ -35,6 +36,7 @@ import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
 from link_fixture import current  # noqa: E402
+from test_admission_fields import ws_endpoint_task  # noqa: E402
 from test_button_gates import _RecordingCmd, _payload, _run, controller_reads  # noqa: E402
 from test_button_gates_d import _Writer  # noqa: E402
 
@@ -526,6 +528,13 @@ class TestTheChange(_Lease):
         self.assertEqual(r, {"ok": False, "error": jog_lease.JOG_LEASE_DEAD, "expired": True})
         self.assertEqual(self.writes(), [(JC, 1, 0, 5.0), (JS, 1, 0)])
 
+    def test_a_connection_whose_end_is_decided_between_the_halves_starts_nothing(self):
+        self.jog(1, axis=0)
+        msg = self.receive({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": [{"axis": 1, "vel": 5.0}]})
+        r = self.at_the_write(msg, lambda: gateway._connection_ends(self.writer, "disconnect"), at=1)
+        self.assertTrue(r.get("expired"), r)
+        self.assertEqual((self.starts(), self.stops()), ([(JC, 1, 0, 5.0)], [(JS, 1, 0)]))
+
     def test_an_ended_gesture_cannot_reopen_as_a_change(self):
         """The pad's Stop ends every lease (jog_lease_end): a later change of
         the same id starts nothing."""
@@ -622,6 +631,9 @@ class _Ws(unittest.TestCase):
     fake binding (a recording CMD), with the controller on, idle, homed."""
 
     def setUp(self):
+        # arm() waits for the first status: never one an earlier test left (an
+        # E-Stop of it refused the first jog, by the order of the files — R689)
+        self.enterContext(mock.patch.object(gateway, "_shared_status", None))
         saved = link_fixture.snapshot()
         self.addCleanup(link_fixture.restore, saved)
         orig = (gateway._get_lcnc_pid, gateway._nml_connectable, gateway.handle_command)
@@ -900,3 +912,107 @@ class TestTheClientsLeasesEnd(_Ws):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestADecidedEndStartsNoJog(_Ws):
+    """Codex R689 MT-I143: a change is a stop AND a start. From the step that
+    decides a connection's end (its close is still awaited) it writes its
+    stop half only — queued before it or read during the close — and no
+    renewal keeps a jog of it alive."""
+
+    X = {"cmd": "jog_cont", "lease": 8, "axis": 0, "vel": 5.0, "req_id": "x"}
+    TO_Y = {"cmd": "jog_change", "lease": 8, "stop": [0], "axes": [{"axis": 1, "vel": 5.0}]}
+
+    def _end(self, code, *, moving=True, queued=(), during=(), until):
+        """Returns the writes as the close returned: `until(commands done)`
+        held it open (bounded)."""
+        entered, at_close, closed = (threading.Event() for _ in range(3))
+        done, at, codes = [], [], []
+        real, close = self.real_handle, gateway.WebSocket.close
+
+        async def handle(msg, armed, conn_key=None):
+            if msg["cmd"] == "zz_hold":
+                entered.set()
+                await asyncio.to_thread(at_close.wait, 3)
+                return {"ok": True}
+            try:
+                return await real(msg, armed, conn_key)
+            finally:
+                done.append(msg["cmd"])
+
+        async def closing(ws, code=1000, reason=None):
+            if not at_close.is_set():
+                codes.append(code)
+                at_close.set()
+                deadline = time.monotonic() + 1.5
+                try:
+                    while not until(done) and time.monotonic() < deadline:
+                        await asyncio.sleep(0.005)
+                    await asyncio.sleep(0.03)      # a start would follow at once
+                finally:
+                    at.extend(self.writes())
+                    closed.set()
+            await close(ws, code=code, reason=reason)
+
+        async def end():
+            (cid, c), = gateway._clients.items()
+            deadline = time.monotonic() + 2
+            while c.cmd_queue.qsize() < len(queued) and time.monotonic() < deadline:
+                await asyncio.sleep(0.005)
+            self.assertEqual(c.cmd_queue.qsize(), len(queued))
+            if code == 1001:
+                ws_endpoint_task().cancel()
+            else:
+                await gateway._end_ws_connection(c.ws, c, cid, ws_endpoint_task(), "status send delivered nothing")
+
+        gateway.handle_command = handle
+        with mock.patch.object(gateway.WebSocket, "close", closing), \
+                mock.patch.object(gateway, "_END_CLOSE_S", 3), TestClient(gateway.app) as client:
+            try:
+                with client.websocket_connect("/ws") as ws:
+                    self.arm(ws)
+                    if moving:
+                        ws.send_json(self.X)
+                        self.pump(ws, 2, until=lambda f: f.get("req_id") == "x", renew=[8])
+                        self.assertTrue(self.reply("x")["ok"])
+                    if queued:
+                        ws.send_json({"cmd": "zz_hold"})
+                        self.assertTrue(entered.wait(2))
+                        for m in queued:
+                            ws.send_json(m)
+                    ending = client.portal.start_task_soon(end)
+                    self.assertTrue(at_close.wait(3))
+                    for m in during:
+                        ws.send_json(m)
+                    for _ in range(40):             # the page renews on through the close
+                        if closed.wait(0.05):
+                            break
+                        ws.send_json({"cmd": "jog_renew", "ids": [8]})
+                    ending.result(timeout=3)
+            except (asyncio.CancelledError, futures.CancelledError):
+                pass   # the cancelled endpoint is the test session's own task
+        self.assertTrue(closed.is_set())
+        self.assertEqual(codes, [code])
+        self.assertEqual(self.writes(), at, "nothing more was owed at the cleanup")
+        return at
+
+    def test_a_change_queued_at_a_server_shutdowns_cancel(self):
+        at = self._end(1001, queued=[self.TO_Y], until=lambda done: "jog_change" in done)
+        self.assertEqual(at, [(JC, 1, 0, 5.0), (JS, 1, 0)])
+
+    def test_a_change_queued_at_a_terminal_send_outcome(self):
+        at = self._end(1011, queued=[self.TO_Y], until=lambda done: "jog_change" in done)
+        self.assertEqual(at, [(JC, 1, 0, 5.0), (JS, 1, 0)])
+
+    def test_a_change_read_during_the_close(self):
+        # a new gesture: its id is above every one this connection began
+        new = {"cmd": "jog_change", "lease": 9, "stop": [], "axes": [{"axis": 1, "vel": 5.0}]}
+        self.assertEqual(self._end(1011, moving=False, during=[new], until=lambda done: "jog_change" in done), [])
+
+    def test_renewals_during_the_close_keep_no_jog(self):
+        at = self._end(1011, until=lambda _done: any(w[0] == JS for w in self.writes()))
+        self.assertEqual(at, [(JC, 1, 0, 5.0), (JS, 1, 0)], "stopped at its deadline, before the close returned")
+
+    def test_a_release_during_the_close_still_stops(self):
+        at = self._end(1011, during=[{"cmd": "jog_lease_end", "lease": 8}], until=lambda done: "jog_lease_end" in done)
+        self.assertEqual(at, [(JC, 1, 0, 5.0), (JS, 1, 0)])

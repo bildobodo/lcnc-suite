@@ -799,10 +799,14 @@ class TestServerSideEnd(unittest.TestCase):
                 await gone.wait()
             with mock.patch.object(gateway.WebSocket, "close", close):
                 ends = [asyncio.ensure_future(gateway._end_ws_connection(c.ws, c, cid, task, why)) for why in whys]
-                while len(waiting) < 2:
-                    await asyncio.sleep(0)
-                gone.set()
-                await asyncio.gather(*ends)
+                try:
+                    for _ in range(200):      # bounded: an end that never closes fails below
+                        if len(waiting) == 2:
+                            break
+                        await asyncio.sleep(0.005)
+                finally:
+                    gone.set()
+                    await asyncio.gather(*ends)
         with ws_worker._Harness() as h, ws_worker.TestClient(gateway.app) as client:
             with client.websocket_connect("/ws") as ws:   # a cancelled endpoint raises at this exit
                 ws_worker._arm(ws)

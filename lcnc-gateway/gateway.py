@@ -9605,14 +9605,21 @@ def _connection_ends(client: "ClientState", why: str) -> bool:
     """The connection's end is DECIDED — whoever decides it calls this in that
     step, before it awaits anything (a goodbye, a close): a terminal send
     outcome, an evicted silent client, the server's shutdown, the endpoint's
-    cleanup (Codex R687 MT-I139, R688 MT-I142). From here on the command in
-    flight begins no write it has not begun (its abort sign) and the worker
-    begins nothing more of the queue — a stop and a disarm still run
-    (_finished_at_disconnect). The first reason stands. True: this call
-    decided it."""
+    cleanup (Codex R687 MT-I139, R688 MT-I142). From here on:
+    - the command in flight begins no HAL write guarded by its abort sign (an
+      NML write of it ends with the command's cancel, at the cleanup);
+    - the worker begins nothing more of the queue but a stop and a disarm
+      (_finished_at_disconnect);
+    - its jog leases are ended: a jog_change is a stop AND a start — queued,
+      in flight or read during the close it writes its stop half only, and no
+      renewal keeps a jog alive (R689 MT-I143). What a lease still owns stops
+      at the cleanup, or at the lease's own deadline when the close takes
+      longer; the reader begins no new one.
+    The first reason stands. True: this call decided it."""
     first = client.ending is None
     if first:
         client.ending = why
+    _end_client_leases(client.conn_key, why="disconnect")
     if not _finished_at_disconnect(client.cmd_inflight_msg):
         _sign_abort(client)
     return first
@@ -19818,8 +19825,11 @@ async def ws_endpoint(ws: WebSocket):
                     # this connection's queue: no cap can refuse it.
                     _stop_arrival(str(_rcmd), client_id, client, msg)
                     continue
-                if _rcmd in _JOG_LEASE_FRAMES:
-                    _receive_jog_lease(client.conn_key, msg)   # the deadline's anchor: receipt
+                if _rcmd in _JOG_LEASE_FRAMES and client.ending is None:
+                    # the deadline's anchor: receipt. Once the end is decided
+                    # no lease begins (R689 MT-I143); a stop is queued below
+                    # all the same.
+                    _receive_jog_lease(client.conn_key, msg)
                 _depth = cmd_queue.qsize()
                 _cap = _WS_CMD_QUEUE_MAX * (4 if _rcmd in _WS_STOP_CMDS else 1)
                 if _depth >= _cap:
