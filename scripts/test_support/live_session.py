@@ -114,6 +114,8 @@ class SimulatorClient:
         # received — an expiry or a late renewal's answer; stamped in take's
         # one locked region like a status frame
         self.lease_events: list = []
+        self.mute = threading.Event()
+        self.last_beat = None
 
     def send(self, command):
         from websockets.exceptions import ConnectionClosed
@@ -230,8 +232,13 @@ class SimulatorClient:
         return confirmed
 
     def heartbeat(self):
+        """Every 0.5 s — not while `mute` is set (a page that stands still with
+        its connection open, admission stage 3a); `last_beat`: the last one sent."""
         try:
             while not self.stop.wait(0.5):
+                if self.mute.is_set():
+                    continue
+                self.last_beat = time.monotonic()
                 self.send({"cmd": "heartbeat"})
         except Exception as exc:
             if not self.stop.is_set():

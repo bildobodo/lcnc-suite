@@ -9069,3 +9069,78 @@ def test_the_client_keeps_the_calibration_state_as_it_changes():
     c.take({"type": "status_delta", "data": {}, "cal_candidate": {"run": 1}})
     assert c.probe_state["cal_candidate"] == {"run": 1} and c.probe_state["probe_calibration"] == {"value": 0}
     assert len(c.probe_history) == 2
+
+
+# ---- who may write, asked at the write (admission stage 3a) ----
+
+def _right_replies(ran=8, reads=12, move="Not armed — press Arm"):
+    out = [{"req_id": f"q-r{i}", **({"ok": True} if i < ran else {"ok": False, "error": nc.NOT_ARMED_WORD})}
+           for i in range(reads)]
+    return out + [{"req_id": "q-move", "ok": move is None, **({} if move is None else {"error": move})}]
+
+
+def _right_queued(replies=None, towards=0.0, armed_after=False, disarmed=True):
+    return nc.eval_right_queued("q", _right_replies() if replies is None else replies, 12, towards, armed_after, disarmed)
+
+
+def test_a_disarm_among_the_queued_commands_is_judged_by_what_ran():
+    assert _right_queued()["status"] == "PASS"
+    # the product's faults
+    assert _right_queued(towards=12.0)["status"] == "FAIL", "the axis moved"
+    assert _right_queued(towards=12.0, disarmed=False)["status"] == "FAIL", "… whatever else is missing"
+    assert _right_queued(_right_replies(move=None))["status"] == "FAIL", "the move taken after the disarm"
+    assert _right_queued(armed_after=True)["status"] == "FAIL", "still armed"
+    assert _right_queued(_right_replies(move="Machine busy"))["status"] == "FAIL", "refused for another reason"
+    late = _right_replies()
+    late[11] = {"req_id": "q-r11", "ok": True}
+    assert _right_queued(late)["status"] == "FAIL", "a read ran after one had been refused"
+    # nothing tested: never a PASS
+    for gap in (_right_replies(ran=12), _right_replies(ran=0), _right_replies()[:-1], _right_replies()[1:]):
+        assert _right_queued(gap)["status"] == "incomplete"
+    assert _right_queued(disarmed=False)["status"] == "incomplete"
+    assert _right_queued(towards=None)["status"] == "incomplete"
+    assert _right_queued(armed_after=None)["status"] == "incomplete", "nobody said how the arm stands"
+    assert _right_queued(_right_replies(ran=12, move=None), towards=0.0)["status"] == "incomplete", \
+        "everything ran before the disarm"
+
+
+def _right_rfl(**kw):
+    end = {"phase": "failed", "ok": False, "error": nc.NOT_ARMED_WORD}
+    base = dict(phase_at_disarm="measuring", phases=[{"phase": "measuring", "ok": True}, end], moved_after=True, tool=1,
+                length=50.0, spindle=[], runs_after=[], flag_events=[], skip_flag=0.0)
+    return nc.eval_right_rfl("r", **{**base, **kw})["status"]
+
+
+def test_a_disarm_in_the_measurement_before_run_from_line_is_judged():
+    assert _right_rfl() == "PASS"
+    end = {"phase": "failed", "ok": False, "error": nc.NOT_ARMED_WORD}
+    for more in ("safe_z", "positioning", "starting", "running"):
+        assert _right_rfl(phases=[{"phase": "measuring"}, {"phase": more}, end]) == "FAIL", more
+    assert _right_rfl(spindle=[1]) == "FAIL"
+    assert _right_rfl(runs_after=[{"run_id": 2}]) == "FAIL"
+    assert _right_rfl(phases=[{"phase": "measuring"}, {**end, "error": "errors during measurement"}]) == "FAIL"
+    assert _right_rfl(length=0.0) == "FAIL" and _right_rfl(length=None) == "FAIL" and _right_rfl(tool=99) == "FAIL"
+    assert _right_rfl(flag_events=["rfl.flag_cleared"]) == "FAIL" and _right_rfl(skip_flag=1.0) == "FAIL"
+    assert _right_rfl(phase_at_disarm="starting") == "incomplete" and _right_rfl(moved_after=False) == "incomplete"
+    assert _right_rfl(skip_flag=None) == "incomplete"
+
+
+def test_the_right_cases_are_in_the_main_run_and_a_variant():
+    cases = {"right-disarm-queued", "right-hb-queued", "right-rfl-disarmed"}
+    assert "right" in nr.VARIANTS
+    assert cases <= set(nc.REPORT_CASES["right"]) and cases <= set(nc.REPORT_CASES[None])
+
+
+def test_a_muted_client_sends_no_heartbeat_and_goes_on_after():
+    from types import SimpleNamespace
+
+    from test_support.live_session import SimulatorClient
+    c = SimulatorClient("", session="mute", auto_confirm=False)
+    sent = []
+    c.send = sent.append
+    stops = iter([False, False, False, True])
+    marks = iter([False, True, False])
+    c.stop = SimpleNamespace(wait=lambda _s: next(stops))
+    c.mute = SimpleNamespace(is_set=lambda: next(marks))
+    c.heartbeat()
+    assert sent == [{"cmd": "heartbeat"}] * 2 and c.last_beat is not None

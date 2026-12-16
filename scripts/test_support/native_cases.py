@@ -47,6 +47,7 @@ REPORT_CASES: dict = {
         'probe-run.restore', 'probe-run.start', 'probe-z', 'probe-z-miss', 'probe-z-miss.start',
         'probe-z.counter-plate-1', 'probe-z.start', 'rfl-line', 'rfl-line.counter-line+1', 'rfl-no-earlier-line',
         'rfl-start-point', 'rfl-start-point.counter-entry-x+1', 'sim-trip', 'sim-trip.counter-silent',
+        'right-disarm-queued', 'right-hb-queued', 'right-rfl-disarmed',
         'surface-override-lock', 'surface-scan', 'surface-scan.counter-node+1', 'surface-scan.counter-xy-swapped',
         'surface-scan.feature-off', 'surface-scan.job', 'surface-scan.map', 'surface-scan.start', 'tool-reload',
         'tool-reload.counter-old-length', 'ts-sync-booking', 'ts-sync-program-m600',
@@ -61,6 +62,11 @@ REPORT_CASES: dict = {
         'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2',
         'jog-lease-kept', 'jog-lease-expired', 'jog-lease-expired.counter-kept',
         'jog-lease-page-kept', 'jog-lease-page-blocked',
+    ),
+    # who may write, asked at the write (admission stage 3a): the three alone
+    "right": (
+        'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2',
+        'right-disarm-queued', 'right-hb-queued', 'right-rfl-disarmed',
     ),
     "parse-basis": (
         'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2', 'parse-basis', 'parse-basis.nice',
@@ -97,6 +103,68 @@ def brake_bound(axis: int, v: float = JOG_SPEED) -> float:
 
 def _row(case, status, detail, **measured):
     return {"case": case, "status": status, "detail": detail, **measured}
+
+
+NOT_ARMED_WORD = "Not armed — press Arm"
+
+
+def eval_right_queued(case: str, replies: list[dict], reads: int, towards, armed_after, disarmed: bool) -> dict:
+    """A client disarmed while its own commands wait in its queue (admission
+    stage 3a): `reads` queued reads, then one move. The reads that ran before
+    the disarm are answered, every later one and the move "Not armed"; the
+    axis never left its place (`towards`: mm toward the target over every
+    servo period; None: not sampled). The disarm must have LANDED in the
+    queue — a read answered before it and one refused by it — else nothing was
+    tested: incomplete, never a PASS."""
+    own = {r.get("req_id"): r for r in replies}
+    read = [own.get(f"{case}-r{i}") for i in range(reads)]
+    move = own.get(f"{case}-move")
+    ran = [i for i, r in enumerate(read) if r is not None and r.get("ok") is True]
+    refused = [i for i, r in enumerate(read) if r is not None and r.get("error") == NOT_ARMED_WORD]
+    measured = {"reads_ran": len(ran), "reads_refused": len(refused), "move_reply": move, "towards_mm": towards,
+                "armed_after": armed_after}
+    if towards is not None and towards > 0.01:
+        return _row(case, "FAIL", f"the axis moved {towards} mm toward the queued move's target", **measured)
+    if move is not None and move.get("ok") is True and refused:
+        return _row(case, "FAIL", "the move was taken after the disarm", **measured)
+    if not disarmed or armed_after is None or towards is None or move is None or None in read or not ran or not refused:
+        return _row(case, "incomplete", "the disarm did not land among the queued commands, or an answer is missing",
+                    **measured)
+    if max(ran) > min(refused):
+        return _row(case, "FAIL", f"read {max(ran)} ran after read {min(refused)} had been refused", **measured)
+    if len(ran) + len(refused) != reads or move.get("error") != NOT_ARMED_WORD or armed_after is not False:
+        return _row(case, "FAIL", "an answer that is neither the read nor the missing arm", **measured)
+    return _row(case, "PASS", f"{len(ran)} reads ran, {len(refused)} and the move refused, the axis stood", **measured)
+
+
+def eval_right_rfl(case: str, phase_at_disarm, phases: list[dict], moved_after: bool, tool, length, spindle: list,
+                   runs_after: list, flag_events: list, skip_flag) -> dict:
+    """Run from line, disarmed while its tool is measured (admission stage 3a):
+    the measurement runs to its end (motion after the disarm, the tool and its
+    length in effect), then nothing — no spindle, no start, the phase names
+    the reason; the skip flag was never set, so nothing clears it."""
+    names = [p.get("phase") for p in phases]
+    last = phases[-1] if phases else {}
+    measured = {"phase_at_disarm": phase_at_disarm, "phases": names, "last": last, "tool": tool, "length": length,
+                "skip_flag": skip_flag, "flag_events": flag_events, "runs_after": runs_after}
+    wrong = [f"phase {n}" for n in names if n in ("safe_z", "positioning", "starting", "running")]
+    if any(spindle):
+        wrong.append(f"the spindle turned: {sorted(set(spindle))}")
+    if runs_after:
+        wrong.append(f"a run was sent after the disarm: {runs_after}")
+    if wrong:
+        return _row(case, "FAIL", "after the disarm: " + ", ".join(wrong), **measured)
+    if phase_at_disarm != "measuring" or not moved_after:
+        return _row(case, "incomplete", "the disarm did not land in the measurement", **measured)
+    if (last.get("phase"), last.get("ok"), last.get("error")) != ("failed", False, NOT_ARMED_WORD):
+        return _row(case, "FAIL", "the sequence's end does not name the missing arm", **measured)
+    if tool != 1 or not _finite(length) or abs(length) <= 1e-9:
+        return _row(case, "FAIL", "the measurement did not run to its end", **measured)
+    if flag_events or skip_flag not in (0, None):
+        return _row(case, "FAIL", "the skip flag was touched", **measured)
+    if skip_flag is None:
+        return _row(case, "incomplete", "the skip flag was not read", **measured)
+    return _row(case, "PASS", "the measurement ended, nothing after it", **measured)
 
 
 def eval_home(case: str, expected: list[bool], observed: list[bool] | None, completed: bool = True) -> dict:

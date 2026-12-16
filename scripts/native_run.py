@@ -172,7 +172,8 @@ TS_DEADLINE = 240.0
 LATCH_STOP_S, LATCH_POST_S, RECOVERY_POST_S = 0.9, 1.5, 1.0
 #: how long the latch step waits for the first frame after the continue
 LATCH_RESUME_WAIT_S = 10.0
-VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort", "sl", "sl-noclock")
+VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort", "sl", "sl-noclock",
+            "right")
 #: P5: the rect-boss calibration over the 3-axis sim's workpiece — a solid
 #: 80 × 80 mm body (nc.SURFACE: the component's window is ± 40 mm of the
 #: CONTROL POINT, so a side is touched at 510 / 590 whatever the tip's
@@ -4632,6 +4633,148 @@ def _abort_n9_confirmed(ctx, c, token, j0, rows) -> None:
     _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 20, "idle after m6-confirmed")
 
 
+RIGHT_READS = 28                         # with the move under the queue's 32 non-stops
+RIGHT_LEAD_S = 0.6                       # the burst starts this long before the heartbeat's 3 s end
+
+
+def _wait_beat(b, timeout=2.0) -> None:
+    """B has sent a heartbeat (its stamp is the one the 3 s run from)."""
+    end = time.monotonic() + timeout
+    while b.last_beat is None:
+        if time.monotonic() > end:
+            raise Refused("B sent no heartbeat")
+        time.sleep(0.02)
+
+
+def right_cases():
+    """Who may write is asked at the write (admission stage 3a; plan v5 §10).
+    right-disarm-queued: B sends 28 reads (each a synch, ~45 ms), a move of
+    300 mm and its disarm in one go — the disarm acts at its receipt, the
+    reads not yet begun and the move are refused, joint X stands (every servo
+    period). right-hb-queued: the same, the disarm is the end of B's heartbeat
+    (3 s); the gateway then closes the silent connection, as ever.
+    right-rfl-disarmed: run from line with
+    its measurement; disarmed once the tool change is confirmed and the
+    routine moves — the measurement ends, then nothing."""
+    def step(ctx):
+        from test_support import servo as sv
+        from test_support.live_session import SimulatorClient
+        c, rows = ctx["client"], ctx.setdefault("rows", [])
+        token = (lt.ini_values(ctx["ini"].read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
+        j0 = sv.CHANNELS.index("joint.0.pos-fb")
+        for case, tag in (("right-disarm-queued", "safety.explicit_disarmed"),
+                          ("right-hb-queued", "safety.hb_stall_disarmed")):
+            _to(c, *ABORT_START)
+            x0 = _pos(c.status, 0)
+            accepted = {e.get("client_id") for e in _trace_events(ctx, lambda e: e.get("tag") == "ws.connect.accept")}
+            # a client of its own per case: a silent one is disarmed, then evicted
+            b = SimulatorClient(token, session=f"native-{case}-{ctx['run'].name}", auto_confirm=False)
+            try:
+                b.start(arm=True)
+                b_ids = sorted({e.get("client_id") for e in _trace_events(
+                    ctx, lambda e: e.get("tag") == "ws.connect.accept")} - accepted - {None})
+                if len(b_ids) != 1:
+                    raise Refused(f"B's client id not bound from the trace: {b_ids}")
+                replies: list = []
+                with _section(ctx, case) as box:
+                    if case == "right-hb-queued":
+                        _wait_beat(b)
+                        b.mute.set()
+                        time.sleep(max(0.0, b.last_beat + 3.0 - RIGHT_LEAD_S - time.monotonic()))
+                    for i in range(RIGHT_READS):
+                        b.send({"cmd": "read_g30", "req_id": f"{case}-r{i}"})
+                    b.send({"cmd": "mdi", "text": f"G53 G1 X{ABORT_TARGET_X:g} F3000", "req_id": f"{case}-move"})
+                    if case == "right-disarm-queued":
+                        # among the queued reads, not before the first of them
+                        time.sleep(0.2)
+                        b.send({"cmd": "arm", "armed": False, "req_id": f"{case}-off"})
+                    end = time.monotonic() + 8
+                    while time.monotonic() < end and not any(r.get("req_id") == f"{case}-move" for r in replies):
+                        try:
+                            replies.append(b.replies.get(timeout=0.5))
+                        except Exception:  # noqa: BLE001 - queue.Empty
+                            pass
+                    time.sleep(ABORT_AFTER_S)
+                    while not b.replies.empty():
+                        replies.append(b.replies.get_nowait())
+                sec = box.get("section") or {"samples": []}
+                xs = [vals[j0] for _t, _n, vals in sec["samples"]]
+                event = _trace_events(ctx, lambda e, t=tag, n=b_ids[0]: e.get("tag") == t and e.get("client_id") == n)
+                # the arm in the gateway's own words: the disarm's answer, the heartbeat's end
+                said = [r.get("armed") for r in replies if r.get("req_id") == f"{case}-off"
+                        or str(r.get("error", "")).startswith("Heartbeat timeout")]
+                rows.append(nc.eval_right_queued(case, replies, RIGHT_READS, max(xs) - x0 if xs else None,
+                                                 said[0] if len(said) == 1 else None, len(event) == 1))
+                _servo_failed(box, rows, case)
+            finally:
+                b.drop()
+        _right_rfl(ctx, c, rows)
+        return rows
+    return ("right", step)
+
+
+def _flag_in_file(ctx, c):
+    """The skip flag #3116 as the interpreter writes it at a synch (read_g30's,
+    which proves a fresh file) — no MDI line of this run ever names it."""
+    if c.request("read_g30").get("confirmed") is not True:
+        return None
+    for row in (ctx["config"] / "xyz3" / "sim.var").read_text().splitlines():
+        if row.split()[:1] == ["3116"]:
+            return float(row.split()[1])
+    return None
+
+
+def _right_rfl(ctx, c, rows) -> None:
+    """right-rfl-disarmed (right_cases): the run's own client starts, confirms
+    the one declared change, and disarms while the routine moves."""
+    from test_support import servo_cases as sc
+    from test_support import tool_change as tc
+    case = "right-rfl-disarmed"
+
+    def flags():
+        return [e.get("tag") for e in _trace_events(ctx, lambda e: e.get("tag") in ("rfl.flag_cleared",
+                                                                                    "rfl.flag_clear_failed"))]
+    _no_request(c, what=f"no tool change request open before {case}")
+    job = _rfl_job(ctx, c, "native_right_rfl.ngc")
+    changes = tc.ToolChanges([MEASURED_TOOL])
+    refusal = changes.precheck(c.status)
+    if refusal:
+        raise Refused(f"{case}: {refusal}")
+    hist_from, cursor, rb_before = len(c.rfl_history), len(c.frames), c.run_basis
+    reply = c.start_program("auto_run", **{**job, "spindle_dir": "forward", "spindle_speed": int(RFL_SPEED)})
+    seq = reply.get("seq_id")
+    flags_before = len(flags())
+
+    def phase():
+        mine = [p for _, p in c.rfl_history[hist_from:] if p.get("seq_id") == seq]
+        return mine, (mine[-1].get("phase") if mine else None)
+    try:
+        # the change confirmed and the routine moving with its tool in: in the measurement
+        tc.serve(c, changes, lambda t, st: st.get("tool_number") == MEASURED_TOOL
+                 and st.get("interp_state") != sc.INTERP_IDLE and (_vel(st) or 0) > 0.1, 120, cursor=cursor)
+        at, t_off = phase()[1], time.monotonic()
+        off = c.request("arm", armed=False)
+        if off.get("armed") is not False:
+            raise Refused(f"the disarm's answer: {off}")
+        end = time.monotonic() + RFL_DEADLINE
+        while time.monotonic() < end and not any(p.get("ok") is False for p in phase()[0]):
+            time.sleep(0.1)
+        _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 30, "idle after the measurement")
+        time.sleep(ABORT_AFTER_S)
+        after = [st for t, st in list(c.frames) if t >= t_off]
+        st = dict(c.status)
+        length = (st.get("tool_offset") or [None] * 3)[2]
+        runs = [rb for t, rb in c.run_basis_history if t >= t_off and rb != rb_before and (rb or {}).get("state") == "sent"]
+        flag_events = flags()[flags_before:]
+    finally:
+        c.request("abort")
+        _wait(c, lambda s: s.get("interp_state") == sc.INTERP_IDLE, 30, f"idle after {case}")
+        c.request("arm", armed=True)
+    rows.append(nc.eval_right_rfl(case, at, phase()[0], any((_vel(s) or 0) > 0.1 for s in after[2:]), st.get("tool_number"),
+                                  length, [s.get("spindle_direction") for s in after if s.get("spindle_direction")],
+                                  runs, flag_events, _flag_in_file(ctx, c)))
+
+
 def _gateway_pid(ctx) -> int:
     """The gateway of THIS run's test instance: a `gateway:app` process in the
     test unit's own cgroup — never another instance's."""
@@ -4861,10 +5004,12 @@ def main(argv=None) -> int:
                  + [home_cases(joints), sl_noclock_cases()])
     elif a.variant == "abort":
         steps = base + [home_cases(joints), abort_cases()]
+    elif a.variant == "right":
+        steps = base + [home_cases(joints), right_cases()]
     else:
         steps = base + [home_cases(joints), jog_cases(joints), plateau_cases(), goto_cases(),
                         io_cases(), probe_cases(), surface_cases(), m600_cases(), m6_hold_case(), ts_sync_cases(), rfl_cases(),
-                        disconnect_cases(), clients_cases(), latch_cases()]
+                        right_cases(), disconnect_cases(), clients_cases(), latch_cases()]
     acquired = False
     try:
         # --lock-wait queues like a gate (central Abort's natives: the lock was
