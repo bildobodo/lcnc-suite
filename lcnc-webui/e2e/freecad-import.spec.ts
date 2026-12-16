@@ -72,3 +72,28 @@ test("FreeCAD preview retains measured offsets, renders a custom shape, and expl
   expect(reviewed).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test("the import preview says how many tools' texts it repaired, and nothing when there is none", async ({ page }) => {
+  await page.goto(MOCK);
+  await expectArmed(page);
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  const plain = { T: 1, D: 6, type: "endmill", description: "6mm Endmill", oal: 50 };
+  const repaired = { ...plain, T: 12, description: "Intarsienfräser D6x20x50 5.7° R1", text_repaired: true };
+  const dialog = page.locator('[role="dialog"]');
+  for (const [tools, says] of [[[plain], null], [[plain, repaired], "1 tool had damaged characters in the file (ä, °) — repaired here."],
+    [[repaired, { ...repaired, T: 13 }], "2 tools had damaged characters in the file (ä, °) — repaired here."]] as const) {
+    await page.unroute("**/import-tool-library");
+    await page.route("**/import-tool-library", route => route.fulfill({ json: {
+      ok: true, tools, total: tools.length, existing_count: 0, skipped_duplicates: [], metadata_refresh: null,
+    } }));
+    await page.locator('input[type="file"][accept*=".fctb"]').setInputFiles({
+      name: "tools.json", mimeType: "application/json", buffer: Buffer.from('{"data":[]}'),
+    });
+    await dialog.getByLabel("Import mode").selectOption("replace");
+    await expect(dialog.getByText(tools[tools.length - 1]!.description).first()).toBeVisible();
+    if (says) await expect(dialog.getByText(says, { exact: true })).toBeVisible();
+    else await expect(dialog.getByText(/damaged characters/)).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+});
