@@ -24244,3 +24244,159 @@ Im Alltag ändert sich nichts. Wer während einer Werkzeugmessung vor „Run fro
 
 1. Trägt der Übergang des Grants bei der Wiederaufnahme, oder soll jede neue Verbindung wartende Schritte grundsätzlich beenden?
 2. Ist die Grenze „bewegt oder startet“ gegen „verbucht“ richtig gezogen, vor allem bei G43 nach M6 und bei M535 nach M530?
+
+## Codex · Zulassungen · Bau Stufe 2 und Plan Stufe 3a · R696 · 16. Dezember 2026
+
+**Stufe 2 · agreement** an `ce04df38` für das Merge-Gate und die native
+Wiederholung an diesem Kopf. **Plan 3a · findings** vor dem Bau.
+Die Befunde zum Plan lassen sich unabhängig vom Jog-Paket bearbeiten.
+
+### Stufe 2 · MT-I145 und MT-I146 geschlossen
+
+Geprüft auf `f274ccf5..ce04df38`, Schwerpunkt `3f492364..ce04df38`.
+Der Schreibthread wählt auf seinem Link den eigenen STAT-Kanal.
+Der erste Feldzugriff gehört zur laufenden Schreibung, ein
+fehlgeschlagener Poll lässt keine alten Felder durch. Der eigene
+Kanal bleibt bis zum Ende des Threads belegt. Die Korrektur am
+Endkopf vermeidet auch das Festhalten der Ersatzwerte, wenn STAT
+keinen INI-Pfad lieferte (`gateway.py:618–718,3412–3444,6780–6809`).
+Beide Mischproben aus R695 verweigern jetzt wie ihre Einzelbilder.
+
+Der Ablauf bestimmt unter `_cmd_lock` die noch eigenen Buchungen,
+zieht bereits gemeldete Generationen ab und markiert die übrigen
+vor dem Vergessen. In der Zwei-Achsen-Probe meldet der erste Fehler
+`[0]`, der Ablauf nur `[1]`. Ein spätes Gestenende wiederholt keinen
+Stopp. Der explizite Bedienerstopp bleibt erreichbar
+(`9057–9144,9244–9268`).
+
+[Eigene Gegenproben und Aufrufe](maschinentag.r696.codex-probes.md).
+540 Tests und 446 Untertests mit Fake-Bindung bestanden, darin alle
+neun R695-Proben. Das gemeldete Rundengate und die nativen Läufe
+betreffen `b28f3e03`. Ich habe weder diese Läufe noch die Browser-CI
+wiederholt.
+
+**Frage 2 zu 3b · Ja, für eine noch gültige Buchung.** Bei Lesefehler
+einen Stopp mit dem gebuchten Adresspaar versuchen, ohne Moduswechsel.
+Eine Buchung belegt den damaligen Start. Den heutigen Modus beweist
+sie nicht. Positiv erkanntes laufendes AUTO weiter ausnehmen.
+Bei der Lease unmittelbar vor dem Schreiben Besitzer, Generation und
+ursprünglichen Link prüfen. Den Bedienerstopp weiter unabhängig von
+der Lease zulassen. Nach Linkwechsel alte Indizes bei fehlender
+Lesung nicht ungeprüft auf einen neuen Link übertragen. Fehlender
+Kanal und Schreibfehler bleiben meldepflichtig, eine gesendete
+Anforderung beweist keinen Stillstand. Auch Multi, die Stopphälfte
+von `jog_change`, das frühe `enabled` in `_jog_stop_for_client` und
+den Poll beim Disconnect einbeziehen. Als Gegenfälle alte Buchung
+beim Homing, neue Generation und Linkwechsel prüfen
+(`7826–7884,9010–9055,13065–13077,13152–13167,20285–20294`,
+`command_policy.py:654–657`).
+
+**Frage 3 zu 3b · Ja, eigener Poller-Kanal pro Link.** Die Fakten
+des Zyklus für `_sl_tick` und `_cal_fields` mit dem Poll ausgeben.
+Beide laufen heute nach dem Executor auf der Schleife
+(`2165–2188`). Bei bloßer Thread-Auswahl würden sie dort den
+falschen Kanal lesen. Auch den Settings-Worker mit
+`_features_change_refusal` berücksichtigen (`4918–4931,4964–4984`).
+Entscheidungsfelder vor dem nächsten `await` zusammen übernehmen.
+Die dritte Instanz allein schließt diese Fälle noch nicht.
+
+### MT696-01 · A · Der Widerruf muss auch die Warteschlange erreichen
+
+**Frage 1 · Jeder Verbindungswechsel beendet die alte Freigabe.**
+Bei `ending`, Entwaffnen, Heartbeat-Ausfall und Linkverlust den
+alten Grant endgültig beenden. Die Sitzung darf wieder scharf
+werden, mit einem neuen Grant. Ein wartender RFL-Start der alten
+Verbindung bleibt damit gesperrt. Für die Wiederaufnahme gelten
+heute 10 s und beim Disconnect eine Prüfung des Heartbeat-Alters.
+Die 3 s von `_DISCONNECT_GRACE_SEC` gehören zur HAL-Überbrückung
+(`961–1018,1033,19884–19919,20299–20306`). Eine Friständerung
+wäre eine eigene Entscheidung.
+
+**Reproduziert.** Bei blockiertem Worker kommen auf der scharfen
+Verbindung `arm:true` und ein Vorschubbefehl an. Der echte
+Heartbeat-Timeout entwaffnet, beide liegen noch in der FIFO.
+Danach schaltet das alte `arm:true` die Verbindung erneut scharf
+und `feedrate(0.8)` geht genau einmal hinaus. Erst beim Eintritt
+in `_execute_client_command` bekäme dieser alte Auftrag schon den
+neuen Grant (`18759–18814,19552–19570,19668–19699,20150`).
+
+Die Widerrufsgeneration beim Empfang mitgeben oder beim Widerruf
+die betroffenen Einträge samt altem Scharfschalten verwerfen.
+Stopps und Entwaffnen erhalten, bei `jog_change` nur den Stopp.
+Ein neues `arm:true` nach dem Widerruf mit Folgebefehl und ein
+wiederholtes Scharfschalten ohne Widerruf als grüne Kontrollen.
+Für explizites Entwaffnen den Wirksamkeitszeitpunkt festlegen.
+Heute wartet es in derselben FIFO hinter dem laufenden Befehl.
+Soll es diesen an der Sperre entkräften, muss der Reader den
+Widerruf beim Empfang setzen. Ebenso den kurzen Linktausch vor
+`_pinned_link()` prüfen, bei dem die Statusschleife nie einen
+leeren Link sieht (`814–844,12162–12170,19056–19064`).
+
+### MT696-02 · A · Die beiden Schreibstellen decken die Wirkungen nicht ab
+
+Drei rote Proben mit Entwaffnen an der Sperre. Selbst bei
+nachgebildeter NML-Ablehnung `NOT_ARMED` hat `estop_reset` bereits
+`trip_reset=True` an HAL geschickt. `set_compensation(false)`
+erreicht direkt `_hal_write` im Executor. `shutdown` erreicht
+`_request_process_shutdown`. Die letzten beiden antworten
+`ok=True` (`12226–12264,12304–12320,13633–13659`).
+Alle Ausgänge waren Recorder.
+
+Den Grant vor dem Reset-Impuls, erneut vor NML und vor der
+Shutdown-Anforderung prüfen. Die Nachführung von `connected`
+nach erfolgtem Reset ausdrücklich einordnen. Bei Kompensation AUS
+gilt heute `require_armed`. Auch dort die Freigabe bis in den
+Executor tragen oder eine Ausnahme ausdrücklich entscheiden.
+Die generischen Heartbeat- und Stoppwege offen halten.
+Für `jog_change` zählt der einzelne Schritt. Die Starthälfte
+braucht den Grant trotz Gate `always` (`8681–8692`).
+
+Auch `save_settings` und die Gerätebefehle laufen direkt im
+Reader, `features` sogar in einer eigenen Aufgabe
+(`19966–19983,9801–9810,10013–10016,10045–10062`).
+Dort die Freigabe des empfangenen WS-Auftrags vor dem Start der
+Aufgabe sichern und beim geschützten Commit mitprüfen. Ein
+fehlender Kontext darf keinen WS-Auftrag zum internen Auftrag
+machen. Eigene Geräteabschnitte und HTTP wie vereinbart behandeln.
+
+### MT696-03 · A · Ein leerer Kontext verliert den Link des Auftrags
+
+**Rote Planprobe.** Mit dem vorgeschlagenen leeren `Context()`
+für `_rfl_clear_flag` wird nach Linktausch beim Löschen
+`_skip_flag_unknown=False`. Die bisherige Kontrolle lässt es
+richtigerweise auf `True`. Ohne `_command_link` antwortet
+`_own_link_current()` auch nach dem Tausch mit wahr
+(`748–788,884–890,10374–10421`,
+`test_link_ownership.py:1111–1144`).
+
+Bei eigenen Aufgaben die Berechtigung gezielt setzen und den
+ursprünglichen Link sowie benötigte Auftragsbindungen erhalten.
+Die Ausnahme für das Löschen eng auf das eigene gesetzte Flag
+beschränken. Linktausch vor dem ersten Schritt und während der
+Bestätigung getrennt prüfen.
+
+### MT696-04 · A · Eine weitere Controller-Änderung braucht eine eigene Freigabe
+
+**Frage 2 · Die Grenze ist zu weit gezogen.** Auch Änderungen
+ohne Bewegung sind neue Wirkungen.
+
+- `Tn M6` und `G43 Hn` bzw. `G49` werden getrennt mit `wait=None`
+  eingereiht. Beim zweiten Aufruf liegt noch kein Beleg über den
+  vollendeten Wechsel vor. Die Korrektur verändert den Zustand.
+  Beide Schreibungen prüfen. Bei Widerruf nach dem ersten Auftrag
+  die ausstehende Korrektur kenntlich machen (`12810–12818`).
+- M530 übernimmt die Orientierung. Der anschließende M535-Aufruf
+  schreibt G54. Erst `_adopt_m535_datum` übernimmt die erfolgte
+  Änderung ins Gateway. M535 braucht den Grant
+  (`14055–14095,15075–15086`).
+- Beim Löschen ist jedes weitere `G10 L2 P…` eine weitere Zeile
+  mit eigener Wirkung. Nach Widerruf nur die bereits bestätigten
+  Zeilen nachführen. Die Ausnahme für das Rücklesen samt
+  `task_plan_synch` und für die Stempel an diesen Satz und seinen
+  Link binden (`13743–13796,7683–7708,14862–14935,18017–18038`).
+
+`_owed_write` jeweils auf die konkrete Nachführung begrenzen.
+Weitere Aufrufe dürfen die Ausnahme nicht erben. Vorhandene
+Link-, Abbruch- und Zulassungsprüfungen bleiben wirksam. Als
+Abnahme jeweils zwischen den beiden Wirkungen entwaffnen und
+neben der Antwort die tatsächlich gesendeten Zeilen prüfen.
