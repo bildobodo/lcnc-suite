@@ -188,6 +188,9 @@ class Scan:
                     if keys is not None:
                         out += [(k, len(call.args) > 1) for k in keys]
                         continue
+            elif isinstance(p, ast.Compare) and p.left is n and len(p.ops) == 1 and \
+                    isinstance(p.ops[0], (ast.Is, ast.IsNot)):
+                continue      # `msg is None`: no field
             elif isinstance(p, ast.Compare) and n in p.comparators and \
                     all(isinstance(o, (ast.In, ast.NotIn)) for o in p.ops):
                 keys = key_of(p.left)
@@ -225,8 +228,9 @@ class Scan:
             return []       # the check itself
         if name in ("handle_command", "_handle_command_impl"):
             return []       # the dispatch: its groups are scanned on their own
-        if isinstance(f, ast.Name) and name in getattr(self, "_fn_nested", ()):
-            return []       # a function of this one's own, of the same name for it: read in place (branches)
+        if name == "_beside_reader" and len(call.args) == 3 and isinstance(call.args[2], ast.Name):
+            # settings work beside the reader: the function named there reads it
+            name = call.args[2].id
         if name is None or name not in self.defs:
             self.problems.append(f"{where}: `msg` handed to an unresolved callee "
                                  f"{ast.unparse(f)} at line {call.lineno}")
@@ -283,20 +287,11 @@ class Scan:
                     if v is not None:
                         fn_loops[target.id] = sorted(set(fn_loops.get(target.id, [])) | set(v))
         self._fn_loops = fn_loops
-        # its own functions that take the variable under the same name (the
-        # reader's `take(msg)`): their branches are read where they stand
-        own = [n for n in ast.walk(fn) if n is not fn and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-               and any(a.arg == var for a in n.args.args)]
-        saved_nested = getattr(self, "_fn_nested", ())
-        self._fn_nested = frozenset(n.name for n in own)
 
         def visit(stmts, cmds, excluded=frozenset()):
             # `cmds` None = any command but `excluded` (the else after named
             # branches belongs only to the commands they did not name)
             for st in stmts:
-                if st in own:
-                    visit(st.body, cmds, excluded)
-                    continue
                 if isinstance(st, ast.If):
                     named = self._cmds(st.test, var, reader)
                     if named:
@@ -329,7 +324,7 @@ class Scan:
                     continue
                 self._collect(st, var, cmds, found, where, excluded)
         visit(fn.body, None)
-        self._fn_locals, self._fn_loops, self._fn_nested = saved_locals, saved_loops, saved_nested
+        self._fn_locals, self._fn_loops = saved_locals, saved_loops
         return found
 
     def _collect(self, node, var, cmds, found, where, excluded=frozenset()):
@@ -405,13 +400,6 @@ def contract_problems(sources=SOURCES, schema=None) -> list[str]:
             for field, _d in reads:
                 if field not in META and field not in table[cmd]:
                     out.append(f"{fname}[{cmd}]: `{field}` is read but not in the contract's table")
-    # the one frame the reader takes before its branches
-    if "_book_heartbeat" not in scan.defs:
-        out.append("_book_heartbeat not found")
-    else:
-        out += [f"_book_heartbeat: `{field}` is read but not in the contract's table"
-                for field, _d in scan.reads(scan.fn("_book_heartbeat"), "msg", "_book_heartbeat")
-                if field not in META and field not in READER_FIELDS["heartbeat"]]
     return sorted(set(out + scan.problems))
 
 
@@ -428,7 +416,6 @@ class TestTheScan(unittest.TestCase):
         r = scan.branches(scan.fn("ws_endpoint"), "msg", True, "ws")
         self.assertIn(("session", False), r["hello"])
         self.assertIn(("section", False), r["save_settings"])     # through _ws_save_settings
-        self.assertIn(("seq", False), scan.reads(scan.fn("_book_heartbeat"), "msg", "hb"))
 
     # -- counter-cases: the scan turns red on each form it must see ---------
     SRC = '''
@@ -446,14 +433,16 @@ async def _cmds_x(cmd, msg, armed):
 def helper(p):
     return p.get("bogus")
 async def ws_endpoint():
+    if msg is None:
+        return
     if msg.get("cmd") == "hello":
         x = msg.get("nickname")
-    def take(msg):
-        if msg.get("cmd") == "get_settings":
-            z = msg.get("part")
-    take(msg)
-def _book_heartbeat(client, msg):
-    return msg.get("beats")
+    if msg.get("cmd") == "get_settings":
+        _beside_reader(client, msg, _work)
+    if msg.get("cmd") == "device_save":
+        _beside_reader(client, msg, lambda c, m: m.get("secret"))
+async def _work(client, m):
+    return m.get("part")
 async def _execute_client_command(msg):
     if msg.get("cmd") == "arm":
         y = msg.get("armed")
@@ -470,9 +459,9 @@ async def _execute_client_command(msg):
         self.assertIn("used as Assign", problems)                     # another name for msg
         self.assertIn("used as comprehension", problems)              # iteration
         self.assertIn("ws_endpoint[hello]: `nickname`", problems)
-        self.assertIn("ws_endpoint[get_settings]: `part`", problems)     # in the reader's own function
-        self.assertIn("_book_heartbeat: `beats`", problems)
-        self.assertNotIn("unresolved callee take", problems)
+        self.assertIn("ws_endpoint[get_settings]: `part`", problems)     # the work beside the reader
+        self.assertIn("ws_endpoint[device_save]: `msg` handed to an unresolved callee _beside_reader", problems)
+        self.assertNotIn("used as Compare", problems)
         self.assertNotIn("armed", problems)
 
     def test_an_unresolved_callee_is_named(self):

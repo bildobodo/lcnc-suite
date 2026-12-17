@@ -13,8 +13,10 @@ and before what still waits in a connection's queue: TestTheQueueBehindAStop.
 The real handlers, lock, rights and write thread on a recording CMD, without a
 WebSocket; the reader and the queue of a connection in TestInTheQueue."""
 import asyncio
+import contextlib
 import contextvars
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
@@ -26,9 +28,10 @@ import arming  # noqa: E402
 import gateway  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_button_gates import _payload, controller_reads  # noqa: E402
-from test_write_right import _Right, _Wire, _settled  # noqa: E402
+from test_write_right import _replace_link, _Right, _Wire, _settled  # noqa: E402
 from test_jog_lease_gateway import JC, JS  # noqa: E402
-from test_sl_gateway import JI, _SL  # noqa: E402
+from test_sl_gateway import JI, _SL, _SerialCmd  # noqa: E402
+from command_policy import NOT_ARMED  # noqa: E402
 from gateway_util import joint_jog_map  # noqa: E402
 
 JOG, JOG_Y = {"cmd": "jog_cont", "axis": 0, "vel": 5.0}, {"cmd": "jog_cont", "axis": 1, "vel": 6.0}
@@ -542,6 +545,356 @@ class TestInTheQueue(_Wire):
     def test_switching_off_is_known_at_its_receipt(self):
         older, newer, _jogs = self.play(STOP, {"cmd": "flood_off"})
         self.assertEqual((older["ok"], newer["ok"], self.cmd.names()[:2]), (True, True, ["flood", "jog"]))
+
+
+class TestBesideSettingsWork(_Wire):
+    """Codex R712 MT-I167..I169: one connection's settings lie on a slow disk.
+    Everything else of it is booked at its receipt — its right, its place, a
+    lease's clock — and waits where every stop, disarm and close finds it."""
+
+    @contextlib.contextmanager
+    def slow_view(self):
+        """The settings view of the page waits until the yielded call."""
+        c, wait, real = self.client(), threading.Event(), gateway.connection_settings_view
+        with mock.patch.object(gateway, "connection_settings_view",
+                               lambda x: (wait.wait(5) if x is c else None, real(x))[1]):
+            try:
+                yield wait.set
+            finally:
+                wait.set()
+
+    @contextlib.contextmanager
+    def busy(self, behind_a_command=False):
+        """A page whose settings view is on its way until `free()`."""
+        with self.http() as http, self.page(http) as ws, http.websocket_connect("/ws") as other:
+            other.send_json({"cmd": "hello", "session": "other"})
+            self.until(other, lambda: any(c.session_id == "other" and not c.settings_work
+                                          for c in gateway._clients.values()))
+            c = self.client()
+            if behind_a_command:
+                self.slow(ws)
+            with self.slow_view() as free:
+                ws.send_json({"cmd": "get_settings"})
+                self.until(ws, lambda: len(c.settings_work) == 1)
+                yield ws, other, c, free
+
+    def waits(self, ws, c, cmd, queued=0):
+        self.until(ws, lambda: (c.cmd_inflight, c.cmd_queue.qsize()) == (cmd, queued))
+
+    def test_a_stop_of_another_screen_holds_the_older_start_back(self):
+        for stop, why in ((STOP, gateway.STOP_CAME_FIRST), ({"cmd": "abort"}, "Preempted by abort"),
+                          ({"cmd": "estop"}, "Preempted by estop")):
+            with self.subTest(stop=stop["cmd"]), self.busy() as (ws, other, c, free):
+                self.cmd.calls.clear()
+                ws.send_json({**LEASED, "req_id": "older"})
+                self.waits(ws, c, "jog_cont")
+                other.send_json({**stop, "req_id": "stop"})
+                self.assertTrue(self.answer(other, "stop")[0]["ok"])
+                free()
+                older, = self.answer(ws, "older")
+                self.assertEqual((older["ok"], older["error"], self.writes()), (False, why, []))
+                if stop is STOP:                          # … and a later one starts
+                    ws.send_json({**JOG, "req_id": "newer"})
+                    self.assertTrue(self.answer(ws, "newer")[0]["ok"])
+                    self.assertEqual(self.writes(), [(JC, 0, 0, 5.0)])
+
+    def test_a_change_behind_an_abort_only_stops(self):
+        for stop in ({"cmd": "abort"}, {"cmd": "estop"}):
+            with self.subTest(stop=stop["cmd"]), self.busy() as (ws, other, c, free):
+                self.cmd.calls.clear()
+                ws.send_json({**LEASED, "req_id": "start"})
+                ws.send_json({**CHANGE, "req_id": "change"})
+                self.waits(ws, c, "jog_cont", queued=1)
+                other.send_json({**stop, "req_id": "stop"})
+                self.assertTrue(self.answer(other, "stop")[0]["ok"])
+                free()
+                start, _change = self.answer(ws, "start", "change")
+                self.assertFalse(start["ok"])
+                self.assertEqual([w for w in self.writes() if w[0] != JS], [])
+
+    def test_a_change_under_a_lease_run_out_starts_nothing(self):
+        with self.busy() as (ws, _other, c, free):
+            ws.send_json({**LEASED, "req_id": "start"})
+            ws.send_json({**CHANGE, "req_id": "change"})
+            self.waits(ws, c, "jog_cont", queued=1)
+            self.pump(ws, gateway._jog_leases.ttl + 0.15)
+            free()
+            self.assertEqual([r["ok"] for r in self.answer(ws, "start", "change")], [False, False])
+            self.assertEqual(self.writes(), [])
+
+    def test_on_another_connection_to_linuxcnc_nothing_starts(self):
+        with self.busy() as (ws, _other, c, free):
+            ws.send_json({**JOG, "req_id": "older"})
+            self.waits(ws, c, "jog_cont")
+            cmd = _replace_link()
+            free()
+            self.assertFalse(self.answer(ws, "older")[0]["ok"])
+            self.assertEqual((self.writes(), [n for n in cmd.names() if n == "jog"]), ([], []))
+
+    def test_a_leases_clock_runs_from_its_receipt(self):
+        with self.busy() as (ws, _other, c, free):
+            ws.send_json({**LEASED, "req_id": "early"})
+            at = time.monotonic()
+            self.waits(ws, c, "jog_cont")
+            self.pump(ws, gateway._jog_leases.ttl + 0.15)
+            self.assertGreater(time.monotonic() - at, gateway._jog_leases.ttl)
+            free()
+            early, = self.answer(ws, "early")
+            self.assertEqual((early["ok"], early["error"], self.writes()), (False, gateway.JOG_LEASE_DEAD, []))
+
+    def test_a_renewal_counts_at_its_receipt(self):
+        with self.busy() as (ws, _other, c, free):
+            ws.send_json({**LEASED, "req_id": "held"})
+            self.waits(ws, c, "jog_cont")
+            self.pump(ws, gateway._jog_leases.ttl + 0.15, renew=[3])
+            free()
+            self.assertTrue(self.answer(ws, "held")[0]["ok"])
+            ws.send_json({"cmd": "jog_lease_end", "lease": 3})
+            self.until(ws, lambda: [w[0] for w in self.writes()] == [JC, JS])
+
+    def test_a_disarm_acts_at_once(self):
+        """… whatever came before it, an Abort after it changes nothing."""
+        for abort in (False, True):
+            with self.subTest(abort=abort), self.busy(behind_a_command=True) as (ws, other, c, free):
+                self.cmd.calls.clear()
+                ws.send_json({"cmd": "arm", "armed": True, "req_id": "again"})
+                ws.send_json({**JOG, "req_id": "older"})
+                self.until(ws, lambda: c.cmd_queue.qsize() == 2)
+                ws.send_json({"cmd": "arm", "armed": False, "req_id": "off"})
+                self.assertEqual(self.answer(ws, "off")[0]["armed"], False)
+                if abort:
+                    other.send_json({"cmd": "abort", "req_id": "stop"})
+                    self.assertTrue(self.answer(other, "stop")[0]["ok"])
+                self.let.set()
+                free()
+                again, older = self.answer(ws, "again", "older")
+                self.assertEqual((again["ok"], older["ok"], c.armed, self.writes()), (False, False, False, []))
+
+    def test_what_waits_for_none_of_them(self):
+        """A stop, what switches off, an arm — and what came before them."""
+        with self.busy() as (ws, _other, c, _free):
+            gateway._active_jogs[0] = (1, 0, None, next(gateway._jog_gen), gateway.current_link())
+            for i, msg in enumerate((STOP, OFF, {"cmd": "flood_off"}, {"cmd": "arm", "armed": True})):
+                ws.send_json({**msg, "req_id": f"n{i}"})
+                self.assertTrue(self.answer(ws, f"n{i}")[0]["ok"])
+            self.assertEqual((self.cmd.names(), len(c.settings_work)), (["jog", "spindle", "flood"], 1))
+        with self.http() as http, self.page(http) as ws, self.slow_view() as free:
+            c = self.client()
+            self.slow(ws)
+            ws.send_json({**JOG, "req_id": "before"})
+            ws.send_json({"cmd": "get_settings"})
+            self.until(ws, lambda: len(c.settings_work) == 1)
+            self.let.set()
+            self.assertTrue(self.answer(ws, "before")[0]["ok"])
+            self.assertEqual(len(c.settings_work), 1)
+            free()
+
+    def test_a_close_takes_everything_that_waits(self):
+        """Codex test_end: the close is read while the worker still holds a
+        command, with a jog behind it. The stop among them still runs, once."""
+        with self.busy(behind_a_command=True) as (ws, other, c, _free):
+            for msg in (LEASED, STOP):
+                ws.send_json(msg)
+            self.until(ws, lambda: c.cmd_queue.qsize() == 2)
+            gateway._active_jogs[0] = (1, 0, None, next(gateway._jog_gen), gateway.current_link())
+            ws.send({"type": "websocket.disconnect", "code": 1001})
+            self.until(other, lambda: c.ending is not None)
+            self.assertEqual((c.armed, len(c.settings_work)), (False, 1), "no job was waited for")
+            self.let.set()
+            self.until(other, lambda: self.tags("ws.stop_written_after_disconnect"))
+            self.assertEqual([w[0] for w in self.writes()], [JS])
+            self.assertEqual([kw["cmd"] for kw in self.tags("ws.stop_written_after_disconnect")], ["jog_stop"])
+
+
+class TestSettingsInTheirOrder(_Wire):
+    """The settings frames of one connection, one after the other, each with
+    the right of its own receipt; what comes after one acts on it."""
+
+    @contextlib.contextmanager
+    def held_save(self):
+        """The first save waits in its thread until the event is set."""
+        began, wait, self.begun, self.saved = threading.Event(), threading.Event(), [], []
+        self.client().device_id = "here"                  # its own sections need no arm
+
+        def save(section, data, admit, **kw):
+            self.begun.append(section)
+            began.set()
+            wait.wait(5)
+            admit()                                       # the store's lock: decided at the commit
+            self.saved.append((section, data))
+            return len(self.saved)
+        self.addCleanup(wait.set)
+        with mock.patch.object(gateway, "save_settings_section", save):
+            yield began, wait
+
+    SAVE = {"cmd": "save_settings", "section": "toolsetter", "data": {"n": 1}, "base_rev": 0}
+
+    def test_a_start_takes_what_its_page_saved_before(self):
+        took = []
+
+        def basis():
+            took.append(list(self.saved))
+            return {"ok": False, "reason": "seen"}
+        with self.http() as http, self.page(http) as ws, self.held_save() as (began, wait), \
+                mock.patch.object(gateway, "_toolsetter_basis", basis):
+            ws.send_json({**self.SAVE, "req_id": "save"})
+            self.until(ws, began.is_set)
+            ws.send_json({"cmd": "tool_measure", "tool": 5, "req_id": "start"})
+            self.until(ws, lambda: self.client().cmd_inflight == "tool_measure")
+            self.pump(ws, 0.15)
+            self.assertEqual(took, [])
+            wait.set()
+            self.assertEqual([r.get("error") for r in self.answer(ws, "save", "start")], [None, "seen"])
+            self.assertEqual(took, [[("toolsetter", {"n": 1})]])
+
+    def test_each_has_the_right_of_its_receipt(self):
+        """Received disarmed and armed before its turn: refused. Received armed,
+        disarmed and armed again before its turn: refused too."""
+        off, on = {"cmd": "arm", "armed": False}, {"cmd": "arm", "armed": True}
+        for what, before, after in (("armed after it", (off,), (on,)), ("armed again", (), (off, on))):
+            with self.subTest(what), self.http() as http, self.page(http) as ws, self.held_save() as (began, wait):
+                c = self.client()
+                ws.send_json({**self.SAVE, "section": "display", "req_id": "first"})
+                self.until(ws, began.is_set)
+                for i, m in enumerate(before):
+                    ws.send_json({**m, "req_id": f"b{i}"})
+                    self.answer(ws, f"b{i}")
+                ws.send_json({**self.SAVE, "req_id": "second"})
+                self.until(ws, lambda c=c: len(c.settings_work) == 2)
+                for i, m in enumerate(after):
+                    ws.send_json({**m, "req_id": f"a{i}"})
+                    self.answer(ws, f"a{i}")
+                self.assertTrue(c.armed)
+                ws.send_json({**self.SAVE, "req_id": "third"})
+                self.until(ws, lambda c=c: len(c.settings_work) == 3)
+                self.assertEqual(self.begun, ["display"], "one after the other")
+                wait.set()
+                first, second, third = self.answer(ws, "first", "second", "third")
+                self.assertEqual((first["ok"], second["ok"], second["error"], third["ok"]), (True, False, NOT_ARMED, True))
+                self.assertEqual([s for s, _d in self.saved], ["display", "toolsetter"])
+
+    def test_a_close_lets_them_end_by_themselves(self):
+        """What needs no arm is written, a protected section not: its
+        connection is gone."""
+        with self.http() as http, self.page(http) as ws, http.websocket_connect("/ws") as other, \
+                self.held_save() as (began, wait):
+            c = self.client()
+            for section in ("display", "toolsetter", "camera"):
+                ws.send_json({**self.SAVE, "section": section})
+            self.until(ws, lambda: began.is_set() and len(c.settings_work) == 3)
+            ws.send({"type": "websocket.disconnect", "code": 1001})
+            self.until(other, lambda: c.ending is not None)
+            self.assertEqual(self.saved, [])
+            wait.set()
+            self.until(other, lambda: not c.settings_work)
+            self.assertEqual([s for s, _d in self.saved], ["display", "camera"])
+            (told,) = self.tags("ws.settings_refused_after_disconnect")
+            self.assertEqual((told["section"], told["error"]), ("toolsetter", NOT_ARMED))
+
+    def test_one_too_many_is_said_and_the_reader_reads_on(self):
+        with mock.patch.object(gateway, "_WS_SETTINGS_MAX", 2), self.http() as http, self.page(http) as ws, \
+                http.websocket_connect("/ws") as other, self.held_save() as (_began, wait):
+            for i in range(3):
+                ws.send_json({**self.SAVE, "section": "display", "req_id": f"s{i}"})
+            self.assertEqual(self.answer(ws, "s2")[0]["error"], "Settings busy (2 pending) — not done")
+            ws.send_json({"cmd": "abort", "req_id": "stop"})
+            self.assertTrue(self.answer(ws, "stop")[0]["ok"])
+            wait.set()
+            self.assertEqual([r["ok"] for r in self.answer(ws, "s0", "s1")], [True, True])
+            self.assertEqual(len(self.saved), 2)
+            del other
+
+    def test_one_that_fails_holds_nothing_up(self):
+        real = gateway._ws_save_settings
+
+        async def fails(c, msg):
+            if msg["req_id"] == "bad":
+                raise RuntimeError("disk")
+            return await real(c, msg)
+        with mock.patch.object(gateway, "_ws_save_settings", fails), self.http() as http, self.page(http) as ws, \
+                self.held_save() as (_began, wait):
+            wait.set()
+            for rid in ("bad", "good"):
+                ws.send_json({**self.SAVE, "req_id": rid})
+            ws.send_json({**JOG, "req_id": "jog"})
+            bad, good, jog = self.answer(ws, "bad", "good", "jog")
+            self.assertEqual((bad["error"], good["ok"], jog["ok"]), ("Frame refused — RuntimeError", True, True))
+
+
+class TestACallThatSentNothing(_Right):
+    """Codex R712 MT-I170: LinuxCNC's channel did not take a command, and the
+    binding says so by its serial alone. It is a write that failed, whichever
+    it was: said, and nothing it would have done is booked."""
+
+    def setUp(self):
+        super().setUp()
+        self.cmd.__class__ = _SerialCmd
+        self.cmd.serial, self.cmd.broken = 40, set()
+
+    def stopped(self):
+        """What a hand stop still reaches afterwards, and the bookings left."""
+        self.cmd.broken.clear()
+        self.cmd.calls.clear()
+        self.assertTrue(self.send(STOPS)["ok"])
+        return self.stops(), dict(gateway._active_jogs)
+
+    def test_an_abort_stopped_nothing(self):
+        self.assertTrue(self.jog(1, axis=0, vel=5.0)["ok"])
+        gateway._end_client_leases(self.ck, why="abort")                  # its arrival
+        self.cmd.broken.add("abort")
+        self.assertEqual(self.send({"cmd": "abort"}), {"ok": False, "error": gateway.NOT_SENT})
+        self.assertEqual([lz.key for lz in gateway._jog_leases.unsettled(("abort",))], [(self.ck, 1)],
+                         "the lease's own timer still owes the stop")
+        self.assertEqual(self.stopped(), ([(JS, 0, 0)], {}))
+
+    def test_one_axis_of_a_jog_stop(self):
+        for axis, vel in ((0, 5.0), (1, 6.0)):
+            self.send({"cmd": "jog_cont", "axis": axis, "vel": vel})
+        real = self.cmd.jog
+
+        def jog(*args):
+            self.cmd.broken = {"jog"} if args[2] == 0 else set()
+            return real(*args)
+        with mock.patch.object(self.cmd, "jog", jog, create=True):
+            self.assertFalse(self.send(STOPS)["ok"])
+        self.assertEqual((self.stops(), sorted(gateway._active_jogs)), ([(JS, 0, 0), (JS, 0, 1)], [0]))
+        self.assertEqual(self.stopped(), ([(JS, 0, 0)], {}))
+
+    def test_a_homing_waits_for_a_stop_that_went_out(self):
+        gateway._active_jogs[0] = (1, 0, None, next(gateway._jog_gen), gateway.current_link())
+        self.cmd.broken.add("jog")
+        r = self.send({"cmd": "home_all"}, controller={"homed": False, "motion_mode": linuxcnc.TRAJ_MODE_FREE},
+                      homed=False)
+        self.assertEqual((r, "home" in self.cmd.names()), ({"ok": False, "error": gateway.JOG_STOP_BEFORE_HOMING}, False))
+        self.assertEqual(self.stopped(), ([(JS, 1, 0)], {}))
+
+    def test_an_estop_still_lets_the_hal_chain_down(self):
+        self.enterContext(mock.patch.object(gateway, "_estop_hold", False))
+        self.cmd.broken.add("state")
+        self.assertEqual(self.send({"cmd": "estop"}), {"ok": False, "error": gateway.NOT_SENT})
+        self.assertEqual((self.hal, gateway._estop_hold), ([{"connected": False}], True))
+
+    def test_whatever_it_was_it_is_said(self):
+        for msg, name in (({"cmd": "mdi", "text": "G0 X1"}, "mdi"), (FWD, "spindle"), ({"cmd": "machine_off"}, "state")):
+            with self.subTest(msg["cmd"]):
+                self.cmd.broken = {name}
+                self.assertEqual(self.send(msg), {"ok": False, "error": gateway.NOT_SENT})
+                self.assertEqual([c.what for c in gateway._source_claims if c.state != "unsent"], [])
+
+    def test_a_jog_that_did_not_start_is_stopped_like_any_failed_one(self):
+        real = self.cmd.jog
+
+        def jog(*args):
+            self.cmd.broken = {"jog"} if args[0] == JC else set()
+            return real(*args)
+        with mock.patch.object(self.cmd, "jog", jog, create=True):
+            self.assertEqual(self.send(JOG), {"ok": False, "error": gateway.NOT_SENT})
+        self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
+
+    def test_without_a_number_nothing_is_concluded(self):
+        self.cmd.serial = None
+        self.cmd.broken.update(("abort", "jog"))
+        self.assertTrue(self.send({"cmd": "abort"})["ok"])
 
 
 class TestEveryStopHasItsThread(_Right):

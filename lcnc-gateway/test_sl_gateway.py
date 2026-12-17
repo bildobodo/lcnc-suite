@@ -167,6 +167,12 @@ class _SL(_Lease):
 
     def takes_the_mode(self, then=None):
         super().takes_the_mode(then)
+        taken = self.cmd.mode
+
+        def mode(target):
+            self.cmd.serial += 1
+            return taken(target)
+        self.cmd.mode = mode
 
         def teleop(enable):
             self.cmd.calls.append(("teleop_enable", (enable,), {}))
@@ -336,9 +342,10 @@ class TheHeldMoveOff(_SL):
         self.assertEqual(rec.result, "stopped")
         self.assertIsNone(gateway._move_off)
 
-    def test_an_unchanged_serial_is_never_booked(self):
-        self.cmd.broken.add("jog")                        # the channel write fails silently
-        self.assertEqual(self.jog(1, axis=0, vel=5.0), {"ok": True})
+    def test_an_unchanged_serial_is_never_a_jog(self):
+        self.cmd.broken.add("jog")       # the channel write fails silently, the start's and its stop's
+        self.assertEqual(self.jog(1, axis=0, vel=5.0),
+                         {"ok": False, "error": gateway.JOG_LEASE_STOP_FAILED, "stop_failed": [0]})
         rec = gateway._move_off
         self.assertEqual(rec.phase, "unclear")
         self.assertEqual(self.jog(2, axis=0, vel=5.0), {"ok": False, "error": sl.UNCLEAR})

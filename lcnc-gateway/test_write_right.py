@@ -348,7 +348,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
 
     def test_only_the_named_places_set_a_right(self):
         self.assertEqual(sorted(w for name, attr, w in self.src.attrs if (name, attr) == ("_write_right", "set")),
-                         ["_follow_up", "_orphan_stops", "_run_stop_job", "ws_endpoint.cmd_worker", "ws_endpoint.take"])
+                         ["_follow_up", "_orphan_stops", "_run_stop_job", "ws_endpoint", "ws_endpoint.cmd_worker"])
 
     def test_who_writes_files_under_the_writers_status(self):
         """Everyone else's work there goes to the command thread, which a disk
@@ -2095,13 +2095,13 @@ class TestAMoveOffThatMayRun(_SL):
         self.assertTrue(self.send_as({"cmd": "jog_stop", "axis": 0})["ok"])
         self.assertEqual([w[:3] for w in self.jog_writes()], [(JI, 1, 0), (JS, 1, 0)])
 
-    def test_without_a_new_serial_its_release_still_stops_it(self):
+    def test_without_a_new_serial_an_operators_stop_still_reaches_it(self):
         self.cmd.broken.add("jog")
-        self.jog(1, axis=0, vel=5.0)
+        self.assertFalse(self.jog(1, axis=0, vel=5.0)["ok"])              # its own stop did not go out either
         self.assertEqual((gateway._move_off.phase, gateway._active_jogs[0][:2]), ("unclear", (1, 0)))
         self.cmd.broken.clear()
-        self.end(1)
-        self.assertEqual((len(self.stops()), gateway._active_jogs), (1, {}))
+        self.assertTrue(self.send_as({"cmd": "jog_stop", "axis": 0})["ok"])
+        self.assertEqual((len(self.stops()), gateway._active_jogs), (2, {}))
 
     def test_a_stop_that_failed_leaves_it_unclear(self):
         with self.raising(JI, JS):

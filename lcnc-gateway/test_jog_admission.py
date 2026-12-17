@@ -508,7 +508,10 @@ class TestTheChoiceHoldsAtEveryWrite(_Switchable):
                     self.refused_untouched(self.both(change), gateway.JOG_MODE_CHANGED)
 
     def test_a_switch_that_did_not_take_starts_nothing(self):
-        self.cmd.teleop_enable = lambda enable: self.cmd.calls.append(("teleop_enable", (enable,), {}))
+        def taken(enable):
+            self.cmd.calls.append(("teleop_enable", (enable,), {}))
+            self.cmd.serial += 1
+        self.cmd.teleop_enable = taken
         for motion, want in (("free", 1), ("teleop", 0)):
             with self.subTest(wanted=want):
                 self.in_mode(motion)

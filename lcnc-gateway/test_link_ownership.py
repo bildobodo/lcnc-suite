@@ -544,6 +544,7 @@ class AStopOnAChangedLink(unittest.TestCase):
 
             def abort(self):
                 self.aborts += 1
+                self.serial += 1
 
             def wait_complete(self, timeout=5.0, /):
                 return linuxcnc.RCS_DONE

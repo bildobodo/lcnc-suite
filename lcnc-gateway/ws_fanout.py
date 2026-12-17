@@ -196,9 +196,9 @@ class ClientState:
     ending: Optional[str] = None
     reader_live: bool = False
     binary_warned: bool = False   # a binary frame is traced once per connection
-    # Frames received behind this connection's settings work, (frame, arrival),
-    # in their order (ws_endpoint's `begin`); a stop drops their commands too.
-    kept: "collections.deque" = field(default_factory=collections.deque)
+    # Its settings work under way, receipt number → task, in their order
+    # (gateway._beside_reader); a command received later waits for it.
+    settings_work: Dict[int, "asyncio.Task"] = field(default_factory=dict)
     # The gateway cancelled the reader to end the connection (set right before
     # the cancel): the endpoint's CancelledError branch tells that end from a
     # server shutdown by this flag — never by the cancel's message, which a

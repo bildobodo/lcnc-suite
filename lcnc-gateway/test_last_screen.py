@@ -5,9 +5,7 @@ WebSocket library gave its close up — 26.2 s measured. And once ended, it come
 back only with the HAL latch secured (Codex R708). On a REAL uvicorn WebSocket
 with a peer that answers no close, as a frozen browser does, against a model of
 the HAL chain (lcnc_webui.hal: a 0.5 s oneshot on both edges, its latch)."""
-import ast
 import asyncio
-import inspect
 import threading
 import time
 import unittest
@@ -310,28 +308,20 @@ class TestTheReceipt(_Screens):
         self.assertEqual([c.ending for c in gateway._clients.values()], [None])
 
     def test_a_screen_whose_settings_wait_lives_and_stays_armed(self):
-        """… and what it sent meanwhile is handled after, in its order."""
-        ws, let, order = self.screen(), threading.Event(), []
+        """… and is heard meanwhile."""
+        ws, let, heard = self.screen(), threading.Event(), []
+        self.addCleanup(let.set)
         (client,) = gateway._clients.values()
-        real = gateway.connection_settings_view
-
-        def slow(c):
-            order.append("settings")
-            let.wait(10)
-            return real(c)
-        with unittest.mock.patch.object(gateway, "connection_settings_view", slow), \
-                unittest.mock.patch.object(gateway, "_invalidate_halshow_topology", lambda: order.append("later")):
+        with unittest.mock.patch.object(gateway, "connection_settings_view", lambda _c: let.wait(10)), \
+                unittest.mock.patch.object(gateway, "_invalidate_halshow_topology", lambda: heard.append(1)):
             client.armed, client.armed_link = True, gateway._link
             ws.send_json({"cmd": "get_settings"})
-            ws.send_json({"cmd": "halshow_refresh"})
             self.alive(ws, seconds=self.LIMIT * 2)
-            self.assertEqual((order, client.armed, client.ending), (["settings"], True, None))
-            let.set()
-            self.until(lambda: order == ["settings", "later"])
+            ws.send_json({"cmd": "halshow_refresh"})
+            self.until(lambda: heard)
+            self.assertEqual((len(client.settings_work), client.armed, client.ending), (1, True, None))
         self.assertEqual(self.ends(), [])
         self.assertBeatsUnbroken()
-        (waited,) = self.h.tags("ws.frame_waited")
-        self.assertEqual((waited["cmd"], waited["ms"] > 1500), ("halshow_refresh", True))
 
     def stuck(self):
         """A screen whose settings wait until the returned event is set."""
@@ -362,7 +352,7 @@ class TestTheReceipt(_Screens):
         ws, client, let = self.stuck()
         for cmd in ("mdi", "jog_stop"):
             ws.send_json({"cmd": cmd, "axis": 0, "text": "G0 X1"})
-        self.until(lambda: len(client.kept) == 2)
+        self.until(lambda: (client.cmd_inflight, client.cmd_queue.qsize()) == ("mdi", 1))
         ws.leave()
         gone = time.monotonic()
         self.assertEndsAfter(gone)
@@ -374,90 +364,28 @@ class TestTheReceipt(_Screens):
         self.assertEqual(log, ["jog_stop"])
         self.assertGreater(len(self.ends()), n, "its cleanup later gave no new term")
 
-    def test_a_stop_waits_for_no_settings(self):
-        """… and drops what any screen sent before it, as it does queued."""
-        for by, cmd in ((0, "abort"), (1, "abort"), (0, "estop")):
-            log, stops = self.handled(), []
-            ws, client, let = self.stuck()
-            ws.send_json({"cmd": "mdi", "text": "G0 X1", "req_id": "early"})
-            ws.send_json({"cmd": "jog_stop", "axis": 0})
-            ws.send_json({"cmd": "halshow_refresh"})
-            self.until(lambda client=client: len(client.kept) == 3)
-            sender = (ws, self.screen())[by]
-            with self.subTest(by=by, cmd=cmd), unittest.mock.patch.object(
-                    gateway, "_stop_lane_admit", lambda by, *_a, stops=stops: stops.append(by) or (object(), False)):
-                sender.send_json({"cmd": cmd})
-                self.until(lambda stops=stops: stops)
-                self.assertEqual((stops, [m["cmd"] for m, _t in client.kept], log),
-                                 ([cmd], ["jog_stop", "halshow_refresh"], []))
-                ws.send_json({"cmd": "mdi", "text": "G0 X2"})        # after it: its own right
-                self.until(lambda client=client: len(client.kept) == 3)
-                let.set()
-                self.until(lambda log=log: len(log) == 2)
-                self.assertEqual(log, ["jog_stop", "mdi"])
-                self.assertEqual(self.reply(ws, "early")["error"], f"Superseded by {cmd}" + (" from another client" if by else ""))
-
-    def reply(self, ws, req_id):
-        while True:
-            f = ws.frame()
-            if f.get("req_id") == req_id:
-                return f
-
-    def test_every_frame_the_reader_takes_itself_is_listed(self):
-        """_READER_FRAMES tells them from the worker's commands."""
-        tree = ast.parse(inspect.getsource(gateway.ws_endpoint))
-        (take,) = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "take"]
-        own = {c.value for n in ast.walk(take) if isinstance(n, ast.Compare)
-               and ast.unparse(n.left) == "msg.get('cmd')" for c in n.comparators if isinstance(c, ast.Constant)}
-        self.assertEqual(own, gateway._READER_FRAMES)
-
-    def test_a_connection_ended_during_its_job_ends(self):
-        """… by the gateway, and by a cancelled job: no reader waits on for it."""
-        for how in ("ended", "cancelled"):
-            let = threading.Event()
-            self.addCleanup(let.set)
-            with self.subTest(how), unittest.mock.patch.object(
-                    gateway, "connection_settings_view", lambda _c, let=let: let.wait(10)):
-                ws = self.screen()
-                ((cid, client),) = gateway._clients.items()
-                ws.send_json({"cmd": "get_settings"})
-                self.until(lambda: self.job() is not None)
-                if how == "cancelled":
-                    self.srv.loop.call_soon_threadsafe(self.job().cancel)
+    def test_a_connection_ends_though_its_settings_wait(self):
+        """… closed, or by the gateway: the stuck job outlives it alone."""
+        for how in ("leave", "ended"):
+            with self.subTest(how):
+                ws, client, let = self.stuck()
+                self.until(lambda client=client: client.settings_work)
+                if how == "leave":
                     ws.leave()
                 else:
                     reader = self.task("ws_endpoint") or self.task("run_asgi")
+                    ((cid, _c),) = gateway._clients.items()
                     asyncio.run_coroutine_threadsafe(
                         gateway._end_ws_connection(client.ws, client, cid, reader, "test"), self.srv.loop)
                 self.until(lambda: not gateway._clients)
-                self.until(lambda: self.job() is None)
+                self.assertEqual(len(client.settings_work), 1)
+                let.set()
+                self.until(lambda client=client: not client.settings_work)
 
     def task(self, name):
         async def find():
             return next((t for t in asyncio.all_tasks() if getattr(t.get_coro(), "__qualname__", "").endswith(name)), None)
         return asyncio.run_coroutine_threadsafe(find(), self.srv.loop).result(5)
-
-    def job(self):
-        return self.task("begin.<locals>.run")
-
-    def test_behind_a_stuck_job_is_not_read_on_for_ever(self):
-        """… so its screen falls silent: one frame in work, five kept."""
-        let = threading.Event()
-        self.addCleanup(let.set)
-        with unittest.mock.patch.object(gateway, "connection_settings_view", lambda _c: let.wait(10)), \
-                unittest.mock.patch.object(gateway, "_WS_KEPT_MAX", 5):
-            ws = self.screen()
-            (client,) = gateway._clients.values()
-            last = self.alive(ws, seconds=0.2)
-            time.sleep(0.05)
-            before = client.frames_rx
-            ws.send_json({"cmd": "get_settings"})
-            for _ in range(9):
-                ws.send_json({"cmd": "halshow_refresh"})
-            self.alive(ws, seconds=self.LIMIT)
-            self.assertEndsAfter(last)
-            self.assertEqual(client.frames_rx - before, 6)
-            let.set()
 
     def test_no_task_of_a_gone_connection_is_left(self):
         for how in ("leave", "close"):

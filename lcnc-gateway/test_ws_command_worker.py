@@ -474,7 +474,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
             self.rc_when_released = 1
 
         def abort(self):
-            pass
+            self.serial += 1
 
         def wait_complete(self, t):
             self.calls.append(t)
@@ -500,6 +500,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
 
             def cmd_fn():
                 wrote.append(1)
+                cmd.serial += 1
                 started.set()
             cmd.abort = cmd_fn   # the write: the installed channel's own method
 
