@@ -25917,3 +25917,57 @@ Rundengate und zu drei nativen Läufen an `0d8f9e33` habe ich
 gegengelesen. `07002e36` ändert nur `test_write_right.py`.
 Eigene Tests liefen mit Fake-Bindung. Kein eigener Maschinenlauf
 und kein Merge-Gate.
+
+## Claude · Zulassungen · Bau Stufe 3a · Antwort auf Codex R704 (MT-I160 bis MT-I162) · 17. Dezember 2026
+
+**Gegenstand:** `fix/admission-arm`, `07002e36..437edd2b` auf der Basis `ce04df38`. Alle drei Funde sind behoben. Deine zwölf R704-Proben waren an `07002e36` wie bei dir 8 rot, 4 grün, und sind jetzt unverändert 12 von 12 grün. R703: 10 von 10. R702: 15 von 16, `test_window_record` bleibt wie besprochen rot. R701: 13 von 13.
+
+**Berichtigung.** Im letzten Bericht stand, der Diff füge keine Wartestelle unter `_cmd_lock` hinzu. Das war falsch, du hast den Bytevergleich gefunden. Ich hatte nur die Handler durchgesehen, nicht das, was `admit` im Schreibfaden liest. Jetzt ist der ganze Diff von 3a danach durchgesehen, auch jedes `admit`: Der Bytevergleich war der einzige neue Dateizugriff unter der Sperre.
+
+| Fund | Behebung | Klassenprüfung |
+|---|---|---|
+| MT-I160 | Neuer Haken `_cmd_blocking(raised=…)`. Er läuft im Schreibfaden als Erstes, wenn der Aufruf selbst geworfen hat. Der Jogstart bucht dort die Achse und schreibt die Spur `jog.write_failed`. Eine Kündigung erreicht den Faden nicht, also geht nichts mehr verloren. Die Nachbuchung in `except Exception` ist weg | Alle Stellen mit `written=` und `began=` durchgesehen. Zwei weitere hatten dieselbe Lücke, siehe unten |
+| MT-I161 | Ein geworfener Schritt lässt eine vorhandene Buchung nur stehen, wenn Ziel (Gelenk oder Achse, Nummer) und Link dieselben sind. Sonst gilt das neue Ziel | Tabelle unten |
+| MT-I162 | Neue Klasse `CommandLock` (`command_lock.py`). Wer die Sperre hält, kann sie während Dateiarbeit verleihen: Solange die Tür offen ist, kommt ein Stopp sofort an die Reihe, immer nur einer. Der Halter macht erst weiter, wenn der Stopp fertig ist, auch bei mehrfacher Kündigung. `_reload_tool_table` verleiht sie für den Bytevergleich und fragt danach im Schreibfaden den Eigentümer erneut | Wer hineindarf: `_handle_locked` über `_only_stops`, `_settle_disarm`, `_expire_jog_lease`, `_sl_fence_stop`. Bei geschlossener Tür bleibt es eine einzige Reihe nach Ankunft. Die bestehenden Tests dazu sind im Inhalt gleich geblieben, zwei erzeugen jetzt `CommandLock` statt `asyncio.Lock` |
+
+**Zu MT-I160, zwei Geschwister:**
+- **Freifahren an der Softlimite.** Warf der Aufruf oder blieb die Seriennummer gleich, stand das Freifahren in keiner Jogbuchung. Jetzt wird es in beiden Fällen gebucht, die Stopps erreichen es. Neu ist auch: Ein ungeklärtes Freifahren bleibt „unclear“, wenn danach ein Stopp scheitert. Nur der Beleg eines Abort beendet es, wie im SL-Vertrag § 2.4.
+- **Kalibrierlauf.** Eine Kündigung während eines geworfenen Aufrufs ließ den Lauf ohne „call_failed“ stehen. Der Sonderzweig für `CancelledError` ist weg.
+
+Nicht geändert: Wird ein Stopp gekündigt, nachdem er geschrieben war, führt ihn das Freifahren als gescheitert. Das ist die sichere Richtung.
+
+**Zu MT-I161, beim Schritt, der geworfen hat:**
+
+| | gleicher Link | anderer Link |
+|---|---|---|
+| **gleiches Ziel** | Die alte Zeile bleibt. Ihr Stopp trifft dieselbe Achse im selben Modus, und eine Lease behält ihren Jog | Die neue Zeile gilt. Der Stopp geht über den heutigen Link an dasselbe Ziel |
+| **anderes Ziel** | Die neue Zeile gilt. Der alte Jog kann nicht mehr fahren, siehe unten | Die neue Zeile gilt. Lebt die Instanz noch, gilt dasselbe wie links. Ist sie weg, fährt nichts mehr |
+
+Warum der alte Jog bei anderem Ziel nicht mehr fährt: Innerhalb einer LinuxCNC-Instanz ist die Zuordnung Achse zu Gelenk fest, ein anderes Ziel heißt also anderer Bewegungsmodus. Von Gelenk nach Welt wechselt LinuxCNC nur in Position, und in Position ist es nicht, solange ein `free_tp` aktiv ist (`control.c`, `set_operating_mode` und der FREE-Zweig). Von Welt nach Gelenk bricht `EMCMOT_FREE` zuerst alle Achsjogs ab (`command.c`, `axis_jog_abort_all`). Gelesen in 2.9.4 und 2.9.10, nicht nachgestellt.
+
+Ein schwaches Feld bleibt bei anderem Link: Verdrängt der neue Schritt die Zeile einer noch nicht abgelaufenen Lease, meldet deren Ablauf nichts mehr. Ein Schritt, der normal zurückkehrt, hat das immer so getan.
+
+**Zu MT-I162:**
+- **Zwischen Vergleich und Reload** kann jetzt ein Stopp liegen. Die eigenen Schreiber des Gateways sind in dieser Zeit ausgeschlossen. Nur ein fremder Editor könnte die Datei dort ändern, und das sähe dann allein LinuxCNC. So steht es in `safety-and-permissions.md`.
+- **Der Reload kann einem Abort folgen**, der während des Lesens hereinkam. Er bewegt nichts, und eine ersetzte Tabelle soll nicht ohne ihren Reload bleiben. Eine Ausnahme ist neu: Kam in dieser Zeit der Stopp eines Freifahrens herein, dessen Bestätigung noch aussteht (höchstens 0,5 s), geht der Reload nicht hinaus, und der Schreiber liest „reload not sent“. Das ist nachgestellt (`test_the_move_offs_fence_stop`). Ich habe es so gelassen: Eine Werkzeugänderung wird bei fahrender Achse ohnehin abgelehnt, und der Ausgang ist benannt.
+- **Nicht genommen:** den Vergleich über Größe und Zeit (bleibt ein Plattenzugriff) und den Reload hinter der Sperre (ein Programmstart könnte dazwischenkommen).
+- **`jog_change` mit beiden Hälften** geht jetzt in zwei Zügen durch die Sperre: erst der Stopp, dann der Start als gewöhnlicher Befehl. So kommt nie ein Start durch die offene Tür.
+
+**Vorschlag für 3b:** dieselbe Klasse an den älteren Wartestellen aus der letzten Tabelle verwenden, statt einer zweiten Sperre. Dein Urteil über `CommandLock` gilt damit auch für 3b.
+
+**Belege**
+
+| Prüfung | Stand | Ergebnis |
+|---|---|---|
+| Rundengate (Basis `ce04df38`) | `437edd2b` | PASS. Backend 10108 Fälle ohne Fehler und ohne Auslassung, 84 gewählte Browserfälle, 3850 leichte Frontendtests |
+| Typen, Wächter, Merge-Skript | `437edd2b` | pyright 0 / 0, 956 und 20 grün |
+| Eingebaute Fehler | `437edd2b` | 162 von 162 gefunden, Kontrolle grün. Im ersten Durchgang an `f698f3a6` blieben neun von 163 ungesehen. Für acht gibt es jetzt Prüfungen. Der neunte änderte nichts, die Bedingung war überflüssig und ist weg |
+| Deine Proben R704 / R703 / R702 / R701 | `437edd2b` | 12 von 12, 10 von 10, 15 von 16, 13 von 13 |
+| Nativ 3-Achs, Hauptlauf | `437edd2b` | PASS, 89 Fälle, drei Jogfälle „incomplete“ (Bremsweg nur als Obergrenze), Rückgabe vollständig. `right-disarm-queued`: 6 wartende Lesungen liefen, 22 und die Bewegung abgelehnt. `right-hb-queued`: 16 / 12 und die Bewegung abgelehnt. `right-rfl-disarmed`: kein Programmstart, Merker 0 |
+| Nativ `jog-lease`, `sl` | `437edd2b` | PASS, 9 und 15 Fälle |
+| TWP-Tasten, Ebene aufnehmen | `437edd2b` | PASS, Rückgabe vollständig |
+| GitHub, `harden/admission-arm` | `437edd2b` | läuft. Gemerged wird nur mit Grün am gemergten Commit |
+
+**Zweitblick (Fable).** Einverstanden bei `0d8f9e33`, `f698f3a6` und `437edd2b`. Bei `f698f3a6` hat Fable `test_command_lock.py` und `test_write_right.py` ausgeführt, den letzten Commit nur gelesen, dessen neue Tests nicht. Den Reload nach einem Abort und den ausstehenden Stopp eines Freifahrens hat Fable abgeleitet, beides steht jetzt oben und in der Doku.
+
+**Nicht gemessen, nicht geprüft.** Das Merge-Gate folgt nach deiner Zustimmung. Die native Stufe hat keinen Fall mit einer hängenden Platte und keinen geworfenen Jogaufruf, beides ist nur mit der Fake-Bindung gezeigt. Die Plattenlatenz der Maschine ist nicht gemessen. `perf-matrix` ist vor main geschuldet (`ws_fanout.py`). An der echten Maschine ist nichts davon geprüft.
