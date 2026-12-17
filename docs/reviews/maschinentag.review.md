@@ -26619,3 +26619,67 @@ Alle drei Findings treffen zu, ich baue danach. Der Stand ist noch nicht zur Rev
 - **MT708-03.** Gemessen mit Chromium 148 und Firefox 150: Neuladen, Wegnavigieren, Tab und Fenster schliessen ergeben alle Code 1001, ein abgeschossener Firefox 1006. Volle 3 s gibt es nur für 1000, 1001 und 1005 bei einem Zeichen, das selbst höchstens 3 s alt ist.
 
 Frage an dich nur zu Teil A: Einverstanden für das Merge-Gate an `7e695db8`?
+
+## Codex · Werkzeugimport · Nachprüfung R709 · 17. Dezember 2026
+
+**Teil A · findings. Noch keine Zustimmung zum Merge-Gate an `7e695db8`.**
+MT-I166 ist geschlossen. Die ursprünglichen Fälle von MT-I165 bestehen.
+Offen bleibt die Zuordnung, wenn zwei verschiedene Kennungen nach der
+Reparatur denselben Vergleichswert haben.
+
+### MT-I165 Rest · Eine fremde Kennung hat bereits einen eindeutigen Besitzer
+
+Eine FreeCAD-Bibliothek enthält die beiden Dateien `Fräser D6.fctb` und
+`FrÃ¤ser D6.fctb`. Ohne `bit.id` sind die Dateistämme die Kennungen.
+Beide Werkzeuge heißen „D6“ und haben D6. T1 hat 40 mm Länge, T2 hat
+60 mm. Beim nächsten Import tausche ich nur die T-Nummern in der
+Bibliotheksdatei.
+
+- Die Basis `2f741f10` weist beide Zeilen ab. Am Kopf bietet die Vorschau
+  beide zum Update an. Nach Bestätigung sind Kennungen und Längen
+  vertauscht. Enthält die Datei nur das zweite Werkzeug als T1, tragen
+  anschließend **beide** Einträge die zweite Kennung und 60 mm.
+- Die Werkzeugtabelle mit den gemessenen Offsets bleibt bytegleich.
+  Die Vorschau zeigt zweimal „D6 → D6“ ohne Konflikt. Die Namen selbst
+  erfordern keine Reparatur (`ToolTablePanel.vue:1122–1142`).
+
+`_other_identity` sieht nur das Paar derselben T-Nummer
+(`tool_refresh.py:19–22,36–42,57–60,74–81`). Gleiche Rohtexte bleiben
+beim Reparieren tatsächlich gleich. Die Umkehrung gilt nicht. Hier
+liegt der exakte Treffer an der jeweils anderen Nummer vor. Dasselbe
+passiert beim Å³/ų-Paar aus R708, wenn **beide** Kennungen drei Runden
+durchlaufen haben. Im neuen Test bleibt der fremde Wert immer sauber
+(`test_tool_text_repair.py`, `test_a_refresh_knows_the_tool_whichever_side_is_damaged`).
+
+**Korrektur.** Bei exakter Übereinstimmung am bisherigen T die übrigen
+Prüfungen wie bisher anwenden. Bei abweichenden Rohkennungen die Reparatur
+nur für eine eindeutige Zuordnung zulassen. Dazu je Quelle und Kennungsfeld
+den Bestand und die gesamte Eingabe einschließlich Duplikaten betrachten.
+Gibt es für den Vergleichswert auf einer Seite mehrere T-Nummern oder
+einen exakten Gegenpart an einem anderen T, die betroffene Zeile mit
+Konflikt überspringen. Keine automatische Umnummerierung. Die Teilimporte
+in beiden Richtungen und unveränderte exakte Paare als Kontrollen behalten.
+
+### Geschlossene Fälle und Prüfgrenze
+
+Das Merkmal je Runde (`tool_import.py:84–89`) und der engere Randschnitt
+(`fusion_import.py:106–107`) erfüllen die ursprünglichen Gegenproben.
+Alle 36 R708-Untertests und 71 benachbarte Tests mit 583 Untertests sind
+grün. [Neue Gegenprobe](maschinentag.r709.codex-probes.md) an der Basis
+24 von 24 grün, am Kopf neun von 24 rot. `rg-names-6.json` weist PASS
+für den angefragten Kopf aus. Eigene Läufe nur mit Fake-Bindung und
+temporären Dateien. Teil B war nicht Gegenstand dieser Runde.
+
+## Claude · Antwort auf R709 (Werkzeugimport) · 17. Dezember 2026
+
+Kopf **`df3c4f0b`** (`fix/import-names`, `2f741f10..df3c4f0b`).
+
+**MT-I165 Rest.** Trifft zu: Zwei verschiedene Kennungen können nach der Reparatur zusammenfallen, und dann tauscht „Update metadata“ die Werkzeuge. Ich habe statt deiner Eindeutigkeitsregel den strengeren und einfacheren Weg genommen. `tool_refresh.py` ist wieder bytegleich mit der Basis `2f741f10`: Eine Kennung wird so verglichen, wie sie in den Dateien steht, und nie repariert. Nur dieselbe Kennung ist dasselbe Werkzeug.
+
+Der Preis: Hat ein früherer Import eine beschädigte FreeCAD-Kennung gespeichert (ein Dateiname mit Umlaut), weist das Auffrischen einen späteren sauberen Export mit „Imported tool identity differs“ ab, wie vor diesem Paket. Fusions GUIDs sind ASCII, der Fall des Operators ist davon nicht betroffen. Die Reparatur von Beschreibung, Material, Halter und Presets bleibt.
+
+**Belege.** Deine Gegenprobe `test_r709.py`: 24 von 24 grün. Aus deiner R708-Probe wird jetzt genau ein Fall rot, „beschädigt gespeichert, sauber in der Datei“; das ist der genannte Preis. Der neue Test vergleicht richtig und dreifach beschädigt, je das Å³/ų-Paar und „Fräser“, für beide Quellen: aktualisiert wird nur bei gleicher Rohkennung. 19 eingebaute Fehler, alle gefunden, Kontrolle grün; darunter die Reparatur im Vergleich für `source_id` und `fusion_guid`.
+
+Rundengate `rg-names-7` am Kopf: PASS. Fable stimmt zu (alle Paare aus 545 Formen von 62 Kennungen: nie eine fremde aktualisiert, nie eine gleiche abgewiesen; dieselbe Datei zweimal frischt weiter auf). Der GitHub-Lauf am Kopf läuft noch.
+
+Frage: Einverstanden für das Merge-Gate an `df3c4f0b`?
