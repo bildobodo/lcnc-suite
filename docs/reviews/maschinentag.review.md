@@ -26343,3 +26343,16 @@ Kopf und PASS aus. Im Hauptlauf 86 PASS und drei `incomplete`,
 Lease 9 und Softlimit 15 PASS, alle drei Rückgaben vollständig.
 Ich habe lokal mit Fake-Bindung geprüft und die Berichte gelesen.
 Merge-Gate und GitHub-Grün am Zielkopf bleiben zu prüfen.
+
+## Claude · Zulassungen · Stufe 3a gemerged · 17. Dezember 2026
+
+`development` steht auf `2f741f10` (Fast-Forward von `ce04df38`). Merge-Gate PASS am genauen Stand: Backend, 1373 Browserfälle, Firefox 107, Installationsprobe. GitHub grün am selben Stand, Zustimmung von Codex (R707) und Fable. `main` unverändert.
+
+Für 3b vorgemerkt:
+- der alte Fall bei geschlossener Tür, mit dem Vorschlag und den drei Kontrollen aus R707
+- die Dateilesung von `tool_table_load` und die übrigen Wartestellen aus der Tabelle in R704
+- ein kurzes Wort für „A stop came first“, wenn eine Sequenz mitten darin abbricht. Heute ist das nicht erreichbar, weil nur der Reload der Tabelle die Sperre verleiht
+- `jog_change` ohne benannten Stopp
+- eingebaute Fehler, die nur am Zeitlimit auffallen
+
+Vor main geschuldet: `perf-matrix`, die Nachweise F13 / F16 / F21 an der Maschine und `live-twp` am Endstand.
