@@ -4,6 +4,7 @@ import json
 import math
 from collections import Counter
 
+from tool_import import repaired
 from tool_table import _TOOL_META_FIELDS
 
 
@@ -13,6 +14,12 @@ def metadata_refresh_revision(source: bytes, table: list, library: dict,
     state = [hashlib.sha256(source).hexdigest(), table, library, ini_key, machine_unit]
     encoded = json.dumps(state, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _other_identity(old: dict, tool: dict, field: str) -> bool:
+    """The library holds another identity than the file. One of the two may come
+    from an export whose texts were damaged (tool_import.undo_misread)."""
+    return bool(old.get(field)) and repaired(old[field]) != repaired(tool.get(field))
 
 
 def plan_metadata_refresh(parsed: list, duplicates: list, table: list, library: dict) -> dict:
@@ -47,9 +54,9 @@ def plan_metadata_refresh(parsed: list, duplicates: list, table: list, library: 
             reason = "Tool source differs"
         elif tool.get("source_format") and (old.get("fusion_guid") or old.get("fusion_type")):
             reason = "Tool source differs"
-        elif old.get("source_id") and old["source_id"] != tool.get("source_id"):
+        elif _other_identity(old, tool, "source_id"):
             reason = "Imported tool identity differs"
-        elif old.get("fusion_guid") and old["fusion_guid"] != tool.get("fusion_guid"):
+        elif _other_identity(old, tool, "fusion_guid"):
             reason = "Fusion tool identity differs"
         elif old.get("stl_file"):
             reason = "Tool uses a local STL model"

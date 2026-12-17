@@ -102,20 +102,21 @@ def undo_misread(text):
 
 
 #: What a person reads of a tool. Not its identity (source_id, fusion_guid) nor
-#: the source's own record (source_metadata): those are compared with the
-#: library at a refresh and stay as the file has them (Fable, 2026-12-17).
+#: the source's own record (source_metadata): those stay as the file has them,
+#: and a refresh compares the identity whichever of the two is damaged
+#: (tool_refresh; Fable, 2026-12-17).
 _TEXTS = ('description', 'material', 'holder', 'presets')
 
 
-def _repair(value):
+def repaired(value):
     """`value` with every text in it undone (undo_misread), keys and a preset's
     guid untouched."""
     if isinstance(value, str):
         return undo_misread(value)
     if isinstance(value, dict):
-        return {k: v if k == 'guid' else _repair(v) for k, v in value.items()}
+        return {k: v if k == 'guid' else repaired(v) for k, v in value.items()}
     if isinstance(value, list):
-        return [_repair(v) for v in value]
+        return [repaired(v) for v in value]
     return value
 
 
@@ -127,7 +128,7 @@ def decode_tool_blob(raw, unit):
     both = _decode_tool_blob(raw, unit)
     for tools in both:
         for tool in tools:
-            fixed = {k: _repair(tool[k]) for k in _TEXTS if k in tool}
+            fixed = {k: repaired(tool[k]) for k in _TEXTS if k in tool}
             if any(tool[k] != v for k, v in fixed.items()):
                 tool.update(fixed, text_repaired=True)
     return both

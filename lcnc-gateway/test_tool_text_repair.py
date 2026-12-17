@@ -94,9 +94,22 @@ class TestTheImport(unittest.TestCase):
         tool = self.decode(bit)[0][0]
         self.assertEqual((tool["description"], tool["material"], tool["source_id"], tool["source_metadata"]),
                          ("Fräser", "Fräser", bad, bit))
-        before = parse_freecad_data(bit, "mm")[0][0]
-        plan = plan_metadata_refresh([tool], [], [{"T": 1, "D": 6.0}], {"1": before})
-        self.assertEqual((plan["updated"], plan["library"]["1"]["description"]), ([1], "Fräser"))
+
+    def test_a_refresh_knows_the_tool_whichever_side_is_damaged(self):
+        """Both directions and both sources; another tool stays another tool."""
+        def bit(name):
+            return {"version": 2, "id": name, "name": name, "shape": "endmill.fcstd",
+                    "parameter": {"Diameter": "6 mm", "Length": "50 mm", "CuttingEdgeHeight": "30 mm",
+                                  "ShankDiameter": "6 mm"}}
+        right, bad = "Fräser", damaged("Fräser", 3)
+        for make in (bit, lambda name: library(name, guid=name)):
+            for stored, file in ((bad, bad), (right, bad), (bad, right), (right, right), ("Bohrer", bad), (bad, "Bohrer")):
+                with self.subTest(stored=stored, file=file, source=make(right).get("shape", "fusion")):
+                    old = (parse_freecad_data if make is bit else parse_fusion_library)(make(stored), "mm")[0][0]
+                    plan = plan_metadata_refresh(self.decode(make(file))[0], [], [{"T": 1, "D": 6.0}], {"1": old})
+                    self.assertEqual(plan["updated"], [] if "Bohrer" in (stored, file) else [1])
+                    if plan["updated"]:
+                        self.assertEqual(plan["library"]["1"]["description"], right)
 
     def test_a_right_file_is_imported_as_before(self):
         for encoding in ("utf-8", "utf-8-sig", "utf-16"):
