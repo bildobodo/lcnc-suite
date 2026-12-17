@@ -98,12 +98,13 @@ class FollowUp:
 class Arrivals:
     """Every frame a connection sends and every stop the gateway owes by
     itself, numbered in the ONE order they came (Codex R705 MT-I163, R706
-    MT706-01). At the command lock a stop stands behind what came before it
-    and stops what that started — unless it was let in EARLY, while the lock's
-    holder worked on a file (CommandLock.lent). Then whatever came before it,
-    and the stop's own command with it, starts nothing any more: wherever it
-    waits by now — at the lock, in its connection's queue, between two steps of
-    a sequence. What comes after the stop starts as ever. Asked at the write
+    MT706-01). At the command lock a stop stands behind who came there before
+    it and stops what that started — unless it was let in EARLY, while the
+    lock's holder worked on a file (CommandLock.lent). Then whatever was
+    received before it, and the stop's own command with it, starts nothing any
+    more: wherever it waits by now — at the lock, in its connection's queue,
+    between two steps of a sequence. What comes after the stop starts as ever,
+    and a stop in its turn holds back nothing. Asked at the write
     (the gateway's _write_refusal); by arrival alone, no target compared: the
     stop of one axis holds back a waiting spindle start too. Numbered and moved
     on the event loop, read in write threads."""
