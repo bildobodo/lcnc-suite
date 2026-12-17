@@ -9242,3 +9242,17 @@ def test_a_trace_event_after_the_mark_is_found_and_none_before_it(tmp_path):
     with trace.open("a") as f:
         f.write('{"t_mono_ms":2,"tag":"other"}\n{"t_mono_ms":3,"tag":"hal.heartbeat_ended"}\n{"t_mono_ms":4,"tag":"hal.hea')
     assert nr._ls_event({"run": tmp_path}, "hal.heartbeat_ended", offset, 1)["t_mono_ms"] == 3
+
+
+def test_the_reset_waits_for_the_heartbeat_to_be_back_in_hal(tmp_path):
+    """2026-12-17: the reset pulse came 17 ms before the first beat — the
+    latch could not clear and the run ended there."""
+    (tmp_path / "logs").mkdir()
+    trace, ctx = tmp_path / "logs" / "trace.ndjson", {"run": tmp_path}
+    assert nr._ls_beating(ctx, 0.05) is False, "nothing traced"
+    rising, falling = ('{"tag":"wd.hb_edge","edge":"%s"}\n' % e for e in ("rising", "falling"))
+    trace.write_text(rising + falling + '{"tag":"ws.connect.accept"}\n')
+    assert nr._ls_beating(ctx, 0.05) is False, "the edge before the trip is not the heartbeat's return"
+    with trace.open("a") as f:
+        f.write(rising)
+    assert nr._ls_beating(ctx, 0.05) is True

@@ -4969,6 +4969,22 @@ def _ls_event(ctx, tag: str, offset: int, timeout: float):
     return None
 
 
+def _ls_beating(ctx, timeout: float) -> bool:
+    """The heartbeat is back in HAL after the trip: the watchdog's newest
+    edge is a rising one. Until then the latch cannot clear. This driver
+    resets 4 ms after it connects; on 2026-12-17 its reset pulse came 17 ms
+    before the first beat, and the gateway answered "Reset not confirmed", as
+    it should. No operator is that fast."""
+    end = time.monotonic() + timeout
+    while True:
+        edges = _trace_events(ctx, lambda e: e.get("tag") == "wd.hb_edge")
+        if edges and edges[-1].get("edge") == "rising":
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.02)
+
+
 def last_screen_cases():
     """The last screen (operator 2026-12-16; Codex R708), each case with ONE
     screen. last-screen-kept: it closes its connection, a new one comes 1.5 s
@@ -5025,6 +5041,8 @@ def last_screen_cases():
             _wait(c, lambda s: s.get("is_estop") is True and s.get("is_enabled") is False, 10, "LinuxCNC in E-Stop")
             c.request("safety_trip_ack", id=c.safety_trip["id"])
             c.request("arm", armed=True)
+            if not _ls_beating(ctx, 10):
+                raise StepFailed(rows, f"{case}: the heartbeat did not come back within 10 s — not reset")
             c.request("estop_reset")
             _wait(c, lambda s: s.get("is_estop") is False, 10, "E-Stop reset after the trip")
             c.request("machine_on")
