@@ -1606,7 +1606,8 @@ class TestATableThatHangs(_Tools):
 
     def test_the_move_offs_fence_stop(self):
         """It comes in too. Its DONE is awaited for a moment, and meanwhile no
-        other write goes out: the reload says by name that it was not sent."""
+        other write goes out: the reload says by name that it was not sent.
+        What was received before it starts nothing, like at every early stop."""
         lk = gateway.link()
         rec = gateway._sl.MoveOff("step", None, lk, lk.seq, 0, "X", 0, 1, -1., 0., -.5, 100., 1, phase="running")
         self.enterContext(mock.patch.object(gateway, "_move_off", rec))
@@ -1617,8 +1618,11 @@ class TestATableThatHangs(_Tools):
             self.cmd.jog(gateway.linuxcnc.JOG_INCREMENT, 1, 0, 1., .5)
 
         async def during(_edit):
+            older = gateway._receipt_right(self.writer)
             self.fence = asyncio.create_task(gateway._sl_fence_stop(rec))
             await self.out((JS, 1, 0))
+            self.assertEqual([gateway._arrivals.holds_back(r) for r in (older, gateway._receipt_right(self.writer))],
+                             [True, False])
         r = self.hanging(before, during)
         self.assertEqual((r["reload"], self.io.loads, gateway._active_jogs), ("reload not sent", 0, {}), r)
         self.assertIn("T8 ", self.table.read_text())
