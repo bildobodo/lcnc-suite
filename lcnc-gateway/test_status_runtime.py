@@ -190,10 +190,10 @@ class TestPollStatus(unittest.TestCase):
         def the_load_begins():
             stat.file = "/b.ngc"
             rt.program.request_load("/b.ngc", status_runtime.time.monotonic(), before=None, gen=7)
+            rt.program.open_answered(7, None, status_runtime.time.monotonic())    # the names decide
         with mock.patch.object(stat, "poll", the_load_begins):
             self.assertIsNone(rt.poll_status().active_file)
         self.assertTrue(rt.program.change_pending)
-        rt.program.open_answered(7, None, status_runtime.time.monotonic())
         self.assertEqual(rt.poll_status().active_file, "/b.ngc", "the next one is asked for after it")
         self.assertEqual((rt.program.loaded_gen, rt.program.change_pending), (7, False))
 
