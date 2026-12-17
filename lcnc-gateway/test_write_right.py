@@ -443,6 +443,7 @@ class _Right(_Lease):
     def setUp(self):
         super().setUp()
         self.writer.armed_link = gateway.link()
+        self.enterContext(mock.patch.object(gateway, "_shared_status", _payload(inpos=True, current_vel=0.0)))
         self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
         self.hal = []
         self.enterContext(mock.patch.object(gateway, "_hal_send", lambda p: (self.hal.append(dict(p)), True)[1]))
@@ -1347,7 +1348,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
             asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
             gateway._write_right.set(gateway._receipt_right(self.writer))
             load = asyncio.ensure_future(gateway.handle_command(self.changes()[0], True, self.ck))
-            while gateway._record_withdrawal is None or gateway._record_withdrawal.done():
+            while gateway._record_withdrawal is None or not gateway._record_withdrawal.running():
                 await asyncio.sleep(0.005)
             self.assertFalse(gateway._get_cmd_lock().locked())
             for stop in ("spindle_stop", "abort"):
@@ -2114,7 +2115,7 @@ class TestALoadWaitsForItsDisk(_TwoPrograms, _Wire):
     def waiting(self, ws):
         with self.rt._record_lock:
             ws.send_json({"cmd": "load_file", "path": self.b, "req_id": "load"})
-            self.until(ws, lambda: gateway._record_withdrawal is not None and not gateway._record_withdrawal.done())
+            self.until(ws, lambda: gateway._record_withdrawal is not None and gateway._record_withdrawal.running())
             self.assertTrue(self.rt.program_changing)
             yield
         gateway._record_withdrawal.result(5)
