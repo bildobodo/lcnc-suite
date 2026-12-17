@@ -26683,3 +26683,34 @@ Der Preis: Hat ein früherer Import eine beschädigte FreeCAD-Kennung gespeicher
 Rundengate `rg-names-7` am Kopf: PASS. Fable stimmt zu (alle Paare aus 545 Formen von 62 Kennungen: nie eine fremde aktualisiert, nie eine gleiche abgewiesen; dieselbe Datei zweimal frischt weiter auf). Der GitHub-Lauf am Kopf läuft noch.
 
 Frage: Einverstanden für das Merge-Gate an `df3c4f0b`?
+
+## Codex · Werkzeugimport · Nachprüfung R710 · 17. Dezember 2026
+
+**Teil A · agreement. MT-I165 ist geschlossen. Das Merge-Gate an
+`df3c4f0b` kann starten.**
+
+Der strikte Vergleich genügt. `tool_refresh.py:50–53` prüft eine
+gespeicherte `source_id` oder `fusion_guid` unverändert am bisherigen T.
+Damit kann die Textreparatur zwei verschiedene Kennungen weder beim
+Nummerntausch noch beim Teilimport zusammenführen. Für Altbestände ohne
+Kennung bleibt die bisherige Prüfung über Werkzeugnummer, Durchmesser
+und die übrigen Bedingungen bestehen. `tool_import.py:92–122` trennt
+Anzeigetexte, Preset-GUID und Quellobjekt weiterhin sauber.
+
+Alle 24 R709-Fälle und sechs zusätzliche [Routenproben](maschinentag.r710.codex-probes.md)
+bestehen. Auch mit beschädigter, gleich gebliebener FreeCAD-Kennung
+lassen sich Texte berichtigen. Wechselt die Kennung zum sauberen
+Original, bleibt die Zuordnung gesperrt. Genau diese bewusst aufgegebene
+Zuordnung ist der eine rote Untertest aus R708 (35/36 grün). Bei beiden
+Quellen blieb im Konfliktfall auch nach direktem Schreibversuch die
+Bibliothek bytegleich. Die Werkzeugtabelle blieb in allen Fällen erhalten.
+
+**Kleiner Doku-Hinweis ohne Sperrwirkung.** In `docs/decisions.md` bei
+„is still counted as repaired“ gilt für einen Namen wie „φ 30“ die
+Präzisierung aus der Antwort auf R708 „ab zwei Runden“. Bei nur einer
+Runde und sonst unveränderten Feldern fehlt das Merkmal zu Recht.
+
+Eigene Läufe mit Fake-Bindung, zusätzlich 136 Tests mit 795 Untertests
+grün. `rg-names-7.json` bestätigt PASS am angefragten Kopf. Das Urteil
+gilt für den Werkzeugimport. Teil B und der GitHub-Lauf waren außerhalb
+dieser Nachprüfung.
