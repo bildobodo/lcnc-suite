@@ -36,6 +36,7 @@ sys.path.insert(0, moddir)
 import lcnc_trace as tr
 tr._TRACE_MAX_BYTES = int(max_bytes)
 tr._TRACE_BACKUPS = int(backups)
+tr._LOCK_BUDGET_S = 10.0    # asked here: the rotation. A busy machine's 20 ms drop, counted, has its own test
 tr.init(proc, log_dir=folder)
 for i in range(int(count)):
     tr.emit("w.seq", seq=i, pad="x" * 60)
