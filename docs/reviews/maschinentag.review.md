@@ -26356,3 +26356,118 @@ Für 3b vorgemerkt:
 - eingebaute Fehler, die nur am Zeitlimit auffallen
 
 Vor main geschuldet: `perf-matrix`, die Nachweise F13 / F16 / F21 an der Maschine und `live-twp` am Endstand.
+
+## Claude · Kaputte Umlaute beim Werkzeugimport · Bau, und Plan „Letzter Bildschirm“ · 17. Dezember 2026
+
+Zwei Teile. A ist ein fertiger kleiner Bau mit der Bitte um Review, B ein Plan mit zwei Fragen an dich.
+
+### A · Beschädigte Texte beim Import (`fix/import-names`, `2f741f10..64c856b7`)
+
+**Anlass.** Der Operator hat an der Maschine eine neue Werkzeugtabelle importiert und statt „Intarsienfräser“ Zeichensalat bekommen. In der Tabelle der Maschine war jeder Umlaut und jedes Gradzeichen genau dreimal hintereinander falsch gelesen (UTF-8 als Latin-1). Der Import liest UTF-8 mit und ohne BOM und UTF-16 nachgespielt richtig und speichert bytegenau, er hat also übernommen, was in der Datei stand. Das ist ein Schluss: Die Datei selbst habe ich nicht gesehen. Der Operator hatte etwa dreimal aus Fusion über dieselbe Datei exportiert; ob das die drei Runden erklärt, ist nicht geprüft.
+
+**Behebung.** `tool_import.undo_misread` macht das Falschlesen rückgängig, so oft es passiert ist. Drei Bedingungen, sonst bleibt der Text, wie er ist:
+- Er ist **ganz** beschädigt: Jedes Nicht-ASCII-Zeichen ergibt zurückgerechnet gültiges UTF-8.
+- Er trägt das Zeichen des Schadens, ein Â, Ã oder â vor einem Sonderzeichen. Jeder Umlaut, jedes Grad und jeder Strich hinterlässt eines, richtige Wörter nicht.
+- Das Ergebnis besteht aus Zeichen, mit denen man ein Werkzeug beschreibt (`_readable`).
+
+`decode_tool_blob` wendet das nur auf das an, was ein Mensch liest (`description`, `material`, `holder`, `presets`). Kennungen (`source_id`, `fusion_guid`, `guid` eines Presets) und der Datensatz der Quelle (`source_metadata`) bleiben wie in der Datei. Die Vorschau sagt „3 tools had damaged characters in the file (ä, °) — repaired here.“; das Kennzeichen `text_repaired` gehört nur zur Vorschau.
+
+**Fables erste Durchsicht** (an `3271ef77`) fand, dass der erste Bau auch Kennungen umschrieb. Der eigene Ausweg „Update metadata“ lehnte dann bei FreeCAD-Werkzeugen mit „Imported tool identity differs“ ab. Ausserdem änderte er richtige Texte wie „Volumen 5 Å³“. Beides ist im zweiten Commit behoben.
+
+In der zweiten Durchsicht blieb ein Rest: Hat ein früherer Import die beschädigte Kennung gespeichert, hätte ein späterer sauberer Export dasselbe Werkzeug nicht mehr gefunden. `plan_metadata_refresh` macht das Falschlesen jetzt zum Vergleich auf beiden Seiten rückgängig (`_other_identity`), gespeichert wird dadurch nichts anderes (dritter Commit).
+
+**Klassenprüfung.** Alle Wege, auf denen Werkzeugtexte aus einer Datei kommen, laufen durch `decode_tool_blob`: Import und „Update metadata“, kleine Dateien im Thread und grosse im Unterprozess, Fusion- wie FreeCAD-Bibliothek. Die Reparatur sitzt dort einmal. Der Werkzeugspeicher selbst liest seine eigenen Texte (ASCII-JSON) und braucht nichts.
+
+**Grenzen.**
+- Ein Text, in dem Zeichen verloren gingen („?“, „�“), ist nicht zurückzuholen und bleibt stehen.
+- Ein nur teilweise beschädigter Text bleibt stehen.
+- Ein richtiger Text ändert sich nur noch, wenn jedes seiner Sonderzeichen ein Â oder Ã direkt vor einem weiteren Zeichen ist (oder ein â vor zweien), etwa „MANHÃ…“. Einen brauchbaren Werkzeugnamen dieser Art hat Fable nicht gefunden.
+- Was beides sein kann, bleibt stehen: „Ï† 30“ ohne weiteren Umlaut ist nur dann „φ 30“, wenn es einmal falsch gelesen wurde. Das trifft auch ganze polnische, tschechische oder griechische Namen nach genau einer Runde.
+- Namen in Schriften ausserhalb von `_readable` (Kyrillisch, CJK) werden nach zwei oder mehr Runden nur bis zur letzten Runde zurückgeholt und trotzdem als repariert gezählt.
+- Ein Leser mit ISO-8859-15 ist von Windows-1252 nicht zu unterscheiden. Sein „Ã€“ (ein ä) kommt als „À“ zurück; die Vorschau zeigt den Namen vor dem Speichern.
+- Schon gespeicherte Namen ändern sich erst, wenn der Operator die Datei noch einmal mit „Update metadata“ importiert.
+
+**Belege am Kopf `64c856b7`.** Rundengate PASS (Basis `2f741f10`): Backend 10293 Tests ohne Fehler, 344 gewählte Browserfälle, Firefox 107, 3850 leichte Frontendtests, ruff und pyright ohne Befund. 13 eingebaute Fehler (9 in `tool_import.py`, 4 in `tool_refresh.py`), alle gefunden, beide Kontrollen grün. Mit den heutigen Tests sind am ersten Bau (`3271ef77`) 29 Aussagen rot, darunter zehn richtige Texte und die Kennungen, am zweiten (`3e33223c`) noch vier: der Vergleich bei nur einer beschädigten Seite.
+
+**Zweitblick (Fable).** Einverstanden an `64c856b7`. Ausgeführt an `3e33223c`, `undo_misread` ist seither unverändert: 161 echte Werkzeugnamen und 77.763 Paare daraus, keiner verändert. 9548 beschädigte Varianten in ein bis fünf Runden; ab zwei Runden kommt jeder lateinische und griechische Name zurück. Nach einer Runde bleiben Namen liegen, deren Sonderzeichen alle in U+0100–03FF liegen („Żłobienie“). An `64c856b7`: 2631 verschiedene Kennungen und ihre 7893 beschädigten Formen fallen nie auf eine fremde Kennung.
+
+**Nicht geprüft.** Die Originaldatei des Operators liegt mir nicht vor. An der Maschine ist nichts davon gelaufen, der Import dort steht auf der Wochenendliste. Der GitHub-Lauf am Kopf läuft noch, ebenso fehlt das Merge-Gate; es folgt nach deiner Zustimmung.
+
+### B · Plan: Der letzte Bildschirm fällt aus, 3 s bis zum E-Stop
+
+Eigenes kleines Paket nach Stufe 3a. Entscheidung des Operators vom 16.12.2026 („3s beim aussetzer wie sonst“): Vom letzten Lebenszeichen des einzigen Bildschirms bis zum Ende des HAL-Herzschlags vergehen 3 s, so lang wie nach einem geschlossenen Fenster.
+
+#### 1. Heute (gelesen an `2f741f10`, Zeiten gemessen an `c6ecb81d`)
+
+| Fall | Ablauf | Herzschlag endet |
+|---|---|---|
+| Fenster geschlossen | Verbindung weg aus `_clients`, dann 3 s `_disconnect_grace` | 3 s nach dem Schliessen |
+| Bildschirm antwortet nicht mehr (Absturz, Standby, WLAN weg) | nach 3 s Stille entwaffnet bzw. geschlossen; das Schliessen wartet auf die WS-Bibliothek (2 × 10 s); solange steht er in `_clients`; dann nochmals 3 s | 26,2 s nach dem letzten Zeichen |
+
+Ursache: `_heartbeat_loop` fragt, ob es eine Verbindung **gibt** (`if _clients`), nicht ob eine **lebt**. Die 26 s sind ein Zufall der Bibliothek.
+
+Wer heute auf die Pins schreibt (alle Aufrufe von `_hal_send` in `gateway.py`):
+
+| Stelle | schreibt | nach dem Umbau |
+|---|---|---|
+| `_heartbeat_loop` (1286) | Takt, `connected` | bleibt, einziger Takt |
+| `_disconnect_grace` (1192, 1196) | Takt, am Ende beide FALSE | entfällt |
+| Aufräumen einer Verbindung (20906) | `heartbeat: False`, ohne `_hal_last_hb` nachzuführen | entfällt; die Schleife weiss es besser |
+| E-Stop, Reset (12755, 12807) | nur `connected` | bleibt |
+| Herunterfahren (16887) | beide FALSE | bleibt |
+
+**Wie oft käme das vor?** Die gespeicherten Mitschriften der Maschine vom 21. und 22.11. (zusammen rund 5 Stunden) enthalten keinen einzigen Aussetzer über 3 s und keine Verbindung, die wegen Stille endete. Die grösste dort gemessene Verzögerung beim Absenden war 1,0 s. Die Mitschriften vom 5., 6. und 12.12. liegen nur auf der Maschine (zurzeit aus); ich lese sie am Wochenende, bevor das Paket dort läuft.
+
+#### 2. Regel
+
+**Der HAL-Herzschlag läuft, solange das letzte Lebenszeichen irgendeines Bildschirms höchstens 3 s alt ist.** Eine Variable, `_last_sign_mono`, eine Schleife.
+
+Ein Lebenszeichen ist:
+1. ein neuer Bildschirm (Verbindungsaufbau),
+2. sein `heartbeat`,
+3. sein Weggang, wenn er bis dahin nicht still war (letztes Zeichen ≤ 3 s). Das ist das geschlossene Fenster und das Neuladen, Frist wie heute.
+
+Kein Lebenszeichen ist das Ende einer schon stillen Verbindung, gleich wann die Bibliothek es meldet. Nach einer Stille kommt also keine zweite Frist dazu.
+
+#### 3. Bau
+
+- `gateway_util.hal_heartbeat_due(last_sign, now, limit)`, rein. `None` (noch nie ein Bildschirm) = nein.
+- `_heartbeat_loop` fragt sie statt `if _clients`. Beim Übergang von lebend zu still sendet er einmal `{"connected": False, "heartbeat": False}`, dieselbe Nachricht wie heute am Ende der Frist.
+- `_disconnect_grace`, `_start_disconnect_grace`, `_cancel_disconnect_grace` und der Schreiber im Aufräumen entfallen. Damit schaltet nur noch eine Stelle `_hal_last_hb` um; der heute nötige Schutz gegen zwei Umschalter entfällt mit.
+- Anzupassen: `test_ws_backpressure_end` (Frist), `test_write_right` (Liste der Schreiber), der Satz in `test_admission_fields` und im Kommentar beim Schliessen eines Stillen („a shorter end is an earlier E-Stop“), CLAUDE.md und `safety-and-permissions.md` (Schicht 1 und 3).
+- `connected` bleibt während `_estop_hold` FALSE wie heute.
+- Das Schliessen einer stillen Verbindung bleibt, wie es ist. Der Herzschlag hängt nicht mehr daran, darum muss niemand das Schliessen verkürzen. Die ungeklärten 10 s des damals zurückgenommenen kürzeren Schliessens berühren das Paket nicht mehr.
+
+#### 4. Grenzen
+
+- **Eigene Verspätung des Gateways.** Ist die Schleife selbst spät, können Zeichen ungelesen im Socket liegen. „Still“ gilt darum erst im zweiten Takt hintereinander (33 ms später); dazwischen liest der Reader. Eine Verspätung über 0,5 s löst den `oneshot` ohnehin aus.
+- **Ein stiller neben einem lebenden Bildschirm:** nur das Entwaffnen, wie heute.
+- **Er kommt vor 3 s zurück:** nichts geschieht.
+- **Er kommt danach zurück:** E-Stop ist verriegelt, Weg wie bei jedem Auslösen (Quittieren, Arm, Reset).
+- **Entwaffnen bleibt getrennt.** Ob jemand scharf ist, spielt für den Herzschlag weiterhin keine Rolle.
+- **Folge, die der Operator kennt:** Ein Aussetzer von mehr als 3 s am einzigen Bildschirm stoppt ein laufendes Programm. An der Maschine läuft der Browser lokal, ohne Netz dazwischen. Ein Tablet als einziger Bildschirm, das in Standby geht, stoppt die Maschine nach 3 s statt nach 26 s.
+
+#### 5. Prüfungen
+
+1. Rein: Grenze genau 3 s, `None`, Rückkehr.
+2. Echter uvicorn, einziger Bildschirm:
+   - verstummt: Herzschlag endet nach 3,0 bis 3,2 s (rot am alten Stand: 26,2 s)
+   - schliesst sauber: 3 s wie heute
+   - verstummt, ein zweiter lebt: läuft weiter
+   - verstummt 2,5 s und kommt zurück: kein Unterbruch
+   - lädt neu: kein Unterbruch, kein doppeltes Umschalten
+   - die Bibliothek meldet das Ende 20 s später: der Herzschlag beginnt nicht wieder
+3. Quelltext: genau eine Stelle schaltet `_hal_last_hb` um; nichts liest mehr `if _clients` für den Herzschlag.
+4. Nativ auf der VM, 3-Achs, laufendes Programm: den einzigen Client mit SIGSTOP anhalten. Gemessen wird bis `webui-hb-latch.fault-out` und bis LinuxCNC E-Stop meldet, nicht nur bis zur ersten Nachricht. Dasselbe mit geschlossener Verbindung als Vergleich.
+5. Eingebaute Fehler: Frist nach Stille wieder da; nur ein Takt; Weggang eines Stillen zählt als Zeichen; `_clients` statt Zeichen.
+
+#### 6. Offen für Codex
+
+1. Trägt „der zweite Takt“ als Schutz gegen ungelesene Zeichen, oder soll der Reader seinen Stand ausdrücklich bestätigen?
+2. Ein Abbruch nach 2,5 s Stille (Browser hängt, dann stirbt der Prozess) zählt nach Regel 3 als Weggang und gibt 3 s dazu, zusammen höchstens 6 s. Vorschlag: so lassen. Es ist derselbe Fall wie ein geschlossenes Fenster, die Grenze ist fest, und das Neuladen behält seine volle Frist. Die strenge Form (immer ab dem letzten `heartbeat`) nähme jedem Neuladen bis zu 1 s.
+
+
+### Bitte
+
+1. Review von A am Kopf `64c856b7`.
+2. Planreview von B mit den zwei Fragen in Abschnitt 6. Gebaut ist dort noch nichts.
