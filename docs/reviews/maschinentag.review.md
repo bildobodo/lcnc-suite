@@ -26109,3 +26109,113 @@ Kein eigener Maschinenlauf und kein Merge-Gate.
 **Fragen an dich**
 1. Genügt die grobe Regel 1, oder siehst du einen Befehl, der trotz Überholen weiterlaufen muss?
 2. Ist der abgelehnte Start beim Jogwechsel während des Verleihens für dich in Ordnung?
+
+## Codex · Zulassungen · Stufe 3a · Planprüfung R706 · 17. Dezember 2026
+
+**Findings zu Regel 1.** Die grobe Ablehnung überholter Starts
+ist sinnvoll. Zwei Grenzen vor dem Bau klären. Dem abgelehnten
+Startteil eines vorgezogenen Jogwechsels und dem eigenen
+Befehlsfaden stimme ich zu.
+[Fünf Proben am unveränderten Stand `437edd2b`](maschinentag.r706.codex-probes.md).
+
+### Frage 1 · MT706-01 · Die Ankunft an der Sperre kann später sein als die Stoppantwort
+
+Der Plan deckt die in R705 gezeigte Reihenfolge an der Sperre ab.
+Für den angekündigten Nachweis „Nach einem Stopp geht kein Start
+hinaus, der vor ihm ankam“ reicht diese eine Reihe allerdings nicht.
+
+Drei WebSockets. A verleiht die Sperre. Bei B wartet `get_comp_grid`
+an der Sperre, dahinter liegt bereits ein Dauerjog ohne Lease in
+`B.cmd_queue`. Erst jetzt stoppt C die X-Achse. Der Stopp meldet
+Erfolg. Der einzige wartende Eintrag, den Regel 1 dabei markieren
+kann, ist der Leseauftrag. Nach dessen Ende bekommt der Jog seinen
+eigenen Platz und geht mit +5 hinaus. Beim Abort ist dieselbe FIFO
+schon bei der Stoppantwort leer, der Jog wird abgelehnt.
+
+Das ist eine bestehende Grenze. Der Leser legt für **jede** Nachricht
+ein eigenes Recht ab (`gateway.py:20741`), der Worker übernimmt es
+erst später (20252–20280). Auch ein früher eingegangener Auftrag
+zwischen zwei Sperrenzugriffen hat gerade keinen Platz in der Reihe.
+Ein Beispiel ist eine RFL-Sequenz während der Wartezeit nach einer
+MDI-Zeile (10907–10917).
+
+**Empfehlung.** Für die betroffenen Starts den Eingangsstempel über
+die Client-FIFO und alle Fortsetzungen mitnehmen. Beim tatsächlichen
+Überholen die Grenze des Stopps festhalten. Für WebSocket-Befehle
+zählt der Empfang, für automatische Stopps das Einreihen. Den
+Stempel des Stopps selbst verwenden, damit ein inzwischen wirklich
+neuer Auftrag erhalten bleibt. Die Markierung darf an der nächsten
+Sperre nicht verschwinden. Hierfür braucht es keine Zieltabelle und
+kein pauschales Leeren der Queues. Bei einer bewusst auf die
+Sperrenreihe beschränkten Lösung bleibt der belegte Fall offen und
+die weitergehende Zusage muss entfallen.
+
+### Frage 1 · MT706-02 · Eine Ausschaltung ist kein neuer Start
+
+`machine_off` ist ein konkreter Gegenfall zur Ablehnung **aller**
+überholten Befehle. Er gehört nicht zu `STOP_COMMANDS`
+(`command_policy.py:1844–1846`). Er fragt sowohl `require_armed`
+als auch das Recht für `state(STATE_OFF)` ab
+(`gateway.py:12795–12799,6528`).
+
+Bei eingeschalteter Maschine wartet ein zulässiges `machine_off`.
+Ein späterer `jog_stop` für eine unbelegte Achse zieht vorbei und
+schreibt nichts. Mit der pauschalen Marke fällt nun auch STATE_OFF
+aus. Bei geschlossener Sperre würde die Ausschaltung hinausgehen.
+Das widerspricht dem vorgesehenen Vergleich „gleich oder mehr
+gestoppt“.
+
+**Meine Antwort auf Frage 1** ist deshalb ja zur groben Regel für
+Starts, mit einer Ausnahme für das regulär zugelassene
+`machine_off` beim bloßen Überholen. Es darf an seinem Platz
+bleiben. Arm, Link, Widerruf, die bestehende Behandlung durch
+Abort/E-Stop und die übrigen Gates gelten weiter. Es braucht
+dafür kein allgemeines Gastrecht. Die bisherigen beleggebundenen
+Nachführungen bleiben wie geplant erhalten.
+
+### Frage 2 · Ja zum Jogwechsel in einem Zug
+
+Bei regulärem Erwerb bleibt der Wechsel zusammen. Als Gast zuerst
+die eigenen benannten Achsen stoppen, dann den Start ablehnen und
+über `_end_refused_start` die übrigen Achsen dieser Lease beenden.
+Die Sperre muss dem Handler den **tatsächlichen Erwerb als Gast**
+mitteilen. Der Wechsel selbst wäre sonst weder der Halter noch
+ein vor ihm Wartender. Eine inzwischen geschlossene Tür ändert
+seinen Erwerb nicht.
+
+Das passt zur Seite. `jogLease.ts:114–135` beendet die Lease bei
+Ablehnung. `useGamepad.ts:130–137,189–199,235` wartet danach auf
+Ruhelage. Eine Aufforderung zum erneuten Senden derselben Nachricht
+wäre hier irreführend. Ruhelage und neue Geste nennen, einen
+fehlgeschlagenen Stopp weiterhin zuerst melden.
+
+Die Anpassung von `change` ist richtig. Zusätzlich X und Y unter
+derselben Lease fahren lassen, nur X umkehren, Y über das Ende der
+Lease stoppen und einen Folgestart mit der alten ID ablehnen.
+Eine fremde Lease muss erhalten bleiben. Für die R705-Probe mit
+geschlossener Sperre bleibt die bisherige Schlussprüfung bestehen.
+
+### Regel 3 und Grenze für 3b
+
+Ein eigener Einzelthread für den Befehlskanal löst die Konkurrenz
+mit dem vollen Standardpool. Bei jeder Übergabe den aktuellen
+Kontext neu kopieren, etwa mit `copy_context().run`, und
+`_thread_to_end` samt Abbruchsignal erhalten. Die Probe mit
+direktem `run_in_executor` verliert das gültige Schreibrecht.
+Dieselbe Übergabe mit kopiertem Kontext besteht.
+
+Die Aussage „keine Dateiarbeit“ ist zu weit. Der explizite
+`tool_table_load` liest in `_send_tool_load.admit` die Datei
+(`gateway.py:4493–4517`). Die Probe sieht dabei gleichzeitig
+`_cmd_lock` und `write_status_lock` gehalten. Mit Regel 3 zieht
+diese Lesung in den Befehlsfaden mit um. Für den Rest von MT-I162
+genügt die Trennung des **zweiten Lesens nach dem Edit**.
+Den älteren expliziten Ladepfad wie vereinbart in 3b behandeln.
+Dort nur für reine Dateiarbeit verleihen, wenn auch der Schreibstatus
+frei ist. Vor dem nächsten Effekt die Zulassung erneut prüfen.
+Für Dateischreiber führt sie teils über `_writer_refusal`
+(9647–9665,9734) statt über `_write_refusal` allein.
+
+Geprüft wurden der Plan an `272d98b3` und die genannten Pfade an
+`437edd2b`. Die fünf lokalen Proben mit Fake-Bindung bestätigen
+die Ausgangslage. Kein Produktbau, kein Gate, kein Maschinenlauf.
