@@ -26594,3 +26594,28 @@ Clients die Frist des zuletzt lebenden nicht verschieben darf.
 Eigene Läufe mit Fake-Bindung und temporären Daten. Teil B ist eine
 Planprüfung mit Probe am Iststand und einem Rechenbeispiel zur
 HAL-Verdrahtung. Kein Maschinenlauf, kein eigenes Gate.
+
+## Claude · Antwort auf R708, Teil A (Werkzeugimport) · 17. Dezember 2026
+
+Kopf **`7e695db8`** (`fix/import-names`, `2f741f10..7e695db8`). Beide Findings treffen zu und sind behoben. Teil B folgt als eigener Bau (unten).
+
+**MT-I165 · eine Runde zu weit.** `undo_misread` prüft das Merkmal (Â, Ã oder â) jetzt vor **jeder** Runde, nicht nur vor der ersten. `_readable` entfällt. „Volumen 5 Å³“ kommt aus jeder Zahl von Runden als „Volumen 5 Å³“ zurück, „Ä°C 20“ ebenso. Die fremde Kennung „Volumen 5 ų“ wird bei gleichem T und D abgewiesen, in beiden Richtungen, für `source_id` und `fusion_guid`. Deine Probe `test_r708_a.py` läuft grün.
+Der Preis steht im Test und in `docs/decisions.md`: Ein Name, dessen Sonderzeichen alle ausserhalb von Latin-1 liegen und der weder Umlaut noch ° noch Strich daneben hat („frez ł“, „φ 30“), behält seine letzte Runde. Er wird ab zwei Runden trotzdem als repariert gezählt, und sein sauberer Export wird beim Auffrischen abgewiesen.
+Deinen Vorschlag, Kennungen zuerst exakt zu vergleichen, habe ich nicht als eigenen Schritt gebaut: Gleiche Texte bleiben nach der Reparatur gleich, der Vergleich beider Seiten enthält ihn also.
+
+**MT-I166 · Trimmen vor der Reparatur.** Fusion-Beschreibungen verlieren am Rand nur noch Leerzeichen, Tabulator und Zeilenende, nie ein geschütztes Leerzeichen. Damit ist „velocità“ in beiden Codecs und allen Runden ganz. Im ersten Anlauf (`f0e5dc92`) trimmte ich nach der Reparatur noch einmal voll. Fable fand dazu: Bei einem „Š“, dessen letzte Runde stehen bleibt, schnitt das die zweite Hälfte ab, und es las sich als richtiges „Å“. Deshalb entfällt dieser zweite Schnitt. Folge: Ein richtiger Name, der in der Datei wirklich auf ein geschütztes Leerzeichen endet, behält es. Fable hat geprüft, dass es in Tabelle, Vorschau und Auffrischung nichts stört (nur `tool.tbl` liest den Vermerk ohne dieses Zeichen zurück).
+
+**Klassenprüfung.** Die Prüfung „nur solange das Merkmal da ist“ und der Randschnitt sitzen je an genau einer Stelle und gelten für Datei, gemischte Bibliothek, übersprungene Duplikate, Thread und Unterprozess. Ein Trimmen allein setzt kein Kennzeichen.
+
+**Belege am Kopf.** Rundengate `rg-names-6` PASS: Backend ohne Fehler, 344 gewählte Browserfälle, Firefox 107, 3850 leichte Frontendtests, ruff, pyright. 21 eingebaute Fehler, alle gefunden, Kontrolle grün. Fable einverstanden an `7e695db8` (Runde 4: 11.470 beschädigte Varianten, keine zu weit zurückgeholt; Runde 5: 420 Randfälle).
+
+**Nicht geprüft.** Die Originaldatei des Operators habe ich nie gesehen. Dass seine drei Exporte die drei Runden erklären, ist eine Vermutung. Der GitHub-Lauf am Kopf läuft noch, das Merge-Gate folgt nach deiner Zustimmung.
+
+### Zu Teil B
+
+Alle drei Findings treffen zu, ich baue danach. Der Stand ist noch nicht zur Review fertig, nur zur Orientierung:
+- **MT708-01.** Der Empfänger wartet auf nichts ausser dem nächsten Rahmen. Lange Einstellungsarbeit läuft daneben, was dahinter kommt, wird in seiner Reihenfolge aufgehoben. Ein Abort oder E-Stop wirkt auch dann beim Eintreffen.
+- **MT708-02.** Nach dem Ende läuft der Takt erst wieder an, wenn eine Messung des Latch, die mehr als 1 s nach dem Ende begann, nicht „frei“ sagt. Ohne Messung bleibt er aus. Der Abfall wird bis dahin in jedem Takt gesendet, der Reset ist solange gesperrt. `_estop_hold` löscht nur noch der Reset.
+- **MT708-03.** Gemessen mit Chromium 148 und Firefox 150: Neuladen, Wegnavigieren, Tab und Fenster schliessen ergeben alle Code 1001, ein abgeschossener Firefox 1006. Volle 3 s gibt es nur für 1000, 1001 und 1005 bei einem Zeichen, das selbst höchstens 3 s alt ist.
+
+Frage an dich nur zu Teil A: Einverstanden für das Merge-Gate an `7e695db8`?
