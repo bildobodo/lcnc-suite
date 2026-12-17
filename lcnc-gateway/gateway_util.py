@@ -260,6 +260,13 @@ def trip_latch_input(reader_state, now: float, stale_sec: float) -> Tuple[Any, D
                      "arrival": arrival, "stale": (now - arrival) > stale_sec}
 
 
+def hal_heartbeat_due(last_sign: Optional[float], now: float, limit: float) -> bool:
+    """Does the HAL heartbeat still run: is the newest sign of life of any
+    screen at most `limit` seconds old — exactly `limit` still is. None: no
+    screen yet."""
+    return last_sign is not None and now - last_sign <= limit
+
+
 def evaluate_trip_latch(fault_latched, last_latched, baseline_seen) -> dict:
     """Pure state machine deriving the operator trip banner from the HAL latch.
 

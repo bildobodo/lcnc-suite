@@ -108,6 +108,7 @@ from gateway_util import (
     finite_float,
     finite_int,
     evaluate_trip_latch,
+    hal_heartbeat_due,
     trip_latch_input,
     evaluate_safety_chain,
     PREVIEW_SCHEMA,
@@ -983,8 +984,11 @@ import signal
 import hal_bridge as _hal_bridge_mod
 
 _hal_last_hb = False
-_disconnect_grace_task: Optional[asyncio.Task] = None
-_DISCONNECT_GRACE_SEC = 3.0  # covers 2s frontend reconnect delay
+# The newest sign of life of ANY screen (monotonic), and how long the HAL
+# heartbeat outlives it (operator 2026-12-16: 3 s, whether the last screen
+# was closed or went silent; a reload is back within it). See _sign_of_life.
+_last_sign_mono: Optional[float] = None
+_LAST_SIGN_SEC = 3.0
 _estop_hold = False  # hold connected=FALSE during UI e-stop
 
 # Bound for CMD.wait_complete() on short mode/teleop/abort transitions.
@@ -1178,54 +1182,13 @@ async def _reader_configure_extra_pins() -> None:
                     exc=type(e).__name__, msg=str(e))
 
 
-async def _disconnect_grace():
-    """Keep heartbeat alive while waiting for reconnect, then drop pins."""
-    _set_phase("disconnect_grace.entry")
-    global _hal_last_hb
-    ticks = int(_DISCONNECT_GRACE_SEC * POLL_HZ)
-    for _i in range(ticks):
-        if _clients:
-            _set_phase("disconnect_grace.client_returned_exit")
-            return  # client reconnected during grace
-        _set_phase(f"disconnect_grace.tick {_i}/{ticks}")
-        _hal_last_hb = not _hal_last_hb
-        _hal_send({"heartbeat": _hal_last_hb, "connected": True})
-        await asyncio.sleep(1.0 / POLL_HZ)
-    if not _clients:
-        _set_phase("disconnect_grace.final_drop")
-        _hal_send({"connected": False, "heartbeat": False})
-    _set_phase("disconnect_grace.exit")
-
-
-def _start_disconnect_grace():
-    global _disconnect_grace_task
-    if _disconnect_grace_task and not _disconnect_grace_task.done():
-        return  # already running
-    _disconnect_grace_task = register_bg_task(asyncio.get_event_loop().create_task(_disconnect_grace()))
-
-
-async def _cancel_disconnect_grace():
-    """Cancel and await the grace task before returning.
-
-    Both _disconnect_grace and _heartbeat_loop toggle _hal_last_hb. If we
-    only call .cancel() (returns immediately), the grace task can still run
-    one more tick and flip the heartbeat pin while the new heartbeat loop
-    is also flipping it — three flips in two ticks can trip oneshot.0.out.
-    Awaiting the cancellation guarantees the grace task is done before the
-    heartbeat loop starts.
-    """
-    global _disconnect_grace_task
-    task = _disconnect_grace_task
-    _disconnect_grace_task = None
-    if task and not task.done():
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass  # safe-silent: we just cancelled it, CancelledError is the success signal
-        except Exception as e:
-            _trace.emit("disconnect_grace.cancel_error", level="warn",
-                        error=f"{type(e).__name__}: {e}")
+def _sign_of_life() -> None:
+    """A screen lives: it connected, its `heartbeat` was read, or it left
+    without having been silent before (a closed window, a reload). The end of a
+    connection that was silent already is none, however late it is noticed — a
+    vanished peer's close takes the WebSocket library up to 20 s."""
+    global _last_sign_mono
+    _last_sign_mono = time.monotonic()
 
 
 _heartbeat_task: Optional[asyncio.Task] = None
@@ -1234,8 +1197,12 @@ _heartbeat_task: Optional[asyncio.Task] = None
 async def _heartbeat_loop():
     """Independent HAL heartbeat — decoupled from status processing.
 
-    Toggles at POLL_HZ while clients are connected.  When no clients remain
-    the loop yields to _disconnect_grace which manages the grace period.
+    Toggles at POLL_HZ while the newest sign of life of any screen is at most
+    _LAST_SIGN_SEC old (_sign_of_life) — whether it LIVES, not whether a
+    connection still exists. Then heartbeat and `connected` end at once and the
+    HAL chain trips. Silence counts from the second tick in a row: after a
+    stall of this loop the signs may still lie unread in the sockets, and the
+    readers run between the two ticks. The only place that toggles the pin.
     E-Stop is handled via the independent command path (ws.receive →
     per-client cmd_worker → handle_command) so a stuck status_loop does not
     block safety controls.
@@ -1270,6 +1237,7 @@ async def _heartbeat_loop():
     # normal. Threshold 100ms — well under the 200 ms HB-STALL threshold so
     # we catch sub-stall scheduling jitter that otherwise compounds silently.
     _hb_last_pre_send = time.monotonic()
+    beating, overdue = False, 0
     while True:
         _hb_pre_send = time.monotonic()
         _hb_pre_send_gap = (_hb_pre_send - _hb_last_pre_send) * 1000
@@ -1281,7 +1249,16 @@ async def _heartbeat_loop():
                 flush=True,
             )
         _hb_last_pre_send = _hb_pre_send
-        if _clients:
+        if hal_heartbeat_due(_last_sign_mono, _hb_pre_send, _LAST_SIGN_SEC):
+            beating, overdue = True, 0
+        elif beating:
+            overdue += 1
+            beating = overdue < 2
+            if not beating:
+                _hal_send({"heartbeat": False, "connected": False})
+                _trace.emit("hal.heartbeat_ended", level="warn", clients=len(_clients),
+                            silent_ms=round((_hb_pre_send - (_last_sign_mono or 0.0)) * 1000))
+        if beating:
             _hal_last_hb = not _hal_last_hb
             _hal_send({"heartbeat": _hal_last_hb, "connected": not _estop_hold})
         await asyncio.sleep(_hb_expected)
@@ -1409,7 +1386,7 @@ _diff_status_data = _ws_fanout_mod.diff_status_data
 # ---- M6 bridge instance ----
 # Created here because _set_phase is a constructor dependency. The legacy
 # underscore names are rebound to bound methods so the many call sites —
-# including _heartbeat_loop/_disconnect_grace defined ABOVE — read unchanged;
+# including _heartbeat_loop defined ABOVE — read unchanged;
 # they resolve these globals at call time, after this point. on_reader_connect
 # spawns the extra-pin push as a task (the recv loop dispatches the reply, so
 # the hook itself must not await).
@@ -16864,10 +16841,9 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # child. Hold the handle here so step 6 can still terminate it.
     _shutdown_parse_proc = _bulk.gcode_parse_proc
 
-    # 3. Cancel background tasks. Must precede step 4: _disconnect_grace and
-    # _heartbeat_loop continuously toggle the heartbeat field via _hal_send;
-    # if still running when step 4 writes the deterministic LOW, the watchdog
-    # could see a flipped value on the wire.
+    # 3. Cancel background tasks. Must precede step 4: _heartbeat_loop toggles
+    # the heartbeat field via _hal_send; if still running when step 4 writes
+    # the deterministic LOW, the watchdog could see a flipped value on the wire.
     if _bg_tasks:
         tasks = _cancel_bg_tasks()
         try:
@@ -19508,7 +19484,7 @@ async def ws_endpoint(ws: WebSocket):
             last_hb_mono=time.monotonic(),
         )
         client = _clients[client_id]  # M3 de-closure: per-connection state object
-        await _cancel_disconnect_grace()
+        _sign_of_life()
         _start_heartbeat()
         _start_status_poller()
         _start_reader_recv_loop()
@@ -20224,10 +20200,10 @@ async def ws_endpoint(ws: WebSocket):
                                     )
                             else:
                                 # Non-armed client stalled — evict to keep _clients accurate
-                                # Closing WS triggers finally block → removes from _clients → updates HAL pins.
-                                # The close keeps the WS library's own bound (NOT _END_CLOSE_S): until it
-                                # returns the client counts, and the last client's leaving ends the HAL
-                                # heartbeat — a shorter end is an earlier E-Stop, mid-program too.
+                                # Closing WS triggers finally block → removes from _clients.
+                                # The close keeps the WS library's own bound (NOT _END_CLOSE_S): nothing
+                                # waits for it — the HAL heartbeat counts signs of life (_sign_of_life),
+                                # and this client has given none for _HB_STALL_SEC.
                                 _connection_ends(client, "heartbeat timeout")   # before the close is awaited
                                 try:
                                     await ws.close(code=1000, reason="Heartbeat timeout")
@@ -20446,6 +20422,7 @@ async def ws_endpoint(ws: WebSocket):
                         _now_mono = time.monotonic()
                         _clients[client_id].last_hb = time.time()
                         _clients[client_id].last_hb_mono = _now_mono
+                        _sign_of_life()
                         _clients[client_id].hb_mono = _now_mono
                         _hb_seq = msg.get("seq")
                         _clients[client_id].hb_seq = (_hb_seq if isinstance(_hb_seq, int) and not isinstance(_hb_seq, bool)
@@ -20838,6 +20815,8 @@ async def ws_endpoint(ws: WebSocket):
         _finally_t0 = time.monotonic()
         _set_phase(f"ws_endpoint.finally.entry client#{client_id}")
         _dropped = _clients.pop(client_id, None)
+        if not _hb_stalled(client.last_hb_mono, _finally_t0):
+            _sign_of_life()   # it left, it did not fall silent: the HAL heartbeat waits for a reload
         # the connection's jog leases end with it (P1b): nothing starts under
         # them any more; the jog stop is owed since _connection_ends (_revoke)
         _end_client_leases(client.conn_key, why="disconnect", drop=True)
@@ -20890,24 +20869,15 @@ async def ws_endpoint(ws: WebSocket):
         # We do NOT abort a running program here. Per the architecture
         # cleanup: client liveness is not safety. The HAL chain (oneshot.0
         # + trip-latch) is the real safety, and it independently trips on
-        # gateway hang or all-clients-out (via _start_disconnect_grace).
+        # gateway hang or all-clients-out (_heartbeat_loop, _LAST_SIGN_SEC).
         # A single armed client dropping while viewers (or even nothing)
-        # remain must not abort the program — if everyone is gone, HAL
-        # grace expires and the trip-latch handles it for real.
+        # remain must not abort the program — if everyone is gone, the
+        # HAL heartbeat ends and the trip-latch handles it for real.
         _set_phase(f"ws_endpoint.finally.cancel_status_task client#{client_id}")
         status_task.cancel()
         # Clear estop hold if no clients remain
         if not _clients:
             _estop_hold = False
-        # Update HAL pins to reflect this client is gone
-        has_clients = bool(_clients)
-        if has_clients:
-            _set_phase(f"ws_endpoint.finally.hal_send_disconnected client#{client_id}")
-            _hal_send({"connected": True, "heartbeat": False})
-        else:
-            # Grace period: delay dropping connected pin to allow page refresh
-            _set_phase(f"ws_endpoint.finally.start_disconnect_grace client#{client_id}")
-            _start_disconnect_grace()
         _set_phase(f"ws_endpoint.finally.done client#{client_id}")
         _trace.emit(
             "ws.disconnect",

@@ -174,12 +174,10 @@ NML_SITES = {
 #: every HAL output and process end outside _cmd_blocking, the same way
 HAL_SITES = {
     ("_hal_send", "_hal_write"): (1, "the one way a command's message leaves: its callers are asked"),
-    ("_hal_send", "_disconnect_grace"): (2, "sign of life"),
-    ("_hal_send", "_heartbeat_loop"): (1, "sign of life"),
+    ("_hal_send", "_heartbeat_loop"): (2, "sign of life, and its end"),
     ("_hal_send", "_cmds_machine_state"): (3, "E-Stop (a stop); reset: require_armed right before the pulse; then its follow-up"),
     ("_hal_send", "lifespan"): (1, "sign of life: the end"),
     ("_hal_send", "ws_endpoint.status_loop"): (1, "the confirmation taken back: its request is gone"),
-    ("_hal_send", "ws_endpoint"): (1, "sign of life: a client came"),
     ("_hal_write", "_admitted_hal_call"): (1, "command"),
     ("_admitted_hal_call", "_admitted_hal_write.send"): (1, "command"),
     ("_admitted_hal_write", "_cmds_files_and_probing"): (4, "command"),

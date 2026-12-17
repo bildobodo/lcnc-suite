@@ -822,14 +822,9 @@ class TestServerSideEnd(unittest.TestCase):
             self.assertEqual([f["reason"] for f in h.tags("ws.disconnect")], [f"ended: {whys[0]}"])
             self.assertEqual(h.tags("ws.shutdown_goodbye_sent") + h.tags("ws.shutdown_goodbye_failed"), [])
 
-    def test_a_silent_client_counts_until_its_close_returned(self):
-        """The eviction keeps the WS library's own bound on its close: the
-        last client's leaving ends the HAL heartbeat, so a shorter end would
-        be an earlier E-Stop. A peer that answers nothing, on a real server:
-        the first _hal_send(connected=False) after 26.2 s before and with
-        this package, after 16.7 s with the 0.5 s bound of
-        _end_ws_connection (that call is what the probe recorded; the E-Stop
-        itself was not measured)."""
+    def test_a_silent_client_keeps_the_librarys_close(self):
+        """The eviction keeps the WS library's own bound on its close; the HAL
+        heartbeat does not wait for it (test_last_screen)."""
         entered, let, returned = (threading.Event() for _ in range(3))
         real, codes = gateway.WebSocket.close, []
 
