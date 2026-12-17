@@ -9197,7 +9197,7 @@ HELD = {"ok": False, "error": "Safety latch not confirmed yet — try again"}
 
 @pytest.mark.parametrize("sec, back_ms, early, status, part", [
     (_lssec(again=4450), 110.0, HELD, "PASS", "latched all the same"),
-    (_lssec(fall=None, again=3530), 110.0, HELD, "FAIL", "nothing latched"),   # MT708-01
+    (_lssec(fall=None, again=3530), 110.0, HELD, "FAIL", "nothing latched"),   # MT708-02
     (_lssec(fall=None, again=3530), None, HELD, "incomplete", "no falling edge"),
     (_lssec(again=4200), 110.0, HELD, "FAIL", "came back after at most"),
     (_lssec(again=4450), 110.0, {"ok": True}, "FAIL", "accepted"),

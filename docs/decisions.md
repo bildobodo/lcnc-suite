@@ -12954,9 +12954,9 @@ The live checks ran at aecb2bdd, the native stage's last run at 3d470ebc, the R6
 
 **Counted** by heartbeats that arrived at the gateway, over all connections; armed or not plays no part. A page that closes itself gives the term from its close, so a reload does not trip. The close code decides that (1000, 1001, 1005); a broken connection (1006) gives nothing. A screen that stood still for just under 3 s and is then closed gets the term from its close: 6 s at most from its last heartbeat.
 
-**Ended is ended.** The heartbeat starts again only once the latch is read as tripped, 1 s after the end at the earliest. Without this a screen back within the oneshot's 0.5 s stopped the machine with no latch and no banner (Codex R708 MT708-01). The price: a page that returns shortly after the end finds an E-Stop to acknowledge and reset, not a machine that went off by itself.
+**Ended is ended.** The heartbeat starts again only once the latch is read as tripped, 1 s after the end at the earliest. Without this a screen back within the oneshot's 0.5 s stopped the machine with no latch and no banner (Codex R708 MT708-02). The price: a page that returns shortly after the end finds an E-Stop to acknowledge and reset, not a machine that went off by itself.
 
-**The reader awaits only the next frame.** A settings save on a slow disk delayed the receipt of heartbeats (MT708-02); with a 3 s term that would stop a machine whose screen lives. A first build put an inbox between the socket and the reader and was dropped: an Abort would have acted one step of the loop later (R1/M10, R505).
+**The reader awaits only the next frame.** A settings save on a slow disk delayed the receipt of heartbeats (MT708-01); with a 3 s term that would stop a machine whose screen lives. A first build put an inbox between the socket and the reader and was dropped: an Abort would have acted one step of the loop later (R1/M10, R505).
 
 **Considered and not built.** Watching each connection's sending side, or counting the page's main thread: both say something about the page, neither says sooner that a screen is gone. A refusal of heartbeats while a settings job is stuck: it would stop a machine because of a disk, with a living screen in front of it; the job is traced instead.
 

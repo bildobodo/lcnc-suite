@@ -5022,6 +5022,7 @@ def last_screen_cases():
                 raise StepFailed(rows, f"{case}: the trip is not proven the run's own: {why} — not acknowledged")
             _wait(c, lambda s: isinstance(c.safety_trip, dict) and bool(c.safety_trip.get("id")), 10,
                   "the trip's id in the status")
+            _wait(c, lambda s: s.get("is_estop") is True and s.get("is_enabled") is False, 10, "LinuxCNC in E-Stop")
             c.request("safety_trip_ack", id=c.safety_trip["id"])
             c.request("arm", armed=True)
             c.request("estop_reset")
