@@ -91,8 +91,8 @@ def undo_misread(text):
 
 #: What a person reads of a tool. Not its identity (source_id, fusion_guid) nor
 #: the source's own record (source_metadata): those stay as the file has them,
-#: and a refresh compares the identity whichever of the two is damaged
-#: (tool_refresh; Fable, 2026-12-17).
+#: and a refresh compares the identity as it is — undone, two can become one
+#: (Codex R709).
 _TEXTS = ('description', 'material', 'holder', 'presets')
 
 

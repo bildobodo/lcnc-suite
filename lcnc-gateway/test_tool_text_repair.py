@@ -126,24 +126,24 @@ class TestTheImport(unittest.TestCase):
         self.assertEqual((tool["description"], tool["material"], tool["source_id"], tool["source_metadata"]),
                          ("Fräser", "Fräser", bad, bit))
 
-    def test_a_refresh_knows_the_tool_whichever_side_is_damaged(self):
-        """Both directions and both sources; another tool stays another tool —
-        also one whose identity is what a round too far would make of it."""
+    def test_a_refresh_compares_the_identity_as_the_files_have_it(self):
+        """Undone, two identities can become one ("Fräser" beside "FrÃ¤ser", "Å³"
+        beside "ų"): the refresh then changed the tools over (Codex R708, R709).
+        So only the same one is the same tool, and a later clean export of a
+        damaged one is refused."""
         def bit(name):
-            return {"version": 2, "id": name, "name": name, "shape": "endmill.fcstd",
+            return {"version": 2, "id": name, "name": "D6", "shape": "endmill.fcstd",
                     "parameter": {"Diameter": "6 mm", "Length": "50 mm", "CuttingEdgeHeight": "30 mm",
                                   "ShankDiameter": "6 mm"}}
-        for right, others in (("Fräser", ("Bohrer", "Fraser")), ("Volumen 5 Å³", ("Volumen 5 ų",))):
-            bad = damaged(right, 3)
-            pairs = [(bad, bad), (right, bad), (bad, right), (right, right)]
-            for make in (bit, lambda name: library(name, guid=name)):
-                for stored, file in pairs + [(o, f) for o in others for f in (bad, right)] + [(f, o) for o in others for f in (bad, right)]:
-                    with self.subTest(stored=stored, file=file, source=make(right).get("shape", "fusion")):
-                        old = (parse_freecad_data if make is bit else parse_fusion_library)(make(stored), "mm")[0][0]
-                        plan = plan_metadata_refresh(self.decode(make(file))[0], [], [{"T": 1, "D": 6.0}], {"1": old})
-                        self.assertEqual(plan["updated"], [1] if (stored, file) in pairs else [])
-                        if plan["updated"]:
-                            self.assertEqual(plan["library"]["1"]["description"], right)
+        for right in ("Fräser", "Volumen 5 Å³"):
+            names = [right, "Volumen 5 ų", *(damaged(n, 3) for n in (right, "Volumen 5 ų"))]
+            for make, parse in ((bit, parse_freecad_data), (lambda name: library("D6", guid=name), parse_fusion_library)):
+                for stored in names:
+                    for file in names:
+                        with self.subTest(stored=stored, file=file, source=parse.__name__):
+                            plan = plan_metadata_refresh(self.decode(make(file))[0], [], [{"T": 1, "D": 6.0}],
+                                                         {"1": parse(make(stored), "mm")[0][0]})
+                            self.assertEqual(plan["updated"], [1] if stored == file else [])
 
     def test_a_right_file_is_imported_as_before(self):
         for encoding in ("utf-8", "utf-8-sig", "utf-16"):
