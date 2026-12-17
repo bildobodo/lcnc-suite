@@ -23,9 +23,10 @@ from unittest import mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gateway_util  # noqa: E402
 import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
-from link_fixture import connect_fake, current, use  # noqa: E402
+from link_fixture import connect_fake, current, load_program, use  # noqa: E402
 from reader_fixture import ReaderStandIn  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 from test_feature_switches import TOOLSETTER, _Store  # noqa: E402
@@ -1178,6 +1179,22 @@ class TestRunRecordIntent(_Base):
         out = asyncio.run(gateway._begin_run_basis(0, step=False))
         self.assertIsNotNone(out)
         self.assertIs(gateway._run_basis, out)
+
+    def test_the_record_names_the_program_whose_text_it_read(self):
+        """Codex R702 MT-I155: another load between the text and the record —
+        its identity never stands beside the first one's file."""
+        current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_IDLE, False
+        program = gateway_util.LoadedProgram()
+        load_program(program, "/a.ngc", gen=3)
+        self.enterContext(mock.patch.object(gateway._status_runtime, "program", program))
+
+        def read(_path):
+            load_program(program, "/b.ngc", before="/a.ngc", gen=4)
+            return "text of a"
+        with mock.patch.object(gateway, "program_source", read):
+            out = asyncio.run(gateway._begin_run_basis(0))
+        self.assertEqual(program.loaded, "/b.ngc")
+        self.assertEqual((out["file"], out["program_id"]), ("/a.ngc", f"{gateway._TRIP_EPOCH}.3"))
 
 
 # ---------------------------------------------------------------------------

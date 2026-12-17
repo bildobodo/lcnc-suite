@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import linuxcnc
 
 import status_runtime
+from gateway_util import ProgramView
 from status_runtime import StatusRuntime, StatusPayload
 
 
@@ -195,6 +196,28 @@ class TestPollStatus(unittest.TestCase):
         rt.program.open_answered(7, None, status_runtime.time.monotonic())
         self.assertEqual(rt.poll_status().active_file, "/b.ngc", "the next one is asked for after it")
         self.assertEqual((rt.program.loaded_gen, rt.program.change_pending), (7, False))
+
+    def test_a_status_names_file_and_identity_of_one_load(self):
+        """R702 MT-I155: a load can be taken back or replaced while the frame
+        is built — its file never goes out with another load's identity."""
+        rt = _runtime(stat=self._stat(file="/b.ngc"))
+        rt.poll_status()
+
+        class Moves(type(rt.program)):
+            """The program is another one after every look at it."""
+            looks = 0
+
+            @property
+            def view(self):
+                self.looks += 1
+                return ProgramView(loaded=f"/{self.looks}.ngc", gen=self.looks, seen=True)
+
+            @view.setter
+            def view(self, _value):
+                pass
+        rt.program = Moves()
+        p = rt.poll_status()
+        self.assertEqual(p.program_id, f"{rt._epoch}.{p.active_file[1:-4]}")
 
     def test_kins_type_rides_reader_snapshot_absent_is_none(self):
         # Live switchkins pin: raw float from the reader snapshot when the

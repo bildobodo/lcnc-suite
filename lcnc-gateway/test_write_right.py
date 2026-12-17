@@ -739,6 +739,24 @@ class TestASequenceCutShort(_Right):
                                   if self.writes() else None):
             self.assertEqual(self.act(msg), {"ok": False, "error": gateway.JOG_MODE_CHANGED})
         self.assertEqual(self.writes()[-1], (JS, 0, 0))
+        # a program took over: no jog can run, and task refuses a stop there
+        self.cmd.calls.clear()
+        st = current().stat
+
+        def runs(*_a):
+            if not self.writes():
+                return None
+            st.task_mode, st.interp_state = linuxcnc.MODE_AUTO, linuxcnc.INTERP_READING
+            return gateway.JOG_MODE_CHANGED
+        with mock.patch.object(gateway, "_jog_basis_refusal", side_effect=runs):
+            self.assertEqual(self.act(msg), {"ok": False, "error": gateway.JOG_MODE_CHANGED})
+        self.assertEqual(self.writes(), [(JC, 0, 0, 5.0)])
+        st.task_mode, st.interp_state = linuxcnc.MODE_MANUAL, linuxcnc.INTERP_IDLE
+        # a booking that is not this command's is none to stop
+        self.cmd.calls.clear()
+        row = gateway._active_jogs[0]
+        self.assertEqual(asyncio.run(gateway._stop_cut_start("jog_cont_multi", {0: tuple(list(row))}, RuntimeError())), [])
+        self.assertEqual((self.writes(), gateway._active_jogs[0] is row), ([], True))
         # another connection: its stop belongs to the former one — said, still booked
         self.cmd.calls.clear()
         new = []
@@ -1092,6 +1110,16 @@ class TestALoadRefusedBeforeItsOpen(_Right):
             with mock.patch.object(p, "open_answered", wraps=p.open_answered) as said:
                 self.act({"cmd": "load_file", "path": self.b})
             self.assertEqual([c.args[:2] for c in said.call_args_list], [(gateway._calc_gen.snapshot()[0], answer)])
+
+    def test_a_begin_that_fails_costs_the_loaded_program_nothing(self):
+        """Whatever fails before the open is sent: no load was begun, so none
+        waits for an answer (Fable on R702)."""
+        with mock.patch.object(gateway._actions, "wrote_file", side_effect=RuntimeError("planted")):
+            with contextlib.suppress(RuntimeError):
+                self.assertFalse(self.act({"cmd": "load_file", "path": self.b})["ok"])
+        self.assertEqual(self.cmd.names(), [])
+        self.tick(self.a)
+        self.still_a()
 
     def test_an_interpreter_busy_since_the_admission_gets_no_load(self):
         """The record's withdrawal waits for the disk: idle is asked again at

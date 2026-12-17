@@ -5267,10 +5267,6 @@ def _program_began(why: str, load: Optional[str] = None) -> int:
     is read HERE (R702 MT-I153): read before the write waited and was
     admitted, it missed what the interpreter opened meanwhile."""
     gen = _calc_gen.new_program(why)
-    if load is not None:
-        # the load context with its own identity, before the open (P2b-F1-1)
-        before = _open_file_at_the_write()
-        _status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0])
     if why == "load":
         # a new program: a discard of the old one's parse asks for nothing
         # more — its file edge is a real load (Codex R446 MT-I28)
@@ -5281,6 +5277,12 @@ def _program_began(why: str, load: Optional[str] = None) -> int:
     # edge restarted the cancelled load parse as job 2)
     _bulk.unloading = why == "unload"
     _actions.wrote_file(_current_action.get(), why)
+    if load is not None:
+        # the load context with its own identity, before the open (P2b-F1-1)
+        # and LAST here: what fails above sends no open, and a load begun
+        # without one would cost the program loaded before
+        before = _open_file_at_the_write()
+        _status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0])
     return gen[0]
 
 
@@ -8924,8 +8926,8 @@ async def _stop_cut_start(cmd: str, begun: Dict[int, Tuple[Any, ...]], cut: Exce
     whole, nothing would tell that the first axis runs (Codex R702 MT-I157):
     each stops now, as under a lease (_stop_owned_axes) — on the Link it was
     written through and only while that booking is still this command's.
-    Caller holds `_cmd_lock`. Returns the axes whose stop did not go out; they
-    stay booked, an operator's stop still reaches them."""
+    Caller holds `_cmd_lock`. Returns the axes whose stop did not go out: they
+    stay booked, and the reply names them (a replaced Link takes no stop)."""
     stopped: List[int] = []
     failed: List[int] = []
     for ax, row in begun.items():
@@ -13868,11 +13870,10 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # replaced meanwhile (no confirmation for this one, Fable's check
             # of f4ba0f31)
         finally:
-            # What came of it, in ONE step and before the change ends — a
-            # status between two took over what was just refused (R702
-            # MT-I153). Without an answer the observation decides, whatever
-            # ended this handler: a cancel lands after program_open went out
-            # (Codex R18 XZ-08).
+            # What came of it, in ONE step: until then no status takes the
+            # load over, and a refusal holds (R702 MT-I153). Without an answer
+            # the observation decides, whatever ended this handler: a cancel
+            # lands after program_open went out (Codex R18 XZ-08).
             if begun is not None:
                 _status_runtime.program.open_answered(begun, opened, time.monotonic())
             _status_runtime.end_program_change()
