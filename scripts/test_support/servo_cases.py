@@ -805,3 +805,146 @@ def eval_clients(case: str, sec: dict, w_start, w_end, n: int, hellos, results, 
         return _row(case, "incomplete", f"a heartbeat gap not decided: {b}", **measured)
     return _row(case, "PASS", f"{n} clients, {len(pairs)} heartbeat gaps across the window, the longest "
                 f"≤ {worst[0] / 1e6:.1f} ms", **measured)
+
+
+# ── The last screen (operator 2026-12-16; Codex R708) ──
+LS_TERM_NS = 3_000_000_000         # gateway._LAST_SIGN_SEC, from the last sign of life
+#: the helper's heartbeat is sent every 0.5 s: its last one is at most this old when it is stopped
+LS_BEAT_NS = 600_000_000
+LS_LATE_NS = 400_000_000           # two ticks of the loop, the signal's and the mark's own way
+LS_SETTLE_NS = 1_000_000_000       # HeartbeatLife.settle: no edge before it, after an end
+LS_HELD_REASON = "Safety latch not confirmed yet"
+LS_STILL = 0.001                   # mm between two samples of an axis that stands
+
+
+def _ls_end(samples):
+    """(end, fall, back): the heartbeat's last edge before oneshot.0.out fell,
+    that fall, the first edge after it — None for what did not happen."""
+    fall, e = falling_edge(samples), st.edges(samples, HB_IN)
+    if fall is None:
+        return None, None, None
+    return next((i for i in reversed(e) if i <= fall), None), fall, next((i for i in e if i > fall), None)
+
+
+def _ls_gap(samples, rng):
+    """The longest silence between two heartbeat edges whose LOWER bound is
+    over the 250 ms limit: (ms, the samples) — None: every one kept it."""
+    e = st.edges(samples, HB_IN)
+    over = [(b[1], samples[i][1], samples[j][1]) for i, j in zip(e, e[1:])
+            if (b := st.gap_bounds(samples, rng, i, j)) and b[1] > st.HB_LIMIT_NS]
+    return max(over, default=None)
+
+
+def eval_last_screen_kept(case: str, sec: dict, w_gone, w_back, away_min_ns: int) -> dict:
+    """The only screen left and a new one came within the term (a reload): the
+    latch never set, no heartbeat gap over 250 ms — while NO screen was
+    connected for at least `away_min_ns`, between the two marks."""
+    samples = sec.get("samples") or []
+    measured = {"samples": len(samples)}
+    trip = next((s[1] for s in samples if _bit(s[2], LATCH) == 1), None)
+    if trip is not None:
+        return _row(case, "FAIL", f"a trip: fault-out TRUE (sample {trip})", **measured)
+    if sec.get("problems") or not samples:
+        return _row(case, "incomplete", "the section: " + ("; ".join(sec.get("problems") or []) or "empty"), **measured)
+    pf = sec.get("phase_first") or {}
+    a, b = pf.get(w_gone), pf.get(w_back)
+    rng = st.proven(samples, sec.get("recv_ns") or {}, sec.get("t0_ns"), sec.get("clock"))
+    if a is None or b is None or not rng.get("ok"):
+        return _row(case, "incomplete", f"the window's marks or its time not proven: {rng.get('why')}", **measured)
+    gap = _ls_gap(samples, rng)
+    if gap:
+        return _row(case, "FAIL", f"a heartbeat gap of at least {gap[0] / 1e6:.0f} ms (samples {gap[1]}–{gap[2]})",
+                    **measured)
+    away = st.duration_lower(samples, rng, a, b)
+    e = st.edges(samples, HB_IN)
+    measured.update(away_ns=away, edges=len(e))
+    if away is None or away < away_min_ns:
+        return _row(case, "incomplete", f"no screen for {away} ns only — the reload was not tested", **measured)
+    if not e or e[0] >= a or e[-1] <= b:
+        return _row(case, "incomplete", "no heartbeat edge before the window or none after it", **measured)
+    return _row(case, "PASS", f"no screen for ≥ {away / 1e9:.2f} s, no trip, no heartbeat gap over 250 ms", **measured)
+
+
+def eval_last_screen_ended(case: str, sec: dict, w_gone, t_gone_ns: int, silent: bool) -> dict:
+    """The only screen went (`t_gone_ns`: right before; the mark `w_gone`: set
+    after it): the heartbeat's last edge lies one term later — for a silent
+    screen up to one heartbeat earlier, and no edge follows, none came back —,
+    the latch is TRUE in the sample oneshot.0.out falls, and X, moving until
+    the end, stands from then to the section's end."""
+    samples = sec.get("samples") or []
+    end, fall, back = _ls_end(samples)
+    # the trip's ownership facts (trip.own_trip), as eval_latch_same_cycle gives them
+    own = eval_latch_same_cycle(case, sec)
+    measured = {k: v for k, v in own.items() if k not in ("case", "status", "detail")}
+    a = (sec.get("phase_first") or {}).get(w_gone)
+    rng = st.proven(samples, sec.get("recv_ns") or {}, sec.get("t0_ns"), sec.get("clock"))
+    low, high = LS_TERM_NS - (LS_BEAT_NS if silent else 0), LS_TERM_NS + LS_LATE_NS
+    if fall is None and a is not None and rng.get("ok") and not sec.get("problems"):
+        after = st.duration_lower(samples, rng, a, len(samples) - 1)
+        if after and after > high + 600_000_000:
+            return _row(case, "FAIL", f"the heartbeat goes on {after / 1e9:.1f} s after the last screen went", **measured)
+    if own["status"] != "PASS":
+        return _row(case, own["status"], own["detail"], **measured)
+    if a is None or end is None or end <= a or not rng.get("ok"):
+        return _row(case, "incomplete", f"the window's mark, its time or the last edge not proven: {rng.get('why')}",
+                    **measured)
+    least = st.duration_lower(samples, rng, a, end)
+    most = sec["recv_ns"][samples[end][1]] - t_gone_ns
+    measured.update(end_n=samples[end][1], end_after_ns=[least, most])
+    if least is None:
+        return _row(case, "incomplete", "the end's time lies outside the proven range", **measured)
+    if most < low or least > high:
+        return _row(case, "FAIL", f"the heartbeat ended {least / 1e9:.2f}–{most / 1e9:.2f} s after the last screen went",
+                    **measured)
+    if least < low - LS_LATE_NS or most > high:
+        return _row(case, "incomplete", f"the end not bound: {least / 1e9:.2f}–{most / 1e9:.2f} s", **measured)
+    xs = [v[0] for _t, _n, v in samples]
+    if not all(_f(x) for x in xs[a:]):
+        return _row(case, "incomplete", "X not read in every sample", **measured)
+    tail = xs[fall:]
+    crept = max(abs(x - tail[0]) for x in tail)
+    measured.update(ran_mm=round(abs(xs[end] - xs[a]), 3), after_mm=round(abs(xs[-1] - xs[end]), 3))
+    if any(abs(q - p) <= LS_STILL for p, q in zip(xs[a:end], xs[a + 1:end + 1])):
+        return _row(case, "incomplete", "X did not move until the heartbeat's end — its stop proves nothing", **measured)
+    if silent and back is not None:
+        return _row(case, "FAIL", f"a heartbeat edge with no screen there (sample {samples[back][1]})", **measured)
+    if crept > LS_STILL:
+        return _row(case, "FAIL", f"X moved on {crept:.3f} mm after the latch", **measured)
+    return _row(case, "PASS", f"the heartbeat ended {least / 1e9:.2f}–{most / 1e9:.2f} s after the last screen went, "
+                f"the latch with the oneshot's fall; X ran {measured['ran_mm']:g} mm until then, "
+                f"{measured['after_mm']:g} mm after it", **measured)
+
+
+def eval_last_screen_back(case: str, sec: dict, back_ms, early_reset) -> dict:
+    """A screen came back `back_ms` after the heartbeat's end (the gateway's
+    two records), inside the oneshot's 0.5 s: the latch falls all the same, no
+    edge comes before 1 s and none before fault-out is TRUE; `early_reset`,
+    the E-Stop Reset asked at once, is refused."""
+    samples = sec.get("samples") or []
+    own = eval_latch_same_cycle(case, sec)
+    end, fall, back = _ls_end(samples)
+    measured = {k: v for k, v in own.items() if k not in ("case", "status", "detail")}
+    measured.update(back_ms=back_ms, early_reset=early_reset)
+    rng = st.proven(samples, sec.get("recv_ns") or {}, sec.get("t0_ns"), sec.get("clock"))
+    if fall is None and samples and _f(back_ms) and not sec.get("problems"):
+        return _row(case, "FAIL", "the gateway ended its heartbeat, a screen came back and nothing latched", **measured)
+    if own["status"] != "PASS":
+        return _row(case, own["status"], own["detail"], **measured)
+    if (early_reset or {}).get("ok") is True:
+        return _row(case, "FAIL", "an E-Stop Reset before the latch was secured was accepted", **measured)
+    if back is not None:
+        if _bit(samples[back][2], LATCH) != 1:
+            return _row(case, "FAIL", "the heartbeat came back with fault-out FALSE", **measured)
+        bounds = st.gap_bounds(samples, rng, end, back) if rng.get("ok") and end is not None else None
+        measured["gap_ns"] = bounds and [bounds[1], bounds[0]]
+        if bounds and bounds[0] < LS_SETTLE_NS:
+            return _row(case, "FAIL", f"the heartbeat came back after at most {bounds[0] / 1e6:.0f} ms", **measured)
+    if back is None or not measured.get("gap_ns"):
+        return _row(case, "incomplete", "the heartbeat's return not in the section, or its time not proven", **measured)
+    if not (_f(back_ms) and 0 < back_ms < 450):
+        return _row(case, "incomplete", f"the screen was back {back_ms} ms after the end — not inside the oneshot's width",
+                    **measured)
+    if not any(why in str((early_reset or {}).get("error")) for why in (LS_HELD_REASON, TRIP_GATE_REASON)):
+        return _row(case, "incomplete", f"no E-Stop Reset refused for the latch: {early_reset}", **measured)
+    return _row(case, "PASS", f"back after {back_ms:.0f} ms, latched all the same; the next heartbeat edge "
+                f"≥ {measured['gap_ns'][0] / 1e6:.0f} ms after the last, with fault-out TRUE", **measured)

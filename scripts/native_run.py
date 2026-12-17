@@ -173,7 +173,11 @@ LATCH_STOP_S, LATCH_POST_S, RECOVERY_POST_S = 0.9, 1.5, 1.0
 #: how long the latch step waits for the first frame after the continue
 LATCH_RESUME_WAIT_S = 10.0
 VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort", "sl", "sl-noclock",
-            "right")
+            "right", "last-screen")
+#: the last screen (operator 2026-12-16): without a screen for this long in the
+#: reload case; watched on after the end (the oneshot's 0.5 s and the hold's
+#: 1 s inside it); X moves at F1500 through every case, 12 s to its target
+LS_RELOAD_S, LS_POST_S, LS_END_WAIT_S = 2.0, 2.0, 6.0
 #: P5: the rect-boss calibration over the 3-axis sim's workpiece — a solid
 #: 80 × 80 mm body (nc.SURFACE: the component's window is ± 40 mm of the
 #: CONTROL POINT, so a side is touched at 510 / 590 whatever the tip's
@@ -4951,6 +4955,149 @@ def latch_cases(variant=None):
     return ("latch", step)
 
 
+def _ls_event(ctx, tag: str, offset: int, timeout: float):
+    """The first `tag` in this run's trace after byte `offset`, looked for
+    every 10 ms — the returning screen has half a second."""
+    path, end = ctx["run"] / "logs" / "trace.ndjson", time.monotonic() + timeout
+    while time.monotonic() < end:
+        with path.open("rb") as f:
+            f.seek(offset)
+            for line in f.read().splitlines(keepends=True):
+                if line.endswith(b"\n") and f'"tag":"{tag}"'.encode() in line:
+                    return json.loads(line)
+        time.sleep(0.01)
+    return None
+
+
+def last_screen_cases():
+    """The last screen (operator 2026-12-16; Codex R708), each case with ONE
+    screen. last-screen-kept: it closes its connection, a new one comes 2 s
+    later — no trip. last-screen-closed and
+    -back: it closes, the heartbeat ends 3 s later, and a new one comes as soon
+    as the gateway's trace says the heartbeat ended, inside the oneshot's
+    0.5 s — latched all the same, an E-Stop Reset asked at once refused.
+    last-screen-silent: a process of its own is stopped (it answers nothing,
+    its connection stays) — the heartbeat ends 3 s after its last sign. X runs
+    through the last two until the end. Every trip is proven the run's own
+    (trip.own_trip) before it is acknowledged."""
+    def step(ctx):
+        from test_support import servo_cases as sc
+        from test_support import trip as tp
+        from test_support.live_session import Refused as SessionRefused
+        from test_support.live_session import SimulatorClient
+        from test_support.system_host import SystemHost
+        rows, state, unit = ctx.setdefault("rows", []), ctx["state"], ctx["state"].get("test_unit")
+        token = (lt.ini_values(ctx["ini"].read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
+        sh, n = SystemHost(), 0
+
+        def instance():
+            return list((sh.unit_instance(unit) or ())[1:])
+
+        def screen():
+            nonlocal n
+            n += 1
+            c = SimulatorClient(token, session=f"native-last-{n}-{ctx['run'].name}", auto_confirm=False,
+                                keep=FRAME_KEYS)
+            ctx.update(client=c, frames=c.frames)
+            c.start(arm=False)
+            return c
+
+        def trace_end():
+            return (ctx["run"] / "logs" / "trace.ndjson").stat().st_size
+
+        def ready(c):
+            """Armed, the machine on, X at its start."""
+            _wait(c, lambda s: s.get("is_enabled") is True, 10, "the machine on")
+            c.request("arm", armed=True)
+            _to(c, *ABORT_START)
+
+        def recover(c, case, row, inst):
+            why = tp.own_trip(None, row.get("edge_index"), row.get("latch_clear_before"), row.get("latched_after"),
+                              row.get("section_complete"), inst, instance())
+            if why:
+                raise StepFailed(rows, f"{case}: the trip is not proven the run's own: {why} — not acknowledged")
+            _wait(c, lambda s: isinstance(c.safety_trip, dict) and bool(c.safety_trip.get("id")), 10,
+                  "the trip's id in the status")
+            c.request("safety_trip_ack", id=c.safety_trip["id"])
+            c.request("arm", armed=True)
+            c.request("estop_reset")
+            _wait(c, lambda s: s.get("is_estop") is False, 10, "E-Stop reset after the trip")
+            c.request("machine_on")
+            _wait(c, lambda s: s.get("is_enabled") is True, 10, "machine on after the trip")
+
+        c = ctx["client"]
+        if c.safety_trip:
+            raise Refused(f"a trip waits before the case ({c.safety_trip}) — never acknowledged")
+        move = f"G53 G1 X{ABORT_TARGET_X:g} F1500"
+        # 1 — a reload
+        case = "last-screen-kept"
+        with _section(ctx, case) as box:
+            time.sleep(0.3)
+            c.drop()
+            w1 = ctx["servo"].phase(box["attempt"], 1)
+            time.sleep(LS_RELOAD_S)
+            w2 = ctx["servo"].phase(box["attempt"], 2)
+            c = screen()
+            time.sleep(1.0)
+        sec = box.get("section") or {"samples": [], "problems": [box.get("error") or "no section"]}
+        rows.append(sc.eval_last_screen_kept(case, sec, w1, w2, int(LS_RELOAD_S * 0.9 * 1e9)))
+        _servo_failed(box, rows, case)
+        # 2 — back right after the end
+        case, inst = "last-screen-back", instance()
+        ready(c)
+        early, back_ms = None, None
+        with _section(ctx, case) as box:
+            c.request("mdi", text=move)
+            time.sleep(0.5)
+            offset, t_gone = trace_end(), time.monotonic_ns()
+            c.drop()
+            w1 = ctx["servo"].phase(box["attempt"], 1)
+            ended = _ls_event(ctx, "hal.heartbeat_ended", offset, LS_END_WAIT_S)
+            time.sleep(0.1)
+            c = screen()
+            accepted = [e for e in _trace_events(ctx, lambda e: e.get("tag") == "ws.connect.accept")][-1]
+            if ended:
+                back_ms = accepted["t_mono_ms"] - ended["t_mono_ms"]
+            try:
+                c.request("arm", armed=True)
+                early = c.request("estop_reset")
+            except SessionRefused as e:
+                early = {"ok": False, "error": str(e)}
+            time.sleep(LS_POST_S)
+        sec = box.get("section") or {"samples": [], "problems": [box.get("error") or "no section"]}
+        row = sc.eval_last_screen_back(case, sec, back_ms, early)
+        rows += [sc.eval_last_screen_ended("last-screen-closed", sec, w1, t_gone, silent=False), row]
+        _servo_failed(box, rows, case)
+        recover(c, case, row, inst)
+        # 3 — silent: a screen that answers nothing, its connection still there
+        case, inst = "last-screen-silent", instance()
+        ready(c)
+        helper, rec = Helper(ctx, f"native-silent-{ctx['run'].name}"), None
+        try:
+            if helper.request("arm", armed=True).get("armed") is not True:
+                raise Refused("the helper did not arm")
+            c.drop()
+            with _section(ctx, case) as box:
+                helper.request("mdi", text=move)
+                time.sleep(1.0)      # its heartbeats, every 0.5 s, are the newest signs now
+                offset, t_gone = trace_end(), time.monotonic_ns()
+                rec = tp.stop(state, lambda _s: save_state(ctx), helper.pid, "the only screen")
+                w1 = ctx["servo"].phase(box["attempt"], 1)
+                _ls_event(ctx, "hal.heartbeat_ended", offset, LS_END_WAIT_S)
+                time.sleep(LS_POST_S)
+        finally:
+            helper.end()             # killed as it stands: it never comes back
+            if rec is not None:
+                tp.cont(state, lambda _s: save_state(ctx), rec)
+        sec = box.get("section") or {"samples": [], "problems": [box.get("error") or "no section"]}
+        row = sc.eval_last_screen_ended(case, sec, w1, t_gone, silent=True)
+        rows.append(row)
+        _servo_failed(box, rows, case)
+        recover(screen(), case, row, inst)
+        return rows
+    return ("last-screen", step)
+
+
 def _pos(st, axis):
     pos = st.get("joint_pos")
     return pos[axis] if isinstance(pos, list) and len(pos) > axis else None
@@ -5006,6 +5153,8 @@ def main(argv=None) -> int:
         steps = base + [home_cases(joints), abort_cases()]
     elif a.variant == "right":
         steps = base + [home_cases(joints), right_cases()]
+    elif a.variant == "last-screen":
+        steps = base + [home_cases(joints), last_screen_cases()]
     else:
         steps = base + [home_cases(joints), jog_cases(joints), plateau_cases(), goto_cases(),
                         io_cases(), probe_cases(), surface_cases(), m600_cases(), m6_hold_case(), ts_sync_cases(), rfl_cases(),

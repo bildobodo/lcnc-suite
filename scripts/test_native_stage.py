@@ -9144,3 +9144,99 @@ def test_a_muted_client_sends_no_heartbeat_and_goes_on_after():
     c.mute = SimpleNamespace(is_set=lambda: next(marks))
     c.heartbeat()
     assert sent == [{"cmd": "heartbeat"}] * 2 and c.last_beat is not None
+
+
+# ── The last screen (operator 2026-12-16; Codex R708) ──
+def _lssec(end=3400, fall=3900, latch=None, again=None, x_until=None, n=6500, w=(400, 1500), step=33, problems=()):
+    """The heartbeat's edges every `step` ms up to `end`, again from `again`;
+    oneshot.0.out TRUE until `fall`, the latch from `latch` (with the fall
+    unless said); X at 25 mm/s until `x_until` (the end unless said); the
+    marks W1 and W2 at `w`. The screen goes right before W1."""
+    rows, recv, c, x, v_in = [], {}, 10_000 * MS, 300.0, 0
+    latch = fall if latch is None else latch
+    for k in range(n):
+        if (end is None or k <= end) and (k == end or ((end or 0) - k) % step == 0) or (again and k >= again
+                                                                                       and (k - again) % step == 0):
+            v_in ^= 1
+        x += 0.025 if k <= (x_until if x_until is not None else end or n) else 0.0
+        c += MS
+        rows.append((c / 1e9, 7000 + k, (x, 300.0, -50.0, 0.0, 0.0, 0.0, 0, 0, 3 if k < w[0] else W1 if k < w[1] else W2,
+                                         1 if fall is None or k < fall or (again and k >= again) else 0,
+                                         1 if latch is not None and k >= latch else 0, v_in, MS)))
+        recv[7000 + k] = c + MS
+    return {"samples": rows, "problems": list(problems), "phase_first": {W1: w[0], W2: w[1]}, "recv_ns": recv,
+            "t0_ns": 10_000 * MS, "clock": CLOCK_OK}
+
+
+LS_GONE = (10_000 + 400) * MS
+
+
+@pytest.mark.parametrize("sec, silent, status, part", [
+    (_lssec(end=3000, fall=3500), True, "PASS", "X ran"),                    # its last heartbeat 0.45 s before the stop
+    (_lssec(end=3440, fall=3940), False, "PASS", "X ran"),
+    (_lssec(end=3000, fall=3500), False, "FAIL", "ended 2.6"),               # a page that left has the whole term
+    (_lssec(end=2500, fall=3000), True, "FAIL", "ended 2.1"),
+    (_lssec(end=4000, fall=4500), True, "FAIL", "ended 3.6"),
+    (_lssec(end=None, fall=None), True, "FAIL", "goes on"),                  # 26 s, before the package
+    (_lssec(end=None, fall=None, n=3900), True, "incomplete", "no falling edge"),
+    (_lssec(end=3000, fall=3500, latch=3501), True, "FAIL", "one cycle late"),
+    (_lssec(end=3000, fall=3500, again=5000), True, "FAIL", "no screen there"),
+    (_lssec(end=3440, fall=3940, again=5000), False, "PASS", "X ran"),       # the case goes on with a screen back
+    (_lssec(end=3000, fall=3500, x_until=4000), True, "FAIL", "moved on"),
+    (_lssec(end=3000, fall=3500, x_until=3050), True, "PASS", "1.25 mm after"),  # it brakes before the latch
+    (_lssec(end=3000, fall=3500, x_until=2000), True, "incomplete", "did not move"),
+    (_lssec(end=3000, fall=3500, problems=["a gap"]), True, "incomplete", "a gap"),
+])
+def test_the_heartbeats_end_after_the_last_screen(sec, silent, status, part):
+    r = sc.eval_last_screen_ended("last-screen-silent", sec, W1, LS_GONE, silent)
+    assert r["status"] == status and part in r["detail"], r
+
+
+HELD = {"ok": False, "error": "Safety latch not confirmed yet — try again"}
+
+
+@pytest.mark.parametrize("sec, back_ms, early, status, part", [
+    (_lssec(again=4450), 110.0, HELD, "PASS", "latched all the same"),
+    (_lssec(fall=None, again=3530), 110.0, HELD, "FAIL", "nothing latched"),   # MT708-01
+    (_lssec(fall=None, again=3530), None, HELD, "incomplete", "no falling edge"),
+    (_lssec(again=4200), 110.0, HELD, "FAIL", "came back after at most"),
+    (_lssec(again=4450), 110.0, {"ok": True}, "FAIL", "accepted"),
+    (_lssec(again=4450), 110.0, {"ok": False, "error": "Not armed — press Arm"}, "incomplete", "for the latch"),
+    (_lssec(again=4450), 110.0, None, "incomplete", "for the latch"),
+    (_lssec(again=4450), 700.0, HELD, "incomplete", "not inside the oneshot's width"),
+    (_lssec(again=4450), None, HELD, "incomplete", "not inside the oneshot's width"),
+    (_lssec(), 110.0, HELD, "incomplete", "return not in the section"),
+])
+def test_a_screen_back_right_after_the_end(sec, back_ms, early, status, part):
+    r = sc.eval_last_screen_back("last-screen-back", sec, back_ms, early)
+    assert r["status"] == status and part in r["detail"], r
+
+
+@pytest.mark.parametrize("sec, status, part", [
+    (_lssec(end=None, fall=None, w=(400, 2500)), "PASS", "no trip"),
+    (_lssec(end=None, fall=None, latch=3000, w=(400, 2500)), "FAIL", "a trip"),
+    (_lssec(end=1000, fall=None, again=1400, w=(400, 2500)), "FAIL", "a heartbeat gap"),
+    (_lssec(end=None, fall=None, w=(400, 1500)), "incomplete", "was not tested"),
+    (_lssec(end=2400, fall=None, w=(400, 2500), n=2600), "incomplete", "none after it"),
+    (_lssec(end=None, fall=None, w=(400, 2500), problems=["a gap"]), "incomplete", "a gap"),
+])
+def test_a_reload_within_the_term(sec, status, part):
+    r = sc.eval_last_screen_kept("last-screen-kept", sec, W1, W2, 1_800_000_000)
+    assert r["status"] == status and part in r["detail"], r
+
+
+def test_the_last_screen_is_a_variant_of_its_own():
+    cases = {"last-screen-kept", "last-screen-closed", "last-screen-back", "last-screen-silent"}
+    assert "last-screen" in nr.VARIANTS and cases <= set(nc.REPORT_CASES["last-screen"])
+    assert not cases & set(nc.REPORT_CASES[None]), "the main run's own client would live beside it"
+
+
+def test_a_trace_event_after_the_mark_is_found_and_none_before_it(tmp_path):
+    (tmp_path / "logs").mkdir()
+    trace = tmp_path / "logs" / "trace.ndjson"
+    trace.write_text('{"t_mono_ms":1,"tag":"hal.heartbeat_ended"}\n')
+    offset = trace.stat().st_size
+    assert nr._ls_event({"run": tmp_path}, "hal.heartbeat_ended", offset, 0.05) is None
+    with trace.open("a") as f:
+        f.write('{"t_mono_ms":2,"tag":"other"}\n{"t_mono_ms":3,"tag":"hal.heartbeat_ended"}\n{"t_mono_ms":4,"tag":"hal.hea')
+    assert nr._ls_event({"run": tmp_path}, "hal.heartbeat_ended", offset, 1)["t_mono_ms"] == 3

@@ -68,6 +68,11 @@ REPORT_CASES: dict = {
         'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2',
         'right-disarm-queued', 'right-hb-queued', 'right-rfl-disarmed',
     ),
+    # the last screen (operator 2026-12-16): no other client may live beside it
+    "last-screen": (
+        'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2',
+        'last-screen-kept', 'last-screen-back', 'last-screen-closed', 'last-screen-silent',
+    ),
     "parse-basis": (
         'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2', 'parse-basis', 'parse-basis.nice',
     ),

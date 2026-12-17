@@ -52,6 +52,12 @@ silent for 3 s, while its own reads and a move wait in its queue: what had not b
 axis stands in every servo period) and `right-rfl-disarmed` (disarmed in the measurement before run
 from line: the measurement ends, then no phase, spindle or start) — in the main run, and alone as
 `native_run.py … --variant right`.
+The last screen (operator 2026-12-16) is a run of its own, for no other client may live beside it:
+`native_run.py … --variant last-screen` — `last-screen-kept` (a reload: 2 s without a screen, no trip,
+no heartbeat gap over 250 ms), `last-screen-closed` (the heartbeat's last edge 3.0–3.4 s after the close,
+the latch with the oneshot's fall, X moving until then and standing after it), `last-screen-back` (a screen
+back inside the oneshot's 0.5 s: latched all the same, an E-Stop Reset asked at once refused) and
+`last-screen-silent` (a screen stopped with SIGSTOP: it answers no close, the term runs all the same).
 In the browser suite (`e2e/jog-lease.spec.ts`) the renewal CADENCE is held on the page's clock
 (jog-lease hardening, Codex R439/R440): the clock stands before the gesture, every renewal is
 made by an exact 100 ms step of the test's own (never the product's `RENEW_MS`) and waited for
