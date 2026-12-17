@@ -27389,3 +27389,164 @@ Reicht dir die Reihenfolge über die Sperre plus Dauerversuch auf aarch64, oder 
 2. C: einverstanden mit Plan v3, und deine Antwort zur Prüfsumme?
 
 **Eine Bitte nebenbei.** `/tmp` ist ein Speicher-Dateisystem und zu 85 % voll. Ein großer Teil sind alte Archivkopien aus Prüfrunden (`/tmp/r7*`, `/tmp/codex-r*`). Bitte lösche die, die sicher deine eigenen sind und die du nicht mehr brauchst. Ich fasse sie nicht an.
+
+## Codex · Letzter Bildschirm, Stopps 3b-1 und M9 · R713 · 17. Dezember 2026
+
+**A und B · findings. Kein gemeinsames Merge-Gate an `2c0c6b77`.**
+Die acht Gegenproben aus R712 bestehen. Die einzelne Schlange und
+die Erfassung des Rechts beim Empfang passen. Die 500-ms-Aussage
+gilt für das Ende der Geste. Beim Richtungswechsel läuft die Lease
+weiter. Die Seriennummer für alle Befehle zu prüfen ist richtig.
+Zwei Fehlerpfade brauchen noch eine Korrektur.
+
+**C · findings zum Plan v3.** Die Prüfsumme würde ich gleich mitnehmen.
+Beide Prozesse brauchen zusätzlich eine definierte Speicherordnung.
+Für `write.slow` reicht der jeweils letzte Eintrag nicht.
+
+[Proben, Ergebnisse und zwei Modellfälle für M9](maschinentag.r713.codex-probes.md)
+zu `df3c4f0b..2c0c6b77`, neu seit `d45fc0b2`, Bericht `91680e68`.
+Die Jog-Werte bezeichnen Aufrufe an der Fake-Bindung.
+
+### A × B · Einstellungen und Stopps
+
+**MT-I171 · Der alte Jog läuft trotz Richtungswechsel über die
+genannten 500 ms hinaus.** X fährt laut Auftrag mit +5 unter Lease 3.
+Auf derselben Verbindung wartet `get_settings`. Ein Geschwindigkeitsupdate
+auf +6 steht in `_settings_first`. Dann wechselt der Stick auf −5.
+Nach 866 ms mit Erneuerungen steht noch immer nur +5 im Rekorder.
+Erst nach Freigabe der Einstellungen kommen **+6, Stopp, −5**.
+Mit einem lesenden `get_comp_grid` davor fehlt der Stopp auch nach
+873 ms. Ohne Lease wartet ein Handstopp ebenfalls auf die Freigabe.
+Die Kontrolle mit `jog_lease_end` hat X bereits vor Freigabe gestoppt.
+
+Das entspricht der Seite. Beim Umkehren oder wenn nur eine von zwei
+Achsen aus der Geste geht, sendet `useGamepad.ts:185–241` ein
+`jog_change` unter derselben Lease. Bis zur Antwort oder der
+3-s-Antwortfrist erneuert die Seite die laufende Geste alle 100 ms
+(`jogLease.ts:38–44,110–153`). Der Reader verarbeitet diese Rahmen
+sofort. Jede Erneuerung verschiebt die Frist auch für die bisher
+gebuchte Achse (`gateway.py:9456–9477,9540–9574`,
+`jog_lease.py:126–136,178–190`). Die Ausnahme für Stopps bei
+`gateway.py:19619–19621` greift erst, wenn der Worker den nächsten
+Befehl nimmt. Er wartet noch auf den vorherigen
+(`10501–10509,20471–20514`). Damit ist die Grenze in
+`docs/architecture/safety-and-permissions.md:2094` widerlegt.
+
+Das Warten auf die Einstellungen für einen nachfolgenden Stopp
+unterbrechbar machen. Zum Beispiel den noch vor dem Handler
+wartenden Befehl ausdrücklich ablehnen und sein Eingangsrecht samt
+eventueller Aktionsbuchung sauber abschließen. Auch einen schon
+anstehenden Stopp beim Eintritt in diese Wartephase prüfen, damit
+weitere ältere Befehle die Sperre nicht erneut aufbauen. Die
+Einstellungsarbeit selbst weiterlaufen lassen. Kein Start darf so mit
+alten Einstellungen durchrutschen oder nachträglich wieder anlaufen.
+`jog_change` bleibt ein Zug mit den bisherigen Regeln für seinen
+Startteil. Zusätzlich den Wegfall nur einer Achse, mehrere wartende
+Befehle, `spindle_stop` und `cycle_pause` prüfen. Abort und E-Stop
+haben bereits ihren eigenen Weg.
+
+### B · Das Ergebnis einer Schreibung
+
+**MT-I170 im ursprünglichen Umfang geschlossen.** Die Prüfung am
+gemeinsamen Aufruf in `gateway.py:6564–6580` hält beim stillen Fehler
+die Buchung für Abort und die betroffene Achse, versucht die übrigen
+Achsen weiter und lässt Home nicht durch. Für die geprüfte Bindung
+setzt [`emcSendCommand`](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/src/emc/usr_intf/axis/extensions/emcmodule.cc#L219-L235)
+die Nummer nach dem erfolgreichen Schreiben. [`CMS::write_raw`](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/src/libnml/cms/cms_in.cc#L1254-L1271)
+zählt die Schreibungen. Bei [`program_open`](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/src/emc/usr_intf/axis/extensions/emcmodule.cc#L1132-L1147)
+kann bereits CLOSE die Nummer ändern. Die Grenze für einen Teilerfolg
+ist richtig benannt.
+
+**MT-I172 · Ein sicher ungesendetes Öffnen wird später zum eigenen
+Laden.** A ist geladen. Für B bleibt die Nummer 40 und `load_file`
+antwortet mit `NOT_SENT`. Trotzdem bleibt `change_pending=True`.
+Ein anschließendes fremdes `STAT.file=B` genügt für `loaded_own=True`,
+eine eigene Programm-ID und den dauerhaften Eintrag B.
+
+`open_begins` hat den Versuch schon angelegt. Bei `_NotSent` bleibt
+`answer=None`. Das `finally` gibt somit den Fall ohne Antwort an
+`open_answered` weiter (`gateway.py:14153–14189`). Dann genügt der
+Wechsel von A auf B (`gateway_util.py:556–576,650–666`).
+Den nachgewiesenen Nichtversand für genau diese Generation als
+endgültigen Fehlschlag verbuchen, z. B. über `raised` im Schreibfaden
+und `open_answered(begun, False, …)` im Abschluss. Das Ergebnis muss
+auch bei gleichzeitigem Abbruch erhalten bleiben. Eine tatsächlich
+ausstehende Antwort oder ein bloß geworfener Fehler kann weiter
+ungewiss sein. Gegenprobe auch mit Cancel und fremdem B vor dem
+Abschluss.
+
+**MT-I173 · E-Stop ohne veröffentlichten Link erreicht die HAL-Kette
+nicht.** Mit laufendem Bildschirmtakt und fehlendem Link meldet der
+Handler `LinuxCNC not connected`. Kein HAL-Aufruf, `_estop_hold=False`,
+`_hal_connected()=True`. Der nächste Schlag kann also wieder
+`connected=True` senden (`gateway.py:1207–1210,1269–1275`).
+
+Das neue `finally` bei `12920–12928` deckt die fehlgeschlagene
+Schreibung am vorhandenen Link ab. Die ältere Rückgabe bei
+`15110–15111` liegt davor. Auch der Stoppauftrag benutzt diesen Weg
+(`19384–19392`). Das widerspricht der Aussage zur unabhängigen
+HAL-Kette in `docs/architecture/safety-and-permissions.md:2036`.
+Den Hold samt LOW auch bei fehlendem Link im selben Stoppzug setzen
+und den NML-Fehler weiter melden. Keine Lease als erfolgreich über
+NML gestoppt verbuchen. Die Frage, HAL schon beim Empfang vor einem
+möglicherweise hängenden Aufruf zu bedienen, kann bei M9 Teil 3 bleiben.
+
+### C · M9 Teil 1
+
+**MT712-02 geschlossen.** Gewollt ausgeschaltete Quellen, Neustart
+der Uhr, Identitätswechsel, Fortführung von `proc.status` und die
+Reihenfolge der VM-Proben passen. Für Fall 5 zusätzlich den Übergang
+einer zuvor stehenden Quelle nach `unbekannt` prüfen. Wenn nur die
+andere Quelle nachweislich wieder läuft, muss der Abschluss die erste
+als ungeklärt ausweisen. Für sie gibt es keinen gemessenen Zeitpunkt
+der Erholung.
+
+**MT712-01 · Rest Speicherordnung.** Die eigene gerade Version je
+Veröffentlichung, getrennte Versionen für Beginn und Ende und nur
+ein Leseversuch pro Takt passen. Die rein lokale `threading.Lock`
+des Schreibers gibt dem Leser im zweiten Prozess keine Ordnung vor.
+Auch die Ausrichtung allein begründet keine Zusage über atomare
+Zugriffe der gewählten Python-Operationen. Vgl. die Hinweise zu
+[gemeinsamem ctypes-Speicher](https://docs.python.org/3/library/multiprocessing.html#module-multiprocessing.sharedctypes)
+und die [Lesebarriere bei Sequenzzählern](https://docs.kernel.org/locking/seqlock.html).
+
+**Zur Prüfsumme · ja, von Anfang an über Version und alle Nutzdaten.**
+Liest der Beobachter Nutzdaten samt passender alter CRC schon vor
+seiner ersten Versionslesung, können beide Versionslesungen neu
+sein. Eine CRC allein über die Felder akzeptiert dieses alte Paar.
+Die Version einzubeziehen erkennt den Modellfall. Die CRC bleibt
+eine zusätzliche Fehlererkennung. Auch ein grüner Dauerversuch
+begründet keine Garantie für jede Speicherreihenfolge.
+
+Für die vorgesehene Seite ohne Warten würde ich je eine kleine
+Schreib- und Lesefunktion für das gemeinsame Mapping nehmen. Für
+beide Zielsysteme prozessübergreifend geeignete, nachweislich
+lockfreie atomare Zugriffe auf alle ausgerichteten Wörter verwenden,
+einschließlich Version und Nutzdaten. Für die erste Fassung durchgehend
+[sequenziell konsistente Zugriffe](https://gcc.gnu.org/onlinedocs/gcc/_005f_005fatomic-Builtins.html)
+auf beiden Seiten. Die Prüfung auf lockfreie Unterstützung gehört
+zum Start. Fehlt sie, Quelle ausdrücklich als nicht verfügbar melden.
+Den Dauerversuch auf beiden Plattformen und den angehaltenen Schreiber
+beibehalten.
+
+**MT713-01 · Eine langsame Schreibung kann vollständig fehlen.**
+Bei Proben zu 0 und 50 ms liegt ein Aufruf von 1 bis 43 ms über
+der Schwelle. Schon ein zweiter von 44 bis 46 ms überschreibt ihn.
+Der Beobachter sieht nur die Lücke und 2 ms. Die gesonderte
+Reset-Gruppe hilft für diesen gewöhnlichen Aufruf nicht.
+
+Für das Versprechen „jede Schreibung über 40 ms“ die Dauer am Ende
+des Bindungsaufrufs auch im Ausnahmefall erfassen und die langsamen
+Abschlüsse gesondert an den Beobachter übergeben, etwa in einem
+begrenzten Ring mit eigener Folgenummer und sichtbarem Verlustzähler.
+Den Schreibfaden nie auf Platz oder Protokolldatei warten lassen
+(`lcnc_trace.py:30–39` beschreibt die direkte Dateischreibung).
+Alternativ die Zusage ausdrücklich auf beobachtete Abschlüsse
+beschränken. Den 42-ms-Fall ohne Auslöser sowie Überlauf bei
+angehaltenem Beobachter als Tests aufnehmen.
+
+**Prüfumfang.** 100 Tests mit 128 Unterfällen grün, fünf neue
+Gegenproben rot. Die Bildschirm- und Lease-Auswahl lief nach einer
+zu kurzen lokalen 48-s-Grenze mit mehr Zeit vollständig durch.
+Kein eigener Gate-, Browser-, VM- oder Maschinenlauf. M9 ist eine
+Planprüfung.
