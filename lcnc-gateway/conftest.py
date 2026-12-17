@@ -64,13 +64,14 @@ def _no_host_nml_and_the_connection_as_found():
     proves the command done; a test that starts something ends without one, so
     the claims after a test are the ones before it."""
     gw = sys.modules.get("gateway")
-    saved_probe = before = source_before = None
+    saved_probe = before = source_before = trip_before = None
     claims_before: list = []
     if gw is not None:
         saved_probe = gw._nml_connectable
         gw._nml_connectable = _host_nml_unreachable
         before = gw._link
         claims_before = list(gw._source_claims)
+        trip_before = gw._unacked_trip
         # the gateway's own message source (F-FLOOD) is the reader's stream —
         # in a test there is no reader: a connection the test makes through
         # the gateway's own path (try_connect_lcnc) carries a READY test
@@ -100,6 +101,11 @@ def _no_host_nml_and_the_connection_as_found():
         raise AssertionError(f"the test left the gateway's connection changed: {before!r} -> {leaked!r}")
     if gw is not None and source_before is not None:
         gw._message_source = source_before
+    if gw is not None and gw._unacked_trip is not trip_before:
+        # every later test that arms would be refused ("Safety trip not
+        # acknowledged"), far from its cause (CI of 2026-12-17)
+        left, gw._unacked_trip = gw._unacked_trip, trip_before
+        raise AssertionError(f"the test left a safety trip behind: {trip_before!r} -> {left!r}")
     if gw is not None:
         gw._err_unsecured.clear()
     # what decides a write is one poll of the write's own channel (Codex R695

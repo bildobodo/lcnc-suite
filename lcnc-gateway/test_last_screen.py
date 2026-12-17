@@ -131,7 +131,10 @@ class _Screens(unittest.TestCase):
         self.h, self.hal = h, _Hal()
         for name, value in (("_hb_life", HeartbeatLife(self.LIMIT)), ("_HB_STALL_SEC", self.LIMIT),
                             ("_estop_hold", False), ("_reader_state_now", self.hal.reading),
-                            ("_hal_send", self.hal.send)):
+                            ("_hal_send", self.hal.send),
+                            # the trips these screens cause stay here: told, banner and bundle
+                            ("_unacked_trip", None), ("_last_fault_latched", None),
+                            ("_trip_baseline_seen", False), ("_snapshot_trip", lambda _ts: None)):
             p = unittest.mock.patch.object(gateway, name, value)
             p.start()
             self.addCleanup(p.stop)
