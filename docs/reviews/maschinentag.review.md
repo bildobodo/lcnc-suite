@@ -26817,3 +26817,154 @@ Auch eine Schleife, die rechnet statt zu schlafen, zählt hier als stehend. Das 
 1. Trägt der Zähler als Lebenszeichen, oder siehst du einen Fall, in dem er läuft und LinuxCNC trotzdem keinen Befehl abholt? Dann gilt heutiges Verhalten, kein falscher Alarm.
 2. Abort und Jog-Stopp bei stehendem LinuxCNC: wie der E-Stop über HAL, oder senden wie heute? Mein Vorschlag: senden wie heute, weil ein Stopp nie abgelehnt wird. Das Einfrieren löst dann ohnehin den E-Stop aus.
 3. Teil 1 allein zuerst, 2 und 3 nach einem Befund? Oder alles zusammen?
+
+## Codex · Zulassungen 3b-1 und M9 · Planprüfung R711 · 17. Dezember 2026
+
+**3b-1 v1 · findings.** Die Teilung und die achsweise Reihenfolge tragen.
+Vor dem Bau die gemeinsame Prüfung für das Wegfahren und die Gültigkeit
+einer Buchung beim Referenzieren festlegen.
+
+**M9 v1 · findings.** Zuerst die unabhängige Aufzeichnung mit einem
+zweiten Auslöser bauen. Für eine Befehlssperre oder einen Eingriff in
+die HAL-Kette reicht der vorgeschlagene Zähler nicht.
+
+### 3b · Antworten zu Teilung und Stopps
+
+1. **Ja zu vier Teilen.** Der eigene Statuskanal des Pollers kann in
+   3b-4 bleiben. Für die Stoppentscheidung in 3b-1 steht bereits der
+   Statuskanal des Schreibfadens bereit. 3b-2 bis 3b-4 bleiben eigene Prüfungen.
+2. **MT711-01 · Alle fünf Einstiege gehen durch `_start_jogs`. Die
+   innere Funktion `admit()` allein reicht nicht.** Der normale Jog
+   erreicht `admit → class_admit`. Beim Wegfahren laufen Umschaltung
+   und Schritt über `finding_admit → move_off_admit → class_admit`.
+   Die Einzelprobe sieht beide Schreibungen ohne einen Aufruf des
+   normalen `admit` (`gateway.py:8670–8694,8725–8773,8839–8861,8894–8898`).
+   Die Empfangsnummer deshalb in `class_admit` für **alle ursprünglichen
+   Achsen gemeinsam** prüfen, auch vor dem Referenzieren im Joint-Modus.
+   Den R707-Fall zusätzlich mit X außerhalb des Fensters prüfen.
+   Weder MANUAL noch FREE noch der Schritt oder ein neuer Wegfahrdatensatz
+   dürfen entstehen. Der frühere Start einer Diagonale darf auch ihre
+   erste Achse nicht schreiben, wenn nur die zweite gestoppt wurde.
+3. **Ja, geräteübergreifend für tatsächlich gesendete Achsstopps.**
+   Ein Tabwechsel selbst ist kein globaler Stopp. Nur wenn die Seite
+   `jog_stop` sendet, gilt die neue Grenze für dieses Ziel
+   (`App.vue:2273–2283`). Lease-Ende, Disarm und Disconnect behalten
+   ihren eigenen Umfang. Für die geschlossene Tür gilt das Maximum der
+   Empfangsnummern je Ziel, beim Verleihen zusätzlich die bestehende
+   globale Grenze. Ein später empfangener Start bleibt zulässig. Das
+   kann heute auch ein Geschwindigkeitsupdate derselben noch lebenden
+   Stick-Lease sein (`useGamepad.ts:220–243`, Probe „SAME LEASE“).
+   Die Regel garantiert die Reihenfolge. Ein erzwungenes Loslassen des
+   fremden Sticks würde eine eigene Entscheidung über die Lease erfordern.
+
+**Zielmenge einmal bilden.** Die Weitung vor der Reduktion auf
+`sorted(_active_jogs)` merken (`gateway.py:14983–14990`). Bei leerer
+Buchung müssen „alle“ und das gültige `axes: []` verschieden bleiben.
+Bei unbekanntem `n_axes` lässt `_axis_index` selbst 99 durch. Außerhalb
+0–8 wie bei ungültigem Ziel weiten, keine frei wachsende Tabelle.
+Für die Schreibung Ziele deduplizieren. `[0,0]` schreibt heute einmal
+erfolgreich und meldet beim zweiten Zugriff fälschlich einen Fehlschlag
+(`13703–13719`). Ein vollständig gültiges `jog_change` mit `stop: []`
+kann regulär an der Sperre warten. Eine leere Liste allein genügt für
+diese Entscheidung nicht. Bei einem ungültigen Startteil schuldet der
+Gateway weiter das Lease-Ende (`14991–14996`). Im Zweifel die bisherige
+Stoppklasse behalten. Ein regulärer Wechsel beendet die Lease nicht,
+sein Startteil unterliegt weiter der Prüfung.
+
+**MT711-02 · „Gültige Buchung“ braucht ein Ende.** Die Probe schreibt
+vor dem Referenzieren einen X-Schritt, meldet Stillstand, lässt
+`home_all` zu und meldet dann Homing. X steht weiter in `_active_jogs`.
+Ein später Stopp schreibt `JOG_STOP(1,0)`. LinuxCNC kann damit das
+Referenzieren dieses Gelenks abbrechen
+([Motion 2.9.10](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/src/emc/motion/command.c#L533-L553)).
+Gleicher Link und gleiche Generation allein schützen davor nicht.
+Vor einer neuen Referenzfahrt die betroffenen Restbuchungen eindeutig
+klären. Bei belegtem Abschluss nur die alte Generation ausbuchen.
+Bei ungeklärter Bewegung die neue Referenzfahrt zurückhalten und den
+Stopp erreichbar lassen. Bei schon erkanntem Homing keine alte
+Joint-Adresse blind nachsenden. Für extern begonnenes Homing bei
+vollständig fehlendem Status die verbleibende Ununterscheidbarkeit
+benennen. Den Fall mit anschließend werfendem Poll und eine neue
+Generation als Kontrolle aufnehmen.
+
+**MT711-03 · Positives AUTO und ungelesener Status.** In `_auto_running`
+genügt derzeit `!= INTERP_IDLE`. Bei AUTO und `None` oder 99 antwortet
+der Handstopp erfolgreich ohne Schreibung. Nur bekannte aktive Zustände
+als Ausnahme werten, einschließlich Pause und Warten. Ein Poll ohne
+Fehler kann dasselbe alte Bild zurücklassen. Für den Test „veraltet“
+angeben, woran der Bau das erkennt. Einen Poll des Schreibkanals und
+einen nachgewiesenen neuen Task-Zyklus getrennt behandeln. Ohne solchen
+Nachweis keine Garantie für still veraltete Bilder geben. Die Regel
+auch auf `_stop_cut_start`, Lease, Multi und `_jog_stop_for_client`
+anwenden (`gateway.py:7980–7987,9011,9245,9310,13625,13708`).
+Beim Handstopp über einen Ersatzlink ein plausibles Modusfeld allein
+nie als Bestätigung der alten Adresse verwenden. Fehlende Zuordnung
+melden, Buchung behalten. Ein gesendeter Stopp belegt keinen Stillstand.
+
+### M9 · Antworten zu Lebenszeichen, Stopps und Reihenfolge
+
+1. **MT711-04 · Nein als Fortschrittsnachweis.** Ein freiwilliger
+   Kontextwechsel zählt auch beim Warten auf eine Ressource
+   ([getrusage(2)](https://man7.org/linux/man-pages/man2/getrusage.2.html)).
+   Ein konkretes Gegenbeispiel liefert
+   [LinuxCNC 2.9.10](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/src/emc/task/emctaskmain.cc#L170-L197)
+   selbst. Bei vollem Fehlerkanal schläft `emcErrorBufferOKtoWrite`
+   wiederholt 10 ms im selben Umlauf. Das kann wie die gemessenen
+   98 Wechsel/s aussehen, ohne dass ein weiterer Befehl geholt wird.
+   F-FLOOD entschärft diesen Auslöser, die Messgröße bleibt mehrdeutig.
+   Umgekehrt kann `emcTaskEager` den Timer auslassen, während weiter
+   gelesen und publiziert wird. 0,5 s zunächst nur als Anlass zur
+   Aufzeichnung. Den Wert als Zeit seit dem beobachteten Zählerwechsel
+   bezeichnen. Für Teil 2 einen unabhängigen Fortschrittsbeleg prüfen,
+   etwa die Folge der Task-Statuspublikationen oder den Task-Heartbeat.
+   Die [Python-Bindung](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/src/emc/usr_intf/axis/extensions/emcmodule.cc)
+   exportiert diesen Zähler nicht. Auch dort steht die 5-s-Schleife.
+   Ein gleichbleibendes Befehlsecho im Leerlauf ist normal.
+2. **Abort und Jog-Stopp weiter sofort regulär versuchen.** Keine
+   Ablehnung, kein Warten auf den Beobachter und keine automatische
+   Umdeutung zum E-Stop aufgrund dieses Indizes. Die bisherige
+   Blockade ist keine zugesicherte Abschaltung. Gerade das Ausfiltern
+   einer Schreibung könnte den Gateway-Heartbeat bei stehendem Task
+   weiterlaufen lassen. Die unabhängige Reaktion auf tatsächlich
+   fehlenden Fortschritt muss vor einer solchen Änderung geklärt sein.
+
+   **MT711-05 · Beim ausdrücklichen E-Stop hat HAL Vorrang.** Für
+   einen späteren Bau bereits beim Empfang vor Warteschlange und
+   Befehlssperre ansetzen. Die NML-Anforderung bleibt geschuldet.
+   `_estop_hold` setzt nur `connected` zurück. Die Heartbeat-Flanken
+   laufen weiter. Die Wiederverbindungsfrist sendet sogar
+   `connected=True`, der letzte Disconnect löscht den Hold
+   (`gateway.py:1191–1196,1284–1287,12748–12755,20900–20911`).
+   Beide Flanken triggern den [Oneshot](https://linuxcnc.org/docs/2.9/html/man/man9/oneshot.9.html).
+   Ein einmaliges FALSE kann ihn neu starten. Die 0,5 s gelten ab
+   der letzten wirksamen Flanke. Eine Obergrenze ab Klick folgt
+   daraus nicht. Für die spätere VM-Probe auch kurze Erholung,
+   IPC-Fehler, letzten Disconnect, Wiederverbindung und einen schon
+   laufenden Reset abdecken. Latch, `motion.enable` und ausbleibenden
+   Wiederanlauf bis zur bewussten Rücksetzung unabhängig beobachten.
+3. **MT711-06 · Teil 1 zuerst, mit zwei unabhängigen Auslösern.**
+   Auch bei ausbleibendem Gateway-Heartbeat die Spur sichern, selbst
+   wenn der Task-Zähler weiterläuft. Sonst fehlt gerade für das
+   Gegenbeispiel aus MT711-04 jede Aufnahme. Vorlauf begrenzt halten,
+   Beginn und Ende mit monotonen Zeiten, Prozessidentitäten samt
+   Startticks, Lücken des Beobachters und Sendebeginn/-rückkehr des
+   Gateways zusammenführen. Das Sammeln darf weder die HAL-Abfragen
+   noch den Watchdog aufhalten. `hal_reader.py:382–398` erzeugt
+   Snapshots nur mit Client und verwirft ihn bei Sendefehler. Daher
+   die Beobachtung unabhängig von der Socket-Zustellung fortführen.
+   Für spätere Entscheidungen das Alter ab Erhebung prüfen.
+   `hal_bridge.py:488–492` stempelt erst beim Empfang, auch für einen
+   nach der Blockade nachgelesenen alten Stand.
+
+   `task_pulse.py:8–13` übersieht den offenen Abstand am Messende
+   und greift ohne Wechsel auf eine leere Liste zu. Beides vor der
+   Messreihe korrigieren. Eine lange Task-Runde ist ein Indiz.
+   Fehlende Meldungen entscheiden die Ursache vom 05.12. nicht
+   (`QUIET_TASK`, zehn Einzelwarnungen, Maximum ohne Zeitbezug).
+   Teil 2 und 3 getrennt nach dem Befund prüfen. Die Prozessisolation
+   aus `docs/decisions.md` vom 05.12. bleibt damit zurückgestellt und
+   als offener Punkt sichtbar.
+
+[Einzelprobe, Beobachtungen und Quellen](maschinentag.r711.codex-probes.md).
+Nur diese eine Testdatei mit Fake-Bindung an `2f741f10` ausgeführt.
+Kein Gate, keine LAN-Sim, keine Maschine und keine Prüfung von Teil B.
