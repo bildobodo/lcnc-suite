@@ -1212,10 +1212,10 @@ def _screen_lives(client: "ClientState") -> None:
 def _screen_left(client: "ClientState", code: int) -> None:
     """The peer's close. A page that LEFT while it lived gives the machine the
     whole term from here: a reload is back within it. One that broke off or
-    had been silent for the term gives nothing more — the close of one the
-    gateway ended can come 20 s late (the WebSocket library's bound)."""
+    had been silent for the term gives nothing more, nor one the gateway ended:
+    its close can come 20 s late, and as 1005 (the WebSocket library's)."""
     now = time.monotonic()
-    if code in _LEFT_CODES and _hb_life.fresh(client.sign_mono, now):
+    if client.ending is None and code in _LEFT_CODES and _hb_life.fresh(client.sign_mono, now):
         _hb_life.sign(now)
 
 
@@ -12812,7 +12812,8 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         if _unacked_trip is not None:
             return {"ok": False, "error": "Safety trip not acknowledged"}
         if _hb_life.held:   # the heartbeat has ended, the latch is not secured yet (about 1 s)
-            return {"ok": False, "error": "Safety latch not confirmed yet — try again"}
+            return {"ok": False, "error": "Safety latch unknown — HAL reader stale" if _reader_is_stale() else
+                    "Safety latch not confirmed yet — try again"}
         require_armed(armed)
         # Do NOT pre-check emc_enable_in here. Standard LinuxCNC safety
         # chains feed iocontrol.0.user-enable-out back into the AND that

@@ -9201,8 +9201,10 @@ HELD = {"ok": False, "error": "Safety latch not confirmed yet — try again"}
     (_lssec(fall=None, again=3530), None, HELD, "incomplete", "no falling edge"),
     (_lssec(again=4200), 110.0, HELD, "FAIL", "came back after at most"),
     (_lssec(again=4450), 110.0, {"ok": True}, "FAIL", "accepted"),
-    (_lssec(again=4450), 110.0, {"ok": False, "error": "Not armed — press Arm"}, "incomplete", "for the latch"),
-    (_lssec(again=4450), 110.0, None, "incomplete", "for the latch"),
+    (_lssec(again=4450), 110.0, {"ok": False, "error": "Not armed — press Arm"}, "incomplete", "for the hold"),
+    # the trip gate is older than the hold: its refusal says nothing about it
+    (_lssec(again=4450), 110.0, {"ok": False, "error": sc.TRIP_GATE_REASON}, "incomplete", "for the hold"),
+    (_lssec(again=4450), 110.0, None, "incomplete", "for the hold"),
     (_lssec(again=4450), 700.0, HELD, "incomplete", "not inside the oneshot's width"),
     (_lssec(again=4450), None, HELD, "incomplete", "not inside the oneshot's width"),
     (_lssec(), 110.0, HELD, "incomplete", "return not in the section"),

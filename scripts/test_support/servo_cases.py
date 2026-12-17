@@ -944,7 +944,7 @@ def eval_last_screen_back(case: str, sec: dict, back_ms, early_reset) -> dict:
     if not (_f(back_ms) and 0 < back_ms < 450):
         return _row(case, "incomplete", f"the screen was back {back_ms} ms after the end — not inside the oneshot's width",
                     **measured)
-    if not any(why in str((early_reset or {}).get("error")) for why in (LS_HELD_REASON, TRIP_GATE_REASON)):
-        return _row(case, "incomplete", f"no E-Stop Reset refused for the latch: {early_reset}", **measured)
+    if LS_HELD_REASON not in str((early_reset or {}).get("error")):
+        return _row(case, "incomplete", f"no E-Stop Reset refused for the hold: {early_reset}", **measured)
     return _row(case, "PASS", f"back after {back_ms:.0f} ms, latched all the same; the next heartbeat edge "
                 f"≥ {measured['gap_ns'][0] / 1e6:.0f} ms after the last, with fault-out TRUE", **measured)

@@ -175,9 +175,9 @@ LATCH_RESUME_WAIT_S = 10.0
 VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort", "sl", "sl-noclock",
             "right", "last-screen")
 #: the last screen (operator 2026-12-16): without a screen for this long in the
-#: reload case; watched on after the end (the oneshot's 0.5 s and the hold's
+#: reload case (the marks and the hello still fit into the 3 s); watched on after the end (the oneshot's 0.5 s and the hold's
 #: 1 s inside it); X moves at F1500 through every case, 12 s to its target
-LS_RELOAD_S, LS_POST_S, LS_END_WAIT_S = 2.0, 2.0, 6.0
+LS_RELOAD_S, LS_POST_S, LS_END_WAIT_S = 1.5, 2.0, 6.0
 #: P5: the rect-boss calibration over the 3-axis sim's workpiece — a solid
 #: 80 × 80 mm body (nc.SURFACE: the component's window is ± 40 mm of the
 #: CONTROL POINT, so a side is touched at 510 / 590 whatever the tip's
@@ -4971,7 +4971,7 @@ def _ls_event(ctx, tag: str, offset: int, timeout: float):
 
 def last_screen_cases():
     """The last screen (operator 2026-12-16; Codex R708), each case with ONE
-    screen. last-screen-kept: it closes its connection, a new one comes 2 s
+    screen. last-screen-kept: it closes its connection, a new one comes 1.5 s
     later — no trip. last-screen-closed and
     -back: it closes, the heartbeat ends 3 s later, and a new one comes as soon
     as the gateway's trace says the heartbeat ended, inside the oneshot's
@@ -5001,6 +5001,10 @@ def last_screen_cases():
             ctx.update(client=c, frames=c.frames)
             c.start(arm=False)
             return c
+
+        def leave(c):
+            ctx.pop("client", None)      # gone: the run's end has nothing to close in it
+            c.drop()
 
         def trace_end():
             return (ctx["run"] / "logs" / "trace.ndjson").stat().st_size
@@ -5033,7 +5037,7 @@ def last_screen_cases():
         case = "last-screen-kept"
         with _section(ctx, case) as box:
             time.sleep(0.3)
-            c.drop()
+            leave(c)
             w1 = ctx["servo"].phase(box["attempt"], 1)
             time.sleep(LS_RELOAD_S)
             w2 = ctx["servo"].phase(box["attempt"], 2)
@@ -5050,7 +5054,7 @@ def last_screen_cases():
             c.request("mdi", text=move)
             time.sleep(0.5)
             offset, t_gone = trace_end(), time.monotonic_ns()
-            c.drop()
+            leave(c)
             w1 = ctx["servo"].phase(box["attempt"], 1)
             ended = _ls_event(ctx, "hal.heartbeat_ended", offset, LS_END_WAIT_S)
             time.sleep(0.1)
@@ -5076,7 +5080,7 @@ def last_screen_cases():
         try:
             if helper.request("arm", armed=True).get("armed") is not True:
                 raise Refused("the helper did not arm")
-            c.drop()
+            leave(c)
             with _section(ctx, case) as box:
                 helper.request("mdi", text=move)
                 time.sleep(1.0)      # its heartbeats, every 0.5 s, are the newest signs now

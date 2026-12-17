@@ -12,6 +12,7 @@ import threading
 import time
 import unittest
 import unittest.mock
+from types import SimpleNamespace
 
 import fake_linuxcnc
 
@@ -67,6 +68,17 @@ class TestTheRule(unittest.TestCase):
                 self.assertFalse(life.tick(3.1, before, 3.1))
                 life.sign(9.0)
                 self.assertEqual((life.tick(9.0, latched, read_at), life.held), (back, not back))
+
+    def test_what_a_close_is_worth(self):
+        for what, ending, code, age, counts in (
+                ("a page that left", None, 1001, 0.5, True), ("it broke off", None, 1006, 0.5, False),
+                ("silent before", None, 1001, 3.5, False),
+                ("the gateway ended it: the library says 1005", "a send gave up", 1005, 0.5, False)):
+            now = time.monotonic()
+            life = self.life(now - age)
+            with self.subTest(what), unittest.mock.patch.object(gateway, "_hb_life", life):
+                gateway._screen_left(SimpleNamespace(ending=ending, sign_mono=now - age), code)
+                self.assertIs(life.last_sign >= now, counts)
 
     def test_secured_without_a_screen_the_next_one_beats_at_once(self):
         life = self.life()
@@ -528,7 +540,10 @@ class TestTheLatchIsSecured(_Screens):
             self.assertEqual(reset(), {"ok": True})
             ((_t, last),) = [(t, m) for t, m in self.hal.sent if t >= at[0] and "heartbeat" not in m]
             self.assertEqual(last, {"connected": False})
-            self.assertEqual(reset(), {"ok": False, "error": "Safety latch not confirmed yet — try again"})
+            for stale, why in ((False, "Safety latch not confirmed yet — try again"),
+                               (True, "Safety latch unknown — HAL reader stale")):
+                with unittest.mock.patch.object(gateway, "_reader_is_stale", lambda s=stale: s):
+                    self.assertEqual(reset(), {"ok": False, "error": why})
             self.assertEqual(len(at), 1)
 
     def test_the_last_screen_leaving_lifts_no_estop(self):
