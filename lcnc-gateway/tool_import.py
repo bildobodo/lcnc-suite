@@ -119,8 +119,6 @@ def decode_tool_blob(raw, unit):
             fixed = {k: repaired(tool[k]) for k in _TEXTS if k in tool}
             if any(tool[k] != v for k, v in fixed.items()):
                 tool.update(fixed, text_repaired=True)
-            if 'source_format' not in tool:     # Fusion's, trimmed only now (fusion_import)
-                tool['description'] = tool['description'].strip()
     return both
 
 

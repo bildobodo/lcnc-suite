@@ -85,8 +85,9 @@ class TestTheImport(unittest.TestCase):
                          ("Spannzange kurz ü", [{"name": "Alu weich, Nässe", "n": 18000}]))
 
     def test_the_blank_at_a_names_end(self):
-        """Fusion's names are trimmed, but only once they are undone: a damaged
-        "à" ends on a no-break space (Codex R708). A trim alone is no repair."""
+        """Fusion's names lose their blanks, never a no-break space: a damaged "à"
+        ends on one (Codex R708), and so does a "Š" whose last round stays — cut
+        there it read as a right "Å" (Fable). A trim alone is no repair."""
         names = ("Fresa 30° ad alta velocità", "Fräser", "6mm")
         for times in (0, 1, 3):
             for codec in ("latin-1", "cp1252"):
@@ -98,9 +99,13 @@ class TestTheImport(unittest.TestCase):
                     with self.subTest(times=times, codec=codec, mixed=source is mixed):
                         tools, skipped = self.decode(source)
                         self.assertEqual([t["description"] for t in tools + skipped],
-                                         [*names, "Ø6", "plain", names[0]])
+                                         [*names, "Ø6\xa0", "plain", names[0]])
                         self.assertEqual([t.get("text_repaired", False) for t in tools + skipped],
                                          [times > 0, times > 0, False, False, False, times > 0])
+                for n in ("Nóż Š", "Ø5 Š", "Š", "Frez z płytką"):
+                    with self.subTest(n, times=times, codec=codec):
+                        seen = self.decode(library(damaged(n, times, codec)))[0][0]["description"]
+                        self.assertIn(seen, (n, damaged(n, 1, codec)), "whole, right or damaged once")
         bit = {"version": 2, "id": "a", "name": "6mm ", "shape": "endmill.fcstd",
                "parameter": {"Diameter": "6 mm", "Length": "50 mm", "CuttingEdgeHeight": "30 mm", "ShankDiameter": "6 mm"}}
         self.assertEqual(self.decode(bit)[0][0]["description"], "6mm ", "FreeCAD's was never trimmed")

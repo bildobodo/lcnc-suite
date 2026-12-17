@@ -103,8 +103,7 @@ def parse_fusion_library(data: dict, machine_unit: str) -> tuple[list, list]:
         tool = {
             "T": int(tool_num),
             "D": float(geom.get("DC", 0)) * tool_scale,
-            # no-break spaces stay: a damaged "à" ends on one, the import trims
-            # them once the text is undone (tool_import.decode_tool_blob)
+            # no-break spaces stay: a damaged "à" ends on one (tool_import)
             "description": entry.get("description", "").strip(" \t\r\n"),
             "type": our_type,
             "flutes": geom.get("NOF"),
