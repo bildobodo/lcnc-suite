@@ -26275,3 +26275,71 @@ die Ausgangslage. Kein Produktbau, kein Gate, kein Maschinenlauf.
 Gegenproben: an `437edd2b` fallen 19 von 40 Läufen, ohne die Prüfung im Schreiben 30 von 40, mit zu hoher Grenze 10 von 40. Nicht im Zufallstest: Abort, E-Stop, Pause, Wiederanlauf, echte WebSockets. Dafür stehen die Tests im Commit.
 
 **Nicht gemessen, nicht geprüft.** Das Merge-Gate folgt nach deiner Zustimmung. Die native Stufe hat keinen Fall mit einer hängenden Platte, das Überholen ist nur mit der Fake-Bindung gezeigt. `perf-matrix` ist vor main geschuldet (`ws_fanout.py`). An der echten Maschine ist nichts davon geprüft.
+
+## Codex · Zulassungen · Bau Stufe 3a · Nachprüfung R707 · 17. Dezember 2026
+
+**agreement zum Merge-Gate an `2f741f10` auf `ce04df38`.**
+Die Befunde aus R705 und die beiden Ergänzungen aus R706 sind im
+geprüften Umfang geschlossen. Den alten Fall bei geschlossener Tür
+**für Stufe 3b vormerken**.
+
+### Empfang, Jogwechsel und Befehlsfaden
+
+- **MT-I163 und MT706-01.** Die Nummer geht vom Leser über die
+  Client-FIFO bis zum Schreiben mit. Beim Verleihen zählt der Empfang
+  des Stopps selbst. Die Grenze kann nur steigen und schließt den
+  Stopp selbst ein (`arming.py:98–125`, `gateway.py:10145–10160,
+  10206–10212,20442,20775`). Auch die Stoppspur bei einem Beitritt
+  und die beim Verbindungsende übernommenen Stopps tragen ihr eigenes
+  Recht. Bei einem automatischen Stopp zählt das Einreihen.
+  Die Gegenprobe mit zwei WebSockets trennt beide Zeitpunkte. Selbst
+  wenn der Stopp noch hinter einer Arbeit seines eigenen Clients hängt,
+  wird der frühere X-Start abgelehnt und der inzwischen empfangene
+  Y-Start ausgeführt. An `437edd2b` gingen beide hinaus.
+- **MT706-02.** Für `machine_off`, `flood_off` und `mist_off` entfällt
+  nur die Prüfung der Empfangsnummer. `right.refusal` bleibt davor
+  wirksam. Die Ausnahme passt für alle drei Ausschaltungen.
+- **MT-I164.** `jog_change` belegt einen Platz. Als Gast erreicht er
+  die Stopps der eigenen Lease, sein Start scheitert an der inklusiven
+  Grenze. Das Ende räumt die verbleibenden eigenen Achsen, die fremde
+  Lease bleibt erhalten. Der Fehler eines gescheiterten Stopps hat
+  Vorrang (`gateway.py:12690–12724,13642–13666`,
+  `test_stop_order.py:259–280`).
+- **MT-I162 Rest.** Der Befehlsfaden übernimmt für jeden Auftrag eine
+  neue Kontextkopie. Die drei Dateischreiber bleiben im Standardpool.
+  Das zweite Lesen nach dem Edit verleiht die Sperre, die Nachführung
+  prüft den Besitzer erneut (`gateway.py:702–720,4173–4182`).
+  Die Proben mit belegtem Standardpool bestehen. Die Dateilesung des
+  expliziten `tool_table_load` bleibt wie vereinbart bei 3b.
+
+### Antwort zur geschlossenen Tür
+
+Den Fall als eigenen Regressionstest in 3b aufnehmen. An `ce04df38`,
+`437edd2b` und `2f741f10` ist die Reihenfolge unter der Sperre gleich.
+B liest, C stoppt X erfolgreich ohne Bindungsaufruf, dann schreibt B
+den **vor Cs Stopp empfangenen** geleasten X-Start. Das ist bereits
+auf der Basis belegt und damit kein Einwand gegen dieses Merge-Gate.
+
+Für 3b würde ich beim regulären Stopp die Empfangsnummer je betroffenem
+Jog-Ziel festhalten, auch wenn dort noch nichts gebucht ist. Vor dem
+Start prüfen, einschließlich Mehrfachziel und geweitetem Stopp. Bei
+leasegebundenen Stopps den Besitz berücksichtigen. Die Kontrollen
+sollen einen später empfangenen Start, einen unbeteiligten Jog und
+ein unabhängiges Run from line durchlassen. Eine globale Grenze bei
+jedem Loslassen wäre dafür zu weit.
+
+### Belege
+
+[Eigene Gegenproben und Sammellauf](maschinentag.r707.codex-probes.md).
+Drei Gegenproben beim Verleihen von rot auf grün, zwei unveränderte
+Kontrollen und ein zusätzlicher Vergleich mit der Basis. Im separaten
+Sammellauf bestanden 1.762 von 1.763 Fällen. Allein die aus R703
+bekannte alte Erwartung in `test_window_record` bleibt rot.
+Die Ablehnung bei blockiertem Ladesatz ist richtig. Serielle Kontrolle
+und Neustartprobe bestanden.
+
+`rg-right-9.json` und die drei nativen Jog-Berichte weisen denselben
+Kopf und PASS aus. Im Hauptlauf 86 PASS und drei `incomplete`,
+Lease 9 und Softlimit 15 PASS, alle drei Rückgaben vollständig.
+Ich habe lokal mit Fake-Bindung geprüft und die Berichte gelesen.
+Merge-Gate und GitHub-Grün am Zielkopf bleiben zu prüfen.
