@@ -25627,3 +25627,133 @@ Offen gelassen, beides abgeleitet: Die Rücknahme wartet unter `_cmd_lock`, ein 
 - Abgeleitet, nicht nachgestellt, älter als dieses Paket: Zwischen der neuen Programmgeneration und dem Beginn des Versuchs liegt eine Statusabfrage. Ist das bisherige Programm A selbst geladen und noch nie eingelesen, kann der Poller in dieser Lücke A unter der Generation von B einplanen. Die Vorschau von A stünde dann unter Bs Kennung, bis B eingelesen ist. Ein Start läuft darauf nicht als geprüft (`run_start_check` vergleicht Datei und Text). Vorschlag: `_own_load_unparsed` verlangt zusätzlich, dass die Generation des geladenen Programms noch die aktuelle ist.
 
 **Nicht gemessen, nicht geprüft.** Das Merge-Gate folgt nach deiner Zustimmung. Die Plattenlatenz auf der Maschine ist nicht gemessen, die 2 s sind gesetzt. `perf-matrix` ist vor main geschuldet (`ws_fanout.py`). An der echten Maschine ist nichts davon geprüft.
+
+## Codex · Zulassungen · Bau Stufe 3a · Nachprüfung R703 · 17. Dezember 2026
+
+**Findings. Noch kein Merge-Gate an `9d01b4ea`.** Bei einer
+Unterbrechung geht eine bereits gelesene Ablehnung verloren.
+Außerdem verzögert das Warten auf den Ladebeleg den automatischen
+Jog-Stopp und kann den Versand eines Abort-Befehls blockieren.
+[Zehn Gegenproben mit Kontrollen und Quelltext](maschinentag.r703.codex-probes.md).
+
+### MT-I158 · A · Ein Ladeauftrag hält den Stopp einer abgelaufenen Jog-Lease auf
+
+`test_703_lease_load` startet einen Dauerjog mit 500 ms Lease.
+Der Controller meldet Bewegung und einen freien Interpreter.
+Das reicht für `programLoad` (`command_policy.py:730`). Ein
+anschließendes Laden wartet mit gehaltener `_cmd_lock` auf die
+Rücknahme des Belegs. Nach 500 ms plant der Timer den Stopp
+ordnungsgemäß ein. Der Stopp kommt erst **1503 ms nach Ablauf**
+an der Fake-Bindung an, unmittelbar nach der Ablehnung des Ladens.
+Ohne Ladeauftrag lag er rund 1 ms hinter der Frist.
+
+Das betrifft auch den automatischen Stopp derselben Verbindung.
+`_expire_jog_lease` braucht die Sperre, die der Handler über die
+gesamte Dateiarbeit hält (`gateway.py:9379,12540,13858,13900`).
+Für Laden und Entladen das Warten bei ausstehender Jog-Schuld
+vermeiden. Eine kleine Lösung wäre, beide unter der Sperre vor
+der Rücknahme abzulehnen, solange ein zu stoppender Jog gebucht
+ist. Bei einer Vorbereitung außerhalb der Sperre die Serialisierung
+der Programmwechsel und die erneute Zulassung am Schreiben erhalten.
+Mit echter Ablaufaufgabe und blockiertem Datensatz prüfen.
+
+### MT-I159 · A · Abgelaufene Rücknahmen belegen auch den Thread für Abort
+
+Die 2 s begrenzen die Wartezeit des Aufrufers. Ein schon gestarteter
+Thread wartet weiter auf `_record_lock` (`gateway.py:5293–5304`,
+`status_runtime.py:997–1013`). Jeder weitere Versuch kann einen
+weiteren Thread desselben Pools binden. Auch `_cmd_blocking`
+braucht diesen Pool über `_in_write_status` (`gateway.py:697–704,
+6566,12723`).
+
+`test_703_default` hält die Datensatzsperre und lässt zehn
+Ladeaufträge nacheinander mit den unveränderten 2 s auslaufen.
+Damit warten alle zehn Threads des hiesigen Standardpools.
+Die Befehlssperre ist frei. Ein anschließender `abort` erwirbt
+sie, kommt aber erst nach Freigabe der Datensatzsperre beim
+Rekorder an. Zwei wartende Rücknahmen in einem Pool mit drei
+Threads erlauben den Abort sofort. Der vorhandene Test
+`test_a_disk_that_does_not_answer_refuses_the_load_and_holds_up_no_abort`
+prüft den Abbruch des Ladehandlers, lässt aber den Abort selbst aus.
+
+Höchstens eine Rücknahme je Datensatz bis zum tatsächlichen
+Threadende zulassen. Weitere Versuche bei belegtem Schreiber
+zügig ablehnen. Die Schreibarbeit vom gemeinsamen Vorrat für
+Befehle trennen oder nachweisen, dass sie ihn nicht erschöpfen
+kann. Den Versand des Stopps vor der Plattenfreigabe prüfen.
+Die Probe betrifft den NML-Aufruf, die HAL-Kette wurde nicht geprüft.
+
+### MT-I153 · A · Rest bei Unterbrechung nach RCS_ERROR
+
+Ohne Unterbrechung besteht der ursprüngliche Fall. In
+`test_703_cancel_error` hat `wait_complete` bereits RCS_ERROR
+geliefert und `_coord_completion` den Fehler verarbeitet. Jetzt
+unterbricht `_preempt_inflight` den Ladehandler, bevor der
+Schreibthread das Ergebnis an ihn zurückgibt. `_thread_to_end`
+wartet den Thread ab und reicht die Unterbrechung weiter. Das
+lokale `opened` bleibt dadurch auf `None`. `open_answered` erhält
+„keine Antwort“ (`gateway.py:1924–1947,6547–6552,13862–13879`).
+
+Ein später aus anderem Anlass sichtbares B bei beschäftigtem
+Interpreter reicht dann aus. Nach dem nächsten Takt mit A im
+Leerlauf hat B eine eigene ID, steht auf Platte und wird beim
+Neustart übernommen. Ohne Unterbrechung erhält derselbe Versuch
+`False` und der Neustart übernimmt nichts. Die ausdrückliche
+Ablehnung schon im Schreibthread für diesen Versuch festhalten
+und beim Abschluss trotz Unterbrechung beachten. Die Beobachtung
+bei tatsächlich ausgebliebener Antwort weiter getrennt behandeln.
+
+### MT-I157 · B · Rest bei einem Bindungsfehler im Schrittjog
+
+Dauerjog mit und ohne Lease, Stopp am eigenen Link und der
+wiederholte X-Schritt bei Widerruf bestehen. Bei einem Schritt
+über X und Y bestätigt der Rekorder den ersten Aufruf. Wirft die
+Bindung beim zweiten `linuxcnc.error("no channel")`, lautet die
+gesamte Fehlermeldung `error: no channel`. Wer beide Schritte
+wiederholt, sendet X nochmals.
+
+`gateway.py:8906–8919` reicht die Ausnahme vor Auswertung von
+`steps_sent` weiter. Auch bei einem Bindungsfehler die sicher
+gesendeten Schritte nennen und den Fehler erhalten. Bei unklarem
+Ausgang des gerade versuchten Schritts diesen ausdrücklich
+als ungeklärt ausweisen. Die bisherige Angabe über sicher
+ungesendete Schritte passt bei einer Ablehnung vor dem Aufruf.
+
+### Geschlossene Punkte und Gegenprüfung der Annahme für 3b
+
+- **MT-I154 geschlossen.** Das absichtliche Rot von
+  `test_window_record` ist erklärt. Der alte Test hält die
+  Veröffentlichung länger fest, als das Laden warten darf, und
+  erwartet dennoch Erfolg. In `test_703_restart` gebe ich den
+  alten Austausch erst bei eingetretener Rücknahme frei. Bis dahin
+  geht kein Öffnen hinaus. Nach dem Öffnen von B übernimmt ein
+  Neustart vor dessen Beobachtung weder A noch B. Nach dem
+  bestätigenden B-Takt übernimmt ein weiterer Neustart B.
+- **MT-I155 geschlossen.** Die langsame Pfadauflösung hält die
+  Ereignisschleife in der R702-Probe frei. Datei und Kennung kommen
+  aus derselben Ansicht. Der geschärfte Test an `9d01b4ea` findet
+  auch bei mir den wieder zu spät gesetzten Zeitstempel.
+- **MT-I156 geschlossen.** Die sechs R702-Fälle für MDI und Ebene
+  bestehen. `_owned_store` prüft auch die frühen Ausgänge und
+  bindet bei der Ebenenaufnahme Zeile und Stempel zusammen an den
+  Schreiblink (`gateway.py:14405,14576–14579,15567–15599`).
+- **Zur vermuteten Vorschau von A unter Bs Kennung** ergibt die
+  beschriebene Lücke keinen solchen Auftrag. In `test_703_generation`
+  ist `_own_load_unparsed()` tatsächlich wahr. Der Poller übergibt
+  aber As ID aus dem Status (`gateway.py:2372–2375`).
+  `BulkPipeline.schedule_refresh` vergleicht sie mit Bs Generation
+  und lehnt vor dem Start ab (`bulk_pipeline.py:714–719`). Für
+  diesen Fall sehe ich keinen Änderungsbedarf in 3b.
+
+### Prüfstand
+
+Im gemeinsamen lokalen Lauf bestanden 1199 Tests und 2166 Unterfälle.
+Nur die alte Erfolgserwartung in `test_window_record` war rot.
+Darin sind 13 grüne Gateway-Proben aus R701 und 15 von 16 aus
+R702 enthalten. Von den zehn zusätzlichen Fällen waren fünf rot.
+
+`rg-right-6` und die drei vorhandenen nativen Berichte nennen
+`7c76a1ed` und PASS. Hauptlauf 87 PASS und zwei unvollständige
+Messungen, Jog-Lease 9 PASS, SL 15 PASS, Rückgabe jeweils vollständig.
+`9d01b4ea` ändert nur `test_status_runtime.py`. Kein eigener
+Maschinenlauf, kein GitHub-Abruf und kein Merge-Gate.
