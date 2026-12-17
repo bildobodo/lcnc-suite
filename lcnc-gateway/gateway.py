@@ -135,7 +135,7 @@ from gateway_util import (
     PROV_STAMPED,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, SPINDLE_OWNED, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, JOG_STOPS, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
+from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, SPINDLE_OWNED, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -7938,8 +7938,8 @@ def _jog_over(stat: Any, jf: int, arg: int) -> Optional[str]:
     enters AUTO with no jog active, and refuses a jog stop there); the jog's
     own joint homing (homing took the joint over, and a stop of it would
     cancel the homing: command.c EMCMOT_JOG_ABORT). The image can be no older
-    than the jog's start, which read the opposite through the same
-    connection. One that stays unchanged because task no longer writes any
+    than the jog's start, which read the opposite — through the same
+    connection, or through one made since. One that stays unchanged because task no longer writes any
     cannot be told from a current one: it decides as read."""
     if getattr(stat, "enabled", None) is False:
         return "machine off"
@@ -8012,11 +8012,11 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None, conn: Opti
         now = _active_jogs.get(axis)
         if owner is not None and _jog_row_owner(now) != owner:
             return JOG_STOP_NOT_OWNED
-        if _jog_row_link(now) is lk:
-            over = _jog_over(lk.stat, jf, arg)
-            return over
         automatic = owner is not None or conn is not None
-        return None if not automatic and _jog_found_again(lk, axis, jf, arg) else JOG_STOP_LINK_CHANGED
+        if _jog_row_link(now) is not lk and (automatic or not _jog_found_again(lk, axis, jf, arg)):
+            return JOG_STOP_LINK_CHANGED
+        over = _jog_over(lk.stat, jf, arg)
+        return over
     stop_tok = _stop_write.set(True)     # a jog stop, whoever asks (disarm, lease, the stop commands)
     lease_tok = _write_lease.set(None)   # a stop needs no live lease — also inside a leased start
     # the move-off record waits on this stop's own serial (SL, plan v4 §1.3)
@@ -12972,9 +12972,9 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         except BaseException:
             sl_raised()
             raise
-        # it ends every joint's and every axis' planner, whatever connection
-        # started it (command.c EMCMOT_ABORT): as after a jog's own stop,
-        # nothing is booked any more
+        # it ends every jog, whatever connection started it (taskintf.cc
+        # emcMotionAbort: each joint's jog, then command.c EMCMOT_ABORT the
+        # planners of the mode motion is in): nothing is booked any more
         _active_jogs.clear()
         _jog_stop_failed.clear()
         _settle_leases_ended_by(("abort",))   # written: the jogs stop with it (MT-I08)
@@ -13775,7 +13775,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": JOG_LEASE_STOP_FAILED, "stop_failed": failed}
         return {"ok": True}
 
-    if cmd == "jog_stop" or cmd == "jog_stop_multi":     # the dispatcher made both the second, its axes a set
+    if cmd == "jog_stop_multi":     # a jog_stop too: the dispatcher made both this one, its axes a set
         # Stopping motion is always allowed — gateway must NOT silently
         # drop a stop request, even from a disarmed client. The previous
         # `if not armed: return ok` short-circuit caused a real safety
@@ -15064,7 +15064,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         if _fault:
             _trace.emit("ws.payload_stop_widened", level="warn", cmd=cmd, reason=_fault, stop_all=_stop_all,
                         booked=sorted(_active_jogs))
-        if cmd in JOG_STOPS:
+        if cmd == "jog_stop" or cmd == "jog_stop_multi":
             # its targets, ONCE (Codex R711 MT711-01): the jogs they hold back
             # (every axis, not only the booked ones) before those it stops
             named = None if _stop_all else {

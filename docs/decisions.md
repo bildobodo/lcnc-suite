@@ -12974,4 +12974,4 @@ Full description: `docs/architecture/safety-and-permissions.md`, "The last scree
 
 **What stays open, said and not hidden.** A status image LinuxCNC no longer renews reads as a current one; a homing begun by another program while the status cannot be read can meet a stop of an old step; a written stop is no proof that the axis stands. A move-off over which another program begins a homing ends with an Abort.
 
-**What changes for the operator.** In ordinary work nothing. Home pressed while another screen still jogs ends that jog first. If the connection to LinuxCNC was lost in the middle of a jog and its stop cannot be placed any more, Home says "Jog stop not sent — press Abort, then Home".
+**What changes for the operator.** In ordinary work nothing. Home pressed while another screen still jogs ends that jog first; a stick still held there may ask again, and is refused once the homing shows. If the connection to LinuxCNC was lost in the middle of a jog and its stop cannot be placed any more, Home says "Jog stop not sent — press Abort, then Home".

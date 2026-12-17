@@ -187,7 +187,8 @@ class TestAJogThatIsOver(_Stops):
     def test_the_stop_of_a_former_connections_jog(self):
         """The operator's own stop acts through the connection there is — where
         the new one still gives that axis the booked number, in the mode that
-        number belongs to. Else it is said and the jog stays booked."""
+        number belongs to. Else it is said and the jog stays booked. None:
+        nothing left to stop."""
         FREE, TELEOP = linuxcnc.TRAJ_MODE_FREE, linuxcnc.TRAJ_MODE_TELEOP
         mapping = {"axes": [{"letter": x, "joint": j} for x, j in (("X", 0), ("Y", 1), ("Z", None))], "reason": None}
         cases = {
@@ -201,6 +202,10 @@ class TestAJogThatIsOver(_Stops):
             "no such axis": (7, (1, 7), dict(motion_mode=FREE), False),
             "its machine off proves nothing here": (1, (0, 1), dict(motion_mode=FREE, enabled=False), False),
             "its mode without a value": (1, (0, 1), dict(motion_mode=None), False),
+            # found again, it is judged as any other (Fable on fc731899)
+            "its joint homes": (1, (1, 1), dict(motion_mode=FREE, joint=({}, {"homing": 1})), None),
+            "another joint homes": (1, (1, 1), dict(motion_mode=FREE, joint=({"homing": 1}, {"homing": 0})), True),
+            "the machine off": (1, (0, 1), dict(motion_mode=TELEOP, enabled=False), None),
             "not read": (1, (0, 1), None, False),
         }
         for name, (axis, jog, now, goes_out) in cases.items():
@@ -217,7 +222,8 @@ class TestAJogThatIsOver(_Stops):
                 with mock.patch.object(current().stat, "poll", side_effect=None if now else linuxcnc.error("no status")):
                     r = _run(gateway.handle_command({"cmd": "jog_stop", "axis": axis}, True, self.writer.conn_key))
                 self.assertEqual((r["ok"], self.stops(), axis in gateway._active_jogs),
-                                 (True, [(linuxcnc.JOG_STOP, *jog)], False) if goes_out else (False, [], True), r)
+                                 (True, [(linuxcnc.JOG_STOP, *jog)], False) if goes_out else
+                                 (True, [], False) if goes_out is None else (False, [], True), r)
 
 
 class TestABookingEndsBeforeHoming(_Stops):

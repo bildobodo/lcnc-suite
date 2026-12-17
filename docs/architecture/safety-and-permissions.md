@@ -712,8 +712,10 @@ joint jog before homing in E.
   and Home All first stop every jog still booked — its booking goes with that
   — and then write the homing; a stop that cannot go out holds the homing back
   ("Jog stop not sent — press Abort, then Home"). An Abort that was written
-  ends every booking: it ends every joint's and every axis' planner. What is
-  left: a homing begun by ANOTHER program over a joint whose step is still
+  ends every booking: task stops each joint's jog and motion the planners of
+  the mode it is in. The lease of a stick another screen still holds lives on,
+  as after any stop: its next speed asks the jog's gate, which is closed once
+  the homing shows. What is left: a homing begun by ANOTHER program over a joint whose step is still
   booked here is seen by the joint's homing flag; with the controller unread
   at that moment the stop goes out and may cancel it.
 - *Every mode write onto an idle interpreter* (closes D's boundary):
