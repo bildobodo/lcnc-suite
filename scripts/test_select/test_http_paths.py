@@ -162,6 +162,7 @@ def test_a_request_of_a_closing_page_may_reach_the_mock_without_its_id_once(tmp_
         "its own path": late().contact("/static/other.woff", None),
         "its own query": late().contact(font, None, qkeys=["v"]),
         "its route ran: the id went with it": late("catch-all").contact(font, None),
+        "a request to another host": Rec().closing(7).req("1", font, host="localhost:4173", t=20).contact(font, None),
         "a request before the mark": Rec().req("1", font).act("1", "catch-all").end("1").closing(7).contact(font, None),
     }.items():
         assert any("reached the mock without an id" in f for f in rec.judge(tmp_path)["findings"]), why

@@ -386,7 +386,7 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
             findings.append(f"{name.get(key, '?')}: request {rid} {r.get('method')} {r.get('path')} — no named path "
                             f"(actions {terminal or a}, end {e.get('transport') if e else 'none'})")
         classes[rid] = c
-        if c == "closing" and not a and not contacts:
+        if c == "closing" and not a and not contacts and r.get("host") == mock_host:
             unrouted[key].append(rid)
 
     # R390 VM389-01: an id-less contact of a test attempt is red unless a
