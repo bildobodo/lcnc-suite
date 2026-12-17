@@ -161,6 +161,7 @@ import arming as _arming
 import jog_lease as _jog_lease_mod
 import soft_limit as _sl
 from jog_lease import LeaseTable as _LeaseTable, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK
+from command_lock import CommandLock
 import status_runtime as _status_runtime_mod
 from status_runtime import StatusPayload
 import bulk_pipeline as _bulk_mod
@@ -1893,14 +1894,15 @@ _status_event: Optional[asyncio.Event] = None
 # corrupted NML state and segfaulted the process before this lock existed.
 # Must be held for every CMD.* call — direct, via _cmd_blocking, or via
 # asyncio.to_thread. Non-reentrant: helpers (_cmd_blocking, set_mode) assume
-# the caller already holds the lock.
-_cmd_lock: Optional[asyncio.Lock] = None
+# the caller already holds the lock. A pure stop takes it by `.stop()`: it may
+# come in while the holder only works on a file (command_lock.py, `.lent()`).
+_cmd_lock: Optional[CommandLock] = None
 
 
-def _get_cmd_lock() -> asyncio.Lock:
+def _get_cmd_lock() -> CommandLock:
     global _cmd_lock
     if _cmd_lock is None:
-        _cmd_lock = asyncio.Lock()
+        _cmd_lock = CommandLock()
     return _cmd_lock
 
 
@@ -4134,31 +4136,34 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
 
     A follow-up of the replaced file (admission package stage 3a): it goes
     out whoever disarmed meanwhile — the file and the controller would part
-    otherwise —, once, and only for the bytes this write put there: the last
-    admission reads the file again between two questions to the owner
-    (Codex R697 MT697-03). LinuxCNC opens the file itself after that; a
-    change in between it alone sees."""
+    otherwise —, once, and only for the bytes this write put there: the file
+    is read again before it, between two questions to the owner — the second
+    one the write's last (Codex R697 MT697-03). LinuxCNC opens the file itself
+    after that; a change in between it alone sees. The command lock is LENT
+    for that read: a disk that hangs holds up every other command, no stop
+    (R704 MT-I162)."""
     global _tool_write_seq, _tool_write_job
     outcome: Optional[str] = None
     began: List[bool] = []
 
-    def admit() -> Optional[str]:
-        why = owner.refusal()
-        if why:
-            return why
+    def file_changed() -> Optional[str]:
         try:
             now, same, _mtime = _read_table_bytes(owner.table or "")
         except OSError as e:
             return f"Tool table not read — {e.strerror or type(e).__name__}"
-        if not same or now != data:
-            return TOOL_RELOAD_FILE_CHANGED
-        return owner.refusal()
+        return None if same and now == data else TOOL_RELOAD_FILE_CHANGED
     try:
         if owner.link is None:
             raise NotConnected()
         with _follow_up("tool_table_reload", owner.link, ("load_tool_table",)):
+            why = owner.refusal()
+            if why is None:
+                async with _get_cmd_lock().lent():
+                    why = await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(file_changed)))
+            if why:
+                raise _WriteRefused(why)
             await _cmd_blocking(owner.link, op(linuxcnc.command.load_tool_table), wait=None,
-                                admit=admit, began=lambda: began.append(True))
+                                admit=owner.refusal, began=lambda: began.append(True))
     except Exception as e:  # noqa: BLE001 — named: the table is written, its reload alone did not happen
         outcome = "reload failed" if began else "reload not sent"
         _trace.emit("tools.reload_failed" if began else "tools.reload_not_sent", level="warn",
@@ -6285,6 +6290,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                         admit: Optional[Callable[[], Optional[str]]] = None,
                         written: Optional[Callable[[], None]] = None,
                         began: Optional[Callable[[], Any]] = None,
+                        raised: Optional[Callable[[BaseException], None]] = None,
                         answered: Optional[Callable[[int], None]] = None,
                         probe_effect: Union[_ByText, Optional[FrozenSet[int]]] = _BY_TEXT,
                         probe_job: Optional[str] = None,
@@ -6331,6 +6337,11 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     which a cancel during the write therefore never loses (Codex R219 BG-34:
     the shielded write completes, the cancel propagates after it); a refused
     or failed write books nothing.
+
+    `raised`: called in the write's thread when the call itself raised —
+    whether LinuxCNC took the command is not known. What such a write still
+    owes is booked there, like `written`'s: a cancel takes the exception with
+    the handler that would have read it (Codex R704 MT-I160).
 
     `answered`: called in the write's thread with LinuxCNC's own answer to the
     command (RCS_DONE / RCS_ERROR), the moment it is read. A cancel between
@@ -6529,7 +6540,9 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             _note_write()   # the quiet send's hold (Q-F16-1 v3.1 A)
             try:
                 getattr(conn.cmd, command.name)(*args)
-            except BaseException:
+            except BaseException as e:
+                if raised is not None:
+                    raised(e)
                 _coord_write_failed(conn)  # booked at the begin: its effect stays unknown
                 if obs is not None:
                     _actions.failed(obs)   # its effect is unknown — never "not written"
@@ -8469,7 +8482,7 @@ async def _sl_fence_stop(rec: _sl.MoveOff) -> None:
     """The ONE fence stop (plan v4 §2.3): the step's DONE seen, the joint
     still unmoved — a stop, always safe, whose own exact DONE decides
     "not run" or "stopped". A failure leaves the record's stop debt."""
-    async with _get_cmd_lock():
+    async with _get_cmd_lock().stop():
         if _move_off is not rec or rec.finished or rec.axis not in _active_jogs:
             return
         try:
@@ -8728,25 +8741,23 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         box["rec"] = rec
         _move_off = rec
 
+    def book() -> None:
+        # whatever the record says of it, "unclear" too: every stop reaches it
+        _active_jogs[axis] = (1, joint, lease_key if held else None, next(_jog_gen), lk)
+        _jog_stop_failed.pop(axis, None)
+
     def written() -> None:
-        rec = box.get("rec")
-        if rec is None:
-            return
-        rec.written(getattr(lk.cmd, "serial", None), time.monotonic())
-        if rec.phase == "running":
-            _active_jogs[axis] = (1, joint, lease_key if held else None, next(_jog_gen), lk)
-            _jog_stop_failed.pop(axis, None)
+        box["rec"].written(getattr(lk.cmd, "serial", None), time.monotonic())
+        book()
+
+    def raised(_e: BaseException) -> None:
+        box["rec"].write_raised()
+        book()
     try:
         rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, 1, joint, sign * speed, distance),
-                                 wait=None, admit=jog_admit, began=began, written=written)
+                                 wait=None, admit=jog_admit, began=began, written=written, raised=raised)
     except _NOT_WRITTEN as refused:
-        if "rec" in box:                 # refused after the reservation: never "not written"
-            box["rec"].write_raised()
         return {"ok": False, "error": str(refused)}
-    except BaseException:
-        if "rec" in box:
-            box["rec"].write_raised()
-        raise
     _trace_jog("move_off", axis, 1, joint, vel=sign * speed, dist=distance, rc=rc, target=target, p0=p,
                kind="held" if held else "step", serial=getattr(box.get("rec"), "jog_serial", None))
     return {"ok": True}
@@ -8893,7 +8904,7 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
     letters = _axes_from_mask(int(safe_get("axis_mask", 0) or 0))
     steps_sent: List[int] = []
     unleased: Dict[int, Tuple[Any, ...]] = {}      # the continuous jogs begun here that no lease ends
-    begun: Optional[Tuple[int, Callable[..., None]]] = None     # (axis, its booking): a write that began, not through yet
+    unclear: Optional[int] = None                  # the axis whose write raised: whether it jogs is not known
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
         if targets is None:
@@ -8903,10 +8914,10 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             lk = link()   # the write's Link — booked with it (MT-I09)
 
             def book(axis=axis, jf=jf, arg=arg, lk=lk, dist=dist, sent=True):
-                nonlocal begun
-                begun = None
-                if dist is not None and not sent and axis in _active_jogs:
-                    return      # the jog that does run there stays its owner's: its lease ends it
+                there = _active_jogs.get(axis)
+                if (dist is not None and not sent and there is not None
+                        and there[:2] == (jf, arg) and _jog_row_link(there) is lk):
+                    return      # the same joint or axis on the same Link: that jog's stop ends this step too
                 _active_jogs[axis] = (jf, arg, lease_key if dist is None else None, next(_jog_gen), lk)
                 _jog_stop_failed.pop(axis, None)   # a new generation: its own stop is owed
                 if jf:
@@ -8916,23 +8927,20 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
                 elif dist is not None and sent:
                     steps_sent.append(axis)
 
-            def begins(axis=axis, book=book):
-                nonlocal begun
-                begun = (axis, book)
+            def raised(e: BaseException, axis=axis, book=book):
+                # booked as if it ran, so that every stop reaches it (R703
+                # MT-I157) — HERE, in the write's thread: the command may have
+                # ended meanwhile, and nobody reads its exception (R704 MT-I160)
+                nonlocal unclear
+                unclear = axis
+                book(sent=False)
+                _trace.emit_exc("jog.write_failed", e, cmd=cmd, axis=axis)
             jog = (op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel) if dist is None
                    else op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, jf, arg, vel, dist))
-            rc = await _cmd_blocking(lk, jog, wait=None, admit=jog_admit, began=begins, written=book)
+            rc = await _cmd_blocking(lk, jog, wait=None, admit=jog_admit, written=book, raised=raised)
             _trace_jog(cmd, axis, jf, arg, vel=vel, dist=dist, rc=rc,
                        lease=lease_key[1] if lease_key is not None and dist is None else None)
     except Exception as cut:
-        unclear: Optional[int] = None
-        if begun is not None:
-            # the write itself raised: whether this axis jogs is not known.
-            # Booked as if it did, so that every stop reaches it (R703 MT-I157);
-            # a step leaves a jog already booked there as it is
-            unclear, book_begun = begun
-            book_begun(sent=False)
-            _trace.emit_exc("jog.write_failed", cut, cmd=cmd, axis=unclear)
         # what a continuous start had begun stops at once: under a lease with
         # the lease (_end_refused_start, for every refusal), without one here
         failed = await _stop_cut_start(cmd, unleased, cut) if unleased else []
@@ -9426,7 +9434,7 @@ async def _expire_jog_lease(lease: "_jog_lease_mod.Lease") -> None:
     if _shutting_down:
         _jog_leases.forget(key)
         return
-    async with _get_cmd_lock():
+    async with _get_cmd_lock().stop():
         if _jog_leases.get(key) is not lease:
             # settled while this expiry waited for the lock (its own end
             # ran its stop, or reported its failure): nothing is owed
@@ -10287,7 +10295,7 @@ async def _settle_disarm(client_id: Optional[int], client: "ClientState", why: s
     with a lease, by the lease's own expiry."""
     failed: List[int] = []
     try:
-        async with _get_cmd_lock():   # its FIRST await — its place in line (R700)
+        async with _get_cmd_lock().stop():   # its FIRST await — its place in line (R700)
             failed = await _jog_stop_for_client(lk)
             _settle_leases_ended_by((why,), client.conn_key, only_unowned=True)
     except Exception as e:  # noqa: BLE001 - the debt ends with its word, never silently
@@ -12331,9 +12339,9 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
                                     began=lambda: _cal.call_began(run),
                                     written=lambda: _cal.call_sent(run, getattr(conn.cmd, "serial", None)),
                                     probe_effect=effect, probe_job="calibration")
-            except asyncio.CancelledError:
-                raise        # the write ran to its end (_thread_to_end): its hooks booked it
             except BaseException:
+                # the write ran to its end, a cancel too (_thread_to_end) —
+                # which takes the write's own exception with it (R704 MT-I160)
                 if run.opened_t and run.state != "sent":
                     _cal.call_failed(run)       # its effect is unknown: nothing is offered
                 raise
@@ -12609,7 +12617,16 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
     R703 MT-I158: a jog lease's stop came 1.5 s late behind a load). The second
     asks everything again — what another command did meanwhile refuses it.
     `program_changing` holds from the first to the end: no other load, unload
-    or program write comes between."""
+    or program write comes between.
+
+    A jog_change that stops AND starts is two turns, its stops first: they may
+    come in where only a stop may (CommandLock.lent), the start never — it
+    asks everything again at its own writes."""
+    if msg.get("cmd") == "jog_change" and not _only_stops(msg) and msg.get("stop"):
+        reply = await _handle_locked({**msg, "axes": []}, armed, conn_key)
+        if not (isinstance(reply, dict) and reply.get("ok")):
+            return reply
+        msg = {**msg, "stop": []}
     reply = await _handle_locked(msg, armed, conn_key)
     if reply is not _WITHDRAW_PROOF:
         return reply
@@ -12627,6 +12644,15 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
         _status_runtime.end_program_change()
 
 
+def _only_stops(msg: Dict[str, Any]) -> bool:
+    """A command that stops and starts nothing: the stop class — a jog_change
+    only without a start half, or with a fault (it becomes its lease's end)."""
+    cmd = msg.get("cmd")
+    if cmd not in _WS_STOP_CMDS:
+        return False
+    return cmd != "jog_change" or not msg.get("axes") or widen_stop(cmd, msg, get_machine_limits())[1] is not None
+
+
 async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[str]):
     # Acquire the CMD lock before dispatching. Every path that touches CMD.*
     # must hold this lock; see _cmd_lock docstring. `armed` is the client's
@@ -12635,8 +12661,9 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
     # (button gates BG-23, Codex R211).
     jobs: List[_ToolWriteJob] = []
     token = _tool_jobs_of_command.set(jobs)
+    lock = _get_cmd_lock()
     try:
-        async with _get_cmd_lock():
+        async with lock.stop() if _only_stops(msg) else lock:
             # the command runs on the Link published NOW (package 2b): every
             # write of it, and the tasks it starts, on that one
             with _pinned_link():

@@ -397,7 +397,7 @@ class TestTheReportedFailure(_Lease):
         tasks = []
 
         async def scenario():
-            gateway._cmd_lock = asyncio.Lock()
+            gateway._cmd_lock = gateway.CommandLock()
             await gateway._cmd_lock.acquire()
             msg = self.receive({"cmd": "jog_lease_end", "lease": 1})
             end = asyncio.create_task(gateway.handle_command(msg, True, self.ck))

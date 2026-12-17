@@ -382,6 +382,36 @@ class TestTheCall(_Base):
         c = gateway._cal.candidate
         self.assertEqual((c.state, c.why), ("stale", "the start was not confirmed"))
 
+    def test_a_call_that_raises_under_a_cancelled_start_offers_nothing_either(self):
+        """The class of Codex' R704 MT-I160: nobody reads that exception."""
+        for raises in (True, False):
+            with self.subTest(raises=raises):
+                began, cut = threading.Event(), threading.Event()
+
+                def call(text, raises=raises, began=began, cut=cut):
+                    if text.startswith("O<"):
+                        began.set()
+                        assert cut.wait(3)
+                        if raises:
+                            raise linuxcnc.error("write failed")
+
+                async def go(began=began, cut=cut):
+                    job = asyncio.create_task(gateway.handle_command(
+                        {"cmd": "probe_run", "routine": ROUTINE, "vars": CAL}, True, self.key))
+                    self.assertTrue(await asyncio.to_thread(began.wait, 3))
+                    job.cancel()
+                    await asyncio.sleep(0.02)
+                    cut.set()
+                    await asyncio.wait({job})
+                    return job.cancelled()
+                self.cmd.on_mdi = call
+                self.assertTrue(self.run_async(go()))
+                c, run = gateway._cal.candidate, gateway._cal.run
+                if raises:
+                    self.assertEqual((run, c.state, c.why), (None, "stale", "the start was not confirmed"))
+                else:
+                    self.assertEqual(run.state, "sent", "it went out: the status decides")
+
     def test_the_calibration_s_own_set_only(self):
         r = self.start({**CAL, "3032": 0.05})
         self.assertEqual(r["error"], "The calibration offset is set by Apply or Reset")

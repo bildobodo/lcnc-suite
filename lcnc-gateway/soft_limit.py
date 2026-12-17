@@ -430,7 +430,8 @@ class MoveOff:
     def stop_raised(self, st: Stop) -> None:
         if self.finished or self.stop is not st:
             return
-        if st.kind == "abort":
+        # an unclear record stays one: only an Abort ends it (observe, 3.)
+        if st.kind == "abort" or self.phase == "unclear":
             self.phase = "unclear"
         else:
             self.phase = "stop_failed"

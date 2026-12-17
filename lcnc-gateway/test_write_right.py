@@ -839,6 +839,30 @@ class TestASequenceCutShort(_Right):
         self.expire(1)
         self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
 
+    def test_a_raised_step_to_another_target_is_the_one_a_stop_names(self):
+        """Codex R704 MT-I161: an older row there named the joint, the former
+        axis or the former connection — and the stop went to it."""
+        self.enterContext(mock.patch.object(gateway, "step_span_refusal", lambda *_a: None))
+        step = {"cmd": "jog_incr", "axis": 1, "vel": 5.0, "distance": 1.0}
+        for older in ("the joint", "another axis", "another connection"):
+            with self.subTest(older=older):
+                lk = gateway.link()
+                gateway._active_jogs[1] = {"the joint": (1, 1, None, 1, lk), "another axis": (0, 2, None, 1, lk),
+                                           "another connection": (0, 1, None, 1, object())}[older]
+                self.cmd.calls.clear()
+                current().stat.axis_mask = 7
+
+                def jog(*a):
+                    self.cmd.calls.append(("jog", a, {}))
+                    if a[0] == JI:
+                        raise linuxcnc.error("no channel")
+                with mock.patch.object(self.cmd, "jog", jog, create=True):
+                    self.assertEqual(self.act(step), {"ok": False, "error": "Y step unclear — no channel"})
+                    self.assertEqual((gateway._active_jogs[1][:2], gateway._active_jogs[1][4]), ((0, 1), lk))
+                    self.assertTrue(self.act({"cmd": "jog_stop", "axis": 1})["ok"])
+                self.assertEqual(self.writes(), [(JI, 0, 1, 5.0, 1.0), (JS, 0, 1)])
+                self.assertEqual(gateway._active_jogs, {})
+
     def test_a_jog_of_two_axes_starts_no_second_and_stops_the_first(self):
         r = self.act({"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]},
                      at=lambda n, a: n == "jog" and a[0] == JC and a[2] == 1, in_the_thread=True)
@@ -1438,6 +1462,141 @@ class TestTheToolTablesLoad(_Tools):
         self.assertEqual((r["reload"], self.io.loads), ("reload not sent", 0), r)
 
 
+class TestATableThatHangs(_Tools):
+    """Codex R704 MT-I162: the file is read again before LinuxCNC loads it.
+    While that disk does not answer, the stops go out; nothing else does."""
+
+    def setUp(self):
+        super().setUp()
+        self.writer.armed_link = gateway.link()
+        self.cmd = _RecordingCmd()
+        self.io.jog, self.io.abort, self.io.mode = self.cmd.jog, self.cmd.abort, self.cmd.mode
+        self.io.wait_complete = lambda *_a: linuxcnc.RCS_DONE
+        self.enterContext(mock.patch.object(gateway, "_jog_leases", gateway._LeaseTable()))
+        self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
+        self.enterContext(mock.patch.object(gateway, "_shutting_down", False))
+        self.enterContext(mock.patch.dict(gateway._active_jogs, clear=True))
+
+    def jogs(self):
+        return [a for n, a, _k in self.cmd.calls if n == "jog"]
+
+    def command(self, msg):
+        gateway._receive_jog_lease(self.writer.conn_key, msg)
+        return asyncio.create_task(gateway.handle_command(msg, True, self.writer.conn_key))
+
+    def hanging(self, before, during):
+        """`before()`, then an edit whose second read of the file hangs while
+        `during(edit)` runs; returns the edit's reply."""
+        reached, release, read = threading.Event(), threading.Event(), gateway._read_table_bytes
+
+        def hangs(path):
+            if getattr(gateway._write_right.get(), "name", "") == "tool_table_reload":
+                reached.set()
+                assert release.wait(5)
+            return read(path)
+
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(self.writer))
+            await before()
+            edit = self.command({"cmd": "add_tool", "tool_number": 8})
+            try:
+                self.assertTrue(await asyncio.to_thread(reached.wait, 3), edit)
+                self.assertTrue(gateway._get_cmd_lock().locked())
+                await during(edit)
+                self.assertEqual(self.io.loads, 0)
+            finally:
+                release.set()
+            reply, = await asyncio.gather(edit, return_exceptions=True)
+            await _settled()
+            return reply
+        gateway._cmd_lock = None
+        with mock.patch.object(gateway, "_read_table_bytes", hangs), \
+                mock.patch.object(gateway, "TOOL_RELOAD_WAIT_S", .1):
+            return asyncio.run(go())
+
+    async def jogging(self):
+        r = await self.command({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1})
+        self.assertTrue(r["ok"], r)
+
+    async def out(self, *jogs):
+        for _ in range(200):
+            if self.jogs()[1:] == list(jogs):
+                return
+            await asyncio.sleep(0.01)
+        self.assertEqual(self.jogs()[1:], list(jogs))
+
+    def test_the_jogs_stop_whoever_owes_it(self):
+        async def expiry(_edit):
+            await asyncio.sleep(max(0, gateway._jog_leases.get((self.writer.conn_key, 1)).deadline - time.monotonic()))
+
+        async def disarmed(_edit):
+            gateway._revoke(self.writer, "disarm")
+
+        async def let_go(_edit):
+            self.command({"cmd": "jog_stop", "axis": 0})
+
+        async def gesture_end(_edit):
+            self.command({"cmd": "jog_lease_end", "lease": 1})
+        for how in (expiry, disarmed, let_go, gesture_end):
+            with self.subTest(how=how.__name__):
+                self.cmd.calls.clear()
+                self.io.loads, gateway._jog_leases = 0, gateway._LeaseTable()
+                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.table.write_text(TABLE)
+                self.io.show()
+
+                async def during(edit, how=how):
+                    await how(edit)
+                    await self.out((JS, 0, 0))
+                self.assertTrue(self.hanging(self.jogging, during)["ok"])
+                self.assertEqual((self.io.loads, gateway._active_jogs), (1, {}))
+
+    def test_a_change_of_direction_stops_at_once_and_starts_after_it(self):
+        async def during(_edit):
+            self.change = self.command({"cmd": "jog_change", "stop": [0], "axes": [{"axis": 1, "vel": 5.0}], "lease": 1})
+            await self.out((JS, 0, 0))
+            await asyncio.sleep(0.05)
+            self.assertFalse(self.change.done())
+            self.assertEqual(self.jogs()[1:], [(JS, 0, 0)], "the start waits for the edit")
+        current().stat.axis_mask = 7
+        self.assertTrue(self.hanging(self.jogging, during)["ok"])
+        self.assertEqual((self.change.result(), self.jogs()[1:]), ({"ok": True}, [(JS, 0, 0), (JC, 0, 1, 5.0)]))
+        self.assertEqual(self.io.loads, 1)
+
+    def test_an_abort_that_takes_the_edit_away(self):
+        """The edit's handler is cancelled, its section goes on: the abort
+        first, then the one reload — and the ledger holds nothing after it."""
+        async def nothing():
+            pass
+
+        async def during(edit):
+            self.writer.cmd_inflight, self.writer.cmd_inflight_msg = "add_tool", {"cmd": "add_tool"}
+            self.writer.cmd_inflight_task = edit
+            self.assertEqual(gateway._preempt_inflight("abort", 7), 1)
+            r = await asyncio.wait_for(gateway.handle_command({"cmd": "abort"}, False, None), 2)
+            self.assertEqual((r, self.cmd.names(), edit.done()), ({"ok": True}, ["abort"], False))
+        self.enterContext(mock.patch.object(gateway, "_actions", gateway.ActionLedger()))
+        r = self.hanging(nothing, during)
+        self.assertEqual((r["ok"], self.io.loads, self.cmd.names()), (True, 1, ["abort"]), r)
+        self.assertIn("T8 ", self.table.read_text())
+        self.assertEqual([o.what for a in gateway._actions._actions.values() for o in a.observers],
+                         ["load_tool_table"], "its own observer, begun after the abort")
+
+    def test_changed_while_it_hung_it_is_not_loaded(self):
+        async def nothing():
+            pass
+
+        async def during(_edit):
+            self.table.write_text(TABLE.replace("Z50", "Z77"))
+        self.assertEqual((self.hanging(nothing, during)["reload"], self.io.loads), ("reload not sent", 0))
+
+        async def relinked(_edit):
+            link_fixture.publish(current().stat, _RecordingCmd(), gateway.link().err)
+        self.table.write_text(TABLE)
+        self.io.show()
+        self.assertEqual((self.hanging(nothing, relinked)["reload"], self.io.loads), ("reload not sent", 0))
+
+
 class TestHalOutputs(_Right):
     """Plan v5 §8: HAL messages ask the same right as NML."""
 
@@ -1796,6 +1955,51 @@ class TestTheMoveOffsStop(_SL):
         self.assertIn(0, gateway._active_jogs)
 
 
+class TestAMoveOffThatMayRun(_SL):
+    """R704 MT-I160's class: a move-off whose write raised, or returned no
+    new serial, may move the joint — every stop must find it."""
+
+    def setUp(self):
+        super().setUp()
+        self.at(-.5, 0., -1.)
+        self.warm()
+
+    def raising(self, *which):
+        real = self.cmd.jog
+
+        def jog(*a):
+            real(*a)
+            if a[0] in which:
+                raise linuxcnc.error("no channel")
+        return mock.patch.object(self.cmd, "jog", jog, create=True)
+
+    def test_a_held_ones_refused_start_stops_it(self):
+        with self.raising(JI):
+            self.assertFalse(self.jog(1, axis=0, vel=5.0)["ok"])
+        self.assertEqual(([w[:3] for w in self.jog_writes()], gateway._active_jogs), ([(JI, 1, 0), (JS, 1, 0)], {}))
+        self.assertEqual(gateway._move_off.phase, "unclear", "a stop is no proof of it: an Abort ends it")
+
+    def test_a_steps_own_stop_reaches_it(self):
+        with self.raising(JI):
+            self.assertFalse(self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5., "distance": 1.})["ok"])
+        self.assertTrue(self.send_as({"cmd": "jog_stop", "axis": 0})["ok"])
+        self.assertEqual([w[:3] for w in self.jog_writes()], [(JI, 1, 0), (JS, 1, 0)])
+
+    def test_without_a_new_serial_its_release_still_stops_it(self):
+        self.cmd.broken.add("jog")
+        self.jog(1, axis=0, vel=5.0)
+        self.assertEqual((gateway._move_off.phase, gateway._active_jogs[0][:2]), ("unclear", (1, 0)))
+        self.cmd.broken.clear()
+        self.end(1)
+        self.assertEqual((len(self.stops()), gateway._active_jogs), (1, {}))
+
+    def test_a_stop_that_failed_leaves_it_unclear(self):
+        with self.raising(JI, JS):
+            self.jog(1, axis=0, vel=5.0)
+        self.assertEqual((gateway._move_off.phase, 0 in gateway._active_jogs), ("unclear", True))
+        self.assertEqual(self.jog(2, axis=0, vel=5.0), {"ok": False, "error": gateway._sl.UNCLEAR})
+
+
 # ---- the receipt, over the WebSocket -------------------------------------------
 
 class _Wire(_Ws):
@@ -1978,6 +2182,41 @@ class TestADisarmActsAtItsReceipt(_Wire):
             lock.release()
         return release
 
+
+
+class TestAJogWhoseWriteMayHaveGoneOut(_Wire):
+    def test_the_connection_ends_in_the_write_and_the_write_raises(self):
+        """Codex R704 MT-I160: nobody reads that exception any more. Booked in
+        the write's own thread, the axis is the disarm's to stop."""
+        self.enterContext(mock.patch.object(gateway, "step_span_refusal", lambda *_a: None))
+        for msg in ({"cmd": "jog_cont", "lease": 7}, {"cmd": "jog_cont"}, {"cmd": "jog_incr", "distance": 1.0}):
+            for raises in (True, False):
+                with self.subTest(msg=msg, raises=raises):
+                    self.events.clear()
+                    self.cmd.calls.clear()
+                    gateway._active_jogs.clear()
+                    began, real = threading.Event(), self.cmd.jog
+
+                    def jog(*a, raises=raises, began=began, real=real):
+                        real(*a)
+                        if a[0] != JS:
+                            began.set()
+                            for _ in range(400):
+                                if self.tags("ws.command_cancelled_on_disconnect"):
+                                    break
+                                time.sleep(0.01)
+                            if raises:
+                                raise linuxcnc.error("no channel")
+                    with mock.patch.object(self.cmd, "jog", jog, create=True), self.http() as http:
+                        with self.page(http) as ws:
+                            ws.send_json({"axis": 0, "vel": 5.0, **msg})
+                            self.assertTrue(began.wait(2))
+                        for _ in range(300):
+                            if (JS, 0, 0) in self.writes():
+                                break
+                            time.sleep(0.01)
+                    self.assertEqual([w[0] for w in self.writes()], [JI if "distance" in msg else JC, JS])
+                    self.assertEqual((len(self.tags("jog.write_failed")), gateway._active_jogs), (int(raises), {}))
 
 
 class TestBesideTheQueue(_Wire):

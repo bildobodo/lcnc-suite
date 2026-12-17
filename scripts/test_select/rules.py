@@ -390,8 +390,10 @@ RULES: tuple[Rule, ...] = (
     Rule(("lcnc-gateway/**",), "the gateway: the browser suite runs against the mock",
          backend=True),
     Rule(("lcnc-gateway/command_policy.py", "lcnc-gateway/gateway.py", "lcnc-gateway/features.py",
-          "lcnc-gateway/arming.py", "lcnc-gateway/jog_lease.py", "lcnc-gateway/soft_limit.py"),
-         "command admission: the motion buttons (a write's right, the jog lease and the soft-limit move-off too)",
+          "lcnc-gateway/arming.py", "lcnc-gateway/jog_lease.py", "lcnc-gateway/soft_limit.py",
+          "lcnc-gateway/command_lock.py"),
+         "command admission: the motion buttons (a write's right, the command lock, the jog lease and the "
+         "soft-limit move-off too)",
          live=("twp-buttons",)),
     Rule(("lcnc-gateway/gateway.py", "lcnc-gateway/status_runtime.py",
           "lcnc-gateway/ws_fanout.py", "lcnc-gateway/hal_*.py", "lcnc-gateway/session_bind.py",

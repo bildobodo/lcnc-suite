@@ -179,7 +179,7 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
                   patch.object(gateway, "get_ini_config", lambda: {"linear_units": "mm"}),
                   patch.object(gateway, "load_tool_library", self.store.load),
                   patch.object(gateway, "save_tool_library", save),
-                  patch.object(gateway, "_cmd_lock", asyncio.Lock()),
+                  patch.object(gateway, "_cmd_lock", gateway.CommandLock()),
                   patch.object(gateway, "_tool_table_version", 10),
                   patch.object(gateway, "_tool_meta_version", 3),
                   patch.object(gateway, "write_tool_table", side_effect=AssertionError("table write")),
