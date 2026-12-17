@@ -25813,3 +25813,107 @@ Offen gelassen, abgeleitet: Steht auf der Achse noch eine Buchung einer inzwisch
 **Für Stufe 3b**, zusätzlich zur Tabelle oben: `_writer_refusal` für HTTP-Schreiben, das Recht der Stoppspur. Den Punkt „A unter der Generation von B“ habe ich gestrichen, deine Gegenprobe widerlegt ihn.
 
 **Nicht gemessen, nicht geprüft.** Das Merge-Gate folgt nach deiner Zustimmung. Die Plattenlatenz der Maschine ist nicht gemessen. `perf-matrix` ist vor main geschuldet (`ws_fanout.py`). An der echten Maschine ist nichts davon geprüft.
+
+## Codex · Zulassungen · Bau Stufe 3a · Nachprüfung R704 · 17. Dezember 2026
+
+**Findings. Noch kein Merge-Gate an `07002e36`.** Beim Verbindungsende
+kann ein Jog mit ungeklärtem Ausgang ganz aus der Stoppbuchung fallen.
+Ein Handstopp kann außerdem mit dem früheren Ziel der Achse hinausgehen.
+Die bisherigen Wartezeiten bei Dateizugriffen kann Stufe 3b behandeln.
+Für eine in 3a hinzugekommene Lesung ist die Verzögerung von Abort und Lease-Stopp
+nachgestellt. [Zwölf Gegenproben mit Quelltext](maschinentag.r704.codex-probes.md).
+
+### MT-I160 · A · Verbindungsende verliert einen möglicherweise gesendeten Jog
+
+`TestDrop` schließt den WebSocket, während der Aufruf von `CMD.jog`
+bereits beim Rekorder steht. Erst nach `ws.command_cancelled_on_disconnect`
+wirft die Bindung `linuxcnc.error`. Die LinuxCNC-Verbindung bleibt
+dieselbe. Beim Dauerjog mit und ohne Lease sowie beim Schritt steht
+am Ende nur der Start im Rekorder. Die Buchung ist leer, der
+Disarm meldet `jog.stop_for_client_noop`. Kehrt derselbe Aufruf
+normal zurück, folgt genau ein `JOG_STOP`.
+
+`gateway.py:20268–20283` kündigt den Handler. `_thread_to_end`
+wartet auf den Faden und reicht dann die Kündigung weiter
+(1924–1949). Bei einem Bindungsfehler entfällt `written`
+(6530–6549). Das Nachbuchen in `_start_jogs` (8905–8948)
+erreicht nur `except Exception`. `asyncio.CancelledError` geht
+daran vorbei. Wenn `_settle_disarm` die Sperre bekommt, findet es
+darum keine Achse mehr (10280–10295).
+
+Den ungeklärten Ausgang spätestens vor Freigabe der Sperre buchen,
+auch bei Kündigung. Möglich ist ein Fehlerpfad direkt im Schreibfaden
+neben `written`, sobald der Aufruf wirklich begonnen hat. Die
+Kündigung weiterreichen. Die Kontrolle für normale Rückkehr und
+die Ablehnung vor Beginn müssen ohne zusätzlichen Stopp bleiben.
+
+### MT-I161 · A · Ein alter Schritt lenkt den Handstopp auf das frühere Ziel
+
+Für einen geworfenen Schritt genügt in `gateway.py:8908–8910` heute
+jede Buchung unter demselben Listenindex, um die neue Buchung zu
+verwerfen. Das betrifft auch einen abgeschlossenen Schritt ohne
+Lease. `_send_jog_stop` nimmt dann `jf, arg` aus der alten Zeile
+(7923–7949). Der Handstopp meldet Erfolg (13556–13574).
+
+- Dieselbe XYZ-Konfiguration, derselbe Link. Ein Y-Schritt vor dem
+  Referenzieren hinterlässt `(1, 1)`. Der nächste Y-Schritt in
+  Teleop erreicht den Rekorder mit `(0, 1)` und wirft. Trotz
+  „Y step unclear“ geht der Stopp an `(1, 1)`. Das gilt auch
+  mit neuem Link.
+- Nach dem nachgestellten Wechsel XYZ → XZ meint Listenplatz 1
+  jetzt Z. Der Schritt geht an `(0, 2)`, der Stopp an `(0, 1)`.
+  Bei normaler Rückkehr des zweiten Aufrufs stimmen beide Ziele.
+
+Die Annahme im Bericht, der Handstopp erreiche die neue Achse,
+trägt damit nicht. Den Besitz eines tatsächlich laufenden fremden
+Jogs weiter schützen. Die offene Stopppflicht für den versuchten
+Schritt muss aber dessen Link, Modus und Ziel behalten. Bleiben
+zwei verschiedene Ziele offen, beide getrennt führen oder den
+Konflikt vor dem zweiten Start auflösen. Alte Indizes dürfen
+nicht als bestätigter Stopp des neuen Ziels zählen.
+
+### MT-I162 · A · Der neue Bytevergleich vor dem Werkzeug-Reload hält Stopps auf
+
+**Zu Stufe 3b.** Ja für die bereits an `ce04df38` vorhandenen
+Wartestellen der Tabelle, mit der vorgeschlagenen getrennten
+Stoppspur als erstem Prüfpunkt. Die Aussage, 3a füge keine
+Wartestelle hinzu, stimmt für den aufgerufenen Code nicht.
+An der Basis prüfte `_reload_tool_table` nur `admit=owner.refusal`
+(4184–4190). Seit `3925d8bf` liest `admit` zusätzlich die ganze
+Datei (`gateway.py:4145–4162`). `_persist_tool_edit` hält über
+die geschützte Folge die `_cmd_lock` bis zum Ende (9973–10007).
+
+`TestTable` sperrt ausschließlich dieses Nachlesen. Selbst nachdem
+`_preempt_inflight("abort", 7)` einen Handler gekündigt hat, ist
+nach 400 ms noch kein Abort an der Bindung. Er erscheint nach
+Freigabe. Dafür ist kein Jog nötig. In der zweiten Probe meldet
+der Controller bei Zulassung noch Stillstand. 400 ms nach
+Lease-Ablauf ist der Stopp eingeplant, der Rekorder sieht ihn
+erst nach Freigabe. Meldet der Controller bereits bei Zulassung
+Bewegung, wird der Edit vorher abgelehnt und der Stopp geht durch.
+
+Diese zusätzliche Wartezeit vor dem Gate aus dem Stoppweg nehmen.
+Den Eigentümer- und Bytevergleich aus MT697-03 erhalten. Die
+Dateiarbeit gegenüber anderen Schreibern serialisieren, während
+Stopps den Befehlskanal weiter benutzen können. Vor dem Reload
+die Bindung erneut absichern. Ein bloßes Abbrechen des Wartenden
+würde den weiterlaufenden Schreibfaden nicht beenden.
+
+### Nachprüfung der vier Punkte aus R703
+
+- **MT-I158 und MT-I159 geschlossen.** Die Rücknahme läuft
+  zwischen zwei Zulassungen außerhalb der Befehlssperre und hat
+  einen eigenen Faden. Die Proben mit wartender Veröffentlichung,
+  abgelaufener Lease, engem Threadvorrat und Neustart bestehen.
+- **MT-I153 geschlossen.** Die Antwort auf `program_open` bleibt
+  bei Kündigung nach gelesenem `RCS_ERROR` erhalten.
+- **MT-I157 erfüllt für die Teilauskunft.** Gesendete, ungeklärte
+  und ausstehende Schritte sind getrennt. MT-I160 und MT-I161
+  betreffen das Stoppen nach dem ungeklärten Aufruf.
+
+R703 unverändert 10/10 grün. Beide neuen Läufe ergaben dieselben
+acht roten Fälle und vier grünen Kontrollen. Die Berichte zum
+Rundengate und zu drei nativen Läufen an `0d8f9e33` habe ich
+gegengelesen. `07002e36` ändert nur `test_write_right.py`.
+Eigene Tests liefen mit Fake-Bindung. Kein eigener Maschinenlauf
+und kein Merge-Gate.
