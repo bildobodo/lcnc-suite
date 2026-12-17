@@ -2,6 +2,7 @@ import { test, expect, type Page } from "./test";
 import { readFileSync } from "node:fs";
 import { ctl } from "./ctl";
 import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
+import { cameraStands } from "./viewerSettle";
 
 // Codex R45 VP-I12: the reach outlines are two-tone (a dark line, light dots
 // over it) so one tone reads on any background — but the cage is thousands
@@ -71,13 +72,15 @@ test("the part reach's short segments keep both tones — from above and at an a
     await expect.poll(() => page.evaluate(() => window.__viewerDiag?.projectRoleSegments?.("reachAlt").length ?? 0),
       { timeout: 30_000, message: "the part reach is built" }).toBeGreaterThan(100);
     for (const view of ["top", "iso", "iso zoomed"] as const) {
-      if (view === "top") await page.evaluate(() => window.__viewerDiag!.setView!("z+"));
-      else {
+      if (view === "top") {
+        await page.evaluate(() => window.__viewerDiag!.setView!("z+"));
+        await cameraStands(page, [0, 0, 1]);
+      } else {
         const cam = (await page.evaluate(() => window.__viewerDiag!.getCamera!()))!;
-        const dist = Math.hypot(...cam.position.map((v, i) => v - cam.target[i]!));
-        await page.evaluate(([d, k]) => window.__viewerDiag!.setViewDirection!([1, 2, 0.7], d! * k!), [dist, view === "iso" ? 1 : 0.5]);
+        const dist = Math.hypot(...cam.position.map((v, i) => v - cam.target[i]!)) * (view === "iso" ? 1 : 0.5);
+        await page.evaluate(d => window.__viewerDiag!.setViewDirection!([1, 2, 0.7], d), dist);
+        await cameraStands(page, [1, 2, 0.7], dist);
       }
-      await page.waitForTimeout(500);
       const t = await contrastingToneAtShortSegments(page, theme);
       const where = `${theme} ${view}: ${JSON.stringify(t)}`;
       test.info().annotations.push({ type: "reach tones", description: where });

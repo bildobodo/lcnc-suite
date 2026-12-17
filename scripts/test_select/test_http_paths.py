@@ -143,6 +143,30 @@ def test_the_record_s_order_decides_closing_never_the_millisecond(tmp_path):
     assert any("no named path" in f for f in early.judge(tmp_path)["findings"])
 
 
+def test_a_request_of_a_closing_page_may_reach_the_mock_without_its_id_once(tmp_path):
+    """The merge gate of 2026-12-17: the page asked for a font 13 ms after its
+    context's closing mark. Closing had taken the routes off — no route call,
+    no id, and the mock answered it."""
+    font = "/static/Inter-Regular.woff"
+
+    def late(*acts: str) -> Rec:
+        rec = Rec().closing(7).req("1", font, t=20)
+        for act in acts:
+            rec.act("1", act)
+        return rec
+    res = late().contact(font, None).judge(tmp_path)
+    assert res["findings"] == [] and classes(res) == {"closing": 1}
+    assert (res["idless_covered_by_closing_requests"], res["idless_covered_by_synthetic_hops"]) == (1, 0)
+    for why, rec in {
+        "one contact each": late().contact(font, None).contact(font, None),
+        "its own path": late().contact("/static/other.woff", None),
+        "its own query": late().contact(font, None, qkeys=["v"]),
+        "its route ran: the id went with it": late("catch-all").contact(font, None),
+        "a request before the mark": Rec().req("1", font).act("1", "catch-all").end("1").closing(7).contact(font, None),
+    }.items():
+        assert any("reached the mock without an id" in f for f in rec.judge(tmp_path)["findings"]), why
+
+
 def test_the_firefox_ws_handshake_is_its_own_class_joined_by_its_id(tmp_path):
     rec = Rec().req("1", "/ws", type_="document").act("1", "catch-all")
     rec.opens.append(("m1", {"kind": "open", "conn": 1, "origin": ORIGIN, "req_id": "req:1"}))

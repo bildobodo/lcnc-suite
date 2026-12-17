@@ -266,6 +266,7 @@ test("every path line is drawn 2 CSS px — the path, the limit overlay and the 
       await page.waitForTimeout(30);
     }
     await page.evaluate(() => window.__viewerDiag!.setView!("z+"));
+    await topViewStands(page);
     for (const theme of LADDER_THEMES) {
       await ctl({ op: "raw", frame: { type: "settings_init", settings: { display: { theme }, viewer: { layers: { backplot: true, bounds: true, hud: false } } } } });
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);

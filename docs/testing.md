@@ -575,8 +575,10 @@ it with the mocks' lines (`scripts/test_select/http_paths.py`, `replay.py
   wrapper, so `unroute(url, handler)` removes what it removed without the
   record (R393 VM-I31).
 - **What the catch-all changes, measured (R389):** no test result; a request
-  a page issues while its context closes no longer reaches the mock (it is
-  in the record, class closing); Firefox no longer asks for `/favicon.ico`.
+  a page issues while its context closes no longer reaches the mock, or it
+  goes past the routes and reaches it without its id (in the record, class
+  closing; it covers one such contact — a font 13 ms after the closing mark,
+  merge gate 2026-12-17); Firefox no longer asks for `/favicon.ico`.
 - **Counter-cases:** `e2e/http-paths.spec.ts` in the real browser (two
   `GET /devices` assigned by id with the replaced one ending last, fetch then
   fulfill, a mock 403, the fallback on an API path, the three redirect cases

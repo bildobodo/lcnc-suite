@@ -46,6 +46,10 @@ The classes (`CLASSES`), in the order they are decided:
                    key names (R390 VM389-01) — covered, it stays unassigned
   closing          no end, its request line written AFTER its context's closing
                    mark — the order of the worker's record, never the clock
+                   Closing takes the routes off: such a request got no route
+                   call, so it may reach the mock without its id — it covers
+                   ONE id-less contact as a synthetic hop does (merge gate
+                   2026-12-17); covered, it stays unassigned
   held             a spec handler entered, no action, no end
   aborted-early    no contact and the transport failed: forwarded, or before any
                    route call (a beacon the browser drops as its page navigates)
@@ -56,7 +60,7 @@ request whose id was first given at the route; a service worker a context
 held at its close; a `fulfill` AND a contact under the same request id
 without a fetch; a contact under an id the browser never recorded; a contact
 at another method or path than its request with no recorded rewrite; an
-id-less contact of a test attempt no synthetic hop covers; an attempt whose
+id-less contact of a test attempt no synthetic hop or closing request covers; an attempt whose
 page loaded at its mock without its context in the record; a query value in
 the record; an `unknown`; an expectation of replay_http_expect.json that ran
 and was not seen.
@@ -298,6 +302,7 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
 
     classes: dict[str, str] = {}
     synthetic: dict[tuple | None, list[str]] = defaultdict(list)   # attempt → synthetic hops
+    unrouted: dict[tuple | None, list[str]] = defaultdict(list)    # attempt → closing requests without a route call
     for rid, r in req.items():
         a = [x["act"] for x in acts.get(rid, [])]
         terminal = [x for x in a if x != "handler"]
@@ -381,23 +386,31 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
             findings.append(f"{name.get(key, '?')}: request {rid} {r.get('method')} {r.get('path')} — no named path "
                             f"(actions {terminal or a}, end {e.get('transport') if e else 'none'})")
         classes[rid] = c
+        if c == "closing" and not a and not contacts:
+            unrouted[key].append(rid)
 
     # R390 VM389-01: an id-less contact of a test attempt is red unless a
     # SYNTHETIC hop of the same attempt with its method, path and query key
-    # names covers it — one contact per hop; covered, it stays unassigned
-    unassigned = 0
+    # names covers it, or a request its closing context sent past the routes
+    # — one contact each; covered, it stays unassigned
+    def room_of(rids: list[str]) -> Counter:
+        return Counter(_key3(req[h]["method"], unquote(req[h]["path"]), req[h].get("qkeys")) for h in rids)
+    unassigned = closing_covered = 0
     covered: Counter = Counter()
     for key, contacts in idless.items():
-        room = Counter(_key3(req[h]["method"], unquote(req[h]["path"]), req[h].get("qkeys")) for h in synthetic.get(key, []))
+        room, late = room_of(synthetic.get(key, [])), room_of(unrouted.get(key, []))
         for m in contacts:
             k3 = _key3(m.get("method"), m.get("path"), m.get("qkeys"))
             if room[k3] > 0:
                 room[k3] -= 1
                 unassigned += 1
                 covered[key] += 1
+            elif late[k3] > 0:
+                late[k3] -= 1
+                closing_covered += 1
             else:
                 findings.append(f"{name.get(key, '?')}: {m.get('method')} {m.get('path')} reached the mock without an id "
-                                f"— no synthetic redirect hop of the attempt covers it")
+                                f"— no synthetic redirect hop of the attempt covers it, no closing request")
 
     # every attempt whose page loaded at its mock is in the record
     recorded = {attempt_of(c) for c in ctx}
@@ -456,9 +469,10 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
         "routes": {r: dict(sorted(c.items())) for r, c in sorted(routes.items())},
         "fallback_paths": dict(fallback_paths.most_common()),
         "idless_covered_by_synthetic_hops": unassigned,
+        "idless_covered_by_closing_requests": closing_covered,
         "ws_handshakes_joined": sum(1 for rid, c in classes.items() if c == "ws-handshake" and rid in ws_joined),
         "per_attempt": {name.get(k, str(k)): rows(c) for k, c in sorted(per.items(), key=lambda kv: name.get(kv[0], str(kv[0])))},
-        "measuring_effect": ("the catch-all route: a request a page issues while its context closes no longer reaches "
-                             "the mock (class closing, R389 probe); Firefox no longer asks for /favicon.ico"),
+        "measuring_effect": ("the catch-all route: a request a page issues while its context closes does not reach the "
+                             "mock, or past the routes without its id (class closing); Firefox no longer asks for /favicon.ico"),
         "findings": findings,
     }

@@ -19,6 +19,24 @@ export async function topViewStands(page: Page) {
     return still;
   }, { message: "the top view stands", intervals: [50] }).toBe(true);
 }
+/** The eye stands in direction `dir` from its target (at `dist`, where the
+ *  view sets one): the same pose in two reads a frame apart, and that pose
+ *  drawn. A screenshot 500 ms after a preset met a frame of the turn under
+ *  load, the segments projected from the pose after it (merge gate 2026-12-17). */
+export async function cameraStands(page: Page, dir: readonly number[], dist?: number) {
+  let last = "";
+  await expect.poll(async () => {
+    const cam = (await page.evaluate(() => window.__viewerDiag!.getCamera!()))!;
+    await framesDrawn(page, 1);
+    const eye = cam.position.map((v, i) => v - cam.target[i]!), r = Math.hypot(...eye);
+    const off = Math.hypot(...eye.map((v, i) => v / r - dir[i]! / Math.hypot(...dir)));
+    const there = off < 0.005 && (dist === undefined || Math.abs(r / dist - 1) < 0.001);
+    const now = JSON.stringify(cam.position), still = there && now === last;
+    last = now;
+    return still;
+  }, { message: "the view stands", intervals: [50] }).toBe(true);
+  await framesDrawn(page, 2);
+}
 /** `n` frames drawn after this point (the viewer draws in its own frame). */
 export const framesDrawn = (page: Page, n = 2) => page.evaluate(n => new Promise<void>(done => {
   const step = (k: number) => (k ? requestAnimationFrame(() => step(k - 1)) : done());
