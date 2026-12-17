@@ -135,7 +135,7 @@ from gateway_util import (
     PROV_STAMPED,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, SPINDLE_OWNED, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
+from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, SPINDLE_OWNED, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, JOG_STOPS, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -8834,8 +8834,15 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         why = _lease_write_refusal(lease_key)
         if why:
             return _lease_refused(why)
+    right, axes = _write_right.get(), frozenset(axis for axis, _vel, _dist in entries)
+
+    def stopped() -> Optional[str]:
+        # an operator's stop of ANY of them came after this start was received
+        # (Codex R711 MT711-01): none of them starts, whichever way it would go
+        held = isinstance(right, _arming.CommandRight) and _arrivals.jog_held_back(right, axes)
+        return STOP_CAME_FIRST if held else None
     read = _controller_read(armed)
-    why = _gate_on("jog", read, armed)
+    why = stopped() or _gate_on("jog", read, armed)
     if why:
         return {"ok": False, "error": why}
     before_homing = not read.state.is_homed
@@ -8846,10 +8853,11 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
     started: Set[int] = set()   # the joints this command started (joint mode)
 
     def class_admit() -> Tuple[Optional[str], _ControllerRead]:
-        """Each write's own read: the lease, the class, the homing state."""
+        """Each write's own read: the lease, a stop since, the class, the
+        homing state — of the ordinary jog and of the move-off alike."""
         now = _controller_read(armed)
         why = _lease_write_refusal(lease_key) if lease_key is not None else None
-        why = why or _gate_on("jog", now, armed)
+        why = why or stopped() or _gate_on("jog", now, armed)
         if why is None and (not now.state.is_homed) != before_homing:
             why = JOG_HOMING_CHANGED
         return why, now
@@ -10156,6 +10164,14 @@ def _receipt_right(client: "ClientState", cmd: str = "") -> _arming.CommandRight
     calls it per frame)."""
     return _arming.CommandRight(client, client.revocation, _link, client.armed,
                                 None if cmd in _SWITCHES_OFF else _arrivals.next())
+
+
+def _place_in_line() -> int:
+    """The running command's place in the order of arrival; what carries none
+    (no frame of a connection) stands at its end."""
+    right = _write_right.get()
+    received = right.received if isinstance(right, _arming.CommandRight) else None
+    return _arrivals.next() if received is None else received
 
 
 @contextlib.asynccontextmanager
@@ -12734,10 +12750,8 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
     # its stops, its start is refused there like everyone's a stop has passed.
     jobs: List[_ToolWriteJob] = []
     token = _tool_jobs_of_command.set(jobs)
-    cmd, right = msg.get("cmd"), _write_right.get()
-    received = right.received if isinstance(right, _arming.CommandRight) else None
     try:
-        async with _stop_turn(received) if cmd in _WS_STOP_CMDS else _get_cmd_lock():
+        async with _stop_turn(_place_in_line()) if msg.get("cmd") in _WS_STOP_CMDS else _get_cmd_lock():
             # the command runs on the Link published NOW (package 2b): every
             # write of it, and the tasks it starts, on that one
             with _pinned_link():
@@ -13657,26 +13671,6 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
                                  [(finite_int(msg["axis"], lo=0), finite_float(msg["vel"]), None)],
                                  lease_key=_lease_key(conn_key, msg))
 
-    if cmd == "jog_stop":
-        # Stopping motion is always allowed — gateway must NOT silently
-        # drop a stop request, even from a disarmed client. The previous
-        # `if not armed: return ok` short-circuit caused a real safety
-        # gap: operator holds jog, disarms, releases → client's jog_stop
-        # was accepted as no-op and the machine kept moving. Audit Phase
-        # 2 / Issue E1. In AUTO+running a jog cannot be in flight
-        # (jogging requires MANUAL/TELEOP) and task refuses a jog stop
-        # there — skip that case explicitly. No mode switch (package E).
-        axis = finite_int(msg.get("axis"), lo=0)
-        if axis not in _active_jogs:
-            # Nothing the gateway started is moving on this axis: a late
-            # release. No mode switch — that is what aborted a fresh MDI.
-            _trace.emit("jog.stop_without_jog", level="info", cmd="jog_stop", axis=axis)
-            return {"ok": True}
-        if _auto_running():   # fresh: not a 30 ms-old snapshot
-            return {"ok": True}
-        await _send_jog_stop(axis)   # no switch; a failed write raises, the jog stays booked
-        return {"ok": True}
-
     if cmd == "jog_cont_multi":
         require_armed(armed)
 
@@ -13746,21 +13740,28 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": JOG_LEASE_STOP_FAILED, "stop_failed": failed}
         return {"ok": True}
 
-    if cmd == "jog_stop_multi":
-        # Stopping motion is always allowed — see jog_stop above for the
-        # same audit rationale (Phase 2 / Issue E1). In AUTO+running we
-        # have no jog in flight; no mode switch (package E).
-        axes = [finite_int(a, lo=0) for a in msg["axes"]]   # required: widen_stop made every other form "all booked"
+    if cmd == "jog_stop" or cmd == "jog_stop_multi":     # the dispatcher made both the second, its axes a set
+        # Stopping motion is always allowed — gateway must NOT silently
+        # drop a stop request, even from a disarmed client. The previous
+        # `if not armed: return ok` short-circuit caused a real safety
+        # gap: operator holds jog, disarms, releases → client's jog_stop
+        # was accepted as no-op and the machine kept moving. Audit Phase
+        # 2 / Issue E1. In AUTO+running a jog cannot be in flight
+        # (jogging requires MANUAL/TELEOP) and task refuses a jog stop
+        # there — skip that case explicitly. No mode switch (package E).
+        axes: List[int] = msg["axes"]
         active = [a for a in axes if a in _active_jogs]
         if not active:
-            _trace.emit("jog.stop_without_jog", level="info", cmd="jog_stop_multi", axes=axes)
+            # Nothing the gateway started is moving on these axes: a late
+            # release. No mode switch — that is what aborted a fresh MDI.
+            _trace.emit("jog.stop_without_jog", level="info", axes=axes)
             return {"ok": True}
-        if _auto_running():
+        if _auto_running():   # fresh: not a 30 ms-old snapshot
             return {"ok": True}
         failed = []
         for a in active:
             try:
-                await _send_jog_stop(a)
+                await _send_jog_stop(a)   # no switch; a failed write leaves the jog booked
             except Exception as e:  # noqa: BLE001 - one failed stop must not skip the rest
                 _trace.emit_exc("jog.stop_failed", e, axis=a)
                 failed.append(a)
@@ -15036,8 +15037,14 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         if _fault:
             _trace.emit("ws.payload_stop_widened", level="warn", cmd=cmd, reason=_fault, stop_all=_stop_all,
                         booked=sorted(_active_jogs))
-        if _stop_all:
-            cmd, msg = "jog_stop_multi", {"cmd": "jog_stop_multi", "axes": sorted(_active_jogs)}
+        if cmd in JOG_STOPS:
+            # its targets, ONCE (Codex R711 MT711-01): the jogs they hold back
+            # (every axis, not only the booked ones) before those it stops
+            named = None if _stop_all else {
+                finite_int(a, lo=0) for a in (msg["axes"] if cmd == "jog_stop_multi" else [msg["axis"]])}
+            _arrivals.jogs_stopped(named, _place_in_line())
+            cmd, msg = "jog_stop_multi", {"cmd": "jog_stop_multi",
+                                          "axes": sorted(_active_jogs if named is None else named)}
         if _fault and cmd == "jog_change":
             # a faulted change ENDS its lease (P1b): the axes it owns stop,
             # nothing starts — an id that does not read ends every lease of

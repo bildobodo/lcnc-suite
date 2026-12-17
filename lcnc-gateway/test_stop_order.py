@@ -7,6 +7,9 @@ comes in first, and then
 - what runs in the end runs with the shut door too (never more),
 - who arrived after the last stop does what it always did.
 
+With the door shut a stop has its turn behind who came to the lock before it —
+and before what still waits in a connection's queue: TestTheQueueBehindAStop.
+
 The real handlers, lock, rights and write thread on a recording CMD, without a
 WebSocket; the reader and the queue of a connection in TestInTheQueue."""
 import asyncio
@@ -25,6 +28,8 @@ from link_fixture import current  # noqa: E402
 from test_button_gates import _payload, controller_reads  # noqa: E402
 from test_write_right import _Right, _Wire, _settled  # noqa: E402
 from test_jog_lease_gateway import JC, JS  # noqa: E402
+from test_sl_gateway import JI, _SL  # noqa: E402
+from gateway_util import joint_jog_map  # noqa: E402
 
 JOG, JOG_Y = {"cmd": "jog_cont", "axis": 0, "vel": 5.0}, {"cmd": "jog_cont", "axis": 1, "vel": 6.0}
 LEASED = {**JOG, "lease": 3}
@@ -189,6 +194,20 @@ class TestTheNumbers(unittest.TestCase):
         a.stop_passed(before.received)
         self.assertEqual(held(), [True, True, False, False], "a stop received earlier takes nothing back")
 
+    def test_what_a_jog_stop_in_its_turn_holds_back(self):
+        a = arming.Arrivals()
+        before, stop, after = (arming.CommandRight(None, 0, None, True, a.next()) for _ in range(3))
+
+        def held(*axes):
+            return [a.jog_held_back(r, axes) for r in (before, after)]
+        a.jogs_stopped([1], stop.received)
+        self.assertEqual([held(0), held(1), held(0, 1), held()], [[False] * 2, [True, False], [True, False], [False] * 2])
+        a.jogs_stopped([1], before.received)
+        self.assertEqual(held(1), [True, False], "an older stop takes nothing back")
+        self.assertEqual([a.holds_back(r) for r in (before, after)], [False] * 2, "nothing but jogs")
+        a.jogs_stopped(None, stop.received)
+        self.assertEqual([held(i)[0] for i in range(9)], [True] * 9)
+
 
 class TestPassedByAStop(_Right):
     """One command each at the held lock; a stop comes in through the door."""
@@ -279,6 +298,168 @@ class TestPassedByAStop(_Right):
         self.assertEqual(reply, {"ok": False, "error": gateway.JOG_LEASE_STOP_FAILED, "stop_failed": [0]})
 
 
+class _Arrived(_Right):
+    """Frames with the place their receipt gave them, run in ANOTHER order: a
+    start that waited in its connection's queue behind a slow command, and the
+    stop of another connection that had its turn meanwhile (Codex R707)."""
+
+    def run_in(self, order, *frames, **status):
+        """The frames are received as listed and run in `order` (their places),
+        from nothing booked; the replies by place."""
+        gateway._active_jogs.clear()
+        gateway._jog_leases, gateway._cmd_lock = gateway._LeaseTable(), None
+        current().stat.axis_mask = 7
+        self.cmd.calls.clear()
+        replies = {}
+        if status:
+            gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **status})
+
+        async def go():
+            rights = []
+            for msg in frames:
+                rights.append(gateway._receipt_right(self.writer, msg["cmd"]))
+                if "lease" in msg:
+                    gateway._receive_jog_lease(self.ck, msg)
+            for i in order:
+                gateway._write_right.set(rights[i])
+                replies[i] = await gateway.handle_command(frames[i], True, self.ck)
+            await _settled()
+        asyncio.run(go())
+        return [replies[i] for i in range(len(frames))]
+
+
+class TestTheQueueBehindAStop(_Arrived):
+    """Codex R707 / R711 MT711-01: the stop found nothing to stop and said so;
+    the jog received before it started after that answer."""
+    XY = {"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 6.0}]}
+    STEP = {"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0}
+    STEPS = {"cmd": "jog_incr_multi", "axes": [{"axis": a, "vel": 5.0, "distance": 1.0} for a in (0, 1)]}
+    RUN_Y = {"cmd": "jog_stop", "axis": 1}
+
+    def after_the_stop(self, start, stop, **status):
+        """`start` was received first and runs second."""
+        started, stopped = self.run_in((1, 0), start, stop, **status)
+        self.assertEqual(stopped, {"ok": True})
+        return started
+
+    def test_no_jog_received_before_the_stop_starts_after_it(self):
+        self.enterContext(mock.patch.object(gateway, "step_span_refusal", lambda *_a: None))
+        for start, stop in ((JOG, STOP), (LEASED, STOP), (JOG, STOPS), (JOG, WIDENED), (self.STEP, STOP),
+                            (self.XY, self.RUN_Y), (self.STEPS, self.RUN_Y), (CHANGE_TO_Y, STOPS),
+                            (JOG, {"cmd": "jog_stop_multi", "axes": None}), (JOG, {"cmd": "jog_stop", "axis": 99})):
+            with self.subTest(start=start, stop=stop):
+                # in MDI: not even the switch to MANUAL goes out
+                controller_reads(current().stat, task_mode=linuxcnc.MODE_MDI)
+                self.assertEqual(self.after_the_stop(start, stop), {"ok": False, "error": gateway.STOP_CAME_FIRST})
+                self.assertEqual((self.cmd.calls, gateway._active_jogs), ([], {}))
+                self.assertIsNone(gateway._jog_leases.get((self.ck, 3)), "its gesture is over")
+
+    def test_every_axis_where_the_number_of_axes_is_not_read(self):
+        """An axis no machine has names nothing: the stop is for every one."""
+        self.enterContext(mock.patch.object(gateway, "get_machine_limits", lambda: gateway.MachineLimits()))
+        for stop in ({"cmd": "jog_stop", "axis": 9}, {"cmd": "jog_stop_multi", "axes": [0] * 10}):
+            for axis in (0, 8):
+                start = {"cmd": "jog_cont", "axis": axis, "vel": 5.0}
+                self.assertEqual(self.after_the_stop(start, stop)["error"], gateway.STOP_CAME_FIRST)
+        self.assertNotEqual(self.after_the_stop({"cmd": "jog_cont", "axis": 1, "vel": 5.0},
+                                                {"cmd": "jog_stop", "axis": 8}).get("error"), gateway.STOP_CAME_FIRST)
+
+    def test_what_goes_out_all_the_same(self):
+        for start, stop, call in ((JOG_Y, STOP, "jog"), (JOG, {"cmd": "jog_stop_multi", "axes": []}, "jog"),
+                                  (FWD, STOPS, "spindle"), (JOG, OFF, "jog"),
+                                  (JOG, {"cmd": "jog_lease_end", "lease": 3}, "jog")):
+            with self.subTest(start=start, stop=stop):
+                started = self.after_the_stop(start, stop)
+                self.assertTrue(started["ok"], started)
+                self.assertIn(call, self.cmd.names())
+
+    def test_the_program_goes_on(self):
+        paused = dict(task_mode=linuxcnc.MODE_AUTO, interp_state=linuxcnc.INTERP_PAUSED, paused=True)
+        controller_reads(current().stat, **paused)
+        self.assertTrue(self.after_the_stop(RESUME, STOPS, **paused)["ok"])
+        self.assertEqual(self.cmd.names(), ["auto"])
+
+    def test_a_start_received_after_the_stop(self):
+        """Start, stop, start at once — and a speed update of a gesture that
+        lives on is such a start (Codex R711, "SAME LEASE")."""
+        for first, second in ((JOG, JOG), (LEASED, {**LEASED, "vel": 6.0})):
+            with self.subTest(first=first):
+                replies = self.run_in((0, 1, 2), first, STOP, second)
+                self.assertEqual([r["ok"] for r in replies], [True] * 3)
+                self.assertEqual([a[0] for _n, a, _k in self.cmd.calls], [JC, JS, JC])
+
+    def test_an_older_stop_takes_nothing_back(self):
+        """Two connections' stops, the newer one first: the newer one counts."""
+        a = self.run_in((2, 0, 1), STOP, JOG, STOPS)
+        self.assertEqual(a[1], {"ok": False, "error": gateway.STOP_CAME_FIRST})
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_one_stop_for_an_axis_named_twice(self):
+        """Codex R711: the second write found no booking and was said to have
+        failed."""
+        _start, stop = self.run_in((0, 1), JOG, {"cmd": "jog_stop_multi", "axes": [0, 0]})
+        self.assertEqual(stop, {"ok": True})
+        self.assertEqual([a for _n, a, _k in self.cmd.calls], [(JC, 0, 0, 5.0), (JS, 0, 0)])
+
+
+class TestTheQueueBehindAStopAtTheLimit(_Arrived, _SL):
+    """Codex R711 MT711-01: the way off a soft limit asks another admission
+    (finding_admit, move_off_admit) than the ordinary jog."""
+
+    def test_no_way_off_starts_after_the_stop(self):
+        self.at(-0.5, 0.0, -1.0)                          # X past its minimum
+        self.warm()
+        step = {"cmd": "jog_incr", "axis": 0, "vel": 1.0, "distance": 0.5}
+        for start in (LEASED, step):
+            for stop in (STOP, WIDENED):
+                with self.subTest(start=start, stop=stop):
+                    self.controller(task_mode=linuxcnc.MODE_MDI)
+                    late, _stop = self.run_in((1, 0), start, stop)
+                    self.assertEqual(late, {"ok": False, "error": gateway.STOP_CAME_FIRST})
+                    # no MANUAL, no joint mode, no step — and no record of one
+                    self.assertEqual((self.cmd.calls, gateway._move_off, gateway._active_jogs), ([], None, {}))
+        self.controller()
+        self.assertEqual(self.run_in((1, 0), LEASED, {"cmd": "jog_stop", "axis": 1})[0], {"ok": True})
+        self.assertEqual([a[0] for a in self.jog_writes()], [JI], "another axis' stop")
+
+    def test_a_stop_between_two_of_its_writes(self):
+        """The same question at each write: at the switch to joint mode and at
+        the step itself."""
+        self.at(-0.5, 0.0, -1.0)
+        self.warm()
+        for at, left in (("teleop_enable", []), ("jog", ["teleop_enable"])):
+            with self.subTest(at=at):
+                self.motion = "teleop"
+                self.controller()
+                real = gateway._controller_read
+
+                def read(armed, at=at, real=real):
+                    # the stop has its turn while this write asks its first question
+                    if (gateway._writing.mine if hasattr(gateway._writing, "mine") else None) and \
+                            self.cmd.names() == left:
+                        gateway._arrivals.jogs_stopped([0], gateway._arrivals.next())
+                    return real(armed)
+                with mock.patch.object(gateway, "_controller_read", read):
+                    reply = self.run_in((0,), LEASED)[0]
+                self.assertEqual(reply, {"ok": False, "error": gateway.STOP_CAME_FIRST})
+                self.assertEqual((self.cmd.names(), gateway._move_off), (left, None))
+
+
+class TestTheQueueBehindAStopBeforeHoming(_Arrived):
+    def test_no_joint_starts_after_the_stop(self):
+        rows, _why = joint_jog_map(list("XYZ"), 3, list("XYZ"), [20.0] * 3)
+        facts = {"enabled": True, "fraction": 0.1, "reason": None,
+                 "axes": [dict(r, joint_span=1000.0, axis_span=1000.0) for r in rows]}
+        self.enterContext(mock.patch.object(gateway, "_joint_jog_facts", lambda: facts))
+        controller_reads(current().stat, homed=False, motion_mode=linuxcnc.TRAJ_MODE_FREE)
+        for start in (LEASED, {"cmd": "jog_incr", "axis": 0, "vel": 1.0, "distance": 1.0}):
+            with self.subTest(start=start):
+                late, _stop = self.run_in((1, 0), start, STOP, homed=False)
+                self.assertEqual(late, {"ok": False, "error": gateway.STOP_CAME_FIRST})
+                self.assertEqual(self.cmd.calls, [])
+                self.assertEqual(self.run_in((1, 0), start, {"cmd": "jog_stop", "axis": 1}, homed=False)[0], {"ok": True})
+
+
 class TestInTheQueue(_Wire):
     """Codex R706 MT706-01: a start received before the stop, but still in its
     connection's queue behind a command that waits at the lock."""
@@ -321,6 +502,42 @@ class TestInTheQueue(_Wire):
                     self.assertEqual(older["error"], gateway.STOP_CAME_FIRST)
                 self.assertTrue(newer["ok"], newer)
                 self.assertEqual(jogs, [(JC, 0, 1, 6.0)])
+
+    def test_so_is_one_behind_the_shut_door(self):
+        """Codex test_r707 / test_r707_base, with two connections: the reads of
+        one keep its jog in the queue, the stop of the other comes to the lock."""
+        for start in (JOG, {**JOG, "lease": 7}):
+            with self.subTest(start=start), self.http() as http, self.page(http) as ws, \
+                    http.websocket_connect("/ws") as other:
+                self.cmd.calls.clear()
+                gateway._active_jogs.clear()
+                other.send_json({"cmd": "hello", "session": "stopping"})
+                held, free = threading.Event(), threading.Event()
+
+                async def holder():
+                    async with gateway._get_cmd_lock():
+                        held.set()
+                        while not free.is_set():
+                            await asyncio.sleep(0.002)
+                lock = http.portal.start_task_soon(holder)
+                c = self.client()
+                try:
+                    self.assertTrue(held.wait(2))
+                    ws.send_json({"cmd": "get_comp_grid", "req_id": "read"})
+                    self.until(ws, lambda: len(gateway._get_cmd_lock()._line) == 1)
+                    ws.send_json({**start, "req_id": "older"})
+                    self.until(ws, lambda: c.cmd_queue.qsize() == 1)
+                    other.send_json({**STOPS, "req_id": "stop"})
+                    self.until(other, lambda: len(gateway._get_cmd_lock()._line) == 2)
+                    ws.send_json({**JOG_Y, "req_id": "newer"})
+                    self.until(ws, lambda: c.cmd_queue.qsize() == 2)
+                finally:
+                    free.set()
+                lock.result(2)
+                self.assertTrue(self.answer(other, "stop")[0]["ok"])
+                older, newer = self.answer(ws, "older", "newer")
+                self.assertEqual((older["ok"], older["error"], newer["ok"]), (False, gateway.STOP_CAME_FIRST, True))
+                self.assertEqual(self.writes(), [(JC, 0, 1, 6.0)])
 
     def test_switching_off_is_known_at_its_receipt(self):
         older, newer, _jogs = self.play(STOP, {"cmd": "flood_off"})

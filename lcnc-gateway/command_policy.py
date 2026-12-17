@@ -1405,8 +1405,17 @@ def touchoff_expect_check(s: MachineState, expect: JsonValue) -> Optional[str]:
             f"{touchoff_target_text(s.kins_type, s.g5x_index)} — re-enter the value")
 
 
-def _axis_index(_l: MachineLimits) -> Optional[int]:
-    return (_l.n_axes - 1) if _l.n_axes else None
+#: LinuxCNC's axes, X Y Z A B C U V W — no machine has more: the bound of an
+#: axis index where the machine's own number is not read (Codex R711)
+MAX_AXES = 9
+
+
+def _axis_count(l: MachineLimits) -> int:
+    return l.n_axes or MAX_AXES
+
+
+def _axis_index(l: MachineLimits) -> int:
+    return _axis_count(l) - 1
 
 
 def _neg(v: Optional[float]) -> Optional[float]:
@@ -1476,10 +1485,10 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     # the stops: a payload that fails here is WIDENED, never refused
     # (gateway dispatch, widen_stop — N5)
     "jog_stop":  {"axis": Num(lo=0, hi=_axis_index, integer=True, required=True)},
-    "jog_cont_multi":  {"axes": Seq(max_len=lambda l: l.n_axes, required=True, item=_jog_entry(False), min_len=1),
+    "jog_cont_multi":  {"axes": Seq(max_len=_axis_count, required=True, item=_jog_entry(False), min_len=1),
                         "lease": _LEASE},
-    "jog_incr_multi":  {"axes": Seq(max_len=lambda l: l.n_axes, required=True, item=_jog_entry(True), min_len=1)},
-    "jog_stop_multi":  {"axes": Seq(max_len=lambda l: l.n_axes, required=True,
+    "jog_incr_multi":  {"axes": Seq(max_len=_axis_count, required=True, item=_jog_entry(True), min_len=1)},
+    "jog_stop_multi":  {"axes": Seq(max_len=_axis_count, required=True,
                                     item=Num(lo=0, hi=_axis_index, integer=True))},
     # --- the jog lease (P1b, machine day 2026-11-21): a continuous jog from the
     #     WebUI names the input gesture's lease (jog_lease.py); `jog_change`
@@ -1489,9 +1498,9 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     #     are stops: a fault WIDENS (a faulted change ends its lease, a faulted
     #     end ends every lease of the connection), never refuses.
     "jog_change": {"lease": Num(lo=1, hi=SAFE_INT_MAX, integer=True, required=True),
-                   "stop": Seq(max_len=lambda l: l.n_axes, required=True,
+                   "stop": Seq(max_len=_axis_count, required=True,
                                item=Num(lo=0, hi=_axis_index, integer=True)),
-                   "axes": Seq(max_len=lambda l: l.n_axes, required=True, item=_jog_entry(False))},
+                   "axes": Seq(max_len=_axis_count, required=True, item=_jog_entry(False))},
     "jog_lease_end": {"lease": Num(lo=1, hi=SAFE_INT_MAX, integer=True, required=True)},
     # --- homing per AXIS (package 3a F-HOME.S2b; operator Q349-1): the strip's
     #     wire index; the gateway names the joint from the declared mapping

@@ -20,9 +20,9 @@ may take up again."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, FrozenSet, Optional, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterable, Optional, Tuple
 
-from command_policy import NOT_ARMED
+from command_policy import MAX_AXES, NOT_ARMED
 
 #: how long a reconnecting page may take up its arming again, from the END of
 #: the jog stop its disarm or disconnect owed
@@ -103,15 +103,22 @@ class Arrivals:
     lock's holder worked on a file (CommandLock.lent). Then whatever was
     received before it, and the stop's own command with it, starts nothing any
     more: wherever it waits by now — at the lock, in its connection's queue,
-    between two steps of a sequence. What comes after the stop starts as ever,
-    and a stop in its turn holds back nothing. Asked at the write
-    (the gateway's _write_refusal); by arrival alone, no target compared: the
-    stop of one axis holds back a waiting spindle start too. Numbered and moved
-    on the event loop, read in write threads."""
+    between two steps of a sequence. What comes after the stop starts as ever.
+    By arrival alone, no target compared: the stop of one axis holds back a
+    waiting spindle start too.
+
+    A stop IN its turn holds back one thing: an operator's jog stop the JOGS
+    of its axes received before it (Codex R707, R711 MT711-01). Such a jog may
+    still lie in another connection's queue, where the stop finds nothing to
+    stop — and it moved off after the stop had answered.
+
+    Asked at the write (the gateway's _write_refusal, a jog's class_admit).
+    Numbered and moved on the event loop, read in write threads."""
 
     def __init__(self) -> None:
         self._last = 0
         self._passed = 0
+        self._jogs_stopped = [0] * MAX_AXES      # per wire axis: the last stop that had its turn
 
     def next(self) -> int:
         self._last += 1
@@ -123,6 +130,17 @@ class Arrivals:
 
     def holds_back(self, right: CommandRight) -> bool:
         return right.received is not None and right.received <= self._passed
+
+    def jogs_stopped(self, axes: Optional[Iterable[int]], received: int) -> None:
+        """An operator's jog stop of this number has its turn: for `axes`, or
+        for every one (None). Booked or not: what it finds says nothing about
+        what still waits."""
+        for axis in range(MAX_AXES) if axes is None else axes:
+            self._jogs_stopped[axis] = max(self._jogs_stopped[axis], received)
+
+    def jog_held_back(self, right: CommandRight, axes: Iterable[int]) -> bool:
+        """Did a stop of one of them come after this jog was received?"""
+        return right.received is not None and any(right.received < self._jogs_stopped[a] for a in axes)
 
 
 class ResumeHold:
