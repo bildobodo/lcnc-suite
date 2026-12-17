@@ -246,7 +246,7 @@ oneshot.0.out ─────────────┘        AND2.2 ──►
 webui-hb-latch.ok-out ──────────────┘        └─► motion.enable (servo thread)
 ```
 
-Machine stays enabled only when ALL FOUR: user hasn't pressed e-stop, at least one web client is connected, the gateway heartbeat is alive (`oneshot.0.out` TRUE), AND no watchdog trip is latched (`webui-hb-latch.ok-out` TRUE). `oneshot` is retriggerable — each heartbeat edge restarts its 0.5 s pulse, so it self-heals when edges resume; `webui-hb-latch` is the operator-cleared latch that turns a transient stall into a real ESTOP. It runs in the **servo thread**, so it latches in the *same ~1 ms cycle* the oneshot expires — a userspace poller cannot lose the race against the oneshot re-arming when heartbeats resume right after a brief stall (the pre-#34 Python edge detector did exactly that and silently auto-recovered from ESTOP).
+Machine stays enabled only when ALL FOUR: user hasn't pressed e-stop, a screen gave a sign of life within the last 3 s, the gateway heartbeat is alive (`oneshot.0.out` TRUE), AND no watchdog trip is latched (`webui-hb-latch.ok-out` TRUE). `oneshot` is retriggerable — each heartbeat edge restarts its 0.5 s pulse, so it self-heals when edges resume; `webui-hb-latch` is the operator-cleared latch that turns a transient stall into a real ESTOP. It runs in the **servo thread**, so it latches in the *same ~1 ms cycle* the oneshot expires — a userspace poller cannot lose the race against the oneshot re-arming when heartbeats resume right after a brief stall (the pre-#34 Python edge detector did exactly that and silently auto-recovered from ESTOP).
 
 The final signal goes to BOTH ends. `iocontrol.0.emc-enable-in` makes task E-Stop the machine, but only while task's main loop runs; `motion.enable` stops motion and disables the amplifiers in the servo thread itself (`control.c`, "motion stopped by enable input"). Without the second line a hung task kept the axes moving for 11 s after the latch dropped (VM fault test, 2026-12-05). A HAL that already drives `motion.enable` must AND its own signal with `webui-estop-final`.
 
@@ -256,11 +256,13 @@ The final signal goes to BOTH ends. `iocontrol.0.emc-enable-in` makes task E-Sto
 |---------|---------------|----------------|----------------|
 | Armed client, normal operation | heartbeat toggles at 30Hz | TRUE | ON |
 | Clients connected, **none armed** | heartbeat toggles at 30Hz | TRUE | **ON** |
-| Last client disconnects | 3s grace period: heartbeat keeps toggling | TRUE (grace) | **ON** |
-| Grace period expires, no reconnect | pins drop | FALSE | **OFF** |
-| Page refresh (reconnect within 3s) | grace cancelled on reconnect | TRUE | **ON** |
+| The last screen leaves (closed, reloaded) | the heartbeat keeps toggling for 3 s from the close | TRUE | **ON** |
+| The last screen falls silent (frozen, network gone, its process killed) | the heartbeat keeps toggling for 3 s from that screen's last heartbeat | TRUE | **ON** |
+| No sign of life of any screen for 3 s | the heartbeat ends, `connected` drops → the latch trips 0.5 s later | FALSE | **ESTOP (latched)** |
+| A screen is back within the 3 s (page refresh) | its connection is a sign of life: nothing ends | TRUE | **ON** |
+| A screen is back after the end | the heartbeat starts again only once the latch is read as tripped, 1 s after the end at the earliest; until then E-Stop Reset answers "Safety latch not confirmed yet — try again" | FALSE, then TRUE | **ESTOP (latched)** |
 | Heartbeat timeout (armed), other clients exist | force-disarm + `jog_stop()` for that client's jog (no program abort — client liveness is not safety; the HAL chain is) | TRUE | ON |
-| Heartbeat timeout (armed), last client | force-disarm + `jog_stop()` → grace starts | TRUE (grace) | ON |
+| Heartbeat timeout (armed), last client | force-disarm + `jog_stop()`; the HAL heartbeat ends at the same 3 s | FALSE | **ESTOP (latched)** |
 | Gateway crashes | `hal_watchdog.py` detects socket close → resets all pins | FALSE | **ESTOP** |
 | Gateway freezes or stalls (≥0.5 s) | heartbeat stops → `oneshot.0.out` drops FALSE → `webui-hb-latch` latches `ok-out` FALSE in the same servo cycle | TRUE | **ESTOP (latched)** |
 | User presses E-Stop | `CMD.state(ESTOP)` + forces `connected: false` | FALSE (transient) | **ESTOP** |
@@ -278,7 +280,7 @@ The sticky latch is a servo-thread `estop_latch` component named `webui-hb-latch
 | Pin | Type | Description |
 |---|---|---|
 | `webui-safety.heartbeat` | BIT OUT | Toggles at 30 Hz; drives `oneshot.0.in` (0.5 s retriggerable pulse) |
-| `webui-safety.connected` | BIT OUT | TRUE when any web client is connected (or during 3 s grace period) |
+| `webui-safety.connected` | BIT OUT | TRUE while a web client lives: its connection or its heartbeat is at most 3 s old (FALSE while E-Stop holds) |
 | `webui-safety.hb-ok-in` | BIT IN | Fed from `oneshot.0.out`; forensic edge detection only (`trip-count`, traces) — not in the safety path |
 | `webui-safety.trip-count` | U32 OUT | Monotonic count of `oneshot.0.out` FALSE edges (forensic) |
 | `webui-safety.trip-reset-out` | BIT OUT | Pulsed on operator E-Stop Reset (`trip_reset` IPC) → `webui-hb-latch.reset` |

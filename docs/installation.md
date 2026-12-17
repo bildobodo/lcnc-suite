@@ -215,7 +215,7 @@ HALFILE = hallib/lcnc_webui.hal
 
 The HAL file wires three safety conditions into the e-stop chain:
 1. **E-stop clear** — user hasn't pressed e-stop
-2. **Client connected** — at least one web client is connected (or within 3s grace period)
+2. **A screen lives** — a web client connected or sent its heartbeat within the last 3 s
 3. **Heartbeat alive** — gateway is responsive (watchdog trips after 0.5s if frozen)
 
 All three must be TRUE for the machine to stay enabled. See [Setting Up the HAL Watchdog](websocket-api.md#setting-up-the-hal-watchdog) for the full wiring details and notes on adapting to non-sim configs.
