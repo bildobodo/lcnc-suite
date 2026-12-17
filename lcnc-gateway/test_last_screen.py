@@ -56,12 +56,15 @@ class TestTheRule(unittest.TestCase):
                 ("clear: the oneshot still stands", False, 9.0, False), ("latched", True, 4.2, True),
                 ("latched, read too early: an older trip", True, 4.1, False),
                 ("an old reading, arrived late", True, 3.0, False), ("no reader", None, None, False),
-                ("no latch in this configuration", None, 4.2, True)):
+                ("the pin not read this once", None, 4.2, False),
+                ("no latch in this configuration", "none", 4.2, True)):
             with self.subTest(what):
-                life = self.life()
-                life.tick(0.0, False, 0.0)
-                life.tick(3.07, False, 3.07)
-                self.assertFalse(life.tick(3.1, False, 3.1))
+                life, before = self.life(), False
+                if latched == "none":
+                    latched = before = None
+                life.tick(0.0, before, 0.0)
+                life.tick(3.07, before, 3.07)
+                self.assertFalse(life.tick(3.1, before, 3.1))
                 life.sign(9.0)
                 self.assertEqual((life.tick(9.0, latched, read_at), life.held), (back, not back))
 
@@ -279,6 +282,18 @@ class TestTheReceipt(_Screens):
             self.assertEqual(self.ends(), [])
             self.assertEqual([c.ending for c in gateway._clients.values()], [None], "nor is its connection")
 
+    def test_the_first_overdue_look_ends_no_connection(self):
+        """The looks one by one: what a stall leaves unread arrives between two."""
+        looks: list = []
+
+        def overdue(*_a):                          # every other one
+            looks.append(len(looks) % 2 == 0)
+            return looks[-1]
+        self.screen()
+        with unittest.mock.patch.object(gateway, "_hb_stalled", overdue):
+            self.until(lambda: len(looks) > 6)
+        self.assertEqual([c.ending for c in gateway._clients.values()], [None])
+
     def test_a_screen_whose_settings_wait_lives_and_stays_armed(self):
         """… and what it sent meanwhile is handled after, in its order."""
         ws, let, order = self.screen(), threading.Event(), []
@@ -475,9 +490,11 @@ class TestTheLatchIsSecured(_Screens):
         self.until(lambda: self.hal.latched)
 
     def test_an_unread_latch_holds_it(self):
-        old = ({"trip_latched": True, "latch_read": [0.0, 0.0]}, 0.0)
-        for reading in (lambda: None, lambda: old):
-            with self.subTest(old=reading() is old), \
+        def read(begun, arrived):
+            return lambda: ({"trip_latched": True, "latch_read": [begun, begun]}, arrived or time.monotonic())
+        for what, reading in (("no reader", lambda: None), ("an old one", read(0.0, 0.01)),
+                              ("begun long before it arrives", read(0.0, None))):
+            with self.subTest(what), \
                     unittest.mock.patch.object(gateway, "_reader_state_now", reading):
                 gateway._hb_life.__init__(self.LIMIT)
                 self.hal.sent.clear()

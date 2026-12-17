@@ -274,8 +274,9 @@ class HeartbeatLife:
     screen back within its width would keep it up — motion stopped, no latch,
     no banner. `settle` is longer than that width (0.5 s) and any frame on its
     way: released is it by a reading of the latch begun `settle` after the end
-    that does not say "clear". No such reading (the reader is gone): held. A
-    configuration without the latch reads None: nothing to secure."""
+    that says "tripped". No such reading (the reader is gone, the pin not
+    read): held. A configuration whose latch was never read at all (None) has
+    nothing to secure."""
 
     def __init__(self, limit: float, settle: float = 1.0) -> None:
         self.limit, self.settle = limit, settle
@@ -283,6 +284,7 @@ class HeartbeatLife:
         self.beating = False
         self.ended_at: Optional[float] = None
         self._overdue = 0
+        self._has_latch = False
 
     def sign(self, now: float) -> None:
         self.last_sign = now
@@ -299,12 +301,13 @@ class HeartbeatLife:
         """Beats it at this tick? `latched`, `read_at`: the latch's newest
         reading and when it began (None: there is none)."""
         due = self.fresh(self.last_sign, now)
+        self._has_latch = self._has_latch or latched is not None
         if self.beating:
             self._overdue = 0 if due else self._overdue + 1
             if self._overdue >= 2:
                 self.beating, self.ended_at = False, now
             return self.beating
-        if (self.ended_at is not None and latched is not False
+        if (self.ended_at is not None and (latched or not self._has_latch)
                 and read_at is not None and read_at > self.ended_at + self.settle):
             self.ended_at = None
         self.beating, self._overdue = due and not self.held, 0

@@ -1211,11 +1211,11 @@ def _screen_lives(client: "ClientState") -> None:
 
 def _screen_left(client: "ClientState", code: int) -> None:
     """The peer's close. A page that LEFT while it lived gives the machine the
-    whole term from here: a reload is back within it. One that broke off, had
-    been silent or was ended by the gateway gives nothing more — its close can
-    come 20 s late (the WebSocket library's bound)."""
+    whole term from here: a reload is back within it. One that broke off or
+    had been silent for the term gives nothing more — the close of one the
+    gateway ended can come 20 s late (the WebSocket library's bound)."""
     now = time.monotonic()
-    if client.ending is None and code in _LEFT_CODES and _hb_life.fresh(client.sign_mono, now):
+    if code in _LEFT_CODES and _hb_life.fresh(client.sign_mono, now):
         _hb_life.sign(now)
 
 
