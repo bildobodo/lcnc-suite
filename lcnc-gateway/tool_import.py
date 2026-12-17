@@ -72,32 +72,20 @@ def _as_read_wrong(ch):
     return n.to_bytes(1, 'big') if n < 256 else ch.encode('cp1252')
 
 
-def _readable(text):
-    """Letters and signs a tool is described with: Latin with its accents, Greek,
-    punctuation and technical signs (and cp1252's own: a text still damaged once
-    more). Two real signs side by side that happen to make ONE of another script
-    ("ß°") are no damage."""
-    return all(ord(c) <= 0x17F or c in 'ƒȘșȚțˆ˜' or 0x370 <= ord(c) <= 0x3FF or 0x2000 <= ord(c) <= 0x2BFF
-               for c in text)
-
-
 def undo_misread(text):
     """A text whose UTF-8 was read as Latin-1 / Windows-1252 and stored that
     way, once or several times ("FrÃ¤ser"), as it was — or the text as it is.
-    Undone is only what is damaged WHOLE (every non-ASCII sign part of a valid
-    UTF-8 sequence) AND has the mark of it, a Â, Ã or â before a sign: every
-    umlaut, ° and dash makes one, right words do not. "Å³", "Î©" or "Ä°C"
-    alone could be either, and stay."""
-    if not any(c in text for c in 'ÂÃâ'):
-        return text
-    while not text.isascii():
+    A round is undone only while the text has the mark of one, a Â, Ã or â
+    before a sign (every umlaut, ° and dash leaves it, right words do not), and
+    is damaged WHOLE: every non-ASCII sign part of a valid UTF-8 sequence.
+    Without the mark it could be either — "Å³" is cubic ångström or a "ų" read
+    wrong, "Ï†" a "φ" — and stays, so the last round of a name with only such
+    letters is not undone (Codex R708)."""
+    while any(c in text for c in 'ÂÃâ'):
         try:
-            before = b''.join(map(_as_read_wrong, text)).decode('utf-8')
+            text = b''.join(map(_as_read_wrong, text)).decode('utf-8')
         except UnicodeError:
-            return text
-        if not _readable(before):
-            return text
-        text = before
+            break
     return text
 
 
@@ -131,6 +119,8 @@ def decode_tool_blob(raw, unit):
             fixed = {k: repaired(tool[k]) for k in _TEXTS if k in tool}
             if any(tool[k] != v for k, v in fixed.items()):
                 tool.update(fixed, text_repaired=True)
+            if 'source_format' not in tool:     # Fusion's, trimmed only now (fusion_import)
+                tool['description'] = tool['description'].strip()
     return both
 
 
