@@ -4,12 +4,15 @@ undoes it, names it in the preview and stores nothing about it. stdlib only."""
 import json
 import unittest
 
+from freecad_import import parse_freecad_data
 from fusion_import import parse_fusion_library
 from tool_import import decode_tool_blob, undo_misread
+from tool_refresh import plan_metadata_refresh
 from tool_table import _TOOL_META_FIELDS
 
 NAMES = ("Intarsienfräser D6x20x50 5.7° R1", "6mm 20° Engraving Tool", "ÄÖÜ äöü ß Ø6 ±0.1 µm ½ é",
-         "Größe „lang“ – 5 € ≤ 3 ⌀8", "Łódź řezák")
+         "Größe „lang“ – 5 € ≤ 3 ⌀8", "Łódź řezák",
+         "COUPÉ\xa0: 5", "PRÈ\xa0: 5")     # once right again, not read on into "COUPɠ" or "PRȠ"
 
 
 def damaged(text, times, codec="latin-1"):
@@ -43,9 +46,21 @@ class TestUndoMisread(unittest.TestCase):
                                       "5.7\xc3\x83\xc2\x82\xc3\x82\xc2\xb0 R1"), NAMES[0])
 
     def test_a_right_text_stays(self):
-        for text in ("", "6mm Endmill", *NAMES, "Ã", "Â 5", "ß°", "É°", "Ø°", "Fräser 5Â", "Сверло", "ドリル", "\udce4"):
+        for text in ("", "6mm Endmill", *NAMES, "Ã", "Â 5", "ß°", "É°", "Ø°", "Fräser 5Â", "Сверло", "ドリル", "\udce4",
+                     # two real signs that make ONE valid letter (Fable, 2026-12-17)
+                     "Volumen 5 Å³", "Storlek Å\xa05", "PRÈ\xa0: 5", "Ä°C 20", "Äµm", "Ä± 0.005", "Ä€ 12,50", "Ä'90",
+                     "Î© 5", "Ï† 30"):
             with self.subTest(text=text):
                 self.assertEqual(undo_misread(text), text)
+
+    def test_what_could_be_either_needs_the_mark_of_the_damage(self):
+        """Greek and Polish letters alone leave no Â / Ã / â when read wrong once;
+        read wrong again, or beside an umlaut, they do."""
+        for name in ("φ 30", "Ω 5", "frez ł"):
+            with self.subTest(name=name):
+                self.assertEqual(undo_misread(damaged(name, 1)), damaged(name, 1))
+                self.assertEqual(undo_misread(damaged(name, 3, "cp1252")), name)
+                self.assertEqual(undo_misread(damaged(name + " 5°", 1)), name + " 5°")
 
     def test_damaged_in_part_is_left_alone(self):
         text = "Fräser " + damaged("6°", 1)
@@ -66,6 +81,22 @@ class TestTheImport(unittest.TestCase):
         tool = self.decode(library(bad, **more))[0][0]
         self.assertEqual((tool["holder"], tool["presets"]),
                          ("Spannzange kurz ü", [{"name": "Alu weich, Nässe", "n": 18000}]))
+
+    def test_the_identity_stays_as_the_file_has_it(self):
+        """What an earlier import stored from the same damaged file is compared
+        with it at a refresh (Fable, 2026-12-17)."""
+        bad = damaged("Fräser", 3)
+        tool = self.decode(library(bad, guid=bad, **{"start-values": {"presets": [{"guid": bad, "name": bad}]}}))[0][0]
+        self.assertEqual((tool["description"], tool["fusion_guid"], tool["presets"]),
+                         ("Fräser", bad, [{"guid": bad, "name": "Fräser"}]))
+        bit = {"version": 2, "id": bad, "name": bad, "shape": "endmill.fcstd", "attribute": {"Material": bad},
+               "parameter": {"Diameter": "6 mm", "Length": "50 mm", "CuttingEdgeHeight": "30 mm", "ShankDiameter": "6 mm"}}
+        tool = self.decode(bit)[0][0]
+        self.assertEqual((tool["description"], tool["material"], tool["source_id"], tool["source_metadata"]),
+                         ("Fräser", "Fräser", bad, bit))
+        before = parse_freecad_data(bit, "mm")[0][0]
+        plan = plan_metadata_refresh([tool], [], [{"T": 1, "D": 6.0}], {"1": before})
+        self.assertEqual((plan["updated"], plan["library"]["1"]["description"]), ([1], "Fräser"))
 
     def test_a_right_file_is_imported_as_before(self):
         for encoding in ("utf-8", "utf-8-sig", "utf-16"):

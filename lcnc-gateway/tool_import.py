@@ -73,19 +73,23 @@ def _as_read_wrong(ch):
 
 
 def _readable(text):
-    """Letters and signs a tool is described with: Latin, Greek, punctuation
-    and technical signs (and cp1252's two accents: a text still damaged once
-    more). Two real signs side by side that happen to make ONE of another
-    script ("ß°") are no damage."""
-    return all(ord(c) <= 0x24F or c in '\u02c6\u02dc' or 0x370 <= ord(c) <= 0x3FF or 0x2000 <= ord(c) <= 0x2BFF
+    """Letters and signs a tool is described with: Latin with its accents, Greek,
+    punctuation and technical signs (and cp1252's own: a text still damaged once
+    more). Two real signs side by side that happen to make ONE of another script
+    ("ß°") are no damage."""
+    return all(ord(c) <= 0x17F or c in 'ƒȘșȚțˆ˜' or 0x370 <= ord(c) <= 0x3FF or 0x2000 <= ord(c) <= 0x2BFF
                for c in text)
 
 
 def undo_misread(text):
     """A text whose UTF-8 was read as Latin-1 / Windows-1252 and stored that
     way, once or several times ("FrÃ¤ser"), as it was — or the text as it is.
-    Only a text that is damaged WHOLE is undone: every non-ASCII sign in it
-    must be part of a valid UTF-8 sequence, which real words never are."""
+    Undone is only what is damaged WHOLE (every non-ASCII sign part of a valid
+    UTF-8 sequence) AND has the mark of it, a Â, Ã or â before a sign: every
+    umlaut, ° and dash makes one, right words do not. "Å³", "Î©" or "Ä°C"
+    alone could be either, and stay."""
+    if not any(c in text for c in 'ÂÃâ'):
+        return text
     while not text.isascii():
         try:
             before = b''.join(map(_as_read_wrong, text)).decode('utf-8')
@@ -97,12 +101,19 @@ def undo_misread(text):
     return text
 
 
+#: What a person reads of a tool. Not its identity (source_id, fusion_guid) nor
+#: the source's own record (source_metadata): those are compared with the
+#: library at a refresh and stay as the file has them (Fable, 2026-12-17).
+_TEXTS = ('description', 'material', 'holder', 'presets')
+
+
 def _repair(value):
-    """`value` with every text in it undone (undo_misread), keys untouched."""
+    """`value` with every text in it undone (undo_misread), keys and a preset's
+    guid untouched."""
     if isinstance(value, str):
         return undo_misread(value)
     if isinstance(value, dict):
-        return {k: _repair(v) for k, v in value.items()}
+        return {k: v if k == 'guid' else _repair(v) for k, v in value.items()}
     if isinstance(value, list):
         return [_repair(v) for v in value]
     return value
@@ -115,10 +126,10 @@ def decode_tool_blob(raw, unit):
     umlaut and degree sign of a Fusion export read wrong three times over."""
     both = _decode_tool_blob(raw, unit)
     for tools in both:
-        for i, tool in enumerate(tools):
-            fixed = {k: _repair(v) for k, v in tool.items()}
-            if fixed != tool:
-                tools[i] = {**fixed, 'text_repaired': True}
+        for tool in tools:
+            fixed = {k: _repair(tool[k]) for k in _TEXTS if k in tool}
+            if any(tool[k] != v for k, v in fixed.items()):
+                tool.update(fixed, text_repaired=True)
     return both
 
 
