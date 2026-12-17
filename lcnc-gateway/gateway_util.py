@@ -260,11 +260,55 @@ def trip_latch_input(reader_state, now: float, stale_sec: float) -> Tuple[Any, D
                      "arrival": arrival, "stale": (now - arrival) > stale_sec}
 
 
-def hal_heartbeat_due(last_sign: Optional[float], now: float, limit: float) -> bool:
-    """Does the HAL heartbeat still run: is the newest sign of life of any
-    screen at most `limit` seconds old — exactly `limit` still is. None: no
-    screen yet."""
-    return last_sign is not None and now - last_sign <= limit
+class HeartbeatLife:
+    """Whether the HAL heartbeat beats: one state, asked by every tick of the
+    gateway's heartbeat loop (operator 2026-12-16; Codex R708).
+
+    It beats while the newest sign of life of ANY screen is at most `limit`
+    seconds old, and ends at the second overdue tick in a row: after a stall
+    of the loop the signs lie unread in the sockets, and the receivers run
+    between the two ticks.
+
+    Once ended it is HELD until the HAL latch is secured for this end. The
+    latch hears only the oneshot, which every edge of the pin restarts: a
+    screen back within its width would keep it up — motion stopped, no latch,
+    no banner. `settle` is longer than that width (0.5 s) and any frame on its
+    way: released is it by a reading of the latch begun `settle` after the end
+    that does not say "clear". No such reading (the reader is gone): held. A
+    configuration without the latch reads None: nothing to secure."""
+
+    def __init__(self, limit: float, settle: float = 1.0) -> None:
+        self.limit, self.settle = limit, settle
+        self.last_sign: Optional[float] = None
+        self.beating = False
+        self.ended_at: Optional[float] = None
+        self._overdue = 0
+
+    def sign(self, now: float) -> None:
+        self.last_sign = now
+
+    def fresh(self, sign: Optional[float], now: float) -> bool:
+        """Exactly `limit` still is."""
+        return sign is not None and now - sign <= self.limit
+
+    @property
+    def held(self) -> bool:
+        return self.ended_at is not None
+
+    def tick(self, now: float, latched: Optional[bool], read_at: Optional[float]) -> bool:
+        """Beats it at this tick? `latched`, `read_at`: the latch's newest
+        reading and when it began (None: there is none)."""
+        due = self.fresh(self.last_sign, now)
+        if self.beating:
+            self._overdue = 0 if due else self._overdue + 1
+            if self._overdue >= 2:
+                self.beating, self.ended_at = False, now
+            return self.beating
+        if (self.ended_at is not None and latched is not False
+                and read_at is not None and read_at > self.ended_at + self.settle):
+            self.ended_at = None
+        self.beating, self._overdue = due and not self.held, 0
+        return self.beating
 
 
 def evaluate_trip_latch(fault_latched, last_latched, baseline_seen) -> dict:

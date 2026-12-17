@@ -348,7 +348,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
 
     def test_only_the_named_places_set_a_right(self):
         self.assertEqual(sorted(w for name, attr, w in self.src.attrs if (name, attr) == ("_write_right", "set")),
-                         ["_follow_up", "_orphan_stops", "_run_stop_job", "ws_endpoint", "ws_endpoint.cmd_worker"])
+                         ["_follow_up", "_orphan_stops", "_run_stop_job", "ws_endpoint.cmd_worker", "ws_endpoint.take"])
 
     def test_who_writes_files_under_the_writers_status(self):
         """Everyone else's work there goes to the command thread, which a disk
@@ -1721,6 +1721,7 @@ class TestHalOutputs(_Right):
         gateway._shared_status = _payload(inpos=True, current_vel=0.0)
         gateway._cmd_lock = None
         with mock.patch.object(gateway, "_estop_hold", True), \
+                mock.patch.object(gateway._hb_life, "beating", True), \
                 mock.patch.object(gateway, "_estop_reset_outcome", outcome), \
                 mock.patch.object(gateway, "_request_process_shutdown", lambda why: self.hal.append({"shutdown": why})):
             asyncio.run(go())

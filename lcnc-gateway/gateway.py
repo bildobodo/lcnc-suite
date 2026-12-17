@@ -108,7 +108,7 @@ from gateway_util import (
     finite_float,
     finite_int,
     evaluate_trip_latch,
-    hal_heartbeat_due,
+    HeartbeatLife,
     trip_latch_input,
     evaluate_safety_chain,
     PREVIEW_SCHEMA,
@@ -460,6 +460,10 @@ _ws_init_sem = asyncio.Semaphore(_WS_INIT_LIMIT)
 # behind work; the event loop itself was never the problem (_cmd_blocking
 # runs on a thread).
 _WS_CMD_QUEUE_MAX = 32
+# Frames a connection's settings work keeps waiting (ws_endpoint's `begin`):
+# read on this far behind it, then no further.
+_WS_KEPT_MAX = 256
+_WS_FRAME_WAIT_TRACE_S = 1.0   # a frame that waited longer is named (ws.frame_waited)
 # Stop-class commands are never rejected by backpressure ("no stop command
 # may be droppable", docs/decisions.md) — a 4× hard cap still bounds a
 # broken client.
@@ -488,6 +492,18 @@ _JOG_LEASED_STARTS = _JOG_LEASE_FRAMES - {"jog_lease_end"}
 # MT699-01): a disarm acts at its receipt and never reaches the worker, and
 # arming is ONE step without an await — what has begun is done.
 _WS_NO_PREEMPT = _WS_STOP_CMDS
+
+
+#: The frames the reader takes itself (ws_endpoint's `take`); every other one is
+#: a command for the connection's worker.
+_READER_FRAMES = frozenset({
+    "hello", "safety_trip_ack", "get_settings", "save_settings", "device_rename", "device_reset", "device_delete",
+    "device_save", "client_diag", "timing_log", "halshow_live", "halshow_refresh", "tab_visibility", "jog_renew"})
+
+
+def _kept_commands(client: Any) -> List[Dict[str, Any]]:
+    """The worker's commands among the frames kept behind settings work."""
+    return [m for m, _t in client.kept if m["cmd"] not in _READER_FRAMES]
 
 
 def _is_disarm(msg: Mapping[str, Any]) -> bool:
@@ -984,11 +1000,14 @@ import signal
 import hal_bridge as _hal_bridge_mod
 
 _hal_last_hb = False
-# The newest sign of life of ANY screen (monotonic), and how long the HAL
-# heartbeat outlives it (operator 2026-12-16: 3 s, whether the last screen
-# was closed or went silent; a reload is back within it). See _sign_of_life.
-_last_sign_mono: Optional[float] = None
+# How long the HAL heartbeat outlives the last sign of life of any screen
+# (operator 2026-12-16: 3 s, closed or silent; a reload is back within it).
 _LAST_SIGN_SEC = 3.0
+_hb_life = HeartbeatLife(_LAST_SIGN_SEC)
+#: The close codes of a page that LEFT: a reload, a closed tab or window, a
+#: navigation (1001 from Chromium 148 and Firefox 150, measured 2026-12-17),
+#: its own script's close (1000; 1005 without a code). 1006: it broke off.
+_LEFT_CODES = frozenset({1000, 1001, 1005})
 _estop_hold = False  # hold connected=FALSE during UI e-stop
 
 # Bound for CMD.wait_complete() on short mode/teleop/abort transitions.
@@ -1182,13 +1201,28 @@ async def _reader_configure_extra_pins() -> None:
                     exc=type(e).__name__, msg=str(e))
 
 
-def _sign_of_life() -> None:
-    """A screen lives: it connected, its `heartbeat` was read, or it left
-    without having been silent before (a closed window, a reload). The end of a
-    connection that was silent already is none, however late it is noticed — a
-    vanished peer's close takes the WebSocket library up to 20 s."""
-    global _last_sign_mono
-    _last_sign_mono = time.monotonic()
+def _screen_lives(client: "ClientState") -> None:
+    """A sign of life: the connection was accepted, or its `heartbeat` ARRIVED
+    (_book_heartbeat). None once its end is decided."""
+    if client.ending is None:
+        client.sign_mono = time.monotonic()
+        _hb_life.sign(client.sign_mono)
+
+
+def _screen_left(client: "ClientState", code: int) -> None:
+    """The peer's close. A page that LEFT while it lived gives the machine the
+    whole term from here: a reload is back within it. One that broke off, had
+    been silent or was ended by the gateway gives nothing more — its close can
+    come 20 s late (the WebSocket library's bound)."""
+    now = time.monotonic()
+    if client.ending is None and code in _LEFT_CODES and _hb_life.fresh(client.sign_mono, now):
+        _hb_life.sign(now)
+
+
+def _hal_connected() -> bool:
+    """What `webui-safety.connected` says: every writer asks here, so none
+    takes the pin back up while the heartbeat has ended or E-Stop holds."""
+    return _hb_life.beating and not _estop_hold
 
 
 _heartbeat_task: Optional[asyncio.Task] = None
@@ -1197,12 +1231,11 @@ _heartbeat_task: Optional[asyncio.Task] = None
 async def _heartbeat_loop():
     """Independent HAL heartbeat — decoupled from status processing.
 
-    Toggles at POLL_HZ while the newest sign of life of any screen is at most
-    _LAST_SIGN_SEC old (_sign_of_life) — whether it LIVES, not whether a
-    connection still exists. Then heartbeat and `connected` end at once and the
-    HAL chain trips. Silence counts from the second tick in a row: after a
-    stall of this loop the signs may still lie unread in the sockets, and the
-    readers run between the two ticks. The only place that toggles the pin.
+    Toggles at POLL_HZ while a screen LIVES (HeartbeatLife: its signs, not
+    whether a connection still exists). Then heartbeat and `connected` go down
+    and the HAL chain trips; they are sent at every tick until the latch is
+    secured — one lost frame would leave `connected` up. The only place that
+    toggles the pin.
     E-Stop is handled via the independent command path (ws.receive →
     per-client cmd_worker → handle_command) so a stuck status_loop does not
     block safety controls.
@@ -1237,7 +1270,6 @@ async def _heartbeat_loop():
     # normal. Threshold 100ms — well under the 200 ms HB-STALL threshold so
     # we catch sub-stall scheduling jitter that otherwise compounds silently.
     _hb_last_pre_send = time.monotonic()
-    beating, overdue = False, 0
     while True:
         _hb_pre_send = time.monotonic()
         _hb_pre_send_gap = (_hb_pre_send - _hb_last_pre_send) * 1000
@@ -1249,18 +1281,18 @@ async def _heartbeat_loop():
                 flush=True,
             )
         _hb_last_pre_send = _hb_pre_send
-        if hal_heartbeat_due(_last_sign_mono, _hb_pre_send, _LAST_SIGN_SEC):
-            beating, overdue = True, 0
-        elif beating:
-            overdue += 1
-            beating = overdue < 2
-            if not beating:
-                _hal_send({"heartbeat": False, "connected": False})
-                _trace.emit("hal.heartbeat_ended", level="warn", clients=len(_clients),
-                            silent_ms=round((_hb_pre_send - (_last_sign_mono or 0.0)) * 1000))
-        if beating:
+        _beat, _held = _hb_life.beating, _hb_life.held
+        _latched, _basis = trip_latch_input(_reader_state_now(), _hb_pre_send, _hal_bridge.stale_sec)
+        if _hb_life.tick(_hb_pre_send, _latched, (_basis["read"] or [_basis["arrival"]])[0]):
             _hal_last_hb = not _hal_last_hb
-            _hal_send({"heartbeat": _hal_last_hb, "connected": not _estop_hold})
+            _hal_send({"heartbeat": _hal_last_hb, "connected": _hal_connected()})
+        elif _hb_life.held:
+            _hal_send({"heartbeat": False, "connected": False})
+        if _beat and not _hb_life.beating:
+            _trace.emit("hal.heartbeat_ended", level="warn", clients=len(_clients),
+                        silent_ms=round((_hb_pre_send - (_hb_life.last_sign or 0.0)) * 1000))
+        elif _held and not _hb_life.held:
+            _trace.emit("hal.heartbeat_released", latched=_latched)
         await asyncio.sleep(_hb_expected)
         _hb_now = time.monotonic()
         # Any gap >200ms between heartbeat ticks is within the 500ms watchdog
@@ -10330,6 +10362,44 @@ async def _settle_disarm(client_id: Optional[int], client: "ClientState", why: s
                                **({"stop_failed": failed} if failed else {}), **echo})
 
 
+def _book_heartbeat(client: "ClientState", msg: Dict[str, Any]) -> None:
+    """A `heartbeat` arrived: its screen lives, and is answered."""
+    _screen_lives(client)
+    client.last_hb, client.last_hb_mono = time.time(), time.monotonic()
+    client.hb_mono = client.last_hb_mono
+    seq = msg.get("seq")
+    client.hb_seq = seq if isinstance(seq, int) and not isinstance(seq, bool) and 0 <= seq < 2**53 else None
+    client.hb_ring.append(client.last_hb_mono)
+    _client_reply(client, {"type": "pong"})
+
+
+def _read_frame(client: "ClientState", client_id: int, frame: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A received frame's message: an object whose `cmd` is a string. None:
+    it was no such thing — answered here, the socket is read on (package 3a,
+    #27, Codex R363 VM363-03: it used to end the connection)."""
+    raw = frame.get("text")
+    if raw is None:
+        if not client.binary_warned:
+            client.binary_warned = True  # once per connection — a broken client repeats
+            _trace.emit("ws.binary_frame_rejected", level="warn", client_id=client_id,
+                        bytes=len(frame.get("bytes") or b""))
+        _client_reply(client, {"type": "reply", "ok": False, "error": "Commands must be text JSON frames"})
+        return None
+    try:
+        msg = json.loads(raw)
+    except Exception:
+        _client_reply(client, {"type": "reply", "ok": False, "error": "Invalid JSON"})
+        return None
+    client.frames_rx += 1  # hb-stall forensics: ANY frame counts as delivery
+    if isinstance(msg, dict) and isinstance(msg.get("cmd"), str):
+        return msg
+    _trace.emit("ws.frame_malformed", level="warn", client_id=client_id, kind=type(msg).__name__,
+                cmd_type=type(msg.get("cmd")).__name__ if isinstance(msg, dict) else None)
+    _client_reply(client, {"type": "reply", "ok": False, "error": "Malformed frame — reload the page",
+                           **(_req_echo(msg) if isinstance(msg, dict) else {})})
+    return None
+
+
 def _connection_ends(client: "ClientState", why: str) -> bool:
     """The connection's end is DECIDED — whoever decides it calls this in that
     step, before it awaits anything (a goodbye, a close): a terminal send
@@ -12741,6 +12811,8 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # Acknowledge -> re-Arm if needed -> E-Stop Reset -> Machine On.
         if _unacked_trip is not None:
             return {"ok": False, "error": "Safety trip not acknowledged"}
+        if _hb_life.held:   # the heartbeat has ended, the latch is not secured yet (about 1 s)
+            return {"ok": False, "error": "Safety latch not confirmed yet — try again"}
         require_armed(armed)
         # Do NOT pre-check emc_enable_in here. Standard LinuxCNC safety
         # chains feed iocontrol.0.user-enable-out back into the AND that
@@ -12781,7 +12853,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
             cut = _cut_short(refused)
             return {"ok": False, "error": f"{cut[:1].upper()}{cut[1:]} — NML reset not sent"}
         _estop_hold = False
-        _hal_send({"connected": True})
+        _hal_send({"connected": _hal_connected()})
         return await _estop_reset_outcome(conn, booked)
 
     if cmd == "machine_on":
@@ -19281,7 +19353,8 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
     R505 Q-C2, R506 Q2-C1). Synchronous — ONE loop step, no await, no lock —
     and run in FULL at every arrival, a join and one past the origin bound
     too (R506: what began between two Aborts must not survive the second):
-      1. drain every connection's queue (_dropped_at_stop, Q505-1),
+      1. drain every connection's queue (_dropped_at_stop, Q505-1) and what it
+         keeps behind its settings work,
       2. release every dropped item's action hold — before any reply exists,
       3. void every open start ask (S1 seam),
       4. preempt every connection's in-flight non-stop handler,
@@ -19304,6 +19377,9 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
                 for it in items:
                     if not _dropped_at_stop(it[0]):
                         c.cmd_queue.put_nowait(it)       # kept: in their FIFO order
+                late = [m for m in _kept_commands(c) if _dropped_at_stop(m)]
+                c.kept = collections.deque(it for it in c.kept if not any(it[0] is m for m in late))
+                drop += [(m, 0.0, None, None) for m in late]
                 if drop:
                     dropped.append((cid, c, drop))
             except Exception as e:  # noqa: BLE001 - one connection's fault never skips the stop
@@ -19472,7 +19548,7 @@ async def ws_endpoint(ws: WebSocket):
             _trace.emit("ws.auth_rejected", level="warn", peer=_peer_of(ws), reason="token")
             await ws.close(code=1008)
             return
-        global _next_client_id, _estop_hold, _unacked_trip, _last_trip_ack
+        global _next_client_id, _unacked_trip, _last_trip_ack
         global _last_fault_latched, _trip_baseline_seen
         client_id = _next_client_id
         _next_client_id += 1
@@ -19484,7 +19560,7 @@ async def ws_endpoint(ws: WebSocket):
             last_hb_mono=time.monotonic(),
         )
         client = _clients[client_id]  # M3 de-closure: per-connection state object
-        _sign_of_life()
+        _screen_lives(client)
         _start_heartbeat()
         _start_status_poller()
         _start_reader_recv_loop()
@@ -19608,6 +19684,7 @@ async def ws_endpoint(ws: WebSocket):
             _last_macros_ver = _macros_version
             _last_gen = 0  # tracks which _status_gen we last processed
             _consec_fails = 0  # consecutive status_loop exceptions — bail after 10
+            _silent = 0  # looks in a row at which this client's heartbeat was overdue
             # Spindle feedback scale: 60 if pin outputs RPS (default), 1 if RPM
             _ss_init = await asyncio.to_thread(load_settings)  # file read off the loop (B3)
             _machine_s = _ss_init.get("machine", {})
@@ -20155,7 +20232,10 @@ async def ws_endpoint(ws: WebSocket):
                         # 3 s budget while heartbeats arrived on schedule → false
                         # disarm. time.monotonic() is immune in both directions
                         # (a backward step also can't keep a dead client "fresh").
-                        if _hb_stalled(_clients[client_id].last_hb_mono, time.monotonic()):
+                        # And judged like the HAL heartbeat (HeartbeatLife): at the
+                        # second look, after a stall of the loop its signs are unread.
+                        _silent = _silent + 1 if _hb_stalled(client.last_hb_mono, time.monotonic()) else 0
+                        if _silent >= 2:
                             if client.armed:
                                 # disarmed, the jog stop owed by its own task; no
                                 # resume entry — an unhealthy client: the operator
@@ -20202,7 +20282,7 @@ async def ws_endpoint(ws: WebSocket):
                                 # Non-armed client stalled — evict to keep _clients accurate
                                 # Closing WS triggers finally block → removes from _clients.
                                 # The close keeps the WS library's own bound (NOT _END_CLOSE_S): nothing
-                                # waits for it — the HAL heartbeat counts signs of life (_sign_of_life),
+                                # waits for it — the HAL heartbeat counts signs of life (_screen_lives),
                                 # and this client has given none for _HB_STALL_SEC.
                                 _connection_ends(client, "heartbeat timeout")   # before the close is awaited
                                 try:
@@ -20364,72 +20444,58 @@ async def ws_endpoint(ws: WebSocket):
             client_id, client, end=lambda why: _end_ws_connection(ws, client, client_id, _reader_task, why))))
 
     _disc_reason = "unknown"
-    _binary_frame_warned = False
+    # The reader awaits NOTHING but the next frame, and takes it in the step
+    # that received it (an Abort's arrival, R1/M10): what takes time is begun
+    # as `job`, and the frames behind it are kept for its end, in their order
+    # (client.kept). A heartbeat counts when it arrives, whatever the job waits
+    # for (a settings save on a slow disk read as a silent screen, Codex R708);
+    # an Abort and an E-Stop act then too.
+    job: Optional[asyncio.Task] = None
     try:
         client.reader_live = True
-        while True:
-            _set_phase(f"ws.receive client#{client_id}")
-            # Not receive_text(): a BINARY frame makes starlette's
-            # receive_text() raise KeyError('text'), which sails past the
-            # (WebSocketDisconnect, RuntimeError) handler below and tears the
-            # connection down through the armed-disconnect side effects — one
-            # stray frame from a broken client killed its session. Receive
-            # raw, reject non-text politely, keep the connection alive.
-            _wsmsg = await ws.receive()
-            if _wsmsg["type"] == "websocket.disconnect":
-                # Mirror receive_text()'s disconnect semantics for the
-                # handler below.
-                raise WebSocketDisconnect(_wsmsg.get("code", 1000))
-            raw = _wsmsg.get("text")
-            if raw is None:
-                if not _binary_frame_warned:
-                    _binary_frame_warned = True  # once per connection — a broken client repeats
-                    _trace.emit("ws.binary_frame_rejected", level="warn",
-                                client_id=client_id,
-                                bytes=len(_wsmsg.get("bytes") or b""))
-                _client_reply(client, {"type": "reply", "ok": False,
-                                        "error": "Commands must be text JSON frames"})
-                continue
-            try:
-                msg = json.loads(raw)
-            except Exception:
-                _client_reply(client, {"type": "reply", "ok": False, "error": "Invalid JSON"})
-                continue
-            # package 3a (#27, Codex R363 VM363-03): a frame that is no object, or
-            # whose cmd is no string, is answered and the socket keeps reading —
-            # it ended the reader (AttributeError, an unhashable cmd's TypeError
-            # in a set lookup) and with it the connection, through the
-            # armed-disconnect side effects.
-            if not isinstance(msg, dict) or not isinstance(msg.get("cmd"), str):
-                if client_id in _clients:
-                    _clients[client_id].frames_rx += 1
-                _trace.emit("ws.frame_malformed", level="warn", client_id=client_id, kind=type(msg).__name__,
-                            cmd_type=type(msg.get("cmd")).__name__ if isinstance(msg, dict) else None)
-                _client_reply(client, {"type": "reply", "ok": False, "error": "Malformed frame — reload the page",
-                                        **(_req_echo(msg) if isinstance(msg, dict) else {})})
-                continue
+
+        def refuse(msg: Dict[str, Any], e: Exception) -> None:
+            # The closing half of #27 (R363 VM363-03): a frame the reader
+            # or one of its helpers could not handle is refused, never the
+            # end of the connection. Each field still has its own check —
+            # this catch only keeps a missed form from tearing it down.
+            _trace.emit_exc("ws.reader_frame_failed", e, client_id=client_id, cmd=msg.get("cmd"))
+            _lkey = _leased_start_key(client.conn_key, msg)
+            if _lkey is not None:
+                _jog_leases.end(_lkey, by="refused")     # like the full queue's: its stop is the timer's
+            _client_reply(client, {"type": "reply", "cmd": msg.get("cmd"), "ok": False,
+                                    "error": f"Frame refused — {type(e).__name__}", **_req_echo(msg)})
+
+        def begin(msg: Dict[str, Any], work: Awaitable[None]) -> None:
+            async def run() -> None:
+                nonlocal job
+                try:
+                    await work
+                except Exception as e:  # noqa: BLE001 — answered and traced; the frames behind it go on
+                    refuse(msg, e)
+                finally:
+                    job = None      # cancelled too: nothing may wait for it for ever
+                while client.kept and job is None:
+                    behind, arrived = client.kept.popleft()
+                    waited = time.monotonic() - arrived
+                    if waited > _WS_FRAME_WAIT_TRACE_S:
+                        _trace.emit("ws.frame_waited", level="warn", client_id=client_id, cmd=behind["cmd"],
+                                    ms=round(waited * 1000), behind=msg["cmd"])
+                    take(behind)
+            nonlocal job
+            job = register_bg_task(asyncio.create_task(run()))
+
+        async def answer(work: Awaitable[Dict[str, Any]]) -> None:
+            _client_reply(client, await work)
+
+        def take(msg: Dict[str, Any]) -> None:
+            global _unacked_trip, _last_trip_ack
             try:
                 _set_phase(f"handle_msg cmd={msg.get('cmd', '?')} client#{client_id}")
-                if client_id in _clients:
-                    _clients[client_id].frames_rx += 1  # hb-stall forensics: ANY frame counts as delivery
                 # THIS frame's right, taken at its receipt — for what the
                 # reader handles itself, for every task it starts here, and
                 # with the command into the queue (admission package stage 3a)
                 _write_right.set(_receipt_right(client, msg["cmd"]))
-
-                if msg.get("cmd") == "heartbeat":
-                    if client_id in _clients:
-                        _now_mono = time.monotonic()
-                        _clients[client_id].last_hb = time.time()
-                        _clients[client_id].last_hb_mono = _now_mono
-                        _sign_of_life()
-                        _clients[client_id].hb_mono = _now_mono
-                        _hb_seq = msg.get("seq")
-                        _clients[client_id].hb_seq = (_hb_seq if isinstance(_hb_seq, int) and not isinstance(_hb_seq, bool)
-                                                      and 0 <= _hb_seq < 2**53 else None)
-                        _clients[client_id].hb_ring.append(_now_mono)
-                    _client_reply(client, {"type": "pong"})
-                    continue
 
                 if msg.get("cmd") == "jog_renew":
                     # The jog lease's renewal (P1b): bookkeeping in the reader
@@ -20439,7 +20505,7 @@ async def ws_endpoint(ws: WebSocket):
                     # answered so the page ends that gesture.
                     for _dead in _receive_jog_renew(client.conn_key, msg):
                         _client_reply(client, {"type": "jog_lease_expired", "id": _dead, "late_renewal": True})
-                    continue
+                    return
 
                 if msg.get("cmd") == "hello":
                     # Tab handshake: captures session_id for armed-resume across
@@ -20462,7 +20528,7 @@ async def ws_endpoint(ws: WebSocket):
                                     kind=type(_sid).__name__)
                         _client_reply(client, {"type": "reply", "ok": False,
                                                 "error": "Malformed hello — reload the page"})
-                        continue
+                        return
                     if isinstance(_sid, str) and _sid:
                         client.session_id = _sid
                     want_resume = msg.get("resume_armed") is True   # only the literal true resumes (R363)
@@ -20514,19 +20580,21 @@ async def ws_endpoint(ws: WebSocket):
                                     f"session.resume_denied_{_hold_state}",
                                     client_id=client_id, session_id=_sid,
                                 )
-                    # The device profile (settings split, R335–R337): bound ONCE,
-                    # by the connection's first hello, never swapped inside it — a
-                    # tab whose stored token changed opens a new connection.
-                    await _bind_device(client, client_id, client_ip, msg)
-                    # This connection's key for protected HTTP writes (button
-                    # gates BG-14) — minted with the connection, the same for
-                    # every hello on it.
-                    _client_reply(client, {"type": "reply", "ok": True, "armed": client.armed,
-                                            "conn_key": client.conn_key})
-                    # its settings_init; `settings_ready` (the reconcile acts
-                    # from then) is booked when it WENT OUT (Codex R555 MT-I80)
-                    await _send_settings_view(ws, client, "settings_init")
-                    continue
+                    async def bind() -> None:
+                        # The device profile (settings split, R335–R337): bound ONCE,
+                        # by the connection's first hello, never swapped inside it — a
+                        # tab whose stored token changed opens a new connection.
+                        await _bind_device(client, client_id, client_ip, msg)
+                        # This connection's key for protected HTTP writes (button
+                        # gates BG-14) — minted with the connection, the same for
+                        # every hello on it.
+                        _client_reply(client, {"type": "reply", "ok": True, "armed": client.armed,
+                                                "conn_key": client.conn_key})
+                        # its settings_init; `settings_ready` (the reconcile acts
+                        # from then) is booked when it WENT OUT (Codex R555 MT-I80)
+                        await _send_settings_view(ws, client, "settings_init")
+                    begin(msg, bind())
+                    return
 
                 if msg.get("cmd") == "safety_trip_ack":
                     # Clearing the banner is independent of clearing the latch: the
@@ -20546,18 +20614,18 @@ async def ws_endpoint(ws: WebSocket):
                         _client_reply(client, {"type": "reply", "ok": False, "error":
                                                 "No trip to acknowledge" if acked is None
                                                 else "Trip changed — acknowledge again"})
-                        continue
+                        return
                     _last_trip_ack = {"id": acked}
                     _unacked_trip = None
                     # Audit: without this, an acknowledged trip is invisible in the
                     # trace — an armed client after a trip looks like a gate bypass.
                     _trace.emit("safety.trip_acknowledged", client_id=client_id, trip_id=acked)
                     _client_reply(client, {"type": "reply", "ok": True})
-                    continue
+                    return
 
                 if msg.get("cmd") == "get_settings":
-                    await _send_settings_view(ws, client, "settings_init")
-                    continue
+                    begin(msg, _send_settings_view(ws, client, "settings_init"))
+                    return
 
                 if msg.get("cmd") == "save_settings":
                     if msg.get("section") == "features":
@@ -20566,19 +20634,19 @@ async def ws_endpoint(ws: WebSocket):
                         async def _reply_later(m=msg):
                             _client_reply(client, await _ws_save_settings(client, m))
                         register_bg_task(asyncio.create_task(_reply_later()))
-                        continue
-                    _client_reply(client, await _ws_save_settings(client, msg))
-                    continue
+                        return
+                    begin(msg, answer(_ws_save_settings(client, msg)))
+                    return
 
                 if (msg.get("cmd") == "device_rename" or msg.get("cmd") == "device_reset"
                         or msg.get("cmd") == "device_delete"):
-                    _client_reply(client, await _ws_device_command(client, msg))
-                    continue
+                    begin(msg, answer(_ws_device_command(client, msg)))
+                    return
 
                 if msg.get("cmd") == "device_save":
                     # M8: this connection's unsaved device gets its profile
-                    _client_reply(client, await _ws_device_save(client, msg))
-                    continue
+                    begin(msg, answer(_ws_device_save(client, msg)))
+                    return
 
                 if msg.get("cmd") == "client_diag":
                     # Periodic browser-side diagnostics (heap, Three.js counters,
@@ -20596,14 +20664,14 @@ async def ws_endpoint(ws: WebSocket):
                         _trace.emit("client.diag", client_id=client_id,
                                     **{k: v for k, v in data.items() if k not in ("client_id", "tag")})
                     # Fire-and-forget — no reply, no ack, to keep this off the hot path.
-                    continue
+                    return
 
                 if msg.get("cmd") == "timing_log":
                     global _timing_log_enabled, _timing_log_path
                     if not isinstance(msg.get("enable"), bool):   # a JSON boolean (R363)
                         _client_reply(client, {"type": "reply", "ok": False, "enabled": _timing_log_enabled,
                                                 "error": "timing_log: enable must be true or false"})
-                        continue
+                        return
                     _timing_log_enabled = msg["enable"]
                     if _timing_log_enabled:
                         from datetime import datetime
@@ -20613,7 +20681,7 @@ async def ws_endpoint(ws: WebSocket):
                             _trace.emit("timing.log_no_log_dir", level="error")
                             _timing_log_enabled = False
                             _client_reply(client, {"type": "reply", "ok": False, "enabled": False})
-                            continue
+                            return
                         timing_dir = os.path.join(base, "timing")
                         os.makedirs(timing_dir, exist_ok=True)
                         _timing_log_path = os.path.join(timing_dir, f"timing-{stamp}.jsonl")
@@ -20622,13 +20690,13 @@ async def ws_endpoint(ws: WebSocket):
                         if _timing_log_path:
                             _trace.emit("timing.log_stopped", path=_timing_log_path)
                     _client_reply(client, {"type": "reply", "ok": True, "enabled": _timing_log_enabled})
-                    continue
+                    return
 
                 if msg.get("cmd") == "halshow_live":
                     if not isinstance(msg.get("on"), bool):   # a JSON boolean (R363)
                         _client_reply(client, {"type": "reply", "ok": False,
                                                 "error": "halshow_live: on must be true or false"})
-                        continue
+                        return
                     on = msg["on"]
                     if client_id in _clients:
                         _clients[client_id].halshow_live = on
@@ -20639,7 +20707,7 @@ async def ws_endpoint(ws: WebSocket):
                         _halshow_topology_sent.pop(client_id, None)
                         _ensure_halshow_loop()
                     _client_reply(client, {"type": "reply", "ok": True})
-                    continue
+                    return
 
                 if msg.get("cmd") == "halshow_refresh":
                     # Force a topology rebuild (P5) — e.g. after an external HAL reload.
@@ -20647,7 +20715,7 @@ async def ws_endpoint(ws: WebSocket):
                     _invalidate_halshow_topology()
                     _halshow_topology_sent.clear()
                     _client_reply(client, {"type": "reply", "ok": True})
-                    continue
+                    return
 
                 if msg.get("cmd") == "tab_visibility":
                     # Frontend reports document.visibilityState. While hidden, the
@@ -20669,7 +20737,7 @@ async def ws_endpoint(ws: WebSocket):
                         # the state stays as it is, the trace says why
                         _trace.emit("ws.tab_visibility_malformed", level="warn", client_id=client_id,
                                     kind=type(hidden).__name__)
-                        continue
+                        return
                     # The page's visibility epoch (plan checks v3 §2.1): an
                     # integer ≥ 0 — a bool is no epoch — else the state stays
                     # and the trace says why. Absent: an older page, no epoch.
@@ -20677,7 +20745,7 @@ async def ws_endpoint(ws: WebSocket):
                     if epoch is not None and not (type(epoch) is int and epoch >= 0):
                         _trace.emit("ws.tab_visibility_malformed", level="warn", client_id=client_id,
                                     kind=type(epoch).__name__, field="epoch")
-                        continue
+                        return
                     if client_id in _clients:
                         _c = _clients[client_id]
                         _c.hidden = hidden
@@ -20690,7 +20758,7 @@ async def ws_endpoint(ws: WebSocket):
                         "ws.tab_visibility",
                         client_id=client_id, hidden=hidden, epoch=epoch,
                     )
-                    continue
+                    return
 
                 # NOTE: simulate_probe_trip, confirm_tool_change, set_compensation and
                 # set_compensation_method used to be handled HERE, authorized by
@@ -20716,13 +20784,13 @@ async def ws_endpoint(ws: WebSocket):
                     # writes it independent of this socket. It never enters
                     # this connection's queue: no cap can refuse it.
                     _stop_arrival(str(_rcmd), client_id, client, msg)
-                    continue
+                    return
                 if _is_disarm(msg):
                     # Disarming acts at its RECEIPT (admission package stage
                     # 3a): it never waits behind a command, no full queue
                     # refuses it and no Abort drops it.
                     _revoke(client, "disarm", _req_echo(msg))
-                    continue
+                    return
                 if _rcmd in _JOG_LEASE_FRAMES and client.ending is None:
                     # the deadline's anchor: receipt. Once the end is decided
                     # no lease begins (R689 MT-I143); a stop is queued below
@@ -20743,26 +20811,43 @@ async def ws_endpoint(ws: WebSocket):
                     _client_reply(client, {"type": "reply", "cmd": _rcmd, "ok": False,
                                             "error": f"Command queue full ({_depth} pending) — command dropped",
                                             **_req_echo(msg)})
-                    continue
+                    return
                 _set_phase(f"ws.enqueue cmd={_rcmd} client#{client_id}")
                 # an admitted input action holds a new idle parse from here
                 # to its handler's end (P2b-3 queue ownership)
                 _qact = (_actions.hold(str(_rcmd), str(client_id))
                          if command_effect(str(_rcmd)) == "input_action" else None)
                 cmd_queue.put_nowait((msg, time.monotonic(), _qact, _write_right.get()))
-            except (WebSocketDisconnect, RuntimeError, asyncio.CancelledError):
-                raise
             except Exception as _frame_e:  # noqa: BLE001 — answered and traced; the reader reads on
-                # The closing half of #27 (R363 VM363-03): a frame the reader
-                # or one of its helpers could not handle is refused, never the
-                # end of the connection. Each field still has its own check —
-                # this catch only keeps a missed form from tearing it down.
-                _trace.emit_exc("ws.reader_frame_failed", _frame_e, client_id=client_id, cmd=msg.get("cmd"))
-                _lkey = _leased_start_key(client.conn_key, msg)
-                if _lkey is not None:
-                    _jog_leases.end(_lkey, by="refused")     # like the full queue's: its stop is the timer's
-                _client_reply(client, {"type": "reply", "cmd": msg.get("cmd"), "ok": False,
-                                        "error": f"Frame refused — {type(_frame_e).__name__}", **_req_echo(msg)})
+                refuse(msg, _frame_e)
+
+        while True:
+            _set_phase(f"ws.receive client#{client_id}")
+            # Not receive_text(): a BINARY frame makes starlette's
+            # receive_text() raise KeyError('text'), which sails past the
+            # (WebSocketDisconnect, RuntimeError) handler below and tears the
+            # connection down through the armed-disconnect side effects — one
+            # stray frame from a broken client killed its session. Receive
+            # raw, reject non-text politely, keep the connection alive.
+            _wsmsg = await ws.receive()
+            if _wsmsg["type"] == "websocket.disconnect":
+                # Mirror receive_text()'s disconnect semantics for the
+                # handler below — once what came before it has been taken.
+                _screen_left(client, _wsmsg.get("code", 1000))
+                while job is not None:
+                    await asyncio.wait({job})
+                raise WebSocketDisconnect(_wsmsg.get("code", 1000))
+            _msg = _read_frame(client, client_id, _wsmsg)
+            if _msg is None:
+                continue
+            if _msg["cmd"] == "heartbeat":
+                _book_heartbeat(client, _msg)
+            elif job is None or _msg["cmd"] in _WS_PREEMPT_CMDS:
+                take(_msg)
+            else:
+                client.kept.append((_msg, time.monotonic()))
+                while job is not None and len(client.kept) >= _WS_KEPT_MAX:
+                    await asyncio.wait({job})   # read no further: its screen falls silent
 
     except (WebSocketDisconnect, RuntimeError) as _disc_e:
         _set_phase(f"ws_endpoint.WebSocketDisconnect_caught client#{client_id}")
@@ -20809,14 +20894,14 @@ async def ws_endpoint(ws: WebSocket):
             raise
     finally:
         client.reader_live = False   # (before any await: an end in progress cancels no cleanup)
+        if job is not None:
+            job.cancel()
         # The command in flight is cancelled below, by its worker's next step:
         # its write is asked to stay unwritten NOW.
         _connection_ends(client, "disconnect")
         _finally_t0 = time.monotonic()
         _set_phase(f"ws_endpoint.finally.entry client#{client_id}")
         _dropped = _clients.pop(client_id, None)
-        if not _hb_stalled(client.last_hb_mono, _finally_t0):
-            _sign_of_life()   # it left, it did not fall silent: the HAL heartbeat waits for a reload
         # the connection's jog leases end with it (P1b): nothing starts under
         # them any more; the jog stop is owed since _connection_ends (_revoke)
         _end_client_leases(client.conn_key, why="disconnect", drop=True)
@@ -20845,6 +20930,7 @@ async def ws_endpoint(ws: WebSocket):
         _inflight_msg = client.cmd_inflight_msg
         cmd_task.cancel()
         _queued = [(_m, _act, _r) for _m, _t, _act, _r in _drain_queue(cmd_queue)]
+        _queued += [(_m, None, _receipt_right(client, _m["cmd"])) for _m in _kept_commands(client)]
         _orphans = [it for it in _queued if _kept_at_disconnect(it[0])]
         _dropped = _drop_at_end(client_id, [it[:2] for it in _queued if not _kept_at_disconnect(it[0])])
         if _inflight_msg is not None and _inflight_msg.get("cmd") == "arm":
@@ -20875,9 +20961,6 @@ async def ws_endpoint(ws: WebSocket):
         # HAL heartbeat ends and the trip-latch handles it for real.
         _set_phase(f"ws_endpoint.finally.cancel_status_task client#{client_id}")
         status_task.cancel()
-        # Clear estop hold if no clients remain
-        if not _clients:
-            _estop_hold = False
         _set_phase(f"ws_endpoint.finally.done client#{client_id}")
         _trace.emit(
             "ws.disconnect",

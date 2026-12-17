@@ -117,6 +117,8 @@ class ClientState:
                                # MUST use this, never last_hb: an NTP step of the wall clock (+2.9 s observed
                                # on the QEMU VM) made time.time()-last_hb exceed the 3 s budget while
                                # heartbeats were arriving on schedule → false hb-stall disarm.
+    sign_mono: float = 0.0     # monotonic ts of this connection's last SIGN OF LIFE: its accept or a heartbeat that
+                               # arrived — never an arm, which renews last_hb_mono (gateway._screen_left)
     hb_mono: float = 0.0       # monotonic ts of last hb, zeroed after timing attach (one-shot latency marker)
     hb_seq: Optional[int] = None  # that heartbeat's own number (the client's `seq`), echoed in the timing it
                                   # answers so the page pairs reply and send by id (Codex R183 VP182-02)
@@ -193,6 +195,10 @@ class ClientState:
     # closes the socket AND ends the reader, so the cleanup runs.
     ending: Optional[str] = None
     reader_live: bool = False
+    binary_warned: bool = False   # a binary frame is traced once per connection
+    # Frames received behind this connection's settings work, (frame, arrival),
+    # in their order (ws_endpoint's `begin`); a stop drops their commands too.
+    kept: "collections.deque" = field(default_factory=collections.deque)
     # The gateway cancelled the reader to end the connection (set right before
     # the cancel): the endpoint's CancelledError branch tells that end from a
     # server shutdown by this flag — never by the cancel's message, which a

@@ -111,6 +111,13 @@ class _RawWs:
             if op == 0x8:
                 raise ConnectionError("closed by the server")
 
+    def leave(self, code: int | None = 1001) -> None:
+        """Close as a page that leaves: a close frame (None: without a code)."""
+        body = b"" if code is None else struct.pack("!H", code)
+        mask = os.urandom(4)
+        self.s.sendall(bytes([0x88, 0x80 | len(body)]) + mask + bytes(b ^ mask[i] for i, b in enumerate(body)))
+        self.close()
+
     def close(self) -> None:
         try:
             self.s.close()
