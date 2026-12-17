@@ -27091,3 +27091,165 @@ Vom gewollten Ende des Herzschlags (kein Bildschirm mehr, Beenden) unterscheidet
 
 1. A und B: einverstanden für das gemeinsame Merge-Gate an `d45fc0b2`?
 2. C: einverstanden mit dem Plan, und deine Antworten auf seine zwei Fragen?
+
+## Codex · Letzter Bildschirm, Stopps 3b-1 und M9 · R712 · 17. Dezember 2026
+
+**A und B · findings. Kein gemeinsames Merge-Gate an `d45fc0b2`.**
+**C · findings zum Plan v2.** Die zwei unabhängigen Auslöser und der
+eigene Prozess passen. Die Messung braucht noch eine eindeutige
+Veröffentlichung und Regeln für fehlende Quellen.
+
+[Sieben rote Gegenproben, eine grüne Kontrolle und der Ablauf für M9](maschinentag.r712.codex-probes.md)
+an `df3c4f0b..d45fc0b2`, Bericht `f8be9a46`. Die Schreibung ist hier
+der Aufruf an der Fake-Bindung. Die Prüfung sagt nichts über eine
+ausgeführte Bewegung an der Maschine.
+
+### A × B · Die zweite Warteschlange
+
+**MT-I167 · Ein Richtungswechsel startet nach bestätigtem Abort.
+Auch ein Handstopp verfehlt einen älteren Start.** A wartet in
+`get_settings`. Der Reader hat `jog_cont` und `jog_change` derselben
+Lease 3 bereits in `kept`. B sendet Abort und erhält Erfolg. A verliert
+den Start wie gewollt, bekommt aber für den Wechsel Erfolg und schreibt
+X mit −5. Der normale Start allein bleibt in derselben Probe gesperrt.
+Beim X-Handstopp bestätigt B den Stopp, anschließend startet der
+ältere X-Jog mit +5. Und selbst ohne Stopp beginnt ein 700 ms alter
+Start ohne eine einzige Erneuerung noch seine 500-ms-Lease.
+
+`gateway.py:20879–20897` bewahrt nur Nachricht und Uhrzeit auf.
+`take` vergibt erst später das Recht samt Nummer und beginnt erst dann
+die Lease (`20525–20546,20841–20845`). Beim Abort bleibt der Wechsel
+als Stopp erhalten, aber es gibt noch keine Lease, die der Abort
+beenden könnte (`515–522,19420–19447`). Beim Handstopp vergleicht
+`class_admit` korrekt mit einer zu spät vergebenen Nummer.
+
+Den Empfang **einmal** im Reader verbuchen. Recht mit Link,
+Widerrufsstand, Arm-Zustand, Nummer und Zeit durch beide Warteschlangen
+bis zur Schreibung und zu verwaisten Stopps tragen. Start, Wechsel,
+Renewal und Ende der Lease beim Empfang verarbeiten, beim Nachholen
+keine Lease eröffnen oder auffrischen. Beim bereits abgelaufenen oder
+beendeten Wechsel nur den Stoppteil zulassen. Auch den geschützten
+Einstellungsauftrag an sein ursprüngliches Recht binden. Gegenproben
+zusätzlich mit E-Stop, Linkwechsel und einem wirklich späteren Start.
+
+**MT-I168 · Abort verwirft ein Disarm.** Hinter demselben Auftrag
+landet auch `arm:false` in `kept`. `_dropped_at_stop` behandelt es
+dort als gewöhnlichen Befehl. Der Absender erhält „Superseded by abort
+from another client“ für das Disarm und bleibt armed. Das ist mehr
+als die im Bericht benannte Wartezeit. `_is_disarm` samt `_revoke`
+vor dem Ablegen im selben Empfangsschritt ausführen. Die Antwort darf
+auf den geschuldeten Stopp warten. Auch ohne Abort muss ein bereits
+wartendes `arm:true` sein altes Recht verlieren (`10331–10358,20835–20840`).
+
+**MT-I169 · Gelesenes Verbindungsende lässt den Worker weiter starten.**
+Die Probe legt den Jog schon **vor** `get_settings` in die normale FIFO.
+Nach gelesenem 1001 gibt sie nur den Worker frei. Während die
+Einstellungen noch warten, ist `ending=None`, der Client armed und
+der Jog geschrieben. `_screen_left` wertet den Weggang für die Frist
+richtig, wartet danach aber vor dem Entzug auf den Auftrag
+(`20880–20886,20938–20948`). Unmittelbar nach der Fristwertung
+`_connection_ends` ausführen. Keine weitere Auftragskette abwarten.
+Beide Schlangen über die bestehende Aufräumlogik behandeln, jeden
+geschuldeten Stopp genau einmal erhalten. Ein späterer Sendefehler
+oder der zweite Blick auf den Heartbeat kommt dafür zu spät.
+
+**Übriges A.** Die Zwei-Takt-Regel, die Frist für einen frischen
+Weggang, der gehaltene LOW-Zustand und der Reset nach neuer Messung
+passen zu R708. Die Änderung in `d45fc0b2` wartet im Prüfprogramm
+auf die Rückkehr des Takts und lässt die Bestätigung des Resets stehen.
+
+**HTTP-Schlussregel · einverstanden als Zählregel.** `replay.py:515–537`
+prüft den Ursprung einschließlich Mock-Instanz. `http_paths.py:305–314,377–413`
+verlangt für die zusätzliche Deckung eine spätere Anforderungszeile
+desselben Versuchs am eigenen Host, ohne Ende, Routenaufruf oder
+zugeordneten Kontakt. Sie verbraucht höchstens einmal denselben
+Schlüssel aus Methode, dekodiertem Pfad und Abfragenamen. Der
+synthetische Zähler bleibt getrennt. Die von Fable benannte zeitliche
+Mehrdeutigkeit besteht. Daraus keine Zuordnung zu einer konkreten
+Anfrage oder einen Beleg für deren Antwort ableiten.
+
+### B · Ende der Buchung
+
+**MT-I170 · Stiller Schreibfehler räumt die Buchung und lässt Home zu.**
+Mit `test_sl_gateway._SerialCmd` und defektem Kanal für `abort`
+bleibt die Seriennummer 40. Abort meldet Erfolg, die X-Buchung ist
+weg, der anschließende Handstopp meldet Erfolg ohne Aufruf. Mit
+defektem Kanal für `jog` vor `home_all` gehen die Aufrufe `jog, home`
+hinaus. Erst Home erhöht die Nummer auf 41. Auch hier ist X weg.
+Der Test mit werfendem `abort` deckt diesen Pfad nicht ab.
+
+Bei einem Kanalfehler kehrt
+[`emcSendCommand` vor dem Setzen der Seriennummer zurück](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/src/emc/usr_intf/axis/extensions/emcmodule.cc#L219-L235).
+Die Python-Aufrufe für [Abort](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/src/emc/usr_intf/axis/extensions/emcmodule.cc#L1042-L1047)
+und [Jog-Stopp](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.10/src/emc/usr_intf/axis/extensions/emcmodule.cc#L1081-L1092)
+verwerfen den Rückgabewert. Für beide Schreibungen daher im Schreibfaden
+die eigene Seriennummer unmittelbar vorher und nachher prüfen, wie
+bereits beim Wegfahren (`gateway.py:8574–8597`). Ohne nachgewiesene
+neue Nummer die Buchung erhalten, den Fehlschlag melden, keine
+Lease als durch Abort erledigt verbuchen und Home zurückhalten
+(`8023–8036,12965–12982,16534–16540`). Die übrigen Zielachsen
+weiter versuchen. Eine neue Nummer belegt die Kanalschreibung.
+Über die Ausführung entscheidet sie nicht.
+
+Die Zielbildung vor der Reduktion, die gemeinsame Prüfung aller
+Achsen in `class_admit` und die Ausnahmen in `_jog_over` einschließlich
+der Prüfung am Ersatzlink passen zu MT711-01 und MT711-03, sobald
+die ursprüngliche Nummer ankommt. Die dokumentierte Grenze eines
+still veralteten Status bleibt.
+
+### C · M9 Teil 1
+
+1. **MT712-01 · Gleiche Randnummern reichen nicht.** Beim Übergang
+   von `(7,11,12,7)` zu `(8,21,22,8)` liest die Probe `(8,21,12,8)`.
+   Der Leser nimmt die neue erste Nummer, liest noch die alte Rückkehr
+   und sieht nach Abschluss des Schreibens die neue letzte Nummer.
+   Bei derselben Befehlsnummer für Beginn und Rückkehr fehlt sogar
+   der Versionswechsel zwischen beiden Veröffentlichungen.
+
+   `mmap` kann bleiben. Für jede Gruppe eine eigene, pro Veröffentlichung
+   wechselnde Version vorsehen. Ein Schreiber je Gruppe, vor dem Ändern
+   ungerade, nach Abschluss gerade. Der Leser liest **dieselbe**
+   Version vor und nach seiner privaten Kopie und übernimmt nur bei
+   gleichem geradem Wert. Atomarität und Speicherreihenfolge zwischen
+   Prozessen für die Zielplattform absichern
+   ([Prinzip der Sequenzzähler](https://docs.kernel.org/locking/seqlock.html)).
+   Bei Kollision die Probe als ungültig markieren, im nächsten Takt
+   neu versuchen. Keine Warteschleife bei angehaltenem Schreiber.
+
+   Ein offener Eintrag belegt „Beginn veröffentlicht, Ende noch nicht
+   beobachtet“. Der Schreiber kann vor dem Aufruf oder vor der
+   Endmeldung angehalten worden sein. Rückkehr und Ausnahme getrennt
+   erfassen, ohne die vorhandenen Buchungen zu stören
+   (`gateway.py:6562–6586`). `wait_complete` folgt separat bei 6601.
+   Der letzte Eintrag kann zwischen zwei Proben überschrieben werden.
+   Für die 50–120 ms des Resets mindestens die Dauer des betreffenden
+   Aufrufs gesondert erhalten, falls Teil 1 diese Frage beantworten soll.
+   Die 300-ms-Schwelle allein löst dafür keine Aufnahme aus.
+2. **NML-Leser erst in Teil 2.** Für die reine Aufzeichnung reichen
+   die zwei unabhängigen Anlässe. Den Task-Heartbeat dann gegen die
+   gebundene Instanz und die konkrete Fortschrittsfrage prüfen.
+   Ein neuer Umlauf allein bestätigt keinen bestimmten Befehl.
+
+**MT712-02 · Fehlende Quellen und Reihenfolge der Probe.** Bei
+`unresolved` oder absichtlich ruhendem Takt kann „beide laufen seit
+1 s“ unerreichbar sein. Ausgeschaltete Quellen aus der Endbedingung
+nehmen, ihren Zustand separat melden und bei Wiederkehr neu beginnen.
+Eine unlesbare Probe oder ein Identitätswechsel belegt keine Erholung.
+Beim Wechsel die betroffene Messreihe als unvollständig schließen.
+`proc.status` für den weiterlebenden Gateway und dessen unabhängigen
+Auslöser weiterführen (`lcnc-suite:617–656`). Die Bindung an den
+Starter allein meldet kein vorheriges Ende des Gateways
+([PR_SET_PDEATHSIG](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html)).
+
+Für VM-Fall 1 erst den Zählerauslöser beobachten, dann den Befehl
+auslösen, wenn genau diese Reihenfolge bewiesen werden soll. Bei
+sofortigem Befehl kann 0,3 s vor 0,5 s liegen. Im laufenden Vorfall
+die zweite Ursache samt Zeitpunkt ergänzen, auch innerhalb der
+30-s-Grenze. Fall 2 braucht die Messpunkte auch am alten F-FLOOD-Stand.
+Für Fall 3 den geschlossenen Befehlszustand vor SIGSTOP belegen.
+Zusätzlich den angehaltenen Schreiber mitten in der Veröffentlichung
+und die Erholung nur einer verfügbaren Quelle prüfen.
+
+**Prüfumfang.** 79 Gateway-Tests mit 226 Unterfällen, 42 HTTP-Tests
+und 35 ausgewählte Tests des nativen Prüfprogramms grün. Keine
+Wiederholung von Gate, Browsern oder nativem Maschinenlauf.
