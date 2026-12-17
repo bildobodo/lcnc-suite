@@ -497,13 +497,24 @@ class TestTheFailedBooking(_Lease):
     def unreadable(self):
         return mock.patch.object(current().stat, "poll", side_effect=linuxcnc.error("no status"))
 
-    def test_an_expiry_that_cannot_ask_the_controller_is_the_last_word_too(self):
-        """Codex R695 MT-I146: the refused start left its stop owed; at the
-        deadline the controller still cannot be asked — said once, and the
-        gesture's late end neither writes nor says it again."""
+    def test_an_expiry_the_controller_cannot_be_read_for_stops_all_the_same(self):
         self.controller(motion_mode=linuxcnc.TRAJ_MODE_TELEOP)
         self.assertTrue(self.jog(1)["ok"])
         with self.unreadable():
+            self.expire(1)
+        self.assertEqual((self.stops(), gateway._active_jogs, self.notes[-1][1]["stop_failed"]), ([(JS, 0, 0)], {}, []))
+
+    def failing_by_itself(self):
+        """A fault of the stop's own code, not of the write."""
+        return mock.patch.object(gateway, "_stop_owned_axes", side_effect=RuntimeError("a fault of its own"))
+
+    def test_an_expiry_that_fails_itself_is_the_last_word_too(self):
+        """Codex R695 MT-I146: the refused start left its stop owed; the
+        expiry at the deadline fails as well — said once, and the gesture's
+        late end neither writes nor says it again."""
+        self.controller(motion_mode=linuxcnc.TRAJ_MODE_TELEOP)
+        self.assertTrue(self.jog(1)["ok"])
+        with self.failing_by_itself():
             self.assertFalse(self.jog(1, axis=1, armed=False)["ok"])
             self.assertEqual(self.stops(), [], "owed, nothing claimed")
             with mock.patch.object(gateway._trace, "emit") as said:
@@ -518,20 +529,20 @@ class TestTheFailedBooking(_Lease):
         self.assertTrue(self.send_as({"cmd": "jog_stop", "axis": 0})["ok"], "an operator's stop reaches it")
         self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
 
-    def test_an_unreadable_expiry_names_only_what_was_not_said_yet(self):
-        """X's stop failed and was said; the controller went unread with it,
-        so the refused change left Y's owed: the expiry names that alone."""
+    def test_a_failing_expiry_names_only_what_was_not_said_yet(self):
+        """X's stop failed and was said; the refused change's own end failed
+        after it and left Y's owed: the expiry names that alone."""
         self.controller(motion_mode=linuxcnc.TRAJ_MODE_TELEOP)
         self.jog(1)
         self.jog(1, axis=1)
         attempts = self.stops_fail_once()
-        poll = current().stat.poll
+        real = gateway._stop_owned_axes
 
-        def until_the_failure():
+        async def until_the_failure(*a):
             if attempts:
-                raise linuxcnc.error("no status")
-            return poll()
-        with mock.patch.object(current().stat, "poll", until_the_failure):
+                raise RuntimeError("a fault of its own")
+            return await real(*a)
+        with mock.patch.object(gateway, "_stop_owned_axes", until_the_failure):
             self.assertEqual(self.change(1, [0], [{"axis": 0, "vel": -5.0}]).get("stop_failed"), [0])
             self.expire(1)
         self.assertEqual(self.notes[-1][1]["stop_failed"], [1])
@@ -539,14 +550,14 @@ class TestTheFailedBooking(_Lease):
         self.assertEqual(len(attempts), 1, "neither is tried again")
         self.assertEqual((self.owner(0), self.owner(1)), ((self.ck, 1), (self.ck, 1)))
 
-    def test_an_unreadable_expiry_that_owes_nothing_says_no_failure(self):
+    def test_a_failing_expiry_that_owes_nothing_says_no_failure(self):
         self.controller(motion_mode=linuxcnc.TRAJ_MODE_TELEOP)
         self.jog(1)
         self.stops_fail_once()
         self.jog(1, axis=1, armed=False)          # ends the gesture; X's stop fails and is said
         self.assertIsNone(self.lease(1))
         self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 2})
-        with self.unreadable():
+        with self.failing_by_itself():
             self.expire(2)
         self.assertEqual(self.notes[-1][1]["stop_failed"], [])
         self.assertNotIn("error", self.notes[-1][1])

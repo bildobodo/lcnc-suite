@@ -352,11 +352,10 @@ class TestStopsThroughTheDispatch(_Dispatch):
         gateway's), a jog_stop without its axis stops both."""
         sent = []
 
-        async def stop(axis):
+        async def stop(axis, conn=None):
             sent.append(axis)
             gateway._active_jogs.pop(axis, None)
-        with unittest.mock.patch.object(gateway, "_send_jog_stop", stop), \
-                unittest.mock.patch.object(gateway, "_auto_running", lambda: False):
+        with unittest.mock.patch.object(gateway, "_send_jog_stop", stop):
             gateway._active_jogs.update({0: (0, 0), 2: (0, 2)})
             r = self.send({"cmd": "jog_stop"}, armed=False)
             self.assertTrue(r["ok"], r)
@@ -370,11 +369,10 @@ class TestStopsThroughTheDispatch(_Dispatch):
     def test_a_valid_jog_stop_keeps_its_target(self):
         sent = []
 
-        async def stop(axis):
+        async def stop(axis, conn=None):
             sent.append(axis)
             gateway._active_jogs.pop(axis, None)
-        with unittest.mock.patch.object(gateway, "_send_jog_stop", stop), \
-                unittest.mock.patch.object(gateway, "_auto_running", lambda: False):
+        with unittest.mock.patch.object(gateway, "_send_jog_stop", stop):
             gateway._active_jogs.update({0: (0, 0), 2: (0, 2)})
             r = self.send({"cmd": "jog_stop", "axis": 2}, armed=False)
             self.assertTrue(r["ok"], r)

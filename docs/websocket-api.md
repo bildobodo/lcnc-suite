@@ -174,6 +174,8 @@ Clients should send a heartbeat every 1 second. If the gateway doesn't receive a
 
 **Axis mapping**: 0=X, 1=Y, 2=Z, etc.
 
+**Order**: a jog received before a `jog_stop` / `jog_stop_multi` of one of its axes does not start after it, from whichever client — `"A stop came first — release, then start again"`. A stop is sent whatever the mode; nothing is sent (`ok: true`) for a jog LinuxCNC shows to be over (machine off, a program active, its joint homing). A stop that did not go out answers `ok: false` and names the axes.
+
 #### Homing & Mode
 ```json
 {"cmd": "home_all"}
@@ -269,7 +271,7 @@ The final signal goes to BOTH ends. `iocontrol.0.emc-enable-in` makes task E-Sto
 
 Recovery (enforced order): **Acknowledge** the safety-trip banner first — both Arm and E-Stop Reset are rejected while a trip is unacknowledged → re-**Arm** if armed was lost → **E-Stop Reset** (sends `{"trip_reset": true}` IPC to `hal_watchdog.py`, which pulses `webui-safety.trip-reset-out` → `webui-hb-latch.reset` rising edge → latch clears, then `CMD.state(STATE_ESTOP_RESET)`) → **Machine On**. Motion commands still require `require_armed()`. The banner persists across reloads and multiple clients — cleared server-side by `safety_trip_ack`.
 
-**Layer 1 — Disconnect Handler**: When a WebSocket client disconnects (browser closed, network drop), the gateway cancels its handling of the client's in-flight command (a write already begun ends first; a command LinuxCNC already took is not taken back) and drops its queue. When the client was armed, it also tries to stop the jogs it booked — every joint it booked as jogging, gateway-wide, only with the machine enabled, never while a program runs in AUTO. It does not abort a running program: armed is authorization, not a dead-man; the HAL chain below owns motion abort.
+**Layer 1 — Disconnect Handler**: When a WebSocket client disconnects (browser closed, network drop), the gateway cancels its handling of the client's in-flight command (a write already begun ends first; a command LinuxCNC already took is not taken back) and drops its queue. When the client was armed, it also tries to stop the jogs it booked — every joint it booked as jogging, gateway-wide; a jog LinuxCNC shows to be over (machine off, a program active) needs none. It does not abort a running program: armed is authorization, not a dead-man; the HAL chain below owns motion abort.
 
 **Layer 2 — Heartbeat Watchdog**: The client sends `{"cmd": "heartbeat"}` every 1 second. If the gateway doesn't receive a heartbeat from an armed client within 3 seconds (e.g., browser freeze, WiFi stall), it disarms the connection and tries the same jog stop as Layer 1 (no program abort — the HAL chain owns motion-abort safety). The client receives an error message: `"Heartbeat timeout — disarmed for safety"`. Heartbeats are read by the per-client reader task and never wait behind a command handler (commands run on a per-client worker), so a long touch-off or Capture cannot trip this watchdog.
 

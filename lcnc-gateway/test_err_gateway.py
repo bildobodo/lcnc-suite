@@ -107,7 +107,7 @@ class TestWriteAdmission(unittest.TestCase):
         conn = self.install(_Source(ec.WRITES_PAUSED))
         jogs = dict(gateway._active_jogs)
         self.addCleanup(lambda: (gateway._active_jogs.clear(), gateway._active_jogs.update(jogs)))
-        gateway._active_jogs[0] = (0, 0)
+        gateway._active_jogs[0] = (0, 0, None, 1, gateway.link())
         _run(gateway._send_jog_stop(0))
         self.assertEqual(conn.cmd.serial, 1)
 

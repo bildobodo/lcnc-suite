@@ -12961,3 +12961,17 @@ The live checks ran at aecb2bdd, the native stage's last run at 3d470ebc, the R6
 **Considered and not built.** Watching each connection's sending side, or counting the page's main thread: both say something about the page, neither says sooner that a screen is gone. A refusal of heartbeats while a settings job is stuck: it would stop a machine because of a disk, with a living screen in front of it; the job is traced instead.
 
 Full description: `docs/architecture/safety-and-permissions.md`, "The last screen".
+
+## 2026-12-17 — What a jog stop stops, and when there is nothing left to stop (admission package stage 3b, first part, Codex R711)
+
+**Decision.** (1) A jog received before an operator's stop of one of its axes never starts after it, wherever it waited and from whichever screen. (2) One place decides, for every jog stop alike, whether there is anything left to stop, and only what LinuxCNC shows counts: the machine off, a program in a known active state, the jog's own joint homing. Unread or unknown means: the stop goes out. (3) Home stops every jog still booked before it homes; an Abort ends every booking. (4) The operator's stop of a jog from before a reconnect goes out only where the new connection gives that axis the same number again.
+
+**Why.** Reproduced by Codex in front of the build. A jog waited behind a file read in its screen's queue, another screen stopped that axis, and the jog started after the stop had answered. In AUTO with an unread interpreter state a hand stop answered ok and nothing was sent; with a status that could not be read it failed before anything was sent. A step of before the homing was still booked; its late stop cancelled that joint's homing. After a reconnect the old joint number went to the new connection unchecked.
+
+**Why per axis here and not for every stop that is let in early** (R706 compares no targets): there the window is one file access long, here a command can wait behind a whole probing read in its queue. A stop of X must not take a program, the spindle or a jog of Y along for that long.
+
+**What stands against what it was.** Three statements of earlier tests were turned round on purpose: a controller that cannot be read no longer leaves the stop owed (the stop goes out); an unreadable lease expiry no longer ends without a write (it writes); the booking of a jog a program has shown to be over is gone (it stayed).
+
+**What stays open, said and not hidden.** A status image LinuxCNC no longer renews reads as a current one; a homing begun by another program while the status cannot be read can meet a stop of an old step; a written stop is no proof that the axis stands. A move-off over which another program begins a homing ends with an Abort.
+
+**What changes for the operator.** In ordinary work nothing. Home pressed while another screen still jogs ends that jog first. If the connection to LinuxCNC was lost in the middle of a jog and its stop cannot be placed any more, Home says "Jog stop not sent — press Abort, then Home".

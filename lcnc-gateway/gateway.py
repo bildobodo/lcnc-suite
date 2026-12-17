@@ -7922,23 +7922,69 @@ def _coord_basis_status() -> Dict[str, Any]:
 #: a lease's stop for an axis whose row no longer carries that lease — another
 #: gesture or an operator stop took it (P1b, Codex R425 MT425-01)
 JOG_STOP_NOT_OWNED = "Jog taken over — not this gesture's to stop"
-#: a lease's stop met a booking written through another controller Link
-#: (Codex R427 MT-I09): nothing written, the booking kept
-JOG_STOP_LINK_CHANGED = "Jog written on another controller link — not stopped by its lease"
+#: a stop met a booking written through another controller Link (Codex R427
+#: MT-I09) — an automatic one always, the operator's where the jog's address is
+#: not found again: nothing written, the booking kept
+JOG_STOP_LINK_CHANGED = "Jog written on another controller link — not stopped"
+
+
+def _jog_over(stat: Any, jf: int, arg: int) -> Optional[str]:
+    """Why the jog booked as (jf, arg) is over, as the controller shows it to
+    this write (`stat`: the write thread's own status, polled at its first
+    read); None: it may run — then its stop goes out (admission package stage
+    3b, Codex R711 MT711-03). Only what is SHOWN counts, never a field that is
+    missing, unknown or, after a failed poll, unread: the motion controller
+    off (it ends every planner); a program in a state LinuxCNC names (task
+    enters AUTO with no jog active, and refuses a jog stop there); the jog's
+    own joint homing (homing took the joint over, and a stop of it would
+    cancel the homing: command.c EMCMOT_JOG_ABORT). The image can be no older
+    than the jog's start, which read the opposite through the same
+    connection. One that stays unchanged because task no longer writes any
+    cannot be told from a current one: it decides as read."""
+    if getattr(stat, "enabled", None) is False:
+        return "machine off"
+    if (getattr(stat, "task_mode", None) == linuxcnc.MODE_AUTO
+            and getattr(stat, "interp_state", None) in (linuxcnc.INTERP_READING, linuxcnc.INTERP_PAUSED,
+                                                        linuxcnc.INTERP_WAITING)):
+        return "program active"
+    joints = getattr(stat, "joint", None) if jf else None
+    if isinstance(joints, (list, tuple)) and 0 <= arg < len(joints):
+        row = joints[arg]
+        if isinstance(row, dict) and row.get("homing"):
+            return "joint homing"
+    return None
+
+
+def _jog_found_again(lk: Link, axis: int, jf: int, arg: int) -> bool:
+    """A jog booked through a FORMER connection: does its address still name
+    that axis through `lk`? Only where this write reads motion in the mode the
+    address belongs to and the declared mapping, read anew, gives exactly the
+    booked number — the mode alone proves no address (Codex R711 MT711-03)."""
+    if getattr(lk.stat, "motion_mode", None) != _jog_motion_mode(jf):
+        return False
+    if jf:
+        rows = _axis_joint_map(lk)["axes"]
+        return axis < len(rows) and rows[axis]["joint"] == arg
+    letters = _axes_from_mask(int(getattr(lk.stat, "axis_mask", 0) or 0))
+    return axis < len(letters) and _AXIS_LETTERS.find(letters[axis]) == arg
 
 
 async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None, conn: Optional[Link] = None) -> None:
-    """JOG_STOP for a jog the gateway started on wire `axis`, addressed as it
-    was started, in whatever mode task is in — no switch to MANUAL (button
-    gates package E, Codex R218): task 2.9.4 issues a jog stop in MANUAL, in
-    MDI whatever the interpreter does, and in AUTO idle (emctaskmain.cc,
+    """End the booked jog of wire `axis`: JOG_STOP, addressed as the jog was
+    started, in whatever mode task is in — no switch to MANUAL (button gates
+    package E, Codex R218): task 2.9.4 issues a jog stop in MANUAL, in MDI
+    whatever the interpreter does, and in AUTO idle (emctaskmain.cc,
     allow_while_idle_type), and in joint mode it stops only that joint's free
     planner, never a coordinated move (motion command.c EMCMOT_JOG_ABORT). The
-    switch it used to need could abort a fresh MDI, and a refused switch
-    would have suppressed the stop. Booked stopped only once the write
-    returned; a failed write raises and the jog stays booked. Caller holds
-    `_cmd_lock` and has ruled out AUTO running (task refuses a jog stop
-    there, and no jog can run).
+    switch it used to need could abort a fresh MDI, and a refused switch would
+    have suppressed the stop. Caller holds `_cmd_lock`.
+
+    Whether there is still something to stop is decided HERE, in the write's
+    thread, for every stop alike (_jog_over): a jog the controller shows to be
+    over gets no stop, anything else does — a controller that cannot be read
+    holds no stop back. The booking goes with the one or the other; a failed
+    write raises and the jog stays booked. A written stop says that LinuxCNC
+    was told, not that the axis stands.
 
     `owner` (P1b): a LEASE's stop — its expiry, its end, a change's stop half
     — names the (lease, generation) it saw after taking `_cmd_lock`; the
@@ -7949,36 +7995,40 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None, conn: Opti
     A lease's stop is also bound to the Link the jog was WRITTEN through
     (Codex R427 MT-I09): through another Link — a new channel set, even of
     the same instance — its indices are not written (JOG_STOP_LINK_CHANGED,
-    the booking kept, the caller says the stop failed). An operator's stop
-    is unbound: it acts on the Link there is.
-
+    the booking kept, the caller says the stop failed). So is the stop with a
     `conn` (admission package stage 3a, Codex R698 MT698-01): the Link an
     AUTOMATIC stop without a lease is owed on — a disarm's (_settle_disarm),
     the move-off's fence stop. It is the channel itself, never `link()`: the
-    write refuses once that Link is no longer the published one, and a jog
-    booked through another one keeps its booking."""
+    write refuses once that Link is no longer the published one. The
+    operator's own stop acts on the Link there is, and on a jog of a former
+    one where that jog's address is found again (_jog_found_again)."""
     row = _active_jogs[axis]
     jf, arg = row[0], row[1]
     lk = conn if conn is not None else link()
+    over: Optional[str] = None
 
-    def still_owned() -> Optional[str]:
+    def admit() -> Optional[str]:
+        nonlocal over
         now = _active_jogs.get(axis)
         if owner is not None and _jog_row_owner(now) != owner:
             return JOG_STOP_NOT_OWNED
-        if _jog_row_link(now) is not lk:
-            return JOG_STOP_LINK_CHANGED
-        return None
+        if _jog_row_link(now) is lk:
+            over = _jog_over(lk.stat, jf, arg)
+            return over
+        automatic = owner is not None or conn is not None
+        return None if not automatic and _jog_found_again(lk, axis, jf, arg) else JOG_STOP_LINK_CHANGED
     stop_tok = _stop_write.set(True)     # a jog stop, whoever asks (disarm, lease, the stop commands)
     lease_tok = _write_lease.set(None)   # a stop needs no live lease — also inside a leased start
     # the move-off record waits on this stop's own serial (SL, plan v4 §1.3)
     sl_began, sl_written, sl_raised = _sl_record_stop_hooks(axis, "stop", lk)
     try:
         await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_STOP, jf, arg), wait=None,
-                            admit=still_owned if owner is not None or conn is not None else None,
-                            began=sl_began, written=sl_written)
-    except BaseException:
+                            admit=admit, began=sl_began, written=sl_written)
+    except BaseException as e:
         sl_raised()
-        raise
+        if over is None or not isinstance(e, _WriteRefused):
+            raise
+        _trace.emit("jog.stop_not_needed", level="info", axis=axis, jf=jf, arg=arg, why=over)
     finally:
         _write_lease.reset(lease_tok)
         _stop_write.reset(stop_tok)
@@ -7986,14 +8036,18 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None, conn: Opti
     _jog_stop_failed.pop(axis, None)
 
 
-def _auto_running(lk: Optional[Link] = None) -> bool:
-    """AUTO with the interpreter not idle, on a read taken now: no jog can run
-    there, and task answers a jog stop with an operator error. `lk`: the Link
-    to ask (a stop owed on it) — the published one without."""
-    stat = (lk if lk is not None else link()).stat
-    stat.poll()
-    return (getattr(stat, "task_mode", None) == linuxcnc.MODE_AUTO
-            and getattr(stat, "interp_state", None) != linuxcnc.INTERP_IDLE)
+async def _send_jog_stops(axes: Iterable[int], failure: str, conn: Optional[Link] = None) -> List[int]:
+    """_send_jog_stop for each of `axes`: one failed stop never skips the
+    rest. Returns the axes whose stop did not go out (traced as `failure`);
+    their jogs stay booked."""
+    failed: List[int] = []
+    for ax in axes:
+        try:
+            await _send_jog_stop(ax, conn=conn)
+        except Exception as e:  # noqa: BLE001 - said by the caller
+            _trace.emit_exc(failure, e, axis=ax)
+            failed.append(ax)
+    return failed
 
 
 #: A jog prepared homed met an unhomed machine at its write, or the reverse
@@ -8835,14 +8889,8 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         if why:
             return _lease_refused(why)
     right, axes = _write_right.get(), frozenset(axis for axis, _vel, _dist in entries)
-
-    def stopped() -> Optional[str]:
-        # an operator's stop of ANY of them came after this start was received
-        # (Codex R711 MT711-01): none of them starts, whichever way it would go
-        held = isinstance(right, _arming.CommandRight) and _arrivals.jog_held_back(right, axes)
-        return STOP_CAME_FIRST if held else None
     read = _controller_read(armed)
-    why = stopped() or _gate_on("jog", read, armed)
+    why = _gate_on("jog", read, armed)
     if why:
         return {"ok": False, "error": why}
     before_homing = not read.state.is_homed
@@ -8857,7 +8905,11 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         homing state — of the ordinary jog and of the move-off alike."""
         now = _controller_read(armed)
         why = _lease_write_refusal(lease_key) if lease_key is not None else None
-        why = why or stopped() or _gate_on("jog", now, armed)
+        # an operator's stop of ANY of them came after this start was received
+        # (Codex R711 MT711-01): none of them starts, whichever way it would go
+        if why is None and isinstance(right, _arming.CommandRight) and _arrivals.jog_held_back(right, axes):
+            why = STOP_CAME_FIRST
+        why = why or _gate_on("jog", now, armed)
         if why is None and (not now.state.is_homed) != before_homing:
             why = JOG_HOMING_CHANGED
         return why, now
@@ -9023,20 +9075,8 @@ async def _stop_cut_start(cmd: str, begun: Dict[int, Tuple[Any, ...]], cut: Exce
     for ax, row in begun.items():
         if _active_jogs.get(ax) is not row:
             continue
-        lk = _jog_row_link(row)
-        try:
-            in_auto = _link_is_current(lk) and _auto_running(lk)
-        except Exception as e:  # noqa: BLE001 - not read: the stop is tried
-            _trace.emit_exc("jog.refused_start_poll_failed", e, cmd=cmd, axis=ax)
-            in_auto = False
-        if in_auto:
-            continue            # no jog can run there, and task refuses a stop
-        try:
-            await _send_jog_stop(ax, conn=lk)
-            stopped.append(ax)
-        except Exception as e:  # noqa: BLE001 - one failed stop must not skip the rest
-            _trace.emit_exc("jog.refused_start_stop_failed", e, cmd=cmd, axis=ax)
-            failed.append(ax)
+        out = await _send_jog_stops([ax], "jog.refused_start_stop_failed", conn=_jog_row_link(row))
+        (failed if out else stopped).append(ax)
     _trace.emit("jog.refused_start_ended", level="error" if failed else "info", cmd=cmd, lease=None,
                 reason=repr(cut), stopped=stopped, failed=failed)
     return failed
@@ -9229,9 +9269,9 @@ async def _jog_stop_for_client(lk: Optional[Link]) -> List[int]:
     separate — this function only handles the in-flight-jog case.
 
     Mode safety: no mode switch (button gates package E, _send_jog_stop) —
-    the stop goes out in whatever mode task is in. In MODE_AUTO with the
-    interpreter running a jog cannot be in flight (jogging requires
-    MANUAL/TELEOP) and task refuses a jog stop there: skipped.
+    the stop goes out in whatever mode task is in, and not at all for a jog
+    the controller shows to be over: the machine off, a program active, its
+    joint homing (_jog_over).
 
     One Link (admission package stage 3a, Codex R698 MT698-01): a jog booked
     on another one than `lk` is not this debt's to stop, and a `lk` that is
@@ -9259,19 +9299,11 @@ async def _jog_stop_for_client(lk: Optional[Link]) -> List[int]:
     if failed:
         _trace.emit("jog.stop_for_client_link_changed", level="error", axes=failed)
     own = sorted(ax for ax in _active_jogs if ax not in failed)
-    if not own or _auto_running(lk) or not bool(getattr(lk.stat, "enabled", False)):
-        return failed   # program running or the machine off — no jog to stop
     # Homed or not: a jog the gateway started is stopped (button gates BG-07 —
     # a joint jog before homing must stop on a disarm like any other), each
     # as it was started and without a mode switch (_send_jog_stop). A failed
     # stop keeps its jog booked and says so; the others are still stopped.
-    for ax in own:
-        try:
-            await _send_jog_stop(ax, conn=lk)
-        except Exception as e:  # noqa: BLE001 - one failed stop must not skip the rest
-            _trace.emit_exc("jog.stop_for_client_failed", e, axis=ax)
-            failed.append(ax)
-    return sorted(failed)
+    return sorted(failed + await _send_jog_stops(own, "jog.stop_for_client_failed", conn=lk))
 
 
 def _lease_axes(lease_key: Tuple[str, int]) -> Tuple[List[int], List[int]]:
@@ -9293,7 +9325,8 @@ async def _stop_owned_axes(lease_key: Tuple[str, int],
     a lease's stop never reaches a jog it did not write. A failed write
     keeps its booking (`failed`). Without a controller Link nothing can be
     written: every owned axis is `failed` (the HAL chain owns the motion).
-    In AUTO with the interpreter busy no jog can run: nothing is sent.
+    A jog the controller shows to be over gets no stop and counts as stopped
+    (_jog_over).
 
     A failed stop is said ONCE (Codex R428 MT-I08 rest / MT-I11): the axes
     whose stop under this lease already failed and was reported (the reply,
@@ -9324,9 +9357,6 @@ async def _stop_owned_axes(lease_key: Tuple[str, int],
         _trace.emit("jog.lease_stop_link_changed", level="error", lease=lease_key[1], axis=ax)
         out["failed"].append(ax)
         todo.remove(ax)
-    if todo and _auto_running():
-        _stop_failure_said(lease_key, out["failed"])
-        return out
     for ax in todo:
         row = _active_jogs.get(ax)
         owner = _jog_row_owner(row)
@@ -9392,9 +9422,9 @@ async def _end_refused_start(key: Tuple[str, int], cmd: str, reply: Dict[str, An
     once the page has answered. Caller holds `_cmd_lock` and the command's
     Link. Returns the reply: a stop that failed, the command's own or this
     one's, is named once, all axes together; the booking and its failure mark
-    stay (_stop_owned_axes). A controller that could not even be asked leaves
-    the reason as it is and the stop OWED: not settled, the lease's timer
-    writes it at its deadline and says a failure itself."""
+    stay (_stop_owned_axes). A fault of this end itself leaves the reason as
+    it is and the stop OWED: not settled, the lease's timer writes it at its
+    deadline and says a failure itself."""
     _jog_leases.end(key, by="refused")
     try:
         result = await _stop_owned_axes(key)
@@ -9454,11 +9484,11 @@ async def _expire_jog_lease(lease: "_jog_lease_mod.Lease") -> None:
     still booked under this lease (after `_cmd_lock`, behind a write in
     progress), trace it and tell the owning connection — the page ends that
     gesture only (its id). A failed stop keeps the booking and says so; no
-    automatic retry (it would hide the failure). A controller that cannot
-    even be asked (_auto_running's poll) ends the debt the same way, here and
-    for the last time: what is still owed is said to have failed, once, and
-    marked, so the gesture's own late end neither tries nor says it again
-    (Codex R695 MT-I146); an operator's stop still reaches the booking.
+    automatic retry (it would hide the failure). A fault of the expiry itself
+    ends the debt the same way, here and for the last time: what is still owed
+    is said to have failed, once, and marked, so the gesture's own late end
+    neither tries nor says it again (Codex R695 MT-I146); an operator's stop
+    still reaches the booking.
     Skipped while the gateway shuts down (the HAL chain owns the motion
     then)."""
     key = lease.key
@@ -12942,6 +12972,11 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         except BaseException:
             sl_raised()
             raise
+        # it ends every joint's and every axis' planner, whatever connection
+        # started it (command.c EMCMOT_ABORT): as after a jog's own stop,
+        # nothing is booked any more
+        _active_jogs.clear()
+        _jog_stop_failed.clear()
         _settle_leases_ended_by(("abort",))   # written: the jogs stop with it (MT-I08)
         _actions.end_all("aborted")   # task flushed its queues: no proof follows (P2b-3)
         _trace_ended_actions()
@@ -13746,9 +13781,8 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # `if not armed: return ok` short-circuit caused a real safety
         # gap: operator holds jog, disarms, releases → client's jog_stop
         # was accepted as no-op and the machine kept moving. Audit Phase
-        # 2 / Issue E1. In AUTO+running a jog cannot be in flight
-        # (jogging requires MANUAL/TELEOP) and task refuses a jog stop
-        # there — skip that case explicitly. No mode switch (package E).
+        # 2 / Issue E1. No mode switch (package E); a jog the controller
+        # shows to be over gets none (_jog_over).
         axes: List[int] = msg["axes"]
         active = [a for a in axes if a in _active_jogs]
         if not active:
@@ -13756,15 +13790,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
             # release. No mode switch — that is what aborted a fresh MDI.
             _trace.emit("jog.stop_without_jog", level="info", axes=axes)
             return {"ok": True}
-        if _auto_running():   # fresh: not a 30 ms-old snapshot
-            return {"ok": True}
-        failed = []
-        for a in active:
-            try:
-                await _send_jog_stop(a)   # no switch; a failed write leaves the jog booked
-            except Exception as e:  # noqa: BLE001 - one failed stop must not skip the rest
-                _trace.emit_exc("jog.stop_failed", e, axis=a)
-                failed.append(a)
+        failed = await _send_jog_stops(active, "jog.stop_failed")
         if failed:
             return {"ok": False, "error": f"Jog stop not sent for axes {failed} — press E-Stop if it still moves"}
         return {"ok": True}
@@ -13794,7 +13820,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
 
     if cmd == "home_all":
         require_armed(armed)
-        return await _manual_command("zero", armed, (op(linuxcnc.command.home, -1), None))  # -1 homes all axes
+        return await _manual_command("zero", armed, (op(linuxcnc.command.home, -1), None), homing=True)  # -1: all axes
 
     if cmd == "unhome_all":
         require_armed(armed)
@@ -13819,7 +13845,8 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         joint, why = home_admission(_axis_joint_map()["axes"], _home_sequences(), axis)
         if why or joint is None:
             return {"ok": False, "error": why or f"No joint for axis {axis}"}
-        return await _manual_command("zero", armed, (op(linuxcnc.command.home, joint), None), extra=home_admit)
+        return await _manual_command("zero", armed, (op(linuxcnc.command.home, joint), None), extra=home_admit,
+                                     homing=True)
 
     if cmd == "unhome":
         # Per axis: the declared joint — unhoming one joint has no sequence
@@ -16472,8 +16499,13 @@ def _home_axes() -> list:
     return out
 
 
+#: a homing held back: a jog booked before it could not be told to stop
+JOG_STOP_BEFORE_HOMING = "Jog stop not sent — press Abort, then Home"
+
+
 async def _manual_command(gate: str, armed: bool, *writes: Tuple[CmdOp, Optional[float]],
-                          extra: Optional[Callable[[_ControllerRead], Optional[str]]] = None) -> Dict[str, Any]:
+                          extra: Optional[Callable[[_ControllerRead], Optional[str]]] = None,
+                          homing: bool = False) -> Dict[str, Any]:
     """A manual command behind its own switch to MANUAL — the spindle's Fwd /
     Rev / ± (button gates BG-31), Home and Unhome — each write `(op(...),
     wait)`, all on the ONE Link the command started on. The command's class on a current read first (the early
@@ -16486,7 +16518,12 @@ async def _manual_command(gate: str, armed: bool, *writes: Tuple[CmdOp, Optional
     group on the current sequence read (package 3a, Codex R364/R365). A
     refusal at a write leaves it and the rest unsent; the reply says why.
     `extra` judges on the gate's own read (one STAT poll, one reader
-    snapshot — admission package stage 1). Caller holds `_cmd_lock`."""
+    snapshot — admission package stage 1). Caller holds `_cmd_lock`.
+
+    `homing`: Home. Every jog still booked — a step stays booked once it has
+    run — is stopped first and its booking goes: a stop of it that came during
+    the homing would cancel the homing of that joint (Codex R711 MT711-02). A
+    stop that cannot go out holds the homing back."""
     def admit() -> Optional[str]:
         read = _controller_read(armed)
         return _gate_on(gate, read, armed) or (extra(read) if extra is not None else None)
@@ -16496,6 +16533,8 @@ async def _manual_command(gate: str, armed: bool, *writes: Tuple[CmdOp, Optional
     conn = link()
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit, conn=conn)
+        if homing and await _send_jog_stops(sorted(_active_jogs), "jog.stop_before_homing_failed"):
+            return {"ok": False, "error": JOG_STOP_BEFORE_HOMING}
         for command, wait in writes:
             await _cmd_blocking(conn, command, wait=wait, admit=admit)
     except _NOT_WRITTEN as refused:

@@ -761,10 +761,16 @@ class TestASequenceCutShort(_Right):
         self.cmd.jog = real
         # a status that cannot be read holds no stop back
         self.cmd.calls.clear()
-        with mock.patch.object(gateway, "_auto_running", side_effect=linuxcnc.error("no status")), \
-                mock.patch.object(gateway, "_jog_basis_refusal", side_effect=lambda *_a: gateway.JOG_MODE_CHANGED
-                                  if self.writes() else None):
+        poll = current().stat.poll
+
+        def unread(*_a):
+            if not self.writes():
+                return None
+            current().stat.poll = mock.Mock(side_effect=linuxcnc.error("no status"))
+            return gateway.JOG_MODE_CHANGED
+        with mock.patch.object(gateway, "_jog_basis_refusal", side_effect=unread):
             self.assertEqual(self.act(msg), {"ok": False, "error": gateway.JOG_MODE_CHANGED})
+        current().stat.poll = poll
         self.assertEqual(self.writes()[-1], (JS, 0, 0))
         # a program took over: no jog can run, and task refuses a stop there
         self.cmd.calls.clear()
@@ -777,9 +783,10 @@ class TestASequenceCutShort(_Right):
             return gateway.JOG_MODE_CHANGED
         with mock.patch.object(gateway, "_jog_basis_refusal", side_effect=runs):
             self.assertEqual(self.act(msg), {"ok": False, "error": gateway.JOG_MODE_CHANGED})
-        self.assertEqual(self.writes(), [(JC, 0, 0, 5.0)])
+        self.assertEqual((self.writes(), gateway._active_jogs), ([(JC, 0, 0, 5.0)], {}))
         st.task_mode, st.interp_state = linuxcnc.MODE_MANUAL, linuxcnc.INTERP_IDLE
         # a booking that is not this command's is none to stop
+        self.assertTrue(self.act({"cmd": "jog_cont", "axis": 0, "vel": 5.0})["ok"])
         self.cmd.calls.clear()
         row = gateway._active_jogs[0]
         self.assertEqual(asyncio.run(gateway._stop_cut_start("jog_cont_multi", {0: tuple(list(row))}, RuntimeError())), [])

@@ -691,13 +691,31 @@ joint jog before homing in E.
   `allow_while_idle_type`); in joint mode it stops only that joint's free
   planner, never a coordinated move (motion command.c `EMCMOT_JOG_ABORT`; it
   does cancel that joint's homing, as before). The old switch could abort a
-  fresh MDI, and refused it would have suppressed the stop. AUTO running:
-  nothing sent (task refuses a jog stop there; no jog can run). Each jog is
+  fresh MDI, and refused it would have suppressed the stop. Each jog is
   booked with the (joint flag, CMD.jog index) it was STARTED with
   (`_active_jogs`), the stop addresses exactly that (`_send_jog_stop`), and
   the jog counts as stopped only once its stop was written — a failed write
-  keeps it booked and the reply says so; the disarm stop still stops the
-  others.
+  keeps it booked and the reply says so; the others are still stopped. A
+  written stop says that LinuxCNC was told, not that the axis stands.
+- *Nothing left to stop* (admission package stage 3b, Codex R711 MT711-03):
+  one place decides it for every jog stop — the operator's, a disarm's, a
+  lease's, a cut start's, the move-off's fence —, in the write's own thread on
+  a poll taken there (`_jog_over`): the machine off; AUTO with the interpreter
+  READING, PAUSED or WAITING; for a joint jog its own joint homing. Then
+  nothing is sent (`jog.stop_not_needed`) and the booking goes. Everything
+  else is stopped: AUTO with an interpreter state that is unread or unknown
+  (it used to answer ok with nothing sent), and a controller that cannot be
+  read at all (the stop used to fail there before it was written). The image decides as it is read: one that task no longer
+  renews cannot be told from a current one.
+- *Homing starts with no jog booked* (R711 MT711-02): a step stays booked once
+  it has run, and its late stop cancelled the homing of that joint. So Home
+  and Home All first stop every jog still booked — its booking goes with that
+  — and then write the homing; a stop that cannot go out holds the homing back
+  ("Jog stop not sent — press Abort, then Home"). An Abort that was written
+  ends every booking: it ends every joint's and every axis' planner. What is
+  left: a homing begun by ANOTHER program over a joint whose step is still
+  booked here is seen by the joint's homing flag; with the controller unread
+  at that moment the stop goes out and may cancel it.
 - *Every mode write onto an idle interpreter* (closes D's boundary):
   `set_mode` admits each switch in its write thread after the caller's own
   admit (whose reason is the more specific one) only onto an interpreter
@@ -823,8 +841,8 @@ joint jog before homing in E.
   instance, nothing is written, the booking stays and the stop is said to
   have failed); a named axis another
   gesture took, or nobody owns, is traced `jog.lease_stop_not_owned` and left.
-  The operator's own stops (`jog_stop`, `jog_stop_multi`, the disarm stop)
-  stop an axis whoever wrote it, unchanged. A failed lease stop keeps the
+  The operator's own stops (`jog_stop`, `jog_stop_multi`) and the disarm stop
+  stop an axis whoever wrote it. A failed lease stop keeps the
   booking and says so (`stop_failed`, "Jog stop failed — press E-Stop if it
   still moves") ONCE per lease and axis (Codex R428): the reply that met it
   says it — a multi-jog's cleanup too, never hidden behind "page delayed"
@@ -843,12 +861,11 @@ joint jog before homing in E.
   what a renewal added; past the deadline the lease is dead and
   `_expire_jog_lease` stops its owned axes under `_cmd_lock` (behind a write
   in progress), traces `jog.lease_expired` (late_ms, renewals, age) and sends
-  the owning connection `jog_lease_expired {id, axes, stop_failed}`. A
-  controller that cannot even be asked then (`_auto_running`'s poll) ends the
-  debt too: what the lease still owes (`_lease_axes`: owned, its failure not
-  yet said) is `failed`, marked and said this once (`jog.lease_stop_not_tried`
-  — no write was tried), so the gesture's late end neither tries nor says it
-  again (Codex R695 MT-I146). Skipped while the gateway shuts down.
+  the owning connection `jog_lease_expired {id, axes, stop_failed}`. A fault
+  of the expiry itself ends the debt too: what the lease still owes
+  (`_lease_axes`: owned, its failure not yet said) is `failed`, marked and
+  said this once (`jog.lease_stop_not_tried` — no write was tried), so the
+  gesture's late end neither tries nor says it again (Codex R695 MT-I146). Skipped while the gateway shuts down.
 - *A change* is ONE command (`jog_change {lease, stop, axes}`): the owned
   stops first, then the new jogs under the same lease — each admitted like
   `jog_cont` (arm, AUTO / MDI running, the gamepad switch for `via`, the jog
@@ -2014,7 +2031,7 @@ Tests: `test_jog_admission.py` (Codex's probes as behaviours, at the first and t
 
 **Resume after a reload** (`ResumeHolds`): one entry per session, by its OBJECT, locked until the stop it owes has ended, then 10 s. A newer disarm replaces it, any arming drops it, a stop that ends late finds another object and opens nothing. Only a connection's FIRST `hello` resumes; what arrived before it stays closed. Denials are traced by reason (`session.resume_denied_…`: `not_first`, `unacked_trip`, `no_match`, `stop_pending`, `expired`, `link_changed`).
 
-**Automatic stops write on THEIR Link.** `_send_jog_stop(conn=)`: a disarm's on the Link the client was armed on, a lease's on its booking's, the move-off's fence stop on its record's — the channel itself, never `link()`. The write refuses once that Link is no longer published, the booking stays, the failure is said once. `_stop_owned_axes` sorts out bookings of another Link BEFORE it asks whether AUTO runs: the AUTO of the new connection says nothing about the old one's jog. The operator's own `jog_stop` / `jog_stop_multi` is bound to nothing.
+**Automatic stops write on THEIR Link.** `_send_jog_stop(conn=)`: a disarm's on the Link the client was armed on, a lease's on its booking's, the move-off's fence stop on its record's — the channel itself, never `link()`. The write refuses once that Link is no longer published, the booking stays, the failure is said once. What the new connection shows says nothing about the old one's jog: whether there is still something to stop is asked only on the booking's own Link. The operator's own `jog_stop` / `jog_stop_multi` acts through the connection there is — on a jog of a former one only where its address is found again (`_jog_found_again`: the new connection read, motion in the mode the address belongs to, and the declared mapping, read anew, giving exactly the booked number). Else the reply names the axis and the jog stays booked; an Abort ends it whatever its address (R711 MT711-03; it used to write the old number through the new connection).
 
 **Beside the queue** (a protected settings section, another device's change): the frame's own right, taken in the reader, AND armed at the receipt (`_beside_refusal`) — an `arm` still queued then opens nothing there. Own-device sections need neither arm nor Link. HTTP and the page-exit beacon are unchanged: armed now, at the commit (`_writer_refusal`).
 
@@ -2044,6 +2061,8 @@ The first synch and the write of `set_g30`, the reads the operator asks for, eve
 **The command lock lends the channel to the stops** (R704 MT-I162; `command_lock.py`). What a command has begun must stay one step for every other command — the tool table replaced, its reload still to come —, yet for the length of a file access LinuxCNC's channel is idle. The holder opens the door around such work (`async with lock.lent():`), and whoever takes the lock by `.stop()` comes in at once, one at a time: the stop commands, a disarm's owed stop, a lease's expiry, the move-off's fence stop. Everything else waits for the holder's end; the holder goes on only once the stop that came in has left, however often it is cancelled, and asks its right and its owner again at its next write. With the door shut there is ONE line in the order of arrival, stops included. So far ONE place lends: the reload of the tool table, which reads the file again before LinuxCNC loads it. So that one write, which moves nothing, may follow an Abort or an E-Stop that came in during the read: the table replaced never goes without its reload. Where it may not go out — another file there meanwhile, another Link, a move-off's stop still being confirmed (half a second at most) — the writer is told "reload not sent".
 
 **What a stop has passed starts nothing more** (R705 MT-I163, R706; `arming.Arrivals`). At the lock a stop stands behind who came there before it and stops what that started; let in early it finds nothing to stop, and the older start went out after the stop had answered. So every frame is numbered at its receipt (`_receipt_right`, with its right into the queue and through every task of it), a stop the gateway owes by itself when it takes its place in the line (`_stop_turn`), and a stop that comes in early moves the one boundary to its own number: at each write `_write_refusal` refuses what was received up to there ("A stop came first — release, then start again"). It holds wherever the older command waits by then — at the lock, in its connection's queue behind a read, between two steps of Run from line —, for the lock's holder itself, and does not end with the turn; what was received after the stop runs as ever. An Abort and an E-Stop carry the number of their last arrival through the stop lane. By arrival alone: no target is compared, so a spindle stop that comes in early also refuses a waiting jog — the window is one file access long, and a table of which stop answers which start would be one more thing to keep right. Exempt are the stops, a follow-up (the reload of a replaced table) and what switches off — `machine_off`, `flood_off`, `mist_off` (`_SWITCHES_OFF`: in order it would have gone out, and nothing starts by it; its arm, its connection and an Abort still count). A `jog_change` is ONE turn, at its place in the line or through the door: let in, its stops go out, its start is refused like any other the stop has passed, and its gesture ends with every axis it still owns — a change was two turns for a while (R704's answer), and a hand stop that fell between them was followed by the start (MT-I164). With the door shut the line at the lock is the order, as ever: `test_stop_order.py` plays the same arrivals both ways.
+
+**… nor does what waits behind it in another queue** (R711 MT711-01, stage 3b). The line at the lock knows only who is there: a jog received BEFORE a stop, waiting in its connection's queue behind a read, came to the lock after it and started once the stop had answered. So an operator's jog stop marks its axes with its own number when it has its turn (`Arrivals.jogs_stopped`; a widened stop marks all), and a jog asks for ALL its axes at once (`jog_held_back`) at its start and at each of its writes — the ordinary one, the one before homing and the move-off with its switches. One stopped axis holds the whole command back: no diagonal goes out as half of itself. Per axis and for jogs alone: a program, the spindle and a jog of another axis go on; a start received after the stop runs — also the next speed of a stick that is still held. A lease's end and a disarm stop what they own and mark nothing. Where the number of axes is not read the bound is nine (`command_policy.MAX_AXES`), so no index makes a table grow.
 
 **LinuxCNC's channel has a thread of its own** (R705; `_command_pool`, one thread — the lock lets one command at a time use it). Files are read and written from the event loop's common threads; a disk that hangs may take them all, and a stop then had its turn and no thread. `_in_write_status` runs there what talks to LinuxCNC, in a copy of the caller's context (its right), and the three writers of the tool table and its library in the common threads (`files=True`). An explicit tool-table load still reads the file there, right before its write (stage 3b's).
 

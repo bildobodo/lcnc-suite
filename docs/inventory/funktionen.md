@@ -107,8 +107,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Referenzieren und Referenz aufheben** `F-HOME` | Banner, Leiste › Setup | 12 | 4 | 4 | 0 |
-| **Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren** `F-JOG` | Leiste › Jog | 44 | 9 | 9 | 0 |
+| **Referenzieren und Referenz aufheben** `F-HOME` | Banner, Leiste › Setup | 12 | 5 | 5 | 0 |
+| **Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren** `F-JOG` | Leiste › Jog | 44 | 10 | 10 | 0 |
 | **Anfahren: G30, Maschinennull, Werkstücknull** `F-GOTO` | Leiste › Setup | 8 | 5 | 5 | 0 |
 
 ### Referenzieren und Referenz aufheben
@@ -121,6 +121,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_home_axis.py` — test_the_target_sets; gateway: `test_home_axis.py` — test_a_swapped_joint_order_sends_the_declared_joint; gateway: `test_home_axis.py` — test_a_group_appearing_during_the_wait_sends_no_home; browser: `strip-actions.spec.ts` — Home per axis sends the axis and reads its homed state at the joint the gateway names; browser: `strip-actions.spec.ts` — a home group closes Home per axis with its reason; Unhome and Home All stay open
 - **S2c (Wirkung):** Auf echtem LinuxCNC (3 Achsen, Modus Machine) referenziert Home All alle drei Joints; Home je Achse referenziert nach Unhome All genau seinen Joint (0, 1, 2), erst nach bestätigtem Abschluss. — gilt für: 3axis_xyz
   - Beleg: native: `native_run.py` — home-all; native: `native_run.py` — home-joint-0; native: `native_run.py` — home-joint-1; native: `native_run.py` — home-joint-2
+- **S2d (Abbruch):** Vor Home und Home All werden die noch gebuchten Jogs gestoppt, damit kein später Stopp eines alten Schritts das Referenzieren eines Gelenks abbricht; geht ein Stopp nicht hinaus, wird nicht referenziert und der Ausweg genannt (Abort beendet jede Buchung). — gilt für: alle
+  - Beleg: gateway: `test_button_gates_e.py` — test_every_booked_jog_is_stopped_first; gateway: `test_button_gates_e.py` — test_a_stop_that_cannot_go_out_holds_the_homing_back
 
 ### Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren
 
@@ -128,6 +130,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: unit: `jogGesture.test.ts` — ends a gesture with the stop recorded at its start, whatever changed since
 - **S2 (Abbruch):** Ein Jog-Stopp wird von der Zulassung nie abgelehnt, auch ohne Arm und im Not-Halt (die Zustellung ist eine eigene Aussage). — gilt für: alle
   - Beleg: gateway: `test_command_policy.py` — test_jog_stop_always_allowed; gateway: `test_command_dispatch.py` — test_jog_stop_never_policy_denied
+- **S2b (Abbruch):** Ein vor einem Jog-Stopp empfangener Jog derselben Achse startet danach nicht mehr, auch aus der Warteschlange eines anderen Geräts; ein Mehrfach-Jog startet dann keine seiner Achsen; ein später empfangener Jog, andere Achsen, Spindel und Programm laufen weiter. — gilt für: alle
+  - Beleg: gateway: `test_stop_order.py` — test_no_jog_received_before_the_stop_starts_after_it; gateway: `test_stop_order.py` — test_what_goes_out_all_the_same; gateway: `test_stop_order.py` — test_so_is_one_behind_the_shut_door
 - **S3 (Daten):** Eine negative Jog-Geschwindigkeit bleibt erhalten: das Vorzeichen ist die Richtung. — gilt für: alle
   - Beleg: gateway: `test_command_policy.py` — test_jog_velocity_is_SIGNED_and_must_survive_the_clamp
 - **S4 (Ablehnung):** Vor dem Referenzieren joggt jede Achse ihr deklariertes Gelenk; eine Gantry-Achse und die Diagonalen sind gesperrt, mit Grund (Entscheidung und Anzeige). — gilt für: alle
@@ -660,8 +664,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: native: `native_run.py` — clients-4; native: `native_run.py` — clients-8
 - **S2 (Abbruch):** Trennt sich ein Client, bricht das Gateway die Bearbeitung seines laufenden Befehls ab (ein angefangenes Schreiben endet zuerst; einen schon zugestellten CNC-Befehl nimmt das nicht zurück) und verwirft die wartenden. — gilt für: alle
   - Beleg: gateway: `test_ws_command_worker.py` — test_disconnect_cancels_inflight_and_traces_drops
-- **S3 (Abbruch):** Beim Disarm durch Trennen oder Herzschlag-Ablauf stoppt der Helfer die gebuchten Jogs, ohne Moduswechsel; bei laufendem AUTO sendet er nichts. — gilt für: alle
-  - Beleg: gateway: `test_button_gates_e.py` — test_the_disarm_stop; gateway: `test_button_gates_e.py` — test_auto_running_sends_nothing
+- **S3 (Abbruch):** Beim Disarm durch Trennen oder Herzschlag-Ablauf stoppt der Helfer die gebuchten Jogs, ohne Moduswechsel; nichts sendet er nur für einen Jog, den LinuxCNC als beendet zeigt (Maschine aus, Programm in einem bekannten aktiven Zustand, das Gelenk referenziert) — ungelesen oder unbekannt geht der Stopp hinaus. — gilt für: alle
+  - Beleg: gateway: `test_button_gates_e.py` — test_the_disarm_stop; gateway: `test_button_gates_e.py` — test_only_what_the_controller_shows_holds_a_stop_back; gateway: `test_button_gates_e.py` — test_a_controller_that_cannot_be_read_holds_no_stop_back
 - **S4 (Abbruch):** Trennt sich ein gearmter Client oder läuft sein Herzschlag ab, läuft ein AUTO-Programm weiter, und ein zweiter Client bleibt verbunden — ab dem Ereignis des Gateways für genau diesen Client mindestens 2 s, ohne Trip. Fehlt der letzte Client oder der Gateway-Herzschlag, greift die HAL-Kette (F-ESTOP.S4). — gilt für: 3axis_xyz
   - Beleg: native: `native_run.py` — disconnect-close; native: `native_run.py` — disconnect-heartbeat
 - **S5 (Ablehnung):** Ein Befehl, dessen Wert die Handlung bestimmt, wird ohne diesen Wert abgelehnt — fehlend, null, falscher Typ oder außerhalb des Bereichs —, vor jedem Schreiben und jeder Buchung; ein Stopp wird nie wegen seiner Nutzlast abgelehnt, sondern erweitert; ein Rahmen, den der Reader nicht lesen kann, wird beantwortet und der Socket liest weiter. — gilt für: alle

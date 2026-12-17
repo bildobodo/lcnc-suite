@@ -86,15 +86,204 @@ class TestAStopNeedsNoSwitch(_Stops):
         self.assertNotIn("mode", self.cmd.names())
         self.assertEqual(gateway._active_jogs, {})
 
-    def test_auto_running_sends_nothing(self):
-        # task refuses a jog stop there, and no jog can run (unchanged)
-        running = {"task_mode": linuxcnc.MODE_AUTO, "interp_state": linuxcnc.INTERP_READING}
-        self.jogs(a1=(1, 1))
-        r = self.send({"cmd": "jog_stop", "axis": 1}, controller=running)
-        self.assertEqual(r, {"ok": True})
-        self.controller(**running)
-        self.disarm_stop()
-        self.assertEqual(self.stops(), [])
+
+class TestAJogThatIsOver(_Stops):
+    """Whether a booked jog still needs its stop is decided in ONE place, in
+    the write's thread (_jog_over): only a jog the controller SHOWS to be over
+    gets none. A field that is missing or unknown, a controller that cannot
+    be read — the stop goes out (Codex R711 MT711-03: AUTO with an unread
+    interpreter state answered ok, nothing sent)."""
+    JOINT, AXIS = (1, 1), (0, 1)                # the jog booked on wire axis 1
+    AUTO = {"task_mode": linuxcnc.MODE_AUTO}
+
+    def ways(self):
+        """Every way a booked jog is stopped, as the gateway does it."""
+        def command(msg):
+            def run():
+                gateway._cmd_lock = None
+                return _run(gateway.handle_command(msg, True, self.writer.conn_key))
+            return run
+
+        def under_the_lock(stop):
+            async def go():
+                async with gateway._get_cmd_lock():
+                    return await stop()
+
+            def run():
+                gateway._cmd_lock = None
+                return _run(go())
+            return run
+        key = (self.writer.conn_key, 5)
+        return {
+            "jog_stop": (None, command({"cmd": "jog_stop", "axis": 1})),
+            "jog_stop_multi": (None, command({"cmd": "jog_stop_multi", "axes": [1]})),
+            "a disarm": (None, under_the_lock(lambda: gateway._jog_stop_for_client(gateway.current_link()))),
+            "a lease's end": (key, under_the_lock(lambda: gateway._stop_owned_axes(key))),
+            "a cut start": (None, under_the_lock(lambda: gateway._stop_cut_start(
+                "jog_cont_multi", dict(gateway._active_jogs), RuntimeError("cut")))),
+        }
+
+    def outcome(self, jog, lease, stop, **controller):
+        """(was its stop written, is it still booked) and what the caller got."""
+        self.controller(**controller)
+        gateway._jog_stop_failed.clear()
+        gateway._active_jogs.clear()
+        gateway._active_jogs[1] = (*jog, lease, next(gateway._jog_gen), gateway.current_link())
+        self.cmd.calls.clear()
+        said = stop()
+        self.assertIn(self.stops(), ([], [(linuxcnc.JOG_STOP, *jog)]))
+        self.assertNotIn("mode", self.cmd.names())
+        return (bool(self.stops()), 1 in gateway._active_jogs), said
+
+    def test_only_what_the_controller_shows_holds_a_stop_back(self):
+        one_homing = tuple({"homing": int(j == 1)} for j in range(16))
+        other_homing = tuple({"homing": int(j == 2)} for j in range(16))
+        over = {
+            "a program reads": (self.AXIS, {**self.AUTO, "interp_state": linuxcnc.INTERP_READING}),
+            "it is paused": (self.AXIS, {**self.AUTO, "interp_state": linuxcnc.INTERP_PAUSED}),
+            "it waits": (self.AXIS, {**self.AUTO, "interp_state": linuxcnc.INTERP_WAITING}),
+            "the machine is off": (self.AXIS, {"enabled": False}),
+            "its joint is homing": (self.JOINT, {"joint": one_homing}),
+        }
+        runs = {
+            "AUTO, idle": (self.AXIS, {**self.AUTO, "interp_state": linuxcnc.INTERP_IDLE}),
+            "AUTO, the state unread": (self.AXIS, {**self.AUTO, "interp_state": None}),
+            "AUTO, a state nobody knows": (self.AXIS, {**self.AUTO, "interp_state": 99}),
+            "an MDI line runs": (self.AXIS, MDI_RUNNING),
+            "on or off unread": (self.AXIS, {"enabled": None}),
+            "another joint is homing": (self.JOINT, {"joint": other_homing}),
+            "an axis jog beside that joint": (self.AXIS, {"joint": one_homing}),
+            "no joint read": (self.JOINT, {"joint": None}),
+            "homing unread": (self.JOINT, {"joint": ({},) * 16}),
+        }
+        for name, (lease, stop) in self.ways().items():
+            for (what, (jog, now)), goes_out in ([(c, False) for c in over.items()] + [(c, True) for c in runs.items()]):
+                with self.subTest(way=name, what=what):
+                    did, said = self.outcome(jog, (*lease,) if lease else None, stop, **now)
+                    self.assertEqual(did, (goes_out, False))
+                    self.assertIn(said, ({"ok": True}, [], {"stopped": [1], "failed": [], "not_owned": [], "reported": []}))
+
+    def test_a_controller_that_cannot_be_read_holds_no_stop_back(self):
+        for name, (lease, stop) in self.ways().items():
+            # … not even while a joint is homing, which nothing shows then: the
+            # one case left in which a stop may meet a homing begun elsewhere
+            with self.subTest(way=name), \
+                    mock.patch.object(current().stat, "poll", side_effect=linuxcnc.error("no status")):
+                did, _said = self.outcome(self.JOINT, lease, stop, homing=True)
+                self.assertEqual(did, (True, False))
+
+    def test_a_cancel_stays_a_cancel(self):
+        """The command was cancelled while its write found the jog over: the
+        cancel goes on to whoever waits for it, the booking is the next stop's."""
+        async def cancelled(*_a, admit=None, **_k):
+            self.assertEqual(admit(), "machine off")
+            raise asyncio.CancelledError
+        self.jogs(a1=self.AXIS)
+        self.controller(enabled=False)
+        with mock.patch.object(gateway, "_cmd_blocking", cancelled), self.assertRaises(asyncio.CancelledError):
+            asyncio.run(gateway._send_jog_stop(1))
+        self.assertIn(1, gateway._active_jogs)
+
+    def test_the_stop_of_a_former_connections_jog(self):
+        """The operator's own stop acts through the connection there is — where
+        the new one still gives that axis the booked number, in the mode that
+        number belongs to. Else it is said and the jog stays booked."""
+        FREE, TELEOP = linuxcnc.TRAJ_MODE_FREE, linuxcnc.TRAJ_MODE_TELEOP
+        mapping = {"axes": [{"letter": x, "joint": j} for x, j in (("X", 0), ("Y", 1), ("Z", None))], "reason": None}
+        cases = {
+            "an axis": (1, (0, 1), dict(motion_mode=TELEOP), True),
+            "a joint": (1, (1, 1), dict(motion_mode=FREE), True),
+            "an axis, now in joint mode": (1, (0, 1), dict(motion_mode=FREE), False),
+            "a joint, now in axis mode": (1, (1, 1), dict(motion_mode=TELEOP), False),
+            "the axis has another number": (1, (0, 1), dict(motion_mode=TELEOP, axis_mask=0b101), False),
+            "the axis has another joint": (1, (1, 2), dict(motion_mode=FREE), False),
+            "no joint declared": (2, (1, 2), dict(motion_mode=FREE), False),
+            "no such axis": (7, (1, 7), dict(motion_mode=FREE), False),
+            "its machine off proves nothing here": (1, (0, 1), dict(motion_mode=FREE, enabled=False), False),
+            "its mode without a value": (1, (0, 1), dict(motion_mode=None), False),
+            "not read": (1, (0, 1), None, False),
+        }
+        for name, (axis, jog, now, goes_out) in cases.items():
+            with self.subTest(name), mock.patch.object(gateway, "_axis_joint_map", lambda _lk: mapping):
+                self.controller()
+                current().stat.axis_mask = 0b111
+                former = object()
+                gateway._active_jogs.clear()
+                gateway._active_jogs[axis] = (*jog, None, next(gateway._jog_gen), former)
+                self.cmd.calls.clear()
+                for k, v in (now or {}).items():
+                    setattr(current().stat, k, v)
+                gateway._cmd_lock = None
+                with mock.patch.object(current().stat, "poll", side_effect=None if now else linuxcnc.error("no status")):
+                    r = _run(gateway.handle_command({"cmd": "jog_stop", "axis": axis}, True, self.writer.conn_key))
+                self.assertEqual((r["ok"], self.stops(), axis in gateway._active_jogs),
+                                 (True, [(linuxcnc.JOG_STOP, *jog)], False) if goes_out else (False, [], True), r)
+
+
+class TestABookingEndsBeforeHoming(_Stops):
+    """A step stays booked once it has run. Its late stop, during the homing
+    that followed, cancelled that joint's homing (Codex R711 MT711-02)."""
+    HOMES = ({"cmd": "home_all"}, {"cmd": "home", "axis": 0})
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(gateway, "home_admission", lambda *_a: (0, None)))
+        self.enterContext(mock.patch.object(gateway, "_home_sequences", lambda *_a: None))
+
+    def home(self, msg):
+        self.cmd.calls.clear()
+        return self.send(msg, controller={"homed": False, "motion_mode": linuxcnc.TRAJ_MODE_FREE}, homed=False)
+
+    def written(self):
+        return [(n, *a) for n, a, _k in self.cmd.calls if n in ("jog", "home")]
+
+    def test_every_booked_jog_is_stopped_first(self):
+        for msg, target in zip(self.HOMES, (-1, 0), strict=True):
+            with self.subTest(msg["cmd"]):
+                self.jogs(a0=(1, 0), a2=(1, 2))
+                self.assertEqual(self.home(msg), {"ok": True})
+                self.assertEqual(self.written(), [("jog", linuxcnc.JOG_STOP, 1, 0), ("jog", linuxcnc.JOG_STOP, 1, 2),
+                                                  ("home", target)])
+                self.assertEqual(gateway._active_jogs, {})
+                # a late stop while the joints home, even unread: nothing to address
+                self.cmd.calls.clear()
+                self.controller(homed=False, homing=True)
+                with mock.patch.object(current().stat, "poll", side_effect=linuxcnc.error("no status")):
+                    gateway._cmd_lock = None
+                    self.assertEqual(_run(gateway.handle_command({"cmd": "jog_stop", "axis": 0}, True)), {"ok": True})
+                self.assertEqual(self.written(), [])
+                # … and a jog of after the homing is stopped like any other
+                self.jogs(a0=(0, 0))
+                self.assertEqual(self.send({"cmd": "jog_stop", "axis": 0}), {"ok": True})
+                self.assertEqual(self.written(), [("jog", linuxcnc.JOG_STOP, 0, 0)])
+
+    def test_a_stop_that_cannot_go_out_holds_the_homing_back(self):
+        for msg in self.HOMES:
+            with self.subTest(msg["cmd"]):
+                self.jogs(a0=(1, 0), a2=(1, 2))
+                gateway._active_jogs[0] = (*gateway._active_jogs[0][:4], object())     # a former connection's …
+                current().stat.axis_mask = 0                                           # … and no mapping found
+                r = self.home(msg)
+                self.assertEqual(r, {"ok": False, "error": gateway.JOG_STOP_BEFORE_HOMING})
+                self.assertEqual((self.written(), list(gateway._active_jogs)), ([("jog", linuxcnc.JOG_STOP, 1, 2)], [0]))
+                # the way out its words name: an Abort ends every jog there is
+                self.assertEqual(self.send({"cmd": "abort"}), {"ok": True})
+                self.assertEqual(gateway._active_jogs, {})
+                self.assertEqual(self.home(msg), {"ok": True})
+                self.assertEqual([w[0] for w in self.written()], ["home"])
+
+    def test_an_abort_that_was_not_written_ends_nothing(self):
+        self.jogs(a0=(1, 0))
+        self.cmd.abort = mock.Mock(side_effect=RuntimeError("no channel"))
+        r = self.send({"cmd": "abort"})
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(list(gateway._active_jogs), [0])
+
+    def test_unhoming_stops_no_jog(self):
+        self.jogs(a0=(1, 0))
+        self.cmd.calls.clear()
+        self.send({"cmd": "unhome_all"})
+        self.assertEqual((self.written(), list(gateway._active_jogs)), ([], [0]))
 
 
 class TestAStopAddressesTheJogAsStarted(_Stops):

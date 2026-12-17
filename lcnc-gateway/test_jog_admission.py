@@ -219,9 +219,16 @@ class TestARefusedStartEndsItsGesture(_Lease):
             r = self.jog(2, axis=1)
         self.assertEqual(r, {"ok": False, "error": gateway.JOG_LEASE_STOP_FAILED, "stop_failed": [0]})
 
-    def test_a_controller_that_cannot_be_asked_leaves_the_reason_and_owes_the_stop(self):
+    def test_a_controller_that_cannot_be_read_holds_no_stop_back(self):
         self.jog(1, axis=0)
-        with mock.patch.object(gateway, "_auto_running", side_effect=linuxcnc.error("no status")):
+        with mock.patch.object(current().stat, "poll", side_effect=linuxcnc.error("no status")):
+            r = self.jog(1, axis=1, armed=False)
+        self.assertEqual(r, {"ok": False, "error": NOT_ARMED})
+        self.assertEqual((self.stops(), gateway._active_jogs, self.lease(1)), ([(JS, 0, 0)], {}, None))
+
+    def test_an_end_that_fails_itself_leaves_the_reason_and_owes_the_stop(self):
+        self.jog(1, axis=0)
+        with mock.patch.object(gateway, "_stop_owned_axes", side_effect=RuntimeError("a fault of its own")):
             r = self.jog(1, axis=1, armed=False)
         self.assertEqual(r, {"ok": False, "error": NOT_ARMED}, "nothing claimed about the stop")
         lease = self.lease(1)
