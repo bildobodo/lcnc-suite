@@ -811,10 +811,32 @@ class TestASequenceCutShort(_Right):
                     went.append(a)
                     return real(*a)
                 self.cmd.jog = jog
-                r = self.act({"cmd": "jog_incr_multi", "axes": [{"axis": a, "vel": 5.0, "distance": 1.0} for a in axes]})
+                traced, emit = [], gateway._trace.emit_exc
+                with mock.patch.object(gateway._trace, "emit_exc", lambda tag, *e, **kw: (
+                        traced.append((tag, kw.get("axis"))), emit(tag, *e, **kw))[1]):
+                    r = self.act({"cmd": "jog_incr_multi",
+                                  "axes": [{"axis": a, "vel": 5.0, "distance": 1.0} for a in axes]})
                 self.assertEqual(r, {"ok": False, "error": f"{said} — no channel"})
+                self.assertEqual(traced, [("jog.write_failed", axes[fails])])
                 # booked like one that went out: a disarm's stop reaches it
                 self.assertEqual(sorted(gateway._active_jogs), sorted(set(axes[:fails + 1])))
+
+    def test_a_raised_step_leaves_another_gestures_jog_to_its_lease(self):
+        """Booked over it, the lease's expiry found the axis not its own."""
+        self.enterContext(mock.patch.object(gateway, "step_span_refusal", lambda *_a: None))
+        self.assertTrue(self.jog(1)["ok"])
+        row, real = gateway._active_jogs[0], self.cmd.jog
+
+        def jog(*a):
+            if a[0] == JI:
+                raise linuxcnc.error("no channel")
+            return real(*a)
+        self.cmd.jog = jog
+        r = self.act({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0})
+        self.assertEqual(r, {"ok": False, "error": "X step unclear — no channel"})
+        self.assertIs(gateway._active_jogs[0], row)
+        self.expire(1)
+        self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
 
     def test_a_jog_of_two_axes_starts_no_second_and_stops_the_first(self):
         r = self.act({"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]},
@@ -1219,6 +1241,22 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                     self.assertFalse(self.rt.program_changing)
                     self.tick(self.a)
                     self.still_a()
+
+    def test_of_two_changes_at_once_the_second_is_refused_and_leaves_the_first_alone(self):
+        """They stand in line for the lock: the change has begun when the
+        first lets go of it, and the second's refusal does not end it."""
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(self.writer))
+            with self.rt._record_lock:
+                load, unload = [asyncio.ensure_future(gateway.handle_command(m, True, self.ck)) for m in self.changes()]
+                refused = await asyncio.wait_for(unload, 1)
+                held = (load.done(), self.rt.program_changing)
+            return refused, held, await load
+        gateway._cmd_lock = None
+        refused, held, loaded = asyncio.run(go())
+        self.assertEqual((refused, held), ({"ok": False, "error": "A program is loading — wait"}, (False, True)))
+        self.assertTrue(loaded["ok"], loaded)
+        self.assertEqual((self.cmd.names(), self.rt.program_changing), (["program_open"], False))
 
     def test_the_answer_outlives_the_handler(self):
         """Codex R703 MT-I153: an abort ends the load's handler right after
@@ -2092,6 +2130,22 @@ class TestALoadWaitsForItsDisk(_TwoPrograms, _Wire):
                 self.assertEqual((load["ok"], load["error"]), (False, "Preempted by abort"))
                 self.assertEqual((self.cmd.names(), self.rt.program_changing), (["abort"], False))
             self.still_a()
+
+    def test_a_jog_let_go_behind_it_stops_with_its_lease(self):
+        """The release waits in the client's order, its renewals have ended:
+        the lease's timer stops the axis."""
+        with mock.patch.object(gateway, "LOAD_RECORD_WAIT_S", 30), self.http() as http, self.page(http) as ws:
+            ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 7, "req_id": "go"})
+            self.pump(ws, 3.0, until=lambda _f: self.reply("go"), renew=[7])
+            self.assertTrue(self.reply("go")["ok"], self.reply("go"))
+            with self.waiting(ws):
+                t = time.monotonic()
+                ws.send_json({"cmd": "jog_lease_end", "lease": 7, "req_id": "end"})
+                self.until(ws, lambda: (JS, 0, 0) in self.writes())
+                self.assertLess(time.monotonic() - t, gateway._jog_leases.ttl + 0.5)
+                self.assertIsNone(self.reply("load"))
+                ws.send_json({"cmd": "abort", "req_id": "stop"})
+                self.answer(ws, "load", "stop")
 
     def test_its_other_stops_keep_their_order_behind_it(self):
         """As behind every command of its own — at most the record's wait."""

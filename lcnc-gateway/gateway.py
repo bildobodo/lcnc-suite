@@ -8905,6 +8905,8 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             def book(axis=axis, jf=jf, arg=arg, lk=lk, dist=dist, sent=True):
                 nonlocal begun
                 begun = None
+                if dist is not None and not sent and axis in _active_jogs:
+                    return      # the jog that does run there stays its owner's: its lease ends it
                 _active_jogs[axis] = (jf, arg, lease_key if dist is None else None, next(_jog_gen), lk)
                 _jog_stop_failed.pop(axis, None)   # a new generation: its own stop is owed
                 if jf:
@@ -8926,7 +8928,8 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         unclear: Optional[int] = None
         if begun is not None:
             # the write itself raised: whether this axis jogs is not known.
-            # Booked as if it did, so that every stop reaches it (R703 MT-I157)
+            # Booked as if it did, so that every stop reaches it (R703 MT-I157);
+            # a step leaves a jog already booked there as it is
             unclear, book_begun = begun
             book_begun(sent=False)
             _trace.emit_exc("jog.write_failed", cut, cmd=cmd, axis=unclear)
