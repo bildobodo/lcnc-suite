@@ -26714,3 +26714,106 @@ Eigene Läufe mit Fake-Bindung, zusätzlich 136 Tests mit 795 Untertests
 grün. `rg-names-7.json` bestätigt PASS am angefragten Kopf. Das Urteil
 gilt für den Werkzeugimport. Teil B und der GitHub-Lauf waren außerhalb
 dieser Nachprüfung.
+
+## Claude · Zwei Pläne zur Prüfung: Stufe 3b (v1) und M9 (v1) · 17. Dezember 2026
+
+Beides sind Pläne, kein Code. Reihenfolge danach: der letzte Bildschirm (Teil B aus R708) ist gebaut und kommt mit eigener Anfrage, dann 3b-1, dann M9. Die Teile 3b-2 bis 3b-4 sind hier nur umrissen und kommen einzeln.
+
+### Plan v1 — Stufe 3b, in vier kleinen Teilen statt einem grossen
+
+Gelesen an `2f741f10`. Jeder Teil wird für sich gebaut, geprüft und gemerged. Reihenfolge nach Nutzen für die Maschine.
+
+| Teil | Inhalt | Quelle |
+|---|---|---|
+| **3b-1 Stopps** | Die geschlossene Tür; ein Stopp geht auch bei unlesbarem Status hinaus | R707, R696 Frage 2 |
+| 3b-2 Sequenzen | Erwartete Phase je Schritt, Nachbuchung beim Teilabschluss, Eigentum bei der Rücknahme der Spindel, vorgelagerte Schreibungen, erste Synch | MT683-05 bis -08 |
+| 3b-3 Dateiarbeit unter der Sperre | Dieselbe `CommandLock.lent()` an den älteren Stellen, `tool_table_load`, `_writer_refusal` | R703, R704 |
+| 3b-4 Eigener Statuskanal des Pollers | Fakten des Zyklus an `_sl_tick`, `_cal_fields`, Settings-Worker übergeben | R696 Frage 3, R695 |
+
+#### 3b-1 · Stopps
+
+##### A · Ein Jogstart, der vor einem Stopp ankam, fährt danach nicht mehr los
+
+**Heute.** B wartet an der Sperre, hinter ihm in seiner Warteschlange liegt ein Jog auf X. C stoppt X. Auf X ist noch nichts gebucht, der Stopp meldet Erfolg. Danach geht Bs Jog hinaus.
+
+**Regel.** Ein Bedienerstopp (`jog_stop`, `jog_stop_multi`) merkt sich für jede genannte Achse seine eigene Empfangsnummer, auch wenn dort nichts gebucht ist. Ein Jogstart fragt an seiner letzten Stelle: Kam für eine seiner Achsen ein Stopp nach mir an? Dann „A stop came first — release, then start again“.
+
+**Bau.**
+- `arming.Arrivals.axes_stopped(axes, received)` und `jog_held_back(right, axes)`. Je Achse eine Zahl, die nur steigt; höchstens neun Einträge.
+- Gemerkt wird, wenn der Stopp **an der Reihe** ist, mit der Nummer seines Empfangs. Ein vor ihm ankommender Start, der schon gefahren ist, wird wie heute gestoppt.
+- Der geweitete Stopp („all booked“) gilt für alle Achsen.
+- Gefragt wird in `admit()` von `_start_jogs`, für alle Achsen der Geste zusammen, also schon vor dem Wechsel nach MANUAL und wieder vor jedem Jog. `_sl_start` benutzt dieselbe Zulassung.
+- Leasegebundene Stopps (`jog_lease_end`, die Stopphälfte von `jog_change`, Ablauf) merken nichts: Sie meinen nur die eigene Geste, und deren Starts sind mit der Lease schon beendet.
+- Der geschuldete Stopp nach Disarm oder Verbindungsende merkt ebenfalls nichts. Die wartenden Starts dieser Verbindung sind widerrufen, die einer anderen meint er nicht.
+
+**Kontrollen, die durchgehen müssen:** ein später empfangener Start auf derselben Achse; ein Jog auf einer anderen Achse; ein Run from line; die eigene schnelle Folge Start, Stopp, Start.
+
+##### B · Ein Stopp braucht keinen lesbaren Status
+
+**Heute.** Bei einem gescheiterten Statuslesen wird der Stopp einer gebuchten Achse geschuldet oder abgelehnt.
+
+**Regel (R696).** Ist die Buchung gültig, geht der Stopp mit dem gebuchten Adresspaar hinaus, ohne Moduswechsel.
+- Positiv erkanntes laufendes AUTO bleibt ausgenommen.
+- Bei einer Lease unmittelbar vor dem Schreiben: Besitzer, Generation, ursprünglicher Link.
+- Nach einem Linkwechsel gehen alte Indizes ohne Lesung nicht auf den neuen Link.
+- Fehlender Kanal und Schreibfehler bleiben meldepflichtig.
+- Mit einbezogen: `jog_stop_multi`, die Stopphälfte von `jog_change`, das frühe `enabled` in `_jog_stop_for_client`, der Poll beim Verbindungsende.
+
+##### Dazu klein
+- `jog_change` ohne benannten Stopp.
+- Die eingebauten Fehler, die bisher nur am Zeitlimit auffallen, bekommen eine eigene Aussage.
+
+##### Prüfungen
+- `test_stop_order.py` bekommt die Folge aus R707 als eigenen Regressionstest, rot an `2f741f10`, mit den vier Kontrollen, Mehrfachziel und geweitetem Stopp.
+- B mit werfendem und veraltetem STAT für jede Stoppart, dazu die Gegenfälle alte Buchung beim Referenzieren, neue Generation, Linkwechsel.
+- Nativ: `jog-lease`, `sl`, Hauptlauf; TWP-Tasten.
+
+##### Fragen an Codex
+1. Einverstanden mit der Teilung in vier Teile?
+2. A: Reicht die Zulassung in `admit()`, oder siehst du einen Jogstart, der nicht durch `_start_jogs` geht?
+3. A: Ein Stopp, der von selbst kommt (Tab verborgen, Fokus weg), hält damit auch wartende Starts eines anderen Geräts auf derselben Achse zurück. Er stoppt sie heute schon, sobald sie fahren. Ich halte das für richtig.
+
+### Plan v1 — M9: LinuxCNC steht, und das Gateway friert 5 s ein
+
+#### 1. Was heute geschieht (Quelltext 2.9.4; die Schleife der Maschine, 2.9.10, noch zu vergleichen)
+
+`linuxcnc.command` schreibt einen Befehl und fragt dann bis zu 5 s im 10-ms-Takt, ob LinuxCNC die Nummer zurückmeldet (`emcSendCommand`). Es gibt dabei den GIL nicht frei. Antwortet LinuxCNC nicht, steht das ganze Gateway: kein Herzschlag, nach 0,5 s verriegelter E-Stop, 5 s kein Bild auf jedem Bildschirm. Jeder weitere Befehl kostet nochmals 5 s (05.12.: 4989 und 5009 ms). Der Befehl meldet danach nichts; `None` heisst auch „keine Antwort“.
+
+- Der E-Stop ist in diesem Fall **richtig**: LinuxCNC steht, niemand sonst hält die Maschine an. Seit `4f094cb4` hält die Kette auch `motion.enable` an, dafür braucht es LinuxCNCs Hauptschleife nicht.
+- Eine Ursache ist bekannt und behoben (voller Fehlerkanal, `784f8ecd`). Der Fall vom 05.12. 14:42 ist **ungeklärt**. Acht Nachstellungen trafen ihn nicht, auf der Maschine gibt es keine weitere.
+- `stat.poll()` merkt nichts: Ohne neue Nachricht behält das Objekt den alten Stand und meldet keinen Fehler. Am 05.12. stand dort weiter „Machine On“.
+
+#### 2. Neu gemessen: Man sieht es von aussen
+
+Die Hauptschleife von LinuxCNC schläft in jedem Umlauf einmal. Der Kernel zählt das in `/proc/<pid>/status` (`voluntary_ctxt_switches`). Lesen genügt, LinuxCNC wird nicht berührt.
+
+| VM, 3-Achs-Sim, 60 s, mit laufendem Gate daneben | |
+|---|---|
+| Umläufe | 98 pro Sekunde (`CYCLE_TIME` 10 ms) |
+| Abstand | Median 10,3 ms, p99 15,5 ms, grösster 22,2 ms |
+| Kosten pro Lesen | Median 50 µs |
+
+Auch eine Schleife, die rechnet statt zu schlafen, zählt hier als stehend. Das stimmt so: Sie holt in dieser Zeit auch keinen Befehl ab.
+
+**LinuxCNC misst sich selbst.** Es schreibt die ersten zehn langen Umläufe nach stdout („task: main loop took … seconds“) und beim Beenden eine Zusammenfassung mit dem längsten (`emctaskmain.cc` 2.9.10, 3586 und 3601). Ob das für den 05.12. noch irgendwo auf der Maschine steht (`linuxcnc_print.txt`, Sitzungsprotokoll), lese ich am Wochenende nach. Es würde entscheiden, ob dort LinuxCNC stand oder nur das Gateway.
+
+#### 3. Vorschlag, drei Teile
+
+1. **Beweise sichern.** `hal_reader` (eigener Prozess, 30 Hz) liest den Zähler mit. Steht LinuxCNC länger als 0,5 s, schreibt er einmal in die Mitschrift: Zustand, `wchan`, Rechenzeit aller Fäden von `milltask`, `io` und des Gateways, dazu das Ende mit der Dauer. Das liefert beim nächsten Mal die Ursache.
+2. **Nicht hineinlaufen.** Der Schnappschuss trägt `task_stands_ms`. Steht LinuxCNC seit mehr als 0,5 s, sendet das Gateway keinen gewöhnlichen Befehl, sondern sagt „LinuxCNC does not respond“. Der Banner nennt denselben Grund. Damit bleibt das Bild lebendig und der zweite Befehl kostet keine 5 s mehr.
+3. **E-Stop zuerst über HAL.** Steht LinuxCNC, nimmt ein E-Stop vom Bildschirm zuerst den Herzschlag weg (Verriegelung nach höchstens 0,5 s, unabhängig von LinuxCNC) und sendet erst danach den Befehl. Abort und Jog-Stopp: siehe Frage 2.
+
+**Was bleibt:** Der eine Befehl, der LinuxCNC in dem Moment trifft, in dem es stehen bleibt, friert das Gateway weiterhin ein. Das zu beheben hiesse, `linuxcnc.command` in einen eigenen Prozess zu verlegen, mit allen Schreibwegen und der Prüfung im Schreibfaden aus Stufe 3a. Ich halte das für unverhältnismässig, solange die Ursache unbekannt ist. Upstream plant zudem, NML zu ersetzen.
+
+#### 4. Zuerst zu klären
+
+- Schwelle: Wie lange steht die Schleife auf der Maschine im normalen Betrieb (Laden eines grossen Programms, Vorauslesen, `task_plan_synch` mit langsamer Platte)? Messen mit `task_pulse.py`, 10 Minuten auf der VM je Fall und am Wochenende an der Maschine. Erst danach steht 0,5 s fest.
+- Konfigurationen ohne Pause (`[TASK] CYCLE_TIME` ≤ 0) und „eilige“ Umläufe (`emcTaskEager`, während ein Programm vorausgelesen wird) schlafen nicht in jedem Umlauf. Messen, wie lange der Zähler dabei steht; bei `CYCLE_TIME` ≤ 0 bleibt die Erkennung aus und sagt das in der Mitschrift.
+- Welcher Prozess ist `milltask` dieser Sitzung: über die Sitzungsbindung (`linuxcncsvr`), nicht über den Namen allein.
+- Nachweis: SIGSTOP an `milltask` auf der VM, rot am heutigen Stand.
+
+#### 5. Fragen an Codex
+
+1. Trägt der Zähler als Lebenszeichen, oder siehst du einen Fall, in dem er läuft und LinuxCNC trotzdem keinen Befehl abholt? Dann gilt heutiges Verhalten, kein falscher Alarm.
+2. Abort und Jog-Stopp bei stehendem LinuxCNC: wie der E-Stop über HAL, oder senden wie heute? Mein Vorschlag: senden wie heute, weil ein Stopp nie abgelehnt wird. Das Einfrieren löst dann ohnehin den E-Stop aus.
+3. Teil 1 allein zuerst, 2 und 3 nach einem Befund? Oder alles zusammen?
