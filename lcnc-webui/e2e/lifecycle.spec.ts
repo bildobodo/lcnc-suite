@@ -55,6 +55,22 @@ test("reload while armed requests armed-resume with the same session id", async 
   expect(r.hellos.some((h: any) => h.session === session && h.resume_armed === false)).toBe(true);
 });
 
+// The gateway gives a page that LEFT the whole 3 s from its close (the last
+// screen, gateway._LEFT_CODES; measured with Chromium 148 and Firefox 150): a
+// browser that said 1006 here would let the HAL heartbeat end earlier.
+test("a reload and a closed tab say going away (1001)", async ({ page }) => {
+  await page.goto(MOCK);
+  await expectArmed(page);
+  const session = await page.evaluate(() => sessionStorage.getItem("lcnc-session-id"));
+  const codes = async () => (await ctlQuery({ op: "lastHellos" })).closes
+    .filter((c: any) => c.session === session).map((c: any) => c.code);
+  await page.reload();
+  await expectArmed(page);
+  await expect.poll(codes).toEqual([1001]);
+  await page.close();
+  await expect.poll(codes).toEqual([1001, 1001]);
+});
+
 test("explicit server_shutdown frame shows the shutdown banner", async ({ page }) => {
   await page.goto(MOCK);
   await expectArmed(page);

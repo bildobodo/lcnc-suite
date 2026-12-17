@@ -510,6 +510,8 @@ let quiet = false;
 // in its own SERIAL playwright project (dependencies) — these globals would
 // otherwise interfere with parallel specs.
 const hellos = [];
+// each closed connection's session and the close code as the server received it
+const closes = [];
 // Commands the UI SENT, newest last (R-01: a spec asserts which frame the
 // kinematics selector emits, and that a refused control emits nothing).
 const cmds = [];
@@ -683,7 +685,7 @@ wss.on("connection", (ws, req) => {
   const conn = ++replayConn;
   // the HTTP record's id where a browser routed the handshake (Firefox, replay 5b)
   replay({ kind: "open", conn, origin: originOf(req), req_id: req.headers["x-e2e-req"] ?? null });
-  ws.on("close", () => { openAsks.delete(ws); replay({ kind: "close", conn }); });
+  ws.on("close", (code) => { openAsks.delete(ws); closes.push({ session: ws.session ?? null, code }); replay({ kind: "close", conn }); });
   ws.visEpoch = null;    // not told yet: no status qualifies (plan checks v3 §2)
   ws.visHidden = false;
   ws.missedStatus = false;
@@ -697,6 +699,7 @@ wss.on("connection", (ws, req) => {
     if (cmd === "hello") {
       hellos.push(msg);
       if (hellos.length > 50) hellos.shift();
+      ws.session = msg.session;
       if (refuseWs) { try { ws.close(1001, "server shutdown"); } catch { /* ignore */ } return; }
       if (settingsOnHello) ws.send(JSON.stringify(withDevice({ type: "settings_init", settings: settingsStore })));
     }
@@ -909,6 +912,7 @@ ctlWss.on("connection", (ws) => {
       VIEWER_INIT.data = structuredClone(PRISTINE_INIT.data);   // setKins is per-test state too
       _axes = null;
       hellos.length = 0;   // lifecycle.spec asserts on hello COUNTS
+      closes.length = 0;
       cmds.length = 0;
       cameraReset();
       broadcast(initFrame());
@@ -1046,7 +1050,7 @@ ctlWss.on("connection", (ws) => {
     } else if (m.op === "clearCmds") {
       cmds.length = 0;
     } else if (m.op === "lastHellos") {
-      ws.send(JSON.stringify({ ok: true, op: m.op, hellos }));
+      ws.send(JSON.stringify({ ok: true, op: m.op, hellos, closes }));
       return;
     } else if (m.op === "replies") {
       replies = m.replies && typeof m.replies === "object" ? m.replies : {};
