@@ -7,6 +7,7 @@ with a peer that answers no close, as a frozen browser does, against a model of
 the HAL chain (lcnc_webui.hal: a 0.5 s oneshot on both edges, its latch)."""
 import asyncio
 import contextlib
+import inspect
 import threading
 import time
 import unittest
@@ -21,6 +22,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import ws_fanout  # noqa: E402
 from gateway_util import HeartbeatLife  # noqa: E402
 from test_ws_backpressure_end import _RawWs, _Server  # noqa: E402
 from test_ws_command_worker import _Harness  # noqa: E402
@@ -72,14 +74,15 @@ class TestTheRule(unittest.TestCase):
                 self.assertEqual((life.tick(9.0, latched, read_at), life.held), (back, not back))
 
     def test_what_a_close_is_worth(self):
-        for what, ending, code, age, counts in (
-                ("a page that left", None, 1001, 0.5, True), ("it broke off", None, 1006, 0.5, False),
-                ("silent before", None, 1001, 3.5, False),
-                ("the gateway ended it: the library says 1005", "a send gave up", 1005, 0.5, False)):
+        for what, ending, closed_here, code, age, counts in (
+                ("a page that left", None, False, 1001, 0.5, True), ("it broke off", None, False, 1006, 0.5, False),
+                ("silent before", None, False, 1001, 3.5, False),
+                ("the gateway ended it: the library says 1005", "a send gave up", False, 1005, 0.5, False),
+                ("the gateway closed it: the page answers with its code", None, True, 1001, 0.5, False)):
             now = time.monotonic()
             life = self.life(now - age)
             with self.subTest(what), unittest.mock.patch.object(gateway, "_hb_life", life):
-                gateway._screen_left(SimpleNamespace(ending=ending, sign_mono=now - age), code)
+                gateway._screen_left(SimpleNamespace(ending=ending, closed_here=closed_here, sign_mono=now - age), code)
                 self.assertIs(life.last_sign >= now, counts)
 
     def test_secured_without_a_screen_the_next_one_beats_at_once(self):
@@ -267,6 +270,43 @@ class TestTheLastScreen(_Screens):
         ws.send_json({"cmd": "heartbeat"})
         ws.leave()
         self.assertEndsAfter(last)
+
+    def test_nor_one_it_closed(self):
+        """Fable on b3749dfd: an outbox that overflows closes with 1001 and
+        decides no end; the page answers with the same code, as one that left.
+        Now and then a send notices that close first and the reader never reads
+        the page's: such a round proves nothing and is done again."""
+        def overflow(c):
+            with unittest.mock.patch.object(gateway, "_WS_REPLY_OUTBOX_MAX", 0):
+                gateway._client_reply(c, {"type": "reply"})
+        real = gateway._screen_left
+        for closes in (overflow, lambda c: gateway._ws_fanout.close_from_here(c.ws, "test")):
+            with self.subTest(closes=closes.__name__):
+                for _round in range(6):
+                    self.hal.sent.clear()
+                    ws = self.screen()
+                    last = self.alive(ws, seconds=0.3)
+                    time.sleep(self.LIMIT * 0.6)
+                    (client,) = gateway._clients.values()
+                    read = []
+                    with unittest.mock.patch.object(gateway, "_screen_left",
+                                                    lambda c, code: (read.append(code), real(c, code))):
+                        self.srv.loop.call_soon_threadsafe(closes, client)
+                        self.until(lambda c=client: c.closed_here)
+                        ws.leave()
+                        self.until(self.ends)
+                        self.until(lambda: not gateway._clients)
+                    self.until(lambda: not gateway._hb_life.held)
+                    if read:
+                        break
+                self.assertEqual(read, [1001], "the reader read the page's close")
+                self.assertGreaterEqual(self.ends()[0] - last, self.LIMIT - 0.02)
+                self.assertLess(self.ends()[0] - last, self.LIMIT + 0.3)
+
+    def test_every_such_close_is_marked(self):
+        calls = [line.strip() for m in (gateway, ws_fanout) for line in inspect.getsource(m).splitlines()
+                 if "_safe_ws_close(" in line and "def " not in line]
+        self.assertEqual(calls, ["return loop.create_task(self._safe_ws_close(ws, peer))"])
 
     def test_a_reload_goes_unnoticed(self):
         ws = self.screen()

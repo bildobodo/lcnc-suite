@@ -117,7 +117,7 @@ class TestTheBeginIsAtEveryWriter(unittest.TestCase):
         is taken only after the queue-full refusal, and released on the
         supersede by a stop, on the disconnect drop and when its handler task
         ends — however it ends."""
-        i_full, i_hold = SRC.find('"error": f"Command queue full'), SRC.find("_actions.hold(str(_rcmd)")
+        i_full, i_hold = SRC.find('_not_run(client, msg, f"Command queue full'), SRC.find("_actions.hold(str(_rcmd)")
         self.assertTrue(0 < i_full < i_hold, "the hold after the queue-full refusal")
         self.assertEqual(SRC.count("_actions.hold("), 1, "one place takes a queue hold")
         # central Abort: the supersede is the stop arrival's, for EVERY
@@ -152,7 +152,7 @@ class TestTheBeginIsAtEveryWriter(unittest.TestCase):
 
     def test_load_and_unload_begin_a_program_generation(self):
         # the load with its context: what it opens counts from here (R701)
-        self.assertIn('admit=_interp_idle_refusal, began=open_begins, answered=open_answers)', SRC)
+        self.assertIn('admit=_interp_idle_refusal, began=open_begins, answered=open_answers,', SRC)
         self.assertEqual(SRC.count('_program_began("load", abs_path)'), 1)
         self.assertIn("began=unload_began", SRC)
         self.assertEqual(SRC.count('_program_began("unload")'), 1)

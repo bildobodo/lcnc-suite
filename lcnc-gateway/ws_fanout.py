@@ -199,13 +199,16 @@ class ClientState:
     # Its settings work under way, receipt number → task, in their order
     # (gateway._beside_reader); a command received later waits for it.
     settings_work: Dict[int, "asyncio.Task"] = field(default_factory=dict)
-    # The place of the newest command in its queue that no waiting one may hold
-    # up (gateway._stop_is_queued), and what wakes the one waiting for settings.
-    stop_queued: int = 0
+    # The place of the newest command of it that no waiting one may hold up
+    # (gateway._stop_came), and what wakes the one waiting for settings.
+    stop_came: int = 0
     stop_wake: Optional["asyncio.Future[None]"] = None
     # The code its page closed with, where a send met the close before the
     # reader did (ws_send_measured).
     left_code: Optional[int] = None
+    # The gateway closed it without deciding its end in that step
+    # (close_from_here): the page's answer to that is no sign of life.
+    closed_here: bool = False
     # The gateway cancelled the reader to end the connection (set right before
     # the cancel): the endpoint's CancelledError branch tells that end from a
     # server shutdown by this flag — never by the cancel's message, which a
@@ -673,11 +676,20 @@ class WsFanout:
                 return c.hidden
         return False
 
-    async def _safe_ws_close(self, ws: WebSocket, peer: str) -> None:
-        """Fire-and-forget close used by the ws_send_measured timeout branch.
+    def close_from_here(self, ws: WebSocket, peer: str) -> "asyncio.Task[None]":
+        """The ONE fire-and-forget close: a send past its timeout, an outbox
+        that overflowed. A page answers it at once, with the same code as one
+        that leaves; from this step on that is no sign of life
+        (gateway._screen_left, Fable on b3749dfd)."""
+        loop = asyncio.get_running_loop()      # none: RuntimeError, before anything is marked
+        for c in self.clients.values():
+            if c.ws is ws:
+                c.closed_here = True
+        return loop.create_task(self._safe_ws_close(ws, peer))
 
-        Bounds its own work to 500 ms total. Runs in a background task created
-        via asyncio.create_task — the caller (timeout branch in ws_send_measured)
+    async def _safe_ws_close(self, ws: WebSocket, peer: str) -> None:
+        """Bounds its own work to 500 ms total. Runs in a background task
+        (close_from_here) — the caller (the timeout branch in ws_send_measured)
         must NOT await this. ws.close() itself can await an internal drain that
         isn't reliably bounded under storm conditions; if our wait_for here
         fires, the connection is forcibly torn down by the underlying TCP
@@ -784,7 +796,7 @@ class WsFanout:
             # the per-client send_pending flag, no further fan-out is queued
             # to this client until the close completes or the connection
             # errors out.
-            asyncio.create_task(self._safe_ws_close(ws, peer))
+            self.close_from_here(ws, peer)
             self._set_phase(f"ws_send_measured.timeout_returning peer={_send_peer}")
             return (encode_ms, 0)
         except WebSocketDisconnect as met:

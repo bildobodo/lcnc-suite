@@ -668,17 +668,27 @@ class TestBesideSettingsWork(_Wire):
             self.cmd.calls.clear()
             gateway._active_jogs.clear()
 
+    def test_one_the_full_queue_turns_away_ends_it_too(self):
+        with self.busy(first=(JOG,)) as (ws, _other, c, _free):
+            ws.send_json({**MDI, "req_id": "older"})
+            self.waits(ws, c, "mdi")
+            with mock.patch.object(gateway, "_WS_CMD_QUEUE_MAX", 0):
+                ws.send_json({**STOP, "req_id": "stop"})
+                older, stop = self.answer(ws, "older", "stop")
+            self.assertEqual((older["error"], len(c.settings_work)), (gateway.STOP_CAME_BEHIND, 1))
+            self.assertIn("queue full", stop["error"])
+
     def test_a_stop_in_the_moment_the_settings_end(self):
         """… counts; one from before the command is none of its."""
         async def go(stop_at):
-            c, job = types.SimpleNamespace(settings_work={}, stop_queued=0, stop_wake=None), asyncio.Event()
+            c, job = types.SimpleNamespace(settings_work={}, stop_came=0, stop_wake=None), asyncio.Event()
             c.settings_work[3] = asyncio.ensure_future(job.wait())
 
             def place(n):
                 gateway._write_right.set(arming.CommandRight(c, 0, None, True, n))
             place(stop_at if stop_at < 5 else 5)
             if stop_at < 5:
-                gateway._stop_is_queued(c)
+                gateway._stop_came(c)
                 place(5)
             waits = asyncio.ensure_future(gateway._settings_first(c))
             await asyncio.sleep(0)
@@ -686,7 +696,7 @@ class TestBesideSettingsWork(_Wire):
             job.set()
             if stop_at > 5:
                 place(stop_at)
-                gateway._stop_is_queued(c)
+                gateway._stop_came(c)
             return await waits
         for stop_at, begins in ((4, True), (6, False)):
             self.assertEqual(asyncio.run(go(stop_at)), begins)

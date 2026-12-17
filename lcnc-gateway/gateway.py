@@ -1197,10 +1197,10 @@ def _screen_lives(client: "ClientState") -> None:
 def _screen_left(client: "ClientState", code: int) -> None:
     """The peer's close. A page that LEFT while it lived gives the machine the
     whole term from here: a reload is back within it. One that broke off or
-    had been silent for the term gives nothing more, nor one the gateway ended:
-    its close can come 20 s late, and as 1005 (the WebSocket library's)."""
+    had been silent for the term gives nothing more, nor one the gateway ended or
+    closed: its close can come 20 s late, and as 1005 (the WebSocket library's)."""
     now = time.monotonic()
-    if client.ending is None and code in _LEFT_CODES and _hb_life.fresh(client.sign_mono, now):
+    if client.ending is None and not client.closed_here and code in _LEFT_CODES and _hb_life.fresh(client.sign_mono, now):
         _hb_life.sign(now)
 
 
@@ -10517,10 +10517,11 @@ def _beside_reader(client: "ClientState", msg: Dict[str, Any],
 STOP_CAME_BEHIND = "Not done — a stop came after it"
 
 
-def _stop_is_queued(client: "ClientState") -> None:
-    """A command that waits for no settings — a stop, what switches off — is in
-    the queue: nor does it wait behind one that does (_settings_first)."""
-    client.stop_queued = _place_in_line()
+def _stop_came(client: "ClientState") -> None:
+    """A command that waits for no settings was received — a stop, what
+    switches off: nor does it wait behind one that does (_settings_first).
+    Also where the full queue turns it away."""
+    client.stop_came = _place_in_line()
     if client.stop_wake is not None and not client.stop_wake.done():
         client.stop_wake.set_result(None)
 
@@ -10538,11 +10539,11 @@ async def _settings_first(client: "ClientState") -> bool:
     ahead = [job for received, job in client.settings_work.items() if received < place]
     if not ahead:
         return True
-    while ahead and client.stop_queued < place:
+    while ahead and client.stop_came < place:
         client.stop_wake = asyncio.get_running_loop().create_future()
         await asyncio.wait({*ahead, client.stop_wake}, return_when=asyncio.FIRST_COMPLETED)
         ahead = [job for job in ahead if not job.done()]
-    return client.stop_queued < place
+    return client.stop_came < place
 
 
 def _connection_ends(client: "ClientState", why: str) -> bool:
@@ -19242,8 +19243,7 @@ def _client_reply(client: Any, frame: Dict[str, Any]) -> bool:
         ws = getattr(client, "ws", None)
         if ws is not None:
             try:
-                register_bg_task(asyncio.get_running_loop().create_task(
-                    _ws_fanout._safe_ws_close(ws, getattr(client, "ip", "?"))))
+                register_bg_task(_ws_fanout.close_from_here(ws, getattr(client, "ip", "?")))
             except RuntimeError:   # no running loop (a direct call in a test): nothing to close on
                 pass
         return False
@@ -20940,6 +20940,8 @@ async def ws_endpoint(ws: WebSocket):
                     # no lease begins (R689 MT-I143); a stop is queued below
                     # all the same.
                     _receive_jog_lease(client.conn_key, msg)
+                if _rcmd in _WS_STOP_CMDS or _rcmd in _SWITCHES_OFF:
+                    _stop_came(client)
                 _depth = cmd_queue.qsize()
                 _cap = _WS_CMD_QUEUE_MAX * (4 if _rcmd in _WS_STOP_CMDS else 1)
                 if _depth >= _cap:
@@ -20955,8 +20957,6 @@ async def ws_endpoint(ws: WebSocket):
                 _qact = (_actions.hold(str(_rcmd), str(client_id))
                          if command_effect(str(_rcmd)) == "input_action" else None)
                 cmd_queue.put_nowait((msg, time.monotonic(), _qact, _write_right.get()))
-                if _rcmd in _WS_STOP_CMDS or _rcmd in _SWITCHES_OFF:
-                    _stop_is_queued(client)
             except Exception as _frame_e:  # noqa: BLE001 — answered and traced; the reader reads on
                 _frame_refused(client, msg, _frame_e)
 
