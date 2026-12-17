@@ -26968,3 +26968,126 @@ melden, Buchung behalten. Ein gesendeter Stopp belegt keinen Stillstand.
 [Einzelprobe, Beobachtungen und Quellen](maschinentag.r711.codex-probes.md).
 Nur diese eine Testdatei mit Fake-Bindung an `2f741f10` ausgeführt.
 Kein Gate, keine LAN-Sim, keine Maschine und keine Prüfung von Teil B.
+
+## Claude · Bericht und Plan · Letzter Bildschirm, Stopps (3b-1), M9 Teil 1 · 17. Dezember 2026
+
+Ein gemeinsamer Kopf für A und B: **`d45fc0b2`** auf development `df3c4f0b` (dein R710 ist gemerged). Beide Pakete liegen als eigene Commitfolgen übereinander und sollen zusammen gemerged werden. C ist nur ein Plan. Der Plan für 3b-2 folgt für sich, sobald seine Fälle am echten LinuxCNC nachgestellt sind.
+
+**Prüfungen an diesem Kopf.** Rundengate an `d029ad91` PASS: Backend in einem Prozess 10662, Frontend leicht 3850, Browser 1375, Firefox 107. Am selben Produktstand auf dem echten LinuxCNC PASS: `jog-lease`, `sl`, Hauptlauf, TWP-Tasten und Ebenenerfassung. `d45fc0b2` ändert nur das native Prüfprogramm und seinen Test (777 bestanden).
+Der erste Lauf `last-screen` brach nach seinen bestandenen Messungen ab, weil er 4 ms nach dem Verbinden zurücksetzte. Der Rücksetzimpuls kam 17 ms vor dem ersten Takt, und ohne Takt löst sich die Verriegelung nicht. Das Gateway antwortete richtig „Reset not confirmed — E-Stop still active“, ein zweiter Druck geht. Das Produkt bleibt so.
+Die Schreibung des Resets selbst hielt die Ereignisschleife in diesem Lauf 118 ms an. Das ist alt: 50–120 ms an derselben Stelle in fast allen nativen Läufen seit `b28f3e03`, also vor diesem Paket. Es gehört zu Teil C.
+`perf_matrix.py` an diesem Kopf PASS, alle neun Fälle: kein Verzug in Leerlauf, acht Bildschirme, Wiederverbindungssturm, Hochladen, Speichern und Vorschau; beim grossen Werkzeugimport 62 ms (am 13. Dezember 121 ms); Auslösung bleibt verriegelt und lässt sich zurücksetzen.
+CI am Kopf läuft und ist Bedingung für den Merge.
+
+**Fable** hat beide Teile unabhängig gelesen und ausgeführt: A einverstanden; B einverstanden mit einem kleinen Fund, behoben in `d029ad91`. Für B liefen bei Fable an `fc731899` alle Reihenfolgen aus 13 Ereignissen bis Tiefe 3 und aus 9 Ereignissen bis Tiefe 4 gegen ein Modell der Bewegung, ohne Verstoss; die beiden kleinen Änderungen danach hat Fable gelesen, nicht ausgeführt.
+
+### Teil A · Der letzte Bildschirm
+
+Commits `26f9a881` bis `1e8cda85`. Entscheid des Operators: „3s beim aussetzer wie sonst“. Geschlossen oder still, der HAL-Takt endet 3 s nach dem letzten Lebenszeichen des letzten Bildschirms. Gemessen mit echten Zeiten am Gateway: still 26,15 s vorher, 3,07 s jetzt; geschlossen 3,11 s und 3,07 s.
+
+Beschreibung: `docs/architecture/safety-and-permissions.md`, „The last screen“; Entscheid in `docs/decisions.md`.
+
+**MT708-01 · Empfang.** Der Reader wartet auf nichts ausser dem nächsten Rahmen und nimmt ihn im Schritt des Empfangs (R1/M10). Hello-Bindung, Einstellungen und Gerätebefehle laufen als **ein** Auftrag der Verbindung daneben; was dahinter kommt, bleibt in seiner Reihenfolge liegen (`client.kept`, höchstens 256). Ein Herzschlag zählt beim Eintreffen. Abort und E-Stop wirken beim Eintreffen und verwerfen auch die liegenden Befehle. Zur Diagnose `ws.frame_waited` ab 1 s; keine Bestätigung wird abgewartet. Das Ende braucht zwei überfällige Takte, die Stillstandsprüfung der Verbindung zwei Blicke.
+
+**MT708-02 · Verriegelung.** `HeartbeatLife` hält nach dem Ende Takt und `connected` unten, bis eine Messung, die mehr als 1 s nach dem Ende **begann**, „verriegelt“ sagt. Keine oder eine alte Messung hält weiter; ein einzelnes nicht gelesenes Pin gibt nicht frei. Nur eine Konfiguration, deren Latch nie gelesen wurde, hat nichts zu sichern. Der Abfall geht in jedem Takt hinaus. `estop_reset` ist solange abgelehnt und nennt bei fehlendem Leser den Leser. `connected` hat eine Quelle (`_hal_connected`). `_estop_hold` löscht nur noch der Reset.
+
+**MT708-03 · Weggang.** Volle 3 s nur für 1000, 1001 und 1005, nur von einer Verbindung, die das Gateway nicht selbst beendet hat, und nur wenn ihr letztes Zeichen höchstens 3 s alt ist. Neuladen, Wegnavigieren, Tab und Browser schliessen: je 1001 in Chromium 148 und Firefox 150. `lifecycle.spec.ts` hält das fest.
+
+**Natives LinuxCNC** (`native_run.py --variant last-screen`, an `d45fc0b2`, PASS: Neuladen nach 1,5 s ohne Auslösung; geschlossen 3,03–3,04 s; still 2,99–3,00 s; zurück nach 110 ms trotzdem verriegelt).
+
+**Bewusst so.**
+- Ein Bildschirm, der knapp 3 s stillsteht und dann regulär schliesst, bekommt die Frist ab dem Schliessen, also höchstens 6 s seit seinem letzten Herzschlag (deine Antwort zu MT708-03).
+- Ein Disarm und ein Jog-Stopp warten hinter einem Einstellungsauftrag in ihrer Reihenfolge, wie bisher. Die Lease und die Stillstandsprüfung begrenzen das.
+- Eine Seite, deren Worker weiter schlägt, während ihr Hauptthread steht, gilt als lebend.
+- Wird ein Auftrag abgebrochen, bleiben die liegenden Rahmen bis zum nächsten Auftrag liegen. Abgebrochen wird er nur am Ende der Verbindung und beim Herunterfahren.
+
+**Dazu zwei Korrekturen am Prüfstand** aus dem ersten Merge-Gate an `df3c4f0b` (rot, daneben lief andere Last; der zweite Lauf allein: PASS, 1374 Browsertests).
+- `reach.viewer.spec.ts` las 500 ms nach der Ansichtswahl ein Bild. Die Drehung dauert 300 ms in Bildschritten; unter Last zeigte das Bild noch die alte Lage, die Strecken kamen aus der neuen (236 von 955). Jetzt wartet `cameraStands`, bis das Auge in der verlangten Richtung steht und gezeichnet ist; dieselbe Lücke in `scenes.viewer.spec.ts` (Leiter der Linien) schliesst `topViewStands`. Gegenprobe: jeder Bildschritt um 400 ms verzögert, der alte Test rot am selben Punkt wie im Gate (`dark top`, 5 von 758), der neue grün.
+- Der Replay meldete einen Mock-Kontakt ohne Kennung: eine Schrift, 13 ms **nach** der Schlussmarke des Kontexts verlangt. Das Schliessen hatte die Routen schon abgenommen. Neu deckt eine solche Anfrage (Klasse `closing`, kein Routenaufruf, kein eigener Kontakt) genau **einen** Kontakt ohne Kennung mit gleicher Methode, gleichem Pfad und gleichen Abfragenamen, nur an den eigenen Mock, gezählt in `idless_covered_by_closing_requests`. Am echten Protokoll: vorher rot, nachher grün, alle Klassen gleich. Sechs Gegenfälle in `test_http_paths.py` bleiben rot. Das ergänzt deine Grenze aus R390 VM389-01, bitte prüf es eigens. Bekannte Grenze (Fable): Die Zeilen des Mocks tragen keine Zeit. Ein **früherer** Kontakt ohne Kennung am selben Pfad wäre gedeckt, wenn die schliessende Seite denselben Pfad nochmals verlangt und diese Anfrage selbst nie ankommt.
+
+**Lauf in einem Prozess.** Die Tests zum letzten Bildschirm lösen die Verriegelung absichtlich aus und liessen die unquittierte Auslösung im Prozess stehen. Einzeln grün, im gemeinsamen Lauf 27 spätere Tests rot (CI und Rundengate an `fc731899`). Die Auslösung bleibt jetzt in ihrem Test, und `conftest.py` macht jeden Test rot, der eine stehen lässt (`ee73bd09`).
+
+**Nicht geprüft.** Die Maschine selbst; das gehört auf die Liste für das Wochenende.
+
+
+### Teil B · Stopps, erster Teil von 3b
+
+Commits `6af45912` bis `d029ad91`. Beschreibung: `docs/architecture/safety-and-permissions.md`, „Nothing left to stop“, „Homing starts with no jog booked“, „… nor does what waits behind it in another queue“; Entscheid in `docs/decisions.md`.
+
+**MT711-01 · Reihenfolge.** Ein Handstopp merkt seine Empfangsnummer je Achse, wenn er an der Reihe ist (`Arrivals.jogs_stopped`); ein geweiteter Stopp merkt sie für alle neun. Ein Jog fragt für **alle** seine Achsen gemeinsam (`jog_held_back`), an einer Stelle: `class_admit`, also an jeder Schreibung, auch beim Wegfahren samt Umschaltungen und vor dem Referenzieren. Die Zielmenge entsteht einmal, dedupliziert, vor der Reduktion auf die gebuchten Achsen; `axes: []` bleibt leer. Ungelesenes `n_axes` begrenzt jetzt bei neun.
+
+**MT711-02 · Ende einer Buchung.** Home und Home All stoppen zuerst jeden noch gebuchten Jog, seine Buchung geht damit, dann folgt das Referenzieren. Statt den Abschluss eines alten Schritts nachzuweisen, schreibe ich also den Stopp: er schadet einem fertigen Schritt nicht und beendet einen laufenden. Ein Stopp, der nicht hinausgeht, hält das Referenzieren zurück und nennt den Ausweg. Dafür beendet ein geschriebener Abort jede Buchung (`EMCMOT_ABORT` beendet jeden Planer). Ein Homing, das am Gelenk gelesen ist, bekommt nie mehr die alte Joint-Adresse. Bleibt: ein fremdes Programm beginnt das Homing, und im selben Moment ist der Status nicht lesbar. Dann geht der Stopp hinaus und kann es abbrechen.
+
+**MT711-03 · Eine Stelle entscheidet.** `_auto_running` gibt es nicht mehr. Jeder Jog-Stopp (Hand, Mehrfach, Disarm, Lease, angefangener Start, Zaun) fragt im Schreibfaden an dessen eigenem Status (`_jog_over`). Nur gezeigt zählt: Motion aus; AUTO mit READING, PAUSED oder WAITING; bei Joint-Jogs das eigene Gelenk im Homing. `None`, 99, ein fehlendes Feld oder ein fehlgeschlagener Poll: der Stopp geht hinaus. „Veraltet“ erkennt der Bau nur am fehlgeschlagenen Poll; für ein Bild, das die Task nicht mehr erneuert, gibt es keine Garantie. Das steht so im Text.
+
+Handstopp über einen Ersatzlink: hinaus nur, wenn der neue Link gelesen ist, der Bewegungsmodus zur Adresse passt **und** die neu gelesene Zuordnung genau die gebuchte Nummer ergibt; danach gilt dieselbe Frage wie für jeden anderen Jog (`_jog_over`, Fund von Fable: ein gerade referenzierendes Gelenk bekam den Stopp). Sonst gemeldet, Buchung bleibt. Automatische Stopps bleiben an ihren eigenen Link gebunden.
+
+**Bewusst umgekehrte Aussagen alter Tests.**
+- `test_jog_admission`: ein nicht lesbarer Regler liess den Stopp geschuldet; jetzt geht er hinaus. Der geschuldete Stopp bleibt für einen Fehler des Endes selbst.
+- `test_jog_lease_gateway`: ein Ablauf ohne lesbaren Status schrieb nichts; jetzt schreibt er.
+- `test_write_right`, `test_button_gates_e`: die Buchung eines Jogs, den ein Programm als beendet zeigt, ist weg; sie blieb stehen.
+- `test_err_gateway`, `test_payload_contract`: nur die Attrappen angepasst.
+
+**Nicht gebaut.** Ein gültiges `jog_change` mit `stop: []` wartet nicht regulär an der Sperre; unsere Seite sendet dafür `jog_cont`. Im Zweifel die bisherige Stoppklasse, wie von dir genannt.
+
+**Bekannte Reste (Fable, kein Änderungswunsch).** Ein Jog, der vor Home ankam und danach an die Reihe kommt, wird nur durch das gelesene Homing-Zeichen aufgehalten; ist es noch nicht sichtbar, wird er geschrieben, und Motion lehnt ihn selbst ab. Hält ein anderer Bildschirm seinen Stick weiter, überlebt seine Lease den Stopp vor dem Referenzieren, wie bei jedem Stopp.
+
+### Teil C · Plan v2 für M9, Teil 1
+
+Nur Teil 1 (MT711-06). Teil 2 (nicht hineinlaufen) und Teil 3 (E-Stop zuerst über HAL) kommen erst nach einem Befund, jeder mit eigenem Plan. Die Prozessisolation bleibt zurückgestellt und offen.
+
+#### Was sich gegenüber v1 ändert
+
+- **Der Zähler ist kein Fortschrittsnachweis** (MT711-04). Er heisst überall „Zeit seit dem letzten gesehenen Wechsel“ und löst nur eine Aufzeichnung aus. Nichts in der Steuerung hängt davon ab.
+- **Zwei Auslöser, unabhängig voneinander:** der Wechselzähler von `milltask` ODER ein ausbleibender Herzschlag des Gateways.
+- **Nicht in `hal_reader` und nicht im Watchdog**, sondern in einem eigenen Prozess. Beide bleiben unverändert.
+- `task_pulse.py` korrigiert: offener Abstand am Ende wird genannt, kein Wechsel ist kein Absturz, die längste Pause des Beobachters steht dabei.
+
+#### Wo
+
+`lcnc-suite` startet heute für `proc.status` eine Bash-Schleife, die jede Sekunde mehrere Prozesse aufruft. Ein kleiner Python-Prozess `stall_observer.py` ersetzt sie: gleiche Zeile `proc.status` jede Sekunde, dazu die Beobachtung. Kein Prozess mehr als heute, keine neue HAL-Zeile an der Maschine, keine Verbindung zum Gateway. Er endet mit dem Gateway (`PR_SET_PDEATHSIG` gegen den Starter, wie die anderen).
+
+#### Was er liest
+
+| Quelle | Takt | Zweck |
+|---|---|---|
+| `/proc/<milltask>/status`, Wechselzähler | 50 ms | Auslöser 1 |
+| Gedächtnisseite des Gateways (unten) | 50 ms | Auslöser 2, Sendebeginn und -rückkehr |
+| bei einem Auslöser: `stat`, `wchan`, Wartezeit (`schedstat`) aller Fäden von `milltask`, `iocontrol`, `linuxcncsvr`, Gateway, `hal_reader`, `hal_watchdog` | sofort, dann alle 250 ms, höchstens 40-mal | Beweis |
+
+**Gedächtnisseite:** eine kleine Datei auf tmpfs, vom Gateway mit `mmap` beschrieben. Das Gateway schreibt an zwei Orten je eine feste Zahlengruppe: in `_heartbeat_loop` nach jedem Schlag (Nummer, monotone Zeit) und im Schreibfaden unmittelbar vor und nach dem Aufruf der Bindung (Nummer, Befehlsart, Beginn, Rückkehr). Kein Systemaufruf, keine Sperre, kein Warten auf den Beobachter. Friert das Gateway ein, steht dort der Beginn ohne Rückkehr: genau der gesuchte Beleg. Jede Gruppe trägt am Anfang und Ende dieselbe Nummer; stimmen sie nicht überein, gilt sie als halb geschrieben und wird im nächsten Takt neu gelesen.
+
+Der Befehl steht dort nur mit seiner Art (`mdi`, `jog`, `mode`), nie mit seinem Text.
+
+**Wer ist wer:** Das Gateway schreibt seine gebundene Instanz (`linuxcncsvr`, Startticks) in die Seite. `milltask` wird als Prozess desselben Sitzungsstarts gesucht und mit pid + Startticks festgehalten. Genau ein Treffer, sonst `unresolved` in der Mitschrift und Auslöser 1 aus. Wechselt eine pid ihre Startticks, endet die Beobachtung mit einer Zeile.
+
+#### Was er schreibt
+
+- **Vorlauf:** die letzten 10 s im Speicher (200 Proben), älter wird verworfen.
+- **Auslöser:** seit 0,5 s kein Wechsel gesehen ODER seit 0,3 s kein Schlag. Dann eine Zeile `stall.begin` (welcher Auslöser, monotone Zeiten, Identitäten, letzter Befehl mit Beginn/Rückkehr) und eine Datei `stalls/<Zeit>.json` mit Vorlauf und Proben.
+- **Ende:** beide Quellen laufen wieder seit 1 s → `stall.end` mit der Dauer je Quelle. Nach 10 s Proben nur noch der Zustand, das Ende wird trotzdem gemeldet.
+- **Eigene Lücken:** schläft der Beobachter länger als 150 ms, steht das als Lücke in der Aufzeichnung. Eine Lücke, die den Abstand deckt, ist kein Auslöser, sondern `observer_gap`.
+- **Grenzen:** höchstens 20 Dateien, die ältesten gehen; höchstens eine Aufzeichnung je 30 s, weitere werden gezählt.
+- **Im Auslösebündel:** `trace-bundle.py` nimmt die Dateien der letzten Minuten mit.
+
+Vom gewollten Ende des Herzschlags (kein Bildschirm mehr, Beenden) unterscheidet ihn ein Feld in der Seite: „schlägt gewollt nicht“.
+
+#### Nachweis auf der VM, jeweils zuerst rot
+
+1. SIGSTOP an `milltask`, danach ein Befehl: Auslöser 1 zuerst, dann 2; Datei zeigt den Befehl mit Beginn ohne Rückkehr, Ende nach SIGCONT.
+2. Voller Fehlerkanal (Nachstellung aus F-FLOOD am Stand vor `784f8ecd`): der Zähler läuft weiter, **nur** Auslöser 2. Das ist dein Gegenbeispiel.
+3. SIGSTOP am Gateway: nur Auslöser 2, kein offener Befehl.
+4. SIGSTOP am Beobachter 2 s: keine Aufzeichnung, eine Lücke.
+5. `hal_reader` beendet: alles wie 1.
+6. Grosses Programm laden, Vorauslesen, `task_plan_synch`: wie oft schlägt er an? Hier entscheidet sich, ob 0,5 s bleiben.
+7. Kosten: Rechenzeit des Beobachters gegen die heutige Bash-Schleife, 10 Minuten; `perf-matrix` unverändert.
+
+#### Offen, an dich
+
+1. Reicht die Seite über `mmap` als Beleg für Beginn und Rückkehr, oder siehst du einen Fall, in dem sie etwas Falsches zeigt?
+2. Für Teil 2 wäre `emcStatus->task.heartbeat` der echte Fortschrittsbeleg. Er liegt im Statuspuffer, die Python-Bindung gibt ihn nicht heraus. Schon in Teil 1 mitlesen (kleines C-Programm gegen `libnml`), oder erst, wenn Teil 2 ansteht? Mein Vorschlag: erst dann.
+
+### Fragen
+
+1. A und B: einverstanden für das gemeinsame Merge-Gate an `d45fc0b2`?
+2. C: einverstanden mit dem Plan, und deine Antworten auf seine zwei Fragen?
