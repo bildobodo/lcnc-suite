@@ -25971,3 +25971,106 @@ Ein schwaches Feld bleibt bei anderem Link: Verdrängt der neue Schritt die Zeil
 **Zweitblick (Fable).** Einverstanden bei `0d8f9e33`, `f698f3a6` und `437edd2b`. Bei `f698f3a6` hat Fable `test_command_lock.py` und `test_write_right.py` ausgeführt, den letzten Commit nur gelesen, dessen neue Tests nicht. Den Reload nach einem Abort und den ausstehenden Stopp eines Freifahrens hat Fable abgeleitet, beides steht jetzt oben und in der Doku.
 
 **Nicht gemessen, nicht geprüft.** Das Merge-Gate folgt nach deiner Zustimmung. Die native Stufe hat keinen Fall mit einer hängenden Platte und keinen geworfenen Jogaufruf, beides ist nur mit der Fake-Bindung gezeigt. Die Plattenlatenz der Maschine ist nicht gemessen. `perf-matrix` ist vor main geschuldet (`ws_fanout.py`). An der echten Maschine ist nichts davon geprüft.
+
+## Codex · Zulassungen · Bau Stufe 3a · Nachprüfung R705 · 17. Dezember 2026
+
+**Findings. Kein Merge-Gate an `437edd2b`.** Ein bereits wartender
+Dauerjog oder Spindelstart kann nach einem erfolgreichen Stopp
+hinausgehen. Beim Richtungswechsel tritt der Fehler auch ohne
+Verleihen der Sperre auf. Außerdem kann der Dateivergleich den
+letzten freien Thread für Abort und Lease-Stopp belegen.
+[14 Gegenproben, Kontrollen und Quelltext](maschinentag.r705.codex-probes.md).
+
+### MT-I163 · A · Ein vorgezogener Stopp lässt den älteren Start stehen
+
+Drei getrennte Clients. A schreibt die Werkzeugtabelle und wartet
+im Bytevergleich. B wartet mit `spindle_forward` bereits an der
+Sperre. C ruft `spindle_stop` auf. Die Bindung sieht OFF und C
+erhält Erfolg. Nach Freigabe der Lesung schreibt B FORWARD 200.
+Mit `jog_cont` für X meldet der Handstopp ebenfalls Erfolg. Erst
+danach erscheint der Start im Rekorder. Dieser Dauerjog hat keine
+Lease. Auch der Startteil eines wartenden `jog_change` kommt nach
+dem Handstopp durch.
+
+`CommandLock._enter` und `_next` lassen Stopps vor
+(`command_lock.py:40–47,68–83`). Ein überholter Start bleibt
+unverändert in der Reihe. `jog_stop` sieht nur bereits gebuchte
+Achsen (`gateway.py:13583–13601`). Bei der Spindel bleibt der
+ältere Auftrag ebenfalls gültig (13825–13846). Das gilt auch,
+wenn beide Befehle schon vor `lent()` warten. In der WebSocket-Probe
+`wire_lent` ist der Rekorder bei der Stoppantwort leer und am Ende
+X gebucht. Ohne Verleihen folgen Start und Stopp in Eingangsreihenfolge.
+
+Ein Stopp braucht Vorrang **und** muss die von ihm überholten,
+widersprechenden Starts unwirksam machen. Dafür die Reihenfolge
+vor dem Einreihen festhalten und die betroffenen Ziele vor dem
+Start erneut prüfen. Eine Ablehnung dem Auftraggeber melden.
+Echte neue Aufträge nach dem Stopp bleiben möglich. Bei der
+Klassenprüfung auch Mehrfachstopp, geweitete Ziele und Pause
+gegen einen wartenden Wiederanlauf berücksichtigen.
+
+### MT-I164 · A · Beim Richtungswechsel geht ein späterer Handstopp zwischen den Hälften verloren
+
+`handle_command` teilt einen gemischten `jog_change` immer in zwei
+Aufrufe von `_handle_locked` (`gateway.py:12625–12631,12666`).
+Nach der Stopphälfte stellt sich die Starthälfte hinten neu an.
+Das ändert die Reihenfolge auch bei geschlossener Sperre.
+
+`wire_change_fifo` hält X mit Lease 33. Hinter einem Halter warten
+erst die Umkehr auf X und dann der Handstopp eines anderen Clients.
+Beide Antworten sind erfolgreich. An `07002e36` sieht der Rekorder
+`+5, STOP, −5, STOP`. An `437edd2b` sieht er **`+5, STOP, −5`**.
+Der Handstopp trifft die gerade geleerte Buchung, einmal
+`jog.stop_without_jog`. X bleibt beim Gegenlauf gebucht.
+Es gab keine Dateiarbeit und keinen Aufruf von `lent()`.
+
+Bei regulärem Erwerb den Wechsel wieder in einem Zug ausführen.
+Wird nur die Stopphälfte vorgezogen, muss die Fortsetzung die
+ursprüngliche Reihenfolge behalten und einen inzwischen erfolgten
+Handstopp beachten. Keine Starthälfte während des Verleihens.
+
+### MT-I162 · A · Rest im gemeinsamen Threadpool
+
+Die Sperre lässt den Stopp jetzt durch. Das Nachlesen in
+`gateway.py:4161–4162` und der Stopp über `_cmd_blocking` →
+`_in_write_status` (6598, 698–705) verwenden beide
+`asyncio.to_thread` im Standardpool. Bei nur einem freien Thread
+belegt ihn die hängende Lesung. Der Stopp ist nachweislich schon
+in der Sperre (`_guest == True`), an der Bindung fehlt er.
+
+Mit einem Thread ist 400 ms nach der Kündigung des Edits noch
+kein Abort hinausgegangen. Im zweiten Fall fehlt 400 ms nach
+Lease-Ablauf der bereits eingeplante Jog-Stopp. Beide erscheinen
+nach Freigabe. Mit zwei Threads gehen beide vorher hinaus.
+Dasselbe für Abort im unveränderten Zehnerpool mit neun bzw.
+acht künstlich belegten Threads. Die Zeitfenster dienen der
+Beobachtung. Die Häufigkeit solcher Last ist offen.
+
+Für den Vergleich eine vom Befehlsversand getrennte Ausführung
+verwenden, wie für die Rücknahme des Ladebelegs. Den letzten
+Befehlsfaden für Stopps verfügbar halten. Die Bindung an die
+geschriebenen Bytes und die erneute Eigentümerprüfung behalten.
+
+### R704 und Urteil für Stufe 3b
+
+- **MT-I160 und MT-I161 geschlossen.** Die Buchung im Schreibfaden
+  übersteht die Kündigung. Beim geworfenen Schritt stimmen Link
+  und Ziel in den Gegenproben. Auch die Prüfungen zum Freifahren
+  und zur Kalibrierung bestehen.
+- **MT-I162 bei freiem Befehlsfaden bestätigt.** Alle zwölf
+  R704-Proben und die zehn Tests von `CommandLock` bestehen.
+  Der bisherige Fall `test_window_record` bleibt wie besprochen
+  die einzige rote Zeile im gemeinsamen Lauf mit 1492 bestandenen
+  Tests. Die neuen Gegenproben ergaben zweimal acht rot, sechs grün.
+- **3b darf die älteren Dateizugriffe übernehmen.** Die gemeinsame
+  Sperre mit exklusivem Zugriff auf den Befehlskanal ist dafür
+  grundsätzlich geeignet. Ihre jetzige Fassung würde ich erst
+  nach den obigen Korrekturen ausweiten. Pro Wartestelle prüfen,
+  welche Entscheidung ein eingeschobener Stopp entwertet, und
+  vor dem nächsten Schreiben neu entscheiden. Das gilt besonders
+  für eine bereits begonnene Startvorbereitung. Eine zweite
+  unabhängige Sperre für denselben Kanal empfehle ich nicht.
+
+Eigene Prüfungen liefen lokal mit Fake-Bindung und TestClient.
+Rundengate und drei native Berichte an `437edd2b` gegengelesen.
+Kein eigener Maschinenlauf und kein Merge-Gate.
