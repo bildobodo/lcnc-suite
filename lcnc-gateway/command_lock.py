@@ -4,7 +4,9 @@ and a command whose work is a FILE for the moment lets the stops in
 
 - `async with lock:` — a command's turn, in the order of arrival.
 - `async with lock.stop():` — a stop's: in the same line, its place kept —
-  or, while the holder has the door open, in at once, one stop at a time.
+  or, while the holder has the door open, in at once, one stop at a time
+  (`async with … as guest`: True, it has passed whoever came before it; what
+  those may still write, arming.Arrivals says).
 - `async with lock.lent():` — the HOLDER opens the door around work that
   needs the files and not the channel. Every other command waits on: what the
   holder began (a table written, its reload still to come) stays one step for
@@ -28,8 +30,8 @@ class CommandLock:
         self._held = False        # a command has its turn
         self._open = False        # … and the door open
         self._guest = False       # a stop is in
-        #: who waits, in order: the future that lets it in (its result: as a
-        #: guest?), and whether it is a stop
+        #: who waits, in the order of arrival: the future that lets it in (its
+        #: result: as a guest?), and whether it is a stop
         self._line: Deque[Tuple["asyncio.Future[bool]", bool]] = collections.deque()
         self._left: Optional["asyncio.Future[None]"] = None   # the holder waits for the guest to leave
 
@@ -39,21 +41,16 @@ class CommandLock:
 
     async def _enter(self, stop: bool) -> bool:
         """Waits for its turn; True: in as a guest of the holder."""
-        if not self._held:
-            self._held = True
-            return False
-        if stop and self._open and not self._guest:
-            self._guest = True
-            return True
-        entry = (asyncio.get_running_loop().create_future(), stop)
-        self._line.append(entry)
+        mine = (asyncio.get_running_loop().create_future(), stop)
+        self._line.append(mine)
+        self._next()
         try:
-            return await entry[0]
+            return await mine[0]
         except asyncio.CancelledError:
-            if entry in self._line:
-                self._line.remove(entry)
+            if mine in self._line:
+                self._line.remove(mine)
             else:
-                self._leave(entry[0].result())    # let in and cancelled in the same moment
+                self._leave(mine[0].result())    # let in and cancelled in the same moment
             raise
 
     def _leave(self, guest: bool) -> None:
@@ -66,20 +63,19 @@ class CommandLock:
         self._next()
 
     def _next(self) -> None:
-        """Let in the first in the line that may enter now. Called when a
-        place became free: the turn, or — with the door open — the guest's."""
-        for entry in self._line:
-            waiting, stop = entry
-            if waiting.done():
+        """Let in the first in the line that may enter now."""
+        for waiting in self._line:
+            turn, stop = waiting
+            if turn.done():
                 continue                          # cancelled: it leaves the line itself
             if not self._held:
                 self._held, guest = True, False
-            elif stop and self._open:
+            elif stop and self._open and not self._guest:
                 self._guest = guest = True
             else:
                 continue
-            self._line.remove(entry)
-            waiting.set_result(guest)
+            self._line.remove(waiting)
+            turn.set_result(guest)
             return
 
     async def acquire(self) -> None:
@@ -95,10 +91,11 @@ class CommandLock:
         self.release()
 
     @contextlib.asynccontextmanager
-    async def stop(self) -> AsyncIterator[None]:
+    async def stop(self) -> AsyncIterator[bool]:
+        """… the value: did it come in as a guest?"""
         guest = await self._enter(True)
         try:
-            yield
+            yield guest
         finally:
             self._leave(guest)
 

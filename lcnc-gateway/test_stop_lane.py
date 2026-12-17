@@ -405,6 +405,28 @@ class TestStopLane(_Lane):
         self.assertIsNot(jobs[0], jobs[1], "an E-Stop never folds into an Abort")
         self.assertEqual(writes, ["abort", "state", "abort"])
 
+    def test_let_in_early_it_reaches_to_its_last_arrival_and_no_further(self):
+        """Codex R706 MT706-01: the job goes out later than it came — what was
+        received meanwhile is newer and stays."""
+        async def body():
+            a, b, c = self.client(1), self.client(2), self.client(3)
+
+            def abort(i, by):
+                gateway._write_right.set(gateway._receipt_right(by, "abort"))
+                gateway._stop_arrival("abort", i, by, {"cmd": "abort"})
+            lock = gateway._get_cmd_lock()
+            async with lock:
+                rights = [gateway._receipt_right(c)]
+                abort(1, a)
+                rights.append(gateway._receipt_right(c))
+                abort(2, b)                                # joins the first
+                rights.append(gateway._receipt_right(c))
+                await self.settle(lambda: len(lock._line) == 1)
+                async with lock.lent():
+                    await self.settle(lambda: self.cmd.stops() == [("abort",)])
+            self.assertEqual([gateway._arrivals.holds_back(r) for r in rights], [True, True, False])
+        asyncio.run(body())
+
     def test_the_lane_runs_on_after_a_failing_job(self):
         async def body():
             a = self.client(1)

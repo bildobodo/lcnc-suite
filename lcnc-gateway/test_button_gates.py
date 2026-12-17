@@ -804,13 +804,12 @@ class TestStartWriteQueue(_Handlers):
                         submitted.set()
                     return future
             executor=ObservedExecutor(max_workers=1,thread_name_prefix='r207-io')
-            loop.set_default_executor(executor)
             entered, release = threading.Event(), threading.Event()
             def occupy():
                 entered.set()
                 if not release.wait(8):
                     raise TimeoutError('probe did not release the IO worker')
-            occupied=loop.run_in_executor(None,occupy)
+            occupied=loop.run_in_executor(executor,occupy)
             while not entered.is_set():
                 await asyncio.sleep(0)
             executor.observe=True
@@ -825,11 +824,11 @@ class TestStartWriteQueue(_Handlers):
                         return reason
                     kwargs['admit']=observed_check
                 return await actual(fn,*args,**kwargs)
-            with patch.object(gateway,'_cmd_blocking',observe):
+            with patch.object(gateway,'_cmd_blocking',observe),patch.object(gateway,'_command_pool',executor):
                 task=asyncio.create_task(gateway.handle_command({'cmd':command},True))
                 try:
                     await asyncio.wait_for(submitted.wait(),2)
-                    # The real command cannot run yet: the worker is occupied.
+                    # The real command cannot run yet: the command thread is occupied.
                     self.assertNotIn('auto',self.cmd.names())
                     if change:
                         self.now.update(kins_type=2.0,twp_active=False)

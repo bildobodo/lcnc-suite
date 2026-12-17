@@ -695,14 +695,29 @@ def _write_status(conn: Optional[Link]) -> Iterator[None]:
 _T = TypeVar("_T")
 
 
+#: the thread that talks to LinuxCNC's command channel — its own, not one of
+#: the threads the files are read and written from: with those all waiting for
+#: a disk, a stop had its turn and no thread (Codex R705). ONE: the command
+#: lock lets one command at a time use the channel
+_command_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="command")
+
+
+async def _in_command_thread(fn: Callable[[], _T]) -> _T:
+    """asyncio.to_thread, in the command thread: its context (a write's right)
+    a copy of the caller's."""
+    return await asyncio.get_running_loop().run_in_executor(_command_pool, contextvars.copy_context().run, fn)
+
+
 async def _in_write_status(conn: Optional[Link], fn: Callable[..., _T], *args: Any,
-                           on_cancel: Optional[Callable[[], None]] = None) -> _T:
-    """`fn(*args)` in a thread with the writer's status channel, to its END
-    (_thread_to_end: the caller's `_cmd_lock` is never released under it)."""
+                           on_cancel: Optional[Callable[[], None]] = None, files: bool = False) -> _T:
+    """`fn(*args)` with the writer's status channel, to its END (_thread_to_end:
+    the caller's `_cmd_lock` is never released under it) — in the command
+    thread; `files`: work that writes a file, in one of the others."""
     def run() -> _T:
         with _write_status(conn):
             return fn(*args)
-    return await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(run)), on_cancel=on_cancel)
+    thread = asyncio.to_thread(run) if files else _in_command_thread(run)
+    return await _thread_to_end(asyncio.ensure_future(thread), on_cancel=on_cancel)
 
 
 _link: Optional[Link] = None
@@ -4728,7 +4743,7 @@ async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
             return write_tool_table(tbl_path, tbl_tools)
 
     async def section() -> _ToolWriteJob:
-        data = await _in_write_status(owner.link, _replace)
+        data = await _in_write_status(owner.link, _replace, files=True)
         return await _finish_tool_write(data, library, owner)
     # table, reload and metadata are ONE input action (Codex R446 MT-I25):
     # it holds the idle parse from before the file's change to the section's
@@ -8482,7 +8497,7 @@ async def _sl_fence_stop(rec: _sl.MoveOff) -> None:
     """The ONE fence stop (plan v4 §2.3): the step's DONE seen, the joint
     still unmoved — a stop, always safe, whose own exact DONE decides
     "not run" or "stopped". A failure leaves the record's stop debt."""
-    async with _get_cmd_lock().stop():
+    async with _stop_turn():
         if _move_off is not rec or rec.finished or rec.axis not in _active_jogs:
             return
         try:
@@ -9434,7 +9449,7 @@ async def _expire_jog_lease(lease: "_jog_lease_mod.Lease") -> None:
     if _shutting_down:
         _jog_leases.forget(key)
         return
-    async with _get_cmd_lock().stop():
+    async with _stop_turn():
         if _jog_leases.get(key) is not lease:
             # settled while this expiry waited for the lock (its own end
             # ran its stop, or reported its failure): nothing is owed
@@ -10001,7 +10016,7 @@ async def _persist_tool_edit(tbl_path: str, tools: list, conn_key, update_librar
     async def section():
         global _tool_meta_version
         data, library = await _in_write_status(owner.link, _write_tool_table_admitted, tbl_path, tools, conn_key,
-                                               check, owner, update_library)
+                                               check, owner, update_library, files=True)
         written.append(await _finish_tool_write(data, library, owner))
         if meta_dirty:
             _tool_meta_version += 1
@@ -10120,9 +10135,29 @@ class _ConnectionEnded(BaseException):
     take it for a retryable error."""
 
 
-def _receipt_right(client: "ClientState") -> _arming.CommandRight:
-    """The right of a frame read NOW (the reader calls it per frame)."""
-    return _arming.CommandRight(client, client.revocation, _link, client.armed)
+#: the order of every frame and every stop, and how far a stop has passed it
+_arrivals = _arming.Arrivals()
+#: what switches off without being of the stop class: no stop that passes it
+#: holds it back — nothing starts by it (Codex R706 MT706-02)
+_SWITCHES_OFF = frozenset({"machine_off", "flood_off", "mist_off"})
+
+
+def _receipt_right(client: "ClientState", cmd: str = "") -> _arming.CommandRight:
+    """The right of a frame read NOW, with its place in the order (the reader
+    calls it per frame)."""
+    return _arming.CommandRight(client, client.revocation, _link, client.armed,
+                                None if cmd in _SWITCHES_OFF else _arrivals.next())
+
+
+@contextlib.asynccontextmanager
+async def _stop_turn(received: Optional[int] = None) -> AsyncIterator[None]:
+    """A stop's turn at the command lock, its place taken NOW — a command's by
+    its receipt. Let in before its turn, it holds back what it passed."""
+    received = _arrivals.next() if received is None else received
+    async with _get_cmd_lock().stop() as guest:
+        if guest:
+            _arrivals.stop_passed(received)
+        yield
 
 
 #: the calls a follow-up names most: the parameter synch, the switch to MDI
@@ -10156,18 +10191,25 @@ def _cut_short(refused: BaseException) -> str:
     return {NOT_ARMED: "disarmed", _arming.DISARMED_MEANWHILE: "disarmed", LINK_CHANGED: "connection changed"}.get(why, why)
 
 
+#: a stop was let in before this command, which came earlier (arming.Arrivals)
+STOP_CAME_FIRST = "A stop came first — release, then start again"
+
+
 def _write_refusal(call: Tuple[Any, ...] = (), job: Optional[_cb.ReadJob] = None) -> Optional[str]:
     """Why the running write may not go out now — its LAST question, in its
     own thread (admission package stage 3a): the right of its context
     (_write_right) asked now. `call` — (command name, *arguments) — and the
-    read `job` it belongs to are what a follow-up is held to. No right at all
-    is a defect: refused and traced loudly. A stop is never asked."""
+    read `job` it belongs to are what a follow-up is held to. A command that a
+    stop has passed writes nothing more (arming.Arrivals, Codex R705 MT-I163).
+    No right at all is a defect: refused and traced loudly. A stop is never
+    asked."""
     right = _write_right.get()
     if right is None:
         _trace.emit("write.no_right", level="error", call=str(call[0]) if call else None)
         return _arming.NO_RIGHT
     if isinstance(right, _arming.CommandRight):
-        return right.refusal(_link_is_current, LINK_CHANGED)
+        return right.refusal(_link_is_current, LINK_CHANGED) or (
+            STOP_CAME_FIRST if _arrivals.holds_back(right) else None)
     why = right.refusal(_link_is_current, LINK_CHANGED, call, job)
     if why == _arming.NO_RIGHT:
         _trace.emit("write.outside_follow_up", level="error", name=right.name, call=[str(c)[:80] for c in call])
@@ -10295,7 +10337,7 @@ async def _settle_disarm(client_id: Optional[int], client: "ClientState", why: s
     with a lease, by the lease's own expiry."""
     failed: List[int] = []
     try:
-        async with _get_cmd_lock().stop():   # its FIRST await — its place in line (R700), or in at once (R704)
+        async with _stop_turn():   # its FIRST await — its place in line (R700), or in at once (R704)
             failed = await _jog_stop_for_client(lk)
             _settle_leases_ended_by((why,), client.conn_key, only_unowned=True)
     except Exception as e:  # noqa: BLE001 - the debt ends with its word, never silently
@@ -12617,16 +12659,7 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
     R703 MT-I158: a jog lease's stop came 1.5 s late behind a load). The second
     asks everything again — what another command did meanwhile refuses it.
     `program_changing` holds from the first to the end: no other load, unload
-    or program write comes between.
-
-    A jog_change that stops AND starts is two turns, its stops first: they may
-    come in where only a stop may (CommandLock.lent), the start never — it
-    asks everything again at its own writes."""
-    if msg.get("cmd") == "jog_change" and not _only_stops(msg) and msg.get("stop"):
-        reply = await _handle_locked({**msg, "axes": []}, armed, conn_key)
-        if not (isinstance(reply, dict) and reply.get("ok")):
-            return reply
-        msg = {**msg, "stop": []}
+    or program write comes between."""
     reply = await _handle_locked(msg, armed, conn_key)
     if reply is not _WITHDRAW_PROOF:
         return reply
@@ -12644,26 +12677,20 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
         _status_runtime.end_program_change()
 
 
-def _only_stops(msg: Dict[str, Any]) -> bool:
-    """A command that stops and starts nothing: the stop class — a jog_change
-    only without a start half, or with a fault (it becomes its lease's end)."""
-    cmd = msg.get("cmd")
-    if cmd not in _WS_STOP_CMDS:
-        return False
-    return cmd != "jog_change" or not msg.get("axes") or widen_stop(cmd, msg, get_machine_limits())[1] is not None
-
-
 async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[str]):
     # Acquire the CMD lock before dispatching. Every path that touches CMD.*
     # must hold this lock; see _cmd_lock docstring. `armed` is the client's
     # arm at dispatch, asked again under the lock (_armed_right); `conn_key`
     # its connection, which a protected write reads again at its commit
-    # (button gates BG-23, Codex R211).
+    # (button gates BG-23, Codex R211). A command of the stop class may come in
+    # while the holder works on a file (CommandLock.lent) — a jog_change with
+    # its stops, its start is refused there like everyone's a stop has passed.
     jobs: List[_ToolWriteJob] = []
     token = _tool_jobs_of_command.set(jobs)
-    lock = _get_cmd_lock()
+    cmd, right = msg.get("cmd"), _write_right.get()
+    received = right.received if isinstance(right, _arming.CommandRight) else None
     try:
-        async with lock.stop() if _only_stops(msg) else lock:
+        async with _stop_turn(received) if cmd in _WS_STOP_CMDS else _get_cmd_lock():
             # the command runs on the Link published NOW (package 2b): every
             # write of it, and the tasks it starts, on that one
             with _pinned_link():
@@ -17970,7 +17997,7 @@ async def _save_refreshed_metadata(plan: dict, conn_key=None) -> None:
             if why:
                 raise HTTPException(status_code=409, detail=why)
             save_tool_library(plan["library"], ini_key=plan["ini_key"])
-        await _in_write_status(_link, _save)
+        await _in_write_status(_link, _save, files=True)
         _tool_table_version += 1
         _tool_meta_version += 1
 
@@ -19100,6 +19127,7 @@ class _StopJob:
     state: str = "pending"                 # pending → taken → written | write_failed
     why: Optional[str] = None
     unreplied: int = 0                     # joins past the bound (traced, not kept)
+    right: Any = None                      # the LAST origin's: how far the stop reaches (arming.Arrivals)
 
 
 class _StopLaneState:
@@ -19150,6 +19178,7 @@ def _stop_lane_admit(kind: str, client_id: int, client: Any, msg: Dict[str, Any]
               "req_id": msg.get("req_id"), "arrived_mono": time.monotonic()}
     for job in lane.jobs:
         if job.kind == kind and job.state == "pending":
+            job.right = _write_right.get()
             if len(job.origins) < _STOP_ORIGINS_MAX:
                 job.origins.append(origin)
                 _trace.emit("stop_lane.joined", job_id=job.job_id, kind=kind, client_id=client_id,
@@ -19161,7 +19190,7 @@ def _stop_lane_admit(kind: str, client_id: int, client: Any, msg: Dict[str, Any]
             return job, True
     lane.seq += 1
     job = _StopJob(job_id=lane.seq, kind=kind, msg=dict(msg), armed=bool(getattr(client, "armed", False)),
-                   conn_key=origin["conn_key"], origins=[origin])
+                   conn_key=origin["conn_key"], origins=[origin], right=_write_right.get())
     lane.jobs.append(job)
     assert lane.wake is not None
     lane.wake.set()
@@ -19174,7 +19203,11 @@ async def _run_stop_job(job: _StopJob) -> Any:
     """ONE job's write: the command's existing body through handle_command
     (its _cmd_lock, its pinned Link, its policy). Module global: tests stand
     in a gate before the handler (the "taken, not yet started" point)."""
-    return await handle_command(job.msg, job.armed, job.conn_key)
+    tok = _write_right.set(job.right)
+    try:
+        return await handle_command(job.msg, job.armed, job.conn_key)
+    finally:
+        _write_right.reset(tok)
 
 
 def _stop_job_done(job: _StopJob, reply: Any, ms: int) -> None:
@@ -19334,7 +19367,7 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
 
 
 async def _orphan_stops(client_id: int, client: Any, inflight: Optional[asyncio.Task],
-                        inflight_msg: Optional[Dict[str, Any]], stops: List[Tuple[Dict[str, Any], Any]]) -> None:
+                        inflight_msg: Optional[Dict[str, Any]], stops: List[Tuple[Dict[str, Any], Any, Any]]) -> None:
     """A closed connection's owed stops (plan v2 §1.3, Codex R505 MT505-01,
     R506): the stop in flight at the close runs to its END; then the stops
     still queued run in their
@@ -19348,9 +19381,10 @@ async def _orphan_stops(client_id: int, client: Any, inflight: Optional[asyncio.
                     cmd=(inflight_msg or {}).get("cmd"), cancelled=inflight.cancelled(),
                     exc=(type(inflight.exception()).__name__
                          if not inflight.cancelled() and inflight.exception() is not None else None))
-    for msg, act in stops:
+    for msg, act, right in stops:
         ctx = contextvars.copy_context()
         ctx.run(_current_action.set, act)
+        ctx.run(_write_right.set, right)
         t = asyncio.get_running_loop().create_task(_execute_client_command(client_id, client, None, msg),
                                                    context=ctx)
         t.add_done_callback(_retrieve_task_exc)
@@ -20405,7 +20439,7 @@ async def ws_endpoint(ws: WebSocket):
                 # THIS frame's right, taken at its receipt — for what the
                 # reader handles itself, for every task it starts here, and
                 # with the command into the queue (admission package stage 3a)
-                _write_right.set(_receipt_right(client))
+                _write_right.set(_receipt_right(client, msg["cmd"]))
 
                 if msg.get("cmd") == "heartbeat":
                     if client_id in _clients:
@@ -20831,9 +20865,9 @@ async def ws_endpoint(ws: WebSocket):
         _inflight_task = client.cmd_inflight_task
         _inflight_msg = client.cmd_inflight_msg
         cmd_task.cancel()
-        _queued = [(_it[0], _it[2]) for _it in _drain_queue(cmd_queue)]
+        _queued = [(_m, _act, _r) for _m, _t, _act, _r in _drain_queue(cmd_queue)]
         _orphans = [it for it in _queued if _kept_at_disconnect(it[0])]
-        _dropped = _drop_at_end(client_id, [it for it in _queued if not _kept_at_disconnect(it[0])])
+        _dropped = _drop_at_end(client_id, [it[:2] for it in _queued if not _kept_at_disconnect(it[0])])
         if _inflight_msg is not None and _inflight_msg.get("cmd") == "arm":
             _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id, queued=False)
         _detached = (_inflight_task if _inflight_task is not None and not _inflight_task.done()
@@ -20841,7 +20875,7 @@ async def ws_endpoint(ws: WebSocket):
         if _detached is not None or _orphans:
             _trace.emit("ws.stops_handed_off", level="warn", client_id=client_id,
                         inflight=(_inflight_msg or {}).get("cmd") if _detached is not None else None,
-                        queued=[m.get("cmd") for m, _ in _orphans])
+                        queued=[it[0].get("cmd") for it in _orphans])
             register_bg_task(asyncio.get_running_loop().create_task(
                 _orphan_stops(client_id, client, _detached, _inflight_msg, _orphans)))
         # The reply outbox ends with its connection: what is still in it is

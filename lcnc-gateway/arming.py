@@ -12,6 +12,9 @@ Every write carries exactly ONE right, and a write without one is refused:
 - `FollowUp` — a named write owed by something the machine already took,
   bound to its LinuxCNC connection and to exactly the calls it names.
 
+`Arrivals` is the one order of all commands and stops, and how far a stop has
+come in before its turn: what it passed writes nothing more.
+
 `ResumeHolds` is the other thing that outlives an arming: what a page reload
 may take up again."""
 from __future__ import annotations
@@ -44,6 +47,7 @@ class CommandRight:
     revocation: int
     link: Any
     armed_at_receipt: bool
+    received: Optional[int] = None      # its place in the Arrivals; None: no stop holds it back
 
     def revoked(self) -> bool:
         """Was the connection disarmed, resumed or ended since the receipt?"""
@@ -89,6 +93,35 @@ class FollowUp:
             return False
         rows = frozenset(job.rows)
         return self.read_rows <= rows and len(rows - self.read_rows) <= 1
+
+
+class Arrivals:
+    """Every frame a connection sends and every stop the gateway owes by
+    itself, numbered in the ONE order they came (Codex R705 MT-I163, R706
+    MT706-01). At the command lock a stop stands behind what came before it
+    and stops what that started — unless it was let in EARLY, while the lock's
+    holder worked on a file (CommandLock.lent). Then whatever came before it,
+    and the stop's own command with it, starts nothing any more: wherever it
+    waits by now — at the lock, in its connection's queue, between two steps of
+    a sequence. What comes after the stop starts as ever. Asked at the write
+    (the gateway's _write_refusal); by arrival alone, no target compared: the
+    stop of one axis holds back a waiting spindle start too. Numbered and moved
+    on the event loop, read in write threads."""
+
+    def __init__(self) -> None:
+        self._last = 0
+        self._passed = 0
+
+    def next(self) -> int:
+        self._last += 1
+        return self._last
+
+    def stop_passed(self, received: int) -> None:
+        """The stop of this number came in before its turn."""
+        self._passed = max(self._passed, received)
+
+    def holds_back(self, right: CommandRight) -> bool:
+        return right.received is not None and right.received <= self._passed
 
 
 class ResumeHold:

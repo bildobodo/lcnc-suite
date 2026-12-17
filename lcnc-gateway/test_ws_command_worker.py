@@ -858,7 +858,12 @@ class TestOrphanHandOff(unittest.TestCase):
             log = []
             with TestClient(gateway.app) as client:
                 ev = client.portal.call(asyncio.Event)
-                gateway.handle_command = _stand_in(h._orig[2], {"jog_stop"}, ev, log)
+                stand_in, received = _stand_in(h._orig[2], {"jog_stop"}, ev, log), {}
+
+                async def handle(msg, armed, conn_key=None):
+                    received[msg.get("req_id")] = gateway._write_right.get().received
+                    return await stand_in(msg, armed, conn_key)
+                gateway.handle_command = handle
                 with client.websocket_connect("/ws") as ws:
                     # stops need no arm; a disarmed close takes no lock of its
                     # own (an armed one's jog stop waits behind the held stop)
@@ -878,6 +883,7 @@ class TestOrphanHandOff(unittest.TestCase):
             ends = [rid for _c, rid, k in log if k == "end"]
             self.assertEqual(starts, ["j1", "j2", "j3"], "each owed stop once, in order — the mdi never")
             self.assertEqual(ends, ["j1", "j2", "j3"], "the in-flight stop ran to its end")
+            self.assertEqual(received["j3"] - received["j2"], 2, "each with its own place in the order, the mdi between them")
             self.assertEqual(h.tags("ws.command_detached_on_disconnect")[0]["cmd"], "jog_stop")
             self.assertEqual(h.tags("ws.stops_handed_off")[0]["queued"], ["jog_stop", "jog_stop_multi"])
             self.assertEqual(h.tags("ws.command_dropped_on_disconnect")[0]["cmds"], ["mdi"])

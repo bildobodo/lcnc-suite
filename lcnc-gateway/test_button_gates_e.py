@@ -9,7 +9,6 @@ write's own thread."""
 import asyncio
 import threading
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import fake_linuxcnc
@@ -598,16 +597,15 @@ class TestTheJogHoldsAtItsWrite(_Writer):
 
         async def go():
             loop = asyncio.get_running_loop()
-            pool = ThreadPoolExecutor(max_workers=1)
-            loop.set_default_executor(pool)
             release = threading.Event()
-            blocker = loop.run_in_executor(None, release.wait, 5)
+            blocker = loop.run_in_executor(gateway._command_pool, release.wait, 5)
             submitted = asyncio.Event()
             original = loop.run_in_executor
 
             def enqueue(executor, fn, *args):
                 fut = original(executor, fn, *args)
-                submitted.set()
+                if executor is gateway._command_pool:
+                    submitted.set()
                 return fut
             try:
                 with mock.patch.object(loop, "run_in_executor", enqueue):
@@ -627,7 +625,6 @@ class TestTheJogHoldsAtItsWrite(_Writer):
                 return booked
             finally:
                 release.set()
-                pool.shutdown(wait=False)
         gateway._cmd_lock = None
         booked = _run(go())
         self.assertEqual(self.jogs()[0], (linuxcnc.JOG_CONTINUOUS, 1, 0, 1.0), "the write happened")
@@ -661,16 +658,15 @@ class TestAWriteOutlastsEveryCancel(_Writer):
     def test_two_cancels_keep_the_lock_until_the_write_is_done(self):
         async def go():
             loop = asyncio.get_running_loop()
-            pool = ThreadPoolExecutor(max_workers=1)
-            loop.set_default_executor(pool)
             release = threading.Event()
-            blocker = loop.run_in_executor(None, release.wait, 5)
+            blocker = loop.run_in_executor(gateway._command_pool, release.wait, 5)
             submitted = asyncio.Event()
             original = loop.run_in_executor
 
             def enqueue(executor, fn, *args):
                 fut = original(executor, fn, *args)
-                submitted.set()
+                if executor is gateway._command_pool:
+                    submitted.set()
                 return fut
             task = None
             try:
@@ -698,7 +694,6 @@ class TestAWriteOutlastsEveryCancel(_Writer):
                 if task and not task.done():
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
-                pool.shutdown(wait=False)
         gateway._cmd_lock = None
         held, result, booked = _run(go())
         self.assertTrue(held, "the command lock never escapes under an unfinished write")

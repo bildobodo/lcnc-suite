@@ -178,5 +178,32 @@ class TestLent(_Case):
         self.assertFalse(self.lock.locked())
 
 
+class TestAStopKnowsHowItCameIn(_Case):
+    """`as guest`: before its turn, so it has passed whoever came before it
+    (Codex R705 MT-I163, R706)."""
+
+    def job(self, name, stop=False):
+        async def run():
+            async with self.lock.stop() if stop else self.lock as guest:
+                self.log.append((name, guest))
+                await asyncio.sleep(0)
+        return asyncio.create_task(run())
+
+    async def test_at_the_open_door_and_at_the_shut_one(self):
+        async with self.lock:
+            early = self.job("early", True)
+            await self.steps()
+            async with self.lock.lent():
+                during = self.job("during", True)
+                await self.steps()
+                last = self.job("last", True)     # in before the door shuts, out after it
+                await asyncio.sleep(0)
+            late = self.job("late", True)
+            await self.steps()
+            self.assertEqual(self.log, [("early", True), ("during", True), ("last", True)])
+        await asyncio.gather(early, during, last, late, self.job("free", True))
+        self.assertEqual(self.log[3:], [("late", False), ("free", False)])
+
+
 if __name__ == "__main__":
     unittest.main()

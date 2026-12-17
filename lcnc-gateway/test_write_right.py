@@ -350,7 +350,15 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
 
     def test_only_the_named_places_set_a_right(self):
         self.assertEqual(sorted(w for name, attr, w in self.src.attrs if (name, attr) == ("_write_right", "set")),
-                         ["_follow_up", "ws_endpoint", "ws_endpoint.cmd_worker"])
+                         ["_follow_up", "_orphan_stops", "_run_stop_job", "ws_endpoint", "ws_endpoint.cmd_worker"])
+
+    def test_who_writes_files_under_the_writers_status(self):
+        """Everyone else's work there goes to the command thread, which a disk
+        never holds (Codex R705)."""
+        at = [w for name, w, n in self.src.calls if name == "_in_write_status" and n.keywords
+              and any(k.arg == "files" for k in n.keywords)]
+        self.assertEqual(sorted(at), ["_persist_imported_tools.section", "_persist_tool_edit.section",
+                                      "_save_refreshed_metadata.persist"])
 
     def test_only_the_named_places_let_a_write_pass_as_a_stop(self):
         self.assertEqual(sorted(w for name, attr, w in self.src.attrs if (name, attr) == ("_stop_write", "set")),
@@ -957,6 +965,35 @@ class TestRunFromLine(_Right):
         lines, auto, _status = self.run_from_line(lambda n, _a: n == "auto")
         self.assertEqual((lines[-1], auto), ("#3116=0", []))
 
+    def test_passed_by_a_stop_between_two_steps(self):
+        """Another command has the lock and works on a file; a spindle stop
+        comes in there — while this sequence waits for its turn (Codex R705
+        MT-I163) or for the machine, with no place in the line (R706)."""
+        async def stopped(lock, waiting):
+            async with lock:
+                while waiting and not lock._line:
+                    await asyncio.sleep(0.001)
+                async with lock.lent():
+                    stop = asyncio.create_task(gateway.handle_command({"cmd": "spindle_stop"}, False, None))
+                    self.assertTrue((await stop)["ok"])
+
+        for step, sent in (("T5 M600", []), ("G53 G0 Z0", ["#3116=5", "G53 G0 Z0", "#3116=0"])):
+            for waiting in (True, False):
+                async def idle(*_a, **_k):
+                    if self.lines()[-1] == step:
+                        tasks.append(asyncio.create_task(stopped(gateway._get_cmd_lock(), waiting)))
+                        await (asyncio.sleep(0) if waiting else tasks[-1])
+                    return True, ""
+                tasks = []
+                self.cmd.calls.clear()
+                current().stat.position = (0.0, 0.0, -100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+                gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+                with self.subTest(after=step, waiting_in_line=waiting), \
+                        mock.patch.object(gateway, "_rfl_wait_interp_idle", idle):
+                    lines, auto, status = self.run_from_line(None)
+                    self.assertEqual((lines, auto, len(tasks)), (["T5 M600", *sent], [], 1), status)
+                    self.assertEqual((status["phase"], status["error"]), ("failed", gateway.STOP_CAME_FIRST), status)
+
 
 class TestTheFollowUpsReachNothingElse(_Right):
     """A scope's right at _cmd_blocking: its line, on its Link, once the
@@ -1368,7 +1405,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         release, job = self.held_publication()
 
         async def go():
-            # one thread for every command's write: a withdrawal in it would stop them all
+            # one common thread: a withdrawal in it would stop whoever needs one
             asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
             gateway._write_right.set(gateway._receipt_right(self.writer))
             load = asyncio.ensure_future(gateway.handle_command(self.changes()[0], True, self.ck))
@@ -1379,6 +1416,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                 r = await asyncio.wait_for(gateway.handle_command({"cmd": stop}, False, None), 1)
                 self.assertTrue(r["ok"], r)
             self.assertEqual(self.cmd.names(), ["spindle", "abort"])
+            await asyncio.wait_for(asyncio.to_thread(lambda: None), 1)
             load.cancel()
             done, _ = await asyncio.wait({load}, timeout=1)
             self.assertTrue(done, "an abort waited for the disk")
@@ -1585,22 +1623,14 @@ class TestATableThatHangs(_Tools):
         self.assertEqual((r["reload"], self.io.loads, gateway._active_jogs), ("reload not sent", 0, {}), r)
         self.assertIn("T8 ", self.table.read_text())
 
-    def test_a_change_of_direction_stops_at_once_and_starts_after_it(self):
-        events, emit = [], gateway._trace.emit
-        self.enterContext(mock.patch.object(gateway._trace, "emit", lambda tag, *a, **kw: (
-            events.append(tag), emit(tag, *a, **kw))[1]))
-
+    def test_a_change_of_direction_stops_at_once_and_starts_nothing(self):
         async def during(_edit):
-            self.change = self.command({"cmd": "jog_change", "stop": [0], "axes": [{"axis": 1, "vel": 5.0}], "lease": 1})
-            await self.out((JS, 0, 0))
-            await asyncio.sleep(0.05)
-            self.assertFalse(self.change.done())
-            self.assertEqual(self.jogs()[1:], [(JS, 0, 0)], "the start waits for the edit")
+            r = await asyncio.wait_for(self.command(
+                {"cmd": "jog_change", "stop": [0], "axes": [{"axis": 1, "vel": 5.0}], "lease": 1}), 1)
+            self.assertEqual((r, self.jogs()[1:]), ({"ok": False, "error": gateway.STOP_CAME_FIRST}, [(JS, 0, 0)]))
         current().stat.axis_mask = 7
         self.assertTrue(self.hanging(self.jogging, during)["ok"])
-        self.assertEqual((self.change.result(), self.jogs()[1:]), ({"ok": True}, [(JS, 0, 0), (JC, 0, 1, 5.0)]))
-        self.assertEqual(self.io.loads, 1)
-        self.assertNotIn("jog.lease_stop_not_owned", events, "the start's turn names no axis to stop")
+        self.assertEqual((self.jogs()[1:], gateway._active_jogs, self.io.loads), ([(JS, 0, 0)], {}, 1))
 
     def test_an_abort_that_takes_the_edit_away(self):
         """The edit's handler is cancelled, its section goes on: the abort

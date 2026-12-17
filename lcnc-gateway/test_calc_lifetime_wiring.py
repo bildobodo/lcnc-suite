@@ -129,7 +129,7 @@ class TestTheBeginIsAtEveryWriter(unittest.TestCase):
         (_n, drop), = [(n, s) for n, s in functions() if n.name == "_drop_at_end"]
         self.assertIn('_release_action(act, "dropped")', drop)
         for site in ("_drop_at_end(client_id, [(_wmsg, _wact)])",
-                     "_dropped = _drop_at_end(client_id, [it for it in _queued if not _kept_at_disconnect(it[0])])",
+                     "_dropped = _drop_at_end(client_id, [it[:2] for it in _queued if not _kept_at_disconnect(it[0])])",
                      '_release_action(act, "superseded")', '_release_action(act, "dropped")',
                      "inflight.add_done_callback(lambda _t, _a=_wact: _release_action(_a, _handler_end(_t)))",
                      '_release_action(act, _handler_end(t) if t.done() else "dropped")'):

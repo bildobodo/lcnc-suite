@@ -87,14 +87,14 @@ class LinkOwnership(unittest.TestCase):
         return asyncio.run(go())
 
     def test_a_connection_replaced_before_the_thread_refuses_the_write(self):
-        real = asyncio.to_thread
+        real = gateway._in_command_thread
 
-        async def replaced_at_dispatch(fn, /, *args, **kwargs):
+        async def replaced_at_dispatch(fn):
             swap_connection(self.new)
-            return await real(fn, *args, **kwargs)
+            return await real(fn)
 
         claim = _claim()
-        with mock.patch.object(asyncio, "to_thread", replaced_at_dispatch):
+        with mock.patch.object(gateway, "_in_command_thread", replaced_at_dispatch):
             with self.assertRaises(PermissionError):
                 self._write(claim)
         self.assertEqual([e for e in self.events if e[0] in ("write", "wait")], [],
@@ -143,16 +143,16 @@ class EntryPathsWithoutConnection(unittest.TestCase):
         events: list = []
         old = FakeConnection(stat=_Stat("old", events), cmd=_Chan("old", 40, events))
         connect_fake(self, stat=old.stat, cmd=old.cmd)
-        real = asyncio.to_thread
+        real = gateway._in_command_thread
 
-        async def gone_at_dispatch(fn, /, *args, **kwargs):
+        async def gone_at_dispatch(fn):
             swap_connection(None)
-            return await real(fn, *args, **kwargs)
+            return await real(fn)
 
         async def go():
             async with gateway._get_cmd_lock():
                 return await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=1.0, claim=_claim())
-        with mock.patch.object(asyncio, "to_thread", gone_at_dispatch):
+        with mock.patch.object(gateway, "_in_command_thread", gone_at_dispatch):
             with self.assertRaises(PermissionError):
                 asyncio.run(go())
         self.assertEqual([e for e in events if e[0] == "write"], [], "the stale channel took the write")
@@ -367,8 +367,8 @@ class TheWritersOwnStatus(unittest.TestCase):
         self.assertEqual(opened, ["/x/machine.ini"])
 
     def test_the_thread_is_everyones_again_after_every_end(self):
-        """The poller runs in the same pool: a mark left behind would publish
-        the writer's status."""
+        """The next one in the thread — the next write, the poller in the
+        common ones: a mark left behind would give it this writer's status."""
         conn = gateway.link()
 
         def seen():
@@ -377,24 +377,29 @@ class TheWritersOwnStatus(unittest.TestCase):
         def refused():
             raise gateway._WriteRefused("no")
 
-        async def go():
+        async def go(files):
             loop = asyncio.get_running_loop()
             with ThreadPoolExecutor(1) as one:
                 loop.set_default_executor(one)
+
+                def after():
+                    return loop.run_in_executor(one if files else gateway._command_pool, seen)
                 for end in (lambda: conn.stat.interp_state, refused, lambda: 1 / 0):
                     with contextlib.suppress(gateway._WriteRefused, ZeroDivisionError):
-                        await gateway._in_write_status(conn, end)
-                    self.assertEqual(await asyncio.to_thread(seen), (True, False))
+                        await gateway._in_write_status(conn, end, files=files)
+                    self.assertEqual(await after(), (True, False))
                 held = threading.Event()
-                job = asyncio.ensure_future(gateway._in_write_status(conn, held.wait, 5.0, on_cancel=held.set))
+                job = asyncio.ensure_future(gateway._in_write_status(conn, held.wait, 5.0, on_cancel=held.set, files=files))
                 while not conn.write_status_lock.locked():
                     await asyncio.sleep(0.001)
                 job.cancel()
                 with self.assertRaises(asyncio.CancelledError):
                     await job
                 self.assertTrue(held.is_set(), "a cancel waits for the thread's end")
-                self.assertEqual(await asyncio.to_thread(seen), (True, False))
-        asyncio.run(go())
+                self.assertEqual(await after(), (True, False))
+        for files in (False, True):
+            with self.subTest(files=files):
+                asyncio.run(go(files))
 
     def test_the_loop_reads_the_shared_one_also_in_a_callback_the_writer_sends(self):
         conn, seen = gateway.link(), []
@@ -545,12 +550,12 @@ class AStopOnAChangedLink(unittest.TestCase):
         old_cmd, new_cmd = _Aborts(), _Aborts()
         connect_fake(self, cmd=old_cmd)
         new = FakeConnection(cmd=new_cmd)
-        real = asyncio.to_thread
+        real = gateway._in_command_thread
 
-        async def replaced_at_dispatch(fn, /, *args, **kwargs):
+        async def replaced_at_dispatch(fn):
             swap_connection(new)
-            return await real(fn, *args, **kwargs)
-        with mock.patch.object(asyncio, "to_thread", replaced_at_dispatch):
+            return await real(fn)
+        with mock.patch.object(gateway, "_in_command_thread", replaced_at_dispatch):
             r = asyncio.run(gateway.handle_command({"cmd": "abort"}, True))
         self.assertEqual((r["ok"], r.get("error")), (False, gateway.LINK_CHANGED))
         self.assertEqual((old_cmd.aborts, new_cmd.aborts), (0, 0))
@@ -1497,15 +1502,14 @@ class TheReadBackOnAChangedLinkAtItsWrite(unittest.TestCase):
         stat = _ModeStat(linuxcnc.MODE_MDI)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", events))
         new_stat = _ModeStat(linuxcnc.MODE_MDI)
-        real = asyncio.to_thread
+        real = gateway._in_command_thread
 
-        async def replaced_at_the_write(fn, /, *args, **kwargs):
-            if fn.__qualname__.startswith("_in_write_status."):
-                swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", events)))
-            return await real(fn, *args, **kwargs)
+        async def replaced_at_the_write(fn):
+            swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", events)))
+            return await real(fn)
         traced = []
         with mock.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
-                mock.patch.object(asyncio, "to_thread", replaced_at_the_write), \
+                mock.patch.object(gateway, "_in_command_thread", replaced_at_the_write), \
                 mock.patch.object(gateway._trace, "emit", lambda name, **kw: traced.append((name, kw))):
             asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
         self.assertEqual(events, [])
