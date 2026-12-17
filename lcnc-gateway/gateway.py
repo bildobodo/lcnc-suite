@@ -1210,6 +1210,14 @@ def _hal_connected() -> bool:
     return _hb_life.beating and not _estop_hold
 
 
+def _estop_holds_hal() -> None:
+    """The UI's E-Stop lets the HAL chain down and holds it there until the
+    reset. It needs no channel to LinuxCNC."""
+    global _estop_hold
+    _estop_hold = True
+    _hal_send({"connected": False})
+
+
 _heartbeat_task: Optional[asyncio.Task] = None
 
 
@@ -4174,8 +4182,9 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
             await _cmd_blocking(owner.link, op(linuxcnc.command.load_tool_table), wait=None,
                                 admit=owner.refusal, began=lambda: began.append(True))
     except Exception as e:  # noqa: BLE001 — named: the table is written, its reload alone did not happen
-        outcome = "reload failed" if began else "reload not sent"
-        _trace.emit("tools.reload_failed" if began else "tools.reload_not_sent", level="warn",
+        tried = began and not isinstance(e, _NotSent)
+        outcome = "reload failed" if tried else "reload not sent"
+        _trace.emit("tools.reload_failed" if tried else "tools.reload_not_sent", level="warn",
                     seq=_tool_write_seq + 1, exc=type(e).__name__, msg=str(e))
     if owner.table:
         try:
@@ -4524,7 +4533,7 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
             await _cmd_blocking(conn, op(linuxcnc.command.load_tool_table), wait=None, admit=admit,
                                 began=lambda: began.append(True))
         except Exception as e:  # noqa: BLE001 — before its begin: refused; after it: whether it reached LinuxCNC is unknown
-            if not began:
+            if not began or isinstance(e, _NotSent):
                 _trace.emit("tools.load_refused", level="warn", reason=str(e), exc=type(e).__name__)
                 raise
             unclear = f"{type(e).__name__}: {e}"
@@ -10457,11 +10466,17 @@ def _frame_refused(client: "ClientState", msg: Dict[str, Any], e: Exception) -> 
     Each field still has its own check — this only keeps a missed form from
     tearing it down."""
     _trace.emit_exc("ws.reader_frame_failed", e, client_id=_client_id_of(client), cmd=msg.get("cmd"))
+    _not_run(client, msg, f"Frame refused — {type(e).__name__}")
+
+
+def _not_run(client: "ClientState", msg: Dict[str, Any], why: str) -> None:
+    """A command that never reaches its handler is answered. A start under a
+    jog lease ends its gesture with it; the stop it may owe is the lease's
+    timer's (no _cmd_lock here)."""
     key = _leased_start_key(client.conn_key, msg)
     if key is not None:
-        _jog_leases.end(key, by="refused")     # like the full queue's: its stop is the timer's
-    _client_reply(client, {"type": "reply", "cmd": msg.get("cmd"), "ok": False,
-                           "error": f"Frame refused — {type(e).__name__}", **_req_echo(msg)})
+        _jog_leases.end(key, by="refused")
+    _client_reply(client, {"type": "reply", "cmd": msg.get("cmd"), "ok": False, "error": why, **_req_echo(msg)})
 
 
 def _beside_reader(client: "ClientState", msg: Dict[str, Any],
@@ -10498,15 +10513,36 @@ def _beside_reader(client: "ClientState", msg: Dict[str, Any],
     job.add_done_callback(lambda _t: client.settings_work.pop(right.received))
 
 
-async def _settings_first(client: "ClientState") -> None:
+#: the answer to a command that still waited for settings when a stop came
+STOP_CAME_BEHIND = "Not done — a stop came after it"
+
+
+def _stop_is_queued(client: "ClientState") -> None:
+    """A command that waits for no settings — a stop, what switches off — is in
+    the queue: nor does it wait behind one that does (_settings_first)."""
+    client.stop_queued = _place_in_line()
+    if client.stop_wake is not None and not client.stop_wake.done():
+        client.stop_wake.set_result(None)
+
+
+async def _settings_first(client: "ClientState") -> bool:
     """Before a command begins: the settings its page sent before it are done
-    — a start takes the toolsetter section saved just before. A stop waits
-    for none of them."""
+    — a start takes the toolsetter section saved just before. False: it begins
+    no more, a stop stands in the queue behind it (Codex R713 MT-I171: a stick
+    thrown over ran on the old way as long as the disk took; its renewals kept
+    the lease alive). So does every older command in between, at once."""
     right = _write_right.get()
-    if isinstance(right, _arming.CommandRight) and right.received is not None:
-        ahead = [job for received, job in client.settings_work.items() if received < right.received]
-        if ahead:
-            await asyncio.wait(ahead)
+    if not isinstance(right, _arming.CommandRight) or right.received is None:
+        return True
+    place = right.received
+    ahead = [job for received, job in client.settings_work.items() if received < place]
+    if not ahead:
+        return True
+    while ahead and client.stop_queued < place:
+        client.stop_wake = asyncio.get_running_loop().create_future()
+        await asyncio.wait({*ahead, client.stop_wake}, return_when=asyncio.FIRST_COMPLETED)
+        ahead = [job for job in ahead if not job.done()]
+    return client.stop_queued < place
 
 
 def _connection_ends(client: "ClientState", why: str) -> bool:
@@ -10559,6 +10595,8 @@ async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["
     cleanup do nothing more. Two ends whose closes return in ONE step (the
     reply's send and the status send both gave up) cancel the reader once:
     the endpoint reads a second cancel as the server's shutdown."""
+    if client.left_code is not None:
+        _screen_left(client, client.left_code)      # its page closed: the send met it before the reader
     if _connection_ends(client, why):
         _trace.emit("ws.connection_ended", level="warn", client_id=client_id, why=why)
     try:
@@ -12892,6 +12930,10 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
                             reply = await _end_refused_start(jog_lease, str(msg["cmd"]), reply)
                 finally:
                     _stop_write.reset(stop_tok)
+                    if msg.get("cmd") == "estop":
+                        # whatever became of the command: no connection to
+                        # LinuxCNC, a write that failed (Codex R713 MT-I173)
+                        _estop_holds_hal()
     finally:
         _tool_jobs_of_command.reset(token)
     # a tool-table write's reply follows LinuxCNC's load of it — AFTER the
@@ -12918,14 +12960,10 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         return {"ok": True}
 
     if cmd == "estop":
-        try:
-            await _cmd_blocking(link(), op(linuxcnc.command.state, linuxcnc.STATE_ESTOP), wait=None,
-                                began=lambda: _cal.note_end_of_machine(WHY_ESTOP))
-        finally:
-            # the HAL chain goes down whatever became of the command: it needs
-            # no channel to LinuxCNC
-            _estop_hold = True
-            _hal_send({"connected": False})  # hold via _estop_hold
+        # the HAL chain goes down at its turn's end, whatever became of this
+        # (_handle_locked)
+        await _cmd_blocking(link(), op(linuxcnc.command.state, linuxcnc.STATE_ESTOP), wait=None,
+                            began=lambda: _cal.note_end_of_machine(WHY_ESTOP))
         _settle_leases_ended_by(("estop", "abort"))   # written: every motion stops (MT-I08)
         _actions.end_all("aborted")   # task flushed its queues: no proof follows (P2b-3)
         _trace_ended_actions()
@@ -14167,18 +14205,26 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             nonlocal answer
             answer = rc
         opened: Optional[bool] = None
+
+        def open_failed(e: BaseException) -> None:
+            # in the write's thread: it outlives a handler cancelled meanwhile
+            nonlocal opened
+            if isinstance(e, _NotSent):
+                opened = False
         try:
             # The open's own status settles it: task has handled the open
             # when the send returns, so the first wait slice answers
             # (sliced — never a GIL-held wait_complete).
             await _cmd_blocking(link(), op(linuxcnc.command.program_open, abs_path), wait=5,
-                                admit=_interp_idle_refusal, began=open_begins, answered=open_answers)
+                                admit=_interp_idle_refusal, began=open_begins, answered=open_answers,
+                                raised=open_failed)
         finally:
             # What came of it, in ONE step: until then no status takes the
             # load over, and a refusal holds (R702 MT-I153) — also when an
-            # abort ended this handler right after it (R703). Without an
-            # answer the observation decides: a cancel lands after
-            # program_open went out (Codex R18 XZ-08).
+            # abort ended this handler right after it (R703). So does an open
+            # that was not sent: a file of that name open later is another's
+            # (R713 MT-I172). Without an answer the observation decides: a
+            # cancel lands after program_open went out (Codex R18 XZ-08).
             if answer == getattr(linuxcnc, "RCS_ERROR", 3):
                 opened = False
             elif answer is not None and not _cmd_rc_failed(answer) and _own_link_current():
@@ -19616,9 +19662,11 @@ async def _execute_client_command(client_id: int, client, ws: Optional[WebSocket
             _client_reply(client, {"type": "reply", "cmd": "arm", "ok": False, "error": why, **_echo})
         return
 
-    if msg.get("cmd") not in _WS_STOP_CMDS:
-        # in the command's own task: an Abort cancels it here like anywhere else
-        await _settings_first(client)
+    # in the command's own task: an Abort cancels it here like anywhere else
+    if msg.get("cmd") not in _WS_STOP_CMDS and not await _settings_first(client):
+        _trace.emit("ws.command_ended_by_stop", level="warn", client_id=client_id, cmd=msg.get("cmd"))
+        _not_run(client, msg, STOP_CAME_BEHIND)
+        return
     _set_phase(f"handle_command cmd={msg.get('cmd', '?')} client#{client_id}")
     try:
         reply = await handle_command(msg, _armed_right(client.armed), client.conn_key)
@@ -20895,18 +20943,11 @@ async def ws_endpoint(ws: WebSocket):
                 _depth = cmd_queue.qsize()
                 _cap = _WS_CMD_QUEUE_MAX * (4 if _rcmd in _WS_STOP_CMDS else 1)
                 if _depth >= _cap:
-                    _lkey = _leased_start_key(client.conn_key, msg)
-                    if _lkey is not None:
-                        # a start that never runs ends its gesture too; its
-                        # owed stop is the lease's timer's (no _cmd_lock here)
-                        _jog_leases.end(_lkey, by="refused")
                     _trace.emit("ws.command_queue_full", level="warn", client_id=client_id,
                                 cmd=_rcmd, depth=_depth, inflight_cmd=client.cmd_inflight,
                                 inflight_ms=(round((time.monotonic() - client.cmd_inflight_since_mono) * 1000)
                                              if client.cmd_inflight else None))
-                    _client_reply(client, {"type": "reply", "cmd": _rcmd, "ok": False,
-                                            "error": f"Command queue full ({_depth} pending) — command dropped",
-                                            **_req_echo(msg)})
+                    _not_run(client, msg, f"Command queue full ({_depth} pending) — command dropped")
                     continue
                 _set_phase(f"ws.enqueue cmd={_rcmd} client#{client_id}")
                 # an admitted input action holds a new idle parse from here
@@ -20914,6 +20955,8 @@ async def ws_endpoint(ws: WebSocket):
                 _qact = (_actions.hold(str(_rcmd), str(client_id))
                          if command_effect(str(_rcmd)) == "input_action" else None)
                 cmd_queue.put_nowait((msg, time.monotonic(), _qact, _write_right.get()))
+                if _rcmd in _WS_STOP_CMDS or _rcmd in _SWITCHES_OFF:
+                    _stop_is_queued(client)
             except Exception as _frame_e:  # noqa: BLE001 — answered and traced; the reader reads on
                 _frame_refused(client, msg, _frame_e)
 

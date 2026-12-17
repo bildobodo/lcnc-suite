@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, Optional, Sequence, Tuple, TypeGuard
 
 import msgspec as _msgspec
-from fastapi import WebSocket
+from fastapi import WebSocket, WebSocketDisconnect
 
 import lcnc_trace as _trace
 
@@ -199,6 +199,13 @@ class ClientState:
     # Its settings work under way, receipt number → task, in their order
     # (gateway._beside_reader); a command received later waits for it.
     settings_work: Dict[int, "asyncio.Task"] = field(default_factory=dict)
+    # The place of the newest command in its queue that no waiting one may hold
+    # up (gateway._stop_is_queued), and what wakes the one waiting for settings.
+    stop_queued: int = 0
+    stop_wake: Optional["asyncio.Future[None]"] = None
+    # The code its page closed with, where a send met the close before the
+    # reader did (ws_send_measured).
+    left_code: Optional[int] = None
     # The gateway cancelled the reader to end the connection (set right before
     # the cancel): the endpoint's CancelledError branch tells that end from a
     # server shutdown by this flag — never by the cancel's message, which a
@@ -616,6 +623,17 @@ def build_status_envelope(
     return msg
 
 
+def _close_code(met: Optional[BaseException]) -> int:
+    """What the peer closed with, from the send that met it: uvicorn raises
+    from websockets' ConnectionClosed, which holds the frame. 1006: none came."""
+    while met is not None:
+        frame = getattr(met, "rcvd", None)
+        if frame is not None:
+            return int(frame.code)
+        met = met.__cause__ or met.__context__
+    return 1006
+
+
 class WsFanout:
     def __init__(self, *, set_phase: Callable[[str], None]) -> None:
         self._set_phase = set_phase
@@ -769,6 +787,11 @@ class WsFanout:
             asyncio.create_task(self._safe_ws_close(ws, peer))
             self._set_phase(f"ws_send_measured.timeout_returning peer={_send_peer}")
             return (encode_ms, 0)
+        except WebSocketDisconnect as met:
+            for c in list(self.clients.values()):
+                if c.ws is ws:
+                    c.left_code = _close_code(met)
+            raise
         except RuntimeError:
             self._set_phase(f"ws_send_measured.RuntimeError peer={_send_peer}")
             return (encode_ms, 0)

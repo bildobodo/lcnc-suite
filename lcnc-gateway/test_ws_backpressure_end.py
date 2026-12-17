@@ -26,6 +26,7 @@ watching" trip (its time: test_last_screen).
 """
 import asyncio
 import base64
+import contextlib
 import json
 import os
 import socket
@@ -112,10 +113,15 @@ class _RawWs:
                 raise ConnectionError("closed by the server")
 
     def leave(self, code: int | None = 1001) -> None:
-        """Close as a page that leaves: a close frame (None: without a code)."""
+        """Close as a page that leaves: a close frame (None: without a code),
+        the socket only once the server has answered — closed with frames still
+        unread it is RESET, and now and then the server sees that first (1006)."""
         body = b"" if code is None else struct.pack("!H", code)
         mask = os.urandom(4)
         self.s.sendall(bytes([0x88, 0x80 | len(body)]) + mask + bytes(b ^ mask[i] for i, b in enumerate(body)))
+        with contextlib.suppress(OSError):
+            while self.s.recv(65536):
+                pass
         self.close()
 
     def close(self) -> None:

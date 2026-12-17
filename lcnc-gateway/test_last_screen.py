@@ -6,11 +6,15 @@ back only with the HAL latch secured (Codex R708). On a REAL uvicorn WebSocket
 with a peer that answers no close, as a frozen browser does, against a model of
 the HAL chain (lcnc_webui.hal: a 0.5 s oneshot on both edges, its latch)."""
 import asyncio
+import contextlib
 import threading
 import time
 import unittest
 import unittest.mock
 from types import SimpleNamespace
+
+from uvicorn.protocols.websockets.websockets_impl import WebSocketProtocol
+from websockets.exceptions import ConnectionClosed
 
 import fake_linuxcnc
 
@@ -204,9 +208,22 @@ class TestTheLastScreen(_Screens):
         self.screen()
         self.until(lambda: len(self.hal.sent) > n + 3)
 
+    def late_reader(self):
+        """A status send meets the close before the reader does."""
+        real = WebSocketProtocol.recv
+
+        async def recv(library):
+            try:
+                return await real(library)
+            except ConnectionClosed:
+                await asyncio.sleep(0.3)
+                raise
+        return unittest.mock.patch.object(WebSocketProtocol, "recv", recv)
+
     def test_a_page_that_left_keeps_the_whole_term(self):
-        for code in (1001, 1000, None):
-            with self.subTest(code=code):
+        """… whoever notices it first: now and then it was the status send."""
+        for code, late in ((1001, False), (1001, True), (1000, True), (None, True), (None, False)):
+            with self.subTest(code=code, late=late), self.late_reader() if late else contextlib.nullcontext():
                 self.hal.sent.clear()
                 ws = self.screen()
                 self.alive(ws, seconds=0.3)
@@ -217,11 +234,15 @@ class TestTheLastScreen(_Screens):
                 self.until(lambda: not gateway._hb_life.held)
 
     def test_a_connection_that_broke_off_gets_no_new_term(self):
-        ws = self.screen()
-        last = self.alive(ws, seconds=0.3)
-        time.sleep(self.LIMIT * 0.6)
-        ws.close()                                 # no close frame: 1006
-        self.assertEndsAfter(last)
+        for late in (False, True):
+            with self.subTest(late=late), self.late_reader() if late else contextlib.nullcontext():
+                self.hal.sent.clear()
+                ws = self.screen()
+                last = self.alive(ws, seconds=0.3)
+                time.sleep(self.LIMIT * 0.6)
+                ws.close()                             # no close frame: 1006
+                self.assertEndsAfter(last)
+                self.until(lambda: not gateway._hb_life.held)
 
     def test_a_silent_one_that_leaves_gets_no_new_term(self):
         """Its connection is still open — an arm renewed the stall check's
@@ -347,21 +368,20 @@ class TestTheReceipt(_Screens):
         return log
 
     def test_its_close_counts_when_it_arrives_too(self):
-        """… and a stop received before it still runs, once; a start does not."""
+        """… and what waited for its settings does not run."""
         log = self.handled()
         ws, client, let = self.stuck()
-        for cmd in ("mdi", "jog_stop"):
-            ws.send_json({"cmd": cmd, "axis": 0, "text": "G0 X1"})
-        self.until(lambda: (client.cmd_inflight, client.cmd_queue.qsize()) == ("mdi", 1))
+        ws.send_json({"cmd": "mdi", "text": "G0 X1"})
+        self.until(lambda: client.cmd_inflight == "mdi")
         ws.leave()
         gone = time.monotonic()
         self.assertEndsAfter(gone)
         self.until(lambda: not gateway._clients)
         let.set()
-        self.until(lambda: log)
+        self.until(lambda: not client.settings_work)
         n = len(self.ends())
         time.sleep(0.2)
-        self.assertEqual(log, ["jog_stop"])
+        self.assertEqual(log, [])
         self.assertGreater(len(self.ends()), n, "its cleanup later gave no new term")
 
     def test_a_connection_ends_though_its_settings_wait(self):

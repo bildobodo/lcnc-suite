@@ -538,6 +538,17 @@ class TestWhatEndsTheObservation(_Load):
                                  (1, 1, 1), "booked, pinged, not sent again")
 
 
+    def test_a_load_that_was_not_sent_is_refused(self):
+        """Codex R713: the class of MT-I172 — nothing is awaited or taken over."""
+        self.hand_edit()
+        v0, seq0 = gateway._tool_table_version, gateway._tool_write_seq
+        with patch.object(self.io, "serial", 40, create=True):
+            r = self.load()
+        self.assertEqual((r["ok"], r["error"]), (False, gateway.NOT_SENT))
+        self.assertEqual((gateway._tool_write_seq - seq0, gateway._tool_table_version - v0), (0, 0))
+        self.assertTrue(self.load()["ok"], "asked again")
+
+
 class TestNothingIsSentAgain(_Load):
 
     def test_neither_at_the_bound_nor_after_a_reconnect(self):

@@ -175,7 +175,8 @@ NML_SITES = {
 HAL_SITES = {
     ("_hal_send", "_hal_write"): (1, "the one way a command's message leaves: its callers are asked"),
     ("_hal_send", "_heartbeat_loop"): (2, "sign of life, and its end"),
-    ("_hal_send", "_cmds_machine_state"): (3, "E-Stop (a stop); reset: require_armed right before the pulse; then its follow-up"),
+    ("_hal_send", "_estop_holds_hal"): (1, "E-Stop (a stop)"),
+    ("_hal_send", "_cmds_machine_state"): (2, "reset: require_armed right before the pulse; then its follow-up"),
     ("_hal_send", "lifespan"): (1, "sign of life: the end"),
     ("_hal_send", "ws_endpoint.status_loop"): (1, "the confirmation taken back: its request is gone"),
     ("_hal_write", "_admitted_hal_call"): (1, "command"),
@@ -1160,6 +1161,11 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         self.assertTrue(self.rt.program.change_pending)
         self.tick(self.b, at=time.monotonic() + 6)
         self.assertEqual((self.rt.program.loaded, self.recorded()), (None, "unsettled"))
+        # … and a call that raised may have sent it: the status that shows the
+        # file is this load's — only "not sent" is final (R713 MT-I172)
+        current().stat.file = self.b
+        self.assertEqual(self.act({"cmd": "load_file", "path": self.a})["error"], "OSError: channel")
+        self.assertEqual((self.tick(self.a), self.recorded()), (self.a, (self.a,)))
 
     def poller(self, raw, idle=True):
         """One status tick in a thread of its own, as the poller's."""
@@ -1353,6 +1359,36 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
             self.assertEqual(self.cmd.names(), ["program_open"])
             self.tick(self.b, idle=False)
             self.assertEqual((self.rt.program.loaded, self.recorded()), (loaded, (loaded,) if loaded else "unsettled"))
+
+    def test_an_open_that_was_not_sent_is_no_load(self):
+        """Codex R713 MT-I172: B, opened by someone else later, was taken for
+        this load. The handler cancelled with the write, or not. As after
+        LinuxCNC's own refusal the program before it is not loaded either."""
+        for cut in (False, True):
+            with self.subTest(cancelled=cut):
+                async def go(cut=cut):
+                    gateway._write_right.set(gateway._receipt_right(self.writer))
+                    load = asyncio.ensure_future(gateway.handle_command({"cmd": "load_file", "path": self.b}, True, self.ck))
+                    loop, done = asyncio.get_running_loop(), threading.Event()
+
+                    def nothing_sent(*_a):
+                        self.poller(self.b, idle=False)
+                        if cut:
+                            loop.call_soon_threadsafe(lambda: (load.cancel(), done.set()))
+                            assert done.wait(2)
+                    self.cmd.program_open = nothing_sent
+                    await asyncio.wait({load}, timeout=5)
+                    return load.cancelled() or load.result()
+                gateway._cmd_lock = None
+                self.cmd.serial = 40
+                self.assertEqual(asyncio.run(go()), cut or {"ok": False, "error": gateway.NOT_SENT})
+                for raw in (self.b, self.a):
+                    self.tick(raw)
+                    self.assertEqual((self.rt.program.loaded, gateway._active_program_id(), self.recorded()),
+                                     (None, None, "unsettled"))
+                self.cmd.serial, self.cmd.program_open = None, lambda *_a: None
+                self.assertTrue(self.act({"cmd": "load_file", "path": self.a})["ok"])
+                self.assertEqual(self.tick(self.a), self.a)
 
     def held_publication(self):
         """A refused load, then the poller in the middle of writing A's proof

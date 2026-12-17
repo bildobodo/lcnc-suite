@@ -665,10 +665,14 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
 
         def raising(e):
             return lambda: patch.object(self.io, "load_tool_table", side_effect=e)
+
+        def not_sent():        # the call returns, the binding's serial stays
+            return patch.object(self.io, "serial", 40, create=True)
         return {"refused: the Link went before the NML write": (lost(lambda: swap_connection(None)), "reload not sent"),
                 "refused: another Link": (lost(self.another), "reload not sent"),
                 "an error before the NML write": (lambda: patch.object(gateway, "_cmd_blocking", no_thread),
                                                   "reload not sent"),
+                "the call sent nothing": (not_sent, "reload not sent"),
                 "the NML write raised": (raising(linuxcnc.error("reload write failed")), "reload failed"),
                 "anything else raised in it": (raising(RuntimeError("boom")), "reload failed")}
 

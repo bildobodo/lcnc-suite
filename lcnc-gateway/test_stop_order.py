@@ -17,6 +17,7 @@ import contextlib
 import contextvars
 import threading
 import time
+import types
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
@@ -26,6 +27,7 @@ linuxcnc = fake_linuxcnc.install()
 
 import arming  # noqa: E402
 import gateway  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_button_gates import _payload, controller_reads  # noqa: E402
 from test_write_right import _replace_link, _Right, _Wire, _settled  # noqa: E402
@@ -42,6 +44,9 @@ FWD, OFF = {"cmd": "spindle_forward", "speed": 200}, {"cmd": "spindle_stop"}
 RESUME, STEP, PAUSE = {"cmd": "cycle_resume"}, {"cmd": "auto_step"}, {"cmd": "cycle_pause"}
 CHANGE = {"cmd": "jog_change", "stop": [0], "axes": [{"axis": 0, "vel": -5.0}], "lease": 3}
 CHANGE_TO_Y = {**CHANGE, "axes": [{"axis": 1, "vel": 6.0}]}
+BOTH = {"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 6.0}], "lease": 3}
+Y_LEAVES = {"cmd": "jog_change", "stop": [1], "axes": [], "lease": 3}   # X keeps its speed and is not named
+READ, MDI = {"cmd": "get_comp_grid"}, {"cmd": "mdi", "text": "G0 X1"}
 DISARM, EXPIRY = "disarm", "expiry"                               # stops no command asks for
 
 #: name: (what runs before the lock is taken, the arrivals in their order);
@@ -564,13 +569,17 @@ class TestBesideSettingsWork(_Wire):
                 wait.set()
 
     @contextlib.contextmanager
-    def busy(self, behind_a_command=False):
-        """A page whose settings view is on its way until `free()`."""
+    def busy(self, behind_a_command=False, first=()):
+        """A page whose settings view is on its way until `free()` — `first`:
+        what it did before."""
         with self.http() as http, self.page(http) as ws, http.websocket_connect("/ws") as other:
             other.send_json({"cmd": "hello", "session": "other"})
             self.until(other, lambda: any(c.session_id == "other" and not c.settings_work
                                           for c in gateway._clients.values()))
             c = self.client()
+            for msg in first:
+                ws.send_json({**msg, "req_id": "first"})
+                self.assertTrue(self.answer(ws, "first")[0]["ok"])
             if behind_a_command:
                 self.slow(ws)
             with self.slow_view() as free:
@@ -598,13 +607,97 @@ class TestBesideSettingsWork(_Wire):
                     self.assertTrue(self.answer(ws, "newer")[0]["ok"])
                     self.assertEqual(self.writes(), [(JC, 0, 0, 5.0)])
 
+    def test_none_waits_behind_a_command_that_does(self):
+        """Codex R713 MT-I171: a stick thrown over ran on the old way as long
+        as the disk took — its renewals kept the lease alive. The command that
+        waits ends instead, and does not come back once the disk answers."""
+        fwd, back, x_stops, y_stops = (JC, 0, 0, 5.0), (JC, 0, 0, -5.0), (JS, 0, 0), (JS, 0, 1)
+        for first, older, stop, jogs in (
+                (LEASED, READ, CHANGE, [fwd, x_stops, back]),
+                (LEASED, {**LEASED, "vel": 6.0}, CHANGE, [fwd, x_stops]),     # the gesture is over with its refused speed
+                (BOTH, READ, Y_LEAVES, [fwd, (JC, 0, 1, 6.0), y_stops]),
+                (LEASED, MDI, {"cmd": "jog_lease_end", "lease": 3}, [fwd, x_stops]),
+                (JOG, READ, STOP, [fwd, x_stops]),
+                (JOG, {**JOG, "vel": 6.0}, STOP, [fwd, x_stops])):
+            with self.subTest(older=older, stop=stop), self.busy(first=(first,)) as (ws, _other, c, free):
+                ws.send_json({**older, "req_id": "older"})
+                self.waits(ws, c, older["cmd"])
+                ws.send_json({**stop, "req_id": "stop"})
+                older_, stop_ = self.answer(ws, "older", "stop")
+                self.assertEqual((older_["ok"], older_["error"]), (False, gateway.STOP_CAME_BEHIND))
+                self.assertEqual((stop_["ok"], self.writes(), len(c.settings_work)), (len(jogs) != 2 or stop is not CHANGE,
+                                                                                      jogs, 1))
+                free()
+                self.until(ws, lambda: not c.settings_work)
+                self.pump(ws, 0.1)
+                self.assertEqual((self.writes(), [a.what for a in gateway._actions._actions.values() if a.held]), (jogs, []))
+            self.cmd.calls.clear()
+            gateway._active_jogs.clear()
+
+    def test_nor_any_other_stop_nor_what_switches_off(self):
+        self.enterContext(mock.patch.object(gateway, "check_command", lambda *_a: None))
+        for older, stop, call in ((MDI, OFF, ("spindle", linuxcnc.SPINDLE_OFF)), (MDI, PAUSE, ("auto", linuxcnc.AUTO_PAUSE)),
+                                  ({"cmd": "flood_on"}, {"cmd": "flood_off"}, ("flood", linuxcnc.FLOOD_OFF)),
+                                  (FWD, {"cmd": "machine_off"}, ("state", linuxcnc.STATE_OFF))):
+            with self.subTest(stop=stop["cmd"]), self.busy() as (ws, _other, c, _free):
+                self.cmd.calls.clear()
+                ws.send_json({**older, "req_id": "older"})
+                self.waits(ws, c, older["cmd"])
+                ws.send_json({**stop, "req_id": "stop"})
+                older_, stop_ = self.answer(ws, "older", "stop")
+                self.assertEqual((older_["error"], stop_["ok"], len(c.settings_work)), (gateway.STOP_CAME_BEHIND, True, 1))
+                self.assertEqual([(n, a[0]) for n, a, _kw in self.cmd.calls], [call])
+
+    def test_of_several_none_takes_the_place_of_the_one_before(self):
+        """… and a stop already there when the first has its turn; what comes
+        after the stop waits for its settings as ever."""
+        for behind_a_command in (False, True):
+            with self.subTest(behind_a_command), self.busy(behind_a_command, first=(JOG,)) as (ws, _other, c, free):
+                for i, msg in enumerate((READ, MDI, FWD, STOP, JOG_Y)):
+                    ws.send_json({**msg, "req_id": f"n{i}"})
+                if behind_a_command:
+                    self.until(ws, lambda: c.cmd_queue.qsize() == 5)
+                    self.let.set()
+                *older, stop = self.answer(ws, "n0", "n1", "n2", "n3")
+                self.assertEqual([r["error"] for r in older], [gateway.STOP_CAME_BEHIND] * 3)
+                self.waits(ws, c, "jog_cont")
+                self.assertEqual((stop["ok"], self.writes(), len(c.settings_work)), (True, [(JC, 0, 0, 5.0), (JS, 0, 0)], 1))
+                free()
+                self.assertTrue(self.answer(ws, "n4")[0]["ok"])
+                self.assertEqual(self.cmd.names(), ["jog"] * 3)
+            self.cmd.calls.clear()
+            gateway._active_jogs.clear()
+
+    def test_a_stop_in_the_moment_the_settings_end(self):
+        """… counts; one from before the command is none of its."""
+        async def go(stop_at):
+            c, job = types.SimpleNamespace(settings_work={}, stop_queued=0, stop_wake=None), asyncio.Event()
+            c.settings_work[3] = asyncio.ensure_future(job.wait())
+
+            def place(n):
+                gateway._write_right.set(arming.CommandRight(c, 0, None, True, n))
+            place(stop_at if stop_at < 5 else 5)
+            if stop_at < 5:
+                gateway._stop_is_queued(c)
+                place(5)
+            waits = asyncio.ensure_future(gateway._settings_first(c))
+            await asyncio.sleep(0)
+            self.assertFalse(waits.done())
+            job.set()
+            if stop_at > 5:
+                place(stop_at)
+                gateway._stop_is_queued(c)
+            return await waits
+        for stop_at, begins in ((4, True), (6, False)):
+            self.assertEqual(asyncio.run(go(stop_at)), begins)
+
     def test_a_change_behind_an_abort_only_stops(self):
         for stop in ({"cmd": "abort"}, {"cmd": "estop"}):
-            with self.subTest(stop=stop["cmd"]), self.busy() as (ws, other, c, free):
+            with self.subTest(stop=stop["cmd"]), self.busy(behind_a_command=True) as (ws, other, c, free):
                 self.cmd.calls.clear()
                 ws.send_json({**LEASED, "req_id": "start"})
                 ws.send_json({**CHANGE, "req_id": "change"})
-                self.waits(ws, c, "jog_cont", queued=1)
+                self.until(ws, lambda: c.cmd_queue.qsize() == 2)
                 other.send_json({**stop, "req_id": "stop"})
                 self.assertTrue(self.answer(other, "stop")[0]["ok"])
                 free()
@@ -613,11 +706,12 @@ class TestBesideSettingsWork(_Wire):
                 self.assertEqual([w for w in self.writes() if w[0] != JS], [])
 
     def test_a_change_under_a_lease_run_out_starts_nothing(self):
-        with self.busy() as (ws, _other, c, free):
+        with self.busy(behind_a_command=True) as (ws, _other, c, free):
             ws.send_json({**LEASED, "req_id": "start"})
             ws.send_json({**CHANGE, "req_id": "change"})
-            self.waits(ws, c, "jog_cont", queued=1)
+            self.until(ws, lambda: c.cmd_queue.qsize() == 2)
             self.pump(ws, gateway._jog_leases.ttl + 0.15)
+            self.let.set()
             free()
             self.assertEqual([r["ok"] for r in self.answer(ws, "start", "change")], [False, False])
             self.assertEqual(self.writes(), [])
@@ -872,6 +966,27 @@ class TestACallThatSentNothing(_Right):
         self.enterContext(mock.patch.object(gateway, "_estop_hold", False))
         self.cmd.broken.add("state")
         self.assertEqual(self.send({"cmd": "estop"}), {"ok": False, "error": gateway.NOT_SENT})
+        self.assertEqual((self.hal, gateway._estop_hold), ([{"connected": False}], True))
+
+    def test_so_does_one_without_a_connection(self):
+        """Codex R713 MT-I173: it was answered before it came to the chain. No
+        lease counts as stopped by it; the reset afterwards ends the hold."""
+        self.enterContext(mock.patch.object(gateway, "_estop_hold", False))
+        self.assertTrue(self.jog(1, axis=0, vel=5.0)["ok"])
+        gateway._end_client_leases(self.ck, why="estop")                  # its arrival
+        with link_fixture.without_connection():
+            self.assertEqual(self.act({"cmd": "estop"}), {"ok": False, "error": "LinuxCNC not connected"})
+        self.assertEqual((self.hal, gateway._estop_hold), ([{"connected": False}], True))
+        self.assertEqual([lz.key for lz in gateway._jog_leases.unsettled(("estop",))], [(self.ck, 1)])
+        with mock.patch.object(gateway, "_unacked_trip", None), mock.patch.object(gateway, "_hb_life", gateway.HeartbeatLife(3)):
+            r = self.send({"cmd": "estop_reset"})
+        self.assertFalse(gateway._estop_hold, r)
+
+    def test_and_one_whose_handler_fails(self):
+        self.enterContext(mock.patch.object(gateway, "_estop_hold", False))
+        with mock.patch.object(gateway, "_handle_command_impl", side_effect=RuntimeError("planted")):
+            with self.assertRaisesRegex(RuntimeError, "planted"):
+                self.send({"cmd": "estop"})
         self.assertEqual((self.hal, gateway._estop_hold), ([{"connected": False}], True))
 
     def test_whatever_it_was_it_is_said(self):
