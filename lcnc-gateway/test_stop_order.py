@@ -891,6 +891,21 @@ class TestACallThatSentNothing(_Right):
             self.assertEqual(self.send(JOG), {"ok": False, "error": gateway.NOT_SENT})
         self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
 
+    def test_a_step_not_sent_is_not_called_unclear(self):
+        """Nothing of it went out: asked again it is one step, not two."""
+        self.enterContext(mock.patch.object(gateway, "step_span_refusal", lambda *_a: None))
+        current().stat.axis_mask = 7
+        real = self.cmd.jog
+
+        def jog(*args):
+            self.cmd.broken = {"jog"} if args[2] == broken else set()
+            return real(*args)
+        both = {"cmd": "jog_incr_multi", "axes": [{"axis": a, "vel": 5.0, "distance": 1.0} for a in (0, 1)]}
+        for broken, said in ((0, gateway.NOT_SENT), (1, "X step sent, Y not — LinuxCNC did not take it")):
+            with self.subTest(broken=broken), mock.patch.object(self.cmd, "jog", jog, create=True):
+                self.assertEqual(self.send(both), {"ok": False, "error": said})
+                self.assertIn(broken, gateway._active_jogs, "a stop still reaches it")
+
     def test_without_a_number_nothing_is_concluded(self):
         self.cmd.serial = None
         self.cmd.broken.update(("abort", "jog"))

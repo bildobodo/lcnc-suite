@@ -9019,7 +9019,8 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
                 # MT-I157) — HERE, in the write's thread: the command may have
                 # ended meanwhile, and nobody reads its exception (R704 MT-I160)
                 nonlocal unclear
-                unclear = axis
+                if not isinstance(e, _NotSent):
+                    unclear = axis
                 book(sent=False)
                 _trace.emit_exc("jog.write_failed", e, cmd=cmd, axis=axis)
             jog = (op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel) if dist is None
@@ -10246,7 +10247,8 @@ def _cut_short(refused: BaseException) -> str:
     names what did (plan v5 §9): the operator reads the state the machine is
     left in, not only "Not armed"."""
     why = str(refused)
-    return {NOT_ARMED: "disarmed", _arming.DISARMED_MEANWHILE: "disarmed", LINK_CHANGED: "connection changed"}.get(why, why)
+    return {NOT_ARMED: "disarmed", _arming.DISARMED_MEANWHILE: "disarmed", LINK_CHANGED: "connection changed",
+            NOT_SENT: "LinuxCNC did not take it"}.get(why, why)
 
 
 #: a stop was let in before this command, which came earlier (arming.Arrivals)
