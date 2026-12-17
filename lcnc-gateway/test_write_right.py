@@ -1537,7 +1537,11 @@ class TestATableThatHangs(_Tools):
 
         async def gesture_end(_edit):
             self.command({"cmd": "jog_lease_end", "lease": 1})
-        for how in (expiry, disarmed, let_go, gesture_end):
+
+        async def faulted_change(_edit):      # no change at all: it ends its lease, and answers at once
+            await asyncio.wait_for(self.command(
+                {"cmd": "jog_change", "stop": [], "axes": [{"axis": 1, "vel": "x"}], "lease": 1}), 1)
+        for how in (expiry, disarmed, let_go, gesture_end, faulted_change):
             with self.subTest(how=how.__name__):
                 self.cmd.calls.clear()
                 self.io.loads, gateway._jog_leases = 0, gateway._LeaseTable()
@@ -1551,7 +1555,41 @@ class TestATableThatHangs(_Tools):
                 self.assertTrue(self.hanging(self.jogging, during)["ok"])
                 self.assertEqual((self.io.loads, gateway._active_jogs), (1, {}))
 
+    def test_a_disarms_stop_without_a_lease(self):
+        """No lease's expiry beside it: the disarm's own stop comes in."""
+        async def before():
+            self.assertTrue((await self.command({"cmd": "jog_cont", "axis": 0, "vel": 5.0}))["ok"])
+
+        async def during(_edit):
+            gateway._revoke(self.writer, "disarm")
+            await self.out((JS, 0, 0))
+        self.assertTrue(self.hanging(before, during)["ok"])
+        self.assertEqual((self.io.loads, gateway._active_jogs), (1, {}))
+
+    def test_the_move_offs_fence_stop(self):
+        """It comes in too. Its DONE is awaited for a moment, and meanwhile no
+        other write goes out: the reload says by name that it was not sent."""
+        lk = gateway.link()
+        rec = gateway._sl.MoveOff("step", None, lk, lk.seq, 0, "X", 0, 1, -1., 0., -.5, 100., 1, phase="running")
+        self.enterContext(mock.patch.object(gateway, "_move_off", rec))
+        self.enterContext(mock.patch.object(gateway, "_sl_latch", None))
+
+        async def before():
+            gateway._active_jogs[0] = (1, 0, None, next(gateway._jog_gen), lk)
+            self.cmd.jog(gateway.linuxcnc.JOG_INCREMENT, 1, 0, 1., .5)
+
+        async def during(_edit):
+            self.fence = asyncio.create_task(gateway._sl_fence_stop(rec))
+            await self.out((JS, 1, 0))
+        r = self.hanging(before, during)
+        self.assertEqual((r["reload"], self.io.loads, gateway._active_jogs), ("reload not sent", 0, {}), r)
+        self.assertIn("T8 ", self.table.read_text())
+
     def test_a_change_of_direction_stops_at_once_and_starts_after_it(self):
+        events, emit = [], gateway._trace.emit
+        self.enterContext(mock.patch.object(gateway._trace, "emit", lambda tag, *a, **kw: (
+            events.append(tag), emit(tag, *a, **kw))[1]))
+
         async def during(_edit):
             self.change = self.command({"cmd": "jog_change", "stop": [0], "axes": [{"axis": 1, "vel": 5.0}], "lease": 1})
             await self.out((JS, 0, 0))
@@ -1562,6 +1600,7 @@ class TestATableThatHangs(_Tools):
         self.assertTrue(self.hanging(self.jogging, during)["ok"])
         self.assertEqual((self.change.result(), self.jogs()[1:]), ({"ok": True}, [(JS, 0, 0), (JC, 0, 1, 5.0)]))
         self.assertEqual(self.io.loads, 1)
+        self.assertNotIn("jog.lease_stop_not_owned", events, "the start's turn names no axis to stop")
 
     def test_an_abort_that_takes_the_edit_away(self):
         """The edit's handler is cancelled, its section goes on: the abort
@@ -1592,9 +1631,40 @@ class TestATableThatHangs(_Tools):
 
         async def relinked(_edit):
             link_fixture.publish(current().stat, _RecordingCmd(), gateway.link().err)
-        self.table.write_text(TABLE)
-        self.io.show()
-        self.assertEqual((self.hanging(nothing, relinked)["reload"], self.io.loads), ("reload not sent", 0))
+
+        async def another_instance(_edit):
+            self.enterContext(mock.patch.object(gateway, "_bound_instance", (1, 2)))
+        for during in (another_instance, relinked):
+            self.table.write_text(TABLE)
+            self.io.show()
+            with self.subTest(during=during.__name__):
+                self.assertEqual((self.hanging(nothing, during)["reload"], self.io.loads), ("reload not sent", 0))
+
+    def test_changed_under_the_second_read_it_is_not_loaded(self):
+        """The same bytes out of a file replaced meanwhile prove nothing."""
+        read = gateway._read_table_bytes
+
+        async def nothing(*_edit):
+            pass
+
+        def torn(path):
+            data, same, mtime = read(path)
+            return data, same and getattr(gateway._write_right.get(), "name", "") != "tool_table_reload", mtime
+        with mock.patch.object(gateway, "_read_table_bytes", torn):
+            r = self.hanging(nothing, nothing)
+        self.assertEqual((r["reload"], self.io.loads), ("reload not sent", 0))
+
+    def test_no_longer_the_owners_it_is_not_read_at_all(self):
+        owner = gateway._tool_owner()
+        link_fixture.publish(current().stat, _RecordingCmd(), gateway.link().err)
+
+        async def go():
+            async with gateway._get_cmd_lock():
+                return await gateway._reload_tool_table(b"", owner)
+        gateway._cmd_lock = None
+        with mock.patch.object(gateway, "_read_table_bytes", side_effect=AssertionError("read")) as read:
+            job = asyncio.run(go())
+        self.assertEqual((read.call_count, job.outcome), (0, "reload not sent"))
 
 
 class TestHalOutputs(_Right):

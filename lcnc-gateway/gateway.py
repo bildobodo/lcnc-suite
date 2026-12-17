@@ -10295,7 +10295,7 @@ async def _settle_disarm(client_id: Optional[int], client: "ClientState", why: s
     with a lease, by the lease's own expiry."""
     failed: List[int] = []
     try:
-        async with _get_cmd_lock().stop():   # its FIRST await — its place in line (R700)
+        async with _get_cmd_lock().stop():   # its FIRST await — its place in line (R700), or in at once (R704)
             failed = await _jog_stop_for_client(lk)
             _settle_leases_ended_by((why,), client.conn_key, only_unowned=True)
     except Exception as e:  # noqa: BLE001 - the debt ends with its word, never silently

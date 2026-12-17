@@ -66,14 +66,15 @@ class CommandLock:
         self._next()
 
     def _next(self) -> None:
-        """Let in the first in the line that may enter now."""
+        """Let in the first in the line that may enter now. Called when a
+        place became free: the turn, or — with the door open — the guest's."""
         for entry in self._line:
             waiting, stop = entry
             if waiting.done():
                 continue                          # cancelled: it leaves the line itself
             if not self._held:
                 self._held, guest = True, False
-            elif stop and self._open and not self._guest:
+            elif stop and self._open:
                 self._guest = guest = True
             else:
                 continue

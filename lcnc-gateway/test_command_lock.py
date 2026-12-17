@@ -65,6 +65,17 @@ class TestInOrder(_Case):
         await asyncio.gather(*jobs, return_exceptions=True)
         self.assertEqual((self.log, self.lock.locked()), (["a", "-a", "c", "-c"], False))
 
+    async def test_cancelled_in_the_step_the_holder_leaves(self):
+        async with self.lock:
+            b, c = self.job("b"), self.job("c")
+            await self.steps()
+            b.cancel()             # still in the line: its task has not run since
+        await self.steps()
+        self.assertEqual((b.cancelled(), self.log), (True, ["c"]))
+        self.free("c")
+        await c
+        self.assertFalse(self.lock.locked())
+
     async def test_let_in_and_cancelled_in_the_same_step(self):
         async with self.lock:
             b, c = self.job("b"), self.job("c")
