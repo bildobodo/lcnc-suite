@@ -18,8 +18,9 @@ import re
 import tempfile
 import threading
 import hmac
+from dataclasses import dataclass
 from urllib.parse import urlsplit
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 #: M1 (machine day 2026-12-05, Codex R585 MT-I93): a progress witness the
 #: preview worker installs (gcode_parse_worker.progress) so its long
@@ -318,7 +319,11 @@ def evaluate_trip_latch(fault_latched, last_latched, baseline_seen) -> dict:
 # How long a requested program_open may take to show up in STAT.file.
 # program_open is fire-and-forget; task opens the file within a cycle or two,
 # or refuses it — a refused load must not leave a window a later flip matches.
+# It starts when the load's handler is through its wait for the open's answer.
 LOAD_WINDOW_S = 5.0
+# How long that answer may stay out at most (the handler itself waits 5 s): a
+# handler that never says how its load ended leaves it to the observation.
+LOAD_ANSWER_CAP_S = 30.0
 
 
 def canonical_path(path):
@@ -326,13 +331,58 @@ def canonical_path(path):
     return os.path.realpath(os.path.expanduser(path)) if path else None
 
 
+class ProgramView(NamedTuple):
+    """The loaded program at ONE moment (LoadedProgram.view). Whoever needs
+    two of these values takes them from one view: file and identity read one
+    after the other can belong to two loads (Codex R702 MT-I155)."""
+    loaded: Optional[str] = None
+    gen: Optional[int] = None        # the program generation this load began under
+    own: bool = False                # this process wrote the load
+    unconfirmed: Optional[str] = None
+    change_pending: bool = False     # a load not yet observed, or a change unresolved
+    seen: bool = False
+
+    def program_id(self, epoch) -> Optional[str]:
+        """The loaded program's identity `<epoch>.<gen>` — None while no
+        program is proven: nothing loaded, a change pending or unresolved,
+        an unconfirmed open file."""
+        if self.loaded is None or self.gen is None or self.change_pending or self.unconfirmed is not None:
+            return None
+        return f"{epoch}.{self.gen}"
+
+
+#: STAT.file could not be read right before a load's open: an open file's name
+#: says nothing about that load, only the open's own answer does
+FILE_UNREAD = object()
+
+
+@dataclass
+class _LoadAttempt:
+    """One load from its open's begin to its outcome."""
+    path: str                 # canonical
+    began: float              # monotonic: a status read begun before shows nothing of it
+    before: Any               # the canonical open file right before the open, or FILE_UNREAD
+    gen: Optional[int]
+    deadline: float           # of the wait for the answer, then of the observation
+    #: "awaited" — its handler still waits for LinuxCNC's answer; "done" — the
+    #: open's own success; "none" — no answer came, the observation decides
+    answer: str = "awaited"
+
+
 def _one_change_at_a_time(method):
-    """LoadedProgram's changes come from two threads: a load begins in its
-    write's, the status tick runs in the poller's (R701 MT-I150)."""
+    """LoadedProgram's changes come from three threads: a load begins in its
+    write's, the status tick runs in the poller's, a change ends on the event
+    loop (R701 MT-I150). The lock is held for the state alone, never over a
+    path lookup or a file (the loop waits for it, R702 MT-I155), and what
+    came out is published as one `view`."""
     @functools.wraps(method)
     def run(self, *args, **kw):
         with self._lock:
-            return method(self, *args, **kw)
+            try:
+                return method(self, *args, **kw)
+            finally:
+                self.view = ProgramView(self._loaded, self._gen, self._own, self._unconfirmed,
+                                        self._attempt is not None or self._unresolved is not None, self._seen)
     return run
 
 
@@ -376,39 +426,54 @@ class LoadedProgram:
     the path — never a name that was there before the request (a refused
     reload of the loaded or the unconfirmed file left it standing).
 
+    While its handler waits, a load settles on that ANSWER alone (Codex R702
+    MT-I153): the same file can be opened for another reason in between (an
+    MDI call of it), and a name seen then was taken over although the open
+    itself was refused. Only a load whose answer never came (cancelled, timed
+    out, its LinuxCNC connection replaced) is left to the observation.
+
     ``update`` returns trace events [(tag, fields)] — each ignored raw value
     once, not per tick — so the caller keeps every skipped decision auditable.
     """
 
     def __init__(self):
-        self._lock = threading.RLock()
-        self.loaded = None
+        self._lock = threading.Lock()
+        #: what is loaded, as ONE value — replaced whole, readable without the lock
+        self.view = ProgramView()
+        self._loaded: Optional[str] = None
+        self._loaded_canon: Optional[str] = None
         # The program IDENTITY (P2b-F1-1, Codex R449 MT449-02): the program
         # generation THIS load began under — a reload of the same path and
         # A→B→A are new loads — and whether this process wrote it (a
         # restored record is no own load: its first parse is a restart).
-        self.loaded_gen = None
-        self.loaded_own = False
-        self._pending_gen = None      # the generation of the load in flight
-        self.last_requested_gen = None
+        self._gen: Optional[int] = None
+        self._own = False
         # the program generation now (the gateway's Generation; a restore
         # takes it at the first sight)
         self.gen_now: Callable[[], int] = lambda: 0
-        self.unconfirmed = None   # first sight without proof: the open file, named
-        self.seen = False
-        self._record = None       # (loaded,) — the gateway's own record for this instance
+        self._unconfirmed: Optional[str] = None   # first sight without proof: the open file, named
+        self._seen = False
+        self._record: Optional[Tuple[Optional[str], Optional[str]]] = None   # this instance's record: (path, canonical)
         self._unsettled = False   # the record says a load/unload was under way (R17 XZ-08)
-        self._pending = None      # (canonical path, deadline)
-        self._pending_from = 0.0  # when its open began
-        self._pending_before = None   # STAT.file (canonical) when the load was sent
-        self._pending_opened = None   # the open's own status: True / None (unknown)
-        self._unresolved = None   # why a change ended without its outcome (R18 XZ-08)
-        self._ignored = None      # the raw value last reported as ignored
+        self._attempt: Optional[_LoadAttempt] = None
+        self._unresolved: Optional[str] = None    # why a change ended without its outcome (R18 XZ-08)
+        self._ignored: Optional[str] = None       # the raw value last reported as ignored
+
+    # one value each; two that belong together: `view`
+    loaded = property(lambda self: self.view.loaded)
+    loaded_gen = property(lambda self: self.view.gen)
+    loaded_own = property(lambda self: self.view.own)
+    unconfirmed = property(lambda self: self.view.unconfirmed)
+    change_pending = property(lambda self: self.view.change_pending)
+    seen = property(lambda self: self.view.seen)
+
+    def program_id(self, epoch) -> Optional[str]:
+        return self.view.program_id(epoch)
 
     def restore(self, loaded):
         """The gateway's own load record for THIS LinuxCNC instance: the
         program it last loaded, or None (it unloaded). Before the first sight."""
-        self._record = (loaded,)
+        self._record = (loaded, canonical_path(loaded))
 
     def restore_unsettled(self):
         """The gateway's record for THIS instance says a load or unload was
@@ -416,97 +481,100 @@ class LoadedProgram:
         XZ-08). Before the first sight."""
         self._record, self._unsettled = None, True
 
-    @property
-    def change_pending(self):
-        """A load was sent and not yet observed, or a change is unresolved:
-        no program is proven meanwhile."""
-        return self._pending is not None or self._unresolved is not None
-
-    @_one_change_at_a_time
     def request_load(self, path, now, before=None, gen=None):
         """A load's open BEGINS — called right before it, in its write thread
         (gateway `_program_began`), never earlier: only a status read from
         here on can show this load (Codex R701 MT-I150; `now`, as `update`'s,
-        is monotonic). `before` = STAT.file when the load was asked for, `gen`
-        its own program generation."""
-        loaded = canonical_path(path)
-        if loaded is None:
+        is monotonic). `before` = STAT.file read there (FILE_UNREAD: it could
+        not be), `gen` its own program generation. Its handler owes it
+        `open_answered`."""
+        canon = canonical_path(path)
+        if canon is None:
             raise ValueError("request_load needs the program's path")
-        self._pending_before = canonical_path(before or None)
-        self._pending_opened = None
-        self._pending_gen = self.last_requested_gen = gen
-        self._pending, self._pending_from = (loaded, now + LOAD_WINDOW_S), now
-        self._unresolved = None
-
-    def _adopt_pending(self):
-        # the load in flight is the loaded program now — its own identity
-        self.loaded_gen = self._pending_gen if self._pending_gen is not None else self.gen_now()
-        self.loaded_own = self._pending_gen is not None
-        self._pending_gen = None
-
-    def program_id(self, epoch):
-        """The loaded program's identity `<epoch>.<gen>` — None while no
-        program is proven: nothing loaded, a change pending or unresolved,
-        an unconfirmed open file."""
-        if (self.loaded is None or self.loaded_gen is None or self.change_pending
-                or self.unconfirmed is not None):
-            return None
-        return f"{epoch}.{self.loaded_gen}"
+        was = before if before is FILE_UNREAD else canonical_path(before or None)
+        self._begin(_LoadAttempt(canon, now, was, gen, now + LOAD_ANSWER_CAP_S))
 
     @_one_change_at_a_time
-    def confirm_open(self, ok):
-        """The open's own status: done, or refused — then the interpreter's
-        state is not known (it may have closed the old file)."""
-        if self._pending is None:
-            return
-        if ok:
-            self._pending_opened = True
-        else:
-            self.abandon_change("the open was refused")
+    def _begin(self, attempt: _LoadAttempt) -> None:
+        self._attempt, self._unresolved = attempt, None
 
-    def _open_proven(self, canon, now):
-        return now >= self._pending_from and (self._pending_opened is True or canon != self._pending_before)
+    @_one_change_at_a_time
+    def open_answered(self, gen, ok: Optional[bool], now):
+        """The load of generation `gen` is through its wait, in ONE step with
+        what came of it: True — LinuxCNC's own success, the next status that
+        shows the file adopts it; False — its refusal, which holds whatever
+        was open meanwhile (the interpreter may have closed the old file);
+        None — no answer, the observation decides. Its window starts now."""
+        attempt = self._attempt
+        if attempt is None or attempt.gen != gen:
+            # taken over after its handler had gone silent (LOAD_ANSWER_CAP_S):
+            # a refusal still holds
+            if ok is False and gen is not None and self._own and self._gen == gen:
+                self._abandon("the open was refused")
+            return
+        if ok is False:
+            self._abandon("the open was refused")
+            return
+        attempt.answer, attempt.deadline = "done" if ok else "none", now + LOAD_WINDOW_S
+
+    def _abandon(self, why):
+        self._loaded = self._loaded_canon = self._attempt = self._gen = None
+        self._own, self._unresolved = False, why
 
     @_one_change_at_a_time
     def abandon_change(self, why="the change ended without its outcome"):
         """A change that may have reached the interpreter ended without its
-        outcome (refused, or an unload cancelled or failed on its way)."""
-        self.loaded, self._pending, self._unresolved = None, None, why
-        self.loaded_gen, self.loaded_own, self._pending_gen = None, False, None
+        outcome (an unload refused, cancelled or failed on its way)."""
+        self._abandon(why)
 
     @_one_change_at_a_time
     def request_unload(self):
-        self.loaded, self._pending, self.seen, self.unconfirmed = None, None, True, None
-        self.loaded_gen, self.loaded_own, self._pending_gen = None, False, None
-        self._unresolved = None
+        self._loaded = self._loaded_canon = self._attempt = self._gen = None
+        self._own, self._seen, self._unconfirmed, self._unresolved = False, True, None, None
 
-    @_one_change_at_a_time
     def update(self, raw_file, interp_idle, now):
         """One status; `now` = when its read BEGAN: one begun before a load's
         open shows nothing of that load, however late it is used."""
-        events = []
         raw = raw_file or None
-        canon = canonical_path(raw)
-        if self._pending is not None and now > self._pending[1]:
-            events.append(("status.load_not_observed", {"path": os.path.basename(self._pending[0])}))
-            self.abandon_change("the load was not observed in its window")
-        if not self.seen:
-            self.seen = True
+        return self._update(raw, canonical_path(raw), interp_idle, now)
+
+    def _adopt_attempt(self, attempt: _LoadAttempt) -> None:
+        # the load in flight is the loaded program now — its own identity
+        self._gen = attempt.gen if attempt.gen is not None else self.gen_now()
+        self._own = attempt.gen is not None
+        self._attempt = None
+
+    @_one_change_at_a_time
+    def _update(self, raw, canon, interp_idle, now):
+        events = []
+        attempt = self._attempt
+        if attempt is not None and now > attempt.deadline:
+            name = os.path.basename(attempt.path)
+            if attempt.answer == "awaited":
+                # its handler never said how it ended: no load waits forever
+                events.append(("status.load_answer_missing", {"path": name}))
+                attempt.answer, attempt.deadline = "none", now + LOAD_WINDOW_S
+            else:
+                events.append(("status.load_not_observed", {"path": name}))
+                self._abandon("the load was not observed in its window")
+                attempt = None
+        if not self._seen:
+            self._seen = True
             if raw is None:
                 return events                      # nothing open: nothing loaded
-            recorded = self._record[0] if self._record else None
+            recorded, recorded_canon = self._record if self._record else (None, None)
             if recorded is not None:
-                self.loaded = recorded
+                self._loaded, self._loaded_canon = recorded, recorded_canon
                 # restored, not loaded by this process (P2b-F1-1)
-                self.loaded_gen, self.loaded_own = self.gen_now(), False
+                self._gen, self._own = self.gen_now(), False
                 events.append(("status.program_restored", {"path": os.path.basename(recorded)}))
-                if canon != canonical_path(recorded):
+                if canon != recorded_canon:
                     events.append(("status.file_flip_ignored",
                                    {"raw_file": os.path.basename(raw), "loaded": os.path.basename(recorded),
                                     "reason": "restored from the load record"}))
                     self._ignored = raw
                 return events
-            self.unconfirmed = self._ignored = raw
+            self._unconfirmed = self._ignored = raw
             events.append(("status.program_unconfirmed",
                            {"raw_file": os.path.basename(raw),
                             "reason": "the last load or unload was not recorded" if self._unsettled
@@ -516,37 +584,42 @@ class LoadedProgram:
         if self._unresolved:
             if raw is None:
                 if interp_idle:     # nothing open: nothing loaded, settled
-                    self._unresolved, self._ignored, self.unconfirmed = None, None, None
-            elif interp_idle and raw != self.unconfirmed:
-                self.unconfirmed = self._ignored = raw
+                    self._unresolved, self._ignored, self._unconfirmed = None, None, None
+            elif interp_idle and raw != self._unconfirmed:
+                self._unconfirmed = self._ignored = raw
                 events.append(("status.program_unconfirmed",
                                {"raw_file": os.path.basename(raw), "reason": self._unresolved}))
             return events
         if raw is None:
             if interp_idle:
-                self.loaded, self._ignored, self.unconfirmed = None, None, None
-                self.loaded_gen, self.loaded_own = None, False
+                self._loaded, self._loaded_canon, self._ignored, self._unconfirmed = None, None, None, None
+                self._gen, self._own = None, False
             return events
-        if canon == canonical_path(self.loaded):
+        shown = None        # the load in flight, when this status proves it
+        if attempt is not None and canon == attempt.path and now >= attempt.began:
+            if attempt.answer == "awaited":     # neither taken over nor reported as foreign
+                return events
+            if attempt.answer == "done" or (attempt.before is not FILE_UNREAD and canon != attempt.before):
+                shown = attempt
+        if raw == self._loaded or canon == self._loaded_canon:
             self._ignored = None
-            if self._pending is not None and self._pending[0] == canon and self._open_proven(canon, now):
-                self._pending = None    # a reload of the same program, opened
-                self._adopt_pending()   # ... and a new load (P2b-F1-1)
+            if shown is not None:
+                self._adopt_attempt(shown)     # a reload of the same program, opened: a new load (P2b-F1-1)
             return events
-        if self._pending is not None and self._pending[0] == canon and self._open_proven(canon, now):
-            self.loaded, self._pending, self._ignored, self.unconfirmed = raw, None, None, None
-            self._adopt_pending()
+        if shown is not None:
+            self._loaded, self._loaded_canon, self._ignored, self._unconfirmed = raw, canon, None, None
+            self._adopt_attempt(shown)
             return events
-        if self.unconfirmed is not None and interp_idle and raw != self.unconfirmed:
+        if self._unconfirmed is not None and interp_idle and raw != self._unconfirmed:
             # Still unproven: the candidate is what the interpreter has open.
-            self.unconfirmed = self._ignored = raw
+            self._unconfirmed = self._ignored = raw
             events.append(("status.program_unconfirmed",
                            {"raw_file": os.path.basename(raw), "reason": "the open file changed"}))
             return events
         if raw != self._ignored:
             events.append(("status.file_flip_ignored",
                            {"raw_file": os.path.basename(raw),
-                            "loaded": os.path.basename(self.loaded or ""),
+                            "loaded": os.path.basename(self._loaded or ""),
                             "reason": "running" if not interp_idle else "no load context"}))
             self._ignored = raw
         return events

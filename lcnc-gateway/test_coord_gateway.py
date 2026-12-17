@@ -12,7 +12,7 @@ import gateway  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import coord_fixture  # noqa: E402
 from coord_fixture import FakeController, with_poller  # noqa: E402
-from link_fixture import FakeConnection, connect_fake, current, swap_connection  # noqa: E402
+from link_fixture import FakeConnection, connect_fake, current, load_program, swap_connection  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 
@@ -396,8 +396,7 @@ class TestStart(_Base):
         import time as _time
         gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
-        program.request_load("/x.ngc", _time.monotonic())
-        program.update("/x.ngc", True, _time.monotonic())
+        load_program(program, "/x.ngc")
         pid = gateway._active_program_id()
         b.last_file, b.published_program, b.preview_version = "/x.ngc", pid, 10
         b.published_source, b.published_toolsetter = "G0 X10 Y10\nM2\n", None

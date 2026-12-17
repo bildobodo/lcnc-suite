@@ -12,6 +12,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import gateway_util
 from gateway_util import (
@@ -25,7 +26,7 @@ from gateway_util import (
     finite_float,
     finite_int,
     evaluate_trip_latch,
-    LoadedProgram, LOAD_WINDOW_S, read_load_record, write_load_record,
+    FILE_UNREAD, LoadedProgram, LOAD_ANSWER_CAP_S, LOAD_WINDOW_S, read_load_record, write_load_record,
 )
 
 
@@ -428,7 +429,13 @@ class TestLoadedProgram(unittest.TestCase):
         self.assertEqual((prog.loaded, prog.unconfirmed), (loaded, None))
         return prog
 
-    load = staticmethod(lambda path: (lambda prog, now: prog.request_load(path, now)))
+    @staticmethod
+    def load(path, answer=True):
+        """A load's open and what came of it (None: no answer)."""
+        def step(prog, now):
+            prog.request_load(path, now)
+            prog.open_answered(None, answer, now)
+        return step
 
     def test_mdi_success_error_abort_never_adopt_the_sub(self):
         # Error: the sub STAYS at idle (the live bug). Success / abort: it
@@ -508,7 +515,7 @@ class TestLoadedProgram(unittest.TestCase):
             prog.request_load(self.MAIN, 1.0, before=self.MAIN)
             prog.update(self.MAIN, True, 1.1)
             self.assertTrue(prog.change_pending, "the old name proves nothing")
-            prog.confirm_open(False)
+            prog.open_answered(None, False, 1.15)
             prog.update(self.MAIN, True, 1.2)
             self.assertEqual((prog.loaded, prog.unconfirmed, prog.change_pending), (None, self.MAIN, True))
             prog.update(self.MAIN, True, 1.0 + W + 1)
@@ -516,12 +523,13 @@ class TestLoadedProgram(unittest.TestCase):
         with self.subTest("outcome unknown: the window runs out"):
             prog = self.seeded(self.MAIN)
             prog.request_load(self.MAIN, 1.0, before=self.MAIN)
+            prog.open_answered(None, None, 1.0)
             self.run_steps(prog, [(self.MAIN, True)] * int(W / 0.033 + 2), t0=1.0)
             self.assertEqual((prog.loaded, prog.unconfirmed, prog.change_pending), (None, self.MAIN, True))
         with self.subTest("confirmed"):
             prog = self.seeded(self.MAIN)
             prog.request_load(self.MAIN, 1.0, before=self.MAIN)
-            prog.confirm_open(True)
+            prog.open_answered(None, True, 1.05)
             prog.update(self.MAIN, True, 1.1)
             self.assertEqual((prog.loaded, prog.unconfirmed, prog.change_pending), (self.MAIN, None, False))
 
@@ -536,14 +544,14 @@ class TestLoadedProgram(unittest.TestCase):
                 prog.request_load(self.MAIN, 1.0, before=self.MAIN)
                 prog.update(self.MAIN, True, 1.05)            # a tick before the open's answer
                 self.assertEqual((prog.loaded, prog.unconfirmed), (None, self.MAIN), "the name proves nothing")
-                prog.confirm_open(ok)
+                prog.open_answered(None, ok, 1.08)
                 prog.update(self.MAIN, True, 1.1)
                 self.assertEqual((prog.loaded, prog.unconfirmed, prog.change_pending), want)
 
     def test_a_refused_open_of_another_path_is_unresolved_at_once(self):
         prog = self.seeded(self.MAIN)
         prog.request_load(self.OTHER, 1.0, before=self.MAIN)
-        prog.confirm_open(False)
+        prog.open_answered(None, False, 1.05)
         prog.update(self.MAIN, True, 1.1)
         self.assertEqual((prog.loaded, prog.unconfirmed, prog.change_pending), (None, self.MAIN, True))
 
@@ -551,8 +559,115 @@ class TestLoadedProgram(unittest.TestCase):
         # A cancel lands after program_open went out (_cmd_blocking completes
         # a send it began): the window stays, the observation decides.
         prog = self.seeded(self.MAIN)
-        self.run_steps(prog, [self.load(self.OTHER), (self.OTHER, True)])
+        self.run_steps(prog, [self.load(self.OTHER, answer=None), (self.OTHER, True)])
         self.assertEqual((prog.loaded, prog.change_pending), (self.OTHER, False))
+
+    def test_while_its_answer_is_out_no_name_takes_a_load_over(self):
+        """Codex R702 MT-I153: the file can be open for another reason — an
+        MDI call of it — while the open itself is refused."""
+        for ok, want in ((False, (None, self.OTHER, True)), (None, (self.OTHER, None, False)),
+                         (True, (self.OTHER, None, False))):
+            with self.subTest(answer=ok):
+                prog = self.seeded(self.MAIN)
+                prog.request_load(self.OTHER, 1.0, before=self.MAIN, gen=4)
+                events = prog.update(self.OTHER, False, 1.1) + prog.update(self.OTHER, True, 1.2)
+                self.assertEqual((prog.loaded, prog.change_pending, events), (self.MAIN, True, []))
+                prog.open_answered(4, ok, 1.3)
+                prog.update(self.OTHER, True, 1.4)
+                self.assertEqual((prog.loaded, prog.unconfirmed, prog.change_pending), want)
+                self.assertEqual(prog.program_id("E"), None if ok is False else "E.4")
+
+    def test_the_window_runs_from_the_answer_not_from_the_open(self):
+        W = LOAD_WINDOW_S
+        for seen, loaded in ((W - 0.1, self.OTHER), (W + 0.1, None)):
+            with self.subTest(after=seen):
+                prog = self.seeded(self.MAIN)
+                prog.request_load(self.OTHER, 1.0, before=self.MAIN)
+                prog.update(self.MAIN, True, 1.0 + W + 1)          # a slow open: its handler still waits
+                prog.open_answered(None, True, 1.0 + W + 2)
+                prog.update(self.OTHER, True, 1.0 + W + 2 + seen)
+                self.assertEqual(prog.loaded, loaded)
+
+    def test_an_answer_settles_its_own_load_only(self):
+        prog = self.seeded(self.MAIN)
+        prog.request_load(self.OTHER, 1.0, before=self.MAIN, gen=4)
+        prog.request_load(self.SUB, 2.0, before=self.MAIN, gen=5)
+        for ok in (True, False, None):
+            prog.open_answered(4, ok, 2.1)                          # the first load's, late
+        prog.update(self.SUB, True, 2.2)
+        self.assertEqual((prog.loaded, prog.change_pending), (self.MAIN, True), "the second still waits for its own")
+        prog.open_answered(5, True, 2.3)
+        prog.update(self.SUB, True, 2.4)
+        self.assertEqual(prog.program_id("E"), "E.5")
+
+    def test_a_handler_that_never_answers_leaves_the_load_to_the_observation(self):
+        prog = self.seeded(self.MAIN)
+        prog.request_load(self.OTHER, 1.0, before=self.MAIN, gen=4)
+        t = 1.0 + LOAD_ANSWER_CAP_S
+        self.assertEqual(prog.update(self.OTHER, True, t), [])
+        self.assertEqual(prog.loaded, self.MAIN)
+        self.assertIn("status.load_answer_missing", [e[0] for e in prog.update(self.OTHER, True, t + 0.1)])
+        self.assertEqual((prog.loaded, prog.loaded_gen), (self.OTHER, 4))
+        prog.open_answered(4, True, t + 1)                          # its success says nothing new …
+        self.assertEqual(prog.loaded, self.OTHER)
+        prog.open_answered(4, False, t + 1)                         # … its refusal holds, however late
+        self.assertEqual((prog.loaded, prog.change_pending), (None, True))
+        # …but not over a load after it
+        prog = self.seeded(self.MAIN)
+        prog.request_load(self.OTHER, 1.0, before=self.MAIN, gen=5)
+        prog.open_answered(5, True, 1.1)
+        prog.update(self.OTHER, True, 1.2)
+        prog.open_answered(4, False, 1.3)
+        self.assertEqual(prog.program_id("E"), "E.5")
+
+    def test_an_open_file_that_could_not_be_read_before_the_open_proves_nothing(self):
+        for ok, loaded in ((None, None), (True, self.OTHER)):
+            with self.subTest(answer=ok):
+                prog = self.seeded(None)
+                prog.request_load(self.OTHER, 1.0, before=FILE_UNREAD)
+                prog.open_answered(None, ok, 1.1)
+                prog.update(self.OTHER, True, 1.2)
+                self.assertEqual(prog.loaded, loaded)
+
+    def test_a_path_lookup_holds_up_no_other_change(self):
+        """Codex R702 MT-I155: the event loop waits for the lock; the disk
+        must not be under it."""
+        import threading
+        prog = self.seeded(self.MAIN)
+        prog.request_load(self.OTHER, 1.0, before=self.MAIN)
+        looking, go = threading.Event(), threading.Event()
+        real = gateway_util.canonical_path
+
+        def slow(path):
+            if threading.current_thread() is poller:
+                looking.set()
+                go.wait(5)
+            return real(path)
+        poller = threading.Thread(target=lambda: prog.update(self.MAIN, True, 1.1))
+        with patch.object(gateway_util, "canonical_path", slow):
+            poller.start()
+            self.assertTrue(looking.wait(5))
+            for change in (lambda: prog.open_answered(None, False, 1.2), prog.request_unload, prog.abandon_change):
+                done = threading.Thread(target=change)
+                done.start()
+                done.join(2)
+                self.assertFalse(done.is_alive(), "waits for the poller's path lookup")
+            go.set()
+            poller.join(5)
+
+    def test_a_reader_never_sees_half_a_load(self):
+        """File and identity change together: whoever reads while they are
+        taken over gets the state before, whole."""
+        prog = self.seeded(self.MAIN)
+        before, seen = prog.view, []
+        prog.gen_now = lambda: seen.append(prog.view) or 9
+        prog.request_load(self.OTHER, 1.0)
+        prog.open_answered(None, True, 1.0)
+        waiting = prog.view
+        prog.update(self.OTHER, True, 1.1)
+        self.assertEqual(seen, [waiting])
+        self.assertEqual((waiting.loaded, waiting.gen, waiting.change_pending), (before.loaded, before.gen, True))
+        self.assertEqual((prog.view.loaded, prog.view.gen, prog.view.change_pending), (self.OTHER, 9, False))
 
     def test_unload_clears_at_once_and_a_stale_raw_is_not_readopted(self):
         prog = self.seeded(self.MAIN)

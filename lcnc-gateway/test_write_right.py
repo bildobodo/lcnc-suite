@@ -12,11 +12,14 @@ the FIFO, the lock) pins what acts at the receipt."""
 import ast
 import asyncio
 import contextlib
+import json
+import os
 import tempfile
 import threading
 import time
 import types
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -520,6 +523,95 @@ class TestASequenceCutShort(_Right):
         self.assertEqual((r["ok"], r["error"]), (False, gateway.WCS_TXT_LINK_CHANGED))
         self.assertEqual((self.lines(), sent[0].calls, stamp.await_count), (["G10 L20 P1 X1.000000"] * 2, [], 0))
 
+    def read_back_case(self, route, after_mdi):
+        """One touch-off whose connection goes while it is read back.
+        `after_mdi(st, pins, gone)` runs once the line is out."""
+        st = current().stat
+        st.g5x_index, st.axis_mask, st.g5x_offset = 1, 7, (0.0,) * 9
+        pins = {"twp_datum_seq": 1, "twp_ox": 1.0, "twp_oy": 2.0, "twp_oz": 3.0}
+        fstate = types.SimpleNamespace(kins_type=0, g5x_index=1)
+        rows, prov, new = [dict.fromkeys("xyz", 0.0) for _ in range(9)], {}, []
+
+        async def admitted(*_a, **_k):
+            return None, None, False
+
+        def gone():
+            with ThreadPoolExecutor(1) as pool:
+                new.append(pool.submit(_replace_link).result(5))
+        with contextlib.ExitStack() as stack:
+            for name, value in (("check_command", lambda *_a, **_k: None), ("require_no_eoffset", lambda: None),
+                                ("touchoff_route", lambda *_a: (route, None)),
+                                ("touchoff_expect_check", lambda *_a: None),
+                                ("_live_policy_state", lambda _a: fstate),
+                                ("_controller_touchoff_state", lambda _s: fstate),
+                                ("_coord_touchoff_admission", admitted), ("_reader_get", pins.get),
+                                ("_wcs_cache", rows), ("_prov_cache", prov)):
+                stack.enter_context(mock.patch.object(gateway, name, value))
+            self.cmd.calls.clear()
+            self.writer.armed, self.writer.armed_link = True, gateway.link()
+            was = current().cmd
+            r = self.act({"cmd": "touchoff", "axes": {"x": 1.0}}, after=_line("G10 L20", "o<twp_touchoff>"),
+                         change=lambda: after_mdi(st, pins, gone))
+        self.assertEqual(len(self.lines()), 1)
+        for cmd in new:
+            self.assertEqual(cmd.calls, [])
+            link_fixture.publish(current().stat, was, gateway.link().err)
+        return r, rows[0]["x"], prov
+
+    def test_a_touch_off_read_back_on_a_changed_connection_takes_nothing_over(self):
+        """Codex R702 MT-I156: the connection goes DURING the read — whatever
+        that read showed, also what used to end in an early success."""
+        def poll_then(what):
+            def after(st, _pins, gone):
+                real = st.poll
+
+                def poll():
+                    st.poll = real
+                    real()
+                    st.g5x_offset = (7.0,) + (0.0,) * 8
+                    what(st)
+                    gone()
+                st.poll = poll
+            return after
+
+        def fails(_st):
+            raise linuxcnc.error("no status")
+        for name, what in (("the row", lambda _st: None), ("another fixture", lambda st: setattr(st, "g5x_index", 2)),
+                           ("no offsets", lambda st: setattr(st, "g5x_offset", ()))):
+            with self.subTest(read=name):
+                r, x, prov = self.read_back_case("mdi", poll_then(what))
+                self.assertEqual((r["ok"], r["error"], x, prov), (False, gateway.WCS_TXT_LINK_CHANGED, 0.0, {}))
+
+        def lost_and_unread(st, _pins, gone):
+            real = st.poll
+
+            def poll():
+                st.poll = real
+                gone()
+                fails(st)
+            st.poll = poll
+        r, x, _prov = self.read_back_case("mdi", lost_and_unread)
+        self.assertEqual((r["ok"], r["error"], x), (False, gateway.WCS_TXT_LINK_CHANGED, 0.0))
+
+        # the same connection: taken over
+        def same(st, _pins, _gone):
+            st.g5x_offset = (7.0,) + (0.0,) * 8
+        with mock.patch.object(gateway, "_stamp_wcs_provenance", mock.AsyncMock(return_value={})):
+            r, x, _prov = self.read_back_case("mdi", same)
+        self.assertEqual((r["ok"], x), (True, 7.0))
+
+    def test_a_touch_off_through_the_plane_takes_row_and_stamp_over_or_neither(self):
+        def settled(keep):
+            def after(_st, pins, gone):
+                if not keep:
+                    gone()
+                pins.update(twp_datum_seq=2, twp_ox=8.0)
+            return after
+        r, x, prov = self.read_back_case("plane", settled(False))
+        self.assertEqual((r["ok"], r["error"], x, prov), (False, gateway.WCS_TXT_LINK_CHANGED, 0.0, {}))
+        r, x, prov = self.read_back_case("plane", settled(True))
+        self.assertEqual((r["ok"], x, prov), (True, 8.0, {1: {"kins": 0.0, "a": 0.0, "x": 8.0, "y": 2.0, "z": 3.0}}))
+
     def test_the_first_write_refused_names_no_step(self):
         for at in (lambda n, _a: n == "mode", _line("T5")):
             self.cmd.calls.clear()
@@ -569,13 +661,14 @@ class TestASequenceCutShort(_Right):
 
         async def datum(*_a, **_k):
             return None
+        adopt = gateway._adopt_m535_datum
         for p in (mock.patch.object(gateway, "twp_capture_check", lambda _s: None),
                   mock.patch.object(gateway, "_live_policy_state", lambda _a: pstate),
                   mock.patch.object(gateway, "_reader_get", reader.get),
                   mock.patch.object(gateway, "require_no_eoffset", lambda: None),
                   mock.patch.object(gateway, "check_command", lambda *_a, **_k: None),
                   mock.patch.object(gateway, "_settle_datum_after_m535", datum),
-                  mock.patch.object(gateway, "_adopt_m535_datum", lambda *_a, **_k: None)):
+                  mock.patch.object(gateway, "_adopt_m535_datum", lambda *_a, **_k: True)):
             self.enterContext(p)
         self.assertTrue(self.act({"cmd": "twp_capture"})["ok"])
         self.assertEqual([x.split()[0] for x in self.lines()], list(steps))
@@ -596,6 +689,69 @@ class TestASequenceCutShort(_Right):
                 self.assertEqual([x.split()[0] for x in self.lines()], list(steps[:i]))
                 self.assertEqual(new[0].calls, [])
                 link_fixture.publish(current().stat, was, gateway.link().err)
+        # after the last one, while its datum settles: captured, not read back
+        rows, prov = [dict.fromkeys("xyz", 0.0) for _ in range(9)], {}
+
+        async def settles(*_a, **_k):
+            _replace_link()
+            return [8.0, 2.0, 3.0]
+        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        with mock.patch.object(gateway, "_settle_datum_after_m535", settles), \
+                mock.patch.object(gateway, "_adopt_m535_datum", adopt), \
+                mock.patch.object(gateway, "_wcs_cache", rows), mock.patch.object(gateway, "_prov_cache", prov):
+            r = self.act({"cmd": "twp_capture"})
+        self.assertEqual(r, {"ok": False, "error": "Plane captured — connection changed, offset not read back"})
+        self.assertEqual((rows[0]["x"], prov), (0.0, {}))
+
+    def test_a_cut_start_without_a_lease_stops_what_it_began_or_says_it_did_not(self):
+        """Codex R702 MT-I157: no lease ends it, and "refused" alone hid an
+        axis that runs."""
+        msg = {"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]}
+
+        def second(n, a):
+            return n == "jog" and a[0] == JC and a[2] == 1
+
+        def first(n, a):
+            return n == "jog" and a[0] == JC and a[2] == 0
+        failed = {"ok": False, "error": gateway.JOG_LEASE_STOP_FAILED, "stop_failed": [0]}
+        # another reason than the arm: the machine's own state
+        with mock.patch.object(gateway, "_jog_basis_refusal", side_effect=lambda *_a: gateway.JOG_MODE_CHANGED
+                               if self.writes() else None):
+            r = self.act(msg)
+        self.assertEqual(r, {"ok": False, "error": gateway.JOG_MODE_CHANGED})
+        self.assertEqual((self.writes(), gateway._active_jogs), ([(JC, 0, 0, 5.0), (JS, 0, 0)], {}))
+        # the binding's own error at the second
+        self.cmd.calls.clear()
+        real = self.cmd.jog
+
+        def jog(*a):
+            if second("jog", a):
+                raise linuxcnc.error("no channel")
+            return real(*a)
+        self.cmd.jog = jog
+        self.assertIn("no channel", self.act(msg)["error"])
+        self.assertEqual((self.writes(), gateway._active_jogs), ([(JC, 0, 0, 5.0), (JS, 0, 0)], {}))
+        self.cmd.jog = real
+        # a status that cannot be read holds no stop back
+        self.cmd.calls.clear()
+        with mock.patch.object(gateway, "_auto_running", side_effect=linuxcnc.error("no status")), \
+                mock.patch.object(gateway, "_jog_basis_refusal", side_effect=lambda *_a: gateway.JOG_MODE_CHANGED
+                                  if self.writes() else None):
+            self.assertEqual(self.act(msg), {"ok": False, "error": gateway.JOG_MODE_CHANGED})
+        self.assertEqual(self.writes()[-1], (JS, 0, 0))
+        # another connection: its stop belongs to the former one — said, still booked
+        self.cmd.calls.clear()
+        new = []
+        r = self.act(msg, after=first, change=lambda: new.append(_replace_link()))
+        self.assertEqual(r, failed)
+        self.assertEqual((self.writes(), new[0].calls, sorted(gateway._active_jogs)), ([(JC, 0, 0, 5.0)], [], [0]))
+
+    def test_an_axis_named_twice_in_a_step_is_counted(self):
+        msg = {"cmd": "jog_incr_multi", "axes": [{"axis": 0, "vel": 5.0, "distance": d} for d in (1.0, 2.0)]}
+        self.enterContext(mock.patch.object(gateway, "step_span_refusal", lambda *_a: None))
+        current().stat.axis_mask = 7
+        r = self.act(msg, after=lambda n, a: n == "jog" and a[0] == JI)
+        self.assertEqual(r, {"ok": False, "error": "1 of 2 steps sent (X) — disarmed"})
 
     def test_a_jog_of_two_axes_starts_no_second_and_stops_the_first(self):
         r = self.act({"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]},
@@ -848,6 +1004,187 @@ class TestALoadRefusedBeforeItsOpen(_Right):
         self.assertTrue(self.rt.program.change_pending)
         self.tick(self.b, at=time.monotonic() + 6)
         self.assertEqual((self.rt.program.loaded, self.recorded()), (None, "unsettled"))
+
+    def poller(self, raw, idle=True):
+        """One status tick in a thread of its own, as the poller's."""
+        with ThreadPoolExecutor(1) as pool:
+            pool.submit(self.tick, raw, idle).result(5)
+
+    def test_a_refused_open_stays_refused_whatever_was_open_meanwhile(self):
+        """Codex R702 MT-I153: B opened for another reason — before the load
+        was asked for, during its admission, while it waits for the answer."""
+        for before in (False, True):
+            for during in (False, True):
+                with self.subTest(before=before, during=during):
+                    st = current().stat
+                    st.file = self.b if before else self.a
+
+                    def opened_otherwise():
+                        st.file = self.b
+                        self.tick(self.b, idle=False)
+
+                    def refused(*_a):
+                        if during:
+                            self.poller(self.b, idle=False)
+                        return linuxcnc.RCS_ERROR
+                    self.cmd.calls.clear()
+                    self.cmd.wait_complete = refused
+                    r = self.act({"cmd": "load_file", "path": self.b}, at=lambda n, _a: n == "program_open",
+                                 change=opened_otherwise, in_the_thread=True)
+                    self.assertEqual(r, {"ok": False, "error": "LinuxCNC did not open the program"})
+                    self.assertEqual(self.cmd.names(), ["program_open"])
+                    for raw in (self.b, self.a):
+                        self.tick(raw)
+                        self.assertEqual((self.rt.program.loaded, gateway._active_program_id(), self.recorded()),
+                                         (None, None, "unsettled"))
+                    self.cmd.wait_complete = lambda *_a: linuxcnc.RCS_DONE
+                    self.assertTrue(self.act({"cmd": "load_file", "path": self.a})["ok"])
+                    self.assertEqual(self.tick(self.a), self.a)
+
+    def unanswered(self, **kw):
+        self.cmd.calls.clear()
+        with mock.patch.object(gateway, "_cmd_rc_failed", lambda _rc: True):
+            r = self.act({"cmd": "load_file", "path": self.b}, **kw)
+        self.assertEqual((r["ok"], self.cmd.names()), (True, ["program_open"]))
+
+    def test_without_an_answer_the_file_must_have_changed_since_the_open(self):
+        st = current().stat
+        # B was open for another reason when the open went out: no proof
+        self.unanswered(at=lambda n, _a: n == "program_open", change=lambda: setattr(st, "file", self.b),
+                        in_the_thread=True)
+        self.tick(self.b)
+        self.assertEqual((self.rt.program.change_pending, self.recorded()), (True, "unsettled"))
+        # A was: B is this open's
+        st.file = self.a
+        self.unanswered()
+        self.assertEqual((self.tick(self.b), self.recorded()), (self.b, (self.b,)))
+        # it could not be read: no name proves anything, the open's own answer does
+        st.file = self.a
+        with mock.patch.object(gateway, "_open_file_at_the_write", lambda: gateway.FILE_UNREAD):
+            self.unanswered()
+            self.tick(self.b)
+            self.assertTrue(self.rt.program.change_pending)
+            self.assertTrue(self.act({"cmd": "load_file", "path": self.b})["ok"])
+        self.assertEqual(self.tick(self.b), self.b)
+
+    def test_the_file_before_the_open_unread_stops_no_load(self):
+        """…and proves nothing: without an answer the name is not enough."""
+        st, real, asked = current().stat, current().stat.poll, []
+
+        def poll():
+            # the admission's poll goes, the one after it — the begin's — fails
+            if asked:
+                raise linuxcnc.error("no status")
+            real()
+        self.addCleanup(setattr, st, "poll", real)
+        st.poll = poll
+        self.unanswered(at=lambda n, _a: n == "program_open", change=lambda: asked.append(1), in_the_thread=True)
+        st.poll = real
+        self.tick(self.b)
+        self.assertEqual((self.rt.program.change_pending, self.recorded()), (True, "unsettled"))
+
+    def test_what_came_of_the_open_is_said_once(self):
+        """In one step: an "unanswered" before the refusal is the gap a
+        status takes the load over in."""
+        for rc, answer in ((linuxcnc.RCS_ERROR, False), (linuxcnc.RCS_DONE, True), (2, None)):   # 2: RCS_EXEC
+            self.cmd.wait_complete = lambda *_a, rc=rc: rc
+            p = self.rt.program
+            with mock.patch.object(p, "open_answered", wraps=p.open_answered) as said:
+                self.act({"cmd": "load_file", "path": self.b})
+            self.assertEqual([c.args[:2] for c in said.call_args_list], [(gateway._calc_gen.snapshot()[0], answer)])
+
+    def test_an_interpreter_busy_since_the_admission_gets_no_load(self):
+        """The record's withdrawal waits for the disk: idle is asked again at
+        the write, for the open and for the unload's abort."""
+        st = current().stat
+        for msg in ({"cmd": "load_file", "path": self.b}, {"cmd": "unload_file"}):
+            def runs():
+                st.interp_state = linuxcnc.INTERP_READING
+                return True
+            with mock.patch.object(self.rt, "withdraw_load_proof", runs):
+                r = self.act(msg)
+            self.assertEqual((r, self.cmd.names()), ({"ok": False, "error": gateway.MACHINE_BUSY}, []))
+            st.interp_state = linuxcnc.INTERP_IDLE
+            self.tick(self.a)
+            self.still_a()
+
+    def held_publication(self):
+        """A refused load, then the poller in the middle of writing A's proof
+        again: (entered, release, its future)."""
+        self.act({"cmd": "load_file", "path": self.b}, at=lambda n, _a: n == "program_open", in_the_thread=True)
+        self.assertEqual(self.recorded(), "unsettled")
+        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        entered, release = threading.Event(), threading.Event()
+        real = os.replace
+
+        def replace(src, dst, **kw):
+            if dst == self.record and json.loads(Path(src).read_text()).get("loaded") == self.a:
+                entered.set()
+                release.wait(10)
+            return real(src, dst, **kw)
+        self.enterContext(mock.patch.object(os, "replace", replace))
+        pool = self.enterContext(ThreadPoolExecutor(1))
+        self.addCleanup(release.set)
+        job = pool.submit(self.tick, self.a)
+        self.assertTrue(entered.wait(5))
+        return release, job
+
+    def test_an_older_publication_never_lands_on_a_withdrawal(self):
+        """Codex R702 MT-I154: no open goes out before the older write is
+        done; from the open on the disk names no program."""
+        release, job = self.held_publication()
+        real, at_open = self.cmd.program_open, []
+
+        def program_open(path):
+            at_open.append((release.is_set(), self.recorded()))
+            return real(path)
+        self.cmd.program_open = program_open
+
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(self.writer))
+            load = asyncio.ensure_future(gateway.handle_command({"cmd": "load_file", "path": self.b}, True, self.ck))
+            turns = 0
+            while turns < 20:           # the loop runs on while the load waits for the disk
+                await asyncio.sleep(0.005)
+                turns += 1
+            self.assertEqual((load.done(), self.cmd.names()), (False, []))
+            release.set()
+            return await load
+        gateway._cmd_lock = None
+        r = asyncio.run(go())
+        job.result(5)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(at_open, [(True, "unsettled")])
+        self.assertEqual(self.recorded(), "unsettled")
+        self.assertEqual((self.tick(self.b), self.recorded()), (self.b, (self.b,)))
+
+    def test_a_disk_that_does_not_answer_refuses_the_load_and_holds_up_no_abort(self):
+        release, job = self.held_publication()
+
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(self.writer))
+            with mock.patch.object(gateway, "LOAD_RECORD_WAIT_S", 0.05):
+                for msg, word in (({"cmd": "load_file", "path": self.b}, "loaded"), ({"cmd": "unload_file"}, "unloaded")):
+                    r = await gateway.handle_command(msg, True, self.ck)
+                    self.assertEqual((r, self.cmd.names()),
+                                     ({"ok": False, "error": f"Load record not writable — nothing {word}"}, []))
+                    self.assertFalse(self.rt.program_changing)
+            load = asyncio.ensure_future(gateway.handle_command({"cmd": "load_file", "path": self.b}, True, self.ck))
+            while not self.rt.program_changing:
+                await asyncio.sleep(0.005)
+            load.cancel()
+            done, _ = await asyncio.wait({load}, timeout=1)
+            self.assertTrue(done, "an abort waited for the disk")
+            self.assertTrue(load.cancelled())
+            self.assertFalse(release.is_set() or job.done())
+            release.set()           # (asyncio.run waits for the threads)
+        gateway._cmd_lock = None
+        asyncio.run(go())
+        job.result(5)
+        self.assertEqual((self.cmd.names(), self.rt.program_changing), ([], False))
+        # the late withdrawals did no harm: the program is still proven
+        self.tick(self.a)
+        self.still_a()
 
     def test_an_unload_refused_before_its_first_write_unloads_nothing(self):
         r = self.act({"cmd": "unload_file"}, at=lambda n, _a: n == "abort", in_the_thread=True)

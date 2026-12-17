@@ -560,8 +560,9 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         r = self.at_the_write({"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 9.0}, {"axis": 1, "vel": 9.0}]},
                               self.lose_homing, at=2, snapshot=gateway._shared_status)
         self.assertEqual(r, {"ok": False, "error": self.LOST})
-        self.assertEqual([a[2] for a in self.jogs()], [0], "only the first axis was written")
-        self.assertEqual(set(gateway._active_jogs), {0}, "and it is booked for its stop")
+        self.assertEqual([(a[0], a[2]) for a in self.jogs()], [(linuxcnc.JOG_CONTINUOUS, 0), (linuxcnc.JOG_STOP, 0)],
+                         "only the first axis was written, and no lease ends it: stopped (R702 MT-I157)")
+        self.assertEqual(gateway._active_jogs, {})
 
     def test_no_new_jog_while_homing_runs(self):
         self.controller(homed=False, homing=True)

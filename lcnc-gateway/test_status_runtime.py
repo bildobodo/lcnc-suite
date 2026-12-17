@@ -192,6 +192,7 @@ class TestPollStatus(unittest.TestCase):
         with mock.patch.object(stat, "poll", the_load_begins):
             self.assertIsNone(rt.poll_status().active_file)
         self.assertTrue(rt.program.change_pending)
+        rt.program.open_answered(7, None, status_runtime.time.monotonic())
         self.assertEqual(rt.poll_status().active_file, "/b.ngc", "the next one is asked for after it")
         self.assertEqual((rt.program.loaded_gen, rt.program.change_pending), (7, False))
 
@@ -662,12 +663,22 @@ class TestLoadRecord(unittest.TestCase):
                            load_record_path=path)
         return rt
 
+    def begin(self, rt):
+        """What a load or unload does before it sends anything."""
+        rt.begin_program_change()
+        return rt.withdraw_load_proof()
+
+    def opened(self, rt, path, now, answer=True):
+        """A load's open and what came of it (True: done, None: no answer)."""
+        rt.program.request_load(path, now)
+        rt.program.open_answered(None, answer, now)
+
     def test_the_record_survives_a_restart_of_the_same_instance_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "loaded_program.json")
             first = self.runtime(path, (10, 20))
             first.program_tick(None, True, 0.0)
-            first.program.request_load(self.MAIN, 0.0)
+            self.opened(first, self.MAIN, 0.0)
             self.assertEqual(first.program_tick(self.MAIN, True, 0.1), self.MAIN)
             # restarted during an MDI call into a sub: the record proves MAIN
             again = self.runtime(path, (10, 20))
@@ -687,7 +698,7 @@ class TestLoadRecord(unittest.TestCase):
     def settled(self, path, instance, loaded):
         rt = self.runtime(path, instance)
         rt.program_tick(None, True, 0.0)
-        rt.program.request_load(loaded, 0.0)
+        self.opened(rt, loaded, 0.0)
         rt.program_tick(loaded, True, 0.1)
         return rt
 
@@ -698,8 +709,8 @@ class TestLoadRecord(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "loaded_program.json")
             rt = self.settled(path, (10, 20), self.MAIN)
-            self.assertTrue(rt.begin_program_change())
-            rt.program.request_load(B, 1.0)
+            self.assertTrue(self.begin(rt))
+            self.opened(rt, B, 1.0)
             rt.end_program_change()
             again = self.runtime(path, (10, 20))
             self.assertIsNone(again.program_tick(B, True, 0.0))
@@ -710,11 +721,11 @@ class TestLoadRecord(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "loaded_program.json")
             rt = self.settled(path, (10, 20), self.MAIN)
-            self.assertTrue(rt.begin_program_change())
+            self.assertTrue(self.begin(rt))
             rt.program_tick(self.MAIN, True, 0.5)          # a tick before the command went out
             again = self.runtime(path, (10, 20))
             self.assertIsNone(again.program_tick(B, True, 0.0))
-            rt.program.request_load(B, 1.0)
+            self.opened(rt, B, 1.0)
             rt.end_program_change()
             rt.program_tick(self.MAIN, True, 1.1)          # still pending: nothing written
             self.assertIsNone(self.runtime(path, (10, 20)).program_tick(B, True, 0.0))
@@ -729,8 +740,8 @@ class TestLoadRecord(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "loaded_program.json")
             rt = self.settled(path, (10, 20), self.MAIN)
-            self.assertTrue(rt.begin_program_change())
-            rt.program.request_load(B, 1.0)
+            self.assertTrue(self.begin(rt))
+            self.opened(rt, B, 1.0)
             rt.end_program_change()
 
             def boom(*_a, **_k):
@@ -745,7 +756,7 @@ class TestLoadRecord(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "loaded_program.json")
             rt = self.settled(path, (10, 20), self.MAIN)
-            self.assertTrue(rt.begin_program_change())    # then abort + reset_interpreter …
+            self.assertTrue(self.begin(rt))    # then abort + reset_interpreter …
             again = self.runtime(path, (10, 20))           # … and the gateway stopped
             self.assertIsNone(again.program_tick(self.MAIN, True, 0.0))
             self.assertEqual(again.program.unconfirmed, self.MAIN)
@@ -765,8 +776,8 @@ class TestLoadRecord(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "loaded_program.json")
             rt = self.settled(path, (10, 20), self.MAIN)
-            self.assertTrue(rt.begin_program_change())
-            rt.program.request_load(B, 10.0)
+            self.assertTrue(self.begin(rt))
+            self.opened(rt, B, 10.0)
             rt.end_program_change()
             self.assertIsNone(rt.program_tick(B, True, 10.0 + W + 0.1))
             self.assertEqual(rt.program.unconfirmed, B)
@@ -778,7 +789,7 @@ class TestLoadRecord(unittest.TestCase):
             self.assertEqual(rt.program.unconfirmed, self.MAIN)
             self.assertIsNone(self.runtime(path, (10, 20)).program_tick(self.MAIN, True, 0.0))
             # resolved by a load …
-            rt.program.request_load(self.MAIN, 21.0)
+            self.opened(rt, self.MAIN, 21.0)
             self.assertEqual(rt.program_tick(self.MAIN, True, 21.1), self.MAIN)
             self.assertIsNone(rt.program.unconfirmed)
             self.assertEqual(self.runtime(path, (10, 20)).program_tick(self.SUB, False, 0.0), self.MAIN)
@@ -790,7 +801,7 @@ class TestLoadRecord(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "loaded_program.json")
             rt = self.settled(path, (10, 20), self.MAIN)
-            self.assertTrue(rt.begin_program_change())
+            self.assertTrue(self.begin(rt))
             rt.program.abandon_change()
             rt.end_program_change()
             self.assertIsNone(rt.program_tick(self.MAIN, True, 0.5), "MAIN is no longer proven")
@@ -814,12 +825,84 @@ class TestLoadRecord(unittest.TestCase):
             def boom(*_a, **_k):
                 raise OSError("read-only")
             with unittest.mock.patch.object(gateway_util, "atomic_write_bytes", boom):
-                self.assertTrue(rt.begin_program_change(), "the old record is removed instead")
+                self.assertTrue(self.begin(rt), "the old record is removed instead")
             self.assertFalse(os.path.exists(path))
             rt.end_program_change()
             os.makedirs(path)                              # neither writable nor removable
             with unittest.mock.patch.object(gateway_util, "atomic_write_bytes", boom):
-                self.assertFalse(rt.begin_program_change())
+                self.assertFalse(self.begin(rt))
+
+    def test_a_publication_and_a_withdrawal_never_overlap(self):
+        """Codex R702 MT-I154: whichever came second stands. The poller asks
+        and goes on — it never waits for the disk a load waits for."""
+        import gateway_util
+        import threading
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "loaded_program.json")
+            rt = self.settled(path, (10, 20), self.MAIN)
+            entered, release = threading.Event(), threading.Event()
+            real = gateway_util.atomic_write_bytes
+
+            def held(*a, **k):
+                entered.set()
+                release.wait(5)
+                return real(*a, **k)
+            # an older publication first: the withdrawal waits for it
+            rt._recorded = object()
+            with unittest.mock.patch.object(gateway_util, "atomic_write_bytes", held):
+                older = threading.Thread(target=lambda: rt.program_tick(self.MAIN, True, 0.5))
+                older.start()
+                self.assertTrue(entered.wait(5))
+                rt.begin_program_change()
+                withdrawal = threading.Thread(target=rt.withdraw_load_proof)
+                withdrawal.start()
+                withdrawal.join(0.1)
+                self.assertTrue(withdrawal.is_alive())
+                release.set()
+                older.join(5)
+                withdrawal.join(5)
+            self.assertEqual(gateway_util.read_load_record(path, (10, 20)), "unsettled")
+            rt.end_program_change()                       # refused before its open: MAIN is proven again
+            rt.program_tick(self.MAIN, True, 0.6)
+            self.assertEqual(gateway_util.read_load_record(path, (10, 20)), (self.MAIN,))
+            # the withdrawal first: the poller skips the tick
+            entered.clear()
+            release.clear()
+            with unittest.mock.patch.object(gateway_util, "atomic_write_bytes", held):
+                withdrawal = threading.Thread(target=rt.withdraw_load_proof)
+                withdrawal.start()
+                self.assertTrue(entered.wait(5))
+                tick = threading.Thread(target=lambda: rt.program_tick(self.MAIN, True, 0.7))
+                tick.start()
+                tick.join(2)
+                self.assertFalse(tick.is_alive(), "the poller waits for a load's disk")
+                release.set()
+                withdrawal.join(5)
+            # … which came too late for its caller: the next tick records again
+            self.assertEqual(gateway_util.read_load_record(path, (10, 20)), "unsettled")
+            rt.program_tick(self.MAIN, True, 0.8)
+            self.assertEqual(gateway_util.read_load_record(path, (10, 20)), (self.MAIN,))
+
+    def test_the_change_is_asked_before_the_program_it_protects(self):
+        """A whole load fits between the two reads the other way round: the
+        old program, read first, and the flag already down again."""
+        import gateway_util
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "loaded_program.json")
+            rt = self.settled(path, (10, 20), self.MAIN)
+            self.assertTrue(self.begin(rt))
+            old = rt.program.view
+
+            class Ends:
+                """Reading the program lets the load end."""
+                @property
+                def view(self):
+                    rt.end_program_change()
+                    return old
+            rt.program, kept = Ends(), rt.program
+            rt._record_loaded_program()
+            rt.program = kept
+            self.assertEqual(gateway_util.read_load_record(path, (10, 20)), "unsettled")
 
     def test_the_status_names_an_unconfirmed_file(self):
         import dataclasses

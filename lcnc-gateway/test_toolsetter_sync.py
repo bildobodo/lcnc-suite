@@ -10,7 +10,7 @@ import unittest.mock
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
-from link_fixture import connect_fake, current, use  # noqa: E402
+from link_fixture import connect_fake, current, load_program, use  # noqa: E402
 from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, MODE_AUTO  # noqa: E402
 
 SECTION = {"touchX": 10, "touchY": 10, "touchZ": -179, "fastFeed": 2000, "slowFeed": 20, "traverseFeed": 500,
@@ -143,8 +143,7 @@ class TestProgramStartSync(unittest.TestCase):
         self.addCleanup(lambda: setattr(gateway._status_runtime, "program", loaded))
         gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
-        program.request_load(self.prog, _time.monotonic())
-        program.update(self.prog, True, _time.monotonic())
+        load_program(program, self.prog)
         self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
         first = len(self.toolsetter_mdis())
         self.assertTrue(first)

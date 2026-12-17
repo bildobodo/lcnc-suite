@@ -21,7 +21,7 @@ import unittest
 
 from test_g30 import _G30Case, _run
 import gateway  # noqa: E402  (test_g30 installed the fake binding first)
-from link_fixture import FakeConnection, current, swap_connection  # noqa: E402
+from link_fixture import FakeConnection, current, load_program, swap_connection  # noqa: E402
 from gateway_util import (TOOLSETTER_BASIS_KEYS, RemapEnv, toolsetter_basis_view,  # noqa: E402
                           toolsetter_ctx, toolsetter_inputs_equal)
 from unittest import mock  # noqa: E402
@@ -325,10 +325,10 @@ class TestEdges(_BasisCase):
 
     def test_a_program_start_makes_the_keys_its_text_writes_assumed(self):
         _run(gateway._apply_probe_vars({str(k): 5.0 for k in TOOLSETTER_BASIS_KEYS}, True))
-        loaded = gateway._status_runtime.program
-        saved = loaded.loaded
-        self.addCleanup(lambda: setattr(loaded, "loaded", saved))
-        loaded.loaded = "/p.ngc"
+        rt = gateway._status_runtime
+        self.addCleanup(setattr, rt, "program", rt.program)
+        rt.program = gateway._status_runtime_mod.LoadedProgram()
+        load_program(rt.program, "/p.ngc")
         gateway._bulk.published_toolsetter = {"routine": True, "writes": [3009]}
         gateway._ts_mark_assumed(gateway._ts_program_writes())
         self.assertEqual(self.origin(3009), "assumed")

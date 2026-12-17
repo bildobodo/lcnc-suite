@@ -29,6 +29,7 @@ propagate as None all the way to the frontend.
 """
 import math
 import os
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -831,6 +832,11 @@ class StatusRuntime:
         self._load_record_path = load_record_path
         self._record_read = False
         self._recorded: Any = object()   # sentinel: nothing written yet
+        # the record file and `_recorded`: asked and written in one step — a
+        # publication begun before a load cannot land on its withdrawal
+        # (Codex R702 MT-I154). Held over disk work, so taken by the poller's
+        # thread and the withdrawal's, never on the event loop.
+        self._record_lock = threading.Lock()
         self._changing = False            # a load/unload between withdraw and request (R17 XZ-08)
         self._record_failing = False      # one trace per failure streak, not per tick
         # Warn-once flags (re-armed on reconnect so a STAT field that
@@ -947,45 +953,68 @@ class StatusRuntime:
                     self.program.restore(record[0])
         for tag, fields in self.program.update(raw_file, interp_idle, now):
             _trace.emit(tag, level="info", **fields)
-        # A settled record only for a settled state: never while a change is
-        # under way (withdrawn, sent, not yet observed) — that would prove
-        # the old program again (Codex R17 XZ-08).
-        if (self.program.seen and self._load_record_path and not self._changing
-                and not self.program.change_pending and self.program.loaded != self._recorded):
-            instance = self._get_instance()
-            if instance is not None:
-                try:
-                    write_load_record(self._load_record_path, instance, self.program.loaded)
-                    self._recorded = self.program.loaded
-                    self._record_failing = False
-                except OSError as e:
-                    # Retried every tick until it works — the record keeps
-                    # saying "under way" meanwhile; traced once per streak.
-                    if not self._record_failing:
-                        _trace.emit("status.load_record_failed", level="warn",
-                                    exc=type(e).__name__, msg=str(e))
-                    self._record_failing = True
+        self._record_loaded_program()
         return self.program.loaded
 
-    def begin_program_change(self) -> bool:
-        """A load or unload is about to reach the interpreter: withdraw the
-        record's proof of the old program first, and write no settled record
-        until end_program_change() — the load's own window then holds it
-        until the change is observed (Codex R17 XZ-08). False when the old
-        proof could not be withdrawn: the caller changes nothing."""
+    def _record_loaded_program(self) -> None:
+        """A settled record only for a settled state: never while a change is
+        under way (withdrawn, sent, not yet observed) — that would prove the
+        old program again (Codex R17 XZ-08)."""
+        if not self._load_record_path or not self._record_lock.acquire(blocking=False):
+            return      # a load or unload withdraws it just now: the next tick asks again
+        try:
+            # `_changing` FIRST: the other way round a whole load fits between
+            # the two reads, and the old program is written over its withdrawal
+            if self._changing:
+                return
+            prog = self.program.view
+            if not prog.seen or prog.change_pending or prog.loaded == self._recorded:
+                return
+            instance = self._get_instance()
+            if instance is None:
+                return
+            try:
+                write_load_record(self._load_record_path, instance, prog.loaded)
+                self._recorded = prog.loaded
+                self._record_failing = False
+            except OSError as e:
+                # Retried every tick until it works — the record keeps
+                # saying "under way" meanwhile; traced once per streak.
+                if not self._record_failing:
+                    _trace.emit("status.load_record_failed", level="warn",
+                                exc=type(e).__name__, msg=str(e))
+                self._record_failing = True
+        finally:
+            self._record_lock.release()
+
+    def begin_program_change(self) -> None:
+        """A load or unload is about to reach the interpreter: from here to
+        end_program_change() no settled record and no program write — after
+        it the load's own window holds the record until the change is
+        observed (Codex R17 XZ-08). Its next step: withdraw_load_proof()."""
         self._changing = True
+
+    def withdraw_load_proof(self) -> bool:
+        """The record stops proving the old program, before the interpreter
+        changes. In a THREAD: it writes a file and waits for a publication
+        under way. False when the old proof could not be withdrawn: the
+        caller changes nothing. Come late — its caller gave up — it does no
+        harm: the next settled tick writes the record again."""
         instance = self._get_instance() if self._load_record_path else None
         if instance is None:
             return True     # no record a restart could adopt
-        if withdraw_load_record(self._load_record_path, instance):
-            self._recorded = object()   # the next settled state is written
-            return True
-        self._changing = False
-        _trace.emit("status.load_record_failed", level="error", during="withdraw",
-                    path=self._load_record_path)
-        return False
+        with self._record_lock:
+            withdrawn = withdraw_load_record(self._load_record_path, instance)
+            if withdrawn:
+                self._recorded = object()   # the next settled state is written
+        if not withdrawn:
+            _trace.emit("status.load_record_failed", level="error", during="withdraw",
+                        path=self._load_record_path)
+        return withdrawn
 
     def end_program_change(self) -> None:
+        """The change's handler is through — after it said what came of it
+        (LoadedProgram.open_answered, request_unload, abandon_change)."""
         self._changing = False
 
     @property
@@ -1468,9 +1497,10 @@ class StatusRuntime:
         # from a load context or the gateway's own load record; every
         # ignored flip traced once.
         _interp = safe_get("interp_state", None)
-        active_file = self.program_tick(
+        self.program_tick(
             safe_get("file", None), _interp is None or _interp == linuxcnc.INTERP_IDLE,
             _stat_t0)   # when this status was asked for (R701 MT-I150)
+        prog = self.program.view    # file and identity of ONE load (R702 MT-I155)
 
         payload = StatusPayload(
             ts=time.time(),
@@ -1530,9 +1560,9 @@ class StatusRuntime:
             twp_pose_b=reader_get("twp_pose_b"),
             twp_pose_c=reader_get("twp_pose_c"),
             spindle_direction=spindle_direction,
-            active_file=active_file,
-            program_unconfirmed=self.program.unconfirmed,
-            program_id=self.program.program_id(self._epoch),
+            active_file=prog.loaded,
+            program_unconfirmed=prog.unconfirmed,
+            program_id=prog.program_id(self._epoch),
             motion_line=safe_get("motion_line", None),
             rotary_abc=rotary_abc,
             program_elapsed_ms=program_elapsed_ms,

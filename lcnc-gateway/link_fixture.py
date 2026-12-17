@@ -40,6 +40,7 @@ import contextlib
 import copy
 import sys
 import threading
+import time
 import unittest
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -337,3 +338,16 @@ def without_connection() -> Iterator[None]:
         yield
     finally:
         restore(saved)
+
+
+def load_program(program: Any, path: str, *, now: Optional[float] = None, before: Any = None,
+                 gen: Optional[int] = None) -> None:
+    """`path` loaded, by a load's own steps (gateway_util.LoadedProgram): its
+    open begins, LinuxCNC says done, the next status shows the file. A record
+    nobody looked at yet sees an empty interpreter first."""
+    t = time.monotonic() if now is None else now
+    if not program.seen:
+        program.update(None, True, t)
+    program.request_load(path, t, before=before, gen=gen)
+    program.open_answered(gen, True, t)
+    program.update(path, True, t)

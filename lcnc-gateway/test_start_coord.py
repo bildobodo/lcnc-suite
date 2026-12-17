@@ -20,6 +20,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import coord_basis as cb  # noqa: E402
 from coord_fixture import with_poller  # noqa: E402
+from link_fixture import load_program  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 from test_coord_gateway import _Base, _publish, _run  # noqa: E402
 
@@ -61,8 +62,7 @@ class _StartCoord(_Base):
         gateway._rfl_task = None
         gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, time.monotonic())
-        program.request_load("/x.ngc", time.monotonic())
-        program.update("/x.ngc", True, time.monotonic())
+        load_program(program, "/x.ngc")
         self.pid = gateway._active_program_id()
         b.last_file, b.published_program, b.preview_version, b.published_source = "/x.ngc", self.pid, 10, SRC
         b.published_toolsetter = None

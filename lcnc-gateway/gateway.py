@@ -91,6 +91,7 @@ from gateway_util import (
     read_axis_limits,
     read_var_snapshot,
     wrap_rotary,
+    FILE_UNREAD,
     LOAD_RECORD_NAME,
     canonical_path,
     program_source,
@@ -5241,19 +5242,35 @@ def _file_effect_if_another_parse(names: Tuple[Optional[str], Optional[str]]) ->
         yield
 
 
-def _program_began(why: str, load: Optional[Tuple[str, Optional[str]]] = None) -> None:
-    """A load's or an unload's begin (P2b-3), in its write thread right
-    before the write: a new program generation, and the action counts as one
-    that wrote (its end opens a drift decision and the debounce).
+def _open_file_at_the_write() -> Any:
+    """STAT.file on a poll of the writing thread's own channel, right before
+    its open — FILE_UNREAD when that poll fails (never an earlier value, and
+    never a reason to stop: the open is booked already)."""
+    try:
+        stat = link().stat
+        stat.poll()
+        return getattr(stat, "file", None)
+    except Exception as e:  # noqa: BLE001 - only the open's own answer settles the load then
+        _trace.emit_exc("program.open_file_unread", e)
+        return FILE_UNREAD
 
-    `load` — (path, the open file before it): only from HERE is an open file
-    of that name this load's (Codex R701 MT-I150). Asked before the open's
-    last admission, a refused load left its window standing, and a file the
-    interpreter had open for its own reasons was taken over as loaded."""
+
+def _program_began(why: str, load: Optional[str] = None) -> int:
+    """A load's or an unload's begin (P2b-3), in its write thread right
+    before the write: a new program generation (returned), and the action
+    counts as one that wrote (its end opens a drift decision and the debounce).
+
+    `load` — the path: only from HERE is an open file of that name this
+    load's (Codex R701 MT-I150). Asked before the open's last admission, a
+    refused load left its window standing, and a file the interpreter had open
+    for its own reasons was taken over as loaded. And the file open before it
+    is read HERE (R702 MT-I153): read before the write waited and was
+    admitted, it missed what the interpreter opened meanwhile."""
     gen = _calc_gen.new_program(why)
     if load is not None:
         # the load context with its own identity, before the open (P2b-F1-1)
-        _status_runtime.program.request_load(load[0], time.monotonic(), before=load[1], gen=gen[0])
+        before = _open_file_at_the_write()
+        _status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0])
     if why == "load":
         # a new program: a discard of the old one's parse asks for nothing
         # more — its file edge is a real load (Codex R446 MT-I28)
@@ -5264,6 +5281,25 @@ def _program_began(why: str, load: Optional[Tuple[str, Optional[str]]] = None) -
     # edge restarted the cancelled load parse as job 2)
     _bulk.unloading = why == "unload"
     _actions.wrote_file(_current_action.get(), why)
+    return gen[0]
+
+
+#: how long a load or unload waits for the load record on the disk
+LOAD_RECORD_WAIT_S = 2.0
+
+
+async def _load_proof_withdrawn() -> bool:
+    """The load record stops proving the old program (Codex R17 XZ-08) — in a
+    thread: it writes a file and waits for a publication under way (R702
+    MT-I154). False: not withdrawn, or the disk did not answer in time — the
+    caller sends nothing. An abort meanwhile ends the wait at once, no stop
+    waits for a disk; what the thread still does then does no harm
+    (withdraw_load_proof)."""
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(_status_runtime.withdraw_load_proof), LOAD_RECORD_WAIT_S)
+    except asyncio.TimeoutError:
+        _trace.emit("status.load_record_failed", level="error", during="withdraw", msg="no answer from the disk")
+        return False
 
 
 @contextlib.contextmanager
@@ -5507,15 +5543,14 @@ def _preview_wait_status() -> Optional[Dict[str, Any]]:
 def _active_program_id() -> Optional[str]:
     """The loaded program's identity now (P2b-F1-1) — None while none is
     proven."""
-    return _status_runtime.program.program_id(_TRIP_EPOCH)
+    return _status_runtime.program.view.program_id(_TRIP_EPOCH)
 
 
 def _own_load_unparsed() -> bool:
     """The active program is a load THIS process wrote whose program
     generation has not spawned a parse yet (P2b-F1-1)."""
-    prog = _status_runtime.program
-    return (prog.loaded_own and prog.loaded_gen is not None and _active_program_id() is not None
-            and _bulk.spawned_program_gen != prog.loaded_gen)
+    prog = _status_runtime.program.view
+    return prog.own and prog.program_id(_TRIP_EPOCH) is not None and _bulk.spawned_program_gen != prog.gen
 
 
 def _parse_begin_refusal() -> Optional[str]:
@@ -5715,12 +5750,10 @@ def _unverified_run_basis(why: str, start_line: Optional[int]) -> Dict[str, Any]
     to nothing by it."""
     global _run_basis, _run_seq
     _run_seq += 1
-    try:
-        file = _status_runtime.program.loaded
-    except Exception:  # noqa: BLE001 - the name only labels the record
-        file = None
+    prog = _status_runtime.program.view
+    file = prog.loaded
     rb = {"run_id": _run_seq, "state": "sending", "file": file, "source": None, "version": None,
-          "program_id": _active_program_id(),
+          "program_id": prog.program_id(_TRIP_EPOCH),
           "ctx": None, "ctx_digest": None, "tool_basis_rev": _bulk.tool_basis_rev,
           "start": None, "start_line": start_line, "verified": False, "why": why,
           "verified_against": None, "accepted": None, "_against": None}
@@ -5774,8 +5807,9 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
     # plan E5, Codex R122 answer 2): the start a run check binds the
     # program's start-dependent beginning to.
     start_joints, joints_why = _start_joints_now(_stat_now())
+    prog = _status_runtime.program.view     # the file and ITS identity, through the await below
     try:
-        file = _status_runtime.program.loaded
+        file = prog.loaded
         source = await asyncio.to_thread(program_source, file) if file else None
         ctx = _bulk.start_ctx(file) if file else None
         ok, why = _bulk.run_start_check(file, _stat_now(), source, open_drift=_ts_open_drift())
@@ -5796,7 +5830,7 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
     rb = {"run_id": _run_seq, "state": "sending", "file": file, "source": source,
           # the program identity at the start's capture (P2b-F1-1); the
           # version only of this program's own publication
-          "program_id": _active_program_id(),
+          "program_id": prog.program_id(_TRIP_EPOCH),
           "version": _bulk.preview_version if _bulk.last_file == file and _bulk.published_is_active() else None,
           "ctx": ctx, "ctx_digest": _bulk_mod.ctx_digest(ctx), "tool_basis_rev": _bulk.tool_basis_rev,
           "start": start, "start_line": start_line, "verified": bool(ok and ctx is not None),
@@ -6097,13 +6131,15 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
     poll and the handler's own text hash, the two predictions (§3.5).
     Returns the ask reply, or None — go on (the proof, if any, is on
     `sctx`)."""
-    if sctx.program_id is not None and sctx.program_id != _active_program_id():
+    prog = _status_runtime.program.view
+    active = prog.program_id(_TRIP_EPOCH)
+    if sctx.program_id is not None and sctx.program_id != active:
         return {"ok": False, "error": "Program changed — start again"}
     consent = sctx.consent
     oa = _asks.take(sctx.conn, sctx.attempt, consent is not None) if sctx.conn else None
     if consent is not None:
         proof = _sa.redeem(oa, conn=sctx.conn or "", attempt=sctx.attempt, program_id=sctx.program_id,
-                           active_program_id=_active_program_id(), action=sctx.action,
+                           active_program_id=active, action=sctx.action,
                            start_line=sctx.start_line, digest=sctx.digest, consent=consent, run_seq=_run_seq)
         if proof is not None:
             _asks.consume(proof.conn, proof.ask_id)
@@ -6112,7 +6148,7 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
                         action=proof.action, start_line=proof.start_line)
         else:
             _trace.emit("start.consent_unredeemed", ask_id=consent.get("ask_id"), kind=consent.get("kind"))
-    file = _status_runtime.program.loaded
+    file = prog.loaded
     # a FRESH poll or no verdict on the status (Codex R517 MT-I54): a failed
     # poll leaves the last good values in the status object — compared as
     # fresh they verified a state that is no read of now, and the first
@@ -7653,14 +7689,17 @@ def _wcs_outcome_text(what: str, rc: Optional[int]) -> str:
 #: adopted, or before the answer (R520 MT-I57 Rest A): the G10 may have taken
 #: effect — only its read-back is not confirmed
 WCS_TXT_LINK_CHANGED = "Work offset written — connection changed, not read back"
+CAPTURE_TXT_LINK_CHANGED = "Plane captured — connection changed, offset not read back"
 
 
 def _wcs_link_lost(owner: Link) -> Optional[Dict[str, Any]]:
     """The answer of a named-row write whose Link is no longer the published
     one (R520): no success, the table as the gateway holds it; None while
     `owner` is still current."""
-    if _link_is_current(owner):
-        return None
+    return None if _link_is_current(owner) else _wcs_lost_answer(owner)
+
+
+def _wcs_lost_answer(owner: Link) -> Dict[str, Any]:
     _trace.emit("wcs.link_changed", level="warn", seq=owner.seq)
     return {"ok": False, "error": WCS_TXT_LINK_CHANGED, "table": [row.copy() for row in _wcs_cache]}
 
@@ -8832,6 +8871,7 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         return JOG_MODE_CHANGED
     letters = _axes_from_mask(int(safe_get("axis_mask", 0) or 0))
     steps_sent: List[int] = []
+    unleased: Dict[int, Tuple[Any, ...]] = {}      # the continuous jogs begun here that no lease ends
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
         if targets is None:
@@ -8847,24 +8887,67 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
                     started.add(arg)
                 if dist is not None:
                     steps_sent.append(axis)
+                elif lease_key is None:
+                    unleased[axis] = _active_jogs[axis]
             if dist is None:
                 rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel), wait=None, admit=jog_admit, written=book)
             else:
                 rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, jf, arg, vel, dist), wait=None, admit=jog_admit, written=book)
             _trace_jog(cmd, axis, jf, arg, vel=vel, dist=dist, rc=rc,
                        lease=lease_key[1] if lease_key is not None and dist is None else None)
-    except _NOT_WRITTEN as refused:
-        why = str(refused)
+    except Exception as cut:
+        # what a continuous start had begun stops at once: under a lease with
+        # the lease (_end_refused_start, for every refusal), without one here
+        failed = await _stop_cut_start(cmd, unleased, cut) if unleased else []
+        if failed:
+            return {"ok": False, "error": JOG_LEASE_STOP_FAILED, "stop_failed": failed}
+        if not isinstance(cut, _NOT_WRITTEN):
+            raise
+        why = str(cut)
         if steps_sent:
             # a step is out and no lease ends it: asked again without knowing,
-            # that axis goes twice as far (Fable on R701 MT-I149). What a
-            # continuous start had begun stops at once (_end_refused_start)
+            # that axis goes twice as far (Fable on R701 MT-I149). By the
+            # PLACE in the command: an axis can stand in it twice (R702 MT-I157)
             def named(axes: Iterable[int]) -> str:
                 return ", ".join(letters[a] if 0 <= a < len(letters) else f"axis {a}" for a in axes)
-            rest = [axis for axis, *_ in entries if axis not in steps_sent]
-            return {"ok": False, "error": f"{named(steps_sent)} step sent, {named(rest)} not — {_cut_short(refused)}"}
+            rest = [axis for axis, *_ in entries[len(steps_sent):]]
+            what = (f"{len(steps_sent)} of {len(entries)} steps sent ({named(steps_sent)})"
+                    if set(rest) & set(steps_sent) else f"{named(steps_sent)} step sent, {named(rest)} not")
+            return {"ok": False, "error": f"{what} — {_cut_short(cut)}"}
         return _lease_refused(why) if why in (JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK) else {"ok": False, "error": why}
     return {"ok": True}
+
+
+async def _stop_cut_start(cmd: str, begun: Dict[int, Tuple[Any, ...]], cut: Exception) -> List[int]:
+    """A continuous start of several axes WITHOUT a lease (a script's
+    jog-until-stop) was cut after `begun` — axis → its booking. Refused as a
+    whole, nothing would tell that the first axis runs (Codex R702 MT-I157):
+    each stops now, as under a lease (_stop_owned_axes) — on the Link it was
+    written through and only while that booking is still this command's.
+    Caller holds `_cmd_lock`. Returns the axes whose stop did not go out; they
+    stay booked, an operator's stop still reaches them."""
+    stopped: List[int] = []
+    failed: List[int] = []
+    for ax, row in begun.items():
+        if _active_jogs.get(ax) is not row:
+            continue
+        lk = _jog_row_link(row)
+        try:
+            in_auto = _link_is_current(lk) and _auto_running(lk)
+        except Exception as e:  # noqa: BLE001 - not read: the stop is tried
+            _trace.emit_exc("jog.refused_start_poll_failed", e, cmd=cmd, axis=ax)
+            in_auto = False
+        if in_auto:
+            continue            # no jog can run there, and task refuses a stop
+        try:
+            await _send_jog_stop(ax, conn=lk)
+            stopped.append(ax)
+        except Exception as e:  # noqa: BLE001 - one failed stop must not skip the rest
+            _trace.emit_exc("jog.refused_start_stop_failed", e, cmd=cmd, axis=ax)
+            failed.append(ax)
+    _trace.emit("jog.refused_start_ended", level="error" if failed else "info", cmd=cmd, lease=None,
+                reason=repr(cut), stopped=stopped, failed=failed)
+    return failed
 
 
 def reject_if_auto_running() -> Optional[Dict[str, Any]]:
@@ -10703,7 +10786,7 @@ async def _rfl_program_changed(identity) -> Optional[str]:
     and the re-parse moves the version on while the text stays."""
     if identity is None:
         return None
-    loaded = _status_runtime.program.loaded
+    loaded = _status_runtime.program.view.loaded
     if canonical_path(loaded) != canonical_path(identity[0]):
         return f"another program is loaded ({os.path.basename(loaded or '') or 'none'})"
     if await asyncio.to_thread(program_source, identity[0]) != identity[1]:
@@ -11076,7 +11159,7 @@ def _ts_program_writes():
     """The keys the LOADED program may write (the worker's text scan), None:
     any, or no scan of exactly that program."""
     pts = _bulk.published_toolsetter
-    loaded = _status_runtime.program.loaded
+    loaded = _status_runtime.program.view.loaded
     if (not pts or not loaded or canonical_path(_bulk.last_file or "") != canonical_path(loaded)
             or not _bulk.published_is_active()):
         return None
@@ -13234,22 +13317,24 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         source = msg.get("source")
         program_id = msg.get("program_id")
         # A load or unload under way (R18 XZ-08): the interpreter may
-        # already have another program open.
+        # already have another program open. ONE view for all of it: the
+        # compared program is the one whose text is read and run (R702 MT-I155).
+        prog = _status_runtime.program.view
         if (not isinstance(confirmed, str) or version is None or not isinstance(source, str)
-                or _status_runtime.program.change_pending
-                or canonical_path(confirmed) != canonical_path(_status_runtime.program.loaded)
+                or prog.change_pending
+                or canonical_path(confirmed) != canonical_path(prog.loaded)
                 or finite_int(version) != _bulk.preview_version
                 or source != _bulk.published_source
                 # the same LOAD the dialog showed (P2b-F1-2): a reload of the
                 # same path is another program, its old publication too
-                or not isinstance(program_id, str) or program_id != _active_program_id()
+                or not isinstance(program_id, str) or program_id != prog.program_id(_TRIP_EPOCH)
                 or program_id != _bulk.published_program):
             return {"ok": False, "error": "Program changed — confirm Run from line again"}
         # The text on disk NOW must still be the confirmed one (Codex R17
         # XZ-07): the version moves only after a re-parse, so a file
         # rewritten since the publication still carries the old version.
         # The binding is never stamped from the file found at arrival.
-        current = await asyncio.to_thread(program_source, _status_runtime.program.loaded)
+        current = await asyncio.to_thread(program_source, prog.loaded)
         if current is None:
             return {"ok": False, "error": "Program file unreadable — not started"}
         if current != source:
@@ -13261,7 +13346,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                 _bulk.reparse_pending_reason = "file"
                 _trace.emit("gcode.reparse_requested", by="auto_run", why="text changed on disk")
             return {"ok": False, "error": "Program changed on disk — wait for the preview"}
-        identity = (_status_runtime.program.loaded, source)
+        identity = (prog.loaded, source)
         probe_vars = msg.get("probe_vars")
         if pre_tool and (not isinstance(probe_vars, dict) or not probe_vars):
             # The pre-measurement is an M600: it reads the toolsetter's
@@ -13752,44 +13837,50 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         # 500 ms budget by ~10×; the off-loop candidate is a subprocess or
         # a GIL-releasing send, not more wait tuning.
         _set_phase("load_file.program_open")
-        # The load record stops proving the old program before the
-        # interpreter changes (Codex R17 XZ-08).
-        if not _status_runtime.begin_program_change():
-            return {"ok": False, "error": "Load record not writable — nothing loaded"}
+        # The load context: only this makes the file the loaded program
+        # (LoadedProgram — STAT.file flips alone never do). It is entered at
+        # the open's BEGIN, after its last admission: a load refused before it
+        # changed nothing, and the old program stays the loaded one (R701
+        # MT-I150; the record is written again). Every load is a new program
+        # generation (A→B→A and the same path again too, P2b-3).
+        begun: Optional[int] = None       # the generation, once the open began
+
+        def open_begins() -> None:
+            nonlocal begun
+            begun = _program_began("load", abs_path)
+        opened: Optional[bool] = None     # LinuxCNC's answer; None — none came
+        _status_runtime.begin_program_change()
         try:
-            # The load context: only this makes the file the loaded program
-            # (LoadedProgram — STAT.file flips alone never do). A cancel
-            # lands after program_open went out (_cmd_blocking completes
-            # a send it began): the window stays and the observation
-            # decides, never the handler's end (Codex R18 XZ-08).
-            # Entered at the open's BEGIN, after its last admission: a load
-            # refused before it changed nothing, and the old program stays
-            # the loaded one (R701 MT-I150; the record is written again).
-            # STAT.file NOW: a name already there is no proof of this
-            # open (a refused reload leaves it standing — Codex R19).
-            link().stat.poll()
-            before = safe_get("file", None)
+            # The load record stops proving the old program before the
+            # interpreter changes (Codex R17 XZ-08).
+            if not await _load_proof_withdrawn():
+                return {"ok": False, "error": "Load record not writable — nothing loaded"}
             # The open's own status settles it: task has handled the open
             # when the send returns, so the first wait slice answers
             # (sliced — never a GIL-held wait_complete).
-            # every load is a new program generation (A→B→A and the same
-            # path again too), begun right before the open (P2b-3)
             rc = await _cmd_blocking(link(), op(linuxcnc.command.program_open, abs_path), wait=5,
-                                     began=lambda: _program_began("load", (abs_path, before)))
+                                     admit=_interp_idle_refusal, began=open_begins)
+            if rc == getattr(linuxcnc, "RCS_ERROR", 3):
+                opened = False
+            elif not _cmd_rc_failed(rc) and _own_link_current():
+                opened = True
+            # else no answer in time — or the answer came through a Link
+            # replaced meanwhile (no confirmation for this one, Fable's check
+            # of f4ba0f31)
         finally:
+            # What came of it, in ONE step and before the change ends — a
+            # status between two took over what was just refused (R702
+            # MT-I153). Without an answer the observation decides, whatever
+            # ended this handler: a cancel lands after program_open went out
+            # (Codex R18 XZ-08).
+            if begun is not None:
+                _status_runtime.program.open_answered(begun, opened, time.monotonic())
             _status_runtime.end_program_change()
-        if rc == getattr(linuxcnc, "RCS_ERROR", 3):
-            _status_runtime.program.confirm_open(False)
+        if opened is False:
             return {"ok": False, "error": "LinuxCNC did not open the program"}
-        if not _cmd_rc_failed(rc) and _own_link_current():
-            _status_runtime.program.confirm_open(True)
-        # else no answer in time — or the answer came through a Link replaced
-        # meanwhile (no confirmation for this one, Fable's check of f4ba0f31):
-        # the window and the observation decide
         # The reply names its load's identity (P2b-F1-1, R451): what shows is
         # still decided by the observed status, never by this reply alone.
-        _lg = _status_runtime.program.last_requested_gen
-        return {"ok": True, "path": abs_path, "program_id": f"{_TRIP_EPOCH}.{_lg}" if _lg is not None else None}
+        return {"ok": True, "path": abs_path, "program_id": f"{_TRIP_EPOCH}.{begun}"}
 
     if cmd == "unload_file":
         require_armed(armed)
@@ -13797,20 +13888,21 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         why = _write_admission_refusal(conn_key)
         if why:
             return {"ok": False, "error": why}
-        if not _status_runtime.begin_program_change():
-            return {"ok": False, "error": "Load record not writable — nothing unloaded"}
         went_out = False
 
         def unload_began() -> None:
             nonlocal went_out
             went_out = True
             _program_began("unload")
+        _status_runtime.begin_program_change()
         try:
+            if not await _load_proof_withdrawn():
+                return {"ok": False, "error": "Load record not writable — nothing unloaded"}
             # a new program generation right before the unload's first
             # write; a parse still running is cancelled and nothing restarts
             # it (P2b-3) — its late end publishes nothing
             rc_abort = await _cmd_blocking(link(), op(linuxcnc.command.abort),
-                                           began=unload_began)
+                                           admit=_interp_idle_refusal, began=unload_began)
             _bulk.cancel_inflight("unload")
             _bulk.reparse_pending = False
             rc_reset = await _cmd_blocking(link(), op(linuxcnc.command.reset_interpreter))
@@ -14249,7 +14341,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # file carries it. Seed our G54 row + stamp from the datum the
             # remap published, once it has settled.
             _adopt_m535_datum(await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
-                              step="touchoff.plane")
+                              owner=_cconn, step="touchoff.plane")     # its loss: the answer below
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
             _cnote = None
             if _cpost:
@@ -14289,14 +14381,28 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         if _cpost:
             with _follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows={p}):
                 _cnote = (await _coord_read_safe(_cconn, {p}, deliberate=False, why="touchoff_after"))[1]
-        # the row IS written: its connection gone is said as that, never as
-        # "try again" (R701 MT-I149; as set_wcs)
-        lost = _wcs_link_lost(_cconn)
-        if lost:
-            return lost
         st = _cconn.stat
-        st.poll()
+        try:
+            st.poll()
+        except Exception:
+            lost = _wcs_link_lost(_cconn)
+            if lost:
+                return lost
+            raise
         _p_after = finite_int(getattr(st, "g5x_index", p))
+        off = list(getattr(st, "g5x_offset", None) or [])
+        cells = ([(k, finite_float(off[i])) for i, k in enumerate(_WCS_AXIS_KEYS) if i < len(off)]
+                 if _p_after == p and len(off) >= 3 else [])
+
+        def adopt_row() -> None:
+            for k, v in cells:
+                _wcs_cache[ci][k] = v
+        # the row IS written, and what was read belongs to the Link it was
+        # written through: one replaced since takes nothing over and is said
+        # as that — never "try again" (R701 MT-I149), and no success whatever
+        # the read showed (R702 MT-I156)
+        if not _owned_store("touchoff_read_back", _cconn, adopt_row):
+            return _wcs_lost_answer(_cconn)
         if _p_after != p:
             # The row we wrote is no longer the active one, so STAT's
             # g5x_offset describes a DIFFERENT row: adopting it would
@@ -14305,14 +14411,10 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                         wrote=p, active=_p_after, words=words)
             return {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
                     "table": [row.copy() for row in _wcs_cache]}
-        off = list(getattr(st, "g5x_offset", None) or [])
-        if len(off) < 3:
+        if not cells:
             _trace.emit("touchoff.no_readback", level="warn", index=p)
             return {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
                     "table": [row.copy() for row in _wcs_cache]}
-        for i, k in enumerate(_WCS_AXIS_KEYS):
-            if i < len(off):
-                _wcs_cache[ci][k] = finite_float(off[i])
         # Stamp the RESULTING triple (a Z-only touch-off leaves X/Y as
         # they were) — same contract as set_wcs.
         wrote_all = {"X", "Y", "Z"} <= set(values)
@@ -14385,9 +14487,13 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                 _trace.emit("twp.capture_cut_short", level="warn", reason=str(refused), after=confirmed, at=what)
                 raise _WriteRefused(f"Capture stopped after {confirmed} — {_cut_short(refused)}") from refused
 
+        step_link: Optional[Link] = None     # the Link the last step was written through
+
         async def capture_step(line: str, wait: int) -> int:
+            nonlocal step_link
             with capture_part(line):
-                return await _cmd_blocking(link(), op(linuxcnc.command.mdi, line), wait=wait)
+                step_link = link()
+                return await _cmd_blocking(step_link, op(linuxcnc.command.mdi, line), wait=wait)
         rc = await capture_step("G69", 10)
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="G69")
@@ -14466,8 +14572,9 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="M535 zero")
             return {"ok": False, "error": "Capture: the plane touch-off failed — see the error channel"}
-        _adopt_m535_datum(await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
-                          step="twp.capture")
+        if not _adopt_m535_datum(await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
+                                 owner=step_link, step="twp.capture"):
+            return {"ok": False, "error": CAPTURE_TXT_LINK_CHANGED}
         _trace.emit("twp.capture", level="info", tip=tip)
         return {"ok": True}
 
@@ -15455,27 +15562,40 @@ async def _settle_datum_after_m535(before, *, before_seq=None, timeout_s: float 
     return now
 
 
-def _adopt_m535_datum(datum, *, step: str) -> None:
+def _adopt_m535_datum(datum, *, owner: Optional[Link], step: str) -> bool:
     """After M535 wrote G54 through the plane: seed the gateway's G54 row and
     its provenance from the datum the remap published. Exact by M535's own
     contract — it writes G54 == saved_work_offset literally and stamps
     kins 0 / A 0 (table frame == machine frame), so the helper pins ARE the
     row. STAT cannot help (only the ACTIVE fixture's offset is broadcast,
     and G59 is active here) and the var file is written only at a synch or
-    at shutdown."""
+    at shutdown.
+
+    `owner` — the Link M535 was written through: the row and its stamp are
+    taken over together, and only while it is the published one (_owned_store).
+    False: it was replaced while the datum settled — nothing is taken over,
+    the caller says the write and the loss (Codex R702 MT-I156)."""
+    row: Dict[str, float] = {}
     if datum is None:
         _trace.emit("wcs.row_seed_skipped", level="warn", index=1, step=step,
                     reason="datum unreadable")
-        return
-    try:
-        _status_runtime_mod.seed_wcs_row_xyz(_wcs_cache, 0, datum)
-    except ValueError as exc:
-        _trace.emit("wcs.row_seed_failed", level="warn", index=1, step=step, error=str(exc))
-        return
-    _prov_cache[1] = {"kins": 0.0, "a": 0.0,
-                      "x": float(datum[0]), "y": float(datum[1]), "z": float(datum[2])}
-    _trace.emit("wcs.row_seeded_from_datum", level="info", index=1, step=step,
-                xyz=[float(v) for v in datum[:3]])
+    else:
+        try:
+            _status_runtime_mod.seed_wcs_row_xyz([row], 0, datum)    # judged here, taken over below
+        except ValueError as exc:
+            _trace.emit("wcs.row_seed_failed", level="warn", index=1, step=step, error=str(exc))
+    stamp = {"kins": 0.0, "a": 0.0, **row}
+
+    def adopt_datum() -> None:
+        for k in row:
+            _wcs_cache[0][k] = row[k]
+        if row:
+            _prov_cache[1] = stamp
+    if not _owned_store("m535_datum", owner, adopt_datum):
+        return False
+    if row:
+        _trace.emit("wcs.row_seeded_from_datum", level="info", index=1, step=step, xyz=list(row.values()))
+    return True
 
 
 def _cmd_rc_failed(rc) -> bool:
@@ -19300,7 +19420,7 @@ async def ws_endpoint(ws: WebSocket):
             # The LOADED program (LoadedProgram), never the interpreter's raw
             # open file — a sub left open after an MDI error is no program
             # to preview (Codex R16 XZ-08: the second adoption site).
-            initial_file = _status_runtime.program.loaded
+            initial_file = _status_runtime.program.view.loaded
             if initial_file:
                 # Only the ACTIVE program's own publication (P2b-F1-1). A
                 # connect never schedules a parse: the poller's edge, under

@@ -18,7 +18,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402  (import after the fake is installed)
 import coord_fixture  # noqa: E402
-from link_fixture import connect_fake, current, use  # noqa: E402
+from link_fixture import connect_fake, current, load_program, use  # noqa: E402
 import fusion_import  # noqa: E402
 import bulk_pipeline  # noqa: E402
 from gateway_util import kins_mode_commands, read_load_record  # noqa: E402
@@ -672,8 +672,7 @@ class TestHandlerExecution(unittest.TestCase):
         import time as _time, unittest.mock
         gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
-        program.request_load(self.prog, _time.monotonic())
-        program.update(self.prog, True, _time.monotonic())
+        load_program(program, self.prog)
         if pending_load:
             program.request_load(pending_load, _time.monotonic())
         source = gateway.program_source(self.prog)
@@ -772,8 +771,7 @@ class TestHandlerExecution(unittest.TestCase):
         gateway._bulk.last_file = self.prog
         gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
-        program.request_load(self.prog, _time.monotonic())
-        program.update(self.prog, True, _time.monotonic())
+        load_program(program, self.prog)
         cmd = self._rcs()
         seen = []
 
@@ -1190,6 +1188,26 @@ class TestHandlerExecution(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(cmd.args_of("auto")[1], 4)
 
+    def test_auto_run_runs_the_program_it_compared(self):
+        """Codex R702 MT-I155: the interpreter loses its file while the text
+        is read — what is bound afterwards is still the confirmed program,
+        never the nothing that is loaded now (and equals itself)."""
+        import unittest.mock
+        self._with_program()
+        cmd = self._rcs()
+        real, reads = gateway.program_source, []
+
+        def read(path):
+            reads.append(path)
+            if len(reads) == 2:           # the handler's own (the first: the dialog's)
+                gateway._status_runtime.program.request_unload()
+            return real(path)
+        with unittest.mock.patch.object(gateway, "program_source", read):
+            r, spawned = self._auto_run(safe_z=True)
+        self.assertEqual(reads[1], self.prog)
+        self.assertEqual([k["program"][0] for _a, k in spawned], [self.prog], r)
+        self.assertIsNone(cmd.args_of("auto"))
+
     def test_auto_run_waits_for_a_load_under_way(self):
         # Codex R18 XZ-08: while a load is sent and not observed, the
         # interpreter may already have the other program open — the one the
@@ -1208,7 +1226,7 @@ class TestHandlerExecution(unittest.TestCase):
             get_tool_tbl_path=lambda: None, load_tool_library=lambda: {},
             get_fb_scale=lambda: 1.0, get_instance=lambda: (10, 20), load_record_path=path)
         rt.program_tick(None, True, 0.0)
-        rt.program.request_load(loaded, 0.0)
+        load_program(rt.program, loaded, now=0.0)
         rt.program_tick(loaded, True, 0.1)
         return rt, path
 
@@ -1547,8 +1565,7 @@ class TestHandlerExecution(unittest.TestCase):
         self._rcs()
         gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
-        program.request_load(self.prog, _time.monotonic())
-        program.update(self.prog, True, _time.monotonic())
+        load_program(program, self.prog)
         gateway._shared_status = _payload()
 
         async def scenario():
@@ -1594,7 +1611,7 @@ class TestHandlerExecution(unittest.TestCase):
         self._with_program()
         current().stat.task_mode = linuxcnc.MODE_AUTO
         current().stat.interp_state = linuxcnc.INTERP_IDLE
-        with unittest.mock.patch.object(gateway._status_runtime, "begin_program_change", return_value=False), \
+        with unittest.mock.patch.object(gateway._status_runtime, "withdraw_load_proof", return_value=False), \
                 unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
             for msg in ({"cmd": "load_file", "path": self.prog}, {"cmd": "unload_file"}):
                 r = self._send(msg)
@@ -1670,8 +1687,7 @@ class TestAnOldClientsStartWithTheQuestionInPlace(unittest.TestCase):
         self.addCleanup(lambda: setattr(gateway._status_runtime, "program", saved))
         gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
-        program.request_load(self.prog, _time.monotonic())
-        program.update(self.prog, True, _time.monotonic())
+        load_program(program, self.prog)
 
     def test_a_raw_start_gets_the_reload_words_and_writes_nothing(self):
         import start_ask

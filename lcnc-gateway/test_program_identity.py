@@ -28,15 +28,11 @@ import gateway  # noqa: E402
 from bulk_pipeline import BulkPipeline  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from gateway_util import LoadedProgram, preview_file_changed, preview_file_edge_action  # noqa: E402
-from link_fixture import connect_fake, current  # noqa: E402
+from link_fixture import connect_fake, current, load_program  # noqa: E402
 
 
 def _load(prog: LoadedProgram, path: str, gen: int, now: float = 0.0) -> None:
-    """A load through LoadedProgram's own steps: requested with its
-    generation in the write thread, the open observed in STAT.file."""
-    prog.request_load(path, now, before=prog.loaded, gen=gen)
-    prog.confirm_open(True)
-    prog.update(path, True, now + 0.1)
+    load_program(prog, path, now=now, before=prog.loaded, gen=gen)
 
 
 class TheLoadIdentity(unittest.TestCase):
@@ -58,7 +54,7 @@ class TheLoadIdentity(unittest.TestCase):
         self.assertEqual(p.program_id("E"), "E.1")
         p.request_load("/b.ngc", 1.0, before="/a.ngc", gen=2)
         self.assertIsNone(p.program_id("E"), "the load window: no program proven")
-        p.confirm_open(False)
+        p.open_answered(2, False, 1.0)
         self.assertIsNone(p.program_id("E"), "a refused load")
         p2 = LoadedProgram()
         p2.update("/sub.ngc", True, 0.0)
@@ -313,7 +309,7 @@ class TheJobIsBoundAtItsSchedule(unittest.TestCase):
                                     "a load begun since the status: no schedule")
                 p.request_load(path, t, before=before, gen=g[0])
                 self.assertIsNone(p.program_id("E"), "the load window proves nothing")
-                p.confirm_open(True)
+                p.open_answered(g[0], True, t)
                 p.update(path, True, t + 0.1)
                 same()
                 gen.began("touchoff")
@@ -461,8 +457,9 @@ class TheLoadReplyNamesItsLoad(unittest.TestCase):
 
     def test_the_reply_names_the_generation_its_load_began_under(self):
         src = inspect.getsource(gateway._cmds_files_and_probing)
-        self.assertIn('"program_id": f"{_TRIP_EPOCH}.{_lg}" if _lg is not None else None', src)
-        self.assertIn("_status_runtime.program.request_load(load[0], time.monotonic(), before=load[1], gen=gen[0])",
+        self.assertIn('begun = _program_began("load", abs_path)', src)
+        self.assertIn('"program_id": f"{_TRIP_EPOCH}.{begun}"', src)
+        self.assertIn("_status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0])",
                       inspect.getsource(gateway._program_began))
 
 

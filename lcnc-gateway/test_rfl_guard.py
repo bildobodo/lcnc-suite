@@ -13,7 +13,7 @@ import fake_linuxcnc  # noqa: E402
 
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
-from link_fixture import connect_fake, current, use  # noqa: E402
+from link_fixture import connect_fake, current, load_program, use  # noqa: E402
 
 
 class _Stat:
@@ -302,8 +302,7 @@ class TestRflSequenceBinding(_SeqHarness):
             f.write("T5 M600\nG0 X10 Y20\nG1 X11\nM2\n")
         self.program = gateway._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
         self.program.update(None, True, _time.monotonic())
-        self.program.request_load(self.prog, _time.monotonic())
-        self.program.update(self.prog, True, _time.monotonic())
+        load_program(self.program, self.prog)
         current().stat.tool_in_spindle = 5
         current().stat.tool_offset = (0, 0, 45.7, 0, 0, 0, 0, 0, 0)
         current().stat.position = (0.0, 0.0, -100.0)
@@ -313,13 +312,11 @@ class TestRflSequenceBinding(_SeqHarness):
         super().tearDown()
 
     async def test_a_program_change_during_the_measurement_starts_nothing(self):
-        import time as _time
         def load_other():
             other = self.prog + ".b.ngc"
             with open(other, "w") as f:
                 f.write("T8 M600\nG0 X80 Y90\nM2\n")
-            self.program.request_load(other, _time.monotonic())
-            self.program.update(other, True, _time.monotonic())
+            load_program(self.program, other)
 
         def rewrite():
             with open(self.prog, "a") as f:

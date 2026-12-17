@@ -14,7 +14,7 @@ import tempfile
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
-from link_fixture import connect_fake, current, use  # noqa: E402
+from link_fixture import connect_fake, current, load_program, use  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 
@@ -74,8 +74,7 @@ class StartAskBase(unittest.TestCase):
         Path(self.prog).write_text("G0 X10\nG1 X11 F100\nM2\n")
         gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, time.monotonic())
-        program.request_load(self.prog, time.monotonic())
-        program.update(self.prog, True, time.monotonic())
+        load_program(program, self.prog)
         self.pid = gateway._active_program_id()
         gateway._bulk.last_file = self.prog
         self.publish(10)
