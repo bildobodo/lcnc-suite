@@ -10373,7 +10373,7 @@ def _book_heartbeat(client: "ClientState", msg: Dict[str, Any]) -> None:
     _client_reply(client, {"type": "pong"})
 
 
-def _read_frame(client: "ClientState", client_id: int, frame: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _read_frame(client: "ClientState", client_id: int, frame: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """A received frame's message: an object whose `cmd` is a string. None:
     it was no such thing — answered here, the socket is read on (package 3a,
     #27, Codex R363 VM363-03: it used to end the connection)."""
