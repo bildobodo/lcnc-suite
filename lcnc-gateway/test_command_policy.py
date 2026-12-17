@@ -80,7 +80,7 @@ def _inline_commands() -> set:
 
     So: every command reachable on ANY path must be gated, read-only, or listed
     in INLINE_EXEMPT with a reason."""
-    return set(re.findall(r'msg\.get\("cmd"\) == "([^"]+)"',
+    return set(re.findall(r'msg(?:\.get\("cmd"\)|\["cmd"\]) == "([^"]+)"',
                           _function_body(_gateway_src(), "async def ws_endpoint")))
 
 
