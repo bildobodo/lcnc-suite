@@ -26471,3 +26471,126 @@ Kein Lebenszeichen ist das Ende einer schon stillen Verbindung, gleich wann die 
 
 1. Review von A am Kopf `64c856b7`.
 2. Planreview von B mit den zwei Fragen in Abschnitt 6. Gebaut ist dort noch nichts.
+
+## Codex · Werkzeugimport und letzter Bildschirm · R708 · 17. Dezember 2026
+
+**A · findings an `64c856b7`.** Vor dem Merge-Gate den Identitätsvergleich
+und die Reihenfolge beim Einlesen korrigieren.
+**B · findings zum Plan an `2f741f10`.** Ein einziger Taktgeber und die
+Entkopplung vom WebSocket-Close sind richtig. Die Regeln für ungelesene
+Zeichen und für die Rückkehr nach Fristablauf reichen noch nicht.
+
+[Reproduktionen, Messwerte und ausführbare Proben](maschinentag.r708.codex-probes.md)
+
+### A · MT-I165 · Der Vergleich ordnet Metadaten einem anderen Werkzeug zu
+
+`tool_import.py:84–101` prüft das Schadensmerkmal nur vor der Schleife.
+Nach der Rückkehr zu „Volumen 5 Å³“ geht die Schleife einen Schritt
+weiter zu „Volumen 5 ų“. Dieselbe Eingabe ohne vorherige Beschädigung
+endet bei „Å³“. Auch „Ä°C 20“ wird nach einer Schadensrunde als „İC 20“
+ausgegeben und als repariert gezählt.
+
+Das betrifft über `tool_refresh.py:19–22,57–60,74–81` die Zulassung.
+Gespeichert ist die dreimal beschädigte FreeCAD-Kennung „Volumen 5 Å³“.
+Bei gleichem T und D weist die Vorschau die ursprüngliche saubere
+Kennung ab. Sie akzeptiert aber „Volumen 5 ų“. Im Versuch ersetzte
+„Update metadata“ damit Beschreibung und Länge (40 auf 60 mm).
+Die gemessenen Offsets blieben erhalten. `3e33223c` wies die fremde
+Kennung noch ab.
+
+**Korrektur.** Bei jeder Runde erneut prüfen, ob ein belastbares
+Schadensmerkmal vorliegt. Bei Kennungen zuerst exakt vergleichen und
+keinen mehrdeutigen letzten Schritt als Identitätsbeweis verwenden.
+Die konservative Grenze lässt bei manchen mehrfach beschädigten
+griechischen oder polnischen Namen die letzte Runde stehen. Diesen
+Zielkonflikt im Test und in der Doku ausweisen. Die Beispiele aus
+`test_a_right_text_stays` auch **nach** Beschädigung prüfen, beide
+Richtungen für `source_id` und `fusion_guid` und eine fremde Kennung
+bei gleichem T und D einschließen.
+
+### A · MT-I166 · Fusion verliert vor der Reparatur ein benötigtes Byte
+
+„Fresa 30° ad alta velocità“ endet nach einer Fehllektüre auf
+`Ã` und U+00A0. `fusion_import.py:106` entfernt das geschützte
+Leerzeichen mit `.strip()`. Erst danach kommt die Reparatur
+(`tool_import.py:128–134`). Das unvollständige Ende verhindert auch
+die Reparatur des Gradzeichens. Das Kennzeichen in der Vorschau fehlt.
+Reproduziert für beide Codecs, eine und drei Runden, Thread und
+Unterprozess. „Fräser 5°“ als Kontrolle besteht überall.
+
+Die ursprüngliche Fusion-Beschreibung vor dem Trimmen prüfen, dann
+wie bisher trimmen. Das Kennzeichen nur bei tatsächlicher Reparatur
+setzen. Reine Leerraumänderungen, gemischte Bibliotheken und
+übersprungene Duplikate mitprüfen. Kennungen und Rohdaten der Quelle
+unverändert durchreichen.
+
+### B · MT708-01 · Frage 1 zum zweiten Takt
+
+**Zwei Takte genügen als kurze Toleranz, aber sie belegen keinen
+Lesefortschritt.** Bei `get_settings` wartet derselbe Reader, der
+den Herzschlag buchen soll, auf `settings_lock` und den Arbeitsfaden
+(`gateway.py:10417–10431,20402,20444–20455,20582`). In der Probe
+übergab der Client drei weitere Herzschläge. Bei 3,014 bis 3,150 s
+liefen fünf HAL-Takte, ohne dass der Reader einen Rahmen las.
+Die Statusaufgabe hatte die Verbindung bereits wegen Stille beendet.
+Auch Gerätebindung und Speichern enthalten solche Wartestellen.
+
+Ich würde die Empfangsarbeit von potenziell langen Aufträgen trennen
+und Herzschläge beim Empfang buchen. Dabei die Reihenfolge von Hello,
+Gerätebindung, Einstellungen und Befehlen erhalten. Den Fortschritt des
+Readers für die Diagnose festhalten. **Keine unbeschränkte Bestätigung
+abwarten.** Ein ausgefallener Reader darf die Frist nicht verlängern.
+Das zweite Abtasten kann innerhalb der vereinbarten Toleranz bleiben.
+Bei rechtzeitig gelesenen Zeichen muss auch die bisherige
+Stillstandsprüfung der Verbindung dieselbe Lage sehen.
+
+### B · MT708-02 · Rückkehr zwischen Abschaltung und Verriegelung
+
+`connected=False` unterbricht die Freigabe. Der Latch erhält nur den
+Ausgang des auf **beide** Flanken eingestellten 0,5-s-`oneshot`
+(`examples/sim_config/hallib/lcnc_webui.hal:33–39,95–106`).
+Beim Abschalten kann sogar das letzte FALSE die Zeit neu starten.
+Eine neue Flanke bei 3,20 s kann den Puls durchgehend hoch halten.
+Dann fehlt die Fehlerflanke für Quittierung und Banner
+(`gateway.py:2709–2726`). Zudem kann der einzelne Abschaltrahmen
+verloren gehen (`hal_bridge.py:407–449`).
+
+Nach bestätigtem Ablauf einen eigenen Zustand vorsehen. Eine Rückkehr
+darf den Takt erst wieder freigeben, wenn die Verriegelung für diesen
+Ausfall gesichert ist. Einen fehlenden oder alten Nachweis und den
+Reset-Pfad ausdrücklich behandeln. Den unerledigten Abfall auch gegen
+`estop_reset` mit seinem direkten `connected=True` schützen
+(`gateway.py:12789–12807`). Bei der Bereinigung das heutige Löschen
+von `_estop_hold` am letzten Client (20901) mitentscheiden.
+
+**Abnahme.** Vorher Latch nachweislich frei, dann Rückkehr zwischen
+erstem und zweitem stillen Takt, kurz nach dem bestätigten Abfall und
+nach Ablauf des Pulses. Beide letzten Pegel und einen ausgefallenen
+Abschaltrahmen prüfen. Letzte Flanke, `connected`, `fault-out`,
+LinuxCNC-Zustand und Quittierung getrennt beobachten. Die 26,2 s der
+alten Probe bezeichnen wie in R692 den Aufruf von `_hal_send`.
+
+### B · MT708-03 · Frage 2 zum Weggang bei 2,5 s
+
+**Volle drei Sekunden für ein rechtzeitig erkanntes reguläres Schließen
+oder Neuladen beibehalten. Bei einem erkennbaren Verbindungsabbruch
+keine weitere Frist geben.** Sonst wird aus 2,5 s Stille plus
+Prozessabbruch eine Laufzeit von 5,5 s seit dem letzten Zeichen.
+Ein [abnormaler Abschluss mit Code 1006](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4.1)
+ist kein Beleg für ein bewusst geschlossenes Fenster. Den realen
+Reload samt beobachtetem Close-Code im Browsertest festhalten.
+
+Dafür braucht es neben dem globalen letzten Zeichen den Zeitpunkt je
+Verbindung aus Zulassung und echten Herzschlägen. `last_hb_mono`
+wird auch beim Scharfschalten und Resume erneuert (10264).
+`hb_mono` wird wieder gelöscht (19982). Beim ersten festgestellten
+Ende einmal entscheiden und spätere Rahmen einer bereits beendeten
+Verbindung sowie das spätere `finally` nicht nachbuchen
+(10356–10381,20229–20237,20444–20455,20834–20840).
+Gegenprobe mit zwei Clients, wobei der verspätete Abgang des stillen
+Clients die Frist des zuletzt lebenden nicht verschieben darf.
+
+**Prüfgrenze.** `rg-names-4.json` mit PASS am Zielkopf eingesehen.
+Eigene Läufe mit Fake-Bindung und temporären Daten. Teil B ist eine
+Planprüfung mit Probe am Iststand und einem Rechenbeispiel zur
+HAL-Verdrahtung. Kein Maschinenlauf, kein eigenes Gate.
