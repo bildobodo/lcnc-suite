@@ -998,12 +998,15 @@ class StatusRuntime:
         """The record stops proving the old program, before the interpreter
         changes. In a THREAD: it writes a file and waits for a publication
         under way. False when the old proof could not be withdrawn: the
-        caller changes nothing. Come late — its caller gave up — it does no
-        harm: the next settled tick writes the record again."""
+        caller changes nothing. Come late — its command gave up meanwhile —
+        it leaves the proof as it is; given up during the write, the next
+        settled tick writes the record again."""
         instance = self._get_instance() if self._load_record_path else None
         if instance is None:
             return True     # no record a restart could adopt
         with self._record_lock:
+            if not self._changing:
+                return False
             withdrawn = withdraw_load_record(self._load_record_path, instance)
             if withdrawn:
                 self._recorded = object()   # the next settled state is written

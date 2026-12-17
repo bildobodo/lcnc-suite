@@ -152,7 +152,7 @@ class TestTheBeginIsAtEveryWriter(unittest.TestCase):
 
     def test_load_and_unload_begin_a_program_generation(self):
         # the load with its context: what it opens counts from here (R701)
-        self.assertIn('admit=_interp_idle_refusal, began=open_begins)', SRC)
+        self.assertIn('admit=_interp_idle_refusal, began=open_begins, answered=open_answers)', SRC)
         self.assertEqual(SRC.count('_program_began("load", abs_path)'), 1)
         self.assertIn("began=unload_began", SRC)
         self.assertEqual(SRC.count('_program_began("unload")'), 1)

@@ -12,7 +12,7 @@ from stat import S_ISREG
 import os
 import subprocess
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future as ThreadFuture, ThreadPoolExecutor
 import contextlib
 import copy
 import itertools
@@ -5288,20 +5288,31 @@ def _program_began(why: str, load: Optional[str] = None) -> int:
 
 #: how long a load or unload waits for the load record on the disk
 LOAD_RECORD_WAIT_S = 2.0
+#: the record's withdrawals have their own thread, never one of the pool every
+#: command is written from, and the next one starts only once the last one's
+#: thread is through: on a disk that hangs, refused loads filled that pool and
+#: the abort had no thread left (Codex R703 MT-I159)
+_record_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="load-record")
+_record_withdrawal: Optional["ThreadFuture[bool]"] = None
 
 
 async def _load_proof_withdrawn() -> bool:
-    """The load record stops proving the old program (Codex R17 XZ-08) — in a
-    thread: it writes a file and waits for a publication under way (R702
-    MT-I154). False: not withdrawn, or the disk did not answer in time — the
-    caller sends nothing. An abort meanwhile ends the wait at once, no stop
-    waits for a disk; what the thread still does then does no harm
-    (withdraw_load_proof)."""
-    try:
-        return await asyncio.wait_for(asyncio.to_thread(_status_runtime.withdraw_load_proof), LOAD_RECORD_WAIT_S)
-    except asyncio.TimeoutError:
-        _trace.emit("status.load_record_failed", level="error", during="withdraw", msg="no answer from the disk")
-        return False
+    """The load record stops proving the old program (Codex R17 XZ-08) — in
+    its own thread: it writes a file and waits for a publication under way
+    (R702 MT-I154). Never called under `_cmd_lock`. False: not withdrawn, the
+    disk did not answer in time, or the last withdrawal still waits for it —
+    the caller sends nothing. An abort meanwhile ends the wait at once; the
+    thread that comes late changes nothing (withdraw_load_proof)."""
+    global _record_withdrawal
+    why = "the last withdrawal still waits for the disk"
+    if _record_withdrawal is None or _record_withdrawal.done():
+        _record_withdrawal = _record_pool.submit(_status_runtime.withdraw_load_proof)
+        try:
+            return await asyncio.wait_for(asyncio.wrap_future(_record_withdrawal), LOAD_RECORD_WAIT_S)
+        except asyncio.TimeoutError:
+            why = "no answer from the disk"
+    _trace.emit("status.load_record_failed", level="error", during="withdraw", msg=why)
+    return False
 
 
 @contextlib.contextmanager
@@ -6274,6 +6285,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                         admit: Optional[Callable[[], Optional[str]]] = None,
                         written: Optional[Callable[[], None]] = None,
                         began: Optional[Callable[[], Any]] = None,
+                        answered: Optional[Callable[[int], None]] = None,
                         probe_effect: Union[_ByText, Optional[FrozenSet[int]]] = _BY_TEXT,
                         probe_job: Optional[str] = None,
                         start_ctx: Optional[_StartCtx] = None,
@@ -6319,6 +6331,11 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     which a cancel during the write therefore never loses (Codex R219 BG-34:
     the shielded write completes, the cancel propagates after it); a refused
     or failed write books nothing.
+
+    `answered`: called in the write's thread with LinuxCNC's own answer to the
+    command (RCS_DONE / RCS_ERROR), the moment it is read. A cancel between
+    that and this function's return loses the return value, never the answer
+    (Codex R703 MT-I153: a refused load whose handler an abort had ended).
 
     The BEGIN of an input write (P2b-3, plan v4 — Codex R439/R440): a command
     that changes a parse input BY ITS EFFECT (calc_lifetime.input_write_class:
@@ -6546,6 +6563,8 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                 return -1
             rc = conn.cmd.wait_complete(min(_CMD_WAIT_SLICE, remaining))
             if rc != -1:
+                if answered is not None:
+                    answered(rc)
                 _coord_completion(rc, command)   # an own ERROR ran the error path (v3 §2.4 d)
                 return rc
             if cancel.is_set():
@@ -8874,6 +8893,7 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
     letters = _axes_from_mask(int(safe_get("axis_mask", 0) or 0))
     steps_sent: List[int] = []
     unleased: Dict[int, Tuple[Any, ...]] = {}      # the continuous jogs begun here that no lease ends
+    begun: Optional[Tuple[int, Callable[..., None]]] = None     # (axis, its booking): a write that began, not through yet
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
         if targets is None:
@@ -8882,42 +8902,69 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         for axis, jf, arg, vel, dist in targets:
             lk = link()   # the write's Link — booked with it (MT-I09)
 
-            def book(axis=axis, jf=jf, arg=arg, lk=lk):
+            def book(axis=axis, jf=jf, arg=arg, lk=lk, dist=dist, sent=True):
+                nonlocal begun
+                begun = None
                 _active_jogs[axis] = (jf, arg, lease_key if dist is None else None, next(_jog_gen), lk)
                 _jog_stop_failed.pop(axis, None)   # a new generation: its own stop is owed
                 if jf:
                     started.add(arg)
-                if dist is not None:
-                    steps_sent.append(axis)
-                elif lease_key is None:
+                if dist is None and lease_key is None:
                     unleased[axis] = _active_jogs[axis]
-            if dist is None:
-                rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel), wait=None, admit=jog_admit, written=book)
-            else:
-                rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, jf, arg, vel, dist), wait=None, admit=jog_admit, written=book)
+                elif dist is not None and sent:
+                    steps_sent.append(axis)
+
+            def begins(axis=axis, book=book):
+                nonlocal begun
+                begun = (axis, book)
+            jog = (op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel) if dist is None
+                   else op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, jf, arg, vel, dist))
+            rc = await _cmd_blocking(lk, jog, wait=None, admit=jog_admit, began=begins, written=book)
             _trace_jog(cmd, axis, jf, arg, vel=vel, dist=dist, rc=rc,
                        lease=lease_key[1] if lease_key is not None and dist is None else None)
     except Exception as cut:
+        unclear: Optional[int] = None
+        if begun is not None:
+            # the write itself raised: whether this axis jogs is not known.
+            # Booked as if it did, so that every stop reaches it (R703 MT-I157)
+            unclear, book_begun = begun
+            book_begun(sent=False)
+            _trace.emit_exc("jog.write_failed", cut, cmd=cmd, axis=unclear)
         # what a continuous start had begun stops at once: under a lease with
         # the lease (_end_refused_start, for every refusal), without one here
         failed = await _stop_cut_start(cmd, unleased, cut) if unleased else []
         if failed:
             return {"ok": False, "error": JOG_LEASE_STOP_FAILED, "stop_failed": failed}
+        if step and (steps_sent or unclear is not None):
+            # a step is out, or may be, and no lease ends it: asked again
+            # without knowing, that axis goes twice as far (Fable on R701
+            # MT-I149)
+            return {"ok": False, "error": _cut_steps_said([axis for axis, *_ in entries], len(steps_sent),
+                                                          unclear is not None, letters, cut)}
         if not isinstance(cut, _NOT_WRITTEN):
             raise
         why = str(cut)
-        if steps_sent:
-            # a step is out and no lease ends it: asked again without knowing,
-            # that axis goes twice as far (Fable on R701 MT-I149). By the
-            # PLACE in the command: an axis can stand in it twice (R702 MT-I157)
-            def named(axes: Iterable[int]) -> str:
-                return ", ".join(letters[a] if 0 <= a < len(letters) else f"axis {a}" for a in axes)
-            rest = [axis for axis, *_ in entries[len(steps_sent):]]
-            what = (f"{len(steps_sent)} of {len(entries)} steps sent ({named(steps_sent)})"
-                    if set(rest) & set(steps_sent) else f"{named(steps_sent)} step sent, {named(rest)} not")
-            return {"ok": False, "error": f"{what} — {_cut_short(cut)}"}
         return _lease_refused(why) if why in (JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK) else {"ok": False, "error": why}
     return {"ok": True}
+
+
+def _cut_steps_said(axes: List[int], sent: int, unclear: bool, letters: Sequence[str], cut: Exception) -> str:
+    """The answer of a step command over `axes` that ended after `sent` of
+    them: what went out, the one whose write raised (`unclear`), what did not,
+    and why. By the PLACE in the command; an axis that stands in more than one
+    part is counted, not named (Codex R702 / R703 MT-I157)."""
+    def named(part: Sequence[int]) -> str:
+        return ", ".join(letters[a] if 0 <= a < len(letters) else f"axis {a}" for a in part)
+    tried = sent + unclear
+    parts = [(axes[:sent], "sent"), (axes[sent:tried], "unclear"), (axes[tried:], "not")]
+    if sum(len(set(part)) for part, _word in parts) > len(set(axes)):
+        what = f"{sent} of {len(axes)} steps sent" + (f" ({named(axes[:sent])})" if sent else "") + \
+            (", 1 unclear" if unclear else "")
+    else:
+        said = [(named(part), word) for part, word in parts if part]
+        what = ", ".join(f"{who} {'step ' if not i else ''}{word}" for i, (who, word) in enumerate(said))
+    reason = _cut_short(cut) if isinstance(cut, _NOT_WRITTEN) else (str(cut) or type(cut).__name__)
+    return f"{what} — {reason}"
 
 
 async def _stop_cut_start(cmd: str, begun: Dict[int, Tuple[Any, ...]], cut: Exception) -> List[int]:
@@ -9642,7 +9689,8 @@ def _tool_load_refusal(stat: linuxcnc.stat, hal: Mapping[str, Any], data: bytes,
 def _write_admission_refusal(conn_key=None, *, tool_table: bool = False,
                              owner: Optional[_ToolOwner] = None,
                              load: Optional[bytes] = None,
-                             controller: Optional[Callable[[Any], Optional[str]]] = None) -> Optional[str]:
+                             controller: Optional[Callable[[Any], Optional[str]]] = None,
+                             own_change: bool = False) -> Optional[str]:
     """May a program / macro / tool-table write publish NOW? None = yes, else
     the refusal — the commit-time half of sourceWrite / toolTableWrite
     (button gates BG-14). Called at the commit itself, inside the
@@ -9660,6 +9708,8 @@ def _write_admission_refusal(conn_key=None, *, tool_table: bool = False,
     written, whose reload the write then sends — _tool_load_refusal on this
     function's own poll (a write without a reload, the metadata refresh, has
     none).
+    `own_change`: the load or unload in progress is the caller's own
+    (_program_change_admission).
     `controller` (TF-2): the caller's judgement of the status THIS function
     polled, run after its own reads and before its last word.
     What the event loop changes — the writer, the owner, the claims — is
@@ -9678,7 +9728,7 @@ def _write_admission_refusal(conn_key=None, *, tool_table: bool = False,
         why = _rfl_busy_reason()
         if why:
             return why
-        return "A program is loading — wait" if _status_runtime.program_changing else None
+        return "A program is loading — wait" if _status_runtime.program_changing and not own_change else None
 
     why = standing()
     if why:
@@ -9713,6 +9763,27 @@ def _write_admission_refusal(conn_key=None, *, tool_table: bool = False,
         if why:
             return why
     return standing()
+
+
+#: this command's load record is withdrawn: a load's or unload's second pass
+_proof_withdrawn: contextvars.ContextVar[bool] = contextvars.ContextVar("_proof_withdrawn", default=False)
+#: a load's or unload's answer to handle_command after its first pass — a
+#: refusal to anyone else: nothing was sent
+_WITHDRAW_PROOF: Dict[str, Any] = {"ok": False, "error": "Load record not withdrawn — nothing sent"}
+
+
+def _program_change_admission(conn_key: Optional[str]) -> Optional[Dict[str, Any]]:
+    """A load's and an unload's commit-time admission (button gates BG-03, the
+    BG-14 rule): THIS connection armed now, no start claim, no run from line
+    (bound to the loaded program, XZ-07), no other load / unload in progress,
+    the interpreter idle by a poll that succeeded now. Asked in both passes
+    (handle_command): the first comes back for the load record, the second —
+    None — goes on to the write. Under `_cmd_lock`."""
+    mine = _proof_withdrawn.get()
+    why = _write_admission_refusal(conn_key, own_change=mine)
+    if why:
+        return {"ok": False, "error": why}
+    return None if mine else _WITHDRAW_PROOF
 
 
 def _tool_basis_refusal(proof: Dict[str, Any], scan: Any, load_why: Optional[str]) -> Optional[str]:
@@ -12529,6 +12600,31 @@ def _command_feature_refusal(cmd: str, msg: Dict[str, Any]) -> Optional[str]:
 
 
 async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[str] = None):
+    """One command, under `_cmd_lock` (_handle_locked) — a load or an unload in
+    two passes. Admitted by the first, it withdraws the old program's load
+    record BETWEEN them, without the lock: no stop waits for that disk (Codex
+    R703 MT-I158: a jog lease's stop came 1.5 s late behind a load). The second
+    asks everything again — what another command did meanwhile refuses it.
+    `program_changing` holds from the first to the end: no other load, unload
+    or program write comes between."""
+    reply = await _handle_locked(msg, armed, conn_key)
+    if reply is not _WITHDRAW_PROOF:
+        return reply
+    _status_runtime.begin_program_change()      # still the admission's own step: nothing was awaited since
+    try:
+        if not await _load_proof_withdrawn():
+            nothing = "nothing loaded" if msg["cmd"] == "load_file" else "nothing unloaded"
+            return {"ok": False, "error": f"Load record not writable — {nothing}"}
+        token = _proof_withdrawn.set(True)
+        try:
+            return await _handle_locked(msg, armed, conn_key)
+        finally:
+            _proof_withdrawn.reset(token)
+    finally:
+        _status_runtime.end_program_change()
+
+
+async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[str]):
     # Acquire the CMD lock before dispatching. Every path that touches CMD.*
     # must hold this lock; see _cmd_lock docstring. `armed` is the client's
     # arm at dispatch, asked again under the lock (_armed_right); `conn_key`
@@ -13803,14 +13899,9 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         if why:
             return {"ok": False, "error": why}
 
-        # The commit-time admission (button gates BG-03, the BG-14 rule):
-        # THIS connection armed now, no start claim, no run from line
-        # (bound to the loaded program, XZ-07), no load / unload in
-        # progress, the interpreter idle by a poll that succeeded now.
-        # Before begin_program_change: it refuses a change in progress.
-        why = _write_admission_refusal(conn_key)
-        if why:
-            return {"ok": False, "error": why}
+        not_yet = _program_change_admission(conn_key)
+        if not_yet is not None:
+            return not_yet
 
         # No AUTO pre-step (button gates BG-03): PLAN_OPEN needs no mode
         # — LinuxCNC takes it in E-Stop, off and MANUAL (emctaskmain.cc
@@ -13846,37 +13937,36 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         # MT-I150; the record is written again). Every load is a new program
         # generation (A→B→A and the same path again too, P2b-3).
         begun: Optional[int] = None       # the generation, once the open began
+        answer: Optional[int] = None      # LinuxCNC's own; None — none came
 
         def open_begins() -> None:
             nonlocal begun
             begun = _program_began("load", abs_path)
-        opened: Optional[bool] = None     # LinuxCNC's answer; None — none came
-        _status_runtime.begin_program_change()
+
+        def open_answers(rc: int) -> None:
+            nonlocal answer
+            answer = rc
+        opened: Optional[bool] = None
         try:
-            # The load record stops proving the old program before the
-            # interpreter changes (Codex R17 XZ-08).
-            if not await _load_proof_withdrawn():
-                return {"ok": False, "error": "Load record not writable — nothing loaded"}
             # The open's own status settles it: task has handled the open
             # when the send returns, so the first wait slice answers
             # (sliced — never a GIL-held wait_complete).
-            rc = await _cmd_blocking(link(), op(linuxcnc.command.program_open, abs_path), wait=5,
-                                     admit=_interp_idle_refusal, began=open_begins)
-            if rc == getattr(linuxcnc, "RCS_ERROR", 3):
-                opened = False
-            elif not _cmd_rc_failed(rc) and _own_link_current():
-                opened = True
-            # else no answer in time — or the answer came through a Link
-            # replaced meanwhile (no confirmation for this one, Fable's check
-            # of f4ba0f31)
+            await _cmd_blocking(link(), op(linuxcnc.command.program_open, abs_path), wait=5,
+                                admit=_interp_idle_refusal, began=open_begins, answered=open_answers)
         finally:
             # What came of it, in ONE step: until then no status takes the
-            # load over, and a refusal holds (R702 MT-I153). Without an answer
-            # the observation decides, whatever ended this handler: a cancel
-            # lands after program_open went out (Codex R18 XZ-08).
+            # load over, and a refusal holds (R702 MT-I153) — also when an
+            # abort ended this handler right after it (R703). Without an
+            # answer the observation decides: a cancel lands after
+            # program_open went out (Codex R18 XZ-08).
+            if answer == getattr(linuxcnc, "RCS_ERROR", 3):
+                opened = False
+            elif answer is not None and not _cmd_rc_failed(answer) and _own_link_current():
+                opened = True
+            # else none in time — or it came through a Link replaced meanwhile
+            # (no confirmation for this one, Fable's check of f4ba0f31)
             if begun is not None:
                 _status_runtime.program.open_answered(begun, opened, time.monotonic())
-            _status_runtime.end_program_change()
         if opened is False:
             return {"ok": False, "error": "LinuxCNC did not open the program"}
         # The reply names its load's identity (P2b-F1-1, R451): what shows is
@@ -13885,20 +13975,16 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
 
     if cmd == "unload_file":
         require_armed(armed)
-        # The load's commit-time admission (button gates BG-03).
-        why = _write_admission_refusal(conn_key)
-        if why:
-            return {"ok": False, "error": why}
+        not_yet = _program_change_admission(conn_key)
+        if not_yet is not None:
+            return not_yet
         went_out = False
 
         def unload_began() -> None:
             nonlocal went_out
             went_out = True
             _program_began("unload")
-        _status_runtime.begin_program_change()
         try:
-            if not await _load_proof_withdrawn():
-                return {"ok": False, "error": "Load record not writable — nothing unloaded"}
             # a new program generation right before the unload's first
             # write; a parse still running is cancelled and nothing restarts
             # it (P2b-3) — its late end publishes nothing
@@ -13922,8 +14008,6 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
                 _status_runtime.program.abandon_change("the unload was cut short")
                 _bulk.unloading = False
             raise
-        finally:
-            _status_runtime.end_program_change()
         return {"ok": True}
 
     # A calibration's candidate and the active offset (P5, plan v6 P5-1 d):

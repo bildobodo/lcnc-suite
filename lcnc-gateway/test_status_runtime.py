@@ -892,18 +892,23 @@ class TestLoadRecord(unittest.TestCase):
             entered.clear()
             release.clear()
             with unittest.mock.patch.object(gateway_util, "atomic_write_bytes", held):
+                rt.begin_program_change()
                 withdrawal = threading.Thread(target=rt.withdraw_load_proof)
                 withdrawal.start()
                 self.assertTrue(entered.wait(5))
+                rt.end_program_change()                   # its command gave up during the write
                 tick = threading.Thread(target=lambda: rt.program_tick(self.MAIN, True, 0.7))
                 tick.start()
                 tick.join(2)
                 self.assertFalse(tick.is_alive(), "the poller waits for a load's disk")
                 release.set()
                 withdrawal.join(5)
-            # … which came too late for its caller: the next tick records again
+            # the next tick records again
             self.assertEqual(gateway_util.read_load_record(path, (10, 20)), "unsettled")
             rt.program_tick(self.MAIN, True, 0.8)
+            self.assertEqual(gateway_util.read_load_record(path, (10, 20)), (self.MAIN,))
+            # given up before its turn, it leaves the proof as it is (Codex R703 MT-I159)
+            self.assertIs(rt.withdraw_load_proof(), False)
             self.assertEqual(gateway_util.read_load_record(path, (10, 20)), (self.MAIN,))
 
     def test_the_change_is_asked_before_the_program_it_protects(self):

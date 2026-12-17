@@ -149,7 +149,7 @@ NML_SITES = {
     "_coord_read_attempt": (1, "either"),
     "_send_jog_stop": (1, "stop"),
     "_sl_write": (2, "command"),
-    "_start_jogs_admitted": (2, "command"),
+    "_start_jogs_admitted": (1, "command"),
     "_jog_take_mode": (2, "command"),
     "_rfl_mdi_step": (1, "either"),
     "_rfl_sequence": (3, "command"),
@@ -208,7 +208,7 @@ FOLLOW_UPS = {
 
 #: who marks a write as a stop (no right is asked): the stop commands'
 #: dispatch and every jog stop; a jog START clears the mark
-STOP_PLACES = ["_send_jog_stop", "_start_jogs", "handle_command"]
+STOP_PLACES = ["_handle_locked", "_send_jog_stop", "_start_jogs"]
 
 
 class _Sites(ast.NodeVisitor):
@@ -703,6 +703,18 @@ class TestASequenceCutShort(_Right):
         self.assertEqual(r, {"ok": False, "error": "Plane captured — connection changed, offset not read back"})
         self.assertEqual((rows[0]["x"], prov), (0.0, {}))
 
+    def leased(self, msg):
+        """As `act`, the frame received first: its lease begins there."""
+        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+
+        async def go():
+            gateway._write_right.set(gateway._receipt_right(self.writer))
+            r = await gateway.handle_command(self.receive(msg), True, self.ck)
+            await _settled()
+            return r
+        gateway._cmd_lock = None
+        return asyncio.run(go())
+
     def test_a_cut_start_without_a_lease_stops_what_it_began_or_says_it_did_not(self):
         """Codex R702 MT-I157: no lease ends it, and "refused" alone hid an
         axis that runs."""
@@ -730,7 +742,15 @@ class TestASequenceCutShort(_Right):
             return real(*a)
         self.cmd.jog = jog
         self.assertIn("no channel", self.act(msg)["error"])
-        self.assertEqual((self.writes(), gateway._active_jogs), ([(JC, 0, 0, 5.0), (JS, 0, 0)], {}))
+        # … and the second, whose write raised, may run (R703): it stops too
+        self.assertEqual((self.writes(), gateway._active_jogs), ([(JC, 0, 0, 5.0), (JS, 0, 0), (JS, 0, 1)], {}))
+        self.cmd.calls.clear()
+        self.assertIn("no channel", self.act({"cmd": "jog_cont", "axis": 1, "vel": 5.0})["error"])
+        self.assertEqual((self.writes(), gateway._active_jogs), ([(JS, 0, 1)], {}))
+        self.cmd.calls.clear()
+        r = self.leased({**msg, "lease": 1})
+        self.assertIn("no channel", r["error"])
+        self.assertEqual((self.writes(), gateway._active_jogs), ([(JC, 0, 0, 5.0), (JS, 0, 0), (JS, 0, 1)], {}))
         self.cmd.jog = real
         # a status that cannot be read holds no stop back
         self.cmd.calls.clear()
@@ -770,6 +790,31 @@ class TestASequenceCutShort(_Right):
         current().stat.axis_mask = 7
         r = self.act(msg, after=lambda n, a: n == "jog" and a[0] == JI)
         self.assertEqual(r, {"ok": False, "error": "1 of 2 steps sent (X) — disarmed"})
+
+    def test_a_step_whose_write_raised_is_unclear_not_unsent(self):
+        """Codex R703 MT-I157: the binding's own error said nothing of X."""
+        self.enterContext(mock.patch.object(gateway, "step_span_refusal", lambda *_a: None))
+        current().stat.axis_mask = 7
+        real = self.cmd.jog
+        for axes, fails, said in (
+                ((0, 1), 1, "X step sent, Y unclear"), ((0, 1, 2), 1, "X step sent, Y unclear, Z not"),
+                ((0, 1), 0, "X step unclear, Y not"), ((1,), 0, "Y step unclear"),
+                ((0, 1, 0), 1, "1 of 3 steps sent (X), 1 unclear"), ((0, 0), 0, "0 of 2 steps sent, 1 unclear")):
+            with self.subTest(said=said):
+                self.cmd.calls.clear()
+                gateway._active_jogs.clear()
+                went = []
+
+                def jog(*a):
+                    if a[0] == JI and len(went) == fails:
+                        raise linuxcnc.error("no channel")
+                    went.append(a)
+                    return real(*a)
+                self.cmd.jog = jog
+                r = self.act({"cmd": "jog_incr_multi", "axes": [{"axis": a, "vel": 5.0, "distance": 1.0} for a in axes]})
+                self.assertEqual(r, {"ok": False, "error": f"{said} — no channel"})
+                # booked like one that went out: a disarm's stop reaches it
+                self.assertEqual(sorted(gateway._active_jogs), sorted(set(axes[:fails + 1])))
 
     def test_a_jog_of_two_axes_starts_no_second_and_stops_the_first(self):
         r = self.act({"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]},
@@ -950,10 +995,8 @@ class TestG30IsShownAfterTheDisarm(_G30Case):
             self.assertEqual((r["ok"], self.task.names()), (False, sent), r)
 
 
-class TestALoadRefusedBeforeItsOpen(_Right):
-    """Codex R701 MT-I150: a load is a load from its open's begin. Refused
-    before it, nothing was sent: the program loaded before stays the loaded
-    one, and a file the interpreter opens for its own reasons proves nothing."""
+class _TwoPrograms:
+    """A is loaded and recorded, B lies beside it."""
 
     def setUp(self):
         super().setUp()
@@ -985,6 +1028,12 @@ class TestALoadRefusedBeforeItsOpen(_Right):
         self.assertEqual((self.rt.program.loaded, gateway._active_program_id(), self.rt.program.change_pending),
                          (self.a, self.id, False))
         self.assertEqual(self.recorded(), (self.a,))
+
+
+class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
+    """Codex R701 MT-I150: a load is a load from its open's begin. Refused
+    before it, nothing was sent: the program loaded before stays the loaded
+    one, and a file the interpreter opens for its own reasons proves nothing."""
 
     def test_what_the_interpreter_opens_after_it_is_not_adopted(self):
         r = self.act({"cmd": "load_file", "path": self.b}, at=lambda n, _a: n == "program_open", in_the_thread=True)
@@ -1121,20 +1170,84 @@ class TestALoadRefusedBeforeItsOpen(_Right):
         self.tick(self.a)
         self.still_a()
 
+    def changes(self):
+        return ({"cmd": "load_file", "path": self.b}, {"cmd": "unload_file"})
+
     def test_an_interpreter_busy_since_the_admission_gets_no_load(self):
-        """The record's withdrawal waits for the disk: idle is asked again at
-        the write, for the open and for the unload's abort."""
+        """Idle is asked again at the write, for the open and for the unload's abort."""
         st = current().stat
-        for msg in ({"cmd": "load_file", "path": self.b}, {"cmd": "unload_file"}):
-            def runs():
-                st.interp_state = linuxcnc.INTERP_READING
-                return True
-            with mock.patch.object(self.rt, "withdraw_load_proof", runs):
-                r = self.act(msg)
+        for msg, name in zip(self.changes(), ("program_open", "abort")):
+            r = self.act(msg, at=lambda n, _a, name=name: n == name,
+                         change=lambda: setattr(st, "interp_state", linuxcnc.INTERP_READING))
             self.assertEqual((r, self.cmd.names()), ({"ok": False, "error": gateway.MACHINE_BUSY}, []))
             st.interp_state = linuxcnc.INTERP_IDLE
             self.tick(self.a)
             self.still_a()
+
+    def test_what_happens_while_the_record_is_withdrawn_is_asked_again(self):
+        """Codex R703 MT-I158: that wait holds no lock, so another command can
+        come between — the whole admission stands behind it."""
+        st = current().stat
+        claims = gateway._source_claims
+
+        def runs():
+            st.interp_state = linuxcnc.INTERP_READING
+
+        def stands():
+            st.interp_state = linuxcnc.INTERP_IDLE
+        claim = object()
+        for between, after, why in (
+                (runs, stands, "A program or MDI runs — wait"),
+                (lambda: claims.append(claim), lambda: claims.remove(claim),
+                 "A program or macro is starting or running — wait"),
+                (self.revoke, lambda: None, NOT_ARMED)):
+            for msg in self.changes():
+                with self.subTest(why=why, cmd=msg["cmd"]):
+                    self.writer.armed, self.writer.armed_link = True, gateway.link()
+                    seen = []
+
+                    async def withdrawn():
+                        seen.append((gateway._get_cmd_lock().locked(), gateway._write_admission_refusal(self.ck)))
+                        between()
+                        return True
+                    with mock.patch.object(gateway, "_load_proof_withdrawn", withdrawn):
+                        r = self.act(msg)
+                    after()
+                    self.assertEqual((r, self.cmd.names()), ({"ok": False, "error": why}, []))
+                    # no lock, and nobody else's load, unload or program write meanwhile
+                    self.assertEqual(seen, [(False, "A program is loading — wait")])
+                    self.assertFalse(self.rt.program_changing)
+                    self.tick(self.a)
+                    self.still_a()
+
+    def test_the_answer_outlives_the_handler(self):
+        """Codex R703 MT-I153: an abort ends the load's handler right after
+        LinuxCNC's answer was read in the write's thread."""
+        st = current().stat
+        for rc, loaded in ((linuxcnc.RCS_ERROR, None), (linuxcnc.RCS_DONE, self.b)):
+            self.cmd.calls.clear()
+            self.cmd.wait_complete = lambda *_a, rc=rc: rc
+            st.file = self.b                # open for another reason: only the answer proves this load
+            completed = gateway._coord_completion
+
+            async def go():
+                gateway._write_right.set(gateway._receipt_right(self.writer))
+                load = asyncio.ensure_future(gateway.handle_command({"cmd": "load_file", "path": self.b}, True, self.ck))
+                loop, cut = asyncio.get_running_loop(), threading.Event()
+
+                def read(rc, command):
+                    completed(rc, command)
+                    if command.name == "program_open":
+                        loop.call_soon_threadsafe(lambda: (load.cancel(), cut.set()))
+                        assert cut.wait(2)
+                with mock.patch.object(gateway, "_coord_completion", read):
+                    await asyncio.wait({load}, timeout=5)
+                self.assertTrue(load.cancelled())
+            gateway._cmd_lock = None
+            asyncio.run(go())
+            self.assertEqual(self.cmd.names(), ["program_open"])
+            self.tick(self.b, idle=False)
+            self.assertEqual((self.rt.program.loaded, self.recorded()), (loaded, (loaded,) if loaded else "unsettled"))
 
     def held_publication(self):
         """A refused load, then the poller in the middle of writing A's proof
@@ -1186,33 +1299,53 @@ class TestALoadRefusedBeforeItsOpen(_Right):
         self.assertEqual(self.recorded(), "unsettled")
         self.assertEqual((self.tick(self.b), self.recorded()), (self.b, (self.b,)))
 
-    def test_a_disk_that_does_not_answer_refuses_the_load_and_holds_up_no_abort(self):
+    def test_a_disk_that_does_not_answer_refuses_the_load_and_holds_up_no_stop(self):
+        """Codex R703 MT-I158 / MT-I159: the wait holds neither the lock nor a
+        thread a command is written from, and is never waited twice."""
         release, job = self.held_publication()
 
         async def go():
+            # one thread for every command's write: a withdrawal in it would stop them all
+            asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
             gateway._write_right.set(gateway._receipt_right(self.writer))
-            with mock.patch.object(gateway, "LOAD_RECORD_WAIT_S", 0.05):
-                for msg, word in (({"cmd": "load_file", "path": self.b}, "loaded"), ({"cmd": "unload_file"}, "unloaded")):
-                    r = await gateway.handle_command(msg, True, self.ck)
-                    self.assertEqual((r, self.cmd.names()),
-                                     ({"ok": False, "error": f"Load record not writable — nothing {word}"}, []))
-                    self.assertFalse(self.rt.program_changing)
-            load = asyncio.ensure_future(gateway.handle_command({"cmd": "load_file", "path": self.b}, True, self.ck))
-            while not self.rt.program_changing:
+            load = asyncio.ensure_future(gateway.handle_command(self.changes()[0], True, self.ck))
+            while gateway._record_withdrawal is None or gateway._record_withdrawal.done():
                 await asyncio.sleep(0.005)
+            self.assertFalse(gateway._get_cmd_lock().locked())
+            for stop in ("spindle_stop", "abort"):
+                r = await asyncio.wait_for(gateway.handle_command({"cmd": stop}, False, None), 1)
+                self.assertTrue(r["ok"], r)
+            self.assertEqual(self.cmd.names(), ["spindle", "abort"])
             load.cancel()
             done, _ = await asyncio.wait({load}, timeout=1)
             self.assertTrue(done, "an abort waited for the disk")
             self.assertTrue(load.cancelled())
+            self.assertFalse(self.rt.program_changing)
+            # its withdrawal still waits: the next ones are refused at once
+            self.cmd.calls.clear()
+            for msg, word in zip(self.changes(), ("loaded", "unloaded")):
+                t = time.monotonic()
+                r = await gateway.handle_command(msg, True, self.ck)
+                self.assertEqual((r, self.cmd.names()),
+                                 ({"ok": False, "error": f"Load record not writable — nothing {word}"}, []))
+                self.assertLess(time.monotonic() - t, gateway.LOAD_RECORD_WAIT_S / 2)
+                self.assertFalse(self.rt.program_changing)
             self.assertFalse(release.is_set() or job.done())
-            release.set()           # (asyncio.run waits for the threads)
         gateway._cmd_lock = None
         asyncio.run(go())
+        release.set()
         job.result(5)
-        self.assertEqual((self.cmd.names(), self.rt.program_changing), ([], False))
-        # the late withdrawals did no harm: the program is still proven
-        self.tick(self.a)
+        # the late withdrawal finds its load given up: the program is still proven
+        self.assertIs(gateway._record_withdrawal.result(5), False)
         self.still_a()
+        # and a wait that ends by itself
+        release, job = self.held_publication()
+        with mock.patch.object(gateway, "LOAD_RECORD_WAIT_S", 0.05):
+            r = self.act(self.changes()[0])
+        self.assertEqual((r, self.cmd.names()), ({"ok": False, "error": "Load record not writable — nothing loaded"}, []))
+        release.set()
+        job.result(5)
+        gateway._record_withdrawal.result(5)
 
     def test_an_unload_refused_before_its_first_write_unloads_nothing(self):
         r = self.act({"cmd": "unload_file"}, at=lambda n, _a: n == "abort", in_the_thread=True)
@@ -1933,6 +2066,44 @@ class TestAnAbortAgainstAnArm(_Wire):
                     self.began.clear()
                     r, now = self.rearm(http, at, from_other)
                     self.assertEqual((r.get("error"), r.get("ok"), now), (error, armed, armed), r)
+
+
+class TestALoadWaitsForItsDisk(_TwoPrograms, _Wire):
+    """Codex R703 MT-I158 over the WebSocket: the load record's disk does not
+    answer (its lock is held)."""
+
+    @contextlib.contextmanager
+    def waiting(self, ws):
+        with self.rt._record_lock:
+            ws.send_json({"cmd": "load_file", "path": self.b, "req_id": "load"})
+            self.until(ws, lambda: gateway._record_withdrawal is not None and not gateway._record_withdrawal.done())
+            self.assertTrue(self.rt.program_changing)
+            yield
+        gateway._record_withdrawal.result(5)
+
+    def test_the_clients_own_abort_ends_it(self):
+        with self.http() as http, self.page(http) as ws:
+            with self.waiting(ws):
+                t = time.monotonic()
+                ws.send_json({"cmd": "abort", "req_id": "stop"})
+                stop, load = self.answer(ws, "stop", "load")
+                self.assertLess(time.monotonic() - t, gateway.LOAD_RECORD_WAIT_S / 2)
+                self.assertTrue(stop["ok"], stop)
+                self.assertEqual((load["ok"], load["error"]), (False, "Preempted by abort"))
+                self.assertEqual((self.cmd.names(), self.rt.program_changing), (["abort"], False))
+            self.still_a()
+
+    def test_its_other_stops_keep_their_order_behind_it(self):
+        """As behind every command of its own — at most the record's wait."""
+        with mock.patch.object(gateway, "LOAD_RECORD_WAIT_S", 0.5), self.http() as http, self.page(http) as ws:
+            with self.waiting(ws):
+                t = time.monotonic()
+                ws.send_json({"cmd": "spindle_stop", "req_id": "stop"})
+                load, stop = self.answer(ws, "load", "stop")
+                self.assertLess(time.monotonic() - t, 1.5)
+                self.assertEqual((load["ok"], load["error"]), (False, "Load record not writable — nothing loaded"))
+                self.assertTrue(stop["ok"], stop)
+                self.assertEqual(self.cmd.names(), ["spindle"])
 
 
 class TestAResume(_Wire):
