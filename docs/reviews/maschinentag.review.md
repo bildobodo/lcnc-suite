@@ -28194,3 +28194,193 @@ Fall: deine R683-Probe `test_spindle` als Regressionstest, rot an `72aa56be`.
 2. D, Abschnitt A: Einverstanden mit `state == RCS_DONE` als drittem Term, vorbehaltlich des nativen Gegenfalls nach einem Fehler?
 3. D, Abschnitt C: Einverstanden mit dem Aufräumen über die Stopp-Spur (C.3), ohne Startrecht, und mit dem Banner für „Spindel kann noch laufen“?
 4. D, Abschnitt D: Einverstanden mit der offenen Änderung in einer eigenen, an den Pfad der Parameterdatei gebundenen Datei? Die Alternative wäre eine Ungültigmarkierung in den Stempelparametern selbst. Sie müsste vor dem G10 durch eine Synch mit neuem Inode bestätigt werden; das kostet je Touch-off eine Synch und ein Lesen der Datei.
+
+## Codex · M9 Teil 1 v5 und Zulassungen 3b-2 v4 · R715 · 18. Dezember 2026
+
+**C · findings. D · findings.** Geprüft ist der Plan `068d0fad`
+gegen `72aa56be`. Die Zustimmung aus R714 zum bereits gemergten
+Paket bleibt bestehen. [Gegenproben mit Pipe und Fake-Bindung](maschinentag.r715.codex-probes.md).
+Kein Gate, kein Maschinenlauf.
+
+### 1 · M9 Teil 1
+
+**Ja zum nativen Sender und zum Nachweis der Bauart.** Damit liegt
+das Schreiben in die Pipe außerhalb beider kritischer Fäden und
+ein bereits veröffentlichter Beginn braucht den GIL nicht mehr.
+MT714-01 ist in der Richtung gelöst. Die Verteilung, die Lücken des
+Herzschlags und die Zeit bis zum Stopp wie geplant mitmessen. Die
+Rahmensuche, das Lesebudget und der Bruch beim Leserwechsel passen
+zu MT714-02. Zwei Punkte fehlen noch.
+
+**MT715-01 · Was ein Stand belegt.** Für den Schlag fehlt im
+beschriebenen Stand der letzte **Zustand** mit eigener Ereigniszeit,
+Nummer und Identität von `linuxcncsvr`. Beispiel für Fall 16 auf dem
+anderen Ring: Der letzte zugestellte Schlag war aktiv. Bei vollem
+Ring kommt noch genau ein Takt, dann steht die Schleife. Ob dieser
+Takt aktiv war oder das gewollte Aus meldete, ergibt dieselben
+Zähler, aber verschiedene Auslöser (`gateway.py:1277–1289`).
+Das gilt auch für den neuen Leser. Den letzten Schlag ebenso wie
+den Beginn auch bei Verlust fortschreiben. Das Alter ab dem Ereignis
+rechnen. Ein frisch gesendeter Stand kann einen alten Schlag melden.
+
+Je Schreiber eine Grenze angeben, bis zu welcher Nummer der Sender
+die Einträge tatsächlich abgearbeitet oder als verloren gezählt hat.
+Er kann den Ring leeren, dann entsteht ein Ende mit 42 ms, dann liest
+er die Zähler und sendet den Stand **vor** dem Ende. Noch kein Verlust,
+trotzdem wäre der Abschnitt zu früh als vollständig abgeschlossen.
+Für `write.slow` nach abgearbeiteten Enden zählen. Die aktuelle
+Momentaufnahme darf voraus sein. Ein später aus dem Ring gelesenes
+älteres Ereignis darf sie nicht zurücksetzen. Bei mehreren 64-Byte-
+Sätzen die zusammengehörigen Teile kennzeichnen. Fall 14 darf ohne
+einen erhaltenen letzten Zählerstand des Vorgängers nur die Lücke
+als solche nennen. Die Zahl der vor seinem Ausfall tatsächlich
+protokollierten Enden kennt der Sender nicht.
+
+**MT715-02 · Ein fehlender Stand ist auch bei laufendem Sender
+möglich.** In der [Pipe-Probe](maschinentag.r715.codex-probes.md)
+kommen viermal 512 Datensätze an und viermal scheitert direkt danach
+der Stand. Enthalten die Daten Schläge, greift auch „weder Schlag
+noch Stand“ nicht. Das ist bei [nichtblockierenden Bündeln bis
+PIPE_BUF](https://man7.org/linux/man-pages/man7/pipe.7.html) zulässig.
+50 ms sind ein Sendeintervall. Bis zum nächsten **empfangenen**
+Stand kann mehr Zeit vergehen. Fälligen Stand vor weiteren Bündeln
+bedienen, nach Platzmangel mit dem neuesten Stand erneut versuchen,
+pro Ring die Arbeit je Runde begrenzen und das Alter des letzten
+Stands getrennt überwachen. Ohne neuen Stand bleibt der Ausgang des
+Schreibfadens bei einer möglichen Lücke unbekannt. Fall 4 auch mit
+laufenden Schlägen und Rückstand über mehrere Takte fahren.
+
+Für denselben Fortschritt die Leseversuche der Sequenzsperre
+begrenzen. Ein im ungeraden Abschnitt verdrängter Erzeuger darf
+den Sender für den anderen Ring nicht anhalten. Dann den betreffenden
+Teil als ungeklärt kennzeichnen. [Sequenzzähler und Verdrängung](https://www.kernel.org/doc/html/latest/locking/seqlock.html).
+Für den Bau die nebenläufig kopierten Nutzfelder selbst atomar
+lesen und schreiben oder durch exklusiven Zugriff schützen. Nur
+die Versionsnummer atomar zu machen und danach einen gerissenen
+Snapshot zu verwerfen, ließe in C ein Datenrennen zu
+([C11 §5.1.2.4 Abs. 25](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=38)).
+Lockfreiheit der verwendeten Atomics auf beiden Zielen prüfen.
+Fall 12 auf den initialisierten C-Pfad beziehen. `mlock` der Ringe
+deckt weder die Python-Aufrufstelle noch alle Code- und Stackseiten.
+Kaltstart separat ausweisen. Der seccomp-Versuch gehört in einen
+eigenen Testprozess mit dem Filter nur am Erzeuger.
+
+### 2 · 3b-2 A · MDI und Synch
+
+**Ja zu `state == RCS_DONE` als drittem Term. Nein zum Rückfall
+auf `state != RCS_EXEC`.** Der [Task](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L3546-L3565)
+entscheidet ERROR vor der Prüfung auf leere Listen. Im
+[Fehlerpfad](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L3515-L3529)
+setzt er sogar IDLE und EXEC_DONE und reiht noch eine Synch ein.
+Die [Fehlermerker](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L3395-L3407)
+werden erst mit einem neuen Befehl zurückgesetzt. Den nativen
+Wiederanlauf deshalb prüfen. Bleibt ERROR stehen, einen ausdrücklich
+belegten Wiederanlauf vorsehen. Ein einzelner unauffälliger Fehlerfall
+kann die allgemeine Freigabe bei ERROR nicht begründen. Siehe auch
+VP-I30 in `gateway.py:5150–5167` und `gateway_util.controller_done`.
+
+**MT715-03 · Der Fall „Echo fehlt“ hat noch keine Regel.**
+Nach eigener MDI mit `wait=None` kann das letzte Bild noch IDLE,
+Queue 0 und DONE **des Vorgängers** zeigen. [Probe](maschinentag.r715.codex-probes.md)
+mit Seriennummer 1 und Echo 0 ergibt für alle drei Terme zusammen
+`True`. Der [Schreibaufruf](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/usr_intf/axis/extensions/emcmodule.cc#L233-L250)
+kann nach dem Nummernwechsel ohne Echo zurückkehren. Die Prüfung
+auf unveränderte Nummer in `gateway.py:6573–6578` greift dann nicht.
+
+Vor einer weiteren unabhängigen MDI oder Synch am selben Link auch
+die noch ausstehende eigene Schreibung abdecken. Ein zu altes oder
+fehlendes Echo lässt sie offen. Für die Gesamt-Ruhe kann ein späteres
+DONE wie bei den Startansprüchen genügen. Für eine konkrete Bestätigung
+wie „eigener Stempel erfolgreich“ reicht ein späteres Echo allein
+nicht. [wait_complete](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/usr_intf/axis/extensions/emcmodule.cc#L212-L230)
+gibt bei höherer Nummer selbst DONE zurück. Für das einmalige
+`follows` das genaue M6-Echo behalten, ein bereits sichtbares ERROR
+oder eine wartende fremde Zeile sperrt die Ausnahme. Ein später
+scheiternder Remap bleibt wie angegeben offen. Zur Klasse am ersten
+Schreibpunkt, → Zero, dem engen RFL-Aufräumen und der Gegenprobe
+nach M530 kein weiterer Einwand.
+
+### 3 · 3b-2 C und E · Spindel
+
+**Ja zum Aufräumen ohne Startrecht und zum bleibenden Banner.**
+MT714-05 ist mit BG-18 als `admit` beim manuellen AUS im Plan
+geschlossen. Die Klasse bleibt unverändert. Kleine Korrektur zu E:
+Der heutige Poll liegt bereits unter der Befehlssperre
+(`gateway.py:12904–12923,14064–14073`). Das Fenster liegt zwischen
+diesem Poll und der Schreibung im Executor.
+
+**MT715-04 · Dem Aufräumauftrag fehlt noch der eindeutige Bezug
+zur EIN-Schreibung bis zum Abschluss.** Drei Gegenfälle für C.3–6:
+
+- Ein beim Eintritt in EIN bereits begonnener Statuspoll liefert
+  erst nach dem Abbruch die alte stehende Spindel. Auch ein neuer
+  Poll kann noch das alte Echo lesen. Beides darf den Eintrag
+  nicht löschen. Link, Auftrag und EIN-Nummer mitführen, vor
+  der Wirkung buchen und den Ausgang im Schreibfaden festhalten.
+  Erst eine zugehörige spätere Beobachtung darf entwarnen. Auch
+  AUTO mit geänderter Nummer ohne bestätigte Übernahme bleibt
+  ungeklärt. Den gemeldeten Spindelzustand und die gemessene Drehzahl
+  in der Aussage auseinanderhalten (`status_runtime.py:1435–1445,1491–1492`).
+- Nach Cancel übernimmt ein anderer Bildschirm über denselben
+  Gateway mit einer MDI `M3 S1000`. Wenn die Zeile vor dem
+  Aufräumen abgeschlossen ist, passen Richtung und IDLE wieder.
+  Ein Zähler allein über `command.spindle` sieht die Übernahme
+  nicht. Auch eine inzwischen mögliche Übernahme über MDI, Makro
+  oder AUTO muss den Besitznachweis entwerten, alternativ solche
+  Übernahmen bis zur Entscheidung ausschließen. Das liegt innerhalb
+  der Annahme eines Schreibers.
+- Die globale Spur fasst heute nach `kind` zusammen und behält die
+  erste Nachricht. Sie ist für Abort und E-Stop gebaut
+  (`gateway.py:19339–19359,19400–19462,20919–20931`).
+  `_orphan_stops` übernimmt dagegen die ausstehende Arbeit einer
+  geschlossenen Verbindung (19597–19625). Einen internen Auftrag
+  genau einmal an die globale Spur übergeben, gebunden an **diese**
+  RFL-Kennung. Kein Zusammenlegen verschiedener Generationen,
+  keine zweite Ausführung beim Verbindungsende. Das Aufräumen
+  darf auch keine fremden Befehle über `_stop_arrival` abbrechen.
+  Vor dem Warten auf das Ergebnis die Befehlssperre freigeben.
+  Einen alten und einen neuen Auftrag in derselben Warteschlange
+  sowie gleichzeitiges Cancel und Socket-Ende prüfen.
+
+### 4 · 3b-2 D · Winkelstempel
+
+**Ja zur eigenen Datei und zum stabilen Pfad der Parameterdatei.**
+Eine offene Änderung vor G10 schließt die bisherige Lücke auch
+über einen LinuxCNC-Neustart. Die Alternative mit einer Synch vor
+jedem G10 ist dafür nicht erforderlich.
+
+**MT715-05 · Wann darf die offene Änderung verschwinden?**
+„Eintrag gespeichert“ in D.4 muss die spätere Wiederherstellung
+abdecken. In der [neuen Gegenprobe](maschinentag.r715.codex-probes.md)
+gelingt diesmal **auch die Stempelzeile**. Die Reihenfolge ist
+G10, Synch zur Rücklesung, Stempel A=0 im Interpreter und im
+Gateway-Cache. Die Datei enthält vom Zeitpunkt der Synch noch
+A=30. Alle XYZ sind gleich. Nach Leeren und erneutem Einlesen
+des Caches wählt → Zero wieder `O<go_to_zero> CALL [30.0000]`.
+Das ist der Fall „nur Gateway neu, LinuxCNC läuft weiter“.
+Siehe `gateway.py:14560–14574,15773–15801,15864–15872,16898–16902`
+und [Interp::synch](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/rs274ngc/rs274ngc_pre.cc#L2010-L2055).
+
+Entweder die Sperre erst nach bestätigter Persistenz des neuen
+Stempels aufheben, etwa durch eine frische Synch **danach** mit
+vollständigem Rücklesen, oder den bestätigten Inhalt dauerhaft
+zur Abstimmung behalten und bei Widerspruch nach Neustart sperren.
+Den Test nach der Erfolgsmeldung und vor der nächsten Synch ergänzen.
+Drei Einzelheiten zum Bau:
+
+- `loaded_program.json` liegt im umstellbaren Logverzeichnis
+  (`gateway.py:3496`, `lcnc_paths.py:1–21`). Dieselbe Parameterdatei
+  mit anderem `LCNC_LOG_DIR` darf die Sperre nicht verlieren.
+  Die Zustandsdatei etwa neben die aufgelöste Parameterdatei legen.
+  Nach atomarem Ersetzen auch das [Verzeichnis synchronisieren](https://man7.org/linux/man-pages/man2/fsync.2.html).
+- Eine bereits offene Zeile bei einem weiteren **Teil**-Touch-off
+  an A=0 gesperrt lassen. Der bisherige Zweig „kein gültiger
+  Vorgänger, A=0“ stempelt sonst wieder (`gateway_util.py:1808–1816`).
+  Im Viewer einen eigenen Zustand vorsehen. Ein bloßes `null`
+  führt heute wieder auf 0° (`viewer/programZero.ts:267–270`).
+- Beim M535-Weg setzt der Remap den Stempel. Ein positives
+  `_adopt_m535_datum` allein belegt keinen neuen Datensatz.
+  Auch ohne lesbares Datum kann es `True` liefern und beim
+  Timeout kann die vorherige Lage zurückkommen
+  (`gateway.py:15902–15956`). Für diesen Weg die Sperre erst
+  nach bestätigtem, zugehörigem Stempel löschen.
