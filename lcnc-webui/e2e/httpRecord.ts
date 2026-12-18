@@ -188,7 +188,7 @@ const MARK_MS = 1_000;
  *  nonce, or null for a page that is closed, not an http page, or did not
  *  answer in MARK_MS. One wrapper per document; a second call gives it a new
  *  nonce and counts from 1 again. */
-async function markUnloadBeacons(page: Page): Promise<string | null> {
+export async function markUnloadBeacons(page: Page): Promise<string | null> {
   if (page.isClosed() || !/^https?:/.test(page.url())) return null;
   const nonce = randomUUID();
   const marked = page.evaluate((n) => {

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { test, expect, type Route } from "./test";
 import { MOCK } from "./ctl";
 import { replayFile } from "./mockFixture";
-import { httpRecordFile } from "./httpRecord";
+import { httpRecordFile, markUnloadBeacons } from "./httpRecord";
 
 // Replay step 5b's counter-cases in the real browser (FI265-02 Rest A,
 // Codex R268/R269, R389–R390): each request takes a path the replay must
@@ -167,22 +167,31 @@ test("an invented token in a query, a header and a path parameter appears in no 
   for (const f of [replay, httpRecordFile()!]) expect(readFileSync(f, "utf8").includes(token), f).toBe(false);
 });
 
-test("a closing page's unload beacon carries the mark its page-closing record names", async ({ page, mock, browserName }) => {
-  // Gate g-r714: Chromium sends a page's unload beacon after the page's
-  // interception is gone — no request event, no route, no id. The record
-  // marks the closing page's beacons first (httpRecord.ts markUnloadBeacons),
-  // and the replay covers such a contact only by that mark. The beacon may
-  // also go out routed, with its id; either way it carries the mark.
-  test.skip(browserName === "firefox", "Firefox sends a closing page's beacon without the context's cookie (R386 VM-I25)");
+test("the record's beacon mark rides every later sendBeacon of the page, numbered from 1", async ({ page, mock }) => {
+  // Gate g-r714: Chromium may send a closing page's unload beacon after the
+  // page's interception is gone — no route, no id. The record marks the
+  // closing page's beacons first (httpRecord.ts markUnloadBeacons) and the
+  // replay covers such a contact only by its mark. Here the page stays open,
+  // so both beacons arrive routed — and each must carry its mark.
   await page.goto(NEUTRAL);
-  await page.evaluate(() => addEventListener("pagehide", () => { navigator.sendBeacon("/telemetry", "{}"); }));
+  const nonce = await markUnloadBeacons(page);
+  expect(nonce, "an open http page is marked").not.toBeNull();
+  expect(await page.evaluate(() => [navigator.sendBeacon("/telemetry", "{}"), navigator.sendBeacon("/telemetry", "{}")]))
+    .toEqual([true, true]);
+  const replay = replayFile(mock.instance)!;
+  const marks = () => readFileSync(replay, "utf8").trim().split("\n").map(l => JSON.parse(l))
+    .filter(l => l.kind === "http" && l.method === "POST" && l.path === "/telemetry" && String(l.beacon).startsWith(`${nonce}.`))
+    .map(l => l.beacon).sort();
+  await expect.poll(marks, { message: "each beacon arrived once, with its mark" }).toEqual([`${nonce}.1`, `${nonce}.2`]);
+});
+
+test("page.close() writes its page-closing mark with the page's one nonce before the page closes", async ({ page }) => {
+  // Whether Chromium still sends the closing page's own beacon is its
+  // choice (measured: one run in three sent none); the replay judges what
+  // arrives. What the record owes is the mark, written before the close.
+  await page.goto(NEUTRAL);
   await page.close();
   const marks = readFileSync(httpRecordFile()!, "utf8").trim().split("\n").map(l => JSON.parse(l))
     .filter(l => l.k === "pageclosing");
-  const beacons: string[] = marks.at(-1)?.beacons ?? [];
-  expect(beacons, "the page-closing mark names one nonce").toHaveLength(1);
-  const replay = replayFile(mock.instance)!;
-  const arrived = () => readFileSync(replay, "utf8").trim().split("\n").map(l => JSON.parse(l))
-    .filter(l => l.kind === "http" && l.method === "POST" && l.path === "/telemetry" && l.beacon === `${beacons[0]}.1`).length;
-  await expect.poll(arrived, { message: "the marked beacon reached the mock once" }).toBe(1);
+  expect(marks.at(-1)?.beacons, "the page-closing mark names one nonce").toHaveLength(1);
 });
