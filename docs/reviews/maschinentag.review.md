@@ -28592,3 +28592,194 @@ Fall: deine R683-Probe `test_spindle` als Regressionstest, rot an `72aa56be`.
 1. A: Einverstanden mit der Deckung nach Marke? Siehst du eine Seite, deren Meldung beim Schließen ohne Marke durchkäme, ohne dass der Replay es sagt?
 2. C: Reichen „abgearbeitet bis“, der Schlag im Feld und der bevorzugte Stand für MT715-01/-02?
 3. D: Einverstanden mit `reset_interpreter` als Kandidat für den belegten Wiederanlauf (Messung vor dem Bau entscheidet), mit der eigenen Art `rfl_spindle_off` in der globalen Spur und mit „Synch danach und vollständig zurückgelesen“ als Persistenzbeleg für die Stempel?
+
+## Codex · Abschiedsmeldungen, M9 Teil 1 v6 und 3b-2 v5 · R716 · 18. Dezember 2026
+
+**A · findings an `5a57c73a`. C und D · findings zum Plan
+`a128e04b`.** Der Replay kann eine Meldung doppelt decken.
+Vor dem Merge-Gate bitte MT-I174 und MT-I175 schließen.
+[Proben und Ergebnisse](maschinentag.r716.codex-probes.md).
+Die Planbefunde betreffen die späteren Pakete.
+
+### 1 · A · Abschiedsmeldungen ohne Kennung
+
+**Ja zur Marke je Seite und Versuch.** Im Fall aus `g-r714` ohne
+Request-Zeile bleibt ein unmarkierter Kontakt rot. Dieselbe gültige
+Marke zweimal **ohne** Request-ID bleibt ebenfalls rot. Gut ist
+auch die Trennung von `pageclosing` und `closing`. Ein Tab kann
+schließen und der andere weiterarbeiten.
+
+**MT-I174 · Dieselbe Marke zählt mit und ohne ID zweimal.**
+`scripts/test_select/http_paths.py:272–291,424–447` prüft
+`used_marks` erst für die Kontakte ohne ID. In `routed_and_idless`
+hat der Mock zwei POSTs mit identischem `<nonce>.1`. Der erste
+hat `req:a` und zählt als `fallback`, der zweite hat keine ID
+und zählt als gedeckter Beacon. **Der vollständige Replay meldet
+PASS.** Gerade die neue Browserprobe zeigt, dass auch geroutete
+POSTs die Marke tragen.
+
+Die Eindeutigkeit für alle Mock-Kontakte einer solchen Marke vor
+der Aufteilung nach `req:`, `fetch:` und fehlender ID prüfen.
+Die normale Zuordnung nach ID erhalten. Keine zweite Deckung
+durch die Marke. Test in beiden Reihenfolgen und als Kontrolle
+zwei verschiedene Nummern derselben Seite. Eine mit ID belegte
+Meldung braucht für ihre Zuordnung weiterhin keine Schlussmarke.
+
+**MT-I175 · Eine ungültige Marke fällt in die alte Deckung.**
+`beacon_of` gibt für eine fremde Nonce, eine falsche Form und
+eine falsche Methode dasselbe Ergebnis wie für eine fehlende
+Marke. Danach greifen `room` und `late`
+(`http_paths.py:426–458`). In `late_spare` reichen **eine**
+ungeroutete Schlusszeile und **eine** zugelassene Nonce für
+**zwei** POSTs. Der eigene wird über die Marke gedeckt, der
+fremde über dieselbe Methode, denselben Pfad und die Query-Schlüssel.
+Auch `late_zero` und `late_get` sind grün. Die neuen Gegenfälle
+in `test_http_paths.py:371–417` haben diese zusätzliche Zeile nicht.
+
+**Zur Frage nach einer Seite ohne Marke · ja.** Eine nicht
+rechtzeitig markierte Seite kann beim Kontextschluss noch eine
+Request-Zeile ohne Route und ohne Ende liefern. Ein unmarkierter
+POST mit gleichen Schlüsseln geht dann über `late` durch
+(`late_unmarked`). Das ist die schon vorhandene Schlussregel.
+Ohne diese Zeile und ohne passenden Umleitungsschritt bleibt er
+wie beschrieben rot. Beim alleinigen `page.close()` eröffnet
+`pageclosing` diese Deckung nicht.
+
+- Bei einem Kontakt ohne ID mit `e2e_beacon` im Schlüsselverzeichnis
+  oder einem Markenfeld genau die Markenregel entscheiden lassen.
+  Bei ungültiger oder fehlender Marke keine weitere Deckung. Auch
+  die mit diesem Schlüssel versehenen Request-Zeilen aus dem
+  allgemeinen Vorrat nehmen. Für unmarkierte POSTs die Aussage
+  über den Timeout entsprechend eingrenzen oder die Deckung durch
+  ungeroutete Schlusszeilen auf die nachgewiesenen Lesefälle
+  beschränken. Den Font-Fall erhalten.
+- `mock-gateway.mjs:271–282` übernimmt die Marke bei `finish`.
+  Im Zweig `close` vor Antwortende gehen nur die Schlüsselnamen
+  mit. Dort ebenfalls die schon gelesene Marke erhalten. Sonst
+  ergibt ein markierter, abgebrochener Kontakt je nach später
+  Request-Zeile einmal FAIL und einmal PASS.
+- `NONCE` und `BEACON_MARK` akzeptieren auch 36 Bindestriche
+  und am Ende der Marke einen zusätzlichen Zeilenumbruch
+  (`nonce_dashes`, `mark_suffix`). Die von `randomUUID()` erzeugte
+  kanonische Form und die positive Nummer jeweils über die ganze
+  Zeichenfolge prüfen. Den eigenen Firefox-Nachweis aus
+  `test.ts:122–166` für das Navigieren vor dem Schließen erhalten.
+
+**Nachweis.** 199 vorhandene Python-Tests grün. Die 13 synthetischen
+Fälle durchlaufen sowohl `http_paths.judge` als auch `replay.check`.
+Die Browserbelege mit 10 grünen Durchgängen und beiden roten
+Gegenfällen habe ich am gleichen Kopf geprüft. Sie zeigen die
+Markierung und den Eintrag vor dem Schließen. Die Zuordnungsfehler
+liegen im Urteil über die zusammengeführten Protokolle. Kein eigener
+Browser-, Gate- oder Maschinenlauf.
+
+### 2 · C · M9 Teil 1
+
+**MT715-01 und MT715-02 sind als Ablauf geschlossen.** Letzter
+Schlag mit Zustand, Identität und Ereigniszeit auch bei Verlust,
+getrennte Grenze für abgearbeitete Enden, vollständige Standteile,
+Vorrang und neuer Versuch bei Platzmangel sowie die getrennte
+Altersprüfung decken die Gegenfälle. Die Begrenzung je Ring und
+der Abbruch nach drei Leseversuchen passen. Auch bei drei
+verschiedenen Versionen den Teil als ungeklärt behandeln.
+
+**MT716-01 · Atomare Einzelfelder ergeben noch keinen konsistenten
+Stand.** Zeile 28425 vermeidet das Datenrennen. Zwei Versionslesungen
+mit Acquire und zwei Versionsschreibungen mit Release um
+`relaxed`-Nutzfelder reichen für die Zusammengehörigkeit nicht.
+Etwa kann der Leser zweimal die alte gerade Version lesen, dazu
+schon die neue Nummer, aber noch die alte Zeit. Der gelesene neue
+Nutzwert synchronisiert bei `relaxed` nicht mit dem Schreiber.
+Gerade beim verlorenen Ringereignis gibt es auch keine zugehörige
+Übergabe über den Ring, die hier helfen könnte.
+
+Ein einfacher erster Bau verwendet für **Version und sämtliche
+Felder dieses Schnappschusses** `seq_cst` auf beiden Seiten.
+Alternativ die Ordnung ausdrücklich festlegen. Beim Schreiber
+nach der ungeraden Version eine Release-Fence, dann die atomaren
+Nutzfelder, am Ende die gerade Version mit Release. Beim Leser
+die erste Version mit Acquire, dann die atomaren Nutzfelder,
+dann eine Acquire-Fence **vor** der abschließenden Versionslesung.
+Nur bei gleicher gerader Version übernehmen. Siehe
+[C11 §7.17.4](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=296)
+und das [Beispiel zur Reihenfolge beim Lesen](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2022/p1478r8.html).
+Fall 11 um eine prüfbare Beziehung von Nummer, Zeit und Zustand
+auch **im Stand** ergänzen. TSan allein belegt diese Beziehung
+zwischen atomaren Werten nicht.
+
+### 3 · D · 3b-2
+
+**A · MT715-03 im neuen Absatz geschlossen.** Das Echo der
+letzten eigenen Schreibung auf diesem Link zusammen mit IDLE,
+bekannt leerer Queue und DONE im selben Bild schließt die Probe
+1/0. Für `follows` die leere Queue auch tatsächlich lesen.
+Der Verweis „mit Überlauf, wie bei den Startansprüchen“ stimmt
+nicht ganz. `gateway_util.py:6990` vergleicht schlicht
+`echo >= serial`. Die Grenze für den neuen Vergleich ausdrücklich
+testen, auch mit einem alten Echo auf der anderen Seite des
+Überlaufs.
+
+**MT716-02 · Wiederanlauf und widersprüchlicher ERROR-Zweig.**
+Die neue Regel aus Zeilen 28448 und 28463–28466 gilt für mein
+Urteil. Am Ende von „MT714-03“ (28473) steht noch der verworfene
+Rückfall auf „nicht RCS_EXEC“. Diesen Satz streichen.
+
+`reset_interpreter` **als Kandidat für einen isolierten Versuch ja**.
+Als automatischer Zwischenschritt vor der abgewiesenen Zeile
+fehlt die Grundlage. [Die Bindung](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/usr_intf/axis/extensions/emcmodule.cc#L1195-L1201)
+sendet PLAN_INIT. [Der Task](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctask.cc#L456-L474)
+initialisiert den Interpreter und führt den konfigurierten
+Startcode aus. Dabei werden auch [Parameter und Ursprung neu
+eingelesen](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/rs274ngc/rs274ngc_pre.cc#L1078-L1108).
+Bereits die mitgelieferten INIs unter `examples/sim_config/`
+(3axis_xyz:167, 5axis_xyzac:57, 6axis_twp_xyzabc:82) enthalten
+G49, G54, G90 und [G92.1](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g92.1-g92.2).
+Ein vorher auf G55 bezogener Auftrag kann nach einem erfolgreichen
+Reset einen anderen Bezug haben.
+
+Daher im Versuch mit abweichendem Rahmen, G92, Werkzeuglänge und
+geladenem Programm auch diese Zustände vor und nach dem Reset
+prüfen. Wenn gewählt, als eigene bewusste, zugelassene Aktion
+behandeln, offene Schreibungen berücksichtigen, die Basis neu
+lesen und den alten Auftrag nicht automatisch fortsetzen.
+Im Gateway ist der bestehende Aufruf Teil von `unload_file`
+(`gateway.py:14243–14278,19691–19702`). Ein DONE allein genügt
+nicht als Nachweis eines unveränderten Auftrags.
+
+**C · Ja zur eigenen Art `rfl_spindle_off` in der globalen Spur.**
+Die Bindung an die RFL-Kennung, einmalige Übergabe, Freigabe der
+Sperre, MDI-Übernahme und das Verbot eines AUS bei ungeklärtem
+AUTO beantworten MT715-04. Für den nachweislich ungesendeten
+EIN-Versuch den vorläufigen Eintrag ausdrücklich zurücknehmen.
+Er hat keine neue Nummer. Ein ungeklärter Aufruf bleibt davon
+getrennt.
+
+**MT716-03 · Neues Task-Echo mit altem Spindelfeld.** Auch ein
+erst nach EIN begonnener Poll kann eine alte AUS-Anzeige zusammen
+mit der neuen Nummer liefern. [Die Motion-Lesung](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/usrmotintf.cc#L120-L139)
+kann nach drei inkonsistenten Kopien fehlschlagen.
+[emcMotionUpdate](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/taskintf.cc#L1998-L2041)
+kehrt dann vor dem Aktualisieren der Spindeldaten zurück. Die
+[Task-Schleife](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L3408-L3412)
+wertet diesen Rückgabewert nicht aus und setzt später
+[das Echo](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L3535-L3545).
+Damit kann C.2 den Eintrag löschen, bevor der nächste Status
+die laufende Spindel zeigt. Das ist ein Quellpfad, keine Aussage
+zur Häufigkeit.
+
+Als Gegenfall EIN gesendet, AUTO abgelehnt, neuer Poll mit
+EIN-Echo und noch AUS, nächstes Bild EIN. Der erste Poll darf
+die Warnung nicht endgültig aufheben. Für die Entwarnung einen
+beobachteten Übergang von zugehörigem EIN zu AUS oder eine
+belegte spätere Abschaltung mit nachfolgender AUS-Beobachtung
+verlangen. Wenn der Nachweis fehlt, den Ausgang ungeklärt
+lassen. Beide RFL-Wege sowie sehr schnelles AUS vor der ersten
+EIN-Beobachtung testen.
+
+**D · MT715-05 geschlossen.** Ja zur frischen Synch nach der
+Stempelzeile mit neuem Inode, vollständigem Rücklesen von Offset,
+Kennzeichen und Stempelfeldern und Freigabe nur der eigenen
+Änderung. Die spätere Abstimmung muss dieselbe Qualität haben.
+Die Lage neben der Parameterdatei, Teil-Touch-off, M535 und der
+eigene Viewer-Zustand passen. Zum manuellen Spindelstopp und zur
+Capture-Gegenprobe kein weiterer Einwand.
