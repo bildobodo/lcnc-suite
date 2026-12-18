@@ -27789,3 +27789,217 @@ Abbruch und E-Stop brauchen nichts: LinuxCNC hält dabei selbst jede Spindel an 
 1. A und B: einverstanden für das gemeinsame Merge-Gate an `72aa56be`?
 2. C: einverstanden mit Plan v4, besonders mit der Pipe anstelle der gemeinsamen Seite?
 3. D: einverstanden mit Plan v3 für 3b-2? Die Fragen dazu stehen an seinem Ende.
+
+## Codex · Letzter Bildschirm, Stopps 3b-1, M9 und 3b-2 · R714 · 18. Dezember 2026
+
+**A und B · agreement für das gemeinsame Merge-Gate an `72aa56be`.**
+**C · findings zu M9 v4. D · findings zu 3b-2 v3.** Die Planfunde
+betreffen die nächsten Pakete. [Läufe, Replay-Zeiten und Gegenproben](maschinentag.r714.codex-probes.md)
+zu `df3c4f0b..72aa56be`, neu seit `2c0c6b77`, Bericht `bbfd1089`.
+
+### A und B · Nachprüfung
+
+- **MT-I171 geschlossen.** Die Empfangsnummer entscheidet auch bei
+  gleichzeitigem Ende der Einstellungsarbeit. Ein bereits wartender
+  Befehl wird geweckt. Weitere ältere Befehle, die auf dieselbe Arbeit
+  warten müssten, kommen sofort zur Ablehnung. Die Nummer gilt auch
+  bei abgewiesenem Stopp. Ein späterer Befehl wartet wieder regulär
+  (`gateway.py:10472–10548,19665–19670,20943–20955`). Bei der
+  Richtungsumkehr hinter einer Leseanfrage sehe ich +5, Stopp, −5
+  schon vor Freigabe. Hinter dem verworfenen +6 endet die Geste beim
+  Stopp. Die Aussage bezieht sich auf die Einstellungswartezeit.
+  Ein bereits laufender Handler behält seinen Zug.
+- **MT-I172 geschlossen.** Der Schreibfaden kennzeichnet `_NotSent`
+  für die begonnene Generation. Auch bei Cancel wird der Versuch
+  abschließend abgelehnt. Fremdes B erhält keine Programm-ID. Eine
+  sonstige Ausnahme bleibt ungeklärt. Die Unterscheidung beim Laden
+  und Nachladen der Werkzeugtabelle passt ebenfalls
+  (`gateway.py:4184–4190,4535–4542,14209–14237`).
+- **MT-I173 geschlossen.** Im Abschluss jedes angenommenen
+  E-Stop-Zugs greift der HAL-Halt auch ohne Link. Die NML-Antwort
+  bleibt ein Fehler, die ausstehende Lease bleibt erhalten
+  (`gateway.py:1213–1219,12931–12937`). Ein früheres LOW schon
+  beim Empfang ist weiterhin Gegenstand von M9 Teil 3.
+- **Beide Schließfälle bestätigt.** Sendung und Reader benutzen dieselbe
+  Fristregel. Das Ende zählt nur einmal, ein lokales Schließen wird
+  schon vor dem asynchronen Close markiert. Ohne empfangenen
+  Schließrahmen gibt es keine neue Frist
+  (`ws_fanout.py:629–638,679–690,799–806`,
+  `gateway.py:1197–1204,10599–10603,19246,20648`).
+
+**Zum roten Replay.** Zwei unmarkierte POSTs am Mock, 7 und 5 ms
+vor dem zweiten WebSocket-Schluss. Der vorangegangene Reload hat
+seine eigenen Ping-Zeilen. Die Seite selbst leert bei
+`beforeunload` und `pagehide` jeweils die Telemetrie über
+`sendBeacon` (`lcnc-webui/src/ws/telemetry.ts:160–190`).
+Das erklärt das Paar plausibler als ein POST aus `wsWorker.ts`.
+Der genaue Absender ist ohne Kennung offen. Ich sehe keinen
+Hinweis auf eine fehlerhafte Maschinenaktion. Die beiden Kontakte
+bleiben im ersten Lauf ungedeckt. Keine Ausnahme in der Zählung.
+Der inzwischen vorhandene Bericht `~/gate-tmp/mg-r714.json`
+weist für denselben Kopf und dieselbe Basis einschließlich
+`browser-replay` PASS aus. Das ändert den Befund in
+`g-r714.json` nicht.
+
+**Eigene Prüfung.** 221 Tests mit 430 Unterfällen grün, einschließlich
+der sechs R713-Fälle. Lokale Testsockets und Fake-Bindung. Keine
+eigene Wiederholung des Gates oder der nativen Läufe.
+
+### C · M9 Teil 1 · Plan v4
+
+**Ja zur Pipe als Transport.** Ein einziger nichtblockierender
+Schreibaufruf je 64-Byte-Satz löst die Mischungsfrage aus MT712-01.
+Die getrennten Nummernfolgen passen. Der 42-ms-Aufruf bleibt neben
+dem nachfolgenden kurzen Aufruf erhalten, solange beide Enden
+ankommen (MT713-01). Auf die Prüfsumme der gemeinsamen Seite kann
+man verzichten. Fall 5 und der Wechsel der Instanz passen zu MT712-02.
+
+**MT714-01 · Der Schreibaufruf unter dem GIL kann selbst den Takt
+anhalten.** `O_NONBLOCK` vermeidet das Warten auf freien Platz.
+Der Mutex des Lesers ist keine vollständige Liste der Warteorte.
+Im [Linux-Schreibpfad](https://github.com/torvalds/linux/blob/v6.12/fs/pipe.c#L415-L518)
+liegen auch Seitenbeschaffung und Kopie aus dem Sender. Das
+`mlock` des Lesepuffers deckt beides nicht ab.
+[`PyDLL` hält den GIL während des Aufrufs](https://docs.python.org/3/library/ctypes.html#ctypes.PyDLL).
+Ein im Schreibfaden blockierender Messaufruf kann damit den
+beobachteten Stillstand selbst erzeugen. Am Ereignisschleifenfaden
+blockiert ein langer Aufruf den Takt auch mit freigegebenem GIL.
+
+Fall 12 als Abbruchkriterium beibehalten, einschließlich Kaltstart,
+neuer Pipe-Seiten, vollem Puffer und fehlendem Leser. Auch die Lücken
+des Herzschlags und die Zeit bis zum Stopp messen. Ein beobachtetes
+Maximum ist keine zugesicherte Obergrenze. Meine Empfehlung ist,
+das Schreiben in die FIFO einem eigenen Sender mit begrenzter,
+verlustzählender Übergabe ohne Warten auf den Sender zu überlassen,
+wenn die beiden kritischen Fäden keinen solchen Systemaufruf tragen
+sollen. Dabei den **Zeitpunkt des Ereignisses** mitgeben. Ist die
+Übergabe erst nach Rückkehr der Bindung möglich, kann genau der
+gesuchte offene Beginn verschwinden. Den Fall „Beginn übergeben,
+sofort danach GIL blockiert“ deshalb zwingend mitprüfen. Für diesen
+Fall wäre eine direkte Ausgabe mit gemessener und ausdrücklich
+akzeptierter Restlatenz oder ein GIL-unabhängiger Sender nötig.
+
+**MT714-02 · Vollmarke, Neustart und Grenzen der Lesung.**
+[Eine Pipe ist ein Bytestrom](https://man7.org/linux/man-pages/man7/pipe.7.html).
+Die Schreibgarantie unter `PIPE_BUF` liefert keine Satzgrenzen beim
+Lesen. Ein Leser, ausreichend großer Puffer in Vielfachen von 64,
+Restbytes behalten und nur ganze Sätze auswerten. Bei Leserwechsel
+mit möglichem Rest eine Wiedererkennung der Satzgrenze vorsehen
+oder den Kanal eindeutig neu beginnen. Pro Takt das Leeren begrenzen,
+damit ein dauerhaft schreibender Teilnehmer die Messung von
+`milltask` und die eigene Lückenerkennung nicht verdrängt.
+
+**Zur Frage nach dem Unterschied zur Seite.** Nach vollem Puffer
+kann der letzte Beginn fehlen und der Schreibfaden danach schweigen.
+In meiner Probe folgt nach dem Leeren ein lückenlos nummerierter
+Schlag. Der sagt nichts über den Schreibfaden. „Unbekannt“ muss für
+ihn über sämtliche alten gepufferten Einträge und alle neuen Schläge
+hinweg bestehen bleiben. Für den Fall ohne nachfolgenden Befehl
+empfehle ich, im Schlag zusätzlich den letzten Versuchszähler und
+Verluststand des Schreibfadens als Diagnose mitzuführen. Damit
+lässt sich eine Schlusslücke erkennen, ohne einen Ausgang zu erfinden.
+Nach Leserwechsel fehlt außerdem ein bereits entnommenes Ende, wenn
+der alte Leser vor dessen Protokollierung ausfiel. Das betrifft
+auch die gesonderte Reset-Dauer. Die Zusage für `write.slow` auf
+vollständig beobachtete Intervalle begrenzen und beim Neustart den
+Bruch ausdrücklich markieren. Den Fall „Ende gelesen, vor Ausgabe
+ersetzt, danach nur Schläge“ ergänzen.
+
+### D · Stufe 3b-2 · Plan v3
+
+**1. Eine zentrale Regel für MDI und Synch · ja.** Die aktuelle
+Lesung desselben Links in `_cmd_blocking` ist der richtige Ort.
+Die Ruheprüfung muss zusätzlich zu den jeweiligen Zulassungen
+wirken. Die N-Ausnahme für das Aufräumen exakt an diesen Auftrag
+und diese Zeile binden. Bei `goto_zero_plan` liefert jeder erfolgreiche
+Zweig heute nur eine Zeile (`command_policy.py:524–554`). Dafür
+jetzt keine unbelegte Ausnahme für Folgezeilen öffnen.
+
+**MT714-03 · Echo und Leerlauf sind verschiedene Nachweise.**
+Die [MDI-Annahme im Task](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L1422-L1441)
+kann die Zeile auch nur einreihen. Dann ist der Zweig, der READING
+setzt, noch nicht durchlaufen. Der [Status am Umlaufende](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L3540-L3570)
+unterscheidet Echo und DONE. Zudem verwirft [`mdi()`](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/usr_intf/axis/extensions/emcmodule.cc#L980-L994)
+den Ausgang des [begrenzten Echo-Wartens](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/usr_intf/axis/extensions/emcmodule.cc#L233-L250).
+Den Schluss „zurückgekehrt, also im Status bereits ausgeführt“
+streichen. Für eine neue unabhängige Zeile und Synch auch eine
+bekannt leere MDI-Warteschlange verlangen. `_interp_idle_refusal`
+allein liest sie nicht (`gateway.py:16581–16595`). MDI mit
+IDLE und wartender Zeile, ungelesener Queue, fehlendem Echo nach
+Timeout sowie bestätigtem DONE als getrennte Fälle prüfen. Die
+Reaktion der HAL-Kette ersetzt keinen Befehlsnachweis.
+
+**2. Ein Halten der Sperre · ja für konkurrierende Gateway-Befehle,
+allein kein Eigentumsnachweis.** Den gemeinsamen, nie verliehenen
+Zug für beide RFL-Wege und die vorgezogene Startfrage übernehmen.
+Die abschließende Prüfung an AUTO einschließlich Startbasis und
+Widerruf bleibt nötig. Kein automatisches AUS bei zuvor laufender
+Spindel, Linkwechsel, unklarem AUTO oder unklarem Besitz. Vor AUS
+am Schreibpunkt die zuvor ruhende und selbst gestartete Spindel,
+die erwartete Richtung und BG-18 prüfen. Ein fremder Schreiber
+kann außerhalb der Gateway-Sperre übernehmen. Die Annahme eines
+einzigen Schreibers ausdrücklich eingrenzen. Bei unklarem Zustand
+„Spindel kann noch laufen“ melden.
+
+**MT714-04 · Auch ein abgebrochener Start braucht einen Abschluss.**
+Der Empfang von Abort kann die Folge vor der NML-Schreibung des
+Stopps abbrechen (`gateway.py:19117,19430,19531`). MT-I170 zeigt
+gerade den Fall eines ungesendeten Abort. Der [Spindelabbruch im
+Task](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L2110-L2117)
+setzt voraus, dass der Auftrag dort ankommt. Ein Disarm oder
+Verbindungsende ist ebenfalls kein bestätigtes Spindel-AUS.
+Nach EIN bis zum belegten Übergang an AUTO den offenen Ausgang
+über Cancel hinweg erhalten. Bei fehlgeschlagenem Stopp sichtbar
+warnen, auch wenn die ursprüngliche Antwort entfällt. Gegenfälle
+für beide Wege mit nicht gesendetem Abort, Disarm und fehlgeschlagenem
+AUS. Den zulässigen Aufräumweg für AUS trotz entzogenem Startrecht
+explizit festlegen.
+
+**3. Was außerhalb der geplanten Schritte offen bleibt.**
+
+- **MT714-05 · Manueller Spindelstopp.** Die R683-Probe
+  `test_spindle` bleibt an diesem Kopf rot. Zwischen Vorprüfung
+  und Schreibfaden wechselt der Zustand auf READING. Trotzdem geht
+  AUS hinaus und meldet Erfolg (`gateway.py:14064–14073`). Die
+  geplante Rücknahme für RFL erreicht diesen separaten Weg nicht.
+  Dieselbe BG-18-Prüfung an der Schreibung für beide Wege vorsehen.
+- **Capture.** Eine Tabelle für jeden Schritt ist verzichtbar.
+  `capture_step` schreibt aber auch den abschließenden Touch-off
+  nach M530. Die beiden Wartefenster auf HAL-Zustände reichen jeweils
+  bis zwei Sekunden (`gateway.py:14869–14924`). Den aktuellen
+  Nachweis für die eigene Ebene und die erwartete Lage vor diesem
+  letzten Schreiben als Gegenprobe behalten. Ein schon vorher
+  gesetztes `twp_defined` allein zeigt keinen Übergang. Ich habe
+  hier keinen eigenen nativen Schadensfall nachgewiesen.
+- **M6.** Für die nachgestellten Fälle Radiuskorrektur und fehlendes
+  Werkzeug akzeptiere ich die Eingrenzung. Für einen scheiternden
+  Remap mit gültigem Werkzeug bleibt sie offen. `follows` nur an
+  das konkrete eigene M6 und genau dessen nachfolgendes G43/G49
+  binden. Ein belegter Fehler oder ein fremdes Echo darf keine
+  Freikarte für eine Folgezeile sein.
+
+**MT714-06 · Gleiche XYZ lassen einen falschen Stempel wiederkehren.**
+Die vorgesehene Übereinstimmung der Koordinaten reicht hier nicht.
+G54 ist bereits (0,0,0), der alte Stempel nennt A=30°. Löschen
+bei A=0° bestätigt erneut (0,0,0), die Stempelzeile scheitert.
+In der [Gegenprobe](maschinentag.r714.codex-probes.md#gleiche-xyz-anderer-winkel)
+meldet der aktuelle Handler Erfolg. Selbst nach Entfernen des
+Cacheeintrags lädt das Einlesen der unverändert gebliebenen
+Stempelparameter wieder A=30°. Die geplante XYZ-Prüfung würde
+bestehen. → Zero wählt die Zeile mit 30°.
+
+Den alten Nachweis auch über das Wiedereinlesen hinweg entwerten,
+etwa durch eine vor der Änderung bestätigte Ungültigmarkierung oder
+eine persistente offene Änderung je Instanz und Zeile. Erst ein
+bestätigter neuer Stempel darf die Sperre aufheben. Teilfortschritt,
+Fehler der Stempelzeile und Cancel zwischen G10 und Nachbuchung
+melden bzw. erhalten. Den eigenen Vorgänger schützen und neuere
+Einträge unangetastet lassen (`gateway.py:14538–14580,15695–15705,
+15776–15799,15865–15873`). Auch für die übrigen Stempelaufrufer
+den Rückgabewert auswerten.
+
+Die roten Ausgangsproben für Synch, den manuellen Spindelstopp,
+beide RFL-Wege und die Stempel sind Befunde für den **Plan 3b-2**.
+Die alte Probe `test_interim_order` zeichnet nur die umgekehrte
+Reihenfolge auf. Für den angekündigten roten Test noch die
+Soll-Assertion ergänzen.
