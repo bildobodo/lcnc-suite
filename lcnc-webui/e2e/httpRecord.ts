@@ -18,12 +18,19 @@
 //  - the CLOSING mark of a context, written right before it closes (the
 //    fixture's own close and a spec's `context.close()`), and the service
 //    workers it holds then (`serviceWorkers: "block"` — none may exist);
+//  - the PAGE-CLOSING mark of a spec's `page.close()`; before either mark
+//    every `sendBeacon` of the closing pages is marked `e2e_beacon=<nonce>.<n>`
+//    and the mark lists the nonces (`beacons`): Chromium sends a page's
+//    unload beacon after the page's interception is gone — no request
+//    event, no route, so no id —, and the replay covers such a contact
+//    only by its mark (gate g-r714, lifecycle.spec);
 //  - the request's projection (e2e/routeProjection.ts): its route template
 //    and variant — never a query VALUE, a body or a header value.
 //
 // What it changes, measured (R389 probe): no test result; a request a page
 // issues while its context closes no longer reaches the mock (it stays in
 // this log, class "closing"); Firefox no longer asks for /favicon.ico.
+import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserContext, Page, Request, Route } from "@playwright/test";
@@ -172,9 +179,45 @@ function wrapRouting(target: Page | BrowserContext, scope: "page" | "context", i
   };
 }
 
-/** Write the closing mark of a context and its service workers, then close it. */
+/** How long marking a closing page may take: a page held by a dialog or a
+ *  paused script never answers — it closes unmarked, and a beacon of it that
+ *  reaches the mock without its id stays a finding. */
+const MARK_MS = 1_000;
+
+/** Mark every later `sendBeacon` of a page `e2e_beacon=<nonce>.<n>` — the
+ *  nonce, or null for a page that is closed, not an http page, or did not
+ *  answer in MARK_MS. One wrapper per document; a second call gives it a new
+ *  nonce and counts from 1 again. */
+async function markUnloadBeacons(page: Page): Promise<string | null> {
+  if (page.isClosed() || !/^https?:/.test(page.url())) return null;
+  const nonce = randomUUID();
+  const marked = page.evaluate((n) => {
+    const w = window as unknown as { __e2eBeaconSend?: Navigator["sendBeacon"]; __e2eBeaconNonce: string; __e2eBeaconN: number };
+    if (!w.__e2eBeaconSend) {
+      const send = navigator.sendBeacon.bind(navigator);
+      w.__e2eBeaconSend = send;
+      navigator.sendBeacon = (url: string | URL, data?: BodyInit | null) => {
+        const u = new URL(String(url), location.href);
+        u.searchParams.set("e2e_beacon", `${w.__e2eBeaconNonce}.${++w.__e2eBeaconN}`);
+        return send(u.href, data);
+      };
+    }
+    w.__e2eBeaconNonce = n;
+    w.__e2eBeaconN = 0;
+  }, nonce).then(() => nonce, () => null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>(res => { timer = setTimeout(() => res(null), MARK_MS); });
+  try { return await Promise.race([marked, late]); } finally { clearTimeout(timer); }
+}
+
+const marksOf = async (pages: Page[]): Promise<string[]> =>
+  (await Promise.all(pages.map(markUnloadBeacons))).filter((n): n is string => n !== null);
+
+/** Write the closing mark of a context, its service workers and the beacon
+ *  nonces of its pages, then close it. */
 async function closeMarked(context: BrowserContext, ctx: string, close: () => Promise<void>): Promise<void> {
-  write({ k: "closing", ctx, sw: context.serviceWorkers().length });
+  const beacons = await marksOf(context.pages());
+  write({ k: "closing", ctx, sw: context.serviceWorkers().length, beacons });
   await close();
 }
 
@@ -201,7 +244,18 @@ export async function instrument(context: BrowserContext, origin: HttpOrigin, ho
     await route.continue({ headers: { ...route.request().headers(), [REQ_HEADER]: `req:${id}` } });
   });
   wrapRouting(context, "context", ids, ctx);
-  const pageWrap = (p: Page) => { if (!wrappedPages.has(p)) { wrappedPages.add(p); wrapRouting(p, "page", ids, ctx); } };
+  const pageWrap = (p: Page) => {
+    if (wrappedPages.has(p)) return;
+    wrappedPages.add(p);
+    wrapRouting(p, "page", ids, ctx);
+    // a spec's page.close(): the page's beacons marked, then the mark
+    const pclose = p.close.bind(p);
+    p.close = async (o?: Parameters<Page["close"]>[0]) => {
+      const beacons = await marksOf([p]);
+      write({ k: "pageclosing", ctx, beacons });
+      return pclose(o);
+    };
+  };
   context.pages().forEach(pageWrap);
   context.on("page", pageWrap);
   // a page a spec opens is wrapped before the spec can route on it

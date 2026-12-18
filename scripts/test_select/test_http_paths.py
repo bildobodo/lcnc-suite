@@ -49,14 +49,20 @@ class Rec:
         return self
 
     def contact(self, path: str, req_id: str | None, *, served: str | None = "static", status: int | None = 200,
-                method: str = "GET", qkeys: list | None = None, origin: dict | None = None, closed: bool = False) -> Rec:
+                method: str = "GET", qkeys: list | None = None, origin: dict | None = None, closed: bool = False,
+                beacon: str | None = None) -> Rec:
         self.mock.append(("m1", {"kind": "http", "method": method, "path": path, "qkeys": qkeys or [],
                                  "origin": ORIGIN if origin is None else origin, "req_id": req_id, "status": status,
-                                 "served": served, **({"closed": True} if closed else {})}))
+                                 "served": served, **({"closed": True} if closed else {}),
+                                 **({"beacon": beacon} if beacon is not None else {})}))
         return self
 
-    def closing(self, t: int, sw: int = 0) -> Rec:
-        self.lines.append({"t": t, "k": "closing", "ctx": "c1", "sw": sw})
+    def closing(self, t: int, sw: int = 0, beacons: list | None = None) -> Rec:
+        self.lines.append({"t": t, "k": "closing", "ctx": "c1", "sw": sw, **({"beacons": beacons} if beacons is not None else {})})
+        return self
+
+    def pageclosing(self, t: int, beacons: list, ctx: str = "c1") -> Rec:
+        self.lines.append({"t": t, "k": "pageclosing", "ctx": ctx, "beacons": beacons})
         return self
 
     def judge(self, tmp: Path, loaded: set | None = None, expect: list | None = None, close: bool = True,
@@ -356,3 +362,58 @@ def _predecessor_in_another_context(r: Rec) -> Rec:
 def test_every_line_and_reference_is_bound(tmp_path, build, why):
     res = build(Rec()).judge(tmp_path)
     assert any(why in f for f in res["findings"]), res["findings"]
+
+
+N1 = "0f1e2d3c-4b5a-4968-8776-655443322110"
+N2 = "1f1e2d3c-4b5a-4968-8776-655443322111"
+
+
+def test_an_unload_beacon_of_a_closing_page_is_covered_by_its_mark_alone(tmp_path):
+    """Gate g-r714 (lifecycle.spec, page.close()): two POST /telemetry reached
+    the mock without an id and without any request line — Chromium sent the
+    page's unload beacons after its interception was gone. The record marks
+    the closing page's beacons and names the nonce in its mark; the mark
+    covers each such contact by identity, once."""
+    def beacons(*marks: str, page: bool = True) -> Rec:
+        rec = Rec()
+        rec = rec.pageclosing(5, [N1]) if page else rec.closing(5, beacons=[N1])
+        for m in marks:
+            rec.contact("/telemetry", None, method="POST", qkeys=["e2e_beacon"], served="handler", beacon=m)
+        return rec
+    for page in (True, False):
+        res = beacons(f"{N1}.1", f"{N1}.2", page=page).judge(tmp_path)
+        assert res["findings"] == [], (page, res["findings"])
+        assert res["idless_covered_by_beacon_marks"] == 2
+    for why, rec in {
+        "the same mark twice": beacons(f"{N1}.1", f"{N1}.1"),
+        "a nonce no mark wrote": beacons(f"{N2}.1"),
+        "no mark at all (the g-r714 record)": Rec().pageclosing(5, [N1]).contact(
+            "/telemetry", None, method="POST", served="handler"),
+        "a GET is no beacon": Rec().pageclosing(5, [N1]).contact(
+            "/static/x.woff", None, qkeys=["e2e_beacon"], beacon=f"{N1}.1"),
+        "a mark of no form": beacons(f"{N1}.0"),
+    }.items():
+        assert any("reached the mock" in f for f in rec.judge(tmp_path)["findings"]), why
+
+
+def test_a_beacon_mark_of_another_attempt_covers_nothing(tmp_path):
+    rec = Rec()
+    rec.lines.append({"t": 1, "k": "ctx", "ctx": "c2", "how": "new", **{**ORIGIN, "test": "t2"}})
+    rec.pageclosing(5, [N1], ctx="c2").lines.append({"t": 6, "k": "closing", "ctx": "c2", "sw": 0})
+    rec.contact("/telemetry", None, method="POST", qkeys=["e2e_beacon"], served="handler", beacon=f"{N1}.1")
+    attempts = {**ATTEMPTS, ("t2", 0): {**ATTEMPTS[KEY], "title": "another"}}
+    d = tmp_path / "http"
+    d.mkdir()
+    lines = rec.lines + [{"t": 9, "k": "closing", "ctx": "c1", "sw": 0}]
+    (d / f"{RUN}-w0.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+    res = http_paths.judge(d, RUN, attempts, {**NAME, ("t2", 0): "another"}, BOUND, rec.mock, rec.opens, set(), [])
+    assert any("reached the mock without an id" in f for f in res["findings"])
+
+
+@pytest.mark.parametrize("beacons, why", [
+    ("x", "no list of nonces"), (["not-a-nonce"], "no list of nonces"), ([N1, N1], "written twice"),
+])
+def test_a_damaged_beacon_list_is_red(tmp_path, beacons, why):
+    res = Rec().pageclosing(5, beacons).judge(tmp_path)
+    assert any(why in f for f in res["findings"]), res["findings"]
+

@@ -50,6 +50,16 @@ The classes (`CLASSES`), in the order they are decided:
                    call, so it may reach the mock without its id — it covers
                    ONE id-less contact as a synthetic hop does (merge gate
                    2026-12-17); covered, it stays unassigned
+                   An UNLOAD BEACON of a closing page can reach the mock with
+                   no request line at all: Chromium sends it after the page's
+                   interception is gone (lifecycle.spec's page.close(), gate
+                   g-r714; the second-tab specs before). Right before a page
+                   or a context closes, the record marks every sendBeacon of
+                   its app pages with `e2e_beacon=<nonce>.<n>` and writes the
+                   nonces into the closing mark (`closing` / `pageclosing`,
+                   key `beacons`); an id-less POST whose mark names a nonce of
+                   its own attempt is covered by that mark — by identity, each
+                   mark once, never by count, path or clock
   held             a spec handler entered, no action, no end
   aborted-early    no contact and the transport failed: forwarded, or before any
                    route call (a beacon the browser drops as its page navigates)
@@ -80,7 +90,10 @@ EVIDENCE = frozenset({"served", "fetched"})
 CLASSES = ("aborted", "rewritten", "replaced", "fetched", "fetch-fallback", "fetch-unknown", "ws-handshake",
            "other-server", "redirect-chain", "served", "fallback", "contact-closed", "several", "redirect-hop",
            "closing", "held", "aborted-early", "unknown")
-READ_KINDS = frozenset({"ctx", "req", "act", "fetched", "end", "closing"})
+READ_KINDS = frozenset({"ctx", "req", "act", "fetched", "end", "closing", "pageclosing"})
+#: a beacon mark the record wrote: `<nonce>.<n>` (e2e/httpRecord.ts markUnloadBeacons)
+BEACON_MARK = re.compile(r"^([0-9a-f-]{36})\.([1-9][0-9]*)$")
+NONCE = re.compile(r"^[0-9a-f-]{36}$")
 #: the mock's answers that are its own: a handler, a file, a refusal by status
 ANSWERED = frozenset({"handler", "static", "403", "404"})
 FILE = re.compile(r"-w(\d+)\.jsonl$")
@@ -140,6 +153,7 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
     ops: dict[str, str] = {}
     end: dict[str, dict] = {}
     closing: dict[str, tuple] = {}
+    nonces: dict[str, str] = {}                   # beacon nonce → the context whose closing mark wrote it
     bad_files: set[str] = set()
 
     # ── the binding of the record (R393 VM-I30) ─────────────────────────────
@@ -186,14 +200,24 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
                                 f"its request event is missing")
             if "?" in str(r.get("path")):
                 findings.append(f"request {rid}: a query in the recorded path — the record keeps key names only")
-        elif k == "closing":
+        elif k in ("closing", "pageclosing"):
             c = r.get("ctx")
             if c not in ctx:
-                findings.append(f"a closing mark of a context the record never opened ({c})")
+                findings.append(f"a {k} mark of a context the record never opened ({c})")
                 continue
             if r["_w"] != ctx[c]["_w"]:
-                findings.append(f"context {c}: a closing mark written by worker {r['_w']}, the context's is {ctx[c]['_w']}")
+                findings.append(f"context {c}: a {k} mark written by worker {r['_w']}, the context's is {ctx[c]['_w']}")
                 continue
+            beacons = r.get("beacons", [])
+            if not isinstance(beacons, list) or not all(isinstance(n, str) and NONCE.match(n) for n in beacons):
+                findings.append(f"context {c}: a {k} mark whose beacon nonces are no list of nonces")
+                beacons = []
+            for n in beacons:
+                if n in nonces:
+                    findings.append(f"context {c}: beacon nonce {n} written twice")
+                nonces.setdefault(n, c)
+            if k == "pageclosing":
+                continue                              # a page closed; its context lives on
             closing.setdefault(c, r["_o"])           # a context closed twice keeps its first mark
             if r.get("sw"):
                 findings.append(f"context {c}: {r['sw']} service worker(s) at its close — they are blocked")
@@ -395,13 +419,33 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
     # — one contact each; covered, it stays unassigned
     def room_of(rids: list[str]) -> Counter:
         return Counter(_key3(req[h]["method"], unquote(req[h]["path"]), req[h].get("qkeys")) for h in rids)
-    unassigned = closing_covered = 0
+    unassigned = closing_covered = beacon_covered = 0
     covered: Counter = Counter()
+    used_marks: set[str] = set()
+
+    def beacon_of(key: tuple, m: dict) -> str | None:
+        """The closing mark that covers an id-less contact by identity: a
+        POST carrying `e2e_beacon=<nonce>.<n>` whose nonce a closing or
+        page-closing mark of this very attempt wrote — or None."""
+        got = BEACON_MARK.match(str(m.get("beacon") or ""))
+        if m.get("method") != "POST" or got is None:
+            return None
+        c = nonces.get(got.group(1))
+        return got.group(0) if c is not None and attempt_of(c) == key else None
+
     for key, contacts in idless.items():
         room, late = room_of(synthetic.get(key, [])), room_of(unrouted.get(key, []))
         for m in contacts:
             k3 = _key3(m.get("method"), m.get("path"), m.get("qkeys"))
-            if room[k3] > 0:
+            mark = beacon_of(key, m)
+            if mark is not None:
+                if mark in used_marks:
+                    findings.append(f"{name.get(key, '?')}: {m.get('method')} {m.get('path')}: beacon mark {mark} "
+                                    f"reached the mock twice")
+                else:
+                    used_marks.add(mark)
+                    beacon_covered += 1
+            elif room[k3] > 0:
                 room[k3] -= 1
                 unassigned += 1
                 covered[key] += 1
@@ -410,7 +454,8 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
                 closing_covered += 1
             else:
                 findings.append(f"{name.get(key, '?')}: {m.get('method')} {m.get('path')} reached the mock without an id "
-                                f"— no synthetic redirect hop of the attempt covers it, no closing request")
+                                f"— no synthetic redirect hop of the attempt covers it, no closing request, "
+                                f"no beacon mark of its closing pages")
 
     # every attempt whose page loaded at its mock is in the record
     recorded = {attempt_of(c) for c in ctx}
@@ -470,6 +515,7 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
         "fallback_paths": dict(fallback_paths.most_common()),
         "idless_covered_by_synthetic_hops": unassigned,
         "idless_covered_by_closing_requests": closing_covered,
+        "idless_covered_by_beacon_marks": beacon_covered,
         "ws_handshakes_joined": sum(1 for rid, c in classes.items() if c == "ws-handshake" and rid in ws_joined),
         "per_attempt": {name.get(k, str(k)): rows(c) for k, c in sorted(per.items(), key=lambda kv: name.get(kv[0], str(kv[0])))},
         "measuring_effect": ("the catch-all route: a request a page issues while its context closes does not reach the "
