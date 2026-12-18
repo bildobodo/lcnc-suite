@@ -122,8 +122,10 @@ READ_SITES: dict[str, tuple[Read, ...]] = {
         Read('readFileSync(new URL("../../scripts/test_fixtures/macro_refusals.json"', 1,
              ("scripts/test_fixtures/macro_refusals.json",)),),
     _E + "http-paths.spec.ts": (
-        Read('readFileSync(replay, "utf8")', 2, None, "this run's replay log its own worker's mock writes"),
-        Read('readFileSync(f, "utf8")', 1, None, "that log and this worker's HTTP record (step 5b), searched for the invented token")),
+        Read('readFileSync(replay, "utf8")', 3, None, "this run's replay log its own worker's mock writes"),
+        Read('readFileSync(f, "utf8")', 1, None, "that log and this worker's HTTP record (step 5b), searched for the invented token"),
+        Read('readFileSync(httpRecordFile()!, "utf8")', 1, None,
+             "this worker's HTTP record: the page-closing mark a page.close() wrote (Codex R716)")),
     _E + "routeProjection.ts": (
         Read('readFileSync(new URL("../../scripts/inventory/atoms.py.json"', 1, ("scripts/inventory/atoms.py.json",),
              "the gateway's routes and settings sections — the replay's projection (step 5b)"),),
