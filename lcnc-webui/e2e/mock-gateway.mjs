@@ -277,9 +277,12 @@ const server = createServer(async (req, res) => {
     const qkeys = query ? [...new Set(query.keys())].sort() : [];
     res.on("finish", () => replay({ kind: "http", method: req.method, path: loggedPath(rawPath, path), qkeys, origin, req_id: reqId, status: res.statusCode,
                                     served: res.e2eServed ?? null, ...(beacon !== null ? { beacon } : {}) }));
+    // a contact closed before its answer keeps the mark it was read with: the
+    // replay decides a marked contact by its mark alone (Codex R716 MT-I175)
     res.on("close", () => {
       if (!res.writableFinished)
-        replay({ kind: "http", method: req.method, path: loggedPath(rawPath, path), qkeys, origin, req_id: reqId, status: null, served: null, closed: true });
+        replay({ kind: "http", method: req.method, path: loggedPath(rawPath, path), qkeys, origin, req_id: reqId, status: null, served: null, closed: true,
+                 ...(beacon !== null ? { beacon } : {}) });
     });
   }
   // replay step 5b's counter-cases (e2e/http-paths.spec.ts): a real server

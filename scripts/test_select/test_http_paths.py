@@ -170,8 +170,14 @@ def test_a_request_of_a_closing_page_may_reach_the_mock_without_its_id_once(tmp_
         "its route ran: the id went with it": late("catch-all").contact(font, None),
         "a request to another host": Rec().closing(7).req("1", font, host="localhost:4173", t=20).contact(font, None),
         "a request before the mark": Rec().req("1", font).act("1", "catch-all").end("1").closing(7).contact(font, None),
+        # the one measured case is a read (R716 MT-I175): an unmarked POST
+        # beside a late unrouted POST stays red — a beacon carries its mark
+        "a POST is no read": Rec().closing(7).req("1", "/telemetry", method="POST", t=20).contact(
+            "/telemetry", None, method="POST", served="fallback"),
     }.items():
-        assert any("reached the mock without an id" in f for f in rec.judge(tmp_path)["findings"]), why
+        res = rec.judge(tmp_path)
+        assert res["idless_covered_by_closing_requests"] == (1 if why == "one contact each" else 0), why
+        assert any("reached the mock without an id" in f for f in res["findings"]), why
 
 
 def test_the_firefox_ws_handshake_is_its_own_class_joined_by_its_id(tmp_path):
@@ -417,3 +423,79 @@ def test_a_damaged_beacon_list_is_red(tmp_path, beacons, why):
     res = Rec().pageclosing(5, beacons).judge(tmp_path)
     assert any(why in f for f in res["findings"]), res["findings"]
 
+
+
+def _mark(rec: Rec, mark: str | None, req_id: str | None = None, *, method: str = "POST", closed: bool = False) -> Rec:
+    """A contact at /telemetry carrying the beacon key and, unless None, its mark."""
+    return rec.contact("/telemetry", req_id, method=method, qkeys=["e2e_beacon"], served=None if closed else "fallback",
+                       status=None if closed else 200, closed=closed, beacon=mark)
+
+
+def test_one_mark_reaches_the_mock_once_under_an_id_or_without(tmp_path):
+    """Codex R716 MT-I174: a POST the catch-all routed carries the mark too.
+    The mark is counted over EVERY contact before the split by id: the routed
+    contact keeps its id, the mark covers nothing more — in either order."""
+    def routed(rec: Rec, mark: str) -> Rec:
+        rec.req("a", "/telemetry", method="POST", qkeys=["e2e_beacon"], t=2).act("a", "catch-all")
+        return _mark(rec, mark, "req:a").end("a")
+    m1 = f"{N1}.1"
+    for order in ("routed first", "id-less first"):
+        rec = Rec().pageclosing(1, [N1])
+        rec = _mark(routed(rec, m1), m1) if order == "routed first" else routed(_mark(rec, m1), m1)
+        res = rec.judge(tmp_path)
+        assert f"beacon mark '{m1}' reached the mock 2 times — a send reaches it once" in res["findings"], order
+        assert any("without an id" in f and "reached the mock 2 times" in f for f in res["findings"]), order
+        assert res["classes"] == {"fallback": 1} and res["idless_covered_by_beacon_marks"] == 0, order
+    # the control: two numbers of the same page — the routed one by its id, the id-less one by its mark
+    res = _mark(routed(Rec().pageclosing(1, [N1]), m1), f"{N1}.2").judge(tmp_path)
+    assert res["findings"] == [] and res["classes"] == {"fallback": 1}
+    assert res["idless_covered_by_beacon_marks"] == 1
+
+
+def test_a_routed_beacon_needs_no_closing_mark(tmp_path):
+    """Firefox's unloadInContext marks the beacons with its OWN nonce while the
+    context lives: they reach the mock under their ids (208 marked POSTs in
+    each of the gates g-r713, g-r714, mg-r714, none without an id). An
+    assigned contact needs no closing mark."""
+    rec = Rec().req("a", "/telemetry", method="POST", qkeys=["e2e_beacon"]).act("a", "catch-all")
+    res = _mark(rec, f"{N2}.1", "req:a").end("a").judge(tmp_path)
+    assert res["findings"] == [] and res["classes"] == {"fallback": 1}
+
+
+def test_a_marked_contact_is_decided_by_its_mark_alone(tmp_path):
+    """Codex R716 MT-I175: a mark of a foreign nonce, of no form, on a GET, or a
+    second mark beside one late request line fell into the closing cover. A
+    contact carrying the mark's key or field is decided by the mark ALONE —
+    nothing else covers it; the nonce and the mark are the canonical
+    randomUUID() form over the whole string."""
+    def late(method: str = "POST") -> Rec:
+        return Rec().closing(1, beacons=[N1]).req("a", "/telemetry", method=method, qkeys=["e2e_beacon"], t=2)
+    good = f"{N1}.1"
+    no_form, foreign = "of no form", "of a nonce no closing mark of its attempt wrote"
+    late_get_key = Rec().closing(1).req("a", "/static/x.woff", qkeys=["e2e_beacon"], t=2).contact(
+        "/static/x.woff", None, qkeys=["e2e_beacon"])
+    for why, (rec, reason) in {
+        "a foreign nonce": (_mark(late(), f"{N2}.1"), foreign),
+        "number zero": (_mark(late(), f"{N1}.0"), no_form),
+        "a GET": (_mark(late("GET"), good, method="GET"), "a beacon is a POST"),
+        "a second mark beside one late line": (_mark(_mark(late(), good), f"{N2}.1"), foreign),
+        "the key without its mark": (_mark(late(), None, closed=True), "without its mark"),
+        "a read with the key beside a late read with it": (late_get_key, "without its mark"),
+        "36 dashes": (_mark(Rec().pageclosing(1, ["-" * 36]), "-" * 36 + ".1"), no_form),
+        "a trailing newline": (_mark(Rec().pageclosing(1, [N1]), good + "\n"), no_form),
+        "upper case": (_mark(Rec().pageclosing(1, [N1.upper()]), f"{N1.upper()}.1"), no_form),
+        "not version 4": (_mark(Rec().pageclosing(1, [N1[:14] + "1" + N1[15:]]), f"{N1[:14]}1{N1[15:]}.1"), no_form),
+        "a leading zero": (_mark(Rec().pageclosing(1, [N1]), f"{N1}.01"), no_form),
+    }.items():
+        res = rec.judge(tmp_path)
+        assert res["idless_covered_by_closing_requests"] == 0, (why, res)
+        assert any("reached the mock without an id" in f and reason in f for f in res["findings"]), (why, res["findings"])
+    # a contact closed before its answer keeps its mark (the mock's close branch): its mark covers it
+    res = _mark(late(), good, closed=True).judge(tmp_path)
+    assert res["findings"] == [] and res["idless_covered_by_beacon_marks"] == 1
+
+
+@pytest.mark.parametrize("nonce", ["-" * 36, "0F1E2D3C-4B5A-4968-8776-655443322110", "0f1e2d3c-4b5a-4968-8776-655443322110\n"])
+def test_a_nonce_of_another_form_is_no_nonce(tmp_path, nonce):
+    res = Rec().pageclosing(5, [nonce]).judge(tmp_path)
+    assert any("no list of nonces" in f for f in res["findings"]), res["findings"]

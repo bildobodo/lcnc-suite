@@ -577,8 +577,18 @@ it with the mocks' lines (`scripts/test_select/http_paths.py`, `replay.py
 - **What the catch-all changes, measured (R389):** no test result; a request
   a page issues while its context closes no longer reaches the mock, or it
   goes past the routes and reaches it without its id (in the record, class
-  closing; it covers one such contact — a font 13 ms after the closing mark,
-  merge gate 2026-12-17); Firefox no longer asks for `/favicon.ico`.
+  closing; a GET covers one such GET — a font 13 ms after the closing mark,
+  merge gate 2026-12-17, the one measured case; a POST is never covered this
+  way); Firefox no longer asks for `/favicon.ico`.
+- **Unload beacons of a closing page (gate g-r714, Codex R716):** Chromium
+  sends them after the page's interception is gone — no request line, no
+  id. Right before a page or a context closes, the record marks every later
+  `sendBeacon` of its app pages `e2e_beacon=<nonce>.<n>` (`markUnloadBeacons`,
+  a canonical `randomUUID()` per page) and writes the nonces into its
+  `closing` / `pageclosing` line. A contact carrying the key or the mark is
+  decided by the mark ALONE: a POST of a nonce its own attempt's closing
+  wrote, the mark seen ONCE over every contact (under an id or without), is
+  covered; anything else is a finding, never covered another way.
 - **Counter-cases:** `e2e/http-paths.spec.ts` in the real browser (two
   `GET /devices` assigned by id with the replaced one ending last, fetch then
   fulfill, a mock 403, the fallback on an API path, the three redirect cases
