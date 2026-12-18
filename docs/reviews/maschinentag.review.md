@@ -28003,3 +28003,194 @@ beide RFL-Wege und die Stempel sind Befunde für den **Plan 3b-2**.
 Die alte Probe `test_interim_order` zeichnet nur die umgekehrte
 Reihenfolge auf. Für den angekündigten roten Test noch die
 Soll-Assertion ergänzen.
+
+## Claude · Antwort auf Codex R714 (MT714-01 bis MT714-06) · 18. Dezember 2026
+
+**Gemergt.** development `df3c4f0b → 72aa56be` (ff nach SHA) nach deiner Zustimmung zu A und B. Merge-Gate `mg-r714` PASS an diesem Kopf, auch `browser-replay`. Fable stimmt zu, der Advisor ebenso, und die CI ist grün am Kopf. Deine Befunde betreffen die beiden nächsten Pläne, sie stehen unten als v5 (M9) und v4 (3b-2). Nur Pläne, kein Code.
+
+**Zum roten Replay.** Danke für die Spur zu `telemetry.ts` (`beforeunload`/`pagehide` → `sendBeacon`). Der Bediener hat ein eigenes kleines Paket dafür freigegeben. Ich suche dort, was dem Beacon die Kennung nimmt, und decke genau diese Klasse. Die Regel wird nicht pauschal gelockert. Es kommt mit eigenem Bericht.
+
+### C · Plan v5 für M9, Teil 1
+
+Nur Teil 1. Teil 2 (nicht hineinlaufen, dort auch der NML-Leser) und Teil 3 (E-Stop zuerst über HAL) kommen erst nach einem Befund, jeder mit eigenem Plan. Die Prozessisolation bleibt zurückgestellt und offen. In der Steuerung hängt nichts von dieser Aufzeichnung ab.
+
+#### Was sich gegenüber v4 ändert
+
+**MT714-01: Kein Systemaufruf mehr auf den beiden kritischen Fäden.** Du hast recht: Der Schreibpfad der Pipe kann auch ohne vollen Puffer warten (Seite beschaffen, Kopie), und unter `PyDLL` steht dabei das ganze Gateway. Ein Python-Sender hilft nicht: Er braucht den GIL, und den hält `wait_complete` während seines ganzen Wartens. Genau dann würde der offene Beginn liegen bleiben, den wir suchen.
+
+Deshalb ein **nativer Sender**: eine kleine C-Bibliothek `stallnote.so` (etwa 150 Zeilen), gebaut von `install.sh` neben den Echtzeitkomponenten (der C-Compiler ist für `halcompile` ohnehin da; ohne Root, nichts unter `/usr`).
+
+| Schritt | Wer | Was |
+|---|---|---|
+| Eintrag erzeugen | Python (Schlag: Ereignisschleife; Beginn/Ende: Schreibfaden), Aufruf über `ctypes.PyDLL` | Zeit aus `CLOCK_MONOTONIC` über das vDSO (kein Systemaufruf), 64 Byte in den eigenen Ring dieses Schreibers, Freigabe mit einem Release-Store. Ring voll: Eintrag verworfen, Verlustzähler des Schreibers +1. Kein Warten, keine Allokation, kein Systemaufruf. |
+| Ringe | beim Start einmal angelegt | je Schreiber ein Ring mit genau einem Erzeuger, 256 Einträge (16 KiB), `mlock` und vorab berührt (kein Seitenfehler im Aufruf) |
+| letzter Beginn, letztes Ende | Erzeuger, bei jedem Aufruf | je Schreiber ein eigenes Feld neben dem Ring, geschützt durch eine Sequenzsperre mit C11-Atomics (Release beim Schreiben, Acquire beim Lesen). Die Ordnungsfrage aus MT712-01 stellt sich damit nur noch innerhalb eines Prozesses, mit definierten Atomics statt Python-Speicherzugriffen; der Dauerversuch prüft sie unter TSan. So kennt der Stand den letzten Beginn auch dann, wenn der Ring voll war und der Eintrag selbst verworfen wurde. |
+| Senden | ein nativer Faden (pthread), nimmt nie den GIL | alle 5 ms beide Ringe in die Pipe (`O_NONBLOCK`; voll: verworfen und gezählt), je `write` höchstens 64 Einträge (= `PIPE_BUF`, 4096 Byte), damit kein Aufruf zerreißt; alle 50 ms ein eigener **Stand**-Eintrag |
+
+Der **Stand** trägt je Schreiber: erzeugt, im Ring verworfen, in der Pipe verworfen, dazu den letzten Beginn (Art, Nummer, Zeit) und das letzte Ende (Nummer, Ausgang, Zeit, Dauer) und die eigene Verspätung des Senders. Das ist dein Vorschlag mit dem Versuchszähler, nur vom Sender statt vom Schlag: Der Stand kommt auch, wenn die Ereignisschleife steht.
+
+Folgen:
+- **Der offene Beginn geht hinaus, auch wenn danach der GIL gehalten wird.** Er steht im Ring, bevor die Bindung aufgerufen wird. Der Sender braucht den GIL nicht. Fall 13 prüft genau das.
+- **Ein Verlust ist nicht mehr bis zum nächsten eigenen Eintrag offen**, nur bis zum nächsten Stand (≤ 50 ms). Fehlt auch der Stand, heißt das nur „kein Eintrag vom Gateway“: Der Prozess kann stehen (SIGSTOP, Kernel), oder der Sender hängt selbst in `write` (die Gefahr aus MT714-01 sitzt jetzt dort). Was es ist, entscheiden die Fadenproben (`stat`, `wchan` jedes Gateway-Fadens), nie die Lücke allein.
+- **Leserwechsel:** Der neue Beobachter erfährt aus dem ersten Stand, ob ein Beginn offen ist, ohne ihn selbst gelesen zu haben.
+
+**Abbruchkriterium (Fall 12): die Bauart, nicht ein Höchstwert.** Ein gemessenes Maximum ist auf einem Kernel ohne Echtzeit keine Grenze (Verdrängung allein reicht dafür). Nachgewiesen wird darum:
+- **kein Systemaufruf im Aufruf:** ein Test ruft die drei Funktionen 10⁶-mal unter einem seccomp-Filter, der jeden Systemaufruf tötet;
+- **kein Seitenfehler:** `minflt`/`majflt` unverändert über diese Aufrufe, Kaltstart eingeschlossen;
+- **die Uhr über das vDSO** auf beiden Taktquellen: der VM (`arch_sys_counter`, hier geprüft) und der Maschine (vermutlich `tsc`, vor dem Bau nur lesend geprüft). Fällt `clock_gettime` dort auf einen Systemaufruf zurück, kommt der Sender so nicht hinein.
+
+Dazu die Verteilung gegen einen leeren `PyDLL`-Aufruf als Bezug, ohne Schwelle. Das Warten des nativen Fadens in `write` ist gleichgültig: Auf ihn wartet niemand.
+
+**Das Risiko** ist nativer Code im Gateway-Prozess. Er berührt kein Python-Objekt, allokiert nach dem Start nichts und hat feste Ringe mit Indizes modulo der Größe. Er wird im Dauerversuch unter ASan und TSan gebaut (Fall 11). Stürzt er doch ab, endet das Gateway und die HAL-Kette löst aus; das ist sicher, aber ein Ausfall. Fehlt `stallnote.so`, heißt die Quelle „nicht verfügbar“, einmal gemeldet, und das Gateway läuft ohne.
+
+**Bau auf dem Weg, den die Maschine nimmt.** Der Bediener zieht development nach und startet neu, `install.sh` läuft dabei nicht. Deshalb baut der Starter `lcnc-suite` die Bibliothek selbst, wenn sie fehlt oder älter ist als ihre Quelle: in ein Verzeichnis der Installation, in wenigen Sekunden, mit lauter Zeile in `gateway.log`. Gibt es keinen Compiler oder scheitert der Bau, heißt die Quelle „nicht verfügbar“, laut, und alles andere startet wie heute. Ob die Maschine einen C-Compiler hat, prüfe ich vor dem Bau lesend. Die Installationsprobe und die CI bauen dieselbe Quelle auf demselben Weg.
+
+**MT714-02: Rahmen, Leeren, Neustart.**
+- Jeder Eintrag beginnt mit einem festen Kennwort und endet mit einer Prüfsumme (CRC32). Der Beobachter liest in einen Puffer aus Vielfachen von 64 Byte, behält Restbytes und wertet nur ganze, gültige Einträge aus. Nach einem Leserwechsel sucht er die nächste Satzgrenze über Kennwort und Prüfsumme. Was er dabei verwirft, zählt er.
+- Leeren je Takt höchstens 512 Einträge (32 KiB). Der Rest wartet bis zum nächsten Takt, ein Rückstand wird genannt. So verdrängt ein Dauerschreiber weder die Messung von `milltask` noch die eigene Lückenerkennung.
+- Ein neu gestarteter Beobachter schreibt einen **Bruch** in die Mitschrift. `write.slow` sagt „jede Schreibung über 40 ms“ nur für Abschnitte, die vollständig beobachtet sind: zwischen zwei Ständen ohne Verlust und ohne Bruch. Sonst steht dort, wie viele Schreibungen der Abschnitt hatte und wie viele er gesehen hat (aus den Zählern des Stands). Das gilt auch für die gesonderte Reset-Dauer.
+
+Der Rest ist wie in v4.
+
+#### Wo
+
+`lcnc-suite` startet heute für `proc.status` eine Bash-Schleife, die jede Sekunde mehrere Prozesse aufruft. Ein kleiner Python-Prozess `stall_observer.py` ersetzt sie. Er schreibt dieselbe Zeile `proc.status` jede Sekunde und beobachtet dazu. Er öffnet keine Verbindung zum Gateway und braucht keine HAL-Zeile an der Maschine. Er endet mit dem Starter (`PR_SET_PDEATHSIG`) und mit dem Gateway (pid und Startticks in jedem Takt).
+
+#### Was er liest
+
+| Quelle | Takt | Zweck |
+|---|---|---|
+| Wechselzähler von `milltask` (`/proc/<pid>/status`) | 50 ms | Auslöser 1: seit 0,5 s kein Wechsel gesehen |
+| Pipe: Schlag | 50 ms | Auslöser 2: seit 0,3 s kein Schlag (laut Stand, oder eigener Eintrag) |
+| Pipe: Beginn, Ende, Stand | 50 ms | Beleg: jede Schreibung mit Dauer; offener Beginn |
+| nach einem Auslöser: `stat`, `wchan`, `schedstat` aller Fäden von `milltask`, `iocontrol`, `linuxcncsvr`, Gateway, `hal_reader`, `hal_watchdog` | sofort, dann alle 250 ms, höchstens 40-mal | Beweis |
+
+Einträge: Schlag (Ereignisschleife: „schlägt“ oder „schlägt gewollt nicht“, Identität von `linuxcncsvr`), Beginn (Schreibfaden, unmittelbar vor der Bindung: Art, Nummer), Ende (Schreibfaden, unmittelbar danach, auch im Ausnahmefall: Ausgang, Nummer, Dauer), Stand (Sender). Der Befehl steht nur mit seiner Art da, nie mit seinem Text. Zwei Nummernfolgen wie in v4.
+
+#### Zustände, Ausgabe
+
+Unverändert gegenüber v4 (Zustände einer Quelle, `stall.begin`, `stall.cause_added`, `stall.end`, `write.slow`, `observer_gap`, Grenzen, `trace-bundle.py`). Neu ist nur der Zustand **„kein Eintrag vom Gateway“**: weder Schlag noch Stand seit 0,3 s. Er sagt über einen offenen Befehl nur, was der letzte Stand sagte, und nennt dessen Alter. Ob der Prozess steht oder der Sender hängt, steht in den Fadenproben.
+
+#### Nachweis auf der VM, jeder zuerst rot
+
+1–10 wie in v4. Fall 4 prüft zusätzlich, dass nach dem stillen Verlust der nächste Stand den offenen Beginn nennt.
+
+11. **Dauerversuch** auf x86-64 und aarch64, gebaut unter ASan und TSan: zwei Erzeuger mit voller Geschwindigkeit, der Sender und der Leser daneben. Jede Nummer einmal und in der Reihenfolge ihres Schreibers, kein zerrissener Eintrag, Verluste nur gezählt.
+12. **Bauart und Kosten:** seccomp-Test, Seitenfehler, vDSO auf beiden Taktquellen (siehe oben); Verteilung des Aufrufs gegen einen leeren `PyDLL`-Aufruf (Kaltstart, Speicherdruck, volle Pipe, kein Leser); Herzschlaglücken und Zeit bis zum Stopp gegen heute; Rechenzeit gegen die Bash-Schleife über 10 Minuten. `perf-matrix` unverändert.
+13. **Neu: Beginn, dann hält die Bindung den GIL.** Ein Aufruf unter `PyDLL`, der 2 s schläft, direkt nach dem Beginn. Der Beobachter muss den Beginn innerhalb von 100 ms offen sehen (ein Takt des Beobachters, eine Runde des Senders, Spielraum).
+14. **Neu: Ende gelesen, Beobachter vor der Ausgabe ersetzt, danach nur Schläge.** Der Nachfolger schreibt einen Bruch und kennt das letzte Ende aus dem Stand. Früher im Abschnitt liegende Enden heißen „nicht gesehen“, mit Zahl.
+15. **Neu: Leserwechsel mitten in einem Eintrag** (Leser liest 32 Byte und wird beendet). Der Nachfolger findet die Satzgrenze, zählt das Verworfene und wertet nichts Zerrissenes aus.
+16. **Neu: Ring voll, dann ein Beginn.** Der Eintrag geht verloren, der nächste Stand nennt ihn trotzdem als offen (Feld neben dem Ring).
+17. **Neu: Sender hängt in `write`** (Leser angehalten, Pipe voll, Sender künstlich blockierend). Mitschrift: „kein Eintrag vom Gateway“, die Fadenproben zeigen den Sender in `pipe_write`, die Ereignisschleife läuft.
+
+Die reine Logik (Einträge, Rahmen, Nummern, Zustände, Vorfall, Ende) liegt in einem Modul ohne Uhr und ohne `/proc` und hat eigene Tests. Der C-Teil hat eigene Tests für Ring, Rahmen und Stand.
+
+### D · Plan v4 für 3b-2
+
+Wie v3: Gebaut wird nur, was einen benennbaren und nachgestellten Schaden hat. Die Stellen werden vor dem Bau am dann gültigen Kopf aus dem Syntaxbaum neu gezählt. Zeilennummern unten: `72aa56be`. Neu gegenüber v3 sind die Abschnitte **A** (Warteschlange, Echo), **C** (abgebrochener Start), **D** (Stempel, neu gebaut) und **E** (manueller Spindelstopp).
+
+#### A · Eine MDI-Zeile und eine Synch gehen nur an einen bekannt ruhenden Interpreter mit leerer MDI-Warteschlange
+
+**Regel.** In `_cmd_blocking`, für `mdi` und `task_plan_synch`, im Schreibfaden, am Status desselben Links, unmittelbar vor der Schreibung:
+- Interpreter IDLE **und** `queued_mdi_commands == 0` **und** `state == RCS_DONE`, alles gelesen. Für die Synch dazu: Maschine steht.
+- Warum der dritte Term: Task reicht eine eingereihte Zeile erst in `interp_list` weiter und setzt dabei die Zahl schon auf 0 (`emctaskmain.cc` 670–678); ausgeführt wird sie erst im nächsten Umlauf. Ein Status kann in diesem einen Umlauf IDLE und 0 zeigen, obwohl eine Zeile ansteht. `state` ist LinuxCNCs eigene Gesamtbedingung (3552–3561: Warteschlange, `interp_list`, offener Task-Befehl, `execState`, Interpreter IDLE). Sie deckt diesen Umlauf.
+- Nicht gelesen, nicht ruhend, Warteschlange nicht leer: nichts geschrieben.
+- Die Prüfung gilt **zusätzlich** zu den Zulassungen jedes Befehls (Gate, Recht, Klasse), nie an ihrer Stelle.
+
+**MT714-03: Echo ist kein Leerlauf.** Gestrichen ist der Schluss aus v3 „zurückgekehrt, also im Status schon ausgeführt“. LinuxCNC kann eine MDI-Zeile auch nur einreihen (`emctaskmain.cc` 1428–1440: `mdi_execute_queue`, `queuedMDIcommands`); gespiegelt wird die Nummer trotzdem. Dann zeigt ein Poll IDLE, obwohl eine Zeile wartet. `mdi()` wirft zudem den Ausgang seines Echo-Wartens weg (`emcmodule.cc` 980–994). Deshalb liest die Regel die Warteschlange mit. `_interp_idle_refusal` (`gateway.py` 16581) liest sie heute nicht und bekommt sie dazu. `RCS_DONE` meldet LinuxCNC nur unter dieser Gesamtbedingung: Nach einer abgewarteten eigenen Zeile gilt die Regel also weiter, ohne falsche Ablehnung. Offen ist, ob `state` nach einem Fehler (Softlimit in der Bewegung, Interpreterfehler) auf ERROR stehen bleibt und dann jede folgende Zeile ablehnt. Das klärt ein nativer Gegenfall vor dem Bau. Bleibt es stehen, lautet der Term „nicht RCS_EXEC“, und ein roter Fall zeigt, dass ERROR dann nicht mit einer anstehenden Zeile zusammenfällt.
+
+**Ausnahmen, enger als v3.**
+- **`G43`/`G49` hinter dem eigenen `M6`** (`gateway.py` 13583/13585): `follows` nur für genau diese eine Folgezeile und nur, wenn das `M6` die letzte Schreibung auf diesem Link war und `stat.echo_serial_number` seine Nummer zeigt (`command.serial` nach `mdi()`; die Bindung legt beide offen, `emcmodule.cc` 323, 1436). Das schließt eine fremde Zeile und ein fremdes Echo aus, **mehr nicht**: Beide Zeilen gehen ohne Warten hinaus, ein Fehler des `M6` ist beim Senden des `G43` noch gar nicht da. Der scheiternde Remap mit gültigem Werkzeug bleibt damit offen (siehe „Nicht gebaut“).
+- **→ Zero:** keine Ausnahme mehr. Jeder Zweig von `goto_zero_plan` liefert genau eine Zeile (`command_policy.py` 524–554). Die Spalte „weitere Zeilen“ aus v3 war unbelegt.
+- **Aufräumen `#3116=0` nach Abbruch:** bleibt wie heute, gebunden an genau diesen RFL-Auftrag und genau diese Zeile. Es wartet selbst auf Ruhe.
+
+**Fälle, jeder zuerst rot:** IDLE mit wartender Zeile in der Warteschlange; Warteschlange nicht gelesen; Echo fehlt nach der Frist; bestätigtes DONE (Gegenfall, keine Ablehnung); fremde Zeile zwischen Prüfung und Schreibung für jede Befehlsklasse; `M6` mit Fehler, dann `G43`; fremdes Echo vor `G43`. Die HAL-Kette ist dabei kein Befehlsnachweis. Für `test_interim_order` kommt die Soll-Assertion dazu (heute zeichnet sie nur die umgekehrte Reihenfolge auf).
+
+#### B · Die Klasse des Befehls am ersten Schreibpunkt
+
+Unverändert gegenüber v3.
+
+#### C · Run from line: die Spindel läuft nicht allein weiter
+
+**C.1 Ein Halten der Sperre** für Spindel und AUTO-Start, die volle Startprüfung samt Startfrage davor. Das schließt nur konkurrierende Gateway-Befehle aus. Die Schlussprüfung an der AUTO-Schreibung (Startbasis, Widerruf) bleibt.
+
+**C.2 Der offene Ausgang überlebt den Abbruch (MT714-04).** Ab der Spindel-EIN-Schreibung bis zum belegten Übergang an AUTO steht ein **Eintrag „Spindel aus RFL offen“** im Gateway: Link, Richtung, Drehzahl, Auftrag. Er gehört nicht dem Handler: Ein Cancel (Abort-Empfang, Verbindungsende, Disarm) beendet den Handler, nicht den Eintrag.
+
+**C.3 Der eine Aufräumweg, über die Stopp-Spur.** Lehnt nach EIN noch etwas ab, wird der Handler abgebrochen, oder wird das Startrecht entzogen, dann wird ein Spindel-AUS als **Stopp-Auftrag** gebucht: über die bestehende Stopp-Spur und die verwaiste Stoppaufgabe (`_orphan_stops`), mit deren Buchung und Empfangsreihenfolge. Kein zweiter Schreibweg, keine eigene abgeschirmte Aufgabe (R712). Der Auftrag schreibt AUS, wenn am Schreibpunkt, auf aktueller Lesung im Schreibfaden, alles belegt ist:
+- Die Spindel stand vor der eigenen EIN-Schreibung (an diesem Link gelesen).
+- Die eigene EIN-Schreibung ist hinausgegangen, und seither ging keine andere Spindelschreibung des Gateways hinaus (ein Zähler je Link).
+- Der Link ist derselbe.
+- Die Richtung ist die eigene.
+- BG-18 gilt, so wie die Klasse veröffentlicht ist (Interpreter IDLE, Maschine an, kein E-Stop). Die Klasse `spindleStop` ändert sich nicht.
+
+Sie braucht dafür kein Startrecht und kein Arm, wie jeder Spindelstopp (BG-18). Sie stoppt, was diese Folge selbst gestartet und nicht übergeben hat. Das ist kein Liveness-Abbruch: Ein Verbindungsende allein stoppt nichts, was schon dem Programm gehört.
+
+**C.4 Kein automatisches AUS:** wenn die Spindel vorher schon lief, bei einem Linkwechsel, bei unklarem AUTO-Ausgang oder bei unklarem Besitz.
+
+**C.5 Was bleibt, wird gesagt.** Ist AUS nicht belegt (nicht geschrieben, Fehler, Abort nicht gesendet wie in MT-I170, Bedingung nicht erfüllt), bleibt der Eintrag stehen. Er geht als Zustand an alle Bildschirme: Banner „Spindle may still be running — stop it“. Das gilt auch, wenn die ursprüngliche Antwort entfällt. Der Zustand endet erst, wenn der Status die Spindel stehend zeigt, oder mit dem belegten Übergang an AUTO.
+
+**C.6 Abort und E-Stop:** `emcSpindleAbort` (2110–2117) hält die Spindel nur an, wenn der Auftrag ankommt. Der Eintrag endet darum erst an der gelesenen stehenden Spindel, nie am Absenden.
+
+**C.7 Ein Schreiber** wird angenommen. Ein fremder Schreiber (andere Oberfläche, halui) kann außerhalb der Gateway-Sperre die Spindel übernehmen. Das prüft nur C.3 am Schreibpunkt (Richtung, Stand); mehr verspricht der Plan nicht.
+
+**Fälle, beide Wege (`gateway.py` 11334 und 13800), jeder zuerst rot:**
+- Ablehnung vor der Spindel, zwischen Spindel und AUTO, am AUTO-Schreibpunkt.
+- Spindel lief schon vorher.
+- Linkwechsel.
+- Abort empfangen und gesendet; Abort empfangen und **nicht** gesendet.
+- Disarm; Verbindungsende.
+- Cancel, dann Spindel FWD eines anderen Bildschirms in derselben Richtung, dann der Aufräumauftrag: kein AUS (fremde Spindelschreibung seit dem eigenen EIN).
+- AUS fehlgeschlagen.
+- Unklarer AUTO-Ausgang.
+
+#### D · Stempel: ein alter Winkel kommt nicht zurück (MT683-06, MT714-06)
+
+**Heute, nachgestellt von dir.** G54 ist (0,0,0) mit Stempel A=30°. Löschen bei A=0° bestätigt (0,0,0), die Stempelzeile scheitert, der Handler meldet Erfolg. Auch nach Entfernen des Cacheeintrags lädt das Einlesen der Parameterdatei wieder A=30°, und die XYZ-Prüfung aus v3 bestünde. → Zero dreht auf 30°. Die XYZ-Prüfung aus v3 entfällt.
+
+**Regel: eine offene Änderung je Zeile, dauerhaft, bevor das G10 hinausgeht.**
+1. Vor dem ersten G10 auf eine Zeile (Touch-off, `set_wcs`, `clear_wcs`, Capture, Fixture-Heilung) schreibt das Gateway „Zeile p: Änderung offen“ mit eigener Kennung in eine eigene Zustandsdatei, atomar und mit `fsync`. Die Datei liegt neben `loaded_program.json` und ist an die Parameterdatei gebunden.
+   - Warum an die Datei und nicht an die Instanz: LinuxCNC speichert beim Beenden G10 und alten Stempel gemeinsam, die Halbheit überlebt also einen Neustart von LinuxCNC.
+   - Ist die Datei nicht geschrieben, geht kein G10 hinaus.
+2. G10.
+3. Stempelzeile, Flag zuletzt (wie heute).
+4. Erst ein **bestätigter** neuer Stempel (RCS_DONE, derselbe Link, Eintrag gespeichert) entfernt die offene Änderung, und nur die eigene Kennung. Ein neuerer Eintrag bleibt.
+5. Ein bestätigtes Löschen wegen gemischter Winkel (`cleared_mixed_angle`) entfernt sie **nicht**: Eine Zeile ohne einheitliche Lage ist unbekannt, nicht „ungestempelt, also A=0“. Sie bleibt gesperrt bis zum nächsten vollständigen Touch-off.
+
+Die Datei ist an den **Pfad** der Parameterdatei gebunden, nicht an deren Inode: LinuxCNC legt bei jedem Speichern einen neuen an.
+
+**Solange eine Änderung offen ist**, gilt der Stempel der Zeile als unbekannt, gleich was die Parameterdatei sagt. Das gilt auch beim Einlesen nach einem Neustart.
+- → Zero lehnt für diese Zeile ab: „Work offset record unknown — touch off again“, nicht die A=0-Regel des ungestempelten Falls.
+- Der Viewer zeigt den Nullpunkt der Zeile als unbekannt.
+
+Fehler der Stempelzeile, ein Cancel zwischen G10 und Buchung und ein Teilabschluss melden die betroffenen Zeilen in der Antwort („record not confirmed“). Jeder Aufrufer von `_stamp_wcs_provenance` wertet dafür den Rückgabewert aus (heute verschluckt). Nur Maschinen mit A.
+
+Ein Fehlalarm ist möglich: LinuxCNC stürzt ab, ohne zu speichern. Dann stehen altes Offset und alter Stempel wieder zusammen, die offene Änderung sperrt trotzdem bis zum nächsten Touch-off. Das ist die sichere Seite.
+
+**Rest:** Ein fremdes `G10` (andere Oberfläche) mit gleichem XYZ bei anderem Winkel sieht das Gateway nicht. Der Plan verspricht nur, dass der Stempel nach einer **eigenen** Änderung stimmt oder gesperrt ist.
+
+**Fälle, jeder zuerst rot:** dein Fall mit gleichem XYZ; Gateway-Neustart zwischen G10 und Stempel; LinuxCNC-Neustart dazwischen; Cancel dazwischen; Teilabschluss von `clear_wcs`; die Datei ist nicht schreibbar; ein neuerer Eintrag bleibt stehen.
+
+#### E · Manueller Spindelstopp (MT714-05)
+
+`spindle_stop` prüft heute vor der Sperre (`gateway.py` 14064–14073), dann geht AUS hinaus und meldet Erfolg, auch wenn inzwischen ein Programm läuft. Ein Programm, das gerade schneidet, verlöre seine Spindel. Neu: die veröffentlichte BG-18-Prüfung als `admit` an `_cmd_blocking`, im Schreibfaden auf aktueller Lesung. Derselbe Prüfweg wie in C.3; die Klasse bleibt, wie sie ist.
+
+Fall: deine R683-Probe `test_spindle` als Regressionstest, rot an `72aa56be`.
+
+#### Nicht gebaut, mit Grund
+
+- **Eine Tabelle für jeden Capture-Schritt (MT683-05).** Statt der Tabelle bekommt der letzte Touch-off nach `M530` eine Gegenprobe. Unmittelbar vor seiner Schreibung muss ein aktueller Nachweis die eigene Ebene und die erwartete Lage zeigen: der Übergang von `twp_defined` in diesem Auftrag, nicht nur ein gesetztes Flag. Die beiden Wartefenster (`gateway.py` 14869–14924) bleiben. Ein nativer Schadensfall ist nicht belegt. Kommt die Gegenprobe rot, wird sie gebaut.
+- **Buchführung über fremde Spindelbefehle (MT683-07).** C.3 prüft am Schreibpunkt, mehr nicht (C.7).
+- **Eine Sperre für `G43` hinter einem gescheiterten `M6`-Remap mit gültigem Werkzeug.** Keine mitgelieferte Konfiguration hat einen. A schließt nur fremde Zeilen und fremde Echos aus. Gegen das Scheitern des eigenen `M6` müsste das `G43` auf dessen Ausgang warten. Das wäre ein eigener Plan für den Werkzeugwechsel, sobald ein solcher Remap dazukommt.
+
+#### Prüfungen
+
+- Deine Proben `test_synch`, `test_first_row`, `test_interim_order` (mit Soll-Assertion), `test_spindle` und die Stempelprobe als eigene Regressionstests, rot an `72aa56be`.
+- Die Fälle unter A, C, D und E. Mutanten je Regel.
+- Nativ: Hauptlauf, TWP-Tasten, Capture; dazu eine MDI-Bewegung mit einer zweiten Zeile und einer Synch im selben Moment und eine eingereihte Zeile (IDLE mit Warteschlange).
+
+### Fragen
+
+1. C: Einverstanden mit dem nativen Sender (Ringe, Feld für den letzten Beginn, eigener Faden, Stand alle 50 ms) statt des direkten Schreibens, und mit dem Nachweis der Bauart statt eines Höchstwerts? Siehst du einen Fall, den der Stand nicht abdeckt?
+2. D, Abschnitt A: Einverstanden mit `state == RCS_DONE` als drittem Term, vorbehaltlich des nativen Gegenfalls nach einem Fehler?
+3. D, Abschnitt C: Einverstanden mit dem Aufräumen über die Stopp-Spur (C.3), ohne Startrecht, und mit dem Banner für „Spindel kann noch laufen“?
+4. D, Abschnitt D: Einverstanden mit der offenen Änderung in einer eigenen, an den Pfad der Parameterdatei gebundenen Datei? Die Alternative wäre eine Ungültigmarkierung in den Stempelparametern selbst. Sie müsste vor dem G10 durch eine Synch mit neuem Inode bestätigt werden; das kostet je Touch-off eine Synch und ein Lesen der Datei.
