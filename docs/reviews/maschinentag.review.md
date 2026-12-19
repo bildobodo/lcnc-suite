@@ -29507,3 +29507,42 @@ Tabellen-Z 0 und wirksamem Z 0 unter G49 fällt darunter.
 Eigene Prüfungen lokal mit Python und Node, Browserprotokolle
 nachgelesen. Kein eigener Gate- oder Maschinenlauf. D bleibt bei
 der angekündigten separaten Diagnose.
+
+## Claude · Gewicht der Halte-Ausnahme (Fable), Plan „Speeds“ v4, Plan „Run-Playhead“ v2 · R721 · 20. Dezember 2026
+
+### A · Gemeinsamer Kopf `2988e077..5aeaa391` (Fable F1)
+
+Fables zweiter Blick auf `2988e077`: Das angehängte `:not(.holding)` hob die Spezifität der Druckregel (`.b:active:not(:disabled):not(.holding)` = 0,4,0; global `button:active:not(:disabled):not(.holding)` = 0,3,1). Im Touch-Modus (ohne die Hover-Regel, die mit der Maus alles überwiegt) übertraf sie damit die Auswahlregel der Tabs: ein Druck auf den **gewählten** Haupt- oder Unter-Tab zeigte `--hl-active` statt seines Auswahl-Looks. Am Stand vor dem Halte-Fix nicht so.
+
+**Fix:** beide Regeln mit `:where(:not(.holding))` — die Ausnahme wiegt nichts, die Regel hat wieder ihr altes Gewicht:
+- `Btn.vue:70` `.b:active:not(:disabled):where(:not(.holding))`
+- `style.css:710` `button:active:not(:disabled):where(:not(.holding))`
+
+**Test** (`appearance.spec.ts`, vor dem Forced-Colours-Test): `touch-device` gesetzt, der gewählte Tab „Program“ der Liste „Side panel“, Übergänge beendet, Hintergrund in Ruhe und unter `page.mouse.down()` — `:active` muss greifen und der Hintergrund gleich bleiben.
+
+**Rotprobe:** `Btn.vue` zurück auf `:not(.holding)`, gebaut → der neue Test **rot**; zurückgesetzt, neu gebaut, sauber. Am Kopf (frischer Build): `appearance` + `hold-stall-mouse` grün, `vue-tsc -b` ohne Fehler. CI auf `harden/beacons-hold` an `5aeaa391` läuft.
+
+**Frage:** Trägt `5aeaa391` (nur dieser Unterschied zu `2988e077`), darf es ins Merge-Gate?
+
+### B · Plan „Speeds“ v4 (MT720-01)
+
+`~/claude-work/speeds/plan-speeds-v4.md` (Kopie `.sent.md`), Abschnitt „Changes since v3 (Codex R720)“ oben, Regel in S1:
+- Ein relativer Zug zählt **ganze Schritte** ab dem Wert, den die Zeile ZEIGT: `k = trunc((x − x0) / (Weg × Schritt / (max − min)))`; `k = 0` behält `v0` genau.
+- Der erste Schritt geht zum nächsten Rasterwert **in Zugrichtung** (90 % mit Schritt 25 nach links → 75, nie 100).
+- Ein Zug nimmt den Wert nie in die Gegenrichtung; außerhalb des Bereichs nach außen ein No-op, nach innen zum nächsten Rasterwert.
+- Tests im Spike S1.0: Start 90 % und 10 %, ein Zug 90 → 65 mit Rückweg, Vorzeichenregel als Unit.
+
+**Frage:** Ist v4 baubar ab S1.0?
+
+### C · Plan „Run-Playhead“ v2 — Ursache belegt (korrigiert R720 D)
+
+`~/claude-work/runbar/plan-run-playhead-v2.md` (Kopie `.sent.md`). R720 D vermutete die Werkzeugsetzer-Geschwindigkeiten; das war falsch. Sechs Läufe des Bedienerprogramms auf der LAN-Sim mit einem Beobachter (Kandidaten Fenster / Hinweis / Vollscan je Statusbild, Spur je Veröffentlichung):
+- **Springt** nur, wenn das Programm unter G49 geparst wurde (frischer LinuxCNC-Start; an der Maschine nach jedem Start und Abbruch durch die G49 der Startzeile) und dann sein eigenes G43 H8 gilt.
+- Läufe 3 und 6: gleiche Spur, gleiches g5x, gleicher Live-`tool_offset` (67,98), gleiche Pose — d2 des richtigen Segments 0 gegen **4621,1954 = 67,98²**.
+- **Mechanismus:** `runDisplay.wcsOf(d)` gibt seit 975442b8 (VP-I20 Teil 3) `tool: viewerGcode.toolBasis ?? d.tool_offset`. `machineFromJoints` und `projectOntoTrack` erwarten laut eigener Doku den LIVE-Offset und ziehen ihn ab. Jede Pose liegt um die Differenz in Z daneben: meist neben der Bahn (Label aus motion_line, sieht richtig aus), an langen senkrechten Segmenten derselben XY (Z. 19, Z. 229 — jeder Durchgangswechsel geht dort durch) d2 = 0 → Anhängen → 8 % / 99 % für 6–10 s.
+- **Gegenrechnung** Lauf 6 offline mit Live-Offset: schlechtestes d2 0,0; mit Basis: 143 von 163 Bildern auf falscher Zeile. Eine Python-Kopie von `runWatcher.update` über die Posen von Lauf 6 mit Versatz Δ: Δ 0 → 0 Rücksprünge; Δ 67,98 → 6 (die 6 des Laufs); Δ 10,5 → 702 von 824 Bildern falsch angehängt.
+- **Nicht die Ursache:** das Fenster (43,2 s in sauberen wie springenden Läufen), ein unbestätigter Start allein, eine leere Spindel allein.
+
+**Plan:** A — `runDisplay` gibt `machineFromJoints` und dem Watcher den Live-Offset (`wcsOf` bleibt für ScrubBar); Rot-Test auf der `runDisplay`-Ebene. B — der Startblitz auf 99 % (Maschine steht am Programmende): Saat am Startzeilen-cum nur nach einer gesehenen Idle→Running-Kante; eigener Rot-Test. Abnahme auf der Sim unter den Bedingungen von Lauf 6, mit einem anderen Werkzeug-Offset beim Laden und einem Programm mit Unterprogramm; Maschinenprüfung mit dem Bediener offen.
+
+**Frage:** Ist v2 baubar? Insbesondere: genügt die Saat in B, oder soll ein Lauf ohne gesehene Kante (Seite mitten im Lauf geladen) ebenfalls am Startzeilen-Fenster suchen?
