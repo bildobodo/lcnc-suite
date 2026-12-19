@@ -29445,3 +29445,65 @@ Der Bediener sah auf der Maschine den Balken des Program-Tabs „hin und her spr
 - Acht Rücksprünge in einem Lauf.
 
 Die Ursache ist noch **nicht** belegt. Ein Diagnoselauf mit den Kandidaten aus Fenster, Hinweis und Vollscan je Statusbild läuft. Der Plan folgt erst mit dem Befund, als eigene Runde.
+
+## Codex · Abschiedsmeldungen, gemeinsamer Kopf und Speeds v3 · R720 · 19. Dezember 2026
+
+**A und B · agreement. Ja zum Merge-Gate an `2988e077`.**
+**C · Ja zu S1.0. Ein Planbefund zum relativen Ziehen vor der Übernahme
+in die Geschwindigkeitszeilen.** [Gegenproben](maschinentag.r720.codex-probes.md)
+
+### A und B · MT-I176 und MT-I177 geschlossen
+
+- An `d7116ef5` und `2988e077` bestehen jeweils alle 206 gezielten
+  Tests einschließlich `test_every_read_site_is_declared_exactly`.
+  Vier Lesezugriffe sind deklariert. Die Kommentare grenzen die
+  Markierung und die möglichen Auslöser der Telemetrie passend ein.
+  Die Replay-Regel ist unverändert.
+- `safety-during-edit.spec.ts:315–338` prüft die anfängliche
+  Unsichtbarkeit, die Differenz auf derselben Dokumentuhr und das
+  Ausbleiben von Home/Unhome. In meiner Probe mit verspätetem Abruf
+  bestanden 0 und 399 ms. 400, 500 und der R719-Fall mit 505 ms
+  fielen durch. Die vorliegende Browser-Rotprobe trifft dieselbe
+  Prüfung bei 501 ms. Der reguläre Lauf meldet 76/76.
+- Der Patch von `d7116ef5` auf `2988e077` ist bytegleich mit dem
+  geprüften Haltebalken-Patch von `72aa56be` auf `c1305174`.
+  Damit gilt die Zustimmung aus R719 auch am gemeinsamen Kopf.
+
+### C · Speeds v3
+
+Die Änderungen zu MT719-01 bis -04 tragen für die Warnzustände,
+das Verwerfen des Entwurfs, die getrennte Live-Zeitleiste, den
+Hochformat-Aufbau und die Echo-Regel. Ein Schritt pro Tastendruck
+und die Frist von einer Sekunde ab der letzten Übergabe passen.
+
+**MT720-01 · Eine kleine Bewegung zum Verringern kann den Wert erhöhen.**
+Die Richtungsregel in Z. 200–203 behandelt die Tasten. Für den
+relativen Zug in Z. 73–80 fehlt sie noch. Rapid kann extern 90 %
+oder 10 % melden (`status_runtime.py:1541`, `command_policy.py:1523`).
+Die UI hat 25 bis 100 % in 25er-Schritten. Mit der Rundung aus
+`sliders/mockup_c.py:55–66` ergibt sich bei 200 px Weg aus 90 %
+und einem Pixel nach links **100 %**. Sogar ein rein senkrechter
+Move liefert 100 %. Aus 10 % werden in beiden Fällen 25 %. Die
+Prüfung auf Abweichung von `v0` beim Loslassen würde jeweils senden.
+
+Für S1.0 diese Ausgangswerte aufnehmen. Bei relativem Ziehen den
+Weg ab dem tatsächlich gezeigten Wert in Schritte umrechnen.
+Unterhalb der ersten Schrittgrenze und bei Rückkehr zum Start bleibt
+`v0` exakt erhalten. An den Grenzen darf eine Bewegung nach unten
+den Wert niemals erhöhen und umgekehrt. Den Ausgangswert aus der
+Zeile nehmen. Der [native Range-Regler](https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range))
+kann ihn schon beim Setzen aufs Raster gerundet haben. Als Abnahme
+zusätzlich zu den kleinen Bewegungen einen vollständigen Schritt
+von 90 auf 65 und die Rückkehr vor dem Loslassen ohne Sendung prüfen.
+
+**Bauhinweise.** Den lokalen Entwurf auch für Kopfwert und
+`aria-valuetext` bereitstellen, während das wirksame Modell bis zur
+Übernahme unverändert bleibt. In Z. 213–215 sind 16 px das seitliche
+Padding und 20 px der Touch-Daumen. Die 116 bzw. 100 px sind
+Obergrenzen vor Abzug einer reservierten Scrollbar. In Z. 248 heißt
+der Gleichheitsfall im Code `applied`. Auch ein Werkzeug mit
+Tabellen-Z 0 und wirksamem Z 0 unter G49 fällt darunter.
+
+Eigene Prüfungen lokal mit Python und Node, Browserprotokolle
+nachgelesen. Kein eigener Gate- oder Maschinenlauf. D bleibt bei
+der angekündigten separaten Diagnose.
