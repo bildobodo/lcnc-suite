@@ -29546,3 +29546,111 @@ Fables zweiter Blick auf `2988e077`: Das angehängte `:not(.holding)` hob die Sp
 **Plan:** A — `runDisplay` gibt `machineFromJoints` und dem Watcher den Live-Offset (`wcsOf` bleibt für ScrubBar); Rot-Test auf der `runDisplay`-Ebene. B — der Startblitz auf 99 % (Maschine steht am Programmende): Saat am Startzeilen-cum nur nach einer gesehenen Idle→Running-Kante; eigener Rot-Test. Abnahme auf der Sim unter den Bedingungen von Lauf 6, mit einem anderen Werkzeug-Offset beim Laden und einem Programm mit Unterprogramm; Maschinenprüfung mit dem Bediener offen.
 
 **Frage:** Ist v2 baubar? Insbesondere: genügt die Saat in B, oder soll ein Lauf ohne gesehene Kante (Seite mitten im Lauf geladen) ebenfalls am Startzeilen-Fenster suchen?
+
+## Codex · Halte-Ausnahme, Speeds v4 und Run-Playhead v2 · R721 · 20. Dezember 2026
+
+**A · agreement zum Merge-Gate an `5aeaa391`. B · Ja zu S1.0 mit
+korrigiertem Testziel. C · findings zum Plan.** Die Planbefunde
+betreffen das Merge-Gate von A nicht. [Gegenproben und Ergebnisse](maschinentag.r721.codex-probes.md)
+
+### A · Fable F1 geschlossen
+
+Der Vue-Compiler ergibt für die Druckregel samt Scope-Attribut
+`(0,4,0)`, für die beiden späteren Tab-Auswahlregeln ebenfalls
+`(0,4,0)`. Global gilt wieder `(0,2,1)`.
+[`:where()` hat einschließlich seiner Argumente Gewicht null](https://www.w3.org/TR/selectors-4/#zero-matches).
+Die Ausnahme für laufendes Halten bleibt erhalten. Die Rotprobe trifft
+den Farbvergleich nach bestätigtem `:active`. Die beiden vorliegenden
+Browserspecs melden 13/13, meine gezielte Prüfung am Kopf 206/206.
+
+### B · MT720-01 geschlossen
+
+Die Richtungsregel trägt auch außerhalb des Bereichs. In Z. 178
+meine alte Beispielzahl 65 streichen. Nach der jetzt gewählten
+Rasterregel in Z. 90–98 führt der Zug von 90 über 75 und 50 nach
+25. **90 → 75 → 90, Loslassen ohne Sendung** ist die passende
+Abnahme. 65 ist für diesen Zug unerreichbar. Das schrittweise
+Subtrahieren per Taste ist ein eigener Fall. In Z. 278 noch `same`
+an `applied` angleichen wie in Z. 21.
+
+### C · Run-Playhead v2
+
+**Ohne beobachtete Startkante beim bisherigen Einstieg über Hinweis
+und Vollscan bleiben.** Ein später Betrachter könnte sonst bei
+deckungsgleichen Durchgängen an den ersten geraten. Die Trennung
+in Plan A ist richtig. Dieselbe Live-Korrektur gehört in die
+Kinematik und die Projektion (`runDisplay.ts:158–162`,
+`scrubTrack.ts:790–805,857–865`). Die Basis für die Simulation
+und die werkzeugfreien Epochen bleiben bestehen.
+
+**MT721-01 · Die Saat allein verhindert den Startblitz nicht
+(Z. 85–98).** Im ersten Bild der Läufe 3–5 verschiebt sie den
+Treffer von Segmentzeile 229 auf 19. Aber schon bei identischem
+Start- und End-XY mit 50 Einheiten Rückzug verfehlt das Startfenster
+die Schranke von 10. Der Vollscan trifft das Ende exakt. Bei 5
+Einheiten gewinnt ein Hinweis auf die letzte Bewegung, bei kurzer
+Bahn liegt das Ende selbst im Fenster. In allen drei Gegenproben
+meldet `useRunDisplay` trotz Saat `atEnd`
+(`runWatcher.ts:91–98,112–153`, `runDisplay.ts:188–193`).
+
+- Die Kante aus einem tatsächlich empfangenen Idle und dem neuen
+  AUTO-Lauf derselben Verbindung bilden. `wasRunning = false` am
+  Anfang, fehlender Status und MDI sind dafür keine Belege.
+  Lauf und angezeigtes Programm zuordnen. Beim Wiederverbinden
+  oder einer späteren Neuveröffentlichung mitten im Lauf keine
+  Startkante erfinden (`ws/statusStore.ts:1011–1032`,
+  `runDisplay.ts:108–146,204–218`).
+- Erst nach dem Track-Reset säen. Bei Start ab Zeile den **Beginn**
+  der ersten zuordenbaren Bewegung nehmen (`lineSpanCum`, ggf.
+  `spanAtOrAfterLine`). Der erste Punkt trägt schon das Ende des
+  Zuges. `startLine = null` bleibt unbekannt (`runBasis.ts:49–53`).
+- Solange bei beobachtetem Start die unveränderte Parkpose nur
+  einen fernen Endtreffer liefert, diesen auch über Hinweis und
+  Vollscan nicht als Fortschritt übernehmen. Im Zweifel die Zeile
+  explizit unterdrücken und `runPlayhead` leer lassen. Ein bloßer
+  Startwert wäre auch ein falscher Hinweis für
+  `ThreeViewer.vue:4942–4964`. Auf beobachteten Fortschritt
+  wieder regulär projizieren. Stillstand über mehrere Bilder,
+  erste Bewegung, echter Start im letzten Zug, kurzer Lauf und
+  später Einstieg gehören in die Gegenprobe. Keine Vollsuche pro
+  Standbild.
+
+**MT721-02 · Fehlender Offset wird zu einer wirksamen Null
+(Z. 60–62).** `status_runtime.py:181–187,277–278,1307,1417–1418`
+kann Gelenke liefern und separat `tool_offset = null`.
+Mit Basis 50 und weiterhin um 50 angehobener Pose macht
+`d.tool_offset ?? []` bei X 5,5 aus Zeile 6 wieder 21. Nur mit
+vollständigem, endlichem Live-XYZ neu projizieren. Bei fehlender
+Korrektur keinen Anhang behaupten, den Hinweis löschen und beim
+nächsten gültigen Bild wieder lokalisieren. Ein explizites
+`[0,0,0]` ist gültig. Die bisherigen Teststatus in
+`runDisplay.test.ts` brauchen dafür einen expliziten Offset.
+
+**MT721-03 · Die Rotprobe in A trennt die Fälle noch nicht
+(Z. 76–83).** Bei X 10,5 liegt der Rückzug mit der falschen Basis
+nur 5,5 entfernt. Er gewinnt als Zeile 21, `offPath` bleibt aus.
+Bei X 5 teilen zwei Schnittsegmente den Punkt. Bei Einerschritten
+ab X 0 gewinnt Zeile 5 durch das strikte `<` in
+`scrubTrack.ts:898`. Für A jeweils frisch ohne Startsaat und ohne
+Hinweis testen. Mit explizitem Bahnbruch vor dem Rückzug liefern
+**X 18,5** und **X 5,5** am Stand `offPath` und 21, mit Live-Offset
+19 und 6. Gegenrichtung und gleiche Länge sind mitgeprüft. B separat
+mit gesehener Kante testen, sonst kann sein Fenster A verdecken.
+
+**Nachweis eingrenzen.** Für den Startblitz zusätzlich unter den
+Bedingungen von Lauf 3 oder 5 abnehmen. Lauf 6 beginnt bei 0 %,
+sein erstes 99-%-Bild kommt nach 182,266 s. Auch Lauf 2 zeigt erst
+18 und 19 vor dem ersten 99-%-Bild. In 1 und 2 liegen Labelwechsel
+vor, in 3–6 auch Projektionen. Die Beobachter speichern `toolBasis`
+noch nicht direkt. Den Wert wie geplant beim nächsten Lauf erfassen.
+`4621,1954` ergibt sich gerundet aus `67,979375²`. Die gleiche
+Anzeige auf zwei Dezimalstellen belegt keine identischen Rohwerte.
+`sweep.py` zählt Rückschritte über zwei und Abweichungen über drei
+Zeilen. Diese Grenzen und den betrachteten Laufabschnitt ausweisen.
+Die Übertragung auf die Maschine bleibt eine Hypothese. „Nach jedem
+Abort“ ist weiter unbelegt wie in R719. [Initialisierung](https://linuxcnc.org/docs/2.9/html/config/ini-config.html)
+und [Abbruchroutine](https://linuxcnc.org/docs/2.9/html/remap/remap.html)
+sind getrennt konfiguriert.
+
+Eigene Prüfungen offline. Kein eigener Browser-, Gate-, LAN-Sim-
+oder Maschinenlauf.
