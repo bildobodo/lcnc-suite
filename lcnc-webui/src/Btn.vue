@@ -60,8 +60,14 @@ defineProps<{
 }
 html:not(.touch-device) .b:hover:not(:disabled) { background: var(--hl-hover); }
 /* :active is NOT hover-gated: unlike hover it cannot stick after a tap,
-   and it is the only "tap registered" feedback a touch operator gets. */
-.b:active:not(:disabled) { background: var(--hl-active); }
+   and it is the only "tap registered" feedback a touch operator gets.
+   A running hold is the exception: its fill is the feedback, in the same
+   colour — and Chromium sets :active on a touch only ~0.15 s after the
+   press (no flash while swiping), so the whole button took the fill's
+   colour mid-hold and the fill looked as if it jumped to full (operator,
+   machine touchscreen, 2026-12-19; a mouse sets it at once: never on the
+   Mac). */
+.b:active:not(:disabled):not(.holding) { background: var(--hl-active); }
 .b:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
 
 /* ---- Sizes ---- */
@@ -226,11 +232,17 @@ html:not(.touch-device) .b.muted:hover:not(:disabled),
 
 /* ---- Hold-to-fire fill (MachineBtn hold behavior) ----
    Left-to-right fill over --hold-duration; the action fires when the
-   JS timer (source of truth) completes — the animation is visual only. */
+   JS timer (source of truth) completes — the animation is visual only.
+   The fill lies UNDER the label (operator 2026-12-19: it covered the
+   text): the holding button is its own stacking root (isolation), the
+   fill one layer below its content — over the button's background, under
+   its label and icon. Still a transform on the compositor (holdFill.ts). */
+.b.holding { isolation: isolate; }
 .b.holding::after {
   content: "";
   position: absolute;
   inset: 0;
+  z-index: var(--z-below);
   background: var(--hl-active);
   transform-origin: left;
   transform: scaleX(0);
