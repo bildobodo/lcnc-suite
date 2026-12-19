@@ -785,15 +785,21 @@ live offset is unknown, never a zero: that frame claims nothing (no
 playhead, no line state) and the next valid one re-localises (Codex R721
 MT721-02). The START GUARD (plan v3 B, MT721-01): at a run start the machine
 usually stands where the last run ended — this program's END, which the
-full scan found ("99 %" for the first frames). For a start this connection
-SAW (an explicit idle status on the same connection epoch, then an AUTO run
-of the shown program — `runBasis` sent, its `programId` the payload's, a
-known `startLine`) the watcher is seeded at the beginning of the start
-line's first move; while every joint stays within `START_STILL` of the
-edge nothing is projected and the line is suppressed (the previous run's
-`motion_line` is not rescued); once it moves, every projection is capped at
-seed + reach (distance: the path travelled since the edge + the escape
-radius; time: wall time × `START_REACH_RATE` + 1 s) until the first attach.
+full scan found ("99 %" for the first frames). For an AUTO start this
+connection SAW (an explicit idle status on the same connection epoch first),
+while every joint stays within `START_STILL` of the edge nothing is
+projected and the line is suppressed (the previous run's `motion_line` is
+not rescued — run 4 on the LAN sim showed "99 %" through a 26 s tool-change
+dialog). The guard is ARMED on any standing frame by the shown program's own
+new run record (`sending` or `sent`, its `programId` the payload's, a known
+`startLine`, never the runId a finished run left at the idle status — the
+gateway takes the record before it writes the start, so it can trail the
+first running frame): the watcher is seeded at the beginning of the start
+line's first move and, once it moves, every projection is capped at seed +
+reach (distance: the path travelled since the edge + the escape radius;
+time: the wall time spent MOVING × `START_REACH_RATE` + 1 s — a dialog, M0 or
+a dwell opens nothing) until the first attach. Moving before it was armed
+ends it.
 A page that joins mid-run, a reconnect, MDI or a macro: no guard (the
 full-scan attach as before). Different → the verify parse is the re-parse, published.
 Banner reason "tool offset changed — checking" (in the HUD's "?"). A pinned parse seeds the tool

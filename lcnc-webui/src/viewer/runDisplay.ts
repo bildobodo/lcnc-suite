@@ -162,33 +162,43 @@ export function useRunDisplay(): void {
   /** The connection epoch of the newest EXPLICIT idle status (interp_state
    *  === INTERP_IDLE); null: none on any connection yet. */
   let idleConn: number | null = null;
-  /** The start guard (plan run-playhead v3 B, Codex R721 MT721-01): set on a
-   *  run start THIS connection saw (an idle status, then an AUTO run of the
-   *  shown program with a known start line), ended by the first attached
-   *  output or a new track. Standing: nothing projected, the line
-   *  suppressed. Moving: every projection capped at seed + reach. */
+  /** The run record a FINISHED run left at that idle status (its runId) —
+   *  never this run's: the gateway takes the new record before it writes the
+   *  start, so a record still carrying it is the last run's. */
+  let staleRunId: number | null = null;
+  /** The start guard (plan run-playhead v3 B, Codex R721 MT721-01): set on an
+   *  AUTO run start THIS connection saw (an explicit idle status on this
+   *  connection first). Standing where it started: nothing projected, the
+   *  line suppressed. ARMED — the shown program's own NEW run record with a
+   *  known start line, taken on any standing frame (the record can come a
+   *  frame late, `sending` or after the last run's) — it seeds the watcher
+   *  and, once moving, caps every projection at seed + reach. Ended by the
+   *  first attached output, a movement before it was armed, or a new track. */
   let guard: {
-    jp0: number[]; seedCum: number; t0: number; timeBased: boolean;
-    travelled: number; lastM: readonly number[] | null;
+    jp0: number[]; armed: boolean; seedCum: number; timeBased: boolean;
+    /** distance tracks: the machine path since the edge */
+    travelled: number;
+    /** time tracks: the wall time spent MOVING since the edge (standing —
+     *  a dialog, M0, a dwell — opens nothing) */
+    movingS: number;
+    lastM: readonly number[] | null; lastT: number;
   } | null = null;
 
-  /** At the running edge (after the reset): the start guard and the seed,
-   *  only for a start this connection SAW (Codex R721 MT721-01) — an
-   *  explicit idle status on this connection, then an AUTO run of the shown
-   *  program with a known start line. A page that joins mid-run, a
-   *  reconnect, MDI or a macro: no guard (today's full-scan attach). */
-  function armStartGuard(d: Record<string, any>, sawIdle: boolean): void {
-    const t = track.value, rb = runBasis.value, g = viewerGcode.value;
-    const jp = d.joint_pos;
-    if (!sawIdle || !t || !Array.isArray(jp) || d.task_mode !== TASK_MODE_AUTO) return;
-    if (!rb || rb.state !== "sent" || rb.programId == null || rb.programId !== (g?.programId ?? null)) return;
-    if (rb.startLine == null) return;
-    // the BEGINNING of the first attributable move (its first point already
-    // carries the move's end)
+  /** Arm the start guard from the shown program's own new run record:
+   *  seeded at the BEGINNING of the start line's first attributable move (its
+   *  first point already carries the move's end). false: not (yet) armable. */
+  function armGuard(t: ScrubTrack): boolean {
+    const rb = runBasis.value, g = viewerGcode.value;
+    if (!guard || !rb || (rb.state !== "sending" && rb.state !== "sent")) return false;
+    if (rb.runId === staleRunId || rb.programId == null || rb.programId !== (g?.programId ?? null)) return false;
+    if (rb.startLine == null) return false;
     const seedCum = rb.startLine === 0 ? t.cum[0] ?? 0 : spanAtOrAfterLine(t, rb.startLine)?.[0];
-    if (seedCum == null) return;
+    if (seedCum == null) return false;
     watcher.seed(t, seedCum);
-    guard = { jp0: [...jp], seedCum, t0: performance.now(), timeBased: t.timeBased, travelled: 0, lastM: null };
+    guard.armed = true;
+    guard.seedCum = seedCum;
+    guard.timeBased = t.timeBased;
+    return true;
   }
 
   watch(st, (d) => {
@@ -206,15 +216,30 @@ export function useRunDisplay(): void {
       runCum.value = null;
       if (!r) runLineState.value = null;
       if (!r && !simMode.value) subExecState.value = null;
-      if (r) armStartGuard(d, sawIdle);
+      // an AUTO start THIS connection saw: the guard, armed once its record
+      // is there (MDI, a macro, a page joining mid-run, a reconnect: none)
+      if (r && sawIdle && d.task_mode === TASK_MODE_AUTO && Array.isArray(d.joint_pos)) {
+        guard = { jp0: [...d.joint_pos], armed: false, seedCum: 0, timeBased: false,
+                  travelled: 0, movingS: 0, lastM: null, lastT: performance.now() };
+      }
     }
-    if (d.interp_state === INTERP_IDLE) idleConn = connectionEpoch();
+    if (d.interp_state === INTERP_IDLE) {
+      idleConn = connectionEpoch();
+      const rb = runBasis.value;
+      staleRunId = rb && rb.state !== "sending" ? rb.runId : null;
+    }
     if (!r || simMode.value) return;
     const t = track.value;
     const jp = d.joint_pos;
     if (!t || !Array.isArray(jp)) return;
-    if (guard && guard.jp0.length === jp.length
-        && jp.every((v: number, k: number) => Math.abs(v - guard!.jp0[k]!) <= START_STILL)) {
+    const standing = !!guard && guard.jp0.length === jp.length
+      && jp.every((v: number, k: number) => Math.abs(v - guard!.jp0[k]!) <= START_STILL);
+    if (guard && !guard.armed) {
+      if (standing) armGuard(t);
+      else guard = null;          // moved before its record came: no guard
+    }
+    if (standing) {
+      guard!.lastT = performance.now();   // standing time opens no reach
       // Standing where the last run left it: no projection at all, and the
       // line suppressed — the previous run's motion_line is not this run's.
       runPlayhead.value = null;
@@ -248,13 +273,17 @@ export function useRunDisplay(): void {
       ?? ((fN != null && fN !== EVENT_NONE && t.frames) ? t.frames[fN] ?? null : null);
     const m = machineFromJoints(jp, viewerInit.value?.axes ?? [], live, kinsSpec.value, ktNow, frameNow);
     let cap: number | null = null;
-    if (guard) {
-      if (guard.lastM) {
-        guard.travelled += Math.hypot(m[0]! - guard.lastM[0]!, m[1]! - guard.lastM[1]!, m[2]! - guard.lastM[2]!);
-      }
+    if (guard?.armed) {
+      const now = performance.now();
+      const step = guard.lastM
+        ? Math.hypot(m[0]! - guard.lastM[0]!, m[1]! - guard.lastM[1]!, m[2]! - guard.lastM[2]!)
+        : Math.hypot(...[0, 1, 2].map(k => (jp[k] ?? 0) - (guard!.jp0[k] ?? 0)));
+      guard.travelled += step;
+      if (step > START_STILL) guard.movingS += (now - guard.lastT) / 1000;
       guard.lastM = m;
+      guard.lastT = now;
       const reach = guard.timeBased
-        ? (performance.now() - guard.t0) / 1000 * START_REACH_RATE + START_REACH_SLACK_S
+        ? guard.movingS * START_REACH_RATE + START_REACH_SLACK_S
         : guard.travelled + Math.sqrt(RUN_ESCAPE_D2);
       cap = guard.seedCum + reach;
     }

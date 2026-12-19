@@ -190,17 +190,17 @@ describe("the run start does not flash the program's end", () => {
    *  each, at Z 0), then the END: a retract at (0, 0) to Z 100. The machine
    *  parks where the last run ended — (0, 0, 100), on this program's end.
    *  zig 10: the end lies past the start window; zig 0: within it. */
-  function progTrack(zig: number): ScrubTrack {
+  function progTrack(zig: number, timeBased = false): ScrubTrack {
     const pts: [number, number, number][] = [[100, 0, 100], [100, 0, 0], [0, 0, 0]];
     for (let k = 0; k < zig; k++) pts.push([0, 20, 0], [0, 0, 0]);
     pts.push([0, 0, 100]);
-    return trackOf(pts);
+    return trackOf(pts, timeBased);   // a time track: 1 mm per second
   }
   /** An idle status on this connection, then the run's record. */
   const idle = async (mode = AUTO, startLine: number | null = 0) => {
     status.value = { data: { interp_state: IDLE, task_mode: mode, joint_pos: [0, 0, 150], tool_offset: [0, 0, 50] } };
     await nextTick();
-    runBasis.value = { state: "sent", programId: "prog-1", startLine, verified: true };
+    runBasis.value = { runId: 2, state: "sent", programId: "prog-1", startLine, verified: true };
   };
   const run = (x: number, y: number, z: number, mode = AUTO) => tipAt(x, 50, { task_mode: mode }, y, z);
   const lastIndex = (t: ScrubTrack) => t.count - 1;
@@ -304,13 +304,65 @@ describe("the run start does not flash the program's end", () => {
     expect(runPlayhead.value?.index).toBe(lastIndex(t));
   });
 
-  it("another program's run record: no guard", async () => {
+  it("another program's run record: standing suppressed, no cap once it moves", async () => {
     const t = progTrack(10);
     await fresh(t, 50);
     await idle();
-    runBasis.value = { state: "sent", programId: "prog-2", startLine: 0, verified: true };
+    runBasis.value = { runId: 2, state: "sent", programId: "prog-2", startLine: 0, verified: true };
     run(0, 0, 100);
     await nextTick();
-    expect(runPlayhead.value?.index).toBe(lastIndex(t));
+    expect(runPlayhead.value, "an observed AUTO start, standing: nothing projected").toBeNull();
+    run(0, 0, 97);
+    await nextTick();
+    expect(runPlayhead.value?.index, "never armed: the projection as before").toBe(lastIndex(t));
+  });
+
+  it("the record comes a frame late (none, then `sending`): armed on the next standing frame", async () => {
+    const t = progTrack(10);
+    await fresh(t, 50);
+    status.value = { data: { interp_state: IDLE, task_mode: AUTO, joint_pos: [0, 0, 150], tool_offset: [0, 0, 50] } };
+    await nextTick();
+    run(0, 0, 100);
+    await nextTick();
+    expect(runPlayhead.value).toBeNull();
+    runBasis.value = { runId: 3, state: "sending", programId: "prog-1", startLine: 0, verified: false };
+    run(0, 0, 100);
+    await nextTick();
+    run(-3, 0, 100);
+    await nextTick();
+    expect(runPlayhead.value, "armed late, capped: no end attach").toBeNull();
+  });
+
+  it("the last run's record at the idle status is never this run's: armed only by the new one", async () => {
+    const t = progTrack(10);
+    await fresh(t, 50);
+    runBasis.value = { runId: 7, state: "sent", programId: "prog-1", startLine: 0, verified: true };
+    status.value = { data: { interp_state: IDLE, task_mode: AUTO, joint_pos: [0, 0, 150], tool_offset: [0, 0, 50] } };
+    await nextTick();
+    run(0, 0, 100);            // the frame still carries record 7
+    await nextTick();
+    run(-3, 0, 100);           // moved before a new record: no guard, as before
+    await nextTick();
+    expect(runPlayhead.value?.index, "record 7 armed nothing").toBe(lastIndex(t));
+  });
+
+  it("a time track: standing 300 s (a dialog, M0) opens no reach — the first movement still never the end", async () => {
+    const t = progTrack(10, true);
+    await fresh(t, 50);
+    await idle();
+    let now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    run(0, 0, 100);
+    await nextTick();
+    for (let k = 0; k < 10; k++) {
+      now += 30_000;
+      run(0, 0, 100);
+      await nextTick();
+    }
+    now += 33;
+    run(-3, 0, 100);
+    await nextTick();
+    expect(runPlayhead.value, "reach from moving time only (from the edge: 1201 s, past the end at 700)").toBeNull();
+    clock.mockRestore();
   });
 });
