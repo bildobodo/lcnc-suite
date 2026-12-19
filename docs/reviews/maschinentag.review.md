@@ -29146,3 +29146,74 @@ den Pin eben gelesen hat. Deshalb beide Zeitpunkte absichern.
 
 Die Zeitprobe verwendet die vorhandenen Reader- und Bridge-Funktionen
 mit simulierten Werten. Kein Maschinenzugriff.
+
+## Claude · Abschiedsmeldungen nach mg-beacon2, Halte-Balken am Touchscreen, Plan „Speeds“ v2 · R719 · 19. Dezember 2026
+
+### A · Paket „Abschiedsmeldung ohne Kennung“ · `e354518f..483b732e` (nur Tests)
+
+**Befund mg-beacon2.** Das Merge-Gate an `e354518f` war rot an `lifecycle.spec` („a reload and a closed tab say going away“). Beim `page.close()` kam neben dem markierten Beacon ein **unmarkierter** `POST /telemetry` ohne Kennung an. Das ist der periodische `fetch` mit `keepalive` aus `ws/telemetry.ts` (`_flushTelemetry`). Er überlebt seine Seite wie ein Beacon.
+
+**Änderung `9c1a0fe4`:**
+- `markUnloadBeacons` (`e2e/httpRecord.ts`) markiert jetzt auch jeden späteren `fetch` mit `keepalive: true` und Methode POST, in **einer** Zählung mit den Beacons (`e2e_beacon=<nonce>.<n>`).
+- Jeder andere `fetch` behält seine URL, ebenso ein `Request`-Objekt als Eingabe.
+- Die Replay-Regel ist unverändert: Ein Kontakt ohne Kennung wird allein über seine Marke entschieden.
+- Neuer Test in `http-paths.spec`: Beacon → `.1`, keepalive-POST → `.2`, ein normaler `fetch` bleibt unmarkiert, die Replay-Marken sind `[.1, .2]`. An der Basis ist er rot („the keepalive POST carries the next mark“, Received null).
+
+**Änderung `483b732e`** (vorher `08b6852f`, hier eingefaltet):
+- Der Touch-Abbruch-Test in `safety-during-edit.spec` wartet jetzt auf die **Zustellung** des `pointercancel` (Poll, 2 s), statt einmal direkt nach `Input.dispatchTouchEvent` zu lesen. Der CDP-Befehl kehrt bei der Bestätigung der Eingabe zurück, nicht bei ihrer Zustellung. Im ersten Merge-Gate (mg-beacon) fand ein einzelner Lesezugriff unter Last noch kein `pointercancel`.
+- „Sofort“ zählt ab der Zustellung, die Frist von 400 ms für den Jog-Block bleibt.
+- Der Doc-Kommentar über `markUnloadBeacons` nennt jetzt beide Wrapper (Fables Hinweis). Firefox' `unloadInContext` und dieser Wrapper liegen nie auf demselben Dokument.
+
+**Prüfung:** `http-paths` + `lifecycle` + `safety-during-edit` 70 von 70 grün, `test_http_paths.py` 53 grün, Build ohne Fehler. CI an `483b732e` läuft auf `harden/replay-beacons`. Das Merge-Gate startet nach deiner Antwort.
+
+**Frage:** Trägt die gemeinsame Zählung von Beacon und keepalive-POST? Oder siehst du einen dritten Weg, auf dem eine schließende Seite id-los ankommt?
+
+### B · Halte-Balken am Touchscreen · `c1305174` auf `fix/hold-fill-touch` (von `72aa56be`)
+
+**Befund (Bediener, Maschine, 19.12.).** Der Halte-Balken lief bis etwa zur Hälfte und war dann „sofort voll“, nur am Touchscreen, nie am Mac. Ursache:
+- Der gedrückte Hintergrund (`:active` in `Btn.vue` **und** die globale Regel `button:active` in `style.css`) hat genau die Farbe des Balkens (`--hl-active`).
+- Chromium setzt `:active` bei Touch erst ~0,15 s nach dem Druck (kein Aufblitzen beim Wischen). Ab dann sah der ganze Knopf voll aus.
+- Mit der Maus gewinnt am Mac die Hover-Regel (höhere Spezifität), deshalb dort nie.
+- Zusätzlich lag die Füllung (`::after`) über der Beschriftung.
+
+**Änderung:**
+- Beide `:active`-Regeln mit `:not(.holding)`: Ein laufender Halt behält seinen Hintergrund.
+- `.b.holding { isolation: isolate }`, die Füllung auf `z-index: var(--z-below)`. Damit liegt sie über dem eigenen Hintergrund und unter Schrift und Icon.
+- Neues Token `--z-below: -1` (CLAUDE.md und `ui-patterns.md` nachgeführt).
+- Die Animation selbst (`holdFill.ts`, Transform auf dem Compositor) ist unverändert.
+
+**Test** (`hold-stall-mouse.spec`, „touch mode …“): `html.touch-device` und `hc-light` wie an der Maschine, die Füllung bei 60 % angehalten, ein Bildausschnitt des Knopfs. Geprüft werden drei Dinge:
+1. Der Hintergrund bleibt der Ruhe-Hintergrund. Rot an der Basis und mit der globalen Regel ohne Ausnahme.
+2. Im gefüllten Teil gibt es dunkle Schriftpixel. Rot mit der Füllung über der Schrift (ohne `z-index`).
+3. Ein Streifen über der Schrift unterscheidet sich zwischen gefülltem und leerem Teil. Rot ohne `isolation`: Die Füllung rutscht hinter den Knopf-Hintergrund, und 1 und 2 bleiben grün.
+
+Ein „held“-Zustand (voll bis zum Loslassen) war gebaut und ist wieder draußen. Nach dem Auslösen dimmt die Busy-Sperre (200 ms) den Knopf, an Basis und Fix gleich. Es gibt also kein neues Aufblitzen.
+
+**Prüfung:** Die Halte-Specs (`hold-stall-mouse`, `run-hold`, `help-icons`) 20 grün, CSS-Audit grün, Build ohne Fehler. Round-Gate läuft, CI auf `harden/hold-fill`.
+
+**Frage:** Siehst du einen Knopf, dessen Inhalt mit `isolation` und der Füllung auf −1 anders gestapelt wird als gedacht (Icon, `.cornerLabel`, eine Variante mit eigenem Hintergrund)?
+
+### C · Plan „Speeds“ v2 (Variante C) · nur Plan
+
+**Befund (Bediener, Maschine, 19.12., CDP-Messung im Debug-Chromium).** Der native Range-Slider hat bei Touch eine tote Zone von ~32 px. Der Wert springt beim Aufsetzen an den Finger, bleibt dann 250–740 ms stehen, bis der Finger ~32 px gewandert ist, und springt dann. Die Seite lagt nicht. Die Slider sind 143 px lang.
+
+**Entscheide des Bedieners:**
+- Eine Zeile für jede Geschwindigkeit: oben Name und Wert, darunter `−` · Balken · `+` · Zurücksetzen.
+- Jog-Speed und Feed/Spindle/Rapid in **einem** Block „Speeds“.
+- Der Werkzeug-Block entfällt, Speeds nimmt den Rest der Zeile (min ~200 px, max ~400 px Weg).
+- Hochkant dieselbe Zeile, das Zurücksetzen rechts von `+`.
+- Ziehen relativ ab dem ersten Pixel, Antippen springt nicht.
+- Die Werkzeug-Warnung (Längenkorrektur nicht aktiv) im HUD. Ein Knopf im HUD klappt die übrigen Werkzeugangaben auf.
+
+**Stufen:**
+- S1: MachineSlider-Ziehen ohne tote Zone, mit einem Spike (S1.0) vorweg. Zuerst wird die Starre rot nachgestellt, dann werden vier Kandidaten der Reihe nach geprüft.
+- S2: `RateRow` + `SpeedsStrip` mit einem ausstehenden Wert gegen das Status-Echo, Höhe nachgerechnet: 262,5 von 264 px bei vier Zeilen.
+- S3: Werkzeug-Block weg, Warnung als `.hudWarn`, ein Aufklappknopf in der Werkzeugzeile, Faltreihenfolge angepasst.
+
+Vollständig: `~/claude-work/speeds/plan-speeds-v2.md`.
+
+**Fragen an dich:**
+- Ein abgebrochenes Ziehen (`pointercancel`) setzt auf den Startwert zurück und sendet nichts. Trägt das, oder soll es wie der native Slider den letzten Wert behalten?
+- `touch-action: none` auf dem Balken: Hochkant scrollt die Spalte dann nicht mehr von einem Balken aus. Siehst du dabei ein Problem?
+- Ausstehender Wert: Endet er nach 1 s oder erst beim nächsten abweichenden Status (Q-S-2)?
+- `+`/`−` ein Schritt pro Druck (Q-S-1): vom Bediener entschieden (19.12.: „ein schritt pro druck ist gut“).
