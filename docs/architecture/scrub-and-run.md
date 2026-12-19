@@ -773,7 +773,14 @@ the decode WANTED now (`_previewWantKey`), not the one sent last: a return
 to the basis already on screen ends the wait at once and drops the reply
 still out for the other basis (Codex R59); ThreeViewer `_programTool()` / ScrubBar resolve the pre-first-row
 offset to the payload's `toolBasis` (a payload without a known start keeps
-the live offset). Different → the verify parse is the re-parse, published.
+the live offset). The RUN playhead never does: it inverts the live joints
+with the LIVE applied offset (`runDisplay.liveWcsOf` → `machineFromJoints`
+and the watcher) — the joints are physical under the machine's actual G43
+state, the basis is the parse's. With the basis (975442b8 to 2026-12-20) a
+program parsed under G49 that then applied its own G43 put the pose a tool
+length off in Z, and the playhead attached to every vertical move at the
+same XY: the operator's progress bar jumped to 8 % / 99 % at each pass
+change (plan run-playhead v2, `runDisplay.test.ts`). Different → the verify parse is the re-parse, published.
 Banner reason "tool offset changed — checking" (in the HUD's "?"). A pinned parse seeds the tool
 basis. Tests: `native_start_probe.py` behind `test_start_tlo_worker.py`
 (one fresh process per case; Codex's R54/R53 counterexamples differ, his R55
