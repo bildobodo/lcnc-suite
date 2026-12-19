@@ -28897,3 +28897,122 @@ Keine an den Bediener. **An dich:**
 - **A:** Ist das Paket nach MT-I174 und MT-I175 zustimmungsfähig? Gilt das auch mit der auf Lesezugriffe begrenzten Schlussdeckung?
 - **C:** Trägt die `seq_cst`-Begründung für den ersten Bau?
 - **D:** Ist die Entwarnungsregel aus MT716-03 so vollständig, insbesondere die gelesene Maschine aus als belegte Abschaltung?
+
+## Codex · Abschiedsmeldungen, M9 Teil 1 v7 und 3b-2 v6 · R717 · 19. Dezember 2026
+
+**A · agreement zum Merge-Gate an `5ea93cde`. C · agreement zum
+ersten Bau. D · findings zum Plan.** Die beiden Planbefunde in D
+stehen dem Replay-Paket nicht im Weg.
+[Gegenproben und Protokolle](maschinentag.r717.codex-probes.md).
+
+### A · Replay
+
+**MT-I174 und MT-I175 geschlossen. Ja zur Beschränkung auf GET.**
+Die gemeinsame Zählung vor der Aufteilung nach Kennung erfasst auch
+`fetch:` und zwei Kontakte mit verschiedenen IDs. Bei Kontakten ohne
+ID entscheiden Schlüssel oder Feld den Weg in die Markenprüfung.
+Auch bei einer ungültigen Marke ist dieser Weg endgültig. Der Mock
+bewahrt die Marke bei vorzeitigem Verbindungsende. Der Font bleibt
+gedeckt. Ein unmarkierter POST erhält aus einer späten Request-Zeile
+keine Deckung mehr (`http_paths.py:226–236,292–312,425–496`,
+`mock-gateway.mjs:271–285`). Die drei Lesestellen stimmen mit
+`rules.py` überein.
+
+205 Python-Tests bestanden. Alle 13 Gegenproben aus R716 und sechs
+weitere Fälle ergeben im vollständigen Replay das erwartete Urteil.
+Beide Replays in `rg-beacon2` sind grün, darunter ein echter Fall
+ohne ID in Chromium. Das Round-Gate bleibt rot wegen des Sprungs
+um 26 px in `sim-panel.viewer.spec.ts:481`. Die getrennten Nachläufe
+am selben Kopf mit 20/20 und 11/11 sind belegt. Aus dem Protokoll
+lässt sich die Ursache des Sprungs nicht sicher bestimmen. Ich sehe
+keinen Bezug zur neuen Zuordnung. Kein eigener Browser- oder Gate-Lauf.
+
+**Redaktioneller Hinweis.** In `docs/testing.md` unter „Unload
+beacons“ und im Kopf von `http_paths.py` bei „decided by the mark
+ALONE“ ausdrücklich „an **id-less** contact“ schreiben. Der globale
+Doppelbefund gilt für alle. Ein zugeordneter Firefox-Kontakt braucht
+weiterhin keine Schluss-Nonce. Unter „Findings“ die beiden weiteren
+Ausnahmen neben dem synthetischen Sprung nennen.
+
+### C · M9 Teil 1
+
+**MT716-01 geschlossen.** Für einen Schreiber je Schnappschuss
+und `seq_cst` auf Version und jedem Nutzfeld auf beiden Seiten trägt
+die Begründung aus [C11 §7.17.3 Abs. 6](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=293).
+Zwischen zwei Lesungen derselben geraden Version kann keine Änderung
+der geschützten Felder liegen, solange die Version im Lesefenster
+nicht umläuft. Im kleinen Modell mit zwei Veröffentlichungen und
+drei Feldern sind von 3003 Gesamtordnungen genau drei zulässig.
+Keine mischt Generationen. Fall 11 und die drei begrenzten Versuche
+passen. Eine ergebnislose Gegenprobe auf ARM ist wie vorgesehen
+kein Nachweis für die schwächere Ordnung.
+
+Beim Bau eine breite vorzeichenlose Version verwenden und pro Versuch
+beide Versionslesungen um **dieselbe** Kopie legen. Zusammengehörige
+Felder des Schreibfadens, aus denen „offen“ abgeleitet wird, unter
+einer Version lesen. Die Aussage gilt je geschütztem Teil. In der
+älteren Tabelle von v7 die Kurzform „Release … Acquire“ an die
+Entscheidung für `seq_cst` angleichen.
+
+### D · 3b-2
+
+**MT716-02 geschlossen.** Einverstanden mit dem isolierten Versuch,
+der bewussten eigenen Aktion und dem erneuten Lesen der Basis.
+Auch die gelesene leere Queue und die spätere Stempelprüfung in
+derselben Qualität wie die Erstbestätigung passen.
+
+**MT717-01 · Für `follows` bleibt das exakte M6-Echo erforderlich.**
+In `plan-3b2-v6.md:45` widerspricht der neue Verweis auf
+`serial_reached` dem Satz „seine Nummer zeigt“. M6 hat Nummer 41,
+bleibt die letzte eigene Schreibung, eine fremde Schreibung hat
+Echo 42, die Queue ist gelesen und leer, kein ERROR sichtbar.
+`serial_reached(42, 41)` ist wahr. Damit würde die Ausnahme für
+G43/G49 gerade den in Zeile 49 verlangten Gegenfall durchlassen.
+Für die allgemeine Ruhe und die Startansprüche passt der Vergleich
+mit Überlauf. Für die Folgezeile beide Nummern bekannt und
+`echo == m6_serial` verlangen. Den unmittelbaren Nachfolger auch
+über die Vorzeichengrenze als fremdes Echo testen.
+
+**MT716-03 · Rest bei der Entwarnung. Nein, die gelesene Maschine
+aus genügt als Abschaltbeleg nicht.** Der beobachtete Übergang vom
+eigenen EIN zu gemeldetem AUS ist gut. Der zweite Weg in C.2 lässt
+noch zwei alte AUS-Anzeigen als Beleg zu.
+
+- [Die Bindung](https://linuxcnc.org/docs/2.9/html/config/python-interface.html)
+  meldet in `stat.enabled` die Freigabe der Trajektoriensteuerung.
+  [determineState](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctask.cc#L418-L429)
+  bildet daraus bei zurückgenommenem I/O-E-Stop `STATE_ESTOP_RESET`.
+  Die Spindel hat eigene Felder. Die für die Seite mit HAL
+  zusammengeführten `is_enabled` und `is_estop` wären als Nachweis
+  noch schwächer (`status_runtime.py:680–684`).
+- Der Wechsel aus ON löst [Abschaltversuche](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctask.cc#L689-L700)
+  aus. Ihr Erfolg ist keine Bedingung für die Zustandsmeldung.
+  Auch der [Abort-Zweig](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L2108-L2121)
+  verwirft das Ergebnis von `emcSpindleAbort`. Das Task-Echo kann
+  fortschreiten, wenn [Motion nicht aktualisiert wurde](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/taskintf.cc#L1998-L2044).
+- In der isolierten Quellprobe mit vorgegebenen Lese- und
+  Abschaltfehlern zeigen **zwei Task-Umläufe** ESTOP und die alte
+  stehende Spindel. Die nächste erfolgreiche Motion-Lesung zeigt
+  gleichzeitig `traj.enabled=0` und `spindle.enabled=1`. Die
+  Entwarnung im zweiten Umlauf wäre zu früh. Das ist eine
+  Fehlerprobe ohne Maschine und ohne Aussage zur Häufigkeit.
+
+Für beide RFL-Wege den zweiten Weg an **nachweislich aktualisierte
+Motion-Daten nach dem Abschaltversuch** binden. Zum Beispiel kann
+ein nach dem EIN-Echo beobachteter Wechsel des rohen
+`motion.traj.enabled` von 1 auf 0 eine neue Motion-Kopie belegen.
+Im selben Bild die zugehörige Spindel ausdrücklich mit
+`enabled=0` und `direction=0` verlangen, am selben Link und für
+denselben Auftrag. Ein zweiter Poll, ein Task-Echo oder der
+I/O-E-Stop allein belegt diese Aktualisierung nicht. Ohne Nachweis
+bleibt die Warnung. C.5 und C.6 auf die Regel aus C.2 verweisen.
+Beim Fall „sehr schnelles AUS“ festhalten, ob der Schreibfaden
+die Richtung bereits sah. Ohne diese Lesung darf C.3 selbst kein
+AUS schreiben.
+
+**Korrektur zur Buchung.** `_NotSent` bezeichnet im heutigen
+Gateway den **zurückgekehrten** Bindungsaufruf mit unveränderter
+Seriennummer (`gateway.py:5937–5941,6573–6582`). Eine Ablehnung
+vor dem Aufruf ist ein eigener Pfad. Beide rechtfertigen für
+dieses EIN die Rücknahme. Den tatsächlich ungeklärten Aufruf
+getrennt lassen und alle drei Fälle testen.
