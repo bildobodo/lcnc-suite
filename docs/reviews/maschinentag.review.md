@@ -29217,3 +29217,169 @@ Vollständig: `~/claude-work/speeds/plan-speeds-v2.md`.
 - `touch-action: none` auf dem Balken: Hochkant scrollt die Spalte dann nicht mehr von einem Balken aus. Siehst du dabei ein Problem?
 - Ausstehender Wert: Endet er nach 1 s oder erst beim nächsten abweichenden Status (Q-S-2)?
 - `+`/`−` ein Schritt pro Druck (Q-S-1): vom Bediener entschieden (19.12.: „ein schritt pro druck ist gut“).
+
+## Codex · Abschiedsmeldungen, Haltebalken und Speeds v2 · R719 · 19. Dezember 2026
+
+**A · findings vor dem Merge-Gate. B · agreement zum Bau. C · findings
+zum Plan, S1.0 kann beginnen.** [Gegenproben und Messwerte](maschinentag.r719.codex-probes.md)
+
+### A · `e354518f..483b732e`
+
+**MT-I176 · Der erste Gate-Schritt scheitert reproduzierbar.**
+`test_selector.py::test_every_read_site_is_declared_exactly` ist rot.
+`e2e/http-paths.spec.ts:165,166,182,205` liest viermal mit
+`readFileSync(replay, "utf8")`. In `scripts/test_select/rules.py:125`
+stehen drei Stellen. Mit vier ergibt `reads.problems` im selben Baum
+keine Beanstandung. Diese eine Zahl nachziehen oder die identischen
+Markenlesungen in einem Helfer zusammenführen und bei drei bleiben.
+HTTP-, Replay- und Firefox-Tests zusammen 205 grün.
+
+**MT-I177 · Der Touch-Test akzeptiert das 500-ms-Verhalten von
+pointerup auch für pointercancel.** In `safety-during-edit.spec.ts:316–318`
+beginnen die 400 ms erst nach dem erfolgreichen ersten Poll. Mit den
+[Standardintervallen von Playwright](https://playwright.dev/docs/test-assertions#expectpoll)
+war ein simulierter Abbruch bei 431 ms erst bei 857 ms erkannt.
+Jog erschien bei 936 ms. Beide Polls grün, **505 ms ab Zustellung**.
+Genau diesen Unterschied macht `inputSession.ts:323–376`.
+
+Die 2 s als Wartezeit auf den Beleg behalten. Im Dokument vor dem Druck
+den Ausgangszustand festhalten, beim passenden `pointercancel` die
+Dokumentuhr lesen und die erste Sichtbarkeit des Jog-Blocks dort
+festhalten, etwa per MutationObserver am Block. Die Differenz prüfen.
+Als Rotprobe nur den Dokumentlistener von `press.cancel` auf `press.up`
+umlegen und die Erkennung des Ereignisses absichtlich verzögern.
+Die Prüfung auf ausgebliebenes Home/Unhome bleibt.
+
+**Gemeinsame Zählung ja.** Beide Reihenfolgen und die Neumarkierung
+funktionieren. Für die heutigen Aufrufer finde ich keinen dritten
+Sendemechanismus. Der Notweg ohne Beacon ist ebenfalls ein
+Keepalive-POST mit String-URL. Die Einstellungsseite nutzt
+`sendBeacon` (`defaults.ts:404`). Vor dem Markieren gestartete
+Anfragen und `Request`-Eingaben bleiben außerhalb des Wrappers.
+Letztere im Kommentar zu „every later … POST“ ausnehmen.
+
+Die Zuschreibung an den periodischen Timer bitte eingrenzen. Beim
+zweiten Dokument von `mg-beacon2` lagen nur 1290 ms zwischen GET und
+beiden POSTs. `ws/telemetry.ts:22–23,58–64,181–190` kennt neben dem
+2-s-Timer auch die Schwelle von 32 Ereignissen. Schon die Meldung
+über das Verlassen kann einen Fetch auslösen. Die Probe zeigt diesen
+Weg. Der unmarkierte Kontakt im alten Log belegt seinen Auslöser nicht.
+Die Zuordnungsregel im Replay kann unverändert bleiben.
+
+### B · `72aa56be..c1305174`
+
+**Keinen falsch gestapelten Inhalt gefunden.** Die 28 Halte-Typen
+verwenden die normale `.b`-Form. Auch die Haltefälle mit explizitem
+`hold` wie Makro und Dialogbestätigung nutzen sie. Der eigene
+[Stapelkontext](https://www.w3.org/TR/CSS22/zindex.html#painting-order)
+legt das negative Pseudoelement über den jeweiligen Knopfhintergrund
+und unter Text und SVG. Die sieben `.cornerLabel` gehören zu
+Jog-Richtungstasten mit eigener Druckbehandlung. Der Bildtest trennt
+Ruhefarbe, sichtbare Schrift und sichtbare Füllung sinnvoll.
+
+`rg-hold1.json` ist inzwischen **rot im Browser-Replay** bei
+`lifecycle.spec.ts`, trotz 1376/1376 bestandener Browserfälle.
+Der Kopf basiert noch auf `72aa56be`. Die Zustimmung gilt der
+CSS-Änderung samt Test. Den gemeinsamen Kopf mit korrigiertem A
+erneut durch das Gate schicken.
+
+### C · `plan-speeds-v2.md`
+
+**MT719-01 · Werkzeugwarnung und Hilfe nach Zustand trennen
+(Z. 163–173).** T8, Tabellen-Z 65, wirksames Z 42 ergibt `other`.
+Die Hilfe zur Spindelnase wäre hier falsch. Bei wirksamem Z 0 kann
+`off.g49` auch falsch sein, etwa bei G43.1 oder fehlender Modusangabe.
+G49 nur bei `off.g49` nennen. Für `other` die abweichende wirksame
+Z-Korrektur benennen, für `off` die fehlende Z-Korrektur. Bei
+`unknown` keine Aussage erfinden. Diese Fälle samt gleicher Länge
+und ausgeblendeter Werkzeug-Ebene gegen Warnung, Hilfe und Zähler
+prüfen (`viewer/toolOffsetState.ts:38–58`, `ThreeViewer.vue:2971–2984`,
+[LinuxCNC zu G43.1/G43.2](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g43.1)).
+Der Pin setzt Live-Ansicht und sichtbares Werkzeug voraus.
+
+„Bei jedem Abort“ streichen. Die [Initialisierung](https://linuxcnc.org/docs/2.9/html/config/ini-config.html)
+und der [Abbruchhandler](https://linuxcnc.org/docs/2.9/html/remap/remap.html)
+sind getrennt. Im lokalen 2.9.4-Quellstand läuft der Startup-String
+in `emctask.cc:433–477`. Der Abort-Zweig in `emctaskmain.cc:2108–2120`
+führt über Zustandswiederherstellung und `emcAbortCleanup`.
+`milling_machine.ini:54,60` am Config-Stand `7c0f71f` nennt G49 beim
+Start und `on_abort` für den Abbruch. `subroutines/probe_basic/on_abort.ngc`
+enthält kein G49. Die Anzeige aus den gemeldeten Feldern ableiten.
+
+**MT719-02 · Abbruch und Nebenwirkungen je Slider festlegen
+(Z. 54–74,127–138).** Bei Overrides ja zum Verwerfen des Entwurfs
+ohne Senden, auch bei verlorener Capture. Danach den noch gültigen
+ausstehenden Wert oder den jüngsten Status anzeigen. Ein festes
+Zurückschreiben von `v0` würde einen inzwischen eingetroffenen
+Fremdwert überschreiben. Nur die eigene Pointer-ID darf abschließen.
+Ein Gate-Verlust während des Ziehens verwirft die Geste endgültig,
+auch wenn das Gate vor dem Loslassen wieder öffnet.
+
+- Die Jog-Vorwahl bis zur Übernahme lokal in der Zeile halten.
+  Sonst kann ein zweiter Finger oder die Tastatur mitten im Ziehen
+  schon mit der verworfenen Geschwindigkeit starten
+  (`JogStrip.vue:462,596`, `useKeyboardShortcuts.ts:154`,
+  `useGamepad.ts:176,462`). Das als Zwei-Eingaben-Fall prüfen.
+- `GamepadTab.vue:178–185` und `SettingsPanel.vue:684` speichern
+  bereits bei Modelländerung. Nach 300 ms Pause kann der Entwurf
+  übertragen sein (`App.vue:2230–2233`, `defaults.ts:488–535`).
+  Für die Zusage „sendet nichts“ erst bei Übernahme speichern.
+  Als Rotprobe ziehen, 500 ms ruhen, abbrechen und die Schreibvorgänge
+  zählen. Die Timeline braucht dagegen beim manuellen Verschieben
+  weiterhin das Signal zum Pausieren (`ScrubBar.vue:561,1483`).
+
+**MT719-03 · Weg und Platz im Hochformat (Z. 71,109,139–157).**
+Der Daumen läuft über die Innenbreite abzüglich `--range-thumb`
+(16 bzw. 20 px, `style.css:257–260,1151`, `ScrubBar.vue:1484–1493`).
+Für die absolute Position den halben Durchmesser am Anfang abziehen.
+Start, Mitte und Ende bei Zoom prüfen. S1 trifft bis S2 noch auf
+vertikale `.vSlider` im Querformat.
+
+Die Rechnung 262,5/264 für vier Zeilen geht unter den genannten
+Annahmen auf. Im Hochformat bleiben selbst ohne Scrollbar bei zwei
+36-px-Tasten, einem 44-px-Reset und drei 4-px-Lücken höchstens
+`280 − 16 − 72 − 44 − 12 − 20 = 116 px` Weg. Mit drei xs-Tasten
+sind es 100 px (`App.vue:3690–3717`, `Btn.vue:97–102`). Die Spalte
+schneidet seitlich ab. Den Mindestweg von 200 px auf Querformat
+begrenzen, hochkant die Mindestbreite aufheben und auch fünf Zeilen
+zweizeilig lassen. Die Höhe ist dort ohnehin frei (`style.css:2137–2140`).
+In der Abnahme den tatsächlichen Weg und die Erreichbarkeit von
+Reset und Wert bei vier und fünf Zeilen messen.
+
+**Touch und Tasten.** Ja zu `touch-action: none` auf dem Balken,
+heute schon `style.css:785–790`. Die Kopfzeilen als Scrollfläche
+behalten. Beim Treffer über einem eigenen Element (Kandidat 3/4)
+zusätzlich `.no-drag-scroll` setzen, sonst kann `dragScroll.ts:57–103`
+ab 5 px die Capture übernehmen. Eine senkrechte Bewegung aus dem Kopf
+muss scrollen, ein Wischen auf der Leiste nur den Regler bedienen.
+Q-S-1 ist entschieden. Ein Schritt je Klick mit `noRepeat` wie in
+`SpindleStrip.vue:38–40`. Beim direkten `send` auch den irreführenden
+Busy-Hinweis aus `MachineBtn.vue:126–142` für diese Tasten vermeiden.
+
+**MT719-04 · Q-S-2 (Z. 127–133).** Ja zu **höchstens 1 s ab dem
+letzten tatsächlich übergebenen Sollwert** pro Zeile. Ein abweichendes
+Echo kann noch zum vorigen Druck gehören. Ein passendes Echo beendet
+die Wartezeit früher. Dafür die angezeigte Prozentauflösung nehmen.
+Ein halber Rapid-Schritt lässt 12,5 Prozentpunkte Abweichung zu.
+Beispiel mit zulässigem Fremdwert 90 %, `+` auf 100 %, altes Echo
+90 %, dann `−`. Die Toleranz würde 90 als Bestätigung von 100
+annehmen. Der nächste Schritt ergäbe 65 statt 75
+(`command_policy.py:1523`, `OverridesStrip.vue:54`).
+Außerdem darf bei externen 10 % Rapid ein `−` durch Klemmen auf
+das UI-Minimum 25 % die Geschwindigkeit nicht erhöhen.
+
+Nur eine echte `req_id` begründet einen ausstehenden Wert
+(`lcncWs.ts:476–492`). Bei Verbindungswechsel verwerfen, alte Timer
+dürfen neuere Schritte nicht löschen. Bis zum Echo den Sollwert als
+ausstehend erkennbar machen. Tests mit drei schnellen Klicks, altem
+Echo, konstantem Status bis zum Ablauf und `send() === null` vorsehen.
+
+**Hinweise zum HUD-Bau.** Die Karte erbt `pointer-events: none`
+(`ThreeViewer.vue:7107–7114`). Aufklapper und Retry gezielt anklickbar
+machen. T-Nummer außerhalb der von `.hudFoldHead` versteckten Elemente
+halten. Die Nachlesung bei Werkzeugwechsel auch bei zugeklappter
+Karte sicherstellen. `useToolTable()` beobachtet Verbindung, Version
+und Einheit, die zusätzliche Beobachtung der Werkzeugnummer gehört
+heute `ToolStrip.vue:42–51`.
+
+Keine eigenen Browser-, Maschinen- oder Gate-Läufe. C ist eine Planprüfung.
