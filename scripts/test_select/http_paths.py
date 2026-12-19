@@ -57,8 +57,10 @@ The classes (`CLASSES`), in the order they are decided:
                    no request line at all: Chromium sends it after the page's
                    interception is gone (lifecycle.spec's page.close(), gate
                    g-r714; the second-tab specs before). Right before a page
-                   or a context closes, the record marks every sendBeacon of
-                   its app pages with `e2e_beacon=<nonce>.<n>` and writes the
+                   or a context closes, the record marks every sendBeacon and
+                   keepalive POST of its app pages (the telemetry's flush
+                   left a closing page the same way, gate mg-beacon2) with
+                   `e2e_beacon=<nonce>.<n>`, one count, and writes the
                    nonces into the closing mark (`closing` / `pageclosing`,
                    key `beacons`); an id-less POST whose mark names a nonce of
                    its own attempt is covered by that mark — by identity,

@@ -184,23 +184,36 @@ function wrapRouting(target: Page | BrowserContext, scope: "page" | "context", i
  *  reaches the mock without its id stays a finding. */
 const MARK_MS = 1_000;
 
-/** Mark every later `sendBeacon` of a page `e2e_beacon=<nonce>.<n>` — the
- *  nonce, or null for a page that is closed, not an http page, or did not
- *  answer in MARK_MS. One wrapper per document; a second call gives it a new
+/** Mark every later `sendBeacon` AND keepalive POST of a page
+ *  `e2e_beacon=<nonce>.<n>`, in one count — the nonce, or null for a page
+ *  that is closed, not an http page, or did not answer in MARK_MS. A
+ *  keepalive POST outlives its page like a beacon (the telemetry's periodic
+ *  flush, ws/telemetry.ts, reached the mock id-less and unmarked at a
+ *  page.close() — merge gate mg-beacon2, 2026-12-19); any other fetch keeps
+ *  its URL. One wrapper each per document; a second call gives them a new
  *  nonce and counts from 1 again. */
 export async function markUnloadBeacons(page: Page): Promise<string | null> {
   if (page.isClosed() || !/^https?:/.test(page.url())) return null;
   const nonce = randomUUID();
   const marked = page.evaluate((n) => {
-    const w = window as unknown as { __e2eBeaconSend?: Navigator["sendBeacon"]; __e2eBeaconNonce: string; __e2eBeaconN: number };
+    const w = window as unknown as { __e2eBeaconSend?: Navigator["sendBeacon"]; __e2eKeepaliveFetch?: typeof fetch;
+                                     __e2eBeaconNonce: string; __e2eBeaconN: number };
+    const marked = (url: string | URL) => {
+      const u = new URL(String(url), location.href);
+      u.searchParams.set("e2e_beacon", `${w.__e2eBeaconNonce}.${++w.__e2eBeaconN}`);
+      return u.href;
+    };
     if (!w.__e2eBeaconSend) {
       const send = navigator.sendBeacon.bind(navigator);
       w.__e2eBeaconSend = send;
-      navigator.sendBeacon = (url: string | URL, data?: BodyInit | null) => {
-        const u = new URL(String(url), location.href);
-        u.searchParams.set("e2e_beacon", `${w.__e2eBeaconNonce}.${++w.__e2eBeaconN}`);
-        return send(u.href, data);
-      };
+      navigator.sendBeacon = (url: string | URL, data?: BodyInit | null) => send(marked(url), data);
+    }
+    if (!w.__e2eKeepaliveFetch) {
+      const f = window.fetch.bind(window);
+      w.__e2eKeepaliveFetch = f;
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
+        init?.keepalive && (init.method ?? "GET").toUpperCase() === "POST" && !(input instanceof Request)
+          ? f(marked(input), init) : f(input, init);
     }
     w.__e2eBeaconNonce = n;
     w.__e2eBeaconN = 0;

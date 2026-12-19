@@ -185,6 +185,30 @@ test("the record's beacon mark rides every later sendBeacon of the page, numbere
   await expect.poll(marks, { message: "each beacon arrived once, with its mark" }).toEqual([`${nonce}.1`, `${nonce}.2`]);
 });
 
+test("the mark rides every later keepalive POST too, in one count with the beacons; any other fetch keeps its URL", async ({ page, mock }) => {
+  // Merge gate mg-beacon2: the telemetry's periodic flush (a keepalive
+  // fetch, ws/telemetry.ts) left with a closing page and reached the mock
+  // with no id and no mark. Both kinds of send share the page's one count.
+  await page.goto(NEUTRAL);
+  const nonce = await markUnloadBeacons(page);
+  expect(nonce, "an open http page is marked").not.toBeNull();
+  const urlOf = (body: string) => page.waitForRequest(r => r.method() === "POST" && r.postData() === body).then(r => r.url());
+  const keep = urlOf("keep"), plain = urlOf("plain");
+  expect(await page.evaluate(async () => [
+    navigator.sendBeacon("/telemetry", "beacon"),
+    (await fetch("/telemetry", { method: "POST", body: "keep", keepalive: true })).ok,
+    (await fetch("/telemetry", { method: "POST", body: "plain" })).ok,
+  ])).toEqual([true, true, true]);
+  expect(new URL(await keep).searchParams.get("e2e_beacon"), "the keepalive POST carries the next mark").toBe(`${nonce}.2`);
+  expect(new URL(await plain).searchParams.has("e2e_beacon"), "an ordinary fetch keeps its URL").toBe(false);
+  const replay = replayFile(mock.instance)!;
+  const marks = () => readFileSync(replay, "utf8").trim().split("\n").map(l => JSON.parse(l))
+    .filter(l => l.kind === "http" && l.method === "POST" && l.path === "/telemetry" && String(l.beacon).startsWith(`${nonce}.`))
+    .map(l => l.beacon).sort();
+  await expect.poll(marks, { message: "the beacon and the keepalive POST arrived once each, with their marks" })
+    .toEqual([`${nonce}.1`, `${nonce}.2`]);
+});
+
 test("page.close() writes its page-closing mark with the page's one nonce before the page closes", async ({ page }) => {
   // Whether Chromium still sends the closing page's own beacon is its
   // choice (measured: one run in three sent none); the replay judges what
