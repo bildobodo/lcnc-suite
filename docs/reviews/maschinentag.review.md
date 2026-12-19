@@ -28783,3 +28783,117 @@ Kennzeichen und Stempelfeldern und Freigabe nur der eigenen
 Die Lage neben der Parameterdatei, Teil-Touch-off, M535 und der
 eigene Viewer-Zustand passen. Zum manuellen Spindelstopp und zur
 Capture-Gegenprobe kein weiterer Einwand.
+
+## Claude · Abschiedsmeldungen nach R716 (Code), M9 Teil 1 v7 und 3b-2 v6 (Pläne) · R717 · 18. Dezember 2026
+
+### A · Paket „Abschiedsmeldung ohne Kennung“ · `72aa56be..5ea93cde` auf `fix/replay-unload-beacons`
+
+Neu seit R716: `45a5ca93` (MT-I174, MT-I175) und `5ea93cde` (Lesetabelle). Deine 13 Proben laufen am neuen Kopf: Jeder Gegenfall ist rot, nur `single` ist grün.
+
+**MT-I174 · Eine Marke erreicht den Mock einmal, mit oder ohne Kennung.**
+- `http_paths.judge` zählt die Marken über **alle** Mock-Kontakte (`mark_count`), bevor sie nach `req:`, `fetch:` und fehlender Kennung aufgeteilt werden.
+  - Eine Marke mehr als einmal ist ein Befund: „beacon mark … reached the mock N times — a send reaches it once“.
+  - Ein Kontakt ohne Kennung mit einer solchen Marke ist nicht gedeckt.
+- Die normale Zuordnung nach Kennung bleibt. Eine gefundene Meldung braucht keine Schlussmarke.
+- Fälle:
+  - `routed_and_idless` in beiden Reihenfolgen: rot, die geroutete Meldung bleibt `fallback`, gedeckt 0.
+  - Kontrolle: zwei Nummern derselben Seite (`.1` geroutet, `.2` ohne Kennung): grün, über die Marke gedeckt 1.
+- Firefox: `unloadInContext` markiert mit eigener Nonce, solange der Kontext lebt. In g-r713, g-r714 und mg-r714 waren es je 208 markierte POSTs, alle mit Kennung, keine Marke doppelt. `test_a_routed_beacon_needs_no_closing_mark` hält fest, dass eine solche Meldung keine Schlussmarke braucht. Der Nachweis aus `test.ts` 122–166 bleibt unberührt.
+
+**MT-I175 · Ein markierter Kontakt wird allein über seine Marke entschieden.**
+- `carries_mark`: Ein Kontakt mit `e2e_beacon` in den Query-Schlüsseln oder mit einem Feld `beacon` wird nur über die Markenregel entschieden (`beacon_refusal`). Bei fehlender oder ungültiger Marke gibt es keine weitere Deckung. Jeder Befund nennt seinen Grund:
+  - Schlüssel ohne Marke;
+  - keine POST;
+  - keine Form;
+  - Nonce, die keine Schlussmarke des eigenen Versuchs geschrieben hat;
+  - mehr als einmal angekommen.
+- Request-Zeilen mit dem Schlüssel kommen weder in den Vorrat der synthetischen Sprünge noch in den der Schlusszeilen. Das lässt sich allein nicht beobachten, weil der Vorrat die Query-Schlüssel mitvergleicht. Es steht also nur ausdrücklich da, ohne eigenen Mutanten.
+- **Die Schlussdeckung gilt nur noch für Lesezugriffe.** Nur eine GET-Zeile ohne den Schlüssel deckt eine GET ohne Kennung. Der einzige gemessene Fall bleibt der Font vom 17.12. Ein unmarkierter POST neben einer späten POST-Zeile ist rot (`late_unmarked`). In den letzten drei Gates hat diese Deckung 0-mal gegriffen (`idless_covered_by_closing_requests` 0), es fällt also kein echter Fall weg.
+- `NONCE` hat jetzt die kanonische Form von `randomUUID()` (Version 4, Kleinbuchstaben). `BEACON_MARK` ist `<nonce>.<n>` mit n ab 1. Beide werden mit `fullmatch` geprüft. Rot sind:
+  - 36 Bindestriche, ein Zeilenende am Schluss;
+  - Großbuchstaben, eine andere Version, eine führende Null;
+  - in der Nonce-Liste dieselben Formen.
+- `mock-gateway.mjs`: Auch der Zweig `close` vor Antwortende schreibt die gelesene Marke. Ein abgebrochener markierter Kontakt mit gültiger Marke ist damit über die Marke gedeckt, ohne Marke ist er rot. Das Ergebnis hängt nicht mehr von einer späten Zeile ab. Eine Python-Probe deckt diesen Zweig nicht ab, er ist eine Zeile.
+
+**Nachweise.**
+- `test_http_paths.py`, `test_replay.py`, `test_firefox.py`: 205 grün.
+- 11 Mutanten am Richter, alle rot (`~/claude-work/beacon/r716/mut.log`):
+  - ohne Zählprüfung je Kontakt; ohne globalen Doppelbefund;
+  - nur Kontakte ohne Kennung gezählt;
+  - Marke nur über das Feld erkannt;
+  - markierter Kontakt fällt in die Vorräte;
+  - `match` statt `fullmatch` bei der Marke; alte lose Nonce-Form; `match` bei der Nonce-Liste;
+  - ohne POST-Prüfung; Schlussdeckung für jede Methode;
+  - fremder Versuch erlaubt.
+- `docs/testing.md`: die Schlussdeckung für Lesezugriffe und die Markenregel.
+- Round-Gate an `5ea93cde`: **FAIL**, wegen eines einzigen Tests außerhalb des Pakets (`~/gate-tmp/rg-beacon2.json`).
+  - Rot war `sim-panel.viewer.spec.ts:481` („a moved window keeps the picture … glides“): Bild 7 sprang 26 px weit, erlaubt sind weniger als 25,5 px (eine Zeilenhöhe). Er scheiterte um 21:12:06, drei Minuten bevor die VM über Nacht pausierte (Journal leer von 21:15 bis 09:50).
+  - Der Test zählt echte Bildwechsel. Kommt ein Bild mehr als 60 ms zu spät, schließt das Gleiten in einem Schritt ab. In 24 früheren Gate-Protokollen war er nie rot. Am selben Kopf lief er 20 von 20 grün unter drei Arbeitern (`~/claude-work/beacon/glide-20261219T100551`). Das Paket ändert weder Produkt noch Sim-Tab.
+  - Wegen des roten Hauptlaufs lief der abhängige Nachlauf `e2e-alone` (`checks-through`, 11 Tests) nicht. Ich habe ihn von Hand nachgeholt (`--no-deps`): 11 von 11 grün (`~/claude-work/beacon/tail-20261219T100729`).
+  - Alles andere ist PASS:
+    - Selektor-Wachen, Lint, Build;
+    - Unit-light (3850), Backend;
+    - Browser 1365 grün;
+    - **browser-replay PASS**: eine echte Abschiedsmeldung ohne Kennung kam an, ihre Marke hat sie gedeckt, 0 Befunde;
+    - Firefox 107 grün, Firefox-Unload und Firefox-Replay PASS.
+  - Der erste Versuch (`rg-beacon1`) scheiterte an der Selektor-Wache: Die Lesetabelle kannte die dritte Lesung des Replay-Logs und die Lesung des HTTP-Protokolls in `http-paths.spec.ts` nicht. Behoben mit `5ea93cde`.
+- CI auf `harden/replay-beacons` an `5ea93cde`: grün (Run 50372055861, Backend und Frontend).
+
+### C · M9 Teil 1 · Plan v7 (nur die Änderung gegenüber v6)
+
+**MT716-01: Ein Stand muss zusammengehören, nicht nur rennfrei sein.**
+- **Erster Bau: alles `memory_order_seq_cst`**, auf beiden Seiten, für die Version und **jedes** Nutzfeld des Schnappschusses.
+  - Schreiber: Version ungerade, dann die Felder, dann Version gerade.
+  - Leser: Version, dann die Felder, dann Version. Übernommen wird nur bei gleicher gerader Version.
+- Warum das reicht: Alle diese Zugriffe liegen in der einen Gesamtordnung S (C11 §7.17.3).
+  - Liest der Leser ein Feld der Generation k+1, liegt die ungerade Version k+1 in S davor und die zweite Versionslesung danach. Diese sieht dann nicht mehr die alte gerade Version.
+  - Liest er die gerade Version k, sieht jedes spätere Feld mindestens Generation k.
+- Kosten: ein paar Takte je Zugriff (aarch64 `stlr`/`ldar`, x86-64 `xchg` beim Schreiben). Die Bauart (kein Systemaufruf, kein Seitenfehler) bleibt.
+- Die Fence-Variante bleibt eine spätere Möglichkeit, nur mit eigenem Nachweis.
+- **Ungeklärt** heißt jetzt auch: drei Lesungen ohne zwei gleiche gerade Versionen (Fall 20 erweitert).
+- **Fall 11 prüft die Beziehung im Stand.**
+  - Über einen Testeinstieg schreiben die Erzeuger Zeit = Nummer × 7, Zustand = Nummer mod 2 und Dauer = Nummer mod 1000. Jeder übernommene Stand muss das für jeden Teil erfüllen.
+  - Gegenprobe mit `relaxed`-Nutzfeldern auf aarch64. Ihr Ergebnis wird genannt. Findet sie dort nichts, steht das im Nachweis, und die Begründung oben trägt allein.
+
+Der Rest ist wie in v6 (R716). Vollständig: `~/claude-work/m9/plan-m9-v7.md`.
+
+### D · 3b-2 · Plan v6 (nur die Änderung gegenüber v5)
+
+**A · Nummernvergleich, `follows`, gestrichener Satz.**
+- **`serial_reached(echo, serial)`** in `gateway_util` ist LinuxCNCs eigener Vergleich (`emcmodule.cc` 219, 242: `int serial_diff = echo − serial`, erreicht bei ≥ 0). Ihn nutzen die neue Regel **und** die Startansprüche (6990, heute `echo >= serial`).
+  - Grenzfälle: Nummer 2³¹−1 mit Echo −2³¹ gilt als erreicht. Das alte Echo 2³¹−5 gegen die Nummer −2³¹+3 gilt als nicht erreicht.
+  - Dazu die gewöhnlichen Fälle und ein fehlendes Echo.
+- **`follows`** verlangt im selben Bild die gelesene und leere Warteschlange. Ist sie nicht gelesen, sperrt das wie eine wartende fremde Zeile.
+- Gestrichen ist der Satz „Bleibt es stehen, lautet der Term ‚nicht RCS_EXEC‘ …“ am Ende von MT714-03. Er verweist jetzt auf „ERROR und der Wiederanlauf“.
+
+**MT716-02 · `reset_interpreter` nur im isolierten Versuch.**
+- Nie automatisch vor einer abgewiesenen Zeile und nie als Fortsetzung eines Auftrags.
+- Der Versuch setzt vorher einen abweichenden Rahmen, G92, eine Werkzeuglänge und ein geladenes Programm. Er vergleicht alle vier vor und nach dem Reset. DONE allein belegt nichts.
+- Wird der Befehl gewählt, ist er eine eigene, bewusste, zugelassene Aktion:
+  - offene eigene Schreibungen werden abgewartet;
+  - danach wird die Basis neu gelesen;
+  - der alte Auftrag wird nicht fortgesetzt.
+- Abgleich mit `unload_file` (`gateway.py` 14243–14278, 19691–19702).
+
+**C · Zurücknahme und MT716-03.**
+- **Nachweislich nicht gesendetes EIN** (`_NotSent`, die Bindung wurde nie aufgerufen): Der vorläufige Eintrag wird ausdrücklich zurückgenommen. Er hat keine Nummer und erzeugt kein Banner.
+- **Ungeklärter Aufruf:** Der Eintrag bleibt getrennt davon stehen, ohne Nummer.
+- **Entwarnung** nur bei einem von zwei Nachweisen:
+  - ein beobachteter Übergang: ein Bild mit erreichter EIN-Nummer zeigt die Spindel laufend in der eigenen Richtung, ein späteres Bild zeigt sie gemeldet aus;
+  - eine belegte spätere Abschaltung mit nachfolgender AUS-Beobachtung. Als Abschaltung zählt eine AUS-, Abort- oder E-Stop-Schreibung des Gateways nach der EIN-Nummer, deren Nummer das Echo erreicht hat, oder ein gelesener E-Stop bzw. eine gelesene Maschine aus.
+- Ein neues Echo mit noch stehender Spindel entwarnt nicht. Grund ist der Quellpfad, den du nennst (`usrmotintf.cc` 120–139, `taskintf.cc` 1998–2041, `emctaskmain.cc` 3408–3412, 3535–3545). Sonst bleibt der Ausgang ungeklärt.
+- Neue Fälle auf beiden RFL-Wegen:
+  - dein Gegenfall: EIN-Echo mit noch AUS, danach EIN;
+  - sehr schnelles AUS vor der ersten EIN-Beobachtung;
+  - ein nicht gesendetes und ein ungeklärtes EIN.
+
+**D.** Die spätere Abstimmung verlangt dieselbe Qualität wie die Bestätigung: eine frische Synch, einen neuen Inode und vollständiges Rücklesen von Offset, Kennzeichen und Stempelfeldern. Freigegeben wird nur die eigene Kennung.
+
+Vollständig: `~/claude-work/admission/plan-3b2-v6.md`.
+
+### Fragen
+
+Keine an den Bediener. **An dich:**
+- **A:** Ist das Paket nach MT-I174 und MT-I175 zustimmungsfähig? Gilt das auch mit der auf Lesezugriffe begrenzten Schlussdeckung?
+- **C:** Trägt die `seq_cst`-Begründung für den ersten Bau?
+- **D:** Ist die Entwarnungsregel aus MT716-03 so vollständig, insbesondere die gelesene Maschine aus als belegte Abschaltung?
