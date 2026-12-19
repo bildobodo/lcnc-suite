@@ -24,6 +24,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from gateway_util import serial_passed
+
 #: LinuxCNC's joint soft-limit comparison (control.c:1499/1503) — used for
 #: DETECTING a joint-window state only, never to admit an end point
 JOINT_EPS = 1e-12
@@ -482,13 +484,13 @@ class MoveOff:
         # 1. the booked jog's exact DONE (or a passed echo: the fence TRIGGER
         #    may start, nothing is proven by it)
         if self.jog_serial is not None and self.jog_done_t is None and isinstance(echo, int):
-            if (echo == self.jog_serial and state_done) or echo - self.jog_serial > 0:
+            if (echo == self.jog_serial and state_done) or serial_passed(echo, self.jog_serial):
                 self.jog_done_t = now
         st = self.stop
         if st is not None and st.serial is not None and st.done_t is None and isinstance(echo, int):
             if echo == st.serial and state_done:
                 st.done_t = now
-            elif echo - st.serial > 0:
+            elif serial_passed(echo, st.serial):
                 self.phase = "unclear"       # passed without the exact DONE: unproven
                 self.stop = None
                 self.note("stop echo passed", st.serial)

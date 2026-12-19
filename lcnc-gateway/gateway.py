@@ -115,6 +115,7 @@ from gateway_util import (
     evaluate_tlo_drift, evaluate_start_drift,
     TOOLSETTER_BASIS_KEYS, param_assigned_keys, toolsetter_assigned_keys, toolsetter_basis_view, toolsetter_ctx,
     controller_done,
+    serial_reached,
     toolsetter_inputs_equal,
     RemapEnv, resolve_subroutine_dirs,
     evaluate_rotary_drift, drift_gate_open, inflight_stale_reason, preview_file_changed, preview_file_edge_action,
@@ -17678,7 +17679,7 @@ async def _estop_reset_outcome(conn: "Link", booked: Dict[str, Any]) -> Dict[str
                 if echo_at is None:
                     if began > t_w + ESTOP_RESET_ECHO_S:
                         return unknown("no echo of the write")
-                    if isinstance(echo, int) and echo >= serial:
+                    if serial_reached(echo, serial):
                         echo_at = began
                 if left_at is None and state in left_states:
                     left_at = began

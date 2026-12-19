@@ -6941,6 +6941,29 @@ CONTROLLER_INTERP_IDLE = 1
 CONTROLLER_EXEC_DONE = 2
 
 
+def serial_diff(echo: int, serial: int) -> int:
+    """`echo − serial` as LinuxCNC's own compare computes it: a signed 32-bit
+    difference (emcmodule.cc 219/242, `int serial_diff = echo − serial`;
+    both numbers are `int` there). Pure. Every "has the echo reached this
+    command" in the gateway goes through it, so no compare of its own stands
+    beside LinuxCNC's, at the overflow boundary included (3b-2 A, Codex
+    R716)."""
+    d = (int(echo) - int(serial)) & 0xFFFFFFFF
+    return d - 0x1_0000_0000 if d >= 0x8000_0000 else d
+
+
+def serial_reached(echo: Optional[int], serial: Optional[int]) -> bool:
+    """The echo reached the command `serial` or passed it — LinuxCNC's
+    `serial_diff >= 0`. An unread echo or serial is never reached."""
+    return isinstance(echo, int) and isinstance(serial, int) and serial_diff(echo, serial) >= 0
+
+
+def serial_passed(echo: Optional[int], serial: Optional[int]) -> bool:
+    """The echo is a LATER command than `serial` — `serial_diff > 0`. An
+    unread echo or serial has passed nothing."""
+    return isinstance(echo, int) and isinstance(serial, int) and serial_diff(echo, serial) > 0
+
+
 def controller_done(fields: dict, obs: dict, polled_at: float, owner_seq: int, proof_window_s: float,
                     consts: Optional[dict] = None) -> Tuple[Optional[str], Tuple[Optional[float], Optional[tuple]]]:
     """(outcome, mark) for ONE written command `obs` = {state, serial, sent_t,
@@ -6948,7 +6971,8 @@ def controller_done(fields: dict, obs: dict, polled_at: float, owner_seq: int, p
     interp_state, queued, exec_state} read from the Link `owner_seq` by a poll
     begun at `polled_at`. Pure.
 
-    - "done": a poll begun after the write on the SAME Link, echo ≥ serial,
+    - "done": a poll begun after the write on the SAME Link, the echo has
+      reached the serial (serial_reached — LinuxCNC's signed 32-bit compare),
       RCS_DONE and the interpreter idle (task's DONE needs every queue empty).
     - "error": the command's OWN error — echo == serial, RCS_ERROR, idle,
       nothing queued, execution done — over an unbroken window of
@@ -6987,7 +7011,7 @@ def controller_done(fields: dict, obs: dict, polled_at: float, owner_seq: int, p
         return None, (None, None)
     seen = (obs.get("state") == "sent" and sent_t is not None and sent_t < polled_at
             and serial is not None and echo is not None)
-    if seen and done and echo is not None and serial is not None and echo >= serial:
+    if seen and done and serial_reached(echo, serial):
         return "done", (since, proof_now)
     proof = ("error", owner_seq)
     if seen and err_quiet and echo == serial:

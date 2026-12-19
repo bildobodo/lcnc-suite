@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple, Union
 
-from gateway_util import controller_done
+from gateway_util import controller_done, serial_reached
 
 #: the last token; `next` = MAX_RUN + 1 says "used up" and is never sent
 MAX_RUN = 9_999_999
@@ -467,7 +467,7 @@ class CalState:
         f = c.fields
         echo, idle = f.get("echo"), f.get("interp_state") == self._consts.get("INTERP_IDLE", 1)
         if (not r.started and r.sent_t is not None and r.sent_t < c.polled_at and echo is not None
-                and r.serial is not None and echo >= r.serial and f.get("interp_state") is not None and not idle):
+                and serial_reached(echo, r.serial) and f.get("interp_state") is not None and not idle):
             r.started = True
         how, (since, proof) = controller_done(f, r.obs(), c.polled_at, c.link_seq, self._window, self._consts)
         r.err_since, r.err_proof = since, proof

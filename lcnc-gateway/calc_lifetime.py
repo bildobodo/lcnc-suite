@@ -35,6 +35,8 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from gateway_util import serial_reached
+
 #: the action outcomes, in the order a combined outcome prefers them
 OUTCOMES = ("aborted", "link_lost", "unknown", "partial", "error", "done", "refused_before_write")
 
@@ -405,7 +407,7 @@ class ActionLedger:
                 # switch preceded may run long past it.
                 echo, tm = fields.get("echo"), fields.get("task_mode")
                 seen = (o.sent_t is not None and o.sent_t < polled_at and o.serial is not None
-                        and echo is not None and echo >= o.serial)
+                        and serial_reached(echo, o.serial))
                 how = (("done" if tm == o.mode_target else "unknown") if seen and tm is not None else None)
                 mark = (o.err_since, o.err_proof)
             else:
