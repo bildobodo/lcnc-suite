@@ -191,7 +191,13 @@ const MARK_MS = 1_000;
  *  flush, ws/telemetry.ts, reached the mock id-less and unmarked at a
  *  page.close() — merge gate mg-beacon2, 2026-12-19); any other fetch keeps
  *  its URL. One wrapper each per document; a second call gives them a new
- *  nonce and counts from 1 again. */
+ *  nonce and counts from 1 again. Firefox's `unloadInContext` (e2e/test.ts)
+ *  wraps `sendBeacon` too, with the same query key, and no document carries
+ *  both: that unload (the page fixture's teardown, before the context's)
+ *  leaves the app's document before any close marks it and ends on
+ *  about:blank, which is not marked. Were both on one document, the inner
+ *  wrapper's mark would replace the outer one's — the unload's receipts or
+ *  the replay would then name a mark that never arrived (loud, never covered). */
 export async function markUnloadBeacons(page: Page): Promise<string | null> {
   if (page.isClosed() || !/^https?:/.test(page.url())) return null;
   const nonce = randomUUID();

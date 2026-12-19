@@ -308,7 +308,13 @@ test.describe("each pointer ends its own press (touch, landscape, two fingers)",
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p1] });
     await page.waitForTimeout(100);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
-    expect((await pointerEvents(page)).some(e => e.type === "pointercancel"), "the browser reported the cancel").toBe(true);
+    // The command returns at the input's acknowledgement, not at its
+    // dispatch: a cancel cannot be prevented, so it can be acknowledged
+    // before the page's thread delivers it — one read right after it found
+    // no pointercancel under the merge gate's load (mg-beacon, 2026-12-19).
+    // The control waits for the delivery; "at once" counts from there.
+    await expect.poll(async () => JSON.stringify(await pointerEvents(page)), { timeout: 2000, message: "the browser reported the cancel" })
+      .toContain('"type":"pointercancel"');
     await expect.poll(() => jogShown(page), { timeout: 400 }).toBe(true);
     expect((await sent()).some(c => c.cmd === "home" || c.cmd === "unhome"), "the cancelled hold sent nothing").toBe(false);
   });
