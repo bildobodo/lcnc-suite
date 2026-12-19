@@ -374,3 +374,79 @@ test("mouse: the fill starts at its first frame and is full at the fire — a pa
   const fullAt = f.since! + (f.duration! - f.current!) / f.rate!;
   expect(Math.abs(fullAt - HOLD_FIRE_MS), `the fill is full at the fire (${HOLD_FIRE_MS} ms after the press): ${JSON.stringify(tried)}`).toBeLessThan(10);
 });
+
+test("touch mode: a running hold keeps the button's background and its label over the fill (2026-12-19)", async ({ page }) => {
+  // The machine (touch mode — no hover tint — and the hc-light theme, whose
+  // fill is opaque): Chromium set :active ~0.15 s into a touch press; the
+  // pressed tint is the fill's colour, so the whole button turned "full"
+  // mid-hold (the fill seemed to jump), and the fill covered the label. A
+  // mouse press sets :active at once: in touch mode it shows the tint from
+  // the press. On the page's clock: the fill is held at 60 % for the
+  // picture, the fire comes when the test runs the clock on. (After the
+  // fire the busy latch dims the button for its 200 ms, old and new alike.)
+  await installHoldClock(page);
+  await open(page);                                    // the mouse rests on Unhome All
+  const tool = await page.context().newPage();         // decodes the picture (no app CSP)
+  const btn = page.getByRole("button", { name: "Unhome All", exact: true });
+  await page.evaluate(() => {
+    document.documentElement.classList.add("touch-device");
+    document.documentElement.dataset.theme = "hc-light";
+  });
+  const rest = await btn.evaluate(el => {
+    for (const t of el.getAnimations()) if (t instanceof CSSTransition) t.finish();
+    return getComputedStyle(el).backgroundColor;
+  });
+  const box = (await btn.boundingBox())!;
+  type Mid = { holding: boolean; active: boolean; bg: string; fill: boolean };
+  let mid: Mid | null = null, png: Buffer | null = null;
+  await onPageClock(page, async () => {
+    await page.mouse.down();
+    await page.clock.runFor(50);                       // the press under way: `.holding`, :active
+    mid = await btn.evaluate(async (el) => {
+      const a = el.getAnimations({ subtree: true }).find(x => (x as CSSAnimation).animationName?.startsWith("hold-fill"));
+      if (a) { a.pause(); await a.ready; a.currentTime = 300; }        // 60 % of the 500 ms fill
+      for (const t of el.getAnimations()) if (t instanceof CSSTransition) t.finish();
+      return { holding: el.classList.contains("holding"), active: el.matches(":active"),
+               bg: getComputedStyle(el).backgroundColor, fill: !!a };
+    });
+    png = await page.screenshot({ clip: box });
+    await page.clock.runFor(500);                      // through the fire
+    await page.mouse.up();
+  });
+  const m = mid as Mid | null;
+  expect(m, "read inside the hold").not.toBeNull();
+  expect([m!.holding, m!.active, m!.fill], "the setting: a running hold, pressed, its fill drawn").toEqual([true, true, true]);
+  expect(m!.bg, "the pressed tint stays off while the fill runs").toBe(rest);
+  // the picture: dark label pixels inside the filled 60 % (an opaque fill
+  // over the label leaves none there), and the fill painted at all — a
+  // strip above the label differs between the filled and the empty part (a
+  // fill behind the button's own background would pass the label check)
+  const pic = await tool.evaluate(async ([b64, w, h]) => {
+    const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+    const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+    const x = c.getContext("2d")!; x.drawImage(img, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height).data;
+    const sx = c.width / w, sy = c.height / h;
+    let n = 0;
+    for (let py = Math.ceil(4 * sy); py < c.height - 4 * sy; py++)
+      for (let px = Math.ceil(4 * sx); px < 0.6 * c.width - 4 * sx; px++) {
+        const i = 4 * (py * c.width + px);
+        if (Math.max(d[i]!, d[i + 1]!, d[i + 2]!) < 80) n++;
+      }
+    // the mean of a patch 4–6 px under the top edge (above the label)
+    const patch = (x0: number, x1: number) => {
+      let sum = 0, k = 0;
+      for (let py = Math.ceil(4 * sy); py < 6 * sy; py++)
+        for (let px = Math.ceil(x0 * c.width); px < x1 * c.width; px++) {
+          const i = 4 * (py * c.width + px);
+          sum += d[i]! + d[i + 1]! + d[i + 2]!; k++;
+        }
+      return sum / Math.max(1, k) / 3;
+    };
+    return { dark: n, filled: patch(0.15, 0.3), empty: patch(0.75, 0.9) };
+  }, [(png as Buffer | null)!.toString("base64"), box.width, box.height] as const);
+  await tool.close();
+  expect(pic.dark, "the label shows over the filled part").toBeGreaterThan(20);
+  expect(Math.abs(pic.filled - pic.empty), "the fill is painted: the filled part differs from the empty one").toBeGreaterThan(15);
+  expect(await unhomes(), "the hold fired: a whole press").toBe(1);
+});

@@ -362,6 +362,7 @@
   --key-action-w: 70px;
 
   /* z-index scale — every stacking literal reads one of these (WP1). */
+  --z-below:        -1;   /* under a stacking root's content: a hold's fill under its label */
   --z-base:         0;    /* the viewer host / a stacking-context root */
   --z-raised:       1;    /* sticky cells, viewer overlays, thumb over track */
   --z-fade:         2;    /* scroll-edge fades */
@@ -704,8 +705,9 @@ html:not(.touch-device) button:hover:not(:disabled) {
 
 /* :active stays ungated (unlike :hover it cannot stick after a tap) —
    it is the only press feedback on touch. Our own :active paint replaces
-   the UA gray tap flash, which double-flashes over variant colors. */
-button:active:not(:disabled) {
+   the UA gray tap flash, which double-flashes over variant colors. A
+   running hold is the exception: its fill is the feedback (Btn.vue). */
+button:active:not(:disabled):not(.holding) {
   background: var(--hl-active);
 }
 
