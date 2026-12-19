@@ -26,7 +26,7 @@ from command_policy import COMMAND_GATES  # noqa: E402
 from test_button_gates import _Handlers, _payload, _run, controller_reads  # noqa: E402
 from command_policy import (  # noqa: E402
     G30_NOT_IN_AUTO, READ_NOT_IN_AUTO, GATE_REQUIREMENTS, NOT_ARMED, STATE_UNKNOWN, TASK_MODE_AUTO,
-    TASK_MODE_MANUAL, TASK_MODE_MDI, TRIP_UNACKED, UNHOMED_SPINDLE_MANUAL, MachineState,
+    SPINDLE_OWNED, TASK_MODE_MANUAL, TASK_MODE_MDI, TRIP_UNACKED, UNHOMED_SPINDLE_MANUAL, MachineState,
     evaluate_permissions, permission_reasons,
 )
 
@@ -661,6 +661,39 @@ class TestAtTheWrite(_Writer):
         r = self.at_the_write({"cmd": "spindle_forward", "speed": 1000}, lambda: None)
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.names(), ["spindle"])
+
+    def test_the_spindle_stop_after_a_start_in_its_queue(self):
+        # 3b-2 E (Codex R683 test_spindle, MT714-05): idle when the stop came,
+        # a program or an MDI running when its thread writes — that run owns
+        # the spindle, nothing is sent (BG-18 on the current read)
+        for mode in (linuxcnc.MODE_AUTO, linuxcnc.MODE_MDI):
+            with self.subTest(mode=mode):
+                self.cmd.calls.clear()
+                self.controller(task_mode=mode)
+
+                def started(mode=mode):
+                    self.controller(task_mode=mode, interp_state=linuxcnc.INTERP_READING)
+                r = self.at_the_write({"cmd": "spindle_stop"}, started, snapshot=_payload(task_mode=mode))
+                self.assertEqual(r, {"ok": False, "error": SPINDLE_OWNED})
+                self.assertEqual(self.names(), [])
+
+    def test_the_spindle_stop_unchanged_through_its_queue(self):
+        # the control: idle at both reads — SPINDLE_OFF goes out, no mode switch
+        self.controller(task_mode=linuxcnc.MODE_AUTO)
+        r = self.at_the_write({"cmd": "spindle_stop"}, lambda: None, snapshot=_payload(task_mode=linuxcnc.MODE_AUTO))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.names(), ["spindle"])
+        self.assertEqual(self.cmd.args_of("spindle"), (linuxcnc.SPINDLE_OFF,))
+
+    def test_the_spindle_stop_after_an_estop_in_its_queue(self):
+        # the class's other terms at the write too: E-Stop or power off meanwhile
+        for change in ({"estop": True}, {"enabled": False}):
+            with self.subTest(change=change):
+                self.cmd.calls.clear()
+                self.controller()
+                r = self.at_the_write({"cmd": "spindle_stop"}, lambda change=change: self.controller(**change))
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(self.names(), [])
 
     def test_cycle_start_and_step(self):
         busy = {"cycle_start": "Machine busy — wait until it is idle",

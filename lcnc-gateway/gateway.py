@@ -136,7 +136,7 @@ from gateway_util import (
     PROV_STAMPED,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, SPINDLE_OWNED, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
+from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -14069,10 +14069,18 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # spindle stop in MANUAL, MDI and AUTO while the interpreter is
         # idle. A program or an MDI that started since the gate's
         # snapshot owns the spindle: refused, Pause / Abort are the stops.
-        link().stat.poll()
-        if safe_get("interp_state", None) != linuxcnc.INTERP_IDLE:
-            return {"ok": False, "error": SPINDLE_OWNED}
-        await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None)
+        # The published class on a current read before the queue (the early
+        # reason) AND inside the write's thread right before the write (3b-2
+        # E, Codex R683 / MT714-05): a program started while the stop waited
+        # for its thread is no longer the operator's to stop — nothing sent.
+        admit = _gate_admit("spindleStop", armed)
+        why = admit()
+        if why:
+            return {"ok": False, "error": why}
+        try:
+            await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None, admit=admit)
+        except _NOT_WRITTEN as refused:
+            return {"ok": False, "error": str(refused)}
         return {"ok": True}
 
     if cmd == "spindle_increase":
