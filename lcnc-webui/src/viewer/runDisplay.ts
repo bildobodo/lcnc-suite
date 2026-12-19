@@ -30,12 +30,27 @@ import type { WcsTerms } from "./partFrame";
  *  (jointsForSample / the entry inverse resolve each segment's own offset
  *  from the track's tloEvents through it) — the payload's TOOL BASIS
  *  (VP-I20: previewWorker normalised those points to it), else, for a
- *  payload without a known start, the LIVE applied offset. */
+ *  payload without a known start, the LIVE applied offset. For the
+ *  program→joints direction only: the run playhead inverts LIVE joints and
+ *  takes `liveWcsOf`. */
 export function wcsOf(d: Record<string, any>) {
   return {
     g5x: d.g5x_offset ?? [], g92: d.g92_offset ?? [],
     rotationDeg: d.rotation_xy ?? 0, tool: viewerGcode.value?.toolBasis ?? d.tool_offset ?? [],
   };
+}
+
+/** The offsets the RUN playhead inverts the live joints with: as `wcsOf`, but
+ *  `tool` is the LIVE applied offset, never the payload's tool basis. The
+ *  joints are the machine's physical pose under its ACTUAL G43 state —
+ *  machineFromJoints and projectOntoTrack strip exactly that; the basis is
+ *  the PARSE's state (a program parsed under G49, after every LinuxCNC start
+ *  and every startup-code G49, whose own G43 then applies the tool length).
+ *  With the basis the pose sat a tool length off in Z and the playhead
+ *  attached to any vertical move at the same XY (the operator's jumping
+ *  progress bar, 2026-12-19, plan run-playhead v2). */
+export function liveWcsOf(d: Record<string, any>) {
+  return { ...wcsOf(d), tool: d.tool_offset ?? [] };
 }
 
 /** The TWP plane frame the MACHINE is actually holding, from the kins pins
@@ -155,9 +170,12 @@ export function useRunDisplay(): void {
     const fN = t.frame?.[span?.end ?? 0];
     const frameNow = liveKinsFrameOf(d)
       ?? ((fN != null && fN !== EVENT_NONE && t.frames) ? t.frames[fN] ?? null : null);
-    const m = machineFromJoints(jp, viewerInit.value?.axes ?? [], wcsOf(d), kinsSpec.value, ktNow, frameNow);
+    // The LIVE tool offset (liveWcsOf): the joints are physical, never
+    // inverted with the parse's tool basis.
+    const live = liveWcsOf(d);
+    const m = machineFromJoints(jp, viewerInit.value?.axes ?? [], live, kinsSpec.value, ktNow, frameNow);
     const out = watcher.update({
-      track: t, machine: m, wcs: wcsOf(d), epochTerms: epochTerms.value,
+      track: t, machine: m, wcs: live, epochTerms: epochTerms.value,
       hintSpan: span ?? null, nowMs: performance.now(),
     });
     runOffPath.value = out.phase === "offPath";
