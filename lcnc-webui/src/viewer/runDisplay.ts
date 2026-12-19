@@ -7,12 +7,13 @@
 // simulation is off has no timeline and still sees its run and its marks.
 // ThreeViewer runs both, once.
 import { computed, onUnmounted, ref, shallowRef, watch } from "vue";
-import { status, viewerGcode, viewerInit, gcodeContent, emitTelemetry } from "../lcncWs";
-import { INTERP_IDLE } from "../lcnc";
+import { status, viewerGcode, viewerInit, gcodeContent, emitTelemetry, runBasis } from "../lcncWs";
+import { connectionEpoch } from "../ws/statusStore";
+import { INTERP_IDLE, TASK_MODE_AUTO } from "../lcnc";
 import { simMode } from "../simMode";
 import { lineRange } from "./lineIndex";
 import { machineFromJoints, displayLineForPoint, atTrackEnd, lineSpanCum, programEndLine } from "./scrubTrack";
-import { createRunWatcher } from "./runWatcher";
+import { createRunWatcher, RUN_ESCAPE_D2 } from "./runWatcher";
 import { runPlayhead } from "./runPlayhead";
 import { runLineState, subExecState } from "../trackHighlight";
 import { specFromWire } from "./kins";
@@ -50,8 +51,26 @@ export function wcsOf(d: Record<string, any>) {
  *  attached to any vertical move at the same XY (the operator's jumping
  *  progress bar, 2026-12-19, plan run-playhead v2). */
 export function liveWcsOf(d: Record<string, any>) {
-  return { ...wcsOf(d), tool: d.tool_offset ?? [] };
+  const to = d.tool_offset;
+  // A missing or partial live offset is UNKNOWN, never a zero (Codex R721
+  // MT721-02): the gateway can publish joints with `tool_offset` null, and
+  // `?? []` stripped nothing — the basis-50 pose landed on a vertical move
+  // again. An explicit [0, 0, 0] is valid.
+  if (!Array.isArray(to) || to.length < 3 || !to.slice(0, 3).every(v => typeof v === "number" && Number.isFinite(v))) {
+    return null;
+  }
+  return { ...wcsOf(d), tool: to as number[] };
 }
+
+/** Standstill after an observed run start (plan run-playhead v3 B): every
+ *  joint within this of its value at the edge — the machine has not begun. */
+export const START_STILL = 0.01;
+/** A time track's cum is the preview's time without acceleration: the
+ *  machine gets at most this many times as far per wall-clock second (×4
+ *  covers a 200 % feed override twice). */
+export const START_REACH_RATE = 4;
+/** …plus this many seconds of slack for a time track. */
+export const START_REACH_SLACK_S = 1;
 
 /** The TWP plane frame the MACHINE is actually holding, from the kins pins
  *  (sampled only on xyzacb-trsrn configs); null when not sampled. The RUN
@@ -140,25 +159,82 @@ export function useRunDisplay(): void {
   const watcher = createRunWatcher();
   let lastSlowEmit = 0;
   let wasRunning = false;
+  /** The connection epoch of the newest EXPLICIT idle status (interp_state
+   *  === INTERP_IDLE); null: none on any connection yet. */
+  let idleConn: number | null = null;
+  /** The start guard (plan run-playhead v3 B, Codex R721 MT721-01): set on a
+   *  run start THIS connection saw (an idle status, then an AUTO run of the
+   *  shown program with a known start line), ended by the first attached
+   *  output or a new track. Standing: nothing projected, the line
+   *  suppressed. Moving: every projection capped at seed + reach. */
+  let guard: {
+    jp0: number[]; seedCum: number; t0: number; timeBased: boolean;
+    travelled: number; lastM: readonly number[] | null;
+  } | null = null;
+
+  /** At the running edge (after the reset): the start guard and the seed,
+   *  only for a start this connection SAW (Codex R721 MT721-01) — an
+   *  explicit idle status on this connection, then an AUTO run of the shown
+   *  program with a known start line. A page that joins mid-run, a
+   *  reconnect, MDI or a macro: no guard (today's full-scan attach). */
+  function armStartGuard(d: Record<string, any>, sawIdle: boolean): void {
+    const t = track.value, rb = runBasis.value, g = viewerGcode.value;
+    const jp = d.joint_pos;
+    if (!sawIdle || !t || !Array.isArray(jp) || d.task_mode !== TASK_MODE_AUTO) return;
+    if (!rb || rb.state !== "sent" || rb.programId == null || rb.programId !== (g?.programId ?? null)) return;
+    if (rb.startLine == null) return;
+    // the BEGINNING of the first attributable move (its first point already
+    // carries the move's end)
+    const seedCum = rb.startLine === 0 ? t.cum[0] ?? 0 : spanAtOrAfterLine(t, rb.startLine)?.[0];
+    if (seedCum == null) return;
+    watcher.seed(t, seedCum);
+    guard = { jp0: [...jp], seedCum, t0: performance.now(), timeBased: t.timeBased, travelled: 0, lastM: null };
+  }
 
   watch(st, (d) => {
     // A run's start and end reset the display FIRST, in this frame — a
     // separate watch on `running` ran after this one and wiped the first
     // frame's projection (an off-path start read "···" until the next frame).
     const r = running.value;
+    const sawIdle = idleConn != null && idleConn === connectionEpoch();
     if (r !== wasRunning) {
       wasRunning = r;
       watcher.reset();
+      guard = null;
       runPlayhead.value = null;
       runOffPath.value = false;
       runCum.value = null;
       if (!r) runLineState.value = null;
       if (!r && !simMode.value) subExecState.value = null;
+      if (r) armStartGuard(d, sawIdle);
     }
+    if (d.interp_state === INTERP_IDLE) idleConn = connectionEpoch();
     if (!r || simMode.value) return;
     const t = track.value;
     const jp = d.joint_pos;
     if (!t || !Array.isArray(jp)) return;
+    if (guard && guard.jp0.length === jp.length
+        && jp.every((v: number, k: number) => Math.abs(v - guard!.jp0[k]!) <= START_STILL)) {
+      // Standing where the last run left it: no projection at all, and the
+      // line suppressed — the previous run's motion_line is not this run's.
+      runPlayhead.value = null;
+      runOffPath.value = false;
+      runCum.value = null;
+      runLineState.value = { line: 0, trusted: false, subName: null };
+      subExecState.value = null;
+      return;
+    }
+    // The LIVE tool offset (liveWcsOf): the joints are physical, never
+    // inverted with the parse's tool basis. Unknown: no claim this frame.
+    const live = liveWcsOf(d);
+    if (!live) {
+      runPlayhead.value = null;
+      runOffPath.value = false;
+      runCum.value = null;
+      runLineState.value = null;
+      subExecState.value = null;
+      return;
+    }
     const trusted = !viewerGcode.value?.lines_untrusted;
     const line = trusted ? (d.motion_line as number | null | undefined) : null;
     const span = line ? lineRange(t.lineIndex, line) : undefined;
@@ -170,14 +246,23 @@ export function useRunDisplay(): void {
     const fN = t.frame?.[span?.end ?? 0];
     const frameNow = liveKinsFrameOf(d)
       ?? ((fN != null && fN !== EVENT_NONE && t.frames) ? t.frames[fN] ?? null : null);
-    // The LIVE tool offset (liveWcsOf): the joints are physical, never
-    // inverted with the parse's tool basis.
-    const live = liveWcsOf(d);
     const m = machineFromJoints(jp, viewerInit.value?.axes ?? [], live, kinsSpec.value, ktNow, frameNow);
+    let cap: number | null = null;
+    if (guard) {
+      if (guard.lastM) {
+        guard.travelled += Math.hypot(m[0]! - guard.lastM[0]!, m[1]! - guard.lastM[1]!, m[2]! - guard.lastM[2]!);
+      }
+      guard.lastM = m;
+      const reach = guard.timeBased
+        ? (performance.now() - guard.t0) / 1000 * START_REACH_RATE + START_REACH_SLACK_S
+        : guard.travelled + Math.sqrt(RUN_ESCAPE_D2);
+      cap = guard.seedCum + reach;
+    }
     const out = watcher.update({
       track: t, machine: m, wcs: live, epochTerms: epochTerms.value,
-      hintSpan: span ?? null, nowMs: performance.now(),
+      hintSpan: span ?? null, nowMs: performance.now(), cap,
     });
+    if (out.phase === "attached" && out.cum != null) guard = null;
     runOffPath.value = out.phase === "offPath";
     if (out.costMs > PLAYHEAD_SLOW_MS && performance.now() - lastSlowEmit > 10_000) {
       lastSlowEmit = performance.now();
@@ -230,6 +315,7 @@ export function useRunDisplay(): void {
   // (runDisplay.test.ts).
   watch(track, () => {
     watcher.reset();
+    guard = null;
     runPlayhead.value = null;
     runOffPath.value = false;
     runCum.value = null;

@@ -780,7 +780,22 @@ state, the basis is the parse's. With the basis (975442b8 to 2026-12-20) a
 program parsed under G49 that then applied its own G43 put the pose a tool
 length off in Z, and the playhead attached to every vertical move at the
 same XY: the operator's progress bar jumped to 8 % / 99 % at each pass
-change (plan run-playhead v2, `runDisplay.test.ts`). Different → the verify parse is the re-parse, published.
+change (plan run-playhead v3, `runDisplay.test.ts`). A missing or partial
+live offset is unknown, never a zero: that frame claims nothing (no
+playhead, no line state) and the next valid one re-localises (Codex R721
+MT721-02). The START GUARD (plan v3 B, MT721-01): at a run start the machine
+usually stands where the last run ended — this program's END, which the
+full scan found ("99 %" for the first frames). For a start this connection
+SAW (an explicit idle status on the same connection epoch, then an AUTO run
+of the shown program — `runBasis` sent, its `programId` the payload's, a
+known `startLine`) the watcher is seeded at the beginning of the start
+line's first move; while every joint stays within `START_STILL` of the
+edge nothing is projected and the line is suppressed (the previous run's
+`motion_line` is not rescued); once it moves, every projection is capped at
+seed + reach (distance: the path travelled since the edge + the escape
+radius; time: wall time × `START_REACH_RATE` + 1 s) until the first attach.
+A page that joins mid-run, a reconnect, MDI or a macro: no guard (the
+full-scan attach as before). Different → the verify parse is the re-parse, published.
 Banner reason "tool offset changed — checking" (in the HUD's "?"). A pinned parse seeds the tool
 basis. Tests: `native_start_probe.py` behind `test_start_tlo_worker.py`
 (one fresh process per case; Codex's R54/R53 counterexamples differ, his R55

@@ -191,3 +191,54 @@ describe("runWatcher op budget on a 200k track (report 6 tripwire)", () => {
     expect(d2).toBeGreaterThan(RUN_ESCAPE_D2);
   });
 });
+
+// The start guard's cap (plan run-playhead v3 B, Codex R721 MT721-01): every
+// projection a capped frame makes — the window, the hint, the one full scan,
+// an off-path re-probe — ends at the cap; a seed starts the window there.
+describe("runWatcher start cap and seed", () => {
+  it("a seed windows the first projection around it — no full scan when the window hits", () => {
+    const calls: Call[] = [];
+    const w = createRunWatcher(spyProject(calls));
+    const t = lineTrack(1000);
+    w.seed(t, 10);
+    const out = w.update({ track: t, machine: on(12.5), wcs: WCS0, nowMs: 0, cap: 30 });
+    expect(out.probed).toBe("window");
+    expect(out.cum).toBeCloseTo(12.5, 4);
+    expect(calls.every(c => c.win !== null && c.win.hi <= 30)).toBe(true);
+  });
+
+  it("past the cap: the window, the full scan and the hint stop at it — no attach beyond", () => {
+    const calls: Call[] = [];
+    const w = createRunWatcher(spyProject(calls));
+    const t = lineTrack(1000);
+    w.seed(t, 0);
+    // the machine sits at x = 900 (the track's end region); the cap is 50
+    const out = w.update({ track: t, machine: on(900), wcs: WCS0, nowMs: 0, cap: 50,
+                           hintSpan: { start: 890, end: 910 } });
+    expect(out.phase, "nothing within the cap matches").toBe("offPath");
+    expect(out.cum).toBeNull();
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every(c => c.win !== null && c.win.hi <= 50), JSON.stringify(calls)).toBe(true);
+  });
+
+  it("the off-path re-probe stays capped; a raised cap lets it attach", () => {
+    const calls: Call[] = [];
+    const w = createRunWatcher(spyProject(calls));
+    const t = lineTrack(1000);
+    w.seed(t, 0);
+    w.update({ track: t, machine: on(900), wcs: WCS0, nowMs: 0, cap: 50 });
+    calls.length = 0;
+    const capped = w.update({ track: t, machine: on(900), wcs: WCS0, nowMs: REPROBE_MS + 1, cap: 60 });
+    expect(capped.cum).toBeNull();
+    expect(calls.every(c => c.win !== null && c.win.hi <= 60)).toBe(true);
+    const free = w.update({ track: t, machine: on(900), wcs: WCS0, nowMs: 2 * REPROBE_MS + 2, cap: null });
+    expect(free.cum).toBeCloseTo(900, 4);
+  });
+
+  it("no cap: as before (one full scan finds the end)", () => {
+    const w = createRunWatcher();
+    const t = lineTrack(1000);
+    const out = w.update({ track: t, machine: on(900), wcs: WCS0, nowMs: 0 });
+    expect(out.cum).toBeCloseTo(900, 4);
+  });
+});

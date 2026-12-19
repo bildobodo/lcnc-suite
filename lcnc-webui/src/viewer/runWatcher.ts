@@ -43,6 +43,14 @@ export interface RunWatcherInput {
    *  residual, never an override. Null when attribution is untrusted. */
   hintSpan?: { start: number; end: number } | null;
   nowMs: number;
+  /** The start guard's reach cap (plan run-playhead v3 B, Codex R721
+   *  MT721-01): every projection this frame — the window, the hint, the one
+   *  full scan, an off-path re-probe — is clipped to cum <= cap, and a hint
+   *  past it is ignored. The machine cannot be further along the program
+   *  than it can have got since the observed start; standing at the last
+   *  run's end it would otherwise attach to this program's END. null/absent:
+   *  unconstrained. */
+  cap?: number | null;
 }
 
 export interface RunWatcherOutput {
@@ -70,6 +78,9 @@ type Project = typeof projectOntoTrack;
 export interface RunWatcher {
   update(inp: RunWatcherInput): RunWatcherOutput;
   reset(): void;
+  /** Start the watch on `t` at `cum` (an observed run start, plan v3 B): the
+   *  first projection is the window around it, not the full track. */
+  seed(t: ScrubTrack, cum: number): void;
   readonly phase: RunWatcherPhase;
 }
 
@@ -86,6 +97,12 @@ export function createRunWatcher(project: Project = projectOntoTrack): RunWatche
     lastCum = null;
     window = 0;
     lastProbeMs = -Infinity;
+  }
+
+  function seed(t: ScrubTrack, cum: number): void {
+    reset();
+    track = t;
+    lastCum = cum;
   }
 
   // A few × the longest segment so one segment can't outrun the window.
@@ -111,6 +128,7 @@ export function createRunWatcher(project: Project = projectOntoTrack): RunWatche
   function update(inp: RunWatcherInput): RunWatcherOutput {
     const t0 = performance.now();
     const { track: t, machine: m, wcs, epochTerms: et, hintSpan, nowMs } = inp;
+    const cap = inp.cap ?? null;
     if (t !== track) {
       // Track identity change (new program, entry-track swap): stale cum
       // and window belong to the OLD geometry — full reset, re-attach.
@@ -121,9 +139,18 @@ export function createRunWatcher(project: Project = projectOntoTrack): RunWatche
 
     const done = (out: Omit<RunWatcherOutput, "costMs">): RunWatcherOutput =>
       ({ ...out, costMs: performance.now() - t0 });
+    // Every projection of this frame through the start guard's cap: the
+    // range's upper end clipped to it (a whole-track scan becomes [−∞, cap]);
+    // a window wholly past the cap projects nothing.
+    const proj = (win: { lo: number; hi: number } | null, stride = 1): TrackProjection | null => {
+      if (cap == null) return project(t, m, wcs, et, win, stride);
+      const lo = win ? win.lo : -Infinity;
+      const hi = win ? Math.min(win.hi, cap) : cap;
+      return lo > hi ? null : project(t, m, wcs, et, { lo, hi }, stride);
+    };
 
     const hintBest = (): TrackProjection | null => hintSpan
-      ? project(t, m, wcs, et, {
+      ? proj({
           lo: t.cum[Math.max(0, hintSpan.start - 1)]!,
           hi: t.cum[hintSpan.end]!,
         })
@@ -131,7 +158,7 @@ export function createRunWatcher(project: Project = projectOntoTrack): RunWatche
 
     if (phase === "attached") {
       let best = lastCum != null
-        ? project(t, m, wcs, et, {
+        ? proj({
             lo: lastCum - 0.25 * window,
             hi: lastCum + 0.75 * window,
           })
@@ -145,7 +172,7 @@ export function createRunWatcher(project: Project = projectOntoTrack): RunWatche
       // for run start / run-from-line, and the single full price paid
       // before off-path goes quiet.
       lastProbeMs = nowMs;
-      const full = project(t, m, wcs, et, null);
+      const full = proj(null);
       if (full && full.dist2 <= RUN_ESCAPE_D2) {
         return done(attach(full, "full"));
       }
@@ -164,13 +191,13 @@ export function createRunWatcher(project: Project = projectOntoTrack): RunWatche
       return done(attach(h, "reprobe"));
     }
     const stride = Math.max(1, Math.ceil((t.count - 1) / STRIDE_TARGET));
-    const coarse = project(t, m, wcs, et, null, stride);
+    const coarse = proj(null, stride);
     if (coarse) {
       // Refine the coarse candidate at stride 1 in a window around it —
       // only the refined residual may re-attach (a strided best can sit a
       // stride's worth of path away from the true nearest segment).
       const fine = stride > 1
-        ? project(t, m, wcs, et, {
+        ? proj({
             lo: coarse.cum - window, hi: coarse.cum + window,
           })
         : coarse;
@@ -184,6 +211,7 @@ export function createRunWatcher(project: Project = projectOntoTrack): RunWatche
   return {
     update,
     reset,
+    seed,
     get phase() { return phase; },
   };
 }
