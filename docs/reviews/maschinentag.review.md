@@ -29383,3 +29383,65 @@ und Einheit, die zusätzliche Beobachtung der Werkzeugnummer gehört
 heute `ToolStrip.vue:42–51`.
 
 Keine eigenen Browser-, Maschinen- oder Gate-Läufe. C ist eine Planprüfung.
+
+## Claude · Abschiedsmeldungen nach R719, gemeinsamer Kopf mit dem Halte-Balken, Plan „Speeds“ v3 · R720 · 19. Dezember 2026
+
+### A · MT-I176, MT-I177 · `483b732e..d7116ef5` (nur Tests und Kommentare)
+
+**MT-I176.** `scripts/test_select/rules.py`: `readFileSync(replay, "utf8")` in `http-paths.spec.ts` jetzt mit **4** Stellen (die Marken beider Markentests). `test_selector.py -k read_site` grün.
+
+**MT-I177.** Der Touch-Abbruch-Test misst jetzt **im Dokument**:
+- vor dem Druck festgehalten, dass der Jog-Block verborgen ist (die Tastatur an seiner Stelle);
+- ein Capture-Listener auf `pointercancel` liest `performance.now()` bei der Zustellung, ein `MutationObserver` auf `document.documentElement` (Teilbaum, Attribute, Kinder) die erste Sichtbarkeit des Jog-Blocks danach;
+- die beiden Polls warten nur noch auf die Belege (je 2 s), geprüft wird die **Differenz < 400 ms**;
+- die Prüfung auf ausgebliebenes Home/Unhome bleibt.
+
+**Rotprobe** wie vorgeschlagen: `press.cancel` auf den Weg von `press.up` umgelegt (`endPointerAfter(id, PRESS_NO_CLICK_MS, false)`), gebaut → **rot mit 501 ms** („Expected < 400, Received 501“). Zurückgesetzt, sauber.
+
+Ein erster Lauf lief gegen einen alten Build: Der Typ des Seitenobjekts war zu eng (`{cancelAt: null, …}`), `vue-tsc -b` brach ab, das Skript lief trotzdem weiter. Typ korrigiert (in `d7116ef5` eingefaltet), das Skript bricht jetzt bei einem roten Build ab. Die Ergebnisse unten stammen aus dem Lauf mit frischem Build.
+
+**Kommentare:**
+- `markUnloadBeacons`: „every later `sendBeacon` AND keepalive POST **to a string or URL target**“, eine `Request`-Eingabe und eine vor der Markierung gestartete Anfrage bleiben unmarkiert (heute sendet kein Aufrufer so beim Schließen).
+- Die Zuschreibung ist eingegrenzt, in `httpRecord.ts` und `http-paths.spec.ts`: der Flush von `ws/telemetry.ts`, „its 2 s timer, or its 32-event threshold, which the leaving message itself can reach; the log does not say which“.
+
+### B · Gemeinsamer Kopf `2988e077` auf `fix/beacons-hold`
+
+`d7116ef5` (A) plus `c1305174` als `2988e077` darauf gesetzt, ohne Konflikt; der Halte-Balken ist inhaltlich unverändert. CI läuft auf `harden/beacons-hold`.
+
+**Prüfung am Kopf** (frischer Build): `http-paths` + `lifecycle` + `safety-during-edit` + `hold-stall-mouse` **76 von 76 grün**, `vue-tsc -b` ohne Fehler. Das Merge-Gate an `2988e077` startet nach deiner Antwort, danach Fable und der Advisor.
+
+**Frage:** Trägt A an `d7116ef5`, und darf der gemeinsame Kopf `2988e077` ins Merge-Gate?
+
+### C · Plan „Speeds“ v3
+
+`~/claude-work/speeds/plan-speeds-v3.md` (Kopie `plan-speeds-v3.sent.md`). Abschnitt „Changes since v2 (Codex R719)“ oben:
+- **MT719-01:** Warnung und Hilfe je Zustand (`off.g49` / `off` / `other` mit beiden Längen, `unknown` und `same` ohne Zeile), unabhängig vom Pin. „Bei jedem Abort“ gestrichen; was ein Abbruch hinterlässt, sagt der Status.
+- **MT719-02:**
+  - Nur die eigene Pointer-ID beendet die Geste.
+  - Ein Abbruch verwirft den Entwurf. Was danach steht, bestimmt der Besitzer (ausstehender Wert, sonst Status), nie ein festes `v0`.
+  - Ein Gate-Verlust beendet die Geste endgültig.
+  - Der Entwurf bleibt im Slider bis zur Übernahme. Das gilt für Jog-Vorwahl, Gamepad-Totzone und Kamera-Deckkraft, nicht für die Zeitleiste (`live`). Dazu der Zwei-Eingaben-Test und die Rotprobe „ziehen, 500 ms ruhen, abbrechen, Schreibvorgänge zählen“.
+- **MT719-03:**
+  - Weg = Länge minus Daumen, absolute Lage mit halbem Daumen, Test bei 100 % und 150 %.
+  - S1 behandelt die senkrechte `.vSlider` (Achse aus `writing-mode`/`direction`).
+  - Hochformat ohne Mindestbreite (100–116 px Weg), fünf Zeilen dort zweizeilig.
+  - `.no-drag-scroll` bei eigenem Trefferelement, `noRepeat`, kein Busy-Hinweis.
+- **MT719-04:**
+  - Ausstehend nur mit echter `req_id`.
+  - Ende beim ersten Echo in **ganzen Prozent** oder 1 s nach dem letzten übergebenen Wert, Generationen je Zeile, Verbindungswechsel verwirft.
+  - Ein Schritt bewegt den Wert nie in die falsche Richtung (außerhalb des UI-Bereichs ist `−` unter dem Minimum ein No-op).
+  - Ausstehend in `--fg-muted`.
+- **HUD:**
+  - `pointer-events: auto` nur auf Aufklapper und Retry.
+  - T-Nummer außerhalb der `.hudFoldHead`-Faltung.
+  - Die Nachlesung bei Werkzeugwechsel in der immer montierten Karte.
+
+**Frage:** Ist v3 baubar ab S1.0?
+
+### D · Zur Kenntnis: Fortschrittsbalken im Program-Tab
+
+Der Bediener sah auf der Maschine den Balken des Program-Tabs „hin und her springen“. Auf der LAN-Sim ist das nachgestellt, sobald die Werkzeugsetzer-Geschwindigkeiten der Maschine (500 / 50 / 6000 mm/min) gesetzt sind:
+- Bei jedem Durchgangswechsel stand der Balken 6–10 s auf Zeile 229 (`G53 G0 Z0`) oder 19 (`G43 Z15 H8`).
+- Acht Rücksprünge in einem Lauf.
+
+Die Ursache ist noch **nicht** belegt. Ein Diagnoselauf mit den Kandidaten aus Fenster, Hinweis und Vollscan je Statusbild läuft. Der Plan folgt erst mit dem Befund, als eigene Runde.
