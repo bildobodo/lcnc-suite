@@ -305,17 +305,36 @@ test.describe("each pointer ends its own press (touch, landscape, two fingers)",
   test("a cancelled touch ends its press at once (control: the browser took it)", async ({ page }) => {
     const { homeX, cdp } = await touchSetup(page);
     const p1 = centre(await box(homeX), 1);
+    // "At once" is timed IN THE DOCUMENT, from the cancel's delivery to the
+    // jog block's first showing (Codex R719 MT-I177): the command returns at
+    // the input's acknowledgement, not at its dispatch (a cancel cannot be
+    // prevented, so it can be acknowledged before the page's thread delivers
+    // it — mg-beacon, 2026-12-19), and two polls on the test's side add their
+    // own intervals — a cancel ended like a release (PRESS_NO_CLICK_MS, 500)
+    // passed them at 505 ms from the delivery.
+    expect(await jogShown(page), "the jog block hidden before the press (the keypad in its place)").toBe(false);
+    await page.evaluate(() => {
+      const w = window as unknown as { sdeCancel: { cancelAt: number | null; shownAt: number | null } };
+      const rec: { cancelAt: number | null; shownAt: number | null } = { cancelAt: null, shownAt: null };
+      w.sdeCancel = rec;
+      const jog = () => document.querySelector<HTMLElement>('[data-strip="jog"]');
+      const look = () => {
+        if (rec.cancelAt !== null && rec.shownAt === null && jog()?.offsetParent != null) rec.shownAt = performance.now();
+      };
+      document.addEventListener("pointercancel", () => {
+        if (rec.cancelAt === null) rec.cancelAt = performance.now();
+        look();
+      }, true);
+      new MutationObserver(look).observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+    });
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p1] });
     await page.waitForTimeout(100);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
-    // The command returns at the input's acknowledgement, not at its
-    // dispatch: a cancel cannot be prevented, so it can be acknowledged
-    // before the page's thread delivers it — one read right after it found
-    // no pointercancel under the merge gate's load (mg-beacon, 2026-12-19).
-    // The control waits for the delivery; "at once" counts from there.
-    await expect.poll(async () => JSON.stringify(await pointerEvents(page)), { timeout: 2000, message: "the browser reported the cancel" })
-      .toContain('"type":"pointercancel"');
-    await expect.poll(() => jogShown(page), { timeout: 400 }).toBe(true);
+    const rec = () => page.evaluate(() => (window as unknown as { sdeCancel: { cancelAt: number | null; shownAt: number | null } }).sdeCancel);
+    await expect.poll(async () => (await rec()).cancelAt !== null, { timeout: 2000, message: "the browser delivered the cancel" }).toBe(true);
+    await expect.poll(async () => (await rec()).shownAt !== null, { timeout: 2000, message: "the jog block showed after the cancel" }).toBe(true);
+    const { cancelAt, shownAt } = await rec();
+    expect(shownAt! - cancelAt!, "ms from the cancel's delivery to the jog block (a release's end waits 500)").toBeLessThan(400);
     expect((await sent()).some(c => c.cmd === "home" || c.cmd === "unhome"), "the cancelled hold sent nothing").toBe(false);
   });
 });

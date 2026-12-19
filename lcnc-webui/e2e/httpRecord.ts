@@ -184,13 +184,16 @@ function wrapRouting(target: Page | BrowserContext, scope: "page" | "context", i
  *  reaches the mock without its id stays a finding. */
 const MARK_MS = 1_000;
 
-/** Mark every later `sendBeacon` AND keepalive POST of a page
- *  `e2e_beacon=<nonce>.<n>`, in one count — the nonce, or null for a page
- *  that is closed, not an http page, or did not answer in MARK_MS. A
- *  keepalive POST outlives its page like a beacon (the telemetry's periodic
- *  flush, ws/telemetry.ts, reached the mock id-less and unmarked at a
- *  page.close() — merge gate mg-beacon2, 2026-12-19); any other fetch keeps
- *  its URL. One wrapper each per document; a second call gives them a new
+/** Mark every later `sendBeacon` AND keepalive POST to a string or URL
+ *  target of a page `e2e_beacon=<nonce>.<n>`, in one count — the nonce, or
+ *  null for a page that is closed, not an http page, or did not answer in
+ *  MARK_MS. A `Request` input passes unmarked, and so does a request started
+ *  before the mark (no caller of the app sends either at a close today,
+ *  Codex R719). A keepalive POST outlives its page like a beacon: the
+ *  telemetry's flush (ws/telemetry.ts — its 2 s timer, or its 32-event
+ *  threshold, which the leaving message itself can reach; the log does not
+ *  say which) reached the mock id-less and unmarked at a page.close() —
+ *  merge gate mg-beacon2, 2026-12-19. Any other fetch keeps its URL. One wrapper each per document; a second call gives them a new
  *  nonce and counts from 1 again. Firefox's `unloadInContext` (e2e/test.ts)
  *  wraps `sendBeacon` too, with the same query key, and no document carries
  *  both: that unload (the page fixture's teardown, before the context's)

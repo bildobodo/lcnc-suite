@@ -186,9 +186,10 @@ test("the record's beacon mark rides every later sendBeacon of the page, numbere
 });
 
 test("the mark rides every later keepalive POST too, in one count with the beacons; any other fetch keeps its URL", async ({ page, mock }) => {
-  // Merge gate mg-beacon2: the telemetry's periodic flush (a keepalive
-  // fetch, ws/telemetry.ts) left with a closing page and reached the mock
-  // with no id and no mark. Both kinds of send share the page's one count.
+  // Merge gate mg-beacon2: a telemetry flush (a keepalive fetch,
+  // ws/telemetry.ts — its 2 s timer or its 32-event threshold; the log does
+  // not say which) left with a closing page and reached the mock with no id
+  // and no mark. Both kinds of send share the page's one count.
   await page.goto(NEUTRAL);
   const nonce = await markUnloadBeacons(page);
   expect(nonce, "an open http page is marked").not.toBeNull();
