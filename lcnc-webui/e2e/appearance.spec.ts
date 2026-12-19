@@ -259,6 +259,31 @@ test("the E-Stop Reset and the state banner flash in step, whichever started fir
   expect(apart, apart.slice(0, 6).join("\n")).toEqual([]);
 });
 
+test("a press on the selected tab keeps its selected look — the pressed tint never outweighs a state rule (Fable on 2988e077)", async ({ page }) => {
+  // The hold fix excluded a running hold from the pressed rule
+  // (`.b:active:not(:disabled):not(.holding)`); a plain `:not()` added one
+  // class to its weight, and the selected tab's rule (equal weight, later in
+  // Btn.vue) lost to it: a press on the open tab turned it to the pressed
+  // tint. The exclusion sits in `:where()`, which weighs nothing.
+  // Touch mode, where it showed: with a mouse the hover rule outweighs both.
+  await ready(page);
+  await page.evaluate(() => document.documentElement.classList.add("touch-device"));
+  const side = page.getByRole("tablist", { name: "Side panel", exact: true });
+  const tab = side.getByRole("tab", { name: "Program", exact: true });
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await tab.hover();
+  const read = () => tab.evaluate(el => {
+    for (const t of el.getAnimations()) if (t instanceof CSSTransition) t.finish();
+    return { active: el.matches(":active"), bg: getComputedStyle(el).backgroundColor };
+  });
+  const rest = await read();
+  await page.mouse.down();
+  const pressed = await read();
+  await page.mouse.up();
+  expect(pressed.active, "the setting: the tab is pressed").toBe(true);
+  expect(pressed.bg, "the selected tab keeps its background under the press").toBe(rest.bg);
+});
+
 test("forced colours: the focus ring, the selected tab and the state banner stay distinguishable", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
   await ready(page);

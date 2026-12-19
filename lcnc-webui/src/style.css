@@ -707,7 +707,7 @@ html:not(.touch-device) button:hover:not(:disabled) {
    it is the only press feedback on touch. Our own :active paint replaces
    the UA gray tap flash, which double-flashes over variant colors. A
    running hold is the exception: its fill is the feedback (Btn.vue). */
-button:active:not(:disabled):not(.holding) {
+button:active:not(:disabled):where(:not(.holding)) {
   background: var(--hl-active);
 }
 

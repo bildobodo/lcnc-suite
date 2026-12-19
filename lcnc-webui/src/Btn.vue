@@ -67,7 +67,7 @@ html:not(.touch-device) .b:hover:not(:disabled) { background: var(--hl-hover); }
    colour mid-hold and the fill looked as if it jumped to full (operator,
    machine touchscreen, 2026-12-19; a mouse sets it at once: never on the
    Mac). */
-.b:active:not(:disabled):not(.holding) { background: var(--hl-active); }
+.b:active:not(:disabled):where(:not(.holding)) { background: var(--hl-active); }
 .b:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
 
 /* ---- Sizes ---- */
