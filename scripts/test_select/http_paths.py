@@ -62,13 +62,16 @@ The classes (`CLASSES`), in the order they are decided:
                    nonces into the closing mark (`closing` / `pageclosing`,
                    key `beacons`); an id-less POST whose mark names a nonce of
                    its own attempt is covered by that mark — by identity,
-                   never by count, path or clock. A contact that carries the
-                   mark's key or field is decided by the mark ALONE: a mark
-                   missing, of another form, on another method, of a nonce no
-                   mark of its attempt wrote, or one that reached the mock
-                   more than once — under an id or without — is a finding,
-                   never covered another way; a request line that carries the
-                   key covers nothing either (R716 MT-I174, MT-I175)
+                   never by count, path or clock. An ID-LESS contact that
+                   carries the mark's key or field is decided by the mark
+                   ALONE: a mark missing, of another form, on another method,
+                   of a nonce no mark of its attempt wrote, or one that
+                   reached the mock more than once — under an id or without —
+                   is a finding, never covered another way; a request line
+                   that carries the key covers nothing either. The count over
+                   every contact holds for all: a mark twice is a finding
+                   even under ids; a contact assigned by its id needs no
+                   closing nonce (R716 MT-I174, MT-I175)
   held             a spec handler entered, no action, no end
   aborted-early    no contact and the transport failed: forwarded, or before any
                    route call (a beacon the browser drops as its page navigates)

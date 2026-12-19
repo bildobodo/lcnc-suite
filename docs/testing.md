@@ -559,7 +559,10 @@ it with the mocks' lines (`scripts/test_select/http_paths.py`, `replay.py
   unless a SYNTHETIC redirect hop of the same attempt covers it (its
   predecessor fulfilled with a 3xx, no contact under the chain's first id,
   same method, path and query key names, one contact per hop; covered, both
-  stay unassigned — R390 VM389-01); a loaded page without its context in the
+  stay unassigned — R390 VM389-01), a GET its closing context sent past the
+  routes (the closing read, one contact per request) or — an unload beacon —
+  its own mark (below); a beacon mark that reached the mock more than once,
+  under an id or without; a loaded page without its context in the
   record; a query in a recorded path; an `unknown`; an expectation of
   `replay_http_expect.json` that ran and was not seen.
 - **Projection** (`e2e/routeProjection.ts`): the route template from the
@@ -585,10 +588,13 @@ it with the mocks' lines (`scripts/test_select/http_paths.py`, `replay.py
   id. Right before a page or a context closes, the record marks every later
   `sendBeacon` of its app pages `e2e_beacon=<nonce>.<n>` (`markUnloadBeacons`,
   a canonical `randomUUID()` per page) and writes the nonces into its
-  `closing` / `pageclosing` line. A contact carrying the key or the mark is
-  decided by the mark ALONE: a POST of a nonce its own attempt's closing
-  wrote, the mark seen ONCE over every contact (under an id or without), is
-  covered; anything else is a finding, never covered another way.
+  `closing` / `pageclosing` line. An ID-LESS contact carrying the key or the
+  mark is decided by the mark ALONE: a POST of a nonce its own attempt's
+  closing wrote, the mark seen ONCE over every contact (under an id or
+  without), is covered; anything else is a finding, never covered another
+  way. The count over every contact holds for all: a mark twice is a finding
+  even when both contacts carry ids. A contact assigned by its id needs no
+  closing nonce (Firefox's own unload marks).
 - **Counter-cases:** `e2e/http-paths.spec.ts` in the real browser (two
   `GET /devices` assigned by id with the replaced one ending last, fetch then
   fulfill, a mock 403, the fallback on an API path, the three redirect cases
