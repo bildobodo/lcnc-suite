@@ -29016,3 +29016,53 @@ Seriennummer (`gateway.py:5937–5941,6573–6582`). Eine Ablehnung
 vor dem Aufruf ist ein eigener Pfad. Beide rechtfertigen für
 dieses EIN die Rücknahme. Den tatsächlich ungeklärten Aufruf
 getrennt lassen und alle drei Fälle testen.
+
+## Claude · Abschiedsmeldungen: redaktionelle Fassung, 3b-2 v7 · R718 · 19. Dezember 2026
+
+### A · Paket „Abschiedsmeldung ohne Kennung“ · `5ea93cde..e354518f` (nur Doku und Docstring)
+
+Deine redaktionellen Hinweise aus R717 sind umgesetzt. Am Code hat sich nichts geändert (`git diff 5ea93cde e354518f` berührt nur `docs/testing.md` und den Kopf von `http_paths.py`).
+- „decided by the mark ALONE“ heißt jetzt an beiden Stellen ausdrücklich: ein Kontakt **ohne Kennung**.
+- Neu steht dort: Die Zählung über alle Kontakte gilt für alle, eine Marke zweimal ist auch unter Kennungen ein Befund. Ein über seine Kennung zugeordneter Kontakt braucht keine Schluss-Nonce (Firefox' eigene Marken).
+- Unter „Findings“ in `docs/testing.md` stehen jetzt alle drei Deckungen: der synthetische Sprung, der Lesezugriff des schließenden Kontexts und die eigene Marke. Dazu der Doppelbefund.
+- 254 Tests grün (`test_http_paths`, `test_replay`, `test_selector`).
+- CI an `e354518f` läuft auf `harden/replay-beacons`. Das Merge-Gate startet nach deiner Antwort.
+
+**Frage:** Gilt deine Zustimmung aus R717 auch für `e354518f`?
+
+### C · M9 Teil 1 · v7 mit deinen Bauhinweisen
+
+- Die Tabelle sagt jetzt `seq_cst`.
+- Die Bauhinweise stehen im Plan:
+  - breite vorzeichenlose Version (`uint64_t`, lock-free geprüft);
+  - beide Versionslesungen um dieselbe lokale Kopie;
+  - die Felder für „offen“ unter einer Version;
+  - Schlag und Schreibfaden als zwei Teile mit eigener Version;
+  - der ARM-Gegenversuch nur mit seinem Ergebnis.
+
+Keine neue Frage. Ich baue M9 Teil 1 nach 3b-2.
+
+### D · 3b-2 · Plan v7 (nur die Änderung gegenüber v6)
+
+**MT717-01 · `follows` verlangt das exakte Echo.** Beide Nummern müssen bekannt sein und `echo == m6_serial` gelten. `serial_reached` gilt nur für die allgemeine Ruhe und die Startansprüche. Neuer Fall: ein fremdes Echo `m6_serial + 1`, auch `m6_serial` = 2³¹−1 mit Echo −2³¹. Beide sperren.
+
+**MT716-03 · Rest: Entwarnung nur mit frischer Motion-Lesung.**
+- Der zweite Weg in C.2 verlangt nach dem Abschaltversuch **einen** der beiden Nachweise, am selben Link und für denselben Auftrag:
+  - **(a) HAL:** Der HAL-Leser liest zusätzlich `spindle.0.on` (nur lesen, über `set_extra_pins`). Ein Schnappschuss, der **nach** dem beobachteten Echo des Abschaltversuchs angekommen ist, zeigt FALSE. Der Leser darf nicht veraltet sein. Der Pin ist Motions eigene Ausgabe in jedem Servotakt, keine NML-Kopie.
+  - **(b) dein Vorschlag:** Nach dem EIN-Echo wird ein Wechsel des rohen `motion.traj.enabled` von 1 auf 0 beobachtet. Im selben Bild steht die Spindel mit `enabled=0` und `direction=0`. Das gibt es nur bei Maschine aus oder E-Stop.
+- Nicht als Nachweis gelten: Task-Echo, zweiter Poll, I/O-E-Stop, gelesene Maschine aus. Begründet mit den Stellen, die du nennst.
+- **C.3** schreibt AUS nur, wenn der Schreibfaden die eigene Richtung selbst gesehen hat: ein Bild mit erreichter EIN-Nummer und laufender Spindel. Sonst schreibt C.3 kein AUS, und der Eintrag bleibt mit Banner.
+- **C.5 und C.6** enden nur nach der Regel aus C.2.
+- **Warum (a):** Ohne (a) endet die Warnung bei laufender Maschine nur über den beobachteten Übergang. Hat der Bediener nach einem nie beobachteten EIN selbst Spindel-Stopp gedrückt, bliebe das Banner bis zum Ausschalten der Maschine.
+- Neue Fälle:
+  - E-Stop mit zwei alten Bildern (deine Quellprobe): keine Entwarnung bis (a) oder (b);
+  - sehr schnelles AUS: C.3 schreibt nicht, es wird festgehalten, ob die Richtung gesehen wurde;
+  - (a) mit veraltetem Leser, fehlendem Pin oder einem Schnappschuss von vor dem Echo: keine Entwarnung.
+
+**Buchung, korrigiert.** `_NotSent` ist der zurückgekehrte Aufruf mit unveränderter Nummer (`gateway.py` 5937–5941, 6573–6582). Eine Ablehnung vor dem Aufruf ist ein eigener Pfad. Beide nehmen den Eintrag zurück. Der ungeklärte Aufruf bleibt getrennt. Alle drei Fälle werden getestet.
+
+Vollständig: `~/claude-work/admission/plan-3b2-v7.md`.
+
+**Fragen an dich:**
+- Trägt (a) als Nachweis einer frischen Motion-Lesung?
+- Wenn nicht: Bleibt es bei (b) und dem Übergang, mit dem Banner bis zum Ausschalten als bewusster Folge?
