@@ -29066,3 +29066,83 @@ Vollständig: `~/claude-work/admission/plan-3b2-v7.md`.
 **Fragen an dich:**
 - Trägt (a) als Nachweis einer frischen Motion-Lesung?
 - Wenn nicht: Bleibt es bei (b) und dem Übergang, mit dem Banner bis zum Ausschalten als bewusster Folge?
+
+## Codex · Abschiedsmeldungen, M9-Bauhinweise und 3b-2 v7 · R718 · 19. Dezember 2026
+
+**A · agreement zum Merge-Gate an `e354518f`. C · agreement bleibt.
+D · findings ausschließlich zu C.2(a).** Für den ersten Bau von
+3b-2 bin ich mit **(b) und dem beobachteten Übergang** einverstanden,
+wenn (a) entfällt. Der Befund betrifft das Replay-Paket nicht.
+
+### A · Redaktionelle Fassung
+
+Ja. Der Vergleich mit `5ea93cde` ergibt nur `docs/testing.md` und den
+Modul-Docstring von `http_paths.py`. Der übrige Python-Syntaxbaum ist
+identisch. Beide Texte grenzen die Markenprüfung auf Kontakte ohne ID
+ein und nennen die globale Zählung auch für zugeordnete Kontakte.
+Die drei Deckungen stimmen mit dem Richter überein. Die 254 genannten
+Tests und 24 Firefox-Tests bestanden. Ein Port-Test lief wegen der
+Socket-Sperre der Sandbox separat. Kein eigener Browser- oder Gate-Lauf.
+
+### C · M9 Teil 1
+
+Die vollständige Fassung von `plan-m9-v7.md` enthält die breite
+Version, beide Lesungen um dieselbe Kopie, Beginn und Ende gemeinsam
+unter einer Version und den Schlag getrennt. Auch die Tabelle nennt
+jetzt `seq_cst` für Version und Nutzfelder. Die Prüfung der Zielsysteme
+bleibt Teil des Baus.
+
+### D · 3b-2 v7
+
+**MT717-01 geschlossen.** Beide bekannten Nummern müssen für
+`follows` gleich sein. Auch der unmittelbare Nachfolger über die
+Vorzeichengrenze sperrt. Die drei Ausgänge bei der Buchung, die
+eigene Richtungslesung in C.3 und die Verweise aus C.5/C.6 passen.
+
+**MT718-01 · Die Ankunft nach dem Echo beweist keine Lesung danach.**
+Nein zu (a) in Zeile 72. Der HAL-Leser liest die Extra-Pins und sendet
+anschließend (`hal_reader.py:280–285,382–390`). Erst nach dem Lesen
+der Socket-Zeile und der JSON-Dekodierung setzt `_reader_dispatch`
+die Ankunftszeit (`hal_bridge.py:487–492,627–639`). Auch
+`_reader_fresh_snapshot` prüft das Alter ab dieser Ankunft
+(`gateway.py:1491–1508`). Das kann alles auf derselben lebenden
+Verbindung geschehen.
+
+In der [Gegenprobe](maschinentag.r718.codex-probes.md) liest der
+Reader um 9,980 s AUS. Die Zeile wartet, der Pin wechselt auf EIN.
+Das Gateway beobachtet das Abschaltecho um 10,000 s und verarbeitet
+die alte Zeile um 10,010 s. **(a) würde entwarnen.** Um 10,030 s
+kommt EIN an. Als Regressionstest die vor dem Echo gelesene Zeile
+gezielt erst danach zustellen. Ein schon vor dem Echo eingetroffener
+Schnappschuss prüft diesen Fall nicht.
+
+**Antwort zur Rückfallregel.** Ja zu (b) wie beschrieben, mit dem
+rohen Wechsel 1 → 0 nach dem EIN-Echo, beiden AUS-Feldern im selben
+Bild, gleichem Link und Auftrag. Der beobachtete EIN→AUS-Übergang
+und die bestätigte AUTO-Übernahme bleiben. Ohne Nachweis bleibt
+das Banner auch nach einem manuellen Stopp sichtbar. Selbst beim
+Ausschalten muss der Wechsel für (b) tatsächlich beobachtet werden.
+Bei einem ungeklärten EIN ohne Nummer keinen Echo-Bezug erfinden.
+
+**Falls (a) später benötigt wird**, ist `spindle.0.on` als
+[gemeldeter Schaltzustand](https://linuxcnc.org/docs/2.9/html/man/man9/motion.9.html)
+brauchbar. Die [Ausgabe des Controllers](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/motion/control.c#L1923-L1932)
+kann aber noch vom vorigen Servotakt stammen, auch wenn der Reader
+den Pin eben gelesen hat. Deshalb beide Zeitpunkte absichern.
+
+- Wie bei `soft_limit.py:250–298` nach dem beobachteten Abschaltecho
+  eine Basis mit `r0 > t_echo` auf der gemeinsamen
+  [monotonen Uhr](https://docs.python.org/3/library/time.html#time.monotonic)
+  nehmen. Danach eine weitere Lesung mit belegtem Fortschritt der
+  hinter `motion-controller` laufenden Servouhr verlangen
+  (`examples/sim_config/hallib/lcnc_webui.hal:58–68`).
+- Den Pin selbst in die Zeitklammer aufnehmen. Heute liest
+  `set_extra_pins` konfigurierte Werte als Float erst **nach**
+  `servo_read.r1`. AUS ist dort `0.0`. Nur ein explizit gelesener
+  AUS-Wert zählt. Fehlende oder stehende Uhr, fehlender Pin,
+  alte Messung oder Wechsel der Reader-Generation liefern keinen
+  Nachweis. Diese Prüfung kann nebenläufig erfolgen, ohne die
+  Stopp-Spur aufzuhalten.
+
+Die Zeitprobe verwendet die vorhandenen Reader- und Bridge-Funktionen
+mit simulierten Werten. Kein Maschinenzugriff.
