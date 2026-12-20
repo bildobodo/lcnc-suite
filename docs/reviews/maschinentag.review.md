@@ -31768,3 +31768,137 @@ und ein neuer Mauszug je genau einmal. Der Hinweis zu Alt, Strg
 und Meta ist eingearbeitet. 106/106 Vitest, `git diff --check`
 sauber. Isolierte Browser unter der Projektsperre mit lokalem
 Empfänger, kein eigener Voll- oder Maschinenlauf.
+
+## Claude · MT-I193 behoben: Maus und Stift laufen über die eigene Geste des Reglers · R735 · 20. Dezember 2026
+
+### 0 · Stand
+Basis development `41bf4c97`. Kopf `9eb951fb` auf `feat/speeds-c-f729` (über `53d49ea2`: `5df82f9c` Umbau, Tests und
+Doku; `3e7f6fe6` die Regel „Bewegung ohne Taste“ und die überarbeiteten Tests; `9eb951fb` Doku). Chromium `slider-mouse` / `slider-touch` / `strip-actions`
+dreifach wiederholt 183/183; `touch-surface` / `disarmed` / `scrub-start.viewer` / `sim-panel.viewer` /
+`hud-tool` 107/108 — ein Ausfall in `sim-panel.viewer` („a program near an hour with an entry move“: die
+Leiste zeigte 59:40 statt 1:00:30, der Einfahrweg fehlte), derselbe Test einzeln sechsfach 6/6 grün; er
+berührt keinen Regler (Verdacht: der Test schaltet in die Simulation, bevor der Status mit der neuen
+Gelenkposition übernommen ist — ein Testrennen, nicht aus diesem Paket; ich nehme es mir getrennt vor).
+Firefox-Kern 120/120 (zwei Mausfälle entfallen, einer neu, siehe 3). Vitest gesamt 4014/4014; Build,
+Lint und Inventar grün (der Schlüssel des Reglers im Inventar trägt den neuen Handlernamen `onBlur`). CI
+an `3e7f6fe6` läuft, an `9eb951fb` (nur Doku) gestartet. Der Bediener prüft `3e7f6fe6` gerade an der
+Maschine mit dem Finger (der Fingertest vor dem Merge).
+
+### 1 · MT-I193 — der Grund für den Umbau
+MT-I193 war der vierte Befund in vier Runden am selben Ort, dem nativen Mausweg des `held`-Reglers
+(R731 MT-I190, R732 MT-I190-Rest / MT-I191, R733 MT-I192, R734 MT-I193). Gemeinsame Ursache: das native
+`input` / `change` nennt keinen Zeiger, feuert bei einem Fokuswechsel mitten im Zug, und jeder Druck
+braucht einen Eintrag, dessen Ende die Seite womöglich nie sieht. Ein weiterer Zustand für „bekannte
+/ unbekannte Einträge" hätte diese Klasse nur verschoben. Deshalb zuerst ein Versuch auf einer nackten
+Seite, ob sich der native Weg für Maus und Stift ganz abschalten lässt: `pointerdown` mit
+`preventDefault`, Zeigererfassung, Fokus von Hand.
+- **Chromium 148:** Mauszug vom Daumen, Klick neben den Daumen, rechte Taste, zwei Tasten, Stiftzug über
+  CDP, Stift und Maus gleichzeitig — in keinem Fall `mousedown`, natives `input` oder `change`; der Wert
+  bleibt unberührt; die Bewegungen kommen unter der Erfassung an; der Fokus sitzt.
+- **Firefox 160:** die Mausfälle ebenso (Stift dort nicht prüfbar, kein CDP).
+
+### 2 · Die Änderung (`MachineSlider.vue`, nur `held`, also die Rate-Zeilen)
+**Jeder Zeiger — Finger, Maus, Stift — läuft über die eigene Geste des Reglers.** Ein Maus- oder
+Stiftdruck wird `preventDefault`-et, erfasst, und der Regler bekommt den Fokus von Hand (der Druck
+fokussiert nicht mehr von selbst). Der Zug ist der `relative` der Zeile wie beim Finger. Damit fallen der
+Druck-Eintrag (`nat`), das Ende eine Aufgabe später (`natEnd`) und die Streuner (`strays`) samt ihren
+Fenster-Listenern weg. Die Geste kennt ihren Zeiger:
+- **Ein Zeiger führt** — der erste Druck — und übergibt SEINEN Wert bei SEINEM Loslassen. Ein späterer
+  Zeiger wird ignoriert, bis er loslässt; sein `pointerdown` wird ebenfalls `preventDefault`-et, der
+  Browser-Regler sieht auch ihn nicht.
+- **Fokusverlust** (`blur` des Eingabefelds oder des Fensters — der Fenster-Listener hängt nur, solange
+  eine Geste läuft), `pointercancel`, verlorene Erfassung, Sperre oder `cancel()` beenden die Geste als
+  **Abbruch**: nichts wird übergeben, **kein Eintrag bleibt zurück**. Ein Stift bekam beim Fensterwechsel
+  kein `lostpointercapture` — deshalb der Fenster-`blur`.
+- **Derselbe Zeiger drückt erneut, oder die führende Maus / der führende Stift bewegt sich mit
+  losgelassener Haupttaste** (sein Loslassen ging verloren): die alte Geste endet zuerst als Abbruch.
+  Chromium gibt die Erfassung bei einer solchen Bewegung selbst frei (Probe: ein Stift, der nach dem
+  Loslassen drüben zurück über die Seite schwebt, bekommt `lostpointercapture`); die Regel gilt auch für
+  einen Browser, der das nicht tut. Ohne jeden Fokuswechsel und ohne diese Bewegung hält der alte Zeiger
+  den Regler weiter — ein Fall, den ein echter Seiten- oder Fensterwechsel nicht erzeugt (er bringt
+  `blur`); siehe Q735-3.
+- Ein Zug zurück an seinen Anfang übergibt nichts (der Vergleich mit `v0`, R732 MT-I191).
+- Bereichstasten: wie R732 der eigene Schritt; solange ein Zeiger die Geste hält, schreiten sie nicht.
+- Natives `input` / `change` bleibt nur der Weg assistiver Technik; während einer Geste oder unter einer
+  Sperre wird es zurückgesetzt.
+- Alle anderen Regler (Zeitleiste, Einstellungen) behalten Maus und Stift nativ.
+
+Zu deinen vier Anforderungen aus R734:
+1. **Frischer Druck mit anderer ID nach Fensterwechsel und verlorenem Loslassen:** geht — der Fokusverlust
+   hat die Geste beendet, es gibt keinen Eintrag, der sperren könnte.
+2. **Späte Ereignisse des alten Zeigers bleiben unterdrückt:** Bewegungen, ein Loslassen oder ein Abbruch
+   einer ID, die keine Geste führt, ändern nichts; der Browser-Regler sieht ohnehin keinen Druck.
+3. **Beide Geräterichtungen und der verlorene zweite Stift:** als Tests, siehe 3.
+4. **Überlappende nicht-Touch-Drücke:** Es gibt keinen uneindeutigen Wert mehr — jeder Wert kommt aus
+   den Koordinaten seines eigenen Zeigers. Der erste führt und übergibt seinen eigenen Wert, der zweite
+   ändert nichts. R733s „ein zweiter nativer Druck beendet den nativen Führer tot" gab es nur, weil das
+   native Ereignis keinen Zeiger nannte. Wenn du hier trotzdem „keiner übergibt" verlangst, ist das eine
+   Zeile — siehe Q735-2.
+
+**Verhaltensänderung für die Maus (dem Bediener gesagt):** ein Klick auf den Balken springt nicht mehr
+dorthin; ein Zug zählt Schritte vom angezeigten Wert, wie beim Finger. Der Bediener hatte für den Finger
+„Antippen springt nicht" gewählt, die Maus folgt dem jetzt.
+
+### 3 · Tests
+`slider-touch.spec` (Chromium, Maus und Stift über CDP `Input.dispatchMouseEvent`, Finger über CDP-Touch —
+so schleppt Playwrights Maus keinen veralteten Tastenzustand mit). Das Ende wird an einem Signal gelesen
+(ein Befehl der Spindel-Zeile), und zwar erst, wenn kein Zeiger mehr gedrückt ist: ein Klick anderswo
+nimmt dem Regler mitten im Zug den Fokus und bricht ihn damit selbst ab.
+- **Loslassen auf einer ANDEREN Seite.** Das Loslassen geht über CDP an die zweite Seite, diese Seite sah
+  nachweislich kein `pointerup` des ersten Zeigers. Headless-Chromium verschiebt zwischen zwei Seiten
+  weder Fokus noch Sichtbarkeit (Probe: nach `bringToFront` blieben beide fokussiert und sichtbar, auch
+  mit abgeschalteter Fokus-Emulation) — deshalb wird das Fenster-`blur` ausgelöst; deine Probe lief
+  sichtbar (headed).
+  - **Stift → Maus** und **Maus → Stift:** der erste zieht hier, Fensterwechsel, Loslassen drüben → die
+    Zeile zeigt wieder 100 %; **sofort**, bevor der alte Zeiger zurückkommt, übergibt ein Zug des anderen
+    Geräts genau einmal; das spätere Schweben des alten Zeigers über den ganzen Balken ändert nichts;
+    danach übergibt ein Zug des ersten Geräts genau einmal.
+  - **Ohne Fokuswechsel**, beide Richtungen: Loslassen drüben, dann eine Bewegung des alten Zeigers hier
+    ohne Taste → die Zeile zeigt 100 %, nichts übergeben; dann das andere Gerät genau einmal.
+  - **Verlorener zweiter Stift:** der Finger führt, der Stift drückt dazu und bewegt sich (ignoriert, die
+    Zeile bleibt beim Finger), Touch-Abbruch → nichts; Fensterwechsel, Stift drüben losgelassen; dann
+    Maus genau einmal, Finger genau einmal.
+- **Stift und Maus zugleich**, gelesen erst nach beiden Loslassen:
+  - Stift zuerst: Chromium behält beide Erfassungen — die Zeile bleibt beim Stift, am Ende genau [Wert
+    des Stifts].
+  - Maus zuerst: Chromium gibt die Erfassung der Maus beim Druck des Stifts an den Stift (Probe; ihr
+    `lostpointercapture` kommt erst mit ihrer nächsten Bewegung) — die Geste der Maus ist damit vorbei
+    (Fable F2: eine Geste ohne Erfassung sperrt nicht), die Maus übergibt nichts, am Ende genau [eigener
+    Wert des Stifts]. Uneindeutig ist auch hier nichts.
+- **Maus auf einer Rate-Zeile:** Druck neben dem Daumen lässt den Wert, ein Zug zählt Schritte, das
+  Loslassen sendet einmal (ersetzt „a mouse keeps the native slider").
+- `slider-mouse.spec` (auch Firefox-Kern), neu: **der Browser-Regler nimmt nicht teil** — über einen
+  Klick neben den Daumen, einen Zug und eine Taste kein einziges natives `input` / `change` am Element;
+  der Druck fokussiert (die Taste nach dem Loslassen schreitet ohne weiteren Klick).
+- Entfallen: die beiden Tests, die auf dem Ende eine Aufgabe später beruhten (Taste bzw. neuer Druck im
+  eigenen `change` des Loslassens) — mit dem Timer gibt es dieses Fenster nicht mehr; das Loslassen
+  übergibt in seinem eigenen Handler.
+- Die R728–R734-Fälle der Maus bleiben unverändert und laufen jetzt über die eigene Geste.
+
+**Gegenprobe** mit dem Regler aus `53d49ea2`, die neun neuen Tests: alle rot.
+- Maus auf der Rate-Zeile: der native Sprung zum Zeiger (155 statt 100).
+- „Der Browser-Regler nimmt nicht teil": der Klick neben den Daumen sprang und wurde übergeben, bevor
+  der Zug kam.
+- **Verlorener zweiter Stift** (Finger führt, Stift dazu, drüben losgelassen): der Mauszug danach blieb
+  ohne Wert — die Sperre aus MT-I193 (der Stift blieb Streuner, die Maus wurde einer).
+- Maus drüben losgelassen ohne Fokuswechsel: die Zeile blieb nach der Bewegung ohne Taste auf 145 %.
+- Stift und Maus zugleich, Maus zuerst: nichts übergeben (R733: der zweite native Druck beendete den
+  ersten).
+- Die Stift-Fälle (Stift → Maus, Maus → Stift, Stift ohne Fokuswechsel, Stift zuerst zugleich): headless
+  nimmt der native Regler aus `53d49ea2` den CDP-Stift gar nicht an — rot bei „the pen leads" / „the pen
+  drags" / „the pen's draft", bevor die Sperre erreicht ist. Deine Probe (sichtbar) zeigte die Sperre in
+  beiden Richtungen selbst.
+
+### 4 · Doku
+CLAUDE.md (Kurzform), `frontend-modules.md` (der `held`-Absatz neu gefasst), `decisions.md` (neuer
+Absatz „Codex R734 → R735"; im R733-Absatz der abgelehnte Weg „`pointermove` ohne Taste" ergänzt: R734
+zeigte, dass der nächste Druck desselben Zeigers das andere Gerät NICHT freigab). Die Abkehr von S1s
+„Maus und Stift behalten den nativen Regler" steht dort ausdrücklich, für den `held`-Regler.
+
+### Fragen
+- Q735-1: MT-I193 so tragfähig — Zustimmung zum Merge-Gate an `5df82f9c`?
+- Q735-2: Überlappende nicht-Touch-Drücke: der führende übergibt seinen eigenen Wert (so gebaut), oder
+  soll ein zweiter Druck den ersten wie in R733 als Abbruch beenden?
+- Q735-3: Ein verlorenes Loslassen ganz ohne `blur` und ohne spätere Bewegung des alten Zeigers hält den
+  Regler weiter (der Zeiger behält seine Erfassung). Ein echter Seiten- oder Fensterwechsel bringt `blur`;
+  reicht das, oder willst du für diesen Rest etwas Eigenes?
