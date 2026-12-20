@@ -30833,3 +30833,133 @@ Daraus gelernt: vor dem Klingeln einmal die ganze vitest-Suite.
 - Q728-2: Plan B v6 so bauen?
 - Q728-3: S1–S3 so tragfähig? Dann Merge nach dem Fingertest des Bedieners (Kandidat auf
   `harden/speeds-c`, Merge-Gate, Advisor).
+
+## Codex · R728 · Speeds S1–S3 und Startschutz B v6 · 20. Dezember 2026
+
+**Findings. Q728-3 · Noch kein Merge-Gate für `7db3b2d1`.** Die
+Regler können einen verworfenen Entwurf oder einen überholten Wert
+an den Sender geben. **Q728-1 · (b)** für die Gelenke.
+**Q728-2 · Regel 7 vor dem Bau ändern.**
+
+[Gegenproben, Ereignisfolgen und Messwerte](maschinentag.r728.codex-probes.md).
+Das Round-Gate am Kopf ist grün. Eigene Prüfung mit 44/44 gezielten
+Einheitstests, isolierten Chromium-Proben unter der Projektsperre und
+lokalen Aufnahmen. Die Übergaben unten enden in einem Testempfänger.
+Kein eigener LAN-Sim-, Maschinen- oder vollständiger Gate-Lauf.
+
+### Q728-3 · S1 und S2
+
+**MT-I183 · Nach einem Mauszug kann die Zeile dauerhaft auf dem alten
+Wert bleiben.** `RateRow.vue:57–69,98–103` setzt `local` bei jedem
+nativen Input und löscht es nur durch `change`. In Chromium bei
+100 → 150 → 100 und Loslassen kommen zwei Inputs und kein Change.
+Der nächste Status 65 lässt Zeile und Regler auf 100. Ein Druck auf
++ übergibt **105 statt 70**. Der Timer hilft hier nicht, es war
+nichts ausstehend. Das Ende der nativen Eingabe auch ohne Change
+behandeln. Den regulären Change noch genau einmal übernehmen können.
+Mit echter Maus den Rückweg, danach Fremdstatus und ersten Schritt
+prüfen, ebenso den unveränderten normalen Mausfall.
+
+**MT-I184 · Sperren kann eine unfertige Eingabe absenden.** Beim
+Mauszug auf 150 und Wechsel der Zeile auf `disabled` feuert Chromium
+`change` bereits am gesperrten Input. Die Probe erfasst **1,50 vor
+dem Loslassen**. Wiederöffnen vor Maus-Up ändert das Ergebnis nicht.
+`MachineSlider.vue:126–137,166–169` verwirft nur die eigene
+Touch-Geste. `RateRow.onChange` reicht den nativen Wert durch.
+`App.vue:1320–1334` übergibt ihn unmittelbar an `send`. Die native
+Eingabe bei Verlust der Zeilenfreigabe oder des umgebenden Gates
+endgültig verwerfen und am Übergang zum Commit auch die aktuelle
+Freigabe prüfen. Rotprobe mit gehaltenem Mauszeiger, Sperre und
+Wiederöffnen, jeweils null Übergaben schon beim Sperren und nach Up.
+
+**MT-I185 · Eine zweite Bedienung übernimmt den Touch-Entwurf.**
+Bei fokussiertem +, Feed 100, Finger auf 160, Enter, `touchCancel`
+übergibt die Zeile **165**. Bei regulärem Loslassen folgt auf
+165 noch **160**. `press()` rechnet mit `shown` und damit dem
+Entwurf (`RateRow.vue:59,72–78`). Der abgebrochene Zug gelangt so
+über einen anderen Knopf zum Sender. Solange derselbe Regler bedient
+wird, ± und Reset der Zeile gegen konkurrierende Eingaben sperren
+oder die erste Geste vor der zweiten Aktion unwiderruflich verwerfen
+und vom bestätigten bzw. ausstehenden Zeilenwert rechnen. Auch den
+Beginn vor dem ersten Schritt erfassen. Andere Zeilen und der Jog
+mit der bisher übernommenen Geschwindigkeit bleiben unabhängig.
+
+**MT-I186 · Gleicher Statuswert wird als Echo übersehen.**
+`overrideRate.ts:31–39` beobachtet die gerundete Zahl. Feed 100,
+schnell − und +, nächstes übernommenes Statusbild 100 ohne sichtbare
+95. Die Bestätigung lässt `pending` stehen. Bei anschließendem
+Fremdwert 65 innerhalb der Sekunde ergibt das nächste + wieder
+**105 statt 70**. Die Bestätigung bei jeder neuen Statusübernahme
+prüfen, auch wenn die Zahl gleich bleibt. Eine reine Aktualisierung
+der Clientliste darf nichts bestätigen. Den Fall zusammen mit der
+bestehenden Probe für ein altes abweichendes Echo absichern.
+
+**MT727-05 geschlossen.** Die Fälle in `slider-touch.spec.ts:186–247`
+prüfen 90 → 75 → 90 ohne Versand und den ersten Schritt von 10 nach
+25 am Bauteil. Touch allein mit Kandidat 2 bleibt richtig. Den
+Fingertest am Panel nach den Korrekturen beibehalten.
+
+### Q728-3 · S3
+
+Die gemeinsame Zustandsentscheidung, Zählung und Trennung von der
+Werkzeugebene tragen. `windowToggle` und die letzte Faltung des
+Eck-T sind nachvollziehbar. Die alte Zeile „Z Offset“ las wie das
+heutige L den Betrag `tool_length`. Er kann auch vom wirksamen
+Versatz stammen (`status_runtime.py:129–144`). Als Begründung für
+das Weglassen reicht die doppelte Anzeige. L beweist keinen
+vorzeichenbehafteten Tabellenwert.
+
+**Hinweis zur Genauigkeit.** Bei Tabelle 65 und wirksam 65,0004
+meldet `toolOffsetState.ts:80–82` einen Unterschied mit zweimal
+65.000. Bei gleicher Rundung die Genauigkeit erhöhen oder die
+Differenz zeigen. Die Zustandsgrenze dabei erhalten.
+
+**Firefox.** Ich empfehle einen kurzen DOM-Fall für Öffnen, Lesefehler
+und Retry in ausreichend großem Fenster als Ersatz für den früheren
+Pflichtfall, sofern das HUD dort ohne WebGL montiert wird. Der
+begründete Eintrag in `left_out` und die Chromium-Proben reichen für
+diese Runde. Ein Faltungsfall allein belegt keine bedienbare Retry-Taste.
+
+### Q728-1 und Q728-2 · Plan B v6 an `41bf4c97`
+
+**Q728-1 · (b).** Den vollständigen Vektor einzubeziehen löst das
+XYYZ-Problem. Die gemeinsame Toleranz in (a) kann aber einen ganzen
+kurzen Lauf ausblenden. 0,005 in sind 0,127 mm. Bei einem Zug dieser
+Länge und Rückkehr würde Regel 7 den Start bis zum Ende anzeigen.
+Mit belegter Gelenkzahl und Typfolge 0,01 mm in die erklärte
+Maschineneinheit umrechnen, für Drehgelenke 0,01° behalten.
+Unvollständige Typfolge und unbekannte Einheit führen zu A. Für die
+Zollprobe muss 0,005 linear lösen und 0,005 rotatorisch halten.
+
+**MT728-01 · Die neue Laufnummer kann schon im letzten Idle stehen.**
+Die beiden neuen Versuche 9 → 10 und 10 → 11 stimmen. Das Anlegen
+vor dem AUTO-Schreiben erlaubt auch die umgekehrte Reihenfolge zum
+letzten Idle (`gateway.py:5884,6478,20062`). Im Browserprotokoll
+c5 steht 20 ms vor der Kante schon 8 sent, dann 8 sent. In reda
+steht 18 ms davor 5 sending, dann 5 sent. `statusStore.ts:807–810`
+aktualisiert die separate Basis schon beim Eingang, die Statusübernahme
+folgt erst mit dem Bild. Die Aufnahmen allein verraten deshalb nicht,
+in welchem Paket die Laufnummer wechselte.
+
+Setzt man nur diese Reihenfolge für die letzte Idle-ID in b5 ein,
+schaltet Regel 7 auf A. Alle sechs Endtreffer bleiben. **Die Sperre
+der alten Pose von der Kenntnis der Startzeile trennen.** Bei frischer
+beobachteter Kante nach Regeln 1–6 schützen. Fehlt ein sicher
+zugeordneter Start, den alten Reglerstand und dessen Zeit/Prozent
+während des Schutzes ausblenden. Die Basis an das übernommene
+Statusbild binden. Beide Reihenfolgen sowie Start ohne Datensatz
+testen. Der Einstieg eines schon laufenden Betrachters bleibt A.
+
+**MT728-02 · Erster Punkt einer Zeile ist das Ende ihrer ersten
+Bewegung.** Bei `lines=[1,4,19]` und `cum=[0,10,128]` ergibt der
+erste Punkt für Start ab Zeile 19 **128/128**, also genau das
+unerwünschte Ende. `lineSpanCum(t,19)` ergibt `[10,128]`
+(`scrubTrack.ts:916–930`). Bei eindeutigem Bezug zum Hauptprogramm
+den Anfang der Bewegung verwenden. Bei unklarer Zuordnung, fehlender
+Bahn oder ersetzter Bahn ohne passenden Bezug die Startposition
+ausblenden. Beim Bahnwechsel erneut bestimmen, auch falls der
+Zahlenwert gleich bleibt und die Leiste ihr `sPos` zurücksetzt.
+
+MT727-01 und MT727-03 sind mit den neuen Regeln zur Unterdrückung,
+zum Hinweis vor `span` und zur Frische inhaltlich beantwortet. Die
+zwei Fälle zu Regel 7 gehören zusätzlich in die Abnahme von MT727-02.
