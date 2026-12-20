@@ -2,14 +2,15 @@ import { test, expect, type Page, type Locator, type CDPSession } from "./test";
 import { ctl } from "./ctl";
 import { PROFILES, VIEWPORTS, openLayout, setLayoutState, settleLayout, type LayoutViewport } from "./layout-fixtures";
 
-// The slider's own touch gesture (speeds plan v5 S1, 2026-12-20). A native
-// range froze a touch drag for ~15 px headless (~32 px on the machine's
-// touchscreen) and then jumped several steps; a tap jumped to the finger and
-// sent it. The override and jog sliders are `relative`: a touch drag counts
-// whole steps from the shown value from the first step on, a tap leaves the
-// value, the release sends ONE change, a cancel or a gate loss sends nothing.
-// A mouse keeps the native input. Real touch through CDP
-// (Input.dispatchTouchEvent), never a synthetic DOM event.
+// The slider's own touch gesture (speeds plan v5 S1, 2026-12-20) and the
+// Speeds rate rows (S2). A native range froze a touch drag for ~15 px
+// headless (~32 px on the machine's touchscreen) and then jumped several
+// steps; a tap jumped to the finger and sent it. The override and jog
+// sliders are `relative`: a touch drag counts whole steps from the shown
+// value from the first step on, a tap leaves the value, the release sends
+// ONE change, a cancel or a gate loss sends nothing. A mouse keeps the native
+// input. The bars lie horizontal (variant C): right = higher. Real touch
+// through CDP (Input.dispatchTouchEvent), never a synthetic DOM event.
 
 test.use({ hasTouch: true });
 
@@ -21,11 +22,12 @@ const QUIET = ["hello", "arm", "client_diag", "tab_visibility", "get_tool_table"
 type Cmd = { cmd: string; [k: string]: unknown };
 const sent = async (): Promise<Cmd[]> => ((await ctl({ op: "lastCmds" })).cmds as Cmd[])
   .filter(c => !QUIET.includes(c.cmd)).map(({ req_id: _, ...c }) => c as Cmd);
-const overrides = (page: Page) => page.locator('[data-strip="overrides"]');
-const feed = (page: Page) => overrides(page).getByRole("slider", { name: "Feed override", exact: true });
-const feedRowText = (page: Page) => overrides(page).locator(".ovrCol")
-  .filter({ has: page.getByRole("slider", { name: "Feed override", exact: true }) }).locator(".val-slot");
-const resetFeed = (page: Page) => overrides(page).getByRole("button", { name: "Reset feed override to 100 %", exact: true });
+const speeds = (page: Page) => page.locator('[data-strip="speeds"]');
+const rowOf = (page: Page, slider: string) => speeds(page).locator(".rateRow")
+  .filter({ has: page.getByRole("slider", { name: slider, exact: true }) });
+const feed = (page: Page) => speeds(page).getByRole("slider", { name: "Feed override", exact: true });
+const feedRowText = (page: Page) => rowOf(page, "Feed override").locator(".rateValue");
+const resetFeed = (page: Page) => speeds(page).getByRole("button", { name: "Reset feed override to 100 %", exact: true });
 
 async function open(page: Page, vp: LayoutViewport = TOUCH): Promise<CDPSession> {
   // the machine's form: a touch viewport, the page in its touch sizes (enterTouch)
@@ -46,11 +48,11 @@ async function touch(cdp: CDPSession, type: "touchStart" | "touchMove" | "touchE
     : { type, touchPoints: [{ x, y, id: 1, radiusX: 5, radiusY: 5, force: 1 }] });
 }
 
-/** A point on the slider a quarter from its TOP (a vertical .vSlider: top =
- *  max) — off the thumb at 100 %, where a native tap jumps the value. */
+/** A point on the bar a quarter from its RIGHT end (right = max) — off the
+ *  thumb at 100 %, where a native tap jumps the value. */
 async function upperQuarter(s: Locator) {
   const b = (await s.boundingBox())!;
-  return { x: b.x + b.width / 2, y: b.y + b.height * 0.25 };
+  return { x: b.x + b.width * 0.75, y: b.y + b.height / 2 };
 }
 
 /** Everything sent before a marker: the reset's own command closes the list,
@@ -69,7 +71,7 @@ test("a touch drag follows from the first step and the release sends ONE change"
   await expect(s, "no jump to the finger").toHaveValue("100");
   const values: string[] = [];
   for (let d = 1; d <= 12; d++) {
-    await touch(cdp, "touchMove", p.x, p.y + d);   // down = lower on a .vSlider
+    await touch(cdp, "touchMove", p.x - d, p.y);   // left = lower
     values.push(await s.inputValue());
   }
   const first = values.findIndex(v => v !== "100") + 1;
@@ -109,7 +111,7 @@ test("a cancelled drag sends nothing and shows the status value again", async ({
   const s = feed(page);
   const p = await upperQuarter(s);
   await touch(cdp, "touchStart", p.x, p.y);
-  for (let d = 2; d <= 20; d += 2) await touch(cdp, "touchMove", p.x, p.y + d);
+  for (let d = 2; d <= 20; d += 2) await touch(cdp, "touchMove", p.x - d, p.y);
   await expect(s, "the drag moved the value").not.toHaveValue("100");
   await touch(cdp, "touchCancel");
   await expect(s, "the draft discarded").toHaveValue("100");
@@ -121,14 +123,14 @@ test("a gate loss during the drag ends it for good — a re-opened gate does not
   const s = feed(page);
   const p = await upperQuarter(s);
   await touch(cdp, "touchStart", p.x, p.y);
-  for (let d = 2; d <= 20; d += 2) await touch(cdp, "touchMove", p.x, p.y + d);
+  for (let d = 2; d <= 20; d += 2) await touch(cdp, "touchMove", p.x - d, p.y);
   await expect(s).not.toHaveValue("100");
   await ctl({ op: "status_delta", data: { feed_override_enabled: false } });
   await expect(s).toBeDisabled();
   await expect(s, "the draft discarded").toHaveValue("100");
   await ctl({ op: "status_delta", data: { feed_override_enabled: true } });
   await expect(s).toBeEnabled();
-  for (let d = 22; d <= 40; d += 2) await touch(cdp, "touchMove", p.x, p.y + d);
+  for (let d = 22; d <= 40; d += 2) await touch(cdp, "touchMove", p.x - d, p.y);
   await touch(cdp, "touchEnd");
   await expect(s).toHaveValue("100");
   expect(await sentBeforeReset(page)).toEqual([]);
@@ -157,17 +159,18 @@ test("a mouse keeps the native slider: a press sets the value at the pointer, th
 // steps on the grid from there: ±1 px and a move across the bar keep it, one
 // step down from 90 shows 75 and back shows 90 again (nothing sent), from 10
 // a step outward changes nothing and the first inward step shows 25.
-const rapid = (page: Page) => overrides(page).getByRole("slider", { name: "Rapid override", exact: true });
-const rapidRow = (page: Page) => overrides(page).locator(".ovrCol")
-  .filter({ has: page.getByRole("slider", { name: "Rapid override", exact: true }) }).locator(".val-slot");
-const resetRapid = (page: Page) => overrides(page).getByRole("button", { name: "Reset rapid override to 100 %", exact: true });
+const rapid = (page: Page) => speeds(page).getByRole("slider", { name: "Rapid override", exact: true });
+const rapidRow = (page: Page) => rowOf(page, "Rapid override").locator(".rateValue");
+const resetRapid = (page: Page) => speeds(page).getByRole("button", { name: "Reset rapid override to 100 %", exact: true });
 
 /** One grid step of the rapid bar in CSS px: the bar's travel (its length
  *  less the thumb, as MachineSlider measures it) over its three steps. */
 async function rapidStepPx(page: Page): Promise<number> {
   return rapid(page).evaluate(el => {
-    const thumb = parseFloat(getComputedStyle(el).getPropertyValue("--range-thumb")) || 0;
-    return (el.getBoundingClientRect().height - thumb) / 3;
+    const cs = getComputedStyle(el);
+    const thumb = parseFloat(cs.getPropertyValue("--range-thumb")) || 0;
+    const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    return (el.getBoundingClientRect().width - pad - thumb) / 3;
   });
 }
 
@@ -188,11 +191,11 @@ test("off grid from 90 %: ±1 px and across keep 90, one step down shows 75, bac
   const p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   await touch(cdp, "touchStart", p.x, p.y);
   await expect(rapidRow(page), "the press keeps the value").toHaveText("90 %");
-  for (const [dx, dy, what] of [[0, 1, "1 px down"], [0, -1, "1 px up"], [6, 0, "across"], [0, 0, "back"]] as const) {
+  for (const [dx, dy, what] of [[-1, 0, "1 px down"], [1, 0, "1 px up"], [0, 6, "across"], [0, 0, "back"]] as const) {
     await touch(cdp, "touchMove", p.x + dx, p.y + dy);
     await expect(rapidRow(page), what).toHaveText("90 %");
   }
-  await touch(cdp, "touchMove", p.x, p.y + stepPx * 1.25);
+  await touch(cdp, "touchMove", p.x - stepPx * 1.25, p.y);
   await expect(rapidRow(page), "one step down").toHaveText("75 %");
   await expect(rapid(page)).toHaveAttribute("aria-valuetext", "75 %");
   await touch(cdp, "touchMove", p.x, p.y);
@@ -211,12 +214,12 @@ test("off grid from 10 %: a step outward changes nothing, the first step inward 
   const b = (await rapid(page).boundingBox())!;
   const p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   await touch(cdp, "touchStart", p.x, p.y);
-  await touch(cdp, "touchMove", p.x, p.y + stepPx * 1.25);
+  await touch(cdp, "touchMove", p.x - stepPx * 1.25, p.y);
   await expect(rapidRow(page), "outward: below the bar's minimum").toHaveText("10 %");
   await touch(cdp, "touchMove", p.x, p.y);
   await expect(rapidRow(page)).toHaveText("10 %");
   expect(await sent(), "nothing while the finger moves").toEqual([]);
-  await touch(cdp, "touchMove", p.x, p.y - stepPx * 1.25);
+  await touch(cdp, "touchMove", p.x + stepPx * 1.25, p.y);
   await expect(rapidRow(page), "the first step inward").toHaveText("25 %");
   await touch(cdp, "touchEnd");
   await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_rapid_override", scale: 0.25 })]);
@@ -230,7 +233,7 @@ test("off grid from 10 %: ±1 px and a move across keep 10 and send nothing", as
   const b = (await rapid(page).boundingBox())!;
   const p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   await touch(cdp, "touchStart", p.x, p.y);
-  for (const [dx, dy, what] of [[0, 1, "1 px down"], [0, -1, "1 px up"], [6, 0, "across"], [0, 0, "back"]] as const) {
+  for (const [dx, dy, what] of [[-1, 0, "1 px down"], [1, 0, "1 px up"], [0, 6, "across"], [0, 0, "back"]] as const) {
     await touch(cdp, "touchMove", p.x + dx, p.y + dy);
     await expect(rapidRow(page), what).toHaveText("10 %");
   }
@@ -245,7 +248,7 @@ for (const state of ["estop", "disarmed"] as const) {
     const s = feed(page);
     const p = await upperQuarter(s);
     await touch(cdp, "touchStart", p.x, p.y);
-    for (let d = 2; d <= 20; d += 2) await touch(cdp, "touchMove", p.x, p.y + d);
+    for (let d = 2; d <= 20; d += 2) await touch(cdp, "touchMove", p.x - d, p.y);
     await expect(s).not.toHaveValue("100");
     await setLayoutState(page, XYZ, state);
     await expect(s).toBeDisabled();
@@ -253,7 +256,7 @@ for (const state of ["estop", "disarmed"] as const) {
     await setLayoutState(page, XYZ, "homed");
     await ctl({ op: "status_delta", data: { feed_override: 1, feed_override_enabled: true } });
     await expect(s).toBeEnabled();
-    for (let d = 22; d <= 40; d += 2) await touch(cdp, "touchMove", p.x, p.y + d);
+    for (let d = 22; d <= 40; d += 2) await touch(cdp, "touchMove", p.x - d, p.y);
     await touch(cdp, "touchEnd");
     await expect(s).toHaveValue("100");
     expect(await sentBeforeReset(page)).toEqual([]);
@@ -279,20 +282,83 @@ test("portrait: the bar lies horizontal — a drag to the right raises the value
 
 test("jog speed: a drag follows in steps, the readout shows the draft, the release keeps it — no machine command", async ({ page }) => {
   const cdp = await open(page);
-  const s = page.locator('[data-strip="jog"]').getByRole("slider", { name: "Jog speed", exact: true });
+  const s = speeds(page).getByRole("slider", { name: "Jog speed", exact: true });
   await s.scrollIntoViewIfNeeded();
   await expect(s).toBeEnabled();
-  const readout = page.locator('[data-strip="jog"] .jogSpeedVal .val-slot').first();
-  const before = (await readout.textContent())!.trim();
+  const readout = rowOf(page, "Jog speed").locator(".rateValue");
+  const num = async () => Number((await readout.textContent())!.trim().split(" ")[0]);
+  const before = await num();
   const b = (await s.boundingBox())!;
   const p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   await touch(cdp, "touchStart", p.x, p.y);
-  await expect(readout, "no jump to the finger").toHaveText(before);
-  for (let d = 1; d <= 10; d++) await touch(cdp, "touchMove", p.x, p.y - d);   // up = faster
-  const during = (await readout.textContent())!.trim();
-  expect(Number(during), `the readout follows the draft: ${before} → ${during}`).toBeGreaterThan(Number(before));
+  expect(await num(), "no jump to the finger").toBe(before);
+  for (let d = 1; d <= 10; d++) await touch(cdp, "touchMove", p.x + d, p.y);   // right = faster
+  const during = await num();
+  expect(during, `the readout follows the draft: ${before} → ${during}`).toBeGreaterThan(before);
   await expect(s).toHaveAttribute("aria-valuetext", new RegExp(`^${during} `));
   await touch(cdp, "touchEnd");
-  await expect(readout, "the release keeps the value").toHaveText(during);
+  expect(await num(), "the release keeps the value").toBe(during);
+  expect(await sent(), "a preselection sends nothing").toEqual([]);
+});
+
+// − / + (S2): ONE step per press from the SHOWN value — a value handed over
+// stays shown (muted) until its echo, so three presses inside one status
+// interval are three steps; a held key repeats nothing; a step never moves
+// a value the wrong way from outside the bar's range.
+const lowerFeed = (page: Page) => speeds(page).getByRole("button", { name: "Lower feed override", exact: true });
+const raiseFeed = (page: Page) => speeds(page).getByRole("button", { name: "Raise feed override", exact: true });
+
+test("+ three times inside one status interval sends three steps; the value reads muted until its echo", async ({ page }) => {
+  await open(page);
+  const plus = raiseFeed(page);
+  await plus.click();
+  await plus.click();
+  await plus.click();
+  await expect.poll(sent).toEqual([1.05, 1.1, 1.15].map(scale => expect.objectContaining({ cmd: "set_feed_override", scale })));
+  await expect(feedRowText(page)).toHaveText("115 %");
+  await expect(feedRowText(page), "handed over, not yet echoed").toHaveClass(/text-muted/);
+  await ctl({ op: "status_delta", data: { feed_override: 1.05 } });
+  await expect(feedRowText(page), "an older echo changes nothing").toHaveText("115 %");
+  await ctl({ op: "status_delta", data: { feed_override: 1.15 } });
+  await expect(feedRowText(page)).not.toHaveClass(/text-muted/);
+  await expect(feedRowText(page), "away from 100 % it warns").toHaveClass(/warn/);
+});
+
+test("a value never echoed shows the status again after the hold", async ({ page }) => {
+  await open(page);
+  await lowerFeed(page).click();
+  await expect(feedRowText(page)).toHaveText("95 %");
+  await expect(feedRowText(page), "the status again after 1 s").toHaveText("100 %", { timeout: 3000 });
+});
+
+test("a held Enter on + is one step: a key repeat is no new press", async ({ page }) => {
+  await open(page);
+  const plus = raiseFeed(page);
+  await plus.focus();
+  await page.keyboard.down("Enter");
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");   // auto-repeat: keydown with repeat
+  await page.keyboard.up("Enter");
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1.05 })]);
+  expect(await sentBeforeReset(page)).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1.05 })]);
+});
+
+test("from 10 % rapid (under the bar) − changes nothing and + goes to 25 %", async ({ page }) => {
+  await open(page);
+  await ctl({ op: "status_delta", data: { rapid_override: 0.1 } });
+  await expect(rapidRow(page)).toHaveText("10 %");
+  await speeds(page).getByRole("button", { name: "Lower rapid override", exact: true }).click();
+  await speeds(page).getByRole("button", { name: "Raise rapid override", exact: true }).click();
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_rapid_override", scale: 0.25 })]);
+});
+
+test("jog speed + is one step of 5 % of its maximum and sends nothing", async ({ page }) => {
+  await open(page);
+  const readout = rowOf(page, "Jog speed").locator(".rateValue");
+  const before = Number((await readout.textContent())!.trim().split(" ")[0]);
+  const max = Number(await speeds(page).getByRole("slider", { name: "Jog speed", exact: true }).getAttribute("max")) * 60;
+  await speeds(page).getByRole("button", { name: "Raise jog speed", exact: true }).click();
+  const step = max * 0.05;
+  const expected = Math.round(Math.min(max, (Math.floor(before / step + 1e-6) + 1) * step));
+  await expect(readout).toHaveText(new RegExp(`^${expected} `));
   expect(await sent(), "a preselection sends nothing").toEqual([]);
 });

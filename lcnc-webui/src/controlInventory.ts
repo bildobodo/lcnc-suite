@@ -122,6 +122,15 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   // ── CodeEditor.vue ──
   "CodeEditor.vue|div|@pointerup=onPointerUp":
     ["local", "opens the on-screen keyboard on the editor (an input helper, found by the scan since R213 BG-30); the text is the owner's draft, its save is gated"],
+  // ── RateRow.vue ──
+  "RateRow.vue|MachineBtn:jogSpeedReset|@click=emit('reset')":
+    ["local", "returns a jog speed preselection to its default (BG-05): no command; a running jog keeps its start values"],
+  "RateRow.vue|MachineBtn:jogSpeedStep|@click=press(-1) @keydown=noRepeat":
+    ["local", "lowers a jog speed preselection one step (BG-05): no command; a running jog keeps its start values"],
+  "RateRow.vue|MachineBtn:jogSpeedStep|@click=press(1) @keydown=noRepeat":
+    ["local", "raises a jog speed preselection one step (BG-05): no command; a running jog keeps its start values"],
+  "RateRow.vue|MachineSlider:{gate}|@change=onChange @draft=draft = $event @update:modelValue=(v: number | undefined) => { if (v != null) local = v }":
+    ["internal", "each row's slider carries its own catalog gate: a jog speed (jogSpeed) is a free preselection (BG-05); an override (feed / spindle / rapidOverride) is gated `override` and sits in SpeedsStrip's <Gate gate=\"override\">"],
   // ── StartCheckDialog.vue ──
   "StartCheckDialog.vue|MachineBtn:dialogCancel|@click=emit('cancel')":
     ["nav", "closes the start question: the start is not sent (its action is under the run / step Gate)"],
@@ -220,17 +229,9 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "HelpIcon.vue|span|@click.prevent.stop=toggle @keydown=onKeydown @pointerdown=onPointerDown":
     ["nav", "opens a help popover"],
   // ── JogStrip.vue ──
-  "JogStrip.vue|MachineBtn:jogSpeedReset|@click=emit('resetAngularJogVel')":
-    ["local", "a preselection for the NEXT jog (BG-05): no command; a running jog keeps its start values"],
-  "JogStrip.vue|MachineBtn:jogSpeedReset|@click=emit('resetJogVel')":
-    ["local", "a preselection for the NEXT jog (BG-05): no command; a running jog keeps its start values"],
   "JogStrip.vue|MachineBtn:{btn.axis < 0 ? 'jogStop' : 'jog'}|@click=onPadClick(btn) @contextmenu.prevent= @keydown=onJogKey(btn, $event) @pointercancel.prevent=stopJog(btn, $event) @pointerdown.prevent=startJog(btn, $event) @pointerleave.prevent=stopJog(btn, $event) @pointermove=slideOffCheck @pointerup.prevent=stopJog(btn, $event)":
     ["stop", "the jog pad: the centre Stop is a stop (jogStop, no arm) by pointer and by Enter / Space (R213 BG-29); every direction is `jog` (armed + homed), no keyboard jog"],
   "JogStrip.vue|MachineSelect:jogIncrement|@update:modelValue=(v: string | number | undefined) => { if (v != null) emit('update:jogIncrement', Number(v)) }":
-    ["local", "a preselection for the NEXT jog (BG-05): no command; a running jog keeps its start values"],
-  "JogStrip.vue|MachineSlider:jogSpeed|@draft=angularDraft = $event @update:modelValue=(v: number | undefined) => { if (v != null) emit('update:angularJogVel', v) }":
-    ["local", "a preselection for the NEXT jog (BG-05): no command; a running jog keeps its start values"],
-  "JogStrip.vue|MachineSlider:jogSpeed|@draft=jogDraft = $event @update:modelValue=(v: number | undefined) => { if (v != null) emit('update:jogVel', v) }":
     ["local", "a preselection for the NEXT jog (BG-05): no command; a running jog keeps its start values"],
   "JogStrip.vue|div|@focusin=onStepFocusin @focusout=onStepFocusout @keydown=onStepKeydown @pointerdown=holdStep":
     ["local", "the step block's own focus handling (the step itself is a free preselection)"],

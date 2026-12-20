@@ -31,6 +31,7 @@ label, title or message follows this page. The CSS audit
 | G54–G59.3 | **Work offset(s)** ("Work Offsets", "Clear all work offsets") | "fixture offset", "work coordinate offset" |
 | The same, in a compact button | **WCS** ("Go to WCS 0") | — |
 | G0 motion | **Rapid** (viewer colour, overrides) | "Fast Feed" |
+| The strip section with the jog speed and the overrides | **Speeds** (rows **Jog** / **Jog linear** / **Jog rotary**, **Feed**, **Spindle**, **Rapid**; buttons "Raise feed override", "Lower jog speed", "Reset feed override to 100 %") | "Overrides" for the section, "Rates" |
 | The probing feeds | **Fast Feed / Slow Feed / Traverse Feed** (probe and toolsetter alike) | "Probe Fast FRate", "Traverse FR" |
 | Probe travel limits | **Max X/Y Travel / Max Z Travel** | "Max Z Distance" |
 | A move beyond a joint limit | **Limit violation(s)** ("3 limit violations") | "3 limits", "soft-limit violation" |

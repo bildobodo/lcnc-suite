@@ -107,10 +107,14 @@ export const BUTTON_TYPES = {
 
   // Overrides
   overridePreset: { gate: 'override', variant: 'default', size: 'xs' },
-  overrideReset:  { gate: 'override', variant: 'default', size: 'xs' },
+  // A rate row's 100 % and its − / + (speeds plan v5 S2): one step per
+  // press, the row's own control height.
+  overrideReset:  { gate: 'override', variant: 'default', size: 'md' },
+  rateStep:       { gate: 'override', variant: 'default', size: 'md' },
   // A preselection for the NEXT jog (button gates BG-05): free in every
   // state — a running jog keeps the speed it started with.
-  jogSpeedReset:  { gate: 'always',   variant: 'default', size: 'xs' },
+  jogSpeedReset:  { gate: 'always',   variant: 'default', size: 'md' },
+  jogSpeedStep:   { gate: 'always',   variant: 'default', size: 'md' },
 
   // File operations
   // Reload / unload the program (BG-03): programLoad — no E-Stop, power or homing term.

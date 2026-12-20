@@ -26,7 +26,8 @@ import JogStrip from "./JogStrip.vue";
 import StatsDonut from "./StatsDonut.vue";
 import SetupStrip from "./SetupStrip.vue";
 import TextKeypadStrip from "./TextKeypadStrip.vue";
-import OverridesStrip from "./OverridesStrip.vue";
+import SpeedsStrip from "./SpeedsStrip.vue";
+import { useOverrideRate } from "./overrideRate";
 import SpindleStrip from "./SpindleStrip.vue";
 import ToolStrip from "./ToolStrip.vue";
 import HelpIcon from "./HelpIcon.vue";
@@ -1322,21 +1323,21 @@ const confirmRefusal = ref<string | null>(null);
 watch([toolChangeSeq, toolChangeTool], () => { confirmSent.value = null; confirmRefusal.value = null; });
 watch(connected, (c) => { if (!c) confirmSent.value = null; });
 
-const feedSlider = ref(100);
-const spindleSlider = ref(100);
-const rapidSlider = ref(100);
 
-watch(feedOverrideValue, (val) => { if (val != null && Number.isFinite(val)) feedSlider.value = Math.round(val * 100); });
-watch(spindleOverrideValue, (val) => { if (val != null && Number.isFinite(val)) spindleSlider.value = Math.round(val * 100); });
-watch(rapidOverrideValue, (val) => { if (val != null && Number.isFinite(val)) rapidSlider.value = Math.round(val * 100); });
+// The overrides (speeds plan v5 S2): a row shows `pending ?? status` — a
+// value handed over stays shown until its echo or 1 s (overrideRate.ts);
+// each `commit` is the ONE writer of its command.
+const { shown: feedShown, pending: feedPending, commit: commitFeed } =
+  useOverrideRate(feedOverrideValue, connected, scale => send({ cmd: "set_feed_override", scale }));
+const { shown: spindleShown, pending: spindlePending, commit: commitSpindle } =
+  useOverrideRate(spindleOverrideValue, connected, scale => send({ cmd: "set_spindle_override", scale }));
+const { shown: rapidShown, pending: rapidPending, commit: commitRapid } =
+  useOverrideRate(rapidOverrideValue, connected, scale => send({ cmd: "set_rapid_override", scale }));
 
-function onFeedChange() { setFeedOverride(feedSlider.value / 100); }
-function onSpindleSliderChange() { setSpindleOverride(spindleSlider.value / 100); }
-function onRapidChange() { setRapidOverride(rapidSlider.value / 100); }
-function setOverridePreset(type: "feed" | "spindle" | "rapid", percent: number) {
-  if (type === "feed") { feedSlider.value = percent; onFeedChange(); }
-  else if (type === "spindle") { spindleSlider.value = percent; onSpindleSliderChange(); }
-  else { rapidSlider.value = percent; onRapidChange(); }
+function setOverride(which: "feed" | "spindle" | "rapid", percent: number) {
+  if (which === "feed") commitFeed(percent);
+  else if (which === "spindle") commitSpindle(percent);
+  else commitRapid(percent);
 }
 
 // Machine native unit (from INI [TRAJ]LINEAR_UNITS — static, not affected by G20/G21)
@@ -2094,18 +2095,6 @@ function cyclePause() {
 
 function cycleResume() {
   fire({ cmd: "cycle_resume" }, 'resume');
-}
-
-function setFeedOverride(scale: number) {
-  send({ cmd: "set_feed_override", scale });
-}
-
-function setSpindleOverride(scale: number) {
-  send({ cmd: "set_spindle_override", scale });
-}
-
-function setRapidOverride(scale: number) {
-  send({ cmd: "set_rapid_override", scale });
 }
 
 function spindleForward(speed: number) {
@@ -3108,15 +3097,9 @@ watch(viewerGcode, (newGcode) => {
         data-strip="jog"
         :axes="axes"
         :jogVel="jogVel"
-        :defaultJogVel="defaultJogVel"
-        :defaultAngularJogVel="defaultAngularJogVel"
         :angularJogVel="angularJogVel"
         :linearUnit="linearUnit"
-        :maxJogVel="maxJogVel"
-        :maxAngularJogVel="maxAngularJogVel"
-        :minAngularJogVel="minAngularJogVel"
         :jogIncrement="jogIncrement"
-        :minJogVel="minJogVel"
         :iniIncrements="iniIncrements"
         :kinsType="liveKinsType"
         :kinsMode="kinsMode"
@@ -3131,11 +3114,7 @@ watch(viewerGcode, (newGcode) => {
         :homed="isHomed"
         :limitState="limitState"
         :moveOff="moveOff"
-        @update:jogVel="setJogVel"
-        @update:angularJogVel="setAngularJogVel"
         @update:jogIncrement="jogIncrement = $event"
-        @resetJogVel="setJogVel(defaultJogVel)"
-        @resetAngularJogVel="setAngularJogVel(defaultAngularJogVel)"
         :modeAct="setTaskMode"
       />
 
@@ -3183,25 +3162,34 @@ watch(viewerGcode, (newGcode) => {
       <TextKeypadStrip v-if="heldHelper === 'text' && shownHelper === 'text'" :axes="axes" />
       <div v-else-if="heldHelper === 'text' && helperPlace?.at === 'text'" class="stripHelperPlace" aria-hidden="true" :style="helperPlace.style"></div>
 
-      <OverridesStrip
-        v-show="stripVis('overrides')"
-        data-strip="overrides"
-        :feedSlider="feedSlider"
-        :spindleSlider="spindleSlider"
-        :rapidSlider="rapidSlider"
+      <SpeedsStrip
+        v-show="stripVis('speeds')"
+        data-strip="speeds"
+        :axes="axes"
+        :jogVel="jogVel"
+        :angularJogVel="angularJogVel"
+        :defaultJogVel="defaultJogVel"
+        :defaultAngularJogVel="defaultAngularJogVel"
+        :linearUnit="linearUnit"
+        :minJogVel="minJogVel"
+        :maxJogVel="maxJogVel"
+        :minAngularJogVel="minAngularJogVel"
+        :maxAngularJogVel="maxAngularJogVel"
+        :feed="feedShown"
+        :spindle="spindleShown"
+        :rapid="rapidShown"
+        :feedPending="feedPending"
+        :spindlePending="spindlePending"
+        :rapidPending="rapidPending"
         :feedOvrEnabled="feedOvrEnabled"
         :spindleOvrEnabled="spindleOvrEnabled"
         :rapidOvrAvailable="rapidOvrAvailable"
         :maxFeedOverride="maxFeedOverride"
         :minSpindleOverride="minSpindleOverride"
         :maxSpindleOverride="maxSpindleOverride"
-        @update:feedSlider="feedSlider = $event"
-        @update:spindleSlider="spindleSlider = $event"
-        @update:rapidSlider="rapidSlider = $event"
-        @feedChange="onFeedChange"
-        @spindleSliderChange="onSpindleSliderChange"
-        @rapidChange="onRapidChange"
-        @overridePreset="setOverridePreset"
+        @update:jogVel="setJogVel"
+        @update:angularJogVel="setAngularJogVel"
+        @override="setOverride"
       />
 
       <SpindleStrip

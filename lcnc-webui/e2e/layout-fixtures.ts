@@ -29,7 +29,7 @@ export const VIEWPORTS = [
 export type LayoutViewport = { readonly name: string; readonly width: number; readonly height: number; readonly touch: boolean };
 export const PANELS = {
   safety: '.safetyStrip', jog: '[data-strip="jog"]', setup: '[data-strip="setup"]',
-  overrides: '[data-strip="overrides"]', spindle: '[data-strip="spindle"]', tool: '[data-strip="tool"]',
+  speeds: '[data-strip="speeds"]', spindle: '[data-strip="spindle"]', tool: '[data-strip="tool"]',
 };
 export type LayoutState = 'homed' | 'unhomed' | 'off' | 'estop' | 'disarmed' | 'running' | 'paused' | 'tcp' | 'plane' | 'plane-stale';
 

@@ -51,12 +51,12 @@ test("each override slider sends its own factor; its 100 % button sends 1.0", as
   ];
   for (const c of cases) {
     await ctl({ op: "clearCmds" });
-    const slider = strip(page, "overrides").getByRole("slider", { name: `${c.name} override`, exact: true });
+    const slider = strip(page, "speeds").getByRole("slider", { name: `${c.name} override`, exact: true });
     await expect(slider, c.name).toBeEnabled();
     await slider.fill(c.to);
     await expect.poll(sent, c.name).toEqual([expect.objectContaining({ cmd: c.cmd, scale: c.scale })]);
     await ctl({ op: "clearCmds" });
-    await strip(page, "overrides").getByRole("button", { name: `Reset ${c.name.toLowerCase()} override to 100 %`, exact: true }).click();
+    await strip(page, "speeds").getByRole("button", { name: `Reset ${c.name.toLowerCase()} override to 100 %`, exact: true }).click();
     await expect.poll(sent, `${c.name}: 100 %`).toEqual([expect.objectContaining({ cmd: c.cmd, scale: 1 })]);
   }
 });

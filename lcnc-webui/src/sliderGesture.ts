@@ -75,3 +75,21 @@ export function absoluteValue(fraction: number, min: number, max: number, step: 
   const n = Math.round((raw - min) / step);
   return tidy(Math.max(min, Math.min(max, min + n * step)), step);
 }
+
+/** One press of a rate row's − / + (speeds plan v5 S2): the next multiple of
+ *  `step` (counted from 0) in `dir`, clamped into [min, max]. From a value
+ *  outside the range a step OUTWARD is a no-op and a step inward lands on the
+ *  range's end — clamping into the range never moves a value the wrong way
+ *  (an external 10 % rapid under the 25 % minimum: − stays 10, + gives 25).
+ *  Returns `v` itself for a no-op. */
+export function rateStepFrom(v: number, dir: 1 | -1, min: number, max: number, step: number): number {
+  const eps = step * 1e-6;
+  if (dir > 0) {
+    if (v >= max - eps) return v;
+    const next = (Math.floor((v + eps) / step) + 1) * step;
+    return tidy(Math.min(max, Math.max(min, next)), step);
+  }
+  if (v <= min + eps) return v;
+  const next = (Math.ceil((v - eps) / step) - 1) * step;
+  return tidy(Math.max(min, Math.min(max, next)), step);
+}

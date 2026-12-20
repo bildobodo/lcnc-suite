@@ -99,28 +99,45 @@ for (const profile of PROFILES) {
   }
 }
 
-// The jog speed readouts sit centred over their sliders (operator, D1 live
-// look: the right-aligned number and the unit line sat off the slider's
-// axis). Landscape, where the sliders stand upright under their readouts.
-for (const viewport of VIEWPORTS.filter(v => v.width > v.height)) {
-  test(`${viewport.name}: the jog speed value and unit are centred over their slider`, async ({ page }) => {
-    const profile = PROFILES.find(p => (p.axes as readonly string[]).includes('A'))!;
-    await openLayout(page, profile, viewport);
-    await setLayoutState(page, profile, 'homed');
-    const cols = page.locator('[data-strip="jog"] .speedCol');
-    await expect(cols).toHaveCount(2);
-    for (let i = 0; i < 2; i++) {
-      const off = await cols.nth(i).evaluate(col => {
-        const mid = (el: Element | Range) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
-        const textMid = (el: Element) => { const r = document.createRange(); r.selectNodeContents(el); return mid(r); };
-        const slider = mid(col.querySelector('input[type="range"]')!);
-        const [value, unit] = [...col.querySelectorAll('.jogSpeedVal > span')];
-        return { value: textMid(value!) - slider, unit: textMid(unit!) - slider };
+// The Speeds rate rows (speeds plan v5 S2, operator variant C 2026-12-19):
+// every row's bar starts and ends at the same x (the rows share their
+// column template whatever the reset reads), the travel is at least 200 px
+// in landscape at the section's minimum, four rows or five (measured 2026-12-20:
+// the portrait column leaves about 80 px beside − / + and the reset), and every row
+// lies whole inside the section: four rows and five (a rotary jog speed,
+// the one-line form in landscape).
+for (const viewport of VIEWPORTS) {
+  for (const rotary of [false, true]) {
+    test(`${viewport.name}: the Speeds rows share one bar column${rotary ? ' (five rows)' : ''}`, async ({ page }) => {
+      const profile = PROFILES.find(p => (p.axes as readonly string[]).includes('A') === rotary)!;
+      await openLayout(page, profile, viewport);
+      await setLayoutState(page, profile, 'homed');
+      const section = page.locator('[data-strip="speeds"]');
+      await section.scrollIntoViewIfNeeded();
+      const m = await section.evaluate(sec => {
+        const box = sec.getBoundingClientRect();
+        const rows = [...sec.querySelectorAll('.rateRow')].map(row => {
+          const bar = row.querySelector('input[type="range"]')!.getBoundingClientRect();
+          const r = row.getBoundingClientRect();
+          return { left: bar.left, right: bar.right, top: r.top, bottom: r.bottom, rl: r.left, rr: r.right };
+        });
+        return { box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom }, rows };
       });
-      expect(Math.abs(off.value), `column ${i} value off by ${off.value.toFixed(1)}px`).toBeLessThanOrEqual(1);
-      expect(Math.abs(off.unit), `column ${i} unit off by ${off.unit.toFixed(1)}px`).toBeLessThanOrEqual(1);
-    }
-  });
+      expect(m.rows).toHaveLength(rotary ? 5 : 4);
+      const thumb = 16;
+      for (const [i, r] of m.rows.entries()) {
+        expect(Math.abs(r.left - m.rows[0]!.left), `row ${i} bar start`).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(r.right - m.rows[0]!.right), `row ${i} bar end`).toBeLessThanOrEqual(0.5);
+        expect(r.top, `row ${i} top inside`).toBeGreaterThanOrEqual(m.box.top - 0.5);
+        expect(r.bottom, `row ${i} bottom inside`).toBeLessThanOrEqual(m.box.bottom + 0.5);
+        expect(r.rl, `row ${i} left inside`).toBeGreaterThanOrEqual(m.box.left - 0.5);
+        expect(r.rr, `row ${i} right inside`).toBeLessThanOrEqual(m.box.right + 0.5);
+      }
+      const travel = m.rows[0]!.right - m.rows[0]!.left - thumb;
+      const landscape = viewport.width > viewport.height;
+      expect(travel, `travel ${travel.toFixed(1)} px`).toBeGreaterThanOrEqual(landscape ? 200 : 75);
+    });
+  }
 }
 
 // The parameters under a probe grid stay where they are when the sub-tab

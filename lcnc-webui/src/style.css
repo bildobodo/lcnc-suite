@@ -357,6 +357,16 @@
      (operator 2026-12-05: "soll limitiert werden, damit es vernünftig
      ausschaut"). At 1920 px with three linear axes Tool stays below it. */
   --strip-tool-max-w: 360px;
+  /* The Speeds section in landscape (speeds plan v5 S2, operator variant C
+     2026-12-19): at least this wide — 200 px of slider travel beside − / +
+     and the reset (measured: 360 px gave 175 px in touch) — and takes the
+     rest of the row only up to the max (about 400 px of travel): past it the
+     strip ends before the row does. Five rows add their name column. */
+  --strip-speeds-w: 388px;
+  --strip-speeds-max-w: 588px;
+  /* A rate row's reset column: "10000" or "100 %" in a md button — one
+     width for every row, so every bar ends at the same x. */
+  --rate-reset-w: 64px;
   /* Action-rail minimum width — the wider grid track holding word-labeled
      keys (Send, Clear, Cancel, OK) beside the square character keys. */
   --key-action-w: 70px;
@@ -2140,6 +2150,50 @@ label:has(input:disabled, select:disabled) {
   /* In portrait each section is auto-height (strip scrolls vertically) */
   .stripSection { height: auto; }
   /* The sticky SafetyStrip's portrait rules follow its base rules below. */
+}
+
+/* ─── Rate rows (RateRow.vue in the Speeds section) ─────────────────────────
+   Speeds plan v5 S2, operator variant C (2026-12-19): row 1 the name and the
+   value, row 2 − | slider | + | reset — the same rows in both orientations.
+   Every row has the SAME column template — the ± buttons are one size and
+   the reset column one width (--rate-reset-w) — so every bar starts and ends
+   at the same x whatever its reset reads ("100 %", "3000"). Not a subgrid:
+   the override rows sit in a Gate's fieldset, and a fieldset's anonymous
+   content box takes no subgrid (the rows stacked, layout gate 2026-12-20). */
+.rateRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto var(--rate-reset-w);
+  column-gap: var(--gap-tight);
+  row-gap: var(--gap-tight);
+  align-items: center;
+}
+.rateLabel { grid-column: 1 / 3; }
+.rateValue { grid-column: 3 / 5; justify-self: end; white-space: nowrap; }
+.rateReset { width: 100%; }
+/* The bar's hit box is the row's control height: the finger lands on the
+   bar anywhere in the row's band, not only on its 6 px track. No UA margin
+   (2 px above and below): four touch rows fit the section's 264 px only
+   without it (262.5 px; with it 278.5 — the layout gate, 2026-12-20). */
+.rateRow input[type="range"].rateSlider {
+  width: 100%;
+  margin: 0;
+  height: var(--control-h);
+  padding: calc((var(--control-h) - 6px) / 2) 0;
+  background-clip: content-box;
+}
+/* Five rows (a rotary jog speed) do not fit the landscape section's height
+   two lines each: there each row is ONE control row with the name over the
+   value BESIDE the bar (two text lines fit the control's height). The name
+   column holds the widest value a jog speed reaches ("10000 mm/min") so a
+   ticking value never moves the bar. */
+@media (orientation: landscape) {
+  .rateRows.compact .rateRow {
+    grid-template-columns: 12ch auto minmax(0, 1fr) auto var(--rate-reset-w);
+    row-gap: 0;
+  }
+  .rateRows.compact .rateLabel { grid-column: 1; grid-row: 1; }
+  .rateRows.compact .rateValue { grid-column: 1; grid-row: 2; justify-self: start; }
+  .rateRows.compact .rateRow > :not(.rateLabel):not(.rateValue) { grid-row: 1 / 3; }
 }
 
 /* ─── Portrait strip layout utilities ─────────────────────────────────────

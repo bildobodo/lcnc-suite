@@ -60,7 +60,7 @@ const NO_GATE_NEEDED = new Set([
  * (MachineBtn/MachineInput self-gate, or the inner `<Gate>` around it — the
  * outer armed fieldset is gone since button gates package C), with the real
  * policy enforced by the backend (command_policy.COMMAND_GATES): the
- * overrides under `override` (OverridesStrip's Gate), `simulate_probe_trip`
+ * overrides under `override` (SpeedsStrip's Gate), `simulate_probe_trip`
  * under `simTrip` (armed), `shutdown` under `shutdown` (armed; the gateway
  * requires arm too since package C).
  *

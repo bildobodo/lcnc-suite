@@ -48,7 +48,7 @@ const PLAIN_BUTTON = 'button[title="Settings"]';
 // long press lands here, where the hold's own handler is not (the
 // operator's "the action runs AND the menu pops up").
 const DIMMED_WRAPPER = ".sidePane .btnTip:visible";
-const SLIDER = '[data-strip="overrides"] input[type="range"]';
+const SLIDER = '[data-strip="speeds"] input[type="range"]';
 const CUBE = ".viewerPane canvas";
 const LABEL = '[data-strip="jog"] .label-muted';
 const TEXT_FIELD = ".sidePane input.mdiInput";

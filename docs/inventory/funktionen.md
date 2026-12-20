@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1243 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1242 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -108,7 +108,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
 | **Referenzieren und Referenz aufheben** `F-HOME` | Banner, Leiste › Setup | 12 | 5 | 5 | 0 |
-| **Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren** `F-JOG` | Leiste › Jog | 44 | 10 | 10 | 0 |
+| **Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren** `F-JOG` | Leiste › Jog, Leiste › Speeds | 43 | 11 | 11 | 0 |
 | **Anfahren: G30, Maschinennull, Werkstücknull** `F-GOTO` | Leiste › Setup | 8 | 5 | 5 | 0 |
 
 ### Referenzieren und Referenz aufheben
@@ -146,6 +146,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_jog_lease_gateway.py` — test_a_reversal_under_a_live_lease; gateway: `test_jog_lease_gateway.py` — test_a_change_stops_only_what_its_lease_owns; unit: `useGamepad.test.ts` — A expired and still deflected, B valid: B's release ends B at once; A starts again only after its own rest; browser: `jog-lease.spec.ts` — an expiry ends that jog: the reason at the button, no restart while held, a new press is a new lease
 - **S8 (Wirkung):** Steht eine Achse jenseits ihres Softlimits (Joint- oder Achsfenster, referenziert, nachgewiesene Identitäts-Zuordnung), öffnet nur ihre Richtung weg vom Limit: EIN begrenzter Joint-Schritt bis knapp ins gemeinsame Fenster beider Limits, an die Geste gebunden; jede andere Leistentaste, Tastaturtaste und Stick-Auslenkung ist mit Grund gesperrt, bis die Bewegung nachgewiesen beendet und die Geste losgelassen ist. Nachgewiesen nur über das exakte DONE des eigenen Stopps plus HAL-Werte hinter der Servo-Uhr (webui-servo-clock); ohne Uhr bleibt das Wegfahren mit Grund geschlossen. — gilt für: Machine
   - Beleg: gateway: `test_sl_gateway.py` — test_one_bounded_joint_step_into_the_common_interval; gateway: `test_sl_gateway.py` — test_follow_ups_of_the_gesture_add_no_travel; gateway: `test_sl_gateway.py` — test_a_fresh_echo_with_frozen_motion_never_releases; gateway: `test_sl_gateway.py` — test_without_the_servo_clock_the_move_off_is_closed; unit: `jointJog.test.ts` — opens only the flagged axis's away direction; browser: `soft-limit.spec.ts` — an axis past its soft limit: only its away direction is open, every other start says why; the banner names it
+- **S9 (Daten):** Plus und Minus der Jog-Geschwindigkeit (Speeds) ändern die Vorwahl um je 5 % ihres Maximums und senden nichts an die Maschine. — gilt für: alle
+  - Beleg: browser: `slider-touch.spec.ts` — jog speed + is one step of 5 % of its maximum and sends nothing
 
 ### Anfahren: G30, Maschinennull, Werkstücknull
 
@@ -164,14 +166,18 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Overrides: Vorschub, Eilgang, Spindel** `F-OVERRIDE` | Leiste › Overrides | 19 | 4 | 4 | 0 |
+| **Overrides (Speeds): Vorschub, Eilgang, Spindel** `F-OVERRIDE` | Leiste › Speeds | 17 | 6 | 6 | 0 |
 | **Spindel von Hand: Rechts, Links, Stopp, Drehzahl** `F-SPINDLE` | Einstellungen, Leiste › Spindel | 25 | 4 | 4 | 0 |
 | **Kühlmittel: Flood und Mist** `F-COOLANT` | Leiste › Spindel | 8 | 2 | 2 | 0 |
 
-### Overrides: Vorschub, Eilgang, Spindel
+### Overrides (Speeds): Vorschub, Eilgang, Spindel
 
 - **S1 (Daten):** Ein Schieber sendet seinen Faktor für genau seinen Override (50 % → 0,5); sein 100-%-Knopf sendet 1,0. — gilt für: alle
   - Beleg: browser: `strip-actions.spec.ts` — each override slider sends its own factor; its 100 % button sends 1.0
+- **S1b (Daten):** Plus und Minus ändern einen Override um genau einen Schritt pro Druck, vom angezeigten Wert aus: drei Drücke vor dem Echo sind drei Schritte; der übergebene Wert steht gedämpft, bis der Status ihn meldet (ein älteres Echo dazwischen ändert nichts, ohne Echo nach 1 s wieder der Status); ein gehaltenes Enter wiederholt nichts. — gilt für: alle
+  - Beleg: browser: `slider-touch.spec.ts` — + three times inside one status interval sends three steps; the value reads muted until its echo; browser: `slider-touch.spec.ts` — a value never echoed shows the status again after the hold; browser: `slider-touch.spec.ts` — a held Enter on + is one step: a key repeat is no new press; unit: `overrideRate.test.ts` — an old echo before the new one changes nothing; the equal echo ends it
+- **S1c (Daten):** Ein Schritt bewegt einen Wert außerhalb des Schieberbereichs nie in die falsche Richtung: Eilgang 10 % — Minus ändert nichts, Plus gibt 25 %. — gilt für: alle
+  - Beleg: browser: `slider-touch.spec.ts` — from 10 % rapid (under the bar) − changes nothing and + goes to 25 %; unit: `sliderGesture.test.ts` — never moves a value the wrong way (the sign rule over a sweep)
 - **S2 (Wirkung):** Auf echtem LinuxCNC ändert der Feed-Override die Bahngeschwindigkeit (G1 F6000: Plateau 100 mm/s, mit 0,5 dann 50 mm/s, je ± 5 %). — gilt für: 3axis_xyz
   - Beleg: native: `native_run.py` — override-plateau-100; native: `native_run.py` — override-plateau-50; native: `native_run.py` — override-plateau.counter-75
 - **S2b (Wirkung):** Während der Messphase von M600 meldet der Status den Feed-Override gesperrt; nach dem Ende der Routine ist er wieder freigegeben (frisch empfangen, binnen 2 s). — gilt für: 3axis_xyz
@@ -653,7 +659,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 202 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 204 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 22 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -714,9 +720,9 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | G-Code-Referenz | G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik `F-GCODEVIEW` |
 | Kopfzeile | Herunterfahren `F-SHUTDOWN`<br>G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik `F-GCODEVIEW`<br>Einstellungen öffnen, speichern, verwerfen, zurücksetzen `F-SETTINGS`<br>Darstellung: Farbschema, Vollbild, Bildschirm wach halten `F-DISPLAY`<br>Meldungen: Nachrichtenzentrale, Filter, Kopieren, Löschen `F-MESSAGES` |
 | Leiste › Jog | Betriebsart: Manuell, MDI, Automatik `F-MODE`<br>Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren `F-JOG`<br>Kinematik-Modus umschalten: Machine, TCP, Plane `F-KINS` |
-| Leiste › Overrides | Overrides: Vorschub, Eilgang, Spindel `F-OVERRIDE` |
 | Leiste › Setup | Referenzieren und Referenz aufheben `F-HOME`<br>Anfahren: G30, Maschinennull, Werkstücknull `F-GOTO`<br>Antippen (Touch-off) und Nullen je Achse `F-TOUCHOFF`<br>Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen `F-WCS`<br>Geschwenkte Ebene (TWP): erfassen, aufheben, neu ausrichten `F-TWP` |
 | Leiste › Sicherheit | Freigeben (Arm) und Sperren `F-ARM`<br>Not-Halt auslösen und zurücksetzen `F-ESTOP`<br>Maschine ein und aus `F-POWER`<br>G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik `F-GCODEVIEW` |
+| Leiste › Speeds | Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren `F-JOG`<br>Overrides (Speeds): Vorschub, Eilgang, Spindel `F-OVERRIDE` |
 | Leiste › Spindel | Spindel von Hand: Rechts, Links, Stopp, Drehzahl `F-SPINDLE`<br>Kühlmittel: Flood und Mist `F-COOLANT` |
 | Leiste › Werkzeug | Werkzeugtabelle ansehen, suchen, sortieren `F-TOOLTABLE` |
 | Makro-Leiste | Abbrechen (Abort) `F-ABORT`<br>Makro starten (Tab, Leiste, Parameter-Dialog) `F-MACRORUN` |

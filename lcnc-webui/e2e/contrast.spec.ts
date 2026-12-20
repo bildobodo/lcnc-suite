@@ -413,8 +413,8 @@ for (const pass of PASSES) {
 //   computed style reports): found along the slider's axis — horizontal or
 //   vertical — by the thumb's colour, then its centre pixel against the track
 //   beside it and the card across from it.
-// The viewer (scrub bar, simulation off and on), the strip (jog speed, the
-// vertical overrides) and Settings (its sliders and switches), five themes.
+// The viewer (scrub bar, simulation off and on), the strip (the Speeds rate
+// rows) and Settings (its sliders and switches), five themes.
 const LIT_TABLE = "#e1e1e1";
 function nonText(args: { rootSel: string; scene: string[] }): { hits: string[]; checked: number; bars: { choice: number; tab: number } } {
   type RGB = [number, number, number];

@@ -1,0 +1,53 @@
+/** A rate row's value handed to the machine and not yet echoed (speeds plan
+ *  v5 S2, Q-S-2, Codex R719 MT719-04). The row shows `pending ?? status`:
+ *  App's status watch overwrites the local value on every status change, so
+ *  a second ± press right after the first would otherwise step from the OLD
+ *  value the echo still shows.
+ *
+ *  - Only a value actually handed over (`send()` returned a req_id) becomes
+ *    pending; a send that went nowhere leaves the status shown.
+ *  - It ends at the FIRST status equal to it at the SHOWN resolution (whole
+ *    percent) — never "within half a step": half a rapid step is 12.5 points,
+ *    and an old echo of 90 % would confirm a sent 100 % — or `PENDING_HOLD_MS`
+ *    after the LAST value handed over for that row. A differing status before
+ *    then may be the echo of the previous press and is ignored.
+ *  - Each hand-over is a new generation; an older timer never clears a newer
+ *    value. A connection change drops it.
+ *
+ *  Pure: the caller owns the timer and passes the generation back. */
+export const PENDING_HOLD_MS = 1000;
+
+export interface PendingRate {
+  /** The value handed over, in the row's shown unit (whole percent); null: none. */
+  readonly value: number | null;
+  /** Counts hand-overs and drops: a timer carries the one it was set for. */
+  readonly gen: number;
+}
+
+export const NO_PENDING: PendingRate = { value: null, gen: 0 };
+
+/** A value was handed over: it is the row's value until its echo or the hold. */
+export function pendingSent(p: PendingRate, value: number): PendingRate {
+  return { value, gen: p.gen + 1 };
+}
+
+/** A status arrived (whole percent; null: not reported). Only an EQUAL value
+ *  ends the pending one — an older echo in between changes nothing. */
+export function pendingStatus(p: PendingRate, status: number | null): PendingRate {
+  return p.value != null && status != null && status === p.value ? { value: null, gen: p.gen } : p;
+}
+
+/** The hold of generation `gen` ran out: it ends only its own value. */
+export function pendingExpired(p: PendingRate, gen: number): PendingRate {
+  return p.value != null && p.gen === gen ? { value: null, gen: p.gen } : p;
+}
+
+/** The connection changed: nothing handed over before is pending any more. */
+export function pendingDropped(p: PendingRate): PendingRate {
+  return { value: null, gen: p.gen + 1 };
+}
+
+/** What the row shows: the value handed over, else the status. */
+export function shownRate(p: PendingRate, status: number | null): number | null {
+  return p.value ?? status;
+}

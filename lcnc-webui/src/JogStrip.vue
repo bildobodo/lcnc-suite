@@ -11,7 +11,6 @@ import { showBtnHint } from "./btnHint";
 import { useAxes } from "./useAxes";
 import MachineBtn from "./MachineBtn.vue";
 import MachineSelect from "./MachineSelect.vue";
-import MachineSlider from "./MachineSlider.vue";
 import ChoiceGroup from "./ChoiceGroup.vue";
 import type { ChoiceOption } from "./choiceGroup";
 import HelpIcon from "./HelpIcon.vue";
@@ -31,17 +30,11 @@ const props = defineProps<{
   modeAct: (mode: number) => string | null;
   frameAct: (type: number) => string | null;
   axes: string[];
+  /** The jog speeds the pad jogs with (units / s) — set in Speeds. */
   jogVel: number;
   angularJogVel: number;
-  /** The speeds a Reset returns to (units / s) — shown on the button (N90). */
-  defaultJogVel: number;
-  defaultAngularJogVel: number;
   linearUnit: string;
-  maxJogVel: number;
-  maxAngularJogVel: number;
-  minAngularJogVel: number;
   jogIncrement: number;
-  minJogVel: number;
   iniIncrements: number[] | null;
   jogDisabled: boolean;
   taskMode: number;
@@ -77,19 +70,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "update:jogVel", v: number): void;
-  (e: "update:angularJogVel", v: number): void;
   (e: "update:jogIncrement", v: number): void;
-  (e: "resetJogVel"): void;
-  (e: "resetAngularJogVel"): void;
 }>();
-
-// A touch drag's draft (MachineSlider `draft`): what the readout shows while
-// the finger moves — the preselection changes at the release.
-const jogDraft = ref<number | null>(null);
-const angularDraft = ref<number | null>(null);
-const jogShown = computed(() => jogDraft.value ?? props.jogVel);
-const angularShown = computed(() => angularDraft.value ?? props.angularJogVel);
 
 const can = usePermissions();
 // Plane radio title (U-06): the gate's own reason while it is closed —
@@ -145,10 +127,6 @@ const isPortrait = inject<Ref<boolean>>("isPortrait", ref(false));
 // the pad and Z=2 in the Z column, which jogs the wrong joint on any
 // machine whose axes aren't XYZ-first (e.g. lathe ["X","Z"]).
 const { abc: abcAxes, uvw: uvwAxes, find: findAxis } = useAxes(computed(() => props.axes));
-// A reset names the value it returns to (design wave D6, N90).
-const linearResetName = computed(() =>
-  `Reset ${abcAxes.value.length > 0 ? "linear " : ""}jog speed to ${Math.round(props.defaultJogVel * 60)} ${props.linearUnit}/min`);
-const rotaryResetName = computed(() => `Reset rotary jog speed to ${Math.round(props.defaultAngularJogVel * 60)} °/min`);
 const xAxis = computed(() => findAxis("X"));
 const yAxis = computed(() => findAxis("Y"));
 const zAxis = computed(() => findAxis("Z"));
@@ -702,26 +680,6 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
         </div>
       </div>
 
-      <div class="speedGroup row-sections strip-slider-group">
-        <div class="speedCol stack-controls">
-          <span class="label-muted">{{ abcAxes.length > 0 ? 'Linear' : 'Speed' }}</span>
-          <!-- value + unit in ONE cell (a portrait grid row keeps its four
-               cells); the unit follows its source (design wave D0, UI-N02) -->
-          <span class="jogSpeedVal stack-micro"><span class="val-mono val-slot">{{ Math.round(jogShown * 60) }}</span><span class="label-muted">{{ linearUnit }}/min</span></span>
-          <MachineSlider drag="relative" gate="jogSpeed" :aria-label="abcAxes.length > 0 ? 'Linear jog speed' : 'Jog speed'" :aria-valuetext="`${Math.round(jogShown * 60)} ${linearUnit}/min`" @draft="jogDraft = $event" :min="minJogVel" :max="maxJogVel" :step="0.1" :modelValue="jogVel" @update:modelValue="(v: number | undefined) => { if (v != null) emit('update:jogVel', v) }" class="vSlider" />
-          <!-- A reset shows the value it returns to and names it (N90) -->
-          <MachineBtn type="jogSpeedReset" @click="emit('resetJogVel')"
-                      :aria-label="linearResetName" :title="linearResetName">{{ Math.round(defaultJogVel * 60) }}</MachineBtn>
-        </div>
-        <div v-if="abcAxes.length > 0" class="speedCol stack-controls">
-          <span class="label-muted">Rotary</span>
-          <span class="jogSpeedVal stack-micro"><span class="val-mono val-slot">{{ Math.round(angularShown * 60) }}</span><span class="label-muted">°/min</span></span>
-          <MachineSlider drag="relative" gate="jogSpeed" aria-label="Rotary jog speed" :aria-valuetext="`${Math.round(angularShown * 60)} °/min`" @draft="angularDraft = $event" :min="minAngularJogVel" :max="maxAngularJogVel" :step="0.1" :modelValue="angularJogVel" @update:modelValue="(v: number | undefined) => { if (v != null) emit('update:angularJogVel', v) }" class="vSlider" />
-          <MachineBtn type="jogSpeedReset" @click="emit('resetAngularJogVel')"
-                      :aria-label="rotaryResetName" :title="rotaryResetName">{{ Math.round(defaultAngularJogVel * 60) }}</MachineBtn>
-        </div>
-      </div>
-
       <!-- Step, mode and frame: connected rows in ONE column (operator
            point P7, Codex R21–R24). Mode and frame send machine commands —
            radios in a toolbar, manual activation (the arrows move focus,
@@ -887,22 +845,6 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
   .axisCluster > .axisCol:not(.solo) .jogInner { flex-direction: row; }
 }
 
-/* ── Speed + step columns ── */
-.speedCol {
-  align-items: center;
-  justify-content: center;
-}
-/* Jog speed ticks while dragging the slider — a fixed slot ("10000" =
-   5ch) keeps the neighbours still per digit change. Value and unit are
-   CENTRED over the slider (operator, D1 live look: the right-aligned
-   number and the left-aligned unit sat off its axis). */
-.speedCol .val-slot { --slot-w: 5.5ch; text-align: center; }
-.jogSpeedVal { align-items: center; }
-.vSlider {
-  flex: 1;
-  min-height: 0;
-}
-
 /* ── Choice column: the step row's measure takes no space ── */
 .stepSizer {
   position: absolute;
@@ -948,8 +890,5 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
   .zCol.zTall { grid-column: 1; grid-row: 2 / span 2; grid-template-rows: 1fr 1fr; }
   /* No extra axes at all → Z pair spans the full width */
   .zCol.zOnly { grid-column: 1 / -1; }
-
-  /* Speed sliders: dissolve into speedGroup's shared grid */
-  .speedCol { display: contents; }
 }
 </style>

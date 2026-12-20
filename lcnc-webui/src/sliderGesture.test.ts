@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { axisOf, gridFrom, relativeSteps, absoluteValue } from "./sliderGesture";
+import { axisOf, gridFrom, relativeSteps, absoluteValue, rateStepFrom } from "./sliderGesture";
 
 describe("gridFrom — whole steps from the shown value (speeds plan v5 S1, Codex R720 MT720-01)", () => {
   it("k = 0 is exactly v0, on or off the grid", () => {
@@ -90,5 +90,41 @@ describe("absoluteValue and axisOf", () => {
     expect(axisOf("horizontal-tb", "ltr")).toEqual({ axis: "x", sign: 1 });
     expect(axisOf("horizontal-tb", "rtl")).toEqual({ axis: "x", sign: -1 });
     expect(axisOf("vertical-lr", "ltr")).toEqual({ axis: "y", sign: 1 });
+  });
+});
+
+describe("rateStepFrom (a − / + press)", () => {
+  it("steps on the grid from 0 and clamps at the ends inside the range", () => {
+    expect(rateStepFrom(100, 1, 0, 200, 5)).toBe(105);
+    expect(rateStepFrom(100, -1, 0, 200, 5)).toBe(95);
+    expect(rateStepFrom(92, -1, 0, 200, 5)).toBe(90);
+    expect(rateStepFrom(92, 1, 0, 200, 5)).toBe(95);
+    expect(rateStepFrom(198, 1, 0, 200, 5)).toBe(200);
+    expect(rateStepFrom(200, 1, 0, 200, 5)).toBe(200);
+    expect(rateStepFrom(0, -1, 0, 200, 5)).toBe(0);
+  });
+  it("off grid on the rapid's 25 grid: 90 → 75 / 100", () => {
+    expect(rateStepFrom(90, -1, 25, 100, 25)).toBe(75);
+    expect(rateStepFrom(90, 1, 25, 100, 25)).toBe(100);
+  });
+  it("outside the range: outward a no-op, inward the range's end", () => {
+    expect(rateStepFrom(10, -1, 25, 100, 25)).toBe(10);
+    expect(rateStepFrom(10, 1, 25, 100, 25)).toBe(25);
+    expect(rateStepFrom(120, 1, 0, 100, 5)).toBe(120);
+    expect(rateStepFrom(120, -1, 0, 100, 5)).toBe(100);
+  });
+  it("never moves a value the wrong way (the sign rule over a sweep)", () => {
+    for (const [min, max, step] of [[0, 200, 5], [25, 100, 25], [50, 150, 5], [0.1, 80, 4]] as const) {
+      for (let v = min - 2 * step; v <= max + 2 * step; v += step / 3) {
+        const up = rateStepFrom(v, 1, min, max, step), down = rateStepFrom(v, -1, min, max, step);
+        expect(up, `${v} +`).toBeGreaterThanOrEqual(v - 1e-9);
+        expect(down, `${v} −`).toBeLessThanOrEqual(v + 1e-9);
+      }
+    }
+  });
+  it("jog speeds: a fractional step stays tidy", () => {
+    expect(rateStepFrom(50, 1, 0.1, 100, 5)).toBe(55);
+    expect(rateStepFrom(0.1, 1, 0.1, 100, 5)).toBe(5);
+    expect(rateStepFrom(5, -1, 0.1, 100, 5)).toBe(0.1);
   });
 });

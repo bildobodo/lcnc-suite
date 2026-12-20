@@ -496,19 +496,7 @@
      "id": "control:JogStrip.vue|MachineBtn:jog|@contextmenu.prevent= @pointercancel.prevent=stopAxisJog(zAxis.index, 1, $event) @pointerdown.prevent=startAxisJog(zAxis.index, 1, jogVel, $event) @pointerleave.prevent=stopAxisJog(zAxis.index, 1, $event) @pointermove=slideOffCheck @pointerup.prevent=stopAxisJog(zAxis.index, 1, $event)"
     },
     {
-     "id": "control:JogStrip.vue|MachineBtn:jogSpeedReset|@click=emit('resetAngularJogVel')"
-    },
-    {
-     "id": "control:JogStrip.vue|MachineBtn:jogSpeedReset|@click=emit('resetJogVel')"
-    },
-    {
      "id": "control:JogStrip.vue|MachineSelect:jogIncrement|@update:modelValue=(v: string | number | undefined) => { if (v != null) emit('update:jogIncrement', Number(v)) }"
-    },
-    {
-     "id": "control:JogStrip.vue|MachineSlider:jogSpeed|@draft=angularDraft = $event @update:modelValue=(v: number | undefined) => { if (v != null) emit('update:angularJogVel', v) }"
-    },
-    {
-     "id": "control:JogStrip.vue|MachineSlider:jogSpeed|@draft=jogDraft = $event @update:modelValue=(v: number | undefined) => { if (v != null) emit('update:jogVel', v) }"
     },
     {
      "id": "control:KeyboardTab.vue|MachineBtn:listActionSetting|@click.stop=unbindKey(action)",
@@ -867,24 +855,6 @@
      ]
     },
     {
-     "id": "control:OverridesStrip.vue|MachineBtn:overrideReset|@click=emit('overridePreset', 'feed', 100)"
-    },
-    {
-     "id": "control:OverridesStrip.vue|MachineBtn:overrideReset|@click=emit('overridePreset', 'rapid', 100)"
-    },
-    {
-     "id": "control:OverridesStrip.vue|MachineBtn:overrideReset|@click=emit('overridePreset', 'spindle', 100)"
-    },
-    {
-     "id": "control:OverridesStrip.vue|MachineSlider:feedOverride|@change=emit('feedChange') @draft=drafts.feed = $event @update:model-value=onFeedSlider(Number($event))"
-    },
-    {
-     "id": "control:OverridesStrip.vue|MachineSlider:rapidOverride|@change=emit('rapidChange') @draft=drafts.rapid = $event @update:model-value=onRapidSlider(Number($event))"
-    },
-    {
-     "id": "control:OverridesStrip.vue|MachineSlider:spindleOverride|@change=emit('spindleSliderChange') @draft=drafts.spindle = $event @update:model-value=onSpindleSlider(Number($event))"
-    },
-    {
      "id": "control:ProbePanel.vue|ChoiceGroup:Compensation method| :act=methodAct"
     },
     {
@@ -1065,6 +1035,27 @@
     },
     {
      "id": "control:ProbePanel.vue|MachineToggle:viewerSetting|@update:modelValue=emit('toggleSurfaceLayer', $event!)"
+    },
+    {
+     "id": "control:RateRow.vue|MachineBtn:jogSpeedReset|@click=emit('reset')"
+    },
+    {
+     "id": "control:RateRow.vue|MachineBtn:jogSpeedStep|@click=press(-1) @keydown=noRepeat"
+    },
+    {
+     "id": "control:RateRow.vue|MachineBtn:jogSpeedStep|@click=press(1) @keydown=noRepeat"
+    },
+    {
+     "id": "control:RateRow.vue|MachineBtn:overrideReset|@click=emit('reset')"
+    },
+    {
+     "id": "control:RateRow.vue|MachineBtn:rateStep|@click=press(-1) @keydown=noRepeat"
+    },
+    {
+     "id": "control:RateRow.vue|MachineBtn:rateStep|@click=press(1) @keydown=noRepeat"
+    },
+    {
+     "id": "control:RateRow.vue|MachineSlider:{gate}|@change=onChange @draft=draft = $event @update:modelValue=(v: number | undefined) => { if (v != null) local = v }"
     },
     {
      "id": "control:SafetyStrip.vue|MachineBtn:activeCodes|@click=emit('openActiveCodes')"
@@ -2110,6 +2101,9 @@
      "id": "buttonType:jogSpeedReset"
     },
     {
+     "id": "buttonType:jogSpeedStep"
+    },
+    {
      "id": "buttonType:jogStop"
     },
     {
@@ -2198,6 +2192,9 @@
     },
     {
      "id": "buttonType:profileRemove"
+    },
+    {
+     "id": "buttonType:rateStep"
     },
     {
      "id": "buttonType:resetDisplay"

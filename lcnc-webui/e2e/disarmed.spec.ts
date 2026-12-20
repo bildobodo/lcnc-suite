@@ -179,13 +179,14 @@ test("disarmed: the preselections take no command — step, speed, RPM, the MDI 
   await disarmedIn(page, "idle");
   await ctl({ op: "clearCmds" });
   const jog = page.locator('[data-strip="jog"]');
+  const speeds = page.locator('[data-strip="speeds"]');
   // the jog step: a direct choice, free (BG-05)
   const steps = jog.getByRole("radiogroup", { name: "Jog step", exact: true }).getByRole("radio");
   const last = steps.last();
   await last.click();
   await expect(last).toHaveAttribute("aria-checked", "true");
-  // the jog speed: the slider moves
-  const speed = jog.getByRole("slider").first();
+  // the jog speed: the slider moves (in Speeds since variant C)
+  const speed = speeds.getByRole("slider", { name: "Jog speed", exact: true });
   await expect(speed).toBeEnabled();
   await speed.focus();
   await page.keyboard.press("ArrowRight");
@@ -439,7 +440,7 @@ async function lateIni(page: Page) {
     ini_config: { default_spindle_speed: 2400, max_spindle_speed: 4800, default_jog_velocity: 20, max_jog_velocity: 40 } } });
   await expect(page.locator(".spRpmInput")).toHaveAttribute("max", "4800");
 }
-const jogSpeed = (page: Page) => page.locator('[data-strip="jog"]').getByRole("slider").first();
+const jogSpeed = (page: Page) => page.locator('[data-strip="speeds"]').getByRole("slider", { name: "Jog speed", exact: true });
 
 test("a late INI default never replaces a prepared RPM (R214 BG-27 rest)", async ({ page }) => {
   await open(page);

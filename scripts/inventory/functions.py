@@ -31,7 +31,7 @@ TABLE = ROOT / "docs/inventory/funktionen.md"
 PLACES = {
     "App.vue": "Hauptfenster (Kopf, Banner, MDI, Dialoge)", "SafetyStrip.vue": "Leiste › Sicherheit",
     "JogStrip.vue": "Leiste › Jog", "SetupStrip.vue": "Leiste › Setup", "SetupActions.vue": "Leiste › Setup",
-    "OverridesStrip.vue": "Leiste › Overrides", "SpindleStrip.vue": "Leiste › Spindel", "ToolStrip.vue": "Leiste › Werkzeug",
+    "SpeedsStrip.vue": "Leiste › Speeds", "RateRow.vue": "Leiste › Speeds", "SpindleStrip.vue": "Leiste › Spindel", "ToolStrip.vue": "Leiste › Werkzeug",
     "GcodePanel.vue": "Tab „Program“", "FileBrowser.vue": "Tab „Program“ › Dateien", "CodeEditor.vue": "Editor",
     "ProbePanel.vue": "Tab „Probing“", "ToolsetterSettings.vue": "Tab „Probing“ › Toolsetter", "OffsetPanel.vue": "Tab „Offsets“",
     "ToolTablePanel.vue": "Tab „Tools“", "ToolLoadDialog.vue": "Tab „Tools“ › Tabelle laden", "StartCheckDialog.vue": "Startfrage (Start, Einzelschritt, Start ab Zeile)", "MacrosPanel.vue": "Tab „Macros“", "MacroBar.vue": "Makro-Leiste", "SimPanel.vue": "Tab „Sim“",
