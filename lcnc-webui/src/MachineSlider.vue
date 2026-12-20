@@ -97,15 +97,18 @@ function onNatRelease(e: PointerEvent) {
   natListen(false);
   const ending = nat;
   if (natEnd != null) clearTimeout(natEnd);
-  natEnd = setTimeout(() => {
-    natEnd = null;
-    if (nat !== ending) return;
-    nat = null;
-    // No `change` came (a drag back to its start) or it was dead: the draft
-    // ends here and the row follows its value again.
-    setDraft(null);
-    resync();
-  }, 0);
+  natEnd = setTimeout(() => endReleased(ending), 0);
+}
+
+/** A released native interaction ends: no `change` came (a drag back to its
+ *  start) or it was dead — the draft ends here and the row follows its value
+ *  again. */
+function endReleased(ending: Native) {
+  if (natEnd != null) { clearTimeout(natEnd); natEnd = null; }
+  if (nat !== ending) return;
+  nat = null;
+  setDraft(null);
+  resync();
 }
 
 /** Ends the interaction under way for good: a touch gesture as a cancel, a
@@ -141,6 +144,10 @@ function onKeyDown(e: KeyboardEvent) {
   // one (Codex R729 MT-I185 rest). The pointer owns the interaction until
   // its release: the key's step is refused; Tab and Escape (E-Stop) pass.
   if (g && !el.value?.hasPointerCapture(g.id)) finish(false);   // a stale gesture (Fable R728 F2)
+  // A native press already RELEASED (its end waits one task for a late
+  // `change`) holds nothing any more: Chromium runs a key before that timer —
+  // a key 5 ms after the release was refused. It ends here.
+  if (nat && nat.id !== null && natEnd != null) endReleased(nat);
   if (g || (nat && nat.id !== null)) {
     if (RANGE_KEYS.has(e.key)) e.preventDefault();
     return;
