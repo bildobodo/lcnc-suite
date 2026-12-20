@@ -49,32 +49,39 @@ const emit = defineEmits<{
   (e: "reset"): void;
 }>();
 
-// A touch drag's draft (MachineSlider `draft`) and a native drag's value
-// (mouse, keyboard): what the row shows until the change commits it. The
-// native value goes back INTO the slider as its model: the slider binds
-// `:value` from its model, and any re-render of it (the value text follows
-// the drag) would patch the input back to the status value under the mouse.
+// The slider's draft while an interaction runs (MachineSlider `held`: touch,
+// mouse, pen and keyboard): what the row shows until the slider hands the
+// value over once (`commit`) or drops it — the slider owns its end (Codex
+// R728 MT-I183/I184), the row holds no value of its own.
 const draft = ref<number | null>(null);
-const local = ref<number | null>(null);
-const shown = computed(() => draft.value ?? local.value ?? props.modelValue);
+const slider = ref<{ cancel(): void } | null>(null);
+const shown = computed(() => draft.value ?? props.modelValue);
 const text = computed(() => (shown.value == null ? NO_VALUE : props.format(shown.value)));
 // An override away from 100 % warns; a jog speed is a preselection — any
 // value is normal.
 const warn = computed(() => props.kind === "override" && !props.pending
   && shown.value != null && shown.value !== props.resetValue);
 
-function onChange() {
-  const v = local.value;
-  local.value = null;
-  if (v != null && v !== props.modelValue) emit("commit", v);
+function onCommit(v: number) {
+  if (v !== props.modelValue) emit("commit", v);
 }
 
+/** A second action on the row (± or the reset) ends the slider's interaction
+ *  for good first — a draft is never what a press steps from or what a
+ *  later release hands over (Codex R728 MT-I185). */
 function press(dir: 1 | -1) {
-  // Unknown: a step has nothing to step from (the controls are closed then).
-  const from = shown.value;
+  slider.value?.cancel();
+  // From the row's value — the status or the value handed over, never the
+  // draft. Unknown: nothing to step from (the controls are closed then).
+  const from = props.modelValue;
   if (from == null) return;
   const v = rateStepFrom(from, dir, props.min, props.max, props.pressStep);
   if (v !== from) emit("commit", v);
+}
+
+function onReset() {
+  slider.value?.cancel();
+  emit("reset");
 }
 
 /** − / + step once per PRESS: a held key repeats the activation of a focused
@@ -95,16 +102,15 @@ const sliderName = computed(() => props.name.charAt(0).toUpperCase() + props.nam
     <!-- a glyph names nothing: the name says the action -->
     <MachineBtn v-if="kind === 'jog'" type="jogSpeedStep" :aria-label="lowerName" :title="lowerName" @keydown="noRepeat" @click="press(-1)"><Minus :size="14" /></MachineBtn>
     <MachineBtn v-else type="rateStep" :disabled="disabled" :aria-label="lowerName" :title="lowerName" @keydown="noRepeat" @click="press(-1)"><Minus :size="14" /></MachineBtn>
-    <MachineSlider drag="relative" :gate="gate" :aria-label="sliderName" :aria-valuetext="text"
-                   :modelValue="local ?? modelValue ?? resetValue" :min="min" :max="max" :step="step" :disabled="disabled"
+    <MachineSlider ref="slider" drag="relative" held :gate="gate" :aria-label="sliderName" :aria-valuetext="text"
+                   :modelValue="modelValue ?? resetValue" :min="min" :max="max" :step="step" :disabled="disabled"
                    class="rateSlider"
                    @draft="draft = $event"
-                   @update:modelValue="(v: number | undefined) => { if (v != null) local = v }"
-                   @change="onChange" />
+                   @commit="onCommit" />
     <MachineBtn v-if="kind === 'jog'" type="jogSpeedStep" :aria-label="raiseName" :title="raiseName" @keydown="noRepeat" @click="press(1)"><Plus :size="14" /></MachineBtn>
     <MachineBtn v-else type="rateStep" :disabled="disabled" :aria-label="raiseName" :title="raiseName" @keydown="noRepeat" @click="press(1)"><Plus :size="14" /></MachineBtn>
     <!-- A reset shows the value it returns to and names it (N90) -->
-    <MachineBtn v-if="kind === 'jog'" type="jogSpeedReset" class="rateReset" :aria-label="resetLabel" :title="resetLabel" @click="emit('reset')">{{ resetText }}</MachineBtn>
-    <MachineBtn v-else type="overrideReset" class="rateReset" :aria-label="resetLabel" :title="resetLabel" @click="emit('reset')">{{ resetText }}</MachineBtn>
+    <MachineBtn v-if="kind === 'jog'" type="jogSpeedReset" class="rateReset" :aria-label="resetLabel" :title="resetLabel" @click="onReset">{{ resetText }}</MachineBtn>
+    <MachineBtn v-else type="overrideReset" class="rateReset" :aria-label="resetLabel" :title="resetLabel" @click="onReset">{{ resetText }}</MachineBtn>
   </div>
 </template>

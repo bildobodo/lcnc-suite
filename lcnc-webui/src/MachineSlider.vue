@@ -21,10 +21,20 @@ const props = defineProps<{
    *  manual move pauses playback and poses the model). Every other slider holds
    *  the draft until the release — a cancelled gesture commits nothing. */
   live?: boolean;
+  /** The value is HELD for the whole interaction — touch, mouse, pen and
+   *  keyboard alike — and handed over ONCE at its end (`commit`), never
+   *  through the model (Codex R728 MT-I183–I185, the rate rows): the draft
+   *  ends with the interaction even when the browser sends no `change` (a
+   *  mouse drag back to its start); a gate loss ends it for good, so a
+   *  `change` the browser fires at the input it disables, or at the release
+   *  after the gate re-opened, hands nothing over; `cancel()` (the row's ±
+   *  and reset) ends it the same way. */
+  held?: boolean;
 }>();
-/** The touch gesture's draft while it runs, null at its end — an owner that
- *  shows the value elsewhere (a rate row's head) follows the draft. */
-const emit = defineEmits<{ draft: [value: number | null] }>();
+/** `draft`: the value while an interaction runs, null at its end — an owner
+ *  that shows the value elsewhere (a rate row's head) follows the draft.
+ *  `commit`: a held slider's one hand-over at the end of an interaction. */
+const emit = defineEmits<{ draft: [value: number | null]; commit: [value: number] }>();
 
 const model = defineModel<number>();
 const can = usePermissions();
@@ -44,8 +54,94 @@ const { active: explainActive, reason: explainReason, explain } =
 // range (the scrub bar's first finding jump builds the entry move) showed
 // its thumb at the old end. Vue patches `value` after every other prop.
 function onInput(e: Event) {
-  model.value = Number((e.target as HTMLInputElement).value);
+  const v = Number((e.target as HTMLInputElement).value);
+  if (!props.held) { model.value = v; return; }
+  // Held: the draft follows the native input. A dead interaction (a gate
+  // loss, a cancel) takes nothing — the thumb goes back to what is shown.
+  if (nat?.dead || gestureBlocked.value) { resync(); return; }
+  setDraft(v);
 }
+
+// ── A held slider's native interaction (mouse, pen, keyboard) ───────────
+// A pointer interaction runs from its press to its release ANYWHERE (the
+// window's pointerup / pointercancel) and ends one task later, so a `change`
+// the browser fires in the release's task is still read inside it. A key
+// interaction ends with its `change`. `dead`: a gate loss or a cancel ended
+// it — nothing it does afterwards is handed over.
+interface Native { id: number | null; dead: boolean }
+let nat: Native | null = null;
+let natEnd: ReturnType<typeof setTimeout> | null = null;
+
+function setDraft(v: number | null) {
+  if (draft.value === v) return;
+  draft.value = v;
+  emit('draft', v);
+}
+
+/** The element back to what the slider shows (a draft just dropped with no
+ *  re-render to follow, a dead interaction's native move). */
+function resync() {
+  const e = el.value;
+  const v = shown.value;
+  if (e && v != null) e.value = String(v);
+}
+
+function natListen(on: boolean) {
+  const f = on ? window.addEventListener : window.removeEventListener;
+  f('pointerup', onNatRelease, true);
+  f('pointercancel', onNatRelease, true);
+}
+
+function onNatRelease(e: PointerEvent) {
+  if (!nat || e.pointerId !== nat.id) return;
+  natListen(false);
+  const ending = nat;
+  if (natEnd != null) clearTimeout(natEnd);
+  natEnd = setTimeout(() => {
+    natEnd = null;
+    if (nat !== ending) return;
+    nat = null;
+    // No `change` came (a drag back to its start) or it was dead: the draft
+    // ends here and the row follows its value again.
+    setDraft(null);
+    resync();
+  }, 0);
+}
+
+/** Ends the interaction under way for good: a touch gesture as a cancel, a
+ *  native one dead until its release; the draft is dropped. */
+function kill() {
+  finish(false);
+  if (nat) nat.dead = true;
+  setDraft(null);
+  resync();
+}
+
+function onNativeChange() {
+  if (!props.held) return;
+  const e = el.value;
+  if (!e) return;
+  const v = Number(e.value);
+  const dead = !!nat?.dead || gestureBlocked.value;
+  if (nat && nat.id === null) nat = null;   // a key interaction ends here
+  setDraft(null);
+  if (dead) { resync(); return; }
+  if (v !== model.value) emit('commit', v);
+  else resync();
+}
+
+function onKeyDown() {
+  // A key on the slider starts a new interaction; a dead pointer one keeps
+  // its release (it ends there), a finished key one is replaced.
+  if (!props.held || (nat && nat.id !== null)) return;
+  nat = { id: null, dead: false };
+}
+
+defineExpose({
+  /** End the interaction under way for good (a rate row's ± and reset —
+   *  Codex R728 MT-I185): nothing it does afterwards is handed over. */
+  cancel: kill,
+});
 
 // ── The touch gesture (speeds plan v5 S1) ────────────────────────────────
 // A native range freezes a touch drag for ~15 px (headless Chromium 148;
@@ -127,7 +223,13 @@ function finish(commit: boolean) {
   const gg = g;
   if (!gg) return;
   g = null;
-  const changed = gg.v !== gg.v0;
+  const changed = gg.v !== gg.v0 && !gestureBlocked.value;
+  if (props.held) {
+    setDraft(null);
+    if (commit && changed) emit('commit', gg.v);
+    resync();
+    return;
+  }
   if (!props.live) {
     if (commit && changed) model.value = gg.v;
     draft.value = null;
@@ -138,7 +240,20 @@ function finish(commit: boolean) {
 
 function onPointerDown(e: PointerEvent) {
   explain(e);
-  if (e.pointerType !== 'touch' || gestureBlocked.value || g) return;
+  if (e.pointerType !== 'touch') {
+    // A held slider's native press: a new interaction (any older one, dead
+    // or not, is over — its release may have gone elsewhere).
+    if (props.held && !gestureBlocked.value) {
+      if (natEnd != null) { clearTimeout(natEnd); natEnd = null; }
+      nat = { id: e.pointerId, dead: false };
+      natListen(true);
+    }
+    return;
+  }
+  // A touch gesture whose release never came (its capture is gone, Fable
+  // R728 F2) does not block the next one.
+  if (g && !el.value?.hasPointerCapture(g.id)) finish(false);
+  if (gestureBlocked.value || g) return;
   const v0 = model.value ?? lo();
   g = { id: e.pointerId, at: coord(e), v0, v: v0 };
   el.value?.setPointerCapture(e.pointerId);
@@ -166,7 +281,7 @@ function onTouchStart(e: TouchEvent) {
 // A gate that closes during the gesture (E-Stop, disarm, a run's end) ends it
 // for good: discarded like a cancel; a gate that re-opens before the release
 // does not revive it (the next press starts a new one).
-watch(gestureBlocked, (d) => { if (d) finish(false); });
+watch(gestureBlocked, (d) => { if (d) kill(); });
 
 onMounted(() => {
   const e = el.value!;
@@ -182,11 +297,15 @@ onBeforeUnmount(() => {
   ro?.disconnect();
   ro = null;
   g = null;
+  natListen(false);
+  if (natEnd != null) clearTimeout(natEnd);
+  nat = null;
 });
 </script>
 
 <template>
   <input ref="el" @input="onInput" v-bind="$attrs" :data-control="gate" type="range" :disabled="isDisabled" :min="min" :max="max" :step="step" :value="shown" @contextmenu.prevent
          :title="explainActive ? explainReason : ($attrs.title as string | undefined)" @pointerdown="onPointerDown"
-         @pointermove="onPointerMove" @pointerup="onPointerEnd" @pointercancel="onPointerEnd" @lostpointercapture="onPointerEnd">
+         @pointermove="onPointerMove" @pointerup="onPointerEnd" @pointercancel="onPointerEnd" @lostpointercapture="onPointerEnd"
+         @change="onNativeChange" @keydown="onKeyDown">
 </template>

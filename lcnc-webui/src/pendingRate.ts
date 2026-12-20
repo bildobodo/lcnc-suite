@@ -6,11 +6,18 @@
  *
  *  - Only a value actually handed over (`send()` returned a req_id) becomes
  *    pending; a send that went nowhere leaves the status shown.
- *  - It ends at the FIRST status equal to it at the SHOWN resolution (whole
- *    percent) — never "within half a step": half a rapid step is 12.5 points,
- *    and an old echo of 90 % would confirm a sent 100 % — or `PENDING_HOLD_MS`
- *    after the LAST value handed over for that row. A differing status before
- *    then may be the echo of the previous press and is ignored.
+ *  - It ends at the FIRST ADOPTED status equal to it at the SHOWN resolution
+ *    (whole percent) that was RECEIVED after the last hand-over — never
+ *    "within half a step": half a rapid step is 12.5 points, and an old echo
+ *    of 90 % would confirm a sent 100 % — or `PENDING_HOLD_MS` after the LAST
+ *    value handed over for that row. A differing status before then may be
+ *    the echo of the previous press and is ignored. Every adopted status is
+ *    judged, also one whose number did not change (Codex R728 MT-I186: 100,
+ *    − and + inside one interval, the next frame reads 100 again); a frame
+ *    received BEFORE the last hand-over cannot be its echo (with 100 shown,
+ *    95 then 100 handed over, a frame of 100 that arrived between them would
+ *    confirm 100 and the later echo of 95 would show), and a status with no
+ *    receipt stamp confirms nothing (the hold ends it).
  *  - Each hand-over is a new generation; an older timer never clears a newer
  *    value. A connection change drops it.
  *
@@ -22,29 +29,36 @@ export interface PendingRate {
   readonly value: number | null;
   /** Counts hand-overs and drops: a timer carries the one it was set for. */
   readonly gen: number;
+  /** When the last value was handed over (the global clock, timeOrigin + now —
+   *  the status receipts' clock); 0: never. */
+  readonly at: number;
 }
 
-export const NO_PENDING: PendingRate = { value: null, gen: 0 };
+export const NO_PENDING: PendingRate = { value: null, gen: 0, at: 0 };
 
-/** A value was handed over: it is the row's value until its echo or the hold. */
-export function pendingSent(p: PendingRate, value: number): PendingRate {
-  return { value, gen: p.gen + 1 };
+/** A value was handed over at `at` (global clock): it is the row's value until
+ *  its echo or the hold. */
+export function pendingSent(p: PendingRate, value: number, at: number): PendingRate {
+  return { value, gen: p.gen + 1, at };
 }
 
-/** A status arrived (whole percent; null: not reported). Only an EQUAL value
- *  ends the pending one — an older echo in between changes nothing. */
-export function pendingStatus(p: PendingRate, status: number | null): PendingRate {
-  return p.value != null && status != null && status === p.value ? { value: null, gen: p.gen } : p;
+/** A status was ADOPTED (whole percent; null: not reported), received at `rx`
+ *  (the oldest receipt folded into it; undefined: not stamped). Only an EQUAL
+ *  value received after the last hand-over ends the pending one — an older
+ *  echo in between changes nothing. */
+export function pendingStatus(p: PendingRate, status: number | null, rx: number | undefined): PendingRate {
+  return p.value != null && status != null && status === p.value && rx != null && rx > p.at
+    ? { ...p, value: null } : p;
 }
 
 /** The hold of generation `gen` ran out: it ends only its own value. */
 export function pendingExpired(p: PendingRate, gen: number): PendingRate {
-  return p.value != null && p.gen === gen ? { value: null, gen: p.gen } : p;
+  return p.value != null && p.gen === gen ? { ...p, value: null } : p;
 }
 
 /** The connection changed: nothing handed over before is pending any more. */
 export function pendingDropped(p: PendingRate): PendingRate {
-  return { value: null, gen: p.gen + 1 };
+  return { value: null, gen: p.gen + 1, at: p.at };
 }
 
 /** What the row shows: the value handed over, else the status. */

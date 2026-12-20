@@ -6483,8 +6483,10 @@ const hudCfg = computed(() => viewerDefaults.hud);
 // values at 12 CSS px (the UI's base size; 18 device px at 150 %).
 const HUD_SCALES = ["xxs", "xs", "sm", "md", "lg", "xl"] as const;
 const NARROW_VIEWER_PX = 440;
-// fold: 0 none, 1 the Machine column, 2 + the F / S rows, 3 + the tool line
-// — each an operator toggle already (Settings › HUD), applied by the fit.
+// fold: the DRO card's fold steps (HUD_FOLD, fitDro) — 0 none (the tool
+// details open), then the details, the Machine column, F / S, the tool line,
+// the column head, the corner's T; the lines are operator toggles already
+// (Settings › HUD), applied by the fit.
 // notesCompact: the last step — the findings card folds to ONE summary line
 // with an explicit "show" toggle (review round 6, UI-DI12: with the scrub
 // bar up, the fully folded DRO card and the findings still overlapped).
@@ -6595,9 +6597,13 @@ function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null,
   // the folded findings line names the fixture too; the T stays), 6 the
   // corner's T itself: the last resort, so the smallest card is the one it
   // was before S3 (a six-axis portrait at 150 % overflowed by the T's row).
+  // The opened details never shrink the DRO (Fable R728 Q-F728-1, the
+  // operator's "the HUD grows to show them", 2026-12-19): the closed card is
+  // picked first; the details stay open only when the card fits with them AT
+  // THAT PICK — its scale, nothing else folded, the findings unfolded.
   const tries: { scale: (typeof HUD_SCALES)[number]; fold: number; notesCompact: boolean }[] = [];
   for (const notesCompact of notes ? [false, true] : [false]) {
-    for (let fold = toolDetailsOpen.value ? 0 : HUD_FOLD.details; fold <= (notesCompact ? HUD_FOLD.corner : HUD_FOLD.tool); fold++) {
+    for (let fold = HUD_FOLD.details; fold <= (notesCompact ? HUD_FOLD.corner : HUD_FOLD.tool); fold++) {
       for (let i = top; i >= 2; i--) tries.push({ scale: HUD_SCALES[i]!, fold, notesCompact });
     }
   }
@@ -6617,7 +6623,7 @@ function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null,
   // its natural folded height.
   wrap.style.removeProperty("--viewer-bottom-max");
   let pick = tries[tries.length - 1]!, fits = false;
-  for (const t of tries) {
+  const fitsAs = (t: (typeof tries)[number]) => {
     for (const sc of HUD_SCALES) {
       card.classList.toggle(`hudScale-${sc}`, sc === t.scale);
       notes?.classList.toggle(`hudScale-${sc}`, sc === t.scale);
@@ -6633,7 +6639,14 @@ function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null,
     const bottom = bottomEl.value?.offsetHeight ?? 0;
     const banner = simBannerEl.value?.offsetHeight ?? 0;
     const availH = H - 2 * gap - (bottom ? bottom + between : 0) - (banner ? banner + between : 0);
-    if (card.offsetHeight <= availH && card.offsetWidth <= availW) { pick = t; fits = true; break; }
+    return card.offsetHeight <= availH && card.offsetWidth <= availW;
+  };
+  for (const t of tries) {
+    if (fitsAs(t)) { pick = t; fits = true; break; }
+  }
+  if (toolDetailsOpen.value && fits && pick.fold === HUD_FOLD.details && !pick.notesCompact) {
+    const open = { ...pick, fold: 0 };
+    if (fitsAs(open)) pick = open;
   }
   card.className = wasCard;
   if (notes) notes.className = wasNotes;

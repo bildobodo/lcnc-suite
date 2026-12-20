@@ -123,13 +123,13 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "CodeEditor.vue|div|@pointerup=onPointerUp":
     ["local", "opens the on-screen keyboard on the editor (an input helper, found by the scan since R213 BG-30); the text is the owner's draft, its save is gated"],
   // ── RateRow.vue ──
-  "RateRow.vue|MachineBtn:jogSpeedReset|@click=emit('reset')":
+  "RateRow.vue|MachineBtn:jogSpeedReset|@click=onReset":
     ["local", "returns a jog speed preselection to its default (BG-05): no command; a running jog keeps its start values"],
   "RateRow.vue|MachineBtn:jogSpeedStep|@click=press(-1) @keydown=noRepeat":
     ["local", "lowers a jog speed preselection one step (BG-05): no command; a running jog keeps its start values"],
   "RateRow.vue|MachineBtn:jogSpeedStep|@click=press(1) @keydown=noRepeat":
     ["local", "raises a jog speed preselection one step (BG-05): no command; a running jog keeps its start values"],
-  "RateRow.vue|MachineSlider:{gate}|@change=onChange @draft=draft = $event @update:modelValue=(v: number | undefined) => { if (v != null) local = v }":
+  "RateRow.vue|MachineSlider:{gate}|@commit=onCommit @draft=draft = $event":
     ["internal", "each row's slider carries its own catalog gate: a jog speed (jogSpeed) is a free preselection (BG-05); an override (feed / spindle / rapidOverride) is gated `override` and sits in SpeedsStrip's <Gate gate=\"override\">"],
   // ── StartCheckDialog.vue ──
   "StartCheckDialog.vue|MachineBtn:dialogCancel|@click=emit('cancel')":
@@ -259,7 +259,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "MachineSelect.vue|select|@pointerdown=explain v-model=model :disabled=isDisabled":
     ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one"],
   // ── MachineSlider.vue ──
-  "MachineSlider.vue|input|@contextmenu.prevent= @input=onInput @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled":
+  "MachineSlider.vue|input|@change=onNativeChange @contextmenu.prevent= @input=onInput @keydown=onKeyDown @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled":
     ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one; a touch drag starts only while its gate and every Gate around it are open (gestureBlocked)"],
   // ── MachineToggle.vue ──
   "MachineToggle.vue|input|@change=onChange :disabled=isDisabled":

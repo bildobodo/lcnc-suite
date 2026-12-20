@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { NO_PENDING, pendingDropped, pendingExpired, pendingSent, pendingStatus, shownRate, type PendingRate } from "./pendingRate";
 
 /** A row driven like App drives it: each send starts a hold for its own
- *  generation; `tick` fires the holds that ran out. */
+ *  generation; `advance` fires the holds that ran out. A status is ADOPTED
+ *  with its receipt: by default received after everything sent so far. */
 function row() {
   let p: PendingRate = NO_PENDING;
   let status: number | null = 100;
@@ -13,10 +14,11 @@ function row() {
     get pending() { return p.value; },
     send(v: number, handedOver = true) {
       if (!handedOver) return;
-      p = pendingSent(p, v);
+      p = pendingSent(p, v, now);
       holds.push({ at: now + 1000, gen: p.gen });
     },
-    status(v: number | null) { status = v; p = pendingStatus(p, v); },
+    /** `rx` null: a status with no receipt stamp. */
+    status(v: number | null, rx: number | null = now + 0.5) { status = v; p = pendingStatus(p, v, rx ?? undefined); },
     advance(ms: number) {
       now += ms;
       for (const h of holds.splice(0)) {
@@ -79,15 +81,47 @@ describe("pendingRate", () => {
   });
 
   it("the shown resolution decides: a rapid echo of 90 never confirms a sent 100", () => {
-    let p = pendingSent(NO_PENDING, 100);
-    p = pendingStatus(p, 90);
+    let p = pendingSent(NO_PENDING, 100, 10);
+    p = pendingStatus(p, 90, 11);
     expect(shownRate(p, 90)).toBe(100);
-    p = pendingStatus(p, 100);
+    p = pendingStatus(p, 100, 12);
     expect(p.value).toBeNull();
   });
 
   it("an unreported status shows nothing invented", () => {
     expect(shownRate(NO_PENDING, null)).toBeNull();
-    expect(pendingStatus(pendingSent(NO_PENDING, 50), null).value).toBe(50);
+    expect(pendingStatus(pendingSent(NO_PENDING, 50, 10), null, 11).value).toBe(50);
+  });
+
+  it("an equal status adopted again confirms — the number need not change (Codex R728 MT-I186)", () => {
+    const r = row();                 // status 100
+    r.send(95); r.send(100);         // − and + inside one interval
+    r.status(100);                   // the next frame: still 100, received after both
+    expect(r.pending).toBeNull();
+    r.status(65);                    // another client's 65 within the second
+    expect(r.shown, "+ steps from 65, not from a stale 100").toBe(65);
+  });
+
+  it("a frame received BEFORE the last hand-over is no echo of it", () => {
+    const r = row();                 // status 100
+    r.send(95);
+    r.advance(10);
+    r.send(100);                     // handed over at 10
+    r.status(100, 5);                // received at 5, between the two
+    expect(r.pending, "not confirmed by a frame older than the hand-over").toBe(100);
+    r.status(95, 12);                // the echo of the first press
+    expect(r.shown).toBe(100);
+    r.status(100, 14);
+    expect(r.pending).toBeNull();
+  });
+
+  it("a status without a receipt confirms nothing; the hold ends it", () => {
+    const r = row();
+    r.send(95);
+    r.status(95, null);
+    expect(r.pending).toBe(95);
+    r.advance(1000);
+    expect(r.pending).toBeNull();
+    expect(r.shown).toBe(95);
   });
 });

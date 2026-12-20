@@ -181,6 +181,17 @@
         "final states show their line and retry nothing; a stuck source that recovers opens afresh"
       ],
       "why": "CAM (plan v2 §5.4, v3 §3, Codex R548/R550): the camera picture's request ends at close, minimize and pagehide, and the four-pictures-then-end case reopens without an error — in both browsers (Chromium 148 reports one load per stream, Firefox 160 one per picture)"
+    },
+    {
+      "step": 7,
+      "file": "slider-mouse.spec.ts",
+      "titles": [
+        "a mouse drag back to its start sends nothing and leaves the row to the status: the next status shows, + steps from it",
+        "a lock during a mouse drag hands nothing over — not at the lock, not at the release (reopened after the release)",
+        "a lock during a mouse drag hands nothing over — not at the lock, not at the release (reopened before the release)",
+        "a mouse drag that changes the value hands it over once at the release"
+      ],
+      "why": "Codex R728 MT-I183/I184 (Fable F1): a rate row's mouse drag ends with the slider's interaction, never with the browser's change — Chromium fires no change for a drag back to its start and one at the input it disables; whether Firefox does is not assumed, the outcome is held in both"
     }
   ]
 }

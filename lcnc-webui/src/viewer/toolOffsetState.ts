@@ -65,7 +65,8 @@ export function toolOffsetWord(st: ToolOffsetState): string | null {
  *  G49 names the spindle nose, a missing offset names the missing offset, a
  *  different offset names both numbers and never the nose. No line while
  *  unknown, applied or without a tool: nothing is invented. Machine units,
- *  three places like the HUD's tool line. */
+ *  three places like the HUD's tool line — more where three would print the
+ *  two numbers alike (Codex R728: 65.0004 against 65 read "65.000 … 65.000"). */
 export function toolOffsetWarning(s: ToolOffsetInputs): { text: string; help: string } | null {
   const st = toolOffsetState(s);
   const t = `T${s.tool_number}`;
@@ -77,9 +78,22 @@ export function toolOffsetWarning(s: ToolOffsetInputs): { text: string; help: st
     text: `${t}: no length offset in effect`,
     help: "No Z offset is in effect: DRO, zeroing and touch-off refer to the spindle nose.",
   };
-  if (st.kind === "other") return {
-    text: `${t}: length offset differs (${st.z.toFixed(3)} in effect, table ${(s.tool_table_z as number).toFixed(3)})`,
-    help: `The Z offset in effect is not ${t}'s table length.`,
-  };
+  if (st.kind === "other") {
+    const [z, table] = distinctFigures(st.z, s.tool_table_z as number);
+    return {
+      text: `${t}: length offset differs (${z} in effect, table ${table})`,
+      help: `The Z offset in effect is not ${t}'s table length.`,
+    };
+  }
   return null;
+}
+
+/** Two values that differ by more than `TLO_EPS`, printed with three places
+ *  or as many more (up to six — the state's own bound) as it takes for the
+ *  two to read differently. */
+function distinctFigures(a: number, b: number): [string, string] {
+  for (let d = 3; d < 6; d++) {
+    if (a.toFixed(d) !== b.toFixed(d)) return [a.toFixed(d), b.toFixed(d)];
+  }
+  return [a.toFixed(6), b.toFixed(6)];
 }

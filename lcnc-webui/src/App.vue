@@ -83,7 +83,7 @@ import { ACTION_GATES, type StartContext } from "./actionAdmission";
 import { noteSimulationAdopted } from "./guidedMarks";
 import { setViewerPerfPage } from "./viewerPerf";
 import { deviceInfo } from "./defaults";
-import { connectionEpoch } from "./ws/statusStore";
+import { connectionEpoch, onStatusAdopted, statusReceiptOf } from "./ws/statusStore";
 import { jogDirectionRefusal, softLimitBanner, type JointJog, type LimitStateEntry, type MoveOffState } from "./jointJog";
 import { forceStopAllJogs, initJogPointerSafety, destroyJogPointerSafety, activeJogKeys } from "./useJogPointers";
 import { endAllLeases } from "./jogLease";
@@ -1320,13 +1320,21 @@ watch(connected, (c) => { if (!c) confirmSent.value = null; });
 
 // The overrides (speeds plan v5 S2): a row shows `pending ?? status` — a
 // value handed over stays shown until its echo or 1 s (overrideRate.ts);
-// each `commit` is the ONE writer of its command.
+// each `commit` is the ONE writer of its command. The writer checks the row's
+// admission once more (Codex R728 MT-I184: the slider ends an interaction a
+// gate loss interrupted — this is the belt, never the fix); an adopted status
+// with its receipt is the one edge that confirms a value (MT-I186).
+const adoptedReceipt = (fn: (rx: number | undefined) => void) => onStatusAdopted(stIn => fn(statusReceiptOf(stIn)));
+const overrideOpen = (rowOpen: boolean) => !!permissions.value.override && rowOpen;
 const { shown: feedShown, pending: feedPending, commit: commitFeed } =
-  useOverrideRate(feedOverrideValue, connected, scale => send({ cmd: "set_feed_override", scale }));
+  useOverrideRate(feedOverrideValue, connected,
+    scale => (overrideOpen(feedOvrEnabled.value) ? send({ cmd: "set_feed_override", scale }) : null), adoptedReceipt);
 const { shown: spindleShown, pending: spindlePending, commit: commitSpindle } =
-  useOverrideRate(spindleOverrideValue, connected, scale => send({ cmd: "set_spindle_override", scale }));
+  useOverrideRate(spindleOverrideValue, connected,
+    scale => (overrideOpen(spindleOvrEnabled.value) ? send({ cmd: "set_spindle_override", scale }) : null), adoptedReceipt);
 const { shown: rapidShown, pending: rapidPending, commit: commitRapid } =
-  useOverrideRate(rapidOverrideValue, connected, scale => send({ cmd: "set_rapid_override", scale }));
+  useOverrideRate(rapidOverrideValue, connected,
+    scale => (overrideOpen(rapidOvrAvailable.value) ? send({ cmd: "set_rapid_override", scale }) : null), adoptedReceipt);
 
 function setOverride(which: "feed" | "spindle" | "rapid", percent: number) {
   if (which === "feed") commitFeed(percent);

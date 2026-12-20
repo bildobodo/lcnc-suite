@@ -167,3 +167,38 @@ test("a card that does not fit folds the details first; the folded tool line lea
   // after both.
   expect(detailsAt! > machAt! && machAt! >= fsAt! && fsAt! > toolAt!, `the details first, the tool line last: ${order}`).toBe(true);
 });
+
+// Opening the details never shrinks the DRO (Fable R728 Q-F728-1; the
+// operator: the HUD grows to show them): at every height the card keeps the
+// scale it has closed — the details open where they fit at that scale, or
+// stay folded (the chevron says so).
+test("opening the tool details never changes the DRO's scale — they open where they fit, or stay folded", async ({ page }) => {
+  await openLayout(page, PROFILES[0]!, { name: "short", width: 1280, height: 800, touch: false });
+  await publishToolTable([TOOL]);
+  await loadTool(page, TOOL.Z, [430]);
+  const card = page.locator(".hudCard");
+  const scaleOf = async () => /\bhudScale-(\w+)\b/.exec((await card.getAttribute("class")) ?? "")?.[1] ?? null;
+  const seen: string[] = [];
+  let opened = 0, folded = 0;
+  test.setTimeout(90_000);
+  for (let h = 800; h >= 300; h -= 20) {
+    await page.setViewportSize({ width: 1280, height: h });
+    await settleLayout(page);
+    await settleLayout(page);
+    if (await hide(page).count()) { await hide(page).click(); await settleLayout(page); }
+    // Below the tool line's own fold there is no chevron to ask with.
+    if (!(await show(page).isVisible())) break;
+    const closed = await scaleOf();
+    await show(page).click();
+    await settleLayout(page);
+    await settleLayout(page);
+    const open = await scaleOf();
+    const isOpen = (await page.locator(".hudToolDetails").count()) > 0;
+    if (isOpen) opened++; else folded++;
+    seen.push(`${h}: ${closed} → ${open}${isOpen ? " open" : " folded"}`);
+    expect(open, `${h} px: the scale with the details asked for (${seen.join(", ")})`).toBe(closed);
+    if (!isOpen) await expect(show(page)).toHaveAttribute("aria-expanded", "false");
+  }
+  expect(opened, seen.join(", ")).toBeGreaterThan(0);
+  expect(folded, seen.join(", ")).toBeGreaterThan(0);
+});

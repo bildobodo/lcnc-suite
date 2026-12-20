@@ -565,7 +565,7 @@
      "id": "control:MachineSelect.vue|select|@pointerdown=explain v-model=model :disabled=isDisabled"
     },
     {
-     "id": "control:MachineSlider.vue|input|@contextmenu.prevent= @input=onInput @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled"
+     "id": "control:MachineSlider.vue|input|@change=onNativeChange @contextmenu.prevent= @input=onInput @keydown=onKeyDown @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled"
     },
     {
      "id": "control:MachineToggle.vue|input|@change=onChange :disabled=isDisabled"
@@ -1040,7 +1040,7 @@
      "id": "control:ProbePanel.vue|MachineToggle:viewerSetting|@update:modelValue=emit('toggleSurfaceLayer', $event!)"
     },
     {
-     "id": "control:RateRow.vue|MachineBtn:jogSpeedReset|@click=emit('reset')"
+     "id": "control:RateRow.vue|MachineBtn:jogSpeedReset|@click=onReset"
     },
     {
      "id": "control:RateRow.vue|MachineBtn:jogSpeedStep|@click=press(-1) @keydown=noRepeat"
@@ -1049,7 +1049,7 @@
      "id": "control:RateRow.vue|MachineBtn:jogSpeedStep|@click=press(1) @keydown=noRepeat"
     },
     {
-     "id": "control:RateRow.vue|MachineBtn:overrideReset|@click=emit('reset')"
+     "id": "control:RateRow.vue|MachineBtn:overrideReset|@click=onReset"
     },
     {
      "id": "control:RateRow.vue|MachineBtn:rateStep|@click=press(-1) @keydown=noRepeat"
@@ -1058,7 +1058,7 @@
      "id": "control:RateRow.vue|MachineBtn:rateStep|@click=press(1) @keydown=noRepeat"
     },
     {
-     "id": "control:RateRow.vue|MachineSlider:{gate}|@change=onChange @draft=draft = $event @update:modelValue=(v: number | undefined) => { if (v != null) local = v }"
+     "id": "control:RateRow.vue|MachineSlider:{gate}|@commit=onCommit @draft=draft = $event"
     },
     {
      "id": "control:SafetyStrip.vue|MachineBtn:activeCodes|@click=emit('openActiveCodes')"

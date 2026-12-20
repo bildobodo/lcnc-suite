@@ -61,6 +61,12 @@ describe("toolOffsetWarning — the HUD line by state (plan speeds S3, Codex R71
     expect(w?.help).toBe("The Z offset in effect is not T8's table length.");
     expect(w?.help).not.toContain("nose");
   });
+  it("two lengths that read alike with three places get as many more as they need (Codex R728)", () => {
+    expect(toolOffsetWarning({ ...base, tool_offset: nine(65.0004), gcodes: [430] })?.text)
+      .toBe("T8: length offset differs (65.0004 in effect, table 65.0000)");
+    expect(toolOffsetWarning({ ...base, tool_offset: nine(65.0000021), gcodes: [430] })?.text)
+      .toBe("T8: length offset differs (65.000002 in effect, table 65.000000)");
+  });
   it("applied, unknown and no tool: no line", () => {
     expect(toolOffsetWarning({ ...base, tool_offset: nine(65), gcodes: [430] })).toBeNull();
     expect(toolOffsetWarning({ ...base, tool_offset: null, gcodes: [430] })).toBeNull();

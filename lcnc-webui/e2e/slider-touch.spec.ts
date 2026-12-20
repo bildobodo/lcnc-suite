@@ -365,3 +365,41 @@ test("jog speed + is one step of 5 % of its maximum and sends nothing", async ({
   await expect(readout).toHaveText(new RegExp(`^${expected} `));
   expect(await sent(), "a preselection sends nothing").toEqual([]);
 });
+
+// A second action during a drag (Codex R728 MT-I185): − / + and the reset
+// end the slider's gesture for good — from its start, before its first
+// step — and step from the row's value (the status or the value handed
+// over), never from the drag's draft; the gesture's own release or cancel
+// hands nothing over afterwards.
+for (const end of ["touchCancel", "touchEnd"] as const) {
+  test(`Enter on a focused + during a touch drag steps from the row's value; the drag's ${end} hands nothing over`, async ({ page }) => {
+    const cdp = await open(page);
+    const s = feed(page);
+    await raiseFeed(page).focus();
+    const p = await upperQuarter(s);
+    await touch(cdp, "touchStart", p.x, p.y);
+    for (let d = 6; d <= 60; d += 6) await touch(cdp, "touchMove", p.x + d, p.y);
+    await expect(s, "the draft").not.toHaveValue("100");
+    await page.keyboard.press("Enter");
+    await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1.05 })]);
+    await expect(feedRowText(page), "the step, not the draft").toHaveText("105 %");
+    for (let d = 66; d <= 90; d += 6) await touch(cdp, "touchMove", p.x + d, p.y);
+    expect(Number(await s.inputValue()), "the drag is over: no draft past the step").toBeLessThanOrEqual(105);
+    await touch(cdp, end);
+    expect(await sentBeforeReset(page), "only the step").toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1.05 })]);
+  });
+}
+
+test("Enter on a focused + right after a touch lands (no step yet) ends that gesture: its later drag hands nothing over", async ({ page }) => {
+  const cdp = await open(page);
+  const s = feed(page);
+  await raiseFeed(page).focus();
+  const p = await upperQuarter(s);
+  await touch(cdp, "touchStart", p.x, p.y);
+  await page.keyboard.press("Enter");
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1.05 })]);
+  for (let d = 6; d <= 60; d += 6) await touch(cdp, "touchMove", p.x + d, p.y);
+  expect(Number(await s.inputValue()), "the gesture is over: no draft past the step").toBeLessThanOrEqual(105);
+  await touch(cdp, "touchEnd");
+  expect(await sentBeforeReset(page), "only the step").toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1.05 })]);
+});
