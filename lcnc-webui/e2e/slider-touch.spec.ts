@@ -90,7 +90,10 @@ test("a touch drag follows from the first step and the release sends ONE change"
   // the slider's touch gives no click (its touchstart is cancelled): the next
   // touch on a button still acts — no press is left open
   await ctl({ op: "clearCmds" });
+  // the reset ends the row: at 1280 px the strip scrolls it into view first
+  await resetFeed(page).scrollIntoViewIfNeeded();
   const r = (await resetFeed(page).boundingBox())!;
+  expect(r.x + r.width / 2, "the reset's centre in the window").toBeLessThan(page.viewportSize()!.width);
   await touch(cdp, "touchStart", r.x + r.width / 2, r.y + r.height / 2);
   await touch(cdp, "touchEnd");
   await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1 })]);

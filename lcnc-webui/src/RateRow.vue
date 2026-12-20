@@ -50,7 +50,10 @@ const emit = defineEmits<{
 }>();
 
 // A touch drag's draft (MachineSlider `draft`) and a native drag's value
-// (mouse, keyboard): what the row shows until the change commits it.
+// (mouse, keyboard): what the row shows until the change commits it. The
+// native value goes back INTO the slider as its model: the slider binds
+// `:value` from its model, and any re-render of it (the value text follows
+// the drag) would patch the input back to the status value under the mouse.
 const draft = ref<number | null>(null);
 const local = ref<number | null>(null);
 const shown = computed(() => draft.value ?? local.value ?? props.modelValue);
@@ -93,7 +96,7 @@ const sliderName = computed(() => props.name.charAt(0).toUpperCase() + props.nam
     <MachineBtn v-if="kind === 'jog'" type="jogSpeedStep" :aria-label="lowerName" :title="lowerName" @keydown="noRepeat" @click="press(-1)"><Minus :size="14" /></MachineBtn>
     <MachineBtn v-else type="rateStep" :disabled="disabled" :aria-label="lowerName" :title="lowerName" @keydown="noRepeat" @click="press(-1)"><Minus :size="14" /></MachineBtn>
     <MachineSlider drag="relative" :gate="gate" :aria-label="sliderName" :aria-valuetext="text"
-                   :modelValue="modelValue ?? resetValue" :min="min" :max="max" :step="step" :disabled="disabled"
+                   :modelValue="local ?? modelValue ?? resetValue" :min="min" :max="max" :step="step" :disabled="disabled"
                    class="rateSlider"
                    @draft="draft = $event"
                    @update:modelValue="(v: number | undefined) => { if (v != null) local = v }"

@@ -6579,7 +6579,7 @@ function fitHud() {
   body?.classList.toggle("scrolls", body.scrollHeight > body.clientHeight + 1);
 }
 /** The DRO card's fold steps, in order (fitDro). */
-const HUD_FOLD = { details: 1, mach: 2, fs: 3, tool: 4, head: 5 } as const;
+const HUD_FOLD = { details: 1, mach: 2, fs: 3, tool: 4, head: 5, corner: 6 } as const;
 /** The DRO card's size pick (fitHud with the card shown). */
 function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null, W: number, H: number,
                 gap: number, between: number, narrow: boolean) {
@@ -6592,14 +6592,16 @@ function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null,
   // 4 the tool line — LAST of the lines since the Tool block left the strip
   // (plan speeds S3: it is the one place the loaded tool shows; folded, its
   // "T8" stands in the head's corner) —, 5 the column head ("Work · G54" —
-  // the folded findings line names the fixture too; the T stays).
+  // the folded findings line names the fixture too; the T stays), 6 the
+  // corner's T itself: the last resort, so the smallest card is the one it
+  // was before S3 (a six-axis portrait at 150 % overflowed by the T's row).
   const tries: { scale: (typeof HUD_SCALES)[number]; fold: number; notesCompact: boolean }[] = [];
   for (const notesCompact of notes ? [false, true] : [false]) {
-    for (let fold = toolDetailsOpen.value ? 0 : HUD_FOLD.details; fold <= (notesCompact ? HUD_FOLD.head : HUD_FOLD.tool); fold++) {
+    for (let fold = toolDetailsOpen.value ? 0 : HUD_FOLD.details; fold <= (notesCompact ? HUD_FOLD.corner : HUD_FOLD.tool); fold++) {
       for (let i = top; i >= 2; i--) tries.push({ scale: HUD_SCALES[i]!, fold, notesCompact });
     }
   }
-  tries.push({ scale: "xs", fold: HUD_FOLD.head, notesCompact: !!notes }, { scale: "xxs", fold: HUD_FOLD.head, notesCompact: !!notes });
+  tries.push({ scale: "xs", fold: HUD_FOLD.corner, notesCompact: !!notes }, { scale: "xxs", fold: HUD_FOLD.corner, notesCompact: !!notes });
   // Measure each candidate WHOLE on the live cards — the DRO card and the
   // findings card at the candidate's scale and folds, the bottom column's
   // real height with the scrub bar — classes set directly, one synchronous
@@ -6625,6 +6627,7 @@ function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null,
     card.classList.toggle("hudFoldFS", t.fold >= HUD_FOLD.fs);
     card.classList.toggle("hudFoldTool", t.fold >= HUD_FOLD.tool);
     card.classList.toggle("hudFoldHead", t.fold >= HUD_FOLD.head);
+    card.classList.toggle("hudFoldCorner", t.fold >= HUD_FOLD.corner);
     notes?.classList.toggle("needsCompact", t.notesCompact);
     notes?.classList.remove("notesOpen");
     const bottom = bottomEl.value?.offsetHeight ?? 0;
@@ -6901,7 +6904,7 @@ defineExpose({
       SIMULATION<template v-if="!hudFit.narrow"> &mdash; model shows the program, not the machine</template><HelpIcon v-else label="Simulation">The model shows the program, not the machine; machine controls stay locked until you exit.</HelpIcon>
     </div>
     <div v-show="hudVisible" ref="hudEl" class="hud hudCard overlay-card stack-tight"
-         :class="[`hudScale-${hudFit.scale}`, { hudFoldDetails: hudFit.fold >= HUD_FOLD.details, hudFoldMach: hudFit.fold >= HUD_FOLD.mach, hudFoldFS: hudFit.fold >= HUD_FOLD.fs, hudFoldTool: hudFit.fold >= HUD_FOLD.tool, hudFoldHead: hudFit.fold >= HUD_FOLD.head }]"
+         :class="[`hudScale-${hudFit.scale}`, { hudFoldDetails: hudFit.fold >= HUD_FOLD.details, hudFoldMach: hudFit.fold >= HUD_FOLD.mach, hudFoldFS: hudFit.fold >= HUD_FOLD.fs, hudFoldTool: hudFit.fold >= HUD_FOLD.tool, hudFoldHead: hudFit.fold >= HUD_FOLD.head, hudFoldCorner: hudFit.fold >= HUD_FOLD.corner }]"
          :data-hud-fit="hudFit.overflow ? 'overflow' : 'fits'">
       <div class="hudGrid" :class="{ noMach: !hudCfg.showMachine }">
         <!-- The corner: empty — or, with the tool line folded, the loaded
@@ -7189,7 +7192,8 @@ defineExpose({
    corner (.hudFoldHead hides the other heads). */
 .hudToolTag { display: none; }
 .hudFoldTool .hudToolTag { display: inline; }
-.hudFoldHead .hudCorner:empty { display: none; }
+.hudFoldHead .hudCorner:empty,
+.hudFoldCorner .hudCorner { display: none; }
 .hudCorner {
   font-size: calc(var(--fs-sm) * var(--hud-scale));
   font-weight: var(--fw-medium);

@@ -668,7 +668,7 @@ for (const viewport of VIEWPORTS.filter(v => v.height > v.width)) {
         status: { room, need: Math.round(need * 10) / 10, rows: [...cols.children].map(c => Math.round(c.getBoundingClientRect().top)) },
         share: safety.getBoundingClientRect().height / strip.clientHeight };
     });
-    expect(Object.keys(spans).length, JSON.stringify(spans)).toBeGreaterThanOrEqual(6);
+    expect(Object.keys(spans).length, JSON.stringify(spans)).toBeGreaterThanOrEqual(5);   // Safety, Jog, Setup, Speeds, Spindle (Tool left with speeds plan S3)
     expect(new Set(Object.values(spans)).size, `section content spans: ${JSON.stringify(spans)}`).toBe(1);
     expect(fade.width, `Safety fade ${JSON.stringify(fade)}`).toBe(fade.section);
     expect(parseFloat(fade.bottom), `Safety fade ${JSON.stringify(fade)}`).toBeLessThan(0);

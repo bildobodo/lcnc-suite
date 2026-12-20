@@ -21,11 +21,12 @@ async function loadTool(page: Page, offsetZ: number, gcodes: number[] | null) {
 const show = (page: Page) => page.getByRole("button", { name: "Show tool details", exact: true });
 const hide = (page: Page) => page.getByRole("button", { name: "Hide tool details", exact: true });
 const warnLine = (page: Page) => page.locator(".hudNotes [data-tool-offset-warn]");
-/** "N warnings" of the findings card's folded line (rendered, shown only when folded). */
-const warnCount = async (page: Page) => {
-  const m = /(\d+) warnings?/.exec((await page.locator(".hudNotesSummary > span").first().textContent().catch(() => "")) ?? "");
+/** "N warnings" of the findings card's folded line (rendered, shown only
+ *  when folded; no card: none). Read at once — a locator would wait for it. */
+const warnCount = (page: Page) => page.evaluate(() => {
+  const m = /(\d+) warnings?/.exec(document.querySelector(".hudNotesSummary > span")?.textContent ?? "");
   return m ? Number(m[1]) : 0;
-};
+});
 
 test("the tool line's chevron opens the details — pocket, the offset in effect, type, description — and folds them again", async ({ page }) => {
   await openLayout(page, PROFILES[0]!, FULLHD);
@@ -133,8 +134,10 @@ test("a card that does not fit folds the details first; the folded tool line lea
   await expect(page.locator(".hudToolDetails")).toBeVisible();
   const card = page.locator(".hudCard");
   const tag = card.locator(".hudToolTag");
-  let detailsAt: number | null = null, machAt: number | null = null, toolAt: number | null = null;
-  for (const h of [700, 640, 580, 520, 470, 430, 390, 350, 310, 280, 250]) {
+  // Fine steps (a coarse step folded several at once and hid the order — the
+  // red probe with the tool line before Machine passed).
+  let detailsAt: number | null = null, machAt: number | null = null, fsAt: number | null = null, toolAt: number | null = null;
+  for (let h = 800; h >= 200; h -= 6) {
     await page.setViewportSize({ width: 1280, height: h });
     await settleLayout(page);
     await settleLayout(page);
@@ -144,10 +147,9 @@ test("a card that does not fit folds the details first; the folded tool line lea
       await expect(show(page), "the chevron says the details are folded").toHaveAttribute("aria-expanded", "false");
     }
     if (machAt === null && /\bhudFoldMach\b/.test(cls)) machAt = h;
+    if (fsAt === null && /\bhudFoldFS\b/.test(cls)) fsAt = h;
     if (/\bhudFoldTool\b/.test(cls)) {
       toolAt = h;
-      expect(cls, "the tool line folds after the Machine column and F / S").toMatch(/\bhudFoldMach\b/);
-      expect(cls).toMatch(/\bhudFoldFS\b/);
       await expect(tag, "the T in the head's corner").toBeVisible();
       await expect(tag).toHaveText(`T${TOOL.T}`);
       await expect(card.locator(".hudToolText")).toBeHidden();
@@ -155,7 +157,13 @@ test("a card that does not fit folds the details first; the folded tool line lea
     }
     await expect(tag, `${h} px: no corner T while the tool line shows`).toBeHidden();
   }
-  expect(detailsAt, "some height folded the opened details").not.toBeNull();
-  expect(machAt === null || detailsAt! >= machAt, `the details folded at ${detailsAt} px, the Machine column at ${machAt} px: the details go first`).toBe(true);
-  expect(toolAt, "some height folded the tool line").not.toBeNull();
+  const order = `details ${detailsAt}, Machine ${machAt}, F / S ${fsAt}, tool line ${toolAt} (px of window height)`;
+  expect(detailsAt, order).not.toBeNull();
+  expect(machAt, order).not.toBeNull();
+  expect(fsAt, order).not.toBeNull();
+  expect(toolAt, order).not.toBeNull();
+  // Machine folds WIDTH (a column): a shrinking height may take it and F / S
+  // in one step — never after F / S; the details before both, the tool line
+  // after both.
+  expect(detailsAt! > machAt! && machAt! >= fsAt! && fsAt! > toolAt!, `the details first, the tool line last: ${order}`).toBe(true);
 });
