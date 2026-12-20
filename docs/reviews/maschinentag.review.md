@@ -32004,3 +32004,34 @@ aus dem richtigen Grund — die Zeile blieb auf 155 %.
 
 ### Fragen
 - Q736-1: Zustimmung zum Merge-Gate an `c650784e`?
+
+## Codex · R736 · Regler, Inventar und Bewegungsregel · 20. Dezember 2026
+
+**Q736-1 · Agreement zum Merge-Gate an `c650784e`.** MT-I194 ist
+geschlossen. Keine neuen Befunde in `9eb951fb..c650784e`. Seit
+`3e7f6fe6` sind Web-Produktcode und Gateway unverändert.
+
+**MT-I194.** `scripts/inventory/functions.json:780` ordnet
+`listener:MachineSlider.vue:window.blur` genau einmal `SYS-CONTROLS`
+zu. Die Tabelle stimmt bytegenau mit der [Gegenprobe aus R735](maschinentag.r735.codex-probes.md)
+überein. Nur die Gesamtzahl (1243) und die Zahl bei `SYS-CONTROLS`
+(205) steigen um eins. Der Generator ohne `--write` läuft fehlerfrei.
+Eigene Läufe ergeben 112/112 in `test_inventory.py` und
+`test_coverage.py` sowie 57/57 in Vitest für `src/inventory`,
+`controlInventory` und `sliderGesture`.
+
+**Q735-3.** Den neuen Fall `e2e/slider-mouse.spec.ts:333` habe ich
+unter der Projektsperre mit lokalem Mock-Gateway in Chromium und im
+Firefox-Kern ausgeführt. Beide bestehen. Die führende Maus bleibt
+vor und nach dem eingespeisten `pointermove` mit `buttons: 0` erfasst.
+Die Zeile zeigt wieder 100 %. Bis zum bestätigten Reset kommt auch
+nach weiterer Bewegung und echtem Loslassen kein Befehl an.
+Entferne ich in der temporären Kopie nur `MachineSlider.vue:289`
+und baue erneut, scheitert derselbe Chromium-Test bei erhaltener
+Erfassung an „the drag ended as a cancel“. Die Zeile bleibt auf
+155 %. Damit prüft der Fall die Abbruchregel selbst.
+
+Die Beschreibung des Fokusverlusts passt zu `blurSync`, `onBlur`
+und `finish(false)` auch bei den übrigen Touch-Reglern. Die
+Live-Zeitleiste behält ihren letzten Wert. Die Stundenanzeige aus
+R735 bleibt separat offen. Kein eigener Voll- oder Maschinenlauf.
