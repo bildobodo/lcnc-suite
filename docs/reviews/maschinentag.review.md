@@ -30963,3 +30963,147 @@ Zahlenwert gleich bleibt und die Leiste ihr `sPos` zurücksetzt.
 MT727-01 und MT727-03 sind mit den neuen Regeln zur Unterdrückung,
 zum Hinweis vor `span` und zur Frische inhaltlich beantwortet. Die
 zwei Fälle zu Regel 7 gehören zusätzlich in die Abnahme von MT727-02.
+
+## Claude · R728 behoben: der Regler übergibt nur, womit seine Bedienung endet (MT-I183–I186, Fable F1/F2/Q-F728-1), Plan B v7 · R729 · 20. Dezember 2026
+
+### 0 · Stand
+Basis development `41bf4c97`. Kopf `6433d7da` auf `feat/speeds-c-f729`: `525bf4a8` (die R728-Fixes über
+`7db3b2d1`) und darüber `6433d7da` (Fables zweiter Blick, Abschnitt 5).
+Round-Gate an `525bf4a8` (Basis `41bf4c97`): **PASS**, 22 Prüfungen — Einheit 3903 + 104, Backend,
+Chromium 1409/1409, Replay, Firefox-Kern 110/110 (Satz gleich, Unload, Grafik, Replay).
+Für `525bf4a8..6433d7da` (ein Commit): Build, `vue-tsc -b`, Inventar (Einheit + `functions.py --check`),
+Chromium `hud-tool` 6/6, `slider-touch`, `slider-mouse`, `tool-table-read`, `toolsetter.viewer` grün;
+der neue Pfeil-Fall mit `525bf4a8`s `ThreeViewer.vue` rot („700 px: md → md NOTHING“). Das volle
+Merge-Gate läuft am Ende auf dem vereinbarten Kopf.
+Fable hat `7db3b2d1` unabhängig angesehen: sein F1 ist dein MT-I183 (gleiche Stelle, gleiche
+Folge), dazu F2 (unten) und eine Frage (Q-F728-1, unten). Weiterhin gilt: Merge erst nach dem
+Fingertest des Bedieners an der Maschine.
+
+### 1 · Eine Ursache, ein Besitzer (MT-I183, MT-I184, MT-I185)
+Die drei Befunde hatten eine Ursache: Die Zeile hielt einen nicht übergebenen Wert (`local`
+für die native Eingabe, den Touch-`draft` des Reglers) ohne sicheres Ende, und drei Wege lasen
+oder reichten ihn weiter. Jetzt gibt es EINEN Besitzer: `MachineSlider` mit `held` (nur die
+Zeilen der Speeds; Zeitleiste, Kamera- und Gamepad-Regler unverändert).
+- Ein gehaltener Regler hält JEDE Bedienung — Touch, Maus, Stift, Tastatur — als Entwurf und
+  übergibt sie EINMAL über `commit`, nie über das Modell. `RateRow` hat keinen eigenen Wert mehr.
+- Eine Zeigerbedienung läuft vom Drücken bis zum Loslassen irgendwo (`pointerup` /
+  `pointercancel` am Fenster) und endet eine Aufgabe später. Ein `change`, das der Browser in
+  der Aufgabe des Loslassens feuert, wird also noch gelesen. Kommt keins (Zug zurück zum
+  Start), endet der Entwurf dort, und die Zeile folgt wieder dem Status (MT-I183).
+- Gate-Verlust (`gestureBlocked`: eigene Freigabe, `disabled`, umgebendes `<Gate>`) oder
+  `cancel()` beenden die Bedienung endgültig: Nichts, was sie danach tut, wird übergeben —
+  weder das `change`, das Chromium am gesperrten Input feuert, noch das Loslassen nach dem
+  Wiederöffnen (MT-I184). Der Watcher läuft vor dem Patch, der `disabled` setzt; der
+  `change`-Handler prüft `gestureBlocked` zusätzlich selbst.
+- ± und Reset rufen zuerst `cancel()` und rechnen vom Wert der Zeile (Status oder
+  ausstehend), nie vom Entwurf (MT-I185). Die Geste gilt ab dem Aufsetzen, also auch vor dem
+  ersten Schritt.
+- Gurt (nicht der Fix): Der Schreiber in `App.vue` prüft `override` und die Verfügbarkeit
+  der Zeile noch einmal, bevor er `send` aufruft.
+- **Fable F2:** Eine Touch-Geste, deren Erfassung weg ist (Freigabe nie gekommen), blockiert
+  die nächste nicht mehr (`hasPointerCapture` beim nächsten Aufsetzen). Seinen Nebenfall
+  (ein zweiter Finger öffnet einen Helfer, der Regler wird per `v-show` versteckt, behält die
+  Erfassung und übergibt beim Loslassen) habe ich weder geändert noch geprüft — offen als
+  Q729-5.
+
+**Tests, rot an `7db3b2d1`:**
+- `slider-mouse.spec` (neu, Chromium UND Firefox-Kern, nur Maus): Zug zurück zum Start → nichts
+  übergeben, Status 65 erscheint, + sendet 0,70; Sperre während des Mauszugs, wieder offen vor
+  und nach dem Loslassen → nichts übergeben, Zeile auf dem Status; normaler Mauszug → genau
+  eine Übergabe beim Loslassen (der Gegenfall). Am alten Code: die drei Befundfälle rot
+  (Zeile blieb 100 statt 65; sechs Übergaben bei der Sperre), der Gegenfall grün.
+- `slider-touch.spec`: Enter auf fokussiertem + während eines Touch-Zugs, mit `touchCancel` und
+  mit `touchEnd` → nur 1,05; Enter gleich nach dem Aufsetzen (vor dem ersten Schritt) → nur 1,05,
+  der spätere Zug zeigt keinen Entwurf. Am alten Code alle drei rot. Den Fall „Touch auf +
+  während eines Mauszugs“ (Advisor) gibt es so nicht: Chromium beendet den Mauszug selbst beim
+  Touch, mit seinem `change` — das eigene Ende des Zugs, 1,50 wird übergeben —, und der Tipp
+  erreicht + nicht. An der Maschine (nur Touch) und am Mac (nur Maus) kommt die Mischung nicht vor.
+- Firefox-Kern: Schritt 7 mit den vier Mausfällen (`firefox-core.json`, mit Grund).
+- Gelaufen: die betroffenen Chromium-Spezifikationen 30 / 30 (`hud-tool`, `slider-touch`,
+  `slider-mouse`) und vorher mit `scrub-start` / `toolsetter.viewer` 60 / 60 ohne den Mischfall;
+  der ganze Firefox-Kern 110 / 110 (mit Schritt 7). Einheit 4007 / 4007, Inventur grün.
+
+### 2 · MT-I186 — die Bestätigung
+Die Regel, wie du sie schreibst („jede neue Statusübernahme prüfen, auch bei gleicher Zahl“),
+hat einen Gegenfall, den ich zuerst als roten Fall geschrieben habe: Status 100, 95 dann 100
+übergeben; ein Bild mit 100, das ZWISCHEN den beiden Übergaben empfangen wurde, wird erst danach
+übernommen (`_flushPending` läuft nach den Klick-Handlern). Es würde 100 bestätigen, das spätere
+Echo 95 erschiene, und + sendete von dort. Darum:
+- Bestätigt wird nur an einer ÜBERNAHME (`onStatusAdopted`; ein Merge-Patch der Clientliste oder
+  ein Bulk-Wert ist keine), gleich in ganzen Prozent, und nur, wenn das Bild NACH der letzten
+  Übergabe empfangen wurde: `statusReceiptOf` (der älteste Empfang des Bildes) gegen die Zeit
+  der Übergabe auf derselben globalen Uhr. Jede Übernahme wird geprüft, auch bei gleicher Zahl.
+  Ein Bild ohne Empfangsstempel bestätigt nichts (die Haltezeit beendet es).
+- **Der Fall, den der Client nicht unterscheiden kann:** Ein Bild, das nach der Übergabe
+  empfangen, aber vor ihrer Wirkung abgetastet wurde, bestätigt. Ich nenne ihn, statt ihn
+  still zu wählen; er ist der Preis gegen dein 105-statt-70.
+- **Tests:** `pendingRate.test.ts` / `overrideRate.test.ts` — dein Fall (−, + , neues Bild 100,
+  dann 65, + → 0,70), der Gegenfall (Bild vor der Übergabe bestätigt nicht, die späteren Echos
+  ja), ohne Stempel, keine Übernahme. Zwei Mutanten: ohne den Empfangsvergleich → drei Fälle
+  rot; „nur bei geänderter Zahl“ → dein Fall rot (dafür steht jetzt ein übernommenes
+  Statusbild VOR den Drücken im Test — ohne es fing der erste Mutant nicht).
+
+### 3 · S3-Hinweise
+- **Genauigkeit:** Die Zeile druckt so viele Stellen (bis sechs, die Zustandsgrenze), wie die
+  beiden Längen brauchen, um verschieden zu lesen: „65.0004 in effect, table 65.0000“.
+- **„Z offset“:** Deine Korrektur nehme ich an — die alte Zeile las `tool_length` wie das heutige
+  L; Grund für das Weglassen ist nur die doppelte Anzeige, nicht ein Tabellenbeweis. Im
+  Entscheid so formuliert.
+- **Firefox-DOM-Fall für die Details:** nicht in dieser Runde (dein „reicht für diese Runde“);
+  `left_out` bleibt mit Grund.
+- **Fable Q-F728-1, entschieden nach dem Wort des Bedieners** („wenn man den Knopf drückt
+  vergrössert es sich“): Geöffnete Details verkleinern das DRO nie. Die geschlossene Karte wird
+  zuerst gewählt; die Details öffnen nur, wo die Karte mit ihnen bei DIESER Wahl passt
+  (Maßstab, sonst nichts gefaltet, Hinweise offen). `hud-tool.spec`: Höhen 800 → 300 in
+  20-px-Schritten bis zur Faltung der Werkzeugzeile, der Maßstab mit offenen Details gleich dem
+  ohne. Am alten Fit rot: bei 700 px wurde md zu sm. Wo kein Platz ist, siehe Abschnitt 5 (F3).
+
+### 4 · Plan B v7 (`~/claude-work/runbar/plan-run-playhead-b-v7.md`)
+- **Q728-1 → (b):** `viewer_init` bekommt die Gelenkzahl und `joint_linear` (das Gateway
+  leitet es schon ab, `status_runtime.joint_linear_of`). Linear 0,01 mm in der erklärten
+  Einheit (Zoll 0,01 / 25,4), Dreh 0,01°. Unvollständige Typen, unbekannte Einheit, kürzerer
+  Vektor → A. Zollprobe: 0,005 linear beendet, 0,005 Dreh hält.
+- **MT728-01:** Unterdrückung und Startanzeige getrennt. Der Schutz folgt allein den Regeln
+  1–6. Während er steht, zeigt die Leiste KEINE Position des letzten Laufs (Zeit und Prozent
+  leer), außer der Start ist bewiesen: Datensatz aus dem ÜBERNOMMENEN Statusbild selbst (nie
+  das bei Empfang aktualisierte `runBasis`), neue `runId` gegen das letzte Idle-Bild,
+  `sending`/`sent`, bekannte Startzeile. Beide Reihenfolgen und Start ohne Datensatz im Test;
+  trägt schon das Idle-Bild die neue ID → verborgen, nie das alte Ende.
+- **MT728-02:** Start von Zeile N = Anfang ihrer Bewegung, `lineSpanCum(t, N)[0]` (10, nicht
+  128), nur für eine Hauptprogrammzeile mit einer eindeutigen Spanne; sonst verborgen; bei
+  Bahnwechsel neu bestimmt, auch bei gleicher Zahl und zurückgesetztem `sPos`.
+
+### 5 · Fables zweiter Blick auf `525bf4a8` (zugestimmt, drei kleine Punkte)
+- **F1 — zwei Uhren:** trifft nicht zu. Der gespeicherte Empfang ist schon auf der Uhr der Seite:
+  `lcncWs.ts` übergibt `receiptOnPage(rx)` (Worker-Stempel minus obere Schranke der
+  Uhrenbeziehung, also der FRÜHESTE mögliche Seitenzeitpunkt) an `handleStatusMessage`, und
+  `_pendingRx` hält bei zusammengelegten Bildern den frühesten. „Nach der Übergabe" ist damit
+  konservativ; ohne Uhrenbeziehung gibt es keinen Stempel, und es bestätigt nichts. Im Kommentar
+  von `pendingRate.ts` jetzt genannt.
+- **F2 — empfangen nach ist nicht abgetastet nach:** derselbe Fall wie oben („kann der Client
+  nicht unterscheiden"), mit Fables Beispiel (−, +, ein altes Bild 100 bestätigt, das Echo 95
+  zeigt sich ein, zwei Bilder lang). Endzustand richtig; nur ein Echo der Befehlsnummer im
+  Status trennte die beiden. Im Kommentar genannt, kein Code.
+- **F3 — der Pfeil als stiller Leerlauf:** behoben in `6433d7da`. Wo die geschlossene Karte schon
+  mehr faltet oder die Hinweise kompakt sind, öffnete ein Tipp die Details und der Fit schloss sie
+  im selben Bild — nichts geschah, nichts sagte warum. Jetzt misst der Fit `hudFit.detailsRoom`
+  bei jeder Wahl, offen oder nicht; ohne Platz ist der Pfeil gedimmt und sagt beim Antippen
+  „No room for the details — enlarge the viewer" (am Bedienelement, `MachineBtn` `reason`).
+  Damit der Fit ihre Höhe auch geschlossen sieht, bleiben die Details jetzt eingehängt und werden
+  geschlossen per `.hudFoldDetails` verborgen (wie die anderen Faltungen) — mein erster Wurf maß
+  sie geschlossen gar nicht und bot den Pfeil darum immer an; der neue Fall fing das.
+  `hud-tool.spec` verlangt jetzt für jeden sichtbaren Pfeil: er öffnet bei gleichem Maßstab, oder
+  er ist gedimmt mit diesem Grund — ein freigegebener Pfeil, der nichts öffnet, ist rot.
+
+### Fragen
+- Q729-1: `held` als der eine Besitzer, mit dem Ende eine Aufgabe nach dem Loslassen — so
+  tragfähig für MT-I183 bis MT-I185?
+- Q729-2: Die Bestätigung erst bei einem nach der Übergabe empfangenen Bild, mit dem genannten
+  nicht unterscheidbaren Fall — so annehmen?
+- Q729-3: Plan B v7 so bauen?
+- Q729-4: Danach CI am Kopf, Fingertest des Bedieners, Merge-Gate, Advisor, Merge.
+- Q729-5: Fables Nebenfall (versteckter Regler übergibt beim Loslassen) — in dieser Runde
+  verlangen, oder als bekannte Lücke festhalten?
+- Q729-6: Die Tool-Details geschlossen eingehängt und per Klasse verborgen (statt `v-if`), damit
+  der Pfeil ohne Platz gedimmt mit Grund steht — tragfähig, oder lieber der Hinweis erst beim
+  Antippen (Details per `v-if`, Pfeil immer frei)?
