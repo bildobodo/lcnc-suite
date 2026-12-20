@@ -40,6 +40,10 @@ const props = defineProps<{
   /** One − / + press. */
   pressStep: number;
   disabled?: boolean;
+  /** Why the row is locked — said at its −, + and reset (Codex R729
+   *  MT-I187: the reset of a locked row used to look open and send
+   *  nothing). */
+  reason?: string;
   /** A value handed over and not yet echoed: the value text reads muted. */
   pending?: boolean;
 }>();
@@ -101,16 +105,16 @@ const sliderName = computed(() => props.name.charAt(0).toUpperCase() + props.nam
     <span class="val-mono rateValue" :class="{ warn, 'text-muted': pending }">{{ text }}</span>
     <!-- a glyph names nothing: the name says the action -->
     <MachineBtn v-if="kind === 'jog'" type="jogSpeedStep" :aria-label="lowerName" :title="lowerName" @keydown="noRepeat" @click="press(-1)"><Minus :size="14" /></MachineBtn>
-    <MachineBtn v-else type="rateStep" :disabled="disabled" :aria-label="lowerName" :title="lowerName" @keydown="noRepeat" @click="press(-1)"><Minus :size="14" /></MachineBtn>
+    <MachineBtn v-else type="rateStep" :disabled="disabled" :reason="reason" :aria-label="lowerName" :title="lowerName" @keydown="noRepeat" @click="press(-1)"><Minus :size="14" /></MachineBtn>
     <MachineSlider ref="slider" drag="relative" held :gate="gate" :aria-label="sliderName" :aria-valuetext="text"
                    :modelValue="modelValue ?? resetValue" :min="min" :max="max" :step="step" :disabled="disabled"
                    class="rateSlider"
                    @draft="draft = $event"
                    @commit="onCommit" />
     <MachineBtn v-if="kind === 'jog'" type="jogSpeedStep" :aria-label="raiseName" :title="raiseName" @keydown="noRepeat" @click="press(1)"><Plus :size="14" /></MachineBtn>
-    <MachineBtn v-else type="rateStep" :disabled="disabled" :aria-label="raiseName" :title="raiseName" @keydown="noRepeat" @click="press(1)"><Plus :size="14" /></MachineBtn>
+    <MachineBtn v-else type="rateStep" :disabled="disabled" :reason="reason" :aria-label="raiseName" :title="raiseName" @keydown="noRepeat" @click="press(1)"><Plus :size="14" /></MachineBtn>
     <!-- A reset shows the value it returns to and names it (N90) -->
     <MachineBtn v-if="kind === 'jog'" type="jogSpeedReset" class="rateReset" :aria-label="resetLabel" :title="resetLabel" @click="onReset">{{ resetText }}</MachineBtn>
-    <MachineBtn v-else type="overrideReset" class="rateReset" :aria-label="resetLabel" :title="resetLabel" @click="onReset">{{ resetText }}</MachineBtn>
+    <MachineBtn v-else type="overrideReset" class="rateReset" :disabled="disabled" :reason="reason" :aria-label="resetLabel" :title="resetLabel" @click="onReset">{{ resetText }}</MachineBtn>
   </div>
 </template>

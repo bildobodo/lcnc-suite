@@ -120,3 +120,56 @@ test("a mouse drag that changes the value hands it over once at the release", as
   await page.mouse.up();
   await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: v / 100 })]);
 });
+
+// Codex R729 MT-I185 rest: a range key while the mouse holds the slider
+// stepped the DOM value and fired `change` at once — 1.65 handed over with
+// the button down, then the drag's end (1.40) a second time. The pointer owns
+// the interaction until its release: the key steps nothing, nothing goes out
+// before the release, then the drag's value once.
+test("a range key while the mouse holds the slider steps nothing; the release hands over only the drag's value", async ({ page }) => {
+  await open(page);
+  const s = feed(page);
+  const p = await thumbCentre(s);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 50, p.y, { steps: 5 });
+  const v = Number(await s.inputValue());
+  expect(v).toBeGreaterThan(100);
+  for (const key of ["ArrowRight", "ArrowUp", "PageUp", "End", "Home"]) await page.keyboard.press(key);
+  await expect(s, "the keys stepped nothing").toHaveValue(String(v));
+  await page.mouse.move(p.x + 30, p.y, { steps: 3 });
+  const w = Number(await s.inputValue());
+  expect(w, "the drag goes on").toBeLessThan(v);
+  expect(await sent(), "nothing while the button is down").toEqual([]);
+  await page.mouse.up();
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: w / 100 })]);
+  // without a pointer the keyboard keeps the slider
+  await ctl({ op: "status_delta", data: { feed_override: w / 100 } });
+  await expect(s).toHaveValue(String(w));
+  await ctl({ op: "clearCmds" });
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(sent, "a key alone steps and hands over").toEqual([
+    expect.objectContaining({ cmd: "set_feed_override", scale: (w + 5) / 100 })]);
+});
+
+// Codex R729 MT-I187: a locked row's 100 % looked open while its − / slider /
+// + were dimmed, and its click went nowhere. It is locked with the row and
+// says why; once the row opens again it sends exactly one 1.0.
+test("a locked override row's 100 % is dimmed with the row's reason and sends nothing; reopened it sends one 1.0", async ({ page }) => {
+  await open(page);
+  await ctl({ op: "status_delta", data: { feed_override: 0.65 } });
+  await expect(feedRowText(page)).toHaveText("65 %");
+  await ctl({ op: "status_delta", data: { feed_override_enabled: false } });
+  await expect(feed(page)).toBeDisabled();
+  await expect(resetFeed(page)).toBeDisabled();
+  const why = speeds(page).getByRole("button",
+    { name: "Why is this unavailable? Feed override off (M49/M50 P0) — M48 or M50 turns it on", exact: true });
+  await expect(why).toHaveCount(3);   // −, + and the reset
+  await why.last().click();
+  await expect(page.locator(".btnHint")).toHaveText("Feed override off (M49/M50 P0) — M48 or M50 turns it on");
+  await ctl({ op: "status_delta", data: { feed_override_enabled: true } });
+  await expect(resetFeed(page)).toBeEnabled();
+  expect(await sent(), "the locked reset sent nothing").toEqual([]);
+  await resetFeed(page).click();
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1 })]);
+});

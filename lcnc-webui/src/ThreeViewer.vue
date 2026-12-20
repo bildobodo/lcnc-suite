@@ -28,7 +28,7 @@ import { applyOnTop, LABEL_RANK, ON_TOP_ORDER, type LabelKind } from "./viewer/o
 import { layerAvailable, machineCapsOf } from "./viewerLayerGroups";
 import { confirmedToolsetter } from "./toolsetterVars";
 import { toolChangePlacement, toolsetterPlacement } from "./viewer/toolsetterMarker";
-import { toolOffsetState, toolOffsetWarning } from "./viewer/toolOffsetState";
+import { toolOffsetState, toolOffsetWarning, toolOffsetWord } from "./viewer/toolOffsetState";
 import { useHudTool } from "./hudTool";
 import HudToolDetails from "./HudToolDetails.vue";
 import { axesLabelScreen, buildPointMarker, LABEL_LIFT_PX, LABEL_ROW_PX, labelRows, posePointMarker, POINT_MARKER, type LabelBox, type PointMarker } from "./viewer/pointMarker";
@@ -6675,6 +6675,17 @@ watch(simBannerEl, (el, old) => {
 // The operator's scale / machine column are the ceiling: a change there
 // re-fits (the card's own size has not moved yet, so no observer fires).
 watch(() => [hudCfg.value.scale, hudCfg.value.showMachine, toolDetailsOpen.value], () => nextTick(fitHud));
+// What the tool details would show (Codex R729 MT-I188): folded, a new row,
+// read failure or offset word changes no size an observer sees, and the
+// chevron's room was measured for the old content. A change of the SHOWN
+// values re-measures after the DOM update — a string key, so a status frame
+// that changes none of them fits nothing.
+const hudDetailsKey = computed(() => {
+  const r = hudTool.row.value;
+  return [vst.value?.tool_number ?? 0, r?.P ?? "", r?.type ?? "", r?.description ?? "",
+    hudTool.tableError.value ?? "", toolOffsetWord(hudToolOffset.value) ?? ""].join("\u0001");
+});
+watch(hudDetailsKey, () => nextTick(fitHud));
 
 // Feed/spindle grid-row values (current_vel is units/s → units/min)
 const hudFeed = computed(() =>

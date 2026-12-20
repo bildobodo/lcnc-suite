@@ -130,10 +130,23 @@ function onNativeChange() {
   else resync();
 }
 
-function onKeyDown() {
-  // A key on the slider starts a new interaction; a dead pointer one keeps
-  // its release (it ends there), a finished key one is replaced.
-  if (!props.held || (nat && nat.id !== null)) return;
+/** The keys a range takes as a value step (its default action). */
+const RANGE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+
+function onKeyDown(e: KeyboardEvent) {
+  if (!props.held) return;
+  // While a POINTER holds the slider (a touch gesture or a native press,
+  // dead or not), a range key would step the DOM value and fire `change`
+  // in its own task — a hand-over mid-drag, and the drag's end a second
+  // one (Codex R729 MT-I185 rest). The pointer owns the interaction until
+  // its release: the key's step is refused; Tab and Escape (E-Stop) pass.
+  if (g && !el.value?.hasPointerCapture(g.id)) finish(false);   // a stale gesture (Fable R728 F2)
+  if (g || (nat && nat.id !== null)) {
+    if (RANGE_KEYS.has(e.key)) e.preventDefault();
+    return;
+  }
+  // A key on the slider starts a new interaction; a finished key one is
+  // replaced.
   nat = { id: null, dead: false };
 }
 

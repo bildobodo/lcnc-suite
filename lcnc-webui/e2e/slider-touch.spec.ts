@@ -403,3 +403,27 @@ test("Enter on a focused + right after a touch lands (no step yet) ends that ges
   await touch(cdp, "touchEnd");
   expect(await sentBeforeReset(page), "only the step").toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1.05 })]);
 });
+
+// Codex R729 MT-I185 rest: the slider itself focused, a range key during a
+// touch drag would step the DOM value and fire `change` in its own task — a
+// hand-over mid-drag (1.65) and the drag's end a second one. The pointer owns
+// the interaction until its release: the key steps nothing; a cancel hands
+// nothing over, an end only the drag's value.
+for (const end of ["touchCancel", "touchEnd"] as const) {
+  test(`a range key on the focused slider during a touch drag steps nothing; the ${end} hands over ${end === "touchEnd" ? "only the drag's value" : "nothing"}`, async ({ page }) => {
+    const cdp = await open(page);
+    const s = feed(page);
+    await s.focus();
+    const p = await upperQuarter(s);
+    await touch(cdp, "touchStart", p.x, p.y);
+    for (let d = 6; d <= 60; d += 6) await touch(cdp, "touchMove", p.x + d, p.y);
+    const v = Number(await s.inputValue());
+    expect(v, "the draft").toBeGreaterThan(100);
+    for (const key of ["ArrowRight", "ArrowUp", "End", "PageUp", "Home"]) await page.keyboard.press(key);
+    await expect(s, "the keys stepped nothing").toHaveValue(String(v));
+    await expect(feedRowText(page)).toHaveText(`${v} %`);
+    await touch(cdp, end);
+    expect(await sentBeforeReset(page), `the ${end}`).toEqual(end === "touchEnd"
+      ? [expect.objectContaining({ cmd: "set_feed_override", scale: v / 100 })] : []);
+  });
+}

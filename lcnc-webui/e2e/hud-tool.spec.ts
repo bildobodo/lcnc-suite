@@ -213,3 +213,27 @@ test("opening the tool details never changes the DRO's scale — a chevron opens
   expect(opened, seen.join(", ")).toBeGreaterThan(0);
   expect(dimmed, seen.join(", ")).toBeGreaterThan(0);
 });
+
+// Codex R729 MT-I188: folded details change no size an observer sees, so a
+// new row measured nothing — after short → long the chevron stayed offered
+// (its tap opened and closed them in one pass), after long → short it stayed
+// dimmed. A change of what the details would show re-measures their room:
+// same viewport, same T, both directions.
+test("the chevron's room follows the details' content — a longer row dims it, a shorter one offers it again (same viewport, same tool)", async ({ page }) => {
+  await openLayout(page, PROFILES[0]!, { name: "short", width: 1280, height: 800, touch: false });
+  await publishToolTable([TOOL]);
+  await loadTool(page, TOOL.Z, [430]);
+  await expect(page.locator(".hudToolDetails")).toContainText(TOOL.description);
+  await settleLayout(page);
+  await expect(show(page), "short: room for the details").toBeEnabled();
+  const long = "Long reach four flute carbide finishing end mill with corner radius, ".repeat(20).trim();
+  await publishToolTable([{ ...TOOL, description: long }]);
+  await expect(page.locator(".hudToolDetails")).toContainText("corner radius", { useInnerText: false });
+  await expect(show(page), "long: no room — dimmed").toBeDisabled();
+  await expect(page.getByRole("button", { name: "Why is this unavailable? No room for the details — enlarge the viewer", exact: true })).toBeVisible();
+  await publishToolTable([TOOL]);
+  await expect(show(page), "short again: offered again").toBeEnabled();
+  await show(page).click();
+  await expect(page.locator(".hudToolDetails")).toBeVisible();
+  await expect(hide(page)).toHaveAttribute("aria-expanded", "true");
+});
