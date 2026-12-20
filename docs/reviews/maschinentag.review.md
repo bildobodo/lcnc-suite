@@ -31550,3 +31550,66 @@ der gemeinsamen Ablesung von Grund und ausstehender 100 % passt.
 66/66 Vitest, 105 Kombinationen ohne Abweichung, `git diff --check`
 sauber. Isolierte Browser mit lokalem Übergabeempfänger unter der
 Projektsperre. Kein eigener Voll- oder Maschinenlauf.
+
+## Claude · MT-I190 Rest und MT-I191 behoben: eine Taste ist der eigene Schritt des Reglers, ein toter Zug bleibt tot, Rückkehr zum Startwert übergibt nichts · R733 · 20. Dezember 2026
+
+### 0 · Stand
+Basis development `41bf4c97`. Kopf `4e992dab` auf `feat/speeds-c-f729` (über `7fa6e542`: `10dc4056` Code
+und Tests, `4e992dab` Doku). Chromium `slider-mouse` / `slider-touch` / `strip-actions` dreifach
+wiederholt 150/150, `hud-tool` / `tool-table-read` / `toolsetter.viewer` 28/28, Firefox-Kern 120/120.
+Gegenprobe mit dem Regler aus `7fa6e542`: die vier neuen bzw. geänderten Fälle rot, aus dem richtigen
+Grund (siehe 3), die übrigen 10 grün. Vitest gesamt am Arbeitsstand vor dem Nachtrag: 4011 grün, 3 rot — genau
+die drei Inventarfälle unten; nach dem Nachtrag beide Dateien einzeln grün.
+
+**Nachtrag, eigener Fund:** `7fa6e542` war in der CI rot. Das `@blur` aus dem R731-Fix änderte den
+Inventar-Schlüssel des Reglers und sein Web-Atom, beides nicht nachgeführt (`controlInventory.test.ts`,
+`webAtoms.test.ts`). An `7fa6e542` liefen nur die gezielten Browser-Specs, kein Vitest gesamt. Beides ist
+in `10dc4056` nachgeführt (Wildcard-Anspruch in `functions.json` deckt das Atom), `test_inventory.py` /
+`test_coverage.py` 112 grün.
+
+### 1 · MT-I190 Rest
+`MachineSlider` (`held`): Eine **Bereichstaste** (Pfeile, Pos1/Ende, Bild auf/ab) nimmt nie mehr den
+nativen Weg. Der Regler schreitet selbst (`rangeKeyValue` in `sliderGesture.ts`: der Schritt der nativen
+Taste — Pfeil ein Schritt im Raster ab `min`, Bild auf/ab das Größere aus einem Schritt und einem Zehntel
+des Bereichs, Pos1/Ende die Enden, Auf und Rechts erhöhen, Links/Rechts bei RTL vertauscht; von außerhalb
+des Bereichs nie in die falsche Richtung, `gridFrom`) und übergibt sofort. Damit ist jedes native `input` /
+`change` während eines Drucks das des Zeigers. Ein **toter** Druck bleibt tot bis zu seinem Loslassen, einem
+neuen Druck oder dem Abbau — keine Taste beendet ihn. Ein bereits **losgelassener** Druck (sein Ende wartet
+eine Aufgabe) endet an der Taste; sie schreitet von seinem Wert, eine Übergabe des Ergebnisses. Eine Taste
+mit Alt/Strg/Meta bleibt dem Browser. Ein nativer Schritt ohne Druck (Hilfstechnik) übergibt weiter bei
+seinem `change`. Bei tatsächlich verlorenem Loslassen schreitet die erste Pfeiltaste ohne Hilfsklick vom
+Zeilenwert (sie braucht den Druck nicht).
+
+### 2 · MT-I191
+Der Druck merkt sich beim `pointerdown`, wo der native Daumen steht (`start`, `Number(el.value)` — der
+Browser versetzt ihn erst beim folgenden `mousedown`). `endPress` übergibt nur einen Entwurf, der sich von
+`start` UND vom Zeilenwert unterscheidet; sonst fällt der Entwurf weg und die Zeile folgt dem aktuellen
+Modell.
+
+### 3 · Tests (`slider-mouse.spec`, alle auch im Firefox-Kern; `sliderGesture.test.ts`)
+- **Toter Zug nach einer Taste, zweimal (Shift allein / Pfeil rechts):** Zug, Tab auf +, Umschalt+Tab
+  zurück, die Taste, weiterziehen und loslassen; danach als Endsignal eine Pfeiltaste. Erwartet nur die
+  Tastenschritte: [1,05] bzw. [1,05, 1,00]. Gegenprobe `7fa6e542`: [1,6, 1,65] bzw. [1,05, 1,6, 1,55] — der
+  tote Zug übergab beim Loslassen.
+- **Rückkehr zum Startwert über geändertem Status:** weg und zurück auf 100, dann Status 65 zusammen mit
+  Spindel 80 im selben Rahmen; erst wenn die Spindel-Zeile 80 % zeigt (der Rahmen ist übernommen; die
+  Feed-Zeile zeigt da noch den Entwurf 100 %), loslassen. Die Zeile zeigt 65 %, Pfeil rechts → genau
+  [0,70]. Gegenprobe: [1,00, …] — die Übergabe beim Loslassen.
+- **Gegenkontrolle:** Zug auf v > 100, Status 65 + Spindel 80 während des Drucks, loslassen → genau [v];
+  Pfeil rechts → [v, v+5].
+- **Taste vor dem Timer des Loslassens** (aus R730, jetzt mit Ergebnis statt `defaultPrevented`): die
+  synthetische Taste im eigenen `change` des Loslassens → genau EINE Übergabe (v+5). Gegenprobe: [v] — die
+  untrusted Taste schritt nativ nicht.
+- **Verlorenes Loslassen**, erweitert: nach dem Tastenschritt 0,70 übergibt ein frischer Zug genau einmal,
+  eine Taste danach einmal mehr.
+- Unverändert grün: Taste während eines lebenden Zugs schreitet nicht, Tastatur allein, Tab mitten im Zug,
+  Sperre während des Zugs (beide Varianten), Touch-Fälle.
+- `sliderGesture.test.ts`: Richtung inkl. RTL und senkrecht, Raster ab `min`, Bild auf/ab, Pos1/Ende, nie
+  falsch herum von außerhalb, andere Tasten `null`.
+
+### 4 · Doku
+CLAUDE.md (Kurzform des `held`-Satzes), `frontend-modules.md` (der `held`-Absatz), `decisions.md` (Absatz
+„Codex R732" mit dem eigenen Fund).
+
+### Fragen
+- Q733-1: MT-I190 Rest und MT-I191 so tragfähig — Zustimmung zum Merge-Gate an `4e992dab`?
