@@ -1911,6 +1911,34 @@ for (const c of [
   });
 }
 
+// Run playhead B (the run start guard): a start the gateway did not make — no
+// run_basis — has no proven place. The bar shows no position until the run's
+// own first move: the time slot empty, the thumb hidden, and the slot and the
+// timeline where they stood (the R237 rule above); the first move brings the
+// run's readout back.
+test("a start without a proven place shows no position until its first move, the slot and the timeline unmoved", async ({ page, context }) => {
+  await prepare(page, context, "desktop", timed(6960), false);
+  await ctl({ op: "status_delta", data: { joint_pos: [-50, 0, 0, 0, 0] } });
+  await settleLayout(page);
+  const at = await timeSlot(page);
+  const noPos = () => page.locator(".viewerPane .scrubBar .sliderInput.noPos").count();
+  expect(await noPos(), "idle: the thumb shown").toBe(0);
+  await ctl({ op: "status_delta",
+    data: { enabled: true, is_enabled: true, interp_state: 2, task_mode: 2, motion_line: 4, program_elapsed_ms: 20000 } });
+  await expect.poll(async () => (await timeSlot(page)).text, { message: "no position before the first move" }).toBe("");
+  await expect.poll(noPos, { message: "the thumb hidden" }).toBe(1);
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const none = await timeSlot(page);
+  expect([none.slot, none.slider], `no position: ${at.text} → empty`).toEqual([at.slot, at.slider]);
+  // The first move, onto the program's path: FEED[1] (line 4, the motion line).
+  await ctl({ op: "status_delta", data: { joint_pos: [3, 20, 0, 0, 0] } });
+  await expect.poll(async () => (await timeSlot(page)).text, { message: "the first move: the run's readout" }).toMatch(/^~/);
+  await expect.poll(noPos, { message: "the thumb back" }).toBe(0);
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const moved = await timeSlot(page);
+  expect([moved.slot, moved.slider], `moved: ${moved.text}`).toEqual([at.slot, at.slider]);
+});
+
 // Codex R237 SP-02: a program just under an hour (59:40) whose entry move (50 s)
 // carries the displayed time past it — the bar, the Sim tab and the Program
 // tab's clock in ONE form, kept when the simulation ends and when a run drops
