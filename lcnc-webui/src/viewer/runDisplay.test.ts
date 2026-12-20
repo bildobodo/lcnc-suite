@@ -26,7 +26,7 @@ vi.mock("../lcncWs", () => ({
   emitTelemetry: () => {},
 }));
 
-const { useRunDisplay } = await import("./runDisplay");
+const { useRunDisplay, runOffPath, START_RECORD_WAIT_MS } = await import("./runDisplay");
 const { runPlayhead } = await import("./runPlayhead");
 const { runLineState } = await import("../trackHighlight");
 const { noteConnectionEdge } = await import("../ws/statusStore");
@@ -205,10 +205,11 @@ describe("the run start does not flash the program's end", () => {
   const run = (x: number, y: number, z: number, mode = AUTO) => tipAt(x, 50, { task_mode: mode }, y, z);
   const lastIndex = (t: ScrubTrack) => t.count - 1;
 
-  it("standing at the end pose after a SEEN start: nothing projected, the line suppressed", async () => {
+  it("standing at the idle pose, its record not here yet: nothing projected, the line suppressed", async () => {
     const t = progTrack(10);
     await fresh(t, 50);
-    await idle();
+    status.value = { data: { interp_state: IDLE, task_mode: AUTO, joint_pos: [0, 0, 150], tool_offset: [0, 0, 50] } };
+    await nextTick();
     for (let k = 0; k < 3; k++) {
       run(0, 0, 100);
       await nextTick();
@@ -216,6 +217,38 @@ describe("the run start does not flash the program's end", () => {
       expect(runLineState.value, "the line suppressed — not the previous run's motion_line").toEqual(
         { line: 0, trusted: false, subName: null });
     }
+  });
+
+  it("standing at the end pose, armed: projected under the cap — off path, never the end", async () => {
+    const t = progTrack(10);
+    await fresh(t, 50);
+    await idle();
+    for (let k = 0; k < 3; k++) {
+      run(0, 0, 100);
+      await nextTick();
+      expect(runPlayhead.value, `frame ${k}: no end attach (base: index ${lastIndex(t)})`).toBeNull();
+      expect(runOffPath.value, "the run's beginning is far: off path").toBe(true);
+    }
+  });
+
+  it("standing at the program's start pose, armed: attached at the beginning (a start dialog, M0, a dwell)", async () => {
+    const t = progTrack(10);
+    await fresh(t, 50);
+    status.value = { data: { interp_state: IDLE, task_mode: AUTO, joint_pos: [100, 0, 150], tool_offset: [0, 0, 50] } };
+    await nextTick();
+    runBasis.value = { runId: 2, state: "sent", programId: "prog-1", startLine: 0, verified: true };
+    run(100, 0, 100);
+    await nextTick();
+    expect(runPlayhead.value?.index, "the first move (a point carries its move's end)").toBe(1);
+  });
+
+  it("a first running frame away from the idle pose has moved: no guard (the projection as before)", async () => {
+    const t = progTrack(10);
+    await fresh(t, 50);
+    await idle();
+    run(0, 0, 50);             // on the end retract, 50 below the idle pose: moved
+    await nextTick();
+    expect(runPlayhead.value?.index, "no guard: the full scan").toBe(lastIndex(t));
   });
 
   it("the first movement off the path near the park: never the end", async () => {
@@ -379,6 +412,45 @@ describe("the run start does not flash the program's end", () => {
     run(-3, 0, 100);
     await nextTick();
     expect(runPlayhead.value?.index, "record 2 armed nothing the second time").toBe(lastIndex(t));
+  });
+
+  it("no run record within START_RECORD_WAIT_MS: the guard ends, the projection as before it", async () => {
+    const t = progTrack(10);
+    await fresh(t, 50);
+    status.value = { data: { interp_state: IDLE, task_mode: AUTO, joint_pos: [0, 0, 150], tool_offset: [0, 0, 50] } };
+    await nextTick();
+    let now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    run(0, 0, 100);
+    await nextTick();
+    expect(runPlayhead.value, "waiting for the record: nothing").toBeNull();
+    now += START_RECORD_WAIT_MS + 1;
+    run(0, 0, 100);
+    await nextTick();
+    expect(runPlayhead.value?.index, "no record came: the start a suite did not make, as before").toBe(lastIndex(t));
+    clock.mockRestore();
+  });
+
+  it("one running frame and then a quiet status: the record wait still ends — on its own timer", async () => {
+    const t = progTrack(10);
+    await fresh(t, 50);
+    status.value = { data: { interp_state: IDLE, task_mode: AUTO, joint_pos: [0, 0, 150], tool_offset: [0, 0, 50] } };
+    await nextTick();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      run(0, 0, 100);
+      await nextTick();
+      expect(runPlayhead.value, "waiting for the record").toBeNull();
+      now += START_RECORD_WAIT_MS + 1;
+      vi.advanceTimersByTime(START_RECORD_WAIT_MS + 1);
+      await nextTick();
+      expect(runPlayhead.value?.index, "no frame came, the wait ended: projected as before the guard").toBe(lastIndex(t));
+    } finally {
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("a time track: standing 300 s (a dialog, M0) opens no reach — the first movement still never the end", async () => {

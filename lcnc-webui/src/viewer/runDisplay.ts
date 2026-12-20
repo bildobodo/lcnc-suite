@@ -6,7 +6,7 @@
 // / limitMarks). They used to be made inside ScrubBar.vue; a device whose
 // simulation is off has no timeline and still sees its run and its marks.
 // ThreeViewer runs both, once.
-import { computed, onUnmounted, ref, shallowRef, watch } from "vue";
+import { computed, onScopeDispose, onUnmounted, ref, shallowRef, watch } from "vue";
 import { status, viewerGcode, viewerInit, gcodeContent, emitTelemetry, runBasis } from "../lcncWs";
 import { connectionEpoch } from "../ws/statusStore";
 import { INTERP_IDLE, TASK_MODE_AUTO } from "../lcnc";
@@ -71,6 +71,12 @@ export const START_STILL = 0.01;
 export const START_REACH_RATE = 4;
 /** …plus this many seconds of slack for a time track. */
 export const START_REACH_SLACK_S = 1;
+/** How long an UNARMED start guard waits for its run record while the
+ *  machine stands: the gateway takes the record before it writes the start,
+ *  so it rides the first running frame or the next. Past this (a start this
+ *  suite did not make, a gateway without the record) the guard ends and the
+ *  projection runs as before the guard. */
+export const START_RECORD_WAIT_MS = 1000;
 
 /** The TWP plane frame the MACHINE is actually holding, from the kins pins
  *  (sampled only on xyzacb-trsrn configs); null when not sampled. The RUN
@@ -169,12 +175,14 @@ export function useRunDisplay(): void {
   let staleRunId: number | null = null;
   /** The start guard (plan run-playhead v3 B, Codex R721 MT721-01): set on an
    *  AUTO run start THIS connection saw (an explicit idle status on this
-   *  connection first). Standing where it started: nothing projected, the
-   *  line suppressed. ARMED — the shown program's own NEW run record with a
-   *  known start line, taken on any standing frame (the record can come a
-   *  frame late, `sending` or after the last run's) — it seeds the watcher
-   *  and, once moving, caps every projection at seed + reach. Ended by the
-   *  first attached output, a movement before it was armed, or a new track. */
+   *  connection first). Standing at the idle status's pose and not armed:
+   *  nothing projected, the line suppressed — for at most
+   *  START_RECORD_WAIT_MS. ARMED — the shown program's own NEW run record
+   *  with a known start line, taken on any standing frame (the record can
+   *  come a frame late, `sending` or after the last run's) — it seeds the
+   *  watcher and caps every projection at seed + reach, standing or moving
+   *  (standing opens no reach). Ended by the first attached output, a
+   *  movement before it was armed, the wait, or a new track. */
   let guard: {
     jp0: number[]; armed: boolean; seedCum: number; timeBased: boolean;
     /** distance tracks: the machine path since the edge */
@@ -183,7 +191,14 @@ export function useRunDisplay(): void {
      *  a dialog, M0, a dwell — opens nothing) */
     movingS: number;
     lastM: readonly number[] | null; lastT: number;
+    /** when the guard began (the unarmed wait) */
+    t0: number;
   } | null = null;
+  /** The joints of the newest idle status: where the machine stood before
+   *  the start — the pose a standing start is measured against (the first
+   *  running frame carries the same pose; a status that starts elsewhere has
+   *  moved). */
+  let idleJoints: number[] | null = null;
 
   /** Arm the start guard from the shown program's own new run record:
    *  seeded at the BEGINNING of the start line's first attributable move (its
@@ -202,7 +217,11 @@ export function useRunDisplay(): void {
     return true;
   }
 
-  watch(st, (d) => {
+  /** The unarmed guard's wait ends on its own: the status may stay quiet
+   *  (one frame, then nothing), and the end of the wait is no frame. */
+  let waitTimer: ReturnType<typeof setTimeout> | null = null;
+  onScopeDispose(() => { if (waitTimer) clearTimeout(waitTimer); });
+  const onStatus = (d: Record<string, any>) => {
     // A run's start and end reset the display FIRST, in this frame — a
     // separate watch on `running` ran after this one and wiped the first
     // frame's projection (an off-path start read "···" until the next frame).
@@ -220,9 +239,15 @@ export function useRunDisplay(): void {
       if (!r && !simMode.value) subExecState.value = null;
       // an AUTO start THIS connection saw: the guard, armed once its record
       // is there (MDI, a macro, a page joining mid-run, a reconnect: none)
-      if (r && sawIdle && d.task_mode === TASK_MODE_AUTO && Array.isArray(d.joint_pos)) {
-        guard = { jp0: [...d.joint_pos], armed: false, seedCum: 0, timeBased: false,
-                  travelled: 0, movingS: 0, lastM: null, lastT: performance.now() };
+      if (r && sawIdle && d.task_mode === TASK_MODE_AUTO && idleJoints) {
+        const now = performance.now();
+        const g = guard = { jp0: idleJoints, armed: false, seedCum: 0, timeBased: false,
+                            travelled: 0, movingS: 0, lastM: null, lastT: now, t0: now };
+        if (waitTimer) clearTimeout(waitTimer);
+        waitTimer = setTimeout(() => {
+          waitTimer = null;
+          if (guard === g && !g.armed) onStatus(st.value);   // the newest status, judged again
+        }, START_RECORD_WAIT_MS + 1);
       }
     }
     if (d.interp_state === INTERP_IDLE) {
@@ -231,27 +256,31 @@ export function useRunDisplay(): void {
         staleRunId = rb && rb.state !== "sending" ? rb.runId : null;
       }
       idleConn = connectionEpoch();
+      idleJoints = Array.isArray(d.joint_pos) ? [...d.joint_pos] : null;
     }
     if (!r || simMode.value) return;
     const t = track.value;
     const jp = d.joint_pos;
     if (!t || !Array.isArray(jp)) return;
-    const standing = !!guard && guard.jp0.length === jp.length
-      && jp.every((v: number, k: number) => Math.abs(v - guard!.jp0[k]!) <= START_STILL);
     if (guard && !guard.armed) {
-      if (standing) armGuard(t);
-      else guard = null;          // moved before its record came: no guard
-    }
-    if (standing) {
-      guard!.lastT = performance.now();   // standing time opens no reach
-      // Standing where the last run left it: no projection at all, and the
-      // line suppressed — the previous run's motion_line is not this run's.
-      runPlayhead.value = null;
-      runOffPath.value = false;
-      runCum.value = null;
-      runLineState.value = { line: 0, trusted: false, subName: null };
-      subExecState.value = null;
-      return;
+      const standing = guard.jp0.length === jp.length
+        && jp.every((v: number, k: number) => Math.abs(v - guard!.jp0[k]!) <= START_STILL);
+      if (!standing) guard = null;     // moved before its record came: no guard
+      else if (!armGuard(t) && performance.now() - guard.t0 > START_RECORD_WAIT_MS) {
+        guard = null;                  // no record: the projection as before the guard
+      } else if (!guard.armed) {
+        // Standing where the last run left it, its record not here yet:
+        // nothing projected, the line suppressed (the last run's
+        // motion_line is not this run's). Armed, a standing start is
+        // projected under the cap like a moving one (a tool-change dialog,
+        // M0, a dwell: the run's beginning, never its end).
+        runPlayhead.value = null;
+        runOffPath.value = false;
+        runCum.value = null;
+        runLineState.value = { line: 0, trusted: false, subName: null };
+        subExecState.value = null;
+        return;
+      }
     }
     // The LIVE tool offset (liveWcsOf): the joints are physical, never
     // inverted with the parse's tool basis. Unknown: no claim this frame.
@@ -339,7 +368,8 @@ export function useRunDisplay(): void {
       viaCall: disp.viaCall, subLine: disp.subName ? t.lines[i] ?? null : null,
     };
     publishSubExec(t, i, disp.subName);
-  });
+  };
+  watch(st, onStatus);
   // Another program (or the same one re-parsed, or none shown): the watcher
   // starts over — the old track's playhead goes with it (P2b-F1 scene). A
   // mid-run pinned re-parse lands here too: the next running status

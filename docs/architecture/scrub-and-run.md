@@ -787,14 +787,19 @@ MT721-02). The START GUARD (plan v3 B, MT721-01): at a run start the machine
 usually stands where the last run ended — this program's END, which the
 full scan found ("99 %" for the first frames). For an AUTO start this
 connection SAW (an explicit idle status on the same connection epoch first),
-while every joint stays within `START_STILL` of the edge nothing is
-projected and the line is suppressed (the previous run's `motion_line` is
-not rescued — run 4 on the LAN sim showed "99 %" through a 26 s tool-change
-dialog). The guard is ARMED on any standing frame by the shown program's own
-new run record (`sending` or `sent`, its `programId` the payload's, a known
-`startLine`, never the runId a finished run left at the idle status — the
+while every joint stays within `START_STILL` of the idle status's pose and
+the guard is not yet armed, nothing is projected and the line is suppressed
+(run 4 on the LAN sim showed "99 %" through a 26 s tool-change dialog). The
+guard is ARMED on any standing frame by the shown program's own new run
+record (`sending` or `sent`, its `programId` the payload's, a known
+`startLine`, never the runId a finished run left — taken once per idle
+stretch, at the run's end edge or a connection's first idle status; the
 gateway takes the record before it writes the start, so it can trail the
-first running frame): the watcher is seeded at the beginning of the start
+first running frame); no record within `START_RECORD_WAIT_MS` (1 s, on its
+own timer — a quiet status sends no further frame; a start this suite did
+not make) ends the guard and the projection runs as before it, and so does a
+first movement before it was armed (a status that starts away from the idle
+pose has moved). Armed — standing or moving, standing opens no reach — the watcher is seeded at the beginning of the start
 line's first move and, once it moves, every projection is capped at seed +
 reach (distance: the path travelled since the edge + the escape radius;
 time: the wall time spent MOVING × `START_REACH_RATE` + 1 s — a dialog, M0 or
