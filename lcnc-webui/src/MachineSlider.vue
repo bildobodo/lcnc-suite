@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { usePermissions } from './permissions';
 import { INPUT_DEFS, type InputType } from './machineControls';
 import { useGateExplain } from './gateExplain';
+import { absoluteValue, axisOf, gridFrom, relativeSteps, type SliderAxis } from './sliderGesture';
 
 defineOptions({ inheritAttrs: false });
 
@@ -12,7 +13,18 @@ const props = defineProps<{
   min?: number;
   max?: number;
   step?: number;
+  /** The touch gesture (speeds plan v5 S1): `absolute` (default) sets the value
+   *  at the finger and follows it from the first pixel; `relative` (the rate
+   *  rows) counts whole steps from the shown value — a tap never jumps. */
+  drag?: 'absolute' | 'relative';
+  /** The model follows a touch drag WHILE it moves (the scrub timeline: its
+   *  manual move pauses playback and poses the model). Every other slider holds
+   *  the draft until the release — a cancelled gesture commits nothing. */
+  live?: boolean;
 }>();
+/** The touch gesture's draft while it runs, null at its end — an owner that
+ *  shows the value elsewhere (a rate row's head) follows the draft. */
+const emit = defineEmits<{ draft: [value: number | null] }>();
 
 const model = defineModel<number>();
 const can = usePermissions();
@@ -29,9 +41,147 @@ const { active: explainActive, reason: explainReason, explain } =
 function onInput(e: Event) {
   model.value = Number((e.target as HTMLInputElement).value);
 }
+
+// ── The touch gesture (speeds plan v5 S1) ────────────────────────────────
+// A native range freezes a touch drag for ~15 px (headless Chromium 148;
+// ~32 px on the machine's touchscreen), then jumps several steps at once
+// (S1.0 spike). For a TOUCH pointer the slider runs the gesture itself: a
+// non-passive touchstart cancel keeps the UA's slider out of it (candidate 2
+// of the spike: no UA value change, no UA input/change). A mouse and a pen
+// keep the native input — no dead zone there.
+const el = ref<HTMLInputElement | null>(null);
+const draft = ref<number | null>(null);
+const shown = computed(() => draft.value ?? model.value);
+const lo = () => props.min ?? 0;
+const hi = () => props.max ?? 100;
+const st = () => props.step ?? 1;
+
+// Measured from the ResizeObserver, after the layout — never read in a
+// pointer handler (CLAUDE.md, the layout-read lesson). `travel` is the thumb
+// centre's run in CLIENT pixels (the inline size less one thumb, times the
+// CSS zoom: pointer coordinates are zoomed, the observer's box is not).
+let travel = 0;
+let axis: SliderAxis = { axis: 'x', sign: 1 };
+let thumb = 16;
+let zoom = 1;
+let padStart = 0;   // the padding before the min end, along the axis (CSS px)
+let ro: ResizeObserver | null = null;
+
+function measure(inline: number) {
+  const e = el.value;
+  if (!e) return;
+  const cs = getComputedStyle(e);
+  axis = axisOf(cs.writingMode, cs.direction);
+  thumb = parseFloat(cs.getPropertyValue('--range-thumb')) || 16;
+  zoom = (e as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom ?? 1;
+  const pad = (side: string) => parseFloat(cs.getPropertyValue(`padding-${side}`)) || 0;
+  padStart = axis.axis === 'x' ? (axis.sign > 0 ? pad('left') : pad('right'))
+                               : (axis.sign > 0 ? pad('top') : pad('bottom'));
+  travel = Math.max(0, (inline - thumb) * zoom);
+}
+
+interface Gesture { id: number; at: number; v0: number; v: number }
+let g: Gesture | null = null;
+
+function coord(e: PointerEvent): number {
+  return axis.axis === 'x' ? e.clientX : e.clientY;
+}
+
+/** The value at the finger for `absolute`: the position along the axis from
+ *  the min end's thumb centre. The element's place is read at the press — the
+ *  press changed nothing in the DOM yet, so this read forces no layout. */
+function valueAt(e: PointerEvent): number {
+  const r = el.value!.getBoundingClientRect();
+  const half = (thumb / 2 + padStart) * zoom;
+  const p = coord(e);
+  const start = axis.axis === 'x' ? (axis.sign > 0 ? r.left + half : r.right - half)
+                                  : (axis.sign > 0 ? r.top + half : r.bottom - half);
+  const frac = travel > 0 ? ((p - start) * axis.sign) / travel : 0;
+  return absoluteValue(frac, lo(), hi(), st());
+}
+
+function apply(v: number) {
+  if (!g || v === g.v) return;
+  g.v = v;
+  if (props.live) {
+    const e = el.value!;
+    e.value = String(v);
+    // The owner's `@input` (the scrub bar's pause) and our model write.
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+  } else {
+    draft.value = v;
+    emit('draft', v);
+  }
+}
+
+/** The gesture's end. `commit`: its own pointer's release — ONE change if the
+ *  value differs from the start. Otherwise (a cancel, a lost capture, a gate
+ *  loss): a held draft is discarded, nothing is sent, the row shows the
+ *  owner's value again; a live slider ends where it is. */
+function finish(commit: boolean) {
+  const gg = g;
+  if (!gg) return;
+  g = null;
+  const changed = gg.v !== gg.v0;
+  if (!props.live) {
+    if (commit && changed) model.value = gg.v;
+    draft.value = null;
+    emit('draft', null);
+  }
+  if (commit && changed) el.value?.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function onPointerDown(e: PointerEvent) {
+  explain(e);
+  if (e.pointerType !== 'touch' || isDisabled.value || g) return;
+  const v0 = model.value ?? lo();
+  g = { id: e.pointerId, at: coord(e), v0, v: v0 };
+  el.value?.setPointerCapture(e.pointerId);
+  if ((props.drag ?? 'absolute') === 'absolute') apply(valueAt(e));
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!g || e.pointerId !== g.id) return;
+  if ((props.drag ?? 'absolute') === 'absolute') { apply(valueAt(e)); return; }
+  const k = relativeSteps((coord(e) - g.at) * axis.sign, travel, lo(), hi(), st());
+  apply(gridFrom(g.v0, k, lo(), hi(), st()));
+}
+
+function onPointerEnd(e: PointerEvent) {
+  if (!g || e.pointerId !== g.id) return;
+  finish(e.type === 'pointerup');
+}
+
+function onTouchStart(e: TouchEvent) {
+  // Candidate 2 (S1.0): the UA's slider never sees a touch — no jump at the
+  // press, no dead zone, no UA input/change. Pointer events still arrive.
+  if (!isDisabled.value) e.preventDefault();
+}
+
+// A gate that closes during the gesture (E-Stop, disarm, a run's end) ends it
+// for good: discarded like a cancel; a gate that re-opens before the release
+// does not revive it (the next press starts a new one).
+watch(isDisabled, (d) => { if (d) finish(false); });
+
+onMounted(() => {
+  const e = el.value!;
+  e.addEventListener('touchstart', onTouchStart, { passive: false });
+  ro = new ResizeObserver((entries) => {
+    const box = entries[entries.length - 1]?.contentBoxSize?.[0];
+    if (box) measure(box.inlineSize);
+  });
+  ro.observe(e);
+});
+onBeforeUnmount(() => {
+  el.value?.removeEventListener('touchstart', onTouchStart);
+  ro?.disconnect();
+  ro = null;
+  g = null;
+});
 </script>
 
 <template>
-  <input @input="onInput" v-bind="$attrs" :data-control="gate" type="range" :disabled="isDisabled" :min="min" :max="max" :step="step" :value="model" @contextmenu.prevent
-         :title="explainActive ? explainReason : ($attrs.title as string | undefined)" @pointerdown="explain">
+  <input ref="el" @input="onInput" v-bind="$attrs" :data-control="gate" type="range" :disabled="isDisabled" :min="min" :max="max" :step="step" :value="shown" @contextmenu.prevent
+         :title="explainActive ? explainReason : ($attrs.title as string | undefined)" @pointerdown="onPointerDown"
+         @pointermove="onPointerMove" @pointerup="onPointerEnd" @pointercancel="onPointerEnd" @lostpointercapture="onPointerEnd">
 </template>

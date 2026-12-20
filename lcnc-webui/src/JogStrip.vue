@@ -84,6 +84,13 @@ const emit = defineEmits<{
   (e: "resetAngularJogVel"): void;
 }>();
 
+// A touch drag's draft (MachineSlider `draft`): what the readout shows while
+// the finger moves — the preselection changes at the release.
+const jogDraft = ref<number | null>(null);
+const angularDraft = ref<number | null>(null);
+const jogShown = computed(() => jogDraft.value ?? props.jogVel);
+const angularShown = computed(() => angularDraft.value ?? props.angularJogVel);
+
 const can = usePermissions();
 // Plane radio title (U-06): the gate's own reason while it is closed —
 // the same sentence the gateway would deny set_kins_mode with — else the
@@ -700,16 +707,16 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
           <span class="label-muted">{{ abcAxes.length > 0 ? 'Linear' : 'Speed' }}</span>
           <!-- value + unit in ONE cell (a portrait grid row keeps its four
                cells); the unit follows its source (design wave D0, UI-N02) -->
-          <span class="jogSpeedVal stack-micro"><span class="val-mono val-slot">{{ Math.round(jogVel * 60) }}</span><span class="label-muted">{{ linearUnit }}/min</span></span>
-          <MachineSlider gate="jogSpeed" :aria-label="abcAxes.length > 0 ? 'Linear jog speed' : 'Jog speed'" :aria-valuetext="`${Math.round(jogVel * 60)} ${linearUnit}/min`" :min="minJogVel" :max="maxJogVel" :step="0.1" :modelValue="jogVel" @update:modelValue="(v: number | undefined) => { if (v != null) emit('update:jogVel', v) }" class="vSlider" />
+          <span class="jogSpeedVal stack-micro"><span class="val-mono val-slot">{{ Math.round(jogShown * 60) }}</span><span class="label-muted">{{ linearUnit }}/min</span></span>
+          <MachineSlider drag="relative" gate="jogSpeed" :aria-label="abcAxes.length > 0 ? 'Linear jog speed' : 'Jog speed'" :aria-valuetext="`${Math.round(jogShown * 60)} ${linearUnit}/min`" @draft="jogDraft = $event" :min="minJogVel" :max="maxJogVel" :step="0.1" :modelValue="jogVel" @update:modelValue="(v: number | undefined) => { if (v != null) emit('update:jogVel', v) }" class="vSlider" />
           <!-- A reset shows the value it returns to and names it (N90) -->
           <MachineBtn type="jogSpeedReset" @click="emit('resetJogVel')"
                       :aria-label="linearResetName" :title="linearResetName">{{ Math.round(defaultJogVel * 60) }}</MachineBtn>
         </div>
         <div v-if="abcAxes.length > 0" class="speedCol stack-controls">
           <span class="label-muted">Rotary</span>
-          <span class="jogSpeedVal stack-micro"><span class="val-mono val-slot">{{ Math.round(angularJogVel * 60) }}</span><span class="label-muted">°/min</span></span>
-          <MachineSlider gate="jogSpeed" aria-label="Rotary jog speed" :aria-valuetext="`${Math.round(angularJogVel * 60)} °/min`" :min="minAngularJogVel" :max="maxAngularJogVel" :step="0.1" :modelValue="angularJogVel" @update:modelValue="(v: number | undefined) => { if (v != null) emit('update:angularJogVel', v) }" class="vSlider" />
+          <span class="jogSpeedVal stack-micro"><span class="val-mono val-slot">{{ Math.round(angularShown * 60) }}</span><span class="label-muted">°/min</span></span>
+          <MachineSlider drag="relative" gate="jogSpeed" aria-label="Rotary jog speed" :aria-valuetext="`${Math.round(angularShown * 60)} °/min`" @draft="angularDraft = $event" :min="minAngularJogVel" :max="maxAngularJogVel" :step="0.1" :modelValue="angularJogVel" @update:modelValue="(v: number | undefined) => { if (v != null) emit('update:angularJogVel', v) }" class="vSlider" />
           <MachineBtn type="jogSpeedReset" @click="emit('resetAngularJogVel')"
                       :aria-label="rotaryResetName" :title="rotaryResetName">{{ Math.round(defaultAngularJogVel * 60) }}</MachineBtn>
         </div>

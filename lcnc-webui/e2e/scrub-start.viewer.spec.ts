@@ -475,6 +475,37 @@ test.describe("a real touch tap", () => {
     const sent = ((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string }[] }).cmds ?? [];
     expect(sent.map(c => c.cmd), "a tap sends nothing to the machine").toEqual([]);
   });
+
+  // The timeline's own touch gesture (speeds plan v5 S1, 2026-12-20): the
+  // scrub is `live` and absolute — the press seeks to the finger, a drag
+  // follows from the first pixel (the native range froze ~15 px headless,
+  // ~32 px on the machine's panel, then jumped), nothing goes to the machine.
+  test("touch Full HD: a touch on the timeline seeks to the finger and a drag follows from the first pixel", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    await prepare(page, context, "touch-fullhd");
+    await simOn(page).check();
+    await scrubTo(page, 0.1);
+    const s = slider(page);
+    await expect(s).toBeEnabled();
+    const max = Number(await s.getAttribute("max"));
+    const b = (await s.boundingBox())!;
+    const p = { x: b.x + b.width * 0.75, y: b.y + b.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
+    await ctl({ op: "clearCmds" });
+    const at = (x: number) => cdp.send("Input.dispatchTouchEvent", { type: x < 0 ? "touchEnd" : "touchMove",
+      touchPoints: x < 0 ? [] : [{ x, y: p.y, id: 1, radiusX: 5, radiusY: 5, force: 1 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...p, id: 1, radiusX: 5, radiusY: 5, force: 1 }] });
+    const down = Number(await s.inputValue());
+    expect(Math.abs(down / max - 0.75), `the press seeks to the finger: ${down} of ${max}`).toBeLessThan(0.05);
+    const values: number[] = [];
+    for (let d = 1; d <= 6; d++) { await at(p.x + d); values.push(Number(await s.inputValue())); }
+    expect(values[1]! > down, `a 2 px drag moved the position, no dead zone: ${down} → ${values.join(" ")}`).toBe(true);
+    for (let i = 1; i < values.length; i++) expect(values[i]!, values.join(" ")).toBeGreaterThanOrEqual(values[i - 1]!);
+    await at(-1);
+    expect(Number(await s.inputValue()), "the release keeps the position").toBe(values.at(-1));
+    const sent = ((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string }[] }).cmds ?? [];
+    expect(sent.map(c => c.cmd), "a scrub sends nothing to the machine").toEqual([]);
+  });
 });
 
 // Every form of the bar, measured: its rows inside it (one row; two under

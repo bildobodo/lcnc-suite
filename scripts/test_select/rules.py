@@ -240,7 +240,7 @@ RULES: tuple[Rule, ...] = (
              "MachineChoice.vue", "choiceGroup.ts", "btnHint.ts", "FloatingOverlays.vue",
              "gateExplain.ts", "useNumberKeypad.ts", "inputSession.ts", "NumberKeypadStrip.vue",
              "TextKeypadStrip.vue", "textKeyboardPages.ts", "mathEval.ts", "Btn.vue",
-             "MachineBtn.vue", "holdGesture.ts", "holdFill.ts", "MachineInput.vue", "MachineToggle.vue", "MachineSlider.vue",
+             "MachineBtn.vue", "holdGesture.ts", "holdFill.ts", "MachineInput.vue", "MachineToggle.vue", "MachineSlider.vue", "sliderGesture.ts",
              "MachineSelect.vue", "MachineRadio.vue", "MachineColor.vue", "Gate.vue",
              "permissions.ts", "machineControls.ts",
              "actionAdmission.ts", "lcnc.ts", "defaults.ts", "settingsSaveStatus.ts", "fieldState.ts", "deviceToken.ts", "simShown.ts", "features.ts",

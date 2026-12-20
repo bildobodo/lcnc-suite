@@ -1478,7 +1478,7 @@ onUnmounted(releaseSim);
       <span class="rowBreak" aria-hidden="true"></span>
       <div ref="sliderWrap" class="sliderWrap">
         <MachineSlider gate="scrubPos" class="sliderInput rangeOverlayTrack" :min="0" :max="cumMax"
-                       :step="cumMax / 2000 || 1" v-model="sPos" :disabled="!simMode"
+                       :step="cumMax / 2000 || 1" v-model="sPos" :disabled="!simMode" live
                        title="Scrub the program — poses the machine model, nothing moves"
                        @input="onScrubInput" />
         <!-- Timeline overlays, non-interactive (the Simulation tab
