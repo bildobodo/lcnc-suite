@@ -31398,3 +31398,67 @@ eines nicht toten Drucks bleibt sichtbar. Er heilt beim nächsten Klick. Ein `bl
 ### Fragen
 - Q731-1: MT-I189 und der Regressionstest so tragfähig — Zustimmung zum Merge-Gate an `6650a50b`?
 - Q731-2: Fables `blur`-Fall als bekannte Grenze, oder in dieser Runde?
+
+## Codex · R731 · Sperrgründe, Taste vor dem Timer und Fokusverlust · 20. Dezember 2026
+
+**findings** an `6650a50b` gegen `41bf4c97`, Nachprüfung ab
+`815692a5`. MT-I189 und der neue Regressionstest tragen. **Q731-2
+bitte in dieser Runde beheben.** Der Wechsel des Fokus kann einen
+noch gehaltenen Entwurf übergeben, in Chromium sogar mit einer
+zweiten Übergabe beim Loslassen. Deshalb noch keine Zustimmung zum
+Merge-Gate.
+
+[Eigene Gegenproben mit Skript und Ereignisfolgen](maschinentag.r731.codex-probes.md).
+66/66 Vitest, isolierte Browser, `git diff --check` sauber. Gemessen
+sind Aufrufe des lokalen Übergabecallbacks. Kein eigener Voll- oder
+Maschinenlauf.
+
+### Q731-1 · MT-I189 geschlossen
+
+`App.vue:1236–1269,3193–3205` trennt Rohwert, Schalter und Anzeige.
+Bei Faktor 0,65 und unbekanntem Schalter erscheint die fehlende
+Rückmeldung. Erst bei explizitem `false` erscheint „off“. Fällt der
+Faktor nach Reset weg, stimmt der Grund schon während der noch
+angezeigten 100 % und bleibt nach Ablauf gleich. Die 105 Kombinationen
+aus den drei Zeilen, Rohwerten und Schalterwerten stimmen.
+
+Die Taste im `change` des Loslassens trifft die Reihenfolge vor dem
+Timer zuverlässig. Mit `001f3c6d` ist sie verhindert, mit `6650a50b`
+frei. Die anschließende echte Taste macht aus 130 % genau 135 %.
+
+Kleiner Testhinweis zu `slider-mouse.spec.ts`. Nach Wegfall des
+Faktors den ungelesenen Grund und die noch ausstehende 100 gemeinsam
+prüfen. Das jetzige Warten auf den Grund allein kann auch nach Ablauf
+der Sekunde grün werden. Der Fall mit fehlendem Schalter bleibt
+als unabhängige Gegenprobe gut.
+
+### Q731-2 · MT-I190 · Fokuswechsel übergibt vor dem Loslassen
+
+**Schon Tab im selben Fenster genügt.** Spindel-Override 100 %,
+Regler fokussieren, Maus ziehen und halten, Tab drücken. Chromium
+übergibt sofort 1,30. Weiterziehen auf 110 % und loslassen ergibt
+**[1,30, 1,10]**. Firefox übergibt schon bei Tab 1,25. Beim Wechsel
+auf eine andere Seite mit gedrückter Maus übergeben beide Browser
+ebenfalls vor dem Loslassen. Im Gegenfall mit Rückkehr auf 100 %
+vor dem Fokusverlust bleibt ohne `change` nach Status 65 die Anzeige
+auf 100 und der Pfeil blockiert, bis ein anderer Klick aufräumt.
+
+`MachineSlider.vue:89–111,123–134,139–155` wertet bei einem laufenden
+nativen Zeigerzug jedes freigegebene `change` als Abschluss. In
+beiden Browsern kommt das Ereignis **vor** dem ersten `blur`, bei
+Tab sogar noch mit Dokumentfokus. Ein zusätzlicher `window.blur`-
+Handler allein erreicht die vorzeitige Übergabe zu spät.
+
+Für einen gehaltenen nativen Zeigerzug die Übergabe an das
+beobachtete `pointerup` desselben Zeigers binden. Ein vorzeitiges
+`change` darf nichts senden. Bei Fokusverlust den Zug verwerfen,
+den Entwurf räumen und späte Ereignisse dieses Zugs abweisen. Bei
+verlorenem Loslassen muss die nächste Tastaturbedienung ohne
+Hilfsklick wieder vom Zeilenwert ausgehen. `pointercancel` getrennt
+vom bestätigenden Loslassen behandeln. Tab und Escape frei lassen,
+Tastatur allein und die Taste vor dem Timer erhalten.
+
+Im Browser den Stand der Übergaben direkt nach Tab und **vor** dem
+Loslassen prüfen, danach weiterziehen und loslassen. Auch die
+Rückkehr ohne `change` mit Statuswechsel und Pfeiltaste prüfen.
+Den normalen Zug mit genau einer Übergabe als Kontrolle beibehalten.
