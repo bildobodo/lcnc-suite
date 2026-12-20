@@ -794,8 +794,23 @@ claim while the configured joints stand at the idle pose (`viewer_init`
 0.01°), the line SUPPRESS on every path; the first move ends it for the run.
 The last run's `motion_line` stays locked until a new positive line, and the
 timeline shows no position from the last run until this run's first own
-(`runStartPos`: the start the run record proves, else none — no thumb, no
-time, no percent). Anything unproven: no guard. Different → the verify parse is the re-parse, published.
+(`runStartPos`: the start the run record proves — a NEW run id against the
+last adopted idle; a gateway start whose last idle already carries its id
+stays unproven, never an older start line from coalesced frames (Codex R739
+MT739-03) — else none: no thumb, no time, no percent). Until that first own
+position after a guarded start, ONLY the run's own line places it (rule 8,
+Fable R738 F1, Codex R739 MT739-01/02): its `motion_line` as ONE contiguous,
+trusted main-program span (`mainLineSpan`, the start line's check), projected
+over exactly that span's segments (`ownLineSegments` → `projectOntoTrack(…,
+segs)`) — no cum window (it reached the neighbour lines), no full scan, no
+latch: a miss keeps the proven start (or nothing) and the next frame tries
+again. A program ending at a park point on its own last section otherwise came
+back at its old end with the first move. A run that never reports a trusted
+main-program line shows no position (accepted, R739). A run's state belongs to
+its connection, visibility epoch and run id: a change seen only while running
+discards it — no guard, the hide not guarded, A's rules (Codex R738 MT-I195);
+a bar rebuilt during a run takes its place at the mount (MT-I196). Anything
+unproven: no guard. Different → the verify parse is the re-parse, published.
 Banner reason "tool offset changed — checking" (in the HUD's "?"). A pinned parse seeds the tool
 basis. Tests: `native_start_probe.py` behind `test_start_tlo_worker.py`
 (one fresh process per case; Codex's R54/R53 counterexamples differ, his R55
