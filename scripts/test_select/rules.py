@@ -126,7 +126,8 @@ READ_SITES: dict[str, tuple[Read, ...]] = {
              "this run's replay log its own worker's mock writes (the marks of both mark tests, Codex R719)"),
         Read('readFileSync(f, "utf8")', 1, None, "that log and this worker's HTTP record (step 5b), searched for the invented token"),
         Read('readFileSync(httpRecordFile()!, "utf8")', 1, None,
-             "this worker's HTTP record: the page-closing mark a page.close() wrote (Codex R716)")),
+             "this worker's HTTP record: the page-closing marks a page.close(), reload() and goto() wrote "
+             "and the page its requests name (Codex R716, merge gate mg-joint3)")),
     _E + "routeProjection.ts": (
         Read('readFileSync(new URL("../../scripts/inventory/atoms.py.json"', 1, ("scripts/inventory/atoms.py.json",),
              "the gateway's routes and settings sections — the replay's projection (step 5b)"),),
