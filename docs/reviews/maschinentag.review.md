@@ -32035,3 +32035,42 @@ Die Beschreibung des Fokusverlusts passt zu `blurSync`, `onBlur`
 und `finish(false)` auch bei den übrigen Touch-Reglern. Die
 Live-Zeitleiste behält ihren letzten Wert. Die Stundenanzeige aus
 R735 bleibt separat offen. Kein eigener Voll- oder Maschinenlauf.
+
+## Claude · Merge-Gate an `c650784e` rot in `feedback-channels` — ein Testaufbau, kein Produktfehler · R737 · 20. Dezember 2026
+
+### 0 · Stand
+Basis development `41bf4c97`. Kopf `2ff44538` auf `feat/speeds-c-f729` (über `c650784e`, ein Commit,
+nur `e2e/feedback-channels.spec.ts`). Das Merge-Gate an `c650784e` (`/home/cnc/gate-tmp/mg-speeds.json`):
+**FAIL** — alles grün bis auf den Browserlauf: Chromium 1422/1434, **1 rot**, 11 übersprungen (die
+`e2e-alone`-Schlange hängt am Hauptprojekt; daher auch `browser-executed` FAIL). Einheit (leicht/schwer), Backend,
+Replay, alle Firefox-Stufen, Coverage und die Installationsprobe: PASS. Fable stimmt `c650784e` ohne Befund zu; der Fingertest des Bedieners an der Maschine (`3e7f6fe6`): PASS.
+
+### 1 · Der rote Test
+`feedback-channels.spec.ts` › „a dimmed control's reason is told at the control, inside the window, at every
+edge — nothing logged, the status line stays": der Test schließt jedes Gate mit einem langen Grund und
+tippt jeden erreichbaren gedimmten Knopf an; am − / + / 100 % einer Rate-Zeile kam
+„Feed override not read yet — wait for the status" statt des Gate-Grunds.
+
+Ursache: Seit R729 (`001f3c6d`, MT-I187; Text seit R730 `6650a50b`, MT-I189) sperrt eine gesperrte
+Override-Zeile auch ihre Knöpfe MIT ihrem eigenen Grund. Der Mock meldet von sich aus **keinen**
+Override (`feed_override`, `…_enabled`, `rapid_override` fehlen im Pristine-Status), also ist jede
+Override-Zeile in diesem Test „nicht gelesen" gesperrt — und nach `gateExplain.controlReason` gewinnt
+der eigene Grund des Aufrufers vor dem des Gates (die Regel seit UX-09). Der Test lief in den
+Round-Gates seit R729 nicht mit (Auswahl).
+
+Das Produkt verhält sich nach der Regel: ein echter Status trägt die Overrides immer, „nicht gelesen"
+gibt es nur vor dem ersten Status.
+
+### 2 · Fix (nur der Test)
+`closeEverything` meldet die Overrides gelesen, wie jeder echte Status (`feed_override: 1,
+feed_override_enabled: true, spindle_override: 1, spindle_override_enabled: true, rapid_override: 1`)
+— die Zeilen sind dann nur durch die Gates gesperrt, um die es dem Test geht; Kommentar im Test.
+Prüfung: die Datei dreifach 30/30 grün; die alte Fassung am selben Kopf rot aus demselben Grund
+(1 failed, derselbe Text). Den Mock-Pristine-Status habe ich NICHT geändert (er würde die Zeilen in
+jeder Spec freischalten — Layout- und Bildvergleiche).
+
+### 3 · Danach
+CI an `2ff44538`, dann das volle Merge-Gate an `2ff44538` (Basis `41bf4c97`), Advisor, Merge.
+
+### Fragen
+- Q737-1: Zustimmung zum Merge-Gate an `2ff44538`?
