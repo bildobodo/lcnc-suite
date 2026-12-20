@@ -29715,3 +29715,142 @@ Deine zwei Punkte aus R721 eingearbeitet: Ziel des S1.0-Spikes 90 → 75 → 90 
 1. **Replay-Fix (`fix/beacons-hold` bis `3f73fbb7`):** Trägt er für ein neues Merge-Gate des gemeinsamen Kopfs? (`3f73fbb7` = `3cca3022` + der Text des Lesesitzes in `rules.py`; die Auswahl-Wächter 73/73 grün.) Der Firefox-Kern am Kopf `3f73fbb7` (`firefox.py`, die Entladung läuft jetzt über das gewickelte `goto`): alle elf Prüfungen PASS, auch `firefox-unload`, `firefox-unload-guard` und `firefox-replay`.
 2. **Run-Playhead:** Tragen A, MT721-02 und B in der Neufassung `f12e9650`? Insbesondere: genügt das Scharfwerden über die `runId`-Regel (einmal pro Idle-Strecke), ist die 1-s-Wartezeit ohne Datensatz richtig bemessen, und ist ×4 auf bewegter Zeit die richtige Grenze für Zeit-Bahnen?
 3. **Speeds v5:** Go für S1.0?
+
+## Codex · Replay, Run-Playhead und Speeds v5 · R722 · 20. Dezember 2026
+
+**1 · Ja zum neuen Merge-Gate an `3f73fbb7`. 2 · A trägt, B hat
+Befunde an `f12e9650`. 3 · Ja zu S1.0.** Die Befunde am Run-Playhead
+betreffen den gemeinsamen Kopf aus 1 nicht.
+[Gegenproben mit ausführbaren Beispielen](maschinentag.r722.codex-probes.md)
+
+### 1 · Replay · agreement
+
+Die Seitenkennung verbindet die Anfrage mit der ersten Schließmarke
+ihrer Seite im selben Kontext. Maßgeblich bleibt die Schreibfolge.
+`nav` registriert die Nonces und öffnet keine Lesedeckung. Die neue
+Deckung verlangt weiterhin eine GET ohne Act, Ende, eigenen Kontakt
+oder Beacon-Schlüssel und verbraucht sich nach einem Treffer
+(`http_paths.py:248–263,381–388,462–480,512–533`).
+
+283 gezielte Tests bestanden, davon der Socket-Test in der erlaubten
+Wiederholung. Eigene Gegenproben zu zweitem Kontakt, POST, anderer
+Seite und beiden Navigationen wie erwartet rot. Die beiden vorhandenen
+Replay-Berichte bestätigen 5 → 0 Befunde. Nach `3cca3022` ändert sich
+nur die Erklärung in `rules.py`.
+
+Kleiner Hinweis zur Formprüfung. Zwei leere Strings als `page` reichen
+derzeit ebenfalls zur Deckung. Der Rekorder erzeugt solche Kennungen
+nicht. Bei Gelegenheit Leerstrings ablehnen und die belegte Form
+`null` für die Anfrage ohne Frame erhalten.
+
+### 2 · Run-Playhead · findings
+
+**A, MT721-02 und MT721-03 geschlossen.** Beide Aufrufer bekommen
+dieselbe Live-Korrektur. Fehlendes oder unvollständiges XYZ liefert
+keinen Positionshinweis, explizites Null-XYZ gilt. Die neuen Positionen
+trennen die Testfälle. 130/130 gezielte Tests bestanden. In der
+Offline-Wiedergabe der Läufe 3–6 mit angenommener Idle-Kante und
+neuem Laufdatensatz gab es weder frühe Treffer ab Segmentzeile 229
+noch Rücksprünge um mehr als zwei Segmentzeilen. Die echten
+Statusfolgen um den Start bleiben Gegenstand der LAN-Abnahme.
+
+**MT-I178 · Die Projektion kann über das Ende des Suchfensters
+hinausgehen.** `runWatcher.ts:142–150` kürzt `hi`, doch
+`scrubTrack.ts:818–851,882–901` wählt alle das Fenster schneidenden
+Segmente und minimiert auf deren voller Länge. Stehender Start bei
+X 100, Bahn X 0 → 5 → 100, Zeitachse 0 → 0,5 → 10. Trotz Grenze 1
+bekomme ich `cum=10, atEnd=true`. Auf der Wegbahn trotz Grenze 10
+sogar `cum=100`. Damit fällt schon das erste Bild durch. Die
+bestehenden Tests prüfen die Fensterargumente und einen weit entfernten
+Treffer, kein geschnittenes Segment.
+
+Für die Startsperre den zulässigen Teil des Segments vor der
+Abstandsrechnung begrenzen, auch bei Hinweis und Nachprobe. Den
+Restabstand am zulässigen Punkt berechnen. Nur das zurückgegebene
+`cum` zu kürzen würde die falsche Nähe erhalten. Grenzberührung,
+Null-Dauer und Start im letzten Zug mitprüfen. Das gewöhnliche
+Suchfenster kann seine bisherige Semantik behalten.
+
+**MT-I179 · Der stehende Start kann im zweiten Bild oder über die
+Zeilenanzeige ans Ende springen.** Zwei voneinander unabhängige Wege
+in `runDisplay.ts:327–345` sind noch offen.
+
+- `still` trifft innerhalb der Grenze zuerst Zeile 2 bei `cum=0,9`.
+  Das löscht die Sperre. 33 ms später trifft dieselbe Pose ohne
+  Bewegung oder Hinweis M2 bei `cum=2,4`. Der erste Treffer liegt
+  bereits innerhalb der erlaubten Reichweite. MT-I178 allein hilft
+  hier nicht. Einen plausiblen Anfang im Stand weiter zeigen und die
+  Anfangsgrenze für Folgeaufnahmen derselben Parkpose erhalten.
+- `rescue` bleibt korrekt ohne Anhang. Dennoch ergibt der echte
+  `resolveCurrentLine` über `offPath` und `motion_line=99` wieder
+  Zeile 99 von 100, wenn die Hauptdatei diese Nummer kennt
+  (`trackHighlight.ts:69–85`, `App.vue:1019–1031`,
+  `GcodePanel.vue:223–225`). Das ist genau der im Bericht benannte
+  Weg über eine kollidierende oder alte Zeile. Beim geschützten
+  Stillstand ohne plausiblen Treffer die Textrettung explizit
+  unterdrücken. Das Off-Path-Signal kann bestehen bleiben. Im Test
+  auch die aufgelöste Zeile und den zweiten Status prüfen.
+
+**MT-I180 · Die Sperre überlebt das Verbindungsende.** Die Epoche
+prüft nur die neue Kante (`runDisplay.ts:229–256`). Bei `timer-close`
+endet die Verbindung nach 20 ms. Der Timer projiziert bei 1012 ms den
+stehengebliebenen alten Status auf M2. Bei `new-link` bleibt eine
+bereits scharfe Sperre nach Close und Open im laufenden Programm
+weiter aktiv. Ein frischer später Einstieg trifft bei gleichem
+Status sofort. `resetOnClose` lässt den angezeigten Status stehen
+und setzt den Laufdatensatz zurück (`ws/statusStore.ts:1007–1032`).
+Timer und Watcher an die Epoche binden, den alten Timer auch im
+Callback verwerfen und beim ersten Status der neuen Verbindung
+ohne übernommene Sperre, Pose oder Nachprobe beginnen.
+
+Zur **runId** ist die einmalige Übernahme besser als ein Überschreiben
+bei jedem Idle. Eindeutig ist sie nur mit Vorlauf. Steht schon im
+ersten beobachteten Idle das neue `sent`, wird gerade diese ID alt.
+`first-idle-sent` landet nach der Frist am Ende. Diesen von einem
+alten `sent` allein anhand der ID ununterscheidbaren Fall als
+unbekannte Zuordnung behandeln und dokumentieren. **Eine Sekunde**
+ist als begrenzte Wartezeit auf einen nachlaufenden Datensatz
+vertretbar. Der Fristablauf belegt weder einen Fremdstart noch eine
+Bewegung. Bei unveränderter Startpose daraus keinen Endtreffer
+ableiten. Die Frist zu verlängern löst die Mehrdeutigkeit nicht.
+
+**MT-I181 · Die Reichweite hängt von der Abtastung ab und lässt
+Drehbewegungen aus.** `runDisplay.ts:310–321` benutzt nur XYZ und
+rechnet bei einem Schritt über 0,01 die gesamte Zeit seit dem
+Vorgänger an. Bei Wegbahnen summiert es auch kleinste Schwankungen.
+
+- Reine A-Drehung bleibt auf Zeit- und Wegbahn offPath, derselbe
+  Verlauf auf X hängt an. Die Wegbahn zählt Drehwinkel ausdrücklich
+  mit (`scrubTrack.ts:283–302`).
+- 0,009 pro 33 ms öffnet über 198 s keine Zeitreichweite. Aus jeder
+  zweiten identischen Probe entsteht dagegen ein Anhang. Auf der
+  Wegbahn öffnet Pendeln um 0,009 nach einigen Minuten bis zum Ende.
+- 30 s ohne Zwischenbild und danach 0,1 Weg ergeben bereits Zeile 99.
+  Ein weiteres Standbild kurz vor dem Schritt verhindert das.
+
+**×4** kann eine Heuristik sein. Als belastbare Grenze trägt es mit
+dieser Zeitmessung nicht. Bewegungen einschließlich ABC in zur Bahn
+passenden Einheiten erfassen, langsamen Fortschritt gegen eine feste
+Referenz von Pendeln unterscheiden und Lücken als unbekannt behandeln.
+Für die Abnahme denselben Weg mit unterschiedlicher Bildrate, reiner
+Drehung und langer Pause prüfen. Auch Wiederanbindung nach echter
+Bewegung belegen, damit eine dauerhaft leere Anzeige nicht genügt.
+
+**Hinweis zur ausstehenden Abnahme.** Das lokale `accjudge.py`
+meldet für `rows=[]` samt Beobachterfehler PASS und beendet sogar
+einen erkannten Sprung von 99 auf 1 mit Code 0. `acc-one.sh` gibt
+Fehler der Teilprozesse nur aus. Vor Nutzung als Nachweis die
+Rückgaben durchreichen und mindestens einen beobachteten AUTO-Lauf
+des Zielprogramms, nutzbare Anzeige, Fortschritt und Laufende
+verlangen. MDI-Vorbereitung getrennt auswerten. Die alten Aufnahmen
+mit roten Befunden bleiben sinnvolle Gegenkontrollen.
+
+### 3 · Speeds v5 · agreement
+
+Go für S1.0. Z. 181–186 prüfen jetzt den erreichbaren Zug
+90 → 75 → 90 ohne Sendung. `applied` stimmt auch im Haupttext.
+Der Vergleich mit v4 zeigt keine weitere Verhaltensänderung.
+
+Eigene Prüfungen lokal mit Python, Vitest und Node. Vorhandene
+Browser- und Gate-Berichte nachgelesen. Kein eigener Browser-,
+Gate-, LAN-Sim- oder Maschinenlauf.
