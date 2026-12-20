@@ -805,8 +805,15 @@ over exactly that span's segments (`ownLineSegments` → `projectOntoTrack(…,
 segs)`) — no cum window (it reached the neighbour lines), no full scan, no
 latch: a miss keeps the proven start (or nothing) and the next frame tries
 again. A program ending at a park point on its own last section otherwise came
-back at its old end with the first move. A run that never reports a trusted
-main-program line shows no position (accepted, R739). A run's state belongs to
+back at its old end with the first move. A frame whose line is no such span —
+a subroutine's or a remap's line (a program opening with an M600 or a call),
+a recurring or untrusted line, none — claims NOTHING (SUPPRESS, like the
+standing guard): no position, no sub hint, no Program-tab row; never off path,
+whose rescue lit the main row of the sub's line number (round gate rg-fixb3).
+A miss on an own span (the machine away from it) is off path with that line's
+rescue. So every guarded start shows no position until its first move on its
+own main-program line — through an opening M600 or subroutine, and for good
+when all motion is in a subroutine (accepted, R739/R740). A run's state belongs to
 its connection, visibility epoch and run id: a change seen only while running
 discards it — no guard, the hide not guarded, A's rules (Codex R738 MT-I195);
 a bar rebuilt during a run takes its place at the mount (MT-I196). Anything
