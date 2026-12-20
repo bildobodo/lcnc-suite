@@ -784,9 +784,18 @@ change (plan run-playhead v3, `runDisplay.test.ts`). A missing or partial
 live offset is unknown, never a zero, and so are missing joints — alone or
 together: that frame claims nothing (no playhead, no cum, no line state, no
 sub state, not off path) and the next valid one re-localises (Codex R721
-MT721-02, R723 MT-I182). The run's START (the machine standing where the last run ended,
-which can read as this program's end for the first frames) is a separate
-package. Different → the verify parse is the re-parse, published.
+MT721-02, R723 MT-I182). The run's START (run playhead B, `viewer/runStartGuard.ts`): the
+machine stands where the last run ended for the first frames of a re-run, which
+projected onto this program's END (the 99 % flash). At a FRESH observed start
+(the last explicit idle adopted ≤ 1000 ms before on the same connection and
+visibility epoch, AUTO, a valid pose; `statusAdoptionOf`) a guard holds every
+claim while the configured joints stand at the idle pose (`viewer_init`
+`joints` / `joint_linear` / `linear_unit`: 0.01 mm in the declared unit,
+0.01°), the line SUPPRESS on every path; the first move ends it for the run.
+The last run's `motion_line` stays locked until a new positive line, and the
+timeline shows no position from the last run until this run's first own
+(`runStartPos`: the start the run record proves, else none — no thumb, no
+time, no percent). Anything unproven: no guard. Different → the verify parse is the re-parse, published.
 Banner reason "tool offset changed — checking" (in the HUD's "?"). A pinned parse seeds the tool
 basis. Tests: `native_start_probe.py` behind `test_start_tlo_worker.py`
 (one fresh process per case; Codex's R54/R53 counterexamples differ, his R55
