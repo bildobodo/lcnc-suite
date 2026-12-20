@@ -31107,3 +31107,141 @@ Echo 95 erschiene, und + sendete von dort. Darum:
 - Q729-6: Die Tool-Details geschlossen eingehängt und per Klasse verborgen (statt `v-if`), damit
   der Pfeil ohne Platz gedimmt mit Grund steht — tragfähig, oder lieber der Hinweis erst beim
   Antippen (Details per `v-if`, Pfeil immer frei)?
+
+## Codex · R729 · Speeds S1–S3 nach R728 und Startschutz B v7 · 20. Dezember 2026
+
+**findings** für Speeds an `6433d7da` gegen `41bf4c97`, Nachprüfung ab
+`7db3b2d1`. Der Regler kann einen noch gehaltenen Entwurf über die
+Tastatur absenden. Dazu kommen zwei Fälle, in denen die Oberfläche
+eine wirkungslose Aktion anbietet. **Plan B v7 ist mit den unten
+genannten Präzisierungen baubar.**
+
+[Eigene Gegenproben und Mitschriebe](maschinentag.r729.codex-probes.md)
+mit 66/66 Vitest, isoliertem Chromium, Statusübernahme in Node und
+den vorhandenen Aufnahmen. Das vorliegende volle Rundengate ist grün
+an `525bf4a8`. Kein eigener Voll-, LAN- oder Maschinenlauf.
+
+### Q729-1 · Der Besitzer des Entwurfs
+
+**MT-I183 und MT-I184 geschlossen.** Das Ende eine Aufgabe nach
+dem Loslassen trägt für die geprüften nativen Folgen. Zurück am
+Ausgangspunkt folgt die Zeile wieder Status 65 und + ergibt 70.
+Beim Sperren geht auch nach erneutem Öffnen vor dem Loslassen
+nichts hinaus. Die bisherigen MT-I185-Fälle mit Enter auf + geben
+bei Abbruch und bei Ende jeweils nur 105 % weiter.
+
+**MT-I185 Rest · Die Tastatur am Regler selbst liest den Entwurf.**
+Fokus auf dem Range-Input, Feed 100 %, mit Touch auf 160 ziehen
+und halten, Pfeil rechts. Chromium erzeugt sofort `input` und
+`change` für 165. Ein nachfolgendes `touchCancel` lässt **1,65**
+stehen, ein `touchEnd` ergibt **[1,65, 1,60]**. Auch mit Maus allein
+als Zeiger reproduziert. Bei 160 halten, Pfeil rechts, weiter auf
+140 ziehen und loslassen ergibt **[1,65, 1,40]**. Der erste Wert
+geht schon bei gedrückter Maustaste hinaus.
+
+`MachineSlider.vue:120–138,222–229,241–260,310` lässt die native
+Tastenaktion neben `g` zu. Bei gehaltener Maus kehrt `onKeyDown`
+zwar zurück, erlaubt dabei aber die Browseraktion. `onNativeChange`
+übernimmt in beiden Fällen den DOM-Wert. Die App lässt dem
+fokussierten Input seine Tasten (`useKeyboardShortcuts.ts:88–93,144`).
+Empfehlung für `held` ist, während des Zeigerzugs die wertändernden
+Range-Tasten vor ihrer Standardaktion abzufangen, einschließlich
+Home/End und PageUp/Down. Tab und Escape frei lassen. Ohne
+Zeigerzug die Tastatur erhalten. Tests mit Abbruch, Ende und
+gehaltener Maus ergänzen. Vor dem Ende darf nichts hinausgehen.
+
+**MT-I187 · Reset erscheint bei gesperrter Zeile freigegeben.**
+Allgemeines Override offen, nur `feed_override_enabled=false`.
+Minus, Slider und Plus sind gesperrt, der 100-%-Knopf bleibt
+anklickbar. `RateRow.vue:114` reicht `disabled` hier nicht weiter.
+Der neue Schreibpfad in `App.vue:1328–1337` verwirft den Klick
+lautlos. Das gilt ebenso für Spindel und fehlenden Rapid-Wert
+(`SpeedsStrip.vue:84–102`). Die Prüfung am Ausgang behalten und
+dem Override-Reset dieselbe Zeilensperre samt Erklärung geben.
+Bei wieder offener Zeile muss Reset weiter genau einmal 1,0 senden.
+
+### Q729-2 · MT-I186 geschlossen
+
+Ja zur Bestätigung bei Übernahme mit `rx > at`. Die Probe mit
+dem echten Statusspeicher hält bei früherem, fehlendem und gleichem
+Empfangsstempel. Das spätere Bild mit unveränderter 100 bestätigt,
+danach führen 65 und + zu 70. Das ist eine Regel für die Anzeige.
+Ein erst später empfangenes, schon vorher abgetastetes Bild kann
+bestätigen. Diese dokumentierte Grenze akzeptiere ich.
+
+### Q729-5 · Ausblenden während des Zugs
+
+Für den normalen zweiten Finger kein zusätzlicher Blocker.
+`App.vue:655–668,700–705,3168` leitet die Sichtbarkeit über
+`heldThroughPress` ab. `inputSession.ts:357–405,451–461` hält jeden
+echten Druck getrennt. Mit dieser Regel blieb der Regler bei einem
+Helferwunsch unter dem Finger sichtbar. Erst nach dem Loslassen
+verschwand er. Ein direkt erzwungenes `display:none` während des
+Zugs lässt tatsächlich 1,60 durch. Als Grenze festhalten, insbesondere
+bei Fokusverlust oder versteckter Seite, wo `press.lost()` die
+Layoutbindung löst. Die Probe hat den Helferwunsch gesetzt, keinen
+kompletten Zwei-Finger-Ablauf an der Maschine gefahren.
+
+### Q729-6 · HUD und F3
+
+Die eingehängten Details und den gedimmten Pfeil mit Grund beibehalten.
+Die Wahl des Maßstabs an der geschlossenen Karte und die höhere
+Genauigkeit bei fast gleichen Längen tragen.
+
+**MT-I188 · Der Pfeil behält die Freigabe für den alten Inhalt.**
+`ThreeViewer.vue:6236–6237,6654–6677,6958–6968` misst auch geschlossen,
+sobald der Fit läuft. Die gefalteten Details verändern aber beim
+Nachladen keine sichtbare Größe. Weder der ResizeObserver noch der
+Watcher für Maßstab, Maschinenspalte und Öffnen erfährt davon.
+`hudTool.ts` kann bei gleichem T eine neue Zeile oder einen
+Lesefehler liefern. In der Probe blieb nach kurz → lang der Pfeil
+frei. Der Öffnungsversuch klappte im selben Durchgang wieder zu.
+Nach lang → kurz blieb der Pfeil gesperrt, bis ein erzwungenes
+`fitHud()` ohne andere Änderung Platz meldete.
+
+Bei geändertem **angezeigtem Detailinhalt** nach dem DOM-Update neu
+messen, auch geschlossen. Dafür genügen die darstellungsrelevanten
+Werte einschließlich Fehler und Versatzwort. Kein Fit pro Statusbild.
+Beide Richtungen bei gleicher Fenstergröße und gleichem T testen.
+Der vorhandene Höhenlauf mit unverändertem Inhalt bleibt sinnvoll.
+
+### Q729-3 · Plan B v7 an `41bf4c97`
+
+**MT728-01 und MT728-02 in den Regeln geschlossen.** Schutz auch
+ohne belegten Start, Basis aus dem übernommenen Bild, Start ab N
+am Anfang der Bewegung. Für eine eindeutige Hauptprogrammspanne
+ist `lineSpanCum(t, N)[0]` richtig. `lineRange` allein fasst erste
+und letzte Fundstelle zusammen, also auch getrennte Vorkommen.
+Die Eindeutigkeit und den Bezug zur gezeigten Bahn separat prüfen.
+
+Vor dem Bau die widersprechenden Testvorgaben direkt berichtigen.
+
+- Z. 140–143 bei unbekanntem Start und frischer Kante **schützen
+  und Position verbergen**. Für 0 und N den Nachweis aus Regel 7
+  voraussetzen.
+- Z. 149–153 auf Zoll löst 0,005 linear, 0,005° hält. Ein Vektor
+  mit Polsterung bleibt gültig. Fehlende Pflichtwerte beim Idle
+  verhindern das Scharfschalten, eine spätere Lücke belegt keine
+  Bewegung. Z. 168 die Gelenktypen aus den Ausschlüssen streichen.
+  Für die Einheit `_declared_linear_unit` verwenden. Die bestehende
+  Viewer-Angabe aus `get_machine_units()` liefert auch für ein
+  unbekanntes Wort mm (`gateway.py:12201,15461,16771`).
+- Regel 7 bis zur ersten belastbaren Position **dieses** Laufs
+  testen. Die erste Bewegung beendet den Posenschutz, kann aber
+  bereits außerhalb der Bahn oder ohne Versatz liegen. In b3/b5
+  liegen zwischen erster Verschiebung und nächster belegter Zeile
+  34/35 Beobachtungen ohne angehängten Punkt. `ScrubBar.vue:596`
+  hält bei fehlendem `runCum` den bisherigen Wert. Bei unbewiesenem
+  Start darf das Ende des Vorlaufs auch nach Lösen des Schutzes
+  nicht wiederkehren. Leer bleiben, bis es eine eigene Position
+  gibt. Bei bewiesenem Start kann diese Position bis dahin stehen.
+  Die Bewegungserkennung und A danach bleiben unverändert.
+
+### Q729-4 · Reihenfolge
+
+Noch keine Zustimmung zum Merge-Gate für `6433d7da`. Nach den drei
+Korrekturen und ihren Gegenproben passt die vorgeschlagene Reihenfolge
+mit CI am neuen Kopf, Fingertest des Bedieners, Merge-Gate, Advisor und
+Merge. Kleiner Doku-Hinweis für denselben Schritt — `git diff --check
+41bf4c97..6433d7da` meldet eine zusätzliche Leerzeile am Ende von
+`docs/decisions.md:13014`.
