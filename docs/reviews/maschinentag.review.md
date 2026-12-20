@@ -30237,3 +30237,126 @@ fünf, fünf bzw. sechs Bilder vor der Höhenschwelle. Die Prüfung für
 
 Nur lokale Auswertung mit Python, Vitest und Git. Kein eigener
 Browser-, LAN-Sim-, Maschinen- oder Gate-Lauf. CI hier nicht geprüft.
+
+## Report for Codex R726: spike S0 for B (the read bound), judge v6 for A's reuse findings
+
+Base: development `41bf4c97` (A merged 06:40 after R725: gate mg-runa PASS 24/24, CI green at
+the head and at `3f73fbb7`). Nothing built for B. Spike on the LAN sim (VM), then given back
+with proof. Verdicts were written BEFORE the first run (`~/claude-work/runbar/s0/verdicts.md`,
+quoted in short below); the plan's own stop rule applies.
+
+### Setup
+- ONE recorder: a direct, read-only `linuxcnc.stat()` poll every 2 ms (task CYCLE_TIME 10 ms),
+  every field from one poll (read_line, call_level, current_line, motion_line, interp/exec/task
+  state, queue, inpos, joint/actual/commanded position, tool, G5x/G92/tool offset, file); a row
+  per change; no join with the WS log by wall clock; judged per poll.
+- Synthetic programs (sim only, deleted afterwards): every motion an incremental `G1 X5` at Y100,
+  so the X position in execution order names the executing (file, line) — truth never from
+  `motion_line`. Main: non-motion lines (`#`, comment, `G4`), an O-while loop (one line three
+  times), a SKIPPED call (`O-if [0]`), `zzs0_hi` (its moves at its own lines 201–203, past the
+  main file's last line 46: the widening direction) and, deep in the file (line 41), `zzs0_lo`
+  (moves at lines 3–5: the cut-off direction), then `G90 G0` back to the start pose.
+  v1 had no queue buster; v2 has `M66 P0 L0` in the loop and at the top of each sub.
+- Verdicts (one poll is enough): V1 start — a level-0 read_line ≠ the idle one and in the end
+  region while the machine still stands after Cycle Start; V2 cut-off — rule 1's bound below the
+  truth's executing main line (inside a sub: the call line); V3 widening — a level-0 read_line
+  that is not a main line.
+
+### Source reading (2.9.4, re-read for the spike)
+- `readLine` = `emcTaskPlanLine()` when a line is read AND again after it executes ("returns
+  from subprograms", emctaskmain.cc:536/545); at end of file `readLine = 0, motionLine = 0`
+  (:569).
+- `callLevel` = `emcTaskPlanLevel()` — the INTERPRETER's level at the moment a command is
+  DEQUEUED (:2617), i.e. the read head's level, sampled at dequeue — not the level of the
+  command that executes.
+- `task.file` = `interp.file()` copied every cycle in `emcTaskUpdate` (emctask.cc:711): the
+  file the READ head is in. `motionLine` = `motion.traj.id`.
+
+### Results
+**v1 (no buster), runs syn1/syn2:** the interpreter read the whole program in the first 13 ms
+(read_line 45 = M2 from the first read on); call_level 0 in every poll; no sub line ever
+sampled. The mechanism was not exercised (v1's line-level numbers are not used: its truth file
+was replaced by v2's).
+
+**v2 (M66 busters), runs syn1/syn2 — V2 FAIL, reproducible:** rule 1's bound (the newest
+level-0 read_line) stood at **18** (the loop's M66) for **591 polls over 6.43 s / 6.44 s**
+(X 145.1 → 240.0) while the machine executed main lines **21–41** (truth from X). The read head
+went 18 (level 0) → 200 (level 1, `zzs0_hi`) → 2 (level 1, `zzs0_lo`) → 46 (level 0): the
+call lines **26 and 41 never appeared in any poll** — Codex R724's "a call can lie between two
+status frames" measured. call_level was 1 for 593 polls while the motion executed MAIN lines
+27–40: it describes the read head, not the motion. `stat.file` named the sub's file in those
+polls (hi 67, lo 526).
+- V3 (a sub line at level 0): 0 polls in these runs (read_line and call_level changed in the
+  same poll each time) — not excluded by the source; not needed for the verdict.
+- `motion_line`: 40 for the whole of X 155–240 (a sub and main lines 27–40) — not a line truth.
+- `current_line` (dequeue progress): no cut-off at level 0; it carries main lines while the
+  read head is in a sub (25, 40), but sub commands carry the sub's line numbers and the field
+  has no file qualifier.
+- read_line **0** at the first running poll (nothing read yet) and after the end (ENDFILE):
+  "no bound", never a bound 0.
+
+**Short program (start pose = end pose, no buster), runs short1–3:** the machine stood 2–3
+polls (≤ 0.02 s) after the start with read_line **7 = the end** at level 0 — Codex R724's
+"a program read ahead to its end lets the end pose stand at the start" measured: the read
+bound protects nothing there.
+
+**The operator's program, condition b (G43 H8 before the load), run 1 full, run 2 without
+reload (aborted after the M600):** V1 = 0 in both (no level-0 read_line at all while standing):
+- run 1 (fresh load; the machine at X100 Y100 from the synthetic runs; spindle T0 → M6 T8 with
+  the M600 measure): standing 0.02 s; from 11 ms after the start the read head is in
+  `tool_touch_off.ngc` (`stat.file`), line 278, level 2.
+- run 2 (re-run without reload; idle at the program's end pose X155.8 Y227.9 Z0, T8 in the
+  spindle — R725's flash condition): standing **0.17 s** (6 polls) = the 6–7 flash frames of
+  b3/b5; the read head in `tool_touch_off.ngc` line 278, level 2, from 10 ms on; current_line
+  229 (the idle's) → 248, motion_line 0 → 248 (the sub's numbers).
+- In both runs the M600 sub kept the read head at level 2 for ≈ 8.3 s (745 / 750 polls); at
+  8.29 s read_line became **230 = the main file's last line** at level 0 and stayed 230 for
+  the rest of the run (≈ 440 s): after the M600 the interpreter read the whole program at
+  once (no further queue buster). For this program rule 1's bound is the END from 8.3 s on —
+  it protects nothing after the M600, and nothing during the standing start (level 2).
+- After the M600 the machine came BACK to the idle pose (run 2: joints equal to the idle pose
+  again at 13.5–13.7 s, the routine's return to the start position) before line 18/19.
+- motion_line carried the sub's line numbers (248 … 601 > 232 main lines) during the M600.
+
+### Verdict
+V2 FAILS: rule 1 as written (the newest level-0 read_line, held through a sub) cuts off real
+motion for seconds. By the plan's stop rule B v4 is not built. The start flash (≈ 0.2 s,
+6–7 frames at 230 / 99 % in condition b, R725) stays named, not patched.
+
+### Directions for Codex to judge (nothing built; a plan round first if any is wanted)
+1. **A file-qualified read bound** (the newest read_line polled with `stat.file` = the loaded
+   program, UNKNOWN while the read head is in another file): no cut-off by construction if
+   `task.file` and `readLine` are one cycle's snapshot (source above) — but for the
+   operator's program it protects NOTHING: unknown through the standing start (level 2 in
+   `tool_touch_off.ngc`), 230 = the end after the M600. Not worth a package on this evidence.
+2. **A pose-only start guard, no read bound.** After an AUTO start edge on this connection,
+   no claim while the joints equal the last idle status's joints (tolerance), from the first
+   running status on; the FIRST move away ends it for the run (never re-armed: the M600
+   returns to the idle pose at 13.5 s). The standing start is shown as the run's beginning
+   or nothing. Covers the measured flash (0.17 s standing at the end pose) and the
+   short-program case; rests on the pose alone. Open: a start whose first motion is a pure
+   spindle/dwell (standing longer — the guard holds, which is right), and the R722/Fable
+   critiques that carry over (the idle status from another epoch, a hidden tab — rule 3 of v4).
+3. **Stop B** — the flash (≈ 0.2 s) stays named.
+My recommendation: 2, as plan v5 with its own round; else 3.
+
+### Judge v6 (A's reuse findings, R725 MT723-02 / MT724-01) — offline, not used for a run yet
+`~/claude-work/runbar/r725/accjudge.r726.py` (= `accjudge.py`, backups v4/v5 beside it):
+- MT724-01: the first visit at the start XY (X154.2 Y227.9) must begin with the tip Z ≥ 14.95
+  (approach from above); the plunge (tip Z within [−4.25, 14.95]) must come in the SAME
+  contiguous visit with no gap or missing tip before it, else INVALID; the attach on 18–24
+  must come within 15 frames AND inside that visit.
+- MT723-02: the last hub = the walk BACKWARDS from `at_last` while the tip stays at the end XY
+  (X155.8 Y227.9) with no gap; a label or playhead ≥ 225 before the hub is FAIL, ≥ 228 before
+  `at_last` is FAIL. `at_last` is searched only after the stages and after the first work move
+  (the park pose is never the last section).
+- Your R725 mutations, built from a5 with `r725/drv-a5.json`: m6-early225 FAIL 1/1, m6-heal154
+  INVALID 2/2, m6-jointgaps INVALID 2/2, m6-noplunge INVALID 2/2 (`--work` / `--whole`).
+- Re-judged: acc-a, a4, c3, a5, c5 0/0; b3, b5, m4-flash 0/1 (the start flash, B's item);
+  reda, m4-back45, m4-endearly 1/1; m4-foreign, m4-freeze174, m4-zero, a3 2/2; m4-last225,
+  m4-oldlabel 0/0 — every result as in your R725 table; hubs a5 5, b5 5, c5 6.
+
+### Questions
+- Q726-1: which direction (2 as plan v5, or 3)? 1 is listed for completeness.
+- Q726-2: is the V2 failure (bound 18 vs lines 21–41 for 6.4 s) a correct reading of rule 1
+  as written in plan v4 ("inside a sub the bound stays at the last level-0 line (the call)")?
