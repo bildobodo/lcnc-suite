@@ -346,6 +346,41 @@ describe("the run start does not flash the program's end", () => {
     expect(runPlayhead.value?.index, "record 7 armed nothing").toBe(lastIndex(t));
   });
 
+  it("an idle frame that already carries the NEXT run's record never makes it stale: it still arms", async () => {
+    const t = progTrack(10);
+    await fresh(t, 50);
+    const idleFrame = async () => {
+      status.value = { data: { interp_state: IDLE, task_mode: AUTO, joint_pos: [0, 0, 150], tool_offset: [0, 0, 50] } };
+      await nextTick();
+    };
+    runBasis.value = { runId: 7, state: "sent", programId: "prog-1", startLine: 0, verified: true };
+    await idleFrame();         // the first idle: record 7 is the last run's
+    runBasis.value = { runId: 8, state: "sending", programId: "prog-1", startLine: 0, verified: false };
+    await idleFrame();
+    runBasis.value = { runId: 8, state: "sent", programId: "prog-1", startLine: 0, verified: true };
+    await idleFrame();         // written, the interpreter still idle
+    run(0, 0, 100);
+    await nextTick();
+    run(-3, 0, 100);
+    await nextTick();
+    expect(runPlayhead.value, "record 8 armed: capped, no end attach (base: the end)").toBeNull();
+  });
+
+  it("the run's end makes its record stale: the next start waits for a new one", async () => {
+    const t = progTrack(10);
+    await fresh(t, 50);
+    await idle();              // record 2
+    run(0, 0, 100);
+    await nextTick();
+    status.value = { data: { interp_state: IDLE, task_mode: AUTO, joint_pos: [0, 0, 100], tool_offset: [0, 0, 50] } };
+    await nextTick();          // the end edge: record 2 is the last run's now
+    run(0, 0, 100);            // the next start, still record 2
+    await nextTick();
+    run(-3, 0, 100);
+    await nextTick();
+    expect(runPlayhead.value?.index, "record 2 armed nothing the second time").toBe(lastIndex(t));
+  });
+
   it("a time track: standing 300 s (a dialog, M0) opens no reach — the first movement still never the end", async () => {
     const t = progTrack(10, true);
     await fresh(t, 50);

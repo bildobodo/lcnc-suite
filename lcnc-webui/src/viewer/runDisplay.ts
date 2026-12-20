@@ -162,9 +162,10 @@ export function useRunDisplay(): void {
   /** The connection epoch of the newest EXPLICIT idle status (interp_state
    *  === INTERP_IDLE); null: none on any connection yet. */
   let idleConn: number | null = null;
-  /** The run record a FINISHED run left at that idle status (its runId) —
-   *  never this run's: the gateway takes the new record before it writes the
-   *  start, so a record still carrying it is the last run's. */
+  /** The run record a FINISHED run left (its runId), taken ONCE per idle
+   *  stretch: at the run's end edge, or at the first idle status of a
+   *  connection — never on a later idle frame, which may already carry the
+   *  NEXT run's record (`sent` while the interpreter still reads idle). */
   let staleRunId: number | null = null;
   /** The start guard (plan run-playhead v3 B, Codex R721 MT721-01): set on an
    *  AUTO run start THIS connection saw (an explicit idle status on this
@@ -207,6 +208,7 @@ export function useRunDisplay(): void {
     // frame's projection (an off-path start read "···" until the next frame).
     const r = running.value;
     const sawIdle = idleConn != null && idleConn === connectionEpoch();
+    const ended = !r && wasRunning;
     if (r !== wasRunning) {
       wasRunning = r;
       watcher.reset();
@@ -224,9 +226,11 @@ export function useRunDisplay(): void {
       }
     }
     if (d.interp_state === INTERP_IDLE) {
+      if (ended || !sawIdle) {
+        const rb = runBasis.value;
+        staleRunId = rb && rb.state !== "sending" ? rb.runId : null;
+      }
       idleConn = connectionEpoch();
-      const rb = runBasis.value;
-      staleRunId = rb && rb.state !== "sending" ? rb.runId : null;
     }
     if (!r || simMode.value) return;
     const t = track.value;
