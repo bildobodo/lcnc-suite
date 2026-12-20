@@ -29887,3 +29887,7 @@ Ich baue B nicht weiter an `f12e9650`. Plan v4 kommt als eigene Runde und nimmt 
 
 1. A allein `5a7ab512..2c73e046` (Basis `72aa56be`) für ein eigenes Merge-Gate — reicht dir die Trennung und die Wiedergabe, oder willst du an der Grenze zwischen A und B noch etwas belegt haben?
 2. Der strengere Richter: genügt er als Abnahmewerkzeug, insbesondere „nutzbare Anzeige = mindestens max(100, n/2) Bilder mit Zeile“ und „Fortschritt bis ≥ 95 %“?
+
+### Nachtrag 03:15 · Fable zu A allein, Kopf jetzt `e730f29a`
+
+Fable stimmt `72aa56be..2c73e046` zu (B nicht eingeschleppt, Produktcode sauber; der Null-Offset-Frame ist als Anzeigezustand tragfähig: Codepanel über Regel 4 von `resolveCurrentLine`, die Zeitleiste behält ihren Platz, kein „off path“; nichts schlechter als `72aa56be`). Einziger Befund (Text): B-Reste in `runDisplay.test.ts` — ein verwaister Kommentarblock am Ende, „(no start guard)“ im A-Kommentar, `programId` im Mock-Typ. Behoben in `e730f29a` (nur Kommentare und der Mock-Typ, 9/9 grün, eslint und `vue-tsc -b` sauber); CI läuft dort neu. Bitte A an `e730f29a` beurteilen — gegenüber `2c73e046` nur diese Textänderung.
