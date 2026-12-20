@@ -573,6 +573,15 @@ def joint_linear_of(jinfo, joints) -> Optional[Tuple[bool, ...]]:
     return tuple(t == 1 for t in types)
 
 
+def joint_count_of(joints) -> Optional[int]:
+    """STAT.joints as the configured joint count: a positive int, else None
+    (unread, zero, a bool or another type) — never the length of a list
+    (Codex R738 MT-I197). Pure."""
+    if isinstance(joints, bool) or not isinstance(joints, int) or joints <= 0:
+        return None
+    return joints
+
+
 def axis_linear_of(axis_mask) -> Optional[Tuple[bool, ...]]:
     """Per configured axis in canonical order (the axis-ordered vectors'
     layout): is it a length (X Y Z U V W)? None without a mask. Pure."""
@@ -764,6 +773,10 @@ class StatusRuntime:
         self._get_stat = get_stat
         # the quiet send's place types (Q-F16-1 v3.2 §10), set per poll
         self.joint_linear: Optional[Tuple[bool, ...]] = None
+        # the CONFIGURED joint count of the same poll (STAT.joints), a
+        # positive int or None — checked apart from the type list (Codex
+        # R738 MT-I197: a short list must not shrink the count)
+        self.joint_count: Optional[int] = None
         self.axis_linear: Optional[Tuple[bool, ...]] = None
         self.pos_origin: Dict[str, str] = {}
         self.queued_mdi: Optional[int] = None
@@ -1402,6 +1415,7 @@ class StatusRuntime:
         # position bound applies only there (Q-F16-1 v3.2 §10). Never on
         # the wire: the poller reads them from the runtime.
         self.joint_linear = joint_linear_of(jinfo, safe_get("joints", 0))
+        self.joint_count = joint_count_of(safe_get("joints", None))
         self.axis_linear = axis_linear_of(axis_mask)
         # The MDI queue of this poll (Codex R653 MT-I117): the quiet send
         # needs it KNOWN empty; internal, never on the wire.

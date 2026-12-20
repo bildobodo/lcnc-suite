@@ -439,6 +439,54 @@ describe("the last run's position is hidden; the start only where proven (rule 7
     }
   });
 
+  it("a run the display did not see start (Codex R738 MT-I195): another connection, run or epoch drops the old state", async () => {
+    // the machine at x = 5 on the outward cut (line 24, cum 55); run 7 from
+    // line 20 proven there (cum 50) while it stands
+    const frame = (o: { interp: number; id: number; state?: string; line?: number; conn?: number; epoch?: number; offset?: number[] | null }) =>
+      adopt({ interp_state: o.interp, task_mode: AUTO, ...pose(5, 0, 0, o.offset === undefined ? [0, 0, 0] : o.offset), motion_line: 24 },
+            { conn: o.conn ?? 1, epoch: o.epoch ?? 1, runBasis: rb(o.id, o.state ?? "sent", o.line ?? 0) });
+    const proven7 = async () => {
+      await freshRun(outAndBack());
+      frame({ interp: IDLE, id: 6 }); await nextTick();
+      frame({ interp: RUNNING, id: 7, state: "sending", line: 20 }); await nextTick();
+      expect(runStartPos.value, "run 7 from line 20, standing").toEqual({ cum: 50 });
+      frame({ interp: RUNNING, id: 7, state: "sent", line: 20 }); await nextTick();
+      expect(runStartPos.value, "sending → sent of the same id: the same run").toEqual({ cum: 50 });
+      expect(runCum.value, "the guard still stands").toBeNull();
+    };
+    for (const [why, next] of [
+      ["another connection, the same id", { conn: 2, id: 7, line: 20 }],
+      ["another connection, another id", { conn: 2, id: 8 }],
+      ["another id on the same connection", { id: 8 }],
+      ["another visibility epoch", { epoch: 2, id: 7, line: 20 }],
+    ] as const) {
+      await proven7();
+      frame({ interp: RUNNING, ...next }); await nextTick();
+      expect(runStartPos.value, `${why}: nothing of run 7's start stays`).toBeNull();
+      expect(runCum.value, `${why}: followed as entered while running, no re-arm`).toBeCloseTo(55, 3);
+      expect(runLineState.value?.line, `${why}: its own line`).toBe(24);
+    }
+    // the same change with no projection yet (no live offset): no position,
+    // never run 7's — then the first projection
+    await proven7();
+    frame({ interp: RUNNING, id: 8, offset: null }); await nextTick();
+    expect(runStartPos.value, "a gap without a first projection: no position").toEqual({ cum: null });
+    expect(runCum.value).toBeNull();
+    expect(runLineState.value, "run 7's line state is gone").toBeNull();
+    frame({ interp: RUNNING, id: 8 }); await nextTick();
+    expect(runCum.value).toBeCloseTo(55, 3);
+    expect(runStartPos.value).toBeNull();
+    // a record arriving after an edge without one is taken, not a change
+    await freshRun(outAndBack());
+    frame({ interp: IDLE, id: 6 }); await nextTick();
+    adopt({ interp_state: RUNNING, task_mode: AUTO, ...pose(5, 0, 0), motion_line: 24 }, { runBasis: null });
+    await nextTick();
+    expect(runStartPos.value, "no record: hidden").toEqual({ cum: null });
+    frame({ interp: RUNNING, id: 7 }); await nextTick();
+    expect(runStartPos.value, "the late record keeps the guard and the hide").toEqual({ cum: null });
+    expect(runCum.value, "still standing at the idle pose: no claim").toBeNull();
+  });
+
   it("the run's end drops what was hidden", async () => {
     await freshRun(outAndBack());
     await startAtEnd();

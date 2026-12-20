@@ -595,12 +595,15 @@ const posLabel = computed(() => {
 // viewer/runDisplay.ts (ThreeViewer runs it — a device without the
 // simulation has no timeline, and still sees its run); the bar follows it.
 const motionLine = computed(() => st.value.motion_line as number | null | undefined);
-watch(runCum, c => { if (c != null && running.value && !simMode.value) sPos.value = c; });
+// Both run sources apply at the bar's own mount too (Codex R738 MT-I196): a
+// bar rebuilt during a run (the device's simulation off and on) starts at 0,
+// and while the machine stands neither source changes again.
+watch(runCum, c => { if (c != null && running.value && !simMode.value) sPos.value = c; }, { immediate: true });
 // A start the run display guards (plan run-playhead B rule 7): the last run's
 // end never stands on the bar. A proven start stands at its place; an
 // unproven one shows NO position — no thumb, no time, no percent — until this
 // run's first own position (runStartPos turns null, runCum governs).
-watch(runStartPos, p => { if (p && running.value && !simMode.value) sPos.value = p.cum ?? 0; });
+watch(runStartPos, p => { if (p && running.value && !simMode.value) sPos.value = p.cum ?? 0; }, { immediate: true });
 const runNoPos = computed(() => running.value && !simMode.value && runStartPos.value != null && runStartPos.value.cum == null);
 
 // Row-1 readouts live in FIXED slots (E: the timeline is the only flexible

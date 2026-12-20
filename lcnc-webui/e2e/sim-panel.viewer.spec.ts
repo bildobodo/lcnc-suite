@@ -1939,6 +1939,87 @@ test("a start without a proven place shows no position until its first move, the
   expect([moved.slot, moved.slider], `moved: ${moved.text}`).toEqual([at.slot, at.slider]);
 });
 
+// Codex R738 MT-I195 / MT-I196 (its probes, maschinentag.r738.codex-probes.md):
+// timed(6960) — 29 sections of 240 s, line 10 begins after six, FEED[1] at
+// [3, 20, 0] is line 4. A run's state belongs to the run it was observed
+// under, and a bar rebuilt during a run takes the run's place at its mount.
+const runSnap = (page: Page) => page.locator(".viewerPane .scrubBar").evaluate(bar => {
+  const s = bar.querySelector<HTMLInputElement>(".sliderInput")!;
+  return { text: (bar.querySelector(".posSlot") as HTMLElement).innerText, val: Number(s.value), noPos: s.classList.contains("noPos") };
+});
+const runFrame = (page: Page, interp: number, ml: number, runId: number, startLine: number, jp: number[], extra: Record<string, unknown> = {}) =>
+  ctl({ op: "status_delta",
+    data: { enabled: true, is_enabled: true, interp_state: interp, task_mode: 2, joint_pos: jp, motion_line: ml, tool_offset: Array(9).fill(0), ...extra },
+    envelope: { run_basis: { run_id: runId, state: "sent", start_line: startLine, file: "/sim.ngc", verified: false, tool_basis_rev: 1 } } })
+    .then(() => settleLayout(page));
+const deviceSim = async (page: Page, on: boolean) => {
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { simulation: { enabled: on } } } });
+  await expect(page.locator(".viewerPane .scrubBar")).toHaveCount(on ? 1 : 0);
+  await settleLayout(page);
+};
+const END_POSE = [120, 20, 0, 0, 0];
+
+test("a bar rebuilt during a run keeps the run's place: a proven start from a line, a hidden one, a followed one (Codex R738 MT-I196)", async ({ page, context }) => {
+  await prepare(page, context, "desktop", timed(6960), false);
+  // the last run: to its end, then idle there
+  await runFrame(page, 1, 3, 6, 0, [0, 0, 0, 0, 0]);
+  await runFrame(page, 2, 32, 7, 0, END_POSE);
+  await expect.poll(async () => (await runSnap(page)).val, { message: "the last run at its end" }).toBeGreaterThan(6800);
+  await runFrame(page, 1, 32, 7, 0, END_POSE);
+  await expect.poll(async () => (await runSnap(page)).text).not.toMatch(/^~/);
+  // run 8 from line 10, standing at the last end: proven at line 10
+  await runFrame(page, 2, 32, 8, 10, END_POSE);
+  await expect.poll(async () => (await runSnap(page)).text).toMatch(/^~0:24:/);
+  const edge = await runSnap(page);
+  await deviceSim(page, false);
+  await deviceSim(page, true);
+  expect(await runSnap(page), "the rebuilt bar at the proven start, not at 0").toEqual(edge);
+  // its first own position, then standing there (a dwell): kept through a rebuild
+  await runFrame(page, 2, 4, 8, 10, [3, 20, 0, 0, 0]);
+  await expect.poll(async () => (await runSnap(page)).text).toMatch(/^~0:04:/);
+  const followed = await runSnap(page);
+  await deviceSim(page, false);
+  await deviceSim(page, true);
+  expect(await runSnap(page), "the rebuilt bar at the run's place").toEqual(followed);
+  // a start the gateway did not prove (the same id as the last idle): hidden, also rebuilt
+  await runFrame(page, 1, 4, 8, 10, END_POSE);
+  await runFrame(page, 2, 32, 8, 10, END_POSE);
+  await expect.poll(async () => (await runSnap(page)).noPos).toBe(true);
+  await deviceSim(page, false);
+  await deviceSim(page, true);
+  const hidden = await runSnap(page);
+  expect([hidden.text, hidden.noPos], "rebuilt: still no position").toEqual(["", true]);
+});
+
+test("another run seen only while running cannot keep the last run's start: a new id, a reconnect (Codex R738 MT-I195)", async ({ page, context }) => {
+  await prepare(page, context, "desktop", timed(6960), false);
+  const pos = [3, 20, 0, 0, 0];
+  const feed = () => page.locator(".rateRow").filter({ hasText: "Feed" }).locator(".rateValue");
+  await runFrame(page, 1, 4, 6, 0, pos);
+  await runFrame(page, 2, 4, 7, 10, pos);
+  await expect.poll(async () => (await runSnap(page)).text, { message: "run 7 standing at its proven start" }).toMatch(/^~0:24:/);
+  // run 8 from 0, observed only running, in one frame with a feed change
+  await runFrame(page, 2, 4, 8, 0, pos, { feed_override: 0.65, feed_override_enabled: true });
+  await expect(feed()).toHaveText("65 %");
+  await expect.poll(async () => (await runSnap(page)).text, { message: "run 8 followed on its own line" }).toMatch(/^~0:04:/);
+  // run 9 from line 10 standing at its proven start, then a run 10 behind a
+  // reconnect — its idle only during the gap
+  await runFrame(page, 1, 4, 8, 0, pos);
+  await runFrame(page, 2, 4, 9, 10, pos);
+  await expect.poll(async () => (await runSnap(page)).text, { message: "run 9 standing at its proven start" }).toMatch(/^~0:24:/);
+  const hellos = ((await ctl({ op: "lastHellos" })).hellos as unknown[]).length;
+  await ctl({ op: "refuseWs", on: true });
+  await ctl({ op: "shutdownClose" });
+  await expect(page.getByText("Server shutting down")).toBeVisible();
+  await runFrame(page, 1, 4, 9, 10, pos);
+  await runFrame(page, 2, 4, 10, 0, pos, { feed_override: 0.5 });
+  await ctl({ op: "refuseWs", on: false });
+  await expect.poll(async () => ((await ctl({ op: "lastHellos" })).hellos as unknown[]).length, { timeout: 18000 }).toBeGreaterThan(hellos);
+  await expect(page.getByText("Server shutting down")).toHaveCount(0);
+  await expect(feed()).toHaveText("50 %");
+  await expect.poll(async () => (await runSnap(page)).text, { message: "run 10 followed on its own line, not run 9's start" }).toMatch(/^~0:04:/);
+});
+
 // Codex R237 SP-02: a program just under an hour (59:40) whose entry move (50 s)
 // carries the displayed time past it — the bar, the Sim tab and the Program
 // tab's clock in ONE form, kept when the simulation ends and when a run drops

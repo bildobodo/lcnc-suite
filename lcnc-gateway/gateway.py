@@ -2870,7 +2870,8 @@ async def _status_poller():
                 poll_cycle=_cycle_of_poll,
                 p1_quiet=_ADAPTIVE_POLL_ENABLED and _qreason is None,
                 hold_over=_qnow >= _quiet_from, quiet_reason=_qreason,
-                joint_linear=_status_runtime.joint_linear, axis_linear=_status_runtime.axis_linear,
+                joint_linear=_status_runtime.joint_linear, joint_count=_status_runtime.joint_count,
+                axis_linear=_status_runtime.axis_linear,
                 pos_origin=dict(_status_runtime.pos_origin))
             # Broadcast: swap in a fresh unset event for future waiters, then
             # set the old one to wake all current waiters. This avoids the
@@ -20006,7 +20007,7 @@ async def ws_endpoint(ws: WebSocket):
                             # run-playhead B rule 2) — per poll, outside the cached build
                             await _send_or_end({"type": "viewer_init", "data": {
                                 **build_viewer_init(stl_base_url),
-                                **_ws_fanout_mod.viewer_init_joints(pub.joint_linear)}})
+                                **_ws_fanout_mod.viewer_init_joints(pub.joint_linear, pub.joint_count)}})
                             client.viewer_init_sent = True
                             _trace.emit(
                                 "ws.conn.viewer_init",

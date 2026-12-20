@@ -180,6 +180,17 @@ export function useRunDisplay(): void {
   const startPos = (h: { startLine: number | null }) => ({
     cum: h.startLine == null ? null : startCumOf(track.value, h.startLine, !!viewerGcode.value?.lines_untrusted),
   });
+  /** The connection, visibility epoch and run record this run's state was
+   *  observed under (Codex R738 MT-I195); null when the edge had no adoption. */
+  let runOwner: { conn: number; epoch: number | null; runId: number | null } | null = null;
+  const runIdOf = (): number | null => {
+    const rid = (status.value?.run_basis as { run_id?: unknown } | null | undefined)?.run_id;
+    return typeof rid === "number" ? rid : null;
+  };
+  const ownerOf = (): typeof runOwner => {
+    const a = statusAdoptionOf(status.value);
+    return a ? { conn: a.conn, epoch: a.epoch, runId: runIdOf() } : null;
+  };
   /** No claim this frame (rule 3), the line suppressed. */
   const noClaim = (line: RunLineState | null) => {
     runPlayhead.value = null;
@@ -209,6 +220,29 @@ export function useRunDisplay(): void {
     // separate watch on `running` ran after this one and wiped the first
     // frame's projection (an off-path start read "···" until the next frame).
     const r = running.value;
+    // The run's state belongs to the connection, the visibility epoch and the
+    // run record it was observed under (Codex R738 MT-I195). Another of them
+    // between two running frames — an idle the display never adopted (a
+    // reconnect, a hidden page, folded frames) — is a run whose start was not
+    // seen: its state is dropped, nothing re-arms from an idle before the gap,
+    // and the run is followed as one entered while running, with NO position
+    // until its first projection (the old run's time never stays). A record
+    // that only changes state (sending → sent) is the same run; a record
+    // arriving after an edge without one is taken, not a change.
+    if (r && wasRunning) {
+      const now = ownerOf();
+      if (runOwner && now && (now.conn !== runOwner.conn || now.epoch !== runOwner.epoch
+                              || (now.runId != null && runOwner.runId != null && now.runId !== runOwner.runId))) {
+        watcher.reset();
+        guard = null; lock = null; idleRef = null;
+        hide = { startLine: null };
+        noClaim(null);
+        runStartPos.value = startPos(hide);
+        runOwner = now;
+      } else if (runOwner && now && runOwner.runId == null && now.runId != null) {
+        runOwner.runId = now.runId;
+      }
+    }
     if (r !== wasRunning) {
       wasRunning = r;
       watcher.reset();
@@ -217,6 +251,7 @@ export function useRunDisplay(): void {
       runCum.value = null;
       guard = null; lock = null; hide = null;
       runStartPos.value = null;
+      runOwner = r ? ownerOf() : null;
       if (r) {
         // Armed only at a fresh observed start (rule 1); the start shown
         // only when THIS run's record proves it (rule 7).

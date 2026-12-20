@@ -503,23 +503,32 @@ class StatusPublication:
     # The place types of this tick's position vectors (joint types, axis
     # set) — the frame and its bound from ONE tick (Fable QF7-06).
     joint_linear: Optional[Tuple[bool, ...]] = None
+    # The configured joint count of the same tick (STAT.joints, positive or
+    # None) — viewer_init's joints are checked against it (Codex R738 MT-I197).
+    joint_count: Optional[int] = None
     axis_linear: Optional[Tuple[bool, ...]] = None
     # Where each position vector came from ("joint" / "axis", absent =
     # unknown: exact) — the mask follows the source (Codex R653 MT-I115).
     pos_origin: Optional[Dict[str, str]] = None
 
 
-def viewer_init_joints(joint_linear: Optional[Sequence[bool]]) -> Dict[str, Any]:
+def viewer_init_joints(joint_linear: Optional[Sequence[bool]],
+                       joint_count: Optional[int]) -> Dict[str, Any]:
     """The configured joints for `viewer_init` (plan run-playhead B rule 2,
     Codex R728 Q728-1 (b)): their count and per joint LINEAR (True) or rotary
     — the types the poll derives for the quiet send (STAT jointType), from the
-    tick the viewer_init is sent on. Unknown (no joints read, a type missing
-    or unknown): both None — the client's run start guard then stays off,
-    never a guessed type. Pure."""
-    if not joint_linear:
-        return {"joints": None, "joint_linear": None}
-    types = [bool(t) for t in joint_linear]
-    return {"joints": len(types), "joint_linear": types}
+    tick the viewer_init is sent on. The count is the tick's OWN configured
+    count (STAT.joints), checked apart from the list (Codex R738 MT-I197): a
+    list shorter than it, an unknown or non-positive count, no joints read or
+    a type missing or unknown — both None, and the client's run start guard
+    stays off, never a guessed type or a count taken from the list. Surplus
+    entries are cut. Pure."""
+    none: Dict[str, Any] = {"joints": None, "joint_linear": None}
+    if (not joint_linear or isinstance(joint_count, bool) or not isinstance(joint_count, int)
+            or joint_count <= 0 or len(joint_linear) < joint_count):
+        return none
+    types = [bool(t) for t in list(joint_linear)[:joint_count]]
+    return {"joints": joint_count, "joint_linear": types}
 
 
 def build_status_envelope(

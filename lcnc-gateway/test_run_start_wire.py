@@ -19,16 +19,45 @@ import ws_fanout  # noqa: E402
 
 
 class TheJointsOfTheTick(unittest.TestCase):
-    """`viewer_init_joints`: the tick's types as they are, or nothing."""
+    """`viewer_init_joints`: the tick's types against its own configured
+    count, or nothing (Codex R738 MT-I197: never a count from the list)."""
+
+    NONE = {"joints": None, "joint_linear": None}
 
     def test_the_types_in_joint_order(self):
-        self.assertEqual(ws_fanout.viewer_init_joints((True, True, False, True)),
+        self.assertEqual(ws_fanout.viewer_init_joints((True, True, False, True), 4),
                          {"joints": 4, "joint_linear": [True, True, False, True]})
 
     def test_unread_types_are_none_never_a_guess(self):
         for unread in (None, ()):
-            self.assertEqual(ws_fanout.viewer_init_joints(unread), {"joints": None, "joint_linear": None},
+            self.assertEqual(ws_fanout.viewer_init_joints(unread, 4), self.NONE,
                              f"{unread!r}: the guard must stay off")
+
+    def test_a_short_list_or_an_unknown_count_is_none(self):
+        """Four configured joints and three types, or three types with the
+        count unread / zero / not an int: the guard stays off — the fourth
+        joint's motion would go unseen."""
+        three = (True, True, True)
+        for count in (4, None, 0, -1, True, 3.0, "3"):
+            self.assertEqual(ws_fanout.viewer_init_joints(three, count), self.NONE,
+                             f"count {count!r} with three types")
+
+    def test_surplus_entries_are_cut(self):
+        self.assertEqual(ws_fanout.viewer_init_joints((True, False, True, True), 3),
+                         {"joints": 3, "joint_linear": [True, False, True]})
+
+    def test_the_count_of_the_poll(self):
+        """The poll reads STAT.joints as a positive int or None."""
+        import status_runtime
+        for raw, want in ((4, 4), (0, None), (None, None), (True, None), (-2, None), (4.0, None)):
+            self.assertEqual(status_runtime.joint_count_of(raw), want, repr(raw))
+        # the poll's two place facts from ONE tick: a type list cut to the
+        # count, and the count itself (Codex's probe: 4 joints, 3 types)
+        jl = status_runtime.joint_linear_of([{"jointType": 1}] * 3, 4)
+        self.assertEqual(ws_fanout.viewer_init_joints(jl, status_runtime.joint_count_of(4)), self.NONE)
+        jl4 = status_runtime.joint_linear_of([{"jointType": 1}] * 4, 4)
+        self.assertEqual(ws_fanout.viewer_init_joints(jl4, status_runtime.joint_count_of(4)),
+                         {"joints": 4, "joint_linear": [True] * 4})
 
 
 
