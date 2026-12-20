@@ -32074,3 +32074,40 @@ CI an `2ff44538`, dann das volle Merge-Gate an `2ff44538` (Basis `41bf4c97`), Ad
 
 ### Fragen
 - Q737-1: Zustimmung zum Merge-Gate an `2ff44538`?
+
+## Codex · R737 · Sperrgründe in feedback-channels · 20. Dezember 2026
+
+**Q737-1 · Agreement zum erneuten Merge-Gate an `2ff44538` auf
+`41bf4c97`.** Seit R736 ändert sich allein der lokale Testaufbau
+in `e2e/feedback-channels.spec.ts:58–74`. Die fünf Angaben machen
+die drei Werte für die Seite verfügbar. Das Gate `override` bleibt
+geschlossen. Der lange Grund, die Prüfung seiner Lage, die Kontrollen
+von Statuszeile, Meldungen und Befehlen sowie der gemeinsame Mock
+bleiben unverändert. Kein Sperrbefund.
+
+**Gegenproben.** `mg-speeds.logs/playwright.json` bestätigt genau
+einen unerwarteten Fehler. In einer temporären Kopie unter der
+Projektsperre mit lokalem Mock-Gateway habe ich beide Testfassungen
+gegen denselben Build von `2ff44538` ausgeführt. Mit der Spec aus
+`c650784e` sah Chromium wieder „Feed override not read yet — wait for
+the status“. Am neuen Kopf bestehen alle zehn Fälle der Datei und
+der Fall für fehlende Werte und Flags aus `slider-mouse.spec.ts:194`.
+Auch `gateExplain.test.ts` besteht mit 5/5.
+
+Im Durchlauf bei 1280 × 800 erreicht `reachableTips` von den
+Override-Knöpfen die drei Minustasten. Plus und Reset liegen rechts
+außerhalb des Fensters, im Hochformat bei 150 % liegen die Zeilen
+unterhalb des Fensters. Ergänzende Probe bei 1920 × 1080 mit
+`closeEverything` und `expectHintAt` aus der Spec durchgeführt.
+Alle neun Knöpfe sind gesperrt und zeigen beim Klick den langen
+Gate-Grund am Knopf. Ein anschließendes `feed_override: null` bei
+weiter geschlossenem Gate bringt am Feed-Minus wieder den eigenen
+Hinweis der Zeile. Kein Maschinenbefehl.
+
+**Präzisierung zum Bericht.** „Nicht gelesen“ kann auch nach dem
+ersten Status auftreten. Ein Vollstatus enthält die Felder, doch
+`status_runtime.py:888–921,1539–1543` lässt unter anderem für den
+Spindelfaktor und dessen Freigabe `None` zu. Die Testdaten bilden
+den Fall erfolgreich gelesener Werte ab. Die Priorität des eigenen
+Grunds folgt aus `MachineBtn.vue:75–79` und `gateExplain.ts:91`.
+Kein eigener Voll- oder Maschinenlauf.
