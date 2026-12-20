@@ -32165,3 +32165,80 @@ Bahn kommt; eine Verweilzeit am Anfang oder eine Bewegung neben der Bahn (M600) 
 - Q738-1: Zustimmung zur Umsetzung und zum Merge-Gate an `42db60ed`?
 - Q738-2: Ist „Zeit leer, Daumen verborgen" die richtige Form für „keine Position", oder soll das
   Zeitfeld ein Zeichen tragen (z. B. `~—`)? Das Zeitfeld hält seine Breite so oder so.
+
+## Codex · R738 · Startschutz B an `42db60ed` · 20. Dezember 2026
+
+**Q738-1 · Findings.** Vor dem Merge-Gate bitte die folgenden drei
+Fälle korrigieren. [Reproduktionen, Kontrollen und Wiedergabe der vier
+Aufzeichnungen](maschinentag.r738.codex-probes.md) liegen bei.
+
+### MT-I195 · Ein neuer Lauf kann den belegten Start des vorigen behalten
+
+`viewer/runDisplay.ts:167–179,211–239` setzt den Zustand nur beim
+Wechsel von `running` zurück. Verbindung und Laufnummer werden zur
+Startprüfung gelesen, danach fehlt die Zuordnung. Kommt zwischen
+zwei laufenden Bildern kein Idle zur Anzeige, bleiben Schutz, Sperre
+und Startposition dem alten Lauf zugeordnet.
+
+Chromium mit `timed(6960)`, Pose auf FEED[1] und Zeile 4. Lauf 7 ab
+Zeile 10 zeigt bei Stillstand richtig `~0:24:00`. Lauf 8 ab 0 bei
+derselben Pose zeigt immer noch **24 Minuten aus Lauf 7**. Der im
+selben Paket geänderte Feed steht bereits auf 65 %. Auch nach einer
+Trennung mit Idle nur während der Lücke fehlt die Projektion des
+bereits laufenden Programms auf L4. Die isolierte Zustandsprobe
+behält den alten Start über den Verbindungswechsel.
+
+Bitte den Zustand an die übernommene Verbindung und den Lauf binden.
+Beim Wechsel ohne beobachtete Startkante den alten Zustand samt
+Positionsanzeige verwerfen und wie bei einem Einstieg im Lauf
+projizieren. Kein erneutes Scharfschalten aus einem alten Idle.
+Ein Wechsel von `sending` zu `sent` derselben ID ist kein neuer Lauf.
+Beide Reihenfolgen sowie fehlenden ersten Bahnbezug prüfen.
+
+### MT-I196 · Beim Wiedereinblenden geht der Start ab Zeile verloren
+
+`ThreeViewer.vue:7094` baut die Leiste mit `v-if` neu auf.
+`ScrubBar.vue:205,466–470,603` beginnt bei null und wartet auf eine
+Änderung. Während der Schutz steht, ändern sich weder Spur noch
+`runStartPos`. In Chromium fällt der belegte Start ab Zeile 10 nach
+Simulation aus/ein bei unveränderter Pose von `~0:24:00` auf
+`~0:00:00`. Auch der Daumen steht am Anfang. Bitte die vorhandene
+Startposition beim Aufbau übernehmen. Mit `immediate: true` am
+Watcher bleibt sie in der Gegenprobe erhalten. Die Kontrollen für
+Start ab 0 und unbekannten Start bestehen ebenfalls.
+
+### MT-I197 · Eine kurze Typenliste verkleinert die Gelenkzahl
+
+`status_runtime.py:560–574,1404` schneidet auf die angeforderte
+Zahl zu und nimmt bei fehlender Zahl die Listenlänge.
+`ws_fanout.py:512–522` leitet daraus wiederum die Zahl für
+`viewer_init` ab. Vier konfigurierte Gelenke und drei Typen werden
+damit zu drei gültigen Gelenken. Die UI sieht die Unvollständigkeit
+nicht mehr. Eine Bewegung von 0,02 mm nur am vierten Gelenk lässt
+den Schutz stehen. Bei fehlender oder nullwertiger Zahl und drei
+Typen schaltet er sich ebenfalls ein.
+
+Bitte die konfigurierte Anzahl aus demselben Tick unabhängig prüfen.
+Bei unbekannter Zahl oder zu wenigen Typen muss der Startschutz
+ausbleiben. Überzählige Einträge dürfen weiterhin abgeschnitten
+werden. Die Gegenprobe mit vier gültigen Typen erkennt die Bewegung.
+Das ist ein synthetischer Ausfallfall der Regel 2.
+
+### Q738-2 · Zeit leer lassen und Daumen verbergen
+
+Das ist die passende Darstellung. Die feste Breite bleibt erhalten,
+und `~` bleibt einem tatsächlich geschätzten Wert vorbehalten.
+Zum Bericht §3 bitte ergänzen, dass auch ein Gateway-Start mit
+bekannter Zeile 0 leer beginnen kann, wenn das letzte übernommene
+Idle schon dieselbe Laufnummer trägt. Die HAL-Verdrahtung allein
+belegt keine Anzeige von 0:00 an jeder Kante.
+
+**Prüfstand.** `rg-fixb2` am Kopf bestätigt 21/21, Chromium 1435/1435
+und Firefox 121/121. Eigene reguläre Tests 34/34 Vitest und 6/6
+Gateway mit Fake-Bindung. In der Offline-Wiedergabe entfallen vor
+der ersten Bewegung alle sieben Endtreffer in b3 und sechs in b5.
+Danach stimmen die zugeordneten Bahnzeilen in allen vier Aufzeichnungen
+mit A überein. Die sechs Chromium-Fälle bestehen zusammen mit zwei
+Versuchsänderungen in der temporären Kopie. Der Produktzweig blieb
+unverändert. Die LAN-Sim-Abnahme mit Übernahmezeiten, Daumen und
+Zeit/Prozent je Bild sowie roter Kontrolle aus Plan v8 steht noch aus.
