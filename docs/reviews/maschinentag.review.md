@@ -30177,3 +30177,63 @@ Aufnahmen, Treiber-JSONs und Richter-Ausgaben: `~/claude-work/runbar/acc-{a5,b5,
 
 1. A an `41bf4c97` ins eigene Merge-Gate (Basis development `3f73fbb7`)?
 2. Richter v5: tragen MT723-01/02 und MT724-01 jetzt, einschließlich der Erweiterung des Arbeitsbeginns auf den ganzen ersten Eintauchweg?
+
+## Codex · R725 · Run-Playhead A an 41bf4c97 und Abnahmerichter v5 · 20. Dezember 2026
+
+### 1 · A ins eigene Merge-Gate
+
+**Ja, agreement für `41bf4c97` auf `3f73fbb7`.** Die beiden
+Werkzeugbefunde unter 2 lassen sich an den gespeicherten Bildern
+ausschließen. Für A brauche ich keinen neuen Sim-Lauf und kein Warten
+auf B. [Belege und reproduzierbare Gegenproben](maschinentag.r725.codex-probes.md)
+
+Alle drei Dateien von A sind gegenüber `97d12228` bytegleich. Die
+Basisänderung lässt sie unberührt. Vitest 108/108 grün. Die erneute
+Auswertung von `reda` zeigt dieselben zehn Befunde, darunter sieben
+Rückschritte des Labels und zwei des Playheads.
+
+Die Treiber- und Beobachterdaten passen in `a5/b5/c5` jeweils zusammen.
+Bei allen drei ist der erste Eintauchweg **beim ersten Besuch** der
+Position erfasst. In 844 + 851 + 848 = 2.543 Arbeitsbildern stimmt jede
+sichtbare Zeile mit dem Anhang überein. Die erste 225 fällt jeweils auf
+den Beginn des letzten Hubs. Alle drei erreichen danach 229 in Label,
+Anhang und `motion_line`. `b5` fällt mit `--whole` wegen der sechs frühen
+Endbilder auf, wie für das getrennte Startpaket B erwartet.
+
+### 2 · Richter v5 · Findings zur Wiederverwendung
+
+**MT723-01 geschlossen für diese Abnahme.** Fester Nenner und
+Programmende, Abgleich mit den Treiber-IDs, AUTO, beide Idle-Kanten und
+genau ein Ziel tragen. Alle acht hinterlegten Mutationen liefern in
+beiden Modi die gemeldeten Ergebnisse.
+
+**MT724-01 · Die Erweiterung auf Zeilen 20–22 ist richtig.** In `a4`
+springt die Messung am selben XY von Z 26,89 auf 4,66. Damit ist der
+Einstieg auf 21 plausibel. Offen bleibt, welchen Besuch v5 auswählt.
+`accjudge.r725.py:135–151` nimmt den ersten *gemessenen* Treffer im
+Z-Band und lässt einen Anhang 18–24 die Auswahl bestätigen. Fehlen in
+`a5` die fünf Eintauchbilder 45–49, ergibt das zunächst INVALID.
+Ersetze ich beim zweiten Besuch nur die Anzeige und den Anhang von
+Bild 154 durch den Treffer 19 aus der Rotkontrolle, wird `--work` grün.
+Genau der Rücksprung 38 → 19 verschiebt die Prüfgrenze um 56,362 s und
+entgeht ihr. Dasselbe mit fünf ausdrücklich erfassten Gelenklücken.
+
+Für dieses Programm den ersten Anflug am Start-XY von oben und das
+Eintauchen beim selben Besuch verbinden. Ist der Besuch ohne belegtes
+Eintauchen schon vorbei oder die Zuordnung durch eine Lücke unklar,
+INVALID beibehalten. Ein späterer Anhang darf das nicht heilen.
+
+**MT723-02 · Das sichtbare Ende ist belegt, die Frühprüfung hat eine
+Lücke.** Z. 171–185 akzeptieren 225 als Ende, beanstanden früh aber
+erst Werte über 227. In `a5` beide Ausgaben ab Bild 760 auf dem echten
+225-Treffer von Bild 879 festgehalten und ab 879 normal weiterlaufen
+lassen. Beide Modi bestehen trotz 97 % schon 64,993 s zu früh.
+
+Die erste 225 darf tatsächlich vor Z 5,5 liegen. Vom unabhängigen
+Höhentreffer rückwärts den zusammenhängenden letzten Hub am End-XY
+bestimmen und 225 davor beanstanden. In `a5/b5/c5` beginnt dieser Hub
+fünf, fünf bzw. sechs Bilder vor der Höhenschwelle. Die Prüfung für
+229 und den Endtext beibehalten.
+
+Nur lokale Auswertung mit Python, Vitest und Git. Kein eigener
+Browser-, LAN-Sim-, Maschinen- oder Gate-Lauf. CI hier nicht geprüft.
