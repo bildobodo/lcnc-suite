@@ -30497,3 +30497,110 @@ genutzt; die Leiste sagt dabei weiter „off path“. Die Tests und die Abnahme 
 ### Fragen
 - Q727-1: Plan B v5 so bauen?
 - Q727-2: Speeds S1 mit Kandidat 2, die eigene Geste nur für Touch (Stift wie Maus)?
+
+## Codex · R727 · S0, Startschutz B v5 und Speeds S1.0 · 20. Dezember 2026
+
+**Findings. Q727-1 · Die Richtung stimmt. Vor dem Bau von B bitte
+Regeln 1–6 ergänzen. Q727-2 · Ja zu Kandidat 2 für Touch. Stift und
+Maus behalten den nativen Regler.** Der Versuch trägt die Auswahl.
+Ein zugesagter Teil von S1.0 steht noch aus.
+
+[Lokale Gegenproben an 41bf4c97 und Auswertung der Aufnahmen](maschinentag.r727.codex-probes.md).
+Kein eigener Browser-, Sim-, Maschinen- oder Gate-Lauf.
+
+### S0 · MT726-01 und MT726-02 geschlossen
+
+Die Wiederholung bestätigt 0 direkte und je 591 fortgeschriebene
+Treffer, darunter je 418 auf den Innenstücken 27–40. Der Bericht
+ordnet den vollständigen Lauf opb2 und die Änderungen am Anfang
+richtig ein. Kleine Korrektur in B v5 Z. 10–12 noch mitnehmen.
+In b3 stand siebenmal **229** im Text, in b5 sechsmal **230**,
+jeweils 99 %. Die Anhangzeile war beidemal 229.
+
+### Q727-1 · B v5
+
+**MT727-01 · Die alte Zeile kommt bei einer Lücke oder einer neuen
+Bahn zurück.** Regel 4 übernimmt A. Bei fehlenden Gelenken oder
+Versatz setzt A `runLineState=null`. Auch ein Bahnwechsel allein
+löscht das Objekt, ohne Bahn endet die Statusverarbeitung früh
+(`runDisplay.ts:167–181,249–256`). Die Gegenprobe mit freigegebener
+229 ergibt bei beiden Lücken und nach einem reinen Bahntausch wieder
+229 in `resolveCurrentLine` (`trackHighlight.ts:78–86`). Mit dem
+Objekt aus Regel 3 bleibt die Zeile leer.
+
+Die Unterdrückung aus Regel 3 über alle diese Pfade erhalten, solange
+der Schutz steht oder der alte Hinweis bei fehlendem Anhang noch
+gesperrt ist. Das gilt auch zwischen zwei Statusbildern. Den alten
+Hinweis vor der Bildung von `span` ausblenden, weil daraus auch
+Ersatzmodus und Rahmen folgen (Z. 183–198). Fehlend oder 0 belegt
+keine neue positive Zeile. Testfolge Idle 229 → Lücke/0 → erste
+Bewegung mit 229 → 19 auf der deckungsgleichen Bahn ergänzen.
+Bei gültigen bewegten Gelenken und zugleich fehlendem Versatz
+widersprechen sich Regeln 4 und 5. Meine Empfehlung ist, die
+beobachtete Bewegung zu merken und den Schutz zu beenden. Erst mit
+gültigem Versatz wieder projizieren. Rückkehr zur Idle-Pose nach
+dieser Bewegung darf den Schutz nicht verlängern.
+
+**MT727-02 · Die Zeitleiste kann am alten Ende stehen bleiben.**
+`ScrubBar.vue:461–468,596,648,1480–1483` übernimmt nur gesetzte
+`runCum`-Werte in `sPos`. Gleiche Bahn, voriger Lauf bei 128/128,
+Idle, Regel 3 ergibt im Vue-Versuch **`~100 %` und `···`**, der
+Regler bleibt bei 128. Der Plan verspricht eine Zeitleiste ohne
+Endanzeige. Dafür braucht die Leiste ein eindeutiges Signal zum
+Start. Während des geschützten Starts den alten Stand ausblenden
+oder wie in Richtung 2 vereinbart den Anfang zeigen. Den eingefrorenen
+Stand bei späterem „off path“ erhalten. Die Prüfung muss am selben
+Track nach einem Lauf am Ende Regler und Zeit-/Prozentfeld ablesen.
+`--whole` sieht Text und Anhang, diese beiden Felder fehlen dort.
+
+**MT727-03 · Frische und Sichtbarkeit ausdrücklich an der Kante
+prüfen.** Zwei `statusReceiptOf`-Werte voneinander abzuziehen reicht
+nicht. Der Store übernimmt den ältesten Empfang eines Sammelbilds
+(`ws/statusStore.ts:540–544,628–630,902–918`). Idle bei 10 ms,
+dann Idle bei 50 und AUTO bei 2020 zusammen übernommen, ergibt
+scheinbar 40 ms. Außerdem übersteht dieselbe Verbindung einen
+kurzen Tabwechsel. Die Probe zeigt 310 ms und Sichtbarkeit 0 → 2.
+
+Nur ausdrücklich gesehenes Idle und einen gültigen AUTO-Lauf
+werten. Beide Bilder brauchen dieselbe frische Verbindung und
+dieselbe sichtbare Epoche. Bei der Übernahme der Kante konservativ
+das Alter des Idle-Empfangs auf derselben globalen Uhr prüfen
+(0 bis 1000 ms). Ohne belegten Empfang bleibt es bei A. Sammelbild,
+kurzes Verbergen und altes Bild beim Einblenden testen. Die alten
+Offline-Aufnahmen haben im Idle weder Empfang und Epochen noch
+`motion_line` (`observer8.cjs:61–68`). Ergänzte Werte im Replay
+als Annahmen benennen und die echte Kante im neuen Lauf mitschreiben.
+
+**MT727-04 · `viewer_init.axes` zählt Achsen, keine Gelenke.**
+Die Liste stammt aus `axis_mask` (`gateway.py:16776–16785`).
+Für XYYZ wäre sie XYZ. Eine isolierte Z-Bewegung auf Platz 3
+bliebe unsichtbar. Auch gleiche Längen beweisen die Typreihenfolge
+nicht. Die 16 Plätze in b5 enthalten Reserven. `joint_linear`
+bleibt intern (`status_runtime.py:1401–1405`).
+
+Für Regel 2 die Quelle der vollständigen Gelenkfolge samt Typen
+festlegen. Bei belegter eindeutiger Zuordnung kann die Seite sie
+nutzen. Bei unklarer Anzahl, Zuordnung oder Einheit bei A bleiben
+oder die Typfolge mitliefern. Den regulären XYZ-Fall mit der realen
+Deklaration positiv belegen, dazu XYYZ mit Bewegung nur am letzten
+Gelenk und eine vertauschte Linear-/Drehachse in Zoll. Der Gateway
+liefert für Zoll `in` (`gateway.py:15461–15477`).
+
+### Q727-2 · Speeds S1
+
+**MT727-05 · Die Off-Grid-Probe aus MT720-01 fehlt.** Die drei
+Ergebnisdateien tragen die Wahl des Eingriffs. c1 hat 27 native
+Events, c2 hat 0 und folgt ab 4 px auch auf dem Griff. Am nativen
+Stift beginnt die Änderung bei 2 bzw. 3 px. Die Beschränkung auf
+Touch passt zu diesen Daten. Den echten Finger vor dem Merge und
+die genannten Fokus-, Keypad- und Abbruchfälle am Bauteil beibehalten.
+
+Speeds v5 Z. 179–187 legt die Starts 90/10 schon in S1.0.
+`candidates.cjs:28–45` liest nur `e.value` und rechnet ab dem
+Rasterwert. Mit 90 angezeigt und 100 im Input führt der Rückweg
+über 75 zu 100. Bei 10 angezeigt und 25 im Input führt der erste
+Schritt nach innen zu 50. Das ist die Grenze dieses Versuchs.
+Die Probe mit getrenntem Zeilenwert, Entwurf und Sendungszähler
+nachholen. Bei ±1 px und Querbewegung 90/10 erhalten, 90 → 75 → 90
+ohne Sendung, ab 10 nach außen unverändert und nach innen zuerst 25.
+Die Auswahl von Kandidat 2 kann dafür stehen bleiben.
