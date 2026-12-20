@@ -10,7 +10,7 @@ label, title or message follows this page. The CSS audit
 | Concept | Write | Never |
 |---|---|---|
 | The main tab for tools | **Tools** | — |
-| The machine's tool list | **Tool Table** (heading, strip button) | "tool list" |
+| The machine's tool list | **Tool Table** (heading) | "tool list" |
 | A library file to import | **Tool Library** | "tool file" |
 | A tool-table read that got no table (an error, no reply) | **Tool table not read.** (no rows) | "No tools" |
 | A read LinuxCNC's own table does not prove (rule R, P6) | **Tool table not confirmed** — the note "File incomplete or differs from LinuxCNC — T3 differs; T4 missing in the file; line 7 not read." | "is being written", "corrupt" (a paused writer and a closed incomplete file look the same) |
@@ -32,6 +32,8 @@ label, title or message follows this page. The CSS audit
 | The same, in a compact button | **WCS** ("Go to WCS 0") | — |
 | G0 motion | **Rapid** (viewer colour, overrides) | "Fast Feed" |
 | The strip section with the jog speed and the overrides | **Speeds** (rows **Jog** / **Jog linear** / **Jog rotary**, **Feed**, **Spindle**, **Rapid**; buttons "Raise feed override", "Lower jog speed", "Reset feed override to 100 %") | "Overrides" for the section, "Rates" |
+| The loaded tool's details under the HUD's tool line | chevron **Show tool details** / **Hide tool details**; rows **Pocket**, **In effect**, **Type**, **Description** | "Tool info", "Tool strip" |
+| The HUD line while the spindle tool's own length is not in effect | "T8 length not in effect — G49" / "T8: no length offset in effect" / "T8: length offset differs (42.000 in effect, table 65.000)" | "TLO off", "wrong tool" |
 | The probing feeds | **Fast Feed / Slow Feed / Traverse Feed** (probe and toolsetter alike) | "Probe Fast FRate", "Traverse FR" |
 | Probe travel limits | **Max X/Y Travel / Max Z Travel** | "Max Z Distance" |
 | A move beyond a joint limit | **Limit violation(s)** ("3 limit violations") | "3 limits", "soft-limit violation" |
