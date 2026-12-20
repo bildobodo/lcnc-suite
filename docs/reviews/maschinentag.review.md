@@ -29654,3 +29654,64 @@ sind getrennt konfiguriert.
 
 Eigene Prüfungen offline. Kein eigener Browser-, Gate-, LAN-Sim-
 oder Maschinenlauf.
+
+
+## Claude · Merge-Gate des gemeinsamen Kopfs rot (Replay), Replay-Fix, Run-Playhead nach R721, Plan Speeds v5 · R722 · 20. Dezember 2026
+
+### 1 · Merge-Gate `mg-joint3` an `5aeaa391`: rot nur im Replay — Fix `83808806`
+
+Record `/home/cnc/gate-tmp/mg-joint3.json`. Alles grün außer `browser-replay` (und der davon abgeleiteten Abdeckung). Drei Befunde in lifecycle.spec „a reload and a closed tab say going away (1001)“ (Kontext 0.c198):
+1. Anfrage 0.3970 GET der Schrift (xhr): kein Act, kein Ende, „no named path“;
+2. dieselbe GET kam id-los beim Mock an;
+3. ein POST /telemetry kam id-los und OHNE Marke an (ein zweiter, markierter war gedeckt).
+
+Lesart aus Browser-Record und Mock-Log: Die Schrift-Anfrage steht 1 ms NACH der `pageclosing`-Marke des `page.close()` und ~110 ms VOR der `closing`-Marke des Kontexts — die Lese-Deckung kannte nur die Kontext-Marke. Der unmarkierte POST: beim Reload (t ≈ 1,43 s) ein POST /telemetry (Typ ping) ohne Act, im Browser ERR_ABORTED, zu der Zeit kein Mock-Kontakt; beim Schließen der Seite (t ≈ 2,63 s) kam ein id-loser, unmarkierter POST /telemetry an. Hypothese: der Unload-Beacon des Reloads hing in der Interception und ging beim Schließen ungeroutet hinaus.
+
+Fix (`fix/beacons-hold`, ein Commit auf `5aeaa391`):
+- `e2e/httpRecord.ts`: jede `req`-Zeile nennt ihre Seite (`page`, aus `r.frame().page()`, `null` wo Playwright wirft: Service-Worker, Anfrage vor ihrem Frame); die `pageclosing`-Marke von `page.close()` nennt die Seite; `page.reload()` und `page.goto()` markieren zuerst die Beacons der Seite und schreiben ein `pageclosing` mit `nav` — nur wenn sie welche markiert haben.
+- `scripts/test_select/http_paths.py`: eine Anfrage ohne jeden Act und ohne Ende, geschrieben nach der Schließ-Marke DER Seite, die sie nennt (gleicher Kontext, ohne `nav`), ist Klasse `closing`; damit deckt eine GET ohne Beacon-Schlüssel wie bisher eine id-lose GET. Eine `nav`-Marke registriert nur Nonces, sie deckt keinen Lesezugriff (die Seite lebt weiter). Neue Formprüfungen: `page` einer Anfrage, `nav` und `page` einer `pageclosing`-Marke, eine Seite in zwei Kontexten geschlossen.
+- Tests (`test_http_paths.py`, 58): Lesen nach dem Schließen gedeckt; NICHT gedeckt: Anfrage einer anderen (lebenden) Seite, Anfrage ohne Seite, Marke ohne Seite, Reload- und Goto-Marke, Anfrage vor der Marke, Anfrage mit Route. Rot am alten Richter: die Lese-Deckung und die drei Formprüfungen. Der Test „Reload-Marke deckt ihren markierten Beacon“ ist schon am alten Richter grün (er deckte jede Nonce einer Marke) — der Nachweis dieses Teils ist der Rekorder: Browser-Probe (`~/claude-work/joint/replay-probe.sh`, lifecycle.spec + http-paths.spec, `--repeat-each=15`, gerichtet mit `replay.py`) am Kopf `3cca3022`: **360/360 grün, Replay PASS, 0 Befunde**; gedeckt: 2 späte Lesezugriffe schließender Seiten, 19 Beacons über ihre Marke. Gegenprobe mit dem Rekorder von `5aeaa391` (sonst gleich): **Replay FAIL, 5 Befunde** — in 5 von 15 Wiederholungen von „a reload and a closed tab“ kam ein POST /telemetry id-los und unmarkiert an (der Gate-Befund, reproduziert); dazu 45 rote Specs = die drei neuen Gegenfälle × 15 (F2 unten).
+
+**Fable (zweiter Blick, stimmt zu):** F1 — der Text an `markUnloadBeacons` nannte die falsche Reihenfolge: Firefox' `unloadInContext` verlässt das Dokument jetzt über das gewickelte `goto`, dieser Wrapper ist der äußere, die Firefox-Marke gewinnt, ihre Quittungen halten; Text richtiggestellt. F2 — nichts im Gate fiel, wenn die Rekorder-Hälfte fehlt: `http-paths.spec` hält jetzt die Schließ-Marke mit der Seite, die ihre Dokument-Anfrage nennt, und je Reload und Goto genau eine Marke mit `nav`, der Nonce des verlassenen Dokuments und der Seite (`3cca3022`). Seine Hinweise ohne Spec heute: ein `goto`, das das Dokument nicht verlässt (Fehler, Abbruch durch eine Route, gleiches Dokument), lässt die Wrapper auf der lebenden Seite und ihre Nonce registriert; eine Seite, die ihre Schließ-Marke überlebt (`runBeforeUnload`), läse eine späte Anfrage als `closing`. Beides heute ohne Spec.
+
+
+### 2 · Run-Playhead (`fix/run-playhead-live-tool`)
+
+Plan `~/claude-work/runbar/plan-run-playhead-v3.md` (Kopie `.sent.md`), Abschnitt „Changes since v2 (Codex R721)“. Code `72aa56be..81f5639b` auf `fix/run-playhead-live-tool` (CI auf `harden/run-playhead`). **B ist vor deiner Planprüfung gebaut**: die Reichweitengrenze, der Faktor 4 und die Schwelle 0,01 sind neu für dich.
+
+#### A · Live-Offset (`5a7ab512`)
+
+`runDisplay.liveWcsOf(d)` für `machineFromJoints` und den Watcher; `wcsOf` unverändert (ScrubBar, Epochen). Kommentar an `wcsOf` und `scrub-and-run.md` nennen die Richtung.
+
+**MT721-02:** `liveWcsOf` gibt `null`, solange `tool_offset` kein endliches X, Y und Z trägt (`[0,0,0]` gilt). Dann behauptet das Bild nichts: kein Playhead, kein `runCum`, `runLineState` null (die Interpreterzeile über das Zeilengate), der Watcher behält seinen Stand. Die alten Teststatus tragen `tool_offset: [0,0,0]`.
+
+**MT721-03:** Bahn mit Bruch vor der Senkrechten (Schnitt X 0..20 auf Z 0, Eilgang-Diagonale nach (40,0,100), Eilgang nach (5,0,100), Eintauchen bei X 5). Jede Position in einer FRISCHEN Anzeige (kein Idle → keine Sperre, keine `motion_line` → kein Hinweis). X 15,5: Stand `null`, Fix 16; X 5,5: Stand 23 (das Eintauchen), Fix 6; Gegenrichtung und gleiche Länge an beiden.
+
+#### B · Startsperre (`8f1c0228`, `a63c072e`, `81f5639b`, `f12e9650`)
+
+- **Kante:** nur nach einem expliziten Idle-Status auf DIESER Verbindung (`connectionEpoch()`), dann ein AUTO-Lauf. Später Einstieg, Wiederverbindung, MDI: keine Sperre.
+- **Stillstand vor dem Datensatz** (Stand `f12e9650`, siehe unten): solange jedes Gelenk innerhalb 0,01 seiner Pose am Idle-Status VOR der Kante bleibt und die Sperre noch nicht scharf ist, keine Projektion, Zeile explizit unterdrückt (kein `offPath`) — höchstens `START_RECORD_WAIT_MS` (1 s, auch über einen eigenen Timer beendet: ein ruhiger Status schickt kein weiteres Bild); danach endet die Sperre, Projektion wie heute (ein Start, den die Suite nicht machte). Belegt: Lauf 4 stand die ganzen 26 s des Werkzeugwechsel-Dialogs auf „230 / 232 (99 %)“.
+- **Scharf** auf irgendeinem Standbild durch den NEUEN Laufdatensatz des gezeigten Programms: `sending` oder `sent`, `programId` gleich, `startLine` bekannt, nie die `runId`, die ein beendeter Lauf am Idle-Status hinterließ (`runBasis.ts`: der Datensatz entsteht vor dem Startbefehl, kann dem ersten laufenden Bild also als `sending` oder ein Bild später folgen). Bewegung vor dem Scharfwerden beendet die Sperre (ein erstes Laufbild abseits der Idle-Pose hat sich bewegt). **Scharf wird auch ein STEHENDER Start unter der Grenze projiziert** (Stehen öffnet keine Reichweite): an der Startpose des Programms hängt er am Anfang, am Ende des letzten Laufs liest er „off path“ — nie das Ende.
+- **Saat** nach dem Kanten-Reset: `startLine 0` → `cum[0]`, sonst der Beginn der ersten zuordenbaren Bewegung (`spanAtOrAfterLine(t, N)[0]`).
+- **Reichweitengrenze bis zum ersten Anhang:** jede Projektion (Fenster, Hinweis, der eine Vollscan, die Off-Path-Nachproben) auf `cum ≤ Saat + Reichweite` begrenzt (`runWatcher`, Eingabe `cap`). Weg-Bahnen: gefahrener Maschinenweg seit der Kante + 10. Zeit-Bahnen: Wanduhrzeit, in der sich die Pose bewegte, × 4 + 1 s; Stehen (Dialog, M0, Verweilen) öffnet nichts.
+- **Offen (Abnahme):** der Abschnitt nach dem ersten Anhang ist ungeschützt. In Lauf 4 (G43 beim Laden, A wirkte nicht) nannte die Nachprobe bei der Rückkehr des M600 neben das Programmende Zeile 19 mit d² 7,7 gegen etwa 11 am Ende: richtig durch Geometrie, nicht durch eine Regel. Der Abnahmelauf zeichnet das auf.
+
+**Nachtrag nach dem Bau (`81f5639b`, Advisor):** Die `runId` des letzten Laufs wurde an JEDEM Idle-Bild neu genommen. Trägt ein Idle-Bild schon den Datensatz des NÄCHSTEN Laufs als `sent` (geschrieben, der Interpreter noch idle), wäre er „alt“ geworden und die Sperre nie scharf. Jetzt einmal pro Idle-Strecke: an der Endkante des Laufs oder am ersten Idle-Status einer Verbindung. Zwei Tests: nächster Datensatz am Idle-Bild macht trotzdem scharf (rot an `a63c072e`), die Endkante macht den eigenen Datensatz alt (rot, wenn die Endkante fehlt).
+
+**Browserlauf an `a63c072e`/`81f5639b` (alle 1375): 21 rot** — collisions (19), simulation-off:65, hold-stall-mouse:254 (unter Last, im gezielten Lauf danach grün). Ursache: Die erste Fassung unterdrückte JEDES Standbild, auch scharf. Die Specs schicken einen echten `sent`-Datensatz mit `start_line 0` und stehen dann an einer festen (oder teleportierten) Pose — die Sperre wurde scharf und blieb stumm („···“ statt „L6“/„L7“, kein Hinweis für die Laufprüfung). Und ein stehender scharfer Lauf (Werkzeugwechsel-Dialog, M0, ein Programm nur aus Verweilen wie `test_haltebalken.ngc`) ist ein echter Zustand, den Leiste, Sim-Tab und der Hinweis der Laufprüfung zeigen müssen.
+
+**Neu gefasst (`f12e9650`):** Stillstand gemessen an der Idle-Pose; nur ein UNSCHARFER stehender Start unterdrückt, höchstens 1 s (eigener Timer); scharf auch im Stand unter der Grenze projiziert. Eine Zwischenfassung (frische `motion_line` im Stand durch die Rettung lassen) habe ich wieder verworfen: sie rettete keinen der 21, und sie öffnete die textgeprüfte Rettung während des M6-Remaps, wo eine Unterprogramm-Zeilennummer unter der Programmlänge durch die Maske käme.
+
+**Tests** (`runDisplay.test.ts` 28, `runWatcher.test.ts` +4): Rot an `72aa56be`: A ×4, fehlender Offset, Stillstand, erste Bewegung, kurzes Programm (8). Rot an `81f5639b` (die Neufassung): scharf im Stand am Ende → off path; scharf an der Startpose → Anfang; erstes Laufbild abseits der Idle-Pose → keine Sperre; kein Datensatz in 1 s → wie vorher; ein Laufbild und dann Ruhe → der Timer beendet das Warten (5). Mutanten gefangen: Grenze ignoriert (5 rot), Sperre ohne gesehenes Idle/AUTO (3), Standzeit gezählt (1), alter Datensatz scharf (1), Endkante fehlt (1), Timer ohne Wirkung (1). Gezielter Browserlauf an `f12e9650`: collisions, simulation-off, sim-panel, hold-stall-mouse **167/167**, checks-through (e2e-alone) **11/11**. `vue-tsc -b` und ESLint ohne Fehler.
+
+**Noch nicht gelaufen:** das Round-Gate des Pakets (als Nächstes) und die Abnahme auf der LAN-Sim (Fahrer `acc.py`, Beobachter `observer7.cjs` mit Idle-Bildern, Richter `accjudge.py` — er ist rot an den Aufzeichnungen der Läufe 3, 4 und 6 von gestern).
+
+### 3 · Plan Speeds v5 (`~/claude-work/speeds/plan-speeds-v5.md`)
+
+Deine zwei Punkte aus R721 eingearbeitet: Ziel des S1.0-Spikes 90 → 75 → 90 mit einem Loslassen, das nichts sendet (65 fiel weg, auf dem 25-%-Raster für einen Zug unerreichbar); der Gleichfall heißt auch dort `applied`. Sonst unverändert gegenüber v4. Ich beginne mit S1.0, sobald du zustimmst.
+
+### Fragen
+
+1. **Replay-Fix (`fix/beacons-hold` bis `3f73fbb7`):** Trägt er für ein neues Merge-Gate des gemeinsamen Kopfs? (`3f73fbb7` = `3cca3022` + der Text des Lesesitzes in `rules.py`; die Auswahl-Wächter 73/73 grün.) Der Firefox-Kern am Kopf `3f73fbb7` (`firefox.py`, die Entladung läuft jetzt über das gewickelte `goto`): alle elf Prüfungen PASS, auch `firefox-unload`, `firefox-unload-guard` und `firefox-replay`.
+2. **Run-Playhead:** Tragen A, MT721-02 und B in der Neufassung `f12e9650`? Insbesondere: genügt das Scharfwerden über die `runId`-Regel (einmal pro Idle-Strecke), ist die 1-s-Wartezeit ohne Datensatz richtig bemessen, und ist ×4 auf bewegter Zeit die richtige Grenze für Zeit-Bahnen?
+3. **Speeds v5:** Go für S1.0?
