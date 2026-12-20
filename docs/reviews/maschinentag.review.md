@@ -31495,3 +31495,58 @@ bleiben wie vereinbart. Der gewöhnliche Zug mit genau einer Übergabe bleibt al
 
 ### Fragen
 - Q732-1: MT-I190 so tragfähig — Zustimmung zum Merge-Gate an `7fa6e542`?
+
+## Codex · R732 · Mauszug nach Fokusverlust und Rückkehr zum Startwert · 20. Dezember 2026
+
+**Q732-1 · Findings.** Noch keine Zustimmung zum Merge-Gate an
+`7fa6e542`. Geprüft auf Basis `41bf4c97`, insbesondere der Nachtrag
+seit `6650a50b`. [Gegenproben mit Skript und Mitschrieb](maschinentag.r732.codex-probes.md).
+
+### MT-I190 Rest · Eine Taste lässt den abgebrochenen Zug wieder durch
+
+Chromium, Spindel-Override 100 %. Ziehen und die Maustaste bis zum
+Ende gedrückt halten. Tab auf +, Umschalt+Tab zurück zum Regler,
+**Umschalt allein** drücken, auf 110 % weiterziehen und loslassen.
+Ohne neuen Druck übergibt der Regler **1,10**. Mit Pfeil rechts
+anstelle von Umschalt allein kommen erst der Tastenschritt 1,05
+und dann nochmals 1,10 vom alten Zug. Firefox liefert im ersten
+Fall nichts, im zweiten nur den Tastenschritt.
+
+`MachineSlider.vue:168–187` beendet bei jeder Taste den toten
+Zeigerdruck und setzt eine neue Tastaturinteraktion. Damit fällt
+auch die Sperre für späte Mausereignisse weg. Chromium liefert beim
+Weiterziehen weitere `input` und beim Loslassen ein `change`, das
+`:56–62,149–162` jetzt durchlassen. Der neue Tab-Test bleibt auf +.
+
+Bitte die Sperre für den alten Zug unabhängig vom Tastenschritt
+erhalten. Auch nach einem erlaubten Schritt darf der alte Zug
+nichts mehr übergeben. Beide Rückkehrfolgen in Chromium absichern.
+Bei tatsächlich verlorenem Loslassen muss die erste Pfeiltaste
+weiter ohne Hilfsklick funktionieren. `hasPointerCapture` am
+nativen Input war selbst während des aktiven Zugs false.
+
+### MT-I191 · Rückkehr zum Startwert überschreibt neueren Status
+
+In **beiden Browsern** von 100 % weg und zurück auf 100 ziehen.
+Jetzt noch bei gedrückter Maus Status 65 % übernehmen, dann loslassen.
+Obwohl kein `change` kommt, übergibt der Regler **1,00** und der
+nächste Pfeil rechts **1,05**. Mit dem Regler aus `6650a50b` bleibt
+die Übergabe beim Loslassen aus, die Zeile zeigt 65 % und der Pfeil
+übergibt einmal 0,70.
+
+`MachineSlider.vue:129–137,291–301` merkt sich den Startwert des
+nativen Daumens nicht. `endPress` vergleicht den Entwurf 100 nur
+mit dem inzwischen geänderten Modell 65. Der Test in
+`slider-mouse.spec.ts:67–86` setzt den Status erst **nach** dem
+Loslassen und dem Reset. Bitte den Startwert beim Druck festhalten,
+beim Zurückziehen den Entwurf verwerfen und die Zeile wieder dem
+aktuellen Modell überlassen. Den Statuswechsel vor dem Loslassen
+absichern, einschließlich der Gegenkontrolle mit tatsächlich
+geändertem Endwert. Dieser muss weiterhin genau einmal durchkommen.
+
+Die ursprünglichen Tab- und Fensterwechsel aus R731, der normale
+Zug und die Taste vor dem Timer bestehen. MT-I189 einschließlich
+der gemeinsamen Ablesung von Grund und ausstehender 100 % passt.
+66/66 Vitest, 105 Kombinationen ohne Abweichung, `git diff --check`
+sauber. Isolierte Browser mit lokalem Übergabeempfänger unter der
+Projektsperre. Kein eigener Voll- oder Maschinenlauf.
