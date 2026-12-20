@@ -17,7 +17,7 @@ import { emptyLineIndex } from "./lineIndex";
 import type { ScrubTrack } from "../ws/bulkData";
 
 const status = shallowRef<{ data: Record<string, unknown> } | null>(null);
-const viewerGcode = shallowRef<{ scrubTrack: ScrubTrack; toolBasis?: number[]; programId?: string } | null>(null);
+const viewerGcode = shallowRef<{ scrubTrack: ScrubTrack; toolBasis?: number[] } | null>(null);
 vi.mock("../lcncWs", () => ({
   status, viewerGcode,
   viewerInit: ref({ axes: ["X", "Y", "Z"] }),
@@ -93,7 +93,7 @@ describe("the run's playhead goes with its track", () => {
 // in Z: off the path almost everywhere, and ON any vertical move at the same
 // XY — the playhead jumped there (line 19 / 229 of the operator's program,
 // 8 % / 99 %) for seconds at every pass change. Each position in a FRESH
-// display (Codex R721 MT721-03): no idle status (no start guard), no
+// display (Codex R721 MT721-03): no idle status, no
 // motion_line (no hint), no window from an earlier frame.
 
 /** A cut along +X at Z 0 (points 0..20), a rapid DIAGONAL to (40, 0, 100) —
@@ -134,7 +134,7 @@ const fresh = async (t: ScrubTrack, basis: number) => {
   status.value = null;
   runPlayhead.value = null;
   runLineState.value = null;
-  viewerGcode.value = { scrubTrack: t, toolBasis: [0, 0, basis], programId: "prog-1" };
+  viewerGcode.value = { scrubTrack: t, toolBasis: [0, 0, basis] };
   scope = effectScope();
   scope.run(() => useRunDisplay());
   await nextTick();
@@ -172,11 +172,3 @@ describe("the run playhead strips the live tool offset, not the parse's basis", 
     expect(runPlayhead.value?.index).toBe(6);
   });
 });
-
-// The start guard (plan run-playhead v3 B, Codex R721 MT721-01): at a run
-// start the machine usually stands where the LAST run ended — this
-// program's end. The full scan attached there: "99 %" for the first frames.
-// A start this connection SAW (an idle status, then an AUTO run of the shown
-// program with a known start line) is seeded at its start line; standing,
-// nothing is projected and the line is suppressed; moving, the playhead is
-// capped at what the machine can have reached since the start.
