@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -32,11 +33,12 @@ class Rec:
         self.t = 0
 
     def req(self, rid: str, path: str, *, method: str = "GET", frm: str | None = None, at: str = "request",
-            host: str = HOST, type_: str = "fetch", qkeys: list | None = None, t: int | None = None) -> Rec:
+            host: str = HOST, type_: str = "fetch", qkeys: list | None = None, t: int | None = None,
+            page: Any = None) -> Rec:
         self.t += 1
         self.lines.append({"t": self.t if t is None else t, "k": "req", "ctx": "c1", "id": rid, "at": at, "method": method,
                            "host": host, "path": path, "qkeys": qkeys or [], "type": type_, "sw": False, "from": frm,
-                           "route": None, "variant": None})
+                           "route": None, "variant": None, **({"page": page} if page is not None else {})})
         return self
 
     def act(self, rid: str, act: str, **kw) -> Rec:
@@ -61,8 +63,9 @@ class Rec:
         self.lines.append({"t": t, "k": "closing", "ctx": "c1", "sw": sw, **({"beacons": beacons} if beacons is not None else {})})
         return self
 
-    def pageclosing(self, t: int, beacons: list, ctx: str = "c1") -> Rec:
-        self.lines.append({"t": t, "k": "pageclosing", "ctx": ctx, "beacons": beacons})
+    def pageclosing(self, t: int, beacons: list, ctx: str = "c1", page: Any = None, nav: Any = None) -> Rec:
+        self.lines.append({"t": t, "k": "pageclosing", "ctx": ctx, "beacons": beacons,
+                           **({"page": page} if page is not None else {}), **({"nav": nav} if nav is not None else {})})
         return self
 
     def judge(self, tmp: Path, loaded: set | None = None, expect: list | None = None, close: bool = True,
@@ -499,3 +502,67 @@ def test_a_marked_contact_is_decided_by_its_mark_alone(tmp_path):
 def test_a_nonce_of_another_form_is_no_nonce(tmp_path, nonce):
     res = Rec().pageclosing(5, [nonce]).judge(tmp_path)
     assert any("no list of nonces" in f for f in res["findings"]), res["findings"]
+
+
+def test_a_read_of_a_closed_page_may_reach_the_mock_without_its_id_once(tmp_path):
+    """Merge gate mg-joint3 (2026-12-20, lifecycle.spec "a reload and a closed
+    tab say going away"): the page asked for a font 1 ms after its own
+    page.close() mark and 110 ms before its context's — no route call, no
+    end, and the mock answered it without an id. The close mark names the
+    page, the request names its page: a GET of THAT page with no route call
+    after the mark is a closing read and covers one id-less GET."""
+    font = "/static/Inter-Regular.woff"
+
+    def closed(page: Any = "w0.p1", *, mark_page: Any = "w0.p1", nav: Any = None, before: bool = False,
+               acts: tuple = ()) -> Rec:
+        rec = Rec()
+        if before:
+            rec.req("1", font, page=page)
+        rec.pageclosing(5, [], page=mark_page, nav=nav)
+        if not before:
+            rec.req("1", font, page=page, t=20)
+        for act in acts:
+            rec.act("1", act)
+        return rec.contact(font, None)
+    res = closed().judge(tmp_path)
+    assert res["findings"] == [] and classes(res) == {"closing": 1}, res["findings"]
+    assert res["idless_covered_by_closing_requests"] == 1
+    for why, rec in {
+        "another page's request (a page that lives on)": closed(page="w0.p2"),
+        "a request naming no page": closed(page=None),
+        "a close mark naming no page": closed(mark_page=None),
+        "a reload's mark: the page lives on": closed(nav="reload"),
+        "a goto's mark: the page lives on": closed(nav="goto"),
+        "a request before the mark": closed(before=True),
+        "its route ran: the id went with it": closed(acts=("catch-all",)),
+    }.items():
+        res = rec.judge(tmp_path)
+        assert res["idless_covered_by_closing_requests"] == 0, why
+        assert any("reached the mock without an id" in f for f in res["findings"]), why
+
+
+def test_a_reload_s_mark_covers_its_marked_beacon(tmp_path):
+    """Merge gate mg-joint3: the reload's unload beacon (POST /telemetry,
+    type ping) was held in the interception, failed in the page and reached
+    the mock id-less at the page's later close — unmarked. A reload and a
+    goto now mark the page's beacons first; the mark's nonce covers the
+    marked contact by identity, as a close mark's does."""
+    def left(nav: str, mark: str) -> Rec:
+        return Rec().pageclosing(5, [N1], page="w0.p1", nav=nav).contact(
+            "/telemetry", None, method="POST", qkeys=["e2e_beacon"], served="handler", beacon=mark)
+    for nav in ("reload", "goto"):
+        res = left(nav, f"{N1}.1").judge(tmp_path)
+        assert res["findings"] == [] and res["idless_covered_by_beacon_marks"] == 1, (nav, res["findings"])
+        assert any("reached the mock" in f for f in left(nav, f"{N2}.1").judge(tmp_path)["findings"]), nav
+    # the mg-joint3 record itself: the reload's beacon unmarked
+    res = Rec().pageclosing(5, [], page="w0.p1").contact("/telemetry", None, method="POST", served="fallback").judge(tmp_path)
+    assert any("reached the mock without an id" in f for f in res["findings"])
+
+
+@pytest.mark.parametrize("build, why", [
+    (lambda: Rec().pageclosing(5, [], page="w0.p1", nav="back"), "of no known navigation"),
+    (lambda: Rec().pageclosing(5, [], page=7), "whose page is of no form"),
+    (lambda: Rec().req("1", "/x", page=7).act("1", "catch-all").contact("/x", "req:1").end("1"), "a page of no form"),
+])
+def test_a_page_of_no_form_or_an_unknown_navigation_is_red(tmp_path, build, why):
+    assert any(why in f for f in build().judge(tmp_path)["findings"]), why

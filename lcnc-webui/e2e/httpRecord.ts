@@ -18,12 +18,17 @@
 //  - the CLOSING mark of a context, written right before it closes (the
 //    fixture's own close and a spec's `context.close()`), and the service
 //    workers it holds then (`serviceWorkers: "block"` — none may exist);
-//  - the PAGE-CLOSING mark of a spec's `page.close()`; before either mark
-//    every `sendBeacon` of the closing pages is marked `e2e_beacon=<nonce>.<n>`
-//    and the mark lists the nonces (`beacons`): Chromium sends a page's
-//    unload beacon after the page's interception is gone — no request
-//    event, no route, so no id —, and the replay covers such a contact
-//    only by its mark (gate g-r714, lifecycle.spec);
+//  - the PAGE-CLOSING mark of a spec's `page.close()` — it names the page
+//    (each request names the page that sent it, `page`), and a request of
+//    that page with no route call after it is a closing read —, and of a
+//    spec's `page.reload()` / `page.goto()` (`nav`, written only when it
+//    marked beacons: it covers no read); before any of these marks every
+//    `sendBeacon` and keepalive POST of the pages it closes or leaves is
+//    marked `e2e_beacon=<nonce>.<n>` and the mark lists the nonces
+//    (`beacons`): Chromium sends a page's unload beacon after the page's
+//    interception is gone — no request event, no route, so no id —, and the
+//    replay covers such a contact only by its mark (gate g-r714,
+//    lifecycle.spec; the reload's beacon, merge gate mg-joint3);
 //  - the request's projection (e2e/routeProjection.ts): its route template
 //    and variant — never a query VALUE, a body or a header value.
 //
@@ -58,6 +63,16 @@ export interface HttpOrigin { run: string; test: string; project: string; retry:
 let reqSeq = 0, fetchSeq = 0, ctxSeq = 0;
 const instrumented = new WeakSet<BrowserContext>();
 const wrappedPages = new WeakSet<Page>();
+/** Each page's id in the record: a request names the page that sent it, a
+ *  page's close mark names the page it closes — the replay knows a closing
+ *  page's late read by its page, never by a guess at which page sent it. */
+const pageIds = new WeakMap<Page, string>();
+let pageSeq = 0;
+function pageIdOf(p: Page): string {
+  let id = pageIds.get(p);
+  if (!id) { id = `${WORKER}.p${++pageSeq}`; pageIds.set(p, id); }
+  return id;
+}
 
 type Handler = (route: Route, request: Request) => unknown;
 type RouteFn = (url: unknown, handler: Handler, options?: unknown) => Promise<void>;
@@ -75,8 +90,12 @@ function idFor(ids: WeakMap<Request, string>, r: Request, ctx: string, at: "requ
   const from = r.redirectedFrom();
   let sw: boolean;
   try { sw = r.serviceWorker() !== null; } catch { sw = false; }
+  // the page that sent it — none for a service worker's request, or one
+  // issued before its frame exists (Playwright throws there)
+  let page: string | null;
+  try { page = pageIdOf(r.frame().page()); } catch { page = null; }
   write({ k: "req", ctx, id, at, method: r.method(), host: u.host, path: recordedPath(u),
-          qkeys: [...new Set(u.searchParams.keys())].sort(), type: r.resourceType(), sw,
+          qkeys: [...new Set(u.searchParams.keys())].sort(), type: r.resourceType(), sw, page,
           from: from ? idFor(ids, from, ctx, at) : null, ...project(r.method(), u) });
   return id;
 }
@@ -270,13 +289,27 @@ export async function instrument(context: BrowserContext, origin: HttpOrigin, ho
     if (wrappedPages.has(p)) return;
     wrappedPages.add(p);
     wrapRouting(p, "page", ids, ctx);
-    // a spec's page.close(): the page's beacons marked, then the mark
+    // a spec's page.close(): the page's beacons marked, then the mark — it
+    // names the page, whose late reads it covers (the replay's "closing")
     const pclose = p.close.bind(p);
     p.close = async (o?: Parameters<Page["close"]>[0]) => {
       const beacons = await marksOf([p]);
-      write({ k: "pageclosing", ctx, beacons });
+      write({ k: "pageclosing", ctx, page: pageIdOf(p), beacons });
       return pclose(o);
     };
+    // a spec's reload or goto leaves the page's document too, and its unload
+    // beacon can reach the mock past the routes (merge gate mg-joint3,
+    // 2026-12-20: the reload's POST /telemetry, id-less and unmarked at the
+    // page's later close): its beacons are marked first. Such a mark names
+    // beacons only — the page lives on, so it covers no read.
+    const leave = async (nav: "reload" | "goto") => {
+      const beacons = await marksOf([p]);
+      if (beacons.length) write({ k: "pageclosing", ctx, page: pageIdOf(p), beacons, nav });
+    };
+    const reload = p.reload.bind(p);
+    p.reload = async (o?: Parameters<Page["reload"]>[0]) => { await leave("reload"); return reload(o); };
+    const goto = p.goto.bind(p);
+    p.goto = async (url: string, o?: Parameters<Page["goto"]>[1]) => { await leave("goto"); return goto(url, o); };
   };
   context.pages().forEach(pageWrap);
   context.on("page", pageWrap);

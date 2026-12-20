@@ -45,7 +45,13 @@ The classes (`CLASSES`), in the order they are decided:
                    contact of its attempt with its method, path and query
                    key names (R390 VM389-01) — covered, it stays unassigned
   closing          no end, its request line written AFTER its context's closing
-                   mark — the order of the worker's record, never the clock
+                   mark — or, with no route call at all, after the close mark
+                   of its own PAGE (`pageclosing` naming the page, each
+                   request naming its page; a page left by a reload or a goto
+                   lives on — such a mark, `nav`, covers no read; the font of
+                   merge gate mg-joint3, 2026-12-20, between the page's close
+                   mark and its context's) — the order of the worker's
+                   record, never the clock
                    Closing takes the routes off: such a request got no route
                    call, so it may reach the mock without its id — a GET
                    without the beacon key covers ONE id-less GET with its
@@ -56,8 +62,10 @@ The classes (`CLASSES`), in the order they are decided:
                    An UNLOAD BEACON of a closing page can reach the mock with
                    no request line at all: Chromium sends it after the page's
                    interception is gone (lifecycle.spec's page.close(), gate
-                   g-r714; the second-tab specs before). Right before a page
-                   or a context closes, the record marks every sendBeacon and
+                   g-r714; the second-tab specs before; a reload's, gate
+                   mg-joint3). Right before a page or a context closes and
+                   before a page's reload or goto, the record marks every
+                   sendBeacon and
                    keepalive POST of its app pages (the telemetry's flush
                    left a closing page the same way, gate mg-beacon2) with
                    `e2e_beacon=<nonce>.<n>`, one count, and writes the
@@ -174,6 +182,7 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
     end: dict[str, dict] = {}
     closing: dict[str, tuple] = {}
     nonces: dict[str, str] = {}                   # beacon nonce → the context whose closing mark wrote it
+    page_closed: dict[str, tuple] = {}            # page → (its context, the order of its first close mark)
     bad_files: set[str] = set()
 
     # ── the binding of the record (R393 VM-I30) ─────────────────────────────
@@ -220,6 +229,8 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
                                 f"its request event is missing")
             if "?" in str(r.get("path")):
                 findings.append(f"request {rid}: a query in the recorded path — the record keeps key names only")
+            if r.get("page") is not None and not isinstance(r.get("page"), str):
+                findings.append(f"request {rid}: a page of no form")
         elif k in ("closing", "pageclosing"):
             c = r.get("ctx")
             if c not in ctx:
@@ -237,7 +248,16 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
                     findings.append(f"context {c}: beacon nonce {n} written twice")
                 nonces.setdefault(n, c)
             if k == "pageclosing":
-                continue                              # a page closed; its context lives on
+                nav, pg = r.get("nav"), r.get("page")
+                if nav not in (None, "reload", "goto"):
+                    findings.append(f"context {c}: a pageclosing mark of no known navigation")
+                elif pg is not None and not isinstance(pg, str):
+                    findings.append(f"context {c}: a pageclosing mark whose page is of no form")
+                elif nav is None and isinstance(pg, str):
+                    if pg in page_closed and page_closed[pg][0] != c:
+                        findings.append(f"page {pg}: close marks of two contexts")
+                    page_closed.setdefault(pg, (c, r["_o"]))   # a page closed twice keeps its first mark
+                continue                              # a page closed or left; its context lives on
             closing.setdefault(c, r["_o"])           # a context closed twice keeps its first mark
             if r.get("sw"):
                 findings.append(f"context {c}: {r['sw']} service worker(s) at its close — they are blocked")
@@ -358,6 +378,13 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
                 return to
         return None
 
+    def after_page_close(r: dict) -> bool:
+        """A request line written after the close mark of the page it names,
+        in that page's context (mg-joint3: the closing page's font)."""
+        pg = r.get("page")
+        m = page_closed.get(pg) if isinstance(pg, str) else None
+        return m is not None and m[0] == r.get("ctx") and r["_o"] > m[1]
+
     classes: dict[str, str] = {}
     synthetic: dict[tuple | None, list[str]] = defaultdict(list)   # attempt → synthetic hops
     unrouted: dict[tuple | None, list[str]] = defaultdict(list)    # attempt → closing requests without a route call
@@ -433,6 +460,8 @@ def judge(http_dir: Path, run: str, attempts: dict, name: dict, bound: dict[str,
                     and pre.get("ctx") == r.get("ctx") and not carries_mark(r):
                 synthetic[key].append(rid)
         elif e is None and mark is not None and r["_o"] > mark:
+            c = "closing"
+        elif e is None and not a and after_page_close(r):
             c = "closing"
         elif "handler" in a and e is None:
             c = "held"
