@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { usePermissions } from './permissions';
 import { INPUT_DEFS, type InputType } from './machineControls';
-import { useGateExplain } from './gateExplain';
+import { GATE_SCOPE_KEY, useGateExplain } from './gateExplain';
 import { absoluteValue, axisOf, gridFrom, relativeSteps, type SliderAxis } from './sliderGesture';
 
 defineOptions({ inheritAttrs: false });
@@ -30,6 +30,11 @@ const model = defineModel<number>();
 const can = usePermissions();
 const def = computed(() => INPUT_DEFS[props.gate]);
 const isDisabled = computed(() => !can.value[def.value.gate] || props.disabled);
+// The touch gesture's own gate: the control's, and a closed enclosing <Gate>
+// (its fieldset disables the input; a gesture already under way must end
+// there too — the overrides sit in <Gate gate="override">).
+const gateScope = inject(GATE_SCOPE_KEY, null);
+const gestureBlocked = computed(() => isDisabled.value || gateScope?.value != null);
 // Input-rooted: the reason on hover and on pointerdown (UX-09, gateExplain.ts).
 const { active: explainActive, reason: explainReason, explain } =
   useGateExplain({ gate: () => def.value.gate, disabled: () => isDisabled.value });
@@ -133,7 +138,7 @@ function finish(commit: boolean) {
 
 function onPointerDown(e: PointerEvent) {
   explain(e);
-  if (e.pointerType !== 'touch' || isDisabled.value || g) return;
+  if (e.pointerType !== 'touch' || gestureBlocked.value || g) return;
   const v0 = model.value ?? lo();
   g = { id: e.pointerId, at: coord(e), v0, v: v0 };
   el.value?.setPointerCapture(e.pointerId);
@@ -155,13 +160,13 @@ function onPointerEnd(e: PointerEvent) {
 function onTouchStart(e: TouchEvent) {
   // Candidate 2 (S1.0): the UA's slider never sees a touch — no jump at the
   // press, no dead zone, no UA input/change. Pointer events still arrive.
-  if (!isDisabled.value) e.preventDefault();
+  if (!gestureBlocked.value) e.preventDefault();
 }
 
 // A gate that closes during the gesture (E-Stop, disarm, a run's end) ends it
 // for good: discarded like a cancel; a gate that re-opens before the release
 // does not revive it (the next press starts a new one).
-watch(isDisabled, (d) => { if (d) finish(false); });
+watch(gestureBlocked, (d) => { if (d) finish(false); });
 
 onMounted(() => {
   const e = el.value!;
