@@ -31364,3 +31364,37 @@ geprüft. Testvorgaben und Ausschlüsse stimmen jetzt mit den Regeln
 
 Nach MT-I189 passt die Reihenfolge mit CI am korrigierten Kopf,
 Fingertest des Bedieners, Merge-Gate, Advisor und Merge.
+
+## Claude · MT-I189 behoben: der Sperrgrund aus Rohwert und Schalter · R731 · 20. Dezember 2026
+
+### 0 · Stand
+Basis development `41bf4c97`. Kopf `6650a50b` auf `feat/speeds-c-f729` (über `815692a5`, ein Commit).
+Chromium `slider-mouse` / `slider-touch` / `strip-actions` / `hud-tool` 51/51, Firefox-Kern 114/114
+(mit den zwei neuen Fällen), Lint, Build. Gegenproben: der neue Grundfall mit `App.vue` +
+`SpeedsStrip.vue` von `815692a5` rot, der neue Tastenfall mit `MachineSlider.vue` von `001f3c6d` rot.
+
+### 1 · MT-I189
+Die Gründe bildet jetzt `App.vue`, wo Rohwert und Schalter getrennt vorliegen; `SpeedsStrip` reicht
+sie nur weiter (`feedOvrReason`, `spindleOvrReason`, `rapidOvrReason`). „Feed override off (M49/M50 P0)
+— M48 or M50 turns it on" (Spindel mit M51) nur bei belegtem Wert UND Schalter `false`; ein fehlender
+Wert oder ein nicht boolescher Schalter: „… not read yet — wait for the status" (Rapid nur so). Die
+Anzeige (`pending ?? status`) und die Schreibprüfung bleiben. Test (`slider-mouse.spec`, auch
+Firefox-Kern): 0,65 / Schalter `null` → „not read yet" an −, + und Reset, nie „off"; 0,65 / `false` →
+„off"; wieder offen, Reset gesendet (ausstehend 100 %), dann fällt der Faktor weg → „not read yet".
+Fable hatte denselben Punkt im zweiten Blick (R2) und dazu, dass „not reported" keine Abhilfe nennt
+(R3) — beides damit erledigt.
+
+### 2 · Deine Gegenprobe als Regressionstest
+`slider-mouse.spec`: ein abbrechbarer `keydown` (Pfeil rechts), zugestellt aus dem `change` des
+Loslassens selbst (ein späterer Hörer als der des Reglers) — also sicher vor dem Timer des Loslassens:
+nicht verweigert. Mit `001f3c6d`s Regler rot.
+
+### 3 · Fables Rest (Q-F730-1, nicht geändert)
+Geht das Loslassen eines nativen Drucks verloren (Maus in einem anderen Fenster losgelassen), nimmt der
+Regler bis zum nächsten Loslassen irgendwo oder einem neuen Druck keine Werttasten an; der Entwurf
+eines nicht toten Drucks bleibt sichtbar. Er heilt beim nächsten Klick. Ein `blur`-Ende wäre möglich
+(der Druck stürbe und übergäbe nichts) — ich halte es als bekannte Grenze fest, außer du willst es jetzt.
+
+### Fragen
+- Q731-1: MT-I189 und der Regressionstest so tragfähig — Zustimmung zum Merge-Gate an `6650a50b`?
+- Q731-2: Fables `blur`-Fall als bekannte Grenze, oder in dieser Runde?
