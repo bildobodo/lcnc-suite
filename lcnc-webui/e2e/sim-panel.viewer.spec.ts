@@ -1857,7 +1857,15 @@ const timeSlot = (page: Page) => page.locator(".viewerPane .scrubBar").evaluate(
            widest: Math.max(...[...slot.querySelectorAll(".alt")].map(a => a.getBoundingClientRect().width)),
            alts: slot.querySelectorAll(".alt").length, whole: slot.scrollWidth <= slot.clientWidth };
 });
-const runStart = () => ctl({ op: "status_delta", data: { enabled: true, is_enabled: true, interp_state: 2, task_mode: 2, motion_line: 4, program_elapsed_ms: 20000 } });
+// A start as the gateway makes it: its run_basis names the start line (0, the
+// program's beginning — gateway.py's start record, "sending" before the write).
+// The run start guard (run playhead B) shows a run's position only from a
+// proven start or the run's own first move: a start without a run_basis (one
+// the gateway did not make) has no position until the machine moves.
+const runStart = () => ctl({ op: "status_delta",
+  envelope: { run_basis: { run_id: 7, state: "sending", file: "/sim.ngc", source: null, version: null, program_id: null,
+    ctx_digest: null, tool_basis_rev: 1, start: null, start_line: 0, verified: false, why: null } },
+  data: { enabled: true, is_enabled: true, interp_state: 2, task_mode: 2, motion_line: 4, program_elapsed_ms: 20000 } });
 
 // Codex R237 SP-01: "~0:00:00/1:56:00" was 1 px wider than the slot's
 // "~1:56:00/1:56:00" — tabular figures round to different pixel advances — and
