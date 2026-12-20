@@ -3,7 +3,7 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { usePermissions } from './permissions';
 import { INPUT_DEFS, type InputType } from './machineControls';
 import { GATE_SCOPE_KEY, useGateExplain } from './gateExplain';
-import { absoluteValue, axisOf, gridFrom, relativeSteps, type SliderAxis } from './sliderGesture';
+import { absoluteValue, axisOf, gridFrom, RANGE_KEYS, rangeKeyValue, relativeSteps, type SliderAxis } from './sliderGesture';
 
 defineOptions({ inheritAttrs: false });
 
@@ -56,13 +56,14 @@ const { active: explainActive, reason: explainReason, explain } =
 function onInput(e: Event) {
   const v = Number((e.target as HTMLInputElement).value);
   if (!props.held) { model.value = v; return; }
-  // Held: the draft follows the native input. A dead interaction (a gate
-  // loss, a cancel) takes nothing — the thumb goes back to what is shown.
+  // Held: the draft follows the native input. A dead press (a gate loss, a
+  // cancel, a focus loss) takes nothing — the thumb goes back to what is
+  // shown.
   if (nat?.dead || gestureBlocked.value) { resync(); return; }
   setDraft(v);
 }
 
-// ── A held slider's native interaction (mouse, pen, keyboard) ───────────
+// ── A held slider's native interaction (mouse, pen) ─────────────────────
 // A POINTER press runs from its press to its observed release ANYWHERE (the
 // window's `pointerup` of the same pointer) and hands over THERE — its draft,
 // one task after the release (a value the browser sets in the release's task
@@ -70,12 +71,16 @@ function onInput(e: Event) {
 // during the drag fires `change` BEFORE the focus leaves (Codex R731
 // MT-I190: Chromium handed 1.30 over at Tab and 1.10 at the release, Firefox
 // 1.25 at Tab). A focus loss (the input's or the window's `blur`) or a
-// `pointercancel` ends the press dead. A key interaction ends with its
-// `change`. `dead`: a gate loss, a cancel or a focus loss ended it — nothing
-// it does afterwards is handed over; a key ends a dead press at once (its
-// release may be lost: the keyboard works from the row's value without a
-// helper click).
-interface Native { id: number | null; dead: boolean }
+// `pointercancel` ends the press dead: nothing it does afterwards is handed
+// over, until its release, a new press or the unmount — a key never ends it
+// (Codex R732 MT-I190 rest: a key that ended a dead press let the still
+// pressed drag hand over 1.10 at its release). A drag back to the value the
+// thumb stood at when pressed (`start`) hands nothing over: the row follows
+// the status again, also one that changed during the drag (MT-I191).
+// A RANGE KEY never takes the native path on a held slider: the slider steps
+// itself (`rangeKeyValue`, the native key's own step) and hands over at once
+// — so every native `input` / `change` under a press is the pointer's.
+interface Native { id: number; dead: boolean; start: number }
 let nat: Native | null = null;
 let natEnd: ReturnType<typeof setTimeout> | null = null;
 
@@ -117,28 +122,34 @@ function onNatCancel(e: PointerEvent) {
 
 /** The focus leaves during a press (the input's or the window's `blur`):
  *  the press is dead until its release — the `change` the browser fired
- *  before the blur was not taken, nothing later is. */
+ *  before the blur was not taken, nothing later is. A press already
+ *  released (its end waits one task) is over: its hand-over stands. */
 function onNatBlur() {
-  if (!nat || nat.id === null || nat.dead) return;
+  if (!nat || nat.dead || natEnd != null) return;
   kill();
 }
 
-/** A pointer press ends: a live one hands its draft over once (if it differs
- *  from the row's value — a drag back to its start hands nothing over), a
- *  dead one nothing; the row follows its value again. */
-function endPress(ending: Native) {
+/** Ends a pointer press and returns what it hands over: its draft, if it is
+ *  alive, open, and differs from where the thumb stood at the press AND from
+ *  the row's value — else null (the row follows its value again). */
+function closePress(ending: Native): number | null {
   if (natEnd != null) { clearTimeout(natEnd); natEnd = null; }
-  if (nat !== ending) return;
+  if (nat !== ending) return null;
   natListen(false);
   nat = null;
   const v = draft.value;
   setDraft(null);
-  if (!ending.dead && !gestureBlocked.value && v != null && v !== model.value) emit('commit', v);
+  return !ending.dead && !gestureBlocked.value && v != null && v !== ending.start && v !== model.value ? v : null;
+}
+
+function endPress(ending: Native) {
+  const v = closePress(ending);
+  if (v != null) emit('commit', v);
   else resync();
 }
 
 /** Ends the interaction under way for good: a touch gesture as a cancel, a
- *  native one dead until its release; the draft is dropped. */
+ *  native press dead until its release; the draft is dropped. */
 function kill() {
   finish(false);
   if (nat) nat.dead = true;
@@ -152,39 +163,41 @@ function onNativeChange() {
   if (!e) return;
   // A pointer press hands over at its release, never at a `change` (a focus
   // change fires one mid-drag, MT-I190); a dead one's thumb goes back.
-  if (nat && nat.id !== null) { if (nat.dead) resync(); return; }
+  if (nat) { if (nat.dead) resync(); return; }
+  // No press: a step from outside the keyboard and the pointer (assistive
+  // technology) — the keys step the slider themselves.
   const v = Number(e.value);
-  const dead = !!nat?.dead || gestureBlocked.value;
-  if (nat) nat = null;   // a key interaction ends here
   setDraft(null);
-  if (dead) { resync(); return; }
+  if (gestureBlocked.value) { resync(); return; }
   if (v !== model.value) emit('commit', v);
   else resync();
 }
 
-/** The keys a range takes as a value step (its default action). */
-const RANGE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
-
 function onKeyDown(e: KeyboardEvent) {
   if (!props.held) return;
-  // While a POINTER holds the slider (a touch gesture or a native press,
-  // dead or not), a range key would step the DOM value and fire `change`
-  // in its own task — a hand-over mid-drag, and the drag's end a second
-  // one (Codex R729 MT-I185 rest). The pointer owns the interaction until
-  // its release: the key's step is refused; Tab and Escape (E-Stop) pass.
   if (g && !el.value?.hasPointerCapture(g.id)) finish(false);   // a stale gesture (Fable R728 F2)
-  // A native press already RELEASED (its end waits one task) holds nothing
-  // any more: Chromium runs a key before that timer — a key 5 ms after the
-  // release was refused. A DEAD press (a focus loss, a lock, a cancel) may
-  // have lost its release: a key ends both here, then steps from the row.
-  if (nat && nat.id !== null && (natEnd != null || nat.dead)) endPress(nat);
-  if (g || (nat && nat.id !== null)) {
+  const live = nat != null && !nat.dead && natEnd == null;
+  // While a POINTER holds the slider (a touch gesture, a native press not
+  // yet released) a range key steps nothing (Codex R729 MT-I185 rest): the
+  // pointer owns the interaction until its release. Tab and Escape (E-Stop)
+  // pass.
+  if (g || live) {
     if (RANGE_KEYS.has(e.key)) e.preventDefault();
     return;
   }
-  // A key on the slider starts a new interaction; a finished key one is
-  // replaced.
-  nat = { id: null, dead: false };
+  if (e.altKey || e.ctrlKey || e.metaKey) return;   // the browser's, not a step
+  // The step from the row's value; a press already RELEASED (its end waits
+  // one task — Chromium runs a key before that timer) ends here and the key
+  // steps from what it would hand over: ONE hand-over of the result.
+  let from = model.value;
+  if (from == null) return;
+  if (nat && natEnd != null && RANGE_KEYS.has(e.key)) from = closePress(nat) ?? from;
+  const v = rangeKeyValue(e.key, from, lo(), hi(), st(), axis);
+  if (v == null) return;
+  e.preventDefault();
+  if (gestureBlocked.value) return;
+  if (v !== model.value) emit('commit', v);
+  else resync();
 }
 
 defineExpose({
@@ -291,11 +304,14 @@ function finish(commit: boolean) {
 function onPointerDown(e: PointerEvent) {
   explain(e);
   if (e.pointerType !== 'touch') {
-    // A held slider's native press: a new interaction (any older one, dead
-    // or not, is over — its release may have gone elsewhere).
+    // A held slider's native press: a new interaction.
     if (props.held && !gestureBlocked.value) {
-      if (natEnd != null) { clearTimeout(natEnd); natEnd = null; }
-      nat = { id: e.pointerId, dead: false };
+      // A press released before its end ran hands over first; any other
+      // older press is over (its release may have gone elsewhere).
+      if (nat && natEnd != null) endPress(nat);
+      // `start`: where the native thumb stands now — the browser moves it
+      // at the mousedown, after this pointerdown (MT-I191).
+      nat = { id: e.pointerId, dead: false, start: Number(el.value!.value) };
       natListen(true);
     }
     return;

@@ -64,6 +64,12 @@ async function sentBeforeReset(page: Page): Promise<Cmd[]> {
   return (await sent()).slice(0, -1);
 }
 
+/** The feed override commands alone (a window blur also stops the jogs). */
+const overrides = async (): Promise<Cmd[]> => (await sent()).filter(c => c.cmd === "set_feed_override");
+const scales = async () => (await overrides()).map(c => c.scale);
+const spindleRowText = (page: Page) => speeds(page).locator(".rateRow")
+  .filter({ has: page.getByRole("slider", { name: "Spindle override", exact: true }) }).locator(".rateValue");
+
 test("a mouse drag back to its start sends nothing and leaves the row to the status: the next status shows, + steps from it", async ({ page }) => {
   await open(page);
   const s = feed(page);
@@ -215,15 +221,16 @@ test("a locked feed row says off only for a reported value with its flag false; 
 // one-task timer — dispatched from the release's own `change` (a later
 // listener than the slider's) so the order is certain, not a race the
 // real-key case above hits only at times. The released press holds
-// nothing: the key is not refused (001f3c6d refused it).
-test("a key dispatched in the release's own change, before the release's timer, is not refused", async ({ page }) => {
+// nothing: the key is not refused (001f3c6d refused it) and steps from the
+// drag's value — ONE hand-over of the result (Codex R732: a held slider's
+// range key is its own step, so the drag's value and the key's would
+// otherwise go out as two).
+test("a key dispatched in the release's own change, before the release's timer, steps from the drag's value: one hand-over", async ({ page }) => {
   await open(page);
   const s = feed(page);
   await s.evaluate(el => {
     el.addEventListener("change", () => {
-      const k = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
-      el.dispatchEvent(k);
-      (window as unknown as { __keyRefused?: boolean }).__keyRefused = k.defaultPrevented;
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
     }, { once: true });
   });
   const p = await thumbCentre(s);
@@ -231,10 +238,11 @@ test("a key dispatched in the release's own change, before the release's timer, 
   await page.mouse.down();
   await page.mouse.move(p.x + 50, p.y, { steps: 5 });
   const v = Number(await s.inputValue());
+  expect(v).toBeGreaterThan(100);
   await page.mouse.up();
-  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: v / 100 })]);
-  expect(await page.evaluate(() => (window as unknown as { __keyRefused?: boolean }).__keyRefused),
-    "the key after the release, before its timer").toBe(false);
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: (v + 5) / 100 })]);
+  expect(await sentBeforeReset(page), "the drag's value and the key's step went out as one").toEqual([
+    expect.objectContaining({ cmd: "set_feed_override", scale: (v + 5) / 100 })]);
 });
 
 // Codex R731 MT-I190: Tab during a held mouse drag fires `change` BEFORE the
@@ -294,7 +302,95 @@ test("a press whose focus left and whose release was lost: the row follows the s
   await page.keyboard.press("ArrowRight");
   // the window's blur also stops the jogs (the app's focus-loss stop): only
   // the override commands count here
-  const overrides = async () => (await sent()).filter(c => c.cmd === "set_feed_override");
-  await expect.poll(overrides, "the key steps from the status").toEqual([
-    expect.objectContaining({ cmd: "set_feed_override", scale: 0.7 })]);
+  await expect.poll(scales, "the key steps from the status").toEqual([0.7]);
+  // the dead record of the lost release blocks no new press: a fresh drag
+  // hands over once, a key after it once more (Codex R732)
+  await ctl({ op: "status_delta", data: { feed_override: 0.7 } });
+  await expect(feedRowText(page)).toHaveText("70 %");
+  const q = await thumbCentre(s);
+  await page.mouse.move(q.x, q.y);
+  await page.mouse.down();
+  await page.mouse.move(q.x + 40, q.y, { steps: 4 });
+  const w = Number(await s.inputValue());
+  expect(w).toBeGreaterThan(70);
+  await page.mouse.up();
+  await expect.poll(scales, "the fresh drag, once").toEqual([0.7, w / 100]);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(scales, "and a key from it").toEqual([0.7, w / 100, (w + 5) / 100]);
+});
+
+// Codex R732 MT-I190 rest: a key used to END a dead press (Tab during the
+// drag killed it) and start a key interaction — the drag, still pressed,
+// then handed over at its release (Chromium: Shift alone → 1.10; ArrowRight
+// → 1.05 and 1.10). A held slider's range key is its own step now, never the
+// native path, and a dead press stays dead until its release. The end is
+// read at a signal: an arrow key after the release steps exactly once.
+for (const key of ["Shift", "ArrowRight"] as const) {
+  test(`a dead mouse drag stays dead after a key (${key}): only the keys step, the release hands nothing over`, async ({ page }) => {
+    await open(page);
+    const s = feed(page);
+    const p = await thumbCentre(s);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x + 50, p.y, { steps: 5 });
+    await expect(s, "the drag moved the value").not.toHaveValue("100");
+    await page.keyboard.press("Tab");
+    await expect(raiseFeed(page), "Tab went on to +").toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(s, "back on the slider").toBeFocused();
+    await page.keyboard.press(key);
+    if (key === "ArrowRight") await expect.poll(scales, "the key steps from the row's value").toEqual([1.05]);
+    await page.mouse.move(p.x + 60, p.y, { steps: 3 });
+    await page.mouse.up();
+    // the signal: a key after the release steps once from the row's value
+    await page.keyboard.press(key === "ArrowRight" ? "ArrowLeft" : "ArrowRight");
+    await expect.poll(scales, "only the keys handed over — the dead drag nothing").toEqual(key === "ArrowRight" ? [1.05, 1] : [1.05]);
+    await expect(feedRowText(page)).toHaveText(key === "ArrowRight" ? "100 %" : "105 %");
+  });
+}
+
+// Codex R732 MT-I191: a drag back to its start compared its value (100)
+// with the row's value only — a status that changed during the drag (65)
+// made the release hand 1.00 over and the next arrow 1.05. The start is
+// where the thumb stood at the press: a drag back to it hands nothing over,
+// the row follows the status. The status is adopted BEFORE the release (the
+// row shows the draft then): a second row's value in the same frame says so.
+test("a mouse drag back to its start hands nothing over when the status changed meanwhile: the row shows it, a key steps from it", async ({ page }) => {
+  await open(page);
+  const s = feed(page);
+  const p = await thumbCentre(s);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 50, p.y, { steps: 5 });
+  await expect(s, "the drag moved the value").not.toHaveValue("100");
+  await page.mouse.move(p.x, p.y, { steps: 5 });
+  await expect(s, "back at the start").toHaveValue("100");
+  await ctl({ op: "status_delta", data: { feed_override: 0.65, spindle_override: 0.8 } });
+  await expect(spindleRowText(page), "the status frame was adopted").toHaveText("80 %");
+  await expect(feedRowText(page), "the draft still shows while the button is down").toHaveText("100 %");
+  await page.mouse.up();
+  await expect(feedRowText(page), "the row follows the status").toHaveText("65 %");
+  await s.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(scales, "nothing at the release; the key from the status").toEqual([0.7]);
+});
+
+// The counter-check: a drag that ENDS away from its start hands its value
+// over exactly once, also over a status that changed during it.
+test("a mouse drag that ends away from its start hands its value over once, also when the status changed meanwhile", async ({ page }) => {
+  await open(page);
+  const s = feed(page);
+  const p = await thumbCentre(s);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 50, p.y, { steps: 5 });
+  const v = Number(await s.inputValue());
+  expect(v).toBeGreaterThan(100);
+  await ctl({ op: "status_delta", data: { feed_override: 0.65, spindle_override: 0.8 } });
+  await expect(spindleRowText(page), "the status frame was adopted").toHaveText("80 %");
+  await page.mouse.up();
+  await expect.poll(scales, "the drag's value, once").toEqual([v / 100]);
+  await s.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(scales, "the key steps from the value handed over").toEqual([v / 100, (v + 5) / 100]);
 });

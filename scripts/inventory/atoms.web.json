@@ -565,7 +565,7 @@
      "id": "control:MachineSelect.vue|select|@pointerdown=explain v-model=model :disabled=isDisabled"
     },
     {
-     "id": "control:MachineSlider.vue|input|@change=onNativeChange @contextmenu.prevent= @input=onInput @keydown=onKeyDown @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled"
+     "id": "control:MachineSlider.vue|input|@blur=onNatBlur @change=onNativeChange @contextmenu.prevent= @input=onInput @keydown=onKeyDown @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled"
     },
     {
      "id": "control:MachineToggle.vue|input|@change=onChange :disabled=isDisabled"

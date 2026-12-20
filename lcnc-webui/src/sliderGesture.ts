@@ -93,3 +93,30 @@ export function rateStepFrom(v: number, dir: 1 | -1, min: number, max: number, s
   const next = (Math.ceil((v - eps) / step) - 1) * step;
   return tidy(Math.max(min, Math.min(max, next)), step);
 }
+
+/** The keys a range takes as a value step (its default action). */
+export const RANGE_KEYS: ReadonlySet<string> = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+
+/** A range key on a HELD slider (Codex R732 MT-I190): the slider steps itself
+ *  instead of the browser — the native key's own step, so a key never takes
+ *  the native input path a still-pressed mouse drag uses. The native rule:
+ *  an arrow one grid step (min + n·step), Page Up / Down the larger of one
+ *  step and a tenth of the range, Home / End the range's ends; Up and Right
+ *  raise (Left / Right swap on a right-to-left horizontal axis). From outside
+ *  the range nothing goes the wrong way (`gridFrom`: a Home from under the
+ *  min stays). Returns null for any other key; `v` itself for a no-op. */
+export function rangeKeyValue(key: string, v: number, min: number, max: number, step: number, axis: SliderAxis): number | null {
+  const big = step > 0 && max > min ? Math.max(1, Math.round((max - min) / 10 / step)) : 1;
+  const rtl = axis.axis === "x" && axis.sign < 0;
+  switch (key) {
+    case "ArrowUp": return gridFrom(v, 1, min, max, step);
+    case "ArrowDown": return gridFrom(v, -1, min, max, step);
+    case "ArrowRight": return gridFrom(v, rtl ? -1 : 1, min, max, step);
+    case "ArrowLeft": return gridFrom(v, rtl ? 1 : -1, min, max, step);
+    case "PageUp": return gridFrom(v, big, min, max, step);
+    case "PageDown": return gridFrom(v, -big, min, max, step);
+    case "Home": return v > min ? min : v;
+    case "End": return v < max ? max : v;
+    default: return null;
+  }
+}

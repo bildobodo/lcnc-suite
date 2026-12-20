@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { axisOf, gridFrom, relativeSteps, absoluteValue, rateStepFrom } from "./sliderGesture";
+import { axisOf, gridFrom, relativeSteps, absoluteValue, rateStepFrom, rangeKeyValue } from "./sliderGesture";
 
 describe("gridFrom — whole steps from the shown value (speeds plan v5 S1, Codex R720 MT720-01)", () => {
   it("k = 0 is exactly v0, on or off the grid", () => {
@@ -126,5 +126,51 @@ describe("rateStepFrom (a − / + press)", () => {
     expect(rateStepFrom(50, 1, 0.1, 100, 5)).toBe(55);
     expect(rateStepFrom(0.1, 1, 0.1, 100, 5)).toBe(5);
     expect(rateStepFrom(5, -1, 0.1, 100, 5)).toBe(0.1);
+  });
+});
+
+describe("rangeKeyValue — a held slider's own range key (Codex R732 MT-I190)", () => {
+  const LTR = { axis: "x", sign: 1 } as const;
+  const RTL = { axis: "x", sign: -1 } as const;
+  const UP = { axis: "y", sign: -1 } as const;
+  it("an arrow is one grid step: Up and Right raise, Down and Left lower", () => {
+    expect(rangeKeyValue("ArrowRight", 100, 0, 200, 5, LTR)).toBe(105);
+    expect(rangeKeyValue("ArrowUp", 100, 0, 200, 5, LTR)).toBe(105);
+    expect(rangeKeyValue("ArrowLeft", 100, 0, 200, 5, LTR)).toBe(95);
+    expect(rangeKeyValue("ArrowDown", 100, 0, 200, 5, LTR)).toBe(95);
+  });
+  it("right-to-left swaps Left and Right only; a vertical axis keeps Right raising", () => {
+    expect(rangeKeyValue("ArrowRight", 100, 0, 200, 5, RTL)).toBe(95);
+    expect(rangeKeyValue("ArrowLeft", 100, 0, 200, 5, RTL)).toBe(105);
+    expect(rangeKeyValue("ArrowUp", 100, 0, 200, 5, RTL)).toBe(105);
+    expect(rangeKeyValue("ArrowRight", 100, 0, 200, 5, UP)).toBe(105);
+    expect(rangeKeyValue("ArrowUp", 100, 0, 200, 5, UP)).toBe(105);
+  });
+  it("an off-grid value goes to the next grid value in the direction (the grid from min)", () => {
+    expect(rangeKeyValue("ArrowRight", 97, 0, 200, 5, LTR)).toBe(100);
+    expect(rangeKeyValue("ArrowLeft", 97, 0, 200, 5, LTR)).toBe(95);
+    expect(rangeKeyValue("ArrowRight", 30, 25, 100, 10, LTR)).toBe(35);
+  });
+  it("Page Up / Down: the larger of one step and a tenth of the range", () => {
+    expect(rangeKeyValue("PageUp", 100, 0, 200, 5, LTR)).toBe(120);
+    expect(rangeKeyValue("PageDown", 100, 0, 200, 5, LTR)).toBe(80);
+    expect(rangeKeyValue("PageUp", 100, 0, 200, 50, LTR)).toBe(150);
+    expect(rangeKeyValue("PageUp", 190, 0, 200, 5, LTR)).toBe(200);
+  });
+  it("Home and End go to the range's ends", () => {
+    expect(rangeKeyValue("Home", 100, 25, 200, 5, LTR)).toBe(25);
+    expect(rangeKeyValue("End", 100, 25, 200, 5, LTR)).toBe(200);
+  });
+  it("from outside the range nothing goes the wrong way", () => {
+    expect(rangeKeyValue("ArrowLeft", 10, 25, 100, 5, LTR)).toBe(10);
+    expect(rangeKeyValue("Home", 10, 25, 100, 5, LTR)).toBe(10);
+    expect(rangeKeyValue("PageDown", 10, 25, 100, 5, LTR)).toBe(10);
+    expect(rangeKeyValue("ArrowRight", 10, 25, 100, 5, LTR)).toBe(25);
+    expect(rangeKeyValue("End", 130, 25, 100, 5, LTR)).toBe(130);
+    expect(rangeKeyValue("ArrowRight", 130, 25, 100, 5, LTR)).toBe(130);
+    expect(rangeKeyValue("ArrowLeft", 130, 25, 100, 5, LTR)).toBe(100);
+  });
+  it("any other key is no range key", () => {
+    for (const k of ["Tab", "Escape", "Shift", "Enter", " ", "a"]) expect(rangeKeyValue(k, 100, 0, 200, 5, LTR)).toBeNull();
   });
 });
