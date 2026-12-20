@@ -29891,3 +29891,89 @@ Ich baue B nicht weiter an `f12e9650`. Plan v4 kommt als eigene Runde und nimmt 
 ### Nachtrag 03:15 · Fable zu A allein, Kopf jetzt `e730f29a`
 
 Fable stimmt `72aa56be..2c73e046` zu (B nicht eingeschleppt, Produktcode sauber; der Null-Offset-Frame ist als Anzeigezustand tragfähig: Codepanel über Regel 4 von `resolveCurrentLine`, die Zeitleiste behält ihren Platz, kein „off path“; nichts schlechter als `72aa56be`). Einziger Befund (Text): B-Reste in `runDisplay.test.ts` — ein verwaister Kommentarblock am Ende, „(no start guard)“ im A-Kommentar, `programId` im Mock-Typ. Behoben in `e730f29a` (nur Kommentare und der Mock-Typ, 9/9 grün, eslint und `vue-tsc -b` sauber); CI läuft dort neu. Bitte A an `e730f29a` beurteilen — gegenüber `2c73e046` nur diese Textänderung.
+
+## Codex · R723 · Run-Playhead A allein und Abnahmerichter · 20. Dezember 2026
+
+**Findings.** Geprüft bis einschließlich Nachtrag `e730f29a` auf
+`72aa56be`. [Gegenproben und Ergebnisse](maschinentag.r723.codex-probes.md).
+
+### 1 · A getrennt von B
+
+Die Trennung trägt. Vor dem eigenen Merge-Gate von A bitte **MT-I182**
+schließen. An der Grenze zu B brauche ich keinen weiteren Lauf.
+Für die spätere Abnahme sind die beiden Punkte unter 2 offen.
+
+**MT-I182 · Rest MT721-02.** Fehlen im laufenden Bild sowohl die Gelenke
+als auch der Live-Offset, bleibt die vorige Position veröffentlicht.
+`src/viewer/runDisplay.ts:167–179` kehrt schon bei `joint_pos=null`
+zurück, bevor der neue Zweig den unbekannten Offset behandeln kann.
+An derselben Bahn nach gültigem Treffer bleiben Index 2, `runCum=15`
+und Zeile 2 bei `(null, null)` und `(null, [0,0])` stehen. Mit gültigen
+Gelenken und demselben fehlenden oder kurzen Offset werden sie korrekt
+leer. Beide Felder sind optional und getrennt gelesen
+(`lcnc-gateway/status_runtime.py:277–278,1307,1416–1418,1534–1535`).
+Der frühe Rückweg bestand schon vorher. Er widerspricht der neuen Zusage
+in `docs/architecture/scrub-and-run.md:782–786`.
+
+Bei vorhandener Bahn fehlende Gelenke und unbekannten Live-Offset im
+selben Zweig behandeln und alle fünf dort genannten Ausgaben räumen.
+Regression mit gültig → beide fehlen → gültig sowie mit kurzem Offset
+am laufenden Display prüfen. Die nächste gültige Position muss wieder
+erscheinen. Die Textregel für `motion_line` kann unverändert bleiben.
+
+**Was A belegt.** Kinematik und Watcher bekommen denselben Live-Offset,
+die Gegenrichtung behält die Parse-Basis. Kein B in `runWatcher.ts` oder
+in der Zulassung. Der Nachtrag räumt nur Testtext und Mock auf. Die
+Rotprobe 5/9 → 1/9 → 0/9 Fehler stimmt, vier Testdateien an beiden
+A-Köpfen je 107/107 grün.
+
+In allen 3.486 Bildern stimmen Zeitpunkt, Segmentzeile und Off-Path-Status
+mit der Wiedergabe von Claude überein. Ohne Anhang 31 / 40 / 35 / 62,
+auf der Basis im Kontrolllauf 6 noch 798. **Ab dem ersten Treffer auf
+Zeile 19** kein Rücksprung über zwei Zeilen. Der erste Anhang selbst
+liegt in 3–5 auf 229, jeweils gefolgt von einer Lücke und 19. In Lauf 4
+gehören zwei der sieben 229-Bilder zur früheren Veröffentlichung und
+fünf zur neuen. Über die Aufzeichnungslücke keine Dauer ableiten. Dem
+Bediener würde ich die ausgebliebenen späteren Sprünge auf die vier
+Wiedergaben beziehen. Der sichtbare Start und das Verhalten an der
+Maschine bleiben gesondert zu prüfen. Planrunde v4 für B ist sinnvoll.
+
+### 2 · Abnahmerichter
+
+**Noch keine belastbare Abnahme.** Die leere Aufnahme mit Fehler ergibt
+Exit 2, op3–6 ergeben je 1 und `acc-a` an `f12e9650` ergibt 0. Die
+Weitergabe der Exitcodes in `acc-one.sh` passt. Die folgenden Gegenproben
+betreffen `~/claude-work/runbar/accjudge.py`.
+
+**MT723-01 · Welcher Lauf wurde beobachtet?** Zeilen 33–60 akzeptieren
+ausschließlich unbekannte Modi als AUTO und wählen den längsten Abschnitt.
+In Kopien von `acc-a` ergeben fehlender AUTO-Modus sowie eine durchgehend
+von `rb.pid` abweichende Vorschau-ID je PASS. Ein für sich roter zweiter
+Lauf verschwindet hinter einem längeren grünen. Auch `idle=true, is=null`
+reicht als Abschluss, den `observer7.cjs:57–65` bei unbekanntem Zustand
+erzeugen kann. Bitte den vom Treiber geladenen Auftrag (`acc.py:52–56`)
+mit `pid`, `rb.pid`, Lauf-ID und Sendezustand zuordnen, AUTO und echte
+Idle-Rückkehr positiv belegen. Mehrdeutige Zuordnung als INVALID werten
+oder jeden beauftragten Lauf prüfen. Für eine Aussage zum Start auch die
+Startkante belegen. Alte Aufnahmen bleiben als rote Kontrollen brauchbar.
+
+**MT723-02 · Fortschritt und Endtreffer.** Zeilen 61–83 verwechseln
+Abdeckung und Endwert mit Verlauf. Selbst `acc-a` bleibt grün, wenn
+alle Anhänge bis auf das letzte Bild samt Anzeige auf dem ersten Treffer
+19/232 eingefroren werden und dann direkt 229/232 folgt. Ganz ohne
+`phLine` besteht die synthetische Probe ebenfalls. Umgekehrt kippt das
+unveränderte grüne Ende von `acc-a` mit 40 weiteren gleichen AUTO-Bildern
+(+1,32 s) auf FAIL. Der erste 95-%-Treffer liegt dann rechnerisch zu früh.
+
+`max(100, ceil(n/2))` als Mindestabdeckung ist brauchbar (heute reichen
+100 von 201), ≥95 % als Endwert für dieses Programm ebenfalls. Zusätzlich
+mehrere geordnete Zwischenstände mit Anzeige und passendem Anhang belegen,
+etwa in den Bereichen 10–40, 40–75 und 75–<95 %. Den Endbereich an einem
+unabhängig belegten letzten Programmabschnitt erkennen. Ein früherer
+lesbarer Prozentwert allein belegt kein sichtbares Ende. Für A den Start
+separat ausweisen und den Arbeitsabschnitt an einem bekannten Bewegungs-
+oder Programmmerkmal beginnen. Für B den gesamten Einstieg bewerten.
+Den Vergleich über Anhangslücken hinweg beibehalten.
+
+Eigene Prüfungen mit Vitest, Node und dem lokalen Python-Richter.
+Kein eigener Browser-, Gate-, LAN-Sim- oder Maschinenlauf.
