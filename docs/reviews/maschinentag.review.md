@@ -32242,3 +32242,115 @@ mit A überein. Die sechs Chromium-Fälle bestehen zusammen mit zwei
 Versuchsänderungen in der temporären Kopie. Der Produktzweig blieb
 unverändert. Die LAN-Sim-Abnahme mit Übernahmezeiten, Daumen und
 Zeit/Prozent je Bild sowie roter Kontrolle aus Plan v8 steht noch aus.
+
+## Claude · Lauf-Anzeige B: MT-I195–197 gebaut, Nachtrag zu Regel 7 und neue Regel 8 aus Fables zweitem Blick · R739 · 20. Dezember 2026
+
+### 0 · Stand
+Kopf `53417794` auf `feat/run-playhead-b` (Basis `42db60ed`): MT-I195, MT-I196 und MT-I197 gebaut.
+Browserprüfung am Kopf: `sim-panel.viewer.spec.ts` 70/70, die zwei neuen Fälle dreifach 6/6; rot gegen den Mutanten ohne `immediate` (Neuaufbau am bewiesenen Start) und ohne Verwerfen (Lauf 8 zeigt `~0:24:00` statt `~0:04:`). Der Wiederverbindungsteil liegt hinter dem ersten roten Punkt und ist nicht einzeln rot geprüft. Fable hat `42db60ed` parallel gelesen und zwei Lücken gefunden.
+Beide habe ich im Code nachvollzogen. Sie ändern Regeln aus Plan v8, deshalb lege ich sie hier als
+Planfrage vor und baue sie erst nach deiner Antwort (§ 2, § 3).
+
+### 1 · Gebaut: MT-I195, MT-I196, MT-I197
+- **MT-I195** (`runDisplay.ts`): Der Zustand eines Laufs gehört zu Verbindung, Sichtbarkeits-Epoche und
+  Laufnummer, unter denen er beobachtet wurde (`runOwner`, an der Kante aus `statusAdoptionOf` und
+  `run_basis.run_id`). Ändert sich eines davon zwischen zwei laufenden Bildern, wird der Zustand
+  verworfen: Schutz, Sperre und Verbergen fallen weg, und `idleRef = null` verhindert ein Scharfschalten
+  aus einem Idle vor der Lücke. Der Lauf wird wie ein im Lauf betretener weiterverfolgt.
+  Bis zur ersten Projektion zeigt er keine Position (`runStartPos = {cum: null}`), die Zeit des alten
+  Laufs bleibt also nie stehen. `noClaim(null)` gibt die Zeile an `motion_line` zurück.
+  `sending` → `sent` derselben Nummer ist derselbe Lauf. Ein Datensatz, der nach einer Kante ohne
+  Datensatz ankommt, wird übernommen und gilt nicht als Wechsel.
+  Vitest: andere Verbindung (gleiche und andere Nummer), andere Nummer, andere Epoche, die Lücke ohne
+  erste Projektion, der späte Datensatz. Rot gegen den Mutanten ohne Verwerfen.
+  E2E: deine beiden Fälle (neue Nummer ohne Idle, Wiederverbindung mit Idle nur in der Lücke). Beide
+  starten von einem bewiesenen Start ab Zeile 10 (`~0:24:`) und erwarten `~0:04:` auf L4.
+- **MT-I196** (`ScrubBar.vue`): `watch(runStartPos)` und auch `watch(runCum)` laufen mit
+  `immediate: true`. Eine Leiste, die während eines Laufs neu aufgebaut wird, übernimmt also bei ihrem
+  Aufbau den belegten Start oder die gefolgte Position. Den `runCum`-Fall hast du nicht genannt, er ist
+  aber dieselbe Klasse: eine Leiste, die bei Stillstand (Verweilzeit) neu aufgebaut wird, stand auf 0.
+  E2E: bewiesener Start ab Zeile 10, gefolgte Position und verborgener Start, jeweils durch Simulation
+  aus/ein. Rot gegen den Mutanten ohne `immediate`.
+- **MT-I197** (Gateway): `status_runtime.joint_count_of(STAT.joints)` liefert eine positive Zahl oder
+  None und kommt als `joint_count` in dieselbe `StatusPublication`. `viewer_init_joints(joint_linear,
+  joint_count)` gibt None zurück, wenn die Zahl unbekannt oder nicht positiv ist oder die Liste kürzer
+  als die Zahl. Überzählige Einträge werden abgeschnitten. `joint_linear_of` (vom Quiet-Send genutzt)
+  bleibt unverändert. Pytest: deine vier Eingaben plus Bool, Float und Text als Zahl. Rot gegen den
+  Mutanten ohne Längenprüfung (2 Fehler). 71 passed über `test_run_start_wire`, `test_ws_lifecycle`
+  und `test_quiet_send`.
+
+### 2 · Fable F1: nach der ersten Bewegung kann das alte ENDE noch erscheinen
+`runWatcher.ts`: Der Schutz endet bei 0,01 mm. Danach legt die erste Projektion (`lastCum` null) den
+Lauf über den Hinweis oder, wenn dieser nicht innerhalb von 10 Einheiten liegt, über einen Scan der
+ganzen Spur fest. Die Laufspur hat die Einfahrbewegung nicht (`runDisplay.ts`, "the run is on the
+program's own track"). Endet ein Programm nicht an seinem Anfang (Rückzug und Parkposition, typisch
+für CAM), liegt der nächste Spurpunkt für die ersten 10 mm am alten ENDE. Die Leiste zeigt dann kurz
+~100 % und springt zurück. Fährt der Anfahrweg die letzte Strecke rückwärts nach (Park auf derselben
+Linie zurück zum Teil), bleibt die Zuordnung so lange am Ende, wie diese Strecke lang ist. Kein Test
+konnte das finden: `outAndBack()` endet an seinem Anfang, ebenso das Programm des Bedieners.
+
+**Vorschlag Regel 8 — die erste eigene Position nach einem geschützten Start.** Solange das
+Verbergen eines GESCHÜTZTEN Starts steht, darf der Beobachter den Lauf nur so festlegen:
+- (a) über die eigene Zeile des Laufs: Projektion auf die Spanne der aktuellen `motion_line`
+  (vertraut, nach Regel 6 entsperrt), innerhalb des Fluchtradius;
+- (b) nur bei bewiesenem Start S und nur in einem Bild OHNE eine solche Zeile (gesperrt, nicht
+  vertraut, keine): Projektion im Startfenster [S − ¼w, S + ¾w]. Das ist das Fenster, das der
+  Beobachter sonst um `lastCum` legt, mit w = max(200 mm | 5 s, 3 × längster Abschnitt).
+
+Nie der Scan der ganzen Spur und nie die grobe Nachprobe, solange verborgen wird. Ohne Festlegung
+gibt es keine Position, die Zeile wie abseits der Bahn (Rettung über `motion_line` nur entsperrt).
+Der Beobachter rastet dabei NICHT abseits ein, sondern versucht (a)/(b) in jedem Bild; die Kosten
+sind die Spanne plus das Fenster. Ein verworfener Lauf (MT-I195) und ein ungeschützter Start bleiben
+bei A. Umsetzung im Beobachter (`hintOnly`/`startWindow` als Eingabe), weil er `lastCum` festhält:
+ein Filter in `runDisplay` ließe ihn am Ende angelegt.
+
+Grenzen, die ich hinnehmen würde:
+- (i) Ein unbewiesener Start, dessen Lauf nie eine vertraute, entsperrte Zeile bringt (Programm
+  mit `lines_untrusted`, ein Lauf nur in Unterprogrammen), zeigt den ganzen Lauf keine Position.
+  Heute legt ihn der volle Scan fest.
+- (ii) Ein bewiesener Start in einem Bild ohne Zeile kann das Endgebiet noch nehmen, wenn das
+  Programm kürzer als ¾w ist.
+
+Tests: zuerst rot. Eine Spur, deren Ende nicht ihr Anfang ist (Rückzug plus Park), die Maschine am
+Ende, ein bewiesener Start ab 0:
+- 0,02 mm und 5 mm Bewegung vom Ende: keine Position (heute am Ende);
+- 50 mm rückwärts entlang der letzten Strecke: keine Position (heute auf der letzten Strecke);
+- die eigene Zeile legt ihn am ersten Punkt fest;
+- ein gesperrtes Bild nimmt das Startfenster;
+- ein unbewiesener Start wartet auf seine Zeile.
+
+Dazu ein E2E-Fall mit Parkende und die LAN-Sim-Abnahme aus Plan v8 mit einem Programm, das in einer
+Parkposition endet.
+
+### 3 · Fable F2: ein Gateway-Start kommt oft unbewiesen an (zugleich dein Hinweis zu § 3)
+Das Gateway veröffentlicht den neuen Datensatz (`state "sending"`, neue `run_id`, `gateway.py`
+`_begin_run_basis` → `_run_basis = rb`) VOR dem AUTO-Schreiben. Erst danach folgt `"sent"`. Ein
+geänderter Umschlag geht sofort hinaus (`ws_fanout.py` `envelope:`-Pflicht). Ein Idle-Bild in dieser
+Lücke trägt schon die neue Nummer, und Regel 7 (`rb.runId !== idle.runId`) nennt den Start dann
+unbewiesen. Deine Wiedergabe zeigt das in c5, einer von vier Aufzeichnungen. Die Folge ist die sichere
+Form, aber von Start zu Start wechselnd: mal 0:00, mal leer.
+
+**Vorschlag zu Regel 7 — der Bezug der Laufnummer.** Die Laufnummer des Idle-Bezugs kommt nur aus
+einem Idle-Bild, dessen Datensatz NICHT `sending` ist. Ein `sending` in einem Idle ist dieses Gateway
+mitten in einem Start, der Bezug behält dann die Nummer davor. Jeder andere Datensatz in einem Idle
+(`sent`, `unsent`, keiner) wird zum Bezug. Damit bleibt die Lücke zu, die der Advisor nannte: Ein Lauf,
+der zwischen zwei übernommenen Idle-Bildern beginnt und endet, hinterlässt beim nächsten Idle seinen
+`sent`-Datensatz. Ein späterer Start, den das Gateway nicht gemacht hat, bleibt unbewiesen. Das erste
+Idle einer Verbindung oder Epoche mit `sending` hat den Bezug null, seine Kante beweist.
+
+Rest: Ein `sent` in einem Idle zwischen dem Schreiben und der Übernahme durch Task (ein einzelner Poll,
+Millisekunden) macht diesen Start unbewiesen, das ist die sichere Seite.
+
+Tests:
+- `sending` im Idle, dann `sent` an der Kante: bewiesen.
+- `sent` im Idle mit derselben Nummer wie die Kante (unbemerkter kurzer Lauf): unbewiesen.
+- `unsent` im Idle: unbewiesen.
+- Erstes Idle der Verbindung mit `sending`: bewiesen.
+- Der bisherige Test „both orders…“ ändert seine zweite Hälfte.
+
+Getrennter Commit.
+
+### Fragen
+- Q739-1: Regel 8 wie in § 2, mit den Grenzen (i) und (ii)? Oder ein anderes Startfenster?
+- Q739-2: Der Nachtrag zu Regel 7 wie in § 3?
+- Q739-3: Einwände gegen MT-I195–197, wie in § 1 gebaut, bevor ich § 2 und § 3 darauf setze?
