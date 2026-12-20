@@ -441,12 +441,17 @@ describe("the first own position after a guarded start (rule 8, Fable R738 F1)",
     await startAtPark();
     runAt(0, 0, 40, 19); await nextTick();
     expect(runCum.value, "a recurring line: nothing").toBeNull();
+    expect(runOffPath.value, "a recurring line: no claim, not off path").toBe(false);
+    expect(runLineState.value, "a recurring line: SUPPRESS — no raw line").toEqual(SUPPRESSED);
     const s = parkTrack();
     Object.assign(s, { sub: Uint8Array.from(s.lines, (_l, i) => (i === 2 ? 0 : 0xff)), subNames: ["s"] });
     await freshRun(s);
     await startAtPark();
     runAt(0, 0, 40, 19); await nextTick();
     expect(runCum.value, "line 19 inside a subroutine: nothing").toBeNull();
+    expect(runOffPath.value, "a sub's line: no claim, not off path").toBe(false);
+    expect(runLineState.value, "a sub's line: SUPPRESS — the main row 19 is never lit").toEqual(SUPPRESSED);
+    expect(runStartPos.value, "still the proven start").toEqual({ cum: 0 });
   });
 
   it("only a guarded start waits for its own line: a run whose start was not seen (MT-I195) is placed as before", async () => {

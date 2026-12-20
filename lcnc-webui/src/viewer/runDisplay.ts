@@ -325,6 +325,12 @@ export function useRunDisplay(): void {
     // this frame. The same check governs the kins mode and plane frame taken
     // from the line below. undefined: not in that state (A).
     const first = hide?.guarded ? (line ? ownSegs(t, line) : null) : undefined;
+    // No such span — a subroutine's or a remap's line (the M600 at a
+    // program's start), a recurring or untrusted line, none at all: no claim
+    // this frame, SUPPRESS like the standing guard. Off path would let
+    // resolveCurrentLine light the main row of the sub's line number (round
+    // gate rg-fixb3; the jump the operator saw).
+    if (first === null) { noClaim(SUPPRESS); return; }
     const span = first !== undefined ? (first ? { start: first.from, end: first.to } : undefined)
                                      : (line ? lineRange(t.lineIndex, line) : undefined);
     // Forward kins for the live joints: the machine's ACTUAL switchkins pin
@@ -339,7 +345,7 @@ export function useRunDisplay(): void {
     const out = watcher.update({
       track: t, machine: m, wcs: live, epochTerms: epochTerms.value,
       hintSpan: span ?? null, nowMs: performance.now(),
-      ...(first !== undefined ? { ownLine: first ?? false } : {}),
+      ...(first !== undefined ? { ownLine: first } : {}),
     });
     runOffPath.value = out.phase === "offPath";
     if (out.costMs > PLAYHEAD_SLOW_MS && performance.now() - lastSlowEmit > 10_000) {

@@ -25,7 +25,9 @@
 //
 //   FIRST AFTER A GUARDED START (rule 8, Codex R739 MT739-01/02): the
 //             caller passes `ownLine` — the segments of the run's own line,
-//             or false when this frame has none. Only those segments may
+//             or false when this frame has none (runDisplay claims nothing
+//             then and does not ask: SUPPRESS, no off path whose rescue
+//             could light a sub's line number). Only those segments may
 //             place the run; no window, no full scan, no re-probe, and no
 //             latch: a miss reports off path and the next frame tries again.
 //             Near the last run's end, the nearest point of the whole track
@@ -53,7 +55,8 @@ export interface RunWatcherInput {
   hintSpan?: { start: number; end: number } | null;
   /** The first own position after a guarded start (rule 8): the run's own
    *  line's segments (upper indices, `ownLineSegments`), or false — no such
-   *  line this frame. Absent: the watcher as always. */
+   *  line this frame (runDisplay does not call then; it claims nothing).
+   *  Absent: the watcher as always. */
   ownLine?: { from: number; to: number } | false;
   nowMs: number;
 }

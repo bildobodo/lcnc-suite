@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "./test";
+import { test, expect, type Page, type BrowserContext } from "./test";
 import { enterTouch } from './touchMode';
 import { encode } from '@msgpack/msgpack';
 import { withLimitRuns } from './limitRuns';
@@ -2606,26 +2606,36 @@ for (const vp of ['desktop', 'touch-landscape']) {
   });
 }
 
+// A guarded start places its first position only on its own MAIN line (run
+// playhead B, rule 8): the run reaches the sub through main line 2 here; a
+// start straight into the sub is the case after these.
+async function openSubRun(page: Page, context: BrowserContext, callLine: number) {
+  const file = '/origin-name.ngc';
+  const f = [[0, 0, 0], [10, 0, 0], [20, 0, 0], [30, 0, 0], [40, 0, 0]];
+  const preview = Buffer.from(encode({ file, preview_schema: 11, feed: f, feed_lines: [1, 2, 339, 340, 3], feed_seq: [1, 2, 3, 4, 5],
+    feed_lineok: new Uint8Array([1, 1, 0, 0, 1]), feed_sub: new Uint8Array([255, 255, 0, 0, 255]), sub_names: ['originprobe'],
+    feed_cline: new Uint8Array(Uint16Array.from([0, 0, callLine, callLine, 0]).buffer), feed_outside: new Uint8Array(5),
+    rapid: [], violations: [], violations_total: 0 }));
+  await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: 'application/octet-stream', body: preview }));
+  await routeText(context, 'G1 X10 F100\no<originprobe> call\nG1 X40\nM2');
+  await context.route(/\/subfile\?/, r => r.fulfill({ status: 404, body: 'source not available' }));
+  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === 'desktop')!);
+  await ctl({ op: 'status_delta', data: { active_file: file, joint_pos: [0, 0, 0], actual_position: [0, 0, 0],
+    g5x_offset: Array(9).fill(0), g92_offset: Array(9).fill(0), tool_offset: Array(9).fill(0), rotation_xy: 0 } });
+  await publishFile(file, 5110 + callLine);
+  const SEL = '.codeViewer:not(.mdiHistoryList)';
+  await expect(page.locator(SEL + ' .codeLine').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.scrubBar')).toBeVisible();
+  await ctl({ op: 'quiet', on: true });
+  return SEL;
+}
+
 for (const callLine of [0, 2]) {
   test(`a run in a subroutine names it in the Program tab, call line ${callLine ? 'known' : 'unknown'}`, async ({ page, context }) => {
-    const file = '/origin-name.ngc';
-    const f = [[0, 0, 0], [10, 0, 0], [20, 0, 0], [30, 0, 0], [40, 0, 0]];
-    const preview = Buffer.from(encode({ file, preview_schema: 11, feed: f, feed_lines: [1, 2, 339, 340, 3], feed_seq: [1, 2, 3, 4, 5],
-      feed_lineok: new Uint8Array([1, 1, 0, 0, 1]), feed_sub: new Uint8Array([255, 255, 0, 0, 255]), sub_names: ['originprobe'],
-      feed_cline: new Uint8Array(Uint16Array.from([0, 0, callLine, callLine, 0]).buffer), feed_outside: new Uint8Array(5),
-      rapid: [], violations: [], violations_total: 0 }));
-    await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: 'application/octet-stream', body: preview }));
-    await routeText(context, 'G1 X10 F100\no<originprobe> call\nG1 X40\nM2');
-    await context.route(/\/subfile\?/, r => r.fulfill({ status: 404, body: 'source not available' }));
-    await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === 'desktop')!);
-    await ctl({ op: 'status_delta', data: { active_file: file, joint_pos: [0, 0, 0], actual_position: [0, 0, 0],
-      g5x_offset: Array(9).fill(0), g92_offset: Array(9).fill(0), tool_offset: Array(9).fill(0), rotation_xy: 0 } });
-    await publishFile(file, 5110 + callLine);
-    const SEL = '.codeViewer:not(.mdiHistoryList)';
-    await expect(page.locator(SEL + ' .codeLine').first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.scrubBar')).toBeVisible();
-    await ctl({ op: 'quiet', on: true });
-    await ctl({ op: 'status_delta', data: { interp_state: 2, task_mode: 2, motion_line: 339, joint_pos: [15, 0, 0], actual_position: [15, 0, 0] } });
+    const SEL = await openSubRun(page, context, callLine);
+    await ctl({ op: 'status_delta', data: { interp_state: 2, task_mode: 2, motion_line: 2, joint_pos: [5, 0, 0], actual_position: [5, 0, 0] } });
+    await expect(page.locator('.simPanel .simLine'), 'the run placed on its own main line').toHaveText('L2');
+    await ctl({ op: 'status_delta', data: { motion_line: 339, joint_pos: [15, 0, 0], actual_position: [15, 0, 0] } });
     await page.waitForTimeout(100);
     await ctl({ op: 'status_delta', data: { motion_line: 339, joint_pos: [16, 0, 0], actual_position: [16, 0, 0] } });
     // The precondition: the run is in the sub (the Sim tab names it), so the
@@ -2640,6 +2650,25 @@ for (const callLine of [0, 2]) {
     }
   });
 }
+
+// Rule 8's other side (round gate rg-fixb3): a guarded start whose first
+// moves run inside a subroutine (a program that opens with an M600 or a
+// call) has no own main line yet — no position, no sub hint and no row:
+// never "off path", whose rescue lights the MAIN row of the sub's line
+// number. Its first own main line places it.
+test('a guarded start straight into a subroutine claims nothing until its own main line (rule 8)', async ({ page, context }) => {
+  const SEL = await openSubRun(page, context, 2);
+  await ctl({ op: 'status_delta', data: { interp_state: 2, task_mode: 2, motion_line: 339, joint_pos: [15, 0, 0], actual_position: [15, 0, 0] } });
+  await page.waitForTimeout(100);
+  await ctl({ op: 'status_delta', data: { motion_line: 339, joint_pos: [16, 0, 0], actual_position: [16, 0, 0] } });
+  await ctl({ op: 'status_delta', data: { motion_line: 340, joint_pos: [25, 0, 0], actual_position: [25, 0, 0] } });
+  await expect(page.locator('.simPanel .simLine'), 'no claim: neither off path nor the sub').toHaveText('···');
+  await expect(page.locator('[title^="Executing inside the originprobe subroutine"]'), 'no sub hint').toHaveCount(0);
+  await expect(page.locator(SEL + ' .codeLine.active'), 'no row lit').toHaveCount(0);
+  await ctl({ op: 'status_delta', data: { motion_line: 3, joint_pos: [35, 0, 0], actual_position: [35, 0, 0] } });
+  await expect(page.locator('.simPanel .simLine'), 'its own main line places it').toHaveText('L3');
+  await expect(page.locator(SEL + ' .codeLine.active .lineNumber')).toHaveText('3');
+});
 
 // Live look 2026-10-01: "No program loaded" stood elsewhere than the loaded
 // program's name — the Stats button gives the object line its height, and
