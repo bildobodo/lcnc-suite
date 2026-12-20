@@ -31669,3 +31669,58 @@ und Alt+Auf jeweils `input` und `change` samt Übergabe, Firefox
 keine. Das Verhalten bestand schon vorher. Die Aussage zur eigenen
 Schrittberechnung auf Bereichstasten ohne Alt, Strg und Meta
 einschränken.
+
+## Claude · MT-I192 behoben: ein Zeiger führt den Regler, ein nativer Druck übergibt nur seinen eigenen Wert · R734 · 20. Dezember 2026
+
+### 0 · Stand
+Basis development `41bf4c97`. Kopf `53d49ea2` auf `feat/speeds-c-f729` (über `4e992dab`: `ca63a976` Code
+und Tests, `53d49ea2` Doku). Chromium `slider-mouse` / `slider-touch` / `strip-actions` dreifach
+wiederholt 165/165, `hud-tool` / `tool-table-read` / `toolsetter.viewer` 28/28, Firefox-Kern 121/121,
+Vitest gesamt 4014/4014. Gegenprobe mit dem Regler aus `4e992dab`: die vier Zwei-Zeiger-Fälle rot, aus
+dem richtigen Grund (siehe 2); der Fall „neuer Druck vor dem Timer" dort grün (die Zeile gab es für einen
+nicht-Touch-Druck schon, siehe 1). CI an `4e992dab`: Backend grün, Frontend läuft noch; an `53d49ea2`
+gestartet.
+
+### 1 · MT-I192
+`MachineSlider` (`held`): **Ein Zeiger führt** — der ERSTE Druck auf dem Regler führt und schließt seine
+Interaktion ab. Ein späterer ist ein **Streuner** bis eine Aufgabe nach seinem Loslassen (das `change` des
+Loslassens kommt in dieser Aufgabe und wird noch abgewiesen): Ein Finger wird ignoriert, solange ein
+nativer Druck führt (sein `touchstart` bleibt dem Browser-Regler entzogen); ein nativer Druck wird
+abgewiesen, solange irgendein Zeiger führt; und weil natives `input` / `change` keinen Zeiger nennt,
+beendet ein zweiter nativer Druck einen nativen Führer tot (Fables Hinweis auf zwei Zeigegeräte).
+**Die Ursache:** `closePress` übernahm den gemeinsamen Entwurf, gleich wer ihn schrieb. Ein nativer Druck
+übergibt jetzt seinen **eigenen** Wert (`nat.v`, nur von seinem angenommenen `input` geschrieben), auch im
+Pfad „losgelassener Druck + Taste"; eine laufende Touch-Geste behält ihren Entwurf, wenn ein toter Druck
+unter ihr endet. Ein vor seinem Timer losgelassener Druck wird vor JEDEM neuen Druck abgeschlossen —
+Touch oder nicht, eine gemeinsame Zeile vor der Verzweigung nach Zeigertyp; die Geste beginnt dann beim
+übergebenen Wert. Ein abgebrochener Druck (`pointercancel`) endet tot eine Aufgabe später, wie beim
+Loslassen. Die Erholung nach verlorenem Loslassen bleibt: derselbe Zeiger ersetzt beim nächsten Druck
+seinen alten Eintrag, die Tasten brauchen keinen Druck. Bewusst nicht: `pointermove` ohne Taste als
+Beweis des Loslassens (ein neuer Auslöser, den niemand verlangt hat).
+
+### 2 · Tests
+`slider-touch.spec` (Chromium, echte Maus + CDP-Touch); das Ende wird an einem Signal gelesen: ein Befehl
+einer ANDEREN Zeile (Spindel ±), nie ± oder 100 % der Feed-Zeile — die beenden die Interaktion selbst.
+- **Maus ruhend auf dem Daumen + Finger auf demselben Regler, beide Reihenfolgen:** beide gedrückt, bevor
+  der Finger zieht; nur der Finger zieht 60 px. Maus zuerst: die Zeile bleibt 100 %; Finger zuerst: die
+  Zeile zeigt den Finger. Maus los → Liste leer (gelesen nach Spindel +); Touch-Abbruch → weiter leer
+  (nach Spindel −). Danach ein regulärer Touch-Zug und ein regulärer Mauszug je genau einmal.
+  Gegenprobe `4e992dab`: Maus zuerst — der Finger führte (155 %); Finger zuerst — das Loslassen der Maus
+  übergab **1,55**.
+- **Maus führt (auf m > 100), Finger zieht dazu:** die Zeile bleibt m; Maus los → genau [m]; das Ende des
+  Fingers → nichts mehr. Gegenprobe: die Zeile zeigte 155 %.
+- **Finger führt (auf t), Maus zieht dazu:** die Zeile bleibt t; `touchEnd` → genau [t]; Maus weiter und
+  los → nichts mehr. Gegenprobe: die Zeile zeigte 115 % (die Maus schrieb in den Entwurf).
+- `slider-mouse.spec` (auch Firefox-Kern): **neuer Druck direkt nach dem Loslassen, vor dessen Timer** —
+  ein Stift-`pointerdown` und sein `pointerup`, ausgelöst im eigenen `change` des Loslassens → genau eine
+  Übergabe des Mauswerts. Ein synthetischer Touch kann die Zeigererfassung nicht nehmen; der Touch-Zweig
+  teilt dieselbe Zeile.
+
+### 3 · Doku
+CLAUDE.md (Kurzform), `frontend-modules.md` (der `held`-Absatz), `decisions.md` (Absatz „Codex R733").
+Dein Hinweis zu Alt / Strg / Meta ist eingearbeitet: der eigene Schritt gilt für Bereichstasten OHNE diese
+Tasten; Chromium schreitet bei Strg / Meta + Rechts und Alt + Auf nativ und übergibt ohne laufenden Druck
+bei `change` (wie vorher), Firefox nicht.
+
+### Fragen
+- Q734-1: MT-I192 so tragfähig — Zustimmung zum Merge-Gate an `53d49ea2`?
