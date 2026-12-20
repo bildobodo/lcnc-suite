@@ -505,10 +505,10 @@
      "id": "control:JogStrip.vue|MachineSelect:jogIncrement|@update:modelValue=(v: string | number | undefined) => { if (v != null) emit('update:jogIncrement', Number(v)) }"
     },
     {
-     "id": "control:JogStrip.vue|MachineSlider:jogSpeed|@update:modelValue=(v: number | undefined) => { if (v != null) emit('update:angularJogVel', v) }"
+     "id": "control:JogStrip.vue|MachineSlider:jogSpeed|@draft=angularDraft = $event @update:modelValue=(v: number | undefined) => { if (v != null) emit('update:angularJogVel', v) }"
     },
     {
-     "id": "control:JogStrip.vue|MachineSlider:jogSpeed|@update:modelValue=(v: number | undefined) => { if (v != null) emit('update:jogVel', v) }"
+     "id": "control:JogStrip.vue|MachineSlider:jogSpeed|@draft=jogDraft = $event @update:modelValue=(v: number | undefined) => { if (v != null) emit('update:jogVel', v) }"
     },
     {
      "id": "control:KeyboardTab.vue|MachineBtn:listActionSetting|@click.stop=unbindKey(action)",
@@ -574,7 +574,7 @@
      "id": "control:MachineSelect.vue|select|@pointerdown=explain v-model=model :disabled=isDisabled"
     },
     {
-     "id": "control:MachineSlider.vue|input|@contextmenu.prevent= @input=onInput @pointerdown=explain :disabled=isDisabled"
+     "id": "control:MachineSlider.vue|input|@contextmenu.prevent= @input=onInput @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled"
     },
     {
      "id": "control:MachineToggle.vue|input|@change=onChange :disabled=isDisabled"
@@ -876,13 +876,13 @@
      "id": "control:OverridesStrip.vue|MachineBtn:overrideReset|@click=emit('overridePreset', 'spindle', 100)"
     },
     {
-     "id": "control:OverridesStrip.vue|MachineSlider:feedOverride|@change=emit('feedChange') @update:model-value=onFeedSlider(Number($event))"
+     "id": "control:OverridesStrip.vue|MachineSlider:feedOverride|@change=emit('feedChange') @draft=drafts.feed = $event @update:model-value=onFeedSlider(Number($event))"
     },
     {
-     "id": "control:OverridesStrip.vue|MachineSlider:rapidOverride|@change=emit('rapidChange') @update:model-value=onRapidSlider(Number($event))"
+     "id": "control:OverridesStrip.vue|MachineSlider:rapidOverride|@change=emit('rapidChange') @draft=drafts.rapid = $event @update:model-value=onRapidSlider(Number($event))"
     },
     {
-     "id": "control:OverridesStrip.vue|MachineSlider:spindleOverride|@change=emit('spindleSliderChange') @update:model-value=onSpindleSlider(Number($event))"
+     "id": "control:OverridesStrip.vue|MachineSlider:spindleOverride|@change=emit('spindleSliderChange') @draft=drafts.spindle = $event @update:model-value=onSpindleSlider(Number($event))"
     },
     {
      "id": "control:ProbePanel.vue|ChoiceGroup:Compensation method| :act=methodAct"

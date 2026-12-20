@@ -228,9 +228,9 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["stop", "the jog pad: the centre Stop is a stop (jogStop, no arm) by pointer and by Enter / Space (R213 BG-29); every direction is `jog` (armed + homed), no keyboard jog"],
   "JogStrip.vue|MachineSelect:jogIncrement|@update:modelValue=(v: string | number | undefined) => { if (v != null) emit('update:jogIncrement', Number(v)) }":
     ["local", "a preselection for the NEXT jog (BG-05): no command; a running jog keeps its start values"],
-  "JogStrip.vue|MachineSlider:jogSpeed|@update:modelValue=(v: number | undefined) => { if (v != null) emit('update:angularJogVel', v) }":
+  "JogStrip.vue|MachineSlider:jogSpeed|@draft=angularDraft = $event @update:modelValue=(v: number | undefined) => { if (v != null) emit('update:angularJogVel', v) }":
     ["local", "a preselection for the NEXT jog (BG-05): no command; a running jog keeps its start values"],
-  "JogStrip.vue|MachineSlider:jogSpeed|@update:modelValue=(v: number | undefined) => { if (v != null) emit('update:jogVel', v) }":
+  "JogStrip.vue|MachineSlider:jogSpeed|@draft=jogDraft = $event @update:modelValue=(v: number | undefined) => { if (v != null) emit('update:jogVel', v) }":
     ["local", "a preselection for the NEXT jog (BG-05): no command; a running jog keeps its start values"],
   "JogStrip.vue|div|@focusin=onStepFocusin @focusout=onStepFocusout @keydown=onStepKeydown @pointerdown=holdStep":
     ["local", "the step block's own focus handling (the step itself is a free preselection)"],
@@ -258,8 +258,8 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "MachineSelect.vue|select|@pointerdown=explain v-model=model :disabled=isDisabled":
     ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one"],
   // ── MachineSlider.vue ──
-  "MachineSlider.vue|input|@contextmenu.prevent= @input=onInput @pointerdown=explain :disabled=isDisabled":
-    ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one"],
+  "MachineSlider.vue|input|@contextmenu.prevent= @input=onInput @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled":
+    ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one; a touch drag starts only while its gate and every Gate around it are open (gestureBlocked)"],
   // ── MachineToggle.vue ──
   "MachineToggle.vue|input|@change=onChange :disabled=isDisabled":
     ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one"],
