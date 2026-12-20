@@ -427,3 +427,117 @@ for (const end of ["touchCancel", "touchEnd"] as const) {
       ? [expect.objectContaining({ cmd: "set_feed_override", scale: v / 100 })] : []);
   });
 }
+
+// ── Two pointers on one slider (Codex R733 MT-I192) ─────────────────────
+// A mouse held still on the thumb and a finger dragging on the same slider:
+// the mouse's release handed the finger's 1.25 over (both press orders,
+// Chromium), the finger still captured. ONE pointer leads — the first — and
+// a native press hands over only its OWN input. The end is read at a signal:
+// a command of ANOTHER row (spindle ±) closes the list — never the feed
+// row's own ± or reset, which end the slider's interaction themselves.
+const raiseSpindle = (page: Page) => speeds(page).getByRole("button", { name: "Raise spindle override", exact: true });
+const lowerSpindle = (page: Page) => speeds(page).getByRole("button", { name: "Lower spindle override", exact: true });
+const feedScales = async () => (await sent()).filter(c => c.cmd === "set_feed_override").map(c => c.scale);
+/** The feed commands handed over before a spindle command now sent. */
+async function feedBeforeMarker(page: Page, which: "raise" | "lower"): Promise<unknown[]> {
+  const n = (await sent()).filter(c => c.cmd === "set_spindle_override").length;
+  await (which === "raise" ? raiseSpindle(page) : lowerSpindle(page)).click();
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "set_spindle_override").length).toBe(n + 1);
+  return feedScales();
+}
+
+/** The thumb's centre at the slider's present value (client px). */
+async function thumbCentre(s: Locator) {
+  return s.evaluate(el => {
+    const i = el as HTMLInputElement;
+    const cs = getComputedStyle(i);
+    const thumb = parseFloat(cs.getPropertyValue("--range-thumb")) || 16;
+    const r = i.getBoundingClientRect();
+    const padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0;
+    const frac = (Number(i.value) - Number(i.min)) / (Number(i.max) - Number(i.min));
+    return { x: r.left + padL + thumb / 2 + frac * (r.width - padL - padR - thumb), y: r.top + r.height / 2 };
+  });
+}
+
+/** After the overlap: a regular touch drag and a regular mouse drag each
+ *  hand over exactly once. */
+async function regularAfter(page: Page, cdp: CDPSession, before: unknown[]) {
+  const s = feed(page);
+  const p = await thumbCentre(s);
+  await touch(cdp, "touchStart", p.x, p.y);
+  for (let d = 6; d <= 36; d += 6) await touch(cdp, "touchMove", p.x + d, p.y);
+  const t = Number(await s.inputValue());
+  await touch(cdp, "touchEnd");
+  await expect.poll(feedScales, "a regular touch drag, once").toEqual([...before, t / 100]);
+  await ctl({ op: "status_delta", data: { feed_override: t / 100 } });
+  await expect(s).toHaveValue(String(t));
+  const q = await thumbCentre(s);
+  await page.mouse.move(q.x, q.y);
+  await page.mouse.down();
+  await page.mouse.move(q.x - 30, q.y, { steps: 3 });
+  const m = Number(await s.inputValue());
+  expect(m).toBeLessThan(t);
+  await page.mouse.up();
+  await expect.poll(feedScales, "a regular mouse drag, once").toEqual([...before, t / 100, m / 100]);
+}
+
+for (const first of ["mouse", "touch"] as const) {
+  test(`a mouse held still and a finger on the same slider (${first} first): the mouse's release hands nothing over, before and after the touch cancel`, async ({ page }) => {
+    const cdp = await open(page);
+    const s = feed(page);
+    const p = await thumbCentre(s);
+    await page.mouse.move(p.x, p.y);
+    if (first === "mouse") { await page.mouse.down(); await touch(cdp, "touchStart", p.x, p.y); }
+    else { await touch(cdp, "touchStart", p.x, p.y); await page.mouse.down(); }
+    for (let d = 6; d <= 60; d += 6) await touch(cdp, "touchMove", p.x + d, p.y);
+    // the mouse led: the finger moved nothing; the finger led: the row shows it
+    if (first === "mouse") await expect(feedRowText(page), "the finger is ignored").toHaveText("100 %");
+    else await expect(feedRowText(page), "the finger leads").not.toHaveText("100 %");
+    await page.mouse.up();
+    expect(await feedBeforeMarker(page, "raise"), "the mouse's release").toEqual([]);
+    await touch(cdp, "touchCancel");
+    expect(await feedBeforeMarker(page, "lower"), "and after the touch cancel").toEqual([]);
+    await expect(feedRowText(page)).toHaveText("100 %");
+    await regularAfter(page, cdp, []);
+  });
+}
+
+// The second pointer MOVES: its native events neither change nor take over
+// the first one's draft.
+test("a mouse drag leads: a finger dragging on the same slider changes nothing, the mouse's release hands its own value over once", async ({ page }) => {
+  const cdp = await open(page);
+  const s = feed(page);
+  const p = await thumbCentre(s);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 30, p.y, { steps: 3 });
+  const m = Number(await s.inputValue());
+  expect(m).toBeGreaterThan(100);
+  await touch(cdp, "touchStart", p.x + 30, p.y);
+  for (let d = 6; d <= 60; d += 6) await touch(cdp, "touchMove", p.x + 30 + d, p.y);
+  await expect(feedRowText(page), "the row keeps the mouse's value").toHaveText(`${m} %`);
+  await page.mouse.up();
+  expect(await feedBeforeMarker(page, "raise"), "the mouse's own value, once").toEqual([m / 100]);
+  await touch(cdp, "touchEnd");
+  expect(await feedBeforeMarker(page, "lower"), "the ignored finger's end hands nothing over").toEqual([m / 100]);
+});
+
+test("a touch drag leads: a mouse dragging on the same slider changes nothing, the touch end hands the finger's value over once, the mouse's release nothing", async ({ page }) => {
+  const cdp = await open(page);
+  const s = feed(page);
+  const p = await thumbCentre(s);
+  await touch(cdp, "touchStart", p.x, p.y);
+  for (let d = 6; d <= 60; d += 6) await touch(cdp, "touchMove", p.x + d, p.y);
+  const t = Number(await s.inputValue());
+  expect(t, "the finger's draft").toBeGreaterThan(100);
+  const q = await thumbCentre(s);
+  await page.mouse.move(q.x, q.y);
+  await page.mouse.down();
+  await page.mouse.move(q.x - 40, q.y, { steps: 4 });
+  await expect(feedRowText(page), "the row keeps the finger's value").toHaveText(`${t} %`);
+  await touch(cdp, "touchEnd");
+  await expect.poll(feedScales, "the finger's value, once").toEqual([t / 100]);
+  await page.mouse.move(q.x - 60, q.y, { steps: 2 });
+  await page.mouse.up();
+  expect(await feedBeforeMarker(page, "raise"), "the stray mouse's release hands nothing over").toEqual([t / 100]);
+});

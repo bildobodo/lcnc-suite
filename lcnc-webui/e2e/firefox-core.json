@@ -199,9 +199,10 @@
         "a dead mouse drag stays dead after a key (Shift): only the keys step, the release hands nothing over",
         "a dead mouse drag stays dead after a key (ArrowRight): only the keys step, the release hands nothing over",
         "a mouse drag back to its start hands nothing over when the status changed meanwhile: the row shows it, a key steps from it",
-        "a mouse drag that ends away from its start hands its value over once, also when the status changed meanwhile"
+        "a mouse drag that ends away from its start hands its value over once, also when the status changed meanwhile",
+        "a new press right after a mouse release, before the release's timer, finishes the released press first: its value once"
       ],
-      "why": "Codex R728 MT-I183/I184 (Fable F1): a rate row's mouse drag ends with the slider's interaction, never with the browser's change — Chromium fires no change for a drag back to its start and one at the input it disables; whether Firefox does is not assumed, the outcome is held in both; Codex R729 MT-I185 rest / MT-I187: a range key during a mouse drag steps nothing and a locked row's reset sends nothing — the key's default action and the dimmed button's explanation are each browser's own; Codex R730 MT-I189 / the key before the release's timer; Codex R731 MT-I190: Firefox fires change at Tab during a mouse drag as Chromium does; Codex R732 MT-I190 rest / MT-I191: a held slider's range key is its own step in both browsers now, and a drag back to its start over a changed status reproduced in both"
+      "why": "Codex R728 MT-I183/I184 (Fable F1): a rate row's mouse drag ends with the slider's interaction, never with the browser's change — Chromium fires no change for a drag back to its start and one at the input it disables; whether Firefox does is not assumed, the outcome is held in both; Codex R729 MT-I185 rest / MT-I187: a range key during a mouse drag steps nothing and a locked row's reset sends nothing — the key's default action and the dimmed button's explanation are each browser's own; Codex R730 MT-I189 / the key before the release's timer; Codex R731 MT-I190: Firefox fires change at Tab during a mouse drag as Chromium does; Codex R732 MT-I190 rest / MT-I191: a held slider's range key is its own step in both browsers now, and a drag back to its start over a changed status reproduced in both; Codex R733 MT-I192: a released press ends before any new press — the synthetic pen press in the release's change is each browser's own event order"
     }
   ]
 }

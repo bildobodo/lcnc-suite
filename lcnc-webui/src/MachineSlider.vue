@@ -56,11 +56,16 @@ const { active: explainActive, reason: explainReason, explain } =
 function onInput(e: Event) {
   const v = Number((e.target as HTMLInputElement).value);
   if (!props.held) { model.value = v; return; }
-  // Held: the draft follows the native input. A dead press (a gate loss, a
-  // cancel, a focus loss) takes nothing — the thumb goes back to what is
-  // shown.
-  if (nat?.dead || gestureBlocked.value) { resync(); return; }
-  setDraft(v);
+  // Held: the draft follows the native input of the LEADING press only. A
+  // dead press (a gate loss, a cancel, a focus loss), a second pointer or a
+  // touch gesture takes nothing — the thumb goes back to what is shown.
+  if (gestureBlocked.value) { resync(); return; }
+  if (nat || strays.size || g) {
+    if (nativeLeads()) { nat!.v = v; setDraft(v); }
+    else resync();
+    return;
+  }
+  setDraft(v);   // no pointer: a step from assistive technology
 }
 
 // ── A held slider's native interaction (mouse, pen) ─────────────────────
@@ -77,12 +82,31 @@ function onInput(e: Event) {
 // pressed drag hand over 1.10 at its release). A drag back to the value the
 // thumb stood at when pressed (`start`) hands nothing over: the row follows
 // the status again, also one that changed during the drag (MT-I191).
+// ONE pointer leads (Codex R733 MT-I192: a mouse held still on the thumb and
+// a finger dragging on the same slider — the mouse's release handed the
+// finger's 1.25 over): the FIRST press on the slider leads and finishes its
+// interaction; a later one is a STRAY until its release — a touch is ignored
+// while a native press leads, a native press while any pointer leads is
+// refused, and since native events name no pointer, a second native press
+// ends a native leader dead too. A native press hands over its OWN value
+// (`v`, written only by its accepted `input`), never the shared draft. A
+// press released (or cancelled) ends one task later, a stray too — the
+// release's `change` comes in that task.
 // A RANGE KEY never takes the native path on a held slider: the slider steps
 // itself (`rangeKeyValue`, the native key's own step) and hands over at once
 // — so every native `input` / `change` under a press is the pointer's.
-interface Native { id: number; dead: boolean; start: number }
+interface Native { id: number; dead: boolean; start: number; v: number | null }
 let nat: Native | null = null;
 let natEnd: ReturnType<typeof setTimeout> | null = null;
+/** Non-touch pointers pressed on the slider that do not lead, each with the
+ *  timer that ends it one task after its release. */
+const strays = new Map<number, ReturnType<typeof setTimeout> | null>();
+
+/** The native input belongs to the leading native press: it is alive, no
+ *  other pointer holds the slider and no touch gesture runs. */
+function nativeLeads(): boolean {
+  return nat != null && !nat.dead && strays.size === 0 && g == null;
+}
 
 function setDraft(v: number | null) {
   if (draft.value === v) return;
@@ -98,26 +122,39 @@ function resync() {
   if (e && v != null) e.value = String(v);
 }
 
-function natListen(on: boolean) {
-  const f = on ? window.addEventListener : window.removeEventListener;
+let listening = false;
+/** The window's listeners while a native press or a stray is recorded. */
+function natSync() {
+  const want = nat != null || strays.size > 0;
+  if (want === listening) return;
+  listening = want;
+  const f = want ? window.addEventListener : window.removeEventListener;
   f('pointerup', onNatRelease, true);
   f('pointercancel', onNatCancel, true);
   f('blur', onNatBlur);
 }
 
+/** A stray ends one task after its release or cancel (the release's `change`
+ *  is still refused). */
+function endStrayLater(id: number) {
+  if (strays.get(id) != null) return;
+  strays.set(id, setTimeout(() => { strays.delete(id); natSync(); }, 0));
+}
+
 function onNatRelease(e: PointerEvent) {
-  if (!nat || e.pointerId !== nat.id) return;
-  natListen(false);
+  if (strays.has(e.pointerId)) endStrayLater(e.pointerId);
+  if (!nat || e.pointerId !== nat.id || natEnd != null) return;
   const ending = nat;
-  if (natEnd != null) clearTimeout(natEnd);
   natEnd = setTimeout(() => endPress(ending), 0);
 }
 
-/** A cancelled press is no release: it ends dead, now. */
+/** A cancelled press is no release: it ends dead, one task later. */
 function onNatCancel(e: PointerEvent) {
-  if (!nat || e.pointerId !== nat.id) return;
-  nat.dead = true;
-  endPress(nat);
+  if (strays.has(e.pointerId)) endStrayLater(e.pointerId);
+  if (!nat || e.pointerId !== nat.id || natEnd != null) return;
+  if (!nat.dead) kill();
+  const ending = nat;
+  natEnd = setTimeout(() => endPress(ending), 0);
 }
 
 /** The focus leaves during a press (the input's or the window's `blur`):
@@ -129,17 +166,19 @@ function onNatBlur() {
   kill();
 }
 
-/** Ends a pointer press and returns what it hands over: its draft, if it is
- *  alive, open, and differs from where the thumb stood at the press AND from
- *  the row's value — else null (the row follows its value again). */
+/** Ends a pointer press and returns what it hands over: its OWN value, if it
+ *  is alive, led alone, is open, and differs from where the thumb stood at
+ *  the press AND from the row's value — else null (the row follows its value
+ *  again). A touch gesture under way keeps its draft. */
 function closePress(ending: Native): number | null {
   if (natEnd != null) { clearTimeout(natEnd); natEnd = null; }
   if (nat !== ending) return null;
-  natListen(false);
   nat = null;
-  const v = draft.value;
-  setDraft(null);
-  return !ending.dead && !gestureBlocked.value && v != null && v !== ending.start && v !== model.value ? v : null;
+  natSync();
+  const v = ending.v;
+  if (g == null) setDraft(null);
+  return !ending.dead && strays.size === 0 && g == null && !gestureBlocked.value
+    && v != null && v !== ending.start && v !== model.value ? v : null;
 }
 
 function endPress(ending: Native) {
@@ -162,8 +201,9 @@ function onNativeChange() {
   const e = el.value;
   if (!e) return;
   // A pointer press hands over at its release, never at a `change` (a focus
-  // change fires one mid-drag, MT-I190); a dead one's thumb goes back.
-  if (nat) { if (nat.dead) resync(); return; }
+  // change fires one mid-drag, MT-I190); a dead one's, a stray's or one
+  // under a touch gesture's thumb goes back.
+  if (nat || strays.size || g) { if (!nativeLeads()) resync(); return; }
   // No press: a step from outside the keyboard and the pointer (assistive
   // technology) — the keys step the slider themselves.
   const v = Number(e.value);
@@ -303,24 +343,44 @@ function finish(commit: boolean) {
 
 function onPointerDown(e: PointerEvent) {
   explain(e);
+  // A held slider's press released before its end ran hands over first —
+  // before any new press, touch or not (Codex R733).
+  let handed: number | null = null;
+  if (props.held && nat && natEnd != null) {
+    handed = closePress(nat);
+    if (handed != null) emit('commit', handed);
+    else resync();
+  }
   if (e.pointerType !== 'touch') {
-    // A held slider's native press: a new interaction.
-    if (props.held && !gestureBlocked.value) {
-      // A press released before its end ran hands over first; any other
-      // older press is over (its release may have gone elsewhere).
-      if (nat && natEnd != null) endPress(nat);
-      // `start`: where the native thumb stands now — the browser moves it
-      // at the mousedown, after this pointerdown (MT-I191).
-      nat = { id: e.pointerId, dead: false, start: Number(el.value!.value) };
-      natListen(true);
+    if (!props.held || gestureBlocked.value) return;
+    const id = e.pointerId;
+    // The same pointer pressed again: its release was lost — its old record
+    // goes.
+    const t = strays.get(id);
+    if (t !== undefined) { if (t != null) clearTimeout(t); strays.delete(id); }
+    if (nat && nat.id === id) nat = null;
+    if (nat || strays.size || g) {
+      // Another pointer holds the slider: this press is a stray; a live
+      // native leader dies too (native events name no pointer).
+      if (nat && !nat.dead) kill();
+      strays.set(id, null);
+      natSync();
+      return;
     }
+    // `start`: where the native thumb stands now — the browser moves it at
+    // the mousedown, after this pointerdown (MT-I191).
+    nat = { id, dead: false, start: Number(el.value!.value), v: null };
+    natSync();
     return;
   }
   // A touch gesture whose release never came (its capture is gone, Fable
   // R728 F2) does not block the next one.
   if (g && !el.value?.hasPointerCapture(g.id)) finish(false);
   if (gestureBlocked.value || g) return;
-  const v0 = model.value ?? lo();
+  // A live native press leads: the finger is ignored (its touchstart is
+  // still kept from the browser's slider).
+  if (nat && !nat.dead) return;
+  const v0 = handed ?? model.value ?? lo();
   g = { id: e.pointerId, at: coord(e), v0, v: v0 };
   el.value?.setPointerCapture(e.pointerId);
   if ((props.drag ?? 'absolute') === 'absolute') apply(valueAt(e));
@@ -363,9 +423,11 @@ onBeforeUnmount(() => {
   ro?.disconnect();
   ro = null;
   g = null;
-  natListen(false);
   if (natEnd != null) clearTimeout(natEnd);
   nat = null;
+  for (const t of strays.values()) if (t != null) clearTimeout(t);
+  strays.clear();
+  natSync();
 });
 </script>
 

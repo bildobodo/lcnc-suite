@@ -394,3 +394,30 @@ test("a mouse drag that ends away from its start hands its value over once, also
   await page.keyboard.press("ArrowRight");
   await expect.poll(scales, "the key steps from the value handed over").toEqual([v / 100, (v + 5) / 100]);
 });
+
+// Codex R733: a press released before its end ran (the one-task timer) is
+// finished BEFORE any new press — its own value handed over once, never
+// taken by the new one. Dispatched from the release's own `change` (a later
+// listener than the slider's), so the new press certainly comes before the
+// timer: a pen press and its release. The touch branch shares the line (a
+// synthetic touch cannot take the pointer capture).
+test("a new press right after a mouse release, before the release's timer, finishes the released press first: its value once", async ({ page }) => {
+  await open(page);
+  const s = feed(page);
+  await s.evaluate(el => {
+    el.addEventListener("change", () => {
+      el.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 77, pointerType: "pen", bubbles: true }));
+      window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 77, pointerType: "pen", bubbles: true }));
+    }, { once: true });
+  });
+  const p = await thumbCentre(s);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 50, p.y, { steps: 5 });
+  const v = Number(await s.inputValue());
+  expect(v).toBeGreaterThan(100);
+  await page.mouse.up();
+  await expect.poll(scales, "the released press's value, once").toEqual([v / 100]);
+  expect(await sentBeforeReset(page), "the pen press handed nothing over").toEqual([
+    expect.objectContaining({ cmd: "set_feed_override", scale: v / 100 })]);
+});
