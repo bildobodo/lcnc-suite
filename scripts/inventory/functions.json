@@ -777,6 +777,7 @@
              "control:MoreMenu.vue|*=2", "control:DetailsPopover.vue|*=1", "control:DialogFrame.vue|*=2",
              "listener:modalRegistry.ts:*=3", "listener:touchDetect.ts:*=2", "listener:dragScroll.ts:*=2", "listener:MachineBtn.vue:*=2",
              "listener:DetailsPopover.vue:*=1", "listener:HelpIcon.vue:*=1", "listener:MoreMenu.vue:*=2",
+             "listener:MachineSlider.vue:window.blur",
              "listener:App.vue:document.focusin", "listener:App.vue:document.keydown",
              "listener:App.vue:document.pointerdown", "listener:App.vue:window.blur",
              "listener:App.vue:document.visibilitychange", "status:data.permissions", "status:data.permission_reasons"]},

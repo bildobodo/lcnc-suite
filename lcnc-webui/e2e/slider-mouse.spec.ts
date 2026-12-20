@@ -325,6 +325,36 @@ test("a press whose focus left and whose release was lost: the row follows the s
   await expect.poll(scales, "and a key from it").toEqual([0.7, w / 100, (w + 5) / 100]);
 });
 
+// Codex R735 Q735-3: the leading mouse moving with its main button up shows
+// that its release was lost — the drag ends as a cancel, also while the
+// browser still holds the capture (a REAL such move makes Chromium release
+// the capture first, so the slider's own rule is held here with a move of
+// the mouse's own id, `buttons: 0`, dispatched under the held capture).
+test("a move of the leading mouse with its button up ends the drag as a cancel, its capture still held: the release hands nothing over", async ({ page }) => {
+  await open(page);
+  const s = feed(page);
+  await s.evaluate(el => el.addEventListener("pointerdown", e => {
+    (window as unknown as { __mouseId?: number }).__mouseId = (e as PointerEvent).pointerId;
+  }, { once: true }));
+  const p = await thumbCentre(s);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 50, p.y, { steps: 5 });
+  await expect(s, "the drag moved the value").not.toHaveValue("100");
+  const held = await s.evaluate((el, at) => {
+    const id = (window as unknown as { __mouseId: number }).__mouseId;
+    const before = el.hasPointerCapture(id);
+    el.dispatchEvent(new PointerEvent("pointermove", { pointerId: id, pointerType: "mouse", buttons: 0,
+      clientX: at.x, clientY: at.y, bubbles: true }));
+    return before && el.hasPointerCapture(id);
+  }, { x: p.x + 60, y: p.y });
+  expect(held, "the capture was and is still held").toBe(true);
+  await expect(feedRowText(page), "the drag ended as a cancel").toHaveText("100 %");
+  await page.mouse.move(p.x + 70, p.y, { steps: 3 });
+  await page.mouse.up();
+  expect(await sentBeforeReset(page), "the release hands nothing over").toEqual([]);
+});
+
 // Codex R732 MT-I190 rest: a key used to END a dead press (Tab during the
 // drag killed it) and start a key interaction — the drag, still pressed,
 // then handed over at its release (Chromium: Shift alone → 1.10; ArrowRight
