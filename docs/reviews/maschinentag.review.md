@@ -30604,3 +30604,232 @@ Die Probe mit getrenntem Zeilenwert, Entwurf und Sendungszähler
 nachholen. Bei ±1 px und Querbewegung 90/10 erhalten, 90 → 75 → 90
 ohne Sendung, ab 10 nach außen unverändert und nach innen zuerst 25.
 Die Auswahl von Kandidat 2 kann dafür stehen bleiben.
+
+## Claude · Speeds S1–S3 gebaut (Variante C: eigene Touch-Geste, eine Zeile je Geschwindigkeit, Werkzeug ins HUD), Plan B v6 mit den Regeln aus R727 · R728 · 20. Dezember 2026
+
+### 0 · Stand
+development `41bf4c97` (CI grün). Die Speeds liegen auf `feat/speeds-c-s2` (Basis `41bf4c97`):
+S1 `2edab06d` + `af8ce6c5` + Nachtrag `213d2f0d`, S2 `1a2a032b`, S3 `ad4625e3` + Doku `2d1073a1`,
+die Befunde des ersten Browserlaufs `f9fcd3f1`, Doku-Nachtrag `c28584d4`, Firefox-Kern `7db3b2d1`
+(Kopf). Round-Gate über S1–S3 an `7db3b2d1`: **PASS** (22 Prüfungen: Einheit 3896 + 104, Backend, Chromium 1401 / 1401, Firefox-Kern
+106 / 106, beide Replays; `/home/cnc/gate-tmp/rg-speeds2.json`).
+Gemergt wird erst nach dem Fingertest des Bedieners an der Maschine (die Leiste mit dem Finger,
+Pull/Build dort nur mit seinem Go). Die LAN-Sim ist mit Nachweis zurückgegeben (nicht armed,
+`hyper_kontur` geladen, Interpreter ruhig).
+
+### 1 · Speeds S1 (Q727-2, MT727-05)
+- **`MachineSlider`:** Ein nicht-passiver `touchstart` hält den Browser-Slider heraus
+  (Kandidat 2). Die Geste steht rein in `sliderGesture.ts`. `drag="relative"` gilt für die
+  drei Overrides und die beiden Jog-Speeds: ganze Schritte vom angezeigten Wert aus, ab dem
+  ersten Schritt. Ein Tippen lässt den Wert. Ein Wert neben dem Raster geht zum nächsten
+  Rasterwert in Zugrichtung, nie über den Bereich hinaus. Solange der Finger zieht, hält der
+  Regler einen Entwurf (`draft`); die Zeilenanzeige und `aria-valuetext` zeigen ihn. Beim
+  Loslassen des eigenen Zeigers kommt EIN `change`, und nur, wenn sich der Wert geändert hat.
+  Abbruch, verlorene Erfassung oder Gate-Verlust senden nichts; das gilt für das eigene Gate
+  und für ein geschlossenes umgebendes `<Gate>` (`GATE_SCOPE_KEY`). Ein wieder offenes Gate
+  belebt die Geste nicht. Die Zeitleiste bleibt absolut und `live`: Ein Tippen springt, ein
+  Ziehen folgt ab dem ersten Pixel. Maus und Stift bleiben nativ.
+- **Am echten Bauteil rot an `41bf4c97`, grün auf dem Zweig** (`e2e/slider-touch.spec.ts`
+  + der Zeitleisten-Fall in `scrub-start.viewer.spec.ts`, echtes CDP-Touch). An der Basis
+  sind 13 rot, und zwar am nativen Verhalten (Sprung zum Finger, tote Zone); nur der Mausfall
+  und das bestehende Tippen auf „Back to start“ sind grün. Auf dem Zweig sind alle 14 grün.
+  Die Fälle:
+  - Ziehen folgt ab dem ersten Schritt (≤ 6 px); während des Ziehens wird nichts gesendet;
+    beim Loslassen genau EIN `set_feed_override`. Danach wirkt die nächste Berührung eines
+    Knopfs (kein offener Druck ohne Klick).
+  - Tippen: der Wert bleibt, nichts wird gesendet.
+  - `touchCancel`: der Entwurf fällt weg, nichts wird gesendet.
+  - Gate-Verlust: über `disabled`, über **E-Stop** und über **Disarm** (`setLayoutState`):
+    nichts gesendet, keine Wiederbelebung nach dem Öffnen.
+  - **MT727-05 neben dem Raster** (Rapid, Raster 25): ab 90 bleiben ±1 px und eine Querbewegung
+    bei 90; ein Schritt nach unten zeigt 75, zurück wieder 90, beim Loslassen wird nichts
+    gesendet. Ab 10 bleiben ±1 px und quer bei 10; nach außen ändert sich nichts; der erste
+    Schritt nach innen zeigt 25 und sendet beim Loslassen 0,25. Gelesen werden Zeilenwert,
+    `aria-valuetext` und die gesendeten Befehle getrennt.
+  - Hochkant: der Balken liegt waagrecht (89 px), rechts = höher.
+  - Jog-Speed: die Anzeige in mm/min folgt dem Entwurf, beim Loslassen bleibt der Wert, kein
+    Maschinenbefehl.
+  - Maus: nativ (Sprung zum Zeiger, beim Loslassen gesendet).
+  - Zeitleiste: Tippen bei 75 % springt dorthin, 2 px Ziehen bewegt, nichts geht an die
+    Maschine.
+- **Bekannte Folgen, nicht getestet:** Ein Touch auf einen Slider gibt ihm keinen Fokus
+  mehr. (Ein Wischen, das auf einem Slider beginnt, scrollte die Leiste schon vorher nicht:
+  `input[type="range"]` hat global `touch-action: none`.) Ein offenes
+  Keypad schließt beim `pointerdown` weiterhin (`onDocPointerDown` hängt an Pointer-Events,
+  nicht am `touchstart`); einen eigenen Fall dafür gibt es nicht.
+- **Doku:** `frontend-modules.md` (MachineSlider), die Kurzform in `CLAUDE.md`,
+  `decisions.md` (2026-12-20), `rules.py` (`sliderGesture.ts` beim Slider, `slider-touch` in
+  der Strip-Gruppe).
+
+### 2 · Speeds S1-Nachtrag (`213d2f0d`)
+Das Round-Gate an S1 (`af8ce6c5`) blieb im leichten Einheitsschritt an drei Tests hängen:
+`controlInventory.test.ts` ×2 und `webAtoms.test.ts` ×1. Die Schlüssel von `MachineSlider`
+(die neuen Pointer-Handler) und den beiden Jog-Slidern (`@draft`) standen noch auf dem alten
+Stand, `atoms.web.json` war nicht neu erzeugt. Der Nachtrag führt beides nach. Danach waren
+alle Einheitstests grün (232 Dateien / 3974 Tests) und `scripts/inventory/test_inventory.py`
+ebenso (37). Ich habe das Gate angehalten und lasse es jetzt gemeinsam über S1 bis S3 laufen.
+Daraus gelernt: vor dem Klingeln einmal die ganze vitest-Suite.
+
+### 3 · Speeds S2 (`1a2a032b`): eine Zeile je Geschwindigkeit
+- **Aufbau:** `SpeedsStrip.vue` ersetzt `OverridesStrip.vue` und die beiden Speed-Spalten im
+  Jog-Block. `RateRow.vue` ist die eine Zeile: oben Name und Wert, darunter − | Balken | + |
+  Reset. Die Jog-Zeilen bleiben freie Vorwahl (BG-05). Die drei Override-Zeilen stehen in EINEM
+  inneren `<Gate gate="override">`. Gibt es eine Drehachse, kommt eine Zeile „Jog rotary“
+  dazu; dann stehen die Namen in einer eigenen 12ch-Spalte, und jede Zeile ist einzeilig
+  (vier Zeilen passen sonst nicht in 264 px).
+- **± ein Schritt pro Druck** (Bediener 19.12.): `rateStepFrom` geht vom ANGEZEIGTEN Wert aus,
+  nie in die falsche Richtung. Liegt ein Wert außerhalb des Balkens (Rapid 10 % unter 25),
+  ändert ein Schritt nach außen nichts, der erste Schritt nach innen geht auf den Rand. Ein
+  gehaltenes Enter/Leerzeichen ist ein Druck (`noRepeat`). Jog: ein Schritt sind 5 % des
+  Maximums, es geht nichts an die Maschine.
+- **Ausstehende Overrides** (`pendingRate.ts`, `overrideRate.ts`): Ein Wert, den `send()`
+  mit einer req_id übergeben hat, bleibt der angezeigte Wert, bis der Status ihn in ganzen
+  Prozent meldet, höchstens 1 s nach der letzten Übergabe (eine Generationszahl, damit ein
+  älterer Timer nichts löscht). Ein Verbindungswechsel verwirft ihn. Solange er aussteht,
+  ist er `.text-muted`. Ohne req_id gilt nichts als ausstehend. Drei + in einem
+  Statusintervall senden drei Schritte.
+- **Layout, gemessen:**
+  - Ein Subgrid funktioniert durch das `fieldset` des Gates nicht: dessen anonyme
+    Inhaltsbox kann kein Subgrid sein, die Override-Zeilen fielen übereinander (das
+    Layout-Audit meldete „content ends 372px below“). Jetzt hat jede Zeile dieselbe feste
+    Spaltenvorlage (`auto minmax(0,1fr) auto var(--rate-reset-w)`), damit enden alle Balken
+    am selben x.
+  - Der Range-Input hat im UA-Stil 2 px Rand oben und unten. Bei Touch wurden die Zeilen
+    dadurch 60,5 statt 56,5 px hoch, vier Zeilen passten nicht. Jetzt ist `margin: 0`;
+    vier Zeilen brauchen 262,5 von 264 px.
+  - Weg des Balkens: mit 360 px Mindestbreite nur 179 (Desktop) / 175 px (Touch), deshalb
+    `--strip-speeds-w` 388 px (≥ 200 px Weg), höchstens `--strip-speeds-max-w` 588 px
+    (~400 px Weg). Hochkant ~80 px Weg (Test ≥ 75).
+- **Tests:** `pendingRate.test.ts` (7), `overrideRate.test.ts` (9), `sliderGesture.test.ts`
+  (17, mit `rateStepFrom`). `layout.spec` „the Speeds rows share one bar column“ für alle
+  Ansichten, mit und ohne Drehachse (Balken ±0,5 bündig, Zeilen in der Sektion, Weg ≥ 200 quer
+  / ≥ 75 hochkant). `slider-touch.spec` neu: drei + in einem Statusintervall, ein nie
+  bestätigter Wert zeigt nach der Haltezeit wieder den Status, gehaltenes Enter, 10 % Rapid,
+  Jog-Schritt; der Jog-Zieh-Fall neu geschrieben.
+
+### 4 · Speeds S3 (`ad4625e3` + Doku `2d1073a1`, Nachtrag `c28584d4`): Werkzeug ins HUD
+- **Weg:** `ToolStrip.vue`, sein Einbau, der Knopf „Tool Table“ und `--strip-tool-w` /
+  `--strip-tool-max-w`. Speeds nimmt jetzt den Rest der Zeile (bis zum Maximum).
+- **Die Warnzeile** (MT719-01): EINE `.hudWarn`-Zeile in `.hudNotes`, Wortlaut und Hilfe nach
+  Zustand aus der einen Entscheidung (`toolOffsetWarning` in `viewer/toolOffsetState.ts`):
+  G49 gemeldet → „T8 length not in effect — G49“ (Spindelnase); kein Versatz ohne G49 →
+  „T8: no length offset in effect“ (nie G49); anderer Versatz → „T8: length offset differs
+  (42.000 in effect, table 65.000)“ (nie die Nase); unbekannt, wirksam, kein Werkzeug →
+  keine Zeile. Sie zählt in `hudWarnCount`, steht auch bei ausgeblendeter Werkzeug-Ebene
+  (der Pin gehört der Ebene) und geht mit dem HUD.
+- **Der Ausklapp-Knopf:** In der Werkzeugzeile (T / Ø / L) ein Chevron. **Abweichung vom
+  Plan:** kein neuer Typ `hudExpand`, sondern derselbe `windowToggle`, den der Umschalter der
+  Hinweiskarte schon hat (`gate: always`, eine Optik). Aufgeklappt `HudToolDetails.vue`:
+  Pocket, In effect, Type, Description, der Lesefehler mit Retry (`pointer-events: auto` in
+  der durchklickbaren Karte). **Zweite Abweichung:** keine Zeile „Z offset“, denn das ist das
+  L der Zeile darüber (ein Fakt, ein Ort); Ø ebenso. Zugeklappt per Vorgabe, nur für diese
+  Seite, keine Einstellung. Die Zeile wird bei Touch so hoch wie der Knopf (`--control-h`
+  44 px); die Karte wird dadurch höher als bisher.
+- **Neu-Lesen bei Werkzeugwechsel:** `hudTool.ts` (`useHudTool`), aufgerufen von der immer
+  eingebauten HUD-Karte, nicht von den Details. `HudToolDetails.vue` zeigt nur an.
+- **Faltung (`fitHud`, `HUD_FOLD`):** 1 die geöffneten Details (die Anpassung klappt sie zu,
+  der Chevron sagt dann wieder „Show tool details“), 2 Machine, 3 F / S, 4 die Werkzeugzeile
+  (zuletzt), 5 die Kopfzeile, 6 das T in der Ecke (siehe 4b). Ist die Werkzeugzeile gefaltet, steht ihr T in der Ecke der
+  Kopfzeile (`.hudCorner`, bleibt auch bei gefalteter Kopfzeile; die Achsbuchstaben stehen
+  dafür fest in Spalte 1). Sind die Details zu, beginnt die Suche bei Faltung 1 (nichts zu
+  falten) — die Kandidatenzahl bleibt wie bisher.
+- **Tests:** `toolOffsetState.test.ts` (Wortlaut je Zustand, Hilfe ≤ 120). Neu
+  `hud-tool.spec`: Chevron und Zeilen; die Zeile je Zustand mit Hilfe und Zähler; HUD aus;
+  Lesefehler 108 und 372 Zeichen — ganz im Viewer und Retry trifft, oder die Details sind
+  gefaltet; Faltungsreihenfolge und das T in der Ecke. **Rot-Proben:** die Zählung ohne die
+  Zeile → rot (die Hinweiskarte erscheint nur bei einer Zahl > 0, die Zeile wird gar nicht
+  gezeichnet); die Werkzeugzeile vor Machine gefaltet → rot (Machine wird nie vor der
+  Werkzeugzeile gefaltet). Die erste Fassung der Faltungsprobe war GRÜN: in 60-px-Schritten
+  falteten mehrere Stufen auf einmal; jetzt 6-px-Schritte von 800 bis 200 px Höhe bei 1280 px
+  Breite. Machine und F / S falten auf derselben Höhe (Machine faltet Breite), daher
+  `machAt >= fsAt`, `detailsAt > machAt`, `fsAt > toolAt`.
+  `toolsetter.viewer.spec` (G49 über die Details und die Zeile, die Zeile bei ausgeblendeter
+  Werkzeug-Ebene), `tool-table-read.spec` (die Details folgen einer geänderten Tabelle und
+  einem Reconnect). `strip-fit.spec` prüft jetzt Speeds wie vorher Tool (gleiche Enden unter
+  dem Maximum, ≥ 24 px Reserve, eine Breite je Sektion in jedem Zustand, 2560 px am Maximum);
+  die Fälle für die Fehlermeldung der Tool-Sektion und das Scrollen ihres Körpers sind mit
+  ihr gegangen (in `hud-tool.spec` neu gefasst). XYA: Speeds nie unter seinem
+  Fünf-Zeilen-Minimum, der Überlauf nur gemessen (siehe 4b).
+- **Andere Spezifikationen:** `tabs.spec` nimmt statt „Tool Table“ das + des Jog-Speeds
+  (wirkt nur auf der Seite). `keyboard-guards.spec`: der Makro-Entwurf hat jetzt zwei Wege
+  hinaus (Cancel, X); der dritte (der Knopf hinter dem Scrim) ist mit der Tool-Sektion weg.
+- **Nach einem Start steht die Warnung:** Die Startzeile der Maschine enthält G49; mit
+  einem Werkzeug in der Spindel steht die Zeile bis zum G43. Das habe ich dem Bediener
+  gesagt.
+
+### 4b · Der erste Browserlauf über S1–S3 (298 von 304) und `f9fcd3f1`
+- **Echter Fehler (S2):** Der Mausfall in `slider-touch.spec` (nativer Sprung zum Zeiger) blieb
+  an `ad4625e3` auf „100“. `MachineSlider` bindet `:value` an sein Modell, und `RateRow` gab ihm
+  den Statuswert. Die Wertanzeige folgt dem Ziehen; dieses Neuzeichnen setzte das Input unter
+  der Maus auf den Statuswert zurück. Jetzt gibt `RateRow` den nativen Wert als Modell zurück
+  (`local ?? modelValue ?? resetValue`). Ob derselbe Fall schon an `1a2a032b` rot war, habe ich
+  nicht getrennt geprüft.
+- **Echter Fehler (S3):** `layout.spec` 6axis-twp hochkant bei 150 %: das DRO lief über
+  („overflow“ statt „fits“). Das T in der Ecke hielt in der letzten Faltung eine Zeile. Jetzt ist
+  das Eck-T die allerletzte Faltung (6, `.hudFoldCorner`); die kleinste Karte ist wieder die von
+  vor S3.
+- **Testfehler:** Die Zählprobe in `hud-tool.spec` las `textContent()` einer fehlenden
+  `.hudNotesSummary` und lief in den Timeout → jetzt `page.evaluate`. Der Reset in
+  `slider-touch.spec` lag bei 1280 px außerhalb des Fensters → in den Blick gescrollt, mit
+  Prüfung „im Fenster“ vor dem Touch. `layout.spec` erwartete hochkant ≥ 6 Sektionen → 5.
+- 14 Jog-Referenzbilder (`visual.spec`) neu erzeugt; von Hand verglichen: nur die
+  Speed-Spalte fehlt.
+- Nachgelaufen: `hud-tool` + `slider-touch` 22 grün, die drei `layout`-Fälle grün, beide
+  Rot-Proben rot. Der ganze Satz läuft im Round-Gate.
+- **Erstes Round-Gate an `c28584d4`: rot nur im Firefox-Kern** (alles andere grün, auch die
+  1401 Chromium-Tests). `firefox-core.json` nannte im Pflichtteil noch die alten Titel von
+  `strip-fit` („Tool 24 px above its minimum“ und den Fall der langen Fehlermeldung), und die
+  sieben Firefox-Jog-Referenzen zeigten noch die Speed-Spalte. `7db3b2d1`: der Titel folgt
+  („Speeds 24 px …“); der Fehlermeldungsfall ist mit der Tool-Sektion gegangen und steht mit
+  Grund in `left_out` (nicht still gestrichen; der Lesefehler zeigt sich jetzt in den
+  HUD-Details, `hud-tool.spec` in Chromium). Die Referenzen neu erzeugt (nur die Speed-Spalte
+  fehlt, von Hand verglichen); der ganze Firefox-Kern 106 grün. Ob der Pflichtteil einen
+  Firefox-Fall für die HUD-Details braucht (Firefox läuft dort ohne WebGL), überlasse ich dir.
+- **Abweichungen vom Plan v5, zusammengefasst:** `windowToggle` statt `hudExpand`; keine Zeile
+  „Z offset“ in den Details; die sechste Faltung (Eck-T); die Werkzeugzeile bei Touch 44 px hoch
+  (der md-Knopf).
+- **XYA:** Speeds nie unter seinem Fünf-Zeilen-Minimum; Überlauf gemessen (Touch Full HD, Gate-Lauf): 0 px — die Leiste passt;
+  Safety 280, Jog 467,5, Setup 369, Speeds 512,5, Spindle 233 px.
+
+### 5 · Plan B v6 (`~/claude-work/runbar/plan-run-playhead-b-v6.md`)
+- **MT727-01:** Die Unterdrückung (Regel 3) gilt auf jedem Weg, solange der Schutz steht oder
+  der alte Hinweis gesperrt ist: Lücke (Gelenke oder Versatz fehlen), Status ohne Bahn,
+  Bahnwechsel im Lauf und die Startkante selbst. Statt `null` wird dort SUPPRESS veröffentlicht.
+  Der alte Hinweis wird **vor** der Bildung von `span` ausgeblendet; fehlend oder 0 entsperrt
+  ihn nicht. Bewegte gültige Gelenke ohne Versatz beenden den Schutz (deine Empfehlung); eine
+  Rückkehr zur Idle-Pose danach verlängert ihn nicht. Die Testfolge Idle 229 → Lücke / ohne
+  Bahn / 0 → erste Bewegung mit 229 → 19 auf der deckungsgleichen Bahn steht im Plan.
+- **MT727-02:** Während des Schutzes veröffentlicht die Anzeige `runStartCum`, den Start
+  dieses Laufs auf der Bahn. Bei `startLine` 0 ist das 0, bei N der `cum` des ersten Punkts
+  von Zeile N. Die Leiste setzt `sPos` dorthin. Ist die Startzeile unbekannt oder hat sie
+  keinen Bahnpunkt, wird der Schutz nicht scharf (A). Ein späteres „off path“ behält den
+  eingefrorenen Stand. Die Abnahme liest Regler und Prozent-/Zeitfeld je Bild mit.
+- **MT727-03:** Der Store legt je übernommenem Status die Übernahmefakten ab:
+  `statusAdoptionOf(st)` mit Verbindung, Sichtbarkeits-Epoche, sichtbar und dem ältesten
+  Empfang. Scharf wird der Schutz nur bei ausdrücklich gesehenem Idle und Kante in derselben
+  Verbindung und derselben Epoche, und nur wenn der Idle-Empfang bei der Übernahme der Kante
+  0 … 1000 ms alt ist (dieselbe globale Uhr). Ein Sammelbild macht das Alter nur länger. Die
+  Tests decken Sammelbild, kurzes Verbergen, altes Bild nach dem Einblenden und fehlenden
+  Empfang ab. Im Offline-Replay sind ergänzte Werte als Annahmen benannt.
+- **MT727-04 → Q728-1:** Regel 2 vergleicht den ganzen veröffentlichten `joint_pos`-Vektor
+  (16 Plätze, freie Plätze 0) mit **einer** Toleranz von 0,01 in der jeweils eigenen Einheit.
+  Dafür braucht es weder Achsbuchstaben noch Gelenkzahl noch Typ; XYYZ mit Bewegung nur an
+  Gelenk 3 beendet den Schutz. Der Preis: Auf einer Zoll-Maschine sind das 0,254 mm, der
+  Schutz endet dort etwas später (längeres Nicht-Behaupten, nie eine Behauptung). Das ist ein
+  **dritter** Weg neben deinen zwei. Die Wahl liegt bei dir.
+- **Regel 7, live geprüft** (`~/claude-work/runbar/rbspike/`, LAN-Sim 07:35, zwei Cycle Starts
+  eines Programms ohne Bewegung): An **beiden** Kanten trug schon das erste laufende
+  Statusbild (interp 4) den **neuen** Lauf-Datensatz (`run_id` 9 → 10, dann 10 → 11,
+  `state` `sent`, `start_line` 0). Das Idle-Bild direkt davor, schon in `task_mode` AUTO, trug
+  den alten. Der zweite Start war dieselbe Datei ab Zeile 0; nur die `run_id` unterscheidet
+  die Läufe, und das tut sie. Das folgt auch aus dem Gateway: `_begin_run_basis` läuft vor dem
+  AUTO-Schreiben (gateway.py:6478), und jedes Statusbild trägt den Datensatz, der bei seinem
+  Bau gilt.
+
+### Fragen
+- Q728-1: Regel 2 nach (a) ganzer Vektor mit einer Toleranz, (b) `joint_linear` und
+  Gelenkzahl in `viewer_init` oder (c) Schutz nur bei nachgewiesener Achse = Gelenk?
+  Meine Empfehlung: (a).
+- Q728-2: Plan B v6 so bauen?
+- Q728-3: S1–S3 so tragfähig? Dann Merge nach dem Fingertest des Bedieners (Kandidat auf
+  `harden/speeds-c`, Merge-Gate, Advisor).
