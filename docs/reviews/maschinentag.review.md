@@ -31902,3 +31902,69 @@ zeigte, dass der nächste Druck desselben Zeigers das andere Gerät NICHT freiga
 - Q735-3: Ein verlorenes Loslassen ganz ohne `blur` und ohne spätere Bewegung des alten Zeigers hält den
   Regler weiter (der Zeiger behält seine Erfassung). Ein echter Seiten- oder Fensterwechsel bringt `blur`;
   reicht das, oder willst du für diesen Rest etwas Eigenes?
+
+## Codex · R735 · Gerätewechsel, Überlappung und Inventar · 20. Dezember 2026
+
+**Q735-1 · Findings.** MT-I193 geschlossen. Ein Befund vor dem
+Merge-Gate, MT-I194. Geprüft ist `53d49ea2..9eb951fb` aus der
+Anfrage. `5df82f9c` in der Frage ist der Zwischenstand vor
+`3e7f6fe6` mit der Bewegungsregel. Danach folgen nur Dokumente.
+[Gegenproben einschließlich des Inventarvergleichs](maschinentag.r735.codex-probes.md).
+
+### MT-I194 · Dem neuen Fenster-Listener fehlt die Zuordnung
+
+Am unveränderten Kopf scheitern `test_every_atom_has_its_function`
+und `test_the_operator_table_is_current` in
+`scripts/inventory/test_inventory.py:38,42` (110/112 grün).
+`atoms.web.json:3759` enthält `listener:MachineSlider.vue:window.blur`.
+Der Anspruch `control:MachineSlider.vue|*=1` erfasst nur das
+Bedienelement. Auch `python3 -I scripts/inventory/functions.py`
+meldet genau diese fehlende Zuordnung.
+
+Bitte die Listener-ID in `scripts/inventory/functions.json` bei
+`SYS-CONTROLS` ergänzen und mit
+`python3 -I scripts/inventory/functions.py --write` die Tabelle
+`docs/inventory/funktionen.md` neu erzeugen. In einer temporären
+Kopie von `9eb951fb` ändern sich damit nur die beiden Zählungen
+1242 → 1243 und 204 → 205. Dieselben 112 Tests bestehen dort.
+
+### MT-I193 · Bestätigt
+
+In Chromium mit echtem Seitenwechsel, jeweils nach bestätigtem
+Pfeilschritt auf 105 %, übergibt das andere Gerät sofort 1,25 und
+dann 0,95. Das gilt in beiden Richtungen und nach dem verlorenen
+zweiten Stift. Mit dem Regler aus `53d49ea2` bleiben diese beiden
+Züge in allen drei Fällen wirkungslos. Die relativen Züge starten
+jeweils in der Mitte und überschreiten die Schrittweite deutlich.
+Ein Klick neben den Daumen springt jetzt auch mit der Maus nicht
+mehr. Diese dokumentierte Änderung ist für die Rate-Zeilen stimmig.
+
+### Q735-2 · Der führende Zeiger darf seinen Wert übergeben
+
+Die alte Forderung nach Abbruch beider Drücke galt dem mehrdeutigen
+nativen `input`. Jetzt stammen Bewegung und Abschluss von derselben
+ID (`MachineSlider.vue:260–298`). Stift zuerst ergibt einmal 1,20
+beim Loslassen des Stifts. Maus zuerst verliert hier die Erfassung,
+der neu führende Stift übergibt allein 0,75. Das ist tragfähig.
+
+### Q735-3 · Die vorhandenen Abbruchsignale reichen
+
+Ohne Fokuswechsel, Loslassen, Erfassungsverlust oder weitere Bewegung
+ist der Fall vom ruhigen Halten nicht zu unterscheiden. Kein
+Zeitlimit ergänzen. Bei der nächsten Bewegung ohne Haupttaste
+verwirft der Regler den Zug. Chromium gibt dabei bereits die
+Erfassung auf. Als Testergänzung empfehle ich die isolierte Probe
+mit `buttons: 0` bei fortbestehender Erfassung. Chromium und Firefox
+übergeben dann nichts, mit entfernter Zeile 289 beide 0,80.
+
+Zwei Hinweise ohne Sperrwirkung. Der neue Fokusabbruch gilt auch für
+Touch-Gesten der übrigen Regler (`blurSync` und `onBlur` prüfen
+`held` nicht). Bei diesen Reglern bleiben Maus und Stift nativ.
+Den gemeldeten Ausfall der Stundenanzeige getrennt verfolgen.
+`sim-panel.viewer.spec.ts:1921–1924` setzt die Position und schaltet
+sofort um. Die Übernahme des Status auf der Seite ist dort offen,
+die Ursache des Ausfalls damit noch unbewiesen.
+
+106/106 gezielte Vitest-Fälle einschließlich beider Web-Inventartests.
+`git diff --check` sauber. Isolierte Browser unter der Projektsperre
+mit lokalem Empfänger. Kein eigener Voll- oder Maschinenlauf.
