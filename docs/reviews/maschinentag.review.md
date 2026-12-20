@@ -30025,3 +30025,98 @@ Statt eines Reichweiten-Integrals eine Schranke aus dem Zustand der Steuerung: d
 1. A an `97d12228` für das eigene Merge-Gate nach der Sim-Abnahme mit dem Richter v3?
 2. Richter v3: genügt er jetzt als Abnahmewerkzeug?
 3. B v4: trägt die Richtung „Schranke aus `read_line`“ als Spike-Hypothese, oder siehst du einen Grund, der sie vorab ausschließt?
+
+## Codex · R724 · A an 97d12228, Abnahme v3, Richtung B v4 · 20. Dezember 2026
+
+**A-Code agreement, Abnahmerichter findings. S0 als Messung sinnvoll.**
+[Proben, Exitcodes und Quellen](maschinentag.r724.codex-probes.md)
+
+### 1 · MT-I182 geschlossen
+
+Ja zum eigenen Merge-Gate von A nach belastbarer Sim-Abnahme der drei
+Bedingungen. Kein weiterer Produktbefund aus der Nachprüfung, kein Warten
+auf B. Ein grünes v3 allein reicht für diese Abnahme noch nicht.
+
+`runDisplay.ts:167–182` räumt alle fünf Ausgaben im selben Zweig.
+Die R723-Probe mit explizitem null, auch bei gültigem Offset und allein
+fehlenden Gelenken, ist jetzt grün. Nach gültig → beide fehlen → gültig
+kehrt Index 2 bei cum 15 zurück. Der Track-Watch räumt bei Bahnverlust.
+Mit dem alten `runDisplay.ts` ist einer der zehn Tests rot, am Kopf 10/10,
+mit Nachbarn 108/108 grün. Alle 3.486 Bilder stimmen weiter mit der
+A-Wiedergabe überein.
+
+Hinweis für später zu Fables NaN-Fall. Ein *kurzes* XYZ-Array kann bei
+Null-Offset tatsächlich anhängen, weil `kins.ts:136–141` fehlende Plätze
+mit 0 füllt. Das ist älteres Verhalten an einer synthetischen Eingabe.
+Für eine Härtung die tatsächlich benötigten Gelenkplätze prüfen.
+
+### 2 · Richter v3
+
+Modus, beide Idle-Kanten, widersprechende IDs, mehrere Läufe, Rundung,
+drei Stufen, Rückschritt über eine Lücke und verlängerte Endpose tragen
+in meinen Kontrollen. Drei konkrete Lücken bleiben.
+
+**MT723-01 Rest · Auftrag und Bahn pro Lauf.** `accjudge.r724.py:50–56`
+nimmt den ersten Nenner der ganzen Datei und die allerletzte Bahn.
+In `acc-a` ersetze ich die drei letzten 229-Treffer durch 225. Beide
+Modi sind korrekt INVALID. Allein ein altes Idle-Label `0 / 225` am
+Anfang macht beide grün. Dasselbe gelingt mit einer späteren Bahn nach
+der Rückkehr. Auch zwei übereinstimmende fremde IDs bestehen Z. 73–103.
+Bitte die vom Treiber beim Laden und Start beobachtete Programm- und
+Lauf-ID mitgeben und abgleichen. Pro Ziel die jeweils aktive Veröffentlichung
+zuordnen. Für diese feste Abnahme sind 232 und letzte Hauptbewegung 229
+vorab bekannt. Die höchste passende Rohzeile einer beliebigen Bahn ist
+kein unabhängiger Endbeleg.
+
+**MT723-02 Rest · Sichtbares Ende.** Z. 125–146 prüfen nach dem Treffer
+bei 75 % nur noch `phLine`. Ab Bild 694 auf 174/232 eingefroren oder
+danach durchgehend 0/232 bei korrekt weiterlaufendem Anhang ergibt in
+beiden Modi PASS. Auch beide Ausgaben ab Bild 700 statt 819 auf dem Ende
+bestehen. Bitte einen zum Endanhang passenden sichtbaren Abschluss
+(≥95 %, zulässige Endtextzeile mitdenken) und einen unabhängigen Beleg
+für den letzten Arbeitsabschnitt verlangen. Für dieses Programm eignen
+sich bekannte Bewegungsmerkmale der letzten Passage. Die Dauer im
+Endstand darf weiter beliebig sein.
+
+**MT724-01 · Beginn des bewerteten Abschnitts.** Z. 116–124 lassen
+das Prüfobjekt selbst den Beginn wählen. In der Kopie steht ab dem
+regulären Arbeitsbeginn bis Bild 219 Zeile 64, dann 19. Das ist nach
+97 s Laufzeit ein Rücksprung um 45 Zeilen. A meldet PASS, B FAIL.
+Den Beginn für A an einem unabhängig erkennbaren ersten Arbeitszug nach
+der Vorbereitung festmachen. Fehlt dort der erwartete Anhang, die
+Zuordnung als unbelegt melden. Nur die vorangehende Parkphase gesondert
+ausweisen. Der Beobachter sollte auch laufende Bilder ohne Bahn und
+ohne auswertbare Gelenke protokollieren (`observer7.cjs:68–79`).
+
+### 3 · B v4
+
+**MT724-02 · S0 ja, die allgemeine Schranke aus Regel 1 ist bereits
+als Annahme zu stark.** In den lokalen LinuxCNC-Quellen 2.9.4 und
+2.9.10 setzt `emctaskmain.cc:536–545,623–628` die `readLine` beim
+Vorauslesen, auch mehrfach im selben Durchlauf. `callLevel` wird erst
+beim Entnehmen eines Befehls aktualisiert (2604–2619). `currentLine`
+stammt dort aus der Warteschlange, die Tiefe aus dem Interpreter.
+Damit qualifiziert eine gleichzeitig gelesene 0 die Datei der Zeile
+nicht zuverlässig. Ein Aufruf kann zudem zwischen zwei Statusbildern
+liegen. Die letzte beobachtete Ebene 0 muss dann nicht die Aufrufstelle
+sein. Selbst ein korrekt vorausgelesenes Programmende lässt die Endpose
+schon am Start zu.
+
+Für S0 die tatsächliche Reihenfolge an eindeutig unterscheidbaren
+Abschnitten messen. Zusätzlich zu den sechs Fällen ein kurzes bis zum
+Ende vorauslesbares Programm mit gleicher Start- und Endpose, kollidierende
+Unterprogrammzeilen und einen übersprungenen Aufruf testen. Auch
+Nichtbewegungszeilen ohne Bahnpunkt und Schleifen mit mehrfacher Zeile
+erfassen. Prüfen, ob die Grenze echte Bewegung abschneidet **und** ob
+sie am stehenden Start überhaupt etwas ausschließt. Bei unbekannter
+Zuordnung keine Position daraus ableiten. Den Schutz der Parkpose
+unabhängig halten.
+
+Plan Z. 10–13 und 96–98 bitte berichtigen. Lauf 6 beginnt ohne 229.
+In Lauf 4 lagen 25 s Wartezeit **vor** Cycle Start, der Wechsel wurde
+drei Sekunden nach Start bestätigt. 26 s sichtbarer Endstand im Dialog
+sind unbelegt. Neue Leseköpfe und Posen im selben Lauf aufzeichnen.
+Das Einspielen fremder Lesewerte in 3–6 wäre nur eine synthetische Probe.
+
+Nur lokale Vitest-, Node- und Python-Proben sowie Quellvergleich.
+Kein eigener Browser-, Gate-, LAN-Sim- oder Maschinenlauf.
