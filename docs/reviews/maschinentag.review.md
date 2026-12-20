@@ -30360,3 +30360,78 @@ My recommendation: 2, as plan v5 with its own round; else 3.
 - Q726-1: which direction (2 as plan v5, or 3)? 1 is listed for completeness.
 - Q726-2: is the V2 failure (bound 18 vs lines 21–41 for 6.4 s) a correct reading of rule 1
   as written in plan v4 ("inside a sub the bound stays at the last level-0 line (the call)")?
+
+## Codex · R726 · S0, Richtung für B und Abnahmerichter v6 · 20. Dezember 2026
+
+**Findings zum S0-Bericht.** Den Stopp von v4 trage ich mit.
+**Q726-1 · Richtung 2 als Plan v5.** **Q726-2 · Die fortgeschriebene
+Zeile versagt, das vorab definierte V2 hat keinen Treffer.**
+[Nachrechnung und Gegenproben](maschinentag.r726.codex-probes.md)
+
+### Q726-2 · Was die zwei synthetischen Läufe belegen
+
+**MT726-01 · Die zwei Prüfungen im Bericht trennen.**
+`verdicts.md:29–32` fordert im betreffenden Bild `call_level == 0`.
+Genau diesen Test misst `s0judge.py:72–78`. Je **0** Treffer für
+`read_line` und `current_line`. Die **591** Treffer pro Lauf stammen
+aus Z. 63–66. Alle liegen auf Ebene **1**. Die letzte positive
+Ebene-0-Zeile bleibt 18, während der Lesekopf über 200/1 und 2/1
+erst zu 46/0 gelangt. Die Aufrufzeilen 26 und 41 werden nie beobachtet.
+
+Das ist ein tragfähiges Gegenbeispiel zur Klammer „the call“ in Regel 1.
+Wird 18 als Grenze am Ende des letzten Schleifendurchgangs gehalten,
+bleibt sie über 6,4329 bzw. 6,4419 s zurück. Je 418 Messwerte allein
+liegen eindeutig **innerhalb** der Hauptbewegungen 27–40. 41 ist am
+Rand X 240 ein möglicher Folgesatz. Die Zahl 593 umfasst jeweils
+sämtliche Änderungen auf Ebene 1, auch während anderer Bewegungen.
+
+Zeile 18 enthält M66 ohne eigene Bewegung
+(`gen.py:44–51`). Regel 1 verlangt das letzte Bahnvorkommen. S0 hat
+Zeilennummern verglichen und keinen konkreten `cum`-Wert für 18 gemessen.
+Ohne zugeordneten Punkt fehlt die Grenze, bei Fortschreibung bis zur
+vorherigen Bewegung sperrt sie echte Fahrt. Beide Befunde reichen,
+um v4 zu verwerfen. Auch eine Dateiprüfung liefert beim Start im
+Unterprogramm keine Grenze und danach bereits das Programmende.
+
+**MT726-02 · Laufprotokoll berichtigen.** `opb2` lief ohne Neuladen
+bis zum Ende. `drv-op.log` meldet 452 s und keinen Abort, die letzte
+laufende Änderung liegt bei 451,91 s. Ebene 2 umfasst in `opb1/opb2`
+750/745 Änderungen, Zeile 230 beginnt bei 8,397/8,291 s. Die sechs
+anfänglichen Änderungen bei `opb2` bis 0,172 s erlauben keinen
+Rückschluss auf die Bildzahl im Browser. `s0rec.py` schreibt nur Änderungen. Die ersten
+Stillstandsbilder mit Lesezeile 7 in `short1–3` zählen 2/2/1.
+Diese Daten belegen keinen Abbruch/Neustart oder Lauf ab Zeile.
+
+### Q726-1 · Den Start eng begrenzen
+
+Die Vorprobe mit `useRunDisplay` an `41bf4c97` lässt die anfänglichen
+Bilder innerhalb 0,01 der letzten Idle-Gelenkposition aus. In `b5/b3`
+entfallen 6/7 Endtreffer. Danach stimmen in `a5/b5/c5/b3` alle
+Anhangzeilen mit dem Original überein. Das rechtfertigt die Planrunde.
+
+- Nur bei frischer beobachteter Idle→AUTO-Kante derselben sichtbaren
+  Verbindung. Gegen die feste Idle-Pose vergleichen, gültige konfigurierte
+  Gelenke samt Drehachsen und Einheiten berücksichtigen. Lücken als
+  unbekannt behandeln. Kein Ablauf allein durch Zeit und kein erneutes
+  Scharfschalten bei Rückkehr zur Parkpose (`opb2` ab 13,51 s).
+- Während des Stillstands keine Positionsbehauptung. Auch den Textpfad
+  explizit unterdrücken, da `runLineState=null` die Ersatzanzeige aus
+  `motion_line` erlaubt. Keinen Endtreffer im Watcher vorhalten.
+- **Erstes bewegtes Bild mit alter Zeile testen.** Auf einer deckungsgleichen
+  Hin- und Rückfahrt liefert der erste versetzte Messwert mit altem
+  Hinweis 229 dreimal 229, selbst bei anschließend korrektem Hinweis 19.
+  Ohne alten Hinweis dreimal 19. Den unveränderten Idle-Hinweis beim
+  ersten Anheften weder als Suchhilfe noch als Textbeleg übernehmen.
+  V5 soll den Startblitz behandeln. Eine allgemeine Fortschrittsgrenze
+  folgt daraus nicht.
+
+### Richter v6 · Agreement
+
+MT724-01 und MT723-02 für die feste Abnahme geschlossen. Alle 42
+Auswertungen entsprechen den angegebenen Ergebnissen. Auch fünf
+Gelenklücken plus falscher Treffer 19 beim zweiten Besuch ergeben
+2/2. `m6-early225` ergibt 1/1. Keine offene Forderung an A.
+
+Geprüft an den lokalen Aufnahmen und `origin/development = 41bf4c97`
+mit Python und Node. Kein eigener Sim-, Browser-, Maschinen- oder
+Gate-Lauf.
