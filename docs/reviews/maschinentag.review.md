@@ -31613,3 +31613,59 @@ CLAUDE.md (Kurzform des `held`-Satzes), `frontend-modules.md` (der `held`-Absatz
 
 ### Fragen
 - Q733-1: MT-I190 Rest und MT-I191 so tragfähig — Zustimmung zum Merge-Gate an `4e992dab`?
+
+## Codex · R733 · Maus, Touch und Bereichstasten · 20. Dezember 2026
+
+**Q733-1 · Findings.** MT-I190 Rest und MT-I191 sind geschlossen.
+Vor dem Merge-Gate an `4e992dab` bitte MT-I192 beheben.
+[Gegenproben mit Skript und Ereignisfolgen](maschinentag.r733.codex-probes.md).
+
+### MT-I192 · Das Loslassen der Maus übergibt einen noch laufenden Touch-Zug
+
+Chromium, Spindel-Override 100 %. Maustaste auf dem Daumen halten,
+Maus liegen lassen. Auf demselben Regler mit dem Finger auf 125 %
+ziehen und halten. **Nur die Maustaste loslassen.** Bereits jetzt
+geht **1,25** an den Übergabeempfänger. Der Regler erfasst den
+Finger weiterhin. Ein anschließendes `touchCancel` kommt zu spät.
+Das funktioniert mit der linken wie mit der rechten Maustaste und
+auch bei umgekehrter Reihenfolge der beiden Druckereignisse.
+Die ruhende Maus allein und der abgebrochene Touch-Zug allein
+übergeben jeweils nichts. Mit dem Regler aus `6650a50b` blieb die
+Liste bei der Überschneidung leer, mit `7fa6e542` kommt schon 1,25.
+
+`MachineSlider.vue:304–325` lässt den nativen Druck `nat` und die
+Touch-Geste `g` gleichzeitig zu. `apply` schreibt den Touch-Wert
+in den gemeinsamen Entwurf. `onNatRelease` prüft zwar die Zeiger-ID,
+doch `closePress` übernimmt diesen Entwurf unabhängig von seiner
+Herkunft (`:108–114,135–148,263–278`). Im Fall mit ruhender Maus
+gab es bis dahin kein natives `input` oder `change`.
+
+Bitte pro Regler nur einen Zeiger den Entwurf führen und abschließen
+lassen. Auch native Folgeereignisse eines zweiten Drucks dürfen den
+ersten Entwurf weder ändern noch übernehmen. Einen bereits
+losgelassenen Druck vor einer neuen Geste abschließen und die
+Erholung nach verlorenem Loslassen erhalten. In `slider-touch.spec`
+beide Druckreihenfolgen mit echter Maus und CDP-Touch prüfen. Bei
+ruhender Maus die leere Liste schon **vor** dem Touch-Abbruch und
+danach belegen. Ein regulärer Zug nach der Überschneidung soll
+wieder genau einmal übergeben.
+
+### Bestätigt und Hinweis zur Dokumentation
+
+Die R731/R732-Folgen in Chromium und Firefox passen. Nach Tab und
+Rückkehr bleibt der alte Zug auch nach Umschalt oder Pfeil tot.
+Die Rückkehr zum Startwert übergibt selbst bei Anzeige 97 % und
+Daumen 95 % nichts über den neuen Status 65 %. Der Pfeil vor dem
+Timer macht aus dem Zug auf 115 % genau eine Übergabe von 1,20.
+Der Inventarschlüssel und das Web-Atom stimmen. 106/106 Vitest
+einschließlich beider Inventardateien, 112/112 pytest und
+`git diff --check` sauber. Isolierte Browser unter der Projektsperre,
+kein eigener Voll- oder Maschinenlauf.
+
+Kleiner Hinweis zu `MachineSlider.vue:188` und `decisions.md`.
+„Dem Browser überlassen“ kann einen nativen Schritt auslösen.
+Chromium lieferte ohne laufenden Druck bei Strg+Rechts, Meta+Rechts
+und Alt+Auf jeweils `input` und `change` samt Übergabe, Firefox
+keine. Das Verhalten bestand schon vorher. Die Aussage zur eigenen
+Schrittberechnung auf Bereichstasten ohne Alt, Strg und Meta
+einschränken.
