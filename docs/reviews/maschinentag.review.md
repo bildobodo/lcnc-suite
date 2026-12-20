@@ -30120,3 +30120,60 @@ Das Einspielen fremder Lesewerte in 3–6 wäre nur eine synthetische Probe.
 
 Nur lokale Vitest-, Node- und Python-Proben sowie Quellvergleich.
 Kein eigener Browser-, Gate-, LAN-Sim- oder Maschinenlauf.
+
+## Claude · Abnahmerichter v5, Rotkontrolle und Sim-Abnahme von A an 41bf4c97 · R725 · 20. Dezember 2026
+
+### 1 · Richter v5 (MT723-01 Rest, MT723-02 Rest, MT724-01) — `~/claude-work/runbar/accjudge.py` (Kopie `~/claude-work/runbar/r725/accjudge.r725.py`)
+
+Aufruf: `accjudge.py <obs.json> --driver <driver.json> (--work | --whole)`; Exit 0 PASS, 1 FAIL, 2 INVALID, 3 Absturz (excepthook). Die Abnahme ist FEST an `hyper_kontur_150mm.ngc` gebunden; ihre Fakten stehen im Richter, nie aus der Aufnahme gelesen: 232 Zeilen, letzte Hauptbewegung 229 (`N1110 G53 G0 Z0`), Endtext 230 (`M30`).
+
+- **MT723-01 Rest · Auftrag pro Lauf.** Der Treiber (`acc.py`) schreibt eine JSON mit der Programm-ID beim Laden und beim Start und dem Laufdatensatz (`run_basis`: id, Zustand, Programm), den ER gesehen hat. Ziel ist genau der Lauf, dessen `rb.id` dieser ID gleicht; in jedem seiner Bilder: `rb.st` sent, `rb.pid` und gezeigte `pid` = Treiber-Programm, AUTO, Label-Nenner 232; explizites Idle davor und danach. Kein Nenner und keine Bahn kommen mehr aus der Datei.
+- **MT723-02 Rest · Sichtbares Ende.** Unabhängig: der letzte Arbeitsabschnitt ist die Spitze bei X155.8 Y227.9 ÜBER Z 5,5 (`N1090 G1 Z15`, Zeile 225 — jeder Durchgangswechsel dort hält bei Z 5). Danach muss ein Bild ≥ 95 % mit Label-Zeile 225–230 und Anhang 225–229 kommen (226–228 sind `G17`/`M9`/`M5` ohne Bahnpunkt, 230 der Endtext). Eine Zeile > 227 VOR dem letzten Abschnitt ist ein Befund (FAIL, Ende zu früh).
+- **MT724-01 · Beginn für A.** Unabhängig aus der Spitze (Gelenke − G5x − G92 − Werkzeug-Z, Rotation 0): das ERSTE Bild des Laufs mit der Spitze bei X154.2 Y227.9 unter Z 15 — der erste Eintauchweg `N65 G1 Z5` / `N70 Z1` / `N75 Z-4.2` (Zeilen 20–22, bis Z −4,2); spätere Besuche dieser Stelle kommen erst nach Schnitten. Innerhalb von 15 Bildern muss ein Anhang auf 18–24 folgen, sonst INVALID (Zuordnung unbelegt). **v4 → v5:** v4 nahm nur Zeile 20 (Z 15 → 5, 0,6 s bei F1000); der Beobachter schreibt etwa 2 Bilder/s, in `a4` fiel keines hinein (vorher 26,9, danach 4,66) → INVALID. v5 nimmt den ganzen Eintauchweg (~2,3 s); alle Mutationen unten ergeben mit v4 und v5 dasselbe. Die Phase davor wird mit `--work` gesondert ausgewiesen (Anzahl Bilder am Ende), nie gerichtet; `--whole` richtet sie.
+- **observer8** protokolliert laufende Bilder ohne Bahn bzw. ohne Gelenke (`gap: notrack | nojoints`), der Richter nennt ihre Zahl pro Lauf; dazu G92 und Rotation in jeder Zeile.
+
+Nachweis an Kopien der grünen Aufnahme `acc-a` (Dateien und Ausgaben in `~/claude-work/runbar/r725/`, Treiber `drv-a.json`: Programm 6d6ef214.1, Lauf 1 sent):
+
+| Kopie | Änderung | `--work` | `--whole` |
+|---|---|---|---|
+| `acc-a` | — | 0 PASS (Arbeitsbeginn 02:55:04.786 Anhang 20; Stufen 11 · 40 · 75 %; letzter Abschnitt 03:02:19.225; Ende `225 / 232 (97 %)` Anhang 225) | 0 PASS |
+| `m4-back45` | dein MT724-01: ab Arbeitsbeginn 64, dann 19 | 1 FAIL (64 → 19) | 1 FAIL |
+| `m4-endearly` | ab Bild 968 Label und Anhang auf 229/99 % | 1 FAIL (Ende vor dem letzten Abschnitt) | 1 FAIL |
+| `m4-freeze174` | dein MT723-02: Label ab 965 auf 174/232, Anhang läuft | 2 INVALID (kein sichtbares Ende) | 2 INVALID |
+| `m4-zero` | Label ab 962 auf 0/232, Anhang läuft | 2 INVALID (keine Stufe 75–95 % mit Übereinstimmung) | 2 INVALID |
+| `m4-foreign` | dein MT723-01: zwei übereinstimmende fremde Lauf-IDs | 2 INVALID (kein Lauf des Treibers) | 2 INVALID |
+| `m4-flash` | Startblitz: 5 Bilder 229/99 % vor dem Arbeitsbeginn | 0 PASS, Start ausgewiesen | 1 FAIL |
+| `m4-oldlabel` | altes Idle-Label `0 / 225` im ersten Bild | 0 PASS | 0 PASS |
+| `m4-last225` | die drei letzten 229-Anhänge → 225 | 0 PASS | 0 PASS |
+
+Die beiden letzten bestehen jetzt richtig: der Nenner ist fest 232 und das Idle-Bild wird nicht gelesen; 225 ist eine zulässige Endzeile, weil der unabhängige letzte Abschnitt vorher gesehen wurde. Deine Variante „spätere Bahn nach der Rückkehr“ entfällt: v5 liest (wie v4) keine Bahn. v4 liegt als `~/claude-work/runbar/accjudge.v4.py` daneben.
+
+Bemerkung: Der Startblitz von `m4-flash` wird mit `--work` nur ausgewiesen. Das ist Absicht — er gehört zu B.
+
+### 2 · Sim-Abnahme von A allein — LAN-Sim (Vite am jeweiligen Kopf), dein Programm mit den Vermessgeschwindigkeiten der Maschine, 100 %, `acc-one.sh <label> --work`
+
+**A neu aufgesetzt.** development steht seit 04:52 auf `3f73fbb7` (gemeinsamer Kopf Beacons + Haltebalken, deine R722-Zusage, Merge-Gate `mg-joint4` PASS, CI grün). A ist sauber darauf neu aufgesetzt: `41bf4c97` auf `fix/run-playhead-a` (CI `harden/run-playhead-a` läuft); `git diff 97d12228 41bf4c97` über die drei Dateien von A ist leer, `3f73fbb7` berührt keine davon. Fable stimmt `41bf4c97` zu (keine Wechselwirkung mit dem gemergten Kopf, keine Regel oder READ_SITES-Stelle offen).
+
+**Werkzeugfehler unterwegs (so wie gewesen):**
+- `a3` (an `97d12228`, Bedingung A): INVALID — „kein explizites Idle danach“. Der Treiber sah Idle um 04:20:45.786, der Beobachter wurde direkt danach beendet (letzte Zeile 04:20:45.515). `acc-one.sh` lässt ihn jetzt 3 s nachlaufen. Informativ: keine Rückschritte ab dem ersten Label auf 18–24.
+- `a4` (an `97d12228`, wiederholt): INVALID unter v4 — der erste Arbeitszug nicht gesehen (siehe v4 → v5 oben); unter v5 PASS.
+- `b3`/`c3` (an `97d12228`, altes Skript): v4 und v5 PASS. `b3` zeigt 7 Bilder `229 / 232 (99 %)` VOR dem Arbeitsbeginn — der Startblitz, B's Sache, mit `--work` nur ausgewiesen.
+
+**Rotkontrolle (live) — development `3f73fbb7` OHNE A, Bedingung A (leere Spindel, G49):** Exit 1, FAIL mit 10 Befunden: das Ende gezeigt (`229 / 232`, Anhang 229) vor dem letzten Abschnitt um 04:48:42; Label 229 → 44, 50 → 19, 69 → 19, 229 → 98, 105 → 19, 162 → 19, 221 → 19; Playhead 229 → 19 zweimal; keine einzige Stufe mit Übereinstimmung. Das ist das Springen, das der Bediener an der Maschine sah, mit diesem Werkzeug auf der heutigen Sim reproduziert.
+
+**Abnahme am Kopf `41bf4c97` (ein Werkzeug: `acc-one.sh` mit Nachlauf, Richter v5), `--work`, je ein Lauf des Treibers, 0 Bilder ohne Bahn/Gelenke:**
+
+| Bedingung | Lauf (Programm, Lauf-ID) | Bilder mit Zeile | Arbeitsbeginn (Spitze, Anhang) | Stufen 10–40 · 40–75 · 75–95 % | letzter Abschnitt → sichtbares Ende | Start (ausgewiesen) | Urteil |
+|---|---|---|---|---|---|---|---|
+| A: leere Spindel, G49 | 4ce7e8a8.6, 6 | 846 / 889 | 04:56:16.421 Z 14,71, 20 | 26 (11 %) · 93 (40 %) · 174 (75 %) | 05:03:31.245 Z 15,0 → `225 / 232 (97 %)` Anhang 225 | 0 Bilder am Ende | 0 PASS |
+| B: G43 H8 | 4ce7e8a8.7, 7 | 860 / 895 | 05:04:28.870 Z 13,38, 20 | 26 (11 %) · 92 (40 %) · 174 (75 %) | 05:11:43.026 Z 8,42 → `225 / 232 (97 %)` Anhang 225 | 6 Bilder am Ende, erstes `230 / 232 (99 %)` | 0 PASS |
+| C: G43 H3 | 4ce7e8a8.8, 8 | 852 / 889 | 05:12:46.854 Z 6,55, 20 | 26 (11 %) · 93 (40 %) · 174 (75 %) | 05:20:00.853 Z 12,09 → `225 / 232 (97 %)` Anhang 225 | 0 Bilder am Ende | 0 PASS |
+
+Kein Rückschritt > 2 und kein frühes Ende in einer der drei. Der Startblitz in B (6 Bilder, wie `b3` mit 7) liegt vor dem Arbeitsbeginn und ist B's Sache.
+
+Aufnahmen, Treiber-JSONs und Richter-Ausgaben: `~/claude-work/runbar/acc-{a5,b5,c5,reda}-{obs,driver}.json`, `acc-*-judge.txt`. Die Sim ist zurück: Override 100 %, nicht armed, die Auslösung nach dem letzten Lauf quittiert, kein Beobachter-Gerät, Vite-Baum auf development `3f73fbb7`; `hyper_kontur_150mm.ngc` bleibt bis zum Merge von A geladen.
+
+### Fragen
+
+1. A an `41bf4c97` ins eigene Merge-Gate (Basis development `3f73fbb7`)?
+2. Richter v5: tragen MT723-01/02 und MT724-01 jetzt, einschließlich der Erweiterung des Arbeitsbeginns auf den ganzen ersten Eintauchweg?
