@@ -25,6 +25,12 @@ const feedRowText = (page: Page) => speeds(page).locator(".rateRow")
 const raiseFeed = (page: Page) => speeds(page).getByRole("button", { name: "Raise feed override", exact: true });
 const resetFeed = (page: Page) => speeds(page).getByRole("button", { name: "Reset feed override to 100 %", exact: true });
 
+const OFF = "Feed override off (M49/M50 P0) — M48 or M50 turns it on";
+const UNREAD = "Feed override not read yet — wait for the status";
+/** The explainers of the feed row's locked −, + and reset with that reason. */
+const feedWhy = (page: Page, reason: string) => speeds(page).getByRole("button",
+  { name: `Why is this unavailable? ${reason}`, exact: true });
+
 async function open(page: Page) {
   await openLayout(page, XYZ, DESKTOP);
   await ctl({ op: "status_delta", data: { feed_override: 1, feed_override_enabled: true, spindle_override: 1,
@@ -162,14 +168,64 @@ test("a locked override row's 100 % is dimmed with the row's reason and sends no
   await ctl({ op: "status_delta", data: { feed_override_enabled: false } });
   await expect(feed(page)).toBeDisabled();
   await expect(resetFeed(page)).toBeDisabled();
-  const why = speeds(page).getByRole("button",
-    { name: "Why is this unavailable? Feed override off (M49/M50 P0) — M48 or M50 turns it on", exact: true });
+  const why = feedWhy(page, OFF);
   await expect(why).toHaveCount(3);   // −, + and the reset
   await why.last().click();
-  await expect(page.locator(".btnHint")).toHaveText("Feed override off (M49/M50 P0) — M48 or M50 turns it on");
+  await expect(page.locator(".btnHint")).toHaveText(OFF);
   await ctl({ op: "status_delta", data: { feed_override_enabled: true } });
   await expect(resetFeed(page)).toBeEnabled();
   expect(await sent(), "the locked reset sent nothing").toEqual([]);
   await resetFeed(page).click();
   await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1 })]);
+});
+
+// Codex R730 MT-I189: the lock's reason comes from the RAW status value and
+// its flag — never the shown (pending) value. "Off" with its way back only
+// for a reported value whose flag reads false; a missing value or an unread
+// flag says "not read yet" (a pending 100 % used to make a dropped factor
+// read "off").
+test("a locked feed row says off only for a reported value with its flag false; a missing flag or value says not read yet, also over a pending reset", async ({ page }) => {
+  await open(page);
+  await ctl({ op: "status_delta", data: { feed_override: 0.65, feed_override_enabled: null } });
+  await expect(feedRowText(page)).toHaveText("65 %");
+  await expect(feedWhy(page, UNREAD), "0.65 / no flag").toHaveCount(3);
+  await expect(feedWhy(page, OFF)).toHaveCount(0);
+  await ctl({ op: "status_delta", data: { feed_override_enabled: false } });
+  await expect(feedWhy(page, OFF), "0.65 / false").toHaveCount(3);
+  await ctl({ op: "status_delta", data: { feed_override_enabled: true } });
+  await expect(resetFeed(page)).toBeEnabled();
+  await ctl({ op: "clearCmds" });
+  await resetFeed(page).click();
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: 1 })]);
+  await expect(feedRowText(page), "the reset pending").toHaveText("100 %");
+  // the factor drops before the echo: locked, and not read — never "off"
+  await ctl({ op: "status_delta", data: { feed_override: null } });
+  await expect(feedWhy(page, UNREAD), "the factor gone over a pending reset").toHaveCount(3);
+  await expect(feedWhy(page, OFF)).toHaveCount(0);
+});
+
+// Codex R730: a key right after a mouse release, BEFORE the release's
+// one-task timer — dispatched from the release's own `change` (a later
+// listener than the slider's) so the order is certain, not a race the
+// real-key case above hits only at times. The released press holds
+// nothing: the key is not refused (001f3c6d refused it).
+test("a key dispatched in the release's own change, before the release's timer, is not refused", async ({ page }) => {
+  await open(page);
+  const s = feed(page);
+  await s.evaluate(el => {
+    el.addEventListener("change", () => {
+      const k = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+      el.dispatchEvent(k);
+      (window as unknown as { __keyRefused?: boolean }).__keyRefused = k.defaultPrevented;
+    }, { once: true });
+  });
+  const p = await thumbCentre(s);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 50, p.y, { steps: 5 });
+  const v = Number(await s.inputValue());
+  await page.mouse.up();
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: v / 100 })]);
+  expect(await page.evaluate(() => (window as unknown as { __keyRefused?: boolean }).__keyRefused),
+    "the key after the release, before its timer").toBe(false);
 });

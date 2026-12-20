@@ -1254,6 +1254,19 @@ const spindleOvrEnabled = computed(() =>
   spindleOverrideValue.value !== null && st.value.spindle_override_enabled === true
 );
 const rapidOvrAvailable = computed(() => rapidOverrideValue.value !== null);
+// Why a locked override row is locked (Codex R729 MT-I187, R730 MT-I189):
+// from the RAW status value and its flag, never the shown (pending) value.
+// "Off" — with its way back — only for a reported value whose flag reads
+// false; a missing value or an unread flag is said as not read.
+const feedOvrReason = computed(() =>
+  feedOverrideValue.value === null || typeof st.value.feed_override_enabled !== "boolean"
+    ? "Feed override not read yet — wait for the status"
+    : "Feed override off (M49/M50 P0) — M48 or M50 turns it on");
+const spindleOvrReason = computed(() =>
+  spindleOverrideValue.value === null || typeof st.value.spindle_override_enabled !== "boolean"
+    ? "Spindle override not read yet — wait for the status"
+    : "Spindle override off (M49/M51 P0) — M48 or M51 turns it on");
+const RAPID_OVR_REASON = "Rapid override not read yet — wait for the status";
 
 const taskMode = computed(() => st.value.task_mode ?? 0);
 const activeGWords = computed(() => gCodeWords(st.value.gcodes));
@@ -3186,6 +3199,9 @@ watch(viewerGcode, (newGcode) => {
         :feedOvrEnabled="feedOvrEnabled"
         :spindleOvrEnabled="spindleOvrEnabled"
         :rapidOvrAvailable="rapidOvrAvailable"
+        :feedOvrReason="feedOvrReason"
+        :spindleOvrReason="spindleOvrReason"
+        :rapidOvrReason="RAPID_OVR_REASON"
         :maxFeedOverride="maxFeedOverride"
         :minSpindleOverride="minSpindleOverride"
         :maxSpindleOverride="maxSpindleOverride"

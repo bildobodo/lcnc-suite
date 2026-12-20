@@ -42,6 +42,11 @@ const props = defineProps<{
   feedOvrEnabled: boolean;
   spindleOvrEnabled: boolean;
   rapidOvrAvailable: boolean;
+  /** Why a locked row is locked — said at its −, + and reset; App forms it
+   *  from the RAW value and the flag (Codex R730 MT-I189). */
+  feedOvrReason: string;
+  spindleOvrReason: string;
+  rapidOvrReason: string;
   maxFeedOverride: number;
   minSpindleOverride: number;
   maxSpindleOverride: number;
@@ -60,14 +65,6 @@ const perMin = (v: number) => Math.round(v * 60);
 const linearText = (v: number) => `${perMin(v)} ${props.linearUnit}/min`;
 const rotaryText = (v: number) => `${perMin(v)} °/min`;
 const pct = (v: number) => fmtPct(v / 100);
-
-// Why a locked override row is locked (Codex R729 MT-I187) — said at its
-// −, + and reset: not reported, or switched off by M49 / M50 P0 / M51 P0.
-const feedReason = computed(() => (props.feed == null ? "Feed override not reported"
-  : "Feed override off (M49/M50 P0) — M48 or M50 turns it on"));
-const spindleReason = computed(() => (props.spindle == null ? "Spindle override not reported"
-  : "Spindle override off (M49/M51 P0) — M48 or M51 turns it on"));
-const RAPID_REASON = "Rapid override not reported";
 
 const linearName = computed(() => (hasRotary.value ? "linear jog speed" : "jog speed"));
 const linearReset = computed(() =>
@@ -94,19 +91,19 @@ const rotaryReset = computed(() => `Reset rotary jog speed to ${perMin(props.def
                  :modelValue="feed" :pending="feedPending" :format="pct"
                  :resetValue="100" resetText="100 %" resetLabel="Reset feed override to 100 %"
                  :min="0" :max="maxFeedOverride" :step="STEP_OVERRIDE" :pressStep="STEP_OVERRIDE"
-                 :disabled="!feedOvrEnabled" :reason="feedReason"
+                 :disabled="!feedOvrEnabled" :reason="feedOvrReason"
                  @commit="emit('override', 'feed', $event)" @reset="emit('override', 'feed', 100)" />
         <RateRow label="Spindle" name="spindle override" kind="override" gate="spindleOverride"
                  :modelValue="spindle" :pending="spindlePending" :format="pct"
                  :resetValue="100" resetText="100 %" resetLabel="Reset spindle override to 100 %"
                  :min="minSpindleOverride" :max="maxSpindleOverride" :step="STEP_OVERRIDE" :pressStep="STEP_OVERRIDE"
-                 :disabled="!spindleOvrEnabled" :reason="spindleReason"
+                 :disabled="!spindleOvrEnabled" :reason="spindleOvrReason"
                  @commit="emit('override', 'spindle', $event)" @reset="emit('override', 'spindle', 100)" />
         <RateRow label="Rapid" name="rapid override" kind="override" gate="rapidOverride"
                  :modelValue="rapid" :pending="rapidPending" :format="pct"
                  :resetValue="100" resetText="100 %" resetLabel="Reset rapid override to 100 %"
                  :min="RAPID_MIN" :max="100" :step="STEP_RAPID_OVERRIDE" :pressStep="STEP_RAPID_OVERRIDE"
-                 :disabled="!rapidOvrAvailable" :reason="RAPID_REASON"
+                 :disabled="!rapidOvrAvailable" :reason="rapidOvrReason"
                  @commit="emit('override', 'rapid', $event)" @reset="emit('override', 'rapid', 100)" />
       </Gate>
     </div>
