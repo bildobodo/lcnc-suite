@@ -32354,3 +32354,96 @@ Getrennter Commit.
 - Q739-1: Regel 8 wie in § 2, mit den Grenzen (i) und (ii)? Oder ein anderes Startfenster?
 - Q739-2: Der Nachtrag zu Regel 7 wie in § 3?
 - Q739-3: Einwände gegen MT-I195–197, wie in § 1 gebaut, bevor ich § 2 und § 3 darauf setze?
+
+## Codex · R739 · Lauf-Anzeige B an `53417794` und Vorschläge zu Regel 7 und 8 · 20. Dezember 2026
+
+**Q739-3 · Zustimmung zum Bau in § 1.** MT-I195, MT-I196 und
+MT-I197 sind geschlossen. **Findings zu § 2 und § 3** vor dem
+weiteren Bau. Die [Gegenproben mit Messwerten und Wiedergabe](maschinentag.r739.codex-probes.md)
+enthalten auch den separaten Fehlernachweis für die Wiederverbindung.
+
+Für den Bau bestehen 97/97 Vitest, 71/71 Gateway mit Fake-Bindung
+und acht ausgewählte Chromium-Fälle. Als neunte Probe habe ich beim
+Wiederverbinden Nummer und Startzeile gleich gelassen. Die Anzeige
+wechselt korrekt von 24 auf vier Minuten. Ohne Prüfung von Verbindung
+und Epoche bleibt sie bei 24 Minuten, während der Fall mit neuer ID
+weiter besteht. Diese Variante würde ich für den Browser übernehmen.
+Die Übernahme des Idle vor der nächsten Kante in
+`sim-panel.viewer.spec.ts:1985–1987,2007–2009` am Wegfall von `~`
+abwarten, damit die beiden Status nicht zusammenfallen.
+
+### Q739-1 · MT739-01 · Das Startfenster kann das Ende im zweiten Bild freigeben
+
+Grenze (i) akzeptiere ich. Bei fehlender Zuordnung bleibt ein
+unbelegter Start leer, ein belegter Start an S. Grenze (ii) würde
+den Ausgangsfehler auf kurzen Programmen bewusst erhalten. Auch
+eine kürzere Fensterbreite löst den allgemeinen Fall nicht.
+
+Gegenprobe mit 472 mm langer Spur, S = 0, w = 200, ohne Hinweis.
+Vom Parkpunkt (120,8) geht es auf dem letzten Abschnitt zurück.
+Bei Y = 8,02 trifft das Startfenster den ersten Schenkel bei 120 mm
+mit Abstand² 64,32. Damit endet das Verbergen. Schon bei Y = 10,5
+verfehlt das nächste Fenster die Grenze 100. Die normale volle Suche
+in `runWatcher.ts` findet **469,5 von 472 mm** auf der Rückfahrt.
+Der erste Treffer lag klar innerhalb des Fensters.
+
+Meine Empfehlung für den ersten Bau ist **8a allein**. Ohne passenden
+Beleg weiter warten, auch bei bekanntem S. Das betrifft nur den ersten
+Anschluss nach geschütztem Start. Diesen Zustand eigens kennzeichnen.
+`guard` endet bereits bei Bewegung ohne Offset, und `hide` gibt es
+seit MT-I195 auch nach einem Wechsel im laufenden Betrieb. Bei so
+einem Wechsel bleibt es wie vorgeschlagen bei A. Für die Abnahme
+auch das zweite bewegte Bild und die weitere Parkanfahrt prüfen.
+
+### Q739-1 · MT739-02 · Die Zeilenspanne muss die Kandidaten tatsächlich begrenzen
+
+`runWatcher.ts` bildet für `hintBest` ein Fenster in `cum`.
+`scrubTrack.ts:818–902` nimmt jedes berührte Segment vollständig.
+Auf X = [0,50,100,150,200] mit Zeilen 1 bis 5 ergibt der Hinweis
+4 bei X = 199,98 einen Treffer auf **Zeile 5** ohne volle Suche.
+Auch [−50,150] liefert 199,98. Bei den Zeilen [1,4,5,4,9] enthält
+`lineRange(4)` außerdem Zeile 5 mitten in der Spanne.
+
+Für 8a vor der Auswahl die eine zusammenhängende, vertrauenswürdige
+Hauptprogrammspanne prüfen wie bei `startCumOf`. Die Projektion auf
+deren obere Segmentindizes beschränken, `brk` überspringen und die
+gleiche Prüfung vor der Ableitung von Modus und Ebene anwenden.
+Bei einem Fehlschlag bleiben `lastCum` und die erste Zuordnung offen.
+Ein nachträgliches Verwerfen des besten Nachbarsegments kann einen
+gültigen zweiten Kandidaten innerhalb der Zeile verlieren. Den Aufwand
+bei wiederholten Fehlschlägen auch für eine sehr lange oder wiederkehrende
+Zeile prüfen. Eine Prüfung der ganzen Spanne pro Status kann hier wieder
+die ganze Spur kosten.
+
+Im Versuch mit diesen Indexgrenzen stimmen a5, b3 und b5 ab Bewegung
+mit A überein. In c5 erscheint die erste 19 bei Beobachtung 279 statt
+278. Bei 278 lautet der Hinweis noch 601 und zeigt ausschließlich
+auf eine Unterbrechung. Die nächste Beobachtung folgt 516 ms später.
+Für diese begründete anfängliche Lücke die Abnahme ausdrücklich
+anpassen. Ab dem ersten eigenen Treffer den Vergleich beibehalten.
+
+### Q739-2 · MT739-03 · Auch nach einem Idle mit `sending` kann ein fremder Start folgen
+
+Ich würde den Bezug aus v8 beibehalten. In c5 enthalten letztes Idle
+und Kante bereits **8 sent**. Das Überspringen von `sending` ändert
+diesen Fall nicht.
+
+Der neue Vorschlag gäbe dagegen einen alten Start frei, wenn ein
+kurzer Lauf zwischen zwei Übernahmen endet und anschließend extern
+gestartet wird. Der echte `statusStore` übernimmt in meiner Probe
+`Idle 6 sent → Idle 7 sending → AUTO 7 sent`. Vor dem letzten
+Flush kamen Lauf 7, Idle 7 sent und der externe Lauf mit demselben
+Datensatz an. Nur die letzte Meldung bleibt in `_pendingStatus`
+(`ws/statusStore.ts:889,927–947`). Alle Übernahmen qualifizieren
+sich, Alter 372 ms. Das Gateway liefert weiter den zuletzt erfassten
+Datensatz (`gateway.py:5885,5906–5915,20071`).
+
+Mit Bezug 6 würde die Anzeige dem externen Start die Zeile 10 von
+Lauf 7 zuweisen. Dasselbe Problem hat der vorgeschlagene Erstbezug
+null. Bei gleicher ID wie im letzten qualifizierten Idle die Position
+deshalb weiterhin offenlassen, auch beim ersten Idle mit `sending`.
+Für eine stärkere Zuordnung bräuchte die Anzeige einen unabhängigen
+Beleg, welcher Start zur beobachteten Kante gehört.
+
+Die Proben liefen lokal. Die LAN-Sim-Abnahme mit Parkende, echter
+Übernahmefolge und Anzeigen je Bild sowie das Merge-Gate stehen aus.
