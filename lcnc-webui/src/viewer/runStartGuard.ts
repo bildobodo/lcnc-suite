@@ -106,13 +106,40 @@ export function guardArms(o: {
 export function startCumOf(t: ScrubTrack | null, startLine: number | null, linesUntrusted: boolean): number | null {
   if (!t || startLine == null || !Number.isInteger(startLine) || startLine < 0) return null;
   if (startLine === 0) return 0;
-  const r = lineRange(t.lineIndex, startLine);
+  if (!mainLineSpan(t, startLine, linesUntrusted)) return null;
+  const span = lineSpanCum(t, startLine);
+  return span ? span[0] : null;
+}
+
+/** Line `line`'s points on `t` when they are ONE contiguous span of the MAIN
+ *  program, each provably this file's line (per-point trust, else the
+ *  wholesale flag) and outside every marked subroutine; null otherwise.
+ *  `lineRange` merges a line's first and last occurrence — checked here point
+ *  by point, stopping at the first point that fails (a recurring line fails
+ *  at its first foreign point). The ONE rule for rule 7's start and rule 8's
+ *  own line. */
+export function mainLineSpan(t: ScrubTrack, line: number, linesUntrusted: boolean): { start: number; end: number } | null {
+  if (!Number.isInteger(line) || line <= 0) return null;
+  const r = lineRange(t.lineIndex, line);
   if (!r) return null;
   for (let k = r.start; k <= r.end; k++) {
-    if (t.lines[k] !== startLine) return null;                       // another line in between: several spans
+    if (t.lines[k] !== line) return null;                            // another line in between: several spans
     if (t.lineOk ? t.lineOk[k] !== 1 : linesUntrusted) return null;  // not provably this file's line
     if (t.sub && t.sub[k] !== 0xff) return null;                     // inside a marked subroutine
   }
-  const span = lineSpanCum(t, startLine);
-  return span ? span[0] : null;
+  return r;
+}
+
+/** The segments of the run's OWN line (rule 8, Codex R739 MT739-01/02): the
+ *  upper point indices of line `line`'s motions — a segment i runs from point
+ *  i−1 to point i and belongs to point i's line — when the line is a valid
+ *  main-program span (`mainLineSpan`); null when it is not or has no segment
+ *  (a line only at the track's first point). The projection of the first own
+ *  position after a guarded start runs over exactly these segments, never a
+ *  cum window (which takes every segment it touches, a neighbour line's too). */
+export function ownLineSegments(t: ScrubTrack, line: number, linesUntrusted: boolean): { from: number; to: number } | null {
+  const r = mainLineSpan(t, line, linesUntrusted);
+  if (!r) return null;
+  const from = Math.max(1, r.start), to = Math.min(t.count - 1, r.end);
+  return from <= to ? { from, to } : null;
 }

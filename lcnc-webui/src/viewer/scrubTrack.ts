@@ -825,7 +825,9 @@ export interface TrackProjection {
  *  segments (frame relabels — poses the machine never sweeps) are skipped.
  *  `stride` probes every Nth segment — the off-path re-probe's bounded
  *  coarse scan (W2 P5); callers refine a strided hit with a windowed
- *  stride-1 pass before trusting its residual. */
+ *  stride-1 pass before trusting its residual. `segs` (rule 8, Codex R739
+ *  MT739-02): exactly the segments with these upper indices instead of a cum
+ *  window — a window takes every segment it touches, a neighbour line's too. */
 export function projectOntoTrack(
   t: ScrubTrack,
   machine: readonly number[],
@@ -833,11 +835,16 @@ export function projectOntoTrack(
   epochTerms: readonly WcsTerms[] | undefined,
   win: { lo: number; hi: number } | null,
   stride = 1,
+  segs?: { from: number; to: number },
 ): TrackProjection | null {
   const n = t.count;
   if (n < 2) return null;
   let i0 = 1, i1 = n - 1;
-  if (win) {
+  if (segs) {
+    i0 = Math.max(1, segs.from);
+    i1 = Math.min(n - 1, segs.to);
+    if (i0 > i1) return null;
+  } else if (win) {
     // Smallest i with cum[i] >= lo …
     let lo = 1, hi = n - 1;
     while (lo < hi) {

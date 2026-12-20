@@ -16,7 +16,7 @@ import { machineFromJoints, displayLineForPoint, atTrackEnd, lineSpanCum, progra
 import { createRunWatcher } from "./runWatcher";
 import { runPlayhead } from "./runPlayhead";
 import { runLineState, subExecState, type RunLineState } from "../trackHighlight";
-import { guardArms, jointTolerances, movedFrom, poseOf, startCumOf, type IdleRef } from "./runStartGuard";
+import { guardArms, jointTolerances, movedFrom, ownLineSegments, poseOf, startCumOf, type IdleRef } from "./runStartGuard";
 import { specFromWire } from "./kins";
 import { epochTermsFor, type WcsTableRow } from "./wcsEpochs";
 import { EVENT_NONE } from "./eventIndex";
@@ -175,8 +175,24 @@ export function useRunDisplay(): void {
   /** The last run's motion_line, treated as absent until a new positive line (rule 6). */
   let lock: { stale: number | null } | null = null;
   /** The last run's position hidden until this run's first own (rule 7):
-   *  the PROVEN start line, null when not proven. */
-  let hide: { startLine: number | null } | null = null;
+   *  the PROVEN start line, null when not proven. `guarded`: the hide of a
+   *  guarded start — its first own position comes ONLY from the run's own
+   *  line (rule 8); a run whose start was not seen (MT-I195) is followed as
+   *  one entered while running (A). */
+  let hide: { startLine: number | null; guarded: boolean } | null = null;
+  /** Each line's own segments on the shown track (rule 8), checked once per
+   *  line: a recurring or very long line costs its check once, not per frame. */
+  const ownCache = new Map<number, { from: number; to: number } | null>();
+  let ownCacheTrack: ScrubTrack | null = null;
+  const ownSegs = (t: ScrubTrack, line: number) => {
+    if (t !== ownCacheTrack) { ownCache.clear(); ownCacheTrack = t; }
+    let v = ownCache.get(line);
+    if (v === undefined) {
+      v = ownLineSegments(t, line, !!viewerGcode.value?.lines_untrusted);
+      ownCache.set(line, v);
+    }
+    return v;
+  };
   const startPos = (h: { startLine: number | null }) => ({
     cum: h.startLine == null ? null : startCumOf(track.value, h.startLine, !!viewerGcode.value?.lines_untrusted),
   });
@@ -235,7 +251,7 @@ export function useRunDisplay(): void {
                               || (now.runId != null && runOwner.runId != null && now.runId !== runOwner.runId))) {
         watcher.reset();
         guard = null; lock = null; idleRef = null;
-        hide = { startLine: null };
+        hide = { startLine: null, guarded: false };
         noClaim(null);
         runStartPos.value = startPos(hide);
         runOwner = now;
@@ -262,7 +278,7 @@ export function useRunDisplay(): void {
           lock = { stale: idle.motionLine };
           const rb = parseRunBasis(status.value?.run_basis);
           const proven = rb != null && rb.runId !== idle.runId && (rb.state === "sending" || rb.state === "sent") && rb.startLine != null;
-          hide = { startLine: proven ? rb.startLine : null };
+          hide = { startLine: proven ? rb.startLine : null, guarded: true };
           runStartPos.value = startPos(hide);
           runLineState.value = SUPPRESS;
           if (!simMode.value) subExecState.value = null;
@@ -303,7 +319,14 @@ export function useRunDisplay(): void {
     // The lock applies BEFORE the span is formed (rule 6): neither the hint
     // nor the fallback kins mode and plane frame come from the stale line.
     const line = trusted && !lock ? (d.motion_line as number | null | undefined) : null;
-    const span = line ? lineRange(t.lineIndex, line) : undefined;
+    // Rule 8 (Codex R739 MT739-01/02): until the first own position after a
+    // guarded start, ONLY the run's own line places it — its segments when it
+    // is one valid span of the main program (`ownLineSegments`), else nothing
+    // this frame. The same check governs the kins mode and plane frame taken
+    // from the line below. undefined: not in that state (A).
+    const first = hide?.guarded ? (line ? ownSegs(t, line) : null) : undefined;
+    const span = first !== undefined ? (first ? { start: first.from, end: first.to } : undefined)
+                                     : (line ? lineRange(t.lineIndex, line) : undefined);
     // Forward kins for the live joints: the machine's ACTUAL switchkins pin
     // and plane frame when sampled — same authority as the joints being
     // inverted; the hint span's (or track-start) segment mode stands in.
@@ -316,6 +339,7 @@ export function useRunDisplay(): void {
     const out = watcher.update({
       track: t, machine: m, wcs: live, epochTerms: epochTerms.value,
       hintSpan: span ?? null, nowMs: performance.now(),
+      ...(first !== undefined ? { ownLine: first ?? false } : {}),
     });
     runOffPath.value = out.phase === "offPath";
     if (out.costMs > PLAYHEAD_SLOW_MS && performance.now() - lastSlowEmit > 10_000) {

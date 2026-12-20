@@ -4,7 +4,7 @@
 // (rule 7, MT728-02).
 import { describe, expect, it } from "vitest";
 import { buildLineIndex } from "./lineIndex";
-import { guardArms, IDLE_AGE_MAX_MS, jointTolerances, movedFrom, poseOf, startCumOf, type Adoption, type IdleRef } from "./runStartGuard";
+import { guardArms, IDLE_AGE_MAX_MS, jointTolerances, movedFrom, ownLineSegments, poseOf, startCumOf, type Adoption, type IdleRef } from "./runStartGuard";
 import type { ScrubTrack } from "../ws/bulkData";
 
 const MM = { joints: 3, joint_linear: [true, true, true], linear_unit: "mm" };
@@ -119,5 +119,26 @@ describe("where a start stands on the shown track (rule 7)", () => {
     expect(startCumOf(t, 19, true), "a legacy track whose lines are untrusted").toBeNull();
     const ok = track([1, 4, 19, 19], [0, 10, 128, 140], { lineOk: Uint8Array.from([1, 1, 1, 1]) } as Partial<ScrubTrack>);
     expect(startCumOf(ok, 19, true), "per-point trust wins over the wholesale flag; one span of two points").toBe(10);
+  });
+});
+
+describe("the run's own line (rule 8, Codex R739 MT739-02)", () => {
+  it("its segments: upper indices of its points, the first point's own index never a segment", () => {
+    const t = track([1, 4, 4, 5, 9], [0, 50, 100, 150, 200]);
+    expect(ownLineSegments(t, 4, false), "points 1–2: segments 1 and 2").toEqual({ from: 1, to: 2 });
+    expect(ownLineSegments(t, 1, false), "only at the first point: no segment").toBeNull();
+    expect(ownLineSegments(t, 9, false)).toEqual({ from: 4, to: 4 });
+  });
+
+  it("the same check as a start line: another line inside the range, a subroutine, untrusted — none", () => {
+    const mixed = track([1, 4, 5, 4, 9], [0, 50, 100, 150, 200]);
+    expect(ownLineSegments(mixed, 4, false), "line 5 inside line 4's range (Codex's example)").toBeNull();
+    const sub = track([1, 4, 19], [0, 10, 128], { sub: Uint8Array.from([0xff, 0xff, 0]), subNames: ["s"] } as Partial<ScrubTrack>);
+    expect(ownLineSegments(sub, 19, false), "inside a marked subroutine").toBeNull();
+    const notOk = track([1, 4, 19], [0, 10, 128], { lineOk: Uint8Array.from([1, 1, 0]) } as Partial<ScrubTrack>);
+    expect(ownLineSegments(notOk, 19, false), "the point's line not this file's").toBeNull();
+    expect(ownLineSegments(track([1, 4, 19], [0, 10, 128]), 19, true), "untrusted wholesale").toBeNull();
+    expect(ownLineSegments(track([1, 4, 19], [0, 10, 128]), 7, false), "no point").toBeNull();
+    for (const bad of [0, -3, 2.5]) expect(ownLineSegments(track([1, 4, 19], [0, 10, 128]), bad, false), `line ${bad}`).toBeNull();
   });
 });

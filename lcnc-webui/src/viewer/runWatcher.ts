@@ -23,6 +23,15 @@
 //             the machine is genuinely off the programmed path there IS no
 //             right playhead, and the chip says so.
 //
+//   FIRST AFTER A GUARDED START (rule 8, Codex R739 MT739-01/02): the
+//             caller passes `ownLine` — the segments of the run's own line,
+//             or false when this frame has none. Only those segments may
+//             place the run; no window, no full scan, no re-probe, and no
+//             latch: a miss reports off path and the next frame tries again.
+//             Near the last run's end, the nearest point of the whole track
+//             is that end — the run's own line is the only evidence that a
+//             place belongs to THIS run.
+//
 // Pure module: no Vue, no globals — ScrubBar owns the refs and feeds
 // update() from its status watcher. Unit-tested with an injected projector
 // (runWatcher.test.ts pins the per-frame op budget on a 200k track).
@@ -42,6 +51,10 @@ export interface RunWatcherInput {
   /** Trusted motion-line span (track indices) — a HINT that competes on
    *  residual, never an override. Null when attribution is untrusted. */
   hintSpan?: { start: number; end: number } | null;
+  /** The first own position after a guarded start (rule 8): the run's own
+   *  line's segments (upper indices, `ownLineSegments`), or false — no such
+   *  line this frame. Absent: the watcher as always. */
+  ownLine?: { from: number; to: number } | false;
   nowMs: number;
 }
 
@@ -52,8 +65,9 @@ export interface RunWatcherOutput {
   cum: number | null;
   /** Matched upper track index when cum != null. */
   index: number | null;
-  /** What this frame actually computed — the op-budget tests key on it. */
-  probed: "window" | "full" | "reprobe" | "idle";
+  /** What this frame actually computed — the op-budget tests key on it
+   *  ("line": only the run's own line, rule 8; "none": nothing at all). */
+  probed: "window" | "full" | "reprobe" | "idle" | "line" | "none";
   /** Wall-clock cost of this update, for ui.playhead_slow telemetry. */
   costMs: number;
 }
@@ -121,6 +135,19 @@ export function createRunWatcher(project: Project = projectOntoTrack): RunWatche
 
     const done = (out: Omit<RunWatcherOutput, "costMs">): RunWatcherOutput =>
       ({ ...out, costMs: performance.now() - t0 });
+
+    // Rule 8: until the first own position after a guarded start, ONLY the
+    // run's own line places it — the projection over exactly its segments.
+    // A miss is off path for the display, never a latch: the internal state
+    // stays attached with no position, so the next frame tries again (the
+    // cost per frame: the line's segments, nothing when there is no line).
+    if (inp.ownLine !== undefined) {
+      phase = "attached";
+      lastCum = null;
+      const own = inp.ownLine ? project(t, m, wcs, et, null, 1, inp.ownLine) : null;
+      if (own && own.dist2 <= RUN_ESCAPE_D2) return done(attach(own, "line"));
+      return done({ phase: "offPath", probed: inp.ownLine ? "line" : "none", cum: null, index: null });
+    }
 
     const hintBest = (): TrackProjection | null => hintSpan
       ? project(t, m, wcs, et, {

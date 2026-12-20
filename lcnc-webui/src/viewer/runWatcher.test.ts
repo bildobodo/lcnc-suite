@@ -30,13 +30,13 @@ function lineTrack(n: number): ScrubTrack {
   } as unknown as ScrubTrack;
 }
 
-type Call = { win: { lo: number; hi: number } | null; stride: number };
+type Call = { win: { lo: number; hi: number } | null; stride: number; segs?: { from: number; to: number } };
 
-/** Delegating spy: records every projection call's window and stride. */
+/** Delegating spy: records every projection call's window, stride and segments. */
 function spyProject(calls: Call[]): typeof projectOntoTrack {
-  return (t, m, wcs, et, win, stride = 1) => {
-    calls.push({ win: win ? { ...win } : null, stride });
-    return projectOntoTrack(t, m, wcs, et, win, stride);
+  return (t, m, wcs, et, win, stride = 1, segs) => {
+    calls.push({ win: win ? { ...win } : null, stride, ...(segs ? { segs: { ...segs } } : {}) });
+    return projectOntoTrack(t, m, wcs, et, win, stride, segs);
   };
 }
 
@@ -191,3 +191,44 @@ describe("runWatcher op budget on a 200k track (report 6 tripwire)", () => {
     expect(d2).toBeGreaterThan(RUN_ESCAPE_D2);
   });
 });
+
+describe("the first own position after a guarded start (rule 8, Codex R739 MT739-01/02)", () => {
+  /** Codex's example: X = [0, 50, 100, 150, 200], lines 1–5, cum = X. */
+  function fiveLines(): ScrubTrack {
+    const t = lineTrack(5);
+    for (let i = 0; i < 5; i++) { t.pos[i * 3] = 50 * i; t.cum[i] = 50 * i; t.lines[i] = i + 1; }
+    return t;
+  }
+
+  it("only the own line's segments place it — a neighbour line's segment is never a candidate", () => {
+    const calls: Call[] = [];
+    const w = createRunWatcher(spyProject(calls));
+    const t = fiveLines();
+    // line 4 = point 3 → segment 3 (100 → 150); the machine at 199.98 is on line 5's segment
+    const out = w.update({ track: t, machine: on(199.98), wcs: WCS0, nowMs: 0, ownLine: { from: 3, to: 3 } });
+    expect(out.cum, "line 5's segment is not line 4's").toBeNull();
+    expect(out.phase, "off path for the display").toBe("offPath");
+    expect(out.probed).toBe("line");
+    expect(calls, "exactly one projection over exactly the line's segments").toEqual([{ win: null, stride: 1, segs: { from: 3, to: 3 } }]);
+    expect(w.phase, "never latched: the next frame tries again").toBe("attached");
+    const placed = w.update({ track: t, machine: on(140), wcs: WCS0, nowMs: 33, ownLine: { from: 3, to: 3 } });
+    expect(placed.cum).toBeCloseTo(140, 4);
+    expect(placed.probed).toBe("line");
+  });
+
+  it("no own line this frame: no projection at all; afterwards the watcher works as always", () => {
+    const calls: Call[] = [];
+    const w = createRunWatcher(spyProject(calls));
+    const t = lineTrack(1000);
+    for (let f = 0; f < 5; f++) {
+      const out = w.update({ track: t, machine: on(500.5), wcs: WCS0, nowMs: f * 33, ownLine: false });
+      expect(out.cum).toBeNull();
+      expect(out.probed).toBe("none");
+    }
+    expect(calls, "zero work per frame without a line").toHaveLength(0);
+    const free = w.update({ track: t, machine: on(500.5), wcs: WCS0, nowMs: 200 });
+    expect(free.probed, "the state was not latched off path").toBe("full");
+    expect(free.cum).toBeCloseTo(500.5, 4);
+  });
+});
+

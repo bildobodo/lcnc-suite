@@ -364,6 +364,121 @@ describe("the run start guard (plan run-playhead B)", () => {
   });
 });
 
+/** A program that does NOT end at its start (Fable R738 F1): line 1 the
+ *  rapid from the parse's start (0, 0, 100) to (0, 0, 50), line 19 the
+ *  plunge, a cut along +X to (300, 0, 0) in 10 mm steps (lines 20–49), line
+ *  228 the retract to (300, 0, 50), line 229 the park at (400, 0, 50) — the
+ *  END pose. A real line index. */
+function parkTrack(): ScrubTrack {
+  const pts: [number, number, number][] = [[0, 0, 100], [0, 0, 50], [0, 0, 0]];
+  const lines = [1, 1, 19];
+  for (let i = 1; i <= 30; i++) { pts.push([10 * i, 0, 0]); lines.push(19 + i); }
+  pts.push([300, 0, 50], [400, 0, 50]); lines.push(228, 229);
+  const t = trackOf(pts);
+  t.lines.set(lines);
+  t.lineIndex = buildLineIndex(t.lines, t.cum);
+  return t;
+}
+const PARK_END = 550;   // 50 + 50 + 300 + 50 + 100
+/** Two idle frames at the PARK pose (line 229), then the edge there. */
+async function startAtPark(edgeRb: unknown = rb(7, "sent", 0)) {
+  for (let i = 0; i < 2; i++) {
+    adopt({ interp_state: IDLE, task_mode: AUTO, ...pose(400, 0, 50), motion_line: 229 }, { runBasis: rb(6) });
+    await nextTick();
+  }
+  adopt({ interp_state: RUNNING, task_mode: AUTO, ...pose(400, 0, 50), motion_line: 229 }, { runBasis: edgeRb });
+  await nextTick();
+}
+
+describe("the first own position after a guarded start (rule 8, Fable R738 F1)", () => {
+  it("the control without the guard: A places the first moves at the old end", async () => {
+    await freshRun(parkTrack(), false);
+    await startAtPark();
+    runAt(399.98, 0, 50, 1); await nextTick();
+    expect(runCum.value, "A: the end").toBeCloseTo(PARK_END - 0.02, 2);
+  });
+
+  it("a proven start leaving the park: no position near the end, none retracing the last move, every frame; its own line places it", async () => {
+    await freshRun(parkTrack());
+    await startAtPark();
+    expect(runStartPos.value).toEqual({ cum: 0 });
+    // the first and the second moved frame, then the approach on (Codex R739:
+    // the second frame is where a start window let the end go)
+    for (const [x, why] of [[399.98, "0.02 mm off the end"], [399.9, "the second moved frame"], [395, "5 mm"],
+                            [350, "50 mm back along the park move"], [300.5, "past the retract"], [150, "over the cut"]] as const) {
+      runAt(x, 0, 50, 1); await nextTick();
+      expect(runCum.value, `${why}: never the last run's place`).toBeNull();
+      expect(runStartPos.value, `${why}: still the proven start`).toEqual({ cum: 0 });
+      expect(runOffPath.value, `${why}: off path until its own line places it`).toBe(true);
+      expect(runLineState.value, `${why}: the run's own line may show (offPath rescue)`).toMatchObject({ offPath: true });
+    }
+    runAt(0.5, 0, 50.5, 1); await nextTick();
+    expect(runCum.value, "its own line 1 places it near (0, 0, 50)").toBeCloseTo(49.5, 2);
+    expect(runStartPos.value, "nothing hidden any more").toBeNull();
+    expect(runOffPath.value).toBe(false);
+  });
+
+  it("a frame without the run's own line (still locked): nothing places it, also beside the start (Codex R739 MT739-01: 8a alone)", async () => {
+    await freshRun(parkTrack());
+    await startAtPark();
+    runAt(399.98, 0, 50, 229); await nextTick();           // moved, the stale line: locked
+    expect(runCum.value, "locked at the end: no position").toBeNull();
+    expect(runLineState.value, "locked: SUPPRESS").toEqual(SUPPRESSED);
+    runAt(0, 0, 45, 229); await nextTick();                // locked, on the plunge
+    expect(runCum.value, "locked on the plunge: still none").toBeNull();
+    expect(runStartPos.value).toEqual({ cum: 0 });
+    runAt(0, 0, 40, 19); await nextTick();                 // its own line 19
+    expect(runCum.value, "its own line 19 places the plunge").toBeCloseTo(60, 3);
+    expect(runStartPos.value).toBeNull();
+  });
+
+  it("the own line is checked: a line with another inside its range, or only in a subroutine, places nothing", async () => {
+    // line 19 recurs: the plunge AND the last cut point → one range with other lines inside
+    const t = parkTrack();
+    t.lines[32] = 19;
+    t.lineIndex = buildLineIndex(t.lines, t.cum);
+    await freshRun(t);
+    await startAtPark();
+    runAt(0, 0, 40, 19); await nextTick();
+    expect(runCum.value, "a recurring line: nothing").toBeNull();
+    const s = parkTrack();
+    Object.assign(s, { sub: Uint8Array.from(s.lines, (_l, i) => (i === 2 ? 0 : 0xff)), subNames: ["s"] });
+    await freshRun(s);
+    await startAtPark();
+    runAt(0, 0, 40, 19); await nextTick();
+    expect(runCum.value, "line 19 inside a subroutine: nothing").toBeNull();
+  });
+
+  it("only a guarded start waits for its own line: a run whose start was not seen (MT-I195) is placed as before", async () => {
+    await freshRun(parkTrack());
+    for (let i = 0; i < 2; i++) {
+      adopt({ interp_state: IDLE, task_mode: AUTO, ...pose(0, 0, 100), motion_line: 1 }, { runBasis: rb(6) });
+      await nextTick();
+    }
+    adopt({ interp_state: RUNNING, task_mode: AUTO, ...pose(0, 0, 100), motion_line: 1 }, { runBasis: rb(7, "sent", 0) });
+    await nextTick();
+    expect(runStartPos.value, "guarded at the start").toEqual({ cum: 0 });
+    // run 8 seen only while running, standing beside the cut with the stale-free line 1
+    adopt({ interp_state: RUNNING, task_mode: AUTO, ...pose(150, 0, 2), motion_line: 1 }, { runBasis: rb(8, "sent", 0) });
+    await nextTick();
+    expect(runCum.value, "followed as entered while running: the full scan places it").toBeCloseTo(250, 3);
+    expect(runStartPos.value).toBeNull();
+  });
+
+  it("an unproven start waits for its own line; a locked frame places nothing", async () => {
+    await freshRun(parkTrack());
+    await startAtPark(null);
+    expect(runStartPos.value).toEqual({ cum: null });
+    runAt(399.98, 0, 50, 1); await nextTick();
+    expect(runCum.value, "no line near the end").toBeNull();
+    runAt(0, 0, 45, 229); await nextTick();
+    expect(runCum.value, "locked, unproven: nothing").toBeNull();
+    runAt(0, 0, 40, 19); await nextTick();
+    expect(runCum.value, "its own line 19").toBeCloseTo(60, 3);
+    expect(runStartPos.value).toBeNull();
+  });
+});
+
 describe("the start guard arms only at a fresh observed start (rule 1)", () => {
   it("no guard: the first status already running, an MDI start, an edge of another epoch — A attaches", async () => {
     const cases: [string, () => Promise<void>][] = [
