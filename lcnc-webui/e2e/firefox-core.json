@@ -60,11 +60,13 @@
     {
       "file": "strip-fit.spec.ts",
       "titles": [
-        "strip fit: 3axis-xyz @ touch-fullhd — no overflow, even ends, Tool 24 px above its minimum, one width per section in every state",
+        "strip fit: 3axis-xyz @ touch-fullhd — no overflow, even ends, Speeds 24 px above its minimum, one width per section in every state",
         "strip fit: 3axis-xyz @ touch-fullhd — inch keeps the millimetre widths",
-        "strip fit: 3axis-xyz @ touch-fullhd — a checked choice moves no option",
-        "strip fit: 3axis-xyz @ touch-fullhd — the long error note over a loaded tool: the strip keeps its width, note, Retry and rows reachable"
-      ]
+        "strip fit: 3axis-xyz @ touch-fullhd — a checked choice moves no option"
+      ],
+      "left_out": {
+        "strip fit: 3axis-xyz @ touch-fullhd — the long error note over a loaded tool: the strip keeps its width, note, Retry and rows reachable": "gone with the strip's Tool section (speeds plan S3, 2026-12-20): the tool table's read failure shows in the HUD's tool details now, held by hud-tool.spec in Chromium"
+      }
     }
   ],
   "buildup": [
