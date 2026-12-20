@@ -63,11 +63,18 @@ function onInput(e: Event) {
 }
 
 // ── A held slider's native interaction (mouse, pen, keyboard) ───────────
-// A pointer interaction runs from its press to its release ANYWHERE (the
-// window's pointerup / pointercancel) and ends one task later, so a `change`
-// the browser fires in the release's task is still read inside it. A key
-// interaction ends with its `change`. `dead`: a gate loss or a cancel ended
-// it — nothing it does afterwards is handed over.
+// A POINTER press runs from its press to its observed release ANYWHERE (the
+// window's `pointerup` of the same pointer) and hands over THERE — its draft,
+// one task after the release (a value the browser sets in the release's task
+// is still taken) — never at a browser `change`: Tab or a window change
+// during the drag fires `change` BEFORE the focus leaves (Codex R731
+// MT-I190: Chromium handed 1.30 over at Tab and 1.10 at the release, Firefox
+// 1.25 at Tab). A focus loss (the input's or the window's `blur`) or a
+// `pointercancel` ends the press dead. A key interaction ends with its
+// `change`. `dead`: a gate loss, a cancel or a focus loss ended it — nothing
+// it does afterwards is handed over; a key ends a dead press at once (its
+// release may be lost: the keyboard works from the row's value without a
+// helper click).
 interface Native { id: number | null; dead: boolean }
 let nat: Native | null = null;
 let natEnd: ReturnType<typeof setTimeout> | null = null;
@@ -89,7 +96,8 @@ function resync() {
 function natListen(on: boolean) {
   const f = on ? window.addEventListener : window.removeEventListener;
   f('pointerup', onNatRelease, true);
-  f('pointercancel', onNatRelease, true);
+  f('pointercancel', onNatCancel, true);
+  f('blur', onNatBlur);
 }
 
 function onNatRelease(e: PointerEvent) {
@@ -97,18 +105,36 @@ function onNatRelease(e: PointerEvent) {
   natListen(false);
   const ending = nat;
   if (natEnd != null) clearTimeout(natEnd);
-  natEnd = setTimeout(() => endReleased(ending), 0);
+  natEnd = setTimeout(() => endPress(ending), 0);
 }
 
-/** A released native interaction ends: no `change` came (a drag back to its
- *  start) or it was dead — the draft ends here and the row follows its value
- *  again. */
-function endReleased(ending: Native) {
+/** A cancelled press is no release: it ends dead, now. */
+function onNatCancel(e: PointerEvent) {
+  if (!nat || e.pointerId !== nat.id) return;
+  nat.dead = true;
+  endPress(nat);
+}
+
+/** The focus leaves during a press (the input's or the window's `blur`):
+ *  the press is dead until its release — the `change` the browser fired
+ *  before the blur was not taken, nothing later is. */
+function onNatBlur() {
+  if (!nat || nat.id === null || nat.dead) return;
+  kill();
+}
+
+/** A pointer press ends: a live one hands its draft over once (if it differs
+ *  from the row's value — a drag back to its start hands nothing over), a
+ *  dead one nothing; the row follows its value again. */
+function endPress(ending: Native) {
   if (natEnd != null) { clearTimeout(natEnd); natEnd = null; }
   if (nat !== ending) return;
+  natListen(false);
   nat = null;
+  const v = draft.value;
   setDraft(null);
-  resync();
+  if (!ending.dead && !gestureBlocked.value && v != null && v !== model.value) emit('commit', v);
+  else resync();
 }
 
 /** Ends the interaction under way for good: a touch gesture as a cancel, a
@@ -124,9 +150,12 @@ function onNativeChange() {
   if (!props.held) return;
   const e = el.value;
   if (!e) return;
+  // A pointer press hands over at its release, never at a `change` (a focus
+  // change fires one mid-drag, MT-I190); a dead one's thumb goes back.
+  if (nat && nat.id !== null) { if (nat.dead) resync(); return; }
   const v = Number(e.value);
   const dead = !!nat?.dead || gestureBlocked.value;
-  if (nat && nat.id === null) nat = null;   // a key interaction ends here
+  if (nat) nat = null;   // a key interaction ends here
   setDraft(null);
   if (dead) { resync(); return; }
   if (v !== model.value) emit('commit', v);
@@ -144,10 +173,11 @@ function onKeyDown(e: KeyboardEvent) {
   // one (Codex R729 MT-I185 rest). The pointer owns the interaction until
   // its release: the key's step is refused; Tab and Escape (E-Stop) pass.
   if (g && !el.value?.hasPointerCapture(g.id)) finish(false);   // a stale gesture (Fable R728 F2)
-  // A native press already RELEASED (its end waits one task for a late
-  // `change`) holds nothing any more: Chromium runs a key before that timer —
-  // a key 5 ms after the release was refused. It ends here.
-  if (nat && nat.id !== null && natEnd != null) endReleased(nat);
+  // A native press already RELEASED (its end waits one task) holds nothing
+  // any more: Chromium runs a key before that timer — a key 5 ms after the
+  // release was refused. A DEAD press (a focus loss, a lock, a cancel) may
+  // have lost its release: a key ends both here, then steps from the row.
+  if (nat && nat.id !== null && (natEnd != null || nat.dead)) endPress(nat);
   if (g || (nat && nat.id !== null)) {
     if (RANGE_KEYS.has(e.key)) e.preventDefault();
     return;
@@ -327,5 +357,5 @@ onBeforeUnmount(() => {
   <input ref="el" @input="onInput" v-bind="$attrs" :data-control="gate" type="range" :disabled="isDisabled" :min="min" :max="max" :step="step" :value="shown" @contextmenu.prevent
          :title="explainActive ? explainReason : ($attrs.title as string | undefined)" @pointerdown="onPointerDown"
          @pointermove="onPointerMove" @pointerup="onPointerEnd" @pointercancel="onPointerEnd" @lostpointercapture="onPointerEnd"
-         @change="onNativeChange" @keydown="onKeyDown">
+         @change="onNativeChange" @keydown="onKeyDown" @blur="onNatBlur">
 </template>

@@ -200,8 +200,15 @@ test("a locked feed row says off only for a reported value with its flag false; 
   await expect(feedRowText(page), "the reset pending").toHaveText("100 %");
   // the factor drops before the echo: locked, and not read — never "off"
   await ctl({ op: "status_delta", data: { feed_override: null } });
-  await expect(feedWhy(page, UNREAD), "the factor gone over a pending reset").toHaveCount(3);
-  await expect(feedWhy(page, OFF)).toHaveCount(0);
+  // the reason and the still pending 100 % read in ONE frame (Codex R731):
+  // the reason alone could also turn right after the hold ran out
+  await expect.poll(() => page.evaluate(([unread, off]) => {
+    const strip = document.querySelector('[data-strip="speeds"]')!;
+    const row = [...strip.querySelectorAll(".rateRow")].find(r => r.querySelector('input[aria-label="Feed override"]'))!;
+    const n = (reason: string) => strip.querySelectorAll(`[aria-label="Why is this unavailable? ${reason}"]`).length;
+    return { text: row.querySelector(".rateValue")!.textContent, unread: n(unread), off: n(off) };
+  }, [UNREAD, OFF] as const), { message: "the factor gone over a pending reset", intervals: [20] })
+    .toEqual({ text: "100 %", unread: 3, off: 0 });
 });
 
 // Codex R730: a key right after a mouse release, BEFORE the release's
@@ -228,4 +235,66 @@ test("a key dispatched in the release's own change, before the release's timer, 
   await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: v / 100 })]);
   expect(await page.evaluate(() => (window as unknown as { __keyRefused?: boolean }).__keyRefused),
     "the key after the release, before its timer").toBe(false);
+});
+
+// Codex R731 MT-I190: Tab during a held mouse drag fires `change` BEFORE the
+// focus leaves — Chromium handed 1.30 over at Tab and 1.10 at the release,
+// Firefox 1.25 at Tab. A pointer press hands over only at its observed
+// release; a focus loss ends it dead. Read at a signal: Tab lands on + (the
+// next control), Enter there sends its step — anything the Tab handed over
+// would stand BEFORE it on the same connection.
+test("Tab during a held mouse drag hands nothing over — not at the Tab, not at the release", async ({ page }) => {
+  await open(page);
+  const s = feed(page);
+  const p = await thumbCentre(s);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 50, p.y, { steps: 5 });
+  await expect(s, "the drag moved the value").not.toHaveValue("100");
+  await page.keyboard.press("Tab");
+  await expect(raiseFeed(page), "Tab went on to +").toBeFocused();
+  await expect(feedRowText(page), "the focus loss dropped the draft").toHaveText("100 %");
+  await page.keyboard.press("Enter");
+  await expect.poll(sent).toContainEqual(expect.objectContaining({ cmd: "set_feed_override", scale: 1.05 }));
+  expect(await sent(), "nothing before +'s step: the Tab handed nothing over").toEqual([
+    expect.objectContaining({ cmd: "set_feed_override", scale: 1.05 })]);
+  await page.mouse.move(p.x + 20, p.y, { steps: 3 });
+  await page.mouse.up();
+  expect(await sentBeforeReset(page), "the release of the dead press handed nothing over").toEqual([
+    expect.objectContaining({ cmd: "set_feed_override", scale: 1.05 })]);
+});
+
+// The other way a press dies: the window loses the focus (another window,
+// another page) and the release goes elsewhere — never seen. Simulated: the
+// window's `blur`, and the release swallowed before the slider's listener
+// (a capture listener registered first). A drag back to its start fired no
+// `change`; the row follows the next status, and an arrow key steps from it
+// without a helper click (it used to show 100 and refuse the key).
+test("a press whose focus left and whose release was lost: the row follows the status and a key steps from it", async ({ page }) => {
+  await open(page);
+  const s = feed(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __loseRelease?: boolean };
+    window.addEventListener("pointerup", e => { if (w.__loseRelease) { w.__loseRelease = false; e.stopImmediatePropagation(); } }, true);
+  });
+  const p = await thumbCentre(s);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 50, p.y, { steps: 5 });
+  await expect(s).not.toHaveValue("100");
+  await page.mouse.move(p.x, p.y, { steps: 5 });
+  await expect(s, "back at the start: no change").toHaveValue("100");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.evaluate(() => { (window as unknown as { __loseRelease?: boolean }).__loseRelease = true; });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __loseRelease?: boolean }).__loseRelease)).toBe(false);
+  await ctl({ op: "status_delta", data: { feed_override: 0.65 } });
+  await expect(feedRowText(page), "the row follows the status").toHaveText("65 %");
+  await s.focus();
+  await page.keyboard.press("ArrowRight");
+  // the window's blur also stops the jogs (the app's focus-loss stop): only
+  // the override commands count here
+  const overrides = async () => (await sent()).filter(c => c.cmd === "set_feed_override");
+  await expect.poll(overrides, "the key steps from the status").toEqual([
+    expect.objectContaining({ cmd: "set_feed_override", scale: 0.7 })]);
 });
