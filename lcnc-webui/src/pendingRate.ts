@@ -17,7 +17,16 @@
  *    received BEFORE the last hand-over cannot be its echo (with 100 shown,
  *    95 then 100 handed over, a frame of 100 that arrived between them would
  *    confirm 100 and the later echo of 95 would show), and a status with no
- *    receipt stamp confirms nothing (the hold ends it).
+ *    receipt stamp confirms nothing (the hold ends it). The receipt is the
+ *    worker's, at its EARLIEST possible time on this page's clock
+ *    (`receiptOnPage`, the two-way clock relation), so "after" never rests on
+ *    the two contexts' clocks agreeing.
+ *  - RECEIVED after is not SAMPLED after (Fable R729 F2): the gateway may
+ *    have built a frame before the command took effect and sent it after the
+ *    hand-over. With 100 shown, − then + (95, then 100 handed over), such a
+ *    frame of 100 confirms 100; the echo of 95 then shows for a frame or two
+ *    and a ± press there steps from 95. The end state is the machine's;
+ *    telling the two apart would need the command's echo in the status.
  *  - Each hand-over is a new generation; an older timer never clears a newer
  *    value. A connection change drops it.
  *

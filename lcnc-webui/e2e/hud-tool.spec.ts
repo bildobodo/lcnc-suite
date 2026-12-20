@@ -32,7 +32,7 @@ test("the tool line's chevron opens the details — pocket, the offset in effect
   await openLayout(page, PROFILES[0]!, FULLHD);
   await publishToolTable([TOOL]);
   await loadTool(page, TOOL.Z, [430]);
-  await expect(page.locator(".hudToolDetails")).toHaveCount(0);
+  await expect(page.locator(".hudToolDetails")).toBeHidden();
   await expect(show(page)).toHaveAttribute("aria-expanded", "false");
   await show(page).click();
   const details = page.locator(".hudToolDetails");
@@ -45,7 +45,7 @@ test("the tool line's chevron opens the details — pocket, the offset in effect
   // the strip shows no tool section any more
   await expect(page.locator('[data-strip="tool"]')).toHaveCount(0);
   await hide(page).click();
-  await expect(details).toHaveCount(0);
+  await expect(details).toBeHidden();
   await expect(show(page)).toHaveAttribute("aria-expanded", "false");
 });
 
@@ -142,7 +142,7 @@ test("a card that does not fit folds the details first; the folded tool line lea
     await settleLayout(page);
     await settleLayout(page);
     const cls = (await card.getAttribute("class")) ?? "";
-    if (detailsAt === null && !(await page.locator(".hudToolDetails").count())) {
+    if (detailsAt === null && !(await page.locator(".hudToolDetails").isVisible())) {
       detailsAt = h;
       await expect(show(page), "the chevron says the details are folded").toHaveAttribute("aria-expanded", "false");
     }
@@ -172,14 +172,15 @@ test("a card that does not fit folds the details first; the folded tool line lea
 // operator: the HUD grows to show them): at every height the card keeps the
 // scale it has closed — the details open where they fit at that scale, or
 // stay folded (the chevron says so).
-test("opening the tool details never changes the DRO's scale — they open where they fit, or stay folded", async ({ page }) => {
+test("opening the tool details never changes the DRO's scale — a chevron opens them or is dimmed with its reason, never a tap that does nothing", async ({ page }) => {
   await openLayout(page, PROFILES[0]!, { name: "short", width: 1280, height: 800, touch: false });
   await publishToolTable([TOOL]);
   await loadTool(page, TOOL.Z, [430]);
   const card = page.locator(".hudCard");
   const scaleOf = async () => /\bhudScale-(\w+)\b/.exec((await card.getAttribute("class")) ?? "")?.[1] ?? null;
+  const why = page.getByRole("button", { name: "Why is this unavailable? No room for the details — enlarge the viewer", exact: true });
   const seen: string[] = [];
-  let opened = 0, folded = 0;
+  let opened = 0, dimmed = 0;
   test.setTimeout(90_000);
   for (let h = 800; h >= 300; h -= 20) {
     await page.setViewportSize({ width: 1280, height: h });
@@ -189,16 +190,26 @@ test("opening the tool details never changes the DRO's scale — they open where
     // Below the tool line's own fold there is no chevron to ask with.
     if (!(await show(page).isVisible())) break;
     const closed = await scaleOf();
+    if (await show(page).isDisabled()) {
+      // Fable R729 F3: no room at the closed card's pick — dimmed, and the
+      // tap answers at the control.
+      dimmed++;
+      seen.push(`${h}: ${closed} dimmed`);
+      await why.click();
+      await expect(page.locator(".btnHint"), `${h} px`).toContainText("No room for the details");
+      expect(await scaleOf(), `${h} px: the explanation changes nothing`).toBe(closed);
+      continue;
+    }
     await show(page).click();
     await settleLayout(page);
     await settleLayout(page);
     const open = await scaleOf();
-    const isOpen = (await page.locator(".hudToolDetails").count()) > 0;
-    if (isOpen) opened++; else folded++;
-    seen.push(`${h}: ${closed} → ${open}${isOpen ? " open" : " folded"}`);
-    expect(open, `${h} px: the scale with the details asked for (${seen.join(", ")})`).toBe(closed);
-    if (!isOpen) await expect(show(page)).toHaveAttribute("aria-expanded", "false");
+    const isOpen = await page.locator(".hudToolDetails").isVisible();
+    seen.push(`${h}: ${closed} → ${open}${isOpen ? " open" : " NOTHING"}`);
+    expect(isOpen, `${h} px: an enabled chevron opens the details (${seen.join(", ")})`).toBe(true);
+    expect(open, `${h} px: the scale with the details open (${seen.join(", ")})`).toBe(closed);
+    opened++;
   }
   expect(opened, seen.join(", ")).toBeGreaterThan(0);
-  expect(folded, seen.join(", ")).toBeGreaterThan(0);
+  expect(dimmed, seen.join(", ")).toBeGreaterThan(0);
 });

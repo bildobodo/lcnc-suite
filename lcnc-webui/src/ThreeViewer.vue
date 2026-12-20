@@ -6490,7 +6490,11 @@ const NARROW_VIEWER_PX = 440;
 // notesCompact: the last step — the findings card folds to ONE summary line
 // with an explicit "show" toggle (review round 6, UI-DI12: with the scrub
 // bar up, the fully folded DRO card and the findings still overlapped).
-const hudFit = reactive({ scale: viewerDefaults.hud.scale as (typeof HUD_SCALES)[number], fold: 0, notesCompact: false, narrow: false, overflow: false });
+// `detailsRoom`: the tool details would open at the closed card's pick (its
+// scale, nothing else folded, the findings unfolded) — else the chevron is
+// dimmed and says why; a tap never opens and closes them in one frame
+// (Fable R729 F3).
+const hudFit = reactive({ scale: viewerDefaults.hud.scale as (typeof HUD_SCALES)[number], fold: 0, notesCompact: false, narrow: false, overflow: false, detailsRoom: true });
 /** The operator opened the folded findings (a deliberate tap: the card may
  *  then cover the DRO until it is folded again). */
 const notesOpen = ref(false);
@@ -6504,6 +6508,7 @@ const toolWarn = computed(() => vst.value ? toolOffsetWarning(vst.value) : null)
 /** The tool line's details (plan speeds S3): folded by default, per page —
  *  not a setting. The fit collapses them first when the card does not fit. */
 const toolDetailsOpen = ref(false);
+const HUD_DETAILS_NO_ROOM = "No room for the details — enlarge the viewer";
 /** The details' row, read failure and re-read — here, in the always-mounted
  *  card, so a tool change re-reads while the details are folded. */
 const hudTool = useHudTool(() => vst.value?.tool_number ?? 0);
@@ -6644,13 +6649,17 @@ function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null,
   for (const t of tries) {
     if (fitsAs(t)) { pick = t; fits = true; break; }
   }
-  if (toolDetailsOpen.value && fits && pick.fold === HUD_FOLD.details && !pick.notesCompact) {
+  // Room for the details is measured whether they are open or not: a closed
+  // chevron with no room is dimmed with its reason.
+  let detailsRoom = false;
+  if (fits && pick.fold === HUD_FOLD.details && !pick.notesCompact) {
     const open = { ...pick, fold: 0 };
-    if (fitsAs(open)) pick = open;
+    detailsRoom = fitsAs(open);
+    if (detailsRoom && toolDetailsOpen.value) pick = open;
   }
   card.className = wasCard;
   if (notes) notes.className = wasNotes;
-  Object.assign(hudFit, { scale: pick.scale, fold: pick.fold, notesCompact: pick.notesCompact, narrow, overflow: !fits });
+  Object.assign(hudFit, { scale: pick.scale, fold: pick.fold, notesCompact: pick.notesCompact, narrow, overflow: !fits, detailsRoom });
   if (!pick.notesCompact) notesOpen.value = false;
   // Opened details that do not fit collapse — the chevron says so (it reads
   // "Show tool details" again); the card's shrink re-fits.
@@ -6917,7 +6926,7 @@ defineExpose({
       SIMULATION<template v-if="!hudFit.narrow"> &mdash; model shows the program, not the machine</template><HelpIcon v-else label="Simulation">The model shows the program, not the machine; machine controls stay locked until you exit.</HelpIcon>
     </div>
     <div v-show="hudVisible" ref="hudEl" class="hud hudCard overlay-card stack-tight"
-         :class="[`hudScale-${hudFit.scale}`, { hudFoldDetails: hudFit.fold >= HUD_FOLD.details, hudFoldMach: hudFit.fold >= HUD_FOLD.mach, hudFoldFS: hudFit.fold >= HUD_FOLD.fs, hudFoldTool: hudFit.fold >= HUD_FOLD.tool, hudFoldHead: hudFit.fold >= HUD_FOLD.head, hudFoldCorner: hudFit.fold >= HUD_FOLD.corner }]"
+         :class="[`hudScale-${hudFit.scale}`, { hudFoldDetails: hudFit.fold >= HUD_FOLD.details || !toolDetailsOpen, hudFoldMach: hudFit.fold >= HUD_FOLD.mach, hudFoldFS: hudFit.fold >= HUD_FOLD.fs, hudFoldTool: hudFit.fold >= HUD_FOLD.tool, hudFoldHead: hudFit.fold >= HUD_FOLD.head, hudFoldCorner: hudFit.fold >= HUD_FOLD.corner }]"
          :data-hud-fit="hudFit.overflow ? 'overflow' : 'fits'">
       <div class="hudGrid" :class="{ noMach: !hudCfg.showMachine }">
         <!-- The corner: empty — or, with the tool line folded, the loaded
@@ -6947,11 +6956,14 @@ defineExpose({
           <span class="hudToolText"><span>T{{ vst?.tool_number ?? NO_VALUE }}</span><span>Ø{{ fmtCoord(vst?.tool_diameter) }}</span><span>L{{ fmtCoord(vst?.tool_length) }}</span></span>
           <!-- The details behind one tap (plan speeds S3, operator 2026-12-19). -->
           <MachineBtn type="windowToggle" class="hudToolToggle" :aria-expanded="toolDetailsOpen"
+                      :disabled="!toolDetailsOpen && !hudFit.detailsRoom" :reason="HUD_DETAILS_NO_ROOM"
                       :aria-label="toolDetailsOpen ? 'Hide tool details' : 'Show tool details'"
                       :title="toolDetailsOpen ? 'Hide tool details' : 'Show tool details'"
                       @click="toolDetailsOpen = !toolDetailsOpen"><ChevronUp v-if="toolDetailsOpen" :size="14" /><ChevronDown v-else :size="14" /></MachineBtn>
         </div>
-        <HudToolDetails v-if="toolDetailsOpen" class="hudTool hudDetails"
+        <!-- Mounted while folded (hidden by .hudFoldDetails): the fit measures
+             their room whether they are open or not (Fable R729 F3). -->
+        <HudToolDetails class="hudTool hudDetails"
                         :toolNumber="vst?.tool_number ?? null" :row="hudTool.row.value" :tableError="hudTool.tableError.value"
                         :offsetState="hudToolOffset" @retry="hudTool.retry" />
       </template>
@@ -7193,7 +7205,9 @@ defineExpose({
 }
 .hudGrid.noMach { grid-template-columns: auto auto; }
 /* The fit's folds (fitHud): hidden by class, so each candidate is measured
-   on the live card; the operator's own toggles stay v-if. */
+   on the live card; the operator's own toggles stay v-if — but the tool
+   details, folded by class while closed too, so their room is measured
+   before the chevron is offered (Fable R729 F3). */
 .hudFoldMach .hudGrid { grid-template-columns: auto auto; }
 .hudFoldMach .hudMachCell,
 .hudFoldFS .hudFS,
