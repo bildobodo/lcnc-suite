@@ -16,16 +16,20 @@ import { effectScope, nextTick, ref, shallowRef, type EffectScope } from "vue";
 import { emptyLineIndex } from "./lineIndex";
 import type { ScrubTrack } from "../ws/bulkData";
 
-const status = shallowRef<{ data: Record<string, unknown> } | null>(null);
-const viewerGcode = shallowRef<{ scrubTrack: ScrubTrack; toolBasis?: number[] } | null>(null);
+const status = shallowRef<{ data: Record<string, unknown>; run_basis?: unknown } | null>(null);
+const viewerGcode = shallowRef<{ scrubTrack: ScrubTrack; toolBasis?: number[]; lines_untrusted?: boolean } | null>(null);
+/** No joints by default: the start guard (plan B) stays off — A's behaviour. */
+const viewerInit = ref<Record<string, unknown>>({ axes: ["X", "Y", "Z"] });
+/** The store's adoption of each status object (ws/statusStore.ts statusAdoptionOf). */
+const adoptions = new WeakMap<object, unknown>();
 vi.mock("../lcncWs", () => ({
-  status, viewerGcode,
-  viewerInit: ref({ axes: ["X", "Y", "Z"] }),
+  status, viewerGcode, viewerInit,
   gcodeContent: ref(null),
   emitTelemetry: () => {},
+  statusAdoptionOf: (st: unknown) => (st && typeof st === "object" ? adoptions.get(st) : undefined),
 }));
 
-const { useRunDisplay, runCum, runOffPath } = await import("./runDisplay");
+const { useRunDisplay, runCum, runOffPath, runStartPos } = await import("./runDisplay");
 const { runPlayhead } = await import("./runPlayhead");
 const { runLineState, subExecState } = await import("../trackHighlight");
 
@@ -44,6 +48,7 @@ let scope: EffectScope;
 beforeEach(() => {
   status.value = null;
   viewerGcode.value = null;
+  viewerInit.value = { axes: ["X", "Y", "Z"] };
   runPlayhead.value = null;
   runLineState.value = null;
   scope = effectScope();
@@ -198,5 +203,249 @@ describe("the run playhead strips the live tool offset, not the parse's basis", 
     tipAt(15.5, 50);           // the next valid position appears again
     await nextTick();
     expect(runPlayhead.value?.index).toBe(16);
+  });
+});
+
+// ---------- The run start guard (plan run-playhead B v8, Codex R727–R730) ----------
+// A re-run without a reload starts with the machine standing at the last
+// run's END pose for a few frames; the playhead projected it onto the
+// program's end (the operator's 99 % flash). The guard arms only at a FRESH
+// observed start (rule 1), holds every claim while the machine stands at the
+// idle pose (rule 3), keeps the last run's hint locked (rule 6) and hides the
+// last run's position until this run's first own (rule 7).
+
+const { resolveCurrentLine } = await import("../trackHighlight");
+const { buildLineIndex } = await import("./lineIndex");
+const IDLE = 1, AUTO = 2, MDI = 3;
+const GUARD_INIT = { axes: ["X", "Y", "Z"], joints: 3, joint_linear: [true, true, true], linear_unit: "mm" };
+const SUPPRESSED = { line: 0, trusted: false, subName: null };
+
+/** The coincident out-and-back (the operator's pass change and program end):
+ *  line 1 the start at (0, 0, 50), line 19 the plunge to (0, 0, 0), a cut out
+ *  along +X (lines 20–39) and back (40–59), line 229 the retract to
+ *  (0, 0, 50): the END pose is the START pose. A real line index. */
+function outAndBack(sub?: Uint8Array): ScrubTrack {
+  const pts: [number, number, number][] = [[0, 0, 50], [0, 0, 0]];
+  const lines = [1, 19];
+  for (let x = 1; x <= 20; x++) { pts.push([x, 0, 0]); lines.push(19 + x); }
+  for (let x = 19; x >= 0; x--) { pts.push([x, 0, 0]); lines.push(40 + (19 - x)); }
+  pts.push([0, 0, 50]); lines.push(229);
+  const t = trackOf(pts);
+  t.lines.set(lines);
+  t.lineIndex = buildLineIndex(t.lines, t.cum);
+  if (sub) Object.assign(t, { sub, subNames: ["s"] });
+  return t;
+}
+const END_CUM = 140;   // 50 + 20 + 20 + 50
+
+let clock = 10_000;
+/** Adopt a status as the store would, its adoption recorded: this connection
+ *  and epoch, a receipt 5 ms before the adoption — unless overridden. */
+function adopt(data: Record<string, unknown>, o: { runBasis?: unknown; qualifies?: boolean; epoch?: number; conn?: number } = {}) {
+  clock += 33;
+  const env = { data, run_basis: o.runBasis };
+  adoptions.set(env, { conn: o.conn ?? 1, epoch: o.epoch ?? 1, qualifies: o.qualifies ?? true, receipt: clock - 5, adoptedAt: clock });
+  status.value = env;
+}
+const rb = (runId: number, state = "sent", startLine: number | null = 0) => ({ run_id: runId, state, start_line: startLine });
+const pose = (x: number, y: number, z: number, offset: number[] | null = [0, 0, 0]) =>
+  (offset ? { joint_pos: [x, y, z], tool_offset: offset } : { joint_pos: [x, y, z] });
+const idleAt = (o: { ml?: number; runBasis?: unknown } = {}) =>
+  adopt({ interp_state: IDLE, task_mode: AUTO, ...pose(0, 0, 50), motion_line: o.ml ?? 229 }, { runBasis: o.runBasis ?? rb(6) });
+const runAt = (x: number, y: number, z: number, ml: number | null, o: { runBasis?: unknown; offset?: number[] | null; mode?: number; epoch?: number } = {}) =>
+  adopt({ interp_state: RUNNING, task_mode: o.mode ?? AUTO, ...pose(x, y, z, o.offset === undefined ? [0, 0, 0] : o.offset), motion_line: ml },
+        { runBasis: o.runBasis ?? rb(7), epoch: o.epoch });
+
+/** A fresh display showing `t`; `guarded` = viewer_init names the joints. */
+async function freshRun(t: ScrubTrack, guarded = true) {
+  scope.stop();
+  status.value = null;
+  runPlayhead.value = null;
+  runLineState.value = null;
+  viewerInit.value = guarded ? GUARD_INIT : { axes: ["X", "Y", "Z"] };
+  viewerGcode.value = { scrubTrack: t, toolBasis: [0, 0, 0] };
+  scope = effectScope();
+  scope.run(() => useRunDisplay());
+  await nextTick();
+}
+/** Two idle frames at the END pose (the last run's line 229), then the edge. */
+async function startAtEnd(o: { idleRb?: unknown; edgeRb?: unknown; edgeEpoch?: number; mode?: number } = {}) {
+  for (let i = 0; i < 2; i++) { idleAt({ runBasis: o.idleRb ?? rb(6) }); await nextTick(); }
+  runAt(0, 0, 50, 229, { runBasis: o.edgeRb ?? rb(7, "sent", 0), epoch: o.edgeEpoch, mode: o.mode });
+  await nextTick();
+}
+const noClaim = (why: string) => {
+  expect(runPlayhead.value, `${why}: no playhead`).toBeNull();
+  expect(runCum.value, `${why}: no cum`).toBeNull();
+  expect(runOffPath.value, `${why}: not off path`).toBe(false);
+  expect(runLineState.value, `${why}: SUPPRESS, never null`).toEqual(SUPPRESSED);
+  expect(resolveCurrentLine({ rls: runLineState.value, running: true, motionLine: 229, linesUntrusted: false, trustedLines: null }),
+         `${why}: no line in the code panel, no motion_line rescue`).toBeNull();
+};
+
+describe("the run start guard (plan run-playhead B)", () => {
+  it("the control without the guard: a re-run flashes the program's END (A)", async () => {
+    await freshRun(outAndBack(), false);
+    await startAtEnd();
+    expect(runCum.value, "A attaches the standing end pose at the end").toBe(END_CUM);
+    expect(runStartPos.value, "no guard: nothing hidden").toBeNull();
+  });
+
+  it("standing at the END pose after a fresh edge, seven frames with the old hint 229: no claim", async () => {
+    await freshRun(outAndBack());
+    await startAtEnd();
+    noClaim("the edge");
+    for (let i = 0; i < 6; i++) {
+      runAt(0, 0, 50, 229);
+      await nextTick();
+      noClaim(`frame ${i + 2}`);
+    }
+    expect(runStartPos.value, "the proven start from the top").toEqual({ cum: 0 });
+  });
+
+  it("MT727-01: gap, no track, motion_line 0, the first move with the stale 229, then 19 — never 229, 19 attaches", async () => {
+    const t = outAndBack();
+    await freshRun(t);
+    await startAtEnd();
+    const seen: number[] = [];
+    const note = () => { const l = runLineState.value; if (l?.trusted) seen.push(l.line); };
+    adopt({ interp_state: RUNNING, task_mode: AUTO, motion_line: 229 }, { runBasis: rb(7) });   // a gap: no joints, no offset
+    await nextTick();
+    noClaim("a gap keeps the guard");
+    viewerGcode.value = null;                       // no track shown
+    await nextTick();
+    expect(runLineState.value, "a track change while guarded: SUPPRESS").toEqual(SUPPRESSED);
+    runAt(0, 0, 50, 229);
+    await nextTick();
+    expect(runLineState.value, "no track, guarded: SUPPRESS").toEqual(SUPPRESSED);
+    viewerGcode.value = { scrubTrack: t, toolBasis: [0, 0, 0] };
+    await nextTick();
+    runAt(0, 0, 50, 0);
+    await nextTick();
+    noClaim("motion_line 0 at the idle pose");
+    runAt(0, 0, 45, 229);                           // the first move, the stale hint
+    await nextTick();
+    note();
+    expect(runLineState.value?.line, "the first move: never the stale 229").not.toBe(229);
+    runAt(0, 0, 40, 19);                            // the new line unlocks
+    await nextTick();
+    note();
+    expect(runLineState.value, "19 attaches").toMatchObject({ line: 19, trusted: true });
+    expect(seen.includes(229), `the lines shown: ${seen.join(", ")}`).toBe(false);
+  });
+
+  it("a track change while locked (the guard ended, the hint still stale): SUPPRESS, not null", async () => {
+    const t = outAndBack();
+    await freshRun(t);
+    await startAtEnd();
+    runAt(0, 0, 45, 229);                           // moved: the guard ends, the lock stays
+    await nextTick();
+    viewerGcode.value = { scrubTrack: outAndBack(), toolBasis: [0, 0, 0] };
+    await nextTick();
+    expect(runLineState.value).toEqual(SUPPRESSED);
+    adopt({ interp_state: RUNNING, task_mode: AUTO, motion_line: 229 }, { runBasis: rb(7) });   // a gap while locked
+    await nextTick();
+    expect(runLineState.value, "the gap path while locked: SUPPRESS").toEqual(SUPPRESSED);
+  });
+
+  it("moving with the offset missing ends the guard without a claim; the next frame projects; back at the idle pose: no re-arm", async () => {
+    await freshRun(outAndBack());
+    await startAtEnd();
+    runAt(0, 0, 45, 19, { offset: null });          // moved, no live offset
+    await nextTick();
+    expect(runPlayhead.value, "no offset: no claim this frame").toBeNull();
+    expect(runCum.value).toBeNull();
+    runAt(0, 0, 45, 19);
+    await nextTick();
+    expect(runCum.value, "the next frame with its offset projects (the plunge, 5 mm down)").toBeCloseTo(5, 3);
+    runAt(0, 0, 50, 19);                            // the idle pose again (an M600's way back)
+    await nextTick();
+    expect(runCum.value, "no re-arm: the guard ended for the run").not.toBeNull();
+  });
+});
+
+describe("the start guard arms only at a fresh observed start (rule 1)", () => {
+  it("no guard: the first status already running, an MDI start, an edge of another epoch — A attaches", async () => {
+    const cases: [string, () => Promise<void>][] = [
+      ["already running at the first status", async () => { runAt(0, 0, 50, 229); await nextTick(); }],
+      ["an MDI start", () => startAtEnd({ mode: MDI })],
+      ["a hide/show between the idle and the edge", () => startAtEnd({ edgeEpoch: 3 })],
+    ];
+    for (const [why, go] of cases) {
+      await freshRun(outAndBack());
+      await go();
+      expect(runCum.value, `${why}: A's behaviour`).toBe(END_CUM);
+      expect(runStartPos.value, `${why}: nothing hidden`).toBeNull();
+    }
+  });
+});
+
+describe("the last run's position is hidden; the start only where proven (rule 7)", () => {
+  it("both orders: a new record at the edge proves the start; the new id already at the idle does not", async () => {
+    await freshRun(outAndBack());
+    await startAtEnd({ idleRb: rb(6), edgeRb: rb(7, "sent", 20) });
+    expect(runStartPos.value, "line 20: the START of its motion (50), not its first point (51)").toEqual({ cum: 50 });
+    await freshRun(outAndBack());
+    await startAtEnd({ idleRb: rb(7, "sending", 20), edgeRb: rb(7, "sent", 20) });
+    expect(runStartPos.value, "the idle frame already carried the new id: not proven").toEqual({ cum: null });
+  });
+
+  it("no record, an unsent start, an unknown line, a line in a subroutine: hidden, never the old end", async () => {
+    const cases: [string, unknown, Uint8Array?][] = [
+      ["no record at the edge", null],
+      ["an unsent start", rb(7, "unsent", 0)],
+      ["an unknown start line", rb(7, "sent", null)],
+      ["a line inside a subroutine", rb(7, "sent", 20), Uint8Array.from([0xff, 0xff, 0, ...Array(40).fill(0xff)])],
+    ];
+    for (const [why, edgeRb, sub] of cases) {
+      await freshRun(outAndBack(sub));
+      for (let i = 0; i < 2; i++) { idleAt(); await nextTick(); }
+      adopt({ interp_state: RUNNING, task_mode: AUTO, ...pose(0, 0, 50), motion_line: 229 }, { runBasis: edgeRb });
+      await nextTick();
+      expect(runStartPos.value, why).toEqual({ cum: null });
+      noClaim(why);
+    }
+  });
+
+  it("a replaced track while hidden re-derives the start — a new object, also for the same number", async () => {
+    await freshRun(outAndBack());
+    await startAtEnd({ edgeRb: rb(7, "sent", 20) });
+    const before = runStartPos.value;
+    viewerGcode.value = { scrubTrack: outAndBack(), toolBasis: [0, 0, 0] };
+    await nextTick();
+    expect(runStartPos.value).toEqual({ cum: 50 });
+    expect(runStartPos.value, "a new object: the bar re-applies it after its own reset").not.toBe(before);
+    viewerGcode.value = { scrubTrack: outAndBack(Uint8Array.from([0xff, 0xff, 0, ...Array(40).fill(0xff)])), toolBasis: [0, 0, 0] };
+    await nextTick();
+    expect(runStartPos.value, "line 20 in a subroutine on the new track: hidden").toEqual({ cum: null });
+  });
+
+  it("after the guard ends, frames without a position keep it hidden; the first own position ends it", async () => {
+    for (const [why, edgeRb, held] of [["unproven", null, { cum: null }], ["proven", rb(7, "sent", 0), { cum: 0 }]] as const) {
+      await freshRun(outAndBack());
+      for (let i = 0; i < 2; i++) { idleAt(); await nextTick(); }
+      adopt({ interp_state: RUNNING, task_mode: AUTO, ...pose(0, 0, 50), motion_line: 229 }, { runBasis: edgeRb });
+      await nextTick();
+      runAt(0, 0, 45, 19, { offset: null });       // moved: the guard ends, no position yet
+      await nextTick();
+      adopt({ interp_state: RUNNING, task_mode: AUTO, motion_line: 19 }, { runBasis: rb(7) });   // a gap
+      await nextTick();
+      expect(runStartPos.value, `${why}: still held after the guard`).toEqual(held);
+      expect(runCum.value).toBeNull();
+      runAt(0, 0, 45, 19);                          // this run's first own position
+      await nextTick();
+      expect(runCum.value, `${why}: attached`).toBeCloseTo(5, 3);
+      expect(runStartPos.value, `${why}: nothing hidden any more`).toBeNull();
+    }
+  });
+
+  it("the run's end drops what was hidden", async () => {
+    await freshRun(outAndBack());
+    await startAtEnd();
+    expect(runStartPos.value).not.toBeNull();
+    idleAt();
+    await nextTick();
+    expect(runStartPos.value).toBeNull();
+    expect(runLineState.value).toBeNull();
   });
 });

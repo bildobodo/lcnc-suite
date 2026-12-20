@@ -1,0 +1,123 @@
+// The run start guard's pure rules (plan run-playhead B v8, Codex R727–R730):
+// the joints' tolerances from viewer_init (rule 2, MT727-04), the arming at a
+// fresh observed start (rule 1, MT727-03) and the start's place on the track
+// (rule 7, MT728-02).
+import { describe, expect, it } from "vitest";
+import { buildLineIndex } from "./lineIndex";
+import { guardArms, IDLE_AGE_MAX_MS, jointTolerances, movedFrom, poseOf, startCumOf, type Adoption, type IdleRef } from "./runStartGuard";
+import type { ScrubTrack } from "../ws/bulkData";
+
+const MM = { joints: 3, joint_linear: [true, true, true], linear_unit: "mm" };
+
+describe("the joints' tolerances (rule 2)", () => {
+  it("linear 0.01 mm in the declared unit, rotary 0.01°", () => {
+    expect(jointTolerances(MM)).toEqual([0.01, 0.01, 0.01]);
+    const inch = jointTolerances({ joints: 2, joint_linear: [false, true], linear_unit: "in" })!;
+    expect(inch[0]).toBe(0.01);
+    expect(inch[1]).toBeCloseTo(0.01 / 25.4, 12);
+  });
+
+  it("anything missing or unknown: no tolerances — the guard stays off (A)", () => {
+    const off: [string, unknown][] = [
+      ["no viewer_init", null],
+      ["no count", { joint_linear: [true], linear_unit: "mm" }],
+      ["a zero count", { joints: 0, joint_linear: [], linear_unit: "mm" }],
+      ["no types", { joints: 3, linear_unit: "mm" }],
+      ["types shorter than the count", { joints: 3, joint_linear: [true, true], linear_unit: "mm" }],
+      ["a type not a boolean", { joints: 2, joint_linear: [true, 1], linear_unit: "mm" }],
+      ["an unknown unit", { joints: 3, joint_linear: [true, true, true], linear_unit: "cm" }],
+      ["no unit", { joints: 3, joint_linear: [true, true, true], linear_unit: null }],
+    ];
+    for (const [why, init] of off) expect(jointTolerances(init as never), why).toBeNull();
+  });
+
+  it("the inch probe: a LINEAR entry moved 0.005 in ends the guard, a ROTARY entry moved 0.005° keeps it", () => {
+    // a swapped order: joint 0 rotary, joint 1 linear, on an inch machine
+    const tol = jointTolerances({ joints: 2, joint_linear: [false, true], linear_unit: "in" })!;
+    const pose = [10, 2];
+    expect(movedFrom([10, 2.005], pose, tol), "0.005 in = 0.127 mm on the linear joint").toBe(true);
+    expect(movedFrom([10.005, 2], pose, tol), "0.005° on the rotary joint").toBe(false);
+  });
+
+  it("a padded 16-entry vector is valid (only the configured joints count); short or non-finite is not", () => {
+    const sixteen = [1, 2, 3, ...Array(13).fill(0)];
+    expect(poseOf(sixteen, 3)).toEqual([1, 2, 3]);
+    expect(poseOf([1, 2], 3), "shorter than the count").toBeNull();
+    expect(poseOf([1, NaN, 3], 3), "a non-finite entry").toBeNull();
+    expect(poseOf(null, 3)).toBeNull();
+    expect(movedFrom([1, 2], [1, 2, 3], [0.01, 0.01, 0.01]), "a frame without a valid vector proves no motion").toBeNull();
+  });
+
+  it("XYYZ (4 joints, axes XYZ): a move only at joint 3 is a move", () => {
+    const tol = jointTolerances({ joints: 4, joint_linear: [true, true, true, true], linear_unit: "mm" })!;
+    expect(movedFrom([0, 0, 0, 0.02], [0, 0, 0, 0], tol)).toBe(true);
+    expect(movedFrom([0, 0, 0, 0.005], [0, 0, 0, 0], tol)).toBe(false);
+  });
+});
+
+describe("arming at a fresh observed start (rule 1)", () => {
+  const idle = (o: Partial<IdleRef> = {}): IdleRef => ({ conn: 3, epoch: 2, receipt: 1000, pose: [0, 0, 0], motionLine: 229, runId: 7, ...o });
+  const edge = (o: Partial<Adoption> = {}): Adoption => ({ conn: 3, epoch: 2, qualifies: true, receipt: 1200, adoptedAt: 1250, ...o });
+
+  it("the regular case: the idle adopted ≤ 1000 ms before, same connection and epoch, AUTO", () => {
+    expect(guardArms({ idle: idle(), edge: edge(), taskModeAuto: true })).toBe(true);
+    expect(guardArms({ idle: idle(), edge: edge({ adoptedAt: 1000 + IDLE_AGE_MAX_MS }), taskModeAuto: true }), "exactly the bound").toBe(true);
+  });
+
+  it("no guard: unproven connection, epoch, receipt, age, mode or pose", () => {
+    const no: [string, IdleRef | null, Adoption | undefined, boolean][] = [
+      ["no idle seen (the first status of a connection already running)", null, edge(), true],
+      ["no adoption of the edge", idle(), undefined, true],
+      ["the edge does not qualify (hidden page, no receipt, other epoch)", idle(), edge({ qualifies: false }), true],
+      ["another connection", idle(), edge({ conn: 4 }), true],
+      ["a hide/show between idle and edge (epoch 2 → 4)", idle(), edge({ epoch: 4 }), true],
+      ["an old frame adopted after a show (its old epoch)", idle({ epoch: 4 }), edge({ epoch: 2 }), true],
+      ["the idle older than 1000 ms at the edge's adoption", idle(), edge({ adoptedAt: 1000 + IDLE_AGE_MAX_MS + 1 }), true],
+      ["a merged batch: the idle's receipt after the edge's adoption", idle({ receipt: 1300 }), edge(), true],
+      ["an MDI start", idle(), edge(), false],
+      ["no valid pose at the idle", idle({ pose: null }), edge(), true],
+    ];
+    for (const [why, i, e, auto] of no) expect(guardArms({ idle: i, edge: e, taskModeAuto: auto }), why).toBe(false);
+  });
+
+  it("a batch: idle at 10 ms adopted, idle at 50 and AUTO at 2020 in one flush — the adopted idle's age decides", () => {
+    // the flush's oldest receipt is 50, but the 50 ms idle was never adopted
+    // on its own: the reference is the idle adopted at 10 ms
+    expect(guardArms({ idle: idle({ receipt: 10 }), edge: edge({ receipt: 50, adoptedAt: 2020 }), taskModeAuto: true })).toBe(false);
+  });
+});
+
+/** A track from its line per point and cum (lines=[1,4,19], cum=[0,10,128]). */
+function track(lines: number[], cum: number[], extra: Partial<ScrubTrack> = {}): ScrubTrack {
+  const n = lines.length;
+  const t = {
+    pos: new Float32Array(n * 3), abc: new Float32Array(n * 3), cum: Float32Array.from(cum),
+    lines: Uint32Array.from(lines), rapid: new Uint8Array(n), count: n, timeBased: false, ...extra,
+  } as unknown as ScrubTrack;
+  t.lineIndex = buildLineIndex(t.lines, t.cum);
+  return t;
+}
+
+describe("where a start stands on the shown track (rule 7)", () => {
+  const t = track([1, 4, 19], [0, 10, 128]);
+
+  it("line 0 → 0; line 19 → the START of its motion (10), never its first point (128, the end)", () => {
+    expect(startCumOf(t, 0, false)).toBe(0);
+    expect(startCumOf(t, 19, false)).toBe(10);
+  });
+
+  it("not provable → hidden: no track, unknown line, a line without points, several spans, a subroutine, untrusted", () => {
+    expect(startCumOf(null, 0, false), "no track").toBeNull();
+    expect(startCumOf(t, null, false), "unknown start line").toBeNull();
+    expect(startCumOf(t, 7, false), "no point on the line").toBeNull();
+    const twice = track([1, 19, 4, 19], [0, 5, 10, 20]);
+    expect(startCumOf(twice, 19, false), "two separate spans (lineRange merges them)").toBeNull();
+    const sub = track([1, 4, 19], [0, 10, 128], { sub: Uint8Array.from([0xff, 0xff, 0]), subNames: ["s"] } as Partial<ScrubTrack>);
+    expect(startCumOf(sub, 19, false), "inside a marked subroutine").toBeNull();
+    const notOk = track([1, 4, 19], [0, 10, 128], { lineOk: Uint8Array.from([1, 1, 0]) } as Partial<ScrubTrack>);
+    expect(startCumOf(notOk, 19, false), "the point's line not this file's").toBeNull();
+    expect(startCumOf(t, 19, true), "a legacy track whose lines are untrusted").toBeNull();
+    const ok = track([1, 4, 19, 19], [0, 10, 128, 140], { lineOk: Uint8Array.from([1, 1, 1, 1]) } as Partial<ScrubTrack>);
+    expect(startCumOf(ok, 19, true), "per-point trust wins over the wholesale flag; one span of two points").toBe(10);
+  });
+});

@@ -7,14 +7,16 @@
 // simulation is off has no timeline and still sees its run and its marks.
 // ThreeViewer runs both, once.
 import { computed, onUnmounted, ref, shallowRef, watch } from "vue";
-import { status, viewerGcode, viewerInit, gcodeContent, emitTelemetry } from "../lcncWs";
-import { INTERP_IDLE } from "../lcnc";
+import { status, viewerGcode, viewerInit, gcodeContent, emitTelemetry, statusAdoptionOf } from "../lcncWs";
+import { INTERP_IDLE, TASK_MODE_AUTO } from "../lcnc";
+import { parseRunBasis } from "../runBasis";
 import { simMode } from "../simMode";
 import { lineRange } from "./lineIndex";
 import { machineFromJoints, displayLineForPoint, atTrackEnd, lineSpanCum, programEndLine } from "./scrubTrack";
 import { createRunWatcher } from "./runWatcher";
 import { runPlayhead } from "./runPlayhead";
-import { runLineState, subExecState } from "../trackHighlight";
+import { runLineState, subExecState, type RunLineState } from "../trackHighlight";
+import { guardArms, jointTolerances, movedFrom, poseOf, startCumOf, type IdleRef } from "./runStartGuard";
 import { specFromWire } from "./kins";
 import { epochTermsFor, type WcsTableRow } from "./wcsEpochs";
 import { EVENT_NONE } from "./eventIndex";
@@ -108,6 +110,21 @@ export const runCum = ref<number | null>(null);
 /** The machine is somewhere the program never goes (toolchange park): the
  *  playhead frozen, the line suppressed. */
 export const runOffPath = ref(false);
+/** The run's position while the start guard hides the last run's (plan
+ *  run-playhead B rule 7): null = nothing hidden (runCum governs); `{ cum:
+ *  null }` = no position — the bar shows none, no time, no percent; `{ cum:
+ *  c }` = the PROVEN start of this run. A new object per derivation (a track
+ *  change re-derives it, also to the same number). Ends at this run's first
+ *  own position. */
+export const runStartPos = shallowRef<{ cum: number | null } | null>(null);
+
+/** The code panel's line while the start guard stands or the last run's
+ *  hint is locked (rules 3, 4, 6): no claim and no motion_line rescue — no
+ *  `offPath`. One object: re-publishing it triggers nothing. */
+const SUPPRESS: RunLineState = Object.freeze({ line: 0, trusted: false, subName: null });
+
+/** A positive integer program line, else null. */
+const lineNo = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
 
 // ui.playhead_slow telemetry: the watcher self-times; anything past the
 // budget is worth a trace row, rate-limited so a bad state can't flood.
@@ -148,8 +165,46 @@ export function useRunDisplay(): void {
   const watcher = createRunWatcher();
   let lastSlowEmit = 0;
   let wasRunning = false;
+  // The start guard (plan run-playhead B v8, viewer/runStartGuard.ts): per
+  // configured joint its tolerance from viewer_init (null: no guard, A).
+  const tolerances = computed(() => jointTolerances(viewerInit.value as Record<string, unknown> | null));
+  /** The last status seen EXPLICITLY idle whose adoption qualified (rule 1). */
+  let idleRef: IdleRef | null = null;
+  /** This run's guard while it stands: the idle pose (rules 3, 5). */
+  let guard: { pose: number[]; tol: number[] } | null = null;
+  /** The last run's motion_line, treated as absent until a new positive line (rule 6). */
+  let lock: { stale: number | null } | null = null;
+  /** The last run's position hidden until this run's first own (rule 7):
+   *  the PROVEN start line, null when not proven. */
+  let hide: { startLine: number | null } | null = null;
+  const startPos = (h: { startLine: number | null }) => ({
+    cum: h.startLine == null ? null : startCumOf(track.value, h.startLine, !!viewerGcode.value?.lines_untrusted),
+  });
+  /** No claim this frame (rule 3), the line suppressed. */
+  const noClaim = (line: RunLineState | null) => {
+    runPlayhead.value = null;
+    runOffPath.value = false;
+    runCum.value = null;
+    runLineState.value = line;
+    subExecState.value = null;
+  };
 
   watch(st, (d) => {
+    // The idle reference (rule 1): an EXPLICIT idle adopted on this
+    // connection, in this visibility epoch, visible, with a receipt.
+    if (d.interp_state === INTERP_IDLE) {
+      const a = statusAdoptionOf(status.value);
+      if (a?.qualifies && a.epoch != null && a.receipt != null) {
+        const tol = tolerances.value;
+        const rid = (status.value?.run_basis as { run_id?: unknown } | null | undefined)?.run_id;
+        idleRef = {
+          conn: a.conn, epoch: a.epoch, receipt: a.receipt,
+          pose: tol ? poseOf(d.joint_pos, tol.length) : null,
+          motionLine: lineNo(d.motion_line),
+          runId: typeof rid === "number" ? rid : null,
+        };
+      }
+    }
     // A run's start and end reset the display FIRST, in this frame — a
     // separate watch on `running` ran after this one and wiped the first
     // frame's projection (an off-path start read "···" until the next frame).
@@ -160,28 +215,59 @@ export function useRunDisplay(): void {
       runPlayhead.value = null;
       runOffPath.value = false;
       runCum.value = null;
+      guard = null; lock = null; hide = null;
+      runStartPos.value = null;
+      if (r) {
+        // Armed only at a fresh observed start (rule 1); the start shown
+        // only when THIS run's record proves it (rule 7).
+        const tol = tolerances.value, idle = idleRef;
+        if (tol && idle?.pose && idle.pose.length === tol.length
+            && guardArms({ idle, edge: statusAdoptionOf(status.value), taskModeAuto: d.task_mode === TASK_MODE_AUTO })) {
+          guard = { pose: idle.pose, tol };
+          lock = { stale: idle.motionLine };
+          const rb = parseRunBasis(status.value?.run_basis);
+          const proven = rb != null && rb.runId !== idle.runId && (rb.state === "sending" || rb.state === "sent") && rb.startLine != null;
+          hide = { startLine: proven ? rb.startLine : null };
+          runStartPos.value = startPos(hide);
+          runLineState.value = SUPPRESS;
+          if (!simMode.value) subExecState.value = null;
+        }
+      }
       if (!r) runLineState.value = null;
       if (!r && !simMode.value) subExecState.value = null;
     }
     if (!r || simMode.value) return;
-    const t = track.value;
     const jp = d.joint_pos;
-    if (!t) return;
+    // The last run's hint unlocks at a NEW positive line (rule 6).
+    if (lock) {
+      const ml = lineNo(d.motion_line);
+      if (ml != null && ml !== lock.stale) lock = null;
+    }
+    // While the machine stands at the idle pose, or the frame proves no
+    // motion: no claim (rules 3, 5). The first move ends the guard for the
+    // run — also without a live offset (the projection then waits for it).
+    if (guard) {
+      if (movedFrom(jp, guard.pose, guard.tol) === true) guard = null;
+      else { noClaim(SUPPRESS); return; }
+    }
+    const t = track.value;
+    if (!t) {
+      if (lock) runLineState.value = SUPPRESS;   // rule 4: never null while locked
+      return;
+    }
     // The LIVE tool offset (liveWcsOf): the joints are physical, never
     // inverted with the parse's tool basis. Unknown joints or an unknown
     // offset — alone or together: no claim this frame, the last position is
     // not left standing (Codex R723 MT-I182).
     const live = liveWcsOf(d);
     if (!Array.isArray(jp) || !live) {
-      runPlayhead.value = null;
-      runOffPath.value = false;
-      runCum.value = null;
-      runLineState.value = null;
-      subExecState.value = null;
+      noClaim(lock ? SUPPRESS : null);   // rule 4: SUPPRESS while locked
       return;
     }
     const trusted = !viewerGcode.value?.lines_untrusted;
-    const line = trusted ? (d.motion_line as number | null | undefined) : null;
+    // The lock applies BEFORE the span is formed (rule 6): neither the hint
+    // nor the fallback kins mode and plane frame come from the stale line.
+    const line = trusted && !lock ? (d.motion_line as number | null | undefined) : null;
     const span = line ? lineRange(t.lineIndex, line) : undefined;
     // Forward kins for the live joints: the machine's ACTUAL switchkins pin
     // and plane frame when sampled — same authority as the joints being
@@ -211,12 +297,15 @@ export function useRunDisplay(): void {
       // back to motion_line's colliding sub numbers. offPath (W5) lets
       // resolveCurrentLine apply the text-trusted motion_line rescue (the
       // approach executing a real main line).
-      runLineState.value = { line: 0, trusted: false, subName: null, offPath: true };
+      // Locked (rule 6): no `offPath` — no motion_line rescue of the stale line.
+      runLineState.value = lock ? SUPPRESS : { line: 0, trusted: false, subName: null, offPath: true };
       subExecState.value = null;
       return;
     }
     if (out.cum == null) return;
     runCum.value = out.cum;
+    // This run's first own position: nothing is hidden any more (rule 7).
+    if (hide) { hide = null; runStartPos.value = null; }
     // End state (W3 P4): the playhead pinned at the terminal vertex has
     // nothing further to attribute — trailing non-motion lines (M2) are
     // unknowable, so present "end" instead of freezing on the last line.
@@ -248,11 +337,10 @@ export function useRunDisplay(): void {
   // (runDisplay.test.ts).
   watch(track, () => {
     watcher.reset();
-    runPlayhead.value = null;
-    runOffPath.value = false;
-    runCum.value = null;
-    runLineState.value = null;
-    subExecState.value = null;
+    noClaim(wasRunning && (guard || lock) ? SUPPRESS : null);   // rule 4
+    // The hidden start re-derived on the new track (rule 7) — a new object
+    // also for the same number: the bar resets its position at a change.
+    if (hide) runStartPos.value = startPos(hide);
   });
 }
 

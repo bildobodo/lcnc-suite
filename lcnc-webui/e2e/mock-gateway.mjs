@@ -429,6 +429,9 @@ const VIEWER_INIT = {
     kinematics: [],
     axes: ["X", "Y", "Z"],
     machine_bounds: { origin: [0, 0, 0], size: [100, 100, 100] },
+    // the configured joints and the declared unit (the run start guard,
+    // plan run-playhead B rule 2); `setAxes` re-derives them
+    joints: 3, joint_linear: [true, true, true], linear_unit: "mm",
   },
 };
 
@@ -445,9 +448,11 @@ let _gcodeVer = 0;
 // (setKins, rebuildInit) must carry it, or the six-axis strip collapses
 // back to XYZ mid-spec.
 let _axes = null;
+// An axis set's init fields: one joint per letter (trivkins), X Y Z U V W linear.
+const axesInit = (axes) => ({ axes, joints: axes.length, joint_linear: axes.map(a => "XYZUVW".includes(a)) });
 function initFrame() {
   _initRev++;
-  activeViewerInit = { ...activeViewerInit, data: { ...activeViewerInit.data, ...(_axes ? { axes: _axes } : {}), _rev: _initRev } };
+  activeViewerInit = { ...activeViewerInit, data: { ...activeViewerInit.data, ...(_axes ? axesInit(_axes) : {}), _rev: _initRev } };
   return activeViewerInit;
 }
 

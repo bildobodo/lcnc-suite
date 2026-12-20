@@ -16873,6 +16873,10 @@ def build_viewer_init(stl_base_url: str) -> Dict[str, Any]:
         "toolGroup": cfg.get("toolGroup"),
         "kins": kins_decl,
         "ini_config": ini_config,
+        # [TRAJ] LINEAR_UNITS as declared ("mm" / "in"), None when unread or
+        # unknown — never get_machine_units()'s mm for an unknown word (the
+        # run start guard's tolerance, plan run-playhead B rule 2)
+        "linear_unit": _declared_linear_unit(),
     }
     _bvi_total = (time.monotonic() - _bvi_t0) * 1000
     _trace.emit(
@@ -19998,7 +20002,11 @@ async def ws_endpoint(ws: WebSocket):
                         _t = time.monotonic()
                         try:
                             _set_phase(f"build_viewer_init client#{client_id}")
-                            await _send_or_end({"type": "viewer_init", "data": build_viewer_init(stl_base_url)})
+                            # + the configured joints of THIS tick (run start guard, plan
+                            # run-playhead B rule 2) — per poll, outside the cached build
+                            await _send_or_end({"type": "viewer_init", "data": {
+                                **build_viewer_init(stl_base_url),
+                                **_ws_fanout_mod.viewer_init_joints(pub.joint_linear)}})
                             client.viewer_init_sent = True
                             _trace.emit(
                                 "ws.conn.viewer_init",

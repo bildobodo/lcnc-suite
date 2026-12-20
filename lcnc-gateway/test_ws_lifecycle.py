@@ -59,6 +59,7 @@ class TestViewerInitSingleSend(unittest.TestCase):
         transitions back to disconnected.
         """
         counts = 0
+        vinit: dict = {}
         saw_status = 0
         deadline = time.monotonic() + 15.0
         # Only the FAKE binding gets the connect pin: under `unittest`
@@ -88,6 +89,7 @@ class TestViewerInitSingleSend(unittest.TestCase):
                         t = msg.get("type", "?")
                         if t == "viewer_init":
                             counts += 1
+                            vinit = msg.get("data") or {}
                         elif t in ("status", "status_delta", "status_error"):
                             saw_status += 1
                         time.sleep(0.02)
@@ -96,6 +98,11 @@ class TestViewerInitSingleSend(unittest.TestCase):
             gateway._nml_connectable = orig_nml
             link_fixture.restore(conn)
         self.assertEqual(counts, 1, f"viewer_init must be sent exactly once per connect, saw {counts}")
+        # the run start guard's wire (plan run-playhead B rule 2): the
+        # configured joints of the tick it was sent on and the declared unit
+        # ride the frame — present, None where unread (the fake declares none)
+        for key in ("joints", "joint_linear", "linear_unit"):
+            self.assertIn(key, vinit, f"viewer_init lacks {key}")
 
 
 class TestShutdownGoodbyeOnCancel(unittest.TestCase):

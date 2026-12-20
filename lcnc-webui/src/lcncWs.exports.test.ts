@@ -39,7 +39,7 @@ const REF_EXPORTS = [
 const FN_EXPORTS = [
   "acknowledgeSafetyTrip", "awaitReply", "clearAllMessages", "connectWs", "dismissMessage",
   "emitTelemetry", "getTimingCsv", "markMessagesRead", "nextReqId", "noteWitnessDone", "onStartAdmission", "previewRefreshLabel", "pushMessage", "request", "resetTimingStats",
-  "saveSettings", "send", "sendStop", "setJogLeaseFrameHandler", "startAdmitted", "statusReceiptOf", "tripReasonLabel",
+  "saveSettings", "send", "sendStop", "setJogLeaseFrameHandler", "startAdmitted", "statusAdoptionOf", "statusReceiptOf", "tripReasonLabel",
 ] as const;
 
 const VALUE_EXPORTS = [...REF_EXPORTS, ...FN_EXPORTS].sort();

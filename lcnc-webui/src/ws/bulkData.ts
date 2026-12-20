@@ -80,6 +80,13 @@ export interface ViewerInit {
     params: Record<string, number>;
   } | null;
   ini_config?: Record<string, any>;
+  /** The configured joints and per joint LINEAR (true) or rotary, from the
+   *  tick the frame was sent on; null when unread (plan run-playhead B rule
+   *  2 — the run start guard then stays off). */
+  joints?: number | null;
+  joint_linear?: boolean[] | null;
+  /** [TRAJ] LINEAR_UNITS as declared, null when unread or unknown. */
+  linear_unit?: "mm" | "in" | null;
   [key: string]: any;  // gateway adds occasional extras (e.g. timestamp, git_sha)
 }
 // Execution-ordered feed+rapid merge for the program scrub (stage 2), built

@@ -509,6 +509,19 @@ class StatusPublication:
     pos_origin: Optional[Dict[str, str]] = None
 
 
+def viewer_init_joints(joint_linear: Optional[Sequence[bool]]) -> Dict[str, Any]:
+    """The configured joints for `viewer_init` (plan run-playhead B rule 2,
+    Codex R728 Q728-1 (b)): their count and per joint LINEAR (True) or rotary
+    — the types the poll derives for the quiet send (STAT jointType), from the
+    tick the viewer_init is sent on. Unknown (no joints read, a type missing
+    or unknown): both None — the client's run start guard then stays off,
+    never a guessed type. Pure."""
+    if not joint_linear:
+        return {"joints": None, "joint_linear": None}
+    types = [bool(t) for t in joint_linear]
+    return {"joints": len(types), "joint_linear": types}
+
+
 def build_status_envelope(
     *,
     status_data: Any,

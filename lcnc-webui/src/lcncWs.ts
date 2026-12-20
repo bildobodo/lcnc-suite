@@ -60,6 +60,7 @@ export {
   previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, type PreviewRefresh,
   previewFailed, type PreviewFailed, previewInvalid, type PreviewInvalid, previewRevalidated,
   previewTableStale, previewBasisPending, previewOrigin, runBasis, rflStatus, startAskVoided, driftDecision, previewWait, statusReceiptOf,
+  statusAdoptionOf, type StatusAdoption,
   startAdmitted, onStartAdmission,
   coordBasis,
   latency, networkLatency, timingStats, messages, unreadCount,

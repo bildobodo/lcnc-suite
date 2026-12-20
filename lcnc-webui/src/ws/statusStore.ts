@@ -81,6 +81,10 @@ export interface WsStatus {
   probe_calibration?: ProbeCalibration | null;
   cal_candidate?: CalCandidate | null;
   probe_booking?: ProbeBooking | null;
+  // The run record (`_run_basis_status`) as THIS frame carried it — the run
+  // display reads it from the adopted status itself (plan run-playhead B rule
+  // 7); `runBasis` follows the receipt, before the frame is adopted.
+  run_basis?: unknown;
 }
 
 /** Per parameter number, what the gateway knows the interpreter holds and
@@ -542,6 +546,26 @@ export const statusFresh = ref(false);
 export function statusReceiptOf(st: unknown): number | undefined {
   return st && typeof st === "object" ? _rxOf.get(st) : undefined;
 }
+
+/** How a flushed status object was ADOPTED (plan run-playhead B rule 1,
+ *  Codex R727 MT727-03): the connection its frames came on, the visibility
+ *  epoch it echoes (null: none), whether it qualifies — this connection, this
+ *  epoch, the page visible AND a socket receipt — the oldest receipt of its
+ *  frames and the moment of the adoption (both on the global clock,
+ *  `performance.timeOrigin + now`). The run display arms its start guard only
+ *  on a fresh observed start. Nothing new on the wire. */
+export interface StatusAdoption {
+  conn: number;
+  epoch: number | null;
+  qualifies: boolean;
+  receipt: number | undefined;
+  adoptedAt: number;
+}
+const _adoptionOf = new WeakMap<object, StatusAdoption>();
+/** The adoption of this status object; undefined for one no flush adopted. */
+export function statusAdoptionOf(st: unknown): StatusAdoption | undefined {
+  return st && typeof st === "object" ? _adoptionOf.get(st) : undefined;
+}
 let _lastToolMeta: { num: number; meta: any } | null = null;
 
 // ---------- The collision check's start admission (plan checks v3 §2, R516 B) ----------
@@ -905,12 +929,17 @@ function _flushPending(): void {
     // `status.value`, so it always carries the freshest fetched value even if
     // that fetch resolved while this frame was sitting in the buffer.
     _applyBulkCarry(_pendingStatus);
-    if (_pendingRx > 0) _rxOf.set(_pendingStatus, _pendingRx);
+    const rx = _pendingRx > 0 ? _pendingRx : undefined;
+    if (rx !== undefined) _rxOf.set(_pendingStatus, rx);
     _pendingRx = 0;
     const st = _pendingStatus;
     // a status recorded for THIS connection and THIS epoch, adopted now (an
     // older frame, another connection's, a hidden page's opens nothing)
     const qualifies = _pendingConn === _conn && typeof st.vis_epoch === "number" && st.vis_epoch === _visEpoch && !_pageHidden;
+    _adoptionOf.set(st, {
+      conn: _pendingConn, epoch: typeof st.vis_epoch === "number" ? st.vis_epoch : null,
+      qualifies: qualifies && rx !== undefined, receipt: rx, adoptedAt: performance.timeOrigin + performance.now(),
+    });
     status.value = st;
     // adopted together: the status and that it is this connection's
     statusFresh.value = _pendingGen === _connGen;

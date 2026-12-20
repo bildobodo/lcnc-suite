@@ -24,7 +24,7 @@ import {
   type ScrubSample,
 } from "./viewer/scrubTrack";
 import { runLineState, subExecState } from "./trackHighlight";
-import { publishSubExec, runCum, runOffPath, spanAtOrAfterLine, toolChangeLines, wcsOf } from "./viewer/runDisplay";
+import { publishSubExec, runCum, runOffPath, runStartPos, spanAtOrAfterLine, toolChangeLines, wcsOf } from "./viewer/runDisplay";
 import { specFromWire } from "./viewer/kins";
 import { epochTermsFor, epochWcsList, usedWcsRowsKey, type WcsTableRow } from "./viewer/wcsEpochs";
 import { twpPlaneForSample } from "./viewer/twpPlaneFrame";
@@ -465,6 +465,8 @@ watch(running, (r) => {
 });
 watch(baseTrack, () => {
   exitSim(); entryTrack.value = null; sPos.value = 0;
+  // a run's hidden start stays where it was proven (plan run-playhead B rule 7)
+  if (running.value && runStartPos.value) sPos.value = runStartPos.value.cum ?? 0;
 });
 watch(machineOff, (off) => { if (!off) exitSim(); });
 // The device's simulation switched off: the mode and the playback end NOW —
@@ -594,6 +596,12 @@ const posLabel = computed(() => {
 // simulation has no timeline, and still sees its run); the bar follows it.
 const motionLine = computed(() => st.value.motion_line as number | null | undefined);
 watch(runCum, c => { if (c != null && running.value && !simMode.value) sPos.value = c; });
+// A start the run display guards (plan run-playhead B rule 7): the last run's
+// end never stands on the bar. A proven start stands at its place; an
+// unproven one shows NO position — no thumb, no time, no percent — until this
+// run's first own position (runStartPos turns null, runCum governs).
+watch(runStartPos, p => { if (p && running.value && !simMode.value) sPos.value = p.cum ?? 0; });
+const runNoPos = computed(() => running.value && !simMode.value && runStartPos.value != null && runStartPos.value.cum == null);
 
 // Row-1 readouts live in FIXED slots (E: the timeline is the only flexible
 // item, so every content-sized sibling used to steal its width — a longer
@@ -645,13 +653,13 @@ const lineTitle = computed(() => lineOffPath.value
 // ESTIMATE axis; the distance fallback shows a percentage). "live" used to
 // sit right-aligned in a slot sized for two timestamps (operator,
 // 2026-09-12: "why live and not always the timer?").
-const posText = computed(() => (running.value ? `~${posLabel.value}` : posLabel.value));
+const posText = computed(() => (runNoPos.value ? "" : running.value ? `~${posLabel.value}` : posLabel.value));
 // The bar's readout in two parts: where the timeline stands, and the total —
 // the narrow form shows the first only (a 30 h program's "30:00:00/30:00:00"
 // left the timeline 78 px at 150 %, Codex R228 SB-03); the title and the Sim
 // tab keep both.
 const posNow = computed(() => {
-  if (!track.value?.timeBased) return posText.value;
+  if (runNoPos.value || !track.value?.timeBased) return posText.value;
   return `${running.value ? "~" : ""}${fmtElapsedAs(Math.floor(sPos.value), timeForm.value)}`;
 });
 const posRest = computed(() => (posNow.value === posText.value ? "" : posText.value.slice(posNow.value.length)));
@@ -1477,7 +1485,7 @@ onUnmounted(releaseSim);
            and the speed above; the timeline, the coverage and the time below -->
       <span class="rowBreak" aria-hidden="true"></span>
       <div ref="sliderWrap" class="sliderWrap">
-        <MachineSlider gate="scrubPos" class="sliderInput rangeOverlayTrack" :min="0" :max="cumMax"
+        <MachineSlider gate="scrubPos" class="sliderInput rangeOverlayTrack" :class="{ noPos: runNoPos }" :min="0" :max="cumMax"
                        :step="cumMax / 2000 || 1" v-model="sPos" :disabled="!simMode" live
                        title="Scrub the program — poses the machine model, nothing moves"
                        @input="onScrubInput" />
@@ -1577,6 +1585,10 @@ onUnmounted(releaseSim);
   position: relative;
   z-index: var(--z-raised);
 }
+/* A guarded run start without a proven place (runNoPos): the bar shows no
+   position — the last run's end never stands there. */
+.sliderInput.noPos::-webkit-slider-thumb { visibility: hidden; }
+.sliderInput.noPos::-moz-range-thumb { visibility: hidden; }
 /* Timeline overlays, all non-interactive, every one on the thumb-centre
    travel (half --range-thumb .. width − half; inline left/width — see the
    template). `track`
