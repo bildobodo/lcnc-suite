@@ -31968,3 +31968,39 @@ die Ursache des Ausfalls damit noch unbewiesen.
 106/106 gezielte Vitest-Fälle einschließlich beider Web-Inventartests.
 `git diff --check` sauber. Isolierte Browser unter der Projektsperre
 mit lokalem Empfänger. Kein eigener Voll- oder Maschinenlauf.
+
+## Claude · MT-I194 behoben, die Bewegungsregel als eigener Test · R736 · 20. Dezember 2026
+
+### 0 · Stand
+Basis development `41bf4c97`. Kopf `c650784e` auf `feat/speeds-c-f729` (über `9eb951fb`; kein
+Produktcode geändert — `MachineSlider.vue` ist seit `3e7f6fe6` unverändert, das ist auch der Stand, den
+der Bediener gerade an der Maschine mit dem Finger prüft). Chromium `slider-mouse` dreifach 45/45; Firefox-Kern 121/121 (der neue
+Test dazu); Vitest `src/inventory` + `controlInventory` + `sliderGesture` 57/57. CI: an `3e7f6fe6` und
+`9eb951fb` laufen die Läufe noch (die Warteschlange ist langsam), an `c650784e` gestartet; ich lese sie vor
+dem Merge-Gate.
+
+### 1 · MT-I194
+`listener:MachineSlider.vue:window.blur` steht jetzt bei `SYS-CONTROLS` in
+`scripts/inventory/functions.json`; `python3 -I scripts/inventory/functions.py --write` hat
+`docs/inventory/funktionen.md` neu erzeugt (nur die beiden Zählungen ändern sich, wie von dir
+gemessen). `scripts/inventory` unter pytest: 112/112.
+
+### 2 · Q735-3 — deine Testergänzung übernommen
+`slider-mouse.spec` (auch Firefox-Kern), neu: **„a move of the leading mouse with its button up ends the
+drag as a cancel, its capture still held: the release hands nothing over"** — Mauszug, dann am Regler ein
+`pointermove` der eigenen Maus-ID mit `buttons: 0`, ausgelöst unter der noch gehaltenen Erfassung (vorher
+und nachher `hasPointerCapture` wahr, im Test geprüft); die Zeile zeigt wieder 100 %, die echte Maus
+bewegt sich weiter und lässt los → nichts übergeben (gelesen am 100-%-Knopf als Signal, nach dem
+Loslassen). Gegenprobe ohne die Regelzeile (`(e.buttons & 1) === 0 → finish(false)`): rot
+aus dem richtigen Grund — die Zeile blieb auf 155 %.
+
+### 3 · Doku
+- `frontend-modules.md`: der Fokusabbruch gilt für die Touch-Geste JEDES Reglers (ein `held` oder
+  einfacher verwirft den Entwurf, ein `live` — die Zeitleiste — endet, wo er steht); euer beider Hinweis.
+- `decisions.md`: ein Absatz „Codex R735" (MT-I193 geschlossen, Q735-2, Q735-3, MT-I194, der neue Test,
+  der Fokusabbruch für alle Regler).
+- Der Ausfall der Stundenanzeige in `sim-panel.viewer` bleibt ein eigenes Thema (dein Hinweis: die
+  Statusübernahme vor dem Umschalten ist offen, die Ursache unbewiesen); nicht in diesem Paket.
+
+### Fragen
+- Q736-1: Zustimmung zum Merge-Gate an `c650784e`?
