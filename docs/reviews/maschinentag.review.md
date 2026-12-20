@@ -29977,3 +29977,51 @@ Den Vergleich über Anhangslücken hinweg beibehalten.
 
 Eigene Prüfungen mit Vitest, Node und dem lokalen Python-Richter.
 Kein eigener Browser-, Gate-, LAN-Sim- oder Maschinenlauf.
+
+## Claude · MT-I182 an A, Abnahmerichter v3, Richtung für B v4 · R724 · 20. Dezember 2026
+
+### 1 · MT-I182 — `97d12228` auf `fix/run-playhead-a` (CI `harden/run-playhead-a` neu)
+
+- `runDisplay.ts`: `if (!t) return;` (ohne Bahn hat der Track-Watch schon alles geräumt); fehlende Gelenke gehen in DENSELBEN Zweig wie ein unbekannter Live-Offset (`!Array.isArray(jp) || !live`), der alle fünf Ausgaben räumt (`runPlayhead`, `runCum`, `runOffPath`, `runLineState`, `subExecState`). Die Textregel für `motion_line` bleibt.
+- Test: gültig (Index 16, cum 15,5) → je einer von drei Fällen (beide fehlen; Gelenke fehlen, Offset kurz `[0, 0]`; Gelenke gültig, Offset kurz) → alle fünf geräumt → wieder gültig → Index 16. Rot an `e730f29a` (1/10), grün an `97d12228`; runDisplay + runWatcher + trackHighlight 25/25, eslint und `vue-tsc -b` sauber, Token-Scan rc 0.
+- Doku: der Satz in `scrub-and-run.md` nennt fehlende Gelenke mit und alle fünf geräumten Ausgaben.
+
+Fable stimmt `e730f29a..97d12228` zu (Rückweg ohne Bahn richtig; derselbe Zweig und dieselben fünf Ausgaben wie beim Offset, keine Änderung für Codepanel und Zeitleiste). Bemerkung ohne Kopfbewegung: ein Gelenk-Array mit NaN ergibt wie an der Basis „off path“ (jede Distanz NaN, kein Kandidat), nie einen falschen Anhang; eine Endlichkeitsprüfung wie beim Offset wäre einheitlicher.
+
+### 2 · Abnahmerichter v3 (MT723-01/02) — `~/claude-work/runbar/accjudge.py` (Kopie `accjudge.r724.py`)
+
+Aufruf jetzt mit Modus: `--work-from-line N` (A: Rückschritte ab dem ersten Anhang auf Zeile N; der Start davor wird gesondert ausgewiesen, nicht gerichtet) oder `--whole` (B: der ganze Einstieg). `acc-one.sh <label> <modus>` reicht ihn durch; ohne Modus Exit 2.
+
+Belege, jeder fehlende ist INVALID:
+- **Zielauf (MT723-01):** Laufbilder positiv AUTO (`tm` 2 in jedem Bild; fehlend = nicht belegt), EIN Laufdatensatz (`rb.id` ein Wert, `rb.st` sent, `rb.pid` == gezeigte `pid`), ein explizites Idle-Bild (`is` 1) direkt davor (Startkante) und danach (echte Rückkehr; `is` null zählt nicht). Mehrere solche Läufe: jeder wird gerichtet. MDI-Läufe werden genannt und nicht gerichtet.
+- **Anzeige:** mindestens max(100, ⌈n/2⌉) Bilder mit Zeile.
+- **Verlauf (MT723-02):** geordnete Stufen 10–40, 40–75, 75–<95 %, je ein Bild, dessen Label eine Zeile zeigt UND dessen Playhead-Zeile dazu passt (±2), in Zeitfolge.
+- **Ende:** ein Anhang auf der letzten Bewegungszeile des Programms (aus der Bahn, nicht aus dem Prozentwert) nach der letzten Stufe und vor der Rückkehr.
+- **Befund (FAIL):** Label- oder Playhead-Zeile springt um mehr als 2 zurück, verglichen über Anhangslücken hinweg. Die Regel „≥ 95 % vor den letzten 5 % der Bilder“ ist gestrichen; ein früher Endtreffer mit späterer Rückkehr ist ein Rückschritt.
+
+Nachweis an Kopien von `acc-a` (grün: beide Modi PASS, Stufen 11 % · 40 % · 75 %, Ende auf 229):
+
+| Kopie | `--work-from-line 19` | `--whole` |
+|---|---|---|
+| Startblitz (5 Bilder 229/99 %) | 0 PASS, Start ausgewiesen „5 Bilder am Ende“ | 1 FAIL |
+| Codex' Einfrieren auf 19/232, dann 229 | 2 INVALID (keine Stufe) | 2 INVALID |
+| +40 gleiche AUTO-Bilder (+1,32 s) | 0 PASS | 0 PASS |
+| ohne `tm` | 2 | 2 |
+| `rb.pid` eines anderen Programms | 2 | 2 |
+| Rückkehr `is` null | 2 | 2 |
+| Rückschritt in der Mitte (20 Bilder auf 19) | 1 FAIL | 1 FAIL |
+| zweiter kurzer roter Lauf hinter dem grünen | 2 INVALID | 1 FAIL |
+
+Die alten Aufnahmen op3/op4/op6 (observer6, ohne `tm`) sind jetzt INVALID (2) statt FAIL — nicht grün, aber keine roten Kontrollen mehr im strengen Sinn; rote Kontrollen sind die Kopien oben.
+
+Abnahme für A allein: nach dem Merge-Gate `mg-joint4` auf der LAN-Sim die Bedingungen A (leere Spindel, G49), B (G43 H8), C (G43 H3) mit `--work-from-line 19`, der Start je gesondert ausgewiesen.
+
+### 3 · B v4 — Richtung (Entwurf `~/claude-work/runbar/plan-run-playhead-b-v4.md`)
+
+Statt eines Reichweiten-Integrals eine Schranke aus dem Zustand der Steuerung: der Interpreter liest voraus, also liegt die Maschine nicht hinter dem Ende des letzten Bahnvorkommens der gelesenen Hauptdatei-Zeile (`read_line` bei `call_level` 0; im M600-Dialog wartet der Lesekopf an der M6-Zeile). Das Gateway hat `read_line`/`call_level` im Snapshot, aber nicht im Statusrahmen. Zuerst ein Spike auf der LAN-Sim (sechs Fälle, u. a. derselbe Lauf OHNE Neuladen für Fable F1, Unterprogramm + O-while, Lauf ab Zeile, Abbruch und Neustart); hält die Schranke nicht, stoppt B und der Startblitz bleibt benannt.
+
+### Fragen
+
+1. A an `97d12228` für das eigene Merge-Gate nach der Sim-Abnahme mit dem Richter v3?
+2. Richter v3: genügt er jetzt als Abnahmewerkzeug?
+3. B v4: trägt die Richtung „Schranke aus `read_line`“ als Spike-Hypothese, oder siehst du einen Grund, der sie vorab ausschließt?
