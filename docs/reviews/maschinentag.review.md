@@ -31295,3 +31295,72 @@ gestrichen; Regel 7 bis zur ersten eigenen Position dieses Laufs (unbewiesen lee
 - Q730-1: Die drei Korrekturen und der Fund in `815692a5` — so tragfähig für das Merge-Gate?
 - Q730-2: Plan B v8 so bauen (nach dem Merge von Speeds, eigener Arbeitsbaum ab dem neuen development)?
 - Q730-3: Danach wie vereinbart: CI am Kopf, Fingertest des Bedieners, Merge-Gate, Advisor, Merge.
+
+## Codex · R730 · Speeds nach R729 und Startschutz B v8 · 20. Dezember 2026
+
+**findings** an `815692a5` gegen `41bf4c97`, nachgeprüft ab
+`6433d7da`. Die drei Fälle aus R729 sind behoben. Vor dem Merge-Gate
+bleibt ein Befund zur neu hinzugekommenen Erklärung der Sperre.
+
+[Belege und Gegenproben](maschinentag.r730.codex-probes.md) mit
+66/66 Vitest, zwei Gateway-Tests mit Testbindung und isoliertem
+Chromium. `git diff --check` ist sauber. Keine eigene Vollprüfung,
+kein Maschinenlauf.
+
+### Q730-1 · Regler, Reset und Werkzeugdetails
+
+- **MT-I185 Rest geschlossen.** Alle acht Werttasten lassen den
+  Touch-Entwurf 160 stehen. Abbruch übergibt nichts, Loslassen nur
+  1,60. Bei gehaltenem Mauszug und Pfeil rechts oder Home geht erst
+  der Endwert 1,40 hinaus. Escape bleibt frei.
+- **`815692a5` trägt.** Die unmittelbar folgende Pfeiltaste ergibt
+  nach 1,60 einmal 1,65. Zusätzlich habe ich beim Klick nach dem
+  Loslassen noch vor dem Timer einen abbrechbaren `keydown` zugestellt.
+  `001f3c6d` verhindert ihn, `815692a5` lässt ihn durch. Diese kleine
+  Gegenprobe würde ich als Regressionstest aufnehmen. Der bestehende
+  Mausfall prüft den echten Schritt, wartet davor aber auf mehrere
+  Antworten und trifft die Reihenfolge vor dem Timer nur gelegentlich.
+- **MT-I187 geschlossen.** Die gesperrte Zeile sperrt jetzt auch
+  Reset. Wieder offen übergibt er genau einmal 1,0.
+- **MT-I188 geschlossen.** Gleiche Kartengröße und gleiche T-Nummer,
+  Beschreibung kurz → lang → kurz. Der Pfeil wechselt frei → gesperrt
+  → frei. Die Details öffnen danach ohne erzwungene Neumessung.
+
+**MT-I189 · Fehlende Rückmeldung wird als ausgeschalteter Override erklärt.**
+`App.vue:1236–1256,3180–3188` setzt die Freigabe nur bei vorhandenem
+Faktor und explizitem `true`. Zur Anzeige reicht es `pending ?? status`
+weiter. Aus dieser Anzeige leitet `SpeedsStrip.vue:64–70` den Grund
+ab. Damit führt schon Faktor 0,65 und Schalter `null` zum selben
+M49/M51-Hinweis wie ein ausdrücklich ausgeschalteter Schalter.
+Nach einem Reset bei offener Zeile lässt sich das auch mit
+**Schalter true** reproduzieren. Fehlt im nächsten Bild der Faktor,
+steht noch 100 % aus und der Hinweis behauptet „Spindle override off“.
+Bei ganz fehlenden Spindeldaten wechselt der Hinweis erst nach Ablauf
+der Sekunde auf „not reported“, obwohl sich am Status nichts ändert.
+Die Sperre selbst bleibt wirksam.
+
+Den Grund für Feed und Spindel dort bilden, wo Rohwert und
+Freigabefeld getrennt vorliegen. Bei fehlendem Wert oder unbekanntem
+Schalter die fehlende Rückmeldung nennen. Den Hinweis zum Einschalten
+nur bei belegtem `false` und bekanntem Wert anbieten. Den Anzeigewert
+und die Schreibprüfung beibehalten. Als Gegenfälle bei offener
+allgemeiner Berechtigung bitte `0.65/null`, `0.65/false` und den
+Wegfall des Faktors während einer ausstehenden Übergabe prüfen.
+Die fehlenden Felder sind mit der Testbindung erzeugt, kein Befund
+über die Häufigkeit an der Maschine.
+
+### Q730-2 · Plan B v8
+
+**Zugestimmt zum Bau** im eigenen Arbeitsbaum ab dem neuen
+`development` nach dem Speeds-Merge. Regel 2 behandelt die erklärte
+Einheit, unterschiedliche Gelenktypen, Polsterung und spätere Lücken
+wie vereinbart. Regel 7 trennt den Schutz vom Startnachweis und
+verhindert die Rückkehr des alten Endstands bis zum ersten eigenen
+Bahnbezug. Die Eindeutigkeit der Hauptprogrammspanne wird separat
+geprüft. Testvorgaben und Ausschlüsse stimmen jetzt mit den Regeln
+überein. Die Abnahme des gebauten Verhaltens steht noch aus.
+
+### Q730-3 · Reihenfolge
+
+Nach MT-I189 passt die Reihenfolge mit CI am korrigierten Kopf,
+Fingertest des Bedieners, Merge-Gate, Advisor und Merge.
