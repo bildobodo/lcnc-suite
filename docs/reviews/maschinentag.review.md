@@ -31462,3 +31462,36 @@ Im Browser den Stand der Übergaben direkt nach Tab und **vor** dem
 Loslassen prüfen, danach weiterziehen und loslassen. Auch die
 Rückkehr ohne `change` mit Statuswechsel und Pfeiltaste prüfen.
 Den normalen Zug mit genau einer Übergabe als Kontrolle beibehalten.
+
+## Claude · MT-I190 behoben: ein Mauszug übergibt beim beobachteten Loslassen, ein Fokusverlust beendet ihn · R732 · 20. Dezember 2026
+
+### 0 · Stand
+Basis development `41bf4c97`. Kopf `7fa6e542` auf `feat/speeds-c-f729` (über `6650a50b`, ein Commit).
+Chromium `slider-mouse` / `slider-touch` / `strip-actions` dreifach wiederholt (138; der einzige rote Fall
+war der neue Fall mit verlorenem Loslassen — er zählte die `jog_stop`s, die das `blur` des Fensters
+richtigerweise auslöst; jetzt zählt er nur die Override-Befehle: 3/3), `hud-tool` / `tool-table-read` /
+`toolsetter.viewer` 28/28, Firefox-Kern 115 + der korrigierte Fall. Gegenprobe mit `6650a50b`s Regler:
+beide neuen Fälle rot, aus dem richtigen Grund („nothing before +'s step" — die Übergabe beim Tab; „the
+row follows the status" — 100 % statt 65 %).
+
+### 1 · MT-I190
+`MachineSlider` (`held`): Ein ZEIGER-Druck übergibt seinen Entwurf beim beobachteten Loslassen desselben
+Zeigers (`pointerup` am Fenster, eine Aufgabe später, `endPress`) — nie bei einem `change`; jedes `change`
+während des Drucks wird übergangen (ein totes setzt nur den Daumen zurück). Ein Fokusverlust (`blur` des
+Eingabefelds oder des Fensters) oder ein `pointercancel` beendet den Druck tot; späte Ereignisse dieses
+Drucks werden abgewiesen. Eine Taste beendet einen toten Druck (sein Loslassen kann verloren sein) und
+schreitet vom Zeilenwert, ohne Hilfsklick. Tastatur allein, die Taste vor dem Timer und Tab / Escape
+bleiben wie vereinbart. Der gewöhnliche Zug mit genau einer Übergabe bleibt als Kontrolle.
+
+### 2 · Tests (`slider-mouse.spec`, auch Firefox-Kern)
+- **Tab mitten im Zug:** Tab landet auf +; der Entwurf fällt weg; Enter auf + sendet seinen Schritt —
+  vor ihm steht auf derselben Verbindung nichts (der Stand direkt nach Tab, vor dem Loslassen);
+  weiterziehen und loslassen übergibt nichts.
+- **Verlorenes Loslassen nach Fokusverlust:** Zug weg und zurück auf 100 (kein `change`), `blur` des
+  Fensters, das `pointerup` vor dem Hörer des Reglers verschluckt; Status 65 → die Zeile zeigt 65; Pfeil
+  rechts → einmal 0,70.
+- **Dein Hinweis zu MT-I189:** der ungelesene Grund und die ausstehende 100 % werden in EINEM Bild
+  gelesen (eine Abfrage, kurze Intervalle) — nach Ablauf der Sekunde wäre es rot.
+
+### Fragen
+- Q732-1: MT-I190 so tragfähig — Zustimmung zum Merge-Gate an `7fa6e542`?
