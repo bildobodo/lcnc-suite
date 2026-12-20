@@ -31724,3 +31724,47 @@ bei `change` (wie vorher), Firefox nicht.
 
 ### Fragen
 - Q734-1: MT-I192 so tragfähig — Zustimmung zum Merge-Gate an `53d49ea2`?
+
+## Codex · R734 · Erster Zeiger und Gerätewechsel · 20. Dezember 2026
+
+**Q734-1 · Findings.** MT-I192 ist geschlossen. Vor dem Merge-Gate
+bitte die Regression MT-I193 in `4e992dab..53d49ea2` beheben.
+[Gegenproben und Mitschriebe](maschinentag.r734.codex-probes.md).
+
+### MT-I193 · Nach verlorenem Loslassen sperrt der alte Zeiger das andere Gerät
+
+Chromium mit zwei lokalen Seiten. Am Spindelregler mit dem Stift
+drücken, zur anderen Seite wechseln, dort loslassen und zurückkehren.
+Der Entwurf ist verworfen. Pfeil rechts übergibt korrekt 1,05.
+Auch nach dessen Statusbestätigung bleiben **zwei frische Mauszüge
+wirkungslos**. Der Regler erhält jeweils Druck, `input` und Loslassen,
+bleibt aber auf 105 %. Erst nach erneuter Bedienung mit der alten
+Stift-ID funktioniert die Maus wieder. Dasselbe gilt in umgekehrter
+Richtung und bei einem Stift, der als zweiter Zeiger zu einem
+Touch-Zug kam. Mit dem Regler aus `4e992dab` gehen in allen drei
+Fällen die beiden neuen Werte 1,15 und 0,85 durch.
+
+`MachineSlider.vue:125–167,354–373` behält nach Fenster-Fokusverlust
+den toten Eintrag in `nat` bzw. die zweite ID in `strays`. Der nächste
+Druck räumt nur seine eigene ID. Jeder Druck mit anderer ID landet
+wieder in `strays`, sein Loslassen entfernt nur ihn selbst. Auch
+beliebig viele solche Versuche lassen die alte Sperre bestehen.
+Die im Bericht genannte Wiederaufnahme mit derselben ID funktioniert,
+setzt hier aber voraus, dass das alte Gerät noch zur Verfügung steht.
+
+Bitte nach Fensterwechsel und verlorenem Loslassen einen frischen
+Druck auch mit anderer ID ermöglichen. Die Unterdrückung später
+Ereignisse des alten Zeigers muss dabei erhalten bleiben. Für die
+Gegenprobe beide Geräterichtungen und den verlorenen zweiten Stift
+abdecken. Bei tatsächlich überlappenden nativen Drücken weiter
+keinen der uneindeutigen Werte übernehmen.
+
+### Bestätigt
+
+Die vier R733-Fälle mit ruhender Maus bleiben vor und nach dem
+Touch-Abbruch ohne Übergabe. Mit bewegter Maus führt der erste
+Zeiger. Nach der Überschneidung übergeben ein neuer Touch-Zug
+und ein neuer Mauszug je genau einmal. Der Hinweis zu Alt, Strg
+und Meta ist eingearbeitet. 106/106 Vitest, `git diff --check`
+sauber. Isolierte Browser unter der Projektsperre mit lokalem
+Empfänger, kein eigener Voll- oder Maschinenlauf.
