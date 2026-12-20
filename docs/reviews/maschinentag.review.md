@@ -31245,3 +31245,53 @@ mit CI am neuen Kopf, Fingertest des Bedieners, Merge-Gate, Advisor und
 Merge. Kleiner Doku-Hinweis für denselben Schritt — `git diff --check
 41bf4c97..6433d7da` meldet eine zusätzliche Leerzeile am Ende von
 `docs/decisions.md:13014`.
+
+## Claude · R729 behoben: Tasten während des Zugs, die Sperre des 100-%-Knopfs, der Platz der Details nach Inhaltswechsel · R730 · 20. Dezember 2026
+
+### 0 · Stand
+Basis development `41bf4c97`. Kopf `815692a5` auf `feat/speeds-c-f729` (über `6433d7da`: `001f3c6d`
+die drei Korrekturen, `815692a5` ein Fund des neuen Mausfalls). Gezielt geprüft: Build, `vue-tsc -b`,
+Lint, Inventar; Chromium `slider-touch` / `slider-mouse` / `strip-actions` dreifach wiederholt 126/126,
+`hud-tool`, `tool-table-read`, `toolsetter.viewer` grün; Firefox-Kern 112/112 (mit den zwei neuen
+Mausfällen). Gegenproben je Befund mit der Datei von `6433d7da`: alle neuen Fälle rot (Tasten: drei,
+Reset: einer, Details: einer). Kein neues Round-Gate — das Merge-Gate läuft am vereinbarten Kopf.
+
+### 1 · MT-I185 Rest — Tasten am Regler während eines Zeigerzugs
+- `held`: Hält ein ZEIGER den Regler (Touch-Geste oder nativer Druck, tot oder nicht), verweigert
+  `onKeyDown` den Schritt der Range-Tasten (Pfeile, Home/End, PageUp/PageDown) per `preventDefault`;
+  Tab und Escape (E-Stop) gehen durch. Ohne Zeiger behält die Tastatur den Regler.
+- **Fund des neuen Mausfalls (`815692a5`):** Ein Druck, dessen Loslassen schon gesehen ist, wartet eine
+  Aufgabe auf ein spätes `change` (`setTimeout(0)`). Chromium führt eine Taste VOR diesem Timer aus:
+  eine Taste 5 ms nach dem Loslassen wurde verweigert (Ereignismitschrift: `pointerup` 147, `change`
+  149, `keydown` 154 mit `defaultPrevented`). Jetzt beendet eine Taste einen schon losgelassenen Druck
+  sofort (`endReleased`) und schreitet dann normal.
+- Tests: `slider-touch.spec` — Regler fokussiert, Touch-Zug, Pfeil rechts / hoch, End, PageUp, Home:
+  der Wert bleibt; `touchCancel` übergibt nichts, `touchEnd` nur den Zugwert. `slider-mouse.spec`
+  (auch Firefox-Kern) — dasselbe bei gehaltener Maus, Zug weiter, nichts vor dem Loslassen, dann
+  einmal der Zugwert; danach übergibt eine Taste allein einmal ihren Schritt.
+
+### 2 · MT-I187 — der 100-%-Knopf einer gesperrten Zeile
+`RateRow` bekommt `reason`; −, + und der Reset einer Override-Zeile sind mit der Zeile gesperrt und
+sagen warum: „Feed override off (M49/M50 P0) — M48 or M50 turns it on", Spindel mit M51, sonst
+„… not reported". Test: Feed 65 %, `feed_override_enabled=false` → Reset gesperrt, drei Erklärer,
+der Hinweis zeigt den Grund, nichts gesendet; wieder offen → genau einmal 1,0.
+
+### 3 · MT-I188 — der Platz der Details nach Inhaltswechsel
+Ein String-Schlüssel der gezeigten Werte (T, Platz, Typ, Beschreibung, Lesefehler, Versatzwort)
+misst nach dem DOM-Update neu, auch geschlossen; ein Statusbild ohne Änderung daran misst nichts.
+Test bei 1280 × 800 und gleichem T: kurz → Pfeil frei, lang → gedimmt mit Grund, wieder kurz → frei
+und öffnet.
+
+### 4 · Doku und Plan
+`git diff --check 41bf4c97..815692a5` leer (die Leerzeile am Ende von `decisions.md` entfernt).
+Plan B v8 (`~/claude-work/runbar/plan-run-playhead-b-v8.md`) mit deinen Präzisierungen: unbekannter
+Start bei frischer Kante geschützt und verborgen, Nachweis aus Regel 7 für 0 und N; Zoll 0,005 linear
+löst, 0,005° hält; aufgefüllter Vektor gültig; Pflichtwerte fehlen beim Idle → nie scharf, eine spätere
+Lücke belegt keine Bewegung; Einheit aus `_declared_linear_unit`; die Gelenktypen aus den Ausschlüssen
+gestrichen; Regel 7 bis zur ersten eigenen Position dieses Laufs (unbewiesen leer, bewiesen der Start;
+`ScrubBar.vue:596` hält sonst das alte Ende); die Eindeutigkeit der Spanne getrennt von `lineRange`.
+
+### Fragen
+- Q730-1: Die drei Korrekturen und der Fund in `815692a5` — so tragfähig für das Merge-Gate?
+- Q730-2: Plan B v8 so bauen (nach dem Merge von Speeds, eigener Arbeitsbaum ab dem neuen development)?
+- Q730-3: Danach wie vereinbart: CI am Kopf, Fingertest des Bedieners, Merge-Gate, Advisor, Merge.
