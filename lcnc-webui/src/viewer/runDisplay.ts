@@ -166,11 +166,13 @@ export function useRunDisplay(): void {
     if (!r || simMode.value) return;
     const t = track.value;
     const jp = d.joint_pos;
-    if (!t || !Array.isArray(jp)) return;
+    if (!t) return;
     // The LIVE tool offset (liveWcsOf): the joints are physical, never
-    // inverted with the parse's tool basis. Unknown: no claim this frame.
+    // inverted with the parse's tool basis. Unknown joints or an unknown
+    // offset — alone or together: no claim this frame, the last position is
+    // not left standing (Codex R723 MT-I182).
     const live = liveWcsOf(d);
-    if (!live) {
+    if (!Array.isArray(jp) || !live) {
       runPlayhead.value = null;
       runOffPath.value = false;
       runCum.value = null;

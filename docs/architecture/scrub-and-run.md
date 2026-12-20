@@ -781,9 +781,10 @@ program parsed under G49 that then applied its own G43 put the pose a tool
 length off in Z, and the playhead attached to every vertical move at the
 same XY: the operator's progress bar jumped to 8 % / 99 % at each pass
 change (plan run-playhead v3, `runDisplay.test.ts`). A missing or partial
-live offset is unknown, never a zero: that frame claims nothing (no
-playhead, no line state) and the next valid one re-localises (Codex R721
-MT721-02). The run's START (the machine standing where the last run ended,
+live offset is unknown, never a zero, and so are missing joints — alone or
+together: that frame claims nothing (no playhead, no cum, no line state, no
+sub state, not off path) and the next valid one re-localises (Codex R721
+MT721-02, R723 MT-I182). The run's START (the machine standing where the last run ended,
 which can read as this program's end for the first frames) is a separate
 package. Different → the verify parse is the re-parse, published.
 Banner reason "tool offset changed — checking" (in the HUD's "?"). A pinned parse seeds the tool

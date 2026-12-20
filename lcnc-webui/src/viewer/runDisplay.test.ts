@@ -25,9 +25,9 @@ vi.mock("../lcncWs", () => ({
   emitTelemetry: () => {},
 }));
 
-const { useRunDisplay } = await import("./runDisplay");
+const { useRunDisplay, runCum, runOffPath } = await import("./runDisplay");
 const { runPlayhead } = await import("./runPlayhead");
-const { runLineState } = await import("../trackHighlight");
+const { runLineState, subExecState } = await import("../trackHighlight");
 
 /** A straight track along +X, n points, cum = x (runWatcher.test's shape). */
 function lineTrack(n: number): ScrubTrack {
@@ -170,5 +170,33 @@ describe("the run playhead strips the live tool offset, not the parse's basis", 
     tipAt(5.5, 50);            // the next valid frame re-localises
     await nextTick();
     expect(runPlayhead.value?.index).toBe(6);
+  });
+
+  it("joints and offset missing together, or a short offset: the last position is not left standing (Codex R723 MT-I182)", async () => {
+    await fresh(passTrack(), 50);
+    const cleared = (why: string) => {
+      expect(runPlayhead.value, `${why}: no playhead`).toBeNull();
+      expect(runCum.value, `${why}: no cum`).toBeNull();
+      expect(runOffPath.value, `${why}: not off path`).toBe(false);
+      expect(runLineState.value, `${why}: no line state`).toBeNull();
+      expect(subExecState.value, `${why}: no sub state`).toBeNull();
+    };
+    const missing: [string, Record<string, unknown>][] = [
+      ["joints and offset missing", { interp_state: RUNNING }],
+      ["joints missing, offset short", { interp_state: RUNNING, tool_offset: [0, 0] }],
+      ["joints valid, offset short", { interp_state: RUNNING, joint_pos: [15.5, 0, 50], tool_offset: [0, 0] }],
+    ];
+    for (const [why, data] of missing) {
+      tipAt(15.5, 50);         // a valid frame on the cut
+      await nextTick();
+      expect(runPlayhead.value?.index, `before "${why}": attached`).toBe(16);
+      expect(runCum.value).toBe(15.5);
+      status.value = { data };
+      await nextTick();
+      cleared(why);
+    }
+    tipAt(15.5, 50);           // the next valid position appears again
+    await nextTick();
+    expect(runPlayhead.value?.index).toBe(16);
   });
 });
