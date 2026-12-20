@@ -50,7 +50,15 @@ export function wcsOf(d: Record<string, any>) {
  *  attached to any vertical move at the same XY (the operator's jumping
  *  progress bar, 2026-12-19, plan run-playhead v2). */
 export function liveWcsOf(d: Record<string, any>) {
-  return { ...wcsOf(d), tool: d.tool_offset ?? [] };
+  const to = d.tool_offset;
+  // A missing or partial live offset is UNKNOWN, never a zero (Codex R721
+  // MT721-02): the gateway can publish joints with `tool_offset` null, and
+  // `?? []` stripped nothing — the basis-50 pose landed on a vertical move
+  // again. An explicit [0, 0, 0] is valid.
+  if (!Array.isArray(to) || to.length < 3 || !to.slice(0, 3).every(v => typeof v === "number" && Number.isFinite(v))) {
+    return null;
+  }
+  return { ...wcsOf(d), tool: to as number[] };
 }
 
 /** The TWP plane frame the MACHINE is actually holding, from the kins pins
@@ -159,6 +167,17 @@ export function useRunDisplay(): void {
     const t = track.value;
     const jp = d.joint_pos;
     if (!t || !Array.isArray(jp)) return;
+    // The LIVE tool offset (liveWcsOf): the joints are physical, never
+    // inverted with the parse's tool basis. Unknown: no claim this frame.
+    const live = liveWcsOf(d);
+    if (!live) {
+      runPlayhead.value = null;
+      runOffPath.value = false;
+      runCum.value = null;
+      runLineState.value = null;
+      subExecState.value = null;
+      return;
+    }
     const trusted = !viewerGcode.value?.lines_untrusted;
     const line = trusted ? (d.motion_line as number | null | undefined) : null;
     const span = line ? lineRange(t.lineIndex, line) : undefined;
@@ -170,9 +189,6 @@ export function useRunDisplay(): void {
     const fN = t.frame?.[span?.end ?? 0];
     const frameNow = liveKinsFrameOf(d)
       ?? ((fN != null && fN !== EVENT_NONE && t.frames) ? t.frames[fN] ?? null : null);
-    // The LIVE tool offset (liveWcsOf): the joints are physical, never
-    // inverted with the parse's tool basis.
-    const live = liveWcsOf(d);
     const m = machineFromJoints(jp, viewerInit.value?.axes ?? [], live, kinsSpec.value, ktNow, frameNow);
     const out = watcher.update({
       track: t, machine: m, wcs: live, epochTerms: epochTerms.value,

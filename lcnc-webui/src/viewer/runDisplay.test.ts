@@ -17,7 +17,7 @@ import { emptyLineIndex } from "./lineIndex";
 import type { ScrubTrack } from "../ws/bulkData";
 
 const status = shallowRef<{ data: Record<string, unknown> } | null>(null);
-const viewerGcode = shallowRef<{ scrubTrack: ScrubTrack; toolBasis?: number[] } | null>(null);
+const viewerGcode = shallowRef<{ scrubTrack: ScrubTrack; toolBasis?: number[]; programId?: string } | null>(null);
 vi.mock("../lcncWs", () => ({
   status, viewerGcode,
   viewerInit: ref({ axes: ["X", "Y", "Z"] }),
@@ -27,6 +27,7 @@ vi.mock("../lcncWs", () => ({
 
 const { useRunDisplay } = await import("./runDisplay");
 const { runPlayhead } = await import("./runPlayhead");
+const { runLineState } = await import("../trackHighlight");
 
 /** A straight track along +X, n points, cum = x (runWatcher.test's shape). */
 function lineTrack(n: number): ScrubTrack {
@@ -37,13 +38,14 @@ function lineTrack(n: number): ScrubTrack {
 }
 const RUNNING = 2;
 /** A running status with the machine at X = x (a new object: the watcher's edge). */
-const at = (x: number) => { status.value = { data: { interp_state: RUNNING, joint_pos: [x, 0, 0] } }; };
+const at = (x: number) => { status.value = { data: { interp_state: RUNNING, joint_pos: [x, 0, 0], tool_offset: [0, 0, 0] } }; };
 
 let scope: EffectScope;
 beforeEach(() => {
   status.value = null;
   viewerGcode.value = null;
   runPlayhead.value = null;
+  runLineState.value = null;
   scope = effectScope();
   scope.run(() => useRunDisplay());
 });
@@ -83,70 +85,98 @@ describe("the run's playhead goes with its track", () => {
 });
 
 // The run playhead strips the LIVE tool offset (the operator's "jumping"
-// progress bar, 2026-12-19, plan run-playhead v2): the live joints are the
+// progress bar, 2026-12-19, plan run-playhead v3 A): the live joints are the
 // machine's PHYSICAL pose under its ACTUAL G43 state, so machineFromJoints
 // and the projection take `tool_offset` — never the payload's tool basis,
 // which is the parse's state (a program parsed under G49 whose own G43 then
 // applies the tool length). With the basis the pose sat a tool length off
 // in Z: off the path almost everywhere, and ON any vertical move at the same
 // XY — the playhead jumped there (line 19 / 229 of the operator's program,
-// 8 % / 99 %) for seconds at every pass change.
-describe("the run playhead strips the live tool offset, not the parse's basis", () => {
-  /** A cut along +X at Z 0 (points 0..20, lines 1..21), a retract at X 20 to
-   *  Z 100 (line 22), a rapid back to X 5 (line 23), a plunge at X 5 to Z 0
-   *  (line 24) — a vertical move at the XY of a cut point, like the
-   *  operator's pass changes. cum = path length. */
-  function passTrack(): ScrubTrack {
-    const pts: [number, number, number][] = [];
-    for (let x = 0; x <= 20; x++) pts.push([x, 0, 0]);
-    pts.push([20, 0, 100], [5, 0, 100], [5, 0, 0]);
-    const n = pts.length;
-    const pos = new Float32Array(n * 3), abc = new Float32Array(n * 3), cum = new Float32Array(n);
-    const lines = new Uint32Array(n), rapid = new Uint8Array(n);
-    for (let i = 0; i < n; i++) {
-      pos.set(pts[i]!, i * 3);
-      lines[i] = 1 + i;
-      if (i > 0) {
-        const [ax, ay, az] = pts[i - 1]!, [bx, by, bz] = pts[i]!;
-        cum[i] = cum[i - 1]! + Math.hypot(bx - ax, by - ay, bz - az);
-      }
+// 8 % / 99 %) for seconds at every pass change. Each position in a FRESH
+// display (Codex R721 MT721-03): no idle status (no start guard), no
+// motion_line (no hint), no window from an earlier frame.
+
+/** A cut along +X at Z 0 (points 0..20), a rapid DIAGONAL to (40, 0, 100) —
+ *  the path break —, a rapid to (5, 0, 100), a plunge at X 5 to Z 0 (point
+ *  23): a vertical move at the XY of a cut point, like the operator's pass
+ *  changes. cum = path length; lines = 1 + index. */
+function passTrack(): ScrubTrack {
+  const pts: [number, number, number][] = [];
+  for (let x = 0; x <= 20; x++) pts.push([x, 0, 0]);
+  pts.push([40, 0, 100], [5, 0, 100], [5, 0, 0]);
+  return trackOf(pts);
+}
+function trackOf(pts: [number, number, number][], timeBased = false): ScrubTrack {
+  const n = pts.length;
+  const pos = new Float32Array(n * 3), abc = new Float32Array(n * 3), cum = new Float32Array(n);
+  const lines = new Uint32Array(n), rapid = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    pos.set(pts[i]!, i * 3);
+    lines[i] = 1 + i;
+    if (i > 0) {
+      const [ax, ay, az] = pts[i - 1]!, [bx, by, bz] = pts[i]!;
+      cum[i] = cum[i - 1]! + Math.hypot(bx - ax, by - ay, bz - az);
     }
-    return { pos, abc, cum, lines, rapid, count: n, timeBased: false, lineIndex: emptyLineIndex() } as unknown as ScrubTrack;
   }
-  /** The machine with its tool tip at (x, 0, 0), the live offset `live` in Z
-   *  (joints = tip + offset: identity kins, no fixture offset). */
-  const tipAt = (x: number, live: number) => {
-    status.value = { data: { interp_state: RUNNING, joint_pos: [x, 0, live], tool_offset: [0, 0, live] } };
-  };
-  const show = async (basis: number) => {
-    viewerGcode.value = { scrubTrack: passTrack(), toolBasis: [0, 0, basis] };
-    await nextTick();
-  };
+  return { pos, abc, cum, lines, rapid, count: n, timeBased, lineIndex: emptyLineIndex() } as unknown as ScrubTrack;
+}
+/** The machine with its tool tip at (x, y, z) and the live offset `live` in
+ *  Z (joints = tip + offset: identity kins, no fixture offset); `live` null:
+ *  no tool_offset in the status. */
+const tipAt = (x: number, live: number | null, extra: Record<string, unknown> = {}, y = 0, z = 0) => {
+  const data: Record<string, unknown> = { interp_state: RUNNING, joint_pos: [x, y, z + (live ?? 50)], ...extra };
+  if (live != null) data.tool_offset = [0, 0, live];
+  status.value = { data };
+};
+/** A fresh display showing `t` with this tool basis. */
+const fresh = async (t: ScrubTrack, basis: number) => {
+  scope.stop();
+  status.value = null;
+  runPlayhead.value = null;
+  runLineState.value = null;
+  viewerGcode.value = { scrubTrack: t, toolBasis: [0, 0, basis], programId: "prog-1" };
+  scope = effectScope();
+  scope.run(() => useRunDisplay());
+  await nextTick();
+};
 
-  it("parsed under G49 (basis 0), running under G43 (live 50): on the cut, never on the vertical move", async () => {
-    await show(0);
-    tipAt(10.5, 50);
-    await nextTick();
-    expect(runPlayhead.value?.index, "on the cut at X 10.5 (the basis left it 50 above — within reach of the plunge at X 5, line 24)").toBe(11);
-    tipAt(5.5, 50);
-    await nextTick();
-    expect(runPlayhead.value?.index, "on the cut at X 5.5 — not the plunge at X 5 (line 24) the basis put it on").toBe(6);
-  });
+describe("the run playhead strips the live tool offset, not the parse's basis", () => {
+  const cases: [string, number, number][] = [
+    ["parsed under G49 (basis 0), running under G43 (live 50)", 0, 50],
+    ["parsed under G43 (basis 50), running under G49 (live 0)", 50, 0],
+    ["the positive control: basis and live equal (50)", 50, 50],
+  ];
+  for (const [name, basis, live] of cases) {
+    it(`${name}: X 15.5 on the cut`, async () => {
+      await fresh(passTrack(), basis);
+      tipAt(15.5, live);
+      await nextTick();
+      expect(runPlayhead.value?.index, "on the cut at X 15.5 (a wrong offset leaves it off the path)").toBe(16);
+    });
+    it(`${name}: X 5.5 on the cut, never the plunge at X 5`, async () => {
+      await fresh(passTrack(), basis);
+      tipAt(5.5, live);
+      await nextTick();
+      expect(runPlayhead.value?.index, "on the cut at X 5.5 (basis 0 / live 50 put it on the plunge, index 23)").toBe(6);
+    });
+  }
 
-  it("parsed under G43 (basis 50), running under G49 (live 0): on the cut", async () => {
-    await show(50);
-    tipAt(10.5, 0);
+  it("no live offset in the status: no claim — never the basis or a zero (Codex R721 MT721-02)", async () => {
+    await fresh(passTrack(), 50);
+    tipAt(5.5, null);          // joints +50, tool_offset absent
     await nextTick();
-    expect(runPlayhead.value?.index, "on the cut at X 10.5 (the basis left it 50 below: off the path)").toBe(11);
-  });
-
-  it("the positive control: basis and live equal", async () => {
-    await show(50);
-    tipAt(10.5, 50);
-    await nextTick();
-    expect(runPlayhead.value?.index).toBe(11);
-    tipAt(5.5, 50);
+    expect(runPlayhead.value, "no offset known: no playhead (`?? []` stripped nothing: the plunge)").toBeNull();
+    expect(runLineState.value, "no positional claim either").toBeNull();
+    tipAt(5.5, 50);            // the next valid frame re-localises
     await nextTick();
     expect(runPlayhead.value?.index).toBe(6);
   });
 });
+
+// The start guard (plan run-playhead v3 B, Codex R721 MT721-01): at a run
+// start the machine usually stands where the LAST run ended — this
+// program's end. The full scan attached there: "99 %" for the first frames.
+// A start this connection SAW (an idle status, then an AUTO run of the shown
+// program with a known start line) is seeded at its start line; standing,
+// nothing is projected and the line is suppressed; moving, the playhead is
+// capped at what the machine can have reached since the start.
