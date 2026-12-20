@@ -259,7 +259,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "MachineSelect.vue|select|@pointerdown=explain v-model=model :disabled=isDisabled":
     ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one"],
   // ── MachineSlider.vue ──
-  "MachineSlider.vue|input|@blur=onNatBlur @change=onNativeChange @contextmenu.prevent= @input=onInput @keydown=onKeyDown @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled":
+  "MachineSlider.vue|input|@blur=onBlur @change=onNativeChange @contextmenu.prevent= @input=onInput @keydown=onKeyDown @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled":
     ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one; a touch drag starts only while its gate and every Gate around it are open (gestureBlocked)"],
   // ── MachineToggle.vue ──
   "MachineToggle.vue|input|@change=onChange :disabled=isDisabled":

@@ -3,14 +3,15 @@ import { ctl } from "./ctl";
 import { PROFILES, VIEWPORTS, openLayout, settleLayout } from "./layout-fixtures";
 
 // A rate row's slider under the MOUSE (speeds S1–S3, Codex R728 MT-I183 /
-// MT-I184, Fable F1): the native input keeps the mouse, but the row holds
-// what it drags only for the drag — a drag that ends without a change leaves
-// the row to the status again, and a lock during the drag sends nothing, not
-// at the lock (Chromium fires `change` at the input it disables) and not at
-// the release, also when the lock lifts before the release. Outcomes only —
-// what was handed over and what the row shows next — never the browser's
-// event order. Mouse and keyboard only: this file runs in the Firefox core
-// too (no touch call here — e2e/test.ts throws on one under BiDi).
+// MT-I184, Fable F1; R735): the mouse runs the row's own gesture like the
+// finger — the browser's slider takes no part — and the row holds what it
+// drags only for the drag: a drag that ends without a change leaves the row
+// to the status again, and a lock during the drag sends nothing, not at the
+// lock and not at the release, also when the lock lifts before the release.
+// Outcomes only — what was handed over and what the row shows next — never
+// the browser's event order. Mouse and keyboard only: this file runs in the
+// Firefox core too (no touch call here — e2e/test.ts throws on one under
+// BiDi).
 
 const DESKTOP = VIEWPORTS.find(v => v.name === "desktop")!;
 const XYZ = PROFILES[0]!;
@@ -43,7 +44,7 @@ async function open(page: Page) {
 }
 
 /** The thumb's centre at the slider's present value (client px): the press
- *  lands ON the thumb, so the native input does not jump. */
+ *  lands ON the thumb, where an operator grabs it. */
 async function thumbCentre(s: Locator) {
   return s.evaluate(el => {
     const i = el as HTMLInputElement;
@@ -217,22 +218,26 @@ test("a locked feed row says off only for a reported value with its flag false; 
     .toEqual({ text: "100 %", unread: 3, off: 0 });
 });
 
-// Codex R730: a key right after a mouse release, BEFORE the release's
-// one-task timer — dispatched from the release's own `change` (a later
-// listener than the slider's) so the order is certain, not a race the
-// real-key case above hits only at times. The released press holds
-// nothing: the key is not refused (001f3c6d refused it) and steps from the
-// drag's value — ONE hand-over of the result (Codex R732: a held slider's
-// range key is its own step, so the drag's value and the key's would
-// otherwise go out as two).
-test("a key dispatched in the release's own change, before the release's timer, steps from the drag's value: one hand-over", async ({ page }) => {
+// R735 (Codex R734 MT-I193): the browser's slider takes no part in a mouse
+// press on a rate row — no native `input` or `change` reaches the element,
+// so nothing the browser does on its own (a focus change mid-drag, a release
+// on another page) can hand a value over. The press focuses the slider like
+// the native one did: a key after the release steps without another click.
+// A click on the bar leaves the value (the row's drag is relative, like the
+// finger's).
+test("the browser's slider takes no part in a mouse press: no native input or change, the press focuses, a click on the bar sends nothing", async ({ page }) => {
   await open(page);
   const s = feed(page);
   await s.evaluate(el => {
-    el.addEventListener("change", () => {
-      el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
-    }, { once: true });
+    const w = window as unknown as { __native?: string[] };
+    w.__native = [];
+    for (const t of ["input", "change"]) el.addEventListener(t, () => w.__native!.push(t));
   });
+  const native = () => page.evaluate(() => (window as unknown as { __native?: string[] }).__native);
+  const b = (await s.boundingBox())!;
+  await page.mouse.click(b.x + b.width * 0.9, b.y + b.height / 2);
+  await expect(s, "the press focused the slider").toBeFocused();
+  await expect(s, "a click on the bar leaves the value").toHaveValue("100");
   const p = await thumbCentre(s);
   await page.mouse.move(p.x, p.y);
   await page.mouse.down();
@@ -240,15 +245,16 @@ test("a key dispatched in the release's own change, before the release's timer, 
   const v = Number(await s.inputValue());
   expect(v).toBeGreaterThan(100);
   await page.mouse.up();
-  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_feed_override", scale: (v + 5) / 100 })]);
-  expect(await sentBeforeReset(page), "the drag's value and the key's step went out as one").toEqual([
-    expect.objectContaining({ cmd: "set_feed_override", scale: (v + 5) / 100 })]);
+  await expect.poll(scales, "the drag's value, once").toEqual([v / 100]);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(scales, "a key after the release, no click needed").toEqual([v / 100, (v + 5) / 100]);
+  expect(await native(), "no native input or change at all").toEqual([]);
 });
 
-// Codex R731 MT-I190: Tab during a held mouse drag fires `change` BEFORE the
-// focus leaves — Chromium handed 1.30 over at Tab and 1.10 at the release,
-// Firefox 1.25 at Tab. A pointer press hands over only at its observed
-// release; a focus loss ends it dead. Read at a signal: Tab lands on + (the
+// Codex R731 MT-I190: Tab during a held mouse drag fired `change` BEFORE the
+// focus left (the native drag) — Chromium handed 1.30 over at Tab and 1.10
+// at the release, Firefox 1.25 at Tab. A pointer press hands over only at
+// its own release; a focus loss ends it as a cancel. Read at a signal: Tab lands on + (the
 // next control), Enter there sends its step — anything the Tab handed over
 // would stand BEFORE it on the same connection.
 test("Tab during a held mouse drag hands nothing over — not at the Tab, not at the release", async ({ page }) => {
@@ -393,31 +399,4 @@ test("a mouse drag that ends away from its start hands its value over once, also
   await s.focus();
   await page.keyboard.press("ArrowRight");
   await expect.poll(scales, "the key steps from the value handed over").toEqual([v / 100, (v + 5) / 100]);
-});
-
-// Codex R733: a press released before its end ran (the one-task timer) is
-// finished BEFORE any new press — its own value handed over once, never
-// taken by the new one. Dispatched from the release's own `change` (a later
-// listener than the slider's), so the new press certainly comes before the
-// timer: a pen press and its release. The touch branch shares the line (a
-// synthetic touch cannot take the pointer capture).
-test("a new press right after a mouse release, before the release's timer, finishes the released press first: its value once", async ({ page }) => {
-  await open(page);
-  const s = feed(page);
-  await s.evaluate(el => {
-    el.addEventListener("change", () => {
-      el.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 77, pointerType: "pen", bubbles: true }));
-      window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 77, pointerType: "pen", bubbles: true }));
-    }, { once: true });
-  });
-  const p = await thumbCentre(s);
-  await page.mouse.move(p.x, p.y);
-  await page.mouse.down();
-  await page.mouse.move(p.x + 50, p.y, { steps: 5 });
-  const v = Number(await s.inputValue());
-  expect(v).toBeGreaterThan(100);
-  await page.mouse.up();
-  await expect.poll(scales, "the released press's value, once").toEqual([v / 100]);
-  expect(await sentBeforeReset(page), "the pen press handed nothing over").toEqual([
-    expect.objectContaining({ cmd: "set_feed_override", scale: v / 100 })]);
 });
