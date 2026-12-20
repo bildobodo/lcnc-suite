@@ -1983,6 +1983,7 @@ test("a bar rebuilt during a run keeps the run's place: a proven start from a li
   expect(await runSnap(page), "the rebuilt bar at the run's place").toEqual(followed);
   // a start the gateway did not prove (the same id as the last idle): hidden, also rebuilt
   await runFrame(page, 1, 4, 8, 10, END_POSE);
+  await expect.poll(async () => (await runSnap(page)).text, { message: "the idle adopted" }).not.toMatch(/^~/);
   await runFrame(page, 2, 32, 8, 10, END_POSE);
   await expect.poll(async () => (await runSnap(page)).noPos).toBe(true);
   await deviceSim(page, false);
@@ -2002,9 +2003,11 @@ test("another run seen only while running cannot keep the last run's start: a ne
   await runFrame(page, 2, 4, 8, 0, pos, { feed_override: 0.65, feed_override_enabled: true });
   await expect(feed()).toHaveText("65 %");
   await expect.poll(async () => (await runSnap(page)).text, { message: "run 8 followed on its own line" }).toMatch(/^~0:04:/);
-  // run 9 from line 10 standing at its proven start, then a run 10 behind a
-  // reconnect — its idle only during the gap
+  // run 9 from line 10 standing at its proven start, then behind a reconnect
+  // a run with the SAME id and start line (Codex R739: only the connection
+  // tells it apart) — its idle only during the gap
   await runFrame(page, 1, 4, 8, 0, pos);
+  await expect.poll(async () => (await runSnap(page)).text, { message: "the idle adopted" }).not.toMatch(/^~/);
   await runFrame(page, 2, 4, 9, 10, pos);
   await expect.poll(async () => (await runSnap(page)).text, { message: "run 9 standing at its proven start" }).toMatch(/^~0:24:/);
   const hellos = ((await ctl({ op: "lastHellos" })).hellos as unknown[]).length;
@@ -2012,12 +2015,42 @@ test("another run seen only while running cannot keep the last run's start: a ne
   await ctl({ op: "shutdownClose" });
   await expect(page.getByText("Server shutting down")).toBeVisible();
   await runFrame(page, 1, 4, 9, 10, pos);
-  await runFrame(page, 2, 4, 10, 0, pos, { feed_override: 0.5 });
+  await runFrame(page, 2, 4, 9, 10, pos, { feed_override: 0.5 });
   await ctl({ op: "refuseWs", on: false });
   await expect.poll(async () => ((await ctl({ op: "lastHellos" })).hellos as unknown[]).length, { timeout: 18000 }).toBeGreaterThan(hellos);
   await expect(page.getByText("Server shutting down")).toHaveCount(0);
   await expect(feed()).toHaveText("50 %");
-  await expect.poll(async () => (await runSnap(page)).text, { message: "run 10 followed on its own line, not run 9's start" }).toMatch(/^~0:04:/);
+  await expect.poll(async () => (await runSnap(page)).text, { message: "behind the reconnect followed on its own line, not the start seen before it" }).toMatch(/^~0:04:/);
+});
+
+// Rule 8 (Fable R738 F1, Codex R739 MT739-01/02): the last run ended at its
+// park point on the path's last section; the next run, proven at line 10,
+// first retraces that section. Until its first own position only the run's
+// own line places it: the old end never comes back (A showed ~1:55 there).
+test("a run that leaves a park point back along the last section stays at its proven start until its own line (rule 8)", async ({ page, context }) => {
+  await prepare(page, context, "desktop", timed(6960), false);
+  const feed = () => page.locator(".rateRow").filter({ hasText: "Feed" }).locator(".rateValue");
+  await runFrame(page, 1, 3, 6, 0, [0, 0, 0, 0, 0]);
+  await runFrame(page, 2, 32, 7, 0, END_POSE);
+  await expect.poll(async () => (await runSnap(page)).val, { message: "the last run at its end" }).toBeGreaterThan(6800);
+  await runFrame(page, 1, 32, 7, 0, END_POSE);
+  await expect.poll(async () => (await runSnap(page)).text, { message: "the idle adopted" }).not.toMatch(/^~/);
+  await runFrame(page, 2, 32, 8, 10, END_POSE);
+  await expect.poll(async () => (await runSnap(page)).text, { message: "proven at line 10" }).toMatch(/^~0:24:/);
+  const start = await runSnap(page);
+  // the first move: back along the last section (line 32), the stale line still reported
+  await runFrame(page, 2, 32, 8, 10, [111, 15, 0, 0, 0], { feed_override: 0.65, feed_override_enabled: true });
+  await expect(feed()).toHaveText("65 %");
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await runSnap(page), "the retrace is not the run's place").toEqual(start);
+  // its own line reported while still on the last section: nothing of line 10 there
+  await runFrame(page, 2, 10, 8, 10, [111, 15, 0, 0, 0], { feed_override: 0.6 });
+  await expect(feed()).toHaveText("60 %");
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await runSnap(page), "line 10 is not on the last section").toEqual(start);
+  // on line 10: the run's first own position
+  await runFrame(page, 2, 10, 8, 10, [19.5, 10, 0, 0, 0]);
+  await expect.poll(async () => (await runSnap(page)).text, { message: "the first own position" }).toMatch(/^~0:26:/);
 });
 
 // Codex R237 SP-02: a program just under an hour (59:40) whose entry move (50 s)
