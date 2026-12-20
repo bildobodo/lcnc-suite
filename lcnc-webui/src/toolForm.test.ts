@@ -37,7 +37,7 @@ describe("the fields, by name", () => {
     expect(ROW_FIELDS_DROPPED.length).toBe(2);
   });
   it("nothing on the page reads what is dropped", () => {
-    const uses = ["ToolTablePanel.vue", "ToolPreview.vue", "ToolStrip.vue", "toolGeometry.ts", "toolPreviewNotice.ts", "toolHolder.ts", "ThreeViewer.vue"]
+    const uses = ["ToolTablePanel.vue", "ToolPreview.vue", "hudTool.ts", "HudToolDetails.vue", "toolGeometry.ts", "toolPreviewNotice.ts", "toolHolder.ts", "ThreeViewer.vue"]
       .filter(f => new RegExp([...ROW_FIELDS_DROPPED, "source_metadata"].join("|")).test(readFileSync(new URL(`lcnc-webui/src/${f}`, ROOT), "utf8")));
     expect(uses).toEqual([]);
   });

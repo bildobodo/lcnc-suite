@@ -577,10 +577,10 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["display", "shows / hides the camera picture-in-picture in THIS tab, stored in the free `camera` section for the next page load"],
   "ThreeViewer.vue|MachineBtn:windowToggle|@click=notesOpen = !notesOpen":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
-  // ── ToolStrip.vue ──
-  "ToolStrip.vue|MachineBtn:nav|@click=emit('openToolTable')":
-    ["nav", "opens the Tools tab"],
-  "ToolStrip.vue|MachineBtn:retry|@click=fetchTools":
+  "ThreeViewer.vue|MachineBtn:windowToggle|@click=toolDetailsOpen = !toolDetailsOpen":
+    ["display", "shows / hides the loaded tool's details under the HUD's tool line in THIS tab — not stored (plan speeds S3)"],
+  // ── HudToolDetails.vue ──
+  "HudToolDetails.vue|MachineBtn:retry|@click=emit('retry')":
     ["read", "reads: a download, a retry of a read, a library preview or opening the file browser (BG-02, BG-14)"],
   // ── ToolLoadDialog.vue ──
   "ToolLoadDialog.vue|MachineBtn:dialogCancel|@click=emit('close')":

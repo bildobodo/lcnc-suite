@@ -105,10 +105,11 @@ test("G49 never moves the drawn tool; a table write moves its tip with the backp
 
 // Operator 2026-10-01: zeroing with T13 in the spindle under G49 set G54 at
 // the spindle nose — the startup code and every abort run G49 while the
-// tool stays, and the drawn (physical) tool showed nothing of it. The Tool
-// strip names the offset state, and the viewer pins the CONTROL POINT (what
-// the DRO, zeroing and touch-off refer to) while it is not the tool's tip.
-test("G49 with a tool in the spindle: the Tool strip says Off, a pin marks the control point at the nose (operator 2026-10-01)", async ({ page, context }) => {
+// tool stays, and the drawn (physical) tool showed nothing of it. The HUD's
+// tool details name the offset state (the Tool strip until speeds plan S3), a
+// HUD warning line says it by state, and the viewer pins the CONTROL POINT
+// (what the DRO, zeroing and touch-off refer to) while it is not the tool's tip.
+test("G49 with a tool in the spindle: the HUD says Off and warns, a pin marks the control point at the nose (operator 2026-10-01)", async ({ page, context }) => {
   test.setTimeout(60_000);
   await context.route("**/xyzac-model/*.stl", r => r.fulfill({ contentType: "application/octet-stream",
     body: readFileSync(new URL(new URL(r.request().url()).pathname.split("/").pop()!, MODEL)) }));
@@ -120,28 +121,36 @@ test("G49 with a tool in the spindle: the Tool strip says Off, a pin marks the c
     { timeout: 20_000 }).toBe(machine.parts.length);
   const pose = (z: number) => [150, 0, z, 0, 0];
   const nine = (z: number) => [0, 0, z, 0, 0, 0, 0, 0, 0];
-  const offsetRow = page.locator('[data-strip="tool"] [data-tool-offset]');
+  // the details behind the HUD tool line's chevron (folded by default)
+  await page.getByRole("button", { name: "Show tool details", exact: true }).click();
+  const offsetRow = page.locator('.hudToolDetails [data-tool-offset]');
+  const warnLine = page.locator('.hudNotes [data-tool-offset-warn]');
   const pin = () => page.evaluate(() => window.__viewerDiag!.getControlPoint!());
   const tipZ = async () => { const t = await page.evaluate(() => window.__viewerDiag!.getToolTip!()); return t ? Math.round(t[2]! * 1000) / 1000 : null; };
   // G49 with T13 (65 mm) in the spindle
   await ctl({ op: "status_delta", data: { tool_number: 13, tool_length: 65, tool_table_z: 65, tool_diameter: 6, tool_offset: nine(0),
     gcodes: [-1, 0, 170, 400, 490, 540, 800, 900, 940, 210], joint_pos: pose(-235), actual_position: pose(-235) } });
   await expect(offsetRow).toContainText("Off (G49)");
+  await expect(offsetRow).toHaveClass(/\btext-warn\b/);
+  await expect(warnLine).toContainText("T13 length not in effect — G49");
   await expect.poll(async () => (await pin())?.visible ?? null, { message: "the control-point pin shows" }).toBe(true);
   await expect.poll(tipZ).toBe(-300);
   expect(Math.round((await pin())!.world[2]! * 1000) / 1000, "the pin at the nose: the tip + the tool's 65 mm").toBe(-235);
   // G43 H13: the control point is the tip — no pin, the strip says so
   await ctl({ op: "status_delta", data: { tool_offset: nine(65), gcodes: [-1, 0, 170, 400, 430, 540, 800, 900, 940, 210] } });
   await expect(offsetRow).toHaveText("G43");
+  await expect(warnLine).toHaveCount(0);
   await expect.poll(async () => (await pin())?.visible ?? null).toBe(false);
   // The word is the REPORTED mode, never inferred from a numeric match
   // (Codex R61 VP-I25): a zero-length tool under G49 says G49, a G43.1 of
   // the table's value says G43.1 — neither is a warning, neither has a pin.
   await ctl({ op: "status_delta", data: { tool_table_z: 0, tool_length: 0, tool_offset: nine(0), gcodes: [-1, 0, 170, 400, 490, 540, 800, 900, 940, 210] } });
   await expect(offsetRow).toHaveText("G49");
-  await expect(offsetRow).not.toHaveClass(/\bwarn\b/);
+  await expect(offsetRow).not.toHaveClass(/\btext-warn\b/);
+  await expect(warnLine).toHaveCount(0);
   await ctl({ op: "status_delta", data: { tool_table_z: 65, tool_length: 65, tool_offset: nine(65), gcodes: [-1, 0, 170, 400, 431, 540, 800, 900, 940, 210] } });
   await expect(offsetRow).toHaveText("G43.1");
+  await expect(warnLine).toHaveCount(0);
   await expect.poll(async () => (await pin())?.visible ?? null).toBe(false);
   // The pin follows the Tool layer at once, with no further status (VP-I26)
   await ctl({ op: "status_delta", data: { tool_offset: nine(0), gcodes: [-1, 0, 170, 400, 490, 540, 800, 900, 940, 210] } });
@@ -150,6 +159,8 @@ test("G49 with a tool in the spindle: the Tool strip says Off, a pin marks the c
   for (const on of [false, true]) {
     await ctl({ op: "raw", frame: { type: "settings_changed", settings: { viewer: { layers: { tool: on } } } } });
     await expect.poll(async () => (await pin())?.visible ?? null, { message: `Tool layer ${on ? "on" : "off"}: the pin without a status`, timeout: 3_000 }).toBe(on);
+    // the HUD line stands with the tool layer hidden too (speeds plan S3)
+    await expect(warnLine).toContainText("T13 length not in effect — G49");
   }
   await ctl({ op: "quiet", on: false });
 });

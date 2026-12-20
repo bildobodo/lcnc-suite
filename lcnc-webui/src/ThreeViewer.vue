@@ -28,7 +28,9 @@ import { applyOnTop, LABEL_RANK, ON_TOP_ORDER, type LabelKind } from "./viewer/o
 import { layerAvailable, machineCapsOf } from "./viewerLayerGroups";
 import { confirmedToolsetter } from "./toolsetterVars";
 import { toolChangePlacement, toolsetterPlacement } from "./viewer/toolsetterMarker";
-import { toolOffsetState } from "./viewer/toolOffsetState";
+import { toolOffsetState, toolOffsetWarning } from "./viewer/toolOffsetState";
+import { useHudTool } from "./hudTool";
+import HudToolDetails from "./HudToolDetails.vue";
 import { axesLabelScreen, buildPointMarker, LABEL_LIFT_PX, LABEL_ROW_PX, labelRows, posePointMarker, POINT_MARKER, type LabelBox, type PointMarker } from "./viewer/pointMarker";
 import { disposeSceneLabel, ensurePlate, LABEL_PLATE, labelCurrent, labelKindOf, labelPlateOf, labelSlotWidthPx, labelWidthPx, makeSceneLabel, styleSceneLabel,
   type LabelStyle } from "./viewer/labelPlate";
@@ -6493,8 +6495,19 @@ const notesOpen = ref(false);
 /** The coordinate basis's line (F-G5X step 1): ONLY a real finding, loud —
  *  none while a program or MDI runs (coordBasisView.droLine). */
 const coordLine = computed(() => droLine(coordBasis.value, (vst.value?.interp_state ?? INTERP_IDLE) !== INTERP_IDLE));
+/** The spindle tool's own length not in effect (plan speeds S3: the Tool
+ *  block's warn row moved here; words by state, viewer/toolOffsetState.ts).
+ *  Independent of the control-point pin (live view + visible tool layer). */
+const toolWarn = computed(() => vst.value ? toolOffsetWarning(vst.value) : null);
+/** The tool line's details (plan speeds S3): folded by default, per page —
+ *  not a setting. The fit collapses them first when the card does not fit. */
+const toolDetailsOpen = ref(false);
+/** The details' row, read failure and re-read — here, in the always-mounted
+ *  card, so a tool change re-reads while the details are folded. */
+const hudTool = useHudTool(() => vst.value?.tool_number ?? 0);
+const hudToolOffset = computed(() => vst.value ? toolOffsetState(vst.value) : ({ kind: "unknown" } as const));
 /** The warning lines the findings card holds (the mode chip aside). */
-const hudWarnCount = computed(() => [coordLine.value, vst.value?.eoffset_enabled, vst.value?.rotation_xy, foreignWcs.value.length,
+const hudWarnCount = computed(() => [coordLine.value, toolWarn.value, vst.value?.eoffset_enabled, vst.value?.rotation_xy, foreignWcs.value.length,
   rewrittenWcs.value.length, kinsEndWarn.value, previewSchemaStale.value, previewRefresh.value,
   showWcsStaleLine.value, !previewRefresh.value && previewTloStale.value,
   previewTableStale.value, toolpathOverflow.value, previewWaitView.value.hud,
@@ -6565,6 +6578,8 @@ function fitHud() {
   const body = notes?.querySelector<HTMLElement>(".hudNotesBody");
   body?.classList.toggle("scrolls", body.scrollHeight > body.clientHeight + 1);
 }
+/** The DRO card's fold steps, in order (fitDro). */
+const HUD_FOLD = { details: 1, mach: 2, fs: 3, tool: 4, head: 5 } as const;
 /** The DRO card's size pick (fitHud with the card shown). */
 function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null, W: number, H: number,
                 gap: number, between: number, narrow: boolean) {
@@ -6573,15 +6588,18 @@ function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null,
   const top = HUD_SCALES.indexOf(hudCfg.value.scale);
   // Order: the DRO steps down and folds its extras first; the findings fold
   // to one line only when even the smallest DRO does not fit beside them.
-  // Folds: 1 the Machine column, 2 F / S, 3 the tool line, 4 the column
-  // head ("Work · G54" — the folded findings line names the fixture too).
+  // Folds (HUD_FOLD): 1 the opened tool details, 2 the Machine column, 3 F / S,
+  // 4 the tool line — LAST of the lines since the Tool block left the strip
+  // (plan speeds S3: it is the one place the loaded tool shows; folded, its
+  // "T8" stands in the head's corner) —, 5 the column head ("Work · G54" —
+  // the folded findings line names the fixture too; the T stays).
   const tries: { scale: (typeof HUD_SCALES)[number]; fold: number; notesCompact: boolean }[] = [];
   for (const notesCompact of notes ? [false, true] : [false]) {
-    for (let fold = 0; fold <= (notesCompact ? 4 : 3); fold++) {
+    for (let fold = toolDetailsOpen.value ? 0 : HUD_FOLD.details; fold <= (notesCompact ? HUD_FOLD.head : HUD_FOLD.tool); fold++) {
       for (let i = top; i >= 2; i--) tries.push({ scale: HUD_SCALES[i]!, fold, notesCompact });
     }
   }
-  tries.push({ scale: "xs", fold: 4, notesCompact: !!notes }, { scale: "xxs", fold: 4, notesCompact: !!notes });
+  tries.push({ scale: "xs", fold: HUD_FOLD.head, notesCompact: !!notes }, { scale: "xxs", fold: HUD_FOLD.head, notesCompact: !!notes });
   // Measure each candidate WHOLE on the live cards — the DRO card and the
   // findings card at the candidate's scale and folds, the bottom column's
   // real height with the scrub bar — classes set directly, one synchronous
@@ -6602,10 +6620,11 @@ function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null,
       card.classList.toggle(`hudScale-${sc}`, sc === t.scale);
       notes?.classList.toggle(`hudScale-${sc}`, sc === t.scale);
     }
-    card.classList.toggle("hudFoldMach", t.fold >= 1);
-    card.classList.toggle("hudFoldFS", t.fold >= 2);
-    card.classList.toggle("hudFoldTool", t.fold >= 3);
-    card.classList.toggle("hudFoldHead", t.fold >= 4);
+    card.classList.toggle("hudFoldDetails", t.fold >= HUD_FOLD.details);
+    card.classList.toggle("hudFoldMach", t.fold >= HUD_FOLD.mach);
+    card.classList.toggle("hudFoldFS", t.fold >= HUD_FOLD.fs);
+    card.classList.toggle("hudFoldTool", t.fold >= HUD_FOLD.tool);
+    card.classList.toggle("hudFoldHead", t.fold >= HUD_FOLD.head);
     notes?.classList.toggle("needsCompact", t.notesCompact);
     notes?.classList.remove("notesOpen");
     const bottom = bottomEl.value?.offsetHeight ?? 0;
@@ -6617,6 +6636,9 @@ function fitDro(wrap: HTMLElement, card: HTMLElement, notes: HTMLElement | null,
   if (notes) notes.className = wasNotes;
   Object.assign(hudFit, { scale: pick.scale, fold: pick.fold, notesCompact: pick.notesCompact, narrow, overflow: !fits });
   if (!pick.notesCompact) notesOpen.value = false;
+  // Opened details that do not fit collapse — the chevron says so (it reads
+  // "Show tool details" again); the card's shrink re-fits.
+  if (pick.fold >= HUD_FOLD.details && toolDetailsOpen.value) toolDetailsOpen.value = false;
 }
 // The sim banner mounts with the sim mode: observe it while it exists (its
 // height is part of the fit, UI-DI16).
@@ -6627,7 +6649,7 @@ watch(simBannerEl, (el, old) => {
 });
 // The operator's scale / machine column are the ceiling: a change there
 // re-fits (the card's own size has not moved yet, so no observer fires).
-watch(() => [hudCfg.value.scale, hudCfg.value.showMachine], () => nextTick(fitHud));
+watch(() => [hudCfg.value.scale, hudCfg.value.showMachine, toolDetailsOpen.value], () => nextTick(fitHud));
 
 // Feed/spindle grid-row values (current_vel is units/s → units/min)
 const hudFeed = computed(() =>
@@ -6879,10 +6901,12 @@ defineExpose({
       SIMULATION<template v-if="!hudFit.narrow"> &mdash; model shows the program, not the machine</template><HelpIcon v-else label="Simulation">The model shows the program, not the machine; machine controls stay locked until you exit.</HelpIcon>
     </div>
     <div v-show="hudVisible" ref="hudEl" class="hud hudCard overlay-card stack-tight"
-         :class="[`hudScale-${hudFit.scale}`, { hudFoldMach: hudFit.fold >= 1, hudFoldFS: hudFit.fold >= 2, hudFoldTool: hudFit.fold >= 3, hudFoldHead: hudFit.fold >= 4 }]"
+         :class="[`hudScale-${hudFit.scale}`, { hudFoldDetails: hudFit.fold >= HUD_FOLD.details, hudFoldMach: hudFit.fold >= HUD_FOLD.mach, hudFoldFS: hudFit.fold >= HUD_FOLD.fs, hudFoldTool: hudFit.fold >= HUD_FOLD.tool, hudFoldHead: hudFit.fold >= HUD_FOLD.head }]"
          :data-hud-fit="hudFit.overflow ? 'overflow' : 'fits'">
       <div class="hudGrid" :class="{ noMach: !hudCfg.showMachine }">
-        <span class="hudHead"></span>
+        <!-- The corner: empty — or, with the tool line folded, the loaded
+             tool (plan speeds S3: the one place it shows; .hudFoldHead keeps it). -->
+        <span class="hudCorner"><span v-if="hudCfg.showTool" class="hudToolTag">T{{ vst?.tool_number ?? NO_VALUE }}</span></span>
         <span class="hudHead">Work · {{ props.g5xLabel || NO_VALUE }}</span>
         <span v-if="hudCfg.showMachine" class="hudHead hudMachCell">Machine</span>
         <template v-for="a in hudEntries" :key="a.letter">
@@ -6903,9 +6927,17 @@ defineExpose({
 
       <template v-if="hudCfg.showTool">
         <div class="sep hudTool"></div>
-        <div class="hudCtx hudTool">
-          <span>T{{ vst?.tool_number ?? NO_VALUE }}</span><span>Ø{{ fmtCoord(vst?.tool_diameter) }}</span><span>L{{ fmtCoord(vst?.tool_length) }}</span>
+        <div class="hudCtx hudTool row-tight">
+          <span class="hudToolText"><span>T{{ vst?.tool_number ?? NO_VALUE }}</span><span>Ø{{ fmtCoord(vst?.tool_diameter) }}</span><span>L{{ fmtCoord(vst?.tool_length) }}</span></span>
+          <!-- The details behind one tap (plan speeds S3, operator 2026-12-19). -->
+          <MachineBtn type="windowToggle" class="hudToolToggle" :aria-expanded="toolDetailsOpen"
+                      :aria-label="toolDetailsOpen ? 'Hide tool details' : 'Show tool details'"
+                      :title="toolDetailsOpen ? 'Hide tool details' : 'Show tool details'"
+                      @click="toolDetailsOpen = !toolDetailsOpen"><ChevronUp v-if="toolDetailsOpen" :size="14" /><ChevronDown v-else :size="14" /></MachineBtn>
         </div>
+        <HudToolDetails v-if="toolDetailsOpen" class="hudTool hudDetails"
+                        :toolNumber="vst?.tool_number ?? null" :row="hudTool.row.value" :tableError="hudTool.tableError.value"
+                        :offsetState="hudToolOffset" @retry="hudTool.retry" />
       </template>
       <div v-if="hudCfg.showLoadBar && vst?.spindle_load != null" class="loadBar" :class="spindleLoadZone">
         <div class="loadBarFill" :style="{ width: spindleLoadFillPct + '%' }"></div>
@@ -6970,6 +7002,9 @@ defineExpose({
              interpreter and the status disagree — loud and short; nothing for a
              basis merely not confirmed (operator 2026-11-26). -->
         <div v-if="coordLine" class="hudWarn" data-coord-basis="finding">{{ coordLine.text }}<HelpIcon label="Coordinates">{{ coordLine.help }}</HelpIcon></div>
+        <!-- The spindle tool's own length not in effect (plan speeds S3: the
+             Tool block's warn row; words by state). -->
+        <div v-if="toolWarn" class="hudWarn" data-tool-offset-warn>{{ toolWarn.text }}<HelpIcon label="Tool length">{{ toolWarn.help }}</HelpIcon></div>
         <div v-if="vst?.eoffset_enabled" class="hudWarn">Comp Z {{ fmtNum(vst.eoffset_z, 3) }}</div>
         <div v-if="vst?.rotation_xy" class="hudWarn">Rotation {{ fmtNum(vst.rotation_xy, 1) }}°</div>
         <div v-if="foreignWcs.length" class="hudWarn">Program cuts in {{ foreignWcs.join(', ') }} — {{ props.g5xLabel }} active</div>
@@ -7146,8 +7181,21 @@ defineExpose({
 .hudFoldMach .hudGrid { grid-template-columns: auto auto; }
 .hudFoldMach .hudMachCell,
 .hudFoldFS .hudFS,
+.hudFoldDetails .hudDetails,
 .hudFoldTool .hudTool,
 .hudFoldHead .hudHead { display: none; }
+/* The head's corner holds the loaded tool while its line is folded (plan
+   speeds S3); the axis letters keep column 1 when the head row is only that
+   corner (.hudFoldHead hides the other heads). */
+.hudToolTag { display: none; }
+.hudFoldTool .hudToolTag { display: inline; }
+.hudFoldHead .hudCorner:empty { display: none; }
+.hudCorner {
+  font-size: calc(var(--fs-sm) * var(--hud-scale));
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+}
+.hudGrid > .hudAxis { grid-column: 1; }
 /* Divider row between axis block and F/S rows (layout-only override of
    the global .sep divider so it spans the whole grid). */
 .hudGrid > .sep { grid-column: 1 / -1; align-self: center; }
@@ -7203,10 +7251,12 @@ defineExpose({
   font-weight: var(--fw-medium);
   white-space: nowrap;
 }
-.hudCtx > span + span::before {
+.hudToolText > span + span::before {
   content: " · ";
   opacity: var(--opacity-subtle);
 }
+/* The tool line's chevron takes the pointer (the card ignores it). */
+.hudToolToggle { pointer-events: auto; margin-left: auto; }
 
 /* The HUD ignores the pointer (the camera works through it); the one thing
    in it that takes a tap is a warning's help icon (design wave D1). */

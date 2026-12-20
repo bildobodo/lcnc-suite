@@ -178,7 +178,7 @@ FULL_ONLY = {
 # ── Spec groups ──────────────────────────────────────────────────────────
 # Every rendered surface: what any component change can move or recolour.
 UI_SWEEP = ("layout", "layout-audit", "contrast", "visual", "dialogs", "help-icons", "strip-fit")
-VIEWER = ("bake-hold.viewer", "checks-through.viewer", "collisions.viewer", "fatpaths.viewer", "findings.viewer", "simulation-off.viewer",
+VIEWER = ("hud-tool", "bake-hold.viewer", "checks-through.viewer", "collisions.viewer", "fatpaths.viewer", "findings.viewer", "simulation-off.viewer",
           "rapids.viewer", "reach.viewer", "scenes.viewer", "scrub-start.viewer", "sim-panel.viewer",
           "start-believed.viewer", "program-header.viewer", "idle-load.viewer",
           "tool-shape-sim.viewer", "toolsetter.viewer", "labels.viewer", "viewcube.viewer", "viewer", "frames")
@@ -322,14 +322,15 @@ RULES: tuple[Rule, ...] = (
          "the tool table, import and preview (toolTableRead: the read's epoch and proof, P6 tool files read; "
          "toolLoad: the load of the table file, TF-2)",
          browser=TOOLS),
-    Rule(src("ToolStrip.vue", "toolTypes.ts"),
-         "the strip's Tool section and the ONE tool type labels it shows: the tool table read, its fit at "
-         "Full HD (plan leiste-tastatur) and the offset row the toolsetter viewer spec reads", browser=TOOLS + ("strip-fit", "toolsetter.viewer")),
+    Rule(src("HudToolDetails.vue", "hudTool.ts", "toolTypes.ts"),
+         "the HUD's tool details (speeds plan S3: the Tool section left the strip) and the ONE tool type labels "
+         "they show: the tool table read, the details' offset row the toolsetter viewer spec reads, the HUD's fit",
+         browser=TOOLS + VIEWER + ("toolsetter.viewer",)),
     Rule(src("toolGeometry.ts", "toolDrawing.ts"), "tool geometry: the table's preview and the 3D tool",
          browser=TOOLS + VIEWER),
     Rule(src("toolTable.ts", "toolTableStore.ts", "toolTableRead.ts", "toolLibrary.ts", "toolForm.ts", "toolShapeRecord.ts"),
          "the one tool table reader, the library's forms and the simulation's evidence of it (P6-c): the Tools tab, "
-         "the strip's Tool section, the simulation beside a held library", browser=TOOLS + VIEWER + ("strip-fit",)),
+         "the HUD's tool details, the simulation beside a held library", browser=TOOLS + VIEWER),
     Rule(src("toolShapeCache.ts"), "the simulation's shape drawings (P6-c): nothing shows them before bell 2", browser=VIEWER),
     Rule(src("OffsetPanel.vue", "offsetRows.ts", "useTouchoffMath.ts", "SetupStrip.vue",
              "SetupActions.vue", "SetupIcon.vue", "setupLayout.ts"),
@@ -355,7 +356,8 @@ RULES: tuple[Rule, ...] = (
              "simPanelStore.ts", "simMode.ts", "CameraPip.vue", "cameraView.ts", "cameraCard.ts", "viewer/**",
              "previewWorker.ts", "previewDecode.ts", "edgeWorker.ts", "viewerPerf.ts",
              "geometryCache.ts"),
-         "the viewer, the preview and the simulation", browser=VIEWER + ("layout",)),
+         "the viewer, the preview and the simulation (the HUD: its tool line, details and fold — speeds plan S3)",
+         browser=VIEWER + ("layout",)),
     Rule(src("previewWorker.ts", "previewDecode.ts"), "the preview's decode",
          live=("live-twp",)),
     # CAM: the camera picture's request, its one line and its retries — the
@@ -376,7 +378,8 @@ RULES: tuple[Rule, ...] = (
     Rule(src("gcodeRefView.ts", "gcodeReference.ts"), "the reference opened from the code panel",
          browser=PROGRAM),
     Rule(src("g30Shared.ts", "toolHolder.ts", "toolUnits.ts", "viewer/toolOffsetState.ts"),
-         "tool and G30 values the 3D view draws", browser=TOOLS + TOOLSETTER + VIEWER),
+         "tool and G30 values the 3D view draws (the offset state: the HUD's warning line and tool details)",
+         browser=TOOLS + TOOLSETTER + VIEWER),
     Rule(src("toolsetterSetup.ts", "toolsetterVars.ts", "probeFields.ts"),
          "the toolsetter's values: the form, the measure from the table, run from line, the setter in 3D",
          browser=TOOLSETTER + TOOLS + PROGRAM + VIEWER + PROBING),

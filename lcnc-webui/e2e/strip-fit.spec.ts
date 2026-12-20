@@ -3,24 +3,23 @@
 // R405/R406). The promise: X, XY and XYZ without a kinematics choice, at
 // 1920 px in touch sizes (the machine's panel, full screen and in a
 // maximised window) and in desktop sizes (before the first touch) — no
-// sideways overflow, the strip's two ends even (Tool takes the rest of the
-// row — operator 2026-11-19, "symmetrisch" — up to --strip-tool-max-w,
-// operator 2026-12-05: past it the strip ends before the row), Tool at least RESERVE px above
-// its minimum width, every section one width in every state, nothing clipped
-// sideways, the Tool card down to its body's bottom. A rotary axis (XYA), a
-// kinematics choice and four or more axes keep scrolling with Tool at its
-// minimum: the overflow is measured and reported, never required; Tool's
-// rows are required whole there too.
+// sideways overflow, the strip's two ends even (the section that takes the
+// rest of the row — Tool until 2026-12-20, Speeds since speeds plan S3 —
+// operator 2026-11-19, "symmetrisch", up to its maximum, operator
+// 2026-12-05: past it the strip ends before the row), Speeds at least RESERVE
+// px above its minimum, every section one width in every state, nothing
+// clipped sideways. A rotary axis (XYA), a kinematics choice and four or more
+// axes may scroll: the overflow is measured and reported, never required.
+// The loaded tool's rows left the strip with the Tool section (speeds plan
+// S3): their read failure and its reach are hud-tool.spec's.
 import { test, expect, type Page } from './test';
-import { ctl, publishToolTable } from './ctl';
+import { ctl } from './ctl';
 import { VIEWPORTS, openLayout, setLayoutState, enterStripState, leaveStripState, settleLayout,
   type Profile, type LayoutState, type LayoutViewport } from './layout-fixtures';
 
-/** The least room Tool keeps above its minimum width (CSS px): a wider
- *  font takes it from Tool alone before the strip scrolls. The two engines
- *  measured 18 px apart on the VM (R405); the panel's fonts are calibrated on
- *  the machine day before this is tuned. Until 2026-11-19 it was free room
- *  after the last section — Tool now fills that room. */
+/** The least room Speeds keeps above its minimum width (CSS px): a wider
+ *  font takes it from Speeds alone before the strip scrolls. The two engines
+ *  measured 18 px apart on the VM (R405). Until 2026-12-20 Tool kept it. */
 const RESERVE = 24;
 
 const LINEAR: Profile[] = [
@@ -35,43 +34,25 @@ const FULLHD: LayoutViewport[] = [
 ];
 const STATES: LayoutState[] = ['homed', 'unhomed', 'off', 'estop', 'disarmed', 'running', 'paused', 'homed'];
 
-/** The widest values a tool row shows (R405: "Other offset" is the widest
- *  offset word; the description keeps its ellipsis — its own rule). */
-const TOOL = { T: 123, P: 123, D: 25.4, Z: -1234.567, type: 'endmill', description: 'Twelve mm three flute carbide roughing end mill' };
-const OFFSETS: Record<string, Record<string, unknown>> = {
-  'offset G43': { tool_offset: [0, 0, TOOL.Z, 0, 0, 0, 0, 0, 0], gcodes: [430] },
-  'offset G43.1': { tool_offset: [0, 0, TOOL.Z, 0, 0, 0, 0, 0, 0], gcodes: [431] },
-  'offset G49': { tool_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], gcodes: [490] },
-  'offset other': { tool_offset: [0, 0, -2345.678, 0, 0, 0, 0, 0, 0], gcodes: [430] },
-};
-
 interface Fit {
   over: number;
-  /** the room after the last section to the strip's content edge: 0 once Tool fills the row */
+  /** the room after the last section to the strip's content edge: 0 once Speeds fills the row */
   spare: number;
-  /** Tool's width, its minimum (--strip-tool-w) and the room between them */
-  toolW: number; toolMin: number; room: number;
-  /** Tool's maximum (--strip-tool-max-w, operator 2026-12-05) */
-  toolMax: number;
+  /** Speeds' width, its minimum (--strip-speeds-w) and the room between them */
+  speedsW: number; speedsMin: number; room: number;
+  /** Speeds' maximum (--strip-speeds-max-w) */
+  speedsMax: number;
   /** the first section's content from the strip's inner left edge, the last
    *  section's content from its inner right edge (CSS px) */
   insetLeft: number; insetRight: number;
-  /** the Tool body's inner bottom minus its last card's bottom: 0 = the card
-   *  reaches down; negative under a note (the body scrolls) */
-  cardGap: number;
   sections: { name: string; width: number }[];
   clipped: string[];
-  /** Tool rows on more than one line — required away only WITHOUT a note
-   *  (Codex R407/R408: under a note's scrollbar a long type name may wrap) */
-  wraps: string[];
-  /** how far the Tool body scrolls (scrollHeight − clientHeight, CSS px) */
-  toolScroll: number;
 }
 
 /** The strip's fit: overflow, the room after the last section (to the
  *  CONTENT edge — padding and border excluded), each section's width and
- *  every control or tool row cut sideways. A field's own value and the
- *  tool description's ellipsis are exempt (their own rules). */
+ *  every control cut sideways. A field's own value and an ellipsis on
+ *  purpose are exempt (their own rules). */
 async function measureFit(page: Page): Promise<Fit> {
   await settleLayout(page);
   return page.evaluate(() => {
@@ -82,13 +63,12 @@ async function measureFit(page: Page): Promise<Fit> {
     const contentRight = box.left + strip.clientLeft + strip.clientWidth - parseFloat(cs.paddingRight);
     const last = sections[sections.length - 1]!.getBoundingClientRect().right;
     const clipped: string[] = [];
-    const wraps: string[] = [];
     for (const sec of sections) {
       // What an element SHOWS against its own box: the rectangles of its
       // rendered contents (text and child boxes), never scrollWidth — a help
       // icon's invisible hit area overflows its heading by design (CLAUDE.md
       // lessons) and is no cut text. A text that ellipsizes on purpose (the
-      // tool description, the jog head's note — its "?" says it whole) counts
+      // jog head's note — its "?" says it whole) counts
       // with its own box, not its hidden words.
       const ellipsized = (e: Element) => { const c = getComputedStyle(e); return c.textOverflow === 'ellipsis' && c.overflowX !== 'visible'; };
       const shown = (node: Node, out: DOMRect[]) => {
@@ -114,22 +94,14 @@ async function measureFit(page: Page): Promise<Fit> {
         if (!rects.length) continue;
         const left = Math.min(...rects.map(q => q.left)), right = Math.max(...rects.map(q => q.right));
         if (left < b.left - 0.5 || right > b.right + 0.5) clipped.push(`${sec.dataset.strip ?? sec.className.split(' ')[0]}: ${el.className.split(' ')[0] || el.tagName} "${(el.textContent ?? '').trim().slice(0, 40)}" content ${Math.round(left)}–${Math.round(right)} past its box ${Math.round(b.left)}–${Math.round(b.right)}`);
-        // how many lines a Tool row takes (R405: the offset word behind the
-        // length made the widest row — the "In effect" row is the contract);
-        // judged apart from a sideways cut (Codex R408 LT-I01)
-        if (el.classList.contains('statusRow') && sec.dataset.strip === 'tool') {
-          const fs = parseFloat(getComputedStyle(el).fontSize);
-          const mids = rects.filter(q => q.height < 2 * fs).map(q => (q.top + q.bottom) / 2).sort((a, b) => a - b);
-          const lines = 1 + mids.slice(1).filter((m, i) => m - mids[i]! > 0.6 * fs).length;
-          if (lines > 1) wraps.push(`tool: statusRow "${(el.textContent ?? '').trim().slice(0, 40)}" wraps onto ${lines} lines`);
-        }
       }
     }
-    const body = document.querySelector('[data-strip="tool"] .toolBody') as HTMLElement | null;
-    const toolSec = document.querySelector('[data-strip="tool"]') as HTMLElement;
-    const toolMin = parseFloat(getComputedStyle(toolSec).getPropertyValue('--strip-tool-w'));
-    const toolMax = parseFloat(getComputedStyle(toolSec).getPropertyValue('--strip-tool-max-w'));
-    const toolW = toolSec.getBoundingClientRect().width;
+    const speeds = document.querySelector('[data-strip="speeds"]') as HTMLElement;
+    const sc = getComputedStyle(speeds);
+    // the section's own flex basis and cap: five rows add their name column
+    const speedsMin = parseFloat(sc.flexBasis);
+    const speedsMax = parseFloat(sc.maxWidth);
+    const speedsW = speeds.getBoundingClientRect().width;
     // a section's content box: Safety carries the strip's left gutter as its
     // own padding, the strip's right padding follows the last section
     const content = (s: HTMLElement) => {
@@ -138,15 +110,11 @@ async function measureFit(page: Page): Promise<Fit> {
                right: r.right - parseFloat(c.borderRightWidth) - parseFloat(c.paddingRight) };
     };
     const innerLeft = box.left + strip.clientLeft, innerRight = innerLeft + strip.clientWidth;
-    const card = body?.lastElementChild;
     const r1 = (v: number) => Math.round(v * 10) / 10;
     return {
-      toolW: r1(toolW), toolMin, toolMax, room: r1(toolW - toolMin),
+      speedsW: r1(speedsW), speedsMin, speedsMax, room: r1(speedsW - speedsMin),
       insetLeft: r1(content(sections[0]!).left - innerLeft),
       insetRight: r1(innerRight - content(sections[sections.length - 1]!).right),
-      cardGap: body && card ? r1(body.getBoundingClientRect().top + body.clientTop + body.clientHeight - card.getBoundingClientRect().bottom) : NaN,
-      wraps,
-      toolScroll: body ? body.scrollHeight - body.clientHeight : -1,
       over: strip.scrollWidth - strip.clientWidth,
       spare: Math.round((contentRight - last) * 10) / 10,
       sections: sections.map(s => ({ name: s.dataset.strip ?? s.className.split(' ')[0]!, width: Math.round(s.getBoundingClientRect().width * 100) / 100 })),
@@ -157,45 +125,27 @@ async function measureFit(page: Page): Promise<Fit> {
 
 function judge(label: string, fit: Fit, widths: Fit['sections'] | null) {
   expect(fit.over, `${label}: the strip runs ${fit.over} px past its width`).toBeLessThanOrEqual(0);
-  expect(fit.room, `${label}: Tool ${fit.room} px above its minimum, ${RESERVE} required`).toBeGreaterThanOrEqual(RESERVE);
+  expect(fit.room, `${label}: Speeds ${fit.room} px above its minimum, ${RESERVE} required`).toBeGreaterThanOrEqual(RESERVE);
   ends(label, fit);
-  rows(label, fit);
+  expect(fit.clipped, `${label}: cut sideways`).toEqual([]);
   if (widths) expect(fit.sections, `${label}: a section changed its width with the state`).toEqual(widths);
 }
 
-/** The strip's right end: even with the left one while Tool takes the rest
- *  of the row; once Tool is at its maximum (--strip-tool-max-w) the strip
+/** The strip's right end: even with the left one while Speeds takes the rest
+ *  of the row; once Speeds is at its maximum (--strip-speeds-max-w) the strip
  *  ends BEFORE the row does — never past it (operator 2026-12-05). */
 function ends(label: string, fit: Fit) {
-  expect(fit.toolW, `${label}: Tool ${fit.toolW} px is past its maximum ${fit.toolMax} px`).toBeLessThanOrEqual(fit.toolMax + 0.5);
-  if (fit.toolW < fit.toolMax - 0.5) {
+  expect(fit.speedsW, `${label}: Speeds ${fit.speedsW} px is past its maximum ${fit.speedsMax} px`).toBeLessThanOrEqual(fit.speedsMax + 0.5);
+  if (fit.speedsW < fit.speedsMax - 0.5) {
     expect(Math.abs(fit.insetLeft - fit.insetRight), `${label}: the ends are ${fit.insetLeft} px (left) and ${fit.insetRight} px (right)`).toBeLessThanOrEqual(0.5);
   } else {
-    expect(fit.insetRight, `${label}: Tool at its maximum, yet the strip ends ${fit.insetRight} px from the row's end (left ${fit.insetLeft} px)`).toBeGreaterThanOrEqual(fit.insetLeft - 0.5);
+    expect(fit.insetRight, `${label}: Speeds at its maximum, yet the strip ends ${fit.insetRight} px from the row's end (left ${fit.insetLeft} px)`).toBeGreaterThanOrEqual(fit.insetLeft - 0.5);
   }
-}
-
-/** Tool's rows without a note, at any width Tool has: nothing cut, every row
- *  one line, nothing to scroll, the card down to the body's bottom. */
-function rows(label: string, fit: Fit) {
-  expect(fit.clipped, `${label}: cut sideways`).toEqual([]);
-  // without a note every Tool row is one line
-  expect(fit.wraps, `${label}: a Tool row wraps without a note`).toEqual([]);
-  // without a note the tool rows fit the section: its body has nothing to scroll
-  expect(fit.toolScroll, `${label}: the Tool body scrolls ${fit.toolScroll} px without a note`).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(fit.cardGap), `${label}: the Tool card ends ${fit.cardGap} px above its body's bottom`).toBeLessThanOrEqual(0.5);
-}
-
-async function loadTool(page: Page, offset: Record<string, unknown>) {
-  await ctl({ op: 'status_delta', data: { tool_in_spindle: TOOL.T, tool_number: TOOL.T, tool_diameter: TOOL.D,
-    tool_length: TOOL.Z, tool_table_z: TOOL.Z, ...offset } });
-  await expect(page.locator('[data-strip="tool"]')).toContainText(`T${TOOL.T}`);
-  await expect(page.locator('[data-strip="tool"]')).toContainText('25.4');
 }
 
 for (const profile of LINEAR) {
   for (const viewport of FULLHD) {
-    test(`strip fit: ${profile.name} @ ${viewport.name} — no overflow, even ends, Tool ${RESERVE} px above its minimum, one width per section in every state`, async ({ page }, info) => {
+    test(`strip fit: ${profile.name} @ ${viewport.name} — no overflow, even ends, Speeds ${RESERVE} px above its minimum, one width per section in every state`, async ({ page }, info) => {
       test.setTimeout(120_000);
       const evidence: { state: string; fit: Fit }[] = [];
       try {
@@ -216,17 +166,6 @@ for (const profile of LINEAR) {
           judge(`${viewport.name} ${state}`, fit, first.sections);
           await leaveStripState(page, profile, state);
         }
-        await publishToolTable([TOOL]);
-        for (const [name, offset] of Object.entries(OFFSETS)) {
-          await loadTool(page, offset);
-          const fit = await measureFit(page);
-          evidence.push({ state: name, fit });
-          judge(`${viewport.name} ${name}`, fit, first.sections);
-        }
-        await setLayoutState(page, profile, 'running');
-        const fit = await measureFit(page);
-        evidence.push({ state: 'offset other, running', fit });
-        judge(`${viewport.name} offset other, running`, fit, first.sections);
       } finally {
         await info.attach('strip-fit.json', { body: JSON.stringify(evidence, null, 1), contentType: 'application/json' });
       }
@@ -236,14 +175,14 @@ for (const profile of LINEAR) {
 
 // Inch (the gateway reports "in"): its own step options and unit words.
 // The sections keep the millimetre widths.
-test('strip fit: 3axis-xyz @ 2560 × 1440 — Tool stops at its maximum, the strip ends before the row (operator 2026-12-05)', async ({ page }) => {
+test('strip fit: 3axis-xyz @ 2560 × 1440 — Speeds stops at its maximum, the strip ends before the row (operator 2026-12-05)', async ({ page }) => {
   const profile = LINEAR[2]!;
   await openLayout(page, profile, { name: 'wqhd-desktop', width: 2560, height: 1440, touch: false });
   const fit = await measureFit(page);
   expect(fit.over, 'the strip runs past its width').toBeLessThanOrEqual(0);
-  expect(fit.toolW, `Tool ${fit.toolW} px, its maximum ${fit.toolMax} px`).toBeCloseTo(fit.toolMax, 0);
+  expect(fit.speedsW, `Speeds ${fit.speedsW} px, its maximum ${fit.speedsMax} px`).toBeCloseTo(fit.speedsMax, 0);
   expect(fit.insetRight, `the strip ends ${fit.insetRight} px from the row's end, ${fit.insetLeft} px on the left`).toBeGreaterThan(fit.insetLeft + 100);
-  rows('2560 × 1440', fit);
+  expect(fit.clipped, '2560 × 1440: cut sideways').toEqual([]);
 });
 
 test('strip fit: 3axis-xyz @ touch-fullhd — inch keeps the millimetre widths', async ({ page }, info) => {
@@ -256,16 +195,14 @@ test('strip fit: 3axis-xyz @ touch-fullhd — inch keeps the millimetre widths',
     machine_bounds: { origin: [0, 0, 0], size: [100, 100, 100] }, ini_config: { linear_units: 'in' } } });
   await expect(page.locator('[data-strip="jog"] .stepBlock')).toContainText('Step (in)');
   await setLayoutState(page, profile, 'homed');
-  await publishToolTable([TOOL]);
   const evidence: { state: string; fit: Fit }[] = [];
-  for (const [name, offset] of Object.entries(OFFSETS)) {
-    await loadTool(page, offset);
-    const fit = await measureFit(page);
-    evidence.push({ state: name, fit });
-    judge(`inch ${name}`, fit, mm.sections);
-  }
+  const homed = await measureFit(page);
+  evidence.push({ state: 'inch homed', fit: homed });
+  judge('inch homed', homed, mm.sections);
   await setLayoutState(page, profile, 'running');
-  judge('inch running', await measureFit(page), mm.sections);
+  const running = await measureFit(page);
+  evidence.push({ state: 'inch running', fit: running });
+  judge('inch running', running, mm.sections);
   await info.attach('strip-fit-inch.json', { body: JSON.stringify(evidence, null, 1), contentType: 'application/json' });
 });
 
@@ -302,196 +239,18 @@ test('strip fit: 3axis-xyz @ touch-fullhd — a checked choice moves no option',
   }
 });
 
-// The tool table's error note (R405 LT405-01): a long path or a long message
-// never widens the strip, and the note, its Retry and every tool row come
-// fully into view by scrolling the Tool section's body — with and without a
-// loaded tool.
-// Gateway messages (the note shows "Tool table: " before them): a path (96
-// characters), a long message of words (689), and Codex's R405 inputs — ONE
-// unbroken path token of 108 and of 372 characters.
-const CODEX_PATH = (n: number) => 'Tool table file unreadable: permission denied on /home/cnc/linuxcnc/configs/' + 'customer_fixture_123456/'.repeat(n) + 'tool.tbl';
-const NOTES = {
-  path: 'Tool table file unreadable: permission denied on /home/cnc/linuxcnc/configs/x/very/long/tool.tbl',
-  long: 'Tool table file unreadable: ' + Array.from({ length: 12 }, (_, i) => `line ${i + 1} of a long gateway message about the tool table`).join('; '),
-  'unbroken 108': CODEX_PATH(1),
-  'unbroken 372': CODEX_PATH(12),
-};
-/** One error-note case: the note never widens the strip; each of its lines,
- *  Retry and every row (or the empty state) come whole into view by
- *  scrolling; Retry hit-testable. A row may wrap under the note (R408). */
-async function noteCase(page: Page, loadedTool: typeof TOOL | null, error: string, profile: Profile = LINEAR[2]!): Promise<Fit> {
-  await openLayout(page, profile, FULLHD[0]!);
-  if (loadedTool) { await publishToolTable([loadedTool]); await loadTool(page, OFFSETS['offset other']!); }
-  const clean = await measureFit(page);
-  await ctl({ op: 'replyFor', cmd: 'get_tool_table', reply: { ok: false, error } });
-  await ctl({ op: 'raw', frame: { type: 'tool_table_changed', version: 9000 + (loadedTool ? 1 : 0) } });
-  const tool = page.locator('[data-strip="tool"]');
-  await expect(tool.locator('.statusNote')).toBeVisible();
-  const fit = await measureFit(page);
-  expect(fit.over, 'the note widens the strip').toBeLessThanOrEqual(clean.over);
-  expect(fit.sections, 'the note changes a section width').toEqual(clean.sections);
-  // the body's scrollbar, once it shows, cuts no row sideways; a row may
-  // wrap there (Codex R407/R408) and is still reached whole below
-  expect(fit.clipped, 'cut sideways under the note').toEqual([]);
-  // The note, line by line (Codex R406): a note taller than the window is
-  // read over successive scroll positions — each text line, brought to the
-  // window's top, lies whole in the window and the strip.
-  const lines = await tool.locator('.statusNote').evaluate(note => {
-    const strip = document.querySelector('.strip') as HTMLElement;
-    let scroller: HTMLElement | null = note.parentElement;
-    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
-    if (!scroller || scroller === strip || !strip.contains(scroller)) return [{ ok: false, why: 'the note has no scroll area of its own in the Tool section' }];
-    const area = scroller;
-    const range = document.createRange();
-    range.selectNodeContents(note.querySelector(':scope > span') ?? note);   // the note's words, without Retry
-    const lineRects = () => {
-      const byTop = new Map<number, { top: number; bottom: number; left: number; right: number }>();
-      for (const q of range.getClientRects()) {
-        if (q.width === 0) continue;
-        const k = Math.round(q.top);
-        const l = byTop.get(k);
-        byTop.set(k, l ? { top: Math.min(l.top, q.top), bottom: Math.max(l.bottom, q.bottom), left: Math.min(l.left, q.left), right: Math.max(l.right, q.right) }
-          : { top: q.top, bottom: q.bottom, left: q.left, right: q.right });
-      }
-      return [...byTop.values()].sort((x, y) => x.top - y.top);
-    };
-    const out: { ok: boolean; why: string }[] = [];
-    const count = lineRects().length;
-    for (let i = 0; i < count; i++) {
-      area.scrollTop += lineRects()[i]!.top - (area.getBoundingClientRect().top + area.clientTop);   // line i to the window's top
-      const line = lineRects()[i]!;
-      const a = area.getBoundingClientRect(), st = strip.getBoundingClientRect();
-      const win = { top: a.top + area.clientTop, bottom: a.top + area.clientTop + area.clientHeight, left: a.left + area.clientLeft, right: a.left + area.clientLeft + area.clientWidth };
-      const within = (o: { top: number; bottom: number; left: number; right: number }) =>
-        line.top >= o.top - 0.5 && line.bottom <= o.bottom + 0.5 && line.left >= o.left - 0.5 && line.right <= o.right + 0.5;
-      const ok = within(win) && within(st);
-      out.push({ ok, why: ok ? '' : `line ${i + 1}: ${Math.round(line.top)}–${Math.round(line.bottom)} × ${Math.round(line.left)}–${Math.round(line.right)}; window ${Math.round(win.top)}–${Math.round(win.bottom)} × ${Math.round(win.left)}–${Math.round(win.right)}` });
-    }
-    area.scrollTop = 0;
-    return out;
-  });
-  expect(lines.length, 'the note has text lines').toBeGreaterThan(0);
-  expect(lines.filter(l => !l.ok).map(l => l.why), 'a note line out of reach').toEqual([]);
-  const targets = [tool.getByRole('button', { name: 'Retry', exact: true }),
-    ...(loadedTool ? Array.from({ length: await tool.locator('.statusRow').count() }, (_, i) => tool.locator('.statusRow').nth(i)) : [tool.locator('.emptyState')])];
-  for (const t of targets) {
-    await t.evaluate(el => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
-    await settleLayout(page);
-    const seen = await t.evaluate(el => {
-      const r = el.getBoundingClientRect();
-      const inside = (outer: DOMRect) => r.top >= outer.top - 0.5 && r.bottom <= outer.bottom + 0.5 && r.left >= outer.left - 0.5 && r.right <= outer.right + 0.5;
-      let p: HTMLElement | null = el.parentElement;
-      const clips: string[] = [];
-      while (p) {
-        const s = getComputedStyle(p);
-        if ((s.overflowX !== 'visible' || s.overflowY !== 'visible') && !inside(p.getBoundingClientRect())) clips.push(p.className.split(' ')[0] || p.tagName);
-        p = p.parentElement;
-      }
-      const vis = r.top >= 0 && r.bottom <= innerHeight + 0.5 && r.left >= 0 && r.right <= innerWidth + 0.5;
-      return { clips, vis, text: (el.textContent ?? '').trim().slice(0, 30) };
-    });
-    expect(seen.clips, `"${seen.text}" cut by its scroller`).toEqual([]);
-    expect(seen.vis, `"${seen.text}" off the screen`).toBe(true);
-  }
-  // Retry is operable where it shows: its centre hits the button itself
-  const retry = tool.getByRole('button', { name: 'Retry', exact: true });
-  await retry.evaluate(el => el.scrollIntoView({ block: 'nearest' }));
-  expect(await retry.evaluate(el => {
-    const r = el.getBoundingClientRect();
-    const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return !!at && (at === el || el.contains(at));
-  }), 'Retry hit-testable').toBe(true);
-  return fit;
-}
-
-for (const loaded of [false, true]) {
-  for (const [kind, error] of Object.entries(NOTES)) {
-    test(`strip fit: 3axis-xyz @ touch-fullhd — the ${kind} error note${loaded ? ' over a loaded tool' : ''}: the strip keeps its width, note, Retry and rows reachable`, async ({ page }) => {
-      await noteCase(page, loaded ? TOOL : null, error);
-    });
-  }
-}
-
-// The accepted wrap (Codex R407/R408): the longest built-in type name under
-// the note's scrollbar may take two lines — nothing cut sideways, every
-// row reached whole. Its wrap is reported, not required. On XYA, where Tool
-// stays at its minimum (224 px): with XYZ Tool takes the row's rest since
-// 2026-11-19 and the type no longer wraps there — the narrowest Tool is the
-// case that shows the wrap.
-test("strip fit: 3axis-xya @ touch-fullhd — the unbroken 372 error note over a corner chamfer end mill at Tool's minimum: its type may wrap, nothing cut, every row reachable", async ({ page }, info) => {
-  const fit = await noteCase(page, { ...TOOL, type: 'cornerchamfer' }, NOTES['unbroken 372'], { name: '3axis-xya', axes: ['X', 'Y', 'A'], kins: null });
-  expect(fit.toolW, 'Tool at its minimum').toBe(fit.toolMin);
-  await expect(page.locator('[data-strip="tool"]')).toContainText('Corner Chamfer End Mill');
-  info.annotations.push({ type: 'wraps', description: fit.wraps.join('; ') || 'none' });
-});
-
-// A rotary axis (XYA) keeps scrolling — its overflow is named, not
-// required. Tool stays at its minimum there and never shrinks below it, and
-// its rows hold at that width in every offset state: the width a panel
-// whose fonts take Tool's room leaves it (advisor 2026-11-19).
-test('strip fit: 3axis-xya @ touch-fullhd — Tool at its minimum, its rows whole in every offset state; the overflow measured, not required', async ({ page }, info) => {
+// A rotary axis (XYA) may scroll — its overflow is named, not required.
+// Speeds there has five rows (the rotary jog speed) and its wider minimum;
+// it never shrinks below it.
+test('strip fit: 3axis-xya @ touch-fullhd — Speeds at least its five-row minimum; the overflow measured, not required', async ({ page }, info) => {
   const profile: Profile = { name: '3axis-xya', axes: ['X', 'Y', 'A'], kins: null };
   await openLayout(page, profile, FULLHD[0]!);
   const fit = await measureFit(page);
-  info.annotations.push({ type: 'xya', description: `over ${fit.over} px, Tool ${fit.toolW} px, sections ${fit.sections.map(s => `${s.name} ${s.width}`).join(', ')}` });
+  info.annotations.push({ type: 'xya', description: `over ${fit.over} px, Speeds ${fit.speedsW} px, sections ${fit.sections.map(s => `${s.name} ${s.width}`).join(', ')}` });
   await info.attach('strip-fit-xya.json', { body: JSON.stringify(fit, null, 1), contentType: 'application/json' });
-  expect(fit.sections.length).toBe(6);
-  expect(fit.over, 'XYA scrolls').toBeGreaterThan(0);
-  expect(fit.toolW, 'Tool never shrinks below its minimum').toBe(fit.toolMin);
-  rows('xya, no tool', fit);
-  await publishToolTable([TOOL]);
-  for (const [name, offset] of Object.entries(OFFSETS)) {
-    await loadTool(page, offset);
-    const f = await measureFit(page);
-    expect(f.toolW, `xya ${name}: Tool at its minimum`).toBe(f.toolMin);
-    rows(`xya ${name}`, f);
-  }
-});
-
-// The lengths the record names are the guard's own (Codex R407: the report
-// said 108 and 372 where the guard held 96 and 689).
-test('strip fit: the error notes are the lengths the record names', () => {
-  expect(Object.fromEntries(Object.entries(NOTES).map(([k, v]) => [k, v.length])))
-    .toEqual({ path: 96, long: 689, 'unbroken 108': 108, 'unbroken 372': 372 });
-});
-
-// The Tool body scrolls under a real gesture (advisor 2026-11-19: the guard
-// above set scrollTop): a touch drag and the mouse wheel inside it move the
-// body, never the strip — on XYZAC, whose strip itself scrolls sideways.
-// Chromium (CDP): the browser synthesizes the touch gesture, no touch context
-// needed — this file is in the Firefox core, which takes no touch call; the
-// core does not list this test.
-test('strip fit: 5axis-xyzac @ touch-fullhd — a touch drag and the wheel scroll the Tool body, not the strip', async ({ page }) => {
-    const profile: Profile = { name: '5axis-xyzac', axes: ['X', 'Y', 'Z', 'A', 'C'],
-      kins: { module: 'xyzac-trt-kins', type: 'xyzac-trt', identity_first: true, params: {} } };
-    await openLayout(page, profile, FULLHD[0]!);
-    await publishToolTable([TOOL]);
-    await loadTool(page, OFFSETS['offset other']!);
-    await ctl({ op: 'replyFor', cmd: 'get_tool_table', reply: { ok: false, error: NOTES['unbroken 372'] } });
-    await ctl({ op: 'raw', frame: { type: 'tool_table_changed', version: 9100 } });
-    const tool = page.locator('[data-strip="tool"]');
-    await expect(tool.locator('.statusNote')).toBeVisible();
-    const strip = page.locator('.strip');
-    await strip.evaluate(el => { el.scrollLeft = el.scrollWidth; });
-    await settleLayout(page);
-    const read = () => page.evaluate(() => ({
-      body: (document.querySelector('[data-strip="tool"] .toolBody') as HTMLElement).scrollTop,
-      strip: (document.querySelector('.strip') as HTMLElement).scrollLeft,
-    }));
-    const start = await read();
-    expect(start.strip, 'the strip scrolled to its end').toBeGreaterThan(0);
-    expect(start.body).toBe(0);
-    const body = (await tool.locator('.toolBody').boundingBox())!;
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(body.x + body.width / 2), y: Math.round(body.y + body.height * 0.8),
-      yDistance: -120, gestureSourceType: 'touch', speed: 600 });
-    await expect.poll(async () => (await read()).body, { message: 'a touch drag scrolls the Tool body' }).toBeGreaterThan(0);
-    expect((await read()).strip, 'the strip stays where it was').toBe(start.strip);
-    const afterTouch = (await read()).body;
-    await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
-    await page.mouse.wheel(0, 120);
-    await expect.poll(async () => (await read()).body, { message: 'the wheel scrolls the Tool body' }).toBeGreaterThan(afterTouch);
-    expect((await read()).strip, 'the strip stays where it was').toBe(start.strip);
+  expect(fit.sections.length).toBe(5);
+  expect(fit.speedsW, 'Speeds never shrinks below its minimum').toBeGreaterThanOrEqual(fit.speedsMin - 0.5);
+  expect(fit.clipped, 'xya: cut sideways').toEqual([]);
 });
 
 // S1 (plan R405): the gap before the end fade is gone, the fade is not. On

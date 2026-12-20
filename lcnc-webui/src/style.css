@@ -343,20 +343,11 @@
      (11px × 1.5 line-height) + --gap-controls + 5 × --key-size rows with
      4 × --gap-tight gaps = 260.5px, plus rounding margin. */
   --strip-section-h: 264px;
-  /* The fixed-width strip sections (Safety; Tool in portrait — landscape
-     takes --strip-tool-w) and the portrait strip column: ONE width (design
-     wave D6, N91 — was three copies of 280 px). */
+  /* The fixed-width strip sections (Safety) and the portrait strip column:
+     ONE width (design wave D6, N91 — was three copies of 280 px). The Tool
+     section and its --strip-tool-w / --strip-tool-max-w went with speeds
+     plan S3 (2026-12-20): Speeds takes the rest of the row. */
   --strip-fixed-w: 280px;
-  /* The Tool section in landscape: narrower than Safety (plan
-     leiste-tastatur S4, variant A) so the strip fits at 1920 px with one to
-     three linear axes. Its widest row is "Z Offset −1234.5670 in" — the
-     offset state has its own row. The portrait column keeps --strip-fixed-w. */
-  --strip-tool-w: 224px;
-  /* ...and at most this wide: Tool takes the rest of the row only up to here,
-     so a large screen ends the strip instead of stretching the tool card
-     (operator 2026-12-05: "soll limitiert werden, damit es vernünftig
-     ausschaut"). At 1920 px with three linear axes Tool stays below it. */
-  --strip-tool-max-w: 360px;
   /* The Speeds section in landscape (speeds plan v5 S2, operator variant C
      2026-12-19): at least this wide — 200 px of slider travel beside − / +
      and the reset (measured: 360 px gave 175 px in touch) — and takes the

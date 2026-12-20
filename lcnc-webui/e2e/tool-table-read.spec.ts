@@ -49,16 +49,19 @@ test("a slow read says so, keeps waiting and takes its late reply; Retry reads a
   await expect(note).toHaveCount(0);
 });
 
-test("a reconnect reads the table again; the strip follows a changed table", async ({ page }) => {
+test("a reconnect reads the table again; the HUD's tool details follow a changed table", async ({ page }) => {
   await openLayout(page, PROFILES[1]!, VIEWPORTS[0]!);
   await publishToolTable([TOOL]);
   await page.getByRole("tab", { name: "Tools", exact: true }).click();
   await expect(page.locator(".toolsTab").getByRole("button", { name: "Edit T5", exact: true })).toBeVisible();
   await ctl({ op: "status_delta", data: { tool_in_spindle: 5, tool_number: 5 } });
-  await expect(page.locator('[data-strip="tool"]')).toContainText("Five mill");
-  // another client renamed the tool: the strip reads again on tool_table_changed
+  // the details behind the HUD tool line's chevron (the Tool strip until speeds plan S3)
+  await page.getByRole("button", { name: "Show tool details", exact: true }).click();
+  const details = page.locator(".hudToolDetails");
+  await expect(details).toContainText("Five mill");
+  // another client renamed the tool: the details read again on tool_table_changed
   await publishToolTable([{ ...TOOL, description: "Five mill (reground)" }]);
-  await expect(page.locator('[data-strip="tool"]')).toContainText("Five mill (reground)");
+  await expect(details).toContainText("Five mill (reground)");
   // the connection drops: both read again once it is back (the new table is
   // served, but no tool_table_changed announces it — only the reconnect reads)
   await ctl({ op: "replyFor", cmd: "get_tool_table", reply: { ok: true, tools: [{ ...TOOL, description: "Five after reconnect" }] } });
@@ -67,7 +70,7 @@ test("a reconnect reads the table again; the strip follows a changed table", asy
   await expect(reread).toHaveCount(0);
   await ctl({ op: "shutdownClose" });
   await expect(reread.first()).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('[data-strip="tool"]')).toContainText("Five after reconnect");
+  await expect(details).toContainText("Five after reconnect");
 });
 
 // P6 tool files read: a closed connection clears the rows; the moment one

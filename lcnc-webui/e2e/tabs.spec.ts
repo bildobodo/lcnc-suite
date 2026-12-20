@@ -156,7 +156,9 @@ test("a TAPPED tab draws no ring after a key; a navigation key brings the ring (
 
 test("a TAPPED strip button draws no ring through a jog key: a navigation key that moves no focus (Fable on R583)", async ({ page }) => {
   await ready(page);
-  const btn = page.locator(".strip").getByRole("button", { name: /Tool Table/ });
+  // a strip button that acts only on the page (the jog speed's +; the Tool
+  // Table button it used to be left with the Tool section, speeds plan S3)
+  const btn = page.locator('[data-strip="speeds"]').getByRole("button", { name: "Raise jog speed", exact: true });
   const ring = () => btn.evaluate(b => getComputedStyle(b).outlineStyle);
   await btn.click();
   await expect(btn).toBeFocused();

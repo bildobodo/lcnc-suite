@@ -115,12 +115,12 @@ describe("two outputs", () => {
     await w.store.read();                                  // a Retry while closed
     expect([w.gw.asked.length, w.store.current.error]).toEqual([1, NOT_CONNECTED]);
   });
-  it("the Tools tab, the strip and the dialogs never import the evidence", () => {
+  it("the Tools tab, the HUD's tool details and the dialogs never import the evidence", () => {
     const dir = new URL("./", import.meta.url), names = readdirSync(dir).filter(f => /\.(vue|ts)$/.test(f) && !/\.test\.ts$/.test(f));
     const users = names.filter(f => /from "\.\/toolShapeRecord"/.test(readFileSync(new URL(f, dir), "utf8")));
     expect(users).toEqual(["toolTableStore.ts"]);
     expect(readFileSync(new URL("toolTable.ts", dir), "utf8")).not.toMatch(/\.record\b/);
-    for (const f of ["ToolTablePanel.vue", "ToolStrip.vue"]) expect(readFileSync(new URL(f, dir), "utf8")).not.toMatch(/from "\.\/toolTableStore"|cmd: "get_tool_table"/);
+    for (const f of ["ToolTablePanel.vue", "hudTool.ts", "HudToolDetails.vue"]) expect(readFileSync(new URL(f, dir), "utf8")).not.toMatch(/from "\.\/toolTableStore"|cmd: "get_tool_table"/);
   });
   it("a `partial` or `unchecked` read shows its rows with its note, and proves what rule R proved", async () => {
     const w = world();

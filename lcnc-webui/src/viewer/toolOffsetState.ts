@@ -58,3 +58,28 @@ export function toolOffsetWord(st: ToolOffsetState): string | null {
     default: return null;
   }
 }
+
+/** The HUD's warning line when the spindle tool's own length is NOT the one
+ *  in effect (plan speeds S3, Codex R719 MT719-01; the Tool block's warn row
+ *  moved to the HUD, operator 2026-12-19): the words and the help BY STATE —
+ *  G49 names the spindle nose, a missing offset names the missing offset, a
+ *  different offset names both numbers and never the nose. No line while
+ *  unknown, applied or without a tool: nothing is invented. Machine units,
+ *  three places like the HUD's tool line. */
+export function toolOffsetWarning(s: ToolOffsetInputs): { text: string; help: string } | null {
+  const st = toolOffsetState(s);
+  const t = `T${s.tool_number}`;
+  if (st.kind === "off" && st.g49) return {
+    text: `${t} length not in effect — G49`,
+    help: "G49 is active: DRO, zeroing and touch-off refer to the spindle nose. G43 applies the length.",
+  };
+  if (st.kind === "off") return {
+    text: `${t}: no length offset in effect`,
+    help: "No Z offset is in effect: DRO, zeroing and touch-off refer to the spindle nose.",
+  };
+  if (st.kind === "other") return {
+    text: `${t}: length offset differs (${st.z.toFixed(3)} in effect, table ${(s.tool_table_z as number).toFixed(3)})`,
+    help: `The Z offset in effect is not ${t}'s table length.`,
+  };
+  return null;
+}

@@ -448,6 +448,9 @@
      "id": "control:HelpIcon.vue|span|@click.prevent.stop=toggle @keydown=onKeydown @pointerdown=onPointerDown"
     },
     {
+     "id": "control:HudToolDetails.vue|MachineBtn:retry|@click=emit('retry')"
+    },
+    {
      "id": "control:JogStrip.vue|ChoiceGroup:Jog step|@choose=v => emit('update:jogIncrement', Number(v))"
     },
     {
@@ -1449,6 +1452,9 @@
      "id": "control:ThreeViewer.vue|MachineBtn:windowToggle|@click=notesOpen = !notesOpen"
     },
     {
+     "id": "control:ThreeViewer.vue|MachineBtn:windowToggle|@click=toolDetailsOpen = !toolDetailsOpen"
+    },
+    {
      "id": "control:ToolLoadDialog.vue|MachineBtn:{replaces ? 'toolDanger' : 'toolSave'}|@click=load"
     },
     {
@@ -1566,12 +1572,6 @@
     },
     {
      "id": "control:ToolsetterSettings.vue|MachineToggle:toolsetterParam|v-model=tsUseToolTable"
-    },
-    {
-     "id": "control:ToolStrip.vue|MachineBtn:nav|@click=emit('openToolTable')"
-    },
-    {
-     "id": "control:ToolStrip.vue|MachineBtn:retry|@click=fetchTools"
     },
     {
      "id": "control:ToolTablePanel.vue|button|@click=toggleSort('D')"

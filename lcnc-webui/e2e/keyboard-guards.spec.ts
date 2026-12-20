@@ -1221,34 +1221,32 @@ test("a refused key-map change acts nowhere; the draft stays; the server holding
 });
 
 test("a macro editor's draft is never lost without asking, by every way out (UI-K16, package 5)", async ({ page }) => {
-  // The macro editor is a DIALOG (operator 2026-10-03): its Cancel and X,
-  // and the strip's Tool Table button — outside the dialog's scrim — ask
+  // The macro editor is a DIALOG (operator 2026-10-03): its Cancel and X ask
   // "Discard changes?"; Keep editing keeps the draft, Discard carries out
-  // what asked.
+  // what asked. (The strip's Tool Table button — a third way out, past the
+  // scrim — left with the Tool section, speeds plan S3.)
   await serve(page, new Folder());   // the macro files (macroFolder.ts)
   await openReady(page);
   const tab = (name: string) => page.getByRole("tab", { name, exact: true });
   const ask = page.getByRole("dialog", { name: "Discard changes?", exact: true });
   const editor = page.getByRole("dialog", { name: "Edit Macro park", exact: true });
   const code = editor.locator(".macroCode .cm-content");
+  const close = () => editor.getByRole("button", { name: "Close macro editor", exact: true }).click();
   await tab("Macros").click();
-  // An untouched editor is no draft: the Tool Table button switches at once.
+  // An untouched editor is no draft: X closes it at once.
   await page.locator(".macrosTab").getByRole("button", { name: "Edit park", exact: true }).click();
   await expect(code).toBeVisible();
-  await page.getByRole("button", { name: "Tool Table", exact: true }).click();
+  await close();
   await expect(ask).toHaveCount(0);
-  await expect(tab("Tools")).toHaveAttribute("aria-selected", "true");
   await expect(editor).toHaveCount(0);
 
-  await tab("Macros").click();
   await page.locator(".macrosTab").getByRole("button", { name: "Edit park", exact: true }).click();
   await code.click();
   await page.keyboard.press("End");
   await page.keyboard.type(" (draft)");
   const paths: [string, () => Promise<void>][] = [
     ["Cancel", () => editor.getByRole("button", { name: "Cancel", exact: true }).click()],
-    ["X", () => editor.getByRole("button", { name: "Close macro editor", exact: true }).click()],
-    ["Tool Table button", () => page.getByRole("button", { name: "Tool Table", exact: true }).click()],
+    ["X", close],
   ];
   for (const [path, leave] of paths) {
     await leave();
@@ -1259,11 +1257,11 @@ test("a macro editor's draft is never lost without asking, by every way out (UI-
     await expect(tab("Macros"), `${path}: Keep editing stays`).toHaveAttribute("aria-selected", "true");
     await expect(code).toContainText("(draft)");
   }
-  // Discard carries out the switch that asked.
-  await page.getByRole("button", { name: "Tool Table", exact: true }).click();
+  // Discard carries out the close that asked.
+  await close();
   await ask.getByRole("button", { name: "Discard", exact: true }).click();
-  await expect(tab("Tools")).toHaveAttribute("aria-selected", "true");
   await expect(editor).toHaveCount(0);
+  await expect(tab("Macros")).toHaveAttribute("aria-selected", "true");
   await settle(page);
   expectNoMachineAction(await recordedCmds());
 });

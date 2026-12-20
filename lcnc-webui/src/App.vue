@@ -29,7 +29,6 @@ import TextKeypadStrip from "./TextKeypadStrip.vue";
 import SpeedsStrip from "./SpeedsStrip.vue";
 import { useOverrideRate } from "./overrideRate";
 import SpindleStrip from "./SpindleStrip.vue";
-import ToolStrip from "./ToolStrip.vue";
 import HelpIcon from "./HelpIcon.vue";
 import StartCheckDialog from "./StartCheckDialog.vue";
 import { createStartAttempts, VOIDED_WORDS, type Attempt } from "./startAttempt";
@@ -42,7 +41,6 @@ import ProbePanel from "./ProbePanel.vue";
 import { PROBE_VIEWS, PROBE_VIEW_FEATURE, type ProbeView } from "./probeViews";
 import MachineSelect from "./MachineSelect.vue";
 import OffsetPanel from "./OffsetPanel.vue";
-import { toolOffsetState } from "./viewer/toolOffsetState";
 import { m600Events, m600StatsText, parseProbeNotes, parseProbeStops, probeStopWhy, type ProbeStop } from "./viewer/probeStop";
 import MachineBtn from "./MachineBtn.vue";
 import MacroBar from "./MacroBar.vue";
@@ -520,7 +518,7 @@ watch(simulationOn, on => {
 }, { flush: "pre" });
 // Leaving the Macros tab over a draft (a macro file's edit, an earlier
 // macro's form) asks first, like the tool editor (package 5): every switch
-// goes through here — the tab list, the narrow select, the Tool Table button.
+// goes through here — the tab list and the narrow select.
 const macrosPanelRef = ref<InstanceType<typeof MacrosPanel> | null>(null);
 const tabLeaveAsk = ref<{ what: string; to: string } | null>(null);
 function requestTab(to: string) {
@@ -1258,10 +1256,6 @@ const spindleOvrEnabled = computed(() =>
 const rapidOvrAvailable = computed(() => rapidOverrideValue.value !== null);
 
 const taskMode = computed(() => st.value.task_mode ?? 0);
-// Is the spindle tool's own length offset in effect? (operator 2026-10-01;
-// viewer/toolOffsetState.ts — the Tool strip's word, the viewer's pin)
-const toolOffset = computed(() => toolOffsetState({ tool_number: st.value.tool_number, tool_table_z: st.value.tool_table_z,
-  tool_offset: st.value.tool_offset, gcodes: st.value.gcodes }));
 const activeGWords = computed(() => gCodeWords(st.value.gcodes));
 const activeMWords = computed(() => mCodeWords(st.value.mcodes));
 const activeGcodes = computed(() => activeGWords.value.join(" "));
@@ -3212,17 +3206,6 @@ watch(viewerGcode, (newGcode) => {
         @update:rpmInput="setRpmPreselect"
         @toggleFlood="toggleFlood"
         @toggleMist="toggleMist"
-      />
-
-      <ToolStrip
-        v-show="stripVis('tool')"
-        data-strip="tool"
-        :currentTool="st.tool_number ?? 0"
-        :toolDiameter="st.tool_diameter ?? null"
-        :toolLength="st.tool_length ?? null"
-        :linearUnit="linearUnit"
-        :offsetState="toolOffset"
-        @openToolTable="requestTab('tools')"
       />
 
       <!-- Number keypad: swaps in like the G-code keypad, but keeps the
