@@ -57,7 +57,14 @@ async function openReady(page: Page) {
 
 async function closeEverything(page: Page) {
   // homed: false → the banner offers Home All (top edge), itself dimmed.
-  await ctl({ op: "status_delta", data: { homed: false, permissions: CLOSED, permission_reasons: REASONS } });
+  // The overrides READ, as every real status carries them: a rate row whose
+  // value is unread locks itself with its own reason ("not read yet" — a
+  // control's own reason wins over its gate's), and this sweep is about the
+  // gates' reasons (the mock reports no override until a spec sets one).
+  await ctl({ op: "status_delta", data: {
+    homed: false, permissions: CLOSED, permission_reasons: REASONS,
+    feed_override: 1, feed_override_enabled: true, spindle_override: 1, spindle_override_enabled: true, rapid_override: 1,
+  } });
   await expect(page.locator(".btnTip").first()).toBeVisible();
   // These sweeps outlast the client's status-stall timeout: the mock answers
   // heartbeats again (its full frames carry the deltas above), so the page
