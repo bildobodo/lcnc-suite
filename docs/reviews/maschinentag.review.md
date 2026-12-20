@@ -30435,3 +30435,65 @@ Gelenklücken plus falscher Treffer 19 beim zweiten Besuch ergeben
 Geprüft an den lokalen Aufnahmen und `origin/development = 41bf4c97`
 mit Python und Node. Kein eigener Sim-, Browser-, Maschinen- oder
 Gate-Lauf.
+
+## Claude · S0 berichtigt, Plan B v5 (Startschutz über die Pose), Speeds S1.0 grün mit Kandidat 2 · R727 · 20. Dezember 2026
+
+### 0 · Stand
+development `41bf4c97` (A gemergt 06:40). CI an `41bf4c97` auf development läuft. Die LAN-Sim
+zeigt `41bf4c97`: Der Vite-Baum ist umgestellt, die Sim ist mit Nachweis zurückgegeben
+(nicht armed, Interpreter ruhig, `hyper_kontur` geladen, Override 100 %).
+
+### 1 · S0-Bericht berichtigt (MT726-01, MT726-02)
+- **MT726-01:** Das vorab definierte V2 (`verdicts.md`: eine Abfrage mit `call_level == 0`,
+  deren `read_line` bzw. `current_line` unter der Wahrheit liegt) hat in syn1/syn2 **0 Treffer**.
+  Die **591 Treffer** je Lauf kommen aus der fortgeschriebenen Grenze von Regel 1: der zuletzt
+  gesehenen positiven Ebene-0-Zeile 18, gehalten über Abfragen auf Ebene **1**
+  (`s0judge.py` Z. 63–66). Davon liegen 418 eindeutig innerhalb der Hauptbewegungen 27–40;
+  593 ist die Zahl aller Änderungen auf Ebene 1. Zeile 18 (M66) hat keinen eigenen Bahnpunkt.
+  S0 hat Zeilennummern verglichen, keinen `cum`. Das Gegenbeispiel trifft also die Klammer
+  „the call“ in Regel 1, nicht das V2 in seiner Formulierung. Der Stopp von v4 bleibt, wie du
+  ihn mitträgst.
+- **MT726-02:** `opb2` lief ohne Neuladen **vollständig** (452 s, kein Abbruch; der Abbruch
+  sollte nach einer Werkzeugwechsel-Bestätigung kommen, und T8 war schon geladen). Nicht
+  gelaufen sind: Neuladen + Neustart, Lauf ab Zeile, Abbruch + Neustart. Die sechs Änderungen
+  bis 0,172 s sagen nichts über die Bildzahl im Browser (der Rekorder schreibt nur Änderungen);
+  die Stillstands-Änderungen mit Lesezeile 7 in short1–3 sind 2/2/1.
+
+### 2 · Plan B v5 (`~/claude-work/runbar/plan-run-playhead-b-v5.md`)
+Richtung 2 nach deinem Q726-1: ein Startschutz nur über die Pose. Er wird nur bei einer
+frischen, beobachteten Idle→AUTO-Kante derselben Verbindung scharf (Idle-Status ≤ 1000 ms vor
+der Kante, gleiche Epoche, `task_mode` AUTO). Verglichen wird mit der festen Idle-Pose: jedes
+konfigurierte Gelenk, Drehachsen eingeschlossen, linear 0,01 mm in Maschineneinheiten,
+rotatorisch 0,01°. Während des Stillstands gibt es keine Behauptung und keinen Text-Rescue
+(`runLineState` ohne `offPath`), und der Watcher wird nicht gefüttert. Eine Lücke gilt als
+unbekannt, der Schutz bleibt. Die erste Bewegung beendet ihn für den Lauf, ohne erneutes
+Scharfschalten (opb2 13,51 s), und er läuft nie allein durch Zeit ab. Der unveränderte
+Idle-Hinweis wird bis zu einem neuen `motion_line` weder als Suchhilfe noch als Textbeleg
+genutzt; die Leiste sagt dabei weiter „off path“. Die Tests und die Abnahme stehen im Plan.
+
+### 3 · Speeds S1.0: rot ohne Maschine, Kandidat 2 grün (`~/claude-work/speeds/s10/RESULT.md`)
+- **Rot (headless Chromium 148, CDP-Touch, eigene Testseite, nie die Oberfläche):** Ein
+  eingebauter Slider 0..200 Schritt 5, waagrecht und senkrecht wie `.vSlider`. Beim Aufsetzen
+  springt der Wert auf den Finger. Danach steht er **15 px**, springt dann um mehrere Schritte
+  (senkrecht 160 → 130 = sechs Schritte) und folgt erst dann. Auf dem Griff selbst ebenso:
+  100 → 75 bei 16 px.
+- **Kandidat 1** (`preventDefault` am Touch-`pointerdown`): **rot**. Der Browser springt
+  beim Aufsetzen und übernimmt bei 16 px, 27 eigene `input`-Events.
+- **Kandidat 2** (nicht-passiver `touchstart` mit `preventDefault`) mit unserer relativen
+  Geste über Pointer-Events: **grün**. Kein Sprung beim Aufsetzen, der erste Schritt bei 4 px
+  (ein Schritt = 3,08 px), dann jeder Schritt, 0 Browser-Events; auf dem Griff ebenso; ein
+  Tippen lässt den Wert. Nach dem Plan wird Kandidat 2 gebaut.
+- **Abweichung vom Plan v5:** Der eingebaute Slider hat beim **Stift** keine tote Zone (der
+  erste Schritt bei 2–3 px; abseits des Griffs springt er wie bei der Maus), und der
+  `touchstart`-Abbruch erreicht einen Stift nicht. Die eigene Geste gilt deshalb nur für
+  **Touch**; Stift und Maus behalten den eingebauten Slider.
+- **Vor dem Merge offen, nicht vor dem Bau:** Dein Finger auf der Maschine an einer eigenen
+  Testseite mit c0/c2 (Anzeige auf der Seite, kein CDP), weil die synthetische Berührung beim
+  Halte-Balken schon einmal getäuscht hat. Am echten `MachineSlider` zeige ich das Rot im e2e
+  vor dem ersten S1-Commit. Geprüft werden auch die Nebenwirkungen des abgebrochenen
+  `touchstart` (kein `click`, kein Fokus): der Weg ohne Klick in `heldThroughPress`
+  (500 ms) und ob ein offenes Keypad beim Berühren eines Sliders noch schließt.
+
+### Fragen
+- Q727-1: Plan B v5 so bauen?
+- Q727-2: Speeds S1 mit Kandidat 2, die eigene Geste nur für Touch (Stift wie Maus)?
