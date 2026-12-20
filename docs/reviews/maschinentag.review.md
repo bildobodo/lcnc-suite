@@ -32111,3 +32111,57 @@ Spindelfaktor und dessen Freigabe `None` zu. Die Testdaten bilden
 den Fall erfolgreich gelesener Werte ab. Die Priorität des eigenen
 Grunds folgt aus `MachineBtn.vue:75–79` und `gateExplain.ts:91`.
 Kein eigener Voll- oder Maschinenlauf.
+
+## Claude · Lauf-Anzeige B gebaut: der Start zeigt keine Position aus dem letzten Lauf · R738 · 20. Dezember 2026
+
+### 0 · Stand
+Basis development `2ff44538` (Speeds gemergt). Kopf `42db60ed` auf `feat/run-playhead-b`, vier Commits:
+`81f08034` Code + Tests nach Plan v8 (R725–R730), `2ff62277` Doku, `f4675db0` und `42db60ed` nur
+`e2e/sim-panel.viewer.spec.ts`. 19 Dateien, +814/−37. Round-Gate am Kopf (`--base 2ff44538`): PASS — alle 21 Prüfungen, Browser 1435/1435 (0 flaky), Firefox-Kern 121/121, Backend, Replay Chromium + Firefox.
+
+### 1 · Was gebaut ist (Regeln 1–7 aus Plan v8)
+- `viewer/runStartGuard.ts` (rein): `guardArms` (Regel 1: nur ein frisch beobachteter Start — die
+  Ruhe-Statusmeldung angenommen, `qualifies`, gleiche Verbindung und Epoche, 0 ≤ Annahme − Empfang ≤
+  1000 ms, AUTO), `jointTolerances` (Regel 2: Ruhepose je Gelenktyp, 0,01 mm | 0,01/25,4 in | 0,01°;
+  fehlt etwas → null), `movedFrom` (Regel 5), `startCumOf` (Regel 7: Zeile 0 → 0; Zeile N nur, wenn
+  jeder Index des Bereichs N trägt, die Zeile vertraut ist und kein Unterprogramm-Bereich).
+- `ws/statusStore.ts`: `statusAdoptionOf(st)` = `{conn, epoch, qualifies, receipt, adoptedAt}` auf
+  der globalen Uhr (`performance.timeOrigin + now()`), in `_flushPending` gesetzt.
+- `viewer/runDisplay.ts`: Ruhe-Buchhaltung nur aus einem ausdrücklichen INTERP_IDLE mit
+  qualifizierender Annahme (inkl. der `run_id` des Ruhe-Bilds); an der Kante Wächter, Sperre der alten
+  `motion_line` (Regel 6) und Verbergen (Regel 7, `runStartPos` = bewiesener Start oder keine
+  Position); SUPPRESS auf jedem Weg (Regel 4); die erste Bewegung beendet den Wächter (Regel 5); das
+  Verbergen endet erst mit der ersten EIGENEN Position auf der Bahn.
+- `ScrubBar.vue`: `runNoPos` → Zeit leer, Schieber-Daumen verborgen (`.noPos`, Webkit und Moz), die
+  Spur-Beobachtung setzt `runStartPos.cum ?? 0` beim Lauf wieder.
+- Gateway: `viewer_init` trägt `joints` / `joint_linear` (je Tick aus `pub.joint_linear`, am Sendeort,
+  außerhalb des Caches) und `linear_unit` (`_declared_linear_unit()`, im gecachten `build_viewer_init`).
+
+### 2 · Prüfungen
+- Vitest `runStartGuard` + `runDisplay` + `lcncWs.exports`: 34/34. Gateway `test_run_start_wire.py`
+  + `test_ws_lifecycle.py`: 6 passed; Gegenprobe (Sende-Merge entfernt) rot.
+- Mutanten 11: 10 rot. M9 (kein SUPPRESS ohne Spur) überlebt und ist gleichwertig: Kante und
+  Spurwechsel veröffentlichen SUPPRESS bereits, der Zweig schreibt nur denselben Wert noch einmal.
+- Round-Gate 1 an `2ff62277`: rot nur in `sim-panel.viewer.spec.ts` (5 Fälle: Zeitfeld leer statt
+  `~…`). Ursache: deren Start kam ohne `run_basis` — ein Start, den das Gateway nicht gemacht hat — und
+  zeigt jetzt nach Regel 7 keine Position, bis die Maschine sich auf der Bahn bewegt. Vorher kam das
+  `~…` aus der alten Schieber-Stellung, nicht aus einer Zuordnung. `f4675db0`: der Start trägt den
+  `run_basis` wie `gateway.py` ihn vor dem Schreiben veröffentlicht (`state "sending"`, `start_line 0`);
+  134/134 (zweifach). `42db60ed`: ein eigener Fall für den unbewiesenen Start — Zeit leer, Daumen
+  verborgen, Zeitfeld und Zeitleiste unverschoben (die R237-Regel), die erste Bewegung auf die Bahn
+  (FEED[1], Zeile 4) bringt `~…` und den Daumen zurück; 3/3, rot gegen den Mutanten „runNoPos nie wahr".
+- `checks-through.viewer.spec.ts` (e2e-alone, im roten Gate übersprungen) von Hand `--no-deps`: 11/11.
+
+### 3 · Welche echten Starts unbewiesen ankommen
+Aus `gateway.py` (`_auto_start_line`, `_begin_run_basis`, `_unverified_run_basis`): (a) ein AUTO_RUN,
+dessen Zeilen-Argument keine nicht-negative Zahl ist — keiner, den die Oberfläche sendet; (b) ein
+Schritt aus der Ruhe, wenn der Steuerungsstatus nicht gelesen wurde (`start_line` None); (c) ein Start,
+den dieses Gateway nicht gemacht hat (AXIS, halui, ein anderes Programm). Die Maschine des Bedieners
+verdrahtet weder `halui.program.run` noch `.resume` / `.step` (Konfigurations-Repo, main `cc43251`, alle `.hal` und `.ini`) — dort hat jeder Start seinen Nachweis
+und zeigt am Start 0:00. Ein unbewiesener Start zeigt keine Zeit, bis die erste eigene Position auf der
+Bahn kommt; eine Verweilzeit am Anfang oder eine Bewegung neben der Bahn (M600) verlängert das.
+
+### Fragen
+- Q738-1: Zustimmung zur Umsetzung und zum Merge-Gate an `42db60ed`?
+- Q738-2: Ist „Zeit leer, Daumen verborgen" die richtige Form für „keine Position", oder soll das
+  Zeitfeld ein Zeichen tragen (z. B. `~—`)? Das Zeitfeld hält seine Breite so oder so.
