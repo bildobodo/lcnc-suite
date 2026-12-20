@@ -210,13 +210,40 @@ test("the mark rides every later keepalive POST too, in one count with the beaco
     .toEqual([`${nonce}.1`, `${nonce}.2`]);
 });
 
+const recordLines = () => readFileSync(httpRecordFile()!, "utf8").trim().split("\n").map(l => JSON.parse(l));
+
 test("page.close() writes its page-closing mark with the page's one nonce before the page closes", async ({ page }) => {
   // Whether Chromium still sends the closing page's own beacon is its
   // choice (measured: one run in three sent none); the replay judges what
-  // arrives. What the record owes is the mark, written before the close.
+  // arrives. What the record owes is the mark, written before the close —
+  // naming the page its requests name (merge gate mg-joint3: a closing
+  // page's late read is known by its page).
   await page.goto(NEUTRAL);
   await page.close();
-  const marks = readFileSync(httpRecordFile()!, "utf8").trim().split("\n").map(l => JSON.parse(l))
-    .filter(l => l.k === "pageclosing");
-  expect(marks.at(-1)?.beacons, "the page-closing mark names one nonce").toHaveLength(1);
+  const lines = recordLines();
+  const mark = lines.filter(l => l.k === "pageclosing").at(-1);
+  expect(mark?.beacons, "the page-closing mark names one nonce").toHaveLength(1);
+  expect(mark?.nav, "a close is no navigation").toBeUndefined();
+  expect(typeof mark?.page, "the mark names its page").toBe("string");
+  expect(lines.filter(l => l.k === "req" && l.type === "document" && l.ctx === mark.ctx).map(l => l.page),
+         "the page's document request names the same page").toContain(mark.page);
 });
+
+for (const nav of ["reload", "goto"] as const) {
+  test(`page.${nav}() from an app page marks the leaving document's beacons first — a mark that names its page and the navigation`, async ({ page }) => {
+    // Merge gate mg-joint3: the reload's unload beacon reached the mock
+    // id-less and unmarked at the page's later close. The mark comes before
+    // the navigation; it covers no read (the page lives on).
+    await page.goto(NEUTRAL);
+    const before = recordLines().filter(l => l.k === "pageclosing").length;
+    if (nav === "reload") await page.reload();
+    else await page.goto(NEUTRAL);
+    const lines = recordLines();
+    const marks = lines.filter(l => l.k === "pageclosing").slice(before);
+    expect(marks, "one mark for the one navigation").toHaveLength(1);
+    expect(marks[0].nav).toBe(nav);
+    expect(marks[0].beacons, "the leaving document's one nonce").toHaveLength(1);
+    const docs = lines.filter(l => l.k === "req" && l.type === "document" && l.ctx === marks[0].ctx && l.page === marks[0].page);
+    expect(docs.length, "both documents of the page name the mark's page").toBeGreaterThanOrEqual(2);
+  });
+}
