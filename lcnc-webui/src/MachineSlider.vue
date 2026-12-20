@@ -73,8 +73,9 @@ function onInput(e: Event) {
 // ONE pointer leads — the first press — and hands over its own value at its
 // own release; a later pointer is ignored until it lets go; a focus loss
 // (the input's or the window's `blur`), a cancel, a lost capture or a lock
-// ends it as a cancel; a press of the same pointer again (its release was
-// lost) ends the old one first. A RANGE KEY steps the slider itself
+// ends it as a cancel; a press of the same pointer again, or a move of the
+// leading mouse or pen with its button up (its release was lost), ends the
+// old one first. A RANGE KEY steps the slider itself
 // (`rangeKeyValue`, the native key's own step) and hands over at once — not
 // while a pointer holds the slider.
 function setDraft(v: number | null) {
@@ -281,6 +282,11 @@ function onPointerDown(e: PointerEvent) {
 
 function onPointerMove(e: PointerEvent) {
   if (!g || e.pointerId !== g.id) return;
+  // The leading mouse or pen moves with its main button up: its release was
+  // lost (on another page, another window) — the gesture ends as a cancel.
+  // Chromium releases the capture at such a move itself (2026-12-20, a pen
+  // hovering back); this holds where a browser does not.
+  if (e.pointerType !== 'touch' && (e.buttons & 1) === 0) { finish(false); return; }
   if ((props.drag ?? 'absolute') === 'absolute') { apply(valueAt(e)); return; }
   const k = relativeSteps((coord(e) - g.at) * axis.sign, travel, lo(), hi(), st());
   apply(gridFrom(g.v0, k, lo(), hi(), st()));

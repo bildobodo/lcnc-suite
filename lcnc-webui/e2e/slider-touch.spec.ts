@@ -556,19 +556,18 @@ test("a touch drag leads: a mouse dragging on the same slider changes nothing, t
 // same pen pressed again. Every pointer runs the row's own gesture now: the
 // focus loss ends the press as a cancel (nothing handed over), no record
 // stays, a fresh press of any pointer hands over once, and the old pointer's
-// late events take nothing. The window change is real: focus emulation off
-// on both pages, `bringToFront`, the page's own `document.hasFocus()` read
-// false and true again, and this page saw no release of the first pointer.
+// late events take nothing. Headless Chromium moves neither the focus nor
+// the visibility between two pages (probe 2026-12-20: `bringToFront` left
+// both focused and visible), so the window's `blur` is dispatched; the
+// release itself goes to the OTHER page through CDP and this page provably
+// never sees it. Mouse and pen both through CDP (Input.dispatchMouseEvent),
+// so no tracked button state of Playwright's mouse sends a stale button.
 type Pointer = "mouse" | "pen";
 
 async function otherPage(page: Page) {
   const other = await page.context().newPage();
   await other.setContent("<p>Another tab</p>");
-  for (const p of [page, other]) {
-    await (await page.context().newCDPSession(p)).send("Emulation.setFocusEmulationEnabled", { enabled: false });
-  }
   await page.bringToFront();
-  await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
   // every release this page sees, by pointer
   await page.evaluate(() => {
     const w = window as unknown as { __ups: string[] };
@@ -580,78 +579,94 @@ async function otherPage(page: Page) {
 
 const ups = (page: Page) => page.evaluate(() => (window as unknown as { __ups: string[] }).__ups);
 
-/** A pen through CDP on one page: press, move with the tip down, release. */
-async function pen(cdp: CDPSession, type: "press" | "move" | "release" | "hover", x: number, y: number) {
+/** A mouse or a pen through CDP on one page: press, move with the button
+ *  (the pen's tip) down, release, or hover with nothing pressed. */
+async function ptr(cdp: CDPSession, who: Pointer, type: "press" | "move" | "release" | "hover", x: number, y: number) {
   const send = (t: string, button: string, buttons: number) => cdp.send("Input.dispatchMouseEvent",
-    { type: t as "mouseMoved", pointerType: "pen", x, y, button: button as "left", buttons, clickCount: t === "mouseMoved" ? 0 : 1 });
+    { type: t as "mouseMoved", pointerType: who, x, y, button: button as "left", buttons, clickCount: t === "mouseMoved" ? 0 : 1 });
   if (type === "press") { await send("mouseMoved", "none", 0); await send("mousePressed", "left", 1); }
   else if (type === "move") await send("mouseMoved", "left", 1);
   else if (type === "hover") await send("mouseMoved", "none", 0);
   else await send("mouseReleased", "left", 0);
 }
 
-/** A pointer's drag on THIS page from the thumb by `dx`, released here. */
-async function drag(page: Page, cdp: CDPSession, who: Pointer, dx: number) {
-  const s = feed(page);
-  const p = await thumbCentre(s);
-  if (who === "mouse") {
-    await page.mouse.move(p.x, p.y);
-    await page.mouse.down();
-    await page.mouse.move(p.x + dx, p.y, { steps: 4 });
-  } else {
-    await pen(cdp, "press", p.x, p.y);
-    for (let i = 1; i <= 4; i++) await pen(cdp, "move", p.x + (dx * i) / 4, p.y);
-  }
-  const v = Number(await s.inputValue());
-  if (who === "mouse") await page.mouse.up();
-  else await pen(cdp, "release", p.x + dx, p.y);
-  return v;
+/** A pointer pressed on the thumb and moved by `dx` in four steps — still
+ *  down; returns where it stands and the row's draft. */
+async function pressAndMove(page: Page, cdp: CDPSession, who: Pointer, dx: number, from?: { x: number; y: number }) {
+  const p = from ?? await thumbCentre(feed(page));
+  await ptr(cdp, who, "press", p.x, p.y);
+  for (let i = 1; i <= 4; i++) await ptr(cdp, who, "move", p.x + (dx * i) / 4, p.y);
+  return { x: p.x + dx, y: p.y, v: Number(await feed(page).inputValue()) };
 }
 
-/** The window goes to the other page, the pointer is released THERE, and
- *  back: this page's focus read false, then true. */
-async function releaseElsewhere(page: Page, other: Page, otherCdp: CDPSession, who: Pointer, x: number, y: number) {
-  await other.bringToFront();
-  await expect.poll(() => page.evaluate(() => document.hasFocus()), { message: "this page lost the focus" }).toBe(false);
-  if (who === "mouse") { await other.mouse.move(x, y); await other.mouse.up(); }
-  else await pen(otherCdp, "release", x, y);
-  await page.bringToFront();
-  await expect.poll(() => page.evaluate(() => document.hasFocus()), { message: "and has it back" }).toBe(true);
+/** A whole drag on THIS page from the thumb by `dx`: its draft at the release. */
+async function drag(page: Page, cdp: CDPSession, who: Pointer, dx: number) {
+  const at = await pressAndMove(page, cdp, who, dx);
+  await ptr(cdp, who, "release", at.x, at.y);
+  return at.v;
+}
+
+/** The late events of a pointer whose gesture is over: a hover across the
+ *  whole bar (nothing pressed). */
+async function hoverAcross(page: Page, cdp: CDPSession, who: Pointer) {
+  const b = (await feed(page).boundingBox())!;
+  for (const f of [0.1, 0.5, 0.9]) await ptr(cdp, who, "hover", b.x + b.width * f, b.y + b.height / 2);
 }
 
 for (const [first, second] of [["pen", "mouse"], ["mouse", "pen"]] as const) {
-  test(`a ${first} released on another page: nothing handed over, then a ${second} drag here hands over once, the ${first} too`, async ({ page }) => {
+  test(`a ${first} released on another page after the window changed: nothing handed over, a ${second} here at once hands over once, the ${first} too`, async ({ page }) => {
     const cdp = await open(page);
     const { other, otherCdp } = await otherPage(page);
     const s = feed(page);
-    const p = await thumbCentre(s);
-    if (first === "mouse") { await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.move(p.x + 45, p.y, { steps: 4 }); }
-    else { await pen(cdp, "press", p.x, p.y); for (const d of [15, 30, 45]) await pen(cdp, "move", p.x + d, p.y); }
-    await expect(feedRowText(page), `the ${first} leads`).not.toHaveText("100 %");
-    await releaseElsewhere(page, other, otherCdp, first, p.x + 45, p.y);
+    const at = await pressAndMove(page, cdp, first, 45);
+    expect(at.v, `the ${first} leads`).toBeGreaterThan(100);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));   // the window changed
+    await ptr(otherCdp, first, "release", at.x, at.y);                     // released THERE
     expect(await ups(page), `this page saw no release of the ${first}`).toEqual([]);
     await expect(feedRowText(page), "the focus loss dropped the draft").toHaveText("100 %");
-    expect(await feedBeforeMarker(page, "raise"), "nothing handed over").toEqual([]);
-    // the old pointer's late events here take nothing: a hover across the bar
-    if (first === "pen") { for (const d of [10, 40, 70]) await pen(cdp, "hover", p.x + d, p.y); }
-    else await page.mouse.move(p.x + 70, p.y, { steps: 3 });
-    await expect(feedRowText(page), "the late moves took nothing").toHaveText("100 %");
+    // at once, before the old pointer shows up here again: the other device
     const v = await drag(page, cdp, second, 40);
     expect(v, `the ${second} drags`).toBeGreaterThan(100);
-    await expect.poll(feedScales, `the ${second}'s value, once`).toEqual([v / 100]);
+    await expect.poll(feedScales, `the ${second}'s value, once — nothing of the ${first}`).toEqual([v / 100]);
     await ctl({ op: "status_delta", data: { feed_override: v / 100 } });
     await expect(s).toHaveValue(String(v));
+    await hoverAcross(page, cdp, first);
+    await expect(feedRowText(page), `the ${first}'s late moves took nothing`).toHaveText(`${v} %`);
     const w = await drag(page, cdp, first, -40);
     expect(w).toBeLessThan(v);
     await expect.poll(feedScales, `and the ${first} again, once`).toEqual([v / 100, w / 100]);
-    expect(await feedBeforeMarker(page, "lower"), "nothing else").toEqual([v / 100, w / 100]);
+    expect(await feedBeforeMarker(page, "raise"), "nothing else").toEqual([v / 100, w / 100]);
+    await other.close();
+  });
+}
+
+// No focus change at all (a browser that sends no `blur`): the old pointer
+// still holds the slider until it shows up here with its button up — then
+// its gesture ends as a cancel (Chromium releases the capture at that move;
+// the slider's own rule holds where a browser does not) and the other device
+// hands over once.
+for (const [first, second] of [["pen", "mouse"], ["mouse", "pen"]] as const) {
+  test(`a ${first} released on another page without a focus change ends at its next move here: nothing handed over, then a ${second} once`, async ({ page }) => {
+    const cdp = await open(page);
+    const { other, otherCdp } = await otherPage(page);
+    const at = await pressAndMove(page, cdp, first, 45);
+    expect(at.v).toBeGreaterThan(100);
+    await ptr(otherCdp, first, "release", at.x, at.y);
+    expect(await ups(page)).toEqual([]);
+    await ptr(cdp, first, "hover", at.x + 10, at.y);
+    await expect(feedRowText(page), "its move with the button up ended it").toHaveText("100 %");
+    const v = await drag(page, cdp, second, 40);
+    expect(v).toBeGreaterThan(100);
+    await expect.poll(feedScales, `the ${second}'s value, once`).toEqual([v / 100]);
+    expect(await feedBeforeMarker(page, "raise"), "nothing else").toEqual([v / 100]);
     await other.close();
   });
 }
 
 // The pen added while a finger leads (Codex R734: "the lost second pen"): it
-// is ignored, the finger's cancel hands nothing over, the pen is released on
-// the other page — then a mouse here and a finger here each hand over once.
+// is ignored, the finger's cancel hands nothing over, the window changes and
+// the pen is released on the other page — then a mouse here and a finger
+// here each hand over once.
 test("a pen pressed while a finger leads and released on another page: nothing handed over, then a mouse and a finger here, once each", async ({ page }) => {
   const cdp = await open(page);
   const { other, otherCdp } = await otherPage(page);
@@ -661,16 +676,16 @@ test("a pen pressed while a finger leads and released on another page: nothing h
   for (let d = 6; d <= 36; d += 6) await touch(cdp, "touchMove", p.x + d, p.y);
   const t = Number(await s.inputValue());
   expect(t, "the finger leads").toBeGreaterThan(100);
-  await pen(cdp, "press", p.x + 36, p.y);
-  for (const d of [20, 0, -20]) await pen(cdp, "move", p.x + d, p.y);
+  const pen = await pressAndMove(page, cdp, "pen", -50, { x: p.x + 36, y: p.y });
   await expect(feedRowText(page), "the pen is ignored").toHaveText(`${t} %`);
   await touch(cdp, "touchCancel");
   await expect(feedRowText(page), "the cancel dropped the finger's draft").toHaveText("100 %");
-  await releaseElsewhere(page, other, otherCdp, "pen", p.x - 20, p.y);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await ptr(otherCdp, "pen", "release", pen.x, pen.y);
   expect((await ups(page)).filter(u => u.startsWith("pen")), "no release of the pen here").toEqual([]);
-  expect(await feedBeforeMarker(page, "raise"), "nothing handed over").toEqual([]);
   const m = await drag(page, cdp, "mouse", 40);
-  await expect.poll(feedScales, "the mouse, once").toEqual([m / 100]);
+  expect(m).toBeGreaterThan(100);
+  await expect.poll(feedScales, "the mouse, once — nothing of the finger or the pen").toEqual([m / 100]);
   await ctl({ op: "status_delta", data: { feed_override: m / 100 } });
   await expect(s).toHaveValue(String(m));
   const q = await thumbCentre(s);
@@ -684,27 +699,36 @@ test("a pen pressed while a finger leads and released on another page: nothing h
 });
 
 // Two pointers that are not touch pressed on the slider together, both on
-// this page: the first leads and hands over ITS value at its release — each
-// value is its own pointer's (the gesture reads the pointer's coordinates,
-// no browser event without a pointer is taken) — and the second changes
-// nothing, not while it moves and not at its release.
-for (const [first, second] of [["pen", "mouse"], ["mouse", "pen"]] as const) {
-  test(`a ${first} and a ${second} pressed together: the ${first} leads and hands its own value over once, the ${second} nothing`, async ({ page }) => {
-    const cdp = await open(page);
-    const s = feed(page);
-    const p = await thumbCentre(s);
-    if (first === "mouse") { await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.move(p.x + 40, p.y, { steps: 4 }); }
-    else { await pen(cdp, "press", p.x, p.y); for (const d of [10, 20, 30, 40]) await pen(cdp, "move", p.x + d, p.y); }
-    const v = Number(await s.inputValue());
-    expect(v, `the ${first}'s draft`).toBeGreaterThan(100);
-    if (second === "mouse") { await page.mouse.move(p.x + 40, p.y); await page.mouse.down(); await page.mouse.move(p.x - 30, p.y, { steps: 4 }); }
-    else { await pen(cdp, "press", p.x + 40, p.y); for (const d of [20, 0, -30]) await pen(cdp, "move", p.x + d, p.y); }
-    await expect(feedRowText(page), `the row keeps the ${first}'s value`).toHaveText(`${v} %`);
-    if (second === "mouse") await page.mouse.up(); else await pen(cdp, "release", p.x - 30, p.y);
-    expect(await feedBeforeMarker(page, "raise"), `the ${second}'s release hands nothing over`).toEqual([]);
-    await expect(feedRowText(page)).toHaveText(`${v} %`);
-    if (first === "mouse") await page.mouse.up(); else await pen(cdp, "release", p.x + 40, p.y);
-    await expect.poll(feedScales, `the ${first}'s own value, once`).toEqual([v / 100]);
-    expect(await feedBeforeMarker(page, "lower"), "nothing else").toEqual([v / 100]);
-  });
-}
+// this page, read only after both let go (a click elsewhere mid-gesture would
+// take the slider's focus — a cancel by itself). Each value is its own
+// pointer's (the gesture reads that pointer's coordinates; no browser event
+// without a pointer is taken), so nothing is ambiguous: ONE hand-over, the
+// leading pointer's own value. Pen first: Chromium keeps both captures — the
+// pen leads, the mouse changes nothing. Mouse first: Chromium moves the
+// capture to the pen at its press (probe 2026-12-20) — the mouse's gesture is
+// over unseen (nothing of it handed over), the pen leads from there.
+test("a pen and then a mouse pressed together: the pen leads and hands its own value over once, the mouse nothing", async ({ page }) => {
+  const cdp = await open(page);
+  const pen = await pressAndMove(page, cdp, "pen", 40);
+  expect(pen.v, "the pen's draft").toBeGreaterThan(100);
+  const mouse = await pressAndMove(page, cdp, "mouse", -70, { x: pen.x, y: pen.y });
+  await expect(feedRowText(page), "the row keeps the pen's value").toHaveText(`${pen.v} %`);
+  await ptr(cdp, "mouse", "release", mouse.x, mouse.y);
+  await ptr(cdp, "pen", "release", pen.x, pen.y);
+  await expect.poll(feedScales, "the pen's own value, once").toEqual([pen.v / 100]);
+  expect(await feedBeforeMarker(page, "raise"), "nothing of the mouse").toEqual([pen.v / 100]);
+});
+
+test("a mouse and then a pen pressed together: the mouse hands nothing over, the pen's own value goes once", async ({ page }) => {
+  const cdp = await open(page);
+  const mouse = await pressAndMove(page, cdp, "mouse", 40);
+  expect(mouse.v, "the mouse's draft").toBeGreaterThan(100);
+  const pen = await pressAndMove(page, cdp, "pen", -70, { x: mouse.x, y: mouse.y });
+  await ptr(cdp, "pen", "release", pen.x, pen.y);
+  await ptr(cdp, "mouse", "move", mouse.x + 20, mouse.y);
+  await ptr(cdp, "mouse", "release", mouse.x + 20, mouse.y);
+  const sentNow = await feedBeforeMarker(page, "raise");
+  expect(sentNow, "ONE hand-over").toHaveLength(1);
+  expect(sentNow[0], "the pen's own value, never the mouse's").toBe(pen.v / 100);
+  expect(pen.v, "the pen dragged below the start").toBeLessThan(100);
+});
