@@ -1219,7 +1219,15 @@ for (const viewport of ["desktop", "touch-fullhd", "touch-portrait"] as const) {
     await enterRun(file, { run_id: 15, start_line: 0, version: 4351 }, 7, at);
     await expect(simLine(page)).toHaveText(/L7/);
     const from0 = await boxes();
+    // the restart as the display sees one: an idle between, away from the
+    // run's place (a run id that changes WHILE running keeps its last line
+    // locked, Codex R742 MT-I200 — no place and no time at line 7). The idle
+    // is adopted once the time readout drops the run's "~".
+    await ctl({ op: "status_delta", envelope: runEnv(file, { run_id: 15, start_line: 0, version: 4351 }),
+                data: { interp_state: 1, task_mode: 2, motion_line: 0, joint_pos: [-100, 0, 0, 0, 0], actual_position: [-100, 0, 0, 0, 0] } });
+    await expect(page.locator(".scrubBar .posSlot .stable-width > span:first-child"), "the idle adopted").not.toHaveText(/^~/);
     await enterRun(file, { run_id: 16, start_line: 7, version: 4351 }, 7, at);
+    await expect(simLine(page), "the restart placed on its own line 7").toHaveText(/L7/);
     await expectNotChecked(page, 7, "the run from line 7");
     const narrow = viewport === "touch-portrait";
     const words = page.locator(".scrubBar .notCheckedWords"), glyph = page.locator(".scrubBar .notCheckedGlyph");
