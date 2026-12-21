@@ -1284,6 +1284,12 @@ named exception, an older page's `mdi` with `vars` included (R336).
   any client may press E-Stop; a valid empty `jog_stop_multi` names nothing.
   `arm` (the worker's) arms only on the literal `true`; anything else
   disarms. Traced `ws.payload_stop_widened`.
+  Abort, E-Stop, Spindle Stop, Pause and Machine Off name nothing the machine
+  bounds: their payload is checked without reading its limits
+  (`_UNBOUNDED_CMDS`). Until 2026-12-21 the read came first, and an INI that
+  could not be opened (`linuxcnc.error`, a RuntimeError past the caught
+  OSError) ended them before their write while the limits were not kept yet —
+  since issue #27 (Codex R750 MT-I210).
 - **The step jog** (Q363-1 operator: bound; Codex R364 VM364-01, R365): a
   step is bounded by the travel of the target it ADDRESSES — the mode is
   fixed before any preparatory write (not homed, or a known non-identity mode

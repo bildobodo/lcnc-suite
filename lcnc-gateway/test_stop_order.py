@@ -26,6 +26,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import arming  # noqa: E402
+import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
@@ -1088,6 +1089,40 @@ class TestEveryStopHasItsThread(_Right):
             with self.subTest(stop=stop.__name__):
                 self.writer.armed, self.writer.armed_link = True, gateway.link()
                 self.assertEqual(self.going_out(stop), ["jog"])
+
+    def test_an_ini_that_cannot_be_opened(self):
+        """Codex R750 MT-I210: with nothing of the INI read yet, one that does
+        not open (the binding raises linuxcnc.error, a RuntimeError) ended
+        Abort, E-Stop and Machine Off before their write. Their payload names
+        nothing the INI bounds. A jog, whose speed it bounds, still does not
+        go out on that error."""
+        raw = link_fixture.raw_status(current().stat)
+        self.addCleanup(setattr, raw, "ini_filename", getattr(raw, "ini_filename", None))
+        raw.ini_filename = "/x/machine.ini"
+
+        def cold(msg, error):
+            async def send():
+                with mock.patch.multiple(gateway, _machine_limits=None, _ini_config=None, _coord_cfg=None), \
+                        mock.patch.object(gateway.linuxcnc, "ini", side_effect=error("inifile.open failed")):
+                    return await gateway.handle_command(msg, msg["cmd"] in ("machine_off", "jog_cont"), self.ck)
+            return send
+        for cmd in sorted(gateway._UNBOUNDED_CMDS):
+            for error in (OSError, fake_linuxcnc.error):
+                with self.subTest(cmd=cmd, error=error.__name__):
+                    self.assertTrue(self.going_out(cold({"cmd": cmd}, error), running_program=cmd == "cycle_pause"))
+        with self.assertRaises(fake_linuxcnc.error):
+            self.going_out(cold(JOG_Y, fake_linuxcnc.error))
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_what_is_checked_without_the_machines_bounds_names_none(self):
+        """No field of them is a number, a list or a parameter: nothing a
+        declared limit could change."""
+        self.assertLessEqual({"abort", "estop", "machine_off"}, gateway._UNBOUNDED_CMDS)
+        for cmd in gateway._UNBOUNDED_CMDS:
+            self.assertLessEqual(set(command_policy.COMMAND_SCHEMA[cmd]), {"via"}, cmd)
+        with mock.patch.object(gateway, "get_machine_limits", lambda: "the machine's"):
+            for cmd in set(command_policy.COMMAND_SCHEMA) - gateway._UNBOUNDED_CMDS:
+                self.assertEqual(gateway._payload_limits(cmd), "the machine's", cmd)
 
 
 if __name__ == "__main__":

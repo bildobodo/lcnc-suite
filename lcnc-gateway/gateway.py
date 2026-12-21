@@ -3634,6 +3634,18 @@ def _declared_var_numbers() -> Optional[frozenset]:
         return None
 
 
+#: commands whose payload names nothing the machine bounds: checked without
+#: reading what it declares. An INI that cannot be opened (linuxcnc.error, a
+#: RuntimeError) raised in that read and ended them before their write (since
+#: issue #27; Codex R750 MT-I210)
+_UNBOUNDED_CMDS = frozenset({"abort", "estop", "spindle_stop", "cycle_pause", "machine_off"})
+
+
+def _payload_limits(cmd: str) -> MachineLimits:
+    """The bounds `cmd`'s payload is checked against."""
+    return MachineLimits() if cmd in _UNBOUNDED_CMDS else get_machine_limits()
+
+
 def get_machine_limits() -> MachineLimits:
     """Payload bounds this machine declares (issue #27), cached until reconnect.
 
@@ -15193,7 +15205,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         # A STOP's payload is never a reason to refuse (package 3a N5, Codex
         # R363): an invalid `via` is dropped, a jog stop whose target fails
         # stops every jog the gateway booked (gatewayweit, Q363-3).
-        msg, _fault, _stop_all = widen_stop(cmd, msg, get_machine_limits())
+        msg, _fault, _stop_all = widen_stop(cmd, msg, _payload_limits(cmd))
         if _fault:
             _trace.emit("ws.payload_stop_widened", level="warn", cmd=cmd, reason=_fault, stop_all=_stop_all,
                         booked=sorted(_active_jogs))
@@ -15213,7 +15225,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
                                          **({"via": msg["via"]} if "via" in msg else {})}
     else:
         try:
-            _fixed = validate_payload(cmd, msg, get_machine_limits())
+            _fixed = validate_payload(cmd, msg, _payload_limits(cmd))
         except ValueError as _bounds_e:
             _trace.emit("ws.payload_rejected", level="warn", cmd=cmd, reason=str(_bounds_e))
             return {"ok": False, "error": str(_bounds_e)}
