@@ -840,7 +840,9 @@ class TestHandlerExecution(unittest.TestCase):
 
     def test_a_held_window_reads_one_image(self):
         # the window itself (Codex R748 MT-I206): one poll, one reader
-        # snapshot; a failed poll stays unread; after it, both anew
+        # snapshot; a failed poll stays unread; after it, both anew; renew()
+        # (the tool load's second admission) takes a new image IN the window,
+        # and outside one opens none
         import time as _time
         conn = gateway._link
         st = current().stat
@@ -852,7 +854,7 @@ class TestHandlerExecution(unittest.TestCase):
             if fail[0]:
                 raise linuxcnc.error("no status")
             return real(*a, **k)
-        snaps = iter([({"kins_type": k}, _time.monotonic()) for k in (0, 1, 2)])
+        snaps = iter([({"kins_type": k}, _time.monotonic()) for k in range(6)])
         with _patch.object(st, "poll", poll), \
                 _patch.object(gateway, "_reader_current_now", lambda: next(snaps)):
             with gateway._write_status(conn):
@@ -874,7 +876,21 @@ class TestHandlerExecution(unittest.TestCase):
                 with self.assertRaises(linuxcnc.error):
                     conn.stat.poll()
                 self.assertEqual(polls[0], 1, "a failed image stays unread: no second poll")
+                fail[0] = False
+                gateway._write_image_renew()
+                conn.stat.poll()
+                conn.stat.poll()
+                self.assertEqual(polls[0], 2, "renewed: ONE new poll, held again")
+                c, d = gateway._reader_fresh_snapshot(), gateway._reader_fresh_snapshot()
+                self.assertIs(c, d, "renewed: one new reader snapshot")
+                self.assertEqual(c["kins_type"], 2)
                 held.release()
+                gateway._write_image_renew()   # outside a window: opens none
+                conn.stat.poll()
+                conn.stat.poll()
+                self.assertEqual(polls[0], 4, "no window: every poll reads")
+                self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 3)
+                self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 4)
 
     def test_a_stop_goes_out_whatever_a_poll_shows(self):
         # the stops keep their own path: a failing poll, an unhomed one —

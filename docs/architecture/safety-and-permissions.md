@@ -711,7 +711,12 @@ joint jog before homing in E.
   anew. The class read
   one poll and the idle term another: a write went out with `ok: true` after
   a poll had shown the machine unhomed. A stop keeps its own path; a change
-  after the last read stays the limit.
+  after the last read stays the limit. ONE decision renews its image on
+  purpose: the tool load (`_send_tool_load`) admits, reads the file's bytes
+  and then decides the whole admission and the comparison AGAIN on a poll
+  after that read (Codex R491 MT-I47) — `_write_image_renew` before that
+  second admission; its booking reads the new image. An instrumented run of
+  the whole backend found no other admission that reads twice on purpose.
 
   Power is the stricter of the poll and the snapshot (which carries the HAL
   safety chain); a failed poll refuses ("Machine status not read — try

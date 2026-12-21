@@ -675,6 +675,16 @@ class _WriteStatus:
         self._held = False
         self._hal = _HAL_UNTAKEN
 
+    def renew(self) -> None:
+        """In a held window: the NEXT poll and reader snapshot are a new
+        image — ONLY for a decision that decides EVERY term again on it after
+        a read of its own (the tool load: the shared admission, the file's
+        bytes, then the whole admission and the comparison once more on the
+        later poll, Codex R491 MT-I47). Outside a window: nothing."""
+        if self._held:
+            self._seen = None
+            self._hal = _HAL_UNTAKEN
+
     def hal_snapshot(self, take: Callable[[], Any]) -> Any:
         """The reader snapshot of a held window (ONE, taken at its first
         read); outside a window `take()` as it is."""
@@ -711,6 +721,14 @@ class _WriteStatus:
 #: THREAD's, not a context variable: a callback handed to the event loop
 #: copies the context, and the loop must never read the writer's channel.
 _writing = threading.local()
+
+
+def _write_image_renew() -> None:
+    """This write thread's held window takes a NEW image at its next read
+    (`_WriteStatus.renew`) — for a decision that decides every term again."""
+    mine = getattr(_writing, "mine", None)
+    if mine is not None:
+        mine[1].renew()
 
 
 @contextlib.contextmanager
@@ -4573,6 +4591,10 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
         if _tool_content_rev(data) != base["rev"]:
             return TOOL_LOAD_FILE_CHANGED
         got.clear()
+        # the comparison's poll comes AFTER the file's read (R491 MT-I47): a
+        # new image of this write's window — the admission below decides
+        # every term again on it, and the booking reads it (R748 MT-I206)
+        _write_image_renew()
         why = _write_admission_refusal(
             conn_key, tool_table=True, owner=owner, load=data,
             controller=lambda polled: _tool_load_commit(owner, base, removed, data, same, saved_at, polled, got))
