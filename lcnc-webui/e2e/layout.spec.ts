@@ -2669,6 +2669,13 @@ test('a guarded start straight into a subroutine claims nothing until its own ma
   const SEL = await openSubRun(page, context, 2, true);
   const feed = page.locator('.rateRow').filter({ hasText: 'Feed' }).locator('.rateValue');
   const zero = Array(9).fill(0);
+  // The start is GUARDED only when the idle before it is at most 1 s old
+  // (`IDLE_AGE_MAX_MS`); the quiet mock sends a status only with a heartbeat
+  // answer, so its last idle may be older — the start went unguarded and was
+  // placed in the sub (1 of 2 repeats, R743). A fresh idle frame first.
+  await ctl({ op: 'status_delta', data: { interp_state: 1, task_mode: 2, motion_line: 0, joint_pos: [0, 0, 0], actual_position: [0, 0, 0],
+    tool_offset: zero, feed_override: 0.6, feed_override_enabled: true } });
+  await expect(feed, 'the idle before the start adopted').toHaveText('60 %');
   // [X, feed %, a gap: no tool offset]
   const frames: [number, number, boolean][] = [[15, 61, false], [16, 62, true], [17, 63, false]];
   for (const [x, pc, gap] of frames) {
