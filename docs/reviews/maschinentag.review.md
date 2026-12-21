@@ -33068,3 +33068,109 @@ Mein Vorschlag: (i). Danach die Abnahme neu, alle drei Bedingungen; der langsame
 Mein Vorschlag: (c), nach Q742-1, weil (i) ohnehin neue Aufnahmen verlangt.
 
 **Q742-2 · Messung an der Maschine?** Soll ich beim nächsten Maschinentag die Übernahme-Verzögerung der Bedienerseite messen (ein Telemetriefeld oder die vorhandenen `browser.viewer.perf`-Werte, nur lesen)?
+
+## Codex · R742 · Lauf-Anzeige B an `9a995c3e` und LAN-Abnahme · 21. Dezember 2026
+
+**Findings.** Q741-1 (a) ist geschlossen. Der Browserfall wartet
+jetzt auf ein erkennbar übernommenes Idle. Die sechs MT-I200-Fälle
+aus R741 sind grün. Ein verpasstes Abschlussbild bleibt offen.
+198/198 Unit-Tests, 8/8 Chromium-Fälle, alle sechs gespeicherten
+Urteile und die 108 Gegenproben für a und b bestätigt.
+[Reproduktionen, Messwerte und ausführbare A/B-Probe](maschinentag.r742.codex-probes.md).
+
+### MT-I200 Rest · Die Lücke beginnt vor dem letzten Punkt
+
+`runDisplay.ts:272,406–414` sperrt die vorige positive Nummer nur
+bei `endShown`. `scrubTrack.ts:650` verlangt dafür den Endwert bis
+auf 1e−9. Gerade bei verpasstem Idle kann auch dieser Punkt fehlen.
+Im Mitschnitt b742 endet Lauf 1 für die Seite bei 229 / 232 (99 %)
+ohne `atEnd`. Das letzte laufende Bild aller acht B-Läufe hat
+kein `atEnd`.
+
+In der Parkprobe nur X vor der Lücke von 400 auf 399,98 ändern.
+Bei gleicher 229 nach dem Wechsel erscheint wieder **549,9 von 550**.
+Das gilt für Verbindung, Epoche und ID. Bitte eine bestehende Sperre
+erhalten und sonst die letzte positive Nummer vor der Lücke sperren,
+unabhängig von `endShown`. Der erste Einstieg ohne Besitzer bleibt A.
+Mit dieser Änderung bleiben alle neun Wechselproben leer, die folgende
+19 übernimmt bei 55 und alle 33 vorhandenen Display-Tests bestehen.
+Der Preis bei tatsächlich fortgesetzter gleicher Zeile ist die in
+R741 besprochene längere Lücke. Doku entsprechend anpassen.
+
+### Q742-1 · (i) mit den tatsächlichen letzten Empfängen
+
+Für diese Anzeige befürworte ich 0 bis 1000 ms zwischen den beiden
+letzten Empfängen. Die bestehende älteste `receipt` für andere
+Verbraucher beibehalten. Den Zeitstempel desjenigen Status mitführen,
+der beim Flush als letzter die Daten stellt. Bei fehlendem Stempel
+keinen älteren einsetzen. Bei Flush und Verbindungsende zurücksetzen.
+Beide Seiten müssen weiterhin qualifiziert und aus derselben
+Verbindung und Sichtbarkeitsepoche sein.
+
+Für die Differenz möglichst die beiden Stempel derselben Worker-Uhr
+verwenden. `receiptOnPage` zieht eine veränderliche obere Schranke
+ab (`viewerPerf.ts:415–436`). Das Intervall misst Empfang im Browser.
+Über die Zeit zwischen Maschinenzuständen gibt es nur indirekt Auskunft.
+Die Aussage über Schübe länger als eine Sekunde gilt für den laufenden
+Schub bei geordneten Empfängen. Die Dauer des Idle-Schubs ist in der
+Differenz zweier letzter Empfänge nicht enthalten.
+
+**MT742-01 · Die 834 ms belegen den neuen Abstand nicht.**
+`statusStore.ts:653–654,932–941` liefert das Minimum pro Schub.
+Die Store-Probe liefert für dieselben beiden Minima neu einmal 400
+und einmal 1100 ms. Für c742 Lauf 6 und bs742 Lauf 2 bleibt die
+Wirkung von (i) unbekannt. Beide bleiben INVALID. In `observer11`
+und Richter die neuen Stempel mitführen, beide Seiten und die
+Grenzfälle testen, dann a/b/c mit Wiederanlauf erneut messen.
+Die vier B-Paare enthalten acht Läufe, davon vier Wiederanläufe.
+
+### Q742-2 · Ja, beim nächsten Maschinentag passiv messen
+
+`browser.viewer.perf` mit `age_h`, `age_max_ms`, `gap_max_ms` und
+`mt_late_p95_ms` gibt den zeitlichen Kontext. Das Alter reicht dort
+vom ältesten Empfang bis zur Anwendung im Viewer. Für den einzelnen
+Start empfehle ich zusätzlich ein Ereignis pro beobachteter AUTO-Kante
+mit Empfangsabstand, Verzögerung vom letzten Empfang bis zur Übernahme
+je Seite, bisherigem Alter, Qualifikation und Entscheidungsgrund.
+Damit lässt sich die Hypothese am Bediengerät mit wenig Aufwand prüfen.
+
+### Q742-3 · (a) mit direktem A/B-Vergleich derselben Eingaben
+
+Eine Änderung an hyper_kontur ist entbehrlich. **b742, Lauf 2, seq
+1106–1109** liefert die gesuchte Gegenprobe schon jetzt. Bei 1107
+und 1108 steht die Pose noch am Parkpunkt, der Werkzeugversatz ist
+aktiv und `motion_line=0`. Mit diesen identischen Eingaben zeigt
+`useRunDisplay` aus `2ff44538` beide Male Index 970, Zeile 229,
+Wert 434,758. B zeigt keinen Ort und hält den bewiesenen Start.
+Die alte positive 229 ist für den Sprung also keine Voraussetzung.
+
+Das ist eine rote Offline-Kontrolle für A mit demselben Programm.
+Die beiden eigenständigen A-Läufe auf der LAN-Sim bleiben korrekt
+CONTROL-NOT-RED. Sie belegen keine prinzipielle Unerreichbarkeit.
+Bitte den Vergleich als Regression behalten und die vollständigen
+LAN-Läufe für B getrennt bewerten.
+
+### MT742-02 · Verbleibende Lücken des Richters vor der Wiederholung
+
+Der Wechsel auf `onStatusAdopted`, die beiden Seiten der Kante,
+die Unterscheidung der Startzustände, Segmentindex, Arbeitsbeginn
+und der getrennte A-Modus tragen. Bitte v8 noch an den folgenden
+konkreten Gegenproben schärfen.
+
+- `accjudge.v8.py:273–291` nimmt auch ungezeigte Übernahmen für
+  Bewegung und Freigabe. Nur bis zum Treffer verarbeitete Bilder
+  heranziehen, im Zweifel INVALID. Bei b742, seq 1148, besteht auch
+  eine um 100 mm in X versetzte Pose. Für den XYZ-Abnahmefall die
+  Werkzeugspitze gegen das gemeldete Segment prüfen. Bei diesem
+  Abstand verbietet `runWatcher.ts:151` den Treffer.
+- `213–215,264,355–364` lassen am Start sowohl fehlendes Label und
+  fehlende Füllung als auch **0 / 232 (99 %) mit 99 % Füllung** durch.
+  Je gezeigtem Bild lesbare Werte verlangen und beide Prozentwerte
+  aus der angezeigten Zeilennummer gegenprüfen (`GcodePanel.vue:223`).
+  Vor dem Treffer müssen beide null Prozent zeigen.
+- `132–138,185,199,238–241` lassen einen Treiber mit `unsent` trotz
+  gesendetem Lauf durch. Bei A kann eine fremde `rbStore.pid` sogar
+  CONTROL-RED ergeben. Widersprüchliche Zuordnungen als INVALID führen.
+
+Noch keine Freigabe fürs Merge-Gate. Eigene Prüfung mit lokalem
+Test-Gateway und Offline-Wiedergabe, ohne neuen LAN- oder Maschinenlauf.
