@@ -699,7 +699,7 @@ describe("the last run's position is hidden; the start only where proven (rule 7
     expect(runCum.value, "still standing at the idle pose: no claim").toBeNull();
   });
 
-  it("a change of owner keeps the old end out: the locked line stays locked, a shown end locks its line (Codex R741 MT-I200)", async () => {
+  it("a change of owner keeps the old end out: the locked line stays locked, else the last positive line is locked (Codex R741/R742 MT-I200)", async () => {
     const changes = [["another epoch", { epoch: 2 }], ["another connection", { conn: 2 }], ["another run id", { runBasis: rb(8) }]] as const;
     for (const [why, ch] of changes) {
       // 1: a guarded start that moved, the last idle's 229 still locked
@@ -721,6 +721,18 @@ describe("the last run's position is hidden; the start only where proven (rule 7
       expect(runLineState.value, `${why}, shown end: SUPPRESS`).toEqual(SUPPRESSED);
       runAt(0, 0, 45, 19, ch); await nextTick();
       expect(runCum.value, `${why}, shown end: its own line 19`).toBeCloseTo(55, 3);
+      // 3: the last frame before the change short of the end (Codex R742:
+      // no B run's last frame reached it exactly) — its line is locked too
+      for (const [x, before] of [[399.98, 549.98], [385, 535]] as const) {
+        await freshRun(parkTrack());
+        runAt(x, 0, 50, 229); await nextTick();
+        expect(runCum.value, `${why}, X ${x}: A's place before the change`).toBeCloseTo(before, 3);
+        runAt(399.9, 0, 50, 229, ch); await nextTick();
+        expect(runCum.value, `${why}, X ${x}: 229 locked, never the old end`).toBeNull();
+        expect(runLineState.value, `${why}, X ${x}: SUPPRESS`).toEqual(SUPPRESSED);
+        runAt(0, 0, 45, 19, ch); await nextTick();
+        expect(runCum.value, `${why}, X ${x}: its own line 19`).toBeCloseTo(55, 3);
+      }
     }
   });
 

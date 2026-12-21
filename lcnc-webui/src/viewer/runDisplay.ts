@@ -199,10 +199,8 @@ export function useRunDisplay(): void {
    *  fall back to the raw motion_line — a sub's number lighting a main row. */
   const holdsLine = () => !!lock || !!hide?.guarded;
   /** The last positive motion_line of this run's frames BEFORE the current
-   *  one, and whether the last position shown was the end (Codex R741
-   *  MT-I200): a change of owner after a shown end locks that line. */
+   *  one (Codex R741/R742 MT-I200): a change of owner locks that line. */
   let lastLine: number | null = null;
-  let endShown = false;
   const startPos = (h: { startLine: number | null }) => ({
     cum: h.startLine == null ? null : startCumOf(track.value, h.startLine, !!viewerGcode.value?.lines_untrusted),
   });
@@ -263,16 +261,16 @@ export function useRunDisplay(): void {
         // (MT-I195); the run WAITS for its own main line like a guarded
         // start (rule 8, Codex R741 MT-I200 / Fable F3): A here brought the
         // old end back (549.9 of 550) when the gap fell in an opening M600.
-        // A still locked line stays locked; after a shown end the last
-        // positive line before the gap is the stale one — the park's own
-        // line would place the new run at the old end. Another positive line
-        // releases it, also in this frame. No start from the old idle.
+        // A still locked line stays locked; otherwise the last positive line
+        // before the gap is the stale one, shown end or not (Codex R742: no
+        // B run's last frame reached the end exactly — 399.98 before the gap
+        // put the new run at 549.9). Another positive line releases it, also
+        // in this frame. No start from the old idle.
         watcher.reset();
         guard = null; idleRef = null;
-        if (!lock && endShown && lastLine != null) lock = { stale: lastLine };
+        if (!lock && lastLine != null) lock = { stale: lastLine };
         hide = { startLine: null, guarded: true };
         noClaim(SUPPRESS);
-        endShown = false;
         runStartPos.value = startPos(hide);
         runOwner = now;
       } else if (runOwner && now && runOwner.runId == null && now.runId != null) {
@@ -286,7 +284,7 @@ export function useRunDisplay(): void {
       runOffPath.value = false;
       runCum.value = null;
       guard = null; lock = null; hide = null;
-      lastLine = null; endShown = false;
+      lastLine = null;
       runStartPos.value = null;
       runOwner = r ? ownerOf() : null;
       if (r) {
@@ -408,10 +406,8 @@ export function useRunDisplay(): void {
       // track cannot know what follows the last move, the text can.
       runLineState.value = { line: endLine.value ?? 0, trusted: endLine.value != null, subName: null, atEnd: true };
       subExecState.value = null;
-      endShown = true;
       return;
     }
-    endShown = false;
     // Text-panel line state (W2 P6): the ONE shared gating rule (W3 P4) —
     // per-point trust from the wire when the track carries it; legacy
     // tracks fall back to the wholesale flag. The published line is the

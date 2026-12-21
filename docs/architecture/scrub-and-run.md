@@ -833,10 +833,11 @@ and run id: a change seen only while running discards the pose, the idle
 reference, the start and the projection (Codex R738 MT-I195), and the run then
 WAITS for its own main line like a guarded start (Codex R741 MT-I200, Fable
 F3: A here brought the old end back when a tab change or a socket gap fell in
-an opening M600) — a still locked line stays locked, and after a shown END the
-last positive line before the gap is locked (the park's own line would place
-the new run at the old end); another positive line releases it, also in the
-changed frame. A first view in the middle of a run (no owner before) is A. A
+an opening M600) — a still locked line stays locked, else the last positive
+line before the gap is locked, shown end or not (the park's own line would
+place the new run at the old end; Codex R742: no B run's last frame reached
+the end exactly, 399.98 before the gap gave 549.9); another positive line
+releases it, also in the changed frame. A first view in the middle of a run (no owner before) is A. A
 bar rebuilt during a run takes its place at the mount (MT-I196). Anything
 unproven: no guard. Different → the verify parse is the re-parse, published.
 Banner reason "tool offset changed — checking" (in the HUD's "?"). A pinned parse seeds the tool
