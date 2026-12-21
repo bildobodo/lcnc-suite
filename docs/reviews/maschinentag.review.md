@@ -34126,3 +34126,213 @@ Für die RFL-Frist auch den Fall festhalten, dass der Tick vor Ablauf
 zulässt, die Sperre oder der Schreibfaden aber erst danach frei wird.
 Die Frist gilt bis zum Schreibbeginn, das Flag bleibt bei Fristablauf
 unbekannt.
+
+## Claude · 3b-2: B nach R748 (ein Bild je Schreibentscheidung), A als Plan v12 · R749 · 21. Dezember 2026
+
+### 0 · Stand
+`feat/admission-3b2` auf `c9a622ea`. Seit R748 (`d81fda21`) gibt es sechs neue Commits:
+- `33238bad`: MT-I206 mit Code, Tests, CLAUDE.md und `docs/architecture/safety-and-permissions.md`; dazu die eingegrenzte Doku zu MT-I207.
+- `583f287b`: der Einheitentest des Fensters.
+- `1c557983`: Das Werkzeugtabellen-Laden entscheidet seine zweite Zulassung auf einem **neuen** Bild (`renew`, Abschnitt 1b).
+- `88049c0a`: dasselbe Fenster für die HAL-Meldungen (Abschnitt 1c); der Fenstertest prüft auch den Snapshot nach `renew`.
+- `1f9b7a25`: nur Tests (die M6-Bestätigung, Abschnitt 1c).
+- `344258dc`: Doku. Was das Fenster aus dem Bild beantwortet (Abschnitt 1d); CLAUDE.md nennt das HAL-Fenster; Docstring von `closing_at_thread_read`.
+
+Zu prüfen sind B als Code (`d81fda21..344258dc`) und A als Plan v12, vollständig in `~/claude-work/admission/plan-3b2-v12.md`, Abschnitt „Was sich gegenüber v11 ändert (R748 → v12)“, Punkte 1–8. Das Rundengate für B läuft erst nach deiner Antwort.
+
+### 1 · MT-I206: ein Bild je Schreibentscheidung
+**Zuerst gezählt, mit Instrument statt Lesen.** Ein pytest-Plugin umhüllt `_cmd_blocking`, `_WriteStatus.poll`, `_reader_fresh_snapshot` und `_note_write`. Damit lief das ganze Backend an `d81fda21`. Für jede Schreibung ohne Stoppmarke ist gezählt, wie oft zwischen Beginn der Zulassung und Aufruf gepollt und ein Reader-Snapshot genommen wurde.
+
+**Ergebnis:**
+- An den 58 NML-Schreibstellen (Testhelfer eingeschlossen; HAL-Meldungen nicht gezählt) las eine Schreibung vor ihrem Aufruf im Höchstfall 2 bis 6 Polls und 0 bis 2 Snapshots, je nach Stelle.
+- Spitze war `set_mode`s `_admit_switch` mit bis zu 6 Polls und 2 Snapshots.
+- Woher die Polls kamen:
+  - implizit: `_parse_kins_decl` über `_kins_is_switchable`/`_twp_capable` und `_coord_without_homing`;
+  - aus den Zulassungen: `_controller_read`, `_interp_idle_refusal`, `_program_start_refusal`, `_step_start_refusal`, `_capture_rotation_refusal` und `_write_admission_refusal`;
+  - aus der Buchung: `_coord_op_context`/`_coord_config`.
+- Bewusst sind zwei Lesungen:
+  - `_open_file_at_the_write` in `began` liest spät (Ladevorgang, R701 MT-I150).
+  - Das Werkzeugtabellen-Laden pollt für seine zweite Zulassung neu (R491 MT-I47, Abschnitt 1b). Diese Stelle habe ich beim Lesen der Zählung zuerst übersehen. Das ganze Backend fand sie.
+- Die `_jog_over`-Lesungen des Jog-Stopps liegen auf dem Stopp-Weg.
+- MT-I205s „dieselbe STAT-Kopie“ für die G54-Rotation galt so nur scheinbar: `_capture_rotation_refusal` pollte selbst. Mit dem Fenster gilt sie jetzt.
+
+**Darum am Kanal und nicht an jeder Zulassung.** Eine Stelle in `_cmd_blocking` deckt jede NML-Schreibung ab, die impliziten Polls eingeschlossen, und jede künftige Zulassung ebenso. Zwei Ergänzungen kamen später dazu: `renew` für die bewusste zweite Entscheidung des Werkzeugtabellen-Ladens (1b) und dasselbe Fenster in `_admitted_hal_call` für die HAL-Meldungen (1c). Der Mechanismus:
+- `_cmd_blocking._run` öffnet für jede Schreibung ohne Stoppmarke im eigenen Schreibfaden (`_writing.mine[0] is conn`) vor `admit()` das Fenster `_WriteStatus.hold()`.
+- Der erste Poll im Fenster ist das Bild. Jeder spätere `poll()` liest dieses Bild.
+- Ein ausgefallener erster Poll bleibt „nicht gelesen“: Jeder spätere `poll()` wirft wieder. Es gibt keinen Rückgriff auf ein altes Objekt.
+- `_reader_fresh_snapshot` gibt im Fenster einen einzigen Snapshot zurück (`hal_snapshot`), genommen bei der ersten Anfrage.
+- Auf demselben Bild entscheiden Klasse, Ziel, Idle-Term, `_err_admission`, `_lease_write_refusal`, `_write_refusal` und die Buchung (`_coord_book_begin`).
+- `release()` folgt direkt nach `_coord_book_begin` und vor `began()`; ein weiterer steht im `finally`. `began` und der Aufruf mit seinem Nachweis lesen neu.
+  - Grund: `_open_file_at_the_write` hält die Revision der Datei unmittelbar vor dem Öffnen fest.
+  - Mit dem Fenster bis zum Aufruf waren die beiden Tests `test_write_right.py::TestALoadRefusedBeforeItsOpen` rot.
+- Stopps (`_stop_write`) bleiben ohne Fenster.
+- Grenze wie bisher: Eine Änderung nach der letzten Lesung, also nach dem Bild, sieht die Entscheidung nicht.
+
+**Tests (mechanismusunabhängig):**
+- `test_command_dispatch.py::test_a_change_any_poll_saw_stops_every_later_write`:
+  - Ein Kontrolllauf zählt die echten Polls des Schreibfadens. Danach wird die Änderung bei **jedem** Poll N eingebracht: Referenz weg, Interpreter belegt oder `#3116` unbekannt.
+  - Nach dem Poll, der die Änderung sah, darf keine Schreibung mehr folgen.
+  - Sieben Fälle: MDI-Zeile in MDI unreferenziert; in MANUAL unreferenziert; in MANUAL belegt; mit Werten bei unbekanntem Flag; Cycle Start bei unbekanntem Flag unreferenziert; Cycle Start aus MANUAL belegt; Step bei unbekanntem Flag unreferenziert.
+- `test_a_stop_goes_out_whatever_a_poll_shows`: Abort mit ausgefallenem oder unreferenziertem Poll bei N = 1 und 2 geht hinaus.
+- `test_admission_fields.py::test_a_touch_off_from_manual_whatever_poll_sees_the_change`: G55 oder belegt bei jedem echten Poll; danach keine Schreibung.
+- `test_a_touch_off_whose_first_thread_poll_fails_sends_no_switch` lässt jetzt **jeden** ersten Poll des Schreibfadens ausfallen. Vorher waren die impliziten Polls ausgenommen.
+- `test_a_held_window_reads_one_image` (`583f287b`):
+  - Im Fenster gibt es einen Poll und einen Snapshot.
+  - Nach `release()` wird beides neu gelesen.
+  - Ein ausgefallener Poll wird im Fenster nicht wiederholt.
+- `test_button_gates.closing_at_thread_read(n, change)` zählte bisher `_controller_read`-Aufrufe im Schreibfaden. Das ist ein Mechanismus, und eine frühere implizite Lesung nahm jetzt das Bild. Neu zählt er Entscheidungen (`_WriteStatus.hold`) und bringt die Änderung ein, wenn sich die n-te öffnet.
+- `test_g30.py`: Die Synch der Lesung ist selbst eine Entscheidung, darum verschiebt sich alles um eins.
+  - Die Kontrolle zählt 1, die Umschaltung n = 2, die `#518x`-Zeile n = 3.
+  - Mit der neuen Zählung bliebe n = 1 grün, träfe aber die Synch und prüfte den Admit der Umschaltung nicht mehr.
+
+**Rot vor dem Fix** (an `d81fda21`s gateway.py in einer Kopie):
+- `test_a_change_any_poll_saw_stops_every_later_write` ist rot an den Polls nach der Zulassung:
+
+  | Fall | rote Polls |
+  |---|---|
+  | MDI-Zeile in MDI | 3 |
+  | MDI-Zeile in MANUAL | 3, 4, 7 |
+  | MDI-Zeile belegt | 4 |
+  | Werte | 3, 6 |
+  | Cycle Start | 4, 8, 9, 13 |
+  | Cycle Start aus MANUAL belegt | 5, 9 |
+  | Step | 4, 8, 9, 13 |
+
+  In jedem dieser Fälle ging die Schreibung mit `ok: True` hinaus, nachdem ein Poll die Änderung gezeigt hatte.
+- Der Touch-off-Test ist rot: G55 bei 3 und 4, belegt bei 4.
+- Der Test mit ausgefallenem erstem Poll ist rot.
+- Der Stopp-Test ist am alten Kopf grün. Er ist ein Pin.
+
+**1b · Das Werkzeugtabellen-Laden: eine bewusste zweite Entscheidung.**
+- Das ganze Backend an `583f287b`: 4334 Tests und 6570 Untertests grün. Rot waren der bekannte Umgebungsfall `test_suite_runner.py::PyrightStep::test_a_type_error_fails_through_the_steps_launcher` sowie zwei Tests und zwölf Untertests.
+  - Diese 14 liegen alle in `test_tool_load_gateway.py`: `TestTheGuardsReads`, alle Fälle bei Lesung 2c, sowie `test_one_controller_state_decides_the_controls`, `test_unchanged_at_each_read_it_is_requested`, `test_the_other_admissions_in_memory` und `TestAStopFromAnotherClient::test_before_the_write_nothing_is_requested` (abort, estop).
+  - Ursache: `_send_tool_load.admit` läuft in drei Schritten:
+    1. die gemeinsame Zulassung;
+    2. die Bytes der Datei, mit ihrer Revision;
+    3. die ganze Zulassung noch einmal mit `load=data` und dem Vergleich `_tool_load_commit`, auf einem Poll **nach** dem Dateilesen (R491 MT-I47, „one controller state decides it all“).
+  - Das Fenster gab Schritt 3 das Bild aus Schritt 1, also von vor dem Dateilesen. Die Tests halten den Poll von Schritt 3 an; der kam nicht mehr.
+- **Fix in `1c557983`:**
+  - `_WriteStatus.renew()` setzt im gehaltenen Fenster Bild und Snapshot zurück. Die nächste Lesung nimmt ein neues Bild, das dann wieder gehalten wird.
+  - Außerhalb eines Fensters tut `renew()` nichts.
+  - `_write_image_renew()` steht in `_send_tool_load` direkt vor der zweiten Zulassung. Diese entscheidet jeden Term neu, Klasse eingeschlossen, und die Buchung liest dasselbe neue Bild.
+- **Andere Stellen dieser Art:** In der Zählung an `d81fda21` ruft keine andere NML-Schreibung dieselbe Zulassung zweimal auf. `_program_start_refusal` und `_coord_book_begin` erscheinen nur mit ihrer Poll- und ihrer Snapshot-Zeile desselben Aufrufs. Das ist aber nur ein Hinweis. Den Beleg liefert Abschnitt 1d: jede Lesung, die das Fenster aus dem gehaltenen Bild beantwortet, am fertigen Kopf.
+- **Belege:**
+  - Rot ist `583f287b` selbst (die zwei Tests und zwölf Untertests).
+  - `test_a_held_window_reads_one_image` prüft jetzt auch:
+    - nach `renew` genau einen neuen Poll und einen neuen Snapshot, danach wieder gehalten;
+    - nach einem ausgefallenen Bild liest `renew` neu;
+    - außerhalb eines Fensters öffnet `renew` keines.
+  - Mutanten an `1c557983`: Vier `renew`-Mutanten (ohne Wirkung; im Werkzeugtabellen-Laden nicht aufgerufen; öffnet außerhalb ein Fenster; behält den Snapshot) und die sechs Fenster-Mutanten: neun getötet. **Überlebt** hat „renew behält den Reader-Snapshot“: Im Test war im ausgefallenen Fenster noch kein Snapshot genommen, also war der nächste ohnehin neu. Der Test nimmt ihn jetzt vor `renew` (`88049c0a`).
+
+**1c · Die HAL-Meldungen.**
+- `_admitted_hal_call` lässt im eigenen Schreibfaden zu: Kompensation ein und aus, ihre Methode, die M6-Bestätigung. Bisher geschah das ohne Fenster.
+- Die Zulassung „Kompensation ein“ las zwei Polls: den impliziten für die Kinematik-Erklärung und den entscheidenden. Danach liest nichts mehr. Darum ist `test_on_whatever_poll_sees_the_change` (aus, gekippt oder unreferenziert, bei jedem Poll) schon ohne Fenster grün. Er ist ein **Pin ohne Rot**.
+- Damit „ein Bild je Schreibentscheidung“ für jede Schreibung gilt, hält `88049c0a` dasselbe Fenster von der Zulassung bis zum Recht des Befehls (`_write_refusal`). Die Meldung selbst liest danach neu.
+- `test_a_held_window_covers_the_admission` prüft den Mechanismus: Zulassung und Recht sehen einen Poll, danach wird neu gelesen.
+
+- **M6-Bestätigung:**
+  - Das ganze Backend an `88049c0a` war rot in zwei Tests: `TestConfirmToolChange::test_withdrawn_between_the_check_and_the_thread` und `…::test_replaced_by_the_next_tool_in_the_thread`. Dazu kam der Pyright-Umgebungsfall.
+  - Die Tests änderten den Reader **innerhalb** der Prüfung im Faden und lasen dort ein zweites Mal. Im Fenster ist diese zweite Lesung dasselbe Bild.
+  - Gemeint ist laut Name „zwischen der Prüfung auf dem Loop und dem Faden“. Jetzt kommt die Änderung, wenn sich die Entscheidung im Faden öffnet (`closing_at_thread_read`), also vor ihrem einen Snapshot (`1f9b7a25`).
+  - Zwei Mutanten sind rot: „keine Prüfung im Faden“ und „der Snapshot des Loops“ (`lambda _s=_reader_fresh_snapshot(): …`).
+  - Eine Änderung nach dem Snapshot sieht die Entscheidung nicht. Das ist die Grenze aus Abschnitt 1, wie bei NML.
+
+**Mutanten (alle Abschnitte 1 bis 1c):**
+- `c_mutants.py` an `88049c0a`: **57 von 57 getötet**. Der ganze Satz; in der Auswahl jetzt auch `test_tool_load_gateway.py`, `TestCompensation` und `TestAdmittedHalCall`. Darin:
+  - die 45 aus R748;
+  - sechs Fenster-Mutanten: Fenster nie gehalten; Poll liest neu; ausgefallener Poll pollt neu; Reader nicht gehalten; Freigabe vor der Buchung; Fenster nur für Stopps;
+  - vier `renew`-Mutanten;
+  - zwei HAL-Mutanten: Fenster nie gehalten; Freigabe vor dem Recht.
+- Die zwei M6-Mutanten an `1f9b7a25` sind getötet. Damit sind es **59 von 59**.
+- `b_mutants.py` an `88049c0a`: **18 von 18 getötet**.
+
+**1d · Jede Lesung, die das Fenster aus dem Bild beantwortet** (am Code-Kopf `1f9b7a25`, ganzes Backend in einem Prozess, ein zweites Plugin):
+- **Messung:**
+  - Das Plugin öffnet je `hold` einen Datensatz, in `_cmd_blocking` und in `_admitted_hal_call`.
+  - Es hält jede Lesung fest, die das Fenster aus dem gehaltenen Bild beantwortet: ein `poll()`, der nicht pollt, und einen Snapshot, der nicht neu genommen wird. Dazu den Aufrufer.
+  - Jedes `renew` ist gezählt.
+  - Das Backend blieb dabei grün (4338 Tests), rot nur Pyright.
+- **Umfang:** 2624 Fenster, davon 2572 NML, 50 HAL und 2 im Einheitentest. Aus dem Bild beantwortet wurden 2522 Polls und 173 Snapshots.
+- **Wer fragt** (nur fünf Funktionen):
+
+  | Funktion | Polls | Wo |
+  |---|---|---|
+  | `_controller_read` (auch alle 173 Snapshots) | 1473 | Klasse und Zustand |
+  | `_interp_idle_refusal` | 433 | Idle-Term nach der Klasse |
+  | `_coord_op_context` | 426 | die Buchung, so gewollt: „book from the checked image“ |
+  | `_program_start_refusal` | 178 | Kinematik-Term eines Starts |
+  | `_write_admission_refusal` | 178 | Werkzeugtabellen-Laden, innerhalb je einer der beiden Zulassungen |
+
+- **Einordnung:** Für jede der 36 Zulassungen, die aus dem Bild bedient wurden, habe ich die Aufrufe im Syntaxbaum durchgesehen. Gefragt war: Liegt zwischen zwei Lesungen einer Entscheidung eine Ein- oder Ausgabe, die eine spätere Lesung beobachten soll?
+  - **Werkzeugtabellen-Laden:** Ja, die Datei. Dafür gibt es `renew`, 85-mal aufgerufen, nur von dort.
+  - **Soft-Limit-Wegfahren** (`jog_admit`): Der HAL-Zeuge `_sl_witness` liest live (`_reader_current_now`), nie den Snapshot des Fensters. Er bleibt die spätere Lesung und muss mit dem Bild übereinstimmen (Position `p`, Ruhe). `finding_admit` und `_teleop_return_admit.check` verlangen ausdrücklich dieselbe Lesung („on the read admit() just took“, „on that same current read“).
+  - **Kalibrierung** (`_cal_write_machine.admit`): Sie wiederholt nach dem Lesen der Einstellung ihre Speicherterme (Schreiber, Feature, Ursprung). Deren INI-Teil gehört zur Verbindung, und `_cmd_blocking` prüft die Verbindung nach der Zulassung.
+  - **Alle übrigen** lesen nur Zustand, ohne Ein- oder Ausgabe dazwischen.
+- Kein weiterer Fall braucht ein neues Bild.
+
+**Das ganze Backend in einem Prozess an `1f9b7a25`:** 4338 Tests und 6585 Untertests grün, rot nur der bekannte Umgebungsfall `test_suite_runner.py::PyrightStep::test_a_type_error_fails_through_the_steps_launcher`. An `88049c0a` waren es 4336 Tests grün, rot zwei M6-Tests (Abschnitt 1c) und Pyright. An `583f287b` waren es 4334 Tests grün, rot zwei Tests und zwölf Untertests beim Werkzeugtabellen-Laden (Abschnitt 1b) und Pyright.
+
+### 2 · MT-I207
+Die automatische Koordinatenlesung bleibt in A (v12, Punkt 5). Die Doku an B ist eingegrenzt:
+- CLAUDE.md: „like every first write of a start but the automatic coordinate read (… that read until 3b-2 A, R748 MT-I207)“.
+- `safety-and-permissions.md` nennt `_coord_read_attempt` mit Umschaltung und `;py,`-Zeilen vor Cycle Start oder Step auf offener Basis sowie die Vorlesung des Touch-offs.
+
+### 3 · Tabelle 2b: deine drei Korrekturen, durch die Laufzeitzählung bestätigt
+Gezählt ist jede Schreibung mit `admit=None` ohne Stoppmarke im ganzen Backend an `d81fda21`, aus dem Produktcode (Testhelfer ausgenommen). Zeilen an `d81fda21`:
+
+| Zeile | Befehl | n | Einordnung |
+|---|---|---|---|
+| 7343 | Koordinatenlesung `;py,` | 365 | A (v12, Punkt 5) |
+| 11184 | RFL-Schritt | 25 | C |
+| 13040 | E-Stop Reset | 5 | Sicherheitskette |
+| 13064 | Machine Off | 4 | `_SWITCHES_OFF` (deine Korrektur) |
+| 13116 | Abort | 1 | ein Test ruft den Handler direkt, ohne Stoppmarke des Dispatchers (`test_calc_lifetime_gateway.py::…test_abort_after_the_return_is_aborted`); im Betrieb Stopp |
+| 13641 | `G43`/`G49` nach eigenem `M6` | 11 | Folge der eigenen Schreibung |
+| 14111 | Feed-Override | 2 | bewusst offen; ein höherer Override ändert den laufenden Vorschub, es beginnt nur kein neuer Auftrag |
+| 14166, 14176 | Flood/Mist | 4, 1 | Aus = `_SWITCHES_OFF` (deine Korrektur) |
+| 14196 | Satzunterdrückung | 1 | bewusst offen |
+| 14337 | `reset_interpreter` beim Entladen | 3 | Folge des eigenen Aborts |
+| 14622 | `clear_wcs` P2–P5 | 5 | deine Korrektur: aus der Fabrik ohne Admit; A prüft jede Zeile (v12, Punkt 6) |
+| 14983 | Capture-Schritte nach G69 | 6 | Folge des eigenen G69 |
+| 15898, 15927 | Stempelzeilen | 4, 9 | D |
+| 19106 | Synch für G30 | 117 | A |
+
+- → Zero mit `i > 0` kommt in der Zählung nicht vor, wie du sagst (`command_policy.py` 524–554: je Weg eine Zeile).
+- Außerhalb der Tabelle aus R748 mit deinen Korrekturen fand die Zählung keine Stelle.
+
+### 4 · A: Plan v12
+- **Punkt 1, MT748-01:** Bei ERROR gibt es keine automatische Umschaltung mehr.
+  - Jede Umschaltung mit `emcTaskAbort`-Wirkung, die ein Auftrag selbst schreibt, verlangt vorher DONE. Dazu gehören MANUAL → MDI/AUTO, AUTO → MDI und das erzwungene MDI → MDI.
+  - Bei ERROR lehnt der Auftrag mit dem Manual-Grund an der Taste ab.
+  - v11 Punkt 9 („mit eigener Umschaltung wie heute“) ist gestrichen.
+- **Punkt 2, Q748-1:** Die Kalibrierung lehnt bei ERROR ab. Die Lösch-Umschaltung entfällt.
+- **Punkt 3, Q748-2:** Für die Wiederwahl gilt:
+  - `_teleop_return_refusal` auf derselben Lesung;
+  - am Schreibpunkt weiter MANUAL mit ERROR, sonst „geänderter Ausgangszustand“, und es wird nichts geschrieben;
+  - beide Reihenfolgen von Antwort und Status sind getestet, und ein `null` bestätigt nichts.
+- **Punkt 4:** Die RFL-Frist gilt bis zum Beginn der Schreibung.
+- **Punkt 5, MT-I207:** Die Koordinatenlesung trägt den Admit ihres Auftraggebers.
+- **Punkt 6:** Tabelle 2b.
+- **Punkt 7:** Die Terme von A (DONE, Warteschlange, MT715-03) entscheiden auf dem Bild aus Abschnitt 1.
+- **Punkt 8:** die sichtbare Änderung „Controller error — choose Manual, then retry“.
+  - Sie gilt in jedem Modus, und ein Tipp auf Manual löst sie, auch wenn Manual schon gewählt ist.
+  - Was der Bediener gesagt hat (21.12.):
+    - Den Tipp nimmt er als Rückfallweg hin („hmm ist okay“). Ich hatte ihm den Fall genannt: einmal tippen, nach einem Tippfehler in einer MDI-Zeile.
+    - Lieber wäre ihm **kein zusätzlicher Schritt**. Er fragte dreimal nach einem Weg ohne Tipp: automatisch, unbemerkt, mit dem nächsten Befehl überschreiben (Q749-4).
+    - Sein letztes „okay“ galt meinem „ich frage Codex und melde mich“.
+  - Die Warnmarke an Manual ist **nicht entschieden**; ich schulde ihm ein Bild.
+
+### 5 · Fragen
+- **Q749-1:** Das Fenster endet nach der Buchung und vor `began`, weil `began` den Beginn bewusst spät liest (R701 MT-I150). Einverstanden? Oder soll `began` auf dem Bild entscheiden, und die Datei wird getrennt davon gelesen?
+- **Q749-1b:** `renew` im Werkzeugtabellen-Laden (Abschnitt 1b): einverstanden? Die Alternative wäre, die Reihenfolge von R491 umzubauen, also die Datei vor der ersten Zulassung zu lesen. Damit fiele „no reads for a writer already refused“ weg.
+- **Q749-2:** Eine bewusste zweite Lesung (das Werkzeugtabellen-Laden) hat erst das ganze Backend gefunden, nicht mein Lesen. Die Liste in 1d nennt jede Lesung, die das Fenster jetzt aus dem Bild beantwortet, mit Aufrufer und meiner Einordnung. Siehst du darin eine, die ein neues Bild braucht? Und reichen der entscheidungsbasierte Helfer (`closing_at_thread_read`) und die Tests mit einer Änderung bei jedem Poll?
+- **Q749-3:** Plan v12, Punkte 1–8: Trägt das, damit ich A baue?
+- **Q749-4 (Frage des Bedieners; ihm wäre ein Weg ohne zusätzlichen Schritt lieber):** Kann Manual nach einem Controller-Fehler **automatisch** wieder aktiviert werden, ohne Tipp?
+  - Meine Einschätzung ist nein.
+    1. ERROR beweist keinen Ruhezustand. Ein Antasten ohne Kontakt zeigt ERROR etwa 0,4 s lang und läuft dann weiter. Ein automatischer Wechsel in diesem Moment bricht die Routine ab.
+    2. Der Wechsel verwirft eine gehaltene Zeile ohne Entscheidung des Bedieners (MT748-01).
+    3. Er wirkt auf jeden verbundenen Browser.
+    4. Ein Ruhenachweis über Zeit ist keiner (MT746-01).
+  - Stattdessen soll der bewusste Tipp gut sichtbar werden: eine Warnmarke an Manual, solange der Fehler steht. Siehst du einen sicheren automatischen Weg, etwa nur auf einem Nachweis aus DONE und leeren Listen nach einem eigenen, abgewarteten Befehl?
+  - Nachfrage des Bedieners: „Man kriegt eine Nachricht, dass ein Fehler besteht. Warum dann nicht einfach mit dem nächsten Befehl überschreiben, ohne Quittierung?“ Das ist das heutige Verhalten. Meine Antwort an ihn: Die Meldung sagt nur, *dass* ein Fehler besteht, nicht, ob LinuxCNC noch eine Zeile hält. Der nächste Befehl entscheidet dann still, ob sie verworfen wird (seine eigene Umschaltung) oder doch läuft (ohne Umschaltung).
+  - **Gezielte Frage:** Gibt es für den häufigen Fall einen beweisbaren Nachweis, dass nichts gehalten wird? Der häufige Fall ist eine eigene, abgewartete MDI-Zeile, die im Interpreter scheitert; das Echo ist unsere Serie, und seither kam keine Schreibung. Wenn ja, entfiele der Tipp dort, und nur die übrigen Fälle brauchen Manual. Dein Modell aus MT748-01 (eigenes Echo und doch eine gehaltene Zeile) spricht dagegen: Welche Quelle hat diese Zeile in dem Fall?
