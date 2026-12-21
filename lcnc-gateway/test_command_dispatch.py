@@ -838,6 +838,44 @@ class TestHandlerExecution(unittest.TestCase):
             with self.subTest(case=name):
                 self._at_every_poll(lambda: self._send(msg), change, prepare(mode, flag))
 
+    def test_a_held_window_reads_one_image(self):
+        # the window itself (Codex R748 MT-I206): one poll, one reader
+        # snapshot; a failed poll stays unread; after it, both anew
+        import time as _time
+        conn = gateway._link
+        st = current().stat
+        real, polls = st.poll, [0]
+        fail = [False]
+
+        def poll(*a, **k):
+            polls[0] += 1
+            if fail[0]:
+                raise linuxcnc.error("no status")
+            return real(*a, **k)
+        snaps = iter([({"kins_type": k}, _time.monotonic()) for k in (0, 1, 2)])
+        with _patch.object(st, "poll", poll), \
+                _patch.object(gateway, "_reader_current_now", lambda: next(snaps)):
+            with gateway._write_status(conn):
+                held = gateway._writing.mine[1]
+                held.hold()
+                conn.stat.poll()
+                conn.stat.poll()
+                a, b = gateway._reader_fresh_snapshot(), gateway._reader_fresh_snapshot()
+                self.assertEqual(polls[0], 1, "one poll in the window")
+                self.assertIs(a, b, "one reader snapshot in the window")
+                held.release()
+                conn.stat.poll()
+                self.assertEqual(polls[0], 2, "after the window: anew")
+                self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 1)
+                fail[0], polls[0] = True, 0
+                held.hold()
+                with self.assertRaises(linuxcnc.error):
+                    conn.stat.poll()
+                with self.assertRaises(linuxcnc.error):
+                    conn.stat.poll()
+                self.assertEqual(polls[0], 1, "a failed image stays unread: no second poll")
+                held.release()
+
     def test_a_stop_goes_out_whatever_a_poll_shows(self):
         # the stops keep their own path: a failing poll, an unhomed one —
         # the abort still goes out
