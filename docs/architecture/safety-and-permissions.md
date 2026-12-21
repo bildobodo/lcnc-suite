@@ -717,6 +717,9 @@ joint jog before homing in E.
   after that read (Codex R491 MT-I47) — `_write_image_renew` before that
   second admission; its booking reads the new image. An instrumented run of
   the whole backend found no other admission that reads twice on purpose.
+  A HAL message admitted in its thread (`_admitted_hal_call`: the
+  compensation, its method, the M6 confirmation) holds the same window from
+  its admission to its right; the message reads anew.
 
   Power is the stricter of the poll and the snapshot (which carries the HAL
   safety chain); a failed poll refuses ("Machine status not read — try

@@ -459,6 +459,46 @@ class TestCompensation(_Base):
         self.assertEqual(calls, [{"compensation_enable": True}], r)
         self.assertEqual(r, {"ok": True})
 
+    def test_on_whatever_poll_sees_the_change(self):
+        # Codex R748 MT-I206 for the HAL message too: switched off, tilted or
+        # unhomed, seen by ANY poll of the write thread — no message after
+        # it. A PIN: green before the window too (two polls, the second
+        # decides and nothing reads after it); the window makes it hold by
+        # construction (test_a_held_window_covers_the_admission)
+        raw = link_fixture.raw_status(current().stat)
+        enabled, position, homed = raw.enabled, raw.actual_position, raw.homed
+        changes = (("off", lambda: setattr(raw, "enabled", False)),
+                   ("tilted", lambda: setattr(raw, "actual_position", (0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0))),
+                   ("unhomed", lambda: setattr(raw, "homed", (0,) * 16)))
+        calls = self._hal_calls()
+
+        def run(n, change):
+            calls.clear()
+            raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
+            real, box = raw.poll, {"polls": 0, "at": None}
+
+            def poll(*a, **k):
+                if threading.current_thread().name.startswith("command"):
+                    box["polls"] += 1
+                    if box["polls"] == n:
+                        box["at"] = len(calls)
+                        change()
+                return real(*a, **k)
+            with mock.patch.object(raw, "poll", poll):
+                r = self._send({"cmd": "set_compensation", "enable": True}, rotary_at_zero=True)
+            return box, r
+        box, r = run(0, None)
+        self.assertEqual((r, calls), ({"ok": True}, [{"compensation_enable": True}]))
+        total = box["polls"]
+        self.assertGreaterEqual(total, 1)
+        for what, change in changes:
+            for n in range(1, total + 1):
+                with self.subTest(change=what, poll=n):
+                    box, r = run(n, change)
+                    self.assertIsNotNone(box["at"], "the change never happened")
+                    self.assertEqual(calls[box["at"]:], [], (n, r))
+                    self.assertFalse(r["ok"], (n, r))
+
     def test_repro_method_change_with_the_compensation_on_now(self):
         calls = self._hal_calls()
         self.reader.snapshot(z_eoffset_enable=True)
@@ -514,6 +554,36 @@ class TestAdmittedHalCall(_Base):
             self._call(**kw)
         self.assertEqual(str(cm.exception), why)
         self.assertEqual(self.calls, [])
+
+    def test_a_held_window_covers_the_admission(self):
+        # Codex R748 MT-I206: the admission and the command's right judge ONE
+        # image of the write's own status; the message after it reads anew
+        conn = gateway.link()
+        st = current().stat
+        real, polls = st.poll, [0]
+
+        def poll(*a, **k):
+            polls[0] += 1
+            return real(*a, **k)
+        seen = []
+
+        def admit():
+            conn.stat.poll()
+            conn.stat.poll()
+            seen.append(polls[0])
+            return None
+
+        def right():
+            conn.stat.poll()
+            seen.append(polls[0])
+            return None
+        with mock.patch.object(st, "poll", poll), mock.patch.object(gateway, "_write_refusal", right):
+            with gateway._write_status(conn):
+                self.assertTrue(gateway._admitted_hal_call(conn, {"x": 1}, admit, None))
+                conn.stat.poll()
+        self.assertEqual(seen, [1, 1], "one image for the admission and the right")
+        self.assertEqual(polls[0], 2, "after the decision: anew")
+        self.assertEqual(self.calls, [{"x": 1}])
 
     def test_admitted_it_is_sent_once(self):
         self.assertTrue(self._call(sign=threading.Event()))

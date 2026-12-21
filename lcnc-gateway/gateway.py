@@ -16798,16 +16798,28 @@ def _admitted_hal_call(conn: Link, payload: Dict[str, Any], admit: Callable[[], 
         raise _WriteRefused(_ABORTED_BEFORE_WRITE)
     if not _link_is_current(conn):
         raise _WriteRefused(LINK_CHANGED)
-    why = admit()
-    if why:
-        raise _WriteRefused(why)
-    if not _link_is_current(conn):
-        raise _WriteRefused(LINK_CHANGED)
-    if sign is not None and sign.is_set():   # asked for during the admission
-        raise _WriteRefused(_ABORTED_BEFORE_WRITE)
-    why = _write_refusal()                    # the command's right, last (stage 3a)
-    if why:
-        raise _WriteRefused(why)
+    # ONE image for the decision, like _cmd_blocking's (3b-2 B, Codex R748
+    # MT-I206): the admission and the command's right read one poll and one
+    # reader snapshot; the message after it reads anew
+    held: Optional[_WriteStatus] = None
+    mine = getattr(_writing, "mine", None)
+    if mine is not None and mine[0] is conn:
+        held = mine[1]
+        held.hold()
+    try:
+        why = admit()
+        if why:
+            raise _WriteRefused(why)
+        if not _link_is_current(conn):
+            raise _WriteRefused(LINK_CHANGED)
+        if sign is not None and sign.is_set():   # asked for during the admission
+            raise _WriteRefused(_ABORTED_BEFORE_WRITE)
+        why = _write_refusal()                    # the command's right, last (stage 3a)
+        if why:
+            raise _WriteRefused(why)
+    finally:
+        if held is not None:
+            held.release()
     return _hal_write(payload)
 
 

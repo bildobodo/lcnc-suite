@@ -876,6 +876,7 @@ class TestHandlerExecution(unittest.TestCase):
                 with self.assertRaises(linuxcnc.error):
                     conn.stat.poll()
                 self.assertEqual(polls[0], 1, "a failed image stays unread: no second poll")
+                self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 2)   # the window's
                 fail[0] = False
                 gateway._write_image_renew()
                 conn.stat.poll()
@@ -883,14 +884,14 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertEqual(polls[0], 2, "renewed: ONE new poll, held again")
                 c, d = gateway._reader_fresh_snapshot(), gateway._reader_fresh_snapshot()
                 self.assertIs(c, d, "renewed: one new reader snapshot")
-                self.assertEqual(c["kins_type"], 2)
+                self.assertEqual(c["kins_type"], 3, "renewed: the snapshot too")
                 held.release()
                 gateway._write_image_renew()   # outside a window: opens none
                 conn.stat.poll()
                 conn.stat.poll()
                 self.assertEqual(polls[0], 4, "no window: every poll reads")
-                self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 3)
                 self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 4)
+                self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 5)
 
     def test_a_stop_goes_out_whatever_a_poll_shows(self):
         # the stops keep their own path: a failing poll, an unhomed one —
