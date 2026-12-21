@@ -343,6 +343,46 @@ class TestTheJobs(_Store, unittest.TestCase):
         self.assertEqual(self.mdis(), ["#3014=99.000000 #3015=20.000000 #3030=1.000000 #3116=0.000000",
                                        "O<probe_z_minus_wco> CALL"])
 
+    def test_flag_unknown_a_job_unhomed_at_the_first_write_writes_nothing(self):
+        # 3b-2 B (Codex R747 MT-I203, pinned by the scan of every write from
+        # the transport in): with #3116 unknown a job's guard writes nothing
+        # (clears_flag) — the clear rides the job's own values, whose write
+        # carries the job's class on a current read; refused, nothing goes
+        # out and the flag stays unknown
+        from test_button_gates import closing_at_thread_read
+        self.put("toolsetter", dict(TOOLSETTER))
+        st = current().stat
+        homed = st.homed
+        self.addCleanup(setattr, st, "homed", homed)
+        for msg in ({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": self.PROBE},
+                    {"cmd": "surface_scan_run", "vars": self.SCAN},
+                    {"cmd": "tool_measure", "tool": 5},
+                    {"cmd": "tool_unload_measure"}):
+            for mode in (gateway.linuxcnc.MODE_MDI, gateway.linuxcnc.MODE_MANUAL):
+                with self.subTest(cmd=msg["cmd"], mode=mode):
+                    self.cmd.calls.clear()
+                    st.task_mode = mode
+                    st.homed = (1,) * len(homed)
+                    gateway._skip_flag_unknown = True
+                    count, patch_ = closing_at_thread_read(1, lambda: setattr(st, "homed", (0,) * len(homed)))
+                    with patch_:
+                        r = self._send(msg)
+                    self.assertGreaterEqual(count[0], 1, "the change never happened")
+                    self.assertFalse(r["ok"], r)
+                    self.assertIn("homed", r["error"].lower(), r)
+                    self.assertEqual([n for n, _a, _k in self.cmd.calls if n in ("mode", "mdi")], [],
+                                     "neither the switch nor the clear")
+                    self.assertTrue(gateway._skip_flag_unknown, "the flag stays unknown")
+        # control: unchanged, the guard clears and the job runs
+        st.homed = (1,) * len(homed)
+        st.task_mode = gateway.linuxcnc.MODE_MDI
+        gateway._skip_flag_unknown = True
+        self.cmd.calls.clear()
+        r = self._send({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": self.PROBE})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.mdis()[-1], "O<probe_z_minus_wco> CALL")
+        self.assertFalse(gateway._skip_flag_unknown)
+
     def test_a_set_outside_its_purpose_is_refused_whole(self):
         for msg in ({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": {**self.PROBE, "3050": 1}},
                     {"cmd": "surface_scan_run", "vars": {**self.SCAN, "3015": 5}},

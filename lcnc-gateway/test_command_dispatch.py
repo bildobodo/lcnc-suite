@@ -758,6 +758,27 @@ class TestHandlerExecution(unittest.TestCase):
                     self.assertIn("homed", r["error"].lower(), r)
                     self.assertEqual(self._writes(cmd), [], "no switch, no values, no line")
 
+    def test_an_mdi_line_with_the_interpreter_busy_at_its_first_write_writes_nothing(self):
+        # a second line while the first runs: the published status still
+        # showed idle, the write thread's own read shows it busy — refused
+        # (before 3b-2 B it went out and LinuxCNC queued it)
+        from test_button_gates import closing_at_thread_read
+        from command_policy import MACHINE_BUSY
+        st = current().stat
+        interp = st.interp_state
+        self.addCleanup(setattr, st, "interp_state", interp)
+        for mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_MANUAL):
+            with self.subTest(mode=mode):
+                cmd = self._rcs()
+                st.task_mode = mode
+                st.interp_state = interp
+                count, patch_ = closing_at_thread_read(1, lambda: setattr(st, "interp_state", linuxcnc.INTERP_READING))
+                with patch_:
+                    r = self._send({"cmd": "mdi", "text": "G0 X1"})
+                self.assertEqual(count[0], 1)
+                self.assertEqual(r, {"ok": False, "error": MACHINE_BUSY})
+                self.assertEqual(self._writes(cmd), [], "no switch, no line")
+
     def test_an_mdi_line_unchanged_switches_and_writes(self):
         cmd = self._rcs()
         current().stat.task_mode = linuxcnc.MODE_MANUAL
