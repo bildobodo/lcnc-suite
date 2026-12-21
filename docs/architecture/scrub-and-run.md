@@ -816,19 +816,28 @@ the raw `motion_line`); the own-line check holds no track past its unload
 (MT-I199). A line whose segments are all `brk` (a frame relabel, an unknown
 start's connector — on the operator's program the X/Y rapid right after the
 opening M600) has nothing to project and claims nothing either (Q740-4).
-A miss on an own span (the machine away from it) is off path with that line's
-rescue. So every guarded start shows no position until its first move on its
+A MISS of that first projection (the machine away from the line's segments)
+claims nothing either — no off path, no rescue (Codex R741 Q741-1 (a)): the
+line NUMBER is the only evidence, and a subroutine's motion the preview does
+not contain (the toolsetter's real G38 probes, lines 453 and 520 of
+`tool_touch_off.ngc`; the preview takes the other branch) carries the number of
+a main line in a program that long — the rescue lit that main row for the whole
+probe (Fable R740 F2). The rescue applies again after the first own position.
+So every guarded start shows no position and no row until its first move ON its
 own main-program line — through an opening M600 or subroutine, and for good
 when all motion is in a subroutine or in a main-program line that recurs (a
-loop body) (accepted, R739/R740). The line NUMBER is the only evidence: a
-subroutine's motion the preview does not contain (the toolsetter's real G38
-probes, lines 453 and 520 of `tool_touch_off.ngc`; the preview takes the other
-branch) carries the number of a main line in a program that long, and that
-line's segments are then taken — off path with its rescue, or a place within
-the tolerance (Fable R740 F2; open, R741). A run's state belongs to
-its connection, visibility epoch and run id: a change seen only while running
-discards it — no guard, the hide not guarded, A's rules (Codex R738 MT-I195);
-a bar rebuilt during a run takes its place at the mount (MT-I196). Anything
+loop body) (accepted, R739–R741). The limit that stays: such a foreign motion
+within the tolerance of the same-numbered main line's segments takes a place
+there (named, R741). A run's state belongs to its connection, visibility epoch
+and run id: a change seen only while running discards the pose, the idle
+reference, the start and the projection (Codex R738 MT-I195), and the run then
+WAITS for its own main line like a guarded start (Codex R741 MT-I200, Fable
+F3: A here brought the old end back when a tab change or a socket gap fell in
+an opening M600) — a still locked line stays locked, and after a shown END the
+last positive line before the gap is locked (the park's own line would place
+the new run at the old end); another positive line releases it, also in the
+changed frame. A first view in the middle of a run (no owner before) is A. A
+bar rebuilt during a run takes its place at the mount (MT-I196). Anything
 unproven: no guard. Different → the verify parse is the re-parse, published.
 Banner reason "tool offset changed — checking" (in the HUD's "?"). A pinned parse seeds the tool
 basis. Tests: `native_start_probe.py` behind `test_start_tlo_worker.py`

@@ -253,9 +253,9 @@ const pose = (x: number, y: number, z: number, offset: number[] | null = [0, 0, 
   (offset ? { joint_pos: [x, y, z], tool_offset: offset } : { joint_pos: [x, y, z] });
 const idleAt = (o: { ml?: number; runBasis?: unknown } = {}) =>
   adopt({ interp_state: IDLE, task_mode: AUTO, ...pose(0, 0, 50), motion_line: o.ml ?? 229 }, { runBasis: o.runBasis ?? rb(6) });
-const runAt = (x: number, y: number, z: number, ml: number | null, o: { runBasis?: unknown; offset?: number[] | null; mode?: number; epoch?: number } = {}) =>
+const runAt = (x: number, y: number, z: number, ml: number | null, o: { runBasis?: unknown; offset?: number[] | null; mode?: number; epoch?: number; conn?: number } = {}) =>
   adopt({ interp_state: RUNNING, task_mode: o.mode ?? AUTO, ...pose(x, y, z, o.offset === undefined ? [0, 0, 0] : o.offset), motion_line: ml },
-        { runBasis: o.runBasis ?? rb(7), epoch: o.epoch });
+        { runBasis: o.runBasis ?? rb(7), epoch: o.epoch, conn: o.conn });
 
 /** A fresh display showing `t`; `guarded` = viewer_init names the joints. */
 async function freshRun(t: ScrubTrack, guarded = true) {
@@ -410,8 +410,9 @@ describe("the first own position after a guarded start (rule 8, Fable R738 F1)",
       runAt(x, 0, 50, 1); await nextTick();
       expect(runCum.value, `${why}: never the last run's place`).toBeNull();
       expect(runStartPos.value, `${why}: still the proven start`).toEqual({ cum: 0 });
-      expect(runOffPath.value, `${why}: off path until its own line places it`).toBe(true);
-      expect(runLineState.value, `${why}: the run's own line may show (offPath rescue)`).toMatchObject({ offPath: true });
+      // a miss of the first own projection claims nothing (Codex R741 Q741-1 (a))
+      expect(runOffPath.value, `${why}: no claim, not off path`).toBe(false);
+      expect(runLineState.value, `${why}: SUPPRESS — no rescue before the first own position`).toEqual(SUPPRESSED);
     }
     runAt(0.5, 0, 50.5, 1); await nextTick();
     expect(runCum.value, "its own line 1 places it near (0, 0, 50)").toBeCloseTo(49.5, 2);
@@ -534,7 +535,7 @@ describe("the first own position after a guarded start (rule 8, Fable R738 F1)",
     expect(runCum.value, "control: line 19's segment").toBeCloseTo(60, 2);
   });
 
-  it("only a guarded start waits for its own line: a run whose start was not seen (MT-I195) is placed as before", async () => {
+  it("a run whose start was not seen (MT-I195) waits for its own line too (Codex R741 MT-I200)", async () => {
     await freshRun(parkTrack());
     for (let i = 0; i < 2; i++) {
       adopt({ interp_state: IDLE, task_mode: AUTO, ...pose(0, 0, 100), motion_line: 1 }, { runBasis: rb(6) });
@@ -543,10 +544,15 @@ describe("the first own position after a guarded start (rule 8, Fable R738 F1)",
     adopt({ interp_state: RUNNING, task_mode: AUTO, ...pose(0, 0, 100), motion_line: 1 }, { runBasis: rb(7, "sent", 0) });
     await nextTick();
     expect(runStartPos.value, "guarded at the start").toEqual({ cum: 0 });
-    // run 8 seen only while running, standing beside the cut with the stale-free line 1
+    // run 8 seen only while running, beside the cut, the line still the locked 1
     adopt({ interp_state: RUNNING, task_mode: AUTO, ...pose(150, 0, 2), motion_line: 1 }, { runBasis: rb(8, "sent", 0) });
     await nextTick();
-    expect(runCum.value, "followed as entered while running: the full scan places it").toBeCloseTo(250, 3);
+    expect(runCum.value, "no position: the run waits for its own line").toBeNull();
+    expect(runStartPos.value, "no start from the old idle").toEqual({ cum: null });
+    expect(runLineState.value, "SUPPRESS").toEqual(SUPPRESSED);
+    adopt({ interp_state: RUNNING, task_mode: AUTO, ...pose(150, 0, 2), motion_line: 34 }, { runBasis: rb(8, "sent", 0) });
+    await nextTick();
+    expect(runCum.value, "its own line 34 places it").toBeCloseTo(250, 3);
     expect(runStartPos.value).toBeNull();
   });
 
@@ -639,11 +645,11 @@ describe("the last run's position is hidden; the start only where proven (rule 7
     }
   });
 
-  it("a run the display did not see start (Codex R738 MT-I195): another connection, run or epoch drops the old state", async () => {
+  it("a run the display did not see start (Codex R738 MT-I195, R741 MT-I200): another connection, run or epoch drops the old state and waits for its own line", async () => {
     // the machine at x = 5 on the outward cut (line 24, cum 55); run 7 from
     // line 20 proven there (cum 50) while it stands
-    const frame = (o: { interp: number; id: number; state?: string; line?: number; conn?: number; epoch?: number; offset?: number[] | null }) =>
-      adopt({ interp_state: o.interp, task_mode: AUTO, ...pose(5, 0, 0, o.offset === undefined ? [0, 0, 0] : o.offset), motion_line: 24 },
+    const frame = (o: { interp: number; id: number; state?: string; line?: number; conn?: number; epoch?: number; offset?: number[] | null; x?: number; ml?: number }) =>
+      adopt({ interp_state: o.interp, task_mode: AUTO, ...pose(o.x ?? 5, 0, 0, o.offset === undefined ? [0, 0, 0] : o.offset), motion_line: o.ml ?? 24 },
             { conn: o.conn ?? 1, epoch: o.epoch ?? 1, runBasis: rb(o.id, o.state ?? "sent", o.line ?? 0) });
     const proven7 = async () => {
       await freshRun(outAndBack());
@@ -662,19 +668,25 @@ describe("the last run's position is hidden; the start only where proven (rule 7
     ] as const) {
       await proven7();
       frame({ interp: RUNNING, ...next }); await nextTick();
-      expect(runStartPos.value, `${why}: nothing of run 7's start stays`).toBeNull();
-      expect(runCum.value, `${why}: followed as entered while running, no re-arm`).toBeCloseTo(55, 3);
-      expect(runLineState.value?.line, `${why}: its own line`).toBe(24);
+      expect(runStartPos.value, `${why}: nothing of run 7's start stays`).toEqual({ cum: null });
+      expect(runCum.value, `${why}: the locked 24 places nothing, no re-arm`).toBeNull();
+      expect(runLineState.value, `${why}: SUPPRESS`).toEqual(SUPPRESSED);
+      frame({ interp: RUNNING, ...next, x: 6, ml: 25 }); await nextTick();
+      expect(runCum.value, `${why}: its own next line places it`).toBeCloseTo(56, 3);
+      expect(runLineState.value?.line, `${why}: its own line`).toBe(25);
+      expect(runStartPos.value).toBeNull();
     }
     // the same change with no projection yet (no live offset): no position,
-    // never run 7's — then the first projection
+    // never run 7's — then the first own projection
     await proven7();
     frame({ interp: RUNNING, id: 8, offset: null }); await nextTick();
     expect(runStartPos.value, "a gap without a first projection: no position").toEqual({ cum: null });
     expect(runCum.value).toBeNull();
-    expect(runLineState.value, "run 7's line state is gone").toBeNull();
+    expect(runLineState.value, "run 7's line state is gone, SUPPRESS").toEqual(SUPPRESSED);
     frame({ interp: RUNNING, id: 8 }); await nextTick();
-    expect(runCum.value).toBeCloseTo(55, 3);
+    expect(runCum.value, "the locked 24 still places nothing").toBeNull();
+    frame({ interp: RUNNING, id: 8, x: 6, ml: 25 }); await nextTick();
+    expect(runCum.value).toBeCloseTo(56, 3);
     expect(runStartPos.value).toBeNull();
     // a record arriving after an edge without one is taken, not a change
     await freshRun(outAndBack());
@@ -685,6 +697,54 @@ describe("the last run's position is hidden; the start only where proven (rule 7
     frame({ interp: RUNNING, id: 7 }); await nextTick();
     expect(runStartPos.value, "the late record keeps the guard and the hide").toEqual({ cum: null });
     expect(runCum.value, "still standing at the idle pose: no claim").toBeNull();
+  });
+
+  it("a change of owner keeps the old end out: the locked line stays locked, a shown end locks its line (Codex R741 MT-I200)", async () => {
+    const changes = [["another epoch", { epoch: 2 }], ["another connection", { conn: 2 }], ["another run id", { runBasis: rb(8) }]] as const;
+    for (const [why, ch] of changes) {
+      // 1: a guarded start that moved, the last idle's 229 still locked
+      await freshRun(parkTrack());
+      await startAtPark();
+      runAt(399.98, 0, 50, 229); await nextTick();
+      expect(runCum.value, `${why}, locked: moved, nothing yet`).toBeNull();
+      runAt(399.9, 0, 50, 229, ch); await nextTick();
+      expect(runCum.value, `${why}, locked: never the old end`).toBeNull();
+      expect(runLineState.value, `${why}, locked: SUPPRESS`).toEqual(SUPPRESSED);
+      runAt(0, 0, 45, 19, ch); await nextTick();
+      expect(runCum.value, `${why}, locked: its own line 19`).toBeCloseTo(55, 3);
+      // 2: entered running at the end (A shows the end), then a change
+      await freshRun(parkTrack());
+      runAt(400, 0, 50, 229); await nextTick();
+      expect(runCum.value, `${why}, shown end: A's end`).toBeCloseTo(PARK_END, 3);
+      runAt(399.9, 0, 50, 229, ch); await nextTick();
+      expect(runCum.value, `${why}, shown end: 229 locked, never the old end`).toBeNull();
+      expect(runLineState.value, `${why}, shown end: SUPPRESS`).toEqual(SUPPRESSED);
+      runAt(0, 0, 45, 19, ch); await nextTick();
+      expect(runCum.value, `${why}, shown end: its own line 19`).toBeCloseTo(55, 3);
+    }
+  });
+
+  it("a miss of the first own projection claims nothing (Codex R741 Q741-1 (a), Fable F2)", async () => {
+    // A sub's probe the preview does not contain carries 453 — here a main
+    // line 453 (the last section, x 300 → 400 at z 50).
+    const t = parkTrack();
+    t.lines[34] = 453;
+    t.lineIndex = buildLineIndex(t.lines, t.cum);
+    Object.assign(t, { lineOk: Uint8Array.from(t.lines, () => 1) });
+    await freshRun(t);
+    await startAtPark();
+    runAt(0, 0, 50, 453); await nextTick();
+    expect(runCum.value, "far from line 453: no place").toBeNull();
+    expect(runOffPath.value, "no claim: not off path").toBe(false);
+    expect(runLineState.value, "SUPPRESS").toEqual(SUPPRESSED);
+    expect(resolveCurrentLine({ rls: runLineState.value, running: true, motionLine: 453, linesUntrusted: false,
+                                trustedLines: mainLinesTrusted(t) }), "main row 453 is not lit").toBeNull();
+    // the named limit: near the line, the number alone places it
+    runAt(399.9, 0, 50, 453); await nextTick();
+    expect(runCum.value, "the near case (the documented limit)").toBeCloseTo(PARK_END - 0.1, 2);
+    // after the first own position a miss is off path with the line's rescue
+    runAt(0, 50, 50, 453); await nextTick();
+    expect(runOffPath.value, "after the first position: off path").toBe(true);
   });
 
   it("the run's end drops what was hidden", async () => {

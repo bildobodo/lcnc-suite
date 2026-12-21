@@ -1992,6 +1992,9 @@ test("a bar rebuilt during a run keeps the run's place: a proven start from a li
   expect([hidden.text, hidden.noPos], "rebuilt: still no position").toEqual(["", true]);
 });
 
+// Codex R741 MT-I200: a run seen only while running waits for its own line
+// like a guarded start — the locked line 4 places nothing (the bar empty),
+// another own line (5, ~0:08) places it; the old start never stays.
 test("another run seen only while running cannot keep the last run's start: a new id, a reconnect (Codex R738 MT-I195)", async ({ page, context }) => {
   await prepare(page, context, "desktop", timed(6960), false);
   const pos = [3, 20, 0, 0, 0];
@@ -2002,7 +2005,10 @@ test("another run seen only while running cannot keep the last run's start: a ne
   // run 8 from 0, observed only running, in one frame with a feed change
   await runFrame(page, 2, 4, 8, 0, pos, { feed_override: 0.65, feed_override_enabled: true });
   await expect(feed()).toHaveText("65 %");
-  await expect.poll(async () => (await runSnap(page)).text, { message: "run 8 followed on its own line" }).toMatch(/^~0:04:/);
+  const empty8 = await runSnap(page);
+  expect([empty8.text, empty8.noPos], "run 8 on the locked line 4: no position, never run 7's start").toEqual(["", true]);
+  await runFrame(page, 2, 5, 8, 0, [6, 0, 0, 0, 0]);
+  await expect.poll(async () => (await runSnap(page)).text, { message: "run 8 placed on its own next line" }).toMatch(/^~0:08:/);
   // run 9 from line 10 standing at its proven start, then behind a reconnect
   // a run with the SAME id and start line (Codex R739: only the connection
   // tells it apart) — its idle only during the gap
@@ -2020,7 +2026,10 @@ test("another run seen only while running cannot keep the last run's start: a ne
   await expect.poll(async () => ((await ctl({ op: "lastHellos" })).hellos as unknown[]).length, { timeout: 18000 }).toBeGreaterThan(hellos);
   await expect(page.getByText("Server shutting down")).toHaveCount(0);
   await expect(feed()).toHaveText("50 %");
-  await expect.poll(async () => (await runSnap(page)).text, { message: "behind the reconnect followed on its own line, not the start seen before it" }).toMatch(/^~0:04:/);
+  const empty9 = await runSnap(page);
+  expect([empty9.text, empty9.noPos], "behind the reconnect: no position, not the start seen before it").toEqual(["", true]);
+  await runFrame(page, 2, 5, 9, 10, [6, 0, 0, 0, 0]);
+  await expect.poll(async () => (await runSnap(page)).text, { message: "behind the reconnect placed on its own next line" }).toMatch(/^~0:08:/);
 });
 
 // Rule 8 (Fable R738 F1, Codex R739 MT739-01/02): the last run ended at its

@@ -177,8 +177,8 @@ export function useRunDisplay(): void {
   /** The last run's position hidden until this run's first own (rule 7):
    *  the PROVEN start line, null when not proven. `guarded`: the hide of a
    *  guarded start — its first own position comes ONLY from the run's own
-   *  line (rule 8); a run whose start was not seen (MT-I195) is followed as
-   *  one entered while running (A). */
+   *  line (rule 8); a run whose start was not seen (MT-I195) waits the same
+   *  way (Codex R741 MT-I200); a first view in the middle of a run is A. */
   let hide: { startLine: number | null; guarded: boolean } | null = null;
   /** Each line's own segments on the shown track (rule 8), checked once per
    *  line: a recurring or very long line costs its check once, not per frame. */
@@ -198,6 +198,11 @@ export function useRunDisplay(): void {
    *  (rule 8, Codex R740 MT-I198): null would let the code panel and the bar
    *  fall back to the raw motion_line — a sub's number lighting a main row. */
   const holdsLine = () => !!lock || !!hide?.guarded;
+  /** The last positive motion_line of this run's frames BEFORE the current
+   *  one, and whether the last position shown was the end (Codex R741
+   *  MT-I200): a change of owner after a shown end locks that line. */
+  let lastLine: number | null = null;
+  let endShown = false;
   const startPos = (h: { startLine: number | null }) => ({
     cum: h.startLine == null ? null : startCumOf(track.value, h.startLine, !!viewerGcode.value?.lines_untrusted),
   });
@@ -246,18 +251,28 @@ export function useRunDisplay(): void {
     // between two running frames — an idle the display never adopted (a
     // reconnect, a hidden page, folded frames) — is a run whose start was not
     // seen: its state is dropped, nothing re-arms from an idle before the gap,
-    // and the run is followed as one entered while running, with NO position
-    // until its first projection (the old run's time never stays). A record
+    // and the run waits for its own main line with NO position (the old
+    // run's time never stays; MT-I200 below). A record
     // that only changes state (sending → sent) is the same run; a record
     // arriving after an edge without one is taken, not a change.
     if (r && wasRunning) {
       const now = ownerOf();
       if (runOwner && now && (now.conn !== runOwner.conn || now.epoch !== runOwner.epoch
                               || (now.runId != null && runOwner.runId != null && now.runId !== runOwner.runId))) {
+        // The pose, the idle reference, the start and the projection go
+        // (MT-I195); the run WAITS for its own main line like a guarded
+        // start (rule 8, Codex R741 MT-I200 / Fable F3): A here brought the
+        // old end back (549.9 of 550) when the gap fell in an opening M600.
+        // A still locked line stays locked; after a shown end the last
+        // positive line before the gap is the stale one — the park's own
+        // line would place the new run at the old end. Another positive line
+        // releases it, also in this frame. No start from the old idle.
         watcher.reset();
-        guard = null; lock = null; idleRef = null;
-        hide = { startLine: null, guarded: false };
-        noClaim(null);
+        guard = null; idleRef = null;
+        if (!lock && endShown && lastLine != null) lock = { stale: lastLine };
+        hide = { startLine: null, guarded: true };
+        noClaim(SUPPRESS);
+        endShown = false;
         runStartPos.value = startPos(hide);
         runOwner = now;
       } else if (runOwner && now && runOwner.runId == null && now.runId != null) {
@@ -271,6 +286,7 @@ export function useRunDisplay(): void {
       runOffPath.value = false;
       runCum.value = null;
       guard = null; lock = null; hide = null;
+      lastLine = null; endShown = false;
       runStartPos.value = null;
       runOwner = r ? ownerOf() : null;
       if (r) {
@@ -293,6 +309,7 @@ export function useRunDisplay(): void {
       if (!r && !simMode.value) subExecState.value = null;
     }
     if (!r || simMode.value) return;
+    { const ml = lineNo(d.motion_line); if (ml != null) lastLine = ml; }
     const jp = d.joint_pos;
     // The last run's hint unlocks at a NEW positive line (rule 6).
     if (lock) {
@@ -360,6 +377,12 @@ export function useRunDisplay(): void {
     }
     // the run check's hint (plan „Prüfung im Lauf“ 3b): attached only
     runPlayhead.value = out.phase === "attached" && out.index != null ? { track: t, index: out.index } : null;
+    // Rule 8 (Codex R741 Q741-1 (a), Fable F2): a MISS of the first own
+    // projection claims nothing either — the number is the only evidence,
+    // and a subroutine's motion the preview does not contain (the
+    // toolsetter's real probe) can carry a main line's number. The rescue
+    // applies only after the first own position.
+    if (out.phase === "offPath" && hide?.guarded) { noClaim(SUPPRESS); return; }
     if (out.phase === "offPath") {
       // Frozen playhead — the machine is somewhere the program never goes
       // (toolchange park); pretending otherwise is the old bug. The
@@ -385,8 +408,10 @@ export function useRunDisplay(): void {
       // track cannot know what follows the last move, the text can.
       runLineState.value = { line: endLine.value ?? 0, trusted: endLine.value != null, subName: null, atEnd: true };
       subExecState.value = null;
+      endShown = true;
       return;
     }
+    endShown = false;
     // Text-panel line state (W2 P6): the ONE shared gating rule (W3 P4) —
     // per-point trust from the wire when the track carries it; legacy
     // tracks fall back to the wholesale flag. The published line is the
