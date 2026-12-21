@@ -591,6 +591,9 @@
      "id": "status:data.comp_method"
     },
     {
+     "id": "status:data.controller_error"
+    },
+    {
      "id": "status:data.current_line",
      "unread": true
     },
