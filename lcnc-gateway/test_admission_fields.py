@@ -29,6 +29,7 @@ import coord_fixture  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use  # noqa: E402
 from reader_fixture import ReaderStandIn  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
+from test_button_gates import closing_at_thread_read  # noqa: E402
 from test_feature_switches import TOOLSETTER, _Store  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
 import test_start_ask_gateway as ask  # noqa: E402
@@ -1570,6 +1571,56 @@ class TestClassAtTheFirstWrite(_Base):
         self.assertFalse(r["ok"], r)
         self.assertIn("target changed", r["error"])
         self.assertEqual(self._sent(), [], "the switch is admitted on the target too")
+
+    # --- the admit INSIDE each write thread: the switch's, then the write's ---
+    def _comp_on(self):
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=True)
+
+    def _tcp_now(self):
+        self.reader.snapshot(kins_type=1, z_eoffset_enable=False)
+
+    def _plane_now(self):
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False, twp_defined=True)
+
+    # the plain configuration first: tool_change and twp_capture switch it
+    WRITERS = (
+        ("touchoff", {"cmd": "touchoff", "axes": {"X": 1.5}, "expect": {"kins_type": 0, "g5x_index": 1}},
+         {"kins_type": 0, "g5x_index": 1}, "_comp_on"),
+        ("clear_wcs", {"cmd": "clear_wcs", "target": "G54"}, {}, "_comp_on"),
+        ("set_wcs", {"cmd": "set_wcs", "target": "G54", "x": 1.0}, {}, "_comp_on"),
+        ("tool_change", {"cmd": "tool_change", "tool_number": 3}, {"kins_type": 0}, "_tcp_now"),
+        ("twp_capture", {"cmd": "twp_capture"}, CAPTURE_SNAPSHOT, "_plane_now"),
+    )
+
+    def _closed_in_thread(self, n, name, msg, snap, close):
+        self.cmd.calls.clear()
+        current().stat.task_mode = linuxcnc.MODE_MANUAL
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
+        if name == "tool_change":
+            self._switchable(twp=False, identity_first=True)
+        elif name == "twp_capture":
+            self._switchable(twp=True)
+        count, patch = closing_at_thread_read(n, getattr(self, close))
+        with patch:
+            r = self._send(msg, **snap)
+        self.assertEqual(count[0], n, "the n-th read in the thread was the last")
+        why = gateway._controller_gate_refusal(gateway.COMMAND_GATES[msg["cmd"]], True)
+        self.assertTrue(why, "the change closes the class")
+        self.assertEqual(r, {"ok": False, "error": why})
+
+    def test_the_class_closed_at_the_switchs_own_admit(self):
+        for w in self.WRITERS:
+            with self.subTest(w[0]):
+                self._closed_in_thread(1, *w)
+                self.assertEqual(self._sent(), [], "the switch is refused in its own thread")
+
+    def test_the_class_closed_at_the_first_writes_own_admit(self):
+        for w in self.WRITERS:
+            if w[0] == "touchoff":
+                continue     # its writes carry the coordinate admission (_cadmit), not this class
+            with self.subTest(w[0]):
+                self._closed_in_thread(2, *w)
+                self.assertEqual(self._sent(), ["mode"], "the switch went out, the write did not")
 
 
 if __name__ == "__main__":

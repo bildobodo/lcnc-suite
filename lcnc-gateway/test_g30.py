@@ -182,6 +182,33 @@ class TestG30Write(_G30Case):
         self.assertEqual(r["error"], gateway._controller_gate_refusal("g30Write", True))
         self.assertEqual(self.task.names(), ["synch"], "no switch, no values")
 
+    def _unhomed(self):
+        current().stat.homed = (0,) * 16
+
+    def test_the_class_closed_at_the_switchs_own_admit(self):
+        # 3b-2 B: from MANUAL the switch to MDI is admitted in its own thread
+        from test_button_gates import closing_at_thread_read
+        current().stat.task_mode = linuxcnc.MODE_MANUAL
+        count, patch = closing_at_thread_read(1, self._unhomed)
+        with patch:
+            r = self.send({"cmd": "set_g30", "values": {"x": 120.0}, "based_on": self.stored()},
+                          task_mode=linuxcnc.MODE_MANUAL)
+        self.assertEqual(count[0], 1)
+        self.assertEqual((r["ok"], r["error"]), (False, gateway._controller_gate_refusal("g30Write", True)), r)
+        self.assertEqual(self.task.names(), ["synch"], "no switch, no values")
+
+    def test_the_class_closed_at_the_writes_own_admit(self):
+        from test_button_gates import closing_at_thread_read
+        current().stat.task_mode = linuxcnc.MODE_MANUAL
+        count, patch = closing_at_thread_read(2, self._unhomed)
+        with patch:
+            r = self.send({"cmd": "set_g30", "values": {"x": 120.0}, "based_on": self.stored()},
+                          task_mode=linuxcnc.MODE_MANUAL)
+        self.assertEqual(count[0], 2)
+        self.assertEqual((r["ok"], r["error"]), (False, gateway._controller_gate_refusal("g30Write", True)), r)
+        self.assertEqual(self.task.names(), ["synch", "mode"], "the switch went out, no #518x line")
+        self.assertEqual(self.file(5181), 100.0)
+
     def test_a_synch_that_publishes_no_new_file_proves_nothing(self):
         # Codex R22 OP22-01: synch answers RCS_DONE even when save_parameters
         # failed; the old file is still readable — its 100 is no proof.

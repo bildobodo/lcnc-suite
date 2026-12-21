@@ -736,13 +736,16 @@ class RunMacro(_Folder):
         gateway._rfl_task = gateway._rfl_flag_task = None
         self.jog = False
         self.comp = False
+        self.kins = None
         # the reader: fresh on the live connection, its jog pin the test's
-        # `self.jog` at each read (None: unread), the compensation `self.comp`
+        # `self.jog` at each read (None: unread), the compensation `self.comp`,
+        # the kinematics `self.kins` (None: no pin — a fixed machine)
         case = self
 
         class Pins(dict):
             def get(self, field, default=None):
-                return {"jog_active": case.jog, "z_eoffset_enable": case.comp}.get(field, default)
+                return {"jog_active": case.jog, "z_eoffset_enable": case.comp,
+                        "kins_type": case.kins}.get(field, default)
         publish_reader(self, gateway, Pins())
         p = patch.object(gateway, "permission_reasons", lambda s: {})
         p.start()
@@ -784,6 +787,67 @@ class RunMacro(_Folder):
         self.assertIsNotNone(r["error"])
         self.assertEqual(self.cmd.calls, [])
         self.assertEqual(gateway._source_claims, [], "no start claim either")
+
+    def _comp_on(self):
+        self.comp = True
+
+    def test_the_compensation_on_at_the_switchs_own_admit(self):
+        # 3b-2 B: the forced switch to MDI is admitted in its own thread
+        from test_button_gates import closing_at_thread_read
+        count, patch = closing_at_thread_read(1, self._comp_on)
+        with patch:
+            r = self.send()
+        self.assertEqual(count[0], 1)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(self.cmd.calls, [], "no switch, no call")
+
+    def test_the_compensation_on_at_the_calls_own_admit(self):
+        from test_button_gates import closing_at_thread_read
+        count, patch = closing_at_thread_read(2, self._comp_on)
+        with patch:
+            r = self.send()
+        self.assertEqual(count[0], 2)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(self.cmd.calls, [("mode", linuxcnc.MODE_MDI)], "the switch went out, no call")
+        gateway._release_start_claims()
+        self.assertEqual(gateway._source_claims, [], "the claim of the call that never went is dropped")
+
+    def _switchable(self):
+        # a switchable machine whose raw 0 is the machine frame (XYZAC's TCP
+        # config with identity first); the reader says which mode is in
+        for name, value in (("_kins_is_switchable", lambda: True), ("_twp_capable", lambda: False),
+                            ("_identity_first", lambda: True)):
+            p = patch.object(gateway, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.kins = 0
+
+    def _tcp_now(self):
+        self.kins = 1
+
+    def test_a_frame_machine_macro_in_another_frame_since_the_snapshot(self):
+        # the machineFrame half of the macro's admit (_gates_admit): the
+        # snapshot said the machine frame, the controller is in TCP now
+        self._switchable()
+        r = self.send(name="park", args=[], revision=rev(PARK))
+        self.assertTrue(r["ok"], r)
+        self.cmd.calls.clear()
+        gateway._release_start_claims()
+        self._tcp_now()
+        r = self.send(name="park", args=[], revision=rev(PARK))
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
+        self.assertIsNotNone(r["error"])
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_a_frame_machine_macro_in_another_frame_at_the_switch(self):
+        from test_button_gates import closing_at_thread_read
+        self._switchable()
+        count, patch = closing_at_thread_read(1, self._tcp_now)
+        with patch:
+            r = self.send(name="park", args=[], revision=rev(PARK))
+        self.assertEqual(count[0], 1)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
+        self.assertEqual(self.cmd.calls, [])
 
     def test_another_revision_runs_nothing(self):
         r = self.send(revision=rev("what the operator saw"))

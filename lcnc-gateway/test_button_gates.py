@@ -215,6 +215,25 @@ def controller_reads(stat, *, homed=True, homing=False, **over):
         setattr(stat, k, v)
 
 
+
+def closing_at_thread_read(n, change):
+    """A patch of gateway._controller_read that runs `change` at the n-th
+    read inside a COMMAND thread (a write's own admit, 3b-2 B) — the early
+    check on the loop has passed by then. Returns (count, patch): enter the
+    patch around the command; count[0] is the number of thread reads."""
+    import threading
+    from unittest import mock
+    real = gateway._controller_read
+    count = [0]
+
+    def read(armed):
+        if threading.current_thread().name.startswith("command"):
+            count[0] += 1
+            if count[0] == n:
+                change()
+        return real(armed)
+    return count, mock.patch.object(gateway, "_controller_read", read)
+
 def joint_outside(stat, *joints, by=0.5):
     """These joints stand `by` past their own soft-limit maximum — on the
     controller's read, where a jog looks (admission package stage 2), never
