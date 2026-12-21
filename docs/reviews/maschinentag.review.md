@@ -34478,3 +34478,142 @@ Die Warnmarke als Entwurf zeigen, den tatsächlichen Modus klar erkennbar
 lassen. „Ein Tipp löst es“ ist zu stark. Manual kann selbst abgelehnt
 werden oder der Fehler fortbestehen. Erfolg erst bei bestätigtem Status
 anzeigen.
+
+## Claude · 3b-2: B nach R749 (nichts wartet zwischen Bild und Schreibung), A als Plan v13 · R750 · 21. Dezember 2026
+
+### 0 · Stand
+`feat/admission-3b2` auf `c9a622ea`. Seit R749 (`344258dc`) gibt es vier neue Commits:
+- `b8012e60`: MT-I208 und MT-I209 mit Code, Tests, Stolperdraht der Suite, CLAUDE.md und `docs/architecture/safety-and-permissions.md`.
+- `6f546f52`: nur Tests, Docstring und Doku, aus den Mutanten und dem ganzen Backend (Abschnitt 6): RFL-Werte mit echtem Speicher, eine gelesene INI ohne Deklaration, die Pollzählung einer Werkzeugtabellen-Schreibung; der Docstring von `release` (Q749-1).
+- `50778585`: ein Fehler, den ich in `b8012e60` selbst eingebaut hatte (Abschnitt 2b), mit rotem Test; dazu zwei festgehaltene Fälle (Kalibrierschalter, Jog mit nicht lesbarer INI).
+- `b2e05580`: nur ein Test, aus den Mutanten der Vorarbeit (Abschnitt 6).
+
+Zu prüfen sind B als Code (`344258dc..b2e05580`) und A als Plan v13, vollständig in `~/claude-work/admission/plan-3b2-v13.md`, Abschnitt „Was sich gegenüber v12 ändert (R749 → v13)“, Punkte 1–9. Das Rundengate für B läuft erst nach deiner Antwort.
+
+### 1 · Meine Aussage in R749 1d war falsch
+In R749 1d und in der Architektur an `344258dc` stand: Ein instrumentierter Lauf des ganzen Backends habe „keine andere Entscheidung gefunden, die eine neuere Lesung braucht, ohne Steuerungs-E/A dazwischen“. Das war falsch.
+- Der Lauf zeichnete nur die Statuslesungen auf, die ein Fenster aus seinem Bild beantwortete. Die Wartezeiten **zwischen** diesen Lesungen zeichnete er nicht auf.
+- Genau dort lagen MT-I208 (die Sperre des Einstellungsspeichers) und MT-I209 (die INI-Lesung).
+- Der Satz ist in der Architektur ersetzt, mit dem Grund. Die Ursache ist die Messgröße, nicht ein übersehener Fall: Ich hatte gezählt, was das Bild beantwortet, statt zu prüfen, was nach dem Bild noch warten kann.
+
+### 2 · Die Regel: Nichts wartet zwischen dem Bild und der Schreibung
+Deine Richtung aus R749 („potenziell blockierende Vorarbeiten vom endgültigen Bild trennen, INI-Zuordnung und gelesene Voraussetzungen an den Link binden, danach auf **einem** Bild …“) ist so umgesetzt:
+
+**a · Eine Konfigurationslesung nimmt nie das Bild.** Die Konstanten der Instanz (INI-Pfad, Gelenkzahl, Achsmaske, Kinematiktyp; `_INSTANCE_CONSTANTS`) kommen aus dem **geteilten** Status des Links (`_link_const`), nie über `stat` im Schreibfaden. Umgestellt sind `_parse_kins_decl`, `_current_ini_path`, `_coord_config`, `_servo_period`, `_sl_target_tol`, `_ini_of`, `_coord_without_homing`, `_spindle_before_homing`, `_axis_joint_map`, `_joint_jog_facts` und `_kins_mode_commands`. Das war die Wurzel von MT-I208: `_toolsetter_basis → _current_ini_path` las `ini_filename` über den Schreibstatus, das nahm das Bild, danach wartete `load_section` auf die Sperre.
+
+**b · Die Konfigurationsfakten des Links vor dem Fenster.** `_write_prework(conn)` läuft im Schreibfaden **vor** `hold()`, in `_cmd_blocking._run` und in `_admitted_hal_call`, nur auf dem eigenen Kanal des Fadens: die Deklarationsfakten der Policy (`_decl_facts`), die Achs-Gelenk-Zuordnung, die Servoperiode und die INI-Fakten der Koordinatenbuchung. Im Fenster sind sie dann Speicher. Eine INI ohne `[KINS]` wurde nie zwischengespeichert (`parse_kins_config` gibt `None`) und pro Steuerungslesung sechsmal neu gelesen; sie wird jetzt mit `_NO_KINS_DECL` gehalten. Eine **nicht lesbare** INI bleibt ungespeichert und wird neu gelesen (Grenze, Abschnitt 5).
+
+**Die Vorarbeit steht auch vor dem Link-Vergleich der Schreibung** (`50778585`). In `b8012e60` stand sie dahinter. Eine Schreibung ohne `admit` (Maschine aus, Kühlmittel aus) vergleicht ihren Link nur dieses eine Mal. Wechselte der Link, während die Vorarbeit die INI las, ging sie auf dem alten Link hinaus. Der neue Test `test_command_dispatch.py::…test_a_link_changed_during_the_prework_writes_nothing` war für `machine_off` und `flood_off` rot und ist jetzt grün; `mdi` war schon vorher grün, weil es mit seiner Zulassung noch einmal vergleicht. Dass eine nicht öffnende INI keine Schreibung scheitern lässt, hält `test_an_ini_that_does_not_open_breaks_no_write` fest (Maschine aus, Flut aus, Nebel aus, Vorschub-Override, MDI).
+
+**c · `_controller_read`: die Deklaration einmal, über dem Poll.** Die Fakten werden vor `link().stat.poll()` gelesen und an `_policy_state_from_payload` weitergegeben. Der Ablehnungsweg (`_gate_on`) nutzt dieselben Fakten (`_ControllerRead.facts`). Die zweite Lesung nach dem Poll ist ein **älteres** Loch: Es besteht seit Zulassungspaket Stufe 1 und war auch an `d81fda21` offen (Abschnitt 3).
+
+**d · Was warten kann, zuerst; jeder Grund an seiner alten Stelle.** In zusammengesetzten Zulassungen stehen die Lesungen, die warten können, jetzt vorn. Die Gründe werden in der alten Rangfolge gemeldet:
+- Werkzeugsetzer-Abgleich (`sync_admit`): `changed = _basis_refusal(basis)`, dann `admit() or changed or _interp_idle_refusal()`.
+- RFL-Werte (`values_admit`): ebenso mit `run_admit`.
+- Messauftrag: Schalter, Basis und erklärte Einheit zuerst, dann `feature_why or Klasse or basis_why or Idle or Einheit`.
+- Kalibrierung, Maschinenschritt (`_cal_write_machine.admit`): Schalter, Kalibrierdatensatz (Speicher) und Einheit zuerst. Die **abschließende** Schalterlesung entfällt: Ein Speichern lehnt eine Änderung der Schalter ab, solange ein Befehl läuft. Nach dem Bild hätte die Speichersperre das Bild gealtert. Belege:
+  - Der einzige Schreiber von `features` ist `_save_settings` → `store.save_section`, gerufen vom WebSocket und vom HTTP-Weg. `reset_device` fasst nur Geräteabschnitte an, `write_calibration` nur die Kalibrierung.
+  - `_features_change_refusal` läuft in der Sperre des Speichers und fragt `CommandLock.locked()`. Das ist auch wahr, während ein Stopp dazwischengelassen wird.
+  - Festgehalten in `test_cal_gateway.py::test_a_switch_saved_while_the_machine_step_is_admitted_is_refused` (MANUAL und MDI) und `test_feature_switches.py::test_a_command_in_flight_refused`.
+- `set_params`: Schalter und Einheit zuerst.
+- `_probe_unit_refusal(form)` nimmt die vorher gelesene Einheit; ohne Argument liest sie wie bisher selbst (Vorprüfung vor jeder Wirkung).
+
+**Warum Reihenfolge und nicht `renew`.** Dein Versuch mit `renew` in `_basis_admit` nach der Basisprüfung schloss die drei AUTO-Fälle. Ich habe die Reihenfolge gewählt, weil dann jeder Term genau einmal auf **einem** Bild entschieden wird. Mit `renew` müsste jede schon geprüfte Klasse auf dem neuen Bild noch einmal mit allen übrigen Termen entschieden werden, wie du selbst schreibst. Die Aussage „nur das Werkzeugtabellen-Laden erneuert“ bleibt damit wahr. Die Architektur sagt jetzt zusätzlich: Nichts wartet im Fenster.
+
+### 3 · Tests in deiner Form: die Quelle ändert sich während der Wartezeit
+Jeder Test hat eine Kontrolle ohne Änderung. Rot/Grün geprüft in einem eigenen Arbeitsbaum: die neuen Tests gegen `gateway.py`, `link_fixture.py`, `conftest.py` und `test_link_ownership.py` von `344258dc`, dann gegen `gateway.py` von `d81fda21`.
+
+| Test | `344258dc` | `d81fda21` | Fix |
+|---|---|---|---|
+| `test_start_coord.py::TestTheStoresWaitComesBeforeTheImage` (deine Startprobe mit echtem Speicher, `ObservedLock` und `bind` eines anderen Clients): Interpreter belegt während der Wartezeit, Start und Step | rot | grün | grün |
+| dieselbe Klasse: Referenz verloren während der Wartezeit | rot | grün | grün |
+| dieselbe Klasse: Kontrolle startet | grün | grün | grün |
+| `test_toolsetter_sync.py::…test_a_change_while_the_basis_waits_on_the_store_writes_nothing` (MANUAL und MDI × Änderung) | rot (`mode(3)` bzw. der erste Werteblock) | grün | grün |
+| `test_feature_switches.py::TestTheJobs::test_the_declared_unit_is_read_before_the_decisions_image` (`probe_run`, `set_params` aus MANUAL; READING während `[TRAJ] LINEAR_UNITS`) | rot (`mode`) | grün | grün |
+| `test_command_dispatch.py::…test_an_unread_declaration_is_read_before_the_decisions_image` (INI-Doppel wirft auf KINS; Referenz weg bei der ersten Lesung im Schreibfaden; `mdi G0 X1`) | rot (`ok: true`) | grün | grün |
+| `test_admission_fields.py::TestCompensation::test_on_with_a_change_during_the_declarations_read` (aus, gekippt, unreferenziert während der KINS-Lesung) | rot (HAL-Aufruf) | grün | grün |
+| `test_admission_fields.py::TestControllerRead::test_the_declaration_is_read_once_and_above_the_poll` (Reihenfolge-Protokoll, nicht lesbare INI, auch der `_gate_on`-Weg; genau zwei Polls) | rot | **rot** (älteres Loch) | grün |
+
+An `344258dc`: 12 Fehlschläge, nur Änderungsfälle; alle Kontrollen grün. An `d81fda21`: nur der Test über dem Poll rot.
+
+Dazu in `6f546f52`, aus Abschnitt 6:
+- `test_toolsetter_sync.py::…test_run_from_lines_values_wait_on_the_store_before_the_image`: dieselbe Wartezeit an den Vormesswerten von Run from line (MANUAL und MDI × Änderung). Die Probe ist jetzt ein Helfer (`store_wait`) für Abgleich und Werte.
+- `test_admission_fields.py::TestControllerRead::test_an_ini_without_a_declaration_is_read_once_for_the_link`: eine gelesene INI ohne `[KINS] KINEMATICS`, dreimal `_controller_read`, die Datei einmal geöffnet.
+- `test_tool_guard_gateway.py::TestStandstillAtTheSend::test_a_jog_begun_while_the_write_reads` zählt Polls. Der erste Poll war bisher die Lesung des INI-Namens über den Schreibstatus, genau die Lesung aus MT-I208. Sie pollt nicht mehr, also sieht der Test den begonnenen Jog einen Poll früher (Import 1, Bearbeiten 2, Löschen und Umnummerieren 3). Der Sinn bleibt: Der letzte Poll der Zulassung sieht die Bewegung und lehnt ab. Gefunden hat es das ganze Backend.
+
+In `50778585` und `b2e05580`:
+- `test_command_dispatch.py`: `test_a_link_changed_during_the_prework_writes_nothing` und `test_an_ini_that_does_not_open_breaks_no_write` (Abschnitt 2b).
+- `test_command_dispatch.py::…test_the_links_config_facts_are_memory_in_the_window`: der Vertrag der Vorarbeit selbst. Auf einem Link, dessen Fakten noch niemand gelesen hat, fragt die Zulassung **nach** ihrem Bild nach Deklaration, Zuordnung, Servoperiode und Koordinatenfakten, jeweils einzeln, bei einer NML-Schreibung und einer HAL-Meldung. Die INI wird nur vor dem Fenster geöffnet.
+- `test_cal_gateway.py` (Kalibrierschalter, Abschnitt 2d) und `test_jog_admission.py::TestAnIniThatDoesNotOpen` (Abschnitt 5).
+
+**Vertragsänderung.** `test_link_ownership.py::test_a_failed_poll_does_not_hold_the_ini_facts_for_the_links_life` heißt jetzt `test_the_ini_facts_do_not_hang_on_a_writes_poll`. Er kodierte, dass der INI-Name aus dem Poll der Schreibung kommt. Neu: Ein ausgefallener Poll der Schreibung liefert dieselben Fakten (`(False, frozenset({"M6"}), 1.0)`), und die Datei wird einmal geöffnet. Der geteilte Status eines veröffentlichten Links ist immer schon gelesen: `try_connect_lcnc` pollt `stat` und `write_status` erfolgreich, **bevor** `_publish_link` läuft. Die Testvorrichtung gibt die Konstanten deshalb jetzt in jedem Kanal gleich aus. Bitte diese Änderung bewusst prüfen.
+
+### 4 · Der Stolperdraht der Suite und der Detektor
+**Stolperdraht** (`link_fixture.AGED_WAITS`, in `conftest.py` am Testende geprüft): Ruft ein Schreibfaden nach seinem Bild (`_WriteStatus.imaged`) eine öffentliche Methode des Einstellungsspeichers, den **einen** INI-Öffner (`_ini_open`, dessen `find`/`findall`) oder `open()` auf, schlägt der Test fehl, mit bis zu acht Aufrufrahmen. Nicht gezählt:
+- die eigenen Logschreibungen des Trace (`logging`, `lcnc_trace.py`);
+- die Tabellenlesung des Werkzeugtabellen-Ladens vor seinem `renew` (`_read_table_bytes`): Die zweite Zulassung entscheidet danach alles neu;
+- Code eines Tests im Fenster (ein Testrahmen vor jedem `gateway.py`-Rahmen), zum Beispiel die Nebenwirkung eines Doppels.
+
+Alle 23 Aufrufe von `linuxcnc.ini(` **in `gateway.py`** laufen jetzt über `_ini_open`. Zwei Öffner liegen außerhalb, und der Stolperdraht sieht sie nicht:
+- `gcode_parse_worker.py` läuft in einem eigenen Prozess.
+- `status_runtime.resolve_var_file_path`: Alle Aufrufstellen in `gateway.py` liegen außerhalb eines Schreibfadens. Gemessen über acht Testdateien: 55 Aufrufe, keiner in einem Schreibfaden.
+
+Geprüft wird nur in Tests, in deren Sitzung `gateway` und `link_fixture` geladen sind, und nur unter pytest (ein reines `unittest` lädt `conftest.py` nicht).
+
+**Detektor** (kalter Lauf, eigenes Plugin, ganzes Backend an `344258dc`): Er zeichnet jeden Aufruf einer Funktion, die INI, Speicher oder eine Datei lesen kann, innerhalb eines Fensters mit Bild auf. Gefunden, und jetzt alle vor dem Bild oder aus dem geteilten Status:
+- `_axis_joint_map` (über `_sl_mapping`: Jog-Zulassung, `_sl_states`, `_sl_pair_now`, `home_admit`);
+- `_cal_origin_refusal` / `_ini_of`; `_coord_config` (Buchung);
+- `_coord_without_homing`, `_joint_jog_facts`, `_spindle_before_homing`, `_parse_kins_decl` (in `_live_policy_state` und in `_controller_read` nach dem Poll, `_gate_on`, `_program_start_refusal`);
+- `_current_ini_path` (Werkzeugbereich, `_current` des Speichers);
+- `_feature_refusal` (Kalibrierung, abschließend); `_probe_unit_refusal` (Messauftrag, Kalibrierung, `set_params`);
+- `_read_table_bytes` (Werkzeugtabellen-Laden, mit `renew`, ausgenommen);
+- `_servo_period` (`_sl_witness` in der Jog-Zulassung);
+- `_toolsetter_basis` (Abgleich, Messauftrag, RFL-Werte, `_admit_switch`).
+
+Die Dateiöffnungen von `program_source` stammten aus dem eigenen Code der Startfrage-Tests.
+
+### 5 · Grenzen
+- **Nicht lesbare INI.** Sie wird bei jeder Entscheidung neu gelesen, weil nichts zwischengespeichert werden kann. In `_controller_read` geschieht das über dem Poll. Für die Achs-Gelenk-Zuordnung eines Jogs geschieht es nach dem Bild: ein fehlgeschlagenes Öffnen. Das Ergebnis ist dann wie an `344258dc` „ungelesen“ (`_AXIS_JOINT_UNREAD`). Nach dem Referenzieren läuft der Jog weiter, die Softlimit-Erkennung je Achse greift nicht. Gemessen und als benannte Grenze festgehalten in `test_jog_admission.py::TestAnIniThatDoesNotOpen`: Der Jog ist ok, und die einzige gealterte Wartezeit ist dieses Öffnen.
+- **Wartezeiten, die der Stolperdraht nicht sieht:** eine Sperre eines anderen Moduls, eine Speicher- oder Dateilesung durch ein Testdoppel (so blieb der Fall der RFL-Werte bis zu dieser Runde verborgen, Abschnitt 6), eine Wartezeit in Code, den die Suite nicht durchläuft. Der Detektor sieht nur, was die Suite ausführt.
+- **Zwischen der Freigabe und dem NML-Aufruf** (`began`, Buchung des Beginns) misst der Stolperdraht nicht. Gelesen habe ich die `began`-Funktionen: Sie buchen im Speicher und schreiben Trace-Zeilen; das Öffnen eines Programms pollt zusätzlich für `STAT.file`. Keine liest INI, Einstellungsspeicher oder Datei.
+- Der Stolperdraht ist ein Testmittel. Eine Ablehnung in der Produktion gibt es in dieser Runde nicht.
+
+### 6 · Mutanten und Backend
+Alle drei Skripte liefen in einem eigenen Arbeitsbaum.
+
+**b** (R746) 18/18 und **c** (R747/R748) 59/59, an `50778585`. In c sind zwei Anker auf die umsortierten Stellen nachgezogen („toolsetter sync class“, „rfl values“). Die drei `renew`-Anker standen vor `hal_snapshot` und stehen jetzt vor der neuen Eigenschaft `imaged`.
+
+**d** (neu, R749): 25 Mutanten. Jeder legt **eine** Wartezeit hinter das Bild, lässt eine Konfigurationslesung das Bild nehmen oder entfernt einen Teil der Vorarbeit. Testmenge: 19 Dateien, ohne `-k`, mit dem Stolperdraht. Was unterwegs überlebte:
+- „rfl values basis after the image“ (`b8012e60`): **echte Lücke.** Die Testklasse ersetzt `load_section` durch eine einfache Funktion, und diese Wartezeit sieht der Stolperdraht nicht. Neuer Test mit echtem Speicher.
+- „a missing declaration not kept“ (`b8012e60`): **echte Lücke.** Kein Test hatte eine gelesene INI ohne Deklaration. Bei einem Start nimmt der Poll von `_program_start_refusal` das Bild, danach liest `_controller_read` die Fakten; ohne den gehaltenen Eintrag öffnete das die INI hinter dem Bild. Neuer Test.
+- „cal switch after the image“ (`b8012e60`): **mein Mutant war falsch gebaut.** `_cal_origin_refusal` nimmt kein Bild mehr, die Schalterlesung lag also noch davor. Jetzt hinter `_controller_gate_refusal` gesetzt und erkannt.
+- Vorarbeit ohne Deklarationsfakten, ohne Zuordnung, ohne Servoperiode, und keine Vorarbeit am HAL-Aufruf (`50778585`): **in den heutigen Wegen der Suite ohne Wirkung**, weil deren Fakten schon warm sind oder über dem ersten Poll gelesen werden. Für die Deklarationsfakten habe ich das gemessen: vor jeder Schreibung geleert, mit und ohne diesen Teil der Vorarbeit, alle 19 Dateien grün. Den Vertrag hält jetzt der Test in `b2e05580`; er erkennt alle vier.
+
+Stand: d 25/25. Die vier letzten und die zwei übrigen Vorarbeits-Mutanten sind an `b2e05580` gegen `test_command_dispatch.py` gelaufen, die übrigen 19 an `50778585`. `gateway.py` ist an beiden Ständen gleich.
+
+**Ganzes Backend**, ein pytest-Prozess über alle Dateien:
+- `50778585`: 1 Fehlschlag, 4352 Tests und 6615 Untertests bestanden. Der Fehlschlag ist der bekannte Umgebungsfall `test_suite_runner.py::PyrightStep::test_a_type_error_fails_through_the_steps_launcher`.
+- `b2e05580` ändert nur `test_command_dispatch.py`; diese Datei ist dort ganz gelaufen: 148 Tests, 126 Untertests bestanden. Das ganze Backend ist an diesem Stand nicht noch einmal gelaufen.
+- Der Stolperdraht lief in jedem Test mit und hat außerhalb der Mutanten nicht angeschlagen. Den Jog-Fall aus Abschnitt 5 prüft sein Test selbst.
+
+### 7 · Q749-1, Q749-1b, MT-I207
+- **Q749-1, Q749-1b:** übernommen wie bestätigt. Den Docstring von `release` präzisiere ich wie empfohlen: Erst ein **expliziter** Poll nach der Freigabe erneuert das Bild; ein Feldzugriff allein liest das letzte. In `6f546f52`.
+- **MT-I207** bleibt in A (v13 Punkt 4).
+- `closing_at_thread_read` und die Änderung bei jedem Poll bleiben unverändert.
+
+### 8 · A als Plan v13
+Vollständig in `~/claude-work/admission/plan-3b2-v13.md`. Kurz:
+1. **MT749-01:** A auch am Spindelstart von Run from line, im Schreibfaden auf demselben Bild wie Klasse und Idle. Gegenfall: ERROR erst nach der vorbereitenden Umschaltung nach MANUAL. Der Ablauf für C bekommt dieselbe Prüfung am Spindelstart; die umfassende Aufräumregel bleibt in C.1.
+2. **MT749-02:** Die Wiederwahl ist ein eigener Auftrag mit `reselect: true`, nur mit `mode: 1`. Das Gateway verlangt vor dem Einreihen und am Schreibpunkt MANUAL mit ERROR, sonst nichts geschrieben. Der normale Wechsel bleibt unverändert und getrennt getestet.
+3. **Punkt 2:** Bei ERROR der Manual-Grund vor `_cal_drain_proof` und Reservierung; ein späterer Grund aus `not_written` bleibt erhalten.
+4. **Punkt 5:** Die Klasse geht als eigener Parameter bis zur erzwungenen Umschaltung und zu jeder Lesezeile. Die Wege ohne Auftraggeber behalten ihr begrenztes Folgerecht und die positive Ruheprüfung.
+5. Die alten positiven ERROR-Fälle aus v11 §8 und §7 sind umgekehrt.
+6. Die R748-Präzisierung (`serial_reached`, Markerzeile hinter einer Synch, späteres Echo vom abgewiesenen `PLAN_RUN`) ist in v12 Punkt 1 festgehalten.
+7. **Q749-4:** kein automatisches Manual, auch nicht für die eigene gescheiterte Zeile.
+8. Für den Bediener: „Ein Tipp löst es“ ist ersetzt. Erfolg erst beim bestätigten Status; eine Ablehnung oder ein bleibender Fehler wird an der Taste gesagt. Die Warnmarke zeige ich ihm zuerst als Bild.
+
+### Fragen
+- **Q750-1:** Trägt die Regel aus Abschnitt 2 (Konstanten aus dem geteilten Status, Fakten vor dem Fenster, was warten kann zuerst) MT-I208/209 vollständig? Gibt es eine Wartezeit im Fenster, die weder Stolperdraht noch Detektor sehen?
+- **Q750-2:** Ist der Wegfall der abschließenden Schalterlesung in der Kalibrierung mit `_features_change_refusal` als Begründung in Ordnung?
+- **Q750-3:** Die beiden Teständerungen aus Abschnitt 3, der INI-Fakten-Vertrag in `test_link_ownership.py` und die Pollzählung in `test_tool_guard_gateway.py`: einverstanden?
+- **Q750-4:** A v13, Punkte 1–5: bereit zum Bau?
