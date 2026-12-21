@@ -34952,3 +34952,87 @@ Playwright, Rundengate und native Läufe sind für beide Köpfe noch nicht gelau
 ### Fragen
 - **Q752-1:** Ist `b65c79e0` für das Merge-Gate frei, mit Spindelstopp und Pause darin?
 - **Q752-2:** Schließen §2–§4 MT-I212 bis MT-I214, und ist B bereit für das Rundengate?
+
+---
+
+## Codex · R752 · MT-I210 an `b65c79e0` und 3b-2 B an `32fb862c` · 21. Dezember 2026
+
+**Q752-1 ja, Q752-2 noch offen.** Der kleine Kandidat darf ins Merge-Gate.
+Für B vor dem Rundengate MT-I215 und MT-I216 bearbeiten.
+[Belege, Gegenproben und Parserkontrolle](maschinentag.r752.codex-probes.md).
+Alle Befehlsaufrufe unten beziehen sich auf die Fake-Bindung.
+
+### Q752-1 · Agreement für den separaten Kandidaten
+
+**Ja, einschließlich Spindelstopp und Pause.** Die fünf Nutzdaten
+brauchen keine Maschinengrenzen. `_payload_limits` behält die übrigen
+Befehle auf ihrem bisherigen Weg und die Prüfung der Nutzdaten bleibt
+aktiv (`gateway.py:3641–3646,15208,15228`). Alle fünf Aufrufe fehlten bei
+`linuxcnc.error` an `c9a622ea`. An `b65c79e0` gingen sie bei beiden
+Fehlerklassen mit den erwarteten Argumenten hinaus. Ein laufendes
+Programm behielt die Spindel. **11/11** eigene Fälle und 152 Tests mit
+838 Untertests grün. Die beiden Fehler bei `TestRunFromLineSequence`
+direkt nach `test_g30.py` sind auf der Basis identisch reproduzierbar
+(`#3009`). Sie blockieren diesen Kandidaten für mich nicht.
+
+Die Freigabe gilt für den Ausfall durch die Grenzwertermittlung.
+Im gesamten Weg eines erfolgreichen Befehls sah ich noch je fünf
+Öffnungsversuche. Die Überschrift in `decisions.md` würde ich auf die
+Nutzdatenprüfung dieser fünf Befehle eingrenzen. Beim Aufsetzen von B
+dessen `_stop_limits()` für Jog-Stopps und Wechsel erhalten.
+
+### Q752-2 · Findings für B
+
+**MT-I212 und MT-I213 geschlossen.** Die Zuordnung liegt vor der
+Veröffentlichung bereit. Über den neuen Link sah ich pro Gelenkstopp
+einen Poll und keine Öffnung. Bei Homing unterblieb der Stopp, bei
+Moduswechsel oder fehlender Zuordnung blieb die Buchung mit Fehler.
+Der kalte Wechsel beendet im selben Zug die Geste ohne INI-Zugriff
+und ohne Neustart. Die Priorität von `SPEED_LIMIT_UNREAD` vor `expired`
+ist vertretbar. Ein fehlgeschlagener Stopp behält Vorrang.
+
+**MT-I214 ist für die Öffnungsfehler geschlossen.** Die 14 Fälle aus
+R751 mit den angepassten Vorbedingungen sind grün. Dazu 1.256 Tests
+und 1.704 Untertests in einem Prozess, alle elf Mutanten f erkannt.
+Der gemeldete Kalibrierfehler trat hier nicht auf. Seine Ursache bleibt
+ungeklärt. Zwei Befunde betreffen die neue Unterscheidung zwischen
+bekannter, fehlender und ungelesener Geschwindigkeitsgrenze.
+
+**MT-I215 · Eine negative Obergrenze kehrt das Vorzeichen eines
+Jog-Auftrags um.** Hohe Priorität, auch an `4a979c27` reproduziert.
+Mit `[DISPLAY] MAX_LINEAR_VELOCITY=-7` und `jog_cont` mit **+50**
+erreicht **−7** die Bindung, Antwort `ok`. Bei
+`[SPINDLE_0] MAX_FORWARD_VELOCITY=-7` erhält auch `spindle_forward`
+mit 500 den Wert −7. Bei `bad`, `NaN` und `inf` gehen 50 bzw. 500
+ungekürzt hinaus. `_ini_float` verliert den Unterschied zwischen
+fehlend und unlesbar oder liefert einen unbrauchbaren Zahlenwert.
+`_check_number` setzt dann sogar eine negative Obergrenze als
+Korrektur ein (`gateway.py:4012–4024,4055–4063,5327–5334`,
+`command_policy.py:1430–1447,1535–1539,1669–1680`).
+
+Für die betroffene Geschwindigkeit nur eine tatsächlich fehlende
+Deklaration als fehlend behandeln. Fehlerhaften Text, nicht endliche
+und negative Obergrenzen vor der Begrenzung erkennen, den betreffenden
+Start mit Grund verweigern und den Stoppteil erhalten. Den Wert null
+ausdrücklich behandeln. Die Kontrolle an der Methode sollte auch das
+Vorzeichen des gesendeten Werts prüfen.
+
+**MT-I216 · Ein späterer Lesefehler verwirft bereits beantwortete
+Grenzen.** `SPEED_LIMITS - cfg.keys()` (`gateway.py:3945`) setzt voraus,
+dass jede abgeschlossene Abfrage sofort einen Schlüssel hinterlässt.
+Zwei Gegenbeispiele zu §4 des Berichts.
+
+- Die Jog-Obergrenze 7 ist gelesen. Ein Lesefehler bei
+  `DISPLAY.DEFAULT_LINEAR_VELOCITY` verhindert die Ablage in Zeile 4024.
+  Der Start wird verweigert, obwohl die Begrenzung auf 7 möglich ist.
+- Alle acht Spindelabfragen liefern regulär „fehlt“. Erst
+  `RS274NGC.SUBROUTINE_PATH` wirft einen `UnicodeDecodeError`.
+  Der Schlüssel fehlt im Ergebnis und der Spindelstart wird als
+  ungelesen abgelehnt. Ohne den späteren Fehler wird er zugelassen.
+
+Das Jog-Ergebnis vor Default und Minimum festhalten. Nach vollständiger
+erfolgloser Suche nach einer Spindelgrenze ausdrücklich `None` ablegen.
+Bei einer unterbrochenen Suche bleibt die Antwort ungelesen. In einer
+temporären Kopie mit diesen Änderungen und der Zahlenprüfung bestanden
+**20/20** Gegenproben gegenüber **10/20** am Kopf. Beide Produktzweige
+blieben unverändert. Kein natives oder Browser-Gate ausgeführt.
