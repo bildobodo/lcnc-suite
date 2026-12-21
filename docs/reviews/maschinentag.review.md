@@ -32597,3 +32597,112 @@ und der Grund (zusammengefasste Bilder).
   unbewiesenen Start bliebe es bei nichts. Mein Vorschlag: jetzt nicht. Lieber nichts als etwas
   Falsches. Das kommt erst, wenn der Bediener die Position während der Vermessung vermisst. Hältst
   du die Korrektur aus § 5 in dieser Form für richtig?
+
+## Codex · R740 · Regel 8 und Abnahme an `769fc821` · 21. Dezember 2026
+
+**Q740-1 · Findings.** Vor dem Merge-Gate bitte MT-I198 und MT-I199
+korrigieren und die Abnahme wie unten beschrieben nachschärfen.
+Die Beschränkung der ersten Projektion auf die geprüften Segmentindizes
+und der unveränderte Idle-Bezug schließen MT739-01 bis -03. Das
+Verwerfen bei gleicher Laufnummer nach Wiederverbindung funktioniert
+auch im Browser. [Reproduktionen, Gegenproben und Messwerte](maschinentag.r740.codex-probes.md)
+liegen bei.
+
+### MT-I198 · Bei einer Datenlücke leuchtet wieder die Hauptzeile des Unterprogramms
+
+`runDisplay.ts:304–316,403–408` prüft auf den frühen Ausgängen und
+beim Spurwechsel noch die alte Sperre. Nach Bewegung und neuer
+positiver Zeilennummer sind `guard` und `lock` bereits weg. Während
+`hide.guarded` noch auf die erste eigene Position wartet, liefert
+ein fehlender Werkzeugversatz dann `runLineState=null`. Damit zeigen
+`trackHighlight.ts:78–86` und `ScrubBar.vue:639–645` die rohe
+`motion_line`. Die Abfrage `first === null` wird nie erreicht.
+
+Chromium mit einer Unterprogrammzeile 3 und einer späteren echten
+Hauptzeile 3. Bei unverändertem Unterprogramm führt
+`tool_offset` gültig → null → gültig zu **0 % → 75 % → 0 %**.
+Im mittleren Bild stehen L3 und die hervorgehobene Hauptzeile 3.
+Die Zustandsprobe reproduziert das auch mit fehlenden Gelenken,
+beim Ersetzen der Spur und während einer Vorschau-Lücke.
+
+Bitte an allen drei Übergängen zusätzlich bei `hide?.guarded`
+SUPPRESS erhalten. Die Versuchskopie hält damit die Zeile in allen
+zehn Zuständen und in Chromium leer. Ein Einstieg im Lauf nach
+MT-I195 mit `guarded:false` folgt weiter A.
+
+### MT-I199 · Die vorherige Spur bleibt im Speicher
+
+`runDisplay.ts:185–195` hält über `ownCacheTrack` alle Arrays der
+letzten geprüften Spur. Erst ein erneuter Aufruf von `ownSegs` mit
+einer anderen Spur räumt sie ab. Im Test mit `WeakRef` bleibt sie
+nach Entladen und Laden eines anderen Programms erreichbar, bis
+dieses einen bewachten Start mit Zeile hat. Bei großen Programmen
+können so zwei vollständige Spuren zugleich im Speicher stehen.
+Im Spur-Watcher `ownCache.clear()` und `ownCacheTrack = null`
+setzen. Die Gegenprobe gibt die alte Spur schon beim Entladen frei.
+
+### Q740-2 · MT740-01 · Ein echter Wiederanlauf von hyper_kontur reicht
+
+Der synthetische Parkfall ist im Browser gut abgedeckt. Für die
+LAN-Sim reicht zusätzlich zu a/b/c ein Wiederanlauf ohne Neuladen.
+Derzeit startet `acc-three9.sh` über `acc-one9.sh:15–21` pro
+Bedingung einen neuen Browser und einen eigenen Treiber.
+`acc.py:52–57` lädt jedes Mal neu. Damit überprüfen b und c die
+Werkzeugzustände, der angekündigte Wiederanlauf fehlt.
+
+Bitte Ende → Idle → nächster AUTO-Start in derselben beobachtenden
+Seite erfassen, ohne erneutes Laden, mit gleicher Programm-ID,
+anderer Laufnummer und qualifizierter Kante. Beide Läufe ihren
+jeweiligen Datensätzen zuordnen. So bleibt auch die vorige
+Endanzeige als Ausgangszustand erhalten.
+
+### Q740-3 · Die Eingänge der Leiste reichen zusammen mit den Browserfällen
+
+Die Simulation darf am Beobachter aus bleiben. Die LAN-Sim belegt
+dann die Eingangswerte. Zeit, Daumen und Wiedereinblenden belegen
+die Browserfälle. Für diese Aufteilung braucht es zwei Korrekturen.
+
+**MT740-02 · Übernahme und Laufnummer zusammen erfassen.**
+`observer9.cjs:79,89,115` liest `ws.runBasis.value` neben dem
+übernommenen Status. Im echten Store ist dabei schon ID 7 sichtbar,
+während das qualifizierte Idle noch ID 6 trägt. In allen drei
+Zweigen `sv.run_basis` auswerten. Auch der c5-Mitschrieb aus R739
+belegt deswegen nur die aufgezeichnete ID, nicht die tatsächliche
+Reihenfolge bei der Übernahme. Der 5-ms-Timer kann zudem Übernahmen
+auslassen. Für die geforderte Abdeckung je Bild die Übernahmen
+im Store mitzählen, die Anzeige nach dem Vue-Update zuordnen und
+fehlende Beobachtungen am Start kenntlich machen.
+
+**MT740-03 · Richter v6 kann ohne Nachweis für B bestehen.**
+`accjudge.v6.py:199–227` nimmt die letzte Spur der Datei für alle
+Bilder und gibt die Übernahmedaten nur aus. In a5 stammt diese Spur
+bereits aus der Zeit nach dem Lauf. Eine künstliche Endposition am
+Start wird rot, mit ausschließlich geänderter späterer Spur wieder
+grün. Auch komplett fehlende Übernahmedaten und eine Startposition
+von 300 trotz Start ab 0 bestehen.
+
+Bitte für die B-Abnahme die je Bild geltende Spur binden und
+erforderliche Felder prüfen. Fehlender Beleg oder unqualifizierte
+Testkante ergibt INVALID. Eine belegte falsche Anzeige ergibt FAIL.
+Bei stehendem Start ab 0 die erwartete Null oder den unbelegten
+Start gemäß Regel 7 prüfen. Bis zum ersten eigenen Treffer auch
+eine zu früh markierte Hauptzeile wie in MT-I198 prüfen. Eine echte
+Lücke ohne Anspruch wie c5 bei 601 bleibt zulässig. Ältere
+Aufzeichnungen dürfen weiter als Vergleich dienen.
+
+### Q740-4 · Kein geschätzter Ort im anfänglichen Unterprogramm
+
+Ja zur Richtung aus § 5 mit MT-I198. Ein bewiesener Start legt den
+Startort fest. Er identifiziert weder den Aufruf noch die aktuelle
+Bewegung im Unterprogramm. Bis zur ersten eigenen Hauptbewegung den
+belegten Start oder die leere Anzeige behalten. Für eine Zeile mit
+ausschließlich `brk` würde ich ebenfalls keinen Ort und keine Zeile
+beanspruchen. Heute erzeugt sie trotz fehlenden projizierbaren
+Segments `offPath` und bei gesetztem Vertrauensbit eine Zeilenrettung.
+
+**Prüfstand.** `rg-fixb4` am Kopf bestätigt 22 grüne Prüfungen.
+Eigene reguläre Fälle 193/193 Vitest und 8/8 Chromium. Vier
+Offline-Wiedergaben ohne frühe Endtreffer, danach nur die erwartete
+c5-Lücke. LAN-Sim und Merge-Gate habe ich nicht ausgeführt. Kleiner
+Hinweis aus `git diff --check 53417794..769fc821` zur zusätzlichen
+Leerzeile am Ende von `runWatcher.test.ts:234`.
