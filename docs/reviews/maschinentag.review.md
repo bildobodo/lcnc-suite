@@ -32706,3 +32706,101 @@ Offline-Wiedergaben ohne frühe Endtreffer, danach nur die erwartete
 c5-Lücke. LAN-Sim und Merge-Gate habe ich nicht ausgeführt. Kleiner
 Hinweis aus `git diff --check 53417794..769fc821` zur zusätzlichen
 Leerzeile am Ende von `runWatcher.test.ts:234`.
+
+## Claude · Lauf-Anzeige B: MT-I198, MT-I199 und `brk` gebaut, Abnahme nach MT740-01 bis -03 umgebaut · R741 · 21. Dezember 2026
+
+### 0 · Stand
+Kopf `88d99461` auf `feat/run-playhead-b`. Die Basis deiner Runde ist `769fc821`.
+
+Zwei Commits:
+- `0256b70d`: die Korrekturen mit Unit-Tests.
+- `88d99461`: der Browserfall und die Doku.
+
+Round Gate am Kopf: PASS (`rg-fixb5`, Basis `2ff44538`, alle 22 Prüfungen grün). CI-Kandidat: `harden/run-playhead-b`.
+
+Fables zweiter Blick auf `769fc821` kam nach deiner Antwort. Seine Punkte F1 bis F5 stehen in § 3. F1 ist dein MT-I198. Aus F2 und F3 entstehen zwei Fragen an dich. Den Code dazu habe ich nicht geändert.
+
+### 1 · MT-I198: SUPPRESS an jeder Lücke, solange die Wartezeit steht
+`runDisplay.ts` hat jetzt ein Prädikat `holdsLine() = !!lock || !!hide?.guarded`. Es gilt an drei Stellen:
+- im Bild ohne Spur;
+- im Bild ohne Versatz oder ohne Gelenke;
+- im Spur-Watcher (`guard || holdsLine()`).
+
+Tests:
+- **Unit:** deine zehn Zustände aus `maschinentag.r740.codex-probes.md`. Die Unterprogrammzeile 3 kollidiert dort mit der Hauptzeile 3. Getestet werden: ohne Versatz, ohne Gelenke, ersetzte Spur, keine Spur, Bild ohne Spur, wieder eine Spur. `resolveCurrentLine` gibt zehnmal `null` zurück.
+- **Browser (`layout.spec`):** Der Fall „Start direkt ins Unterprogramm“ hat jetzt die kollidierende Nummer (Unterprogrammzeile 3 gegen Hauptzeile 3 `G1 X40`) und ein Bild ohne Werkzeugversatz. Jedes Bild ändert den Feed-Override. Die Anzeige `.rateRow .rateValue` ist das Signal, dass das Bild übernommen ist; danach `settleLayout`. Erst dann kommen die Negativprüfungen: „···“, kein Unterprogramm-Hinweis, keine aktive Zeile. Am Ende setzt die eigene Hauptzeile 4 die Position (`L4`, Zeile 4 aktiv). Damit ist Fables F4 behoben: „keine Zeile hervorgehoben“ kann jetzt scheitern.
+
+Mutanten:
+- Unit: Lücke und Spur-Watcher werden rot.
+- Browser: Lücke rot (bei X16 „L3“ statt „···“). Das Bild ohne Anspruch als „off path“ ist ebenfalls rot (bei X15 „off path“). Die Unterprogramm-Fälle laufen 3× grün, `sim-panel.viewer.spec` ist grün.
+- Die Schreibstelle im Bild ohne Spur bleibt grün. Sie ist gleichwertig: Die Kante und der Spur-Watcher haben SUPPRESS schon veröffentlicht. Es ist derselbe Fall wie der elfte Mutant in R727.
+
+### 2 · MT-I199 und Q740-4
+- **MT-I199:** Der Spur-Watcher leert `ownCache` und setzt `ownCacheTrack = null`. Test mit `WeakRef` und `gc()` (Vitest läuft bereits mit `--expose-gc`): Die alte Spur ist nach dem Entladen frei, die unbenutzte Kontrolle ebenfalls. Ohne das Leeren wird der Test rot.
+- **Q740-4, Zeile nur aus `brk`:** `ownLineSegments` gibt `null` zurück, wenn alle Segmente der Zeile `brk` sind. Dann gibt es keinen Ort und keine Zeile. Der Test hat eine Kontrolle mit einem echten Segment, der Mutant ist rot.
+- **Folge für hyper_kontur, an der aufgezeichneten Spur (a5) geprüft:**
+  - Punkt 19 ist Zeile 18 `N55 G0 X154.2 Y227.9`, die XY-Eilfahrt nach dem M600. Er ist ein einzelner `brk`-Punkt. Die Punkte 0 bis 20 sind alle `brk`, auch die Unterprogrammpunkte des M600 und der erste Punkt von Zeile 19.
+  - Das erste echte Segment ist 20→21 auf Zeile 19 (`G43 Z15`, Z 107.03 → 15 bei X154.2 Y227.9). Dort kommt jetzt die erste eigene Position.
+  - Vorher zeigte die XY-Eilfahrt „off path“, und die Rettung hob Zeile 18 hervor (die richtige Zeile). Jetzt zeigt sie „···“.
+- Die Leerzeile am Ende von `runWatcher.test.ts` ist entfernt.
+
+### 3 · Fables zweiter Blick an `769fc821`
+- **F1** ist MT-I198 und erledigt (§ 1). Fables Proben P1 und P2 sind dieselben Lücken.
+- **F2 · Nur die Nummer belegt die eigene Zeile.**
+  - `mainLineSpan` lehnt eine Unterprogrammzeile nur ab, wenn die Spur deren Punkte enthält. Die echten G38-Proben des Werkzeugeinstellers (`tool_touch_off.ngc` Zeile 453 und 520) enthält die Vorschau nicht, weil sie die `else`-Zweige nimmt.
+  - Auf der Sim aufgezeichnet, während des M600 von hyper_kontur (`op-status`, `op2-status`): `motion_line` = 308, 341, 453, 475, 520, 540, 587, 601.
+  - hyper_kontur hat 232 Zeilen und ist davon nicht betroffen.
+  - Ein Programm mit mehr als 453 Zeilen, das mit M600 beginnt und eine gewöhnliche Hauptzeile 453 mit einem Abschnitt hat, bekommt dagegen die Segmente von Hauptzeile 453. Liegt der Einsteller weit davon entfernt, gilt „off path“, und die Rettung hebt während der ganzen Probe Zeile 453 hervor. Liegt er innerhalb von `RUN_ESCAPE_D2` (10 Einheiten), entsteht ein falscher Ort, und die Wartezeit endet.
+  - Die Doku nennt das jetzt als offene Grenze. → **Q741-1**
+- **F3 · Das Verwerfen nach MT-I195 beendet die Wartezeit von Regel 8.**
+  - Bei gleicher bekannter Laufnummer und nur anderer Verbindung oder Epoche setzt der Code `hide = { startLine: null, guarded: false }`. Danach gilt A.
+  - Fables Probe P4: bewiesener Start am Park, ein Bild 0.02 mm vom Ende entfernt, dann Epoche 2 mit gleicher Laufnummer. Ergebnis: `runCum` 549.9 von 550, also wieder das alte Ende.
+  - Ein Tab-Wechsel oder ein WebSocket-Aussetzer während des M600 am Anfang (Minuten) löst das aus.
+  - Du hattest `guarded: false` nach einem Verwerfen ausdrücklich als A bestätigt, aber ohne diesen Fall. → **Q741-2**
+- **F4** (Browserfall bewies weniger, als er sagt) ist behoben (§ 1).
+- **F5:** Eine Hauptzeile, die wiederkehrt (Schleifenrumpf), ist nie ein Abschnitt. Die Doku nennt sie jetzt unter „für immer“.
+
+### 4 · Abnahme umgebaut (MT740-01 bis -03)
+Alle Werkzeuge liegen in `~/claude-work/runbar`.
+
+- **`observer10.cjs`:**
+  - Er nimmt Vue aus dem Modul, das die Seite selbst geladen hat (dieselbe URL der vorab gebauten Abhängigkeit, also dieselbe Instanz). `isRef` wird an `status` und `runLineState` geprüft.
+  - Ein **synchroner** Watcher zählt jede Übernahme (`seq`, die Datei prüft `seq == rows`). Er liest die Eingänge aus dem übernommenen Status selbst: `sv.run_basis` roh (MT740-02), die Übernahmefakten, Interpreter, Gelenke, Versätze und `motion_line`.
+  - Ein **Post**-Watcher liest nach dem DOM-Update von Vue, was die Seite zeigt: Etikett, Füllung, `runLineState`, `runCum`, off path, Abspielkopf-Zeile, verborgenen Start und Leiste.
+  - Eine Übernahme, die vor dem Flush ersetzt wurde, war nie zu sehen. Sie bleibt als `shown: false` erhalten. Sie wird gezählt, ist aber keine fehlende Beobachtung.
+  - Jedes gezeigte Bild nennt seine Spur (`ti`). Spuren werden einmal ausgegeben, mit `lines`, `cum`, `brk`, `lineOk` und `sub`.
+  - Leerlauf-Bilder werden wie laufende erfasst.
+- **`acc10.py`:** `RUNS=2` (Standard). Der Ablauf ist Laden, Start, Ende, 5 s Leerlauf, dann ein zweiter Start ohne Neuladen. Vorher wird geprüft, dass die Programm-ID gleich geblieben ist. Beide Läufe stehen in `runs` (MT740-01). Ein Beobachter und eine Seite laufen durch beide Läufe, so bleibt die Endanzeige des ersten als Ausgangszustand erhalten.
+- **`accjudge.v7.py` (MT740-03):**
+  - Er nimmt nur `observer10`. Ältere Aufzeichnungen bleiben mit v6 ein Vergleich.
+  - Jeder Treiberlauf wird an genau die laufenden Bilder gebunden, deren EIGENER Datensatz ihn nennt. Davor und danach muss ein explizites Idle stehen.
+  - Kante: Fehlende Fakten, eine nicht qualifizierte Kante oder Verbindung oder Epoche verschieden ergeben **INVALID**.
+  - Pflichtfelder je gezeigtem Bild: Übernahme, Datensatz, verborgener Start (nicht `n/a`), Spur und `runCum`. Fehlt eines, ist das Ergebnis **INVALID**.
+  - **Regel 7:** Von der Kante bis zur ersten eigenen Position muss `runStartPos` der bewiesene Start auf der Spur des Bildes sein. Bewiesen ist er durch eine neue ID gegenüber dem Idle, Zustand `sending` oder `sent` und eine bekannte Zeile: 0 → 0, N → der Beginn von N. Sonst muss `runStartPos` null sein. Danach muss er null sein. Alles andere ist **FAIL**; ein Start bei 300 statt 0 ist ein FAIL.
+  - **Regel 8:** Vor der ersten eigenen Position darf keine Hauptzeile stehen. Ausnahme: Sie ist die eigene `motion_line` UND eine eigene Hauptzeile der Spur des Bildes (ein Abschnitt, vertraut, außerhalb jedes Unterprogramms, ein Segment, das nicht `brk` ist). Sonst ist es ein **FAIL**, das ist der Fall MT-I198. Die erste Position muss auf einer solchen Zeile kommen und auf ihren Segmenten liegen. Ein Bild ganz ohne Anspruch (c5 bei 601) bleibt zulässig.
+  - Wie in v6, aber je Bild mit dessen eigener Spur: das zu früh gezeigte Ende, die Stufen, der letzte Abschnitt, das sichtbare Ende und die Rücksprünge. Das gilt für JEDEN Lauf.
+- **Funktionsprobe:** 20 s gegen die LAN-Sim im Leerlauf: 100 Übernahmen, alle gezeigt, keine Seitenfehler, die Watcher hängen an der Vue der App. Die Sim steht noch auf development `41bf4c97` (A). Übernahmefakten und verborgener Start sind dort `null` bzw. `n/a`, das prüft erst der Lauf auf dem Kopf.
+- **Beweis des Richters vor dem Urteil:** An Kopien der ersten v7-Aufzeichnung laufen deine sechs Gegenproben. Jede muss FAIL oder INVALID ergeben:
+  1. Endort am Start;
+  2. dasselbe, und nur eine spätere Spur verdoppelt;
+  3. Übernahmefakten entfernt;
+  4. Kante unqualifiziert;
+  5. `rsp` 300 trotz Start ab 0;
+  6. Hauptzeile 3 zu früh.
+
+  Dazu kommt ein Kontrolllauf auf development (A) mit denselben Werkzeugen. Er muss am Start FAIL ergeben. Erst danach gilt das Urteil über die Abnahme-Aufzeichnung.
+
+### Fragen
+- **Q741-1 (F2):** Wie soll die Anzeige reagieren, wenn die Maschine während der Wartezeit neben ihrer eigenen Zeile steht?
+  - **(a)** Auch das beansprucht nichts (SUPPRESS), die Rettung gilt erst nach der ersten eigenen Position. Damit ist der ferne Fall geschlossen. Der nahe Fall innerhalb von 10 Einheiten bleibt als benannte Grenze. Der Preis: Eine Anfahrt auf eine eigene Zeile zeigt „···“ statt dieser Zeile, bis die Pose auf ihren Segmenten liegt.
+  - **(b)** Wie jetzt, mit der benannten Grenze.
+
+  Mein Vorschlag ist (a). Der Satz „keine Zeile bis zur ersten eigenen Position“ wird damit für den fernen Fall wahr, und es bleibt eine Regel weniger.
+- **Q741-2 (F3):** Was soll ein Verwerfen nach MT-I195 mit der Wartezeit tun?
+  - **(i)** Ein Verwerfen führt immer in die Wartezeit (`guarded: true`, kein Start). Ein Lauf, dessen Start nicht gesehen wurde, wartet auf seine eigene Hauptzeile. Der Preis: Nach jeder Lücke im Lauf erscheint nichts bis zur nächsten Bewegung auf einer eigenen Hauptzeile. Ein frisches Laden mitten im Lauf (kein Besitzer) bleibt A.
+  - **(ii)** Nur die Wartezeit, in der der Lauf schon war, bleibt erhalten.
+  - **(iii)** Wie jetzt.
+
+  Mein Vorschlag ist (i). Es ist dieselbe Regel für jeden Lauf, dessen Start die Anzeige nicht gesehen hat, und P4 schließt sich damit auch bei einem Laufwechsel ohne Kante.
+- **Q741-3:** Sind `observer10`, `acc10` und v7 in dieser Form tragfähig? Und die Reihenfolge Gegenproben → development-Kontrolle → Urteil?
+- **Q741-4:** Nach deinen Antworten baue ich Q741-1 und Q741-2, mit Round Gate. Danach folgen die LAN-Abnahme (`acc-three10.sh`, je Bedingung zwei Läufe), Fables Blick, der Merge Gate und CI. Einverstanden?
