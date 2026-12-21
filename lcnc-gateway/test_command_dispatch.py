@@ -629,6 +629,93 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertEqual(self._started(cmd), [("mdi", ("#3116=0.000000",))], "the clear, never the start")
                 self.assertTrue(gateway._skip_flag_unknown)
 
+    # --- 3b-2 B (after Codex R747 MT-I203): a start's FIRST write — the
+    # guard's clear, the toolsetter sync, the run-from-line values, the MDI
+    # line — carries the start's class on a current read; unhomed at the
+    # first read inside a write thread, nothing goes out ---------------------
+    def _unhomed_at_the_first_thread_read(self):
+        from test_button_gates import closing_at_thread_read
+        st = current().stat
+        homed = st.homed
+        self.addCleanup(setattr, st, "homed", homed)
+        st.homed = (1,) * len(homed)
+        return closing_at_thread_read(1, lambda: setattr(st, "homed", (0,) * len(homed)))
+
+    def _writes(self, cmd):
+        return [(n, a) for n, a, _k in cmd.calls if n in ("mode", "mdi", "auto")]
+
+    def test_flag_unknown_a_start_unhomed_at_the_first_write_writes_nothing(self):
+        starts = [s for s in self._starts() if s[0] != "tool_change"]   # MT-I203's own (test_admission_fields)
+        for name, msg in starts:
+            for mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_MANUAL):
+                with self.subTest(start=name, mode=mode):
+                    cmd = self._rcs()
+                    current().stat.task_mode = mode
+                    gateway._skip_flag_unknown = True
+                    count, patch_ = self._unhomed_at_the_first_thread_read()
+                    with patch_:
+                        r = self._send(msg)
+                    self.assertGreaterEqual(count[0], 1, "the change never happened")
+                    self.assertFalse(r["ok"], r)
+                    self.assertIn("homed", r["error"].lower(), r)
+                    self.assertEqual(self._writes(cmd), [], "neither the switch nor the clear")
+                    self.assertTrue(gateway._skip_flag_unknown, "the flag stays unknown")
+
+    def test_flag_unknown_a_run_from_line_unhomed_at_the_first_write_writes_nothing(self):
+        self._with_program()
+        vals = _ts_section(self)
+        for over in ({}, {"safe_z": True}, {"pre_tool": 5, "probe_vars": vals}):
+            with self.subTest(**{k: v for k, v in over.items() if k != "probe_vars"}):
+                cmd = self._rcs()
+                gateway._skip_flag_unknown = True
+                count, patch_ = self._unhomed_at_the_first_thread_read()
+                with patch_:
+                    r, spawned = self._auto_run(**over)
+                self.assertGreaterEqual(count[0], 1, "the change never happened")
+                self.assertFalse(r["ok"], r)
+                self.assertEqual((self._writes(cmd), spawned), ([], []), "no clear, no values, no sequence")
+                self.assertTrue(gateway._skip_flag_unknown)
+
+    def test_a_start_whose_toolsetter_sync_is_its_first_write_carries_its_class(self):
+        # the flag known: the toolsetter values (set up, not yet booked) are
+        # the start's first write
+        _ts_section(self)
+        self._with_program()
+        for name, send in (("cycle_start", lambda: self._send({"cmd": "cycle_start"})),
+                           ("auto_step", lambda: self._send({"cmd": "auto_step"})),
+                           ("auto_run", lambda: self._auto_run()[0])):
+            with self.subTest(start=name):
+                cmd = self._rcs()
+                gateway._ts_basis.clear()
+                count, patch_ = self._unhomed_at_the_first_thread_read()
+                with patch_:
+                    r = send()
+                self.assertGreaterEqual(count[0], 1, "the change never happened")
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(self._writes(cmd), [], "no values, no start")
+
+    def test_an_mdi_line_unhomed_at_its_first_write_writes_nothing(self):
+        for mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_MANUAL):
+            for msg in ({"cmd": "mdi", "text": "G0 X1"},
+                        {"cmd": "mdi", "text": "T5 M600", "vars": {"3100": 150}}):
+                with self.subTest(mode=mode, vars="vars" in msg):
+                    cmd = self._rcs()
+                    current().stat.task_mode = mode
+                    count, patch_ = self._unhomed_at_the_first_thread_read()
+                    with patch_:
+                        r = self._send(msg)
+                    self.assertEqual(count[0], 1)
+                    self.assertEqual(r["ok"], False, r)
+                    self.assertIn("homed", r["error"].lower(), r)
+                    self.assertEqual(self._writes(cmd), [], "no switch, no values, no line")
+
+    def test_an_mdi_line_unchanged_switches_and_writes(self):
+        cmd = self._rcs()
+        current().stat.task_mode = linuxcnc.MODE_MANUAL
+        r = self._send({"cmd": "mdi", "text": "G0 X1"})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self._writes(cmd), [("mode", (linuxcnc.MODE_MDI,)), ("mdi", ("G0 X1",))])
+
     def test_a_step_in_a_paused_program_clears_nothing(self):
         # A paused program is the one a start already cleared for — or the
         # run from line's own, whose skim owns the flag. No MDI while paused.
@@ -2655,6 +2742,11 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         current().stat.task_mode = linuxcnc.MODE_MANUAL
         current().stat.joints = 5                      # setUp's STAT is this test's own
         current().stat.homed = (1, 1, 0, 1, 1) + (0,) * 4
+        # the switch's own reply is under test: the line's class on a current
+        # read (3b-2 B) would refuse the unhomed machine before the switch
+        p = unittest.mock.patch.object(gateway, "_gate_admit", lambda gate, armed: (lambda: None))
+        p.start()
+        self.addCleanup(p.stop)
         r = self._send({"cmd": "mdi", "text": "G0 X1"})
         self.assertFalse(r["ok"])
         self.assertNotIn("jog", r["error"].lower())

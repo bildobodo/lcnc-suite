@@ -802,6 +802,26 @@ class RunMacro(_Folder):
         self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
         self.assertEqual(self.cmd.calls, [])
 
+    def test_the_compensation_on_under_the_source_lock_takes_no_claim(self):
+        # the class once more under the source lock, before the start claim:
+        # the compensation turns on while the jog pin is read (after the
+        # handler's first read) — no claim, no switch, no call
+        case = self
+        real_get = gateway._reader_fresh_get
+
+        def get(field):
+            v = real_get(field)
+            if field == "jog_active":
+                case.comp = True
+            return v
+        p = patch.object(gateway, "_reader_fresh_get", get)
+        p.start()
+        self.addCleanup(p.stop)
+        r = self.send()
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(self.cmd.calls, [])
+        self.assertEqual(gateway._source_claims, [], "no start claim")
+
     def _comp_on(self):
         self.comp = True
 

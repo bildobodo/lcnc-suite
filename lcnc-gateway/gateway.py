@@ -12019,7 +12019,8 @@ def _basis_admit(basis: Optional[Dict[str, Any]], admit: Callable[[], Optional[s
     return lambda: _basis_refusal(basis) or admit()
 
 
-async def _toolsetter_sync(armed: bool, basis: Dict[str, Any]):
+async def _toolsetter_sync(armed: bool, basis: Dict[str, Any],
+                           admit: Optional[Callable[[], Optional[str]]] = None):
     """A program start's toolsetter sync (P2, Codex R308–R309 FI308-01/02):
     the chosen basis into the interpreter BEFORE the start — its own
     condition, whatever the skip flag. Returns (refusal | None, note).
@@ -12046,8 +12047,10 @@ async def _toolsetter_sync(armed: bool, basis: Dict[str, Any]):
            and (_ts_basis.get(k) or {}).get("value") == v for k, v in vals.items()):
         _trace.emit("toolsetter.sync", set_up=True, wrote=False, digest=basis["digest"])
         return None, note
+    # the start's class first (3b-2 B: this may be the start's first write)
     r = await _apply_probe_vars_detail({str(k): v for k, v in vals.items()}, armed,
-                                       admit=lambda: _basis_refusal(basis) or _interp_idle_refusal())
+                                       admit=lambda: ((admit() if admit is not None else None)
+                                                      or _basis_refusal(basis) or _interp_idle_refusal()))
     _trace.emit("toolsetter.sync", set_up=True, wrote=True, taken=r["mdi_set"], digest=basis["digest"],
                 values={str(k): v for k, v in vals.items()}, persisted=r["persisted"], file_error=r["file_error"])
     if not r["mdi_set"]:
@@ -13150,21 +13153,32 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         vars_to_set = msg.get("vars")
         if vars_to_set is not None and (not isinstance(vars_to_set, dict) or not vars_to_set):
             return {"ok": False, "error": "Missing vars dict"}
-        refused = await _start_guard(armed, clears_flag=vars_to_set is not None)
+        # 3b-2 B (after MT-I203): the line's class (`ready`) on a current
+        # read here, and with each write — the guard's clear, the values,
+        # the switch and the line itself (it was judged on the snapshot)
+        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        why = admit()
+        if why:
+            return {"ok": False, "error": why}
+        refused = await _start_guard(armed, clears_flag=vars_to_set is not None, admit=admit)
         if refused:
             return refused
         reply = {"ok": True}
         if vars_to_set is not None:
-            persisted, mdi_ok = await _apply_probe_vars(_skip_flag_cleared(vars_to_set), armed)
+            r = await _apply_probe_vars_detail(_skip_flag_cleared(vars_to_set), armed,
+                                               admit=lambda: admit() or _interp_idle_refusal())
+            persisted, mdi_ok = r["persisted"], r["mdi_set"]
             if not mdi_ok:
-                return {"ok": False, "error": "Parameters not taken over — nothing started",
+                # a line its admission refused says why (nothing went out)
+                return {"ok": False, "error": r["not_written"] or "Parameters not taken over — nothing started",
                         "persisted": persisted, "mdi_set": False}
             reply.update(persisted=persisted, mdi_set=True)
         if "3116" in text:
             # The operator's own line names the flag: no longer known.
             _skip_flag_unknown = True
-        await set_mode(linuxcnc.MODE_MDI)
-        await _cmd_blocking(link(), op(linuxcnc.command.mdi, text), wait=None)
+        await set_mode(linuxcnc.MODE_MDI, admit=admit)
+        await _cmd_blocking(link(), op(linuxcnc.command.mdi, text), wait=None,
+                            admit=lambda: admit() or _interp_idle_refusal())
         return reply
 
     if cmd == "run_macro":
@@ -13676,10 +13690,12 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             asked = await _start_entry(sctx, basis)
             if asked is not None:
                 return asked
-            refused = await _start_guard(armed, program=True)
+            # the step's class with the first write (3b-2 B, after MT-I203)
+            step_admit = lambda: _program_start_refusal(armed) or _step_start_refusal(armed)  # noqa: E731
+            refused = await _start_guard(armed, program=True, admit=step_admit)
             if refused:
                 return refused
-            refused, ts_note = await _toolsetter_sync(armed, basis)
+            refused, ts_note = await _toolsetter_sync(armed, basis, step_admit)
             if refused:
                 return refused
             coord_note = await _coord_start_read("auto_step", _start_unchecked(sctx))   # as Cycle Start (F-G5X)
@@ -13804,7 +13820,9 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # The skim of lines before N runs the M600 bodies: a flag that
             # may be set is cleared first (Codex R18 XZ-11); with a
             # pre-measurement its values carry the clear.
-            refused = await _start_guard(armed, clears_flag=bool(pre_tool), program=True)
+            # the start's class with the first write (3b-2 B, after MT-I203)
+            run_admit = _start_admit("run", armed)
+            refused = await _start_guard(armed, clears_flag=bool(pre_tool), program=True, admit=run_admit)
             if refused:
                 return refused
             if pre_tool:
@@ -13812,13 +13830,13 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                 # basis, with the skip flag's clear, admitted on it.
                 _p, mdi_ok = await _apply_probe_vars(
                     _skip_flag_cleared({str(k): v for k, v in basis["values"].items()}), armed,
-                    admit=lambda: _basis_refusal(basis) or _interp_idle_refusal())
+                    admit=lambda: run_admit() or _basis_refusal(basis) or _interp_idle_refusal())
                 if not mdi_ok:
                     return {"ok": False, "error": _basis_refusal(basis)
                             or "Toolsetter parameters not taken over — not started"}
                 ts_note = {"digest": basis["digest"], "set_up": True, "synced": True}
             else:
-                refused, ts_note = await _toolsetter_sync(armed, basis)
+                refused, ts_note = await _toolsetter_sync(armed, basis, run_admit)
                 if refused:
                     return refused
             _rfl_start(start_line, pre_tool, safe_z, spindle_dir, spindle_speed, entry,
@@ -13828,10 +13846,11 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # end comes through `rfl_status` with this seq_id
             return {"ok": True, "rfl": "accepted", "seq_id": seq_id, "toolsetter": ts_note}
 
-        refused = await _start_guard(armed, program=True)
+        run_admit = _start_admit("run", armed)   # with the first write (3b-2 B, after MT-I203)
+        refused = await _start_guard(armed, program=True, admit=run_admit)
         if refused:
             return refused
-        refused, ts_note = await _toolsetter_sync(armed, basis)
+        refused, ts_note = await _toolsetter_sync(armed, basis, run_admit)
         if refused:
             return refused
         if spindle_dir and spindle_speed > 0:
@@ -14032,10 +14051,11 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         asked = await _start_entry(sctx, basis)
         if asked is not None:
             return asked
-        refused = await _start_guard(armed, program=True)
+        run_admit = _start_admit("run", armed)   # with the first write (3b-2 B, after MT-I203)
+        refused = await _start_guard(armed, program=True, admit=run_admit)
         if refused:
             return refused
-        refused, ts_note = await _toolsetter_sync(armed, basis)
+        refused, ts_note = await _toolsetter_sync(armed, basis, run_admit)
         if refused:
             return refused
         # F-G5X: the read slot — after the preparation, before AUTO (v3 §5.2 B)

@@ -1442,6 +1442,19 @@ class TestNoNewRefusalOnThreeAxes(_Base):
         gateway._kins_is_switchable = lambda: False
         gateway._twp_capable = lambda: False
 
+    def test_g59_rows_without_the_plane_stack_are_written(self):
+        # no plane pin on a machine without the TWP stack: G59–G59.3 are
+        # ordinary fixtures (MT-I204's unknown plane refuses on TWP only)
+        current().stat.task_mode = linuxcnc.MODE_MDI
+        for msg in ({"cmd": "clear_wcs", "target": "G59"}, {"cmd": "set_wcs", "target": "G59", "x": 1.5},
+                    {"cmd": "clear_wcs", "target": "reserved"}):
+            with self.subTest(msg=msg):
+                self.cmd.calls.clear()
+                r = self._send(msg, task_mode=linuxcnc.MODE_MDI)
+                # written (this fake reads no table back: "written — not read back")
+                self.assertNotIn(r.get("error"), (gateway._RESERVED_PLANE_UNKNOWN, gateway._RESERVED_PLANE_ACTIVE), r)
+                self.assertTrue(any(l.startswith("G10 L2 P6") for l in self._mdi_lines()), (r, self._mdi_lines()))
+
     def test_go_to_zero(self):
         current().stat.task_mode = linuxcnc.MODE_MDI
         r = self._send({"cmd": "go_to_zero"}, task_mode=linuxcnc.MODE_MDI)
@@ -1878,6 +1891,27 @@ class TestClassAtTheFirstWrite(_Base):
                 self.assertFalse(r["ok"], r)
                 self.assertTrue(r["error"].startswith(reason), r)
                 self.assertEqual(self._sent(), [], "no row")
+
+    def test_a_plane_touch_off_whose_route_changes_at_the_last_write(self):
+        # the Plane route (o<twp_touchoff>, the M535 remap) takes the same
+        # decision at its last write: the frame back to Machine there, or the
+        # plane gone — no remap call
+        self._switchable(twp=True)
+        raw = link_fixture.raw_status(current().stat)
+        raw.task_mode, raw.g5x_index = linuxcnc.MODE_MDI, 6
+        msg = {"cmd": "touchoff", "axes": {"X": 1.5}, "expect": {"kins_type": 2, "g5x_index": 6}}
+        for name, pins in (("machine frame", dict(self.PLANE_ON, kins_type=0)),
+                           ("plane gone", dict(self.PLANE_ON, twp_active=False))):
+            with self.subTest(name):
+                self.cmd.calls.clear()
+                self.reader.snapshot(**self.PLANE_ON)
+                count, patch = closing_at_thread_read(1, lambda: self.reader.snapshot(**pins))
+                with patch:
+                    r = self._send(msg, kins_type=2, g5x_index=6, task_mode=linuxcnc.MODE_MDI,
+                                   twp_active=True, twp_defined=True)
+                self.assertEqual(count[0], 1, "the last write's own read")
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(self._sent(), [], "no remap call")
 
     def test_a_rotary_touch_off_in_mdi_unchanged_writes_its_row(self):
         self._switchable(twp=False, identity_first=True)

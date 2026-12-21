@@ -766,7 +766,9 @@ class TestTheFlagClearIsPartOfTheStart(_Writer):
             current().stat.interp_state = linuxcnc.INTERP_READING
         self.controller()
         r = self.at_the_write({"cmd": "cycle_start"}, running, at=2)   # the #3116=0 MDI line
-        self.assertEqual(r, {"ok": False, "error": "Skip flag #3116 not cleared — nothing started"})
+        # the line's own refusal says why — nothing went out (MT-I203: the
+        # guard passes a refused line's reason through, not "not cleared")
+        self.assertEqual(r, {"ok": False, "error": "Machine busy — wait until it is idle"})
         self.assertEqual(self.issued(), ["mode"])
         self.assertTrue(gateway._skip_flag_unknown)
 
