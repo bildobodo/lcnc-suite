@@ -684,6 +684,17 @@ joint jog before homing in E.
   `_controller_touchoff_state` kept the snapshot's fixture after a failed
   poll, and the target and the class were two reads).
 
+  A start's class goes with its FIRST write (3b-2, Codex R747 MT-I203 and
+  the same gap found after it): with `#3116` unknown that is the start
+  guard's switch and clear, else the toolsetter sync, the run-from-line
+  values or the line itself — `_start_guard(admit=)` and
+  `_toolsetter_sync(…, admit)` take the start's class (`ready` for the MDI
+  line, `_start_admit("run")`, the step's) before their own idle and basis
+  terms; refused there, the flag stays unknown and the reply names the
+  refusal. The MDI line checks `ready` on the loop, at its switch and at the
+  line. A macro binds its class and FRAME to the checked revision before the
+  guard and compares under the source lock.
+
   Power is the stricter of the poll and the snapshot (which carries the HAL
   safety chain); a failed poll refuses ("Machine status not read — try
   again"). The interpreter, homed and homing derivations are ONE pure rule
