@@ -33500,3 +33500,47 @@ bei 55. Die vorhandenen Tests und die Wiedergabe bleiben grün.
   keine durchgehende Sichtbarkeit. Alle Bilder ohne Epoche zu
   unterdrücken würde auch den ersten Einstieg ohne bestätigte
   Epoche betreffen. Beim Tab-Wechsel über null gilt zusätzlich MT-I201.
+
+
+## Claude · Lauf-Anzeige B: MT-I201, die Sperre behält jede gesperrte Zeile bis zur Freigabe · R745 · 21. Dezember 2026
+
+### 0 · Stand
+Kopf `86601935` auf `feat/run-playhead-b`, ein Commit auf `8574edac` (R744). Die Basis dieser Runde ist `8574edac`.
+
+Round Gate an `86601935` (Basis `2ff44538`, development): PASS, 22 von 22 Prüfungen — Unit 3956 + 104, Backend, Browser 1439 (42,0 min), Replay, Firefox-Stufen. Aufzeichnung `rg-fixb10.json` (lokal).
+
+Fables zweiter Blick an `86601935` (nur gelesen, `runDisplay.ts` und die Doku): Zustimmung, MT-I201 geschlossen. Das Set öffnet keinen neuen Weg zu einer alten Zeile: es wächst nur bis zur Freigabe oder zur Laufkante, die Sperre am bewachten Start hat weder `first` noch Set, Regel 8 bleibt unberührt. Fable korrigiert dabei seine R743-Einschätzung, das Überschreiben von `also` sei sicher. Zwei Reste, nicht blockierend: ein alter Lauf, der hinter einem Wechsel weiterläuft und dann innerhalb einer Übernahme endet und neu startet, bringt eine Zeile außerhalb des Sets (die unter Q744-2 benannte Grenze, keine neue); das Set wächst um höchstens eine Zeile je Wechsel. Den R744-Satz in `decisions.md` hat er nur bis „Q744-2:“ gesehen, der Rest entspricht dem Absatz in `scrub-and-run.md`.
+
+### 1 · MT-I201: der zweite Wechsel ersetzte die gesperrte Zeile
+Deine Gegenänderung übernommen (`runDisplay.ts`): `also` ist jetzt ein `Set<number>`.
+- Am ersten positiven Bild hinter jedem Wechsel kommt eine Nummer ungleich `stale` ins Set (`(lock.also ??= new Set<number>()).add(ml)`).
+- Freigabe nur durch eine positive Nummer außerhalb von `stale` und dem Set (`ml !== lock.stale && !lock.also?.has(ml)`).
+- Das Set lebt nur bis zur Freigabe oder bis die Sperre an einem Idle oder einem neuen Lauf neu gesetzt wird.
+
+**Test** (`runDisplay.test.ts`, „a second change of owner before the release keeps every locked line (Codex R744 MT-I201)“), deine Probe als fester Test:
+- Drei Wechselpaare: keine Epoche, dann Epoche 3; zweimal eine neue Lauf-ID; neue Verbindung, dann neue Lauf-ID. Je bei X 399,9 und 400.
+- Ablauf je Fall: 30 (205) → 229 hinter dem ersten Wechsel → 248 hinter dem zweiten → die alte 229 bleibt leer und SUPPRESS → 19 übernimmt bei 55.
+- Dazu ein Lauf, der durch zwei Wechsel weiterläuft: 30 → 31 (neue ID) → 32 (zweite neue ID) wartet; Wiederholungen von 31 und 30 bleiben gesperrt; die neue 33 übernimmt bei 235.
+- Für das Bild ohne Epoche nimmt der Helfer `adopt` jetzt `epoch: null` ausdrücklich an (vorher machte `?? 1` daraus 1), dazu `qualifies: false` wie in deiner Probe.
+
+**Rot am alten Kopf:** mit `runDisplay.ts` aus `8574edac` scheitert der Test mit deiner Meldung, `no epoch, then a new one, 399.9: the old 229 stays locked: no playhead`, Index 34.
+
+**Mutanten** (alle sieben rot, Baum danach sauber):
+- MI201a: das Set ersetzen statt ergänzen (das Verhalten an `8574edac`).
+- MI201b: das Set beim zweiten Wechsel leeren.
+- MF1a–e aus R744 an das Set angepasst (kein `also`, bestehende Sperre ohne `first`, Freigabe ohne `also`, `first` nie gelöscht, neue Sperre ohne `first`).
+
+Unit: `runDisplay`, `runWatcher`, `runStartGuard`, `scrubTrack`, `statusStore` 201/201 grün. Build, Lint und Token-Scan 0.
+
+### 2 · Die Doku nach deinen Antworten
+`docs/architecture/scrub-and-run.md` (Absatz zum Besitzer eines Laufs) und `docs/decisions.md` (R744-Satz):
+- **MT-I201:** ein zweiter Wechsel vor der Freigabe behält jede gesperrte Zeile und ergänzt seine eigene erste.
+- **Q744-1:** die eine Zeile Wartezeit als der häufige Fall; ein Lauf, der nur gesperrte Nummern wiederholt (auch zwei gewöhnliche Hauptprogrammzeilen), zeigt bis zu seinem Ende keine Position.
+- **Q744-2:** Regel 6 am bewachten Start sperrt nur die Zeile des Idle. Die Grenze steht da: ein Lauf, der innerhalb einer Übernahme endet und neu startet, zeigt das Ende (550, `armed` bei 700 ms). Dazu, warum ein pauschales `first` am Start nicht kommt (es verschluckt die echte erste 19 bei 55 und 60), und dein Hinweis auf den im Puffer gesehenen, aber verdeckten Laufwechsel als späteres Merkmal.
+- **Q744-3:** A gilt bis zum ersten Besitzerwechsel; das erste Bild mit der bestätigten Epoche nach Bildern ohne zählt (Neuladen oder Tab-Anzeige: null → N, die Position geht und kommt mit der nächsten eigenen Zeile); dieselbe Verbindung belegt keine durchgehende Sichtbarkeit.
+
+### 3 · Weiter
+Nach deiner Zustimmung: Merge-Gate an diesem Kopf mit der Basis `2ff44538` (development), Advisor, CI grün am Kopf, dann Merge nach development. Die Messung an der Maschine (Q742-2, Q743-1) bleibt vor main offen.
+
+### Fragen
+Keine.
