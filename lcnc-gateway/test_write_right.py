@@ -520,7 +520,9 @@ class TestASequenceCutShort(_Right):
                   mock.patch.object(gateway, "touchoff_route", lambda *_a: ("mdi", None)),
                   mock.patch.object(gateway, "touchoff_expect_check", lambda *_a: None),
                   mock.patch.object(gateway, "_live_policy_state", lambda _a: fstate),
-                  mock.patch.object(gateway, "_controller_touchoff_state", lambda _s: fstate),
+                  # the touch-off's one read (MT-I202) and its class, stubbed alike
+                  mock.patch.object(gateway, "_controller_read", lambda _a: gateway._ControllerRead(fstate, {}, None)),
+                  mock.patch.object(gateway, "_gate_on", lambda *_a: None),
                   mock.patch.object(gateway, "_coord_touchoff_admission", admitted),
                   mock.patch.object(gateway, "_stamp_wcs_provenance", mock.AsyncMock(return_value={}))):
             self.enterContext(p)
@@ -554,7 +556,8 @@ class TestASequenceCutShort(_Right):
                                 ("touchoff_route", lambda *_a: (route, None)),
                                 ("touchoff_expect_check", lambda *_a: None),
                                 ("_live_policy_state", lambda _a: fstate),
-                                ("_controller_touchoff_state", lambda _s: fstate),
+                                ("_controller_read", lambda _a: gateway._ControllerRead(fstate, {}, None)),
+                                ("_gate_on", lambda *_a: None),   # MT-I202: the one read's class
                                 ("_coord_touchoff_admission", admitted), ("_reader_get", pins.get),
                                 ("_wcs_cache", rows), ("_prov_cache", prov)):
                 stack.enter_context(mock.patch.object(gateway, name, value))

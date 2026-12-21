@@ -4,6 +4,7 @@ the ONE error-channel reader, the start's read slot and binding, the
 touch-off's coordinate admission. The fake controller answers a read job
 like the interpreter (coord_fixture)."""
 import asyncio
+import sys
 import unittest
 
 import fake_linuxcnc
@@ -605,6 +606,31 @@ class TestTouchoff(_Base):
         r = self.send({"Z": 0.0})
         self.assertFalse(r["ok"])
         self.assertEqual(r["error"], gateway.COORD_TXT_CHANGED)
+        self.assertFalse(any(l.startswith("G10") for l in self.mdis()))
+
+    def test_a_fixture_moved_at_the_last_writes_read_is_refused(self):
+        """MT-I202 (Codex R747): the target, the comparison with the
+        confirmed basis and the class on ONE read at the last write — it
+        wrote P1 with ok:true when G55 came between the comparison's poll
+        and the class's read."""
+        real = gateway._controller_read
+        hit = [0]
+
+        def read(armed):
+            f = sys._getframe(1)
+            while f is not None:
+                if f.f_code.co_name == "_cadmit":
+                    if not hit[0]:
+                        hit[0] = 1
+                        self.ctl.conn.stat.g5x_index = 2   # G55, from this read on
+                    break
+                f = f.f_back
+            return real(armed)
+        with unittest.mock.patch.object(gateway, "_controller_read", read):
+            r = self.send({"Z": 0.0})
+        self.assertEqual(hit[0], 1, "the last write's admit read")
+        self.assertFalse(r["ok"], r)
+        self.assertTrue(r["error"].startswith("Touch-off target changed"), r)
         self.assertFalse(any(l.startswith("G10") for l in self.mdis()))
 
 

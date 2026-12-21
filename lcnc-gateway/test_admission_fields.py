@@ -13,6 +13,7 @@ the way the bridge's do.
 """
 import asyncio
 import contextvars
+import sys
 import threading
 import time
 import unittest
@@ -26,6 +27,7 @@ import gateway  # noqa: E402
 import gateway_util  # noqa: E402
 import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use  # noqa: E402
 from reader_fixture import ReaderStandIn  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
@@ -1555,6 +1557,44 @@ class TestClassAtTheFirstWrite(_Base):
         self.assertFalse(r["ok"], r)
         self.assertEqual(self._sent(), ["mode"], "no M6")
 
+    # --- MT-I203 (Codex R747): with #3116 unknown the clear is the first write
+    def _flag_unknown(self):
+        gateway._skip_flag_unknown = True          # the boot value
+        p = mock.patch.object(gateway, "_resolve_var_file_path", lambda: None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_flag_unknown_a_tool_change_in_another_frame_at_the_guards_switch(self):
+        self._switchable(twp=False, identity_first=True)   # raw 0 = the machine frame
+        self._flag_unknown()
+        count, patch = closing_at_thread_read(1, self._tcp_now)
+        with patch:
+            r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
+        self.assertEqual(count[0], 1)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
+        self.assertEqual(self._sent(), [], "neither the switch nor the flag line")
+        self.assertTrue(gateway._skip_flag_unknown, "the flag stays unknown")
+
+    def test_flag_unknown_a_tool_change_in_another_frame_at_the_flag_line(self):
+        self._switchable(twp=False, identity_first=True)
+        self._flag_unknown()
+        count, patch = closing_at_thread_read(2, self._tcp_now)
+        with patch:
+            r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
+        self.assertEqual(count[0], 2)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)},
+                         "the class's reason, not 'not cleared'")
+        self.assertEqual(self._sent(), ["mode"], "the switch went out, the flag line did not")
+        self.assertTrue(gateway._skip_flag_unknown)
+
+    def test_flag_unknown_a_tool_change_unchanged_clears_then_changes(self):
+        self._switchable(twp=False, identity_first=True)
+        self._flag_unknown()
+        r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self._mdi_lines(), ["#3116=0.000000", "T3 M6", "G43 H3"])
+        self.assertFalse(gateway._skip_flag_unknown)
+
     def test_a_tool_change_unchanged_sends_m6_and_g43(self):
         self._switchable(twp=False, identity_first=True)   # raw 0 = the machine frame
         r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
@@ -1661,6 +1701,87 @@ class TestClassAtTheFirstWrite(_Base):
                        kins_type=0, g5x_index=1, task_mode=linuxcnc.MODE_MDI)
         self.assertEqual(self._sent(), ["mdi"], r)
         self.assertEqual(self._mdi_lines(), ["G10 L20 P1 X1.500000"])
+
+    # --- MT-I202 (Codex R747): ONE current read per touch-off decision -------
+    TOUCH = {"cmd": "touchoff", "axes": {"X": 1.5}, "expect": {"kins_type": 0, "g5x_index": 1}}
+    CHANGED = "Touch-off target changed while you were entering"
+
+    def test_a_touch_off_whose_first_thread_poll_fails_sends_no_switch(self):
+        # the first poll inside a write thread shows G55 and fails, the next
+        # ones succeed: a read that did not happen decides nothing — the
+        # switch is refused in its own thread (it went out: the target kept
+        # the snapshot's fixture, the class read a second poll)
+        raw = link_fixture.raw_status(current().stat)
+        polls, real_poll = [0], raw.poll
+
+        def poll():
+            # an explicit poll: not the write channel's lazy first read of a
+            # field (_WriteStatus.__getattr__ → poll → WriteChannel.poll → here)
+            if threading.current_thread().name.startswith("command") \
+                    and sys._getframe(3).f_code.co_name != "__getattr__":
+                polls[0] += 1
+                if polls[0] == 1:
+                    raw.g5x_index = 2
+                    raise linuxcnc.error("poll failed")
+            return real_poll()
+        raw.poll = poll
+        self.addCleanup(lambda: raw.__dict__.pop("poll", None))
+        r = self._send(self.TOUCH, kins_type=0, g5x_index=1)
+        self.assertEqual(r, {"ok": False, "error": gateway._STATUS_NOT_READ})
+        self.assertEqual(self._sent(), [], "neither the switch nor a row")
+
+    def test_a_touch_off_in_manual_unhomed_since_the_snapshot(self):
+        # the class on a current read BEFORE the switch is queued — it was
+        # judged only inside the switch's thread
+        current().stat.homed = (0,) * 16
+        r = self._before_any_thread(self.TOUCH, kins_type=0, g5x_index=1)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("touchoff", True)})
+        self.assertEqual(self._sent(), [])
+
+    def test_a_touch_off_in_mdi_whose_fixture_moves_at_the_last_write(self):
+        # DETECTOR / interim: no coordinate admit — the target on the last
+        # write's own read (it wrote P1 with ok:true while G55 was active)
+        raw = link_fixture.raw_status(current().stat)
+        raw.task_mode = linuxcnc.MODE_MDI
+        for expect in (self.TOUCH["expect"], None):
+            with self.subTest(expect=expect):
+                self.cmd.calls.clear()
+                raw.g5x_index = 1
+                msg = {"cmd": "touchoff", "axes": {"X": 1.5}, **({"expect": expect} if expect else {})}
+                count, patch = closing_at_thread_read(1, lambda: setattr(raw, "g5x_index", 2))
+                with patch:
+                    r = self._send(msg, kins_type=0, g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+                self.assertEqual(count[0], 1, "the last write's own read")
+                self.assertFalse(r["ok"], r)
+                self.assertTrue(r["error"].startswith(self.CHANGED), r)
+                self.assertEqual(self._sent(), [], "no row")
+
+    def test_a_rotary_touch_off_in_mdi_meets_tcp_at_the_last_write(self):
+        # the route of the REAL axes on the last write's read: A is Machine
+        # frame only (the class judges X alone and passed under TCP at A = 0)
+        self._switchable(twp=False, identity_first=True)   # raw 0 = the machine frame
+        raw = link_fixture.raw_status(current().stat)
+        raw.task_mode = linuxcnc.MODE_MDI
+        for expect, reason in ((self.TOUCH["expect"], self.CHANGED), (None, "Rotary touch-off: Machine frame only")):
+            with self.subTest(expect=expect):
+                self.cmd.calls.clear()
+                self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
+                msg = {"cmd": "touchoff", "axes": {"A": 1.5}, **({"expect": expect} if expect else {})}
+                count, patch = closing_at_thread_read(1, self._tcp_now)
+                with patch:
+                    r = self._send(msg, kins_type=0, g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+                self.assertEqual(count[0], 1, "the last write's own read")
+                self.assertFalse(r["ok"], r)
+                self.assertTrue(r["error"].startswith(reason), r)
+                self.assertEqual(self._sent(), [], "no row")
+
+    def test_a_rotary_touch_off_in_mdi_unchanged_writes_its_row(self):
+        self._switchable(twp=False, identity_first=True)
+        current().stat.task_mode = linuxcnc.MODE_MDI
+        r = self._send({"cmd": "touchoff", "axes": {"A": 1.5}, "expect": {"kins_type": 0, "g5x_index": 1}},
+                       kins_type=0, g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+        self.assertEqual(self._sent(), ["mdi"], r)
+        self.assertEqual(self._mdi_lines(), ["G10 L20 P1 A1.500000"])
 
 
 if __name__ == "__main__":

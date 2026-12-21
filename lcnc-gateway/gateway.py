@@ -7629,15 +7629,19 @@ def _coord_need_touchoff(route: str, p: int) -> FrozenSet[str]:
     return _cb.need_touchoff(p)
 
 
-def _coord_stat_matches(conn: Link, vals: _cb.ReadValues, axes: Sequence[int]) -> Optional[str]:
+def _coord_stat_matches(conn: Link, vals: _cb.ReadValues, axes: Sequence[int],
+                        poll: bool = True) -> Optional[str]:
     """In the write thread: a FRESH poll still shows the status values the
     confirmed read compared — index, active row, rotation, G92, TLO (v2 §5.1
-    step 5). The admit confirms nothing; it admits a basis still valid."""
-    try:
-        conn.stat.poll()
-    except Exception as e:  # noqa: BLE001
-        _trace.emit_exc("coord.admit_poll_failed", e)
-        return _STATUS_NOT_READ
+    step 5). The admit confirms nothing; it admits a basis still valid.
+    `poll` False: the caller's read polled this thread's STAT copy just now
+    and decides on it (the touch-off's one read, MT-I202)."""
+    if poll:
+        try:
+            conn.stat.poll()
+        except Exception as e:  # noqa: BLE001
+            _trace.emit_exc("coord.admit_poll_failed", e)
+            return _STATUS_NOT_READ
     st = conn.stat
     if getattr(st, "g5x_index", None) != vals.index:
         return COORD_TXT_CHANGED
@@ -7660,7 +7664,7 @@ def _coord_stat_matches(conn: Link, vals: _cb.ReadValues, axes: Sequence[int]) -
 
 
 async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapping[str, float],
-                                    pstate: Any, expect: Any) -> Tuple[Optional[str], Optional[Callable[[], Optional[str]]], bool]:
+                                    pstate: Any, expect: Any) -> Tuple[Optional[str], Optional[Callable[..., Optional[str]]], bool]:
     """The touch-off's coordinate admission (v2 §5.1, v5 §1, v5 §5, v6 §1):
     (refusal, the write's admit, post-write read wanted). After the hard
     gates: the delivery and the PATH; INCONSISTENT refused; UNCONFIRMED read
@@ -7740,11 +7744,11 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
         return COORD_TXT_CHANGED, None, False
     axes = _coord_axes(conn.stat)
 
-    def admit() -> Optional[str]:
+    def admit(poll: bool = True) -> Optional[str]:
         s2 = _coord_ledger.snapshot()
         if s2.rev != rev or s2.link_seq != seq or _cb.classify(s2, need, seq) != _cb.CONFIRMED:
             return COORD_TXT_CHANGED
-        return _coord_stat_matches(conn, held, axes)
+        return _coord_stat_matches(conn, held, axes, poll=poll)
     return None, admit, True
 
 
@@ -10961,7 +10965,8 @@ def _rfl_busy() -> bool:
 
 
 async def _start_guard(armed: bool, clears_flag: bool = False,
-                       program: bool = False) -> Optional[dict]:
+                       program: bool = False,
+                       admit: Optional[Callable[[], Optional[str]]] = None) -> Optional[dict]:
     """Before a start from idle — a program, a first step, an MDI line, a
     tool change (an M6 remap may run the routine): None to go on, else the
     refusal (Codex R18 XZ-11 — a normal start took over an old skip flag).
@@ -10973,7 +10978,10 @@ async def _start_guard(armed: bool, clears_flag: bool = False,
     — the kinematics must be runnable on a CURRENT controller read, after
     every preliminary step of this guard (_program_start_refusal; button
     gates BG-09 / BG-12). An MDI line is no program start: it is how a
-    stranded frame is fixed (M428, G69)."""
+    stranded frame is fixed (M428, G69). `admit`: the handler's class on a
+    current read (3b-2 B, Codex R747 MT-I203) — the clear is the handler's
+    FIRST write, so its class goes with it, before the queue, at the switch
+    and at the flag line; refused there, the flag stays unknown."""
     why = _rfl_busy_reason()
     if why:
         return {"ok": False, "error": why}
@@ -10983,16 +10991,20 @@ async def _start_guard(armed: bool, clears_flag: bool = False,
         # the snapshot — meets neither the switch to MDI nor the #3116 write;
         # the flag stays unknown for a later start. Checked here, at the
         # switch's write, and at each MDI write of the clear.
-        why = _interp_idle_refusal()
+        def guard_admit() -> Optional[str]:
+            # the handler's class first: its reason is the more specific one
+            return (admit() if admit is not None else None) or _interp_idle_refusal()
+        why = guard_admit()
         if why:
             return {"ok": False, "error": why}
         # A refused switch (a jog held) says so itself — the MDI below would
         # swallow it into "not cleared".
-        await set_mode(linuxcnc.MODE_MDI, admit=_interp_idle_refusal)
-        _file_ok, mdi_ok = await _apply_probe_vars({"3116": 0}, armed)
-        if not mdi_ok:
-            _trace.emit("rfl.flag_clear_failed", level="warn", by="start")
-            return {"ok": False, "error": "Skip flag #3116 not cleared — nothing started"}
+        await set_mode(linuxcnc.MODE_MDI, admit=guard_admit)
+        r = await _apply_probe_vars_detail({"3116": 0}, armed, guard_admit)
+        if not r["mdi_set"]:
+            _trace.emit("rfl.flag_clear_failed", level="warn", by="start", why=r["not_written"])
+            # a line its admission refused says why (nothing went out)
+            return {"ok": False, "error": r["not_written"] or "Skip flag #3116 not cleared — nothing started"}
         _trace.emit("rfl.flag_cleared", by="start")
     if program:
         why = _program_start_refusal(armed)
@@ -11857,6 +11869,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
     applied: Dict[str, float] = {}
     mdi_ok = False
     why_not: Optional[str] = None      # why a chunk was not written
+    not_written: Optional[str] = None  # its admission's reason: nothing went out (_NOT_WRITTEN)
     chunk_vals: List[Dict[int, float]] = []
     link().stat.poll()
     if not (armed and bool(safe_get("enabled", False)) and not reject_if_auto_running()):
@@ -11888,7 +11901,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
             for b in chunk_vals:
                 _probe_book.refused(b, refused)
             return {"mdi_set": False, "applied_keys": [], "persisted": False, "file_error": None,
-                    "refused": refused, "chunks": states}
+                    "refused": refused, "not_written": refused, "chunks": states}
         _ts_ensure()
         inflight: Optional[Dict[int, Optional[float]]] = None
         try:
@@ -11926,6 +11939,8 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
         except Exception as e:
             mdi_ok = False
             why_not = str(e)
+            if isinstance(e, _NOT_WRITTEN):
+                not_written = why_not
             if inflight is not None:
                 _ts_book({k: None for k in inflight}, "unknown")
             _trace.emit("probe.mdi_set_failed", level="warn",
@@ -11954,7 +11969,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
     _trace.emit("probe.set_vars_result", mdi_set=mdi_ok, applied=sorted(applied), persisted=persisted,
                 file_error=file_error)
     return {"mdi_set": mdi_ok, "applied_keys": sorted(applied), "persisted": persisted, "file_error": file_error,
-            "refused": None, "chunks": states}
+            "refused": None, "not_written": not_written, "chunks": states}
 
 
 def _ts_booking_for(client) -> Optional[Dict[str, Any]]:
@@ -13175,10 +13190,20 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         # The operator's values against the file's header BEFORE anything is
         # written (package 3a A2, R363): _start_guard may switch to MDI and
         # write #3116. The binding build below stays the one under the lock.
-        pre = await asyncio.to_thread(_macro_call_precheck, mstate, name, revision, values)
+        pre, frame0 = await asyncio.to_thread(_macro_call_precheck, mstate, name, revision, values)
         if pre:
             return {"ok": False, "error": pre}
-        refused = await _start_guard(armed)
+        # 3b-2 B: the macro's class (`probe`, a `FRAME machine` header adds
+        # `machineFrame`), bound to the revision just checked, on a current
+        # read here, and again at _start_guard's switch and flag line (its
+        # first write may be the flag, Codex R747 MT-I203), at the forced
+        # switch and at the call's write
+        admit = _gates_admit((COMMAND_GATES[cmd], "machineFrame") if frame0 == "machine"
+                             else (COMMAND_GATES[cmd],), armed)
+        why = admit()
+        if why:
+            return {"ok": False, "error": why}
+        refused = await _start_guard(armed, admit=admit)
         if refused:
             return refused
         # The one condition under which task ignores the forced switch
@@ -13202,6 +13227,8 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             entry = _macro_entry(mstate, name, data, 0.0)
             if not entry["runnable"]:
                 return {"ok": False, "error": entry["reason"]}
+            if entry["frame"] != frame0:      # the class above was built on it
+                return {"ok": False, "error": "Macro changed — hold again"}
             if entry["frame"] == "machine":
                 # the policy's reason verbatim, like every denied command
                 # ("Machine frame only" — prefixing it said it twice)
@@ -13211,12 +13238,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             call = macro_files.build_call(entry, values)
             if "error" in call:
                 return {"ok": False, "error": call["error"]}
-            # 3b-2 B: the macro's class (`probe`, a `FRAME machine` header
-            # adds `machineFrame`) on a current read here, and again at the
-            # forced switch and at the call's write
-            admit = _gates_admit((COMMAND_GATES[cmd], "machineFrame") if entry["frame"] == "machine"
-                                 else (COMMAND_GATES[cmd],), armed)
-            why = admit()
+            why = admit()      # the class once more, under the lock
             if why:
                 return {"ok": False, "error": why}
             claim = _StartClaim("run_macro")
@@ -13588,7 +13610,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         why = admit()
         if why:
             return {"ok": False, "error": why}
-        refused = await _start_guard(armed)
+        refused = await _start_guard(armed, admit=admit)   # its first write may be the flag (MT-I203)
         if refused:
             return refused
         await set_mode(linuxcnc.MODE_MDI, admit=admit)
@@ -14670,55 +14692,73 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         if why:
             return {"ok": False, "error": f"touchoff: {why}"}
         _snapshot_state = pstate
+        #: the target the snapshot chose and every later read must still show
+        #: (MT-I202): its route and, for G10 L20, its fixture
+        _held_g5x = pstate.g5x_index
 
-        def _target_now() -> Tuple[Optional[str], Any]:
-            """(reason, the controller's state): the expectation and the SAME
-            route on a current read (R-02) — None when the target holds."""
-            fstate = _controller_touchoff_state(_snapshot_state)
+        def _target_on(read: _ControllerRead) -> Optional[str]:
+            """The target on ONE current read (MT-I202, Codex R747): the
+            keypad's expectation, the route of the REAL axes, the held route
+            and fixture — None when the target holds. No read refuses; nothing
+            falls back on the published value."""
+            fstate = read.state
+            if fstate is None:
+                return read.why or _STATUS_NOT_READ
             why_now = touchoff_expect_check(fstate, _expect)
             if not why_now:
                 route_now, why_route = touchoff_route(fstate, values.keys())
                 if route_now is None:
                     why_now = why_route
-                elif route_now != route:
+                elif route_now != route or (route == "mdi" and fstate.g5x_index != _held_g5x):
                     why_now = (f"Touch-off target changed while you were entering: was "
                                f"{touchoff_target_text(_snapshot_state.kins_type, _snapshot_state.g5x_index)}, now "
                                f"{touchoff_target_text(fstate.kins_type, fstate.g5x_index)} "
                                f"— re-enter the value")
-            return why_now, fstate
+            return why_now
 
-        # 3b-2 B: the route with its target, then the class, on a current
-        # read AT the switch, inside its write thread (the target's reason
-        # is the more specific one) — a target that moved since
-        # the snapshot meets no switch at all (the check below, on the loop
-        # after it, stays: a task already in MDI sends no switch)
-        await set_mode(linuxcnc.MODE_MDI,
-                       admit=lambda: _target_now()[0] or _controller_gate_refusal(COMMAND_GATES[cmd], armed))
+        def _decision(coord: Optional[Callable[[], Optional[str]]] = None) -> Tuple[Optional[str], _ControllerRead]:
+            """ONE current controller read decides (MT-I202): the target (the
+            more specific reason), then `coord` — the coordinate admission's
+            comparison on the STAT copy this read polled — then the class.
+            Before the switch's queue, in its write thread and at the last
+            write: each its own read, never two reads for one decision."""
+            read = _controller_read(armed)
+            why_now = _target_on(read)
+            if not why_now and coord is not None:
+                why_now = coord()
+            return (why_now or _gate_on(COMMAND_GATES[cmd], read, armed)), read
+
+        def _refused(why_now: str, read: _ControllerRead, stage: str) -> Dict[str, Any]:
+            fs = read.state
+            _trace.emit("touchoff.refused", level="warn", letters=sorted(values),
+                        reason=why_now, kins_type=None if fs is None else fs.kins_type,
+                        g5x_index=None if fs is None else fs.g5x_index, expect=_expect, stage=stage,
+                        snapshot_kins=_snapshot_state.kins_type, snapshot_g5x=_snapshot_state.g5x_index)
+            return {"ok": False, "error": why_now}
+
+        # 3b-2 B / MT-I202: the target and the class on a current read BEFORE
+        # the switch is queued, again inside the switch's write thread (a task
+        # already in MDI sends none — the check after it stays), and at the
+        # last write (_cadmit below)
+        reason, _read = _decision()
+        if reason:
+            return _refused(reason, _read, "controller")
+        await set_mode(linuxcnc.MODE_MDI, admit=lambda: _decision()[0])
         # R-02 (implementation review 2026-09-15): the checks above ran on
         # the PUBLISHED snapshot, which lags the controller — one stale
         # frame was enough to accept a G54 touch-off while STAT already
-        # said G55, and the P0 write then landed on G55 with ok:true. Re-
-        # derive the two target fields from the controller ITSELF (STAT
-        # poll + the 30 Hz reader pin) at the write boundary and re-run
-        # both rules on that state; the route must still be the same one.
-        # What cannot change under us afterwards: handle_command holds
+        # said G55, and the P0 write then landed on G55 with ok:true. The
+        # target is judged on the controller ITSELF (one STAT poll + the
+        # live connection's fresh reader snapshot, _controller_read) at
+        # every decision; the route and the fixture must still be the held
+        # ones. What cannot change under us afterwards: handle_command holds
         # _cmd_lock for the whole dispatch, so no other web client's
-        # command interleaves, and no shipped config declares a
-        # [HALUI]MDI_COMMAND that could write from outside. The explicit
-        # fixture in the G10 below covers the remainder.
-        reason, _fstate = _target_now()
-        if not reason:
-            # 3b-2 B: the class too — with the task already in MDI no switch
-            # went out, so no switch admitted it (the compensation, homed …
-            # on a current read; the dispatcher judged the snapshot)
-            reason = _controller_gate_refusal(COMMAND_GATES[cmd], armed)
+        # command interleaves; the last write's own admit reads once more.
+        reason, _read = _decision()
         if reason:
-            _trace.emit("touchoff.refused", level="warn", letters=sorted(values),
-                        reason=reason, kins_type=_fstate.kins_type,
-                        g5x_index=_fstate.g5x_index, expect=_expect, stage="controller",
-                        snapshot_kins=pstate.kins_type, snapshot_g5x=pstate.g5x_index)
-            return {"ok": False, "error": reason}
-        pstate = _fstate
+            return _refused(reason, _read, "controller")
+        assert _read.state is not None   # a refusal above otherwise
+        pstate = _read.state
         # F-G5X step 1: the coordinate admission — the read, the L20 terms,
         # the drain and the write's own admit (v2 §5.1, v5 §5, v6 §1)
         _p_target = 6 if route == "plane" else finite_int(pstate.g5x_index if pstate.g5x_index is not None else 0)
@@ -14726,10 +14766,10 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         _cwhy, _cadmit0, _cpost = await _coord_touchoff_admission(_cconn, route, _p_target, values, pstate, _expect)
 
         def _cadmit() -> Optional[str]:
-            # the write's own admit: the coordinates (the more specific
-            # reason), then the class on a current read (3b-2 B)
-            return ((_cadmit0() if _cadmit0 is not None else None)
-                    or _controller_gate_refusal(COMMAND_GATES[cmd], armed))
+            # the write's own admit (MT-I202): the target, the coordinates on
+            # the SAME STAT copy, then the class — one read; on the DETECTOR /
+            # interim path (no coordinate admit) the target and the class
+            return _decision(None if _cadmit0 is None else (lambda: _cadmit0(False)))[0]
         if _cwhy:
             _trace.emit("touchoff.refused", level="warn", letters=sorted(values), reason=_cwhy,
                         g5x_index=pstate.g5x_index, stage="coordinates")
@@ -15085,27 +15125,30 @@ _COMMAND_GROUPS = (_cmds_machine_state, _cmds_mdi_and_frames, _cmds_tool_table, 
 
 
 
-def _macro_call_precheck(mstate: Dict[str, Any], name: str, revision: str, values: list) -> Optional[str]:
+def _macro_call_precheck(mstate: Dict[str, Any], name: str, revision: str,
+                         values: list) -> Tuple[Optional[str], Optional[str]]:
     """run_macro's refusal of its values, read before any write (package 3a
     A2, Codex R363): the file as the list admits it, its revision, its
-    header's build with the operator's values. None = they build; the
-    binding build after _start_guard repeats it under the source lock."""
+    header's build with the operator's values — (refusal, the header's
+    FRAME). (None, frame) = they build, and the class goes with that frame
+    (3b-2 B, MT-I203); the binding build after _start_guard repeats it under
+    the source lock and verifies the frame."""
     path = os.path.join(mstate["dir"], name + ".ngc")
     try:
         got = _macro_bytes(mstate, path)
     except _MacroOutside as e:
-        return str(e)
+        return str(e), None
     if got is None:
-        return "Macro not found — reload the macros"
+        return "Macro not found — reload the macros", None
     if macro_files.revision_of(got[0]) != revision:
-        return "Macro changed — hold again"
+        return "Macro changed — hold again", None
     entry = _macro_entry(mstate, name, got[0], 0.0)
     if not entry["runnable"]:
-        return entry["reason"]
+        return entry["reason"], None
     call = macro_files.build_call(entry, values)
     if call.get("error"):
-        return call["error"]
-    return mdi_line_refusal(call["line"])      # the line LinuxCNC gets (Codex R366 VM-I11)
+        return call["error"], None
+    return mdi_line_refusal(call["line"]), entry["frame"]      # the line LinuxCNC gets (Codex R366 VM-I11)
 
 async def _read_tool_files(tbl_path: str, have_library: object = None) -> Dict[str, Any]:
     """get_tool_table (P6 "tool files read", rule R): up to
@@ -16395,36 +16438,6 @@ async def _settle_kins_type(expect_raw: int, timeout_s: float = 1.0) -> Optional
         await asyncio.sleep(0.02)
 
 
-def _controller_touchoff_state(base):
-    """`base` with its two touch-off target fields re-read from the CONTROLLER
-    (R-02, implementation review 2026-09-15).
-
-    The published snapshot lags: it is rebuilt at status-poll cadence, so an
-    active-fixture change the interpreter has already made can sit one frame
-    behind — long enough for a keypad entry validated against it to be written
-    somewhere else. STAT.poll() is the controller's own answer for the fixture;
-    kins_type is the same 30 Hz reader pin the payload is built from, read now
-    rather than as published. A field the controller does not offer keeps the
-    snapshot's value (a non-switchable machine has no kins pin at all, and a
-    stat without g5x_index is the test binding) — this refreshes what it can
-    and never invents what it cannot."""
-    g5x, kins = base.g5x_index, base.kins_type
-    try:
-        link().stat.poll()
-        _g = getattr(_stat_now(), "g5x_index", None)
-        if _g is not None:
-            g5x = int(_g)
-    except Exception as e:  # noqa: BLE001 - a poll failure keeps the snapshot value
-        _trace.emit_exc("touchoff.stat_poll_failed", e)
-    _k = _reader_get("kins_type")
-    if _k is not None:
-        kins = int(round(float(_k)))
-    if (g5x, kins) != (base.g5x_index, base.kins_type):
-        _trace.emit("touchoff.state_refreshed", level="info",
-                    snapshot=[base.kins_type, base.g5x_index], controller=[kins, g5x])
-    return _dc_replace(base, g5x_index=g5x, kins_type=kins)
-
-
 _G30_NO_STATUS = "Machine status not read — capture again"
 
 
@@ -16434,9 +16447,8 @@ def _controller_capture_state(armed: bool):
     OP-I02). The published snapshot lags up to a status cycle, and a frame
     switch in that window would hand over a position in the wrong frame.
 
-    Stricter than _controller_touchoff_state, which keeps a snapshot value
-    the controller does not offer: here a read that did not happen is no
-    read. The STAT poll must succeed (a failed one leaves the LAST poll's
+    A read that did not happen is no read (the touch-off's decision reads
+    the same way since 3b-2, MT-I202: _controller_read). The STAT poll must succeed (a failed one leaves the LAST poll's
     position and motion in the object); the kins frame is the reader pin
     read NOW, and an absent value or a stale reader is unknown — the policy
     then refuses on a switchable machine (_KINS_UNKNOWN) and needs no pin on

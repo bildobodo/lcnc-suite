@@ -834,7 +834,7 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
             orig = getattr(gateway, name)
             self.addCleanup(setattr, gateway, name, orig)
 
-        async def no_guard(armed):
+        async def no_guard(armed, **_k):
             return None
         gateway._start_guard = no_guard
         gateway.reject_if_auto_running = lambda: None

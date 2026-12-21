@@ -667,14 +667,22 @@ joint jog before homing in E.
   switch at all (see package E). The display may
   still lag a poll (a moment too strict or too open); the commands above
   never act on it. A write refused at its admit raises `_WriteRefused` (a
-  PermissionError: the dispatcher's reply says why). Three controller reads,
-  three strictnesses:
+  PermissionError: the dispatcher's reply says why). Two controller reads,
+  two strictnesses:
 
   | Helper | Used by | A field the poll lacks | Why |
   |---|---|---|---|
   | `_controller_gate_refusal` | `set_mode`, the manual spindle, Home / Unhome, Cycle Start / Step from idle, and since the admission package stage 1 → Zero, the frame choice, the compensation, Resume, Step in a pause, the feature jobs — before the queue and at each write | unknown → the gate refuses; never the snapshot's (the reader fields: unknown without a fresh snapshot of the LIVE connection) | the gateway's own switch must not act on an old favourable value (R216 / R217); the deciding fields neither (R647, R682–R686) |
   | `_controller_capture_state` | G30 Capture's take-over | interp: the snapshot's; frame and motion: unknown | agreed R25–R27 (OP-I02): the frame and the standstill decide what the numbers mean |
-  | `_controller_touchoff_state` | touch-off target | the snapshot's value | refreshes the fixture and frame where the controller offers them (R-02); a non-switchable machine has no frame pin |
+
+  The touch-off decides on `_controller_read` too (3b-2, Codex R747
+  MT-I202): before the switch's queue, in the switch's write thread and at
+  the last write (G10 L20 or the plane remap), ONE read judges the keypad's
+  expectation, the route of the REAL axes, the held route and fixture, the
+  coordinate admission's comparison on the same STAT copy (at the last
+  write) and the class — no fallback on the published value (until then
+  `_controller_touchoff_state` kept the snapshot's fixture after a failed
+  poll, and the target and the class were two reads).
 
   Power is the stricter of the poll and the snapshot (which carries the HAL
   safety chain); a failed poll refuses ("Machine status not read — try

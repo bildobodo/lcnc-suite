@@ -816,6 +816,72 @@ class RunMacro(_Folder):
         gateway._release_start_claims()
         self.assertEqual(gateway._source_claims, [], "the claim of the call that never went is dropped")
 
+    # --- MT-I203 (Codex R747): with #3116 unknown the clear is the FIRST
+    # write — the macro's class (with its FRAME) goes with it --------------
+    def _flag_unknown_in_manual(self):
+        gateway._skip_flag_unknown = True          # the boot value
+        current().stat.task_mode = linuxcnc.MODE_MANUAL
+        p = patch.object(gateway, "_resolve_var_file_path", lambda: None)   # no parameter file touched
+        p.start()
+        self.addCleanup(p.stop)
+
+    CLEAR = ("mdi", "#3116=0.000000")
+
+    def test_flag_unknown_the_compensation_on_since_the_snapshot_writes_nothing(self):
+        from test_button_gates import closing_at_thread_read
+        self._flag_unknown_in_manual()
+        self.comp = True
+        count, patch_ = closing_at_thread_read(0, lambda: None)
+        with patch_:
+            r = self.send()
+        self.assertEqual(count[0], 0, "refused before any write thread")
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(self.cmd.calls, [], "neither the switch nor the flag line")
+        self.assertTrue(gateway._skip_flag_unknown, "the flag stays unknown")
+
+    def test_flag_unknown_the_compensation_on_at_the_guards_switch(self):
+        from test_button_gates import closing_at_thread_read
+        self._flag_unknown_in_manual()
+        count, patch_ = closing_at_thread_read(1, self._comp_on)
+        with patch_:
+            r = self.send()
+        self.assertEqual(count[0], 1)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(self.cmd.calls, [], "the guard's switch is refused in its own thread")
+        self.assertTrue(gateway._skip_flag_unknown)
+
+    def test_flag_unknown_the_compensation_on_at_the_flag_line(self):
+        from test_button_gates import closing_at_thread_read
+        self._flag_unknown_in_manual()
+        count, patch_ = closing_at_thread_read(2, self._comp_on)
+        with patch_:
+            r = self.send()
+        self.assertEqual(count[0], 2)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)},
+                         "the class's reason, not 'not cleared'")
+        self.assertEqual(self.cmd.calls, [("mode", linuxcnc.MODE_MDI)], "the switch went out, the flag line did not")
+        self.assertTrue(gateway._skip_flag_unknown, "the flag stays unknown")
+
+    def test_flag_unknown_a_frame_machine_macro_in_tcp_at_the_flag_line(self):
+        from test_button_gates import closing_at_thread_read
+        self._switchable()
+        self._flag_unknown_in_manual()
+        count, patch_ = closing_at_thread_read(2, self._tcp_now)
+        with patch_:
+            r = self.send(name="park", args=[], revision=rev(PARK))
+        self.assertEqual(count[0], 2)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
+        self.assertEqual(self.cmd.calls, [("mode", linuxcnc.MODE_MDI)])
+        self.assertTrue(gateway._skip_flag_unknown)
+
+    def test_flag_unknown_unchanged_clears_then_calls(self):
+        self._flag_unknown_in_manual()
+        r = self.send()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.cmd.calls, [("mode", linuxcnc.MODE_MDI), self.CLEAR, ("mode", linuxcnc.MODE_MDI),
+                                          ("mdi", "o<face_top> call [1.5] [400]")])
+        self.assertFalse(gateway._skip_flag_unknown, "cleared")
+
     def _switchable(self):
         # a switchable machine whose raw 0 is the machine frame (XYZAC's TCP
         # config with identity first); the reader says which mode is in
