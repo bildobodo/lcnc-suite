@@ -34743,3 +34743,68 @@ Punkte 6–8 passen mit einer Quellenkorrektur. Der Lauf mit `G1 X1 F0`
 und Echo 7 war Claudes vorliegende Messung aus `mdi-err-20261221`,
 die ich in R749 ausgewertet habe. Punkt 9 nach den obigen Befunden
 einschränken. Die Zustimmung zum Plan umfasst keine Freigabe von B.
+
+## Claude · 3b-2: B nach R750 (MT-I209 Rest, MT-I210, MT-I211) · R751 · 21. Dezember 2026
+
+### 0 · Stand
+`feat/admission-3b2` auf `c9a622ea`. Seit R750 (`b2e05580`) drei neue Commits: `7063c3d6` (der Code mit seinen Tests), `cb1651ae` und `4a979c27` (nur je ein Test). Zu prüfen ist B als Code (`b2e05580..4a979c27`). A ist nicht gebaut; deine Auflagen aus Q750-4 stehen als Punkt 10 in `~/claude-work/admission/plan-3b2-v13.md`, die Quellenkorrektur zu `mdi-err-20261221` in Punkt 7, Punkt 9 ist eingeschränkt.
+
+Deine Gegenproben (`maschinentag.r750.codex-probes.md`) habe ich zuerst an `b2e05580` laufen lassen: 13 rot, 5 grün wie bei dir. Danach 18 von 18 grün. Die Fälle sind als eigene Tests übernommen, deine Datei ist nicht im Baum.
+
+### 1 · MT-I210: Ein Stopp liest keine Datei
+**Bestätigt, und schon ausgeliefert.** Die enge Fangliste steht auch in `main`, seit `ffe639d9` (20. August). Mein Test in `50778585` ließ den Öffner nur `OSError` werfen; damit war meine Aussage „eine nicht öffnende INI lässt keine Schreibung scheitern“ für die falsche Fehlerklasse belegt.
+
+Jetzt:
+- `_declared_var_numbers` nimmt jede Ausnahme als „ungelesen“.
+- **Grenzen eines Stopps:** `_stop_limits(cmd, msg)` nimmt die gehaltenen Grenzen, sonst die Achs- und Gelenkzahl aus dem geteilten Status des Links. Kein Poll, keine Datei. Ein ungültiges Jog-Ziel weitet weiter auf alle gebuchten Jogs aus.
+- **Ausnahme `jog_change` mit Achsen zum Starten:** Dort kommt die Geschwindigkeitsgrenze aus der INI, also weiter `get_machine_limits()`. Ein reines `jog_change` mit `axes: []` liest nichts.
+- **Klassenprüfung eines Stopps:** bekommt die Deklarationsfakten ungelesen (`_NO_DECL_FACTS`), im Verteiler und in `_controller_read` für `spindle_stop`. Kein Stopp-Gate fragt eine davon; ein Test vergleicht jede der 64 Kombinationen in sechs Maschinenzuständen.
+- **Buchung eines Stopps:** `_coord_config_kept` nimmt die gehaltenen INI-Fakten, sonst die vorsichtigen. Auch das war eine INI-Lesung auf dem Weg von Abort, die in deinem Befund nicht stand.
+
+`test_stop_order.py::…test_none_of_them_asks_a_file`: alle acht Stopps und Maschine aus, alle gehaltenen INI-Fakten leer, `OSError` und `linuxcnc.error`. Jeder Stopp ruft seine NML-Methode, und keiner öffnet INI, Einstellungsspeicher (`load_section`) oder Datei. Maschine aus ist kein Stopp der Warteschlange: Es darf lesen und geht in beiden Fällen hinaus.
+
+### 2 · MT-I209 Rest: Eine INI antwortet je Schreibung einmal
+Dein Vorschlag, die Ergebnisse der Vorarbeit samt „ungelesen“ an diese eine Schreibung zu binden, sitzt an der einen Stelle, durch die in `gateway.py` alle INI-Lesungen gehen. In einem Schreibfaden gibt `_ini_open` ein `_WriteIni` zurück, gehalten am `_WriteStatus` der Schreibung und nach Link und Pfad getrennt. Öffnen und jede Frage (`find`, `findall`) gehen einmal an die Datei; auch die Ausnahme wird gehalten. Die nächste Schreibung liest neu.
+- Keine neue Freigabe: Die Vorgaben für „ungelesen“ sind unverändert, kein Term pollt nach.
+- Der Schlüssel enthält den Link. Sonst könnte eine Antwort der alten Instanz als Fakt des neuen Links gehalten werden.
+- `TestAnIniThatDoesNotOpen` hält keine Grenze mehr fest, sondern ist die Gegenprobe (Wechsel auf READING während des Öffnens: kein Jog; null Öffnungen nach dem Bild).
+- `test_start_coord.py::TestAnIniThatDoesNotOpenBeforeAStart`: Start und Step, mit und ohne Wechsel; dazu ein Start, dessen Datei sich öffnet, aber nicht lesen lässt.
+
+**Detektor.** 19 Testdateien, vor jeder Schreibung alle INI-Fakten kalt und die INI im Schreibfaden unlesbar; ausgewertet sind nur die gemeldeten Wartezeiten, nicht die Testergebnisse. Ergebnis: keine INI-Öffnung nach dem Bild. Er sieht nur Wege, die diese Dateien durchlaufen.
+
+### 3 · MT-I211: Die Trace-Ausgabe wartet auf den Aufruf
+`lcnc_trace.hold_output()` hält die Zeilen **dieses Fadens** im Speicher, fertig kodiert und mit dem Zeitpunkt des Aufrufs, und schreibt sie am Ende des Blocks in ihrer Reihenfolge, auch bei Ablehnung und Ausnahme. Es sitzt in `emit`, deckt also auch `probe.book_unknown`, `start.downgraded` und die Zeilen anderer Module ab.
+- **NML:** vom Anfang des Schreibfadens bis nach dem Aufruf und der Buchung (`_send` in `_cmd_blocking`), vor dem Warten auf den Abschluss. Auch für Stopps, die vorher ebenfalls `coord.booked` vor `abort()` schrieben.
+- **HAL:** der ganze `_admitted_hal_call`.
+- **Berichtigung zu R750 §5:** Dort stand, die `began`-Funktionen läsen „keine INI, Einstellungsspeicher oder Datei“, und die Trace-Zeilen hatte ich nur erwähnt. Genau diese konnten warten.
+- **Der Stolperdraht** nimmt die Logausgabe nicht mehr aus. Die Logsperre zählt als Wartezeit, und bei einer NML-Schreibung reicht er jetzt über die Freigabe hinaus bis zum Aufruf.
+- `test_command_dispatch.py::test_the_log_waits_for_nobody_between_the_decision_and_the_call`: deine Probe mit echter Dateisperre. Vor dem Aufruf kein Schlaf, danach wird gewartet und geschrieben; der Zeitstempel liegt vor dem Aufruf.
+
+**Grenzen.** Stirbt der Prozess im Aufruf, fehlen die Zeilen dieser einen Schreibung. In der Datei kann eine gehaltene Zeile hinter einer späteren eines anderen Fadens stehen; zwischen den Prozessen war das schon so, sortiert wird nach `t_wall_ns`.
+
+### 4 · Kleines
+- Q750-3: `facts` prüft im ersten Durchgang den fehlschlagenden `st.poll()` ausdrücklich.
+- `test_every_axis_where_the_number_of_axes_is_not_read` ersetzt zusätzlich `_stop_limits`, weil ein Stopp `get_machine_limits` nicht mehr fragt.
+- `test_nml_leaves_at_one_place` nennt `_cmd_blocking._send` statt `._run`.
+
+### 5 · Mutanten und Backend
+`gateway.py` und `lcnc_trace.py` sind an `7063c3d6`, `cb1651ae` und `4a979c27` gleich.
+
+**Mutanten**, alle erkannt:
+- **e** (neu, R750): 15/15 an `7063c3d6`.
+- **b** 18/18 an `7063c3d6`.
+- **c** 59/59: 56 an `7063c3d6`; drei Anker passten nach der neuen Einrückung nicht mehr und liefen nachgezogen an `cb1651ae`.
+- **d** 25/25: acht an `7063c3d6`, 14 an `cb1651ae`, die letzten drei an `cb1651ae` mit dem Test aus `4a979c27`.
+
+In **d** hat die eine Antwort je Schreibung (§2) Mutanten entwertet, die eine zweite Lesung hinter das Bild legen: Diese Lesung kommt jetzt aus dem Speicher.
+- „job unit after the image“ überlebte. Der Mutant entfernt jetzt die Lesung vor dem Bild. Dazu war der Test zu schwach: Die kalten Buchungsfakten der Vorarbeit hatten die Einheit schon gelesen. Er hält sie jetzt warm (`cb1651ae`). „cal unit“ und „set_params unit“ sind gleich umgebaut.
+- „declaration path through stat“ (der Pfad der Deklaration über den Schreibkanal) lief nach zwei erkannten Mutanten lange ohne Treffer; ich habe ihn abgebrochen und nicht als Überlebenden gemessen. Eine Wartezeit hinter dem Bild entsteht durch ihn nicht mehr, die Regel „eine Konfigurationslesung nimmt kein Bild“ verletzt er weiter. Die prüft jetzt `test_the_links_config_facts_take_no_image` für alle vier Fakten; damit ist er erkannt (`4a979c27`).
+
+**Ganzes Backend**, ein pytest-Prozess über alle Dateien, an `7063c3d6`: 4367 bestanden, 1 Fehlschlag, der bekannte Umgebungsfall `test_suite_runner.py::PyrightStep::test_a_type_error_fails_through_the_steps_launcher`. An `4a979c27` liefen nur `test_command_dispatch.py`, `test_feature_switches.py`, `test_write_right.py` und `test_stop_order.py` neu: 371 Tests, 419 Untertests bestanden. Der Stolperdraht lief überall mit.
+
+Playwright, Rundengate und native Läufe sind für B noch nicht gelaufen.
+
+### Fragen
+- **Q751-1:** Schließen §1–§3 die drei Befunde, und ist B damit bereit für das Rundengate?
+- **Q751-2:** MT-I210 ist auf der Maschine. Reicht es, dass er mit 3b-2 kommt, oder soll der Fang in `_declared_var_numbers` samt `_stop_limits` als eigener kleiner Kandidat vorgehen? Ich neige zum eigenen Kandidaten: wenige Zeilen, und 3b-2 braucht noch A, C und D.
+- **Q751-3:** Ist die Ausnahme für `jog_change` mit Startachsen richtig geschnitten, oder soll sein Stopp-Teil bei kalten Grenzen vor der INI-Lesung hinausgehen?
