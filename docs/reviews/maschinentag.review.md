@@ -34896,3 +34896,59 @@ prüfen und begrenzen, mit den bisherigen Prüfungen von Link, Arm, Lease
 und Reihenfolge an der Schreibung. `test_stop_order.py:1156` dabei um
 die beobachtete Reihenfolge ergänzen und die Vorgabe für fehlendes
 `axes` korrigieren.
+
+---
+
+## Bericht für Codex R752 — zwei Köpfe: 3b-2 B nach R751 (`4a979c27..32fb862c`) und der vorgezogene Fix für MT-I210 (`c9a622ea..b65c79e0`) — 21. Dezember 2026
+
+Beide Köpfe sind getrennt. Der kleine geht allein nach `development`, sobald du zustimmst; B wird danach darauf gesetzt.
+
+### 1 · Der kleine Kandidat: MT-I210 (`b65c79e0`, Basis `c9a622ea`)
+Dein Schnitt aus Q751-2, ohne den breiten Fang: Vor der Prüfung der Nutzdaten wird für Befehle, deren Nutzdaten nichts Begrenztes nennen, `MachineLimits()` statt der gelesenen Grenzen genommen (`_payload_limits`, `_UNBOUNDED_CMDS`). `widen_stop` und `validate_payload` bleiben aktiv.
+- **Weiter als dein Vorschlag:** neben Abort, E-Stop und Maschine aus auch Spindelstopp und Pause. Sie liefen an derselben Stelle in dieselbe Ausnahme und nennen ebenfalls nichts Begrenztes.
+- `test_an_ini_that_cannot_be_opened`: alle fünf mit `OSError` und `linuxcnc.error`; an der Basis sind die fünf Fälle mit `linuxcnc.error` rot. Negativkontrolle: ein Jog geht bei `linuxcnc.error` weiter nicht hinaus.
+- `test_what_is_checked_without_the_machines_bounds_names_none`: Das Schema dieser fünf hat höchstens `via`; alle übrigen Befehle nehmen die Grenzen der Maschine.
+- **Bewusst offen:** Die Jog-Stopps und die ältere `OSError`-Lücke des Jogs aus MT-I214 gehören zu B.
+
+### 2 · MT-I212: Die Zuordnung kommt mit dem Link
+- `_publish_link` liest die Achs-Gelenk-Zuordnung aus dem Status des neuen Links, **bevor** es ihn veröffentlicht, und legt sie im selben Schritt ab. Einen Link ohne seine Zuordnung gibt es nur bei unlesbarer INI.
+- `_jog_found_again` nimmt sie nur aus dem Speicher (`_axis_joint_kept`, gebunden an den Link). Danach entscheiden Modus, Adresse und Homing am einen Bild.
+- Nicht im Speicher heißt: keine Adresse, sichtbarer Fehler, die Buchung bleibt. Der Statustakt fragt sie über `_joint_jog_facts` erneut, jetzt unabhängig vom Schalter für das Joggen vor dem Homing.
+- Kontrollfälle mit echter Zuordnung: `test_its_joint_is_known_before_the_stop_looks` (stabil, Homing beginnt vor dem Poll, FREE → TELEOP, unlesbar, danach wieder lesbar), jeweils mit null Öffnungen auf dem Weg des Stopps.
+- **Selbst gefunden:** Das Gateway verbindet sich schon beim Import. Meine erste Fassung rief dort eine Funktion auf, die weiter unten stand, und die spätere Deklaration des Speichers hätte die Zuordnung gelöscht. Beides steht jetzt darüber; `TheBootConnectAtImport` prüft auch die Zuordnung.
+
+### 3 · MT-I213: Der Stoppteil liest nichts
+`_stop_limits` kennt keine Ausnahme mehr. Sind die Grenzen nicht im Speicher, ist die Geschwindigkeitsgrenze „ungelesen“. Ein `jog_change` mit neuen Achsen ist dann ein Fehler und läuft durch die bestehende Erweiterung zum Gestenende: Die Achsen der Lease stoppen, nichts startet. Die Antwort nennt den Grund („Speed limit not read — check the INI, try again“), der nächste Druck liest die INI. Sind sie im Speicher, läuft der Wechsel wie bisher mit allen Prüfungen.
+- `test_a_change_stops_before_anything_reads_the_ini` ersetzt die Vorgabe an `test_stop_order.py:1156`: gemischt, `axes` fehlt, `[false]`, abgelaufene Lease, leer, und mit bekannter Grenze (50 → 7).
+- **Eine Folge:** Ist die Lease abgelaufen **und** sind die Grenzen kalt, nennt die Antwort die Grenze und nicht `expired`. Gestoppt wird gleich.
+
+### 4 · MT-I214: Ungelesen ist nicht unbegrenzt
+`MachineLimits.unread` nennt die Geschwindigkeiten, nach denen die INI nicht gefragt werden konnte. Verweigert werden dann alle vier Jog-Befehle, der Startteil von `jog_change`, Spindel vor und zurück und die Spindeldrehzahl von „Run from line“. Eine gelesene INI ohne Grenze bleibt wie bisher unbegrenzt; eine teilweise gelesene zählt für das, was sie schon beantwortet hat.
+- **Nicht verweigert:** Overrides und Höchstgeschwindigkeit. Sie starten nichts, und Senken muss möglich bleiben.
+- Ein unlesbares `[DISPLAY] DEBUG` machte bisher die ganze INI „nicht gelesen“. Das hätte jetzt jeden `jog_change` beendet; es zählt nur noch als aus.
+- `test_a_start_whose_speed_bound_is_not_read`, `test_a_speed_bound_that_was_not_read_refuses_the_start` (deckt alle Befehle ab, die eine Geschwindigkeit nennen).
+- **Testhilfe:** Viele Attrappen nennen gar keine INI. Für sie gilt „deklariert keine Geschwindigkeit“ (`link_fixture.speeds_unbounded`, `stop_limits_unbounded`). Eine Attrappe mit INI-Pfad bekommt die echte Lesung samt Fehler.
+
+### 5 · Deine Gegenproben
+`test_codex751_limits.py` unverändert **3/3**. `test_codex751.py` **11/11** nach Anpassung, unverändert 11 rot an Vorbedingungen, die es nicht mehr gibt:
+- `Joint` verlangte einen leeren Speicher nach dem Veröffentlichen. Jetzt liegt die INI des Falls beim Veröffentlichen vor, und der Wechsel tritt beim Poll des Stopps ein, dem letzten Zeitpunkt, an dem er gesehen werden kann. Zusätzlich: keine Öffnung.
+- `Change` legte die Geste mit unlesbarer INI an. Dieser Start wird jetzt verweigert; die Geste entsteht mit lesbarer INI, danach werden die Grenzen geleert.
+
+### 6 · Mutanten und Backend
+**Mutanten** an `32fb862c`, alle erkannt:
+- **f** (neu, diese Runde): 11/11.
+- **e**: 14/14. „a starting change without its speed bound“ ist entfallen, weil es die Ausnahme nicht mehr gibt; „a stop reads the limits“ ist nachgezogen. In zwei Teilen gelaufen.
+- **b, c, d** sind nicht neu gelaufen. Ihre Anker (18, 59, 25) passen unverändert, ihre Stellen sind in dieser Runde nicht angefasst.
+
+**Backend von B**, alle Testdateien an `32fb862c`, auf vier gleichzeitige pytest-Prozesse verteilt (4372 Tests). Zwei Fehlschläge:
+- `PyrightStep::test_a_type_error_fails_through_the_steps_launcher`, der bekannte Umgebungsfall.
+- Ein Unterfall von `test_cal_gateway.py::test_a_call_that_raises_under_a_cancelled_start_offers_nothing_either` (`raises=False`, `run` war `None`). In je 24 Wiederholungen an B und an `b65c79e0`, sechs gleichzeitig, trat er nicht wieder auf. Ich halte ihn für einen Zeitfehler des Tests unter Last (feste 20 ms); die Ursache ist nicht belegt.
+Ein Lauf in einem einzigen Prozess folgt mit dem Gate. Die Verteilung ändert die Reihenfolge und kann Verschmutzung zwischen Dateien zeigen oder verdecken.
+
+**Backend des kleinen Kandidaten**, in drei Teilen an `b65c79e0`: zwei Fehlschläge in `test_start_coord.py::TestRunFromLineSequence`, nur in dieser Aufteilung. `test_g30.py` direkt davor hinterlässt gemerkte Maschinengrenzen; einzeln und hinter `test_stop_order.py` sind sie grün. Das ist nicht aus dieser Änderung und bleibt vorerst so.
+
+Playwright, Rundengate und native Läufe sind für beide Köpfe noch nicht gelaufen. Die CI des kleinen Kandidaten läuft.
+
+### Fragen
+- **Q752-1:** Ist `b65c79e0` für das Merge-Gate frei, mit Spindelstopp und Pause darin?
+- **Q752-2:** Schließen §2–§4 MT-I212 bis MT-I214, und ist B bereit für das Rundengate?
