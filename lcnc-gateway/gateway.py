@@ -136,7 +136,7 @@ from gateway_util import (
     PROV_STAMPED,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
+from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -14563,9 +14563,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # explicit recovery for the scratch rows.
             indices = list(range(1, 6)) if _kins_is_switchable() else list(range(1, 10))
         elif target == "reserved":
-            if _reader_get("twp_active"):
-                return {"ok": False, "error": "A tilted work plane is active — "
-                        "G59..G59.3 hold its frame. G69 first."}
+            # refused under an active plane by the rows' admit below, on a
+            # current read — for a name too (MT-I204)
             indices = [6, 7, 8, 9]
         elif target in _G5X_MAP:
             indices = [_G5X_MAP[target]]
@@ -14573,8 +14572,11 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": f"Invalid target: {target}"}
         # 3b-2 B: the class (`probe`: the compensation off — LinuxCNC never
         # checks it) on a current read before the switch, and again inside
-        # the switch's and the first row's write thread
-        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        # the switch's and the first row's write thread; with it, on the
+        # same read, G59–G59.3 under an active plane (MT-I204) — again
+        # before EACH such row
+        admit = _wcs_write_admit(COMMAND_GATES[cmd], armed, indices)
+        assert admit is not None           # a gate is given
         why = admit()
         if why:
             return {"ok": False, "error": why}
@@ -14591,7 +14593,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         for p in indices:
             try:
                 rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5,
-                                         admit=None if written else admit)
+                                         admit=_wcs_write_admit(None if written else COMMAND_GATES[cmd], armed, [p]))
             except _NOT_WRITTEN as refused:
                 if not written:
                     raise              # nothing went out: the reason alone
@@ -14916,21 +14918,19 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": reason}
         # 3b-2 B: twp_capture_check (the class `twpCapture`) on a current
         # read here, at the switch and at G69's write — the snapshot above
-        # may be a poll old (a plane defined, a fixture or G92 changed since)
-        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        # may be a poll old (a plane defined, a fixture or G92 changed since).
+        # With it, on the SAME STAT copy, G54's rotation (MT-I205, Codex
+        # R747: it was read on the loop after the switch only — a rotation
+        # from then to G69 let G69 and G68.3 out)
+        class_admit = _gate_admit(COMMAND_GATES[cmd], armed)
+
+        def admit() -> Optional[str]:
+            return class_admit() or _capture_rotation_refusal(link().stat)
         why = admit()
         if why:
             _trace.emit("twp.capture_refused", level="warn", reason=why, stage="controller")
             return {"ok": False, "error": why}
         await set_mode(linuxcnc.MODE_MDI, admit=admit)
-        st = link().stat
-        st.poll()
-        rot = finite_float(getattr(st, "rotation_xy", 0.0) or 0.0)
-        if abs(rot) > 1e-9:
-            # G68.3's origin words assume an unrotated G54 — honest
-            # refusal beats a silently displaced plane origin.
-            return {"ok": False, "error": "G54 carries a G10 R rotation — "
-                    "clear it (G10 L2 P1 R0) before capturing"}
         confirmed: Optional[str] = None      # the last step LinuxCNC confirmed
 
         @contextlib.contextmanager
@@ -14964,6 +14964,9 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         st.poll()
         if finite_int(getattr(st, "g5x_index", 0)) != 1:
             return {"ok": False, "error": "Capture: G69 did not land in G54 — refusing"}
+        why = _capture_rotation_refusal(st)     # the tip in G54 WITHOUT a rotation (MT-I205)
+        if why:
+            return {"ok": False, "error": why}
         _g92 = list(getattr(st, "g92_offset", None) or [])
         if any(abs(finite_float(v)) > 1e-6 for v in _g92[:3]):
             return {"ok": False, "error": "A G92 X/Y/Z offset appeared — G92.1 before capturing"}
@@ -15065,8 +15068,10 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": f"set_wcs: {why}"}
         # 3b-2 B: the class on a current read here, at the switch and at the
         # write (require_no_eoffset above read the compensation once, on the
-        # loop, before the queue)
-        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        # loop, before the queue); with it, on the same read, G59–G59.3
+        # under an active plane, whatever name the request used (MT-I204)
+        admit = _wcs_write_admit(COMMAND_GATES[cmd], armed, [p])
+        assert admit is not None           # a gate is given
         why = admit()
         if why:
             return {"ok": False, "error": why}
@@ -16601,6 +16606,58 @@ def _gates_admit(gates: Tuple[str, ...], armed: bool) -> Callable[[], Optional[s
             if why:
                 return why
         return None
+    return admit
+
+
+_CAPTURE_ROTATED = "G54 carries a G10 R rotation — clear it (G10 L2 P1 R0) before capturing"
+
+
+def _capture_rotation_refusal(st: Any) -> Optional[str]:
+    """The plane capture's G54 rotation on `st` as it was just polled (the
+    caller's read; G54 is the active fixture there): G68.3's origin words
+    assume an unrotated G54 — honest refusal beats a silently displaced plane
+    origin. An unread rotation is no rotation of 0 (MT-I205)."""
+    rot = getattr(st, "rotation_xy", None)
+    if rot is None:
+        return _STATUS_NOT_READ
+    try:
+        rot_f = float(rot)
+    except (TypeError, ValueError):
+        return _STATUS_NOT_READ
+    if not math.isfinite(rot_f):
+        return _STATUS_NOT_READ
+    return _CAPTURE_ROTATED if abs(rot_f) > 1e-9 else None
+
+
+_RESERVED_PLANE_ACTIVE = "A tilted work plane is active — G59..G59.3 hold its frame. G69 first."
+_RESERVED_PLANE_UNKNOWN = "Plane state unknown — G59..G59.3 not written, try again"
+
+
+def _wcs_write_admit(gate: Optional[str], armed: bool,
+                     rows: Iterable[int]) -> Optional[Callable[[], Optional[str]]]:
+    """A G10 row write's admit on ONE current controller read (3b-2): on a
+    TWP config G59–G59.3 hold the active plane's frame — a write to one of
+    `rows` that is such a row is refused while the plane is active or its
+    state unknown, whatever name the request used (Codex R747 MT-I204: the
+    rule stood on the loop for the target "reserved" alone, the names G59…
+    reached P6 under an active plane); then `gate`, the handler's class (its
+    first write; None for a later row). None: nothing to admit."""
+    rows = tuple(rows)
+    guarded = _twp_capable() and any(p in RESERVED_FIXTURES for p in rows)
+    if gate is None and not guarded:
+        return None
+
+    def admit() -> Optional[str]:
+        read = _controller_read(armed)
+        if read.state is None:
+            return read.why or _STATUS_NOT_READ
+        if guarded:
+            active = read.state.twp_active
+            if active is None:
+                return _RESERVED_PLANE_UNKNOWN
+            if active:
+                return _RESERVED_PLANE_ACTIVE
+        return None if gate is None else _gate_on(gate, read, armed)
     return admit
 
 

@@ -66,6 +66,7 @@ class _Base(unittest.TestCase):
         st.inpos, st.current_vel = True, 0.0
         st.task_mode = linuxcnc.MODE_MANUAL
         st.g5x_index = 1
+        st.rotation_xy = 0.0
         st.actual_position = (0.0,) * 9
         self._limits = gateway._machine_limits
         gateway._machine_limits = None
@@ -1618,6 +1619,91 @@ class TestClassAtTheFirstWrite(_Base):
         r = self._send({"cmd": "twp_capture"}, **self.CAPTURE_SNAPSHOT)
         self.assertFalse(r["ok"], r)
         self.assertEqual(self._sent(), ["mode"], "no G69")
+
+    # --- MT-I204 (Codex R747): G59–G59.3 under an active plane, every name ---
+    PLANE_ON = dict(kins_type=2, z_eoffset_enable=False, twp_defined=True, twp_active=True)
+    MDI = linuxcnc.MODE_MDI
+
+    def _twp_in_mdi(self):
+        self._switchable(twp=True)
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False, twp_defined=False, twp_active=False)
+        link_fixture.raw_status(current().stat).task_mode = linuxcnc.MODE_MDI
+
+    def _plane_on(self):
+        self.reader.snapshot(**self.PLANE_ON)
+
+    def test_reserved_rows_with_the_plane_active_at_the_first_rows_read(self):
+        # the plane came between the loop's check and the first G10: P6
+        # went out (the rule stood on the loop alone)
+        self._twp_in_mdi()
+        count, patch = closing_at_thread_read(1, self._plane_on)
+        with patch:
+            r = self._send({"cmd": "clear_wcs", "target": "reserved"}, kins_type=0, task_mode=self.MDI)
+        self.assertEqual(count[0], 1)
+        self.assertEqual(r, {"ok": False, "error": gateway._RESERVED_PLANE_ACTIVE})
+        self.assertEqual(self._sent(), [], "no row")
+
+    def test_g59_by_name_under_an_active_plane_is_refused(self):
+        # the plane active in the reader, the snapshot still Machine / G54:
+        # the names reached P6 (the rule knew the target "reserved" only)
+        self._twp_in_mdi()
+        self._plane_on()
+        for msg in ({"cmd": "clear_wcs", "target": "G59"}, {"cmd": "set_wcs", "target": "G59", "x": 1.5},
+                    {"cmd": "clear_wcs", "target": "reserved"}):
+            with self.subTest(msg=msg):
+                self.cmd.calls.clear()
+                r = self._before_any_thread(msg, kins_type=0, task_mode=self.MDI)
+                self.assertEqual(r, {"ok": False, "error": gateway._RESERVED_PLANE_ACTIVE})
+                self.assertEqual(self._sent(), [])
+
+    def test_reserved_rows_the_plane_active_before_the_second_row(self):
+        # before EACH reserved row: P6 out, P7 refused — said as cut short
+        self._twp_in_mdi()
+        count, patch = closing_at_thread_read(2, self._plane_on)
+        with patch:
+            r = self._send({"cmd": "clear_wcs", "target": "reserved"}, kins_type=0, task_mode=self.MDI)
+        self.assertGreaterEqual(count[0], 2)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._mdi_lines()[:1], ["G10 L2 P6 X0 Y0 Z0 A0 C0 R0"])
+        self.assertNotIn("G10 L2 P7 X0 Y0 Z0 A0 C0 R0", self._mdi_lines(), "P7 refused")
+        self.assertTrue(r["error"].startswith("Only G59 cleared"), r)
+        self.assertIn(gateway._RESERVED_PLANE_ACTIVE, r["error"])
+
+    def test_reserved_rows_with_the_plane_off_are_cleared(self):
+        self._twp_in_mdi()
+        r = self._send({"cmd": "clear_wcs", "target": "reserved"}, kins_type=0, task_mode=self.MDI)
+        rows = [l for l in self._mdi_lines() if l.startswith("G10")]
+        self.assertEqual(rows, [f"G10 L2 P{p} X0 Y0 Z0 A0 C0 R0" for p in (6, 7, 8, 9)], r)
+
+    # --- MT-I205 (Codex R747): G54's rotation at G69 and at the tip ----------
+    def test_capture_with_a_rotation_at_g69s_own_read(self):
+        self._switchable(twp=True)
+        raw = link_fixture.raw_status(current().stat)
+        raw.task_mode = self.MDI
+        count, patch = closing_at_thread_read(1, lambda: setattr(raw, "rotation_xy", 10.0))
+        with patch:
+            r = self._send({"cmd": "twp_capture"}, **{**self.CAPTURE_SNAPSHOT, "task_mode": self.MDI})
+        self.assertEqual(count[0], 1, "G69's own read")
+        self.assertEqual(r, {"ok": False, "error": gateway._CAPTURE_ROTATED})
+        self.assertEqual(self._sent(), [], "neither G69 nor G68.3")
+
+    def test_capture_with_a_rotation_after_g69(self):
+        # the tip read after G69 must show G54 WITHOUT a rotation before
+        # G68.3 is built from it
+        self._switchable(twp=True)
+        raw = link_fixture.raw_status(current().stat)
+        raw.task_mode = self.MDI
+        took = self.cmd.mdi
+
+        def mdi(text):
+            r = took(text)
+            if text == "G69":
+                raw.rotation_xy = 10.0
+            return r
+        self.cmd.mdi = mdi
+        r = self._send({"cmd": "twp_capture"}, **{**self.CAPTURE_SNAPSHOT, "task_mode": self.MDI})
+        self.assertEqual(r, {"ok": False, "error": gateway._CAPTURE_ROTATED})
+        self.assertEqual(self._mdi_lines(), ["G69"], "no G68.3")
 
     # --- a touch-off: its route and target before the switch ------------------
     def test_a_touch_off_whose_fixture_moved_since_the_snapshot_sends_no_switch(self):
