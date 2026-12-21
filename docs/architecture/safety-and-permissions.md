@@ -716,7 +716,12 @@ joint jog before homing in E.
   and then decides the whole admission and the comparison AGAIN on a poll
   after that read (Codex R491 MT-I47) — `_write_image_renew` before that
   second admission; its booking reads the new image. An instrumented run of
-  the whole backend found no other admission that reads twice on purpose.
+  the whole backend (every read a window answered from its image, with its
+  caller) found no other decision that needs a newer read: the reads it
+  answers are the class, the idle and start terms and the booking of the
+  same decision, with no controller I/O between them. The move-off's HAL
+  witness reads the LIVE reader (`_reader_current_now`), never the window's
+  snapshot — it stays the later read that must agree with the image.
   A HAL message admitted in its thread (`_admitted_hal_call`: the
   compensation, its method, the M6 confirmation) holds the same window from
   its admission to its right; the message reads anew.

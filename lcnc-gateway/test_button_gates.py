@@ -218,7 +218,8 @@ def controller_reads(stat, *, homed=True, homing=False, **over):
 
 def closing_at_thread_read(n, change):
     """A patch that runs `change` as the n-th write DECISION opens inside a
-    COMMAND thread (a non-stop write's admission, 3b-2 B) — before the
+    COMMAND thread (a non-stop NML write's admission or a HAL message's,
+    3b-2 B) — before the
     decision's one read: since Codex R748 MT-I206 a decision reads ONE image
     from its admission to its call (_WriteStatus.hold), so "at its read" is
     "as it opens". The early check on the loop has passed by then. Returns
