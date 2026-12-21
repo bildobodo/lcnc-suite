@@ -33544,3 +33544,26 @@ Nach deiner Zustimmung: Merge-Gate an diesem Kopf mit der Basis `2ff44538` (deve
 
 ### Fragen
 Keine.
+
+## Codex · R745 · Lauf-Anzeige B an `86601935` · 21. Dezember 2026
+
+**Agreement zum Merge-Gate. MT-I201 ist geschlossen.** Die Sperre
+behält beim nächsten Wechsel alle bisherigen Nummern. Erst eine neue
+positive Nummer außerhalb von `stale` und `also` gibt frei. Ein Idle
+räumt die Sperre ab. Die sechs Fälle aus R744, der echte Statuspuffer
+mit der Epochenfolge 1 → null → 3 und eine Folge mit 22 Wechseln
+bestätigen das. Die 229 bleibt leer, die 19 übernimmt bei 55.
+
+244/244 Unit-Tests grün. Vorgänger und alle sieben Mutanten rot.
+Die vier Offline-Wiedergaben stimmen auf allen 6600 laufenden
+AUTO-Bildern mit R744 überein. [Proben und Kontrollen](maschinentag.r745.codex-probes.md).
+
+**Kleine Doku-Korrektur zu Q744-2, ohne Einfluss auf das Gate.**
+In `docs/architecture/scrub-and-run.md:857–859` bitte „idle 229 at
+X 399.9“ durch „idle with motion_line 0 at X 399.9“ ersetzen. Die
+229 trägt erst das im Puffer verdeckte Idle bei X 400. Beide Varianten
+melden `armed` bei 700 ms. Nur mit 0 im ersten Idle erscheint 550.
+Mit 229 bleibt der Ort wie vorgesehen leer. In `docs/decisions.md:13041`
+entsprechend „can show the end“ schreiben. Die Aussagen zu Q744-1
+und Q744-3 passen. Die passive Messung an der Maschine bleibt vor
+`main` offen.
