@@ -228,6 +228,13 @@ class TestPollStatus(unittest.TestCase):
         p = _runtime(stat=self._stat()).poll_status()
         self.assertIsNone(p.kins_type)
 
+    def test_the_controller_s_error_is_said_and_an_unread_state_is_none(self):
+        # Manual turns amber on it (3b-2 A): RCS_ERROR alone, never a guess.
+        for state, said in ((linuxcnc.RCS_ERROR, True), (linuxcnc.RCS_DONE, False),
+                            (linuxcnc.RCS_EXEC, False), (None, None)):
+            with self.subTest(state=state):
+                self.assertIs(_runtime(stat=self._stat(state=state)).poll_status().controller_error, said)
+
     def test_a_stale_reader_s_last_values_are_no_policy_input(self):
         # Button gates BG-12: the payload keeps the last reading for the
         # display, the policy does not take it as the answer now.
