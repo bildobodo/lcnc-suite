@@ -134,12 +134,20 @@ export function mainLineSpan(t: ScrubTrack, line: number, linesUntrusted: boolea
  *  upper point indices of line `line`'s motions — a segment i runs from point
  *  i−1 to point i and belongs to point i's line — when the line is a valid
  *  main-program span (`mainLineSpan`); null when it is not or has no segment
- *  (a line only at the track's first point). The projection of the first own
- *  position after a guarded start runs over exactly these segments, never a
- *  cum window (which takes every segment it touches, a neighbour line's too). */
+ *  the projection can use (a line only at the track's first point, a line of
+ *  frame relabels only — `brk`, poses the machine never sweeps: no place and
+ *  no line, Codex R740 Q740-4). The projection of the first own position
+ *  after a guarded start runs over exactly these segments, never a cum window
+ *  (which takes every segment it touches, a neighbour line's too). */
 export function ownLineSegments(t: ScrubTrack, line: number, linesUntrusted: boolean): { from: number; to: number } | null {
   const r = mainLineSpan(t, line, linesUntrusted);
   if (!r) return null;
   const from = Math.max(1, r.start), to = Math.min(t.count - 1, r.end);
-  return from <= to ? { from, to } : null;
+  if (from > to) return null;
+  if (t.brk) {
+    let k = from;
+    while (k <= to && t.brk[k]) k++;
+    if (k > to) return null;
+  }
+  return { from, to };
 }

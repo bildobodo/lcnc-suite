@@ -193,6 +193,11 @@ export function useRunDisplay(): void {
     }
     return v;
   };
+  /** A frame without a claim keeps the line SUPPRESSED while the last run's
+   *  line is locked (rule 4) or a guarded start waits for its own line
+   *  (rule 8, Codex R740 MT-I198): null would let the code panel and the bar
+   *  fall back to the raw motion_line — a sub's number lighting a main row. */
+  const holdsLine = () => !!lock || !!hide?.guarded;
   const startPos = (h: { startLine: number | null }) => ({
     cum: h.startLine == null ? null : startCumOf(track.value, h.startLine, !!viewerGcode.value?.lines_untrusted),
   });
@@ -303,7 +308,7 @@ export function useRunDisplay(): void {
     }
     const t = track.value;
     if (!t) {
-      if (lock) runLineState.value = SUPPRESS;   // rule 4: never null while locked
+      if (holdsLine()) runLineState.value = SUPPRESS;   // rules 4, 8: never null then
       return;
     }
     // The LIVE tool offset (liveWcsOf): the joints are physical, never
@@ -312,7 +317,7 @@ export function useRunDisplay(): void {
     // not left standing (Codex R723 MT-I182).
     const live = liveWcsOf(d);
     if (!Array.isArray(jp) || !live) {
-      noClaim(lock ? SUPPRESS : null);   // rule 4: SUPPRESS while locked
+      noClaim(holdsLine() ? SUPPRESS : null);   // rules 4, 8 (MT-I198)
       return;
     }
     const trusted = !viewerGcode.value?.lines_untrusted;
@@ -402,7 +407,10 @@ export function useRunDisplay(): void {
   // (runDisplay.test.ts).
   watch(track, () => {
     watcher.reset();
-    noClaim(wasRunning && (guard || lock) ? SUPPRESS : null);   // rule 4
+    // The old track's own-line checks go with it (Codex R740 MT-I199): the
+    // cache must not hold a whole track past its unload.
+    ownCache.clear(); ownCacheTrack = null;
+    noClaim(wasRunning && (guard || holdsLine()) ? SUPPRESS : null);   // rules 4, 8
     // The hidden start re-derived on the new track (rule 7) — a new object
     // also for the same number: the bar resets its position at a change.
     if (hide) runStartPos.value = startPos(hide);

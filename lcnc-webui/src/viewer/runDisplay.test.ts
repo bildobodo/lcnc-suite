@@ -216,6 +216,7 @@ describe("the run playhead strips the live tool offset, not the parse's basis", 
 
 const { resolveCurrentLine } = await import("../trackHighlight");
 const { buildLineIndex } = await import("./lineIndex");
+const { mainLinesTrusted } = await import("./scrubTrack");
 const IDLE = 1, AUTO = 2, MDI = 3;
 const GUARD_INIT = { axes: ["X", "Y", "Z"], joints: 3, joint_linear: [true, true, true], linear_unit: "mm" };
 const SUPPRESSED = { line: 0, trusted: false, subName: null };
@@ -452,6 +453,85 @@ describe("the first own position after a guarded start (rule 8, Fable R738 F1)",
     expect(runOffPath.value, "a sub's line: no claim, not off path").toBe(false);
     expect(runLineState.value, "a sub's line: SUPPRESS — the main row 19 is never lit").toEqual(SUPPRESSED);
     expect(runStartPos.value, "still the proven start").toEqual({ cum: 0 });
+  });
+
+  it("a gap in the data keeps a sub's colliding line out until the first own move (Codex R740 MT-I198)", async () => {
+    // Line 3 is a subroutine line at point 2 (its number collides with the
+    // real main line 3 at point 4); the guard and the lock are gone after the
+    // first frame. Each gap — no offset, no joints, a replaced track, no
+    // track — must keep SUPPRESS: null lets App.vue's resolveCurrentLine light
+    // the raw motion_line, main row 3.
+    const collision = () => {
+      const t = lineTrack(5);
+      t.lines.set([1, 2, 3, 340, 3]);
+      t.lineIndex = buildLineIndex(t.lines, t.cum);
+      Object.assign(t, { lineOk: Uint8Array.from([1, 1, 0, 0, 1]),
+                         sub: Uint8Array.from([255, 255, 0, 0, 255]), subNames: ["s"] });
+      return t;
+    };
+    const seen: (number | null)[] = [];
+    const sample = async () => {
+      await nextTick();
+      const t = viewerGcode.value?.scrubTrack;
+      seen.push(resolveCurrentLine({ rls: runLineState.value, running: true, motionLine: 3,
+                                     linesUntrusted: false, trustedLines: t ? mainLinesTrusted(t) : null }));
+    };
+    await freshRun(collision());
+    await startAtEnd();
+    runAt(1.5, 0, 0, 3); await sample();
+    runAt(1.6, 0, 0, 3, { offset: null }); await sample();                       // no offset
+    runAt(1.7, 0, 0, 3); await sample();
+    adopt({ interp_state: RUNNING, task_mode: AUTO, motion_line: 3, tool_offset: [0, 0, 0] },
+          { runBasis: rb(7) }); await sample();                                   // no joints
+    runAt(1.7, 0, 0, 3); await sample();
+    viewerGcode.value = { scrubTrack: collision() }; await sample();               // a replaced track
+    viewerGcode.value = null; await sample();                                      // none shown
+    runAt(1.8, 0, 0, 3); await sample();                                           // a frame without a track
+    viewerGcode.value = { scrubTrack: collision() }; await sample();
+    runAt(1.9, 0, 0, 3); await sample();
+    expect(seen, "never the main row 3").toEqual(Array(10).fill(null));
+    expect(runCum.value, "no position from the sub's segment").toBeNull();
+  });
+
+  it("the own-line check holds no track past its unload (Codex R740 MT-I199)", async () => {
+    const gc = (globalThis as { gc?: () => void }).gc;
+    expect(gc, "vitest runs with --expose-gc").toBeTypeOf("function");
+    // WeakRef is ES2021; the app's lib stops before it — typed here only.
+    const WeakRef = (globalThis as unknown as {
+      WeakRef: new <T extends object>(v: T) => { deref(): T | undefined } }).WeakRef;
+    const [old, control] = await (async () => {
+      const a = parkTrack(), b = parkTrack();
+      await freshRun(a);
+      await startAtPark();
+      runAt(0, 0, 45, 19); await nextTick();
+      expect(runCum.value, "its own line placed it: the check ran on this track").not.toBeNull();
+      idleAt(); await nextTick();
+      viewerGcode.value = null; await nextTick();
+      return [new WeakRef(a), new WeakRef(b)];
+    })();
+    for (let i = 0; i < 4; i++) { await new Promise((r) => setTimeout(r, 0)); gc!(); }
+    expect(control.deref(), "the unused control is free").toBeUndefined();
+    expect(old.deref(), "the old track is free once unloaded").toBeUndefined();
+  });
+
+  it("a line of skipped segments only (brk) places nothing and names no row (Codex R740 Q740-4)", async () => {
+    // Line 19's one segment is a brk (a frame relabel, an unknown start's
+    // connector): the projection skips it, so the line has no place.
+    const t = parkTrack();
+    t.brk = Uint8Array.from(t.lines, (_l, i) => (i === 2 ? 1 : 0));
+    await freshRun(t);
+    await startAtPark();
+    runAt(0, 0, 40, 19); await nextTick();
+    expect(runCum.value, "no place on a skipped segment").toBeNull();
+    expect(runOffPath.value, "no claim: not off path, no rescue of row 19").toBe(false);
+    expect(runLineState.value, "SUPPRESS").toEqual(SUPPRESSED);
+    runAt(5, 0, 0, 20); await nextTick();
+    expect(runCum.value, "the next own line places it").toBeCloseTo(105, 2);
+    // The control: the same line with a real segment places it.
+    await freshRun(parkTrack());
+    await startAtPark();
+    runAt(0, 0, 40, 19); await nextTick();
+    expect(runCum.value, "control: line 19's segment").toBeCloseTo(60, 2);
   });
 
   it("only a guarded start waits for its own line: a run whose start was not seen (MT-I195) is placed as before", async () => {

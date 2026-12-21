@@ -231,4 +231,3 @@ describe("the first own position after a guarded start (rule 8, Codex R739 MT739
     expect(free.cum).toBeCloseTo(500.5, 4);
   });
 });
-
