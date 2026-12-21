@@ -424,6 +424,10 @@ class StatusPayload:
     # A joint is homing (STAT joint[i].homing, the configured joints). None =
     # unreadable — the task-mode gates refuse (button gates BG-04).
     homing_active: Optional[bool] = None
+    #: task holds an error of an earlier command (STAT.state == RCS_ERROR,
+    #: until the next command it reads): commands that need a controller at
+    #: rest are refused, Manual is the way out (3b-2 A). None: not read
+    controller_error: Optional[bool] = None
     # SL (plan SL v1–v5): the soft-limit states per wire axis ([] none, None
     # unknown — every jog closes), and the move-off record (None: none). The
     # jog buttons, the keyboard and the gamepad read ONE rule from both.
@@ -1610,6 +1614,7 @@ class StatusRuntime:
         )
         payload.reader_fresh = bool(self._get_reader_fresh())
         payload.homing_active = homing_active
+        payload.controller_error = None if payload.state is None else payload.state == linuxcnc.RCS_ERROR
         # Backend-authoritative permissions from this very snapshot (issue #19).
         # armed=True; the per-client armed/busy overlay happens client-side.
         # One safety-merge: build the policy state once, broadcast its merged

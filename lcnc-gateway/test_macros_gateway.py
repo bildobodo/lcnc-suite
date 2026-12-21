@@ -24,6 +24,8 @@ from link_fixture import connect_fake, current, use  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 import macro_files  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 FACE = """(MACRO Face top)
 (UNITS mm)
 (PARAM 1 depth "Depth" length 0.5 min=0 max=5)
@@ -90,7 +92,6 @@ class _Base(unittest.TestCase):
         current().stat.task_mode = linuxcnc.MODE_MDI
         current().stat.enabled = True
         current().stat.state = 1
-        current().stat.echo_serial_number = 0
         gateway._source_claims.clear()
         self.addCleanup(gateway._source_claims.clear)
         # every macro write names an armed writer (button gates BG-14)

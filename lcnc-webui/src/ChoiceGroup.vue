@@ -16,7 +16,11 @@
 //    (fire()'s req_id back): a REFUSAL of that very request ends its pending
 //    at once and says why at the option (Codex R25 OP-I04) — never one of an
 //    older request, which cannot cancel a newer choice. Not sent (latch,
-//    gate) = no pending.
+//    gate) = no pending. The checked option sends nothing — unless it offers
+//    itself `again` (Manual while the controller holds an error, 3b-2 A):
+//    the value does not change then, so the choice stays pending until its
+//    own positive reply is in AND the status shows the value with the reason
+//    gone, in either order.
 //
 // ONE Tab stop (roving tabindex), kept where the operator left it — a status
 // change never pulls focus to the checked option. All navigation keys are
@@ -50,7 +54,7 @@ const props = withDefaults(defineProps<{
    *  up with the mode row) instead of its own. */
   fill?: boolean;
   /** manual: send the choice, return its req_id (fire()) — null = not sent. */
-  act?: (value: V) => string | null;
+  act?: (value: V, again: boolean) => string | null;
 }>(), { activation: "manual" });
 const emit = defineEmits<{ (e: "choose", value: V): void }>();
 
@@ -61,6 +65,9 @@ const pending = ref<V | null>(null);
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 /** The request the pending option belongs to. */
 let pendingReq: string | null = null;
+/** The pending choice repeats the checked value; `answered`: its own ok. */
+let repeated = false;
+let answered = false;
 /** The roving stop: the checked option until the operator moves focus. */
 const stop = ref<number>(-1);
 
@@ -75,23 +82,35 @@ function clearPending() {
   pendingTimer = null;
   pending.value = null;
   pendingReq = null;
+  repeated = answered = false;
+}
+
+function settlePending() {
+  if (pending.value === null || props.modelValue !== pending.value) return;
+  const again = props.options.find(o => o.value === pending.value)?.again;
+  if (!repeated || (answered && again === false)) clearPending();
 }
 
 function choose(o: ChoiceOption<V>, el: HTMLElement) {
   if (props.activation !== "manual" || !props.act) { emit("choose", o.value); return; }
-  if (o.value === props.modelValue) return;
+  const again = o.value === props.modelValue;
+  if (again && (o.again !== true || (repeated && pending.value === o.value))) return;
   clearPending();
-  const reqId = props.act(o.value);
+  const reqId = props.act(o.value, again);
   if (reqId === null) return;          // not sent — fire() said why
   pending.value = o.value;
   pendingReq = reqId;
+  repeated = again;
   pendingTimer = setTimeout(() => {
     const shown = props.options.find(x => x.value === props.modelValue)?.label;
+    const still = repeated && props.modelValue === pending.value;
     clearPending();
-    showBtnHint(el, shown ? `Not confirmed — the machine shows ${shown}` : "Not confirmed yet");
+    showBtnHint(el, still ? "Not confirmed — the error still stands" : shown ? `Not confirmed — the machine shows ${shown}` : "Not confirmed yet");
   }, PENDING_MS);
   void awaitReply(reqId, PENDING_MS).then(r => {
-    if (pendingReq !== reqId || r?.ok !== false) return;
+    if (pendingReq !== reqId) return;
+    if (r?.ok === true) { answered = true; settlePending(); }
+    if (r?.ok !== false) return;
     clearPending();
     const why = String(r.error ?? "Refused");
     showBtnHint(el, why);
@@ -99,7 +118,7 @@ function choose(o: ChoiceOption<V>, el: HTMLElement) {
   });
 }
 
-watch(() => props.modelValue, v => { if (pending.value !== null && v === pending.value) clearPending(); });
+watch(() => [props.modelValue, props.options.find(o => o.value === pending.value)?.again], settlePending);
 // Another option set: the stop falls back to the checked option (an index
 // into the old set would land on some other value).
 watch(() => props.options.map(o => String(o.value)).join("|"), () => { stop.value = -1; });
@@ -151,6 +170,7 @@ function onKeydown(e: KeyboardEvent) {
       <MachineChoice v-for="(o, i) in options" :key="String(o.value)" :gate="o.gate"
                      :disabled="o.disabled" :reason="o.reason" :title="o.title"
                      :data-label="o.label" :checked="o.value === modelValue" :pending="o.value === pending"
+                     :attention="o.attention"
                      :tabindex="i === stopIndex() ? 0 : -1"
                      @choose="el => choose(o, el)">{{ o.label }}</MachineChoice>
     </div>

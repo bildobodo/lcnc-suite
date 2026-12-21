@@ -88,7 +88,7 @@ export type WsCommand =
   | { cmd: "estop_reset" }
   | { cmd: "machine_on" }
   | { cmd: "machine_off" }
-  | { cmd: "set_mode"; mode: number }
+  | { cmd: "set_mode"; mode: number; reselect?: boolean }
   // Homing
   | ({ cmd: "home_all" } & Via)
   | { cmd: "home"; axis: number }

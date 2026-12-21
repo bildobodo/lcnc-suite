@@ -847,6 +847,8 @@ class TestTaskModeConstants(unittest.TestCase):
 # say "go" (the question's own guards: test_start_ask*.py).
 import start_ask_fixture as _start_ask_fixture  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 _START_QUESTION_NEUTRAL = _start_ask_fixture.neutral()
 
 

@@ -115,6 +115,9 @@ from gateway_util import (
     evaluate_tlo_drift, evaluate_start_drift,
     TOOLSETTER_BASIS_KEYS, param_assigned_keys, toolsetter_assigned_keys, toolsetter_basis_view, toolsetter_ctx,
     controller_done,
+    controller_follow_refusal,
+    CONTROLLER_ERROR,
+    controller_rest_refusal,
     serial_reached,
     toolsetter_inputs_equal,
     RemapEnv, resolve_subroutine_dirs,
@@ -136,7 +139,7 @@ from gateway_util import (
     PROV_STAMPED,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
+from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -6628,6 +6631,71 @@ class _ByText:
 _BY_TEXT = _ByText()
 
 
+class _NotAtRest(_WriteRefused):
+    """A write refused because the controller does not rest (_rest_refusal):
+    nothing went out; what the caller did before it stands."""
+
+
+#: what waits for a controller at rest (3b-2 A): the interpreter's own work,
+#: and the switches — each runs emcTaskAbort or ends the MDI queue
+_REST_OPS = frozenset({"mdi", "task_plan_synch", "mode"})
+
+
+def _rest_fields(stat: Any) -> Dict[str, Any]:
+    """controller_rest_refusal's fields of ONE status image (no poll)."""
+    return {"echo": getattr(stat, "echo_serial_number", None), "state": getattr(stat, "state", None),
+            "interp_state": getattr(stat, "interp_state", None),
+            "queued": getattr(stat, "queued_mdi_commands", None)}
+
+
+def _still_refusal(stat: Any) -> Optional[str]:
+    """The machine stands and no joint homes, on ONE status image (no poll)."""
+    still = motion_still_of(getattr(stat, "inpos", None), getattr(stat, "current_vel", None))
+    if still is None:
+        return MOTION_UNKNOWN
+    if not still:
+        return MACHINE_BUSY
+    try:
+        homing = _status_runtime_mod.homing_active_of(getattr(stat, "joint", None), getattr(stat, "joints", None))
+    except (TypeError, ValueError, AttributeError) as e:
+        _trace.emit_exc("policy.homing_unreadable", e)
+        homing = None
+    if homing is None:
+        return HOMING_UNKNOWN
+    return HOMING_ACTIVE if homing else None
+
+
+def _rest_refusal(conn: Link, name: str, follows: Optional[int] = None, asked: bool = False) -> Optional[str]:
+    """Why the command `name` may not go out on `conn` now — None: it may (3b-2
+    A). In the write's thread, on the decision's image: the controller at
+    rest behind the last command written on this Link; for a switch and a
+    synch the machine standing too, no joint homing."""
+    if name not in _REST_OPS and not asked:
+        return None
+    try:
+        conn.stat.poll()
+    except Exception as e:  # noqa: BLE001 - no poll, no write
+        _trace.emit_exc("policy.rest_poll_failed", e)
+        return _STATUS_NOT_READ
+    fields, serial = _rest_fields(conn.stat), _cmd_serial(conn.cmd)
+    if follows is not None:
+        return controller_follow_refusal(fields, serial, follows, _CONTROLLER_CONSTS)
+    why = controller_rest_refusal(fields, serial, _CONTROLLER_CONSTS)
+    return why or (_still_refusal(conn.stat) if name != "mdi" else None)
+
+
+def _due_refusal(conn: Optional[Link], still: bool = False) -> Optional[str]:
+    """Why a write nobody asked for just now (a read-back, the boot heal, the
+    skip flag's clear) is not due — None: due (3b-2 A). On the status as last
+    polled by the caller, before any lock is taken: at an error, with work
+    under way or a state not read such a write does not begin, and stays due.
+    `still`: the machine must stand too (a synch, a switch)."""
+    if conn is None:
+        return LINK_CHANGED
+    return (controller_rest_refusal(_rest_fields(conn.stat), _cmd_serial(conn.cmd), _CONTROLLER_CONSTS)
+            or (_still_refusal(conn.stat) if still else None))
+
+
 async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD_WAIT_TIMEOUT,
                         claim: Optional["_StartClaim"] = None,
                         admit: Optional[Callable[[], Optional[str]]] = None,
@@ -6640,7 +6708,10 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                         start_ctx: Optional[_StartCtx] = None,
                         coord_job: Optional[_cb.ReadJob] = None,
                         coord_own: Optional["_OwnParamWrite"] = None,
-                        run_intent: Optional[str] = None) -> int:
+                        run_intent: Optional[str] = None,
+                        follows: Optional[int] = None,
+                        chosen: bool = False,
+                        at_rest: bool = False) -> int:
     """Run one command on the Link `conn` + optional wait_complete() on a
     worker thread (package 2b: the admission, the write, the serial the claim
     books and every wait slice belong to `conn`; a write whose Link is no
@@ -6724,6 +6795,15 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
 
     `run_intent`: a Step's branch ("start" / "continue") for the run record
     (_begin_run_basis, admission package stage 1, Codex R685 MT685-01).
+
+    The controller's REST (3b-2 A): an MDI line, a parameter synch and a mode
+    switch go out only to a controller at rest, on the decision's one image
+    (_rest_refusal) — in ADDITION to `admit`, whatever the caller. `follows`:
+    the serial of the gateway's own M6 this one line belongs behind
+    (controller_follow_refusal). `chosen`: the operator's own choice of
+    Manual — the declared way out of an error, judged by its class alone.
+    `at_rest`: this command too waits for it (run from line's spindle start:
+    it would clear an error its switch to AUTO is to find — R749 MT749-01).
 
     Caller must hold `_cmd_lock` — NML command channel is not thread-safe.
 
@@ -6869,6 +6949,12 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                 if not _link_is_current(conn):
                     _refused_before()
                     raise _WriteRefused(LINK_CHANGED)
+            if not is_stop and not chosen:
+                why_rest = _rest_refusal(conn, command.name, follows, at_rest)
+                if why_rest:
+                    _refused_before()
+                    _trace.emit("policy.not_at_rest", level="info", op=command.name, reason=why_rest)
+                    raise _NotAtRest(why_rest)
             if not is_stop:
                 # the reader's progress read again at the write's start (v3 §3)
                 why_err = _err_admission(conn)
@@ -6981,8 +7067,13 @@ TaskMode = Literal[1, 2, 3]   # linuxcnc.MODE_MANUAL / MODE_AUTO / MODE_MDI — 
 
 
 async def set_mode(mode: TaskMode, force: bool = False,
-                   admit: Optional[Callable[[], Optional[str]]] = None, conn: Optional[Link] = None):
+                   admit: Optional[Callable[[], Optional[str]]] = None, conn: Optional[Link] = None,
+                   chosen: bool = False):
     """Switch LinuxCNC task mode. Caller must hold `_cmd_lock`.
+
+    A switch that prepares a command goes out only to a controller at rest
+    (_rest_refusal, 3b-2 A): after an error the operator chooses Manual
+    first. `chosen`: that choice itself — its class judges it, not the rest.
 
     `admit` (Codex R217): the switch's last check, inside its write thread
     (_cmd_blocking) — the caller's class on a read taken there. Every switch
@@ -7027,7 +7118,7 @@ async def set_mode(mode: TaskMode, force: bool = False,
     def _admit_switch() -> Optional[str]:
         # the caller's class first: its reason is the more specific one
         return (admit() if admit is not None else None) or _interp_idle_refusal()
-    rc = await _cmd_blocking(c, op(linuxcnc.command.mode, mode), admit=_admit_switch)
+    rc = await _cmd_blocking(c, op(linuxcnc.command.mode, mode), admit=_admit_switch, chosen=chosen)
     if _cmd_rc_failed(rc):
         _trace.emit("task.mode_switch_refused", level="warn", mode=mode, rc=rc)
         raise ValueError(f"LinuxCNC refused the mode switch to {_MODE_NAMES.get(mode, mode)} (rc={rc})")
@@ -7620,7 +7711,8 @@ def _coord_standing(conn: Link) -> Optional[str]:
     return None
 
 
-async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: str) -> Tuple[bool, Optional[str]]:
+async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: str,
+                      admit: Optional[Callable[[], Optional[str]]] = None) -> Tuple[bool, Optional[str]]:
     """ONE coordinate read (see _coord_read_attempt). The lifetime of the
     attempt covers EVERY exit (R519 MT-I60 rest): once its first write
     began, an exit without a valid adoption — a refusal, an exception (a
@@ -7630,7 +7722,7 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
     Link starts open anyway). The cancel propagates; the cleanup stays."""
     st = {"attempted": False, "adopted": False}
     try:
-        return await _coord_read_attempt(conn, rows, deliberate, why, st)
+        return await _coord_read_attempt(conn, rows, deliberate, why, st, admit)
     finally:
         if st["attempted"] and not st["adopted"] and _coord_ledger.snapshot().link_seq == conn.seq:
             rev_f = _coord_ledger.book(_cb.ALL, "read_failed")
@@ -7638,8 +7730,12 @@ async def _coord_read(conn: Link, rows: Iterable[int], deliberate: bool, why: st
 
 
 async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool, why: str,
-                              st: Dict[str, bool]) -> Tuple[bool, Optional[str]]:
+                              st: Dict[str, bool],
+                              admit: Optional[Callable[[], Optional[str]]] = None) -> Tuple[bool, Optional[str]]:
     """ONE coordinate read (v3 §3, v4 §2–3, v5 §2). Caller holds _cmd_lock.
+    `admit`: the class of the command that reads as its FIRST write (a start,
+    a touch-off) — held at the forced switch and at every read line (3b-2 A,
+    Codex R748 MT-I207); None: a follow-up's read, its own right.
     On a PYTHON path the FULL job (it can confirm); on a DETECTOR path, only
     when `deliberate` (Offsets → Read), the DEBUG job (it can only find).
     (ok, reason): ok = the read completed and its result was adopted into
@@ -7687,11 +7783,12 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
         # the forced switch: `#<_…>` / `current_*` from the controller NOW
         # (Interp::synch); it books by the queue-loss rule, BEFORE rev0
         st["attempted"] = True                 # the first write begins here
-        await set_mode(linuxcnc.MODE_MDI, force=True, conn=conn)
+        await set_mode(linuxcnc.MODE_MDI, force=True, conn=conn, admit=admit)
         rev0 = _coord_ledger.snapshot().rev
         last_serial = None
         for line in job.lines:
-            rc = await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=COORD_LINE_WAIT_S, coord_job=job)
+            rc = await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=COORD_LINE_WAIT_S, coord_job=job,
+                                     admit=admit)
             serial = getattr(conn.cmd, "serial", None)
             if rc == getattr(linuxcnc, "RCS_ERROR", 3):
                 completion_error = True
@@ -7812,14 +7909,15 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
     return adopted, reason or finding
 
 
-async def _coord_read_safe(conn: Link, rows: Iterable[int], deliberate: bool, why: str) -> Tuple[bool, Optional[str]]:
+async def _coord_read_safe(conn: Link, rows: Iterable[int], deliberate: bool, why: str,
+                           admit: Optional[Callable[[], Optional[str]]] = None) -> Tuple[bool, Optional[str]]:
     """_coord_read for a caller that must not fail by it — a start (the
     basis is a verification term, never a refusal) and a post-write read (the
     write is done; its reply, cache adoption and stamp follow): a raise
     (a refused mode switch, a Link change, a failed poll) is a reason,
     traced. A cancel stays a cancel."""
     try:
-        return await _coord_read(conn, rows, deliberate, why)
+        return await _coord_read(conn, rows, deliberate, why, admit)
     except asyncio.CancelledError:
         raise
     except Exception as e:  # noqa: BLE001 - said as the read's reason; nothing confirmed
@@ -7871,7 +7969,8 @@ def _coord_pub_need() -> Optional[Tuple[int, set]]:
     return pub_index, later
 
 
-async def _coord_start_read(why: str, unchecked: bool = False) -> Optional[str]:
+async def _coord_start_read(why: str, unchecked: bool = False,
+                            admit: Optional[Callable[[], Optional[str]]] = None) -> Optional[str]:
     """The read slot of a program start (v3 §5.2 B, v5 §1.1 (a)): after the
     preparation (the start guard, the toolsetter sync), before the switch
     to AUTO. Only on a PYTHON path, only when the START need of the shown
@@ -7883,7 +7982,8 @@ async def _coord_start_read(why: str, unchecked: bool = False) -> Optional[str]:
     AUTO follows the read. It never refuses the start: the basis is a
     VERIFICATION term (MT509-04 A), run_start_check names it. Caller holds
     _cmd_lock. `unchecked`: the start runs under a redeemed `unchecked`
-    consent — NO read (v5 §1.1 last row, §3), the run stays unverified. The
+    consent — NO read (v5 §1.1 last row, §3), the run stays unverified.
+    `admit`: the start's class, at each of the read's writes (3b-2 A). The
     reason or None."""
     if unchecked:
         _trace.emit("coord.start_read_skipped", why=why, by="unchecked consent")
@@ -7897,7 +7997,7 @@ async def _coord_start_read(why: str, unchecked: bool = False) -> Optional[str]:
     if coordinate_basis_reason(_cb.need_start(rows)) is None:
         return None
     conn = link()
-    ok, reason = await _coord_read_safe(conn, rows, deliberate=False, why=why)
+    ok, reason = await _coord_read_safe(conn, rows, deliberate=False, why=why, admit=admit)
     return None if ok and reason is None else reason
 
 
@@ -8015,7 +8115,8 @@ def _coord_stat_matches(conn: Link, vals: _cb.ReadValues, axes: Sequence[int],
 
 
 async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapping[str, float],
-                                    pstate: Any, expect: Any) -> Tuple[Optional[str], Optional[Callable[..., Optional[str]]], bool]:
+                                    pstate: Any, expect: Any,
+                                    command: Optional[Callable[[], Optional[str]]] = None) -> Tuple[Optional[str], Optional[Callable[..., Optional[str]]], bool]:
     """The touch-off's coordinate admission (v2 §5.1, v5 §1, v5 §5, v6 §1):
     (refusal, the write's admit, post-write read wanted). After the hard
     gates: the delivery and the PATH; INCONSISTENT refused; UNCONFIRMED read
@@ -8027,7 +8128,8 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
     whole need CONFIRMED, a fresh poll equal to what the read compared).
     `interim` (Q511-1, explicit only) changes ONE cell — the DETECTOR path:
     as dbd14cab, refused only on a KNOWN contradiction; UNKNOWN stays
-    refused (v5 §1.4)."""
+    refused (v5 §1.4). `command`: the touch-off's class, at the read's
+    writes (3b-2 A)."""
     if route != "plane" and not 1 <= p <= 9:
         return f"Active fixture index {p} out of range", None, False
     cfg = _coord_config(conn)
@@ -8050,7 +8152,7 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
         return COORD_TXT_INCONSISTENT, None, False
     rows = set(_COORD_PLANE_ROWS) if route == "plane" else {p}
     if cls != _cb.CONFIRMED:
-        ok, why = await _coord_read(conn, rows, deliberate=False, why="touchoff")
+        ok, why = await _coord_read(conn, rows, deliberate=False, why="touchoff", admit=command)
         cls = _cb.classify(_coord_ledger.snapshot(), need, seq)
         if cls == _cb.INCONSISTENT:
             return COORD_TXT_INCONSISTENT, None, False
@@ -8172,7 +8274,12 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: Link) -> Op
     adopts nothing into the table). None, or why not (nothing adopted; the
     caller stamps nothing)."""
     before = _wcs_file_identity()
-    rc, how = await _synch_interp_params()
+    try:
+        rc, how = await _synch_interp_params()
+    except _NotAtRest as refused:
+        # a row that ended in an error leaves the controller in it: no synch,
+        # the caller's partial result stands (3b-2 A)
+        rc, how = None, str(refused)
     if rc is None or _cmd_rc_failed(rc):
         _trace.emit("wcs.read_back_failed", level="warn", what=what, rc=rc, how=how)
         return "Work offset written — table not read back"
@@ -11453,16 +11560,23 @@ def _rfl_clear_flag() -> None:
                 if safe_get("task_state", None) != linuxcnc.STATE_ON:
                     ok, why = False, "machine not on"
                     break
-                if safe_get("interp_state", None) != linuxcnc.INTERP_IDLE:
-                    idle_since = None
+                rest = _due_refusal(link(), still=True)
+                if rest is not None:       # an error, a waiting line, motion: no write begins (3b-2 A)
+                    why, idle_since = rest, None
                     await asyncio.sleep(0.05)
                     continue
                 idle_since = idle_since or time.monotonic()
                 if time.monotonic() - idle_since < 0.3:
                     await asyncio.sleep(0.05)
                     continue
+                def in_time() -> Optional[str]:
+                    return None if time.monotonic() < deadline else "no time left to clear it"
                 with _follow_up("skip_flag_clear", lk, _CALL_MDI_MODE, ("mdi", "#3116=0")):
-                    ok, why = await _rfl_mdi_step("#3116=0", timeout_s=10.0)
+                    try:
+                        ok, why = await _rfl_mdi_step("#3116=0", timeout_s=10.0, admit=in_time)
+                    except _NotAtRest as refused:   # changed since the look: the wait goes on
+                        ok, why, idle_since = False, str(refused), None
+                        continue
                 if ok or "in progress" not in why:
                     break
                 idle_since = None
@@ -11527,15 +11641,17 @@ async def _rfl_wait_interp_idle(timeout_s: float, grace_s: float = 2.0):
     return False, f"timeout after {timeout_s:.0f}s"
 
 
-async def _rfl_mdi_step(text: str, timeout_s: float, began: Optional[Callable[[], None]] = None):
+async def _rfl_mdi_step(text: str, timeout_s: float, began: Optional[Callable[[], None]] = None,
+                        admit: Optional[Callable[[], Optional[str]]] = None):
     """One locked MDI dispatch + lock-free completion wait. Returns (ok, reason).
-    `began`: called in the write's thread right before the line goes out."""
+    `began`: called in the write's thread right before the line goes out.
+    `admit`: the step's own admission, at the switch and at the line."""
     async with _get_cmd_lock():
         blocked = reject_if_auto_running()
         if blocked:
             return False, blocked.get("error", "busy")
-        await set_mode(linuxcnc.MODE_MDI)
-        await _cmd_blocking(link(), op(linuxcnc.command.mdi, text), wait=None, began=began)
+        await set_mode(linuxcnc.MODE_MDI, admit=admit)
+        await _cmd_blocking(link(), op(linuxcnc.command.mdi, text), wait=None, began=began, admit=admit)
     return await _rfl_wait_interp_idle(timeout_s)
 
 
@@ -11592,6 +11708,11 @@ def _rfl_entry_reached(entry: dict):
         if abs(float(pos[i]) - expected) > tol:
             return False, f"{key.upper()} at {float(pos[i]):.3f}, expected {expected:.3f}"
     return True, ""
+
+
+#: run from line's spindle start is taken before its switch to AUTO asks for
+#: a controller at rest (3b-2 A); the switch judges what became of it
+_RFL_SPINDLE_WAIT_S = 2.0
 
 
 async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
@@ -11699,9 +11820,11 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             async with _get_cmd_lock():
                 await set_mode(linuxcnc.MODE_MANUAL)
                 if spindle_dir == "forward":
-                    await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_FORWARD, spindle_speed), wait=None)
+                    await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_FORWARD, spindle_speed),
+                                        wait=_RFL_SPINDLE_WAIT_S, at_rest=True)
                 elif spindle_dir == "reverse":
-                    await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_REVERSE, spindle_speed), wait=None)
+                    await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_REVERSE, spindle_speed),
+                                        wait=_RFL_SPINDLE_WAIT_S, at_rest=True)
         _rfl_phase("starting")
         async with _get_cmd_lock():
             # The handler's admission is minutes old: the same current read
@@ -12013,6 +12136,8 @@ def _ts_read_back_due(st) -> bool:
     # there — it becomes due once the task leaves AUTO, not tried in vain
     if _machine_on_in_auto(st):
         return False
+    if _due_refusal(current_link(), still=True) is not None:
+        return False           # not begun at an error: due again once the controller rests
     return not (_get_cmd_lock().locked() or _rfl_busy() or _active_jogs or st.current_vel)
 
 
@@ -12948,11 +13073,9 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
         try:
             conn.stat.poll()
             if getattr(conn.stat, "state", None) == _CONTROLLER_CONSTS["RCS_ERROR"]:
-                # an interpreter error stays in the status until the next
-                # command (emctaskmain.cc taskPlanError): the job's own
-                # switch to MDI clears it, so the rest below is judged on
-                # the controller as it is now
-                await set_mode(linuxcnc.MODE_MDI, force=True, admit=admit)
+                # said before the drain and the run's number: only the
+                # operator's Manual ends an error (3b-2 A, Codex R748 Q748-1)
+                return {"ok": False, "error": CONTROLLER_ERROR}
             why = await _cal_drain_proof(conn)
             if why:
                 _trace.emit("cal.not_settled", level="warn", why=why)
@@ -13350,6 +13473,43 @@ class _Unhandled:
 _UNHANDLED = _Unhandled()
 
 
+#: the reselection found another state than the page showed
+MODE_CHANGED = "Mode changed meanwhile — choose again"
+
+
+async def _reselect_manual(mode: int, admit: Callable[[], Optional[str]]) -> Dict[str, Any]:
+    """Manual chosen again while task STANDS in MANUAL with an error (3b-2 A,
+    Codex R749 MT749-02): a job of its own — the switch goes out although the
+    mode is the same, task then clears its error marks (measured 2026-12-21).
+    Only on a read that shows exactly that, before the queue and at the write;
+    else nothing is written (from MDI the same switch would drop a waiting
+    line). From joint mode with every joint homed it puts motion back in
+    teleop: under the teleop return's own conditions (_teleop_return_refusal)."""
+    def reselect_admit() -> Optional[str]:
+        why = admit()
+        if why:
+            return why
+        st = link().stat           # the image admit() just took
+        if (getattr(st, "task_mode", None) != linuxcnc.MODE_MANUAL
+                or getattr(st, "state", None) != _CONTROLLER_CONSTS["RCS_ERROR"]):
+            return MODE_CHANGED
+        motion, homed = safe_get("motion_mode", None), _status_runtime_mod.homed_of(
+            safe_get("homed", None), safe_get("joints", 0))
+        if motion is None:
+            return MOTION_UNKNOWN
+        if motion == linuxcnc.TRAJ_MODE_FREE and homed:
+            # an unknown frame is held to the identity machine's conditions too
+            return _teleop_return_refusal(_sl_kins_class(_controller_read(True).state) != 1)
+        return None
+    if mode != linuxcnc.MODE_MANUAL:
+        return {"ok": False, "error": "Only Manual can be chosen again"}
+    why = reselect_admit()
+    if why:
+        return {"ok": False, "error": why}
+    await set_mode(mode, force=True, admit=reselect_admit, chosen=True)
+    return {"ok": True}
+
+
 async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
                               conn_key: Optional[str]) -> Any:
     """_handle_command_impl's commands: arm, E-Stop, power, the task mode, shutdown, abort. The reply, or _UNHANDLED
@@ -13459,7 +13619,9 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         why = admit()   # early: the reason without a queued write
         if why:
             return {"ok": False, "error": why}
-        await set_mode(mode, admit=admit)   # and at the write (R217)
+        if msg.get("reselect"):
+            return await _reselect_manual(mode, admit)
+        await set_mode(mode, admit=admit, chosen=mode == linuxcnc.MODE_MANUAL)   # and at the write (R217)
         return {"ok": True}
 
     if cmd == "shutdown":
@@ -14013,9 +14175,15 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         # The M6 block's finish/synch barrier holds the next MDI until the
         # change completes. LinuxCNC owns this queue and clears it on abort;
         # never wait for the operator here while holding _cmd_lock.
-        await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"T{tool_num} M6"), wait=None, admit=admit)
+        conn = link()
+        m6_serial: List[Optional[int]] = []
+        await _cmd_blocking(conn, op(linuxcnc.command.mdi, f"T{tool_num} M6"), wait=None, admit=admit,
+                            written=lambda: m6_serial.append(_cmd_serial(conn.cmd)))
         try:
-            await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"G43 H{tool_num}" if tool_num else "G49"), wait=None)
+            # behind THIS M6 only: the last command written here, exactly its
+            # echo, no line waiting (3b-2 A, Codex R717 MT717-01)
+            await _cmd_blocking(conn, op(linuxcnc.command.mdi, f"G43 H{tool_num}" if tool_num else "G49"), wait=None,
+                                follows=m6_serial[0] if m6_serial[0] is not None else -1)
         except _NOT_WRITTEN as refused:
             # the change is LinuxCNC's already: say what it runs without
             _trace.emit("tool.change_cut_short", level="warn", tool=tool_num, reason=str(refused))
@@ -14077,7 +14245,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             refused, ts_note = await _toolsetter_sync(armed, basis, step_admit)
             if refused:
                 return refused
-            coord_note = await _coord_start_read("auto_step", _start_unchecked(sctx))   # as Cycle Start (F-G5X)
+            coord_note = await _coord_start_read("auto_step", _start_unchecked(sctx), step_admit)   # as Cycle Start (F-G5X)
             # as Cycle Start, and the START from idle itself to the AUTO
             # write (Codex R684 MT684-01): idle WITHOUT a pause on the read —
             # INTERP_IDLE with the pause flag set is both, and a pause is the
@@ -14244,10 +14412,10 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             await set_mode(linuxcnc.MODE_MANUAL, admit=run_admit)
             if spindle_dir == "forward":
                 await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_FORWARD, spindle_speed),
-                                    wait=None, admit=run_admit)
+                                    wait=_RFL_SPINDLE_WAIT_S, admit=run_admit, at_rest=True)
             elif spindle_dir == "reverse":
                 await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_REVERSE, spindle_speed),
-                                    wait=None, admit=run_admit)
+                                    wait=_RFL_SPINDLE_WAIT_S, admit=run_admit, at_rest=True)
         admit = _basis_admit(basis, run_admit)
         await set_mode(linuxcnc.MODE_AUTO, admit=admit)
         try:
@@ -14448,7 +14616,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         if refused:
             return refused
         # F-G5X: the read slot — after the preparation, before AUTO (v3 §5.2 B)
-        coord_note = await _coord_start_read("cycle_start", _start_unchecked(sctx))
+        coord_note = await _coord_start_read("cycle_start", _start_unchecked(sctx), run_admit)
         # The switch to AUTO aborts an MDI started since the snapshot
         # (Codex R216's rule): the class on a current read first, then at
         # the switch's write and at the start's, each with the kinematics
@@ -15177,7 +15345,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # the drain and the write's own admit (v2 §5.1, v5 §5, v6 §1)
         _p_target = 6 if route == "plane" else finite_int(pstate.g5x_index if pstate.g5x_index is not None else 0)
         _cconn = link()
-        _cwhy, _cadmit0, _cpost = await _coord_touchoff_admission(_cconn, route, _p_target, values, pstate, _expect)
+        _cwhy, _cadmit0, _cpost = await _coord_touchoff_admission(_cconn, route, _p_target, values, pstate, _expect,
+                                                                        command=lambda: _decision()[0])
 
         def _cadmit() -> Optional[str]:
             # the write's own admit (MT-I202): the target, the coordinates on
@@ -15890,6 +16059,8 @@ def _reserved_fixture_heal_tick(st, polled_link: Optional["Link"] = None) -> Non
         return
     if time.monotonic() - _reserved_heal_last_try < 5.0:
         return
+    if _due_refusal(owner, still=True) is not None:
+        return                 # not begun at an error: due again once the controller rests
     try:
         _reserved_heal_task = asyncio.get_running_loop().create_task(_reserved_fixture_heal(current_link()))
     except RuntimeError as exc:  # no loop — should not happen in the status loop

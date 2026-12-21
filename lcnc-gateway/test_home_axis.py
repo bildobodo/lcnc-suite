@@ -23,6 +23,8 @@ from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 XYZ_ROWS = axis_joint_rows(list("XYZ"), 3, list("XYZ"))[0]
 
 

@@ -17,6 +17,8 @@ from calc_lifetime import ActionLedger, Generation  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 from tool_io_fixture import settled_job  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 RCS_DONE, RCS_EXEC, RCS_ERROR = 1, 2, 3
 EXEC_DONE = 2
 

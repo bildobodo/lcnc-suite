@@ -133,6 +133,66 @@ test("an older request's refusal never cancels a newer choice", async ({ page })
   await expect(auto).not.toHaveAttribute("aria-busy", "true");
 });
 
+// 3b-2 A (Codex R749 MT749-02, R750): a controller error is ended by Manual —
+// amber from every mode (operator 2026-12-21, variant A), and to be chosen
+// once more while Manual itself is active.
+test("Manual at a controller error: amber in every mode, chosen again in Manual, confirmed by its ok AND the cleared status", async ({ page }) => {
+  await open(page);
+  const manual = option(page, "Task mode", "Manual"), mdi = option(page, "Task mode", "MDI");
+  const modes = async () => (await sent()).filter(c => c.cmd === "set_mode").map(({ mode, reselect }) => ({ mode, reselect }));
+  const reply = async (ok: boolean) => {
+    const c = (await sent()).filter(x => x.cmd === "set_mode").at(-1)!;
+    await ctl({ op: "raw", frame: { type: "reply", cmd: c.cmd, req_id: c.req_id, ok } });
+  };
+  const status = (data: Record<string, unknown>) => ctl({ op: "status_delta", data });
+  // no error: the checked option sends nothing
+  await status({ controller_error: false });
+  await manual.click();
+  expect(await modes()).toEqual([]);
+  await expect(manual).not.toHaveClass(/attention/);
+  // in MDI: amber, the selection stays with MDI, a plain choice
+  await status({ controller_error: true, task_mode: 3 });
+  await expect(manual).toHaveClass(/attention/);
+  await expect(mdi).toHaveAttribute("aria-checked", "true");
+  await expect(mdi).not.toHaveClass(/attention/);
+  await manual.click();
+  await expect.poll(modes).toEqual([{ mode: 1, reselect: undefined }]);
+  await status({ controller_error: false, task_mode: 1 });
+  await expect(manual).not.toHaveAttribute("aria-busy", "true");
+  await expect(manual).not.toHaveClass(/attention/);
+  // in Manual: chosen again, both orders of the reply and the status
+  for (const first of ["reply", "status"] as const) {
+    await status({ controller_error: true });
+    await expect(manual).toHaveClass(/attention/);
+    await expect(manual).not.toHaveAttribute("aria-disabled", "true");
+    await ctl({ op: "clearCmds" });
+    await manual.click();
+    await expect.poll(modes, first).toEqual([{ mode: 1, reselect: true }]);
+    await status({ controller_error: null });             // not read: no confirmation
+    if (first === "reply") await reply(true);
+    else await status({ controller_error: false });
+    await page.waitForTimeout(200);                       // the half alone confirms nothing
+    await expect(manual, `${first} alone`).toHaveAttribute("aria-busy", "true");
+    if (first === "reply") await status({ controller_error: false });
+    else await reply(true);
+    await expect(manual, `${first} first`).not.toHaveAttribute("aria-busy", "true");
+  }
+});
+
+test("Manual chosen again: the mode changed meanwhile is no confirmation", async ({ page }) => {
+  await open(page);
+  const manual = option(page, "Task mode", "Manual");
+  await ctl({ op: "status_delta", data: { controller_error: true } });
+  await expect(manual).toHaveClass(/attention/);
+  await manual.click();
+  await expect(manual).toHaveAttribute("aria-busy", "true");
+  const c = (await sent()).find(x => x.cmd === "set_mode")!;
+  await ctl({ op: "raw", frame: { type: "reply", cmd: c.cmd, req_id: c.req_id, ok: true } });
+  await ctl({ op: "status_delta", data: { controller_error: false, task_mode: 3 } });
+  await expect(page.locator(".btnHint")).toHaveText("Not confirmed — the machine shows MDI", { timeout: 7000 });
+  await expect(manual).not.toHaveAttribute("aria-busy", "true");
+});
+
 test("a reserved work offset stays focusable and explains itself where it is pressed — nothing is sent", async ({ page }) => {
   await open(page);
   const g59 = option(page, "Work offset", "G59");

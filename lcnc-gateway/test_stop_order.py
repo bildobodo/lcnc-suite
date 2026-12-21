@@ -37,6 +37,8 @@ from test_sl_gateway import JI, _SL, _SerialCmd  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
 from gateway_util import joint_jog_map  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 JOG, JOG_Y = {"cmd": "jog_cont", "axis": 0, "vel": 5.0}, {"cmd": "jog_cont", "axis": 1, "vel": 6.0}
 LEASED = {**JOG, "lease": 3}
 #: what the gateway keeps of the INI per Link

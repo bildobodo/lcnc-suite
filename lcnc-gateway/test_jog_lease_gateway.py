@@ -41,6 +41,8 @@ from test_admission_fields import ws_endpoint_task  # noqa: E402
 from test_button_gates import _RecordingCmd, _payload, _run, controller_reads  # noqa: E402
 from test_button_gates_d import _Writer  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 JC, JS = linuxcnc.JOG_CONTINUOUS, linuxcnc.JOG_STOP
 
 

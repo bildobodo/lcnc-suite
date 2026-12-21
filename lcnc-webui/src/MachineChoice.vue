@@ -19,6 +19,8 @@ const props = defineProps<{
   reason?: string;
   /** Requested, not yet confirmed by the machine. */
   pending?: boolean;
+  /** Stands out as the way out of an error (ChoiceOption.attention). */
+  attention?: boolean;
   /** The option's own title while it is open. A PROP, not a fallthrough
    *  attribute: an attribute would override the reason below even when it
    *  is undefined — every dimmed mode / WCS option lost its reason that way
@@ -50,7 +52,7 @@ function activate(e: MouseEvent) {
           :aria-checked="checked ? 'true' : 'false'"
           :aria-disabled="isDisabled ? 'true' : undefined"
           :aria-busy="pending ? 'true' : undefined"
-          :class="{ checked, pending, dimmed: isDisabled }"
+          :class="{ checked, pending, attention, dimmed: isDisabled }"
           :title="gateExplain.active.value ? gateExplain.reason.value : title"
           @click="activate"><slot /></button>
 </template>

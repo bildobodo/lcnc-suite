@@ -29,6 +29,8 @@ from link_fixture import load_program  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 from test_coord_gateway import _Base, _publish, _run  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 #: the REAL start guard (the base patches it out): its #3116 clear is the start's own write
 REAL_START_GUARD = gateway._start_guard
 SRC = "G0 X10 Y10\nG1 X20 F100\nM2\n"

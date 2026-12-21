@@ -694,6 +694,8 @@ class TestTheParseRecordsItsSelections(unittest.TestCase):
 
 import unittest.mock  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -6964,6 +6964,54 @@ def serial_passed(echo: Optional[int], serial: Optional[int]) -> bool:
     return isinstance(echo, int) and isinstance(serial, int) and serial_diff(echo, serial) > 0
 
 
+#: Task holds an error of an earlier command (RCS_ERROR stays until a NEWLY read
+#: command, emctaskmain.cc 3396-3407): Manual is the operator's own way out
+CONTROLLER_ERROR = "Controller error — choose Manual, then retry"
+#: work of an earlier command still under way or waiting (a queued MDI line)
+CONTROLLER_BUSY = "Controller busy — try again"
+CONTROLLER_UNREAD = "Controller state unknown — try again"
+
+
+def controller_rest_refusal(fields: dict, serial: Optional[int], consts: Optional[dict] = None) -> Optional[str]:
+    """None: the controller RESTS — nothing of an earlier command is under
+    way or waiting, by ONE status image `fields` = {echo, state, interp_state,
+    queued}; else why not (3b-2 A). Pure.
+
+    IDLE alone proves nothing: a queued MDI line waits at IDLE
+    (emctaskmain.cc 1428-1440), and handed on it is counted 0 a cycle before
+    it runs (670-678). RCS_DONE is task's own overall condition (3552-3561);
+    `serial`, the last command written on this channel, must have been echoed
+    in the same image, else the image is the predecessor's (Codex R715
+    MT715-03; the compare is LinuxCNC's own, serial_reached). RCS_ERROR is no
+    rest whatever the rest shows (R746 MT746-01). An unread field refuses."""
+    c = consts or {}
+    state, queued, interp = fields.get("state"), fields.get("queued"), fields.get("interp_state")
+    if state == c.get("RCS_ERROR", CONTROLLER_RCS_ERROR):
+        return CONTROLLER_ERROR
+    if state is None or queued is None or interp is None or fields.get("echo") is None or serial is None:
+        return CONTROLLER_UNREAD
+    if (state != c.get("RCS_DONE", CONTROLLER_RCS_DONE) or queued != 0
+            or interp != c.get("INTERP_IDLE", CONTROLLER_INTERP_IDLE) or not serial_reached(fields["echo"], serial)):
+        return CONTROLLER_BUSY
+    return None
+
+
+def controller_follow_refusal(fields: dict, serial: Optional[int], follows: int,
+                              consts: Optional[dict] = None) -> Optional[str]:
+    """None: the ONE line behind the gateway's own command `follows` (the
+    length offset after its M6) may go out while that command runs: it is the
+    last command written here (`serial`), the status echoes EXACTLY it — a
+    later echo is a foreign command (Codex R717 MT717-01) —, no line waits
+    and no error stands. Pure. It proves nothing about the command's own
+    outcome."""
+    c = consts or {}
+    if fields.get("state") == c.get("RCS_ERROR", CONTROLLER_RCS_ERROR):
+        return CONTROLLER_ERROR
+    if fields.get("state") is None or fields.get("queued") is None or fields.get("echo") is None or serial is None:
+        return CONTROLLER_UNREAD
+    return None if serial == follows == fields["echo"] and fields["queued"] == 0 else CONTROLLER_BUSY
+
+
 def controller_done(fields: dict, obs: dict, polled_at: float, owner_seq: int, proof_window_s: float,
                     consts: Optional[dict] = None) -> Tuple[Optional[str], Tuple[Optional[float], Optional[tuple]]]:
     """(outcome, mark) for ONE written command `obs` = {state, serial, sent_t,

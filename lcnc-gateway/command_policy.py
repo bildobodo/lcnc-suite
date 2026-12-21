@@ -239,8 +239,10 @@ _R_TOOL_CHANGE_PENDING: Requirement = (lambda s: s.tool_change_pending is True,
 #: a mode switch and a tool-table write whose reload would wait behind the motion
 MACHINE_MOVING_WAIT = "Machine moving — wait until it stands"
 _R_STANDS: Requirement = (lambda s: s.motion_still is True, MACHINE_MOVING_WAIT)
-_R_HOMING_KNOWN: Requirement = (lambda s: s.homing_active is not None, "Homing state unknown — wait for status")
-_R_NOT_HOMING: Requirement = (lambda s: s.homing_active is False, "Homing in progress — wait until it ends")
+HOMING_UNKNOWN = "Homing state unknown — wait for status"
+HOMING_ACTIVE = "Homing in progress — wait until it ends"
+_R_HOMING_KNOWN: Requirement = (lambda s: s.homing_active is not None, HOMING_UNKNOWN)
+_R_NOT_HOMING: Requirement = (lambda s: s.homing_active is False, HOMING_ACTIVE)
 _R_COORD_REACHABLE: Requirement = (lambda s: s.is_homed or s.coord_without_homing,
                       "Not homed — MDI and Auto need Home All")
 # The confirmed G30 read synchs the interpreter, which LinuxCNC refuses with
@@ -1547,7 +1549,9 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
                                              clamp=True, required=True)},
     "set_optional_stop": {"value": Flag(required=True)},
     "set_block_delete":  {"value": Flag(required=True)},
-    "set_mode": {"mode": Enum(frozenset({1, 2, 3}), required=True)},      # MANUAL / AUTO / MDI
+    # MANUAL / AUTO / MDI; reselect: Manual once more, standing in it with a
+    # controller error (3b-2 A) — a job of its own, never a plain choice
+    "set_mode": {"mode": Enum(frozenset({1, 2, 3}), required=True), "reselect": Flag()},
     # --- program run
     # the start question (start message, plans v2/v3, Codex R502–R504): the
     # page's claim of its own check, its attempt and the load it shows; the

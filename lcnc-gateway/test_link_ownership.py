@@ -31,6 +31,8 @@ import link_fixture  # noqa: E402
 from link_fixture import (FakeConnection, connect_fake, current, disconnect, raw_status, restore_after,  # noqa: E402
                           swap_connection)
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 
 class _Chan:
     """A command channel that books what reached it."""

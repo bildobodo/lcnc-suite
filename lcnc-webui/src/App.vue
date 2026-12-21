@@ -1158,7 +1158,10 @@ function setKinsMode(t: number): string | null {
 // Task mode (the strip's Mode group): its req_id back to the group. The
 // gate per target (button gates BG-04): MANUAL modeManual, MDI / AUTO
 // modeCoord — the gateway re-checks the same rule.
-function setTaskMode(m: number): string | null {
+// `again`: Manual chosen once more to clear a controller error — a job of its
+// own the gateway sends only while it still finds exactly that (3b-2 A).
+function setTaskMode(m: number, again = false): string | null {
+  if (again) return m === TASK_MODE_MANUAL ? fire({ cmd: "set_mode", mode: m, reselect: true }, "modeManual") : null;
   return fire({ cmd: "set_mode", mode: m }, m === TASK_MODE_MANUAL ? "modeManual" : "modeCoord");
 }
 // TWP re-orient: re-solve the head at the CURRENT table pose. Unlike the
@@ -1269,6 +1272,7 @@ const spindleOvrReason = computed(() =>
 const RAPID_OVR_REASON = "Rapid override not read yet — wait for the status";
 
 const taskMode = computed(() => st.value.task_mode ?? 0);
+const controllerError = computed<boolean | null>(() => st.value.controller_error ?? null);
 const activeGWords = computed(() => gCodeWords(st.value.gcodes));
 const activeMWords = computed(() => mCodeWords(st.value.mcodes));
 const activeGcodes = computed(() => activeGWords.value.join(" "));
@@ -3130,6 +3134,7 @@ watch(viewerGcode, (newGcode) => {
         :limitState="limitState"
         :moveOff="moveOff"
         @update:jogIncrement="jogIncrement = $event"
+        :controllerError="controllerError"
         :modeAct="setTaskMode"
       />
 

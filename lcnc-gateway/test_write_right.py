@@ -37,6 +37,8 @@ from test_jog_lease_gateway import JC, JS, TestClient, _Lease, _Ws  # noqa: E402
 from test_sl_gateway import _SL  # noqa: E402
 from test_tool_proof_gateway import TABLE, _Tools  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 LC = gateway.LINK_CHANGED
 
 

@@ -54,7 +54,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _no_host_nml_and_the_connection_as_found():
+def _no_host_nml_and_the_connection_as_found(request):
     """Per test: the host's NML never answers (``gateway._nml_connectable``
     is False unless the test patches it — a test that saves and restores it
     restores this), and no test leaves a connection behind for the next:
@@ -88,6 +88,7 @@ def _no_host_nml_and_the_connection_as_found():
         gw._err_unsecured.clear()
         link_fixture.SHARED_READS.clear()
         link_fixture.AGED_WAITS.clear()
+        link_fixture.RESTS = getattr(request.module, "CONTROLLER_RESTS", False) is True
     yield
     if gw is not None:
         gw._nml_connectable = saved_probe

@@ -26,6 +26,14 @@ itself, and notes every field a write's thread reads there (SHARED_READS —
 conftest fails the test), also a write that never asked for its own channel
 (_writes_now). `conn.stat` stays the fake.
 
+THE CONTROLLER AT REST (3b-2 A): an MDI line, a synch and a switch go out
+only to a controller at rest. A test module whose subject is something else
+says `CONTROLLER_RESTS = True`: a field of the rest its fake does NOT set
+reads as a controller's that finished every command at once — DONE, no line
+waiting, standing, no joint homing, the echo of the last command written. A
+field the test sets wins, `None` included; without the constant an unset
+field stays unread and refuses, as in the product.
+
 The MESSAGE SOURCE (F-FLOOD): production Links carry err_client's
 ReaderSource — the reader's stream, writes admitted only while it is ready,
 never a fallback. A test's `err` is a fake channel (`poll()`); the fixture
@@ -247,16 +255,44 @@ def _writes_now(status: Any) -> bool:
     return True
 
 
+#: this test's module says its controller rests (conftest)
+RESTS = False
+_UNSET = object()
+
+
+def _at_rest(raw: Any, cmd: Any, name: str) -> Any:
+    """What `name` reads on a controller at rest, where the test claims none
+    (_UNSET: no field of the rest, or no test at rest)."""
+    if not RESTS:
+        return _UNSET
+    if name == "echo_serial_number":
+        serial = getattr(cmd, "serial", None)
+        return serial if isinstance(serial, int) else _UNSET
+    if name == "joint":
+        n = getattr(raw, "joints", None)
+        return tuple({"homing": 0} for _ in range(n if isinstance(n, int) and n > 0 else 3))
+    return {"state": linuxcnc.RCS_DONE, "queued_mdi_commands": 0, "inpos": True, "current_vel": 0.0,
+            }.get(name, _UNSET)
+
+
 class SharedStatus:
     """The shared status channel: `raw`, the test's fake, under every name."""
 
-    def __init__(self, raw: Any) -> None:
+    def __init__(self, raw: Any, cmd: Any = None) -> None:
         object.__setattr__(self, "raw", raw)
+        object.__setattr__(self, "cmd", cmd)
 
     def __getattr__(self, name: str) -> Any:
         if name != "poll" and name not in _SAME_IN_EVERY_CHANNEL and _writes_now(self):
             SHARED_READS.append(name)
-        return getattr(self.raw, name)
+        try:
+            return getattr(self.raw, name)
+        except AttributeError:
+            # `joint` only for the write's own look at the homing (WriteChannel)
+            value = _UNSET if name == "joint" else _at_rest(self.raw, self.cmd, name)
+            if value is _UNSET:
+                raise
+            return value
 
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(self.raw, name, value)
@@ -270,8 +306,9 @@ class WriteChannel:
     fake (what the test lets happen at a poll happens) and copies its fields.
     `tool_table` is read live, as the binding reads it (the mmap)."""
 
-    def __init__(self, raw: Any) -> None:
+    def __init__(self, raw: Any, cmd: Any = None) -> None:
         self._raw = raw
+        self._cmd = cmd
         self._seen: dict[str, Any] = {}
 
     def poll(self) -> None:
@@ -284,6 +321,9 @@ class WriteChannel:
                     value = getattr(self._raw, name)
                     if not callable(value):
                         seen[name] = copy.deepcopy(value)
+        for name in ("state", "queued_mdi_commands", "inpos", "current_vel", "echo_serial_number", "joint"):
+            if name not in seen and (value := _at_rest(self._raw, self._cmd, name)) is not _UNSET:
+                seen[name] = value
         self._seen = seen
 
     def __getattr__(self, name: str) -> Any:
@@ -325,21 +365,22 @@ def raw_status(stat: Any) -> Any:
     return stat.raw if isinstance(stat, SharedStatus) else stat
 
 
-def _channels(stat: Any) -> tuple[Any, Any]:
+def _channels(stat: Any, cmd: Any = None) -> tuple[Any, Any]:
     """The two status channels of a Link over one fake, as in production."""
-    return SharedStatus(stat), WriteChannel(stat)
+    return SharedStatus(stat, cmd), WriteChannel(stat, cmd)
 
 
 def link_over(stat: Any, cmd: Any, err: Any, seq: int) -> gateway.Link:
     """A Link over the test's fakes."""
-    status, write_status = _channels(stat)
+    status, write_status = _channels(stat, cmd)
     return gateway.Link(status=status, write_status=write_status, cmd=cmd, err=err, pid=None, seq=seq)
 
 
 def publish(stat: Any, cmd: Any = None, err: Any = None) -> Optional[gateway.Link]:
     """The gateway's OWN publish (_publish_link: its traces, its cleared
     caches) of a Link over these fakes — the test restores (restore_after)."""
-    return gateway._publish_link(*_channels(stat), cmd or linuxcnc.command(), err or linuxcnc.error_channel(), None)
+    cmd = cmd or linuxcnc.command()
+    return gateway._publish_link(*_channels(stat, cmd), cmd, err or linuxcnc.error_channel(), None)
 
 
 @dataclass

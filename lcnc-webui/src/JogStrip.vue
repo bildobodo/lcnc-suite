@@ -27,7 +27,7 @@ import {
 const props = defineProps<{
   /** Send a task-mode / kinematics-frame choice; its req_id (fire()) — the
    *  group correlates the reply with its option (Codex R25 OP-I04). */
-  modeAct: (mode: number) => string | null;
+  modeAct: (mode: number, again: boolean) => string | null;
   frameAct: (type: number) => string | null;
   axes: string[];
   /** The jog speeds the pad jogs with (units / s) — set in Speeds. */
@@ -38,6 +38,8 @@ const props = defineProps<{
   iniIncrements: number[] | null;
   jogDisabled: boolean;
   taskMode: number;
+  /** Task holds an error (status.controller_error); null: not read. */
+  controllerError: boolean | null;
   /** Jogging before homing (package E, BG-07): viewer_init's declaration and
    *  whether every joint is homed — before homing a closed axis is dimmed
    *  with its reason and the head states the joint jog and its cap. */
@@ -99,11 +101,15 @@ const planeTitle = computed(() => {
 // task mode and kinematics frame send machine commands — radios in a
 // toolbar, MANUAL activation, the checked option the confirmed state; the
 // step increment is local — a plain radio group (the arrows choose).
-const modeOptions: ChoiceOption<number>[] = [
-  { value: TASK_MODE_MANUAL, label: "Manual", gate: "modeManual" },
+const modeOptions = computed<ChoiceOption<number>[]>(() => [
+  // Manual ends a controller error, from every mode: amber while it stands,
+  // and to be chosen once more in Manual itself (3b-2 A)
+  { value: TASK_MODE_MANUAL, label: "Manual", gate: "modeManual",
+    attention: props.controllerError === true, again: props.controllerError,
+    title: props.controllerError === true ? "Clears the controller error" : undefined },
   { value: TASK_MODE_MDI, label: "MDI", gate: "modeCoord" },
   { value: TASK_MODE_AUTO, label: "Auto", gate: "modeCoord" },
-];
+]);
 const frameOptions = computed<ChoiceOption<number>[]>(() => [
   { value: 0, label: "Machine", gate: "jogFrame", title: "Identity kinematics — jog along machine axes" },
   { value: 1, label: "TCP", gate: "jogFrame", title: "TCP kinematics — jog in the work frame" },
@@ -706,7 +712,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
           </div>
         </div>
         <div class="choiceBlock stack-tight">
-          <span class="label-muted">Mode</span>
+          <span class="label-muted sectionHelp">Mode <HelpIcon label="Mode">Manual ends MDI: lines still waiting are dropped; spindle and coolant keep running.</HelpIcon></span>
           <ChoiceGroup label="Task mode" :options="modeOptions" :modelValue="taskMode" :act="modeAct" />
         </div>
         <!-- Jog frame: switchable-kins machines only (Heidenhain 3D-ROT /

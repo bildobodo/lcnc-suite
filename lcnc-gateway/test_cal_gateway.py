@@ -26,6 +26,8 @@ from link_fixture import current, swap_connection, FakeConnection  # noqa: E402
 from probe_book import ProbeBook  # noqa: E402
 from settings_store import SettingsStore  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 ROOT = Path(__file__).resolve().parents[1]
 DECLARED = gateway._declared_linear_unit      # (the fixture replaces it)
 CAL = {"3014": 99, "3015": 20, "3033": 20, "3036": 0}

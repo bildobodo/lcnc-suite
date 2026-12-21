@@ -26,6 +26,8 @@ from test_button_gates import controller_reads, joint_outside  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 LIMITS = cp.MachineLimits(n_axes=3, n_joints=3, max_jog_velocity=50.0, max_spindle_speed=3000.0,
                           max_feed_override=1.5, min_spindle_override=0.5, max_spindle_override=1.2,
                           max_linear_velocity=100.0, declared_vars=frozenset({3014, 3100, 3054}))

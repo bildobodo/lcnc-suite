@@ -92,8 +92,8 @@ class _SerialCmd(_RecordingCmd):
 
         def call(*args, **kwargs):
             r = rec(*args, **kwargs)
-            if name not in self.broken:
-                self.serial += 1
+            if name in self.broken and self._from is not None:
+                self._from -= 1        # _RecordingCmd counted it
             return r
         return call
 

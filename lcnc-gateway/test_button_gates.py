@@ -308,6 +308,20 @@ def _run(coro):
 class _RecordingCmd:
     def __init__(self):
         self.calls = []
+        self.serial = 0
+
+    @property
+    def serial(self):
+        """The channel counts its commands, as the binding does — from what a
+        test set (None: a binding that offers no number)."""
+        return None if self._from is None else self._from + self._sent()
+
+    @serial.setter
+    def serial(self, value):
+        self._from = None if value is None else value - self._sent()
+
+    def _sent(self):
+        return sum(c[0] != "wait_complete" for c in self.calls)
 
     def __getattr__(self, name):
         def record(*args, **kwargs):
@@ -1084,6 +1098,8 @@ class TestWatchdogSendSaysWhatHappened(unittest.TestCase):
 # publication of the program — start_ask_fixture.neutral() lets the ONE rule
 # say "go" (the question's own guards: test_start_ask*.py).
 import start_ask_fixture as _start_ask_fixture  # noqa: E402
+
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
 _START_QUESTION_NEUTRAL = _start_ask_fixture.neutral()
 
