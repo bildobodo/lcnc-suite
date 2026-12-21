@@ -681,18 +681,37 @@ class TestHandlerExecution(unittest.TestCase):
         # the start's first write
         _ts_section(self)
         self._with_program()
-        for name, send in (("cycle_start", lambda: self._send({"cmd": "cycle_start"})),
-                           ("auto_step", lambda: self._send({"cmd": "auto_step"})),
-                           ("auto_run", lambda: self._auto_run()[0])):
+        for name, send in (("cycle_start", lambda: (self._send({"cmd": "cycle_start"}), [])),
+                           ("auto_step", lambda: (self._send({"cmd": "auto_step"}), [])),
+                           ("auto_run", lambda: self._auto_run()),
+                           ("auto_run with safe Z (the sequence)", lambda: self._auto_run(safe_z=True))):
             with self.subTest(start=name):
                 cmd = self._rcs()
                 gateway._ts_basis.clear()
                 count, patch_ = self._unhomed_at_the_first_thread_read()
                 with patch_:
-                    r = send()
+                    r, spawned = send()
                 self.assertGreaterEqual(count[0], 1, "the change never happened")
                 self.assertFalse(r["ok"], r)
-                self.assertEqual(self._writes(cmd), [], "no values, no start")
+                self.assertEqual((self._writes(cmd), spawned), ([], []), "no values, no start, no sequence")
+
+    def test_an_mdi_line_unhomed_since_the_snapshot_is_refused_before_any_write_thread(self):
+        # the line's class on a current read before the switch is queued
+        from test_button_gates import closing_at_thread_read
+        for mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_MANUAL):
+            with self.subTest(mode=mode):
+                cmd = self._rcs()
+                current().stat.task_mode = mode
+                st = current().stat
+                homed = st.homed
+                self.addCleanup(setattr, st, "homed", homed)
+                st.homed = (0,) * len(homed)
+                count, patch_ = closing_at_thread_read(0, lambda: None)
+                with patch_:
+                    r = self._send({"cmd": "mdi", "text": "G0 X1"})
+                self.assertEqual(count[0], 0, "refused before any write thread")
+                self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("ready", True)})
+                self.assertEqual(self._writes(cmd), [])
 
     def test_an_mdi_line_unhomed_at_its_first_write_writes_nothing(self):
         for mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_MANUAL):
