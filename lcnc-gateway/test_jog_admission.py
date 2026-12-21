@@ -774,15 +774,25 @@ class TestOnePollDecidesAJog(_Switchable):
 
 
 class TestAnIniThatDoesNotOpen(_SL):
-    """3b-2 B: a jog whose INI cannot be opened (its facts stay unread and
-    are asked for again at every decision) gets its ordinary answer."""
+    """3b-2 B, Codex R750 MT-I209: a jog whose INI cannot be opened. Its facts
+    stay unread for the ONE write that asked (_WriteIni) — the mapping was
+    asked for again after the decision's image, and a jog admitted before
+    the interpreter began to read went out after it."""
 
-    def test_a_homed_jog(self):
-        opened = []
+    def trial(self, change, error):
+        """The interpreter begins to read at the first open `change` its
+        image ("before"), or at the first one after it."""
+        st, opened = link_fixture.raw_status(current().stat), {"before": 0, "after": 0}
+        self.addCleanup(setattr, st, "interp_state", st.interp_state)
 
-        def ini(path):
-            opened.append(path)
-            raise OSError("not readable")
+        def ini(_path):
+            mine = getattr(gateway._writing, "mine", None)
+            if mine is not None:
+                when = "after" if mine[1].imaged else "before"
+                opened[when] += 1
+                if when == change:
+                    st.interp_state = gateway.linuxcnc.INTERP_READING
+            raise error("inifile.open failed")
         for name in ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
                      "_joint_jog_cache", "_axis_joint_cache", "_servo_period_cache", "_coord_cfg"):
             p = mock.patch.object(gateway, name, None)
@@ -790,12 +800,17 @@ class TestAnIniThatDoesNotOpen(_SL):
             self.addCleanup(p.stop)
         with mock.patch.object(gateway.linuxcnc, "ini", ini):
             r = self.jog(1)
-        self.assertTrue(opened, "the case did not happen")
-        self.assertEqual((r, self.jog_writes()), ({"ok": True}, [(JC, 0, 0, 5.0)]))
-        # the NAMED limit (docs: safety-and-permissions.md): a mapping that
-        # stayed unread before the window is asked for again after the image
-        # — and nothing else is. Taken off the tripwire's list here only.
-        waits, link_fixture.AGED_WAITS[:] = list(link_fixture.AGED_WAITS), []
-        self.assertTrue(waits)
-        for w in waits:
-            self.assertTrue(w.startswith("ini.open at gateway.py:_axis_joint_map:"), w)
+        self.assertTrue(opened["before"], "the case did not happen")
+        self.assertEqual(opened["after"], 0)
+        return r
+
+    def test_it_goes_out(self):
+        for error in (OSError, gateway.linuxcnc.error):
+            with self.subTest(error.__name__):
+                self.cmd.calls.clear()
+                self.assertEqual((self.trial(None, error), self.jog_writes()), ({"ok": True}, [(JC, 0, 0, 5.0)]))
+
+    def test_the_interpreter_busy_during_the_read(self):
+        r = self.trial("before", gateway.linuxcnc.error)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self.jog_writes(), [])

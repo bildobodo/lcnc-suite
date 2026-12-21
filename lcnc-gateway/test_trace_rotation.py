@@ -411,6 +411,44 @@ echo "main=$_TRACE_LOST"
     assert tags == ["p"]
 
 
+# Codex R750 MT-I211: a write's thread keeps its records until the write is out
+_HOLDER = r"""
+import sys, threading, time
+moddir, folder = sys.argv[1:3]
+sys.path.insert(0, moddir)
+import lcnc_trace as tr
+tr.init("gateway", log_dir=folder)
+def lines():
+    return open(folder + "/trace.ndjson").read().count("\n")
+before = lines()
+try:
+    with tr.hold_output():
+        tr.emit("held.first")
+        with tr.hold_output():
+            tr.emit("held.nested")
+        assert lines() == before, "written inside the block"
+        t = threading.Thread(target=tr.emit, args=("other.thread",)); t.start(); t.join()
+        assert lines() == before + 1, "another thread is not held"
+        time.sleep(0.05)
+        raise RuntimeError("planted")
+except RuntimeError:
+    pass
+tr.emit("after")
+"""
+
+
+def test_held_records_are_written_at_the_blocks_end_each_with_its_own_time(tmp_path):
+    p = subprocess.run([sys.executable, "-c", _HOLDER, str(HERE), str(tmp_path)], capture_output=True, text=True,
+                       timeout=60)
+    assert p.returncode == 0, p.stderr
+    recs = [json.loads(ln) for _f, ln in _all_lines(tmp_path)]
+    recs = [r for r in recs if r["tag"] != "boot"]
+    assert [r["tag"] for r in recs] == ["other.thread", "held.first", "held.nested", "after"]
+    at = {r["tag"]: r["t_wall_ns"] for r in recs}
+    assert at["held.first"] < at["held.nested"] < at["other.thread"]
+    assert at["after"] - at["held.nested"] >= 50_000_000
+
+
 if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--red":
     # the red proof: the same scenarios against another lcnc_trace (pre-P3)
     import tempfile

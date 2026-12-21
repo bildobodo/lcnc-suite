@@ -748,16 +748,31 @@ joint jog before homing in E.
     run from line's values). The calibration step no longer reads the
     switch again at its end: a save refuses to change it while a command
     runs (`_features_change_refusal`).
+  - an INI answers ONCE per write and question (`_ini_open` → `_WriteIni`,
+    kept on the write's `_WriteStatus`), its exception too: what the
+    prework could not read stays unread for this write's whole decision —
+    closed or conservative as before, no new permission — and the next
+    write asks the file anew. At b2e05580 an INI that did not open was
+    opened again behind the image, five times per start or step
+    (`_program_start_refusal` polls before `_controller_read`), twice per
+    jog (Codex R750 MT-I209);
+  - the trace's output is HELD in the writing thread (`lcnc_trace.
+    hold_output`) from before the admission until the call is out and booked
+    — a stop's too, and a HAL message's: each record keeps the time it was
+    emitted and all are written, in their order, on every way out. The
+    booking's `coord.booked` waited up to 20 ms for the log's file lock
+    between the last check and the call (Codex R750 MT-I211). In the file a
+    held record can stand behind a later one of another thread (sort by
+    `t_wall_ns`; the processes already interleave so); a process that dies
+    inside the call loses the records of that one write.
   Held by the suite's tripwire (`link_fixture.AGED_WAITS`, failed in
-  conftest): a store method, the ONE INI opener (`_ini_open`, its
-  find/findall) or `open()` in a write's thread after its image fails the
-  test — not counted: the trace's own log writes, the tool load's table
-  read before its renew, a test's own code in the window. A cold-cache
-  detector run (every call, in an imaged window, of a function that can
-  read the INI, the store or a file) listed the sites. Limits: an INI that
-  cannot be read is read again at every decision — above the poll in
-  `_controller_read`, after the image for a jog's axis→joint mapping (a
-  failed open); a wait the tripwire does not see (a lock of another
+  conftest): a store method, a file open of the ONE INI opener
+  (`_ini_file`, its find/findall), `open()` or the log's lock in a write's
+  thread after its image fails the test — in an NML write to the call
+  itself, past the window's release. Not counted: the tool load's table
+  read before its renew, a test's own code in the window. A detector run
+  with every fact cold and the INI unreadable in each write listed the
+  sites (none left). Limits: a wait the tripwire does not see (a lock of another
   module, a store or file read through a test's double — a class that
   replaces `load_section` with a plain function hid run from line's
   values from it until R750) is outside it: such a path gets a test with
@@ -765,6 +780,19 @@ joint jog before homing in E.
   The move-off's HAL witness reads the LIVE reader (`_reader_current_now`),
   never the window's snapshot — it stays the later read that must agree
   with the image.
+  A STOP reads no file on its way (Codex R750 MT-I210): with nothing of the
+  INI read yet, `get_machine_limits` read it before every command, and one
+  that does not open raises `linuxcnc.error` — a RuntimeError, past the
+  OSError caught there: Abort, E-Stop and Machine Off ended before their
+  write (since issue #27). `_declared_var_numbers` takes every exception as
+  unread. A stop's payload is read against the cached limits, else against
+  the axis count in the Link's shared status (`_stop_limits`); its gate gets
+  the declaration facts unread (`_NO_DECL_FACTS` — no stop's gate asks one,
+  pinned over every combination); its booking takes the kept coordinate
+  facts, else the conservative ones (`_coord_config_kept`). The one
+  exception is a `jog_change` that STARTS axes: their speed bound is the
+  INI's. Machine Off is no stop of the queue; it may read, and goes out
+  whatever the answer (`test_stop_order.test_none_of_them_asks_a_file`).
   A HAL message admitted in its thread (`_admitted_hal_call`: the
   compensation, its method, the M6 confirmation) holds the same window from
   its admission to its right; the message reads anew.

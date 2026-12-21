@@ -38,6 +38,9 @@ from gateway_util import joint_jog_map  # noqa: E402
 
 JOG, JOG_Y = {"cmd": "jog_cont", "axis": 0, "vel": 5.0}, {"cmd": "jog_cont", "axis": 1, "vel": 6.0}
 LEASED = {**JOG, "lease": 3}
+#: what the gateway keeps of the INI per Link
+LINK_FACTS = ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache", "_joint_jog_cache",
+              "_axis_joint_cache", "_servo_period_cache", "_coord_cfg", "_machine_limits", "_ini_config")
 STOP, STOPS = {"cmd": "jog_stop", "axis": 0}, {"cmd": "jog_stop_multi", "axes": [0, 1]}
 WIDENED = {"cmd": "jog_stop", "axis": "x"}                        # a fault: every jog booked
 FWD, OFF = {"cmd": "spindle_forward", "speed": 200}, {"cmd": "spindle_stop"}
@@ -365,6 +368,7 @@ class TestTheQueueBehindAStop(_Arrived):
     def test_every_axis_where_the_number_of_axes_is_not_read(self):
         """An axis no machine has names nothing: the stop is for every one."""
         self.enterContext(mock.patch.object(gateway, "get_machine_limits", lambda: gateway.MachineLimits()))
+        self.enterContext(mock.patch.object(gateway, "_stop_limits", lambda *_a: gateway.MachineLimits()))
         for stop in ({"cmd": "jog_stop", "axis": 9}, {"cmd": "jog_stop_multi", "axes": [0] * 10}):
             for axis in (0, 8):
                 start = {"cmd": "jog_cont", "axis": axis, "vel": 5.0}
@@ -1088,6 +1092,77 @@ class TestEveryStopHasItsThread(_Right):
             with self.subTest(stop=stop.__name__):
                 self.writer.armed, self.writer.armed_link = True, gateway.link()
                 self.assertEqual(self.going_out(stop), ["jog"])
+
+    def test_none_of_them_asks_a_file(self):
+        """Codex R750 MT-I210: with nothing of the INI read yet, every stop
+        read it on its way — and one that does not open (the binding raises
+        linuxcnc.error, a RuntimeError) ended Abort and E-Stop before their
+        write. No stop opens the INI, the store or any file, and its call
+        goes out. Machine Off is no stop of the queue: it may ask, and goes
+        out whatever the answer."""
+        files = {"command": [], "loop": []}
+
+        def note(what):
+            files["now"].append(what)
+
+        def ini(_path):
+            note("ini")
+            raise error("inifile.open failed")
+        real_open = open
+        commands = {"jog_stop": dict(axis=0), "jog_stop_multi": dict(axes=[0]),
+                    "jog_change": dict(stop=[0], axes=[], lease=3), "jog_lease_end": dict(lease=3), "abort": {},
+                    "estop": {}, "spindle_stop": {}, "cycle_pause": {}, "machine_off": {}}
+        self.assertEqual(set(commands) - {"machine_off"}, gateway._WS_STOP_CMDS)
+        raw = link_fixture.raw_status(current().stat)
+        self.addCleanup(setattr, raw, "ini_filename", getattr(raw, "ini_filename", None))
+        raw.ini_filename = "/x/machine.ini"
+        for cmd, more in commands.items():
+            for error in (OSError, fake_linuxcnc.error):
+                files["now"] = []
+
+                async def cold(cmd=cmd, more=more):
+                    with mock.patch.multiple(gateway, **dict.fromkeys(LINK_FACTS)), \
+                            mock.patch.object(gateway.linuxcnc, "ini", ini), \
+                            mock.patch("builtins.open", lambda *a, **k: (note("open"), real_open(*a, **k))[1]), \
+                            mock.patch.object(gateway._settings_store, "load_section",
+                                              side_effect=lambda *_a: note("store")):
+                        return await gateway.handle_command({"cmd": cmd, **more}, cmd == "machine_off", self.ck)
+                with self.subTest(stop=cmd, error=error.__name__):
+                    self.assertTrue(self.going_out(cold, running_program=cmd == "cycle_pause"), cmd)
+                    if cmd == "machine_off":
+                        self.assertIn("ini", files["now"], "the case did not happen: nothing was cold")
+                    else:
+                        self.assertEqual(files["now"], [])
+
+    def test_a_stops_gate_asks_no_fact_of_the_ini(self):
+        """What _NO_DECL_FACTS rests on: a stop's gate answers the same
+        whatever the declaration says."""
+        states = [dict(), dict(estop=True), dict(enabled=False), dict(homed=False),
+                  dict(interp_state=linuxcnc.INTERP_READING, task_mode=linuxcnc.MODE_AUTO),
+                  dict(interp_state=linuxcnc.INTERP_PAUSED, paused=True, task_mode=linuxcnc.MODE_AUTO)]
+        for over in states:
+            gateway._shared_status = _payload(**over)
+            for cmd in sorted(gateway._WS_STOP_CMDS):
+                got = set()
+                for mask in range(2 ** len(gateway._NO_DECL_FACTS)):
+                    facts = {k: bool(mask >> i & 1) for i, k in enumerate(gateway._NO_DECL_FACTS)}
+                    got.add(gateway.check_command(cmd, gateway._live_policy_state(True, facts)))
+                with self.subTest(cmd=cmd, state=over):
+                    self.assertEqual(len(got), 1, got)
+
+    def test_the_facts_named_are_the_facts_read(self):
+        self.assertEqual(set(gateway._NO_DECL_FACTS), set(gateway._decl_facts()))
+
+    def test_a_change_that_starts_an_axis_keeps_the_inis_speed(self):
+        """The one stop that starts something reads its bound."""
+        bound = gateway.MachineLimits(n_axes=3, max_jog_velocity=7.0)
+        with mock.patch.object(gateway, "_machine_limits", None), \
+                mock.patch.object(gateway, "get_machine_limits", lambda: bound):
+            entry = {"axis": 0, "vel": 50.0}
+            self.assertIs(gateway._stop_limits("jog_change", {"stop": [], "axes": [entry]}), bound)
+            self.assertIs(gateway._stop_limits("jog_change", {"stop": [0]}), bound, "no list is no pure stop")
+            self.assertIsNot(gateway._stop_limits("jog_change", {"stop": [0], "axes": []}), bound)
+            self.assertIsNot(gateway._stop_limits("abort", {}), bound)
 
 
 if __name__ == "__main__":

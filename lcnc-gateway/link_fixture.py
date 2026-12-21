@@ -113,19 +113,23 @@ _MAY_READ_SHARED = {
 
 #: a WAIT in a write's thread after its decision's image was taken (3b-2 B,
 #: Codex R749 MT-I208/209: the write went out on an image older than the
-#: wait) — the settings store (its lock), an INI (gateway._ini_open, its
-#: find/findall), a file open; conftest fails the test. Not counted: the
-#: trace's own log writes, the tool load's table read before its `renew`
+#: wait) — the settings store (its lock), an INI (gateway._ini_file, its
+#: find/findall), a file open, the log's lock — to the CALL itself, past the
+#: window's release (R750 MT-I211: the booking's trace waited there);
+#: conftest fails the test. Not counted: the tool load's table read before
+#: its `renew`
 #: (every term decided again on a new image, Codex R491 MT-I47) and what a
 #: test's own code does in the window (a frame of a test file below the
 #: gateway's).
 AGED_WAITS: list[str] = []
-_NOT_A_DECISION = ("/logging/", "lcnc_trace.py")
+#: `.write` = the _WriteStatus whose window was released with an image and
+#: whose call has not gone out yet
+_released = threading.local()
 
 
 def _image_taken() -> bool:
     mine = getattr(gateway._writing, "mine", None)
-    return mine is not None and mine[1].imaged
+    return mine is not None and (mine[1].imaged or getattr(_released, "write", None) is mine[1])
 
 
 def _note_wait(what: str) -> None:
@@ -137,13 +141,13 @@ def _note_wait(what: str) -> None:
     in_gateway = False
     while frame is not None:
         path, name = frame.f_code.co_filename, frame.f_code.co_name
-        if any(p in path for p in _NOT_A_DECISION) or name == "_read_table_bytes":
+        if name == "_read_table_bytes":
             return
         base = path.rsplit("/", 1)[-1]
         if base.startswith("test_") and not in_gateway:
             return              # the test's own code in the window
         in_gateway = in_gateway or base == "gateway.py"
-        if len(where) < 8:
+        if len(where) < 8 and "/logging/" not in path and base != "lcnc_trace.py":
             where.append(f"{base}:{name}:{frame.f_lineno}")
         frame = frame.f_back
     AGED_WAITS.append(f"{what} at {' < '.join(where)}")
@@ -172,6 +176,7 @@ def _install_wait_notes() -> None:
     is noted (AGED_WAITS) — the store's methods, the INI opener, open()."""
     import builtins
 
+    import lcnc_trace
     import settings_store
     if getattr(gateway, "_wait_notes_installed", False):
         return
@@ -184,12 +189,32 @@ def _install_wait_notes() -> None:
             _note_wait(f"store.{_name}")
             return _fn(self, *a, **k)
         setattr(settings_store.SettingsStore, name, noted)
-    opener = gateway._ini_open
+    opener = gateway._ini_file      # the file itself: a kept answer (_WriteIni) is memory
 
-    def ini_open(path: str) -> Any:
+    def ini_file(path: str) -> Any:
         _note_wait("ini.open")
         return _IniSeen(opener(path))
-    gateway._ini_open = ini_open
+    gateway._ini_file = ini_file
+    release, note_write = gateway._WriteStatus.release, gateway._note_write
+
+    def released(self: Any) -> None:
+        # on a refusal's way out nothing goes out: no call to be late for
+        # (a HAL message follows its release at once)
+        nml = sys._getframe(1).f_code.co_name == "_send"
+        _released.write = self if nml and self.imaged and sys.exc_info()[0] is None else None
+        release(self)
+
+    def about_to_call() -> None:     # the last line before the NML call, and after it
+        _released.write = None
+        note_write()
+    gateway._WriteStatus.release = released   # type: ignore[method-assign]
+    gateway._note_write = about_to_call
+    lock = lcnc_trace.CoordinatedFileHandler._lock
+
+    def log_lock(self: Any) -> Any:
+        _note_wait("trace.lock")
+        return lock(self)
+    lcnc_trace.CoordinatedFileHandler._lock = log_lock   # type: ignore[method-assign]
     real_open = builtins.open
 
     def noted_open(*a: Any, **k: Any) -> Any:

@@ -284,7 +284,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
         """`conn.cmd.<write>`: the one getattr in _cmd_blocking's thread."""
         at = [w for name, w, n in self.src.calls if name == "getattr" and n.args
               and isinstance(n.args[0], ast.Attribute) and n.args[0].attr == "cmd" and len(n.args) == 2]
-        self.assertEqual(at, ["_cmd_blocking._run"])
+        self.assertEqual(at, ["_cmd_blocking._send"])
 
     BY_NAME = ("_admitted_hal_call", "_sim_trip_sequence")
     WRITERS = BY_NAME + ("_hal_send", "_hal_write", "_admitted_hal_write", "_reader_request", "_cmd_blocking",

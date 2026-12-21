@@ -323,6 +323,45 @@ class TheWritersOwnStatus(unittest.TestCase):
             return st.interp_state
         self.assertEqual(self.write(again), linuxcnc.INTERP_IDLE)
 
+    def test_the_ini_is_asked_once_per_write_question_and_link(self):
+        """_WriteIni (3b-2 B, Codex R750 MT-I209): one write asks the file
+        once per question, also one it could not answer; a new write, and a
+        new Link inside one (another LinuxCNC's file under the same name),
+        asks anew. Outside a write's thread every call opens."""
+        asked = []
+
+        class Ini:
+            def __init__(self, path):
+                asked.append("open")
+
+            def find(self, section, key):
+                asked.append(key)
+                if key == "BAD":
+                    raise linuxcnc.error("not readable")
+                return key.lower()
+
+        def twice(_st):
+            for _ in range(2):
+                ini = gateway._ini_open("/x/machine.ini")
+                self.assertEqual(ini.find("S", "GOOD"), "good")
+                with self.assertRaises(linuxcnc.error):
+                    ini.find("S", "BAD")
+
+        def across_links(st):
+            twice(st)
+            link_fixture.swap_connection(link_fixture.FakeConnection())
+            twice(st)
+        once = ["open", "GOOD", "BAD"]
+        with mock.patch.object(linuxcnc, "ini", Ini):
+            for job, want in ((twice, once), (twice, once), (across_links, once * 2)):
+                asked.clear()
+                self.write(job)
+                self.assertEqual(asked, want)
+            asked.clear()
+            gateway._ini_open("/x/machine.ini")
+            gateway._ini_open("/x/machine.ini")
+            self.assertEqual(asked, ["open", "open"])
+
     def test_the_ini_facts_do_not_hang_on_a_writes_poll(self):
         """The INI's name is a constant of the instance, read from the Link's
         SHARED status (3b-2 B, Codex R749 MT-I208/209: read through the
@@ -342,7 +381,10 @@ class TheWritersOwnStatus(unittest.TestCase):
             def findall(self, _section, _key):
                 return ["M6 modalgroup=6"]
 
-        def facts(_st):
+        def facts(st):
+            if self.stat.fails:
+                with self.assertRaises(linuxcnc.error):
+                    st.poll()
             cfg = gateway._coord_config(gateway.link())
             return cfg["hook"], cfg["remapped"], cfg["unit_mm"]
         with mock.patch.object(gateway, "_coord_cfg", None), mock.patch.object(linuxcnc, "ini", Ini):

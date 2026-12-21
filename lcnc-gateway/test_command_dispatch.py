@@ -7,8 +7,14 @@ off-machine. Requires the gateway venv (fastapi/msgspec are real deps):
     .venv/bin/python3 -m unittest test_command_dispatch
 """
 import asyncio
-import threading
+import fcntl
+import json
+import logging
 import os
+import tempfile
+import threading
+import time
+import types
 import unittest
 from unittest.mock import patch as _patch
 import unittest.mock
@@ -22,6 +28,7 @@ import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
     FakeConnection, connect_fake, current, load_program, swap_connection, use)
 import fusion_import  # noqa: E402
+import lcnc_trace  # noqa: E402
 import bulk_pipeline  # noqa: E402
 from gateway_util import kins_mode_commands, read_load_record  # noqa: E402
 from test_button_gates import controller_reads, joint_outside, takes_teleop  # noqa: E402
@@ -541,13 +548,14 @@ class TestHandlerExecution(unittest.TestCase):
         for msg, wrote in (({"cmd": "machine_off"}, "state"), ({"cmd": "flood_off"}, "flood"),
                            ({"cmd": "mist_off"}, "mist"), ({"cmd": "set_feed_override", "scale": 0.5}, "feedrate"),
                            ({"cmd": "mdi", "text": "G0 X1"}, "mdi")):
-            with self.subTest(msg["cmd"]):
+          for error in (OSError, linuxcnc.error):     # the binding's own is a RuntimeError (R750 MT-I210)
+            with self.subTest(msg["cmd"], error=error.__name__):
                 cmd, opened = self._rcs(), []
                 self._cold()
 
-                def ini(path, opened=opened):
+                def ini(path, opened=opened, error=error):
                     opened.append(threading.current_thread().name)
-                    raise OSError("not readable")
+                    raise error("not readable")
                 with unittest.mock.patch.object(linuxcnc, "ini", ini):
                     r = self._send(msg)
                 self.assertTrue(any(t.startswith("command") for t in opened), "the case did not happen")
@@ -558,7 +566,8 @@ class TestHandlerExecution(unittest.TestCase):
         # 3b-2 B, Codex R749 MT-I209: whatever an admission asks of the
         # Link's config after its image, _write_prework read before it — on
         # a Link whose facts nobody read yet, each of the four, in both
-        # admitted writes (an NML write, a HAL message)
+        # admitted writes (an NML write, a HAL message). A record emitted in
+        # the window waits for no lock there (the tripwire sees the log's)
         current().stat.ini_filename = "/x/machine.ini"
 
         class Ini:
@@ -588,6 +597,7 @@ class TestHandlerExecution(unittest.TestCase):
                         gateway.link().stat.poll()
                         imaged.append(gateway._writing.mine[1].imaged)
                         read()
+                        gateway._trace.emit("test.window", way=way)   # its log's lock: after the call (R750 MT-I211)
                         return None
 
                     async def write(way=way, admit=admit):
@@ -603,6 +613,48 @@ class TestHandlerExecution(unittest.TestCase):
                     self.assertEqual(imaged, [True], "the case did not happen: no image in the admission")
                     self.assertIn("before", opened, "the case did not happen: the facts were not cold")
                     self.assertNotIn("in the window", opened)
+
+    def test_the_log_waits_for_nobody_between_the_decision_and_the_call(self):
+        # Codex R750 MT-I211 (their probe, here for good): another process
+        # holds the trace's lock; the booking's record waited its 20 ms
+        # between the decision and the call, and a line went out to an
+        # interpreter that had begun to read meanwhile. Now the records are
+        # kept until the call is out — all of them, with their own times
+        sleeps, wrote, log = [], [], None
+        cmd = self._rcs()
+        cmd.mdi = lambda line: wrote.append((line, len(sleeps), time.time_ns()))
+        with tempfile.TemporaryDirectory() as d, open(d + "/lock", "w") as lock:
+            log = lcnc_trace.CoordinatedFileHandler(d + "/trace", d + "/lock", max_bytes=100000, backups=1,
+                                                    report_prefix="gateway")
+            log.setFormatter(logging.Formatter("%(message)s"))
+            logger = logging.Logger("window", logging.INFO)
+            logger.addHandler(log)
+            command = threading.current_thread
+
+            def nap(seconds):
+                if command().name.startswith("command"):
+                    sleeps.append(seconds)
+                    fcntl.flock(lock, fcntl.LOCK_UN)      # the other process is done
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            class Handler(logging.Filter):     # only the command thread's records reach the locked file
+                def filter(self, _record):
+                    return command().name.startswith("command")
+            log.addFilter(Handler())
+            clock = types.SimpleNamespace(**{**vars(time), "sleep": nap})
+            try:
+                with unittest.mock.patch.multiple(lcnc_trace, _logger=logger, _initialized=True, time=clock):
+                    r = self._send({"cmd": "mdi", "text": "G10 L2 P1 X1"})
+            finally:
+                log.close()
+            with open(d + "/trace") as fh:
+                records = [json.loads(ln) for ln in fh]
+        self.assertTrue(r["ok"], r)
+        self.assertEqual([(line, naps) for line, naps, _t in wrote], [("G10 L2 P1 X1", 0)])
+        self.assertTrue(sleeps, "the case did not happen: the log was never locked")
+        booked = [x for x in records if x["tag"] == "coord.booked"]
+        self.assertEqual(len(booked), 1, records)
+        self.assertLess(booked[0]["t_wall_ns"], wrote[0][2], "the time it was booked, not written")
 
     def test_a_link_changed_during_the_prework_writes_nothing(self):
         # 3b-2 B: the prework may wait (an INI read); a write without an

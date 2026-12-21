@@ -83,6 +83,7 @@ canonical patterns.
 """
 from __future__ import annotations
 
+import contextlib
 import errno
 import fcntl
 import json
@@ -94,7 +95,7 @@ import threading
 import time
 import traceback
 from types import FrameType, TracebackType
-from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Optional, TextIO, TypeGuard, Union
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator, Mapping, Optional, TextIO, TypeGuard, Union
 
 if TYPE_CHECKING:
     import asyncio
@@ -595,10 +596,38 @@ def log_dir() -> str:
     return _log_dir
 
 
+#: `.lines` in a thread that holds its output back (hold_output)
+_held = threading.local()
+
+
+@contextlib.contextmanager
+def hold_output() -> Iterator[None]:
+    """This THREAD's records wait in memory until the block ends — each
+    stamped when it was emitted, written in their order, on every way out
+    (a return, an exception). For a write to the machine: a record's output
+    waits for the log's file lock (up to _LOCK_BUDGET_S, longer behind a slow
+    disk), and between a decision and its write nothing may wait (3b-2 B,
+    Codex R750 MT-I211). A nested block belongs to the outer one. Lost only
+    if the process dies inside the block."""
+    if getattr(_held, "lines", None) is not None:
+        yield
+        return
+    lines: list[tuple[str, str]] = []
+    _held.lines = lines
+    try:
+        yield
+    finally:
+        _held.lines = None
+        for line, tag in lines:
+            _write_line(line, tag)
+
+
 def emit(tag: str, level: str = "info", msg: str = "", **fields: Any) -> None:
     """Append one NDJSON line to the trace bus. Never raises.
 
     Cheap and thread-safe (Python's logging module serializes via a lock).
+    A thread that holds its output back (hold_output) keeps the line, with
+    the time of this call, until its block ends.
     """
     if not _initialized or _logger is None:
         return
@@ -641,6 +670,17 @@ def emit(tag: str, level: str = "info", msg: str = "", **fields: Any) -> None:
             )
         except Exception:
             return
+    held = getattr(_held, "lines", None)
+    if held is not None:
+        held.append((line, tag))
+        return
+    _write_line(line, tag)
+
+
+def _write_line(line: str, tag: str) -> None:
+    """One encoded record to the log's handlers. Never raises."""
+    if _logger is None:
+        return
     try:
         # Attach the tag as a record attribute so _CrashFilter can match without
         # re-decoding the JSON line on every emit (P0.3).

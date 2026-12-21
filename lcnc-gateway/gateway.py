@@ -654,13 +654,15 @@ class _WriteStatus:
     snapshot of the window is one too (`hal_snapshot`). The class, the
     target, the idle term and the booking judged two polls: a change seen by
     the second went out under the first's admission."""
-    __slots__ = ("_channel", "_seen", "_held", "_hal")
+    __slots__ = ("_channel", "_seen", "_held", "_hal", "inis")
 
     def __init__(self, channel: Optional[linuxcnc.stat]) -> None:
         self._channel = channel
         self._seen: Optional[bool] = None    # None: not polled yet
         self._held = False
         self._hal: Any = _HAL_UNTAKEN
+        #: the INIs this write read (_ini_open), by (Link, path)
+        self.inis: Dict[Tuple[Any, str], _WriteIni] = {}
 
     def hold(self) -> None:
         """The decision's window opens: the next read polls, and that image
@@ -911,8 +913,65 @@ def _ini_open(path: str) -> Any:
     call) — a FILE read: in a write's thread never inside its decision once
     the image is taken (the Link's facts before the window, _write_prework;
     a decision's own reads first, by its order). The suite's tripwire fails
-    a test that reads one there (link_fixture.AGED_WAITS)."""
+    a test that reads one there (link_fixture.AGED_WAITS).
+
+    In a write's thread the file answers ONCE per write and question
+    (_WriteIni): what the prework could not read stays unread for this
+    write's whole decision, whoever asks again — a second open lay behind
+    the decision's image (3b-2 B, Codex R750 MT-I209); the next write reads
+    the file anew."""
+    mine = getattr(_writing, "mine", None)
+    if mine is None:
+        return _ini_file(path)
+    current = current_link()
+    key = (None if current is None else current.seq, path)   # a new Link: another LinuxCNC's file
+    kept = mine[1].inis.get(key)
+    if kept is None:
+        kept = mine[1].inis[key] = _WriteIni(path)
+    return kept.opened()
+
+
+def _ini_file(path: str) -> Any:
+    """The file itself (_ini_open's one caller of the binding's parser)."""
     return linuxcnc.ini(path)
+
+
+class _WriteIni:
+    """One INI for ONE write: the open and every find / findall answered from
+    memory after the first time — its exception as well."""
+    __slots__ = ("_ini", "_error", "_answers")
+
+    def __init__(self, path: str) -> None:
+        self._ini: Any = None
+        self._error: Optional[Exception] = None
+        self._answers: Dict[Tuple[Any, ...], Tuple[Any, Optional[Exception]]] = {}
+        try:
+            self._ini = _ini_file(path)
+        except Exception as e:  # noqa: BLE001 - kept: every reader of this write gets it
+            self._error = e
+
+    def opened(self) -> "_WriteIni":
+        if self._error is not None:
+            raise self._error.with_traceback(None)
+        return self
+
+    def _ask(self, how: str, args: Tuple[Any, ...]) -> Any:
+        key = (how, *args)
+        if key not in self._answers:
+            try:
+                self._answers[key] = (getattr(self._ini, how)(*args), None)
+            except Exception as e:  # noqa: BLE001 - kept like the open's
+                self._answers[key] = (None, e)
+        value, error = self._answers[key]
+        if error is not None:
+            raise error.with_traceback(None)
+        return value
+
+    def find(self, *args: Any) -> Any:
+        return self._ask("find", args)
+
+    def findall(self, *args: Any) -> Any:
+        return self._ask("findall", args)
 
 
 def _cmd_now() -> Optional[linuxcnc.command]:
@@ -3741,8 +3800,11 @@ def _declared_var_numbers() -> Optional[frozenset]:
 
     The var file IS the machine's statement of which parameters are persistent
     and therefore configurable — the same "ask the machine, don't hardcode"
-    rule the rest of the bounds follow. None when it cannot be read, which
-    leaves the parameter writes' key check to the system-range deny only."""
+    rule the rest of the bounds follow. None when it cannot be read — the
+    var file or the INI (the binding raises linuxcnc.error, a RuntimeError:
+    it passed the OSError caught here and ended Abort, E-Stop and Machine Off
+    before their write, Codex R750 MT-I210) — which leaves the parameter
+    writes' key check to the system-range deny only."""
     global _var_numbers_cache
     try:
         ini_path = getattr(_stat_now(), "ini_filename", None)
@@ -3761,7 +3823,7 @@ def _declared_var_numbers() -> Optional[frozenset]:
             result = var_file_numbers(fh)
         _var_numbers_cache = (mtime, result)
         return result
-    except (OSError, AttributeError) as e:
+    except Exception as e:  # noqa: BLE001 - unread is the answer, never an exception into a command
         _trace.emit("limits.var_file_unreadable", level="warn", err=str(e))
         return None
 
@@ -3818,6 +3880,24 @@ def get_machine_limits() -> MachineLimits:
             _machine_limits = limits
         _owned_store("machine_limits", owner, put)
     return limits
+
+
+def _stop_limits(cmd: str, msg: Dict[str, Any]) -> MachineLimits:
+    """The bounds a STOP's payload is read against: the cached ones, else the
+    axis and joint counts from the Link's shared status — memory. A stop
+    never waits for a poll or a file, and an INI that cannot be read never
+    comes between it and its write (Codex R750 MT-I210); a stop names axes
+    and nothing else the INI declares. The one exception: a `jog_change`
+    that STARTS axes — their speed is bounded by the INI."""
+    cached = _machine_limits
+    if cached is not None:
+        return cached
+    if cmd == "jog_change" and msg.get("axes") != []:
+        return get_machine_limits()
+    owner = current_link()
+    mask, joints = _link_const(owner, "axis_mask"), _link_const(owner, "joints")
+    return MachineLimits(n_axes=(len(_axes_from_mask(mask)) or None) if isinstance(mask, int) else None,
+                         n_joints=(joints or None) if isinstance(joints, int) else None)
 
 
 def get_ini_config() -> dict:
@@ -6644,7 +6724,8 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         if run_basis is not None:
             run_basis["state"] = "unsent"   # no run
 
-    def _run() -> int:
+    def _send() -> None:
+        """The decision and the write, to the end of its booking."""
         # an input write's observer, PENDING before the write (P2b-3)
         obs = (_actions.begin(in_action, in_class, command.name,
                               mode_target=(args[0] if command.name == "mode" and args and isinstance(args[0], int)
@@ -6763,6 +6844,13 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             claim.link_seq = conn.seq
             claim.sent_t = time.monotonic()
             claim.state = "sent"
+
+    def _run() -> int:
+        # the trace's output waits for its file's lock: this thread's records
+        # are kept, each with its own time, until the write is out and booked
+        # — a stop's too (3b-2 B, Codex R750 MT-I211)
+        with _trace.hold_output():
+            _send()
         if wait is None:
             return 0
         deadline = time.monotonic() + float(wait)
@@ -7037,6 +7125,19 @@ def _coord_set_capability(cap: str) -> None:
             _trace.emit_exc("coord.capability_save_failed", e)
 
 
+def _coord_config_kept(conn: Optional[Link]) -> Dict[str, Any]:
+    """The Link's INI facts already read (_coord_config), else a new dict of
+    the conservative ones — never a file read."""
+    seq = conn.seq if conn is not None else None
+    cur = _coord_cfg
+    return cur if cur is not None and cur["seq"] == seq else _coord_config_unread(seq)
+
+
+def _coord_config_unread(seq: Optional[int]) -> Dict[str, Any]:
+    return {"seq": seq, "hook": True, "remapped": None, "delivery": _cb.DELIVERY_ACTIVE,
+            "delivery_invalid": None, "unit_mm": None}
+
+
 def _coord_config(conn: Optional[Link]) -> Dict[str, Any]:
     """The Link's INI facts the bookings and reads need, read once per Link:
     the abort hook, the REMAP codes (None: unread — every MDI line books
@@ -7049,8 +7150,7 @@ def _coord_config(conn: Optional[Link]) -> Dict[str, Any]:
     cur = _coord_cfg
     if cur is not None and cur["seq"] == seq:
         return cur
-    cfg: Dict[str, Any] = {"seq": seq, "hook": True, "remapped": None, "delivery": _cb.DELIVERY_ACTIVE,
-                           "delivery_invalid": None, "unit_mm": None}
+    cfg = _coord_config_unread(seq)
     path = None
     try:
         path = _link_const(conn, "ini_filename")
@@ -7133,7 +7233,8 @@ def _coord_book_begin(conn: Link, command: "CmdOp", job: Optional[_cb.ReadJob],
     elif own is not None and own.owns(command.name, command.args):
         eff = _cb.own_param_write_effect(own.text)    # NONE only on the exact list (F1)
     else:
-        cfg = _coord_config(conn)
+        # a stop reads no file on its way: unread, the conservative facts
+        cfg = _coord_config_kept(conn) if _stop_write.get() else _coord_config(conn)
         if command.name == "mdi" and cfg["remapped"] is None:
             eff = _cb.ALL                      # the REMAPs unread: any code may be one
         else:
@@ -15505,7 +15606,10 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
     # Denials are bounded + traced — never silently dropped
     # (feedback_no_silent_fallbacks).
     if _shared_status is not None:
-        _deny = check_command(cmd, _live_policy_state(armed))
+        # no stop's gate asks the machine's declaration: none reads it
+        _state = (_live_policy_state(armed, _NO_DECL_FACTS) if cmd in _WS_STOP_CMDS
+                  else _live_policy_state(armed))
+        _deny = check_command(cmd, _state)
         if _deny is not None:
             _trace.emit("ws.command_denied", level="warn", cmd=cmd, reason=_deny)
             return {"ok": False, "error": _deny}
@@ -15531,7 +15635,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         # A STOP's payload is never a reason to refuse (package 3a N5, Codex
         # R363): an invalid `via` is dropped, a jog stop whose target fails
         # stops every jog the gateway booked (gatewayweit, Q363-3).
-        msg, _fault, _stop_all = widen_stop(cmd, msg, get_machine_limits())
+        msg, _fault, _stop_all = widen_stop(cmd, msg, _stop_limits(cmd, msg))
         if _fault:
             _trace.emit("ws.payload_stop_widened", level="warn", cmd=cmd, reason=_fault, stop_all=_stop_all,
                         booked=sorted(_active_jogs))
@@ -16718,7 +16822,7 @@ class _ControllerRead:
     facts: Optional[Dict[str, Any]] = None
 
 
-def _controller_read(armed: bool) -> _ControllerRead:
+def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None) -> _ControllerRead:
     """The decision's fields on a CURRENT read — the dispatcher judged on
     the published snapshot, up to a poll old (33 ms in MDI/AUTO, 200 ms in
     MANUAL); an active fixture, a kinematics frame, a compensation, a tilt or
@@ -16737,7 +16841,8 @@ def _controller_read(armed: bool) -> _ControllerRead:
     tool-change request — each unknown when there is none, closing only the
     gates that need it (a stale reader alone closes no mode choice and no
     manual spindle; a homed jog's own rule for it is _sl_unknown_kins_states). Arm, the trip and the declaration facts are the
-    snapshot's. A failed poll is no read. Built by the snapshot's own rule
+    snapshot's — `facts` for a caller that asks none of them (a stop reads
+    no file, R750 MT-I210). A failed poll is no read. Built by the snapshot's own rule
     (policy_state_from_payload over a payload-shaped read)."""
     if _shared_status is None:
         return _ControllerRead(None, None, _STATUS_NOT_READ)
@@ -16745,7 +16850,7 @@ def _controller_read(armed: bool) -> _ControllerRead:
     # MT-I209): each an INI read the first time — read after the poll, a
     # wait aged the image the decision judges (the second read here did
     # that since admission package stage 1)
-    facts = _decl_facts()
+    facts = _decl_facts() if facts is None else facts
     base = _live_policy_state(armed, facts)
     try:
         link().stat.poll()
@@ -16804,6 +16909,8 @@ def _controller_gate_refusal(gate: str, armed: bool) -> Optional[str]:
     fields since admission package stage 1). Called before the queue (the
     early reason) and as a write's `admit` inside its thread (Codex R217:
     _gate_admit, _start_admit), where it polls STAT itself."""
+    if gate in _STOP_COMMAND_GATES:       # a stop reads no file (R750 MT-I210)
+        return _gate_on(gate, _controller_read(armed, _NO_DECL_FACTS), armed)
     return _gate_on(gate, _controller_read(armed), armed)
 
 
@@ -16897,34 +17004,35 @@ def _admitted_hal_call(conn: Link, payload: Dict[str, Any], admit: Callable[[], 
     """The thread half of _admitted_hal_write: the abort sign, the Link, the
     admission, the Link again, the sign again — then the HAL message. A
     refusal raises _WriteRefused with nothing sent."""
-    if sign is not None and sign.is_set():
-        raise _WriteRefused(_ABORTED_BEFORE_WRITE)
-    if not _link_is_current(conn):
-        raise _WriteRefused(LINK_CHANGED)
-    # ONE image for the decision, like _cmd_blocking's (3b-2 B, Codex R748
-    # MT-I206): the admission and the command's right read one poll and one
-    # reader snapshot; the message after it reads anew
-    held: Optional[_WriteStatus] = None
-    mine = getattr(_writing, "mine", None)
-    if mine is not None and mine[0] is conn:
-        _write_prework(conn)   # the Link's config facts, BEFORE the window (R749 MT-I209)
-        held = mine[1]
-        held.hold()
-    try:
-        why = admit()
-        if why:
-            raise _WriteRefused(why)
+    with _trace.hold_output():      # no log lock between the decision and the message (R750 MT-I211)
+        if sign is not None and sign.is_set():
+            raise _WriteRefused(_ABORTED_BEFORE_WRITE)
         if not _link_is_current(conn):
             raise _WriteRefused(LINK_CHANGED)
-        if sign is not None and sign.is_set():   # asked for during the admission
-            raise _WriteRefused(_ABORTED_BEFORE_WRITE)
-        why = _write_refusal()                    # the command's right, last (stage 3a)
-        if why:
-            raise _WriteRefused(why)
-    finally:
-        if held is not None:
-            held.release()
-    return _hal_write(payload)
+        # ONE image for the decision, like _cmd_blocking's (3b-2 B, Codex R748
+        # MT-I206): the admission and the command's right read one poll and one
+        # reader snapshot; the message after it reads anew
+        held: Optional[_WriteStatus] = None
+        mine = getattr(_writing, "mine", None)
+        if mine is not None and mine[0] is conn:
+            _write_prework(conn)   # the Link's config facts, BEFORE the window (R749 MT-I209)
+            held = mine[1]
+            held.hold()
+        try:
+            why = admit()
+            if why:
+                raise _WriteRefused(why)
+            if not _link_is_current(conn):
+                raise _WriteRefused(LINK_CHANGED)
+            if sign is not None and sign.is_set():   # asked for during the admission
+                raise _WriteRefused(_ABORTED_BEFORE_WRITE)
+            why = _write_refusal()                    # the command's right, last (stage 3a)
+            if why:
+                raise _WriteRefused(why)
+        finally:
+            if held is not None:
+                held.release()
+        return _hal_write(payload)
 
 
 async def _admitted_hal_write(payload: Dict[str, Any], admit: Callable[[], Optional[str]],
@@ -17079,6 +17187,17 @@ def _decl_facts() -> Dict[str, Any]:
             "identity_first": _identity_first(), "coord_without_homing": _coord_without_homing(),
             "spindle_before_homing": _spindle_before_homing(),
             "joint_jog_before_homing": _joint_jog_facts()["enabled"]}
+
+
+#: for a STOP's gate, which asks none of them (test_write_window holds it):
+#: the facts unread without a file read before the stop (Codex R750 MT-I210)
+_NO_DECL_FACTS: Dict[str, Any] = {
+    "kins_switchable": False, "twp_capable": False, "identity_first": False, "coord_without_homing": False,
+    "spindle_before_homing": False, "joint_jog_before_homing": False}
+
+
+#: the gates of the stops (always, abort, pause, spindleStop)
+_STOP_COMMAND_GATES = frozenset(COMMAND_GATES[c] for c in STOP_COMMANDS)
 
 
 def _live_policy_state(armed: bool, facts: Optional[Dict[str, Any]] = None):

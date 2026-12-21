@@ -640,5 +640,81 @@ class TestTheStoresWaitComesBeforeTheImage(_StartCoord):
         self.assertEqual(writes, [])
 
 
+class TestAnIniThatDoesNotOpenBeforeAStart(_StartCoord):
+    """Codex R750 MT-I209 (their probe, here for good): the start's kinematics
+    rule takes the decision's image, and _controller_read behind it asked the
+    unreadable INI again — five opens, each a wait the image aged over. What
+    the prework could not read stays unread for this write (_WriteIni)."""
+
+    def setUp(self):
+        self.gates = {k: getattr(gateway, k) for k in (
+            "_start_guard", "_start_admit", "_program_start_refusal", "_toolsetter_sync",
+            "_toolsetter_basis", "_basis_admit")}
+        super().setUp()
+
+    def probe(self, action, busy, broken):
+        self.confirm()
+        self.order.clear()
+        self.ctl.calls.clear()
+        st, opened = self.conn.stat, {"before": 0, "after": 0}
+        st.task_mode, st.interp_state = linuxcnc.MODE_AUTO, linuxcnc.INTERP_IDLE
+        st.joint = tuple({"homing": 0} for _ in range(9))
+        self.addCleanup(setattr, st, "ini_filename", getattr(st, "ini_filename", None))
+        st.ini_filename = "/x/machine.ini"
+
+        def asked():
+            mine = getattr(gateway._writing, "mine", None)
+            if mine is not None:
+                opened["after" if mine[1].imaged else "before"] += 1
+                if busy:
+                    st.interp_state = linuxcnc.INTERP_READING
+
+        class Ini:
+            def __init__(self, _path):
+                asked()
+                if broken == "open":
+                    raise linuxcnc.error("inifile.open failed")
+
+            def find(self, *_a):
+                asked()
+                if getattr(gateway._writing, "mine", None) is not None:
+                    raise linuxcnc.error("not readable")
+
+            def findall(self, *_a):
+                self.find()
+                return []
+        facts = dict.fromkeys(("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
+                               "_joint_jog_cache", "_axis_joint_cache", "_servo_period_cache", "_coord_cfg"))
+        with um.patch.multiple(gateway, **self.gates), \
+                um.patch.multiple(gateway, _machine_limits=gateway.MachineLimits(), **facts), \
+                um.patch.object(linuxcnc, "ini", Ini):
+            reply = self.send(self.start(action))
+        self.assertTrue(opened["before"], f"the case did not happen: {reply}")
+        self.assertEqual(opened["after"], 0)
+        return reply, self.writes()
+
+    def case(self, action, busy, broken):
+        reply, writes = self.probe(action, busy, broken)
+        self.assertEqual((reply["ok"], "auto" in writes), (not busy, not busy), reply)
+
+    def test_a_start(self):
+        self.case("start", False, "open")
+
+    def test_a_start_with_the_interpreter_busy_during_the_read(self):
+        self.case("start", True, "open")
+
+    def test_a_step(self):
+        self.case("step", False, "open")
+
+    def test_a_step_with_the_interpreter_busy_during_the_read(self):
+        self.case("step", True, "open")
+
+    def test_a_start_whose_file_opens_and_does_not_read(self):
+        self.case("start", False, "find")
+
+    def test_and_with_the_interpreter_busy_during_it(self):
+        self.case("start", True, "find")
+
+
 if __name__ == "__main__":
     unittest.main()
