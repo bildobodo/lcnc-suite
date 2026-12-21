@@ -2609,15 +2609,21 @@ for (const vp of ['desktop', 'touch-landscape']) {
 // A guarded start places its first position only on its own MAIN line (run
 // playhead B, rule 8): the run reaches the sub through main line 2 here; a
 // start straight into the sub is the case after these.
-async function openSubRun(page: Page, context: BrowserContext, callLine: number) {
+/** `collide`: the sub's first line is 3 — the number of the real main line 3
+ *  (G1 X40) — and a main line 4 (G1 X50) follows: a rescue of the raw line
+ *  WOULD light main row 3 (Fable R740 F4, Codex MT-I198). */
+async function openSubRun(page: Page, context: BrowserContext, callLine: number, collide = false) {
   const file = '/origin-name.ngc';
-  const f = [[0, 0, 0], [10, 0, 0], [20, 0, 0], [30, 0, 0], [40, 0, 0]];
-  const preview = Buffer.from(encode({ file, preview_schema: 11, feed: f, feed_lines: [1, 2, 339, 340, 3], feed_seq: [1, 2, 3, 4, 5],
-    feed_lineok: new Uint8Array([1, 1, 0, 0, 1]), feed_sub: new Uint8Array([255, 255, 0, 0, 255]), sub_names: ['originprobe'],
-    feed_cline: new Uint8Array(Uint16Array.from([0, 0, callLine, callLine, 0]).buffer), feed_outside: new Uint8Array(5),
-    rapid: [], violations: [], violations_total: 0 }));
+  const f = [[0, 0, 0], [10, 0, 0], [20, 0, 0], [30, 0, 0], [40, 0, 0], ...(collide ? [[50, 0, 0]] : [])];
+  const n = f.length, sub = n > 5 ? [255] : [];
+  const preview = Buffer.from(encode({ file, preview_schema: 11, feed: f,
+    feed_lines: [1, 2, collide ? 3 : 339, 340, 3, ...(collide ? [4] : [])], feed_seq: f.map((_p, i) => i + 1),
+    feed_lineok: new Uint8Array([1, 1, 0, 0, 1, ...sub.map(() => 1)]), feed_sub: new Uint8Array([255, 255, 0, 0, 255, ...sub]),
+    sub_names: ['originprobe'],
+    feed_cline: new Uint8Array(Uint16Array.from([0, 0, callLine, callLine, 0, ...sub.map(() => 0)]).buffer),
+    feed_outside: new Uint8Array(n), rapid: [], violations: [], violations_total: 0 }));
   await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: 'application/octet-stream', body: preview }));
-  await routeText(context, 'G1 X10 F100\no<originprobe> call\nG1 X40\nM2');
+  await routeText(context, collide ? 'G1 X10 F100\no<originprobe> call\nG1 X40\nG1 X50\nM2' : 'G1 X10 F100\no<originprobe> call\nG1 X40\nM2');
   await context.route(/\/subfile\?/, r => r.fulfill({ status: 404, body: 'source not available' }));
   await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === 'desktop')!);
   await ctl({ op: 'status_delta', data: { active_file: file, joint_pos: [0, 0, 0], actual_position: [0, 0, 0],
@@ -2657,17 +2663,27 @@ for (const callLine of [0, 2]) {
 // never "off path", whose rescue lights the MAIN row of the sub's line
 // number. Its first own main line places it.
 test('a guarded start straight into a subroutine claims nothing until its own main line (rule 8)', async ({ page, context }) => {
-  const SEL = await openSubRun(page, context, 2);
-  await ctl({ op: 'status_delta', data: { interp_state: 2, task_mode: 2, motion_line: 339, joint_pos: [15, 0, 0], actual_position: [15, 0, 0] } });
-  await page.waitForTimeout(100);
-  await ctl({ op: 'status_delta', data: { motion_line: 339, joint_pos: [16, 0, 0], actual_position: [16, 0, 0] } });
-  await ctl({ op: 'status_delta', data: { motion_line: 340, joint_pos: [25, 0, 0], actual_position: [25, 0, 0] } });
-  await expect(page.locator('.simPanel .simLine'), 'no claim: neither off path nor the sub').toHaveText('···');
-  await expect(page.locator('[title^="Executing inside the originprobe subroutine"]'), 'no sub hint').toHaveCount(0);
-  await expect(page.locator(SEL + ' .codeLine.active'), 'no row lit').toHaveCount(0);
-  await ctl({ op: 'status_delta', data: { motion_line: 3, joint_pos: [35, 0, 0], actual_position: [35, 0, 0] } });
-  await expect(page.locator('.simPanel .simLine'), 'its own main line places it').toHaveText('L3');
-  await expect(page.locator(SEL + ' .codeLine.active .lineNumber')).toHaveText('3');
+  // The sub's line 3 collides with main row 3; a frame without the tool
+  // offset is a gap (Codex R740 MT-I198). Each frame changes the feed
+  // override: its readout is the signal that the frame was adopted.
+  const SEL = await openSubRun(page, context, 2, true);
+  const feed = page.locator('.rateRow').filter({ hasText: 'Feed' }).locator('.rateValue');
+  const zero = Array(9).fill(0);
+  // [X, feed %, a gap: no tool offset]
+  const frames: [number, number, boolean][] = [[15, 61, false], [16, 62, true], [17, 63, false]];
+  for (const [x, pc, gap] of frames) {
+    const pct = `${pc} %`;
+    await ctl({ op: 'status_delta', data: { interp_state: 2, task_mode: 2, motion_line: 3, joint_pos: [x, 0, 0], actual_position: [x, 0, 0],
+      tool_offset: gap ? null : zero, feed_override: pc / 100, feed_override_enabled: true } });
+    await expect(feed, `X${x}: the frame adopted`).toHaveText(pct);
+    await settleLayout(page);
+    await expect(page.locator('.simPanel .simLine'), `X${x}: no claim — neither off path nor the sub`).toHaveText('···');
+    await expect(page.locator('[title^="Executing inside the originprobe subroutine"]'), `X${x}: no sub hint`).toHaveCount(0);
+    await expect(page.locator(SEL + ' .codeLine.active'), `X${x}: main row 3 is not lit`).toHaveCount(0);
+  }
+  await ctl({ op: 'status_delta', data: { motion_line: 4, joint_pos: [45, 0, 0], actual_position: [45, 0, 0], tool_offset: zero } });
+  await expect(page.locator('.simPanel .simLine'), 'its own main line places it').toHaveText('L4');
+  await expect(page.locator(SEL + ' .codeLine.active .lineNumber')).toHaveText('4');
 });
 
 // Live look 2026-10-01: "No program loaded" stood elsewhere than the loaded
