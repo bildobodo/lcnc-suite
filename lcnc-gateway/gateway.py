@@ -12054,7 +12054,9 @@ async def _toolsetter_sync(armed: bool, basis: Dict[str, Any],
     _trace.emit("toolsetter.sync", set_up=True, wrote=True, taken=r["mdi_set"], digest=basis["digest"],
                 values={str(k): v for k, v in vals.items()}, persisted=r["persisted"], file_error=r["file_error"])
     if not r["mdi_set"]:
-        return {"ok": False, "error": _basis_refusal(basis) or "Toolsetter values not taken — nothing started",
+        # a chunk its admission refused says why (nothing went out of it)
+        return {"ok": False, "error": (r["not_written"] or _basis_refusal(basis)
+                                       or "Toolsetter values not taken — nothing started"),
                 "toolsetter": note}, note
     note.update(synced=True, persisted=r["persisted"], file_error=r["file_error"])
     return None, note
@@ -13828,11 +13830,12 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             if pre_tool:
                 # In this handler: an abort cancels it here too. The chosen
                 # basis, with the skip flag's clear, admitted on it.
-                _p, mdi_ok = await _apply_probe_vars(
+                rv = await _apply_probe_vars_detail(
                     _skip_flag_cleared({str(k): v for k, v in basis["values"].items()}), armed,
                     admit=lambda: run_admit() or _basis_refusal(basis) or _interp_idle_refusal())
-                if not mdi_ok:
-                    return {"ok": False, "error": _basis_refusal(basis)
+                if not rv["mdi_set"]:
+                    # a chunk its admission refused says why (nothing went out of it)
+                    return {"ok": False, "error": rv["not_written"] or _basis_refusal(basis)
                             or "Toolsetter parameters not taken over — not started"}
                 ts_note = {"digest": basis["digest"], "set_up": True, "synced": True}
             else:
@@ -13853,13 +13856,17 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         refused, ts_note = await _toolsetter_sync(armed, basis, run_admit)
         if refused:
             return refused
+        # the start's class at each write, as Cycle Start (3b-2 B; the lock
+        # over spindle and AUTO and the spindle's cleanup are C.1)
         if spindle_dir and spindle_speed > 0:
-            await set_mode(linuxcnc.MODE_MANUAL)
+            await set_mode(linuxcnc.MODE_MANUAL, admit=run_admit)
             if spindle_dir == "forward":
-                await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_FORWARD, spindle_speed), wait=None)
+                await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_FORWARD, spindle_speed),
+                                    wait=None, admit=run_admit)
             elif spindle_dir == "reverse":
-                await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_REVERSE, spindle_speed), wait=None)
-        admit = _basis_admit(basis, lambda: _program_start_refusal(armed))
+                await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_REVERSE, spindle_speed),
+                                    wait=None, admit=run_admit)
+        admit = _basis_admit(basis, run_admit)
         await set_mode(linuxcnc.MODE_AUTO, admit=admit)
         try:
             await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None,

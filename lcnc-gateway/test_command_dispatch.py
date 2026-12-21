@@ -673,6 +673,7 @@ class TestHandlerExecution(unittest.TestCase):
                     r, spawned = self._auto_run(**over)
                 self.assertGreaterEqual(count[0], 1, "the change never happened")
                 self.assertFalse(r["ok"], r)
+                self.assertIn("homed", r["error"].lower(), r)   # the refusal's own reason
                 self.assertEqual((self._writes(cmd), spawned), ([], []), "no clear, no values, no sequence")
                 self.assertTrue(gateway._skip_flag_unknown)
 
@@ -693,7 +694,33 @@ class TestHandlerExecution(unittest.TestCase):
                     r, spawned = send()
                 self.assertGreaterEqual(count[0], 1, "the change never happened")
                 self.assertFalse(r["ok"], r)
+                self.assertIn("homed", r["error"].lower(), r)   # the refusal's own reason
                 self.assertEqual((self._writes(cmd), spawned), ([], []), "no values, no start, no sequence")
+
+    def test_a_plain_run_from_line_unhomed_at_its_first_write_writes_nothing(self):
+        # the flag known, nothing to sync: the spindle's switch, or the
+        # switch to AUTO, is the first write — it carries the class `run`
+        # (it admitted the kinematics only)
+        self._with_program()
+        for over in ({}, {"spindle_dir": "forward", "spindle_speed": 1000}):
+            with self.subTest(spindle="spindle_dir" in over):
+                cmd = self._rcs()
+                count, patch_ = self._unhomed_at_the_first_thread_read()
+                with patch_:
+                    r, spawned = self._auto_run(**over)
+                self.assertGreaterEqual(count[0], 1, "the change never happened")
+                self.assertFalse(r["ok"], r)
+                self.assertIn("homed", r["error"].lower(), r)
+                writes = [(n, a) for n, a, _k in cmd.calls if n in ("mode", "mdi", "auto", "spindle")]
+                self.assertEqual((writes, spawned), ([], []), "no switch, no spindle, no start")
+
+    def test_a_plain_run_from_line_with_its_spindle_writes_in_order(self):
+        self._with_program()
+        cmd = self._rcs()
+        r, _ = self._auto_run(spindle_dir="forward", spindle_speed=1000)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual([n for n, _a, _k in cmd.calls if n in ("mode", "spindle", "auto")],
+                         ["mode", "spindle", "mode", "auto"])
 
     def test_an_mdi_line_unhomed_since_the_snapshot_is_refused_before_any_write_thread(self):
         # the line's class on a current read before the switch is queued
