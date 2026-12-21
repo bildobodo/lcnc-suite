@@ -1669,6 +1669,14 @@ class TestClassAtTheFirstWrite(_Base):
         self.assertTrue(r["error"].startswith("Only G59 cleared"), r)
         self.assertIn(gateway._RESERVED_PLANE_ACTIVE, r["error"])
 
+    def test_reserved_rows_with_the_plane_state_unknown_are_refused(self):
+        # the reader has no plane pin: unknown is no "off"
+        self._twp_in_mdi()
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
+        r = self._before_any_thread({"cmd": "clear_wcs", "target": "reserved"}, kins_type=0, task_mode=self.MDI)
+        self.assertEqual(r, {"ok": False, "error": gateway._RESERVED_PLANE_UNKNOWN})
+        self.assertEqual(self._sent(), [])
+
     def test_reserved_rows_with_the_plane_off_are_cleared(self):
         self._twp_in_mdi()
         r = self._send({"cmd": "clear_wcs", "target": "reserved"}, kins_type=0, task_mode=self.MDI)
@@ -1686,6 +1694,16 @@ class TestClassAtTheFirstWrite(_Base):
         self.assertEqual(count[0], 1, "G69's own read")
         self.assertEqual(r, {"ok": False, "error": gateway._CAPTURE_ROTATED})
         self.assertEqual(self._sent(), [], "neither G69 nor G68.3")
+
+    def test_capture_with_the_rotation_unread_is_refused(self):
+        # an unread rotation is no rotation of 0
+        self._switchable(twp=True)
+        raw = link_fixture.raw_status(current().stat)
+        raw.task_mode = self.MDI
+        del raw.rotation_xy
+        r = self._before_any_thread({"cmd": "twp_capture"}, **{**self.CAPTURE_SNAPSHOT, "task_mode": self.MDI})
+        self.assertEqual(r, {"ok": False, "error": gateway._STATUS_NOT_READ})
+        self.assertEqual(self._sent(), [])
 
     def test_capture_with_a_rotation_after_g69(self):
         # the tip read after G69 must show G54 WITHOUT a rotation before

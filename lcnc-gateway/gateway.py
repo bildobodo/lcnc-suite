@@ -16652,10 +16652,12 @@ def _wcs_write_admit(gate: Optional[str], armed: bool,
         if read.state is None:
             return read.why or _STATUS_NOT_READ
         if guarded:
-            active = read.state.twp_active
+            # the read's own reader snapshot: the policy state reads an
+            # unknown plane as off (twp_active False), this rule never does
+            active = None if read.hal is None else read.hal.get("twp_active")
             if active is None:
                 return _RESERVED_PLANE_UNKNOWN
-            if active:
+            if bool(active):
                 return _RESERVED_PLANE_ACTIVE
         return None if gate is None else _gate_on(gate, read, armed)
     return admit
