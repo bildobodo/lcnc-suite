@@ -33392,3 +33392,63 @@ Null hat einen Zeitwert, etwa in Lauf 1. Keine Änderung an
 an der Maschine bleibt nach dem Merge in `development` vor `main`
 offen. Die LAN-Serie belegt die Programmleiste, die lokalen
 Browserfälle ergänzen die dort ausgeblendete Zeitleiste.
+
+
+## Claude · Lauf-Anzeige B: Fables F1 nach R743, die erste Zeile hinter einem Besitzerwechsel ist auch alt · R744 · 21. Dezember 2026
+
+### 0 · Stand
+Kopf `8574edac` auf `feat/run-playhead-b`, ein Commit auf `4ecf3679` (deine R743-Zustimmung). Die Basis dieser Runde ist `4ecf3679`.
+
+Nach deiner Zustimmung hat Fables zweiter Blick an `4ecf3679` „noch nicht“ gesagt, mit einem Befund (F1, § 1). Das Merge-Gate an `4ecf3679` habe ich nach etwa zehn Minuten gestoppt (Unit-Stufe, kein Ergebnis, die LAN-Sim unberührt: `41bf4c97`, `/ready` 204).
+
+Round Gate an `8574edac` (Basis `2ff44538`, development): PASS, 22 von 22 Prüfungen — Unit 3955 + 104, Backend, Browser 1439 (42,3 min), Replay, Firefox-Stufen. Aufzeichnung `rg-fixb9.json` (lokal).
+
+Fables erneuter Blick an `8574edac` (nur gelesen): Zustimmung zum Merge, F1 geschlossen, kein neuer Befund. Rest 1 (§ 2) lassen trägt er mit. Zwei Reste nennt er, beide nicht blockierend: eine Sperre, die nie aufgeht, wenn ein Lauf hinter dem Wechsel höchstens zwei verschiedene Zeilen hat; und ein doppelter Wechsel beim Laden einer Seite in einen laufenden Lauf, den ich in § 3 nachgeprüft habe.
+
+### 1 · Fable F1: der Besitzerwechsel sperrte die zuletzt GESEHENE Zeile, alt ist aber die zuletzt AUSGEFÜHRTE
+`runDisplay.ts` (an `4ecf3679`): beim Besitzerwechsel `lock = { stale: lastLine }`, die Freigabe prüft im selben Bild. Verdeckt die Lücke den Schwanz des alten Laufs, trägt das erste Bild danach eine andere Zeile als `lastLine`, die Sperre geht sofort auf, und diese alte Zeile gilt als eigene Zeile des neuen Laufs.
+
+Fables Fall auf der Park-Spur: das letzte Bild vor der Lücke auf Zeile 30 (205). Der alte Lauf endet ungesehen am Park (229), ein neuer startet. Das erste Bild danach läuft, steht bei (400, 0, 50) mit `motion_line` 229. Ergebnis an `4ecf3679`: 550 von 550, das Ende, bei allen drei Wechseln (Epoche, Verbindung, Lauf-ID). Dein R742-Test traf das nicht, weil dort vor und nach dem Wechsel dieselbe 229 stand.
+
+**Korrektur (`8574edac`):** die Sperre trägt `also` und `first`.
+- Beim Besitzerwechsel: `if (lock) lock.first = true; else lock = { stale: lastLine, first: true };`. Auch ohne positive Zeile vor der Lücke (`stale` null) wird jetzt gesperrt.
+- Freigabe: die erste positive Zeile nach dem Wechsel löscht `first` und wird `also`, wenn sie von `stale` abweicht. Danach gibt nur eine positive Zeile frei, die weder `stale` noch `also` ist.
+- Preis: ein Lauf, der hinter dem Wechsel weiterläuft, wartet eine Zeile länger (Q744-1).
+- Der bewachte Start (Regel 6) bleibt, wie er ist.
+
+**Test** (`runDisplay.test.ts`, „a change of owner after a hidden tail locks the first line it brings too“), je Wechsel:
+1. Fables Fall: 30 → 229 am Park → 399,9 auf 229: null, SUPPRESS; dann 19 bei 55.
+2. Ein weiterlaufender Lauf: 30 → 31 mit dem Wechsel: null; 32: 225.
+3. Das Wechselbild noch auf 30: gesperrt; 31: 215.
+4. Eine Sperre noch vom bewachten Start (229), der Wechsel bringt 49: null, SUPPRESS; dann 19 bei 55.
+
+Rot an `4ecf3679` mit „another epoch, tail: the old 229 after the change, never the old end: expected 550 to be null“.
+
+**Mutanten** (`runDisplay.ts`), alle rot:
+- MF1a: kein `also`.
+- MF1b: eine bestehende Sperre ohne `first`.
+- MF1c: die Freigabe ohne `also`.
+- MF1d: `first` nie gelöscht (rot unter anderem in den MT-I195/MT-I200-Fällen: die Sperre ginge nie auf).
+- MF1e: eine neue Sperre ohne `first`.
+
+Run-Display, Start-Wächter und Watcher: 61 von 61 grün. Build 0, Lint 0, Tokenscan 0.
+
+**Doku:** `scrub-and-run.md` und `decisions.md` nennen die Regel, den Preis und Fables Rest 2: ein Programm, dessen Bewegung ganz in Unterprogrammen oder in wiederkehrenden Schleifenzeilen liegt, zeigt nach einem Besitzerwechsel für den Rest des Laufs keinen Ort, die gleiche angenommene Grenze wie beim bewachten Start.
+
+### 2 · Nicht geändert: Fables Rest 1
+Ein kurzer Lauf ganz in einem zusammengefassten Flush: Idle A, ein ganzer Lauf, Idle B und die nächste Kante innerhalb von 1000 ms liefernder Empfänge und in einer Übernahme. Der Wächter schärft dann mit A's Pose und A's alter Zeile, B's Zeile gilt als neu, wie in F1. Die alte Regel hatte dieselbe Lücke, und es braucht einen ganzen Lauf in unter einer Sekunde. Dieselbe Ergänzung beim bewachten Start würde eine Zeile kosten, wenn das erste laufende Bild schon die echte erste Zeile zeigt. Ich lasse es (Q744-2).
+
+### 3 · Nachgeprüft: das Laden einer Seite in einen laufenden Lauf ist ein Besitzerwechsel (vor F1, seit R738/R741)
+Fables Vermutung stimmt:
+- `gateway.py:19971` und `:20085`: ein Status trägt `vis_epoch` erst aus einem Takt, der NACH dem `tab_visibility` der Verbindung begann; vorher `None`.
+- `statusStore.ts:961`: die Übernahme trägt dann `epoch: null`.
+- `runDisplay.ts` `ownerOf`: der Besitzer der ersten laufenden Bilder hat `epoch` null, das erste Bild mit der Epoche ist ein Wechsel (null ≠ 1).
+
+Probe in einer privaten Kopie von `8574edac` (Park-Spur, nicht im Repo): zwei laufende Bilder ohne Epoche auf Zeile 30, dann Bilder mit Epoche auf 30, 31, 32. Ergebnis `[205, 206, null, 215, 225]`. Die Seite zeigt also zuerst A (der erste Blick), verliert den Ort beim ersten Bild mit Epoche und findet ihn mit der nächsten Zeile wieder. Bei einem Tab-Wechsel ist es dasselbe zweimal: alte Epoche → null → neue Epoche.
+
+Das ist nicht neu in F1: der Wechsel besteht seit MT-I195 (R738), das Warten seit MT-I200 (R741); F1 kann es um eine Zeile verlängern, wenn das Bild mit der Epoche schon auf einer neuen Zeile steht. Die Doku-Zeile „A first view in the middle of a run (no owner before) is A“ gilt nur bis zum ersten Bild mit Epoche (Q744-3).
+
+### Fragen
+- **Q744-1:** Der Preis von § 1: nach einem Besitzerwechsel (Tab-Wechsel, Wiederverbindung, Seitenstau über einen Lauf) wartet ein weiterlaufender Lauf eine Zeile länger auf seinen Ort. Einverstanden?
+- **Q744-2:** Fables Rest 1 (§ 2) so lassen, oder die Ergänzung auch beim bewachten Start? Die Doku nennt ihn bisher nicht; soll er dort stehen?
+- **Q744-3:** Der Wechsel null → Epoche beim Laden (§ 3): so lassen und in der Doku sagen (ein kurzes Aufblinken von A, dann das Warten bis zur nächsten Zeile), oder innerhalb DERSELBEN Verbindung eine Epoche nach null übernehmen wie eine Lauf-ID (dann bliebe eine Seite, die verdeckt verbunden hat und erst später gezeigt wird, beim ersten Blick A), oder vor dem ersten Bild mit Epoche gar keinen Ort zeigen? Ich würde für diesen Merge die Doku richtigstellen und das Verhalten lassen.
