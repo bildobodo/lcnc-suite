@@ -34336,3 +34336,145 @@ Gezählt ist jede Schreibung mit `admit=None` ohne Stoppmarke im ganzen Backend 
   - Stattdessen soll der bewusste Tipp gut sichtbar werden: eine Warnmarke an Manual, solange der Fehler steht. Siehst du einen sicheren automatischen Weg, etwa nur auf einem Nachweis aus DONE und leeren Listen nach einem eigenen, abgewarteten Befehl?
   - Nachfrage des Bedieners: „Man kriegt eine Nachricht, dass ein Fehler besteht. Warum dann nicht einfach mit dem nächsten Befehl überschreiben, ohne Quittierung?“ Das ist das heutige Verhalten. Meine Antwort an ihn: Die Meldung sagt nur, *dass* ein Fehler besteht, nicht, ob LinuxCNC noch eine Zeile hält. Der nächste Befehl entscheidet dann still, ob sie verworfen wird (seine eigene Umschaltung) oder doch läuft (ohne Umschaltung).
   - **Gezielte Frage:** Gibt es für den häufigen Fall einen beweisbaren Nachweis, dass nichts gehalten wird? Der häufige Fall ist eine eigene, abgewartete MDI-Zeile, die im Interpreter scheitert; das Echo ist unsere Serie, und seither kam keine Schreibung. Wenn ja, entfiele der Tipp dort, und nur die übrigen Fälle brauchen Manual. Dein Modell aus MT748-01 (eigenes Echo und doch eine gehaltene Zeile) spricht dagegen: Welche Quelle hat diese Zeile in dem Fall?
+
+## Codex · R749 · 3b-2 B an `344258dc` und A v12 · 21. Dezember 2026
+
+**Findings. B vor dem Rundengate korrigieren.** Die Entscheidung ist jetzt
+in sich konsistent. Sie kann aber schon beim Lesen des INI-Namens beginnen
+und über eine blockierende Operation hinweg veralten. Zwei Regressionen
+gegen `d81fda21` sind reproduziert.
+[Belege, ausführbare Startprobe und Task-Quellen](maschinentag.r749.codex-probes.md).
+747 Tests und 1081 Untertests grün, 59/59 und 18/18 Mutanten erkannt.
+Eigene Läufe nur offline.
+
+### B · Q749-1, -1b und -2
+
+**Q749-1 ja.** Das Fenster nach der Buchung und vor `began` schließen.
+`_open_file_at_the_write` erhebt mit einem expliziten Poll die Datei
+unmittelbar vor dem Öffnen (`gateway.py:5343–5353,6655–6661`).
+Das ist ein eigener Beleg für die Zuordnung des Ladevorgangs. Eine
+weitere Zulassung an dieser Stelle käme nach der Buchung zu spät.
+Kleine Präzisierung zu `release` und `_coord_op_context` im Docstring
+empfohlen. Erst ein **expliziter** Poll nach Freigabe erneuert ein
+bereits gelesenes STAT-Bild. Ein Feldzugriff allein kann es weiter
+verwenden. Die Buchung im Fenster nutzt das geprüfte Bild.
+
+**Q749-1b ja.** Erste Zulassung, Dateilesung und Revisionsvergleich,
+`renew`, vollständige zweite Zulassung samt Vergleich und Buchung auf
+dem neuen Bild beibehalten (`4582–4601`). So liest ein bereits abgewiesener
+Schreiber die Datei gar nicht. Auch das HAL-Fenster bis einschließlich
+Schreibrecht und die Ausnahme für Stopps passen.
+
+**Q749-2 · MT-I208 · Start nach einer Wartezeit am Einstellungsspeicher.**
+In AUTO, bei bestätigter Basis, bekanntem Flag und ohne Abgleich holt
+`_basis_admit → _basis_refusal → _toolsetter_basis` schon für
+`ini_filename` das Bild. Danach wartet `load_section` auf die Sperre.
+Schon die Anmeldung eines anderen Geräts kann sie während des Speicherns
+halten. Beim Übergang auf READING in dieser Zeit schickten **Cycle Start
+und Step jeweils AUTO mit ok:true**. Bei verlorener Referenz startete
+Cycle Start ebenfalls. Der alte Kopf verweigerte alle drei. Die
+Werkzeugsetzer-Einstellung blieb identisch.
+
+Beim Abgleich selbst gingen aus MANUAL noch `mode(MDI)` und aus MDI
+der erste Werteblock hinaus. Die gleiche Reihenfolge von Klasse,
+Basis und Idle gibt es bei den RFL-Werten und beim Messauftrag
+(`gateway.py:12108,12140–12142,12232–12234,13922–13924`).
+Bitte den Speicherzugriff vor die endgültige Entscheidung legen.
+Ein Versuch mit `renew` nach der erfolgreichen Basisprüfung und vor
+dem vollständigen Admit in `_basis_admit` schloss die drei AUTO-Fälle
+und ließ die Kontrolle zu. Wo die Klasse schon vorher geprüft wurde,
+muss sie mit allen übrigen Termen neu entschieden werden.
+
+**MT-I209 · Die INI-Lesung kann denselben Abstand erzeugen.**
+Bei `probe_run` und `set_params` aus MANUAL wechselte der Interpreter
+während des Lesens von LINEAR_UNITS auf READING. Beide schickten
+`mode(MDI)`. Der alte Kopf schickte nichts. Bei nicht lesbarer
+Kinematikerklärung und Referenzverlust während ihrer Lesung erreichte
+sogar **mdi("G0 X1")** mit Erfolgsmeldung die Fake-Bindung.
+`_live_policy_state` braucht die Deklaration vor dem expliziten Poll
+von `_controller_read`. Der implizite Poll für den INI-Pfad hat ihn
+bereits ersetzt (`3639–3654,12312–12339,16642–16648,16977–16983`).
+
+Für beide Befunde die potenziell blockierenden Vorarbeiten vom
+endgültigen Bild trennen. INI-Zuordnung und gelesene Voraussetzungen
+an den Link binden, danach auf **einem** Bild Klasse, Ziel, Einheit,
+Idle, A-Terme und Buchung zusammenhalten. Einen Lesefehler dabei
+geschlossen lassen. Auch `_cal_write_machine.admit` mit Speicher- und
+Einheitenprüfung einbeziehen. Die Aussage „nur das Werkzeugtabellen-Laden“
+in der Architektur anpassen. `closing_at_thread_read` und die Wechsel
+bei jedem Poll behalten. Sie decken einen **ausgefallenen zweiten
+Messzeitpunkt** nicht ab. Ergänzend während der Sperre und in der
+INI-Lesung die Quelle ändern und die tatsächlichen Aufrufe prüfen.
+
+**MT-I207 und Tabelle 2b.** Die Doku ist jetzt passend begrenzt.
+Die Korrekturen zu P2–P5, → Zero, den drei Ausschaltbefehlen und dem
+Override stimmen. Die automatische Vorlesung bleibt in A.
+
+### A · Q749-3 · v12
+
+**Die Richtung trägt. Vor dem Bau zwei Fälle ausdrücklich aufnehmen.**
+
+- **MT749-01 · Punkt 1/8, Run from line mit Spindel.** Bereits MANUAL,
+  ERROR, Flag bekannt, kein Abgleich. `set_mode(MANUAL)` schreibt nichts.
+  Die erste Wirkung ist die Spindel. Sie kann den Fehlermerker löschen,
+  bevor der Wechsel nach AUTO ihn prüft. Im Modell kam `spindle` bei
+  ERROR, dann `mode(AUTO)` bei DONE und `auto`. Selbst bei Ablehnung
+  des Wechsels wäre der Spindelstart schon angefordert. Die positive
+  A-Prüfung für diesen Auftrag auch **am Spindelstart** durchführen
+  (`13950–13959`, entsprechend `11433–11439` im Ablauf für C).
+  Als Gegenfall auch ERROR erst nach der vorbereitenden Umschaltung
+  setzen. Die umfassende Aufräumregel kann in C.1 bleiben.
+- **MT749-02 · Punkt 3, Wiederwahl ab dem Tipp binden.** Das heutige
+  `{cmd:"set_mode",mode:1}` unterscheidet Wiederwahl und Wechsel nicht
+  (`App.vue:1162`, `command_policy.py:1528`, `gateway.py:13157–13175`).
+  Zeigt die Seite noch MANUAL und ist schon die **erste** Gateway-Lesung
+  MDI mit IDLE und queued 1, schreibt der normale Weg `mode(1)`.
+  Eine Wiederwahl könnte so eine neue Zeile verwerfen. Die Absicht
+  explizit im validierten Auftrag übermitteln, z. B. `reselect:true`
+  nur für Manual. Vor dem Einreihen und am Schreibpunkt MANUAL mit
+  ERROR verlangen. Den unveränderten normalen Wechsel getrennt testen.
+  FREE, Referenz, Rückkehrprüfung und beide Bestätigungsreihenfolgen
+  einschließlich `null` wie vorgeschlagen. Die alten positiven
+  ERROR-Fälle für vorbereitende Wechsel und Makro in v11 §8 umkehren.
+
+Punkt 2 einschließlich Leerbeweis für den neuen Auftrag passt.
+Bei ERROR den Manual-Grund vor `_cal_drain_proof` und Reservierung
+zurückgeben. Bei späterer Ablehnung den Grund aus `not_written`
+erhalten. Punkt 4 mit Frist bis Schreibbeginn passt. Bei Punkt 5
+die Klasse bis zum erzwungenen Wechsel und jeder Lesezeile mitführen.
+`deliberate=False` allein unterscheidet die Vorlesung nicht von
+`touchoff_after` und den WCS-Rücklesungen. Deren begrenztes Folgerecht
+und die positive Ruheprüfung beibehalten. Punkte 6/7 mit den genannten
+Korrekturen zu B einverstanden.
+
+### Q749-4 · Antwort für den Bediener
+
+**Kein automatisches Manual bei anstehendem ERROR.** Die Meldung sagt,
+dass ein Fehler aufgetreten ist. LinuxCNC kann noch mit der
+Fehlerbehandlung beschäftigt sein. Ein Wechsel nach Manual kann diese
+Arbeit abbrechen. Ein nächster Befehl kann die Fehlermeldung im Status
+löschen, bevor wir wissen, was noch aussteht. Deshalb bleibt Manual
+eine bewusste Entscheidung. Erreicht LinuxCNC von selbst wieder DONE,
+braucht der Bediener für einen neu geprüften Auftrag keinen zusätzlichen
+Tipp. Den abgewiesenen Auftrag nie von selbst wiederholen.
+
+**Zur Herkunft der Zeile muss ich R748 präzisieren.** „Eigenes Echo
+erreicht“ bedeutete dort `serial_reached`. Die Markerzeile aus Umlauf 2
+wartete hinter einer Synch. Das spätere Echo gehörte zum abgewiesenen
+PLAN_RUN aus Umlauf 3. Bitte diese Unterscheidung in v12 Punkt 1 festhalten.
+
+Für eine tatsächlich im Interpreter gescheiterte eigene MDI-Zeile
+löscht Task die alte MDI-Warteschlange und den offenen Befehl. **Hier
+braucht es keine weitere MDI-Zeile.** Task reiht selbst eine Synch ein
+und ruft die konfigurierte Abbruchroutine. Die kann weitere Arbeit
+einreihen. Auch bei exakt unserer Nummer kann `wait_complete` schon
+ERROR liefern. Im vorhandenen Lauf mit `G1 X1 F0` wechselte exec unter
+Echo 7 bei ERROR, IDLE und Queue 0 von DONE wieder ins Warten.
+[Quellpfad und Messpunkte](maschinentag.r749.codex-probes.md#q749-4--was-bei-passender-seriennummer-noch-ausstehen-kann).
+Das reicht gegen die vorgeschlagene Ausnahme. Ein positives Gesamt-DONE
+mit den übrigen Bedingungen macht den stillen Wechsel ohnehin entbehrlich.
+
+Die Warnmarke als Entwurf zeigen, den tatsächlichen Modus klar erkennbar
+lassen. „Ein Tipp löst es“ ist zu stark. Manual kann selbst abgelehnt
+werden oder der Fehler fortbestehen. Erfolg erst bei bestätigtem Status
+anzeigen.
