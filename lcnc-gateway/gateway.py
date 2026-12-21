@@ -636,19 +636,60 @@ class Link:
         return mine[1] if mine is not None and mine[0] is self else self.status
 
 
+#: a held window's reader snapshot not taken yet (None is a snapshot: none fresh)
+_HAL_UNTAKEN = object()
+
+
 class _WriteStatus:
     """`write_status` for ONE write: a field is what a poll of THIS write
     gave. The first read polls when nothing did yet; after a poll that failed
     — or when another thread holds the channel — every field is unread
     (AttributeError, what `getattr(…, None)` and safe_get take as unknown),
-    never an earlier write's value."""
-    __slots__ = ("_channel", "_seen")
+    never an earlier write's value.
+
+    HELD (`hold` … `release`, 3b-2 B, Codex R748 MT-I206): from a write's
+    admission to its booking the decision has ONE image — the first poll
+    after `hold` takes it, every later poll() of the window reads that image
+    (a failed one stays unread: poll() raises again), and the reader
+    snapshot of the window is one too (`hal_snapshot`). The class, the
+    target, the idle term and the booking judged two polls: a change seen by
+    the second went out under the first's admission."""
+    __slots__ = ("_channel", "_seen", "_held", "_hal")
 
     def __init__(self, channel: Optional[linuxcnc.stat]) -> None:
         self._channel = channel
         self._seen: Optional[bool] = None    # None: not polled yet
+        self._held = False
+        self._hal: Any = _HAL_UNTAKEN
+
+    def hold(self) -> None:
+        """The decision's window opens: the next read polls, and that image
+        is the window's."""
+        self._held = True
+        self._seen = None
+        self._hal = _HAL_UNTAKEN
+
+    def release(self) -> None:
+        """The window closes (after the booking, before the begin's own
+        record and the NML call): a later read polls again."""
+        self._held = False
+        self._hal = _HAL_UNTAKEN
+
+    def hal_snapshot(self, take: Callable[[], Any]) -> Any:
+        """The reader snapshot of a held window (ONE, taken at its first
+        read); outside a window `take()` as it is."""
+        if not self._held:
+            return take()
+        if self._hal is _HAL_UNTAKEN:
+            self._hal = take()
+        return self._hal
 
     def poll(self) -> None:
+        if self._held and self._seen is not None:
+            # one decision, one image: the window's poll is taken
+            if not self._seen:
+                raise linuxcnc.error("status not read for this write")
+            return
         self._seen = False
         if self._channel is None:
             raise linuxcnc.error("status channel in use by another write")
@@ -1502,7 +1543,17 @@ def _reader_fresh_snapshot() -> Optional[Mapping[str, Any]]:
     history (_reader_state_now: what a display and the published
     reader_fresh read) may stay younger than stale_sec for up to 2 s then.
     Fresh = arrived within stale_sec: normally one reader period (30 Hz), on
-    a connected but stalling source up to stale_sec (Codex R683 MT683-01)."""
+    a connected but stalling source up to stale_sec (Codex R683 MT683-01).
+    Inside a write's held window (_WriteStatus.hold, Codex R748 MT-I206) the
+    window's ONE snapshot: the decision's terms read the same."""
+    mine = getattr(_writing, "mine", None)
+    if mine is not None:
+        return mine[1].hal_snapshot(_reader_fresh_snapshot_now)
+    return _reader_fresh_snapshot_now()
+
+
+def _reader_fresh_snapshot_now() -> Optional[Mapping[str, Any]]:
+    """_reader_fresh_snapshot outside a held window: the newest one now."""
     cur = _reader_current_now()
     if cur is None or time.monotonic() - cur[1] > _hal_bridge.stale_sec:
         return None
@@ -6529,6 +6580,18 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         # second link compare, the begin, the probe booking, the coordinate
         # booking, `began` and the call, an exception in any of them included.
         # Released by ITS owner only (a no-op when this start never set it).
+        # ONE image for the decision (3b-2 B, Codex R748 MT-I206): the
+        # admission, the write's right and the booking read ONE poll and ONE
+        # reader snapshot — released after the booking: `began` records the
+        # write's begin as late as it can (a load's file before its open,
+        # R701 MT-I150), the call and its proof read anew. A stop keeps its
+        # own path.
+        held: Optional[_WriteStatus] = None
+        if not is_stop:
+            mine = getattr(_writing, "mine", None)
+            if mine is not None and mine[0] is conn:
+                held = mine[1]
+                held.hold()
         try:
             if admit is not None:
                 try:
@@ -6569,6 +6632,8 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             if touches_probe:
                 _probe_book.invalidate(probe_keys, probe_job or kind or command.name)
             _coord_book_begin(conn, command, coord_job, coord_own)   # before the effect (F-G5X v2 §2.2)
+            if held is not None:
+                held.release()   # the decision and its booking are made: the begin reads anew
             if began is not None:
                 began()
             _note_write()   # the quiet send's hold (Q-F16-1 v3.1 A)
@@ -6592,6 +6657,8 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             _coord_write_ended(conn, getattr(conn.cmd, "serial", None), command.name)
             _note_write()   # …and again from the write's end
         finally:
+            if held is not None:
+                held.release()
             if start_ctx is not None:
                 _calc_gen.fence_release(start_ctx.token)
         if obs is not None:

@@ -694,6 +694,24 @@ joint jog before homing in E.
   refusal. The MDI line checks `ready` on the loop, at its switch and at the
   line. A macro binds its class and FRAME to the checked revision before the
   guard and compares under the source lock.
+  Not yet the automatic coordinate read (`_coord_read_attempt`: its switch
+  and `;py,` lines before a Cycle Start or Step on an open basis, and the
+  touch-off's pre-read): it carries no class of its caller until 3b-2 A
+  (Codex R748 MT-I207).
+
+  ONE image per write decision (3b-2 B, Codex R748 MT-I206): from a non-stop
+  write's admission to its booking the write thread's status is HELD
+  (`_WriteStatus.hold`, in `_cmd_blocking`) — the first poll of the window
+  is the decision's image, every later poll reads it (a failed one stays
+  unread), and the window has ONE reader snapshot (`_reader_fresh_snapshot`
+  → `hal_snapshot`). The class, the target, the idle term, the write's right
+  and the booking (`_coord_op_context`) judge the same image; it is released
+  after the booking: `began` records the write's begin as late as it can (a
+  load's file before its open, R701 MT-I150), the call and its proof read
+  anew. The class read
+  one poll and the idle term another: a write went out with `ok: true` after
+  a poll had shown the machine unhomed. A stop keeps its own path; a change
+  after the last read stays the limit.
 
   Power is the stricter of the poll and the snapshot (which carries the HAL
   safety chain); a failed poll refuses ("Machine status not read — try

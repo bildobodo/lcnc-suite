@@ -13,7 +13,6 @@ the way the bridge's do.
 """
 import asyncio
 import contextvars
-import sys
 import threading
 import time
 import unittest
@@ -1827,15 +1826,14 @@ class TestClassAtTheFirstWrite(_Base):
         # the first poll inside a write thread shows G55 and fails, the next
         # ones succeed: a read that did not happen decides nothing — the
         # switch is refused in its own thread (it went out: the target kept
-        # the snapshot's fixture, the class read a second poll)
+        # the snapshot's fixture, the class read a second poll). Any first
+        # poll, the write channel's lazy first read of a field too: since
+        # Codex R748 MT-I206 it is the decision's one image
         raw = link_fixture.raw_status(current().stat)
         polls, real_poll = [0], raw.poll
 
         def poll():
-            # an explicit poll: not the write channel's lazy first read of a
-            # field (_WriteStatus.__getattr__ → poll → WriteChannel.poll → here)
-            if threading.current_thread().name.startswith("command") \
-                    and sys._getframe(3).f_code.co_name != "__getattr__":
+            if threading.current_thread().name.startswith("command"):
                 polls[0] += 1
                 if polls[0] == 1:
                     raw.g5x_index = 2
@@ -1846,6 +1844,41 @@ class TestClassAtTheFirstWrite(_Base):
         r = self._send(self.TOUCH, kins_type=0, g5x_index=1)
         self.assertEqual(r, {"ok": False, "error": gateway._STATUS_NOT_READ})
         self.assertEqual(self._sent(), [], "neither the switch nor a row")
+
+    def test_a_touch_off_from_manual_whatever_poll_sees_the_change(self):
+        # Codex R748 MT-I206: from MANUAL under G54, G55 or a busy
+        # interpreter seen by ANY poll of a write thread — the switch's class,
+        # its idle term, its booking, the row's own read — no write after it
+        raw = link_fixture.raw_status(current().stat)
+        to_g55 = lambda: setattr(raw, "g5x_index", 2)   # noqa: E731
+        busy = lambda: setattr(raw, "interp_state", linuxcnc.INTERP_READING)   # noqa: E731
+        interp = raw.interp_state
+
+        def run(n, change):
+            self.cmd.calls.clear()
+            raw.task_mode, raw.g5x_index, raw.interp_state = linuxcnc.MODE_MANUAL, 1, interp
+            real, box = raw.poll, {"polls": 0, "at": None}
+
+            def poll(*a, **k):
+                if threading.current_thread().name.startswith("command"):
+                    box["polls"] += 1
+                    if box["polls"] == n:
+                        box["at"] = len(self.cmd.calls)
+                        change()
+                return real(*a, **k)
+            with mock.patch.object(raw, "poll", poll):
+                r = self._send(self.TOUCH, kins_type=0, g5x_index=1, task_mode=linuxcnc.MODE_MANUAL)
+            return box, r
+        box, r = run(0, None)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self._sent()[:1], ["mode"])
+        total = box["polls"]
+        for what, change in (("G55", to_g55), ("busy", busy)):
+            for n in range(1, total + 1):
+                with self.subTest(change=what, poll=n):
+                    box, r = run(n, change)
+                    self.assertIsNotNone(box["at"], "the change never happened")
+                    self.assertEqual(self.cmd.calls[box["at"]:], [], (n, r))
 
     def test_a_touch_off_in_manual_unhomed_since_the_snapshot(self):
         # the class on a current read BEFORE the switch is queued — it was

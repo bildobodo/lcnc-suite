@@ -217,22 +217,24 @@ def controller_reads(stat, *, homed=True, homing=False, **over):
 
 
 def closing_at_thread_read(n, change):
-    """A patch of gateway._controller_read that runs `change` at the n-th
-    read inside a COMMAND thread (a write's own admit, 3b-2 B) — the early
-    check on the loop has passed by then. Returns (count, patch): enter the
-    patch around the command; count[0] is the number of thread reads."""
-    import threading
+    """A patch that runs `change` as the n-th write DECISION opens inside a
+    COMMAND thread (a non-stop write's admission, 3b-2 B) — before the
+    decision's one read: since Codex R748 MT-I206 a decision reads ONE image
+    from its admission to its call (_WriteStatus.hold), so "at its read" is
+    "as it opens". The early check on the loop has passed by then. Returns
+    (count, patch): enter the patch around the command; count[0] is the
+    number of decisions opened. A change at EVERY real poll is held by
+    test_command_dispatch's test_a_change_any_poll_saw_stops_every_later_write."""
     from unittest import mock
-    real = gateway._controller_read
+    real = gateway._WriteStatus.hold
     count = [0]
 
-    def read(armed):
-        if threading.current_thread().name.startswith("command"):
-            count[0] += 1
-            if count[0] == n:
-                change()
-        return real(armed)
-    return count, mock.patch.object(gateway, "_controller_read", read)
+    def hold(self):
+        count[0] += 1
+        if count[0] == n:
+            change()
+        return real(self)
+    return count, mock.patch.object(gateway._WriteStatus, "hold", hold)
 
 def joint_outside(stat, *joints, by=0.5):
     """These joints stand `by` past their own soft-limit maximum — on the

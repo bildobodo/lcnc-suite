@@ -779,6 +779,92 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertEqual(r, {"ok": False, "error": MACHINE_BUSY})
                 self.assertEqual(self._writes(cmd), [], "no switch, no line")
 
+    # --- 3b-2 B (Codex R748 MT-I206): what any poll of a write thread saw,
+    # no later write overrides — whichever term polled, the class, the idle
+    # term or the booking. The change at EVERY real poll of the control run.
+    def _at_every_poll(self, send, change, prepare):
+        import threading
+        st = current().stat
+
+        def run(n):
+            cmd = prepare()
+            real = st.poll
+            box = {"polls": 0, "at": None}
+
+            def poll(*a, **k):
+                if threading.current_thread().name.startswith("command"):
+                    box["polls"] += 1
+                    if box["polls"] == n:
+                        box["at"] = len(cmd.calls)
+                        change()
+                return real(*a, **k)
+            with _patch.object(st, "poll", poll):
+                r = send()
+            return cmd, box, r
+        cmd, box, r = run(0)
+        self.assertTrue(r["ok"], r)
+        self.assertGreater(box["polls"], 0)
+        for n in range(1, box["polls"] + 1):
+            with self.subTest(poll=n):
+                cmd, box, r = run(n)
+                self.assertIsNotNone(box["at"], "the change never happened")
+                self.assertEqual(cmd.calls[box["at"]:], [], (n, r))
+
+    def test_a_change_any_poll_saw_stops_every_later_write(self):
+        st = current().stat
+        homed, interp = st.homed, st.interp_state
+        self.addCleanup(setattr, st, "homed", homed)
+        unhome = lambda: setattr(st, "homed", (0,) * len(homed))   # noqa: E731
+        busy = lambda: setattr(st, "interp_state", linuxcnc.INTERP_READING)   # noqa: E731
+
+        def prepare(mode, flag_unknown=False):
+            def go():
+                cmd = self._rcs()
+                st.homed, st.interp_state, st.task_mode = homed, interp, mode
+                gateway._skip_flag_unknown = flag_unknown
+                return cmd
+            return go
+        self._with_program()
+        cases = (
+            ("mdi in MDI, unhomed", {"cmd": "mdi", "text": "G0 X1"}, unhome, linuxcnc.MODE_MDI, False),
+            ("mdi in MANUAL, unhomed", {"cmd": "mdi", "text": "G0 X1"}, unhome, linuxcnc.MODE_MANUAL, False),
+            ("mdi in MANUAL, busy", {"cmd": "mdi", "text": "G0 X1"}, busy, linuxcnc.MODE_MANUAL, False),
+            ("mdi with values, flag unknown", {"cmd": "mdi", "text": "T5 M600", "vars": {"3100": 150}},
+             unhome, linuxcnc.MODE_MDI, True),
+            ("cycle start, flag unknown, unhomed", {"cmd": "cycle_start"}, unhome, linuxcnc.MODE_MDI, True),
+            ("cycle start from MANUAL, busy", {"cmd": "cycle_start"}, busy, linuxcnc.MODE_MANUAL, False),
+            ("step, flag unknown, unhomed", {"cmd": "auto_step"}, unhome, linuxcnc.MODE_MDI, True))
+        for name, msg, change, mode, flag in cases:
+            with self.subTest(case=name):
+                self._at_every_poll(lambda: self._send(msg), change, prepare(mode, flag))
+
+    def test_a_stop_goes_out_whatever_a_poll_shows(self):
+        # the stops keep their own path: a failing poll, an unhomed one —
+        # the abort still goes out
+        import threading
+        st = current().stat
+        homed = st.homed
+        self.addCleanup(setattr, st, "homed", homed)
+        for what in ("fails", "unhomed"):
+            for n in (1, 2):
+                with self.subTest(poll=what, n=n):
+                    cmd = self._rcs()
+                    st.homed = homed
+                    real, count = st.poll, [0]
+
+                    def poll(*a, **k):
+                        if threading.current_thread().name.startswith("command"):
+                            count[0] += 1
+                            if count[0] == n:
+                                if what == "fails":
+                                    raise linuxcnc.error("poll failed")
+                                st.homed = (0,) * len(homed)
+                        return real(*a, **k)
+                    with _patch.object(st, "poll", poll):
+                        r = self._send({"cmd": "abort"})
+                    self.assertTrue(r["ok"], r)
+                    self.assertIn("abort", [c[0] for c in cmd.calls])
+
     def test_an_mdi_line_unchanged_switches_and_writes(self):
         cmd = self._rcs()
         current().stat.task_mode = linuxcnc.MODE_MANUAL
