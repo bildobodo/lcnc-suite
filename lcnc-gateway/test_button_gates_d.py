@@ -441,7 +441,7 @@ class TestModeOnTheCurrentRead(_Writer):
             with self.subTest(attr=attr):
                 self.cmd.calls.clear()
                 self.controller()
-                delattr(current().stat, attr)
+                setattr(current().stat, attr, None)
                 gateway._shared_status = _payload(inpos=True, current_vel=0.0)   # published: all known
                 gateway._cmd_lock = None
                 r = _run(gateway.handle_command({"cmd": "set_mode", "mode": linuxcnc.MODE_MDI},

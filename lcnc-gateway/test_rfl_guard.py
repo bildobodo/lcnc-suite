@@ -13,7 +13,10 @@ import fake_linuxcnc  # noqa: E402
 
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gateway_util  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use  # noqa: E402
+
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
 
 class _Stat:
@@ -24,6 +27,7 @@ class _Stat:
         self.tool_in_spindle = 0
         self.tool_offset = (0.0,) * 9
         self.position = (0.0, 0.0, 0.0)
+        self.joint, self.joints = ({"homing": 0},) * 3, 3
         self.__dict__.update(kw)
         self._script = []   # list of dicts applied successively on poll()
 
@@ -55,11 +59,11 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
         gateway._skip_flag_unknown = False   # known clear unless a test says otherwise
         connect_fake(self, stat=_Stat(), cmd=type("C", (), {"auto": lambda *a: None,
                                                             "spindle": lambda *a: None,
-                                                            "mode": lambda *a: None})())
+                                                            "mode": lambda *a: None, "serial": 0})())
 
         test = self
 
-        async def _fake_mdi_step(text, timeout_s, began=None):
+        async def _fake_mdi_step(text, timeout_s, began=None, admit=None):
             if began is not None:
                 began()   # the line goes out
             test.mdi_calls.append(text)
@@ -126,7 +130,7 @@ class TestRflSequence(_SeqHarness):
         current().stat.tool_offset = (0, 0, 45.7, 0, 0, 0, 0, 0, 0)
         test = self
 
-        async def _mdi_with_error(text, timeout_s, began=None):
+        async def _mdi_with_error(text, timeout_s, began=None, admit=None):
             if began is not None:
                 began()   # the line goes out
             test.mdi_calls.append(text)
@@ -224,6 +228,27 @@ class TestWaitInterpIdle(unittest.IsolatedAsyncioTestCase):
         ok, why = await gateway._rfl_wait_interp_idle(0.3, grace_s=0.05)
         self.assertFalse(ok)
         self.assertIn("timeout", why)
+
+    async def test_idle_with_the_line_still_under_way_is_no_completion(self):
+        # 3b-2 A: the interpreter reads IDLE a cycle before task is through —
+        # the sequence's next line would be refused as busy
+        for busy in ({"state": linuxcnc.RCS_EXEC}, {"queued_mdi_commands": 1}):
+            with self.subTest(busy):
+                st = _Stat(interp_state=linuxcnc.INTERP_READING)
+                done = {"state": linuxcnc.RCS_DONE, "queued_mdi_commands": 0}
+                st._script = [{}, {**done, "interp_state": linuxcnc.INTERP_IDLE, **busy}, {}, {"through": True, **done}]
+                use(self, stat=st)
+                self.assertEqual(await gateway._rfl_wait_interp_idle(5.0, grace_s=0.05), (True, ""))
+                self.assertTrue(getattr(st, "through", False), "completed while the line was under way")
+
+    async def test_an_error_is_no_completion(self):
+        for script in ([{}, {"interp_state": linuxcnc.INTERP_IDLE}], []):      # seen running, or over between polls
+            st = _Stat(interp_state=linuxcnc.INTERP_READING if script else linuxcnc.INTERP_IDLE,
+                       state=linuxcnc.RCS_ERROR)
+            st._script = script
+            use(self, stat=st)
+            self.assertEqual(await gateway._rfl_wait_interp_idle(5.0, grace_s=0.05),
+                             (False, gateway_util.CONTROLLER_ERROR))
 
 
 if __name__ == "__main__":
@@ -337,7 +362,7 @@ class TestRflSequenceBinding(_SeqHarness):
                 self.mdi_calls.clear()
                 self.auto_run_calls.clear()
 
-                async def step(text, timeout_s, change=change, began=None):
+                async def step(text, timeout_s, change=change, began=None, admit=None):
                     if began is not None:
                         began()   # the line goes out
                     self.mdi_calls.append(text)
@@ -360,7 +385,7 @@ class TestRflSequenceBinding(_SeqHarness):
     async def test_a_republish_without_a_text_change_keeps_it_going(self):
         # The pre-measurement changes the TLO — the preview re-parses and its
         # version moves on; the text did not change, the run goes on.
-        async def step(text, timeout_s, began=None):
+        async def step(text, timeout_s, began=None, admit=None):
             if began is not None:
                 began()   # the line goes out
             self.mdi_calls.append(text)
@@ -385,7 +410,7 @@ class TestRflSequenceBinding(_SeqHarness):
     async def test_an_abort_from_any_client_ends_the_sequence(self):
         started, hold = asyncio.Event(), asyncio.Event()
 
-        async def step(text, timeout_s, began=None):
+        async def step(text, timeout_s, began=None, admit=None):
             if began is not None:
                 began()   # the line goes out
             self.mdi_calls.append(text)
@@ -436,7 +461,7 @@ class TestRflLifecycle(_SeqHarness):
         blocks until cancelled; the clear runs `clear` (default: completes)."""
         self.retracting = asyncio.Event()
 
-        async def step(text, timeout_s, began=None):
+        async def step(text, timeout_s, began=None, admit=None):
             if began is not None:
                 began()   # the line goes out
             self.mdi_calls.append(text)
@@ -479,7 +504,7 @@ class TestRflLifecycle(_SeqHarness):
         # next Cycle Start ran with it.
         setting = asyncio.Event()
 
-        async def step(text, timeout_s, began=None):
+        async def step(text, timeout_s, began=None, admit=None):
             if began is not None:
                 began()   # the line goes out
             self.mdi_calls.append(text)

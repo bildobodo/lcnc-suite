@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1243 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1244 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -29,7 +29,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Sicherheits-Auslösung quittieren, Sicherheitskette** `F-TRIP` | Banner | 8 | 5 | 5 | 0 |
 | **Maschine ein und aus** `F-POWER` | Leiste › Sicherheit | 6 | 1 | 1 | 0 |
 | **Abbrechen (Abort)** `F-ABORT` | Banner, Makro-Leiste, Tab „Macros“, Tab „Probing“, Tab „Program“, Tab-Kopf (Abort) | 9 | 1 | 1 | 0 |
-| **Betriebsart: Manuell, MDI, Automatik** `F-MODE` | Leiste › Jog | 4 | 1 | 1 | 0 |
+| **Betriebsart: Manuell, MDI, Automatik** `F-MODE` | Leiste › Jog | 5 | 2 | 2 | 0 |
 | **Herunterfahren** `F-SHUTDOWN` | Dialog, Kopfzeile | 4 | 1 | 1 | 0 |
 | **Antast-Auslösung simulieren (nur Sim)** `F-SIMTRIP` | Tab „Probing“ | 3 | 3 | 3 | 0 |
 
@@ -88,6 +88,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 - **S1 (Ablehnung):** MANUAL ist in E-Stop und unreferenziert wählbar; MDI und AUTO brauchen die Referenz (oder die deklarierte Ausnahme ohne Referenzierpflicht) und sind referenziert auch in E-Stop und ausgeschaltet wählbar; gesperrt mit Grund; die gewählte Betriebsart sendet nichts. — gilt für: alle
   - Beleg: browser: `setup-gates.spec.ts` — the task mode per target: MANUAL in E-Stop and unhomed, MDI / AUTO dimmed with the reason; the checked mode sends nothing (BG-04); gateway: `test_button_gates_d.py` — test_coord_needs_homing_unless_declared; gateway: `test_button_gates_d.py` — test_coord_homed_in_estop_and_off
+- **S2 (Wirkung):** Nach einem Controller-Fehler ist die ganze Manual-Taste gelb, bis er gelöscht ist; auch wenn MANUAL schon gewählt ist, sendet ein erneuter Druck — bestätigt erst durch die Antwort und den gelöschten Fehler. Hat die Betriebsart inzwischen gewechselt, geht nichts hinaus. — gilt für: alle
+  - Beleg: browser: `choices.spec.ts` — Manual at a controller error: amber in every mode, chosen again in Manual, confirmed by its ok AND the cleared status; browser: `choices.spec.ts` — Manual chosen again: the mode changed meanwhile is no confirmation; gateway: `test_rest_gateway.py` — test_in_manual_with_an_error_the_switch_goes_out; gateway: `test_rest_gateway.py` — test_the_plain_choice_ends_an_error_from_mdi
 
 ### Herunterfahren
 

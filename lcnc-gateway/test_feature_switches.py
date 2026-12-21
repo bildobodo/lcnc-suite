@@ -25,6 +25,8 @@ from linuxcnc import INTERP_READING  # noqa: E402
 from settings_store import SettingsStore  # noqa: E402
 from test_toolsetter_sync import SECTION as TOOLSETTER  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 ALL_ON = {f: True for f in features.FEATURES}
 #: the real declared-unit read (the jobs' setUp patches it to "mm")
 REAL_DECLARED_UNIT = gateway._declared_linear_unit

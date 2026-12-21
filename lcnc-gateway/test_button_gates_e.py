@@ -24,6 +24,8 @@ from tool_io_fixture import publish_reader  # noqa: E402
 from test_button_gates import _payload, _run, joint_outside  # noqa: E402
 from test_button_gates_d import _Ini, _Writer, state  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 MDI_RUNNING = {"task_mode": linuxcnc.MODE_MDI, "interp_state": linuxcnc.INTERP_READING}
 
 

@@ -18,6 +18,8 @@ from link_fixture import connect_fake, current, load_program, use  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 
 class _Cmd(_RecordingCmd):
     def wait_complete(self, *_a):

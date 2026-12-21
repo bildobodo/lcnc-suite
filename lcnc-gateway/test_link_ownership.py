@@ -60,6 +60,7 @@ class _Chan:
 class _Stat:
     def __init__(self, name: str, events: list):
         self.name, self.events = name, events
+        self.interp_state = linuxcnc.INTERP_IDLE
 
     def poll(self):
         self.events.append(("admit_poll", self.name))
@@ -1194,11 +1195,12 @@ class TheSkipFlagClearOnAReplacedLink(unittest.TestCase):
         gateway._skip_flag_unknown = True
         stat = _ModeStat(linuxcnc.MODE_MDI)
         stat.task_state = linuxcnc.STATE_ON
+        stat.joint, stat.joints = ({"homing": 0},) * 3, 3
         connect_fake(self, stat=stat)
         self.stat = stat
 
     def run_clear(self, replace):
-        async def step(text, timeout_s=10.0):
+        async def step(text, timeout_s=10.0, admit=None):
             if replace:
                 swap_connection(FakeConnection(stat=self.stat))
             return True, ""

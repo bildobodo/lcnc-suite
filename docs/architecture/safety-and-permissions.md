@@ -694,10 +694,13 @@ joint jog before homing in E.
   refusal. The MDI line checks `ready` on the loop, at its switch and at the
   line. A macro binds its class and FRAME to the checked revision before the
   guard and compares under the source lock.
-  Not yet the automatic coordinate read (`_coord_read_attempt`: its switch
-  and `;py,` lines before a Cycle Start or Step on an open basis, and the
-  touch-off's pre-read): it carries no class of its caller until 3b-2 A
-  (Codex R748 MT-I207).
+  The automatic coordinate read before a Cycle Start or Step on an open
+  basis, and the touch-off's pre-read, carry their caller's class to the
+  forced switch and to EVERY `;py,` line (`_coord_read_attempt(admit=)`,
+  Codex R748 MT-I207): a machine unhomed between two lines sends no further
+  one. A read that FOLLOWS a write of its own (`touchoff_after`,
+  `_wcs_read_back`) has no class: its right is the follow-up's, and it waits
+  for the rest below.
 
   ONE image per write decision (3b-2 B, Codex R748 MT-I206): from a non-stop
   write's admission to its booking the write thread's status is HELD
@@ -818,6 +821,64 @@ joint jog before homing in E.
   A HAL message admitted in its thread (`_admitted_hal_call`: the
   compensation, its method, the M6 confirmation) holds the same window from
   its admission to its right; the message reads anew.
+
+  THE CONTROLLER AT REST (3b-2 A, Codex R715–R750). An MDI line, a parameter
+  synch and a mode switch go out only to a controller at REST, judged in the
+  write's thread on the decision's one image (`_rest_refusal` in
+  `_cmd_blocking`, pure rule `gateway_util.controller_rest_refusal`), in
+  ADDITION to the command's class and whatever the caller:
+  - `STAT.state` is DONE, the interpreter IDLE, no MDI line waits
+    (`queued_mdi_commands` 0) and the echo has reached the last command
+    written on this Link — all in the same image. IDLE alone proves nothing:
+    a queued line waits at IDLE, and one handed on is counted 0 a cycle
+    before it runs (`emctaskmain.cc`). A switch and a synch also need the
+    machine standing and no joint homing.
+  - An ERROR refuses whatever the rest shows — "Controller error — choose
+    Manual, then retry". The mark stays until task reads a new command, and
+    a line held behind it can still run; a switch the gateway sent by itself
+    cleared the mark and dropped or released that line unseen (R748
+    MT748-01, measured). Work under way or waiting: "Controller busy — try
+    again"; a field not read: "Controller state unknown — try again".
+  - Refused means at once: nothing sent, nothing waited for. What a command
+    wrote BEFORE the refusal stands and is said (a clear of all rows:
+    "(N cleared)").
+  - Exempt: the stops; the operator's own choice of Manual (`chosen` — the
+    declared way out of an error, judged by its class `modeManual` alone: it
+    ends MDI and drops lines still waiting; spindle and coolant keep
+    running); and the ONE line behind the gateway's own M6 (`G43 H…` /
+    `G49`, `follows`): it goes out while the change runs, but only behind
+    exactly that M6 — the last command written, exactly its echo, no line
+    waiting (MT717-01: a later echo is a foreign command).
+  - Run from line's spindle start asks for the rest too (`at_rest`, both
+    paths): with the task in MANUAL it is the start's first effect and
+    cleared the error its switch to AUTO was to find (R749 MT749-01).
+    AUTO_RUN itself is not in the rule: its proof is the start's own.
+    Its sequence waits for the same rest between its steps
+    (`_rfl_wait_interp_idle`): the interpreter reads IDLE a cycle before task
+    is through, and an error there ends the sequence.
+  - A calibration at an error is refused before its drain proof and its run
+    number (Q748-1; it used to clear the error by a forced switch).
+  Nobody clears an error automatically, not even that of the gateway's own
+  line (Q749-4: a controller seen at ERROR, IDLE, queue 0 went back to
+  waiting).
+
+  MANUAL CHOSEN AGAIN. In MANUAL the plain choice writes nothing (same
+  mode), so an error there had no way out. `{cmd: "set_mode", mode: 1,
+  reselect: true}` is a job of its own (`_reselect_manual`): before the
+  queue and at the write the controller must show MANUAL with an ERROR, else
+  "Mode changed meanwhile — choose again" and nothing is written — from MDI
+  the same switch would drop a waiting line. From joint mode with every
+  joint homed task goes back to teleop: `_teleop_return_refusal` decides on
+  the same image. The status carries `controller_error` (true / false /
+  null = not read); the client sends `reselect` only while it is true.
+
+  WHAT NOBODY ASKED FOR JUST NOW — the toolsetter read-back, the
+  reserved-fixture heal, the read-backs behind a write — does not begin
+  without that rest and a standing machine (`_due_refusal`, on the tick's
+  status, before any lock); it stays due. The run-from-line flag's clear
+  (`#3116=0`) is a single job instead: it waits for the rest at most 10 s,
+  the deadline holds to the write's begin, and past it the flag stays
+  unknown — the next start clears it first.
 
   Power is the stricter of the poll and the snapshot (which carries the HAL
   safety chain); a failed poll refuses ("Machine status not read — try

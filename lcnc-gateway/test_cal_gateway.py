@@ -19,6 +19,7 @@ from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
+import gateway_util  # noqa: E402
 import linuxcnc  # noqa: E402
 import features  # noqa: E402
 from cal_runs import COUNTER_FILE, NOT_SETTLED, CalState  # noqa: E402
@@ -289,12 +290,16 @@ class TestTheCall(_Base):
         with unittest.mock.patch.object(gateway, "_source_claims", [object()]):
             refused("a start not through")
 
-    def test_an_error_left_standing_is_cleared_by_the_job_s_own_switch(self):
-        # a probe abort leaves RCS_ERROR until the next command: no dead end
+    def test_an_error_left_standing_is_the_operator_s_to_clear(self):
+        # a probe abort leaves RCS_ERROR until the next command. The job used
+        # to clear it by its own switch; that write goes to a controller not
+        # known at rest (3b-2 A): Manual, then the calibration again — said
+        # before the drain is asked and before a run is reserved
         self.stat.state = linuxcnc.RCS_ERROR
-        r = self.start()
-        self.assertTrue(r["ok"], r)
-        self.assertEqual(self.cmd.calls[0], ("mode", linuxcnc.MODE_MDI))
+        with unittest.mock.patch.object(gateway, "_cal_drain_proof", side_effect=AssertionError("asked")):
+            r = self.start()
+        self.assertEqual((r["ok"], r["error"]), (False, gateway_util.CONTROLLER_ERROR))
+        self.assertEqual(self.cmd.calls, [])
 
     def test_the_cycle_already_running_does_not_answer(self):
         async def go():

@@ -106,12 +106,10 @@ class TestTheOrderOfArrival(_Right):
     def setUp(self):
         super().setUp()
         self.enterContext(mock.patch.dict(gateway._clients))
-        record = self.cmd.calls
-
         class Log(list):
             def append(_self, call):                       # noqa: N805 — the recorder's own list
                 self.log.append((_who.get(), call[0], call[1]))
-                list.append(record, call)
+                list.append(_self, call)
         self.log = []
         self.cmd.calls = Log()
 
@@ -155,7 +153,8 @@ class TestTheOrderOfArrival(_Right):
         async def go():
             lock = gateway._get_cmd_lock()
             for what in before:
-                self.assertTrue((await asyncio.create_task(arrive(-1, what, gesture)))["ok"])
+                r = await asyncio.create_task(arrive(-1, what, gesture))
+                self.assertTrue(r["ok"], r)
             opened, tasks = asyncio.Event(), []
 
             async def come():

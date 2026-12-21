@@ -118,7 +118,12 @@ class FakeController:
         st.linear_units = 1.0
         self.healthy()
         ctl = self
-        orig_mdi, orig_mode = cmd.mdi, cmd.mode
+        orig_mdi, orig_mode, sent = cmd.mdi, cmd.mode, cmd._sent
+
+        def echoed() -> None:
+            sent()
+            st.echo_serial_number = cmd.serial
+        cmd._sent = echoed
 
         def mdi(line: str) -> None:
             orig_mdi(line)

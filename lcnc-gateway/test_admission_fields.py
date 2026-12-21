@@ -36,6 +36,8 @@ import test_cal_gateway as cal  # noqa: E402
 import test_start_ask_gateway as ask  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 
 def ws_endpoint_task():
     """The live ws_endpoint's task (under TestClient it is not the task's

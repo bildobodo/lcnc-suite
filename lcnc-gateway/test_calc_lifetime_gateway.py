@@ -233,6 +233,7 @@ class TheModeSwitchByItsEffect(_Base):
         the mode button alone — the same begin, the same publication ban."""
         for how in ("preparation", "button"):
             current().stat.task_mode = linuxcnc.MODE_MANUAL
+            current().stat.echo_serial_number = self.cmd.serial      # at rest behind the last one
             snap = self.gen.snapshot()
 
             async def handler():

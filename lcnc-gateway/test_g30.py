@@ -27,6 +27,7 @@ from link_fixture import connect_fake, current, use  # noqa: E402
 from gateway_util import read_var_snapshot, g30_window_refusal  # noqa: E402
 
 XYZAC = 0b101111          # X Y Z A C (canonical bits 0 1 2 3 5)
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 PARAMS = {5181: 100.0, 5182: 0.0, 5183: -26.275, 5184: 0.0, 5185: 0.0, 5186: 0.0,
           5187: 0.0, 5188: 0.0, 5189: 0.0, 3100: 150.0}
 
@@ -47,6 +48,7 @@ class _Task:
         self.mdi_takes = True        # the interpreter assigns the words
         self.block = None            # (event_entered, event_release) inside a call
         self._last = 1
+        self.serial = 0
 
     def save(self):
         """save_parameters: <file>.new, unlink .bak, link file → .bak, rename."""
@@ -69,6 +71,7 @@ class _Task:
         leaving AUTO with the interpreter busy is refused; a switch to MDI or
         AUTO — AUTO again too — runs emcTaskAbort (a program in AUTO is
         aborted: recorded) and emcTaskPlanSynch (save_parameters)."""
+        self.serial += 1
         self.calls.append(("mode", m))
         st = current().stat
         busy = getattr(st, "interp_state", linuxcnc.INTERP_IDLE) != linuxcnc.INTERP_IDLE
@@ -86,6 +89,7 @@ class _Task:
         return 0
 
     def mdi(self, text):
+        self.serial += 1
         self.calls.append(("mdi", text))
         self._maybe_block("mdi")
         if self.mdi_takes:
@@ -95,6 +99,7 @@ class _Task:
         self._last = self.mdi_rc
 
     def task_plan_synch(self):
+        self.serial += 1
         self.calls.append(("synch",))
         self._maybe_block("synch")
         st = current().stat
@@ -234,6 +239,7 @@ class TestG30Write(_G30Case):
 
     def test_the_second_synch_must_publish_too(self):
         def synch_once():
+            self.task.serial += 1
             self.task.calls.append(("synch",))
             if sum(1 for c in self.task.calls if c[0] == "synch") == 1:
                 self.task.save()

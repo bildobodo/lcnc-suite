@@ -19,6 +19,8 @@ from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, INTERP_REA
 from linuxcnc import MODE_MANUAL, MODE_MDI  # noqa: E402
 import settings_store  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 SECTION = {"touchX": 10, "touchY": 10, "touchZ": -179, "fastFeed": 2000, "slowFeed": 20, "traverseFeed": 500,
            "maxZTravel": 180, "retractDist": 3, "spindleZeroHeight": 180}
 

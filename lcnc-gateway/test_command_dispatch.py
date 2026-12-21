@@ -670,7 +670,11 @@ class TestHandlerExecution(unittest.TestCase):
         # kept until the call is out — all of them, with their own times
         sleeps, wrote, log = [], [], None
         cmd = self._rcs()
-        cmd.mdi = lambda line: wrote.append((line, len(sleeps), time.time_ns()))
+
+        def mdi(line):
+            wrote.append((line, len(sleeps), time.time_ns()))
+            cmd.calls.append(("mdi", (line,), {}))
+        cmd.mdi = mdi
         with tempfile.TemporaryDirectory() as d, open(d + "/lock", "w") as lock:
             log = lcnc_trace.CoordinatedFileHandler(d + "/trace", d + "/lock", max_bytes=100000, backups=1,
                                                     report_prefix="gateway")

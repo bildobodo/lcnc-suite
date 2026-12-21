@@ -26,6 +26,8 @@ from gateway_util import (TOOLSETTER_BASIS_KEYS, RemapEnv, toolsetter_basis_view
                           toolsetter_ctx, toolsetter_inputs_equal)
 from unittest import mock  # noqa: E402
 
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
 FILE = {k: float(i) for i, k in enumerate(TOOLSETTER_BASIS_KEYS)}
 
 
@@ -53,6 +55,7 @@ class _BasisCase(_G30Case):
         task = self.task
 
         def mdi(text):
+            task.serial += 1
             task.calls.append(("mdi", text))
             task._maybe_block("mdi")
             if task.mdi_takes:

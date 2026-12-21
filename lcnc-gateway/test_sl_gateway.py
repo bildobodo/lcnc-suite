@@ -161,7 +161,7 @@ class _SL(_Lease):
         st.position = tuple(self.jpos) + (0.0,) * 6
         st.motion_mode = linuxcnc.TRAJ_MODE_TELEOP if self.motion == "teleop" else linuxcnc.TRAJ_MODE_FREE
         if not hasattr(st, "echo_serial_number"):
-            st.echo_serial_number = 0
+            st.echo_serial_number = self.cmd.serial      # at rest behind the last command
             st.state = linuxcnc.RCS_DONE
         st.task_state = linuxcnc.STATE_ON
 

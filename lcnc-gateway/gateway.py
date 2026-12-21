@@ -116,6 +116,7 @@ from gateway_util import (
     TOOLSETTER_BASIS_KEYS, param_assigned_keys, toolsetter_assigned_keys, toolsetter_basis_view, toolsetter_ctx,
     controller_done,
     controller_follow_refusal,
+    CONTROLLER_BUSY,
     CONTROLLER_ERROR,
     controller_rest_refusal,
     serial_reached,
@@ -11620,8 +11621,12 @@ async def _rfl_wait_interp_idle(timeout_s: float, grace_s: float = 2.0):
 
     Completion = interp observed non-idle then idle again, OR never observed
     non-idle within the grace window while idle (instant commands like
-    parameter assignments can finish between polls). Lock-free: only STAT
-    reads. Returns (ok, reason)."""
+    parameter assignments can finish between polls) — and nothing of it under
+    way or waiting any more (_due_refusal, 3b-2 A: the interpreter reads IDLE
+    a cycle before task is through, and the next step would be refused as
+    busy). An error is no completion: the line went out to a controller at
+    rest, so the error came after it. Lock-free: only STAT reads. Returns
+    (ok, reason)."""
     t0 = time.monotonic()
     deadline = t0 + timeout_s
     started = False
@@ -11636,7 +11641,11 @@ async def _rfl_wait_interp_idle(timeout_s: float, grace_s: float = 2.0):
         if interp != linuxcnc.INTERP_IDLE:
             started = True
         elif started or (time.monotonic() - t0) > grace_s:
-            return True, ""
+            rest = _due_refusal(link())
+            if rest == CONTROLLER_ERROR:
+                return False, rest
+            if rest != CONTROLLER_BUSY:
+                return True, ""
         await asyncio.sleep(0.1)
     return False, f"timeout after {timeout_s:.0f}s"
 
