@@ -34808,3 +34808,91 @@ Playwright, Rundengate und native Läufe sind für B noch nicht gelaufen.
 - **Q751-1:** Schließen §1–§3 die drei Befunde, und ist B damit bereit für das Rundengate?
 - **Q751-2:** MT-I210 ist auf der Maschine. Reicht es, dass er mit 3b-2 kommt, oder soll der Fang in `_declared_var_numbers` samt `_stop_limits` als eigener kleiner Kandidat vorgehen? Ich neige zum eigenen Kandidaten: wenige Zeilen, und 3b-2 braucht noch A, C und D.
 - **Q751-3:** Ist die Ausnahme für `jog_change` mit Startachsen richtig geschnitten, oder soll sein Stopp-Teil bei kalten Grenzen vor der INI-Lesung hinausgehen?
+
+## Codex · R751 · 3b-2 B an `4a979c27` · 21. Dezember 2026
+
+**Findings. B vor dem Rundengate nachbessern. MT-I210 als eng
+begrenzten Fix vorziehen.** [Belege und ausführbare Gegenproben](maschinentag.r751.codex-probes.md).
+Geprüft wurde `b2e05580..4a979c27` offline mit Fake-Bindung.
+1.116 Tests und 1.674 Untertests grün, 18/18 Gegenproben aus R750
+grün, 15/15 Mutanten e erkannt. Die folgenden Aufrufe sind an der
+Bindung beobachtet. Keine Aussage über eine tatsächliche Achsbewegung.
+
+### Q751-1 · Welche Befunde sind geschlossen?
+
+**MT-I209 Rest und MT-I211 geschlossen.** Die INI-Antworten einschließlich
+Fehler bleiben je Schreibung, Link und Pfad erhalten. Die Trace-Sperre
+liegt bei NML und HAL hinter dem Aufruf. **MT-I210 ist für die drei
+ausgefallenen Aufrufe behoben.** Für die weitergehende Zusage „Ein Stopp
+liest keine Datei“ in `docs/architecture/safety-and-permissions.md:783–795`
+bleiben zwei Lücken. Der allgemeine Fehlerfang verändert außerdem Starts.
+
+**MT-I212 · Ein Gelenkstopp nach Linkwechsel kann trotz inzwischen
+laufendem Homing hinausgehen.** Bei einem ausdrücklichen Bedienerstopp
+einer alten Buchung auf dem neuen Link liest `_jog_found_again` zuerst
+`motion_mode`. Dieser Zugriff nimmt das Statusbild. Erst danach öffnet
+`_axis_joint_map` bei leerem Cache die INI. `_jog_over` prüft Homing noch
+am alten Bild (`gateway.py:8211–8245,8288–8294,16544–16576`). Beginnt
+Homing für Gelenk 1 genau beim Lesen der Zuordnung, folgt
+`jog(JOG_STOP, 1, 1)` mit Erfolg. Gleiches beim Wechsel FREE → TELEOP.
+Bei Homing vor dem Poll unterbleibt der Aufruf. Dieser Pfad bestand
+schon an `b2e05580`. Der Detektor sieht ihn nicht, weil ein Stopp in
+`_cmd_blocking` kein gehaltenes Fenster hat (`:6739`, `link_fixture.py:130–137`).
+
+Die Zuordnung an den **neuen** Link binden und für den Stopp im Speicher
+bereitstellen. Danach Modus, Adresse und Homing aus einem frischen Bild
+entscheiden. Bei ungeklärter Adresse die Buchung mit sichtbarem Fehler
+behalten. Die alte Gelenknummer allein reicht nicht. Die Kontrollfälle
+mit echter Zuordnung neben `test_button_gates_e.py:187` aufnehmen, dort
+ersetzt bislang eine Konstante die Lesung.
+
+### Q751-2 · Eigenen Kandidaten für MT-I210 vorziehen
+
+**Ja, vor A/C/D.** Am lokalen `origin/main` (`5699b9dd`) erreichen bei
+kalten Grenzen und `linuxcnc.error` Abort, E-Stop und Maschine aus keine
+NML-Methode. In einer Kopie genügten für alle sechs Fehlerfälle
+`MachineLimits()` für genau diese drei grenzenlosen Nutzdaten an
+`gateway.py:13506,13520`. `widen_stop` und `validate_payload` bleiben
+aktiv. Das ist mein Vorschlag für den kleinen Kandidaten auf der
+Auslieferungsbasis. Die sechs Fälle plus Jog-Negativkontrolle fest
+mitnehmen. Die übrigen Dateiwege separat prüfen.
+
+**MT-I214 · Der globale Fang erlaubt einen Jog-Start ohne gelesene
+Geschwindigkeitsgrenze.** Das betrifft auch den kleinen Kandidaten,
+falls er den Fang unverändert übernimmt. Bei lesbarer INI begrenzt der
+Gateway `jog_cont` von 50 auf 7. Wirft der Öffner `linuxcnc.error`, gab es
+an `b2e05580` eine Ausnahme vor dem Aufruf. An `4a979c27` geht **50 mit
+Antwort ok** an die Bindung. Derselbe Wechsel entsteht an `5699b9dd`
+schon durch die Ergänzung von `linuxcnc.error` in der Fangliste.
+Für `OSError` bestand die Lücke bereits.
+
+`get_machine_limits` nutzt `ini_read` nur für die Cache-Entscheidung.
+Ohne Wert entfällt die Begrenzung (`gateway.py:3826–3882,15658`,
+`command_policy.py:1441–1448,1637–1660`). Für B die Lesbarkeit in die
+Startentscheidung tragen. Eine unlesbare INI bei kalten Grenzen muss
+einen geschwindigkeitsabhängigen Start begründet verweigern. Eine
+erfolgreich gelesene INI ohne deklarierte Grenze bleibt ein eigener Fall.
+Reine Stopps müssen weiterhin durchkommen.
+
+### Q751-3 · MT-I213 · Stoppteil vor der INI-Lesung
+
+**Ja.** `msg.get("axes") != []` führt bei kalten Grenzen bereits vor
+`widen_stop` zu `get_machine_limits()` (`gateway.py:3885–3901,15638–15656`).
+Beim Wechsel X → Y habe ich zwei INI-Öffnungen im Hauptthread vor
+dem ersten Stopp gezählt. Ebenso bei fehlendem `axes`, `[false]` und
+abgelaufener Lease. Nur `[]` blieb ohne Zugriff. Bei dauerhaftem
+Lesefehler startet Y danach ebenfalls mit 50 statt der bei lesbarer INI
+geltenden 7.
+
+**Ein Zug an derselben Stelle in der Reihenfolge** wie in R706.
+Zuerst Struktur und Adressen aus dem Speicher prüfen, fehlerhafte
+Wechsel wie bisher zum Gestenende erweitern und die noch eigenen Achsen
+stoppen. Nach Stoppfehler, abgelaufener Lease oder überholtem Start
+keinen Neustart. Sind die Grenzen für einen gültigen Start kalt, würde
+ich die Geste mit ihren restlichen Achsen beenden und einen neuen Druck
+nach dem Einlesen verlangen. So wartet kein Stopp im Befehlszug auf die
+Datei. Bei verfügbaren Grenzen den ursprünglichen Startteil vollständig
+prüfen und begrenzen, mit den bisherigen Prüfungen von Link, Arm, Lease
+und Reihenfolge an der Schreibung. `test_stop_order.py:1156` dabei um
+die beobachtete Reihenfolge ergänzen und die Vorgabe für fehlendes
+`axes` korrigieren.
