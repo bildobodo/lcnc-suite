@@ -376,6 +376,10 @@ class TestTheJobs(_Store, unittest.TestCase):
                     box.update(change=change, changed=False)
                     with unittest.mock.patch.object(gateway, "_declared_linear_unit", REAL_DECLARED_UNIT), \
                             unittest.mock.patch.object(gateway.linuxcnc, "ini", Ini):
+                        # the booking's facts read already, as after any write:
+                        # the write's own INI (_WriteIni) has no answer yet, so
+                        # a unit read after the image is a file read there
+                        gateway._coord_config(gateway.link())
                         r = self._send(msg)
                     names = [n for n, _a, _k in self.cmd.calls if n in ("mode", "mdi")]
                     if not change:   # the control: the switch, the values (and the routine)
