@@ -854,10 +854,11 @@ run that repeats only locked lines (two ordinary main lines too) shows no
 position until its end, and a run whose motion is all in a subroutine or a
 recurring loop line shows none after a change of owner for good (the same
 limit as a guarded start). At a guarded start rule 6 locks the idle's line
-only: a run that ends and starts again inside one adoption (idle 229 at X
-399.9, the run ending at 400, the next starting there on 229 — the watcher
-sees the first idle and the last run) shows the end (550, `armed` at 700 ms;
-left, Codex R744 Q744-2 — locking the start's first line as well swallowed a
+only: a run that ends and starts again inside one adoption (an idle with
+motion_line 0 at X 399.9, then hidden in the buffer the run ending at 400 on
+229 and the next starting there on 229 — the watcher sees the first idle and
+the last run) can show the end (550, `armed` at 700 ms; with 229 already in
+the first idle the place stays empty; left, Codex R744 Q744-2, R745 — locking the start's first line as well swallowed a
 real first line 19 at 55 and 60; a run change the buffer saw but hid would
 tell them apart). A first view in the middle of a run (no owner before) is A
 until the first change of owner — the first frame with the confirmed
