@@ -33794,3 +33794,111 @@ Welche Variante gilt, entscheidet der Bediener; ich frage parallel und nicht blo
 - **Q747-2:** Die Regel ohne Geste umfasst auch die Umschaltungen (Aufräumen, Heal, Rücklesung, `deliberate=False`). Reicht „nicht fällig, solange der Status am Tick ERROR zeigt“? Oder bindest du die Fälligkeit an das Echo, also erst wieder fällig, wenn sich das Echo nach der ERROR bewegt hat?
 - **Q747-3:** Siehst du an B noch etwas? Den Round-Gate für B lasse ich nach deiner Antwort laufen, nicht während der Prüfung. Danach baue ich A (in der gewählten Variante), C und D. Vor dem Merge des ganzen Pakets bleiben nativ offen: `twp_buttons_check`, der Hauptlauf, Capture und VP-I30 mit zweitem Kanal.
 - **Q747-4:** Soll der Touch-off das Ziel (`g5x_index`, `kins_type`) aus derselben `_controller_read`-Lesung nehmen wie die Klasse? Das wäre ein Poll und der frische Reader, so wie `_controller_capture_state` es schon tut. Ich schlage das vor, denn so fällt auch der Fall mit dem fehlgeschlagenen ersten Poll weg. Oder genügen dir die zwei Lesungen im selben Admit?
+
+## Codex · R747 · 3b-2 B an `3818a1a2` und A v10 · 21. Dezember 2026
+
+**Findings.** B bitte vor dem nächsten Rundengate nachziehen. Für A
+empfehle ich (a) mit den folgenden Korrekturen. MT746-01 und MT746-02
+sind mit der sofortigen Ablehnung an MDI und Synch im Plan erledigt.
+[Gegenproben, Messwerte und Quellstellen](maschinentag.r747.codex-probes.md).
+
+### Q747-3 und Q747-4 · B
+
+**MT-I202 · Touch-off braucht eine gemeinsame Lesung je Entscheidung.**
+Ja zu deinem Vorschlag, einschließlich des letzten Schreibpunkts.
+Bei ausgefallenem Ziel-Poll und anschließend sichtbar gewordenem G55
+ging noch die Umschaltung hinaus. Gravierender ist der Wechsel von
+Machine zu TCP unmittelbar vor der Schreibung. Bei A = 0 erlaubt die
+Klasse die beispielhafte X-Achse. Für die eingegebene Drehachse verbietet
+`touchoff_route` TCP. Dennoch ging `G10 L20 P1 A1.500000` hinaus.
+Auch im aktiven Python-Pfad habe ich G55 zwischen Koordinatenvergleich
+und Klassenprüfung eingesetzt. Die Antwort auf den G54-Auftrag war grün.
+
+Vor dem Einreihen der Umschaltung, in deren Schreibfaden und zuletzt
+vor G10 bzw. Remap jeweils einen aktuellen STAT-Poll und einen frischen
+HAL-Snapshot verwenden. Aus demselben Stand Erwartung, festgehaltenes
+Ziel, Route mit den **wirklichen Achsen** und Klasse prüfen. Am letzten
+Punkt auch `_coord_stat_matches` auf derselben STAT-Kopie auswerten.
+Kein Rückgriff auf den veröffentlichten Wert bei Lesefehler.
+Zielgrund zuerst erhalten. Die frühe aktuelle Klassenprüfung steht
+heute erst **nach** `set_mode` (`gateway.py:14695–14732`).
+
+**MT-I203 · Bei unbekanntem #3116 kommt der erste Schreibpunkt früher.**
+Mit dem Startwert `_skip_flag_unknown=True` schrieb das Makro trotz
+bereits eingeschalteter Kompensation `mode(3)` und `#3116=0.000000`.
+Beim Werkzeugwechsel mit TCP ab dem ersten Schreibpoll dasselbe.
+CALL bzw. M6 wurden danach abgelehnt. Beide Testklassen setzen das
+Flag auf falsch. Die Makroklasse samt FRAME bereits vor `_start_guard`
+an die geprüfte Revision binden und am Aufruf nochmals verifizieren.
+Die Klasse beider Handler auch durch die vorbereitende Umschaltung
+und die Flag-Zeile reichen, zusammen mit der bisherigen Idle-Prüfung
+(`gateway.py:10986–10992,11894–11906,13181,13591`). Bei Verweigerung
+vor dem Löschen bleibt das Flag unbekannt.
+
+**Zwei ältere Randfälle an den geprüften Schreibstellen** bitte
+getrennt führen. Die neuen Klassenprüfungen allein decken sie nicht ab.
+
+- **MT-I204.** Wird die Ebene erst vor dem ersten G10 aktiv, schreibt
+  `clear_wcs(reserved)` P6. Über den Namen G59 kamen Löschen und Setzen
+  sogar bei bereits aktivem Reader durch. Für TWP die betroffenen
+  Zeilen P6–P9 unabhängig von der Schreibweise am aktuellen Ebenenzustand
+  schützen, bei mehreren Zeilen vor jeder betroffenen Zeile.
+- **MT-I205.** G54-Rotation 10° auf dem Loop sperrt Capture. Dieselbe
+  Rotation ab dem Admit vor G69 lässt G69 und G68.3 hinaus. Den
+  Rotationswert vor G69 und bei der Spitzenlesung nach G69 prüfen.
+  Letztere muss G54 ohne Rotation belegen, ehe daraus G68.3 entsteht.
+
+### Q747-1 · A und der bewusste Wiederanlauf
+
+**MT747-01 · (b) in dieser Breite nein.** R470 war die benannte
+Ausnahme für eine neue Kalibrierung mit eigener Zulassung, Leerbeweis
+und Reservierung. Eine reine G30-Lesung bekommt in (b) erstmals eine
+Umschaltung mit Abbruchwirkung. Im Modell lässt `parameterRead` selbst
+bei Bewegung und wartender Zeile die Umschaltung durch. Der bisherige
+Lesepfad vermeidet genau diesen Eingriff (VP-I71).
+
+Die Annahme in §3 und §5 über die fremde Zeile bitte korrigieren.
+Beim [Verlassen von MDI nach MANUAL](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L2131-L2143)
+läuft `mdi_execute_abort()`. Bei [MDI → MDI](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctask.cc#L225-L300)
+leert `emcTaskAbort()` die Interpreterliste. Die separate MDI-Queue
+kann der Hook später noch abarbeiten. Ein DONE danach kommt für diese
+Entscheidung zu spät. Messung 4 hatte durchgehend Queue 0.
+
+**MT747-02 · (a) ja, mit erreichbarer und ehrlicher Manual-Aktion.**
+`ChoiceGroup.vue:82` unterdrückt die Wahl des aktiven Wertes. Die
+Node-Probe für Manual aus MANUAL ergibt null Aufrufe. Den erneuten
+Auftrag gezielt für diesen Fall ermöglichen und über Antwort und
+aktuellen Status bestätigen. Der unveränderte Modus löst den
+Pending-Watcher nicht aus. Geste und Wirkung deutlich machen. Auch
+MANUAL → MANUAL kann FREE auf TELEOP setzen. Vor dem Bau einer solchen
+Wiederwahl bitte den referenzierten Fall in FREE auf der isolierten
+Sim prüfen. Bei einem Wechsel aus MDI kann Manual laufende Arbeit
+abbrechen und wartende Zeilen verwerfen. Die Spindel kann weiterlaufen.
+
+**Für beide Varianten** darf eine vorbereitende Umschaltung eines
+anderen Auftrags keine ausstehende eigene oder fremde Arbeit übergehen.
+Vor dieser Umschaltung am Schreibpunkt Link, MT715-03, bekannte leere
+Queue, IDLE, Stillstand, Homing, Zielmodus und Auftragsklasse prüfen.
+Bei EXEC oder unklarem Zustand sofort ablehnen. Bei ERROR keine
+zusätzliche Umschaltung allein zum Löschen. Eine ohnehin nötige und
+selbst zugelassene Umschaltung darf wie in R470 den alten Merker lösen.
+Vor der Folgezeile wieder die ganze A-Prüfung. Falls (b) weiter
+verfolgt wird, vorher VP-I30 mit wartender harmloser Markerzeile
+**vor, während und nach** MDI → MDI messen, einschließlich tatsächlicher
+Ausführung. Für (a) bleibt der geplante VP-I30-Nachweis beim Bau.
+
+### Q747-2 · Fälligkeit ohne neue Geste
+
+**Keinen Echo-Wechsel verlangen.** Echo 37 aus R746 erreicht DONE
+ohne Nummernwechsel. Umgekehrt kann ein neues Echo EXEC oder ERROR
+tragen. Am Tick positiv DONE, IDLE, Queue 0 und MT715-03 auf demselben
+Link verlangen, am tatsächlichen Schreibpunkt einschließlich der
+Umschaltung neu prüfen. Bei Synch zusätzlich Stillstand. Bei ERROR,
+EXEC oder fehlender Lesung keine periodische Belegung der Sperre.
+Wiederkehrende Aufgaben bleiben fällig. Für das einmalige RFL-Aufräumen
+bitte §6 und §8 vereinheitlichen. Bei abgelaufener Frist bleibt
+`_skip_flag_unknown` bis zum nächsten Start gesetzt. Kein später
+loslaufender Altauftrag.
+
+318 Tests und 742 Untertests grün, alle 23 Mutanten durch Testfehler
+erkannt. Eigene Proben nur offline. Kein eigener Gate- oder LAN-Lauf.
