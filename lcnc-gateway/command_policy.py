@@ -1149,15 +1149,16 @@ class MachineLimits:
     #: var numbers this machine's var file declares — the writable set for
     #: the parameter writes (see WRITABLE_VAR_DENY_RANGES).
     declared_vars: Optional[FrozenSet[int]] = None
-    #: the SPEED_LIMITS whose INI was not read — not the same as an INI that
-    #: declares none (None above)
+    #: the SPEED_LIMITS the INI did not answer with a usable number: not read,
+    #: or declared as a text, not finite, zero, negative — not the same as an
+    #: INI that declares none (None above)
     unread: FrozenSet[str] = frozenset()
 
 
 #: the bounds a START needs known: the speed it sends is the operator's, the
 #: ceiling the machine's (Codex R751 MT-I214 — 50 went out where 7 is declared)
 SPEED_LIMITS = frozenset({"max_jog_velocity", "max_spindle_speed"})
-SPEED_LIMIT_UNREAD = "Speed limit not read — check the INI, try again"
+SPEED_LIMIT_UNREAD = "No usable speed limit — check the INI, try again"
 
 
 #: Parameter ranges that must never be written through a parameter write even when
@@ -1669,6 +1670,10 @@ def _check_number(cmd: str, field: str, raw: JsonValue, spec: Num, limits: Machi
     if spec.integer and not isinstance(val, int):
         raise ValueError(f"{cmd}: {field} must be a whole number")
     lo, hi = _bound(spec.lo, limits), _bound(spec.hi, limits)
+    if lo is not None and hi is not None and not lo <= hi:
+        # contradictory bounds clamp to nothing the machine declares: a
+        # negative ceiling turned a jog's sign (Codex R752 MT-I215)
+        raise ValueError(f"{cmd}: no usable limit for {field} — check the INI")
     if lo is not None and val < lo:
         if not spec.clamp:
             raise ValueError(f"{cmd}: {field} {_num_text(val)} below minimum {_num_text(lo)}")

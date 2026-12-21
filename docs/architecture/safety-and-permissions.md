@@ -801,10 +801,19 @@ joint jog before homing in E.
   `_joint_jog_facts`, and until then the stop says it did not go out and the
   jog stays booked.
   A START needs the bound known (MT-I214): `MachineLimits.unread` names the
-  speeds the INI was not asked for — not the same as an INI that declares
-  none — and a jog, a spindle start or run from line's spindle speed is
-  refused on one. The overrides and the maximum velocity are not: they start
-  nothing, and lowering one must stay possible. Machine Off is no stop of the queue; it may read, and goes out
+  speeds the INI did not answer with a usable number — not the same as an INI
+  that declares none — and a jog, a spindle start or run from line's spindle
+  speed is refused on one. Usable is a finite number above zero
+  (`_ini_ceiling`, traced `ini.ceiling_unusable`; Codex R752 MT-I215: "-7"
+  turned a jog of +50 into −7, "bad" / "NaN" / "inf" let it out unbounded).
+  That includes a value with a comment behind it ("100 # mm/s"): LinuxCNC
+  hands the whole line out, an INI comment stands on its own line. A bound is
+  kept as soon as it is answered — a later read that fails takes none of it
+  back (MT-I216) — and bounds that contradict each other (`lo > hi`) refuse
+  instead of clamping. The overrides and the maximum velocity are not refused
+  on an unread bound: they start nothing, and lowering one must stay
+  possible; an unusable override ceiling falls back to the documented one.
+  Machine Off is no stop of the queue; it may read, and goes out
   whatever the answer (`test_stop_order.test_none_of_them_asks_a_file`).
   A HAL message admitted in its thread (`_admitted_hal_call`: the
   compensation, its method, the M6 confirmation) holds the same window from

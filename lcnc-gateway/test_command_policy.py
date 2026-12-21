@@ -7,6 +7,7 @@ import os
 import unittest
 from pathlib import Path
 
+import command_policy
 from command_policy import (
     permission_reasons,
     semantic_kins,
@@ -707,6 +708,21 @@ class TestPayloadSchema(unittest.TestCase):
             self.assertEqual(
                 validate_payload(cmd, {"axis": 0, "vel": 999.0, **extra}, self.LIM),
                 {"vel": 50.0})
+
+    def test_contradictory_bounds_refuse_and_never_clamp(self):
+        """Codex R752 MT-I215: a negative ceiling mirrored into a floor above
+        it turned +50 into -7. No bound that contradicts itself moves a value;
+        a stop under one is widened, never refused."""
+        for ceiling in (-7.0, float("nan")):
+            lim = MachineLimits(n_axes=3, n_joints=3, max_jog_velocity=ceiling, max_spindle_speed=ceiling)
+            for cmd, msg in (("jog_cont", {"axis": 0, "vel": 50.0}), ("jog_cont", {"axis": 0, "vel": -50.0}),
+                             ("spindle_forward", {"speed": 500})):
+                with self.subTest(ceiling=ceiling, cmd=cmd), self.assertRaisesRegex(ValueError, "no usable limit"):
+                    validate_payload(cmd, msg, lim)
+            change = {"lease": 1, "stop": [0], "axes": [{"axis": 1, "vel": 50.0}]}
+            _out, fault, _all = command_policy.widen_stop("jog_change", change, lim)   # a fault: it ends its gesture
+            self.assertIn("no usable limit", fault or "")
+            self.assertEqual(command_policy.widen_stop("jog_stop", {"axis": 0}, lim)[1:], (None, False))
 
     def test_in_range_values_are_left_alone(self):
         self.assertEqual(validate_payload("set_feed_override", {"scale": 1.2}, self.LIM), {})

@@ -121,7 +121,12 @@
     "<ini>.find|findall(S, N) on a name the innermost scope binds from linuxcnc.ini(…) / configparser.ConfigParser(…) (also `factory(…) if c else None`); ConfigParser's read/has_section/has_option load",
     "linuxcnc.ini(…).find(S, N)",
     "any other use of a factory call or a bound name: unresolved",
+    "gateway.py:_g30_ini(…) — an INI object like linuxcnc.ini(…)",
+    "gateway.py:_ini_file(…) — an INI object like linuxcnc.ini(…)",
+    "gateway.py:_ini_open(…) — an INI object like linuxcnc.ini(…)",
+    "gateway.py:_WriteIni — holds an INI for _ini_open, passes its reads through",
     "gateway.py:_ini_float(…, S, N)",
+    "gateway.py:_ini_ceiling(…, S, N)",
     "gcode_parse_worker.py:_ini_vel(…, S, N)",
     "gateway_util.py:read_axis_limits(ini_find) — its ini_find(S, N) calls",
     "an f-string section is a family: its members from the shipped example INIs"

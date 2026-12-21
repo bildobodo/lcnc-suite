@@ -150,6 +150,38 @@ def test_ini_codex_r271_a_registered_factory_keeps_its_boundary(case):
         assert ids(a) == ["ini:BASE/KEPT"] and a["unresolved"], f"{case}: the use disappeared"
 
 
+# The gateway's one INI opener and the object that keeps an INI for one write
+# (3b-2 B): reads through them are reads, a use past them is unresolved.
+HOLDER_BASE = ("import linuxcnc\ndef _ini_file(p):\n    return linuxcnc.ini(p)\n"
+               "class _WriteIni:\n    def __init__(self, p):\n        self._ini = None\n        self._ini = _ini_file(p)\n"
+               "    def opened(self):\n        return self\n"
+               "    def find(self, *a):\n        how = 'find'\n        return getattr(self._ini, how)(*a)\n"
+               "def _ini_open(p):\n    kept: dict[str, _WriteIni] = {}\n    if not kept:\n        return _ini_file(p)\n"
+               "    return _WriteIni(p).opened()\n"
+               "ini = _ini_open(path)\na = ini.find('BASE', 'KEPT')\nb = _ini_open(path).find('BASE', 'SPOT')\n"
+               "cfg = _ini_open(path) if path else None\nc = cfg.find('BASE', 'BRANCH')\n")
+HOLDER_CASES = {
+    "a literal inside the holder": HOLDER_BASE.replace("        return self\n", "        self._ini.find('EXTRA', 'IN')\n        return self\n"),
+    "a literal through getattr": HOLDER_BASE.replace("getattr(self._ini, how)", "getattr(self._ini, 'find')"),
+    "the holder's ini handed on": HOLDER_BASE.replace("        return self\n", "        return self._ini\n"),
+    "the holder made elsewhere": HOLDER_BASE + "x = _WriteIni(path).find('EXTRA', 'OUT')\n",
+    "the holder handed on": HOLDER_BASE + "register(_WriteIni)\n",
+    "the opener handed on": HOLDER_BASE + "register(_ini_open)\n",
+    "the file kept elsewhere": HOLDER_BASE + "class Other:\n    def __init__(self):\n        self._ini = _ini_file(p)\n",
+}
+
+
+def test_ini_the_opener_and_its_holder():
+    a = ini({"gateway.py": HOLDER_BASE}, {"p.ini": "[BASE]\nKEPT=1\n"})
+    assert ids(a) == ["ini:BASE/BRANCH", "ini:BASE/KEPT", "ini:BASE/SPOT"] and a["unresolved"] == []
+
+
+@pytest.mark.parametrize("case", sorted(HOLDER_CASES))
+def test_ini_a_use_past_the_holder_is_unresolved(case):
+    a = ini({"gateway.py": HOLDER_CASES[case]}, {"p.ini": "[BASE]\nKEPT=1\n"})
+    assert a["unresolved"], f"{case}: the use disappeared"
+
+
 def test_ini_scopes_a_factory_function_and_truth_tests():
     src = ("import linuxcnc\ndef _g30_ini():\n    return linuxcnc.ini(p) if p else None\n"
            "def f():\n    ini = _g30_ini()\n    if ini and x:\n        return ini.find('AXIS_A', 'WRAPPED_ROTARY')\n"

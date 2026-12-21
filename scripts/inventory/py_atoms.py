@@ -102,11 +102,17 @@ def http_adapter(sources: dict[str, str]) -> dict:
 # enclosing scope) and of their section and key; consumers that take a read
 # function, with its parameter. A wrapper's own parametric read is its call
 # sites'; anything else in its body is read like any other code.
-WRAPPERS = {("gateway.py", "_ini_float"): (0, 1, 2), ("gcode_parse_worker.py", "_ini_vel"): (None, 0, 1)}
+WRAPPERS = {("gateway.py", "_ini_float"): (0, 1, 2), ("gateway.py", "_ini_ceiling"): (0, 1, 2), ("gcode_parse_worker.py", "_ini_vel"): (None, 0, 1)}
 CONSUMERS = {("gateway_util.py", "read_axis_limits"): "ini_find"}
 # Functions that return an INI object (their `return linuxcnc.ini(…)` is the
 # form; a name bound from their call is an INI object).
-FACTORY_FUNCTIONS = {("gateway.py", "_g30_ini")}
+FACTORY_FUNCTIONS = {("gateway.py", "_ini_open"), ("gateway.py", "_ini_file"), ("gateway.py", "_g30_ini")}
+# A class that HOLDS an INI object for a factory function and passes every
+# read through by name (`getattr(self.<attr>, how)(…)`): (file, class) → (the
+# attribute, the one function that makes it). Its keys are its callers' own
+# reads; any other use of the attribute, or the class made elsewhere, is
+# unresolved.
+HOLDERS = {("gateway.py", "_WriteIni"): ("_ini", "_ini_open")}
 # What makes an INI object, the reads it offers and the loads it may take.
 FACTORIES = {"linuxcnc.ini": ("find", "findall"), "configparser.ConfigParser": ("get",)}
 LOADS = {"configparser.ConfigParser": ("read", "read_string", "read_file", "has_section", "has_option")}
@@ -129,15 +135,20 @@ def _string(node: ast.AST, scope: ast.AST | None) -> str | None:
     return None
 
 
+def _makes_ini(n: ast.AST | None, file: str) -> bool:
+    """A call of a factory or of a registered factory function."""
+    return isinstance(n, ast.Call) and (ast.unparse(n.func) in FACTORIES or (file, ast.unparse(n.func)) in FACTORY_FUNCTIONS)
+
+
 def _factory_value(v: ast.AST | None, file: str = "") -> ast.Call | None:
     """The factory call an assigned value is: the call itself (a factory or a
     registered factory function), or the one branch of
     `factory(…) if cond else None`."""
-    if isinstance(v, ast.Call) and (ast.unparse(v.func) in FACTORIES or (file, ast.unparse(v.func)) in FACTORY_FUNCTIONS):
+    if _makes_ini(v, file):
         return v
     if isinstance(v, ast.IfExp):
         branches = [v.body, v.orelse]
-        calls = [b for b in branches if isinstance(b, ast.Call) and ast.unparse(b.func) in FACTORIES]
+        calls = [b for b in branches if _makes_ini(b, file)]
         nones = [b for b in branches if isinstance(b, ast.Constant) and b.value is None]
         if len(calls) == 1 and len(nones) == 1:
             return calls[0]
@@ -237,6 +248,15 @@ def ini_adapter(sources: dict[str, str], example_inis: dict[str, str]) -> dict:
         def fn_of(n: ast.AST):
             return next((s for s in chain(n) if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))), None)
 
+        def holder_of(n: ast.AST) -> str | None:
+            """The attribute a registered holder class keeps its INI in, for
+            code inside that class."""
+            while n in parent:
+                n = parent[n]
+                if isinstance(n, ast.ClassDef):
+                    return HOLDERS.get((file, n.name), (None,))[0]
+            return None
+
         def params(fn) -> list[str]:
             return [] if fn is None else [x.arg for x in fn.args.posonlyargs + fn.args.args]
 
@@ -261,7 +281,7 @@ def ini_adapter(sources: dict[str, str], example_inis: dict[str, str]) -> dict:
             # a factory call: bound to names, or read on the spot
             # a factory call — linuxcnc.ini(…), ConfigParser(…) or a registered
             # factory function, each at the same boundary
-            if isinstance(n, ast.Call) and (ast.unparse(n.func) in FACTORIES or (file, ast.unparse(n.func)) in FACTORY_FUNCTIONS):
+            if _makes_ini(n, file):
                 f = ast.unparse(n.func) if ast.unparse(n.func) in FACTORIES else "linuxcnc.ini"
                 assign = parent.get(up) if isinstance(up, ast.IfExp) else up
                 if isinstance(assign, ast.Assign) and _factory_value(assign.value, file) is n \
@@ -269,11 +289,24 @@ def ini_adapter(sources: dict[str, str], example_inis: dict[str, str]) -> dict:
                     pass
                 elif isinstance(assign, ast.Return) and (file, getattr(fn_of(n), "name", "")) in FACTORY_FUNCTIONS:
                     pass   # a registered factory function's return
+                elif isinstance(assign, ast.Assign) and holder_of(n) is not None \
+                        and [ast.unparse(t) for t in assign.targets] == [f"self.{holder_of(n)}"]:
+                    pass   # a registered holder keeps it
                 elif isinstance(up, ast.Attribute) and up.attr in FACTORIES[f] and isinstance(parent.get(up), ast.Call) \
                         and parent[up].func is up:
                     read_call(parent[up], up.attr, f"{f}(…).{up.attr}(S, N)")
                 else:
                     unresolved.append(site(file, "an INI object handed on", ast.unparse(up if up is not None else n)))
+            # a registered holder: made by its one function, its INI only passed through
+            elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and (file, n.id) in HOLDERS:
+                made = isinstance(up, ast.Call) and up.func is n and getattr(fn_of(n), "name", "") == HOLDERS[(file, n.id)][1]
+                if not made and not isinstance(up, (ast.Subscript, ast.Tuple)):   # (a type's own mention)
+                    unresolved.append(site(file, "an INI holder used another way", ast.unparse(up if up is not None else n)))
+            elif isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load) and holder_of(n) == n.attr:
+                passed = isinstance(up, ast.Call) and ast.unparse(up.func) == "getattr" and up.args[:1] == [n] \
+                    and len(up.args) == 2 and isinstance(up.args[1], ast.Name)
+                if not passed:
+                    unresolved.append(site(file, "a holder's INI used another way", ast.unparse(up if up is not None else n)))
             # a registered factory function named without being called
             elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and (file, n.id) in FACTORY_FUNCTIONS \
                     and not (isinstance(up, ast.Call) and up.func is n):
@@ -317,6 +350,8 @@ def ini_adapter(sources: dict[str, str], example_inis: dict[str, str]) -> dict:
         "<ini>.find|findall(S, N) on a name the innermost scope binds from linuxcnc.ini(…) / configparser.ConfigParser(…) "
         "(also `factory(…) if c else None`); ConfigParser's read/has_section/has_option load",
         "linuxcnc.ini(…).find(S, N)", "any other use of a factory call or a bound name: unresolved",
+        *[f"{f}:{n}(…) — an INI object like linuxcnc.ini(…)" for (f, n) in sorted(FACTORY_FUNCTIONS)],
+        *[f"{f}:{n} — holds an INI for {maker}, passes its reads through" for (f, n), (_, maker) in HOLDERS.items()],
         *[f"{f}:{n}(…, S, N)" for (f, n) in WRAPPERS],
         *[f"{f}:{n}({p}) — its {p}(S, N) calls" for (f, n), p in CONSUMERS.items()],
         "an f-string section is a family: its members from the shipped example INIs",

@@ -3940,9 +3940,10 @@ def get_machine_limits() -> MachineLimits:
                               or _OVERRIDE_FALLBACKS["max_spindle_override"]),
         max_linear_velocity=cfg.get("max_velocity") or cfg.get("max_linear_velocity"),
         declared_vars=_declared_var_numbers(),
-        # a speed the INI was not asked for is unknown, not unbounded
-        # (Codex R751 MT-I214): a start that needs it is refused
-        unread=frozenset() if ini_read else SPEED_LIMITS - cfg.keys(),
+        # a speed the INI was not asked for, or answers with no usable
+        # number, is unknown, not unbounded (Codex R751 MT-I214, R752
+        # MT-I215): a start that needs it is refused
+        unread=SPEED_LIMITS - cfg.keys(),
     )
     if read and ini_read:
         def put() -> None:
@@ -4009,19 +4010,24 @@ def _read_ini_config(owner: Optional[Link]) -> Tuple[dict, bool]:
         linear_unit = (ini.find("TRAJ", "LINEAR_UNITS") or "mm").strip().lower()
 
         # Ground truth velocity from trajectory planner (always u/s)
-        traj_max = _ini_float(ini, "TRAJ", "MAX_LINEAR_VELOCITY")
+        # — a ceiling: one declared and not usable leaves its key OUT of the
+        # config, never None = "none declared" (MachineLimits.unread)
+        traj_max, traj_ok = _ini_ceiling(ini, "TRAJ", "MAX_LINEAR_VELOCITY")
 
         # Display velocity values (should be u/s, but some configs use u/min)
-        disp_max = _ini_float(ini, "DISPLAY", "MAX_LINEAR_VELOCITY")
-        disp_default = _ini_float(ini, "DISPLAY", "DEFAULT_LINEAR_VELOCITY")
-        disp_min = _ini_float(ini, "DISPLAY", "MIN_LINEAR_VELOCITY")
+        disp_max, disp_ok = _ini_ceiling(ini, "DISPLAY", "MAX_LINEAR_VELOCITY")
 
         # Heuristic: if DISPLAY MAX is >10x TRAJ MAX, assume u/min → convert
         vel_divisor = 1.0
         if traj_max and disp_max and disp_max > traj_max * 10:
             vel_divisor = 60.0
 
-        config["max_jog_velocity"] = (disp_max / vel_divisor) if disp_max else traj_max
+        # kept as soon as it is answered: a later read that fails takes none
+        # of it back (Codex R752 MT-I216)
+        if traj_ok and disp_ok:
+            config["max_jog_velocity"] = (disp_max / vel_divisor) if disp_max else traj_max
+        disp_default = _ini_float(ini, "DISPLAY", "DEFAULT_LINEAR_VELOCITY")
+        disp_min = _ini_float(ini, "DISPLAY", "MIN_LINEAR_VELOCITY")
         config["default_jog_velocity"] = (disp_default / vel_divisor) if disp_default else None
         config["min_jog_velocity"] = (disp_min / vel_divisor) if disp_min else None
 
@@ -4043,10 +4049,10 @@ def _read_ini_config(owner: Optional[Link]) -> Tuple[dict, bool]:
         # Spindle defaults [DISPLAY]
         config["default_spindle_speed"] = _ini_float(ini, "DISPLAY", "DEFAULT_SPINDLE_SPEED")
         config["min_spindle_override"] = _ini_float(ini, "DISPLAY", "MIN_SPINDLE_OVERRIDE")
-        config["max_spindle_override"] = _ini_float(ini, "DISPLAY", "MAX_SPINDLE_OVERRIDE")
+        config["max_spindle_override"] = _ini_ceiling(ini, "DISPLAY", "MAX_SPINDLE_OVERRIDE")[0]
 
         # Feed override [DISPLAY]
-        config["max_feed_override"] = _ini_float(ini, "DISPLAY", "MAX_FEED_OVERRIDE")
+        config["max_feed_override"] = _ini_ceiling(ini, "DISPLAY", "MAX_FEED_OVERRIDE")[0]
 
         # Debug mode [DISPLAY] — shows sim trip and other debug features in UI
         config["debug"] = bool(_ini_float(ini, "DISPLAY", "DEBUG"))
@@ -4055,12 +4061,16 @@ def _read_ini_config(owner: Optional[Link]) -> Tuple[dict, bool]:
         # (LinuxCNC's EMCMOT_MAX_SPINDLES default; higher requires a rebuild)
         for i in range(8):
             section = f"SPINDLE_{i}"
-            v = _ini_float(ini, section, "MAX_FORWARD_VELOCITY")
+            v, usable = _ini_ceiling(ini, section, "MAX_FORWARD_VELOCITY")
+            if not usable:
+                break                 # declared, not usable: unread, no other spindle's
             if v is not None:
                 config["max_spindle_speed"] = v
                 config["min_spindle_speed"] = _ini_float(ini, section, "MIN_FORWARD_VELOCITY")
                 config["spindle_increment"] = _ini_float(ini, section, "INCREMENT")
                 break
+        else:
+            config["max_spindle_speed"] = None     # every spindle asked: none declares one
 
         # Subroutine paths for probe macros [RS274NGC]SUBROUTINE_PATH
         sub_raw = ini.find("RS274NGC", "SUBROUTINE_PATH")
@@ -5332,6 +5342,24 @@ def _ini_float(ini, section: str, key: str):
         return float(v)
     except ValueError:
         return None
+
+
+def _ini_ceiling(ini, section: str, key: str) -> Tuple[Optional[float], bool]:
+    """A declared upper bound: (value, True); (None, True) = none declared;
+    (None, False) = declared, not usable — a text, not finite, zero or
+    negative. An unusable one is no "none declared": the command would go out
+    unbounded, a negative one even turned its sign (Codex R752 MT-I215)."""
+    raw = ini.find(section, key)
+    if raw is None:
+        return None, True
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if math.isfinite(value) and value > 0:
+        return value, True
+    _trace.emit("ini.ceiling_unusable", level="warn", section=section, key=key, value=str(raw)[:80])
+    return None, False
 
 
 def _parse_increments(raw: str, linear_unit: str = "mm") -> List[float]:

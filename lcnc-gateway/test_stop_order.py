@@ -1240,6 +1240,54 @@ class TestEveryStopHasItsThread(_Right):
                     self.assertEqual(gateway._machine_limits is None, error is not None)
                     self.assertEqual(r.get("error"), command_policy.SPEED_LIMIT_UNREAD if sent is None else None)
 
+    def test_a_speed_bound_the_ini_does_not_answer_with_a_usable_number(self):
+        """Codex R752 MT-I215 / MT-I216: a declared bound that is no positive
+        finite number is not "none declared" — "-7" turned a jog of +50 into
+        -7, "bad" / "NaN" / "inf" let it out unbounded: refused, the other
+        speed's start unharmed. A bound answered before a later read failed
+        stays answered; a spindle asked in full without one has none."""
+        late, mid = ("RS274NGC", "SUBROUTINE_PATH"), ("DISPLAY", "DEFAULT_LINEAR_VELOCITY")
+        display, traj, spindle = (("DISPLAY", "MAX_LINEAR_VELOCITY"), ("TRAJ", "MAX_LINEAR_VELOCITY"),
+                                  ("SPINDLE_0", "MAX_FORWARD_VELOCITY"))
+        bad = [({where: value}, None, 50.0 if where == spindle else None, None if where == spindle else 500)
+               for where in (display, traj, spindle) for value in ("-7", "0", "bad", "NaN", "inf", "-inf", "")]
+        cases = [*bad, ({display: "7", traj: "bad"}, None, None, 500),     # u/s or u/min: not to be told
+                 ({display: "7", spindle: "9"}, None, 7.0, 9.0),
+                 ({spindle: "bad", ("SPINDLE_1", "MAX_FORWARD_VELOCITY"): "9"}, None, 50.0, None),
+                 ({display: "7", spindle: "9"}, mid, 7.0, None), ({display: "7", spindle: "9"}, late, 7.0, 9.0),
+                 ({}, late, 50.0, 500), ({}, ("SPINDLE_3", "MAX_FORWARD_VELOCITY"), 50.0, None),
+                 ({display: "7", spindle: "9"}, ("TRAJ", "LINEAR_UNITS"), None, None)]
+
+        class Ini:
+            def __init__(self, _path):
+                pass
+
+            def find(self, section, key):
+                if (section, key) == fails:
+                    raise UnicodeDecodeError("utf-8", b"\xfc", 0, 1, "invalid start byte")
+                return declared.get((section, key))
+
+            def findall(self, *_a):
+                return []
+        raw = link_fixture.raw_status(current().stat)
+        self.addCleanup(setattr, raw, "ini_filename", getattr(raw, "ini_filename", None))
+        raw.ini_filename = "/x/machine.ini"
+        for declared, fails, jog, speed in cases:
+            for msg, wanted in (({"cmd": "jog_cont", "axis": 1, "vel": 50.0}, jog),
+                                ({"cmd": "jog_cont", "axis": 1, "vel": -50.0}, None if jog is None else -jog),
+                                ({"cmd": "jog_cont_multi", "axes": [{"axis": 1, "vel": 50.0}]}, jog), (FWD, speed)):
+                with self.subTest(declared=declared, fails=fails, cmd=msg["cmd"], vel=msg.get("vel")), \
+                        mock.patch.multiple(gateway, **dict.fromkeys(LINK_FACTS)), \
+                        mock.patch.object(gateway.linuxcnc, "ini", Ini):
+                    gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+                    gateway._cmd_lock = None
+                    gateway._active_jogs.clear()
+                    self.cmd.calls.clear()
+                    r = asyncio.run(gateway.handle_command(msg, True, self.ck))
+                    got = [a[1 if n == "spindle" else 3] for n, a, _k in self.cmd.calls if n in ("jog", "spindle")]
+                    self.assertEqual(got, [] if wanted is None else [min(wanted, FWD["speed"]) if msg is FWD else wanted])
+                    self.assertEqual(r.get("error"), command_policy.SPEED_LIMIT_UNREAD if wanted is None else None)
+
 
 if __name__ == "__main__":
     unittest.main()
