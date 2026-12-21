@@ -702,9 +702,12 @@ class TestHandlerExecution(unittest.TestCase):
         # switch to AUTO, is the first write — it carries the class `run`
         # (it admitted the kinematics only)
         self._with_program()
-        for over in ({}, {"spindle_dir": "forward", "spindle_speed": 1000}):
-            with self.subTest(spindle="spindle_dir" in over):
+        spin = {"spindle_dir": "forward", "spindle_speed": 1000}
+        for over, mode in (({}, linuxcnc.MODE_MDI), (spin, linuxcnc.MODE_MDI), (spin, linuxcnc.MODE_MANUAL)):
+            # in MANUAL no switch goes out: the spindle is the first write
+            with self.subTest(spindle="spindle_dir" in over, mode=mode):
                 cmd = self._rcs()
+                current().stat.task_mode = mode
                 count, patch_ = self._unhomed_at_the_first_thread_read()
                 with patch_:
                     r, spawned = self._auto_run(**over)
