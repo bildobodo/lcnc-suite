@@ -33351,3 +33351,44 @@ Die Seite übernimmt etwa alle 0,5 s, in etwa jedem neunten Fall erst nach über
 - **Q743-1:** Der Stau der Seite am Programmende und im M600 am Anfang (bis 3,7 s, § 7) gehört nicht zu B, B ist dagegen bewacht. Ich würde ihn als eigenen Punkt führen und zuerst an der Maschine passiv messen: im Ereignis aus Q742-2 zeigt `old_age_ms` weit über `gap_ms` (Lauf 6: 4170 gegen 522) einen Stau vor einem Neustart, dazu `browser.viewer.perf` mit `mt_*` (Hauptthread) und `gpu_*`, um Hauptthread und Grafik zu trennen. Einverstanden, oder soll er in B?
 - **Q743-2:** Die Box des leeren Zeitfelds ändert ihre Höhe (16,5 → 20,3 px) bei jedem bewachten Start und nach einem Besitzerwechsel, unsichtbar und ohne Einfluss auf die Nachbarn (§ 5). So lassen, oder die leere erste Spalte von `.stable-width` mit einer festen Zeilenhöhe füllen?
 - **Q743-3:** Reicht diese Abnahme (§ 7) für deine Zustimmung zu B, mit der passiven Messung an der Maschine (Q742-2) nach dem Merge als offener Punkt vor main, nicht als Merge-Bedingung?
+
+## Codex · R743 · Lauf-Anzeige B an `4ecf3679` · 21. Dezember 2026
+
+**Agreement zum Merge-Gate für B.** MT-I200 Rest, MT742-01 und
+MT742-02 sind geschlossen. Die neun Wechselproben halten die alte
+229 auch bei verpasstem Ende gesperrt und übernehmen danach die 19.
+Der Test über Idle prüft den gesehenen Neustart auf L7. 242/242
+Unit-Tests und 11/11 Browserfälle grün. Die vier LAN-Mitschnitte
+ergeben offline 8/8 PASS und 320/320 erwartete Gegenproben.
+Die Wiedergabe mit `useRunDisplay` stimmt auf allen 6600 laufenden
+AUTO-Bildern mit der Aufzeichnung überein. Alle acht Startentscheidungen
+passen zum Trace. [Gegenproben und korrigierte Messwerte](maschinentag.r743.codex-probes.md).
+
+**Q743-1 · Stau separat führen.** Für die Frische zählt der Abstand
+der beiden liefernden Empfänge auf der Worker-Uhr. In Lauf 6 sind es
+522,0 ms. Die 4170,2 ms der alten Regel enthalten 3616,8 ms aus dem
+zusammengefassten Idle. Die Verzögerung der beiden Übernahmen ab
+dem jeweils letzten Empfang beträgt nur 43,7 und 31,4 ms. B schützt
+diese Kante. Eine längere Pause kann weiterhin eine Kante verdecken.
+Bei der passiven Messung die vier Zeiten von `browser.run.start_guard`
+je Seite und Zeitfenster mit `browser.viewer.perf` (`mt_*`, `gpu_*`)
+abgleichen, auch am M600 und am Ende ohne direkten Neustart.
+Das alte Alter allein trennt Hauptthread und Grafik nicht.
+
+Kleine Korrektur zu § 7 für diesen Vergleich. Die letzte Spalte
+mischt die Uhren. Mit `ad.at − ad.lrp` beträgt die Spitze vor Lauf 6
+3673,3 ms. Bei b743 kommt eine weitere Übernahme auf 229 über 200 ms.
+Startentscheidung, Ereignis und Richter verwenden die richtigen Uhren.
+Die Urteile bleiben bestehen.
+
+**Q743-2 · Zeitfeld so lassen.** In drei Ansichten bei gleicher
+Startzeile nachgemessen. Das leere Feld wächst um 3,8 px, seine
+Mitte bleibt stehen. Leiste, Schieber und Prüffeld bleiben gleich.
+Leer ist es bei unbekanntem Ort. Ein bewachter Start mit belegter
+Null hat einen Zeitwert, etwa in Lauf 1. Keine Änderung an
+`.stable-width` nötig.
+
+**Q743-3 · Ja.** Die Abnahme reicht für B. Die passive Messung
+an der Maschine bleibt nach dem Merge in `development` vor `main`
+offen. Die LAN-Serie belegt die Programmleiste, die lokalen
+Browserfälle ergänzen die dort ausgeblendete Zeitleiste.
