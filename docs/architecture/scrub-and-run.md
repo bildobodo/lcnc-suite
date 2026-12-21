@@ -787,8 +787,14 @@ sub state, not off path) and the next valid one re-localises (Codex R721
 MT721-02, R723 MT-I182). The run's START (run playhead B, `viewer/runStartGuard.ts`): the
 machine stands where the last run ended for the first frames of a re-run, which
 projected onto this program's END (the 99 % flash). At a FRESH observed start
-(the last explicit idle adopted ≤ 1000 ms before on the same connection and
-visibility epoch, AUTO, a valid pose; `statusAdoptionOf`) a guard holds every
+(the NEWEST explicit idle adopted qualifying on the same connection and
+visibility epoch, its supplying frame received ≤ 1000 ms before the edge's —
+both receipts on the WS worker's clock, the page's lag to the adoption not
+counted (Codex R742 Q742-1: a slow page adopting in batches aged fresh frames
+past the bound); an idle that cannot be the reference leaves none; AUTO, a
+valid pose; `statusAdoptionOf`; every observed AUTO edge emits
+`run.start_guard` with its decision, the receipt gap, each side's lag and the
+old age, Q742-2) a guard holds every
 claim while the configured joints stand at the idle pose (`viewer_init`
 `joints` / `joint_linear` / `linear_unit`: 0.01 mm in the declared unit,
 0.01°), the line SUPPRESS on every path; the first move ends it for the run.

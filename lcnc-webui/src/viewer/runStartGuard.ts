@@ -10,20 +10,33 @@ import { lineRange } from "./lineIndex";
 import { lineSpanCum } from "./scrubTrack";
 import type { ScrubTrack } from "../ws/bulkData";
 
-/** How a status was adopted (ws/statusStore.ts `statusAdoptionOf`). */
+/** How a status was adopted (ws/statusStore.ts `statusAdoptionOf`):
+ *  `receipt` and `adoptedAt` on the page's clock, `lastReceipt` — the receipt
+ *  of the frame that supplied it — on the WS worker's clock, `lastReceiptPage`
+ *  the same receipt on the page's clock (Codex R742 Q742-1 (i)). */
 export interface Adoption {
   conn: number;
   epoch: number | null;
   qualifies: boolean;
   receipt: number | undefined;
   adoptedAt: number;
+  lastReceipt: number | undefined;
+  lastReceiptPage: number | undefined;
 }
 
-/** The last status seen EXPLICITLY idle whose adoption qualified (rule 1). */
+/** The NEWEST status seen EXPLICITLY idle, when its adoption qualified and
+ *  names its frame's receipt (rule 1); an idle that cannot be the reference
+ *  leaves none — never an older one. */
 export interface IdleRef {
   conn: number;
   epoch: number;
+  /** The oldest receipt of its frames (page clock): the old age, telemetry. */
   receipt: number;
+  /** Its supplying frame's receipt (worker clock): the rule's gap. */
+  lastReceipt: number;
+  /** The same receipt on the page's clock and the adoption: its lag. */
+  lastReceiptPage: number | undefined;
+  adoptedAt: number;
   /** The configured joints' pose, valid by rule 2; null: none valid. */
   pose: number[] | null;
   /** The stale hint (rule 6): the last run's motion_line as the idle carried it. */
@@ -32,8 +45,10 @@ export interface IdleRef {
   runId: number | null;
 }
 
-/** The longest an idle may lie before the edge (rule 1): the idle cadence is
- *  5 Hz, a merged batch only makes the age longer. */
+/** The longest between the receipts of the frames that supplied the idle
+ *  and the edge (rule 1, Codex R742 Q742-1 (i)): the idle cadence is 5 Hz.
+ *  The page's own lag to the adoption does not count — a slow page adopting
+ *  in batches let fresh frames age past the bound (LAN acceptance R742). */
 export const IDLE_AGE_MAX_MS = 1000;
 /** A linear joint "moved" past 0.01 mm, a rotary joint past 0.01° (rule 2). */
 export const LINEAR_TOL_MM = 0.01;
@@ -81,20 +96,43 @@ export function movedFrom(jp: unknown, pose: readonly number[], tol: readonly nu
   return false;
 }
 
-/** May the guard arm at this idle → running edge (rule 1)? The edge's own
- *  adoption must qualify on the idle's connection and visibility epoch,
- *  within IDLE_AGE_MAX_MS of the idle's receipt, the task in AUTO and the
- *  idle carrying a valid pose. Anything unproven: no guard (A). */
-export function guardArms(o: {
+/** Why the guard arms or not at an idle → running edge (rule 1; the reason
+ *  rides the edge's telemetry, Codex R742 Q742-2). */
+export type GuardDecision =
+  | "armed" | "no_tolerances" | "no_idle" | "idle_no_pose" | "edge_unadopted" | "edge_unqualified"
+  | "not_auto" | "other_connection" | "other_epoch" | "no_receipt" | "negative_gap" | "stale";
+
+/** May the guard arm at this idle → running edge (rule 1)? The joints'
+ *  tolerances known (`jointCount`, null: unknown; omitted: not judged here),
+ *  the idle carrying a valid pose of that many joints, the edge's own
+ *  adoption qualifying on the idle's connection and visibility epoch, the
+ *  task in AUTO, and the receipts of the frames that supplied the idle and the
+ *  edge at most IDLE_AGE_MAX_MS apart — both on the WS worker's clock, both
+ *  present (Codex R742 Q742-1 (i)). Anything unproven: no guard (A). */
+export function guardDecision(o: {
   idle: IdleRef | null;
   edge: Adoption | undefined;
   taskModeAuto: boolean;
-}): boolean {
+  jointCount?: number | null;
+}): GuardDecision {
   const { idle, edge } = o;
-  if (!idle || !edge || !edge.qualifies || !o.taskModeAuto || !idle.pose) return false;
-  if (edge.conn !== idle.conn || edge.epoch !== idle.epoch) return false;
-  const age = edge.adoptedAt - idle.receipt;
-  return age >= 0 && age <= IDLE_AGE_MAX_MS;
+  if (o.jointCount === null) return "no_tolerances";
+  if (!idle) return "no_idle";
+  if (!idle.pose || (o.jointCount !== undefined && idle.pose.length !== o.jointCount)) return "idle_no_pose";
+  if (!edge) return "edge_unadopted";
+  if (!edge.qualifies) return "edge_unqualified";
+  if (!o.taskModeAuto) return "not_auto";
+  if (edge.conn !== idle.conn) return "other_connection";
+  if (edge.epoch !== idle.epoch) return "other_epoch";
+  const e = edge.lastReceipt, i = idle.lastReceipt;
+  if (typeof e !== "number" || !Number.isFinite(e) || typeof i !== "number" || !Number.isFinite(i)) return "no_receipt";
+  const gap = e - i;
+  if (gap < 0) return "negative_gap";
+  return gap <= IDLE_AGE_MAX_MS ? "armed" : "stale";
+}
+/** `guardDecision` is "armed". */
+export function guardArms(o: Parameters<typeof guardDecision>[0]): boolean {
+  return guardDecision(o) === "armed";
 }
 
 /** Where a start at `startLine` stands on the shown track (rule 7): 0 → the

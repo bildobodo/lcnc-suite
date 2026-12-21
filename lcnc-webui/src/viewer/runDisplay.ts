@@ -16,7 +16,7 @@ import { machineFromJoints, displayLineForPoint, atTrackEnd, lineSpanCum, progra
 import { createRunWatcher } from "./runWatcher";
 import { runPlayhead } from "./runPlayhead";
 import { runLineState, subExecState, type RunLineState } from "../trackHighlight";
-import { guardArms, jointTolerances, movedFrom, ownLineSegments, poseOf, startCumOf, type IdleRef } from "./runStartGuard";
+import { guardDecision, jointTolerances, movedFrom, ownLineSegments, poseOf, startCumOf, type Adoption, type IdleRef } from "./runStartGuard";
 import { specFromWire } from "./kins";
 import { epochTermsFor, type WcsTableRow } from "./wcsEpochs";
 import { EVENT_NONE } from "./eventIndex";
@@ -145,6 +145,26 @@ const PLAYHEAD_SLOW_MS = 30;
  *  OFF-PATH — playhead frozen, highlight cleared, chip shown, ≤1 Hz strided
  *  re-probe, ZERO per-frame work. A run starts with the timeline's entry
  *  track dropped: the run is on the program's own track. */
+/** The fields of one observed AUTO edge (Codex R742 Q742-2): the decision,
+ *  the gap between the two supplying receipts (worker clock), each side's lag
+ *  from that receipt to its adoption and the old rule's age (page clock) —
+ *  never a difference across the two clocks. null: not known. */
+export function startGuardFields(why: string, idle: IdleRef | null, edge: Adoption | undefined): Record<string, unknown> {
+  const r1 = (v: number | null) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
+  const lag = (adoptedAt: number | undefined, rx: number | undefined) => (adoptedAt != null && rx != null ? r1(adoptedAt - rx) : null);
+  return {
+    decision: why,
+    gap_ms: idle && edge?.lastReceipt != null ? r1(edge.lastReceipt - idle.lastReceipt) : null,
+    idle_lag_ms: idle ? lag(idle.adoptedAt, idle.lastReceiptPage) : null,
+    edge_lag_ms: edge ? lag(edge.adoptedAt, edge.lastReceiptPage) : null,
+    old_age_ms: idle && edge ? r1(edge.adoptedAt - idle.receipt) : null,
+    idle_seen: idle != null,
+    edge_qualifies: edge?.qualifies ?? null,
+    same_conn: idle && edge ? idle.conn === edge.conn : null,
+    same_epoch: idle && edge ? idle.epoch === edge.epoch : null,
+  };
+}
+
 export function useRunDisplay(): void {
   const st = computed<Record<string, any>>(() => status.value?.data ?? {});
   const track = computed(() => viewerGcode.value?.scrubTrack ?? null);
@@ -225,20 +245,22 @@ export function useRunDisplay(): void {
   };
 
   watch(st, (d) => {
-    // The idle reference (rule 1): an EXPLICIT idle adopted on this
-    // connection, in this visibility epoch, visible, with a receipt.
+    // The idle reference (rule 1): the NEWEST explicit idle, adopted on this
+    // connection, in this visibility epoch, visible, with its receipts — an
+    // idle that cannot be the reference leaves none, never an older one.
     if (d.interp_state === INTERP_IDLE) {
       const a = statusAdoptionOf(status.value);
-      if (a?.qualifies && a.epoch != null && a.receipt != null) {
+      if (a?.qualifies && a.epoch != null && a.receipt != null && a.lastReceipt != null) {
         const tol = tolerances.value;
         const rid = (status.value?.run_basis as { run_id?: unknown } | null | undefined)?.run_id;
         idleRef = {
           conn: a.conn, epoch: a.epoch, receipt: a.receipt,
+          lastReceipt: a.lastReceipt, lastReceiptPage: a.lastReceiptPage, adoptedAt: a.adoptedAt,
           pose: tol ? poseOf(d.joint_pos, tol.length) : null,
           motionLine: lineNo(d.motion_line),
           runId: typeof rid === "number" ? rid : null,
         };
-      }
+      } else idleRef = null;
     }
     // A run's start and end reset the display FIRST, in this frame — a
     // separate watch on `running` ran after this one and wiped the first
@@ -291,8 +313,10 @@ export function useRunDisplay(): void {
         // Armed only at a fresh observed start (rule 1); the start shown
         // only when THIS run's record proves it (rule 7).
         const tol = tolerances.value, idle = idleRef;
-        if (tol && idle?.pose && idle.pose.length === tol.length
-            && guardArms({ idle, edge: statusAdoptionOf(status.value), taskModeAuto: d.task_mode === TASK_MODE_AUTO })) {
+        const edge = statusAdoptionOf(status.value), auto = d.task_mode === TASK_MODE_AUTO;
+        const why = guardDecision({ idle, edge, taskModeAuto: auto, jointCount: tol ? tol.length : null });
+        if (auto) emitTelemetry("run.start_guard", startGuardFields(why, idle, edge));
+        if (why === "armed" && tol && idle?.pose) {
           guard = { pose: idle.pose, tol };
           lock = { stale: idle.motionLine };
           const rb = parseRunBasis(status.value?.run_basis);

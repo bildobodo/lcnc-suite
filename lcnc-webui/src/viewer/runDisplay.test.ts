@@ -22,10 +22,12 @@ const viewerGcode = shallowRef<{ scrubTrack: ScrubTrack; toolBasis?: number[]; l
 const viewerInit = ref<Record<string, unknown>>({ axes: ["X", "Y", "Z"] });
 /** The store's adoption of each status object (ws/statusStore.ts statusAdoptionOf). */
 const adoptions = new WeakMap<object, unknown>();
+/** What the display emitted (kind, fields). */
+const emitted: [string, Record<string, unknown>][] = [];
 vi.mock("../lcncWs", () => ({
   status, viewerGcode, viewerInit,
   gcodeContent: ref(null),
-  emitTelemetry: () => {},
+  emitTelemetry: (kind: string, fields: Record<string, unknown>) => { emitted.push([kind, fields]); },
   statusAdoptionOf: (st: unknown) => (st && typeof st === "object" ? adoptions.get(st) : undefined),
 }));
 
@@ -241,21 +243,26 @@ const END_CUM = 140;   // 50 + 20 + 20 + 50
 
 let clock = 10_000;
 /** Adopt a status as the store would, its adoption recorded: this connection
- *  and epoch, a receipt 5 ms before the adoption — unless overridden. */
-function adopt(data: Record<string, unknown>, o: { runBasis?: unknown; qualifies?: boolean; epoch?: number; conn?: number } = {}) {
+ *  and epoch, its frame received 5 ms before the adoption (the worker's and
+ *  the page's clock the same here) — unless overridden; `lastReceipt: null`:
+ *  the supplying frame carried no stamp. */
+function adopt(data: Record<string, unknown>, o: { runBasis?: unknown; qualifies?: boolean; epoch?: number; conn?: number; lastReceipt?: number | null } = {}) {
   clock += 33;
   const env = { data, run_basis: o.runBasis };
-  adoptions.set(env, { conn: o.conn ?? 1, epoch: o.epoch ?? 1, qualifies: o.qualifies ?? true, receipt: clock - 5, adoptedAt: clock });
+  const last = o.lastReceipt === null ? undefined : (o.lastReceipt ?? clock - 5);
+  adoptions.set(env, { conn: o.conn ?? 1, epoch: o.epoch ?? 1, qualifies: o.qualifies ?? true, receipt: clock - 5, adoptedAt: clock,
+                       lastReceipt: last, lastReceiptPage: last });
   status.value = env;
 }
 const rb = (runId: number, state = "sent", startLine: number | null = 0) => ({ run_id: runId, state, start_line: startLine });
 const pose = (x: number, y: number, z: number, offset: number[] | null = [0, 0, 0]) =>
   (offset ? { joint_pos: [x, y, z], tool_offset: offset } : { joint_pos: [x, y, z] });
-const idleAt = (o: { ml?: number; runBasis?: unknown } = {}) =>
-  adopt({ interp_state: IDLE, task_mode: AUTO, ...pose(0, 0, 50), motion_line: o.ml ?? 229 }, { runBasis: o.runBasis ?? rb(6) });
-const runAt = (x: number, y: number, z: number, ml: number | null, o: { runBasis?: unknown; offset?: number[] | null; mode?: number; epoch?: number; conn?: number } = {}) =>
+const idleAt = (o: { ml?: number; runBasis?: unknown; lastReceipt?: number | null } = {}) =>
+  adopt({ interp_state: IDLE, task_mode: AUTO, ...pose(0, 0, 50), motion_line: o.ml ?? 229 }, { runBasis: o.runBasis ?? rb(6), lastReceipt: o.lastReceipt });
+const runAt = (x: number, y: number, z: number, ml: number | null,
+               o: { runBasis?: unknown; offset?: number[] | null; mode?: number; epoch?: number; conn?: number; lastReceipt?: number | null } = {}) =>
   adopt({ interp_state: RUNNING, task_mode: o.mode ?? AUTO, ...pose(x, y, z, o.offset === undefined ? [0, 0, 0] : o.offset), motion_line: ml },
-        { runBasis: o.runBasis ?? rb(7), epoch: o.epoch, conn: o.conn });
+        { runBasis: o.runBasis ?? rb(7), epoch: o.epoch, conn: o.conn, lastReceipt: o.lastReceipt });
 
 /** A fresh display showing `t`; `guarded` = viewer_init names the joints. */
 async function freshRun(t: ScrubTrack, guarded = true) {
@@ -583,6 +590,58 @@ describe("the start guard arms only at a fresh observed start (rule 1)", () => {
       expect(runCum.value, `${why}: A's behaviour`).toBe(END_CUM);
       expect(runStartPos.value, `${why}: nothing hidden`).toBeNull();
     }
+  });
+
+  it("the receipts decide, not the page's lag (Codex R742 Q742-1 (i)); the newest idle is the reference or none", async () => {
+    // a slow page: the edge adopted 3 s after the idle, its frame received
+    // 400 ms after the idle's — guarded (the old rule's age: no guard)
+    await freshRun(outAndBack());
+    idleAt(); await nextTick();
+    const idleRx = clock - 5;
+    clock += 3000;
+    runAt(0, 0, 50, 229, { runBasis: rb(7, "sent", 0), lastReceipt: idleRx + 400 }); await nextTick();
+    noClaim("a fresh edge adopted late");
+    // the receipts 1001 ms apart: no guard (A)
+    await freshRun(outAndBack());
+    idleAt(); await nextTick();
+    runAt(0, 0, 50, 229, { runBasis: rb(7, "sent", 0), lastReceipt: clock - 5 + 1001 }); await nextTick();   // the idle's receipt + 1001
+    expect(runCum.value, "1001 ms apart: A").toBe(END_CUM);
+    // the newest idle without its frame's receipt: no reference — never the
+    // idle before it (A)
+    await freshRun(outAndBack());
+    idleAt(); await nextTick();
+    idleAt({ lastReceipt: null }); await nextTick();
+    runAt(0, 0, 50, 229, { runBasis: rb(7, "sent", 0) }); await nextTick();
+    expect(runCum.value, "an unstamped newest idle: A").toBe(END_CUM);
+    // the edge's own frame without a stamp: no guard (A)
+    await freshRun(outAndBack());
+    idleAt(); await nextTick();
+    runAt(0, 0, 50, 229, { runBasis: rb(7, "sent", 0), lastReceipt: null }); await nextTick();
+    expect(runCum.value, "an unstamped edge: A").toBe(END_CUM);
+  });
+
+  it("one telemetry event per observed AUTO edge with its decision (Codex R742 Q742-2)", async () => {
+    const guardEvents = () => emitted.filter(([k]) => k === "run.start_guard").map(([, f]) => f);
+    await freshRun(outAndBack());
+    emitted.length = 0;
+    await startAtEnd();
+    runAt(1, 0, 50, 229); await nextTick();
+    expect(guardEvents(), "one event for the guarded start, none for the next frame").toEqual([{
+      decision: "armed", gap_ms: 33, idle_lag_ms: 5, edge_lag_ms: 5, old_age_ms: 38,
+      idle_seen: true, edge_qualifies: true, same_conn: true, same_epoch: true,
+    }]);
+    await freshRun(outAndBack());
+    emitted.length = 0;
+    await startAtEnd({ mode: MDI });
+    expect(guardEvents(), "an MDI start: no event").toEqual([]);
+    await freshRun(outAndBack());
+    emitted.length = 0;
+    runAt(0, 0, 50, 229); await nextTick();
+    expect(guardEvents().map(f => [f.decision, f.gap_ms, f.idle_seen]), "the first status already running").toEqual([["no_idle", null, false]]);
+    await freshRun(outAndBack());
+    emitted.length = 0;
+    await startAtEnd({ edgeEpoch: 3 });
+    expect(guardEvents().map(f => [f.decision, f.same_epoch]), "another epoch").toEqual([["other_epoch", false]]);
   });
 });
 

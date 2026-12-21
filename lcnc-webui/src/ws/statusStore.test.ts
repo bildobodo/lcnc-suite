@@ -16,7 +16,7 @@ import {
   runBasis,
   endPreviewBasisPending,
   readerStale, rebaseStatusDelta, resetOnClose, resetTimingStats, safetyChainIncomplete,
-  safetyTrip, status, statusFresh, timingStats, unreadCount,
+  safetyTrip, status, statusAdoptionOf, statusFresh, timingStats, unreadCount,
 } from "./statusStore";
 
 function flushRaf() {
@@ -68,6 +68,52 @@ describe("status rAF batcher", () => {
     handleStatusMessage({ type: "status", data: {} });  // overwrites the pending buffer
     expect(messages.value.map(m => m.text)).toEqual(["first"]);
     expect(unreadCount.value).toBe(1);
+  });
+});
+
+describe("the receipt of the frame that supplies a flush (Codex R742 Q742-1 (i))", () => {
+  const adoption = () => statusAdoptionOf(status.value)!;
+
+  it("the last frame's receipt on both clocks; the oldest page receipt stays the receipt", () => {
+    handleStatusMessage({ type: "status", data: { n: 1 } }, 1000, 5000);
+    handleStatusMessage({ type: "status", data: { n: 2 } }, 1500, 5500);
+    flushRaf();
+    expect(status.value?.data?.n, "the second frame supplies the data").toBe(2);
+    expect(adoption().receipt, "the oldest receipt (page clock)").toBe(1000);
+    expect(adoption().lastReceipt, "the supplying frame's receipt (worker clock)").toBe(5500);
+    expect(adoption().lastReceiptPage, "the same on the page's clock").toBe(1500);
+  });
+
+  it("a supplying frame without a stamp names none — never an older frame's", () => {
+    handleStatusMessage({ type: "status", data: { n: 1 } }, 1000, 5000);
+    handleStatusMessage({ type: "status", data: { n: 2 } });
+    flushRaf();
+    expect(adoption().receipt).toBe(1000);
+    expect(adoption().lastReceipt).toBeUndefined();
+    expect(adoption().lastReceiptPage).toBeUndefined();
+    // the worker's stamp without the page's relation: the gap's clock only
+    handleStatusMessage({ type: "status", data: { n: 3 } }, undefined, 6000);
+    flushRaf();
+    expect(adoption().lastReceipt).toBe(6000);
+    expect(adoption().lastReceiptPage).toBeUndefined();
+  });
+
+  it("reset at the flush and at the connection's end", () => {
+    handleStatusMessage({ type: "status", data: { n: 1 } }, 1000, 5000);
+    flushRaf();
+    expect(adoption().lastReceipt).toBe(5000);
+    // the next flush's frame without a stamp: not the last flush's
+    handleStatusMessage({ type: "status", data: { n: 2 } });
+    flushRaf();
+    expect(adoption().lastReceipt).toBeUndefined();
+    // a stamped frame still buffered when the connection ends is gone with it
+    handleStatusMessage({ type: "status", data: { n: 3 } }, 2000, 7000);
+    resetOnClose();
+    handleStatusMessage({ type: "status", data: { n: 4 } });
+    flushRaf();
+    expect(status.value?.data?.n).toBe(4);
+    expect(adoption().lastReceipt).toBeUndefined();
+    expect(adoption().receipt).toBeUndefined();
   });
 });
 

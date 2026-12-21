@@ -4,7 +4,7 @@
 // (rule 7, MT728-02).
 import { describe, expect, it } from "vitest";
 import { buildLineIndex } from "./lineIndex";
-import { guardArms, IDLE_AGE_MAX_MS, jointTolerances, movedFrom, ownLineSegments, poseOf, startCumOf, type Adoption, type IdleRef } from "./runStartGuard";
+import { guardArms, guardDecision, IDLE_AGE_MAX_MS, jointTolerances, movedFrom, ownLineSegments, poseOf, startCumOf, type Adoption, type IdleRef } from "./runStartGuard";
 import type { ScrubTrack } from "../ws/bulkData";
 
 const MM = { joints: 3, joint_linear: [true, true, true], linear_unit: "mm" };
@@ -56,34 +56,78 @@ describe("the joints' tolerances (rule 2)", () => {
 });
 
 describe("arming at a fresh observed start (rule 1)", () => {
-  const idle = (o: Partial<IdleRef> = {}): IdleRef => ({ conn: 3, epoch: 2, receipt: 1000, pose: [0, 0, 0], motionLine: 229, runId: 7, ...o });
-  const edge = (o: Partial<Adoption> = {}): Adoption => ({ conn: 3, epoch: 2, qualifies: true, receipt: 1200, adoptedAt: 1250, ...o });
+  // page clock: receipt, adoptedAt, lastReceiptPage; worker clock: lastReceipt
+  const idle = (o: Partial<IdleRef> = {}): IdleRef => ({ conn: 3, epoch: 2, receipt: 1000, lastReceipt: 1000, lastReceiptPage: 1000, adoptedAt: 1010,
+                                                         pose: [0, 0, 0], motionLine: 229, runId: 7, ...o });
+  const edge = (o: Partial<Adoption> = {}): Adoption => ({ conn: 3, epoch: 2, qualifies: true, receipt: 1200, adoptedAt: 1250,
+                                                           lastReceipt: 1200, lastReceiptPage: 1200, ...o });
 
-  it("the regular case: the idle adopted ≤ 1000 ms before, same connection and epoch, AUTO", () => {
+  it("the regular case: the two supplying receipts ≤ 1000 ms apart, same connection and epoch, AUTO", () => {
     expect(guardArms({ idle: idle(), edge: edge(), taskModeAuto: true })).toBe(true);
-    expect(guardArms({ idle: idle(), edge: edge({ adoptedAt: 1000 + IDLE_AGE_MAX_MS }), taskModeAuto: true }), "exactly the bound").toBe(true);
+    expect(guardDecision({ idle: idle(), edge: edge({ lastReceipt: 1000 }), taskModeAuto: true }), "0 ms").toBe("armed");
+    expect(guardDecision({ idle: idle(), edge: edge({ lastReceipt: 1000 + IDLE_AGE_MAX_MS }), taskModeAuto: true }), "exactly the bound").toBe("armed");
+    expect(guardDecision({ idle: idle(), edge: edge({ lastReceipt: 1000 + IDLE_AGE_MAX_MS + 1 }), taskModeAuto: true }), "1001 ms").toBe("stale");
+    expect(guardDecision({ idle: idle(), edge: edge({ lastReceipt: 999 }), taskModeAuto: true }), "negative").toBe("negative_gap");
   });
 
-  it("no guard: unproven connection, epoch, receipt, age, mode or pose", () => {
-    const no: [string, IdleRef | null, Adoption | undefined, boolean][] = [
-      ["no idle seen (the first status of a connection already running)", null, edge(), true],
-      ["no adoption of the edge", idle(), undefined, true],
-      ["the edge does not qualify (hidden page, no receipt, other epoch)", idle(), edge({ qualifies: false }), true],
-      ["another connection", idle(), edge({ conn: 4 }), true],
-      ["a hide/show between idle and edge (epoch 2 → 4)", idle(), edge({ epoch: 4 }), true],
-      ["an old frame adopted after a show (its old epoch)", idle({ epoch: 4 }), edge({ epoch: 2 }), true],
-      ["the idle older than 1000 ms at the edge's adoption", idle(), edge({ adoptedAt: 1000 + IDLE_AGE_MAX_MS + 1 }), true],
-      ["a merged batch: the idle's receipt after the edge's adoption", idle({ receipt: 1300 }), edge(), true],
-      ["an MDI start", idle(), edge(), false],
-      ["no valid pose at the idle", idle({ pose: null }), edge(), true],
+  it("the page's lag to the adoption does not count — only the receipts (Codex R742 Q742-1 (i))", () => {
+    // a slow page adopting in batches: the edge adopted 5 s after the idle's
+    // receipt, its frames fresh — the gap of the receipts decides
+    expect(guardDecision({ idle: idle(), edge: edge({ lastReceipt: 1834, adoptedAt: 6000 }), taskModeAuto: true })).toBe("armed");
+    // Codex's two probe rows: idle frames 1000, 1500 → the last 1500; running
+    // 1834, 1900 → 400 ms; 1834, 2600 → 1100 ms (the oldest pair: 834 both)
+    const i2 = idle({ receipt: 1000, lastReceipt: 1500 });
+    expect(guardDecision({ idle: i2, edge: edge({ receipt: 1834, lastReceipt: 1900, adoptedAt: 1910 }), taskModeAuto: true })).toBe("armed");
+    expect(guardDecision({ idle: i2, edge: edge({ receipt: 1834, lastReceipt: 2600, adoptedAt: 2610 }), taskModeAuto: true })).toBe("stale");
+  });
+
+  it("no guard: unproven tolerances, pose, connection, epoch, receipt, gap or mode — each with its reason", () => {
+    const no: [string, IdleRef | null, Adoption | undefined, boolean, number | null | undefined, string][] = [
+      ["no tolerances (viewer_init unread)", idle(), edge(), true, null, "no_tolerances"],
+      ["no idle seen (the first status of a connection already running)", null, edge(), true, 3, "no_idle"],
+      ["no valid pose at the idle", idle({ pose: null }), edge(), true, 3, "idle_no_pose"],
+      ["a pose of another joint count", idle(), edge(), true, 4, "idle_no_pose"],
+      ["no adoption of the edge", idle(), undefined, true, 3, "edge_unadopted"],
+      ["the edge does not qualify (hidden page, no receipt, other epoch)", idle(), edge({ qualifies: false }), true, 3, "edge_unqualified"],
+      ["an MDI start", idle(), edge(), false, 3, "not_auto"],
+      ["another connection", idle(), edge({ conn: 4 }), true, 3, "other_connection"],
+      ["a hide/show between idle and edge (epoch 2 → 4)", idle(), edge({ epoch: 4 }), true, 3, "other_epoch"],
+      ["an old frame adopted after a show (its old epoch)", idle({ epoch: 4 }), edge({ epoch: 2 }), true, 3, "other_epoch"],
+      ["the edge's supplying frame without a stamp", idle(), edge({ lastReceipt: undefined }), true, 3, "no_receipt"],
+      ["the idle's stamp not a number", idle({ lastReceipt: Number.NaN }), edge(), true, 3, "no_receipt"],
+      ["the receipts more than 1000 ms apart", idle(), edge({ lastReceipt: 2001 }), true, 3, "stale"],
+      ["a merged batch: the idle's receipt after the edge's", idle({ lastReceipt: 1300 }), edge(), true, 3, "negative_gap"],
     ];
-    for (const [why, i, e, auto] of no) expect(guardArms({ idle: i, edge: e, taskModeAuto: auto }), why).toBe(false);
+    for (const [why, i, e, auto, n, reason] of no) {
+      expect(guardDecision({ idle: i, edge: e, taskModeAuto: auto, jointCount: n }), why).toBe(reason);
+      expect(guardArms({ idle: i, edge: e, taskModeAuto: auto, jointCount: n }), why).toBe(false);
+    }
   });
 
-  it("a batch: idle at 10 ms adopted, idle at 50 and AUTO at 2020 in one flush — the adopted idle's age decides", () => {
-    // the flush's oldest receipt is 50, but the 50 ms idle was never adopted
-    // on its own: the reference is the idle adopted at 10 ms
-    expect(guardArms({ idle: idle({ receipt: 10 }), edge: edge({ receipt: 50, adoptedAt: 2020 }), taskModeAuto: true })).toBe(false);
+  it("a batch: idle at 10 ms adopted, idle at 50 and AUTO at 2020 in one flush — the adopted idle's receipt decides", () => {
+    // the flush's supplying frame is the AUTO at 2020; the 50 ms idle was
+    // never adopted on its own: the reference is the idle adopted at 10 ms
+    expect(guardDecision({ idle: idle({ receipt: 10, lastReceipt: 10 }), edge: edge({ receipt: 50, lastReceipt: 2020, adoptedAt: 2030 }), taskModeAuto: true })).toBe("stale");
+  });
+
+  it("every edge the old rule armed arms under the new one (both on one clock)", () => {
+    // old: 0 ≤ edge.adoptedAt − idle.receipt ≤ 1000. On one clock the idle's
+    // last receipt is at or after its oldest, the edge's at or before its
+    // adoption and after the idle's: the new gap never exceeds the old age.
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    let armedOld = 0;
+    for (let k = 0; k < 5000; k++) {
+      const iRx = 1000 + rnd() * 100, iLast = iRx + rnd() * 600, iAt = iLast + rnd() * 600;
+      const eRx = iLast + rnd() * 900, eLast = eRx + rnd() * 600, eAt = eLast + rnd() * 600;
+      const oldAge = eAt - iRx;
+      if (!(oldAge >= 0 && oldAge <= IDLE_AGE_MAX_MS)) continue;
+      armedOld++;
+      const d = guardDecision({ idle: idle({ receipt: iRx, lastReceipt: iLast, adoptedAt: iAt }),
+                                edge: edge({ receipt: eRx, lastReceipt: eLast, adoptedAt: eAt }), taskModeAuto: true, jointCount: 3 });
+      expect(d, `k ${k}: old age ${oldAge.toFixed(1)}`).toBe("armed");
+    }
+    expect(armedOld, "the old rule armed some cases").toBeGreaterThan(200);
   });
 });
 

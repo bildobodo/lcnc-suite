@@ -525,6 +525,14 @@ let _flushScheduled = false;
 // older flush never takes the receipt of a frame still waiting here).
 let _pendingRx = 0;
 const _rxOf = new WeakMap<object, number>();
+// The receipt of the frame that SUPPLIES the pending status (the last one
+// buffered before the flush; Codex R742 Q742-1 (i)): on the worker's clock
+// for the start guard's gap (worker minus worker only — `receiptOnPage`
+// subtracts a bound that changes) and on the page's clock for the lag to the
+// adoption (telemetry). Undefined when that frame carried no stamp — never an
+// older frame's.
+let _pendingLastRx: number | undefined;
+let _pendingLastRxPage: number | undefined;
 
 // The status of THIS connection (central Abort, plan v2 §5; Codex R506): a
 // connection generation, bumped when a connection ends; the pending status
@@ -551,15 +559,21 @@ export function statusReceiptOf(st: unknown): number | undefined {
  *  Codex R727 MT727-03): the connection its frames came on, the visibility
  *  epoch it echoes (null: none), whether it qualifies — this connection, this
  *  epoch, the page visible AND a socket receipt — the oldest receipt of its
- *  frames and the moment of the adoption (both on the global clock,
- *  `performance.timeOrigin + now`). The run display arms its start guard only
- *  on a fresh observed start. Nothing new on the wire. */
+ *  frames and the moment of the adoption (both on the page's clock,
+ *  `performance.timeOrigin + now`), and the receipt of the frame that supplied
+ *  it (Codex R742 Q742-1 (i)): `lastReceipt` on the WS worker's clock (the
+ *  start guard compares two of them, never with a page-clock time),
+ *  `lastReceiptPage` the same receipt on the page's clock (its lag to the
+ *  adoption). The run display arms its start guard only on a fresh observed
+ *  start. Nothing new on the wire. */
 export interface StatusAdoption {
   conn: number;
   epoch: number | null;
   qualifies: boolean;
   receipt: number | undefined;
   adoptedAt: number;
+  lastReceipt: number | undefined;
+  lastReceiptPage: number | undefined;
 }
 const _adoptionOf = new WeakMap<object, StatusAdoption>();
 /** The adoption of this status object; undefined for one no flush adopted. */
@@ -648,9 +662,11 @@ export function rebaseStatusDelta(msg: any): boolean {
 }
 
 /** The full former `status` branch of onFrame — behavior preserved verbatim.
- *  `rx` is the frame's socket receipt in the WS worker (global clock): the
- *  oldest receipt folded into a flush travels with it (`statusReceiptOf`). */
-export function handleStatusMessage(msg: any, rx?: number): void {
+ *  `rx` is the frame's socket receipt in the WS worker on the page's clock:
+ *  the oldest receipt folded into a flush travels with it (`statusReceiptOf`).
+ *  `rxWorker` is the same receipt on the worker's own clock: the frame that
+ *  supplies the flush names its receipt in the adoption (`lastReceipt`). */
+export function handleStatusMessage(msg: any, rx?: number, rxWorker?: number): void {
   if (typeof rx === "number" && rx > 0 && (_pendingRx === 0 || rx < _pendingRx)) _pendingRx = rx;
   // Only act on status messages that carry timing (heartbeat-triggered).
   // Plain status messages arrive first and must NOT consume _rtSentAt.
@@ -887,6 +903,9 @@ export function handleStatusMessage(msg: any, rx?: number): void {
   // Buffer status as plain data — flush to reactive ref once per rAF.
   // When messages queue up, only the latest triggers Vue reactivity.
   _pendingStatus = msg;
+  // its own receipt, or none — never an older frame's (Codex R742 Q742-1)
+  _pendingLastRx = typeof rxWorker === "number" && rxWorker > 0 ? rxWorker : undefined;
+  _pendingLastRxPage = _pendingLastRx !== undefined && typeof rx === "number" && rx > 0 ? rx : undefined;
   _pendingConn = _conn;   // the connection it came on — checked at the flush (R516 B)
   _pendingGen = _connGen;
   lcncError.value = null;
@@ -932,6 +951,8 @@ function _flushPending(): void {
     const rx = _pendingRx > 0 ? _pendingRx : undefined;
     if (rx !== undefined) _rxOf.set(_pendingStatus, rx);
     _pendingRx = 0;
+    const lastRx = _pendingLastRx, lastRxPage = _pendingLastRxPage;
+    _pendingLastRx = undefined; _pendingLastRxPage = undefined;
     const st = _pendingStatus;
     // a status recorded for THIS connection and THIS epoch, adopted now (an
     // older frame, another connection's, a hidden page's opens nothing)
@@ -939,6 +960,7 @@ function _flushPending(): void {
     _adoptionOf.set(st, {
       conn: _pendingConn, epoch: typeof st.vis_epoch === "number" ? st.vis_epoch : null,
       qualifies: qualifies && rx !== undefined, receipt: rx, adoptedAt: performance.timeOrigin + performance.now(),
+      lastReceipt: lastRx, lastReceiptPage: lastRxPage,
     });
     status.value = st;
     // adopted together: the status and that it is this connection's
@@ -1040,6 +1062,7 @@ export function resetOnClose(): void {
   _connGen++;
   _pendingStatus = null;
   _pendingRx = 0;
+  _pendingLastRx = undefined; _pendingLastRxPage = undefined;
   // … and so does the collision start admission, at the SAME boundary (Codex
   // R555 MT-I81): a replaced worker (`spawned`, no close) left it open on the
   // old connection's adopted status until the new one's open

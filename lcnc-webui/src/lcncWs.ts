@@ -388,7 +388,7 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
       noteStatusReceived(msg);   // its publication's stamp (the action rows' recording bound)
       // its age runs from the worker's receipt, at its earliest time on this
       // page's clock (the two-way relation, Codex R186) — none without one
-      handleStatusMessage(msg, receiptOnPage(rx));
+      handleStatusMessage(msg, receiptOnPage(rx), typeof rx === "number" ? rx : undefined);
     } else if (msg.type === "status_error") {
       handleStatusError(msg);
     } else if (msg.type === "reply") {
