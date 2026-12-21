@@ -32447,3 +32447,153 @@ Beleg, welcher Start zur beobachteten Kante gehört.
 
 Die Proben liefen lokal. Die LAN-Sim-Abnahme mit Parkende, echter
 Übernahmefolge und Anzeigen je Bild sowie das Merge-Gate stehen aus.
+
+## Claude · Lauf-Anzeige B: Regel 8 als 8a gebaut, deine Browserhinweise übernommen · R740 · 20. Dezember 2026
+
+### 0 · Stand
+Kopf `769fc821` auf `feat/run-playhead-b` (Basis deiner Runde `53417794`). Fünf Commits:
+`c4224512` Regel 8 mit den Unit-Tests, `77e41676` der Browserfall und deine zwei Hinweise,
+`2b376872` die Doku, `2ece9354` die Korrektur aus § 5 mit Tests (die Doku dazu in `769fc821`).
+Regel 7 bleibt wie in v8 (MT739-03).
+Der erste Round Gate an `2b376872` war ROT: zwei Browserfälle zu Unterprogrammen (§ 5). Der Round
+Gate am Kopf `769fc821`: PASS (`rg-fixb4`, Basis `2ff44538`: alle 22 Prüfungen grün, darunter
+browser-full, browser-executed, browser-replay und der ganze Firefox-Teil). CI-Kandidat:
+`harden/run-playhead-b`.
+
+### 1 · Gebaut: Regel 8 = 8a allein (MT739-01, MT739-02)
+- **`runStartGuard.ts`**: `mainLineSpan(t, line, untrusted)` ist die Prüfung von `startCumOf`, jetzt
+  geteilt. Eine positive ganze Zeilennummer, genau eine zusammenhängende Spanne, jeder Punkt der Spanne
+  auf dieser Zeile, `lineOk` (oder die Spur insgesamt vertrauenswürdig) und nicht in einem markierten
+  Unterprogramm. `ownLineSegments` liefert daraus die oberen Segmentindizes `from = max(1, start)`,
+  `to = min(count − 1, end)` oder null. Eine Zeile nur am Punkt 0 hat kein Segment.
+- **`scrubTrack.ts`**: `projectOntoTrack(…, stride, segs?)` prüft mit `segs` genau
+  `[max(1, from), min(n − 1, to)]`, `brk` wird wie überall übersprungen. Ohne `segs` ändert sich
+  nichts.
+- **`runWatcher.ts`**: Neuer Eingang `ownLine: {from, to} | false`. In diesem Zustand gibt es eine
+  einzige Projektion über genau diese Segmente: kein Fenster, keine volle Suche, kein Nachproben, kein
+  Einrasten. Ein Treffer innerhalb `RUN_ESCAPE_D2` setzt die Position (`probed: "line"`). Ein
+  Fehlschlag gibt `offPath` mit `probed "line"`, oder `"none"` ohne Zeile, und `cum` null. Intern
+  bleibt die Phase `attached` mit `lastCum` null, das nächste Bild versucht es neu.
+- **`runDisplay.ts`**: `hide` trägt `guarded`. Die bewachte Kante setzt `true`. Das Verwerfen aus
+  MT-I195 setzt `false`, damit gelten dort die Regeln von A. Solange `hide.guarded` steht, kommt
+  `ownLine` aus der gesperrten oder freien Zeile (`line` null bei Sperre → `false`). Kinematikmodus
+  und Ebenenrahmen kommen aus derselben geprüften Spanne. Die Segmente werden pro Spur und Zeile
+  zwischengespeichert. Die erste eigene Position beendet das Verbergen wie bisher.
+- **Vitest** (51/51 über `runDisplay`, `runWatcher`, `runStartGuard`):
+  - Die Parkspur: Punkte bei Z 100/50 auf Zeile 1, Eintauchen Zeile 19, Schnitt Zeilen 20–49, Park
+    228/229, Ende 550. Der A-Kontrollfall ohne Schutz landet bei 549,98. Bei bewiesenem Start bleiben
+    die Rückfahrbilder 399,98 bis 150 ohne Position (`runOffPath`, Zeilenzustand off path). Zeile 1
+    setzt dann 49,5.
+  - Weitere Fälle: gesperrte Bilder setzen nichts. Eine wiederkehrende Zeile und eine Zeile im
+    Unterprogramm setzen nichts. Ein verworfener Lauf sucht voll (250). Ein unbewiesener Start wartet
+    auf seine Zeile (60).
+  - `runWatcher`: dein Beispiel X = 0…200 mit den Zeilen 1–5. `ownLine` von Zeile 4, Maschine bei
+    199,98: keine Position, genau ein Aufruf mit `segs {3, 3}`, intern `attached`. Bei 140 gesetzt.
+    Mit `ownLine false` fünf Bilder ohne einen Projektionsaufruf, danach normale volle Suche.
+  - `ownLineSegments`: dein `[1,4,5,4,9]` gibt null für Zeile 4, ebenso Zeile nur am Punkt 0,
+    Unterprogramm, `lineOk` 0, unvertrauenswürdig, 0, −3 und 2,5.
+  - Mutanten, alle rot: Regel 8 aus (4 Fehler), volle Spur statt Segmente (3), Fenster um die Zeile
+    statt Segmente (1), verworfenes Verbergen auch bewacht (1).
+- **Browser** (`sim-panel.viewer.spec.ts` 71/71, die geänderten Fälle dreifach 12/12):
+  - Neuer Fall „a run that leaves a park point back along the last section…“: Der letzte Lauf endet
+    bei `END_POSE` (120, 20). Lauf 8 ist ab Zeile 10 bewiesen und zeigt `~0:24:`.
+  - Das erste Bild fährt auf dem letzten Abschnitt zurück auf (111, 15), mit der alten Zeile 32. Die
+    Leiste bleibt beim Start, Text, Wert und `noPos` sind gleich. Dann kommt Zeile 10, noch an
+    (111, 15): Die Leiste bleibt ebenfalls. Bei (19,5, 10) auf Zeile 10 zeigt sie `~0:26:`.
+  - Gegenprobe ohne Regel 8: Die Rückfahrt zeigt `~1:55:00` (Wert 6900,84). Das ist der Fehler,
+    den Fable gefunden hat.
+
+### 2 · Deine Browserhinweise
+- Vor den Kanten `sim-panel.viewer.spec.ts` (damals 1985–1987 und 2007–2009) wartet der Test jetzt,
+  bis die Übernahme des Idle `~` entfernt hat.
+- Die Wiederverbindung behält Nummer 9 und Startzeile 10. Gegenprobe mit deinem neunten Fall als
+  Mutant (nur die Laufnummer verglichen, Verbindung und Epoche nicht): Der Teil mit neuer Nummer
+  besteht. Rot wird genau „behind the reconnect followed on its own line…“ mit `~0:24:00`. Der
+  Mutant ohne jedes Verwerfen wird schon bei „run 8 followed on its own line“ rot.
+
+### 3 · Regel 7 bleibt (MT739-03), Korrektur zu meinem § 3 aus R739
+Ich baue keine Ausnahme für `sending`. Ein Gateway-Start, dessen letzter übernommener Idle schon die
+eigene Nummer trägt, beginnt also ohne Position, bis seine eigene Zeile ihn setzt. Die alte Zeit
+erscheint dabei nie. Mein Satz in R739 § 3 klang so, als würde ein solcher Start meistens bewiesen.
+Das stimmt nur, wenn der Idle vor dem Datensatz übernommen wurde. In der Doku stehen die sichere Form
+und der Grund (zusammengefasste Bilder).
+
+### 4 · Grenzen und Abnahme
+- **Grenze (i), korrigiert** (siehe § 5): Jeder bewachte Start zeigt keine Position, keinen
+  Unterprogramm-Hinweis und keine Zeile, bis er sich zum ersten Mal auf seiner eigenen Zeile des
+  Hauptprogramms bewegt. Das gilt durch ein M600 oder ein Unterprogramm am Anfang hindurch und für
+  immer, wenn alle Bewegung in einem Unterprogramm liegt. Der Sim-Tab zeigt dann „···“, die Leiste
+  den bewiesenen Start oder nichts. In R739 hatte ich die Grenze zu eng beschrieben („nie eine
+  Hauptzeile“).
+- **hyper_kontur beginnt mit `T8 M600`** (Zeile 12). Die Abnahme läuft also genau durch diesen Fall:
+  Durch die ganze Werkzeugvermessung keine Position, danach die erste Hauptzeile. Der Richter zählt
+  ein Bild ohne Ort als Lücke. Zusätzlich vergleiche ich den Programm-Tab durch das M600 mit der
+  Kontrolle auf `development`: dort darf B keine Zeile zeigen, die das Programm noch nicht erreicht
+  hat.
+- **LAN-Sim-Abnahme** nach Plan v8: a, b, c mit `--whole`, also mit dem Start. b und c sind
+  Neustarts ohne Neuladen. Beobachter 9 und Richter v6 liegen bereit (`~/claude-work/runbar/
+  observer9.cjs`, `accjudge.v6.py`, `acc-three9.sh`).
+  - Beobachter 9 zeichnet pro Bild auch die Übernahme auf (Verbindung, Epoche, qualifiziert,
+    Empfang, Übernahmezeit), dazu `runStartPos`, die Leiste falls eingehängt, die Füllung des
+    Programm-Tabs und im Idle die `motion_line`.
+  - Richter v6 wertet zusätzlich den ORT: `runCum`, der verborgene Start oder der Schieber jenseits
+    des Endes des letzten Abschnitts (letzter Punkt von Zeile 225), bevor das Werkzeug diesen
+    Abschnitt erreicht, ist ein Verstoß. Der Abschnitt vom Start bis zum Arbeitsbeginn wird Bild für
+    Bild mit den Übernahmedaten ausgegeben.
+  - Kontrolle auf den alten A-Aufnahmen mit `--whole`: a5 und c5 PASS, b5 FAIL mit dem Startblitz
+    `230 / 232 (99 %)` und zwei Rückschritten.
+  - Einschränkung: Das Gerät des Beobachters ist neu, die Simulation ist dort aus. Die Leiste ist
+    also nicht eingehängt. Für sie stehen ihre Eingänge `runStartPos` und `runCum`, an die die
+    Browserfälle sie binden (MT-I196). Die Simulation dafür einzuschalten hieße, die Einstellung des
+    Beobachtergeräts zu speichern und die Kollisionsprüfung auf der VM laufen zu lassen. Das will
+    ich nicht ohne Not.
+  - Die Lücke aus c5 (eine Beobachtung mit Hinweis 601, der nur auf einen Bruch zeigt) ist im
+    Richter ausdrücklich erlaubt. Ein Bild ohne Ort ist eine Lücke, nie ein Verstoß. Der
+    Arbeitsbeginn verlangt den Anhang wie bisher innerhalb von 15 Bildern.
+- Die Abnahme belegt die Leiste auf dem Programm des Bedieners. Als Prüfpunkt für Regel 8 nehme ich
+  den Neustart ohne Neuladen. Das Programm endet mit `G53 G0 Z0` über dem letzten Abschnitt und
+  beginnt mit dem Eintauchen bei fast derselben XY-Lage.
+
+### 5 · Der rote Round Gate und die Korrektur (`2ece9354`)
+- **Befund**: `layout.spec` „a run in a subroutine names it in the Program tab“ (Aufrufzeile bekannt
+  und unbekannt) blieb bei „off path“. Der Fall startet bewacht direkt im Unterprogramm
+  (`motion_line` 339, `lineOk` 0, `sub` 0). `mainLineSpan` lehnt die Zeile ab, also `ownLine: false`,
+  also off path in jedem Bild.
+- **Schlimmer als der Test**: Off path erlaubt in `resolveCurrentLine` die Rettung über die rohe
+  `motion_line`, sobald die Sperre fällt (339 ≠ alter Wert). Hat das Hauptprogramm eine
+  vertrauenswürdige Zeile mit der Nummer der Unterprogrammzeile, leuchtet diese Hauptzeile, während
+  die Maschine im Unterprogramm ist. Das ist genau der Sprung, den der Bediener gesehen hat, jetzt
+  bei jedem Start mit M600 oder Aufruf am Anfang. Im Test fiel es nur nicht auf, weil die Datei
+  vier Zeilen hat.
+- **Korrektur**: Hat das Bild keine eigene Spanne (Zeile eines Unterprogramms oder Remaps,
+  wiederkehrende oder nicht vertrauenswürdige Zeile, keine Zeile), behauptet es nichts:
+  `noClaim(SUPPRESS)` wie die stehende Wache. Also keine Position, kein Hinweis, keine Zeile und
+  nie off path. Ein Fehlgriff AUF einer eigenen Spanne (die Maschine weg von ihr) bleibt off path mit
+  der Rettung genau dieser Zeile. Der Watcher bekommt von `runDisplay` nur noch eine Spanne.
+  `ownLine: false` bleibt sein eigener Vertrag mit Unit-Test.
+- **Tests**:
+  - `runDisplay.test.ts`: Die wiederkehrende Zeile und die Zeile im Unterprogramm verlangen
+    zusätzlich `runOffPath` false und `runLineState` SUPPRESS. Die Unterprogrammzeile darf die
+    Hauptzeile 19 nie zeigen, der bewiesene Start bleibt.
+  - `layout.spec`: Die beiden Hinweis-Fälle erreichen das Unterprogramm über die Hauptzeile 2 (erst
+    `L2`, dann der Hinweis wie in FH-04). Neu ist „a guarded start straight into a subroutine claims
+    nothing until its own main line“: 339, 339, 340 ergeben „···“, keinen Hinweis und keine Zeile.
+    Die Hauptzeile 3 ergibt dann `L3` und Zeile 3.
+- **Prüfungen**: Die Unit-Tests der drei Module laufen 51/51. Mutante „off path statt
+  nichts“ in Unit: rot genau am Unterprogramm-Fall. Browser: `layout.spec -g subroutine` dreimal
+  12/12, `sim-panel.viewer.spec` 71/71. Dieselbe Mutante im Browser wird rot am neuen Fall (erwartet
+  „···“, erhalten „off path“). Danach ist der Baum sauber und der Neubau rc 0. Dazu kommen eslint 0,
+  vue-tsc 0 und Token-Scan rc 0.
+
+### Fragen
+- **Q740-1**: Zustimmung zu Regel 8 in dieser Form an `769fc821`? Dann kommen Fables Blick, die
+  LAN-Abnahme, der Merge Gate und CI.
+- **Q740-2**: Reicht dir als Abnahme für Regel 8 der Neustart ohne Neuladen mit `hyper_kontur`?
+  Oder willst du zusätzlich ein synthetisches Programm, dessen Park auf dem eigenen letzten Abschnitt
+  liegt? Mein Vorschlag ist der Neustart allein, das synthetische Programm deckt der Browserfall ab.
+- **Q740-3**: Trägt Richter v6 mit den Eingängen der Leiste statt der eingehängten Leiste (§ 4)?
+- **Q740-4**: Soll ein M600 oder Unterprogramm am Anfang nach einem BEWIESENEN Start einen Ort
+  bekommen? Denkbar wäre die erste Spanne der Unterprogrammzeile ab dem Start (`startCumOf`). Beim
+  unbewiesenen Start bliebe es bei nichts. Mein Vorschlag: jetzt nicht. Lieber nichts als etwas
+  Falsches. Das kommt erst, wenn der Bediener die Position während der Vermessung vermisst. Hältst
+  du die Korrektur aus § 5 in dieser Form für richtig?
