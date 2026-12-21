@@ -26,6 +26,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import arming  # noqa: E402
+import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
@@ -367,8 +368,7 @@ class TestTheQueueBehindAStop(_Arrived):
 
     def test_every_axis_where_the_number_of_axes_is_not_read(self):
         """An axis no machine has names nothing: the stop is for every one."""
-        self.enterContext(mock.patch.object(gateway, "get_machine_limits", lambda: gateway.MachineLimits()))
-        self.enterContext(mock.patch.object(gateway, "_stop_limits", lambda *_a: gateway.MachineLimits()))
+        self.enterContext(mock.patch.object(gateway, "_machine_limits", gateway.MachineLimits()))
         for stop in ({"cmd": "jog_stop", "axis": 9}, {"cmd": "jog_stop_multi", "axes": [0] * 10}):
             for axis in (0, 8):
                 start = {"cmd": "jog_cont", "axis": axis, "vel": 5.0}
@@ -1153,16 +1153,92 @@ class TestEveryStopHasItsThread(_Right):
     def test_the_facts_named_are_the_facts_read(self):
         self.assertEqual(set(gateway._NO_DECL_FACTS), set(gateway._decl_facts()))
 
-    def test_a_change_that_starts_an_axis_keeps_the_inis_speed(self):
-        """The one stop that starts something reads its bound."""
-        bound = gateway.MachineLimits(n_axes=3, max_jog_velocity=7.0)
-        with mock.patch.object(gateway, "_machine_limits", None), \
-                mock.patch.object(gateway, "get_machine_limits", lambda: bound):
-            entry = {"axis": 0, "vel": 50.0}
-            self.assertIs(gateway._stop_limits("jog_change", {"stop": [], "axes": [entry]}), bound)
-            self.assertIs(gateway._stop_limits("jog_change", {"stop": [0]}), bound, "no list is no pure stop")
-            self.assertIsNot(gateway._stop_limits("jog_change", {"stop": [0], "axes": []}), bound)
-            self.assertIsNot(gateway._stop_limits("abort", {}), bound)
+    def test_a_change_stops_before_anything_reads_the_ini(self):
+        """Codex R751 MT-I213: with the limits not in memory a change of axis
+        read the INI before its stop half. Its stops go out first and read
+        nothing; what it would start needs the speed bound, so the gesture
+        ends there and says why. In memory, the change runs with it."""
+        speed = "7"
+
+        class Ini:
+            def __init__(self, _path):
+                opened.append(len(self_.stops()))
+
+            def find(self, section, key):
+                return speed if (section, key) == ("TRAJ", "MAX_LINEAR_VELOCITY") else None
+
+            def findall(self, *_a):
+                return []
+        self_, opened = self, []
+        raw = link_fixture.raw_status(current().stat)
+        self.addCleanup(setattr, raw, "ini_filename", getattr(raw, "ini_filename", None))
+        raw.ini_filename = "/x/machine.ini"
+        fast = {"axis": 1, "vel": 50.0}
+        cases = {"mixed": [fast], "missing": None, "a bad entry": [False], "expired": [fast], "nothing new": [],
+                 "the speed is known": [fast]}
+        for name, axes in cases.items():
+            with self.subTest(name), mock.patch.multiple(gateway, **dict.fromkeys(LINK_FACTS)), \
+                    mock.patch.object(gateway.linuxcnc, "ini", Ini):
+                gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+                gateway._cmd_lock, gateway._jog_leases = None, gateway._LeaseTable()
+                gateway._active_jogs.clear()
+                self.cmd.calls.clear()
+
+                def send(msg):
+                    gateway._receive_jog_lease(self.ck, msg)
+                    if name == "expired" and msg is not LEASED:
+                        gateway._jog_leases.get((self.ck, 3)).deadline = time.monotonic() - 0.001
+                    gateway._cmd_lock = None
+                    return asyncio.run(gateway.handle_command(msg, True, self.ck))
+                self.assertTrue(send(LEASED)["ok"])
+                if name != "the speed is known":
+                    for fact in LINK_FACTS:
+                        setattr(gateway, fact, None)
+                opened.clear()
+                self.cmd.calls.clear()
+                r = send({"cmd": "jog_change", "lease": 3, "stop": [0], **({} if axes is None else {"axes": axes})})
+                jogs = [a for n, a, _k in self.cmd.calls if n == "jog"]
+                self.assertEqual(jogs[0], (JS, 0, 0))
+                self.assertNotIn(0, opened, "the INI was opened before the stop")
+                self.assertEqual(jogs[1:], [(JC, 0, 1, 7.0)] if name == "the speed is known" else [])
+                unread = {"ok": False, "error": command_policy.SPEED_LIMIT_UNREAD}
+                self.assertEqual(r, unread if name in ("mixed", "expired") else {"ok": True})
+                self.assertEqual(sorted(gateway._active_jogs), [1] if name == "the speed is known" else [])
+
+    def test_a_start_whose_speed_bound_is_not_read(self):
+        """Codex R751 MT-I214: with an INI that cannot be opened the jog went
+        out at the 50 it asked for, where the INI declares 7. An INI that
+        declares none is another case: no bound — and one word in it that
+        does not read ([DISPLAY] DEBUG) keeps none of it from being read."""
+        class Ini:
+            def __init__(self, _path):
+                if error is not None:
+                    raise error("inifile.open failed")
+
+            def find(self, section, key):
+                return {("TRAJ", "MAX_LINEAR_VELOCITY"): declared, ("DISPLAY", "DEBUG"): "yes"}.get((section, key))
+
+            def findall(self, *_a):
+                return []
+        raw = link_fixture.raw_status(current().stat)
+        self.addCleanup(setattr, raw, "ini_filename", getattr(raw, "ini_filename", None))
+        raw.ini_filename = "/x/machine.ini"
+        fast = {"axis": 1, "vel": 50.0}
+        for error, declared, sent in ((None, "7", 7.0), (None, None, 50.0), (OSError, "7", None),
+                                      (fake_linuxcnc.error, "7", None)):
+            for msg in ({"cmd": "jog_cont", **fast}, {"cmd": "jog_cont_multi", "axes": [fast]}, FWD):
+                with self.subTest(error=error, declared=declared, cmd=msg["cmd"]), \
+                        mock.patch.multiple(gateway, **dict.fromkeys(LINK_FACTS)), \
+                        mock.patch.object(gateway.linuxcnc, "ini", Ini):
+                    gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+                    gateway._cmd_lock = None
+                    gateway._active_jogs.clear()
+                    self.cmd.calls.clear()
+                    r = asyncio.run(gateway.handle_command(msg, True, self.ck))
+                    got = [a[1 if n == "spindle" else 3] for n, a, _k in self.cmd.calls if n in ("jog", "spindle")]
+                    self.assertEqual(got, [] if sent is None else [FWD["speed"] if msg is FWD else sent])
+                    self.assertEqual(gateway._machine_limits is None, error is not None)
+                    self.assertEqual(r.get("error"), command_policy.SPEED_LIMIT_UNREAD if sent is None else None)
 
 
 if __name__ == "__main__":

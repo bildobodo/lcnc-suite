@@ -43,7 +43,7 @@ import threading
 import time
 import unittest
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
 import linuxcnc
@@ -293,6 +293,31 @@ class WriteChannel:
             return self._seen[name]
         except KeyError:
             raise AttributeError(name) from None
+
+
+def speeds_unbounded(read: Any) -> Any:
+    """`gateway._read_ini_config` for a test whose fake NAMES no INI (the
+    fake's empty status; a machine always names its own): that machine
+    declares no speed bound, so its starts are judged by what the test is
+    about. A test that names an INI gets the product's own read, one that
+    fails included (SPEED_LIMIT_UNREAD, Codex R751 MT-I214); limits it puts
+    in place itself are its own."""
+    def read_or_none_named(owner: Any) -> tuple[dict, bool]:
+        config, was_read = read(owner)
+        if owner is not None and not was_read and not gateway._link_const(owner, "ini_filename"):
+            config = {**dict.fromkeys(gateway.SPEED_LIMITS), **config}
+        return config, was_read
+    return read_or_none_named
+
+
+def stop_limits_unbounded(limits: Any) -> Any:
+    """The same for a stop's limits from memory (`gateway._stop_limits`): on
+    a fake that names no INI a `jog_change` starts its axes unbounded."""
+    def read_or_none_named() -> Any:
+        got, owner = limits(), gateway.current_link()
+        named = owner is not None and gateway._link_const(owner, "ini_filename")
+        return got if named else replace(got, unread=frozenset())
+    return read_or_none_named
 
 
 def raw_status(stat: Any) -> Any:

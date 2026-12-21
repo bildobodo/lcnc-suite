@@ -1718,7 +1718,15 @@ class TheBootConnectAtImport(unittest.TestCase):
                 "import session_bind\n"
                 "inst = session_bind.instance_for_pid(os.getpid())\n"
                 "session_bind.discover_instance = lambda *a, **k: (inst, [inst])\n"
+                "import linuxcnc\n"
+                "class Ini:\n"
+                "    def __init__(self, path): pass\n"
+                "    def find(self, s, k): return 'XYZ' if k == 'WEBUI_JOINT_AXES' else None\n"
+                "    def findall(self, *a): return []\n"
+                "linuxcnc.ini = Ini\n"
+                "linuxcnc.stat.ini_filename, linuxcnc.stat.axis_mask, linuxcnc.stat.joints = '/x/m.ini', 7, 3\n"
                 "import gateway\n"
+                "print('MAP', [r['joint'] for r in (gateway._axis_joint_cache or {'axes': []})['axes']])\n"
                 "print('BOOT', gateway._link is not None, gateway._lcnc_pid == os.getpid(), gateway._ever_connected)\n")
             env = dict(os.environ, PYTHONPATH=os.pathsep.join([stub, here]),
                        LCNC_LOG_DIR=os.path.join(tmp, "logs"), LCNC_NO_BINDING="1")
@@ -1728,6 +1736,7 @@ class TheBootConnectAtImport(unittest.TestCase):
         self.assertNotIn("try_connect_lcnc FAILED", out, out[-2000:])
         self.assertIn("try_connect_lcnc OK", out, out[-2000:])
         self.assertIn("BOOT True True True", out, out[-2000:])
+        self.assertIn("MAP [0, 1, 2]", out, "the Link brings its joint mapping, at the import too: " + out[-2000:])
 
 
 class ConnectLifecycle(unittest.TestCase):

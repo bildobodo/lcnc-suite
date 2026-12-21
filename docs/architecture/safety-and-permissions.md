@@ -789,9 +789,22 @@ joint jog before homing in E.
   the axis count in the Link's shared status (`_stop_limits`); its gate gets
   the declaration facts unread (`_NO_DECL_FACTS` — no stop's gate asks one,
   pinned over every combination); its booking takes the kept coordinate
-  facts, else the conservative ones (`_coord_config_kept`). The one
-  exception is a `jog_change` that STARTS axes: their speed bound is the
-  INI's. Machine Off is no stop of the queue; it may read, and goes out
+  facts, else the conservative ones (`_coord_config_kept`). A `jog_change`
+  that STARTS axes needs the INI's speed bound: with the limits not in
+  memory its fault ends the gesture — the lease's axes stop first, nothing
+  starts, the reply is `SPEED_LIMIT_UNREAD`, the next press reads the INI
+  (Codex R751 MT-I213). A stop of a joint jog booked on a FORMER Link finds
+  the joint in the new Link's own mapping, which `_publish_link` reads before
+  it publishes (`_axis_joint_kept`; read inside the stop it lay behind the
+  image, and a joint whose homing began meanwhile was not seen — MT-I212);
+  one that could not be read is asked again by the status tick's
+  `_joint_jog_facts`, and until then the stop says it did not go out and the
+  jog stays booked.
+  A START needs the bound known (MT-I214): `MachineLimits.unread` names the
+  speeds the INI was not asked for — not the same as an INI that declares
+  none — and a jog, a spindle start or run from line's spindle speed is
+  refused on one. The overrides and the maximum velocity are not: they start
+  nothing, and lowering one must stay possible. Machine Off is no stop of the queue; it may read, and goes out
   whatever the answer (`test_stop_order.test_none_of_them_asks_a_file`).
   A HAL message admitted in its thread (`_admitted_hal_call`: the
   compensation, its method, the M6 confirmation) holds the same window from

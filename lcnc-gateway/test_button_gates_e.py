@@ -15,6 +15,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from command_policy import evaluate_permissions, permission_reasons  # noqa: E402
 from gateway_util import (GANTRY_AXIS, JOINT_ORDER_UNDECLARED, NO_JOINT_FOR_AXIS,  # noqa: E402
@@ -209,7 +210,7 @@ class TestAJogThatIsOver(_Stops):
             "not read": (1, (0, 1), None, False),
         }
         for name, (axis, jog, now, goes_out) in cases.items():
-            with self.subTest(name), mock.patch.object(gateway, "_axis_joint_map", lambda _lk: mapping):
+            with self.subTest(name), mock.patch.object(gateway, "_axis_joint_kept", lambda _lk: mapping):
                 self.controller()
                 current().stat.axis_mask = 0b111
                 former = object()
@@ -224,6 +225,73 @@ class TestAJogThatIsOver(_Stops):
                 self.assertEqual((r["ok"], self.stops(), axis in gateway._active_jogs),
                                  (True, [(linuxcnc.JOG_STOP, *jog)], False) if goes_out else
                                  (True, [], False) if goes_out is None else (False, [], True), r)
+
+    def test_its_joint_is_known_before_the_stop_looks(self):
+        """Codex R751 MT-I212: the stop read the mapping from the INI AFTER
+        its image — homing begun meanwhile was not seen, and the stop would
+        have cancelled it. The Link brings its mapping along; the stop opens
+        nothing, and what changed before its poll is seen."""
+        st = link_fixture.raw_status(current().stat)
+        values = {("DISPLAY", "WEBUI_JOINT_AXES"): "XYZ"}
+        opened, events = [], []
+
+        class Ini:
+            def __init__(self, path):
+                opened.append(path)
+                events.append("ini")
+                if not values:
+                    raise linuxcnc.error("inifile.open failed")
+
+            def find(self, section, key):
+                return values.get((section, key))
+
+        def stop(readable=True, before=None):
+            """A jog of joint 1 booked on the Link before, stopped through a new one."""
+            self.controller(motion_mode=linuxcnc.TRAJ_MODE_FREE)
+            st.joint = tuple({"homing": 0} for _ in range(3))
+            st.ini_filename, st.axis_mask, st.joints = "/x/machine.ini", 7, 3
+            values.clear()
+            if readable:
+                values[("DISPLAY", "WEBUI_JOINT_AXES")] = "XYZ"
+            former = gateway.link()
+            self.assertIsNot(link_fixture.publish(st, self.cmd, former.err), former)
+            gateway._active_jogs.clear()
+            gateway._active_jogs[1] = (1, 1, None, next(gateway._jog_gen), former)
+            self.cmd.calls.clear()
+            opened.clear()
+            return again(before)
+
+        def again(before=None):
+            real, first = st.poll, [True]
+
+            def poll():
+                if first and before is not None:
+                    first.clear()
+                    before()
+                return real()
+            gateway._cmd_lock = None
+            with mock.patch.object(st, "poll", poll):
+                r = _run(gateway.handle_command({"cmd": "jog_stop", "axis": 1}, True, self.writer.conn_key))
+            return r["ok"], self.stops(), 1 in gateway._active_jogs, opened[:]
+
+        def homing():
+            st.joint = ({"homing": 0}, {"homing": 1}, {"homing": 0})
+
+        def teleop():
+            st.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
+        self.addCleanup(setattr, st, "poll", st.poll)
+        self.enterContext(mock.patch.multiple(gateway, _axis_joint_cache=None, _joint_jog_cache=None))
+        jog_stop = [(linuxcnc.JOG_STOP, 1, 1)]
+        with mock.patch.object(gateway.linuxcnc, "ini", Ini):
+            self.assertEqual(stop(), (True, jog_stop, False, []))
+            self.assertEqual(stop(before=homing), (True, [], False, []))
+            self.assertEqual(stop(before=teleop), (False, [], True, []))
+            self.assertEqual(stop(readable=False), (False, [], True, []), "no address: said, and kept")
+            # the status tick asks the mapping again until it reads it
+            values[("DISPLAY", "WEBUI_JOINT_AXES")] = "XYZ"
+            gateway._joint_jog_facts()
+            opened.clear()
+            self.assertEqual(again(), (True, jog_stop, False, []))
 
 
 class TestABookingEndsBeforeHoming(_Stops):

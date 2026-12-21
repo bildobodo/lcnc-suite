@@ -65,6 +65,7 @@ def _no_host_nml_and_the_connection_as_found():
     the claims after a test are the ones before it."""
     gw = sys.modules.get("gateway")
     saved_probe = before = source_before = trip_before = None
+    read_ini = stop_limits = None
     claims_before: list = []
     if gw is not None:
         saved_probe = gw._nml_connectable
@@ -79,6 +80,10 @@ def _no_host_nml_and_the_connection_as_found():
         import link_fixture
         source_before = gw._message_source
         gw._message_source = link_fixture.source()
+        read_ini = gw._read_ini_config
+        gw._read_ini_config = link_fixture.speeds_unbounded(read_ini)
+        stop_limits = gw._stop_limits
+        gw._stop_limits = link_fixture.stop_limits_unbounded(stop_limits)
         # a consumer failure a test caused never reaches another test's settle (MT-I67)
         gw._err_unsecured.clear()
         link_fixture.SHARED_READS.clear()
@@ -86,6 +91,8 @@ def _no_host_nml_and_the_connection_as_found():
     yield
     if gw is not None:
         gw._nml_connectable = saved_probe
+        gw._read_ini_config = read_ini
+        gw._stop_limits = stop_limits
     gw = sys.modules.get("gateway")
     if gw is not None and "link_fixture" in sys.modules:
         import link_fixture

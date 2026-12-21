@@ -1149,6 +1149,15 @@ class MachineLimits:
     #: var numbers this machine's var file declares — the writable set for
     #: the parameter writes (see WRITABLE_VAR_DENY_RANGES).
     declared_vars: Optional[FrozenSet[int]] = None
+    #: the SPEED_LIMITS whose INI was not read — not the same as an INI that
+    #: declares none (None above)
+    unread: FrozenSet[str] = frozenset()
+
+
+#: the bounds a START needs known: the speed it sends is the operator's, the
+#: ceiling the machine's (Codex R751 MT-I214 — 50 went out where 7 is declared)
+SPEED_LIMITS = frozenset({"max_jog_velocity", "max_spindle_speed"})
+SPEED_LIMIT_UNREAD = "Speed limit not read — check the INI, try again"
 
 
 #: Parameter ranges that must never be written through a parameter write even when
@@ -1418,6 +1427,18 @@ def _axis_index(l: MachineLimits) -> int:
     return _axis_count(l) - 1
 
 
+def _max_jog(l: MachineLimits) -> Optional[float]:
+    if "max_jog_velocity" in l.unread:
+        raise ValueError(SPEED_LIMIT_UNREAD)
+    return l.max_jog_velocity
+
+
+def _max_spindle(l: MachineLimits) -> Optional[float]:
+    if "max_spindle_speed" in l.unread:
+        raise ValueError(SPEED_LIMIT_UNREAD)
+    return l.max_spindle_speed
+
+
 def _neg(v: Optional[float]) -> Optional[float]:
     """Mirror a declared ceiling into a floor, keeping None as unbounded —
     for fields whose SIGN carries meaning and whose magnitude is what the
@@ -1438,14 +1459,14 @@ def _jog_entry(incremental: bool) -> Entry:
     """One element of jog_cont_multi / jog_incr_multi's `axes`."""
     fields: Dict[str, object] = {
         "axis": Num(lo=0, hi=_axis_index, integer=True, required=True),
-        "vel": Num(lo=lambda l: _neg(l.max_jog_velocity), hi=lambda l: l.max_jog_velocity, clamp=True,
+        "vel": Num(lo=lambda l: _neg(_max_jog(l)), hi=_max_jog, clamp=True,
                    required=True)}
     if incremental:
         fields["distance"] = Num(required=True)    # the span bound is the handler's (it needs the homing state)
     return Entry(fields)
 
 
-_JOG_VEL = Num(lo=lambda l: _neg(l.max_jog_velocity), hi=lambda l: l.max_jog_velocity, clamp=True, required=True)
+_JOG_VEL = Num(lo=lambda l: _neg(_max_jog(l)), hi=_max_jog, clamp=True, required=True)
 #: a continuous jog's lease id (P1b): optional — a client without leases
 #: (a script) keeps the jog-until-stop contract; the WebUI always sends one
 _LEASE = Num(lo=1, hi=SAFE_INT_MAX, integer=True)
@@ -1514,8 +1535,8 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     # --- spindle: a speed is continuous, but NEGATIVE is a direction error, not
     #     a slider overshoot — lo=0 clamps a stray sign rather than reversing.
     #     0 stays valid: the page sends it for an empty field (N4).
-    "spindle_forward": {"speed": Num(lo=0, hi=lambda l: l.max_spindle_speed, clamp=True, required=True)},
-    "spindle_reverse": {"speed": Num(lo=0, hi=lambda l: l.max_spindle_speed, clamp=True, required=True)},
+    "spindle_forward": {"speed": Num(lo=0, hi=_max_spindle, clamp=True, required=True)},
+    "spindle_reverse": {"speed": Num(lo=0, hi=_max_spindle, clamp=True, required=True)},
     # --- overrides: builder-declared ceilings, previously hardcoded 2.0 / 0.5
     "set_feed_override":    {"scale": Num(lo=0, hi=lambda l: l.max_feed_override, clamp=True, required=True)},
     "set_spindle_override": {"scale": Num(lo=lambda l: l.min_spindle_override,
@@ -1542,7 +1563,7 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
                  "probe_vars": VarNumbers(),   # the pre-measurement's toolsetter values (R16)
                  "pre_tool": Num(lo=0, hi=TOOL_NUMBER_MAX, integer=True),
                  "spindle_dir": Choice(frozenset({"forward", "reverse"})),
-                 "spindle_speed": Num(lo=0, hi=lambda l: l.max_spindle_speed, clamp=True),
+                 "spindle_speed": Num(lo=0, hi=_max_spindle, clamp=True),
                  "safe_z": Flag(),
                  "entry_x": Num(), "entry_y": Num(),
                  "entry_wcs": Choice(frozenset(FIXTURE_NAMES)),

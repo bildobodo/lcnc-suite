@@ -136,7 +136,7 @@ from gateway_util import (
     PROV_STAMPED,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
+from command_policy import command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -989,20 +989,87 @@ def _link_is_current(candidate: Link) -> bool:
         return _link is candidate
 
 
+# Above the boot connect (import time): _publish_link reads and keeps the
+# mapping — a name it needs, or a declaration that resets it, further down
+# lost it (the class of _viewer_init_cache, TheBootConnectAtImport).
+_axis_joint_cache: Optional[dict] = None
+_AXIS_LETTERS = "XYZABCUVW"
+
+
+def _axes_from_mask(mask: int) -> List[str]:
+    """Derive axis letter list from LinuxCNC axis_mask bitmask."""
+    return [_AXIS_LETTERS[i] for i in range(9) if mask & (1 << i)]
+
+
+def _read_joint_map(ini_filename: Any, joints: Any, axis_mask: Any) -> Optional[dict]:
+    """The mapping read from the INI: `[DISPLAY] WEBUI_JOINT_AXES` (each
+    joint's letter in joint order), else trivkins' `coordinates=`
+    (gateway_util.axis_joint_rows: a gantry letter, an axis without a joint, a
+    count that differs close their rows) — plus each joint's MAX_VELOCITY and
+    span ([JOINT_n] MAX_LIMIT − MIN_LIMIT) and each axis' span ([AXIS_L]).
+    {axes: [{letter, joint, reason, max_vel, joint_span, axis_span}], reason}.
+    None: no INI named yet, or it cannot be read."""
+    if not ini_filename:
+        return None
+    try:
+        ini = _ini_open(ini_filename)
+        axes = list(_axes_from_mask(int(axis_mask or 0)))
+
+        def num(raw: Optional[str]) -> Optional[float]:
+            """An INI value as a finite number, or None."""
+            try:
+                v = float(raw or "nan")
+            except ValueError:
+                return None
+            return v if math.isfinite(v) else None
+        n = joints if isinstance(joints, int) else 0
+        max_vels = [num(ini.find(f"JOINT_{j}", "MAX_VELOCITY")) for j in range(n)]
+        joint_spans = [limit_span(num(ini.find(f"JOINT_{j}", "MIN_LIMIT")), num(ini.find(f"JOINT_{j}", "MAX_LIMIT")))
+                       for j in range(n)]
+        axis_spans = {L: limit_span(num(ini.find(f"AXIS_{L}", "MIN_LIMIT")), num(ini.find(f"AXIS_{L}", "MAX_LIMIT")))
+                      for L in axes}
+        try:
+            letters = parse_joint_letters(ini.find("DISPLAY", "WEBUI_JOINT_AXES"))
+        except ValueError as e:
+            _trace.emit("policy.joint_axes_invalid", level="warn", error=str(e)[:80])
+            why = "WEBUI_JOINT_AXES invalid — axis letters in joint order"
+            return {"axes": [{"letter": L, "joint": None, "reason": why, "max_vel": None, "joint_span": None,
+                                   "axis_span": axis_spans.get(L)} for L in axes], "reason": why}
+        if letters is None:
+            letters = trivkins_coordinates(ini.find("KINS", "KINEMATICS"))
+    except Exception as e:  # noqa: BLE001 - unreadable is the closed reading
+        _trace.emit_exc("policy.axis_joint_map_unreadable", e)
+        return None
+    rows, why = axis_joint_rows(letters, joints, axes)
+    for r in rows:
+        j = r["joint"]
+        r["max_vel"] = max_vels[j] if j is not None and j < len(max_vels) else None
+        r["joint_span"] = joint_spans[j] if j is not None and j < len(joint_spans) else None
+        r["axis_span"] = axis_spans.get(r["letter"])
+    _trace.emit("policy.axis_joint_map", level="info", reason=why, axes=[(r["letter"], r["joint"]) for r in rows])
+    return {"axes": rows, "reason": why}
+
+
 def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, cmd: linuxcnc.command, err: Any,
                   pid: Optional[int]) -> Optional[Link]:
     """Publish a prepared, checked channel set as THE connection — one step.
     None, nothing published, once the bound instance ENDED: the end and the
     publish decide under the same lock (Codex R359 VM-I07 — a connect that
     began before the end must not publish after it)."""
-    global _link, _link_seq
+    global _link, _link_seq, _axis_joint_cache
     new: Optional[Link] = None
+    # its axis→joint mapping, read before anyone can use it: a stop through
+    # this Link of a joint jog booked on a former one finds the joint in
+    # memory (Codex R751 MT-I212); unreadable: _joint_jog_facts asks again
+    joint_map = _read_joint_map(getattr(status, "ini_filename", None), getattr(status, "joints", None),
+                                getattr(status, "axis_mask", None))
     with _link_lock:
         if not _instance_ended:
             _link_seq += 1
             new = Link(status=status, write_status=write_status, cmd=cmd, err=err, pid=pid, seq=_link_seq)
             _link = new
             _clear_session_caches()
+            _axis_joint_cache = joint_map
     if new is None:
         _trace.emit("lcnc.link_publish_refused", level="warn", reason="the bound instance ended", pid=pid)
         return None
@@ -3873,6 +3940,9 @@ def get_machine_limits() -> MachineLimits:
                               or _OVERRIDE_FALLBACKS["max_spindle_override"]),
         max_linear_velocity=cfg.get("max_velocity") or cfg.get("max_linear_velocity"),
         declared_vars=_declared_var_numbers(),
+        # a speed the INI was not asked for is unknown, not unbounded
+        # (Codex R751 MT-I214): a start that needs it is refused
+        unread=frozenset() if ini_read else SPEED_LIMITS - cfg.keys(),
     )
     if read and ini_read:
         def put() -> None:
@@ -3882,22 +3952,20 @@ def get_machine_limits() -> MachineLimits:
     return limits
 
 
-def _stop_limits(cmd: str, msg: Dict[str, Any]) -> MachineLimits:
+def _stop_limits() -> MachineLimits:
     """The bounds a STOP's payload is read against: the cached ones, else the
     axis and joint counts from the Link's shared status — memory. A stop
     never waits for a poll or a file, and an INI that cannot be read never
-    comes between it and its write (Codex R750 MT-I210); a stop names axes
-    and nothing else the INI declares. The one exception: a `jog_change`
-    that STARTS axes — their speed is bounded by the INI."""
+    comes between it and its write (Codex R750 MT-I210). The one stop that
+    starts something, a `jog_change` with new axes, needs their speed bound:
+    not in memory, the change ends its gesture (Codex R751 MT-I213)."""
     cached = _machine_limits
     if cached is not None:
         return cached
-    if cmd == "jog_change" and msg.get("axes") != []:
-        return get_machine_limits()
     owner = current_link()
     mask, joints = _link_const(owner, "axis_mask"), _link_const(owner, "joints")
     return MachineLimits(n_axes=(len(_axes_from_mask(mask)) or None) if isinstance(mask, int) else None,
-                         n_joints=(joints or None) if isinstance(joints, int) else None)
+                         n_joints=(joints or None) if isinstance(joints, int) else None, unread=SPEED_LIMITS)
 
 
 def get_ini_config() -> dict:
@@ -3981,8 +4049,7 @@ def _read_ini_config(owner: Optional[Link]) -> Tuple[dict, bool]:
         config["max_feed_override"] = _ini_float(ini, "DISPLAY", "MAX_FEED_OVERRIDE")
 
         # Debug mode [DISPLAY] — shows sim trip and other debug features in UI
-        debug_raw = ini.find("DISPLAY", "DEBUG")
-        config["debug"] = bool(int(debug_raw)) if debug_raw else False
+        config["debug"] = bool(_ini_float(ini, "DISPLAY", "DEBUG"))
 
         # Spindle speed limits — try SPINDLE_0 through SPINDLE_7
         # (LinuxCNC's EMCMOT_MAX_SPINDLES default; higher requires a rebuild)
@@ -5253,8 +5320,6 @@ def _note_device_presence() -> None:
 # _merge_tool_data now lives in tool_table.py (imported at top, #33).
 
 
-
-
 # sanitize_filename / validate_extension / validate_path_within now live in
 # gateway_util (imported at top) so they're unit-testable without linuxcnc.
 
@@ -5911,7 +5976,6 @@ def _release_start_claims(polled_at: Optional[float] = None,
     for c, how in released:
         _trace.emit("source.claim_released", what=c.what, serial=c.serial, proof=how,
                     held_ms=round((time.monotonic() - c.t) * 1000))
-
 
 
 # ---- The run basis (plan „Prüfung im Lauf“ 1a/1b, Codex R112–R115) ----
@@ -8235,12 +8299,16 @@ def _jog_over(stat: Any, jf: int, arg: int) -> Optional[str]:
 def _jog_found_again(lk: Link, axis: int, jf: int, arg: int) -> bool:
     """A jog booked through a FORMER connection: does its address still name
     that axis through `lk`? Only where this write reads motion in the mode the
-    address belongs to and the declared mapping, read anew, gives exactly the
-    booked number — the mode alone proves no address (Codex R711 MT711-03)."""
+    address belongs to and the declared mapping gives exactly the
+    booked number — the mode alone proves no address (Codex R711 MT711-03).
+    The mapping is `lk`'s own and from memory: read here it was a file between
+    the image and the write, and a joint whose homing began meanwhile got the
+    stop (Codex R751 MT-I212). Not in memory: no address."""
+    kept = _axis_joint_kept(lk) if jf else None
     if getattr(lk.stat, "motion_mode", None) != _jog_motion_mode(jf):
         return False
     if jf:
-        rows = _axis_joint_map(lk)["axes"]
+        rows = kept["axes"] if kept is not None else []
         return axis < len(rows) and rows[axis]["joint"] == arg
     letters = _axes_from_mask(int(getattr(lk.stat, "axis_mask", 0) or 0))
     return axis < len(letters) and _AXIS_LETTERS.find(letters[axis]) == arg
@@ -9382,7 +9450,6 @@ def reject_if_auto_running() -> Optional[Dict[str, Any]]:
             "interp_state": interp,
         }
     return None
-
 
 
 def _tool_table_now(tlo_meta):
@@ -15446,7 +15513,6 @@ _COMMAND_GROUPS = (_cmds_machine_state, _cmds_mdi_and_frames, _cmds_tool_table, 
                    _cmds_motion_and_overrides, _cmds_files_and_probing, _cmds_work_offsets)
 
 
-
 def _macro_call_precheck(mstate: Dict[str, Any], name: str, revision: str,
                          values: list) -> Tuple[Optional[str], Optional[str]]:
     """run_macro's refusal of its values, read before any write (package 3a
@@ -15631,11 +15697,12 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
     # layers — gate and bounds — behave identically to a caller. (The recv
     # loop's ValueError catch stays as the backstop for failures raised from
     # inside a handler BODY, e.g. require_armed.)
+    _not_started: Optional[str] = None      # a change whose stop half alone runs says so
     if cmd in _WS_STOP_CMDS:
         # A STOP's payload is never a reason to refuse (package 3a N5, Codex
         # R363): an invalid `via` is dropped, a jog stop whose target fails
         # stops every jog the gateway booked (gatewayweit, Q363-3).
-        msg, _fault, _stop_all = widen_stop(cmd, msg, _stop_limits(cmd, msg))
+        msg, _fault, _stop_all = widen_stop(cmd, msg, _stop_limits())
         if _fault:
             _trace.emit("ws.payload_stop_widened", level="warn", cmd=cmd, reason=_fault, stop_all=_stop_all,
                         booked=sorted(_active_jogs))
@@ -15650,7 +15717,10 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         if _fault and cmd == "jog_change":
             # a faulted change ENDS its lease (P1b): the axes it owns stop,
             # nothing starts — an id that does not read ends every lease of
-            # the connection (jog_lease_end's own widening)
+            # the connection (jog_lease_end's own widening). So does one whose
+            # new axes' speed bound is not in memory: no file is read before
+            # its stops; the next press reads it (Codex R751 MT-I213)
+            _not_started = SPEED_LIMIT_UNREAD if SPEED_LIMIT_UNREAD in _fault else None
             cmd, msg = "jog_lease_end", {"cmd": "jog_lease_end", "lease": msg.get("lease"),
                                          **({"via": msg["via"]} if "via" in msg else {})}
     else:
@@ -15674,7 +15744,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         for group in _COMMAND_GROUPS:
             reply = await group(cmd, msg, armed, conn_key)
             if reply is not _UNHANDLED:
-                return reply
+                return {"ok": False, "error": _not_started} if _not_started and reply.get("ok") else reply
 
         return {"ok": False, "error": f"Unknown cmd: {cmd}"}
 
@@ -15684,7 +15754,6 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         return {"ok": False, "error": str(nc)}
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
-
 
 
 # -----------------------------
@@ -16009,14 +16078,6 @@ def _stl_versioned(filename: str) -> str:
     p = MACHINE_DIR / filename
     mtime = int(p.stat().st_mtime) if p.exists() else 0
     return f"{filename}?v={mtime}"
-
-
-_AXIS_LETTERS = "XYZABCUVW"
-
-
-def _axes_from_mask(mask: int) -> List[str]:
-    """Derive axis letter list from LinuxCNC axis_mask bitmask."""
-    return [_AXIS_LETTERS[i] for i in range(9) if mask & (1 << i)]
 
 
 #: Fixture index -> the stamp THIS GATEWAY believes it last wrote
@@ -16537,21 +16598,21 @@ _JOINT_JOG_OFF = {"enabled": False, "fraction": None, "axes": [], "reason": None
 _JOINT_JOG_DEFAULT_FRACTION = 0.1
 
 
-_axis_joint_cache: Optional[dict] = None
 _AXIS_JOINT_UNREAD = {"axes": [], "reason": "Machine configuration not read — wait"}
+
+
+def _axis_joint_kept(lk: Link) -> Optional[dict]:
+    """`lk`'s axis→joint mapping if it is in memory — a stop asks no file."""
+    with _link_lock:
+        return _axis_joint_cache if lk is _link else None
 
 
 def _axis_joint_map(owner: Optional["Link"] = None) -> dict:
     """The declared axis→joint mapping ALONE (package 3a, Codex R363–R365),
-    fixed for the session: `[DISPLAY] WEBUI_JOINT_AXES` (each joint's letter
-    in joint order), else trivkins' `coordinates=` (gateway_util.
-    axis_joint_rows: a gantry letter, an axis without a joint, a count that
-    differs close their rows) — plus each joint's MAX_VELOCITY and span
-    ([JOINT_n] MAX_LIMIT − MIN_LIMIT) and each axis' span ([AXIS_L]).
-    Independent of the jog-before-homing switch, its cap and speed: the
-    jog before homing, Home/Unhome per axis and the step jog's target read
-    it. {axes: [{letter, joint, reason, max_vel, joint_span, axis_span}],
-    reason}. Unreadable before the first NML connect: closed, not cached.
+    fixed for the session (_read_joint_map), read when its Link is published
+    (_publish_link). Independent of the jog-before-homing switch, its cap and
+    speed: the jog before homing, Home/Unhome per axis and the step jog's
+    target read it. Unreadable: closed, not cached.
     `owner`: a caller's Link — _joint_jog_facts reads the switch and this
     mapping through ONE status (package 2b VM-I08); stored only while it is
     the published Link."""
@@ -16560,54 +16621,15 @@ def _axis_joint_map(owner: Optional["Link"] = None) -> dict:
         return cached
     if owner is None:
         owner = current_link()   # ONE Link for the INI path, the joints and the axes (package 2b)
-
-    def keep(amap: dict) -> dict:
-        def put() -> None:
-            global _axis_joint_cache
-            _axis_joint_cache = amap
-        _owned_store("axis_joint_map", owner, put)
-        return amap
-    ini_filename = _link_const(owner, "ini_filename")
-    if not ini_filename:
+    amap = _read_joint_map(_link_const(owner, "ini_filename"), _link_const(owner, "joints"),
+                           _link_const(owner, "axis_mask"))
+    if amap is None:
         return _AXIS_JOINT_UNREAD
-    try:
-        ini = _ini_open(ini_filename)
-        joints = _link_const(owner, "joints")
-        axes = list(_axes_from_mask(int(_link_const(owner, "axis_mask") or 0)))
 
-        def num(raw: Optional[str]) -> Optional[float]:
-            """An INI value as a finite number, or None."""
-            try:
-                v = float(raw or "nan")
-            except ValueError:
-                return None
-            return v if math.isfinite(v) else None
-        n = joints if isinstance(joints, int) else 0
-        max_vels = [num(ini.find(f"JOINT_{j}", "MAX_VELOCITY")) for j in range(n)]
-        joint_spans = [limit_span(num(ini.find(f"JOINT_{j}", "MIN_LIMIT")), num(ini.find(f"JOINT_{j}", "MAX_LIMIT")))
-                       for j in range(n)]
-        axis_spans = {L: limit_span(num(ini.find(f"AXIS_{L}", "MIN_LIMIT")), num(ini.find(f"AXIS_{L}", "MAX_LIMIT")))
-                      for L in axes}
-        try:
-            letters = parse_joint_letters(ini.find("DISPLAY", "WEBUI_JOINT_AXES"))
-        except ValueError as e:
-            _trace.emit("policy.joint_axes_invalid", level="warn", error=str(e)[:80])
-            why = "WEBUI_JOINT_AXES invalid — axis letters in joint order"
-            return keep({"axes": [{"letter": L, "joint": None, "reason": why, "max_vel": None, "joint_span": None,
-                                   "axis_span": axis_spans.get(L)} for L in axes], "reason": why})
-        if letters is None:
-            letters = trivkins_coordinates(ini.find("KINS", "KINEMATICS"))
-    except Exception as e:  # noqa: BLE001 - unreadable is the closed reading
-        _trace.emit_exc("policy.axis_joint_map_unreadable", e)
-        return _AXIS_JOINT_UNREAD
-    rows, why = axis_joint_rows(letters, joints, axes)
-    for r in rows:
-        j = r["joint"]
-        r["max_vel"] = max_vels[j] if j is not None and j < len(max_vels) else None
-        r["joint_span"] = joint_spans[j] if j is not None and j < len(joint_spans) else None
-        r["axis_span"] = axis_spans.get(r["letter"])
-    amap = keep({"axes": rows, "reason": why})
-    _trace.emit("policy.axis_joint_map", level="info", reason=why, axes=[(r["letter"], r["joint"]) for r in rows])
+    def put() -> None:
+        global _axis_joint_cache
+        _axis_joint_cache = amap
+    _owned_store("axis_joint_map", owner, put)
     return amap
 
 
@@ -16642,6 +16664,12 @@ def _joint_jog_facts() -> dict:
     ini_filename = _link_const(owner, "ini_filename")
     if not ini_filename:
         return _JOINT_JOG_OFF
+    # the same status the switch is read through — and asked whatever the
+    # switch says: these facts are the status tick's, so a mapping its Link's
+    # publish could not read is in memory once the INI can be read again
+    amap = _axis_joint_map(owner)
+    if amap is _AXIS_JOINT_UNREAD:
+        return _JOINT_JOG_OFF            # off, not cached
     try:
         ini = _ini_open(ini_filename)
         raw = (ini.find("DISPLAY", "WEBUI_JOINT_JOG_BEFORE_HOMING") or "").strip()
@@ -16662,9 +16690,6 @@ def _joint_jog_facts() -> dict:
     except Exception as e:  # noqa: BLE001 - unreadable is the closed reading
         _trace.emit_exc("policy.joint_jog_unreadable", e)
         return _JOINT_JOG_OFF
-    amap = _axis_joint_map(owner)      # the same status the switch was read through
-    if not amap["axes"] and amap["reason"]:
-        return _JOINT_JOG_OFF            # the mapping unread: off, not cached
     rows = []
     for r in amap["axes"]:
         mv = r.get("max_vel")
@@ -17779,7 +17804,6 @@ async def trace_http(request: Request, call_next):
 # Always resolve relative to THIS FILE, not cwd
 
 app.mount("/assets", StaticFiles(directory=str(MACHINE_DIR), html=False), name="assets")
-
 
 
 @app.get("/ready")

@@ -137,6 +137,23 @@ class TestTheSchemaTable(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         cp.validate_payload(cmd, payload, LIMITS)
 
+    def test_a_speed_bound_that_was_not_read_refuses_the_start(self):
+        """Codex R751 MT-I214 — and every command with a declared speed has
+        its case here: unread is not "declares none"."""
+        bound = {"jog_cont": 1, "jog_cont_multi": 1, "jog_incr": 1, "jog_incr_multi": 1, "jog_change": 1,
+                 "spindle_forward": 1, "spindle_reverse": 1}
+        low, none = cp.MachineLimits(n_axes=3, max_jog_velocity=0.5, max_spindle_speed=0.5), cp.MachineLimits(n_axes=3)
+        unread = cp.MachineLimits(n_axes=3, unread=cp.SPEED_LIMITS)
+        self.assertEqual({cmd for cmd in VALID if cp.validate_payload(cmd, VALID[cmd], low)}, set(bound))
+        for cmd in bound:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(cp.validate_payload(cmd, VALID[cmd], none), {})
+                with self.assertRaisesRegex(ValueError, f"^{cp.SPEED_LIMIT_UNREAD}$"):
+                    cp.validate_payload(cmd, VALID[cmd], unread)
+        with self.assertRaisesRegex(ValueError, f"^{cp.SPEED_LIMIT_UNREAD}$"):
+            cp.validate_payload("auto_run", {**VALID["auto_run"], "spindle_speed": 100}, unread)
+        cp.validate_payload("auto_run", VALID["auto_run"], unread)
+
     def test_the_valid_zero_and_false_twins_arrive(self):
         for cmd, field, value in ZERO_TWINS:
             with self.subTest(cmd=cmd, field=field):
