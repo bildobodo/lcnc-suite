@@ -668,6 +668,7 @@ class TestTheMdiLine(_Dispatch):
         with unittest.mock.patch.object(gateway, "_skip_flag_unknown", False), \
                 unittest.mock.patch.object(gateway, "_reader_is_stale", lambda: False), \
                 unittest.mock.patch.object(gateway, "_reader_get", lambda key: pins.get(key)), \
+                unittest.mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: dict(pins)), \
                 unittest.mock.patch.object(gateway, "_ts_book", lambda *a, **k: books.append((a, k))), \
                 unittest.mock.patch.object(gateway, "_resolve_var_file_path", lambda: None):
             return self.send(msg), books
@@ -705,6 +706,7 @@ class TestTheMdiLine(_Dispatch):
         254-byte line goes out."""
         import coord_fixture   # the dbd14cab write admission (F-G5X `interim`): the line's own guard
         coord_fixture.interim(self)
+        current().stat.g5x_index = 1   # the controller's fixture, as the snapshot's (the class reads it, 3b-2 B)
         x = next(10.0 ** n for n in range(1, 300)
                  if len(f"G10 L20 P9 X{10.0 ** n:.6f} Z0.000000".encode()) == 254)
         r, _b = self._with_reader({"cmd": "touchoff", "axes": {"X": x, "Z": 0}}, z_eoffset=-1)
@@ -753,7 +755,8 @@ class TestTheMdiLine(_Dispatch):
                 self.assertEqual(self.booked(), before)
 
     def test_a_generated_line_within_the_limit_still_goes_out(self):
-        r = self.send({"cmd": "set_wcs", "target": "G54", "x": 1.5})
+        # (a fresh reader: set_wcs judges its class on a current read, 3b-2 B)
+        r, _b = self._with_reader({"cmd": "set_wcs", "target": "G54", "x": 1.5})
         # the line goes out; without a parameter file or a full read in this
         # harness the table is honestly "not read back" (F-G5X, R519 Rest A)
         self.assertTrue(r["ok"] or r.get("error") == "Work offset written — table not read back", r)

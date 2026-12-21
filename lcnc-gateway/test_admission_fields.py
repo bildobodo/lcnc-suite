@@ -1608,9 +1608,10 @@ class TestClassAtTheFirstWrite(_Base):
         ("twp_capture", {"cmd": "twp_capture"}, CAPTURE_SNAPSHOT, "_plane_now"),
     )
 
-    def _closed_in_thread(self, n, name, msg, snap, close):
+    def _closed_in_thread(self, n, name, msg, snap, close, mode=linuxcnc.MODE_MANUAL):
         self.cmd.calls.clear()
-        current().stat.task_mode = linuxcnc.MODE_MANUAL
+        current().stat.task_mode = mode
+        snap = {**snap, "task_mode": mode}
         self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
         if name == "tool_change":
             self._switchable(twp=False, identity_first=True)
@@ -1632,11 +1633,34 @@ class TestClassAtTheFirstWrite(_Base):
 
     def test_the_class_closed_at_the_first_writes_own_admit(self):
         for w in self.WRITERS:
-            if w[0] == "touchoff":
-                continue     # its writes carry the coordinate admission (_cadmit), not this class
             with self.subTest(w[0]):
                 self._closed_in_thread(2, *w)
                 self.assertEqual(self._sent(), ["mode"], "the switch went out, the write did not")
+
+    def test_in_mdi_the_first_write_is_the_first_thread_read(self):
+        # the task already in MDI: no switch goes out and none is admitted —
+        # the first write's own admit is the first read in a write thread
+        for w in self.WRITERS:
+            with self.subTest(w[0]):
+                self._closed_in_thread(1, *w, mode=linuxcnc.MODE_MDI)
+                self.assertEqual(self._sent(), [], "no switch, no write")
+
+    def test_a_touch_off_in_mdi_unhomed_since_the_snapshot(self):
+        # no switch admits it in MDI: the class on the loop does (3b-2 B;
+        # the compensation it reads first on the loop: require_no_eoffset)
+        current().stat.task_mode = linuxcnc.MODE_MDI
+        current().stat.homed = (0,) * 16
+        r = self._before_any_thread({"cmd": "touchoff", "axes": {"X": 1.5}, "expect": {"kins_type": 0, "g5x_index": 1}},
+                                    kins_type=0, g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("touchoff", True)})
+        self.assertEqual(self._sent(), [])
+
+    def test_a_touch_off_in_mdi_unchanged_writes_its_row(self):
+        current().stat.task_mode = linuxcnc.MODE_MDI
+        r = self._send({"cmd": "touchoff", "axes": {"X": 1.5}, "expect": {"kins_type": 0, "g5x_index": 1}},
+                       kins_type=0, g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+        self.assertEqual(self._sent(), ["mdi"], r)
+        self.assertEqual(self._mdi_lines(), ["G10 L20 P1 X1.500000"])
 
 
 if __name__ == "__main__":

@@ -14707,6 +14707,11 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # [HALUI]MDI_COMMAND that could write from outside. The explicit
         # fixture in the G10 below covers the remainder.
         reason, _fstate = _target_now()
+        if not reason:
+            # 3b-2 B: the class too — with the task already in MDI no switch
+            # went out, so no switch admitted it (the compensation, homed …
+            # on a current read; the dispatcher judged the snapshot)
+            reason = _controller_gate_refusal(COMMAND_GATES[cmd], armed)
         if reason:
             _trace.emit("touchoff.refused", level="warn", letters=sorted(values),
                         reason=reason, kins_type=_fstate.kins_type,
@@ -14718,7 +14723,13 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # the drain and the write's own admit (v2 §5.1, v5 §5, v6 §1)
         _p_target = 6 if route == "plane" else finite_int(pstate.g5x_index if pstate.g5x_index is not None else 0)
         _cconn = link()
-        _cwhy, _cadmit, _cpost = await _coord_touchoff_admission(_cconn, route, _p_target, values, pstate, _expect)
+        _cwhy, _cadmit0, _cpost = await _coord_touchoff_admission(_cconn, route, _p_target, values, pstate, _expect)
+
+        def _cadmit() -> Optional[str]:
+            # the write's own admit: the coordinates (the more specific
+            # reason), then the class on a current read (3b-2 B)
+            return ((_cadmit0() if _cadmit0 is not None else None)
+                    or _controller_gate_refusal(COMMAND_GATES[cmd], armed))
         if _cwhy:
             _trace.emit("touchoff.refused", level="warn", letters=sorted(values), reason=_cwhy,
                         g5x_index=pstate.g5x_index, stage="coordinates")

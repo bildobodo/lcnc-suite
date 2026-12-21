@@ -839,6 +839,11 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
         gateway._start_guard = no_guard
         gateway.reject_if_auto_running = lambda: None
         gateway._shared_status = None   # (handlers called directly below)
+        # the class on a current read (3b-2 B) is not this test's subject:
+        # with no status at all it would refuse every handler here
+        p = mock.patch.object(gateway, "_controller_gate_refusal", lambda gate, armed: None)
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_mode_then_mdi(self):
         old_stat = _ModeStat(linuxcnc.MODE_MANUAL)
