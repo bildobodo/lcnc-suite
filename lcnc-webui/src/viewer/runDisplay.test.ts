@@ -795,6 +795,52 @@ describe("the last run's position is hidden; the start only where proven (rule 7
     }
   });
 
+  it("a change of owner after a hidden tail locks the first line it brings too (Fable R743 F1)", async () => {
+    const changes = [["another epoch", { epoch: 2 }], ["another connection", { conn: 2 }], ["another run id", { runBasis: rb(8) }]] as const;
+    for (const [why, ch] of changes) {
+      // 1: the last frame before the gap on line 30; the old run's tail (its
+      // end on 229) and a new start fall into the gap, the first frame after
+      // it still carries the old 229 at the park
+      await freshRun(parkTrack());
+      runAt(105, 0, 0, 30); await nextTick();
+      expect(runCum.value, `${why}, tail: A's place on line 30`).toBeCloseTo(205, 3);
+      runAt(400, 0, 50, 229, ch); await nextTick();
+      expect(runCum.value, `${why}, tail: the old 229 after the change, never the old end`).toBeNull();
+      expect(runLineState.value, `${why}, tail: SUPPRESS`).toEqual(SUPPRESSED);
+      runAt(399.9, 0, 50, 229, ch); await nextTick();
+      expect(runCum.value, `${why}, tail: still the old 229`).toBeNull();
+      expect(runLineState.value, `${why}, tail: no end row, SUPPRESS`).toEqual(SUPPRESSED);
+      runAt(0, 0, 45, 19, ch); await nextTick();
+      expect(runCum.value, `${why}, tail: its own line 19`).toBeCloseTo(55, 3);
+      // 2: the same run goes on behind the change: its first line waits one
+      // more line (the price), the next one places it
+      await freshRun(parkTrack());
+      runAt(105, 0, 0, 30); await nextTick();
+      runAt(115, 0, 0, 31, ch); await nextTick();
+      expect(runCum.value, `${why}, on: line 31 after the change waits`).toBeNull();
+      runAt(125, 0, 0, 32, ch); await nextTick();
+      expect(runCum.value, `${why}, on: line 32 places it`).toBeCloseTo(225, 3);
+      // 3: the first frame after the change on the line before it: nothing
+      // more to lock, the next line places it
+      await freshRun(parkTrack());
+      runAt(105, 0, 0, 30); await nextTick();
+      runAt(108, 0, 0, 30, ch); await nextTick();
+      expect(runCum.value, `${why}, same line: 30 stays locked`).toBeNull();
+      runAt(115, 0, 0, 31, ch); await nextTick();
+      expect(runCum.value, `${why}, same line: line 31 places it`).toBeCloseTo(215, 3);
+      // 4: a line still locked from a guarded start (229): the first line
+      // behind the change (here 49, a hidden run's last) is locked as well
+      await freshRun(parkTrack());
+      await startAtPark();
+      runAt(399.98, 0, 50, 229); await nextTick();
+      runAt(300, 0, 0, 49, ch); await nextTick();
+      expect(runCum.value, `${why}, locked before: 49 after the change waits`).toBeNull();
+      expect(runLineState.value, `${why}, locked before: SUPPRESS`).toEqual(SUPPRESSED);
+      runAt(0, 0, 45, 19, ch); await nextTick();
+      expect(runCum.value, `${why}, locked before: its own line 19`).toBeCloseTo(55, 3);
+    }
+  });
+
   it("a miss of the first own projection claims nothing (Codex R741 Q741-1 (a), Fable F2)", async () => {
     // A sub's probe the preview does not contain carries 453 — here a main
     // line 453 (the last section, x 300 → 400 at z 50).

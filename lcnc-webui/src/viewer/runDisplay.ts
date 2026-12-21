@@ -192,8 +192,11 @@ export function useRunDisplay(): void {
   let idleRef: IdleRef | null = null;
   /** This run's guard while it stands: the idle pose (rules 3, 5). */
   let guard: { pose: number[]; tol: number[] } | null = null;
-  /** The last run's motion_line, treated as absent until a new positive line (rule 6). */
-  let lock: { stale: number | null } | null = null;
+  /** The last run's motion_line, treated as absent until a new positive line (rule 6).
+   *  After a change of owner (`first`) the first positive line seen behind it
+   *  is stale too (`also`): the gap may have hidden the old run's tail, whose
+   *  last line the new run still carries (Fable R743 F1). */
+  let lock: { stale: number | null; also?: number; first?: boolean } | null = null;
   /** The last run's position hidden until this run's first own (rule 7):
    *  the PROVEN start line, null when not proven. `guarded`: the hide of a
    *  guarded start — its first own position comes ONLY from the run's own
@@ -286,11 +289,16 @@ export function useRunDisplay(): void {
         // A still locked line stays locked; otherwise the last positive line
         // before the gap is the stale one, shown end or not (Codex R742: no
         // B run's last frame reached the end exactly — 399.98 before the gap
-        // put the new run at 549.9). Another positive line releases it, also
-        // in this frame. No start from the old idle.
+        // put the new run at 549.9). The first positive line seen behind the
+        // change is stale too when it differs (Fable R743 F1: the gap hid the
+        // old run's tail — line 30 before it, the old 229 after it put the
+        // new run at 550); a positive line that is neither releases. The
+        // price: a run that goes on behind the change waits one more line.
+        // No start from the old idle.
         watcher.reset();
         guard = null; idleRef = null;
-        if (!lock && lastLine != null) lock = { stale: lastLine };
+        if (lock) lock.first = true;
+        else lock = { stale: lastLine, first: true };
         hide = { startLine: null, guarded: true };
         noClaim(SUPPRESS);
         runStartPos.value = startPos(hide);
@@ -336,7 +344,12 @@ export function useRunDisplay(): void {
     // The last run's hint unlocks at a NEW positive line (rule 6).
     if (lock) {
       const ml = lineNo(d.motion_line);
-      if (ml != null && ml !== lock.stale) lock = null;
+      if (ml != null) {
+        if (lock.first) {
+          lock.first = false;
+          if (ml !== lock.stale) lock.also = ml;
+        } else if (ml !== lock.stale && ml !== lock.also) lock = null;
+      }
     }
     // While the machine stands at the idle pose, or the frame proves no
     // motion: no claim (rules 3, 5). The first move ends the guard for the
