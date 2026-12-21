@@ -792,6 +792,16 @@ class RunMacro(_Folder):
         self.assertEqual(self.cmd.calls, [])
         self.assertEqual(gateway._source_claims, [], "no start claim either")
 
+    def test_the_class_reason_comes_before_the_jog_state(self):
+        # the class is read first: refused there, the operator reads the
+        # class's reason, not a jog pin unread at the same moment (the
+        # switch's own admit would refuse too — with the jog's reason first)
+        self.comp = True
+        self.jog = None
+        r = self.send()
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(self.cmd.calls, [])
+
     def _comp_on(self):
         self.comp = True
 
