@@ -974,38 +974,27 @@ class TestConfirmToolChange(_Base):
         self.assertEqual(calls, [{"tool_changed": True}])
         self.assertEqual(gateway._tool_change_confirmed, 41)
 
-    def test_withdrawn_between_the_check_and_the_thread(self):
+    def _changed_as_the_thread_decides(self, **snap):
+        """The reader changes after the loop's check, as the write thread's
+        decision opens — before its ONE snapshot (Codex R748 MT-I206: a
+        second read inside the decision is the same image)."""
+        from test_button_gates import closing_at_thread_read
         calls = self._hal_calls()
-        real = gateway._tool_change_request_refusal
-        n = [0]
-
-        def refusal(request, snap):
-            n[0] += 1
-            if n[0] == 2:   # the thread's check: the request withdrawn meanwhile
-                self.reader.snapshot(tool_change=False, tool_prep_number=7, z_eoffset_enable=False)
-                snap = gateway._reader_fresh_snapshot()
-            return real(request, snap)
-        with mock.patch.object(gateway, "_tool_change_request_refusal", refusal):
+        count, patch = closing_at_thread_read(1, lambda: self.reader.snapshot(**snap))
+        with patch:
             r = self._confirm()
+        self.assertEqual(count[0], 1, "the thread's decision opened once")
         self.assertEqual(calls, [], r)
         self.assertIsNone(gateway._tool_change_confirmed)
+        return r
+
+    def test_withdrawn_between_the_check_and_the_thread(self):
+        r = self._changed_as_the_thread_decides(tool_change=False, tool_prep_number=7, z_eoffset_enable=False)
         self.assertEqual(r["error"], "No tool change pending")
 
     def test_replaced_by_the_next_tool_in_the_thread(self):
-        calls = self._hal_calls()
-        real = gateway._tool_change_request_refusal
-        n = [0]
-
-        def refusal(request, snap):
-            n[0] += 1
-            if n[0] == 2:
-                self.reader.snapshot(tool_change=True, tool_prep_number=8, z_eoffset_enable=False)
-                snap = gateway._reader_fresh_snapshot()
-            return real(request, snap)
-        with mock.patch.object(gateway, "_tool_change_request_refusal", refusal):
-            r = self._confirm()
-        self.assertEqual(calls, [], r)
-        self.assertIsNone(gateway._tool_change_confirmed)
+        r = self._changed_as_the_thread_decides(tool_change=True, tool_prep_number=8, z_eoffset_enable=False)
+        self.assertFalse(r["ok"], r)
 
     def _preempt_case(self, *, hold_in):
         """The confirmation as a client's in-flight command; `hold_in`:
