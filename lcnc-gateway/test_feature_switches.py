@@ -26,6 +26,8 @@ from settings_store import SettingsStore  # noqa: E402
 from test_toolsetter_sync import SECTION as TOOLSETTER  # noqa: E402
 
 ALL_ON = {f: True for f in features.FEATURES}
+#: the real declared-unit read (the jobs' setUp patches it to "mm")
+REAL_DECLARED_UNIT = gateway._declared_linear_unit
 
 
 def off(*names):
@@ -336,6 +338,53 @@ class TestTheJobs(_Store, unittest.TestCase):
     _send = TestEachSwitch._send
     mdis = TestEachSwitch.mdis
     PROBE, SCAN = TestEachSwitch.PROBE, TestEachSwitch.SCAN
+
+    def test_the_declared_unit_is_read_before_the_decisions_image(self):
+        # Codex R749 MT-I209 (their probe, here for good): the declared unit
+        # is an INI read. The interpreter leaves IDLE DURING the write
+        # thread's first read of it — the mode switch's decision reads that on
+        # the image it takes after the read (at 344258dc the unit was read
+        # last, after the image, and mode(MDI) went out). The change happens
+        # in the source only; the real unit read, nothing patches hold or poll.
+        st = current().stat
+        st.ini_filename = "/x/machine.ini"
+        st.task_mode = gateway.linuxcnc.MODE_MANUAL
+        box = {"change": False, "changed": False}
+
+        class Ini:
+            def __init__(self, path):
+                self.path = path
+
+            def find(self, section, key):
+                if (section, key) == ("TRAJ", "LINEAR_UNITS"):
+                    if box["change"] and not box["changed"] and \
+                            threading.current_thread().name.startswith("command"):
+                        box["changed"] = True
+                        st.interp_state = INTERP_READING
+                    return "mm"
+                return None
+
+            def findall(self, _section, _key):
+                return []
+        for msg in ({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": self.PROBE},
+                    {"cmd": "set_params", "sets": {"probe": self.PROBE}}):
+            for change in (False, True):
+                with self.subTest(cmd=msg["cmd"], change=change):
+                    self.cmd.calls.clear()
+                    st.task_mode = gateway.linuxcnc.MODE_MANUAL
+                    st.interp_state = gateway.linuxcnc.INTERP_IDLE
+                    box.update(change=change, changed=False)
+                    with unittest.mock.patch.object(gateway, "_declared_linear_unit", REAL_DECLARED_UNIT), \
+                            unittest.mock.patch.object(gateway.linuxcnc, "ini", Ini):
+                        r = self._send(msg)
+                    names = [n for n, _a, _k in self.cmd.calls if n in ("mode", "mdi")]
+                    if not change:   # the control: the switch, the values (and the routine)
+                        self.assertTrue(r["ok"], r)
+                        self.assertEqual(names[0], "mode", names)
+                        continue
+                    self.assertTrue(box["changed"], "the case did not happen")
+                    self.assertEqual(names, [], "no switch after the unit's read")
+                    self.assertFalse(r.get("mdi_set", r["ok"]), r)
 
     def test_a_probe_runs_its_values_then_its_routine(self):
         r = self._send({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": self.PROBE})

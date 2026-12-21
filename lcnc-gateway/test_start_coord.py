@@ -11,14 +11,19 @@ the subject — the start guard's and the toolsetter's MDI, their admissions,
 the text read — and run_start_check's OTHER terms (publication, parse, text,
 fixture — their own guards: test_bulk_pipeline): its check here is the seam.
 """
+import tempfile
+import threading
 import time
 import unittest
 import unittest.mock as um
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import coord_basis as cb  # noqa: E402
+import settings_store  # noqa: E402
 from coord_fixture import with_poller  # noqa: E402
 from link_fixture import load_program  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
@@ -539,6 +544,100 @@ class TestTheStartsOwnSkipFlagClear(_StartCoord):
         self.assertEqual(self.order.count("auto"), 1)
         self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
         self.assertIsNone(gateway._run_basis["coord"]["reason"])
+
+
+class TestTheStoresWaitComesBeforeTheImage(_StartCoord):
+    """Codex R749 MT-I208 (their probe, here for good): a start in AUTO with
+    a chosen toolsetter basis; the write thread's basis read waits on the
+    store's lock while another client's save holds it, and the controller
+    changes DURING that wait. The decision's image is taken after the wait
+    (the INI's name — the store's key — is a constant of the Link, read from
+    its shared status): nothing goes out. At 344258dc the name took the image
+    before the wait — Cycle Start and Step went out on the older image. The
+    real gates, the real basis, a real store; the test changes only the
+    fake's source."""
+
+    def setUp(self):
+        self.gates = {k: getattr(gateway, k) for k in (
+            "_start_guard", "_start_admit", "_program_start_refusal", "_toolsetter_sync",
+            "_toolsetter_basis", "_basis_admit")}
+        super().setUp()
+
+    def probe(self, action, change):
+        self.confirm()
+        self.order.clear()
+        self.ctl.calls.clear()
+        st = self.conn.stat
+        st.task_mode = linuxcnc.MODE_AUTO
+        st.joint = tuple({"homing": 0} for _ in range(9))
+        log = []
+        with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(1) as other_client:
+            store = settings_store.SettingsStore(Path(d) / "settings.json", gateway._current_ini_path)
+            store.save_section("toolsetter", {}, base_rev=0)
+            token = "a" * 32
+            store.save_device(settings_store.token_hash(token), "test", "local")
+            real_lock, save, read = store._lock, store._save_all, store.load_section
+            entered, writing = threading.Event(), threading.Event()
+
+            def in_write_thread():
+                return threading.current_thread().name.startswith("command")
+
+            def save_all(data):          # the other client's save, under the lock
+                writing.set()
+                self.assertTrue(entered.wait(2), "the start never waited on the lock")
+                if change is not None:
+                    change(st)
+                save(data)
+
+            class ObservedLock:
+                def __enter__(self):
+                    if in_write_thread() and writing.is_set() and real_lock.locked():
+                        log.append("blocked")
+                        entered.set()
+                    real_lock.acquire()
+
+                def __exit__(self, *exc):
+                    real_lock.release()
+
+            def section(name):
+                if name != "toolsetter" or not in_write_thread() or writing.is_set():
+                    return read(name)
+                saving = other_client.submit(store.bind, token, "local")
+                self.assertTrue(writing.wait(2))
+                value = read(name)
+                self.assertTrue(saving.result())
+                return value
+
+            with um.patch.multiple(gateway, **self.gates), \
+                    um.patch.object(gateway, "_settings_store", store), \
+                    um.patch.object(store, "load_section", section), \
+                    um.patch.object(store, "_lock", ObservedLock()), \
+                    um.patch.object(store, "_save_all", save_all), \
+                    um.patch.object(gateway, "_resolve_var_file_path", return_value=None):
+                reply = self.send(self.start(action))
+        self.assertIn("blocked", log, "the case did not happen")
+        return reply, self.writes()
+
+    def test_the_control_starts(self):
+        reply, writes = self.probe("start", None)
+        self.assertTrue(reply["ok"], reply)
+        self.assertIn("auto", writes)
+
+    def test_the_interpreter_busy_during_the_wait(self):
+        for action in ("start", "step"):
+            with self.subTest(action):
+                reply, writes = self.probe(action, lambda st: setattr(st, "interp_state", linuxcnc.INTERP_READING))
+                self.assertFalse(reply["ok"], reply)
+                self.assertEqual(writes, [])
+                st = self.conn.stat
+                st.interp_state = linuxcnc.INTERP_IDLE
+
+    def test_homing_lost_during_the_wait(self):
+        homed = self.conn.stat.homed
+        self.addCleanup(setattr, self.conn.stat, "homed", homed)
+        reply, writes = self.probe("start", lambda st: setattr(st, "homed", (0,) * len(homed)))
+        self.assertFalse(reply["ok"], reply)
+        self.assertEqual(writes, [])
 
 
 if __name__ == "__main__":

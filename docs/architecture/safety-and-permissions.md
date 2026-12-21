@@ -715,13 +715,51 @@ joint jog before homing in E.
   purpose: the tool load (`_send_tool_load`) admits, reads the file's bytes
   and then decides the whole admission and the comparison AGAIN on a poll
   after that read (Codex R491 MT-I47) — `_write_image_renew` before that
-  second admission; its booking reads the new image. An instrumented run of
-  the whole backend (every read a window answered from its image, with its
-  caller) found no other decision that needs a newer read: the reads it
-  answers are the class, the idle and start terms and the booking of the
-  same decision, with no controller I/O between them. The move-off's HAL
-  witness reads the LIVE reader (`_reader_current_now`), never the window's
-  snapshot — it stays the later read that must agree with the image.
+  second admission; its booking reads the new image.
+  NOTHING WAITS between the image and the write (Codex R749 MT-I208/209).
+  The claim made here at 344258dc — an instrumented run "found no other
+  decision that needs a newer read, with no controller I/O between" — was
+  wrong: that run recorded only the status reads a window answered, not the
+  waits between them. Two kinds aged the image: the store's lock (a start's
+  toolsetter basis read the INI's NAME through the write's own channel —
+  which took the image — and then waited while another client saved;
+  Cycle Start and Step went out `ok: true` after the interpreter had left
+  IDLE or homing was lost) and an INI read (the declared unit read last; a
+  declaration that cannot be read, read again inside `_controller_read`
+  after its poll — a mode switch or an MDI line went out on the older
+  image). The rule now:
+  - the instance's constants (INI path, joints, axis mask, kinematics type)
+    come from the Link's SHARED status (`_link_const`) — a config read
+    never takes the image;
+  - the Link's config facts (the policy's declaration facts, the
+    axis→joint mapping, the servo period, the coordinate booking's INI
+    facts) are read in the write's thread BEFORE its window
+    (`_write_prework`) and kept per Link (an INI without a declaration too:
+    `_NO_KINS_DECL`);
+  - `_controller_read` takes the declaration facts ONCE, ABOVE its poll,
+    and its refusal path reuses them (`_ControllerRead.facts`) — the second
+    read after the poll was an older hole (since admission stage 1);
+  - a decision's own reads that may wait come FIRST — the basis, the
+    switches, the calibration record (the store), the declared unit (the
+    INI) — each reason reported in its old place (the job admission, the
+    calibration's machine step, `set_params`, the toolsetter sync's chunks,
+    run from line's values). The calibration step no longer reads the
+    switch again at its end: a save refuses to change it while a command
+    runs (`_features_change_refusal`).
+  Held by the suite's tripwire (`link_fixture.AGED_WAITS`, failed in
+  conftest): a store method, the ONE INI opener (`_ini_open`, its
+  find/findall) or `open()` in a write's thread after its image fails the
+  test — not counted: the trace's own log writes, the tool load's table
+  read before its renew, a test's own code in the window. A cold-cache
+  detector run (every call, in an imaged window, of a function that can
+  read the INI, the store or a file) listed the sites. Limits: an INI that
+  cannot be read is read again at every decision — above the poll in
+  `_controller_read`, after the image for a jog's axis→joint mapping (a
+  failed open); a wait the tripwire does not see (a lock of another
+  module, a file read through a test's double) is outside it.
+  The move-off's HAL witness reads the LIVE reader (`_reader_current_now`),
+  never the window's snapshot — it stays the later read that must agree
+  with the image.
   A HAL message admitted in its thread (`_admitted_hal_call`: the
   compensation, its method, the M6 confirmation) holds the same window from
   its admission to its right; the message reads anew.

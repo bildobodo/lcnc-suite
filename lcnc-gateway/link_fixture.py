@@ -98,8 +98,9 @@ def raw_channel(err: Any) -> Any:
 #: the fields of a Link's SHARED status a write's thread read: the write's
 #: admission must read its own channel
 SHARED_READS: list[str] = []
-#: the same in every channel: the mmap, and a constant of the instance
-_SAME_IN_EVERY_CHANNEL = {"tool_table", "ini_filename"}
+#: the same in every channel: the mmap, and the constants of the instance
+#: (the gateway reads those from the shared status on purpose, R749)
+_SAME_IN_EVERY_CHANNEL = {"tool_table", *gateway._INSTANCE_CONSTANTS}
 #: worker threads that may read the shared status while a command runs
 _MAY_READ_SHARED = {
     "poll_status",           # the poller: it is the poller's status
@@ -108,6 +109,96 @@ _MAY_READ_SHARED = {
     "_tool_edit_basis",      # the edit's basis: the write asks again
     "_features_change_refusal",   # a settings save: refuses while a command runs
 }
+
+
+#: a WAIT in a write's thread after its decision's image was taken (3b-2 B,
+#: Codex R749 MT-I208/209: the write went out on an image older than the
+#: wait) — the settings store (its lock), an INI (gateway._ini_open, its
+#: find/findall), a file open; conftest fails the test. Not counted: the
+#: trace's own log writes, the tool load's table read before its `renew`
+#: (every term decided again on a new image, Codex R491 MT-I47) and what a
+#: test's own code does in the window (a frame of a test file below the
+#: gateway's).
+AGED_WAITS: list[str] = []
+_NOT_A_DECISION = ("/logging/", "lcnc_trace.py")
+
+
+def _image_taken() -> bool:
+    mine = getattr(gateway._writing, "mine", None)
+    return mine is not None and mine[1].imaged
+
+
+def _note_wait(what: str) -> None:
+    """`what` waits now: noted when this thread's window has its image."""
+    if not _image_taken():
+        return
+    frame = sys._getframe(2)
+    where: list[str] = []
+    in_gateway = False
+    while frame is not None:
+        path, name = frame.f_code.co_filename, frame.f_code.co_name
+        if any(p in path for p in _NOT_A_DECISION) or name == "_read_table_bytes":
+            return
+        base = path.rsplit("/", 1)[-1]
+        if base.startswith("test_") and not in_gateway:
+            return              # the test's own code in the window
+        in_gateway = in_gateway or base == "gateway.py"
+        if len(where) < 8:
+            where.append(f"{base}:{name}:{frame.f_lineno}")
+        frame = frame.f_back
+    AGED_WAITS.append(f"{what} at {' < '.join(where)}")
+
+
+class _IniSeen:
+    """An INI the gateway opened: its reads noted like the open."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    def find(self, *a: Any) -> Any:
+        _note_wait("ini.find")
+        return self._inner.find(*a)
+
+    def findall(self, *a: Any) -> Any:
+        _note_wait("ini.findall")
+        return self._inner.findall(*a)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def _install_wait_notes() -> None:
+    """Once per process: every wait the gateway can do in a write's thread
+    is noted (AGED_WAITS) — the store's methods, the INI opener, open()."""
+    import builtins
+
+    import settings_store
+    if getattr(gateway, "_wait_notes_installed", False):
+        return
+    gateway._wait_notes_installed = True   # type: ignore[attr-defined]
+    for name, fn in list(vars(settings_store.SettingsStore).items()):
+        if name.startswith("_") or not callable(fn) or isinstance(fn, (staticmethod, classmethod)):
+            continue
+
+        def noted(self: Any, *a: Any, _fn: Any = fn, _name: str = name, **k: Any) -> Any:
+            _note_wait(f"store.{_name}")
+            return _fn(self, *a, **k)
+        setattr(settings_store.SettingsStore, name, noted)
+    opener = gateway._ini_open
+
+    def ini_open(path: str) -> Any:
+        _note_wait("ini.open")
+        return _IniSeen(opener(path))
+    gateway._ini_open = ini_open
+    real_open = builtins.open
+
+    def noted_open(*a: Any, **k: Any) -> Any:
+        _note_wait("open")
+        return real_open(*a, **k)
+    builtins.open = noted_open
+
+
+_install_wait_notes()
 
 
 def _writes_now(status: Any) -> bool:

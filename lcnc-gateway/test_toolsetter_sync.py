@@ -5,13 +5,19 @@ section and the INI) up to the write (FI308-02); MDI, a macro, a tool change,
 a paused step and a resume never sync. Live red, 2026-11-05: a section saved
 while the machine was off never reached the interpreter, and a program's
 M600 measured against the old #3102."""
+import tempfile
+import threading
 import unittest
 import unittest.mock
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use  # noqa: E402
-from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, MODE_AUTO  # noqa: E402
+from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, INTERP_READING, MODE_AUTO  # noqa: E402
+from linuxcnc import MODE_MANUAL, MODE_MDI  # noqa: E402
+import settings_store  # noqa: E402
 
 SECTION = {"touchX": 10, "touchY": 10, "touchZ": -179, "fastFeed": 2000, "slowFeed": 20, "traverseFeed": 500,
            "maxZTravel": 180, "retractDist": 3, "spindleZeroHeight": 180}
@@ -78,6 +84,80 @@ class TestProgramStartSync(unittest.TestCase):
                 break
             out.append((n, a))
         return out
+
+    # ── the store's wait before the decision's image (Codex R749 MT-I208) ──
+    def test_a_change_while_the_basis_waits_on_the_store_writes_nothing(self):
+        # Codex R749 (their second probe, here for good): the sync's chunks
+        # read the chosen basis again in the write thread; that read waits on
+        # the store's lock while another client saves, and the interpreter
+        # leaves IDLE during the wait. The class's image is taken AFTER the
+        # wait: from MANUAL no switch, from MDI no parameter block (at
+        # 344258dc the class took the image first: mode(MDI) / the first
+        # block went out). The change happens in the source only.
+        st = current().stat
+
+        def follows(m):   # task takes the switch (set_mode verifies it)
+            self.cmd.calls.append(("mode", (m,), {}))
+            st.task_mode = m
+            return 0
+        self.cmd.mode = follows
+        for mode in (MODE_MANUAL, MODE_MDI):
+            for change in (False, True):
+                with self.subTest(mode=mode, change=change):
+                    self.cmd.calls.clear()
+                    gateway._ts_basis, gateway._ts_basis_version = {}, 0
+                    st.task_mode, st.interp_state = mode, INTERP_IDLE
+                    log = []
+                    with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(1) as other_client:
+                        store = settings_store.SettingsStore(Path(d) / "settings.json", gateway._current_ini_path)
+                        store.save_section("toolsetter", dict(SECTION), base_rev=0)
+                        token = "a" * 32
+                        store.save_device(settings_store.token_hash(token), "test", "local")
+                        real_lock, save, read = store._lock, store._save_all, store.load_section
+                        entered, writing = threading.Event(), threading.Event()
+
+                        def in_write_thread():
+                            return threading.current_thread().name.startswith("command")
+
+                        def save_all(data, change=change):
+                            writing.set()
+                            self.assertTrue(entered.wait(2), "the sync never waited on the lock")
+                            if change:
+                                st.interp_state = INTERP_READING
+                            save(data)
+
+                        class ObservedLock:
+                            def __enter__(self):
+                                if in_write_thread() and writing.is_set() and real_lock.locked():
+                                    log.append("blocked")
+                                    entered.set()
+                                real_lock.acquire()
+
+                            def __exit__(self, *exc):
+                                real_lock.release()
+
+                        def section(name):
+                            if name != "toolsetter" or not in_write_thread() or writing.is_set():
+                                return read(name)
+                            saving = other_client.submit(store.bind, token, "local")
+                            self.assertTrue(writing.wait(2))
+                            value = read(name)
+                            self.assertTrue(saving.result())
+                            return value
+                        with unittest.mock.patch.object(gateway, "_settings_store", store), \
+                                unittest.mock.patch.object(store, "load_section", section), \
+                                unittest.mock.patch.object(store, "_lock", ObservedLock()), \
+                                unittest.mock.patch.object(store, "_save_all", save_all), \
+                                unittest.mock.patch.object(gateway, "_resolve_var_file_path", return_value=None):
+                            r = self._send({"cmd": "cycle_start"})
+                    self.assertIn("blocked", log, "the case did not happen")
+                    if not change:   # the control: the section reaches the interpreter, then AUTO
+                        self.assertTrue(r["ok"], r)
+                        self.assertTrue(self.toolsetter_mdis(), self.cmd.calls)
+                        continue
+                    self.assertFalse(r["ok"], r)
+                    self.assertEqual([(n, a) for n, a, _k in self.cmd.calls if n in ("mode", "mdi", "auto")], [],
+                                     "neither the switch nor a block nor the start")
 
     # ── which starts sync (FI308-01) ──
     def test_cycle_start_applies_the_saved_section_first(self):

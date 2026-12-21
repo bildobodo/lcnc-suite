@@ -82,6 +82,7 @@ def _no_host_nml_and_the_connection_as_found():
         # a consumer failure a test caused never reaches another test's settle (MT-I67)
         gw._err_unsecured.clear()
         link_fixture.SHARED_READS.clear()
+        link_fixture.AGED_WAITS.clear()
     yield
     if gw is not None:
         gw._nml_connectable = saved_probe
@@ -90,8 +91,11 @@ def _no_host_nml_and_the_connection_as_found():
         import link_fixture
         read, link_fixture.SHARED_READS[:] = sorted(set(link_fixture.SHARED_READS)), []
         shared = f"a thread that writes read the shared status: {', '.join(read)}" if read else None
+        waited, link_fixture.AGED_WAITS[:] = sorted(set(link_fixture.AGED_WAITS)), []
+        aged = ("a write's decision waited after its image was taken: " + "; ".join(waited[:5])
+                if waited else None)
     else:
-        shared = None
+        shared = aged = None
     if gw is not None:
         gw._source_claims[:] = claims_before
     if gw is not None and gw._link is not before:
@@ -111,3 +115,6 @@ def _no_host_nml_and_the_connection_as_found():
     # what decides a write is one poll of the write's own channel (Codex R695
     # MT-I145): the shared one may change between two fields
     assert shared is None, shared
+    # … and nothing waits between that poll and the write (Codex R749
+    # MT-I208/209: the store's lock, an INI read after the image)
+    assert aged is None, aged

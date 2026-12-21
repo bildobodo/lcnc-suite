@@ -323,9 +323,12 @@ class TheWritersOwnStatus(unittest.TestCase):
             return st.interp_state
         self.assertEqual(self.write(again), linuxcnc.INTERP_IDLE)
 
-    def test_a_failed_poll_does_not_hold_the_ini_facts_for_the_links_life(self):
-        """The bookings read the INI's name in the write: unread = the
-        conservative facts for that write, read again at the next one."""
+    def test_the_ini_facts_do_not_hang_on_a_writes_poll(self):
+        """The INI's name is a constant of the instance, read from the Link's
+        SHARED status (3b-2 B, Codex R749 MT-I208/209: read through the
+        write's own channel it took the decision's image before the INI
+        wait): a write whose own poll failed reads the same facts, and a name
+        that was read is read once."""
         self.stat.ini_filename = "/x/machine.ini"
         opened = []
 
@@ -344,7 +347,7 @@ class TheWritersOwnStatus(unittest.TestCase):
             return cfg["hook"], cfg["remapped"], cfg["unit_mm"]
         with mock.patch.object(gateway, "_coord_cfg", None), mock.patch.object(linuxcnc, "ini", Ini):
             self.stat.fails = True
-            self.assertEqual(self.write(facts), (True, None, None))
+            self.assertEqual(self.write(facts), (False, frozenset({"M6"}), 1.0))
             self.stat.fails = False
             self.assertEqual([self.write(facts) for _ in range(2)], [(False, frozenset({"M6"}), 1.0)] * 2)
         self.assertEqual(opened, ["/x/machine.ini"], "a name that was read is read once")

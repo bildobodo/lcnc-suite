@@ -7,6 +7,7 @@ off-machine. Requires the gateway venv (fastapi/msgspec are real deps):
     .venv/bin/python3 -m unittest test_command_dispatch
 """
 import asyncio
+import threading
 import os
 import unittest
 from unittest.mock import patch as _patch
@@ -468,6 +469,54 @@ class TestHandlerExecution(unittest.TestCase):
 
     def _mdis(self, cmd):
         return [a[0] for n, a, _k in cmd.calls if n == "mdi"]
+
+    def test_an_unread_declaration_is_read_before_the_decisions_image(self):
+        # Codex R749 MT-I209 (their probe, here for good): the INI names a
+        # file whose [KINS] read fails — the declaration stays unread and is
+        # read again at every decision. Homing is lost DURING the write
+        # thread's first such read: the decision's image is taken after it
+        # (the INI's name is a constant of the Link, read from its shared
+        # status — at 344258dc it took the image before the read) and refuses.
+        # The change happens in the source only; nothing patches hold or poll.
+        cmd = self._rcs()
+        st = current().stat
+        homed = st.homed
+        self.addCleanup(setattr, st, "homed", homed)
+        st.ini_filename = "/x/machine.ini"
+        self.addCleanup(setattr, gateway, "_kins_decl_cache", gateway._kins_decl_cache)
+        box = {"changed": False}
+
+        class Ini:
+            def __init__(self, path):
+                self.path = path
+
+            def find(self, section, key):
+                if (section, key) == ("KINS", "KINEMATICS"):
+                    if box["change"] and not box["changed"] and \
+                            threading.current_thread().name.startswith("command"):
+                        box["changed"] = True
+                        st.homed = (0,) * len(homed)
+                    raise OSError("not readable")
+                return None
+
+            def findall(self, _section, _key):
+                return []
+        for change in (False, True):
+            with self.subTest(change=change):
+                cmd.calls.clear()
+                st.homed = homed
+                gateway._kins_decl_cache = None
+                box.update(change=change, changed=False)
+                with unittest.mock.patch.object(linuxcnc, "ini", Ini):
+                    r = self._send({"cmd": "mdi", "text": "G0 X1"})
+                if not change:   # the control: unread, nothing refuses (TestNoNewRefusalOnThreeAxes)
+                    self.assertTrue(r["ok"], r)
+                    self.assertEqual(self._mdis(cmd), ["G0 X1"])
+                    continue
+                self.assertTrue(box["changed"], "the case did not happen")
+                self.assertFalse(r["ok"], r)
+                self.assertIn("homed", r["error"].lower(), r)
+                self.assertEqual(self._mdis(cmd), [], "no line after the declaration's read")
 
     def test_mdi_with_vars_sends_the_line_only_after_the_interpreter_took_them(self):
         cmd = self._rcs()

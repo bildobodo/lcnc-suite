@@ -275,6 +275,41 @@ class TestControllerRead(_Base):
         r = gateway._controller_read(True)
         self.assertTrue(r.state.is_estop)
 
+    def test_the_declaration_is_read_once_and_above_the_poll(self):
+        # 3b-2 B, Codex R749 MT-I209: the declaration facts are INI reads (an
+        # INI that cannot be read: at every decision); since admission
+        # package stage 1 the read read them a second time AFTER its poll —
+        # a wait between the fields the decision judges and the write. Now
+        # once, above the poll; the refusal path's second judgement reuses
+        # them (_gate_on).
+        raw = link_fixture.raw_status(current().stat)
+        raw.ini_filename = "/x/machine.ini"
+        for name in ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
+                     "_joint_jog_cache", "_axis_joint_cache"):
+            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            setattr(gateway, name, None)
+        order = []
+
+        def unreadable(path):
+            order.append("ini")
+            raise OSError("not readable")
+        real_poll = raw.poll
+
+        def poll(*a, **k):
+            order.append("poll")
+            return real_poll(*a, **k)
+        gateway._shared_status = _payload()
+        with mock.patch.object(linuxcnc, "ini", unreadable), mock.patch.object(raw, "poll", poll):
+            r = gateway._controller_read(True)
+            self.assertIsNotNone(r.state)
+            n = len(order)
+            raw.enabled = False      # a refusal: _gate_on judges the snapshot once more
+            self.assertIsNotNone(gateway._gate_on("ready", gateway._controller_read(True), True))
+        self.assertIn("ini", order, "the case did not happen: the INI was not read")
+        self.assertEqual(order.count("poll"), 2, order)
+        for part in (order[:n], order[n:]):
+            self.assertNotIn("ini", part[part.index("poll"):], order)
+
 
 # ---------------------------------------------------------------------------
 # 3. → Zero (E): the plan from the current read (R647 MT647-01, MT682-04)
@@ -498,6 +533,52 @@ class TestCompensation(_Base):
                     self.assertIsNotNone(box["at"], "the change never happened")
                     self.assertEqual(calls[box["at"]:], [], (n, r))
                     self.assertFalse(r["ok"], (n, r))
+
+    def test_on_with_a_change_during_the_declarations_read(self):
+        # Codex R749 (b) for the HAL message: the declaration is unread (its
+        # [KINS] read fails, read again at every decision) and the machine is
+        # switched off, tilted or unhomed DURING the write thread's first such
+        # read — the image is taken after it and refuses. At 344258dc the
+        # INI's name took the image before the read (MT-I209's class).
+        raw = link_fixture.raw_status(current().stat)
+        enabled, position, homed = raw.enabled, raw.actual_position, raw.homed
+        raw.ini_filename = "/x/machine.ini"
+        self.addCleanup(setattr, gateway, "_kins_decl_cache", gateway._kins_decl_cache)
+        calls = self._hal_calls()
+        box = {"change": None, "changed": False}
+
+        class Ini:
+            def __init__(self, path):
+                self.path = path
+
+            def find(self, section, key):
+                if (section, key) == ("KINS", "KINEMATICS"):
+                    if box["change"] is not None and not box["changed"] and \
+                            threading.current_thread().name.startswith("command"):
+                        box["changed"] = True
+                        box["change"]()
+                    raise OSError("not readable")
+                return None
+
+            def findall(self, _section, _key):
+                return []
+        for what, change in (("unchanged", None),
+                             ("off", lambda: setattr(raw, "enabled", False)),
+                             ("tilted", lambda: setattr(raw, "actual_position", (0.0, 0.0, 0.0, 5.0) + (0.0,) * 5)),
+                             ("unhomed", lambda: setattr(raw, "homed", (0,) * 16))):
+            with self.subTest(what):
+                calls.clear()
+                raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
+                gateway._kins_decl_cache = None
+                box.update(change=change, changed=False)
+                with mock.patch.object(linuxcnc, "ini", Ini):
+                    r = self._send({"cmd": "set_compensation", "enable": True}, rotary_at_zero=True)
+                if change is None:
+                    self.assertEqual((r, calls), ({"ok": True}, [{"compensation_enable": True}]))
+                    continue
+                self.assertTrue(box["changed"], "the case did not happen")
+                self.assertEqual(calls, [], r)
+                self.assertFalse(r["ok"], r)
 
     def test_repro_method_change_with_the_compensation_on_now(self):
         calls = self._hal_calls()

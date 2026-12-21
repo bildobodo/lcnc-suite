@@ -685,6 +685,13 @@ class _WriteStatus:
             self._seen = None
             self._hal = _HAL_UNTAKEN
 
+    @property
+    def imaged(self) -> bool:
+        """A held window whose image is taken (a poll tried, or the reader
+        snapshot): from here to the release nothing may wait — the suite's
+        tripwire reads it (link_fixture.AGED_WAITS, Codex R749)."""
+        return self._held and (self._seen is not None or self._hal is not _HAL_UNTAKEN)
+
     def hal_snapshot(self, take: Callable[[], Any]) -> Any:
         """The reader snapshot of a held window (ONE, taken at its first
         read); outside a window `take()` as it is."""
@@ -729,6 +736,23 @@ def _write_image_renew() -> None:
     mine = getattr(_writing, "mine", None)
     if mine is not None:
         mine[1].renew()
+
+
+def _write_prework(conn: Link) -> None:
+    """In a write's thread, BEFORE its window (_WriteStatus.hold): the Link's
+    config facts its decision and booking read — the policy's declaration
+    facts (_decl_facts), the axis→joint mapping and the servo period (a
+    jog's soft-limit terms), the coordinate booking's INI facts
+    (_coord_config) — each an INI read the first time, kept for the Link: in
+    the window they are memory, never a wait between the image and the
+    write (3b-2 B, Codex R749 MT-I209). Their constants come from the Link's
+    shared status (_link_const): nothing here takes an image. A fact that
+    stays unread (an INI that cannot be read) is read again where the
+    decision orders it — above its poll (_controller_read)."""
+    _decl_facts()
+    _axis_joint_map()
+    _servo_period()
+    _coord_config(conn)
 
 
 @contextlib.contextmanager
@@ -858,6 +882,33 @@ def _stat_now() -> Optional[linuxcnc.stat]:
     takes link().stat — NotConnected without one."""
     current = current_link()
     return None if current is None else current.stat
+
+
+#: the status fields that are CONSTANTS of a LinuxCNC instance — fixed from
+#: its INI when it starts, the same in every status channel of its Link
+_INSTANCE_CONSTANTS = frozenset({"ini_filename", "joints", "axis_mask", "kinematics_type"})
+
+
+def _link_const(owner: Optional[Link], name: str) -> Any:
+    """A constant of `owner`'s LinuxCNC instance (_INSTANCE_CONSTANTS: its
+    INI path, joint count, axis mask, kinematics type) — read from the
+    Link's SHARED status, never through `stat` in a write's thread: there
+    the first read takes the decision's image (_WriteStatus.hold), and a
+    config read that took it before a store or file wait let the write go
+    out on an image older than the wait (3b-2 B, Codex R749 MT-I208/209).
+    None without a Link or a value."""
+    if name not in _INSTANCE_CONSTANTS:
+        raise ValueError(f"not a constant of the instance: {name}")
+    return getattr(owner.status, name, None) if owner is not None else None
+
+
+def _ini_open(path: str) -> Any:
+    """The ONE way the gateway opens an INI (`linuxcnc.ini`, looked up at the
+    call) — a FILE read: in a write's thread never inside its decision once
+    the image is taken (the Link's facts before the window, _write_prework;
+    a decision's own reads first, by its order). The suite's tripwire fails
+    a test that reads one there (link_fixture.AGED_WAITS)."""
+    return linuxcnc.ini(path)
 
 
 def _cmd_now() -> Optional[linuxcnc.command]:
@@ -3627,6 +3678,9 @@ def get_max_jog_velocity() -> Optional[float]:
 
 
 _kins_decl_cache: Optional[dict] = None
+#: the INI was READ and declares no kinematics: kept like a declaration (an
+#: unread INI is not — None in the cache), so a decision never reads it again
+_NO_KINS_DECL: dict = {}
 
 
 def _parse_kins_decl() -> Optional[dict]:
@@ -3635,16 +3689,20 @@ def _parse_kins_decl() -> Optional[dict]:
     change without a LinuxCNC restart). Shared by build_viewer_init
     (viewer_init.kins) and the extra-pins push (live switchkins sampling).
     STAT-dependent: returns None before LinuxCNC connects — never cached,
-    so the first post-connect call parses for real."""
+    so the first post-connect call parses for real. A READ INI without a
+    declaration is kept too (_NO_KINS_DECL): it read the file again on every
+    call, six times per controller read (3b-2 B, Codex R749 MT-I209)."""
     cached = _kins_decl_cache    # ONE read (a Link change may clear it meanwhile)
+    if cached is _NO_KINS_DECL:
+        return None
     if cached is not None:
         return cached
     owner = current_link()      # the Link read through; stored only while it is current (VM-I08)
-    ini_filename = getattr(owner.stat, "ini_filename", None) if owner else None
+    ini_filename = _link_const(owner, "ini_filename")
     if not ini_filename:
         return None
     try:
-        _kini = linuxcnc.ini(ini_filename)
+        _kini = _ini_open(ini_filename)
         decl = parse_kins_config(
             _kini.find("KINS", "KINEMATICS"),
             _kini.findall("HAL", "HALCMD") or [],
@@ -3655,7 +3713,7 @@ def _parse_kins_decl() -> Optional[dict]:
 
     def put() -> None:
         global _kins_decl_cache
-        _kins_decl_cache = decl
+        _kins_decl_cache = _NO_KINS_DECL if decl is None else decl
     _owned_store("kins_decl", owner, put)
     return decl
 
@@ -3686,7 +3744,7 @@ def _declared_var_numbers() -> Optional[frozenset]:
         ini_path = getattr(_stat_now(), "ini_filename", None)
         if not ini_path:
             return None
-        ini = linuxcnc.ini(ini_path)
+        ini = _ini_open(ini_path)
         var_file = ini.find("RS274NGC", "PARAMETER_FILE")
         if not var_file:
             return None
@@ -3793,7 +3851,7 @@ def _read_ini_config(owner: Optional[Link]) -> Tuple[dict, bool]:
         if not ini_path:
             return config, False
 
-        ini = linuxcnc.ini(ini_path)
+        ini = _ini_open(ini_path)
 
         # Machine linear unit for increment conversion
         linear_unit = (ini.find("TRAJ", "LINEAR_UNITS") or "mm").strip().lower()
@@ -3918,7 +3976,7 @@ def get_nc_files_dir() -> str:
     resolved = None
     if ini_path:
         try:
-            ini = linuxcnc.ini(ini_path)
+            ini = _ini_open(ini_path)
             prefix = ini.find("DISPLAY", "PROGRAM_PREFIX")
             if prefix:
                 prefix = os.path.expanduser(prefix)
@@ -3968,7 +4026,7 @@ def get_tool_tbl_path() -> Optional[str]:
         else:
             return _tool_tbl_path
     try:
-        ini = linuxcnc.ini(ini_path)
+        ini = _ini_open(ini_path)
         tbl = ini.find("EMCIO", "TOOL_TABLE")
         if not tbl:
             return None
@@ -4128,7 +4186,7 @@ def _tool_table_scope() -> Optional[str]:
     if cached is not None and cached[0] == ini_path:
         return cached[1]
     try:
-        ini = linuxcnc.ini(ini_path)
+        ini = _ini_open(ini_path)
         database = ini.find("EMCIO", "DB_PROGRAM")
         random_tc = ini.find("EMCIO", "RANDOM_TOOLCHANGER")
     except Exception as e:  # noqa: BLE001 — named; the scope stays unknown, never nonrandom
@@ -4846,8 +4904,10 @@ async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
 
 def _current_ini_path() -> str:
     """Return the current INI file path, or 'default' if unavailable (ONE
-    look at the Link: it may go between two)."""
-    return getattr(_stat_now(), "ini_filename", None) or "default"
+    look at the Link: it may go between two) — a constant of the instance,
+    never a write's image (_link_const; the settings store keys every read
+    by it under its lock: R749 MT-I208)."""
+    return _link_const(current_link(), "ini_filename") or "default"
 
 
 def _tool_lib_error(event: str, level: str, e: Exception) -> None:
@@ -5189,7 +5249,7 @@ def read_machine_limits_from_ini(stat_obj):
     if not ini_path:
         return None
 
-    ini = linuxcnc.ini(ini_path)
+    ini = _ini_open(ini_path)
 
     def axis_limits(axis_letter: str, joint_idx: int):
         # Prefer AXIS_X/Y/Z
@@ -6612,6 +6672,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         if not is_stop:
             mine = getattr(_writing, "mine", None)
             if mine is not None and mine[0] is conn:
+                _write_prework(conn)   # the Link's config facts, BEFORE the window (R749 MT-I209)
                 held = mine[1]
                 held.hold()
         try:
@@ -6984,10 +7045,10 @@ def _coord_config(conn: Optional[Link]) -> Dict[str, Any]:
                            "delivery_invalid": None, "unit_mm": None}
     path = None
     try:
-        path = getattr(conn.stat, "ini_filename", None) if conn is not None else None
+        path = _link_const(conn, "ini_filename")
         if not path:
             raise FileNotFoundError("no INI file in the status")
-        ini = linuxcnc.ini(path)
+        ini = _ini_open(path)
         cfg["hook"] = bool((ini.find("RS274NGC", "ON_ABORT_COMMAND") or "").strip())
         cfg["remapped"] = frozenset(r.split()[0].upper() for r in (ini.findall("RS274NGC", "REMAP") or [])
                                     if r.split())
@@ -8237,8 +8298,8 @@ def _servo_period() -> Optional[float]:
         return _servo_period_cache[1]
     val: Optional[float] = None
     try:
-        ini_path = getattr(lk.stat, "ini_filename", None)
-        raw = linuxcnc.ini(ini_path).find("EMCMOT", "SERVO_PERIOD") if ini_path else None
+        ini_path = _link_const(lk, "ini_filename")
+        raw = _ini_open(ini_path).find("EMCMOT", "SERVO_PERIOD") if ini_path else None
         ns = float(raw) if raw is not None else float("nan")
         val = ns * 1e-9 if math.isfinite(ns) and ns > 0 else None
     except Exception as e:  # noqa: BLE001 — unreadable: no witness, said once per Link
@@ -8265,8 +8326,8 @@ def _sl_target_tol(joint: int, period: Optional[float]) -> float:
     accs = _joint_acc_cache[1]
     if joint not in accs:
         try:
-            ini_path = getattr(lk.stat, "ini_filename", None)
-            raw = linuxcnc.ini(ini_path).find(f"JOINT_{joint}", "MAX_ACCELERATION") if ini_path else None
+            ini_path = _link_const(lk, "ini_filename")
+            raw = _ini_open(ini_path).find(f"JOINT_{joint}", "MAX_ACCELERATION") if ini_path else None
             a = float(raw) if raw is not None else float("nan")
             accs[joint] = a if math.isfinite(a) and a > 0 else None
         except Exception:  # noqa: BLE001
@@ -11587,7 +11648,7 @@ def _remap_env() -> RemapEnv:
         path = getattr(_stat_now(), "ini_filename", None) if _stat_now() else None
         if not path:
             raise FileNotFoundError("no INI file in the status")
-        ini = linuxcnc.ini(path)
+        ini = _ini_open(path)
         dirs = ([os.path.dirname(os.path.abspath(path))]
                 + resolve_subroutine_dirs(ini.find("DISPLAY", "PROGRAM_PREFIX"), path)
                 + resolve_subroutine_dirs(ini.find("RS274NGC", "SUBROUTINE_PATH"), path))
@@ -12137,9 +12198,12 @@ async def _toolsetter_sync(armed: bool, basis: Dict[str, Any],
         _trace.emit("toolsetter.sync", set_up=True, wrote=False, digest=basis["digest"])
         return None, note
     # the start's class first (3b-2 B: this may be the start's first write)
-    r = await _apply_probe_vars_detail({str(k): v for k, v in vals.items()}, armed,
-                                       admit=lambda: ((admit() if admit is not None else None)
-                                                      or _basis_refusal(basis) or _interp_idle_refusal()))
+    def sync_admit() -> Optional[str]:
+        # the basis read FIRST — the store's lock may wait, and after the
+        # image it aged it (Codex R749 MT-I208) — reported after the class
+        changed = _basis_refusal(basis)
+        return (admit() if admit is not None else None) or changed or _interp_idle_refusal()
+    r = await _apply_probe_vars_detail({str(k): v for k, v in vals.items()}, armed, admit=sync_admit)
     _trace.emit("toolsetter.sync", set_up=True, wrote=True, taken=r["mdi_set"], digest=basis["digest"],
                 values={str(k): v for k, v in vals.items()}, persisted=r["persisted"], file_error=r["file_error"])
     if not r["mdi_set"]:
@@ -12228,10 +12292,15 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
 
     def admit() -> Optional[str]:
         # + the command's class on a current read (admission package stage 1:
-        # the dispatcher judged it on the published snapshot)
-        return (_feature_refusal(feature) or _controller_gate_refusal(job_gate, armed)
-                or (_basis_refusal(basis) if basis else None)
-                or _interp_idle_refusal() or (_probe_unit_refusal() if in_form_unit else None))
+        # the dispatcher judged it on the published snapshot). What may WAIT
+        # first — the switch and the basis (the store's lock), the declared
+        # unit (the INI) — then the terms on ONE image; each reason in its
+        # place (3b-2 B, Codex R749 MT-I208/209)
+        feature_why = _feature_refusal(feature)
+        basis_why = _basis_refusal(basis) if basis else None
+        form = _declared_linear_unit() if in_form_unit else None
+        return (feature_why or _controller_gate_refusal(job_gate, armed) or basis_why
+                or _interp_idle_refusal() or (_probe_unit_refusal(form) if in_form_unit else None))
     if purpose == "calibration" and routine is not None:
         return await _calibration_job(routine, vars_to_set, armed, conn_key, admit, effect)
     try:
@@ -12305,7 +12374,7 @@ def _ini_of(owner: Optional[Link]) -> str:
     a status that names none) — ONE read, of the Link given: a calibration's
     jobs take it once and pass it on, they never ask for the current one
     again (Codex R470 MT-I38)."""
-    path = getattr(owner.stat, "ini_filename", None) if owner is not None else None
+    path = _link_const(owner, "ini_filename")
     return path or _NO_INI
 
 
@@ -12317,19 +12386,26 @@ def _declared_linear_unit(ini: Optional[str] = None) -> Optional[str]:
     if path == _NO_INI:
         return None
     try:
-        raw = linuxcnc.ini(path).find("TRAJ", "LINEAR_UNITS")
+        raw = _ini_open(path).find("TRAJ", "LINEAR_UNITS")
     except Exception as e:  # noqa: BLE001 - an unread INI declares nothing
         _trace.emit_exc("cal.linear_units_unread", e)
         return None
     return _LENGTH_UNIT_NAMES.get(str(raw).strip().lower()) if raw else None
 
 
-def _probe_unit_refusal() -> Optional[str]:
+#: _probe_unit_refusal's default: the declared unit is read there
+_UNIT_READ_HERE = object()
+
+
+def _probe_unit_refusal(form: Any = _UNIT_READ_HERE) -> Optional[str]:
     """The probing form's values are in the machine's unit and no routine
     commands G20 / G21: the interpreter's PROGRAM unit must be that one —
     read from the status polled just before (each write's admission polls).
-    Never converted (P5-1 c, MT440-01)."""
-    form = _declared_linear_unit()
+    Never converted (P5-1 c, MT440-01). `form`: the declared unit as a
+    write's decision read it BEFORE its image (_declared_linear_unit — an
+    INI read: after the image it aged it, Codex R749 MT-I209)."""
+    if form is _UNIT_READ_HERE:
+        form = _declared_linear_unit()
     if form is None:
         return "Machine unit not read — set [TRAJ] LINEAR_UNITS"
     raw = safe_get("program_units", None)
@@ -12351,7 +12427,7 @@ def _oword_search() -> Optional[Tuple[Optional[str], str, List[str]]]:
     if not ini_path:
         return None
     try:
-        ini = linuxcnc.ini(ini_path)
+        ini = _ini_open(ini_path)
         prefix = ini.find("DISPLAY", "PROGRAM_PREFIX") or ""
         raw_sub = ini.find("RS274NGC", "SUBROUTINE_PATH") or ""
     except Exception as e:  # noqa: BLE001 - not read: no routine is proven
@@ -12778,11 +12854,19 @@ async def _cal_write_machine(record: Dict[str, Any], conn_key: Optional[str], jo
     value, rev = canonical_param(float(record["value"])), _cal_rev_of(record)
 
     def admit() -> Optional[str]:
-        return (_writer_refusal(conn_key) or _feature_refusal("probing") or _cal_origin_refusal(origin)
-                or _controller_gate_refusal(gate, True) or _probe_unit_refusal()
-                or (None if _cal_rev_of(_settings_store.calibration(origin.ini)) == rev
-                    else "The active offset changed meanwhile")
-                or _feature_refusal("probing") or _cal_origin_refusal(origin) or _writer_refusal(conn_key))
+        # what may WAIT first — the switch and the record (the store's lock),
+        # the declared unit (the INI) — then the terms on ONE image, each
+        # reason in its place (3b-2 B, Codex R749 MT-I208/209). The switch is
+        # not read again at the end: a save refuses to change it while a
+        # command runs (_features_change_refusal) — the store's lock after
+        # the image aged it; the Link and the writer once more (memory)
+        feature_why = _feature_refusal("probing")
+        record_why = (None if _cal_rev_of(_settings_store.calibration(origin.ini)) == rev
+                      else "The active offset changed meanwhile")
+        form = _declared_linear_unit()
+        return (_writer_refusal(conn_key) or feature_why or _cal_origin_refusal(origin)
+                or _controller_gate_refusal(gate, True) or _probe_unit_refusal(form)
+                or record_why or _cal_origin_refusal(origin) or _writer_refusal(conn_key))
     why: Optional[str]
     try:
         why = admit()
@@ -13919,9 +14003,14 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             if pre_tool:
                 # In this handler: an abort cancels it here too. The chosen
                 # basis, with the skip flag's clear, admitted on it.
+                def values_admit() -> Optional[str]:
+                    # the basis read FIRST (the store's lock — R749 MT-I208),
+                    # reported after the start's class
+                    changed = _basis_refusal(basis)
+                    return run_admit() or changed or _interp_idle_refusal()
                 rv = await _apply_probe_vars_detail(
                     _skip_flag_cleared({str(k): v for k, v in basis["values"].items()}), armed,
-                    admit=lambda: run_admit() or _basis_refusal(basis) or _interp_idle_refusal())
+                    admit=values_admit)
                 if not rv["mdi_set"]:
                     # a chunk its admission refused says why (nothing went out of it)
                     return {"ok": False, "error": rv["not_written"] or _basis_refusal(basis)
@@ -14499,8 +14588,11 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         in_form_unit = bool(_features.UNIT_PURPOSES & set(sets))
 
         def admit() -> Optional[str]:
-            return (next((w for w in map(_feature_refusal, feats) if w), None) or _interp_idle_refusal()
-                    or (_probe_unit_refusal() if in_form_unit else None))
+            # the switches and the declared unit FIRST (the store's lock, the
+            # INI — Codex R749 MT-I209), the terms on one image after them
+            feature_why = next((w for w in map(_feature_refusal, feats) if w), None)
+            form = _declared_linear_unit() if in_form_unit else None
+            return feature_why or _interp_idle_refusal() or (_probe_unit_refusal(form) if in_form_unit else None)
         if in_form_unit:
             link().stat.poll()
             why = _probe_unit_refusal()     # before any effect, by name (P5-1 c, MT440-01)
@@ -15708,7 +15800,7 @@ def get_machine_units() -> str:
         _set_units_fallback(True, "no INI loaded")
         return "mm"
     try:
-        lu = linuxcnc.ini(link().stat.ini_filename).find("TRAJ", "LINEAR_UNITS")
+        lu = _ini_open(link().stat.ini_filename).find("TRAJ", "LINEAR_UNITS")
         if not lu:
             _set_units_fallback(True, "[TRAJ]LINEAR_UNITS missing")
             return "mm"
@@ -16278,13 +16370,13 @@ def _coord_without_homing() -> bool:
     cached = _coord_without_homing_cache
     if cached is not None:
         return cached
-    owner = current_link()      # ONE status, stored only while its Link is current (VM-I08)
-    ini_filename = getattr(owner.stat, "ini_filename", None) if owner else None
-    kt = getattr(owner.stat, "kinematics_type", None) if owner else None
+    owner = current_link()      # stored only while its Link is current (VM-I08)
+    ini_filename = _link_const(owner, "ini_filename")
+    kt = _link_const(owner, "kinematics_type")
     if not ini_filename or kt is None:
         return False
     try:
-        nfh = (linuxcnc.ini(ini_filename).find("TRAJ", "NO_FORCE_HOMING") or "").strip()
+        nfh = (_ini_open(ini_filename).find("TRAJ", "NO_FORCE_HOMING") or "").strip()
     except Exception as e:  # noqa: BLE001 - unreadable is the closed reading
         _trace.emit_exc("policy.no_force_homing_unreadable", e)
         return False
@@ -16307,11 +16399,11 @@ def _spindle_before_homing() -> bool:
     if cached is not None:
         return cached
     owner = current_link()      # stored only while its Link is current (VM-I08)
-    ini_filename = getattr(owner.stat, "ini_filename", None) if owner else None
+    ini_filename = _link_const(owner, "ini_filename")
     if not ini_filename:
         return False
     try:
-        raw = linuxcnc.ini(ini_filename).find("DISPLAY", "WEBUI_SPINDLE_BEFORE_HOMING")
+        raw = _ini_open(ini_filename).find("DISPLAY", "WEBUI_SPINDLE_BEFORE_HOMING")
     except Exception as e:  # noqa: BLE001 - unreadable is the closed reading
         _trace.emit_exc("policy.spindle_before_homing_unreadable", e)
         return False
@@ -16355,8 +16447,7 @@ def _axis_joint_map(owner: Optional["Link"] = None) -> dict:
     if cached is not None and (owner is None or owner is current_link()):
         return cached
     if owner is None:
-        owner = current_link()   # ONE status for the INI path, the joints and the axes (package 2b)
-    stat = owner.stat if owner else None
+        owner = current_link()   # ONE Link for the INI path, the joints and the axes (package 2b)
 
     def keep(amap: dict) -> dict:
         def put() -> None:
@@ -16364,13 +16455,13 @@ def _axis_joint_map(owner: Optional["Link"] = None) -> dict:
             _axis_joint_cache = amap
         _owned_store("axis_joint_map", owner, put)
         return amap
-    ini_filename = getattr(stat, "ini_filename", None) if stat else None
+    ini_filename = _link_const(owner, "ini_filename")
     if not ini_filename:
         return _AXIS_JOINT_UNREAD
     try:
-        ini = linuxcnc.ini(ini_filename)
-        joints = getattr(stat, "joints", None)
-        axes = list(_axes_from_mask(int(getattr(stat, "axis_mask", 0) or 0)))
+        ini = _ini_open(ini_filename)
+        joints = _link_const(owner, "joints")
+        axes = list(_axes_from_mask(int(_link_const(owner, "axis_mask") or 0)))
 
         def num(raw: Optional[str]) -> Optional[float]:
             """An INI value as a finite number, or None."""
@@ -16427,8 +16518,8 @@ def _joint_jog_facts() -> dict:
     cached = _joint_jog_cache
     if cached is not None:
         return cached
-    owner = current_link()  # ONE status for the INI path (package 2b); every result
-    stat = owner.stat if owner else None   # stored only while its Link is current (VM-I08)
+    owner = current_link()  # ONE Link for the INI path (package 2b); every result
+    # stored only while its Link is current (VM-I08)
 
     def keep(facts: dict) -> dict:
         def put() -> None:
@@ -16436,11 +16527,11 @@ def _joint_jog_facts() -> dict:
             _joint_jog_cache = facts
         _owned_store("joint_jog", owner, put)
         return facts
-    ini_filename = getattr(stat, "ini_filename", None) if stat else None
+    ini_filename = _link_const(owner, "ini_filename")
     if not ini_filename:
         return _JOINT_JOG_OFF
     try:
-        ini = linuxcnc.ini(ini_filename)
+        ini = _ini_open(ini_filename)
         raw = (ini.find("DISPLAY", "WEBUI_JOINT_JOG_BEFORE_HOMING") or "").strip()
         if raw not in ("", "0", "1"):
             _trace.emit("policy.joint_jog_invalid", level="warn", value=raw[:40])
@@ -16507,9 +16598,9 @@ def _kins_mode_commands() -> Dict[int, str]:
     cmds: Dict[int, str] = {}
     owner = current_link()      # the INI and its dirs through ONE Link (VM-I08)
     try:
-        ini_filename = getattr(owner.stat, "ini_filename", None) if owner else None
+        ini_filename = _link_const(owner, "ini_filename")
         if ini_filename:
-            _ini = linuxcnc.ini(ini_filename)
+            _ini = _ini_open(ini_filename)
             dirs = _ini_config_of(owner)[0].get("subroutine_paths", [])
 
             def _source(name: str) -> Optional[str]:
@@ -16610,10 +16701,13 @@ class _ControllerRead:
     R682–R686): `state` the command policy's MachineState for the controller
     as it is NOW, `hal` the live connection's fresh reader snapshot it was
     built from (None: every reader field unknown), or `why` there is no read
-    at all (then state is None)."""
+    at all (then state is None). `facts`: the declaration facts it judged
+    with (_decl_facts, read above its poll) — a second judgement of the same
+    read takes them, never a new INI read after the image (R749 MT-I209)."""
     state: Any
     hal: Optional[Mapping[str, Any]]
     why: Optional[str]
+    facts: Optional[Dict[str, Any]] = None
 
 
 def _controller_read(armed: bool) -> _ControllerRead:
@@ -16639,7 +16733,12 @@ def _controller_read(armed: bool) -> _ControllerRead:
     (policy_state_from_payload over a payload-shaped read)."""
     if _shared_status is None:
         return _ControllerRead(None, None, _STATUS_NOT_READ)
-    base = _live_policy_state(armed)
+    # the declaration facts ONCE, ABOVE the poll (3b-2 B, Codex R749
+    # MT-I209): each an INI read the first time — read after the poll, a
+    # wait aged the image the decision judges (the second read here did
+    # that since admission package stage 1)
+    facts = _decl_facts()
+    base = _live_policy_state(armed, facts)
     try:
         link().stat.poll()
     except Exception as e:  # noqa: BLE001 - no poll, no command
@@ -16674,15 +16773,10 @@ def _controller_read(armed: bool) -> _ControllerRead:
     state = _policy_state_from_payload(
         # payload-shaped, not the wire struct: exactly the fields the rule
         # reads (test_admission_fields holds the two together)
-        cast("StatusPayload", now), armed, kins_switchable=_kins_is_switchable(),
-        twp_capable=_twp_capable(), identity_first=_identity_first(),
-        trip_unacked=_unacked_trip is not None,
-        coord_without_homing=_coord_without_homing(),
-        spindle_before_homing=_spindle_before_homing(),
-        joint_jog_before_homing=_joint_jog_facts()["enabled"])
+        cast("StatusPayload", now), armed, trip_unacked=_unacked_trip is not None, **facts)
     state = _dc_replace(state, is_estop=base.is_estop or state.is_estop,
                         is_enabled=base.is_enabled and state.is_enabled)
-    return _ControllerRead(state, hal, None)
+    return _ControllerRead(state, hal, None, facts)
 
 
 def _gate_on(gate: str, read: _ControllerRead, armed: bool) -> Optional[str]:
@@ -16690,7 +16784,8 @@ def _gate_on(gate: str, read: _ControllerRead, armed: bool) -> Optional[str]:
     if read.state is None:
         return read.why or _STATUS_NOT_READ
     why = gate_refusal(gate, read.state)
-    if why is not None and _shared_status is not None and gate_refusal(gate, _live_policy_state(armed)) is None:
+    if (why is not None and _shared_status is not None
+            and gate_refusal(gate, _live_policy_state(armed, read.facts)) is None):
         _trace.emit("policy.controller_refused", level="info", gate=gate, reason=why)
     return why
 
@@ -16804,6 +16899,7 @@ def _admitted_hal_call(conn: Link, payload: Dict[str, Any], admit: Callable[[], 
     held: Optional[_WriteStatus] = None
     mine = getattr(_writing, "mine", None)
     if mine is not None and mine[0] is conn:
+        _write_prework(conn)   # the Link's config facts, BEFORE the window (R749 MT-I209)
         held = mine[1]
         held.hold()
     try:
@@ -16964,23 +17060,30 @@ async def _manual_command(gate: str, armed: bool, *writes: Tuple[CmdOp, Optional
     return {"ok": True}
 
 
-def _live_policy_state(armed: bool):
-    """The command-policy MachineState for the CURRENT snapshot, with every
-    declaration-derived input (switchable / TWP-capable / identity-first)
-    supplied from one place, so no handler can forget one (TWP-08). Without a
-    status yet: the dispatcher's own refusal (its callers check first; the
-    dispatch refuses every command with a requirement before the first
-    status)."""
+def _decl_facts() -> Dict[str, Any]:
+    """The policy's declaration-derived inputs (switchable / TWP-capable /
+    identity-first, MDI without homing, the spindle and the jog before
+    homing) from ONE place, so no handler can forget one (TWP-08) — each
+    read from the INI once per Link and kept (an unreadable one is read
+    again: in a write's thread before its image — _write_prework, a
+    decision above its poll; 3b-2 B, Codex R749 MT-I209)."""
+    return {"kins_switchable": _kins_is_switchable(), "twp_capable": _twp_capable(),
+            "identity_first": _identity_first(), "coord_without_homing": _coord_without_homing(),
+            "spindle_before_homing": _spindle_before_homing(),
+            "joint_jog_before_homing": _joint_jog_facts()["enabled"]}
+
+
+def _live_policy_state(armed: bool, facts: Optional[Dict[str, Any]] = None):
+    """The command-policy MachineState for the CURRENT snapshot, with the
+    declaration facts (_decl_facts — `facts` when the caller read them
+    already). Without a status yet: the dispatcher's own refusal (its
+    callers check first; the dispatch refuses every command with a
+    requirement before the first status)."""
     status = _shared_status
     if status is None:
         raise PermissionError(STATE_UNKNOWN)
-    return _policy_state_from_payload(
-        status, armed, kins_switchable=_kins_is_switchable(),
-        twp_capable=_twp_capable(), identity_first=_identity_first(),
-        trip_unacked=_unacked_trip is not None,
-        coord_without_homing=_coord_without_homing(),
-        spindle_before_homing=_spindle_before_homing(),
-        joint_jog_before_homing=_joint_jog_facts()["enabled"])
+    return _policy_state_from_payload(status, armed, trip_unacked=_unacked_trip is not None,
+                                      **(_decl_facts() if facts is None else facts))
 
 
 # Cache for build_viewer_init() output. Keyed on every input that can
@@ -18054,7 +18157,7 @@ def macro_dir_state() -> Dict[str, Any]:
         out["problems"].append("No machine configuration (LCNC_INI_FILE)")
         return out
     try:
-        ini = linuxcnc.ini(ini_path)
+        ini = _ini_open(ini_path)
         raw_dir = ini.find("DISPLAY", "WEBUI_MACRO_DIR")
         raw_prefix = ini.find("DISPLAY", "PROGRAM_PREFIX") or ""
         raw_sub = ini.find("RS274NGC", "SUBROUTINE_PATH") or ""
@@ -18278,7 +18381,7 @@ def _macro_folder_path() -> Optional[str]:
     d = None
     if ini_path:
         try:
-            raw = linuxcnc.ini(ini_path).find("DISPLAY", "WEBUI_MACRO_DIR")
+            raw = _ini_open(ini_path).find("DISPLAY", "WEBUI_MACRO_DIR")
             d = _ini_dir_path(ini_path, raw) if raw else None
         except Exception as e:  # noqa: BLE001 - no folder, no signature
             _trace.emit_exc("macros.folder_path_failed", e)
@@ -18673,7 +18776,7 @@ async def apply_tool_library_import(
 def get_tool_library_dir():
     ini_path = os.environ.get('LCNC_INI_FILE')
     if ini_path:
-        configured = linuxcnc.ini(ini_path).find('DISPLAY', 'TOOL_LIBRARY_DIR')
+        configured = _ini_open(ini_path).find('DISPLAY', 'TOOL_LIBRARY_DIR')
         if configured:
             path = Path(configured).expanduser()
             return path if path.is_absolute() else Path(ini_path).parent / path
@@ -19218,7 +19321,7 @@ def _g30_letters() -> List[str]:
 
 def _g30_ini():
     ini_path = getattr(_stat_now(), "ini_filename", None)
-    return linuxcnc.ini(ini_path) if ini_path else None
+    return _ini_open(ini_path) if ini_path else None
 
 
 def _g30_limits() -> Dict[str, tuple]:
