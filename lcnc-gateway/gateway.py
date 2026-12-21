@@ -13211,16 +13211,24 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             call = macro_files.build_call(entry, values)
             if "error" in call:
                 return {"ok": False, "error": call["error"]}
+            # 3b-2 B: the macro's class (`probe`, a `FRAME machine` header
+            # adds `machineFrame`) on a current read here, and again at the
+            # forced switch and at the call's write
+            admit = _gates_admit((COMMAND_GATES[cmd], "machineFrame") if entry["frame"] == "machine"
+                                 else (COMMAND_GATES[cmd],), armed)
+            why = admit()
+            if why:
+                return {"ok": False, "error": why}
             claim = _StartClaim("run_macro")
             _source_claims.append(claim)
         try:
             seq0 = _mode_ignored_seq
-            await set_mode(linuxcnc.MODE_MDI, force=True)
+            await set_mode(linuxcnc.MODE_MDI, force=True, admit=admit)
             if not await _status_cycles(2):
                 raise ValueError("Machine status not read — try again")
             if _mode_ignored_seq != seq0:
                 raise ValueError("LinuxCNC ignored the mode switch (a jog) — nothing started")
-            await _cmd_blocking(link(), op(linuxcnc.command.mdi, call["line"]), wait=None, claim=claim)
+            await _cmd_blocking(link(), op(linuxcnc.command.mdi, call["line"]), wait=None, claim=claim, admit=admit)
         except BaseException:
             if claim.state == "pending":
                 claim.state = "unsent"
@@ -13572,17 +13580,25 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         if blocked:
             return blocked
         tool_num = finite_int(msg["tool_number"], lo=0)
+        # 3b-2 B: the class (`machineFrame`: the machine frame — LinuxCNC
+        # never checks it) on a current read before anything is written, and
+        # again at the switch and at the M6's write. The G43 after it carries
+        # none: the M6 runs by then, the interpreter is no longer idle.
+        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        why = admit()
+        if why:
+            return {"ok": False, "error": why}
         refused = await _start_guard(armed)
         if refused:
             return refused
-        await set_mode(linuxcnc.MODE_MDI)
+        await set_mode(linuxcnc.MODE_MDI, admit=admit)
         # Separate interpreter blocks are essential: within `Tn M6 G43`
         # LinuxCNC can execute SET_OFFSET while M6 is still waiting for
         # tool-changed (SET_OFFSET waits for motion, not toolchanger IO).
         # The M6 block's finish/synch barrier holds the next MDI until the
         # change completes. LinuxCNC owns this queue and clears it on abort;
         # never wait for the operator here while holding _cmd_lock.
-        await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"T{tool_num} M6"), wait=None)
+        await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"T{tool_num} M6"), wait=None, admit=admit)
         try:
             await _cmd_blocking(link(), op(linuxcnc.command.mdi, f"G43 H{tool_num}" if tool_num else "G49"), wait=None)
         except _NOT_WRITTEN as refused:
@@ -14533,7 +14549,14 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             indices = [_G5X_MAP[target]]
         else:
             return {"ok": False, "error": f"Invalid target: {target}"}
-        await set_mode(linuxcnc.MODE_MDI)
+        # 3b-2 B: the class (`probe`: the compensation off — LinuxCNC never
+        # checks it) on a current read before the switch, and again inside
+        # the switch's and the first row's write thread
+        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        why = admit()
+        if why:
+            return {"ok": False, "error": why}
+        await set_mode(linuxcnc.MODE_MDI, admit=admit)
         owner = link()                     # the Link every write and the read-back belong to (R520)
         stat = owner.stat
         stat.poll()
@@ -14545,7 +14568,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         cut: Optional[str] = None
         for p in indices:
             try:
-                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5)
+                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5,
+                                         admit=None if written else admit)
             except _NOT_WRITTEN as refused:
                 if not written:
                     raise              # nothing went out: the reason alone
@@ -14645,7 +14669,31 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         why = mdi_line_refusal(_prospect)
         if why:
             return {"ok": False, "error": f"touchoff: {why}"}
-        await set_mode(linuxcnc.MODE_MDI)
+        _snapshot_state = pstate
+
+        def _target_now() -> Tuple[Optional[str], Any]:
+            """(reason, the controller's state): the expectation and the SAME
+            route on a current read (R-02) — None when the target holds."""
+            fstate = _controller_touchoff_state(_snapshot_state)
+            why_now = touchoff_expect_check(fstate, _expect)
+            if not why_now:
+                route_now, why_route = touchoff_route(fstate, values.keys())
+                if route_now is None:
+                    why_now = why_route
+                elif route_now != route:
+                    why_now = (f"Touch-off target changed while you were entering: was "
+                               f"{touchoff_target_text(_snapshot_state.kins_type, _snapshot_state.g5x_index)}, now "
+                               f"{touchoff_target_text(fstate.kins_type, fstate.g5x_index)} "
+                               f"— re-enter the value")
+            return why_now, fstate
+
+        # 3b-2 B: the route with its target, then the class, on a current
+        # read AT the switch, inside its write thread (the target's reason
+        # is the more specific one) — a target that moved since
+        # the snapshot meets no switch at all (the check below, on the loop
+        # after it, stays: a task already in MDI sends no switch)
+        await set_mode(linuxcnc.MODE_MDI,
+                       admit=lambda: _target_now()[0] or _controller_gate_refusal(COMMAND_GATES[cmd], armed))
         # R-02 (implementation review 2026-09-15): the checks above ran on
         # the PUBLISHED snapshot, which lags the controller — one stale
         # frame was enough to accept a G54 touch-off while STAT already
@@ -14658,17 +14706,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # command interleaves, and no shipped config declares a
         # [HALUI]MDI_COMMAND that could write from outside. The explicit
         # fixture in the G10 below covers the remainder.
-        _fstate = _controller_touchoff_state(pstate)
-        reason = touchoff_expect_check(_fstate, _expect)
-        if not reason:
-            _route2, _r2 = touchoff_route(_fstate, values.keys())
-            if _route2 is None:
-                reason = _r2
-            elif _route2 != route:
-                reason = (f"Touch-off target changed while you were entering: was "
-                          f"{touchoff_target_text(pstate.kins_type, pstate.g5x_index)}, now "
-                          f"{touchoff_target_text(_fstate.kins_type, _fstate.g5x_index)} "
-                          f"— re-enter the value")
+        reason, _fstate = _target_now()
         if reason:
             _trace.emit("touchoff.refused", level="warn", letters=sorted(values),
                         reason=reason, kins_type=_fstate.kins_type,
@@ -14825,7 +14863,15 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _trace.emit("twp.capture_refused", level="warn", reason=reason,
                         kins_type=pstate.kins_type, g5x_index=pstate.g5x_index)
             return {"ok": False, "error": reason}
-        await set_mode(linuxcnc.MODE_MDI)
+        # 3b-2 B: twp_capture_check (the class `twpCapture`) on a current
+        # read here, at the switch and at G69's write — the snapshot above
+        # may be a poll old (a plane defined, a fixture or G92 changed since)
+        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        why = admit()
+        if why:
+            _trace.emit("twp.capture_refused", level="warn", reason=why, stage="controller")
+            return {"ok": False, "error": why}
+        await set_mode(linuxcnc.MODE_MDI, admit=admit)
         st = link().stat
         st.poll()
         rot = finite_float(getattr(st, "rotation_xy", 0.0) or 0.0)
@@ -14851,12 +14897,13 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
 
         step_link: Optional[Link] = None     # the Link the last step was written through
 
-        async def capture_step(line: str, wait: int) -> int:
+        async def capture_step(line: str, wait: int,
+                               step_admit: Optional[Callable[[], Optional[str]]] = None) -> int:
             nonlocal step_link
             with capture_part(line):
                 step_link = link()
-                return await _cmd_blocking(step_link, op(linuxcnc.command.mdi, line), wait=wait)
-        rc = await capture_step("G69", 10)
+                return await _cmd_blocking(step_link, op(linuxcnc.command.mdi, line), wait=wait, admit=step_admit)
+        rc = await capture_step("G69", 10, admit)   # the first write only: G68.3 defines the plane the class forbids
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="G69")
             return {"ok": False, "error": "Capture plane failed at G69 — see the error channel"}
@@ -14965,7 +15012,14 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         why = mdi_line_refusal(line)          # before the mode switch (Codex R366 VM-I11)
         if why:
             return {"ok": False, "error": f"set_wcs: {why}"}
-        await set_mode(linuxcnc.MODE_MDI)
+        # 3b-2 B: the class on a current read here, at the switch and at the
+        # write (require_no_eoffset above read the compensation once, on the
+        # loop, before the queue)
+        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        why = admit()
+        if why:
+            return {"ok": False, "error": why}
+        await set_mode(linuxcnc.MODE_MDI, admit=admit)
         ci = p - 1
         # Capture the PRE-write triple first: the mixed-angle decision
         # needs it to falsify the prior stamp (a foreign G10 between our
@@ -14973,7 +15027,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         prewrite = [finite_float(_wcs_cache[ci].get(k, 0.0))
                     for k in ("x", "y", "z")]
         owner = link()                     # the Link the write and its read-back belong to (R520)
-        rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5)
+        rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5, admit=admit)
         if _cmd_rc_failed(rc):
             # F-G5X (v2 §7, R518 MT-I57, R519 Rest B): an ERROR or an unknown
             # completion writes nothing into the cache and stamps nothing — and
@@ -16511,6 +16565,20 @@ def _gate_admit(gate: str, armed: bool) -> Callable[[], Optional[str]]:
     R217): called before the queue for the early reason and again INSIDE the
     write's thread, where it polls STAT itself."""
     return lambda: _controller_gate_refusal(gate, armed)
+
+
+def _gates_admit(gates: Tuple[str, ...], armed: bool) -> Callable[[], Optional[str]]:
+    """Several classes judged on ONE current controller read — the first
+    refusal, or None — as a write's `admit` like _gate_admit (3b-2 B: a
+    `FRAME machine` macro is `probe` AND `machineFrame`)."""
+    def admit() -> Optional[str]:
+        read = _controller_read(armed)
+        for gate in gates:
+            why = _gate_on(gate, read, armed)
+            if why:
+                return why
+        return None
+    return admit
 
 
 def _start_admit(gate: str, armed: bool) -> Callable[[], Optional[str]]:
@@ -19058,9 +19126,16 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
         if any(abs(by_letter[L] - based[L]) > 1e-6 for L in values):
             return {"ok": False, "confirmed": True, "values": by_letter,
                     "error": "G30 changed meanwhile — reload"}
-        await set_mode(linuxcnc.MODE_MDI)
+        # 3b-2 B: the class (`g30Write`: the machine frame) on a current read
+        # after the synch was awaited, and again at the switch and the write
+        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        why = admit()
+        if why:
+            return {"ok": False, "confirmed": True, "values": by_letter, "error": why}
+        await set_mode(linuxcnc.MODE_MDI, admit=admit)
         conn = link()
-        rc = await _cmd_blocking(conn, op(linuxcnc.command.mdi, " ".join(f"#{keys[L]}={v:.6f}" for L, v in values.items())), wait=5)
+        rc = await _cmd_blocking(conn, op(linuxcnc.command.mdi, " ".join(f"#{keys[L]}={v:.6f}" for L, v in values.items())), wait=5,
+                                 admit=admit)
         if _cmd_rc_failed(rc):
             return {"ok": False, "confirmed": False, "error": "LinuxCNC did not take the G30 values"}
         try:

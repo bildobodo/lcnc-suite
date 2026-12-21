@@ -236,7 +236,7 @@ class TestControllerRead(_Base):
         self.assertEqual([n for n, there in seen if not there], [])
 
     def test_the_fixture_kinematics_and_tilt_are_read_now(self):
-        self._switchable(twp=False)
+        self._switchable(twp=False, identity_first=True)   # raw 0 = the machine frame
         self.reader.snapshot(kins_type=1, z_eoffset_enable=False)   # trt: raw 1 identity
         current().stat.g5x_index = 3
         current().stat.actual_position = (0.0, 0.0, 0.0, 12.0, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -1467,6 +1467,109 @@ class TestNoNewRefusalOnThreeAxes(_Base):
         current().stat.task_mode = linuxcnc.MODE_MDI
         r = self._send({"cmd": "go_to_zero"}, task_mode=linuxcnc.MODE_MDI)
         self.assertTrue(r["ok"], "→ Zero on a 3-axis machine reads no reader field")
+
+
+
+# ---------------------------------------------------------------------------
+# 11. 3b-2 B (plan v3 B, v8): a command's class at its mode switch and its
+#     FIRST write, on a current read — what LinuxCNC itself never checks:
+#     the compensation off (`probe`) and the machine frame (`machineFrame`).
+#     The snapshot the dispatcher judged on may be a poll old.
+# ---------------------------------------------------------------------------
+class TestClassAtTheFirstWrite(_Base):
+
+    def setUp(self):
+        super().setUp()
+        self._mode_follows()
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
+        st = current().stat
+        st.g5x_offset, st.g92_offset = (0.0,) * 9, (0.0,) * 9
+
+    def _sent(self):
+        return [n for n in self._names() if n in ("mode", "mdi")]
+
+    def _at_the_switch(self, **pins):
+        """The controller takes the switch; the reader shows `pins` from then on."""
+        took = self.cmd.mode
+
+        def mode(m):
+            r = took(m)
+            self.reader.snapshot(**{"kins_type": 0, "z_eoffset_enable": False, **pins})
+            return r
+        self.cmd.mode = mode
+
+    # --- the compensation: clear_wcs, set_wcs, a macro ------------------------
+    def test_clear_wcs_with_the_compensation_on_since_the_snapshot(self):
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=True)
+        r = self._send({"cmd": "clear_wcs", "target": "G54"})
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(self._sent(), [], "neither the switch nor a row")
+
+    def test_clear_wcs_with_the_compensation_on_at_the_switch(self):
+        self._at_the_switch(z_eoffset_enable=True)
+        r = self._send({"cmd": "clear_wcs", "target": "G54"})
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._sent(), ["mode"], "the switch went out, no row")
+
+    def test_set_wcs_with_the_compensation_on_at_the_switch(self):
+        self._at_the_switch(z_eoffset_enable=True)
+        r = self._send({"cmd": "set_wcs", "target": "G54", "x": 1.0})
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._sent(), ["mode"])
+
+    def test_clear_wcs_unchanged_writes_its_row(self):
+        # (the read-back after it is test_coord_gateway's)
+        self._send({"cmd": "clear_wcs", "target": "G54"})
+        self.assertEqual(self._sent(), ["mode", "mdi"])
+        self.assertEqual(self._mdi_lines(), ["G10 L2 P1 X0 Y0 Z0 A0 C0 R0"])
+
+    # --- the machine frame: a tool change ------------------------------------
+    def test_a_tool_change_in_another_frame_since_the_snapshot(self):
+        self._switchable(twp=False, identity_first=True)   # raw 0 = the machine frame
+        self.reader.snapshot(kins_type=1, z_eoffset_enable=False)     # TCP now
+        r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
+        self.assertEqual(self._sent(), [], "neither the switch nor the M6")
+
+    def test_a_tool_change_in_another_frame_at_the_switch(self):
+        self._switchable(twp=False, identity_first=True)   # raw 0 = the machine frame
+        self._at_the_switch(kins_type=1)
+        r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._sent(), ["mode"], "no M6")
+
+    def test_a_tool_change_unchanged_sends_m6_and_g43(self):
+        self._switchable(twp=False, identity_first=True)   # raw 0 = the machine frame
+        r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self._mdi_lines(), ["T3 M6", "G43 H3"])
+
+    # --- the capture's rules -------------------------------------------------
+    CAPTURE_SNAPSHOT = dict(kins_type=0, twp_defined=False, g5x_index=1,
+                            wcs_table=[{"a": 0.0, "b": 0.0, "c": 0.0}], g92_offset=(0.0,) * 9)
+
+    def test_capture_with_a_plane_defined_since_the_snapshot(self):
+        self._switchable(twp=True)
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False, twp_defined=True)
+        r = self._send({"cmd": "twp_capture"}, **self.CAPTURE_SNAPSHOT)
+        self.assertEqual(r, {"ok": False, "error": "A plane is already defined — press Clear plane first"})
+        self.assertEqual(self._sent(), [], "neither the switch nor G69")
+
+    def test_capture_with_a_plane_defined_at_the_switch(self):
+        self._switchable(twp=True)
+        self._at_the_switch(twp_defined=True)
+        r = self._send({"cmd": "twp_capture"}, **self.CAPTURE_SNAPSHOT)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self._sent(), ["mode"], "no G69")
+
+    # --- a touch-off: its route and target before the switch ------------------
+    def test_a_touch_off_whose_fixture_moved_since_the_snapshot_sends_no_switch(self):
+        current().stat.g5x_index = 2                       # the controller: G55
+        r = self._send({"cmd": "touchoff", "axes": {"X": 1.5}, "expect": {"kins_type": 0, "g5x_index": 1}},
+                       kins_type=0, g5x_index=1)           # the snapshot: G54
+        self.assertFalse(r["ok"], r)
+        self.assertIn("target changed", r["error"])
+        self.assertEqual(self._sent(), [], "the switch is admitted on the target too")
 
 
 if __name__ == "__main__":

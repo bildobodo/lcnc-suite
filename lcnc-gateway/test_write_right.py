@@ -514,6 +514,8 @@ class TestASequenceCutShort(_Right):
         fstate = types.SimpleNamespace(kins_type=0, g5x_index=1)
         sent = []
         for p in (mock.patch.object(gateway, "check_command", lambda *_a, **_k: None),
+                  # the class on the controller's read (3b-2 B) is stubbed with the dispatcher's
+                  mock.patch.object(gateway, "_controller_gate_refusal", lambda *_a: None),
                   mock.patch.object(gateway, "require_no_eoffset", lambda: None),
                   mock.patch.object(gateway, "touchoff_route", lambda *_a: ("mdi", None)),
                   mock.patch.object(gateway, "touchoff_expect_check", lambda *_a: None),
@@ -548,6 +550,7 @@ class TestASequenceCutShort(_Right):
                 new.append(pool.submit(_replace_link).result(5))
         with contextlib.ExitStack() as stack:
             for name, value in (("check_command", lambda *_a, **_k: None), ("require_no_eoffset", lambda: None),
+                                ("_controller_gate_refusal", lambda *_a: None),   # 3b-2 B, as check_command
                                 ("touchoff_route", lambda *_a: (route, None)),
                                 ("touchoff_expect_check", lambda *_a: None),
                                 ("_live_policy_state", lambda _a: fstate),
@@ -675,6 +678,7 @@ class TestASequenceCutShort(_Right):
                   mock.patch.object(gateway, "_reader_get", reader.get),
                   mock.patch.object(gateway, "require_no_eoffset", lambda: None),
                   mock.patch.object(gateway, "check_command", lambda *_a, **_k: None),
+                  mock.patch.object(gateway, "_controller_gate_refusal", lambda *_a: None),   # 3b-2 B
                   mock.patch.object(gateway, "_settle_datum_after_m535", datum),
                   mock.patch.object(gateway, "_adopt_m535_datum", lambda *_a, **_k: True)):
             self.enterContext(p)

@@ -728,16 +728,21 @@ class FolderAdmission(Routes):
 class RunMacro(_Folder):
     def setUp(self):
         super().setUp()
+        # on, homed and idle on the controller's own read (the macro's class
+        # is judged there at the switch and the write, 3b-2 B); in MDI
+        from test_button_gates import controller_reads
+        controller_reads(current().stat, task_mode=linuxcnc.MODE_MDI)
         gateway._skip_flag_unknown = False
         gateway._rfl_task = gateway._rfl_flag_task = None
         self.jog = False
+        self.comp = False
         # the reader: fresh on the live connection, its jog pin the test's
-        # `self.jog` at each read (None: unread), the compensation off
+        # `self.jog` at each read (None: unread), the compensation `self.comp`
         case = self
 
         class Pins(dict):
             def get(self, field, default=None):
-                return {"jog_active": case.jog, "z_eoffset_enable": False}.get(field, default)
+                return {"jog_active": case.jog, "z_eoffset_enable": case.comp}.get(field, default)
         publish_reader(self, gateway, Pins())
         p = patch.object(gateway, "permission_reasons", lambda s: {})
         p.start()
@@ -769,6 +774,16 @@ class RunMacro(_Folder):
         self.assertEqual(self.cmd.calls, [("mode", linuxcnc.MODE_MDI), ("mdi", "o<face_top> call [1.5] [400]")],
                          "the switch is sent although task is in MDI: it empties the subroutine cache")
         self.assertEqual([(c.what, c.state) for c in gateway._source_claims], [("run_macro", "sent")])
+
+    def test_the_compensation_on_since_the_snapshot_runs_nothing(self):
+        # 3b-2 B: the macro's class (`probe`) on a current read — the
+        # published snapshot said off; nothing is switched or sent
+        self.comp = True
+        r = self.send()
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertIsNotNone(r["error"])
+        self.assertEqual(self.cmd.calls, [])
+        self.assertEqual(gateway._source_claims, [], "no start claim either")
 
     def test_another_revision_runs_nothing(self):
         r = self.send(revision=rev("what the operator saw"))

@@ -128,6 +128,10 @@ class _G30Case(unittest.TestCase):
         self.addCleanup(lambda: (setattr(gateway, "_cmd_lock", None), setattr(gateway, "_var_file_lock", None)))
         gateway._cmd_lock = gateway._var_file_lock = None
         connect_fake(self, cmd=self.task)
+        # on, homed, idle and standing on the controller's own read: set_g30
+        # judges its class there at the switch and the write (3b-2 B)
+        from test_button_gates import controller_reads
+        controller_reads(current().stat)
         current().stat.axis_mask = XYZAC
         current().stat.task_mode = linuxcnc.MODE_MDI
         current().stat.interp_state = linuxcnc.INTERP_IDLE
@@ -163,6 +167,20 @@ class TestG30Write(_G30Case):
         self.assertEqual(self.task.calls[1], ("mdi", "#5181=120.000000 #5183=-30.000000"))
         self.assertEqual((self.file(5181), self.file(5183)), (120.0, -30.0))
         self.assertNotIn("open_axes", r)
+
+    def test_the_class_closed_during_the_synch_writes_nothing(self):
+        # 3b-2 B: g30Write on a current read after the awaited synch — the
+        # machine went unhomed meanwhile (the published snapshot says homed)
+        synch = self.task.task_plan_synch
+
+        def synch_then_unhomed():
+            synch()
+            current().stat.homed = (0,) * 16
+        self.task.task_plan_synch = synch_then_unhomed
+        r = self.send({"cmd": "set_g30", "values": {"x": 120.0}, "based_on": self.stored()})
+        self.assertEqual((r["ok"], r["confirmed"], r["values"]["X"]), (False, True, 100.0), r)
+        self.assertEqual(r["error"], gateway._controller_gate_refusal("g30Write", True))
+        self.assertEqual(self.task.names(), ["synch"], "no switch, no values")
 
     def test_a_synch_that_publishes_no_new_file_proves_nothing(self):
         # Codex R22 OP22-01: synch answers RCS_DONE even when save_parameters
