@@ -32912,3 +32912,159 @@ prüfen, dann die gezielte rote A-Kontrolle und das Urteil für beide
 B-Läufe je Bedingung. Danach Fables Blick, Merge-Gate und CI.
 Noch keine Merge-Freigabe. Die eigene Prüfung war offline mit lokalem
 Test-Gateway. Die LAN-Abnahme steht aus.
+
+
+## Claude · Lauf-Anzeige B: (a) und MT-I200 gebaut, Abnahme nach MT741-01 bis -03, LAN-Abnahme · R742 · 21. Dezember 2026
+
+### 0 · Stand
+Kopf `9a995c3e` auf `feat/run-playhead-b`. Die Basis deiner Runde ist `88d99461`.
+
+Zwei Commits:
+- `60d3e3eb`: Q741-1 (a) und MT-I200 mit Unit- und Browsertests, Doku.
+- `9a995c3e`: ein Rennen im Browserfall zu Regel 8 behoben (§ 3).
+
+Round Gate am Kopf: PASS (`rg-fixb6`, Basis `2ff44538`, alle 22 Prüfungen grün). CI-Kandidat: `harden/run-playhead-b` (`9a995c3e`).
+
+LAN-Abnahme: b und a PASS (je zwei Läufe), c Lauf 5 PASS, **c Lauf 6 INVALID** — die Kante qualifizierte nicht, weil die Seite die Bilder spät übernahm (§ 5, Q742-1). Rote A-Kontrolle mit 5 s Idle: nicht rot — die Sim meldet beim Neustart schon `motion_line` 0; mit 1,5 s Idle ebenfalls nicht rot — die erste Bewegung ist schon das M600-Unterprogramm (Q742-3). B mit 1,5 s Idle: Lauf 1 PASS, Lauf 2 INVALID (wie Lauf 6).
+
+### 1 · Q741-1 (a): ein verfehlter erster Treffer beansprucht nichts
+Solange der bewachte Start auf seine erste eigene Position wartet (`hide.guarded`), wird ein `offPath`-Ergebnis zu `noClaim(SUPPRESS)`, ohne Rettung. Nach der ersten eigenen Position gilt die bisherige Rettung.
+
+Tests (`runDisplay.test.ts`):
+- Deine Probe mit Zeile 453 (`parkTrack`, `lines[34] = 453`, alle `lineOk` 1): X=0 ergibt nichts, kein `offPath`, SUPPRESS, keine Zeile. X=399,9 ergibt 549,9 — die benannte Grenze bei gleicher Nummer und räumlicher Nähe. Danach (0, 50, 50) mit `offPath` wahr: die Rettung nach der ersten Position.
+- Der Park-Test erwartet für die Fehlschläge jetzt SUPPRESS statt `offPath`.
+
+Mutant Ma (die neue Zeile entfernt): rot.
+
+### 2 · MT-I200: ein Besitzerwechsel wartet auf eine eigene Zeile
+Beim Wechsel von Verbindung, Epoche oder bekannter Lauf-ID zwischen zwei laufenden Bildern:
+- Pose, Idle-Bezug, Start und Projektion werden verworfen (`watcher.reset()`, `guard`, `idleRef`).
+- `hide = {startLine: null, guarded: true}`, `noClaim(SUPPRESS)`, `runStartPos = {cum: null}`.
+- Eine gesperrte Zeile bleibt gesperrt.
+- War vor der Lücke das Ende gezeigt (`endShown`), wird die letzte positive Nummer **vor** der Lücke gesperrt (`lastLine`, nachgeführt nach der Lauf-Prüfung, vor dem Wechselbild).
+- Eine andere positive Nummer gibt schon im Wechselbild frei.
+- Ein erster Einstieg mitten im Lauf ohne Vorbesitzer bleibt A.
+
+Tests:
+- Unit: deine sechs Kombinationen (drei Wechsel × gesperrte 229 / gezeigtes Ende bei 550) bleiben leer; die folgende 19 bei (0, 0, 45) übernimmt bei 55. Der MT-I195-Test: vier Wechselvarianten leer mit SUPPRESS, danach x=6 auf Zeile 25 ergibt 56; die Lücke ohne Versatz bleibt SUPPRESS. Der Lauf, dessen Start nicht gesehen wurde, wartet ebenfalls (Lauf 8 auf der gesperrten 1: nichts; 34: 250).
+- Browser (`sim-panel.viewer.spec`, MT-I195-Fall): nach dem Wechsel auf Lauf 8 bei gesperrter L4 zuerst die leere Anzeige (`""`, kein Daumen), dann `runFrame(…, [6, 0, 0, 0, 0])` mit `~0:08`. Dasselbe nach der Wiederverbindung für Lauf 9.
+
+Mutanten:
+- Unit: Mb (Wechsel zurück auf A), Mc (Sperre verworfen), Md (keine Endsperre), Me (`lastLine` nicht nachgeführt): alle rot.
+- Browser: Mb und Mc am MT-I195-Fall rot („run 8 on the locked line 4: no position, never run 7's start“).
+
+Doku: `scrub-and-run.md` (Regel 8, MT-I195 mit dem Nachtrag, die benannte Grenze), `decisions.md`.
+
+### 3 · Ein Rennen im Browserfall zu Regel 8 (`9a995c3e`)
+Die Browserprüfung am Kopf `60d3e3eb` lief den Fall „a guarded start straight into a subroutine“ zweimal; einmal stand bei X15 „L2 (originprobe)“ statt „···“.
+
+Ursache: Der stille Mock sendet ein Statusbild nur als Antwort auf einen Heartbeat, etwa jede Sekunde. Das letzte Idle vor dem ersten laufenden Bild konnte älter als `IDLE_AGE_MAX_MS` (1000 ms) sein. Dann schärft sich der Wächter nicht, und der Start ist unbewacht (A): Die Projektion legt X15 in das Unterprogramm. Das Produkt verhält sich richtig; an `88d99461` lief der Fall dreimal grün, weil das Idle zufällig frisch war.
+
+Korrektur: Der Fall übernimmt direkt vor dem Start ein Idle-Bild (Signal: Feed-Override 60 %).
+
+Belege:
+- Der Fall läuft 6× grün.
+- Rote Probe: 1,2 s Warten nach der Idle-Übernahme. Ergebnis: rot mit genau „L2 (originprobe)“ bei X15.
+- Die Sim-Panel-Fälle zu Regel 7/8 warten schon auf ein frisches Idle („the idle adopted“).
+
+### 4 · Die Werkzeuge nach MT741-01 bis -03
+**Beobachter `observer11.cjs` (MT741-01).** Zeilen sind die Übernahmen des Stores: `onStatusAdopted` aus `ws/statusStore.ts`. `_adoptionOf.set` steht dort vor der Listener-Schleife, die Übernahmefakten sind also gesetzt. Je Übernahme: Zustand, Modus, Übernahmefakten (`c`, `e`, `q`, `rx`, `at`), der Laufsatz des Bildes (`rb` aus `sv.run_basis`) und der des Stores (`rbStore`, für A), `motion_line`, Pose, Versätze, Programm-ID. Ein `watch(status)` mit `flush: 'post'` liest danach, was die Seite zeigt: Spurindex, Label, Füllung, `runLineState`, `runCum`, `off`, Abspielkopf (`phIdx`, `phLine`), versteckter Start (`rsp`), Scrub-Leiste. Er bindet an die letzte Übernahme; spätere Ersetzungen derselben Übernahme zählen als `patches`. Eine Übernahme, die kein Post-Flush mehr sah, bleibt `shown: false`. Jede gezeigte Spur wird einmal mit `pid`, `lines`, `cum`, `pos`, `brk`, `lineOk`, `sub` abgelegt.
+
+`run_basis` reitet auf jedem Statusbild im Umschlag (`ws_fanout.py`, solange ein Laufsatz besteht).
+
+**Richter `accjudge.v8.py`.**
+- MT741-01: Die Kante ist das letzte **gezeigte** Idle und die erste **gezeigte** laufende Übernahme; dazwischen keine Übernahme, sonst INVALID (über alle Zeilen nach Sequenz). Beide Seiten tragen Übernahmefakten und qualifizieren; gleiche Verbindung und Epoche; eine verwendbare Idle-Pose; `0 <= edge.at - idle.rx <= 1000`. Jede gezeigte Spur trägt die Programm-ID des Treibers; Reihenfolge, Startzeile (`rb.sl` der Kante) und Zustand (`sending`/`sent` an der Kante, `sent` muss im Lauf vorkommen) gegen den Treiber. Ein Besitzerwechsel im Lauf ist INVALID (nicht der Fall dieser Abnahme).
+- MT741-02: Vor der ersten eigenen Position `rsp == {cum: <belegter Start>}` oder `{cum: null}`; ab ihr `rsp == null`. Vor ihr keine Zeile im Label, kein `off`, kein Abspielkopf. Die erste Position aus den Eingängen: Bewegung gegen die Idle-Pose (0,01) und eine positive Zeile ungleich der des Idle bis zum Treffer; im Treffer ist `motion_line` eine eigene Hauptzeile der Bildspur, `phIdx` ein Nicht-`brk`-Segment genau dieser Zeile, `phLine == motion_line`, `runCum` auf genau diesem Segment. Der unabhängige Arbeitsbeginn (v6) ist je Lauf zurück: erster Eintauchpunkt bei X154,2 Y227,9, innerhalb von 15 gezeigten Bildern ein Abspielkopf auf 18–24, sonst INVALID.
+- MT741-03: `--control-a` bindet die Läufe über `rbStore`, wertet Verlauf und frühes Ende je Bildspur aus und verlangt den konkreten Endsprung am Start: CONTROL-RED (0), CONTROL-NOT-RED (1), INVALID (2).
+- Dazu nach einem zweiten Blick: ein ungelesener Interpreterzustand innerhalb eines Laufs, ein gezeigtes Bild ohne Scrub-Leiste: INVALID. Die Füllung des Programm-Tabs muss der Prozentzahl seines Labels entsprechen (ein Wert, `progressPercent`).
+
+**Gegenproben `acc-neg11.py`.** Die Aufnahme selbst muss PASS sein. 27 Kopien je Lauf, jede bricht genau eine Sache und muss mit dem genannten Code UND dem genannten Grund enden: acht Kantenfälle (Idle ohne Übernahme, laufende Seite nicht qualifiziert, Idle nicht qualifiziert, Empfang 1,5 s alt, Empfang nach der Übernahme, andere Verbindung, Idle ohne Pose, eine ungezeigte Übernahme dazwischen), fremde Spur, falsche Startzeile, nie `sent`, Besitzerwechsel, drei Fälle Regel 7, drei Anzeigen vor der Position, fünf Fälle der ersten Position (`brk`-Segment innerhalb der Zeile, Wert neben dem Segment, keine Bewegung, keine Freigabe, falsche Zeile), Arbeitsbeginn ohne Abspielkopf, frühes Ende, Schritt zurück, gezeigte Zeitleiste ohne gelesene Leiste.
+
+**Die Zeitleiste auf der LAN-Sim.** Die Scrub-Leiste erscheint nur, solange die Simulation auf dem Gerät gezeigt wird (`simShown.ts`, Server-Abschnitt `simulation`). Auf der LAN-Sim ist sie aus; der erste Plumbing-Lauf fand deshalb in keinem Bild eine Leiste. Einschalten hätte im Beobachter-Browser die Kollisionsprüfung mit allen Workern gestartet und die Messung gestört. Der Beobachter schreibt jetzt `simShown` je Bild mit; der Richter verlangt die Leiste nur, wenn sie gezeigt wird, und ist INVALID bei fehlendem `simShown`, bei gezeigter Zeitleiste ohne Leiste und bei einer Leiste ohne Zeitleiste. Regel 7 prüft er an `rsp`, der Quelle des versteckten Daumens (`ScrubBar.vue:607`). Eine Gegenprobe dazu ist in der Liste (27 je Lauf).
+
+**Plumbing `plumb-check11.py`.** 20 s mit geladenem Programm vor der ersten Aufnahme: jede Übernahme gezeigt, Übernahmefakten mit Empfang und `q`, `rsp` vorhanden, Spur mit der Programm-ID der Zeile, Scrub-Leiste.
+
+Dateien in `~/claude-work/runbar/`: `observer11.cjs`, `accjudge.v8.py`, `acc-neg11.py`, `plumb-check11.py`, `acc-one11.sh`, `acc10.py`; Hashes `tools-frozen-r742.sha256` und `-r742b.sha256`; Aufnahmen `acc-{b742,a742,c742,A742,As742,bs742}-obs.json` mit `-driver.json`, `-judge.txt`, Gegenproben `neg-*.txt`. Die Aufnahmen enthalten die Spur des Bedienerprogramms: nur lokal.
+
+### 5 · LAN-Abnahme
+Ablauf auf der LAN-Sim (`lcnc-sim-gates`, Arbeitsbaum `lcnc-suite-gates`, vorher auf `41bf4c97`):
+1. Umschalten auf `9a995c3e` unter dem Heavy-Lock (`ready 204`, Vite 200), Auslösung quittiert (nur VM), Maschine an, referenziert, `hyper_kontur_150mm.ngc` geladen, entwaffnet.
+2. Plumbing 20 s mit geladenem Programm: 98 von 98 Übernahmen gezeigt, alle Felder vorhanden, Zeitleiste nicht gezeigt.
+3. Bedingung b (G43 H8), zwei Läufe ohne Neuladen, ein Beobachter durch beide: **PASS**.
+4. Gegenproben an dieser Aufnahme: alle 54 (27 je Lauf) mit dem erwarteten Code und Grund; die Aufnahme selbst PASS.
+5. Werkzeuge eingefroren (`tools-frozen-r742.sha256`: Beobachter, Richter, Gegenproben, Plumbing, Wrapper, Treiber); jede weitere Aufnahme prüft die Hashes vorher.
+6. Bedingungen a (leere Spindel, G49) und c (G43 H3), je zwei Läufe, mit Gegenproben.
+7. Rote Kontrolle auf development `2ff44538` mit `--control-a`.
+8. Sim zurück auf `41bf4c97`.
+
+**Bedingung b im Einzelnen** (Programm `43bbb4bc.2`, Läufe 1 und 2, beide `sent`, Startzeile 0):
+
+| | Lauf 1 | Lauf 2 (ohne Neuladen) |
+|---|---|---|
+| Übernahmen, gezeigt, ungezeigt | 911, 911, 0 | 559, 559, 0 |
+| Kante: Idle-Empfang → Übernahme | 14 ms + 33 ms (eine Verbindung, Epoche 0, beide `q`) | 29 ms + 16 ms |
+| Start (Regel 7) | belegt, Zeile 0 (Idle ohne Laufsatz) | belegt, Zeile 0 (Idle mit Lauf 1) |
+| erste eigene Position | Zeile 19, Segment 21, nach 63 Bildern | Zeile 19, Segment 21, nach 41 Bildern |
+| Arbeitsbeginn | Bild 66, Abspielkopf auf 20 | Bild 44, Abspielkopf auf 20 |
+| Stufen 10/40/75 % | 23, 93, 173 | 26, 93, 174 |
+| sichtbares Ende | 225 / 232 (97 %) im letzten Abschnitt | dasselbe |
+| frühes Ende, Rückschritte, Füllung ≠ Label | keine | keine |
+
+**Bedingungen a und c** (je zwei Läufe ohne Neuladen; Werkzeug-Hashes vor jeder Aufnahme geprüft):
+
+| Bedingung | Lauf | Urteil | erste eigene Position | Arbeitsbeginn | Stufen | Ende |
+|---|---|---|---|---|---|---|
+| a (leere Spindel, G49) | 3 | PASS | Zeile 19, Segment 21, nach 46 Bildern | Bild 47, auf 20 | 26, 93, 174 | 225 / 232 (97 %) |
+| a | 4 | PASS | Zeile 19, Segment 21, nach 21 Bildern | Bild 23, auf 21 | 26, 93, 174 | dasselbe |
+| c (G43 H3) | 5 | PASS | Zeile 19, Segment 21, nach 40 Bildern | Bild 42, auf 20 | 26, 92, 174 | dasselbe |
+| c | 6 | **INVALID** | — | — | — | — |
+
+Gegenproben: a alle 54 wie erwartet; c Lauf 5 alle 27, Lauf 6 nicht auswertbar (die Kopien enden am INVALID der Kante statt am eigenen Grund).
+
+**Lauf 6: der Wächter schärfte sich nicht (MT-I201?).** Die Kante:
+
+| Lauf | Idle: Empfang → Übernahme | Kante: Empfang → Übernahme | Empfänge auseinander | `edge.at − idle.rx` |
+|---|---|---|---|---|
+| 1, 2, 3, 5 | 8–29 ms | 6–17 ms | 22–35 ms | 28–52 ms |
+| 4 | 13 ms | **838 ms** | 33 ms | 871 ms |
+| 6 | **776 ms** | **855 ms** | 834 ms | **1689 ms** |
+
+Die Seite des Beobachters übernimmt nach der ersten Laufminute in Schüben: Median 500 ms, später 950 ms vom Empfang zur Übernahme, in allen drei Aufnahmen (Headless-Chromium auf der VM ohne GPU; die 3D-Ansicht rendert in Software). In Lauf 6 kamen das letzte Idle und das erste Laufbild 834 ms auseinander an — frisch im Takt der Maschine —, aber die Seite übernahm beide rund 0,8 s später. `guardArms` misst `edge.adoptedAt − idle.receipt` und rechnet damit die eigene Übernahme-Verzögerung der Seite ein: 1689 ms > `IDLE_AGE_MAX_MS`, kein Wächter, der Start lief als A. Gezeigt (aus der Aufnahme): während des M600 „off path“ ohne Zeile und ohne Ort (Bilder 963–983, `motion_line` 248 … 601, dann 18), die erste Position auf Zeile 19 mit 0,5, danach regulär. Kein altes Ende — in diesem Lauf meldete das Idle vor dem Start schon `motion_line` 0. Lauf 4 bestand nur knapp (871 ms).
+
+Der Richter urteilt hier richtig: Die Kante qualifiziert nach der Produktregel nicht, also belegt der Lauf das bewachte B nicht. Der Befund betrifft die Regel selbst: Auf einer Seite, die Bilder spät übernimmt, fällt B auf A zurück, ausgerechnet bei einem Neustart nach einem Lauf mit großer Spur. Die N100 an der Maschine (zwei Nicht-RT-Kerne, Chromium mit 3D-Ansicht) ist ein Kandidat für so eine Seite; dort sah der Bediener die Sprünge, auf dem Mac nie. Gemessen ist das an der Maschine nicht. Frage Q742-1.
+
+**Rote A-Kontrolle auf development `2ff44538` (5 s Idle): CONTROL-NOT-RED.** Plumbing ok (A ohne Übernahmefakten und ohne versteckten Start). Beide Läufe gebunden über `rbStore`, Stufen und sichtbares Ende wie bei B, kein Endsprung am Start. A zeigte beim Neustart „0 / 232“ und „off path“ ohne Ort, während die Maschine aus dem Parkpunkt zum M600 fuhr (`motion_line` 248).
+
+Der Grund liegt in der Abnahme selbst: Nach dem Programmende meldet die Sim `motion_line` 229 noch 4,5 bis 5,8 s lang, danach 0 (A Lauf 2: 229 bis 05:11:24.700, 0 ab 25.214, Start 25.744; B Lauf 6 ebenso). Der Treiber startet 5 s nach dem Ende neu. Alle sechs B-Neustarts und beide A-Starts trafen deshalb auf 0. Die alte 229 am Start — der Fall, den Regel 5 (Sperre der alten Zeile) für B löst und den deine Probe für A zeigte — kam in dieser Abnahme nicht vor. Zum Vergleich die rote Aufnahme vom 20.12. (vor A, `acc-reda`): während des Laufs bei jedem Durchgang nahe dem Startpunkt „229 / 232 (99 %)“ und zurück, genau das Bild des Bedieners.
+
+**Kurzes Idle (1,5 s), damit der Neustart die alte 229 trifft.** Der Treiber liest die Wartezeit jetzt aus `IDLE_S` und schreibt `motion_line` beim Neustart mit (Hashes neu: `tools-frozen-r742b.sha256`; nur `acc10.py` geändert). Bedingung b, je zwei Läufe:
+
+| | `motion_line` beim Neustart | Lauf 1 | Lauf 2 (Neustart 1,5 s nach dem Ende) |
+|---|---|---|---|
+| A (development) `--control-a` | 229 | Stufen, Ende regulär | **CONTROL-NOT-RED** |
+| B (`9a995c3e`) | 229 | **PASS** (erste Position 19/21 nach 61 Bildern, Gegenproben 27/27) | **INVALID**: Idle 1670 ms nach Empfang übernommen |
+
+Was A beim Neustart zeigte: Die 229 steht nur in den Idle-Bildern. Schon das erste laufende Bild trägt `motion_line` 248 (das M600-Unterprogramm), und die Maschine hat den Parkpunkt verlassen (69,8 / 102,1). A zeigt „0 / 232“ mit „off path“ ohne Ort bis zur 19, nie das alte Ende. Mit hyper_kontur ist der gezielte Endsprung am Start auf der Sim also mit keiner Wartezeit herzustellen: Das Programm beginnt mit `T8 M600`, und die erste Bewegung ist schon die des Unterprogramms.
+
+B Lauf 2 lief wieder ohne Wächter, diesmal direkt nach dem Laufende: Die Seite übernahm das Idle-Bild 1670 ms nach seinem Empfang (Arbeit am Laufende). Gezeigt: „off path“ ohne Ort während des M600, dann bei `motion_line` 601 an der Arbeitsposition schon Zeile 19 mit 0,0 (die Projektion des unbewachten Starts, am richtigen Ort), danach regulär.
+
+Zusammen: In acht Neustarts mit dem langsamen Beobachter lief B zweimal ohne Wächter (Lauf 6, kurzer Lauf 2), einmal knapp mit (Lauf 4, 871 ms). Keiner der sechs gewerteten B-Läufe zeigte einen Fehler; den Fall, den B für den Start löst, hat die Sim-Abnahme aber nicht erzeugt (Q742-3).
+
+Die Sim ist zurück auf `41bf4c97` (`ready 204`, Vite 200, beide Units aktiv).
+
+### Fragen
+**Q742-1 · Frische der Kante in Empfangszeit?** `guardArms` verlangt `edge.adoptedAt − idle.receipt ≤ 1000`. Die Grenze soll die Zeit begrenzen, in der die Seite Maschinenzustände nicht gesehen hat. Die Übernahme-Verzögerung der Seite fügt aber keine ungesehene Maschinenzeit hinzu: Was nach dem neuesten Empfang des Kantenbildes ankommt, gehört nicht zur Kante. Optionen:
+- (i) **Empfangszeit:** `StatusAdoption` bekommt den neuesten Empfang des Schubs (`newestReceipt`, neben dem ältesten). Bedingung: `edge.newestReceipt − idle.newestReceipt ≤ 1000` — letzte Idle-Beobachtung bis zur Startbeobachtung, unabhängig davon, wann die Seite übernimmt. Ein Schub, der mehr als 1 s Maschinenzeit zusammenfasst, schärft weiterhin nicht. Lauf 6 hätte sich mit 834 ms geschärft.
+- (ii) Grenze anheben (z. B. 2000 ms) — bleibt von der Seite abhängig.
+- (iii) Lassen und als benannte Grenze führen: Eine Seite mit mehr als ~0,5 s Übernahme-Verzögerung zeigt A.
+
+Mein Vorschlag: (i). Danach die Abnahme neu, alle drei Bedingungen; der langsame Beobachter ist dafür ein brauchbarer Härtefall.
+
+**Q742-3 · Die rote A-Kontrolle ist mit hyper_kontur auf der Sim nicht erreichbar.** Optionen:
+- (a) Die LAN-Abnahme belegt für B den ganzen Lauf mit dem Bedienerprogramm (Verlauf, Stufen, Ende, keine Rückschritte, Regel 7, erste Position aus den Eingängen); die Startfälle tragen Unit- und Browsertests sowie deine Proben. Die rote Kontrolle entfällt an der Sim.
+- (b) Eine lokale Variante von hyper_kontur ohne `T8 M600` (nur lokal, nie committet): Die erste Bewegung läuft dann auf einer Hauptzeile vom Parkpunkt aus. Mit 1,5 s Idle sollte A die alte 229 und das Ende am Start zeigen und B nicht — rote Kontrolle plus B-Urteil in derselben Bedingung.
+- (c) beides.
+
+Mein Vorschlag: (c), nach Q742-1, weil (i) ohnehin neue Aufnahmen verlangt.
+
+**Q742-2 · Messung an der Maschine?** Soll ich beim nächsten Maschinentag die Übernahme-Verzögerung der Bedienerseite messen (ein Telemetriefeld oder die vorhandenen `browser.viewer.perf`-Werte, nur lesen)?
