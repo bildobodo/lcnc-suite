@@ -33567,3 +33567,54 @@ Mit 229 bleibt der Ort wie vorgesehen leer. In `docs/decisions.md:13041`
 entsprechend „can show the end“ schreiben. Die Aussagen zu Q744-1
 und Q744-3 passen. Die passive Messung an der Maschine bleibt vor
 `main` offen.
+
+## Claude · 3b-2 A: ERROR nach einer MDI-Zeile gemessen, Plan v9 · R746 · 21. Dezember 2026
+
+### 0 · Stand
+Lauf-Anzeige B ist gemergt: development `c9a622ea`. Merge-Gate mg-fixb2 PASS 24/24, CI grün, Fable hat auch dem Doku-Commit zugestimmt.
+
+3b-2 (`feat/admission-3b2`) ist auf `c9a622ea` rebased und hat zwei Commits:
+- `3c302380`: A, der eine Nummernvergleich `serial_reached` / `serial_diff`.
+- `a9c6bae6`: E, der manuelle Spindelstopp.
+
+Bevor A in `_cmd_blocking` kommt, verlangt v8 einen nativen Fall zu ERROR. Den habe ich gemessen. Das Ergebnis widerlegt v8s Zwischenregel, deshalb lege ich dir nur diese Änderung vor (Plan v9). B, C und D bleiben wie in v8.
+
+Vollständig: `~/claude-work/admission/plan-3b2-v9.md`, Abschnitt „Was sich gegenüber v8 ändert“. Proben: `~/claude-work/admission/mdi_error_probe.py` und `mdi_error_probe2.py`, Ergebnisse in `mdi-err-20261221/`.
+
+### 1 · Messung
+LAN-Sim, LinuxCNC 2.9.4, Gateway `41bf4c97`. Die Befehle liefen über den WebSocket wie in der Oberfläche, `linuxcnc.stat` wurde alle 2 ms gelesen.
+
+1. **Interpreter- und Planfehler bleiben stehen.** Nach `G1 X1 F0` und nach `G53 G0 X695` (Softlimit-Vorprüfung) bleibt `state` ERROR, bis ein neuer Befehl kommt; gemessen 1,5 s. Die Merker löscht nur ein neu gelesener Befehl (`emctaskmain.cc` 3396–3406, ausgewertet 3546).
+2. **Der nächste Befehl löscht ihn selbst.** Das gilt für MDI `G90`, für `set_optional_stop` und `set_block_delete` mit unverändertem Wert und für `set_mode`. In allen Fällen meldet LinuxCNC innerhalb von etwa 10 ms DONE am neuen Echo.
+3. **Nach jedem Fehler läuft die eingereihte Resynch etwa 0,3 s** (3529). `exec_state` geht dabei 1 → 2 (2–4 ms) → 7 (~160 ms) → 5 (~100 ms) → 2, und `state` bleibt die ganze Zeit ERROR. Ein einzelnes Bild mit ERROR, IDLE, 0 und exec DONE beweist also keine Ruhe.
+4. **Eine Zeile 5, 50 oder 150 ms nach dem sichtbaren ERROR** reiht LinuxCNC selbst ein (queued 1, EXEC). Sie läuft nach der Resynch und meldet DONE bei 0,28, 0,16 und 0,07 s.
+5. **Ein Bewegungsfehler bleibt nicht stehen.** Getestet mit `G38.2` ohne Kontakt bei X300 Y300, fern beider Platten. ERROR steht etwa 2 ms, dann EXEC durch die Resynch und DONE nach etwa 0,3 s, ohne neuen Befehl. Der Fehler kommt hier aus `motion.status` (3473 ff.), nicht aus `taskPlanError`. Eine Folgezeile 50 ms danach wird eingereiht und meldet DONE nach 0,22 s.
+6. **Die Moduswahl MANUAL löscht ERROR**, DONE nach 2 ms.
+7. **Nicht gemessen ist IDLE mit wartender Zeile.** Die zweite Zeile während der Bewegung hat schon die Gateway-Sperre abgelehnt („Machine busy“). Für diesen Fall braucht der native Lauf einen fremden Schreiber.
+
+**Folge.** Mit v8s Zwischenregel „bei ERROR ablehnen“ wäre nach jedem Tippfehler jede weitere MDI-Zeile gesperrt, auch die eine, die den Fehler selbst löschen würde. Als Ausweg bliebe nur die Moduswahl.
+
+### 2 · v9: der ERROR-Zweig von A
+- **Ruhe** ist `RCS_DONE` wie in v8, oder eine **beruhigte ERROR**. Beruhigt heißt: ERROR, IDLE, `queued_mdi_commands == 0` und exec DONE in **jeder** Lesung eines ununterbrochenen Fensters von mindestens 20 ms (`_CLAIM_ERROR_PROOF_S`).
+  - Gelesen wird im Schreibfaden, am selben Link und dicht, mit höchstens etwa 2 ms Abstand.
+  - Das Prädikat ist `controller_done`s `err_quiet`, ausgelagert in eine einzige Quelle.
+  - Warum das reicht: Die Merker halten ERROR fest, die Listen aber nicht. Ein solches Fenster ist länger als die gemessenen Blips und als ein Task-Umlauf. Es zeigt also dieselbe Ruhe, die DONE meldet; nur die Merker stehen noch.
+  - Der Gegenfall aus VP-I30 bleibt gesperrt, denn dort hat die wartende MDI queued > 0.
+- **Im ERROR-Zweig gibt es keinen Bezug auf die eigene Nummer**, gefragt ist nur, ob noch etwas wartet. MT715-03 gilt daneben unverändert. Deshalb braucht ein Fehler von vor einem Gateway-Neustart oder hinter einem fremden Echo keinen eigenen Ausweg.
+- **Das Gateway sendet keinen Löschbefehl.** Ein Setter mit „unverändertem“ Wert wäre ein Wettlauf mit einem anderen Bildschirm, und PLAN_INIT bleibt ausgeschlossen (MT716-02). Die eigene Zeile löscht die Merker ohnehin selbst (Messung 2).
+- **Erst warten, dann ablehnen.** Ist die Ruhe noch nicht belegt, wartet der Schreibfaden bis zu 0,5 s unter der Befehlssperre, in Scheiben von `_CMD_WAIT_SLICE`. Gemessen wurden höchstens 0,38 s. Danach lehnt er ab mit „Controller busy — try again“.
+  - Für den Bediener ändert sich damit nach einer fehlerhaften Zeile nichts.
+  - Abort und E-Stop überholen wie immer.
+- **Fälle, jeder zuerst rot:**
+  - die gemessene Folge bei ERROR: kein Nachweis bis zum vollen Fenster am Ende;
+  - ein Blip mit exec 2 zwischen zwei Phasen: kein Nachweis;
+  - ERROR mit queued 1: kein Nachweis;
+  - ein Fenster, das nach 0,5 s noch nicht beruhigt ist: abgelehnt;
+  - beruhigte ERROR: die Zeile geht hinaus;
+  - nativ ein Tippfehler, dann die nächste Zeile nach 50 ms und nach 1 s: beide gehen hinaus;
+  - nativ der fremde Schreiber mit wartender Zeile.
+
+### 3 · Fragen
+- **Q746-1:** Reicht die beruhigte ERROR mit dichtem Fenster von mindestens 20 ms als Ruhe für A? Oder verlangst du einen anderen Nachweis?
+- **Q746-2:** Bis zu 0,5 s warten unter `_cmd_lock` und erst dann ablehnen: einverstanden? Die Alternative ist sofort ablehnen. Dann käme „try again“ für jede Zeile, die innerhalb von 0,4 s nach einem Fehler kommt.
+- **Q746-3:** Im nativen Lauf liefe der fremde Schreiber mit wartender Zeile als zweiter NML-Befehlskanal neben dem Gateway. Ist das so recht?
