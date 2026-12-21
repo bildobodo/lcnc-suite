@@ -1500,9 +1500,25 @@ class TestClassAtTheFirstWrite(_Base):
         self.cmd.mode = mode
 
     # --- the compensation: clear_wcs, set_wcs, a macro ------------------------
+    def _before_any_thread(self, msg, **snap):
+        """Send `msg`; it must be refused BEFORE any write thread read the
+        controller (the early check on the loop — no queue, no lock)."""
+        count, patch = closing_at_thread_read(0, lambda: None)
+        with patch:
+            r = self._send(msg, **snap)
+        self.assertEqual(count[0], 0, "refused before any write thread")
+        return r
+
     def test_clear_wcs_with_the_compensation_on_since_the_snapshot(self):
         self.reader.snapshot(kins_type=0, z_eoffset_enable=True)
-        r = self._send({"cmd": "clear_wcs", "target": "G54"})
+        r = self._before_any_thread({"cmd": "clear_wcs", "target": "G54"})
+        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(self._sent(), [], "neither the switch nor a row")
+
+    def test_set_wcs_unhomed_since_the_snapshot(self):
+        # (the compensation it reads first on the loop: require_no_eoffset)
+        current().stat.homed = (0,) * 16
+        r = self._before_any_thread({"cmd": "set_wcs", "target": "G54", "x": 1.0})
         self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
         self.assertEqual(self._sent(), [], "neither the switch nor a row")
 
@@ -1528,7 +1544,7 @@ class TestClassAtTheFirstWrite(_Base):
     def test_a_tool_change_in_another_frame_since_the_snapshot(self):
         self._switchable(twp=False, identity_first=True)   # raw 0 = the machine frame
         self.reader.snapshot(kins_type=1, z_eoffset_enable=False)     # TCP now
-        r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
+        r = self._before_any_thread({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
         self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
         self.assertEqual(self._sent(), [], "neither the switch nor the M6")
 
@@ -1552,7 +1568,7 @@ class TestClassAtTheFirstWrite(_Base):
     def test_capture_with_a_plane_defined_since_the_snapshot(self):
         self._switchable(twp=True)
         self.reader.snapshot(kins_type=0, z_eoffset_enable=False, twp_defined=True)
-        r = self._send({"cmd": "twp_capture"}, **self.CAPTURE_SNAPSHOT)
+        r = self._before_any_thread({"cmd": "twp_capture"}, **self.CAPTURE_SNAPSHOT)
         self.assertEqual(r, {"ok": False, "error": "A plane is already defined — press Clear plane first"})
         self.assertEqual(self._sent(), [], "neither the switch nor G69")
 

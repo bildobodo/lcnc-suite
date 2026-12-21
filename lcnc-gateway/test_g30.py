@@ -177,7 +177,11 @@ class TestG30Write(_G30Case):
             synch()
             current().stat.homed = (0,) * 16
         self.task.task_plan_synch = synch_then_unhomed
-        r = self.send({"cmd": "set_g30", "values": {"x": 120.0}, "based_on": self.stored()})
+        from test_button_gates import closing_at_thread_read
+        count, patch = closing_at_thread_read(0, lambda: None)
+        with patch:
+            r = self.send({"cmd": "set_g30", "values": {"x": 120.0}, "based_on": self.stored()})
+        self.assertEqual(count[0], 0, "refused before any write thread")
         self.assertEqual((r["ok"], r["confirmed"], r["values"]["X"]), (False, True, 100.0), r)
         self.assertEqual(r["error"], gateway._controller_gate_refusal("g30Write", True))
         self.assertEqual(self.task.names(), ["synch"], "no switch, no values")

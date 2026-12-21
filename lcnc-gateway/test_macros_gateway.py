@@ -781,8 +781,12 @@ class RunMacro(_Folder):
     def test_the_compensation_on_since_the_snapshot_runs_nothing(self):
         # 3b-2 B: the macro's class (`probe`) on a current read — the
         # published snapshot said off; nothing is switched or sent
+        from test_button_gates import closing_at_thread_read
         self.comp = True
-        r = self.send()
+        count, patch = closing_at_thread_read(0, lambda: None)
+        with patch:
+            r = self.send()
+        self.assertEqual(count[0], 0, "refused before any write thread")
         self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
         self.assertIsNotNone(r["error"])
         self.assertEqual(self.cmd.calls, [])
@@ -834,7 +838,11 @@ class RunMacro(_Folder):
         self.cmd.calls.clear()
         gateway._release_start_claims()
         self._tcp_now()
-        r = self.send(name="park", args=[], revision=rev(PARK))
+        from test_button_gates import closing_at_thread_read
+        count, patch = closing_at_thread_read(0, lambda: None)
+        with patch:
+            r = self.send(name="park", args=[], revision=rev(PARK))
+        self.assertEqual(count[0], 0, "refused before any write thread")
         self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
         self.assertIsNotNone(r["error"])
         self.assertEqual(self.cmd.calls, [])
