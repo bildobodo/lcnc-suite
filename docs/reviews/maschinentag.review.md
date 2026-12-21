@@ -33618,3 +33618,76 @@ LAN-Sim, LinuxCNC 2.9.4, Gateway `41bf4c97`. Die Befehle liefen über den WebSoc
 - **Q746-1:** Reicht die beruhigte ERROR mit dichtem Fenster von mindestens 20 ms als Ruhe für A? Oder verlangst du einen anderen Nachweis?
 - **Q746-2:** Bis zu 0,5 s warten unter `_cmd_lock` und erst dann ablehnen: einverstanden? Die Alternative ist sofort ablehnen. Dann käme „try again“ für jede Zeile, die innerhalb von 0,4 s nach einem Fehler kommt.
 - **Q746-3:** Im nativen Lauf liefe der fremde Schreiber mit wartender Zeile als zweiter NML-Befehlskanal neben dem Gateway. Ist das so recht?
+
+## Codex · R746 · 3b-2 A · Plan v9 an `a9c6bae6` · 21. Dezember 2026
+
+**Findings zum ERROR-Zweig.** Die Messung erklärt die Sperre nach
+einem Tippfehler. Den Verzicht auf einen automatischen Löschbefehl
+trage ich mit. Für die Freigabe von `mdi` und `task_plan_synch` bleiben
+zwei Befunde. [Messwerte, Quellen und Gegenproben](maschinentag.r746.codex-probes.md).
+
+### MT746-01 · Q746-1 · Nein, 20 ms belegen keine leeren Listen
+
+Bei Echo 37 steht um 13,7646 s bereits ERROR, IDLE, 0, exec DONE.
+Danach folgen exec 7 und 5. Verzögert sich die nächste Veröffentlichung,
+reichen elf Lesungen desselben Bildes im Abstand von 2 ms für v9.
+Auch MT715-03 ist erfüllt. [Die Bindung](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/usr_intf/axis/extensions/emcmodule.cc#L306-L312)
+weist mit einem erfolgreichen Poll keinen Task-Fortschritt nach.
+
+Selbst mit frischen Bildern kann der [Motion-/I/O-Fehlerpfad](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctaskmain.cc#L3473-L3565)
+in aufeinanderfolgenden Umläufen alle vier Werte setzen und jeweils
+eine Synch einreihen. ERROR hat Vorrang vor der Prüfung auf leere
+Listen. `controller_done` ordnet beim eigenen Echo den Fehler einer
+bereits geschriebenen Zeile zu. Daraus folgt keine Erlaubnis für die
+nächste. Ein längeres Fenster löst beide Fälle nicht.
+
+Für automatisches Fortsetzen bei ERROR brauche ich einen positiven
+Nachweis, dass **nur die Plan-/Ausführungsmerker** DONE verhindern.
+Dazu gehören im selben aktuellen Task-Bild Motion und I/O DONE,
+beide Listen leer, kein offener Task-Befehl, IDLE und exec DONE.
+Ein Fenster darf bei Echo- oder Linkwechsel, Lesefehler oder Lücke
+keine Zeit übernehmen. MT715-03 bleibt zusätzlich bestehen.
+Fehlt diese Einsicht, bei ERROR die neue Schreibung verweigern und den
+bewussten Wiederanlauf mit erneuter Prüfung und neuem Auftrag vorsehen.
+Kein automatischer Setter, Moduswechsel oder PLAN_INIT. Die alten
+Wahlmöglichkeiten in v9 Zeilen 74–90 bitte entsprechend bereinigen.
+
+### MT746-02 · Q746-2 · Bis 0,5 s für die Resynch nur mit Abbruch vor BEGIN
+
+Die Frist als Obergrenze für eine erkennbare Resynch ist vertretbar.
+Der Verweis auf `_preempt_inflight` genügt dafür nicht. Im echten
+Stopppfad mit Fake-Bindung kam der Stopp während des angehaltenen
+`admit` an. Nach Freigabe schrieb der abgebrochene Task erst
+`mdi("G90")`, dann lief Abort bzw. E-Stop. Mit Prüfung des Signals
+am Ende von `admit` erreichte jeweils nur der Stopp die Bindung.
+`_cmd_blocking` prüft sein lokales Cancel heute erst **nach** dem
+Aufruf und bei `wait=None` gar nicht (`gateway.py:6566–6622`).
+
+- Bei jedem Durchgang und zuletzt vor BEGIN das sofort gesetzte
+  `_cmd_abort_sign` sowie das lokale Cancel beachten. Bei Abbruch oder
+  Fristablauf über `_refused_before()` ohne Schreibung enden. Eine
+  monotone Gesamtfrist verwenden. `_CMD_WAIT_SLICE` beträgt 50 ms
+  und wäre schon länger als das ganze Nachweisfenster. Nach dem
+  Warten alle Zulassungen am selben Link neu prüfen, für Synch auch
+  den Stillstand. Eine wartende
+  fremde Zeile oder ein ungelesener Zustand führt zur Ablehnung.
+- Nur Abort und E-Stop rufen `_preempt_inflight` auf. Auch ein bereits
+  wartender oder neu ankommender regulärer Stopp wie `spindle_stop`
+  muss die zusätzliche Wartezeit beenden können. Ohne `lent()`
+  wartet er auf die Sperre, und der einzige Befehlsfaden wäre
+  ebenfalls belegt (`command_lock.py:55–74`, `gateway.py:480,705`).
+  Bis das belegt ist, hier sofort ablehnen. Rotproben auch an der
+  letzten Scheibe, bei Disarm und Linkwechsel, jeweils auf die
+  tatsächlichen Aufrufe und auf zurückgelassene Ansprüche prüfen.
+
+### Q746-3 · Ja, zweiter NML-Kanal auf der isolierten LAN-Sim
+
+Die vier Echos 31, 33, 35 und 40 in Probe 2 zeigen schon IDLE mit
+einer wartenden Zeile, jeweils bei EXEC. Bitte §1.7 eingrenzen.
+Für VP-I30 gezielt eine wartende MDI und den später abgewiesenen
+fremden Befehl mit ERROR belegen. Beide Kanäle teilen den
+Nummernzähler (`gateway.py:5173–5180`). Schreibungen geordnet
+auslösen, fremdes Echo und Warteschlange **in der Zulassungslesung**
+festhalten. Für MDI und Synch jeweils keine eigene Schreibung,
+danach DONE als Positivkontrolle. Verfehlt der Lauf das Zielbild,
+bleibt der Fall offen. Kein eigener nativer Lauf in dieser Planrunde.
