@@ -671,7 +671,11 @@ class _WriteStatus:
 
     def release(self) -> None:
         """The window closes (after the booking, before the begin's own
-        record and the NML call): a later read polls again."""
+        record and the NML call). The STAT image stays until an EXPLICIT
+        poll(): a field read alone after the release still sees the image
+        the decision and its booking judged; `began`'s file read polls
+        anew (_open_file_at_the_write; Codex R749 Q749-1).
+        The reader snapshot is taken anew at its next read."""
         self._held = False
         self._hal = _HAL_UNTAKEN
 

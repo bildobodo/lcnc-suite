@@ -419,10 +419,12 @@ class TestStandstillAtTheSend(_Guard):
                 self.fresh()
                 gateway.get_machine_limits()      # its cache filled: the polls below are the write's
                 stat, polls = self.conn.stat, []
-                # the write's first read (the INI its owner names) polls its own
-                # status, then the import asks the admission once, an edit twice
-                # (a delete and a renumber read the spindle's tool before)
-                n = {"import": 2, "save": 3, "add": 3}.get(what, 4)
+                # the import asks the admission once, an edit twice (a delete
+                # and a renumber read the spindle's tool before); the INI its
+                # owner names is a constant of the Link, read from its shared
+                # status — no poll of the write's own (3b-2 B, Codex R749
+                # MT-I208: that read took the decision's image)
+                n = {"import": 1, "save": 2, "add": 2}.get(what, 3)
 
                 def poll():
                     polls.append(1)

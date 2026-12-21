@@ -310,6 +310,42 @@ class TestControllerRead(_Base):
         for part in (order[:n], order[n:]):
             self.assertNotIn("ini", part[part.index("poll"):], order)
 
+    def test_an_ini_without_a_declaration_is_read_once_for_the_link(self):
+        # an INI that WAS read and declares no [KINS] KINEMATICS (a config
+        # whose HAL file loads its kinematics itself): parse_kins_config
+        # gives None, which was never kept — the file was opened again for
+        # every declaration fact, six times per controller read, and in a
+        # write's window after its image (a start: _program_start_refusal's
+        # poll, then _controller_read's facts). Now kept like a declaration
+        # (_NO_KINS_DECL; 3b-2 B, Codex R749 MT-I209 — found by R750's mutant)
+        raw = link_fixture.raw_status(current().stat)
+        raw.ini_filename = "/x/machine.ini"
+        for name in ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
+                     "_joint_jog_cache", "_axis_joint_cache"):
+            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            setattr(gateway, name, None)
+        opened = []
+
+        class WithoutKins:
+            def find(self, section, key):
+                return None
+
+            def findall(self, section, key):
+                return []
+
+        def ini(path):
+            opened.append(path)
+            return WithoutKins()
+        gateway._shared_status = _payload()
+        with mock.patch.object(linuxcnc, "ini", ini):
+            self.assertIsNotNone(gateway._controller_read(True).state)
+            self.assertTrue(opened, "the case did not happen: the INI was not read")
+            first = len(opened)
+            for _ in range(2):
+                self.assertIsNotNone(gateway._controller_read(True).state)
+            self.assertIsNone(gateway._parse_kins_decl())
+        self.assertEqual(len(opened), first, "a read INI without a declaration was opened again")
+
 
 # ---------------------------------------------------------------------------
 # 3. → Zero (E): the plan from the current read (R647 MT647-01, MT682-04)

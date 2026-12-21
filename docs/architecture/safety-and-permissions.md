@@ -756,7 +756,10 @@ joint jog before homing in E.
   cannot be read is read again at every decision — above the poll in
   `_controller_read`, after the image for a jog's axis→joint mapping (a
   failed open); a wait the tripwire does not see (a lock of another
-  module, a file read through a test's double) is outside it.
+  module, a store or file read through a test's double — a class that
+  replaces `load_section` with a plain function hid run from line's
+  values from it until R750) is outside it: such a path gets a test with
+  a REAL store (`test_toolsetter_sync.store_wait`).
   The move-off's HAL witness reads the LIVE reader (`_reader_current_now`),
   never the window's snapshot — it stays the later read that must agree
   with the image.
