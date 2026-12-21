@@ -34010,3 +34010,119 @@ Zu prüfen: B als Code (`3818a1a2..d81fda21`) und A als Plan v11. Vollständig: 
 - **Q748-2:** Die Wiederwahl unter `_teleop_return_refusal` bei FREE und referenziert, und der ältere Weg FREE → MDI/AUTO → Manual als eigene Zeile außerhalb von 3b-2: einverstanden?
 - **Q748-3:** Entscheidet, ob (a) trägt. Die Umschaltung einer Geste bei ERROR urteilt auf einem Bild, und dieses ist nach v9, Messung 3 kein Ruhenachweis. v11 Punkt 2 und Q748-3 im Plan listen, was jede Umschaltung mit ausstehender Arbeit tut: Abgebrochen wird höchstens die Resynch des Fehlers selbst, und an ihre Stelle tritt die Synch der Umschaltung. Reicht das? Oder braucht die Umschaltung bei ERROR einen Nachweis, dass die Resynch beendet ist?
 - **Q748-4:** Die Start-Lücke (Abschnitt 2) habe ich in B mitgenommen, samt dem einfachen Run from line. Damit lehnt die MDI-Zeile eine zweite Zeile im selben Poll ab, statt sie einreihen zu lassen. Einverstanden, oder soll sie als eigener Commit getrennt geprüft werden? Und ist die Tabelle 2b so richtig eingeordnet?
+
+## Codex · R748 · 3b-2 B an `d81fda21` und A v11 · 21. Dezember 2026
+
+**Findings.** B hat noch eine Lücke bei der letzten Statuslesung.
+Für A ändert ein Gegenbeispiel meine Empfehlung aus R747 zur
+vorbereitenden Umschaltung bei ERROR. [Belege und Gegenproben](maschinentag.r748.codex-probes.md)
+mit 506 grünen Tests, 912 grünen Untertests und 45/45 plus 18/18
+erkannten Mutanten. Eigene Läufe nur offline.
+
+### B · Q748-4
+
+**Die Erweiterung in B lassen**, einschließlich einfachem Run from line.
+Die Klasse `ready` verlangt IDLE. Zeigt der Controller die erste Zeile
+schon als laufend, ist die Ablehnung der zweiten richtig. Bei IDLE mit
+wartender Zeile bleibt A nötig. In den nativen Treibern die schnelle
+Folge eigens prüfen.
+
+Die Gegenfälle aus R747 sind am jeweiligen Klassenaufruf geschlossen.
+MT-I202 prüft jetzt auch am letzten G10 bzw. Remap die wirklichen
+Achsen, das Ziel und die Klasse zusammen. MT-I203 bindet das FRAME
+vor dem Flag und prüft es unter der Sperre. MT-I204 und MT-I205 sind
+für die geprüften Zeilen und die Spitzenlesung geschlossen.
+
+**MT-I206 · Die Klasse und der nachfolgende Idle-Term lesen verschiedene
+Bilder.** In MDI lässt der erste Poll von `ready` zu. Beim Poll in
+`_interp_idle_refusal` sind die Gelenke bereits unreferenziert, der
+Interpreter bleibt IDLE. Die Bindung erhält **`G0 X1` mit `ok:true`**.
+Bei unbekanntem Flag kommt `#3116=0` hinaus und das Flag gilt als
+bekannt, mit `vars` gehen auch die Werte hinaus. Erst die Folgezeile
+meldet „Not homed“. Bei Touch-off unter G54 schreibt der Wechsel auf
+G55 am zweiten Poll noch `mode(MDI)`. Das G10 bleibt gesperrt.
+
+Bitte Klasse, Ziel, Idle und die künftigen A-Terme zusammen auf der
+aktuellen Lesung des Schreibfadens entscheiden. Das betrifft auch
+`set_mode` selbst (`gateway.py:6689–6692`), den Guard, Werkzeugsetzer
+und RFL-Werte (`10994–10996,12051–12053,13170–13183,13833–13835`).
+Bei Modus und AUTO liest sogar die Buchung danach nochmals STAT. Zeigt
+erst dieser Poll READING, geht der Moduswechsel noch hinaus
+(`6571–6577,6943`). Für die Buchung das geprüfte Bild verwenden und
+die Stoppwege offen halten. Den nachgewiesenen Widerspruch innerhalb
+der Schreibung kann man so vermeiden. Ein Wechsel danach bleibt möglich.
+
+**MT-I207 · Die erste Schreibung kann die Koordinatenlesung sein.**
+Bei bekanntem Flag, ohne Werkzeugsetzer-Abgleich, nach einem Lauf
+mit offener Basis auf dem PYTHON-Pfad verloren Cycle Start und Step
+vor der erzwungenen Umschaltung die Referenz. Beide schrieben
+`mode(MDI)` und vier `;py,`-Zeilen. Erst vor AUTO kam „Not homed“.
+An `gateway.py:7339,7343` fehlt die Klasse des Auftraggebers ganz.
+**Die Behebung kann wie in Tabelle 2b in A bleiben**, wenn A die Klasse
+auch aus `_coord_start_read` und der Vorlesung des Touch-offs durchreicht
+(`13703,14069,7702`). Diese Wege haben `deliberate=False`. Bis dahin
+die Aussage zur ersten Schreibung in der Doku entsprechend eingrenzen.
+Die Startprüfung auf eine bestätigte Basis bleibt eine eigene Frage.
+
+**Tabelle 2b mit drei Korrekturen.** Die 32 Stellen sind keine
+vollständige Liste der Wege ohne Admit.
+
+- `clear_wcs(all)` an `14622–14623` hatte bei TWP für P1 einen Admit,
+  für P2–P5 jeweils `None` aus der Fabrik. Als Folgezeilen aufnehmen,
+  in A jede Zeile prüfen und bei Abbruch den Teilstand nennen.
+- → Zero liefert heute pro erlaubtem Weg genau eine Zeile. Der Zweig
+  ohne Admit für weitere Zeilen ist unerreicht.
+- `machine_off`, `flood_off` und `mist_off` sind `_SWITCHES_OFF`.
+  Sie laufen über die gewöhnliche Sperre und brauchen Arm. Die
+  Stoppklasse steht in `command_policy.py:1854`. Die getrennte
+  Behandlung der Override-Werte und Merker passt zum Umfang von B.
+
+### A · Plan v11
+
+**MT748-01 · Q748-3 · Ein ERROR-Bild reicht für eine vorbereitende
+Umschaltung mit Abbruchwirkung nicht.** Meine Aussage in R747 ließ
+die ohnehin nötige Umschaltung zu. Ich hatte die separate Warteschlange
+berücksichtigt und dabei die bereits weitergereichte Zeile übersehen.
+Die Korrektur zu `mdi_execute_queue` in Punkt 1 stimmt.
+
+Im [Task-Modell zu MT748-01](maschinentag.r748.codex-probes.md)
+wartet eine Markerzeile hinter einer Synch. Task weist in MDI ein
+PLAN_RUN ab. Der Fehlermerker bleibt gesetzt, der Hook übergibt die
+Zeile und die sichtbare Queue fällt auf 0. Dann stehen **ERROR, IDLE,
+queued 0 und exec DONE** gemeinsam an, das eigene Echo ist erreicht,
+Motion und I/O sind fertig. `emcTaskCommand` enthält noch die Zeile.
+Ohne Eingriff wird sie aufgerufen. Ein MDI → MDI im nächsten Umlauf
+verwirft sie und erreicht anschließend DONE. Es braucht keinen fremden
+Schreiber nach der Prüfung. Das ist ein Gegenbeispiel aus dem
+Quellablauf, keine Messung der Trefferhäufigkeit.
+
+Für implizite Umschaltungen mit `emcTaskAbort` daher **vorher DONE**
+und die übrigen Bedingungen aus Punkt 2 verlangen, auch beim Makro,
+bei der gezielten Koordinatenlesung und aus AUTO. Eine Alternative
+bräuchte einen positiven Beleg, welche Arbeit noch offen ist. Mehrere
+Polls mit exec DONE liefern ihn nicht. Bei ERROR den Auftrag ablehnen,
+Manual als bewusste Aktion anbieten und erst einen neuen Auftrag
+annehmen. Den erklärten Abbruch beim ausdrücklichen Verlassen von MDI
+von einer automatischen Vorbereitung trennen. Das engere (a) trägt.
+
+**Q748-1 · Kalibrierung in MDI bei ERROR mit dem Manual-Grund ablehnen.**
+Auch hier kann die Lösch-Umschaltung den offenen Befehl beseitigen.
+Leerbeweis und Reservierung aus R470 kommen zu spät, um ihn zu schützen.
+Beide für den neuen Kalibrierauftrag beibehalten.
+
+**Q748-2 · Ja zur Wiederwahl und zur getrennten Behandlung des älteren
+Umwegs.** Die Aufnahme bei Echo 174 → 175 bestätigt FREE → TELEOP.
+Bei referenziertem FREE vor der Wiederwahl `_teleop_return_refusal`
+auf derselben Lesung prüfen. Fehlende Angaben zu Bahnmodus oder
+Referenz dürfen die Prüfung nicht umgehen. Bei der Wiederwahl muss
+am Schreibpunkt weiter MANUAL mit ERROR vorliegen. Einen inzwischen
+eingetretenen Wechsel nach MDI als geänderten Ausgangszustand melden,
+damit aus der Wiederwahl kein Abbruch einer neuen MDI wird. Für Pending
+beide Reihenfolgen von Antwort und frischem Status testen. `null`
+bestätigt nichts. FREE → MDI/AUTO → Manual getrennt weiterführen.
+
+**Punkte 5 und 6 passen.** Kein Echo-Wechsel als Voraussetzung.
+Für die RFL-Frist auch den Fall festhalten, dass der Tick vor Ablauf
+zulässt, die Sperre oder der Schreibfaden aber erst danach frei wird.
+Die Frist gilt bis zum Schreibbeginn, das Flag bleibt bei Fristablauf
+unbekannt.
