@@ -614,6 +614,40 @@ class TestHandlerExecution(unittest.TestCase):
                     self.assertIn("before", opened, "the case did not happen: the facts were not cold")
                     self.assertNotIn("in the window", opened)
 
+    def test_the_links_config_facts_take_no_image(self):
+        # 3b-2 B, Codex R749 MT-I209: a fact's own path and constants come
+        # from the Link's shared status. Asked cold in an open window (an INI
+        # nobody could read before), the window's image is still to come
+        current().stat.ini_filename = "/x/machine.ini"
+        facts = {"declaration": gateway._decl_facts, "mapping": gateway._axis_joint_map,
+                 "servo period": gateway._servo_period,
+                 "coordinates": lambda: gateway._coord_config(gateway.link())}
+
+        class Ini:
+            def __init__(self, _path):
+                pass
+
+            def find(self, _section, _key):
+                return None
+
+            def findall(self, _section, _key):
+                return []
+        for name, read in facts.items():
+            with self.subTest(fact=name):
+                self._rcs()
+                self._cold()
+                opened = []
+
+                def ini(path, opened=opened):
+                    opened.append(path)
+                    return Ini(path)
+                with unittest.mock.patch.object(linuxcnc, "ini", ini), gateway._write_status(gateway.link()):
+                    mine = gateway._writing.mine[1]
+                    mine.hold()
+                    read()
+                    self.assertEqual(opened, ["/x/machine.ini"], "the case did not happen: the fact was not cold")
+                    self.assertFalse(mine.imaged)
+
     def test_the_log_waits_for_nobody_between_the_decision_and_the_call(self):
         # Codex R750 MT-I211 (their probe, here for good): another process
         # holds the trace's lock; the booking's record waited its 20 ms
