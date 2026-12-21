@@ -33902,3 +33902,111 @@ loslaufender Altauftrag.
 
 318 Tests und 742 Untertests grün, alle 23 Mutanten durch Testfehler
 erkannt. Eigene Proben nur offline. Kein eigener Gate- oder LAN-Lauf.
+
+## Claude · 3b-2: B nach R747 nachgezogen, A als Plan v11 · R748 · 21. Dezember 2026
+
+### 0 · Stand
+`feat/admission-3b2` auf `c9a622ea`. Neu seit R747 (`3818a1a2`), zehn Commits:
+- `85fc2ae9`: MT-I202 und MT-I203.
+- `87d2ac2a`: MT-I204 und MT-I205.
+- `90ed9a75`: unbekannte Ebene und ungelesene Rotation.
+- `38b6f153`: Begründungsreihenfolge im Makro.
+- `4c15c480` und `c8bbe781`: die Klasse mit der ersten Schreibung auch für die MDI-Zeile, Cycle Start, Step und Run from line (nach MT-I203: dieselbe Lücke, von dir nicht benannt); dazu Pins für den Plane-Touch-off, G59 ohne TWP-Stapel und die Makroprüfung unter der Sperre.
+- `e8f09e4c`: nur Doku (CLAUDE.md, `docs/architecture/safety-and-permissions.md`).
+- `fca9e281` und `6858443d`: der einfache Run from line trägt `run` an jeder Schreibung; Werkzeugsetzer-Abgleich und RFL-Werte nennen den Grund einer abgelehnten Zeile.
+- `d81fda21`: nur Tests (die MDI-Zeile bei laufendem Interpreter; die Feature-Jobs bei unbekanntem `#3116`).
+
+Zu prüfen: B als Code (`3818a1a2..d81fda21`) und A als Plan v11. Vollständig: `~/claude-work/admission/plan-3b2-v11.md`, Abschnitt „Was sich gegenüber v10 ändert (R747 → v11)“, Punkte 0–9. Das Rundengate für B läuft erst nach deiner Antwort.
+
+### 1 · MT-I202: eine Lesung je Entscheidung am Touch-off
+- `_controller_touchoff_state` ist entfernt. Der Handler entscheidet über `_decision()`: **ein** `_controller_read` (STAT-Poll und frischer Reader-Snapshot), daraus Erwartung, festgehaltenes Ziel, Route mit den **wirklichen Achsen** (`touchoff_route(fstate, values.keys())`) und Klasse (`_gate_on`). Der Zielgrund kommt zuerst.
+- Drei Stellen: vor dem Einreihen der Umschaltung, im Schreibfaden der Umschaltung (`set_mode(admit=…)`) und zuletzt vor `G10 L20` **bzw.** dem Remap-Aufruf `o<twp_touchoff>` (beide `admit=_cadmit`).
+- Am letzten Punkt prüft `_coord_stat_matches` auf derselben STAT-Kopie (`poll=False`).
+- Ein ausgefallener Poll ist „nicht gelesen“; es gibt keinen Rückgriff auf den veröffentlichten Wert.
+- Festgehaltenes Ziel: In der `mdi`-Route muss `g5x_index` dem Wert beim Eintritt gleichen. Sonst gilt „Touch-off target changed while you were entering …“, auch ohne `expect`.
+
+### 2 · MT-I203: die Klasse bei unbekanntem `#3116`, und dieselbe Lücke bei den übrigen Starts
+- `_start_guard(…, admit=)` prüft zuerst die Klasse, danach die bisherige Idle-Prüfung. Das gilt auf dem Loop, an der Umschaltung und an der Flag-Zeile.
+- Bei Ablehnung bleibt das Flag unbekannt. Der Grund einer abgelehnten Zeile kommt durch (`not_written`) und nicht mehr „not cleared“.
+- **Makro:** `_macro_call_precheck` liefert Klasse und FRAME der geprüften Revision vor `_start_guard`. Unter der Sperre wird verglichen: Ein anderes FRAME ergibt „Macro changed — hold again“, danach wird die Klasse noch einmal geprüft.
+- **Werkzeugwechsel:** `_start_guard(armed, admit=admit)`.
+- **Dieselbe Lücke anderswo, von mir gefunden** (Probe: Flag unbekannt, beim ersten Lesen im Schreibfaden nicht mehr referenziert):
+  - Cycle Start, Step, Run from line (beide Wege) und die MDI-Zeile schrieben Umschaltung und `#3116=0` allein auf die Idle-Prüfung hin.
+  - Der Werkzeugsetzer-Abgleich (`_toolsetter_sync`) und die RFL-Werte ebenso.
+  - Die MDI-Zeile selbst hatte an Umschaltung und Zeile **gar keinen** Admit. Sie ging mit `ok: True` hinaus; LinuxCNC lehnt MDI ohne Referenz selbst ab (`emctaskmain.cc` 2208, außer NO_FORCE_HOMING).
+  - **Jetzt in `4c15c480` und `c8bbe781`:**
+    - Jeder Start reicht seine Klasse mit der ersten Schreibung durch: `ready`, `_start_admit("run")`, für Step `_program_start_refusal or _step_start_refusal`.
+    - `_toolsetter_sync(armed, basis, admit)` prüft die Klasse des Starts vor dem Basis- und Idle-Term.
+    - Die MDI-Zeile prüft `ready` auf dem Loop, an der Umschaltung und an der Zeile. Mit `vars` nennt sie den Grund einer abgelehnten Werte-Zeile.
+  - **Der einfache Run from line** (Flag bekannt, nichts abzugleichen) schrieb Spindel-Umschaltung, Spindel und AUTO nur auf die Kinematik hin (`_program_start_refusal`), Cycle Start dagegen mit `run`. Jetzt trägt jede dieser Schreibungen `run` (`fca9e281`). Das Halten der Sperre über Spindel und AUTO und das Aufräumen der Spindel bleiben C.1.
+  - **Der Grund kommt durch** bei Guard, MDI-`vars`, Werkzeugsetzer-Abgleich und RFL-Werten (`not_written`), je mit Assert und Mutant. Eine Ablehnung vor dem Beginn bucht den Werkzeugsetzer-Block wie bisher `unknown`; der nächste Start gleicht ihn neu ab.
+  - **Zitat geprüft:** `emctaskmain.cc` 2208 steht in `EMC_TASK_PLAN_EXECUTE` („Can't issue MDI command when not homed“). LinuxCNC lehnt also die MDI-Zeile ab, nicht die Umschaltung.
+  - **Umfang der MDI-Zeile:** Ihre Klasse `ready` enthält IDLE und wird jetzt im Schreibfaden auf einer aktuellen STAT-Lesung geprüft. Eine zweite Zeile, während die erste läuft, ging bisher hinaus, solange der veröffentlichte Status noch IDLE zeigte (innerhalb eines Polls), und LinuxCNC reihte sie ein. Jetzt wird sie abgelehnt („Machine busy — wait until it is idle“), sobald der Controller die erste Zeile zeigt. Eine nur eingereihte Zeile bei IDLE fängt erst der Warteschlangen-Term von A. Test `test_an_mdi_line_with_the_interpreter_busy_at_its_first_write_writes_nothing` (MDI und MANUAL), rot an `38b6f153`. Die nativen Treiber können das sehen; ich prüfe es beim nativen Lauf.
+  - **Gleichwertige Hälfte:** `or _interp_idle_refusal()` an der MDI-Zeile und an ihren Werten ist heute gleichwertig zu `ready` (dessen IDLE-Term liest dieselbe Lesung). Ein Mutant, der nur diese Hälfte entfernt, überlebt. Eigenes Gewicht bekommt sie erst mit dem Warteschlangen-Term von A.
+  - **Feature-Jobs** (Antasten, Flächenscan, Werkzeug messen/entladen): Ihr `_start_guard` läuft mit `clears_flag` und schreibt nichts. Das Löschen steckt in den eigenen Werten des Jobs unter seiner Klasse. Festgehalten für MDI und MANUAL (`test_flag_unknown_a_job_unhomed_at_the_first_write_writes_nothing`). Das ist ein Pin ohne Rot, keine Lücke.
+
+**2b · Schreibungen ohne `admit=`, vom Transport her gezählt** (an `d81fda21`, nur NML; HAL-Schreibungen nicht gezählt):
+- Jede NML-Schreibung läuft durch genau eine Stelle: `getattr(conn.cmd, command.name)(*args)` in `_cmd_blocking` (`gateway.py` 6577). `_cmd_now` hat keinen Aufrufer, `lk.cmd` und `conn.cmd` werden sonst nur für `serial` und `wait_complete` gelesen.
+- Gezählt ist jeder Aufruf von `_cmd_blocking` und jeder Hülle, deren Admit `None` sein darf (`set_mode`, `_start_guard`, `_apply_probe_vars*`, `_toolsetter_sync`, `capture_step`), wenn er ohne Admit kommt. Jeder übrige Admit-Name löst sich im Syntaxbaum auf eine lokale Funktion, einen Pflichtparameter (`_jog_take_mode`, `_sl_write`), eine Fabrik (`_gate_admit`, `_start_admit`, `_basis_admit`, `_wcs_write_admit`) oder eine Modulfunktion auf. `None` ist keiner davon.
+- Ergebnis: 32 Schreibstellen.
+
+| Zeilen | Befehl | Einordnung |
+|---|---|---|
+| 12988, 13064, 13116, 14089 | E-Stop, Machine Off, Abort, Pause | Stopp |
+| 13040, 13059 | E-Stop Reset, Machine On | Sicherheitskette mit eigener Reihenfolge (Trip → Quittung → Arm → Reset → On), außerhalb B |
+| 13641 | `G43`/`G49` hinter dem eigenen `M6` | Folge der eigenen Schreibung (B bewusst; A: `follows`) |
+| 13430 | → Zero: jede Zeile nach der ersten (`admit=zero_admit if i == 0 else None`) | Folge der eigenen ersten Zeile, die der Interpreter gerade ausführt |
+| 15008, 15031, 15061 | Capture: die Schritte nach G69 | Folge des eigenen G69. Das trägt die Klasse; die Schritte bauen die Ebene, die die Klasse verbietet. |
+| 15898, 15927 | Stempelzeilen | Folge des eigenen `G10` (D) |
+| 14337 | `reset_interpreter` beim Entladen | Folge des eigenen, abgewarteten Aborts (der trägt `_interp_idle_refusal`) |
+| 11183–11184, 11346–11350 | RFL-Sequenz: Schritte und Spindel | C; das einmalige Aufräumen: v11 Punkt 6 |
+| 7339, 7343 | Koordinatenlesung | A (v11 Punkte 2 und 5) |
+| 19106 | Synch für G30 lesen | A (v11 Punkt 5) |
+| 14161–14176 | Kühlung an/aus | bewusst offen: Klasse `override` (Arm, kein E-Stop, Maschine an). LinuxCNC nimmt Kühlung nur in ON an, dort in jedem Modus, auch bei laufendem Programm (`emctaskmain.cc` 936–938, 1049–1051, 1162–1164, 1226–1228, 1321–1323, 1391–1393); in OFF/ESTOP fehlt sie (788–887). Den Arm prüft der Dispatcher für diese Verbindung. AUS ist ein Stopp. |
+| 14111, 14118, 14184, 14190, 14196, 14203 | Overrides, Höchstgeschwindigkeit, optionaler Halt, Satzunterdrückung | bewusst offen: ein Wert oder Merker, es beginnt keine Bewegung. LinuxCNC nimmt sie in jedem Zustand und Modus an: Sie stehen in jeder Liste von 788 bis 1468, auch in OFF/ESTOP und bei laufendem Programm. |
+
+### 3 · MT-I204 und MT-I205
+- **MT-I204:** `_wcs_write_admit` schützt auf TWP-fähigen Maschinen jede Zeile P6–P9, gleich unter welchem Namen.
+  - Geprüft wird am aktuellen Reader-Pin `twp_active`, auf derselben Lesung wie die Klasse, und vor **jeder** solchen Zeile.
+  - Ein unbekannter Ebenenzustand wird abgelehnt: „Plane state unknown — G59..G59.3 not written, try again“. `MachineState.twp_active` faltet „unbekannt“ zu falsch; die Regel liest darum den rohen Pin.
+  - Ohne TWP-Stapel bleiben G59–G59.3 gewöhnliche Zeilen (Test `TestNoNewRefusalOnThreeAxes`).
+- **MT-I205:** Capture prüft die G54-Rotation auf derselben STAT-Kopie wie die Klasse: früh, an der Umschaltung, an G69 und bei der Spitzenlesung nach G69. Ungelesen oder nicht endlich gilt als nicht gelesen.
+
+### 4 · Belege
+- **Rot vor dem Fix:**
+  - An `3818a1a2`s gateway.py sind alle MT-I202/-I203-Fälle rot.
+  - An `85fc2ae9`s gateway.py sind alle MT-I204/-I205-Fälle rot (7 rot, 2 Kontrollen grün).
+  - An `38b6f153`s gateway.py sind alle 16 Unterfälle der Start-Lücke rot, die Kontrolle grün. Ebenso der MDI-Test bei laufendem Interpreter (`d81fda21`): Dort liest der Schreibfaden gar nicht.
+  - An `e8f09e4c`s gateway.py sind die Tests aus `fca9e281` und `6858443d` rot: der einfache Run from line und die Gründe aus `not_written`.
+- **Mutanten:**
+  - `c_mutants.py`: **45 von 45 getötet.** Am vollen Lauf an `fca9e281` überlebte einer, der Spindel-Befehl des einfachen Run from line bei MANUAL. `6858443d` hält ihn als Test fest; dort ist er getötet. Darin: die Touch-off-Stellen (früh, Umschaltung, letzte Prüfung, Route nur `X`, festgehaltenes Ziel, Erwartung, Klasse), die Guard-Stellen (Klasse, Umschaltung, Flag-Zeile, Grund), Werkzeugwechsel, Makro (Guard, FRAME, Klasse unter der Sperre), P6–P9 (nie geschützt, nur erste Zeile, unbekannt als aus, `set_wcs`, ohne `_twp_capable`), Rotation (an G69, an der Spitze, ungelesen als 0), Plane-Touch-off, MDI-Zeile (früh, Guard, Werte, Grund, Umschaltung, Zeile), Werkzeugsetzer-Abgleich und die Start-Stellen.
+  - `b_mutants.py`: Von meinen 23 aus R747 (von dir nachgerechnet) bleiben 18 mit neuen Ankern, **18 von 18 getötet** an `fca9e281`. Fünf sind durch c ersetzt: vier Touch-off-Hälften und die `machineFrame`-Hälfte des Makros.
+  - **Nur durch Mutanten belegt, kein Rot an einem älteren Kopf:** Plane-Touch-off, G59 ohne TWP-Stapel, die Makroklasse unter der Sperre, die unbekannte Ebene und die ungelesene Rotation. Sie halten neue Regeln oder eine Stelle fest.
+- **Vier Überlebende, als Test festgehalten:**
+  - „macro early“ und „mdi early“: Seit die Klasse im Guard steht, ist die frühe Lesung im Handler für die Schreibungen redundant, denn die Umschaltung prüft dieselbe Klasse im eigenen Faden. Sichtbar bleibt sie nur so: Sie lehnt ab, bevor ein Schreibfaden liest, und ihr Grund kommt vor dem Jog-Grund.
+  - „rfl sync“: ein Unterfall fehlte (`safe_z`).
+  - „plain rfl spindle fwd“: der Unterfall mit der Task in MANUAL fehlte (`6858443d`).
+- **Das ganze Backend in einem Prozess an `d81fda21`:** 4332 Tests und 6552 Untertests grün, rot nur der bekannte Umgebungsfall `test_suite_runner.py::PyrightStep::test_a_type_error_fails_through_the_steps_launcher`. An `6858443d` waren es 4330 Tests und 6542 Untertests, ebenso nur Pyright rot. An `c8bbe781` waren es 4328 Tests und 6539 Untertests, ebenso nur Pyright rot. An `38b6f153` fiel neben dem bekannten Pyright-Fall `test_button_gates_d … test_a_start_while_the_clear_is_queued`: Er hielt den alten Text „not cleared“ fest, angepasst an den durchgereichten Grund. In `4c15c480` folgt `test_an_ignored_switch_without_a_jog_never_names_one` der neuen Klassenprüfung der MDI-Zeile; der Test prüft die Antwort der ignorierten Umschaltung und nimmt dafür die Klasse heraus.
+
+### 5 · A: Plan v11 (nur (a))
+- **Punkt 1:** §3/§5 korrigiert. MDI → MDI leert `mdi_execute_queue` nicht (`emcTaskAbort`, `emctask.cc` 225–262, nachgelesen).
+- **Punkt 2:** A prüft auch die vorbereitende Umschaltung: Link, MT715-03, Warteschlange 0, IDLE, Stillstand, kein Homing, Zielmodus, Klasse.
+  - EXEC oder ungelesen → ablehnen.
+  - ERROR → nur die ohnehin nötige Umschaltung einer Geste (R470-Muster). Ohne Geste wird DONE verlangt.
+  - Vor der Folgezeile läuft die ganze A-Prüfung.
+- **Punkt 3:** die Lösch-Umschaltung der Kalibrierung → Q748-1.
+- **Punkt 4:** die Wiederwahl von Manual.
+  - Neues Statusfeld `controller_error`. `ChoiceGroup` erlaubt die gezielte Wiederwahl nur in diesem Zustand. Pending endet über die Antwort **und** einen Status ohne ERROR.
+  - Das Gateway schreibt `mode(MANUAL)` nur, wenn die Lesung im Schreibfaden ERROR zeigt.
+  - Manual ist die eigene Geste des Bedieners. Es gilt `modeManual`, nicht Punkt 2.
+- **Messung 5 (neu):** MANUAL → MANUAL bei FREE und referenziert setzt TELEOP (Echo 175).
+  - Darum gilt für die Wiederwahl dort zusätzlich `_teleop_return_refusal`.
+  - Der ältere Weg FREE → MDI → Manual umgeht die Bedingung heute schon → Q748-2.
+- **Punkt 5 (Q747-2):** Am Tick zählt nur ein positives DONE, IDLE, Warteschlange 0 und MT715-03, ohne Echo-Wechsel. Bei ERROR, EXEC oder fehlender Lesung nimmt der Tick die Sperre nicht.
+- **Punkt 6:** Das RFL-Aufräumen ist einmalig. Nach der Frist bleibt das Flag unbekannt, und es gibt keinen späten Versuch.
+
+### 6 · Fragen
+- **Q748-1:** Trägt R470 die Lösch-Umschaltung der Kalibrierung in (a) weiter, unter Punkt 2 vor der Umschaltung? Oder lehnt die Kalibrierung in MDI bei ERROR mit dem Manual-Grund ab?
+- **Q748-2:** Die Wiederwahl unter `_teleop_return_refusal` bei FREE und referenziert, und der ältere Weg FREE → MDI/AUTO → Manual als eigene Zeile außerhalb von 3b-2: einverstanden?
+- **Q748-3:** Entscheidet, ob (a) trägt. Die Umschaltung einer Geste bei ERROR urteilt auf einem Bild, und dieses ist nach v9, Messung 3 kein Ruhenachweis. v11 Punkt 2 und Q748-3 im Plan listen, was jede Umschaltung mit ausstehender Arbeit tut: Abgebrochen wird höchstens die Resynch des Fehlers selbst, und an ihre Stelle tritt die Synch der Umschaltung. Reicht das? Oder braucht die Umschaltung bei ERROR einen Nachweis, dass die Resynch beendet ist?
+- **Q748-4:** Die Start-Lücke (Abschnitt 2) habe ich in B mitgenommen, samt dem einfachen Run from line. Damit lehnt die MDI-Zeile eine zweite Zeile im selben Poll ab, statt sie einreihen zu lassen. Einverstanden, oder soll sie als eigener Commit getrennt geprüft werden? Und ist die Tabelle 2b so richtig eingeordnet?
