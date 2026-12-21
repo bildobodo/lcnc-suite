@@ -554,6 +554,56 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertTrue(r["ok"], r)
                 self.assertIn(wrote, [n for n, _a, _k in cmd.calls])
 
+    def test_the_links_config_facts_are_memory_in_the_window(self):
+        # 3b-2 B, Codex R749 MT-I209: whatever an admission asks of the
+        # Link's config after its image, _write_prework read before it — on
+        # a Link whose facts nobody read yet, each of the four, in both
+        # admitted writes (an NML write, a HAL message)
+        current().stat.ini_filename = "/x/machine.ini"
+
+        class Ini:
+            def __init__(self, _path):
+                pass
+
+            def find(self, section, key):
+                return {("EMCMOT", "SERVO_PERIOD"): "1000000", ("TRAJ", "LINEAR_UNITS"): "mm"}.get((section, key))
+
+            def findall(self, _section, _key):
+                return []
+        facts = {"declaration": gateway._decl_facts, "mapping": gateway._axis_joint_map,
+                 "servo period": gateway._servo_period,
+                 "coordinates": lambda: gateway._coord_config(gateway.link())}
+        for way in ("nml", "hal"):
+            for name, read in facts.items():
+                with self.subTest(way=way, fact=name):
+                    self._rcs()
+                    self._cold()
+                    opened, imaged = [], []
+
+                    def ini(path, opened=opened, imaged=imaged):
+                        opened.append("in the window" if imaged else "before")
+                        return Ini(path)
+
+                    def admit(read=read, imaged=imaged):
+                        gateway.link().stat.poll()
+                        imaged.append(gateway._writing.mine[1].imaged)
+                        read()
+                        return None
+
+                    async def write(way=way, admit=admit):
+                        lk = gateway.link()
+                        if way == "nml":
+                            await gateway._cmd_blocking(lk, gateway.op(linuxcnc.command.flood, linuxcnc.FLOOD_OFF),
+                                                        wait=None, admit=admit)
+                        else:
+                            await gateway._in_write_status(lk, gateway._admitted_hal_call, lk, {"x": 1}, admit, None)
+                    with unittest.mock.patch.object(linuxcnc, "ini", ini), \
+                            unittest.mock.patch.object(gateway, "_hal_write", lambda _p: True):
+                        asyncio.run(write())
+                    self.assertEqual(imaged, [True], "the case did not happen: no image in the admission")
+                    self.assertIn("before", opened, "the case did not happen: the facts were not cold")
+                    self.assertNotIn("in the window", opened)
+
     def test_a_link_changed_during_the_prework_writes_nothing(self):
         # 3b-2 B: the prework may wait (an INI read); a write without an
         # admission compares its Link once — after it, never before
