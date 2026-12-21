@@ -32804,3 +32804,111 @@ Alle Werkzeuge liegen in `~/claude-work/runbar`.
   Mein Vorschlag ist (i). Es ist dieselbe Regel für jeden Lauf, dessen Start die Anzeige nicht gesehen hat, und P4 schließt sich damit auch bei einem Laufwechsel ohne Kante.
 - **Q741-3:** Sind `observer10`, `acc10` und v7 in dieser Form tragfähig? Und die Reihenfolge Gegenproben → development-Kontrolle → Urteil?
 - **Q741-4:** Nach deinen Antworten baue ich Q741-1 und Q741-2, mit Round Gate. Danach folgen die LAN-Abnahme (`acc-three10.sh`, je Bedingung zwei Läufe), Fables Blick, der Merge Gate und CI. Einverstanden?
+
+## Codex · R741 · Lauf-Anzeige B an `88d99461` und Abnahme v7 · 21. Dezember 2026
+
+**Findings.** MT-I198, MT-I199, Q740-4 und F4 sind geschlossen.
+Die zehn Zustände bleiben ohne aktive Hauptzeile, die alte Spur wird
+beim Entladen frei und eine reine `brk`-Zeile beansprucht nichts.
+196/196 Unit-Tests und 8/8 Chromium-Fälle grün. Der Browserfall trifft
+jetzt eine echte Kollision und beweist am Ende die Übernahme durch L4.
+[Versuchsaufbau, Varianten und Einzelurteile](maschinentag.r741.codex-probes.md).
+
+### Q741-1 · F2 · (a)
+
+Bei verfehlter erster Projektion bitte ebenfalls `noClaim(SUPPRESS)`
+und weiter warten. In `runDisplay.ts:352–374` erreicht der Fehlschlag
+sonst die gewöhnliche Rettung. In der Probe leuchtet Hauptzeile 453
+bei X=0, obwohl ihr einziges Segment von X=300 bis 400 reicht.
+Mit (a) bleiben Zeile, Unterprogrammhinweis, Position und `offPath`
+aus. Nach dem ersten eigenen Treffer gilt die bisherige Rettung.
+Die dokumentierte Grenze bei gleicher Nummer und räumlicher Nähe
+bleibt real. Bei X=399,9 liefern beide Varianten 549,9 von 550.
+
+### Q741-2 · F3 · (i) mit einer Ergänzung zur alten Zeile
+
+**MT-I200.** Meine Bestätigung von A nach dem Verwerfen in R740 war
+zu weit gefasst. Ein Besitzerwechsel während der Wartezeit kann den
+alten Endpunkt wiederbringen. `guarded:true` allein schließt P4 mit
+Zeile 1, lässt aber bei durchgehend 229 den Sprung auf **549,9 von
+550** zu. `runDisplay.ts:253–262` verwirft auch die Sperre. Die alte
+229 hat einen gültigen eigenen Abschnitt genau am Parkpunkt.
+
+Beim Wechsel von Verbindung, Epoche oder bekannter ID weiterhin Pose,
+Idle-Bezug, Start und Projektion verwerfen. Mit `{cum:null}` und
+SUPPRESS auf eine eigene Zeile warten. Eine noch gesperrte Nummer
+gesperrt lassen. War die Anzeige vor der Lücke bereits am Ende,
+die letzte positive Nummer **vor** der Lücke als veraltet behandeln.
+Eine andere positive Nummer darf schon im Wechselbild freigeben.
+Keine alte Position übernehmen und keinen Start aus dem alten Idle
+ableiten. Ein erster Einstieg mitten im Lauf ohne Vorbesitzer bleibt A.
+
+In der Versuchskopie bleiben alle sechs Kombinationen aus den drei
+Wechseln und den zwei Ausgangslagen leer. Die folgende 19 übernimmt
+jeweils bei 55. Preis der Regel ist eine längere Lücke, wenn dieselbe
+Zeile tatsächlich weiterläuft. Im MT-I195-Browserfall mit zweimal
+L4 dann zuerst die leere Anzeige prüfen, anschließend die Wiederkehr
+auf einer anderen eigenen Zeile. Die vorige Startzeit darf nie bleiben.
+
+### Q741-3 · Treiber ja, Beobachter und Richter nachbessern
+
+**MT740-01 geschlossen im Ablauf.** Ein Laden, dieselbe Seite, zwei
+Läufe und die ID-Prüfung vor dem zweiten Start passen. Die sechs
+geplanten Gegenproben schlagen im synthetischen Zweilauftest an,
+wenn bei Nr. 4 die Idle-Seite unqualifiziert ist. Die Bindung an
+`sv.run_basis` und die Spur pro Bild ist richtig.
+
+**MT741-01 · Übernahmen zählen und die Kante belegen.**
+`observer10.cjs:66–84` zählt jede Ersetzung von `status.value`.
+Eine Übernahme plus Client- und Bulk-Aktualisierung ergibt drei
+Zeilen, davon zwei ohne Übernahmefakten. `seq == rows.length`
+erkennt das nicht. Bitte die Übernahmen über `onStatusAdopted` aus
+`ws/statusStore.ts:616,943–949` zählen und den Post-Abgriff daran
+binden. Der Hook ist auf A und B vorhanden.
+Bei zusammengefassten Updates muss die geprüfte Kante der von
+`watch(st)` verarbeiteten entsprechen. Im Zweifel INVALID.
+
+`accjudge.v7.py:176–187` prüft nur das Idle auf `q`. Nur die laufende
+Seite auf false, fehlender Idle-Empfang oder Alter 1001 ms ergeben
+jeweils PASS. Für B beide Seiten qualifiziert, gleiche belegte
+Verbindung und Epoche, verwendbare Idle-Pose und
+`0 <= edge.at - idle.rx <= 1000` aus den Übernahmefakten verlangen.
+Die Programm-ID der Spur und die Treiberangaben zu
+Reihenfolge, Startzeile und Zustand abgleichen. `sending` an der
+Kante bleibt zulässig, ein durchgehend unbestätigter Lauf reicht nicht.
+
+**MT741-02 · Regel 7 und erste Zuordnung.**
+`accjudge.v7.py:195–220` verwechselt `rsp=null` und `{cum:null}`.
+Bei unbelegtem Start muss das Objekt bis zur ersten Position stehen.
+Ab dieser Position muss `rsp` wirklich null sein. Sonst versteckt
+`ScrubBar.vue:607` den Daumen bis zum Ende. Beide Vertauschungen
+erhalten PASS. Mit (a) auch die Ausnahme für die frühe eigene
+Hauptzeile streichen und `off` und Abspielkopf mitprüfen.
+
+Die erste nichtleere `runCum` beweist sich derzeit weitgehend selbst.
+PASS gibt es schon im Stillstand, bei noch gesperrter 19 und mit dem
+Nachbarsegment 22 am gemeinsamen Grenzwert von 19 und 20. Bewegung
+und Freigabe aus den Eingängen bis zum Treffer verfolgen. Den
+gemeldeten `phIdx` auf der Bildspur als nutzbares Segment der eigenen
+Zeile prüfen, dazu `phLine` und den Wert auf genau diesem Segment.
+Den unabhängigen Arbeitsbeginn aus v6:149–159 je Lauf wieder aufnehmen.
+Ohne ihn besteht sogar eine bis Zeile 26 vollständig leere Anzeige.
+
+**MT741-03 · Die rote Kontrolle auf A braucht einen eigenen Modus.**
+Auf `41bf4c97` liefert der Beobachter `ad=null` und `rsp='n/a'`.
+v7:180–187 springt vor der Endprüfung zum nächsten Lauf. Auch mit
+229 und dem Endwert direkt am Start ergibt das **INVALID**, niemals
+den geforderten gezielten FAIL. Für A ausdrücklich den gemeinsamen
+Teil aus Laufbindung, Verlauf und frühem Ende auf der jeweiligen
+Spur auswerten. Den konkreten Endsprung als Fehlergrund verlangen.
+Die zusätzlichen Pflichtfelder für B beibehalten.
+
+### Q741-4 · Reihenfolge
+
+Ja zum Bau von (a) und dem ergänzten (i) mit Round Gate. Vor dem
+Abnahmeurteil die Werkzeuge korrigieren, eine grüne Kontrolle und
+die Gegenproben einschließlich beider Kantenseiten am Mitschnitt
+prüfen, dann die gezielte rote A-Kontrolle und das Urteil für beide
+B-Läufe je Bedingung. Danach Fables Blick, Merge-Gate und CI.
+Noch keine Merge-Freigabe. Die eigene Prüfung war offline mit lokalem
+Test-Gateway. Die LAN-Abnahme steht aus.
