@@ -195,8 +195,10 @@ export function useRunDisplay(): void {
   /** The last run's motion_line, treated as absent until a new positive line (rule 6).
    *  After a change of owner (`first`) the first positive line seen behind it
    *  is stale too (`also`): the gap may have hidden the old run's tail, whose
-   *  last line the new run still carries (Fable R743 F1). */
-  let lock: { stale: number | null; also?: number; first?: boolean } | null = null;
+   *  last line the new run still carries (Fable R743 F1). Every line locked so
+   *  far stays locked until the release — a second change before it adds its
+   *  first line, never replaces one (Codex R744 MT-I201). */
+  let lock: { stale: number | null; also?: Set<number>; first?: boolean } | null = null;
   /** The last run's position hidden until this run's first own (rule 7):
    *  the PROVEN start line, null when not proven. `guarded`: the hide of a
    *  guarded start — its first own position comes ONLY from the run's own
@@ -292,9 +294,12 @@ export function useRunDisplay(): void {
         // put the new run at 549.9). The first positive line seen behind the
         // change is stale too when it differs (Fable R743 F1: the gap hid the
         // old run's tail — line 30 before it, the old 229 after it put the
-        // new run at 550); a positive line that is neither releases. The
-        // price: a run that goes on behind the change waits one more line.
-        // No start from the old idle.
+        // new run at 550); a positive line that is neither releases. A
+        // second change before the release keeps every line locked so far
+        // and adds its own first one (Codex R744 MT-I201: replacing it let
+        // the old 229 back at 549.9 after 30, 229 without the epoch, 248
+        // with it). The price: a run that goes on behind the change waits
+        // one more line. No start from the old idle.
         watcher.reset();
         guard = null; idleRef = null;
         if (lock) lock.first = true;
@@ -347,8 +352,8 @@ export function useRunDisplay(): void {
       if (ml != null) {
         if (lock.first) {
           lock.first = false;
-          if (ml !== lock.stale) lock.also = ml;
-        } else if (ml !== lock.stale && ml !== lock.also) lock = null;
+          if (ml !== lock.stale) (lock.also ??= new Set<number>()).add(ml);
+        } else if (ml !== lock.stale && !lock.also?.has(ml)) lock = null;
       }
     }
     // While the machine stands at the idle pose, or the frame proves no

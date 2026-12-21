@@ -845,10 +845,25 @@ place the new run at the old end; Codex R742: no B run's last frame reached
 the end exactly, 399.98 before the gap gave 549.9); the first positive line
 seen behind the change is locked too when it differs (Fable R743 F1: the gap
 may hide the old run's tail — line 30 before it, the old 229 after it gave
-550); a positive line that is neither releases it. The price: a run that goes
-on behind the change waits one more line; a run whose motion is all in a
-subroutine or a recurring loop line shows no position after a change of owner
-for good (the same limit as a guarded start). A first view in the middle of a run (no owner before) is A. A
+550); a positive line that is neither releases it. A second change before
+the release keeps every line locked so far and adds its own first one (Codex
+R744 MT-I201: replacing it let the old 229 back at 549.9 — 30, then 229 in a
+frame without the visibility epoch, then 248 with the new one). The price: a
+run that goes on behind the change waits one more line, the common case; a
+run that repeats only locked lines (two ordinary main lines too) shows no
+position until its end, and a run whose motion is all in a subroutine or a
+recurring loop line shows none after a change of owner for good (the same
+limit as a guarded start). At a guarded start rule 6 locks the idle's line
+only: a run that ends and starts again inside one adoption (idle 229 at X
+399.9, the run ending at 400, the next starting there on 229 — the watcher
+sees the first idle and the last run) shows the end (550, `armed` at 700 ms;
+left, Codex R744 Q744-2 — locking the start's first line as well swallowed a
+real first line 19 at 55 and 60; a run change the buffer saw but hid would
+tell them apart). A first view in the middle of a run (no owner before) is A
+until the first change of owner — the first frame with the confirmed
+visibility epoch after frames without one counts (a page load or a tab shown
+takes the epoch null → N: the position goes and comes back at the next own
+line; one connection proves no unbroken visibility, Codex R744 Q744-3). A
 bar rebuilt during a run takes its place at the mount (MT-I196). Anything
 unproven: no guard. Different → the verify parse is the re-parse, published.
 Banner reason "tool offset changed — checking" (in the HUD's "?"). A pinned parse seeds the tool

@@ -246,11 +246,11 @@ let clock = 10_000;
  *  and epoch, its frame received 5 ms before the adoption (the worker's and
  *  the page's clock the same here) — unless overridden; `lastReceipt: null`:
  *  the supplying frame carried no stamp. */
-function adopt(data: Record<string, unknown>, o: { runBasis?: unknown; qualifies?: boolean; epoch?: number; conn?: number; lastReceipt?: number | null } = {}) {
+function adopt(data: Record<string, unknown>, o: { runBasis?: unknown; qualifies?: boolean; epoch?: number | null; conn?: number; lastReceipt?: number | null } = {}) {
   clock += 33;
   const env = { data, run_basis: o.runBasis };
   const last = o.lastReceipt === null ? undefined : (o.lastReceipt ?? clock - 5);
-  adoptions.set(env, { conn: o.conn ?? 1, epoch: o.epoch ?? 1, qualifies: o.qualifies ?? true, receipt: clock - 5, adoptedAt: clock,
+  adoptions.set(env, { conn: o.conn ?? 1, epoch: o.epoch === null ? null : (o.epoch ?? 1), qualifies: o.qualifies ?? true, receipt: clock - 5, adoptedAt: clock,
                        lastReceipt: last, lastReceiptPage: last });
   status.value = env;
 }
@@ -260,9 +260,9 @@ const pose = (x: number, y: number, z: number, offset: number[] | null = [0, 0, 
 const idleAt = (o: { ml?: number; runBasis?: unknown; lastReceipt?: number | null } = {}) =>
   adopt({ interp_state: IDLE, task_mode: AUTO, ...pose(0, 0, 50), motion_line: o.ml ?? 229 }, { runBasis: o.runBasis ?? rb(6), lastReceipt: o.lastReceipt });
 const runAt = (x: number, y: number, z: number, ml: number | null,
-               o: { runBasis?: unknown; offset?: number[] | null; mode?: number; epoch?: number; conn?: number; lastReceipt?: number | null } = {}) =>
+               o: { runBasis?: unknown; offset?: number[] | null; mode?: number; epoch?: number | null; conn?: number; lastReceipt?: number | null; qualifies?: boolean } = {}) =>
   adopt({ interp_state: RUNNING, task_mode: o.mode ?? AUTO, ...pose(x, y, z, o.offset === undefined ? [0, 0, 0] : o.offset), motion_line: ml },
-        { runBasis: o.runBasis ?? rb(7), epoch: o.epoch, conn: o.conn, lastReceipt: o.lastReceipt });
+        { runBasis: o.runBasis ?? rb(7), epoch: o.epoch, conn: o.conn, lastReceipt: o.lastReceipt, qualifies: o.qualifies });
 
 /** A fresh display showing `t`; `guarded` = viewer_init names the joints. */
 async function freshRun(t: ScrubTrack, guarded = true) {
@@ -839,6 +839,43 @@ describe("the last run's position is hidden; the start only where proven (rule 7
       runAt(0, 0, 45, 19, ch); await nextTick();
       expect(runCum.value, `${why}, locked before: its own line 19`).toBeCloseTo(55, 3);
     }
+  });
+
+  it("a second change of owner before the release keeps every locked line (Codex R744 MT-I201)", async () => {
+    // 30 in epoch 1; the old 229 in a frame from a poll begun before the
+    // tab's visibility note (no epoch), then 248 with the new epoch — 248 has
+    // no section of its own on the park track. Replacing the locked 229 by
+    // 248 let the old 229 back at 549.9 (and the end at 400).
+    const pairs = [
+      ["no epoch, then a new one", { epoch: null, qualifies: false }, { epoch: 3 }],
+      ["the run id twice", { runBasis: rb(8) }, { runBasis: rb(9) }],
+      ["a connection, then the run id", { conn: 2 }, { conn: 2, runBasis: rb(8) }],
+    ] as const;
+    for (const [why, a, b] of pairs) {
+      for (const x of [399.9, 400]) {
+        await freshRun(parkTrack());
+        runAt(105, 0, 0, 30); await nextTick();
+        expect(runCum.value, `${why}, ${x}: A's place on line 30`).toBeCloseTo(205, 3);
+        runAt(400, 0, 50, 229, a); await nextTick(); noClaim(`${why}, ${x}: the old 229 behind the first change`);
+        runAt(400, 0, 50, 248, b); await nextTick(); noClaim(`${why}, ${x}: 248 behind the second change`);
+        runAt(x, 0, 50, 229, b); await nextTick(); noClaim(`${why}, ${x}: the old 229 stays locked`);
+        runAt(0, 0, 45, 19, b); await nextTick();
+        expect(runCum.value, `${why}, ${x}: its own line 19`).toBeCloseTo(55, 3);
+      }
+    }
+    // A run that goes on through two changes: a repeat of a locked line never
+    // releases, the next new line does.
+    await freshRun(parkTrack());
+    runAt(105, 0, 0, 30); await nextTick();
+    runAt(115, 0, 0, 31, { runBasis: rb(8) }); await nextTick();
+    runAt(125, 0, 0, 32, { runBasis: rb(9) }); await nextTick();
+    expect(runCum.value, "on: 32 behind the second change waits").toBeNull();
+    runAt(118, 0, 0, 31, { runBasis: rb(9) }); await nextTick();
+    expect(runCum.value, "on: a repeat of 31 stays locked").toBeNull();
+    runAt(108, 0, 0, 30, { runBasis: rb(9) }); await nextTick();
+    expect(runCum.value, "on: a repeat of 30 stays locked").toBeNull();
+    runAt(135, 0, 0, 33, { runBasis: rb(9) }); await nextTick();
+    expect(runCum.value, "on: the next new line 33 places it").toBeCloseTo(235, 3);
   });
 
   it("a miss of the first own projection claims nothing (Codex R741 Q741-1 (a), Fable F2)", async () => {
