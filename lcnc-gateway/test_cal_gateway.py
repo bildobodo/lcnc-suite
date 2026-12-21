@@ -552,6 +552,39 @@ class TestApply(_Base):
             gateway._clients[911].armed = True
             self.record(0.2)
 
+    def test_a_switch_saved_while_the_machine_step_is_admitted_is_refused(self):
+        # 3b-2 B (Codex R749): the machine step reads the probing switch once,
+        # before its image, and not again at its end — because a features save
+        # (its one way in: _save_settings) refuses while the command holds
+        # _cmd_lock, and once the MDI line's start claim is registered by that
+        # one first. Here the save comes between that read and the write: at
+        # the switch to MDI (from MANUAL), at the parameter line (in MDI).
+        real = gateway._apply_probe_vars_detail
+        for mode, why in ((linuxcnc.MODE_MANUAL, "command is running"), (linuxcnc.MODE_MDI, "starting or running")):
+            with self.subTest(mode=mode):
+                run, saves, box = self.offered(), [], {}
+
+                async def detail(*a, box=box, mode=mode, **k):
+                    box["loop"], self.stat.task_mode = asyncio.get_running_loop(), mode
+                    return await real(*a, **k)
+
+                def unit(*_a, box=box, saves=saves):
+                    if "loop" in box and threading.current_thread().name.startswith("command") and not saves:
+                        rev = self.store.view_for(None)["revs"].get("features", 0)
+                        off = {**{f: True for f in features.FEATURES}, "probing": False}
+                        saves.append(asyncio.run_coroutine_threadsafe(
+                            gateway._save_settings("features", off, gateway._settings_admission("features", self.key),
+                                                   base_rev=rev, writer=self.key), box["loop"]).exception(5))
+                    return self.unit
+                with unittest.mock.patch.object(gateway, "_apply_probe_vars_detail", detail), \
+                        unittest.mock.patch.object(gateway, "_declared_linear_unit", unit):
+                    r = self.apply(run)
+                self.assertEqual([type(e) for e in saves], [PermissionError], saves)
+                self.assertIn(why, str(saves[0]))
+                self.assertTrue(self.store.features()["probing"])
+                self.assertEqual(r["machine"]["outcome"], "taken", r)
+                self.record(0.2)
+
     def test_what_falls_during_the_admissions_own_poll_writes_nothing(self):
         # the machine step's admission polls the controller in the write's
         # thread: a disarm, a lost connection, another Link during that poll

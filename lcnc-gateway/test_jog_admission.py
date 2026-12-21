@@ -27,6 +27,7 @@ import gateway  # noqa: E402
 import jog_lease  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_button_gates import _payload, _run  # noqa: E402
 from test_jog_lease_gateway import JC, JS, _Lease, _Ws  # noqa: E402
@@ -770,3 +771,31 @@ class TestOnePollDecidesAJog(_Switchable):
         inside = (-0.09999, -0.09999)
         self.assertTrue(self.started(inside, inside)["ok"])
         self.assertEqual(self.starts(), [(JC, 0, 2, 5.0)])
+
+
+class TestAnIniThatDoesNotOpen(_SL):
+    """3b-2 B: a jog whose INI cannot be opened (its facts stay unread and
+    are asked for again at every decision) gets its ordinary answer."""
+
+    def test_a_homed_jog(self):
+        opened = []
+
+        def ini(path):
+            opened.append(path)
+            raise OSError("not readable")
+        for name in ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
+                     "_joint_jog_cache", "_axis_joint_cache", "_servo_period_cache", "_coord_cfg"):
+            p = mock.patch.object(gateway, name, None)
+            p.start()
+            self.addCleanup(p.stop)
+        with mock.patch.object(gateway.linuxcnc, "ini", ini):
+            r = self.jog(1)
+        self.assertTrue(opened, "the case did not happen")
+        self.assertEqual((r, self.jog_writes()), ({"ok": True}, [(JC, 0, 0, 5.0)]))
+        # the NAMED limit (docs: safety-and-permissions.md): a mapping that
+        # stayed unread before the window is asked for again after the image
+        # — and nothing else is. Taken off the tripwire's list here only.
+        waits, link_fixture.AGED_WAITS[:] = list(link_fixture.AGED_WAITS), []
+        self.assertTrue(waits)
+        for w in waits:
+            self.assertTrue(w.startswith("ini.open at gateway.py:_axis_joint_map:"), w)

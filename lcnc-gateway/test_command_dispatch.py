@@ -19,7 +19,8 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402  (import after the fake is installed)
 import coord_fixture  # noqa: E402
-from link_fixture import connect_fake, current, load_program, use  # noqa: E402
+from link_fixture import (  # noqa: E402
+    FakeConnection, connect_fake, current, load_program, swap_connection, use)
 import fusion_import  # noqa: E402
 import bulk_pipeline  # noqa: E402
 from gateway_util import kins_mode_commands, read_load_record  # noqa: E402
@@ -517,6 +518,62 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertFalse(r["ok"], r)
                 self.assertIn("homed", r["error"].lower(), r)
                 self.assertEqual(self._mdis(cmd), [], "no line after the declaration's read")
+
+    _LINK_FACTS = ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
+                   "_joint_jog_cache", "_axis_joint_cache", "_servo_period_cache", "_coord_cfg")
+
+    def _cold(self):
+        """The Link's config facts unread, as at a write's first use."""
+        for name in self._LINK_FACTS:
+            if not hasattr(self, "_facts_kept"):
+                self._facts_kept = {}
+            if name not in self._facts_kept:
+                self._facts_kept[name] = getattr(gateway, name)
+                self.addCleanup(setattr, gateway, name, self._facts_kept[name])
+            setattr(gateway, name, None)
+
+    def test_an_ini_that_does_not_open_breaks_no_write(self):
+        # 3b-2 B: _write_prework reads the Link's config facts in every
+        # ordinary write's thread, also one without an admission (Machine
+        # Off, a coolant off): an INI that cannot be opened is an unread
+        # fact, never an exception out of the write
+        current().stat.ini_filename = "/x/machine.ini"
+        for msg, wrote in (({"cmd": "machine_off"}, "state"), ({"cmd": "flood_off"}, "flood"),
+                           ({"cmd": "mist_off"}, "mist"), ({"cmd": "set_feed_override", "scale": 0.5}, "feedrate"),
+                           ({"cmd": "mdi", "text": "G0 X1"}, "mdi")):
+            with self.subTest(msg["cmd"]):
+                cmd, opened = self._rcs(), []
+                self._cold()
+
+                def ini(path, opened=opened):
+                    opened.append(threading.current_thread().name)
+                    raise OSError("not readable")
+                with unittest.mock.patch.object(linuxcnc, "ini", ini):
+                    r = self._send(msg)
+                self.assertTrue(any(t.startswith("command") for t in opened), "the case did not happen")
+                self.assertTrue(r["ok"], r)
+                self.assertIn(wrote, [n for n, _a, _k in cmd.calls])
+
+    def test_a_link_changed_during_the_prework_writes_nothing(self):
+        # 3b-2 B: the prework may wait (an INI read); a write without an
+        # admission compares its Link once — after it, never before
+        current().stat.ini_filename = "/x/machine.ini"
+        for msg in ({"cmd": "machine_off"}, {"cmd": "flood_off"}, {"cmd": "mdi", "text": "G0 X1"}):
+            with self.subTest(msg["cmd"]):
+                cmd, box = self._rcs(), []
+                self._cold()
+                stat = current().stat
+
+                def ini(path, box=box, cmd=cmd, stat=stat):
+                    if threading.current_thread().name.startswith("command") and not box:
+                        box.append(1)
+                        swap_connection(FakeConnection(stat=stat, cmd=cmd))
+                    raise OSError("not readable")
+                with unittest.mock.patch.object(linuxcnc, "ini", ini):
+                    r = self._send(msg)
+                self.assertTrue(box, "the case did not happen")
+                self.assertFalse(r["ok"], r)
+                self.assertEqual([c for c in cmd.calls if c[0] != "wait_complete"], [])
 
     def test_mdi_with_vars_sends_the_line_only_after_the_interpreter_took_them(self):
         cmd = self._rcs()

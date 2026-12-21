@@ -6655,6 +6655,13 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             _unsent()
             if obs is not None:
                 _actions.refused(obs)   # nothing written: nothing invalidated
+        mine = None if is_stop else getattr(_writing, "mine", None)
+        own = mine is not None and mine[0] is conn    # this thread's own channel
+        if own:
+            # the Link's config facts, BEFORE the window (R749 MT-I209) and
+            # before the Link's compare: they may wait, and a write without
+            # an admission compares its Link only once
+            _write_prework(conn)
         # The Link is current before the admission AND after it: a Link is
         # published once, so the admission (which reads the controller through
         # the published Link) read THIS one, and the write goes to it.
@@ -6673,12 +6680,9 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         # R701 MT-I150), the call and its proof read anew. A stop keeps its
         # own path.
         held: Optional[_WriteStatus] = None
-        if not is_stop:
-            mine = getattr(_writing, "mine", None)
-            if mine is not None and mine[0] is conn:
-                _write_prework(conn)   # the Link's config facts, BEFORE the window (R749 MT-I209)
-                held = mine[1]
-                held.hold()
+        if own and mine is not None:
+            held = mine[1]
+            held.hold()
         try:
             if admit is not None:
                 try:

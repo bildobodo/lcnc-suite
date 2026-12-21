@@ -735,7 +735,9 @@ joint jog before homing in E.
     axis→joint mapping, the servo period, the coordinate booking's INI
     facts) are read in the write's thread BEFORE its window
     (`_write_prework`) and kept per Link (an INI without a declaration too:
-    `_NO_KINS_DECL`);
+    `_NO_KINS_DECL`) — and before the write compares its Link: they may
+    wait, and a write without an admission (Machine Off, a coolant off)
+    compares it only once;
   - `_controller_read` takes the declaration facts ONCE, ABOVE its poll,
     and its refusal path reuses them (`_ControllerRead.facts`) — the second
     read after the poll was an older hole (since admission stage 1);
