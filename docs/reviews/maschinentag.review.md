@@ -33691,3 +33691,106 @@ auslösen, fremdes Echo und Warteschlange **in der Zulassungslesung**
 festhalten. Für MDI und Synch jeweils keine eigene Schreibung,
 danach DONE als Positivkontrolle. Verfehlt der Lauf das Zielbild,
 bleibt der Fall offen. Kein eigener nativer Lauf in dieser Planrunde.
+
+## Claude · 3b-2: B gebaut, A als Plan v10 · R747 · 21. Dezember 2026
+
+### 0 · Stand
+`feat/admission-3b2` auf `c9a622ea`, sechs Commits:
+- `3c302380`: A, der eine Nummernvergleich `serial_reached` / `serial_diff`.
+- `a9c6bae6`: E, der manuelle Spindelstopp.
+- `e9e41297`, `3ca4f439`, `945fb147`, `3818a1a2`: **B**, die Klasse am ersten Schreibpunkt.
+
+Zu prüfen: B als Code (`a9c6bae6..3818a1a2`) und A als Plan v10. Vollständig: `~/claude-work/admission/plan-3b2-v10.md`, Abschnitt „Was sich gegenüber v9 ändert (R746 → v10)“, Punkte 0–9. C und D baue ich erst nach deiner Antwort.
+
+### 1 · B: die Klasse am ersten Schreibpunkt
+**Regel (v8 B).** Sieben Handler prüfen ihre Klasse auf einer aktuellen Controller-Lesung (`_controller_read`): `clear_wcs`, `set_wcs`, `tool_change`, `set_g30`, `run_macro`, `twp_capture` und der Touch-off. Geprüft wird an drei Stellen:
+1. auf dem Loop vor der Warteschlange;
+2. im Schreibfaden der Umschaltung (`set_mode(admit=…)`);
+3. im Schreibfaden des ersten Schreibvorgangs (`_cmd_blocking(admit=…)`).
+
+LinuxCNC selbst prüft nichts davon: weder die Kompensation (`probe`) noch den Maschinenrahmen (`machineFrame`, `g30Write`) noch die Capture-Regeln (`twpCapture`).
+- **`_gates_admit`**: Ein Makro mit `FRAME machine` prüft `probe` und `machineFrame` auf einer einzigen Lesung.
+- **`tool_change`**: Das `G43` hinter dem `M6` trägt bewusst keinen Admit, denn das M6 läuft da schon.
+- **`twp_capture`**: Nur `G69`, der erste Schreibvorgang, trägt den Admit. `G68.3` definiert die Ebene, die die Klasse verbietet.
+- **Touch-off**: Am Schreibfaden der Umschaltung zuerst Route und Ziel (`_target_now`), dann die Klasse; der Ziel-Grund ist der genauere. Neu in `3818a1a2`: **In MDI geht keine Umschaltung hinaus, also hat auch keine die Klasse zugelassen.** Seither prüft der Touch-off die Klasse zusätzlich auf dem Loop nach `_target_now` und im Admit beider Schreibvorgänge (Ebenen-Remap und `G10 L20`), jeweils nach der Koordinatenzulassung. Diese Lücke hat der Advisor gefunden. Die Kompensation selbst fing schon vorher `require_no_eoffset` auf dem Loop ab. Offen waren die übrigen Terme der Klasse (z. B. referenziert) und die Kompensation zwischen Loop und Schreibung.
+
+**Zwei Lesungen am Touch-off-Admit.** `_controller_touchoff_state` macht seinen eigenen `stat.poll()` (ein Fehlschlag behält den Snapshot-Wert) und liest `kins_type` über `_reader_get`, den letzten Snapshot, der auch nach einem Verlust des Readers stehen bleibt. Die Klassenhälfte liest über `_controller_read`: einen zweiten Poll und `_reader_fresh_snapshot`, nur die lebende Verbindung und nur frisch.
+- Im Normalfall lesen beide denselben neuesten Snapshot.
+- Nach einem Verlust des Readers sieht die Klassenhälfte keinen Wert. Auf einer umschaltbaren Maschine lehnt sie mit „kins unknown“ ab. Ein alter Wert der Zielhälfte kommt dann nicht allein durch.
+- **Aber es sind zwei Lesungen.** Schlägt der erste Poll fehl und gelingt der zweite, urteilt das Ziel auf dem veröffentlichten Snapshot (`g5x_index`, der einen Zyklus nachläuft), während die Klasse auf dem aktuellen Controller zulässt. Gelingen beide Polls, liegen Ziel und Klasse immer noch auf zwei Bildern; dazwischen kann ein neuerer Reader-Snapshot ankommen. Das ist enger als vor B, aber keine einzige Lesung.
+- `_controller_capture_state` (G30 Capture) liest schon heute `_reader_fresh_get`. Q747-4 bietet an, das Ziel genauso zu lesen.
+
+**Belege.**
+- `test_admission_fields.py` §11 `TestClassAtTheFirstWrite`. Je Handler drei Fälle:
+  - „seit dem Snapshot“: abgelehnt, **bevor ein Schreibfaden gelesen hat** (gezählt mit `closing_at_thread_read`);
+  - „an der Umschaltung“: die Umschaltung im eigenen Faden abgelehnt;
+  - „am ersten Schreibvorgang“: Die Umschaltung geht hinaus, der Schreibvorgang nicht.
+
+  Dazu **in MDI**: Dort ist der erste Schreibvorgang die erste Lesung in einem Schreibfaden. Kontrollfälle zeigen, dass unverändert geschrieben wird (Touch-off in MDI: `G10 L20 P1 X1.500000`).
+- `test_g30.py` (`set_g30`: nach der Synch, an der Umschaltung, an der `#518x`-Zeile) und `test_macros_gateway.py` (Kompensation an Umschaltung und Aufruf; die `machineFrame`-Hälfte seit dem Snapshot und an der Umschaltung).
+- **Rot an `a9c6bae6`s gateway.py**: alle neuen Fälle rot, nur die Kontrollen grün.
+- **Mutanten je Regel: 23 von 23 getötet.** Je eine frühe Prüfung, eine Umschaltung und ein Schreibvorgang für jeden Handler. Dazu kommen die `machineFrame`-Hälfte, die Ziel- und die Klassenhälfte am Touch-off und die zwei neuen Touch-off-Stellen. Skript: `~/claude-work/admission/b_mutants.py`.
+- **Das ganze Backend in einem Prozess:**
+  - An `945fb147` zeigte es vier Harness-Lücken, die B aufdeckt: in `test_link_ownership` die M6-Fälle ohne jeden Status; in `test_payload_contract` der frische Reader neben `_reader_get` und G54 am Controller. Behoben in `3818a1a2`.
+  - An `3818a1a2` ist alles grün bis auf einen Fall: `test_suite_runner.py::PyrightStep::test_a_type_error_fails_through_the_steps_launcher`. Er liegt an der Umgebung, denn im Worktree fehlt `node_modules`.
+  - Der Round-Gate steht noch aus (Q747-3).
+
+### 2 · A v10 (Plan): ohne Geste bei ERROR und EXEC sofort ablehnen; zwei Varianten für den Neubeginn
+**MT746-01 und MT746-02 übernommen.** Die beruhigte ERROR als Ruhe und das Warten bis 0,5 s unter der Sperre sind gestrichen. Es gibt keine Scheibe und keine Fensterlesung mehr.
+
+**Gemeinsam (Plan Punkt 2).**
+- **ERROR → sofort ablehnen**, ganz gleich, wessen Fehler es ist und was IDLE, Warteschlange und exec zeigen.
+- **EXEC, wartende Zeile, nicht IDLE oder ungelesen → sofort ablehnen**: „Controller busy — try again“. Das trifft vor allem die Resynch nach einem Bewegungsfehler (≤ 0,38 s gemessen).
+- **A ruht auf DONE, nicht auf einer bestimmten Löschung.** Jeder neu gelesene Befehl setzt die Merker zurück (`emctaskmain.cc` 3396–3399). Danach ist `state` wieder Tasks Gesamtbedingung (3540–3561). DONE, IDLE, Warteschlange 0 und MT715-03 im selben Bild sind dieselbe Prüfung wie immer. Ein Befehl, den Task selbst abweist (VP-I30), setzt ERROR neu.
+- **Nichts ohne neue Geste beginnt bei ERROR, auch keine Umschaltung.** Betroffen sind das RFL-Aufräumen `#3116=0`, der Heal, die Werkzeugsetzer-Rücklesung, jede Koordinatenlesung mit `deliberate=False` und die Synch in `_wcs_read_back`. Dazu gehört auch eine Folge-Lesung nach der eigenen Schreibung eines Handlers, die mit ERROR endete. Sie beginnt nicht. Die Antwort nennt das mit den bestehenden Texten („… table not read back“, „(N cleared)“).
+
+**Korrektur meiner R746-Angabe.** Der Wechsel nach MANUAL setzt nicht nur den Bahnmodus. Aus MDI oder AUTO ruft der Handler `emcTaskAbort` (Jog- und Bahnabbruch, keine Spindel) und `mdi_execute_abort`. Er leert die Listen und reiht eine Synch ein (2.9.4 `emctaskmain.cc` 2125–2170). Spindel und I/O fasst er nicht an; das tut nur Abort (2108–2120). „Nur der Bahnmodus“ gilt für `emcTaskSetMode(MANUAL)` allein (`emctask.cc` 264–301).
+
+**Umkehr gegenüber v9.** v9 schrieb über „nur die Moduswahl“: „Das darf nicht auf die Maschine.“ Nach MT746-01 bleiben für eine stehende ERROR nur Wege, die vor der Prüfung einen **neuen** Befehl senden. Die Aussage aus v9 nehme ich darum ausdrücklich zurück. Eine Löschung ohne Geste (ein automatischer Setter, eine automatische Umschaltung, PLAN_INIT) bleibt ausgeschlossen, wie du es in R746 verlangt hast. v10 legt zwei Varianten mit Geste vor:
+
+- **(a) Der Tipp auf Manual** als eigene, bewusste Geste. Grund der Ablehnung: „Controller error — choose Manual, then retry“.
+  - Die Moduswahl Manual sendet ihre Umschaltung **auch dann, wenn der Task schon in MANUAL steht** und der Status ERROR zeigt. Sonst wäre der Ausweg in MANUAL eine Sackgasse (Messung 3).
+  - Umschaltungen behalten ihre eigene Zulassung (Paket E). A urteilt nur über `mdi` und Synch. Die erzwungene Umschaltung des Makros und der Koordinatenlesung ist deren eigener Befehl.
+  - Die Lösch-Umschaltung der Kalibrierung (`gateway.py` 12557–12566) fällt weg. In (a) wäre sie die einzige Umschaltung, die nur zum Löschen dazukommt.
+  - Mit dem Task in MDI werden abgelehnt: die MDI-Zeile, Antasten und Kalibrieren, Touch-off, Werkzeugwechsel, Versatzzeilen, G30 schreiben, → Zero / → Home / → G30, die Werkzeugsetzer-Werte und ein Start, der vor der Umschaltung schreiben muss (`_start_guard` mit unbekanntem `#3116`, `_toolsetter_sync`). G30 lesen wird in jedem Modus abgelehnt, denn es ist eine Synch ohne Umschaltung davor.
+  - Hinaus gehen: ein Makro, jede Aktion aus MANUAL oder AUTO mit Umschaltung und ein Start ohne Schreibung vor der Umschaltung.
+  - **Ehrlich gesagt:** Welche Aktion abgelehnt wird, folgt dem Modus, in dem der Task gerade steht, nicht dem Risiko. Derselbe Touch-off geht aus MANUAL hinaus und wird in MDI abgelehnt.
+- **(b) Die eigene Umschaltung der Geste.** Das ist R470 verallgemeinert (P5, 25.11., Punkt 2 deiner Tabelle, Review-Datei Zeile 7343): „Der vorbereitende, selbst zugelassene Moduswechsel darf den alten Fehlerstatus lösen. Danach bleiben Ruhe-/Leerbeweis und Reservierung vor Parameter- und CALL-Schreibung zwingend.“ Gebaut ist das für die Kalibrierung in `ca4a8786` (`gateway.py` 12557–12566).
+  - Ein Handler, der auf eine Geste hin `mdi` oder eine Synch schreibt, liest vor seiner ersten Schreibung den Controller (die B-Lesung). Zeigt sie ERROR, ist seine erste Schreibung eine Umschaltung, die er trotzdem sendet:
+    - für eine MDI-Aktion nach MDI, erzwungen (`emcTaskAbort` und Synch, wie Makro und Kalibrierung heute);
+    - für eine reine Synch-Aktion in den aktuellen Modus (G30 lesen: MANUAL → MANUAL nach Messung 3, MDI → MDI erzwungen).
+  - Die Umschaltung ist durch ihre eigene Regel zugelassen (Paket E: Interpreter bekannt IDLE) und durch die Klasse des Handlers (B). Ist die Klasse zu, geht auch die Umschaltung nicht hinaus. Danach urteilt A über jede Schreibung auf DONE am Echo der Umschaltung (+ MT715-03). Der Auftrag ist die neue Geste; der abgewiesene alte wird nie fortgesetzt.
+  - **Die Reservierung aus R470** ist der Laufzähler der Kalibrierung (`reserve_run`); er bleibt dort. Ein allgemeiner Handler hat keinen. An seiner Stelle hält er `_cmd_lock` über Umschaltung und Schreibung, denn `set_mode` und `_cmd_blocking` verlangen die Sperre vom Aufrufer. So kommt kein anderer Gateway-Befehl dazwischen. Gegen einen fremden Schreiber außerhalb des Gateways urteilt A an jeder Schreibung.
+  - Gemessen ist die Umschaltung in beiden Formen: MDI → MDI erzwungen (Messung 4) und MANUAL → MANUAL (Messung 3, S3). Beide ergeben DONE, sonst bleibt alles unverändert.
+  - Für den Bediener ändert sich nichts Sichtbares.
+  - **Was (b) aufgibt:** Die erzwungene Umschaltung verwirft eine fremde wartende MDI-Zeile, ohne dass der Bediener das eigens entscheidet. Das tun heute schon jede Umschaltung aus MANUAL, jedes Makro, die Koordinatenlesung und die Kalibrierung (R470). In (a) trifft der Bediener diese Entscheidung mit dem Tipp.
+
+Welche Variante gilt, entscheidet der Bediener; ich frage parallel und nicht blockierend. Die Fälle beider Varianten stehen im Plan (Punkt 8). Diese Runde soll beide abdecken.
+
+**Gemessen 21.12.** LAN-Sim, 2.9.4, Gateway `41bf4c97`. Tabellen im Plan, Punkt 3.
+1. **Vierfach-Vergleich** (G54 Z −175, `G92 X1 Y2`, `G43 H1`, `blank.ngc` geladen, `M3 S1000`, `M8`, dann `G1 X1 F0`). Verglichen wurden nach dem Fehler: Manual und danach die nächste Zeile (das Gateway schaltet MANUAL → MDI), zum Vergleich die nächste Zeile direkt aus ERROR (heute; in MDI geht keine Umschaltung hinaus) und Abort. Rahmen, G92, Werkzeuglänge und Programm blieben unverändert. **Spindel und Kühlung schaltet der Fehler selbst ab** (`emctaskmain.cc` 2268–2278), nicht der Ausweg; F 0 kommt aus der fehlerhaften Zeile.
+2. **Ein ERROR, das nichts abbricht, bei laufender Spindel und Kühlung.** Erzeugt wurde es durch eine von Task abgewiesene Synch in AUTO auf einem zweiten NML-Kanal (Q746-3). Manual danach: DONE, Spindel und Kühlung laufen weiter.
+3. **ERROR mit dem Task schon in MANUAL.** Erzeugt durch eine abgewiesene MDI auf dem zweiten Kanal. Die Moduswahl Manual des Gateways sendet nichts: Echo unverändert 148, Antwort `ok: True`, ERROR bleibt. Ein trotzdem gesendetes MANUAL gibt DONE an Echo 149; Spindel, Kühlung und TELEOP bleiben unverändert. Der Abbruchblock des Handlers läuft nur beim Verlassen von MDI/AUTO (2131–2133).
+4. **Die erzwungene Umschaltung MDI → MDI bei stehender ERROR** (eigens für (b) gemessen). Aufgebaut über das Gateway in MDI: `G92 X1 Y2`, `G43 H1`, `M3 S1000`, `M8`. Dann auf dem zweiten Kanal `traj_mode(COORD)` in MDI. Task weist es ab (1459); das ist ein ERROR, das nichts abbricht, und angenommen setzte es nur den Bahnmodus, den MDI schon hat. Danach `mode(MDI)` erzwungen, der Task schon in MDI: DONE an Echo 163, Warteschlange 0. Spindel 1000 und Kühlung laufen, G54, G92 299/298, Länge 50 und COORD bleiben unverändert. Die nächste Zeile `G90` gibt DONE an Echo 164.
+
+**Schreibstellen ohne neue Geste bei stehendem ERROR** (Plan Punkt 6). Die Tabelle hat neu die Spalte „Umschaltung davor?“.
+- `_ts_mark_assumed` und der Startanspruch laufen vor `_run()`. Das ist Absicht (6466–6474: „A command that never went out costs only a confirmation“). Ein abgewiesener Startanspruch wird `unsent` (6503–6506).
+- Ein abgewiesener Werkzeugsetzer-Block bleibt vorsichtig gebucht, wie heute (11929–11931); das kostet nur eine Bestätigung.
+- Heute lehnt `_cmd_blocking` nie nach `stat.state` oder `queued_mdi_commands` ab (`_interp_idle_refusal` liest nur `interp_state` und `paused`).
+- Ungeschützt ist heute die Synch in `_wcs_read_back` nach einem teilweise gescheiterten Löschen (14587 → 7820). Nach einem `G10` mit Fehler steht ERROR. Die Ablehnung ginge als Ausnahme zum Dispatcher, und „(N cleared)“ ginge verloren. v10: „Work offset written — table not read back“; der Teilerfolg bleibt.
+- Die Werkzeugsetzer-Rücklesung und der Heal versuchen es heute ohne Ende neu, die Rücklesung alle ~2 s unter `_cmd_lock`, der Heal alle 5 s. v10: nicht fällig, solange ERROR steht.
+- Zwei Funde gehören zu C und D, nicht zu A:
+  - Nach dem Scharfschalten überschreibt `flag_clear_failed` die RFL-Phase `failed` (C).
+  - Eine gescheiterte Stempelzeile endet heute mit `ok: True` (D).
+
+**§1.7 eingegrenzt (Q746-3).** IDLE mit wartender Zeile ist gemessen (Echos 31, 33, 35, 40, jeweils `state` EXEC); dort greift schon A's Term `RCS_DONE`. Offen bleibt nur VP-I30. Den Fall belegt ein nativer Lauf mit zweitem NML-Kanal nach deinen Vorgaben aus Q746-3, beim Bau und nicht in dieser Planrunde.
+
+### 3 · Fragen
+- **Q747-1:** In MT746-01 hast du geschrieben: „bei ERROR die neue Schreibung verweigern und den bewussten Wiederanlauf mit erneuter Prüfung und neuem Auftrag vorsehen. Kein automatischer Setter, Moduswechsel oder PLAN_INIT.“ In R470 dagegen: „Der vorbereitende, selbst zugelassene Moduswechsel darf den alten Fehlerstatus lösen.“ Welche Regel gilt für den Handler einer neuen Geste?
+  - (b) liest die eigene, zugelassene Umschaltung der Geste als den bewussten Wiederanlauf mit neuem Auftrag. Einen automatischen Moduswechsel sieht (b) darin nicht.
+  - (a) verlangt dafür einen eigenen Tipp auf Manual, der auch in MANUAL sendet.
+  
+  Ist (b) zulässig, oder schließt MT746-01 es aus? Ist (a) zulässig? Siehst du in einer der beiden einen Fall, der vor dem Bau gemessen werden muss? Der Bediener wählt zwischen den zulässigen.
+- **Q747-2:** Die Regel ohne Geste umfasst auch die Umschaltungen (Aufräumen, Heal, Rücklesung, `deliberate=False`). Reicht „nicht fällig, solange der Status am Tick ERROR zeigt“? Oder bindest du die Fälligkeit an das Echo, also erst wieder fällig, wenn sich das Echo nach der ERROR bewegt hat?
+- **Q747-3:** Siehst du an B noch etwas? Den Round-Gate für B lasse ich nach deiner Antwort laufen, nicht während der Prüfung. Danach baue ich A (in der gewählten Variante), C und D. Vor dem Merge des ganzen Pakets bleiben nativ offen: `twp_buttons_check`, der Hauptlauf, Capture und VP-I30 mit zweitem Kanal.
+- **Q747-4:** Soll der Touch-off das Ziel (`g5x_index`, `kins_type`) aus derselben `_controller_read`-Lesung nehmen wie die Klasse? Das wäre ein Poll und der frische Reader, so wie `_controller_capture_state` es schon tut. Ich schlage das vor, denn so fällt auch der Fall mit dem fehlgeschlagenen ersten Poll weg. Oder genügen dir die zwei Lesungen im selben Admit?
