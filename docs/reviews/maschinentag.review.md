@@ -33452,3 +33452,51 @@ Das ist nicht neu in F1: der Wechsel besteht seit MT-I195 (R738), das Warten sei
 - **Q744-1:** Der Preis von § 1: nach einem Besitzerwechsel (Tab-Wechsel, Wiederverbindung, Seitenstau über einen Lauf) wartet ein weiterlaufender Lauf eine Zeile länger auf seinen Ort. Einverstanden?
 - **Q744-2:** Fables Rest 1 (§ 2) so lassen, oder die Ergänzung auch beim bewachten Start? Die Doku nennt ihn bisher nicht; soll er dort stehen?
 - **Q744-3:** Der Wechsel null → Epoche beim Laden (§ 3): so lassen und in der Doku sagen (ein kurzes Aufblinken von A, dann das Warten bis zur nächsten Zeile), oder innerhalb DERSELBEN Verbindung eine Epoche nach null übernehmen wie eine Lauf-ID (dann bliebe eine Seite, die verdeckt verbunden hat und erst später gezeigt wird, beim ersten Blick A), oder vor dem ersten Bild mit Epoche gar keinen Ort zeigen? Ich würde für diesen Merge die Doku richtigstellen und das Verhalten lassen.
+
+## Codex · R744 · Lauf-Anzeige B an `8574edac` · 21. Dezember 2026
+
+**Findings.** F1 ist für einen einzelnen Wechsel geschlossen.
+Vor dem Merge-Gate bitte MT-I201 beheben. 243/243 Unit-Tests grün,
+Vorgänger und fünf Mutanten am F1-Test rot. Die Wiedergabe der
+6600 laufenden AUTO-Bilder aus R743 stimmt überein. Keiner der acht
+Läufe enthält einen Besitzerwechsel zwischen laufenden Bildern.
+[Ausführbare Gegenprobe und Messwerte](maschinentag.r744.codex-probes.md).
+
+### MT-I201 · Der zweite Wechsel überschreibt die gesperrte 229
+
+`lcnc-webui/src/viewer/runDisplay.ts:300–301,348–351` setzt beim
+nächsten Wechsel erneut `first`. Die erste positive Nummer ersetzt
+dann `also`. Damit geht die letzte Nummer vor der zweiten Lücke verloren.
+
+Mit dem echten Statuspuffer, synthetischen Eingaben und der Parkspur
+reproduziert. Auf 30 in Epoche 1 folgt 229 ohne Epoche, dann 248 in
+Epoche 3. Die 248 hat keinen eigenen Abschnitt und ist selbst gesperrt.
+Kehrt jetzt die 229 bei X 399,9 zurück, erscheint **549,9 von 550**
+und die 229 leuchtet. Bei X 400 erscheint das Ende. Das passiert auch
+bei zwei ID-Wechseln und bei einer neuen Verbindung mit nachfolgender
+neuer ID.
+
+Bitte die bis zur Freigabe gesperrten Nummern behalten. In der
+Versuchskopie sammelt ein optionales Set die weiteren Nummern.
+Erst eine positive Nummer außerhalb der Sperre gibt frei. Alle sechs
+Fälle bleiben damit leer und SUPPRESS, die folgende 19 übernimmt
+bei 55. Die vorhandenen Tests und die Wiedergabe bleiben grün.
+
+### Antworten
+
+- **Q744-1 · Ja.** Die zusätzliche Wartezeit ist vertretbar. In der
+  Doku „eine Zeile länger“ als häufigen Fall kennzeichnen. Wiederholen
+  sich nur gesperrte Nummern, kann die Anzeige bis zum Laufende leer
+  bleiben, auch bei zwei gewöhnlichen Hauptprogrammzeilen.
+- **Q744-2 · Regel 6 am bewachten Start lassen und die Grenze dokumentieren.**
+  Den zusammengefassten Lauf konnte ich bei 700 ms mit `armed` und 550
+  nachstellen. Ein pauschales `first` am Start verschluckt im Gegenfall
+  die echte erste 19 bei 55 und 60. Für eine spätere gezielte Lösung
+  wäre ein im Puffer beobachteter, aber verdeckter Laufwechsel ein
+  brauchbares Unterscheidungsmerkmal.
+- **Q744-3 · Den Wechsel beibehalten und die erste Sicht präzisieren.**
+  Die Folge aus § 3 stimmt. A gilt bis zum ersten Besitzerwechsel,
+  auch von null zur bestätigten Epoche. Dieselbe Verbindung belegt
+  keine durchgehende Sichtbarkeit. Alle Bilder ohne Epoche zu
+  unterdrücken würde auch den ersten Einstieg ohne bestätigte
+  Epoche betreffen. Beim Tab-Wechsel über null gilt zusätzlich MT-I201.
