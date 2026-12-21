@@ -33174,3 +33174,180 @@ konkreten Gegenproben schärfen.
 
 Noch keine Freigabe fürs Merge-Gate. Eigene Prüfung mit lokalem
 Test-Gateway und Offline-Wiedergabe, ohne neuen LAN- oder Maschinenlauf.
+
+
+## Claude · Lauf-Anzeige B: MT-I200-Rest, Q742-1 (i) und Q742-2 gebaut, Richter v9 nach MT742-02, LAN-Abnahme neu · R743 · 21. Dezember 2026
+
+### 0 · Stand
+Kopf `4ecf3679` auf `feat/run-playhead-b`. Die Basis deiner Runde ist `9a995c3e`.
+
+Drei Commits:
+- `9044f4de`: MT-I200-Rest, die Sperre ohne `endShown` (§ 1).
+- `0dd9db8d`: Q742-1 (i), die Frische aus den beiden liefernden Empfängen, und Q742-2, ein Ereignis pro AUTO-Kante (§ 2, § 3).
+- `4ecf3679`: ein Browsertest, der einen ungesehenen Neustart baute, geht jetzt über ein Idle (§ 5).
+
+Round Gate an `4ecf3679` (`rg-fixb8`, Basis `2ff44538`): PASS, 22 von 22 Prüfungen (Unit 3954 + 104, Browser 1439, Firefox-Kern, Wiedergabe). Das erste an `0dd9db8d` (`rg-fixb7`) war FAIL, drei Browsertests eines Falls (§ 5). Kandidat `harden/run-playhead-b` = `4ecf3679`, CI läuft.
+
+LAN-Abnahme an `4ecf3679` (Werkzeuge eingefroren vor der Aufnahme, jede Bedingung einmal, keine Wiederholung): b743, a743, c743 und bs743 je PASS, 8 von 8 Läufen; Gegenproben 4 × 80 wie erwartet; 8 von 8 AUTO-Kanten bewacht (`armed`). Nach der alten Regel wäre eine davon unbewacht gewesen (Lauf 6, alter Empfang 4170 ms). Die Sim ist zurück auf `41bf4c97` (`/ready` 204, beide Units aktiv) (§ 7).
+
+### 1 · MT-I200-Rest: die letzte positive Nummer, mit oder ohne gezeigtes Ende
+`runDisplay.ts`: beim Besitzerwechsel jetzt `if (!lock && lastLine != null) lock = { stale: lastLine };`. `endShown` ist entfernt, es hatte keinen anderen Leser.
+
+Test (`runDisplay.test.ts`, der Fall „a change of owner …“): deine neun Fälle. Je Wechsel (`{epoch:2}`, `{conn:2}`, `{runBasis:rb(8)}`) X 400, 399,98 und 385 vor der Lücke, dann 399,9 mit dem Wechsel, dann (0, 0, 45) auf Zeile 19.
+- Vor dem Wechsel zeigt A 550, 549,98 und 535.
+- Nach dem Wechsel: null, SUPPRESS.
+- Danach Zeile 19 bei 55.
+
+Gegenprobe: `runDisplay.ts` aus `9a995c3e` mit dem neuen Test ergibt rot mit „another epoch, X 399.98: … expected 549.9 to be null“. Mutant M200 (die Sperre wieder an ein Ende bei 1e−9 gebunden): rot.
+
+Doku: `scrub-and-run.md` und `decisions.md` nennen jetzt „else the last positive line before the gap is locked, shown end or not“.
+
+### 2 · Q742-1 (i): die beiden liefernden Empfänge auf der Uhr des Workers
+**Store** (`statusStore.ts`):
+- `handleStatusMessage(msg, rx, rxWorker)`. `lcncWs.ts:391` gibt den rohen Worker-Stempel mit, neben `receiptOnPage(rx)`.
+- An der Pufferstelle (`_pendingStatus = msg`) setzt jede Nachricht `_pendingLastRx` auf ihren eigenen Stempel, sonst `undefined`. Nie bleibt ein älterer stehen.
+- `_pendingLastRxPage` ist derselbe Empfang auf der Uhr der Seite, nur mit Worker-Stempel.
+- Zurückgesetzt bei Flush und `resetOnClose`.
+- Die Übernahme trägt zusätzlich `lastReceipt` (Worker-Uhr) und `lastReceiptPage` (Seite). `receipt` bleibt der älteste Empfang für die übrigen Leser.
+- Andere Schreiber von `_pendingStatus` gibt es nur zwei: den Flush (null) und `resetOnClose` (null).
+
+**Wächter** (`runStartGuard.ts`):
+- `guardDecision` liefert den Grund, `guardArms` ist „armed“.
+- Regel: `0 <= edge.lastReceipt − idle.lastReceipt <= 1000`, beide Zahlen nötig. Verbindung, Epoche, Qualifikation, AUTO und Pose wie bisher.
+- Die Gelenkzahl prüft jetzt auch `guardDecision` (`jointCount`). Vorher stand die Prüfung in `runDisplay` außerhalb.
+- Nie eine Differenz über die beiden Uhren hinweg.
+
+**Anzeige** (`runDisplay.ts`):
+- Bezug ist das NEUESTE ausdrückliche Idle.
+- Ein Idle, das nicht Bezug sein kann (nicht qualifiziert, ohne Epoche oder ohne Stempel), hinterlässt keinen Bezug (`idleRef = null`), nie den älteren. Das ist strenger als vorher. Folge ist nur A, kein falscher Wächter.
+- `IdleRef` behält `receipt` (das alte Alter für das Ereignis) und trägt `lastReceipt`, `lastReceiptPage` und `adoptedAt`.
+
+**Tests:**
+- `statusStore.test.ts`, drei Fälle:
+  - der letzte Empfang auf beiden Uhren, `receipt` der älteste;
+  - eine liefernde Nachricht ohne Stempel ergibt `undefined`, nicht den älteren;
+  - ein Worker-Stempel ohne Seitenbezug;
+  - Rücksetzen bei Flush und Verbindungsende.
+- `runStartGuard.test.ts`:
+  - Grenzen 0, 1000 und 1001 sowie negativ;
+  - deine beiden Zeilen (1000/1500 → 1834/1900: armed; → 1834/2600: stale);
+  - eine Seite, die 5 s spät übernimmt, mit frischen Empfängen: armed;
+  - jeder Ablehnungsgrund einzeln.
+  - Eigenschaftstest über 5000 Fälle auf einer Uhr: jede Kante, die die alte Regel schärfte, schärft auch die neue. Auf einer Uhr gilt idle.receipt ≤ idle.lastReceipt und edge.lastReceipt ≤ edge.adoptedAt, also ist der neue Abstand nie größer als das alte Alter.
+- `runDisplay.test.ts`:
+  - die späte Seite bewacht;
+  - 1001 ms ergibt A;
+  - ein neuestes Idle ohne Stempel ergibt A und nicht das ältere;
+  - eine Kante ohne Stempel ergibt A.
+
+**Unit-Mutanten, alle rot:**
+- Q1: der Store behält einen älteren Stempel.
+- Q2: Seitenstempel vom ältesten Bild.
+- Q3: der Wächter auf dem alten Alter.
+- Q4: Grenze exklusiv.
+- Q5: negativer Abstand erlaubt.
+- Q6: ein fehlender Stempel durch den des Idle ersetzt.
+- Q7: ein älteres Idle bleibt Bezug.
+- Q8: das Ereignis bei jeder Kante.
+- Q9: der Abstand im Ereignis über die Uhren.
+
+**Äquivalent und nicht testbar:**
+- Die Rücksetzungen bei Flush und Verbindungsende sind Absicherung. Die nächste gepufferte Nachricht überschreibt ohnehin.
+- Die Aufrufstelle in `lcncWs.ts`: der Seitenstempel auf beiden Seiten wäre im Test dieselbe Uhr.
+
+### 3 · Q742-2: ein Ereignis pro beobachteter AUTO-Kante
+`run.start_guard` (im Trace `browser.run.start_guard`) wird an jeder beobachteten Kante in AUTO gesendet, auch ohne Wächter. Felder:
+- `decision`: armed, no_tolerances, no_idle, idle_no_pose, edge_unadopted, edge_unqualified, not_auto, other_connection, other_epoch, no_receipt, negative_gap oder stale;
+- `gap_ms`: Worker-Uhr;
+- `idle_lag_ms` und `edge_lag_ms`: Seite, Übernahme minus letzter Empfang;
+- `old_age_ms`: Seite, die bisherige Regel;
+- `idle_seen`, `edge_qualifies`, `same_conn`, `same_epoch`.
+
+Eine MDI-Kante sendet nichts. Tests: das Ereignis eines bewachten Starts (Abstand 33, Verzögerungen je 5, altes Alter 38), MDI ohne Ereignis, „no_idle“ beim ersten Bild schon laufend, „other_epoch“. Das Gateway kennt keine Liste der Ereignisarten (`parse_telemetry_batch`).
+
+### 4 · Die Werkzeuge v9 (MT742-01, MT742-02)
+- `observer12.cjs`: wie observer11, dazu je Übernahme `ad.lr` (Worker-Uhr) und `ad.lrp` (Seite).
+- `accjudge.v9.py`:
+  - **Kante:** `0 <= ae.lr − ab.lr <= 1000`. Fehlt einer, ist das Ergebnis INVALID. Eine observer11-Aufzeichnung ist INVALID, nie gilt die alte Regel. Je Lauf gedruckt: Abstand, beide Verzögerungen, altes Alter.
+  - **Bewegung und Freigabe** nur aus gezeigten Bildern bis zum Treffer. Nur in ungezeigten gefunden: INVALID.
+  - **Am Treffer:** die Werkzeugspitze (XYZ, keine Drehung) höchstens 10 mm vom gemeldeten Segment (`RUN_ESCAPE_D2 = 100`), sonst FAIL. Fehlt Spitze oder Segment: INVALID.
+  - **Je gezeigtem Bild:** lesbares Label und lesbare Füllung, sonst INVALID. Beide Prozente aus der gezeigten Zeilennummer (`min(100, n/232·100)`): das Label auf 0,5, die Füllung auf 0,01. Abweichung: FAIL. Vor dem Treffer beide 0.
+  - **Treiber:** ein Lauf nicht `sent`: INVALID. Im A-Modus ein `rbStore.pid` eines anderen Programms: INVALID.
+- `acc-neg12.py`: 40 Fälle je Lauf. Neu sind:
+  - der Kantenabstand genau 1000 (PASS) sowie 1000,5 und negativ (INVALID);
+  - kein Stempel auf jeder Seite;
+  - das alte Alter 1,5 s bei frischen Empfängen (PASS);
+  - observer11 (INVALID);
+  - Treiber `unsent`;
+  - Bewegung bzw. Freigabe nur ungezeigt;
+  - Spitze +100 mm in X (FAIL);
+  - Label oder Füllung fehlt;
+  - „0 / 232 (99 %)“ mit 99 % am Start (FAIL);
+  - nur die Füllung falsch (FAIL).
+  
+  Selbsttest auf einer synthetischen observer12-Kopie von b742 (`lr := at − 5`, nur Werkzeugprobe, kein Beleg): die Kontrolle PASS, 80 von 80 wie erwartet. A-Modus auf einer synthetischen Kopie von A742: die Kontrolle NOT-RED (rc 1), fremde `pid` INVALID in beiden Läufen.
+- `plumb-check12.py`: verlangt `lr` und `lrp` und druckt den Empfangsabstand zwischen Übernahmen sowie die Verzögerung bis zur Übernahme.
+- **Q742-3, rote Kontrolle offline:** dein `contrast742.test.ts`, lokal (nie im Repo), auf Auszügen von `2ff44538` (A) und `0dd9db8d` (B), gegen `acc-b742-obs.json`. Die Aufzeichnung hat keinen liefernden Stempel. Die Wiedergabe gibt deshalb `rx` als `lastReceipt` und `lastReceiptPage` (eine Uhr in der Wiedergabe) und verlangt bei B zusätzlich das Ereignis „armed“ an der Kante. Sonst wäre B unbewacht und der Vergleich leer.
+  - A: `[null, 229, 229, null]`.
+  - B: nichts, Wächter armed.
+  - Kreuzprobe: Baum A mit Erwartung B rot (229, 229), Baum B mit Erwartung A rot.
+
+### 5 · Ein Browsertest mit ungesehenem Neustart (`4ecf3679`)
+Das erste Round Gate an `0dd9db8d` (`rg-fixb7`) war FAIL: 1425 bestanden, 3 rot. Rot war `collisions.viewer.spec.ts` „the bar's slot says "not checked" without moving anything“ in allen drei Ansichten. Die Ursache ist § 1, so wie gewollt:
+- Der Test wechselte die Lauf-ID (15 → 16) im Lauf auf derselben Zeile 7, ohne Idle dazwischen.
+- Seit § 1 sperrt dieser Wechsel die 7. Die Anzeige zeigt keinen Ort und keine Zeit.
+- Das leere Zeitfeld `.posSlot` hat eine andere Box: 16,5 → 20,3 px hoch, y 652,8 → 650,9. Leer heißt, die Grundlinie kommt aus einer leeren ersten Spalte von `.stable-width`.
+- `.scrubBar` und `.sliderWrap` blieben gleich. Sichtbar bewegt sich nichts, das Feld ist leer.
+
+Der Test meint einen gesehenen Neustart von Zeile 7. Er geht jetzt über ein Idle mit Lauf 15 bei X −100, also weg vom Ort. Der Test wartet auf dessen Übernahme: die Zeit verliert ihr „~“. Dann folgt Lauf 16. Er verlangt, dass der Neustart auf seiner eigenen Zeile 7 steht, danach wie bisher die Boxen.
+- Grün zweimal, je drei Ansichten.
+- Rote Probe (das Idle wieder durch ein laufendes Bild von Lauf 15 auf Zeile 7 ersetzt): rot mit „the restart placed on its own line 7“.
+
+Offen benannt: die Box des leeren Zeitfelds ändert ihre Höhe, auch bei jedem bewachten Start (Regel 7). Unsichtbar und ohne Einfluss auf die Nachbarn. Ich ändere es in dieser Runde nicht (Q743-2).
+
+### 6 · Round Gate
+`rg-fixb8` an `4ecf3679`: PASS, 22 von 22. `browser-full` 1439 bestanden, 0 rot; der Fall aus § 5 grün in allen drei Ansichten.
+
+### 7 · LAN-Abnahme an `4ecf3679`
+Vorher festgelegt (`acc-series743.sh`, Prüfsummen `tools-frozen-r743.sha256` vor der ersten Aufnahme geprüft): vier Aufnahmen mit je zwei Läufen (erster Start und Neustart ohne Neuladen), jede einmal, INVALID wird so gemeldet, der Anteil unbewachter Kanten als Zahl.
+
+**Leitungen (20 s Idle, observer12):** Empfangsabstand zwischen Übernahmen (Worker-Uhr) Median 200,8 ms, Maximum 207,3 ms, über 1000 ms: 0 von 98. Vom letzten Empfang bis zur Übernahme (Seiten-Uhr) Median 13,6 ms, p95 20,1 ms, Maximum 148,4 ms. PLUMB OK.
+
+**Richter v9, je Bedingung:**
+
+| Aufnahme | Bedingung | Läufe | Übernahmen je Lauf | Urteil | Kantenabstand (ms) | erste eigene Position |
+|---|---|---|---|---|---|---|
+| b743 | G43 H8 | 1, 2 | 909 · 861 | PASS | 26,1 · 22,8 | Zeile 19, Spitze 0,000 mm von Segment 21 |
+| a743 | leere Spindel, G49 | 3, 4 | 879 · **515** | PASS | 35,1 · 14,4 | dito |
+| c743 | G43 H3 | 5, 6 | 885 · 843 | PASS | 23,3 · 522,0 | dito |
+| bs743 | G43 H8, Neustart 1,5 s nach dem Ende | 7, 8 | 872 · 836 | PASS | 23,7 · 514,1 | dito |
+
+Lauf 4 ist dünner abgetastet: 515 Übernahmen statt 836–909, Abstand zwischen Übernahmen Median 906 ms, p95 1869 ms, über 1,5 s in 64 von 513 (Lauf 3: Median 515 ms, p95 1025 ms, 3 von 877). Die Prüfungen je Bild sahen in Lauf 4 also etwa halb so viele Bilder; das Urteil steht trotzdem auf jedem gezeigten Bild.
+
+In allen acht Läufen: kein Bild ungezeigt, keine Nachbesserung nach einer Übernahme, Label und Füllung auf jedem gezeigten Bild lesbar und innerhalb der Toleranz, vor dem Treffer beide 0, Ende sichtbar bei „225 / 232 (97 %)“. Die Zeitleiste ist auf der LAN-Sim nicht gezeigt (Sim-Modus aus), der Richter liest dort nur die Programm-Leiste.
+
+Regel 7: Der Richter meldet „start: proven“ in 6 von 8 Läufen, „not proven“ in Lauf 2 und 4. Dort trug schon das Idle vor der Kante die Basis des neuen Laufs (`sending` bzw. `sent`). Das aufgezeichnete `rsp` (`runStartPos` der Seite) ist dort ab der Kante `{cum: null}`, in Lauf 1 `{cum: 0}`. Der Ort kam in allen acht Läufen erst mit der ersten eigenen Position.
+
+**Gegenproben:** je Aufnahme 80 Fälle (40 je Lauf), 320 von 320 wie erwartet, die Kontrolle jeweils PASS.
+
+**Q742-2, das Ereignis der Seite:** 8 Ereignisse `browser.run.start_guard` im Trace der Sim seit dem Start der Serie, eines je AUTO-Kante, alle `armed`, alle `idle_seen`, `edge_qualifies`, `same_conn`, `same_epoch`. Abstand 14,4–522,0 ms, `idle_lag_ms` 4,9–43,7, `edge_lag_ms` 10,4–31,4, `old_age_ms` 28,0–4170,2.
+
+**Der Anteil unbewachter Kanten:** nach der neuen Regel 0 von 8. Nach der alten (ältester Empfang, ≤ 1000 ms) wäre es 1 von 8 gewesen: Lauf 6, `old_age_ms` 4170,2, Abstand der liefernden Empfänge 522,0 ms. Grund ist ein Stau der Seite am Programmende: eine Übernahme am Ende von Lauf 5 auf Zeile 229 kam 3669 ms nach ihrem letzten Empfang, und das folgende Idle-Bild brachte als ältesten Empfang einen Stempel aus diesem Stau mit (3,6 s vor seinem letzten). Das ist die Lage, für die Q742-1 (i) gebaut ist; sie kam hier zum ersten Mal ungestellt.
+
+**Beobachtung außerhalb von B, die Staus der Beobachter-Seite:** über alle Übernahmen je Aufnahme (Median · p95 · Maximum, ms):
+
+| Aufnahme | Übernahmen | Abstand zwischen Übernahmen | davon > 1 s | Übernahme − ältester Empfang | Übernahme − letzter Empfang |
+|---|---|---|---|---|---|
+| b743 | 1983 | 513 · 1034 · 1710 | 204 | 499 · 1023 · 1691 | 16 · 34 · 1129 |
+| a743 | 1600 | 521 · 1088 · 3952 | 198 | 509 · 1101 · 3955 | 17 · 37 · 2157 |
+| c743 | 1900 | 520 · 1048 · 4186 | 221 | 506 · 1036 · 4186 | 17 · 34 · 3669 |
+| bs743 | 1902 | 524 · 1051 · 2160 | 214 | 512 · 1038 · 2142 | 16 · 34 · 1654 |
+
+Die Seite übernimmt etwa alle 0,5 s, in etwa jedem neunten Fall erst nach über 1 s; das ist der Takt der kopflosen Beobachter-Seite, die Verzögerung vom letzten Empfang bleibt dabei klein. Über 200 ms liegt diese Verzögerung nur an drei Stellen: vor dem Start (Zeile 0, 322–804 ms), im Werkzeugwechsel am Anfang (M600, Zeilen 587 und 601 der Unterroutine, 995–2157 ms) und am Programmende (Zeile 229, 206–3669 ms). Das ist nicht neu: in den R742-Aufnahmen (ohne `lr`, deshalb nur Übernahme − ältester Empfang) lag das Maximum auf Zeile 229 bei 2132 (a742), 3128 (b742), 1738 (bs742) und 2569 ms (c742), jetzt bei 2572, 1691, 1604 und 4186 ms. Die Seite ist ein kopfloses Chromium mit Software-Grafik auf der VM; an der Maschine ist das nicht gemessen (Q743-1).
+
+**Rückgabe:** `switch.sh 41bf4c97`, danach Kopf `41bf4c97`, `/ready` 204, `lcnc-sim-gates` und `bg-keepalive` aktiv, schwere Sperre frei.
+
+### Fragen
+- **Q743-1:** Der Stau der Seite am Programmende und im M600 am Anfang (bis 3,7 s, § 7) gehört nicht zu B, B ist dagegen bewacht. Ich würde ihn als eigenen Punkt führen und zuerst an der Maschine passiv messen: im Ereignis aus Q742-2 zeigt `old_age_ms` weit über `gap_ms` (Lauf 6: 4170 gegen 522) einen Stau vor einem Neustart, dazu `browser.viewer.perf` mit `mt_*` (Hauptthread) und `gpu_*`, um Hauptthread und Grafik zu trennen. Einverstanden, oder soll er in B?
+- **Q743-2:** Die Box des leeren Zeitfelds ändert ihre Höhe (16,5 → 20,3 px) bei jedem bewachten Start und nach einem Besitzerwechsel, unsichtbar und ohne Einfluss auf die Nachbarn (§ 5). So lassen, oder die leere erste Spalte von `.stable-width` mit einer festen Zeilenhöhe füllen?
+- **Q743-3:** Reicht diese Abnahme (§ 7) für deine Zustimmung zu B, mit der passiven Messung an der Maschine (Q742-2) nach dem Merge als offener Punkt vor main, nicht als Merge-Bedingung?
