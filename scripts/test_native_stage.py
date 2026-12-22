@@ -9238,6 +9238,11 @@ def test_the_rest_cases_are_a_variant_and_say_the_gateways_words():
     assert word and word.group(1) == nc.REST_CHANGED_WORD
 
 
+def test_the_rfl_spindle_cases_are_a_variant():
+    assert "rfl-spindle" in nr.VARIANTS and set(nc.REPORT_CASES["rfl-spindle"]) >= {
+        "rfl-spindle-back", "rfl-spindle-ran-before", "rfl-spindle-handed-over"}
+
+
 def test_a_rest_case_is_judged_fact_by_fact():
     good = [("a", True, True), ("b", 0.0, 0.0), ("c", None, None)]
     assert nc.eval_rest("r", good)["status"] == "PASS"

@@ -70,6 +70,7 @@ class SimulatorClient:
         # with every frame while they exist)
         self.preview_refresh = None
         self.drift_decision = None
+        self.rfl_spindle_open = None
         self.probe_results: dict = {}
         # the gateway's toolsetter booking (P2): sent on a connection's first
         # frame and on each change — what the form's machine line projects
@@ -199,6 +200,7 @@ class SimulatorClient:
                         self.run_basis_history.append((now, msg["run_basis"]))
                     self.preview_refresh = msg.get("preview_refresh")
                     self.drift_decision = msg.get("drift_decision")
+                    self.rfl_spindle_open = msg.get("rfl_spindle_open")
                     self.safety_trip = msg.get("safety_trip")
                     self.trip_history.append((now, self.safety_trip))
                     self.envelope_history.append((now, msg.get("reader_stale") is True,

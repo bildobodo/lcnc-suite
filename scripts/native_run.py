@@ -173,7 +173,7 @@ LATCH_STOP_S, LATCH_POST_S, RECOVERY_POST_S = 0.9, 1.5, 1.0
 #: how long the latch step waits for the first frame after the continue
 LATCH_RESUME_WAIT_S = 10.0
 VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort", "sl", "sl-noclock",
-            "right", "last-screen", "rest")
+            "right", "last-screen", "rest", "rfl-spindle")
 #: the last screen (operator 2026-12-16): without a screen for this long in the
 #: reload case (the marks and the hello still fit into the 3 s); watched on after the end (the oneshot's 0.5 s and the hold's
 #: 1 s inside it); X moves at F1500 through every case, 12 s to its target
@@ -5276,6 +5276,135 @@ def rest_cases():
     return ("rest", step)
 
 
+RS_FILE, RS_LINE = "native_rfl_spindle.ngc", 3
+RS_PROGRAM = "G21 G90 G94\nG4 P0\nG4 P0.5\nG53 G0 X330\nM5\nM2\n"
+RS_RACES = 12           # tries to put an error between the spindle and the switch to AUTO
+RS_END_S = 5.0          # the grace (1.5 s), the switch-off and its status
+
+
+def rfl_spindle_cases():
+    """3b-2 C on the real task: run from line starts the spindle, and an error
+    another NML client puts in right behind it refuses the switch to AUTO.
+    The spindle it started alone goes off again by itself, no warning is
+    left and nothing moves; a spindle that ran BEFORE is not stopped — the
+    warning stands until the operator stops it; and a start that succeeds
+    hands the spindle to its program. The error has to land between two
+    writes of the gateway: a lost race runs the program and is tried again."""
+    def step(ctx):
+        import threading
+        import linuxcnc
+        c, rows = ctx["client"], ctx.setdefault("rows", [])
+        raw, stat = linuxcnc.command(), linuxcnc.stat()
+        MANUAL, IDLE = linuxcnc.MODE_MANUAL, linuxcnc.INTERP_IDLE
+
+        def spindle():
+            stat.poll()
+            return stat.spindle[0]["direction"], round(stat.spindle[0]["speed"])
+
+        def at_rest(what, mode=None):
+            _wait(c, lambda s: s.get("interp_state") == IDLE and s.get("inpos") is True
+                  and s.get("controller_error") is False and mode in (None, s.get("task_mode")), 20, what)
+            time.sleep(0.3)
+
+        def start():
+            o = dict(c.preview_origin or {})
+            return _said(c, "auto_run", line=RS_LINE, file=o.get("file"), version=o.get("version"),
+                         source=o.get("source"), spindle_dir="forward", spindle_speed=1000)
+
+        def raced(before):
+            """One refused start with the spindle out; how many tries it took."""
+            for n in range(1, RS_RACES + 1):
+                stop = threading.Event()
+                mine = linuxcnc.stat()
+
+                def disturb():
+                    while not stop.is_set():
+                        mine.poll()
+                        if round(mine.spindle[0]["speed"]) == 1000:
+                            raw.mdi("G4 P0")        # refused outside MDI: the error stands
+                            return
+                        time.sleep(0.0005)
+                t = threading.Thread(target=disturb, daemon=True)
+                t.start()
+                try:
+                    said = start()
+                finally:
+                    stop.set()
+                    t.join(5)
+                if said != "taken":
+                    return n, said
+                _wait(c, lambda s: _near(s, (330.0, REST_START[1], REST_START[2]), 0.02), 20, "the program's move")
+                _wait(c, lambda s: s.get("interp_state") == IDLE and s.get("inpos") is True, 20, "the program's end")
+                time.sleep(0.3)
+                clear()
+                _to(c, *REST_START)
+                before()
+            return RS_RACES, "the race was never won"
+
+        def clear():
+            _said(c, "set_mode", mode=MANUAL)
+            if c.status.get("controller_error"):
+                _said(c, "set_mode", mode=MANUAL, reselect=True)
+            at_rest("MANUAL, no error", MANUAL)
+
+        def settle(want):
+            """Until the spindle reads `want`, at most RS_END_S; what it reads then."""
+            end = time.monotonic() + RS_END_S
+            while spindle() != want and time.monotonic() < end:
+                time.sleep(0.02)
+            return spindle()
+
+        _to(c, *REST_START)
+        _load_program(ctx, c, RS_FILE, RS_PROGRAM)
+        c.request("spindle_stop")
+        clear()
+
+        # ── the spindle stood: it goes off again by itself ──
+        n, said = raced(lambda: None)
+        x0 = _pos(c.status, 0)
+        went = settle((0, 0))
+        time.sleep(2.0)            # past the grace: a warning would show
+        rows.append({**nc.eval_rest("rfl-spindle-back", [
+            ("the start", nc.REST_ERROR_WORD, said), ("the spindle", (0, 0), went), ("still", (0, 0), spindle()),
+            ("no warning", True, c.rfl_spindle_open is None),
+            ("X moved by", 0.0, round(abs(_pos(c.status, 0) - x0), 2))]), "tries": n})
+        clear()
+
+        # ── it ran before: never stopped, said instead ──
+        def turning():
+            c.request("spindle_forward", speed=500)
+            settle((1, 500))
+        turning()
+        n, said = raced(turning)
+        time.sleep(RS_END_S)
+        warned, still = c.rfl_spindle_open, spindle()
+        c.request("spindle_stop")
+        off = settle((0, 0))
+        time.sleep(0.5)
+        rows.append({**nc.eval_rest("rfl-spindle-ran-before", [
+            ("the start", nc.REST_ERROR_WORD, said), ("the spindle runs on", (1, 1000), still),
+            ("the warning", True, warned is not None), ("the operator's stop", (0, 0), off),
+            ("the warning after it", True, c.rfl_spindle_open is None)]), "tries": n, "warning": warned})
+        clear()
+
+        # ── the start succeeds: the program has the spindle ──
+        said, seen, end = start(), [], time.monotonic() + 20
+        while time.monotonic() < end:
+            seen.append(spindle())
+            if _near(c.status, (330.0, REST_START[1], REST_START[2]), 0.02):
+                break
+            time.sleep(0.02)
+        at_rest("the program's end")
+        time.sleep(2.0)
+        rows.append(nc.eval_rest("rfl-spindle-handed-over", [
+            ("the start", "taken", said), ("on until its last move", True, bool(seen) and set(seen[:-3]) == {(1, 1000)}),
+            ("off at its M5", (0, 0), spindle()), ("no warning", True, c.rfl_spindle_open is None)]))
+        clear()
+        _when_free(c, "unload_file")
+        return rows
+    return ("rfl-spindle", step)
+
+
 def _pos(st, axis):
     pos = st.get("joint_pos")
     return pos[axis] if isinstance(pos, list) and len(pos) > axis else None
@@ -5333,6 +5462,8 @@ def main(argv=None) -> int:
         steps = base + [home_cases(joints), right_cases()]
     elif a.variant == "rest":
         steps = base + [home_cases(joints), rest_cases()]
+    elif a.variant == "rfl-spindle":
+        steps = base + [home_cases(joints), rfl_spindle_cases()]
     elif a.variant == "last-screen":
         steps = base + [home_cases(joints), last_screen_cases()]
     else:

@@ -79,6 +79,11 @@ REPORT_CASES: dict = {
         'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2',
         'rest-typo', 'rest-reselect', 'rest-start', 'rest-foreign-queue',
     ),
+    # run from line's spindle when its program does not start (3b-2 C)
+    "rfl-spindle": (
+        'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2',
+        'rfl-spindle-back', 'rfl-spindle-ran-before', 'rfl-spindle-handed-over',
+    ),
     "parse-basis": (
         'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2', 'parse-basis', 'parse-basis.nice',
     ),

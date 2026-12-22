@@ -57,6 +57,11 @@ What waits for a controller at rest (admission 3b-2 A) is a run of its own, `nat
 `rest-reselect` (Manual chosen again clears an error, and is refused without one), `rest-start` (Cycle Start
 and Run from line with the spindle start nothing at an error) and `rest-foreign-queue` (another NML client's
 queued lines all run before the gateway's own goes out).
+Run from line's spindle (3b-2 C) is a run of its own, `native_run.py … --variant rfl-spindle`: the switch to
+AUTO refused right behind the spindle start — `rfl-spindle-back` (it goes off again by itself, nothing moves),
+`rfl-spindle-ran-before` (a spindle that ran before is not stopped but warned of) — and
+`rfl-spindle-handed-over` (a start that succeeds). The first two win a race against the gateway's own writes
+and are tried again until they do (`tries` in the row).
 The last screen (operator 2026-12-16) is a run of its own, for no other client may live beside it:
 `native_run.py … --variant last-screen` — `last-screen-kept` (a reload: 1.5 s without a screen, no trip,
 no heartbeat gap over 250 ms), `last-screen-closed` (the heartbeat's last edge 3.0–3.4 s after the close,
