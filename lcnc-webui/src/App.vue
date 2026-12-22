@@ -234,6 +234,13 @@ const safetyTripReasonLabel = computed(() => safetyTrip.value ? tripReasonLabel(
 // preview and the configuration. A recovery that IS a UI action is a banner
 // button (Acknowledge, Reload program, Refresh); the others say what to do.
 interface BannerLine { key: string; tier: "error" | "warn"; text: string; detail?: string }
+// "Stop it" only while Spindle Stop would act: a program that runs owns the
+// spindle, and one reported still (or not read) leaves the key closed
+const spindleLine = computed<BannerLine | null>(() => !rflSpindleOpen.value ? null : {
+  key: "spindle-open", tier: "error",
+  text: spindleStoppable.value ? "Spindle may still be running — stop it" : "Spindle state unconfirmed — check the spindle",
+  detail: `Run from line requested a spindle start. Whether the spindle runs, and whether the program took it over, is not proven. Look at the spindle${spindleStoppable.value ? " and press Spindle Stop" : ""}. The message ends when the spindle is seen running and then off, or when the machine is seen switching off with the spindle off. After a lost LinuxCNC connection it stays until the suite is restarted.`,
+});
 const bannerLine = computed<BannerLine | null>(() => {
   if (safetyTrip.value) return { key: "safety", tier: "error",
     text: `SAFETY TRIPPED (${safetyTripReasonLabel.value}) — Acknowledge, re-Arm if needed, then E-Stop Reset`,
@@ -244,11 +251,7 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (serverShuttingDown.value) return { key: "shutdown", tier: "error",
     text: "Server shutting down — start LinuxCNC again to reconnect",
     detail: "The gateway is shutting down with its LinuxCNC session. Start LinuxCNC again; this page reconnects by itself." };
-  // "Stop it" only while Spindle Stop would act: a program that runs owns the
-  // spindle, and one reported still (or not read) leaves the key closed
-  if (rflSpindleOpen.value) return { key: "spindle-open", tier: "error",
-    text: spindleStoppable.value ? "Spindle may still be running — stop it" : "Spindle state unconfirmed — check the spindle",
-    detail: `Run from line requested a spindle start. Whether the spindle runs, and whether the program took it over, is not proven. Look at the spindle${spindleStoppable.value ? " and press Spindle Stop" : ""}. The message ends when the spindle is seen running and then off, or when the machine is seen switching off with the spindle off. After a lost LinuxCNC connection it stays until the suite is restarted.` };
+  if (spindleLine.value) return spindleLine.value;
   if (readerStale.value) return { key: "reader-stale", tier: "error",
     text: "HAL reader stale — restart the suite if it persists",
     detail: "The HAL reader has not delivered a snapshot for 2 s — UI values may be out of date. If it persists the LinuxCNC session may have ended: restart the suite." };
@@ -290,6 +293,14 @@ const bannerLine = computed<BannerLine | null>(() => {
     detail: "LinuxCNC reported an error and has recovered. Refresh the page so every panel reloads the machine's current state." };
   return null;
 });
+
+// A safety line ranks above the spindle's and may stand until a restart: the
+// open spindle then keeps a short mark behind it, and its own note in the
+// message center (Codex R762 MT-I232). No mark behind a trip: it stands until
+// the operator acknowledges it, and beside its button a narrow banner has
+// room for one line only — the spindle's follows at once.
+const spindleBehind = computed(() => bannerLine.value?.key === "spindle-open" ? null : spindleLine.value);
+const bannerNotes = computed(() => [bannerLine.value, spindleBehind.value].filter(b => b !== null));
 
 // Preview re-parse banner (2026-09-05): elapsed is the client's own clock
 // since first sight (statusStore ticks it); the bar never reaches 100 % on
@@ -2565,6 +2576,7 @@ watch(viewerGcode, (newGcode) => {
             {{ machineStateLabel }}
           </span>
         </Transition>
+        <span v-if="spindleBehind && !safetyTrip" class="bannerBehind text-danger" :title="spindleBehind.detail">· Check spindle</span>
       </div>
       <div class="bannerActions row-controls">
         <!-- data-dialog-reachable: in Tab reach from inside an open dialog
@@ -2966,7 +2978,7 @@ watch(viewerGcode, (newGcode) => {
 
       <!-- Messages dialog (operator 2026-10-04: like the reference and the
            Macros tab — search, one filter, a sortable head, the trash) -->
-      <MessagesDialog v-if="messagesDialogOpen" :messages="messages" :banner="bannerLine"
+      <MessagesDialog v-if="messagesDialogOpen" :messages="messages" :banners="bannerNotes"
                       @close="closeMessages" @dismiss="dismissMessage" @clear-all="clearMessagesAsk = true"
                       @copy="copyToClipboard" />
 
@@ -3503,6 +3515,11 @@ watch(viewerGcode, (newGcode) => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* the open spindle behind a safety line: the long line gives way, never it */
+.bannerContent > .bannerBehind {
+  flex: 0 0 auto;
+  margin-left: var(--gap-controls);
 }
 
 /* Re-parse banner: text + a progress track side by side (layout only —

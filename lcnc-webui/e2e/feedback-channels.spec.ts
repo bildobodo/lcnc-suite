@@ -292,6 +292,52 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   await delta({ reader_stale: true, rfl_spindle_open: null });
   await expect(banner.locator(".bannerError")).toContainText("HAL reader stale");
 
+  // Under a safety line that stands until a restart (Codex R762 MT-I232):
+  // that line keeps its rank, the spindle a mark behind it — whole, however
+  // long the line — and its own words in the message center.
+  const CHAIN = "watchdog not connected and webui-hb-latch not loaded, a long reason that never fits beside the buttons";
+  const behind = banner.locator(".bannerBehind");
+  await expect(behind).toHaveCount(0);
+  const size = page.viewportSize()!;
+  for (const [dir, words] of [[1, STOP_IT], [0, LOOK]] as const) {
+    await delta({ ...open, safety_chain_incomplete: CHAIN, data: { permissions: PERMS_ALL, spindle_direction: dir } });
+    await expect(line).toContainText("SAFETY CHAIN INCOMPLETE");
+    await expect(behind).toHaveText("· Check spindle");
+    for (const width of [size.width, 595]) {
+      await page.setViewportSize({ width, height: size.height });
+      const at = await page.evaluate(() => {
+        const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+        const mark = document.querySelector(".bannerBehind")!;
+        return { cut: mark.scrollWidth - mark.clientWidth, over: box(".bannerBehind").right - box(".bannerContent").right,
+                 line: box(".bannerContent > .bannerError").width };
+      });
+      expect(at.cut).toBeLessThanOrEqual(0);
+      expect(at.over).toBeLessThanOrEqual(0.5);
+      expect(at.line, "the safety line keeps room of its own").toBeGreaterThan(120);
+    }
+    await page.setViewportSize(size);
+    await behind.click();
+    const notes = page.locator(".dialogOverlay").last().locator(".statusNote.error");
+    await expect(notes).toHaveCount(2);
+    await expect(notes.nth(0)).toContainText("SAFETY CHAIN INCOMPLETE");
+    await expect(notes.nth(1).locator("strong")).toHaveText(words);
+    await page.getByRole("button", { name: "Close messages", exact: true }).click();
+  }
+  // a trip goes with its acknowledgement: the message center alone says both
+  await delta({ ...open, safety_chain_incomplete: null, safety_trip: { reason: "hb_timeout", id: "behind-1" } });
+  await expect(line).toContainText("SAFETY TRIPPED");
+  await expect(behind).toHaveCount(0);
+  await banner.click();
+  await expect(page.locator(".dialogOverlay").last().locator(".statusNote.error")).toHaveCount(2);
+  await page.getByRole("button", { name: "Close messages", exact: true }).click();
+  await delta({ ...open, safety_trip: null });
+  await expect(line).toHaveText(LOOK);
+  await expect(behind).toHaveCount(0);
+  await delta({ reader_stale: true, rfl_spindle_open: null, safety_chain_incomplete: CHAIN });
+  await expect(line).toContainText("SAFETY CHAIN INCOMPLETE");
+  await expect(behind).toHaveCount(0);
+  await delta({ reader_stale: true, safety_chain_incomplete: null });
+
   // Warn tier: program, preview, configuration.
   await delta({ config_warning: { reason: "no [DISPLAY] LINEAR_UNITS" } });
   await expect(banner.locator(".bannerWarn")).toContainText("Config fallback");
@@ -311,6 +357,13 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   await expect(banner.locator(".bannerError")).toContainText("SAFETY TRIPPED");
   await expect(page.locator(".bannerActions").getByRole("button", { name: "Acknowledge", exact: true })).toBeVisible();
   await delta({ safety_trip: null });
+
+  // The shutdown's line stands to the end: the mark behind it too.
+  await delta(open);
+  await expect(line).toHaveText(LOOK);
+  await ctl({ op: "raw", frame: { type: "server_shutdown" } });
+  await expect(line).toContainText("Server shutting down");
+  await expect(behind).toHaveText("· Check spindle");
   expectNoMachineAction((await recordedCmds()).filter(c => c !== "safety_trip_ack"));
 });
 

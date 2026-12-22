@@ -53,7 +53,7 @@ async function whole(page: Page, sel = ABORT): Promise<Whole> {
 }
 
 async function bannerState(page: Page, state: string) {
-  await ctl({ op: "status_delta", envelope: { safety_trip: null }, data: { program_unconfirmed: null } });
+  await ctl({ op: "status_delta", envelope: { safety_trip: null, safety_chain_incomplete: null, rfl_spindle_open: null }, data: { program_unconfirmed: null } });
   switch (state) {
     case "rest": await setLayoutState(page, P, "homed"); break;
     case "running": await setLayoutState(page, P, "running"); break;
@@ -70,6 +70,11 @@ async function bannerState(page: Page, state: string) {
       for (let i = 0; i < 3; i++) await ctl({ op: "raw", frame: { type: "reply", cmd: "banner-probe", ok: false, error: MESSAGE } });
       await expect(page.locator(".statusBanner")).toContainText("SAFETY TRIPPED");
       await expect(page.locator(".statusBanner").getByRole("button", { name: "Acknowledge", exact: true })).toBeVisible();
+      break;
+    case "chain-spindle":
+      await setLayoutState(page, P, "running");
+      await ctl({ op: "status_delta", envelope: { safety_chain_incomplete: MESSAGE, rfl_spindle_open: { direction: 1, speed: 1000 } }, data: {} });
+      await expect(page.locator(".statusBanner .bannerBehind")).toBeVisible();
       break;
     case "all-actions":
       // the widest set that stands together: a line with its button (Load
@@ -97,7 +102,7 @@ const VPS: LayoutViewport[] = [
   // 14.7 px
   { name: "portrait-150-css", width: 595, height: 795, touch: false },
 ];
-const STATES = ["rest", "running", "message-running", "paused", "disarmed", "estop", "trip", "all-actions"];
+const STATES = ["rest", "running", "message-running", "paused", "disarmed", "estop", "trip", "chain-spindle", "all-actions"];
 
 for (const vp of VPS) {
   test(`always there, live, whole, the other buttons' size, one place in every state — ${vp.name}`, async ({ page }) => {

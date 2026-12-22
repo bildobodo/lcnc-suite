@@ -953,7 +953,10 @@ joint jog before homing in E.
     `rfl_spindle_open` on the status envelope, the error-tier banner "Spindle
     may still be running — stop it" while Spindle Stop would act, else
     "Spindle state unconfirmed — check the spindle" (a running program owns
-    the spindle; reported still or not read; R759). A spindle never seen running keeps it
+    the spindle; reported still or not read; R759). Behind a line that
+    ranks above it, a mark "Check spindle" (not behind a trip, which goes with
+    its acknowledgement) and its own note in the message center (R762
+    MT-I232). A spindle never seen running keeps it
     through a Spindle Stop until the machine is switched off (R718, by
     intent). A foreign writer beside the gateway (halui) is caught by the
     job's own image only.
