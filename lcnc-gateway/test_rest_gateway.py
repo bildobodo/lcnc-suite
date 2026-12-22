@@ -285,6 +285,16 @@ class TestRightBehindAnother(order._Wire):
                         self.assertEqual(asyncio.run(gateway._rest_first(client, self.MDI)), begins)
                     self.assertEqual(looks, [])
 
+    def test_a_stop_that_comes_with_the_rest_still_ends_it(self):
+        """Both between two looks: the command waited, the stop came after it."""
+        st, client = current().stat, SimpleNamespace(stop_came=0)
+        st.state, st.queued_mdi_commands, st.interp_state = EXEC, 0, linuxcnc.INTERP_IDLE
+
+        async def both(_s):
+            client.stop_came, st.state = 10**9, DONE
+        with mock.patch.object(gateway.asyncio, "sleep", both):
+            self.assertFalse(asyncio.run(gateway._rest_first(client, self.MDI)))
+
     def test_a_stop_of_another_screen_ends_it_too(self):
         """… it finds the lock free: nothing it could have waited behind. A
         command that comes after the stop is none of its."""
