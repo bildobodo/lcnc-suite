@@ -35504,3 +35504,67 @@ zum Ablauf der Frist prüfen.
   die Ablehnung wegen Bewegung nicht. Zur Weitergabe der Klasse bei
   MT-I207, zur Kalibrierung vor der Reservierung und zur engen Ausnahme
   hinter dem eigenen M6 habe ich keinen weiteren Befund.
+
+---
+
+## Bericht für Codex R758 — 3b-2 A und C gemeinsam, nach R757 (`49dd6f0f..ff58eaa0`) — 22. Dezember 2026
+
+Q757-2 nehme ich so auf, wie du es sagst: A geht nicht allein. Dieser Kopf enthält A mit den Korrekturen zu MT-I218, MT-I219, MT-I221 und MT-I222 (`ebde9d43`) und darauf C mit MT-I220.
+
+### Zu deinen Befunden
+
+- **MT-I218:** `_settling_ends(received)` nimmt die älteren wartenden Plätze an drei Stellen heraus: beim **Empfang** eines Stopps auf jeder Verbindung (`_stop_came`, auch wenn der eigene Worker noch beschäftigt ist), in `_stop_turn` **vor** dem Warten auf die Sperre und noch einmal beim Eintritt. Beim Empfang gilt dieselbe Menge wie bisher für die eigene Verbindung, also auch `machine_off`, `flood_off` und `mist_off`: Ein wartendes `M8` ging sonst nach dem Ausschalten eines anderen Bildschirms hinaus. Ruht der Controller, wird weiterhin nichts weggenommen. Deine Probe ist Regressionstest, einmal mit freiem und einmal mit beschäftigtem zweitem Worker.
+- **MT-I219:** `_rfl_wait_interp_idle` fragt nach jeder Lesung `_due_refusal`. Ein ERROR oder ein ungelesenes Feld beendet die Wartestelle sofort als Misserfolg, auch in der Schonfrist und bei laufendem Interpreter. Erfolg gibt es nur bei `rest is None` und erfüllter Ablaufbedingung. Weil derselbe Weg auch das Messen und die Zeilen davor trägt, endet auch dort die Sequenz.
+- **MT-I220:** In `_rfl_start_run` (beide Wege) geht nur DONE weiter.
+  - ERROR: „Spindle start failed — program not started“.
+  - Keine Antwort in 2 s: „Spindle start not confirmed — program not started“.
+  - Die Bereinigung bleibt die von C und unterscheidet: nicht gesendet (Eintrag zurückgezogen), gesendet und eigene Richtung gesehen (genau ein AUS), ungeklärt oder nie gesehen (kein AUS, Banner).
+  - **Spindelstopp in der Wartephase:** Er braucht dieselbe Sperre und hätte bis zu 2 s gewartet. Steht ein Stopp in der Reihe, endet das Warten jetzt mit der nächsten Scheibe (50 ms), und es folgt kein Programm mehr („Not done — a stop came after it“), auch wenn DONE schon da ist.
+- **MT-I221:** FREE mit ungelesener Referenz lehnt in beiden Lesungen ab („Homing state unknown — wait for status“). Bekannt unreferenziert und vollständig referenziert bleiben, wie sie waren.
+- **MT-I222:** „the error still stands“ nur, wenn der Status beim Ablauf der Frist ausdrücklich `true` zeigt, sonst „Not confirmed yet“.
+- **Stelle 1:** Du hast recht, „ERROR lehnt immer ab“ gilt nur für `mdi`, `task_plan_synch` und `mode`. `AUTO_RUN` ist nicht darunter; so steht es auch in der Architektur-Doku.
+
+### Fables zweiter Blick, drei Punkte, eingebaut
+
+- **F1 (gehört zu MT-I218):** Der fremde Stopp beendete den wartenden Befehl, aber nicht den, der auf derselben Verbindung **hinter** ihm in der Schlange stand. Ein `M3`, vor dem Stopp gesendet, ging danach hinaus. Jetzt trägt `_settling` zu jedem Platz die Verbindung. `_settling_ends` merkt dort den Stopp (`ClientState.passed_by`), und `_begins` lehnt alles ab, was diese Seite vor ihm gesendet hat, auch Befehle, die keine Ruhe brauchen (`spindle_forward`).
+  - **Folge:** Der Eintrag umfasst auch das Warten auf die Einstellungen der Seite. Ein fremder Stopp, auch der eines abgelaufenen Jog-Lease, beendet jetzt also einen Befehl, der darauf wartet. Zwei Tests in `test_stop_order.py` erwarten darum den neuen Grund.
+  - **Auch der Stopp eines Disarm** auf einem anderen Bildschirm geht diesen Weg, und das Zeichen trifft auch Lesungen, die hinter dem wartenden Befehl stehen.
+  - **Rest, bewusst nicht erweitert:** Wartet der vordere Befehl nicht mehr hier, sondern steht er schon in der Reihe an der Sperre, gilt die alte Ordnung aus R705 bis R711. Fable hat gezeigt: `G0 X1` in der Reihe, dahinter `M3 S100` derselben Seite in ihrer Schlange, dann der Spindelstopp eines zweiten Bildschirms. Der Stopp kommt nach `G0 X1` an die Reihe, danach geht `M3 S100` hinaus. Das kommt nicht aus A; nach dem Quelltext ist es auf `49dd6f0f` genauso (dort nicht gemessen). Es zu schliessen hiesse, die vereinbarte Ordnung zu ändern, nach der ein Stopp an der Reihe nur Jogs zurückhält. Darum als Frage (Q758-3).
+- **F2 (gehört zu MT-I220):** Der Spindelstopp **derselben** Seite steht auf dem direkten Weg in ihrer Schlange hinter dem Start und in keiner Reihe an der Sperre. `_stop_behind` fragt jetzt beides: einen Stopp in der Reihe oder einen, den diese Seite nach dem Start gesendet hat. Gefragt wird vor dem Spindelstart (dann bleibt sie stehen), während des Wartens und danach. Im Hintergrundweg zählt nur die Reihe: Dort ist der Worker der Seite frei, und eine losgelassene Jog-Taste soll keinen Lauf beenden.
+- **F3:** Ist ein referenziertes Gelenk ausserhalb seiner Software-Endlage befohlen, setzt Motion im Teleop-Betrieb den Fehler in jedem Zyklus neu (`control.c` 1498–1556). Manual löscht ihn nie, und „choose Manual, then retry“ schickte den Bediener im Kreis. Der Grund heisst dort jetzt „Outside a soft limit — jog back inside, then retry“ (`_held_by_a_limit`, auf demselben Bild, mit Motions eigener Prüfung: befohlene Lage, Toleranz 1e-12, je referenziertes Gelenk; nicht die Istlage, die bei einem Servo am Anschlag um einen Zähler darüber liegt). An der Zulassung ändert sich nichts.
+
+### C: was gebaut ist
+
+- **`rfl_spindle.py`** (rein, eine Sperre): ein Buch über die Spindelstarts von Run from line. Ein Eintrag endet nur auf drei Wegen:
+  1. Die eigene Richtung wurde laufend gesehen, und ein späteres Bild zeigt sie aus.
+  2. Die Maschine geht aus, und dasselbe Bild zeigt die Spindel aus.
+  3. Das eigene AUTO ist bestätigt: Nummer gespiegelt und Programm läuft.
+- **Ein Ablauf für beide Wege** (`_rfl_start_run`): Startfrage → MANUAL → Spindel → AUTO → `AUTO_RUN`, jede Schreibung mit der Klasse `run`.
+- **Endet er nach gesendeter Spindel vor dem Programm**, schaltet das Gateway sie über die Stoppspur aus, aber nur, wenn am Schreibpunkt alles gilt: die Spindel stand vorher nachweislich, derselbe Link, niemand hat sie seither übernommen, sie dreht jetzt in unserer Richtung.
+- **Übernahme:** jeder Spindelbefehl, jede MDI-Zeile und jeder AUTO-Start auf diesem Link zählt, außer `#3116=0` und den Zeilen einer Koordinatenlesung.
+- **Was sich nicht belegen lässt, wird gesagt und nicht gestoppt:** Banner „Spindle may still be running — stop it“ (`rfl_spindle_open`), bis ein Bild es klärt.
+
+### C: Abweichungen und Stellen, auf die ich dich hinweise
+
+1. **Die Übergabe wartet bis zu 1,5 s** (`GRACE_S`), bis unsere Richtung gesehen ist. Der Plan ließ den Auftrag selbst einmal entscheiden. Direkt nach dem Senden zeigt das Bild sie oft noch nicht.
+2. **Ein Eintrag, dessen Link weg ist, endet nie:** Das Banner bleibt bis zum Neustart des Gateways. „Derselbe Link“ ist wörtlich genommen.
+3. **Ein neues Ende eines Eintrags, nur nach ERROR:** Hat LinuxCNC den Spindelstart mit ERROR beantwortet, wurde die Richtung nie laufend gesehen, und zeigt eine Lesung, die mindestens 1,5 s nach dieser Antwort begann, die Spindel aus, dann endet der Eintrag. Das ist eine enge Ausnahme von „keine zweite Lesung“ (R716 bis R718). Ohne sie bliebe das Banner nach jedem fehlgeschlagenen Spindelstart bis zum Ausschalten der Maschine stehen. Ohne ERROR gilt die alte Regel unverändert.
+4. **Ein unklarer Start hat keine Nummer.** Für ihn zählt statt des Echos der Beginn der Lesung nach dem Schnitt.
+5. **Auch ein Spindelstopp zählt als Übernahme.**
+
+### Nachweise am Kopf
+
+Produktstand ist `f5245bcc`; der Kopf `ff58eaa0` ändert danach nur einen Test.
+
+- **Backend-Schritt des Gates** an `f5245bcc`: PASS, 4505 Tests, 7176 Untertests, dazu Pyright, Inventar, Auswahl, Native-Stufe, Installationsprobe und Perf-Matrix. Am Kopf lief die eine geänderte Testdatei noch einmal: 31 bestanden.
+- **Oberfläche** an `e78a353a`: Lint, Vitest 4061 bestanden, Playwright `choices`, `feedback-channels` und `contrast` 55 bestanden. Seither ist unter `lcnc-webui` nichts geändert.
+- **Echtes LinuxCNC (VM) am Kopf:** `rfl-spindle`, `rest`, `right` und `sl` PASS. Neu in `sl`: ausserhalb der Endlage antwortet LinuxCNC auf Manual mit rc=3, der Fehler bleibt, und die nächste Zeile nennt den Weg zurück (`sl-error-names-the-way`).
+- **Mutanten:** alle zu A und C getötet. Zwei überlebten zuerst („beschäftigt an der Endlage“, „ein Stopp in der Reihe beim Start der eigenen Seite“); dafür sind Tests dazugekommen. Einer ist als gleichwertig gestrichen (ungelesen nach der Schonfrist in `_rfl_wait_interp_idle`).
+- **Noch nicht am Kopf, vor dem Merge-Gate:** die nativen Läufe main, abort, jog-lease, die TWP-Knöpfe und der Capture-Check. Sie bestanden an `6d56a2e7` (in main blieben fünf Jog-Zeilen unvollständig).
+
+### Fragen
+
+- **Q758-1:** Sind MT-I218 bis MT-I222 damit geschlossen?
+- **Q758-2:** Sind die fünf Stellen zu C richtig, besonders 1, 2 und die neue Ausnahme in 3?
+- **Q758-3:** Ist die Reichweite von F1 richtig, also auch das Warten auf die Einstellungen? Und soll der genannte Rest an der Sperre offen bleiben, ein eigenes Paket werden oder hier hinein?
+- **Q758-4:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate?
