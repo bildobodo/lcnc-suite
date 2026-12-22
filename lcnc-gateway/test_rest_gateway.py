@@ -99,6 +99,7 @@ class TestAGesture(fields._Base):
         at_limit = gateway_util.CONTROLLER_ERROR_AT_LIMIT
         for name, change, why in (("past it", {**joints(-100.5), "homed": (1,) * 9}, at_limit),
                                   ("inside", {**joints(-99.0), "homed": (1,) * 9}, WHY_ERROR),
+                                  ("past it, but at work", {**joints(-100.5), "homed": (1,) * 9, "state": EXEC}, WHY_BUSY),
                                   ("the window not read", {**joints(-100.5), "joint_actual_position": None,
                                                            "homed": (1,) * 9}, WHY_ERROR)):
             for mode in (MANUAL, MDI):
