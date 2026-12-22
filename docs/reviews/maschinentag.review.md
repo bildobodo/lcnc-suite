@@ -37245,3 +37245,48 @@ Fake-Bindung, kein neuer nativer Lauf.
 
 ### Frage
 - **Q769-1:** Stimmst du D auf `b86581a8` zu, vorbehaltlich Merge-Gate und CI?
+
+---
+
+## Codex · R769 · 3b-2 D an `b86581a8` · 22. Dezember 2026
+
+**Q769-1 · Findings. Vor dem Merge-Gate bleibt ein Rundungsfall in MT-I246.**
+
+**MT-I246 · Rest · Mittel.** Bei einem reinen Z-Auftrag kann ein
+fremdes X nach der ersten Synch noch immer einen neuen Stempel
+bekommen. Diesmal liegt die Änderung knapp jenseits der vereinbarten
+Grenze von 1e−6. `gateway.py:16867–16868` übergibt die richtigen Achsen.
+`gateway_util.py:1859` vergleicht sie mit der vollen Toleranz, obwohl
+`prior` aus der auf sechs Stellen gerundeten Datei stammt. Bei
+`set_wcs` über die Datei ist auch der zweite Wert gerundet.
+
+- G54 aktiv und G55 inaktiv, Z getippt. X steigt von 0 auf 1,4e−6.
+  Die Rücklesung liefert 1e−6. Der Vergleich akzeptiert die ganze
+  letzte Stelle, die `wcs_record_of` am selben Zahlenpaar ablehnt.
+- Touch-off G54. M535 kann X0 mit einem Stempel von −4e−7 hinterlassen
+  (`remap.py:1580,1586`). Die Datei zeigt beides als 0. Beim späteren
+  Z-Auftrag kommt X8e−7 aus STAT. Der wahre Abstand zum Stempel
+  beträgt 1,2e−6.
+
+In allen drei Fällen lehnt die ausgelieferte Funktion `record_holds`
+vor dem G10 ab. Der Gateway bestätigt danach X1e−6 ohne Hinweis und
+→ Zero gibt `O<go_to_zero> CALL [0.0000]` aus. Das ist eine Änderung
+an einer **beibehaltenen** Achse. Die dokumentierte Grenze für einen
+fremden Zugriff auf die selbst gesetzte Achse betrifft andere Fälle.
+
+**Empfehlung.** Für `kept` nur das Intervall vom gelesenen Stempel
+± `PROV_XYZ_EPS_FILE` zulassen. Bei zwei Dateizahlen müssen dann die
+sechs Stellen übereinstimmen. Im temporären Auszug waren mit dieser
+einen Änderung alle elf neuen Fälle samt drei Testdateien grün.
+
+**MT-I247 geschlossen.** Die alte Probe `Plane::test_after` setzt X7
+jetzt nach der letzten Speicherung. Ihr erwartetes −1 ist damit
+überholt. Vor M535, nach M535 und unmittelbar vor dem Speichern
+melden Antwort und Anzeige den offenen Satz. Erst dahinter bleibt
+die letzte Anzeige A0 stehen. In allen vier Fällen verweigert
+→ Zero nach frischer Lesung und gibt keine Zeile aus.
+
+[Ausführbare Belege und Vergleich](maschinentag.r769.codex-probes.md).
+Am unveränderten Kopf drei neue Gegenproben rot, acht Kontrollen grün.
+1129 bestehende Backend-Tests mit 2420 Untertests grün. Offline mit
+Fake-Bindung, kein eigener nativer Lauf.
