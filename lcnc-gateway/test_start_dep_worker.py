@@ -1044,18 +1044,23 @@ class TestSuitePythonTable(unittest.TestCase):
         self.assertGreater(seen, 10)
 
     def test_dynamic_reads_are_the_listed_ones(self):
-        allowed_params = {"'_metric'", "5220", "G92_FLAG_PARAM", "G92_PARAMS[l]", "G92_PARAMS[letter]",
-                          "pp['a']", "pp['kins']", "pp['stamped']", "pp[k]", "prov['a']", "prov['kins']",
-                          "prov['stamped']", "prov['x']", "prov['y']", "prov['z']", "row[l]", "row[letter]",
-                          "work_offset_x", "work_offset_y", "work_offset_z"}
+        # none of them a position (#5420 ff., _x …): the active row's number, the
+        # G92 and fixture rows, the offsets' records
+        allowed_params = {
+            "remap": {"'_metric'", "5220", "G92_FLAG_PARAM", "G92_PARAMS[l]", "G92_PARAMS[letter]", "row[l]",
+                      "row[letter]", "work_offset_x", "work_offset_y", "work_offset_z", "wcs_row_params(1)[l]"},
+            "twp_params": {"ACTIVE_INDEX_PARAM"},
+            "twp_prov": {"n['a']", "n['kins']", "n['stamped']", "n[k]"},
+        }
         allowed_getattr = {"attr + '_origin_offset'", "attr + '_axis_offset'",
                            "_ROTARY_ATTR[l] + '_axis_offset'", "'sequence_number'", "'linetext'",
                            "'filename'", "'call_level'"}
         for m in gateway_util.SUITE_PY_MODULES:
             tree = ast.parse((TWP_PY / (m + ".py")).read_text())
             for n in ast.walk(tree):
-                if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Attribute) and n.value.attr == "params":
-                    self.assertIn(ast.unparse(n.slice), allowed_params, m)
+                # self.params here, `params` in a helper it is handed to
+                if isinstance(n, ast.Subscript) and "params" in (getattr(n.value, "attr", ""), getattr(n.value, "id", "")):
+                    self.assertIn(ast.unparse(n.slice), allowed_params.get(m, set()), m)
                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "getattr":
                     self.assertIn(ast.unparse(n.args[1]), allowed_getattr, m)
                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):

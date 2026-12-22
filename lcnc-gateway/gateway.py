@@ -833,6 +833,16 @@ _link: Optional[Link] = None
 #: publish included (58010ecb declared it 6000 lines further down, and the
 #: import-time connect failed with a NameError after publishing)
 _viewer_init_cache: Dict[Tuple, Dict[str, Any]] = {}
+#: Declared here for the same reason. Fixture index -> its touch-off record,
+#: PROVEN on this Link: {} never recorded (the A=0 rule), else the stamp {"kins","a","x","y","z"}; NO entry:
+#: unknown. Proven is what a fresh parameter file showed (_wcs_records_read)
+#: or a stamp line of the gateway's own that LinuxCNC took — each adopted only
+#: while its Link is the published one (R521 MT-I63). An entry goes the moment
+#: a write to its row begins (_wcs_row_began) and with the Link. Shown, and
+#: what a stamp decision was just told: whoever turns the table or keeps axes
+#: of a row reads it anew (_wcs_records_ready) - a program or a typed line
+#: writes these rows too, and the gateway does not see it.
+_prov_cache: Dict[int, Dict[str, float]] = {}
 _link_lock = threading.Lock()
 _link_seq = 0
 _lcnc_pid: Optional[int] = None  # tracks linuxcncsvr PID
@@ -3781,9 +3791,8 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     get_home_axes=lambda: _home_axes(),
     # SL: the soft-limit states (late-bound: defined below)
     get_soft_limit=lambda pstate: _sl_status_now(pstate),
-    # Raw W1 stamps (late-bound: _prov_cache is defined below). No
-    # falsification pass — a hand-typed G10 under a reserved fixture is the
-    # documented operator-caused escape.
+    # the touch-off angles; a stamp the row's own X/Y/Z refute is unknown
+    # (late-bound: _wcs_angle_shown is defined below)
     get_prov_a=lambda: [(_prov_cache.get(i) or {}).get("a") if _wcs_angle_shown(i) else None for i in range(1, 10)],
     get_prov_open=lambda: [not _wcs_angle_shown(i) for i in range(1, 10)] if _records_an_angle() else None,
     # The loaded program's proof across a gateway restart (Codex R16 XZ-08):
@@ -16732,16 +16741,6 @@ def _stl_versioned(filename: str) -> str:
     return f"{filename}?v={mtime}"
 
 
-#: Fixture index -> its touch-off record, PROVEN on this Link: {} never
-#: recorded (the A=0 rule), else the stamp {"kins","a","x","y","z"}; NO entry:
-#: unknown. Proven is what a fresh parameter file showed (_wcs_records_read)
-#: or a stamp line of the gateway's own that LinuxCNC took — each adopted only
-#: while its Link is the published one (R521 MT-I63). An entry goes the moment
-#: a write to its row begins (_wcs_row_began) and with the Link. Shown, and
-#: what a stamp decision was just told: whoever turns the table or keeps axes
-#: of a row reads it anew (_wcs_records_ready) - a program or a typed line
-#: writes these rows too, and the gateway does not see it.
-_prov_cache: Dict[int, Dict[str, float]] = {}
 #: parameter files whose provenance rows are all there: only then is what a
 #: line writes into them saved with the offset
 _prov_rows_ensured: set = set()

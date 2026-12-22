@@ -417,11 +417,13 @@ def gateway_work_pos():
     return None if d is None else d["work_pos"]
 
 
-def gateway_datum_row_check(label, g54_after):
+def gateway_datum_row_check(label, g54_after, own=True):
     """The gateway's broadcast G54 row must follow the datum M535 wrote
     (seeded from the helper pins — STAT only carries the ACTIVE fixture and
-    the var file is written at shutdown): the false "datum moved" class."""
-    d = gateway_status_fields(["wcs_table", "twp_datum", "wcs_prov_a"])
+    the var file is written at shutdown): the false "datum moved" class.
+    `own`: written through the gateway; a line of ours is a foreign write to
+    it, and the angle it held for the offset before is no longer shown."""
+    d = gateway_status_fields(["wcs_table", "twp_datum", "wcs_prov_a", "wcs_prov_open"])
     if d is None:
         return
     row = d["wcs_table"][0]
@@ -434,8 +436,13 @@ def gateway_datum_row_check(label, g54_after):
           dat is not None and all(abs(float(dat[i]) - rxyz[i]) < 5e-3 for i in range(3)),
           f"datum={dat}")
     pa = (d.get("wcs_prov_a") or [None])[0]
-    check(f"{label}: G54 stamp A published as 0 (table frame)",
-          pa is not None and abs(float(pa)) < 1e-9, f"wcs_prov_a[0]={pa}")
+    is_open = (d.get("wcs_prov_open") or [None])[0]
+    if own:
+        check(f"{label}: G54 stamp A published as 0 (table frame)",
+              pa is not None and abs(float(pa)) < 1e-9 and is_open is False, f"wcs_prov_a[0]={pa} open={is_open}")
+    else:
+        check(f"{label}: G54's angle shown as unknown until it is read",
+              pa is None and is_open is True, f"wcs_prov_a[0]={pa} open={is_open}")
 
 
 G54_ROW = list(range(5221, 5231))
@@ -597,7 +604,7 @@ mdi("o<twp_touchoff> call [4] [0] [0] [5.0]")
 after = dro()
 check("D: DRO Z reads the entered value", abs(after[2] - 5.0) < 1e-3,
       f"{after[2]:.4f} (was {before[2]:.4f})")
-gateway_datum_row_check("D (after plane touch-off)", read_params([5221, 5222, 5223]))
+gateway_datum_row_check("D (after plane touch-off)", read_params([5221, 5222, 5223]), own=False)
 
 print("\n=== D2. datum-write epoch: the settle keys on M535's write, not on the value ===")
 # Same datum again (DRO Z already reads 5.0): before 2026-09-05 the gateway's
