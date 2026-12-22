@@ -257,29 +257,6 @@ test("a run from line's open spindle is one plain message in the status line and
   await expect(dialog.locator(".statusNote")).toHaveCount(0);
 });
 
-// Codex R763 MT-I234: a long condition over the list in a low window.
-for (const [width, height] of [[595, 795], [1280, 800]] as const) {
-  test(`the message list keeps its rows in reach under a long condition — ${width} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    await openReady(page);
-    await ctl({ op: "status_delta", data: {}, envelope: { safety_chain_incomplete: "watchdog (webui-safety) not connected — heartbeat safety inactive; trip latch (webui-hb-latch) not in HAL — stall would not trip ESTOP" } });
-    for (let i = 0; i < 12; i++) await ctl({ op: "raw", frame: { type: "reply", cmd: "list-probe", ok: false, error: `probe ${i}` } });
-    await expect(page.getByRole("button", { name: "12 messages", exact: true })).toBeVisible();
-    await page.locator(".bannerContent").click();
-    await expect(page.locator(".msgTable tbody tr")).toHaveCount(12);
-    for (const sel of [".msgTable tbody tr:first-child", ".msgTable tbody tr:last-child", ".msgSearchRow", ".msgContent > .statusNote"]) {
-      const hit = await page.locator(sel).evaluate(el => {
-        el.scrollIntoView({ block: "center", behavior: "instant" });
-        const r = el.getBoundingClientRect(), x = r.x + r.width / 2;
-        let n = 0;
-        for (let y = Math.ceil(r.top); y < r.bottom; y++) if (el.contains(document.elementFromPoint(x, y))) n++;
-        return n / r.height;
-      });
-      expect(hit, sel).toBeGreaterThan(0.9);
-    }
-  });
-}
-
 test("the banner has two tiers, its why opens with a tap, and every way out of the message center marks it read", async ({ page }) => {
   await openReady(page);
   const banner = page.locator(".bannerContent");

@@ -40,6 +40,20 @@ def _refusing(prefix):
         yield
 
 
+def _held_after(prefix):
+    """The write of each line that begins with `prefix` went out, its handler
+    hears nothing of it any more."""
+    def held(real, reached):
+        async def after(conn, command, *a, **k):
+            r = await real(conn, command, *a, **k)
+            if command.name == "mdi" and command.args[0].startswith(prefix):
+                reached.set()
+                await asyncio.Event().wait()
+            return r
+        return after
+    return held
+
+
 class _Machine(_Base):
     """G54 (0,0,0), stamped at A30 in the interpreter, in the file and in the
     gateway's memory; the table stands at A0."""
@@ -92,6 +106,21 @@ class _Machine(_Base):
 
     def _send(self, msg, **state):
         return super()._send(msg, **{"g5x_index": current().stat.g5x_index, "kins_type": 0, **state})
+
+    def _cancelled(self, msg, at, **state):
+        """`msg`, its handler cancelled while `at` (a patch of the gateway's
+        own function: name, replacement given the real one) holds it."""
+        async def go():
+            reached, real = asyncio.Event(), getattr(gateway, at[0])
+            with mock.patch.object(gateway, at[0], at[1](real, reached)):
+                gateway._shared_status = _payload(**{"g5x_index": 1, "kins_type": 0, **state})
+                task = asyncio.ensure_future(gateway.handle_command(msg, True))
+                await asyncio.wait_for(reached.wait(), 5)
+                task.cancel()
+                return (await asyncio.gather(task, return_exceptions=True))[0]
+        n = len(self._mdi_lines())
+        self.assertIsInstance(_run(go()), asyncio.CancelledError)
+        return self._mdi_lines()[n:]
 
     # --- the machine ---------------------------------------------------------
     def table(self, a):
@@ -312,21 +341,6 @@ class TestWhatWasNotWritten(_Machine):
                 self.assertEqual(gateway._wcs_records.rows, {})
         self.assertReturnsTo(30.0)
 
-    def _cancelled(self, msg, at):
-        """`msg`, its handler cancelled while `at` (a patch of the gateway's
-        own function: name, replacement given the real one) holds it."""
-        async def go():
-            reached, real = asyncio.Event(), getattr(gateway, at[0])
-            with mock.patch.object(gateway, at[0], at[1](real, reached)):
-                gateway._shared_status = _payload(g5x_index=1, kins_type=0)
-                task = asyncio.ensure_future(gateway.handle_command(msg, True))
-                await asyncio.wait_for(reached.wait(), 5)
-                task.cancel()
-                return (await asyncio.gather(task, return_exceptions=True))[0]
-        n = len(self._mdi_lines())
-        self.assertIsInstance(_run(go()), asyncio.CancelledError)
-        return self._mdi_lines()[n:]
-
     WRITERS = (CLEAR, {"cmd": "clear_wcs", "target": "all"}, {"cmd": "set_wcs", "target": "G54", "x": 1.0},
                {"cmd": "touchoff", "axes": {"X": 0.0}})
 
@@ -367,17 +381,12 @@ class TestWhatWasNotWritten(_Machine):
 
     def test_a_cancel_after_the_line_leaves_that_row_open(self):
         """Clear All: G54's line is out, the eight behind it never go."""
-        def held(real, reached):
-            async def after(conn, command, *a, **k):
-                r = await real(conn, command, *a, **k)
-                if command.name == "mdi" and command.args[0].startswith("G10"):
-                    reached.set()
-                    await asyncio.Event().wait()
-                return r
-            return after
-        self.assertEqual(len(self._cancelled(self.WRITERS[1], ("_cmd_blocking", held))), 1)
-        self.assertEqual(sorted(gateway._wcs_records.rows), [1])
-        self.assertUnknown()
+        for msg in self.WRITERS:
+            with self.subTest(**msg):
+                self.assertEqual(len(self._cancelled(msg, ("_cmd_blocking", _held_after("G10")))), 1)
+                self.assertEqual(sorted(gateway._wcs_records.rows), [1])
+                self.assertUnknown()
+                self.assertNotIn("record", self._send(CLEAR))
 
     def test_a_clear_of_all_that_stops_half_way(self):
         """G54 cleared and proven, G55 failed: unknown, the rest untouched."""
@@ -488,12 +497,12 @@ class TestPlane(_Machine):
         self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
         self._show()
 
-    def _touch_off(self, **axes):
+    def _touch_off(self, send=None, **axes):
         current().stat.task_mode, current().stat.g5x_index = linuxcnc.MODE_MDI, 6
         self.reader.snapshot(**self.pins)
-        r = self._send({"cmd": "touchoff", "axes": axes or {"X": 0.0, "Y": 0.0, "Z": 0.0},
-                        "expect": {"kins_type": 2, "g5x_index": 6}},
-                       kins_type=2, g5x_index=6, task_mode=linuxcnc.MODE_MDI, twp_active=True, twp_defined=True)
+        r = (send or self._send)({"cmd": "touchoff", "axes": axes or {"X": 0.0, "Y": 0.0, "Z": 0.0},
+                                  "expect": {"kins_type": 2, "g5x_index": 6}},
+                                 kins_type=2, g5x_index=6, task_mode=linuxcnc.MODE_MDI, twp_active=True, twp_defined=True)
         self._machine_frame()
         return r
 
@@ -541,7 +550,7 @@ class TestPlane(_Machine):
         self.assertEqual(gateway._wcs_records.rows, {})
         self.assertReturnsTo(30.0)
 
-    def _capture(self):
+    def _capture(self, send=None):
         """The controller takes each step; the helper follows it."""
         now = dict(self.pins, kins_type=0, twp_defined=False, twp_active=False)
         real = self.cmd.mdi
@@ -558,9 +567,9 @@ class TestPlane(_Machine):
         self.cmd.mdi = mdi
         self.reader.snapshot(**now)
         current().stat.task_mode, current().stat.tool_offset = linuxcnc.MODE_MDI, (0.0,) * 9
-        r = self._send({"cmd": "twp_capture"}, task_mode=linuxcnc.MODE_MDI, twp_defined=False,
-                       rotary_offsets_clean=True, wcs_table=[{k: 0.0 for k in "xyzabcuvwr"} for _ in range(9)],
-                       g92_offset=[0.0] * 9, rotary_abc=[0.0] * 3)
+        r = (send or self._send)({"cmd": "twp_capture"}, task_mode=linuxcnc.MODE_MDI, twp_defined=False,
+                                 rotary_offsets_clean=True, wcs_table=[{k: 0.0 for k in "xyzabcuvwr"} for _ in range(9)],
+                                 g92_offset=[0.0] * 9, rotary_abc=[0.0] * 3)
         self.cmd.mdi = real
         self._machine_frame()
         return r
@@ -570,6 +579,15 @@ class TestPlane(_Machine):
         self.assertEqual(r, {"ok": True})
         self.assertEqual(self.noted, [("P1", [1])])
         self.assertReturnsTo(0.0)
+
+    def test_a_remap_sent_whose_handler_is_cancelled(self):
+        def send(msg, **state):
+            return self._cancelled(msg, ("_cmd_blocking", _held_after("o<twp")), **state)
+        for way in (self._touch_off, self._capture):
+            with self.subTest(way.__name__):
+                self.assertTrue(way(send)[-1].startswith("o<twp"))
+                self.assertEqual(sorted(gateway._wcs_records.rows), [1])
+                self.assertNotIn("record", self._send(CLEAR))
 
     def test_a_capture_whose_touch_off_cannot_be_noted_names_its_last_step(self):
         with mock.patch.object(wp, "atomic_write_bytes", side_effect=PermissionError("read only")):
