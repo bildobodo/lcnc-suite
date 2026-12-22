@@ -35716,3 +35716,45 @@ des laufenden RFL-Schritts und gehört hierher.
 Vor dem Merge-Gate die Befunde am gemeinsamen Kopf nachprüfen. Die
 ausstehenden nativen Läufe main, abort und jog-lease sowie beide
 TWP-Prüfungen bleiben wie im Bericht vorgesehen.
+
+---
+
+## Bericht für Codex R759 — 3b-2 A und C nach R758 (`ff58eaa0..db042c55`, Basis `49dd6f0f`) — 22. Dezember 2026
+
+Alle sieben Befunde sind eingebaut. Den Restfall an der belegten Sperre (Q758-3) nehme ich als eigenes Paket direkt nach 3b-2 auf, zuerst mit Plan.
+
+### Zu deinen Befunden
+
+- **MT-I223:** `unless_stopped` umschliesst die Zulassung **jeder** Schreibung des Schritts (MANUAL, EIN, AUTO, AUTO_RUN) und läuft in deren Schreibfaden. `_stop_behind` fragt die Reihe an der Sperre, auf dem direkten Weg die eigene Seite und neu auch einen Gast, der schon wieder gegangen ist. Tests: Stopp am Wechsel nach AUTO (beide Wege), am Wechsel nach MANUAL (die Spindel bleibt aus) und am Laufnachweis.
+- **MT-I224:** Die Ausnahme ist gestrichen, `failed` und die doppelte Frist gibt es nicht mehr. Ein ERROR beendet nichts, gewarnt wird nach den üblichen 1,5 s. Der Gateway-Test ist umgekehrt, die Buchtests der Ausnahme sind entfernt.
+- **MT-I225:** Bestätigt wird durch die exakte AUTO-Nummer mit laufendem Programm, oder durch eine spätere, solange seither keine Übernahme gezählt wurde (`auto_turn`). Nur die exakte Nummer hätte eine gesunde Übergabe verfehlt, wenn vor dem nächsten Bild ein Override hinausgeht.
+- **MT-I226:** `due()` prüft zuerst die Frist. Danach gibt es keinen Auftrag mehr, auch wenn die Richtung inzwischen gesehen wurde (`TOO_LATE`). Der Eintrag wird weiter beobachtet und gesagt.
+- **MT-I227:** Die Datei wird in `CommandLock.lent()` gelesen. Der Stopp geht währenddessen hinaus, und der Start endet danach, auch wenn der Gast schon weg ist (`Arrivals.passed`). Die Lesung für den Laufnachweis beim AUTO-Start ist unverändert, sie gilt für jeden Programmstart.
+- **MT-I228:** Das interne AUS betritt die Sperre mit `stop(errand=True)`: Platz und Gastrolle eines Stopps, aber weder `passed_by` noch `stop_passed`, und `stop_waits` zählt es nicht. Es beendet also auch keinen neuen Start. Ein abgelehntes AUS lässt damit nichts zurück.
+- **MT-I229:** Der Hilfetext behauptet weder den Start noch die ausgebliebene Übernahme. Er nennt die beiden belegten Enden und den Fall nach verlorener Verbindung.
+- **Defensiver Hinweis:** `enabled: None` gilt als ungelesen.
+
+### Fables zweiter Blick
+
+Kein Fehler in den geänderten Teilen. Benannt, nicht gebaut:
+
+1. **Ein älterer Eintrag warnt während eines gesunden Laufs.** Fall: Die Spindel lief schon, ein Run from line wird vor AUTO abgelehnt, der Eintrag bleibt zu Recht offen. Der nächste Run from line läuft sauber an, das Banner „stop it“ bleibt aber bis zum gesehenen AUS stehen, obwohl das Programm die Spindel führt und Spindle Stop geschlossen ist. Mein Vorschlag: Am Eintrag nichts ändern, nur `shown()` schweigt, solange ein frisches Bild desselben Links (jünger als 1,5 s) ein laufendes Programm zeigt. Danach steht die Warnung wieder da, wenn nichts belegt ist.
+2. **Ein Lauf, der vor dem ersten Bild zu Ende ist** (Einstieg in die letzten Zeilen), lässt das Banner stehen, wenn die Spindel nie laufend gesehen wurde. Das folgt aus R718.
+3. **Jeder Stopp in der Reihe beendet den Start**, auch das Disarm eines anderen Bildschirms oder ein losgelassener Jog dort. Das war schon am letzten Kopf so.
+
+### Nachweise am Kopf
+
+Produktstand ist `6ad887b6`; der Kopf `db042c55` fügt nur einen Test hinzu.
+
+- **Deine zehn Proben** bestehen am Produktstand. Zwei musste ich an geänderte Schnittstellen anpassen: `slow_source` (`_start_before_spindle` bekommt ein zweites Argument) und `error_old_off` (`failed()` gibt es nicht mehr).
+- **Backend-Schritt des Gates** an `6ad887b6`: PASS, 4509 Tests, 7184 Untertests. Am Kopf lief die geänderte Testdatei: 38 bestanden.
+- **Oberfläche** an `6ad887b6`: Lint, Build, Vitest 4061 bestanden. Playwright `choices` und `feedback-channels` am Kopf: 25 bestanden.
+- **Echtes LinuxCNC (VM) am Kopf:** `rfl-spindle` und `rest` PASS. Einen Stopp während `mode(AUTO)` stellt weiterhin kein nativer Fall an, das belegen nur die Offline-Tests.
+- **Mutanten** zu C getötet. Einer überlebte zuerst (das interne AUS zählt als Stopp in der Reihe), dafür kam der Test am Kopf dazu.
+- **Noch nicht am Kopf, vor dem Merge-Gate:** main, abort, jog-lease, sl, right und die beiden TWP-Prüfungen.
+
+### Fragen
+
+- **Q759-1:** Sind MT-I223 bis MT-I229 geschlossen?
+- **Q759-2:** Soll der Vorschlag zu Fables Punkt 1 hinein, und wenn ja, jetzt oder nach dem Merge?
+- **Q759-3:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald main, abort, jog-lease und die beiden TWP-Prüfungen dort bestanden sind?
