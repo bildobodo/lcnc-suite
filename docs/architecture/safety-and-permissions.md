@@ -843,10 +843,11 @@ joint jog before homing in E.
     (`_rest_first`, beside `_settings_first`; `controller_settling`): the
     command written just before is not through — interpreter IDLE, no line
     waiting, no error, but task still at it or the echo not reached. At most
-    `REST_SETTLE_S` 0.3 s; a stop that comes meanwhile, of any connection
+    `REST_SETTLE_S` 1 s; a stop that comes meanwhile, of any connection
     (`_stop_turn` takes the older places out of `_settling`), ends it and the
     command does not begin. Measured on the VM: 3–96 ms behind a tool-table
-    load, a few behind an Abort; without it the second of two quick commands
+    load, a few behind an Abort, 305 behind a probe move that touched
+    nothing (task's own clean-up); without it the second of two quick commands
     was refused as busy. It decides nothing — the write asks everything
     again. Which commands: `command_policy.needs_rest` (Manual never waits).
   - A jog the gateway started is named when it is what still moves: "Jog

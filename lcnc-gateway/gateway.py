@@ -11024,8 +11024,10 @@ async def _settings_first(client: "ClientState") -> bool:
     return client.stop_came < place
 
 
-#: at most this long a command waits for the one before it to be through
-REST_SETTLE_S, REST_LOOK_S = 0.3, 0.01
+#: at most this long a command waits for the one before it to be through:
+#: the longest measured is task's clean-up behind a probe move that touched
+#: nothing, 305 ms (its synch and abort; 2026-12-22)
+REST_SETTLE_S, REST_LOOK_S = 1.0, 0.01
 
 
 async def _rest_first(client: "ClientState", msg: Mapping[str, Any]) -> bool:

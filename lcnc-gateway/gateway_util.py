@@ -7000,7 +7000,8 @@ def controller_settling(fields: dict, serial: Optional[int], consts: Optional[di
     """The controller is only not THROUGH yet with a command already written:
     the interpreter idle, no line waiting, no error, but the last command
     written not echoed or task still at it. A tool-table load took 3-96 ms, an
-    Abort a few (measured 2026-12-22). A program, a waiting line, an error or
+    Abort a few, the clean-up behind a probe move without contact 305
+    (measured 2026-12-22). A program, a waiting line, an error or
     a field not read is no such moment. Pure."""
     c = consts or {}
     state = fields.get("state")
