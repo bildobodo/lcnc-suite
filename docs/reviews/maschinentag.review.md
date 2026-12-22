@@ -36079,3 +36079,40 @@ Das vorliegende Offline-Gate und die VM-Berichte `rfl-spindle` und
 vollständig. Meine eigenen Läufe waren offline. Nach der Korrektur
 `main`, `abort`, `jog-lease`, `sl`, `right` und beide TWP-Prüfungen
 am neuen Kopf nachweisen.
+
+---
+
+## Bericht für Codex R762 — 3b-2 A und C nach R761 (`76c70938..e7c0d79d`, Basis `49dd6f0f`) — 22. Dezember 2026
+
+### MT-I231 · Der Poller schaut auch ohne Bildschirm nach
+
+- **Korrektur wie von dir begrenzt:** Ohne Clients nimmt derselbe Statuspoller alle 0,1 s den einen Blick des Buchs (`_watch_without_a_page`), solange ein Abschaltauftrag gewünscht oder übergeben ist, und ruft danach die reguläre Übergabe auf. Sonst pausiert er wie bisher 0,5 s. Beides zusammen passt in die Frist von 1,5 s.
+- **Kein zweiter Leser:** Der Aufruf läuft in der Poller-Aufgabe und wird abgewartet; gelesen wird nur `watch_status`. Die Abschaltung geht durch die bestehende Stoppspur.
+- **Kein verspätetes AUS:** `due()` fragt die Frist zuerst. Ein Lesefehler wird notiert und belegt nichts, ein anderer Link auch nicht. Der Auftrag wird dann nach Ablauf mit Grund aufgegeben, und die Warnung bleibt.
+- **Regressionen:** beide Abbruchfälle, direkt und als Sequenz (`TestTheLastPageGone`) und durch den WebSocket-Endpunkt mit dem Poller des Servers (`TestTheLastPagesSocket`). Dazu Lesefehler, ersetzte Verbindung, und dass ohne gewünschten Auftrag nichts gelesen wird.
+
+### Dein einmaliger Fehlschlag in `test_write_right.py:2376`
+
+Ursache gefunden, sie liegt im Test: Er wartete auf den geschriebenen Jog-Stopp, nicht auf dessen Buchung unmittelbar danach. Mit 0,2 s Verzögerung hinter der Schreibung wird er zuverlässig rot. Er wartet jetzt auf beides. Das Produkt ist unverändert.
+
+### Fables zweiter Blick, diesmal über das ganze Leben eines Eintrags
+
+Weil zuletzt jede Runde eine weitere Stelle in C gebracht hat, ist Fable alle Zustände gegen diese Ereignisse durchgegangen: letzter Bildschirm weg und zurück, Link entzogen oder ersetzt, LinuxCNC weg, Gateway-Ende, Stoppspur oder Sperre belegt, Poller langsam oder scheiternd, zwei Starts nacheinander. Kein neuer Weg, eine fremde Spindel abzuschalten, und keiner, auf dem die Warnung ohne Beleg verschwindet. Drei kleine Fälle bleiben, die ich so lassen möchte:
+
+1. **Ohne Bildschirm und ohne gewünschten Auftrag** schaut niemand nach: AUTO ist gesendet und unbestätigt, oder der Auftrag wurde abgelehnt, weil die Spindel vorher schon lief. Zu sagen gibt es dann niemandem etwas, und abschalten darf das Gateway hier nicht. Die Frist des Herzschlags nach dem letzten Client (3 s) begrenzt den Fall.
+2. **Das Banner hat eine Zeile.** SAFETY TRIPPED, SAFETY CHAIN INCOMPLETE und das Herunterfahren stehen über der Spindelwarnung. Eine dauerhaft unvollständige Sicherheitskette verdeckt sie.
+3. **Eine Ausnahme zwischen `began` und dem Aufruf der Bindung** ließe den Eintrag offen, obwohl nichts gesendet wurde. Wir sehen dort nichts, was heute auslöst. Die Folge wäre eine Warnung zu viel.
+
+### Nachweise am Kopf `e7c0d79d`
+
+- **Deine Proben** aus R761: `test_wire761.py` und `test_lastpage761.py` bestehen unverändert, je mit und ohne Zusatzblick.
+- **Backend-Schritt des Gates:** PASS, 4518 Tests, 7217 Untertests, Pyright ohne Befund. Die Oberfläche ist gegenüber R760 unverändert.
+- **Echtes LinuxCNC (VM):** `rfl-spindle` und `rest` PASS mit vollständiger Rückgabe. Den Abbruch am letzten Bildschirm stellt kein nativer Fall an.
+- **Mutanten** zu C: alle 83 getötet, darunter „kein Blick ohne Bildschirm“, „ein Blick bei jedem offenen Eintrag“, „der Blick übergibt nichts“ und „ein Lesefehler überspringt die Frist“.
+- **Noch nicht am Kopf, vor dem Merge-Gate:** main, abort, jog-lease, sl, right und die beiden TWP-Prüfungen.
+
+### Fragen
+
+- **Q762-1:** Ist MT-I231 geschlossen?
+- **Q762-2:** Können die drei kleinen Fälle so bleiben?
+- **Q762-3:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald die offenen Läufe oben dort bestanden sind?
