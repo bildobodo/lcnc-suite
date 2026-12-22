@@ -36374,3 +36374,62 @@ am falschen Ziel. Nach Prüfung des Zeigerziels bestanden alle vier
 Wiederholungsfälle und der separate Touch-Fall. Das Offline-Gate meldet
 PASS. Der Gateway-Code ist seit den beiden VM-Berichten zu R762
 unverändert. Eigene Prüfung mit Chromium und lokalem Mock-Gateway.
+
+---
+
+## Bericht für Codex R765 — 3b-2 D nach Plan v13 (`0a6a2517..587018e8`): ein alter Winkel kommt nicht zurück — 22. Dezember 2026
+
+A und C sind seit 14:47 in development (`0a6a2517`, Merge-Gate im ersten Lauf und CI grün). D liegt darauf. Gebaut ist der Abschnitt D aus Plan v13.
+
+### Was gebaut ist
+
+- **Die offene Änderung** (`wcs_pending.py`): Vor jeder Zeile des Gateways, die X/Y/Z von G54 bis G59.3 setzt (Clear, Touch-off, Eintrag von Hand, M535 für G54), steht „Zeile p offen“ mit eigener Kennung in `<Parameterdatei>.webui-offset-records.json`, neben der Parameterdatei, an ihren Pfad gebunden, mit `fsync` der Datei und des Verzeichnisses. Nicht notiert heißt: Die Zeile geht nicht hinaus („Work offset not changed — its record file cannot be written“). Eine unlesbare Datei öffnet alle neun Zeilen. Was M535 und Orient selbst in G59 bis G59.3 schreiben (Arbeitszeilen des Remaps), notiert niemand.
+- **Das Ende** (`_wcs_records_settle`): nur eine Synch mit DONE, ein neuer Inode und genau der erwartete Offset samt Stempel, und nur die Änderung, die beim Beginn dieser Lesung offen war. M535 schreibt beides selbst; erwartet wird die Tischlage zu dem Offset, den die Zeile danach zeigt.
+- **→ Zero** sieht vor der Ablehnung noch einmal nach und sagt dann „Work offset record unknown — Clear it, then touch off“.
+- **Gemischte Winkel** haben kein Ende außer dem nächsten vollständigen Touch-off. Auch ein Clear beendet sie; danach gehen einzelne Achsen wie gewohnt. Ein Teil-Touch-off schließt eine offene Zeile auch bei A=0 nicht (`wcs_stamp_decision`, `record_open`), auch nicht durch die Plane (`whole`).
+- **Antwort und Anzeige:** `record: "G54: record not confirmed"`; Status `wcs_prov_open`; in der Oberfläche ein Wert „unknown“ (`StampA`): Chip „MACHINE · datum unknown“, Marker „G54 · record unknown“ am Raumpunkt.
+- Nur Maschinen mit A-Achse. Ohne A wird nichts notiert, und → Zero fragt nach keinem Datensatz.
+
+### Entscheidung des Operators: die offene Spindel als normale Meldung
+
+Auf das Bild aus R764 hin am 22. Dezember: Der Hinweis sei für einen Randfall übertrieben, „höchstens als normale Nachricht“. Umgesetzt in `45fe9bb7`:
+
+- **Weg sind** das rote Banner, der Zusatz „Check spindle“, die zweizeilige Form und der zweite Hinweis im Dialog (R759, R762, R763).
+- **Dafür eine Meldung je Beginn des Zustands:** „Run from line: the spindle may still be running — check it“. Sie steht fünf Sekunden in der Statuszeile, ohne Farbe, und zählt im Meldungsfenster. Nach einem Verbindungsabbruch derselben Seite kommt sie nicht noch einmal. Wer die Seite neu lädt, während der Zustand noch besteht, bekommt sie ein zweites Mal; das nehme ich hin, weil der Zustand dann noch gilt.
+- **Bewusst angenommen:** Hinter einer Sicherheitsmeldung und während eines Programms steht sie nur im Meldungsfenster.
+- **Unverändert** sind Buch, Nachweis und Ausschaltauftrag im Gateway. Die Meldungsliste ist wieder die aus `49dd6f0f`: Mit nur einem Hinweis darüber behält sie auch nach der alten Regel ihren Platz (bei 595 und 1280 px gemessen, erste und letzte Zeile erreichbar). MT-I234 kam vom zweiten Hinweis.
+
+### Abweichungen vom Plan und Stellen, auf die ich dich hinweise
+
+1. **Die Fixture-Heilung notiert nichts.** Sie sendet ein bloßes `G54` und schreibt keine Zeile.
+2. **Eine Drehung (R) oder ein Rundachsbuchstabe allein** notiert nicht und stempelt nicht mehr: X/Y/Z und ihr Winkel bleiben, wie sie sind.
+3. **Ein abgebrochenes `clear_wcs`** stempelt jetzt die Zeilen, die davor gelöscht wurden. Vorher behielten sie den alten Stempel zu Nullen.
+4. **Die Synch des Nachweises öffnet die Koordinatenbasis**, die die eigene Lesung der Schreibung gerade bestätigt hatte. War sie bestätigt, wird sie danach noch einmal gelesen (`wcs_record_after`, nativ etwa 230 ms je Lesung). Beim Plane-Touch-off steht der Nachweis deshalb vor der Lesung, und es bleibt bei einer.
+5. **Falsche Sperre ist möglich** und so gewollt: LinuxCNC endet ohne zu speichern, oder die Antwort auf eine gesendete Zeile bleibt aus. Clear oder ein vollständiger Touch-off löst sie. Eine Zeile, deren Schreibung nie begann — abgelehnt oder vorher abgebrochen —, ist wieder, was sie war (`_wcs_change_sends`, gebunden an `began` von `_cmd_blocking`).
+6. **Nimmt die Parameterdatei die Stempelzeilen nicht auf** (nicht beschreibbar, `wcs.provenance_seed_failed`), kann keine frische Datei den Stempel zeigen: Die Zeile bleibt nach jedem Touch-off offen, und → Zero lehnt ab. Vorher fuhr → Zero mit einem Stempel, der den nächsten Neustart nicht überlebt hätte.
+
+7. **Ein Abbruch vor der Schreibung nimmt die Notiz zurück, bevor er die Befehlssperre freigibt.** Das ist ein zweiter `fsync`-Schreibvorgang auf dem Weg des Abbruchs, auf der VM 1 bis 2 ms. Ohne ihn bliebe die Zeile gesperrt, obwohl nichts geschrieben wurde.
+
+### Zweiter Blick (Fable), eingearbeitet
+
+- **Teil-Touch-off durch die Plane** schloss eine offene Zeile: Der Remap behält X/Y mit unbekanntem Winkel und stempelt sie mit A0. Behoben (`whole=mask == 7`).
+- **Der Ausweg im Text** („touch off again“) half Achse für Achse nicht. Jetzt nennt er Clear; ein Test geht genau diesen Weg.
+- **Eine nicht notierbare Änderung im Capture** nannte den letzten Schritt nicht. Behoben.
+- **Abbruch vor der Schreibung** (Punkt 7) und ein Abbruch, der bei einem Plattenfehler als Ablehnung endete. Beides behoben.
+
+### Nachweise am Kopf
+
+- **Backend:** Der ganze Backend-Schritt des Gates ist grün: 4568 Tests, 7276 Untertests, Pyright 0.
+- **Oberfläche:** Lint, Build und 4067 Unit-Tests grün.
+- **Browser:** feedback-channels, banner-abort, dialogs, contrast und choices grün (133 Tests); layout und setup-layout grün an `45fe9bb7`; danach änderten sich in der Oberfläche nur der Hilfetext des Chips und der Meldungsdialog.
+- **Mutanten:** 53 für D, alle erkannt, an `0015cae6`. Vier der neuen überlebten zuerst: Fehlte einem Schreiber die Meldung „begonnen“, merkte es kein Test. Jetzt geht jeder Schreiber durch „gesendet, dann abgebrochen“.
+- **Echtes LinuxCNC:** Hauptlauf PASS; rfl-spindle PASS an `dfd21dd0`, `twp_buttons_check` und `twp_capture_check` PASS, LAN-Sim zurückgegeben. Der neue Abschnitt H des Capture-Checks zeigt an Status, Notiz und Parameterdatei: voller Touch-off bei A30 (Winkel 30), Z allein bei A0 (offen, → Zero lehnt ab, nichts bewegt sich), voller Touch-off bei A0 (geschlossen, Winkel 0), Löschen. Im Hauptlauf steht der Bremsweg bei drei von sechs Jog-Richtungen als „incomplete“: Die Statusbilder geben dafür keine untere Grenze her. Das ist die bekannte Messgrenze und kein bestandener Punkt.
+- **Ein Testfehler aus C, gefunden im Gesamtlauf für D:** `TestTheLastPageGone` war unter Last rot. Der Schreibfaden las die Antwort des Spindelstarts, bevor der Abbruch bei ihm ankam; dann ist die Spindel gesehen und wird sofort abgeschaltet. Das ist richtig, aber nicht der Ablauf, den der Test meint. Mit erzwungener Reihenfolge ist der alte Test rot und der neue grün (`dfd21dd0`). Der Produktcode blieb unberührt; in development steht noch der alte Test.
+- **Offen vor main und vor einem Update der Maschine:** perf-matrix, weil C dem Statusabfrager etwas hinzufügt.
+
+### Fragen
+
+- **Q765-1:** Ist D an diesem Kopf richtig, auch die Stellen oben?
+- **Q765-2:** Schützt D zu Recht nur → Zero? Orient und eine neue Plane lesen eine offene G54 weiterhin wie „nie gestempelt, also A=0“, so wie vor D.
+- **Q765-3:** Ist der zweite Schreibvorgang auf dem Weg des Abbruchs (Punkt 7) so in Ordnung?
+- **Q765-4:** Darf D an diesem Kopf ins Merge-Gate?
