@@ -8,6 +8,7 @@ import contextlib
 import os
 import re
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -311,6 +312,73 @@ class TestWhatWasNotWritten(_Machine):
                 self.assertEqual(gateway._wcs_records.rows, {})
         self.assertReturnsTo(30.0)
 
+    def _cancelled(self, msg, at):
+        """`msg`, its handler cancelled while `at` (a patch of the gateway's
+        own function: name, replacement given the real one) holds it."""
+        async def go():
+            reached, real = asyncio.Event(), getattr(gateway, at[0])
+            with mock.patch.object(gateway, at[0], at[1](real, reached)):
+                gateway._shared_status = _payload(g5x_index=1, kins_type=0)
+                task = asyncio.ensure_future(gateway.handle_command(msg, True))
+                await asyncio.wait_for(reached.wait(), 5)
+                task.cancel()
+                return (await asyncio.gather(task, return_exceptions=True))[0]
+        n = len(self._mdi_lines())
+        self.assertIsInstance(_run(go()), asyncio.CancelledError)
+        return self._mdi_lines()[n:]
+
+    WRITERS = (CLEAR, {"cmd": "clear_wcs", "target": "all"}, {"cmd": "set_wcs", "target": "G54", "x": 1.0},
+               {"cmd": "touchoff", "axes": {"X": 0.0}})
+
+    def test_a_cancel_before_the_line_leaves_the_record_as_it_was(self):
+        def held(real, reached):
+            async def wait(conn, command, *a, **k):
+                if command.name == "mdi" and command.args[0].startswith("G10"):
+                    reached.set()
+                    await asyncio.Event().wait()
+                return await real(conn, command, *a, **k)
+            return wait
+        for msg in self.WRITERS:
+            with self.subTest(**msg):
+                self.assertEqual(self._cancelled(msg, ("_cmd_blocking", held)), [])
+                self.assertEqual(gateway._wcs_records.rows, {})
+        self.assertReturnsTo(30.0)
+
+    def test_a_cancel_while_the_note_is_written_takes_it_back(self):
+        def held(real, reached):
+            async def slow(fn, *a):
+                def go():
+                    r = fn(*a)
+                    if gateway._wcs_records.rows and not reached.is_set():
+                        loop.call_soon_threadsafe(reached.set)
+                        threading.Event().wait(0.2)
+                    return r
+                loop = asyncio.get_running_loop()
+                return await real(go)
+            return slow
+        for msg in self.WRITERS:
+            with self.subTest(**msg):
+                self.assertEqual(self._cancelled(msg, ("_var_file_thread", held)), [])
+                self.assertEqual(gateway._wcs_records.rows, {})
+                disk = wp.Records()
+                disk.load(self.var)
+                self.assertEqual(disk.rows, {})
+        self.assertReturnsTo(30.0)
+
+    def test_a_cancel_after_the_line_leaves_that_row_open(self):
+        """Clear All: G54's line is out, the eight behind it never go."""
+        def held(real, reached):
+            async def after(conn, command, *a, **k):
+                r = await real(conn, command, *a, **k)
+                if command.name == "mdi" and command.args[0].startswith("G10"):
+                    reached.set()
+                    await asyncio.Event().wait()
+                return r
+            return after
+        self.assertEqual(len(self._cancelled(self.WRITERS[1], ("_cmd_blocking", held))), 1)
+        self.assertEqual(sorted(gateway._wcs_records.rows), [1])
+        self.assertUnknown()
+
     def test_a_clear_of_all_that_stops_half_way(self):
         """G54 cleared and proven, G55 failed: unknown, the rest untouched."""
         self.refused = lambda line: line.startswith("G10 L2 P2")
@@ -343,6 +411,17 @@ class TestPartialTouchOffs(_Machine):
         self.assertTrue(r["ok"], r)
         self.assertNotIn("record", r)
         self.assertReturnsTo(0.0)
+
+    def test_the_way_out_the_refusal_names(self):
+        """Clear, then one letter after the other at one angle: known."""
+        self._open_row()
+        self.table(20.0)
+        self.assertNotIn("record", self._send(CLEAR))
+        for axes in ({"X": 0.0}, {"Y": 0.0}, {"Z": 1.0}):
+            r = self._send({"cmd": "touchoff", "axes": axes})
+            self.assertTrue(r["ok"], r)
+            self.assertNotIn("record", r)
+        self.assertReturnsTo(20.0)
 
     def test_nor_by_the_rule_of_a_row_never_stamped(self):
         """Never stamped, touched off at A30 with the stamp refused, then Z
@@ -409,10 +488,10 @@ class TestPlane(_Machine):
         self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
         self._show()
 
-    def _touch_off(self):
+    def _touch_off(self, **axes):
         current().stat.task_mode, current().stat.g5x_index = linuxcnc.MODE_MDI, 6
         self.reader.snapshot(**self.pins)
-        r = self._send({"cmd": "touchoff", "axes": {"X": 0.0, "Y": 0.0, "Z": 0.0},
+        r = self._send({"cmd": "touchoff", "axes": axes or {"X": 0.0, "Y": 0.0, "Z": 0.0},
                         "expect": {"kins_type": 2, "g5x_index": 6}},
                        kins_type=2, g5x_index=6, task_mode=linuxcnc.MODE_MDI, twp_active=True, twp_defined=True)
         self._machine_frame()
@@ -427,6 +506,20 @@ class TestPlane(_Machine):
         self.assertEqual(self.noted, [("P1", [1])])
         self.assertEqual(gateway._prov_cache[1], {"kins": 0.0, "a": 0.0, "x": 4.0, "y": 5.0, "z": 6.0})
         self.assertEqual([gateway._wcs_cache[0][k] for k in "xyz"], [4.0, 5.0, 6.0])
+        self.assertReturnsTo(0.0)
+
+    def test_a_partial_one_through_the_plane_does_not_end_an_open_row(self):
+        """The remap keeps the X/Y of an unknown angle and stamps them A0."""
+        self.assertEqual(self._send({"cmd": "touchoff", "axes": {"Z": 1.0}})["record"], "G54: record not confirmed")
+        r = self._touch_off(Z=0.0)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["record"], "G54: record not confirmed")
+        self.assertUnknown()
+        self.assertNotIn("record", self._touch_off())
+        self.assertReturnsTo(0.0)
+
+    def test_a_partial_one_through_the_plane_on_a_known_row(self):
+        self.assertNotIn("record", self._touch_off(Z=0.0))
         self.assertReturnsTo(0.0)
 
     def test_a_remap_that_did_not_write_its_record(self):
@@ -478,6 +571,14 @@ class TestPlane(_Machine):
         self.assertEqual(self.noted, [("P1", [1])])
         self.assertReturnsTo(0.0)
 
+    def test_a_capture_whose_touch_off_cannot_be_noted_names_its_last_step(self):
+        with mock.patch.object(wp, "atomic_write_bytes", side_effect=PermissionError("read only")):
+            r = self._capture()
+        self.assertFalse(r["ok"], r)
+        self.assertRegex(r["error"], r"^Capture stopped after .+ — ")
+        self.assertFalse(any(line.startswith("o<twp") for line in self._mdi_lines()))
+        self.assertReturnsTo(30.0)
+
     def test_a_capture_whose_touch_off_was_never_sent(self):
         with _refusing("o<twp"):
             r = self._capture()
@@ -496,6 +597,8 @@ class TestMachinesWithoutAnAngle(_Machine):
         self.assertTrue(r["ok"], r)
         self.assertEqual([f for f in os.listdir(self.dir) if f.endswith(wp.SUFFIX)], [])
         self.assertEqual(self._names().count("task_plan_synch"), 1, "the table's read-back alone")
+        with mock.patch.object(gateway, "_ensure_prov_var_rows", side_effect=AssertionError("nothing to look for")):
+            self.assertTrue(self.zero()[0]["ok"])
 
 
 if __name__ == "__main__":

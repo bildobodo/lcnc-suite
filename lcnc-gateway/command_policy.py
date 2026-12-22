@@ -494,7 +494,7 @@ _R_STILL: Requirement = (lambda s: s.motion_still is True, MACHINE_MOVING)
 
 
 #: the fixture's touch-off angle is not known (3b-2 D; twin: twpPose.ts)
-WCS_RECORD_UNKNOWN = "Work offset record unknown — touch off again"
+WCS_RECORD_UNKNOWN = "Work offset record unknown — Clear it, then touch off"
 
 
 def goto_zero_plan(s: MachineState, work_z: Optional[float], clearance: float,

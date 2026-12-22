@@ -57,8 +57,9 @@ out: `wcs_pending.py`, a file BESIDE the parameter file (`<var
 file>.webui-offset-records.json`, bound to its path, written with fsync of the
 file and its directory), never in the log directory.
 - Not noted: the line does not go out ("Work offset not changed — its record
-  file cannot be written"). Provably not sent (`_NOT_WRITTEN`): the row is
-  again what it was, an older open change included.
+  file cannot be written"). Not sent — refused, or cancelled before the write
+  began (`_wcs_change_sends`): the row is again what it was, an older open
+  change included.
 - It ends only with a FRESH parameter file (a synch answered DONE, a new
   inode) that shows exactly the offset and the stamp it expects
   (`_wcs_records_settle`), and only the change that was open when that read
@@ -68,12 +69,13 @@ file and its directory), never in the log directory.
   a basis that was confirmed is read once more (`wcs_record_after`).
 - What is not proven stays open, over a restart of the gateway and of
   LinuxCNC (which saves a G10 and the old stamp together). → Zero looks once
-  more before it refuses: "Work offset record unknown — touch off again". An
-  unreadable file opens all nine rows.
+  more before it refuses: "Work offset record unknown — Clear it, then touch
+  off". An unreadable file opens all nine rows.
 - Mixed table angles (a partial touch-off at another angle) have no end but a
-  complete new touch-off: unknown, no longer "never stamped, so A=0". Nor does
-  a partial touch-off end an open row, at A=0 either (`wcs_stamp_decision`,
-  `record_open`). A rotation or a rotary letter alone leaves X/Y/Z and their
+  complete new touch-off or a Clear: unknown, no longer "never stamped, so
+  A=0". Nor does a partial touch-off end an open row, at A=0 either
+  (`wcs_stamp_decision`, `record_open`) nor through the plane (`whole`): axis by
+  axis works after a Clear, which every later single letter at that angle keeps. A rotation or a rotary letter alone leaves X/Y/Z and their
   record as they are: no note, no new stamp.
 - Status `wcs_prov_open` (nine flags; null: no A axis or not read). The page
   has ONE value for it, `StampA = "unknown"` (`twpPose.ts`): the chip says

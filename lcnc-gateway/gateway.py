@@ -14339,7 +14339,8 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             fixture = finite_int(st.g5x_index, lo=1)
             return goto_zero_plan(st, None, clearance, stamp=_prov_cache.get(fixture), metric=_metric,
                                   record_open=_wcs_records.is_open(fixture))
-        await _ensure_prov_var_rows()      # the records as the file holds them (once per file)
+        if _records_an_angle():
+            await _ensure_prov_var_rows()  # the records as the file holds them (once per file)
         read0 = _controller_read(armed)
         if read0.state is not None and zero_plan(read0)[1] == WCS_RECORD_UNKNOWN:
             # the record may be in the interpreter and only its proof be owed
@@ -15568,10 +15569,10 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         change = await _wcs_change_begins(indices, cmd)
         for p in indices:
             try:
-                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5,
-                                         admit=_wcs_write_admit(None if written else COMMAND_GATES[cmd], armed, [p]))
+                async with _wcs_change_sends(change, p, [q for q in indices if q != p and q not in written]) as began:
+                    rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, f"G10 L2 P{p} {zero_parts}"), wait=5, began=began,
+                                             admit=_wcs_write_admit(None if written else COMMAND_GATES[cmd], armed, [p]))
             except _NOT_WRITTEN as refused:
-                await _wcs_change_unwritten(change, [q for q in indices if q not in written])
                 if not written:
                     raise              # nothing went out: the reason alone
                 cut = _cut_short(refused)
@@ -15767,12 +15768,9 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                     f"[{values.get('Y', 0.0):.6f}] [{values.get('Z', 0.0):.6f}]")
             _datum_before = _status_runtime_mod.assemble_twp_datum(_reader_get)
             _seq_before = _reader_get("twp_datum_seq")
-            change = await _wcs_change_begins([1], "touchoff plane", M535_RECORD)
-            try:
-                rc = await _cmd_blocking(_cconn, op(linuxcnc.command.mdi, line), wait=30, admit=_cadmit)
-            except _NOT_WRITTEN:
-                await _wcs_change_unwritten(change, [1])
-                raise
+            change = await _wcs_change_begins([1], "touchoff plane", M535_RECORD, whole=mask == 7)
+            async with _wcs_change_sends(change, 1) as began:
+                rc = await _cmd_blocking(_cconn, op(linuxcnc.command.mdi, line), wait=30, admit=_cadmit, began=began)
             if _cmd_rc_failed(rc):
                 _trace.emit("touchoff.plane_failed", level="warn", rc=rc, line=line)
                 return {"ok": False, "error": "Plane touch-off failed — see the error channel", **_wcs_record_note([1])}
@@ -15819,11 +15817,9 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # standing: their record stays the true one
         named_xyz = {"X", "Y", "Z"} & set(values)
         change = await _wcs_change_begins([p], cmd) if named_xyz else None
-        try:
-            rc = await _cmd_blocking(_cconn, op(linuxcnc.command.mdi, f"G10 L20 P{p} {words}"), wait=5, admit=_cadmit)
-        except _NOT_WRITTEN:
-            await _wcs_change_unwritten(change, [p])
-            raise
+        async with _wcs_change_sends(change, p) as began:
+            rc = await _cmd_blocking(_cconn, op(linuxcnc.command.mdi, f"G10 L20 P{p} {words}"), wait=5, admit=_cadmit,
+                                     began=began)
         if _cmd_rc_failed(rc):
             _trace.emit("touchoff.mdi_failed", level="warn", rc=rc, words=words)
             return {"ok": False, "error": "Touch-off failed — see the error channel", **_wcs_record_note([p])}
@@ -15947,12 +15943,12 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
 
         step_link: Optional[Link] = None     # the Link the last step was written through
 
-        async def capture_step(line: str, wait: int,
-                               step_admit: Optional[Callable[[], Optional[str]]] = None) -> int:
+        async def capture_step(line: str, wait: int, step_admit: Optional[Callable[[], Optional[str]]] = None,
+                               began: Optional[Callable[[], None]] = None) -> int:
             nonlocal step_link
             with capture_part(line):
                 step_link = link()
-                return await _cmd_blocking(step_link, op(linuxcnc.command.mdi, line), wait=wait, admit=step_admit)
+                return await _cmd_blocking(step_link, op(linuxcnc.command.mdi, line), wait=wait, admit=step_admit, began=began)
         rc = await capture_step("G69", 10, admit)   # the first write only: G68.3 defines the plane the class forbids
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="G69")
@@ -16030,12 +16026,10 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # remap stamps the provenance itself (kins 0 / A 0).
         _datum_before = _status_runtime_mod.assemble_twp_datum(_reader_get)
         _seq_before = _reader_get("twp_datum_seq")
-        change = await _wcs_change_begins([1], cmd, M535_RECORD)
-        try:
-            rc = await capture_step("o<twp_touchoff> call [7] [0] [0] [0]", 30)
-        except _NOT_WRITTEN:
-            await _wcs_change_unwritten(change, [1])
-            raise
+        with capture_part("the touch-off's record"):
+            change = await _wcs_change_begins([1], cmd, M535_RECORD)
+        async with _wcs_change_sends(change, 1) as began:
+            rc = await capture_step("o<twp_touchoff> call [7] [0] [0] [0]", 30, began=began)
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="M535 zero")
             return {"ok": False, "error": "Capture: the plane touch-off failed — see the error channel",
@@ -16093,11 +16087,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # were set at standing: their record stays the true one
         named_xyz = any(msg.get(k) is not None for k in ("x", "y", "z"))
         change = await _wcs_change_begins([p], cmd) if named_xyz else None
-        try:
-            rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5, admit=row_admit)
-        except _NOT_WRITTEN:
-            await _wcs_change_unwritten(change, [p])
-            raise
+        async with _wcs_change_sends(change, p) as began:
+            rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5, admit=row_admit, began=began)
         if _cmd_rc_failed(rc):
             # F-G5X (v2 §7, R518 MT-I57, R519 Rest B): an ERROR or an unknown
             # completion writes nothing into the cache and stamps nothing — and
@@ -16975,10 +16966,12 @@ async def _wcs_records_read(path: str) -> None:
         _trace.emit("wcs.records_open", level="warn", rows=sorted(_wcs_records.rows))
 
 
-async def _wcs_change_begins(rows: Sequence[int], why: str,
-                             expect: Optional[wcs_pending.Stamp] = None) -> Optional[wcs_pending.Begun]:
+async def _wcs_change_begins(rows: Sequence[int], why: str, expect: Optional[wcs_pending.Stamp] = None,
+                             whole: bool = True) -> Optional[wcs_pending.Begun]:
     """Note that `rows` change, on the disk, BEFORE the first line goes out
-    (None: no A axis, nothing to note). Refuses the write where that fails."""
+    (None: no A axis, nothing to note). Refuses the write where that fails.
+    Not `whole`: X, Y or Z keeps its value, and in a row already open nobody
+    knows at which angle that one was set - no end, whatever is saved."""
     if not _records_an_angle():
         return None
     path = _resolve_var_file_path()
@@ -16987,7 +16980,16 @@ async def _wcs_change_begins(rows: Sequence[int], why: str,
             raise OSError("no parameter file")
         async with _get_var_file_lock():
             await _wcs_records_read(path)
-            return await _var_file_thread(_wcs_records.begin, list(rows), why, expect)
+            if not whole and any(_wcs_records.is_open(r) for r in rows):
+                expect = None
+            noted: List[wcs_pending.Begun] = []
+            try:
+                await _var_file_thread(lambda: noted.append(_wcs_records.begin(list(rows), why, expect)))
+            except asyncio.CancelledError:       # noted, and its write will not come
+                for begun in noted:
+                    await _var_file_thread(_wcs_records.withdraw, begun, list(rows))
+                raise
+            return noted[0]
     except OSError as e:
         _trace.emit("wcs.change_not_noted", level="error", rows=list(rows), error=repr(e))
         raise _WriteRefused(WCS_RECORD_NOT_NOTED) from e
@@ -17007,6 +17009,25 @@ async def _wcs_change_unwritten(change: Optional[wcs_pending.Begun], rows: Seque
     """The lines to `rows` provably did not go out (_NOT_WRITTEN)."""
     if change is not None and rows:
         await _wcs_change_step("unwritten", _wcs_records.withdraw, change, list(rows))
+
+
+@contextlib.asynccontextmanager
+async def _wcs_change_sends(change: Optional[wcs_pending.Begun], row: int,
+                            behind: Sequence[int] = ()) -> AsyncIterator[Callable[[], None]]:
+    """The write to a noted `row`; the yielded hook is its `began`. Refused, or
+    cut by a cancel before it began: the row is what it was, and so are the
+    rows `behind` it, which no line reaches any more."""
+    sent = False
+
+    def began() -> None:
+        nonlocal sent
+        sent = True
+    try:
+        yield began
+    except BaseException as e:
+        gone = sent and not isinstance(e, _NOT_WRITTEN)
+        await _wcs_change_unwritten(change, [*behind] if gone else [row, *behind])
+        raise
 
 
 async def _wcs_change_expects(change: Optional[wcs_pending.Begun], row: int,
