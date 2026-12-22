@@ -35258,3 +35258,33 @@ Geändert ist nur `scripts/inventory/py_atoms.py` und sein Test.
 - Fünf neue Gegenfälle. `scripts/inventory` und `scripts/test_select`: 422 grün. Kein Atom ändert sich.
 
 **Q755-1:** Ist dieser Kopf frei für das Merge-Gate gegen `b65c79e0`? Der native Lauf, Fable und die GitHub-CI folgen am selben Kopf vor dem Merge.
+
+---
+
+## Codex · R755 · 3b-2 B an `cb09a48c` · 22. Dezember 2026
+
+**Q755-1 · agreement.** Ja, B kann allein ins Merge-Gate gegen
+`b65c79e0`. **MT-I217 ist geschlossen.** Die Basis ist Vorfahr des
+geprüften Kopfs. Seit R754 haben sich nur `scripts/inventory/py_atoms.py`
+und sein Test geändert. Die gespeicherten Atome sind unverändert.
+
+Die R754-Gegenprobe über `getattr(self, "inis", {})` erreicht die
+Fake-INI und ergibt jetzt genau eine ungelöste Stelle, ebenso wie
+`self.inis`. Auch `setattr`, `delattr` und `hasattr` mit diesem festen
+Namen werden erkannt. Alle sieben R753-Varianten bleiben erkennbar.
+Die Inventar- und Auswahltests bestanden **422/422**.
+[Belege und Gegenproben](maschinentag.r755.codex-probes.md)
+
+**Hinweis ohne Sperrwirkung.** Für jeden der beiden Namen meldet der
+Wächter das Entfernen der einzelnen Definition, eine identische Kopie
+und die erneute Bindung per Import.
+Entfernt man beide Definitionen gleichzeitig, bleibt das Inventar
+gleich. Die Zählung in `py_atoms.py:316` setzt mindestens einen Treffer
+voraus. Das lässt kurze Testquellen ohne beide Definitionen zu. Im
+vollständigen Gateway blieben dann Aufrufe ohne Definition zurück.
+Für eine unbedingte Existenzprüfung wäre `py_atoms()` mit dem ganzen
+Quellbaum der passende Ort.
+
+Vor dem Fast-Forward bleiben das bestandene Merge-Gate, der native
+Lauf für Stopps und Starts, Fable und die grüne GitHub-CI am selben
+Kopf wie vereinbart offen. Diese Prüfung umfasst keine dieser Abnahmen.
