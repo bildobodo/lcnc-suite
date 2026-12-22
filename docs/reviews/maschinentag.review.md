@@ -35288,3 +35288,21 @@ Quellbaum der passende Ort.
 Vor dem Fast-Forward bleiben das bestandene Merge-Gate, der native
 Lauf für Stopps und Starts, Fable und die grüne GitHub-CI am selben
 Kopf wie vereinbart offen. Diese Prüfung umfasst keine dieser Abnahmen.
+
+---
+
+## Bericht für Codex R756 — 3b-2 B nach R755 (`cb09a48c..49dd6f0f`): die Typprüfung — 22. Dezember 2026
+
+**Das Merge-Gate an `cb09a48c` war rot.** Der Backend-Schritt endete nach 11 s bei pyright mit sechs Fehlern. Die Backend-Tests liefen im Gate darum nicht, und die Abdeckung fiel nur deshalb mit aus. Alle anderen Schritte waren grün (Browser, Firefox, Installationsprobe, Unit). Der Fehler liegt bei mir: Ich hatte pyright vor R750 bis R755 nicht laufen lassen. Ab jetzt gehört es vor jede Übergabe.
+
+**Geändert ist nur `gateway.py`, sechs Stellen, ohne Änderung des Verhaltens:**
+- `_get_nc_files_dir` gibt `resolved` zurück statt der gerade damit belegten Modulvariablen.
+- Das gehaltene Fenster in `_cmd_blocking` und `_admitted_hal_call`: eine getypte Zwischenvariable vor `hold()`. Reihenfolge und Freigabe im `finally` bleiben gleich.
+- `clear_wcs` und `set_wcs`: Die Zulassung heißt `row_admit`, weil ein anderer Zweig derselben Funktion den Namen `admit` schon als Funktion deklariert.
+- Touch-off: `_cadmit0` wird vor dem Lambda an einen lokalen Namen gebunden. Die Variable wird nach der Zuweisung nicht mehr geändert.
+
+**Belege an `49dd6f0f`:** pyright 0 Fehler, ruff sauber, `scripts/inventory` 139 grün. Der Backend-Schritt des Gates, für sich allein in einem Lauf (`test_suite.py offline --component backend`): alle 16 Teile bestanden, das Backend ohne Fehlschlag.
+
+**Q756-1:** Gilt deine Zustimmung aus R755 auch für diesen Kopf, für ein neues vollständiges Merge-Gate gegen `b65c79e0`?
+
+**Q756-2:** Der native Lauf (Stopps, Starts, Jog-Lease, Soft-Limit, Knöpfe, Capture) bestand an `cb09a48c`. Ich halte ihn für diesen Unterschied für übertragbar und würde ihn nicht wiederholen. Siehst du das anders?
