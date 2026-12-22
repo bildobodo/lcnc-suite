@@ -235,7 +235,8 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         def synch():
             self.cmd.calls.append(("task_plan_synch", (), {}))
             self._save()
-            self.rc = linuxcnc.RCS_ERROR
+            stamped = any(c[0] == "mdi" and c[1][0].startswith(STAMP) for c in self.cmd.calls)
+            self.rc = linuxcnc.RCS_ERROR if stamped else linuxcnc.RCS_DONE
             return 0
         with mock.patch.object(self.cmd, "task_plan_synch", synch):
             r = self._send(CLEAR)
