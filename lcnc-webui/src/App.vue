@@ -296,10 +296,10 @@ const bannerLine = computed<BannerLine | null>(() => {
 
 // A safety line ranks above the spindle's and may stand until a restart: the
 // open spindle then keeps a short mark behind it, and its own note in the
-// message center (Codex R762 MT-I232). No mark behind a trip: it stands until
-// the operator acknowledges it, and beside its button a narrow banner has
-// room for one line only — the spindle's follows at once.
+// message center (Codex R762 MT-I232). No mark behind a trip: that line goes
+// with the operator's acknowledgement, and the spindle's follows at once.
 const spindleBehind = computed(() => bannerLine.value?.key === "spindle-open" ? null : spindleLine.value);
+const spindleMark = computed(() => safetyTrip.value ? null : spindleBehind.value);
 const bannerNotes = computed(() => [bannerLine.value, spindleBehind.value].filter(b => b !== null));
 
 // Preview re-parse banner (2026-09-05): elapsed is the client's own clock
@@ -2556,7 +2556,7 @@ watch(viewerGcode, (newGcode) => {
     </header>
 
     <div class="statusBanner" :class="{ 'banner-pulse': bannerFlashMode === 'pulse', 'banner-flash': bannerFlashMode === 'flash' }" :style="{ '--state-color': `var(${machineStateColor})` }">
-      <div class="bannerContent" @click="openMessages">
+      <div class="bannerContent" :class="{ marked: spindleMark }" @click="openMessages">
         <Transition name="banner-fade" mode="out-in">
           <!-- Every banner carries its recovery path — an operator must
                never have to guess whether waiting, a UI action, or a
@@ -2576,7 +2576,7 @@ watch(viewerGcode, (newGcode) => {
             {{ machineStateLabel }}
           </span>
         </Transition>
-        <span v-if="spindleBehind && !safetyTrip" class="bannerBehind text-danger" :title="spindleBehind.detail">· Check spindle</span>
+        <span v-if="spindleMark" class="bannerBehind text-danger" :title="spindleMark.detail">Check spindle</span>
       </div>
       <div class="bannerActions row-controls">
         <!-- data-dialog-reachable: in Tab reach from inside an open dialog
@@ -3520,6 +3520,21 @@ watch(viewerGcode, (newGcode) => {
 .bannerContent > .bannerBehind {
   flex: 0 0 auto;
   margin-left: var(--gap-controls);
+}
+.bannerBehind::before { content: "· "; }
+/* … and beside every button of a narrow window both keep the full width, one
+   under the other in the banner's own height: on one line the mark left one
+   letter of the safety line (Codex R763 MT-I233). */
+@media (max-width: 1000px) {
+  .bannerContent.marked {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    font-size: var(--fs-md);
+    line-height: 1.2;
+  }
+  .bannerContent.marked > span { max-width: 100%; margin-left: 0; }
+  .bannerBehind::before { content: none; }
 }
 
 /* Re-parse banner: text + a progress track side by side (layout only —

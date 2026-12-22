@@ -302,7 +302,7 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   for (const [dir, words] of [[1, STOP_IT], [0, LOOK]] as const) {
     await delta({ ...open, safety_chain_incomplete: CHAIN, data: { permissions: PERMS_ALL, spindle_direction: dir } });
     await expect(line).toContainText("SAFETY CHAIN INCOMPLETE");
-    await expect(behind).toHaveText("· Check spindle");
+    await expect(behind).toHaveText("Check spindle");
     for (const width of [size.width, 595]) {
       await page.setViewportSize({ width, height: size.height });
       const at = await page.evaluate(() => {
@@ -363,7 +363,7 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   await expect(line).toHaveText(LOOK);
   await ctl({ op: "raw", frame: { type: "server_shutdown" } });
   await expect(line).toContainText("Server shutting down");
-  await expect(behind).toHaveText("· Check spindle");
+  await expect(behind).toHaveText("Check spindle");
   expectNoMachineAction((await recordedCmds()).filter(c => c !== "safety_trip_ack"));
 });
 
