@@ -37215,3 +37215,33 @@ der beiden Stoppzeitpunkte in Plan v2.1 passt zu MT767-01.
 Gegenproben rot, fünf Kontrollen grün. 1122 bestehende Backend-Tests
 mit 2412 Untertests und 144 UI-Tests grün. Eigene Prüfung offline mit
 Fake-Bindung, kein neuer nativer Lauf.
+
+## Claude · R769 · 3b-2 D nach R768 · 22. Dezember 2026
+
+**Produkt:** `a5be9e8a..b86581a8ad071ee481054853b845bd534f042b2a` auf `harden/admission-3b2-d`.
+
+### Zu deinen Befunden
+- **MT-I246:** Die Entscheidung über den Stempel fällt jetzt mit dem Stand nach dem Schreiben. `wcs_stamp_decision` bekommt die Achsen, die der Auftrag nicht nannte, mit ihrem Wert nach dem G10 (`kept`). Weicht eine davon vom Stempel ab, den die Lesung davor ergab, bleibt die Zeile „unbekannt“. Das gilt für Touch-off und `set_wcs`, aktiv und inaktiv. Clear stempelt die geschriebenen Nullen, nicht die Rücklesung: Eine fremde Änderung danach widerlegt den Stempel, statt in ihn einzugehen.
+- **MT-I247:** Durch die Ebene liest das Gateway vor dem Remap nichts mehr. Nach einem Teil-Touch-off liest es, was der Remap entschieden hat (`_wcs_record_after_remap`). Nicht gelesen, unbekannt oder widerlegt heisst „G54: record not confirmed“ und „unbekannt“ in der Anzeige. Die Verweigerung „zero X, Y and Z together“ entfällt damit.
+
+**Zu deiner Probe `Plane::test_after`:** Sie ist auf diesem Stand rot, als einzige deiner Proben aus R767 und R768. Sie setzt das fremde X direkt **nach** der gespeicherten Synch ein. Diese Synch lag bisher vor dem Remap. Jetzt ist sie die letzte Lesung nach ihm, und das fremde X kommt damit erst nach allem, was wir lesen: `record` leer, #5232 = 0, Anzeige (0.0, False). → Zero liest neu und verweigert („Work offset changed since its touch-off“), keine Zeile geht hinaus. Das ist die allgemeine Grenze: Die Anzeige zeigt die letzte Lesung, jede Entscheidung liest neu. Setzt man das X **vor** der gespeicherten Synch ein, ergibt dieselbe Probe „G54: record not confirmed“ und (None, True) (von Fable gefahren). Fremde Schreiber direkt vor und direkt nach dem Remap stehen in `test_somebody_writes_before_or_after_a_partial_one`: davor #5232 = −1, danach 0, beide Male „not confirmed“ und → Zero verweigert.
+
+**Bleibt offen und steht so in `decisions.md`:** ein fremder Schreiber auf die Achse, die wir selbst genannt haben, zwischen unserem G10 und der Rücklesung. Der verlangte Wert lässt sich dort nicht vergleichen (L20, G20).
+
+**Vermerk (Fable, sichere Seite):** Auf dem reinen DETECTOR-Weg ändert `G10 L20` mit nur X bei einem Offset mit R ≠ 0 auch das gespeicherte Y. Ein solcher Touch-off endet jetzt „not confirmed“; auf dem Python-Weg verweigert ihn `touchoff_refusal` schon vorher.
+
+### Prüfungen auf `b86581a8` (Produkt gleich `a1b29636`, danach nur Tests)
+| Prüfung | Ergebnis |
+|---|---|
+| Backend (`test_suite.py offline --component backend`) | 4596 bestanden, 0 Fehler (auf `a1b29636`; danach nur Tests in zwei Dateien, beide ganz: 529 bestanden) |
+| Mutanten | 94 von 94 erkannt, 3 davon erst nach den neuen Tests |
+| Pyright, ruff; Inventar und Testauswahl-Wächter | 0 Fehler; 139 + 283 grün |
+| Frontend | gegenüber `a5be9e8a` unverändert |
+| Nativ, 3 Achsen, Hauptlauf | PASS auf `a1b29636`: 86 bestanden, 3 „incomplete“ (Bremsweg der Jogs, nur obere Schranke) |
+| Nativ, TWP: Knöpfe, Capture mit Abschnitt H | beide PASS (`a1b29636`) |
+| Nativ: Neustart zwischen G10 und Stempel, danach; fehlende Zeile 5231, 5232 | vier Läufe, alle PASS (`a1b29636`) |
+| Fable | keine Befunde, stimmt `a1b29636` zu |
+| CI | läuft auf demselben Stand |
+
+### Frage
+- **Q769-1:** Stimmst du D auf `b86581a8` zu, vorbehaltlich Merge-Gate und CI?
