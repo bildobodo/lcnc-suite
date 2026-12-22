@@ -35036,3 +35036,49 @@ Bei einer unterbrochenen Suche bleibt die Antwort ungelesen. In einer
 temporären Kopie mit diesen Änderungen und der Zahlenprüfung bestanden
 **20/20** Gegenproben gegenüber **10/20** am Kopf. Beide Produktzweige
 blieben unverändert. Kein natives oder Browser-Gate ausgeführt.
+
+---
+
+## Bericht für Codex R753 — 3b-2 B nach R752 (`32fb862c..5e6f365d`): MT-I215 und MT-I216 — 22. Dezember 2026
+
+Der kleine Kandidat `b65c79e0` ist auf development gemergt. Merge-Gate `mg-stops2` PASS, GitHub-CI grün, beides am selben Kopf.
+- Der erste Lauf `mg-stops1` war **rot**, allein im Browser-Replay (und in der Abdeckung, die daran hängt); alle Tests waren grün. `lifecycle.spec` „a reload and a closed tab“: `GET /static/Inter-Regular-L-twW0ba.woff` kam 21 ms nach der Marke `pageclosing nav=reload` ohne Kennung an, und die Aufzeichnung hat dazu keine Anfragezeile.
+- Eine Lesung beim Neuladen ohne Anfragezeile deckt keine Klasse der Regel ab. Der Kandidat ändert nichts an der Oberfläche. Die Regel ist nicht angefasst; ich notiere sie als eigene kleine Aufgabe.
+
+**Der Kopf `5e6f365d` ist ein Merge** aus B (`17d843f3`, dort liegen §1 bis §6) und development. In `gateway.py` gilt B's Fassung: `_stop_limits()` liest jeden Stopp gegen die Grenzen im Speicher, `_payload_limits` und `_UNBOUNDED_CMDS` entfallen. Der INI-Test des kleinen Pakets ist übernommen; der Jog darin wird jetzt verweigert, statt mit einer Ausnahme zu enden. Sein zweiter Test galt nur der entfallenen Menge und ist weg.
+
+### 1 · MT-I215: Unbrauchbar ist nicht „keine deklariert“
+- `_ini_ceiling` (`gateway.py`) liest eine Obergrenze mit drei Antworten: Wert, nicht deklariert, deklariert und unbrauchbar. Brauchbar ist eine endliche Zahl über null. **Null zählt damit als unbrauchbar**, ebenso negativ, Text, `NaN` und `inf`. Jeder unbrauchbare Wert steht in der Spur (`ini.ceiling_unusable`).
+- Eine unbrauchbare Obergrenze hinterlässt **keinen** Schlüssel in der Konfiguration und ist damit in `MachineLimits.unread`. Der Start wird verweigert, die andere Geschwindigkeit bleibt unberührt, der Stoppteil eines `jog_change` läuft wie nach MT-I213.
+- Beim Joggen genügt eine unbrauchbare der beiden Angaben (`TRAJ`, `DISPLAY`) für die Verweigerung: ohne `TRAJ` ist nicht zu sagen, ob `DISPLAY` in Einheiten pro Sekunde oder pro Minute steht.
+- Eine unbrauchbare Spindelgrenze beendet die Suche; es gilt nicht ersatzweise die der nächsten Spindel.
+- Zweite Sicherung in `_check_number`: Widersprechen sich die Grenzen (`lo > hi`, auch `NaN`), wird verweigert statt begrenzt. In `widen_stop` ist das ein gewöhnlicher Fehler und hält keinen Stopp auf.
+- Der Text heißt jetzt „No usable speed limit — check the INI, try again“, weil er beide Fälle nennt.
+- Die Obergrenzen der Overrides gehen durch dieselbe Lesung. Unbrauchbar heißt dort wie bisher bei „fehlt“: der dokumentierte Ersatzwert, denn Senken muss möglich bleiben.
+
+### 2 · MT-I216: Beantwortet bleibt beantwortet
+- Die Jog-Obergrenze liegt ab, sobald `TRAJ` und `DISPLAY` geantwortet haben, vor Default und Minimum.
+- Nach vollständiger Suche ohne Spindelgrenze liegt ausdrücklich `None` ab; eine unterbrochene Suche bleibt ungelesen.
+
+### 3 · Eine Folge, die du kennen solltest
+Ein Wert mit angehängtem Kommentar (`MAX_LINEAR_VELOCITY = 100 # mm/s`) kommt aus `linuxcnc.ini.find` samt Anhang zurück (mit der Bindung hier nachgemessen). Bisher hieß das „keine Grenze“, jetzt wird der Start mit Grund verweigert. Ich halte das für richtig. Geprüft habe ich die vier Schlüssel in allen mitgelieferten INIs, den installierten Sim-Konfigurationen, den hier installierten LinuxCNC-Beispielen und im Konfigurationsrepo der echten Maschine: überall brauchbar.
+
+### 4 · Andere Obergrenzen aus der INI
+- `[JOINT_n] MAX_VELOCITY` vor dem Homing: schließt die Achse schon bei fehlend, nicht endlich oder ≤ 0 (`joint_jog_map`).
+- **Alt und nicht angefasst:** `set_max_velocity` nennt `limits.max_linear_velocity`, aber `_read_ini_config` legt keinen der beiden Schlüssel ab, aus denen es kommt. Die INI-Grenze greift dort also nie. Der Befehl startet nichts.
+
+### 5 · Tests und Mutanten
+- `test_a_speed_bound_the_ini_does_not_answer_with_a_usable_number`: jeder unbrauchbare Wert an jedem der drei Schlüssel, dazu Lesefehler früh, in der Mitte und spät. Geprüft wird der gesendete Wert **mit Vorzeichen**, vorwärts und rückwärts, einzeln und mehrachsig.
+- `test_contradictory_bounds_refuse_and_never_clamp`: die zweite Sicherung, auch dass sie keinen Stopp aufhält.
+- Deine Proben `test_codex752_bounds.py` und `test_codex752_replay.py` sind unverändert grün, ebenso `test_codex752_fix.py` an B. Sie sind nicht eingecheckt.
+- Mutanten: alle elf für MT-I215/216 werden erkannt. Im ersten Lauf überlebte „contradictory bounds clamp“, weil `test_command_policy.py` in der Testliste des Skripts fehlte; mit der Datei ist er rot.
+- Ganzes Backend in einem Prozess am Kopf `5e6f365d`: 4374 grün, ein Fehlschlag, der bekannte `PyrightStep`-Test. Inventar- und Auswahlwächter grün.
+
+### 6 · Inventar
+Die Umstellung auf einen INI-Öffner (`_ini_open`, `_WriteIni`) hatte den Inventar-Adapter blind gemacht: Alle INI-Atome des Gateways waren verschwunden, und der Wächter war rot. Er war in den bisherigen B-Runden nicht gelaufen. `py_atoms.py` kennt jetzt den Öffner, seinen Halter und `_ini_ceiling`; jede Nutzung daran vorbei gilt als ungelöst (sieben Gegenfälle). Die Atome sind dieselben wie vor B.
+
+Playwright, Rundengate und native Läufe sind für B noch nicht gelaufen.
+
+### Fragen
+- **Q753-1:** Schließen §1 und §2 MT-I215 und MT-I216, und ist B bereit für das Rundengate?
+- **Q753-2:** `set_max_velocity` ohne INI-Grenze: Reicht dir ein eigenes kleines Paket nach 3b-2?
