@@ -873,19 +873,25 @@ joint jog before homing in E.
     Manual, then retry". The mark stays until task reads a new command, and
     a line held behind it can still run; a switch the gateway sent by itself
     cleared the mark and dropped or released that line unseen (R748
-    MT748-01, measured). Work under way or waiting: "Controller busy — try
+    MT748-01, measured). While a homed joint stands outside its soft limit
+    motion raises the error anew every cycle (`control.c`), and no choice of
+    Manual clears it: "Outside a soft limit — jog back inside, then retry"
+    (`_held_by_a_limit`). Work under way or waiting: "Controller busy — try
     again"; a field not read: "Controller state unknown — try again".
   - ONE thing is waited for, BEFORE the command begins and without a lock
-    (`_rest_first`, beside `_settings_first`; `controller_settling`): the
+    (`_begins`: `_settings_first`, then `_rest_first`; `controller_settling`): the
     command written just before is not through — interpreter IDLE, no line
     waiting, no error, but task still at it or the echo not reached. At most
     `REST_SETTLE_S` 1 s; a stop — or what switches off — that comes meanwhile,
     of any connection, ends it and the command does not begin: the older
     places go out of `_settling` at its RECEIPT and round its own wait for the
     lock (`_settling_ends`; with a third command holding the lock the older
-    one stood in line behind the stop and ran after it, Codex R757 MT-I218); one already queued behind the command is not held
-    up by a wait either, and takes away nothing that finds the controller at
-    rest. Measured on the VM: 3–96 ms behind a tool-table
+    one stood in line behind the stop and ran after it, Codex R757 MT-I218).
+    What the same page sent behind the waiting command before that stop begins
+    no more either, whether it needs the rest or not (`ClientState.passed_by`):
+    held up by the waiting one alone, it went out after the stop. A stop of the
+    page itself, queued behind the command, is not held up by a wait either,
+    and takes away nothing that finds the controller at rest. Measured on the VM: 3–96 ms behind a tool-table
     load, a few behind an Abort, 305 behind a probe move that touched
     nothing (task's own clean-up); without it the second of two quick commands
     was refused as busy. It decides nothing — the write asks everything
@@ -929,7 +935,8 @@ joint jog before homing in E.
     MT-I220): an ERROR ("Spindle start failed — program not started") is not
     taken back by a DONE seen later, no answer within 2 s is none ("Spindle
     start not confirmed — program not started"). A stop that comes meanwhile
-    — the spindle stop needs this very lock — ends the wait at its next slice,
+    — in line for this very lock, or sent by the starting page itself and so
+    in its queue behind the start (`_stop_since`) — ends the wait at its next slice,
     and no program starts past it ("Not done — a stop came after it").
   - The RECORD opens before the spindle's write, in the write's thread (Link,
     direction, speed, whether the spindle stood on the admission's image) and

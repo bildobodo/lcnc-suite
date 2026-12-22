@@ -968,6 +968,13 @@ def sl_cases():
             setp("ini.0.min_limit", SL_X + 0.4)
             setp("ini.x.min_limit", SL_X + 0.4)
             state()
+            # 0. still in teleop motion raises its error anew every cycle: the
+            #    choice of Manual clears nothing, so the reason names the way back
+            manual = _refused(c, "set_mode", mode=1, reselect=True)
+            time.sleep(0.5)
+            named = _refused(c, "mdi", text="G4 P0")
+            row("sl-error-names-the-way", bool(named and "jog back inside" in named),
+                f"Manual once more: {manual or 'taken'!r}; the line's refusal {named!r}")
             target = SL_X + 0.4 + 1.0
 
             def run1():
