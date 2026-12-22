@@ -5143,6 +5143,47 @@ def _said(c, cmd, **kw):
     return "taken"
 
 
+def _line_before_a_stop(ctx, c, stat):
+    """Codex R758 / R766 on the real task: page B's `M3 S300` waits — behind
+    its own reads, or behind its own move — when page A stops the spindle. It
+    does not go out after that stop, and the spindle never turns."""
+    from test_support.live_session import SimulatorClient
+    token = (lt.ini_values(ctx["ini"].read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
+    facts, said = [], {}
+    for what, ahead in (("reads", [{"cmd": "read_g30"}] * RIGHT_READS),
+                        ("its move", [{"cmd": "mdi", "text": "G53 G1 X320 F3000"}])):
+        _to(c, *REST_START)
+        b = SimulatorClient(token, session=f"native-stop-{what[:3]}-{ctx['run'].name}", auto_confirm=False)
+        try:
+            b.start(arm=True)
+            for i, msg in enumerate(ahead):
+                b.send({**msg, "req_id": f"a{i}"})
+            b.send({"cmd": "mdi", "text": "M3 S300", "req_id": "spin"})
+            time.sleep(0.1)                     # received; B's worker is at what stands ahead
+            _said(c, "spindle_stop")            # while the move runs it is refused, and counts all the same
+            reply, turned, end = None, False, time.monotonic() + 10
+            while time.monotonic() < end and reply is None:
+                stat.poll()
+                turned = turned or stat.spindle[0]["direction"] != 0
+                try:
+                    got = b.replies.get(timeout=0.01)
+                except Exception:  # noqa: BLE001 - queue.Empty
+                    continue
+                reply = got if got.get("req_id") == "spin" else None
+            end = time.monotonic() + 1.5
+            while time.monotonic() < end:
+                stat.poll()
+                turned = turned or stat.spindle[0]["direction"] != 0
+                time.sleep(0.01)
+        finally:
+            b.drop()
+        said[what] = (reply or {}).get("error")
+        facts += [(f"behind {what}: refused by the stop", True, None if reply is None else said[what] in nc.REST_STOP_WORDS),
+                  (f"behind {what}: the spindle turned", False, turned)]
+        _wait(c, lambda s: s.get("interp_state") == 1 and s.get("inpos") is True, 20, "the move's end")
+    return {**nc.eval_rest("rest-line-before-a-stop", facts), "said": said}
+
+
 def rest_cases():
     """3b-2 A on the real task. An MDI line the interpreter refuses leaves the
     controller's error: the next line is refused, moves nothing and does not
@@ -5278,6 +5319,7 @@ def rest_cases():
             ("lines waited in the queue", True, queued > 0), ("refused meanwhile", True, refused > 0),
             ("the gateway's line at last", "taken", said), ("X when it was sent", 312.0, x_at), ("it", "ran", ran)])
         rows.append({**row, "refused": refused, "most_queued": queued})
+        rows.append(_line_before_a_stop(ctx, c, stat))
         _when_free(c, "unload_file")
         return rows
     return ("rest", step)

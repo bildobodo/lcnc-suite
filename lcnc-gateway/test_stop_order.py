@@ -84,6 +84,11 @@ def is_stop(arrival):
     return isinstance(arrival, str) or (arrival["cmd"] in gateway._WS_STOP_CMDS and arrival["cmd"] != "jog_change")
 
 
+def word(msg):
+    """What a command a stop came after answers."""
+    return gateway.STOP_CAME_FIRST if msg["cmd"].startswith("jog_") else gateway.STOP_FIRST_PRESS
+
+
 def starts(name, args):
     """Does this call set something in motion?"""
     return (name == "jog" and args[0] != JS or name == "spindle" and args[0] != linuxcnc.SPINDLE_OFF
@@ -143,7 +148,7 @@ class TestTheOrderOfArrival(_Right):
             elif what == EXPIRY:
                 r = await gateway._expire_jog_lease(gateway._jog_leases.get((by.conn_key, 3)))
             else:
-                gateway._write_right.set(gateway._receipt_right(by))
+                gateway._write_right.set(gateway._receipt_right(by, what["cmd"]))
                 if "lease" in what:
                     gateway._receive_jog_lease(by.conn_key, what)
                 r = await gateway.handle_command(what, by.armed, by.conn_key)
@@ -190,7 +195,7 @@ class TestTheOrderOfArrival(_Right):
                         if i > last and not (a["cmd"] == "jog_change" and last < 0):
                             self.assertEqual(replies[i], shut[i], "it came after every stop")
                         elif not is_stop(a) and replies[i] != shut[i]:
-                            self.assertEqual(replies[i]["error"], gateway.STOP_CAME_FIRST)
+                            self.assertEqual(replies[i]["error"], word(a))
 
 
 class TestTheNumbers(unittest.TestCase):
@@ -220,6 +225,22 @@ class TestTheNumbers(unittest.TestCase):
         self.assertEqual([a.holds_back(r) for r in (before, after)], [False] * 2, "nothing but jogs")
         a.jogs_stopped(None, stop.received)
         self.assertEqual([held(i)[0] for i in range(9)], [True] * 9)
+
+    def test_what_the_marks_hold_back(self):
+        a = arming.Arrivals()
+        before, stop, after = (arming.CommandRight(None, 0, None, True, a.next()) for _ in range(3))
+        stays = arming.CommandRight(None, 0, None, True)
+
+        def held(*marks):
+            return [a.held_back(r, marks) for r in (before, stop, after, stays)]
+        a.stopped("spindle", stop.received)
+        self.assertEqual(held("spindle"), ["spindle", None, None, None], "not itself")
+        self.assertEqual(held("program", "power"), [None] * 4)
+        self.assertEqual(held("program", "spindle"), ["spindle", None, None, None])
+        self.assertEqual(held(), [None] * 4)
+        a.stopped("spindle", before.received)
+        self.assertEqual(held("spindle")[0], "spindle", "worked off in another order: the newest counts")
+        self.assertEqual([a.holds_back(r) for r in (before, after)], [False] * 2, "nothing but its marks")
 
 
 class TestPassedByAStop(_Right):
@@ -255,7 +276,7 @@ class TestPassedByAStop(_Right):
         for off, on, call, arg in (("machine_off", "machine_on", "state", linuxcnc.STATE_OFF),
                                    ("flood_off", "flood_on", "flood", linuxcnc.FLOOD_OFF),
                                    ("mist_off", "mist_on", "mist", linuxcnc.MIST_OFF)):
-            for cmd, error, went in ((off, None, [(call, (arg,))]), (on, gateway.STOP_CAME_FIRST, [])):
+            for cmd, error, went in ((off, None, [(call, (arg,))]), (on, gateway.STOP_FIRST_PRESS, [])):
                 with self.subTest(cmd=cmd):
                     reply, _stop = self.passed({"cmd": cmd})
                     self.assertEqual((reply["ok"], reply.get("error")), (error is None, error))
@@ -276,7 +297,7 @@ class TestPassedByAStop(_Right):
             return await gateway.handle_command(msg, True, self.ck)
 
         async def go():
-            older, stop, newer = (gateway._receipt_right(self.writer) for _ in range(3))
+            older, stop, newer = (gateway._receipt_right(self.writer, m["cmd"]) for m in (JOG, STOP, FWD))
             lock = gateway._get_cmd_lock()
             async with lock:
                 starts = [asyncio.create_task(run(older, JOG)), asyncio.create_task(run(newer, FWD))]
@@ -1315,3 +1336,166 @@ class TestEveryStopHasItsThread(_Right):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTheMarksOfAStop(_Arrived):
+    """Codex R758 / R766: a spindle stop, a pause, a Machine Off had its turn
+    and found nothing to stop; what was received before it went out after it."""
+    MACRO = {"cmd": "mdi", "text": "#3116=0"}
+    ON, MACHINE_OFF = {"cmd": "machine_on"}, {"cmd": "machine_off"}
+    AT_REST = {"task_mode": linuxcnc.MODE_MDI}
+    IN_PAUSE = {"task_mode": linuxcnc.MODE_AUTO, "interp_state": linuxcnc.INTERP_PAUSED, "paused": True}
+    IS_OFF = {"enabled": False, "task_state": linuxcnc.STATE_OFF}
+
+    def in_order(self, order, start, stop, state):
+        """[reply of the start, of the stop], what the start wrote."""
+        controller_reads(current().stat, **state)
+        replies = self.run_in(order, start, stop, **state)
+        stops = {("spindle", linuxcnc.SPINDLE_OFF), ("auto", linuxcnc.AUTO_PAUSE), ("state", linuxcnc.STATE_OFF)}
+        return replies, [(n, a[0]) for n, a, _k in self.cmd.calls if a and (n, a[0]) not in stops and n != "mode"]
+
+    def test_received_before_the_stop_it_does_not_go_out(self):
+        faster = {"cmd": "spindle_increase"}
+        for start, stop, state, why in (
+                (FWD, OFF, self.AT_REST, gateway.STOP_FIRST_PRESS),
+                (faster, OFF, self.AT_REST, gateway.STOP_FIRST_PRESS),
+                (MDI, OFF, self.AT_REST, gateway.STOP_FIRST_PRESS),
+                (self.MACRO, OFF, self.AT_REST, gateway.STOP_FIRST_PRESS),
+                (MDI, PAUSE, self.AT_REST, gateway.STOP_FIRST_PRESS),
+                (RESUME, PAUSE, self.IN_PAUSE, gateway.STOP_FIRST_PRESS),
+                (STEP, PAUSE, self.IN_PAUSE, gateway.STOP_FIRST_PRESS),
+                (RESUME, OFF, self.IN_PAUSE, gateway.STOP_FIRST_PRESS),
+                (self.ON, self.MACHINE_OFF, self.IS_OFF, gateway.OFF_CAME_FIRST)):
+            with self.subTest(start=start, stop=stop):
+                (late, _stop), wrote = self.in_order((1, 0), start, stop, state)
+                self.assertEqual((late, wrote), ({"ok": False, "error": why}, []))
+                (ahead, _stop), wrote = self.in_order((0, 1), start, stop, state)
+                self.assertTrue(ahead["ok"], ahead)
+                self.assertTrue(wrote, "in its turn before the stop")
+
+    def test_what_the_stop_does_not_stop_goes_out(self):
+        for start, stop, state in ((FWD, PAUSE, self.AT_REST), (JOG, PAUSE, {}), (self.ON, OFF, self.IS_OFF),
+                                   (self.ON, PAUSE, self.IS_OFF), (FWD, self.MACHINE_OFF, self.AT_REST),
+                                   ({"cmd": "flood_on"}, OFF, self.AT_REST),
+                                   ({"cmd": "set_feed_override", "scale": 0.5}, PAUSE, self.AT_REST)):
+            with self.subTest(start=start, stop=stop):
+                (late, _stop), wrote = self.in_order((1, 0), start, stop, state)
+                self.assertTrue(late["ok"], late)
+                self.assertEqual(len(wrote), 1)
+
+    def test_received_after_the_stop_it_goes_out(self):
+        for stop, start, state in ((OFF, FWD, self.AT_REST), (PAUSE, RESUME, self.IN_PAUSE),
+                                   (self.MACHINE_OFF, self.ON, self.IS_OFF)):
+            with self.subTest(start=start, stop=stop):
+                controller_reads(current().stat, **state)
+                self.assertTrue(self.run_in((0, 1), stop, start, **state)[1]["ok"])
+
+    def test_a_refused_stop_counts_a_refused_off_does_not(self):
+        """Who pressed Stop meant to stop: the program that owns the spindle
+        now refuses it, the older start stays behind all the same. A Machine
+        Off that was not admitted switched nothing off."""
+        controller_reads(current().stat, **self.IN_PAUSE)
+        late, stop = self.run_in((1, 0), RESUME, OFF, **self.IN_PAUSE)
+        self.assertFalse(stop["ok"], "the program owns the spindle")
+        self.assertEqual(late, {"ok": False, "error": gateway.STOP_FIRST_PRESS})
+        controller_reads(current().stat, **self.IS_OFF)
+        real = gateway._cmd_blocking
+
+        async def refuses_off(conn, command, *a, **k):
+            if command.args == (linuxcnc.STATE_OFF,):
+                k["admit"] = lambda: "not now"
+            return await real(conn, command, *a, **k)
+
+        handle = gateway.handle_command
+
+        async def worded(*a):              # as the dispatcher does
+            try:
+                return await handle(*a)
+            except gateway._WriteRefused as refused:
+                return {"ok": False, "error": str(refused)}
+        with mock.patch.object(gateway, "_cmd_blocking", refuses_off), mock.patch.object(gateway, "handle_command", worded):
+            on, off = self.run_in((1, 0), self.ON, self.MACHINE_OFF, **self.IS_OFF)
+        self.assertEqual((on["ok"], off), (True, {"ok": False, "error": "not now"}))
+
+    def test_the_gateways_own_lines(self):
+        """The read job's lines set nothing going; a program start's are held
+        with the start."""
+        job = types.SimpleNamespace(owns=lambda name, args: args == ("(own)",))
+        gateway._arrivals.stopped("program", gateway._arrivals.next())
+        older = 0
+        for cmd, line, held in (("mdi", "(own)", False), ("mdi", "G0 X1", True), ("auto_run", "(own)", True)):
+            right = arming.CommandRight(None, 0, None, True, older, cmd)
+            with self.subTest(cmd=cmd, line=line):
+                self.assertEqual(gateway._arrivals.held_back(
+                    right, gateway._stop_marks(right, ("mdi", line), job)) is not None, held)
+
+
+class TestTwoPagesAtTheLock(_Wire):
+    """Codex R766: two connections, the real reader, queues and lock. A1 waits
+    at the lock, A2 in its page's queue, then the other page's stop."""
+
+    def triple(self, first, second, stop, state, follow):
+        st = current().stat
+        with self.http() as http, self.page(http) as a, http.websocket_connect("/ws") as b:
+            page = self.client()
+            b.send_json({"cmd": "hello", "session": "second", "resume_armed": False})
+            b.send_json({"cmd": "arm", "armed": True, "req_id": "ba"})
+            self.assertTrue(self.answer(b, "ba")[0]["armed"])
+            for k, v in state.items():
+                setattr(st, k, v)
+
+            def adopted():
+                pol = gateway._live_policy_state(True)
+                return (gateway._shared_status.enabled == st.enabled
+                        and (not st.paused or pol.is_paused) and pol.is_running == (
+                            st.interp_state == linuxcnc.INTERP_READING))
+            self.until(a, adopted)
+            self.cmd.calls.clear()
+            real = gateway._cmd_blocking
+
+            async def then(conn, command, *args, **kw):
+                ret = await real(conn, command, *args, **kw)
+                for k, v in follow(command.name, command.args).items():
+                    setattr(st, k, v)
+                async with asyncio.timeout(2):
+                    while not adopted():
+                        await asyncio.sleep(0.002)
+                return ret
+            lock = gateway._get_cmd_lock()
+            with mock.patch.object(gateway, "_cmd_blocking", then):
+                http.portal.call(lock.acquire)
+                try:
+                    a.send_json({**first, "req_id": "x"})
+                    self.until(a, lambda: len(lock._line) == 1)
+                    a.send_json({**second, "req_id": "m"})
+                    self.until(a, lambda: page.cmd_queue.qsize() == 1)
+                    b.send_json({**stop, "req_id": "s"})
+                    self.until(a, lambda: len(lock._line) == 2)
+                finally:
+                    http.portal.call(lock.release)
+                stopped = self.answer(b, "s")[0]
+                return self.answer(a, "x", "m") + [stopped]
+
+    def test_a_line_that_starts_the_spindle(self):
+        x, m, s = self.triple(MDI, {"cmd": "mdi", "text": "M3 S100"}, OFF, {"task_mode": linuxcnc.MODE_MDI},
+                              lambda *_a: {})
+        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gateway.STOP_FIRST_PRESS))
+        self.assertNotIn(("M3 S100",), [a for _n, a, _k in self.cmd.calls])
+
+    def test_a_program_that_goes_on(self):
+        def follow(name, args):
+            if name != "auto":
+                return {}
+            on = args[0] != linuxcnc.AUTO_PAUSE
+            return {"paused": not on, "interp_state": linuxcnc.INTERP_READING if on else linuxcnc.INTERP_PAUSED}
+        x, m, s = self.triple(RESUME, RESUME, PAUSE, dict(
+            task_mode=linuxcnc.MODE_AUTO, interp_state=linuxcnc.INTERP_PAUSED, paused=True), follow)
+        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gateway.STOP_FIRST_PRESS))
+
+    def test_the_machine_on_again(self):
+        def follow(name, args):
+            return {} if name != "state" else {"task_state": args[0], "enabled": args[0] == linuxcnc.STATE_ON}
+        x, m, s = self.triple({"cmd": "machine_on"}, {"cmd": "machine_on"}, {"cmd": "machine_off"},
+                              dict(enabled=False, task_state=linuxcnc.STATE_OFF), follow)
+        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gateway.OFF_CAME_FIRST))
+        self.assertEqual([a[0] for n, a, _k in self.cmd.calls if n == "state"], [linuxcnc.STATE_ON, linuxcnc.STATE_OFF])

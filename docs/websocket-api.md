@@ -176,6 +176,8 @@ Clients should send a heartbeat every 1 second. If the gateway doesn't receive a
 
 **Order**: a jog received before a `jog_stop` / `jog_stop_multi` of one of its axes does not start after it, from whichever client — `"A stop came first — release, then start again"`. A stop is sent whatever the mode; nothing is sent (`ok: true`) for a jog LinuxCNC shows to be over (machine off, a program active, its joint homing). A stop that did not go out answers `ok: false` and names the axes.
 
+A command received before a stop does not go out after it, from whichever client, when it would undo it: `spindle_stop` holds back the spindle commands, every MDI line and every program start (`cycle_start`, `auto_run`, `auto_step`, `cycle_resume`); `cycle_pause` every MDI line and program start; both also when the stop itself is refused. A `machine_off` that went out holds back `machine_on`. Answers: `"A stop came first — press again"`, `"Machine Off came first — press again"`.
+
 #### Homing & Mode
 ```json
 {"cmd": "home_all"}

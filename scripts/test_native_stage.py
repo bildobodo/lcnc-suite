@@ -9229,13 +9229,15 @@ def test_a_reload_within_the_term(sec, status, part):
 
 def test_the_rest_cases_are_a_variant_and_say_the_gateways_words():
     import re as _re
-    cases = {"rest-typo", "rest-reselect", "rest-start", "rest-foreign-queue"}
+    cases = {"rest-typo", "rest-reselect", "rest-start", "rest-foreign-queue", "rest-line-before-a-stop"}
     assert "rest" in nr.VARIANTS and cases <= set(nc.REPORT_CASES["rest"])
     gw = nr.HERE.parent / "lcnc-gateway"
     word = _re.search(r'^CONTROLLER_ERROR = "(.+)"$', (gw / "gateway_util.py").read_text(), _re.M)
     assert word and word.group(1) == nc.REST_ERROR_WORD
     word = _re.search(r'^MODE_CHANGED = "(.+)"$', (gw / "gateway.py").read_text(), _re.M)
     assert word and word.group(1) == nc.REST_CHANGED_WORD
+    words = _re.findall(r'^(?:STOP_CAME_BEHIND|STOP_FIRST_PRESS) = "(.+)"$', (gw / "gateway.py").read_text(), _re.M)
+    assert sorted(words) == sorted(nc.REST_STOP_WORDS)
 
 
 def test_the_rfl_spindle_cases_are_a_variant():

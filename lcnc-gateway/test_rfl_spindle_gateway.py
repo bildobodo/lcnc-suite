@@ -976,3 +976,61 @@ class TestAStopBetweenItsWrites(_Spin):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAStopReceivedAfterTheStart(_Spin):
+    """Codex R766 MT766-04 / R767 MT767-01: the run from line was received
+    first and comes to its writes after the other page's Pause or Spindle Stop
+    had their turn."""
+    STOPS = ("cycle_pause", "spindle_stop")
+    first = ""                  # the stop that has its turn before the start's first write
+
+    def prepare(self, way):
+        begin = super().prepare(way)
+        if not self.first:
+            return begin
+        page = ws_fanout.ClientState(ip="", ws=mock.Mock())
+        page.armed, page.armed_link = True, gateway.link()
+
+        async def late():
+            right = gateway._receipt_right(page, "auto_run")
+            # nothing runs yet: a pause is refused, and counts all the same
+            await asyncio.create_task(gateway.handle_command({"cmd": self.first}, True, self.key))
+            self.sent.clear()                       # the stop's own write
+            gateway._write_right.set(right)
+            try:
+                return await begin()
+            except PermissionError as refused:      # worded by the dispatcher
+                return {"ok": False, "error": str(refused)}
+        return late
+
+    def test_before_the_spindle_nothing_goes_out(self):
+        for stop in self.STOPS:
+            for way in self.each():
+                self.first = stop
+                r = self.go(way, after=2 * self.GRACE)
+                self.assertEqual((r["ok"], r["error"], self.sent), (False, gateway.STOP_FIRST_PRESS, []))
+                self.assertIsNone(self.book.shown())
+
+    def test_after_the_spindle_it_is_switched_off(self):
+        for stop in self.STOPS:
+            for way in self.each():
+                self.first = ""
+
+                async def then(_task, stop=stop):
+                    loop, came = asyncio.get_running_loop(), asyncio.Event()
+                    self.at_spindle = lambda: (loop.call_soon_threadsafe(came.set), time.sleep(0.1))
+                    await asyncio.wait_for(came.wait(), 3)
+                    await gateway.handle_command({"cmd": stop}, True, self.key)
+                r = self.go(way, then=then, after=2 * self.GRACE)
+                self.assertEqual((r["ok"], r["error"]), (False, gateway.STOP_CAME_BEHIND))
+                self.assertNotIn("auto", self.sent)
+                self.assertEqual((self.sent[0], self.st.spindle), (FWD, STANDS))
+                self.assertIsNone(self.book.shown())
+
+    def test_a_pause_before_a_spindle_by_hand(self):
+        """The pause holds back a program's spindle, not the operator's."""
+        for cmd, held in (("auto_run", True), ("spindle_forward", False)):
+            right = gateway._receipt_right(ws_fanout.ClientState(ip="", ws=mock.Mock()), cmd)
+            gateway._arrivals.stopped("program", gateway._arrivals.next())
+            self.assertEqual(gateway._stopped_since(right, ("spindle", FWD, 1000.0), None) is not None, held)

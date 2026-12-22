@@ -10794,8 +10794,9 @@ _SWITCHES_OFF = frozenset({"machine_off", "flood_off", "mist_off"})
 def _receipt_right(client: "ClientState", cmd: str = "") -> _arming.CommandRight:
     """The right of a frame read NOW, with its place in the order (the reader
     calls it per frame)."""
+    place = _arrivals.next()
     return _arming.CommandRight(client, client.revocation, _link, client.armed,
-                                None if cmd in _SWITCHES_OFF else _arrivals.next())
+                                None if cmd in _SWITCHES_OFF else place, cmd, place if cmd == "machine_off" else None)
 
 
 def _place_in_line() -> int:
@@ -10868,16 +10869,53 @@ def _cut_short(refused: BaseException) -> str:
             NOT_SENT: "LinuxCNC did not take it"}.get(why, why)
 
 
-#: a stop was let in before this command, which came earlier (arming.Arrivals)
+#: a stop came after this command was received (arming.Arrivals): a jog's word …
 STOP_CAME_FIRST = "A stop came first — release, then start again"
+_JOG_STARTS = frozenset({"jog_cont", "jog_cont_multi", "jog_incr", "jog_incr_multi", "jog_change"})
+#: … every other command's, and Machine On's behind a Machine Off
+STOP_FIRST_PRESS = "A stop came first — press again"
+OFF_CAME_FIRST = "Machine Off came first — press again"
+
+#: the stops that hold back older commands by a mark, from the moment they have
+#: the lock — refused or not: who pressed meant to stop (plan order v2, R766)
+_STOP_MARK = {"spindle_stop": _arming.SPINDLE, "cycle_pause": _arming.PROGRAM}
+#: what starts a program: every write of the whole sequence asks for both, the
+#: spindle of a run from line with them
+_PROGRAM_STARTS = frozenset({"cycle_start", "auto_run", "auto_step", "cycle_resume"})
+_PROGRAM_MARKS = frozenset({_arming.SPINDLE, _arming.PROGRAM})
+
+
+def _stop_marks(right: _arming.CommandRight, call: Tuple[Any, ...], job: Optional[_cb.ReadJob]) -> FrozenSet[str]:
+    """Whose stop holds this write back: its COMMAND's marks and its CALL's. The
+    read job's own lines set nothing going — that drops the call's alone."""
+    marks = _PROGRAM_MARKS if right.cmd in _PROGRAM_STARTS else frozenset()
+    name = call[0] if call else None
+    if name == "spindle":
+        return marks | {_arming.SPINDLE}
+    if name == "mdi" and not (job is not None and job.owns(name, call[1:])):
+        return marks | _PROGRAM_MARKS
+    if call[:2] == ("state", linuxcnc.STATE_ON):
+        return marks | {_arming.POWER}
+    return marks
+
+
+def _stopped_since(right: _arming.CommandRight, call: Tuple[Any, ...], job: Optional[_cb.ReadJob]) -> Optional[str]:
+    """The word for a command some stop came after; None: none did."""
+    mark = _arrivals.held_back(right, _stop_marks(right, call, job))
+    if mark is None and not _arrivals.holds_back(right):
+        return None
+    if mark == _arming.POWER:
+        return OFF_CAME_FIRST
+    return STOP_CAME_FIRST if right.cmd in _JOG_STARTS else STOP_FIRST_PRESS
 
 
 def _write_refusal(call: Tuple[Any, ...] = (), job: Optional[_cb.ReadJob] = None) -> Optional[str]:
     """Why the running write may not go out now — its LAST question, in its
     own thread (admission package stage 3a): the right of its context
     (_write_right) asked now. `call` — (command name, *arguments) — and the
-    read `job` it belongs to are what a follow-up is held to. A command that a
-    stop has passed writes nothing more (arming.Arrivals, Codex R705 MT-I163).
+    read `job` it belongs to are what a follow-up is held to, and which stops
+    hold the write back (_stop_marks). A command that a stop has passed writes
+    nothing more (arming.Arrivals, Codex R705 MT-I163).
     No right at all is a defect: refused and traced loudly. A stop is never
     asked."""
     right = _write_right.get()
@@ -10885,8 +10923,7 @@ def _write_refusal(call: Tuple[Any, ...] = (), job: Optional[_cb.ReadJob] = None
         _trace.emit("write.no_right", level="error", call=str(call[0]) if call else None)
         return _arming.NO_RIGHT
     if isinstance(right, _arming.CommandRight):
-        return right.refusal(_link_is_current, LINK_CHANGED) or (
-            STOP_CAME_FIRST if _arrivals.holds_back(right) else None)
+        return right.refusal(_link_is_current, LINK_CHANGED) or _stopped_since(right, call, job)
     why = right.refusal(_link_is_current, LINK_CHANGED, call, job)
     if why == _arming.NO_RIGHT:
         _trace.emit("write.outside_follow_up", level="error", name=right.name, call=[str(c)[:80] for c in call])
@@ -13854,6 +13891,11 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
             # the command runs on the Link published NOW (package 2b): every
             # write of it, and the tasks it starts, on that one
             with _pinned_link():
+                # a stop in its turn: what was received before it and would
+                # undo it starts no more — before its own class is judged
+                mark = _STOP_MARK.get(str(msg.get("cmd")))
+                if mark is not None:
+                    _arrivals.stopped(mark, _place_in_line())
                 # disarmed while it waited for the lock: it is not armed now,
                 # whatever it was told (admission package stage 3a); each
                 # write asks again (_write_refusal)
@@ -14027,8 +14069,16 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
 
     if cmd == "machine_off":
         require_armed(armed)
-        await _cmd_blocking(link(), op(linuxcnc.command.state, linuxcnc.STATE_OFF), wait=None,
-                            began=lambda: _cal.note_end_of_machine(WHY_OFF))
+        right = _write_right.get()
+        place = right.off_place if isinstance(right, _arming.CommandRight) else None
+
+        def off_began() -> None:
+            # admitted: an On received before it does not switch on again. A
+            # refused Off holds nothing back
+            if place is not None:
+                _arrivals.stopped(_arming.POWER, place)
+            _cal.note_end_of_machine(WHY_OFF)
+        await _cmd_blocking(link(), op(linuxcnc.command.state, linuxcnc.STATE_OFF), wait=None, began=off_began)
         return {"ok": True}
 
     if cmd == "set_mode":

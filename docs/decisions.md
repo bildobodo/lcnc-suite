@@ -13074,6 +13074,16 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Tests.** `test_controller_rest.py` (the rule), `test_rest_gateway.py` (through the handlers: what reaches the controller), `test_cal_gateway.py`, `choices.spec.ts` (the amber key, Manual once more, both orders of reply and status).
 
+## 2026-12-22 — An older command does not undo a stop (order at the held lock, plan v2.1, Codex R758 / R766 / R767)
+
+**What was wrong.** At the command lock a stop has its turn in the order of arrival, but a page's own queue is not in that line. `G0` and `M3` from one page, a Spindle Stop from another between them: the stop answered ok, then the M3 — pressed before the stop — started the spindle. The same with Resume, Pause, Resume and with Machine On, Off, On. Jogs had their rule since R711.
+
+**Decision.** What was received before a stop, is not written yet and would set going again what it stopped, is refused: per mark (`spindle`, `program`, `power`) the newest stop's number of receipt. Asked at every write, in its own thread. A program start carries its marks from its receipt through the whole sequence.
+
+**Rejected.** "Every stop holds back everything older": a spindle stop would refuse another page's offset or override. Recognising the gateway's own lines by their text: the same line typed by hand would pass. A place in the line for Machine Off as such: a stop let in early would then have refused it (R706). Marks for flood and mist: they move nothing.
+
+**Tests.** `test_stop_order.py` (the marks; two pages at the real lock), `test_rfl_spindle_gateway.py` (before and after the spindle of a run from line), native `rest-line-before-a-stop`.
+
 ## 2026-12-22 — A work offset's record is unknown until it is proven (3b-2 D, plan v14, Codex R765 / R766)
 
 **What was wrong.** On a machine with an A axis a touch-off's table angle is stamped by a second line after the G10, and the parameter file holds both only as of the last synch. G54 (0,0,0) stamped at A30°, cleared at A0°, the stamp line failed: the reply said ok, and the next start of the gateway read A30° back from the file. The offset's X/Y/Z are the same, so the check against them passed, and → Zero turned the table to 30°.

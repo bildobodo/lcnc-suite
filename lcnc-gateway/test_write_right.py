@@ -12,6 +12,7 @@ the FIFO, the lock) pins what acts at the receipt."""
 import ast
 import asyncio
 import contextlib
+import dataclasses
 import json
 import os
 import tempfile
@@ -947,7 +948,7 @@ class TestRunFromLine(_Right):
 
     def run_from_line(self, at, after=None):
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gateway._write_right.set(gateway._receipt_right(self.writer, "auto_run"))
             with contextlib.ExitStack() as stack:
                 if at is not None:
                     stack.enter_context(_at_a_write(at, self.revoke, True))
@@ -1012,7 +1013,7 @@ class TestRunFromLine(_Right):
                         mock.patch.object(gateway, "_rfl_wait_interp_idle", idle):
                     lines, auto, status = self.run_from_line(None)
                     self.assertEqual((lines, auto, len(tasks)), (["T5 M600", *sent], [], 1), status)
-                    self.assertEqual((status["phase"], status["error"]), ("failed", gateway.STOP_CAME_FIRST), status)
+                    self.assertEqual((status["phase"], status["error"]), ("failed", gateway.STOP_FIRST_PRESS), status)
 
 
 class TestTheFollowUpsReachNothingElse(_Right):
@@ -1575,6 +1576,7 @@ class TestATableThatHangs(_Tools):
 
     def command(self, msg):
         gateway._receive_jog_lease(self.writer.conn_key, msg)
+        gateway._write_right.set(dataclasses.replace(gateway._write_right.get(), cmd=msg["cmd"]))
         return asyncio.create_task(gateway.handle_command(msg, True, self.writer.conn_key))
 
     def hanging(self, before, during):

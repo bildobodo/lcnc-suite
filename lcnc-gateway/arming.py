@@ -37,6 +37,12 @@ NO_RIGHT = "Not sent — no permission for this write"
 DISARMED_MEANWHILE = "Disarmed meanwhile — arm again"
 
 
+#: what a stop in its turn holds back, by what it stops: Spindle Stop, Pause,
+#: Machine Off
+SPINDLE, PROGRAM, POWER = "spindle", "program", "power"
+STOP_MARKS = (SPINDLE, PROGRAM, POWER)
+
+
 @dataclass(frozen=True)
 class CommandRight:
     """A received frame's permission to act. `client` is its connection
@@ -48,6 +54,8 @@ class CommandRight:
     link: Any
     armed_at_receipt: bool
     received: Optional[int] = None      # its place in the Arrivals; None: no stop holds it back
+    cmd: str = ""                       # the frame's command
+    off_place: Optional[int] = None     # a Machine Off's place: what it holds back, itself held back by nothing
 
     def revoked(self) -> bool:
         """Was the connection disarmed, resumed or ended since the receipt?"""
@@ -107,10 +115,11 @@ class Arrivals:
     By arrival alone, no target compared: the stop of one axis holds back a
     waiting spindle start too.
 
-    A stop IN its turn holds back one thing: an operator's jog stop the JOGS
-    of its axes received before it (Codex R707, R711 MT711-01). Such a jog may
-    still lie in another connection's queue, where the stop finds nothing to
-    stop — and it moved off after the stop had answered.
+    A stop IN its turn holds back what was received before it and would set
+    going again what it stops: an operator's jog stop the JOGS of its axes
+    (Codex R707, R711 MT711-01), the others by the MARKS below (R766). Such a
+    command may still lie in another connection's queue, where the stop finds
+    nothing to stop — and it went out after the stop had answered.
 
     Asked at the write (the gateway's _write_refusal, a jog's class_admit).
     Numbered and moved on the event loop, read in write threads."""
@@ -119,6 +128,7 @@ class Arrivals:
         self._last = 0
         self._passed = 0
         self._jogs_stopped = [0] * MAX_AXES      # per wire axis: the last stop that had its turn
+        self._stopped: Dict[str, int] = dict.fromkeys(STOP_MARKS, 0)     # per mark: the newest of its stops
 
     def next(self) -> int:
         self._last += 1
@@ -146,6 +156,18 @@ class Arrivals:
     def jog_held_back(self, right: CommandRight, axes: Iterable[int]) -> bool:
         """Did a stop of one of them come after this jog was received?"""
         return right.received is not None and any(right.received < self._jogs_stopped[a] for a in axes)
+
+    def stopped(self, mark: str, received: int) -> None:
+        """A stop of this number has its turn. The newest counts, in whatever
+        order they are worked off."""
+        self._stopped[mark] = max(self._stopped[mark], received)
+
+    def held_back(self, right: CommandRight, marks: Iterable[str]) -> Optional[str]:
+        """The mark whose stop came after this command was received; None:
+        none of them."""
+        if right.received is None:
+            return None
+        return next((m for m in sorted(marks) if right.received < self._stopped[m]), None)
 
 
 class ResumeHold:
