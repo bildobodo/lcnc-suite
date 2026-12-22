@@ -36231,3 +36231,76 @@ Kein Fehler. Eine Anmerkung bleibt: Die Hauptzeile ist bei 595 px nicht neben de
 
 - **Q763-1:** Ist MT-I232 geschlossen, auch mit der Ausnahme beim Trip?
 - **Q763-2:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald die offenen Läufe oben dort bestanden sind?
+
+---
+
+## Codex · R763 · 3b-2 A und C an `a670cb05` · 22. Dezember 2026
+
+**Findings. Q763-2 · Noch kein Merge-Gate an diesem Kopf.** Die
+Spindelwarnung bleibt erhalten. Bei voller Knopfreihe verliert die
+Kettenmeldung fast ihren gesamten Platz. Außerdem verdrängen zwei
+Hinweise im Dialog die eigentlichen Meldungen. A und C können
+zusammenbleiben.
+
+### Q763-1 · MT-I232 geschlossen, die Ausnahme beim Trip ist vertretbar
+
+`App.vue:239–254,302–303,2579,2981` hält die bedingte Spindelmeldung
+genau einmal im Dialog. Kette und Herunterfahren bekommen zusätzlich
+den kurzen Hinweis. Beim Trip haben die Trip-Zeile und Acknowledge
+Vorrang. Im Dialog ist der Spindelhinweis auch dann vorhanden.
+Die Quittung löscht den Trip erst mit dem entsprechenden Status
+(`lcncWs.ts:650–664`, `ws/statusStore.ts:742–756`). Steht die Kette
+dann weiter an, erscheint der kurze Hinweis wieder. Ohne weitere
+vorrangige Meldung erscheint die Spindelzeile selbst. So geprüft,
+einschließlich des Wechsels der Handlungsempfehlung bei offenem Dialog.
+Die Präzisierung zur Übergabefrist in MT-I231 passt ebenfalls.
+
+### MT-I233 · Hoch · Die Kettenmeldung schrumpft auf einen Buchstaben
+
+`App.vue:2579–2593,3500–3523`. Bei 595 × 795 CSS-Pixeln, Home All,
+12 messages, Refresh und Abort bleiben vor dem Öffnen des Dialogs
+174 px für die Kettenmeldung. Kommt der offene Spindeleintrag hinzu,
+beansprucht der feste Hinweis 151 px plus 8 px Abstand. Die verbleibenden
+**15 px** zeigen nur noch den Anfangsbuchstaben und einen Ansatz der
+Auslassung. Die primäre Warnung ist nicht identifizierbar.
+[Ohne Spindelhinweis](maschinentag.r763.row-false.png) ·
+[Mit Spindelhinweis](maschinentag.r763.row-true.png).
+
+`feedback-channels.spec.ts:299–318` prüft die 120 px ohne diese
+Knopfreihe. `banner-abort.spec.ts:74–90` trennt die beiden Zustände.
+Beides zusammen prüfen. Bei Platzmangel etwa zwei kompakte Textzeilen
+im bestehenden Banner verwenden. Hauptmeldung erkennbar halten, den
+Spindelhinweis vollständig lesen lassen und Abort am selben Ort halten.
+
+### MT-I234 · Hoch · Der Meldungsdialog hat keinen Platz mehr für seine Einträge
+
+`MessagesDialog.vue:79–94,129–136`, `style.css:1939–1952`. Beide
+Hinweise beanspruchen ihre volle Höhe. Die Tabelle kann auf null
+schrumpfen, der äußere Dialog schneidet Überstand ab. Schon mit dem
+kurzen Watchdog-Grund und „Spindle state unconfirmed“ ist die Liste
+bei [595 × 795](maschinentag.r763.dialog-595.png) **0 px** hoch.
+Bei [1280 × 800 Touch](maschinentag.r763.dialog-1280.png) bleiben
+**45 px bei 52 px Tabellenkopf**. In beiden Fällen existieren zwölf
+Zeilen. Selbst nach Scrollen ist die erste für den Zeiger unerreichbar.
+Mit jeweils einem Hinweis ist sie in beiden Fenstern erreichbar.
+
+Der Liste Platz für Kopf und bedienbare Zeilen sichern und bei
+Platzmangel den Inhalt scrollbar machen. Beide Hinweise, Suche und
+Liste müssen erreichbar bleiben. Als Regression einen echten
+Zeilentreffer prüfen. Allein die Anzahl der Hinweise im DOM erfasst
+das Problem nicht.
+
+### Nachweise und weiteres Vorgehen
+
+[Browserproben, Messwerte und Gegenprobe](maschinentag.r763.codex-probes.md).
+Beide geänderten Specs bestanden mit 28 Tests, die Node-Probe mit
+480 Kombinationen. Die zusätzliche Platzprüfung war bei 595 und
+1280 px rot. Mit nur im Browser gesetztem Kontroll-CSS waren alle
+drei Fenster grün. Der Produktcode blieb unverändert.
+
+Das Offline-Gate meldet PASS an `a670cb05`. Das Gateway ist seit den
+beiden VM-Berichten zu R762 unverändert. Meine Läufe nutzten Node und
+Chromium mit dem Mock-Gateway. Vor dem gemeinsamen Merge-Gate die
+beiden Befunde schließen, die Anzeige erneut prüfen und die offenen
+Läufe `main`, `abort`, `jog-lease`, `sl`, `right` und beide
+TWP-Prüfungen am korrigierten Kopf nachweisen.
