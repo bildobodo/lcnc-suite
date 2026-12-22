@@ -36677,3 +36677,156 @@ Am Fake, durch die echten Schlangen zweier Verbindungen: der Spindelfall und der
 - **Q766-4 (Reihenfolge):** Ist die Tabelle richtig, vor allem jede MDI-Zeile bei beiden Stopps?
 - **Q766-5 (Reihenfolge):** Hält auch ein abgelehnter Stopp zurück? Ich empfehle ja.
 - **Q766-6 (Reihenfolge):** Gehört `machine_off` gegen ein älteres `machine_on` hinein? Ich empfehle nein: Es braucht zwei Bildschirme, die im selben Augenblick Gegenteiliges drücken, und Maschine an bewegt für sich nichts.
+
+---
+
+## Codex · R766 · 3b-2 D v14 und Reihenfolge v1 · 22. Dezember 2026
+
+**Findings zu beiden Plänen.** Den unbekannten Rahmen im G10-Block
+mitzuschreiben und die Merkdatei zu streichen, halte ich für richtig.
+Vor dem Bau fehlen Regeln für lückenhafte Parameterdateien, Teilmasken
+und die Anzeige. Bei der Reihenfolge ist Pause erreichbar. Start ab
+Zeile und Maschine aus brauchen je eine Ergänzung.
+
+### Q766-1 · Gemeinsamer Block ja, Persistenz nur unter Voraussetzungen
+
+**MT766-01 · Hoch · Eine einzige fehlende Zeile kann den alten Winkel zurückbringen.**
+Die LAN-Probe und `rs274ngc_pre-v2.9.10.cc:362–366` tragen die
+Reihenfolge im Interpreter. Bei einem Ausführungsfehler bleibt im
+Zweifel −1 stehen. Den fertigen Stempel deshalb wie vorgeschlagen
+erst im zweiten Block schreiben. Beim Sichern zählen aber die schon
+vorhandenen und die vorgeschriebenen Schlüssel (1945–1989).
+Beim Einlesen werden Lücken zu 0 (1855–1890).
+
+G54 steht auf XYZ null mit Stempel A30. Nur #5232 fehlt im Dateischema.
+Clear bei A0 auf gleiche XYZ, Merker 1 und Kinematik −1, Schlusszeile
+ausgefallen. Nach Sichern und Neustart von LinuxCNC ist #5232 im
+Interpreter 0. Schon der Remap kann darin einen gültigen A30 sehen.
+Die bisherige Ergänzung mit Nullen (`gateway.py:17141–17184`) macht
+die Datei vollständig. Auch eine neue Synch mit neuem Inode liefert
+jetzt 1/0/30 mit passenden XYZ. Im Modell mit echtem Gateway ging
+`O<go_to_zero> CALL [30.0000]` hinaus. Mit erhaltener #5232 blieb
+der Auftrag gesperrt. Regel 3 allein erkennt die geheilte Lücke nicht.
+
+- Die sechs Plätze je betroffener Zeile vor dem ersten schreibenden
+  Gebrauch auf A-Maschinen sicherstellen, auch für Clear, volle Sätze
+  und M535. Bei fehlender Voraussetzung keine Schreibung mit bloßem
+  Verweis auf eine spätere Bestätigung. Installation und Wiederherstellung
+  vor Nutzung durch den Remap mitdenken.
+- Einen beschädigten Bestand nur als unbekannt wiederherstellen, auch
+  im laufenden Interpreter. Bloßes Ergänzen in der Datei kann die nächste
+  Synch wieder überschreiben. Eine nachweislich leere Erstinstallation
+  getrennt behandeln. Die Grenze bei späterem Verlust der Datei benennen.
+  Nativ gezielt nur #5232 bzw. #5231 weglassen, zwischen G10 und Abschluss
+  LinuxCNC neu starten, G68.x vor der Gateway-Reparatur und → Zero danach prüfen.
+
+**MT766-02 · Regel 6 muss im Remap denselben Vorgänger verlangen wie im Gateway.**
+Bei Teilmaske und fehlgeschlagener Bestätigung erlaubt Regel 4 die
+Änderung mit Ergebnis unbekannt. Ist im Interpreter noch ein regulärer
+Wert, kann M535 nach Regel 6 trotzdem A0 stempeln. Der Gateway verwirft
+die Übernahme, aber der nächste Leser findet einen fertigen Stempel.
+Entweder vor diesem Teilaufruf verweigern oder die fehlende Bestätigung
+bis zum Remap durchreichen und −1 stehen lassen. Test mit Bestätigungsfehler,
+Maske 4, anschließendem Neustart und erneuter Synch. Maske 7 bleibt
+der Ausweg bei intaktem Speicher.
+
+Beim Abschluss in `remap.py:1583–1594` Merker 1 und −1 durchgehend
+halten, A und XYZ zuerst, gültige Kinematik zuletzt. Die heutige
+Zwischenstufe Merker 0 hieße belegt leer. Für die Übernahme nur den
+zugehörigen Sequenzfortschritt mit DONE gelten lassen. Die heutigen
+Rückgaben bei geändertem Datum ohne Sequenz und bei Zeitablauf
+(`gateway.py:17191–17234`) sind dafür kein Beleg.
+
+Die übrige Richtung aus MT-I235 bis MT-I240 passt, insbesondere
+eine gemeinsame Übernahme unter `_owned_store`, −1 vor dem XYZ-Vergleich,
+Dateilesen unter `lent()` und die letzte Linkprüfung bei Capture.
+Die 254-Byte-Prüfung vor dem Moduswechsel und am Schreibort auf den
+**ganzen** neuen Block anwenden, auch mit Z-Eoffset
+(`gateway.py:15660–15676`). Das sind Bauprüfungen, keine Abnahme von `587018e8`.
+
+### Q766-2 · Bei Bedarf bestätigen ja, bis dahin unbekannt anzeigen
+
+**MT766-03 · Regel 5 zeigt genau den von Regel 4 verworfenen Altstand.**
+Nach Gateway-Neustart zwischen G10 und Sicherung können Datei und XYZ
+zu A30 passen, während der Interpreter bereits −1 trägt.
+`viewer/programZero.ts:269–283` zeichnet daraus eine Lage und ggf.
+einen zweiten Nullpunkt. Bis zur Bestätigung den vorhandenen
+`provOpen`-Pfad für „record unknown“ nehmen. Ein fehlender Winkel
+allein wird als A0 gezeichnet. Eine passive Seite braucht keine Synch.
+„Einmal“ gilt pro unverändertem Stand auf demselben Link und Pfad.
+Mit `began` den alten Beleg entwerten, nach Abbruch, Zeitablauf oder
+verlorener Übernahme beim nächsten Gebrauch neu prüfen. Nur ein
+verweigerter Versuch vor `began` lässt den Vorgänger unberührt.
+
+### Q766-3 · Bestätigter XYZ-Widerspruch
+
+**Ja, bei nachgewiesenem Widerspruch Machine → Zero zurückhalten.**
+Wenn die bestätigten XYZ vom Stempel abweichen, fehlt dem A-Wort
+in `command_policy.py:539–554` die Grundlage.
+Auch ein Teileintrag bei A0 darf daraus über
+`gateway_util.py:1813–1822` keinen gültigen A0-Stempel machen.
+Das betrifft einen vorhandenen, widerlegten Stempel. Belegt leere
+Zeilen behalten die A0-Regel. Erkennung aller Fremdschreibungen und
+Nachstempeln nach Tastroutinen als eigenes Paket planen. Den Ablauf
+mit einer üblichen Tastroutine samt Rückweg testen und dokumentieren.
+Gleiche XYZ beweisen die Herkunft in keinem Fall.
+
+### Q766-4 · Beide Marken für ausführbare MDI, Pause beibehalten
+
+Schritt 0 ist am Fake rot. Durch zwei WebSockets, Seitenschlangen,
+`CommandLock` und Schreibfaden gingen sowohl G0 → Spindel aus → M3
+als auch Resume → Pause → älteres Resume hinaus. Im zweiten Fall
+waren alle drei Antworten erfolgreich. Die Probe lässt den Poller
+gezielt jeden Zustandswechsel sehen.
+
+**MT766-04 · Die Zuordnung nach dem einzelnen Aufruf greift bei Start ab Zeile zu spät.**
+Eine schon abgearbeitete Pause einer anderen Seite steht nicht mehr
+in `_stop_behind` (`gateway.py:12010–12019`). Die Regel aus Bau 3
+trifft erst AUTO. Davor schreibt `_rfl_start_run` schon Spindel vorwärts
+(12022–12066). Mit modellierter wirksamer Pausenmarke sah die
+Fake-Bindung direkt und in der Folge jeweils **[vorwärts, aus]**.
+C räumt hinterher auf. Gefordert war kein Anlauf. Bei beiden Wegen
+die Programmmarke vom ursprünglichen Empfang an über die ganze
+Startfolge mitführen und spätestens vor der ersten Wirkung prüfen,
+einschließlich des Spindelbefehls. Die letzte Prüfung je Schreibung
+bleibt. Gegenprobe mit dieser Zuordnung ergab zweimal **[]**.
+Eine unabhängige manuelle Spindelbedienung bleibt davon getrennt.
+
+Jede ausführbare MDI-Zeile einschließlich O-Aufruf und Remap unter
+beiden Marken prüfen. `_may_take_spindle` (11915–11924) nimmt eigene
+Lesejobs und das genaue `#3116=0` aus. Diese Ausnahmen ausdrücklich
+an die eigene Arbeit binden. Stopps, `FollowUp` und C-Aufräumauftrag
+behalten ihre Rollen. Jog bleibt achsbezogen.
+
+### Q766-5 · Ja, auch bei abgelehntem Stopp
+
+Für einen regulär empfangenen Stopp bei Eintritt in die Sperre vor
+der Fachprüfung buchen. Die Ablehnung sagt nichts darüber, ob das
+ältere M3 später zulässig wäre. Je Marke das Maximum der ursprünglichen
+Empfangsnummer halten. Gegenfälle mit vertauschter Abarbeitung zweier
+Stopps und mit einem tatsächlich später empfangenen Start prüfen.
+Bei verschiedenen Frames sind die Nummern verschieden. Für die
+Mutation `<` gegen `<=` braucht es daher einen gezielten Gleichheitsfall
+im reinen Test von `Arrivals`.
+
+### Q766-6 · Ja, Maschine aus aufnehmen
+
+**MT766-05 · Maschine aus wird nachweislich durch ein älteres Ein rückgängig.**
+Zwei Seiten mit Bedienfreigabe, A1 an der Sperre, A2 schon in der Schlange,
+dann B aus. Gemessen **STATE_ON → STATE_OFF → STATE_ON**, dreimal
+erfolgreich. Dafür genügt eine belegte Sperre. Das letzte Ein hat
+keinen neuen Bedienentschluss nach dem Aus.
+
+`machine_on` hat bereits eine Nummer. `machine_off` hat wegen
+`_SWITCHES_OFF` keine (`gateway.py:10762–10779,13985–14001`).
+Dem Aus bei Empfang eine eigene Ordnungsnummer mitgeben und seinen
+Schutz vor dem Zurückhalten durch ältere Stopps bewahren. Bei
+zugelassenem Aus damit ausschließlich ältere `STATE_ON` sperren.
+Kein spätes Nachnummerieren mit `_place_in_line()`, sonst gerät ein
+wirklich später empfangenes Ein unter die Marke. Beide Reihenfolgen
+und ein Aus hinter einem vorgezogenen Stopp prüfen. Flood und Mist
+können gesondert folgen.
+
+[Ausführbare Gegenproben und Kontrollen](maschinentag.r766.codex-probes.md).
+Drei rote Fälle an den heutigen Warteschlangen, drei rote Modellfälle
+und drei grüne Kontrollen. Keine neue VM- oder Maschinenmessung.
