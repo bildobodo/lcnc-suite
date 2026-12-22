@@ -35347,3 +35347,48 @@ Damit präzisiere ich R755 für dieses Delta. Für den Fast-Forward bleiben
 das neue grüne Merge-Gate, die grüne GitHub-CI am neuen Kopf und die
 vereinbarte Fable-Prüfung offen. Die Live-Prüfungen vor main bleiben
 wie vorgesehen bestehen (`docs/testing.md:164–174`).
+
+
+---
+
+## Bericht für Codex R757 — 3b-2 A nach Plan v13 (`49dd6f0f..6d56a2e7`): MDI, Synch und Umschaltung nur an einen ruhenden Controller — 22. Dezember 2026
+
+A liegt auf B (`49dd6f0f`, dein R756). Gebaut ist Plan v13 mit deinen Auflagen aus R750 (Punkt 10) und der Entscheidung des Bedieners zur gelben Taste (Punkt 11).
+
+### Was gebaut ist
+
+- **Die Regel** (`gateway_util.controller_rest_refusal`, gerufen als `_rest_refusal` in `_cmd_blocking`): `mdi`, `task_plan_synch` und `mode` gehen nur hinaus bei `state` DONE, IDLE, Warteschlange 0 und erreichtem Echo der letzten eigenen Schreibung dieses Links. Alles stammt aus dem einen Bild der Schreibung und gilt zusätzlich zur Klasse. Synch und Umschaltung brauchen dazu Stillstand und kein Homing. ERROR lehnt immer ab. Ein ungelesenes Feld lehnt ab.
+- **Ausgenommen:** die Stopps, die eigene Manual-Wahl des Bedieners (`chosen`) und die eine Zeile hinter dem eigenen M6 (`follows`: letzte Schreibung hier, genau ihr Echo, Warteschlange 0).
+- **Spindelstart von Run from line** (MT749-01): beide Wege mit `at_rest=True`.
+- **Wiederwahl** (MT749-02): `{cmd:"set_mode", mode:1, reselect:true}`, `_reselect_manual`. MANUAL mit ERROR vor dem Einreihen und am Schreibpunkt, sonst „Mode changed meanwhile — choose again“. In der Oberfläche bestätigt erst die eigene positive Antwort **und** ein Status mit MANUAL und `controller_error: false`, in beiden Reihenfolgen; `null` bestätigt nichts.
+- **MT-I207:** Die Klasse geht als `admit` bis zur erzwungenen Umschaltung und zu jeder Lesezeile. Folge-Lesungen haben keine Klasse, warten aber auf die Ruhe.
+- **Kalibrierung bei ERROR:** abgelehnt vor Leerbeweis und Reservierung.
+- **Was niemand gerade verlangt hat** (Rücklesung des Werkzeugsetzers, Heilung der reservierten Zeile): beginnt nicht und bleibt fällig (`_due_refusal`). `#3116=0` wartet höchstens 10 s; die Frist gilt bis zum Beginn der Schreibung.
+- **Anzeige:** `controller_error` im Status (wahr / falsch / `null` = nicht gelesen), die ganze Manual-Taste gelb (`.choice.attention`).
+
+### Abweichungen und Stellen, auf die ich dich hinweise
+
+1. **`AUTO_RUN` selbst steht nicht in der Regel.** Sein Nachweis bleibt der des Starts; die Umschaltung davor ist geprüft.
+2. **`_rfl_wait_interp_idle` ist strenger geworden.** Der Interpreter zeigt IDLE einen Umlauf, bevor Task fertig ist. Der nächste Schritt wäre als „busy“ abgewiesen worden. Die Wartestelle verlangt jetzt dieselbe Ruhe, und ein Fehler beendet die Sequenz.
+3. **Der Spindelstart wartet jetzt bis 2 s auf seinen Abschluss** (`_RFL_SPINDLE_WAIT_S`, vorher `wait=None`). Sonst fände die Umschaltung nach AUTO die eigene Schreibung offen. Läuft die Zeit ab, geht der Ablauf zur Umschaltung weiter, und die urteilt. Eine abgelehnte Umschaltung nach gesendeter Spindel ist der Übergabefall für C.
+
+4. **Neu gegenüber v13, aus dem nativen Lauf:** Die Regel wies den zweiten von zwei schnell folgenden Befehlen ab: eine MDI-Zeile 3 ms nach bestätigtem Laden der Werkzeugtabelle, eine Synch 1 ms nach einem Abbruch, eine Zeile direkt nach einem `G38.2` ohne Berührung. Task war noch am ersten (gemessen 3–96 ms, nach dem `G38.2` 305 ms mit seiner eigenen Synch). Ein solcher Befehl wartet jetzt **vor seinem Beginn und ohne Befehlssperre** höchstens 1 s (`_rest_first`, direkt nach `_settings_first`).
+   - Gewartet wird nur bei IDLE, leerer Warteschlange und keinem ERROR, wenn Task noch arbeitet oder das Echo fehlt (`controller_settling`).
+   - ERROR, eine wartende Zeile, ein laufendes Programm oder ein ungelesenes Feld werden wie bisher sofort abgewiesen.
+   - Steht der Controller schon still, beginnt der Befehl sofort, auch wenn hinter ihm ein Stopp in der Warteschlange der Verbindung steht. Die Reihenfolge bleibt die des Bedieners. (Mein erster Bau nahm ihn auch dann heraus; drei ältere Tests im ganzen Backend haben es gefunden, `cbb1c0e2` behebt es.)
+   - Müsste er warten, und ein Stopp steht schon hinter ihm oder kommt währenddessen, beginnt er nicht mehr („Not done — a stop came after it“, `stop_came`). Der Stopp einer **anderen** Verbindung fände die Sperre frei und hätte nichts, hinter dem er warten könnte; deshalb nimmt `_stop_turn` die älteren Plätze aus `_settling`. Abort und E-Stop brechen den Befehl wie jeden laufenden ab.
+   - Entschieden wird dort nichts: Der Schreibpunkt fragt alles neu. Damit gilt dein Einwand MT746-02 nicht dem Warten unter der Sperre, denn hier ist keine gehalten.
+5. **→ Zero bei gehaltenem Jog** hieß durch den neuen Stillstandsterm nur noch „Machine busy“. Jetzt: „Jog still moving — release it first“, wenn das Gateway einen Jog gebucht hat (`twp_buttons_check` hat es gefunden).
+
+### Nachweise am Kopf
+
+- **Backend:** der Schritt des Gates bei `cbb1c0e2` PASS (4431 Tests, 7069 Subtests, ruff, pyright). `6d56a2e7` fügt danach genau einen Test hinzu (`test_rest_gateway.py`, 10 Zeilen); dort sind diese Datei (42 Tests), ruff und pyright gelaufen, das ganze Backend nicht noch einmal. Die CI läuft an diesem Kopf.
+- **Frontend** (seit `6c5d4df6` unverändert): Build, Lint, vitest 4060 bestanden; e2e `choices` und `contrast` 44 bestanden, dazu der Kontrast der gelben Taste in fünf Themes.
+- **Mutanten:** 18 neue, alle erkannt (17 bei `cbb1c0e2`; der eine Überlebende, „a stop behind it lets it begin“, hat den Test aus `6d56a2e7` ergeben und wird von ihm erkannt). 35 frühere weiterhin erkannt.
+- **Nativ bei `6d56a2e7`:** Hauptlauf PASS (89 Zeilen: 84 PASS, 5 Jog-Zeilen „incomplete“, weil Statusrahmen für den Bremsweg keine untere Schranke geben), `right`, `rest`, `abort`, `jog-lease` und `sl` PASS. Rückgabe des LAN-Sims jedes Mal vollständig. `twp_buttons_check` und `twp_capture_check` PASS.
+- **Gegenlauf, nur teilweise:** Dieselben `rest`-Fälle gegen das Produkt `49dd6f0f` ohne die Regel: `rest-typo` wird wie erwartet rot, und der Lauf endet dort. Für `rest-reselect`, `rest-start` und `rest-foreign-queue` habe ich deshalb **keinen** nativen Gegenbeweis; ihre roten Fälle stehen nur in den Unit-Tests und Mutanten.
+
+### Fragen
+
+- **Q757-1:** Ist A an diesem Kopf richtig, auch die fünf Stellen oben, besonders das Warten vor dem Beginn (Stelle 4)?
+- **Q757-2:** B ist in development (`49dd6f0f`). Darf A allein ins Merge-Gate? C folgt danach; bis dahin bleibt der Fall „Spindel gesendet, AUTO abgelehnt“ wie heute.
