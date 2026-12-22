@@ -50,40 +50,52 @@ in ONE place: G54, table frame; `twp_datum` (the remap's snapshot) feeds
 only the plane overlay and the datum-moved chip.
 
 **A fixture's record is unknown until it is proven (3b-2 D, Codex R683
-MT683-06, R714 MT714-06, R715).** On a machine with an A axis every write of
-the gateway to a fixture's X/Y/Z (touch-off, `set_wcs`, `clear_wcs`, the
-plane's M535, Capture) is an OPEN change of that row from before its line goes
-out: `wcs_pending.py`, a file BESIDE the parameter file (`<var
-file>.webui-offset-records.json`, bound to its path, written with fsync of the
-file and its directory), never in the log directory.
-- Not noted: the line does not go out ("Work offset not changed — its record
-  file cannot be written"). Not sent — refused, or cancelled before the write
-  began (`_wcs_change_sends`): the row is again what it was, an older open
-  change included.
-- It ends only with a FRESH parameter file (a synch answered DONE, a new
-  inode) that shows exactly the offset and the stamp it expects
-  (`_wcs_records_settle`), and only the change that was open when that read
-  began. A DONE or an echo of the stamp line proves no save. M535 writes both
-  itself: expected is the table's frame of whatever the row then shows.
-  That synch opens the coordinate basis the write's own read had confirmed:
-  a basis that was confirmed is read once more (`wcs_record_after`).
-- What is not proven stays open, over a restart of the gateway and of
-  LinuxCNC (which saves a G10 and the old stamp together). → Zero looks once
-  more before it refuses: "Work offset record unknown — Clear it, then touch
-  off". An unreadable file opens all nine rows.
-- Mixed table angles (a partial touch-off at another angle) have no end but a
-  complete new touch-off or a Clear: unknown, no longer "never stamped, so
-  A=0". Nor does a partial touch-off end an open row, at A=0 either
-  (`wcs_stamp_decision`, `record_open`) nor through the plane (`whole`): axis by
-  axis works after a Clear, which every later single letter at that angle keeps. A rotation or a rotary letter alone leaves X/Y/Z and their
-  record as they are: no note, no new stamp.
-- Status `wcs_prov_open` (nine flags; null: no A axis or not read). The page
-  has ONE value for it, `StampA = "unknown"` (`twpPose.ts`): the chip says
+MT683-06, R714 MT714-06, R715, R765, R766).** On a machine with an A axis every
+line of the gateway that changes a fixture's X/Y/Z (touch-off, `set_wcs`,
+`clear_wcs`) carries "angle unknown" in the SAME block:
+`G10 L20 P1 Z5.000000 #5231=1.000000 #5232=-1.000000` (`wcs_unknown_words`:
+stamped, kinematics −1). The interpreter takes the block's parameters before
+its G10 and saves both together, so no save holds the new offset beside the old
+angle. The stamp follows in a block of its own once the G10 answered DONE — never
+in the G10's block: a G10 that fails while EXECUTING leaves the parameters set
+and the offset old (unknown is the strict side of that, a finished stamp would
+be a lie). M535 keeps the same order in the remap (`twp_prov.write_unknown`
+before the row, `write_record` after it, the kinematics last).
+- What the gateway knows of a row (`_prov_cache`): nothing — unknown; `{}` —
+  proven never recorded, the A=0 rule; or its stamp. The START of a write drops
+  it (`_wcs_row_began`); a write refused before it began leaves it.
+- It is read from the interpreter when it is needed (`_wcs_records_read`): a
+  synch that answered DONE and a NEW inode — the file as it lies may be from
+  before the last change and agree with itself. Needed: by → Zero, and by a
+  partial touch-off, BEFORE it writes. Until then the page says unknown; it is
+  not read for a display.
+- → Zero refuses an unknown row ("Work offset record unknown — Clear it, then
+  touch off") and a stamp whose X/Y/Z are not the row's ("Work offset changed
+  since its touch-off — touch off again": a program or a probing routine wrote
+  the row). G68.2 / G68.3 refuse an unknown row, asked before the X/Y/Z are
+  compared.
+- A partial touch-off ends recorded only over a row whose record holds at the
+  same angle and kinematics, or one never recorded at A=0
+  (`wcs_stamp_decision`; through the plane `record_holds` in the remap, and
+  refused when the record cannot be read — "zero X, Y and Z together"). Axis by
+  axis works after a Clear, which every later single letter at that angle keeps.
+  A rotation or a rotary letter alone leaves X/Y/Z and their record.
+- The parameter file must HOLD the six rows of each fixture before any of this
+  is written: LinuxCNC saves only rows it finds, and a gap reads 0 after the next
+  start — an old angle again (`_ensure_prov_var_rows`). All six missing: never
+  recorded, appended as zeros. Some missing: a damaged file — the first command
+  that needs it makes the row unknown in the INTERPRETER, then in the file.
+  Without the rows no offset goes out.
+- Status `wcs_prov_open` (nine flags; null: no A axis). The page has ONE value
+  for it, `StampA = "unknown"` (`twpPose.ts`): the chip says
   `MACHINE · datum unknown`, the marker stands at the room point and is called
   "G54 · record unknown", no off-datum or datum-moved claim is made.
-- Not covered: another program's G10 with the same X/Y/Z at another angle. A
-  LinuxCNC that ends without saving leaves the old offset with the old stamp
-  and the row locked — the safe side.
+- Not covered: another program's G10 to the same X/Y/Z at another angle; a row
+  taken out of the file under a running gateway, and what G68.2 reads of a
+  damaged file before the first command healed it; an installed copy of the
+  remap from before this: it takes A=0 for most unknown rows and stamps a partial
+  plane touch-off as whole — re-sync the config. A G10 that fails while executing makes a still true
+  angle unknown.
 
 Record: docs/decisions.md
 2026-08-30 and 2026-09-02 (program zero rides the part).

@@ -234,7 +234,7 @@ def _get_rot_axis_yz():
 # line moves the offset out from under the stamp. A stale record is worse
 # than none — it reads as authoritative — so it is believed only while the
 # recorded values still match the live fixture.
-from twp_prov import prov_params, PROV_STAMPED
+from twp_prov import read_record, record_holds, write_record, write_unknown
 # LCNC-SUITE: fixture/G92 parameter layout (linuxcnc-free twin of
 # gateway_util.WCS_VAR_BASES; lcnc-gateway/test_twp_params.py pins them).
 from twp_params import (wcs_row_params, G92_PARAMS, G92_FLAG_PARAM,
@@ -253,24 +253,14 @@ class TwpTouchoffKinsError(Exception):
 def read_touchoff_pose(self, n, offsets):
     """Machine-frame A the fixture `n` offset was touched off at.
 
-    Returns (a_deg, kins, source) where source is 'recorded', 'stale' or
-    'assumed' and kins is the switchkins type recorded at touch-off (0.0
+    Returns (a_deg, kins, source) where source is 'recorded', 'stale',
+    'unknown' or 'assumed' and kins is the switchkins type recorded at touch-off (0.0
     when not recorded). When no usable record exists we fall back to A = 0
     — the historical precondition — and SAY so, so the caller can tell the
     operator that the old rule is still in force for this offset rather
     than silently pretending the pose is known.
     """
-    try:
-        pp = prov_params(n)
-        if abs(float(self.params[pp["stamped"]]) - PROV_STAMPED) > 1e-9:
-            return 0.0, 0.0, 'assumed'                 # never recorded
-        rec = [float(self.params[pp[k]]) for k in ("x", "y", "z")]
-        if any(abs(rec[i] - float(offsets[i])) > 1e-6 for i in range(3)):
-            return 0.0, 0.0, 'stale'                   # changed underneath
-        return float(self.params[pp["a"]]), float(self.params[pp["kins"]]), \
-            'recorded'
-    except (IndexError, KeyError, TypeError, ValueError):
-        return 0.0, 0.0, 'assumed'
+    return read_record(self.params, n, offsets)
 
 
 def to_storage_frame(self, offsets, n):
@@ -284,6 +274,11 @@ def to_storage_frame(self, offsets, n):
     before.
     """
     a_touch, kins_touch, source = read_touchoff_pose(self, n, offsets)
+    if source == 'unknown':
+        # changed, and the angle it was changed at not recorded: neither an
+        # older angle nor A=0 may be read into it (3b-2 D, Codex R765 MT-I238)
+        raise TwpTouchoffKinsError(
+            "G%s work offset record unknown - Clear it, then touch off" % (53 + int(n)))
     # LCNC-SUITE: the gateway records the switchkins type "so the record is
     # falsifiable" — so READ it. Under TOOL kinematics (2) the world frame is
     # the plane frame (a function of the head pins, tilted or not, at ANY A);
@@ -1576,20 +1571,19 @@ def twp_touchoff(self, **words):
     g54 = [float(T[i]) - float(twp_offset[i]) for i in range(3)]
     log.info("M535: plane touch-off %s -> G59' %s, machine %s, table %s (A=%.4f),"
              " G54' %s", {l: vals[l] for l in given}, new59, list(M), T, a_now, g54)
+    # The record says unknown from before the row is written. A partial
+    # touch-off keeps axes of the row before it: where that row's record does
+    # not hold, it stays unknown (Codex R765 MT-I237, R766 MT766-02).
+    was = [float(self.params[wcs_row_params(1)[l]]) for l in "XYZ"]
+    ends = mask & 7 == 7 or record_holds(self.params, 1, was)
+    write_unknown(self.params, 1)
     self.execute("G10 L2 P1 X%f Y%f Z%f" % (g54[0], g54[1], g54[2]), lineno())
     for _pn in (6, 7, 8, 9):
         self.execute("G10 L2 P%d X%f Y%f Z%f A0 B0 C0 R0" % (_pn, new59[0], new59[1], new59[2]), lineno())
     saved_work_offset = [g54[0], g54[1], g54[2]]
-    # Provenance: a table-frame datum, stamped as such (kins 0, A 0). Flag
-    # LAST so a partial record reads as absent.
-    prov = prov_params(1)
-    self.params[prov["stamped"]] = 0.0
-    self.params[prov["kins"]] = 0.0
-    self.params[prov["a"]] = 0.0
-    self.params[prov["x"]] = g54[0]
-    self.params[prov["y"]] = g54[1]
-    self.params[prov["z"]] = g54[2]
-    self.params[prov["stamped"]] = PROV_STAMPED
+    # Provenance: a table-frame datum, stamped as such (kins 0, A 0)
+    if ends:
+        write_record(self.params, 1, g54)
     gui_update_twp(self)
     _bump_datum_seq()   # LCNC-SUITE: after the datum -in writes, never before
     yield INTERP_EXECUTE_FINISH

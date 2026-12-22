@@ -72,7 +72,7 @@ class TestDatumSettleEpoch(unittest.TestCase):
     def test_returns_on_seq_advance_with_same_datum(self):
         out, ev, dt, sc = _settle([_snap(5, 1.0), _snap(5, 1.0), _snap(6, 1.0)],
                                   before=[1.0, 2.0, 3.0], before_seq=5.0)
-        self.assertEqual(out, [1.0, 2.0, 3.0])
+        self.assertEqual(out, ([1.0, 2.0, 3.0], True))
         self.assertLess(dt, 0.2, "same-datum touch-off must not burn the timeout")
         settled = _tags(ev, "twp.datum_settled")
         self.assertTrue(settled and settled[0]["seq_before"] == 5.0 and settled[0]["seq_now"] == 6.0)
@@ -85,14 +85,14 @@ class TestDatumSettleEpoch(unittest.TestCase):
         # publish): the epoch rule waits for the seq.
         out, ev, dt, sc = _settle([_snap(5, 1.0), _snap(5, 9.0), _snap(5, 9.0), _snap(6, 9.0)],
                                   before=[1.0, 2.0, 3.0], before_seq=5.0)
-        self.assertEqual(out, [9.0, 2.0, 3.0])
+        self.assertEqual(out, ([9.0, 2.0, 3.0], True))
         self.assertEqual(sc.seq_reads, 4)
         self.assertTrue(_tags(ev, "twp.datum_settled")[0]["changed"])
 
     def test_falls_back_to_value_when_seq_missing(self):
         out, ev, dt, sc = _settle([_snap(None, 1.0), _snap(None, 1.0), _snap(None, 9.0)],
                                   before=[1.0, 2.0, 3.0], before_seq=None)
-        self.assertEqual(out, [9.0, 2.0, 3.0])
+        self.assertEqual(out, ([9.0, 2.0, 3.0], False), "a moved value is no word on THIS write's record")
         self.assertEqual(len(_tags(ev, "twp.datum_seq_unavailable")), 1, "said once, not per tick")
         self.assertEqual(_tags(ev, "twp.datum_settled"), [])
         self.assertEqual(_tags(ev, "twp.datum_settle_timeout"), [])
@@ -100,14 +100,14 @@ class TestDatumSettleEpoch(unittest.TestCase):
     def test_timeout_adopts_current_with_warn(self):
         out, ev, dt, sc = _settle([_snap(5, 1.0)], before=[1.0, 2.0, 3.0], before_seq=5.0,
                                   timeout_s=0.1)
-        self.assertEqual(out, [1.0, 2.0, 3.0])
+        self.assertEqual(out, ([1.0, 2.0, 3.0], False))
         to = _tags(ev, "twp.datum_settle_timeout")
         self.assertTrue(to and to[0]["seq_before"] == 5.0 and to[0]["seq_now"] == 5.0, to)
 
     def test_unreadable_datum_returns_none_traced(self):
         out, ev, dt, sc = _settle([{"twp_datum_seq": 5.0}], before=None, before_seq=5.0,
                                   timeout_s=0.05)
-        self.assertIsNone(out)
+        self.assertEqual(out, (None, False))
         self.assertTrue(_tags(ev, "twp.datum_unreadable"))
 
 

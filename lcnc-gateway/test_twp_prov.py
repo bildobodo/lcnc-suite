@@ -31,6 +31,7 @@ class TestProvenanceTwins(unittest.TestCase):
         self.assertEqual(twp_prov.PROV_BASE, gateway_util.WCS_PROV_BASE)
         self.assertEqual(twp_prov.PROV_STRIDE, gateway_util.WCS_PROV_STRIDE)
         self.assertEqual(twp_prov.PROV_STAMPED, gateway_util.PROV_STAMPED)
+        self.assertEqual(twp_prov.PROV_UNKNOWN_KINS, gateway_util.PROV_UNKNOWN_KINS)
 
     def test_slot_layout_agrees_for_every_fixture(self):
         # Not just base/stride: the ROLE of each slot (which one is the flag,
@@ -59,6 +60,63 @@ class TestProvenanceTwins(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _Steps(dict):
+    """Parameters that remember what they read as after each write."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.said = []
+
+    def __setitem__(self, k, v):
+        super().__setitem__(k, v)
+        self.said.append(twp_prov.read_record(self, 1, (1.0, 2.0, 3.0))[2])
+
+
+class TestTheRemapsSide(unittest.TestCase):
+    """3b-2 D: what the remap reads and writes of a record."""
+
+    XYZ = (1.0, 2.0, 3.0)
+
+    def params(self, **row):
+        n = twp_prov.prov_params(1)
+        return _Steps({n[k]: v for k, v in {"stamped": 1.0, "kins": 0.0, "a": 30.0, "x": 1.0, "y": 2.0, "z": 3.0, **row}.items()})
+
+    def test_what_a_row_says(self):
+        for row, xyz, says in (({}, self.XYZ, (30.0, 0.0, "recorded")), ({}, (9.0, 2.0, 3.0), (0.0, 0.0, "stale")),
+                               ({"stamped": 0.0}, self.XYZ, (0.0, 0.0, "assumed")),
+                               ({"kins": -1.0}, self.XYZ, (0.0, -1.0, "unknown")),
+                               ({"kins": -1.0}, (9.0, 2.0, 3.0), (0.0, -1.0, "unknown"))):
+            with self.subTest(row=row, xyz=xyz):
+                p = self.params(**row)
+                self.assertEqual(twp_prov.read_record(p, 1, xyz), says)
+                self.assertEqual(twp_prov.record_holds(p, 1, xyz), says[2] in ("recorded", "assumed"))
+
+    def test_it_reads_unknown_from_before_the_offset_to_the_last_word(self):
+        """Neither an older angle nor "never recorded" in between (Codex R766)."""
+        for row in ({}, {"stamped": 0.0}, {"kins": -1.0}):
+            with self.subTest(row=row):
+                p = self.params(**row)
+                before = twp_prov.read_record(p, 1, self.XYZ)[2]
+                twp_prov.write_unknown(p, 1)
+                self.assertIn(p.said[0], (before, "unknown"))
+                self.assertEqual(p.said[1], "unknown")
+                p.said.clear()
+                twp_prov.write_record(p, 1, self.XYZ)
+                self.assertEqual(p.said, ["unknown"] * 4 + ["recorded"])
+                self.assertEqual(twp_prov.read_record(p, 1, self.XYZ), (0.0, 0.0, "recorded"))
+
+    def test_the_plane_touch_off_keeps_that_order(self):
+        """remap.py cannot be imported here: its text."""
+        import re
+        from pathlib import Path
+        src = (Path(twp_prov.__file__).parent / "remap.py").read_text()
+        at = [src.index(x) for x in ("ends = mask & 7 == 7 or record_holds(self.params, 1, was)",
+                                     "write_unknown(self.params, 1)", 'self.execute("G10 L2 P1 X%f Y%f Z%f"',
+                                     "if ends:\n        write_record(self.params, 1, g54)", "_bump_datum_seq()   #")]
+        self.assertEqual(at, sorted(at))
+        self.assertEqual(len(re.findall(r"write_(?:unknown|record)\(", src)), 2)
 
 
 class TestTypedEditPoseOverride(unittest.TestCase):

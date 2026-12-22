@@ -1655,6 +1655,11 @@ WCS_PROV_BASE = 5231
 WCS_PROV_STRIDE = 20
 #: value of the `stamped` slot that means "this record is present".
 PROV_STAMPED = 1.0
+#: value of the `kins` slot that means "changed, its angle not recorded"
+#: (3b-2 D, plan v14). No new flag value: a reader that does not know it
+#: refuses a kinematics it cannot convert, where a flag it does not know reads
+#: as "never recorded, so A=0".
+PROV_UNKNOWN_KINS = -1.0
 
 
 def wcs_prov_params(index):
@@ -1732,6 +1737,37 @@ def evaluate_wcs_provenance(prov, offset_xyz, eps=1e-6):
     return ("valid", {"kins": int(round(kins)), "a": a})
 
 
+def wcs_unknown_words(index):
+    """"Angle unknown" for fixture `index`, to stand in the SAME block as the
+    G10 that changes it: the interpreter takes both and saves both together
+    (rs274ngc_pre.cc `_execute`: parameters first, so a G10 that fails while
+    executing leaves the old offset and "unknown" — which is why the finished
+    stamp never stands there). Pure."""
+    n = wcs_prov_params(index)
+    return f"#{n['stamped']}={PROV_STAMPED:.6f} #{n['kins']}={PROV_UNKNOWN_KINS:.6f}"
+
+
+def wcs_record_fits(rec, xyz, eps=2e-6):
+    """The stamp `rec` was made for exactly this offset (both sides are
+    written with six decimals). Pure."""
+    return all(abs(float(rec[k]) - float(v)) <= eps for k, v in zip(("x", "y", "z"), xyz))
+
+
+def wcs_record_of(values, index):
+    """The record of fixture `index` in a parameter file's `values`
+    (read_var_snapshot): {} proven never recorded, the stamp, or None —
+    unknown, a missing row and an unreadable number included. Pure."""
+    n = wcs_prov_params(index)
+    row = {k: values.get(str(v)) for k, v in n.items()}
+    if any(v is None for v in row.values()):
+        return None
+    if row["stamped"] == 0.0:
+        return {}
+    if abs(row["stamped"] - PROV_STAMPED) > 1e-9 or row["kins"] < 0.0:
+        return None
+    return {k: float(row[k]) for k in ("kins", "a", "x", "y", "z")}
+
+
 #: Table-pose agreement window for provenance stamping, degrees. Wide enough
 #: to absorb servo dither on a parked rotary, far below any deliberate move.
 PROV_A_EPS = 0.01
@@ -1777,50 +1813,37 @@ def twp_head_aligned(pose_abc, live_abc, defined, tol_deg=TWP_POSE_EPS_DEG,
     return all(abs(rotary_delta_deg(lv, pv)) <= tol_deg for pv, lv in zip(pose, live))
 
 
-def wcs_stamp_decision(prior_valid, prior_a, prior_kins,
-                       current_a, current_kins, wrote_all_xyz,
-                       eps_deg=PROV_A_EPS, record_open=False):
-    """Should this touch-off write STAMP the fixture, or CLEAR its stamp?
+def wcs_stamp_decision(prior, prewrite_xyz, current_a, current_kins, wrote_all_xyz, eps_deg=PROV_A_EPS):
+    """Does this touch-off write end with a STAMP, or stay "unknown"?
 
     The stamp records ONE (kins, A) per fixture, claiming the whole X/Y/Z
     triple was established there. A PARTIAL write (the everyday Z-only
-    touch-off) merges new components into old ones — and if the old ones
-    were established at a different table pose, no single pose describes
-    the result. Stamping it would be the confident lie; keeping the old
-    stamp would misfire the 'stale' signal (which means "someone changed
-    this behind our back", not "we updated it ourselves"). Clearing is the
-    one state whose downstream semantics — "unknown, the documented A=0
-    rule applies" — are exactly true, and the caller makes it loud.
+    touch-off) merges new components into old ones, and if those were
+    established at a different table pose, no single pose describes the
+    result: then the row keeps the "unknown" its G10 wrote (wcs_unknown_words).
 
-    Returns "stamp" or "clear":
-      - full X/Y/Z write            -> stamp (whole triple is ours, here)
-      - partial, prior stamp valid,
-        same pose and same kins     -> stamp (merge is pose-consistent)
-      - partial, no prior stamp,
-        at the A=0 identity datum   -> stamp (claims exactly what the
-                                       historical assumption already claims
-                                       for the unstamped components)
-      - anything else               -> clear
-
-    `record_open`: an earlier change of this row was never proven recorded
-    (wcs_pending, 3b-2 D) — the components a partial write leaves standing
-    are of an unknown pose, not of the "never stamped, so A=0" one: only a
-    full write stamps.
-
-    A clear at the datum is harmless by construction (assumed A=0 IS the
-    truth there), so ties break toward clearing. Pure.
-    """
+    `prior`: the row's record before the write — None: unknown, {}: proven
+    never recorded, else the stamp; `prewrite_xyz`: the row before the write.
+      - full X/Y/Z write                              -> "stamp"
+      - partial, the stamp fits the row it was of,
+        same pose and same kins                       -> "stamp"
+      - partial, proven never recorded, at the
+        A=0 identity datum                            -> "stamp" (what the
+        historical rule already claims for the components it leaves)
+      - else: unknown, another pose, or a stamp the row's own X/Y/Z refute
+        (a foreign G10, Codex R766)                   -> "unknown"
+    Pure."""
     if wrote_all_xyz:
         return "stamp"
-    if record_open:
-        return "clear"
-    if prior_valid and abs(float(prior_a) - float(current_a)) <= eps_deg \
-            and int(round(prior_kins)) == int(round(current_kins)):
-        return "stamp"
-    if not prior_valid and abs(float(current_a)) <= eps_deg \
-            and int(round(current_kins)) == 0:
-        return "stamp"
-    return "clear"
+    if prior is None:
+        return "unknown"
+    if not prior:
+        return "stamp" if abs(float(current_a)) <= eps_deg and int(round(current_kins)) == 0 else "unknown"
+    if prewrite_xyz is None or not wcs_record_fits(prior, prewrite_xyz):
+        return "unknown"
+    same = (abs(float(prior["a"]) - float(current_a)) <= eps_deg
+            and int(round(prior["kins"])) == int(round(current_kins)))
+    return "stamp" if same else "unknown"
 
 
 def override_rotary_position(actual_position, pose):

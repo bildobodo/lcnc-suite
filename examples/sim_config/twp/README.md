@@ -91,7 +91,9 @@ The gateway's G54 row is seeded from the helper's datum pins after every
 M535 write (STAT carries only the ACTIVE fixture, and LinuxCNC writes the
 var file at shutdown), and the payload publishes the W1 stamp angles
 (`wcs_prov_a`) so the client never compares a tilted-stamp row against the
-table-frame datum.
+table-frame datum. A stamp's kinematics slot at −1 says the angle is unknown:
+the gateway writes it in the block of every G10 that changes X/Y/Z, M535 before
+its row, and G68.2 / G68.3 refuse such a row.
 
 G59..G59.3 hold the plane frame's origin in TOOL coordinates and are the
 remap's to write. A touch-off never targets them: the gateway's `touchoff`

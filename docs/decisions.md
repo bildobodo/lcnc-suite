@@ -13074,17 +13074,19 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Tests.** `test_controller_rest.py` (the rule), `test_rest_gateway.py` (through the handlers: what reaches the controller), `test_cal_gateway.py`, `choices.spec.ts` (the amber key, Manual once more, both orders of reply and status).
 
-## 2026-12-22 — A work offset's record is unknown until it is proven (3b-2 D, plan v13 D)
+## 2026-12-22 — A work offset's record is unknown until it is proven (3b-2 D, plan v14, Codex R765 / R766)
 
 **What was wrong.** On a machine with an A axis a touch-off's table angle is stamped by a second line after the G10, and the parameter file holds both only as of the last synch. G54 (0,0,0) stamped at A30°, cleared at A0°, the stamp line failed: the reply said ok, and the next start of the gateway read A30° back from the file. The offset's X/Y/Z are the same, so the check against them passed, and → Zero turned the table to 30°.
 
-**Decision.** A change of a row is noted on the disk before its line goes out and ends only with a fresh parameter file that shows the offset and the stamp it expects. Until then the angle is unknown: → Zero refuses, the page says so. The note lies beside the parameter file and is bound to its path.
+**Decision.** "Its angle is unknown" stands in the block of the G10 itself (`#5231=1 #5232=-1`), the stamp follows in a block of its own. The interpreter holds and saves offset and word together, so a cut at any point — a refusal, a stop, a lost connection, an end of the gateway or of LinuxCNC — leaves a row that says so itself, to the gateway and to the remap alike. The gateway believes a record only when it read it from a parameter file saved for that question.
 
-**Rejected.** The check of X/Y/Z alone (the same numbers at another angle). A note in the log directory (another `LCNC_LOG_DIR` would lose it), or bound to the LinuxCNC instance (LinuxCNC saves the half change at its end). The stamp line's DONE as the proof (nothing is saved yet). "No valid stamp, so A=0" for a row of mixed or unproven angles.
+**Measured (2026-12-22).** On the sim's real task: `G10 L2 P9 X1 Y2 Z3 #5391=1 #5392=-1` took both. In `rs274`: a G10 refused while READING changes nothing; one that fails while EXECUTING (an I word, L20 with R, cutter compensation on) leaves the parameters of its block set and the offset old — which is why a finished stamp must not stand there.
 
-**Consequence.** A partial touch-off at another table angle now closes → Zero for that offset until it is cleared, or X, Y and Z are set in one touch-off; it used to run to A=0. After a Clear, axis by axis works as ever. A 3-axis machine has none of this.
+**Rejected.** The check of X/Y/Z alone (the same numbers at another angle). A note in a file beside the parameter file, written before the line and ended by a fresh parameter file (built first, Codex R765: six findings, four of them on the file itself — a cancel between the two files, a damaged note, a note the remap cannot see, a disk wait in front of a stop). The stamp in the G10's own block. The stamp line's DONE as the proof for a later session (nothing is saved yet). "No valid stamp, so A=0" for a row of mixed or unproven angles. Reading the record for the display alone (a synch nobody asked for): the page says unknown until the first → Zero or partial touch-off.
 
-**Tests.** `test_wcs_pending.py` (what ends a change, the file), `test_wcs_records_gateway.py` (every writer on a machine with its own interpreter and parameter file, restarts in between), `twpPose.test.ts`, `programZero.test.ts`.
+**Consequence.** A partial touch-off at another table angle now closes → Zero for that offset until it is cleared, or X, Y and Z are set in one touch-off; it used to run to A=0. After a Clear, axis by axis works as ever. A routine that writes the offset itself (the probing routines' `G10`) refutes an older stamp: → Zero then asks for a new touch-off instead of turning the table to the old angle; on a row never recorded nothing changes. Recognising such writes and recording them is a package of its own. A 3-axis machine has none of this.
+
+**Tests.** `test_wcs_records_gateway.py` (every writer on a machine with its own interpreter and parameter file, restarts, cuts, missing rows; the remap's own functions), `test_twp_prov.py` (the order of the remap's words), `test_gateway_util.py`, `twpPose.test.ts`, `programZero.test.ts`; live: `twp_capture_check.py` section H, `twp_record_restart_check.py` (LinuxCNC restarted between the G10 and its stamp, a row missing in the file).
 
 ## 2026-12-22 — Run from line's spindle does not run on alone (3b-2 C, plan v13 C.1–C.7)
 

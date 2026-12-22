@@ -1,30 +1,41 @@
-"""A work offset's record through the gateway (3b-2 D, Codex R683 MT683-06,
-R714 MT714-06, R715): a change is noted before its G10 and ends only with a
-fresh parameter file that shows its offset and its stamp. The controller here
-has an interpreter of its own: rows, stamps and a parameter file it writes at
-a synch, under a new inode, as LinuxCNC does."""
+"""A work offset's record through the gateway (3b-2 D, plan v14, Codex R765 /
+R766): "its angle is unknown" stands in the block of the G10 that changes the
+row, the stamp follows in a block of its own, and nothing the gateway did not
+read from a fresh parameter file counts. The controller here has an
+interpreter of its own, as rs274ngc_pre.cc has it: a block's parameters are
+taken before its G10 runs, a synch saves the rows the file already has under a
+new inode, and a row the file lacks reads 0 after a start."""
+import ast
 import asyncio
 import contextlib
+import logging
 import os
 import re
+import runpy
 import tempfile
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import linuxcnc
 
 import coord_fixture
 import gateway
-import wcs_pending as wp
-from command_policy import WCS_RECORD_UNKNOWN
+import link_fixture
+from command_policy import WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN
 from link_fixture import current
 from test_admission_fields import _Base, _payload, _run
 
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
+TWP = Path(__file__).resolve().parent.parent / "examples" / "sim_config" / "twp" / "python"
+twp_prov = runpy.run_path(str(TWP / "twp_prov.py"))
 P1 = gateway.wcs_prov_params(1)
 AT30 = {"kins": 0.0, "a": 30.0, "x": 0.0, "y": 0.0, "z": 0.0}
+UNKNOWN = f" #{P1['stamped']}=1.000000 #{P1['kins']}=-1.000000"
+FULL = {"cmd": "touchoff", "axes": {"X": 0.0, "Y": 0.0, "Z": 0.0}}
+Z_ALONE = {"cmd": "touchoff", "axes": {"Z": 1.0}}
 
 
 @contextlib.contextmanager
@@ -40,17 +51,18 @@ def _refusing(prefix):
         yield
 
 
-def _held_after(prefix):
-    """The write of each line that begins with `prefix` went out, its handler
-    hears nothing of it any more."""
+def _held(prefix, sent):
+    """The handler hangs at each line that begins with `prefix`: before it
+    goes out, or (`sent`) after."""
     def held(real, reached):
-        async def after(conn, command, *a, **k):
-            r = await real(conn, command, *a, **k)
-            if command.name == "mdi" and command.args[0].startswith(prefix):
+        async def at(conn, command, *a, **k):
+            hit = command.name == "mdi" and command.args[0].startswith(prefix)
+            r = await real(conn, command, *a, **k) if sent or not hit else None
+            if hit:
                 reached.set()
                 await asyncio.Event().wait()
             return r
-        return after
+        return at
     return held
 
 
@@ -70,8 +82,10 @@ class _Machine(_Base):
         coord_fixture.interim(self)
         self.reader.snapshot(kins_type=0, z_eoffset_enable=False, z_eoffset=0.0)
         self.params = {n: 0.0 for n in range(5221, 5401)}
+        self.rows = set(self.params)               # the rows the parameter file has
         self.stamp(1, AT30)
-        self.refused = lambda line: False          # lines LinuxCNC ends in an error
+        self.refused = lambda line: False          # lines the interpreter refuses while reading
+        self.fails = lambda line: False            # ... whose G10 fails while executing
         self.synchs = True
         st = current().stat
         st.g92_offset = (0.0,) * 9
@@ -79,16 +93,14 @@ class _Machine(_Base):
         self.table(0.0)
         self._show()
         self._save()
-        rec, prov, ens, ok = gateway._wcs_records, dict(gateway._prov_cache), set(gateway._prov_rows_ensured), gateway._prov_rows_ok
+        prov, ens = dict(gateway._prov_cache), set(gateway._prov_rows_ensured)
         rows = [dict(r) for r in gateway._wcs_cache]
 
         def restore():
-            rec.forget()
             gateway._prov_cache.clear()
             gateway._prov_cache.update(prov)
             gateway._prov_rows_ensured.clear()
             gateway._prov_rows_ensured.update(ens)
-            gateway._prov_rows_ok = ok
             for r, old in zip(gateway._wcs_cache, rows):
                 r.clear()
                 r.update(old)
@@ -140,57 +152,62 @@ class _Machine(_Base):
 
     def _save(self):
         with open(self.var + ".new", "w") as f:
-            f.writelines(f"{n}\t{v:.6f}\n" for n, v in sorted(self.params.items()))
+            f.writelines(f"{n}\t{self.params[n]:.6f}\n" for n in sorted(self.rows))
         os.replace(self.var + ".new", self.var)
 
     def _synch(self):
         self.cmd.calls.append(("task_plan_synch", (), {}))
         if self.synchs:
+            with open(self.var) as f:              # rows the gateway added meanwhile are saved too
+                self.rows |= {int(x.split()[0]) for x in f}
             self._save()
         self.rc = linuxcnc.RCS_DONE if self.synchs else linuxcnc.RCS_ERROR
         return 0
 
     def _mdi(self, line):
         self.cmd.calls.append(("mdi", (line,), {}))
-        self.note_at_g10(line)
-        self.rc = linuxcnc.RCS_ERROR if self.refused(line) else linuxcnc.RCS_DONE
-        if self.rc == linuxcnc.RCS_ERROR:
+        bad = self.refused(line)
+        late = not bad and self.fails(line)
+        self.rc = linuxcnc.RCS_ERROR if bad or late else linuxcnc.RCS_DONE
+        if bad:
             return 0
-        g10 = re.match(r"G10 L(2|20) P(\d) (.*)", line)
-        if g10:
+        for n, v in re.findall(r"#(\d+)=(\S+)", line):       # the parameters first
+            self.params[int(n)] = float(v)
+        g10 = re.match(r"G10 L(2|20) P(\d) ([^#]*)", line)
+        if late:
+            pass
+        elif g10:
             base = 5221 + (int(g10[2]) - 1) * 20
             pos = current().stat.position
             for w in g10[3].split():
                 i = "XYZABCUVWR".index(w[0])
                 self.params[base + i] = float(w[1:]) if g10[1] == "2" else pos[i] - float(w[1:])
         elif line.startswith("o<twp_touchoff>"):
-            self.m535()
-        else:
-            for n, v in re.findall(r"#(\d+)=(\S+)", line):
-                self.params[int(n)] = float(v)
+            self.m535(int(line.split("[")[1].split("]")[0]))
         self._show()
         return 0
 
-    def m535(self):
-        self.params.update({5221: 4.0, 5222: 5.0, 5223: 6.0})
-        self.stamp(1, {"kins": 0.0, "a": 0.0, "x": 4.0, "y": 5.0, "z": 6.0})
-
-    noted = None
-
-    def note_at_g10(self, line):
-        """What the DISK says at the moment the line reaches LinuxCNC."""
-        if line.startswith(("G10", "o<twp")):
-            r = wp.Records()
-            r.load(self.var)
-            self.noted = (self.noted or []) + [(line.split(" ")[2] if line.startswith("G10") else "P1", sorted(r.rows))]
+    def m535(self, mask):
+        """The remap's own order (remap.py M535), on its own functions."""
+        ends = mask & 7 == 7 or twp_prov["record_holds"](self.params, 1, [self.params[n] for n in (5221, 5222, 5223)])
+        twp_prov["write_unknown"](self.params, 1)
+        xyz = [4.0, 5.0, 6.0] if mask & 7 == 7 else [self.params[5221], self.params[5222], 6.0]
+        self.params.update(zip((5221, 5222, 5223), xyz))
+        if ends:
+            twp_prov["write_record"](self.params, 1, xyz)
 
     def linuxcnc_ends_and_starts(self):
+        self._save()
+        self.params = {n: self.params[n] if n in self.rows else 0.0 for n in self.params}
+
+    def lose(self, *names):
+        """The parameter file without these rows of G54's record."""
+        self.rows -= {P1[k] for k in names}
         self._save()
 
     # --- the gateway ---------------------------------------------------------
     def gateway_starts(self):
-        """A gateway without a memory; what it knows is on the disk."""
-        gateway._wcs_records.forget()
+        """A gateway without a memory."""
         gateway._prov_cache.clear()
         gateway._prov_rows_ensured.clear()
         for i, r in enumerate(gateway._wcs_cache):
@@ -202,12 +219,15 @@ class _Machine(_Base):
         r = self._send({"cmd": "go_to_zero"})
         return r, [a[0] for name, a, _k in self.cmd.calls[n:] if name == "mdi"]
 
-    def assertUnknown(self, row=1):
-        self.assertEqual(gateway._wcs_records.open_flags()[row - 1], True)
+    def assertUnknown(self, row=1, why=WCS_RECORD_UNKNOWN):
         r, lines = self.zero()
-        self.assertEqual((r, lines), ({"ok": False, "error": WCS_RECORD_UNKNOWN}, []))
+        self.assertEqual((r, [x for x in lines if x.startswith("O<")]), ({"ok": False, "error": why}, []))
+        self.assertEqual(self.shown(row), (None, True) if why == WCS_RECORD_UNKNOWN else (30.0, False))
+
+    def shown(self, row=1):
+        """The status: the angle, and whether it is unknown."""
         st = gateway._status_runtime
-        self.assertIsNone(st._get_prov_a()[row - 1], "no angle is shown for it")
+        return st._get_prov_a()[row - 1], st._get_prov_open()[row - 1]
 
     def assertReturnsTo(self, a):
         r, lines = self.zero()
@@ -217,28 +237,84 @@ class _Machine(_Base):
 
 CLEAR = {"cmd": "clear_wcs", "target": "G54"}
 STAMP = f"#{P1['kins']}="
+WRITERS = (CLEAR, {"cmd": "clear_wcs", "target": "all"}, {"cmd": "set_wcs", "target": "G54", "x": 1.0, "y": 0.0, "z": 0.0},
+           {"cmd": "set_wcs", "target": "G54", "x": 1.0}, FULL, {"cmd": "touchoff", "axes": {"X": 0.0}})
+
+
+class TestTheBlock(_Machine):
+
+    def test_every_offset_line_says_unknown_and_the_stamp_is_a_line_of_its_own(self):
+        for msg in WRITERS:
+            with self.subTest(**msg):
+                n = len(self._mdi_lines())
+                self.assertTrue(self._send(msg)["ok"])
+                lines = self._mdi_lines()[n:]
+                g10 = [x for x in lines if x.startswith("G10")]
+                self.assertEqual(len(g10), 9 if msg.get("target") == "all" else 1)
+                self.assertTrue(g10[0].endswith(UNKNOWN), g10[0])
+                self.assertTrue(all(re.search(r"#\d+=1\.0+ #\d+=-1\.0+$", x) for x in g10), g10)
+
+    def test_a_rotation_or_a_rotary_letter_alone_leaves_the_record(self):
+        self.assertReturnsTo(30.0)
+        for msg in ({"cmd": "set_wcs", "target": "G54", "r": 5.0}, {"cmd": "set_wcs", "target": "G54", "a": 2.0},
+                    {"cmd": "touchoff", "axes": {"A": 0.0}}):
+            with self.subTest(**msg):
+                n = len(self._mdi_lines())
+                self.assertTrue(self._send(msg)["ok"])
+                lines = self._mdi_lines()[n:]
+                self.assertEqual((len(lines), "#" in lines[0]), (1, False))
+                self.assertReturnsTo(30.0)
+
+    def test_the_whole_line_is_measured_before_the_mode_switch(self):
+        """The words behind the G10 count (the interpreter's own limit)."""
+        seen = []
+        real = gateway.mdi_line_refusal
+
+        def judge(line):
+            seen.append(line)
+            return real(line) or "too long"
+        with mock.patch.object(gateway, "mdi_line_refusal", judge):
+            for msg in WRITERS[2:]:
+                self.assertIn("too long", self._send(msg)["error"])
+        self.assertTrue(all("=-1.000000" in x for x in seen), seen)
+
+    def test_no_a_axis_nothing_of_it(self):
+        current().stat.axis_mask = 0b111
+        current().stat.joints = 3
+        with mock.patch.object(gateway, "_wcs_records_read", side_effect=AssertionError("nothing to read")):
+            for msg in WRITERS:
+                r = self._send(msg)
+                self.assertTrue(r["ok"], r)
+                self.assertNotIn("record", r)
+            self.assertFalse(any("#" in x for x in self._mdi_lines()))
+            self.assertTrue(self.zero()[0]["ok"])
+        self.assertIsNone(gateway._status_runtime._get_prov_open())
 
 
 class TestTheOldAngleDoesNotComeBack(_Machine):
 
-    def test_before_any_change_the_stamp_counts(self):
+    def test_unknown_until_it_is_read_and_then_the_stamp_counts(self):
+        self.assertEqual(self.shown(), (None, True), "the file at the start is no word on the interpreter")
         self.assertReturnsTo(30.0)
+        self.assertEqual(self.shown(), (30.0, False))
+        n = self._names().count("task_plan_synch")
+        self.assertReturnsTo(30.0)
+        self.assertEqual(self._names().count("task_plan_synch"), n, "read once")
 
     def test_a_clear_that_went_through_returns_to_the_new_angle(self):
+        self.table(42.0)
         r = self._send(CLEAR)
         self.assertTrue(r["ok"], r)
         self.assertNotIn("record", r)
-        self.assertEqual(self.noted, [("P1", [1])], "noted on the disk before the G10")
-        self.assertReturnsTo(0.0)
+        self.assertReturnsTo(42.0)
         self.gateway_starts()
-        self.assertReturnsTo(0.0)
+        self.assertReturnsTo(42.0)
 
     def test_the_same_xyz_whose_stamp_line_fails(self):
         """MT683-06 as Codex built it: (0,0,0) at A30, cleared at A0, the
-        stamp line fails — and the file goes on showing A30."""
+        stamp line fails."""
         self.refused = lambda line: line.startswith(STAMP)
-        r = self._send(CLEAR)
-        self.assertEqual(r.get("record"), "G54: record not confirmed")
+        self.assertEqual(self._send(CLEAR).get("record"), "G54: record not confirmed")
         self.assertUnknown()
         self.gateway_starts()
         self.assertUnknown()
@@ -246,172 +322,158 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         self.gateway_starts()
         self.assertUnknown()
 
-    def test_the_same_xyz_whose_stamp_no_synch_saved(self):
-        """The stamp is in the interpreter, the file still has A30; the
-        gateway alone starts anew. The next → Zero has it saved."""
-        with mock.patch.object(gateway, "_wcs_change_proven", mock.AsyncMock()):
-            self._send(CLEAR)
+    def test_a_file_from_before_the_change_that_agrees_with_itself(self):
+        """The gateway ends right after its line, nothing was saved: offset
+        and stamp in the file are both of A30, the interpreter knows better."""
+        lines = len(self._mdi_lines())
+        self._cancelled(CLEAR, ("_cmd_blocking", _held("G10", True)))
+        self.assertEqual(len(self._mdi_lines()), lines + 1)
         self.gateway_starts()
-        self.assertTrue(gateway._wcs_records.is_open(1))
-        self.assertNotIn(1, gateway._prov_cache, "A30 from the file is not believed")
-        self.synchs = False
+        self.assertEqual(self.shown(), (None, True))
+        with open(self.var) as f:
+            self.assertIn(f"{P1['a']}\t30.000000\n", f.read())
         self.assertUnknown()
-        self.synchs = True
-        self.assertReturnsTo(0.0)
-        self.assertFalse(gateway._wcs_records.is_open(1))
 
-    def test_a_synch_that_ended_in_an_error_proves_nothing(self):
-        """Whatever wrote the file: a save that is no answer of this synch's."""
-        def synch():
-            self.cmd.calls.append(("task_plan_synch", (), {}))
-            self._save()
-            stamped = any(c[0] == "mdi" and c[1][0].startswith(STAMP) for c in self.cmd.calls)
-            self.rc = linuxcnc.RCS_ERROR if stamped else linuxcnc.RCS_DONE
-            return 0
-        with mock.patch.object(self.cmd, "task_plan_synch", synch):
-            r = self._send(CLEAR)
-        self.assertEqual(r.get("record"), "G54: record not confirmed", r)
-        self.assertTrue(gateway._wcs_records.is_open(1))
-
-    def test_a_gateway_that_ends_between_the_offset_and_the_stamp(self):
-        for how in ("gateway", "linuxcnc too"):
-            with self.subTest(how):
-                with mock.patch.object(gateway, "_stamp_wcs_provenance", mock.AsyncMock(return_value={})), \
-                        mock.patch.object(gateway, "_wcs_change_proven", mock.AsyncMock()):
-                    self._send(CLEAR)
-                if how != "gateway":
-                    self.linuxcnc_ends_and_starts()
+    def test_a_g10_that_fails_while_executing(self):
+        """The old offset, and "unknown" beside it: the strict side."""
+        self.fails = lambda line: line.startswith("G10")
+        for msg in WRITERS:
+            with self.subTest(**msg):
+                self.stamp(1, AT30)
+                self.params.update({5221: 0.0, 5222: 0.0, 5223: 0.0})
                 self.gateway_starts()
+                r = self._send(msg)
+                self.assertFalse(r["ok"], r)
+                self.assertIn("G54: record not confirmed", r["record"])
                 self.assertUnknown()
 
-    def test_a_cancel_between_the_offset_and_the_stamp(self):
-        async def go():
-            reached = asyncio.Event()
-
-            async def hang(*_a, **_k):
-                reached.set()
-                await asyncio.Event().wait()
-            with mock.patch.object(gateway, "_stamp_wcs_provenance", hang):
-                gateway._shared_status = _payload()
-                task = asyncio.ensure_future(gateway.handle_command(CLEAR, True))
-                await asyncio.wait_for(reached.wait(), 5)
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-        _run(go())
-        self.assertUnknown()
-
-    def test_a_saved_file_without_a_new_inode_proves_nothing(self):
-        real = self._save
+    def test_no_fresh_file_no_record(self):
+        def failed():
+            self.cmd.calls.append(("task_plan_synch", (), {}))
+            self._save()                 # whatever wrote it: no answer of this synch's
+            self.rc = linuxcnc.RCS_ERROR
+            return 0
 
         def in_place():
-            with open(self.var, "w") as f:
-                f.writelines(f"{n}\t{v:.6f}\n" for n, v in sorted(self.params.items()))
-        with mock.patch.object(gateway, "_wcs_change_proven", mock.AsyncMock()):
-            self._send(CLEAR)
-        self._save = in_place
-        self.assertUnknown()
-        self._save = real
-        self.assertReturnsTo(0.0)
+            self.cmd.calls.append(("task_plan_synch", (), {}))
+            with open(self.var, "r+") as f:
+                f.write(f.read())
+            self.rc = linuxcnc.RCS_DONE
+            return 0
+        for synch in (failed, in_place):
+            with self.subTest(synch.__name__), mock.patch.object(self.cmd, "task_plan_synch", synch):
+                self.assertUnknown()
+        self.assertReturnsTo(30.0)
 
-    def test_another_log_directory_does_not_lose_it(self):
-        self.refused = lambda line: line.startswith(STAMP)
-        self._send(CLEAR)
-        with mock.patch.dict(os.environ, {"LCNC_LOG_DIR": tempfile.gettempdir()}):
-            self.gateway_starts()
-            self.assertUnknown()
+    def test_on_in_auto_the_switch_comes_before_the_synch(self):
+        """LinuxCNC takes no synch ON in AUTO, where a loaded program leaves it."""
+        st = current().stat
+        st.task_mode = linuxcnc.MODE_AUTO
+        r = self._send({"cmd": "go_to_zero"}, task_mode=linuxcnc.MODE_AUTO)
+        self.assertTrue(r["ok"], r)
+        names = self._names()
+        self.assertLess(names.index("mode"), names.index("task_plan_synch"))
+
+    def test_another_link_forgets_what_was_read(self):
+        self.assertReturnsTo(30.0)
+        conn = current()
+        link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
+        with gateway._link_lock:
+            gateway._clear_session_caches()
+        self.assertEqual(self.shown(), (None, True))
+
+    def test_a_link_replaced_while_it_is_read_adopts_nothing(self):
+        real, done = gateway._synch_interp_params, []
+
+        async def synch():
+            r = await real()
+            if not done:
+                done.append(1)
+                conn = current()
+                link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
+            return r
+        with mock.patch.object(gateway, "_synch_interp_params", synch):
+            r, lines = self.zero()
+        self.assertFalse(r["ok"], r)
+        self.assertEqual((lines, gateway._prov_cache), ([], {}))
+        self.assertReturnsTo(30.0)
+
+    def test_a_stop_comes_in_while_the_file_is_read(self):
+        for nth in (1, 2):                  # before the synch, and after it
+            with self.subTest(nth=nth):
+                self.gateway_starts()
+                self._stopped_at_read(nth)
+
+    def _stopped_at_read(self, nth):
+        """MT-I239: an Abort waits for no disk, and what it preempts
+        (_preempt_inflight cancels the handler) sends nothing more."""
+        async def go():
+            loop, reached, release = asyncio.get_running_loop(), asyncio.Event(), threading.Event()
+            real, reads = gateway.read_var_snapshot, []
+
+            def slow(path, keys):
+                reads.append(1)
+                if len(reads) == nth:
+                    loop.call_soon_threadsafe(reached.set)
+                    release.wait(5)
+                return real(path, keys)
+            with mock.patch.object(gateway, "read_var_snapshot", slow):
+                gateway._shared_status = _payload(g5x_index=1, kins_type=0)
+                task = asyncio.create_task(gateway.handle_command({"cmd": "go_to_zero"}, True))
+                try:
+                    await asyncio.wait_for(reached.wait(), 5)
+                    task.cancel()
+                    stop = await asyncio.wait_for(gateway.handle_command({"cmd": "abort"}, False), 2)
+                finally:
+                    release.set()
+                return stop, (await asyncio.gather(task, return_exceptions=True))[0]
+        stop, r = _run(go())
+        self.assertTrue(stop["ok"], stop)
+        self.assertIsInstance(r, asyncio.CancelledError)
+        self.assertFalse(any(x.startswith("O<") for x in self._mdi_lines()))
 
 
 class TestWhatWasNotWritten(_Machine):
 
-    def test_no_note_no_change(self):
-        """The note cannot be written: no G10 goes out, for any writer."""
-        for msg in (CLEAR, {"cmd": "set_wcs", "target": "G54", "x": 1.0}, {"cmd": "touchoff", "axes": {"X": 0.0}}):
-            with self.subTest(cmd=msg["cmd"]), \
-                    mock.patch.object(wp, "atomic_write_bytes", side_effect=PermissionError("read only")):
-                n = len(self._mdi_lines())
-                self.assertEqual(self._send(msg), {"ok": False, "error": gateway.WCS_RECORD_NOT_NOTED})
-                self.assertEqual(self._mdi_lines()[n:], [])
-        self.assertReturnsTo(30.0)
-
     def test_a_write_refused_at_its_last_moment_leaves_the_record_as_it_was(self):
-        for msg in (CLEAR, {"cmd": "clear_wcs", "target": "all"}, {"cmd": "set_wcs", "target": "G54", "x": 1.0},
-                    {"cmd": "touchoff", "axes": {"X": 0.0}}):
+        self.assertReturnsTo(30.0)
+        for msg in WRITERS:
             with self.subTest(**msg), _refusing("G10"):
                 self.assertEqual(self._send(msg), {"ok": False, "error": "closed meanwhile"})
-                self.assertEqual(gateway._wcs_records.rows, {})
-        self.assertReturnsTo(30.0)
-
-    WRITERS = (CLEAR, {"cmd": "clear_wcs", "target": "all"}, {"cmd": "set_wcs", "target": "G54", "x": 1.0},
-               {"cmd": "touchoff", "axes": {"X": 0.0}})
+                self.assertEqual(self.shown(), (30.0, False))
 
     def test_a_cancel_before_the_line_leaves_the_record_as_it_was(self):
-        def held(real, reached):
-            async def wait(conn, command, *a, **k):
-                if command.name == "mdi" and command.args[0].startswith("G10"):
-                    reached.set()
-                    await asyncio.Event().wait()
-                return await real(conn, command, *a, **k)
-            return wait
-        for msg in self.WRITERS:
-            with self.subTest(**msg):
-                self.assertEqual(self._cancelled(msg, ("_cmd_blocking", held)), [])
-                self.assertEqual(gateway._wcs_records.rows, {})
         self.assertReturnsTo(30.0)
-
-    def test_a_cancel_while_the_note_is_written_takes_it_back(self):
-        def held(real, reached):
-            async def slow(fn, *a):
-                def go():
-                    r = fn(*a)
-                    if gateway._wcs_records.rows and not reached.is_set():
-                        loop.call_soon_threadsafe(reached.set)
-                        threading.Event().wait(0.2)
-                    return r
-                loop = asyncio.get_running_loop()
-                return await real(go)
-            return slow
-        for msg in self.WRITERS:
+        for msg in WRITERS:
             with self.subTest(**msg):
-                self.assertEqual(self._cancelled(msg, ("_var_file_thread", held)), [])
-                self.assertEqual(gateway._wcs_records.rows, {})
-                disk = wp.Records()
-                disk.load(self.var)
-                self.assertEqual(disk.rows, {})
-        self.assertReturnsTo(30.0)
+                self.assertEqual(self._cancelled(msg, ("_cmd_blocking", _held("G10", False))), [])
+                self.assertEqual(self.shown(), (30.0, False))
 
-    def test_a_cancel_whose_note_cannot_be_taken_back_is_a_cancel(self):
-        def held(real, reached):
-            async def once(fn, *a):
-                r = await real(fn, *a)
-                if gateway._wcs_records.rows and not reached.is_set():
-                    reached.set()
-                    self.enterContext(mock.patch.object(wp, "atomic_write_bytes", side_effect=PermissionError("read only")))
-                    await asyncio.Event().wait()
-                return r
-            return once
-        self.assertEqual(self._cancelled(CLEAR, ("_var_file_thread", held)), [])
-        self.assertEqual(sorted(gateway._wcs_records.rows), [1], "still noted: the strict side")
-
-    def test_a_cancel_after_the_line_leaves_that_row_open(self):
+    def test_a_cancel_after_the_line_leaves_that_row_unknown(self):
         """Clear All: G54's line is out, the eight behind it never go."""
-        for msg in self.WRITERS:
+        for msg in WRITERS:
             with self.subTest(**msg):
-                self.assertEqual(len(self._cancelled(msg, ("_cmd_blocking", _held_after("G10")))), 1)
-                self.assertEqual(sorted(gateway._wcs_records.rows), [1])
-                self.assertUnknown()
                 self.assertNotIn("record", self._send(CLEAR))
+                self.assertEqual(len(self._cancelled(msg, ("_cmd_blocking", _held("G10", True)))), 1)
+                self.assertUnknown()
+
+    def test_a_cancel_at_the_stamp_line_is_read_from_the_interpreter(self):
+        """MT-I235: the angle is not lost, and never 0."""
+        self.table(42.0)
+        self._cancelled(CLEAR, ("_cmd_blocking", _held(STAMP, True)))
+        self.assertEqual(self.shown(), (None, True))
+        self.assertReturnsTo(42.0)
+        self._cancelled(CLEAR, ("_cmd_blocking", _held(STAMP, False)))
+        self.assertUnknown()
 
     def test_a_clear_of_all_that_stops_half_way(self):
-        """G54 cleared and proven, G55 failed: unknown, the rest untouched."""
+        """G54 cleared and stamped, G55 failed: unknown, the rest untouched."""
         self.refused = lambda line: line.startswith("G10 L2 P2")
+        self.gateway_starts()
         r = self._send({"cmd": "clear_wcs", "target": "all"})
         self.assertFalse(r["ok"], r)
         self.assertEqual(r["record"], "G55: record not confirmed")
-        self.assertEqual(sorted(gateway._wcs_records.rows), [2])
         self.assertReturnsTo(0.0)
-        current().stat.g5x_index = 2
-        self._show()
-        self.assertUnknown(2)
 
 
 class TestPartialTouchOffs(_Machine):
@@ -422,15 +484,12 @@ class TestPartialTouchOffs(_Machine):
         self.refused = lambda line: False
 
     def test_a_partial_one_does_not_end_an_open_row(self):
-        """At A0, without a valid stamp before it: "never stamped, so A=0"
-        does not hold for a row whose record is unknown."""
         self._open_row()
-        r = self._send({"cmd": "touchoff", "axes": {"Z": 1.0}})
+        r = self._send(Z_ALONE)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["record"], "G54: record not confirmed")
         self.assertUnknown()
-        r = self._send({"cmd": "touchoff", "axes": {"X": 0.0, "Y": 0.0, "Z": 0.0}})
-        self.assertTrue(r["ok"], r)
+        r = self._send(FULL)
         self.assertNotIn("record", r)
         self.assertReturnsTo(0.0)
 
@@ -445,65 +504,204 @@ class TestPartialTouchOffs(_Machine):
             self.assertNotIn("record", r)
         self.assertReturnsTo(20.0)
 
-    def test_nor_by_the_rule_of_a_row_never_stamped(self):
-        """Never stamped, touched off at A30 with the stamp refused, then Z
-        alone at A0: X and Y are of A30, whatever the memory does not know."""
-        self.params[P1["stamped"]] = 0.0
-        self._save()
-        self.gateway_starts()
-        self.table(30.0)
-        self.refused = lambda line: line.startswith(STAMP)
-        self._send({"cmd": "touchoff", "axes": {"X": 0.0, "Y": 0.0, "Z": 0.0}})
-        self.refused = lambda line: False
-        self.table(0.0)
-        r = self._send({"cmd": "touchoff", "axes": {"Z": 1.0}})
-        self.assertTrue(r["ok"], r)
-        self.assertEqual(r["record"], "G54: record not confirmed")
-        self.assertUnknown()
+    def test_the_first_one_of_a_session_reads_the_row_before_it_writes(self):
+        """At the row's own angle it keeps the record, at another it does not."""
+        for a, record in ((30.0, None), (0.0, "G54: record not confirmed")):
+            with self.subTest(a=a):
+                self.stamp(1, AT30)
+                self.params.update({5221: 0.0, 5222: 0.0, 5223: 0.0})
+                self.gateway_starts()
+                self.table(a)
+                r = self._send(Z_ALONE)
+                self.assertEqual((r["ok"], r.get("record")), (True, record))
+                n = self._names()
+                self.assertIn("task_plan_synch", n[:len(n) - n[::-1].index("mdi") - 1])
+
+    def test_a_typed_letter_reads_the_row_too(self):
+        """A typed value is of A0: over a row of A0 the record holds."""
+        for a, record in ((0.0, None), (30.0, "G54: record not confirmed")):
+            with self.subTest(a=a):
+                self.stamp(1, {**AT30, "a": a})
+                self.params.update({5221: 0.0, 5222: 0.0, 5223: 0.0})
+                self.gateway_starts()
+                r = self._send({"cmd": "set_wcs", "target": "G54", "x": 1.0})
+                self.assertEqual((r["ok"], r.get("record")), (True, record))
+
+    def test_a_row_that_cannot_be_read_is_not_a_row_never_recorded(self):
+        """MT-I236: no synch, an unreadable file, a number that is none: Z
+        alone at A0 makes no A0 of the X and Y of A30."""
+        def no_synch():
+            return mock.patch.object(gateway, "_synch_interp_params", mock.AsyncMock(return_value=(None, "auto")))
+
+        def no_file():
+            return mock.patch.object(gateway, "read_var_snapshot", side_effect=OSError("momentarily unreadable"))
+        for how in (no_synch, no_file):
+            with self.subTest(how.__name__):
+                self.stamp(1, AT30)
+                self.params.update({5221: 0.0, 5222: 0.0, 5223: 0.0})
+                self.gateway_starts()
+                with how():
+                    r = self._send(Z_ALONE)
+                self.assertEqual((r["ok"], r["record"]), (True, "G54: record not confirmed"), r)
+                self.assertUnknown()
 
     def test_mixed_angles_are_unknown_until_a_full_touch_off(self):
-        r = self._send({"cmd": "touchoff", "axes": {"Z": 1.0}})      # A30 before, A0 now
-        self.assertEqual(r["provenance"]["action"], "cleared_mixed_angle")
-        self.assertIsNone(gateway._wcs_records.rows[1].expect, "no file can show an end")
+        r = self._send(Z_ALONE)      # A30 before, A0 now
+        self.assertEqual(r["provenance"]["action"], "unknown")
         self.assertUnknown()
         self.gateway_starts()
         self.assertUnknown()
+        self.assertNotIn("record", self._send(FULL))
+        self.assertReturnsTo(0.0)
 
-    def test_a_never_stamped_row_keeps_the_rule_of_a0(self):
+    def test_a_row_never_recorded_keeps_the_rule_of_a0(self):
         self.params[P1["stamped"]] = 0.0
         self._save()
         self.gateway_starts()
         self.assertReturnsTo(0.0)
-        r = self._send({"cmd": "touchoff", "axes": {"Z": 1.0}})
+        self.assertEqual(self.shown(), (None, False))
+        r = self._send(Z_ALONE)
         self.assertNotIn("record", r)
         self.assertReturnsTo(0.0)
 
-    def test_a_rotation_or_a_rotary_letter_alone_leaves_the_record(self):
-        for msg in ({"cmd": "set_wcs", "target": "G54", "r": 5.0}, {"cmd": "set_wcs", "target": "G54", "a": 2.0},
-                    {"cmd": "touchoff", "axes": {"A": 0.0}}):
+    def test_a_row_never_recorded_touched_off_tilted_in_part(self):
+        self.params[P1["stamped"]] = 0.0
+        self.table(30.0)
+        self.gateway_starts()
+        self.assertEqual(self._send(Z_ALONE)["record"], "G54: record not confirmed")
+        self.assertUnknown()
+
+
+class TestAForeignG10(_Machine):
+    """A program or a probing routine writes G54 itself: its stamp is of
+    another offset (Codex R766, Q766-3)."""
+
+    def _foreign(self, z):
+        self.params[5223] = z
+        gateway._wcs_cache[0]["z"] = z
+        self._show()
+
+    def test_zero_is_refused_until_the_next_full_touch_off(self):
+        self.assertReturnsTo(30.0)
+        self._foreign(7.0)
+        self.assertUnknown(why=WCS_RECORD_REFUTED)
+        self.gateway_starts()
+        self.assertUnknown(why=WCS_RECORD_REFUTED)
+        self._send(FULL)
+        self.assertReturnsTo(0.0)
+
+    def test_a_partial_touch_off_makes_no_record_of_it(self):
+        self._foreign(7.0)
+        self.table(30.0)
+        self.assertEqual(self._send({"cmd": "touchoff", "axes": {"X": 0.0}})["record"], "G54: record not confirmed")
+        self.assertUnknown()
+
+    def test_an_offset_that_cannot_be_read_confirms_nothing(self):
+        self.assertReturnsTo(30.0)
+        with mock.patch.object(gateway, "safe_get", lambda *_a: None):
+            self.assertEqual(gateway._wcs_record_why(1), WCS_RECORD_UNKNOWN)
+
+    def test_what_a_program_recorded_itself_is_read(self):
+        """M535 in a program: another offset, and its own record."""
+        self.assertReturnsTo(30.0)
+        self.m535(7)
+        self._show()
+        self.assertReturnsTo(0.0)
+
+    def test_a_row_never_recorded_has_nothing_to_refute(self):
+        self.params[P1["stamped"]] = 0.0
+        self.gateway_starts()
+        self.assertReturnsTo(0.0)
+        self._foreign(7.0)
+        self.assertReturnsTo(0.0)
+
+
+class TestTheRowsInTheFile(_Machine):
+
+    def test_one_missing_row_does_not_bring_the_old_angle_back(self):
+        """Codex R766 MT766-01: without #5232 the "unknown" is not saved, and
+        the gap reads 0 — A30 valid — after the next start."""
+        for lost in (("kins",), ("stamped",), ("a", "x")):
+            with self.subTest(lost=lost):
+                self.stamp(1, AT30)
+                self.params.update({5221: 0.0, 5222: 0.0, 5223: 0.0})
+                self.lose(*lost)
+                self.linuxcnc_ends_and_starts()
+                self.gateway_starts()
+                self.assertNotIn(self.var, gateway._prov_rows_ensured, "a command heals it, no background task")
+                self.assertUnknown()
+                self.assertIn(self.var, gateway._prov_rows_ensured)
+                self.linuxcnc_ends_and_starts()
+                self.gateway_starts()
+                self.assertUnknown()
+                self.assertNotIn("record", self._send(FULL))
+                self.assertReturnsTo(0.0)
+
+    def test_it_is_healed_before_the_first_write(self):
+        for msg in WRITERS:
             with self.subTest(**msg):
+                self.lose("kins")
+                self.gateway_starts()
                 n = len(self._mdi_lines())
-                r = self._send(msg)
-                self.assertTrue(r["ok"], r)
-                self.assertEqual(len(self._mdi_lines()[n:]), 1, "no stamp line")
-                self.assertEqual(gateway._wcs_records.rows, {})
-                self.assertReturnsTo(30.0)
+                self.assertTrue(self._send(msg)["ok"])
+                self.assertEqual(self._mdi_lines()[n], UNKNOWN.strip())
+                with open(self.var) as f:
+                    row = f"\n{P1['kins']}\t"
+                    # without a synch since: as the healing itself left it
+                    self.assertIn(row + "-1.0" if msg is FULL else row, f.read())
+
+    def test_a_fixture_without_any_row_was_never_recorded(self):
+        self.params[P1["stamped"]] = self.params[P1["a"]] = 0.0
+        self.lose(*P1)
+        self.gateway_starts()
+        self.assertIn(self.var, gateway._prov_rows_ensured)
+        self.assertReturnsTo(0.0)
+        self.assertNotIn("record", self._send(FULL))
+
+    def test_without_the_rows_nothing_goes_out(self):
+        def no_path():
+            return mock.patch.object(gateway, "_resolve_var_file_path", lambda: None)
+
+        def read_only():
+            return mock.patch.object(gateway, "_write_var_file_updates", side_effect=PermissionError("read only"))
+
+        def no_heal():
+            self.refused = lambda line: line == UNKNOWN.strip()
+            return contextlib.nullcontext()
+        for how in (no_path, read_only, no_heal):
+            self.lose("kins")
+            with how():
+                for msg in (*WRITERS, {"cmd": "go_to_zero"}):
+                    with self.subTest(how.__name__, **msg):
+                        self.gateway_starts()
+                        n = len(self._mdi_lines())
+                        self.assertEqual(self._send(msg), {"ok": False, "error": gateway.WCS_RECORD_NO_ROWS})
+                        self.assertFalse([x for x in self._mdi_lines()[n:] if x != UNKNOWN.strip()])
 
 
 class TestPlane(_Machine):
     """M535 writes G54 and its record itself; the helper's pins show the
     datum later, or never."""
 
+    follows = True          # the helper publishes the datum and advances its sequence
+
     def setUp(self):
         super().setUp()
         self._switchable(twp=True)
         self.pins = {"kins_type": 2, "twp_defined": True, "twp_active": True, "z_eoffset_enable": False,
                      "twp_pose_a": 0.0, "twp_pose_b": 0.0, "twp_pose_c": 0.0,
-                     "twp_datum_x": 0.0, "twp_datum_y": 0.0, "twp_datum_z": 0.0, "twp_datum_seq": 1.0}
+                     "twp_ox": 0.0, "twp_oy": 0.0, "twp_oz": 0.0, "twp_datum_seq": 1.0}
         p = mock.patch.object(gateway, "_settle_datum_after_m535",
                               lambda *a, real=gateway._settle_datum_after_m535, **k: real(*a, **{**k, "timeout_s": 0.1}))
         p.start()
         self.addCleanup(p.stop)
+
+    def m535(self, mask):
+        super().m535(mask)
+        if self.follows and hasattr(self, "pins"):
+            self.pins.update(twp_ox=self.params[5221], twp_oy=self.params[5222],
+                             twp_oz=self.params[5223], twp_datum_seq=self.pins["twp_datum_seq"] + 1)
+            self.reader.snapshot(**self.pins)
 
     def _machine_frame(self):
         current().stat.g5x_index = 1
@@ -519,66 +717,88 @@ class TestPlane(_Machine):
         self._machine_frame()
         return r
 
-    def test_the_remaps_own_record_ends_it(self):
-        """The pins never change (the settle's timeout adopts the OLD datum):
-        the row and the record are the file's."""
+    def test_the_remaps_own_record(self):
         r = self._touch_off()
         self.assertTrue(r["ok"], r)
         self.assertNotIn("record", r)
-        self.assertEqual(self.noted, [("P1", [1])])
         self.assertEqual(gateway._prov_cache[1], {"kins": 0.0, "a": 0.0, "x": 4.0, "y": 5.0, "z": 6.0})
         self.assertEqual([gateway._wcs_cache[0][k] for k in "xyz"], [4.0, 5.0, 6.0])
         self.assertReturnsTo(0.0)
 
-    def test_a_partial_one_through_the_plane_does_not_end_an_open_row(self):
-        """The remap keeps the X/Y of an unknown angle and stamps them A0."""
-        self.assertEqual(self._send({"cmd": "touchoff", "axes": {"Z": 1.0}})["record"], "G54: record not confirmed")
+    def test_a_datum_that_never_settles_is_no_word_on_the_record(self):
+        """The timeout takes the OLD datum over for the display; the record is
+        read when it is needed."""
+        self.follows = False
+        r = self._touch_off()
+        self.assertEqual((r["ok"], r["record"]), (True, "G54: record not confirmed"))
+        self.assertReturnsTo(0.0)
+
+    def test_a_partial_one_does_not_end_an_open_row(self):
+        self.assertEqual(self._send(Z_ALONE)["record"], "G54: record not confirmed")
         r = self._touch_off(Z=0.0)
-        self.assertTrue(r["ok"], r)
-        self.assertEqual(r["record"], "G54: record not confirmed")
+        self.assertEqual((r["ok"], r["record"]), (True, "G54: record not confirmed"))
+        self.assertUnknown()
+        self.gateway_starts()
         self.assertUnknown()
         self.assertNotIn("record", self._touch_off())
         self.assertReturnsTo(0.0)
 
-    def test_a_partial_one_through_the_plane_on_a_known_row(self):
+    def test_a_partial_one_on_a_known_row(self):
         self.assertNotIn("record", self._touch_off(Z=0.0))
         self.assertReturnsTo(0.0)
 
-    def test_a_remap_that_did_not_write_its_record(self):
-        self.m535 = lambda: self.params.update({5221: 4.0})
-        r = self._touch_off()
-        self.assertEqual(r["record"], "G54: record not confirmed")
+    def test_a_partial_one_on_a_row_somebody_else_changed(self):
+        """A program's own G10: its angle is nobody's to say, the letters it
+        set stay in the row."""
+        self.assertReturnsTo(30.0)
+        self.params[5221] = 7.0
+        self._show()
+        self.assertEqual(self._touch_off(Z=0.0)["record"], "G54: record not confirmed")
         self.assertUnknown()
 
-    def test_a_remap_that_ends_in_an_error(self):
+    def test_a_partial_one_on_a_row_that_could_not_be_read_goes_not_out(self):
+        """MT766-02: the remap would stamp A0 where the gateway knows nothing."""
+        self.synchs = False
+        r = self._touch_off(Z=0.0)
+        self.assertEqual(r, {"ok": False, "error": gateway.WCS_RECORD_PLANE_PARTIAL})
+        self.assertFalse(any(x.startswith("o<twp") for x in self._mdi_lines()))
+        self.assertTrue(self._touch_off()["ok"], "all three axes need no predecessor")
+
+    def test_a_whole_one_refused_on_an_open_row_leaves_it_open(self):
+        """MT-I237: the interpreter refuses the line and changes nothing."""
+        self._send(Z_ALONE)
+        self._touch_off(Z=0.0)
         self.refused = lambda line: line.startswith("o<twp")
-        r = self._touch_off()
-        self.assertFalse(r["ok"], r)
-        self.assertEqual(r["record"], "G54: record not confirmed")
+        self.assertFalse(self._touch_off()["ok"])
+        self.assertUnknown()
+
+    def test_a_remap_that_stops_after_its_first_step(self):
+        self.m535 = lambda _mask: twp_prov["write_unknown"](self.params, 1)
+        self.assertEqual(self._touch_off()["record"], "G54: record not confirmed")
         self.assertUnknown()
 
     def test_a_remap_never_sent_leaves_the_record_as_it_was(self):
+        self.assertReturnsTo(30.0)
         with _refusing("o<twp"):
             self.assertEqual(self._touch_off(), {"ok": False, "error": "closed meanwhile"})
-        self.assertEqual(gateway._wcs_records.rows, {})
         self.assertReturnsTo(30.0)
 
     def _capture(self, send=None):
         """The controller takes each step; the helper follows it."""
-        now = dict(self.pins, kins_type=0, twp_defined=False, twp_active=False)
+        self.pins.update(kins_type=0, twp_defined=False, twp_active=False)
         real = self.cmd.mdi
 
         def mdi(line):
             r = real(line)
             if line.startswith("G68.3"):
-                now.update(twp_defined=True)
+                self.pins.update(twp_defined=True)
             elif line.startswith("M530"):
-                now.update(kins_type=2, twp_active=True)
+                self.pins.update(kins_type=2, twp_active=True)
                 current().stat.g5x_index = 6
-            self.reader.snapshot(**now)
+            self.reader.snapshot(**self.pins)
             return r
         self.cmd.mdi = mdi
-        self.reader.snapshot(**now)
+        self.reader.snapshot(**self.pins)
         current().stat.task_mode, current().stat.tool_offset = linuxcnc.MODE_MDI, (0.0,) * 9
         r = (send or self._send)({"cmd": "twp_capture"}, task_mode=linuxcnc.MODE_MDI, twp_defined=False,
                                  rotary_offsets_clean=True, wcs_table=[{k: 0.0 for k in "xyzabcuvwr"} for _ in range(9)],
@@ -587,49 +807,82 @@ class TestPlane(_Machine):
         self._machine_frame()
         return r
 
-    def test_a_capture_notes_and_proves_its_touch_off(self):
-        r = self._capture()
-        self.assertEqual(r, {"ok": True})
-        self.assertEqual(self.noted, [("P1", [1])])
+    def test_a_capture_records_its_touch_off(self):
+        self.assertEqual(self._capture(), {"ok": True})
         self.assertReturnsTo(0.0)
+
+    def test_a_capture_on_an_unknown_row_is_refused_before_its_first_step(self):
+        self._send(Z_ALONE)
+        n = len(self._mdi_lines())
+        self.assertEqual(self._capture(), {"ok": False, "error": WCS_RECORD_UNKNOWN})
+        self.assertEqual(self._mdi_lines()[n:], [])
+
+    def test_a_capture_whose_link_is_replaced_while_the_datum_settles(self):
+        """MT-I240: captured, and the loss said — no success."""
+        real = gateway._settle_datum_after_m535
+
+        async def settle(*a, **k):
+            r = await real(*a, **k)
+            conn = current()
+            link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
+            return r
+        with mock.patch.object(gateway, "_settle_datum_after_m535", settle):
+            self.assertEqual(self._capture(), {"ok": False, "error": gateway.CAPTURE_TXT_LINK_CHANGED})
+        self.assertNotIn(1, gateway._prov_cache)
 
     def test_a_remap_sent_whose_handler_is_cancelled(self):
         def send(msg, **state):
-            return self._cancelled(msg, ("_cmd_blocking", _held_after("o<twp")), **state)
+            return self._cancelled(msg, ("_cmd_blocking", _held("o<twp", True)), **state)
         for way in (self._touch_off, self._capture):
             with self.subTest(way.__name__):
-                self.assertTrue(way(send)[-1].startswith("o<twp"))
-                self.assertEqual(sorted(gateway._wcs_records.rows), [1])
                 self.assertNotIn("record", self._send(CLEAR))
-
-    def test_a_capture_whose_touch_off_cannot_be_noted_names_its_last_step(self):
-        with mock.patch.object(wp, "atomic_write_bytes", side_effect=PermissionError("read only")):
-            r = self._capture()
-        self.assertFalse(r["ok"], r)
-        self.assertRegex(r["error"], r"^Capture stopped after .+ — ")
-        self.assertFalse(any(line.startswith("o<twp") for line in self._mdi_lines()))
-        self.assertReturnsTo(30.0)
+                self.assertTrue(way(send)[-1].startswith("o<twp"))
+                self.assertEqual(self.shown(), (None, True))
+                self.assertReturnsTo(0.0)
 
     def test_a_capture_whose_touch_off_was_never_sent(self):
         with _refusing("o<twp"):
             r = self._capture()
         self.assertIn("closed meanwhile", r["error"])
         self.assertTrue(any(line.startswith("M530") for line in self._mdi_lines()), "every step before it went out")
-        self.assertEqual(gateway._wcs_records.rows, {})
         self.assertReturnsTo(30.0)
 
 
-class TestMachinesWithoutAnAngle(_Machine):
+class TestTheRemapAsksFirst(_Machine):
+    """MT-I238: defining a plane converts G54 through its recorded angle; the
+    shipped code itself, without the interpreter."""
 
-    def test_no_a_axis_no_note(self):
-        current().stat.axis_mask = 0b111
-        current().stat.joints = 3
-        r = self._send(CLEAR)
-        self.assertTrue(r["ok"], r)
-        self.assertEqual([f for f in os.listdir(self.dir) if f.endswith(wp.SUFFIX)], [])
-        self.assertEqual(self._names().count("task_plan_synch"), 1, "the table's read-back alone")
-        with mock.patch.object(gateway, "_ensure_prov_var_rows", side_effect=AssertionError("nothing to look for")):
-            self.assertTrue(self.zero()[0]["ok"])
+    def _definition(self):
+        nd = ast.parse((TWP / "remap.py").read_text())
+        names = ("TwpTouchoffKinsError", "read_touchoff_pose", "to_storage_frame")
+        nd.body = [n for n in nd.body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in names]
+        self.assertEqual(len(nd.body), 3)
+        env = {**twp_prov, "to_table_frame": runpy.run_path(str(TWP / "twp_transform.py"))["to_table_frame"],
+               "log": logging.getLogger("remap"), "_get_rot_axis_yz": lambda: (100.0, 0.0)}
+        exec(compile(nd, "remap.py", "exec"), env)
+        try:
+            return env["to_storage_frame"](self, [self.params[k] for k in (5221, 5222, 5223)], 1)[2]
+        except env["TwpTouchoffKinsError"] as e:
+            return str(e)
+
+    def test_the_same_xyz_with_the_angle_unknown(self):
+        self.assertEqual(self._definition(), "recorded")
+        self.refused = lambda line: line.startswith(STAMP)
+        self._send(CLEAR)
+        self.assertEqual(self._definition(), "G54 work offset record unknown - Clear it, then touch off")
+        self.refused = lambda line: False
+        self._send(CLEAR)
+        self.assertEqual(self._definition(), "recorded")
+
+    def test_unknown_comes_before_another_offset(self):
+        self._send(Z_ALONE)
+        self.params[5223] = 9.0
+        self.assertIn("record unknown", self._definition())
+
+    def test_both_definitions_and_nothing_else_convert(self):
+        src = (TWP / "remap.py").read_text()
+        self.assertEqual(src.count("= to_storage_frame(self, offsets, n)"), 2)
+        self.assertEqual(src.count("except TwpTouchoffKinsError as _e:"), 2)
 
 
 if __name__ == "__main__":

@@ -672,6 +672,18 @@ class TestOwnParamWrites(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(cb.own_param_write_effect(text), ALL)
 
+    def test_a_row_and_its_record_in_one_block(self):
+        """3b-2 D: the G10's effect, plus nothing for the stamp rows behind
+        it; anything else behind it, or another G10 in front: ALL."""
+        g10, tail = "G10 L2 P1 X1.000000 Y2.000000", " #5231=1.000000 #5232=-1.000000"
+        self.assertEqual(cb.own_row_write_effect(g10 + tail, g10), cb.mdi_effect(g10))
+        self.assertNotEqual(cb.mdi_effect(g10), ALL)
+        for text, own in ((g10 + tail, ""), (g10 + tail, "G10 L2 P1 X1.000000"), (g10, g10), (g10 + tail + " G55", g10),
+                          (g10 + " #5221=1.000000", g10), (g10 + tail[1:], g10),
+                          (g10.replace("P1", "P2") + tail, g10), ("G55 " + g10 + tail, g10)):
+            with self.subTest(text=text, own=own):
+                self.assertEqual(cb.own_row_write_effect(text, own), ALL)
+
     def test_the_list_holds_no_parameter_the_interpreter_uses(self):
         # rows: #5201+20n … #5210+20n (n = 1..9); G92 #5210–#5219; #5220; M66 #5399
         used = {5201 + 20 * n + k for n in range(1, 10) for k in range(10)} | set(range(5210, 5221)) | {5399}

@@ -168,7 +168,8 @@ NML_SITES = {
     "_cmds_work_offsets": (4, "command"),
     "_cmds_work_offsets.capture_step": (1, "command"),
     "_reserved_fixture_heal": (1, "follow-up"),
-    "_stamp_wcs_rows": (2, "follow-up"),
+    "_stamp_wcs_rows": (1, "follow-up"),
+    "_ensure_prov_var_rows": (1, "the command's own"),
     "_manual_command": (1, "command"),
     "_synch_interp_params": (1, "either"),
     "_g30_command": (1, "command"),
@@ -198,8 +199,7 @@ HAL_SITES = {
 FOLLOW_UPS = {
     "wcs_read_back": ["_wcs_read_back"],
     "touchoff_read_back": ["_cmds_work_offsets", "_cmds_work_offsets"],
-    "wcs_stamp": ["_stamp_wcs_rows", "_stamp_wcs_rows"],
-    "wcs_record": ["_wcs_change_proven"],
+    "wcs_stamp": ["_stamp_wcs_rows"],
     "g30_confirm": ["_g30_command"],
     "skip_flag_clear": ["_rfl_clear_flag.clear"],
     "tool_table_reload": ["_reload_tool_table"],
@@ -555,6 +555,7 @@ class TestASequenceCutShort(_Right):
         def gone():
             with ThreadPoolExecutor(1) as pool:
                 new.append(pool.submit(_replace_link).result(5))
+        axes = dict.fromkeys("xyz", 1.0) if route == "plane" else {"x": 1.0}
         with contextlib.ExitStack() as stack:
             for name, value in (("check_command", lambda *_a, **_k: None), ("require_no_eoffset", lambda: None),
                                 ("_controller_gate_refusal", lambda *_a: None),   # 3b-2 B, as check_command
@@ -569,7 +570,7 @@ class TestASequenceCutShort(_Right):
             self.cmd.calls.clear()
             self.writer.armed, self.writer.armed_link = True, gateway.link()
             was = current().cmd
-            r = self.act({"cmd": "touchoff", "axes": {"x": 1.0}}, after=_line("G10 L20", "o<twp_touchoff>"),
+            r = self.act({"cmd": "touchoff", "axes": axes}, after=_line("G10 L20", "o<twp_touchoff>"),
                          change=lambda: after_mdi(st, pins, gone))
         self.assertEqual(len(self.lines()), 1)
         for cmd in new:
@@ -679,7 +680,7 @@ class TestASequenceCutShort(_Right):
                                        g92_xyz_clean=True)
 
         async def datum(*_a, **_k):
-            return None
+            return None, False
         adopt = gateway._adopt_m535_datum
         for p in (mock.patch.object(gateway, "twp_capture_check", lambda _s: None),
                   mock.patch.object(gateway, "_live_policy_state", lambda _a: pstate),
@@ -714,7 +715,7 @@ class TestASequenceCutShort(_Right):
 
         async def settles(*_a, **_k):
             _replace_link()
-            return [8.0, 2.0, 3.0]
+            return [8.0, 2.0, 3.0], True
         self.writer.armed, self.writer.armed_link = True, gateway.link()
         with mock.patch.object(gateway, "_settle_datum_after_m535", settles), \
                 mock.patch.object(gateway, "_adopt_m535_datum", adopt), \

@@ -274,8 +274,8 @@ class StatusPayload:
     # None = no stamp). The client refuses a datum-moved claim on a tilted stamp
     # (the row is not table-frame there).
     wcs_prov_a: Optional[List[Optional[float]]]
-    # which fixtures' records are unknown (9 entries; None = no A axis, or not
-    # read yet): changed and never proven recorded (wcs_pending). Its angle
+    # which fixtures' records are unknown (9 entries; None = no A axis): not
+    # read from the interpreter yet, or changed and not recorded. Its angle
     # above is None then — and no claim that it was touched off at A=0.
     wcs_prov_open: Optional[List[bool]]
     joint_pos: Optional[List[float]]

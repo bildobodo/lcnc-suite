@@ -567,8 +567,8 @@ check("tool_change refused backend-side (Machine frame required)", T,
       r.get("ok") is False and "Machine frame" in str(r.get("error", "")), str(r))
 r = ws_cmd({"cmd": "touchoff", "axes": {"Z": 0}})
 check("Zero Z at A=0 routes to the mdi touch-off", T, r.get("ok") is True and r.get("route") == "mdi", str(r))
-# A partial (Z-only) write under a DIFFERENT kins than the prior stamp CLEARS
-# the stamp (wcs_stamp_decision: no single pose describes the merged triple);
+# A partial (Z-only) write under a DIFFERENT kins than the prior stamp leaves
+# the row unknown (wcs_stamp_decision: no single pose describes the merged triple);
 # a FULL X/Y/Z write stamps the fixture under the live kins — TCP, kins 1.
 r = ws_cmd({"cmd": "touchoff", "axes": {"X": 0, "Y": 0, "Z": 0}})
 prov = read_params(_PROV_ROWS)

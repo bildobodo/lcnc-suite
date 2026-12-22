@@ -155,6 +155,16 @@ def own_param_write_effect(text: str, allowed: FrozenSet[int] = OWN_PARAM_TARGET
     return NOTHING
 
 
+def own_row_write_effect(text: str, g10: str, remapped: FrozenSet[str] = frozenset()) -> Effect:
+    """A G10 the GATEWAY built that carries stamp rows in its own block
+    (gateway_util.wcs_unknown_words): the G10's effect and the assignments',
+    each by its own rule; anything but exactly `g10`, one space and
+    assignments: ALL."""
+    if not g10 or not text.startswith(g10 + " "):
+        return ALL
+    return mdi_effect(g10, remapped) | own_param_write_effect(text[len(g10) + 1:], PROV_STAMP_PARAMS)
+
+
 def mdi_effect(text: str, remapped: FrozenSet[str] = frozenset()) -> Effect:
     """The coordinate inputs ONE MDI line may change (v2 §7 + v3 §7). The
     default is ALL: a parameter write, an expression, an O-word, a user or

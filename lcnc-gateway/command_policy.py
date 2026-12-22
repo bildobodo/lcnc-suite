@@ -495,11 +495,13 @@ _R_STILL: Requirement = (lambda s: s.motion_still is True, MACHINE_MOVING)
 
 #: the fixture's touch-off angle is not known (3b-2 D; twin: twpPose.ts)
 WCS_RECORD_UNKNOWN = "Work offset record unknown — Clear it, then touch off"
+#: the record is of another offset: a program or a probing routine wrote it
+WCS_RECORD_REFUTED = "Work offset changed since its touch-off — touch off again"
 
 
 def goto_zero_plan(s: MachineState, work_z: Optional[float], clearance: float,
                    stamp: Optional[Mapping[str, JsonValue]] = None,
-                   metric: bool = True, record_open: bool = False) -> Tuple[Optional[list[str]], Optional[str]]:
+                   metric: bool = True, record_why: Optional[str] = None) -> Tuple[Optional[list[str]], Optional[str]]:
     """The → Zero button under the current kinematics: (mdi_lines, None) or
     (None, refusal).
 
@@ -515,10 +517,10 @@ def goto_zero_plan(s: MachineState, work_z: Optional[float], clearance: float,
     the triad. 2026-09-04, operator: "G54 did not align anymore with the
     head — it stopped somewhere else" (zeroed at a tilted A, the routine
     drove A to 0). A fixture stamped under TCP/Plane holds table-frame /
-    plane numbers, not machine coordinates: refused. `record_open`: the
-    fixture was changed and its stamp never proven recorded (wcs_pending) —
-    its angle is unknown, which is neither the old stamp nor "unstamped,
-    so A=0": refused.
+    plane numbers, not machine coordinates: refused. `record_why`: why the
+    fixture's angle is not known (changed without a recorded one, or its
+    stamp is of another offset) — neither the old stamp nor "unstamped, so
+    A=0": refused.
     Plane frame with its plane active and G59 selected: the
     o<twp_goto_zero> subroutine (examples/sim_config/twp/remap_subs) —
     retract ALONG THE TOOL AXIS to `clearance` (machine units; `metric`
@@ -537,8 +539,8 @@ def goto_zero_plan(s: MachineState, work_z: Optional[float], clearance: float,
     if k == 3:
         return None, _unsupported_mode_msg(s)
     if k == 0:
-        if record_open:
-            return None, WCS_RECORD_UNKNOWN
+        if record_why:
+            return None, record_why
         sk, a = None, 0.0
         if stamp:
             try:

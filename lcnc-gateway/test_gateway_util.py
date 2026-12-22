@@ -3803,41 +3803,63 @@ class TestWcsRewriteTargets(unittest.TestCase):
 
 class TestWcsStampDecision(unittest.TestCase):
     """The stamp claims ONE table pose for a fixture's whole X/Y/Z. A partial
-    write merging into components established elsewhere has no single pose —
-    stamping lies, keeping the old stamp misfires 'stale', clearing is the
-    one honest state (and the caller makes it loud)."""
+    write merging into components established elsewhere has no single pose:
+    the row stays "unknown", as its G10 wrote it."""
 
-    D = staticmethod(gateway_util.wcs_stamp_decision)
+    XYZ = [1.0, 2.0, 3.0]
+
+    def d(self, prior, a, kins, whole, xyz=XYZ):
+        return gateway_util.wcs_stamp_decision(prior, xyz, a, kins, whole)
+
+    @staticmethod
+    def rec(a, kins=0.0):
+        return {"kins": kins, "a": a, "x": 1.0, "y": 2.0, "z": 3.0}
 
     def test_full_triple_always_stamps(self):
-        self.assertEqual(self.D(True, 0.0, 0, 20.0, 0, True), "stamp")
-        self.assertEqual(self.D(False, 0.0, 0, 20.0, 2, True), "stamp")
+        for prior in (None, {}, self.rec(0.0)):
+            self.assertEqual(self.d(prior, 20.0, 2, True, None), "stamp")
 
     def test_partial_at_the_same_pose_and_kins_stamps(self):
-        self.assertEqual(self.D(True, 20.0, 0, 20.004, 0, False), "stamp")
+        self.assertEqual(self.d(self.rec(20.0), 20.004, 0, False), "stamp")
 
-    def test_partial_at_a_different_pose_clears(self):
+    def test_partial_at_a_different_pose_is_unknown(self):
         # THE mixed-angle case: X/Y probed at A=0, Z touched off at A=20.
-        self.assertEqual(self.D(True, 0.0, 0, 20.0, 0, False), "clear")
-        # ...and an R-only edit at A=0 over a valid A=20 stamp.
-        self.assertEqual(self.D(True, 20.0, 0, 0.0, 0, False), "clear")
+        self.assertEqual(self.d(self.rec(0.0), 20.0, 0, False), "unknown")
+        self.assertEqual(self.d(self.rec(20.0), 0.0, 0, False), "unknown")
+        self.assertEqual(self.d(self.rec(0.0), 0.0, 1, False), "unknown")
 
-    def test_partial_under_a_different_kins_clears(self):
-        self.assertEqual(self.D(True, 0.0, 0, 0.0, 1, False), "clear")
-
-    def test_partial_with_no_prior_stamp(self):
+    def test_partial_on_a_row_never_recorded(self):
         # At the identity datum the unstamped components are exactly what the
-        # historical rule assumes, so stamping claims nothing new.
-        self.assertEqual(self.D(False, 0.0, 0, 0.0, 0, False), "stamp")
-        # Tilted, or under non-identity kins: the old components' pose is
-        # unknown — do not manufacture one.
-        self.assertEqual(self.D(False, 0.0, 0, 20.0, 0, False), "clear")
-        self.assertEqual(self.D(False, 0.0, 0, 0.0, 1, False), "clear")
+        # historical rule assumes; tilted or under other kins they are not.
+        self.assertEqual(self.d({}, 0.0, 0, False), "stamp")
+        self.assertEqual(self.d({}, 20.0, 0, False), "unknown")
+        self.assertEqual(self.d({}, 0.0, 1, False), "unknown")
 
-    def test_prior_invalidated_by_a_foreign_write(self):
-        # prior_valid=False even though a stamp exists: a program's G10 moved
-        # the row. Same rules as no prior stamp.
-        self.assertEqual(self.D(False, 20.0, 0, 20.0, 0, False), "clear")
+    def test_partial_on_an_unknown_row_is_not_a_row_never_recorded(self):
+        self.assertEqual(self.d(None, 0.0, 0, False), "unknown")
+
+    def test_a_stamp_the_row_refutes_does_not_count(self):
+        for xyz in ([1.0, 2.0, 3.001], None):
+            self.assertEqual(self.d(self.rec(0.0), 0.0, 0, False, xyz), "unknown")
+
+
+class TestWcsRecord(unittest.TestCase):
+
+    def test_the_words_behind_a_g10(self):
+        self.assertEqual(gateway_util.wcs_unknown_words(1), "#5231=1.000000 #5232=-1.000000")
+        self.assertEqual(gateway_util.wcs_unknown_words(9), "#5391=1.000000 #5392=-1.000000")
+
+    def test_what_a_file_says(self):
+        def of(**row):
+            n = gateway_util.wcs_prov_params(2)
+            full = {"stamped": 1.0, "kins": 0.0, "a": 30.0, "x": 1.0, "y": 2.0, "z": 3.0, **row}
+            return gateway_util.wcs_record_of({str(n[k]): v for k, v in full.items()}, 2)
+        self.assertEqual(of(), {"kins": 0.0, "a": 30.0, "x": 1.0, "y": 2.0, "z": 3.0})
+        self.assertEqual(of(stamped=0.0), {}, "never recorded")
+        self.assertEqual(of(stamped=0.0, kins=-1.0), {})
+        for unknown in ({"kins": -1.0}, {"stamped": 0.5}, {"stamped": -1.0}, {"kins": None}, {"stamped": None}, {"z": None}):
+            self.assertIsNone(of(**unknown), unknown)
+        self.assertIsNone(gateway_util.wcs_record_of({}, 2), "no row at all is no proof")
 
 
 class TestTrsrnLimitCheck(unittest.TestCase):

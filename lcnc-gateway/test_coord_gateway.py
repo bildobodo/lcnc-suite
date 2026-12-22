@@ -1166,8 +1166,7 @@ class TestR518NamedRows(_Base):
 
 class TestR521RealStamp(_Base):
     """R521 MT-I63: on a machine WITH an A axis the REAL stamp runs (no
-    stub): what its completed MDI publishes into _prov_cache — a stamp, or
-    the mixed-angle clear's removal — needs the Link that MDI went through
+    stub): what its completed MDI publishes into _prov_cache needs the Link that MDI went through
     to be still the published one; a lost Link neither overwrites nor
     removes a newer entry and emits no success trace; the entry its write
     replaced is dropped while it is still that very entry (the MDI may have
@@ -1275,34 +1274,18 @@ class TestR521RealStamp(_Base):
     def test_clear_stamp_keeps_a_newer_entry(self):
         self._stamp_case("clear_wcs", "newer")
 
-    def _mixed_case(self, change):
-        """A partial typed write (X only) onto a stamp made at A30: the
-        mixed-angle branch CLEARS the stamp (its MDI `#<stamped>=0`)."""
-        msg = {"cmd": "set_wcs", "target": "G54", "x": 7}
-        r, seen = self._case(msg, 7.0, f"#{gateway.wcs_prov_params(1)['stamped']}=0", change)
-        if change == "none":
-            self.assertTrue(r["ok"], r)
-            self.assertEqual(r.get("provenance"), {"index": 1, "action": "cleared_mixed_angle"})
-            self.assertNotIn(1, gateway._prov_cache)
-            self.assertIn("wcs.provenance_cleared_mixed_angle", seen)
-        else:
-            self.assertFalse(r["ok"], r)
-            self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
-            self.assertNotIn("wcs.provenance_cleared_mixed_angle", seen)
-            self.assertIn("wcs.provenance_link_changed", seen)
-            self._lost_link_entry()
-
-    def test_mixed_clear_control(self):
-        self._mixed_case("none")
-
-    def test_mixed_clear_revoked(self):
-        self._mixed_case("revoke")
-
-    def test_mixed_clear_replaced(self):
-        self._mixed_case("replace")
-
-    def test_mixed_clear_keeps_a_newer_entry(self):
-        self._mixed_case("newer")
+    def test_a_mixed_angle_writes_no_stamp(self):
+        """A partial typed write (X only) onto a stamp made at A30: the row
+        stays unknown, as its G10 wrote it (3b-2 D)."""
+        import unittest.mock as um
+        TestR518NamedRows._detector_file(self, "fresh", 7.0)
+        with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
+            r = TestR518NamedRows._send(self, {"cmd": "set_wcs", "target": "G54", "x": 7})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r.get("provenance"), {"index": 1, "action": "unknown"})
+        self.assertNotIn(1, gateway._prov_cache)
+        self.assertIn("wcs.provenance_unknown", [c.args[0] for c in emit.call_args_list])
+        self.assertFalse([c for c in self.ctl.calls if c[0] == "mdi" and c[1][0].startswith("#")])
 
 
 class TestF1OwnParamWrites(_Base):
@@ -1366,8 +1349,8 @@ class TestF1OwnParamWrites(_Base):
         self.assertEqual(booked[-1].get("op"), "mode", "the last booking is the read's own switch, not the stamp")
 
     def test_the_records_proof_leaves_the_basis_confirmed(self):
-        """3b-2 D: with the record noted, its proof's synch comes after the
-        write's own read and opens the basis — it ends confirmed all the same."""
+        """3b-2 D: a partial write reads the row's record first, and that
+        synch opens the basis — it ends confirmed all the same."""
         import tempfile
         import unittest.mock as um
         self._a_machine()
@@ -1384,21 +1367,20 @@ class TestF1OwnParamWrites(_Base):
             n = gateway.wcs_prov_params(1)
             with open(var, "w") as f:
                 f.writelines(f"{k}\t0.000000\n" for k in sorted({*range(5221, 5231), *n.values()}))
-            self.addCleanup(gateway._wcs_records.forget)
 
             def go():
                 gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
 
                 async def send():
                     return await gateway.handle_command(
-                        {"cmd": "set_wcs", "target": "G54", "x": 7, "y": 3, "z": 0}, True)
+                        {"cmd": "set_wcs", "target": "G54", "x": 7, "y": 3}, True)
                 return _run(with_poller(self.ctl, send()))
             with um.patch.object(gateway, "_records_an_angle", lambda: True), \
                     um.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
                     um.patch.object(gateway._status_runtime, "resolve_var_file_path", lambda: var):
                 r, booked = self._booked(go)
         self.assertTrue(r["ok"], r)
-        self.assertIn("task_plan_synch", [b.get("op") for b in booked], "the proof's synch opened the basis")
+        self.assertIn("task_plan_synch", [b.get("op") for b in booked], "the record's read opened the basis")
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
 
     def test_the_skip_flag_clear_books_none(self):

@@ -146,8 +146,8 @@ export type ChipCls = "ok" | "warn" | "bad" | "muted";
 export interface KinsModeChip { text: string; cls: ChipCls; title: string; help?: string }
 
 /** A fixture's touch-off angle: the angle; null — never stamped, the
- *  documented A=0 rule; "unknown" — changed and its record never proven
- *  (gateway wcs_pending): neither an old angle nor A=0 may be read into it. */
+ *  documented A=0 rule; "unknown" — not read from the interpreter yet, or
+ *  changed and not recorded: neither an old angle nor A=0 may be read into it. */
 export type StampA = number | null | "unknown";
 
 /** The W1 stamp A of the ACTIVE fixture (1-based g5x index into the 9-lists

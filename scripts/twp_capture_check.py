@@ -23,9 +23,12 @@ What it proves, on the TWP sim (homed, machine on):
      plane already defined; from G55 (G69 would silently force G54);
      a G92 X offset; a G54 rotary offset.
   F. Clear path: G69 → undefined, G54, identity kins.
-  H. A fixture's record (3b-2 D): proven by the saved parameter file after a
-     full touch-off or a clear, open after a partial one at another angle —
-     → Zero refuses it until the next full touch-off.
+  H. A fixture's record (3b-2 D): "angle unknown" is written with the offset
+     in one block and the stamp follows — a full touch-off or a clear ends
+     recorded, a partial one at another angle stays unknown: → Zero refuses it
+     until the next full touch-off, G68.2 and G68.3 refuse a row whose stamp
+     never came, the same X/Y/Z included. (Over a restart of LinuxCNC:
+     twp_record_restart_check.py.)
 
 Pattern: twp_touchoff_plane_check.py (mdi/snap/read_params/teardown).
 Refuses to report on a machine that cannot execute.
@@ -44,7 +47,7 @@ from test_support import err_observer as _err_observer  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "lcnc-gateway"))
-from gateway_util import parse_kins_config, wcs_prov_params  # noqa: E402
+from gateway_util import parse_kins_config, wcs_prov_params, wcs_unknown_words  # noqa: E402
 
 c = linuxcnc.command()
 s = linuxcnc.stat()
@@ -401,7 +404,6 @@ def gateway_status_fields(keys):
         "                print(json.dumps({k: data[k] for k in KEYS})); return\n"
         "        raise SystemExit('no full status frame with ' + str(KEYS))\n"
         "asyncio.run(m())\n")
-    import json
     out = subprocess.run([venv, "-c", prog, url, json.dumps(list(keys))],
                          capture_output=True, text=True, timeout=30)
     if out.returncode != 0:
@@ -740,34 +742,23 @@ check("G: G69 recovers — undefined, G54, identity kins, machine ON",
       halget("twp-helper-comp.twp-is-defined") == 0 and s.g5x_index == 1
       and halget("motion.switchkins-type") == 0 and s.task_state == linuxcnc.STATE_ON)
 
-print("\n=== H. a fixture's record is unknown until a saved parameter file shows it ===")
-# 3b-2 D: the gateway notes each change of a fixture beside the parameter file
-# before the line goes out, and ends the note only with a fresh file that
-# shows its offset and its stamp. Section G may have left G54 open.
-_var = linuxcnc.ini(s.ini_filename).find("RS274NGC", "PARAMETER_FILE")
-_var = os.path.join(os.path.dirname(s.ini_filename), _var)
+print("\n=== H. a fixture's angle stands beside its offset, or the word that it is unknown ===")
 
 
-def record_state(label, reply, is_open, a_deg=None):
-    """The reply, the status, the note on the disk and the saved file agree."""
+def record_state(label, reply, unknown, a_deg=None):
+    """The reply, the status and the interpreter's own parameters agree."""
     check(f"{label}: ok", reply.get("ok") is True, str(reply))
-    check(f"{label}: the reply {'names G54' if is_open else 'names no open record'}",
-          reply.get("record") == ("G54: record not confirmed" if is_open else None), str(reply.get("record")))
-    with open(_var + ".webui-offset-records.json") as f:
-        noted = "1" in json.load(f)["rows"]
-    check(f"{label}: the note beside the parameter file is {'open' if is_open else 'gone'}", noted is is_open)
+    check(f"{label}: the reply {'names G54' if unknown else 'names no open record'}",
+          reply.get("record") == ("G54: record not confirmed" if unknown else None), str(reply.get("record")))
     time.sleep(0.6)
     d = gateway_status_fields(["wcs_prov_open", "wcs_prov_a"])
     if d is not None:
-        check(f"{label}: status wcs_prov_open[G54] = {is_open}, angle {a_deg}",
-              d["wcs_prov_open"][0] is is_open and d["wcs_prov_a"][0] == a_deg, str(d))
-    if not is_open:
-        with open(_var) as f:
-            saved = {int(w[0]): float(w[1]) for w in map(str.split, f) if len(w) == 2}
-        check(f"{label}: the saved file shows the angle beside its own offset",
-              saved.get(_PROV["stamped"]) == 1.0 and abs(saved[_PROV["a"]] - a_deg) < 1e-6
-              and all(abs(saved[_PROV[k]] - saved[5221 + i]) < 1e-6 for i, k in enumerate("xyz")),
-              str([saved.get(n) for n in _PROV_ROWS]))
+        check(f"{label}: status wcs_prov_open[G54] = {unknown}, angle {a_deg}",
+              d["wcs_prov_open"][0] is unknown and d["wcs_prov_a"][0] == a_deg, str(d))
+    row, g54 = read_params(_PROV_ROWS), read_params(G54_ROW)[:3]
+    check(f"{label}: the interpreter holds {'the word unknown' if unknown else 'the angle beside its offset'}",
+          row[0] == 1.0 and (row[1] == -1.0 if unknown else row[1] == 0.0 and abs(row[2] - a_deg) < 1e-6
+                             and all(abs(a - b) < 2e-6 for a, b in zip(row[3:], g54))), f"{row} {g54}")
 
 
 _FULL = {"cmd": "touchoff", "axes": {"X": 0.0, "Y": 0.0, "Z": 0.0}}
@@ -785,6 +776,15 @@ wait_idle()
 check("H2: nothing moved", max(abs(a - b) for a, b in zip(j_h, joints())) < 1e-6)
 record_state("H3 full touch-off at A0", ws_cmd(_FULL), False, 0.0)
 record_state("H4 clear", ws_cmd({"cmd": "clear_wcs", "target": "G54"}), False, 0.0)
+# H5 (Codex R765 MT-I238): the gateway's own line over an equal offset, and its
+# stamp never comes. Neither the old angle nor A=0 may be read into the row.
+mdi("G10 L2 P1 X0 Y0 Z0 " + wcs_unknown_words(1))
+for _g in ("G68.2 X0 Y0 Z0 Q121 I30 J15", "G68.3 X0 Y0 Z0"):
+    _errs = mdi(_g, expect_error=True)
+    check(f"H5: {_g.split()[0]} refuses the unknown record", any("record unknown" in e for e in _errs), str(_errs))
+    check(f"H5: {_g.split()[0]} defined no plane", halget("twp-helper-comp.twp-is-defined") == 0)
+mdi("g69")
+record_state("H6 clear", ws_cmd({"cmd": "clear_wcs", "target": "G54"}), False, 0.0)
 
 print(f"\n=== {'ALL PASS' if not FAILS else str(len(FAILS)) + ' FAIL: ' + ', '.join(FAILS)} ===")
 sys.exit(1 if FAILS else 0)
