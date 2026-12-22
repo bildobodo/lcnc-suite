@@ -95,13 +95,16 @@ class TestAGesture(fields._Base):
         its window: "choose Manual" would send the operator round in circles."""
         def joints(pos0):
             row = {"homing": 0, "min_position_limit": -100.0, "max_position_limit": 100.0}
-            return {"joints": 9, "joint": (row,) * 9, "joint_actual_position": (pos0,) + (0.0,) * 8}
+            return {"joints": 9, "joint": (row,) * 9, "joint_position": (pos0,) + (0.0,) * 8,
+                    "joint_actual_position": (0.0,) * 9}
         at_limit = gateway_util.CONTROLLER_ERROR_AT_LIMIT
         for name, change, why in (("past it", {**joints(-100.5), "homed": (1,) * 9}, at_limit),
                                   ("inside", {**joints(-99.0), "homed": (1,) * 9}, WHY_ERROR),
                                   ("past it, but at work", {**joints(-100.5), "homed": (1,) * 9, "state": EXEC}, WHY_BUSY),
-                                  ("the window not read", {**joints(-100.5), "joint_actual_position": None,
-                                                           "homed": (1,) * 9}, WHY_ERROR)):
+                                  ("the window not read", {**joints(-100.5), "joint_position": None, "homed": (1,) * 9}, WHY_ERROR),
+                                  # a servo parked at the limit reads a count past it
+                                  ("at it, its feedback past", {**joints(-100.0), "homed": (1,) * 9,
+                                                                "joint_actual_position": (-100.01,) + (0.0,) * 8}, WHY_ERROR)):
             for mode in (MANUAL, MDI):
                 with self.subTest(name, mode=mode):
                     self.at({"state": ERROR, **change}, mode)
@@ -109,7 +112,7 @@ class TestAGesture(fields._Base):
                     self.assertEqual((r["ok"], self.cmd.calls), (False, []))
                     self.assertIn(why, r["error"])
         self.assertLessEqual(len(at_limit), 60)
-        for homed, held in (((1,) * 9, True), ((0,) * 9, False), (None, False)):     # not homed: no window counts
+        for homed, held in (((1,) + (0,) * 8, True), ((0,) + (1,) * 8, False), (None, False)):     # joint by joint
             self.assertEqual(gateway._held_by_a_limit(SimpleNamespace(**joints(-100.5), homed=homed)), held)
 
     def test_at_rest_each_goes_out(self):

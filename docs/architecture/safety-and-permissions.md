@@ -837,7 +837,7 @@ joint jog before homing in E.
     Manual, then retry". The mark stays until task reads a new command, and
     a line held behind it can still run; a switch the gateway sent by itself
     cleared the mark and dropped or released that line unseen (R748
-    MT748-01, measured). While a homed joint stands outside its soft limit
+    MT748-01, measured). While a homed joint is commanded outside its soft limit
     motion raises the error anew every cycle (`control.c`), and no choice of
     Manual clears it: "Outside a soft limit — jog back inside, then retry"
     (`_held_by_a_limit`). Work under way or waiting: "Controller busy — try
@@ -853,7 +853,9 @@ joint jog before homing in E.
     one stood in line behind the stop and ran after it, Codex R757 MT-I218).
     What the same page sent behind the waiting command before that stop begins
     no more either, whether it needs the rest or not (`ClientState.passed_by`):
-    held up by the waiting one alone, it went out after the stop. A stop of the
+    held up by the waiting one alone, it went out after the stop. Behind a
+    command that no longer waits here but stands in the lock's line, the line's
+    order holds as before (`Arrivals`): the stop stops what stood before it. A stop of the
     page itself, queued behind the command, is not held up by a wait either,
     and takes away nothing that finds the controller at rest. Measured on the VM: 3–96 ms behind a tool-table
     load, a few behind an Abort, 305 behind a probe move that touched
@@ -899,8 +901,9 @@ joint jog before homing in E.
     MT-I220): an ERROR ("Spindle start failed — program not started") is not
     taken back by a DONE seen later, no answer within 2 s is none ("Spindle
     start not confirmed — program not started"). A stop that comes meanwhile
-    — in line for this very lock, or sent by the starting page itself and so
-    in its queue behind the start (`_stop_since`) — ends the wait at its next slice,
+    — in line for this very lock, or, on the direct path, sent by the starting
+    page itself after the start and so in its queue behind it (`_stop_behind`)
+    — leaves the spindle standing, or ends the wait at its next slice,
     and no program starts past it ("Not done — a stop came after it").
   - The RECORD opens before the spindle's write, in the write's thread (Link,
     direction, speed, whether the spindle stood on the admission's image) and

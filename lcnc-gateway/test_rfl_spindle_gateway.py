@@ -462,35 +462,48 @@ class TestTheStartsOwnAnswer(_Spin):
 
     def test_a_stop_of_its_own_page_meanwhile_too(self):
         """It stands in the page's queue, behind the start itself, and in no
-        line at the lock: told by its receipt. One from before the spindle
-        start ends nothing."""
-        for stop_at in ("while it waits", "before the spindle"):
-            for way in self.each():
+        line at the lock: told by its receipt. One sent before the start ends
+        nothing; one that comes before the spindle leaves it standing. In the
+        background the page's worker is free, and what it stops comes to the
+        lock by itself: a key it lets go ends no run there."""
+        for stop_at, way, sent in (("while it waits", "direct", [FWD, OFF]), ("before the spindle", "direct", []),
+                                   ("before the start", "direct", [FWD, "auto"]),
+                                   ("while it waits", "sequence", [FWD, "auto"])):
+            with self.subTest(stop_at, way=way):
+                self.tearDown()
+                self.doCleanups()
+                self.setUp()
                 page = ws_fanout.ClientState(ip="", ws=mock.Mock())
                 page.armed, page.armed_link = True, gateway.link()
 
                 def stop():
                     page.stop_came = gateway._arrivals.next()
                 if stop_at == "while it waits":
-                    self.answers(-1)
                     self.at_spindle = stop
-                else:
-                    page.stop_came = 1
-                real = gateway._rfl_start_run
+                    if way == "direct":
+                        self.answers(-1)
+                real, before = gateway._rfl_start_run, gateway._start_before_spindle
 
                 async def of_the_page(*a, **kw):
+                    if stop_at == "before the start":
+                        stop()
                     gateway._write_right.set(gateway._receipt_right(page))
                     return await real(*a, **kw)
+
+                async def asks(ctx):
+                    if stop_at == "before the spindle":
+                        stop()
+                    return await before(ctx)
                 t0 = time.monotonic()
                 with mock.patch.object(gateway, "_RFL_SPINDLE_WAIT_S", 5.0), \
+                        mock.patch.object(gateway, "_start_before_spindle", asks), \
                         mock.patch.object(gateway, "_rfl_start_run", of_the_page):
                     r = self.go(way, after=2 * self.GRACE)
                 self.assertLess(time.monotonic() - t0, 3.0)
-                if stop_at == "while it waits":
+                self.assertEqual(self.sent, sent, r)
+                if "auto" not in sent:
                     self.assertEqual((r["ok"], self.why(r)), (False, gateway.STOP_CAME_BEHIND))
-                    self.assertEqual(self.sent, [FWD, OFF])
-                else:
-                    self.assertEqual(self.sent, [FWD, "auto"], r)
+
 
 class TestNothingToSay(_Spin):
     def test_the_program_takes_it(self):

@@ -6711,12 +6711,16 @@ def _rest_refusal(conn: Link, name: str, follows: Optional[int] = None, asked: b
 
 
 def _held_by_a_limit(stat: Any) -> bool:
-    """On this image: a homed machine's joint stands outside its soft limit.
-    Motion raises the error anew every cycle there (control.c 1498-1556): no
-    choice of Manual clears it, the way back inside does."""
-    def read(key: str) -> Any:
-        return getattr(stat, key, None)
-    return bool(_status_runtime_mod.homed_of(read("homed"), read("joints") or 0) and _joints_beyond_now(read))
+    """On this image: a homed joint is COMMANDED outside its soft limit, by
+    motion's own test (control.c 1487-1510). It raises the error anew every
+    cycle there: no choice of Manual clears it, the way back inside does. Not
+    by the feedback: a servo parked at the limit reads a count past it, and
+    there the error is an ordinary one."""
+    try:
+        return any(homed and not (row["min_position_limit"] - 1e-12 <= pos <= row["max_position_limit"] + 1e-12)
+                   for homed, pos, row in zip(stat.homed, stat.joint_position, stat.joint[:stat.joints]))
+    except (AttributeError, KeyError, TypeError):
+        return False         # not read: the ordinary way out is named
 
 
 def _due_refusal(conn: Optional[Link], still: bool = False) -> Optional[str]:
@@ -11949,18 +11953,22 @@ class _RflSpindle:
             _rfl_spindle_tick()
 
 
-def _stop_since() -> Callable[[], bool]:
-    """Asks whether a stop came since this moment that the lock's holder keeps
-    waiting: one in line at the lock, or one of the command's own page, which
-    stands in its queue behind the command itself."""
-    right, since = _write_right.get(), _arrivals.next()
-    client = right.client if isinstance(right, _arming.CommandRight) else None
-    waits = _get_cmd_lock().stop_waits
-    return lambda: waits() or (client is not None and client.stop_came > since)
+def _stop_behind(in_its_worker: bool) -> Callable[[], bool]:
+    """Asks whether a stop came behind the running command that its hold of
+    the lock keeps waiting: one in line at the lock or — while the command
+    holds its page's worker — one that page sent after it, which stands in the
+    page's queue. In the background the worker is free: a stop of the page
+    comes to the lock's line by itself."""
+    waits, right = _get_cmd_lock().stop_waits, _write_right.get()
+    if not in_its_worker or not isinstance(right, _arming.CommandRight):
+        return waits
+    client, place = right.client, _place_in_line()
+    return lambda: waits() or client.stop_came > place
 
 
 async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_speed: float,
-                         admit: Callable[[], Optional[str]], start_ctx: Optional[_StartCtx]) -> None:
+                         admit: Callable[[], Optional[str]], start_ctx: Optional[_StartCtx],
+                         in_its_worker: bool = False) -> None:
     """Run from line's last step, both paths (C.1): the spindle and the AUTO
     start under ONE hold of `_cmd_lock` (the caller's), every write admitted
     on the start's class; the start question asked before the spindle.
@@ -11969,11 +11977,13 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
     why = "ended"
     try:
         if spindle_dir in _SPINDLE_DIRECTIONS and spindle_speed > 0:
+            stopped = _stop_behind(in_its_worker)
             await _start_before_spindle(start_ctx)
             await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
+            if stopped():
+                raise _WriteRefused(STOP_CAME_BEHIND)
             conn = link()
             spin = _RflSpindle(conn, spindle_dir, spindle_speed)
-            stopped = _stop_since()
             rc = await _cmd_blocking(conn, op(linuxcnc.command.spindle, spin.direction, spindle_speed),
                                      wait=_RFL_SPINDLE_WAIT_S, admit=admit, at_rest=True, began=spin.on_began,
                                      raised=spin.on_raised, written=spin.on_written, answered=spin.on_answered,
@@ -14741,7 +14751,8 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         # the start's class at each write, as Cycle Start (3b-2 B); the spindle
         # and AUTO under this handler's one hold of the lock (C.1)
         try:
-            await _rfl_start_run(start_line, spindle_dir, spindle_speed, _basis_admit(basis, run_admit), sctx)
+            await _rfl_start_run(start_line, spindle_dir, spindle_speed, _basis_admit(basis, run_admit), sctx,
+                                 in_its_worker=True)
         except _StartAsk as a:
             return _start_ask_reply(sctx, a.at, a.decision, a.sit)
         # the direct path (no pre-measurement, retract or entry): AUTO is
