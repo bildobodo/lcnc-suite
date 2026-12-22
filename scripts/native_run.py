@@ -5144,52 +5144,49 @@ def _said(c, cmd, **kw):
 
 
 def _line_before_a_stop(ctx, c, stat):
-    """Codex R758 / R766 on the real task: page B's `M3 S300` waits — behind
-    its own reads, or behind its own move — when page A stops the spindle. It
-    does not go out after that stop, and the spindle never turns."""
+    """Codex R758 / R766 on the real task: page B's `M3 S300` waits
+    behind its own reads when page A stops the spindle. It does not go out
+    after that stop, and the spindle never turns. (Behind a move of its own it
+    has its turn during that move and is refused as busy, stop or not.)"""
     from test_support.live_session import SimulatorClient
     token = (lt.ini_values(ctx["ini"].read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
-    facts, said = [], {}
-    for what, ahead in (("reads", [{"cmd": "read_g30"}] * RIGHT_READS),
-                        ("its move", [{"cmd": "mdi", "text": "G53 G1 X320 F3000"}])):
-        _to(c, *REST_START)
-        b = SimulatorClient(token, session=f"native-stop-{what[:3]}-{ctx['run'].name}", auto_confirm=False)
-        try:
-            b.start(arm=True)
-            for i, msg in enumerate(ahead):
-                b.send({**msg, "req_id": f"a{i}"})
-            b.send({"cmd": "mdi", "text": "M3 S300", "req_id": "spin"})
-            # B's reader refuses this at once, beside the queue: M3 is received
-            b.send({"cmd": "save_settings", "section": "-", "req_id": "received"})
-            got, turned = {}, False
+    _to(c, *REST_START)
+    b = SimulatorClient(token, session=f"native-stop-{ctx['run'].name}", auto_confirm=False)
+    try:
+        b.start(arm=True)
+        for i in range(RIGHT_READS):
+            b.send({"cmd": "read_g30", "req_id": f"a{i}"})
+        b.send({"cmd": "mdi", "text": "M3 S300", "req_id": "spin"})
+        # B's reader refuses this at once, beside the queue: M3 is received
+        b.send({"cmd": "save_settings", "section": "-", "req_id": "received"})
+        got, turned = {}, False
 
-            def heard(rid, seconds):
-                nonlocal turned
-                end = time.monotonic() + seconds
-                while time.monotonic() < end and rid not in got:
-                    stat.poll()
-                    turned = turned or stat.spindle[0]["direction"] != 0
-                    try:
-                        msg = b.replies.get(timeout=0.01)
-                    except Exception:  # noqa: BLE001 - queue.Empty
-                        continue
-                    got[msg.get("req_id")] = msg
-                return got.get(rid)
-            waited = heard("received", 5) is not None and "spin" not in got
-            _said(c, "spindle_stop")            # while the move runs it is refused, and counts all the same
-            reply = heard("spin", 10)
-            end = time.monotonic() + 1.5
-            while time.monotonic() < end:
+        def heard(rid, seconds):
+            nonlocal turned
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and rid not in got:
                 stat.poll()
                 turned = turned or stat.spindle[0]["direction"] != 0
-                time.sleep(0.01)
-        finally:
-            b.drop()
-        said[what] = (reply or {}).get("error")
-        facts += [(f"behind {what}: it waited when the stop came", True, waited),
-                  (f"behind {what}: refused by the stop", True, None if reply is None else said[what] in nc.REST_STOP_WORDS),
-                  (f"behind {what}: the spindle turned", False, turned)]
-        _wait(c, lambda s: s.get("interp_state") == 1 and s.get("inpos") is True, 20, "the move's end")
+                try:
+                    msg = b.replies.get(timeout=0.01)
+                except Exception:  # noqa: BLE001 - queue.Empty
+                    continue
+                got[msg.get("req_id")] = msg
+            return got.get(rid)
+        waited = heard("received", 5) is not None and "spin" not in got
+        _said(c, "spindle_stop")
+        reply = heard("spin", 10)
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:
+            stat.poll()
+            turned = turned or stat.spindle[0]["direction"] != 0
+            time.sleep(0.01)
+    finally:
+        b.drop()
+    said = (reply or {}).get("error")
+    facts = [("it waited when the stop came", True, waited),
+             ("refused by the stop", True, None if reply is None else said in nc.REST_STOP_WORDS),
+             ("the spindle turned", False, turned)]
     return {**nc.eval_rest("rest-line-before-a-stop", facts), "said": said}
 
 
