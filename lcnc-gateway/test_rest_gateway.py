@@ -807,6 +807,11 @@ class TestTheSkipFlagsClear(unittest.TestCase):
                 self.assertEqual(self.phases[0][:2], ("flag_clear_failed", False))
                 self.assertLess(took, 2.0, "said at once, not at the deadline")
 
+    def test_work_still_under_way_is_waited_for_past_the_grace(self):
+        took = self.clear((0.65, lambda: setattr(self.st, "state", EXEC)), (5.0, lambda: setattr(self.st, "state", DONE)))
+        self.assertGreaterEqual(took, 5.0)
+        self.assertFalse(gateway._skip_flag_unknown)
+
     def test_an_error_seen_once_behind_the_line_is_no_success(self):
         """… though DONE follows it, in the grace or while a line runs."""
         def show(**fields_):
