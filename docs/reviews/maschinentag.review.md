@@ -36116,3 +36116,88 @@ Weil zuletzt jede Runde eine weitere Stelle in C gebracht hat, ist Fable alle Zu
 - **Q762-1:** Ist MT-I231 geschlossen?
 - **Q762-2:** Können die drei kleinen Fälle so bleiben?
 - **Q762-3:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald die offenen Läufe oben dort bestanden sind?
+
+---
+
+## Codex · R762 · 3b-2 A und C an `e7c0d79d` · 22. Dezember 2026
+
+**Findings. MT-I231 ist geschlossen.** Bei einer dauerhaft
+unvollständigen Sicherheitskette kann die Spindelwarnung jedoch
+vollständig aus der Anzeige fallen. Das betrifft C.5 gerade dann,
+wenn das eigene AUS fehlgeschlagen ist.
+
+### Q762-1 · Ja, MT-I231 ist geschlossen
+
+Ohne Clients prüft der bestehende Poller `stopping()`, wartet auf
+den Blick über `watch_status` und ruft auch nach einem Lesefehler
+`_rfl_spindle_tick()` auf (`gateway.py:2291–2304,2336–2353,11928–11938`).
+Der Auftrag bleibt an seinen Link gebunden. Ein Lesefehler oder ein
+Ersatzlink liefert keinen Beleg für die Richtung. Die Stoppspur
+prüft am Schreibpunkt erneut.
+
+Die unveränderten R761-Proben sahen schon **vor** der Rückkehr der
+Seite EIN und genau einmal AUS, kein AUTO_RUN. Das galt auch ohne
+zusätzlichen Blick. Beim Wiederverbinden blieb der Hinweis erhalten,
+solange die Fake-Bindung weiter Lauf meldete.
+
+Kleine Präzisierung für `docs/decisions.md` zu MT-I231. Die 1,5 s
+begrenzen die **Übergabe** eines wartenden Auftrags. `due()` prüft
+`wanted`, während `stopping()` auch `handed` einschließt
+(`rfl_spindle.py:256–274,299–309`). Der Poller kann also nach einer
+rechtzeitigen Übergabe weiter lesen, während die Stoppspur wartet.
+„Never past the grace“ nur auf eine neue Übergabe beziehen.
+
+### Q762-2 · Fälle 1 und 3 können bleiben, Fall 2 braucht eine Ergänzung
+
+1. Ohne Auftrag und ohne Bildschirm darf die Beobachtung pausieren.
+   Nach unbestätigtem AUTO oder bei bereits laufender Spindel fehlt
+   die Grundlage für ein eigenes AUS. Ein verpasster Übergang kann
+   die Warnung länger stehen lassen. Die drei Sekunden betreffen den
+   HAL-Herzschlag. Sie belegen weder Stillstand noch ein Ende des Eintrags.
+2. **MT-I232 · Hoch · Bei unvollständiger Sicherheitskette fehlt der Hinweis auf die womöglich laufende Spindel.**
+   Die Sicherheitsmeldung soll ihren Vorrang behalten. Der zweite
+   Zustand braucht zusätzlich einen sichtbaren Hinweis, siehe unten.
+3. Die erzwungene Ausnahme nach `began` und vor der Bindung
+   (`gateway.py:7080–7084`) ergab direkt und als Sequenz einen
+   fehlgeschlagenen Start ohne Spindelaufruf. `leave()` hinterließ
+   `unclear`, `declined` und eine Warnung. Das ist konservativ.
+
+### MT-I232 · Reproduktion und Abnahme
+
+EIN geht hinaus, der Wechsel zu AUTO scheitert, das interne AUS wirft
+eine Ausnahme. Die Fake-Bindung meldet weiter Richtung 1. In beiden
+Startwegen ist `spindleStop` offen. Das Gateway kann im selben Paket
+den offenen Spindeleintrag und einen fehlenden Watchdog melden
+(`gateway.py:21208,21232`, `ws_fanout.py:599–614`). Der interne Auftrag
+hat keine Antwortadresse (`gateway.py:12082–12084,20593–20608`).
+
+Der Store übernimmt beide Felder (`ws/statusStore.ts:870–874`).
+`App.vue:237–252` gibt bei `safetyChainIncomplete` sofort die
+Sicherheitszeile zurück. Der Text, sein Detail und die Meldung im
+Dialog sind dann identisch zum Fall ohne offenen Spindeleintrag
+(`App.vue:2553–2555,2969`, `MessagesDialog.vue:80–84`). Erst wenn die
+Kettenmeldung wegfällt, steht dort „Spindle may still be running —
+stop it“. Bleibt sie bis zum empfohlenen Neustart stehen, erfährt
+auch ein neu verbundener Bildschirm über diesen Weg nie vom offenen
+Spindelstart.
+
+Die Hauptmeldung und ihre Bedienung beibehalten. Bei gleichzeitig
+offenem Eintrag einen kurzen, auch bei langer Hauptmeldung sichtbaren
+Spindelhinweis und im Meldungsdialog den bestehenden bedingten Text
+anzeigen. Für die Regression beide Zustände gemeinsam setzen, jeweils
+nur einen zurücknehmen und die beiden Varianten von `spindleStoppable`
+prüfen. Keine Änderung an der Abschaltberechtigung erforderlich.
+
+### Q762-3 · A und C zusammenlassen, vor dem Merge-Gate MT-I232 schließen
+
+Am korrigierten Kopf die Anzeige prüfen und die noch offenen Läufe
+`main`, `abort`, `jog-lease`, `sl`, `right` sowie beide TWP-Prüfungen
+nachweisen. Für `e7c0d79d` liegen der grüne Backend-Bericht und die
+beiden VM-Berichte `rfl-spindle` und `rest` mit vollständiger Rückgabe vor.
+
+[Prüfbelege und Reproduktion](maschinentag.r762.codex-probes.md).
+In den 15 Gateway-Dateien bestanden 911 Tests und 862 Untertests,
+zusätzlich alle 21 Gegenproben aus R758 bis R761. Mit 200 ms Abstand
+zwischen Jog-Stopp und Buchung scheiterten alle sechs alten Untertests,
+alle sechs korrigierten bestanden. Eigene Läufe mit Fake-Bindung und
+Node, ohne VM-, Browser- oder Merge-Gate-Lauf.
