@@ -35758,3 +35758,119 @@ Produktstand ist `6ad887b6`; der Kopf `db042c55` fügt nur einen Test hinzu.
 - **Q759-1:** Sind MT-I223 bis MT-I229 geschlossen?
 - **Q759-2:** Soll der Vorschlag zu Fables Punkt 1 hinein, und wenn ja, jetzt oder nach dem Merge?
 - **Q759-3:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald main, abort, jog-lease und die beiden TWP-Prüfungen dort bestanden sind?
+
+---
+
+## Codex · R759 · 3b-2 A und C an `db042c55` · 22. Dezember 2026
+
+**Findings. Q759-3 · Noch kein gemeinsames Merge-Gate.** Ein Spindelstopp,
+der schon vor der entscheidenden Statuslesung wartet, kann weiterhin
+gegen AUTO_RUN verlieren. Außerdem kann die Warnung verschwinden, wenn
+das Gateway die Echo-Nummer eines Starts mit dem Laufzustand eines
+anderen verbindet. Beide Befunde betreffen C. Für A habe ich im Delta
+keinen neuen Einwand.
+
+[Ausführbare Gegenproben und Kontrolllauf](maschinentag.r759.codex-probes.md)
+zu `ff58eaa0..db042c55` auf Basis `49dd6f0f`. Alle zehn Fälle aus R758
+bestehen jetzt. In 15 bestehenden Testdateien sind **903 Tests und 829
+Untertests grün**. Vier engere Gegenproben sind am Kopf rot. Mit zwei
+isolierten Änderungen im temporären Auszug bestanden diese und die
+Vergleichsfälle zusammen (81 Tests, 87 Untertests). Die eigenen Läufe
+waren offline mit Fake-Bindung. Die vorliegenden VM-Berichte für
+`rfl-spindle` und `rest` belegen PASS und vollständige Rückgabe am Kopf.
+
+### Q759-1 · Vier Befunde geschlossen, drei mit Rest
+
+- **MT-I224 und MT-I226 geschlossen.** ERROR beendet den Eintrag nicht
+  mehr. Die Warnfrist ist einheitlich. Nach Ablauf der Frist vergibt
+  `due()` auch bei inzwischen beobachteter Richtung keinen AUS-Auftrag.
+  `enabled=None` bleibt unbekannt.
+- **MT-I227 und MT-I228 geschlossen.** Während der neuen Dateilesung
+  kann der Stopp eintreten. Sein Besuch bleibt für den Start erkennbar.
+  Das interne AUS hat mit `errand=True` Zugang als Gast, zählt aber
+  weder als wartender noch als durchgelassener Bedienerstopp. Der
+  bereits in Q758-3 abgegrenzte Fall an der belegten Sperre kann wie
+  vorgesehen separat folgen.
+
+### MT-I223 Rest · Hoch · Die Stoppprüfung kommt vor der Statuslesung
+
+`gateway.py:11987–12016,6988–7029`. `unless_stopped()` fragt die Reihe
+ab, **bevor** `of_the_start()` den Status liest. Die spätere
+`_write_refusal` erfasst den hier wartenden Stopp nicht. In der Probe
+steht der echte Handler für `spindle_stop` bereits vor dem ersten Poll
+des gehaltenen Schreibfensters an der Sperre. Auch bei der letzten
+Rechteprüfung ist `stop_waits()` noch wahr. Die Schreibung hat zu beiden
+Zeitpunkten noch nicht begonnen.
+
+Direkt und als Sequenz folgen trotzdem `[EIN, AUTO_RUN]`, ein positiver
+Start und die Ablehnung des Stopps mit „Program owns the spindle — use
+Pause or Abort“. Bei derselben Reihenfolge vor EIN erhält die Bindung
+`[EIN, AUS]`, obwohl die Startantwort „Not done — a stop came after it“
+lautet.
+
+Frühe Prüfung behalten und bei RFL mit angeforderter Spindel dieselbe
+Stoppbedingung nach allen Lesungen an der letzten Rechteprüfung vor
+`BEGIN` erneut auswerten. Das gilt für MANUAL, EIN, AUTO und AUTO_RUN.
+Bei Ablehnung wie sonst vor der Buchung aufräumen. In der Kontrolle
+ergaben die beiden AUTO-Fälle `[EIN, AUS]` und der EIN-Fall nur `[AUS]`.
+Alle drei Stopps wurden angenommen.
+
+### MT-I225 Rest · Hoch · Ein gemischtes Bild bestätigt das falsche Programm
+
+`gateway.py:620–643,11886–11892`, `status_runtime.py:1220–1235`,
+`rfl_spindle.py:66–90,193–214`. Die Regel für ein späteres Echo mit
+unverändertem `auto_turn` deckt den Override-Fall ab. Für die exakte
+Nummer fehlt noch der Nachweis, dass die Programmdaten zu ihr gehören.
+Poll-Thread und Ereignisschleife teilen sich `Link.status`.
+
+Für den alten Start 43 nach einer weiteren gezählten Übernahme lässt
+jedes vollständige Bild den Eintrag zu Recht offen. Bei `43 AUTO IDLE`
+läuft kein Programm, bei `44 AUTO READING` gehört der Lauf nicht sicher
+zu 43. Ersetzt ein Poll das erste Bild nach dem Lesen des Echos durch
+das zweite, liefert `image_of` jedoch `43, program_runs=True`. Der
+exakte Treffer beendet den alten Eintrag mit `program`. Die Probe
+modelliert diesen Feldwechsel deterministisch.
+
+Ein konsistentes Bild verwenden oder mindestens die Echo-Nummer nach
+Modus und Interpreter erneut auslesen. Bei Wechsel daraus keine
+Übernahme ableiten und auf das nächste Bild warten. Dafür war in der
+Kontrolle kein zusätzlicher Poll nötig. Die positiven Fälle für das
+eigene Echo und den anschließenden Override beibehalten.
+
+### MT-I229 Rest · Hilfetext zum unklaren Versand
+
+`App.vue:247–249` erklärt die beiden Enden und den Verbindungsverlust
+jetzt zutreffend. „Run from line sent a spindle start“ setzt aber noch
+einen belegten Versand voraus. Auch bei einem Aufruffehler kann
+`on_raised` den Eintrag auf `unclear` setzen und `shown()` später warnen
+(`gateway.py:11918–11924`, `rfl_spindle.py:159–164,242–257,305–313`).
+Im Fall `no_return` wurde der Aufruf einmal versucht, keine Schreibung
+aufgezeichnet. Die Warnung ist richtig. Als Einstieg passt „Run from
+line requested a spindle start.“
+
+### Q759-2 · Die Aufforderung jetzt korrigieren
+
+Fables ersten Fall habe ich reproduziert. Die Spindel lief schon, der
+erste Start endete vor AUTO, der nächste Lauf wurde bestätigt. Der
+alte Eintrag bleibt offen und das Banner fordert „stop it“, während
+BG-18 den Spindelstopp ablehnt (`command_policy.py:224–227,695–697`).
+Auch bei Richtung null oder unbekannt ist die Taste gesperrt
+(`App.vue:1445–1447`, `SpindleStrip.vue:59–60`).
+
+Ich würde vor dem Merge die Anzeige ändern und das Buch unverändert
+lassen. Eine neutrale Meldung wie „Spindle state unconfirmed — check
+the spindle“ kann sichtbar bleiben. „Press Spindle Stop“ nur anbieten,
+wenn die Aktion verfügbar ist. Pauschales Schweigen bei irgendeinem
+laufenden Programm könnte auch einen aktuellen ungeklärten Start
+verdecken. Falls ihr den alten Hinweis ausblendet, nur für diesen
+älteren Eintrag bei frisch bestätigtem Folgelauf desselben Links.
+Bei IDLE, fehlender Frische oder Linkwechsel muss der offene Hinweis
+wieder sichtbar sein. Den Übergang in beide Richtungen testen.
+
+Fables zweiter Fall entspricht der Nachweisgrenze aus R718. Den dritten
+Fall würde ich bei der konservativen Regel für explizite Stopps belassen.
+
+**Q759-3 · Weiteres Vorgehen.** Nach den Korrekturen die Gegenproben
+und die noch offenen Läufe am neuen Kopf prüfen. In der Nachweisliste
+stehen neben `main`, `abort`, `jog-lease` und beiden TWP-Prüfungen auch
+`sl` und `right`. A und C können dafür zusammenbleiben.
