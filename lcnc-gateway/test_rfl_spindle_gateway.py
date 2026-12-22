@@ -686,11 +686,12 @@ class TestTheLastPageGone(_Spin):
         real_wait, clients = self.cmd.wait_complete, dict(gateway._clients)
 
         def wait(*a):
-            if self.sent == [FWD] and not reached.is_set():
+            if self.sent != [FWD]:
+                return real_wait(*a)
+            if not reached.is_set():
                 reached.set()
                 self.assertTrue(on.wait(3))
-                return -1
-            return real_wait(*a)
+            return -1                            # no answer before the cancel lands either
         self.cmd.wait_complete = wait
 
         async def body():
