@@ -16958,7 +16958,7 @@ def _wcs_record_why(p: int, compare: bool = True) -> Optional[str]:
         off = _status_runtime_mod.to_float_list(safe_get("g5x_offset", None))
         if off is None or len(off) < 3:
             return WCS_RECORD_UNKNOWN
-        if not wcs_record_fits(rec, off):
+        if not wcs_record_fits(rec, dict(zip("xyz", off))):
             return WCS_RECORD_REFUTED
     return None
 
@@ -16968,7 +16968,7 @@ def _wcs_angle_shown(p: int) -> bool:
     unknown, or a stamp the row's own X/Y/Z refute: no."""
     rec = _prov_cache.get(p)
     return rec is not None and rec is not WCS_REFUTED and (not rec or wcs_record_fits(
-        rec, [finite_float(_wcs_cache[p - 1].get(k)) for k in ("x", "y", "z")]))
+        rec, {k: finite_float(_wcs_cache[p - 1].get(k)) for k in ("x", "y", "z")}))
 
 
 def _wcs_record_note(rows: Sequence[int]) -> Dict[str, Any]:

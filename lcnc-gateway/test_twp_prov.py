@@ -32,7 +32,17 @@ class TestProvenanceTwins(unittest.TestCase):
         self.assertEqual(twp_prov.PROV_STRIDE, gateway_util.WCS_PROV_STRIDE)
         self.assertEqual(twp_prov.PROV_STAMPED, gateway_util.PROV_STAMPED)
         self.assertEqual(twp_prov.PROV_UNKNOWN_KINS, gateway_util.PROV_UNKNOWN_KINS)
-        self.assertEqual(twp_prov.PROV_XYZ_EPS, gateway_util.PROV_XYZ_EPS)
+
+    def test_what_the_gateway_calls_the_same_offset_the_remap_does_too(self):
+        """Any two numbers of one step of the file: never the other way."""
+        for base in (0.0, 1.0, -12.345678, 499.999999):
+            for i in range(-15, 16):
+                for j in range(-15, 16):
+                    a, b = base + i * 1e-7, base + j * 1e-7
+                    if gateway_util.wcs_record_fits({"x": a}, {"x": b}):
+                        self.assertLessEqual(abs(a - b), twp_prov.PROV_XYZ_EPS, (a, b))
+        self.assertTrue(gateway_util.wcs_record_fits({"x": 0.0}, {"x": -4e-7}), "a zero has no sign")
+        self.assertFalse(gateway_util.wcs_record_fits({"x": 0.0}, {"x": float("nan")}))
 
     def test_slot_layout_agrees_for_every_fixture(self):
         # Not just base/stride: the ROLE of each slot (which one is the flag,

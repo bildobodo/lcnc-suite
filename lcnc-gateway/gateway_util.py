@@ -1747,20 +1747,18 @@ def wcs_unknown_words(index):
     return f"#{n['stamped']}={PROV_STAMPED:.6f} #{n['kins']}={PROV_UNKNOWN_KINS:.6f}"
 
 
-#: How far an offset may lie from the one its stamp was made for: the twin of
-#: twp_prov.PROV_XYZ_EPS, the remap's own rule on the interpreter's full numbers.
-PROV_XYZ_EPS = 1e-6
-#: The same rule on a saved file, which holds six decimals: equal there means
-#: the remap's rule holds too; one step apart it cannot be told, and what cannot
-#: be told is no confirmation (Codex R767 MT-I244).
-PROV_XYZ_EPS_FILE = 5e-7
 #: A stamp the offset saved beside it refutes. Not a stamp: it has no angle.
 WCS_REFUTED = {"kins": PROV_UNKNOWN_KINS}
 
 
-def wcs_record_fits(rec, xyz, eps=PROV_XYZ_EPS):
-    """The stamp `rec` was made for exactly this offset. Pure."""
-    return all(abs(float(rec[k]) - float(v)) <= eps for k, v in zip(("x", "y", "z"), xyz))
+def wcs_record_fits(rec, offset):
+    """The stamp `rec` was made for this `offset` ({"x": …}, the axes asked
+    for): the same number as the parameter file writes it, six decimals. The
+    stamp was read from there, so its rounding is spent; equal there means at
+    most 1e-6 apart — the remap's own rule on the interpreter's full numbers
+    (twp_prov.PROV_XYZ_EPS) holds too. One step apart it cannot be told, and
+    that is no confirmation (Codex R767 MT-I244, R769). Pure."""
+    return all(float("%.6f" % float(rec[k])) == float("%.6f" % float(v)) for k, v in offset.items())
 
 
 def wcs_record_of(values, index):
@@ -1777,8 +1775,8 @@ def wcs_record_of(values, index):
     if abs(row["stamped"] - PROV_STAMPED) > 1e-9 or row["kins"] < 0.0:
         return None
     rec = {k: float(row[k]) for k in ("kins", "a", "x", "y", "z")}
-    off = [values.get(str(WCS_VAR_BASES[index - 1] + i)) for i in (1, 2, 3)]
-    if any(v is None for v in off) or not wcs_record_fits(rec, off, PROV_XYZ_EPS_FILE):
+    off = {k: values.get(str(WCS_VAR_BASES[index - 1] + i)) for i, k in enumerate("xyz", 1)}
+    if any(v is None for v in off.values()) or not wcs_record_fits(rec, off):
         return WCS_REFUTED
     return rec
 
@@ -1856,7 +1854,7 @@ def wcs_stamp_decision(prior, kept, current_a, current_kins, eps_deg=PROV_A_EPS)
         return "unknown"
     if not prior:
         return "stamp" if abs(float(current_a)) <= eps_deg and int(round(current_kins)) == 0 else "unknown"
-    if any(not abs(float(prior[k]) - float(v)) <= PROV_XYZ_EPS for k, v in kept.items()):
+    if not wcs_record_fits(prior, kept):
         return "unknown"
     same = (abs(float(prior["a"]) - float(current_a)) <= eps_deg
             and int(round(prior["kins"])) == int(round(current_kins)))

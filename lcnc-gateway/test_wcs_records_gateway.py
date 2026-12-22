@@ -759,6 +759,40 @@ class TestAForeignG10(_Machine):
                     else:
                         self.assertReturnsTo(a)
 
+    def test_a_change_the_file_hardly_shows(self):
+        """Codex R769: the read stamp is the file's, six decimals. Where the
+        remap's own rule says "another offset", the gateway must not confirm;
+        M535 leaves a stamp of -4e-7 beside an X0."""
+        typed = {"cmd": "set_wcs", "z": 1.0}
+        real = self.cmd.mdi
+        for msg, row, stamped, new in (({**typed, "target": "G54"}, 1, 0.0, 1.4e-6), ({**typed, "target": "G55"}, 2, 0.0, 1.4e-6),
+                                       (Z_ALONE, 1, -4e-7, 8e-7), (Z_ALONE, 1, -4e-7, 0.0),
+                                       ({**typed, "target": "G55"}, 2, 0.0, 0.0)):
+            with self.subTest(msg["cmd"], row=row, stamped=stamped, new=new):
+                base, held = 5221 + 20 * (row - 1), []
+                self.params.update({base: float("%f" % stamped), base + 2: 0.0})
+                twp_prov["write_unknown"](self.params, row)
+                twp_prov["write_record"](self.params, row, [stamped, 0.0, 0.0])
+                current().stat.g5x_index = 1
+                self._show()
+
+                def mdi(line, base=base, row=row, new=new, held=held):
+                    if line.startswith("G10"):
+                        self.params[base] = new
+                        self._show()
+                        held.append(twp_prov["record_holds"](self.params, row, [self.params[base + i] for i in range(3)]))
+                    return real(line)
+                with mock.patch.object(self.cmd, "mdi", mdi):
+                    r = self._send(msg)
+                self.assertTrue(r["ok"], r)
+                self.assertEqual((held, "record" in r), ([new == 0.0], new != 0.0))
+                current().stat.g5x_index = row
+                self._show()
+                if new:
+                    self.assertUnknown(row)
+                else:
+                    self.assertReturnsTo(0.0)
+
     def test_a_clear_does_not_stamp_what_somebody_wrote_since(self):
         real = gateway._wcs_read_back
 

@@ -84,9 +84,10 @@ before the row, `write_record` after it, the kinematics last).
 - → Zero holds the frame and the fixture it was pressed for through the switch,
   the read and the write (`zero_moved`, R767 MT-I241): only that fixture's record
   was read.
-- One rule for "the same offset": 1e-6 on full numbers (`PROV_XYZ_EPS`, twin in
-  `twp_prov.py`); the file holds six decimals, so there only equal ones count
-  (`PROV_XYZ_EPS_FILE`, R767 MT-I244) — the gateway never confirms where the remap
+- One rule for "the same offset": the remap takes 1e-6 on the interpreter's full
+  numbers (`twp_prov.PROV_XYZ_EPS`). The gateway has the stamp from the file, which
+  holds six decimals, so for it only numbers the file writes alike count, everywhere
+  (`wcs_record_fits`, R767 MT-I244, R769) — the gateway never confirms where the remap
   left the row unknown, in between it says unknown.
 - The display: no synch of its own; before the first read the page says unknown.
   Where the toolsetter's read-back runs (a loaded program that calls its
