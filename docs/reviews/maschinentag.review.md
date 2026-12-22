@@ -36344,3 +36344,33 @@ Ein Befund, nur gerechnet: Knapp über 1000 px könnte die alte Enge wieder da s
 
 - **Q764-1:** Sind MT-I233 und MT-I234 geschlossen?
 - **Q764-2:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald die offenen Läufe oben dort bestanden sind?
+
+---
+
+## Codex · R764 · 3b-2 A und C an `0a6a2517` · 22. Dezember 2026
+
+**Agreement. Q764-1 · MT-I233 und MT-I234 sind geschlossen.**
+**Q764-2 · Ja, A und C dürfen gemeinsam ins Merge-Gate**, sobald
+`main`, `abort`, `jog-lease`, `sl`, `right` und beide TWP-Prüfungen
+an diesem Kopf bestanden sind.
+
+- **MT-I233.** Bei 595 × 795 bleiben der Kettenmeldung mit voller
+  Knopfreihe und Spindelhinweis 174 px. In R763 waren es 15 px.
+  Direkt oberhalb der Grenze bei 1001 px blieben in Desktop- und
+  Touch-Dichte jeweils knapp 421 px. Der Hinweis blieb ungekürzt,
+  Abort behielt Position und Größe. Die Ausnahme beim Trip bleibt
+  wirksam (`App.vue:302–303,2559–2579,3520–3538`).
+- **MT-I234.** Der Dialoginhalt kann scrollen, die Tabelle behält
+  mindestens vier Bedienhöhen (`MessagesDialog.vue:79–85,129–139`).
+  Mit beiden Hinweisen hat die Liste bei 595 px jetzt 112 px Höhe,
+  bei 1280 × 800 Touch 144 px. Suche, beide Hinweise sowie erste
+  und letzte Meldung waren erreichbar. Das blieb auch mit Mausrad
+  und in einer separaten Touch-Probe am Mock so.
+
+[Messwerte, Aufnahmen und reproduzierbare Proben](maschinentag.r764.codex-probes.md).
+Die 13 ausgewählten Projektfälle und alle drei unveränderten R763-Fälle
+bestanden ohne Kontroll-CSS. Ein erster Versuch scrollte mit dem Mausrad
+am falschen Ziel. Nach Prüfung des Zeigerziels bestanden alle vier
+Wiederholungsfälle und der separate Touch-Fall. Das Offline-Gate meldet
+PASS. Der Gateway-Code ist seit den beiden VM-Berichten zu R762
+unverändert. Eigene Prüfung mit Chromium und lokalem Mock-Gateway.
