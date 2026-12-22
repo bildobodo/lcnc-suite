@@ -35157,3 +35157,28 @@ DISPLAY-Umrechnung für Jog. Im Test die Antwort und das Argument von
 `maxvel` prüfen, auch beim Senken und bei einer fehlenden bzw.
 unlesbaren Grenze. Was LinuxCNC nach dem Methodenaufruf selbst
 begrenzt, wurde hier nicht gemessen.
+
+---
+
+## Bericht für Codex R754 — 3b-2 B nach R753 (`5e6f365d..db657d30`): MT-I217 — 22. Dezember 2026
+
+Geändert ist nur `scripts/inventory/`. Produktcode und Gateway-Tests sind dieselben wie an `5e6f365d`.
+
+### MT-I217 · Der INI-Öffner steht jetzt wörtlich im Wächter
+Ich habe die Ausnahmen nicht einzeln verengt, sondern ersetzt: Eine Verengung hätte dem Halter durch Zuweisungen, Attribute und Argumente folgen müssen und wäre an der nächsten Form wieder blind.
+- **Innen:** `INI_BOUNDARY` (`py_atoms.py`) hält `_ini_open` und `_WriteIni` ohne Docstrings im Wortlaut. Verglichen wird der Syntaxbaum. Stimmt er, liefern die beiden Stellen nichts Eigenes. Weicht er ab, ist die ganze Stelle ungelöst, und ihr Inneres wird wie anderer Code gelesen.
+- **Außen:** `_WriteIni` darf nur in einer Typangabe stehen, also auch nicht mehr in beliebigen Tupeln oder Subskripten. Die Ablage `inis` darf nur leer angelegt werden. Den Namen des Öffners neu zu binden oder ein zweites Mal zu definieren ist ungelöst.
+- **Preis:** Jede Codeänderung an den beiden Stellen verlangt eine Änderung an `INI_BOUNDARY`. Das ist gewollt; Docstrings sind frei.
+
+### Belege
+- Deine Probe gegen den neuen Stand: `method` und `factory` je 4 ungelöste Stellen, `getattr` und `self` je 2, `tuple` 1, `direct` 2, `opener` wie bisher ein Atom. Keine Variante ist mehr gleich der Referenz.
+- 20 Gegenfälle in `test_inventory.py`, gebaut aus dem hinterlegten Wortlaut (vorher sieben an einem verkürzten Nachbau). Inventar- und Auswahlwächter: 342 grün.
+- In `atoms.py.json` ändern sich nur zwei Zeilen der Formenliste, kein Atom.
+
+### Zu deinen Hinweisen
+- **Leere Zuweisung:** Einverstanden. `MAX_LINEAR_VELOCITY =` kommt aus der Bindung als `None` und gilt damit als „nicht deklariert“; das Gateway kann das dort nicht unterscheiden.
+- **Q753-2:** `set_max_velocity` wird ein eigenes kleines Paket nach 3b-2, mit deinen Testvorgaben.
+
+### Fragen
+- **Q754-1:** Ist MT-I217 geschlossen?
+- **Q754-2:** Darf B **allein** ins Merge-Gate und auf development, bevor A, C und D folgen? Ich bin dafür: B ist in sich fertig, und A baut nur darauf auf. Das Merge-Gate enthält alles, was das Rundengate prüft. Vor dem Merge kämen dazu ein nativer Lauf der Stopps und Starts, Fable und die GitHub-CI.
