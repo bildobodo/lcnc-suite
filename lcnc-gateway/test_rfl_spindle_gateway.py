@@ -90,7 +90,7 @@ class _Spin(start._StartCoord):
 
     def poll(self):
         """One cycle of the status poller, as far as it concerns the spindle."""
-        gateway._status_runtime.on_poll(gateway.link().status, time.monotonic())
+        gateway._status_runtime.on_poll(gateway.link().status)
         gateway._rfl_spindle_tick()
 
     async def polls(self, seconds):
@@ -299,7 +299,47 @@ class TestNotProvablyOurs(_Spin):
             self.assertIsNone(self.book.shown())
 
     def poll_alone(self):
-        gateway._status_runtime.on_poll(gateway.link().status, time.monotonic())
+        gateway._status_runtime.on_poll(gateway.link().status)
+
+    def test_the_power_and_the_spindle_of_two_polls_end_nothing(self):
+        """Codex R760 MT-I230: the event loop polls the shared status between
+        two fields of the look. The power falls with the spindle still
+        reported on (backward: never seen as asked), the next poll says off."""
+        def frame(power, direction):
+            self.st.enabled = power
+            self.st.spindle = STANDS if direction == OFF else ({**RUNS[0], "direction": direction},)
+
+        for at in ("enabled", "spindle"):
+            for power in (False, True):          # … the power back on by then
+                with self.subTest(at=at, power=power):
+                    self.obeys = False
+                    self.refuse_auto()
+                    self.go("direct", after=2 * self.GRACE)
+                    self.open_and_said()
+                    frame(True, -FWD)
+                    self.poll_alone()
+                    frame(False, -FWD)
+                    look, polled = gateway._spindle_image, []
+
+                    class Read:
+                        def __init__(self, channel):
+                            self.channel = channel
+
+                        def __getattr__(self, name):
+                            before = getattr(self.channel, name) if name == "enabled" else None
+                            if name == at and not polled:
+                                polled.append(at)
+                                frame(power, OFF)
+                                gateway.link().status.poll()
+                            return before if name == "enabled" else getattr(self.channel, name)
+                    with mock.patch.object(gateway, "_spindle_image", lambda st, *a: look(Read(st), *a)):
+                        self.poll_alone()
+                    self.assertEqual(polled, [at])
+                    self.poll_alone()
+                    self.assertIsNotNone(self.book.shown())
+                    self.tearDown()
+                    self.doCleanups()
+                    self.setUp()
 
     def taken_by(self, command):
         """The start is given up while another screen's command holds the lock

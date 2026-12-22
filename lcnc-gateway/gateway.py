@@ -590,7 +590,7 @@ async def require_token(request: Request):
 
 # ---- The connection to LinuxCNC: ONE Link (package 2b, plan vor-maschine
 # R352/R353 VM352-02) ----
-# A Link is a channel set prepared and checked AS A WHOLE (two status
+# A Link is a channel set prepared and checked AS A WHOLE (three status
 # channels, command, error channel, the instance it reached) and published in ONE step; a
 # failed connect publishes nothing. "Connected" means: a Link is published.
 # A write belongs to the Link it was prepared on — _cmd_blocking admits,
@@ -617,17 +617,20 @@ class Link:
     """One published connection: its channels and the instance it reached
     (None when it could not be identified). Identity is the Link object.
 
-    TWO status channels (Codex R695 MT-I145): `status` is shared — the
+    THREE status channels (Codex R695 MT-I145): `status` is shared — the
     poller's thread and the event loop poll it, and a poll replaces every
     field at once; `write_status` belongs to the thread that writes to the
     machine (_write_status), whose last admission reads many fields one by
     one: from the shared one it could take the world position of one poll and
     the joints of the next, and admit what each poll refuses. Each
     `linuxcnc.stat()` has its own channel and its own copy of the status
-    (emcmodule.cc Stat_init / poll). `stat` is the right one of the two for
-    the thread that asks — read it there, never hand it to another thread."""
+    (emcmodule.cc Stat_init / poll). `watch_status` is the poller thread's
+    alone, polled only while run from line's spindle is open: its record ends
+    by fields that stood in ONE image (Codex R760 MT-I230). `stat` is the
+    right one of the first two for the thread that asks — read it there, never hand it to another thread."""
     status: linuxcnc.stat
     write_status: linuxcnc.stat
+    watch_status: linuxcnc.stat
     cmd: linuxcnc.command
     #: the MESSAGE SOURCE (F-FLOOD): production's err_client.ReaderSource —
     #: never an NML error channel; the gateway reads none (Q-F1, no fallback)
@@ -1057,8 +1060,8 @@ def _read_joint_map(ini_filename: Any, joints: Any, axis_mask: Any) -> Optional[
     return {"axes": rows, "reason": why}
 
 
-def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, cmd: linuxcnc.command, err: Any,
-                  pid: Optional[int]) -> Optional[Link]:
+def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_status: linuxcnc.stat,
+                  cmd: linuxcnc.command, err: Any, pid: Optional[int]) -> Optional[Link]:
     """Publish a prepared, checked channel set as THE connection — one step.
     None, nothing published, once the bound instance ENDED: the end and the
     publish decide under the same lock (Codex R359 VM-I07 — a connect that
@@ -1073,7 +1076,8 @@ def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, cmd: linux
     with _link_lock:
         if not _instance_ended:
             _link_seq += 1
-            new = Link(status=status, write_status=write_status, cmd=cmd, err=err, pid=pid, seq=_link_seq)
+            new = Link(status=status, write_status=write_status, watch_status=watch_status, cmd=cmd, err=err,
+                       pid=pid, seq=_link_seq)
             _link = new
             _clear_session_caches()
             _axis_joint_cache = joint_map
@@ -3641,10 +3645,12 @@ def _try_connect_lcnc() -> bool:
     try:
         stat = linuxcnc.stat()
         write_status = linuxcnc.stat()   # the write thread's own (Link, Codex R695 MT-I145)
+        watch_status = linuxcnc.stat()   # the poller's own, for the open spindle records
         cmd = linuxcnc.command()
         err = _message_source    # never error_channel(): err_reader.py is its only reader (F-FLOOD)
         stat.poll()  # verify it actually works
         write_status.poll()
+        watch_status.poll()
         pid = _get_lcnc_pid()
         inst = _session_bind.instance_for_pid(pid)
         if _bound_instance is None:
@@ -3669,7 +3675,7 @@ def _try_connect_lcnc() -> bool:
                         old=list(_bound_instance), new=list(inst) if inst else None)
             print(f"[SAFETY] re-binding to a new LinuxCNC instance {inst} (WEBUI_ALLOW_REBIND)", flush=True)
             _bound_instance = inst
-        if _publish_link(stat, write_status, cmd, err, pid) is None:
+        if _publish_link(stat, write_status, watch_status, cmd, err, pid) is None:
             return False   # the bound instance ended meanwhile: nothing published
         _lcnc_pid = pid
         _ever_connected = True
@@ -3757,8 +3763,8 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     # the program identity's first part (P2b-F1-1): this process's epoch
     epoch=_TRIP_EPOCH,
 )
-# run from line's open spindle reads each poll in its own thread (3b-2 C)
-_status_runtime.on_poll = lambda stat, began: _rfl_spindle_seen(stat, began)
+# run from line's open spindle looks behind each poll, in its thread (3b-2 C)
+_status_runtime.on_poll = lambda stat: _rfl_spindle_seen(stat)
 safe_get = _status_runtime.safe_get
 normalize_homed = _status_runtime.normalize_homed
 get_spindle_override = _status_runtime.get_spindle_override
@@ -11896,13 +11902,17 @@ def _spindle_image(stat: Any, owner: Link, began: float) -> SpindleImage:
     return spindle_image_of(stat, owner.seq, began, linuxcnc.MODE_AUTO, linuxcnc.INTERP_IDLE)
 
 
-def _rfl_spindle_seen(stat: Any, began: float) -> None:
-    """A status poll's image for the open records — taken in the poll's own
-    thread, right behind it (StatusRuntime.on_poll)."""
+def _rfl_spindle_seen(stat: Any) -> None:
+    """The open records' look behind a status poll, in the poller's thread
+    (StatusRuntime.on_poll) — on a channel only this thread polls: the shared
+    one the event loop may poll between two fields, and the power of one image
+    beside the spindle of the next ended a record (Codex R760 MT-I230)."""
     owner = _link
     if owner is None or owner.status is not stat or not _rfl_spindles.watching(owner.seq):
         return
-    _rfl_spindle_judge(_spindle_image(stat, owner, began))
+    began = time.monotonic()
+    owner.watch_status.poll()
+    _rfl_spindle_judge(_spindle_image(owner.watch_status, owner, began))
 
 
 def _rfl_spindle_judge(img: SpindleImage) -> None:
