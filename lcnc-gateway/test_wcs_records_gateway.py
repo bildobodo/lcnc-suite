@@ -379,6 +379,19 @@ class TestWhatWasNotWritten(_Machine):
                 self.assertEqual(disk.rows, {})
         self.assertReturnsTo(30.0)
 
+    def test_a_cancel_whose_note_cannot_be_taken_back_is_a_cancel(self):
+        def held(real, reached):
+            async def once(fn, *a):
+                r = await real(fn, *a)
+                if gateway._wcs_records.rows and not reached.is_set():
+                    reached.set()
+                    self.enterContext(mock.patch.object(wp, "atomic_write_bytes", side_effect=PermissionError("read only")))
+                    await asyncio.Event().wait()
+                return r
+            return once
+        self.assertEqual(self._cancelled(CLEAR, ("_var_file_thread", held)), [])
+        self.assertEqual(sorted(gateway._wcs_records.rows), [1], "still noted: the strict side")
+
     def test_a_cancel_after_the_line_leaves_that_row_open(self):
         """Clear All: G54's line is out, the eight behind it never go."""
         for msg in self.WRITERS:

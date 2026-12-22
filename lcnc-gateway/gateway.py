@@ -16987,7 +16987,10 @@ async def _wcs_change_begins(rows: Sequence[int], why: str, expect: Optional[wcs
                 await _var_file_thread(lambda: noted.append(_wcs_records.begin(list(rows), why, expect)))
             except asyncio.CancelledError:       # noted, and its write will not come
                 for begun in noted:
-                    await _var_file_thread(_wcs_records.withdraw, begun, list(rows))
+                    try:
+                        await _var_file_thread(_wcs_records.withdraw, begun, list(rows))
+                    except OSError as e:         # it stays open; a cancel stays a cancel
+                        _trace.emit("wcs.change_step_failed", level="error", step="unwritten", error=repr(e))
                 raise
             return noted[0]
     except OSError as e:
