@@ -706,6 +706,7 @@ class TestAStopBetweenItsWrites(_Spin):
                     if not sent:
                         self.st.task_mode = before
                     self.in_line(way, at, ways_off)
+                    self.assertEqual(self.st.task_mode, before)      # no switch went out either
 
     def test_the_stop_is_the_reason_before_the_class(self):
         shut = []
