@@ -151,22 +151,44 @@ def test_ini_codex_r271_a_registered_factory_keeps_its_boundary(case):
 
 
 # The gateway's one INI opener and the object that keeps an INI for one write
-# (3b-2 B): reads through them are reads, a use past them is unresolved.
-HOLDER_BASE = ("import linuxcnc\ndef _ini_file(p):\n    return linuxcnc.ini(p)\n"
-               "class _WriteIni:\n    def __init__(self, p):\n        self._ini = None\n        self._ini = _ini_file(p)\n"
-               "    def opened(self):\n        return self\n"
-               "    def find(self, *a):\n        how = 'find'\n        return getattr(self._ini, how)(*a)\n"
-               "def _ini_open(p):\n    kept: dict[str, _WriteIni] = {}\n    if not kept:\n        return _ini_file(p)\n"
-               "    return _WriteIni(p).opened()\n"
+# (3b-2 B): their callers' reads are reads; inside, they stand word for word
+# as INI_BOUNDARY holds them — a read of their own is unresolved, by whatever
+# way (Codex R753 MT-I217) — and outside nothing but the opener is used.
+OPENER, HOLDER = (pa.INI_BOUNDARY[("gateway.py", n)].strip() + "\n" for n in ("_ini_open", "_WriteIni"))
+HOLDER_BASE = ("import linuxcnc\ndef _ini_file(p):\n    return linuxcnc.ini(p)\n" + OPENER + HOLDER
+               + "class _Images:\n    def __init__(self):\n        self.inis: Dict[str, _WriteIni] = {}\n"
                "ini = _ini_open(path)\na = ini.find('BASE', 'KEPT')\nb = _ini_open(path).find('BASE', 'SPOT')\n"
                "cfg = _ini_open(path) if path else None\nc = cfg.find('BASE', 'BRANCH')\n")
+
+
+def _before(line: str, more: str) -> str:
+    assert HOLDER_BASE.count(line) == 1, line
+    pad = line[:len(line) - len(line.lstrip())]
+    return HOLDER_BASE.replace(line, f"{pad}{more}\n{line}")
+
+
 HOLDER_CASES = {
-    "a literal inside the holder": HOLDER_BASE.replace("        return self\n", "        self._ini.find('EXTRA', 'IN')\n        return self\n"),
-    "a literal through getattr": HOLDER_BASE.replace("getattr(self._ini, how)", "getattr(self._ini, 'find')"),
-    "the holder's ini handed on": HOLDER_BASE.replace("        return self\n", "        return self._ini\n"),
+    # inside the boundary (the first five: Codex R753)
+    "a read on the kept one": _before("    return kept.opened()\n", "kept.opened().find('EXTRA', 'KEPT')"),
+    "a second one made there": _before("    return kept.opened()\n", "_WriteIni(path).opened().find('EXTRA', 'NEW')"),
+    "a read by name": _before("        key = (how, *args)\n", "getattr(self._ini, how)('EXTRA', 'DYNAMIC')"),
+    "a question of its own": _before("        return self._ask('find', args)\n", "self._ask('find', ('EXTRA', 'ASK'))"),
+    "a literal inside the holder": _before("        key = (how, *args)\n", "self._ini.find('EXTRA', 'DIRECT')"),
+    "the arguments changed": _before("        key = (how, *args)\n", "args = ('EXTRA', 'SWAPPED')"),
+    "the holder's ini handed on": _before("        return self\n", "register(self._ini)"),
+    # outside it
+    "the holder in a tuple": HOLDER_BASE + "factory, option = (_WriteIni, None)\nfactory('x').opened().find('EXTRA', 'TUPLE')\n",
+    "the holder in a subscript": HOLDER_BASE + "[_WriteIni][0]('x').opened().find('EXTRA', 'LIST')\nkinds[_WriteIni]\n",
     "the holder made elsewhere": HOLDER_BASE + "x = _WriteIni(path).find('EXTRA', 'OUT')\n",
     "the holder handed on": HOLDER_BASE + "register(_WriteIni)\n",
+    "the holder's method replaced": HOLDER_BASE + "_WriteIni.find = other\n",
+    "the holder extended": HOLDER_BASE + "class More(_WriteIni):\n    pass\n",
+    "the store read": HOLDER_BASE + "mine.inis[key].find('EXTRA', 'STORE')\n",
+    "the store set up with one": HOLDER_BASE + "class B:\n    def f(self):\n        self.inis: dict = {1: ini}\n",
+    "the kept one asked past find": HOLDER_BASE + "ini._ask('find', ('EXTRA', 'ASK'))\n",
     "the opener handed on": HOLDER_BASE + "register(_ini_open)\n",
+    "the opener bound anew": HOLDER_BASE + "_ini_open = other\n",
+    "a second opener": HOLDER_BASE + "class C:\n    def _ini_open(self, p):\n        return self.x(p)\n",
     "the file kept elsewhere": HOLDER_BASE + "class Other:\n    def __init__(self):\n        self._ini = _ini_file(p)\n",
 }
 
@@ -180,6 +202,11 @@ def test_ini_the_opener_and_its_holder():
 def test_ini_a_use_past_the_holder_is_unresolved(case):
     a = ini({"gateway.py": HOLDER_CASES[case]}, {"p.ini": "[BASE]\nKEPT=1\n"})
     assert a["unresolved"], f"{case}: the use disappeared"
+
+
+def test_ini_the_boundarys_docstrings_are_free():
+    text = HOLDER_BASE.replace("def _ini_open(path: str) -> Any:\n", "def _ini_open(path: str) -> Any:\n    'Said anew.'\n")
+    assert text != HOLDER_BASE and ini({"gateway.py": text})["unresolved"] == []
 
 
 def test_ini_scopes_a_factory_function_and_truth_tests():
