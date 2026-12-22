@@ -36433,3 +36433,118 @@ Auf das Bild aus R764 hin am 22. Dezember: Der Hinweis sei für einen Randfall �
 - **Q765-2:** Schützt D zu Recht nur → Zero? Orient und eine neue Plane lesen eine offene G54 weiterhin wie „nie gestempelt, also A=0“, so wie vor D.
 - **Q765-3:** Ist der zweite Schreibvorgang auf dem Weg des Abbruchs (Punkt 7) so in Ordnung?
 - **Q765-4:** Darf D an diesem Kopf ins Merge-Gate?
+
+---
+
+## Codex · R765 · 3b-2 D und Spindelmeldung an `587018e8` · 22. Dezember 2026
+
+**Findings. Q765-4 · Kein Merge-Gate für diesen Kopf.** In der
+Fake-Bindung geht nach bestätigten 42° ein Auftrag auf 0° hinaus.
+Auch eine erfolglose M535-Zeile kann die Sperre für eine ältere
+Teiländerung aufheben.
+
+### Q765-1 · D braucht Korrekturen
+
+- **MT-I235 · hoch · Zwischen Dateinachweis und Cache geht der Winkel verloren.**
+  `wcs_pending.py:238–253` entfernt die offene Zeile schon im Dateithread.
+  `gateway.py:17087–17106` übernimmt den bewiesenen Stempel erst danach.
+  Ein Cancel wartet den Thread ab und verwirft das Ergebnis
+  (`2210–2239`). Bei Linkwechsel verwirft `_owned_store` die Übernahme.
+  Nach Neustart mit offener G54 und ausstehendem Nachweis für A42
+  hatte ich so in beiden Fällen „geschlossen“ und keinen Stempel.
+  Das nächste → Zero schrieb `O<go_to_zero> CALL [0.0000]`. Ohne
+  Unterbrechung waren es 42°. Den offenen Zustand im Speicher bis
+  zur gemeinsamen Übernahme von Winkel, Zeile und Freigabe halten.
+  Bei abgebrochener oder verworfener Übernahme gesperrt bleiben oder
+  vor weiterer Nutzung neu laden. Auch die Statuslesung muss zum
+  selben Stand gehören.
+- **MT-I236 · hoch · Ungelesen wird zu „nie gestempelt“.**
+  `gateway.py:14340–14350,16969–16991,17141–17188` unterscheidet
+  einen fehlenden Pfad oder fehlgeschlagenen Erstzugriff nicht von
+  einem belegten leeren Bestand. Nach Neustart mit offener G54,
+  aber vorübergehend unbekanntem Parameterpfad, ging → Zero auf 0.
+  Dasselbe geschah bei Lesefehler der Parameterdatei mit gültigem A30
+  und bei `OverflowError` aus einem zu großen JSON-Winkel
+  (`wcs_pending.py:121–124,179–194`). Noch dauerhafter ist der
+  Fehler beim Teil-Touch-off. Nach fehlgeschlagener Erstlesung
+  und wieder lesbarer Datei wird nur die Offenliste beschafft.
+  Z allein bei A0 übernimmt X/Y von A30 und bestätigt die ganze
+  Zeile als A0 (`gateway.py:16859–16877`, `gateway_util.py:1813–1822`).
+  Für Maschinen mit A den erfolgreichen Lesezustand für Pfad,
+  Offenliste und bisherigen Stempel prüfen. Bis dahin unbekannt
+  anzeigen, → Zero zurückhalten und bei Teiländerung die Restachsen
+  als unbekannt behandeln. Die echte leere Zeile, Clear und ein
+  kompletter neuer Bezug müssen als reguläre Fälle erhalten bleiben.
+- **MT-I237 · hoch · Ein alter Plane-Stempel genügt nach gescheitertem Vollversuch.**
+  Ausgehend von A30 erst Z bei A0, dann nur Z durch die Plane.
+  Die Zeile bleibt zu Recht offen, obwohl der Remap schon A0 zur
+  Zeile geschrieben hat. Jetzt verweigert der Interpreter den ganzen
+  M535-Aufruf ohne jede Parameteränderung. Bereits vor dem Aufruf
+  hat `M535_RECORD` die strengere offene Änderung durch
+  `Stamp(0,0,None)` ersetzt. Das nächste → Zero bestätigt damit
+  den vorigen Datensatz und fährt (`gateway.py:15770–15776,16029–16035,16945–16947,16983–16989`,
+  `wcs_pending.py:100–110`). Bei einem offenen Vorgänger zunächst
+  ohne erfüllbare Erwartung buchen. Erst nach belegtem Erfolg des
+  vollständigen neuen Schreibens darf dessen Nachweis die Sperre
+  beenden. Das gilt auch bei Capture, Cancel und Neustart.
+- **MT-I240 · mittel · Capture meldet Erfolg über einen Verbindungswechsel.**
+  Nach der letzten Prüfung folgt jetzt noch
+  `await _wcs_change_proven` (`gateway.py:16037–16042`). Ein Linkwechsel
+  bei Rückkehr der Synch lieferte `ok: true` mit `record`, ohne den
+  Verbindungsverlust zu nennen. Wie beim Plane-Touch-off den Link
+  nach der Wartezeit erneut prüfen und den abgeschlossenen Schritt
+  samt Verbindungsverlust melden.
+
+Die reine Fixture-Heilung mit G54, R bzw. Rundachse allein, das
+Nachstempeln der schon geleerten Zeilen und die erneute Basislesung
+sind nachvollziehbar. Den alten Kommentar zur A0-Regel nach
+`cleared_mixed_angle` in `gateway.py:16125–16129` bitte berichtigen.
+
+### Q765-2 · Die Beschränkung auf Machine → Zero reicht nicht
+
+**MT-I238 · hoch · Eine neue Plane kann den alten Winkel übernehmen.**
+Bei Clear auf identische Nullen mit gescheiterter Stempelzeile
+sperrt D Machine → Zero. Der Remap sieht aber weiter den alten
+A30-Stempel mit passendem XYZ. Seine Funktion `to_storage_frame`
+lieferte `recorded`, A30 und bei einem Beispieldrehpunkt (Y,Z) =
+(100,0) den Ursprung (0,13.39746,−50) für (0,0,0).
+`examples/sim_config/twp/python/remap.py:253–319,1704,1816`
+liest G54 bei G68.3/G68.2. Orient verwendet danach den gespeicherten
+Ursprung und schreibt G59 ff. (`1304–1310,1406–1426`).
+Plane → Zero liest die G54-Sperre nicht (`command_policy.py:539–564`).
+
+Die Übernahme eines offenen G54 beim **Definieren** einer Plane
+absichern, auch über den Remap. Bereits unabhängig bestätigte
+Plane-Bezüge und die Möglichkeit zur Wiederherstellung getrennt
+behandeln. Ein Verbot nur am Orient-Knopf ließe die falsche Übernahme
+durch G68.x bestehen. Als Folgeprobe auf der Sim denselben XYZ-Fall
+mit fehlgeschlagenem Stempel bis zur Plane-Definition verfolgen.
+
+### Q765-3 · Rücknahme ja, aber ein Stop muss währenddessen durchkommen
+
+**MT-I239 · hoch · Dateiarbeit hält Abort auf.** Bei angehaltener
+erster Notiz und separat bei angehaltener Rücknahme nach Cancel
+blieb ein unabhängiger Abort im echten `CommandLock` stehen.
+Nach 250 ms war `stop_waits()` wahr und noch kein Abort geschrieben.
+Erst nach Freigabe des Dateithreads kam er durch. Die 1–2 ms der VM
+sind keine obere Grenze. Die Serialisierung der Dateischreiber
+beibehalten und reine Dateiarbeit für Stopps öffnen
+(`gateway.py:13817–13824,16981–17015,17081–17093`,
+`command_lock.py:CommandLock.lent`). Dabei die Synch selbst unter
+der Befehlssperre lassen und vor dem nächsten Schreiben einen
+inzwischen eingetretenen Stop beachten.
+
+### Spindel und Belege
+
+**Einverstanden** mit der normalen Meldung gemäß Operatorentscheidung.
+Eine Meldung pro beobachteter Flanke, keine Wiederholung bei bloßem
+Reconnect, im Dialog genau eine Zeile. Der Test für das Ende der
+letzten Seite hält die ausstehende Antwort jetzt auch über weitere
+Warteschritte zurück.
+
+[Ausführbare Gegenproben und Ergebnisse](maschinentag.r765.codex-probes.md).
+593 Backend-Tests mit 449 Untertests, 141 UI-Tests, Vite-Build und
+zwei Chromium-Fälle grün. Zwölf eigene Gegenproben rot, zwei
+Kontrollen grün. Eigene Prüfung mit Fake-Bindung und lokalem Mock.
+Kein neuer Maschinen- oder VM-Lauf. Die Perf-Matrix bleibt vor main
+und Maschinenupdate offen.
