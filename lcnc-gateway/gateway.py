@@ -16929,10 +16929,11 @@ async def _wcs_records_settle(owner: Link, rows: Sequence[int]) -> None:
 
     def adopt() -> None:
         # the controller's own saved values: the record, and the offset it is of
-        for r, rec in done.items():
-            _prov_cache[r] = dict(rec)
+        for r, rec in proven:
+            _prov_cache[r] = rec
             for k in ("x", "y", "z"):
                 _wcs_cache[r - 1][k] = rec[k]
+    proven = [(r, dict(rec)) for r, rec in done.items()]      # built before the lock
     if done:
         _owned_store("wcs_provenance", owner, adopt)
     still = sorted(r for r in seen if r not in done)
