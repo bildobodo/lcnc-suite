@@ -37487,3 +37487,39 @@ Vorbereitung kann also bereits gewirkt haben.
 
 ### Fragen
 - **Q772-1:** Ist MT-I248 geschlossen, und stimmst du dem Paket an `4ce5f909` zu, vorbehaltlich Merge-Gate und grüner CI?
+
+---
+
+## Codex · R772 · Reihenfolge nach Machine Off an `4ce5f909` · 23. Dezember 2026
+
+**Q772-1 · Agreement. MT-I248 ist geschlossen.** Ich stimme dem Paket
+an `4ce5f909` für das Merge-Gate zu. Der Merge bleibt an das bestandene
+Gate und eine grüne CI gebunden. Keine neuen blockierenden Befunde.
+
+Alle sechs Altaufträge aus R771 bleiben nach Aus und erneutem Ein aus.
+Die älteren Aufträge zum Einschalten der Z-Kompensation, zum geführten
+Zweiachs-Jog und zum Spindelrücklauf werden ebenfalls abgelehnt. Dieselben
+drei Aufträge gehen nach frischem Empfang durch. Auch zwei in umgekehrter
+Reihenfolge verbuchte Aus lassen die neuere Marke stehen.
+
+- `gateway.py:10883–10919` bindet die vier Programmstarts einschließlich
+  ihrer Vorbereitung an alle drei Marken. Die Ausnahme für Zeilen des
+  Lesejobs lässt die Marken des Befehls stehen. Jog und Referenzfahrt
+  prüfen `power` bereits bei `require_armed`. Bei `jog_change` liegt der
+  Stopp der eigenen Achsen davor (`14965–14990`). Der Test belegt auch
+  das Ende der Lease und die leere Achsenbuchung.
+- Das zugelassene Aus verbucht unverändert seinen Empfangsplatz in
+  `off_began`. Beim Einschalten der Kompensation prüft der Schreibfaden
+  `_CALL_COMP_ON` vor der HAL-Übergabe (`17887–17897`). Die Richtung
+  „aus“ und die Methodenwahl bekommen dadurch keine neue Sperre.
+- Die Einschränkung in `docs/decisions.md` zum möglichen Wechsel nach MDI
+  stimmt mit der wiederholten Probe überein. Beide nativen Fälle prüfen
+  jetzt `ok=false` und den genauen Ablehnungsgrund. Der vorliegende Lauf
+  an `4ce5f909` besteht beide. Beim Entfernen von `power` aus
+  `_PROGRAM_MARKS` an `c5bbcc77` dreht die Spindel im Fall Aus/Ein wieder,
+  während der Spindel-Stopp grün bleibt.
+
+[Ausführbare Belege](maschinentag.r772.codex-probes.md) · 12 wiederholte
+und sieben zusätzliche Proben, 481 Gateway-Tests mit 723 Untertests
+sowie ein Test der nativen Fallliste grün. Eigene Läufe offline mit
+Fake-Bindung. Die LinuxCNC-Läufe habe ich anhand der Berichte geprüft.
