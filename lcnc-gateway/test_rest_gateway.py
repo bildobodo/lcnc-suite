@@ -20,9 +20,11 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gateway_util  # noqa: E402
-from command_policy import HOMING_ACTIVE, MACHINE_BUSY  # noqa: E402
+from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, MACHINE_BUSY  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 import test_admission_fields as fields  # noqa: E402
+import test_coord_gateway as coord  # noqa: E402
+import test_g30 as g30  # noqa: E402
 import test_macros_gateway as macros  # noqa: E402
 import test_start_coord as start  # noqa: E402
 
@@ -98,6 +100,7 @@ class TestAGesture(fields._Base):
         self._mode_follows()
         homing = ({"homing": 1},) + ({"homing": 0},) * 8
         for name, change, why in (("homing", {"joint": homing}, HOMING_ACTIVE),
+                                  ("homing not read", {"joint": ({},) * 9}, HOMING_UNKNOWN),
                                   ("moving", {"inpos": False, "current_vel": 5.0}, MACHINE_BUSY)):
             with self.subTest(name):
                 self.at(change, MANUAL)
@@ -160,6 +163,46 @@ class TestAGesture(fields._Base):
         self.assertFalse(r["ok"], r)
         self.assertIn(WHY_ERROR, r["error"])
         self.assertIn("cleared", r["error"])
+
+
+    def test_a_stop_is_never_held(self):
+        # none switches the mode today; one that did would not wait for rest
+        self._mode_follows()
+        for stop in (False, True):
+            with self.subTest(stop=stop):
+                self.at({"state": ERROR, "queued_mdi_commands": 1}, MANUAL)
+                token = gateway._stop_write.set(stop)
+                self.addCleanup(gateway._stop_write.reset, token)
+                write = gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mode, MANUAL), wait=None)
+                if stop:
+                    fields._run(write)
+                else:
+                    with self.assertRaises(gateway._NotAtRest):
+                        fields._run(write)
+                self.assertEqual(self._names(), ["mode"] if stop else [])
+
+
+class TestASynch(g30._G30Case):
+    """The G30 read's parameter synch: Interp::synch in task's own queue."""
+
+    def test_it_waits_for_the_rest(self):
+        homing = {"joint": ({"homing": 1},) + ({"homing": 0},) * 8}
+        cases = [*((n, c, w) for n, c, w in UNREST if "echo_serial_number" not in c),
+                 ("homing", homing, HOMING_ACTIVE), ("moving", {"inpos": False, "current_vel": 5.0}, MACHINE_BUSY)]
+        for name, change, why in cases:
+            with self.subTest(name):
+                self.task.calls.clear()
+                st = current().stat
+                kept = {k: getattr(st, k) for k in change if hasattr(st, k)}
+                for k, v in change.items():
+                    setattr(st, k, v)
+                r = self.send({"cmd": "read_g30"})
+                for k in change:
+                    setattr(st, k, kept[k]) if k in kept else delattr(st, k)
+                self.assertFalse(r["ok"], r)
+                self.assertIn(why, r["error"])
+                self.assertEqual(self.task.calls, [])
+        self.assertTrue(self.send({"cmd": "read_g30"})["confirmed"])
 
 
 class TestAMacro(macros._Base):
@@ -229,11 +272,27 @@ class TestReselect(fields._Base):
                 self.assertEqual(self.cmd.calls, [])
 
     def test_changed_between_the_check_and_the_write(self):
-        self._change_at_read(2, lambda: setattr(self.st, "task_mode", MDI))
-        r = self.reselect()
-        self.assertFalse(r["ok"], r)
-        self.assertIn(gateway.MODE_CHANGED, r["error"])
-        self.assertEqual(self.cmd.calls, [])
+        # whichever controller read finds it — the write's own is the last
+        real, asked = gateway._controller_read, []
+        with mock.patch.object(gateway, "_controller_read", lambda armed: (asked.append(1), real(armed))[1]):
+            self.assertTrue(self.reselect()["ok"])
+        self.assertGreater(len(asked), 1)
+        for n in range(1, len(asked) + 1):       # (the count of the run above)
+            with self.subTest(read=n):
+                self.st.task_mode = MANUAL
+                self.cmd.calls.clear()
+                asked.clear()
+
+                def read(armed, n=n):
+                    asked.append(1)
+                    if len(asked) == n:
+                        self.st.task_mode = MDI
+                    return real(armed)
+                with mock.patch.object(gateway, "_controller_read", read):
+                    r = self.reselect()
+                self.assertFalse(r["ok"], r)
+                self.assertIn(gateway.MODE_CHANGED, r["error"])
+                self.assertEqual(self.cmd.calls, [])
 
     def test_only_manual(self):
         for mode in (MDI, AUTO):
@@ -363,6 +422,45 @@ class TestTheStartsCoordinateRead(start._StartCoord):
                 self.assertIsNotNone(at)
                 self.assertEqual(self.ctl.calls[at:], [], r)
                 self.assertNotIn("auto", self.order)
+
+
+    def test_each_write_of_the_read_asks_it_again(self):
+        # Cycle Start and Step: a question right before the switch and every line
+        for action, name in (("start", "_start_admit"), ("step", "_program_start_refusal")):
+            with self.subTest(action):
+                self.conn.stat.task_mode = MDI
+                gateway._run_basis = None
+                self.unconfirm()
+                self.ctl.calls.clear()
+                asked = []
+                question = (lambda *_a, asked=asked: asked.append(len(self.ctl.calls)))
+                with mock.patch.object(gateway, name, (lambda *_a, q=question: q) if action == "start" else question):
+                    r = self.send(self.start(action))
+                self.assertTrue(r["ok"], r)
+                writes = [i for i, c in enumerate(self.ctl.calls) if c[0] in ("mode", "mdi")]
+                self.assertGreater(len(writes), 1)
+                self.assertLessEqual(set(writes), set(asked))
+
+
+class TestTheTouchOffsCoordinateRead(coord._Base):
+    """Its class at the read's writes: closed behind the switch, no line."""
+    send, mdis = coord.TestTouchoff.send, coord.TestTouchoff.mdis
+
+    def setUp(self):
+        super().setUp()
+        coord._touchoff_setup(self)
+
+    def test_the_class_closed_behind_the_reads_switch(self):
+        mode = self.ctl.conn.cmd.mode
+
+        def switched(m):
+            r = mode(m)
+            self.ctl.conn.stat.homed = (0,) * 9
+            return r
+        with mock.patch.object(self.ctl.conn.cmd, "mode", switched, create=True):
+            r = self.send({"Z": 0.0})
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(self.mdis(), [])
 
 
 class TestNotDue(unittest.TestCase):
