@@ -173,9 +173,9 @@ class TestEndedBetween(_Spin):
         self.sent.clear()
         real = gateway._start_before_spindle
 
-        async def late(sctx):
+        async def late(sctx, stopped):
             sctx.proof = None
-            await real(sctx)
+            await real(sctx, stopped)
 
         async def body():
             return await begin()
@@ -412,14 +412,16 @@ class TestTheStartsOwnAnswer(_Spin):
             self.assertEqual(self.sent, [FWD, OFF], "it runs all the same: ours to stop")
             self.assertIsNone(self.book.shown())
 
-    def test_an_error_and_no_spindle_says_nothing_after_the_grace(self):
+    def test_an_error_and_no_spindle_is_said_too(self):
+        """Codex R758 MT-I224: neither the ERROR nor an off seen later proves
+        that nothing comes — task echoes over an old spindle field."""
         for way in self.each():
             self.obeys = False
             self.answers(linuxcnc.RCS_ERROR)
             r = self.go(way, after=3 * self.GRACE)
             self.assertEqual((r["ok"], self.sent), (False, [FWD]))
-            self.assertIsNone(self.book.shown())
-            self.assertFalse(self.book.watching(self.link.seq))
+            self.assertIsNotNone(self.book.shown())
+            self.assertTrue(self.book.watching(self.link.seq))
 
     def test_no_answer_in_time_starts_no_program(self):
         for runs in (True, False):
@@ -492,10 +494,10 @@ class TestTheStartsOwnAnswer(_Spin):
                     gateway._write_right.set(gateway._receipt_right(page))
                     return await real(*a, **kw)
 
-                async def asks(ctx):
+                async def asks(*a):
                     if stop_at == "before the spindle":
                         stop()
-                    return await before(ctx)
+                    return await before(*a)
                 t0 = time.monotonic()
                 with mock.patch.object(gateway, "_RFL_SPINDLE_WAIT_S", 5.0), \
                         mock.patch.object(gateway.CommandLock, "stop_waits", lambda _lock: bool(line)), \
@@ -624,6 +626,132 @@ class TestTheLane(_Spin):
         poller = inspect.getsource(gateway._status_poller)
         self.assertLess(poller.index("_note_poll(t0, polled_link)"), poller.index("_rfl_spindle_tick()"))
         self.assertIn("rfl_spindle_open=_rfl_spindles.shown()", inspect.getsource(gateway.ws_endpoint))
+
+
+class TestAStopBetweenItsWrites(_Spin):
+    """Codex R758 MT-I223, MT-I227, MT-I228: the operator's Spindle Stop while
+    the start holds the command lock, wherever the start stands."""
+
+    async def stop(self, box):
+        box["t0"] = time.monotonic()
+        box.update(await gateway.handle_command({"cmd": "spindle_stop"}, True, self.key))
+        box["took"] = time.monotonic() - box["t0"]
+
+    def in_line(self, way, at, ways_off):
+        """The start halted `at` a place until the stop stands in line."""
+        reached, on, box = threading.Event(), threading.Event(), {}
+
+        async def then(_task):
+            while not reached.is_set():
+                await asyncio.sleep(0.001)
+            job = asyncio.ensure_future(self.stop(box))
+            while not gateway._get_cmd_lock().stop_waits():
+                await asyncio.sleep(0.001)
+            on.set()
+            await job
+
+        def halt():
+            reached.set()
+            self.assertTrue(on.wait(3))
+        with at(halt):
+            r = self.go(way, then=then, after=2 * self.GRACE)
+        self.assertEqual((r["ok"], r["error"], self.sent), (False, gateway.STOP_CAME_BEHIND, ways_off))
+        self.assertTrue(box["ok"], box)
+        self.assertIsNone(self.book.shown())
+
+    def at_mode(self, mode):
+        def at(halt):
+            real = self.cmd.mode
+
+            def switch(m):
+                real(m)
+                self.st.task_mode = m
+                if m == mode:
+                    halt()
+            return mock.patch.object(self.cmd, "mode", switch)
+        return at
+
+    def test_at_the_switch_to_auto(self):
+        for way in self.each():
+            self.in_line(way, self.at_mode(linuxcnc.MODE_AUTO), [FWD, OFF])
+
+    def test_at_the_switch_to_manual_the_spindle_stays_off(self):
+        for way in self.each():
+            self.st.task_mode = linuxcnc.MODE_AUTO
+            self.in_line(way, self.at_mode(linuxcnc.MODE_MANUAL), [OFF])
+
+    def test_at_the_run_record(self):
+        def at(halt):
+            real = gateway._begin_run_basis
+
+            async def record(*a, **kw):
+                await asyncio.to_thread(halt)
+                return await real(*a, **kw)
+            return mock.patch.object(gateway, "_begin_run_basis", record)
+        self.in_line("direct", at, [FWD, OFF])
+
+    def test_the_file_read_before_the_spindle_holds_up_no_stop(self):
+        """It comes in while the disk is slow, and is through and gone when
+        the file is there: the start ends all the same."""
+        reading, on, box = threading.Event(), threading.Event(), {}
+        real, begin = gateway.program_source, gateway._start_before_spindle
+
+        def slow(path):
+            reading.set()
+            self.assertTrue(on.wait(3))
+            return real(path)
+
+        async def before(*a):
+            with mock.patch.object(gateway, "program_source", slow):
+                return await begin(*a)
+
+        async def then(_task):
+            while not reading.is_set():
+                await asyncio.sleep(0.001)
+            try:
+                await asyncio.wait_for(self.stop(box), 1.0)
+                box["wrote"] = list(self.sent)
+            finally:
+                on.set()
+        with mock.patch.object(gateway, "_start_before_spindle", before):
+            r = self.go("direct", then=then)
+        self.assertEqual((box["ok"], box["wrote"]), (True, [OFF]))
+        self.assertEqual((r["ok"], r["error"], self.sent), (False, gateway.STOP_CAME_BEHIND, [OFF]))
+
+    def test_the_gateways_own_switch_off_ends_nothing_of_others(self):
+        """Another page's command waits for its settings: nobody stopped it."""
+        page, box = ws_fanout.ClientState(ip="", ws=mock.Mock()), {}
+        self.refuse_auto()
+
+        async def then(task):
+            saved = asyncio.get_running_loop().create_future()
+            page.settings_work[gateway._arrivals.next()] = saved
+
+            async def waits():
+                gateway._write_right.set(gateway._receipt_right(page))
+                return await gateway._begins(page, {"cmd": "mdi", "text": "G0 X1"})
+            older = asyncio.ensure_future(waits())
+            await asyncio.sleep(0)
+            passed = gateway._arrivals.passed
+            await asyncio.wait({task})
+            await self.polls(0.1)
+            saved.set_result(None)
+            box.update(begins=await older, passed=gateway._arrivals.passed - passed)
+        self.go("direct", then=then)
+        self.assertEqual((self.offs(), box, page.passed_by), (1, {"begins": True, "passed": 0}, 0))
+
+    def test_running_seen_too_late_is_said_not_stopped(self):
+        """Codex R758 MT-I226: no poll for longer than the grace."""
+        self.obeys = False
+        self.refuse_auto()
+
+        async def then(task):
+            await asyncio.wait({task})
+            await asyncio.sleep(self.GRACE + 0.05)
+            self.st.spindle = RUNS
+        self.go("direct", then=then, after=0.1)
+        self.assertEqual(self.offs(), 0)
+        self.assertIsNotNone(self.book.shown())
 
 
 if __name__ == "__main__":

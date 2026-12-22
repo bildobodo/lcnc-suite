@@ -11,8 +11,9 @@ the event loop, whoever saw it; the handler that began it may be long gone.
   running and a later image showing it off; the machine's power seen falling
   with the spindle off in the same image (a change proves a fresh motion copy —
   task echoes a command over an old spindle field too, taskintf.cc 1998-2044);
-  a start LinuxCNC ended in an ERROR, never seen running and seen off once the
-  grace is over; or the own AUTO start confirmed. Never by a write, an echo or a second poll.
+  or the own AUTO start confirmed. Never by a write, an echo, a second poll —
+  nor by an ERROR to the start: it proves neither that nothing came nor that
+  the next image is fresh (Codex R758 MT-I224).
 - LEFT without an owner (`leave`) it is switched off exactly once, and only
   when all of it is proven (`refusal`): it stood before, the start went out,
   the own direction was seen, nothing that may take the spindle went out since.
@@ -39,6 +40,7 @@ NOT_SENT = "the spindle start is not proven sent"
 TAKEN_OVER = "another command may own the spindle"
 PROGRAM_UNCLEAR = "the program start may have gone out"
 UNSEEN = "the spindle was not seen running"
+TOO_LATE = "the spindle was seen running too late"
 NOT_OURS = "the spindle does not run in the started direction"
 OTHER_LINK = "LinuxCNC connection changed"
 ENDED = "the spindle's start has ended"
@@ -77,7 +79,8 @@ def image_of(stat: Any, link: int, began: float, auto_mode: int, interp_idle: in
     direction: Optional[int] = None
     try:
         s0 = spindles[0]
-        on, direction = bool(s0["enabled"]), int(s0["direction"])
+        if s0["enabled"] is not None:
+            on, direction = bool(s0["enabled"]), int(s0["direction"])
     except (TypeError, KeyError, IndexError, ValueError):
         on = direction = None          # unread: neither on nor off
     return Image(link=link, began=began, ended=time.monotonic(),
@@ -102,10 +105,10 @@ class Record:
     last: float = 0.0                  # the end of the newest image judged
     seen: bool = False                 # the own direction, by an image after the start
     powered: bool = False              # the newest such image showed the power on
-    failed_at: Optional[float] = None  # LinuxCNC answered the start with an ERROR
     auto: Optional[str] = None         # the own AUTO start: begun -> sent | unclear
     auto_serial: Optional[int] = None
     auto_at: float = 0.0
+    auto_turn: int = 0                 # the Link's takeovers, the own AUTO start among them
     left_at: Optional[float] = None    # nobody owns it since
     left_why: str = ""
     job: Optional[str] = None          # wanted -> handed -> done | declined
@@ -157,16 +160,10 @@ class SpindleBook:
         with self._lock:
             rec.at, rec.state = time.monotonic(), "unclear"
 
-    def failed(self, rec: Record) -> None:
-        """LinuxCNC ended the start in an ERROR: no proof that nothing runs —
-        seen running, it is ours to stop — but one never seen running and
-        seen off after the grace did not come."""
-        with self._lock:
-            rec.failed_at = time.monotonic()
-
     def auto_begin(self, rec: Record) -> None:
+        """The own AUTO start's write begins, its takeover already counted."""
         with self._lock:
-            rec.auto = "begun"
+            rec.auto, rec.auto_turn = "begun", self._s.turns.get(rec.link, 0)
 
     def auto_not_sent(self, rec: Record) -> None:
         """The own AUTO start proven not sent: its takeover was none."""
@@ -193,6 +190,14 @@ class SpindleBook:
             return serial_reached(img.echo, rec.serial)
         return rec.state == "unclear" and img.began >= rec.at
 
+    def _program_took_it(self, rec: Record, img: Image) -> bool:
+        """The OWN program runs: exactly its AUTO start echoed — or a later
+        number while nothing that may start a program went out since (a feed
+        override goes on its own). A later program says nothing of this start
+        (Codex R758 MT-I225)."""
+        return (rec.auto == "sent" and img.program_runs and serial_reached(img.echo, rec.auto_serial)
+                and (img.echo == rec.auto_serial or self._s.turns.get(rec.link, 0) == rec.auto_turn))
+
     def observe(self, img: Image) -> List[Tuple[Record, str]]:
         """Judge the open records on one image; what ended by it. An image
         begun before the newest judged one ended proves no ORDER: skipped."""
@@ -202,14 +207,12 @@ class SpindleBook:
                 if rec.link != img.link or img.began < rec.last or not self._after(rec, img):
                     continue
                 rec.last = img.ended
-                if rec.auto == "sent" and img.program_runs and serial_reached(img.echo, rec.auto_serial):
+                if self._program_took_it(rec, img):
                     rec.ended = "program"
                 elif img.off and rec.seen:
                     rec.ended = "seen off"
                 elif img.off and img.power is False and rec.powered:
                     rec.ended = "power off"
-                elif img.off and rec.failed_at is not None and img.began - rec.failed_at >= GRACE_S:
-                    rec.ended = "failed, seen off"
                 if rec.ended is not None:
                     out.append((rec, rec.ended))
                     continue
@@ -250,7 +253,9 @@ class SpindleBook:
 
     def due(self) -> Tuple[List[Record], List[Record]]:
         """(to hand over now, given up now). Handed over once the own
-        direction was seen — so the stop lane never waits for an image."""
+        direction was seen — so the stop lane never waits for an image. The
+        grace is asked first: a gateway that did not look for longer hands no
+        late switch-off over (Codex R758 MT-I226); the record is watched on."""
         go: List[Record] = []
         up: List[Record] = []
         with self._lock:
@@ -258,12 +263,12 @@ class SpindleBook:
             for rec in self._s.records:
                 if rec.job != "wanted" or rec.left_at is None:
                     continue
-                if rec.seen:
+                if now - rec.left_at > GRACE_S:
+                    rec.job, rec.job_why = "declined", TOO_LATE if rec.seen else UNSEEN
+                    up.append(rec)
+                elif rec.seen:
                     rec.job = "handed"
                     go.append(rec)
-                elif now - rec.left_at > GRACE_S:
-                    rec.job, rec.job_why = "declined", UNSEEN
-                    up.append(rec)
         return go, up
 
     def refusal(self, rec: Record, img: Image) -> Optional[str]:
@@ -304,9 +309,6 @@ class SpindleBook:
             now = time.monotonic()
             for rec in self._s.records:
                 since = rec.left_at if rec.left_at is not None else rec.auto_at if rec.auto == "sent" else None
-                # a failed start never seen running ends by a look after the
-                # grace: said only when that look did not come
-                wait = GRACE_S * (2 if rec.failed_at is not None and not rec.seen else 1)
-                if since is not None and now - since >= wait:
+                if since is not None and now - since >= GRACE_S:
                     return {"direction": rec.direction, "speed": rec.speed}
         return None

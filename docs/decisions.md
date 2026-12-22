@@ -13082,6 +13082,12 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Rejected.** A stop without the proof of ownership: another screen may have started the spindle or a program since. A second look instead of the seen change (R716–R718: task echoes a command over an old spindle field). Waiting in the stop lane for the direction to show: an Abort would wait behind it — the job is handed over once the direction was seen, at most 1.5 s after, else given up.
 
-**Added 2026-12-22 (Codex R757 MT-I220).** Both paths ignored LinuxCNC's answer to the spindle start: an ERROR followed by DONE started the program with no spindle. Now only DONE goes on to AUTO, and a stop standing in line for the lock — or, from the starting page itself, in that page's own queue — ends the wait and the start. A start answered with an ERROR ends its record when a poll 1.5 s later shows the spindle off — otherwise every failed start left the banner standing until power off.
+**Added 2026-12-22 (Codex R757 MT-I220).** Both paths ignored LinuxCNC's answer to the spindle start: an ERROR followed by DONE started the program with no spindle. Now only DONE goes on to AUTO, and a stop standing in line for the lock — or, from the starting page itself, in that page's own queue — ends the wait and the start.
+
+**Added 2026-12-22 (Codex R758 MT-I223..I229).**
+- A stop was looked for only before the switch to AUTO; one that came during it waited for the lock, the program started, and the stop was refused because the program owned the spindle. The question now stands in every write's own thread, up to AUTO_RUN's.
+- An ERROR to the spindle start ended the record when a poll 1.5 s later showed the spindle off. That proved nothing: task can echo over an old spindle field, however late the poll. The exception is gone; after a failed start the banner stands until the spindle is seen running and then off, or the machine is seen switching off. The operator looks once too often rather than once too little.
+- A later program no longer confirms an older start; the switch-off is not sent once its 1.5 s are over; it ends no other page's waiting command.
+- The program file read before the spindle start holds up no stop.
 
 **Tests.** `test_rfl_spindle.py` (the book), `test_rfl_spindle_gateway.py` (both paths through the real write thread and stop lane), `statusStore.test.ts` and `feedback-channels.spec.ts` (the banner).

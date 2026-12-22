@@ -904,7 +904,13 @@ joint jog before homing in E.
     — in line for this very lock, or, on the direct path, sent by the starting
     page itself after the start and so in its queue behind it (`_stop_behind`)
     — leaves the spindle standing, or ends the wait at its next slice,
-    and no program starts past it ("Not done — a stop came after it").
+    and no program starts past it ("Not done — a stop came after it"). It is
+    asked in the thread of EVERY write up to AUTO_RUN's: one that came at the
+    switch to AUTO or at the run record found the program owning the spindle
+    and was refused (R758 MT-I223). The program file of the early start
+    question is read with the lock's door open (`CommandLock.lent`): a stop
+    goes out meanwhile, and a guest already gone again still ends the start
+    (`Arrivals.passed`; R758 MT-I227).
   - The RECORD opens before the spindle's write, in the write's thread (Link,
     direction, speed, whether the spindle stood on the admission's image) and
     does not belong to the handler: a cancel, a disarm, a lost connection end
@@ -914,23 +920,28 @@ joint jog before homing in E.
     or a second poll, since task echoes a command over an old spindle field
     too (MT716-03): the own direction running and a later image showing it
     off; or `motion.traj.enabled` seen falling with `enabled` 0 and
-    `direction` 0 in the SAME image; or the own AUTO start confirmed (its
-    serial echoed, the program running). An image is taken in the poll's own
+    `direction` 0 in the SAME image; or the own AUTO start confirmed: the
+    program running with exactly its serial echoed, or a later one while
+    nothing that may start a program went out since (R758 MT-I225: a later
+    program confirmed an older start). An image is taken in the poll's own
     thread, bracketed by the time before the poll and after its last field
     (`StatusRuntime.on_poll`); one begun before the newest judged image ended
-    proves no order and is skipped. One more end, for a start LinuxCNC
-    answered with an ERROR alone: never seen running, and seen off by a poll
-    begun a whole `GRACE_S` after that answer — the start did not come.
+    proves no order and is skipped. An ERROR to the start ends nothing: it
+    proves neither that nothing came nor that the next image is fresh (R758
+    MT-I224) — such a record stays, and is said, like any other.
   - LEFT without an owner, it is switched off by ONE job of the stop lane
     (`rfl_spindle_off`): bound to its record, never joined, no origin, no
-    arrival's effects on other commands. Its thread reads one image and
+    arrival's effects on other commands: a stop's place at the lock
+    (`stop(errand=True)`), not a stop's turn — nobody asked for it, so it ends
+    no waiting command and no start of any page (R758 MT-I228). Its thread reads one image and
     writes only when the spindle stood before, the start went out, the own
     direction is seen running, no write that may take the spindle went out
     since (a counter per Link over every spindle command, MDI line and
     program start / step / resume, whoever sent it — not the `#3116=0` clear
     and the read job's lines), the Link is the same and `spindleStop` is open.
     No arm: it is a stop. The job is handed over once the direction was seen,
-    so the lane never waits; not seen within `GRACE_S` (1.5 s) it is given up.
+    so the lane never waits; past `GRACE_S` (1.5 s) it is given up, seen
+    meanwhile or not (R758 MT-I226: a gateway that stood still sent it late).
     The skip flag's clear waits for it — its MDI line would close the class.
   - What stays open is SAID on every screen after the same 1.5 s:
     `rfl_spindle_open` on the status envelope, the error-tier banner "Spindle

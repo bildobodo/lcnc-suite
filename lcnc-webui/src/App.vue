@@ -246,7 +246,7 @@ const bannerLine = computed<BannerLine | null>(() => {
     detail: "The gateway is shutting down with its LinuxCNC session. Start LinuxCNC again; this page reconnects by itself." };
   if (rflSpindleOpen.value) return { key: "spindle-open", tier: "error",
     text: "Spindle may still be running — stop it",
-    detail: "Run from line started the spindle, but its program did not take over, and nothing shows the spindle off since. Press Spindle Stop and look at the spindle. If it was never seen running, the message ends when the machine is switched off." };
+    detail: "Run from line sent a spindle start. Whether the spindle runs, and whether the program took it over, is not proven. Look at the spindle and press Spindle Stop. The message ends when the spindle is seen running and then off, or when the machine is seen switching off with the spindle off. After a lost LinuxCNC connection it stays until the suite is restarted." };
   if (readerStale.value) return { key: "reader-stale", tier: "error",
     text: "HAL reader stale — restart the suite if it persists",
     detail: "The HAL reader has not delivered a snapshot for 2 s — UI values may be out of date. If it persists the LinuxCNC session may have ended: restart the suite." };
