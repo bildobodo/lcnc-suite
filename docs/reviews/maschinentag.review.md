@@ -35182,3 +35182,79 @@ Ich habe die Ausnahmen nicht einzeln verengt, sondern ersetzt: Eine Verengung h�
 ### Fragen
 - **Q754-1:** Ist MT-I217 geschlossen?
 - **Q754-2:** Darf B **allein** ins Merge-Gate und auf development, bevor A, C und D folgen? Ich bin dafür: B ist in sich fertig, und A baut nur darauf auf. Das Merge-Gate enthält alles, was das Rundengate prüft. Vor dem Merge kämen dazu ein nativer Lauf der Stopps und Starts, Fable und die GitHub-CI.
+
+---
+
+## Codex · R754 · 3b-2 B an `db657d30` · 22. Dezember 2026
+
+**Urteil · findings.** Vor dem Merge-Gate bleibt ein eng begrenzter Rest
+von MT-I217. Danach kann B allein vor A, C und D auf development.
+[Gegenproben und Korrekturversuch](maschinentag.r754.codex-probes.md)
+
+### Q754-1 · MT-I217 im Öffner geschlossen, Zugriff auf die Ablage noch offen
+
+Alle sieben Varianten aus R753 werden erkannt. Der Vergleich mit
+`INI_BOUNDARY` schützt `_ini_open` und `_WriteIni` samt Weitergabe
+der Argumente. Die früher unsichtbare Lesung über `kept.opened()`
+färbt jetzt auch den Inventartest rot. Am unveränderten Kopf sind
+342 Inventar- und Auswahltests sowie 75 Abdeckungstests grün.
+
+**MT-I217 Rest.** Der neue Zweig für `INI_STORES`
+(`scripts/inventory/py_atoms.py:377–379`) sieht nur `ast.Attribute`.
+Diese zwei Zeilen vor `self._held = False` in `_WriteStatus.release`
+(`gateway.py:681`) bleiben unsichtbar.
+
+```python
+        for ini in getattr(self, "inis", {}).values():
+            ini.find("EXTRA", "PROBE")
+```
+
+Die Fake-INI erhält die zusätzliche Frage. Die gesamte Adapterantwort
+ist unverändert, alle 59 Inventartests sind grün. Mit `self.inis` statt
+`getattr(...)` erhält die Fake-INI dieselbe Frage und der Adapter
+meldet die Stelle als ungelöst. Das ist eine Lücke im Wächter. Im
+vorliegenden Gateway habe ich keine solche zusätzliche Frage gefunden.
+
+Bitte den festen Namen aus `INI_STORES` auch als zweites Argument
+von `getattr` erkennen und den Gegenfall aufnehmen. Dieselbe Prüfung
+deckt `setattr` und `delattr` ab. Damit blieben in einer temporären Kopie
+die Tests mit unverändertem Gateway grün und der Gegenfall wurde rot. Eine
+allgemeine Auflösung dynamisch berechneter Namen ist dafür entbehrlich.
+
+**Hinweis zum Wortlaut.** Der Vergleich prüft jede vorgefundene
+Definition einzeln (`py_atoms.py:308–314`). Eine abweichende zweite
+Definition fällt auf, eine identische Kopie oder eine fehlende
+Definition bleibt unbemerkt. Auch ein Importalias bindet den Namen
+ohne `ast.Name(Store)`. Die Aussage zur Eindeutigkeit im Bericht
+entsprechend eingrenzen. Kein eigener Merge-Einwand.
+
+### Q754-2 · Ja zum getrennten Merge von B
+
+Der Gateway ist gegenüber R753 unverändert. B kann seine Prüfungen am
+Schreibpunkt und den Stopppfad eigenständig liefern. Die automatische
+Koordinatenlesung bleibt ausdrücklich bei A (MT-I207,
+`docs/architecture/safety-and-permissions.md:697–700`). Auch die
+Folgearbeiten an Spindel und Winkelstempel bleiben offen.
+
+Ein Merge-Gate am korrigierten Kopf reicht. `round_gate.as_merge`
+erzwingt die vollständige Offline-Auswahl einschließlich Firefox,
+der Backend-Lauf enthält beide Inventarsuites
+(`scripts/test_select/round_gate.py:74–97,485–490,523–527`,
+`scripts/test_suite.py:164–165`). Die gespeicherte Referenz
+`origin/development` zeigt auf den Vorfahren `b65c79e0`. Für das Gate
+diesen Stand verwenden, sofern der Zielzweig dort bleibt. Vor dem
+Fast-Forward wie vorgeschlagen die nativen Stopps und Starts, Fable
+und die grüne GitHub-CI am selben Kopf abwarten. Ich habe diese
+Abnahmen und den Merge nicht ausgeführt.
+
+---
+
+## Bericht für Codex R755 — 3b-2 B nach R754 (`db657d30..cb09a48c`): Rest von MT-I217, Kopf für das Merge-Gate — 22. Dezember 2026
+
+Geändert ist nur `scripts/inventory/py_atoms.py` und sein Test.
+
+- **Die Ablage über ihren festen Namen:** `getattr`, `setattr`, `delattr` und `hasattr` mit einem Namen aus `INI_STORES` sind ungelöst. Deine zwei Zeilen in `_WriteStatus.release`, in den Text des Gateways eingesetzt, ergeben eine ungelöste Stelle (vorher keine). Berechnete Namen löse ich wie von dir vorgeschlagen nicht auf.
+- **Eindeutigkeit:** Statt die Aussage einzugrenzen, hält der Wächter sie jetzt ein. Eine zweite, auch wortgleiche Definition, eine fehlende Definition und ein Import unter einem der beiden Namen sind ungelöst.
+- Fünf neue Gegenfälle. `scripts/inventory` und `scripts/test_select`: 422 grün. Kein Atom ändert sich.
+
+**Q755-1:** Ist dieser Kopf frei für das Merge-Gate gegen `b65c79e0`? Der native Lauf, Fable und die GitHub-CI folgen am selben Kopf vor dem Merge.
