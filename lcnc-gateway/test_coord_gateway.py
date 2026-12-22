@@ -1178,6 +1178,7 @@ class TestR521RealStamp(_Base):
     def setUp(self):
         super().setUp()
         _touchoff_setup(self)
+        coord_fixture.without_records(self)
         import copy
         wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gateway._prov_cache)
 
@@ -1313,6 +1314,7 @@ class TestF1OwnParamWrites(_Base):
     def setUp(self):
         super().setUp()
         _touchoff_setup(self)
+        coord_fixture.without_records(self)
         import copy
         wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gateway._prov_cache)
 

@@ -274,6 +274,10 @@ class StatusPayload:
     # None = no stamp). The client refuses a datum-moved claim on a tilted stamp
     # (the row is not table-frame there).
     wcs_prov_a: Optional[List[Optional[float]]]
+    # which fixtures' records are unknown (9 entries; None = no A axis, or not
+    # read yet): changed and never proven recorded (wcs_pending). Its angle
+    # above is None then — and no claim that it was touched off at A=0.
+    wcs_prov_open: Optional[List[bool]]
     joint_pos: Optional[List[float]]
     tool_offset: Optional[List[float]]
     machine_pos: Optional[List[float]]
@@ -770,6 +774,7 @@ class StatusRuntime:
         get_home_axes: Callable[[], Optional[List[Dict[str, Any]]]] = lambda: None,
         get_soft_limit: Callable[[Any], Tuple[Optional[List[Dict[str, Any]]], Optional[List[str]]]] = lambda _p: ([], None),
         get_prov_a: Callable[[], Optional[List[Optional[float]]]] = lambda: None,
+        get_prov_open: Callable[[], Optional[List[bool]]] = lambda: None,
         get_instance: Callable[[], Optional[tuple]] = lambda: None,
         load_record_path: Optional[str] = None,
         epoch: str = "",
@@ -806,6 +811,7 @@ class StatusRuntime:
         self._get_home_axes = get_home_axes
         self._get_soft_limit = get_soft_limit
         self._get_prov_a = get_prov_a
+        self._get_prov_open = get_prov_open
         self._get_err = get_err
         self._reader_get = reader_get
         self._get_tool_tbl_path = get_tool_tbl_path
@@ -1554,6 +1560,7 @@ class StatusRuntime:
             rotation_xy=rotation_xy,
             wcs_table=[row.copy() for row in self.wcs_cache],
             wcs_prov_a=self._get_prov_a(),
+            wcs_prov_open=self._get_prov_open(),
             joint_pos=joint_pos,
             tool_offset=tool_offset,
             machine_pos=machine_pos,

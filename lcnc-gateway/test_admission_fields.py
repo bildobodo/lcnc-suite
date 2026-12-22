@@ -56,6 +56,9 @@ class _Base(unittest.TestCase):
     compensation off; the published snapshot the same unless a test says
     otherwise."""
 
+    #: the note of an open work offset record is not these tests' subject
+    records_out = True
+
     def setUp(self):
         connect_fake(self)
         st = current().stat
@@ -83,6 +86,8 @@ class _Base(unittest.TestCase):
         gateway._skip_flag_unknown = False
         self.reader = ReaderStandIn(self, gateway, {"z_eoffset_enable": False})
         coord_fixture.interim(self)
+        if self.records_out:
+            coord_fixture.without_records(self)
 
     # --- helpers -------------------------------------------------------------
     def _send(self, msg, **state):

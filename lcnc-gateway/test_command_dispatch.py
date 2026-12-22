@@ -2816,6 +2816,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         # explicit `interim` delivery keeps exactly that admission (Q511-1);
         # the coordinate admission has its guards in test_coord_gateway
         coord_fixture.interim(self)
+        coord_fixture.without_records(self)
 
     def tearDown(self):
         gateway._skip_flag_unknown = self._skip_flag

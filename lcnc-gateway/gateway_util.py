@@ -1779,7 +1779,7 @@ def twp_head_aligned(pose_abc, live_abc, defined, tol_deg=TWP_POSE_EPS_DEG,
 
 def wcs_stamp_decision(prior_valid, prior_a, prior_kins,
                        current_a, current_kins, wrote_all_xyz,
-                       eps_deg=PROV_A_EPS):
+                       eps_deg=PROV_A_EPS, record_open=False):
     """Should this touch-off write STAMP the fixture, or CLEAR its stamp?
 
     The stamp records ONE (kins, A) per fixture, claiming the whole X/Y/Z
@@ -1802,11 +1802,18 @@ def wcs_stamp_decision(prior_valid, prior_a, prior_kins,
                                        for the unstamped components)
       - anything else               -> clear
 
+    `record_open`: an earlier change of this row was never proven recorded
+    (wcs_pending, 3b-2 D) — the components a partial write leaves standing
+    are of an unknown pose, not of the "never stamped, so A=0" one: only a
+    full write stamps.
+
     A clear at the datum is harmless by construction (assumed A=0 IS the
     truth there), so ties break toward clearing. Pure.
     """
     if wrote_all_xyz:
         return "stamp"
+    if record_open:
+        return "clear"
     if prior_valid and abs(float(prior_a) - float(current_a)) <= eps_deg \
             and int(round(prior_kins)) == int(round(current_kins)):
         return "stamp"

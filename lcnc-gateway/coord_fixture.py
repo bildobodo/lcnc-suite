@@ -19,6 +19,7 @@ import re
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 from typing import Any, Dict, List, Optional, Tuple
 
 import linuxcnc
@@ -215,3 +216,14 @@ async def with_poller(ctl: FakeController, coro: Any) -> Any:
     finally:
         stop.set()
         await task
+
+
+def without_records(testcase: unittest.TestCase) -> None:
+    """Take the note of an open work offset record out (3b-2 D): the write's
+    own subject — its class, its route, its stamp line — on a fake machine
+    with an A axis and no parameter file, which would refuse the write; and
+    no proof behind it, whose synch is a read those tests count. The note's
+    own guards are test_wcs_records_gateway.py."""
+    p = unittest.mock.patch.object(gateway, "_records_an_angle", lambda: False)
+    p.start()
+    testcase.addCleanup(p.stop)
