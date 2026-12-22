@@ -134,6 +134,18 @@ class _Machine(_Base):
         self.assertIsInstance(_run(go()), asyncio.CancelledError)
         return self._mdi_lines()[n:]
 
+    def _reads(self, *cases):
+        """Each (touch-off, its offset lines and synchs in order): a synch
+        waits for the machine, so only where it decides."""
+        order, mdi, synch = [], self.cmd.mdi, self.cmd.task_plan_synch
+        self.enterContext(mock.patch.object(self.cmd, "mdi", lambda line: (order.append(line[:4]), mdi(line))[1]))
+        self.enterContext(mock.patch.object(self.cmd, "task_plan_synch", lambda: (order.append("synch"), synch())[1]))
+        for what, want in cases:
+            order.clear()
+            r = what()
+            self.assertTrue(r["ok"], r)
+            self.assertEqual([x for x in order if x != "#523"], want)
+
     # --- the machine ---------------------------------------------------------
     def table(self, a):
         st = current().stat
@@ -553,6 +565,9 @@ class TestPartialTouchOffs(_Machine):
         self.refused = lambda line: line.startswith(STAMP)
         self._send(CLEAR)
         self.refused = lambda line: False
+
+    def test_the_file_is_read_before_a_partial_one_alone(self):
+        self._reads((lambda: self._send(Z_ALONE), ["synch", "G10 "]), (lambda: self._send(FULL), ["G10 "]))
 
     def test_a_partial_one_does_not_end_an_open_row(self):
         self._open_row()
@@ -1010,6 +1025,9 @@ class TestPlane(_Machine):
                 self.assertEqual((r["ok"], r["record"], self.shown()), (True, "G54: record not confirmed", (None, True)))
                 self.assertEqual(self.params[5232], -1.0 if self.at == "before" else 0.0)
                 self.assertFalse(self.zero()[0]["ok"])
+
+    def test_the_file_is_read_after_a_partial_one_alone(self):
+        self._reads((lambda: self._touch_off(Z=0.0), ["o<tw", "synch"]), (self._touch_off, ["o<tw"]))
 
     def test_a_whole_one_refused_on_an_open_row_leaves_it_open(self):
         """MT-I237: the interpreter refuses the line and changes nothing."""

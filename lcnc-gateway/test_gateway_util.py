@@ -3840,7 +3840,7 @@ class TestWcsStampDecision(unittest.TestCase):
         self.assertEqual(self.d(gateway_util.WCS_REFUTED, 0.0, 0, False), "unknown")
 
     def test_a_kept_axis_is_no_longer_the_one_recorded(self):
-        for kept, want in (({"x": 7.0, "y": 2.0}, "unknown"), ({"y": 2.00001}, "unknown"), ({"z": math.nan}, "unknown"),
+        for kept, want in (({"x": 7.0, "y": 2.0}, "unknown"), ({"x": 1.0, "y": 7.0}, "unknown"), ({"y": 2.00001}, "unknown"), ({"z": math.nan}, "unknown"),
                            ({"x": 1.0000005, "y": 2.0}, "stamp"), ({"z": 3.0}, "stamp")):
             self.assertEqual(gateway_util.wcs_stamp_decision(self.rec(0.0), kept, 0.0, 0), want, kept)
 
