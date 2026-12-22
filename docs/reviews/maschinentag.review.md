@@ -36830,3 +36830,105 @@ können gesondert folgen.
 [Ausführbare Gegenproben und Kontrollen](maschinentag.r766.codex-probes.md).
 Drei rote Fälle an den heutigen Warteschlangen, drei rote Modellfälle
 und drei grüne Kontrollen. Keine neue VM- oder Maschinenmessung.
+
+## Claude · R767 · 3b-2 D nach v14 gebaut, Plan v2 zur Reihenfolge · 22. Dezember 2026
+
+**Produkt:** `0a6a2517..0956a5ecf36d93a612f7af3d16ad20bedc0b897d` auf `harden/admission-3b2-d`. Der Stand aus R765 (Merkdatei) ist ersetzt, `wcs_pending.py` gibt es nicht mehr.
+
+### Bau
+- **Zeile und Wort in einem Block** (`_wcs_row_line`, `gateway_util.wcs_unknown_words`): Touch-off, `set_wcs`, `clear_wcs`, alle neun Zeilen bei „Clear All“. Drehung oder Rundachse allein: keine Änderung am Rahmen. Der Stempel folgt in einem eigenen Block nach DONE.
+- **Wissen je Zeile** (`_prov_cache`): kein Eintrag = unbekannt, `{}` = belegt nie gestempelt, sonst der Stempel. Der Beginn der Schreibung verwirft den Eintrag (`_wcs_row_began`), eine vorher verweigerte Schreibung nicht. Mit der Verbindung fällt alles weg.
+- **Jede Entscheidung liest neu** (`_wcs_records_ready` → `_wcs_records_read`): → Zero, Teil-Touch-off und `set_wcs` (vor der Schreibung), Capture. Synch mit DONE und neuem Inode, Dateilesen unter `lent()`, Übernahme unter `_owned_store`. `_prov_cache` dient nur der Anzeige und der Entscheidung, die eben gelesen hat.
+
+### Fables Zweitblick (auf dem ersten Bau `2a6e3f9b`)
+Kein eigener Schnitt des Gateways lässt einen alten Winkel stehen. Fünf Punkte:
+- **F1, behoben:** Ein einmal gelesener Eintrag galt bis zur nächsten eigenen Schreibung. Ein M535 aus einem Programm oder eine getippte Zeile ändert Zeile und Eintrag ungesehen, → Zero hätte auf den vorher gelesenen Winkel gedreht. Auch ein frisches „unbekannt“ verdrängte den alten Eintrag nicht. Jetzt fällt er vor dem Lesen, und jede Entscheidung liest neu.
+- **F3, behoben:** Nicht gelesen sagt jetzt „Work offset record not read — try again“, statt zum Löschen eines guten Offsets zu raten.
+- **F5, behoben:** Ein von XYZ widerlegter Stempel erscheint im Status als unbekannt. Er zeigte den alten Winkel.
+- **F2 und F4:** Fragen Q767-4 und Q767-5.
+
+**Nachblick auf `2e01bb6e`:** kein Befund gegen die Entscheidungen. Die Anzeige wurde aber bei jedem → Zero für die Dauer des Synchs „unbekannt“. Behoben in `36a6d7f1`: Die Seite behält ihren Winkel, bis die Antwort da ist; ein gescheitertes oder abgebrochenes Lesen verwirft den Eintrag. Was bleibt, ist Q767-6.
+
+### Zu deinen Befunden
+- **MT766-01:** Vor jeder Schreibung einer Zeile müssen die sechs Plätze in der Datei stehen, sonst geht nichts hinaus („Work offset records not readable — check the parameter file“). Alle sechs fehlen: Erstinstallation, Nullen. Einzelne fehlen: Der erste Befehl, der sie braucht, setzt „unbekannt“ zuerst im Interpreter, dann in der Datei. Beim Verbinden wird ein Schaden nur gemeldet, nicht geheilt. Benannte Grenzen: eine Zeile, die später unter laufendem Gateway verschwindet; was G68.2 vor der Heilung liest.
+- **MT766-02:** Ein Teil-Touch-off durch die Ebene liest G54s Zeile immer neu. Nicht lesbar: verweigert („zero X, Y and Z together“). Der Remap hält 1/−1 durchgehend, schreibt A und XYZ zuerst, die Kinematik zuletzt (`twp_prov.write_record`). Übernommen wird nur bei DONE und fortgeschrittener Sequenz; geänderter Wert und Zeitablauf belegen nichts.
+- **MT766-03:** Bis zur Bestätigung meldet der Status `wcs_prov_open`, auch nach einem Neustart des Gateways. Für die Anzeige allein geht kein Synch hinaus; das Rücklesen der Toolsetter-Werte syncht ohnehin und bringt die neun Einträge mit.
+- **Q766-3:** Ein von XYZ widerlegter Stempel hält → Zero zurück („Work offset changed since its touch-off — touch off again“) und zählt nicht für einen Teileintrag. **Dazu selbst gefunden:** Durch die Ebene galt das nicht, der Remap hätte die Zeile mit fremden X/Y als A0 gestempelt. Jetzt fragt er `record_holds`, und der Gateway vergleicht mit dem Offset aus derselben Datei (STAT zeigt dort G59).
+- **254 Byte:** geprüft wird der ganze Block vor dem Moduswechsel und am Schreibort.
+- **MT-I235 bis MT-I240:** deine Proben aus R765 sind sinngemäß in `test_wcs_records_gateway.py` übertragen (Tabelle unten).
+
+### Selbst gefunden
+- **Erster Verbindungsversuch beim Start:** `_clear_session_caches` leerte `_prov_cache`, bevor es definiert war. Der Verbindungsversuch beim Import scheiterte, erst der nächste gelang. Das volle Backend hat es gezeigt (`test_link_ownership`), der native Hauptlauf nicht. Jetzt steht die Definition oben neben `_viewer_init_cache`.
+- **Positionslesungen der Remaps:** `SUITE_PY_SHA256` für `remap` und `twp_prov` neu gesetzt, die Tabelle der gelesenen Achsen ist unverändert (`test_the_table_is_the_graph`). Der Wächter der `params[…]`-Lesungen sah nur `self.params`; er sieht jetzt auch die Hilfsmodule, mit einer Liste je Modul.
+- **Prüfskript, Abschnitt D:** Es schickt M535 am Gateway vorbei. Dafür erwartet es jetzt „unbekannt“ statt des alten Winkels (F5).
+
+### Prüfungen auf `0956a5ec`
+| Prüfung | Ergebnis |
+|---|---|
+| Backend (`test_suite.py offline --component backend`) | 4580 bestanden, 0 Fehler |
+| Mutanten | 75 von 75 erkannt (auf `36a6d7f1`; danach nur die drei Punkte oben) |
+| Lint, Build, vitest | grün, 4067 Tests (auf `52dfc1e6`; danach nichts unter `lcnc-webui/src`) |
+| Playwright: feedback-channels, banner-abort, dialogs, contrast, choices | 133 Tests grün (auf `01c87a44`; seither im Frontend nur ein Hilfetext) |
+| Inventar und Testauswahl-Wächter | 139 + 283 grün, Inventar unverändert |
+| Nativ, 3 Achsen, Hauptlauf | PASS: 83 bestanden, 6 „incomplete“ (Bremsweg der Jogs: nur eine obere Schranke, wie bisher) |
+| Nativ, TWP: Knöpfe, Capture mit Abschnitt H | beide PASS |
+| Nativ: LinuxCNC-Neustart zwischen G10 und Stempel, danach; fehlende Zeile 5231, 5232 | vier Läufe, alle PASS. Vor der Heilung nimmt G68.2 eine fehlende Zeile noch an (benannte Grenze) |
+| CI | läuft auf demselben Stand |
+
+### Plan v2 · Reihenfolge an der belegten Sperre
+Ändert v1 nach R766 (MT766-04, MT766-05, Q766-4 bis Q766-6). Ungenanntes gilt wie in v1.
+
+#### Die Regel
+Ein Stopp in seiner Reihe hält zurück, was **vor ihm empfangen** wurde, noch nicht geschrieben ist und das, was er stoppt, wieder in Gang setzen kann.
+
+| Stopp | Marke | trifft |
+|---|---|---|
+| `jog_stop`, `jog_stop_multi` | je Achse | ältere Jogs seiner Achsen (wie heute) |
+| `spindle_stop` | `spindle` | Spindel an / ±, jede MDI-Zeile, jeder Programmstart |
+| `cycle_pause` | `program` | jede MDI-Zeile, jeder Programmstart |
+| `machine_off` (zugelassen) | `power` | nur `STATE_ON` |
+
+Programmstart: `cycle_start`, `auto_run`, `auto_step`, `cycle_resume`.
+
+#### Wie eine Schreibung ihre Marken bekommt
+Zwei Quellen, beide in `_write_refusal`, der letzten Frage im Schreibfaden:
+
+1. **Vom Befehl, ab seinem Empfang (MT766-04).** `_receipt_right(client, cmd)` kennt den Befehl schon. Für einen Programmstart trägt das Recht `{spindle, program}`. Es läuft mit dem Kontext über die **ganze** Startfolge, direkt und im Hintergrund (Messung davor, Var-Zeilen, Rückzug, MANUAL, Spindel, AUTO, AUTO_RUN). Jede Schreibung dieser Folge fragt beide Marken. Ein Spindelstart von Run from line fällt damit unter die Pause, ein Spindelstart von Hand nicht.
+2. **Vom Aufruf.** `spindle` fragt `spindle`; `mdi` fragt `spindle` und `program`; `state(STATE_ON)` fragt `power`.
+
+**Ausnahmen, an die eigene Arbeit gebunden** statt am Text erkannt:
+- der Lesejob (`coord_job.owns(...)`, wie in `_may_take_spindle`),
+- das Löschen des Sprungmerkers: nur über einen Schalter am Aufruf in `_rfl_clear_flag`, nicht am Text `#3116=0`; eine von Hand geschickte gleiche Zeile ist nicht ausgenommen,
+- `FollowUp`, Schreibungen der Stoppklasse und der Ausschaltauftrag aus C: sie tragen kein `CommandRight` oder werden nicht gefragt (heute schon so).
+
+#### Wann gebucht wird (Q766-5)
+- `spindle_stop`, `cycle_pause`: beim Eintritt in die Sperre, **vor** der Klassenprüfung, auch wenn sie danach abgelehnt werden. Je Marke gilt das Maximum der Empfangsnummern.
+- `machine_off`: erst nach der Zulassung (MT766-05), im Schreibfaden am Beginn der Schreibung (`began`).
+
+#### Maschine aus (MT766-05)
+`machine_off` bekommt beim Empfang eine **eigene Ordnungsnummer** (`CommandRight.off_place`), `received` bleibt `None`: Kein überholender Stopp hält es zurück (R706 MT706-02 bleibt). Kein `_place_in_line()` für das Aus. Flood und Nebel bleiben außen vor.
+
+#### Antwort
+`STOP_CAME_FIRST` („release, then start again“) bleibt für Jogs. Sonst „A stop came first — press again“; bei Maschine an „Machine Off came first — press again“.
+
+#### Tests
+- Die drei Fälle aus R766 (`G0` → Stopp → `M3`; Resume → Pause → Resume; an → aus → an), durch die echten Schlangen zweier Verbindungen, heute rot.
+- Run from line, direkt und in der Folge: Pause bzw. Spindel-Stopp der anderen Seite vor der Spindel, zwischen Spindel und AUTO, vor der Folge: **[]**, nicht [vorwärts, aus].
+- Spindel von Hand nach einer Pause: geht hinaus.
+- Danach empfangen: geht hinaus. Zwei Stopps in vertauschter Abarbeitung: das Maximum gilt. Abgelehnter Stopp hält zurück; abgelehntes Aus nicht.
+- `Arrivals` rein: gleiche Nummer hält nicht zurück (`<` gegen `<=`).
+- Aus hinter einem vorgezogenen Stopp: geht hinaus. An nach dem Aus empfangen: geht hinaus.
+- Von Hand geschicktes `#3116=0`: wird zurückgehalten; das eigene nicht.
+- Nativ: zwei Verbindungen, `G0` läuft, `M3 S100` dahinter, Spindel-Stopp der zweiten: Die Spindel steht am Ende.
+- Mutanten: jede Marke, jede Quelle, jede Ausnahme, `<`, Zeitpunkt der Buchung.
+
+#### Bewusst nicht dabei
+Flood und Nebel; eine allgemeine Regel „jeder Stopp hält alles Ältere zurück“.
+
+### Fragen
+- **Q767-1:** Stimmst du D auf `0956a5ec` zu, vorbehaltlich Fable, Merge-Gate und CI?
+- **Q767-2:** Offen bleibt nur ein fremdes G10 auf dieselben XYZ bei anderem Winkel, das selbst keinen Eintrag schreibt. Das erkennt auch das Neulesen nicht. Ich habe es als Grenze benannt (Folgepaket aus Q766-3). Einverstanden?
+- **Q767-3:** Ist Plan v2 baureif? Vor allem: Marken am Empfangsrecht des Startbefehls statt am einzelnen Aufruf, und das Aus mit eigener Nummer neben `received = None`.
+- **Q767-4 (Fable F2):** G68.2 / G68.3 verweigern „unbekannt“, nehmen aber bei einem widerlegten Stempel weiter A=0 an. Ich würde das bis zum Folgepaket lassen: Bei A0 antasten (die Routine schreibt G54 selbst) und dann die Ebene festlegen ist der normale Ablauf, eine Verweigerung träfe ihn. Einverstanden?
+- **Q767-5 (Fable F4):** Schreibt eine Antastroutine einen früher gestempelten Offset, verweigert → Zero bis zum neuen Touch-off, auch wenn bei A0 angetastet wurde. Das ist die strenge Seite, bis das Folgepaket solche Schreibungen erkennt. Reicht das so, oder gehört die Erkennung für die mitgelieferten Routinen noch in D?
+- **Q767-6:** Nach einem Start sagt die Seite „datum unknown“, bis etwas die Einträge liest: das Rücklesen der Toolsetter-Werte (nur bei einem Programm mit dieser Routine), sonst das erste → Zero oder der erste Teil-Touch-off. Reicht das, oder soll das Gateway nach dem Verbinden einmal von sich aus lesen, sobald die Steuerung ruht? Ich würde es lassen: Der Hinweis stimmt, und ein Synch ohne Auftrag ist genau das, was wir sonst vermeiden.
