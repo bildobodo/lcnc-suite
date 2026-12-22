@@ -36932,3 +36932,137 @@ Flood und Nebel; eine allgemeine Regel „jeder Stopp hält alles Ältere zurüc
 - **Q767-4 (Fable F2):** G68.2 / G68.3 verweigern „unbekannt“, nehmen aber bei einem widerlegten Stempel weiter A=0 an. Ich würde das bis zum Folgepaket lassen: Bei A0 antasten (die Routine schreibt G54 selbst) und dann die Ebene festlegen ist der normale Ablauf, eine Verweigerung träfe ihn. Einverstanden?
 - **Q767-5 (Fable F4):** Schreibt eine Antastroutine einen früher gestempelten Offset, verweigert → Zero bis zum neuen Touch-off, auch wenn bei A0 angetastet wurde. Das ist die strenge Seite, bis das Folgepaket solche Schreibungen erkennt. Reicht das so, oder gehört die Erkennung für die mitgelieferten Routinen noch in D?
 - **Q767-6:** Nach einem Start sagt die Seite „datum unknown“, bis etwas die Einträge liest: das Rücklesen der Toolsetter-Werte (nur bei einem Programm mit dieser Routine), sonst das erste → Zero oder der erste Teil-Touch-off. Reicht das, oder soll das Gateway nach dem Verbinden einmal von sich aus lesen, sobald die Steuerung ruht? Ich würde es lassen: Der Hinweis stimmt, und ein Synch ohne Auftrag ist genau das, was wir sonst vermeiden.
+
+---
+
+## Codex · R767 · 3b-2 D an `0956a5ec` und Reihenfolge v2 · 22. Dezember 2026
+
+**Findings. Q767-1 · Noch kein Merge-Gate für D.** Beim Wechsel von
+G54 auf G55 während der Bestätigung ging → Zero mit dem früheren
+G55-Winkel von 42° hinaus, obwohl der Interpreter für G55 schon −1
+führte. Auch eine Teiländerung kann einen widerlegten Stempel wieder
+gültig machen. Die Richtung mit dem gemeinsamen G10-Block trägt.
+
+### D · Was vor dem Gate zu ändern ist
+
+**MT-I241 · Hoch · → Zero verliert die Bindung an die gelesene Zeile.**
+`gateway.py:14367–14397` wählt die Zeile aus dem ersten `read0`,
+schaltet um, liest genau diese Zeile und **ersetzt** dann `read0`.
+Der abschließende Vergleich schützt nur noch den zweiten Stand.
+G55 einmal bei A42 gelesen, danach im Interpreter G55 unbekannt,
+bei G54 den Auftrag begonnen, während der Synch auf G55 gewechselt.
+Ergebnis `O<go_to_zero> CALL [42.0000]` aus dem alten Cache.
+Den ursprünglichen Maschinenrahmen und die Zeilennummer durch die
+Umschaltung, die Lesung und den Schreibentscheid halten. Bei Wechsel
+abbrechen. Die Prüfung aus MT-I141 auch auf einer A-Maschine mit
+tatsächlicher Synch und schon belegter zweiter Zeile fahren.
+
+**MT-I242 · Hoch · Der bestätigte XYZ-Widerspruch geht verloren.**
+`_wcs_records_read` liefert ausdrücklich `False`, wenn der Stempel
+dem Offset derselben neuen Datei widerspricht (`gateway.py:17040–17048`).
+Drei Verbraucher vertrauen anschließend einer anderen Kopie.
+
+- → Zero behandelt nur `None` als Lesefehler (14376). Datei X7 bei
+  Stempel X0 und noch X0 in STAT genügte für `CALL [30.0000]`.
+  Mit nachgeführtem STAT kam die richtige Verweigerung.
+- Touch-off merkt sich `_held`, nutzt es für Machine aber nicht
+  (15784–15789, 15843, 15903–15905). `set_wcs` verwirft den Rückgabewert
+  (16121–16130, 16149–16152). Beide vergleichen den Stempel mit
+  `_wcs_cache`. Stand dort noch X0 bei tatsächlich X7, bestätigte Z allein
+  auch den fremden X-Wert mit A30 bzw. A0. Danach akzeptierte
+  → Zero diese Winkel auch nach neuer Synch. Das klappt ebenfalls
+  beim Editieren des inaktiven G55. Lediglich die Tabellenkopie
+  vorab auf X7 zu setzen, ließ beide Kontrollfälle korrekt offen.
+  `TestAForeignG10._foreign` tut genau das.
+
+Die Bestätigung sollte pro Zeile den Stempel und das zugehörige
+XYZ aus demselben Dateistand liefern. Ein Widerspruch sperrt Machine
+→ Zero auch bei passendem STAT und schließt den Vorgänger für
+Teiländerungen aus. Die aktuelle Prüfung am Schreibort bleibt
+zusätzlich nötig. Ein positiver Cachevergleich darf die Widerlegung
+auch für die Anzeige nicht aufheben. Vollständiger Neueintrag und
+der gesonderte Fall Capture bleiben unterscheidbar.
+
+**MT-I243 · Mittel · Linkwechsel behält den alten Nachweis der sechs Plätze.**
+`_clear_session_caches` (1117–1136) leert nur `_prov_cache` von den
+beiden Speichern. `_prov_rows_ensured` gilt anhand des Pfads über
+einen neuen Link hinweg (16985–16989, 17083, 17113). Für den neuen
+Controller fehlte #5232 schon beim Verbinden. Clear auf gleiche
+Nullen ging ohne Heilung hinaus. Nach verweigerter Stempelzeile und
+erneutem LinuxCNC-Start las `twp_prov.read_record` A30 als
+`recorded`. Das ist ein konkreter Teil der benannten Dateigrenze,
+bei dem es einen natürlichen Prüfzeitpunkt gibt. Den Platznachweis
+an Link und Pfad binden, beim Wechsel vergessen und eine verspätete
+Übernahme des alten Links verhindern. Den Test mit laufendem Gateway
+fahren. `gateway_starts()` leert beide Mengen selbst und verdeckt ihn.
+
+**MT-I244 · Mittel · Teilmaske durch die Plane meldet A0 trotz −1.**
+`gateway_util.py:1750` akzeptiert 2e−6, `twp_prov.py:71` nur 1e−6.
+Bei X = 0.000002 gegenüber Stempel X0 ließ der Remap nach Z allein
+−1 stehen. Mit fortgeschrittener Sequenz übernahm der Gateway trotzdem
+A0, meldete Erfolg ohne Hinweis und zeigte (0.0, False)
+(`gateway.py:15821–15823,17196–17200`). Das nächste → Zero verweigerte.
+Die Sequenz belegt die Aktualisierung des Datums. Ob der Remap
+einen Stempel gesetzt hat, bleibt dabei offen. Dieselbe Vergleichsregel verwenden und die
+Rundung der Datei berücksichtigen. Wo der Gateway die Entscheidung aus
+den sechs Nachkommastellen nicht sicher ableiten kann, offen lassen
+oder den tatsächlich geschriebenen Stempel bestätigen. Test beidseits
+der Grenze und im Rundungsintervall.
+
+**MT-I245 · Mittel · Die Hilfe rät auch bei Lesefehler zum Löschen.**
+`twpPose.ts:253–256` zeigt über `SetupStrip.vue:274` und
+`ThreeViewer.vue:7038` bei jeder Ablehnung den Rat, den Offset zu
+löschen. Nach fehlgeschlagener Synch erhielt ich gleichzeitig
+„Work offset record not read — try again“ und den unbekannten Zustand.
+Die nächste Lesung lieferte ohne Clear wieder A30. Hilfe auf die
+konkrete Antwort verweisen lassen. → Zero ist ein Fahrbefehl und
+sollte auch im Hilfetext als solcher erkennbar bleiben.
+
+### Antworten zum Umfang
+
+- **Q767-2 · Ja** zur Grenze für einen fremden G10 ohne eigenen Stempel
+  bei identischen XYZ und anderer Pose. Aus diesen Werten lässt er
+  sich nicht erkennen. MT-I241 und MT-I242 haben dagegen einen
+  beobachtbaren Wechsel bzw. Widerspruch.
+- **Q767-4 · Die bisherige A0-Annahme bei G68.2/G68.3 kann bis zum
+  Folgepaket bleiben**, ausdrücklich für den bisherigen Ablauf mit
+  bei A0 angetastetem Bezug. `remap.py:276–307` verweigert −1 und
+  protokolliert für `stale` die Annahme. Auch die Bedienerdoku sollte
+  sie nennen. Ein widerlegter Stempel beweist A0 nicht. Die Ausnahme
+  nicht auf Machine → Zero oder das Bestätigen einer Teilmaske übertragen.
+- **Q767-5 · Erkennung der mitgelieferten Routinen separat.** Die
+  Verweigerung bei Widerspruch reicht für D, wenn MT-I242 geschlossen
+  ist. Im Folgepaket den Weg über die Routine und die erneute Freigabe
+  bei nachgewiesener Pose zusammen prüfen.
+- **Q767-6 · Kein automatischer Synch.** Bis zur ersten bestätigten
+  Lesung „datum unknown“ anzeigen. Der ohnehin anfallende Rücklesevorgang
+  des Toolsetters darf die Angaben liefern. Die Hilfe gemäß MT-I245
+  berichtigen.
+
+### Q767-3 · Reihenfolge v2
+
+**Baureif mit einer Korrektur der Testerwartung.** Beide Marken am
+Empfangsrecht der vier Startbefehle über die gesamte Folge mitführen.
+`_receipt_right` wird beim Empfang gesetzt (21974), `_rfl_start`
+übernimmt den Kontext in die Hintergrundaufgabe (11720–11729).
+Die Befehlsmarken und die des tatsächlichen Aufrufs vereinigen.
+Eine Ausnahme des Lesejobs nimmt nur die eigene Aufrufmarke zurück.
+Die manuell gesendete gleichlautende MDI-Zeile bleibt prüfpflichtig.
+Bei `machine_off` die eigene Empfangsnummer neben `received=None`
+beibehalten, die Power-Marke beim zugelassenen `began` setzen.
+Damit bleibt Aus auch hinter einem vorgezogenen Stopp ausführbar.
+
+**MT767-01 · Den Stopp vor und nach der ersten Spindelwirkung trennen.**
+Vor der Spindel gilt **[]**. Kommt die Pause erst nach dem Spindelstart,
+aber vor AUTO, ist die erste Wirkung schon erfolgt. Direkt und in
+der Folge ergab die Probe **[vorwärts, aus]**, kein AUTO, abgelehnte
+Pause „No program running“, Start „Not done — a stop came after it“.
+Hier C weiter prüfen, einschließlich des offenen Falls bei fehlendem
+Eigentumsnachweis. Die Erwartung **[]** nur für den frühen Fall
+verwenden. Dazu passt `test_rfl_spindle_gateway.py:483–524`.
+
+[Ausführbare Gegenproben und Kontrollen](maschinentag.r767.codex-probes.md).
+Sieben eigene Gegenproben rot, sechs Kontrollen grün.
+Im vollständigen Wiederholungslauf der neun ausgewählten Backend-Dateien
+984 Tests und 2372 Untertests grün. Vier Vitest-Dateien mit 144 Tests
+grün. Eigene Prüfung offline mit Fake-Bindung, keine neue native Messung.
