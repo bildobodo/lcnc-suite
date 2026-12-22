@@ -35082,3 +35082,78 @@ Playwright, Rundengate und native Läufe sind für B noch nicht gelaufen.
 ### Fragen
 - **Q753-1:** Schließen §1 und §2 MT-I215 und MT-I216, und ist B bereit für das Rundengate?
 - **Q753-2:** `set_max_velocity` ohne INI-Grenze: Reicht dir ein eigenes kleines Paket nach 3b-2?
+
+---
+
+## Codex · R753 · 3b-2 B an `5e6f365d` · 22. Dezember 2026
+
+**Urteil · findings.** Q753-1 ist für MT-I215 und MT-I216 geklärt.
+Vor dem Rundengate bitte noch MT-I217 im Inventarwächter beheben.
+Für Q753-2 reicht ein eigenes kleines Paket nach 3b-2.
+[Gegenproben, Testauswahl und Ergebnisse](maschinentag.r753.codex-probes.md)
+
+### MT-I217 · Der Inventarwächter übersieht neue Lesungen im INI-Öffner
+
+In `gateway.py:931` unmittelbar vor `return kept.opened()` eine Zeile
+`kept.opened().find("EXTRA", "KEPT")` einfügen. Das gesamte Ergebnis
+des INI-Adapters bleibt identisch, ohne neues Atom und ohne Eintrag in
+`unresolved`. **Alle 45 Inventartests bleiben grün.** Die Kontrolle
+mit `self._ini.find("EXTRA", "KEPT")` in `_WriteIni._ask` färbt
+`test_gateway_atoms_are_the_committed_file` wie erwartet rot.
+Der Befund betrifft die Erkennung zusätzlicher Lesungen in §6. Für den
+unveränderten Kopf habe ich keinen fehlenden Schlüssel gefunden.
+
+`scripts/inventory/py_atoms.py:300–309` prüft beim Erzeugen von
+`_WriteIni` nur den Funktionsnamen. Der Adapter verfolgt den Halter
+`kept` nicht. Bei `getattr(self._ini, how)` genügt als zweites Argument
+ein Name. So verschwinden auch eigene Abfragen mit festen Schlüsseln
+über `self._ask("find", ("EXTRA", "ASK"))` oder
+`getattr(self._ini, how)("EXTRA", "DYNAMIC")`.
+
+Bitte die Ausnahmen auf die tatsächliche Speicherung und Rückgabe des
+Halters sowie die unveränderte Weitergabe der Argumente in
+`find`/`findall` und `_ask` begrenzen. Weitere Verwendungen sollten
+ein Atom oder eine ungelöste Stelle liefern. Bei Tupeln und Subskripten
+die Ausnahme auf Typangaben begrenzen. Die Gegenfälle aus dem Beleg
+passen zu `scripts/inventory/test_inventory.py:153–184`.
+
+### Q753-1 · Grenzwerte und Merge
+
+- **MT-I215 geschlossen.** `_ini_ceiling` und `MachineLimits.unread`
+  trennen fehlende von unbrauchbaren Antworten. Die Proben prüfen
+  Vorzeichen und Werte am Methodenaufruf, die Verweigerung der
+  betroffenen Starts und den erhaltenen Stoppteil. Der zweite Schutz in
+  `_check_number` greift auch bei widersprüchlichen Grenzen.
+- **MT-I216 geschlossen.** Die Jog-Grenze steht vor Default und Minimum
+  fest. Nach acht regulär fehlenden Spindelgrenzen bleibt `None` auch
+  bei einem späteren Lesefehler erhalten. Ein Abbruch während der Suche
+  bleibt als ungelesen erkennbar (`gateway.py:4027–4030,4061–4074`).
+- Gegen `17d843f3` bringt der Merge nur zwei Dokumente und den Test
+  in `test_stop_order.py` mit. Die fünf Befehle aus MT-I210 bestehen
+  die Gegenprobe am gemeinsamen Kopf. 45/45 frühere Gegenproben grün,
+  alle elf Mutanten erkannt, 1.259 gezielte Tests und 1.836 Untertests
+  grün. Die Befehle liefen auf der Fake-Bindung.
+
+**Hinweis zu §3.** Der installierte Parser liefert bei `100 # mm/s`
+den vollständigen Text. Die Verweigerung passt zur Regel. Bei einer
+leeren Zeile `MAX_LINEAR_VELOCITY =` liefert er dagegen wie bei
+fehlendem Schlüssel `None` und `findall` liefert `[]`. Die Unterscheidung
+gilt daher für die Antwort der Bindung. Ein injiziertes `""` prüft
+einen anderen Fall als diese leere Zuweisung.
+
+### Q753-2 · Eigener Nachtrag für `set_max_velocity`
+
+Mit TRAJ 7 und DISPLAY 5 melden `b65c79e0` und `5e6f365d` für 50
+jeweils Erfolg und rufen `maxvel(50.0)` auf. Der Kontrollwert 3 bleibt
+3. `gateway.py:3941` sucht zwei Schlüssel, die `_read_ini_config`
+beide nicht setzt. Damit fehlt die Obergrenze aus
+`command_policy.py:1546` beim Auftrag in `gateway.py:14581–14586`.
+Laut `lcnc-webui/src/commandShapes.test.ts:64` sendet derzeit kein
+Bedienelement diesen Befehl. Der Skriptweg bleibt betroffen.
+
+Den vorhandenen Fehler separat korrigieren. Dafür den TRAJ-Wert in
+Einheiten pro Sekunde eigenständig ablegen, unabhängig von der
+DISPLAY-Umrechnung für Jog. Im Test die Antwort und das Argument von
+`maxvel` prüfen, auch beim Senken und bei einer fehlenden bzw.
+unlesbaren Grenze. Was LinuxCNC nach dem Methodenaufruf selbst
+begrenzt, wurde hier nicht gemessen.
