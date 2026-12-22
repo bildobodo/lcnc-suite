@@ -11,6 +11,7 @@ the fake controller. The rule itself: test_controller_rest.py.
     a write nobody asked for (read-back, heal, #3116) -> not due, no lock
 """
 import asyncio
+import contextlib
 import time
 import unittest
 from types import SimpleNamespace
@@ -18,15 +19,17 @@ from unittest import mock
 
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
+import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import gateway_util  # noqa: E402
-from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, MACHINE_BUSY  # noqa: E402
+from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, MACHINE_BUSY  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 import test_admission_fields as fields  # noqa: E402
 import test_coord_gateway as coord  # noqa: E402
 import test_g30 as g30  # noqa: E402
 import test_macros_gateway as macros  # noqa: E402
 import test_start_coord as start  # noqa: E402
+import test_stop_order as order  # noqa: E402
 
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
@@ -107,6 +110,16 @@ class TestAGesture(fields._Base):
                 r = self._send({"cmd": "mdi", "text": "G0 X1"}, task_mode=MANUAL)
                 self.assertEqual((r["ok"], self.cmd.calls), (False, []))
                 self.assertIn(why, r["error"])
+
+    def test_a_jog_still_moving_is_named(self):
+        # the operator's own hand, not "busy" (twp_buttons_check: → Zero under a held jog)
+        for jogs, why in (({}, MACHINE_BUSY), ({0: (1, 0, None, 1, None)}, JOG_MOVING)):
+            with self.subTest(why), mock.patch.object(gateway, "_active_jogs", jogs):
+                self.at({"inpos": False, "current_vel": 5.0}, MANUAL)
+                r = self._send({"cmd": "go_to_zero"}, kins_type=0, g5x_index=1, task_mode=MANUAL)
+                self.assertEqual((r["ok"], self.cmd.calls), (False, []))
+                self.assertIn(why, r["error"])
+        self.assertLessEqual(len(JOG_MOVING), 60)
 
     def test_the_line_is_judged_again_after_its_own_switch(self):
         # rest at the switch; what came up since closes the line, the switch stands
@@ -203,6 +216,87 @@ class TestASynch(g30._G30Case):
                 self.assertIn(why, r["error"])
                 self.assertEqual(self.task.calls, [])
         self.assertTrue(self.send({"cmd": "read_g30"})["confirmed"])
+
+
+class TestRightBehindAnother(order._Wire):
+    """The command before it is not through yet (a tool-table load took up to
+    96 ms, an Abort a few): waited for, briefly, outside the lock — the way of
+    a frame of a connection."""
+    MDI = {"cmd": "mdi", "text": "G0 X1", "req_id": "m"}
+
+    @contextlib.contextmanager
+    def one(self, **controller):
+        with self.http() as http, self.page(http) as ws:
+            c = next(iter(gateway._clients.values()))
+            st = current().stat
+            st.task_mode = MDI
+            for k, v in controller.items():
+                setattr(st, k, v)
+            self.cmd.calls.clear()
+            yield ws, c, st
+
+    def went(self):
+        return [n for n, _a, _kw in self.cmd.calls]
+
+    def test_it_waits_for_it_and_goes_out(self):
+        with mock.patch.object(gateway, "REST_SETTLE_S", 30.0), self.one(state=EXEC) as (ws, c, st):
+            ws.send_json(self.MDI)
+            self.until(ws, lambda: c.cmd_inflight == "mdi")
+            time.sleep(0.1)
+            self.assertEqual((self.went(), gateway._get_cmd_lock().locked()), ([], False), "no lock is held")
+            st.state = DONE
+            self.assertTrue(self.answer(ws, "m")[0]["ok"])
+            self.assertEqual([a[0] for n, a, _kw in self.cmd.calls if n == "mdi"][-1], "G0 X1")
+
+    def test_at_most_its_time_then_the_write_says_why(self):
+        with mock.patch.object(gateway, "REST_SETTLE_S", 0.05), self.one(state=EXEC) as (ws, _c, _st):
+            ws.send_json(self.MDI)
+            r = self.answer(ws, "m")[0]
+            self.assertEqual((r["ok"], self.went()), (False, []))
+            self.assertIn(WHY_BUSY, r["error"])
+
+    def test_a_stop_behind_it_ends_it(self):
+        with mock.patch.object(gateway, "REST_SETTLE_S", 30.0), self.one(state=EXEC) as (ws, c, _st):
+            ws.send_json(self.MDI)
+            self.until(ws, lambda: c.cmd_inflight == "mdi")
+            ws.send_json({"cmd": "spindle_stop", "req_id": "s"})
+            m, s = self.answer(ws, "m", "s")
+            self.assertEqual((m["error"], s["ok"], self.went()), (gateway.STOP_CAME_BEHIND, True, ["spindle"]))
+
+    def test_nothing_else_waits(self):
+        # an error, a waiting line, a state not read; Manual, a jog, a stop
+        looks = []
+
+        async def look(_s):
+            looks.append(1)
+        client = SimpleNamespace(stop_came=0)
+        st = current().stat
+
+        def asks(msg, **controller):
+            looks.clear()
+            st.state, st.queued_mdi_commands, st.interp_state = EXEC, 0, linuxcnc.INTERP_IDLE
+            for k, v in controller.items():
+                setattr(st, k, v)
+            with mock.patch.object(gateway.asyncio, "sleep", look), mock.patch.object(gateway, "REST_SETTLE_S", 0.02):
+                self.assertTrue(asyncio.run(gateway._rest_first(client, msg)))
+            return bool(looks)
+        self.assertTrue(asks(self.MDI))
+        self.assertTrue(asks({"cmd": "set_mode", "mode": MDI}))
+        for change in ({"state": DONE}, {"state": ERROR}, {"state": None}, {"queued_mdi_commands": 1},
+                       {"interp_state": linuxcnc.INTERP_READING}):
+            with self.subTest(change=change):
+                self.assertFalse(asks(self.MDI, **change))
+        for msg in ({"cmd": "set_mode", "mode": MANUAL}, {"cmd": "jog_cont", "axis": 0, "vel": 5.0},
+                    {"cmd": "spindle_forward", "speed": 200}, {"cmd": "set_feed_override", "scale": 1.0}):
+            with self.subTest(msg=msg):
+                self.assertFalse(asks(msg))
+
+    def test_every_command_that_needs_the_rest_is_named(self):
+        # by the classes: what may send MDI, a synch or a switch from idle
+        idle = {g for g, reqs in command_policy.GATE_REQUIREMENTS.items()
+                if command_policy._R_IDLE in reqs and g in set(command_policy.COMMAND_GATES.values())}
+        self.assertEqual(idle - command_policy.REST_GATES,
+                         {"jog", "zero", "spindleManual", "modeManual", "toolTableWrite", "programLoad"})
 
 
 class TestAMacro(macros._Base):

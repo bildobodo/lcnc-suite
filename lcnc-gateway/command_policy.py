@@ -238,6 +238,7 @@ _R_TOOL_CHANGE_PENDING: Requirement = (lambda s: s.tool_change_pending is True,
 # reason: LinuxCNC takes SET_MODE in E-Stop and off (emctaskmain.cc v2.9.4).
 #: a mode switch and a tool-table write whose reload would wait behind the motion
 MACHINE_MOVING_WAIT = "Machine moving — wait until it stands"
+JOG_MOVING = "Jog still moving — release it first"
 _R_STANDS: Requirement = (lambda s: s.motion_still is True, MACHINE_MOVING_WAIT)
 HOMING_UNKNOWN = "Homing state unknown — wait for status"
 HOMING_ACTIVE = "Homing in progress — wait until it ends"
@@ -1036,6 +1037,19 @@ READ_ONLY_COMMANDS = frozenset({
     # what a load of the tool table file would change (TF-2): it sends nothing
     "tool_table_preview",
 })
+
+
+#: the classes whose commands send MDI, a parameter synch or a mode switch
+#: from an idle controller: they wait for it at rest (gateway._rest_refusal)
+REST_GATES = frozenset({"run", "step", "ready", "probe", "machineFrame", "goZero", "touchoff", "twpCapture",
+                        "surfaceComp", "parameterRead", "g30Capture", "g30Write"})
+
+
+def needs_rest(msg: Mapping[str, object]) -> bool:
+    """The command goes out only to a controller at rest. Manual is the
+    operator's way out of an error and waits for nothing (3b-2 A). Pure."""
+    cmd = str(msg.get("cmd"))
+    return COMMAND_GATES.get(cmd) in REST_GATES or (cmd == "set_mode" and msg.get("mode") != 1)
 
 
 def check_command(cmd: str, state: MachineState) -> Optional[str]:
