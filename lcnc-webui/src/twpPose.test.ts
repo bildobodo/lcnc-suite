@@ -71,6 +71,9 @@ describe("twpPoseOriented", () => {
 
 describe("twpDatumStale", () => {
   const row = { x: 10, y: 20, z: 30 };
+  it("an unknown record of G54 makes no claim", () => {
+    expect(twpDatumStale({ ...row, z: 30.5 }, [10, 20, 30], true, "unknown")).toBe(false);
+  });
   it("stale when the live G54 row leaves the snapshot", () => {
     expect(twpDatumStale({ ...row, z: 30.5 }, [10, 20, 30], true)).toBe(true);
   });
@@ -179,6 +182,12 @@ describe("kinsModeChip priority table", () => {
     const c = kinsModeChip({ kinsType: 0, offDatum: { stampA: 0, liveA: 20, stamped: false } })!;
     expect(c.help).toContain("no A stamp");
   });
+  it("an unknown record: its own words, never an angle or an assumed A 0", () => {
+    const c = kinsModeChip({ kinsType: 0, g5xIndex: 1, offDatum: "unknown" })!;
+    expect(c).toMatchObject({ text: "MACHINE · datum unknown", cls: "warn" });
+    expect(c.help).toBe("Work offset record unknown — touch off X, Y and Z again.");
+    expect(kinsModeChip({ kinsType: 1, offDatum: "unknown" })!.text).toBe("TCP");
+  });
   it("off datum AND datum moved on identity → text lists both", () => {
     const c = kinsModeChip({ kinsType: 0, twpDatumMoved: true, offDatum: { stampA: 0, liveA: 20, stamped: true } })!;
     expect(c.text).toBe("MACHINE · off datum · datum moved");
@@ -193,17 +202,24 @@ describe("kinsModeChip priority table", () => {
 describe("stampAForFixture", () => {
   const prov = [0, 35, null, null, null, null, null, null, null];
   it("indexes the 1-based active fixture into the 9-list", () => {
-    expect(stampAForFixture(prov, 1)).toBe(0);
-    expect(stampAForFixture(prov, 2)).toBe(35);
-    expect(stampAForFixture(prov, 3)).toBeNull();
+    expect(stampAForFixture(prov, null, 1)).toBe(0);
+    expect(stampAForFixture(prov, null, 2)).toBe(35);
+    expect(stampAForFixture(prov, null, 3)).toBeNull();
   });
   it("defaults to G54 and rounds a raw float index", () => {
-    expect(stampAForFixture(prov, null)).toBe(0);
-    expect(stampAForFixture(prov, 2.0)).toBe(35);
+    expect(stampAForFixture(prov, null, null)).toBe(0);
+    expect(stampAForFixture(prov, null, 2.0)).toBe(35);
+  });
+  it("an open record is unknown whatever the list holds, and only its own fixture's", () => {
+    const open = [false, true, false, false, false, false, false, false, false];
+    expect(stampAForFixture(prov, open, 2)).toBe("unknown");
+    expect(stampAForFixture(null, open, 2)).toBe("unknown");
+    expect(stampAForFixture(prov, open, 1)).toBe(0);
+    expect(stampAForFixture(prov, open, null)).toBe(0);
   });
   it("no list → null", () => {
-    expect(stampAForFixture(null, 1)).toBeNull();
-    expect(stampAForFixture(undefined, 1)).toBeNull();
+    expect(stampAForFixture(null, null, 1)).toBeNull();
+    expect(stampAForFixture(undefined, null, 1)).toBeNull();
   });
 });
 
@@ -223,7 +239,11 @@ describe("fixtureOffDatum", () => {
   it("no stamp = the documented A=0 rule, flagged as unstamped", () => {
     expect(fixtureOffDatum(0, null, 20)).toEqual({ stampA: 0, liveA: 20, stamped: false });
     expect(fixtureOffDatum(0, undefined, 0)).toBeNull();
-    expect(fixtureOffDatum(0, NaN, 20)!.stamped).toBe(false);
+    expect(fixtureOffDatum(0, NaN, 20)).toMatchObject({ stamped: false });
+  });
+  it("an unknown record is said under identity, with or without a live reading, and claims no angle", () => {
+    for (const live of [0, 20, null]) expect(fixtureOffDatum(0, "unknown", live)).toBe("unknown");
+    for (const k of [1, 2, null]) expect(fixtureOffDatum(k, "unknown", 20)).toBeNull();
   });
   it("never a claim under TCP / TOOL kins or without switchable kins", () => {
     expect(fixtureOffDatum(1, 0, 20)).toBeNull();

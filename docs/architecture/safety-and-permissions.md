@@ -47,7 +47,41 @@ Under identity kins with the table away from the touch-off angle, a muted
 send the tool to, and the chip/HUD says `MACHINE · off datum`
 (`fixtureOffDatum`, the Machine-mode mirror of head-stale). The datum lives
 in ONE place: G54, table frame; `twp_datum` (the remap's snapshot) feeds
-only the plane overlay and the datum-moved chip. Record: docs/decisions.md
+only the plane overlay and the datum-moved chip.
+
+**A fixture's record is unknown until it is proven (3b-2 D, Codex R683
+MT683-06, R714 MT714-06, R715).** On a machine with an A axis every write of
+the gateway to a fixture's X/Y/Z (touch-off, `set_wcs`, `clear_wcs`, the
+plane's M535, Capture) is an OPEN change of that row from before its line goes
+out: `wcs_pending.py`, a file BESIDE the parameter file (`<var
+file>.webui-offset-records.json`, bound to its path, written with fsync of the
+file and its directory), never in the log directory.
+- Not noted: the line does not go out ("Work offset not changed — its record
+  file cannot be written"). Provably not sent (`_NOT_WRITTEN`): the row is
+  again what it was, an older open change included.
+- It ends only with a FRESH parameter file (a synch answered DONE, a new
+  inode) that shows exactly the offset and the stamp it expects
+  (`_wcs_records_settle`), and only the change that was open when that read
+  began. A DONE or an echo of the stamp line proves no save. M535 writes both
+  itself: expected is the table's frame of whatever the row then shows.
+- What is not proven stays open, over a restart of the gateway and of
+  LinuxCNC (which saves a G10 and the old stamp together). → Zero looks once
+  more before it refuses: "Work offset record unknown — touch off again". An
+  unreadable file opens all nine rows.
+- Mixed table angles (a partial touch-off at another angle) have no end but a
+  complete new touch-off: unknown, no longer "never stamped, so A=0". Nor does
+  a partial touch-off end an open row, at A=0 either (`wcs_stamp_decision`,
+  `record_open`). A rotation or a rotary letter alone leaves X/Y/Z and their
+  record as they are: no note, no new stamp.
+- Status `wcs_prov_open` (nine flags; null: no A axis or not read). The page
+  has ONE value for it, `StampA = "unknown"` (`twpPose.ts`): the chip says
+  `MACHINE · datum unknown`, the marker stands at the room point and is called
+  "G54 · record unknown", no off-datum or datum-moved claim is made.
+- Not covered: another program's G10 with the same X/Y/Z at another angle. A
+  LinuxCNC that ends without saving leaves the old offset with the old stamp
+  and the row locked — the safe side.
+
+Record: docs/decisions.md
 2026-08-30 and 2026-09-02 (program zero rides the part).
 
 **Motion-button certification**: `scripts/twp_buttons_check.py` drives every

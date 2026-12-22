@@ -113,13 +113,15 @@ export function twpDatumStale(
   g54row: { x?: number | null; y?: number | null; z?: number | null } | null | undefined,
   datum: readonly number[] | null | undefined,
   defined: boolean | null | undefined,
-  stampA?: number | null,
+  stampA?: StampA,
 ): boolean {
   if (!defined) return false;
   if (!g54row || !datum || datum.length < 3) return false;
   // A tilted W1 stamp: the row is not table-frame, so the comparison would
   // report a frame difference as a datum move — no claim. No stamp (pre-W1
   // touch-off) = touched off at A0 = compare.
+  // An unknown record: no claim either.
+  if (stampA === "unknown") return false;
   if (stampA != null && Number.isFinite(stampA) && Math.abs(stampA) > TWP_PROV_A_EPS) return false;
   const live = [g54row.x, g54row.y, g54row.z];
   for (let i = 0; i < 3; i++) {
@@ -143,19 +145,29 @@ export type ChipCls = "ok" | "warn" | "bad" | "muted";
  *  title never shows on a touchscreen; design wave D1 live look). */
 export interface KinsModeChip { text: string; cls: ChipCls; title: string; help?: string }
 
-/** The W1 stamp A of the ACTIVE fixture (1-based g5x index into the 9-list
- *  the payload carries as `wcs_prov_a`); null = no stamp / no data. */
+/** A fixture's touch-off angle: the angle; null — never stamped, the
+ *  documented A=0 rule; "unknown" — changed and its record never proven
+ *  (gateway wcs_pending): neither an old angle nor A=0 may be read into it. */
+export type StampA = number | null | "unknown";
+
+/** The W1 stamp A of the ACTIVE fixture (1-based g5x index into the 9-lists
+ *  the payload carries as `wcs_prov_a` and `wcs_prov_open`). */
 export function stampAForFixture(
   provA: readonly (number | null | undefined)[] | null | undefined,
+  provOpen: readonly boolean[] | null | undefined,
   g5xIndex: number | null | undefined,
-): number | null {
-  if (!provA) return null;
+): StampA {
   const idx = g5xIndex == null ? 1 : Math.round(g5xIndex);
+  if (provOpen?.[idx - 1]) return "unknown";
+  if (!provA) return null;
   const v = provA[idx - 1];
   return v == null ? null : v;
 }
 
 export interface OffDatum { stampA: number; liveA: number; stamped: boolean }
+/** The fixture's touch-off angle is not known: no claim where the part's
+ *  datum is. */
+export const DATUM_UNKNOWN = "unknown";
 
 /**
  * Identity-kins fixture off the part. Under machine kinematics a fixture is
@@ -171,10 +183,11 @@ export interface OffDatum { stampA: number; liveA: number; stamped: boolean }
  */
 export function fixtureOffDatum(
   kinsType: number | null | undefined,
-  stampA: number | null | undefined,
+  stampA: StampA | undefined,
   liveA: number | null | undefined,
-): OffDatum | null {
+): OffDatum | typeof DATUM_UNKNOWN | null {
   if (kinsType == null || Math.round(kinsType) !== 0) return null;
+  if (stampA === "unknown") return DATUM_UNKNOWN;
   if (liveA == null || !Number.isFinite(liveA)) return null;
   const stamped = stampA != null && Number.isFinite(stampA);
   const s = stamped ? stampA : 0;
@@ -191,7 +204,7 @@ export function kinsModeChip(i: {
   twpStale?: boolean | null;
   twpDatumMoved?: boolean | null;
   /** fixtureOffDatum() — identity kins only; ignored on other modes. */
-  offDatum?: OffDatum | null;
+  offDatum?: OffDatum | typeof DATUM_UNKNOWN | null;
   /** Active fixture 1..9 (G54 … G59.3). Under Plane kinematics anything but
    *  G59 (6) is the stranded state a program's M2 leaves behind. */
   g5xIndex?: number | null;
@@ -235,7 +248,14 @@ export function kinsModeChip(i: {
     }
   } else {
     chip = { text: "MACHINE", cls: "muted", title: "Machine kinematics — jogs move the machine axes" };
-    if (i.offDatum) {
+    if (i.offDatum === DATUM_UNKNOWN) {
+      chip = {
+        text: "MACHINE · datum unknown",
+        cls: "warn",
+        title: "The work offset's touch-off angle is not known",
+        help: "Work offset record unknown — touch off X, Y and Z again.",
+      };
+    } else if (i.offDatum) {
       const o = i.offDatum;
       const fx = i.g5xIndex == null || !Number.isFinite(i.g5xIndex) ? null : Math.round(i.g5xIndex);
       const name = fx == null ? "The work offset" : g5xName(fx);

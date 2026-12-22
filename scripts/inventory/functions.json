@@ -177,7 +177,7 @@
    ]},
   {"id": "F-WCS", "area": "koordinaten", "name": "Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen",
    "atoms": ["control:SetupStrip.vue|ChoiceGroup:Work offset|*=1", "control:OffsetPanel.vue|*=6",
-             "cmd:get_wcs_table", "cmd:set_wcs", "cmd:clear_wcs", "status:data.wcs_table", "status:data.wcs_prov_a",
+             "cmd:get_wcs_table", "cmd:set_wcs", "cmd:clear_wcs", "status:data.wcs_table", "status:data.wcs_prov_a", "status:data.wcs_prov_open",
              "status:data.rotation_xy"],
    "statements": [
     {"id": "S1", "kind": "Unbekannt", "text": "Unbekannt ist nie null: die Zusammenfassung nennt, was unbekannt ist, und sagt „none“ nur, wenn alles bekannt ist.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "offsets.spec.ts", "title": "unknown is never zero: the summary names what is unknown, and says 'none' only when all is known"}]},

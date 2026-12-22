@@ -1131,7 +1131,7 @@ const twpStale = computed(() =>
 // only — the snapshot semantics are deliberate upstream behavior.
 const twpDatumMoved = computed(() =>
   twpDatumStale(st.value.wcs_table?.[0] as { x?: number; y?: number; z?: number } | undefined,
-    st.value.twp_datum, st.value.twp_defined, st.value.wcs_prov_a?.[0]),
+    st.value.twp_datum, st.value.twp_defined, stampAForFixture(st.value.wcs_prov_a, st.value.wcs_prov_open, 1)),
 );
 // Identity-kins fixture off the part: the ACTIVE fixture's W1 stamp A vs the
 // live table A (twpPose.fixtureOffDatum — the Machine-mode mirror of twpStale).
@@ -1139,7 +1139,7 @@ const twpDatumMoved = computed(() =>
 const twpOffDatum = computed(() =>
   // Semantic mode: "is this identity kinematics" is the question, not "is
   // the raw pin 0" (R-01).
-  fixtureOffDatum(kinsMode.value, stampAForFixture(st.value.wcs_prov_a, st.value.g5x_index),
+  fixtureOffDatum(kinsMode.value, stampAForFixture(st.value.wcs_prov_a, st.value.wcs_prov_open, st.value.g5x_index),
     st.value.rotary_abc?.[0]),
 );
 // A head solve exists (G53.x / Orient ran this session): the pose stamp is

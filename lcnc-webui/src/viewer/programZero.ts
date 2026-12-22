@@ -205,6 +205,8 @@ export interface WorkMarkerInputs {
   rotaryAbc: readonly number[] | null | undefined;
   /** Raw W1 stamp A per fixture (status wcs_prov_a, 9-list). */
   provA: readonly (number | null | undefined)[] | null | undefined;
+  /** Which fixtures' records are unknown (status wcs_prov_open, 9-list). */
+  provOpen: readonly boolean[] | null | undefined;
   /** A scrub/sim pose is displayed — the ghost is a claim about the LIVE machine. */
   scrub: boolean;
 }
@@ -264,7 +266,14 @@ export function workMarkers(
     const p = programZeroPose({ ...base, kinsType: 0, rotary: identityRotaries(letters, i.rotaryAbc, null, _rotA) }, scratch?.primary);
     return { primary: p ? { pose: p, label: `${name} · machine` } : null, ghost: null };
   }
-  const stampA = stampAForFixture(i.provA, idx);
+  const stampA = stampAForFixture(i.provA, i.provOpen, idx);
+  if (stampA === "unknown") {
+    // Where the fixture stands in the ROOM is known, where it sits on the
+    // part is not: drawn at the live pose, and said — never at the A=0 of a
+    // fixture that was never stamped.
+    const p = programZeroPose({ ...base, kinsType: 0, rotary: identityRotaries(letters, i.rotaryAbc, null, _rotA) }, scratch?.primary);
+    return { primary: p ? { pose: p, label: `${name} · record unknown` } : null, ghost: null };
+  }
   const p = programZeroPose({ ...base, kinsType: 0, rotary: identityRotaries(letters, i.rotaryAbc, stampA ?? 0, _rotA) }, scratch?.primary);
   if (!p) return { primary: null, ghost: null };
   const off = fixtureOffDatum(0, stampA, liveA);
@@ -284,18 +293,18 @@ export function workMarkers(
 export interface MarkerInputsPrev {
   kinsType: number | null; g5xIndex: number | null;
   preRot: number | null; primary: number | null; secondary: number | null;
-  rotaryAbc: number[] | null; provA: (number | null)[] | null; scrub: boolean;
+  rotaryAbc: number[] | null; provA: (number | null)[] | null; provOpen: boolean[] | null; scrub: boolean;
 }
 export function newMarkerInputsPrev(): MarkerInputsPrev {
   return { kinsType: null, g5xIndex: null, preRot: null, primary: null, secondary: null,
-           rotaryAbc: null, provA: null, scrub: false };
+           rotaryAbc: null, provA: null, provOpen: null, scrub: false };
 }
 export interface MarkerInputsStatus {
   kins_type?: number | null; g5x_index?: number | null;
   kins_pre_rot?: number | null; kins_primary_angle?: number | null; kins_secondary_angle?: number | null;
-  rotary_abc?: number[] | null; wcs_prov_a?: (number | null)[] | null;
+  rotary_abc?: number[] | null; wcs_prov_a?: (number | null)[] | null; wcs_prov_open?: boolean[] | null;
 }
-function _listChanged(prev: (number | null)[] | null, next: (number | null)[] | null | undefined): boolean {
+function _listChanged<T>(prev: readonly T[] | null, next: readonly T[] | null | undefined): boolean {
   if (!next) return prev !== null;
   if (!prev || prev.length !== next.length) return true;
   for (let n = 0; n < next.length; n++) if (prev[n] !== next[n]) return true;
@@ -325,6 +334,7 @@ export function markerInputsChange(prev: MarkerInputsPrev, st: MarkerInputsStatu
     if (poseOnly) pose = true; else changed = true;
   }
   if (_listChanged(prev.provA, st.wcs_prov_a)) { prev.provA = st.wcs_prov_a ? [...st.wcs_prov_a] : null; changed = true; }
+  if (_listChanged(prev.provOpen, st.wcs_prov_open)) { prev.provOpen = st.wcs_prov_open ? [...st.wcs_prov_open] : null; changed = true; }
   if (scrub !== prev.scrub) { prev.scrub = scrub; changed = true; }
   return changed ? "other" : pose ? "pose" : "none";
 }

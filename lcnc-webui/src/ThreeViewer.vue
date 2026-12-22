@@ -195,6 +195,7 @@ type ViewerState = {
   twp_pose_b?: number | null;
   twp_pose_c?: number | null;
   wcs_prov_a?: (number | null)[] | null;
+  wcs_prov_open?: boolean[] | null;
 };
 
 
@@ -248,8 +249,8 @@ const hudMode = computed(() => {
     kinsType: mode,
     twpActive: d.twp_active,
     twpStale: twpPoseStale(poseAbcOf(d), d.rotary_abc, d.twp_defined),
-    twpDatumMoved: twpDatumStale(d.wcs_table?.[0], d.twp_datum, d.twp_defined, d.wcs_prov_a?.[0]),
-    offDatum: fixtureOffDatum(mode, stampAForFixture(d.wcs_prov_a, d.g5x_index), d.rotary_abc?.[0]),
+    twpDatumMoved: twpDatumStale(d.wcs_table?.[0], d.twp_datum, d.twp_defined, stampAForFixture(d.wcs_prov_a, d.wcs_prov_open, 1)),
+    offDatum: fixtureOffDatum(mode, stampAForFixture(d.wcs_prov_a, d.wcs_prov_open, d.g5x_index), d.rotary_abc?.[0]),
     g5xIndex: d.g5x_index,
   });
 });
@@ -1447,7 +1448,7 @@ function _twpRefresh() {
     // agree in operation; either missing is "defined", the cautious word).
     active: !!d?.twp_active && k === 2,
     headMoved: twpPoseStale(poseAbcOf(d), d?.rotary_abc, d?.twp_defined),
-    datumMoved: twpDatumStale(d?.wcs_table?.[0], d?.twp_datum, d?.twp_defined, d?.wcs_prov_a?.[0]),
+    datumMoved: twpDatumStale(d?.wcs_table?.[0], d?.twp_datum, d?.twp_defined, stampAForFixture(d?.wcs_prov_a, d?.wcs_prov_open, 1)),
   }));
 }
 
@@ -3171,7 +3172,7 @@ function placeWorkMarkers(st: ViewerState) {
     ? [st.kins_pre_rot, st.kins_primary_angle, st.kins_secondary_angle] : null;
   const m = workMarkers({
     machine: _markerMachine, wcs: _pfWcs(), kinsType: st.kins_type, g5xIndex: st.g5x_index,
-    frame: trio, rotaryAbc: st.rotary_abc, provA: st.wcs_prov_a, scrub: !!_scrubJoints,
+    frame: trio, rotaryAbc: st.rotary_abc, provA: st.wcs_prov_a, provOpen: st.wcs_prov_open, scrub: !!_scrubJoints,
   }, _markerScratch);
   _poseMarker(workAxesGroup, m.primary?.pose ?? null);
   if (m.primary && workAxesLabel && workAxesLabel.text !== m.primary.label) {

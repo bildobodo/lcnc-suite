@@ -848,6 +848,9 @@
      "id": "status:data.wcs_prov_a"
     },
     {
+     "id": "status:data.wcs_prov_open"
+    },
+    {
      "id": "status:data.wcs_table"
     },
     {

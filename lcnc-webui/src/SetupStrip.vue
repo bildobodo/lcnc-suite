@@ -9,7 +9,7 @@ import SetupActions from "./SetupActions.vue";
 import { setupLayout } from "./setupLayout";
 import HelpIcon from "./HelpIcon.vue";
 import { useAxes, isRotaryAxis } from "./useAxes";
-import { kinsModeChip, type OffDatum } from "./twpPose";
+import { kinsModeChip, type DATUM_UNKNOWN, type OffDatum } from "./twpPose";
 import { touchoffTargetLabel, type TouchoffExpect } from "./useTouchoffMath";
 import { keypadState, closeKeypad } from "./useNumberKeypad";
 import { usePermissions } from "./permissions";
@@ -62,7 +62,7 @@ const props = defineProps<{
   twpDatumMoved?: boolean;
   // Identity kins with the table away from the active fixture's stamp pose:
   // the fixture is a fixed point in the room, no longer on the part.
-  twpOffDatum?: OffDatum | null;
+  twpOffDatum?: OffDatum | typeof DATUM_UNKNOWN | null;
   // Active fixture 1..9: under Plane kinematics anything but G59 is the
   // stranded post-M2 state the chip must call out (twpPose.ts).
   g5xIndex?: number | null;

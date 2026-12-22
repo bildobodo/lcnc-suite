@@ -218,7 +218,7 @@ describe("chain rotaries + identity rotary selection", () => {
 describe("workMarkers — the rule table", () => {
   afterEach(() => { vi.restoreAllMocks(); resetProgramZeroWarningsForTests(); });
   const g = [100, -50, -420];
-  const base = { machine: TRSRN, wcs: wcs(g), frame: null, scrub: false };
+  const base = { machine: TRSRN, wcs: wcs(g), frame: null, scrub: false, provOpen: null };
 
   it("identity, table at the stamp pose: one triad on the numbers, no ghost", () => {
     const m = workMarkers({ ...base, kinsType: 0, g5xIndex: 1, rotaryAbc: [0, 0, 0], provA: [0] });
@@ -251,6 +251,17 @@ describe("workMarkers — the rule table", () => {
     const m = workMarkers({ ...base, kinsType: 0, g5xIndex: 1, rotaryAbc: [30, 0, 0], provA: null });
     close(m.primary!.pose.pos, g);
     expect(m.ghost).not.toBeNull();
+  });
+  it("an unknown record: the room point at the live pose, named so — not A0, not a ghost", () => {
+    const open = [true, false];
+    const m = workMarkers({ ...base, kinsType: 0, g5xIndex: 1, rotaryAbc: [30, 0, 0], provA: [null, 0], provOpen: open });
+    expect(m.primary!.label).toBe("G54 · record unknown");
+    expect(m.ghost).toBeNull();
+    const world = v3(m.primary!.pose.pos).applyMatrix4(trsrnWorkWorld(30));
+    const room = v3(g).applyMatrix4(trsrnWorkWorld(0));
+    close([world.x, world.y, world.z], [room.x, room.y, room.z]);
+    const other = workMarkers({ ...base, kinsType: 0, g5xIndex: 2, rotaryAbc: [0, 0, 0], provA: [null, 0], provOpen: open });
+    expect(other.primary!.label).toBe("G55");
   });
   it("the active fixture's OWN stamp is used (G55 stamped tilted, G54 not)", () => {
     const m = workMarkers({ ...base, kinsType: 0, g5xIndex: 2, rotaryAbc: [30, 0, 0], provA: [0, 30] });
@@ -286,9 +297,9 @@ describe("workMarkers — the rule table", () => {
   });
   it("bound fails (xyzac, work chain A+C): machine placement at the live pose, '· machine' label, one warn", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const m1 = workMarkers({ machine: TRUNNION, wcs: wcs([100, 50, -30]), frame: null, scrub: false,
+    const m1 = workMarkers({ machine: TRUNNION, wcs: wcs([100, 50, -30]), frame: null, provOpen: null, scrub: false,
                              kinsType: null, g5xIndex: 1, rotaryAbc: [30, 0, 45], provA: [0] });
-    const m2 = workMarkers({ machine: TRUNNION, wcs: wcs([100, 50, -30]), frame: null, scrub: false,
+    const m2 = workMarkers({ machine: TRUNNION, wcs: wcs([100, 50, -30]), frame: null, provOpen: null, scrub: false,
                              kinsType: null, g5xIndex: 1, rotaryAbc: [30, 0, 45], provA: [0] });
     expect(m1.primary!.label).toBe("G54 · machine");
     expect(m1.ghost).toBeNull();
@@ -339,6 +350,14 @@ describe("markerInputsChanged — the repaint diff", () => {
     expect(markerInputsChanged(prev, { ...st, wcs_prov_a: [20, null, null, null, null, null, null, null, null], kins_secondary_angle: 21, g5x_index: 2 }, false)).toBe(true);
     expect(markerInputsChanged(prev, { ...st, wcs_prov_a: [20, null, null, null, null, null, null, null, null], kins_secondary_angle: 21, g5x_index: 2 }, true)).toBe(true);
     expect(markerInputsChanged(prev, { ...st, wcs_prov_a: [20, null, null, null, null, null, null, null, null], kins_secondary_angle: 21, g5x_index: 2 }, true)).toBe(false);
+  });
+  it("a record that becomes unknown, or known again, is a change", () => {
+    const prev = newMarkerInputsPrev();
+    markerInputsChanged(prev, st, false);
+    const open = [true, false, false, false, false, false, false, false, false];
+    expect(markerInputsChanged(prev, { ...st, wcs_prov_open: open }, false)).toBe(true);
+    expect(markerInputsChanged(prev, { ...st, wcs_prov_open: [...open] }, false)).toBe(false);
+    expect(markerInputsChanged(prev, { ...st, wcs_prov_open: open.map(() => false) }, false)).toBe(true);
   });
   it("classified (F16): the table pose alone is \"pose\", with anything else \"other\", its first sight \"other\"", () => {
     const prev = newMarkerInputsPrev();

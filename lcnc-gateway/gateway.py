@@ -16871,10 +16871,10 @@ async def _wcs_change_expects(change: Optional[wcs_pending.Begun], row: int,
         await _wcs_change_step("expects", _wcs_records.expect, change, row, stamp)
 
 
-async def _wcs_change_proven(owner: Link, change: Optional[wcs_pending.Begun]) -> None:
+async def _wcs_change_proven(owner: Optional[Link], change: Optional[wcs_pending.Begun]) -> None:
     """The proof the change owes: LinuxCNC took its lines, so it is asked for
     whoever disarmed meanwhile."""
-    if change is None:
+    if change is None or owner is None:
         return
     with _follow_up("wcs_record", owner, _CALL_SYNCH):
         await _wcs_records_settle(owner, list(change.before))
