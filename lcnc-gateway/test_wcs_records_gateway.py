@@ -388,6 +388,13 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         with mock.patch.object(self.cmd, "task_plan_synch", failed):
             self.assertUnknown(why=gateway.WCS_RECORD_UNREAD)    # nor what was read before
 
+    def test_the_page_keeps_what_it_showed_while_it_is_read(self):
+        self.assertReturnsTo(30.0)
+        real, seen = self.cmd.task_plan_synch, []
+        with mock.patch.object(self.cmd, "task_plan_synch", lambda: seen.append(self.shown()) or real()):
+            self.assertReturnsTo(30.0)
+        self.assertEqual(seen, [(30.0, False)])
+
     def test_on_in_auto_the_switch_comes_before_the_synch(self):
         """LinuxCNC takes no synch ON in AUTO, where a loaded program leaves it."""
         st = current().stat
@@ -454,6 +461,7 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         self.assertTrue(stop["ok"], stop)
         self.assertIsInstance(r, asyncio.CancelledError)
         self.assertFalse(any(x.startswith("O<") for x in self._mdi_lines()))
+        self.assertEqual(self.shown(), (None, True))
 
 
 class TestWhatWasNotWritten(_Machine):

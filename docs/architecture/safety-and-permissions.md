@@ -70,13 +70,15 @@ before the row, `write_record` after it, the kinematics last).
 - Every decision reads it ANEW from the interpreter (`_wcs_records_ready` →
   `_wcs_records_read`): → Zero, a partial touch-off or `set_wcs` BEFORE it
   writes, Capture. A synch that answered DONE and a NEW inode — the file as it
-  lies may be from before the last change and agree with itself. The entry goes
-  before the read; a row the file calls unknown stays out
-  (`_wcs_records_adopt`). Not read: → Zero and Capture refuse with "Work offset
+  lies may be from before the last change and agree with itself. The answer
+  replaces the entry, a row the file calls unknown loses it
+  (`_wcs_records_adopt`), and so does a read that failed or was cancelled; until
+  then the page keeps what it showed. Not read: → Zero and Capture refuse with "Work offset
   record not read — try again", never with the advice to clear a good offset.
-- The display: no synch of its own. The toolsetter's read-back, which synchs
-  anyway, reads the nine records with it; before the first read the page says
-  unknown.
+- The display: no synch of its own; before the first read the page says unknown.
+  Where the toolsetter's read-back runs (a loaded program that calls its
+  routine, not ON in AUTO: `_ts_read_back_due`) it brings the nine records with
+  it; else the first → Zero, partial touch-off or Capture does.
 - → Zero refuses an unknown row ("Work offset record unknown — Clear it, then
   touch off") and a stamp whose X/Y/Z are not the row's ("Work offset changed
   since its touch-off — touch off again": a program or a probing routine wrote

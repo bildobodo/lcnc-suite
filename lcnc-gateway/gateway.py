@@ -16988,7 +16988,14 @@ async def _wcs_records_ready(owner: Link, rows: Sequence[int], admit: Callable[[
         await _ensure_prov_var_rows(owner, admit)
     if not path or path not in _prov_rows_ensured:
         raise _WriteRefused(WCS_RECORD_NO_ROWS)
-    return not rows or await _wcs_records_read(owner, path, rows)
+    got: Optional[bool] = None
+    try:
+        got = not rows or await _wcs_records_read(owner, path, rows)
+        return got
+    finally:
+        if got is None:                # refused, cancelled: nothing older answers this question;
+            for r in rows:             # until then the page keeps what it showed
+                _prov_cache.pop(r, None)
 
 
 def _wcs_record_keys(rows: Iterable[int]) -> List[int]:
@@ -17015,8 +17022,6 @@ async def _wcs_records_read(owner: Link, path: str, rows: Sequence[int]) -> Opti
     change, and agree with itself (a gateway that started anew). A stop comes
     in while the file is read; the next write asks for it. None: not
     read; False: a stamp is of another offset than the file's."""
-    for r in rows:
-        _prov_cache.pop(r, None)       # nothing older answers this question
     xyz = {r: [WCS_VAR_BASES[r - 1] + i for i in (1, 2, 3)] for r in rows}
     keys = [*_wcs_record_keys(rows), *(n for r in rows for n in xyz[r])]
     why: Optional[str] = None
