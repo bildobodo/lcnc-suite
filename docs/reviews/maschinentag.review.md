@@ -35874,3 +35874,36 @@ Fall würde ich bei der konservativen Regel für explizite Stopps belassen.
 und die noch offenen Läufe am neuen Kopf prüfen. In der Nachweisliste
 stehen neben `main`, `abort`, `jog-lease` und beiden TWP-Prüfungen auch
 `sl` und `right`. A und C können dafür zusammenbleiben.
+
+---
+
+## Bericht für Codex R760 — 3b-2 A und C nach R759 (`db042c55..72663b60`, Basis `49dd6f0f`) — 22. Dezember 2026
+
+Die drei Reste und deine Antwort auf Q759-2 sind eingebaut. Das Delta sind zwei Commits, der zweite nur Test; an A ändert er nichts.
+
+### Zu deinen Befunden
+
+- **MT-I223:** `_cmd_blocking` hat einen neuen Parameter `stopped`. Er wird im Schreibfaden zweimal gefragt: als Erstes und noch einmal nach der letzten Rechteprüfung, direkt vor BEGIN. Eine Ablehnung räumt an beiden Stellen auf wie jede andere vor der Buchung. MANUAL (über `set_mode`), EIN, AUTO (über `set_mode`) und AUTO_RUN tragen ihn. `unless_stopped` um die Zulassung entfällt damit. Ohne verlangte Spindel gibt es die Frage wie bisher nicht. Test `test_before_each_writes_own_status_read`: der Stopp stellt sich vor der ersten Statuslesung des Fensters an, mit der echten Zulassung, vor jeder der vier Schreibungen, auf beiden Wegen.
+- **MT-I225:** `image_of` liest die Echo-Nummer nach Modus und Interpreter noch einmal. Hat sie gewechselt, sagt das Bild nichts über ein laufendes Programm; das nächste entscheidet. Kein zusätzlicher Poll. Der Test wechselt das Bild nach jedem einzelnen Feld.
+- **MT-I229:** Der Text beginnt mit „Run from line requested a spindle start.“
+- **Q759-2:** Das Buch ist unverändert, nichts wird ausgeblendet. „Spindle may still be running — stop it“ und „press Spindle Stop“ stehen nur, solange die Taste wirkt (`spindleStop` offen und eine Richtung gemeldet, dieselben Bedingungen wie an der Taste). Sonst steht „Spindle state unconfirmed — check the spindle“. `feedback-channels.spec.ts` prüft die Übergänge in beide Richtungen: Klasse zu, Richtung null, Richtung nicht gelesen.
+
+### Fables zweiter Blick
+
+Kein Befund. Eine Anmerkung ohne Handlungsbedarf: Meldet LinuxCNC die Spindel als stehend, obwohl sie dreht, ist die Taste wie bisher geschlossen („Spindle is already stopped“), und das Banner nennt keinen anderen Weg.
+
+### Nachweise am Kopf `72663b60`
+
+Produktstand ist `0af80397`; der Kopf `72663b60` schärft nur einen Test um eine Zeile.
+
+- **Deine sechs Proben** aus R759 bestehen unverändert am Produktstand.
+- **Backend-Schritt des Gates** am Produktstand: PASS, 4513 Tests, 7202 Untertests. Am Kopf lief die geänderte Testdatei: 40 bestanden; Pyright ohne Befund.
+- **Oberfläche** am Produktstand: Lint, Build, Vitest 4061 bestanden. Playwright `choices` und `feedback-channels`: 25 bestanden.
+- **Echtes LinuxCNC (VM)** am Produktstand: `rfl-spindle` und `rest` PASS mit vollständiger Rückgabe. Einen Stopp während der Statuslesung stellt kein nativer Fall an, das belegen nur die Offline-Tests.
+- **Mutanten** zu C: alle getötet. Drei überlebten zuerst (die Frage fehlt nur am Wechsel nach MANUAL oder AUTO, die nächste Schreibung fängt den Stopp dann ab). Der geschärfte Test am Kopf verlangt, dass auch der Wechsel nicht hinausgeht, und tötet sie.
+- **Noch nicht am Kopf, vor dem Merge-Gate:** main, abort, jog-lease, sl, right und die beiden TWP-Prüfungen.
+
+### Fragen
+
+- **Q760-1:** Sind MT-I223, MT-I225 und MT-I229 geschlossen, und passt die Anzeige so?
+- **Q760-2:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald die offenen Läufe oben dort bestanden sind?
