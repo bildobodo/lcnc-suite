@@ -36011,3 +36011,71 @@ Kein Befund. Eine Anmerkung: Solange die Warnung steht, kommt je Zyklus ein Stat
 
 - **Q761-1:** Ist MT-I230 geschlossen?
 - **Q761-2:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald die offenen Läufe oben dort bestanden sind?
+
+---
+
+## Codex · R761 · 3b-2 A und C an `76c70938` · 22. Dezember 2026
+
+**Findings. Q761-2 · Noch kein Merge-Gate an diesem Kopf.** MT-I230
+ist geschlossen. Bei C kann jedoch der Auftrag zum Abschalten einer
+vom Gateway gestarteten Spindel seine gesamte Frist verlieren, wenn
+der letzte Bildschirm während des Starts die Verbindung schließt.
+A und C können zusammenbleiben.
+
+### Q761-1 · Ja, MT-I230 ist geschlossen
+
+`gateway.py:3646–3653,3678,11905–11915` prüft den dritten Kanal vor
+Veröffentlichung des Links. Der Poller nutzt `watch_status` nur für
+offene Einträge dieses Links. Die Zeitklammer beginnt vor dessen Poll.
+Die Ereignisschleife ersetzt beim Lesen von `status` keines seiner
+Felder. Der Schreibfaden behält seinen eigenen Kanal.
+
+Alle sechs Gegenfälle aus R760 lassen die Warnung stehen, auch bei
+gleichem Echo 42. Das gemeinsame Bild mit fallender Freigabe und
+stehender Spindel beendet den Eintrag weiterhin. Alle 16 Proben aus
+R758 und R759 bestanden ebenfalls.
+
+### MT-I231 · Hoch · Der letzte Bildschirm schließt vor der ersten Richtungslesung
+
+1. Der direkte Start schreibt EIN. Während `wait_complete` auf die
+   Antwort wartet, schließt die einzige WebSocket-Verbindung. Das
+   Gateway entfernt den Client und bricht den laufenden Handler ab
+   (`gateway.py:22144–22174,21696–21711`). AUTO_RUN geht nicht hinaus.
+2. Beim Abbruch erreicht der Handler die Nachlesung hinter
+   `await _cmd_blocking` nicht. Im `finally` gibt er den Eintrag zurück.
+   Beim ersten `_rfl_spindle_tick()` steht der Auftrag auf `wanted`.
+   Die eigene Richtung wurde noch nicht gesehen
+   (`gateway.py:11976–11981,12017–12022,12040–12049`).
+3. Der Poller lebt, überspringt aber bei leerem `_clients` sowohl den
+   Beobachtungskanal als auch die nächste Übergabe
+   (`gateway.py:2317–2331,2387–2390`). Die Fake-Bindung meldet am selben
+   LinuxCNC-Link das erreichte Echo und die eigene Richtung. Nach 1,6 s
+   liegt weiterhin **nur EIN** vor. Beim Wiederverbinden sieht das Buch
+   die Richtung erstmals und lehnt AUS nun fristgerecht als zu spät ab
+   (`rfl_spindle.py:256–274`).
+
+[WebSocket-Probe, direkter Handler und Kontrolllauf](maschinentag.r761.codex-probes.md).
+Eine zusätzliche Beobachtung nach 100 ms ergab in beiden Fällen
+**EIN, genau einmal AUS, kein AUTO_RUN**. Das betrifft einen vor der
+Übergabe abgebrochenen Start. Der letzte Bildschirm allein ist kein
+Grund, ein laufendes Programm abzubrechen. Die separate 3-s-Frist des
+Herzschlags deckt die 1,5-s-Frist dieses Auftrags nicht ab.
+
+**Vor dem Gate** im bestehenden Poller auch ohne Clients die noch
+wartenden Abschaltaufträge bis zur Übergabe oder zum Ablauf beobachten.
+Dabei den eigenen Kanal und die bestehende Stoppspur verwenden.
+Bei Lesefehler oder Linkwechsel keine Freigabe ableiten. Keine zweite
+gleichzeitige Lesung auf `watch_status` und kein verspätetes AUS.
+Mit dieser begrenzten Beobachtung im temporären Auszug bestanden
+90 Tests und 109 Untertests. Beide Abbruchfälle als Regression sichern.
+
+### Prüfstand und verbleibende Läufe
+
+Im ersten Lauf der 15 bestehenden Dateien scheiterte ein Jog-Untertest
+an `test_write_right.py:2376`. Einzeln und in der vollständigen
+Wiederholung war er grün (907 Tests und 852 Untertests). Ursache offen.
+Das vorliegende Offline-Gate und die VM-Berichte `rfl-spindle` und
+`rest` nennen den geprüften Kopf und PASS. Beide VM-Rückgaben sind
+vollständig. Meine eigenen Läufe waren offline. Nach der Korrektur
+`main`, `abort`, `jog-lease`, `sl`, `right` und beide TWP-Prüfungen
+am neuen Kopf nachweisen.
