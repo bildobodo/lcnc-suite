@@ -103,9 +103,13 @@ function choose(o: ChoiceOption<V>, el: HTMLElement) {
   repeated = again;
   pendingTimer = setTimeout(() => {
     const shown = props.options.find(x => x.value === props.modelValue)?.label;
-    const still = repeated && props.modelValue === pending.value;
+    // chosen once more, the value says nothing; the error is claimed only
+    // where the status shows it now
+    const same = repeated && props.modelValue === pending.value;
+    const stands = same && props.options.find(x => x.value === pending.value)?.again === true;
     clearPending();
-    showBtnHint(el, still ? "Not confirmed — the error still stands" : shown ? `Not confirmed — the machine shows ${shown}` : "Not confirmed yet");
+    showBtnHint(el, stands ? "Not confirmed — the error still stands"
+      : shown && !same ? `Not confirmed — the machine shows ${shown}` : "Not confirmed yet");
   }, PENDING_MS);
   void awaitReply(reqId, PENDING_MS).then(r => {
     if (pendingReq !== reqId) return;
