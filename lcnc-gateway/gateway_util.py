@@ -1828,7 +1828,7 @@ def twp_head_aligned(pose_abc, live_abc, defined, tol_deg=TWP_POSE_EPS_DEG,
     return all(abs(rotary_delta_deg(lv, pv)) <= tol_deg for pv, lv in zip(pose, live))
 
 
-def wcs_stamp_decision(prior, current_a, current_kins, wrote_all_xyz, eps_deg=PROV_A_EPS):
+def wcs_stamp_decision(prior, kept, current_a, current_kins, eps_deg=PROV_A_EPS):
     """Does this touch-off write end with a STAMP, or stay "unknown"?
 
     The stamp records ONE (kins, A) per fixture, claiming the whole X/Y/Z
@@ -1838,22 +1838,25 @@ def wcs_stamp_decision(prior, current_a, current_kins, wrote_all_xyz, eps_deg=PR
     result: then the row keeps the "unknown" its G10 wrote (wcs_unknown_words).
 
     `prior`: the row's record as it was read for this write — None: unknown,
-    {}: proven never recorded, else the stamp, or WCS_REFUTED.
-      - full X/Y/Z write                              -> "stamp"
-      - partial, a stamp of the same pose and kins    -> "stamp"
+    {}: proven never recorded, else the stamp, or WCS_REFUTED. `kept`: the
+    axes the write did NOT name, {"x": the value they have after it}.
+      - full X/Y/Z write (nothing kept)               -> "stamp"
+      - partial, a stamp of the same pose and kins
+        whose offset the kept axes still have         -> "stamp"
       - partial, proven never recorded, at the
         A=0 identity datum                            -> "stamp" (what the
         historical rule already claims for the components it leaves)
-      - else: unknown, another pose, or a stamp the row's own X/Y/Z refute
-        (a foreign G10, Codex R766)                   -> "unknown"
+      - else: unknown, another pose, a stamp the row's own X/Y/Z refute (a
+        foreign G10, Codex R766), or a kept axis somebody changed between the
+        read and the write (R768 MT-I246)             -> "unknown"
     Pure."""
-    if wrote_all_xyz:
+    if not kept:
         return "stamp"
-    if prior is None:
+    if prior is None or prior is WCS_REFUTED:
         return "unknown"
     if not prior:
         return "stamp" if abs(float(current_a)) <= eps_deg and int(round(current_kins)) == 0 else "unknown"
-    if prior is WCS_REFUTED:
+    if any(not abs(float(prior[k]) - float(v)) <= PROV_XYZ_EPS for k, v in kept.items()):
         return "unknown"
     same = (abs(float(prior["a"]) - float(current_a)) <= eps_deg
             and int(round(prior["kins"])) == int(round(current_kins)))

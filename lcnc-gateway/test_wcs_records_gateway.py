@@ -714,6 +714,46 @@ class TestAForeignG10(_Machine):
                     self.assertEqual((self.params[5221], self.params[P1["kins"]]), (7.0, -1.0))
                     self.assertUnknown()
 
+    def test_an_axis_left_standing_changes_after_the_read(self):
+        """Codex R768 MT-I246: read as X0, written by somebody else, kept by
+        our Z. The new stamp would have covered it for good."""
+        real = self.cmd.mdi
+        for row, msg, a in ((1, Z_ALONE, 30.0), (1, {"cmd": "set_wcs", "target": "G54", "z": 1.0}, 0.0),
+                            (2, {"cmd": "set_wcs", "target": "G55", "z": 1.0}, 0.0)):
+            for changed in (0.0, 7.0):
+                with self.subTest(msg["cmd"], row=row, changed=changed):
+                    base = 5221 + 20 * (row - 1)
+                    self.params.update({base: 0.0, base + 2: 0.0})
+                    self.stamp(row, dict(AT30, a=a))
+                    self.table(a)
+                    current().stat.g5x_index = 1
+                    self._show()
+
+                    def mdi(line, base=base, x=changed):
+                        if line.startswith("G10"):
+                            self.params[base] = x
+                        return real(line)
+                    with mock.patch.object(self.cmd, "mdi", mdi):
+                        r = self._send(msg)
+                    self.assertTrue(r["ok"], r)
+                    self.assertEqual("record" in r, bool(changed))
+                    current().stat.g5x_index = row
+                    self._show()
+                    if changed:
+                        self.assertUnknown(row)
+                    else:
+                        self.assertReturnsTo(a)
+
+    def test_a_clear_does_not_stamp_what_somebody_wrote_since(self):
+        real = gateway._wcs_read_back
+
+        async def back(*a, **k):
+            self._foreign(7.0)
+            return await real(*a, **k)
+        with mock.patch.object(gateway, "_wcs_read_back", back):
+            self._send(CLEAR)
+        self.assertUnknown(why=WCS_RECORD_REFUTED)
+
     def test_a_fixture_that_is_not_active(self):
         self.stamp(2, dict(AT30, a=0.0))
         self.params[5241] = 7.0
@@ -923,11 +963,9 @@ class TestPlane(_Machine):
                 r = self._touch_off(Z=0.0)
                 remap, shown = self.params[P1["kins"]] == 0.0, self.shown() == (0.0, False)
                 self.assertTrue(r["ok"], r)
-                self.assertEqual("record" not in r, shown)
-                self.assertFalse(shown and not remap)
+                self.assertEqual((shown, "record" not in r), (remap, remap))
                 both.append(shown)
-        self.assertEqual(both[:2], [True, True])
-        self.assertFalse(any(both[2:]))
+        self.assertEqual(both, [True] * 4 + [False] * 3 + [True, False])
 
     def test_a_partial_one_on_a_row_somebody_else_left_unknown(self):
         """Fable F1: known when the gateway last read it. The remap leaves it
@@ -937,13 +975,41 @@ class TestPlane(_Machine):
         self.assertEqual(self._touch_off(Z=0.0)["record"], "G54: record not confirmed")
         self.assertUnknown()
 
-    def test_a_partial_one_on_a_row_that_could_not_be_read_goes_not_out(self):
-        """MT766-02: the remap would stamp A0 where the gateway knows nothing."""
+    def test_a_partial_one_whose_record_cannot_be_read(self):
+        """The remap recorded it, the gateway does not know and says so."""
         self.synchs = False
         r = self._touch_off(Z=0.0)
-        self.assertEqual(r, {"ok": False, "error": gateway.WCS_RECORD_PLANE_PARTIAL})
-        self.assertFalse(any(x.startswith("o<twp") for x in self._mdi_lines()))
-        self.assertTrue(self._touch_off()["ok"], "all three axes need no predecessor")
+        self.assertEqual((r["ok"], r["record"], self.shown()), (True, "G54: record not confirmed", (None, True)))
+        self.assertUnknown(why=gateway.WCS_RECORD_UNREAD)
+        self.synchs = True
+        self.assertReturnsTo(0.0)
+
+    def test_the_read_after_a_partial_one_is_refused(self):
+        with mock.patch.object(gateway, "_synch_interp_params", side_effect=gateway._WriteRefused("closed")):
+            r = self._touch_off(Z=0.0)
+        self.assertEqual((r["ok"], r["record"], self.shown()), (True, "G54: record not confirmed", (None, True)))
+
+    def test_somebody_writes_before_or_after_a_partial_one(self):
+        """Codex R768 MT-I247: the remap refused the record; its sequence went
+        on all the same."""
+        real, self.at = self.m535, None
+
+        def m535(mask):
+            if self.at == "before":
+                self.params[5221] = 7.0
+            real(mask)
+            if self.at == "after":
+                self.params[5221] = 8.0
+        self.m535 = m535
+        for self.at in ("before", "after"):
+            with self.subTest(self.at):
+                self.params.update({5221: 0.0, 5222: 0.0, 5223: 0.0})
+                self.stamp(1, dict(AT30, a=0.0))
+                self._show()
+                r = self._touch_off(Z=0.0)
+                self.assertEqual((r["ok"], r["record"], self.shown()), (True, "G54: record not confirmed", (None, True)))
+                self.assertEqual(self.params[5232], -1.0 if self.at == "before" else 0.0)
+                self.assertFalse(self.zero()[0]["ok"])
 
     def test_a_whole_one_refused_on_an_open_row_leaves_it_open(self):
         """MT-I237: the interpreter refuses the line and changes nothing."""

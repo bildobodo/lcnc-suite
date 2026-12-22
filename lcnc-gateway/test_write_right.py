@@ -200,6 +200,7 @@ FOLLOW_UPS = {
     "wcs_read_back": ["_wcs_read_back"],
     "touchoff_read_back": ["_cmds_work_offsets", "_cmds_work_offsets"],
     "wcs_stamp": ["_stamp_wcs_rows"],
+    "plane_record_back": ["_wcs_record_after_remap"],
     "g30_confirm": ["_g30_command"],
     "skip_flag_clear": ["_rfl_clear_flag.clear"],
     "tool_table_reload": ["_reload_tool_table"],

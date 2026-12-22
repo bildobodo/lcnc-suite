@@ -70,7 +70,7 @@ before the row, `write_record` after it, the kinematics last).
   refused before it began leaves it.
 - Every decision reads it ANEW from the interpreter (`_wcs_records_ready` →
   `_wcs_records_read`): → Zero, a partial touch-off or `set_wcs` BEFORE it
-  writes, Capture. A synch that answered DONE and a NEW inode — the file as it
+  writes (through the plane AFTER it), Capture. A synch that answered DONE and a NEW inode — the file as it
   lies may be from before the last change and agree with itself. The answer
   replaces the entry, a row the file calls unknown loses it
   (`_wcs_records_adopt`), and so does a read that failed or was cancelled; until
@@ -99,9 +99,14 @@ before the row, `write_record` after it, the kinematics last).
   compared.
 - A partial touch-off ends recorded only over a row whose record holds at the
   same angle and kinematics, or one never recorded at A=0
-  (`wcs_stamp_decision`; through the plane `record_holds` in the remap, and
-  refused when the record cannot be read — "zero X, Y and Z together"). Axis by
-  axis works after a Clear, which every later single letter at that angle keeps.
+  (`wcs_stamp_decision`). The axes it did NOT name must still have the stamp's
+  values AFTER the write: somebody may have written one between the read and the
+  G10 (R768 MT-I246). Through the plane the remap decides (`record_holds`, on the
+  interpreter's own numbers of that moment), and the gateway reads what it decided
+  afterwards (`_wcs_record_after_remap`), never concluding it from an earlier read
+  (R768 MT-I247); not read: "record not confirmed". A Clear stamps the zeros it
+  wrote, not what it reads back. Axis by axis works after a Clear, which every
+  later single letter at that angle keeps.
   A rotation or a rotary letter alone leaves X/Y/Z and their record.
 - The parameter file must HOLD the six rows of each fixture before any of this
   is written: LinuxCNC saves only rows it finds, and a gap reads 0 after the next

@@ -3807,7 +3807,7 @@ class TestWcsStampDecision(unittest.TestCase):
     the row stays "unknown", as its G10 wrote it."""
 
     def d(self, prior, a, kins, whole):
-        return gateway_util.wcs_stamp_decision(prior, a, kins, whole)
+        return gateway_util.wcs_stamp_decision(prior, {} if whole else {"x": 1.0, "y": 2.0}, a, kins)
 
     @staticmethod
     def rec(a, kins=0.0):
@@ -3838,6 +3838,11 @@ class TestWcsStampDecision(unittest.TestCase):
 
     def test_a_stamp_the_row_refutes_does_not_count(self):
         self.assertEqual(self.d(gateway_util.WCS_REFUTED, 0.0, 0, False), "unknown")
+
+    def test_a_kept_axis_is_no_longer_the_one_recorded(self):
+        for kept, want in (({"x": 7.0, "y": 2.0}, "unknown"), ({"y": 2.00001}, "unknown"), ({"z": math.nan}, "unknown"),
+                           ({"x": 1.0000005, "y": 2.0}, "stamp"), ({"z": 3.0}, "stamp")):
+            self.assertEqual(gateway_util.wcs_stamp_decision(self.rec(0.0), kept, 0.0, 0), want, kept)
 
 
 class TestWcsRecord(unittest.TestCase):
