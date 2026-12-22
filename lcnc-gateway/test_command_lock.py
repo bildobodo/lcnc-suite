@@ -70,6 +70,21 @@ class TestInOrder(_Case):
         self.free("s")
         await asyncio.gather(a, b, s)
 
+    async def test_the_gateways_own_errand_goes_in_as_a_stop_and_counts_as_none(self):
+        """Its place is a stop's — in line, and in at once while the door is
+        open — but nobody asked for it: the holder's start does not end."""
+        async def errand():
+            async with self.lock.stop(errand=True) as guest:
+                self.log.append(f"errand {guest}")
+        async with self.lock:
+            e = asyncio.ensure_future(errand())
+            await self.steps()
+            self.assertEqual((self.lock.stop_waits(), self.log), (False, []))
+            async with self.lock.lent():
+                await self.steps()
+            self.assertEqual(self.log, ["errand True"])
+            await e
+
     async def test_who_is_cancelled_while_waiting_holds_up_nobody(self):
         jobs = [self.job(n) for n in "abc"]
         await self.steps()

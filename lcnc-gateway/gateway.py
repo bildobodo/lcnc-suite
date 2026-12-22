@@ -6556,14 +6556,21 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
     return None
 
 
-async def _start_before_spindle(sctx: Optional[_StartCtx]) -> None:
+async def _start_before_spindle(sctx: Optional[_StartCtx], stopped: Callable[[], bool]) -> None:
     """The start question again right before a run from line starts the
     spindle (3b-2 C.1): the record would ask with the spindle already turning.
-    The same rule on a fresh poll; a start that must ask raises _StartAsk."""
+    The same rule on a fresh poll; a start that must ask raises _StartAsk. The
+    file is read with the lock's door open: no stop waits for a disk, and one
+    that came in meanwhile (`stopped`) ends the start (Codex R758 MT-I227)."""
     if sctx is None:
         return
     file = _status_runtime.program.view.loaded
-    source = await asyncio.to_thread(program_source, file) if file else None
+    source = None
+    if file:
+        async with _get_cmd_lock().lent():
+            source = await asyncio.to_thread(program_source, file)
+    if stopped():
+        raise _WriteRefused(STOP_CAME_BEHIND)
     link().stat.poll()
     verified, why, against = _start_verdict(file, source)
     sit = _start_situation(sctx, verified, why, against)
@@ -11919,10 +11926,8 @@ class _RflSpindle:
         if self.rec is not None:
             _rfl_spindles.sent(self.rec, _cmd_serial(self.conn.cmd))
 
-    def on_answered(self, rc: int) -> None:
+    def on_answered(self, _rc: int) -> None:
         """The start answered: look at once, on this thread's own channel."""
-        if self.rec is not None and rc == _CONTROLLER_CONSTS["RCS_ERROR"]:
-            _rfl_spindles.failed(self.rec)
         self.look()
 
     def look(self) -> None:
@@ -11956,16 +11961,16 @@ class _RflSpindle:
 
 
 def _stop_behind(in_its_worker: bool) -> Callable[[], bool]:
-    """Asks whether a stop came behind the running command that its hold of
-    the lock keeps waiting: one in line at the lock or — while the command
+    """Asks whether a stop came behind the running command, from now on: one
+    that its hold of the lock keeps waiting in line; one that came in as a
+    guest while it read a file, and may be gone again; or — while the command
     holds its page's worker — one that page sent after it, which stands in the
     page's queue. In the background the worker is free: a stop of the page
-    comes to the lock's line by itself."""
-    waits, right = _get_cmd_lock().stop_waits, _write_right.get()
-    if not in_its_worker or not isinstance(right, _arming.CommandRight):
-        return waits
-    client, place = right.client, _place_in_line()
-    return lambda: waits() or client.stop_came > place
+    comes to the lock's line by itself. Any thread."""
+    waits, right, passed = _get_cmd_lock().stop_waits, _write_right.get(), _arrivals.passed
+    page = right.client if in_its_worker and isinstance(right, _arming.CommandRight) else None
+    place = _place_in_line() if page is not None else 0
+    return lambda: waits() or _arrivals.passed != passed or (page is not None and page.stop_came > place)
 
 
 async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_speed: float,
@@ -11979,11 +11984,16 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
     why = "ended"
     try:
         if spindle_dir in _SPINDLE_DIRECTIONS and spindle_speed > 0:
-            stopped = _stop_behind(in_its_worker)
-            await _start_before_spindle(start_ctx)
+            stopped, of_the_start = _stop_behind(in_its_worker), admit
+
+            def unless_stopped() -> Optional[str]:
+                # in every write's own thread, up to AUTO_RUN's: a stop that
+                # waits for this hold of the lock would find the program
+                # owning the spindle (Codex R758 MT-I223)
+                return STOP_CAME_BEHIND if stopped() else of_the_start()
+            admit = unless_stopped
+            await _start_before_spindle(start_ctx, stopped)
             await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
-            if stopped():
-                raise _WriteRefused(STOP_CAME_BEHIND)
             conn = link()
             spin = _RflSpindle(conn, spindle_dir, spindle_speed)
             rc = await _cmd_blocking(conn, op(linuxcnc.command.spindle, spin.direction, spindle_speed),
@@ -11992,8 +12002,7 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
                                      until=stopped)
             if rc in (-1, _RC_WAIT_CANCELLED):       # no answer, so no look with it
                 await _in_write_status(conn, spin.look)
-            # a stop behind this hold of the lock — the spindle stop among
-            # them — waits for no answer, and no program starts past it
+            # a stop waits for no answer, and it is the reason, not the answer
             if stopped():
                 raise _WriteRefused(STOP_CAME_BEHIND)
             # no program without its spindle: a DONE seen later takes back no
@@ -12050,7 +12059,9 @@ async def _rfl_spindle_off(rec: SpindleRecord) -> Dict[str, Any]:
         return why or _rfl_spindles.refusal(rec, img)
     why: Optional[str] = "ended"
     try:
-        async with _stop_turn():
+        # a stop's place at the lock and nothing more: nobody asked for it, so
+        # it ends no command of any page (no _stop_turn; Codex R758 MT-I228)
+        async with _get_cmd_lock().stop(errand=True):
             with _pinned_link():
                 tok = _stop_write.set(True)
                 try:

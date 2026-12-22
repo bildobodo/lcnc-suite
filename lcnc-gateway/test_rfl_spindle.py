@@ -116,6 +116,24 @@ class TestTheEnd(_Book):
                 self.book.auto_sent(rec, serial)
                 self.assertEqual(self.see(True, **k), end)
 
+    def test_a_later_program_confirms_no_earlier_start(self):
+        """Codex R758 MT-I225. A number past the own AUTO start's is its
+        program only while nothing that may start one went out since."""
+        for since, echo, end in (((), 44, ["program"]), (("another start",), 44, []), (("another start",), 43, ["program"])):
+            with self.subTest(since=since, echo=echo):
+                self.book = SpindleBook()
+                rec = self.start()
+                self.see(True)
+                self.book.takeover(LINK)
+                self.book.auto_begin(rec)
+                self.book.auto_sent(rec, 43)
+                self.assertEqual(self.see(True, echo=43, runs=False), [])
+                for _ in since:
+                    self.book.takeover(LINK)
+                self.assertEqual(self.see(True, echo=echo, runs=True), end)
+                self.now += rs.GRACE_S
+                self.assertEqual(self.book.shown() is None, bool(end))
+
     def test_an_unclear_start_goes_by_the_time_of_its_cut(self):
         self.book.takeover(LINK)
         rec = self.book.begin(LINK, FORWARD, 1000, True)
@@ -134,51 +152,6 @@ class TestTheEnd(_Book):
         self.assertFalse(self.book.watching(LINK))
         self.assertIsNone(self.book.shown())
         self.assertEqual(self.book.due(), ([], []))
-
-
-class TestAFailedStart(_Book):
-    """LinuxCNC answered the start with an ERROR (Codex R757 MT-I220)."""
-
-    def failed(self):
-        rec = self.start()
-        self.book.failed(rec)
-        self.book.leave(rec, "failed")
-        return rec
-
-    def test_never_seen_running_and_off_after_the_grace(self):
-        with mock.patch.object(rs, "GRACE_S", 5.0):
-            rec = self.failed()
-            self.assertEqual(self.see(False), [], "an old motion copy may still show it off")
-            self.now += 5.0
-            self.assertIsNone(self.book.shown(), "the look after the grace comes first")
-            self.assertEqual(self.see(False), ["failed, seen off"])
-            self.assertEqual(rec.ended, "failed, seen off")
-
-    def test_unread_ends_nothing_and_is_said(self):
-        self.failed()
-        self.now += rs.GRACE_S
-        self.assertEqual(self.see(None), [])
-        self.now += rs.GRACE_S
-        self.assertIsNotNone(self.book.shown())
-
-    def test_seen_running_it_is_ours_to_stop(self):
-        rec = self.failed()
-        self.see(True)
-        self.assertEqual(self.book.due()[0], [rec])
-        self.assertIsNone(self.book.refusal(rec, self.img(True)))
-
-    def test_seen_running_it_is_said_after_the_one_grace(self):
-        rec = self.failed()
-        self.see(True)
-        self.now = rec.left_at + rs.GRACE_S
-        self.assertIsNotNone(self.book.shown())
-
-    def test_a_start_without_an_error_stays_open(self):
-        rec = self.start()
-        self.book.leave(rec, "not confirmed")
-        self.now += 10 * rs.GRACE_S
-        self.assertEqual(self.see(False), [])
-        self.assertIsNotNone(self.book.shown())
 
 
 class TestTheSwitchOff(_Book):
@@ -279,6 +252,17 @@ class TestTheSwitchOff(_Book):
         self.see(True)
         self.assertEqual(self.book.due(), ([], []), "given up is given up")
 
+    def test_seen_but_not_asked_within_the_grace_is_given_up_too(self):
+        # Codex R758 MT-I226: the gateway stood still; no late switch-off, the
+        # record is watched on and said
+        rec = self.left()
+        self.book.leave(rec, "refused")
+        self.now += rs.GRACE_S + 0.01
+        self.assertEqual(self.book.due(), ([], [rec]))
+        self.assertEqual((rec.job_why, self.book.stopping()), (rs.TOO_LATE, False))
+        self.assertIsNotNone(self.book.shown())
+        self.assertEqual(self.see(False), ["seen off"])
+
     def test_a_program_start_that_went_out_is_not_left(self):
         rec = self.left()
         self.book.auto_begin(rec)
@@ -333,7 +317,7 @@ class TestTheImage(unittest.TestCase):
         img = rs.image_of(SimpleNamespace(), LINK, 1.0, 2, 1)
         self.assertEqual((img.echo, img.power, img.program_runs, img.on, img.direction, img.off),
                          (None, None, False, None, None, False))
-        for spindles in ((), ({},), ({"enabled": 0},), None):
+        for spindles in ((), ({},), ({"enabled": 0},), ({"enabled": None, "direction": 0},), None):
             img = rs.image_of(SimpleNamespace(spindle=spindles), LINK, 1.0, 2, 1)
             self.assertEqual((img.on, img.direction), (None, None))
 

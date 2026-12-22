@@ -6,7 +6,9 @@ and a command whose work is a FILE for the moment lets the stops in
 - `async with lock.stop():` — a stop's: in the same line, its place kept —
   or, while the holder has the door open, in at once, one stop at a time
   (`async with … as guest`: True, it has passed whoever came before it; what
-  those may still write, arming.Arrivals says).
+  those may still write, arming.Arrivals says). `errand=True`: a switch-off
+  the gateway owes itself and proves its own at the write — it enters like any
+  stop, but ends nobody's start (`stop_waits` does not count it).
 - `async with lock.lent():` — the HOLDER opens the door around work that
   needs the files and not the channel. Every other command waits on: what the
   holder began (a table written, its reload still to come) stays one step for
@@ -31,8 +33,8 @@ class CommandLock:
         self._open = False        # … and the door open
         self._guest = False       # a stop is in
         #: who waits, in the order of arrival: the future that lets it in (its
-        #: result: as a guest?), and whether it is a stop
-        self._line: Deque[Tuple["asyncio.Future[bool]", bool]] = collections.deque()
+        #: result: as a guest?), whether it is a stop, and one somebody asked for
+        self._line: Deque[Tuple["asyncio.Future[bool]", bool, bool]] = collections.deque()
         self._left: Optional["asyncio.Future[None]"] = None   # the holder waits for the guest to leave
 
     def locked(self) -> bool:
@@ -41,11 +43,11 @@ class CommandLock:
 
     def stop_waits(self) -> bool:
         """A stop stands in the line. Any thread: one copy, made in C."""
-        return any(stop for _turn, stop in tuple(self._line))
+        return any(asked for _turn, _stop, asked in tuple(self._line))
 
-    async def _enter(self, stop: bool) -> bool:
+    async def _enter(self, stop: bool, asked: bool = False) -> bool:
         """Waits for its turn; True: in as a guest of the holder."""
-        mine = (asyncio.get_running_loop().create_future(), stop)
+        mine = (asyncio.get_running_loop().create_future(), stop, asked)
         self._line.append(mine)
         self._next()
         try:
@@ -69,7 +71,7 @@ class CommandLock:
     def _next(self) -> None:
         """Let in the first in the line that may enter now."""
         for waiting in self._line:
-            turn, stop = waiting
+            turn, stop, _asked = waiting
             if turn.done():
                 continue                          # cancelled: it leaves the line itself
             if not self._held:
@@ -95,9 +97,9 @@ class CommandLock:
         self.release()
 
     @contextlib.asynccontextmanager
-    async def stop(self) -> AsyncIterator[bool]:
+    async def stop(self, errand: bool = False) -> AsyncIterator[bool]:
         """… the value: did it come in as a guest?"""
-        guest = await self._enter(True)
+        guest = await self._enter(True, not errand)
         try:
             yield guest
         finally:

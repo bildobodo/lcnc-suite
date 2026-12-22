@@ -124,6 +124,11 @@ class Arrivals:
         self._last += 1
         return self._last
 
+    @property
+    def passed(self) -> int:
+        """The newest stop that came in before its turn."""
+        return self._passed
+
     def stop_passed(self, received: int) -> None:
         """The stop of this number came in before its turn."""
         self._passed = max(self._passed, received)
