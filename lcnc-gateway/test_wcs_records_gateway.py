@@ -415,7 +415,6 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         self._show()
         self.assertReturnsTo(42.0)
         twp_prov["write_unknown"](self.params, 2)
-        # ... (a TWP machine's other frames need no record)
 
         def fixture():
             st.g5x_index = 2
@@ -431,6 +430,19 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
                 with mock.patch.object(self.cmd, "task_plan_synch", lambda c=change: c() or real()):
                     r, lines = self.zero()
                 self.assertEqual((r, lines), ({"ok": False, "error": gateway._ZERO_BASIS_CHANGED}, []))
+
+    def test_the_fixture_changes_before_the_switch(self):
+        st, real = current().stat, gateway.set_mode
+        st.task_mode = linuxcnc.MODE_AUTO
+
+        async def switch(*a, **k):
+            st.g5x_index = 2
+            self._show()
+            return await real(*a, **k)
+        with mock.patch.object(gateway, "set_mode", switch):
+            r = self._send({"cmd": "go_to_zero"}, task_mode=linuxcnc.MODE_AUTO)
+        self.assertEqual(r, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
+        self.assertNotIn("mode", self._names())
 
     def test_another_link_forgets_what_was_read(self):
         self.assertReturnsTo(30.0)
@@ -663,6 +675,24 @@ class TestAForeignG10(_Machine):
         self.assertEqual(current().stat.g5x_offset[2], 0.0)
         self.assertUnknown(why=WCS_RECORD_REFUTED)
         self.assertEqual(gateway._wcs_cache[0]["z"], 0.0)
+
+    def test_the_offset_changes_after_the_file_was_saved(self):
+        """The live offset is compared besides, up to the write."""
+        real = self.cmd.task_plan_synch
+
+        def synch():
+            r = real()
+            self._foreign(7.0)
+            return r
+        with mock.patch.object(self.cmd, "task_plan_synch", synch):
+            r, lines = self.zero()
+        self.assertEqual((r, lines), ({"ok": False, "error": WCS_RECORD_REFUTED}, []))
+
+    def test_the_page_drops_an_angle_its_offset_no_longer_has(self):
+        self.assertReturnsTo(30.0)
+        self.assertEqual(self.shown(), (30.0, False))
+        gateway._wcs_cache[0]["z"] = 7.0                 # the status saw the change
+        self.assertEqual(self.shown(), (None, True))
 
     def test_a_partial_one_does_not_confirm_the_foreign_axis(self):
         """MT-I242: it went by the gateway's own copy, which was behind."""
@@ -976,6 +1006,12 @@ class TestPlane(_Machine):
         self.synchs = False
         self.assertEqual(self._capture(), {"ok": False, "error": gateway.WCS_RECORD_UNREAD})
         self.assertEqual(self._mdi_lines()[n:], [])
+
+    def test_a_capture_on_a_refuted_row_goes_on(self):
+        """Q767-4: G68.3 takes A=0 for it, the flow of a probing routine."""
+        self.params[5221] = 7.0
+        self._show()
+        self.assertEqual(self._capture(), {"ok": True})
 
     def test_a_capture_whose_link_is_replaced_while_the_datum_settles(self):
         """MT-I240: captured, and the loss said — no success."""
