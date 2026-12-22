@@ -800,11 +800,12 @@ class TestTheSkipFlagsClear(unittest.TestCase):
                 self.cmd.calls.clear()
                 self.phases.clear()
                 old = vars(self.st).copy()
-                self.clear((0.65, lambda name=name: setattr(self.st, name, None)))
+                took = self.clear((0.65, lambda name=name: setattr(self.st, name, None)))
                 vars(self.st).clear()
                 vars(self.st).update(old)
                 self.assertEqual((self.lines()[:1], gateway._skip_flag_unknown), (["#3116=0"], True))
                 self.assertEqual(self.phases[0][:2], ("flag_clear_failed", False))
+                self.assertLess(took, 2.0, "said at once, not at the deadline")
 
     def test_an_error_seen_once_behind_the_line_is_no_success(self):
         """… though DONE follows it, in the grace or while a line runs."""
