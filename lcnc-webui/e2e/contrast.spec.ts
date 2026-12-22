@@ -242,6 +242,14 @@ for (const pass of PASSES) {
     await ctl({ op: "setJointJog", jointJog: null });
     await delta({ homed: [1, 1, 1], homed_joints: [true, true, true] });
     await expect(page.locator('[data-strip="jog"] .cornerLabel')).toHaveCount(0);
+    // A controller error: Manual in amber, beside the mode and on it (3b-2 A).
+    for (const task_mode of [3, 1]) {
+      await delta({ controller_error: true, task_mode });
+      await expect(page.locator('[data-strip="jog"] .choice.attention')).toHaveText("Manual");
+      await take(`Jog/controller error, mode ${task_mode}`, '[data-strip="jog"]');
+    }
+    await delta({ controller_error: false });
+    await expect(page.locator('[data-strip="jog"] .choice.attention')).toHaveCount(0);
     // Program: a selected line, then Run from line on it, the editor, the files.
     await page.locator(".codeLine").nth(2).click();
     await expect(page.locator(".codeLine.selected")).toHaveCount(1);

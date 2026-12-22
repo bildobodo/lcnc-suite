@@ -52,6 +52,11 @@ silent for 3 s, while its own reads and a move wait in its queue: what had not b
 axis stands in every servo period) and `right-rfl-disarmed` (disarmed in the measurement before run
 from line: the measurement ends, then no phase, spindle or start) — in the main run, and alone as
 `native_run.py … --variant right`.
+What waits for a controller at rest (admission 3b-2 A) is a run of its own, `native_run.py … --variant rest`:
+`rest-typo` (a line the interpreter refuses; the next one is refused and moves nothing until Manual),
+`rest-reselect` (Manual chosen again clears an error, and is refused without one), `rest-start` (Cycle Start
+and Run from line with the spindle start nothing at an error) and `rest-foreign-queue` (another NML client's
+queued lines all run before the gateway's own goes out).
 The last screen (operator 2026-12-16) is a run of its own, for no other client may live beside it:
 `native_run.py … --variant last-screen` — `last-screen-kept` (a reload: 1.5 s without a screen, no trip,
 no heartbeat gap over 250 ms), `last-screen-closed` (the heartbeat's last edge 3.0–3.4 s after the close,

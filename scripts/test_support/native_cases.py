@@ -73,6 +73,12 @@ REPORT_CASES: dict = {
         'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2',
         'last-screen-kept', 'last-screen-back', 'last-screen-closed', 'last-screen-silent',
     ),
+    # what waits for a controller at rest (admission 3b-2 A): an error of the
+    # task, Manual as the way out of it, and lines another NML client queued
+    "rest": (
+        'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2',
+        'rest-typo', 'rest-reselect', 'rest-start', 'rest-foreign-queue',
+    ),
     "parse-basis": (
         'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2', 'parse-basis', 'parse-basis.nice',
     ),
@@ -90,6 +96,22 @@ REPORT_CASES: dict = {
         'cal-restore',
     ),
 }
+
+#: the gateway's own words (gateway_util.CONTROLLER_ERROR / gateway.MODE_CHANGED;
+#: test_native_stage holds them equal)
+REST_ERROR_WORD = "Controller error — choose Manual, then retry"
+REST_CHANGED_WORD = "Mode changed meanwhile — choose again"
+
+
+def eval_rest(case: str, facts: list) -> dict:
+    """One rest case: `facts` = (what, wanted, seen), every one compared as it
+    is. A fact not read (None where another value is wanted) leaves the case
+    incomplete; a wrong one fails it."""
+    wrong = [f"{what}: {seen!r}, wanted {want!r}" for what, want, seen in facts if seen is not None and seen != want]
+    unread = [what for what, want, seen in facts if seen is None and want is not None]
+    return {"case": case, "status": "FAIL" if wrong else "incomplete" if unread or not facts else "PASS",
+            "problems": wrong, "unread": unread, "facts": [[w, x, y] for w, x, y in facts]}
+
 
 #: the jog lease's native case (P1b): the gateway's validity (jog_lease.py
 #: JOG_LEASE_TTL_S) and what the run allows on top of it — the notice's
