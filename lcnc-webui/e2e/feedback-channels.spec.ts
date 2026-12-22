@@ -245,9 +245,8 @@ test("the reason also answers the keyboard, a dimmed input and a control inside 
 // Operator 2026-12-22: a run from line's spindle nobody took over is an edge
 // case — one plain message, no banner, nothing that stands.
 test("a run from line's open spindle is one plain message in the status line and the message center", async ({ page }) => {
-  await page.goto("/");
+  await openReady(page);
   const banner = page.locator(".statusBanner"), TEXT = "Run from line: the spindle may still be running — check it";
-  await expect(banner).toBeVisible();
   await ctl({ op: "status_delta", envelope: { rfl_spindle_open: { direction: 1, speed: 1000 } }, data: {} });
   await expect(banner.locator(".bannerContent")).toHaveText(TEXT);
   await expect(banner.locator(".bannerError, .bannerWarn")).toHaveCount(0);
@@ -262,7 +261,7 @@ test("a run from line's open spindle is one plain message in the status line and
 for (const [width, height] of [[595, 795], [1280, 800]] as const) {
   test(`the message list keeps its rows in reach under a long condition — ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await page.goto("/");
+    await openReady(page);
     await ctl({ op: "status_delta", data: {}, envelope: { safety_chain_incomplete: "watchdog (webui-safety) not connected — heartbeat safety inactive; trip latch (webui-hb-latch) not in HAL — stall would not trip ESTOP" } });
     for (let i = 0; i < 12; i++) await ctl({ op: "raw", frame: { type: "reply", cmd: "list-probe", ok: false, error: `probe ${i}` } });
     await expect(page.getByRole("button", { name: "12 messages", exact: true })).toBeVisible();
