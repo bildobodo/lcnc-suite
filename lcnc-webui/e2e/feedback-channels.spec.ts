@@ -242,6 +242,45 @@ test("the reason also answers the keyboard, a dimmed input and a control inside 
   expectNoMachineAction(await recordedCmds());
 });
 
+// Operator 2026-12-22: a run from line's spindle nobody took over is an edge
+// case — one plain message, no banner, nothing that stands.
+test("a run from line's open spindle is one plain message in the status line and the message center", async ({ page }) => {
+  await page.goto("/");
+  const banner = page.locator(".statusBanner"), TEXT = "Run from line: the spindle may still be running — check it";
+  await expect(banner).toBeVisible();
+  await ctl({ op: "status_delta", envelope: { rfl_spindle_open: { direction: 1, speed: 1000 } }, data: {} });
+  await expect(banner.locator(".bannerContent")).toHaveText(TEXT);
+  await expect(banner.locator(".bannerError, .bannerWarn")).toHaveCount(0);
+  await expect(banner.locator(".bannerContent")).not.toHaveText(TEXT, { timeout: 8000 });
+  await banner.click();
+  const dialog = page.locator(".dialogOverlay").last();
+  await expect(dialog.locator(".msgTable tbody tr", { hasText: TEXT })).toHaveCount(1);
+  await expect(dialog.locator(".statusNote")).toHaveCount(0);
+});
+
+// Codex R763 MT-I234: a long condition over the list in a low window.
+for (const [width, height] of [[595, 795], [1280, 800]] as const) {
+  test(`the message list keeps its rows in reach under a long condition — ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    await ctl({ op: "status_delta", data: {}, envelope: { safety_chain_incomplete: "watchdog (webui-safety) not connected — heartbeat safety inactive; trip latch (webui-hb-latch) not in HAL — stall would not trip ESTOP" } });
+    for (let i = 0; i < 12; i++) await ctl({ op: "raw", frame: { type: "reply", cmd: "list-probe", ok: false, error: `probe ${i}` } });
+    await expect(page.getByRole("button", { name: "12 messages", exact: true })).toBeVisible();
+    await page.locator(".bannerContent").click();
+    await expect(page.locator(".msgTable tbody tr")).toHaveCount(12);
+    for (const sel of [".msgTable tbody tr:first-child", ".msgTable tbody tr:last-child", ".msgSearchRow", ".msgContent > .statusNote"]) {
+      const hit = await page.locator(sel).evaluate(el => {
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+        const r = el.getBoundingClientRect(), x = r.x + r.width / 2;
+        let n = 0;
+        for (let y = Math.ceil(r.top); y < r.bottom; y++) if (el.contains(document.elementFromPoint(x, y))) n++;
+        return n / r.height;
+      });
+      expect(hit, sel).toBeGreaterThan(0.9);
+    }
+  });
+}
+
 test("the banner has two tiers, its why opens with a tap, and every way out of the message center marks it read", async ({ page }) => {
   await openReady(page);
   const banner = page.locator(".bannerContent");
@@ -267,77 +306,6 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   await expect(banner.locator(".bannerError")).toContainText("HAL reader stale");
   await expect(banner.locator(".bannerWarn")).toHaveCount(0);
 
-  // A run from line's spindle nobody took over (3b-2 C): said while the
-  // gateway says so, before the reader's line, gone with the flag. "Stop it"
-  // only while Spindle Stop would act (Codex R759 Q759-2): a running program
-  // owns the spindle, one reported still or not read has nothing to stop.
-  const open = { reader_stale: true, rfl_spindle_open: { direction: 1, speed: 1000 } };
-  const line = banner.locator(".bannerError");
-  const STOP_IT = /^\s*Spindle may still be running — stop it\s*$/;
-  const LOOK = /^\s*Spindle state unconfirmed — check the spindle\s*$/;
-  await delta({ ...open, data: { permissions: PERMS_ALL, spindle_direction: 1 } });
-  await expect(line).toHaveText(STOP_IT);
-  await expect(line).toHaveAttribute("title", /^Run from line requested a spindle start\..* and press Spindle Stop\./);
-  for (const data of [
-    { permissions: { ...PERMS_ALL, spindleStop: false }, spindle_direction: 1 },
-    { permissions: PERMS_ALL, spindle_direction: 0 },
-    { permissions: PERMS_ALL, spindle_direction: null },
-  ]) {
-    await delta({ ...open, data });
-    await expect(line).toHaveText(LOOK);
-    await expect(line).not.toHaveAttribute("title", /press Spindle Stop/);
-    await delta({ ...open, data: { permissions: PERMS_ALL, spindle_direction: -1 } });
-    await expect(line).toHaveText(STOP_IT);
-  }
-  await delta({ reader_stale: true, rfl_spindle_open: null });
-  await expect(banner.locator(".bannerError")).toContainText("HAL reader stale");
-
-  // Under a safety line that stands until a restart (Codex R762 MT-I232):
-  // that line keeps its rank, the spindle a mark behind it — whole, however
-  // long the line — and its own words in the message center.
-  const CHAIN = "watchdog not connected and webui-hb-latch not loaded, a long reason that never fits beside the buttons";
-  const behind = banner.locator(".bannerBehind");
-  await expect(behind).toHaveCount(0);
-  const size = page.viewportSize()!;
-  for (const [dir, words] of [[1, STOP_IT], [0, LOOK]] as const) {
-    await delta({ ...open, safety_chain_incomplete: CHAIN, data: { permissions: PERMS_ALL, spindle_direction: dir } });
-    await expect(line).toContainText("SAFETY CHAIN INCOMPLETE");
-    await expect(behind).toHaveText("Check spindle");
-    for (const width of [size.width, 595]) {
-      await page.setViewportSize({ width, height: size.height });
-      const at = await page.evaluate(() => {
-        const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
-        const mark = document.querySelector(".bannerBehind")!;
-        return { cut: mark.scrollWidth - mark.clientWidth, over: box(".bannerBehind").right - box(".bannerContent").right,
-                 line: box(".bannerContent > .bannerError").width };
-      });
-      expect(at.cut).toBeLessThanOrEqual(0);
-      expect(at.over).toBeLessThanOrEqual(0.5);
-      expect(at.line, "the safety line keeps room of its own").toBeGreaterThan(120);
-    }
-    await page.setViewportSize(size);
-    await behind.click();
-    const notes = page.locator(".dialogOverlay").last().locator(".statusNote.error");
-    await expect(notes).toHaveCount(2);
-    await expect(notes.nth(0)).toContainText("SAFETY CHAIN INCOMPLETE");
-    await expect(notes.nth(1).locator("strong")).toHaveText(words);
-    await page.getByRole("button", { name: "Close messages", exact: true }).click();
-  }
-  // a trip goes with its acknowledgement: the message center alone says both
-  await delta({ ...open, safety_chain_incomplete: null, safety_trip: { reason: "hb_timeout", id: "behind-1" } });
-  await expect(line).toContainText("SAFETY TRIPPED");
-  await expect(behind).toHaveCount(0);
-  await banner.click();
-  await expect(page.locator(".dialogOverlay").last().locator(".statusNote.error")).toHaveCount(2);
-  await page.getByRole("button", { name: "Close messages", exact: true }).click();
-  await delta({ ...open, safety_trip: null });
-  await expect(line).toHaveText(LOOK);
-  await expect(behind).toHaveCount(0);
-  await delta({ reader_stale: true, rfl_spindle_open: null, safety_chain_incomplete: CHAIN });
-  await expect(line).toContainText("SAFETY CHAIN INCOMPLETE");
-  await expect(behind).toHaveCount(0);
-  await delta({ reader_stale: true, safety_chain_incomplete: null });
-
   // Warn tier: program, preview, configuration.
   await delta({ config_warning: { reason: "no [DISPLAY] LINEAR_UNITS" } });
   await expect(banner.locator(".bannerWarn")).toContainText("Config fallback");
@@ -357,13 +325,6 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   await expect(banner.locator(".bannerError")).toContainText("SAFETY TRIPPED");
   await expect(page.locator(".bannerActions").getByRole("button", { name: "Acknowledge", exact: true })).toBeVisible();
   await delta({ safety_trip: null });
-
-  // The shutdown's line stands to the end: the mark behind it too.
-  await delta(open);
-  await expect(line).toHaveText(LOOK);
-  await ctl({ op: "raw", frame: { type: "server_shutdown" } });
-  await expect(line).toContainText("Server shutting down");
-  await expect(behind).toHaveText("Check spindle");
   expectNoMachineAction((await recordedCmds()).filter(c => c !== "safety_trip_ack"));
 });
 

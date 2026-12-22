@@ -10,7 +10,7 @@ import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, rflSpindleOpen, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop } from "./lcncWs";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop } from "./lcncWs";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
@@ -234,13 +234,6 @@ const safetyTripReasonLabel = computed(() => safetyTrip.value ? tripReasonLabel(
 // preview and the configuration. A recovery that IS a UI action is a banner
 // button (Acknowledge, Reload program, Refresh); the others say what to do.
 interface BannerLine { key: string; tier: "error" | "warn"; text: string; detail?: string }
-// "Stop it" only while Spindle Stop would act: a program that runs owns the
-// spindle, and one reported still (or not read) leaves the key closed
-const spindleLine = computed<BannerLine | null>(() => !rflSpindleOpen.value ? null : {
-  key: "spindle-open", tier: "error",
-  text: spindleStoppable.value ? "Spindle may still be running — stop it" : "Spindle state unconfirmed — check the spindle",
-  detail: `Run from line requested a spindle start. Whether the spindle runs, and whether the program took it over, is not proven. Look at the spindle${spindleStoppable.value ? " and press Spindle Stop" : ""}. The message ends when the spindle is seen running and then off, or when the machine is seen switching off with the spindle off. After a lost LinuxCNC connection it stays until the suite is restarted.`,
-});
 const bannerLine = computed<BannerLine | null>(() => {
   if (safetyTrip.value) return { key: "safety", tier: "error",
     text: `SAFETY TRIPPED (${safetyTripReasonLabel.value}) — Acknowledge, re-Arm if needed, then E-Stop Reset`,
@@ -251,7 +244,6 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (serverShuttingDown.value) return { key: "shutdown", tier: "error",
     text: "Server shutting down — start LinuxCNC again to reconnect",
     detail: "The gateway is shutting down with its LinuxCNC session. Start LinuxCNC again; this page reconnects by itself." };
-  if (spindleLine.value) return spindleLine.value;
   if (readerStale.value) return { key: "reader-stale", tier: "error",
     text: "HAL reader stale — restart the suite if it persists",
     detail: "The HAL reader has not delivered a snapshot for 2 s — UI values may be out of date. If it persists the LinuxCNC session may have ended: restart the suite." };
@@ -294,14 +286,6 @@ const bannerLine = computed<BannerLine | null>(() => {
   return null;
 });
 
-// A safety line ranks above the spindle's and may stand until a restart: the
-// open spindle then keeps a short mark behind it, and its own note in the
-// message center (Codex R762 MT-I232). No mark behind a trip: that line goes
-// with the operator's acknowledgement, and the spindle's follows at once.
-const spindleBehind = computed(() => bannerLine.value?.key === "spindle-open" ? null : spindleLine.value);
-const spindleMark = computed(() => safetyTrip.value ? null : spindleBehind.value);
-const bannerNotes = computed(() => [bannerLine.value, spindleBehind.value].filter(b => b !== null));
-
 // Preview re-parse banner (2026-09-05): elapsed is the client's own clock
 // since first sight (statusStore ticks it); the bar never reaches 100 % on
 // its own — only the publish ends it. Expected = the gateway's last
@@ -333,7 +317,6 @@ const machineStateColor = computed(() => {
   if (safetyTrip.value) return '--state-danger';
   if (safetyChainIncomplete.value) return '--state-danger';
   if (serverShuttingDown.value) return '--state-warn';
-  if (rflSpindleOpen.value) return '--state-danger';
   if (readerStale.value) return '--state-warn';
   if (configWarning.value) return '--state-warn';
   if (previewLoadError.value) return '--state-warn';
@@ -430,7 +413,6 @@ const bannerFlashMode = computed<'none' | 'pulse' | 'flash'>(() => {
   if (s === 'estop' || s === 'disconnected') return 'flash';
   if (safetyChainIncomplete.value) return 'pulse';
   if (serverShuttingDown.value) return 'pulse';
-  if (rflSpindleOpen.value) return 'pulse';
   if (readerStale.value) return 'pulse';
   if (configWarning.value) return 'pulse';
   if (previewLoadError.value) return 'pulse';
@@ -1458,7 +1440,6 @@ const rpmInput = ref(1000);
 const isForward = computed(() => spindleDirection.value === SPINDLE_FORWARD);
 const isReverse = computed(() => spindleDirection.value === SPINDLE_REVERSE);
 const isSpinning = computed(() => isForward.value || isReverse.value);
-const spindleStoppable = computed(() => isSpinning.value && permissions.value.spindleStop);
 
 // Coolant state
 const floodOn = computed(() => !!st.value.flood);
@@ -2556,7 +2537,7 @@ watch(viewerGcode, (newGcode) => {
     </header>
 
     <div class="statusBanner" :class="{ 'banner-pulse': bannerFlashMode === 'pulse', 'banner-flash': bannerFlashMode === 'flash' }" :style="{ '--state-color': `var(${machineStateColor})` }">
-      <div class="bannerContent" :class="{ marked: spindleMark }" @click="openMessages">
+      <div class="bannerContent" @click="openMessages">
         <Transition name="banner-fade" mode="out-in">
           <!-- Every banner carries its recovery path — an operator must
                never have to guess whether waiting, a UI action, or a
@@ -2576,7 +2557,6 @@ watch(viewerGcode, (newGcode) => {
             {{ machineStateLabel }}
           </span>
         </Transition>
-        <span v-if="spindleMark" class="bannerBehind text-danger" :title="spindleMark.detail">Check spindle</span>
       </div>
       <div class="bannerActions row-controls">
         <!-- data-dialog-reachable: in Tab reach from inside an open dialog
@@ -2978,7 +2958,7 @@ watch(viewerGcode, (newGcode) => {
 
       <!-- Messages dialog (operator 2026-10-04: like the reference and the
            Macros tab — search, one filter, a sortable head, the trash) -->
-      <MessagesDialog v-if="messagesDialogOpen" :messages="messages" :banners="bannerNotes"
+      <MessagesDialog v-if="messagesDialogOpen" :messages="messages" :banner="bannerLine"
                       @close="closeMessages" @dismiss="dismissMessage" @clear-all="clearMessagesAsk = true"
                       @copy="copyToClipboard" />
 
@@ -3515,26 +3495,6 @@ watch(viewerGcode, (newGcode) => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-/* the open spindle behind a safety line: the long line gives way, never it */
-.bannerContent > .bannerBehind {
-  flex: 0 0 auto;
-  margin-left: var(--gap-controls);
-}
-.bannerBehind::before { content: "· "; }
-/* … and beside every button of a narrow window both keep the full width, one
-   under the other in the banner's own height: on one line the mark left one
-   letter of the safety line (Codex R763 MT-I233). */
-@media (max-width: 1000px) {
-  .bannerContent.marked {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    font-size: var(--fs-md);
-    line-height: 1.2;
-  }
-  .bannerContent.marked > span { max-width: 100%; margin-left: 0; }
-  .bannerBehind::before { content: none; }
 }
 
 /* Re-parse banner: text + a progress track side by side (layout only —

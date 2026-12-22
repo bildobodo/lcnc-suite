@@ -16,8 +16,8 @@ import {
 // sortable head (Time, Type, Source), Copy and the trash per row.
 const props = defineProps<{
   messages: readonly LcncMessage[];
-  /** The banner's current conditions with their "why" (UI-N26). */
-  banners: readonly { key: string; tier: "error" | "warn"; text: string; detail?: string }[];
+  /** The banner's current condition with its "why" (UI-N26). */
+  banner: { tier: "error" | "warn"; text: string; detail?: string } | null;
 }>();
 const emit = defineEmits<{
   (e: "close"): void;
@@ -77,9 +77,9 @@ function copyShown() { emit("copy", rows.value.map(m => messageLine(m, time(m.ts
       </MachineBtn>
     </template>
     <div ref="content" class="stack-controls msgContent scroll-thin" :class="{ narrow }">
-      <!-- The banner's current conditions, each with its "why" — a tap on the
+      <!-- The banner's current condition with its "why" — a tap on the
            banner lands here (UI-N26: nothing essential only in a title). -->
-      <div v-for="banner in banners" :key="banner.key" class="statusNote" :class="banner.tier" role="alert">
+      <div v-if="banner" class="statusNote" :class="banner.tier" role="alert">
         <span><strong>{{ banner.text }}</strong><template v-if="banner.detail"><br>{{ banner.detail }}</template></span>
       </div>
       <div class="msgSearchRow row-controls denseArea">
@@ -126,7 +126,7 @@ function copyShown() { emit("copy", rows.value.map(m => messageLine(m, time(m.ts
 </template>
 
 <style scoped>
-/* The list keeps room for its head and rows; with two notes over it in a low
+/* The list keeps room for its head and rows; with a long note over it in a low
    window the content scrolls (Codex R763 MT-I234: the list was 0 px high). */
 .msgContent {
   flex: 1;

@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from gateway_util import serial_reached
 
 #: how long a spindle left alone may take to show its direction before the
-#: switch-off is given up, and how long the banner waits for its end
+#: switch-off is given up, and how long the page's message waits for its end
 GRACE_S = 1.5
 
 FORWARD, REVERSE = 1, -1       # stat.spindle[0]["direction"], linuxcnc.SPINDLE_*
@@ -305,7 +305,7 @@ class SpindleBook:
             return any(r.job in ("wanted", "handed") for r in self._s.records)
 
     def shown(self) -> Optional[Dict[str, Any]]:
-        """The banner's state: a spindle that may still run with no owner —
+        """What the page says: a spindle that may still run with no owner —
         left alone, or its program's start never confirmed — past the grace."""
         with self._lock:
             now = time.monotonic()

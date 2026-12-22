@@ -986,15 +986,11 @@ joint jog before homing in E.
     `GRACE_S` (1.5 s) it is given up, seen meanwhile or not (R758 MT-I226: a gateway that stood still sent it late).
     The skip flag's clear waits for it — its MDI line would close the class.
   - What stays open is SAID on every screen after the same 1.5 s:
-    `rfl_spindle_open` on the status envelope, the error-tier banner "Spindle
-    may still be running — stop it" while Spindle Stop would act, else
-    "Spindle state unconfirmed — check the spindle" (a running program owns
-    the spindle; reported still or not read; R759). Behind a line that
-    ranks above it, a mark "Check spindle" (not behind a trip, which goes with
-    its acknowledgement) and its own note in the message center (R762
-    MT-I232). A spindle never seen running keeps it
-    through a Spindle Stop until the machine is switched off (R718, by
-    intent). A foreign writer beside the gateway (halui) is caught by the
+    `rfl_spindle_open` on the status envelope, in the page ONE plain message
+    per rise ("Run from line: the spindle may still be running — check it";
+    no banner — operator 2026-12-22, an edge case). A spindle never seen
+    running keeps the flag through a Spindle Stop until the machine is
+    switched off (R718, by intent). A foreign writer beside the gateway (halui) is caught by the
     job's own image only.
 
   MANUAL CHOSEN AGAIN. In MANUAL the plain choice writes nothing (same

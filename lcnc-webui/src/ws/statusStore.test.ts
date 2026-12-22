@@ -15,7 +15,7 @@ import {
   previewOrigin, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewToolBasis,
   runBasis,
   endPreviewBasisPending,
-  readerStale, rebaseStatusDelta, resetOnClose, rflSpindleOpen, resetTimingStats, safetyChainIncomplete,
+  readerStale, rebaseStatusDelta, resetOnClose, resetTimingStats, safetyChainIncomplete,
   safetyTrip, status, statusAdoptionOf, statusFresh, timingStats, unreadCount,
 } from "./statusStore";
 
@@ -232,13 +232,22 @@ describe("safety_trip / reader_stale / config_warning sync", () => {
     expect(configWarning.value).toBeNull();
   });
 
-  it("rfl_spindle_open mirrors the gateway's flag; absence clears", () => {
+  it("rfl_spindle_open is one plain message per rise — not per frame, not again after a reconnect", () => {
+    const open = { type: "status", data: {}, rfl_spindle_open: { direction: 1, speed: 1000 } };
+    const said = () => messages.value.filter(m => m.text === "Run from line: the spindle may still be running — check it").map(m => m.kind);
     handleStatusMessage({ type: "status", data: {} });
-    expect(rflSpindleOpen.value).toBe(false);
-    handleStatusMessage({ type: "status", data: {}, rfl_spindle_open: { direction: 1, speed: 1000 } });
-    expect(rflSpindleOpen.value).toBe(true);
+    expect(said()).toEqual([]);
+    const unread = unreadCount.value;
+    handleStatusMessage(open);
+    handleStatusMessage(open);
+    resetOnClose();
+    handleStatusMessage(open);
+    expect(said()).toEqual([OPERATOR_DISPLAY]);
+    expect(unreadCount.value).toBe(unread + 1);
     handleStatusMessage({ type: "status", data: {} });
-    expect(rflSpindleOpen.value).toBe(false);
+    handleStatusMessage(open);
+    expect(said()).toEqual([OPERATOR_DISPLAY, OPERATOR_DISPLAY]);
+    handleStatusMessage({ type: "status", data: {} });
   });
 
   it("safety_chain_incomplete mirrors the reason string; absence clears", () => {
