@@ -9,6 +9,7 @@ rules themselves: test_rfl_spindle.py.
     the program took it                                    -> no stop, not said
 """
 import asyncio
+import inspect
 import threading
 import time
 import unittest
@@ -149,10 +150,19 @@ class TestEndedBetween(_Spin):
             self.assertFalse(self.book.watching(self.link.seq), "the stop was seen")
             self.assertIsNone(self.book.shown())
 
-    def test_a_refusal_at_the_auto_write(self):
+    def test_a_disarm_at_the_auto_write(self):
+        # nothing of this client's goes out any more — the stop is no such write
+        def refusal(call=(), job=None):
+            return "Not armed" if call[:1] == ("auto",) or call[:2] == ("spindle", OFF) else None
         for way in self.each():
-            with mock.patch.object(gateway, "_write_refusal",
-                                   lambda call=(), job=None: "Not armed" if call[:1] == ("auto",) else None):
+            with mock.patch.object(gateway, "_write_refusal", refusal):
+                self.go(way)
+            self.assertEqual(self.sent, [FWD, OFF])
+
+    def test_the_start_looks_itself_and_needs_no_poll(self):
+        for way in self.each():
+            self.refuse_auto()
+            with mock.patch.object(self, "poll", lambda: None):
                 self.go(way)
             self.assertEqual(self.sent, [FWD, OFF])
 
@@ -180,6 +190,30 @@ class TestEndedBetween(_Spin):
                 self.go(way)
             self.assertEqual(self.sent, [])
             self.assertFalse(self.book.watching(self.link.seq))
+
+    def test_the_class_is_asked_at_every_write_of_the_step(self):
+        # closed from the n-th write on: nothing from there goes out, and a
+        # spindle that went out before it is stopped
+        for n, sent in ((0, []), (1, ["mode"]), (2, ["mode", FWD, OFF]), (3, ["mode", FWD, "mode", OFF])):
+            with self.subTest(closed_at=n):
+                self.tearDown()
+                self.doCleanups()
+                self.setUp()
+                self.st.task_mode = linuxcnc.MODE_MDI
+                mode = self.cmd.mode
+                self.cmd.mode = lambda m: (self.sent.append("mode"), mode(m), setattr(self.st, "task_mode", m))[1]
+                self.sent.clear()
+
+                def admit():
+                    return "closed" if len([x for x in self.sent if x != OFF]) >= n else None
+
+                async def body():
+                    async with gateway._get_cmd_lock():
+                        with self.assertRaises(gateway._WriteRefused):
+                            await gateway._rfl_start_run(2, "forward", 1000, admit, None)
+                    await self.polls(0.1)
+                start._run(with_poller(self.ctl, body()))
+                self.assertEqual(self.sent, sent)
 
     def test_a_cancel_while_the_spindle_starts(self):
         for way in self.each():
@@ -423,19 +457,49 @@ class TestTheLane(_Spin):
         gateway._skip_flag_unknown = True
 
         async def body():
-            real = gateway._rfl_start_run
+            real, stop = gateway._rfl_start_run, gateway._rfl_spindle_off
 
             async def run(*a, **k):
                 try:
                     await real(*a, **k)
                 finally:
                     gateway._rfl_clear_flag()
-            with mock.patch.object(gateway, "_rfl_start_run", run):
+
+            async def busy_lane(rec):          # longer than the clear's own wait for idle (0.3 s)
+                await asyncio.sleep(0.6)
+                return await stop(rec)
+            with mock.patch.object(gateway, "_rfl_start_run", run), \
+                    mock.patch.object(gateway, "_rfl_spindle_off", busy_lane):
                 await gateway._rfl_sequence(2, 0, False, "forward", 1000)
-            await self.polls(1.0)
+                await self.polls(1.4)
         with mock.patch.object(gateway, "_rfl_wait_interp_idle", lambda t: asyncio.sleep(0, (True, ""))):
             start._run(with_poller(self.ctl, body()))
         self.assertEqual(self.sent, [FWD, OFF, "#3116=0"])
+
+    def test_a_job_its_loop_never_ran_is_given_up_and_still_said(self):
+        self.book.takeover(self.link.seq)
+        rec = self.book.begin(self.link.seq, 1, 1000, True)
+        self.book.sent(rec, 1)
+        rec.seen = True
+
+        async def left():
+            self.book.leave(rec, "x")
+            gateway._rfl_spindle_tick()        # queued; this loop ends before the lane runs
+            gateway._stop_lane.task.cancel()
+        start._run(left())
+        self.assertTrue(self.book.stopping())
+
+        async def next_loop():
+            gateway._start_stop_lane()
+            await asyncio.sleep(self.GRACE)
+        start._run(next_loop())
+        self.assertFalse(self.book.stopping())
+        self.assertIsNotNone(self.book.shown())
+
+    def test_the_poller_and_the_envelope_ask_the_book(self):
+        poller = inspect.getsource(gateway._status_poller)
+        self.assertLess(poller.index("_note_poll(t0, polled_link)"), poller.index("_rfl_spindle_tick()"))
+        self.assertIn("rfl_spindle_open=_rfl_spindles.shown()", inspect.getsource(gateway.ws_endpoint))
 
 
 if __name__ == "__main__":
