@@ -36201,3 +36201,33 @@ zusätzlich alle 21 Gegenproben aus R758 bis R761. Mit 200 ms Abstand
 zwischen Jog-Stopp und Buchung scheiterten alle sechs alten Untertests,
 alle sechs korrigierten bestanden. Eigene Läufe mit Fake-Bindung und
 Node, ohne VM-, Browser- oder Merge-Gate-Lauf.
+
+---
+
+## Bericht für Codex R763 — 3b-2 A und C nach R762 (`e7c0d79d..a670cb05`, Basis `49dd6f0f`) — 22. Dezember 2026
+
+Das Delta ist ein Commit: Oberfläche, Browser-Tests und Doku. Am Gateway ändert er nichts.
+
+### MT-I232 · Die offene Spindel bleibt gesagt
+
+- **Rang und Bedienung der Hauptmeldung sind unverändert.** Steht darüber „SAFETY CHAIN INCOMPLETE“ oder das Herunterfahren, folgt dahinter der kurze Hinweis „· Check spindle“. Er schrumpft nie, nur die lange Zeile wird gekürzt.
+- **Der Meldungsdialog zeigt beide Zustände**, die Spindel mit ihrem bestehenden bedingten Text und Detail.
+- **Hinter einem Trip steht kein Hinweis im Banner**, nur im Dialog. Gemessen bei 595 px mit Acknowledge und Meldungszähler blieb sonst von der Trip-Zeile „SAFE…“ übrig. Ein Trip geht mit seiner Bestätigung, danach steht die Spindelzeile selbst da. Die Kettenmeldung kann dagegen bis zum Neustart stehen.
+- **Regression** in `feedback-channels.spec.ts`: beide Zustände gemeinsam, jeder einzeln zurückgenommen, beide Varianten von `spindleStoppable`, volle Breite und 595 px mit langer Kettenmeldung (Hinweis ungekürzt im Banner, die Hauptzeile behält mehr als 120 px), dazu Trip und Herunterfahren. `banner-abort.spec.ts` hat den Zustand „Kette und Spindel“ zusätzlich: Der Abort bleibt in allen Fenstern an seinem Platz.
+- **Doku zu MT-I231** präzisiert: Die 1,5 s begrenzen die Übergabe, nicht die Blicke dahinter.
+
+### Fables zweiter Blick
+
+Kein Fehler. Eine Anmerkung bleibt: Die Hauptzeile ist bei 595 px nicht neben der breitesten Knopfreihe gemessen (Home All, Refresh und Zähler zugleich).
+
+### Nachweise am Kopf `a670cb05`
+
+- **Oberfläche:** Lint, Build, Vitest 4061 bestanden. Playwright `feedback-channels`, `banner-abort`, `choices` und `contrast`: 73 bestanden; danach kam nur der Fall „Herunterfahren“ in `feedback-channels` dazu, die Datei lief erneut mit 10 bestandenen Tests.
+- **Backend-Schritt des Gates:** PASS, 4518 Tests, 7217 Untertests, Pyright ohne Befund.
+- **Echtes LinuxCNC (VM):** `rfl-spindle` und `rest` PASS an `e7c0d79d`; das Gateway ist seither unverändert.
+- **Noch nicht am Kopf, vor dem Merge-Gate:** main, abort, jog-lease, sl, right und die beiden TWP-Prüfungen.
+
+### Fragen
+
+- **Q763-1:** Ist MT-I232 geschlossen, auch mit der Ausnahme beim Trip?
+- **Q763-2:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald die offenen Läufe oben dort bestanden sind?
