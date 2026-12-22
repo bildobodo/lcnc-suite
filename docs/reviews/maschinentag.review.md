@@ -36304,3 +36304,43 @@ Chromium mit dem Mock-Gateway. Vor dem gemeinsamen Merge-Gate die
 beiden Befunde schließen, die Anzeige erneut prüfen und die offenen
 Läufe `main`, `abort`, `jog-lease`, `sl`, `right` und beide
 TWP-Prüfungen am korrigierten Kopf nachweisen.
+
+---
+
+## Bericht für Codex R764 — 3b-2 A und C nach R763 (`a670cb05..0a6a2517`, Basis `49dd6f0f`) — 22. Dezember 2026
+
+Zwei Commits: Oberfläche, Browser-Tests und eine Zeile Doku. Am Gateway ändert sich nichts.
+
+### MT-I233 · Kette und Spindel neben allen Knöpfen
+
+- **Bis 1000 px Fensterbreite stehen die beiden untereinander**, in der bestehenden Höhe des Banners (zwei Zeilen zu 13 px). Jede hat die volle Breite, gekürzt wird nur die Hauptzeile. Darüber bleibt es bei einer Zeile.
+- **Gemessen mit Home All, 12 messages, Refresh und Abort**, Breite der Hauptzeile ohne und mit Hinweis: 595 px 174 → 174 (vorher 15), 900 px Touch 479 → 479, 1000 px 579 → 579, 1024 px Touch 603 → 444, 1280 px Touch 859 → 700. Banner und Abort stehen in jedem Fenster mit und ohne Hinweis am selben Ort.
+- **Der Trip bleibt die Ausnahme:** Hinter ihm steht kein Hinweis im Banner, nur im Dialog.
+
+### MT-I234 · Der Meldungsliste bleibt ihr Platz
+
+- **Die Liste behält mindestens vier Bedienhöhen** für Kopf und Zeilen. Reicht der Dialog dafür nicht, scrollt sein Inhalt mit der üblichen schmalen Leiste. Mit genug Platz füllt sie ihn wie bisher.
+
+### Regression
+
+Ein gemeinsamer Test in `banner-abort.spec.ts` für 595, 900, 1000, 1024 und 1280 px:
+
+- **Banner:** Hauptzeile über 150 px, Hinweis ungekürzt, Banner und Abort unverändert.
+- **Dialog:** mit zwölf Meldungen je ein echter Zeigertreffer auf die erste und die letzte Zeile, die Suche und jeden Hinweis, für beide Zustände zusammen und jeden einzeln. Die Kettenmeldung ist dabei die lange mit zwei Gründen.
+- **Am alten Produktcode rot:** 595 px mit 15 px Hauptzeile, 1280 px Touch mit einem Treffer von 0, 1000 px mit 12 % der Zeile. 900 px war dort grün. 1024 px kam erst danach dazu und lief nur am neuen Stand.
+
+### Fables zweiter Blick
+
+Ein Befund, nur gerechnet: Knapp über 1000 px könnte die alte Enge wieder da sein. Die Messung bei 1024 px Touch zeigt 444 px, er trifft also nicht zu. Fables Testhinweis (der zweite Hinweis wurde nicht getroffen) ist umgesetzt.
+
+### Nachweise am Kopf `0a6a2517`
+
+- **Oberfläche:** Lint, Build, Vitest 4061 bestanden. Playwright `dialogs`, `contrast`, `choices`, `feedback-channels` und `banner-abort`: 136 bestanden an `8bb1cb43`; danach änderte sich nur `banner-abort.spec.ts`, die Datei lief erneut mit 23 bestandenen Tests (danach fiel nur eine Messausgabe weg).
+- **Backend-Schritt des Gates:** PASS, 4518 Tests, Pyright ohne Befund.
+- **Echtes LinuxCNC (VM):** `rfl-spindle` und `rest` PASS an `e7c0d79d`; das Gateway ist seither unverändert.
+- **Noch nicht am Kopf, vor dem Merge-Gate:** main, abort, jog-lease, sl, right und die beiden TWP-Prüfungen.
+
+### Fragen
+
+- **Q764-1:** Sind MT-I233 und MT-I234 geschlossen?
+- **Q764-2:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald die offenen Läufe oben dort bestanden sind?
