@@ -11060,26 +11060,33 @@ async def _rest_first(client: "ClientState", msg: Mapping[str, Any]) -> bool:
     Without it the second of two quick commands was refused as "busy", behind
     a tool-table load or an Abort. No lock is held, nothing is decided here:
     the write asks everything again, and what still is not at rest then is
-    refused there. False: a stop came meanwhile — of this connection (it
-    stands in its queue) or of any other (its turn at the lock, _stop_turn)."""
+    refused there. False: it would have to wait, or did, and a stop came — of
+    this connection (it stands in its queue, never held up by a wait) or of
+    any other (its turn at the lock, _stop_turn). At rest nothing is held
+    back: a jog stop queued behind a command takes no earlier one away."""
     if not needs_rest(msg):
         return True
-    place, end = _place_in_line(), time.monotonic() + REST_SETTLE_S
+    place, end, waited = _place_in_line(), time.monotonic() + REST_SETTLE_S, False
     _settling.add(place)
     try:
-        while client.stop_came < place and place in _settling and time.monotonic() < end:
+        while True:
+            stopped = client.stop_came >= place or place not in _settling
+            if waited and stopped:
+                return False
             conn = current_link()
-            if conn is None:
-                break
+            if conn is None or time.monotonic() >= end:
+                return True
             try:
                 conn.stat.poll()
             except Exception as e:  # noqa: BLE001 - the write's own poll says it
                 _trace.emit_exc("policy.rest_poll_failed", e)
-                break
+                return True
             if not controller_settling(_rest_fields(conn.stat), _cmd_serial(conn.cmd), _CONTROLLER_CONSTS):
-                break
+                return True
+            if stopped:
+                return False
+            waited = True
             await asyncio.sleep(REST_LOOK_S)
-        return client.stop_came < place and place in _settling
     finally:
         _settling.discard(place)
 

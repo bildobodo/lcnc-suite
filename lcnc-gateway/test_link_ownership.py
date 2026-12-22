@@ -229,7 +229,7 @@ class TheLinkContracts(unittest.TestCase):
             gateway._revoke_link("test: the connection went away")
             gateway.link()   # the handler needs it now
 
-        client = types.SimpleNamespace(armed=True, conn_key="k", cmd_preempted_by=None)
+        client = types.SimpleNamespace(armed=True, conn_key="k", cmd_preempted_by=None, stop_came=0)
         with mock.patch.object(gateway, "handle_command", revoked_during), \
                 mock.patch.object(gateway, "_client_reply", reply):
             asyncio.run(gateway._execute_client_command(7, client, None, {"cmd": "mdi", "req_id": 3}))
