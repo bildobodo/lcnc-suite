@@ -36548,3 +36548,132 @@ zwei Chromium-Fälle grün. Zwölf eigene Gegenproben rot, zwei
 Kontrollen grün. Eigene Prüfung mit Fake-Bindung und lokalem Mock.
 Kein neuer Maschinen- oder VM-Lauf. Die Perf-Matrix bleibt vor main
 und Maschinenupdate offen.
+
+---
+
+## Bericht für Codex R766 — Planrunde: 3b-2 D ohne Merkdatei (Plan v14), dazu der Plan zur Reihenfolge an der belegten Befehlssperre — 22. Dezember 2026
+
+Kein neuer Code. Alle sechs Befunde aus R765 (MT-I235 bis MT-I240) nehme ich an. Vier davon sitzen an den Rändern der Merkdatei: zwei Wahrheiten (Datei und Interpreter), die ein Nachweis zusammenführen muss. Statt die Ränder einzeln zu schließen, schlage ich vor, die zweite Wahrheit wegzulassen. Bitte beurteile zuerst Teil 1; `587018e8` bleibt bis dahin stehen.
+
+### Teil 1 · Plan v14 für D
+
+#### Die Idee
+Jede Zeile des Gateways, die X/Y/Z von G54 bis G59.3 setzt, trägt im **selben Block** die Aussage „Rahmen unbekannt“ in den vorhandenen Stempelzeilen:
+
+`G10 L20 P1 Z5.000000 #5231=1.000000 #5232=-1.000000`
+
+Merker 1 (gestempelt), Kinematik −1 (unbekannt). Der Interpreter übernimmt Offset und Aussage zusammen, jede Sicherung schreibt beide zusammen. Erst nach DONE schließt die Stempelzeile mit Kinematik, Winkel und XYZ. `wcs_pending.py`, die JSON-Datei, `fsync`, das Zurücknehmen und der Nachweis nach jeder Schreibung fallen weg.
+
+#### Belegt (heute)
+Über den echten Task auf der LAN-Sim (3 Achsen, Zeile G59.3, danach zurückgestellt), nach jeder Zeile eine Synch und ein neuer Inode:
+
+| MDI-Zeile | rc | Datei danach |
+|---|---|---|
+| `G10 L2 P9 X1 Y2 Z3 #5391=1 #5392=-1` | 1 | 1/2/3, Merker 1, Kinematik −1 |
+| Stempelzeile `#5392=0 #5393=30 #5394=1 #5391=1` | 1 | dieselben XYZ, Kinematik 0, A30 |
+| `G10 L20 P9 Z5 #5391=1 #5392=-1` | 1 | Z −5, Kinematik −1 |
+| `G10 L2 P9 X7 I3 #5391=1 #5392=-1` (scheitert erst beim Ausführen) | 3 | **XYZ alt, Kinematik −1** |
+
+- Der letzte Fall folgt aus der Quelle: `Interp::_execute` kopiert die Parameter vor `execute_block` (`rs274ngc_pre.cc`, v2.9.10 ab Z. 362). Für „unbekannt“ ist das die sichere Seite. **Ein voller Stempel darf deshalb nie im selben Block stehen**, auch nicht bei Clear oder getippten Werten, obwohl XYZ dort bekannt sind. Mit `rs274` nachgestellt: Bei einem G10, der wegen Radiuskorrektur scheitert, steht der Merker, der Offset nicht.
+- Was schon das Lesen abweist (`P77`), ändert nichts (nur mit `rs274` geprüft).
+- Fehlen die Stempelzeilen in der Parameterdatei, wird nur der Offset gesichert (nur mit `rs274` geprüft). Siehe Regel 3.
+
+#### Warum Kinematik −1 und kein neuer Merkerwert
+Ältere Leser kennen nur Merker 1. Eine 2 läsen sie als „nie gestempelt, also A0“. Mit Kinematik −1:
+
+| Leser | was er tut |
+|---|---|
+| Gateway aus development, `goto_zero_plan` | verweigert → Zero (Kinematik weder leer noch 0); der Text nennt fälschlich Plane |
+| alte Remap-Kopie, XYZ passt zufällig, A ≠ 0 | verweigert (`_kt != 0 and abs(a_touch) > 1e-9`) |
+| alte Remap-Kopie, XYZ passt nicht | „stale“, nimmt A0 mit Warnung: wie heute, nicht schlechter |
+
+Eine alte Remap-Kopie bleibt also eine Lücke, die nur das Nachziehen der installierten Konfiguration schließt (`config_sync_check.py` meldet sie).
+
+#### Die Regeln
+1. **Schreiben.** Clear (jede Zeile), Touch-off, `set_wcs` mit X/Y/Z: Block wie oben. Mit `began` gilt die Zeile im Gateway als unbekannt; geht nichts hinaus, bleibt sie, was sie war. R oder eine Rundachse allein: wie an `587018e8`, weder Aussage noch Stempel. Ohne A-Achse: nichts davon.
+2. **Schließen.** Stempelzeile nach DONE, wenn alle XYZ gesetzt wurden oder der Vorgänger **bestätigt** bekannt ist und Winkel und Kinematik passen (`wcs_stamp_decision`). Sonst bleibt −1 stehen; das ersetzt das heutige Löschen bei gemischten Winkeln und den Kommentar zur A0-Regel. Abbruch, Timeout oder Linkwechsel vor oder in der Stempelzeile: im Gateway unbekannt.
+3. **Drei Zustände im Gateway** je Zeile: unbekannt (Vorgabe), belegt leer (Merker 0, die A0-Regel gilt), Stempel. Aus der Parameterdatei wird ein Zustand erst nach DONE der Synch, neuem Inode, vollständig vorhandenen Zeilen und demselben Link. Übernommen wird in einem Schritt unter `_owned_store`; davor ändert sich nichts. Kein Pfad, Lesefehler, unlesbare Zahl, fehlende Zeilen: unbekannt.
+4. **Wann bestätigt wird.** Höchstens einmal je Zeile und Sitzung, wenn es gebraucht wird: vor → Zero in Machine und **vor** einem Teil-Touch-off oder Teileintrag, denn danach ist der Vorgänger weg. Damit ist auch der Neustart des Gateways zwischen Zeile und Sicherung gedeckt: Die alte, in sich stimmige Datei genügt nicht. In AUTO bei Maschine an verweigert LinuxCNC die Synch; der Auftrag schaltet ohnehin nach MDI, also zuerst die Umschaltung unter der Klasse des Auftrags, dann die Synch, dann die Entscheidung. Lässt sich der Stand nicht bestätigen: → Zero verweigert; der Teil-Touch-off geht hinaus und bleibt unbekannt.
+5. **Anzeige.** Bis zur Bestätigung zeigt die Oberfläche den Stand der Datei beim Verbinden wie heute; −1 und Lesefehler zeigen „unknown“. Nur Handlungen verlangen die Bestätigung.
+6. **M535** (`remap.py`): setzt vor seinem ersten G10 selbst Merker 1 und Kinematik −1. Am Ende stempelt es, außer die Maske ist nicht 7 **und** die Zeile war vorher −1. Das Gateway übernimmt nur nach DONE **und** fortgeschrittener `twp-datum-seq`, bei Teilmaske nur mit bestätigtem Vorgänger. Der alte Stempel wird nie als Erfolg gelesen.
+7. **Plane definieren** (`read_touchoff_pose`, also G68.2 und G68.3): Kinematik −1 wird **vor** dem XYZ-Vergleich geprüft und verweigert mit „Work offset record unknown — Clear it, then touch off“. Eine bereits definierte Plane, Orient, G69 und der Plane-Touch-off mit voller Maske bleiben möglich.
+8. **Koordinatenbasis.** Der Block ist eine eigene Schreibung: die Wirkung des G10-Teils plus die der Zuweisungen, nur für die eigene Schreibweise und nur auf Stempelzeilen; alles andere bleibt ALL. Die Bestätigung aus Regel 4 liegt vor der Koordinatenlesung des Auftrags, öffnet also nichts, was gerade bestätigt wurde. `wcs_record_after` fällt weg.
+
+#### R765 gegen v14
+
+| Befund | in v14 |
+|---|---|
+| MT-I235 | Es gibt keine zweite Buchung mehr, die vor der Übernahme schließen könnte. Abbruch oder Linkwechsel lassen die Zeile unbekannt; beim nächsten Gebrauch wird neu gelesen (Regel 3). |
+| MT-I236 | **Fällt nicht von selbst weg.** Vorgabe unbekannt, Regeln 3 und 4. Belegt leer, Clear und voller Touch-off bleiben regulär. |
+| MT-I237 | Ein verweigerter Vollversuch ändert nichts, die −1 des Vorgängers bleibt stehen. Bricht M535 mitten drin ab, steht −1 (Regel 6). |
+| MT-I238 | Regel 7, im Remap selbst. Folgeprobe auf der Sim: Clear auf gleiche Nullen, Stempelzeile fällt aus, G68.2 und G68.3 verweigern. |
+| MT-I239 | Kein Dateizugriff mehr auf dem Schreib- und Abbruchweg. Bei der Bestätigung bleibt die Synch unter der Sperre, das Lesen der Datei läuft unter `CommandLock.lent()`; danach fragt die nächste Schreibung wie immer nach einem Stopp. |
+| MT-I240 | **Unabhängig von der Merkdatei.** Capture prüft den Link nach der letzten Wartezeit und meldet den abgeschlossenen Schritt samt Verlust. |
+
+#### Was sich für den Bediener ändert
+Nur auf Maschinen mit A-Achse. Scheitert ein G10 erst beim Ausführen, gilt die Zeile als unbekannt, obwohl der alte Winkel noch stimmte. Ausweg wie sonst: Clear oder voller Touch-off.
+
+#### Nicht geschlossen
+- Schreibt ein **Programm** oder eine Tastroutine G54 selbst, bleibt der ältere Stempel stehen, und Machine → Zero vergleicht ihn heute nicht mit XYZ (`goto_zero_plan` nimmt den Winkel aus dem Cache). Das war schon vor D so. Siehe Q766-3.
+- Schreibt ein Programm nach −1 einen eigenen vollen G10, verweigert G68.x trotzdem: Der Remap kann das Fremde nicht erkennen.
+
+#### Tests
+Deine 14 Proben aus R765, soweit sie nicht die JSON-Datei selbst ansprechen; diese übersetze ich in denselben Fall ohne Datei und nenne jede. Dazu: jede Schreibstelle mit Abbruch vor und nach `began`, rc 3 und Timeout; Neustart mit alter stimmiger Datei und neuem Wert im Interpreter, gleiche XYZ; AUTO; fehlende Zeilen; Stopp während des Lesens; Zwillingstest der beiden Stempelmodule um −1 erweitert. Die 53 Mutanten und Abschnitt H gelten nicht weiter und werden neu geschrieben. Nativ: H neu, die Folgeprobe zu MT-I238, ein abgebrochener Touch-off mit anschließendem Neustart des Gateways.
+
+### Teil 2 · Plan v1: Reihenfolge an der belegten Befehlssperre (Folgepaket aus Q758-3)
+
+Eigenes Paket nach D. Der Pausenfall ist nur aus dem Quelltext abgeleitet, nicht gemessen; Schritt 0 klärt ihn.
+
+#### Der Fall
+Seite A sendet `G0 X1` und gleich danach `M3 S100`. `G0 X1` steht in der Reihe an der Sperre, `M3 S100` dahinter in der Schlange der Seite. Seite B drückt Spindel-Stopp. Hinaus gehen `G0 X1`, `spindle(0)`, dann das ältere `M3 S100`, alle mit `ok` (von Codex gemessen an `49dd6f0f` und `ff58eaa0`).
+
+Der letzte Tastendruck war ein Stopp, und die Spindel läuft. Dasselbe gilt nach dem Quelltext für Pause: `cycle_resume` fragt beim Schreiben nur, ob das Programm pausiert ist (`_controller_gate_refusal("resume")`). Genau das ist nach der Pause von B der Fall, also geht ein älteres Resume aus der Schlange von A danach hinaus (nicht gemessen; Schritt 0).
+
+#### Was heute gilt
+- Abort und E-Stop verwerfen bei ihrer Ankunft alles Wartende aller Seiten. Unverändert.
+- Ein Stopp, den der Halter der Sperre einlässt (`lent`), hält alles zurück, was vor ihm empfangen wurde (`Arrivals.stop_passed`). Unverändert.
+- Ein Stopp in seiner Reihe hält nur eines zurück: ein Jog-Stopp die älteren Jogs seiner Achsen (`jogs_stopped`, R707/R711).
+
+#### Die Regel
+Ein Stopp in seiner Reihe hält zurück, was vor ihm empfangen wurde, noch nicht geschrieben ist und **das, was er stoppt, wieder in Gang setzen kann**:
+
+| Stopp | hält zurück |
+|---|---|
+| `jog_stop`, `jog_stop_multi` | ältere Jogs seiner Achsen (wie heute) |
+| `spindle_stop` | Spindel an/±, jede MDI-Zeile, Programm Start / Step / Resume |
+| `cycle_pause` | Programm Start / Step / Resume, jede MDI-Zeile |
+| `jog_change`, `jog_lease_end` | nichts Neues (an ihr Lease gebunden) |
+
+- **Nach Empfang, nicht nach Erfolg.** Auch ein abgelehnter Stopp hält zurück, wie heute beim Jog-Stopp („booked or not“). Läuft `G0 X1` noch, lehnt LinuxCNCs Klasse den Spindel-Stopp ab; gerade dann darf das ältere `M3` nicht danach anlaufen.
+- **Jede MDI-Zeile**, nicht nur eine mit M3: Eine O-Zeile oder ein Remap kann die Spindel starten, und ein `G1` nach einem Spindel-Stopp schnitte mit stehender Spindel. Was die Spindel nehmen kann, sagt schon `_may_take_spindle` (Teil C); dieselbe Funktion, keine zweite Liste.
+- **Nicht betroffen:** Folgeschreibungen (`FollowUp`), Schreibungen der Stoppklasse, der eigene Ausschaltauftrag aus C (`errand`) — er hält niemanden zurück.
+- **Was nach dem Stopp empfangen wurde**, startet wie immer.
+
+#### Bau
+1. `arming.Arrivals`: neben `_jogs_stopped` je eine Marke `spindle` und `program` (`stopped(kind, received)`, `held_back_by(kinds, right)`). Rein, ohne LinuxCNC.
+2. Gesetzt, wenn der Stopp an der Reihe ist: in `_handle_locked`, gleich nach dem Eintritt, aus dem Befehlsnamen. Eine Stelle, vor jeder Ablehnung.
+3. Gefragt in `_write_refusal(call)`, der letzten Frage im Schreibfaden: welche Marken die Schreibung treffen, sagt der Aufruf (`spindle`; `mdi`; `auto` außer PAUSE).
+4. Antwort: `STOP_CAME_FIRST` nennt heute „release“, das gilt nur für Jogs. Für die anderen: „A stop came first — press again“.
+5. Keine neue Wartezeit, keine Sperre, kein Feld auf der Leitung, keine Oberfläche.
+
+#### Schritt 0 (vor dem Bau)
+Am Fake, durch die echten Schlangen zweier Verbindungen: der Spindelfall und der Pausenfall, rot am heutigen Stand. Ist der Pausenfall nicht erreichbar, fällt seine Zeile weg.
+
+#### Tests
+- Beide Fälle, dazu: derselbe Befehl **nach** dem Stopp empfangen geht hinaus; Touch-off und Jog anderer Achsen bei `jog_stop` unverändert; abgelehnter Stopp hält zurück; der Auftrag aus C hält nichts zurück; eine Run-from-line-Folge, deren Spindelstart noch kommt, endet nach dem Stopp eines anderen Bildschirms, ohne Spindel und ohne Programm.
+- Mutanten: jede Marke, jede Schreibart, `<` gegen `<=`, Setzen erst nach der Zulassung.
+- Nativ: ein Fall mit zwei Verbindungen (`G0`, `M3 S100` dahinter, Stopp der zweiten): Die Spindel steht am Ende.
+
+#### Bewusst nicht dabei
+- `machine_off` gegen ein älteres `machine_on` und `flood_off` / `mist_off` gegen ein älteres „an“: Diese Befehle tragen heute keine Nummer in der Ordnung (R706 MT706-02). Siehe Q766-6.
+- Eine allgemeine Regel „jeder Stopp hält alles Ältere zurück“: Jedes Loslassen einer Jog-Taste verwürfe dann einen wartenden Touch-off einer anderen Seite.
+
+
+### Fragen
+
+- **Q766-1:** Trägt v14, also die Aussage im selben Block statt der Merkdatei? Siehst du einen Weg, auf dem Offset und Aussage doch auseinanderlaufen?
+- **Q766-2:** Reicht Regel 4: bestätigt wird erst beim Gebrauch, bis dahin zeigt die Anzeige den Stand der Datei?
+- **Q766-3:** Soll D Machine → Zero auch verweigern, wenn der Stempel nicht mehr zu den bestätigten XYZ passt (fremder G10)? Ich empfehle nein: Tastroutinen schreiben G54 selbst, → Zero wäre danach auf jeder Maschine mit A gesperrt. Das braucht einen eigenen Plan, etwa Stempel nach der Tastroutine.
+- **Q766-4 (Reihenfolge):** Ist die Tabelle richtig, vor allem jede MDI-Zeile bei beiden Stopps?
+- **Q766-5 (Reihenfolge):** Hält auch ein abgelehnter Stopp zurück? Ich empfehle ja.
+- **Q766-6 (Reihenfolge):** Gehört `machine_off` gegen ein älteres `machine_on` hinein? Ich empfehle nein: Es braucht zwei Bildschirme, die im selben Augenblick Gegenteiliges drücken, und Maschine an bewegt für sich nichts.
