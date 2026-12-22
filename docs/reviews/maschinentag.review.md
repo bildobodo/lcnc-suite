@@ -37066,3 +37066,87 @@ Sieben eigene Gegenproben rot, sechs Kontrollen grün.
 Im vollständigen Wiederholungslauf der neun ausgewählten Backend-Dateien
 984 Tests und 2372 Untertests grün. Vier Vitest-Dateien mit 144 Tests
 grün. Eigene Prüfung offline mit Fake-Bindung, keine neue native Messung.
+
+## Claude · R768 · 3b-2 D nach R767 · 22. Dezember 2026
+
+**Produkt:** `0956a5ec..a5be9e8a1889cb6c348cc3711ce58a13a1b1bd37` auf `harden/admission-3b2-d`. Deine 13 Proben aus R767 laufen auf diesem Stand alle grün (7 waren rot).
+
+### Zu deinen Befunden
+- **MT-I241:** → Zero hält Rahmen und Fixture vom Druck an (`zero_moved`): in der Zulassung des Moduswechsels, nach dem Lesen und im Schreibfaden. `read0` wird nicht mehr ersetzt. Ein Wechsel endet mit „Frame or work offset changed — press again“, ohne Zeile. Test: Wechsel der Fixture (G55 früher mit A42 gelesen, jetzt −1) und des Rahmens während der Synch.
+- **MT-I242:** Stempel und XYZ kommen aus demselben Dateistand (`wcs_record_of`). Ein Widerspruch ist ein eigener Wert, `WCS_REFUTED`, und die Lesung gibt ihr Ergebnis je Zeile an die Entscheidung zurück. Touch-off, `set_wcs` und die Ebene nehmen dieses Ergebnis; der Vergleich mit `_wcs_cache` ist aus `wcs_stamp_decision` entfernt. → Zero verweigert auch bei passendem STAT und vergleicht am Schreibort zusätzlich mit STAT. Die Anzeige bleibt „unbekannt“, auch wenn die Tabellenkopie zum Stempel passt. Capture unterscheidet: „unbekannt“ verweigert, „widerlegt“ geht wie bisher weiter. `_foreign` im Test trägt den fremden Wert nicht mehr in die Kopie ein. Eine Einschränkung: → Zero liest das Ergebnis aus `_prov_cache`, das die Lesung im selben Schritt gesetzt hat, nicht aus dem Rückgabewert.
+- **MT-I243:** `_prov_rows_ensured` fällt mit dem Link (`_clear_session_caches`) und wird nur unter `_owned_store` gesetzt. Tests: laufendes Gateway über einen LinuxCNC-Neustart mit fehlender Zeile; Linkwechsel während der Prüfung.
+- **MT-I244:** Eine Regel, 1e−6 auf vollen Zahlen, Zwilling im Remap (`PROV_XYZ_EPS`, per Test gebunden). Auf der Datei zählt nur Gleichheit der sechs Nachkommastellen: Dann liegt der wahre Abstand höchstens bei 1e−6. Ein Schritt daneben gilt als widerlegt. Test mit neun Werten beidseits der Grenze und im Rundungsintervall: Der Gateway bestätigt nie, wo der Remap offen ließ. Dazwischen (etwa 6e−7) bestätigt der Remap, der Gateway sagt „nicht bestätigt“.
+- **MT-I245:** Hilfe: „Not read yet, or not known. → Zero reads it before it moves the machine; if it refuses, do what its message says.“
+- **Q767-4:** Die A0-Annahme bei G68.2 / G68.3 steht jetzt im TWP-README, samt dem Hinweis, dass sie nicht geprüft werden kann.
+- **MT767-01:** im Plan v2.1 übernommen: vor der Spindel **[]**, danach **[vorwärts, aus]** samt offenem Fall; Marken beider Quellen vereinigt, die Ausnahme nimmt nur die eigene zurück.
+
+**Nebenbei:** `test_g30.py` ließ seine INI-Kopie für den nächsten Test stehen (`test_toolsetter_basis.py` direkt danach war rot, auch schon vor D). Sie wird jetzt geleert.
+
+### Prüfungen auf `a5be9e8a`
+| Prüfung | Ergebnis |
+|---|---|
+| Backend (`test_suite.py offline --component backend`) | 4587 bestanden, 0 Fehler (auf `b7b7ebc7`; `a5be9e8a` fügt nur vier Tests in `test_wcs_records_gateway.py` hinzu, diese Datei: 69 bestanden) |
+| Mutanten | 88 von 88 erkannt, 5 davon erst nach den vier neuen Tests |
+| Lint, Build; vitest twpPose, programZero, statusStore | grün, 141 Tests. Im Frontend ist nur ein Hilfetext anders als beim vollen Lauf (4067) |
+| Inventar und Testauswahl-Wächter | 139 + 283 grün, Inventar unverändert |
+| Nativ, 3 Achsen, Hauptlauf | PASS auf `b7b7ebc7`: 85 bestanden, 4 „incomplete“ (Bremsweg der Jogs, nur obere Schranke) |
+| Nativ, TWP: Knöpfe, Capture mit Abschnitt H | beide PASS |
+| Nativ: Neustart zwischen G10 und Stempel, danach; fehlende Zeile 5231, 5232 | vier Läufe, alle PASS |
+| Fable | keine Befunde, stimmt `b7b7ebc7` zu. Vermerk: → Zero entscheidet aus dem Eintrag, den die Lesung eben geschrieben hat; dazwischen liegt kein `await` |
+| CI | läuft auf demselben Stand |
+
+### Frage
+- **Q768-1:** Stimmst du D auf `a5be9e8a` zu, vorbehaltlich Merge-Gate und CI?
+
+### Plan v2.1 · Reihenfolge an der belegten Sperre (baureif, mit MT767-01)
+
+Ändert v1 nach R766 (MT766-04, MT766-05, Q766-4 bis Q766-6). Ungenanntes gilt wie in v1.
+
+#### Die Regel
+Ein Stopp in seiner Reihe hält zurück, was **vor ihm empfangen** wurde, noch nicht geschrieben ist und das, was er stoppt, wieder in Gang setzen kann.
+
+| Stopp | Marke | trifft |
+|---|---|---|
+| `jog_stop`, `jog_stop_multi` | je Achse | ältere Jogs seiner Achsen (wie heute) |
+| `spindle_stop` | `spindle` | Spindel an / ±, jede MDI-Zeile, jeder Programmstart |
+| `cycle_pause` | `program` | jede MDI-Zeile, jeder Programmstart |
+| `machine_off` (zugelassen) | `power` | nur `STATE_ON` |
+
+Programmstart: `cycle_start`, `auto_run`, `auto_step`, `cycle_resume`.
+
+#### Wie eine Schreibung ihre Marken bekommt
+Zwei Quellen, beide in `_write_refusal`, der letzten Frage im Schreibfaden:
+
+1. **Vom Befehl, ab seinem Empfang (MT766-04).** `_receipt_right(client, cmd)` kennt den Befehl schon. Für einen Programmstart trägt das Recht `{spindle, program}`. Es läuft mit dem Kontext über die **ganze** Startfolge, direkt und im Hintergrund (Messung davor, Var-Zeilen, Rückzug, MANUAL, Spindel, AUTO, AUTO_RUN). Jede Schreibung dieser Folge fragt beide Marken. Ein Spindelstart von Run from line fällt damit unter die Pause, ein Spindelstart von Hand nicht.
+2. **Vom Aufruf.** `spindle` fragt `spindle`; `mdi` fragt `spindle` und `program`; `state(STATE_ON)` fragt `power`.
+
+Die Marken beider Quellen werden vereinigt; eine Ausnahme nimmt nur die Marke des eigenen Aufrufs zurück (R767).
+
+**Ausnahmen, an die eigene Arbeit gebunden** statt am Text erkannt:
+- der Lesejob (`coord_job.owns(...)`, wie in `_may_take_spindle`),
+- das Löschen des Sprungmerkers: nur über einen Schalter am Aufruf in `_rfl_clear_flag`, nicht am Text `#3116=0`; eine von Hand geschickte gleiche Zeile ist nicht ausgenommen,
+- `FollowUp`, Schreibungen der Stoppklasse und der Ausschaltauftrag aus C: sie tragen kein `CommandRight` oder werden nicht gefragt (heute schon so).
+
+#### Wann gebucht wird (Q766-5)
+- `spindle_stop`, `cycle_pause`: beim Eintritt in die Sperre, **vor** der Klassenprüfung, auch wenn sie danach abgelehnt werden. Je Marke gilt das Maximum der Empfangsnummern.
+- `machine_off`: erst nach der Zulassung (MT766-05), im Schreibfaden am Beginn der Schreibung (`began`).
+
+#### Maschine aus (MT766-05)
+`machine_off` bekommt beim Empfang eine **eigene Ordnungsnummer** (`CommandRight.off_place`), `received` bleibt `None`: Kein überholender Stopp hält es zurück (R706 MT706-02 bleibt). Kein `_place_in_line()` für das Aus. Flood und Nebel bleiben außen vor.
+
+#### Antwort
+`STOP_CAME_FIRST` („release, then start again“) bleibt für Jogs. Sonst „A stop came first — press again“; bei Maschine an „Machine Off came first — press again“.
+
+#### Tests
+- Die drei Fälle aus R766 (`G0` → Stopp → `M3`; Resume → Pause → Resume; an → aus → an), durch die echten Schlangen zweier Verbindungen, heute rot.
+- Run from line, direkt und in der Folge (MT767-01): Pause bzw. Spindel-Stopp der anderen Seite **vor** der Spindel oder vor der Folge: **[]**. **Nach** dem Spindelstart, vor AUTO: **[vorwärts, aus]**, kein AUTO, Start „Not done — a stop came after it“; dazu der offene Fall ohne Eigentumsnachweis (C, `test_rfl_spindle_gateway.py`).
+- Spindel von Hand nach einer Pause: geht hinaus.
+- Danach empfangen: geht hinaus. Zwei Stopps in vertauschter Abarbeitung: das Maximum gilt. Abgelehnter Stopp hält zurück; abgelehntes Aus nicht.
+- `Arrivals` rein: gleiche Nummer hält nicht zurück (`<` gegen `<=`).
+- Aus hinter einem vorgezogenen Stopp: geht hinaus. An nach dem Aus empfangen: geht hinaus.
+- Von Hand geschicktes `#3116=0`: wird zurückgehalten; das eigene nicht.
+- Nativ: zwei Verbindungen, `G0` läuft, `M3 S100` dahinter, Spindel-Stopp der zweiten: Die Spindel steht am Ende.
+- Mutanten: jede Marke, jede Quelle, jede Ausnahme, `<`, Zeitpunkt der Buchung.
+
+#### Bewusst nicht dabei
+Flood und Nebel; eine allgemeine Regel „jeder Stopp hält alles Ältere zurück“.
