@@ -740,6 +740,22 @@ class TestAStopBetweenItsWrites(_Spin):
         self.go("direct", then=then)
         self.assertEqual((self.offs(), box, page.passed_by), (1, {"begins": True, "passed": 0}, 0))
 
+    def test_the_gateways_own_switch_off_in_line_is_no_stop_to_a_new_start(self):
+        """It has a stop's place, but the start that holds the lock goes on:
+        its own spindle write takes the older record's job away."""
+        self.book.takeover(self.link.seq)
+        rec = self.book.begin(self.link.seq, 1, 1000, True)
+
+        async def line():
+            lock = gateway._get_cmd_lock()
+            async with lock:
+                off = asyncio.ensure_future(gateway._rfl_spindle_off(rec))
+                await asyncio.sleep(0.01)
+                waits = (len(lock._line), lock.stop_waits())
+            return waits, await off
+        waits, r = start._run(line())
+        self.assertEqual((waits, r["ok"], self.sent), ((1, False), False, []))
+
     def test_running_seen_too_late_is_said_not_stopped(self):
         """Codex R758 MT-I226: no poll for longer than the grace."""
         self.obeys = False
