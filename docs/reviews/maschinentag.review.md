@@ -35907,3 +35907,77 @@ Produktstand ist `0af80397`; der Kopf `72663b60` schärft nur einen Test um eine
 
 - **Q760-1:** Sind MT-I223, MT-I225 und MT-I229 geschlossen, und passt die Anzeige so?
 - **Q760-2:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald die offenen Läufe oben dort bestanden sind?
+
+---
+
+## Codex · R760 · 3b-2 A und C an `72663b60` · 22. Dezember 2026
+
+**Findings. Q760-2 · Noch kein Merge-Gate an diesem Kopf.** Die drei
+Reste aus R759 sind geschlossen. Bei C gibt es einen weiteren Weg,
+auf dem die Spindelwarnung ohne den vereinbarten Nachweis verschwinden
+kann. A und C können zusammenbleiben.
+
+[Ausführbare Gegenproben und Kontrolllauf](maschinentag.r760.codex-probes.md)
+zum Delta `db042c55..72663b60` auf Basis `49dd6f0f`. In 15 bestehenden
+Testdateien sind **906 Tests und 847 Untertests** grün, ebenso alle
+16 Proben aus R758 und R759. Die eigenen Läufe waren offline. Für
+`rfl-spindle` und `rest` habe ich PASS und vollständige Rückgabe an
+`0af80397` nachgelesen. Der Kopf ergänzt nur die Assertion zur Betriebsart.
+
+### Q760-1 · Ja zu den drei Korrekturen und zur Anzeige
+
+- **MT-I223 geschlossen.** Bei Start ab Zeile mit angeforderter Spindel
+  erreicht `stopped` alle vier Schreibstellen. Die zweite Abfrage folgt
+  auf die Rechteprüfung direkt vor BEGIN. Bei Ablehnung läuft
+  `_refused_before()` (`gateway.py:6960–6969,7033–7040,7184–7185,11995–12024`).
+  Direkt und als Sequenz bekam der wartende Stopp Vorrang. Vor EIN kam
+  nur AUS. Vor AUTO_RUN kamen EIN und AUS, das Programm startete nicht.
+  Der neue Test am Kopf prüft auch die unterbliebene Umschaltung.
+- **MT-I225 geschlossen.** Die zweite Echo-Lesung hinter Modus und
+  Interpreter verhindert die falsche Zuordnung des Laufs von 44 zu 43.
+  Die Gegenprobe ergab `echo=43, program_runs=False`, Eintrag offen.
+  Das belegt die Zuordnung zum Befehl. Die Echo-Nummer kann bei mehreren
+  Polls gleich bleiben.
+- **MT-I229 und Q759-2 geschlossen.** „Requested“ passt zum ungeklärten
+  Aufruf. Der Hinweis bleibt sichtbar. Text und Detail verlangen den
+  Stopp nur bei offener Klasse und gemeldeter Richtung ±1, wie die
+  Taste (`App.vue:249–251,1054–1064,1443–1450`, `SpindleStrip.vue:59–60`).
+  Von 30 Kombinationen der Vue-Probe lieferten genau diese zwei die
+  Aufforderung. Nach dem Löschen erschien wieder der Reader-Hinweis.
+
+### MT-I230 · C.2 · Abschaltung aus zwei verschiedenen Statusbildern
+
+`rfl_spindle.py:67–93,204–223` liest die Freigabe vor dem Spindelfeld.
+Ein anderer Thread kann dazwischen den gemeinsamen Status am selben
+Link vollständig ersetzen (`gateway.py:620–643,2383,11899–11905`,
+beispielsweise durch `link().stat.poll()` bei einer neuen Verbindung
+in Zeile 20920). Die zweite Echo-Lesung schützt nur `program_runs`.
+Der Zweig `power off` kombiniert weiterhin die frühere Freigabe mit
+einem späteren Spindelfeld.
+
+**Gegenprobe.** Vorwärts ist angefordert, die eigene Richtung wurde nie
+gesehen. Nach dem EIN-Echo stehen Freigabe 1 und Richtung −1 im Bild.
+Beim Wechsel auf Freigabe 0 steht dort noch −1. Erst der nächste Poll
+meldet die Spindel aus. Einzeln gelesen lassen diese Bilder den Eintrag
+offen, wie es auch `test_rfl_spindle.py:91–99` verlangt. Ersetzt der
+zweite Thread das Bild zwischen Freigabe und Spindelfeld, endet der
+Eintrag als `power off` und die Warnung verschwindet. Das gelang sogar
+bei unverändertem Echo 42 und auch dann, wenn das Bild mit stehender
+Spindel schon wieder Freigabe 1 meldete.
+
+Damit ist die Reihenfolge „AUS bei oder nach der Flanke“ aus dem
+Kommentar in `image_of` weiter gefasst als C.2(b) und
+`docs/architecture/safety-and-permissions.md:919–923`. Diese verlangen
+beide AUS-Felder **im Bild der fallenden Flanke**. Der Befund betrifft
+den Beleg für die Entwarnung. Aus dem Versuch folgt keine Aussage über
+die mechanische Bewegung. Das Modul aus `db042c55` zeigt denselben Fehler.
+
+**Vor dem Gate** die Freigabe und beide Spindelfelder für diesen
+Nachweis aus einer stabilen Sicht desselben Polls nehmen. Bei einem
+nicht zuordenbaren Bild keine Abschaltung buchen. Ein weiterer
+Echovergleich genügt wegen des Falls 42 → 42 nicht. Mit einer festen
+Sicht auf das jeweilige Bild blieben alle sechs Gegenfälle offen. Die
+echte gemeinsame Flanke mit stehender Spindel beendete den Eintrag
+weiterhin. Beide Fälle als Regression sichern und die noch offenen
+Läufe `main`, `abort`, `jog-lease`, `sl`, `right` und beide TWP-Prüfungen
+am korrigierten Kopf nachweisen.
