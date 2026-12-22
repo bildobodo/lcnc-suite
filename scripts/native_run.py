@@ -173,7 +173,7 @@ LATCH_STOP_S, LATCH_POST_S, RECOVERY_POST_S = 0.9, 1.5, 1.0
 #: how long the latch step waits for the first frame after the continue
 LATCH_RESUME_WAIT_S = 10.0
 VARIANTS = ("latch-delayed", "jog-lease", "parse-basis", "p4", "p2b", "p2b-builds", "p5", "abort", "sl", "sl-noclock",
-            "right", "last-screen")
+            "right", "last-screen", "rest")
 #: the last screen (operator 2026-12-16): without a screen for this long in the
 #: reload case (the marks and the hello still fit into the 3 s); watched on after the end (the oneshot's 0.5 s and the hold's
 #: 1 s inside it); X moves at F1500 through every case, 12 s to its target
@@ -5121,6 +5121,156 @@ def last_screen_cases():
     return ("last-screen", step)
 
 
+REST_START = (300.0, 300.0, -50.0)       # G53, inner
+REST_ERROR_LINE = "G1 X1 F0"             # the interpreter refuses it: no feed rate, no motion
+REST_SETTLE_S = 1.0                      # watched after a refusal: nothing it named moves
+
+
+def _said(c, cmd, **kw):
+    """The refusal's text or "taken" — one attempt, never asked again."""
+    from test_support.live_session import Refused as SessionRefused
+    try:
+        c.start_program(cmd, **kw) if cmd in START_CMDS else c.request(cmd, **kw)
+    except SessionRefused as e:
+        return str(e).split(" refused: ", 1)[-1]
+    return "taken"
+
+
+def rest_cases():
+    """3b-2 A on the real task. An MDI line the interpreter refuses leaves the
+    controller's error: the next line is refused, moves nothing and does not
+    clear it; Manual clears it, then the line runs. Standing in MANUAL with an
+    error, the plain choice changes nothing, Manual chosen AGAIN clears it —
+    and is refused without an error. A program start at an error starts
+    nothing. Lines another NML client queued (VP-I30) are not dropped: the
+    gateway's line goes out only once they have all run."""
+    def step(ctx):
+        import linuxcnc
+        c, rows = ctx["client"], ctx.setdefault("rows", [])
+        raw, stat = linuxcnc.command(), linuxcnc.stat()
+        MANUAL, MDI = linuxcnc.MODE_MANUAL, linuxcnc.MODE_MDI
+
+        def error(want, what, mode=None):
+            try:
+                _wait(c, lambda s: s.get("controller_error") is want and mode in (None, s.get("task_mode")), 5, what)
+            except RuntimeError:
+                pass
+            return c.status.get("controller_error")
+
+        def moved(x0):
+            """The farthest X left x0 in the settle time, rounded to 0.01."""
+            far, end = 0.0, time.monotonic() + REST_SETTLE_S
+            while time.monotonic() < end:
+                far = max(far, abs(_pos(c.status, 0) - x0))
+                time.sleep(0.02)
+            return round(far, 2)
+
+        def runs_to(x):
+            """The line to X runs now (asked again only while busy)."""
+            end = time.monotonic() + 5
+            while (said := _said(c, "mdi", text=f"G53 G0 X{x:g}")) != "taken" and time.monotonic() < end:
+                time.sleep(0.1)
+            if said != "taken":
+                return said
+            try:
+                _wait(c, lambda s: _near(s, (x, REST_START[1], REST_START[2]), 0.02), 20, "the line's end")
+            except RuntimeError as e:
+                return str(e)
+            return "ran"
+
+        def inject():
+            """An error while task stands in MANUAL: another client's MDI line,
+            which task refuses there."""
+            raw.mdi("G4 P0")
+            return error(True, "the injected error", MANUAL)
+
+        # ── a refused line in MDI ──
+        _to(c, *REST_START)
+        facts = [("the wrong line", "taken", _said(c, "mdi", text=REST_ERROR_LINE)),
+                 ("the error shows", True, error(True, "the error"))]
+        facts += [("the next line", nc.REST_ERROR_WORD, _said(c, "mdi", text="G53 G0 X310")),
+                  ("it moved X by", 0.0, moved(REST_START[0])),
+                  ("the error still stands", True, c.status.get("controller_error")),
+                  ("the task's mode", MDI, c.status.get("task_mode")),
+                  ("Manual", "taken", _said(c, "set_mode", mode=MANUAL)),
+                  ("the error after Manual", False, error(False, "Manual cleared it", MANUAL)),
+                  ("the mode after Manual", MANUAL, c.status.get("task_mode")),
+                  ("the line after Manual", "ran", runs_to(310.0))]
+        rows.append(nc.eval_rest("rest-typo", facts))
+
+        # ── Manual chosen again ──
+        c.request("set_mode", mode=MANUAL)
+        _wait(c, lambda s: s.get("task_mode") == MANUAL and s.get("controller_error") is False, 5, "MANUAL, no error")
+        facts = [("again without an error", nc.REST_CHANGED_WORD, _said(c, "set_mode", mode=MANUAL, reselect=True)),
+                 ("the injected error", True, inject()),
+                 ("the plain choice", "taken", _said(c, "set_mode", mode=MANUAL))]
+        time.sleep(REST_SETTLE_S)
+        facts += [("the error behind it", True, c.status.get("controller_error")),
+                  ("a line", nc.REST_ERROR_WORD, _said(c, "mdi", text="G53 G0 X320")),
+                  ("it moved X by", 0.0, moved(310.0)),
+                  ("the mode it left", MANUAL, c.status.get("task_mode")),
+                  ("Manual again", "taken", _said(c, "set_mode", mode=MANUAL, reselect=True)),
+                  ("the error after it", False, error(False, "Manual again cleared it", MANUAL)),
+                  ("the line then", "ran", runs_to(320.0))]
+        rows.append(nc.eval_rest("rest-reselect", facts))
+
+        # ── a program start, with and without the spindle first ──
+        path = _load_program(ctx, c, "native_rest.ngc", "G21 G90 G94\nG53 G0 X330\nM2\n")
+        c.request("set_mode", mode=MANUAL)
+        _wait(c, lambda s: s.get("task_mode") == MANUAL and s.get("controller_error") is False, 5, "MANUAL, no error")
+        o = dict(c.preview_origin or {})
+        facts = [("the injected error", True, inject()),
+                 ("Cycle Start", nc.REST_ERROR_WORD, _said(c, "cycle_start")),
+                 ("Run from line with the spindle", nc.REST_ERROR_WORD,
+                  _said(c, "auto_run", line=2, file=str(path), version=o.get("version"), source=o.get("source"),
+                        spindle_dir="forward", spindle_speed=1000))]
+        spun, end = 0.0, time.monotonic() + REST_SETTLE_S
+        while time.monotonic() < end:
+            stat.poll()
+            spun = max(spun, abs(stat.spindle[0]["speed"]), abs(stat.spindle[0]["direction"]))
+            time.sleep(0.02)
+        facts += [("the spindle", 0.0, float(spun)), ("X moved by", 0.0, moved(320.0)),
+                  ("the mode they left", MANUAL, c.status.get("task_mode")),
+                  ("Manual again", "taken", _said(c, "set_mode", mode=MANUAL, reselect=True)),
+                  ("the error after it", False, error(False, "Manual again cleared it", MANUAL))]
+        _when_free(c, "cycle_start")
+        try:
+            _wait(c, lambda s: _near(s, (330.0, REST_START[1], REST_START[2]), 0.02)
+                  and s.get("interp_state") == linuxcnc.INTERP_IDLE, 20, "the program's end")
+            facts.append(("Cycle Start then", "ran", "ran"))
+        except RuntimeError as e:
+            facts.append(("Cycle Start then", "ran", str(e)))
+        rows.append(nc.eval_rest("rest-start", facts))
+
+        # ── another client's queued lines ──
+        runs_to(300.0)
+        _wait(c, lambda s: s.get("task_mode") == MDI, 5, "MDI")
+        for line in ("G4 P0.4", "G53 G0 X304", "G4 P0.4", "G53 G0 X308", "G4 P0.4", "G53 G0 X312"):
+            raw.mdi(line)
+        refused, queued, end, x_at, said = 0, 0, time.monotonic() + 15, None, None
+        while time.monotonic() < end:
+            stat.poll()
+            queued = max(queued, stat.queued_mdi_commands)
+            x_at = round(stat.joint_actual_position[0], 2)
+            said = _said(c, "mdi", text="G53 G0 X340")
+            if said == "taken":
+                break
+            refused += 1
+            time.sleep(0.02)
+        try:
+            _wait(c, lambda s: _near(s, (340.0, REST_START[1], REST_START[2]), 0.02), 20, "the gateway's line")
+            ran = "ran"
+        except RuntimeError as e:
+            ran = str(e)
+        row = nc.eval_rest("rest-foreign-queue", [
+            ("lines waited in the queue", True, queued > 0), ("refused meanwhile", True, refused > 0),
+            ("the gateway's line at last", "taken", said), ("X when it was sent", 312.0, x_at), ("it", "ran", ran)])
+        rows.append({**row, "refused": refused, "most_queued": queued})
+        _when_free(c, "unload_file")
+        return rows
+    return ("rest", step)
+
+
 def _pos(st, axis):
     pos = st.get("joint_pos")
     return pos[axis] if isinstance(pos, list) and len(pos) > axis else None
@@ -5176,6 +5326,8 @@ def main(argv=None) -> int:
         steps = base + [home_cases(joints), abort_cases()]
     elif a.variant == "right":
         steps = base + [home_cases(joints), right_cases()]
+    elif a.variant == "rest":
+        steps = base + [home_cases(joints), rest_cases()]
     elif a.variant == "last-screen":
         steps = base + [home_cases(joints), last_screen_cases()]
     else:
