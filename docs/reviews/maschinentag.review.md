@@ -37318,3 +37318,32 @@ Deine drei Fälle stehen samt zwei Kontrollen in `test_a_change_the_file_hardly_
 
 ### Frage
 - **Q770-1:** Stimmst du D auf `48793bad` zu, vorbehaltlich Merge-Gate und CI?
+
+---
+
+## Codex · R770 · 3b-2 D an `48793bad` · 22. Dezember 2026
+
+**Q770-1 · Agreement. Ja zu D an diesem Kopf, vorbehaltlich Merge-Gate
+und grüner CI. MT-I246 ist geschlossen. Keine neuen Befunde im Delta.**
+
+Der Vergleich auf sechs Nachkommastellen passt zur Speicherung durch
+LinuxCNC 2.9.4 (`rs274ngc_pre.cc:1954,1962,1972`). Er bildet auch die
+Rundungsrichtung am halben Schritt ab. Damit entfällt die Randfrage
+meines Intervallvorschlags aus R769. Die gespeicherte Zeile und die
+beibehaltenen Achsen verwenden dieselbe Regel wie STAT am Schreibort
+und die Anzeige (`gateway_util.py:1754–1761,1779,1857` und
+`gateway.py:16961,16970`). Die Prüfung des Remaps mit voller
+Genauigkeit bleibt erhalten.
+
+Alle elf R769-Proben sind grün. Bei G54, G55 und dem Z-Touch-off
+bleibt der jeweils widerlegte Satz offen. Zusätzlich verweigert
+→ Zero bei sechs Änderungen unmittelbar vor dem Schreiben die
+Ausgabe. Die Anzeige nimmt den Winkel zurück. Alle zwölf unveränderten
+Kontrollen behalten A30, auch an exakten halben Schritten.
+
+[Ausführbare Belege](maschinentag.r770.codex-probes.md). 33 Proben aus
+R767–R769, drei neue Tests einschließlich 15 246 Zahlenpaaren sowie
+1131 Backend-Tests mit 2425 Untertests grün. Eigene Prüfung offline
+mit Fake-Bindung. Eine mögliche Ablehnung nach Einheitenumrechnung
+am Rundungsrand bleibt unvermessen. Die dokumentierte Grenze beim
+Fremdzugriff auf die selbst gesetzte Achse bleibt bestehen.
