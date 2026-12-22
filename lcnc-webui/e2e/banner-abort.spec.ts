@@ -145,7 +145,8 @@ for (const vp of VPS) {
 // Codex R763 MT-I233 / MT-I234: the safety chain's line, the open spindle's
 // mark and the widest row of buttons together, then both notes in the message
 // center over a full list — each still readable, the list still in reach.
-for (const vp of VPS.filter(v => v.width <= 1280)) {
+// 1024: the narrowest width class with both on one line.
+for (const vp of [...VPS.filter(v => v.width <= 1280), { name: "1024-touch", width: 1024, height: 768, touch: true }]) {
   test(`the chain line, the spindle's mark and the message list all keep their room — ${vp.name}`, async ({ page }) => {
     test.setTimeout(60_000);
     const REASON = "watchdog (webui-safety) not connected — heartbeat safety inactive; trip latch (webui-hb-latch) not in HAL — stall would not trip ESTOP";
@@ -181,7 +182,7 @@ for (const vp of VPS.filter(v => v.width <= 1280)) {
 
     await mark.click();
     const notes = page.locator(".msgContent .statusNote.error");
-    const reach = (sel: string) => page.locator(sel).first().evaluate(el => {
+    const reach = (sel: string) => page.locator(sel).evaluate(el => {
       el.scrollIntoView({ block: "center", behavior: "instant" });
       const r = el.getBoundingClientRect(), x = r.x + r.width / 2;
       let hit = 0;
@@ -192,7 +193,8 @@ for (const vp of VPS.filter(v => v.width <= 1280)) {
       await say(chain, open);
       await expect(notes).toHaveCount(chain && open ? 2 : 1);
       await settleLayout(page);
-      for (const sel of [".msgTable tbody tr", ".msgTable tbody tr:last-child", ".msgSearchRow", ".msgContent .statusNote.error"])
+      for (const sel of [".msgTable tbody tr:first-child", ".msgTable tbody tr:last-child", ".msgSearchRow",
+                         ...(chain && open ? ["nth=0", "nth=1"] : ["nth=0"]).map(n => `.msgContent .statusNote.error >> ${n}`)])
         expect(await reach(sel), `${sel} in reach (chain ${!!chain}, spindle ${open})`).toBeGreaterThan(0.9);
     }
   });
