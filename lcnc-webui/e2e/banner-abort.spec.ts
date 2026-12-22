@@ -53,7 +53,7 @@ async function whole(page: Page, sel = ABORT): Promise<Whole> {
 }
 
 async function bannerState(page: Page, state: string) {
-  await ctl({ op: "status_delta", envelope: { safety_trip: null }, data: { program_unconfirmed: null } });
+  await ctl({ op: "status_delta", envelope: { safety_trip: null, safety_chain_incomplete: null, rfl_spindle_open: null }, data: { program_unconfirmed: null } });
   switch (state) {
     case "rest": await setLayoutState(page, P, "homed"); break;
     case "running": await setLayoutState(page, P, "running"); break;
@@ -70,6 +70,11 @@ async function bannerState(page: Page, state: string) {
       for (let i = 0; i < 3; i++) await ctl({ op: "raw", frame: { type: "reply", cmd: "banner-probe", ok: false, error: MESSAGE } });
       await expect(page.locator(".statusBanner")).toContainText("SAFETY TRIPPED");
       await expect(page.locator(".statusBanner").getByRole("button", { name: "Acknowledge", exact: true })).toBeVisible();
+      break;
+    case "chain-spindle":
+      await setLayoutState(page, P, "running");
+      await ctl({ op: "status_delta", envelope: { safety_chain_incomplete: MESSAGE, rfl_spindle_open: { direction: 1, speed: 1000 } }, data: {} });
+      await expect(page.locator(".statusBanner .bannerBehind")).toBeVisible();
       break;
     case "all-actions":
       // the widest set that stands together: a line with its button (Load
@@ -97,7 +102,7 @@ const VPS: LayoutViewport[] = [
   // 14.7 px
   { name: "portrait-150-css", width: 595, height: 795, touch: false },
 ];
-const STATES = ["rest", "running", "message-running", "paused", "disarmed", "estop", "trip", "all-actions"];
+const STATES = ["rest", "running", "message-running", "paused", "disarmed", "estop", "trip", "chain-spindle", "all-actions"];
 
 for (const vp of VPS) {
   test(`always there, live, whole, the other buttons' size, one place in every state — ${vp.name}`, async ({ page }) => {
@@ -134,6 +139,64 @@ for (const vp of VPS) {
     }
     expect(rows.some(r => r.peers.length > 0), "a state with banner buttons beside the Abort").toBe(true);
     expect(fail).toEqual([]);
+  });
+}
+
+// Codex R763 MT-I233 / MT-I234: the safety chain's line, the open spindle's
+// mark and the widest row of buttons together, then both notes in the message
+// center over a full list — each still readable, the list still in reach.
+// 1024: the narrowest width class with both on one line.
+for (const vp of [...VPS.filter(v => v.width <= 1280), { name: "1024-touch", width: 1024, height: 768, touch: true }]) {
+  test(`the chain line, the spindle's mark and the message list all keep their room — ${vp.name}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    const REASON = "watchdog (webui-safety) not connected — heartbeat safety inactive; trip latch (webui-hb-latch) not in HAL — stall would not trip ESTOP";
+    await openLayout(page, P, vp);
+    await setLayoutState(page, P, "unhomed");
+    await ctl({ op: "raw", frame: { type: "status_error", error: "probe: LinuxCNC gone" } });
+    const say = (chain: string | null, open: boolean) => ctl({ op: "status_delta",
+      envelope: { safety_chain_incomplete: chain, rfl_spindle_open: open ? { direction: 1, speed: 1000 } : null }, data: { spindle_direction: 0 } });
+    const banner = page.locator(".statusBanner"), line = banner.locator(".bannerContent > .bannerError");
+    const mark = banner.locator(".bannerBehind");
+    await say(REASON, false);
+    for (let i = 0; i < 12; i++) await ctl({ op: "raw", frame: { type: "reply", cmd: "banner-probe", ok: false, error: `probe ${i}` } });
+    for (const name of ["Home All", "Refresh", "12 messages", "Abort"])
+      await expect(banner.getByRole("button", { name, exact: true })).toBeVisible();
+    await expect(line).toContainText("SAFETY CHAIN INCOMPLETE");
+    const at = () => page.evaluate(() => {
+      const box = (sel: string) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r && [r.x, r.y, r.width, r.height]; };
+      const m = document.querySelector(".bannerBehind"), c = document.querySelector(".bannerContent")!.getBoundingClientRect();
+      const r = m?.getBoundingClientRect();
+      return { abort: box("[data-banner-abort]"), banner: box(".statusBanner"), line: box(".bannerContent > .bannerError")![2]!,
+               cut: m ? m.scrollWidth - m.clientWidth : 0, over: r ? Math.max(r.right - c.right, c.left - r.left, r.bottom - c.bottom, c.top - r.top) : 0 };
+    });
+    await settleLayout(page);
+    const alone = await at();
+    await say(REASON, true);
+    await expect(mark).toBeVisible();
+    await settleLayout(page);
+    const both = await at();
+    expect({ abort: both.abort, banner: both.banner }, "nothing moves").toEqual({ abort: alone.abort, banner: alone.banner });
+    expect(both.line, "the safety line stays readable").toBeGreaterThan(150);
+    expect(both.cut).toBeLessThanOrEqual(0);
+    expect(both.over).toBeLessThanOrEqual(0.5);
+
+    await mark.click();
+    const notes = page.locator(".msgContent .statusNote.error");
+    const reach = (sel: string) => page.locator(sel).evaluate(el => {
+      el.scrollIntoView({ block: "center", behavior: "instant" });
+      const r = el.getBoundingClientRect(), x = r.x + r.width / 2;
+      let hit = 0;
+      for (let y = Math.ceil(r.top); y < r.bottom; y++) if (el.contains(document.elementFromPoint(x, y))) hit++;
+      return hit / r.height;
+    });
+    for (const [chain, open] of [[REASON, true], [REASON, false], [null, true]] as const) {
+      await say(chain, open);
+      await expect(notes).toHaveCount(chain && open ? 2 : 1);
+      await settleLayout(page);
+      for (const sel of [".msgTable tbody tr:first-child", ".msgTable tbody tr:last-child", ".msgSearchRow",
+                         ...(chain && open ? ["nth=0", "nth=1"] : ["nth=0"]).map(n => `.msgContent .statusNote.error >> ${n}`)])
+        expect(await reach(sel), `${sel} in reach (chain ${!!chain}, spindle ${open})`).toBeGreaterThan(0.9);
+    }
   });
 }
 

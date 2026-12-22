@@ -780,9 +780,9 @@ class StatusRuntime:
         epoch: str = "",
     ) -> None:
         self._get_stat = get_stat
-        # called right behind each STAT poll, in its thread, with (stat, the
-        # poll's begin): who must know WHEN an image was read (3b-2 C)
-        self.on_poll: Optional[Callable[[Any, float], None]] = None
+        # called right behind each STAT poll, in its thread, with the stat: who
+        # looks at the controller in step with the poll (3b-2 C)
+        self.on_poll: Optional[Callable[[Any], None]] = None
         # the quiet send's place types (Q-F16-1 v3.2 §10), set per poll
         self.joint_linear: Optional[Tuple[bool, ...]] = None
         # the CONFIGURED joint count of the same poll (STAT.joints), a
@@ -1238,7 +1238,7 @@ class StatusRuntime:
         stat.poll()
         _stat_dt_ms = (time.monotonic() - _stat_t0) * 1000
         if self.on_poll is not None:
-            self.on_poll(stat, _stat_t0)
+            self.on_poll(stat)
         if _stat_dt_ms > 30:
             _trace.emit("stat.poll_slow", level="warn",
                         duration_ms=round(_stat_dt_ms, 1), caller="poll_status")

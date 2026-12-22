@@ -2370,8 +2370,8 @@ class TestAJogWhoseWriteMayHaveGoneOut(_Wire):
                             ws.send_json({"axis": 0, "vel": 5.0, **msg})
                             self.assertTrue(began.wait(2))
                         for _ in range(300):
-                            if (JS, 0, 0) in self.writes():
-                                break
+                            if (JS, 0, 0) in self.writes() and not gateway._active_jogs:
+                                break        # written AND booked, a moment later
                             time.sleep(0.01)
                     self.assertEqual([w[0] for w in self.writes()], [JI if "distance" in msg else JC, JS])
                     self.assertEqual((len(self.tags("jog.write_failed")), gateway._active_jogs), (int(raises), {}))

@@ -19,7 +19,7 @@ empty status (every field unknown until the test sets it), a failed poll or
 an unknown instance stays the test's explicit negative case.
 
 The Link's TWO status channels (Codex R695 MT-I145) are both views of that
-one fake: the write thread's own (WriteChannel) holds what its last poll
+one fake: the write thread's own (OwnChannel) holds what its last poll
 copied, as the binding's does — a field the test changes afterwards is not
 seen there before the next poll; the shared one (SharedStatus) is the fake
 itself, and notes every field a write's thread reads there (SHARED_READS —
@@ -288,7 +288,7 @@ class SharedStatus:
         try:
             return getattr(self.raw, name)
         except AttributeError:
-            # `joint` only for the write's own look at the homing (WriteChannel)
+            # `joint` only for the write's own look at the homing (OwnChannel)
             value = _UNSET if name == "joint" else _at_rest(self.raw, self.cmd, name)
             if value is _UNSET:
                 raise
@@ -301,8 +301,8 @@ class SharedStatus:
         delattr(self.raw, name)
 
 
-class WriteChannel:
-    """The write thread's own channel over the same fake: poll() polls the
+class OwnChannel:
+    """One thread's own channel (the write's, the spindle look's) over the same fake: poll() polls the
     fake (what the test lets happen at a poll happens) and copies its fields.
     `tool_table` is read live, as the binding reads it (the mmap)."""
 
@@ -365,15 +365,16 @@ def raw_status(stat: Any) -> Any:
     return stat.raw if isinstance(stat, SharedStatus) else stat
 
 
-def _channels(stat: Any, cmd: Any = None) -> tuple[Any, Any]:
-    """The two status channels of a Link over one fake, as in production."""
-    return SharedStatus(stat, cmd), WriteChannel(stat, cmd)
+def _channels(stat: Any, cmd: Any = None) -> tuple[Any, Any, Any]:
+    """The three status channels of a Link over one fake, as in production."""
+    return SharedStatus(stat, cmd), OwnChannel(stat, cmd), OwnChannel(stat, cmd)
 
 
 def link_over(stat: Any, cmd: Any, err: Any, seq: int) -> gateway.Link:
     """A Link over the test's fakes."""
-    status, write_status = _channels(stat, cmd)
-    return gateway.Link(status=status, write_status=write_status, cmd=cmd, err=err, pid=None, seq=seq)
+    status, write_status, watch_status = _channels(stat, cmd)
+    return gateway.Link(status=status, write_status=write_status, watch_status=watch_status, cmd=cmd, err=err,
+                        pid=None, seq=seq)
 
 
 def publish(stat: Any, cmd: Any = None, err: Any = None) -> Optional[gateway.Link]:

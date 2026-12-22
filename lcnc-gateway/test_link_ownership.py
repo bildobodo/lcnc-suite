@@ -271,7 +271,7 @@ class TheWritersOwnStatus(unittest.TestCase):
         """`fn(stat)` as a write's thread runs it."""
         return asyncio.run(gateway._in_write_status(gateway.link(), lambda: fn(gateway.link().stat)))
 
-    def test_a_connect_publishes_two_proven_channels(self):
+    def test_a_connect_publishes_three_proven_channels(self):
         restore_after(self)
         made = []
 
@@ -280,16 +280,17 @@ class TheWritersOwnStatus(unittest.TestCase):
                 super().__init__()
                 self.fails = len(made) in refusing
                 made.append(self)
-        for refusing in ((), (1,)):
+        for refusing in ((), (1,), (2,)):
             made.clear()
             with self.subTest(refusing=refusing), mock.patch.object(gateway.linuxcnc, "stat", Stat), \
                     mock.patch.object(gateway, "_nml_connectable", lambda: True):
                 self.assertEqual(gateway.try_connect_lcnc(), not refusing)
-                self.assertEqual([s.polls for s in made], [1, 1])
+                self.assertEqual([s.polls for s in made], [1, 1, 0 if refusing == (1,) else 1])
                 if refusing:
                     self.assertIsNone(gateway._link, "half a connection is none")
                 else:
-                    self.assertEqual([gateway._link.status, gateway._link.write_status], made)
+                    lk = gateway._link
+                    self.assertEqual([lk.status, lk.write_status, lk.watch_status], made)
 
     def test_the_first_read_polls_once_and_what_changes_later_waits_for_a_poll(self):
         def fn(st):

@@ -16,8 +16,8 @@ import {
 // sortable head (Time, Type, Source), Copy and the trash per row.
 const props = defineProps<{
   messages: readonly LcncMessage[];
-  /** The banner's current condition with its "why" (UI-N26). */
-  banner: { tier: "error" | "warn"; text: string; detail?: string } | null;
+  /** The banner's current conditions with their "why" (UI-N26). */
+  banners: readonly { key: string; tier: "error" | "warn"; text: string; detail?: string }[];
 }>();
 const emit = defineEmits<{
   (e: "close"): void;
@@ -76,10 +76,10 @@ function copyShown() { emit("copy", rows.value.map(m => messageLine(m, time(m.ts
         <ListX v-if="narrow" :size="14" /><template v-else>Clear All</template>
       </MachineBtn>
     </template>
-    <div ref="content" class="stack-controls msgContent" :class="{ narrow }">
-      <!-- The banner's current condition with its "why" — a tap on the
+    <div ref="content" class="stack-controls msgContent scroll-thin" :class="{ narrow }">
+      <!-- The banner's current conditions, each with its "why" — a tap on the
            banner lands here (UI-N26: nothing essential only in a title). -->
-      <div v-if="banner" class="statusNote" :class="banner.tier" role="alert">
+      <div v-for="banner in banners" :key="banner.key" class="statusNote" :class="banner.tier" role="alert">
         <span><strong>{{ banner.text }}</strong><template v-if="banner.detail"><br>{{ banner.detail }}</template></span>
       </div>
       <div class="msgSearchRow row-controls denseArea">
@@ -126,14 +126,17 @@ function copyShown() { emit("copy", rows.value.map(m => messageLine(m, time(m.ts
 </template>
 
 <style scoped>
+/* The list keeps room for its head and rows; with two notes over it in a low
+   window the content scrolls (Codex R763 MT-I234: the list was 0 px high). */
 .msgContent {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
   padding: var(--gap-section);
 }
 .msgSearchRow { flex-shrink: 0; }
 .msgSearch { flex: 1; min-width: 0; }
-.msgTable { flex: 1; min-height: 0; overflow: auto; }
+.msgTable { flex: 1 0 auto; height: 0; min-height: calc(4 * var(--control-h)); overflow: auto; }
 .colTime { width: 140px; white-space: nowrap; }
 .colType { width: 70px; }
 .colSource { width: 80px; }
