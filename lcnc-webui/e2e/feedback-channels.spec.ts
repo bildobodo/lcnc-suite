@@ -267,6 +267,13 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   await expect(banner.locator(".bannerError")).toContainText("HAL reader stale");
   await expect(banner.locator(".bannerWarn")).toHaveCount(0);
 
+  // A run from line's spindle nobody took over (3b-2 C): said while the
+  // gateway says so, before the reader's line, gone with the flag.
+  await delta({ rfl_spindle_open: { direction: 1, speed: 1000 } });
+  await expect(banner.locator(".bannerError")).toHaveText(/^\s*Spindle may still be running — stop it\s*$/);
+  await delta({ rfl_spindle_open: null });
+  await expect(banner.locator(".bannerError")).toContainText("HAL reader stale");
+
   // Warn tier: program, preview, configuration.
   await delta({ config_warning: { reason: "no [DISPLAY] LINEAR_UNITS" } });
   await expect(banner.locator(".bannerWarn")).toContainText("Config fallback");

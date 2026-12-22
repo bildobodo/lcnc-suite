@@ -544,6 +544,7 @@ def build_status_envelope(
     config_warning: Optional[dict] = None,
     probe_results: Optional[dict] = None,
     rfl_status: Optional[dict] = None,
+    rfl_spindle_open: Optional[dict] = None,
     preview_refresh: Optional[dict] = None,
     preview_failed: Optional[dict] = None,
     preview_invalid: Optional[dict] = None,
@@ -604,6 +605,10 @@ def build_status_envelope(
         # RFL guard progress (measuring / safe_z / starting / failures)
         # — top-level sibling of `data`, same pattern as safety_trip.
         msg["rfl_status"] = rfl_status
+    if rfl_spindle_open is not None:
+        # a run from line's spindle that may still run with no owner (3b-2 C):
+        # {direction, speed}, while nothing seen has ended it — the banner
+        msg["rfl_spindle_open"] = rfl_spindle_open
     if preview_refresh is not None:
         # A preview re-parse is running (bulk_pipeline.preview_refresh_status):
         # reason, file, expected_ms, started_ms, queued, superseded.

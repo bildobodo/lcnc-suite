@@ -56,7 +56,7 @@ export const serverShuttingDown = ref(false);
 // ---------- Barrel re-exports (the stable consumer surface) ----------
 // Status stream, message center, timing stats (split out, A1.5).
 export {
-  status, lcncError, safetyTrip, tripReasonLabel, readerStale, safetyChainIncomplete, configWarning,
+  status, lcncError, safetyTrip, tripReasonLabel, readerStale, safetyChainIncomplete, rflSpindleOpen, configWarning,
   previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, type PreviewRefresh,
   previewFailed, type PreviewFailed, previewInvalid, type PreviewInvalid, previewRevalidated,
   previewTableStale, previewBasisPending, previewOrigin, runBasis, rflStatus, startAskVoided, driftDecision, previewWait, statusReceiptOf,

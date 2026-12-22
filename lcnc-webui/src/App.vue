@@ -10,7 +10,7 @@ import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop } from "./lcncWs";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, rflSpindleOpen, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop } from "./lcncWs";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
@@ -244,6 +244,9 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (serverShuttingDown.value) return { key: "shutdown", tier: "error",
     text: "Server shutting down — start LinuxCNC again to reconnect",
     detail: "The gateway is shutting down with its LinuxCNC session. Start LinuxCNC again; this page reconnects by itself." };
+  if (rflSpindleOpen.value) return { key: "spindle-open", tier: "error",
+    text: "Spindle may still be running — stop it",
+    detail: "Run from line started the spindle, but its program did not take over, and nothing shows the spindle off since. Press Spindle Stop and look at the spindle. If it was never seen running, the message ends when the machine is switched off." };
   if (readerStale.value) return { key: "reader-stale", tier: "error",
     text: "HAL reader stale — restart the suite if it persists",
     detail: "The HAL reader has not delivered a snapshot for 2 s — UI values may be out of date. If it persists the LinuxCNC session may have ended: restart the suite." };
@@ -317,6 +320,7 @@ const machineStateColor = computed(() => {
   if (safetyTrip.value) return '--state-danger';
   if (safetyChainIncomplete.value) return '--state-danger';
   if (serverShuttingDown.value) return '--state-warn';
+  if (rflSpindleOpen.value) return '--state-danger';
   if (readerStale.value) return '--state-warn';
   if (configWarning.value) return '--state-warn';
   if (previewLoadError.value) return '--state-warn';
@@ -413,6 +417,7 @@ const bannerFlashMode = computed<'none' | 'pulse' | 'flash'>(() => {
   if (s === 'estop' || s === 'disconnected') return 'flash';
   if (safetyChainIncomplete.value) return 'pulse';
   if (serverShuttingDown.value) return 'pulse';
+  if (rflSpindleOpen.value) return 'pulse';
   if (readerStale.value) return 'pulse';
   if (configWarning.value) return 'pulse';
   if (previewLoadError.value) return 'pulse';

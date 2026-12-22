@@ -13069,3 +13069,13 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 **Not in it.** AUTO_RUN itself; the older way from joint mode through MDI or AUTO back to teleop (its own line); run from line's spindle when AUTO is refused after it went out (C).
 
 **Tests.** `test_controller_rest.py` (the rule), `test_rest_gateway.py` (through the handlers: what reaches the controller), `test_cal_gateway.py`, `choices.spec.ts` (the amber key, Manual once more, both orders of reply and status).
+
+## 2026-12-22 — Run from line's spindle does not run on alone (3b-2 C, plan v13 C.1–C.7)
+
+**What was wrong.** Run from line starts the spindle and then switches to AUTO, in two holds of the command lock. A refusal, an Abort's cancel, a disarm or a lost connection between the two left the spindle running: the reply (if there still was one) named the refused start, not the spindle.
+
+**Decision.** The spindle and AUTO are one step under one lock hold, and the start question comes before the spindle. A record of the spindle start outlives the handler. Left without an owner, the spindle is switched off exactly once by a job of the stop lane, and only when it is proven that this start turned it on and nothing took it since. What is not proven is not switched off but said, on every screen: "Spindle may still be running — stop it". The record ends only by what was seen (running, then off; the machine's power falling with the spindle off; the own program running) — never by the write or its echo.
+
+**Rejected.** A stop without the proof of ownership: another screen may have started the spindle or a program since. A second look instead of the seen change (R716–R718: task echoes a command over an old spindle field). Waiting in the stop lane for the direction to show: an Abort would wait behind it — the job is handed over once the direction was seen, at most 1.5 s after, else given up.
+
+**Tests.** `test_rfl_spindle.py` (the book), `test_rfl_spindle_gateway.py` (both paths through the real write thread and stop lane), `statusStore.test.ts` and `feedback-channels.spec.ts` (the banner).

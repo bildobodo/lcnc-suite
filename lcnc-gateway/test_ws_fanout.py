@@ -78,6 +78,11 @@ class TestBuildStatusEnvelope(unittest.TestCase):
             "safety_chain_incomplete",
             build_status_envelope(**self.BASE, safety_chain=None))
 
+    def test_an_open_spindle_is_attached_only_while_it_is_open(self):
+        open_ = {"direction": 1, "speed": 1000}
+        self.assertIs(build_status_envelope(**self.BASE, rfl_spindle_open=open_)["rfl_spindle_open"], open_)
+        self.assertNotIn("rfl_spindle_open", build_status_envelope(**self.BASE, rfl_spindle_open=None))
+
     def test_config_warning_and_rfl(self):
         warn = {"reason": "units", "units": True}
         rfl = {"phase": "measuring"}

@@ -164,6 +164,7 @@ from cal_runs import (CAL_ROUTINES, COUNTER_FILE, NOT_SETTLED, CalRun, CalState,
                       WHY_ABORT, WHY_ESTOP, WHY_OFF, reserve_run, size_of)
 from probe_book import OFFSET_KEY, PROBE_KEYS, ProbeBook, machine_outcome, routine_effect, routine_reads_offset
 import arming as _arming
+from rfl_spindle import Image as SpindleImage, Record as SpindleRecord, SpindleBook, image_of as spindle_image_of
 import jog_lease as _jog_lease_mod
 import soft_limit as _sl
 from jog_lease import LeaseTable as _LeaseTable, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK
@@ -2380,6 +2381,7 @@ async def _status_poller():
             st, status_dict = await loop.run_in_executor(None, _poll_and_serialize)
             _release_after_poll(t0, polled_link)
             _note_poll(t0, polled_link)
+            _rfl_spindle_tick()
             # SL: the move-off record's evidence of THIS poll (no await)
             _mo = _sl_tick(polled_link)
             st.move_off = _mo
@@ -3753,6 +3755,8 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     # the program identity's first part (P2b-F1-1): this process's epoch
     epoch=_TRIP_EPOCH,
 )
+# run from line's open spindle reads each poll in its own thread (3b-2 C)
+_status_runtime.on_poll = lambda stat, began: _rfl_spindle_seen(stat, began)
 safe_get = _status_runtime.safe_get
 normalize_homed = _status_runtime.normalize_homed
 get_spindle_override = _status_runtime.get_spindle_override
@@ -6548,6 +6552,22 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
     return None
 
 
+async def _start_before_spindle(sctx: Optional[_StartCtx]) -> None:
+    """The start question again right before a run from line starts the
+    spindle (3b-2 C.1): the record would ask with the spindle already turning.
+    The same rule on a fresh poll; a start that must ask raises _StartAsk."""
+    if sctx is None:
+        return
+    file = _status_runtime.program.view.loaded
+    source = await asyncio.to_thread(program_source, file) if file else None
+    link().stat.poll()
+    verified, why, against = _start_verdict(file, source)
+    sit = _start_situation(sctx, verified, why, against)
+    decision = _sa.decide(sit, sctx.claim, sctx.proof, sctx.digest)
+    if isinstance(decision, _sa.Ask):
+        raise _StartAsk("spindle", decision, sit)
+
+
 def _start_at_record(sctx: _StartCtx, rb: Dict[str, Any]) -> None:
     """The same rule at the run record (plan v2 §3.2, Codex R502 MT502-01):
     the record's own verdict and the publication it compared with. A start
@@ -6985,6 +7005,8 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             _coord_book_begin(conn, command, coord_job, coord_own)   # before the effect (F-G5X v2 §2.2)
             if held is not None:
                 held.release()   # the decision and its booking are made: the begin reads anew
+            if _may_take_spindle(command, kind, coord_job):
+                _rfl_spindles.takeover(conn.seq)
             if began is not None:
                 began()
             _note_write()   # the quiet send's hold (Q-F16-1 v3.1 A)
@@ -11561,6 +11583,10 @@ def _rfl_clear_flag() -> None:
                 if safe_get("task_state", None) != linuxcnc.STATE_ON:
                     ok, why = False, "machine not on"
                     break
+                if _rfl_spindles.stopping():   # the spindle's stop first: this line would close its class
+                    why, idle_since = "the spindle stop is not through", None
+                    await asyncio.sleep(0.05)
+                    continue
                 rest = _due_refusal(link(), still=True)
                 if rest is not None:       # an error, a waiting line, motion: no write begins (3b-2 A)
                     why, idle_since = rest, None
@@ -11572,9 +11598,9 @@ def _rfl_clear_flag() -> None:
                     continue
                 def in_time() -> Optional[str]:
                     return None if time.monotonic() < deadline else "no time left to clear it"
-                with _follow_up("skip_flag_clear", lk, _CALL_MDI_MODE, ("mdi", "#3116=0")):
+                with _follow_up("skip_flag_clear", lk, _CALL_MDI_MODE, ("mdi", _SKIP_FLAG_CLEAR)):
                     try:
-                        ok, why = await _rfl_mdi_step("#3116=0", timeout_s=10.0, admit=in_time)
+                        ok, why = await _rfl_mdi_step(_SKIP_FLAG_CLEAR, timeout_s=10.0, admit=in_time)
                     except _NotAtRest as refused:   # changed since the look: the wait goes on
                         ok, why, idle_since = False, str(refused), None
                         continue
@@ -11724,6 +11750,184 @@ def _rfl_entry_reached(entry: dict):
 _RFL_SPINDLE_WAIT_S = 2.0
 
 
+# ---- Run from line's spindle does not run on alone (3b-2 C, rfl_spindle.py) ----
+_rfl_spindles = SpindleBook()
+_SPINDLE_DIRECTIONS = {"forward": linuxcnc.SPINDLE_FORWARD, "reverse": linuxcnc.SPINDLE_REVERSE}
+_SKIP_FLAG_CLEAR = "#3116=0"
+
+
+def _may_take_spindle(command: "CmdOp", kind: Optional[str], coord_job: Optional[_cb.ReadJob]) -> bool:
+    """May this write take the spindle from who started it: a spindle command,
+    an MDI line, a program's start / step / resume. Not the gateway's own
+    lines that hold no spindle word: the skip flag's clear, a read job's."""
+    if command.name == "spindle":
+        return True
+    if kind is None or (coord_job is not None and coord_job.owns(command.name, command.args)):
+        return False
+    return not (kind == "mdi" and command.args and command.args[0] == _SKIP_FLAG_CLEAR)
+
+
+def _spindle_image(stat: Any, owner: Link, began: float) -> SpindleImage:
+    return spindle_image_of(stat, owner.seq, began, linuxcnc.MODE_AUTO, linuxcnc.INTERP_IDLE)
+
+
+def _rfl_spindle_seen(stat: Any, began: float) -> None:
+    """A status poll's image for the open records — taken in the poll's own
+    thread, right behind it (StatusRuntime.on_poll)."""
+    owner = _link
+    if owner is None or owner.status is not stat or not _rfl_spindles.watching(owner.seq):
+        return
+    _rfl_spindle_judge(_spindle_image(stat, owner, began))
+
+
+def _rfl_spindle_judge(img: SpindleImage) -> None:
+    for rec, how in _rfl_spindles.observe(img):
+        _trace.emit("rfl.spindle_ended", id=rec.id, how=how, left=rec.left_why or None, job=rec.job)
+
+
+class _RflSpindle:
+    """One run from line's hold on its record: the hooks of its two writes
+    (each runs in the write's own thread) and the hand-back."""
+
+    def __init__(self, conn: Link, direction: str, speed: int) -> None:
+        self.conn, self.direction, self.speed = conn, _SPINDLE_DIRECTIONS[direction], speed
+        self.rec: Optional[SpindleRecord] = None
+
+    def on_began(self) -> None:
+        # what the spindle did BEFORE: the admission's own image, no new poll;
+        # without the thread's own channel it is unread
+        mine = getattr(_writing, "mine", None)
+        stood: Optional[bool] = None
+        if mine is not None and mine[0] is self.conn:
+            img = _spindle_image(mine[1], self.conn, time.monotonic())
+            stood = None if img.on is None else img.off
+        self.rec = _rfl_spindles.begin(self.conn.seq, self.direction, self.speed, stood)
+
+    def on_raised(self, e: BaseException) -> None:
+        if self.rec is not None:
+            (_rfl_spindles.withdraw if isinstance(e, _NotSent) else _rfl_spindles.unclear)(self.rec)
+
+    def on_written(self) -> None:
+        if self.rec is not None:
+            _rfl_spindles.sent(self.rec, _cmd_serial(self.conn.cmd))
+
+    def on_answered(self, _rc: int) -> None:
+        """The start answered: look at once, on this thread's own channel."""
+        began = time.monotonic()
+        try:
+            st = self.conn.stat
+            st.poll()
+            _rfl_spindle_judge(_spindle_image(st, self.conn, began))
+        except Exception as e:  # noqa: BLE001 - the poller looks on; the start is written
+            _trace.emit_exc("rfl.spindle_look_failed", e)
+
+    def auto_began(self) -> None:
+        if self.rec is not None:
+            _rfl_spindles.auto_begin(self.rec)
+
+    def auto_raised(self, e: BaseException) -> None:
+        if self.rec is not None:
+            (_rfl_spindles.auto_not_sent if isinstance(e, _NotSent) else _rfl_spindles.auto_unclear)(self.rec)
+
+    def auto_written(self) -> None:
+        if self.rec is not None:
+            _rfl_spindles.auto_sent(self.rec, _cmd_serial(self.conn.cmd))
+
+    def left(self, why: str) -> None:
+        """The start is through or given up. Nothing awaited: a second cancel
+        cannot skip it, and the caller may still hold the command lock."""
+        if self.rec is not None:
+            _rfl_spindles.leave(self.rec, why)
+            _rfl_spindle_tick()
+
+
+async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_speed: int,
+                         admit: Callable[[], Optional[str]], start_ctx: Optional[_StartCtx]) -> None:
+    """Run from line's last step, both paths (C.1): the spindle and the AUTO
+    start under ONE hold of `_cmd_lock` (the caller's), every write admitted
+    on the start's class; the start question asked before the spindle.
+    Whatever ends it between the two hands the spindle back (C.3)."""
+    spin: Optional[_RflSpindle] = None
+    why = "ended"
+    try:
+        if spindle_dir in _SPINDLE_DIRECTIONS and spindle_speed > 0:
+            await _start_before_spindle(start_ctx)
+            await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
+            conn = link()
+            spin = _RflSpindle(conn, spindle_dir, spindle_speed)
+            await _cmd_blocking(conn, op(linuxcnc.command.spindle, spin.direction, spindle_speed),
+                                wait=_RFL_SPINDLE_WAIT_S, admit=admit, at_rest=True, began=spin.on_began,
+                                raised=spin.on_raised, written=spin.on_written, answered=spin.on_answered)
+        # the switch admitted in its own write thread too (Codex R311
+        # FI-I38): a section saved after the early check switches nothing
+        await set_mode(linuxcnc.MODE_AUTO, admit=admit)
+        await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None,
+                            admit=admit, start_ctx=start_ctx,
+                            **({"began": spin.auto_began, "raised": spin.auto_raised,
+                                "written": spin.auto_written} if spin is not None else {}))
+    except BaseException as e:
+        why = "cancelled" if isinstance(e, asyncio.CancelledError) else str(e) or type(e).__name__
+        raise
+    finally:
+        if spin is not None:
+            spin.left(why)
+
+
+def _rfl_spindle_tick() -> None:
+    """The records left alone (event loop: at the leaving, and after every
+    status poll): each whose direction was seen gets its ONE job on the stop
+    lane; one not seen within the grace is given up by name."""
+    go, up = _rfl_spindles.due()
+    for rec in up:
+        _trace.emit("rfl.spindle_off_declined", level="warn", id=rec.id, why=rec.job_why)
+    for rec in go:
+        _start_stop_lane()
+        lane = _stop_lane
+        lane.seq += 1
+        # its own job, never joined and without an origin: no arrival's
+        # effects (nothing of others is dropped), no connection's end runs it
+        # a second time
+        lane.jobs.append(_StopJob(job_id=lane.seq, kind=_RFL_SPINDLE_JOB, msg={}, armed=False,
+                                  conn_key=None, origins=[], record=rec))
+        assert lane.wake is not None
+        lane.wake.set()
+        _trace.emit("rfl.spindle_off_queued", id=rec.id, job_id=lane.seq, left=rec.left_why)
+
+
+async def _rfl_spindle_off(rec: SpindleRecord) -> Dict[str, Any]:
+    """The ONE switch-off of a spindle a run from line started and did not
+    hand over. A stop: no arm, no start's right — but only what is proven its
+    own, on the ONE image its write's thread reads (the spindle stop's class,
+    then the record's terms)."""
+    def admit() -> Optional[str]:
+        began = time.monotonic()
+        why = _controller_gate_refusal("spindleStop", False)
+        conn = link()
+        img = _spindle_image(conn.stat, conn, began)     # the poll the class has just judged
+        _rfl_spindle_judge(img)
+        return why or _rfl_spindles.refusal(rec, img)
+    why: Optional[str] = "ended"
+    try:
+        async with _stop_turn():
+            with _pinned_link():
+                tok = _stop_write.set(True)
+                try:
+                    await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None,
+                                        admit=admit)
+                finally:
+                    _stop_write.reset(tok)
+        why = None
+        return {"ok": True}
+    except _NOT_WRITTEN as refused:
+        why = str(refused)
+        return {"ok": False, "error": why}
+    except Exception as e:
+        why = f"{type(e).__name__}: {e}"
+        raise
+    finally:
+        _rfl_spindles.job_done(rec, why)
+
+
 async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                         spindle_dir: Optional[str], spindle_speed: int,
                         entry: Optional[dict] = None, program=None,
@@ -11825,15 +12029,6 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 return
         if not await still_bound():
             return
-        if spindle_dir and spindle_speed > 0:
-            async with _get_cmd_lock():
-                await set_mode(linuxcnc.MODE_MANUAL)
-                if spindle_dir == "forward":
-                    await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_FORWARD, spindle_speed),
-                                        wait=_RFL_SPINDLE_WAIT_S, at_rest=True)
-                elif spindle_dir == "reverse":
-                    await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_REVERSE, spindle_speed),
-                                        wait=_RFL_SPINDLE_WAIT_S, at_rest=True)
         _rfl_phase("starting")
         async with _get_cmd_lock():
             # The handler's admission is minutes old: the same current read
@@ -11847,11 +12042,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 _rfl_phase("failed", False, why)
                 return
             try:
-                # the switch admitted in its own write thread too (Codex R311
-                # FI-I38): a section saved after the early check switches nothing
-                await set_mode(linuxcnc.MODE_AUTO, admit=admit)
-                await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None,
-                                    admit=admit, start_ctx=start_ctx)
+                await _rfl_start_run(start_line, spindle_dir, spindle_speed, admit, start_ctx)
             except _StartAsk as asked:
                 # the sequence's proof is `unchecked` (it covers any later
                 # publication): only a changed program or job reaches here —
@@ -14415,21 +14606,10 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         refused, ts_note = await _toolsetter_sync(armed, basis, run_admit)
         if refused:
             return refused
-        # the start's class at each write, as Cycle Start (3b-2 B; the lock
-        # over spindle and AUTO and the spindle's cleanup are C.1)
-        if spindle_dir and spindle_speed > 0:
-            await set_mode(linuxcnc.MODE_MANUAL, admit=run_admit)
-            if spindle_dir == "forward":
-                await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_FORWARD, spindle_speed),
-                                    wait=_RFL_SPINDLE_WAIT_S, admit=run_admit, at_rest=True)
-            elif spindle_dir == "reverse":
-                await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_REVERSE, spindle_speed),
-                                    wait=_RFL_SPINDLE_WAIT_S, admit=run_admit, at_rest=True)
-        admit = _basis_admit(basis, run_admit)
-        await set_mode(linuxcnc.MODE_AUTO, admit=admit)
+        # the start's class at each write, as Cycle Start (3b-2 B); the spindle
+        # and AUTO under this handler's one hold of the lock (C.1)
         try:
-            await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None,
-                                admit=admit, start_ctx=sctx)
+            await _rfl_start_run(start_line, spindle_dir, spindle_speed, _basis_admit(basis, run_admit), sctx)
         except _StartAsk as a:
             return _start_ask_reply(sctx, a.at, a.decision, a.sit)
         # the direct path (no pre-measurement, retract or entry): AUTO is
@@ -20088,8 +20268,9 @@ async def _outbox_sender(client_id: int, client: Any,
 # origin nor another Abort's preemption can cancel a job between its arrival
 # and its write; only the lifespan's end does (traced). A job runs exactly
 # once: joins go to PENDING jobs only, a later arrival after the take is a new
-# job. Coalescing bounds the lane (≤ one pending job per kind, ≤ 2 pending +
-# 1 taken): an arrival of a kind already pending JOINS it — one write per
+# job. Coalescing bounds the lane's arrivals (≤ one pending job per kind, ≤ 2
+# pending + 1 taken; beside them one job per run from line's spindle left
+# alone — internal, never joined, 3b-2 C): an arrival of a kind already pending JOINS it — one write per
 # JOB, not per gesture (R506) — and is answered with the job's outcome as its
 # own reply; E-Stop never folds into Abort. Jobs run in the order of their
 # FIRST origin. Abort/E-Stop overtake the stops their sender queued before
@@ -20105,10 +20286,15 @@ STOP_JOINED_UNREPLIED = {"abort": "Abort queued — outcome not reported",
                          "estop": "E-Stop queued — outcome not reported"}
 
 
+#: the lane's internal job: run from line's spindle left alone (3b-2 C). No
+#: arrival creates or joins it; each record gets at most one
+_RFL_SPINDLE_JOB = "rfl_spindle_off"
+
+
 @dataclass
 class _StopJob:
     job_id: int
-    kind: str                              # "abort" | "estop"
+    kind: str                              # "abort" | "estop" | _RFL_SPINDLE_JOB
     msg: Dict[str, Any]                    # the first origin's frame (what handle_command runs)
     armed: bool                            # the first origin's arm at its arrival
     conn_key: Optional[str]
@@ -20117,6 +20303,7 @@ class _StopJob:
     why: Optional[str] = None
     unreplied: int = 0                     # joins past the bound (traced, not kept)
     right: Any = None                      # the LAST origin's: how far the stop reaches (arming.Arrivals)
+    record: Optional[SpindleRecord] = None   # _RFL_SPINDLE_JOB: the ONE spindle start it ends (3b-2 C)
 
 
 class _StopLaneState:
@@ -20147,6 +20334,9 @@ def _start_stop_lane() -> None:
         # jobs of a loop that ended (a test's lifespan): never run here
         _trace.emit("stop_lane.jobs_of_ended_loop", level="warn",
                     jobs=[[j.job_id, j.kind, j.state] for j in lane.jobs])
+        for j in [*lane.jobs, *([lane.taken] if lane.taken is not None else [])]:
+            if j.record is not None:
+                _rfl_spindles.job_done(j.record, "the lane's loop ended")   # the record stays open, and said
         lane.jobs.clear()
         lane.taken = None
     elif lane.task is not None and lane.loop is loop:
@@ -20192,6 +20382,8 @@ async def _run_stop_job(job: _StopJob) -> Any:
     """ONE job's write: the command's existing body through handle_command
     (its _cmd_lock, its pinned Link, its policy). Module global: tests stand
     in a gate before the handler (the "taken, not yet started" point)."""
+    if job.record is not None:
+        return await _rfl_spindle_off(job.record)
     tok = _write_right.set(job.right)
     try:
         return await handle_command(job.msg, job.armed, job.conn_key)
@@ -20838,6 +21030,7 @@ async def ws_endpoint(ws: WebSocket):
                         ),
                         probe_results=client.probe_results,
                         rfl_status=_rfl_status,
+                        rfl_spindle_open=_rfl_spindles.shown(),
                         vis_epoch=(_vis_epoch_sel if _vis_fresh and client.vis_epoch == _vis_epoch_sel else None),
                     )
 

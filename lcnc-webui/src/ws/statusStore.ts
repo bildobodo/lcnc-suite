@@ -126,6 +126,10 @@ export const readerStale = ref(false);
 // when the flag stops riding the frames. Distinct from safety_trip (a chain
 // that EXISTS and fired) — this is the chain not existing at all.
 export const safetyChainIncomplete = ref<string | null>(null);
+// A run from line started the spindle and did not hand it to its program, and
+// nothing the gateway saw since proves it off (3b-2 C). The gateway decides
+// when it is said and when it ends; the page only mirrors the flag.
+export const rflSpindleOpen = ref(false);
 // Config fallback (issue #21): gateway sets `config_warning` on status messages
 // when it falls back to a default unit system or default machine geometry —
 // both unit-ambiguous and unsafe to apply silently. Latches server-side until a
@@ -865,6 +869,9 @@ export function handleStatusMessage(msg: any, rx?: number, rxWorker?: number): v
   // Safety-chain completeness — reason string when present, null otherwise.
   const sci = typeof msg.safety_chain_incomplete === "string" ? msg.safety_chain_incomplete : null;
   if (safetyChainIncomplete.value !== sci) safetyChainIncomplete.value = sci;
+
+  const spindleOpen = msg.rfl_spindle_open != null;
+  if (rflSpindleOpen.value !== spindleOpen) rflSpindleOpen.value = spindleOpen;
 
   // RFL guard progress (rfl_status rides the status fanout; ts dedupes —
   // the same phase repeats on every frame until the next one). Failures →

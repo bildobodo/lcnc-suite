@@ -1,0 +1,439 @@
+"""3b-2 C: run from line's spindle does not run on alone — through BOTH real
+paths (the handler's direct start and the background sequence), the real write
+thread and the real stop lane, asserting what reaches the fake controller. The
+rules themselves: test_rfl_spindle.py.
+
+    ended between the spindle and AUTO, whatever ended it  -> ONE spindle stop
+    not provably ours (ran before, taken over, unclear)    -> no stop, said
+    nothing went out                                       -> no stop, not said
+    the program took it                                    -> no stop, not said
+"""
+import asyncio
+import threading
+import time
+import unittest
+from unittest import mock
+
+import fake_linuxcnc
+linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
+import gateway  # noqa: E402
+import rfl_spindle  # noqa: E402
+import test_start_coord as start  # noqa: E402
+from coord_fixture import with_poller  # noqa: E402
+from link_fixture import FakeConnection, swap_connection  # noqa: E402
+from test_command_dispatch import _payload  # noqa: E402
+
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
+FWD, OFF = linuxcnc.SPINDLE_FORWARD, linuxcnc.SPINDLE_OFF
+STANDS = ({"enabled": False, "direction": 0, "speed": 0.0},)
+RUNS = ({"enabled": True, "direction": 1, "speed": 1000.0},)
+
+
+class _Spin(start._StartCoord):
+    GRACE = 0.15
+
+    def setUp(self):
+        super().setUp()
+        self.st, self.cmd = self.conn.stat, self.ctl.conn.cmd
+        self.st.spindle, self.st.task_mode, self.st.state = STANDS, linuxcnc.MODE_MANUAL, linuxcnc.RCS_DONE
+        self.sent = []                       # spindle directions, "auto", MDI lines
+        self.obeys = True                    # the spindle does as told, at once
+        self.at_spindle = lambda: None       # after the start's effect, in its write's thread
+        self.at_auto = lambda: None
+        real_spindle, real_auto, real_mdi = self.cmd.spindle, self.cmd.auto, self.cmd.mdi
+
+        def spindle(direction, *a):
+            self.sent.append(direction)
+            real_spindle(direction, *a)
+            if self.obeys:
+                self.st.spindle = STANDS if direction == OFF else RUNS
+            if direction != OFF:
+                self.at_spindle()
+
+        def auto(*a):
+            self.at_auto()
+            self.sent.append("auto")
+            real_auto(*a)
+            self.st.task_mode, self.st.interp_state = linuxcnc.MODE_AUTO, linuxcnc.INTERP_READING
+
+        def mdi(line):
+            self.sent.append(line)
+            real_mdi(line)
+        self.cmd.spindle, self.cmd.auto, self.cmd.mdi = spindle, auto, mdi
+        self.book = gateway.SpindleBook()
+        for target, name, value in ((gateway, "_rfl_spindles", self.book), (gateway, "_stop_lane", gateway._StopLaneState()),
+                                    (rfl_spindle, "GRACE_S", self.GRACE), (gateway, "_rfl_status", None)):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    # ---- the two ways ----
+    WAYS = ("direct", "sequence")
+
+    def prepare(self, way):
+        if way == "sequence":
+            return lambda: gateway._rfl_sequence(2, 0, False, "forward", 1000)
+        msg = self.start("rfl", spindle_dir="forward", spindle_speed=1000)
+        ask = self.send(msg)["ask"]
+        msg = {**msg, "consent": {"ask_id": ask["ask_id"], "kind": "unchecked"}}
+        return lambda: gateway.handle_command(msg, True, self.key)
+
+    def poll(self):
+        """One cycle of the status poller, as far as it concerns the spindle."""
+        gateway._status_runtime.on_poll(gateway.link().status, time.monotonic())
+        gateway._rfl_spindle_tick()
+
+    async def polls(self, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.poll()
+            await asyncio.sleep(0.01)
+
+    def go(self, way, then=None, after=0.1):
+        """The run from line by `way`, then `then(its task)`, then the poller
+        for `after` seconds. What the way answered (None: cancelled)."""
+        begin = self.prepare(way)
+        self.sent.clear()
+        gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MANUAL)
+
+        async def body():
+            task = asyncio.ensure_future(begin())
+            if then is not None:
+                await then(task)
+            r = None
+            try:
+                r = await task
+            except asyncio.CancelledError:
+                pass
+            await self.polls(after)
+            return dict(gateway._rfl_status) if way == "sequence" else r
+        return start._run(with_poller(self.ctl, body()))
+
+    def each(self):
+        for way in self.WAYS:
+            with self.subTest(way=way):
+                self.tearDown()
+                self.doCleanups()
+                self.setUp()
+                yield way
+
+    def offs(self):
+        return self.sent.count(OFF)
+
+    def refuse_auto(self):
+        """What comes up behind the spindle start refuses the switch to AUTO."""
+        self.at_spindle = lambda: setattr(self.st, "paused", True) or self.closed.append(1)
+        self.closed = []
+        p = mock.patch.object(gateway, "set_mode", self._mode_refuses(gateway.set_mode))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _mode_refuses(self, real):
+        async def set_mode(mode, *a, **k):
+            if mode == linuxcnc.MODE_AUTO:
+                raise gateway._WriteRefused("no start now")
+            return await real(mode, *a, **k)
+        return set_mode
+
+
+class TestEndedBetween(_Spin):
+    def test_a_refusal_behind_the_spindle_stops_it_once(self):
+        for way in self.each():
+            self.refuse_auto()
+            self.go(way)
+            self.assertEqual(self.sent, [FWD, OFF])
+            self.assertFalse(self.book.watching(self.link.seq), "the stop was seen")
+            self.assertIsNone(self.book.shown())
+
+    def test_a_refusal_at_the_auto_write(self):
+        for way in self.each():
+            with mock.patch.object(gateway, "_write_refusal",
+                                   lambda call=(), job=None: "Not armed" if call[:1] == ("auto",) else None):
+                self.go(way)
+            self.assertEqual(self.sent, [FWD, OFF])
+
+    def test_the_start_question_comes_before_the_spindle(self):
+        # a program changed since the entry must ask: nothing turns
+        begin = self.prepare("direct")
+        self.sent.clear()
+        real = gateway._start_before_spindle
+
+        async def late(sctx):
+            sctx.proof = None
+            await real(sctx)
+
+        async def body():
+            return await begin()
+        with mock.patch.object(gateway, "_start_before_spindle", late):
+            r = start._run(with_poller(self.ctl, body()))
+        self.assertEqual((r["ok"], r["ask"]["at"]), (False, "spindle"))
+        self.assertEqual(self.sent, [])
+
+    def test_the_class_closed_before_the_spindle_starts_nothing(self):
+        for way in self.each():
+            with mock.patch.object(gateway, "_write_refusal",
+                                   lambda call=(), job=None: "Not armed" if call[:1] == ("spindle",) else None):
+                self.go(way)
+            self.assertEqual(self.sent, [])
+            self.assertFalse(self.book.watching(self.link.seq))
+
+    def test_a_cancel_while_the_spindle_starts(self):
+        for way in self.each():
+            in_wait, waiting = threading.Event(), {"on": True}
+
+            def wait_complete(_t=None):
+                in_wait.set()
+                time.sleep(0.01)
+                return -1 if waiting["on"] else linuxcnc.RCS_DONE
+            self.cmd.wait_complete = wait_complete
+
+            async def cancel(task):
+                await asyncio.to_thread(in_wait.wait, 3)
+                task.cancel()
+                task.cancel()
+            self.go(way, cancel)
+            waiting["on"] = False
+            self.assertEqual(self.sent, [FWD, OFF], "exactly once, no program")
+
+    def test_a_spindle_seen_only_later_is_stopped_then(self):
+        # MT716-03: the first image after the echo still shows it off
+        for way in self.each():
+            self.obeys = False
+            self.refuse_auto()
+            begin = self.prepare(way)
+            self.sent.clear()
+            gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MANUAL)
+
+            async def body():
+                try:
+                    await begin()
+                except gateway._WriteRefused:
+                    pass
+                self.poll()
+                await asyncio.sleep(0.02)
+                self.assertEqual(self.sent, [FWD], "an off never seen on ends and stops nothing")
+                self.assertTrue(self.book.watching(self.link.seq))
+                self.st.spindle = RUNS
+                self.poll()
+                await self.settled(lambda: self.offs() == 1)
+                self.poll()
+                self.assertTrue(self.book.watching(self.link.seq), "the write alone ends nothing")
+                self.st.spindle = STANDS
+                self.poll()
+                self.assertFalse(self.book.watching(self.link.seq))
+                await self.polls(self.GRACE)
+            start._run(with_poller(self.ctl, body()))
+            self.assertEqual(self.offs(), 1)
+
+    async def settled(self, until):
+        end = time.monotonic() + 3
+        while not until():
+            if time.monotonic() > end:
+                self.fail("not reached")
+            await asyncio.sleep(0.005)
+
+
+class TestNotProvablyOurs(_Spin):
+    def open_and_said(self, offs=0):
+        self.assertEqual(self.offs(), offs)
+        self.assertEqual(self.book.shown(), {"direction": 1, "speed": 1000})
+
+    def test_it_ran_before(self):
+        for way in self.each():
+            self.st.spindle = RUNS
+            self.refuse_auto()
+            self.go(way, after=2 * self.GRACE)
+            self.open_and_said()
+
+    def test_never_seen_running(self):
+        for way in self.each():
+            self.obeys = False
+            self.refuse_auto()
+            self.go(way, after=2 * self.GRACE)
+            self.open_and_said()
+            self.st.enabled = False            # the power's fall, the spindle off with it
+            self.poll_alone()
+            self.assertIsNone(self.book.shown())
+
+    def poll_alone(self):
+        gateway._status_runtime.on_poll(gateway.link().status, time.monotonic())
+
+    def taken_by(self, command):
+        """The start is given up while another screen's command holds the lock
+        and goes out before the stop: the spindle is that command's."""
+        for way in self.each():
+            self.refuse_auto()
+            real = gateway._rfl_spindle_off
+
+            async def later(rec):
+                async with gateway._get_cmd_lock():
+                    await gateway._cmd_blocking(gateway.link(), command(), wait=None)
+                return await real(rec)
+            with mock.patch.object(gateway, "_rfl_spindle_off", later), \
+                    mock.patch.object(gateway, "_rest_refusal", lambda *a, **k: None):
+                self.go(way, after=2 * self.GRACE)
+            self.open_and_said()
+
+    def test_another_screens_spindle_start_in_the_same_direction(self):
+        self.taken_by(lambda: gateway.op(linuxcnc.command.spindle, FWD, 1000))
+
+    def test_another_screens_mdi_line(self):
+        self.taken_by(lambda: gateway.op(linuxcnc.command.mdi, "M3 S1000"))
+
+    def test_the_gateways_own_skip_flag_clear_takes_nothing(self):
+        may = gateway._may_take_spindle
+        for command, kind, takes in ((gateway.op(linuxcnc.command.mdi, "#3116=0"), "mdi", False),
+                                     (gateway.op(linuxcnc.command.mdi, "#3116=5"), "mdi", True),
+                                     (gateway.op(linuxcnc.command.mdi, "M3 S1000"), "mdi", True),
+                                     (gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), "auto", True),
+                                     (gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), None, False),
+                                     (gateway.op(linuxcnc.command.spindle, OFF), None, True),
+                                     (gateway.op(linuxcnc.command.mode, linuxcnc.MODE_AUTO), None, False)):
+            with self.subTest(command.name, args=command.args):
+                self.assertEqual(may(command, kind, None), takes)
+
+    def test_the_connection_replaced(self):
+        for way in self.each():
+            self.refuse_auto()
+            real = gateway._rfl_spindle_off
+            other = FakeConnection()
+
+            async def later(rec):
+                swap_connection(other)
+                return await real(rec)
+            with mock.patch.object(gateway, "_rfl_spindle_off", later):
+                self.go(way, after=2 * self.GRACE)
+            self.open_and_said()
+
+    def test_the_program_start_unclear(self):
+        for way in self.each():
+            def broken():
+                raise RuntimeError("the call did not come back")
+            self.at_auto = broken
+            self.go(way, after=2 * self.GRACE)
+            self.assertNotIn("auto", self.sent)
+            self.open_and_said()
+
+    def test_the_spindle_start_unclear(self):
+        for way in self.each():
+            def broken():
+                raise RuntimeError("the call did not come back")
+            self.at_spindle = broken
+            self.go(way, after=2 * self.GRACE)
+            self.assertNotIn("auto", self.sent)
+            self.open_and_said()
+
+    def test_the_stop_fails(self):
+        for way in self.each():
+            self.refuse_auto()
+            real = self.cmd.spindle
+
+            def spindle(direction, *a):
+                if direction == OFF:
+                    self.sent.append(OFF)
+                    raise RuntimeError("no")
+                real(direction, *a)
+            self.cmd.spindle = spindle
+            self.go(way, after=2 * self.GRACE)
+            self.open_and_said(offs=1)
+            self.assertFalse(self.book.stopping())
+
+    def test_the_stops_class_closed(self):
+        for way in self.each():
+            self.refuse_auto()
+            self.at_spindle = lambda: setattr(self.st, "interp_state", linuxcnc.INTERP_READING)
+            self.go(way, after=2 * self.GRACE)
+            self.open_and_said()
+
+
+class TestNothingToSay(_Spin):
+    def test_the_program_takes_it(self):
+        for way in self.each():
+            self.go(way, after=2 * self.GRACE)
+            self.assertEqual(self.sent, [FWD, "auto"])
+            self.assertFalse(self.book.watching(self.link.seq))
+
+    def test_the_binding_sent_nothing(self):
+        # the call came back, the number unchanged (_NotSent)
+        for way in self.each():
+            def spindle(direction, *a):
+                self.sent.append(direction)
+            self.cmd.spindle = spindle
+            self.go(way, after=2 * self.GRACE)
+            self.assertEqual(self.sent, [FWD])
+            self.assertFalse(self.book.watching(self.link.seq))
+            self.assertIsNone(self.book.shown())
+
+    def test_a_program_start_that_sent_nothing_stops_the_spindle(self):
+        for way in self.each():
+            def auto(*a):
+                self.sent.append("auto")
+            self.cmd.auto = auto
+            self.go(way)
+            self.assertEqual(self.sent, [FWD, "auto", OFF])
+
+    def test_an_abort_that_stopped_it_leaves_no_second_stop(self):
+        for way in self.each():
+            self.refuse_auto()
+            real = gateway._rfl_spindle_off
+
+            async def later(rec):
+                self.st.spindle = STANDS          # the abort's effect, before the job's turn
+                return await real(rec)
+            with mock.patch.object(gateway, "_rfl_spindle_off", later):
+                self.go(way, after=2 * self.GRACE)
+            self.assertEqual(self.sent, [FWD])
+            self.assertIsNone(self.book.shown())
+
+
+class TestTheLane(_Spin):
+    def test_two_records_two_jobs_an_abort_joins_neither(self):
+        recs = []
+        for serial in (1, 2):
+            self.book.takeover(self.link.seq)
+            rec = self.book.begin(self.link.seq, 1, 1000, True)
+            self.book.sent(rec, serial)
+            rec.seen, rec.turn = True, 2
+            recs.append(rec)
+        ran = []
+
+        async def run(job):
+            ran.append((job.kind, job.record))
+            return {"ok": True}
+
+        async def body():
+            with mock.patch.object(gateway, "_run_stop_job", run):
+                for rec in recs:
+                    self.book.leave(rec, "x")
+                gateway._rfl_spindle_tick()
+                gateway._stop_lane_admit("abort", 1, self.writer, {"cmd": "abort"})
+                gateway._rfl_spindle_tick()
+                await asyncio.sleep(0.05)
+        start._run(body())
+        self.assertEqual(ran, [("rfl_spindle_off", recs[0]), ("rfl_spindle_off", recs[1]), ("abort", None)])
+
+    def test_the_skip_flags_clear_waits_for_the_stop(self):
+        # a pre-measured tool, given up behind the spindle: the clear's MDI
+        # line would close the spindle stop's class
+        self.refuse_auto()
+        gateway._skip_flag_unknown = True
+
+        async def body():
+            real = gateway._rfl_start_run
+
+            async def run(*a, **k):
+                try:
+                    await real(*a, **k)
+                finally:
+                    gateway._rfl_clear_flag()
+            with mock.patch.object(gateway, "_rfl_start_run", run):
+                await gateway._rfl_sequence(2, 0, False, "forward", 1000)
+            await self.polls(1.0)
+        with mock.patch.object(gateway, "_rfl_wait_interp_idle", lambda t: asyncio.sleep(0, (True, ""))):
+            start._run(with_poller(self.ctl, body()))
+        self.assertEqual(self.sent, [FWD, OFF, "#3116=0"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15,7 +15,7 @@ import {
   previewOrigin, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewToolBasis,
   runBasis,
   endPreviewBasisPending,
-  readerStale, rebaseStatusDelta, resetOnClose, resetTimingStats, safetyChainIncomplete,
+  readerStale, rebaseStatusDelta, resetOnClose, rflSpindleOpen, resetTimingStats, safetyChainIncomplete,
   safetyTrip, status, statusAdoptionOf, statusFresh, timingStats, unreadCount,
 } from "./statusStore";
 
@@ -230,6 +230,15 @@ describe("safety_trip / reader_stale / config_warning sync", () => {
     expect(configWarning.value).toBe(cw);          // unchanged → same object
     handleStatusMessage({ type: "status", data: {} });
     expect(configWarning.value).toBeNull();
+  });
+
+  it("rfl_spindle_open mirrors the gateway's flag; absence clears", () => {
+    handleStatusMessage({ type: "status", data: {} });
+    expect(rflSpindleOpen.value).toBe(false);
+    handleStatusMessage({ type: "status", data: {}, rfl_spindle_open: { direction: 1, speed: 1000 } });
+    expect(rflSpindleOpen.value).toBe(true);
+    handleStatusMessage({ type: "status", data: {} });
+    expect(rflSpindleOpen.value).toBe(false);
   });
 
   it("safety_chain_incomplete mirrors the reason string; absence clears", () => {

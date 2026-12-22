@@ -862,6 +862,46 @@ joint jog before homing in E.
   line (Q749-4: a controller seen at ERROR, IDLE, queue 0 went back to
   waiting).
 
+  RUN FROM LINE'S SPINDLE DOES NOT RUN ON ALONE (3b-2 C, plan v13 C.1–C.7,
+  `rfl_spindle.py`, pure). Run from line starts the spindle itself and hands
+  it over with its AUTO start; whatever ended it between the two left a
+  spindle nobody owned.
+  - One last step for both paths (`_rfl_start_run`): the spindle and AUTO
+    under ONE hold of `_cmd_lock`, the switch to MANUAL, the spindle, the
+    switch to AUTO and the start each admitted on the start's class; the
+    start question is asked again BEFORE the spindle (`_start_before_spindle`).
+  - The RECORD opens before the spindle's write, in the write's thread (Link,
+    direction, speed, whether the spindle stood on the admission's image) and
+    does not belong to the handler: a cancel, a disarm, a lost connection end
+    the handler, not the record. Proven not sent (a refusal before the call,
+    `_NotSent`) withdraws it; a call that did not come back is "unclear".
+  - It ENDS only by what was SEEN on its own Link — never by a write, an echo
+    or a second poll, since task echoes a command over an old spindle field
+    too (MT716-03): the own direction running and a later image showing it
+    off; or `motion.traj.enabled` seen falling with `enabled` 0 and
+    `direction` 0 in the SAME image; or the own AUTO start confirmed (its
+    serial echoed, the program running). An image is taken in the poll's own
+    thread, bracketed by the time before the poll and after its last field
+    (`StatusRuntime.on_poll`); one begun before the newest judged image ended
+    proves no order and is skipped.
+  - LEFT without an owner, it is switched off by ONE job of the stop lane
+    (`rfl_spindle_off`): bound to its record, never joined, no origin, no
+    arrival's effects on other commands. Its thread reads one image and
+    writes only when the spindle stood before, the start went out, the own
+    direction is seen running, no write that may take the spindle went out
+    since (a counter per Link over every spindle command, MDI line and
+    program start / step / resume, whoever sent it — not the `#3116=0` clear
+    and the read job's lines), the Link is the same and `spindleStop` is open.
+    No arm: it is a stop. The job is handed over once the direction was seen,
+    so the lane never waits; not seen within `GRACE_S` (1.5 s) it is given up.
+    The skip flag's clear waits for it — its MDI line would close the class.
+  - What stays open is SAID on every screen after the same 1.5 s:
+    `rfl_spindle_open` on the status envelope, the error-tier banner "Spindle
+    may still be running — stop it". A spindle never seen running keeps it
+    through a Spindle Stop until the machine is switched off (R718, by
+    intent). A foreign writer beside the gateway (halui) is caught by the
+    job's own image only.
+
   MANUAL CHOSEN AGAIN. In MANUAL the plain choice writes nothing (same
   mode), so an error there had no way out. `{cmd: "set_mode", mode: 1,
   reselect: true}` is a job of its own (`_reselect_manual`): before the
