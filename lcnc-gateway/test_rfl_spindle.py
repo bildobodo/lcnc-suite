@@ -167,6 +167,12 @@ class TestAFailedStart(_Book):
         self.assertEqual(self.book.due()[0], [rec])
         self.assertIsNone(self.book.refusal(rec, self.img(True)))
 
+    def test_seen_running_it_is_said_after_the_one_grace(self):
+        rec = self.failed()
+        self.see(True)
+        self.now = rec.left_at + rs.GRACE_S
+        self.assertIsNotNone(self.book.shown())
+
     def test_a_start_without_an_error_stays_open(self):
         rec = self.start()
         self.book.leave(rec, "not confirmed")
