@@ -203,6 +203,9 @@ class ClientState:
     # (gateway._stop_came), and what wakes the one waiting for settings.
     stop_came: int = 0
     stop_wake: Optional["asyncio.Future[None]"] = None
+    # The newest stop that passed a waiting command of it: what it sent before
+    # that stop begins no more (gateway._settling_ends).
+    passed_by: int = 0
     # The code its page closed with, where a send met the close before the
     # reader did (ws_send_measured).
     left_code: Optional[int] = None

@@ -23,6 +23,7 @@ import test_start_coord as start  # noqa: E402
 from coord_fixture import with_poller  # noqa: E402
 from link_fixture import FakeConnection, swap_connection  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
+import ws_fanout  # noqa: E402
 
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
@@ -459,6 +460,37 @@ class TestTheStartsOwnAnswer(_Spin):
                 self.assertEqual(self.st.spindle, STANDS)
                 self.assertIsNone(self.book.shown())
 
+    def test_a_stop_of_its_own_page_meanwhile_too(self):
+        """It stands in the page's queue, behind the start itself, and in no
+        line at the lock: told by its receipt. One from before the spindle
+        start ends nothing."""
+        for stop_at in ("while it waits", "before the spindle"):
+            for way in self.each():
+                page = ws_fanout.ClientState(ip="", ws=mock.Mock())
+                page.armed, page.armed_link = True, gateway.link()
+
+                def stop():
+                    page.stop_came = gateway._arrivals.next()
+                if stop_at == "while it waits":
+                    self.answers(-1)
+                    self.at_spindle = stop
+                else:
+                    page.stop_came = 1
+                real = gateway._rfl_start_run
+
+                async def of_the_page(*a, **kw):
+                    gateway._write_right.set(gateway._receipt_right(page))
+                    return await real(*a, **kw)
+                t0 = time.monotonic()
+                with mock.patch.object(gateway, "_RFL_SPINDLE_WAIT_S", 5.0), \
+                        mock.patch.object(gateway, "_rfl_start_run", of_the_page):
+                    r = self.go(way, after=2 * self.GRACE)
+                self.assertLess(time.monotonic() - t0, 3.0)
+                if stop_at == "while it waits":
+                    self.assertEqual((r["ok"], self.why(r)), (False, gateway.STOP_CAME_BEHIND))
+                    self.assertEqual(self.sent, [FWD, OFF])
+                else:
+                    self.assertEqual(self.sent, [FWD, "auto"], r)
 
 class TestNothingToSay(_Spin):
     def test_the_program_takes_it(self):

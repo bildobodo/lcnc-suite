@@ -596,7 +596,7 @@ class TestBesideSettingsWork(_Wire):
         self.until(ws, lambda: (c.cmd_inflight, c.cmd_queue.qsize()) == (cmd, queued))
 
     def test_a_stop_of_another_screen_holds_the_older_start_back(self):
-        for stop, why in ((STOP, gateway.STOP_CAME_FIRST), ({"cmd": "abort"}, "Preempted by abort"),
+        for stop, why in ((STOP, gateway.STOP_CAME_BEHIND), ({"cmd": "abort"}, "Preempted by abort"),
                           ({"cmd": "estop"}, "Preempted by estop")):
             with self.subTest(stop=stop["cmd"]), self.busy() as (ws, other, c, free):
                 self.cmd.calls.clear()
@@ -686,7 +686,7 @@ class TestBesideSettingsWork(_Wire):
     def test_a_stop_in_the_moment_the_settings_end(self):
         """… counts; one from before the command is none of its."""
         async def go(stop_at):
-            c, job = types.SimpleNamespace(settings_work={}, stop_came=0, stop_wake=None), asyncio.Event()
+            c, job = types.SimpleNamespace(settings_work={}, stop_came=0, stop_wake=None, passed_by=0), asyncio.Event()
             c.settings_work[3] = asyncio.ensure_future(job.wait())
 
             def place(n):
@@ -749,7 +749,8 @@ class TestBesideSettingsWork(_Wire):
             self.assertGreater(time.monotonic() - at, gateway._jog_leases.ttl)
             free()
             early, = self.answer(ws, "early")
-            self.assertEqual((early["ok"], early["error"], self.writes()), (False, gateway.JOG_LEASE_DEAD, []))
+            # the stop the gateway owes a lease that ran out passed it, waiting
+            self.assertEqual((early["ok"], early["error"], self.writes()), (False, gateway.STOP_CAME_BEHIND, []))
 
     def test_a_renewal_counts_at_its_receipt(self):
         with self.busy() as (ws, _other, c, free):

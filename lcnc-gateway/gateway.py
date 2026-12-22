@@ -118,6 +118,7 @@ from gateway_util import (
     controller_follow_refusal,
     CONTROLLER_BUSY,
     CONTROLLER_ERROR,
+    CONTROLLER_ERROR_AT_LIMIT,
     controller_rest_refusal,
     controller_settling,
     serial_reached,
@@ -6704,7 +6705,18 @@ def _rest_refusal(conn: Link, name: str, follows: Optional[int] = None, asked: b
     if follows is not None:
         return controller_follow_refusal(fields, serial, follows, _CONTROLLER_CONSTS)
     why = controller_rest_refusal(fields, serial, _CONTROLLER_CONSTS)
+    if why == CONTROLLER_ERROR and _held_by_a_limit(conn.stat):
+        return CONTROLLER_ERROR_AT_LIMIT
     return why or (_still_refusal(conn.stat) if name != "mdi" else None)
+
+
+def _held_by_a_limit(stat: Any) -> bool:
+    """On this image: a homed machine's joint stands outside its soft limit.
+    Motion raises the error anew every cycle there (control.c 1498-1556): no
+    choice of Manual clears it, the way back inside does."""
+    def read(key: str) -> Any:
+        return getattr(stat, key, None)
+    return bool(_status_runtime_mod.homed_of(read("homed"), read("joints") or 0) and _joints_beyond_now(read))
 
 
 def _due_refusal(conn: Optional[Link], still: bool = False) -> Optional[str]:
@@ -10727,15 +10739,19 @@ async def _stop_turn(received: Optional[int] = None) -> AsyncIterator[None]:
         yield
 
 
-#: the places of the commands in _rest_first; a stop takes the older ones out
-_settling: Set[int] = set()
+#: the commands waiting before the lock (_begins), by their place
+_settling: Dict[int, "ClientState"] = {}
 
 
 def _settling_ends(received: int) -> None:
-    """Who waits before the lock for the command before it (_rest_first)
-    stands in no line a stop could wait behind: received before `received`,
-    it begins no more."""
-    _settling.difference_update({place for place in _settling if place < received})
+    """Who waits before the lock (_begins) stands in no line a stop could wait
+    behind: received before `received`, it begins no more — nor does what its
+    connection sent behind it before the stop: held up by it alone, that would
+    go out after the stop (3b-2 A)."""
+    for place in [p for p in _settling if p < received]:
+        client = _settling.pop(place)
+        client.passed_by = max(client.passed_by, received)
+        _wake(client)
 
 
 #: the calls a follow-up names most: the parameter synch, the switch to MDI
@@ -11035,8 +11051,28 @@ def _stop_came(client: "ClientState") -> None:
     worker may be busy yet (Codex R757 MT-I218)."""
     client.stop_came = _place_in_line()
     _settling_ends(client.stop_came)
+    _wake(client)
+
+
+def _wake(client: "ClientState") -> None:
+    """A stop came: who waits for the page's settings looks again."""
     if client.stop_wake is not None and not client.stop_wake.done():
         client.stop_wake.set_result(None)
+
+
+async def _begins(client: "ClientState", msg: Mapping[str, Any]) -> bool:
+    """What a command waits for before it begins, no lock held: its page's
+    settings, then the controller's rest. False: it begins no more — a stop
+    came behind it, or one passed it or the command it stood behind
+    (_settling_ends)."""
+    place = _place_in_line()
+    if client.passed_by > place:
+        return False
+    _settling[place] = client
+    try:
+        return await _settings_first(client) and await _rest_first(client, msg, place)
+    finally:
+        _settling.pop(place, None)
 
 
 async def _settings_first(client: "ClientState") -> bool:
@@ -11052,11 +11088,11 @@ async def _settings_first(client: "ClientState") -> bool:
     ahead = [job for received, job in client.settings_work.items() if received < place]
     if not ahead:
         return True
-    while ahead and client.stop_came < place:
+    while ahead and max(client.stop_came, client.passed_by) < place:
         client.stop_wake = asyncio.get_running_loop().create_future()
         await asyncio.wait({*ahead, client.stop_wake}, return_when=asyncio.FIRST_COMPLETED)
         ahead = [job for job in ahead if not job.done()]
-    return client.stop_came < place
+    return max(client.stop_came, client.passed_by) < place
 
 
 #: at most this long a command waits for the one before it to be through:
@@ -11065,7 +11101,7 @@ async def _settings_first(client: "ClientState") -> bool:
 REST_SETTLE_S, REST_LOOK_S = 1.0, 0.01
 
 
-async def _rest_first(client: "ClientState", msg: Mapping[str, Any]) -> bool:
+async def _rest_first(client: "ClientState", msg: Mapping[str, Any], place: int) -> bool:
     """Before a command begins that goes out only to a controller at rest: the
     command written just before it is through (3b-2 A; controller_settling).
     Without it the second of two quick commands was refused as "busy", behind
@@ -11074,33 +11110,29 @@ async def _rest_first(client: "ClientState", msg: Mapping[str, Any]) -> bool:
     refused there. False: it would have to wait, or did, and a stop came — of
     this connection (it stands in its queue, never held up by a wait) or of
     any other (at its receipt, _stop_came, and round its wait for the lock,
-    _stop_turn). At rest nothing is held
-    back: a jog stop queued behind a command takes no earlier one away."""
+    _stop_turn). At rest its own connection's stop holds nothing back: a jog
+    stop queued behind a command takes no earlier one away."""
     if not needs_rest(msg):
         return True
-    place, end, waited = _place_in_line(), time.monotonic() + REST_SETTLE_S, False
-    _settling.add(place)
-    try:
-        while True:
-            stopped = client.stop_came >= place or place not in _settling
-            if waited and stopped:
-                return False
-            conn = current_link()
-            if conn is None or time.monotonic() >= end:
-                return True
-            try:
-                conn.stat.poll()
-            except Exception as e:  # noqa: BLE001 - the write's own poll says it
-                _trace.emit_exc("policy.rest_poll_failed", e)
-                return True
-            if not controller_settling(_rest_fields(conn.stat), _cmd_serial(conn.cmd), _CONTROLLER_CONSTS):
-                return True
-            if stopped:
-                return False
-            waited = True
-            await asyncio.sleep(REST_LOOK_S)
-    finally:
-        _settling.discard(place)
+    end, waited = time.monotonic() + REST_SETTLE_S, False
+    while True:
+        stopped = max(client.stop_came, client.passed_by) >= place
+        if waited and stopped:
+            return False
+        conn = current_link()
+        if conn is None or time.monotonic() >= end:
+            return True
+        try:
+            conn.stat.poll()
+        except Exception as e:  # noqa: BLE001 - the write's own poll says it
+            _trace.emit_exc("policy.rest_poll_failed", e)
+            return True
+        if not controller_settling(_rest_fields(conn.stat), _cmd_serial(conn.cmd), _CONTROLLER_CONSTS):
+            return True
+        if stopped:
+            return False
+        waited = True
+        await asyncio.sleep(REST_LOOK_S)
 
 
 def _connection_ends(client: "ClientState", why: str) -> bool:
@@ -11917,6 +11949,16 @@ class _RflSpindle:
             _rfl_spindle_tick()
 
 
+def _stop_since() -> Callable[[], bool]:
+    """Asks whether a stop came since this moment that the lock's holder keeps
+    waiting: one in line at the lock, or one of the command's own page, which
+    stands in its queue behind the command itself."""
+    right, since = _write_right.get(), _arrivals.next()
+    client = right.client if isinstance(right, _arming.CommandRight) else None
+    waits = _get_cmd_lock().stop_waits
+    return lambda: waits() or (client is not None and client.stop_came > since)
+
+
 async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_speed: float,
                          admit: Callable[[], Optional[str]], start_ctx: Optional[_StartCtx]) -> None:
     """Run from line's last step, both paths (C.1): the spindle and the AUTO
@@ -11931,15 +11973,16 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
             await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
             conn = link()
             spin = _RflSpindle(conn, spindle_dir, spindle_speed)
+            stopped = _stop_since()
             rc = await _cmd_blocking(conn, op(linuxcnc.command.spindle, spin.direction, spindle_speed),
                                      wait=_RFL_SPINDLE_WAIT_S, admit=admit, at_rest=True, began=spin.on_began,
                                      raised=spin.on_raised, written=spin.on_written, answered=spin.on_answered,
-                                     until=_get_cmd_lock().stop_waits)
+                                     until=stopped)
             if rc in (-1, _RC_WAIT_CANCELLED):       # no answer, so no look with it
                 await _in_write_status(conn, spin.look)
-            # a stop in line behind this hold of the lock — the spindle stop
-            # among them — waits for no answer, and no program starts past it
-            if _get_cmd_lock().stop_waits():
+            # a stop behind this hold of the lock — the spindle stop among
+            # them — waits for no answer, and no program starts past it
+            if stopped():
                 raise _WriteRefused(STOP_CAME_BEHIND)
             # no program without its spindle: a DONE seen later takes back no
             # ERROR, and no answer is none (Codex R757 MT-I220)
@@ -20707,8 +20750,7 @@ async def _execute_client_command(client_id: int, client, ws: Optional[WebSocket
         return
 
     # in the command's own task: an Abort cancels it here like anywhere else
-    if (msg.get("cmd") not in _WS_STOP_CMDS
-            and not (await _settings_first(client) and await _rest_first(client, msg))):
+    if msg.get("cmd") not in _WS_STOP_CMDS and not await _begins(client, msg):
         _trace.emit("ws.command_ended_by_stop", level="warn", client_id=client_id, cmd=msg.get("cmd"))
         _not_run(client, msg, STOP_CAME_BEHIND)
         return

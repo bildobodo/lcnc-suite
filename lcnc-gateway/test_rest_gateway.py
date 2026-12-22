@@ -19,6 +19,7 @@ from unittest import mock
 
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
+import arming  # noqa: E402
 import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import gateway_util  # noqa: E402
@@ -30,6 +31,7 @@ import test_g30 as g30  # noqa: E402
 import test_macros_gateway as macros  # noqa: E402
 import test_start_coord as start  # noqa: E402
 import test_stop_order as order  # noqa: E402
+import ws_fanout  # noqa: E402
 
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
@@ -87,6 +89,27 @@ class TestAGesture(fields._Base):
                         self.assertFalse(r["ok"], r)
                         self.assertIn(why, r["error"])
                         self.assertEqual(self.cmd.calls, [])
+
+    def test_an_error_a_soft_limit_holds_up_names_the_way_out(self):
+        """Motion raises it anew every cycle while a homed joint stands past
+        its window: "choose Manual" would send the operator round in circles."""
+        def joints(pos0):
+            row = {"homing": 0, "min_position_limit": -100.0, "max_position_limit": 100.0}
+            return {"joints": 9, "joint": (row,) * 9, "joint_actual_position": (pos0,) + (0.0,) * 8}
+        at_limit = gateway_util.CONTROLLER_ERROR_AT_LIMIT
+        for name, change, why in (("past it", {**joints(-100.5), "homed": (1,) * 9}, at_limit),
+                                  ("inside", {**joints(-99.0), "homed": (1,) * 9}, WHY_ERROR),
+                                  ("the window not read", {**joints(-100.5), "joint_actual_position": None,
+                                                           "homed": (1,) * 9}, WHY_ERROR)):
+            for mode in (MANUAL, MDI):
+                with self.subTest(name, mode=mode):
+                    self.at({"state": ERROR, **change}, mode)
+                    r = self._send({"cmd": "mdi", "text": "G0 X1"}, task_mode=mode)
+                    self.assertEqual((r["ok"], self.cmd.calls), (False, []))
+                    self.assertIn(why, r["error"])
+        self.assertLessEqual(len(at_limit), 60)
+        for homed, held in (((1,) * 9, True), ((0,) * 9, False), (None, False)):     # not homed: no window counts
+            self.assertEqual(gateway._held_by_a_limit(SimpleNamespace(**joints(-100.5), homed=homed)), held)
 
     def test_at_rest_each_goes_out(self):
         # the other side: the same gestures, the controller at rest
@@ -248,7 +271,7 @@ class TestRightBehindAnother(order._Wire):
             st.state = DONE
             self.assertTrue(self.answer(ws, "m")[0]["ok"])
             self.assertEqual([a[0] for n, a, _kw in self.cmd.calls if n == "mdi"][-1], "G0 X1")
-            self.assertEqual(gateway._settling, set())
+            self.assertEqual(gateway._settling, {})
 
     def test_at_most_its_time_then_the_write_says_why(self):
         with mock.patch.object(gateway, "REST_SETTLE_S", 0.05), self.one(state=EXEC) as (ws, _c, _st):
@@ -265,35 +288,86 @@ class TestRightBehindAnother(order._Wire):
             m, s = self.answer(ws, "m", "s")
             self.assertEqual((m["error"], s["ok"], self.went()), (gateway.STOP_CAME_BEHIND, True, ["spindle"]))
 
-    def test_a_stop_already_behind_it_takes_nothing_away_at_rest(self):
-        """A jog stop stands in the queue in its turn: the command before it
-        goes out as it always did. Where that one would have to wait, the stop
-        is not held up for it: no look, no wait."""
+    @staticmethod
+    def begins(client, msg, place=5):
+        """_begins for a command that came as the `place`-th."""
+        async def go():
+            gateway._write_right.set(arming.CommandRight(client, 0, None, True, place))
+            return await gateway._begins(client, msg)
+        return asyncio.run(go())
+
+    def test_a_stop_already_behind_it(self):
+        """Its own page's jog stop stands in the queue in its turn: at rest the
+        command before it goes out as it always did; where that one would have
+        to wait, the stop is not held up for it: no look, no wait. One that
+        passed the command it stood behind is over: it begins no more at all."""
         looks = []
 
         async def look(_s):
             looks.append(1)
         st = current().stat
-        for state, begins in ((DONE, True), (ERROR, True), (EXEC, False)):
-            for how in ("own", "another screen's"):
-                with self.subTest(state=state, stop=how):
-                    st.state, st.queued_mdi_commands, st.interp_state = state, 0, linuxcnc.INTERP_IDLE
-                    client = SimpleNamespace(stop_came=10**9 if how == "own" else 0)
-                    gone = mock.patch.object(gateway, "_settling", type("Taken", (set,), {"add": lambda *_a: None})())
-                    with mock.patch.object(gateway.asyncio, "sleep", look), \
-                            gone if how != "own" else contextlib.nullcontext():
-                        self.assertEqual(asyncio.run(gateway._rest_first(client, self.MDI)), begins)
-                    self.assertEqual(looks, [])
+        for state, own in ((DONE, True), (ERROR, True), (EXEC, False)):
+            for how in ("stop_came", "passed_by"):
+                for at, begins in ((4, state != EXEC or None), (6, own and how == "stop_came")):
+                    if begins is None:
+                        continue        # an older stop: it waits as ever
+                    with self.subTest(state=state, stop=how, at=at), mock.patch.object(gateway.asyncio, "sleep", look):
+                        st.state, st.queued_mdi_commands, st.interp_state = state, 0, linuxcnc.INTERP_IDLE
+                        client = ws_fanout.ClientState(ip="", ws=mock.Mock())
+                        setattr(client, how, at)
+                        self.assertEqual(self.begins(client, self.MDI), begins)
+                        self.assertEqual((looks, gateway._settling), ([], {}))
 
     def test_a_stop_that_comes_with_the_rest_still_ends_it(self):
         """Both between two looks: the command waited, the stop came after it."""
-        st, client = current().stat, SimpleNamespace(stop_came=0)
-        st.state, st.queued_mdi_commands, st.interp_state = EXEC, 0, linuxcnc.INTERP_IDLE
+        st = current().stat
+        for how in ("own", "another screen's"):
+            with self.subTest(how):
+                client = ws_fanout.ClientState(ip="", ws=mock.Mock())
+                st.state, st.queued_mdi_commands, st.interp_state = EXEC, 0, linuxcnc.INTERP_IDLE
 
-        async def both(_s):
-            client.stop_came, st.state = 10**9, DONE
-        with mock.patch.object(gateway.asyncio, "sleep", both):
-            self.assertFalse(asyncio.run(gateway._rest_first(client, self.MDI)))
+                async def both(_s):
+                    st.state = DONE
+                    if how == "own":
+                        client.stop_came = 6
+                    else:
+                        gateway._settling_ends(6)
+                with mock.patch.object(gateway.asyncio, "sleep", both):
+                    self.assertFalse(self.begins(client, self.MDI))
+
+    def test_what_stood_behind_the_one_it_ended_begins_no_more_either(self):
+        """The queue behind a waiting command: held up by it alone, it would
+        have gone out after the stop — what needs no rest too (3b-2 A). What
+        is sent after the stop starts as ever."""
+        for line in ({**self.MDI, "text": "M3 S100"}, {"cmd": "spindle_forward", "speed": 100}):
+            with self.subTest(line["cmd"]), mock.patch.object(gateway, "REST_SETTLE_S", 30.0), \
+                    self.one(state=EXEC) as (ws, c, st), self.ws_http.websocket_connect("/ws") as other:
+                ws.send_json(self.MDI)
+                self.until(ws, lambda: len(gateway._settling) == 1)
+                ws.send_json({**line, "req_id": "behind"})
+                self.until(ws, lambda: c.cmd_queue.qsize() == 1)
+                other.send_json({"cmd": "spindle_stop", "req_id": "s"})
+                self.assertTrue(self.answer(other, "s")[0]["ok"])
+                st.state = DONE
+                self.assertEqual([r["error"] for r in self.answer(ws, "m", "behind")], [gateway.STOP_CAME_BEHIND] * 2)
+                self.assertEqual(self.went(), ["spindle"])
+                ws.send_json({**self.MDI, "req_id": "n"})
+                self.assertTrue(self.answer(ws, "n")[0]["ok"])
+
+    def test_a_stop_of_another_screen_ends_the_wait_for_the_settings_too(self):
+        async def go():
+            c, never = ws_fanout.ClientState(ip="", ws=mock.Mock()), asyncio.Event()
+            gateway._write_right.set(arming.CommandRight(c, 0, None, True, 5))
+            c.settings_work[3] = asyncio.ensure_future(never.wait())
+            waits = asyncio.ensure_future(gateway._begins(c, self.MDI))
+            await asyncio.sleep(0)
+            self.assertEqual(list(gateway._settling), [5])
+            gateway._settling_ends(6)
+            try:
+                return await asyncio.wait_for(waits, 5.0)
+            finally:
+                c.settings_work[3].cancel()
+        self.assertFalse(asyncio.run(go()))
 
     def test_a_stop_of_another_screen_ends_it_too(self):
         """… it finds the lock free: nothing it could have waited behind. A
@@ -305,7 +379,7 @@ class TestRightBehindAnother(order._Wire):
             other.send_json({"cmd": "spindle_stop", "req_id": "s"})
             self.assertTrue(self.answer(other, "s")[0]["ok"])
             self.assertEqual(self.answer(ws, "m")[0]["error"], gateway.STOP_CAME_BEHIND)
-            self.assertEqual((self.went(), gateway._settling), (["spindle"], set()))
+            self.assertEqual((self.went(), gateway._settling), (["spindle"], {}))
             ws.send_json({**self.MDI, "req_id": "n"})
             self.until(ws, lambda: c.cmd_inflight == "mdi")
             st.state = DONE
@@ -345,6 +419,10 @@ class TestRightBehindAnother(order._Wire):
             self.assertEqual(self.answer(ws, "m")[0]["error"], gateway.STOP_CAME_BEHIND)
             self.assertNotIn("mdi", self.went())
 
+    def line(self, *places):
+        """Commands waiting, by their place, each of a page of its own."""
+        return {p: ws_fanout.ClientState(ip="", ws=mock.Mock()) for p in places}
+
     def test_a_turn_takes_out_what_began_to_wait_while_it_stood_in_line(self):
         async def turn():
             lock = gateway._get_cmd_lock()
@@ -355,19 +433,21 @@ class TestRightBehindAnother(order._Wire):
                     return set(gateway._settling)
             job = asyncio.create_task(stop())
             await asyncio.sleep(0)
-            self.assertEqual(gateway._settling, {7, 9}, "before its own wait")
-            gateway._settling.add(6)
+            self.assertEqual(set(gateway._settling), {7, 9}, "before its own wait")
+            gateway._settling.update(self.line(6))
             lock.release()
             return await job
-        with mock.patch.object(gateway, "_settling", {5, 7, 9}), mock.patch.object(gateway, "_cmd_lock", None):
+        with mock.patch.object(gateway, "_settling", self.line(5, 7, 9)), mock.patch.object(gateway, "_cmd_lock", None):
             self.assertEqual(asyncio.run(turn()), {7, 9})
 
     def test_a_stops_turn_takes_out_only_what_came_before_it(self):
         async def turn():
             async with gateway._stop_turn(7):
                 return set(gateway._settling)
-        with mock.patch.object(gateway, "_settling", {5, 7, 9}):
+        line = self.line(5, 7, 9)
+        with mock.patch.object(gateway, "_settling", dict(line)):
             self.assertEqual(asyncio.run(turn()), {7, 9})
+        self.assertEqual([c.passed_by for c in line.values()], [7, 0, 0])
 
     def test_nothing_else_waits(self):
         # an error, a waiting line, a state not read; Manual, a jog, a stop
@@ -375,7 +455,7 @@ class TestRightBehindAnother(order._Wire):
 
         async def look(_s):
             looks.append(1)
-        client = SimpleNamespace(stop_came=0)
+        client = ws_fanout.ClientState(ip="", ws=mock.Mock())
         st = current().stat
 
         def asks(msg, **controller):
@@ -384,7 +464,7 @@ class TestRightBehindAnother(order._Wire):
             for k, v in controller.items():
                 setattr(st, k, v)
             with mock.patch.object(gateway.asyncio, "sleep", look), mock.patch.object(gateway, "REST_SETTLE_S", 0.02):
-                self.assertTrue(asyncio.run(gateway._rest_first(client, msg)))
+                self.assertTrue(self.begins(client, msg))
             return bool(looks)
         self.assertTrue(asks(self.MDI))
         self.assertTrue(asks({"cmd": "set_mode", "mode": MDI}))

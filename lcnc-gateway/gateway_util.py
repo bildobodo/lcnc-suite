@@ -6967,6 +6967,8 @@ def serial_passed(echo: Optional[int], serial: Optional[int]) -> bool:
 #: Task holds an error of an earlier command (RCS_ERROR stays until a NEWLY read
 #: command, emctaskmain.cc 3396-3407): Manual is the operator's own way out
 CONTROLLER_ERROR = "Controller error — choose Manual, then retry"
+#: … while a joint stands outside its soft limit (on_soft_limit)
+CONTROLLER_ERROR_AT_LIMIT = "Outside a soft limit — jog back inside, then retry"
 #: work of an earlier command still under way or waiting (a queued MDI line)
 CONTROLLER_BUSY = "Controller busy — try again"
 CONTROLLER_UNREAD = "Controller state unknown — try again"
