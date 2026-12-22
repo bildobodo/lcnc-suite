@@ -4159,7 +4159,7 @@ def get_nc_files_dir() -> str:
 
     _nc_files_dir = resolved
     _nc_files_ini = ini_path
-    return _nc_files_dir
+    return resolved
 
 
 # ---- Tool Table ----
@@ -6935,8 +6935,9 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         # own path.
         held: Optional[_WriteStatus] = None
         if own and mine is not None:
-            held = mine[1]
-            held.hold()
+            window: _WriteStatus = mine[1]
+            window.hold()
+            held = window
         try:
             if admit is not None:
                 try:
@@ -15164,12 +15165,12 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # the switch's and the first row's write thread; with it, on the
         # same read, G59–G59.3 under an active plane (MT-I204) — again
         # before EACH such row
-        admit = _wcs_write_admit(COMMAND_GATES[cmd], armed, indices)
-        assert admit is not None           # a gate is given
-        why = admit()
+        row_admit = _wcs_write_admit(COMMAND_GATES[cmd], armed, indices)
+        assert row_admit is not None       # a gate is given
+        why = row_admit()
         if why:
             return {"ok": False, "error": why}
-        await set_mode(linuxcnc.MODE_MDI, admit=admit)
+        await set_mode(linuxcnc.MODE_MDI, admit=row_admit)
         owner = link()                     # the Link every write and the read-back belong to (R520)
         stat = owner.stat
         stat.poll()
@@ -15361,7 +15362,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # the write's own admit (MT-I202): the target, the coordinates on
             # the SAME STAT copy, then the class — one read; on the DETECTOR /
             # interim path (no coordinate admit) the target and the class
-            return _decision(None if _cadmit0 is None else (lambda: _cadmit0(False)))[0]
+            coord = _cadmit0
+            return _decision(None if coord is None else (lambda: coord(False)))[0]
         if _cwhy:
             _trace.emit("touchoff.refused", level="warn", letters=sorted(values), reason=_cwhy,
                         g5x_index=pstate.g5x_index, stage="coordinates")
@@ -15660,12 +15662,12 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # write (require_no_eoffset above read the compensation once, on the
         # loop, before the queue); with it, on the same read, G59–G59.3
         # under an active plane, whatever name the request used (MT-I204)
-        admit = _wcs_write_admit(COMMAND_GATES[cmd], armed, [p])
-        assert admit is not None           # a gate is given
-        why = admit()
+        row_admit = _wcs_write_admit(COMMAND_GATES[cmd], armed, [p])
+        assert row_admit is not None       # a gate is given
+        why = row_admit()
         if why:
             return {"ok": False, "error": why}
-        await set_mode(linuxcnc.MODE_MDI, admit=admit)
+        await set_mode(linuxcnc.MODE_MDI, admit=row_admit)
         ci = p - 1
         # Capture the PRE-write triple first: the mixed-angle decision
         # needs it to falsify the prior stamp (a foreign G10 between our
@@ -15673,7 +15675,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         prewrite = [finite_float(_wcs_cache[ci].get(k, 0.0))
                     for k in ("x", "y", "z")]
         owner = link()                     # the Link the write and its read-back belong to (R520)
-        rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5, admit=admit)
+        rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5, admit=row_admit)
         if _cmd_rc_failed(rc):
             # F-G5X (v2 §7, R518 MT-I57, R519 Rest B): an ERROR or an unknown
             # completion writes nothing into the cache and stamps nothing — and
@@ -17249,8 +17251,9 @@ def _admitted_hal_call(conn: Link, payload: Dict[str, Any], admit: Callable[[], 
         mine = getattr(_writing, "mine", None)
         if mine is not None and mine[0] is conn:
             _write_prework(conn)   # the Link's config facts, BEFORE the window (R749 MT-I209)
-            held = mine[1]
-            held.hold()
+            window: _WriteStatus = mine[1]
+            window.hold()
+            held = window
         try:
             why = admit()
             if why:
