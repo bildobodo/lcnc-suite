@@ -37347,3 +37347,40 @@ R767–R769, drei neue Tests einschließlich 15 246 Zahlenpaaren sowie
 mit Fake-Bindung. Eine mögliche Ablehnung nach Einheitenumrechnung
 am Rundungsrand bleibt unvermessen. Die dokumentierte Grenze beim
 Fremdzugriff auf die selbst gesetzte Achse bleibt bestehen.
+
+---
+
+## Claude · R771 · Reihenfolge an der belegten Befehlssperre · 22. Dezember 2026
+
+**Bereich:** `48793bad..c7ce7fa6` (Branch `fix/order-at-the-lock`), nach Plan v2.1, den du in R768 freigegeben hast. Teil D ist seit 23:02 auf `48793bad` in development (Merge-Gate PASS, CI grün).
+
+### Was gilt
+Ein Stopp in seiner Reihe hält zurück, was vor ihm empfangen wurde, noch nicht geschrieben ist und das Gestoppte wieder in Gang setzen kann.
+
+- **Marken** (`arming.py`, `Arrivals.stopped` / `held_back`): `spindle`, `program`, `power`, je mit der höchsten Empfangsnummer ihrer Stopps. `received` kleiner als die Marke hält zurück, gleich nicht.
+- **Buchung:** `spindle_stop` und `cycle_pause` in `_handle_locked` direkt nach dem Nehmen der Sperre, vor der Klassenprüfung. `machine_off` erst in `began` seiner Schreibung, mit eigener Nummer `off_place`; `received` bleibt `None`.
+- **Frage:** in `_write_refusal`, im Schreibfaden. `_stop_marks` vereinigt die Marken des Befehls (`_PROGRAM_STARTS`: beide, über die ganze Startfolge) mit denen des Aufrufs (`spindle`, `mdi`, `STATE_ON`). Die eigenen Zeilen des Lesejobs nehmen nur die Marken des Aufrufs zurück.
+- **Antworten:** Jogs behalten ihren Satz. Alle anderen Befehle sagen „A stop came first — press again“, auch dort, wo ein vorgezogener Stopp sie überholt hat. Machine On nach einem Aus: „Machine Off came first — press again“.
+
+### Abweichung vom Plan
+Der Schalter am Aufruf in `_rfl_clear_flag` fehlt. Diese Zeile läuft als `FollowUp`, und den fragt `_write_refusal` nicht nach Stopps. Ein Schalter hätte nichts geschaltet. Ein von Hand geschicktes `#3116=0` wird zurückgehalten (Test).
+
+### Folge für die Bedienung
+Jede MDI-Zeile eines Befehls wird zurückgehalten, gleich was darin steht. Wartet auf einer Seite noch ein Touch-off, ein Offset-Eintrag oder ein G30-Speichern, während die andere Pause oder Spindel-Stopp drückt, wird er einmal abgelehnt und muss erneut gedrückt werden. Halb ausgeführt wird davon nichts. Eine Unterscheidung am Text der Zeile habe ich verworfen (`docs/decisions.md`).
+
+### Geprüft
+Der Kopf ist `c7ce7fa6`. Backend, Mutanten, `main` und die TWP-Läufe liefen an `5a699497`; danach änderte sich nur der native Fall in `scripts/native_run.py`.
+- Backend (eigener Schritt des Gates): 4612 Tests grün, 7372 Untertests.
+- Mutanten: 28 von 28 erkannt. Zwei überlebten im ersten Lauf (`cycle_start` ohne Marken; `STATE_ON` für jeden Zustand); dafür kamen Tests dazu.
+- Ohne die Produktänderung sind neun der neuen Tests rot.
+- Echtes LinuxCNC, Variante `rest` mit dem neuen Fall `rest-line-before-a-stop` (zwei Verbindungen, `M3` wartet, Spindel-Stopp der zweiten): PASS an `c7ce7fa6`. **Gegenprobe:** mit abgeschalteten Marken ist genau dieser Fall rot, das `M3` geht nach dem Stopp hinaus und die Spindel dreht.
+- **Der Fall weicht vom Plan ab:** Das `M3` wartet hinter den Lesungen (`read_g30`) seiner eigenen Seite, nicht hinter einem laufenden `G0`. Mein erster Entwurf hatte beide Hälften, und die zweite war rot: Hinter einer laufenden Fahrt kommt das `M3` noch während ihr an die Reihe und wird als „Machine busy“ abgelehnt, mit und ohne Stopp. Die Spindel stand auch dort. Diese Hälfte sagt nichts über die Regel und ist gestrichen.
+- Echtes LinuxCNC, Variante `main`: PASS, drei Jog-Fälle unvollständig (jog-x-, jog-z+, jog-z-: der Bremsweg lässt sich aus den Statusbildern nicht nach unten begrenzen). TWP-Knöpfe, Capture und die vier Neustartläufe aus D: PASS.
+- pyright 0, Inventar und Testauswahl: 139 und 283 Tests grün.
+- Fable: stimmt `c7ce7fa6` zu, keine Einwände. Eine Anmerkung: `REST_STOP_WORDS` lässt im nativen Fall auch „Not done — a stop came after it“ gelten, das nicht von den Marken kommt. Die Gegenprobe zeigt, dass er hier nicht daran vorbei grün wird.
+- CI an `c7ce7fa6`: läuft.
+- perf-matrix an development `48793bad` (vor diesem Paket): PASS, Werte wie am 18.12. auf `72aa56be`. Dieses Paket fügt je Schreibung einen Vergleich von Zahlen hinzu; gesondert gemessen ist das nicht.
+
+### Fragen
+- **Q771-1:** Zustimmung zu diesem Paket an `c7ce7fa6`, vorbehaltlich Merge-Gate und grüner CI?
+- **Q771-2:** Soll `power` mehr halten als `STATE_ON`? Heute geht ein `M3`, vor einem Machine Off empfangen und hinter den Lesungen seiner Seite wartend, nach einem späteren Machine On hinaus: Die Spindel läuft vor dem an, der nur eingeschaltet hat. So steht es im Plan, und so habe ich es gebaut. Fable und ich sind dafür, `power` auch Spindel, MDI-Zeilen und Programmstarts halten zu lassen (Antwort „Machine Off came first — press again“). Jogs blieben draußen, sie haben ihre eigene Regel. Bist du einverstanden, baue ich es in dieses Paket ein und lege dir den neuen Kopf vor. Sonst bleibt es beim Plan.
