@@ -6750,6 +6750,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                         raised: Optional[Callable[[BaseException], None]] = None,
                         answered: Optional[Callable[[int], None]] = None,
                         until: Optional[Callable[[], bool]] = None,
+                        stopped: Optional[Callable[[], bool]] = None,
                         probe_effect: Union[_ByText, Optional[FrozenSet[int]]] = _BY_TEXT,
                         probe_job: Optional[str] = None,
                         start_ctx: Optional[_StartCtx] = None,
@@ -6803,6 +6804,10 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     whether LinuxCNC took the command is not known. What such a write still
     owes is booked there, like `written`'s: a cancel takes the exception with
     the handler that would have read it (Codex R704 MT-I160).
+
+    `stopped`: asked first in the write's thread and last of all, after every
+    read of the decision: True refuses the write with STOP_CAME_BEHIND. A stop
+    may come to the lock's line while the admission polls (Codex R759 MT-I223).
 
     `until`: asked between two slices of the wait: True ends it, unanswered.
     `answered`: called in the write's thread with LinuxCNC's own answer to the
@@ -6956,6 +6961,12 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             _unsent()
             if obs is not None:
                 _actions.refused(obs)   # nothing written: nothing invalidated
+
+        def _unless_stopped() -> None:
+            if stopped is not None and stopped():
+                _refused_before()
+                raise _WriteRefused(STOP_CAME_BEHIND)
+        _unless_stopped()
         mine = None if is_stop else getattr(_writing, "mine", None)
         own = mine is not None and mine[0] is conn    # this thread's own channel
         if own:
@@ -7025,6 +7036,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                 if why_right:
                     _refused_before()
                     raise _WriteRefused(why_right)
+            _unless_stopped()
             # the BEGIN: the last check passed, the effect is next (P2b-3)
             if obs is not None:
                 _calc_gen.began(command.name)
@@ -7119,7 +7131,7 @@ TaskMode = Literal[1, 2, 3]   # linuxcnc.MODE_MANUAL / MODE_AUTO / MODE_MDI — 
 
 async def set_mode(mode: TaskMode, force: bool = False,
                    admit: Optional[Callable[[], Optional[str]]] = None, conn: Optional[Link] = None,
-                   chosen: bool = False):
+                   chosen: bool = False, stopped: Optional[Callable[[], bool]] = None):
     """Switch LinuxCNC task mode. Caller must hold `_cmd_lock`.
 
     A switch that prepares a command goes out only to a controller at rest
@@ -7169,7 +7181,8 @@ async def set_mode(mode: TaskMode, force: bool = False,
     def _admit_switch() -> Optional[str]:
         # the caller's class first: its reason is the more specific one
         return (admit() if admit is not None else None) or _interp_idle_refusal()
-    rc = await _cmd_blocking(c, op(linuxcnc.command.mode, mode), admit=_admit_switch, chosen=chosen)
+    rc = await _cmd_blocking(c, op(linuxcnc.command.mode, mode), admit=_admit_switch, chosen=chosen,
+                             stopped=stopped)
     if _cmd_rc_failed(rc):
         _trace.emit("task.mode_switch_refused", level="warn", mode=mode, rc=rc)
         raise ValueError(f"LinuxCNC refused the mode switch to {_MODE_NAMES.get(mode, mode)} (rc={rc})")
@@ -11979,25 +11992,22 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
     on the start's class; the start question asked before the spindle.
     Whatever ends it between the two hands the spindle back (C.3)."""
     spin: Optional[_RflSpindle] = None
+    stopped: Optional[Callable[[], bool]] = None
     why = "ended"
     try:
         if spindle_dir in _SPINDLE_DIRECTIONS and spindle_speed > 0:
-            stopped, of_the_start = _stop_behind(in_its_worker), admit
-
-            def unless_stopped() -> Optional[str]:
-                # in every write's own thread, up to AUTO_RUN's: a stop that
-                # waits for this hold of the lock would find the program
-                # owning the spindle (Codex R758 MT-I223)
-                return STOP_CAME_BEHIND if stopped() else of_the_start()
-            admit = unless_stopped
+            # asked at every write, up to AUTO_RUN's: a stop that waits for
+            # this hold of the lock would find the program owning the spindle
+            # (Codex R758 / R759 MT-I223)
+            stopped = _stop_behind(in_its_worker)
             await _start_before_spindle(start_ctx, stopped)
-            await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
+            await set_mode(linuxcnc.MODE_MANUAL, admit=admit, stopped=stopped)
             conn = link()
             spin = _RflSpindle(conn, spindle_dir, spindle_speed)
             rc = await _cmd_blocking(conn, op(linuxcnc.command.spindle, spin.direction, spindle_speed),
                                      wait=_RFL_SPINDLE_WAIT_S, admit=admit, at_rest=True, began=spin.on_began,
                                      raised=spin.on_raised, written=spin.on_written, answered=spin.on_answered,
-                                     until=stopped)
+                                     until=stopped, stopped=stopped)
             if rc in (-1, _RC_WAIT_CANCELLED):       # no answer, so no look with it
                 await _in_write_status(conn, spin.look)
             # a stop waits for no answer, and it is the reason, not the answer
@@ -12009,9 +12019,9 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
                 raise _WriteRefused(RFL_SPINDLE_FAILED if rc == _CONTROLLER_CONSTS["RCS_ERROR"] else RFL_SPINDLE_OPEN)
         # the switch admitted in its own write thread too (Codex R311
         # FI-I38): a section saved after the early check switches nothing
-        await set_mode(linuxcnc.MODE_AUTO, admit=admit)
+        await set_mode(linuxcnc.MODE_AUTO, admit=admit, stopped=stopped)
         await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None,
-                            admit=admit, start_ctx=start_ctx,
+                            admit=admit, start_ctx=start_ctx, stopped=stopped,
                             **({"began": spin.auto_began, "raised": spin.auto_raised,
                                 "written": spin.auto_written} if spin is not None else {}))
     except BaseException as e:

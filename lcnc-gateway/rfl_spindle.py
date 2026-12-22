@@ -68,12 +68,15 @@ def image_of(stat: Any, link: int, began: float, auto_mode: int, interp_idle: in
     """The image of the poll `stat` has just made in this thread. The fields
     are read in this order on purpose: should another thread's poll fall
     between two of them, every later one is only NEWER — a spindle seen off
-    was off at the power's fall or after it, never before."""
+    was off at the power's fall or after it, never before. "The program runs"
+    is said of the echoed command: the number is read again behind it, and one
+    that changed proves nothing for either (Codex R759 MT-I225)."""
     def read(name: str) -> Any:
         return getattr(stat, name, None)
     echo = read("echo_serial_number")
     power = read("enabled")
     mode, interp = read("task_mode"), read("interp_state")
+    one_poll = read("echo_serial_number") == echo
     spindles = read("spindle")
     on: Optional[bool] = None
     direction: Optional[int] = None
@@ -86,7 +89,7 @@ def image_of(stat: Any, link: int, began: float, auto_mode: int, interp_idle: in
     return Image(link=link, began=began, ended=time.monotonic(),
                  echo=echo if isinstance(echo, int) else None,
                  power=None if power is None else bool(power),
-                 program_runs=mode == auto_mode and interp is not None and interp != interp_idle,
+                 program_runs=one_poll and mode == auto_mode and interp is not None and interp != interp_idle,
                  on=on, direction=direction)
 
 
