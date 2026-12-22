@@ -15800,8 +15800,9 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         named_xyz = {"X", "Y", "Z"} & set(values)
         # Through the plane the remap decides, on the interpreter's own numbers;
         # what it decided is read after it.
-        prior = named_xyz and await _wcs_records_ready(
-            _cconn, [_p_target] if len(named_xyz) < 3 and route != "plane" else [], lambda: _decision()[0]) or {}
+        prior = (await _wcs_records_ready(
+            _cconn, [_p_target] if len(named_xyz) < 3 and route != "plane" else [], lambda: _decision()[0])
+            if named_xyz else None) or {}
         _cwhy, _cadmit0, _cpost = await _coord_touchoff_admission(_cconn, route, _p_target, values, pstate, _expect,
                                                                         command=lambda: _decision()[0])
 
@@ -16132,7 +16133,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": why}
         await set_mode(linuxcnc.MODE_MDI, admit=row_admit)
         owner = link()                     # the Link the write and its read-back belong to (R520)
-        prior = named and await _wcs_records_ready(owner, [p] if len(named) < 3 else [], row_admit) or {}
+        prior = (await _wcs_records_ready(owner, [p] if len(named) < 3 else [], row_admit) if named else None) or {}
         ci = p - 1
         rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5, admit=row_admit, coord_own=own,
                                  began=_wcs_row_began(p) if named else None)
