@@ -222,7 +222,7 @@ class _Machine(_Base):
     def assertUnknown(self, row=1, why=WCS_RECORD_UNKNOWN):
         r, lines = self.zero()
         self.assertEqual((r, [x for x in lines if x.startswith("O<")]), ({"ok": False, "error": why}, []))
-        self.assertEqual(self.shown(row), (None, True) if why == WCS_RECORD_UNKNOWN else (30.0, False))
+        self.assertEqual(self.shown(row), (None, True))
 
     def shown(self, row=1):
         """The status: the angle, and whether it is unknown."""
@@ -297,9 +297,30 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         self.assertEqual(self.shown(), (None, True), "the file at the start is no word on the interpreter")
         self.assertReturnsTo(30.0)
         self.assertEqual(self.shown(), (30.0, False))
-        n = self._names().count("task_plan_synch")
+
+    def test_what_somebody_else_wrote_meanwhile_is_what_counts(self):
+        """Fable F1: a program's or a typed line's record over the same
+        X/Y/Z. The gateway sees no such write: whoever needs the angle, or
+        keeps axes of the row, reads it now."""
         self.assertReturnsTo(30.0)
-        self.assertEqual(self._names().count("task_plan_synch"), n, "read once")
+        twp_prov["write_record"](self.params, 1, (0.0, 0.0, 0.0))
+        self.assertReturnsTo(0.0)
+        for needs in (None, {"cmd": "set_wcs", "target": "G54", "x": 0.0}, {"cmd": "touchoff", "axes": {"X": 0.0}}):
+            with self.subTest(needs=needs):
+                self.assertNotIn("record", self._send(CLEAR))
+                self.assertReturnsTo(0.0)
+                twp_prov["write_unknown"](self.params, 1)
+                if needs:
+                    self.assertEqual(self._send(needs)["record"], "G54: record not confirmed")
+                self.assertUnknown()
+
+    def test_the_toolsetters_read_shows_the_records_too(self):
+        """The page need not say "not known" until the first → Zero."""
+        _run(gateway._ts_read_back("x.ngc", None, gateway.link()))
+        self.assertEqual(self.shown(), (30.0, False))
+        twp_prov["write_unknown"](self.params, 1)
+        _run(gateway._ts_read_back("x.ngc", None, gateway.link()))
+        self.assertEqual(self.shown(), (None, True))
 
     def test_a_clear_that_went_through_returns_to_the_new_angle(self):
         self.table(42.0)
@@ -362,7 +383,7 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
             return 0
         for synch in (failed, in_place):
             with self.subTest(synch.__name__), mock.patch.object(self.cmd, "task_plan_synch", synch):
-                self.assertUnknown()
+                self.assertUnknown(why=gateway.WCS_RECORD_UNREAD)
         self.assertReturnsTo(30.0)
 
     def test_on_in_auto_the_switch_comes_before_the_synch(self):
@@ -756,6 +777,14 @@ class TestPlane(_Machine):
         self.assertEqual(self._touch_off(Z=0.0)["record"], "G54: record not confirmed")
         self.assertUnknown()
 
+    def test_a_partial_one_on_a_row_somebody_else_left_unknown(self):
+        """Fable F1: known when the gateway last read it. The remap leaves it
+        unknown, and so does the gateway."""
+        self.assertReturnsTo(30.0)
+        twp_prov["write_unknown"](self.params, 1)
+        self.assertEqual(self._touch_off(Z=0.0)["record"], "G54: record not confirmed")
+        self.assertUnknown()
+
     def test_a_partial_one_on_a_row_that_could_not_be_read_goes_not_out(self):
         """MT766-02: the remap would stamp A0 where the gateway knows nothing."""
         self.synchs = False
@@ -815,6 +844,15 @@ class TestPlane(_Machine):
         self._send(Z_ALONE)
         n = len(self._mdi_lines())
         self.assertEqual(self._capture(), {"ok": False, "error": WCS_RECORD_UNKNOWN})
+        self.assertEqual(self._mdi_lines()[n:], [])
+
+    def test_a_capture_reads_the_row_it_starts_from(self):
+        self.assertReturnsTo(30.0)
+        twp_prov["write_unknown"](self.params, 1)
+        n = len(self._mdi_lines())
+        self.assertEqual(self._capture(), {"ok": False, "error": WCS_RECORD_UNKNOWN})
+        self.synchs = False
+        self.assertEqual(self._capture(), {"ok": False, "error": gateway.WCS_RECORD_UNREAD})
         self.assertEqual(self._mdi_lines()[n:], [])
 
     def test_a_capture_whose_link_is_replaced_while_the_datum_settles(self):

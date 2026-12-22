@@ -3784,8 +3784,8 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     # Raw W1 stamps (late-bound: _prov_cache is defined below). No
     # falsification pass — a hand-typed G10 under a reserved fixture is the
     # documented operator-caused escape.
-    get_prov_a=lambda: [(_prov_cache.get(i) or {}).get("a") for i in range(1, 10)],
-    get_prov_open=lambda: [i not in _prov_cache for i in range(1, 10)] if _records_an_angle() else None,
+    get_prov_a=lambda: [(_prov_cache.get(i) or {}).get("a") if _wcs_angle_shown(i) else None for i in range(1, 10)],
+    get_prov_open=lambda: [not _wcs_angle_shown(i) for i in range(1, 10)] if _records_an_angle() else None,
     # The loaded program's proof across a gateway restart (Codex R16 XZ-08):
     # the gateway's own record, per LinuxCNC instance, in the suite's dir.
     get_instance=lambda: _bound_instance,
@@ -12462,7 +12462,10 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[Link])
     (_preempt_inflight). A failure leaves the basis as it was, said. `lk`: the
     Link the poll planned it on — it synchs there or not at all (stage 3a)."""
     global _ts_readback_tried
-    keys = [str(k) for k in sorted(_REMAP_KEYS)]   # the same synch confirms the probe's values (P5)
+    # the same synch confirms the probe's values (P5), and the offset records
+    # the page shows (3b-2 D)
+    records = range(1, 10) if _records_an_angle() else range(0)
+    keys = [str(k) for k in (*sorted(_REMAP_KEYS), *_wcs_record_keys(records))]
     if attempt is None:
         attempt = _ts_attempt_key()   # a direct call; the poll passes the one it created
     try:
@@ -12494,6 +12497,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[Link])
                     owner = link()     # the owner, admitted again for the booking (no await between)
                     _ts_book({k: vals.get(str(k)) for k in TOOLSETTER_BASIS_KEYS}, "read")
                     _probe_book.book({k: vals.get(str(k)) for k in PROBE_KEYS}, "read", owner.seq, "read")
+                    _wcs_records_adopt(owner, records, vals)
                     _ts_readback_ended(attempt, "confirmed")
     except _NOT_WRITTEN as e:
         # no connection, or its Link changed: the synch's own write refused
@@ -14334,7 +14338,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         _metric = get_machine_units() != "in"
         clearance = 25.0 if _metric else 1.0
 
-        def zero_plan(read: _ControllerRead) -> Tuple[Optional[list], Optional[str]]:
+        def zero_plan(read: _ControllerRead, unread: Optional[str] = None) -> Tuple[Optional[list], Optional[str]]:
             """The plan on a CURRENT read (admission package stage 1, R647
             reproduced at c6ecb81d: a fixture or a frame changed since the
             snapshot still got the old plan): the class, then the plan for
@@ -14350,18 +14354,18 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             # to the touch-off angle before X/Y (goto_zero_plan).
             fixture = finite_int(st.g5x_index, lo=1)
             return goto_zero_plan(st, None, clearance, stamp=_prov_cache.get(fixture), metric=_metric,
-                                  record_why=_wcs_record_why(fixture))
+                                  record_why=unread or _wcs_record_why(fixture))
         read0 = _controller_read(armed)
-        lines, why = zero_plan(read0)
-        if why in (WCS_RECORD_UNKNOWN, WCS_RECORD_REFUTED):
-            # not read since the last change, or read of another one: asked
-            # of the interpreter now (once - what it says then stands)
+        lines, why = zero_plan(read0, WCS_RECORD_UNKNOWN if _records_an_angle() else None)
+        if why == WCS_RECORD_UNKNOWN:
+            # the only thing in the way: the table turns to what the
+            # interpreter says NOW, never to what was read before
             assert read0.state is not None
             fixture = finite_int(read0.state.g5x_index, lo=1)
             class_admit = _gate_admit(COMMAND_GATES[cmd], armed)
             await set_mode(linuxcnc.MODE_MDI, admit=class_admit)     # ON in AUTO takes no synch
-            _prov_cache.pop(fixture, None)
-            await _wcs_records_ready(link(), [fixture], class_admit)
+            if await _wcs_records_ready(link(), [fixture], class_admit) is None:
+                return {"ok": False, "error": WCS_RECORD_UNREAD}
             read0 = _controller_read(armed)
             lines, why = zero_plan(read0)
         if why or lines is None:   # (a plan or its refusal: goto_zero_plan)
@@ -15769,7 +15773,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         _row = 1 if route == "plane" else _p_target
         # Through the plane STAT shows G59's offset: G54's comes from the file.
         _held = not named_xyz or await _wcs_records_ready(_cconn, [_row] if len(named_xyz) < 3 else [],
-                                                          lambda: _decision()[0], anew=route == "plane")
+                                                          lambda: _decision()[0])
         if _held is None and route == "plane":
             # the remap would stamp what it cannot know (Codex R766 MT766-02)
             return {"ok": False, "error": WCS_RECORD_PLANE_PARTIAL}
@@ -15949,8 +15953,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         await set_mode(linuxcnc.MODE_MDI, admit=admit)
         # G68.3 reads G54's record and refuses an unknown one: said before the
         # first step, never after G69
-        await _wcs_records_ready(link(), [1], admit)
-        why = _wcs_record_why(1, compare=False)
+        read1 = await _wcs_records_ready(link(), [1], admit)
+        why = WCS_RECORD_UNREAD if read1 is None else _wcs_record_why(1, compare=False)
         if why:
             _trace.emit("twp.capture_refused", level="warn", reason=why, stage="record")
             return {"ok": False, "error": why}
@@ -16733,7 +16737,10 @@ def _stl_versioned(filename: str) -> str:
 #: unknown. Proven is what a fresh parameter file showed (_wcs_records_read)
 #: or a stamp line of the gateway's own that LinuxCNC took — each adopted only
 #: while its Link is the published one (R521 MT-I63). An entry goes the moment
-#: a write to its row begins (_wcs_row_began) and with the Link.
+#: a write to its row begins (_wcs_row_began) and with the Link. Shown, and
+#: what a stamp decision was just told: whoever turns the table or keeps axes
+#: of a row reads it anew (_wcs_records_ready) - a program or a typed line
+#: writes these rows too, and the gateway does not see it.
 _prov_cache: Dict[int, Dict[str, float]] = {}
 #: parameter files whose provenance rows are all there: only then is what a
 #: line writes into them saved with the offset
@@ -16899,6 +16906,8 @@ async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
 #: a machine with an A axis whose parameter file cannot hold the records: no
 #: offset goes out that would be saved without its "angle unknown"
 WCS_RECORD_NO_ROWS = "Work offset records not readable — check the parameter file"
+#: → Zero and Capture: no word on the offset itself
+WCS_RECORD_UNREAD = "Work offset record not read — try again"
 #: a partial touch-off through the plane on a row whose record was not read
 WCS_RECORD_PLANE_PARTIAL = "Work offset record not read — zero X, Y and Z together"
 
@@ -16944,6 +16953,14 @@ def _wcs_record_why(p: int, compare: bool = True) -> Optional[str]:
     return None
 
 
+def _wcs_angle_shown(p: int) -> bool:
+    """The status: is the touch-off angle of fixture `p` known? Not read yet,
+    unknown, or a stamp the row's own X/Y/Z refute: no."""
+    rec = _prov_cache.get(p)
+    return rec is not None and (not rec or wcs_record_fits(
+        rec, [finite_float(_wcs_cache[p - 1].get(k)) for k in ("x", "y", "z")]))
+
+
 def _wcs_record_note(rows: Sequence[int]) -> Dict[str, Any]:
     """The reply's word on rows whose record is unknown (none: nothing)."""
     left = [_WCS_NAMES[r - 1] for r in rows if _wcs_record_why(r, compare=False)]
@@ -16957,14 +16974,13 @@ async def _wcs_records_cleared(rows: Sequence[int], owner: Link) -> None:
         wrote_all_xyz=True, owner=owner)
 
 
-async def _wcs_records_ready(owner: Link, known: Sequence[int], admit: Callable[[], Optional[str]],
-                             anew: bool = False) -> Optional[bool]:
+async def _wcs_records_ready(owner: Link, rows: Sequence[int], admit: Callable[[], Optional[str]]) -> Optional[bool]:
     """Before a write to a fixture's X/Y/Z, and before → Zero uses a record,
     in MDI under _cmd_lock: the parameter file HAS the record rows — a missing
     one is not saved, and reads 0 after the next start (Codex R766 MT766-01) —
-    or the command is refused; and the records of `known` are read. None:
-    they could not be, and are unknown. `anew`: read them also when known;
-    False: the offset in the same file refutes a stamp."""
+    or the command is refused; and the records of `rows` are read, whatever
+    was known of them. None: they could not be, and are unknown; False: the
+    offset in the same file refutes a stamp."""
     if not _records_an_angle():
         return True
     path = _resolve_var_file_path()
@@ -16972,20 +16988,38 @@ async def _wcs_records_ready(owner: Link, known: Sequence[int], admit: Callable[
         await _ensure_prov_var_rows(owner, admit)
     if not path or path not in _prov_rows_ensured:
         raise _WriteRefused(WCS_RECORD_NO_ROWS)
-    rows = [r for r in known if anew or r not in _prov_cache]
-    return not rows or await _wcs_records_read(owner, path, rows, anew)
+    return not rows or await _wcs_records_read(owner, path, rows)
 
 
-async def _wcs_records_read(owner: Link, path: str, rows: Sequence[int], fits: bool = False) -> Optional[bool]:
+def _wcs_record_keys(rows: Iterable[int]) -> List[int]:
+    return [n for r in rows for n in wcs_prov_params(r).values()]
+
+
+def _wcs_records_adopt(owner: Link, rows: Iterable[int], values: Mapping[str, Optional[float]]) -> bool:
+    """What a parameter file saved for this question says of `rows`: taken
+    over, a row it does not know dropped — while `owner` is the Link."""
+    got = {r: wcs_record_of(values, r) for r in rows}
+
+    def put() -> None:
+        for r, rec in got.items():
+            if rec is None:
+                _prov_cache.pop(r, None)
+            else:
+                _prov_cache[r] = rec
+    return _owned_store("wcs_provenance", owner, put)
+
+
+async def _wcs_records_read(owner: Link, path: str, rows: Sequence[int]) -> Optional[bool]:
     """The records of `rows` as the INTERPRETER holds them: a synch answered
     DONE and a new inode — the file as it lay may be from before the last
     change, and agree with itself (a gateway that started anew). A stop comes
     in while the file is read; the next write asks for it. None: not
-    read; False (`fits`): a stamp is of another offset than the file's."""
+    read; False: a stamp is of another offset than the file's."""
+    for r in rows:
+        _prov_cache.pop(r, None)       # nothing older answers this question
     xyz = {r: [WCS_VAR_BASES[r - 1] + i for i in (1, 2, 3)] for r in rows}
-    keys = [n for r in rows for n in (*wcs_prov_params(r).values(), *xyz[r])]
+    keys = [*_wcs_record_keys(rows), *(n for r in rows for n in xyz[r])]
     why: Optional[str] = None
-    got: Dict[int, Dict[str, float]] = {}
     values: Dict[str, Optional[float]] = {}
     try:
         async with _get_var_file_lock():       # after _cmd_lock, never the reverse
@@ -16997,19 +17031,17 @@ async def _wcs_records_read(owner: Link, path: str, rows: Sequence[int], fits: b
                 after, values = await _var_file_open_door(read_var_snapshot, path, keys)
                 if after == before:
                     why = "parameters not saved"
-                else:
-                    got = {r: rec for r in rows if (rec := wcs_record_of(values, r)) is not None}
     except (OSError, ValueError) as e:
         why = repr(e)
-    if why is None and not _owned_store("wcs_provenance", owner, lambda: _prov_cache.update(got)):
+    if why is None and not _wcs_records_adopt(owner, rows, values):
         why = "connection changed"
     if why is not None:
         _trace.emit("wcs.records_unread", level="warn", rows=list(rows), why=why)
         return None
-    refuted = [r for r, rec in got.items() if rec and not wcs_record_fits(
+    refuted = [r for r in rows if (rec := _prov_cache.get(r)) and not wcs_record_fits(
         rec, [math.nan if (v := values[str(n)]) is None else v for n in xyz[r]])]
-    _trace.emit("wcs.records_read", rows=sorted(got), unknown=[r for r in rows if r not in got], refuted=refuted)
-    return not (fits and refuted)
+    _trace.emit("wcs.records_read", rows=list(rows), unknown=[r for r in rows if r not in _prov_cache], refuted=refuted)
+    return not refuted
 
 
 async def _var_file_open_door(fn: Callable[..., _T], *args: Any) -> _T:

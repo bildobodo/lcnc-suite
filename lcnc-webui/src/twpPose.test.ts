@@ -185,7 +185,7 @@ describe("kinsModeChip priority table", () => {
   it("an unknown record: its own words, never an angle or an assumed A 0", () => {
     const c = kinsModeChip({ kinsType: 0, g5xIndex: 1, offDatum: "unknown" })!;
     expect(c).toMatchObject({ text: "MACHINE · datum unknown", cls: "warn" });
-    expect(c.help).toBe("Work offset record unknown. Clear the offset, then touch off — or set X, Y and Z in one touch-off.");
+    expect(c.help).toBe("Not read yet, or not known. → Zero reads it; if that is refused, clear the offset and touch off again.");
     expect(kinsModeChip({ kinsType: 1, offDatum: "unknown" })!.text).toBe("TCP");
   });
   it("off datum AND datum moved on identity → text lists both", () => {

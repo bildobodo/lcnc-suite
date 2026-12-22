@@ -253,7 +253,7 @@ export function kinsModeChip(i: {
         text: "MACHINE · datum unknown",
         cls: "warn",
         title: "The work offset's touch-off angle is not known",
-        help: "Work offset record unknown. Clear the offset, then touch off — or set X, Y and Z in one touch-off.",
+        help: "Not read yet, or not known. → Zero reads it; if that is refused, clear the offset and touch off again.",
       };
     } else if (i.offDatum) {
       const o = i.offDatum;

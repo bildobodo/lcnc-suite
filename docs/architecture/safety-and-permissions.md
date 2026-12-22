@@ -61,14 +61,22 @@ in the G10's block: a G10 that fails while EXECUTING leaves the parameters set
 and the offset old (unknown is the strict side of that, a finished stamp would
 be a lie). M535 keeps the same order in the remap (`twp_prov.write_unknown`
 before the row, `write_record` after it, the kinematics last).
-- What the gateway knows of a row (`_prov_cache`): nothing — unknown; `{}` —
-  proven never recorded, the A=0 rule; or its stamp. The START of a write drops
-  it (`_wcs_row_began`); a write refused before it began leaves it.
-- It is read from the interpreter when it is needed (`_wcs_records_read`): a
-  synch that answered DONE and a NEW inode — the file as it lies may be from
-  before the last change and agree with itself. Needed: by → Zero, and by a
-  partial touch-off, BEFORE it writes. Until then the page says unknown; it is
-  not read for a display.
+- What the gateway last heard of a row (`_prov_cache`): nothing — unknown; `{}` —
+  proven never recorded, the A=0 rule; or its stamp. It serves the display and
+  the decision that has just read it, no later one: a program or a typed line
+  writes these rows too, and the gateway does not see it (`M535`, a G10 with a
+  record of its own). The START of a write drops it (`_wcs_row_began`); a write
+  refused before it began leaves it.
+- Every decision reads it ANEW from the interpreter (`_wcs_records_ready` →
+  `_wcs_records_read`): → Zero, a partial touch-off or `set_wcs` BEFORE it
+  writes, Capture. A synch that answered DONE and a NEW inode — the file as it
+  lies may be from before the last change and agree with itself. The entry goes
+  before the read; a row the file calls unknown stays out
+  (`_wcs_records_adopt`). Not read: → Zero and Capture refuse with "Work offset
+  record not read — try again", never with the advice to clear a good offset.
+- The display: no synch of its own. The toolsetter's read-back, which synchs
+  anyway, reads the nine records with it; before the first read the page says
+  unknown.
 - → Zero refuses an unknown row ("Work offset record unknown — Clear it, then
   touch off") and a stamp whose X/Y/Z are not the row's ("Work offset changed
   since its touch-off — touch off again": a program or a probing routine wrote
@@ -86,11 +94,14 @@ before the row, `write_record` after it, the kinematics last).
   recorded, appended as zeros. Some missing: a damaged file — the first command
   that needs it makes the row unknown in the INTERPRETER, then in the file.
   Without the rows no offset goes out.
-- Status `wcs_prov_open` (nine flags; null: no A axis). The page has ONE value
+- Status `wcs_prov_open` (nine flags; null: no A axis): unread, unknown, or a
+  stamp the row's own X/Y/Z refute (`_wcs_angle_shown`) — never the old angle of
+  a row → Zero would refuse. The page has ONE value
   for it, `StampA = "unknown"` (`twpPose.ts`): the chip says
   `MACHINE · datum unknown`, the marker stands at the room point and is called
   "G54 · record unknown", no off-datum or datum-moved claim is made.
-- Not covered: another program's G10 to the same X/Y/Z at another angle; a row
+- Not covered: another program's G10 to the same X/Y/Z at another angle WITHOUT
+  a record of its own (one that writes the record is found); a row
   taken out of the file under a running gateway, and what G68.2 reads of a
   damaged file before the first command healed it; an installed copy of the
   remap from before this: it takes A=0 for most unknown rows and stamps a partial
