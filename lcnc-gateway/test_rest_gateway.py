@@ -265,6 +265,26 @@ class TestRightBehindAnother(order._Wire):
             m, s = self.answer(ws, "m", "s")
             self.assertEqual((m["error"], s["ok"], self.went()), (gateway.STOP_CAME_BEHIND, True, ["spindle"]))
 
+    def test_a_stop_already_behind_it_takes_nothing_away_at_rest(self):
+        """A jog stop stands in the queue in its turn: the command before it
+        goes out as it always did. Where that one would have to wait, the stop
+        is not held up for it: no look, no wait."""
+        looks = []
+
+        async def look(_s):
+            looks.append(1)
+        st = current().stat
+        for state, begins in ((DONE, True), (ERROR, True), (EXEC, False)):
+            for how in ("own", "another screen's"):
+                with self.subTest(state=state, stop=how):
+                    st.state, st.queued_mdi_commands, st.interp_state = state, 0, linuxcnc.INTERP_IDLE
+                    client = SimpleNamespace(stop_came=10**9 if how == "own" else 0)
+                    gone = mock.patch.object(gateway, "_settling", type("Taken", (set,), {"add": lambda *_a: None})())
+                    with mock.patch.object(gateway.asyncio, "sleep", look), \
+                            gone if how != "own" else contextlib.nullcontext():
+                        self.assertEqual(asyncio.run(gateway._rest_first(client, self.MDI)), begins)
+                    self.assertEqual(looks, [])
+
     def test_a_stop_of_another_screen_ends_it_too(self):
         """… it finds the lock free: nothing it could have waited behind. A
         command that comes after the stop is none of its."""
