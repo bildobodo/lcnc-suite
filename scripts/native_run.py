@@ -5165,6 +5165,12 @@ def rest_cases():
                 time.sleep(0.02)
             return round(far, 2)
 
+        def there(x):
+            """At X and through: the next command finds the machine at rest."""
+            _wait(c, lambda s: _near(s, (x, REST_START[1], REST_START[2]), 0.02), 20, f"X at {x:g}")
+            _wait(c, lambda s: s.get("interp_state") == linuxcnc.INTERP_IDLE and s.get("inpos") is True, 5, "idle")
+            time.sleep(0.3)
+
         def runs_to(x):
             """The line to X runs now (asked again only while busy)."""
             end = time.monotonic() + 5
@@ -5173,7 +5179,7 @@ def rest_cases():
             if said != "taken":
                 return said
             try:
-                _wait(c, lambda s: _near(s, (x, REST_START[1], REST_START[2]), 0.02), 20, "the line's end")
+                there(x)
             except RuntimeError as e:
                 return str(e)
             return "ran"
@@ -5235,8 +5241,7 @@ def rest_cases():
                   ("the error after it", False, error(False, "Manual again cleared it", MANUAL))]
         _when_free(c, "cycle_start")
         try:
-            _wait(c, lambda s: _near(s, (330.0, REST_START[1], REST_START[2]), 0.02)
-                  and s.get("interp_state") == linuxcnc.INTERP_IDLE, 20, "the program's end")
+            there(330.0)
             facts.append(("Cycle Start then", "ran", "ran"))
         except RuntimeError as e:
             facts.append(("Cycle Start then", "ran", str(e)))
@@ -5258,7 +5263,7 @@ def rest_cases():
             refused += 1
             time.sleep(0.02)
         try:
-            _wait(c, lambda s: _near(s, (340.0, REST_START[1], REST_START[2]), 0.02), 20, "the gateway's line")
+            there(340.0)
             ran = "ran"
         except RuntimeError as e:
             ran = str(e)
