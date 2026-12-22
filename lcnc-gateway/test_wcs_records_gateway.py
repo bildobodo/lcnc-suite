@@ -230,6 +230,18 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         self.assertReturnsTo(0.0)
         self.assertFalse(gateway._wcs_records.is_open(1))
 
+    def test_a_synch_that_ended_in_an_error_proves_nothing(self):
+        """Whatever wrote the file: a save that is no answer of this synch's."""
+        def synch():
+            self.cmd.calls.append(("task_plan_synch", (), {}))
+            self._save()
+            self.rc = linuxcnc.RCS_ERROR
+            return 0
+        with mock.patch.object(self.cmd, "task_plan_synch", synch):
+            r = self._send(CLEAR)
+        self.assertEqual(r.get("record"), "G54: record not confirmed", r)
+        self.assertTrue(gateway._wcs_records.is_open(1))
+
     def test_a_gateway_that_ends_between_the_offset_and_the_stamp(self):
         for how in ("gateway", "linuxcnc too"):
             with self.subTest(how):
@@ -350,6 +362,7 @@ class TestPartialTouchOffs(_Machine):
     def test_mixed_angles_are_unknown_until_a_full_touch_off(self):
         r = self._send({"cmd": "touchoff", "axes": {"Z": 1.0}})      # A30 before, A0 now
         self.assertEqual(r["provenance"]["action"], "cleared_mixed_angle")
+        self.assertIsNone(gateway._wcs_records.rows[1].expect, "no file can show an end")
         self.assertUnknown()
         self.gateway_starts()
         self.assertUnknown()
