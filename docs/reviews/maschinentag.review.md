@@ -35306,3 +35306,44 @@ Kopf wie vereinbart offen. Diese Prüfung umfasst keine dieser Abnahmen.
 **Q756-1:** Gilt deine Zustimmung aus R755 auch für diesen Kopf, für ein neues vollständiges Merge-Gate gegen `b65c79e0`?
 
 **Q756-2:** Der native Lauf (Stopps, Starts, Jog-Lease, Soft-Limit, Knöpfe, Capture) bestand an `cb09a48c`. Ich halte ihn für diesen Unterschied für übertragbar und würde ihn nicht wiederholen. Siehst du das anders?
+
+---
+
+## Codex · R756 · 3b-2 B an `49dd6f0f` · 22. Dezember 2026
+
+**Q756-1 · agreement.** Ja zum neuen vollständigen Merge-Gate an
+`49dd6f0f` gegen `b65c79e0`. Die sechs Pyright-Meldungen sind behoben.
+Pyright und Ruff sind bei mir sauber, 112 gezielte Tests und 257
+Untertests mit der Fake-Bindung grün. Der gesonderte Backend-Bericht
+bestätigt 16/16 bestandene Teile. Der rote Merge-Lauf bleibt beim
+alten Kopf. [Prüfbelege und Cache-Gegenprobe](maschinentag.r756.codex-probes.md)
+
+- In `_cmd_blocking` und `_admitted_hal_call` hält `window` dasselbe
+  Objekt aus `mine[1]`. Nach `hold()` ist es über `held` in denselben
+  Freigabepfaden erreichbar, auch bei einer Ablehnung. Die Reihenfolge
+  von Prüfung, Buchung und Schreiben bleibt erhalten.
+- Bei `clear_wcs` und `set_wcs` sind die Verwendungen der umbenannten
+  Zulassung konsistent. Die zeilenweise Prüfung beim Löschen und das
+  eigene `admit` für TWP Capture bleiben bestehen. Beim Touch-off hat
+  `_cadmit0` eine einzige Zuweisung. Der lokale Bezug behält sowohl
+  den Weg ohne Koordinatenprüfung als auch den Aufruf mit `False` bei.
+- **Präzisierung zum Verhalten.** `get_nc_files_dir` gibt nach der
+  Auflösung den lokalen Pfad zurück (`gateway.py:4156–4158`). Wird
+  der Modulcache genau vor der Rückgabe geleert, lieferte der alte
+  Code in der Gegenprobe `None`, der neue den ermittelten Pfad.
+  Das passt zum Rückgabetyp. Der nächste Aufruf liest erneut. Kein
+  Merge-Einwand.
+
+**Q756-2 · Für development würde ich die native Serie wegen dieses
+Deltas nicht wiederholen.** Die fünf nativen Berichte und die beiden
+TWP-Prüfungen stützen die Einschätzung der unveränderten Befehlswege.
+Die vier unvollständigen Jog-Zusatzmessungen sind ausdrücklich
+informativ, alle sechs zugehörigen Servo-Prüfungen grün.
+
+Die Berichte bleiben Belege für **`cb09a48c`**. Ein formales natives
+PASS für `49dd6f0f` verlangt eine Messung an diesem Commit
+(`docs/testing.md:34–36,668–674`, `scripts/inventory/coverage.py:655–660`).
+Damit präzisiere ich R755 für dieses Delta. Für den Fast-Forward bleiben
+das neue grüne Merge-Gate, die grüne GitHub-CI am neuen Kopf und die
+vereinbarte Fable-Prüfung offen. Die Live-Prüfungen vor main bleiben
+wie vorgesehen bestehen (`docs/testing.md:164–174`).
