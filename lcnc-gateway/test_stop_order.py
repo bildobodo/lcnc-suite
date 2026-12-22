@@ -1417,6 +1417,23 @@ class TestTheMarksOfAStop(_Arrived):
                 controller_reads(current().stat)
                 self.assertTrue(self.run_in((0, 1), start, self.MACHINE_OFF)[0]["ok"], "in its turn")
 
+    def test_the_compensation_switched_on_moves_z(self):
+        """On, Z takes the map's value: held back like a jog. Off and the
+        method go out."""
+        on, off, method = ({"cmd": "set_compensation", "enable": True}, {"cmd": "set_compensation", "enable": False},
+                           {"cmd": "set_compensation_method", "method": 1})
+        self.enterContext(mock.patch.object(gateway, "require_no_rotary_tilt", lambda: None))
+        for order, msg, stop, went in (((1, 0), on, self.MACHINE_OFF, False), ((0, 1), on, self.MACHINE_OFF, True),
+                                       ((1, 0), off, self.MACHINE_OFF, True), ((1, 0), method, self.MACHINE_OFF, True),
+                                       ((1, 0), on, PAUSE, True), ((1, 0), on, OFF, True)):
+            with self.subTest(order=order, msg=msg, stop=stop), \
+                    mock.patch.object(gateway, "_hal_write", return_value=True) as sent:
+                controller_reads(current().stat, **self.AT_REST)
+                reply = self.run_in(order, msg, stop, **self.AT_REST)[0]
+                self.assertEqual((reply["ok"], sent.call_count), (went, int(went)), reply)
+                if not went:
+                    self.assertEqual(reply["error"], gateway.OFF_CAME_FIRST)
+
     def test_a_change_behind_the_off_still_stops(self):
         controller_reads(current().stat)
         began, change, off = self.run_in((0, 2, 1), LEASED, CHANGE, self.MACHINE_OFF)

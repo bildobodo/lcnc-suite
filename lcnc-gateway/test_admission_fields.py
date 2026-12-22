@@ -697,7 +697,7 @@ class TestAdmittedHalCall(_Base):
             seen.append(polls[0])
             return None
 
-        def right():
+        def right(_call=()):
             conn.stat.poll()
             seen.append(polls[0])
             return None

@@ -10842,6 +10842,8 @@ _CALL_SYNCH: Tuple[Any, ...] = ("task_plan_synch",)
 _CALL_MDI_MODE: Tuple[Any, ...] = ("mode", linuxcnc.MODE_MDI)
 #: … and the one HAL follow-up: the finished scan's file is ready to load
 _CALL_COMP_RELOAD: Tuple[Any, ...] = ("set_p", "compensation.reload-req")
+#: compensation switched ON: Z takes the map's value
+_CALL_COMP_ON: Tuple[Any, ...] = ("compensation_enable", True)
 
 
 @contextlib.contextmanager
@@ -10902,7 +10904,7 @@ def _stop_marks(right: _arming.CommandRight, call: Tuple[Any, ...], job: Optiona
         return marks | {_arming.SPINDLE, _arming.POWER}
     if name == "mdi" and not (job is not None and job.owns(name, call[1:])):
         return marks | _PROGRAM_MARKS
-    if call[:2] == ("state", linuxcnc.STATE_ON):
+    if call[:2] == ("state", linuxcnc.STATE_ON) or call == _CALL_COMP_ON:
         return marks | {_arming.POWER}
     return marks
 
@@ -17885,7 +17887,8 @@ def _admitted_hal_call(conn: Link, payload: Dict[str, Any], admit: Callable[[], 
                 raise _WriteRefused(LINK_CHANGED)
             if sign is not None and sign.is_set():   # asked for during the admission
                 raise _WriteRefused(_ABORTED_BEFORE_WRITE)
-            why = _write_refusal()                    # the command's right, last (stage 3a)
+            # the command's right, last (stage 3a)
+            why = _write_refusal(_CALL_COMP_ON if payload.get("compensation_enable") is True else ())
             if why:
                 raise _WriteRefused(why)
         finally:

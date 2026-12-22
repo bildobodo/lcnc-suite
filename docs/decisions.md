@@ -13078,7 +13078,7 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **What was wrong.** At the command lock a stop has its turn in the order of arrival, but a page's own queue is not in that line. `G0` and `M3` from one page, a Spindle Stop from another between them: the stop answered ok, then the M3 — pressed before the stop — started the spindle. The same with Resume, Pause, Resume and with Machine On, Off, On. Jogs had their rule since R711.
 
-**Decision.** What was received before a stop, is not written yet and would set going again what it stopped, is refused: per mark (`spindle`, `program`, `power`) the newest stop's number of receipt. Asked at every write, in its own thread. A program start carries its marks from its receipt through the whole sequence. A Machine Off holds back every start: spindle, MDI, program, jog, homing and an older On.
+**Decision.** What was received before a stop, is not written yet and would set going again what it stopped, is refused: per mark (`spindle`, `program`, `power`) the newest stop's number of receipt. Asked at every write, in its own thread. A program start carries its marks from its receipt through the whole sequence. A Machine Off holds back every start: spindle, MDI, program, jog, homing, the compensation switched on and an older On.
 
 **Consequence.** Every MDI line of a command is held back, whatever it says: another page's touch-off, offset entry or G30 save that still waited behind the stop is refused once and pressed again. The line itself never goes out; what prepares it (the switch to MDI) may have.
 
