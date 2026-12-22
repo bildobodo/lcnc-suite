@@ -16876,8 +16876,16 @@ async def _wcs_change_proven(owner: Optional[Link], change: Optional[wcs_pending
     whoever disarmed meanwhile."""
     if change is None or owner is None:
         return
-    with _follow_up("wcs_record", owner, _CALL_SYNCH):
+    basis = _coord_ledger.snapshot()
+    held = (sorted(basis.values.rows) if basis.values is not None
+            and _cb.classify(basis, _cb.need_display(), owner.seq) == _cb.CONFIRMED else [])
+    with _follow_up("wcs_record", owner, _CALL_SYNCH, _CALL_MDI_MODE, read_rows=held):
         await _wcs_records_settle(owner, list(change.before))
+        if held and _coord_ledger.snapshot().rev != basis.rev:
+            # the proof's synch opened the coordinates the write's own read
+            # had just confirmed: read once more, or every touch-off on this
+            # machine would end unconfirmed
+            await _coord_read_safe(owner, held, deliberate=False, why="wcs_record_after")
 
 
 async def _wcs_records_cleared(rows: Sequence[int], owner: Link, change: Optional[wcs_pending.Begun]) -> None:

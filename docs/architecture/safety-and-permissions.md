@@ -64,6 +64,8 @@ file and its directory), never in the log directory.
   (`_wcs_records_settle`), and only the change that was open when that read
   began. A DONE or an echo of the stamp line proves no save. M535 writes both
   itself: expected is the table's frame of whatever the row then shows.
+  That synch opens the coordinate basis the write's own read had confirmed:
+  a basis that was confirmed is read once more (`wcs_record_after`).
 - What is not proven stays open, over a restart of the gateway and of
   LinuxCNC (which saves a G10 and the old stamp together). → Zero looks once
   more before it refuses: "Work offset record unknown — touch off again". An

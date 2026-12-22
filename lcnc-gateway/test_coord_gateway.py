@@ -4,6 +4,7 @@ the ONE error-channel reader, the start's read slot and binding, the
 touch-off's coordinate admission. The fake controller answers a read job
 like the interpreter (coord_fixture)."""
 import asyncio
+import os
 import sys
 import unittest
 
@@ -1363,6 +1364,42 @@ class TestF1OwnParamWrites(_Base):
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
         self.assertIsNone(gateway.coordinate_basis_reason(cb.need_display()))
         self.assertEqual(booked[-1].get("op"), "mode", "the last booking is the read's own switch, not the stamp")
+
+    def test_the_records_proof_leaves_the_basis_confirmed(self):
+        """3b-2 D: with the record noted, its proof's synch comes after the
+        write's own read and opens the basis — it ends confirmed all the same."""
+        import tempfile
+        import unittest.mock as um
+        self._a_machine()
+        orig = self.ctl._answer
+
+        def answer(line):
+            if line.startswith("G10 L2 P1 X"):
+                self.ctl.interp["params[5221]"] = 7.0
+                self.ctl.interp["params[5222]"] = 3.0
+            orig(line)
+        self.ctl._answer = answer
+        with tempfile.TemporaryDirectory() as d:
+            var = os.path.join(d, "sim.var")
+            n = gateway.wcs_prov_params(1)
+            with open(var, "w") as f:
+                f.writelines(f"{k}\t0.000000\n" for k in sorted({*range(5221, 5231), *n.values()}))
+            self.addCleanup(gateway._wcs_records.forget)
+
+            def go():
+                gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+
+                async def send():
+                    return await gateway.handle_command(
+                        {"cmd": "set_wcs", "target": "G54", "x": 7, "y": 3, "z": 0}, True)
+                return _run(with_poller(self.ctl, send()))
+            with um.patch.object(gateway, "_records_an_angle", lambda: True), \
+                    um.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
+                    um.patch.object(gateway._status_runtime, "resolve_var_file_path", lambda: var):
+                r, booked = self._booked(go)
+        self.assertTrue(r["ok"], r)
+        self.assertIn("task_plan_synch", [b.get("op") for b in booked], "the proof's synch opened the basis")
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
 
     def test_the_skip_flag_clear_books_none(self):
         self.read()
