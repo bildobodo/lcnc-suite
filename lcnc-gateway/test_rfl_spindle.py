@@ -136,6 +136,45 @@ class TestTheEnd(_Book):
         self.assertEqual(self.book.due(), ([], []))
 
 
+class TestAFailedStart(_Book):
+    """LinuxCNC answered the start with an ERROR (Codex R757 MT-I220)."""
+
+    def failed(self):
+        rec = self.start()
+        self.book.failed(rec)
+        self.book.leave(rec, "failed")
+        return rec
+
+    def test_never_seen_running_and_off_after_the_grace(self):
+        with mock.patch.object(rs, "GRACE_S", 5.0):
+            rec = self.failed()
+            self.assertEqual(self.see(False), [], "an old motion copy may still show it off")
+            self.now += 5.0
+            self.assertIsNone(self.book.shown(), "the look after the grace comes first")
+            self.assertEqual(self.see(False), ["failed, seen off"])
+            self.assertEqual(rec.ended, "failed, seen off")
+
+    def test_unread_ends_nothing_and_is_said(self):
+        self.failed()
+        self.now += rs.GRACE_S
+        self.assertEqual(self.see(None), [])
+        self.now += rs.GRACE_S
+        self.assertIsNotNone(self.book.shown())
+
+    def test_seen_running_it_is_ours_to_stop(self):
+        rec = self.failed()
+        self.see(True)
+        self.assertEqual(self.book.due()[0], [rec])
+        self.assertIsNone(self.book.refusal(rec, self.img(True)))
+
+    def test_a_start_without_an_error_stays_open(self):
+        rec = self.start()
+        self.book.leave(rec, "not confirmed")
+        self.now += 10 * rs.GRACE_S
+        self.assertEqual(self.see(False), [])
+        self.assertIsNotNone(self.book.shown())
+
+
 class TestTheSwitchOff(_Book):
     def left(self, **k):
         rec = self.start(**k)

@@ -889,6 +889,12 @@ joint jog before homing in E.
     under ONE hold of `_cmd_lock`, the switch to MANUAL, the spindle, the
     switch to AUTO and the start each admitted on the start's class; the
     start question is asked again BEFORE the spindle (`_start_before_spindle`).
+    No program without LinuxCNC's DONE for the spindle start (Codex R757
+    MT-I220): an ERROR ("Spindle start failed — program not started") is not
+    taken back by a DONE seen later, no answer within 2 s is none ("Spindle
+    start not confirmed — program not started"). A stop that comes meanwhile
+    — the spindle stop needs this very lock — ends the wait at its next slice,
+    and no program starts past it ("Not done — a stop came after it").
   - The RECORD opens before the spindle's write, in the write's thread (Link,
     direction, speed, whether the spindle stood on the admission's image) and
     does not belong to the handler: a cancel, a disarm, a lost connection end
@@ -902,7 +908,9 @@ joint jog before homing in E.
     serial echoed, the program running). An image is taken in the poll's own
     thread, bracketed by the time before the poll and after its last field
     (`StatusRuntime.on_poll`); one begun before the newest judged image ended
-    proves no order and is skipped.
+    proves no order and is skipped. One more end, for a start LinuxCNC
+    answered with an ERROR alone: never seen running, and seen off by a poll
+    begun a whole `GRACE_S` after that answer — the start did not come.
   - LEFT without an owner, it is switched off by ONE job of the stop lane
     (`rfl_spindle_off`): bound to its record, never joined, no origin, no
     arrival's effects on other commands. Its thread reads one image and

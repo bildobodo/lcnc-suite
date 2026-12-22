@@ -6726,6 +6726,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                         began: Optional[Callable[[], Any]] = None,
                         raised: Optional[Callable[[BaseException], None]] = None,
                         answered: Optional[Callable[[int], None]] = None,
+                        until: Optional[Callable[[], bool]] = None,
                         probe_effect: Union[_ByText, Optional[FrozenSet[int]]] = _BY_TEXT,
                         probe_job: Optional[str] = None,
                         start_ctx: Optional[_StartCtx] = None,
@@ -6780,6 +6781,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     owes is booked there, like `written`'s: a cancel takes the exception with
     the handler that would have read it (Codex R704 MT-I160).
 
+    `until`: asked between two slices of the wait: True ends it, unanswered.
     `answered`: called in the write's thread with LinuxCNC's own answer to the
     command (RCS_DONE / RCS_ERROR), the moment it is read. A cancel between
     that and this function's return loses the return value, never the answer
@@ -7068,7 +7070,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                     answered(rc)
                 _coord_completion(rc, command)   # an own ERROR ran the error path (v3 §2.4 d)
                 return rc
-            if cancel.is_set():
+            if cancel.is_set() or (until is not None and until()):
                 return _RC_WAIT_CANCELLED
     # Shield-and-wait (2026-09-03): the caller holds _cmd_lock via `async
     # with`, which RELEASES on CancelledError — but a thread cannot be
@@ -11813,6 +11815,8 @@ def _rfl_entry_reached(entry: dict):
 #: run from line's spindle start is taken before its switch to AUTO asks for
 #: a controller at rest (3b-2 A); the switch judges what became of it
 _RFL_SPINDLE_WAIT_S = 2.0
+RFL_SPINDLE_FAILED = "Spindle start failed — program not started"
+RFL_SPINDLE_OPEN = "Spindle start not confirmed — program not started"
 
 
 # ---- Run from line's spindle does not run on alone (3b-2 C, rfl_spindle.py) ----
@@ -11877,8 +11881,14 @@ class _RflSpindle:
         if self.rec is not None:
             _rfl_spindles.sent(self.rec, _cmd_serial(self.conn.cmd))
 
-    def on_answered(self, _rc: int) -> None:
+    def on_answered(self, rc: int) -> None:
         """The start answered: look at once, on this thread's own channel."""
+        if self.rec is not None and rc == _CONTROLLER_CONSTS["RCS_ERROR"]:
+            _rfl_spindles.failed(self.rec)
+        self.look()
+
+    def look(self) -> None:
+        """Seen running now, or a later off would end nothing."""
         began = time.monotonic()
         try:
             st = self.conn.stat
@@ -11921,9 +11931,20 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
             await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
             conn = link()
             spin = _RflSpindle(conn, spindle_dir, spindle_speed)
-            await _cmd_blocking(conn, op(linuxcnc.command.spindle, spin.direction, spindle_speed),
-                                wait=_RFL_SPINDLE_WAIT_S, admit=admit, at_rest=True, began=spin.on_began,
-                                raised=spin.on_raised, written=spin.on_written, answered=spin.on_answered)
+            rc = await _cmd_blocking(conn, op(linuxcnc.command.spindle, spin.direction, spindle_speed),
+                                     wait=_RFL_SPINDLE_WAIT_S, admit=admit, at_rest=True, began=spin.on_began,
+                                     raised=spin.on_raised, written=spin.on_written, answered=spin.on_answered,
+                                     until=_get_cmd_lock().stop_waits)
+            if rc in (-1, _RC_WAIT_CANCELLED):       # no answer, so no look with it
+                await _in_write_status(conn, spin.look)
+            # a stop in line behind this hold of the lock — the spindle stop
+            # among them — waits for no answer, and no program starts past it
+            if _get_cmd_lock().stop_waits():
+                raise _WriteRefused(STOP_CAME_BEHIND)
+            # no program without its spindle: a DONE seen later takes back no
+            # ERROR, and no answer is none (Codex R757 MT-I220)
+            if _cmd_rc_failed(rc):
+                raise _WriteRefused(RFL_SPINDLE_FAILED if rc == _CONTROLLER_CONSTS["RCS_ERROR"] else RFL_SPINDLE_OPEN)
         # the switch admitted in its own write thread too (Codex R311
         # FI-I38): a section saved after the early check switches nothing
         await set_mode(linuxcnc.MODE_AUTO, admit=admit)
