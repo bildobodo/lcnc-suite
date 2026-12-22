@@ -1488,6 +1488,9 @@ named exception, an older page's `mdi` with `vars` included (R336).
   any client may press E-Stop; a valid empty `jog_stop_multi` names nothing.
   `arm` (the worker's) arms only on the literal `true`; anything else
   disarms. Traced `ws.payload_stop_widened`.
+  A stop's payload is read against the limits in memory (`_stop_limits`),
+  never a file; Machine Off may ask the INI and goes out whatever it answers
+  (Codex R750 MT-I210; "A STOP reads no file on its way" above).
 - **The step jog** (Q363-1 operator: bound; Codex R364 VM364-01, R365): a
   step is bounded by the travel of the target it ADDRESSES — the mode is
   fixed before any preparatory write (not homed, or a known non-identity mode
