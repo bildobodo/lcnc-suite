@@ -184,11 +184,16 @@ HOLDER_CASES = {
     "the holder's method replaced": HOLDER_BASE + "_WriteIni.find = other\n",
     "the holder extended": HOLDER_BASE + "class More(_WriteIni):\n    pass\n",
     "the store read": HOLDER_BASE + "mine.inis[key].find('EXTRA', 'STORE')\n",
+    "the store by its name": HOLDER_BASE + "for one in getattr(mine, 'inis', {}).values():\n    one.find('EXTRA', 'PROBE')\n",   # R754
+    "the store set by its name": HOLDER_BASE + "setattr(mine, 'inis', {1: ini})\n",
     "the store set up with one": HOLDER_BASE + "class B:\n    def f(self):\n        self.inis: dict = {1: ini}\n",
     "the kept one asked past find": HOLDER_BASE + "ini._ask('find', ('EXTRA', 'ASK'))\n",
     "the opener handed on": HOLDER_BASE + "register(_ini_open)\n",
     "the opener bound anew": HOLDER_BASE + "_ini_open = other\n",
     "a second opener": HOLDER_BASE + "class C:\n    def _ini_open(self, p):\n        return self.x(p)\n",
+    "the same holder twice": HOLDER_BASE + HOLDER,
+    "the holder's definition gone": HOLDER_BASE.replace(HOLDER, ""),
+    "the holder imported": HOLDER_BASE + "from other import Keeper as _WriteIni\n",
     "the file kept elsewhere": HOLDER_BASE + "class Other:\n    def __init__(self):\n        self._ini = _ini_file(p)\n",
 }
 

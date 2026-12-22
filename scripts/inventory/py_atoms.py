@@ -306,12 +306,15 @@ def ini_adapter(sources: dict[str, str], example_inis: dict[str, str]) -> dict:
         binds = {s: _bindings(s, file) for s in ast.walk(tree) if isinstance(s, SCOPES)}
 
         held: set[ast.AST] = set()      # the nodes of a boundary that stands as written
-        for d in ast.walk(tree):
-            if isinstance(d, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and (file, d.name) in INI_BOUNDARY:
-                if parent.get(d) is tree and _plain(d) == _plain(ast.parse(INI_BOUNDARY[(file, d.name)]).body[0]):
-                    held.update(ast.walk(d))
-                else:
-                    unresolved.append(site(file, "the INI boundary is not as written in INI_BOUNDARY", _plain(d)))
+        pins = {name: src for (f, name), src in INI_BOUNDARY.items() if f == file}
+        defs = [d for d in ast.walk(tree) if isinstance(d, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and d.name in pins]
+        for d in defs:
+            if parent.get(d) is tree and _plain(d) == _plain(ast.parse(pins[d.name]).body[0]):
+                held.update(ast.walk(d))
+            else:
+                unresolved.append(site(file, "the INI boundary is not as written in INI_BOUNDARY", _plain(d)))
+        if defs and sorted(d.name for d in defs) != sorted(pins):
+            unresolved.append(site(file, "the INI boundary's definitions, one of each", " ".join(d.name for d in defs)))
 
         def chain(n: ast.AST) -> list[ast.AST]:
             out = []
@@ -377,6 +380,11 @@ def ini_adapter(sources: dict[str, str], example_inis: dict[str, str]) -> dict:
             elif isinstance(n, ast.Attribute) and (file, n.attr) in INI_STORES:
                 if not (isinstance(up, ast.AnnAssign) and up.target is n and isinstance(up.value, ast.Dict) and not up.value.keys):
                     unresolved.append(site(file, "the INI holder's store used outside its boundary", ast.unparse(up if up is not None else n)))
+            elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("getattr", "setattr", "delattr", "hasattr") \
+                    and len(n.args) > 1 and isinstance(n.args[1], ast.Constant) and (file, n.args[1].value) in INI_STORES:
+                unresolved.append(site(file, "the INI holder's store used outside its boundary", ast.unparse(n)))
+            elif isinstance(n, ast.alias) and (n.asname or n.name) in pins:
+                unresolved.append(site(file, "a name of the INI boundary imported", ast.unparse(up)))
             # a registered factory function named without being called
             elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and (file, n.id) in FACTORY_FUNCTIONS \
                     and not (isinstance(up, ast.Call) and up.func is n):
