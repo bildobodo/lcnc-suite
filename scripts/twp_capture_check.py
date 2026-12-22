@@ -23,11 +23,15 @@ What it proves, on the TWP sim (homed, machine on):
      plane already defined; from G55 (G69 would silently force G54);
      a G92 X offset; a G54 rotary offset.
   F. Clear path: G69 → undefined, G54, identity kins.
+  H. A fixture's record (3b-2 D): proven by the saved parameter file after a
+     full touch-off or a clear, open after a partial one at another angle —
+     → Zero refuses it until the next full touch-off.
 
 Pattern: twp_touchoff_plane_check.py (mdi/snap/read_params/teardown).
 Refuses to report on a machine that cannot execute.
 """
 import atexit
+import json
 import math
 import os
 import subprocess
@@ -735,6 +739,52 @@ poll()
 check("G: G69 recovers — undefined, G54, identity kins, machine ON",
       halget("twp-helper-comp.twp-is-defined") == 0 and s.g5x_index == 1
       and halget("motion.switchkins-type") == 0 and s.task_state == linuxcnc.STATE_ON)
+
+print("\n=== H. a fixture's record is unknown until a saved parameter file shows it ===")
+# 3b-2 D: the gateway notes each change of a fixture beside the parameter file
+# before the line goes out, and ends the note only with a fresh file that
+# shows its offset and its stamp. Section G may have left G54 open.
+_var = linuxcnc.ini(s.ini_filename).find("RS274NGC", "PARAMETER_FILE")
+_var = os.path.join(os.path.dirname(s.ini_filename), _var)
+
+
+def record_state(label, reply, is_open, a_deg=None):
+    """The reply, the status, the note on the disk and the saved file agree."""
+    check(f"{label}: ok", reply.get("ok") is True, str(reply))
+    check(f"{label}: the reply {'names G54' if is_open else 'names no open record'}",
+          reply.get("record") == ("G54: record not confirmed" if is_open else None), str(reply.get("record")))
+    with open(_var + ".webui-offset-records.json") as f:
+        noted = "1" in json.load(f)["rows"]
+    check(f"{label}: the note beside the parameter file is {'open' if is_open else 'gone'}", noted is is_open)
+    time.sleep(0.6)
+    d = gateway_status_fields(["wcs_prov_open", "wcs_prov_a"])
+    if d is not None:
+        check(f"{label}: status wcs_prov_open[G54] = {is_open}, angle {a_deg}",
+              d["wcs_prov_open"][0] is is_open and d["wcs_prov_a"][0] == a_deg, str(d))
+    if not is_open:
+        with open(_var) as f:
+            saved = {int(w[0]): float(w[1]) for w in map(str.split, f) if len(w) == 2}
+        check(f"{label}: the saved file shows the angle beside its own offset",
+              saved.get(_PROV["stamped"]) == 1.0 and abs(saved[_PROV["a"]] - a_deg) < 1e-6
+              and all(abs(saved[_PROV[k]] - saved[5221 + i]) < 1e-6 for i, k in enumerate("xyz")),
+              str([saved.get(n) for n in _PROV_ROWS]))
+
+
+_FULL = {"cmd": "touchoff", "axes": {"X": 0.0, "Y": 0.0, "Z": 0.0}}
+mdi("G0 A30")
+time.sleep(0.6)
+record_state("H1 full touch-off at A30", ws_cmd(_FULL), False, 30.0)
+mdi("G0 A0")
+time.sleep(0.6)
+record_state("H2 Z alone at A0 (mixed angles)", ws_cmd({"cmd": "touchoff", "axes": {"Z": 1.0}}), True)
+j_h = joints()
+rZ = ws_cmd({"cmd": "go_to_zero"})
+check("H2: → Zero refuses the unknown record",
+      rZ.get("ok") is False and "record unknown" in str(rZ.get("error")), str(rZ))
+wait_idle()
+check("H2: nothing moved", max(abs(a - b) for a, b in zip(j_h, joints())) < 1e-6)
+record_state("H3 full touch-off at A0", ws_cmd(_FULL), False, 0.0)
+record_state("H4 clear", ws_cmd({"cmd": "clear_wcs", "target": "G54"}), False, 0.0)
 
 print(f"\n=== {'ALL PASS' if not FAILS else str(len(FAILS)) + ' FAIL: ' + ', '.join(FAILS)} ===")
 sys.exit(1 if FAILS else 0)

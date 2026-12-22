@@ -15640,12 +15640,13 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _adopt_m535_datum(await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                               owner=_cconn, step="touchoff.plane")     # its loss: the answer below
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
+            # the proof first: its synch opens the coordinates, the read confirms
+            await _wcs_change_proven(_cconn, change)
             _cnote = None
             if _cpost:
                 with _follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows=_COORD_PLANE_ROWS):
                     _cnote = (await _coord_read_safe(_cconn, _COORD_PLANE_ROWS, deliberate=False,
                                                      why="touchoff_after"))[1]
-            await _wcs_change_proven(_cconn, change)
             return _wcs_link_lost(_cconn) or {"ok": True, "route": "plane", "index": 6, "coord": _cnote,
                                               **_wcs_record_note([1])}
         if "Z" in values:
