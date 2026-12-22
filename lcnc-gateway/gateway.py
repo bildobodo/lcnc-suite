@@ -10718,7 +10718,14 @@ async def _stop_turn(received: Optional[int] = None) -> AsyncIterator[None]:
     async with _get_cmd_lock().stop() as guest:
         if guest:
             _arrivals.stop_passed(received)
+        # who waits before the lock for the command before it (_rest_first)
+        # stands in no line a stop could wait behind: it begins no more
+        _settling.difference_update({place for place in _settling if place < received})
         yield
+
+
+#: the places of the commands in _rest_first; a stop's turn takes the older out
+_settling: Set[int] = set()
 
 
 #: the calls a follow-up names most: the parameter synch, the switch to MDI
@@ -11039,8 +11046,10 @@ async def _settings_first(client: "ClientState") -> bool:
     return client.stop_came < place
 
 
-#: at most this long a command waits for the one before it to be through
-REST_SETTLE_S, REST_LOOK_S = 0.3, 0.01
+#: at most this long a command waits for the one before it to be through:
+#: the longest measured is task's clean-up behind a probe move that touched
+#: nothing, 305 ms (its synch and abort; 2026-12-22)
+REST_SETTLE_S, REST_LOOK_S = 1.0, 0.01
 
 
 async def _rest_first(client: "ClientState", msg: Mapping[str, Any]) -> bool:
@@ -11049,23 +11058,28 @@ async def _rest_first(client: "ClientState", msg: Mapping[str, Any]) -> bool:
     Without it the second of two quick commands was refused as "busy", behind
     a tool-table load or an Abort. No lock is held, nothing is decided here:
     the write asks everything again, and what still is not at rest then is
-    refused there. False: a stop of this connection came meanwhile."""
+    refused there. False: a stop came meanwhile — of this connection (it
+    stands in its queue) or of any other (its turn at the lock, _stop_turn)."""
     if not needs_rest(msg):
         return True
     place, end = _place_in_line(), time.monotonic() + REST_SETTLE_S
-    while client.stop_came < place and time.monotonic() < end:
-        conn = current_link()
-        if conn is None:
-            break
-        try:
-            conn.stat.poll()
-        except Exception as e:  # noqa: BLE001 - the write's own poll says it
-            _trace.emit_exc("policy.rest_poll_failed", e)
-            break
-        if not controller_settling(_rest_fields(conn.stat), _cmd_serial(conn.cmd), _CONTROLLER_CONSTS):
-            break
-        await asyncio.sleep(REST_LOOK_S)
-    return client.stop_came < place
+    _settling.add(place)
+    try:
+        while client.stop_came < place and place in _settling and time.monotonic() < end:
+            conn = current_link()
+            if conn is None:
+                break
+            try:
+                conn.stat.poll()
+            except Exception as e:  # noqa: BLE001 - the write's own poll says it
+                _trace.emit_exc("policy.rest_poll_failed", e)
+                break
+            if not controller_settling(_rest_fields(conn.stat), _cmd_serial(conn.cmd), _CONTROLLER_CONSTS):
+                break
+            await asyncio.sleep(REST_LOOK_S)
+        return client.stop_came < place and place in _settling
+    finally:
+        _settling.discard(place)
 
 
 def _connection_ends(client: "ClientState", why: str) -> bool:

@@ -227,6 +227,7 @@ class TestRightBehindAnother(order._Wire):
     @contextlib.contextmanager
     def one(self, **controller):
         with self.http() as http, self.page(http) as ws:
+            self.ws_http = http
             c = next(iter(gateway._clients.values()))
             st = current().stat
             st.task_mode = MDI
@@ -247,6 +248,7 @@ class TestRightBehindAnother(order._Wire):
             st.state = DONE
             self.assertTrue(self.answer(ws, "m")[0]["ok"])
             self.assertEqual([a[0] for n, a, _kw in self.cmd.calls if n == "mdi"][-1], "G0 X1")
+            self.assertEqual(gateway._settling, set())
 
     def test_at_most_its_time_then_the_write_says_why(self):
         with mock.patch.object(gateway, "REST_SETTLE_S", 0.05), self.one(state=EXEC) as (ws, _c, _st):
@@ -262,6 +264,29 @@ class TestRightBehindAnother(order._Wire):
             ws.send_json({"cmd": "spindle_stop", "req_id": "s"})
             m, s = self.answer(ws, "m", "s")
             self.assertEqual((m["error"], s["ok"], self.went()), (gateway.STOP_CAME_BEHIND, True, ["spindle"]))
+
+    def test_a_stop_of_another_screen_ends_it_too(self):
+        """… it finds the lock free: nothing it could have waited behind. A
+        command that comes after the stop is none of its."""
+        with mock.patch.object(gateway, "REST_SETTLE_S", 30.0), self.one(state=EXEC) as (ws, c, st), \
+                self.ws_http.websocket_connect("/ws") as other:
+            ws.send_json(self.MDI)
+            self.until(ws, lambda: c.cmd_inflight == "mdi")
+            other.send_json({"cmd": "spindle_stop", "req_id": "s"})
+            self.assertTrue(self.answer(other, "s")[0]["ok"])
+            self.assertEqual(self.answer(ws, "m")[0]["error"], gateway.STOP_CAME_BEHIND)
+            self.assertEqual((self.went(), gateway._settling), (["spindle"], set()))
+            ws.send_json({**self.MDI, "req_id": "n"})
+            self.until(ws, lambda: c.cmd_inflight == "mdi")
+            st.state = DONE
+            self.assertTrue(self.answer(ws, "n")[0]["ok"])
+
+    def test_a_stops_turn_takes_out_only_what_came_before_it(self):
+        async def turn():
+            async with gateway._stop_turn(7):
+                return set(gateway._settling)
+        with mock.patch.object(gateway, "_settling", {5, 7, 9}):
+            self.assertEqual(asyncio.run(turn()), {7, 9})
 
     def test_nothing_else_waits(self):
         # an error, a waiting line, a state not read; Manual, a jog, a stop
