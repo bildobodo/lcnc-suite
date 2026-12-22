@@ -11753,7 +11753,7 @@ _RFL_SPINDLE_WAIT_S = 2.0
 
 # ---- Run from line's spindle does not run on alone (3b-2 C, rfl_spindle.py) ----
 _rfl_spindles = SpindleBook()
-_SPINDLE_DIRECTIONS = {"forward": linuxcnc.SPINDLE_FORWARD, "reverse": linuxcnc.SPINDLE_REVERSE}
+_SPINDLE_DIRECTIONS: Dict[str, Literal[-1, 1]] = {"forward": linuxcnc.SPINDLE_FORWARD, "reverse": linuxcnc.SPINDLE_REVERSE}
 _SKIP_FLAG_CLEAR = "#3116=0"
 
 
@@ -11790,8 +11790,9 @@ class _RflSpindle:
     """One run from line's hold on its record: the hooks of its two writes
     (each runs in the write's own thread) and the hand-back."""
 
-    def __init__(self, conn: Link, direction: str, speed: int) -> None:
-        self.conn, self.direction, self.speed = conn, _SPINDLE_DIRECTIONS[direction], speed
+    def __init__(self, conn: Link, direction: str, speed: float) -> None:
+        self.conn, self.speed = conn, speed
+        self.direction: Literal[-1, 1] = _SPINDLE_DIRECTIONS[direction]
         self.rec: Optional[SpindleRecord] = None
 
     def on_began(self) -> None:
@@ -11842,7 +11843,7 @@ class _RflSpindle:
             _rfl_spindle_tick()
 
 
-async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_speed: int,
+async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_speed: float,
                          admit: Callable[[], Optional[str]], start_ctx: Optional[_StartCtx]) -> None:
     """Run from line's last step, both paths (C.1): the spindle and the AUTO
     start under ONE hold of `_cmd_lock` (the caller's), every write admitted

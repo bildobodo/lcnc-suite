@@ -154,14 +154,15 @@ NML_SITES = {
     "_start_jogs_admitted": (1, "command"),
     "_jog_take_mode": (2, "command"),
     "_rfl_mdi_step": (1, "either"),
-    "_rfl_sequence": (3, "command"),
+    "_rfl_start_run": (2, "command"),
+    "_rfl_spindle_off": (1, "stop"),           # its own spindle, proven at the write (3b-2 C)
     "_apply_probe_vars_detail": (1, "command"),
     "_feature_job": (1, "command"),
     "_calibration_job": (1, "command"),
     "_cmds_machine_state": (5, "command"),      # two of them stops: abort, E-Stop
     "_cmds_mdi_and_frames": (4, "command"),
     "_cmds_tool_table": (2, "command"),
-    "_cmds_program_run": (5, "command"),
+    "_cmds_program_run": (2, "command"),
     "_cmds_motion_and_overrides": (14, "command"),
     "_cmds_files_and_probing": (3, "command"),
     "_cmds_work_offsets": (4, "command"),
@@ -208,8 +209,9 @@ FOLLOW_UPS = {
 
 
 #: who marks a write as a stop (no right is asked): the stop commands'
-#: dispatch and every jog stop; a jog START clears the mark
-STOP_PLACES = ["_handle_locked", "_send_jog_stop", "_start_jogs"]
+#: dispatch, every jog stop, and the stop of a spindle run from line started
+#: and did not hand over (3b-2 C); a jog START clears the mark
+STOP_PLACES = ["_handle_locked", "_rfl_spindle_off", "_send_jog_stop", "_start_jogs"]
 
 
 class _Sites(ast.NodeVisitor):

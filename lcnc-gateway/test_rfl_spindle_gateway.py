@@ -38,6 +38,8 @@ class _Spin(start._StartCoord):
         self.st, self.cmd = self.conn.stat, self.ctl.conn.cmd
         self.st.spindle, self.st.task_mode, self.st.state = STANDS, linuxcnc.MODE_MANUAL, linuxcnc.RCS_DONE
         self.sent = []                       # spindle directions, "auto", MDI lines
+        self.st.joint = tuple({"homing": 0} for _ in range(9))
+        self.st.inpos, self.st.current_vel = True, 0.0
         self.obeys = True                    # the spindle does as told, at once
         self.at_spindle = lambda: None       # after the start's effect, in its write's thread
         self.at_auto = lambda: None
@@ -63,7 +65,8 @@ class _Spin(start._StartCoord):
         self.cmd.spindle, self.cmd.auto, self.cmd.mdi = spindle, auto, mdi
         self.book = gateway.SpindleBook()
         for target, name, value in ((gateway, "_rfl_spindles", self.book), (gateway, "_stop_lane", gateway._StopLaneState()),
-                                    (rfl_spindle, "GRACE_S", self.GRACE), (gateway, "_rfl_status", None)):
+                                    (rfl_spindle, "GRACE_S", self.GRACE), (gateway, "_rfl_status", None),
+                                    (gateway, "_shared_status", _payload(task_mode=linuxcnc.MODE_MANUAL))):
             p = mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)

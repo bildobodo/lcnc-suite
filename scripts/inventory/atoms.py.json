@@ -890,6 +890,9 @@
      "id": "status:reader_stale"
     },
     {
+     "id": "status:rfl_spindle_open"
+    },
+    {
      "id": "status:rfl_status"
     },
     {

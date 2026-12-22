@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1244 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1245 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -273,7 +273,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Programm bearbeiten und speichern** `F-EDIT` | Editor, Tab „Program“ | 10 | 2 | 2 | 0 |
 | **Programm herunterladen** `F-PROGDOWNLOAD` | Tab „Program“ | 2 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Programm starten, pausieren, fortsetzen, Einzelschritt** `F-RUN` | Tab „Program“ | 15 | 4 | 4 | 0 |
-| **Start ab Zeile (mit Vormessung, sicherem Z, Spindel)** `F-RFL` | Einstellungen, Tab „Program“ | 20 | 3 | 3 | 0 |
+| **Start ab Zeile (mit Vormessung, sicherem Z, Spindel)** `F-RFL` | Einstellungen, Tab „Program“ | 21 | 5 | 5 | 0 |
 | **Startfrage: Start vor fertiger Kollisionsprüfung bestätigen (Start, Einzelschritt, Start ab Zeile)** `F-STARTASK` | Startfrage (Start, Einzelschritt, Start ab Zeile) | 2 | 5 | 5 | 0 |
 | **Satz ausblenden und optionaler Halt** `F-OPTSTOP` | Tab „Program“ | 6 | 1 | 1 | 0 |
 | **G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik** `F-GCODEVIEW` | G-Code-Referenz, Kopfzeile, Leiste › Sicherheit, Tab „Program“ | 13 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -321,6 +321,10 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_rfl_guard.py` — test_safe_z_reached_from_below_starts; gateway: `test_rfl_guard.py` — test_safe_z_above_zero_skips_mdi
 - **S3 (Wirkung):** Auf echtem LinuxCNC startet Start ab Zeile mit Vormessung das Programm an der gewählten Zeile: seine erste Bewegung ist diese Zeile, mit dem gemessenen Werkzeug, seiner Länge und dem Spindel-Sollwert; die Zeile und das Programm laufen bis zu ihrem Ende; keine frühere Zeile bewegt sich; der Einstieg beginnt in Ruhe am Einfahrpunkt auf sicherer Höhe, ohne Absenken davor — aus dem Servo-Strom, je Abtastung über die Zeilen der Texte zugeordnet (G61.1 im Testprogramm; Sätze ohne Bewegung sieht dieser Kanal nicht). — gilt für: 3axis_xyz
   - Beleg: native: `native_run.py` — rfl-line; native: `native_run.py` — rfl-line.counter-line+1; native: `native_run.py` — rfl-no-earlier-line; native: `native_run.py` — rfl-start-point; native: `native_run.py` — rfl-start-point.counter-entry-x+1
+- **S4 (Abbruch):** Endet Start ab Zeile zwischen Spindel und Programm (Ablehnung, Abbruch, Sperren), wird die Spindel genau einmal ausgeschaltet — nur, wenn sie nachweislich von diesem Start läuft und seither niemand sie übernommen haben kann. — gilt für: alle
+  - Beleg: gateway: `test_rfl_spindle_gateway.py` — test_a_refusal_behind_the_spindle_stops_it_once; gateway: `test_rfl_spindle_gateway.py` — test_a_refusal_at_the_auto_write; gateway: `test_rfl_spindle_gateway.py` — test_a_cancel_while_the_spindle_starts; gateway: `test_rfl_spindle_gateway.py` — test_another_screens_mdi_line
+- **S5 (Unbekannt):** Ist nicht belegt, dass die Spindel dieses Starts steht oder dem Programm gehört, sagt es jeder Bildschirm: „Spindle may still be running — stop it“, bis es gesehen wurde. — gilt für: alle
+  - Beleg: gateway: `test_rfl_spindle_gateway.py` — test_never_seen_running; gateway: `test_rfl_spindle_gateway.py` — test_the_program_takes_it; browser: `feedback-channels.spec.ts` — the banner has two tiers, its why opens with a tap, and every way out of the message center marks it read
 
 ### Startfrage: Start vor fertiger Kollisionsprüfung bestätigen (Start, Einzelschritt, Start ab Zeile)
 
