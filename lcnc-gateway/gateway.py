@@ -142,6 +142,7 @@ from gateway_util import (
     wcs_record_fits,
     wcs_record_of,
     wcs_stamp_decision,
+    WCS_REFUTED,
     wcs_unknown_words,
     PROV_STAMPED,
     PROV_UNKNOWN_KINS,
@@ -834,7 +835,8 @@ _link: Optional[Link] = None
 #: import-time connect failed with a NameError after publishing)
 _viewer_init_cache: Dict[Tuple, Dict[str, Any]] = {}
 #: Declared here for the same reason. Fixture index -> its touch-off record,
-#: PROVEN on this Link: {} never recorded (the A=0 rule), else the stamp {"kins","a","x","y","z"}; NO entry:
+#: PROVEN on this Link: {} never recorded (the A=0 rule), WCS_REFUTED (the
+#: offset saved beside the stamp is another one), else the stamp {"kins","a","x","y","z"}; NO entry:
 #: unknown. Proven is what a fresh parameter file showed (_wcs_records_read)
 #: or a stamp line of the gateway's own that LinuxCNC took — each adopted only
 #: while its Link is the published one (R521 MT-I63). An entry goes the moment
@@ -843,6 +845,9 @@ _viewer_init_cache: Dict[Tuple, Dict[str, Any]] = {}
 #: of a row reads it anew (_wcs_records_ready) - a program or a typed line
 #: writes these rows too, and the gateway does not see it.
 _prov_cache: Dict[int, Dict[str, float]] = {}
+#: parameter files whose record rows are all there, as THIS Link's controller
+#: read them: only then is what a line writes into them saved with the offset
+_prov_rows_ensured: Set[str] = set()
 _link_lock = threading.Lock()
 _link_seq = 0
 _lcnc_pid: Optional[int] = None  # tracks linuxcncsvr PID
@@ -1125,6 +1130,7 @@ def _clear_session_caches() -> None:
     global _nc_files_dir, _ini_config, _machine_limits, _kins_decl_cache, _kins_mode_cmd_cache
     global _coord_without_homing_cache, _spindle_before_homing_cache, _joint_jog_cache, _axis_joint_cache
     _prov_cache.clear()
+    _prov_rows_ensured.clear()
     _nc_files_dir = None
     _kins_mode_cmd_cache = None
     _viewer_init_cache.clear()
@@ -14365,18 +14371,34 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             return goto_zero_plan(st, None, clearance, stamp=_prov_cache.get(fixture), metric=_metric,
                                   record_why=unread or _wcs_record_why(fixture))
         read0 = _controller_read(armed)
+
+        def zero_moved(read: _ControllerRead) -> Optional[str]:
+            """The frame and the fixture the button was pressed for, held
+            through the switch, the record's read and the write: another
+            fixture has another X0 Y0 (Codex R687 MT-I141), and its record
+            was not read (R767 MT-I241)."""
+            now, then = read.state, read0.state
+            if now is None or then is None:
+                return _STATUS_NOT_READ
+            same = (now.kins_type, now.g5x_index) == (then.kins_type, then.g5x_index)
+            return None if same else _ZERO_BASIS_CHANGED
         lines, why = zero_plan(read0, WCS_RECORD_UNKNOWN if _records_an_angle() else None)
         if why == WCS_RECORD_UNKNOWN:
             # the only thing in the way: the table turns to what the
             # interpreter says NOW, never to what was read before
             assert read0.state is not None
             fixture = finite_int(read0.state.g5x_index, lo=1)
-            class_admit = _gate_admit(COMMAND_GATES[cmd], armed)
-            await set_mode(linuxcnc.MODE_MDI, admit=class_admit)     # ON in AUTO takes no synch
-            if await _wcs_records_ready(link(), [fixture], class_admit) is None:
+
+            def record_admit() -> Optional[str]:
+                read = _controller_read(armed)
+                return _gate_on(COMMAND_GATES[cmd], read, armed) or zero_moved(read)
+            await set_mode(linuxcnc.MODE_MDI, admit=record_admit)     # ON in AUTO takes no synch
+            if await _wcs_records_ready(link(), [fixture], record_admit) is None:
                 return {"ok": False, "error": WCS_RECORD_UNREAD}
-            read0 = _controller_read(armed)
-            lines, why = zero_plan(read0)
+            read1 = _controller_read(armed)
+            why = zero_moved(read1)
+            if not why:
+                lines, why = zero_plan(read1)
         if why or lines is None:   # (a plan or its refusal: goto_zero_plan)
             _st = read0.state
             _trace.emit("goto.zero_refused", level="warn", reason=why,
@@ -14391,10 +14413,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             now, why_now = zero_plan(read)
             if why_now or read.state is None:
                 return why_now or _STATUS_NOT_READ
-            # ...for the SAME fixture: two of one angle plan one line, for
-            # another X0 Y0 (Codex R687 MT-I141)
-            same = now == lines and read.state.g5x_index == read0.state.g5x_index
-            return None if same else _ZERO_BASIS_CHANGED
+            return zero_moved(read) or (None if now == lines else _ZERO_BASIS_CHANGED)
         conn = link()
         try:
             await set_mode(linuxcnc.MODE_MDI, admit=zero_admit, conn=conn)
@@ -15781,12 +15800,12 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         named_xyz = {"X", "Y", "Z"} & set(values)
         _row = 1 if route == "plane" else _p_target
         # Through the plane STAT shows G59's offset: G54's comes from the file.
-        _held = not named_xyz or await _wcs_records_ready(_cconn, [_row] if len(named_xyz) < 3 else [],
-                                                          lambda: _decision()[0])
-        if _held is None and route == "plane":
+        prior = {} if not named_xyz else await _wcs_records_ready(_cconn, [_row] if len(named_xyz) < 3 else [],
+                                                                  lambda: _decision()[0])
+        if prior is None and route == "plane":
             # the remap would stamp what it cannot know (Codex R766 MT766-02)
             return {"ok": False, "error": WCS_RECORD_PLANE_PARTIAL}
-        prior = {_row: _prov_cache.get(_row)}
+        prior = prior or {}
         _cwhy, _cadmit0, _cpost = await _coord_touchoff_admission(_cconn, route, _p_target, values, pstate, _expect,
                                                                         command=lambda: _decision()[0])
 
@@ -15819,7 +15838,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # file carries it. Seed our G54 row + stamp from the datum the
             # remap published, once it has settled.
             _adopt_m535_datum(*await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
-                              whole=mask == 7 or (_held is True and prior[1] is not None),
+                              whole=mask == 7 or prior.get(1) not in (None, WCS_REFUTED),
                               owner=_cconn, step="touchoff.plane")     # its loss: the answer below
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
             _cnote = None
@@ -15840,7 +15859,6 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         if not 1 <= p <= 9:
             return {"ok": False, "error": f"Active fixture index {p} out of range"}
         ci = p - 1
-        prewrite = [finite_float(_wcs_cache[ci].get(k, 0.0)) for k in ("x", "y", "z")]
         words = " ".join(f"{l}{v:.6f}" for l, v in values.items())
         # NAME the fixture (R-02): `P0` means "whatever is active when the
         # interpreter reaches this line", so a fixture change after the
@@ -15902,7 +15920,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         wrote_all = {"X", "Y", "Z"} <= set(values)
         prov = {} if not named_xyz else await _stamp_wcs_provenance(
             [p], {p: [finite_float(off[i]) for i in range(3)]},
-            wrote_all_xyz=wrote_all, prewrite_by_index={p: prewrite}, prior_by_index=prior, owner=_cconn)
+            wrote_all_xyz=wrote_all, prior_by_index=prior, owner=_cconn)
         lost = _wcs_link_lost(_cconn)      # the stamp catches its own errors (R520, as set_wcs)
         if lost:
             return lost
@@ -16118,15 +16136,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": why}
         await set_mode(linuxcnc.MODE_MDI, admit=row_admit)
         owner = link()                     # the Link the write and its read-back belong to (R520)
-        if named:
-            await _wcs_records_ready(owner, [p] if named < 3 else [], row_admit)
-        prior = {p: _prov_cache.get(p)}
+        prior = named and await _wcs_records_ready(owner, [p] if named < 3 else [], row_admit) or {}
         ci = p - 1
-        # Capture the PRE-write triple first: the mixed-angle decision
-        # needs it to falsify the prior stamp (a foreign G10 between our
-        # writes shows up as a mismatch here).
-        prewrite = [finite_float(_wcs_cache[ci].get(k, 0.0))
-                    for k in ("x", "y", "z")]
         rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5, admit=row_admit, coord_own=own,
                                  began=_wcs_row_began(p) if named else None)
         if _cmd_rc_failed(rc):
@@ -16149,7 +16160,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         prov = {} if not named else await _stamp_wcs_provenance(
             [p], {p: [finite_float(_wcs_cache[ci].get(k, 0.0))
                       for k in ("x", "y", "z")]},
-            wrote_all_xyz=named == 3, prewrite_by_index={p: prewrite}, prior_by_index=prior,
+            wrote_all_xyz=named == 3, prior_by_index=prior,
             # Typed values are fixture-frame statements, not measurements
             # at the live pose — stamp table frame (kins 0 / A 0). A
             # partial typed edit onto a fixture stamped at a real pose
@@ -16741,14 +16752,8 @@ def _stl_versioned(filename: str) -> str:
     return f"{filename}?v={mtime}"
 
 
-#: parameter files whose provenance rows are all there: only then is what a
-#: line writes into them saved with the offset
-_prov_rows_ensured: set = set()
-
-
 async def _stamp_wcs_provenance(indices, values_by_index,
-                                wrote_all_xyz=True, prewrite_by_index=None,
-                                pose_override=None, owner: Optional[Link] = None,
+                                wrote_all_xyz=True, pose_override=None, owner: Optional[Link] = None,
                                 prior_by_index: Optional[Mapping[int, Optional[Dict[str, float]]]] = None):
     """Record the machine state each offset was established in (W1).
 
@@ -16775,8 +16780,8 @@ async def _stamp_wcs_provenance(indices, values_by_index,
     is exactly the class of mistake this whole feature exists to catch.
 
     `values_by_index` maps fixture index -> the RESULTING [x, y, z] triple;
-    `prewrite_by_index` and `prior_by_index` map it to the triple and the
-    record BEFORE this write, and `wrote_all_xyz` says whether the write named
+    `prior_by_index` maps it to the record read for this write
+    (_wcs_records_ready), and `wrote_all_xyz` says whether the write named
     all three axes. Together they feed wcs_stamp_decision: a PARTIAL write
     merging into components established at a different table pose has no single
     pose, so no stamp follows and the row stays "unknown", as its G10 wrote it
@@ -16809,7 +16814,7 @@ async def _stamp_wcs_provenance(indices, values_by_index,
         if pose_override is not None:
             kins_val, a_val = float(pose_override[0]), float(pose_override[1])
             return await _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
-                                         prewrite_by_index, prior_by_index, a_val, kins_val, out, own)
+                                         prior_by_index, a_val, kins_val, out, own)
         # Joint index of A = configured axes below it (trivkins compaction,
         # the same layout canonical_to_joint_order documents). NEVER a
         # hardcoded 3: on XYZBC-style masks the slot moves. Gantry
@@ -16837,14 +16842,14 @@ async def _stamp_wcs_provenance(indices, values_by_index,
         else:
             kins_val = float(kins)
         return await _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
-                                     prewrite_by_index, prior_by_index, a_val, kins_val, out, own)
+                                     prior_by_index, a_val, kins_val, out, own)
     except Exception as exc:  # noqa: BLE001 - never break a touch-off
         _trace.emit("wcs.provenance_stamp_failed", level="warn", error=repr(exc))
     return out
 
 
 async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
-                          prewrite_by_index, prior_by_index, a_val, kins_val, out, owner: Link):
+                          prior_by_index, a_val, kins_val, out, owner: Link):
     """The shared stamp row loop for _stamp_wcs_provenance — one
     implementation for both pose sources (live sample vs pose_override),
     so the mixed-angle decision can never diverge between them. Each MDI
@@ -16858,10 +16863,10 @@ async def _stamp_wcs_rows(indices, values_by_index, wrote_all_xyz,
             if xyz is None:
                 continue
             prior = (prior_by_index or {}).get(p)
-            if wcs_stamp_decision(prior, (prewrite_by_index or {}).get(p), a_val, kins_val, wrote_all_xyz) != "stamp":
+            if wcs_stamp_decision(prior, a_val, kins_val, wrote_all_xyz) != "stamp":
                 out[p] = "unknown"
                 _trace.emit("wcs.provenance_unknown", level="warn", index=p, current_a=a_val, current_kins=kins_val,
-                            prior_a=prior["a"] if prior else None)
+                            prior_a=(prior or {}).get("a"))
                 continue
             n = wcs_prov_params(p)
             # in a block of its own, after the G10 answered DONE: in the G10's
@@ -16911,6 +16916,10 @@ WCS_RECORD_UNREAD = "Work offset record not read — try again"
 WCS_RECORD_PLANE_PARTIAL = "Work offset record not read — zero X, Y and Z together"
 
 
+#: fixture index -> its record as one parameter file showed it (wcs_record_of)
+_WcsRecords = Dict[int, Optional[Dict[str, float]]]
+
+
 def _records_an_angle() -> bool:
     """Only a machine with an A axis has a table angle to record."""
     return bool(int(getattr(_stat_now(), "axis_mask", 0) or 0) & (1 << 3))
@@ -16943,6 +16952,8 @@ def _wcs_record_why(p: int, compare: bool = True) -> Optional[str]:
     rec = _prov_cache.get(p)
     if rec is None:
         return WCS_RECORD_UNKNOWN
+    if rec is WCS_REFUTED and compare:     # by the offset saved beside it, whatever STAT shows
+        return WCS_RECORD_REFUTED
     if rec and compare:
         off = _status_runtime_mod.to_float_list(safe_get("g5x_offset", None))
         if off is None or len(off) < 3:
@@ -16956,7 +16967,7 @@ def _wcs_angle_shown(p: int) -> bool:
     """The status: is the touch-off angle of fixture `p` known? Not read yet,
     unknown, or a stamp the row's own X/Y/Z refute: no."""
     rec = _prov_cache.get(p)
-    return rec is not None and (not rec or wcs_record_fits(
+    return rec is not None and rec is not WCS_REFUTED and (not rec or wcs_record_fits(
         rec, [finite_float(_wcs_cache[p - 1].get(k)) for k in ("x", "y", "z")]))
 
 
@@ -16973,23 +16984,24 @@ async def _wcs_records_cleared(rows: Sequence[int], owner: Link) -> None:
         wrote_all_xyz=True, owner=owner)
 
 
-async def _wcs_records_ready(owner: Link, rows: Sequence[int], admit: Callable[[], Optional[str]]) -> Optional[bool]:
+async def _wcs_records_ready(owner: Link, rows: Sequence[int],
+                             admit: Callable[[], Optional[str]]) -> Optional[_WcsRecords]:
     """Before a write to a fixture's X/Y/Z, and before → Zero uses a record,
     in MDI under _cmd_lock: the parameter file HAS the record rows — a missing
     one is not saved, and reads 0 after the next start (Codex R766 MT766-01) —
     or the command is refused; and the records of `rows` are read, whatever
-    was known of them. None: they could not be, and are unknown; False: the
-    offset in the same file refutes a stamp."""
+    was known of them. The records, for the decision that asked — or None:
+    they could not be read, and are unknown."""
     if not _records_an_angle():
-        return True
+        return {}
     path = _resolve_var_file_path()
     if path and path not in _prov_rows_ensured:
         await _ensure_prov_var_rows(owner, admit)
     if not path or path not in _prov_rows_ensured:
         raise _WriteRefused(WCS_RECORD_NO_ROWS)
-    got: Optional[bool] = None
+    got: Optional[_WcsRecords] = None
     try:
-        got = not rows or await _wcs_records_read(owner, path, rows)
+        got = await _wcs_records_read(owner, path, rows) if rows else {}
         return got
     finally:
         if got is None:                # refused, cancelled: nothing older answers this question;
@@ -16998,13 +17010,17 @@ async def _wcs_records_ready(owner: Link, rows: Sequence[int], admit: Callable[[
 
 
 def _wcs_record_keys(rows: Iterable[int]) -> List[int]:
-    return [n for r in rows for n in wcs_prov_params(r).values()]
+    """The parameters wcs_record_of reads: the records, and the offsets of the
+    same file."""
+    return [n for r in rows for n in (*wcs_prov_params(r).values(), *(WCS_VAR_BASES[r - 1] + i for i in (1, 2, 3)))]
 
 
-def _wcs_records_adopt(owner: Link, rows: Iterable[int], values: Mapping[str, Optional[float]]) -> bool:
+def _wcs_records_adopt(owner: Link, rows: Iterable[int],
+                       values: Mapping[str, Optional[float]]) -> Optional[_WcsRecords]:
     """What a parameter file saved for this question says of `rows`: taken
-    over, a row it does not know dropped — while `owner` is the Link."""
-    got = {r: wcs_record_of(values, r) for r in rows}
+    over for the page, a row it does not know dropped, and handed back for the
+    decision — while `owner` is the Link; else None."""
+    got: _WcsRecords = {r: wcs_record_of(values, r) for r in rows}
 
     def put() -> None:
         for r, rec in got.items():
@@ -17012,17 +17028,15 @@ def _wcs_records_adopt(owner: Link, rows: Iterable[int], values: Mapping[str, Op
                 _prov_cache.pop(r, None)
             else:
                 _prov_cache[r] = rec
-    return _owned_store("wcs_provenance", owner, put)
+    return got if _owned_store("wcs_provenance", owner, put) else None
 
 
-async def _wcs_records_read(owner: Link, path: str, rows: Sequence[int]) -> Optional[bool]:
+async def _wcs_records_read(owner: Link, path: str, rows: Sequence[int]) -> Optional[_WcsRecords]:
     """The records of `rows` as the INTERPRETER holds them: a synch answered
     DONE and a new inode — the file as it lay may be from before the last
     change, and agree with itself (a gateway that started anew). A stop comes
-    in while the file is read; the next write asks for it. None: not
-    read; False: a stamp is of another offset than the file's."""
-    xyz = {r: [WCS_VAR_BASES[r - 1] + i for i in (1, 2, 3)] for r in rows}
-    keys = [*_wcs_record_keys(rows), *(n for r in rows for n in xyz[r])]
+    in while the file is read; the next write asks for it. None: not read."""
+    keys = _wcs_record_keys(rows)
     why: Optional[str] = None
     values: Dict[str, Optional[float]] = {}
     try:
@@ -17037,15 +17051,13 @@ async def _wcs_records_read(owner: Link, path: str, rows: Sequence[int]) -> Opti
                     why = "parameters not saved"
     except (OSError, ValueError) as e:
         why = repr(e)
-    if why is None and not _wcs_records_adopt(owner, rows, values):
-        why = "connection changed"
-    if why is not None:
-        _trace.emit("wcs.records_unread", level="warn", rows=list(rows), why=why)
+    got = _wcs_records_adopt(owner, rows, values) if why is None else None
+    if got is None:
+        _trace.emit("wcs.records_unread", level="warn", rows=list(rows), why=why or "connection changed")
         return None
-    refuted = [r for r in rows if (rec := _prov_cache.get(r)) and not wcs_record_fits(
-        rec, [math.nan if (v := values[str(n)]) is None else v for n in xyz[r]])]
-    _trace.emit("wcs.records_read", rows=list(rows), unknown=[r for r in rows if r not in _prov_cache], refuted=refuted)
-    return not refuted
+    _trace.emit("wcs.records_read", rows=list(rows), unknown=[r for r in rows if got[r] is None],
+                refuted=[r for r in rows if got[r] is WCS_REFUTED])
+    return got
 
 
 async def _var_file_open_door(fn: Callable[..., _T], *args: Any) -> _T:
@@ -17062,7 +17074,7 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
     file — an MDI `#5231=...` writes interp memory, but the value survives a
     restart only if the row exists on disk. The shipped var templates carry
     the rows; a var file from before this feature (or another config's) does
-    not. Memoized per resolved path (_prov_rows_ensured); without it no offset
+    not. Memoized per Link and path (_prov_rows_ensured); without it no offset
     goes out (_wcs_records_ready).
 
     A fixture with NONE of its six rows was never recorded: appended as zeros
@@ -17078,7 +17090,8 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
     try:
         if _stat_now() is None:
             return
-        link().stat.poll()
+        conn = owner if owner is not None else link()
+        conn.stat.poll()
         path = _resolve_var_file_path()
         if not _records_an_angle() or not path or path in _prov_rows_ensured:
             return
@@ -17110,7 +17123,10 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
             return
         _trace.emit("wcs.provenance_rows_seeded" if put else "wcs.provenance_rows_ok", path=path, count=len(put),
                     damaged=damaged)
-        _prov_rows_ensured.add(path)
+
+        def put_path() -> None:
+            _prov_rows_ensured.add(path)
+        _owned_store("wcs_record_rows", conn, put_path)      # another controller read the file anew (R767 MT-I243)
     except _NOT_WRITTEN:
         raise
     except Exception as exc:  # noqa: BLE001 - a failed check must be loud, not fatal

@@ -401,7 +401,7 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
     #: the ledger's own lock, which never calls out and never takes _link_lock)
     ALLOWED = {"Link", "_clear_session_caches", "_arm_shutdown_deadline", "store", "_actions.apply"}
     #: what _clear_session_caches itself calls
-    CLEAR_CALLS = {"_viewer_init_cache.clear", "_prov_cache.clear", "_status_runtime.invalidate_var_file_path"}
+    CLEAR_CALLS = {"_viewer_init_cache.clear", "_prov_cache.clear", "_prov_rows_ensured.clear", "_status_runtime.invalidate_var_file_path"}
 
     def setUp(self):
         self.tree = ast.parse((HERE / "gateway.py").read_text(), "gateway.py")
@@ -432,7 +432,7 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
             for put in [f for f in ast.walk(self.tree) if isinstance(f, ast.FunctionDef) and f.name == arg.id]:
                 calls = {ast.unparse(c.func) for c in ast.walk(put) if isinstance(c, ast.Call)}
                 self.assertLessEqual(calls, {"_viewer_init_cache.pop", "len", "next", "iter",
-                                             "_prov_cache.pop", "got.items"}, (put.lineno, calls))
+                                             "_prov_cache.pop", "got.items", "_prov_rows_ensured.add"}, (put.lineno, calls))
         self.assertIn("_owned_store", funcs)
 
 

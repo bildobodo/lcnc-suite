@@ -95,6 +95,13 @@ table-frame datum. A stamp's kinematics slot at −1 says the angle is unknown:
 the gateway writes it in the block of every G10 that changes X/Y/Z, M535 before
 its row, and G68.2 / G68.3 refuse such a row.
 
+**Touch off at A0 when something other than the web UI writes the offset.** A
+probing routine or a program that sets G54 with its own G10 records no angle. If
+the offset carries an older record, G68.2 / G68.3 see that it no longer fits, log
+it and assume the offset was set with the table at A 0; they cannot check that.
+→ Zero in the Machine frame refuses such an offset instead ("Work offset changed
+since its touch-off — touch off again").
+
 G59..G59.3 hold the plane frame's origin in TOOL coordinates and are the
 remap's to write. A touch-off never targets them: the gateway's `touchoff`
 command routes identity/TCP touch-offs into G54–G58 (rotary letters into

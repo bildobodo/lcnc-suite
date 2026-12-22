@@ -605,6 +605,8 @@ class TestG30Exclusive(_G30Case):
         # the file is written once the interpreter took the values (P2, Codex
         # R308–R309 FI308-03): the machine on, so the MDI goes first
         current().stat.enabled = True
+        # what is read through this INI is not the next test's
+        self.addCleanup(gateway._clear_session_caches)
         current().stat.ini_filename = os.path.join(self.tmp.name, "sim.ini")
         with open(current().stat.ini_filename, "w") as f:
             f.write("[RS274NGC]\nPARAMETER_FILE = sim.var\n")

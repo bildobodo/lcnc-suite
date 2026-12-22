@@ -62,7 +62,8 @@ and the offset old (unknown is the strict side of that, a finished stamp would
 be a lie). M535 keeps the same order in the remap (`twp_prov.write_unknown`
 before the row, `write_record` after it, the kinematics last).
 - What the gateway last heard of a row (`_prov_cache`): nothing — unknown; `{}` —
-  proven never recorded, the A=0 rule; or its stamp. It serves the display and
+  proven never recorded, the A=0 rule; `WCS_REFUTED` — a stamp the X/Y/Z saved
+  beside it refute; or its stamp. It serves the display and
   the decision that has just read it, no later one: a program or a typed line
   writes these rows too, and the gateway does not see it (`M535`, a G10 with a
   record of its own). The START of a write drops it (`_wcs_row_began`); a write
@@ -75,6 +76,18 @@ before the row, `write_record` after it, the kinematics last).
   (`_wcs_records_adopt`), and so does a read that failed or was cancelled; until
   then the page keeps what it showed. Not read: → Zero and Capture refuse with "Work offset
   record not read — try again", never with the advice to clear a good offset.
+- The record and its X/Y/Z come from the SAME saved file (`wcs_record_of`), and
+  the decision takes what the read handed back (R767 MT-I242): neither STAT nor
+  the gateway's copy of the offsets (`_wcs_cache`, behind for a fixture that is
+  not active) can lift what the file refutes. → Zero compares the live offset
+  besides, at the write.
+- → Zero holds the frame and the fixture it was pressed for through the switch,
+  the read and the write (`zero_moved`, R767 MT-I241): only that fixture's record
+  was read.
+- One rule for "the same offset": 1e-6 on full numbers (`PROV_XYZ_EPS`, twin in
+  `twp_prov.py`); the file holds six decimals, so there only equal ones count
+  (`PROV_XYZ_EPS_FILE`, R767 MT-I244) — the gateway never confirms where the remap
+  left the row unknown, in between it says unknown.
 - The display: no synch of its own; before the first read the page says unknown.
   Where the toolsetter's read-back runs (a loaded program that calls its
   routine, not ON in AUTO: `_ts_read_back_due`) it brings the nine records with
@@ -95,7 +108,11 @@ before the row, `write_record` after it, the kinematics last).
   start — an old angle again (`_ensure_prov_var_rows`). All six missing: never
   recorded, appended as zeros. Some missing: a damaged file — the first command
   that needs it makes the row unknown in the INTERPRETER, then in the file.
-  Without the rows no offset goes out.
+  Without the rows no offset goes out. That the rows are there is known per Link
+  (`_prov_rows_ensured`, R767 MT-I243): another controller read the file anew.
+- G68.2 / G68.3 still take A=0 for a refuted stamp and log it (the flow "touch off
+  at A0 with a probing routine, then define the plane"); that is not proven, and
+  neither → Zero nor a partial touch-off takes it over.
 - Status `wcs_prov_open` (nine flags; null: no A axis): unread, unknown, or a
   stamp the row's own X/Y/Z refute (`_wcs_angle_shown`) — never the old angle of
   a row → Zero would refuse. The page has ONE value

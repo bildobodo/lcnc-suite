@@ -1747,16 +1747,27 @@ def wcs_unknown_words(index):
     return f"#{n['stamped']}={PROV_STAMPED:.6f} #{n['kins']}={PROV_UNKNOWN_KINS:.6f}"
 
 
-def wcs_record_fits(rec, xyz, eps=2e-6):
-    """The stamp `rec` was made for exactly this offset (both sides are
-    written with six decimals). Pure."""
+#: How far an offset may lie from the one its stamp was made for: the twin of
+#: twp_prov.PROV_XYZ_EPS, the remap's own rule on the interpreter's full numbers.
+PROV_XYZ_EPS = 1e-6
+#: The same rule on a saved file, which holds six decimals: equal there means
+#: the remap's rule holds too; one step apart it cannot be told, and what cannot
+#: be told is no confirmation (Codex R767 MT-I244).
+PROV_XYZ_EPS_FILE = 5e-7
+#: A stamp the offset saved beside it refutes. Not a stamp: it has no angle.
+WCS_REFUTED = {"kins": PROV_UNKNOWN_KINS}
+
+
+def wcs_record_fits(rec, xyz, eps=PROV_XYZ_EPS):
+    """The stamp `rec` was made for exactly this offset. Pure."""
     return all(abs(float(rec[k]) - float(v)) <= eps for k, v in zip(("x", "y", "z"), xyz))
 
 
 def wcs_record_of(values, index):
     """The record of fixture `index` in a parameter file's `values`
-    (read_var_snapshot): {} proven never recorded, the stamp, or None —
-    unknown, a missing row and an unreadable number included. Pure."""
+    (read_var_snapshot): {} proven never recorded, the stamp, WCS_REFUTED
+    where the offset of the SAME file is another one, or None — unknown, a
+    missing row and an unreadable number included. Pure."""
     n = wcs_prov_params(index)
     row = {k: values.get(str(v)) for k, v in n.items()}
     if any(v is None for v in row.values()):
@@ -1765,7 +1776,11 @@ def wcs_record_of(values, index):
         return {}
     if abs(row["stamped"] - PROV_STAMPED) > 1e-9 or row["kins"] < 0.0:
         return None
-    return {k: float(row[k]) for k in ("kins", "a", "x", "y", "z")}
+    rec = {k: float(row[k]) for k in ("kins", "a", "x", "y", "z")}
+    off = [values.get(str(WCS_VAR_BASES[index - 1] + i)) for i in (1, 2, 3)]
+    if any(v is None for v in off) or not wcs_record_fits(rec, off, PROV_XYZ_EPS_FILE):
+        return WCS_REFUTED
+    return rec
 
 
 #: Table-pose agreement window for provenance stamping, degrees. Wide enough
@@ -1813,7 +1828,7 @@ def twp_head_aligned(pose_abc, live_abc, defined, tol_deg=TWP_POSE_EPS_DEG,
     return all(abs(rotary_delta_deg(lv, pv)) <= tol_deg for pv, lv in zip(pose, live))
 
 
-def wcs_stamp_decision(prior, prewrite_xyz, current_a, current_kins, wrote_all_xyz, eps_deg=PROV_A_EPS):
+def wcs_stamp_decision(prior, current_a, current_kins, wrote_all_xyz, eps_deg=PROV_A_EPS):
     """Does this touch-off write end with a STAMP, or stay "unknown"?
 
     The stamp records ONE (kins, A) per fixture, claiming the whole X/Y/Z
@@ -1822,11 +1837,10 @@ def wcs_stamp_decision(prior, prewrite_xyz, current_a, current_kins, wrote_all_x
     established at a different table pose, no single pose describes the
     result: then the row keeps the "unknown" its G10 wrote (wcs_unknown_words).
 
-    `prior`: the row's record before the write — None: unknown, {}: proven
-    never recorded, else the stamp; `prewrite_xyz`: the row before the write.
+    `prior`: the row's record as it was read for this write — None: unknown,
+    {}: proven never recorded, else the stamp, or WCS_REFUTED.
       - full X/Y/Z write                              -> "stamp"
-      - partial, the stamp fits the row it was of,
-        same pose and same kins                       -> "stamp"
+      - partial, a stamp of the same pose and kins    -> "stamp"
       - partial, proven never recorded, at the
         A=0 identity datum                            -> "stamp" (what the
         historical rule already claims for the components it leaves)
@@ -1839,7 +1853,7 @@ def wcs_stamp_decision(prior, prewrite_xyz, current_a, current_kins, wrote_all_x
         return "unknown"
     if not prior:
         return "stamp" if abs(float(current_a)) <= eps_deg and int(round(current_kins)) == 0 else "unknown"
-    if prewrite_xyz is None or not wcs_record_fits(prior, prewrite_xyz):
+    if prior is WCS_REFUTED:
         return "unknown"
     same = (abs(float(prior["a"]) - float(current_a)) <= eps_deg
             and int(round(prior["kins"])) == int(round(current_kins)))
@@ -5050,7 +5064,7 @@ SUITE_PY_MODULES = ("remap", "twp_params", "twp_prov", "twp_transform", "util")
 SUITE_PY_SHA256 = {
     "remap": "2f2cef8cc86daeef2ea1ac0b2fd0df3b0f1e51ee12abf30cb5f407d034031576",
     "twp_params": "013e4de636cab748b7178e48ae018e38cba5026a55c35806c2e810b02d7bf190",
-    "twp_prov": "2887cd4c5e80a0c4f941be568dc1d3fbba3465f89e1d2e4f195e8be1887bfe22",
+    "twp_prov": "7326056c9485345f115e6fe84c20f68f6e0f2048d99e679efe86f2a9d3e72ed3",
     "twp_transform": "3ccb18847ac8f25c546884d65d5478d7f6080335e1889d58c5badc9ae95aaa71",
     "util": "aee8b6917d7a2a504b835112b03e03e5c598138729c0e2e985ca2e8f8c79fcd5",
 }

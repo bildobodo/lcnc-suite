@@ -404,6 +404,34 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         names = self._names()
         self.assertLess(names.index("mode"), names.index("task_plan_synch"))
 
+    def test_the_fixture_or_the_frame_changes_while_it_is_read(self):
+        """Codex R767 MT-I241: G55's record was read once, G54's just now. The
+        button was pressed for G54 in the Machine frame."""
+        st, real = current().stat, self.cmd.task_plan_synch
+        self._switchable(twp=True)
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False, z_eoffset=0.0)
+        self.stamp(2, dict(AT30, a=42.0))
+        st.g5x_index = 2
+        self._show()
+        self.assertReturnsTo(42.0)
+        twp_prov["write_unknown"](self.params, 2)
+        # ... (a TWP machine's other frames need no record)
+
+        def fixture():
+            st.g5x_index = 2
+            self._show()
+
+        def frame():
+            self.reader.snapshot(kins_type=2, twp_defined=True, twp_active=True, z_eoffset_enable=False, z_eoffset=0.0)
+        for change in (fixture, frame):
+            with self.subTest(change.__name__):
+                st.g5x_index = 1
+                self._show()
+                self.reader.snapshot(kins_type=0, z_eoffset_enable=False, z_eoffset=0.0)
+                with mock.patch.object(self.cmd, "task_plan_synch", lambda c=change: c() or real()):
+                    r, lines = self.zero()
+                self.assertEqual((r, lines), ({"ok": False, "error": gateway._ZERO_BASIS_CHANGED}, []))
+
     def test_another_link_forgets_what_was_read(self):
         self.assertReturnsTo(30.0)
         conn = current()
@@ -608,8 +636,9 @@ class TestAForeignG10(_Machine):
     another offset (Codex R766, Q766-3)."""
 
     def _foreign(self, z):
+        """The gateway's own copy of the offsets follows later, or (a fixture
+        that is not active) never."""
         self.params[5223] = z
-        gateway._wcs_cache[0]["z"] = z
         self._show()
 
     def test_zero_is_refused_until_the_next_full_touch_off(self):
@@ -626,6 +655,42 @@ class TestAForeignG10(_Machine):
         self.table(30.0)
         self.assertEqual(self._send({"cmd": "touchoff", "axes": {"X": 0.0}})["record"], "G54: record not confirmed")
         self.assertUnknown()
+
+    def test_the_controllers_status_still_shows_the_old_offset(self):
+        """Codex R767 MT-I242: the file is what the interpreter holds; a status
+        that agrees with the stamp does not lift what the file refutes."""
+        self.params[5223] = 7.0
+        self.assertEqual(current().stat.g5x_offset[2], 0.0)
+        self.assertUnknown(why=WCS_RECORD_REFUTED)
+        self.assertEqual(gateway._wcs_cache[0]["z"], 0.0)
+
+    def test_a_partial_one_does_not_confirm_the_foreign_axis(self):
+        """MT-I242: it went by the gateway's own copy, which was behind."""
+        typed = {"cmd": "set_wcs", "target": "G54", "z": 1.0}
+        for msg, a in ((Z_ALONE, 30.0), (typed, 0.0)):
+            for behind in (True, False):
+                with self.subTest(msg["cmd"], behind=behind):
+                    self.params.update({5221: 0.0, 5223: 0.0})
+                    self.stamp(1, dict(AT30, a=a))
+                    self.table(a)
+                    self._show()
+                    self._save()
+                    self.gateway_starts()
+                    self.params[5221] = 7.0
+                    if not behind:
+                        gateway._wcs_cache[0]["x"] = 7.0
+                    self._show()
+                    self.assertEqual(self._send(msg)["record"], "G54: record not confirmed")
+                    self.assertEqual((self.params[5221], self.params[P1["kins"]]), (7.0, -1.0))
+                    self.assertUnknown()
+
+    def test_a_fixture_that_is_not_active(self):
+        self.stamp(2, dict(AT30, a=0.0))
+        self.params[5241] = 7.0
+        self.assertEqual(self._send({"cmd": "set_wcs", "target": "G55", "z": 1.0})["record"], "G55: record not confirmed")
+        current().stat.g5x_index = 2
+        self._show()
+        self.assertUnknown(2)
 
     def test_an_offset_that_cannot_be_read_confirms_nothing(self):
         self.assertReturnsTo(30.0)
@@ -667,6 +732,35 @@ class TestTheRowsInTheFile(_Machine):
                 self.assertUnknown()
                 self.assertNotIn("record", self._send(FULL))
                 self.assertReturnsTo(0.0)
+
+    def test_another_controller_read_the_file_anew(self):
+        """Codex R767 MT-I243: the gateway runs on, LinuxCNC read a file that
+        lost a row meanwhile."""
+        self.assertReturnsTo(30.0)
+        self.lose("kins")
+        self.linuxcnc_ends_and_starts()
+        conn = current()
+        link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
+        with gateway._link_lock:
+            gateway._clear_session_caches()
+        self.assertNotIn(self.var, gateway._prov_rows_ensured)
+        _run(gateway._ensure_prov_var_rows())            # the connect's own look heals nothing
+        self.refused = lambda line: line.startswith(STAMP)
+        self._send(CLEAR)
+        self.linuxcnc_ends_and_starts()
+        self.assertEqual(twp_prov["read_record"](self.params, 1, (0.0, 0.0, 0.0))[2], "unknown")
+
+    def test_a_link_replaced_while_the_rows_are_checked(self):
+        gateway._prov_rows_ensured.clear()
+        real = gateway.read_var_snapshot
+
+        def read(path, keys):
+            conn = current()
+            link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
+            return real(path, keys)
+        with mock.patch.object(gateway, "read_var_snapshot", read):
+            _run(gateway._ensure_prov_var_rows())
+        self.assertNotIn(self.var, gateway._prov_rows_ensured)
 
     def test_it_is_healed_before_the_first_write(self):
         for msg in WRITERS:
@@ -786,6 +880,24 @@ class TestPlane(_Machine):
         self._show()
         self.assertEqual(self._touch_off(Z=0.0)["record"], "G54: record not confirmed")
         self.assertUnknown()
+
+    def test_the_gateway_confirms_only_where_the_remap_does(self):
+        """Codex R767 MT-I244: the remap compares full numbers, the gateway
+        what the file holds of them (six decimals)."""
+        both = []
+        for x in (0.0, 4e-7, 6e-7, 9.9e-7, 1.01e-6, 1.4e-6, 2e-6, -6e-7, -2e-6):
+            with self.subTest(x=x):
+                self.params.update({5221: x, 5222: 0.0, 5223: 0.0})
+                self.stamp(1, dict(AT30, a=0.0))
+                self._show()
+                r = self._touch_off(Z=0.0)
+                remap, shown = self.params[P1["kins"]] == 0.0, self.shown() == (0.0, False)
+                self.assertTrue(r["ok"], r)
+                self.assertEqual("record" not in r, shown)
+                self.assertFalse(shown and not remap)
+                both.append(shown)
+        self.assertEqual(both[:2], [True, True])
+        self.assertFalse(any(both[2:]))
 
     def test_a_partial_one_on_a_row_somebody_else_left_unknown(self):
         """Fable F1: known when the gateway last read it. The remap leaves it

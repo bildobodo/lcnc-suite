@@ -3806,18 +3806,16 @@ class TestWcsStampDecision(unittest.TestCase):
     write merging into components established elsewhere has no single pose:
     the row stays "unknown", as its G10 wrote it."""
 
-    XYZ = [1.0, 2.0, 3.0]
-
-    def d(self, prior, a, kins, whole, xyz=XYZ):
-        return gateway_util.wcs_stamp_decision(prior, xyz, a, kins, whole)
+    def d(self, prior, a, kins, whole):
+        return gateway_util.wcs_stamp_decision(prior, a, kins, whole)
 
     @staticmethod
     def rec(a, kins=0.0):
         return {"kins": kins, "a": a, "x": 1.0, "y": 2.0, "z": 3.0}
 
     def test_full_triple_always_stamps(self):
-        for prior in (None, {}, self.rec(0.0)):
-            self.assertEqual(self.d(prior, 20.0, 2, True, None), "stamp")
+        for prior in (None, {}, gateway_util.WCS_REFUTED, self.rec(0.0)):
+            self.assertEqual(self.d(prior, 20.0, 2, True), "stamp")
 
     def test_partial_at_the_same_pose_and_kins_stamps(self):
         self.assertEqual(self.d(self.rec(20.0), 20.004, 0, False), "stamp")
@@ -3839,8 +3837,7 @@ class TestWcsStampDecision(unittest.TestCase):
         self.assertEqual(self.d(None, 0.0, 0, False), "unknown")
 
     def test_a_stamp_the_row_refutes_does_not_count(self):
-        for xyz in ([1.0, 2.0, 3.001], None):
-            self.assertEqual(self.d(self.rec(0.0), 0.0, 0, False, xyz), "unknown")
+        self.assertEqual(self.d(gateway_util.WCS_REFUTED, 0.0, 0, False), "unknown")
 
 
 class TestWcsRecord(unittest.TestCase):
@@ -3853,13 +3850,19 @@ class TestWcsRecord(unittest.TestCase):
         def of(**row):
             n = gateway_util.wcs_prov_params(2)
             full = {"stamped": 1.0, "kins": 0.0, "a": 30.0, "x": 1.0, "y": 2.0, "z": 3.0, **row}
-            return gateway_util.wcs_record_of({str(n[k]): v for k, v in full.items()}, 2)
+            off = [full.pop("off", 1.0), 2.0, 3.0]
+            return gateway_util.wcs_record_of({**{str(n[k]): v for k, v in full.items()},
+                                               **{str(5241 + i): v for i, v in enumerate(off)}}, 2)
         self.assertEqual(of(), {"kins": 0.0, "a": 30.0, "x": 1.0, "y": 2.0, "z": 3.0})
         self.assertEqual(of(stamped=0.0), {}, "never recorded")
         self.assertEqual(of(stamped=0.0, kins=-1.0), {})
         for unknown in ({"kins": -1.0}, {"stamped": 0.5}, {"stamped": -1.0}, {"kins": None}, {"stamped": None}, {"z": None}):
             self.assertIsNone(of(**unknown), unknown)
         self.assertIsNone(gateway_util.wcs_record_of({}, 2), "no row at all is no proof")
+        for other in (7.0, 1.000001, 0.999999, None):
+            self.assertIs(of(off=other), gateway_util.WCS_REFUTED, other)
+        self.assertEqual(of(off=7.0, stamped=0.0), {}, "nothing there to refute")
+        self.assertIsNone(of(off=7.0, kins=-1.0), "unknown is asked first")
 
 
 class TestTrsrnLimitCheck(unittest.TestCase):

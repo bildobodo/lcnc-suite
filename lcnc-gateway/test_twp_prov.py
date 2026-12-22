@@ -32,6 +32,7 @@ class TestProvenanceTwins(unittest.TestCase):
         self.assertEqual(twp_prov.PROV_STRIDE, gateway_util.WCS_PROV_STRIDE)
         self.assertEqual(twp_prov.PROV_STAMPED, gateway_util.PROV_STAMPED)
         self.assertEqual(twp_prov.PROV_UNKNOWN_KINS, gateway_util.PROV_UNKNOWN_KINS)
+        self.assertEqual(twp_prov.PROV_XYZ_EPS, gateway_util.PROV_XYZ_EPS)
 
     def test_slot_layout_agrees_for_every_fixture(self):
         # Not just base/stride: the ROLE of each slot (which one is the flag,

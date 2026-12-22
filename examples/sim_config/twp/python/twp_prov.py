@@ -31,6 +31,7 @@ PROV_BASE = 5231
 PROV_STRIDE = 20
 PROV_STAMPED = 1.0
 PROV_UNKNOWN_KINS = -1.0
+PROV_XYZ_EPS = 1e-6     # an offset further from its stamp's is another one
 
 
 def prov_params(index):
@@ -68,7 +69,7 @@ def read_record(params, index, offsets):
         if abs(float(params[n["stamped"]]) - PROV_STAMPED) > 1e-9:
             return 0.0, 0.0, 'assumed'
         rec = [float(params[n[k]]) for k in ("x", "y", "z")]
-        if any(abs(rec[i] - float(offsets[i])) > 1e-6 for i in range(3)):
+        if any(abs(rec[i] - float(offsets[i])) > PROV_XYZ_EPS for i in range(3)):
             return 0.0, 0.0, 'stale'
         return float(params[n["a"]]), float(params[n["kins"]]), 'recorded'
     except (IndexError, KeyError, TypeError, ValueError):
