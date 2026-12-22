@@ -1288,6 +1288,28 @@ class TestEveryStopHasItsThread(_Right):
                     self.assertEqual(got, [] if wanted is None else [min(wanted, FWD["speed"]) if msg is FWD else wanted])
                     self.assertEqual(r.get("error"), command_policy.SPEED_LIMIT_UNREAD if wanted is None else None)
 
+    def test_an_ini_that_cannot_be_opened(self):
+        """Codex R750 MT-I210: with nothing of the INI read yet, one that does
+        not open (the binding raises linuxcnc.error, a RuntimeError) ended
+        Abort, E-Stop and Machine Off before their write. A jog, whose speed
+        the INI bounds, does not go out on that error."""
+        raw = link_fixture.raw_status(current().stat)
+        self.addCleanup(setattr, raw, "ini_filename", getattr(raw, "ini_filename", None))
+        raw.ini_filename = "/x/machine.ini"
+
+        def cold(msg, error):
+            async def send():
+                with mock.patch.multiple(gateway, _machine_limits=None, _ini_config=None, _coord_cfg=None), \
+                        mock.patch.object(gateway.linuxcnc, "ini", side_effect=error("inifile.open failed")):
+                    return await gateway.handle_command(msg, msg["cmd"] in ("machine_off", "jog_cont"), self.ck)
+            return send
+        for cmd in ("abort", "cycle_pause", "estop", "machine_off", "spindle_stop"):
+            for error in (OSError, fake_linuxcnc.error):
+                with self.subTest(cmd=cmd, error=error.__name__):
+                    self.assertTrue(self.going_out(cold({"cmd": cmd}, error), running_program=cmd == "cycle_pause"))
+        self.assertEqual(self.going_out(cold(JOG_Y, fake_linuxcnc.error)), [])
+        self.assertEqual(self.cmd.calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()
