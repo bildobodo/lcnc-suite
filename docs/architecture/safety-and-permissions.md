@@ -839,7 +839,18 @@ joint jog before homing in E.
     cleared the mark and dropped or released that line unseen (R748
     MT748-01, measured). Work under way or waiting: "Controller busy — try
     again"; a field not read: "Controller state unknown — try again".
-  - Refused means at once: nothing sent, nothing waited for. What a command
+  - ONE thing is waited for, BEFORE the command begins and without a lock
+    (`_rest_first`, beside `_settings_first`; `controller_settling`): the
+    command written just before is not through — interpreter IDLE, no line
+    waiting, no error, but task still at it or the echo not reached. At most
+    `REST_SETTLE_S` 0.3 s; a stop of the same connection ends it and the
+    command does not begin. Measured on the VM: 3–96 ms behind a tool-table
+    load, a few behind an Abort; without it the second of two quick commands
+    was refused as busy. It decides nothing — the write asks everything
+    again. Which commands: `command_policy.needs_rest` (Manual never waits).
+  - A jog the gateway started is named when it is what still moves: "Jog
+    still moving — release it first" (`_still_refusal`), not "busy".
+  - Refused at the write means at once: nothing sent, nothing waited for. What a command
     wrote BEFORE the refusal stands and is said (a clear of all rows:
     "(N cleared)").
   - Exempt: the stops; the operator's own choice of Manual (`chosen` — the

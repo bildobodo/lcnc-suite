@@ -6996,6 +6996,21 @@ def controller_rest_refusal(fields: dict, serial: Optional[int], consts: Optiona
     return None
 
 
+def controller_settling(fields: dict, serial: Optional[int], consts: Optional[dict] = None) -> bool:
+    """The controller is only not THROUGH yet with a command already written:
+    the interpreter idle, no line waiting, no error, but the last command
+    written not echoed or task still at it. A tool-table load took 3-96 ms, an
+    Abort a few (measured 2026-12-22). A program, a waiting line, an error or
+    a field not read is no such moment. Pure."""
+    c = consts or {}
+    state = fields.get("state")
+    if None in (state, fields.get("queued"), fields.get("echo"), serial):
+        return False
+    return (state != c.get("RCS_ERROR", CONTROLLER_RCS_ERROR) and fields["queued"] == 0
+            and fields.get("interp_state") == c.get("INTERP_IDLE", CONTROLLER_INTERP_IDLE)
+            and (state != c.get("RCS_DONE", CONTROLLER_RCS_DONE) or not serial_reached(fields["echo"], serial)))
+
+
 def controller_follow_refusal(fields: dict, serial: Optional[int], follows: int,
                               consts: Optional[dict] = None) -> Optional[str]:
     """None: the ONE line behind the gateway's own command `follows` (the

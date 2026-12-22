@@ -119,6 +119,7 @@ from gateway_util import (
     CONTROLLER_BUSY,
     CONTROLLER_ERROR,
     controller_rest_refusal,
+    controller_settling,
     serial_reached,
     toolsetter_inputs_equal,
     RemapEnv, resolve_subroutine_dirs,
@@ -140,7 +141,7 @@ from gateway_util import (
     PROV_STAMPED,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
+from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, needs_rest, command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -6655,7 +6656,8 @@ def _still_refusal(stat: Any) -> Optional[str]:
     if still is None:
         return MOTION_UNKNOWN
     if not still:
-        return MACHINE_BUSY
+        # the operator's own hand first: a jog this gateway started
+        return JOG_MOVING if _active_jogs else MACHINE_BUSY
     try:
         homing = _status_runtime_mod.homing_active_of(getattr(stat, "joint", None), getattr(stat, "joints", None))
     except (TypeError, ValueError, AttributeError) as e:
@@ -11012,6 +11014,35 @@ async def _settings_first(client: "ClientState") -> bool:
         client.stop_wake = asyncio.get_running_loop().create_future()
         await asyncio.wait({*ahead, client.stop_wake}, return_when=asyncio.FIRST_COMPLETED)
         ahead = [job for job in ahead if not job.done()]
+    return client.stop_came < place
+
+
+#: at most this long a command waits for the one before it to be through
+REST_SETTLE_S, REST_LOOK_S = 0.3, 0.01
+
+
+async def _rest_first(client: "ClientState", msg: Mapping[str, Any]) -> bool:
+    """Before a command begins that goes out only to a controller at rest: the
+    command written just before it is through (3b-2 A; controller_settling).
+    Without it the second of two quick commands was refused as "busy", behind
+    a tool-table load or an Abort. No lock is held, nothing is decided here:
+    the write asks everything again, and what still is not at rest then is
+    refused there. False: a stop of this connection came meanwhile."""
+    if not needs_rest(msg):
+        return True
+    place, end = _place_in_line(), time.monotonic() + REST_SETTLE_S
+    while client.stop_came < place and time.monotonic() < end:
+        conn = current_link()
+        if conn is None:
+            break
+        try:
+            conn.stat.poll()
+        except Exception as e:  # noqa: BLE001 - the write's own poll says it
+            _trace.emit_exc("policy.rest_poll_failed", e)
+            break
+        if not controller_settling(_rest_fields(conn.stat), _cmd_serial(conn.cmd), _CONTROLLER_CONSTS):
+            break
+        await asyncio.sleep(REST_LOOK_S)
     return client.stop_came < place
 
 
@@ -20427,7 +20458,8 @@ async def _execute_client_command(client_id: int, client, ws: Optional[WebSocket
         return
 
     # in the command's own task: an Abort cancels it here like anywhere else
-    if msg.get("cmd") not in _WS_STOP_CMDS and not await _settings_first(client):
+    if (msg.get("cmd") not in _WS_STOP_CMDS
+            and not (await _settings_first(client) and await _rest_first(client, msg))):
         _trace.emit("ws.command_ended_by_stop", level="warn", client_id=client_id, cmd=msg.get("cmd"))
         _not_run(client, msg, STOP_CAME_BEHIND)
         return
