@@ -980,22 +980,22 @@ if __name__ == "__main__":
 
 class TestAStopReceivedAfterTheStart(_Spin):
     """Codex R766 MT766-04 / R767 MT767-01: the run from line was received
-    first and comes to its writes after the other page's Pause or Spindle Stop
-    had their turn."""
-    STOPS = ("cycle_pause", "spindle_stop")
+    first and comes to its writes after the other page's Pause, Spindle Stop or
+    Machine Off (R771) had their turn."""
+    STOPS = {"cycle_pause": gateway.STOP_FIRST_PRESS, "spindle_stop": gateway.STOP_FIRST_PRESS,
+             "machine_off": gateway.OFF_CAME_FIRST}
     first = ""                  # the stop that has its turn before the start's first write
 
     def prepare(self, way):
         begin = super().prepare(way)
         if not self.first:
             return begin
-        page = ws_fanout.ClientState(ip="", ws=mock.Mock())
-        page.armed, page.armed_link = True, gateway.link()
+        page = self.other_page()
 
         async def late():
             right = gateway._receipt_right(page, "auto_run")
             # nothing runs yet: a pause is refused, and counts all the same
-            await asyncio.create_task(gateway.handle_command({"cmd": self.first}, True, self.key))
+            await asyncio.create_task(self.stopping(page, self.first))
             self.sent.clear()                       # the stop's own write
             gateway._write_right.set(right)
             try:
@@ -1004,16 +1004,28 @@ class TestAStopReceivedAfterTheStart(_Spin):
                 return {"ok": False, "error": str(refused)}
         return late
 
+    def other_page(self):
+        page = ws_fanout.ClientState(ip="", ws=mock.Mock())
+        page.armed, page.armed_link = True, gateway.link()
+        return page
+
+    async def stopping(self, page, stop):
+        """The stop with the place of its own receipt."""
+        gateway._write_right.set(gateway._receipt_right(page, stop))
+        return await gateway.handle_command({"cmd": stop}, True, self.key)
+
     def test_before_the_spindle_nothing_goes_out(self):
-        for stop in self.STOPS:
+        for stop, why in self.STOPS.items():
             for way in self.each():
                 self.first = stop
                 r = self.go(way, after=2 * self.GRACE)
-                self.assertEqual((r["ok"], r["error"], self.sent), (False, gateway.STOP_FIRST_PRESS, []))
+                self.assertEqual((r["ok"], r["error"], self.sent), (False, why, []))
                 self.assertIsNone(self.book.shown())
 
     def test_after_the_spindle_it_is_switched_off(self):
-        for stop in self.STOPS:
+        """(A Machine Off that comes now has its turn behind the start and ends
+        what it began.)"""
+        for stop in ("cycle_pause", "spindle_stop"):
             for way in self.each():
                 self.first = ""
 
@@ -1021,7 +1033,7 @@ class TestAStopReceivedAfterTheStart(_Spin):
                     loop, came = asyncio.get_running_loop(), asyncio.Event()
                     self.at_spindle = lambda: (loop.call_soon_threadsafe(came.set), time.sleep(0.1))
                     await asyncio.wait_for(came.wait(), 3)
-                    await gateway.handle_command({"cmd": stop}, True, self.key)
+                    await self.stopping(self.other_page(), stop)
                 r = self.go(way, then=then, after=2 * self.GRACE)
                 self.assertEqual((r["ok"], r["error"]), (False, gateway.STOP_CAME_BEHIND))
                 self.assertNotIn("auto", self.sent)

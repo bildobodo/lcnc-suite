@@ -10872,26 +10872,34 @@ def _cut_short(refused: BaseException) -> str:
 #: a stop came after this command was received (arming.Arrivals): a jog's word …
 STOP_CAME_FIRST = "A stop came first — release, then start again"
 _JOG_STARTS = frozenset({"jog_cont", "jog_cont_multi", "jog_incr", "jog_incr_multi", "jog_change"})
-#: … every other command's, and Machine On's behind a Machine Off
+#: … every other command's, and anyone's behind a Machine Off
 STOP_FIRST_PRESS = "A stop came first — press again"
 OFF_CAME_FIRST = "Machine Off came first — press again"
 
 #: the stops that hold back older commands by a mark, from the moment they have
 #: the lock — refused or not: who pressed meant to stop (plan order v2, R766)
 _STOP_MARK = {"spindle_stop": _arming.SPINDLE, "cycle_pause": _arming.PROGRAM}
-#: what starts a program: every write of the whole sequence asks for both, the
-#: spindle of a run from line with them
+#: what starts a program: every write of the whole sequence asks for all three,
+#: the spindle of a run from line with them
 _PROGRAM_STARTS = frozenset({"cycle_start", "auto_run", "auto_step", "cycle_resume"})
-_PROGRAM_MARKS = frozenset({_arming.SPINDLE, _arming.PROGRAM})
+_PROGRAM_MARKS = frozenset(_arming.STOP_MARKS)
+#: what a Machine Off holds back besides, from its preparation on: switched on
+#: again — by whomever — the machine would move by an order from before the Off
+#: (Codex R771 MT-I248). A change's stop half is a stop and goes out
+_HELD_BY_OFF = _JOG_STARTS | {"home", "home_all"}
 
 
 def _stop_marks(right: _arming.CommandRight, call: Tuple[Any, ...], job: Optional[_cb.ReadJob]) -> FrozenSet[str]:
     """Whose stop holds this write back: its COMMAND's marks and its CALL's. The
     read job's own lines set nothing going — that drops the call's alone."""
-    marks = _PROGRAM_MARKS if right.cmd in _PROGRAM_STARTS else frozenset()
+    marks: FrozenSet[str] = frozenset()
+    if right.cmd in _PROGRAM_STARTS:
+        marks = _PROGRAM_MARKS
+    elif right.cmd in _HELD_BY_OFF:
+        marks = frozenset({_arming.POWER})
     name = call[0] if call else None
     if name == "spindle":
-        return marks | {_arming.SPINDLE}
+        return marks | {_arming.SPINDLE, _arming.POWER}
     if name == "mdi" and not (job is not None and job.owns(name, call[1:])):
         return marks | _PROGRAM_MARKS
     if call[:2] == ("state", linuxcnc.STATE_ON):
@@ -14073,8 +14081,9 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         place = right.off_place if isinstance(right, _arming.CommandRight) else None
 
         def off_began() -> None:
-            # admitted: an On received before it does not switch on again. A
-            # refused Off holds nothing back
+            # admitted: what was received before it starts nothing any more,
+            # not even once the machine is on again. A refused Off holds
+            # nothing back
             if place is not None:
                 _arrivals.stopped(_arming.POWER, place)
             _cal.note_end_of_machine(WHY_OFF)

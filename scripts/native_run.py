@@ -5143,11 +5143,12 @@ def _said(c, cmd, **kw):
     return "taken"
 
 
-def _line_before_a_stop(ctx, c, stat):
+def _line_before_a_stop(ctx, c, stat, off=False):
     """Codex R758 / R766 on the real task: page B's `M3 S300` waits
-    behind its own reads when page A stops the spindle. It does not go out
-    after that stop, and the spindle never turns. (Behind a move of its own it
-    has its turn during that move and is refused as busy, stop or not.)"""
+    behind its own reads when page A stops the spindle — `off`: switches the
+    machine off and on again (R771). It does not go out after that, and the
+    spindle never turns. (Behind a move of its own it has its turn during that
+    move and is refused as busy, stop or not.)"""
     from test_support.live_session import SimulatorClient
     token = (lt.ini_values(ctx["ini"].read_text()).get(("DISPLAY", "WEBUI_TOKEN")) or [""])[-1]
     _to(c, *REST_START)
@@ -5174,7 +5175,13 @@ def _line_before_a_stop(ctx, c, stat):
                 got[msg.get("req_id")] = msg
             return got.get(rid)
         waited = heard("received", 5) is not None and "spin" not in got
-        _said(c, "spindle_stop")
+        if off:
+            for cmd, on in (("machine_off", False), ("machine_on", True)):
+                _said(c, cmd)
+                _wait(c, lambda s, on=on: s.get("enabled") is on, 5, cmd)
+            waited = waited and heard("spin", 0.05) is None
+        else:
+            _said(c, "spindle_stop")
         reply = heard("spin", 10)
         end = time.monotonic() + 1.5
         while time.monotonic() < end:
@@ -5184,10 +5191,11 @@ def _line_before_a_stop(ctx, c, stat):
     finally:
         b.drop()
     said = (reply or {}).get("error")
-    facts = [("it waited when the stop came", True, waited),
-             ("refused by the stop", True, None if reply is None else said in nc.REST_STOP_WORDS),
+    facts = [("it waited until the machine was on again" if off else "it waited when the stop came", True, waited),
+             ("ok", False, None if reply is None else reply.get("ok")),
+             ("refused with", nc.REST_OFF_WORD if off else nc.REST_STOP_WORD, None if reply is None else str(said)),
              ("the spindle turned", False, turned)]
-    return {**nc.eval_rest("rest-line-before-a-stop", facts), "said": said}
+    return {**nc.eval_rest("rest-line-before-an-off" if off else "rest-line-before-a-stop", facts), "said": said}
 
 
 def rest_cases():
@@ -5325,7 +5333,7 @@ def rest_cases():
             ("lines waited in the queue", True, queued > 0), ("refused meanwhile", True, refused > 0),
             ("the gateway's line at last", "taken", said), ("X when it was sent", 312.0, x_at), ("it", "ran", ran)])
         rows.append({**row, "refused": refused, "most_queued": queued})
-        rows.append(_line_before_a_stop(ctx, c, stat))
+        rows += [_line_before_a_stop(ctx, c, stat), _line_before_a_stop(ctx, c, stat, off=True)]
         _when_free(c, "unload_file")
         return rows
     return ("rest", step)

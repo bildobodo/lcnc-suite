@@ -78,6 +78,7 @@ REPORT_CASES: dict = {
     "rest": (
         'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2',
         'rest-typo', 'rest-reselect', 'rest-start', 'rest-foreign-queue', 'rest-line-before-a-stop',
+        'rest-line-before-an-off',
     ),
     # run from line's spindle when its program does not start (3b-2 C)
     "rfl-spindle": (
@@ -106,9 +107,9 @@ REPORT_CASES: dict = {
 #: test_native_stage holds them equal)
 REST_ERROR_WORD = "Controller error — choose Manual, then retry"
 REST_CHANGED_WORD = "Mode changed meanwhile — choose again"
-#: a line received before another page's Spindle Stop: it waited before the
-#: lock, or came to it after the stop
-REST_STOP_WORDS = ("Not done — a stop came after it", "A stop came first — press again")
+#: a line received before another page's Spindle Stop, before its Machine Off
+REST_STOP_WORD = "A stop came first — press again"
+REST_OFF_WORD = "Machine Off came first — press again"
 
 
 def eval_rest(case: str, facts: list) -> dict:

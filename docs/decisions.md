@@ -13074,17 +13074,19 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Tests.** `test_controller_rest.py` (the rule), `test_rest_gateway.py` (through the handlers: what reaches the controller), `test_cal_gateway.py`, `choices.spec.ts` (the amber key, Manual once more, both orders of reply and status).
 
-## 2026-12-22 — An older command does not undo a stop (order at the held lock, plan v2.1, Codex R758 / R766 / R767)
+## 2026-12-22 — An older command does not undo a stop (order at the held lock, plan v2.1, Codex R758 / R766 / R767 / R771)
 
 **What was wrong.** At the command lock a stop has its turn in the order of arrival, but a page's own queue is not in that line. `G0` and `M3` from one page, a Spindle Stop from another between them: the stop answered ok, then the M3 — pressed before the stop — started the spindle. The same with Resume, Pause, Resume and with Machine On, Off, On. Jogs had their rule since R711.
 
-**Decision.** What was received before a stop, is not written yet and would set going again what it stopped, is refused: per mark (`spindle`, `program`, `power`) the newest stop's number of receipt. Asked at every write, in its own thread. A program start carries its marks from its receipt through the whole sequence.
+**Decision.** What was received before a stop, is not written yet and would set going again what it stopped, is refused: per mark (`spindle`, `program`, `power`) the newest stop's number of receipt. Asked at every write, in its own thread. A program start carries its marks from its receipt through the whole sequence. A Machine Off holds back every start: spindle, MDI, program, jog, homing and an older On.
 
-**Consequence.** Every MDI line of a command is held back, whatever it says: another page's touch-off, offset entry or G30 save that still waited behind the stop is refused once and pressed again. Nothing of it is half done.
+**Consequence.** Every MDI line of a command is held back, whatever it says: another page's touch-off, offset entry or G30 save that still waited behind the stop is refused once and pressed again. The line itself never goes out; what prepares it (the switch to MDI) may have.
+
+**Changed in review.** Plan v2.1 let a Machine Off hold back only an older Machine On. A NEW On makes the old orders runnable just as well: Off and On from one page, then the other page's waiting M3, jog step or Home All went out (R771 MT-I248).
 
 **Rejected.** "Every stop holds back everything older": a spindle stop would refuse another page's override, coolant or jog. Telling harmless lines apart by their text (an offset's G10): a rule about words that a new routine breaks. Recognising the gateway's own lines by their text: the same line typed by hand would pass. A place in the line for Machine Off as such: a stop let in early would then have refused it (R706). Marks for flood and mist: they move nothing.
 
-**Tests.** `test_stop_order.py` (the marks; two pages at the real lock), `test_rfl_spindle_gateway.py` (before and after the spindle of a run from line), native `rest-line-before-a-stop`.
+**Tests.** `test_stop_order.py` (the marks; two pages at the real lock), `test_rfl_spindle_gateway.py` (before and after the spindle of a run from line), native `rest-line-before-a-stop`, `rest-line-before-an-off`.
 
 ## 2026-12-22 — A work offset's record is unknown until it is proven (3b-2 D, plan v14, Codex R765 / R766)
 

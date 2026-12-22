@@ -52,6 +52,7 @@ CHANGE = {"cmd": "jog_change", "stop": [0], "axes": [{"axis": 0, "vel": -5.0}], 
 CHANGE_TO_Y = {**CHANGE, "axes": [{"axis": 1, "vel": 6.0}]}
 BOTH = {"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 6.0}], "lease": 3}
 Y_LEAVES = {"cmd": "jog_change", "stop": [1], "axes": [], "lease": 3}   # X keeps its speed and is not named
+OVERRIDE = {"cmd": "set_feed_override", "scale": 0.8}
 READ, MDI = {"cmd": "get_comp_grid"}, {"cmd": "mdi", "text": "G0 X1"}
 DISARM, EXPIRY = "disarm", "expiry"                               # stops no command asks for
 
@@ -1343,6 +1344,7 @@ class TestTheMarksOfAStop(_Arrived):
     and found nothing to stop; what was received before it went out after it."""
     MACRO = {"cmd": "mdi", "text": "#3116=0"}
     ON, MACHINE_OFF = {"cmd": "machine_on"}, {"cmd": "machine_off"}
+    HOME, HOME_ALL = {"cmd": "home", "axis": 0}, {"cmd": "home_all"}
     AT_REST = {"task_mode": linuxcnc.MODE_MDI}
     IN_PAUSE = {"task_mode": linuxcnc.MODE_AUTO, "interp_state": linuxcnc.INTERP_PAUSED, "paused": True}
     IS_OFF = {"enabled": False, "task_state": linuxcnc.STATE_OFF}
@@ -1365,6 +1367,11 @@ class TestTheMarksOfAStop(_Arrived):
                 (RESUME, PAUSE, self.IN_PAUSE, gateway.STOP_FIRST_PRESS),
                 (STEP, PAUSE, self.IN_PAUSE, gateway.STOP_FIRST_PRESS),
                 (RESUME, OFF, self.IN_PAUSE, gateway.STOP_FIRST_PRESS),
+                (RESUME, self.MACHINE_OFF, self.IN_PAUSE, gateway.OFF_CAME_FIRST),
+                (STEP, self.MACHINE_OFF, self.IN_PAUSE, gateway.OFF_CAME_FIRST),
+                (FWD, self.MACHINE_OFF, self.AT_REST, gateway.OFF_CAME_FIRST),
+                (faster, self.MACHINE_OFF, self.AT_REST, gateway.OFF_CAME_FIRST),
+                (MDI, self.MACHINE_OFF, self.AT_REST, gateway.OFF_CAME_FIRST),
                 (self.ON, self.MACHINE_OFF, self.IS_OFF, gateway.OFF_CAME_FIRST)):
             with self.subTest(start=start, stop=stop):
                 (late, _stop), wrote = self.in_order((1, 0), start, stop, state)
@@ -1375,8 +1382,10 @@ class TestTheMarksOfAStop(_Arrived):
 
     def test_what_the_stop_does_not_stop_goes_out(self):
         for start, stop, state in ((FWD, PAUSE, self.AT_REST), (JOG, PAUSE, {}), (self.ON, OFF, self.IS_OFF),
-                                   (self.ON, PAUSE, self.IS_OFF), (FWD, self.MACHINE_OFF, self.AT_REST),
+                                   (self.ON, PAUSE, self.IS_OFF),
                                    ({"cmd": "flood_on"}, OFF, self.AT_REST),
+                                   ({"cmd": "flood_on"}, self.MACHINE_OFF, self.AT_REST),
+                                   ({"cmd": "set_feed_override", "scale": 0.5}, self.MACHINE_OFF, self.AT_REST),
                                    ({"cmd": "set_feed_override", "scale": 0.5}, PAUSE, self.AT_REST)):
             with self.subTest(start=start, stop=stop):
                 (late, _stop), wrote = self.in_order((1, 0), start, stop, state)
@@ -1385,10 +1394,36 @@ class TestTheMarksOfAStop(_Arrived):
 
     def test_received_after_the_stop_it_goes_out(self):
         for stop, start, state in ((OFF, FWD, self.AT_REST), (PAUSE, RESUME, self.IN_PAUSE),
-                                   (self.MACHINE_OFF, self.ON, self.IS_OFF)):
+                                   (self.MACHINE_OFF, FWD, self.AT_REST), (self.MACHINE_OFF, JOG, {}),
+                                   (self.MACHINE_OFF, self.HOME_ALL, {}), (self.MACHINE_OFF, self.ON, self.IS_OFF)):
             with self.subTest(start=start, stop=stop):
                 controller_reads(current().stat, **state)
                 self.assertTrue(self.run_in((0, 1), stop, start, **state)[1]["ok"])
+
+    def test_no_axis_moves_by_an_order_from_before_the_off(self):
+        """Codex R771 MT-I248: off and on again from one page, and the other
+        page's older jog or homing went out."""
+        self.enterContext(mock.patch.object(gateway, "step_span_refusal", lambda *_a: None))
+        self.enterContext(mock.patch.object(gateway, "home_admission", lambda *_a: (0, None)))
+        q = TestTheQueueBehindAStop
+        for start in (JOG, LEASED, q.XY, q.STEP, q.STEPS, CHANGE_TO_Y, self.HOME, self.HOME_ALL):
+            with self.subTest(start=start):
+                # in MDI: not even the switch to MANUAL goes out
+                controller_reads(current().stat, task_mode=linuxcnc.MODE_MDI)
+                late, off = self.run_in((1, 0), start, self.MACHINE_OFF)
+                self.assertEqual((late, off["ok"]), ({"ok": False, "error": gateway.OFF_CAME_FIRST}, True))
+                self.assertEqual([(n, a) for n, a, _k in self.cmd.calls], [("state", (linuxcnc.STATE_OFF,))])
+                self.assertIsNone(gateway._jog_leases.get((self.ck, 3)), "its gesture is over")
+                controller_reads(current().stat)
+                self.assertTrue(self.run_in((0, 1), start, self.MACHINE_OFF)[0]["ok"], "in its turn")
+
+    def test_a_change_behind_the_off_still_stops(self):
+        controller_reads(current().stat)
+        began, change, off = self.run_in((0, 2, 1), LEASED, CHANGE, self.MACHINE_OFF)
+        self.assertEqual((began["ok"], off["ok"], change), (True, True, {"ok": False, "error": gateway.OFF_CAME_FIRST}))
+        self.assertEqual([(n, a[0]) for n, a, _k in self.cmd.calls],
+                         [("jog", JC), ("state", linuxcnc.STATE_OFF), ("jog", JS)])
+        self.assertEqual((gateway._active_jogs, gateway._jog_leases.get((self.ck, 3))), ({}, None))
 
     def test_a_refused_stop_counts_a_refused_off_does_not(self):
         """Who pressed Stop meant to stop: the program that owns the spindle
@@ -1414,8 +1449,10 @@ class TestTheMarksOfAStop(_Arrived):
             except gateway._WriteRefused as refused:
                 return {"ok": False, "error": str(refused)}
         with mock.patch.object(gateway, "_cmd_blocking", refuses_off), mock.patch.object(gateway, "handle_command", worded):
-            on, off = self.run_in((1, 0), self.ON, self.MACHINE_OFF, **self.IS_OFF)
-        self.assertEqual((on["ok"], off), (True, {"ok": False, "error": "not now"}))
+            for start, state in ((self.ON, self.IS_OFF), (FWD, self.AT_REST), (JOG, {}), (self.HOME_ALL, {})):
+                controller_reads(current().stat, **state)
+                on, off = self.run_in((1, 0), start, self.MACHINE_OFF, **state)
+                self.assertEqual((on["ok"], off), (True, {"ok": False, "error": "not now"}), start)
 
     def test_the_gateways_own_lines(self):
         """The read job's lines set nothing going; a program start's are held
@@ -1429,6 +1466,10 @@ class TestTheMarksOfAStop(_Arrived):
             with self.subTest(cmd=cmd, line=line):
                 self.assertEqual(gateway._arrivals.held_back(
                     right, gateway._stop_marks(right, ("mdi", line), job)) is not None, held)
+        for cmd in ("jog_cont", "jog_cont_multi", "jog_incr", "jog_incr_multi", "jog_change", "home", "home_all"):
+            right = arming.CommandRight(None, 0, None, True, older, cmd)
+            for call in (("require_armed",), ("mode", linuxcnc.MODE_MANUAL), ("teleop_enable", 1), ("jog", JC, 0, 0, 5.0)):
+                self.assertEqual(gateway._stop_marks(right, call, None), {"power"}, "at every write of it")
         reset = arming.CommandRight(None, 0, None, True, older, "estop_reset")
         for state, marks in ((linuxcnc.STATE_ESTOP_RESET, set()), (linuxcnc.STATE_ON, {"power"})):
             self.assertEqual(gateway._stop_marks(reset, ("state", state), None), marks)
@@ -1438,7 +1479,13 @@ class TestTwoPagesAtTheLock(_Wire):
     """Codex R766: two connections, the real reader, queues and lock. A1 waits
     at the lock, A2 in its page's queue, then the other page's stop."""
 
-    def triple(self, first, second, stop, state, follow):
+    def fresh_reader(self):
+        super().fresh_reader()
+        self.bridge._reader_state[0]["z_eoffset_enable"] = False
+
+    def triple(self, first, second, stop, state, follow, then_on=False):
+        """`then_on`: the other page switches on again behind its stop, and A2
+        waits behind so many overrides that it comes after both."""
         st = current().stat
         with self.http() as http, self.page(http) as a, http.websocket_connect("/ws") as b:
             page = self.client()
@@ -1454,6 +1501,7 @@ class TestTwoPagesAtTheLock(_Wire):
                         and (not st.paused or pol.is_paused) and pol.is_running == (
                             st.interp_state == linuxcnc.INTERP_READING))
             self.until(a, adopted)
+            self.enterContext(mock.patch.object(gateway, "_skip_flag_unknown", False))
             self.cmd.calls.clear()
             real = gateway._cmd_blocking
 
@@ -1471,12 +1519,19 @@ class TestTwoPagesAtTheLock(_Wire):
                 try:
                     a.send_json({**first, "req_id": "x"})
                     self.until(a, lambda: len(lock._line) == 1)
+                    for _i in range(4 if then_on else 0):
+                        a.send_json(OVERRIDE)
                     a.send_json({**second, "req_id": "m"})
-                    self.until(a, lambda: page.cmd_queue.qsize() == 1)
+                    self.until(a, lambda: page.cmd_queue.qsize() == (5 if then_on else 1))
                     b.send_json({**stop, "req_id": "s"})
                     self.until(a, lambda: len(lock._line) == 2)
+                    if then_on:
+                        b.send_json({"cmd": "machine_on", "req_id": "on"})
+                        self.until(a, lambda: self.client("second").cmd_queue.qsize() == 1)
                 finally:
                     http.portal.call(lock.release)
+                if then_on:
+                    self.assertTrue(self.answer(b, "on")[0]["ok"])
                 stopped = self.answer(b, "s")[0]
                 return self.answer(a, "x", "m") + [stopped]
 
@@ -1495,6 +1550,27 @@ class TestTwoPagesAtTheLock(_Wire):
         x, m, s = self.triple(RESUME, RESUME, PAUSE, dict(
             task_mode=linuxcnc.MODE_AUTO, interp_state=linuxcnc.INTERP_PAUSED, paused=True), follow)
         self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gateway.STOP_FIRST_PRESS))
+
+    def test_off_and_on_again(self):
+        """Codex R771 MT-I248: the other page's Off and On between — what was
+        pressed before the Off does not go out into the machine just switched
+        on."""
+        rows = [{"letter": k, "joint": j, "axis_span": 100.0, "joint_span": 100.0} for j, k in enumerate("XYZ")]
+        self.enterContext(mock.patch.object(gateway, "_axis_joint_map", return_value={"axes": rows}))
+        self.enterContext(mock.patch.object(self.bridge, "reader_current", lambda: self.bridge._reader_state))
+
+        def follow(name, args):
+            return {} if name != "state" else {"task_state": args[0], "enabled": args[0] == linuxcnc.STATE_ON}
+        for old, call in (({"cmd": "mdi", "text": "M3 S100"}, "mdi"), (FWD, "spindle"), (JOG, "jog"),
+                          (TestTheQueueBehindAStop.STEP, "jog"), ({"cmd": "home_all"}, "home")):
+            with self.subTest(old=old):
+                self.fresh_reader()
+                mode = linuxcnc.MODE_MDI if call == "mdi" else linuxcnc.MODE_MANUAL
+                x, m, s = self.triple(OVERRIDE, old, {"cmd": "machine_off"},
+                                      dict(enabled=True, task_state=linuxcnc.STATE_ON, task_mode=mode), follow, then_on=True)
+                self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gateway.OFF_CAME_FIRST))
+                self.assertEqual([(n, a) for n, a, _k in self.cmd.calls if n in ("state", call)],
+                                 [("state", (linuxcnc.STATE_OFF,)), ("state", (linuxcnc.STATE_ON,))])
 
     def test_the_machine_on_again(self):
         def follow(name, args):
