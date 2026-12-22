@@ -385,6 +385,8 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
             with self.subTest(synch.__name__), mock.patch.object(self.cmd, "task_plan_synch", synch):
                 self.assertUnknown(why=gateway.WCS_RECORD_UNREAD)
         self.assertReturnsTo(30.0)
+        with mock.patch.object(self.cmd, "task_plan_synch", failed):
+            self.assertUnknown(why=gateway.WCS_RECORD_UNREAD)    # nor what was read before
 
     def test_on_in_auto_the_switch_comes_before_the_synch(self):
         """LinuxCNC takes no synch ON in AUTO, where a loaded program leaves it."""
