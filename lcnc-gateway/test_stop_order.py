@@ -1423,11 +1423,15 @@ class TestTheMarksOfAStop(_Arrived):
         job = types.SimpleNamespace(owns=lambda name, args: args == ("(own)",))
         gateway._arrivals.stopped("program", gateway._arrivals.next())
         older = 0
-        for cmd, line, held in (("mdi", "(own)", False), ("mdi", "G0 X1", True), ("auto_run", "(own)", True)):
+        starts_it = [(cmd, "(own)", True) for cmd in ("cycle_start", "auto_run", "auto_step", "cycle_resume")]
+        for cmd, line, held in (("mdi", "(own)", False), ("mdi", "G0 X1", True), *starts_it):
             right = arming.CommandRight(None, 0, None, True, older, cmd)
             with self.subTest(cmd=cmd, line=line):
                 self.assertEqual(gateway._arrivals.held_back(
                     right, gateway._stop_marks(right, ("mdi", line), job)) is not None, held)
+        reset = arming.CommandRight(None, 0, None, True, older, "estop_reset")
+        for state, marks in ((linuxcnc.STATE_ESTOP_RESET, set()), (linuxcnc.STATE_ON, {"power"})):
+            self.assertEqual(gateway._stop_marks(reset, ("state", state), None), marks)
 
 
 class TestTwoPagesAtTheLock(_Wire):

@@ -13080,7 +13080,9 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Decision.** What was received before a stop, is not written yet and would set going again what it stopped, is refused: per mark (`spindle`, `program`, `power`) the newest stop's number of receipt. Asked at every write, in its own thread. A program start carries its marks from its receipt through the whole sequence.
 
-**Rejected.** "Every stop holds back everything older": a spindle stop would refuse another page's offset or override. Recognising the gateway's own lines by their text: the same line typed by hand would pass. A place in the line for Machine Off as such: a stop let in early would then have refused it (R706). Marks for flood and mist: they move nothing.
+**Consequence.** Every MDI line of a command is held back, whatever it says: another page's touch-off, offset entry or G30 save that still waited behind the stop is refused once and pressed again. Nothing of it is half done.
+
+**Rejected.** "Every stop holds back everything older": a spindle stop would refuse another page's override, coolant or jog. Telling harmless lines apart by their text (an offset's G10): a rule about words that a new routine breaks. Recognising the gateway's own lines by their text: the same line typed by hand would pass. A place in the line for Machine Off as such: a stop let in early would then have refused it (R706). Marks for flood and mist: they move nothing.
 
 **Tests.** `test_stop_order.py` (the marks; two pages at the real lock), `test_rfl_spindle_gateway.py` (before and after the spindle of a run from line), native `rest-line-before-a-stop`.
 

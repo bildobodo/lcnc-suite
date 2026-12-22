@@ -122,7 +122,9 @@ class Arrivals:
     nothing to stop — and it went out after the stop had answered.
 
     Asked at the write (the gateway's _write_refusal, a jog's class_admit).
-    Numbered and moved on the event loop, read in write threads."""
+    Numbered and moved on the event loop, read in write threads — but `power`,
+    moved in the write thread of the Machine Off that was admitted, under the
+    command lock."""
 
     def __init__(self) -> None:
         self._last = 0

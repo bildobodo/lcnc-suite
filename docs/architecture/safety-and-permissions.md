@@ -89,6 +89,9 @@ before the row, `write_record` after it, the kinematics last).
   holds six decimals, so for it only numbers the file writes alike count, everywhere
   (`wcs_record_fits`, R767 MT-I244, R769) — the gateway never confirms where the remap
   left the row unknown, in between it says unknown.
+  (On an inch machine or under G20 the controller shows an offset converted twice;
+  one whose seventh decimal is a five can then read a step apart: unknown again,
+  never confirmed wrongly.)
 - The display: no synch of its own; before the first read the page says unknown.
   Where the toolsetter's read-back runs (a loaded program that calls its
   routine, not ON in AUTO: `_ts_read_back_due`) it brings the nine records with
