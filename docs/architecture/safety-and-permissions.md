@@ -944,8 +944,10 @@ joint jog before homing in E.
     program start / step / resume, whoever sent it — not the `#3116=0` clear
     and the read job's lines), the Link is the same and `spindleStop` is open.
     No arm: it is a stop. The job is handed over once the direction was seen,
-    so the lane never waits; past `GRACE_S` (1.5 s) it is given up, seen
-    meanwhile or not (R758 MT-I226: a gateway that stood still sent it late).
+    so the lane never waits; with no page connected the status poller, idle
+    otherwise, takes this one look until then (`_watch_without_a_page`; the
+    last page closed during the start and the job lapsed, R761 MT-I231); past
+    `GRACE_S` (1.5 s) it is given up, seen meanwhile or not (R758 MT-I226: a gateway that stood still sent it late).
     The skip flag's clear waits for it — its MDI line would close the class.
   - What stays open is SAID on every screen after the same 1.5 s:
     `rfl_spindle_open` on the status envelope, the error-tier banner "Spindle

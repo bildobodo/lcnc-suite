@@ -13097,4 +13097,6 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Added 2026-12-22 (Codex R760 MT-I230).** The proof "power off" joined two polls: the event loop polled the shared status between the power and the spindle field, and the warning went although no single image showed both off. The look behind the poller now has a status channel of its own (`Link.watch_status`), polled only while a record is open. Rejected: comparing the echo or the fields twice (the echo may stay the same over several polls); the write thread's channel (a write that finds it in use is refused).
 
+**Added 2026-12-22 (Codex R761 MT-I231).** The status poller reads nothing while no page is connected. The only page closing during the spindle start cancelled the start, and nobody looked for the spindle: the switch-off lapsed after 1.5 s and the spindle ran on. The same poller now takes the record's one look every 0.1 s while a switch-off is wanted — nothing else, no second reader, and never past the grace. A look that fails or another connection proves nothing: the job is given up by name, the banner stands.
+
 **Tests.** `test_rfl_spindle.py` (the book), `test_rfl_spindle_gateway.py` (both paths through the real write thread and stop lane), `statusStore.test.ts` and `feedback-channels.spec.ts` (the banner).

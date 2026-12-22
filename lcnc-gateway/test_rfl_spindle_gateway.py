@@ -20,7 +20,9 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import rfl_spindle  # noqa: E402
 import test_start_coord as start  # noqa: E402
+import test_write_right as wire  # noqa: E402
 from coord_fixture import with_poller  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import FakeConnection, swap_connection  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 import ws_fanout  # noqa: E402
@@ -670,6 +672,129 @@ class TestTheLane(_Spin):
         poller = inspect.getsource(gateway._status_poller)
         self.assertLess(poller.index("_note_poll(t0, polled_link)"), poller.index("_rfl_spindle_tick()"))
         self.assertIn("rfl_spindle_open=_rfl_spindles.shown()", inspect.getsource(gateway.ws_endpoint))
+
+
+class TestTheLastPageGone(_Spin):
+    """Codex R761 MT-I231: the only page closes during the start. The product's
+    own poller, the real grace, no client."""
+    GRACE = 1.5
+
+    def scenario(self, way="direct", meanwhile=lambda: None, until=lambda rec: rec.job in ("done", "declined")):
+        """(the record, how long its job stood)"""
+        begin, reached, on = self.prepare(way), threading.Event(), threading.Event()
+        self.sent.clear()
+        real_wait, clients = self.cmd.wait_complete, dict(gateway._clients)
+
+        def wait(*a):
+            if self.sent == [FWD] and not reached.is_set():
+                reached.set()
+                self.assertTrue(on.wait(3))
+                return -1
+            return real_wait(*a)
+        self.cmd.wait_complete = wait
+
+        async def body():
+            task = asyncio.ensure_future(begin())
+            await asyncio.to_thread(reached.wait, 3)
+            gateway._clients.clear()             # the page's end …
+            task.cancel()                        # … and its handler's
+            on.set()
+            await asyncio.gather(task, return_exceptions=True)
+            rec, = self.book._s.records
+            self.assertEqual((rec.job, rec.seen), ("wanted", False))
+            meanwhile()
+            poller, t0 = asyncio.ensure_future(gateway._status_poller()), time.monotonic()
+            while not until(rec) and time.monotonic() - t0 < 2.5:
+                await asyncio.sleep(0.01)
+            took = time.monotonic() - t0
+            poller.cancel()
+            await asyncio.gather(poller, return_exceptions=True)
+            return rec, took
+        try:
+            return start._run(body())
+        finally:
+            gateway._clients.update(clients)
+
+    def test_the_spindle_is_switched_off_once(self):
+        for way in self.each():
+            rec, took = self.scenario(way)
+            self.assertEqual((self.sent, rec.job), ([FWD, OFF], "done"))
+            self.assertLess(took, self.GRACE)
+
+    def test_a_look_that_fails_or_another_connection_switches_nothing_off(self):
+        def unread():
+            self.enterContext(mock.patch.object(type(self.link.watch_status), "poll",
+                                                mock.Mock(side_effect=linuxcnc.error("not read"))))
+
+        def replaced():
+            swap_connection(FakeConnection(stat=self.st, cmd=self.cmd))
+        for case in (unread, replaced):
+            for way in self.each():
+                with self.subTest(case.__name__):
+                    rec, took = self.scenario(way, case)
+                    self.assertEqual((self.sent, rec.job, rec.job_why), ([FWD], "declined", rfl_spindle.UNSEEN))
+                    self.assertGreater(took, self.GRACE - 0.1)
+
+    def test_nothing_is_read_once_no_switch_off_is_wanted(self):
+        rec, _ = self.scenario()
+        polls = mock.Mock()
+        self.enterContext(mock.patch.object(type(self.link.watch_status), "poll", polls))
+
+        async def idle():
+            with mock.patch.object(gateway, "_clients", {}), mock.patch.object(gateway, "_POLLER_WITHOUT_A_PAGE_S", 0.01):
+                poller = asyncio.ensure_future(gateway._status_poller())
+                await asyncio.sleep(0.1)
+                poller.cancel()
+                await asyncio.gather(poller, return_exceptions=True)
+        for watched in (False, True):
+            if watched:                          # open, but no job: a program's
+                self.book.takeover(self.link.seq)
+                other = self.book.begin(self.link.seq, 1, 1000, True)
+                self.book.sent(other, self.cmd.serial)
+            start._run(idle())
+            polls.assert_not_called()
+
+
+class TestTheLastPagesSocket(wire._Wire):
+    """The same through the endpoint: the socket's close cancels the start,
+    and the poller the server started looks on."""
+
+    def test_the_socket_closes_while_the_spindle_starts(self):
+        waiting, on = threading.Event(), threading.Event()
+        book, st = gateway.SpindleBook(), link_fixture.current().stat
+        st.task_mode, st.spindle = linuxcnc.MODE_MANUAL, STANDS
+
+        def wait(*_a):
+            waiting.set()
+            self.assertTrue(on.wait(3))
+            return -1
+        self.cmd.wait_complete = wait
+
+        async def begin(_msg, _armed, _key=None):
+            async with gateway._get_cmd_lock():
+                await gateway._rfl_start_run(2, "forward", 1000, lambda: None, None, in_its_worker=True)
+            return {"ok": True}
+
+        def spindle():
+            return [args[0] for name, args, _ in self.cmd.calls if name == "spindle"]
+
+        def soon(cond, seconds=2.0):
+            end = time.monotonic() + seconds
+            while not cond() and time.monotonic() < end:
+                time.sleep(0.005)
+            self.assertTrue(cond())
+        with mock.patch.object(gateway, "_rfl_spindles", book), mock.patch.object(gateway, "handle_command", begin), \
+                self.http() as http:
+            with self.page(http) as ws:
+                ws.send_json({"cmd": "auto_run", "line": 2, "spindle_dir": "forward", "spindle_speed": 1000})
+                self.assertTrue(waiting.wait(2))
+            soon(lambda: self.tags("ws.command_cancelled_on_disconnect"))
+            self.assertEqual((spindle(), gateway._clients), ([FWD], {}))
+            on.set()
+            soon(book.stopping)
+            st.echo_serial_number, st.spindle = self.cmd.serial, RUNS
+            soon(lambda: spindle() == [FWD, OFF])
+            self.assertNotIn("auto", self.cmd.names())
 
 
 class TestAStopBetweenItsWrites(_Spin):

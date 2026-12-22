@@ -2054,6 +2054,10 @@ def _start_heartbeat():
 
 
 # ---- Shared status poller ----
+#: the poller's pause with no page connected: nothing to do / a look owed
+#: (_watch_without_a_page). Both together fit the grace (rfl_spindle.GRACE_S).
+_POLLER_WITHOUT_A_PAGE_S = 0.5
+_WATCH_WITHOUT_A_PAGE_S = 0.1
 # Single global task that calls poll_status() + the message source's read once
 # per cycle for all clients, eliminating redundant STAT.poll() / GIL contention
 # when multiple clients are connected.
@@ -2284,6 +2288,21 @@ _PROBE_EVAL_RE = re.compile(
 )
 
 
+async def _watch_without_a_page() -> None:
+    """The status poller with no page connected: run from line's switch-off is
+    still wanted, and only this look finds the spindle turning inside its
+    grace (Codex R761 MT-I231: the last page closed during the start, the job
+    lapsed). Nothing else is polled; a look that fails proves nothing, and the
+    tick gives the job up when its time is over."""
+    owner = current_link()
+    if owner is not None:
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, _rfl_spindle_seen, owner.status)
+        except Exception as e:  # noqa: BLE001 - unread is not off
+            _trace.emit_exc("rfl.spindle_look_failed", e)
+    _rfl_spindle_tick()
+
+
 async def _status_poller():
     """Single global poller — polls LinuxCNC once per cycle for all clients.
 
@@ -2326,7 +2345,11 @@ async def _status_poller():
                         flush=True,
                     )
                     _idle_last_log = _cycle_start
-                await asyncio.sleep(0.5)
+                if _rfl_spindles.stopping():
+                    await _watch_without_a_page()
+                    await asyncio.sleep(_WATCH_WITHOUT_A_PAGE_S)
+                else:
+                    await asyncio.sleep(_POLLER_WITHOUT_A_PAGE_S)
                 continue
 
             # ---- Reconnection logic (moved from per-client status_loop) ----
