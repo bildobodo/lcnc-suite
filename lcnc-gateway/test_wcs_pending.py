@@ -121,7 +121,7 @@ class TestTheFile(_Files):
         real = os.path.join(other.name, "real.var")
         open(real, "w").close()
         os.symlink(real, self.var)
-        self.r.begin([1], "x")
+        self.again().begin([1], "x")
         os.unlink(self.var)
         open(self.var, "w").close()
         self.assertTrue(self.again().is_open(1))

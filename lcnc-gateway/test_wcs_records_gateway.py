@@ -331,6 +331,22 @@ class TestPartialTouchOffs(_Machine):
         self.assertNotIn("record", r)
         self.assertReturnsTo(0.0)
 
+    def test_nor_by_the_rule_of_a_row_never_stamped(self):
+        """Never stamped, touched off at A30 with the stamp refused, then Z
+        alone at A0: X and Y are of A30, whatever the memory does not know."""
+        self.params[P1["stamped"]] = 0.0
+        self._save()
+        self.gateway_starts()
+        self.table(30.0)
+        self.refused = lambda line: line.startswith(STAMP)
+        self._send({"cmd": "touchoff", "axes": {"X": 0.0, "Y": 0.0, "Z": 0.0}})
+        self.refused = lambda line: False
+        self.table(0.0)
+        r = self._send({"cmd": "touchoff", "axes": {"Z": 1.0}})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["record"], "G54: record not confirmed")
+        self.assertUnknown()
+
     def test_mixed_angles_are_unknown_until_a_full_touch_off(self):
         r = self._send({"cmd": "touchoff", "axes": {"Z": 1.0}})      # A30 before, A0 now
         self.assertEqual(r["provenance"]["action"], "cleared_mixed_angle")
