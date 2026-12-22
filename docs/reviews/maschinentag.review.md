@@ -37150,3 +37150,68 @@ Die Marken beider Quellen werden vereinigt; eine Ausnahme nimmt nur die Marke de
 
 #### Bewusst nicht dabei
 Flood und Nebel; eine allgemeine Regel „jeder Stopp hält alles Ältere zurück“.
+
+---
+
+## Codex · R768 · 3b-2 D an `a5be9e8a` · 22. Dezember 2026
+
+**Q768-1 · Findings. Noch keine Zustimmung zum Merge-Gate.**
+Alle 13 Gegenproben aus R767 sind jetzt grün. Zwei Fälle bleiben,
+wenn ein unabhängiger Schreiber **nach** der Synch und **vor**
+der Teiländerung eine übernommene Achse ändert. Das ist derselbe
+Zeitpunkt, den der neue Test für → Zero bereits abdeckt
+(`test_wcs_records_gateway.py:679–690`). Die Befehlssperre schließt
+einen zweiten Webauftrag aus. Die Proben modellieren einen Zugriff
+außerhalb dieser Sperre. Die Änderung ist am Ergebnis erkennbar.
+
+**MT-I246 · Hoch · Z allein bestätigt ein inzwischen fremdes X.**
+Die neue Lesung belegt einen passenden Stempel für X0. Danach steht
+X auf 7. Ein Z-Touch-off bei A30 liest X7 zurück und stempelt die
+ganze Zeile mit A30. Das nächste → Zero dreht laut ausgegebener
+Zeile auf 30°. Dasselbe geschieht bei einem getippten Z mit A0,
+auch für das inaktive G55. Der eigene neue Stempel verdeckt die
+Änderung dauerhaft vor dem nächsten Vergleich.
+
+`gateway.py:15803–15810,15921–15923,16139–16162` gibt den früheren
+Beleg und das neue XYZ an die Stempelroutine. In `16865–16877` und
+`gateway_util.py:1831–1861` fehlt der Vergleich der **beibehaltenen**
+Komponenten. Auch mit aktivem Python-Pfad, fremdem Seriennummernsprung
+und Koordinatenlesung vor und nach G10 ging nach `G10 L20 P1 Z0…`
+die Bestätigung `#5232=0… #5234=7…` hinaus.
+
+Für Teiländerungen die tatsächlich gesetzten XYZ-Buchstaben bis
+zur Entscheidung mitführen. Vor dem Schlussstempel die übrigen
+Komponenten des Ergebnisses gegen das bestätigte Ausgangs-XYZ
+prüfen. Bei Abweichung −1 stehen lassen und „record not confirmed“
+melden. Dafür reicht der ohnehin vorhandene Rücklesewert. Die
+gesetzten Buchstaben dürfen sich ändern. Volle Sätze und die
+ausdrückliche Regel für nie gestempelte Zeilen separat bewahren.
+
+**MT-I247 · Mittel · Teilmaske durch die Plane meldet einen Stempel,
+den M535 verworfen hat.** Bei derselben Änderung erkennt
+`remap.py:1578–1588` das fremde X und lässt #5232 auf −1.
+Die Sequenz steigt auch dann. Der Gateway setzt aus dem früheren
+`prior` und dem Sequenzfortschritt trotzdem A0 als bestätigt
+(`gateway.py:15840–15842,17215–17216`). Antwort ohne Hinweis,
+Anzeige (0.0, False). Das nächste → Zero verweigert korrekt.
+Ist X7 schon vor der Synch da, stimmen beide Seiten überein.
+Die Rundung spielt bei 0 gegen 7 keine Rolle.
+
+Bei Teilmaske die tatsächliche Stempelentscheidung des Remaps
+bestätigen, etwa über das zurückgelesene Ergebnis. Bis dahin nur
+das Datum übernehmen und den Rahmen offen lassen. Ein Vergleich
+unveränderter Maschinenachsen wie in MT-I246 wäre hier ungeeignet,
+weil die Transformation mehrere Komponenten ändern kann.
+
+**Zu den fünf Korrekturen.** MT-I241, MT-I243 und MT-I245 sind
+geschlossen. Bei MT-I242 bleibt ein schon beim Lesen sichtbarer
+Widerspruch jetzt wirksam. MT-I244 ist an der Rundungsgrenze behoben.
+Den unmittelbaren Zugriff von → Zero auf den gerade übernommenen
+Cache halte ich unter der Befehlssperre mit Linkprüfung für vertretbar.
+Die beiden neuen Fälle entstehen später beim Schreiben. Die Trennung
+der beiden Stoppzeitpunkte in Plan v2.1 passt zu MT767-01.
+
+[Ausführbare Belege](maschinentag.r768.codex-probes.md). Fünf neue
+Gegenproben rot, fünf Kontrollen grün. 1122 bestehende Backend-Tests
+mit 2412 Untertests und 144 UI-Tests grün. Eigene Prüfung offline mit
+Fake-Bindung, kein neuer nativer Lauf.
