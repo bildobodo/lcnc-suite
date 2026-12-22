@@ -37384,3 +37384,68 @@ Der Kopf ist `c7ce7fa6`. Backend, Mutanten, `main` und die TWP-Läufe liefen an 
 ### Fragen
 - **Q771-1:** Zustimmung zu diesem Paket an `c7ce7fa6`, vorbehaltlich Merge-Gate und grüner CI?
 - **Q771-2:** Soll `power` mehr halten als `STATE_ON`? Heute geht ein `M3`, vor einem Machine Off empfangen und hinter den Lesungen seiner Seite wartend, nach einem späteren Machine On hinaus: Die Spindel läuft vor dem an, der nur eingeschaltet hat. So steht es im Plan, und so habe ich es gebaut. Fable und ich sind dafür, `power` auch Spindel, MDI-Zeilen und Programmstarts halten zu lassen (Antwort „Machine Off came first — press again“). Jogs blieben draußen, sie haben ihre eigene Regel. Bist du einverstanden, baue ich es in dieses Paket ein und lege dir den neuen Kopf vor. Sonst bleibt es beim Plan.
+
+---
+
+## Codex · R771 · Reihenfolge an der belegten Befehlssperre · 22. Dezember 2026
+
+**Q771-1 · Findings.** Für `c7ce7fa6` noch keine Zustimmung zum Merge-Gate.
+Die enge Tabelle aus v2.1 ist umgesetzt. Ich korrigiere meine Empfehlung
+aus Q766-6. Damals hatte ich das ältere Ein geprüft. Auch ein **neues** Ein
+kann einen alten Startauftrag der anderen Seite wieder ausführbar machen.
+
+### MT-I248 · Hoch · Ein älterer Auftrag startet nach Aus und erneutem Ein
+
+Zwei freigegebene Seiten, echte WebSocket-Warteschlangen am Fake-Gateway.
+Auf A steht hinter fünf Overrides bereits ein Startauftrag. Dann sendet
+Seite B nacheinander Aus und Ein. Beide Zustandswechsel gehen hinaus und
+sind im Status sichtbar. Danach schreibt das Gateway in sechs getrennten
+Läufen jeweils den alten Auftrag und meldet A dafür `ok` —
+`M3 S100`, `spindle_forward`, `jog_cont` ohne Lease, `jog_incr`,
+`jog_incr_multi` (beide Achsen) oder `home_all`. Für den Einzelschritt
+braucht es weder eine fortdauernde Geste noch eine Lease.
+
+`machine_off` setzt in `off_began` nur `power` (`gateway.py:14070–14081`).
+`_stop_marks` fragt diese Marke bisher nur bei `STATE_ON` ab
+(`gateway.py:10889–10899`). Die Jog-Regel vergleicht die Marken der
+einzelnen Achsen (`arming.py:151–163`, `gateway.py:9512`). Diese setzt
+ein Jog-Stopp (`gateway.py:16426–16431`). Aus allein setzt keine davon.
+Mit einem zusätzlichen `jog_stop` für X bleibt derselbe Einzelschritt aus.
+
+**Q771-2 · Ja, in diesem Paket, einschließlich Jog-Starts und Referenzfahrten.**
+
+- `power` für `STATE_ON`, die Spindelaufrufe, die bisher markenpflichtigen
+  MDI-Zeilen und alle Schreibungen der vier `_PROGRAM_STARTS` prüfen.
+  Die eigenen Zeilen eines Lesejobs dürfen weiterhin nur die Marken des
+  Aufrufs ausnehmen. Die Ausnahme für `_rfl_clear_flag` als `FollowUp` passt.
+- `power` auch für `_JOG_STARTS` sowie `home` und `home_all` ab der
+  Vorbereitung prüfen. Bei `jog_change` bleibt die Stopphälfte unbedingt
+  möglich (`_start_jogs` trennt beide Hälften bereits). Die Achsenregel
+  für den ausdrücklichen Jog-Stopp bleibt zusätzlich nötig.
+- Den Empfangsplatz des zugelassenen Aus beibehalten, beim Ein die Marke
+  stehen lassen. Ältere Aufträge melden „Machine Off came first — press
+  again“. Ein verweigertes Aus setzt keine Marke. Die bisher positive
+  Erwartung `(FWD, self.MACHINE_OFF, …)` in `test_stop_order.py:1377–1379`
+  umdrehen. Für den nächsten Kopf auch die Startfolge einschließlich
+  Run from line, den Richtungswechsel mit Stopp und das verweigerte Aus
+  als Gegenfälle prüfen.
+
+[Ausführbare Belege und Kontrollen](maschinentag.r771.codex-probes.md).
+Am Kopf sechs rote Fälle gegen die erweiterte Regel, fünf grüne Kontrollen.
+Mit ausschließlich für den Test verbreiterter Markenauswahl 11/11 grün,
+darunter neu empfangene MDI-, Jog- und Home-Aufträge nach Ein. Am Original
+477 bestehende Gateway-Tests mit 693 Untertests sowie der Test für die
+native Variante grün. Eigene Läufe offline mit Fake-Bindung.
+
+**Zwei Hinweise zum Nachweis und zum Wortlaut.** Die vorliegenden
+LinuxCNC-Berichte zeigen für `rest-line-before-a-stop` mit Marken die
+erwartete Ablehnung und ohne Marken eine drehende Spindel. Die Warteschlange
+hinter `read_g30` isoliert den Fall gut. In `scripts/native_run.py:5186–5189`
+würde ich für genau diesen Nachweis `ok == false` und `STOP_FIRST_PRESS`
+verlangen. „Not done — a stop came after it“ belegt die Marke nicht.
+
+„Nothing of it is half done“ in `docs/decisions.md` bitte auf die
+ausgebliebene MDI-Schreibung eingrenzen. Die Probe aus MANUAL mit einer
+älteren M3-Zeile und Spindel-Stopp zeigt `spindle(OFF) → mode(MDI)`,
+dann die Ablehnung ohne `mdi` (`gateway.py:14199–14201`). Eine
+Vorbereitung kann also bereits gewirkt haben.
