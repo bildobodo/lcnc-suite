@@ -35568,3 +35568,151 @@ Produktstand ist `f5245bcc`; der Kopf `ff58eaa0` ändert danach nur einen Test.
 - **Q758-2:** Sind die fünf Stellen zu C richtig, besonders 1, 2 und die neue Ausnahme in 3?
 - **Q758-3:** Ist die Reichweite von F1 richtig, also auch das Warten auf die Einstellungen? Und soll der genannte Rest an der Sperre offen bleiben, ein eigenes Paket werden oder hier hinein?
 - **Q758-4:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate?
+
+---
+
+## Codex · R758 · 3b-2 A und C an `ff58eaa0` · 22. Dezember 2026
+
+**Findings. Q758-4 · Noch kein Merge-Gate.** Auf beiden RFL-Wegen
+startet das Gateway das Programm, obwohl der Spindelstopp bereits an
+der Befehlssperre wartet. Danach lehnt es genau diesen Stopp ab.
+Zudem können zwei unzureichende Nachweise die Warnung löschen.
+
+[Ausführbare Gegenproben und Vergleich mit 49dd6f0f](maschinentag.r758.codex-probes.md).
+15 bestehende Dateien, **898 Tests und 822 Untertests grün**. Die vier
+genannten nativen Berichte am Kopf enthalten jeweils PASS und vollständige
+Rückgabe. Meine eigenen Proben liefen offline. Die zehn zusätzlichen Fälle
+waren am Kopf rot und mit isolierten Kontrolländerungen im temporären
+Auszug grün. Der bekannte Fall an der Sperre wurde separat verglichen.
+
+### Q758-1 · Die konkreten R757-Fälle sind geschlossen
+
+- **MT-I218** ist für das Warten vor der Sperre geschlossen. Der freie
+  und der belegte zweite Worker sind abgedeckt. Meine frühere Gegenprobe
+  erhielt nur noch `spindle(0)` und für die MDI `stop_came`.
+- **MT-I219 und MT-I221** sind geschlossen. Ungelesene Abschlussfelder
+  und ein vorübergehendes ERROR lassen das Flag offen. FREE mit
+  unbekannter Referenz schreibt nichts.
+- **MT-I220** ist für den negativen Rückgabewert und das Ausbleiben des
+  Abschlusses geschlossen. Ein späteres DONE hebt den Fehler nicht mehr
+  auf. Den ungeklärten Besitz beim Timeout getrennt zu behandeln ist
+  richtig. Zur neuen Zusage über wartende Stopps siehe MT-I223.
+- **MT-I222** ist geschlossen. Der Node-Test aus R757 ergab nur bei
+  `true` den Fehlerhinweis. Der spezielle Grund an der Software-Endlage
+  passt zum gemessenen F3-Fall.
+
+### MT-I223 · Hoch · Ein bereits wartender Spindelstopp verliert gegen AUTO
+
+`gateway.py:11956–12007,6909–6922,6978–7025`. Die letzte Abfrage von
+`stopped()` liegt **vor** `await set_mode(AUTO)`. In der Probe halte ich
+den Wechsel kurz vor seiner Rückkehr an, stelle den echten Handler
+`spindle_stop` an und lasse erst nach `stop_waits() == True` weiterlaufen.
+Direkt und als Sequenz kommt `[EIN, AUTO_RUN]`, dann für den Stopp
+„Program owns the spindle — use Pause or Abort“. Derselbe Fehler tritt
+noch beim Anstellen während `_begin_run_basis` auf.
+
+Das Stoppkriterium bis zur letzten Zulassung im Schreibfaden mitführen,
+einschließlich der eigenen Seite auf dem direkten Weg. Es auch am
+EIN-Schreibpunkt berücksichtigen. Ein zusätzlicher Blick direkt nach
+`set_mode` allein verfehlt die zweite Probe. Beim Abbruch nach EIN
+bleibt die vorhandene Übergabe an C nötig. Die Kontrollprobe ergab
+`[EIN, AUS]` und eine positive Stoppantwort.
+
+### MT-I224 · Hoch · ERROR und abgelaufene Zeit belegen kein AUS
+
+`rfl_spindle.py:160–165,196–217,300–311`, `gateway.py:11920–11924`.
+**Nein zu C.3 der Abweichungsliste.** Eine Antwort ERROR belegt das
+Scheitern des Auftrags. Sie belegt weder den ausbleibenden Effekt noch
+die Aktualität des nächsten Motion-Bildes. Der Task kann das Echo mit
+altem Spindelfeld veröffentlichen. Ein später begonnener Poll ändert
+daran nichts. Quellen und Ablauf stehen im Beleg.
+
+In der Probe beendet ein solches AUS nach der Frist den Eintrag als
+`failed, seen off`. Das nächste Bild mit EIN findet keinen Eintrag mehr.
+Die Ausnahme streichen, bis es einen positiven Nachweis gibt. Bei
+ungeklärtem Ausgang die normale Warnfrist beibehalten. `shown()` wartet
+im ERROR-Fall ohne Sichtung derzeit sogar **3 s**. Die positiven Tests
+für die Ausnahme in Buch und Gateway entsprechend umkehren.
+
+### MT-I225 · Hoch · Ein späteres Programm bestätigt einen älteren Start
+
+`rfl_spindle.py:181–185,201–206`. Eigene AUTO-Nummer 43, Echo 43 bei
+IDLE, die Warnung erscheint. Eine weitere Übernahme, Echo 44 mit
+laufendem Programm, beendet den alten Eintrag als `program`.
+`serial_reached` lässt auch jede spätere Nummer zu. Die neue Übernahme
+wird in diesem Zweig nicht berücksichtigt.
+
+Die **eigene** Übergabe belegen. Konservativ genügt die exakte
+AUTO-Nummer zusammen mit laufendem Programm. Soll auch ein späteres Echo
+genügen, muss eine zwischenzeitliche andere Programmübernahme ausgeschlossen
+sein. Eine fremde Übernahme darf den automatischen Stopp sperren, ohne den
+alten Start nachträglich als bestätigt zu verbuchen.
+
+### MT-I226 · Die Frist für das automatische AUS endet erst beim nächsten Tick
+
+`rfl_spindle.py:251–267`, `gateway.py:2383–2386,12016–12034`.
+**C.1 der Abweichungsliste ist als begrenztes Warten sinnvoll.** Aktuell
+gewinnt `rec.seen` vor der Fristprüfung. Nach 1,6 s ohne Zwischentick
+sah das Gateway erstmals die Richtung und sendete bei 1,5 s Frist
+trotzdem AUS. Auch bei fünf Sekunden Pause übergab das Buch den Auftrag.
+Den Ablauf bei der Übergabe zuerst prüfen. Nach der Frist weiter
+beobachten und warnen, keinen verspäteten Auftrag mehr erzeugen.
+Das Warten gehört weiter außerhalb der Stoppspur.
+
+### MT-I227 · Die zusätzliche Dateilesung hält einen Stopp auf
+
+`gateway.py:6557–6569,11979–11984`, `gateway_util.py:682–695`.
+Die neue Prüfung vor EIN liest die vollständige Programmdatei unter
+`_cmd_lock`. Bei angehaltener Lesung stand der Spindelstopp an der
+Sperre, bis ich die Datei freigab. Die 50-ms-Scheiben greifen hier nicht.
+Die Prüfung vor EIN behalten, die Dateiarbeit aber vor der Sperre oder
+im vorhandenen `CommandLock.lent()` erledigen. Den überholenden Stopp
+merken und die Zulassung anschließend erneuern. Ein Gast kann bei der
+Rückkehr schon wieder aus der Reihe verschwunden sein.
+
+### Q758-3 · F1 für die Einstellungen ja, für den internen Auftrag enger
+
+**MT-I228 · Das interne AUS verwirft fremde Aufträge.**
+`gateway.py:12027–12056,10733–10758,11067–11099`. Der interne Auftrag
+umgeht `_stop_arrival`, ruft aber `_stop_turn()` auf. Dadurch setzt er
+`passed_by` auch auf einer fremden Seite, die bloß auf ihre Einstellungen
+wartet. Deren `_begins` lieferte nach dem Speichern `False`. Das
+widerspricht v13 C.3 und der Beschreibung des internen Auftrags. Den
+internen Auftrag an der Stoppspur und an seiner eigenen Besitzprüfung
+lassen, dabei die Entwertung fremder Aufträge abtrennen. Auch die
+Gastrolle an einer verliehenen Sperre und ein abgelehntes AUS prüfen.
+
+Bei einem **externen** Stopp ist die Erweiterung auf das Warten auf
+Einstellungen richtig. Ein dahinter stehendes älteres M3 wäre sonst
+weiter ausführbar. Den genannten Rest an der geschlossenen Sperre als
+**eigenes, priorisiertes Folgepaket** aufnehmen. Ich habe an `49dd6f0f`
+und `ff58eaa0` denselben Ablauf gemessen. Nach `G0 X1` kam `spindle(0)`,
+dann das ältere `M3 S100`. Beide Antworten positiv. Das braucht eine
+explizite Entscheidung zur Empfangsreihenfolge außerhalb von A
+(`arming.py:98–116`). MT-I223 betrifft dagegen die neue Zusage innerhalb
+des laufenden RFL-Schritts und gehört hierher.
+
+### Q758-2 · Übrige Abweichungen und Anzeige
+
+- **2 · Linkverlust.** Kein automatisches AUS auf einem Ersatzlink und
+  keine Entwarnung durch dessen Bilder. Ein offen bleibender Eintrag ist
+  dafür vertretbar. **MT-I229** betrifft den Hilfetext in
+  `App.vue:247–249`. Er verspricht ein Ende beim Ausschalten und behauptet
+  den erfolgten Start sowie die ausgebliebene Übernahme als Tatsachen.
+  Bei Linkverlust beendet das Ausschalten am neuen Link den alten
+  Eintrag nie. Auch ohne zuvor gesehenes EIN braucht es den beobachteten
+  Freigabewechsel auf demselben Link. Den ungeklärten Ausgang benennen
+  und das pauschale Versprechen entfernen.
+- **4 · Unklare Schreibung.** Der Lesebeginn nach dem Schnitt passt als
+  untere Zeitgrenze ohne Nummer. Er allein entwarnt nicht und erlaubt
+  kein automatisches AUS. Die bisherigen Übergangsnachweise beibehalten.
+- **5 · Spindelstopp als Übernahme.** Ja. Die Übernahme verhindert ein
+  späteres eigenes AUS. Nur der beobachtete Zustand kann entwarnen.
+- **Defensiver Hinweis** zu `rfl_spindle.py:79–82`. Ein vorhandenes
+  `enabled=None` wird über `bool(None)` mit Richtung 0 zu einem positiven
+  AUS. Als ungelesen behandeln. Das ist eine künstliche Eingabe, kein
+  von mir an der nativen Bindung beobachteter Datentyp.
+
+Vor dem Merge-Gate die Befunde am gemeinsamen Kopf nachprüfen. Die
+ausstehenden nativen Läufe main, abort und jog-lease sowie beide
+TWP-Prüfungen bleiben wie im Bericht vorgesehen.
