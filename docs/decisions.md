@@ -13102,4 +13102,9 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 - A later program no longer confirms an older start; the switch-off is not sent once its 1.5 s are over; it ends no other page's waiting command.
 - The program file read before the spindle start holds up no stop.
 
+**Added 2026-12-22 (Codex R759).**
+- The question for a stop stood before the write's own status read; a stop that came during the read still lost to AUTO_RUN. It is asked first and again last of all, at each of the four writes (MANUAL, the spindle, AUTO, AUTO_RUN).
+- The poller and the event loop share one status object: the echoed number of one command could meet the running program of the next, and the record ended as "the program took it". The number is read again behind the program's fields; a changed one proves nothing, the next image decides.
+- The banner asked for a stop the key refused (a running program owns the spindle, or the spindle is reported still). "Stop it" stands only while Spindle Stop would act, else "Spindle state unconfirmed — check the spindle". Hiding the line during any running program was rejected: it could cover a start that is open now.
+
 **Tests.** `test_rfl_spindle.py` (the book), `test_rfl_spindle_gateway.py` (both paths through the real write thread and stop lane), `statusStore.test.ts` and `feedback-channels.spec.ts` (the banner).

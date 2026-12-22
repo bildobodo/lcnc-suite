@@ -244,9 +244,11 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (serverShuttingDown.value) return { key: "shutdown", tier: "error",
     text: "Server shutting down — start LinuxCNC again to reconnect",
     detail: "The gateway is shutting down with its LinuxCNC session. Start LinuxCNC again; this page reconnects by itself." };
+  // "Stop it" only while Spindle Stop would act: a program that runs owns the
+  // spindle, and one reported still (or not read) leaves the key closed
   if (rflSpindleOpen.value) return { key: "spindle-open", tier: "error",
-    text: "Spindle may still be running — stop it",
-    detail: "Run from line sent a spindle start. Whether the spindle runs, and whether the program took it over, is not proven. Look at the spindle and press Spindle Stop. The message ends when the spindle is seen running and then off, or when the machine is seen switching off with the spindle off. After a lost LinuxCNC connection it stays until the suite is restarted." };
+    text: spindleStoppable.value ? "Spindle may still be running — stop it" : "Spindle state unconfirmed — check the spindle",
+    detail: `Run from line requested a spindle start. Whether the spindle runs, and whether the program took it over, is not proven. Look at the spindle${spindleStoppable.value ? " and press Spindle Stop" : ""}. The message ends when the spindle is seen running and then off, or when the machine is seen switching off with the spindle off. After a lost LinuxCNC connection it stays until the suite is restarted.` };
   if (readerStale.value) return { key: "reader-stale", tier: "error",
     text: "HAL reader stale — restart the suite if it persists",
     detail: "The HAL reader has not delivered a snapshot for 2 s — UI values may be out of date. If it persists the LinuxCNC session may have ended: restart the suite." };
@@ -1445,6 +1447,7 @@ const rpmInput = ref(1000);
 const isForward = computed(() => spindleDirection.value === SPINDLE_FORWARD);
 const isReverse = computed(() => spindleDirection.value === SPINDLE_REVERSE);
 const isSpinning = computed(() => isForward.value || isReverse.value);
+const spindleStoppable = computed(() => isSpinning.value && permissions.value.spindleStop);
 
 // Coolant state
 const floodOn = computed(() => !!st.value.flood);

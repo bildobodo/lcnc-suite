@@ -268,9 +268,27 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   await expect(banner.locator(".bannerWarn")).toHaveCount(0);
 
   // A run from line's spindle nobody took over (3b-2 C): said while the
-  // gateway says so, before the reader's line, gone with the flag.
-  await delta({ reader_stale: true, rfl_spindle_open: { direction: 1, speed: 1000 } });
-  await expect(banner.locator(".bannerError")).toHaveText(/^\s*Spindle may still be running — stop it\s*$/);
+  // gateway says so, before the reader's line, gone with the flag. "Stop it"
+  // only while Spindle Stop would act (Codex R759 Q759-2): a running program
+  // owns the spindle, one reported still or not read has nothing to stop.
+  const open = { reader_stale: true, rfl_spindle_open: { direction: 1, speed: 1000 } };
+  const line = banner.locator(".bannerError");
+  const STOP_IT = /^\s*Spindle may still be running — stop it\s*$/;
+  const LOOK = /^\s*Spindle state unconfirmed — check the spindle\s*$/;
+  await delta({ ...open, data: { permissions: PERMS_ALL, spindle_direction: 1 } });
+  await expect(line).toHaveText(STOP_IT);
+  await expect(line).toHaveAttribute("title", /^Run from line requested a spindle start\..* and press Spindle Stop\./);
+  for (const data of [
+    { permissions: { ...PERMS_ALL, spindleStop: false }, spindle_direction: 1 },
+    { permissions: PERMS_ALL, spindle_direction: 0 },
+    { permissions: PERMS_ALL, spindle_direction: null },
+  ]) {
+    await delta({ ...open, data });
+    await expect(line).toHaveText(LOOK);
+    await expect(line).not.toHaveAttribute("title", /press Spindle Stop/);
+    await delta({ ...open, data: { permissions: PERMS_ALL, spindle_direction: -1 } });
+    await expect(line).toHaveText(STOP_IT);
+  }
   await delta({ reader_stale: true, rfl_spindle_open: null });
   await expect(banner.locator(".bannerError")).toContainText("HAL reader stale");
 

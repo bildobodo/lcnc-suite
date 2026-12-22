@@ -941,7 +941,7 @@ joint jog before homing in E.
     page itself after the start and so in its queue behind it (`_stop_behind`)
     — leaves the spindle standing, or ends the wait at its next slice,
     and no program starts past it ("Not done — a stop came after it"). It is
-    asked in the thread of EVERY write up to AUTO_RUN's: one that came at the
+    asked first and last in the thread of EVERY write up to AUTO_RUN's: one that came at the
     switch to AUTO or at the run record found the program owning the spindle
     and was refused (R758 MT-I223). The program file of the early start
     question is read with the lock's door open (`CommandLock.lent`): a stop
@@ -959,7 +959,8 @@ joint jog before homing in E.
     `direction` 0 in the SAME image; or the own AUTO start confirmed: the
     program running with exactly its serial echoed, or a later one while
     nothing that may start a program went out since (R758 MT-I225: a later
-    program confirmed an older start). An image is taken in the poll's own
+    program confirmed an older start). The number is read again behind the
+    program's fields: one that changed proves nothing (R759). An image is taken in the poll's own
     thread, bracketed by the time before the poll and after its last field
     (`StatusRuntime.on_poll`); one begun before the newest judged image ended
     proves no order and is skipped. An ERROR to the start ends nothing: it
@@ -981,7 +982,9 @@ joint jog before homing in E.
     The skip flag's clear waits for it — its MDI line would close the class.
   - What stays open is SAID on every screen after the same 1.5 s:
     `rfl_spindle_open` on the status envelope, the error-tier banner "Spindle
-    may still be running — stop it". A spindle never seen running keeps it
+    may still be running — stop it" while Spindle Stop would act, else
+    "Spindle state unconfirmed — check the spindle" (a running program owns
+    the spindle; reported still or not read; R759). A spindle never seen running keeps it
     through a Spindle Stop until the machine is switched off (R718, by
     intent). A foreign writer beside the gateway (halui) is caught by the
     job's own image only.

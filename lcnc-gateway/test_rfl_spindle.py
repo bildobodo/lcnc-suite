@@ -313,6 +313,30 @@ class TestTheImage(unittest.TestCase):
                          (LINK, 1.0, 5, True, True, True, -1))
         self.assertGreater(img.ended, img.began)
 
+    def test_a_poll_between_the_echo_and_the_program_proves_no_program(self):
+        # Codex R759 MT-I225: the poller and the event loop share the status
+        # object. 43 idle, then 44 running: neither says 43 runs
+        class Shared:
+            fields = {"echo_serial_number": 43, "enabled": 1, "task_mode": 2, "interp_state": 1,
+                      "spindle": ({"enabled": 1, "direction": 1},)}
+            polled = {"echo_serial_number": 44, "interp_state": 3}
+            at = "echo_serial_number"
+
+            def __getattr__(self, name):
+                value = self.fields[name]
+                if name == self.at:
+                    self.fields = {**self.fields, **self.polled}
+                return value
+        for at in ("echo_serial_number", "enabled", "task_mode", "interp_state", "spindle"):
+            st = Shared()
+            st.at = at
+            img = rs.image_of(st, LINK, 1.0, 2, 1)
+            self.assertEqual((img.echo, img.program_runs, img.on), (43, False, True), at)
+        # the same number read twice: the image speaks for it
+        st = Shared()
+        st.fields, st.at = {**Shared.fields, "interp_state": 3}, None
+        self.assertTrue(rs.image_of(st, LINK, 1.0, 2, 1).program_runs)
+
     def test_an_unread_field_is_neither(self):
         img = rs.image_of(SimpleNamespace(), LINK, 1.0, 2, 1)
         self.assertEqual((img.echo, img.power, img.program_runs, img.on, img.direction, img.off),

@@ -32,6 +32,10 @@ STANDS = ({"enabled": False, "direction": 0, "speed": 0.0},)
 RUNS = ({"enabled": True, "direction": 1, "speed": 1000.0},)
 
 
+# the product's own admission of a start; the fixture below replaces it
+START_ADMISSION = {name: getattr(gateway, name) for name in ("_start_admit", "_program_start_refusal")}
+
+
 class _Spin(start._StartCoord):
     GRACE = 0.15
 
@@ -679,6 +683,40 @@ class TestAStopBetweenItsWrites(_Spin):
         for way in self.each():
             self.st.task_mode = linuxcnc.MODE_AUTO
             self.in_line(way, self.at_mode(linuxcnc.MODE_MANUAL), [OFF])
+
+    def test_before_each_writes_own_status_read(self):
+        # the stop comes to the line behind the write's first question, before
+        # its admission has read a thing: asked again behind every read, the
+        # write does not begin (Codex R759 MT-I223)
+        for before, sent, ways_off in ((linuxcnc.MODE_AUTO, [], [OFF]), (linuxcnc.MODE_MANUAL, [], [OFF]),
+                                       (linuxcnc.MODE_MANUAL, [FWD], [FWD, OFF]),
+                                       (linuxcnc.MODE_AUTO, [FWD], [FWD, OFF])):
+            def at(halt, before=before, sent=sent):
+                real, once = gateway._WriteStatus.poll, []
+
+                def poll(window):
+                    if (window._held and window._seen is None and not once
+                            and (self.st.task_mode, self.sent) == (before, sent)):
+                        once.append(1)
+                        halt()
+                    return real(window)
+                return mock.patch.object(gateway._WriteStatus, "poll", poll)
+            for way in self.each():
+                with self.subTest(before=before, sent=sent), mock.patch.multiple(gateway, **START_ADMISSION):
+                    if not sent:
+                        self.st.task_mode = before
+                    self.in_line(way, at, ways_off)
+                    self.assertEqual(self.st.task_mode, before)      # no switch went out either
+
+    def test_the_stop_is_the_reason_before_the_class(self):
+        shut = []
+
+        def at(halt):
+            return self.at_mode(linuxcnc.MODE_AUTO)(lambda: (halt(), shut.append("Not armed")))
+        for way in self.each():
+            shut.clear()
+            with mock.patch.object(gateway, "_start_admit", lambda *a: lambda: shut[0] if shut else None):
+                self.in_line(way, at, [FWD, OFF])
 
     def test_at_the_run_record(self):
         def at(halt):
