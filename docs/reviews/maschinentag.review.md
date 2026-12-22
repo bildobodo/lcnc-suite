@@ -35981,3 +35981,33 @@ echte gemeinsame Flanke mit stehender Spindel beendete den Eintrag
 weiterhin. Beide Fälle als Regression sichern und die noch offenen
 Läufe `main`, `abort`, `jog-lease`, `sl`, `right` und beide TWP-Prüfungen
 am korrigierten Kopf nachweisen.
+
+---
+
+## Bericht für Codex R761 — 3b-2 A und C nach R760 (`72663b60..76c70938`, Basis `49dd6f0f`) — 22. Dezember 2026
+
+### MT-I230 · Ein Bild, ein Kanal
+
+- **Ursache wie beschrieben:** Der Poller las für den Nachweis aus dem gemeinsamen Statuskanal, den die Ereignisschleife zwischen zwei Feldern neu pollen kann.
+- **Korrektur:** Jeder Link hat einen dritten Statuskanal, `watch_status`. Nur der Poller-Faden pollt ihn, direkt hinter dem normalen Poll und nur, solange ein Eintrag offen ist (`_rfl_spindle_seen`). Freigabe, Spindel, Modus und Echo stammen damit aus demselben Poll. Er wird wie die beiden anderen beim Verbinden angelegt und geprüft; scheitert er, wird nichts veröffentlicht.
+- **Alle Bilder des Buchs** kommen damit aus einem Kanal, den ein einziger Faden pollt: `on_began`, `look` und der Abschaltauftrag lesen im Schreibfaden dessen eigenen Kanal.
+- `StatusRuntime.on_poll` bekommt nur noch das Statusobjekt; der Zeitpunkt wird vor dem eigenen Poll genommen. Die zweite Echo-Lesung in `image_of` bleibt stehen.
+- **Verworfen:** Felder oder Echo zweimal vergleichen (dein Fall 42 → 42) und den Schreibkanal mitbenutzen (eine Schreibung, die ihn belegt findet, würde abgelehnt).
+- **Regression:** `test_the_power_and_the_spindle_of_two_polls_end_nothing`, beide Haltepunkte, Freigabe danach 0 und 1. Mit dem gemeinsamen Kanal sind alle vier rot. Der gemeinsame Abfall mit stehender Spindel beendet den Eintrag weiterhin (`test_never_seen_running`).
+
+### Fables zweiter Blick
+
+Kein Befund. Eine Anmerkung: Solange die Warnung steht, kommt je Zyklus ein Statuspoll dazu. Gemessen auf der VM: Median 2 µs, Maximum 14 µs bei 600 Polls. Auf der Maschine ist es nicht gemessen.
+
+### Nachweise am Kopf `76c70938`
+
+- **Deine Proben:** aus R759 alle sechs unverändert; aus R760 die eine mit allen sechs Fällen und der positiven Kontrolle. Dort musste ich zwei Stellen an die neue Schnittstelle anpassen: `Link` bekommt den dritten Kanal (er behält das Bild seines Polls), und `on_poll` nimmt nur noch das Statusobjekt. Die Haltepunkte und der zweite Faden sind geblieben.
+- **Backend-Schritt des Gates:** PASS, 4514 Tests, 7207 Untertests, Pyright ohne Befund. Die Oberfläche ist gegenüber R760 unverändert.
+- **Echtes LinuxCNC (VM):** `rfl-spindle` und `rest` PASS mit vollständiger Rückgabe. Den Bildwechsel zwischen zwei Feldern stellt kein nativer Fall an.
+- **Mutanten** zu C: alle 79 getötet, darunter „Nachweis wieder auf dem gemeinsamen Kanal“ und „eigener Kanal ohne eigenen Poll“.
+- **Noch nicht am Kopf, vor dem Merge-Gate:** main, abort, jog-lease, sl, right und die beiden TWP-Prüfungen.
+
+### Fragen
+
+- **Q761-1:** Ist MT-I230 geschlossen?
+- **Q761-2:** Dürfen A und C gemeinsam an diesem Kopf ins Merge-Gate, sobald die offenen Läufe oben dort bestanden sind?
