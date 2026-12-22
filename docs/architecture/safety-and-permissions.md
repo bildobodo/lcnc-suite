@@ -843,9 +843,11 @@ joint jog before homing in E.
     (`_rest_first`, beside `_settings_first`; `controller_settling`): the
     command written just before is not through — interpreter IDLE, no line
     waiting, no error, but task still at it or the echo not reached. At most
-    `REST_SETTLE_S` 1 s; a stop that comes meanwhile, of any connection
-    (`_stop_turn` takes the older places out of `_settling`), ends it and the
-    command does not begin; one already queued behind the command is not held
+    `REST_SETTLE_S` 1 s; a stop — or what switches off — that comes meanwhile,
+    of any connection, ends it and the command does not begin: the older
+    places go out of `_settling` at its RECEIPT and round its own wait for the
+    lock (`_settling_ends`; with a third command holding the lock the older
+    one stood in line behind the stop and ran after it, Codex R757 MT-I218); one already queued behind the command is not held
     up by a wait either, and takes away nothing that finds the controller at
     rest. Measured on the VM: 3–96 ms behind a tool-table
     load, a few behind an Abort, 305 behind a probe move that touched
@@ -870,7 +872,9 @@ joint jog before homing in E.
     AUTO_RUN itself is not in the rule: its proof is the start's own.
     Its sequence waits for the same rest between its steps
     (`_rfl_wait_interp_idle`): the interpreter reads IDLE a cycle before task
-    is through, and an error there ends the sequence.
+    is through, and an error there ends the sequence — seen once is enough,
+    though DONE follows; a field not read proves no completion either, and
+    the skip flag stays unknown (R757 MT-I219).
   - A calibration at an error is refused before its drain proof and its run
     number (Q748-1; it used to clear the error by a forced switch).
   Nobody clears an error automatically, not even that of the gateway's own
@@ -924,7 +928,8 @@ joint jog before homing in E.
   "Mode changed meanwhile — choose again" and nothing is written — from MDI
   the same switch would drop a waiting line. From joint mode with every
   joint homed task goes back to teleop: `_teleop_return_refusal` decides on
-  the same image. The status carries `controller_error` (true / false /
+  the same image; joint mode with the homing NOT READ refuses (R757 MT-I221).
+  The status carries `controller_error` (true / false /
   null = not read); the client sends `reselect` only while it is true.
 
   WHAT NOBODY ASKED FOR JUST NOW — the toolsetter read-back, the
