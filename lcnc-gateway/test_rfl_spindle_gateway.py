@@ -462,11 +462,12 @@ class TestTheStartsOwnAnswer(_Spin):
 
     def test_a_stop_of_its_own_page_meanwhile_too(self):
         """It stands in the page's queue, behind the start itself, and in no
-        line at the lock: told by its receipt. One sent before the start ends
+        line at the lock: told by its receipt — beside what stands there. One sent before the start ends
         nothing; one that comes before the spindle leaves it standing. In the
         background the page's worker is free, and what it stops comes to the
         lock by itself: a key it lets go ends no run there."""
         for stop_at, way, sent in (("while it waits", "direct", [FWD, OFF]), ("before the spindle", "direct", []),
+                                   ("another screen's, in line", "direct", [FWD, OFF]),
                                    ("before the start", "direct", [FWD, "auto"]),
                                    ("while it waits", "sequence", [FWD, "auto"])):
             with self.subTest(stop_at, way=way):
@@ -478,8 +479,9 @@ class TestTheStartsOwnAnswer(_Spin):
 
                 def stop():
                     page.stop_came = gateway._arrivals.next()
-                if stop_at == "while it waits":
-                    self.at_spindle = stop
+                line = []
+                if stop_at in ("while it waits", "another screen's, in line"):
+                    self.at_spindle = stop if stop_at == "while it waits" else lambda: line.append(1)
                     if way == "direct":
                         self.answers(-1)
                 real, before = gateway._rfl_start_run, gateway._start_before_spindle
@@ -496,6 +498,7 @@ class TestTheStartsOwnAnswer(_Spin):
                     return await before(ctx)
                 t0 = time.monotonic()
                 with mock.patch.object(gateway, "_RFL_SPINDLE_WAIT_S", 5.0), \
+                        mock.patch.object(gateway.CommandLock, "stop_waits", lambda _lock: bool(line)), \
                         mock.patch.object(gateway, "_start_before_spindle", asks), \
                         mock.patch.object(gateway, "_rfl_start_run", of_the_page):
                     r = self.go(way, after=2 * self.GRACE)
