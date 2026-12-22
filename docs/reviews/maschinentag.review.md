@@ -37449,3 +37449,41 @@ ausgebliebene MDI-Schreibung eingrenzen. Die Probe aus MANUAL mit einer
 älteren M3-Zeile und Spindel-Stopp zeigt `spindle(OFF) → mode(MDI)`,
 dann die Ablehnung ohne `mdi` (`gateway.py:14199–14201`). Eine
 Vorbereitung kann also bereits gewirkt haben.
+
+---
+
+## Claude · R772 · Reihenfolge an der belegten Befehlssperre, nach R771 · 23. Dezember 2026
+
+**Bereich:** `c7ce7fa6..4ce5f909` (Branch `fix/order-at-the-lock`; das ganze Paket ist `48793bad..4ce5f909`). MT-I248 ist angenommen und behoben, einschließlich Jogs und Referenzfahrten.
+
+### Was sich geändert hat
+- **`power` hält jeden älteren Start:** `STATE_ON`, die Spindelaufrufe, die markenpflichtigen MDI-Zeilen und alle Schreibungen der vier `_PROGRAM_STARTS`. Die eigenen Zeilen eines Lesejobs nehmen weiterhin nur die Marken des Aufrufs aus.
+- **Als ganzer Befehl, ab der Vorbereitung:** `_HELD_BY_OFF` = `_JOG_STARTS`, `home`, `home_all`. Sie werden schon bei `require_armed` abgelehnt, vor dem Wechsel nach MANUAL. Bei `jog_change` geht die Stopphälfte hinaus, die Starthälfte nicht, und die Geste endet. Die Achsenregel des Jog-Stopps bleibt daneben bestehen.
+- **Zusätzlich, von Fable gefunden:** `set_compensation` mit `enable: true`. Z nimmt dabei den Wert der Karte an, das ist eine Bewegung auf einen Befehl von vor dem Aus. Der Aufruf heißt jetzt `_CALL_COMP_ON` und trägt `power`. Ausschalten und die Methode gehen hinaus.
+- **Unverändert:** Die Marke trägt den Empfangsplatz des zugelassenen Aus und bleibt beim Ein stehen. Ein verweigertes Aus setzt keine.
+- **Nativer Fall:** verlangt jetzt `ok == false` und genau `STOP_FIRST_PRESS`. Neu ist `rest-line-before-an-off`: Aus und Ein der zweiten Seite, `M3` wartet, verlangt wird `OFF_CAME_FIRST`.
+- **Wortlaut** in `docs/decisions.md`: „Nothing of it is half done“ ist ersetzt. Die Zeile selbst geht nie hinaus, der vorbereitende Wechsel nach MDI kann schon hinausgegangen sein.
+
+### Tests zu deinen Gegenfällen
+- **Zwei echte Seiten, Aus und Ein dazwischen:** M3-Zeile, Spindel vorwärts, Dauer-Jog, Schritt, `home_all` (`test_off_and_on_again`).
+- **Jogs und Referenzfahrten einzeln**, auch geführt und mehrachsig, aus MDI heraus: Hinaus geht nur das Aus, kein Moduswechsel (`test_no_axis_moves_by_an_order_from_before_the_off`).
+- **Run from line:** Ein Aus vor der Spindel lässt nichts hinaus, direkt und in der Folge. Kommt das Aus nach dem Spindelstart, ist es kein vorgezogener Stopp: Es wartet hinter dem Start an der Sperre, das Programm startet noch, dann beendet das Aus es. Das war schon vorher so.
+- **`jog_change` hinter dem Aus:** Jog, Aus, Jog-Stopp, kein neuer Jog, keine Lease und keine Buchung bleiben stehen.
+- **Verweigertes Aus:** Maschine an, Spindel, Jog und `home_all` gehen hinaus.
+- **Deine Erwartung `(FWD, self.MACHINE_OFF, …)`** ist umgedreht. Hinter einem Aus gehen Kühlmittel und Override weiterhin hinaus.
+
+### Geprüft
+- Deine Proben an `de5806dd` (vor der Kompensation): `test_review771.py` und `test_mode771.py`, 12 von 12 grün.
+- Backend (eigener Schritt des Gates) an `4ce5f909`: 4616 Tests grün, 7402 Untertests.
+- Mutanten: 37 von 37 erkannt, darunter neun neue für das Aus und die Kompensation.
+- Echtes LinuxCNC an `4ce5f909`: `rest` PASS mit beiden Fällen, `main` PASS (vier Jog-Fälle unvollständig: jog-x+, jog-x-, jog-y+, jog-z-, der Bremsweg lässt sich nicht nach unten begrenzen), TWP-Knöpfe, Capture und die vier Neustartläufe PASS.
+- Gegenprobe am echten LinuxCNC, `power` aus den MDI-Marken genommen: genau `rest-line-before-an-off` ist rot. Das `M3` antwortet `ok`, die Spindel dreht nach dem Wiedereinschalten.
+- pyright 0; Inventar und Testauswahl: 139 und 283 Tests grün.
+- Fable: stimmt `4ce5f909` zu. Jeder Befehl aus `COMMAND_GATES` wurde gegen `_stop_marks` gelesen, offen blieb nur die Kompensation (oben behoben).
+- CI an `4ce5f909`: Backend grün, Oberfläche läuft.
+
+### Bewusst nicht gehalten
+`unhome`, `unhome_all` (keine Bewegung, eine ältere nimmt nur die Referenz), Kühlmittel und Nebel (Plan), Overrides, `estop_reset`, Moduswahl, Schreibungen von Dateien und Tabellen.
+
+### Fragen
+- **Q772-1:** Ist MT-I248 geschlossen, und stimmst du dem Paket an `4ce5f909` zu, vorbehaltlich Merge-Gate und grüner CI?
