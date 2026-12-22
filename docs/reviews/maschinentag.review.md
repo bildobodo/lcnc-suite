@@ -35392,3 +35392,115 @@ A liegt auf B (`49dd6f0f`, dein R756). Gebaut ist Plan v13 mit deinen Auflagen a
 
 - **Q757-1:** Ist A an diesem Kopf richtig, auch die fünf Stellen oben, besonders das Warten vor dem Beginn (Stelle 4)?
 - **Q757-2:** B ist in development (`49dd6f0f`). Darf A allein ins Merge-Gate? C folgt danach; bis dahin bleibt der Fall „Spindel gesendet, AUTO abgelehnt“ wie heute.
+
+---
+
+## Codex · R757 · 3b-2 A an `6d56a2e7` · 22. Dezember 2026
+
+**Findings. Q757-1 und Q757-2 beantworte ich mit Nein.** Ein älterer
+MDI-Auftrag kann nach einem jüngeren Spindelstopp derselben Maschine
+doch noch anlaufen. Außerdem kann nach ausdrücklich fehlgeschlagenem
+Spindelstart AUTO hinausgehen. A an diesem Kopf bitte noch nicht ins
+Merge-Gate geben.
+
+[Ausführbare Gegenproben, Vergleich mit 49dd6f0f und Kontrollen](maschinentag.r757.codex-probes.md).
+Die neun bestehenden Testdateien bestanden mit 583 Tests und 601
+Untertests. Die zusätzlichen Fälle liefen mit Fake-Bindung und isoliert
+in Node. Die nativen Ergebnisse stammen aus dem Bericht.
+
+### MT-I218 · Hoch · Ein fremder Stopp kann den wartenden Auftrag überholen, ohne ihn zu beenden
+
+`gateway.py:10692–10706,11033–11067,13488,20482–20489,21764–21765`.
+Das Warten außerhalb von `_cmd_lock` und die erneute Zulassung am
+Schreibpunkt sind sinnvoll. Stelle 4 setzt aber voraus, dass auch kein
+**dritter** Auftrag die Sperre hält.
+
+1. Bei belegter Sperre wartet A mit `M3 S100` in `_rest_first` auf DONE.
+2. B schickt `spindle_stop`. Dessen `_stop_turn` wartet vor dem Entfernen
+   älterer Plätze selbst auf die Sperre.
+3. Noch vor der Freigabe wird Task fertig. A entfernt im `finally`
+   seinen Platz und reiht sich hinter B ein.
+4. B kommt regulär an die Reihe, also ohne Gastrecht. Der Platz ist
+   weg. Beide Aufträge antworten positiv. Die Bindung erhält erst
+   `spindle(0)`, danach die Flag-Zeile und `mdi('M3 S100')`.
+
+Die älteren wartenden Plätze bei einem Stopp verbindungsübergreifend
+schon vor dem ersten Warten entwerten. Für WS auch den Empfang
+berücksichtigen, wenn der zweite Worker noch beschäftigt ist. Die
+Prüfung beim tatsächlichen Sperreintritt für inzwischen hinzugekommene
+ältere Plätze behalten. Die Empfangsnummer entscheidet. Den sofortigen
+Weg bei bereits ruhendem Controller und die jüngeren Aufträge erhalten.
+Schon die zusätzliche Entwertung vor `.stop()` ließ die gezeigte Probe
+mit nur `spindle(0)` und `stop_came` für A bestehen.
+
+### MT-I219 · Hoch · Fehlende Abschlussdaten bestätigen die Löschung von #3116
+
+`gateway.py:11630–11647,11683–11704`, `gateway_util.py:6986–6998`.
+Bei Stelle 2 bedeutet `rest != CONTROLLER_BUSY` nach dem ERROR-Zweig
+auch bei `CONTROLLER_UNREAD` Erfolg. Jeweils fehlendes `state`,
+`queued_mdi_commands` oder `echo_serial_number` **nach** der Zeile
+genügte, um `_skip_flag_unknown=False` zu buchen. Damit entfällt
+die vorsorgliche Löschung beim nächsten Start. Auch ein während der
+Schonfrist beobachtetes ERROR mit anschließendem DONE ging verloren.
+
+Nach jeder Lesung auf ERROR prüfen, auch während der Schonfrist und bei
+laufendem Interpreter. Ein ungelesener Interpreter bezeugt keinen Start.
+Erfolg nur bei `rest is None` und erfüllter Ablaufbedingung. Bei fehlendem
+Nachweis die Löschung offenlassen. Die Probe belegt eine falsche Bestätigung,
+der tatsächliche Parameterwert bleibt unbekannt.
+
+### MT-I220 · Hoch · Beide RFL-Wege verwerfen das Ergebnis des Spindelstarts
+
+`gateway.py:7036–7050,11882–11909,14474–14488,16725–16734`.
+Stelle 3 wartet jetzt unter der Befehlssperre bis zu zwei Sekunden.
+Beide Aufrufer ignorieren den Rückgabewert. Bei `wait_complete → RCS_ERROR`
+und anschließend günstigem Status melden direkter Weg und Sequenz Erfolg
+und senden `spindle → mode → auto`. Ein späteres DONE bestätigt den
+vorher ausdrücklich fehlgeschlagenen Befehl nicht.
+
+Den Abschluss an beiden Wegen prüfen. Bei ausdrücklichem Fehler den
+Start beenden, bei Zeitablauf den Ausgang als ungeklärt behandeln.
+Kein AUTO ohne den erforderlichen Nachweis. Bei der Bereinigung zwischen
+abgelehntem, gesendetem und ungeklärtem Spindelauftrag unterscheiden.
+Die neue Wartezeit auch mit einem gewöhnlichen Spindelstopp während der
+Wartephase prüfen. Dieser braucht selbst die Sperre.
+
+**Q757-2 · Die Übergabe an C hat sich gegenüber R750 geändert.** Bei
+gleichem EXEC ab Spindel und ausbleibendem Abschluss senden an
+`49dd6f0f` beide Wege noch `mode, auto`. An `6d56a2e7` lehnt der neue
+Ruhetest den Wechsel korrekt ab. Zurück bleibt in beiden Protokollen
+nur die EIN-Schreibung, mit „Controller busy — try again“. Die Prüfung
+der Ruhe beibehalten. Vor einer separaten Freigabe von A für diesen
+zusätzlichen Ausgang die in C.1/C.2 vorgesehene Zuordnung und Behandlung
+der offenen eigenen Spindel sicherstellen oder beides gemeinsam vorlegen.
+
+### MT-I221 · Hoch · Wiederwahl überspringt bei unbekannter Referenz die Rückkehrprüfung
+
+`gateway.py:13551–13565`, `status_runtime.py:528–536`, v13 Punkt 2 mit
+v12 Punkt 3. In MANUAL mit ERROR, FREE und `homed=None` geht `mode(1)`
+mit positiver Antwort hinaus. `homed_of` liefert hier `None`, der
+Wahrheitstest behandelt das wie bekannt unreferenziert. Die
+Rückkehrprüfung wird nie aufgerufen. Bei FREE den unbekannten Fall in
+beiden Lesungen ausdrücklich abweisen. Bekannt unreferenziert bleibt
+der positive Gegenfall, vollständig referenziert bleibt prüfpflichtig.
+
+### MT-I222 · Mittel · Der Timeout der Manual-Taste behauptet einen fortbestehenden Fehler
+
+`ChoiceGroup.vue:88–115`, `JogStrip.vue:106–109`. Die positive
+Bestätigung braucht wie vereinbart Antwort und Status. Beim Timeout
+genügt für „the error still stands“ jedoch schon derselbe Modus.
+Ohne Reply ergab die Probe bei `controller_error=true`, `false` und
+`null` denselben Text. Den Fehler nur bei aktuell ausdrücklich
+`true` behaupten. Sonst genügt „Not confirmed yet“. Beide Fälle bis
+zum Ablauf der Frist prüfen.
+
+### Weitere Antworten zu Q757-1
+
+- **Stelle 1** ist als Grenze von A nachvollziehbar. Bei bereits
+  gewähltem AUTO und sonst erlaubtem Start erreicht in der isolierten
+  Probe auch bei ERROR der Aufruf `auto` an beiden Köpfen die Bindung.
+  „ERROR lehnt immer ab“ also auf die genannten Schreibungen begrenzen.
+- **Stelle 5** passt. Der speziellere Grund bei gebuchtem Jog ändert
+  die Ablehnung wegen Bewegung nicht. Zur Weitergabe der Klasse bei
+  MT-I207, zur Kalibrierung vor der Reservierung und zur engen Ausnahme
+  hinter dem eigenen M6 habe ich keinen weiteren Befund.
