@@ -311,6 +311,57 @@ class TestRightBehindAnother(order._Wire):
             st.state = DONE
             self.assertTrue(self.answer(ws, "n")[0]["ok"])
 
+    def test_a_stop_of_another_screen_while_a_third_command_holds_the_lock(self):
+        """Codex R757 MT-I218: the stop stands in line for the lock; the older
+        command, its rest come, would have stood in line behind it."""
+        for behind in ("its worker free", "its worker busy"):
+            with self.subTest(behind), mock.patch.object(gateway, "REST_SETTLE_S", 30.0), \
+                    self.one(state=EXEC) as (ws, _c, st), self.ws_http.websocket_connect("/ws") as other:
+                portal, lock = self.ws_http.portal, gateway._get_cmd_lock()
+                portal.call(lock.acquire)
+                try:
+                    ws.send_json({**self.MDI, "text": "M3 S100"})
+                    self.until(ws, lambda: len(gateway._settling) == 1)
+                    if behind == "its worker busy":
+                        other.send_json({"cmd": "set_feed_override", "scale": 1.0, "req_id": "f"})
+                        self.until(ws, lambda: len(lock._line) == 1)
+                    other.send_json({"cmd": "spindle_stop", "req_id": "s"})
+                    self.until(ws, lambda: not gateway._settling)
+                    st.state = DONE
+                    self.assertEqual(self.answer(ws, "m")[0]["error"], gateway.STOP_CAME_BEHIND)
+                finally:
+                    portal.call(lock.release)
+                self.assertTrue(self.answer(other, "s")[0]["ok"])
+                self.assertNotIn("mdi", self.went())
+                self.assertIn("spindle", self.went())
+
+    def test_what_switches_off_on_another_screen_ends_it_too(self):
+        with mock.patch.object(gateway, "REST_SETTLE_S", 30.0), self.one(state=EXEC) as (ws, _c, _st), \
+                self.ws_http.websocket_connect("/ws") as other:
+            ws.send_json({**self.MDI, "text": "M8"})
+            self.until(ws, lambda: len(gateway._settling) == 1)
+            other.send_json({"cmd": "flood_off", "req_id": "f"})
+            self.answer(other, "f")
+            self.assertEqual(self.answer(ws, "m")[0]["error"], gateway.STOP_CAME_BEHIND)
+            self.assertNotIn("mdi", self.went())
+
+    def test_a_turn_takes_out_what_began_to_wait_while_it_stood_in_line(self):
+        async def turn():
+            lock = gateway._get_cmd_lock()
+            await lock.acquire()
+
+            async def stop():
+                async with gateway._stop_turn(7):
+                    return set(gateway._settling)
+            job = asyncio.create_task(stop())
+            await asyncio.sleep(0)
+            self.assertEqual(gateway._settling, {7, 9}, "before its own wait")
+            gateway._settling.add(6)
+            lock.release()
+            return await job
+        with mock.patch.object(gateway, "_settling", {5, 7, 9}), mock.patch.object(gateway, "_cmd_lock", None):
+            self.assertEqual(asyncio.run(turn()), {7, 9})
+
     def test_a_stops_turn_takes_out_only_what_came_before_it(self):
         async def turn():
             async with gateway._stop_turn(7):
@@ -473,6 +524,22 @@ class TestReselect(fields._Base):
     def test_an_unread_motion_mode_refuses(self):
         self.st.motion_mode = None
         self.assertEqual((self.reselect()["ok"], self.cmd.calls), (False, []))
+
+    def test_from_joint_mode_an_unread_homing_refuses(self):
+        """Codex R757 MT-I221: not read is not "not homed" — at either look."""
+        self.st.motion_mode = linuxcnc.TRAJ_MODE_FREE
+        real = gateway.set_mode
+
+        async def unread_since(*a, **k):
+            self.st.homed = None
+            return await real(*a, **k)
+        for look, homed, switch in (("before", None, real), ("at the write", (0,) * 9, unread_since)):
+            with self.subTest(look=look):
+                self.st.homed = homed
+                self.cmd.calls.clear()
+                with mock.patch.object(gateway, "set_mode", switch):
+                    r = self.reselect()
+                self.assertEqual((r["ok"], r["error"], self.sent()), (False, gateway.HOMING_UNKNOWN, []))
 
 
 class TestRunFromLinesSpindle(start._StartCoord):
@@ -724,6 +791,39 @@ class TestTheSkipFlagsClear(unittest.TestCase):
     def test_at_rest_it_clears(self):
         self.clear()
         self.assertEqual((self.lines(), gateway._skip_flag_unknown), (["#3116=0"], False))
+
+    def test_what_was_not_read_behind_the_line_vouches_for_nothing(self):
+        """Codex R757 MT-I219."""
+        for name in ("state", "queued_mdi_commands", "echo_serial_number", "interp_state"):
+            with self.subTest(name):
+                gateway._skip_flag_unknown = True
+                self.cmd.calls.clear()
+                self.phases.clear()
+                old = vars(self.st).copy()
+                took = self.clear((0.65, lambda name=name: setattr(self.st, name, None)))
+                vars(self.st).clear()
+                vars(self.st).update(old)
+                self.assertEqual((self.lines()[:1], gateway._skip_flag_unknown), (["#3116=0"], True))
+                self.assertEqual(self.phases[0][:2], ("flag_clear_failed", False))
+                self.assertLess(took, 2.0, "said at once, not at the deadline")
+
+    def test_work_still_under_way_is_waited_for_past_the_grace(self):
+        took = self.clear((0.65, lambda: setattr(self.st, "state", EXEC)), (5.0, lambda: setattr(self.st, "state", DONE)))
+        self.assertGreaterEqual(took, 5.0)
+        self.assertFalse(gateway._skip_flag_unknown)
+
+    def test_an_error_seen_once_behind_the_line_is_no_success(self):
+        """… though DONE follows it, in the grace or while a line runs."""
+        def show(**fields_):
+            return lambda: [setattr(self.st, k, v) for k, v in fields_.items()]
+        for runs in (linuxcnc.INTERP_IDLE, linuxcnc.INTERP_READING):
+            with self.subTest(interp=runs):
+                gateway._skip_flag_unknown = True
+                self.cmd.calls.clear()
+                show(state=DONE, interp_state=linuxcnc.INTERP_IDLE)()
+                self.clear((0.65, show(state=ERROR, interp_state=runs)),
+                           (1.25, show(state=DONE, interp_state=linuxcnc.INTERP_IDLE)))
+                self.assertEqual((self.lines()[:1], gateway._skip_flag_unknown), (["#3116=0"], True))
 
     def test_an_error_that_stands_past_the_deadline(self):
         self.st.state = ERROR

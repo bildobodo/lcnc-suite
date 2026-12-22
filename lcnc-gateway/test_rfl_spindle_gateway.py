@@ -384,6 +384,82 @@ class TestNotProvablyOurs(_Spin):
             self.open_and_said()
 
 
+class TestTheStartsOwnAnswer(_Spin):
+    """Codex R757 MT-I220: no program without its spindle's completion."""
+
+    def answers(self, rc, then=None):
+        """LinuxCNC's answer to the spindle start alone; -1: none in time."""
+        real, said = self.cmd.wait_complete, []
+
+        def wait(seconds):
+            if self.sent and self.sent[-1] == FWD and (rc == -1 or not said):
+                said.append(rc)
+                if rc == -1:
+                    time.sleep(seconds)
+                return rc
+            return real(seconds)
+        self.cmd.wait_complete = wait
+
+    def why(self, r):
+        return r["error"]
+
+    def test_an_error_starts_no_program_though_done_follows(self):
+        for way in self.each():
+            self.answers(linuxcnc.RCS_ERROR)
+            r = self.go(way)
+            self.assertEqual((r["ok"], self.why(r)), (False, gateway.RFL_SPINDLE_FAILED))
+            self.assertEqual(self.sent, [FWD, OFF], "it runs all the same: ours to stop")
+            self.assertIsNone(self.book.shown())
+
+    def test_an_error_and_no_spindle_says_nothing_after_the_grace(self):
+        for way in self.each():
+            self.obeys = False
+            self.answers(linuxcnc.RCS_ERROR)
+            r = self.go(way, after=3 * self.GRACE)
+            self.assertEqual((r["ok"], self.sent), (False, [FWD]))
+            self.assertIsNone(self.book.shown())
+            self.assertFalse(self.book.watching(self.link.seq))
+
+    def test_no_answer_in_time_starts_no_program(self):
+        for runs in (True, False):
+            for way in self.each():
+                self.obeys = runs
+                self.answers(-1)
+                with mock.patch.object(gateway, "_RFL_SPINDLE_WAIT_S", 0.1):
+                    r = self.go(way, after=2 * self.GRACE)
+                self.assertEqual((r["ok"], self.why(r)), (False, gateway.RFL_SPINDLE_OPEN))
+                self.assertEqual(self.sent, [FWD, OFF] if runs else [FWD])
+                self.assertEqual(self.book.shown() is None, runs, "it may still come: said")
+
+    def test_a_spindle_stop_meanwhile_waits_for_no_answer(self):
+        """The stop needs the lock the start holds: the wait ends for it, and
+        no program starts past it — answered or not."""
+        for rc in (-1, linuxcnc.RCS_DONE):
+            for way in self.each():
+                self.answers(rc)
+                box = {}
+
+                async def stop(_task):
+                    loop = asyncio.get_running_loop()
+                    came = asyncio.Event()
+                    if rc == linuxcnc.RCS_DONE:      # in line before the start's thread answers
+                        self.at_spindle = lambda: (loop.call_soon_threadsafe(came.set), time.sleep(0.1))
+                    else:
+                        self.at_spindle = lambda: loop.call_soon_threadsafe(came.set)
+                    await came.wait()
+                    t0 = time.monotonic()
+                    box["r"] = await gateway.handle_command({"cmd": "spindle_stop"}, True, self.key)
+                    box["took"] = time.monotonic() - t0
+                with mock.patch.object(gateway, "_RFL_SPINDLE_WAIT_S", 5.0):
+                    r = self.go(way, then=stop, after=2 * self.GRACE)
+                self.assertTrue(box["r"]["ok"], box)
+                self.assertLess(box["took"], 1.0)
+                self.assertEqual((r["ok"], self.why(r)), (False, gateway.STOP_CAME_BEHIND))
+                self.assertNotIn("auto", self.sent)
+                self.assertEqual(self.st.spindle, STANDS)
+                self.assertIsNone(self.book.shown())
+
+
 class TestNothingToSay(_Spin):
     def test_the_program_takes_it(self):
         for way in self.each():

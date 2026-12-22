@@ -39,6 +39,10 @@ class CommandLock:
         """A command has its turn — also while it lets a stop in."""
         return self._held
 
+    def stop_waits(self) -> bool:
+        """A stop stands in the line. Any thread: one copy, made in C."""
+        return any(stop for _turn, stop in tuple(self._line))
+
     async def _enter(self, stop: bool) -> bool:
         """Waits for its turn; True: in as a guest of the holder."""
         mine = (asyncio.get_running_loop().create_future(), stop)

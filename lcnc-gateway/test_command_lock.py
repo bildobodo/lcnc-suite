@@ -57,6 +57,19 @@ class TestInOrder(_Case):
         self.assertEqual(self.log, ["a", "-a", "b", "-b", "s", "-s", "c", "-c"])
         self.assertFalse(self.lock.locked())
 
+    async def test_the_holder_sees_a_stop_in_line_and_only_a_stop(self):
+        a, b = self.job("a"), self.job("b")
+        await self.steps()
+        self.assertFalse(self.lock.stop_waits(), "a command waits, no stop")
+        s = self.job("s", stop=True)
+        await self.steps()
+        self.assertTrue(self.lock.stop_waits())
+        self.free("a", "b")
+        await self.steps(12)
+        self.assertEqual((self.log[-1], self.lock.stop_waits()), ("s", False), "it is in")
+        self.free("s")
+        await asyncio.gather(a, b, s)
+
     async def test_who_is_cancelled_while_waiting_holds_up_nobody(self):
         jobs = [self.job(n) for n in "abc"]
         await self.steps()

@@ -193,6 +193,23 @@ test("Manual chosen again: the mode changed meanwhile is no confirmation", async
   await expect(manual).not.toHaveAttribute("aria-busy", "true");
 });
 
+test("Manual chosen again and not confirmed: the error is claimed only where the status shows it", async ({ page }) => {
+  await open(page);
+  const manual = option(page, "Task mode", "Manual"), hint = page.locator(".btnHint");
+  const status = (data: Record<string, unknown>) => ctl({ op: "status_delta", data });
+  const rows = [[true, "Not confirmed — the error still stands"], [false, "Not confirmed yet"],
+                [null, "Not confirmed yet"]] as const;
+  for (const [shows, says] of rows) {
+    await status({ controller_error: true });
+    await expect(manual).toHaveClass(/attention/);
+    await manual.click();
+    await expect(manual).toHaveAttribute("aria-busy", "true");
+    if (shows !== true) await status({ controller_error: shows });     // the reply stays out
+    await expect(manual, String(shows)).not.toHaveAttribute("aria-busy", "true", { timeout: 7000 });
+    await expect(hint, String(shows)).toHaveText(says);
+  }
+});
+
 test("a reserved work offset stays focusable and explains itself where it is pressed — nothing is sent", async ({ page }) => {
   await open(page);
   const g59 = option(page, "Work offset", "G59");

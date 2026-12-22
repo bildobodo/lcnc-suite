@@ -13092,4 +13092,6 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Rejected.** A stop without the proof of ownership: another screen may have started the spindle or a program since. A second look instead of the seen change (R716–R718: task echoes a command over an old spindle field). Waiting in the stop lane for the direction to show: an Abort would wait behind it — the job is handed over once the direction was seen, at most 1.5 s after, else given up.
 
+**Added 2026-12-22 (Codex R757 MT-I220).** Both paths ignored LinuxCNC's answer to the spindle start: an ERROR followed by DONE started the program with no spindle. Now only DONE goes on to AUTO, and a stop standing in line for the lock ends the wait and the start. A start answered with an ERROR ends its record when a poll 1.5 s later shows the spindle off — otherwise every failed start left the banner standing until power off.
+
 **Tests.** `test_rfl_spindle.py` (the book), `test_rfl_spindle_gateway.py` (both paths through the real write thread and stop lane), `statusStore.test.ts` and `feedback-channels.spec.ts` (the banner).

@@ -6728,6 +6728,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                         began: Optional[Callable[[], Any]] = None,
                         raised: Optional[Callable[[BaseException], None]] = None,
                         answered: Optional[Callable[[int], None]] = None,
+                        until: Optional[Callable[[], bool]] = None,
                         probe_effect: Union[_ByText, Optional[FrozenSet[int]]] = _BY_TEXT,
                         probe_job: Optional[str] = None,
                         start_ctx: Optional[_StartCtx] = None,
@@ -6782,6 +6783,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     owes is booked there, like `written`'s: a cancel takes the exception with
     the handler that would have read it (Codex R704 MT-I160).
 
+    `until`: asked between two slices of the wait: True ends it, unanswered.
     `answered`: called in the write's thread with LinuxCNC's own answer to the
     command (RCS_DONE / RCS_ERROR), the moment it is read. A cancel between
     that and this function's return loses the return value, never the answer
@@ -7070,7 +7072,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                     answered(rc)
                 _coord_completion(rc, command)   # an own ERROR ran the error path (v3 §2.4 d)
                 return rc
-            if cancel.is_set():
+            if cancel.is_set() or (until is not None and until()):
                 return _RC_WAIT_CANCELLED
     # Shield-and-wait (2026-09-03): the caller holds _cmd_lock via `async
     # with`, which RELEASES on CancelledError — but a thread cannot be
@@ -10717,17 +10719,25 @@ async def _stop_turn(received: Optional[int] = None) -> AsyncIterator[None]:
     """A stop's turn at the command lock, its place taken NOW — a command's by
     its receipt. Let in before its turn, it holds back what it passed."""
     received = _arrivals.next() if received is None else received
+    # before its own wait: another command may hold the lock, and who goes on
+    # meanwhile would stand in line BEHIND this stop (Codex R757 MT-I218)
+    _settling_ends(received)
     async with _get_cmd_lock().stop() as guest:
         if guest:
             _arrivals.stop_passed(received)
-        # who waits before the lock for the command before it (_rest_first)
-        # stands in no line a stop could wait behind: it begins no more
-        _settling.difference_update({place for place in _settling if place < received})
+        _settling_ends(received)       # … and who began to wait since
         yield
 
 
-#: the places of the commands in _rest_first; a stop's turn takes the older out
+#: the places of the commands in _rest_first; a stop takes the older ones out
 _settling: Set[int] = set()
+
+
+def _settling_ends(received: int) -> None:
+    """Who waits before the lock for the command before it (_rest_first)
+    stands in no line a stop could wait behind: received before `received`,
+    it begins no more."""
+    _settling.difference_update({place for place in _settling if place < received})
 
 
 #: the calls a follow-up names most: the parameter synch, the switch to MDI
@@ -11022,8 +11032,11 @@ STOP_CAME_BEHIND = "Not done — a stop came after it"
 def _stop_came(client: "ClientState") -> None:
     """A command that waits for no settings was received — a stop, what
     switches off: nor does it wait behind one that does (_settings_first).
-    Also where the full queue turns it away."""
+    Also where the full queue turns it away. On EVERY connection a command
+    that waits for the rest begins no more, from the receipt on: this one's
+    worker may be busy yet (Codex R757 MT-I218)."""
     client.stop_came = _place_in_line()
+    _settling_ends(client.stop_came)
     if client.stop_wake is not None and not client.stop_wake.done():
         client.stop_wake.set_result(None)
 
@@ -11062,7 +11075,8 @@ async def _rest_first(client: "ClientState", msg: Mapping[str, Any]) -> bool:
     the write asks everything again, and what still is not at rest then is
     refused there. False: it would have to wait, or did, and a stop came — of
     this connection (it stands in its queue, never held up by a wait) or of
-    any other (its turn at the lock, _stop_turn). At rest nothing is held
+    any other (at its receipt, _stop_came, and round its wait for the lock,
+    _stop_turn). At rest nothing is held
     back: a jog stop queued behind a command takes no earlier one away."""
     if not needs_rest(msg):
         return True
@@ -11705,8 +11719,10 @@ async def _rfl_wait_interp_idle(timeout_s: float, grace_s: float = 2.0):
     parameter assignments can finish between polls) — and nothing of it under
     way or waiting any more (_due_refusal, 3b-2 A: the interpreter reads IDLE
     a cycle before task is through, and the next step would be refused as
-    busy). An error is no completion: the line went out to a controller at
-    rest, so the error came after it. Lock-free: only STAT reads. Returns
+    busy). An error is no completion, whenever a poll sees it — in the grace,
+    in the run, though DONE follows: the line went out to a controller at
+    rest, so the error came after it. Nor is a field not read (Codex R757
+    MT-I219). Lock-free: only STAT reads. Returns
     (ok, reason)."""
     t0 = time.monotonic()
     deadline = t0 + timeout_s
@@ -11718,15 +11734,13 @@ async def _rfl_wait_interp_idle(timeout_s: float, grace_s: float = 2.0):
             return False, f"STAT.poll failed: {e}"
         if safe_get("task_state", None) != linuxcnc.STATE_ON:
             return False, "machine left ON state (estop/off)"
-        interp = safe_get("interp_state", None)
-        if interp != linuxcnc.INTERP_IDLE:
+        rest = _due_refusal(link())
+        if rest is not None and rest != CONTROLLER_BUSY:
+            return False, rest          # an error, seen once; a state not read proves nothing
+        if safe_get("interp_state", None) != linuxcnc.INTERP_IDLE:
             started = True
-        elif started or (time.monotonic() - t0) > grace_s:
-            rest = _due_refusal(link())
-            if rest == CONTROLLER_ERROR:
-                return False, rest
-            if rest != CONTROLLER_BUSY:
-                return True, ""
+        elif rest is None and (started or (time.monotonic() - t0) > grace_s):
+            return True, ""
         await asyncio.sleep(0.1)
     return False, f"timeout after {timeout_s:.0f}s"
 
@@ -11803,6 +11817,8 @@ def _rfl_entry_reached(entry: dict):
 #: run from line's spindle start is taken before its switch to AUTO asks for
 #: a controller at rest (3b-2 A); the switch judges what became of it
 _RFL_SPINDLE_WAIT_S = 2.0
+RFL_SPINDLE_FAILED = "Spindle start failed — program not started"
+RFL_SPINDLE_OPEN = "Spindle start not confirmed — program not started"
 
 
 # ---- Run from line's spindle does not run on alone (3b-2 C, rfl_spindle.py) ----
@@ -11867,8 +11883,14 @@ class _RflSpindle:
         if self.rec is not None:
             _rfl_spindles.sent(self.rec, _cmd_serial(self.conn.cmd))
 
-    def on_answered(self, _rc: int) -> None:
+    def on_answered(self, rc: int) -> None:
         """The start answered: look at once, on this thread's own channel."""
+        if self.rec is not None and rc == _CONTROLLER_CONSTS["RCS_ERROR"]:
+            _rfl_spindles.failed(self.rec)
+        self.look()
+
+    def look(self) -> None:
+        """Seen running now, or a later off would end nothing."""
         began = time.monotonic()
         try:
             st = self.conn.stat
@@ -11911,9 +11933,20 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
             await set_mode(linuxcnc.MODE_MANUAL, admit=admit)
             conn = link()
             spin = _RflSpindle(conn, spindle_dir, spindle_speed)
-            await _cmd_blocking(conn, op(linuxcnc.command.spindle, spin.direction, spindle_speed),
-                                wait=_RFL_SPINDLE_WAIT_S, admit=admit, at_rest=True, began=spin.on_began,
-                                raised=spin.on_raised, written=spin.on_written, answered=spin.on_answered)
+            rc = await _cmd_blocking(conn, op(linuxcnc.command.spindle, spin.direction, spindle_speed),
+                                     wait=_RFL_SPINDLE_WAIT_S, admit=admit, at_rest=True, began=spin.on_began,
+                                     raised=spin.on_raised, written=spin.on_written, answered=spin.on_answered,
+                                     until=_get_cmd_lock().stop_waits)
+            if rc in (-1, _RC_WAIT_CANCELLED):       # no answer, so no look with it
+                await _in_write_status(conn, spin.look)
+            # a stop in line behind this hold of the lock — the spindle stop
+            # among them — waits for no answer, and no program starts past it
+            if _get_cmd_lock().stop_waits():
+                raise _WriteRefused(STOP_CAME_BEHIND)
+            # no program without its spindle: a DONE seen later takes back no
+            # ERROR, and no answer is none (Codex R757 MT-I220)
+            if _cmd_rc_failed(rc):
+                raise _WriteRefused(RFL_SPINDLE_FAILED if rc == _CONTROLLER_CONSTS["RCS_ERROR"] else RFL_SPINDLE_OPEN)
         # the switch admitted in its own write thread too (Codex R311
         # FI-I38): a section saved after the early check switches nothing
         await set_mode(linuxcnc.MODE_AUTO, admit=admit)
@@ -13753,6 +13786,8 @@ async def _reselect_manual(mode: int, admit: Callable[[], Optional[str]]) -> Dic
             safe_get("homed", None), safe_get("joints", 0))
         if motion is None:
             return MOTION_UNKNOWN
+        if motion == linuxcnc.TRAJ_MODE_FREE and homed is None:
+            return HOMING_UNKNOWN      # not read is not "not homed" (Codex R757 MT-I221)
         if motion == linuxcnc.TRAJ_MODE_FREE and homed:
             # an unknown frame is held to the identity machine's conditions too
             return _teleop_return_refusal(_sl_kins_class(_controller_read(True).state) != 1)

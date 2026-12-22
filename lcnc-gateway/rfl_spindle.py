@@ -11,7 +11,8 @@ the event loop, whoever saw it; the handler that began it may be long gone.
   running and a later image showing it off; the machine's power seen falling
   with the spindle off in the same image (a change proves a fresh motion copy —
   task echoes a command over an old spindle field too, taskintf.cc 1998-2044);
-  or the own AUTO start confirmed. Never by a write, an echo or a second poll.
+  a start LinuxCNC ended in an ERROR, never seen running and seen off once the
+  grace is over; or the own AUTO start confirmed. Never by a write, an echo or a second poll.
 - LEFT without an owner (`leave`) it is switched off exactly once, and only
   when all of it is proven (`refusal`): it stood before, the start went out,
   the own direction was seen, nothing that may take the spindle went out since.
@@ -101,6 +102,7 @@ class Record:
     last: float = 0.0                  # the end of the newest image judged
     seen: bool = False                 # the own direction, by an image after the start
     powered: bool = False              # the newest such image showed the power on
+    failed_at: Optional[float] = None  # LinuxCNC answered the start with an ERROR
     auto: Optional[str] = None         # the own AUTO start: begun -> sent | unclear
     auto_serial: Optional[int] = None
     auto_at: float = 0.0
@@ -155,6 +157,13 @@ class SpindleBook:
         with self._lock:
             rec.at, rec.state = time.monotonic(), "unclear"
 
+    def failed(self, rec: Record) -> None:
+        """LinuxCNC ended the start in an ERROR: no proof that nothing runs —
+        seen running, it is ours to stop — but one never seen running and
+        seen off after the grace did not come."""
+        with self._lock:
+            rec.failed_at = time.monotonic()
+
     def auto_begin(self, rec: Record) -> None:
         with self._lock:
             rec.auto = "begun"
@@ -199,6 +208,8 @@ class SpindleBook:
                     rec.ended = "seen off"
                 elif img.off and img.power is False and rec.powered:
                     rec.ended = "power off"
+                elif img.off and rec.failed_at is not None and img.began - rec.failed_at >= GRACE_S:
+                    rec.ended = "failed, seen off"
                 if rec.ended is not None:
                     out.append((rec, rec.ended))
                     continue
@@ -293,6 +304,9 @@ class SpindleBook:
             now = time.monotonic()
             for rec in self._s.records:
                 since = rec.left_at if rec.left_at is not None else rec.auto_at if rec.auto == "sent" else None
-                if since is not None and now - since >= GRACE_S:
+                # a failed start never seen running ends by a look after the
+                # grace: said only when that look did not come
+                wait = GRACE_S * (2 if rec.failed_at is not None and not rec.seen else 1)
+                if since is not None and now - since >= wait:
                     return {"direction": rec.direction, "speed": rec.speed}
         return None

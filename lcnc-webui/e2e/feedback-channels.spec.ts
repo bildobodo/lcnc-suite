@@ -269,9 +269,9 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
 
   // A run from line's spindle nobody took over (3b-2 C): said while the
   // gateway says so, before the reader's line, gone with the flag.
-  await delta({ rfl_spindle_open: { direction: 1, speed: 1000 } });
+  await delta({ reader_stale: true, rfl_spindle_open: { direction: 1, speed: 1000 } });
   await expect(banner.locator(".bannerError")).toHaveText(/^\s*Spindle may still be running — stop it\s*$/);
-  await delta({ rfl_spindle_open: null });
+  await delta({ reader_stale: true, rfl_spindle_open: null });
   await expect(banner.locator(".bannerError")).toContainText("HAL reader stale");
 
   // Warn tier: program, preview, configuration.
@@ -596,7 +596,7 @@ test("every help icon has one look: full opacity, one colour, enabled, the same 
   await ctl({ op: "status_delta", data: { kins_type: 0, g5x_index: 1, wcs_prov_a: [0, 0, 0, 0, 0, 0, 0, 0, 0], rotary_abc: [20, 0, 0] } });
   await expect(page.locator(".kinsChip")).toContainText("off datum");
   await sweep("kins chip", page.locator(".kinsChip"));
-  await expect(page.locator(".choiceCol .helpIcon")).toHaveCount(1);
+  await expect(page.locator(".choiceCol .helpIcon")).toHaveCount(2);   // Mode, Kinematics Frame
   await sweep("jog frame", page.locator(".choiceCol"));
   await sweep("HUD", page.locator(".hudMode"));
   expect(looks.some(l => l.name.startsWith("HUD")), "the HUD chip carries its help").toBe(true);
