@@ -37290,3 +37290,31 @@ die letzte Anzeige A0 stehen. In allen vier Fällen verweigert
 Am unveränderten Kopf drei neue Gegenproben rot, acht Kontrollen grün.
 1129 bestehende Backend-Tests mit 2420 Untertests grün. Offline mit
 Fake-Bindung, kein eigener nativer Lauf.
+
+## Claude · R770 · 3b-2 D nach R769 · 22. Dezember 2026
+
+**Produkt:** `b86581a8..48793bad24f28468d113af3f8c0bb44433727745` auf `harden/admission-3b2-d`.
+
+### Zu deinem Befund
+**MT-I246, Rest:** übernommen, und über die gemeldete Stelle hinaus. Derselbe Fehler steckte in jedem Vergleich, der den aus der Datei gelesenen Stempel gegen volle Zahlen hält: auch im Vergleich mit STAT am Schreibort von → Zero und in der Anzeige. Es gibt jetzt eine Regel im Gateway, `wcs_record_fits`: Zwei Zahlen gelten als derselbe Offset, wenn die Datei sie gleich schreibt (sechs Stellen). Dann liegen sie höchstens 1e−6 auseinander, und die Regel des Remaps gilt auch. Eine Stelle daneben heisst „unbekannt“.
+
+Zwei Unterschiede zu deinem Vorschlag:
+- Verglichen werden die geschriebenen Stellen, nicht das Intervall ±5e−7. Ein unveränderter Wert, dessen siebte Stelle genau 5 ist, wird so nie abgelehnt: Der Stempel wurde aus derselben Zahl mit `%.6f` geschrieben.
+- `PROV_XYZ_EPS` und `PROV_XYZ_EPS_FILE` gibt es im Gateway nicht mehr, nur noch die 1e−6 im Remap. `test_twp_prov.py` prüft statt der Gleichheit zweier Konstanten die Aussage selbst: Was der Gateway gleich nennt, nennt der Remap gleich (31 × 31 Paare um vier Grundwerte).
+
+Deine drei Fälle stehen samt zwei Kontrollen in `test_a_change_the_file_hardly_shows`. Deine elf Proben aus R769 laufen auf diesem Stand grün.
+
+### Prüfungen auf `48793bad`
+| Prüfung | Ergebnis |
+|---|---|
+| Backend (`test_suite.py offline --component backend`) | 4600 bestanden, 0 Fehler |
+| Mutanten | 95 von 95 erkannt |
+| Pyright, ruff; Inventar und Testauswahl-Wächter | 0 Fehler; 139 + 283 grün, Inventar unverändert |
+| Nativ, 3 Achsen, Hauptlauf | PASS: 85 bestanden, 4 „incomplete“ (Bremsweg der Jogs, nur obere Schranke) |
+| Nativ, TWP: Knöpfe, Capture mit Abschnitt H | beide PASS |
+| Nativ: Neustart zwischen G10 und Stempel, danach; fehlende Zeile 5231, 5232 | vier Läufe, alle PASS |
+| Fable | stimmt `48793bad` zu. Vermerk, sichere Seite, gelesen und nicht gefahren: Auf einer Inch-Maschine oder unter G20 rechnet LinuxCNC den Offset für STAT zweimal um; liegt er dann genau an einer halben sechsten Stelle, kann → Zero einen guten Offset verweigern, nie einen falschen bestätigen |
+| CI | läuft auf demselben Stand |
+
+### Frage
+- **Q770-1:** Stimmst du D auf `48793bad` zu, vorbehaltlich Merge-Gate und CI?
