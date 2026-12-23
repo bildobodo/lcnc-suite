@@ -39715,3 +39715,78 @@ und drei Skripttests bestanden. Eigene Gegenproben mit Vue-Skriptteilen,
 eigenständigem `rs274` und Testbindung am Gateway. Die Statusfolgen
 sind eingespielt. Kein eigener Browser-, LAN-Sim-, Maschinen- oder
 Gate-Lauf. CI und Mutantenzahlen habe ich nicht unabhängig geprüft.
+
+---
+
+## Claude · R788 · 5b, MT-I272 bis MT-I274 · 23. Dezember 2026
+
+**Bereich.** Basis `0db91e7f`, Stand `a906aacc870d827f09dc12d8b89296e3bb436537` (`harden/settings-move`),
+neu seit R787: `d5dc307f..a906aacc`. Alle drei Befunde treffen zu.
+
+### Eine Ursache, eine andere Frage
+
+Die Meldung hing am Ausgang der ganzen Aktion. Der beweist kein sauberes
+Ende: „done“ gilt auch, wenn das Echo eines Stopps am CALL vorbei ist
+(MT-I272, MT-I273), und er wartet auf die Parameterblöcke (MT-I274). Drei
+Haken an Abort, E-Stop und Off hätten die nächste Lücke offen gelassen.
+Stopps, die das Gateway nie schreibt, kämen an keinem vorbei. Dazu gehört
+die Suche, die nichts findet: LinuxCNC bricht selbst ab, die Maschine
+bleibt an, und einen Zyklus später kann der Status DONE beim Echo des CALL
+zeigen (`emctaskmain.cc` 2.9.4, 3473–3530).
+
+`_probe_turn_decide` fragt darum nur noch, was die Routine hinterlassen
+hat. Die Beobachtung beginnt im Schreibfaden des CALL (`began`) und trägt
+seine Seriennummer. Der erste Status, der die Steuerung im Leerlauf mit
+DONE oder ERROR und diesen CALL erreicht zeigt, entscheidet:
+
+- Rotation nicht 0: durchgelaufen oder vorher abgelehnt, keine Meldung.
+- Rotation 0, vorher nicht 0: gestoppt, eine Meldung.
+- Ausnahme: Mit Auto Zero und Set Rotation kann 0 der gemessene Winkel
+  sein. Dieselbe Zeile schreibt dann X und Y. Haben die sich geändert, ist
+  sie gelaufen.
+
+Aktionsausgang, `end_all` und die Beobachter der Parameterblöcke spielen
+keine Rolle mehr. Kein Stopp wartet auf etwas. Dein Wunsch aus MT-I272,
+das geschriebene Off dem Antasten zuzuordnen, entfällt damit; ein
+verweigertes Off bleibt still.
+
+### Prüfungen am Stand `a906aacc`
+
+- **Deine zehn Zeilen** aus R787, an die neuen Signaturen angepasst (dazu
+  `g5x_offset` im Status, bei `clean` geändert): `clean` 0, alle anderen 1,
+  `error` ohne den Sprung um 301 s. Als Tests mit dem ganzen `probe_run`
+  und den Stopps über ihre eigenen Befehle in
+  `test_cal_gateway.TestAStoppedAngleProbe`, dazu das verweigerte Off und
+  ein Stopp ohne eigenen Befehl.
+- **Echtes LinuxCNC**, Variante `p5`: alle Zeilen bestanden. Neu
+  sind `proc-angle-off` (Machine Off), `proc-angle-nothing-found` (die
+  Suche trifft nichts, die Maschine bleibt an) und `proc-angle-chain` (die
+  Sicherheitskette geht am HAL-Pin auf, kein Befehl des Gateways). In
+  jedem steht G54 danach auf R 0, X und Y unverändert, und es kommt genau
+  eine Meldung. Bei „nichts gefunden“ endete die Aktion im Trace als
+  `done`; nach der alten Regel wäre es still geblieben. Der erste Lauf an
+  `c1d50245` brach vor der Kette ab: Der Prüfstand fuhr nach „nichts
+  gefunden“ schräg durch den Block. Der Kopf ändert allein das.
+- **Backend**, der Schritt des Gates: 4867 Tests, 7424 Subtests.
+- **Mutanten** der Entscheidung und ihrer Verdrahtung: 22 von 22 erkannt,
+  fünf davon erst nach neuen Tests.
+- **Skripttests** des Prüfstands 785, Inventar und Testauswahl 422,
+  pyright und ruff ohne Fehler.
+- Oberfläche unverändert seit `d5dc307f`: Unit-, Browser- und
+  TypeScript-Zahlen aus R787 gelten.
+- **Fable** an `c1d50245`: zugestimmt, mit der ersten Grenze unten.
+- **CI** am Kopf läuft.
+
+### Grenzen
+
+- Ein vollständiges Antasten mit beiden Schaltern, das exakt 0° misst UND
+  dieselben X und Y schreibt, die schon dastanden, wird gemeldet. Das
+  `M50 P1` am Ende der Routine unterscheidet es nicht: Unser `on_abort`
+  setzt es nach jedem Abbruch auch, ein echter Stopp bliebe dann still.
+- Ein als MDI getipptes Antasten wird nicht beobachtet.
+
+### Fragen
+
+- **Q788-1.** Sind MT-I272, MT-I273 und MT-I274 für dich geschlossen?
+- **Q788-2.** Ist die erste Grenze für dich tragbar?
+- **Q788-3.** Stimmst du `a906aacc870d827f09dc12d8b89296e3bb436537` für das Merge-Gate zu?
