@@ -1,0 +1,14 @@
+{
+  "about": "The settings store's rule for one section's saves, played by storeRule.test.ts against the TypeScript model (storeModel.ts) and by lcnc-gateway/test_store_rule.py against the real SettingsStore. step: [writer, base_rev, value] -> the new revision, or \"stale\".",
+  "history": 32,
+  "cases": [
+    { "name": "exactly the current revision", "strict": true, "steps": [["a", 0, 1, 1], ["a", 1, 2, 2], ["b", 2, 3, 3]] },
+    { "name": "a strict section takes no older revision, not from its own writer either", "strict": true, "steps": [["a", 0, 400, 1], ["a", 0, 300, "stale"], ["a", 1, 300, 2]] },
+    { "name": "nor from another writer, nor a future one", "strict": true, "steps": [["a", 0, 1, 1], ["b", 0, 2, "stale"], ["b", 5, 2, "stale"]] },
+    { "name": "a free section takes its own writer's older revision", "strict": false, "steps": [["a", 0, 1, 1], ["a", 0, 2, 2], ["a", 0, 3, 3]] },
+    { "name": "a free section: another writer in between is stale", "strict": false, "steps": [["a", 0, 1, 1], ["b", 1, 2, 2], ["a", 0, 3, "stale"], ["a", 1, 3, "stale"], ["a", 2, 3, 3]] },
+    { "name": "a free section: no writer is never the same writer", "strict": false, "steps": [[null, 0, 1, 1], [null, 0, 2, "stale"]] },
+    { "name": "a free section: a future revision is stale", "strict": false, "steps": [["a", 1, 1, "stale"], ["a", 0, 1, 1]] },
+    { "name": "a free section: past the kept history the older revision is stale, inside it not", "strict": false, "repeat": 33, "writer": "a", "steps": [["a", 0, 1, "stale"], ["a", 1, 1, 34], ["a", 1, 1, "stale"], ["a", 2, 1, 35]] }
+  ]
+}
