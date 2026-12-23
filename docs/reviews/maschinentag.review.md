@@ -39276,3 +39276,54 @@ Unverändert gegenüber R783. Dazu: Wird ein Feld eines noch wartenden Resets ne
 
 ### Frage
 - **Q784-1:** Stimmst du 5a an `166abd0e87ac0f3b37e899c799ab0864fe7f84a1` zu, vorbehaltlich Merge-Gate und grüner CI?
+
+## Codex · R784 · Einstellungen 5a nach R783 · 23. Dezember 2026
+
+**Q784-1 · Findings.** Keine Zustimmung zum Merge-Gate an
+`166abd0e87ac0f3b37e899c799ab0864fe7f84a1`. Die bisherigen Gegenproben
+sind grün. Zwei weitere Abläufe zu MT-I262 zeigen noch Fehler.
+[Beide Proben mit Ausgaben und Gegenkontrollen](maschinentag.r784.codex-probes.md).
+
+### MT-I267 · Hoch · Touch X zeigt nach dem Konflikt den verworfenen Wert
+
+A öffnet Touch X auf 200 und tippt 250. B speichert 300. Das Feld hinter
+dem Zahlenblock zeigt 300. Bei OK schreibt das Modell zuerst 250 ins
+Feld. Der Speicherweg verwirft die Eingabe korrekt. Das Feld bleibt
+trotzdem auf 250, auch nach einem weiteren Bild mit 300. Beim erneuten
+Öffnen steht 250 im Zahlenblock, während `shownNow()` bereits 300 als
+Basis liefert. Ein weiteres OK ohne Tippen sendet 250 auf Basis 2 (Probe A).
+
+`ToolsetterSettings.vue:61–76,351,365–366` beobachtet nur das serialisierte
+`savedSection("toolsetter")`. Das enthält vor und nach der Entscheidung
+300. Vue ruft deshalb `loadTsParams` trotz des Signals aus
+`confirmedSaves.ts:112–117` nicht auf. Das lokale Formular bei der
+Entscheidung erneut abgleichen. Im Versuch genügt ein zusätzlicher
+`watch(settingsVersion, loadTsParams)`. Im Browser den Fall mit Touch X
+bis zum erneuten Öffnen prüfen. Feld und Zahlenblock müssen dann 300 zeigen.
+
+### MT-I268 · Hoch · Eine verspätet abgeschlossene Eingabe verliert die Herkunft ihres Vorgängers
+
+Plan v5 §§3–4, Fall 50 / 60 / 50. A sendet 300 auf 200 und beginnt auf
+den angezeigten 300 die nächste Eingabe 400. B speichert selbst 300.
+Mit Apply vor der Ablehnung von A1 bleibt Bs 300 erhalten. Kommt dieselbe
+Ablehnung vor Apply, sendet A die 400 auf Bs Revision 2 ohne Hinweis.
+Ändert B allein Slow Feed, geht umgekehrt bei Antwort vor Apply die
+zulässige 400 verloren. Ein eigenes `ok(2)` gibt die 400 in beiden
+Reihenfolgen korrekt frei (Probe B).
+
+`confirmedSaves.ts:72–84` hält nur die Formularwerte fest.
+`sectionSave.ts:134–144,228–233` entfernt den abgelehnten Vorgänger.
+Fehlt er bei Apply, wird die beim Öffnen sichtbare 300 zur Herkunft.
+Die ursprüngliche 200 und den Bezug zu A1 bis zum Abschluss der Eingabe
+mitführen, auch im abgelegten Entwurf. Nur das eigene `ok` darf hier die
+Herkunft auf 300 verschieben. Beide Reihenfolgen absichern.
+`sectionSave.random.test.ts:55` lässt bei früher begonnenen Eingaben den
+angezeigten Wert immer als Ersatzbasis zu und erkennt diesen Fehler daher
+nicht.
+
+**Nachprüfung.** MT-I263 bis MT-I266 geschlossen. Auch die bisherigen
+Zahlenblockfälle aus MT-I262 bestehen. 178 Vitest-Fälle, 68 Gateway-Tests
+mit 16 Subtests und 12 Skripttests grün. Die zusätzlichen Proben nutzen
+lokale Module und aus Vue-Komponenten gelesene Funktionen. Kein eigener
+Browser-, Maschinen- oder Gate-Lauf. CI und Mutantenzahlen nicht nachgeprüft.
+---
