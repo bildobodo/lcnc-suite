@@ -143,8 +143,12 @@ export class SectionSave {
         : prev.state === "accepted" ? { origin: prev.value, after: null }
         : { origin: prev.origin, after: prev.after };
       const id = ++_nextId;
+      // one field of a reset that still waits, entered anew: it stays part of
+      // the reset — else a change elsewhere would end only that one and the
+      // rest of the reset would go out
+      const of = group ?? (prev?.state === "open" ? prev.group : null);
       ids.set(f, id);
-      this.changes.set(f, { id, value, ...from, group, state: opts.barred ? "barred" : "open",
+      this.changes.set(f, { id, value, ...from, group: of, state: opts.barred ? "barred" : "open",
                             why: opts.barred ?? "", red: false });
       this.orders = this.orders.filter(o => !o.ids.has(f));
     }

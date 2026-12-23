@@ -83,6 +83,16 @@ export function onShown(shown: ShownForms | null, run: () => void): void {
   _shown = shown;
   try { run(); } finally { _shown = before; }
 }
+/** One control whose entry begins at a press and is handed over later: its
+ *  basis is used up by the hand-over — a change with no press of its own (the
+ *  mouse wheel over a select) is made on what is shown now. */
+export function entryGesture(): { begin: () => void; hand: (run: () => void) => void } {
+  let shown: ShownForms | null = null;
+  return {
+    begin: () => { shown = shownNow(); },
+    hand: (run) => { const began = shown; shown = null; onShown(began, run); },
+  };
+}
 /** What the entry being handed over was made on (inside `onShown`), else the
  *  forms as they are now. */
 export function entryShown(): ShownForms { return _shown ?? shownNow(); }

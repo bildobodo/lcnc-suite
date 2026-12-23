@@ -317,6 +317,27 @@ describe("the stored form (MT780-04)", () => {
     s.picture({ rev: 2, raw: { x: 1, y: 3 } });
     expect([s.form(), s.reason()]).toEqual([{ x: 1, y: 3 }, CHANGED_MEANWHILE]);
   });
+  it("one of its fields entered anew while it waits stays part of it: a foreign change ends all, visibly", () => {
+    const s = at1({ x: 1, y: 2 }, asEntered);
+    s.edit({ x: 0, y: 0 }, { whole: true });
+    s.edit({ x: 7 });
+    s.picture({ rev: 2, raw: { x: 5, y: 2 } });
+    expect([send(s), s.form(), s.reason()]).toEqual([null, { x: 5, y: 2 }, CHANGED_MEANWHILE]);
+  });
+  it("one of its fields entered anew while it waits: both go out in one save", () => {
+    const s = at1({ x: 1, y: 2 }, asEntered);
+    s.edit({ x: 0, y: 0 }, { whole: true });
+    s.edit({ x: 7 });
+    expect(send(s)).toMatchObject({ data: { x: 7, y: 0 }, base: 1 });
+  });
+  it("one of its fields entered anew after it was refused is an entry of its own", () => {
+    const s = at1({ x: 1, y: 2 }, asEntered);
+    s.edit({ x: 0, y: 0 }, { whole: true });
+    s.answer(send(s)!.reqId, refuse());
+    s.edit({ x: 7 });
+    s.picture({ rev: 2, raw: { x: 1, y: 3 } });
+    expect(send(s)).toMatchObject({ data: { x: 7, y: 3 }, base: 2 });
+  });
   it("asked behind this tab's own open save of a new field: that one is no foreign entry", () => {
     const s = at1({ x: 1 }, asEntered);
     s.edit({ y: 5 });

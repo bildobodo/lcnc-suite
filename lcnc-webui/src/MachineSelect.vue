@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { usePermissions } from './permissions';
 import { INPUT_DEFS, type InputType, type InputDef } from './machineControls';
 import { useGateExplain } from './gateExplain';
-import { onShown, shownNow, type ShownForms } from './confirmedSaves';
+import { entryGesture } from './confirmedSaves';
 
 // Match the other Machine* wrappers: bind $attrs explicitly on <select> rather
 // than letting Vue also fall them through to the root (which would double-bind).
@@ -17,11 +17,10 @@ const props = defineProps<{
 const model = defineModel<string | number>();
 // The list may stay open for a while: a choice is handed over on what the
 // settings forms showed at the press that opened it (Codex R783 MT-I262).
-let shown: ShownForms | null = null;
-const begin = () => { shown = shownNow(); };
+const { begin, hand } = entryGesture();
 const choice = computed({
   get: () => model.value,
-  set: (v) => onShown(shown, () => { model.value = v; }),
+  set: (v) => hand(() => { model.value = v; }),
 });
 const can = usePermissions();
 const def = computed((): InputDef => INPUT_DEFS[props.gate]);

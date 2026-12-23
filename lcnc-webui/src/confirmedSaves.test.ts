@@ -21,7 +21,7 @@ import { clearToolsetterDefaults, confirmedSection, loadMachineDefaults, loadMac
   saveFeaturesDefaults, saveMachineDefaults, saveProbeDefaults, saveSection, saveSimulationDefaults, saveToolsetterDefaults,
   savedSection, settingsVersion, loadDisplayDefaults, loadFeaturesDefaults, loadGamepadDraft, loadKeyboardDefaults, loadKeyboardDraft, loadSimulationDefaults,
   saveGamepadDefaults, saveKeyboardDefaults, simulationOn } from "./defaults";
-import { ANSWER_MS, ENTRY_DELAY_MS, entryShown, flushOnHide, NOT_ARMED_ENTRY, onShown, onShownMember, registerSaveHost, shownNow } from "./confirmedSaves";
+import { ANSWER_MS, ENTRY_DELAY_MS, entryGesture, entryShown, flushOnHide, NOT_ARMED_ENTRY, onShown, onShownMember, registerSaveHost, shownNow } from "./confirmedSaves";
 import { closeKeypad, draftShown, keypadState, openKeypad, saveDraft } from "./useNumberKeypad";
 import { setConnKey } from "./connKey";
 import { deviceToken } from "./deviceToken";
@@ -194,6 +194,17 @@ describe("an entry begun earlier (Codex R783 MT-I262)", () => {
     onShown(began, () => saveProbeDefaults({ fastFr: 250 }));
     later();
     expect([settingsVersion.value - v, saves().map(c => [c.base_rev, c.data.fastFr, c.data.slowFr])]).toEqual([0, [[6, 250, 70]]]);
+  });
+  it("a control's basis is used up by its hand-over: the next change without a press is made on what is shown", () => {
+    const g = entryGesture();
+    g.begin();
+    foreign("probe", { fastFr: 300 });
+    g.hand(() => saveProbeDefaults({ fastFr: 250 }));
+    later();
+    expect([saves(), sectionRefusal("probe")?.why]).toEqual([[], "the setting changed meanwhile"]);
+    g.hand(() => saveProbeDefaults({ fastFr: 250 }));  // the mouse wheel: no press before it
+    later();
+    expect(saves()).toMatchObject([{ base_rev: 6, data: { fastFr: 250 } }]);
   });
   it("one binding of the map: another one changed elsewhere stays, the same one is not replaced", () => {
     const bind = (began: ReturnType<typeof shownNow>, key: string) => onShownMember(began, "keyboard", "mapping", "abort",
