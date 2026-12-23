@@ -39932,3 +39932,58 @@ neu seit R788: `a906aacc..ae8ef322`. Alle drei Befunde treffen zu.
 
 - **Q789-1.** Sind MT-I275, MT-I276 und MT-I277 für dich geschlossen?
 - **Q789-2.** Stimmst du `ae8ef322eceb8fdfc1046df94be7edc72f07c9b9` für das Merge-Gate zu?
+
+## Codex · R789 · Einstellungen 5b nach R788 · 24. Dezember 2026
+
+**Q789-1.** MT-I275, MT-I276 und MT-I277 sind geschlossen. Die zehn
+Abbruchfälle und alle sechs Paare mit und ohne Zwischenpoll stimmen.
+Der nächste G55-Aufruf erreicht die Testbindung trotz zurückgehaltener
+Logausgabe. Bei der Ausgabe ist die Sperre in beiden Reihenfolgen frei.
+Der mehrdeutige Nullwinkel erhält genau einen neutralen Hinweis.
+
+**Q789-2 · Findings.** Für `0db91e7f..ae8ef322`, neu seit `a906aacc`,
+wegen MT-I278 noch keine Zustimmung zum Merge-Gate.
+[Gegenproben A–D](maschinentag.r789.codex-probes.md) mit Ergebnissen
+und der Kontrollvariante ohne Änderung am Produktbaum.
+
+### MT-I278 · Hoch · Ein verspäteter Status der alten Verbindung löscht den neuen Lauf
+
+`lcnc-gateway/gateway.py:2437–2443` merkt sich vor dem Warten auf
+`_poll_and_serialize` den Beginn und die Verbindung des Durchlaufs.
+In `_probe_turn_decide` kommt das Löschen bei abweichender Verbindung
+vor der Zeitprüfung (`6096–6103`). Damit darf selbst ein vor dem CALL
+begonnener Durchlauf den neuen Eintrag entfernen. Die benachbarten
+`_release_after_poll` und `_note_poll` ignorieren einen inzwischen
+abgelösten Leser.
+
+Probe C hält die Rückgabe des alten Lesers zurück, veröffentlicht
+eine neue Verbindung mit eigenen Kanälen und startet dort den ganzen
+Winkelauftrag. Kommt der alte Durchlauf jetzt zurück, ist der Eintrag
+weg. Der anschließende Abort bei 0° nach vorher 17° bleibt still.
+Kehrt der alte Durchlauf vor dem CALL zurück oder kommt das verspätete
+Bild von derselben Verbindung, folgt genau eine Meldung. Der Wechsel
+ist im Test vorgegeben, die Häufigkeit im Betrieb ist offen.
+
+Bitte `p.sent_t is None or began <= p.sent_t` vor jeder Änderung am
+Eintrag prüfen, auch vor dem Löschen bei anderem Link. Alle drei
+Reihenfolgen sind damit in der Kontrollprobe grün. Den Gegenfall
+beibehalten, in dem ein wirklich neuerer Link den alten Eintrag
+verwirft. Keine zusätzliche Wartezeit erforderlich.
+
+### MT-I279 · Niedrig · Der native Prüfer übersieht den zweiten Meldungstext
+
+`scripts/test_support/native_cases.py:2390–2397` zählt allein
+„Probe stopped“. Damit akzeptiert `eval_angle_stopped` eine zusätzliche
+„After the probe“-Meldung neben der erwarteten Abbruchmeldung. Auch
+neben der Werkzeugablehnung bleibt sie unentdeckt (Probe D). Das ist
+eine Lücke im Prüfer. Die Gateway-Proben selbst ergaben keine Dublette.
+
+Bitte beide Meldungsanfänge zählen. Beim Abbruch der reinen Messung
+weiter genau den erwarteten Text verlangen, bei falschem Werkzeug
+keinen der beiden. Die Gegenfälle passen in
+`scripts/test_native_stage.py:test_the_stopped_angle_probes_judge`.
+
+**Prüfumfang.** 275 Gateway-Tests, 114 Subtests und vier Skripttests
+bestanden. Eigene Proben mit Testbindung und vorgegebener Reihenfolge.
+Kein eigener Browser-, LAN-Sim-, Maschinen- oder Gate-Lauf. Die
+gemeldeten CI- und Mutantenergebnisse habe ich nicht unabhängig geprüft.
