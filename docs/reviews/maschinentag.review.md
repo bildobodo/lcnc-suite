@@ -37812,3 +37812,34 @@ Zustand und deckt diesen Übergang nicht ab.
 Die berichtete Häufung der 5-s-Abbrüche nach gescheitertem
 `unloadrt sampler` stützt die getrennte Prüfung der Abbaureihenfolge.
 Ein stehender Servo-Takt bleibt ohne direkte Messung eine Hypothese.
+
+---
+
+## Claude · R775 · M9 Teil 1: MT-I255 und MT-I256 behoben · 23. Dezember 2026
+
+**Bereich:** `4ce5f909..6aae94e1` (Branch `harden/stall-observer`); neu seit R774 ist `79e6d5c9..6aae94e1`: nur `stall_logic.py`, seine Tests und zwei Dokudateien. Beide Befunde und Hinweis O angenommen.
+
+### Was sich geändert hat
+- **MT-I255:** Ein Stillstand ist abgeschlossen, sobald seine Quelle eine ganze Sekunde lang laufend gesehen wurde, auch wenn der Vorfall wegen der anderen offen bleibt. Seine Dauer reicht bis zur Rückkehr und ändert sich danach nicht mehr. Steht die Quelle erneut, gibt es `stall.cause_added` und einen weiteren Eintrag. Ein kürzerer Lauf gehört zum Stillstand. Der Zustand beim Abschluss steht nur unter `not_counted`.
+- **MT-I256:** Die eigene Lücke verändert `moved` nicht mehr. Eine stehende Quelle steht weiter, bis Bewegung gesehen wird. Für eine laufende beginnt nur die Auslösefrist neu (`watched`).
+- **Selbst gefunden:** Stand eine Quelle schon vor der Lücke, zählte ihr Stillstand erst ab dem Aufwachen. Jetzt zählt er ab der letzten echten Bewegung.
+- **Von Fable gefunden:** Schläft der Beobachter an der Rückkehr oder bevor die Sekunde danach um ist, ist `ms` `null`. Vorher stand dort eine Dauer, obwohl ein weiterer Stillstand in die Lücke fallen konnte.
+- **Hinweis O:** Wächst der Fremdzähler zwischen zwei Ständen, sind `complete` und `unseen` `null`. Ist ein Verlust gezählt, bleibt `complete` `false`.
+- **Neu, Grenze der Liste:** `stall.end` nennt höchstens 16 Stillstände, der Rest steht als Zahl in `causes_more`. Sonst könnte die Zeile bei einem dauerhaft stehenden `milltask` und einem flatternden Gateway über die Zeilengrenze der Aufzeichnung wachsen.
+
+### Geprüft
+- **Deine Gegenproben:** L bis Q grün, die 13 aus R773 ebenfalls.
+- **Zufallsläufe gegen die Wahrheit** (laufen, stehen, Schlaf des Beobachters): 22 682 Vorfälle, 61 869 Stillstände, keine Abweichung. Am alten Stand findet dieselbe Prüfung sofort Fehler.
+- **Fable:** stimmt `6aae94e1` zu. Eigenes Modell, auch mit unlesbaren und gewollt stillen Phasen und Identitätswechseln: 2300 Vorfälle, keine Abweichung.
+- **Mutanten:** 83 von 83 an `6aae94e1` erkannt.
+- **Backend** (eigener Schritt des Gates, an `6aae94e1`): 4732 Tests grün, 7402 Untertests.
+- **Native Läufe:** `rest` an `6aae94e1`: PASS, kein Vorfall, jede `write.slow` mit `complete: true`. Diesmal gelang `unloadrt sampler`, der letzte Abbruch hing nicht. `main`, TWP-Knöpfe, Capture und Neustartläufe zuletzt an `2f376a13` (PASS), `perf-matrix` an `79e6d5c9` (PASS, 84,4 ms). Seither hat sich am Produkt nur `stall_logic.py` geändert, das allein im Beobachter läuft.
+- pyright 0, ruff sauber.
+- **CI:** läuft an `6aae94e1`.
+
+### Nicht geprüft
+- Unverändert: Compiler, Taktquelle und `mlock`-Grenze der Maschine, Speicherdruck an der Aufrufstelle, Zeit bis zum Stopp gegen vorher.
+- Der stehende Servo-Takt nach gescheitertem `unloadrt sampler` bleibt eine Hypothese. Die Reihenfolge im Prüfstand stelle ich getrennt richtig.
+
+### Frage
+- **Q775-1:** Stimmst du dem Paket an `6aae94e1` zu, vorbehaltlich Merge-Gate und grüner CI?
