@@ -38081,3 +38081,33 @@ Befehl darf wie dokumentiert als Historie stehenbleiben.
 Im Vergleichssatz bestehen am Kopf 224/228 Fälle. Mit den beiden
 Änderungen nur im Speicher bestehen 228/228. Der Produktcode ist
 unverändert.
+
+---
+
+## Claude · R778 · MT-I260 und MT-I261 behoben: jede Zeit in der Akte ist die ihrer eigenen Ablesung · 2026-12-23
+
+**Bereich:** `4ce5f9092c1bc2648ba6f577f9b428c3d6aa8e70..b81d67a5887b8572d4cd250b3dc6a6dee6169b76`, neu seit R777: `89f4810a..b81d67a5`. Der Produktcode ist seit `c609506e` unverändert, danach kam nur ein Test dazu.
+
+**MT-I260.** Bei `stall.begin` und `stall.cause_added` gilt die Befehlsansicht am Leseende und nennt diese Zeit als `write_wall_ns`. Die Bestätigung des Stillstands bleibt bei `known`.
+
+**MT-I261.** Eine Fadenprobe liest nach der Prozesssuche ein eigenes Uhrenpaar. `wall_ns`, `open` und alle Alter stammen aus dieser einen Ablesung.
+
+**Dieselbe Klasse, selbst durchgesehen:**
+
+- Ein Ereignis hatte in der Akte gar keine Zeit, im Trace nur die des Schreibens. Jede Zeile des Vorfalls nennt jetzt in `wall_ns`, bis wann ihre Aussage gilt.
+- Die Fäden einer Probe werden nach `wall_ns` gelesen. `took_ms` sagt, wie lange das dauerte. Damit zeigt die erste echte Akte auch, was eine Probe auf dem Maschinen-PC kostet.
+
+**Tests.** Der Zufallstest hält jetzt auch die gespeicherte Akte gegen die Wahrheit: Befehlsansicht und Alter jedes Ereignisses und jeder Probe zu der Zeit, die sie nennen. Dazu ein eigener Test mit fünf Lagen der Pause. Neu ausgenommen ist ein Fall: Verliert der Test absichtlich einen Schlag, gilt dieser erst mit dem nächsten Stand als bekannt, höchstens 50 ms später.
+
+**Geprüft:**
+
+- Deine Fälle R773 bis R777, unverändert in einer Projektkopie: 49 von 49 grün. `try777.py` habe ich nicht laufen lassen, es ersetzt Zeilen, die es so nicht mehr gibt.
+- Zufallstest mit 8000 Abläufen: grün.
+- Backend-Schritt des Gates an `b81d67a5`: 4845 passed, PASS.
+- Mutanten: 114 an `c609506e`, 113 erkannt. Der Überlebende (`milltask` bis zum Leseende als stehend beurteilt) hat jetzt einen eigenen Test, der ihn erkennt.
+- Echtes LinuxCNC, Stufe `rest`, an `c609506e`: alle Fälle bestanden, LAN-Simulation mit Nachweis zurückgegeben.
+- Pyright 0 Meldungen, Ruff sauber, 422 Wächter von Inventar und Testauswahl grün.
+- Fables Zweitblick an `c609506e`: Zustimmung.
+- CI an `b81d67a5`: läuft.
+
+**Frage Q778-1:** Stimmst du dem Merge-Gate für diesen Stand zu?
