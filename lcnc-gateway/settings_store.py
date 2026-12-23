@@ -87,6 +87,14 @@ DEVICE_SECTIONS = frozenset({"display", "viewer", "panels", "camera",
 # on by a refused or stale save must never start the check.
 CONFIRMED_DEVICE_SECTIONS = frozenset({"simulation"})
 
+# The sections that act only once stored: a save of one must name exactly the
+# CURRENT revision, whoever wrote it — also the saving connection itself. Its
+# page keeps ONE save of a section open at a time (WS or page hide), so an
+# older revision is a save that was overtaken: a page-hide save landing after
+# a newer one put the older value back (Codex R780 MT780-02). The free
+# sections act at once and may have several on their way — see `_stale`.
+STRICT_SECTIONS = MACHINE_SECTIONS | CONFIRMED_DEVICE_SECTIONS
+
 # Sections the client may persist (the save routes reject anything else).
 VALID_SECTIONS = MACHINE_SECTIONS | DEVICE_SECTIONS
 
@@ -199,8 +207,9 @@ class SettingsStore:
         # changed profile, a connect's last_seen) — the device views refresh.
         self.devices_version = 0
         # The writers of each section's recent revisions (this process only):
-        # a save made on revision r passes when every write after r was the
-        # saving writer's own (its own earlier save still in flight).
+        # a FREE section's save made on revision r passes when every write
+        # after r was the saving writer's own (its own earlier save still in
+        # flight) — never a STRICT section's.
         self._writes: Dict[Tuple[str, str], Deque[Tuple[int, Optional[str]]]] = {}
 
     # ---- file ---------------------------------------------------------
@@ -498,7 +507,7 @@ class SettingsStore:
                writer: Optional[str]) -> bool:
         if current == base_rev:
             return False
-        if base_rev > current:
+        if base_rev > current or key[1] in STRICT_SECTIONS:
             return True
         writes = self._writes.get(key)
         if not writes or writes[0][0] > base_rev + 1:
@@ -517,7 +526,8 @@ class SettingsStore:
         MACHINE section, else that profile's DEVICE section. `base_rev`: the
         revision the change was made on — a section changed since by another
         writer raises Stale with its current state (`writer`: the saving
-        connection's key; a save after its own earlier one passes). Prepared
+        connection's key; a FREE section's save after its own earlier one
+        passes, a STRICT section's never — STRICT_SECTIONS). Prepared
         on a copy: the cache changes only once the write succeeded. `admit`:
         the write's admission, called under the lock right before the write —
         it raises to refuse, and a refusal writes and bumps nothing (button

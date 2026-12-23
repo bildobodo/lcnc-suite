@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from settings_store import (CONFIRMED_DEVICE_SECTIONS, DEVICE_SECTIONS, FREE_SECTIONS,
+from settings_store import (CONFIRMED_DEVICE_SECTIONS, DEVICE_SECTIONS, FREE_SECTIONS, STRICT_SECTIONS,
                             MACHINE_SECTIONS, VALID_SECTIONS, DeviceExists, SettingsStore, Stale,
                             UnknownDevice, section_needs_arm, token_hash)
 
@@ -647,26 +647,46 @@ class TestRevisions(_Base):
         self.assertEqual(cm.exception.rev, base + 1)
         self.assertEqual(self.store.view_for(pid)["settings"]["simulation"], {"enabled": False})
 
+    def test_a_strict_sections_save_names_exactly_the_current_revision(self):
+        # MT780-02: the page-hide save (300 on revision 1) lands after the
+        # newer WS save (400 on revision 1) of the SAME connection
+        self.assertEqual(STRICT_SECTIONS, MACHINE_SECTIONS | {"simulation"})
+        pid = self.device(TOK_A)
+        for section in sorted(STRICT_SECTIONS - {"probeCalibration", "features"}):
+            device = pid if section == "simulation" else None
+            with self.subTest(section):
+                base = self.store.view_for(device)["revs"][section]
+                self.store.save_section(section, {"v": 400}, device=device, base_rev=base, writer="tab")
+                with self.assertRaises(Stale) as cm:
+                    self.store.save_section(section, {"v": 300}, device=device, base_rev=base, writer="tab")
+                self.assertEqual((cm.exception.data, cm.exception.rev), ({"v": 400}, base + 1))
+                self.assertEqual(self.store.view_for(device)["settings"][section], {"v": 400})
+                self.assertEqual(self.store.save_section(section, {"v": 300}, device=device,
+                                                         base_rev=base + 1, writer="tab"), base + 2)
+
     def test_a_writers_second_save_after_its_own_first_passes(self):
-        # the tab's next change goes out before the reply to its first
-        base = self.store.view_for(None)["revs"]["keyboard"]
-        self.store.save_section("keyboard", {"a": 1}, base_rev=base, writer="tab")
-        rev = self.store.save_section("keyboard", {"a": 2}, base_rev=base, writer="tab")
+        # a free section: the tab's next change goes out before the reply to its first
+        pid = self.device(TOK_A)
+        base = self.store.view_for(pid)["revs"]["display"]
+        self.store.save_section("display", {"a": 1}, device=pid, base_rev=base, writer="tab")
+        rev = self.store.save_section("display", {"a": 2}, device=pid, base_rev=base, writer="tab")
         self.assertEqual(rev, base + 2)
-        self.assertEqual(self.store.load()["keyboard"], {"a": 2})
+        self.assertEqual(self.store.view_for(pid)["settings"]["display"], {"a": 2})
 
     def test_once_another_writer_came_between_the_chain_is_stale(self):
-        base = self.store.view_for(None)["revs"]["keyboard"]
-        self.store.save_section("keyboard", {"a": 1}, base_rev=base, writer="tab")
-        self.store.save_section("keyboard", {"b": 1}, base_rev=base + 1, writer="other")
+        pid = self.device(TOK_A)
+        base = self.store.view_for(pid)["revs"]["display"]
+        self.store.save_section("display", {"a": 1}, device=pid, base_rev=base, writer="tab")
+        self.store.save_section("display", {"b": 1}, device=pid, base_rev=base + 1, writer="other")
         with self.assertRaises(Stale):
-            self.store.save_section("keyboard", {"a": 2}, base_rev=base, writer="tab")
+            self.store.save_section("display", {"a": 2}, device=pid, base_rev=base, writer="tab")
 
     def test_an_anonymous_writer_never_passes_a_newer_revision(self):
-        base = self.store.view_for(None)["revs"]["keyboard"]
-        self.store.save_section("keyboard", {"a": 1}, base_rev=base, writer=None)
+        pid = self.device(TOK_A)
+        base = self.store.view_for(pid)["revs"]["display"]
+        self.store.save_section("display", {"a": 1}, device=pid, base_rev=base, writer=None)
         with self.assertRaises(Stale):
-            self.store.save_section("keyboard", {"a": 2}, base_rev=base, writer=None)
+            self.store.save_section("display", {"a": 2}, device=pid, base_rev=base, writer=None)
 
     def test_after_a_restart_only_the_current_revision_passes(self):
         self.save("keyboard", {"a": 1})

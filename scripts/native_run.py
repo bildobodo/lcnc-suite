@@ -2028,6 +2028,24 @@ def _rules(ctx):
     return mod
 
 
+def _section_rev(c, section: str) -> int:
+    """The revision a save of `section` names: the gateway's own view, or the
+    reply to this client's last save where that is newer — the view of it may
+    still be on its way, and a machine section is stored only on exactly the
+    current revision (settings_store.STRICT_SECTIONS)."""
+    rev = (c.settings_revs or {}).get(section)
+    if not isinstance(rev, int) or isinstance(rev, bool):
+        raise Refused(f"the {section} section's revision was not read from the gateway: {c.settings_revs}")
+    return max(rev, getattr(c, "saved_revs", {}).get(section, 0))
+
+
+def _save_section(c, section: str, data: dict) -> None:
+    reply = _when_free(c, "save_settings", section=section, data=data, base_rev=_section_rev(c, section))
+    if not reply or reply.get("ok") is False:
+        raise Refused(f"the {section} section was not saved: {reply}")
+    c.saved_revs = {**getattr(c, "saved_revs", {}), section: reply["rev"]}
+
+
 def _save_toolsetter(ctx, c, values) -> dict:
     """The toolsetter section as the form saves it ({var: number} → the form's
     keys) — since P2 what a program start and run from line apply. Judged set
@@ -2038,14 +2056,7 @@ def _save_toolsetter(ctx, c, values) -> dict:
     setup = tr.setup(section)
     if not setup["ok"]:
         raise Refused(f"the toolsetter section would not be set up: {setup}")
-    # the save names the revision it was made on, as the page's does
-    # (settings split: a save without one is refused) — the gateway's own view
-    rev = (c.settings_revs or {}).get("toolsetter")
-    if not isinstance(rev, int) or isinstance(rev, bool):
-        raise Refused(f"the toolsetter section's revision was not read from the gateway: {c.settings_revs}")
-    reply = _when_free(c, "save_settings", section="toolsetter", data=section, base_rev=rev)
-    if not reply or reply.get("ok") is False:
-        raise Refused(f"the toolsetter section was not saved: {reply}")
+    _save_section(c, "toolsetter", section)
     return {str(k): v for k, v in setup["values"].items()}
 
 
@@ -2316,12 +2327,7 @@ def _switches(ctx, c) -> dict:
 def _save_features(ctx, c, switches: dict) -> None:
     """The `features` section as the page saves it (all six switches, on its
     revision), read back from the view the gateway pushes."""
-    rev = (c.settings_revs or {}).get("features")
-    if not isinstance(rev, int) or isinstance(rev, bool):
-        raise Refused(f"the features section's revision was not read from the gateway: {c.settings_revs}")
-    reply = _when_free(c, "save_settings", section="features", data=dict(switches), base_rev=rev)
-    if not reply or reply.get("ok") is False:
-        raise Refused(f"the features section was not saved: {reply}")
+    _save_section(c, "features", dict(switches))
     end = time.monotonic() + OVERRIDE_CONFIRM_S
     while time.monotonic() < end:
         if _switches(ctx, c) == switches:

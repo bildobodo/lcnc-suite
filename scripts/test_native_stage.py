@@ -2291,6 +2291,23 @@ def test_the_toolsetter_save_names_the_revision_the_gateway_sent(tmp_path, monke
     assert [cmd for cmd, _ in c.sent if cmd in ("save_settings", "auto_run")] == []
 
 
+def test_a_second_save_names_the_reply_s_revision_while_the_view_still_lags():
+    """A machine section is stored only on exactly the current revision
+    (settings_store.STRICT_SECTIONS): two saves in a row, the gateway's view
+    of the first still on its way — the second names the reply's revision. A
+    view newer than the reply (another writer) wins."""
+    c = RflClient([], [])
+    values = {str(k): v for k, v in _TS_SHIPPED.items()}
+    ctx = {"tree": REPO}
+    nr._save_toolsetter(ctx, c, values)
+    nr._save_toolsetter(ctx, c, values)
+    assert [kw["base_rev"] for cmd, kw in c.sent] == [1, 2] and c.settings_revs["toolsetter"] == 1
+    c.settings.store.save_section("toolsetter", {"touchZ": -1}, base_rev=3, writer="operator-page")
+    c.settings_revs = c.settings.revs()
+    nr._save_toolsetter(ctx, c, values)
+    assert c.sent[-1][1]["base_rev"] == 4
+
+
 def test_the_session_keeps_the_revisions_of_each_settings_view():
     """The live client reads the revisions as the page does: settings_init
     after every hello, settings_changed on a change — a status frame leaves
