@@ -64,7 +64,7 @@ function play(seed: number, steps: number) {
   const tabs = [new Tab("A"), new Tab("B")];
   const byId = new Map<number, Entry>();
   const log: string[] = [];
-  let reqs = 0, landed = 0;
+  let reqs = 0, landed = 0, over = 0;
   const fail = (why: string): never => { throw new Error(`seed ${seed}: ${why}\n${log.slice(-40).join("\n")}`); };
   const now = (f: Field): number => full(store.data)[f] as number;
 
@@ -131,8 +131,10 @@ function play(seed: number, steps: number) {
     if (!t.up) return;
     const field = pick(FIELDS), value = Math.floor(rnd() * 5);
     // begun earlier; did this tab enter the field itself since then, the entry stands on THAT one
-    const b = t.begun, since = b && b.ever.get(field) !== t.ever.get(field) ? t.ever.get(field)! : null;
-    t.begun = null;
+    // (half of them: made while the begun one stays open — a second control, a slider beside a keypad)
+    const b = rnd() < 0.5 ? t.begun : null, since = b && b.ever.get(field) !== t.ever.get(field) ? t.ever.get(field)! : null;
+    if (b) t.begun = null;
+    if (since) over++;
     const shown = since ? since.value : (b ? b.seen[field]!.value : t.s.form()[field]) as number;
     const id = t.s.edit({ [field]: value }, { ...(t.armed ? {} : { barred: ENTER_AGAIN }), ...(b ? { seen: b.seen } : {}) }).get(field)!;
     const e: Entry = { id, tab: t.name, field, value, shown, image: since ? NaN : (b?.image ?? t.image)[field] as number,
@@ -222,13 +224,14 @@ function play(seed: number, steps: number) {
     const form = t.s.form();
     for (const f of FIELDS) if (form[f] !== now(f) && t.s.reason() === null) fail(`${t.name} shows ${f}=${String(form[f])}, the store holds ${now(f)}, nothing said`);
   }
-  return landed;
+  return { landed, over };
 }
 
 describe("the save path at random", () => {
   it("holds in 4000 plays of two tabs", () => {
-    let landed = 0;
-    for (let seed = 1; seed <= 4000; seed++) landed += play(seed, 300);
+    let landed = 0, over = 0;
+    for (let seed = 1; seed <= 4000; seed++) { const p = play(seed, 300); landed += p.landed; over += p.over; }
     expect(landed, "the plays do store").toBeGreaterThan(10000);
+    expect(over, "a begun entry is handed over after a later own one of its field").toBeGreaterThan(1000);
   });
 });
