@@ -175,6 +175,9 @@ stand, a writer part that was not cleared up). A slow end that only a stand
 names is a line at once when the ring refused it; one still in the ring waits
 for its record until the sender has passed it. A begin and an end belong
 together by the call number alone; an end whose begin was lost has `op: null`.
+A slow end that was lost and is not the last one of a stand has no line of its
+own, only its place in `unseen`: "every write over 40 ms" holds where
+`complete` is true.
 
 **The build.** The launcher compiles the library when its source changed (the
 name carries the source's hash; a pull and a restart are enough). Without a

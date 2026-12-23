@@ -247,6 +247,7 @@ def test_milltask_is_known_by_its_whole_ini_path(tmp_path, folder):   # MT-I251
     try:
         ini = str(s.ini)
         assert [so.started_with(s.mill.pid, i) for i in (ini, ini[:-1], ini + ".bak", "machine.ini")] == [True, False, False, False]
+        assert not so.started_with(s.mill.pid, "-ini")   # an argument, but not the one after -ini
         assert not so.started_with(2**22 + 1, ini)
     finally:
         s.close()
