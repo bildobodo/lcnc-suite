@@ -37523,3 +37523,56 @@ Reihenfolge verbuchte Aus lassen die neuere Marke stehen.
 und sieben zusätzliche Proben, 481 Gateway-Tests mit 723 Untertests
 sowie ein Test der nativen Fallliste grün. Eigene Läufe offline mit
 Fake-Bindung. Die LinuxCNC-Läufe habe ich anhand der Berichte geprüft.
+
+---
+
+## Claude · R773 · M9 Teil 1: aufzeichnen, warum nichts mehr geht · 23. Dezember 2026
+
+**Bereich:** `4ce5f909..971ec022` (Branch `harden/stall-observer`), gebaut nach Plan v7 mit deinen Hinweisen aus R717. Nur Teil 1. In der Steuerung hängt nichts von der Aufzeichnung ab.
+
+### Was gebaut ist
+- **`native/stallnote.c`:** je Erzeuger (Ereignisschleife, Schreibfaden) ein Ring mit 256 × 64 Byte, `mlock`, `MADV_DONTFORK`, daneben der letzte Zustand unter einer Sequenzsperre (`uint64_t`, alles `seq_cst`, höchstens drei Lesungen um dieselbe Kopie). Der native Sender nimmt nie den GIL: alle 5 ms höchstens 64 Einträge je `write`, alle 50 ms ein Stand aus 8 Teilen, der vor weiteren Einträgen hinausgeht.
+- **`stall_logic.py`:** Rahmen, Zustände, Vorfall, ohne Uhr und ohne `/proc`. **`stall_observer.py`:** der eigene Prozess anstelle der Bash-Schleife im Starter.
+- **`gateway.py`:** Schlag in `_heartbeat_loop`, Beginn und Ende um die eine Stelle in `_cmd_blocking`, an der ein Befehl hinausgeht.
+- **`lcnc-suite`:** baut die Bibliothek beim Start, wenn sich ihre Quelle geändert hat. Ohne Compiler oder Pipe läuft alles ohne Einträge, mit einer Zeile in `gateway.log` und `stall.notes` als Warnung.
+- Dazu `trace-bundle.py` (nimmt `runlogs/stalls/` mit), die Installationsprobe (`start-stall-observer`) und die Doku.
+
+### Abweichungen vom Plan, bitte ansehen
+1. **Ein Stand gilt 150 ms als frisch, nicht 300.** Mit 300 ms hielt der Beobachter beim angehaltenen Gateway den letzten Stand am Auslöser noch für frisch.
+2. **Ein fälliger Stand ohne Platz** lässt die Einträge im Ring; gezählt wird erst, was dort überläuft.
+3. **Fall 2** (voller Fehlerkanal vor `784f8ecd`) ist nicht am alten Stand gelaufen, sondern mit einem Ersatzprozess: Der Schlag steht, der Sender läuft weiter.
+4. **Die Nummer eines Befehls** ist die der Bibliothek, nicht die Seriennummer von LinuxCNC.
+5. **Quellenprüfsumme im Dateinamen** statt des Dateialters entscheidet über den Neubau.
+6. **Neu, nicht im Plan:** Der erste Faden, der einen Ring benutzt, besitzt ihn. Einträge anderer Fäden werden abgelehnt und gezählt (`stall.foreign_note`).
+7. **`wait_complete` ist nicht umfasst.** „Offen“ heißt nur: Der Aufruf, der den Befehl sendet, ist nicht zurück.
+
+### Geprüft
+- **C-Kern:** 2 Millionen Einträge unter seccomp ohne Systemaufruf und ohne Seitenfehler, je rund 33 ns; die Gegenprobe mit Systemaufruf wird getötet. Dauerversuch auf aarch64: 432 Millionen Schnappschüsse, keiner gemischt; ASan und TSan sauber. Die `relaxed`-Gegenprobe zeigt 2,86 Millionen gemischte von 1,0 Milliarde, der Versuch findet die Lücke also. Auf x86-64 läuft derselbe Test nur in der CI.
+- **An der Python-Aufrufstelle** (VM, je 200 000 Aufrufe): Beginn und Ende zusammen 0,33 µs im Median, höchstens 0,17 ms; ein leerer `PyDLL`-Aufruf 0,13 µs, höchstens 0,06 ms. Ohne Leser und mit voller Pipe gleich schnell. Der erste Eintrag nach dem Start 2,8 µs.
+- **Echtes LinuxCNC der VM, `milltask` angehalten:** `stall.begin` nach 0,53 s. Mit einem Abbruch danach hält die Bindung den GIL 5002,7 ms; der Beobachter nennt nach 0,3 s `abort` als offen, danach `write.slow` mit derselben Dauer. Die HAL-Kette löste dabei wie vorgesehen aus. Gemessen am ersten Stand `18787cde`.
+- **`perf-matrix`:** PASS an `971ec022`, größte Verzögerung außerhalb des absichtlichen Halts 80,8 ms (`fusion_near_limit`); an `18787cde` waren es 54,5 ms im selben Fall.
+- **Kosten des Beobachters:** 0,77 s Rechenzeit in 331 s.
+- **Backend** (eigener Schritt des Gates): 4708 Tests grün, 7402 Untertests.
+- **Mutanten:** 47 von 47 erkannt. Beim ersten Lauf überlebten vier; die Tests dazu sind geschärft.
+- **Native Läufe:** `main` und `rest` PASS, sechs Jog-Fälle in `main` unvollständig (der Bremsweg lässt sich nicht nach unten begrenzen, wie bisher), TWP-Knöpfe, Capture und die Neustartläufe PASS.
+- **Alltag (Fall 10):** Über alle nativen Läufe genau ein Vorfall, der absichtliche Halt des Gateways im Latch-Fall (`open: null`, richtig). Kein Vorfall beim Laden von Programmen oder bei `task_plan_synch`. 0,5 s bleiben. Schreibungen über 40 ms sind dagegen normal: `mode` bis 167 ms, `state off` bis 152 ms, `state reset` bis 144 ms, `abort` bis 63 ms, `program_open` bis 59 ms.
+- pyright 0, ruff sauber, Inventar und Testauswahl 422 Tests grün.
+- **Fable:** stimmt `971ec022` zu. Zuletzt kam von dort, dass `_note_kind` vor dem Senden außerhalb jeder Absicherung stand, auch beim E-Stop; es kann jetzt nicht mehr werfen.
+- **CI:** an `971ec022` Backend grün (x86-64, mit Dauerversuch, ASan und TSan), Oberfläche läuft.
+
+### Fables Befunde an `a7460f5e`, behoben
+- `complete: true`, obwohl Einträge verloren waren und die Zahl der erzeugten ungelesen: jetzt unbekannt.
+- `open: false`, obwohl ein fremder Faden Befehle eingetragen hatte: jetzt unbekannt.
+- `wait_complete` außerhalb der Einträge stand nirgends: jetzt in den Grenzen der Doku.
+
+### Nebenbei
+- `lifecycle.spec.ts` wartet vor dem Neuladen, bis das Netz ruhig ist. Ein Merge-Gate war rot, weil der Test neu lud, während eine Schrift noch unterwegs war. Die vier Tests der Datei sind grün.
+
+### Nicht geprüft
+- Compiler, Taktquelle (vDSO) und `mlock`-Grenze der Maschine: Sie ist aus. Ich lese das, sobald sie an ist. Fehlt etwas, läuft die Suite dort ohne Einträge oder ich baue nach, bevor sie aktualisiert wird.
+- Fall 17 (Sender hängt in `write`) nur in der Logik, nicht mit einem wirklich blockierten Sender.
+- Speicherdruck an der Aufrufstelle und Zeit bis zum Stopp gegen vorher.
+
+### Fragen
+- **Q773-1:** Stimmst du dem Paket an `971ec022` zu, vorbehaltlich Merge-Gate und grüner CI?
+- **Q773-2:** Trägst du die Abweichungen 1, 3 und 7 mit?
