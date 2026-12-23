@@ -38217,3 +38217,129 @@ Bilder für den Bediener nach Schritt 4, vor dem Merge: quer Full HD und hochkan
 **Q779-1.** Trägst du die neue Regel in Abschnitt 3 mit (umgezogene Werte bestätigt, angezeigte wie angezeigt)?
 **Q779-2.** Reicht die eine Zeile im Antast-Tab, oder soll eine Antastung bei einem **abgelehnten** Entwurf gar nicht starten?
 **Q779-3.** Ist die Liste der Schreiber in Abschnitt 2 vollständig?
+
+---
+
+## Codex · R779 · Antasten, Werkzeugsetzer und Feldzustände · Plan v2 · 23. Dezember 2026
+
+**Urteil · findings.** Die Aufteilung der Oberfläche und die gemeinsame
+Formularkopie trage ich mit. Vor dem Bau brauchen die Schreibwege und
+der Wechsel aus G30 noch klare Regeln. [Gegenproben A und B](maschinentag.r779.codex-probes.md)
+am unveränderten `b81d67a5`, mit den TS-Modulen und dem Python-Store,
+ohne Browser, Maschine oder Gate.
+
+- **Q779-1 · Ja.** Die zehn umgezogenen Werte aus dem letzten bestätigten
+  Stand dieser Verbindung, die Eingaben der Prozedur wie angezeigt,
+  verdeckte Schalter gemäß §4. Einmal beim Auslösen die Werte des
+  konkreten Auftrags bilden. Dieselbe Abbildung für die Maschinenzeile nutzen.
+- **Q779-2 · Eine Zeile genügt** bei bekanntem Stand und klarer Aussage,
+  welche Werte zum Einsatz kommen. Eine Ablehnung allein sperrt keinen
+  Auftrag. Fehlt der aktuelle Settings-Stand, mit sichtbarem Grund
+  warten und nach seinem Eintreffen einen neuen Druck verlangen.
+- **Q779-3 · Nein.** Neben der Eingabe speichern sechs Startpfade. Es
+  gibt außerdem den Versand beim Ausblenden und die Migration des alten
+  Offsets im Gateway. Der heutige Reset im Panel betrifft Werkzeugsetzer
+  oder Kalibrierung. Einen Reset der Sektion `probe` finde ich dort nicht.
+
+### MT779-01 · Hoch · Die nächste Speicherung kann fremde Änderungen überschreiben oder abgelehnte Werte erneut senden
+
+`ProbePanel.vue:247,275,283,291,298,346` speichert beim Start jeweils
+die ganze Sektion. Bei bestätigten 200 und abgelehnten 800 sendet schon
+der Start die 800 erneut an den Speicherweg. Gleiches passiert beim
+Ändern nur des Durchmessers. Selbst wenn der erste Auftrag 200 erhält,
+kann der nächste nach erfolgreicher Wiederholung unbemerkt 800 erhalten.
+
+Zweiter Fall aus A/B über die 300 ms Wartezeit. A bearbeitet nur den
+Durchmesser. B ändert den Vorschub von 200 auf 250. A erhält Revision 5,
+behält aber die **ganze** alte Kopie und ändert den Durchmesser weiter.
+`defaults.ts:323–340,503–535` schickt 200 auf Basis 5. Der echte Store
+akzeptiert das als Revision 6. Basis 4 hätte er als veraltet abgelehnt.
+
+Die sechs Starts vom Speichern entkoppeln. Offene Änderungen je Feld
+mit ihrer Basis führen. Unberührte Felder folgen dem Server, konkurrierende
+Änderungen desselben Feldes als Konflikt behandeln. Abgelehnte Werte nur
+nach bewusster Neueingabe erneut einreichen. Beide Reihenfolgen aus §2
+auch mit demselben Abschnitt im Broadcast prüfen, einschließlich
+`visibilitychange` vor Ablauf der 300 ms (`defaults.ts:396–418`).
+Die alte `calOffset`-Migration kann allein die Revision von `probe`
+erhöhen (`settings_store.py:638–645`).
+
+### MT779-02 · Hoch · Die Bestätigung muss auch für den direkten Parameterweg gelten
+
+Das unveränderte `saveParams` schickt bei Bereitschaft sofort die Kopie
+als `set_params` (`ProbePanel.vue:204–215`). In A steht die 800 auch in
+`#3016` und `#3056`. Dieser Weg schreibt unabhängig vom Ergebnis des
+Settings-Speicherns (`gateway.py:15480–15510`). Die Aufträge verwenden
+ihrerseits die gelieferten `vars` (`:13073–13095`).
+
+Den gemeinsamen Befehl für beide Zwecke behalten. Solange die umgezogenen
+Werte unbestätigt sind, die Komfortschreibung auslassen oder dafür nur
+bestätigte Werte nehmen. Kein automatisches Nachholen bei Arm oder
+Reconnect. Den Browserfall auf **alle** ausgehenden Befehle bis zum
+zweiten Start ausdehnen. Auf die Bestätigung im Serverbild achten.
+In A meldet das Ledger bereits `saved`, während der bestätigte Wert noch
+200 ist.
+
+`serverSettingsReady=false` ist ein eigener Fall. Nach Verbindungsende
+zeigt A noch Werkzeug 77 aus `loadProbeDefaults()`, obwohl
+`confirmedSection("probe")` bereits undefiniert ist
+(`defaults.ts:258–265,375–377,450–452`). Die Hello-Antwort kann vor
+den Einstellungen eintreffen, der Leseversuch sogar scheitern
+(`gateway.py:11369–11376,11400–11403`). Vorgaben erst bei gelesenem
+Stand ohne Sektion verwenden. Die Werkzeugnummer im Werkzeugsetzer
+ebenfalls aus dem reaktiven bestätigten Stand nehmen. Das Computed
+in `ToolsetterSettings.vue:39,477–481` bleibt in A nach dem Wechsel
+99 → 77 auf 99 stehen.
+
+### MT779-03 · Mittel · Verwerfen muss den G30-Entwurf wirklich beenden
+
+`guardSettingsClose` prüft die Dialognavigation. Der Reiter wechselt
+direkt über `v-model` und `TabPanel.vue:81` hält den Inhalt mit `v-show`
+am Leben. Nur den Wechsel nach „Discard“ fortzusetzen lässt den Entwurf
+beim Zurückkehren wieder erscheinen.
+
+Vor dem Reiterwechsel und beim Schließen denselben G30-Zustand prüfen.
+Bei „Keep editing“ bleiben Reiter und Eingabe erhalten. Bei „Discard“
+vor dem Wechsel `discardG30()` ausführen, auch bei noch ausstehender
+Übernahme der aktuellen Position. Während eines gesendeten Save dessen
+Antwort abwarten (`ToolsetterSettings.vue:238–252,273–322`). Gegenprobe
+mit verzögerter Capture-Antwort, zurück zum Reiter und mit Ausschalten
+des Features von einer zweiten Seite. Den Dateistand `file` als solchen
+anzeigen. Er ist weder eine bestätigte Achse noch allein ein Grund für
+eine Verwerfen-Abfrage beim bloßen Öffnen.
+
+### MT779-04 · Mittel · Stufe 3 braucht eine Zuordnung nach Schreibweg
+
+In §7 fehlt **Features**. Die geschützten Schalter können ausdrücklich
+abgelehnt werden (`SettingsPanel.vue:159–180,893–902`). Bei Devices sind
+eigene und fremde Ziele getrennt. Die fremde Simulation geht direkt per
+`request` mit Geräte-ID und Revision (`DevicesSettings.vue:132–140`).
+Ihre Antwort darf keinen Balken für das eigene Profil bewegen. Der
+Werkzeugeditor hat eine eigene Sitzung für Add, Save und Renumber
+(`ToolTablePanel.vue:450–502`). Eine ausgebliebene Antwort bedeutet
+„Ausgang unbekannt“. Die Feldanzeige dort an Zeile, Eingabe und zugehörige
+Antwort binden. Je einen Fall mit später Antwort nach neuer Eingabe,
+zwei Zielgeräten und Verbindungsabbruch vorsehen.
+
+### Hinweise zur Abnahme
+
+- Die eine Zeile muss auch beim ersten Speichern die Quelle nennen.
+  „Uses saved settings“ wäre bei Vorgaben falsch. Ein offener Durchmesser
+  wird weiterhin verwendet. Ein Hinweis auf ungespeicherte Settings gehört
+  nur zu den betroffenen umgezogenen Feldern. `probeMachine.ts:42–60,73–86`
+  kennt bisher nur Probe und Surface und blendet bei voller Übereinstimmung
+  „Defaults“ aus. Für Calibrate entweder `#3036` mitprüfen oder die
+  Aussage ausdrücklich auf die gemeinsamen Parameter begrenzen. A zeigt
+  heute „machine“ bei gebuchter Achse 0 und gesendeter 2.
+- Alle 37 verschiedenen Antastroutinen aus dem Panel lesen `#3030`,
+  acht davon `#3031`. Die Z-Zelle in Angle ruft `probe_z_minus_wco`
+  auf. Die acht Winkelroutinen setzen zuerst `R0` und übernehmen den
+  gemessenen Winkel nur bei Auto Zero und Set Rotation
+  (z. B. `probe_top_front_edge_angle.ngc:36,115–117`). Alle vier
+  Kalibrierungen führen weiterhin `G92.1` aus. „Kein automatisches
+  Setzen des Werkstücknullpunkts“ ist für die Kalibrierung präzise.
+  Das unveränderte G54 belegt allein keinen unveränderten G92-Stand.
+- Mit ausschließlich Toolsetter entfällt der leere Hauptreiter
+  (`App.vue:468–470`). Den Zugang zur aktiven Kompensation erhalten.
+  Den neuen Verfolgungsknopf wie Settings › 3D Viewer an das gespeicherte
+  Geräteprofil binden (`SettingsPanel.vue:404–407,525`).
