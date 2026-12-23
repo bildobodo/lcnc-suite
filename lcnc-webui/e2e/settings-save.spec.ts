@@ -141,13 +141,18 @@ test("a refused probe value: two probe starts later no save and no parameter wri
   await ctl({ op: "replyFor", cmd: "save_settings", reply: null });
   const all = async () => ((await ctl({ op: "lastCmds" })).cmds ?? []) as Save[];
   for (const n of [1, 2]) {
-    const cell = side.getByRole("tabpanel").locator(".gridCell").first();
+    // the button itself: closed, it sits in a wrapper that takes its class
+    const cell = side.getByRole("tabpanel").locator('button[data-control="probeCell"]').first();
     await expect(cell).toBeEnabled();
     await cell.scrollIntoViewIfNeeded();
     const box = (await cell.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await holdMouse(page, 700);
-    await expect.poll(async () => (await all()).filter(c => c.cmd === "probe_run").length).toBe(n);
+    const runs = async () => (await all()).filter(c => c.cmd === "probe_run");
+    await expect.poll(async () => (await runs()).length).toBe(n);
+    // the page waits for the start's answer: closed until it comes
+    await expect(cell).toBeDisabled();
+    await ctl({ op: "raw", frame: { type: "reply", cmd: "probe_run", req_id: (await runs())[n - 1]!.req_id, ok: true } });
   }
   await page.clock.runFor(1000);
   expect((await saves("probe")).map(s => s.data.slowFr), "the refused save, never again").toEqual([61]);
