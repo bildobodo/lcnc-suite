@@ -357,10 +357,12 @@ test("Refresh ends an entry whose own stored value changed — also one that equ
   await expect(discard(page), "a hint is nothing to discard").toBeDisabled();
 });
 
-test("the file read after a units change keeps an entry made during it that equals what was shown", async ({ page }) => {
-  // loadG30 (R437 MT-I23): the units change reads the file again while the
-  // section still shows X = 100; an entry made during that read — 120, then
-  // 100 again, equal to what is shown — is the operator's and stays
+test("the file read after a units change: an entry made during it was made on the value shown — another one ends it, named", async ({ page }) => {
+  // loadG30 (R437 MT-I23; package 5b): the units change reads the file again
+  // while the section still shows X = 100. An entry made during that read —
+  // 120, then 100 again — was made on that 100: the 105 read now never
+  // becomes its basis unseen, and the entry never goes without a word. Z's
+  // stored value is the one shown: its entry stays
   let release!: () => void;
   const held = new Promise<void>(r => { release = r; });
   try {
@@ -379,10 +381,10 @@ test("the file read after a units change keeps an entry made during it that equa
     await expect.poll(() => values(page), { message: "the section still shows the values" }).toEqual(["100", "0", "-26.275"]);
     await enter(page, "X", 120);
     await enter(page, "X", 100);
+    await enter(page, "Z", -30);
     release();
-    await expect(storedLine(page)).toHaveText(/^Stored: as of LinuxCNC's last synch/);
-    await page.waitForTimeout(300);
-    await expect(field(page, "X"), "the entry made during the read stays").toHaveValue("100");
+    await expect(ended(page)).toHaveText(/^Not saved: X 100\.0+ — enter it again$/);
+    await expect.poll(() => values(page)).toEqual(["105", "0", "-30"]);
     await expect(storedLine(page)).toHaveText(/· draft not saved$/);
   } finally {
     release();
@@ -447,6 +449,23 @@ test("a reconnect ends a typed entry, equal numbers or not; the section stays re
     await expect.poll(() => values(page), { message: "the same numbers prove no same machine" }).toEqual(["100", "0", "-26.275"]);
     await expect(storedLine(page)).toHaveText(/^Stored: as of LinuxCNC's last synch \(\d\d:\d\d\)$/);
     await closeSettings(page);   // a hint asks nothing
+  } finally {
+    await ctl({ op: "refuseWs", on: false });
+  }
+});
+
+test("a connection lost while a save is out: its entry ends as not confirmed, never as not saved", async ({ page }) => {
+  await open(page, STORED);
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await enter(page, "X", 120);
+  await page.getByRole("button", { name: "Save G30", exact: true }).click();
+  await expect.poll(async () => (await sent()).map(c => c.cmd)).toContain("set_g30");
+  try {
+    await ctl({ op: "refuseWs", on: true });
+    await ctl({ op: "shutdownClose" });
+    await expect(page.getByText("Server shutting down")).toBeVisible();
+    await ctl({ op: "refuseWs", on: false });
+    await expect(ended(page)).toHaveText("Not confirmed: X 120.000 — check the stored G30", { timeout: 20_000 });
   } finally {
     await ctl({ op: "refuseWs", on: false });
   }

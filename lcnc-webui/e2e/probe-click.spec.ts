@@ -90,7 +90,7 @@ test("Surface: a held Start Scan sends the surface_scan_run job with the panel's
   expect(Object.entries(job.vars!).filter(([, v]) => !Number.isFinite(v)), 'every value finite').toEqual([]);
 });
 
-// The native stage's two jobs (plan R380–R381, Codex VM380-01): with the
+// The native stage's jobs (plan R380–R381, Codex VM380-01; package 5b): with the
 // panel state the fixture names, the button sends EXACTLY the fixture's job —
 // every value, not only the numbers and the mode's range. The native stage
 // runs the same job on the real task, so the page and the stage cannot part:
@@ -101,7 +101,7 @@ type PanelJob = { view: string; button: string; panel: ProbeDefaults;
 const PANEL_JOBS = JSON.parse(readFileSync(new URL("../../scripts/test_fixtures/probe_panel_jobs.json", import.meta.url),
                                            "utf8")) as Record<string, PanelJob>;
 
-for (const key of ["z_surface", "surface_scan"]) {
+for (const key of Object.keys(PANEL_JOBS).filter(k => !k.startsWith("_"))) {
   test(`${key}: the job the button sends is the native stage's whole job`, async ({ page }) => {
     const e = PANEL_JOBS[key]!;
     await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === 'desktop')!);
@@ -110,7 +110,10 @@ for (const key of ["z_surface", "surface_scan"]) {
     await side.getByRole('tab', { name: 'Probing', exact: true }).click();
     await side.getByRole('tab', { name: e.view, exact: true }).click();
     // the panel shows the fixture's state before the press
-    if (e.job.cmd === 'probe_run') {
+    if (e.view === 'Calibrate') {
+      await expect(side.getByLabel('X Width', { exact: true })).toHaveValue(String(e.panel.xCalWidth));
+      await expect(side.getByRole('checkbox', { name: 'Auto Zero', exact: true }), 'a calibration has no such switch').toHaveCount(0);
+    } else if (e.job.cmd === 'probe_run') {
       const az = side.getByRole('checkbox', { name: 'Auto Zero', exact: true });
       await (e.panel.autoZero ? expect(az).toBeChecked() : expect(az).not.toBeChecked());
     } else {

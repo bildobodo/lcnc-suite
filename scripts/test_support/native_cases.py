@@ -100,6 +100,10 @@ REPORT_CASES: dict = {
         'home-all', 'home-joint-0', 'home-joint-1', 'home-joint-2', 'cal-none', 'cal-reset', 'cal-candidate',
         'cal-candidate.counter-0.02', 'cal-apply', 'cal-old-routine', 'cal-error', 'cal-abort', 'cal-units',
         'cal-restore',
+        # package 5b: one probe per procedure the workpiece has a feature for,
+        # and a calibration under a stored Auto Zero
+        'proc-corner', 'proc-angle', 'proc-angle-measure', 'proc-rect-boss', 'proc-ridge-x', 'proc-calibrate',
+        'proc-calibrate.with-auto-zero', 'proc-restore',
     ),
 }
 
@@ -2355,6 +2359,27 @@ def eval_cal_number(case: str, read, want: float, what: str, tol: float = SAME) 
     if abs(read - want) > tol:
         return _row(case, "FAIL", f"{what} is {read}, {want} expected", read=read, want=want)
     return _row(case, "PASS", f"{what} = {read}", read=read, want=want)
+
+
+#: G54's row of the parameters: X, Y, Z and the rotation
+G54_ROW = {5221: "X", 5222: "Y", 5223: "Z", 5230: "R"}
+#: ° : an edge 20 mm long, each end within CAL_TOL
+EDGE_TOL_DEG = 0.06
+
+
+def eval_g54(case: str, read, want: dict, tol: float = CAL_TOL, tol_r: float = EDGE_TOL_DEG) -> dict:
+    """G54 as the interpreter holds it after a job: every axis word and the
+    rotation, against where the workpiece IS (its definition in the HAL file)
+    or, for a job that only measures, against what was planted."""
+    measured = {"read": {G54_ROW[n]: (read or {}).get(n) for n in G54_ROW}, "want": want}
+    got = measured["read"]
+    wrong = {a: v for a, v in got.items() if _finite(v) and abs(v - want[a]) > (tol_r if a == "R" else tol)}
+    if wrong:
+        return _row(case, "FAIL", f"G54 {wrong} — expected { {a: want[a] for a in wrong} }", **measured)
+    unread = [a for a, v in got.items() if not _finite(v)]
+    if unread:
+        return _row(case, "incomplete", f"G54 {unread} not read", **measured)
+    return _row(case, "PASS", "G54 " + " ".join(f"{a}{v:.4f}" for a, v in got.items()), **measured)
 
 
 def eval_cal_applied(case: str, reply, state, value: float) -> dict:

@@ -31,6 +31,7 @@ describe("a probing job's values (package 5b)", () => {
     expect(sw({ view: "angle", routine: "probe_z_minus_wco" }), "Angle's Z cell turns nothing").toEqual([0, 0]);
     expect(sw({ view: "cal", routine: "probe_cal_round_boss" }), "a calibration only measures").toEqual([1, 0]);
     expect(sw({ view: "outside" }, { ...form, autoZero: false })).toEqual([1, 0]);
+    expect(sw({ view: "angle", routine: "probe_top_back_edge_angle" }, { ...form, autoZero: false }), "measuring turns nothing").toEqual([1, 0]);
   });
   it("Calibrate alone carries its axis choice", () => {
     expect(probeJobVars({ view: "cal", calAxis: 2 }, held, form)["3036"]).toBe(2);

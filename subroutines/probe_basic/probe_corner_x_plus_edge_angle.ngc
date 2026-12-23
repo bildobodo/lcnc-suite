@@ -32,6 +32,9 @@ o<probe_corner_x_plus_edge_angle> sub
   (Cancel Feedrate Override)
   M50 P0
 
+  (LCNC Suite: the rotation as it was, back at the end of a measuring run)
+  #<wcs_rotation> = #[5210 + [20 * #5220]]
+
   (set rotation offset to zero for new probe cycle)
   G10 L2 P[#5220] R0
 
@@ -156,6 +159,11 @@ o<probe_corner_x_plus_edge_angle> sub
       (Record Zero in selected axes and WCO)
       G10 L2 P#5220 X[#<c1x> + #<workspace_x>] Y[#<c1y> + #<workspace_y>] R[#<edge_angle>]
   o150 endif
+
+  (LCNC Suite: measuring only changes no work system)
+  o190 if [#<probe_mode> NE 0]
+      G10 L2 P#5220 R[#<wcs_rotation>]
+  o190 endif
 
   (Reinstate Feedrate Override)
   M50 P1

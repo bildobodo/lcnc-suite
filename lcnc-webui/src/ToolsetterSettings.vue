@@ -168,6 +168,9 @@ let draftRev = 0, reqSeq = 0, appliedSeq = 0;
 // A Discard while a capture is out drops that capture without a word (the
 // operator asked for the stored values) — MT-I22.
 let discardSeq = 0;
+// What a save sent and no answer settled (axis → entry number): it may be
+// stored. The next stored values settle it, another connection ends it unsure.
+let g30Open: Record<string, number> | null = null;
 /** The stored values a save may be based on: every axis known, of this
  *  connection and unit. */
 const g30Known = computed(() => g30StoredState.value !== "unknown"
@@ -175,7 +178,7 @@ const g30Known = computed(() => g30StoredState.value !== "unknown"
 /** An operator entry into a G30 field (the v-model.number cast, and an edit). */
 function editDraft(letter: string, v: string | number | null | undefined) {
   g30Draft.value = enterAxis(g30Draft.value, letter, v == null || v === "" ? null : Number(v),
-    g30StoredState.value === "unknown" ? null : g30Stored.value, g30Context(), ++draftRev);
+    g30Stored.value, g30Context(), ++draftRev);
   g30Ended.value = null;
 }
 const ticket = (): G30Ticket => ({ seq: ++reqSeq, rev: draftRev, ctx: g30Context() });
@@ -198,6 +201,7 @@ function keepDraft(r: { draft: G30Draft | null; ended: G30Ended | null }) {
 }
 function takeStored(t: G30Ticket, values: G30Values | undefined, state: "file" | "confirmed") {
   appliedSeq = t.seq;
+  g30Open = null;
   g30Stored.value = { ...(values ?? {}) };
   g30StoredState.value = state;
   // The 3D view's tool-change pin follows a confirmed value at once (Codex R50 VP-I18).
@@ -294,9 +298,12 @@ async function saveG30() {
   if ("error" in p) return;
   const t = ticket();
   const sent = Object.fromEntries(Object.keys(p.values).map(l => [l, g30Draft.value!.axes[l]!.rev]));
+  g30Open = sent;
   const r = await g30Request({ cmd: "set_g30", ...p });
   const may = applies(t);
+  if (r && r.confirmed !== false) g30Open = null;   // answered: written and confirmed, or refused
   if (r?.ok) {
+    if (g30Ended.value?.unsure) g30Ended.value = null;   // it ended while this answer was out
     // A newer entry typed while the save was out stays a draft — the
     // confirmation never replaces it (Codex R25 OP-I03).
     if (may.stored) {
@@ -332,7 +339,7 @@ watch(() => [props.linearUnit, connEpoch.value], () => {
   void loadG30();
 });
 watch(() => [props.linearUnit, kinsType.value, connEpoch.value], () => {
-  keepDraft(followContext(g30Draft.value, g30Context()));
+  keepDraft(followContext(g30Draft.value, g30Context(), g30Open));
 }, { flush: "sync" });
 
 /** What Settings asks before it closes (SettingsPanel): a draft or a capture

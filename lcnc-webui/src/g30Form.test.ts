@@ -43,7 +43,7 @@ describe("G30 draft (operator P4, Codex R21–R24)", () => {
 });
 
 const CTX = { units: "mm", kinsType: 0, epoch: 1 };
-const typed = (entries: G30Values, on: G30Values | null = stored, from: G30Draft | null = null): G30Draft =>
+const typed = (entries: G30Values, on: G30Values = stored, from: G30Draft | null = null): G30Draft =>
   Object.entries(entries).reduce<G30Draft | null>((d, [l, v], i) => enterAxis(d, l, v, on, CTX, i + 1), from)!;
 const HERE = { X: 120, Y: 0, Z: -5, A: 0, C: 0 };
 
@@ -91,8 +91,13 @@ describe("the draft per axis (package 5b)", () => {
   it("an emptied field ends without a word: it held no value", () => {
     expect(followStored(typed({ X: null }), { ...stored, X: 105 })).toEqual({ draft: null, ended: null });
   });
-  it("an entry made before anything was read takes the first read as its origin", () => {
-    const { draft, ended } = followStored(typed({ X: 120 }, null), stored);
+  it("an entry made on a value still shown ends when the next read is another one — never on a basis nobody saw", () => {
+    // the stored state is unknown (a reconnect, its read still out) and the
+    // section shows the old 100: the machine holds 105 by now
+    expect(followStored(typed({ X: 120 }), { ...stored, X: 105 }).ended).toEqual({ captured: false, values: [["X", 120]] });
+  });
+  it("an entry made while nothing was shown takes the first read as its origin", () => {
+    const { draft, ended } = followStored(typed({ X: 120 }, {}), stored);
     expect([draft!.axes.X!.origin, ended]).toEqual([100, null]);
     expect(followStored(draft, { ...stored, X: 105 }).draft).toBeNull();
   });
@@ -108,6 +113,13 @@ describe("the draft per axis (package 5b)", () => {
     expect(followContext(captureDraft(HERE, stored, L, CTX, 1), plane).draft).toBeNull();
     expect(followContext(d, CTX)).toEqual({ draft: d, ended: null });
     expect(followContext(null, plane)).toEqual({ draft: null, ended: null });
+  });
+  it("what an unanswered save sent ends as not confirmed, never as not saved", () => {
+    const away = { ...CTX, epoch: 2 }, d = typed({ X: 120 });
+    const { ended } = followContext(d, away, { X: 1 });
+    expect(endedText(ended!, v => v.toFixed(3))).toBe("Not confirmed: X 120.000 — check the stored G30");
+    // an entry made after that save was not sent: certainly not saved
+    expect(followContext(d, away, { X: 7 }).ended!.unsure).toBeUndefined();
   });
   it("a save's confirmation takes what it sent; an entry made since stays, on the value it wrote", () => {
     const d = enterAxis(captureDraft(HERE, stored, L, CTX, 1), "X", 130, stored, CTX, 2);

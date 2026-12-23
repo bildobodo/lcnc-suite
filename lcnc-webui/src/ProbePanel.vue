@@ -340,8 +340,11 @@ const sectionLine = computed(() => {
   const view = probeView.value, stored = confirmedSection("probe") !== undefined;
   if (settingsOpen.value) return { text: settingsOpenText(stored), refused: false };
   const own = Object.entries(states.value).filter(([f]) => actsOnJob(view, f)).map(([, s]) => s);
-  return probeSectionLine(sectionRefusal("probe"), probeMachineState(
-    serverSettingsReady.value ? probeJobVars({ view, calAxis: calAxis.value }, heldProbe.value, formNow.value) : null,
+  const vars = serverSettingsReady.value ? probeJobVars({ view, calAxis: calAxis.value }, heldProbe.value, formNow.value) : null;
+  // Angle's cells do not send the same #3031 (its Z cell turns nothing): no
+  // value of the PROCEDURE, so the line does not speak of it
+  if (vars && view === "angle") delete vars["3031"];
+  return probeSectionLine(sectionRefusal("probe"), probeMachineState(vars,
     valuesSource(stored, own), status.value?.probe_booking));
 });
 

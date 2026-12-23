@@ -9048,11 +9048,40 @@ def test_the_p5_variant_is_wired():
     assert set(nc.REPORT_CASES["p5"]) >= {"cal-none", "cal-reset", "cal-candidate", "cal-candidate.counter-0.02", "cal-apply",
                                           "cal-old-routine", "cal-error", "cal-abort", "cal-units", "cal-restore"}
     src = (HERE / "native_run.py").read_text()
-    assert "steps = base + [home_cases(joints), calibration_cases()]" in src
+    assert "steps = base + [home_cases(joints), calibration_cases(), procedure_cases()]" in src
     # exactly the calibration purpose's numbers: every one, and never #3032
     assert set(nr.CAL_VARS) == (set(range(3014, 3036)) - {3032}) | {3036}
     text = (HERE.parent / "lcnc-gateway" / "features.py").read_text()
     assert '_PROBE_VARS = _span(3014, 3035) - {OFFSET_VAR}' in text and '"calibration": _PROBE_VARS | {3036}' in text
+
+
+def test_the_procedure_cases_name_their_jobs_and_start_over_the_workpiece():
+    jobs = nr.panel_jobs()
+    assert {"proc-restore", "proc-calibrate.with-auto-zero", *(c for c, *_ in nr.PROC_CASES)} <= set(nc.REPORT_CASES["p5"])
+    s = nc.SURFACE
+    for case, key, (x, y), _zero in nr.PROC_CASES:
+        p = jobs[key]["panel"]
+        assert abs(x - s["cx"]) < s["half"] and abs(y - s["cy"]) < s["half"], case
+        if key in ("corner", "angle", "angle_measure"):
+            # one step off reaches beside the block, within the search back
+            assert 0 < p["stepOffWidth"] - (y - (s["cy"] - s["half"])) < p["maxXYDistance"], case
+        assert nr.CAL_OVER < p["maxZDistance"], case
+        # the depth beside it is below the block's edge there, whatever the tip
+        depth = nc.surface_z(x, y) - p["extraProbeDepth"]
+        assert depth < min(nc.surface_z(s["cx"] - s["half"], y), nc.surface_z(x, s["cy"] - s["half"])), case
+    # what each writes: the routine that only measures leaves what was planted
+    assert [c for c, _k, _s, zero in nr.PROC_CASES if zero is None] == ["proc-angle-measure", "proc-calibrate"]
+    assert all(jobs[k]["job"]["vars"]["3030"] == (1 if zero is None else 0) for _c, k, _s, zero in nr.PROC_CASES)
+
+
+def test_the_g54_judge():
+    want = {"X": 510.0, "Y": 510.0, "Z": -175.0, "R": 0.0}
+    read = {5221: 510.002, 5222: 509.998, 5223: -175.001, 5230: 0.01}
+    assert nc.eval_g54("g", read, want)["status"] == "PASS"
+    for n, v in ((5221, 507.0), (5222, 510.02), (5223, 2.0), (5230, 3.0)):
+        assert nc.eval_g54("g", {**read, n: v}, want)["status"] == "FAIL", n
+    assert nc.eval_g54("g", {**read, 5230: None}, want)["status"] == "incomplete"
+    assert nc.eval_g54("g", None, want)["status"] == "incomplete"
 
 
 def test_the_cal_candidate_judge():

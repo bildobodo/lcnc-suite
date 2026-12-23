@@ -17,18 +17,20 @@ export function sameG30(a: number | null | undefined, b: number | null | undefin
 }
 
 /** One axis of the draft: its value (null: the field was emptied), the stored
- *  value it was entered on (null: none was read yet) and the entry's number. */
+ *  value SHOWN when it was entered (null: none was) and the entry's number. */
 export interface G30Axis { value: number | null; origin: number | null; rev: number }
 /** `captured`: it holds a captured POSITION — every axis, saved and ended as
  *  one. `ctx`: what it was entered or captured under. */
 export interface G30Draft { captured: boolean; ctx: G30Context; axes: Readonly<Record<string, G30Axis>> }
 
-/** An operator entry into one axis. It keeps the origin of the entry it
- *  replaces; a captured position stays one with it. */
-export function enterAxis(d: G30Draft | null, letter: string, value: number | null, stored: G30Values | null,
+/** An operator entry into one axis, on the value the section SHOWS (`shown` —
+ *  also while the stored state is being read again: the first read that shows
+ *  another one ends the entry, never becomes its basis unseen). It keeps the
+ *  origin of the entry it replaces; a captured position stays one with it. */
+export function enterAxis(d: G30Draft | null, letter: string, value: number | null, shown: G30Values,
                           ctx: G30Context, rev: number): G30Draft {
   const before = d?.axes[letter];
-  const axis = { value, origin: before ? before.origin : stored?.[letter] ?? null, rev };
+  const axis = { value, origin: before ? before.origin : shown[letter] ?? null, rev };
   return { captured: d?.captured ?? false, ctx: d?.ctx ?? ctx, axes: { ...d?.axes, [letter]: axis } };
 }
 
@@ -39,8 +41,9 @@ export function captureDraft(current: G30Values, stored: G30Values | null, lette
     [l, { value: current[l] ?? null, origin: stored?.[l] ?? null, rev }])) };
 }
 
-/** What ended unsaved: said once with its values (`endedText`). */
-export interface G30Ended { captured: boolean; values: [string, number][] }
+/** What ended: said once with its values (`endedText`). `unsure`: its own save
+ *  went out and was never answered — it may be stored. */
+export interface G30Ended { captured: boolean; values: [string, number][]; unsure?: boolean }
 const ended = (d: G30Draft, letters: readonly string[]): G30Ended | null => {
   const values = letters.flatMap(l => d.axes[l]?.value != null ? [[l, d.axes[l]!.value!] as [string, number]] : []);
   return values.length ? { captured: d.captured, values } : null;
@@ -53,8 +56,8 @@ const without = (d: G30Draft, gone: readonly string[]): G30Draft | null => {
 /** The draft against newly read stored values of its own connection and
  *  units: an axis whose stored value is unchanged stays; one the machine
  *  holds by now is done; one that changed otherwise ends — and with it the
- *  whole captured position. An entry made before any value was read takes the
- *  first one as its origin. */
+ *  whole captured position. An entry made while nothing was shown takes the
+ *  first value read as its origin. */
 export function followStored(d: G30Draft | null, stored: G30Values): { draft: G30Draft | null; ended: G30Ended | null } {
   if (!d) return { draft: null, ended: null };
   const axes: Record<string, G30Axis> = {}, done: string[] = [], gone: string[] = [];
@@ -72,10 +75,14 @@ export function followStored(d: G30Draft | null, stored: G30Values): { draft: G3
 
 /** The draft in the context as it is NOW: another connection or unit ends all
  *  of it — equal numbers prove no equal machine —, another kinematics mode a
- *  captured position (a typed machine coordinate does not depend on it). */
-export function followContext(d: G30Draft | null, now: G30Context): { draft: G30Draft | null; ended: G30Ended | null } {
+ *  captured position (a typed machine coordinate does not depend on it).
+ *  `open`: what an unanswered save sent (axis → entry number): what ends of it
+ *  is not confirmed, never "not saved". */
+export function followContext(d: G30Draft | null, now: G30Context, open: Readonly<Record<string, number>> | null = null): { draft: G30Draft | null; ended: G30Ended | null } {
   if (!d || !(d.captured ? contextChanged(d.ctx, now) : storedContextChanged(d.ctx, now))) return { draft: d, ended: null };
-  return { draft: null, ended: ended(d, Object.keys(d.axes)) };
+  const e = ended(d, Object.keys(d.axes));
+  const unsure = !!open && Object.entries(d.axes).some(([l, a]) => open[l] === a.rev);
+  return { draft: null, ended: e && unsure ? { ...e, unsure } : e };
 }
 
 /** After the save's own confirmation: what it sent is stored; an axis entered
@@ -99,9 +106,12 @@ export function axisDiffers(d: G30Draft | null, stored: G30Values, letter: strin
   return !!a && (a.value == null ? stored[letter] != null : !sameG30(a.value, stored[letter]));
 }
 
-/** "Not saved: X 12.000 — enter it again" (a hint, no draft). */
+/** "Not saved: X 12.000 — enter it again" (a hint, no draft); of an unanswered
+ *  save "Not confirmed: X 12.000 — check the stored G30". */
 export function endedText(e: G30Ended, fmt: (v: number) => string): string {
-  return `Not saved: ${e.values.map(([l, v]) => `${l} ${fmt(v)}`).join(", ")} — ${e.captured ? "capture" : "enter"} it again`;
+  const what = e.values.map(([l, v]) => `${l} ${fmt(v)}`).join(", ");
+  return e.unsure ? `Not confirmed: ${what} — check the stored G30`
+    : `Not saved: ${what} — ${e.captured ? "capture" : "enter"} it again`;
 }
 
 export type G30Payload = { values: Record<string, number>; based_on: Record<string, number> };

@@ -1650,6 +1650,119 @@ def _calibration_steps(ctx):
     return rows
 
 
+#: package 5b: G54 before each procedure — a job that sets the work zero must
+#: leave none of it, one that only measures all of it
+PROC_G54 = {"X": 3.0, "Y": -4.0, "Z": 2.0, "R": 3.0}
+_S = nc.SURFACE
+_EDGE = {"X": _S["cx"] - _S["half"], "Y": _S["cy"] - _S["half"]}
+#: case, the panel's job, the start over the workpiece (G53 X, Y), what G54
+#: holds after it (Z from the height at the start; None: as planted). The
+#: angle case starts at X 540: its X zero IS the start, whatever G54 held
+#: (upstream's routine set the work coordinate there).
+PROC_CASES = (
+    ("proc-corner", "corner", (_EDGE["X"] + 5, _EDGE["Y"] + 5), {**_EDGE, "R": 0.0}),
+    ("proc-angle", "angle", (540.0, _EDGE["Y"] + 5), {"X": 540.0, "Y": _EDGE["Y"], "R": 0.0}),
+    ("proc-angle-measure", "angle_measure", (540.0, _EDGE["Y"] + 5), None),
+    ("proc-rect-boss", "rect_boss", (_S["cx"], _S["cy"]), {"X": _S["cx"], "Y": _S["cy"], "R": 0.0}),
+    ("proc-ridge-x", "ridge_x", (_S["cx"], _S["cy"]), {"X": _S["cx"], "Y": PROC_G54["Y"], "R": 0.0}),
+    ("proc-calibrate", "calibrate", (_S["cx"], _S["cy"]), None),
+)
+
+
+def procedure_cases():
+    """Package 5b on the real task: one probe of every procedure the sim's
+    workpiece has a feature for — it is a solid block, so none of Inside, no
+    pocket and no valley — each through `probe_run` with the panel's own job,
+    every one from ONE stored panel with Auto Zero and Set Rotation on. A
+    probe sets G54 where the block is; the measuring angle probe and the
+    calibration leave G54 as it was (the calibration cancels G92, as every
+    routine does); the same calibration routine at #3030 = 0 sets G54 — the
+    proof can fail. Runs after `calibration`: it needs the active offset."""
+    def step(ctx):
+        with _admitted_sends(ctx["client"]):
+            return _procedure_steps(ctx)
+    return ("procedures", step)
+
+
+def _procedure_steps(ctx):
+    c, rows = ctx["client"], ctx.setdefault("rows", [])
+    jobs = panel_jobs()
+    for line in ("G21", "G90", "G94", "G54", "G92.1", "G10 L2 P1 X0 Y0 Z0 R0"):
+        _short(c, line)
+    _probe_tool(c)
+    offset = (c.probe_state.get("probe_calibration") or {}).get("value")
+    numbers = sorted({int(n) for _c, key, _s, _w in PROC_CASES for n in jobs[key]["job"]["vars"]} | {3032})
+    first = _vars(c, numbers)
+    ctx["report"]["procedures"] = {"offset": offset, "first": {str(k): v for k, v in first.items()}}
+
+    def prepare(xy, rotation, g92=False):
+        # the rotation off for the way there; G54 planted at the start, then
+        # G92 for the calibration (its G92.1 is said in the help)
+        _short(c, "G10 L2 P1 X0 Y0 Z0 R0")
+        _to(c, *xy, nc.surface_z(*xy) + PROBE_L0 + CAL_OVER)
+        _short(c, f"G43 H{PROBE_TOOL}")
+        _override_free(c)
+        _short(c, "G10 L2 P1 " + " ".join(f"{a}{v:g}" for a, v in {**PROC_G54, "R": rotation}.items()))
+        if g92:
+            _short(c, "G92 X1 Y2 Z3")
+        _plant(c, {3032: CAL_PLANT})        # a foreign offset: the job brings the active one
+
+    def after(case, r):
+        if r["error"]:
+            rows.extend([nc.eval_wait_failed(case, r["error"]), r["start"]])
+            raise Refused(f"{case}: {r['error']}")
+        return _vars(c, sorted(nc.G54_ROW) + [5210])
+    failure = None
+    try:
+        if not nc._finite(offset) or offset <= 0:
+            raise Refused(f"no active calibration offset: {offset}")
+        for case, key, xy, zero in PROC_CASES:
+            job, cal = jobs[key]["job"], key == "calibrate"
+            # a turned G54 would turn the probing moves: only the angle
+            # routines clear it themselves
+            rotation = PROC_G54["R"] if key.startswith("angle") else 0.0
+            prepare(xy, rotation, g92=cal)
+            planted = _vars(c, [5210])[5210]
+            r, frame = _framed(ctx, c, case, lambda: _probe_job(
+                c, case, "probe_run", {"routine": job["routine"], "vars": dict(job["vars"])}, deadline=CAL_DEADLINE))
+            read = after(case, r)
+            values = {int(k): float(v) for k, v in job["vars"].items()}
+            line = _job_line(job)
+            if cal:
+                line += f" [{r['reply'].get('run')}]"
+            else:
+                values[3032] = float(offset)
+            want = ({**PROC_G54, "R": rotation} if zero is None else {**zero, "Z": nc.surface_z(*xy)})
+            parts = {"reply": nc.eval_job_reply("reply", r["reply"], line),
+                     "window": nc.eval_job_window("window", frame, "probe_run", line, values),
+                     "g54": nc.eval_g54("g54", read, want),
+                     "errors": nc._row("errors", "PASS" if not r["errors"] else "FAIL", str(r["errors"]))}
+            if cal:
+                ok = (planted, read[5210]) == (1.0, 0.0)
+                parts["g92"] = nc._row("g92", "PASS" if ok else "FAIL", f"#5210 {planted} before, {read[5210]} after — "
+                                       "the routine cancels G92")
+            rows.append(nc.combine(case, parts))
+        # the calibration routine at the same place with the switch it must not get
+        case = "proc-calibrate.with-auto-zero"
+        job = jobs["calibrate"]["job"]
+        prepare((_S["cx"], _S["cy"]), 0.0)
+        _plant(c, {**{int(k): float(v) for k, v in job["vars"].items()}, 3030: 0.0, 3032: float(offset)})
+        r = _probe_job(c, case, "mdi", {"text": f"O<{job['routine']}> CALL"}, deadline=CAL_DEADLINE)
+        rows.append(nc.eval_g54(case, after(case, r), {"X": _S["cx"], "Y": _S["cy"], "Z": nc.surface_z(_S["cx"], _S["cy"]),
+                                                       "R": 0.0}))
+    except Exception as e:  # noqa: BLE001 — the restore first, then the step ends with its rows
+        failure = e
+    f = _finish(c, [("override", lambda: _override_free(c)), ("g92", lambda: _short(c, "G92.1")),
+                    ("g54", lambda: _short(c, "G10 L2 P1 X0 Y0 Z0 R0")),
+                    ("up", lambda: _to(c, *c.status["joint_pos"][:2], JOG_START[2])),
+                    ("values", lambda: _plant(c, first))])
+    rows.append({"case": "proc-restore", "status": "FAIL" if f["stopped"] or f["errors"] else "PASS",
+                 "detail": str(f["stopped"] or f["errors"] or f"done {f['done']}")})
+    if failure is not None:
+        raise StepFailed(rows, f"{type(failure).__name__}: {failure}") from failure
+    return rows
+
+
 def _old_routine(ctx, name: str) -> None:
     """The calibration routine as upstream has it (the bundle before P5),
     under a name of its own in the copy's program folder — the interpreter
@@ -5523,7 +5636,7 @@ def main(argv=None) -> int:
     elif a.variant == "p4":
         steps = base + [estop_reset_cases(), error_line_cases()]
     elif a.variant == "p5":
-        steps = base + [home_cases(joints), calibration_cases()]
+        steps = base + [home_cases(joints), calibration_cases(), procedure_cases()]
     elif a.variant == "sl":
         steps = base + [home_cases(joints), sl_cases()]
     elif a.variant == "sl-noclock":

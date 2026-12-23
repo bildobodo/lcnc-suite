@@ -26,8 +26,8 @@ export function probeJobVars(job: ProbeJob, held: ProbeDefaults, form: ProbeDefa
   const { autoZero, ...p } = { ...form, ...settings } as ProbeDefaults;
   if (job.view === "surface") return surfaceVarMap(p);
   const acts = PROBE_SWITCHES[job.view];
-  if (!acts.setRotation || (job.routine !== undefined && !ROTATION_ROUTINES.has(job.routine))) p.wcoRotation = 0;
   const mode = acts.autoZero && autoZero ? 0 : 1;
+  if (mode === 1 || !acts.setRotation || (job.routine !== undefined && !ROTATION_ROUTINES.has(job.routine))) p.wcoRotation = 0;
   return job.view === "cal" ? calibrationVarMap(p, mode, job.calAxis ?? 0) : probeVarMap(p, mode);
 }
 
