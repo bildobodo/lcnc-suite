@@ -169,7 +169,8 @@ before it was first seen — `stood_ms` is then the least), `write.slow` (every 
 triggers nothing; what stood goes on standing until it is seen to move). `milltask` is the one process of that name whose argument
 after `-ini` is exactly this INI path, compared as bytes. A
 stand older than 150 ms says nothing about now: the command thread is then
-unknown (`open: null`), never "nothing open". The record of an incident is
+unknown (`open: null`), never "nothing open"; `last` beside it is the last
+command known, so read `open` first. The record of an incident is
 written with its first sample — what follows may never come.
 
 **What went missing is counted, never estimated** (Codex R773). An end the

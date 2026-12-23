@@ -654,6 +654,16 @@ def test_the_observers_sleep_is_no_return_of_what_stood(moved_meanwhile, ms):   
     assert lengths(w.out[-1]) == [("runs", ms)]
 
 
+def test_waking_up_is_no_movement_of_what_stands():   # MT-I256 N, in numbers
+    w = Watch().run(500).run(800, task=False)
+    w.t += 2000 * MS
+    for s in (w.task, w.beat):
+        s.own_gap(w.t)
+    w.run(400, task=False).run(950)                      # it moves 450 ms after the wake-up
+    assert [t for t, _ in w.tags] == ["stall.begin"]
+    assert lengths(w.run(100).out[-1], "milltask") == [("runs", 3250)]
+
+
 def test_a_sleep_within_the_second_after_a_return_leaves_the_length_open():   # Fable, R775 F1
     w = Watch().run(500).run(800, task=False).run(700)
     w.t += 3000 * MS                                     # it may have stopped again: nobody watched
