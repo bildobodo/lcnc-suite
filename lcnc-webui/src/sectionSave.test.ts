@@ -282,6 +282,54 @@ describe("the stored form (MT780-04)", () => {
   });
 });
 
+describe("a barred change to the value the server holds: nothing is left to save, nothing is said", () => {
+  const twice = () => { const s = at1(); s.edit({ feed: 300 }); s.edit({ feed: 200 }); return s; };
+  it.each<[string, () => SectionSave]>([
+    ["disarmed before it went out", () => { const s = twice(); s.disarmed(); return s; }],
+    ["entered without arm", () => { const s = at1(); s.edit({ feed: 200 }, { barred: ENTER_AGAIN }); return s; }],
+    ["not handed over", () => { const s = twice(); s.unsent("not connected"); return s; }],
+    ["refused", () => { const s = twice(); s.answer(send(s)!.reqId, refuse()); return s; }],
+    ["never confirmed", () => { const s = twice(); s.noAnswer(send(s)!.reqId); s.picture({ rev: 1, raw: { feed: 200, dia: 0 } }, true); return s; }],
+    ["disarmed behind an open save", () => {
+      const s = at1(); s.edit({ dia: 5 }); const a = send(s)!; s.edit({ feed: 200 }); s.disarmed();
+      s.answer(a.reqId, { kind: "ok", rev: 2 }); s.picture({ rev: 2, raw: { feed: 200, dia: 5 } }); return s; }],
+  ])("%s", (_n, make) => {
+    const s = make();
+    expect([s.reason(), s.touched, s.payload(), s.form().feed]).toEqual([null, false, null, 200]);
+  });
+  it("nothing was saved, so nothing says Saved", () => {
+    const s = twice();
+    s.disarmed();
+    expect(s.status()).toBeNull();
+  });
+  it("an open one behind another save still goes out: it is an entry like any other", () => {
+    const s = at1();
+    s.edit({ dia: 5 });
+    const a = send(s)!;
+    s.edit({ feed: 200 });
+    s.answer(a.reqId, { kind: "ok", rev: 2 });
+    expect(send(s)).toMatchObject({ data: { feed: 200, dia: 5 }, base: 2 });
+  });
+  it("saved here, not pictured yet: the field keeps showing the stored value, the next entry stands on it", () => {
+    const s = at1();
+    s.edit({ feed: 400 });
+    const a = send(s)!;
+    s.edit({ feed: 1 }); s.edit({ feed: 400 });
+    s.disarmed();
+    s.answer(a.reqId, { kind: "ok", rev: 2 });
+    expect([s.form().feed, s.reason()]).toEqual([400, null]);
+    s.edit({ feed: 200 });                         // the old picture's value: an entry against 400
+    s.picture({ rev: 2, raw: { feed: 400, dia: 0 } });
+    expect(send(s)).toMatchObject({ data: { feed: 200 }, base: 2 });
+  });
+  it("another value barred the same way still says so", () => {
+    const s = at1();
+    s.edit({ feed: 300 });
+    s.disarmed();
+    expect([s.reason(), s.form().feed]).toEqual([ENTER_AGAIN, 300]);
+  });
+});
+
 describe("the follow-up of an entry (MT780-03, MT781-02)", () => {
   function followed(edit: Fields = { feed: 300 }) {
     const s = at1();
@@ -398,5 +446,50 @@ describe("the end of a binding", () => {
     s.picture({ rev: 3, raw: { feed: 3, dia: 3 } });
     s.picture({ rev: 2, raw: { feed: 2, dia: 2 } });
     expect(s.form()).toEqual({ feed: 3, dia: 3 });
+  });
+
+  it("whose change never travelled (barred from the start): another field's save does not make it due", () => {
+    const s = at1(), run = vi.fn();
+    s.edit({ feed: 300 }, { follow: run, barred: ENTER_AGAIN });
+    s.edit({ dia: 6 });
+    s.answer(send(s)!.reqId, { kind: "ok", rev: 2 });
+    s.picture({ rev: 2, raw: { feed: 300, dia: 6 } });   // with another writer's equal number
+    expect(s.takeRuns()).toEqual([]);
+  });
+
+  it("two entries, two saves: the first's follow-up waits for its own picture, not the second's answer", () => {
+    const s = at1(), first = vi.fn(), second = vi.fn();
+    s.edit({ feed: 300 }, { follow: first });
+    const a = send(s)!;
+    s.edit({ dia: 6 }, { follow: second });
+    s.answer(a.reqId, { kind: "ok", rev: 2 });
+    const b = send(s)!;
+    s.answer(b.reqId, { kind: "ok", rev: 3 });
+    s.picture({ rev: 2, raw: { feed: 300, dia: 0 } });
+    expect(s.takeRuns()).toEqual([first]);
+    s.picture({ rev: 3, raw: { feed: 300, dia: 6 } });
+    expect(s.takeRuns()).toEqual([second]);
+  });
+
+  it("waiting behind a lost save: it goes with its own save", () => {
+    const s = at1(), run = vi.fn();
+    s.edit({ dia: 6 });
+    const a = send(s)!;
+    s.edit({ feed: 300 }, { follow: run });
+    s.noAnswer(a.reqId);
+    s.picture({ rev: 1, raw: { feed: 200, dia: 0 } }, true);
+    s.answer(send(s)!.reqId, { kind: "ok", rev: 2 });
+    s.picture({ rev: 2, raw: { feed: 300, dia: 0 } });
+    expect(s.takeRuns()).toEqual([run]);
+  });
+
+  it("answered before the next save got lost: it still runs, the lost one's does not", () => {
+    const s = at1(), first = vi.fn(), second = vi.fn();
+    s.edit({ feed: 300 }, { follow: first });
+    s.answer(send(s)!.reqId, { kind: "ok", rev: 2 });
+    s.edit({ dia: 6 }, { follow: second });
+    s.noAnswer(send(s)!.reqId);
+    s.picture({ rev: 3, raw: { feed: 300, dia: 6 } });
+    expect(s.takeRuns()).toEqual([first]);
   });
 });

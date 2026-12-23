@@ -38,7 +38,9 @@ interface Flight { reqId: string; base: number; data: Fields; ids: Map<string, n
 
 /** A one-time follow-up of an entry (the convenience `set_params`): due once
  *  this tab's own save of it is confirmed AND the server's picture shows it. */
-interface Order { ids: Map<string, number>; run: () => void; values: Fields; base: number | null; okRev: number | null }
+interface Order { ids: Map<string, number>; run: () => void; values: Fields;
+  base: number | null;      // of the save that carries it — every waiting change travels with the next one
+  okRev: number | null }    // what that save made
 
 export const CHANGED_MEANWHILE = "the setting changed meanwhile";
 export const ENTER_AGAIN = "enter it again";
@@ -138,7 +140,8 @@ export class SectionSave {
       this.orders = this.orders.filter(o => !o.ids.has(f));
     }
     this.note = null;
-    if (opts.follow) this.orders.push({ ids, run: opts.follow, values: { ...values }, base: null, okRev: null });
+    if (opts.barred) this.settle();
+    else if (opts.follow) this.orders.push({ ids, run: opts.follow, values: { ...values }, base: null, okRev: null });
     return ids;
   }
 
@@ -151,6 +154,7 @@ export class SectionSave {
   disarmed(): void {
     this.bar(c => c.state === "open", ENTER_AGAIN, false);
     this.orders = []; this.dueRuns.clear();
+    this.settle();
   }
 
   /** The binding ended: nothing of it goes to the next one. */
@@ -179,11 +183,11 @@ export class SectionSave {
     const ids = new Map<string, number>();
     for (const [f, c] of this.changes) if (c.state === "open") { c.state = "sent"; ids.set(f, c.id); }
     this.flight = { reqId, base: p.base, data: p.data, ids, unclear: false };
-    for (const o of this.orders) if (o.base === null && this.carries(ids, o)) o.base = p.base;
+    for (const o of this.orders) o.base ??= p.base;
   }
 
   /** `payload()` could not be handed over. */
-  unsent(why: string): void { this.bar(c => c.state === "open", why, false); }
+  unsent(why: string): void { this.bar(c => c.state === "open", why, false); this.settle(); }
 
   isFlight(reqId: string): boolean { return this.flight?.reqId === reqId; }
 
@@ -200,7 +204,7 @@ export class SectionSave {
         // typed while it was on its way: what it was typed on is stored now
         if (c?.after === id) { c.origin = fl.data[f]; c.after = null; }
       }
-      for (const o of this.orders) if (o.base !== null && this.carries(fl.ids, o)) o.okRev = a.rev;
+      for (const o of this.orders) if (o.base !== null) o.okRev ??= a.rev;
       this.dropAccepted();
       this.due();
     } else {
@@ -221,7 +225,7 @@ export class SectionSave {
   noAnswer(reqId: string): boolean {
     if (this.flight?.reqId !== reqId) return false;
     this.flight.unclear = true;
-    this.orders = this.orders.filter(o => !this.carries(this.flight!.ids, o));
+    this.orders = this.orders.filter(o => o.base === null || o.okRev !== null);
     return true;
   }
 
@@ -277,9 +281,6 @@ export class SectionSave {
   private matches(o: Order, now: Fields): boolean {
     return Object.entries(o.values).every(([f, v]) => same(now[f], v));
   }
-  private carries(ids: Map<string, number>, o: Order): boolean {
-    return [...o.ids].every(([f, id]) => ids.get(f) === id);
-  }
   /** The predecessor came to nothing: its successor keeps the origin it inherited. */
   private unlink(): void { for (const c of this.changes.values()) c.after = null; }
 
@@ -293,18 +294,28 @@ export class SectionSave {
 
   /** With no save open: each waiting or barred change against the newest
    *  version — the field as it was when typed: it stands; the change's own
-   *  value: done; anything else: the server's value holds, the change goes. */
+   *  value: done; anything else: the server's value holds, the change goes.
+   *  A barred change to the very value the server holds has nothing left to
+   *  save: it goes without a word. */
   private settle(): void {
     if (this.flight) return;
     const now = this.stored(this.known.raw);
     for (const [f, c] of [...this.changes]) {
       if (c.state !== "open" && c.state !== "barred" || this.changes.get(f) !== c) continue;
-      if (same(now[f], c.origin)) continue;
-      if (same(now[f], c.value)) { this.drop(f, c); this.everSaved = true; continue; }
+      const stands = same(now[f], c.origin);
+      if (same(now[f], c.value) && (!stands || c.state === "barred")) {
+        // shown until a picture brings it: the form never steps back to an older value
+        c.state = "accepted";
+        this.orders = this.orders.filter(o => o.ids.get(f) !== c.id);
+        if (!stands) this.everSaved = true;
+        continue;
+      }
+      if (stands) continue;
       for (const [g, d] of [...this.changes])
         if (g === f || c.group !== null && d.group === c.group && d.state !== "accepted") this.drop(g, d);
       this.note = { why: CHANGED_MEANWHILE, blocked: false };
     }
+    this.dropAccepted();
   }
   private drop(field: string, c: Change): void {
     this.changes.delete(field);

@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "./test";
 import { ctl, MOCK } from "./ctl";
+import { holdMouse, installHoldClock } from "./holdClock";
+import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
 
 // The saves of the sections that act only once the gateway holds them
 // (settings package 5a): the mock answers by the store's rule — a save on
@@ -119,4 +121,63 @@ test("disarmed and armed again while a change waits: it does not go out by itsel
   await expect(k.status).toHaveText("Not saved — keyboard: enter it again");
   await page.waitForTimeout(400);
   expect(await saves()).toHaveLength(1);
+});
+
+test("a refused probe value: two probe starts later no save and no parameter write holds it", async ({ page }) => {
+  await installHoldClock(page);
+  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
+  const side = page.locator(".sidePane");
+  await side.getByRole("tab", { name: "Probing", exact: true }).click();
+  await side.getByRole("tab", { name: "Outside", exact: true }).click();
+  const slow = side.getByLabel("Slow Feed", { exact: true });
+  const field = side.locator(".formField", { has: page.getByLabel("Slow Feed", { exact: true }) });
+  await ctl({ op: "clearCmds" });
+  await ctl({ op: "replyFor", cmd: "save_settings", reply: { ok: false, error: "refused by the test" } });
+  await slow.click();
+  const pad = page.locator(".nkStrip");
+  for (const d of "61") await pad.getByRole("button", { name: d, exact: true }).click();
+  await pad.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(field).toHaveClass(/fs-refused/);
+  await ctl({ op: "replyFor", cmd: "save_settings", reply: null });
+  const all = async () => ((await ctl({ op: "lastCmds" })).cmds ?? []) as Save[];
+  for (const n of [1, 2]) {
+    const cell = side.getByRole("tabpanel").locator(".gridCell").first();
+    await expect(cell).toBeEnabled();
+    await cell.scrollIntoViewIfNeeded();
+    const box = (await cell.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await holdMouse(page, 700);
+    await expect.poll(async () => (await all()).filter(c => c.cmd === "probe_run").length).toBe(n);
+  }
+  await page.clock.runFor(1000);
+  expect((await saves("probe")).map(s => s.data.slowFr), "the refused save, never again").toEqual([61]);
+  expect((await all()).filter(c => c.cmd === "set_params")).toEqual([]);
+});
+
+test("the MDI history is the server's: a line of another page appears here, and neither page loses one", async ({ page, context }) => {
+  const open = async (p: Page) => {
+    await openLayout(p, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
+    await p.locator(".sidePane").getByRole("tab", { name: "MDI", exact: true }).click();
+    const lines = p.locator(".mdiHistoryList .codeLine");
+    return { lines, foreign: (history: string[]) => ctl({ op: "foreignSave", section: "mdi", data: { history } }) };
+  };
+  const a = await open(page);
+  await a.foreign(["G0 X1"]);
+  await expect(a.lines).toHaveText(["G0 X1"]);
+  const other = await context.newPage();
+  await other.goto(MOCK);
+  await other.locator(".sidePane").getByRole("tab", { name: "MDI", exact: true }).click();
+  const b = other.locator(".mdiHistoryList .codeLine");
+  await expect(b).toHaveText(["G0 X1"]);
+  await a.foreign(["G0 X2", "G0 X1"]);
+  await expect(a.lines).toHaveText(["G0 X2", "G0 X1"]);
+  await expect(b).toHaveText(["G0 X2", "G0 X1"]);
+  // a line sent here goes on top of both
+  await page.bringToFront();
+  const line = page.locator(".sidePane").getByLabel("MDI command", { exact: true });
+  await line.fill("G0 X3");
+  await line.press("Enter");
+  await expect(b).toHaveText(["G0 X3", "G0 X2", "G0 X1"]);
+  await expect(a.lines).toHaveText(["G0 X3", "G0 X2", "G0 X1"]);
+  await other.close();
 });

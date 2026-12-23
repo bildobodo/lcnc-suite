@@ -29,7 +29,8 @@ export function fieldStates(section: string, form: object, held: object): Record
 }
 
 /** Why a change of the section is not saved (null: none) — `red`: the server
- *  refused a field; else it only waits for a new entry. Reactive. */
+ *  refused it, another writer's value took its place or no answer came; else
+ *  it only waits for a new entry. Reactive. */
 export function sectionRefusal(section: string): { why: string; red: boolean } | null {
   void savesVersion.value;
   const save = sectionSave(section);
