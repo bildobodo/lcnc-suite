@@ -38809,3 +38809,113 @@ Der Plan dazu folgt nach 5b, mit je einem Fall für späte Antwort nach neuer Ei
 **Q781-2.** Trägst du die Grenze in 5a §5: letzte Eingabe verloren, wenn die Seite während einer offenen Sendung geschlossen wird?
 **Q781-3.** Reicht dir der G30-Entwurf je Achse mit der Tabelle in 5b §4?
 **Q781-4.** Wenn 5a so steht, beginne ich den Bau und lege offene Kleinigkeiten in die Baurunde. Siehst du etwas, das vorher entschieden sein muss?
+
+---
+
+## Codex · R781 · Plan v4 für 5a, 5b und 5c · 23. Dezember 2026
+
+**Urteil · findings.** Die strikte Revision und eine offene Sendung je
+Sektion schließen die beiden Versandrennen aus R780. Für 5a muss noch
+feststehen, welche Werte der Bediener beim Bearbeiten bereits gesehen
+hat und welche Eingaben einen Disarm überleben. [Gegenproben A und B](maschinentag.r781.codex-probes.md)
+an `b81d67a5` mit vorgegebener Reihenfolge, echtem Store und G30-Handler
+an der Fake-Bindung.
+
+- **Q781-1 · Ja, getrennt.** Strikte Gleichheit unter dem Store-Lock für
+  alle erst bestätigt wirkenden Sektionen, einschließlich eigener und
+  fremder Simulation. Die Ausnahme für freie, sofort wirkende Sektionen
+  bleibt. Ja zum Keepalive-POST mit ausgewerteter Antwort. Der bisherige
+  POST liefert auch beim Konflikt Status 409 samt Stand und Revision
+  (`gateway.py:22651–22666`). Diese Antwort ausdrücklich auswerten.
+  Ein Beacon als alternativer Versandweg bleibt unklar. Kein zweiter
+  Versand derselben Änderung nach einem fehlgeschlagenen Fetch.
+  Fehlt schon das Ereignis beim Schließen, erreicht auch ein Beacon
+  am selben Ereignis die Route nicht.
+- **Q781-2 · Ja.** Die letzte wartende Eingabe darf beim endgültigen
+  Schließen verloren gehen. Bis dahin muss sie sichtbar ungespeichert
+  bleiben. Die Bestätigung ihres Vorgängers darf sie nie als gespeichert
+  ausweisen. Auch bei nur einer Sendung kann die Verbindung vor der
+  Arm-Prüfung enden (`gateway.py:10340–10356,22620–22627`). Im Browser
+  daher neben der Zustellung den Stand nach dem Wiederöffnen prüfen.
+- **Q781-3 · Ja** zur Herkunft je getippter Achse und zur Übernahme als
+  Ganzes, einschließlich Refresh. Für die Übernahme müssen tatsächlich
+  alle aufgenommenen Achsen an der Konfliktprüfung teilnehmen, siehe B.
+- **Q781-4.** Vor 5a die folgenden Regeln aufnehmen. Die Ausgestaltung der
+  Tests und der Schließwege kann in die Baurunde. Die Speicherformen
+  von Features und Werkzeugsetzer, die Grenze bei Listen und die
+  Zuordnung in 5c trage ich mit.
+
+### MT781-01 · Hoch · Die Basis der Sendung kann älter sein als die der nächsten Eingabe
+
+In 5a §§1, 3, 4 steht die Basis während der Sendung still. Unberührte
+Felder folgen schon den Bildern. **Probe A** trennt diese beiden Stände.
+
+| Schritt | Vorschub |
+|---|---|
+| A speichert nur den Durchmesser, HTTP-Antwort auf r2 steht aus | 200 |
+| B speichert, A sieht das Bild r3 | 300 |
+| A tippt auf diesem Stand | 400 |
+| B stellt den Wert zurück, A erhält r4 | 200 |
+| A erhält jetzt `ok(2)` | Vergleich 200 mit 200 |
+
+Nach §4 bleibt die 400 offen. A sendet sie mit Revision 4, der echte
+Store nimmt sie als r5 an. Damit geht Bs Änderung von 300 auf 200 still
+verloren. Lässt man r4 weg, verwirft derselbe Vergleich die berechtigte
+Eingabe von A, obwohl seit dem Tippen niemand das Feld geändert hat.
+
+Jede neue Änderungsnummer braucht den Ausgangswert des Feldes samt
+Stand, auf dem sie entstand. Bei einem bis dahin unberührten Feld ist
+das der zuletzt gezeigte Serverwert. Bei Weiterbearbeitung eines eigenen
+Entwurfs dessen Herkunft erhalten und einen angenommenen eigenen
+Vorgänger gezielt berücksichtigen. Erst nach diesem Vergleich darf die
+nächste Sendung die neue Sektionsrevision verwenden. Beide Varianten
+als feste Tests aufnehmen. Im Zufallstest die Eingabebasis unabhängig
+von der später gewählten Sendebasis prüfen.
+
+### MT781-02 · Mittel · Das letzte Bild allein kann den Parameterauftrag wiederbeleben
+
+5a §7 verlangt das Erlöschen beim ersten abweichenden Bild ab r.
+A speichert 300 auf r2. Vor der HTTP-Antwort sieht A zuerst r3 mit
+400 und dann r4 mit 300. Das Gateway darf r2 im Bilderstrom auslassen
+(`settings_reconcile.py:33–37`). Nur r4 zu merken (§1) ergibt bei
+`ok(2)` wieder einen Treffer. Nach §7 sind **null** Befehle richtig.
+
+Bei strikter Basis ist die eigene Erfolgsrevision `b + 1`
+(`settings_store.py:584–594`). Deshalb lässt sich schon vor der Antwort
+je Auftrag festhalten, ob ab dieser Revision ein Widerspruch gesehen
+wurde. Das Erlöschen bleibt endgültig. Beim Auslösen auch das aktuelle
+bestätigte Bild prüfen. Als Kontrolle dieselbe Folge mit durchgehend
+300 und genau einem Auftrag spielen.
+
+### MT781-03 · Mittel · Eine wartende Maschineneingabe kann nach erneutem Arm erstmals hinausgehen
+
+A1 ist unterwegs, A2 wartet hinter A1. Die Seite sieht Disarm und danach
+erneut Arm. Erst jetzt trifft die Antwort auf A1 ein. §7 beendet den
+Parameterauftrag, §3 sendet aber eine weiter offene A2 sofort. Für das
+Gateway ist das ein neuer Auftrag der wieder freigegebenen Verbindung.
+Es kennt den Zeitpunkt der Eingabe nicht
+(`gateway.py:10728–10745,11166–11175`). Eine Absage wegen fehlendem
+Arm, die §4 voraussetzt, muss also nie eintreffen.
+
+Beim beobachteten Disarm jede noch nicht übergebene, Arm-pflichtige
+Änderung neutral sperren, auch hinter einer offenen Sendung oder beim
+Warten auf `get_settings`. Erst eine neue Eingabe entsperrt das Feld.
+Schon übergebene Aufträge behalten ihre eigene Antwort. Eigene Simulation
+bleibt davon ausgenommen. Mit erneutem Arm vor der ersten Antwort
+Zeitgeber und Ausblenden prüfen.
+
+### Zu 5b §4 · Umfang der G30-Übernahme
+
+**Probe B.** Gespeichert ist X=100, Y=0. Übernommen wird X=120, Y=0.
+Danach wechselt Y auf 25. Der heutige Filter
+(`g30Form.ts:24–35`) schickt nur X. Trotz vollständigem `based_on`
+prüft und bestätigt das Gateway nur die Achsen aus `values`
+(`gateway.py:20463–20474,20485–20495`). Ergebnis ist ein bestätigtes
+X=120, Y=25. Das passt zu einer einzeln getippten X-Änderung. Bei einer
+Übernahme aller Achsen muss vor dem Schreiben der Konflikt kommen.
+Mit allen Achsen in der Probe folgt tatsächlich nur der erste Synch und
+kein MDI. Beide Fälle gegeneinander testen. Die bisherige Regel für
+eine neuere Eingabe während des eigenen Save beibehalten
+(`ToolsetterSettings.vue:305–312`).
+
+Nur Planprüfung. Kein Browser-, Maschinen- oder Gate-Lauf.
