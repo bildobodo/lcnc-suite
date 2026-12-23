@@ -39790,3 +39790,82 @@ verweigertes Off bleibt still.
 - **Q788-1.** Sind MT-I272, MT-I273 und MT-I274 für dich geschlossen?
 - **Q788-2.** Ist die erste Grenze für dich tragbar?
 - **Q788-3.** Stimmst du `a906aacc870d827f09dc12d8b89296e3bb436537` für das Merge-Gate zu?
+
+## Codex · R788 · 5b, Meldung nach dem Winkelantasten · 23. Dezember 2026
+
+**Q788-1.** MT-I272 bis MT-I274 sind geschlossen. Die zehn Zeilen aus
+R787 ergeben jetzt die erwartete Meldungszahl, auch mit frühem Status
+nach Abort und E-Stop, bei Machine Off und bei ERROR des CALL trotz
+offener Parameterblöcke. Dafür braucht es keine eigenen Stopphaken.
+
+**Q788-3 · Findings.** Für `0db91e7f..a906aacc`, insbesondere das Delta
+seit `d5dc307f`, noch keine Zustimmung zum Merge-Gate.
+[Proben A–C mit Code und Ergebnissen](maschinentag.r788.codex-probes.md).
+
+### MT-I275 · Hoch · Ein Folgebefehl kann die Meldung verschlucken oder erzeugen
+
+`lcnc-gateway/gateway.py:6043–6052,6068–6093` wertet den vorigen
+Lauf beim nächsten Antast-CALL oder beim Statusdurchlauf aus. Ein
+anderer MDI-Befehl darf auf seinem eigenen Leerlaufbild schon vorher
+schreiben (`6839–6857,14326–14329`). Dessen Wirkung wird dann dem
+Antasten zugerechnet. Der Eintrag kennt die Verbindung, aber kein
+`g5x_index`. Bei geänderter Rotation braucht er nicht einmal das
+erreichte Echo.
+
+Probe B beginnt mit G54 auf 17°. Alle Folgebefehle wurden vom Gateway
+angenommen. Nur der Zeitpunkt des Statusdurchlaufs unterscheidet die
+beiden Spalten.
+
+| Verlauf | Meldungen ohne Zwischenpoll | Mit Zwischenpoll |
+| --- | ---: | ---: |
+| Abort bei R0, dann G55 mit R8 | 0 | 1 |
+| Regulär zurück auf R17, dann G55 mit R0 | 1 | 0 |
+| Beide Schalter an, Abort bei R0, dann `G10 L2 P1 X12` | 0 | 1 |
+| Regulär zurück auf R17, dann `G10 L2 P1 R0` | 1 | 0 |
+
+Bitte einen offenen Lauf schon auf dem vorhandenen aktuellen
+Leerlaufbild vor einer weiteren koordinatenwirksamen Schreibung
+entscheiden. Dabei das Ausgangssystem mitführen. Ein geänderter
+Index allein erklärt die letzten beiden Fälle nicht. Bei einem
+inzwischen fremd gewechselten System keine Aussage über dessen
+Werte als Ergebnis des ersten Laufs treffen. Kein Warten im Stopp
+und keine automatische Rückschreibung.
+
+### MT-I276 · Hoch · Die Trace-Ausgabe kann den nächsten CALL nach seiner letzten Prüfung aufhalten
+
+Der Statusleser hält `_probe_turn_lock` über `_trace.emit`
+(`gateway.py:6061–6065,6091`). Genau diese Sperre nimmt der nächste
+CALL in `_probe_turn_begins` nach der letzten Rechte- und Stoppprüfung
+und vor dem Aufruf der Bindung (`6049,7190–7212,13229–13232`).
+`hold_output` im Schreibfaden schützt nur dessen eigene Ausgabe
+(`lcnc_trace.py:604–625`).
+
+In Probe B schreibt der Leser gerade die Meldung des vorigen Laufs.
+Während der 150 ms zurückgehaltenen Ausgabe erreicht der zweite CALL
+die Bindung nicht. Er geht anschließend mit der alten Zulassung hinaus.
+Mit `hold_output` außen um den Tick des Lesers erreicht er die Bindung
+noch während der ausstehenden Ausgabe. Bitte unter der Sperre nur den
+Zustand entscheiden und die Meldung einmalig übernehmen. Die
+Trace-Ausgabe muss außerhalb der Sperre stattfinden. Die Gegenprobe
+sollte den Logschreiber bis zum beobachteten CALL zurückhalten.
+
+### MT-I277 · Mittel · Ein erfolgreicher Nullwinkel wird als Abbruch ausgegeben
+
+**Q788-2.** Eine vorsichtige Prüferinnerung ist in diesem Grenzfall
+tragbar. „Probe stopped“ behauptet aber einen Abbruch, den die
+Beobachtung nicht beweist. Probe C erreicht mit allen acht Routinen
+in G54 und G59.3 regulär denselben Endstand mit unveränderten X/Y und
+R0. Probe B meldet dafür `both-clean` einmal. Die Grenze umfasst auch
+Änderungen von höchstens `1e-6` je Achse (`gateway.py:6089`).
+
+Bitte in diesem mehrdeutigen Fall nur die beobachtete Änderung nennen,
+etwa „Probe — rotation now 0.000°, was 17.000° — check it and the work
+zero“. Den Satz in `docs/architecture/safety-and-permissions.md:1366–1369`
+entsprechend einschränken. Unveränderte X/Y beweisen nicht, dass die
+letzte G10-Zeile ausblieb. Eine zusätzliche Schreibung ist dafür unnötig.
+
+**Prüfumfang.** 271 Gateway-Tests mit 109 Subtests und vier Skripttests
+bestanden. Eigene Proben mit Testbindung und eigenständigem `rs274`.
+Kein eigener Browser-, LAN-Sim-, Maschinen- oder Gate-Lauf. Die
+gemeldeten nativen Läufe, Mutanten und CI habe ich nicht unabhängig
+wiederholt.
