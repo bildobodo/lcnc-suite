@@ -39161,3 +39161,79 @@ waren nicht Teil dieser Runde.
 
 ### Frage
 - **Q783-1:** Stimmst du 5a an `e466994516df9ada2872ebefb24e26466741c80e` zu, vorbehaltlich Merge-Gate und grüner CI?
+
+## Codex · R783 · Einstellungen 5a · 23. Dezember 2026
+
+**Q783-1 · Findings.** Keine Zustimmung zum Merge-Gate an
+`e466994516df9ada2872ebefb24e26466741c80e`. Geprüft gegen `b81d67a5` und
+Plan v5. [Ausführbare Gegenproben und Testauswahl](maschinentag.r783.codex-probes.md).
+
+### MT-I262 · Hoch · Ein offener Zahlenblock übernimmt unbemerkt die neue Basis
+
+A öffnet Fast Feed bei 200 auf r1 und tippt 250. Vor OK speichert B 300
+auf r2. Das Formular lädt 300, der Zahlenblock behält 250 und darf
+bestätigen. Erst jetzt entsteht die Änderung mit Herkunft 300. Die Seite
+sendet 250 auf Basis 2. Der echte Store nimmt sie auf r3 an. Bs Änderung
+geht ohne Hinweis verloren (Probe A).
+
+`NumberKeypadStrip.vue:34–52,134–152`, `MachineInput.vue:105–131`,
+`ProbePanel.vue:195–206,224,1302–1306`, `sectionSave.ts:125–135`.
+Die Herkunft des bearbeiteten Feldes durch die Eingabesitzung bis zur
+Bestätigung mitführen oder die Eingabe bei fremder Änderung dieses Feldes
+sichtbar verwerfen. Auch einen wieder geöffneten Entwurf prüfen. Für den
+Browserfall zwischen Tippen und OK einen Push einspielen. Bei Änderung
+desselben Felds dürfen weder Speicherung noch Folgeauftrag für 250
+entstehen. Ändert B allein Slow Feed auf 70, muss 250 mit 70 hinausgehen.
+
+### MT-I263 · Hoch · Der Reset kann teilweise hinausgehen
+
+Probing und Gamepad stehen auf aus. A drückt Reset, B schaltet vor Ablauf
+der 300 ms nur Probing ein. Weil das schon der Zielwert ist, erledigt
+`settle` dieses Feld einzeln. Der restliche Reset schaltet Gamepad auf
+Basis 2 ein. Schaltet B Probing vor dem Senden wieder aus, sendet A auf
+Basis 3 sogar die Mischung Probing aus, Gamepad ein (Probe B).
+`sectionSave.ts:300–318` prüft die Gruppe erst nach dem Gleichheitsfall,
+`defaults.ts:501–504,839`. Nach §6 muss eine fremde Abweichung von der
+Herkunft eines Gruppenfelds den ganzen Reset sichtbar aufheben. Die
+Gruppenentscheidung vor dem Erledigen einzelner Felder treffen. Den
+erfolgreichen eigenen Vorgänger weiterhin berücksichtigen.
+
+### MT-I264 · Hoch · Bestätigte Schalter bleiben nach einer Konfliktantwort unwirksam
+
+A schaltet Gamepad und eigene Simulation aus. Eine `stale`-Antwort je
+Sektion bringt vor dem Push genau den eingegebenen Wert. Beide direkten
+Leser liefern sofort aus, `features.value.gamepad` und `simulationOn.value`
+bleiben bis zum nächsten Bild auf ein (Probe B). `sectionSave.ts:214–216`
+übernimmt den Stand. `confirmedSaves.ts:67–73,87–92,137–138` meldet nur
+ein geändertes **Formular** an `settingsVersion`. Das Formular zeigt
+bereits aus. Den übernommenen bestätigten Stand auch bei gleichem
+Formular reaktiv bekannt geben. Das betrifft ebenso die Leser in
+`useKeyboardShortcuts.ts:224–227` und `App.vue:2258–2262`. Beide
+Antwortwege vor dem nächsten Push testen.
+
+### MT-I265 · Mittel · Trotz später Bestätigung bleibt „no answer“ stehen
+
+Nach beiden Zeitgrenzen kommen das eigene `ok(2)` und das passende Bild.
+300 ist bestätigt, keine Sendung oder Änderung mehr offen, der Status
+bleibt rot. Bild vor `ok` ergibt dagegen „saved“ (Probe B).
+`sectionSave.ts:194–200,233–243` räumt `NO_ANSWER` nur beim entscheidenden
+Bild. Auch bei der passenden späten Antwort den zugehörigen
+Zeitüberschreitungshinweis auflösen. Andere Fehler müssen sichtbar bleiben.
+
+### MT-I266 · Mittel · Fehlgeschlagener Listenabruf gibt den alten Schalter frei
+
+Speichern für Gerät B gelingt auf r5, das anschließende Lesen der Liste
+scheitert. Neben der Erfolgsmeldung „simulation on“ bleibt der bedienbare
+Schalter auf aus mit r4 (Probe C). `DevicesSettings.vue:98–110,134–151,236–243`
+ruft auch im Fehlerfall `endOtherSaves` auf. Nach §8 erst mit erfolgreicher
+aktueller Liste freigeben. Bei Fehler die betroffene Zeile sperren oder
+entfernen und ein erneutes Laden ermöglichen. Der nächste Druck muss
+vom bestätigten Wert auf r5 ausgehen.
+
+**Prüfumfang.** 146 Vitest-Fälle, 68 Gateway-Tests mit 16 Subtests und
+12 Offline-Tests der Skripte grün. Kein weiterer Befund zur strikten
+Store-Regel, zur Platzprüfung und zur Reihenfolge von Client-Schluss und
+`unloadrt`. Gegenproben mit lokalen Modulen, extrahierten Vue-Funktionen
+und temporärem Store. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
+CI und gemeldete Mutantenzahlen habe ich nicht nachgeprüft.
+---
