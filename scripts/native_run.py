@@ -1788,6 +1788,8 @@ def _angle_stopped(c, case, job, stopped, prepare) -> dict:
             time.sleep(0.05)
     if not _standstill(c, STAND_S):
         raise Refused(f"{case}: no standstill after the stop")
+    if not stopped:
+        c.request("set_mode", mode=1)   # the refusal is an error: MANUAL clears it before the next line
     time.sleep(0.5)                     # the message comes with the first status after the end
     said = [str(x) for _t, _k, x in c.errors[seen:]]
     read = _vars(c, sorted(nc.G54_ROW) + [5210])

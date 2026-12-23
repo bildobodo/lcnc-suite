@@ -392,6 +392,29 @@ for (const [name, before] of [["a value read while the keypad is open", "open"],
   });
 }
 
+test("an entry begun in a captured position ends with it: a new capture, or a Discard, takes its basis away", async ({ page }) => {
+  const at = (X: number) => ({ ok: true, confirmed: true, values: STORED, current: { X, Y: 20, Z: -5 }, units: "mm" });
+  await open(page, STORED, { capture_g30: at(55) });
+  const capture = page.getByRole("button", { name: "Use Current Position", exact: true });
+  await capture.click();
+  await expect.poll(() => values(page)).toEqual(["55", "20", "-5"]);
+  await begin(page, "X", "55+1");
+  await ctl({ op: "replies", replies: { capture_g30: at(80) } });
+  await capture.click();                               // the press hides the keypad, its entry waits
+  await expect.poll(() => values(page)).toEqual(["80", "20", "-5"]);
+  await field(page, "X").click();
+  await page.keyboard.press("Enter");
+  await expect(ended(page)).toHaveText("Not saved: X 56.000 — enter it again");
+  expect(await values(page), "the new position as it was captured").toEqual(["80", "20", "-5"]);
+  await begin(page, "X", "80+1");
+  await discard(page).click();
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await field(page, "X").click();
+  await page.keyboard.press("Enter");
+  await expect(ended(page)).toHaveText("Not saved: X 81.000 — enter it again");
+  expect(await values(page)).toEqual(["100", "0", "-26.275"]);
+});
+
 test("another axis read while the keypad is open leaves the entry; the section's own save under it carries it", async ({ page }) => {
   await open(page, STORED);
   await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);

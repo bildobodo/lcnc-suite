@@ -899,7 +899,7 @@ class AProbeThatStoppedTurned(_Base):
         self.tick(interp_state=2)
         self.assertEqual(self.said(), [], "the interpreter not through yet")
         self.tick(**self.IDLE)
-        self.assertEqual(self.said(), [(13, "Probe stopped: rotation now 0.0°, was 17.0° — check it and the work zero")])
+        self.assertEqual(self.said(), [(13, "Probe stopped: rotation now 0.000°, was 17.000° — check it and the work zero")])
         self.tick()
         self.assertEqual(len(self.said()), 1)
         self.assertEqual([c for c in self.cmd.calls if c[0] == "mdi"], [("mdi", "o<probe_top_front_edge_angle> call")], "nothing written back")
@@ -928,6 +928,21 @@ class AProbeThatStoppedTurned(_Base):
         use(self, cmd=_Cmd())
         self.tick(rotation_xy=0.0, **self.IDLE)
         self.assertEqual((self.said(), gateway._probe_turn), ([], None))
+
+    def test_a_small_angle_is_told_from_zero(self):
+        current().stat.rotation_xy = 0.04
+        self.probe()
+        self.stop()
+        self.tick(rotation_xy=0.0, **self.IDLE)
+        self.assertEqual([t for _k, t in self.said()], ["Probe stopped: rotation now 0.000°, was 0.040° — check it and the work zero"])
+
+    def test_the_next_probe_does_not_swallow_it(self):
+        self.probe()
+        self.stop()
+        current().stat.rotation_xy = 0.0
+        time.sleep(0.001)
+        self.probe()
+        self.assertEqual((len(self.said()), gateway._probe_turn), (1, None))
 
     def test_no_rotation_no_record_and_an_unread_one_waits(self):
         for rot in (0.0, None):

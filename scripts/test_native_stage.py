@@ -9100,7 +9100,7 @@ def test_the_stopped_angle_probes_judge():
     assert nc.eval_angle_stopped("w", None, kept, 1.0, tool, False)["status"] == "FAIL"
     # the words are the gateway's own
     text = (HERE.parent / "lcnc-gateway" / "gateway.py").read_text()
-    assert 'f"Probe stopped: rotation now {float(now):.1f}°, was {p.rotation:.1f}° — "' in text and '"check it and the work zero"' in text
+    assert 'f"Probe stopped: rotation now {float(now):.3f}°, was {p.rotation:.3f}° — "' in text and '"check it and the work zero"' in text
 
 
 def test_the_cal_candidate_judge():

@@ -1360,8 +1360,8 @@ named exception, an older page's `mdi` with `vars` included (R336).
   holds the order; `probe_routines.py` the checksums). The eight angle
   routines clear the fixture's rotation while they measure and set it in
   their last line. A `probe_run` that ends otherwise with another rotation
-  than it began under is said once ("Probe stopped: rotation now 0.0°, was
-  17.0° — check it and the work zero", `_probe_turn_tick`, OPERATOR_DISPLAY):
+  than it began under is said once ("Probe stopped: rotation now 0.000°, was
+  17.000° — check it and the work zero", `_probe_turn_tick`, OPERATOR_DISPLAY):
   the first status poll begun after the end that shows the interpreter idle
   decides. Nothing is written back.
 - **A change of the switches** (`_machine_state_admission`, the store's

@@ -207,9 +207,14 @@ const g30StoredLine = computed(() => {
   return `Stored: ${state}${g30Dirty.value ? " · draft not saved" : ""}`;
 });
 
+/** The captured position is gone — ended, discarded, replaced by a new one: an
+ *  entry begun in it falls with it. Not after its own save. */
+function captureGone() {
+  if (g30Draft.value?.captured) g30Moves = { ...g30Moves, captures: g30Moves.captures + 1 };
+}
 /** The draft against the new stored state or context; what ended is named. */
 function keepDraft(r: { draft: G30Draft | null; ended: G30Ended | null }) {
-  if (g30Draft.value?.captured && !r.draft) g30Moves = { ...g30Moves, captures: g30Moves.captures + 1 };
+  if (!r.draft) captureGone();
   if (r.draft !== g30Draft.value) g30Draft.value = r.draft;
   if (r.ended) g30Ended.value = r.ended;
 }
@@ -262,6 +267,7 @@ const g30DiscardWhy = computed(() => g30Op.value === "save" ? "Saving — wait f
 const g30DiscardOpen = computed(() => (g30Dirty.value || g30Op.value === "capture") && g30Op.value !== "save");
 function discardG30() {
   if (!g30DiscardOpen.value) return;
+  captureGone();
   g30Draft.value = null;
   g30Ended.value = null;
   draftRev++;
@@ -303,6 +309,7 @@ async function captureG30() {
   }
   // The origin is what the section SHOWS: a stored value that moved meanwhile
   // is said, never swapped in silently (Codex R22 OP22-02).
+  captureGone();
   g30Draft.value = captureDraft(r.current, g30StoredState.value === "unknown" ? null : g30Stored.value, g30Letters.value, t.ctx, ++draftRev);
   g30Ended.value = null;
   const moved = g30Known.value && g30Letters.value.some(l => !sameG30(r.values?.[l], g30Stored.value[l]));

@@ -6036,6 +6036,8 @@ def _probe_turn_begins(conn: "Link") -> None:
     the status its admission has just read — none, or none read: nothing to
     lose or to say."""
     global _probe_turn
+    if _probe_turn is not None and _probe_turn.ended is not None:
+        _probe_turn_tick(time.monotonic(), conn)    # the one before it, not decided yet: said before it is replaced
     rot = getattr(conn.stat, "rotation_xy", None)
     _probe_turn = _ProbeTurn(conn.seq, float(rot), _current_action.get()) if rot else None
 
@@ -6068,7 +6070,7 @@ def _probe_turn_tick(polled_at: float, polled: Optional["Link"]) -> None:
     if abs(float(now) - p.rotation) <= 1e-6:
         return
     _trace.emit("probe.stopped_turned", level="warn", before=p.rotation, after=float(now))
-    _err_notices.append((_PROBE_TURN_KIND, f"Probe stopped: rotation now {float(now):.1f}°, was {p.rotation:.1f}° — "
+    _err_notices.append((_PROBE_TURN_KIND, f"Probe stopped: rotation now {float(now):.3f}°, was {p.rotation:.3f}° — "
                                            "check it and the work zero"))
 
 

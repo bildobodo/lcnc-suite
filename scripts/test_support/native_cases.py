@@ -2383,7 +2383,7 @@ def eval_g54(case: str, read, want: dict, tol: float = CAL_TOL, tol_r: float = E
 
 
 #: the gateway's own words after a probe stopped with the rotation changed
-PROBE_TURNED = "Probe stopped: rotation now 0.0°, was 3.0° — check it and the work zero"
+PROBE_TURNED = "Probe stopped: rotation now 0.000°, was 3.000° — check it and the work zero"
 
 
 def eval_angle_stopped(case: str, read, want: dict, g92: float, said: list, stopped: bool) -> dict:
