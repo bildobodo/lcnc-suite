@@ -160,7 +160,8 @@ standstill is over once its source was seen running for a whole second, `ms` up
 to its return (a shorter run belongs to the standstill); that entry stays as it is, and a
 source that stops again in the same incident gets another. A `milltask` that
 ended while it stood stays beside its successor. `ms` is `null` when the source
-was out of sight in between or came back while the observer slept), `write.slow` (every write over 40 ms), `write.unseen`,
+was out of sight in between, or the observer slept at its return or before
+that second was over), `write.slow` (every write over 40 ms), `write.unseen`,
 `stall.notes_lost`, `stall.observer_gap` (it slept itself: proves nothing,
 triggers nothing; what stood goes on standing until it is seen to move). `milltask` is the one process of that name whose argument
 after `-ini` is exactly this INI path, compared as bytes. A

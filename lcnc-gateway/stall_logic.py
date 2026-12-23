@@ -372,9 +372,8 @@ class Incidents:
             cause.pop("back", None)
             cause["unwatched"] = cause.get("unwatched") or s.state != STANDS
             return
-        if "back" not in cause:
-            cause["back"] = s.since
-            cause["unwatched"] = cause.get("unwatched") or s.gap    # it came back while nobody watched
+        cause.setdefault("back", s.since)
+        cause["unwatched"] = cause.get("unwatched") or s.gap    # it came back, or stopped again, while nobody watched
         if now - s.since >= CALM_NS:
             cause["ended"] = RUNS
             if not cause["unwatched"]:

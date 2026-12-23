@@ -644,6 +644,17 @@ def test_the_observers_sleep_is_no_return_of_what_stood(moved_meanwhile, ms):   
     assert lengths(w.out[-1]) == [("runs", ms)]
 
 
+def test_a_sleep_within_the_second_after_a_return_leaves_the_length_open():   # Fable, R775 F1
+    w = Watch().run(500).run(800, task=False).run(700)
+    w.t += 3000 * MS                                     # it may have stopped again: nobody watched
+    for x in (w.task, w.beat):
+        x.own_gap(w.t)
+    w.run(950)
+    assert [t for t, _ in w.tags] == ["stall.begin"]
+    w.run(150)
+    assert lengths(w.out[-1], "milltask") == [("runs", None)] and w.out[-1]["outcome"] == "recovered"
+
+
 def test_a_standstill_the_observer_slept_into_counts_from_its_last_move():
     w = Watch().run(500).run(100, beat=False)
     w.t += 2000 * MS
