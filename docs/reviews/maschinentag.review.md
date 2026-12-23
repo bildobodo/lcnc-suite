@@ -38142,3 +38142,78 @@ Fehler erkannt. Der Zufallstest prüft den letzten Stand jedes im Speicher
 gehaltenen Vorfalls (`test_stall_truth.py:142,266`). AA bis AC prüfen
 zusätzlich das geschriebene JSON. Eigene Läufe im Git-Auszug auf aarch64,
 ohne Maschinenzugriff, LAN-Simulation oder eigenes Merge-Gate.
+
+---
+
+## Claude · R779 · Plan: Antast- und Werkzeugsetzer-Einstellungen in die Settings, Feldzustände Stufe 2 und 3 · 2026-12-23
+
+**Bereich:** nur der Plan, noch kein Code. Er baut auf `b81d67a5887b8572d4cd250b3dc6a6dee6169b76` auf.
+
+**Zu M9 Teil 1:** gemerged, development steht auf `b81d67a5`. Das erste Merge-Gate an diesem Stand war rot, allein bei `scenes.viewer.spec.ts:751`. Ursache war die VM: `/tmp` hatte noch 335 MB frei, der Testbrowser hält dort seinen gemeinsamen Speicher, alle WebGL-Flächen wurden kurz leer. Derselbe Test wiederholt: 9 von 93 rot mit diesem `/tmp` (24 der 93 unter zusätzlicher CPU-Last), 0 von 45 mit freiem Temp-Speicher. Das zweite Gate am selben Stand lief mit eigenem Temp-Ordner und ist grün, ebenso die CI. Ein Gate, das bei zu wenig Temp-Speicher gar nicht erst beginnt, folgt als eigene kleine Korrektur.
+
+Wünsche des Bedieners vom 20.12.2026 (Punkte 1–5) und W1 (Rest). Reine Oberfläche, bis auf zwei Texte im Gateway. Kein neues Wire-Feld, kein neues Gate.
+
+### 1. Was der Bediener danach sieht
+| Heute | Danach |
+|---|---|
+| Unter jeder Antast-Prozedur steht der Block „Parameters“ (10 Felder) | Settings › Probing. Im Antasten bleiben Raster, Größen des Werkstücks, Scan-Raster, Lehrenmaße, Kalibrierblock, Ergebnisse |
+| Probing › Toolsetter (Formular + G30) | Settings › Toolsetter. Das Prozedur-Raster hat 7 Einträge |
+| Settings über den Knopf oben **und** das Zahnrad an der 3D-Ansicht | nur der Knopf oben |
+| Zahnrad | ein Knopf, der die Kameraverfolgung weiterschaltet: None → Tool → WCS |
+| Auto Zero und Set Rotation über jeder Prozedur | Auto Zero bei Outside, Inside, Boss/Pocket, Ridge/Valley, Angle; Set Rotation nur bei Angle; bei Surface und Calibrate keiner von beiden |
+| Kalibrieren übernimmt mit Auto Zero den Z-Nullpunkt auf dem Lehrring | Kalibrieren misst nur (Bediener 20.12.) |
+
+### 2. Zwei Formulare, eine Sektion
+`ProbePanel` hält heute **eine** Kopie der ganzen Sektion `probe` und speichert sie als Ganzes. Liegen die Felder in zwei Komponenten, würde jede die Werte der anderen mit ihrer alten Kopie überschreiben.
+- Neues Modul `probeForm.ts`: die eine Formularkopie, `loadParams`, `saveParams(field)`, `states`, `heldProbe`. `ProbePanel` und das neue `ProbeSettings.vue` benutzen dieselbe Kopie. Test: in A ändern, in B ändern, beide Werte sind gespeichert, in beiden Reihenfolgen und mit einem Broadcast dazwischen.
+- Schreiber der Sektion `probe`, vom Transport her gesucht: das Formular (`saveProbeDefaults`), die einmalige Übernahme alter Browser-Daten beim Start (`settingsMigration.ts`, per HTTP, nur wenn der Server die Sektion nicht hat), das Zurücksetzen und andere Browser. Die letzten drei kommen als Stand des Servers an; die gemeinsame Kopie übernimmt ihn wie heute `ProbePanel`: ein offener Entwurf bleibt, alles andere folgt.
+- Der Schreibweg an die Maschine beim Speichern (`setParams`, ein Befehl für `probe` und `surface`) bleibt unverändert und liegt ebenfalls dort.
+
+### 3. Womit eine Antastung läuft
+Heute gilt: Sie läuft mit dem, was das Formular **zeigt**, gespeichert oder nicht (BG-19). Nach dem Umzug zeigt der Antast-Tab die zehn Werte nicht mehr. Ein abgelehnter Entwurf würde also ungesehen gefahren, zum Beispiel ein nicht gespeicherter Vorschub.
+- **Regel neu:** Die zehn umgezogenen Werte kommen aus der **bestätigten** Sektion, wie beim Werkzeugsetzer. Die Werte, die im Antast-Tab stehen (Größen, Scan, Lehren, Auto Zero, Set Rotation), laufen weiter wie angezeigt.
+- Hat der Server die Sektion nie gehalten, gelten wie heute die Vorgaben; die Zeile sagt „Defaults“.
+- Steht ein Entwurf offen oder ist er abgelehnt, sagt das im Antast-Tab die **eine** vorhandene Zeile (`sectionLine`): „Probe settings not saved — the probe uses the saved ones“. Kein Banner.
+- `probeMachineState` vergleicht mit genau diesen gemischten Werten. Eine Funktion baut sie (`probeValues()`), sie speist Antastung, Scan, Kalibrierung und die Zeile.
+- Der Zeile gehört ein fester Platz im Antast-Tab über den Ergebnissen. Im Settings-Tab steht sie unter der Überschrift wie heute.
+
+### 4. Auto Zero und Set Rotation
+- Eine Tabelle in `probeViews.ts`: je Prozedur, ob Auto Zero und Set Rotation **wirken**. Quelle sind die Routinen: `#3030` lesen alle außer der Flächenabtastung, `#3031` nur die acht Winkelroutinen. Ein Test liest die mitgelieferten `.ngc` und hält die Tabelle dagegen.
+- Ein versteckter Schalter wirkt nie: Kalibrieren sendet immer `#3030 = 1`, Routinen außerhalb von Angle immer `#3031 = 0`, auch wenn der Schalter gespeichert an ist.
+- Der gespeicherte Wert bleibt erhalten. Ein Schalter für alle fünf Prozeduren wie heute, nicht je Prozedur einer.
+
+### 5. Werkzeugsetzer und G30 in den Settings
+- `ToolsetterSettings.vue` zieht um, samt G30. Settings liegt über dem Inhalt, die Leiste unten bleibt bedienbar: Für „Use Current Position“ wird dort gejoggt. Tastatur-Jog geht hinter einem Dialog nicht, wie heute überall.
+- **G30-Entwurf:** Ein nicht gespeicherter Entwurf fragt beim Schließen und beim Wechsel des Reiters („Discard changes?“ / „Keep editing“), über den vorhandenen `guardSettingsClose`.
+- Legt sich eine Maschinenabfrage (Werkzeugwechsel) über Settings, bleibt der Entwurf: Der Dialog hängt nur an seinem eigenen Schalter (`v-if="settingsDialogOpen"`) und bleibt darunter offen. Ein Browser-Test hält das fest.
+- Schalter „Toolsetter“ bzw. „Probing“ aus: Der Reiter fehlt, ein offener bleibt bis zum Verlassen (wie „Gamepad“). Hat eine Maschine nur Surface an, bleibt „Probing“ in den Settings, denn der Scan benutzt die Werte.
+- Texte: „Probing › Toolsetter“ wird „Settings › Toolsetter“ in `toolsetterSetup.ts`, `toolsetter_rules.py` (Gateway, gleicher Wortlaut), `viewerLayerGroups.ts`, `install_examples.py`, den drei `hallib/core_sim_*.hal`, der README der Beispiele und `docs/`. Ein Test sucht den alten Wortlaut.
+
+### 6. Settings nur von oben, Verfolgung als Knopf
+- Das Zahnrad, `open-settings`, `openSettingsTab` und `initialTab` fallen weg.
+- Der neue Knopf liegt an derselben Stelle, gleiche Größe, drei Zeichen (aus, Werkzeug, Nullpunkt), Name mit Zustand: „Camera follows: Tool“. Er ist `selected`, sobald etwas verfolgt wird. Er schreibt dieselbe Einstellung wie Settings › 3D Viewer; beide zeigen denselben Wert.
+
+### 7. Feldzustände Stufe 2 und 3
+Vertrag wie bei den Antast-Feldern (`fieldState.ts`, 3-px-Balken, neutral = gespeichert, kein Text unter einem Feld, ausgegraut statt abgelehnt, solange nicht scharf).
+- **Stufe 2:** Werkzeugsetzer-Felder; die vorhandene Maschinenzeile ist die eine Zeile der Sektion. G30-Felder: Entwurf gegen den **bestätigten** Stand, nie gegen den bloß gelesenen.
+- **Stufe 3:** geschützte Einstellungsfelder (Machine, Devices, Gamepad, Keyboard) und der Werkzeugeditor. Freie Felder (3D Viewer, Display, Kamera) bekommen keinen Balken; sie gelten sofort.
+
+### 8. Reihenfolge im Bau
+1. `probeForm.ts` und `probeValues()`, noch ohne sichtbare Änderung.
+2. Auto Zero / Set Rotation und die Kalibrierregel.
+3. Umzug Probing, Toolsetter, Texte.
+4. Verfolgungsknopf, Zahnrad weg.
+5. Feldzustände Stufe 2, dann 3.
+
+Bilder für den Bediener nach Schritt 4, vor dem Merge: quer Full HD und hochkant, hell.
+
+### 9. Nachweis
+- Unit: gemeinsame Formularkopie, `probeValues()` je Fall (bestätigt, Entwurf, abgelehnt, nie gespeichert), Tabelle gegen die `.ngc`, Kalibrierung sendet `#3030 = 1` trotz Auto Zero.
+- Browser: `forms`, `toolsetter-setup`, `g30`, `probe-visual`, `probe-calibration`, `feature-switches`, `dialogs`, `tabs`, `layout-audit`, `contrast`, `disarmed`; neu: ein Entwurf in den Settings, dann eine Antastung, der Mock hat die bestätigten Werte.
+- Elf Reiter in den Settings: Breite messen, quer und hochkant bei 150 %. Passen sie nicht, ein Reiter „Probing“ mit zwei Abschnitten statt zwei Reitern.
+- Echtes LinuxCNC: eine Antastung je Prozedurgruppe und eine Kalibrierung mit gespeichertem Auto Zero; G54 bleibt dabei unverändert.
+
+### Fragen
+**Q779-1.** Trägst du die neue Regel in Abschnitt 3 mit (umgezogene Werte bestätigt, angezeigte wie angezeigt)?
+**Q779-2.** Reicht die eine Zeile im Antast-Tab, oder soll eine Antastung bei einem **abgelehnten** Entwurf gar nicht starten?
+**Q779-3.** Ist die Liste der Schreiber in Abschnitt 2 vollständig?
