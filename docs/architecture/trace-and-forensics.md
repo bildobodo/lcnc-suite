@@ -77,14 +77,13 @@ rotate through it) and rotates inside a coordinated section.
 
 ### The launcher
 
-The launcher's two trace lines (`_preflight_trace`, the proc.status loop)
-take the same section through `_trace_append` (the block between `# >>>
+The launcher's one trace line (`_preflight_trace`; `proc.status` is the stall
+observer's since M9) takes the same section through `_trace_append` (the block between `# >>>
 trace-append` and `# <<< trace-append`, which `test_trace_rotation.py`
 extracts): `flock -w 0.02` on `trace.lock`, the open end (`tail -c1`), a
 pending report, the line. The launcher never rotates — a Python writer does,
 under the same lock; the file may run a few launcher lines past its size until
-then. The loss counter lives in the LONG-LIVED caller's shell (the main shell;
-the proc.status loop's own subshell, which starts with `_trace_reset_counts`),
+then. The loss counter lives in the LONG-LIVED caller's shell (the main shell),
 never only in the short `( flock …; printf … )` section; the section's exit
 code says what happened (20 lock open, 21 lock busy, 22 the fragment not
 ended, 23 the report, 24 the line, 30 written after ending a fragment, 153
@@ -124,6 +123,53 @@ dev, ino, size, records, damaged, `cut_last_line`), the generation gaps, the
 damaged lines, `truncated_before` (the window starts before the oldest record
 kept — a RETENTION bound, no proof of lost events) and `tail_missing` (the
 capture came before the window's end).
+
+## The stall observer (M9 part 1, plan v7, Codex R712–R717)
+
+**Why.** "Nothing works any more" on the machine left nothing behind: the
+gateway's own lines stop with the gateway, and the binding's calls hold the GIL
+for as long as they wait. So the watcher is a process of its own, and what the
+gateway knows leaves it without a Python thread.
+
+**The gateway's notes** (`native/stallnote.c`, `stallnote.py`). Two producers,
+each with its own ring of 256 × 64 bytes: the event loop at every heartbeat tick
+(beating / wanted silent, the linuxcncsvr it is bound to) and the ONE command
+thread around the ONE place a command goes to LinuxCNC (`_cmd_blocking`): begin
+(the method's name, never the text), end (returned / not sent / raised, the
+duration). A note makes no system call, no allocation, no page fault (rings
+mlocked, `MADV_DONTFORK`; the clock through the vDSO) and never waits: a full
+ring loses the record and counts it. The first thread that notes owns its ring;
+another one's note is refused and counted (`stall.foreign_note`). A native
+thread that never takes the GIL carries the rings into the named pipe every 5 ms
+(at most 64 records a write = `PIPE_BUF`) and every 50 ms a STAND: what each
+producer did last, kept beside the ring under a sequence lock — an open begin is
+known even when its record was lost and while the binding holds the GIL. A due
+stand goes before any further record. Every snapshot access is `seq_cst`: with
+`relaxed` fields the check mixes generations on aarch64 (2.9 million of 1.0
+billion, measured 2026-12-23), as built none of 432 million.
+
+**The observer** (`stall_observer.py`, what it concludes in `stall_logic.py`:
+no clock, no /proc). Started by the launcher, it ends with it and with the
+gateway. Every 50 ms: `milltask`'s context switches (none for 0.5 s = it
+stands), the last beat (0.3 s), the open command. Its lines: `stall.begin` /
+`stall.cause_added` / `stall.end` (one incident at a time, over when every
+source that can be judged ran for 1 s; nothing left to judge is `unresolved`,
+never "recovered"), `write.slow` (every write over 40 ms, with `complete` = no
+write between the two stands went unseen), `write.unseen`, `stall.notes_lost`,
+`stall.observer_gap` (it slept itself: proves nothing, triggers nothing). A
+stand older than 150 ms says nothing about now: the command thread is then
+unknown (`open: null`), never "nothing open". The record of an incident is
+written with its first sample — what follows may never come.
+
+**The build.** The launcher compiles the library when its source changed (the
+name carries the source's hash; a pull and a restart are enough). Without a
+compiler or a pipe everything runs, the notes are "not available": a line in
+`gateway.log`, `stall.notes` at level warn.
+
+**Limits.** The claim "no system call, no page fault" is for the C path once it
+ran, not for the Python call site. No screen = the heartbeat is wanted silent:
+then only `milltask` is watched. After a jam of the pipe (about 6 s of stands)
+the oldest notes come first and the newest are counted as lost.
 
 ## The browser's measuring instrument (P2's)
 
@@ -214,6 +260,13 @@ the evaluator's rule: docs/architecture/safety-and-permissions.md "The
 watchdog's receipt-gap telemetry".
 
 ## Tests
+
+The stall observer: `test_stallnote.py` (the C core's own checks —
+`native/stallnote_check.c` plain, under ThreadSanitizer and AddressSanitizer;
+a million notes under a seccomp filter that kills on any system call, with its
+counter-check), `test_stall_logic.py`, `test_stall_observer.py` (real
+processes: a stand-in `milltask`, a gateway that only notes).
+
 
 - `lcnc-gateway/test_trace_rotation.py` — real processes: two writers across
   ~25 rotations (every record exactly once), a foreign rotation followed at

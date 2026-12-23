@@ -306,6 +306,18 @@ def test_end_test_resources_removes_the_clone_with_the_probe_host(tmp_path):
     assert not src.exists() and state["test_ended"]
 
 
+# ── the stall observer (M9) ──────────────────────────────────────────────
+def test_the_stall_observer_passes_only_when_it_watches_this_gateway():
+    notes = {"proc": "gateway", "pid": 7, "tag": "stall.notes", "state": "on"}
+    watch = {"pid": 9, "tag": "stall.observer", "gateway": 7}
+    found = {"pid": 9, "tag": "stall.milltask", "state": "resolved", "milltask": 11}
+    assert ic.eval_stall_notes([notes, watch, found], 7)["status"] == "PASS"
+    assert ic.eval_stall_notes([watch, found], 7)["status"] == "incomplete"
+    assert ic.eval_stall_notes([{**notes, "state": "unavailable", "why": "no cc"}, watch, found], 7)["status"] == "FAIL"
+    assert ic.eval_stall_notes([notes, watch], 7)["status"] == "FAIL"
+    assert ic.eval_stall_notes([notes, {**watch, "gateway": 8}, found], 7)["status"] == "FAIL"
+
+
 # ── the safety chain proven positively (FI329-01) ────────────────────────
 T0 = 100.0
 GOOD_EVENTS = [{"proc": "gateway", "pid": 7, "tag": "hal.socket_connected"},

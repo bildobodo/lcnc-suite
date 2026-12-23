@@ -326,17 +326,15 @@ def _bash(folder: Path, script: str) -> subprocess.CompletedProcess:
 
 
 def test_the_launcher_writes_its_lines_only_through_the_section():
-    """Both launcher sites (`_preflight_trace`, the proc.status loop) go
-    through `_trace_append`; no other line of the launcher appends to the
-    trace (a `>>` per line alone was the pre-P3 path)."""
+    """The launcher's one site (`_preflight_trace`; the proc.status line is
+    stall_observer.py's since M9) goes through `_trace_append`; no other line
+    of the launcher appends to the trace (a `>>` per line alone was the pre-P3
+    path)."""
     text = LAUNCHER.read_text()
     outside = text.replace(_launcher_block(), "")
     assert not re.search(r'>>\s*"\$LCNC_RESOLVED_LOG_DIR/trace\.ndjson"', outside)
     pre = outside[outside.index("_preflight_trace() {"):]
     assert "_trace_append" in pre[:pre.index("\n}\n")]
-    loop = outside[outside.index("_start_proc_status_loop() {"):]
-    loop = loop[:loop.index("\n}\n")]
-    assert "_trace_reset_counts" in loop and '_trace_append "$(printf' in loop
 
 
 def test_the_launcher_line_goes_in_and_a_held_lock_is_counted_then_reported(tmp_path):
@@ -395,20 +393,6 @@ echo "after=$_TRACE_LOST frag=$_TRACE_FRAGMENTS"
     rest = [json.loads(x) for x in tail[1:]]
     assert [x["tag"] for x in rest] == ["trace.write_lost", "l.next"], rest
     assert rest[0]["why"] == {"EFBIG": 1}
-
-
-def test_the_proc_status_loop_counts_in_its_own_shell(tmp_path):
-    """The loop's shell is long-lived: it starts with its own count (none
-    inherited from the main shell) and keeps it across its lines."""
-    r = _bash(tmp_path, r'''
-_trace_count_loss lock_busy
-( _trace_reset_counts; echo "loop=$_TRACE_LOST"; _trace_append '{"t_wall_ns":1,"tag":"p"}'; echo "loop_after=$_TRACE_LOST" )
-echo "main=$_TRACE_LOST"
-''')
-    assert r.returncode == 0, r.stderr
-    assert "loop=0" in r.stdout and "loop_after=0" in r.stdout and "main=1" in r.stdout
-    tags = [json.loads(x)["tag"] for x in (tmp_path / "trace.ndjson").read_bytes().splitlines()]
-    assert tags == ["p"]
 
 
 # Codex R750 MT-I211: a write's thread keeps its records until the write is out

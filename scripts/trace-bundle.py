@@ -11,12 +11,14 @@ Reads (paths resolved via lcnc_paths.resolve() or --log-dir, default
   - hal_watchdog.log     (HB-RECV / HB-RISING instrumentation)
   - launcher.log         (bash launcher; [HH:MM:SS.mmm])
   - hal_sample.csv       (halsampler -t output, prefixed sample number)
+  - stalls/*.json        (the stall observer's records of the last minutes)
 
 Writes (into --out):
   - trace-merged.ndjson — full structured stream
   - trace-merged.log    — human-readable, timeline-sorted
   - crash-snapshot.log  — crash.log's generations (never merged into the
                           timeline: the trace carries every crash.* event)
+  - stalls/             — those records, copied
   - bundle.json         — the requested window, the capture bound, the
                           sources (name, dev, ino, size, records, damaged),
                           gaps, truncated_before / tail_missing
@@ -292,6 +294,36 @@ def copy_crash_log(log_dir: str, out_dir: str) -> dict:
             "gaps": [f"{CRASH_NAME}.{n}" for n in snap.gaps], "lock": snap.lock,
             "capture_bound_ns": snap.capture_bound_ns, "errors": snap.errors,
             "open_ends": open_ends, "damaged": {k: v for k, v in damaged.items() if v}}
+
+
+#: how far back a stall's record still belongs to the bundle
+STALLS_BACK_S = 600
+
+
+def copy_stalls(log_dir: str, out_dir: str, *, now: Optional[float] = None) -> List[str]:
+    """The stall observer's records written in the last ten minutes: why
+    nothing moved right before a trip."""
+    src, names = os.path.join(log_dir, "stalls"), []
+    now = time.time() if now is None else now
+    try:
+        found = sorted(n for n in os.listdir(src) if n.endswith(".json"))
+    except FileNotFoundError:
+        return []
+    for name in found:
+        path = os.path.join(src, name)
+        try:
+            if now - os.path.getmtime(path) > STALLS_BACK_S:
+                continue
+            with open(path) as f:
+                text = f.read()
+        except OSError as e:
+            sys.stderr.write(f"[bundler] {name}: {e}\n")
+            continue
+        os.makedirs(os.path.join(out_dir, "stalls"), exist_ok=True)
+        with open(os.path.join(out_dir, "stalls", name), "w") as f:
+            f.write(_redact(text))
+        names.append(name)
+    return names
 
 
 def _is_json(line: str) -> bool:
@@ -668,6 +700,7 @@ def main() -> int:
     write_log(all_events, log_path)
     crash = copy_crash_log(_LOG_DIR, args.out)
     manifest = bundle_manifest(account, window, trip, waited_s, crash)
+    manifest["stalls"] = copy_stalls(_LOG_DIR, args.out)
     with open(os.path.join(args.out, "bundle.json"), "w") as f:
         f.write(_redact(json.dumps(manifest, indent=1)) + "\n")
 

@@ -405,9 +405,11 @@ RULES: tuple[Rule, ...] = (
          live=("twp-buttons",)),
     Rule(("lcnc-gateway/gateway.py", "lcnc-gateway/status_runtime.py",
           "lcnc-gateway/ws_fanout.py", "lcnc-gateway/hal_*.py", "lcnc-gateway/session_bind.py",
-          "lcnc-gateway/lcnc_trace.py", "lcnc-gateway/err_*.py", "examples/sim_config/hallib/lcnc_webui.hal"),
+          "lcnc-gateway/lcnc_trace.py", "lcnc-gateway/err_*.py", "lcnc-gateway/stallnote.py",
+          "lcnc-gateway/native/stallnote.c", "examples/sim_config/hallib/lcnc_webui.hal"),
          "the status loop and the safety chain (lcnc_trace: every process's console and crash hooks; "
-         "err_*: the message reader, its stream and the write admission — F-FLOOD)",
+         "err_*: the message reader, its stream and the write admission — F-FLOOD; stallnote: the notes the "
+         "heartbeat loop and the command thread leave — M9)",
          live=("perf-matrix",)),
     Rule(("scripts/twp_*_check.py", "scripts/test_support/err_observer.py"),
          "the TWP drivers and the message observer they read LinuxCNC's messages from (F-FLOOD MT528-05)",

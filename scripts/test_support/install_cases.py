@@ -207,6 +207,21 @@ def eval_clean_clone(porcelain: str) -> dict:
 
 
 # ── the started suite's safety chain (FI329-01) ──────────────────────────
+def eval_stall_notes(events: list, gw_pid: int | None) -> dict:
+    """The launcher built the C library on its own way, the gateway's notes are
+    on, and the observer watches this gateway and found its milltask."""
+    case = "start-stall-observer"
+    notes = [e for e in events if e.get("tag") == "stall.notes" and e.get("pid") == gw_pid]
+    if not notes:
+        return row(case, "incomplete", "no stall.notes of this gateway")
+    if notes[-1].get("state") != "on":
+        return row(case, "FAIL", f"the gateway's notes are {notes[-1].get('state')}: {notes[-1].get('why')}")
+    own = {e.get("pid") for e in events if e.get("tag") == "stall.observer" and e.get("gateway") == gw_pid}
+    if not any(e.get("tag") == "stall.milltask" and e.get("state") == "resolved" and e.get("pid") in own for e in events):
+        return row(case, "FAIL", "no observer of this gateway found its milltask")
+    return row(case, "PASS", "the gateway's notes are on, its observer watches milltask")
+
+
 def eval_safety(frames: list, events: list, hal: dict, gw_pid: int | None, gw_start: float | None) -> dict:
     """POSITIVE proof that the started instance's safety chain is in place —
     an absent banner alone is none (evaluate_safety_chain answers None for an

@@ -47,6 +47,7 @@ import session_bind as _session_bind
 import err_client as _errc            # F-FLOOD: the message reader's stream (the gateway reads no NML errors)
 import coord_basis as _cb             # F-G5X step 1: the coordinate basis (pure)
 import ini_start_record as _isr       # F-G5X step 1: the instance's INI start record
+import stallnote as _stallnote        # M9: notes for the stall observer (no-ops until the lifespan starts them)
 from lcnc_iface import COMMAND_METHODS   # op() admits only these names
 
 # ---- Session binding: die with the launcher (2026-09-13) ----
@@ -1496,6 +1497,14 @@ _heartbeat_task: Optional[asyncio.Task] = None
 
 
 async def _heartbeat_loop():
+    try:
+        await _heartbeats()
+    except asyncio.CancelledError:
+        _stallnote.beat(False)   # it ends on purpose: no stall
+        raise
+
+
+async def _heartbeats():
     """Independent HAL heartbeat — decoupled from status processing.
 
     Toggles at POLL_HZ while a screen LIVES (HeartbeatLife: its signs, not
@@ -1553,8 +1562,11 @@ async def _heartbeat_loop():
         if _hb_life.tick(_hb_pre_send, _latched, (_basis["read"] or [_basis["arrival"]])[0]):
             _hal_last_hb = not _hal_last_hb
             _hal_send({"heartbeat": _hal_last_hb, "connected": _hal_connected()})
-        elif _hb_life.held:
-            _hal_send({"heartbeat": False, "connected": False})
+            _stallnote.beat(True, *(_bound_instance or (0, 0)))
+        else:
+            if _hb_life.held:
+                _hal_send({"heartbeat": False, "connected": False})
+            _stallnote.beat(False, *(_bound_instance or (0, 0)))
         if _beat and not _hb_life.beating:
             _trace.emit("hal.heartbeat_ended", level="warn", clients=len(_clients),
                         silent_ms=round((_hb_pre_send - (_hb_life.last_sign or 0.0)) * 1000))
@@ -7103,8 +7115,15 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             _note_write()   # the quiet send's hold (Q-F16-1 v3.1 A)
             before = _cmd_serial(conn.cmd)
             try:
-                getattr(conn.cmd, command.name)(*args)
-                if before is not None and _cmd_serial(conn.cmd) == before:
+                noted = _stallnote.RAISED
+                _stallnote.begin(command.name)   # the ONE place a command goes to LinuxCNC
+                try:
+                    getattr(conn.cmd, command.name)(*args)
+                    sent = before is None or _cmd_serial(conn.cmd) != before
+                    noted = _stallnote.RETURNED if sent else _stallnote.NOT_SENT
+                finally:
+                    _stallnote.end(noted)
+                if not sent:
                     _trace.emit("lcnc.write_not_sent", level="error", op=command.name, serial=before)
                     raise _NotSent(NOT_SENT)
             except BaseException as e:
@@ -18355,6 +18374,13 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # Asyncio loop exists only after lifespan startup — wire the
     # unhandled-task hook here so uvicorn's own handler is preserved.
     _trace.install_asyncio_handler("gateway")
+    # The stall observer's notes (M9), before the first beat. Without them
+    # everything runs as it is — said once, loudly.
+    _notes = _stallnote.start(os.environ.get("LCNC_STALL_PIPE", ""),
+                              lambda why: _trace.emit("stall.notes_failed", level="error", error=why))
+    _trace.emit("stall.notes", level="warn" if _notes["state"] == "unavailable" else "info", **_notes)
+    if _notes["state"] == "unavailable":
+        print(f"[STALL] a stall will not name the open command — notes not available: {_notes['why']}", flush=True)
     # === IDLE-GATEWAY DIAGNOSTICS === start the status poller from lifespan
     # rather than waiting for the first WS connect, so the [IDLE] log fires
     # during the pre-first-client window. The poller's `if not _clients`

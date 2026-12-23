@@ -64,6 +64,10 @@ test("a reload and a closed tab say going away (1001)", async ({ page }) => {
   const session = await page.evaluate(() => sessionStorage.getItem("lcnc-session-id"));
   const codes = async () => (await ctlQuery({ op: "lastHellos" })).closes
     .filter((c: any) => c.session === session).map((c: any) => c.code);
+  // the page has everything it loads: a fetch still on its way when the page
+  // reloads (the 3D labels' font) reaches the mock without the id the HTTP
+  // record gives it, and the gate's replay is red (merge gates mg-stops1, mg-order)
+  await page.waitForLoadState("networkidle");
   await page.reload();
   await expectArmed(page);
   await expect.poll(codes).toEqual([1001]);

@@ -249,3 +249,17 @@ def test_a_generation_left_open_keeps_its_boundary_in_the_crash_snapshot(tmp_pat
     assert [r.get("tag") for r in rows] == ["crash.after"], (out / "crash-snapshot.log").read_text()
     assert account["open_ends"] == ["crash.log.1"]
     assert account["damaged"] == {"crash.log.1": 1}
+
+
+def test_the_stall_records_of_the_last_minutes_come_along(tmp_path):
+    folder, out = tmp_path / "stalls", tmp_path / "out"
+    folder.mkdir()
+    for name, age in (("new.json", 30), ("old.json", 3600), ("half.tmp", 1)):
+        (folder / name).write_text(json.dumps({"url": "/ws?token=secret1"}))
+        os.utime(folder / name, (time.time() - age,) * 2)
+    tb = _bundler()
+    assert tb.copy_stalls(str(tmp_path), str(out)) == ["new.json"]
+    assert [p.name for p in (out / "stalls").iterdir()] == ["new.json"]
+    assert "secret1" not in (out / "stalls" / "new.json").read_text()
+    assert tb.copy_stalls(str(out), str(tmp_path / "none")) == ["new.json"]
+    assert tb.copy_stalls(str(folder), str(out)) == []

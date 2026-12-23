@@ -13074,6 +13074,20 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Tests.** `test_controller_rest.py` (the rule), `test_rest_gateway.py` (through the handlers: what reaches the controller), `test_cal_gateway.py`, `choices.spec.ts` (the amber key, Manual once more, both orders of reply and status).
 
+## 2026-12-23 — Why nothing moves any more is recorded from outside (M9 part 1, plan v7, Codex R712–R717)
+
+**What was wrong.** On the machine the UI now and then answered nothing for a while, and nothing said why: what the gateway writes stops with the gateway, and a call of the binding holds the GIL for its whole wait.
+
+**Decision.** A process of its own beside the gateway, started by the launcher, watches `milltask`'s context switches and the gateway's heartbeat and samples every thread when one of them stands. The gateway leaves its notes (heartbeat, a command's begin and end) in memory rings; a native thread that never takes the GIL carries them into a pipe. Part 1 only records. Nothing in the control path waits for it or reads it.
+
+**Why native code in the gateway.** A note must leave the process while the binding holds the GIL — exactly then the open command is the answer. A Python sender would wait for the GIL; `os.write` on the command thread is a system call that can wait for a page. The library is about 400 lines, touches no Python object and allocates nothing after its start; should it crash, the gateway ends and the HAL chain trips: safe, but an outage.
+
+**Changed while building.** A stand counts as fresh for 150 ms, not 300: at the trigger the last beat is 0.3 s old and the last stand, up to 50 ms younger, was still called fresh — "no open command" was then a claim of the past (one of twelve runs with a stopped gateway). A due stand without room keeps the records in the rings instead of losing them.
+
+**Rejected.** A shared memory page (each entry replaces the one before; plan v3). A fixed highest duration as the acceptance: on a kernel without real time a maximum proves nothing, so the shape is proven (no system call, no page fault). Restarting the observer when it dies: the trace names its end.
+
+**Tests.** `test_stallnote.py`, `test_stall_logic.py`, `test_stall_observer.py`; the install probe's `start-stall-observer`.
+
 ## 2026-12-22 — An older command does not undo a stop (order at the held lock, plan v2.1, Codex R758 / R766 / R767 / R771)
 
 **What was wrong.** At the command lock a stop has its turn in the order of arrival, but a page's own queue is not in that line. `G0` and `M3` from one page, a Spindle Stop from another between them: the stop answered ok, then the M3 — pressed before the stop — started the spindle. The same with Resume, Pause, Resume and with Machine On, Off, On. Jogs had their rule since R711.

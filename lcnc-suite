@@ -319,9 +319,9 @@ _reap_children() {
         kill -TERM -- -"$VITE_PGID" 2>/dev/null || true
     fi
     type _stop_hal_sampler >/dev/null 2>&1 && _stop_hal_sampler
-    type _stop_proc_status_loop >/dev/null 2>&1 && _stop_proc_status_loop
+    type _stop_observer >/dev/null 2>&1 && _stop_observer
 }
-trap '_EXIT_RC=$?; rm -f "$LCNC_FIFO" 2>/dev/null; _reap_children; _log "EXIT trap fired rc=$_EXIT_RC"' EXIT
+trap '_EXIT_RC=$?; rm -f "$LCNC_FIFO" ${LCNC_STALL_PIPE:+"$LCNC_STALL_PIPE"} 2>/dev/null; _reap_children; _log "EXIT trap fired rc=$_EXIT_RC"' EXIT
 
 # ── uvicorn loop: stdlib asyncio, pinned ──
 # uvloop was A/B-tested (Experiment 3) and REJECTED: it produced 600 ms–1.6 s
@@ -409,9 +409,8 @@ _wait_or_kill() {
 # writer's check and its write, a fragment glued to this line. The launcher
 # never rotates (a Python writer does, under the same lock; the file may run
 # a few lines past its size until then). No lock, no line — nothing is
-# written unlocked: the loss is counted HERE, in the long-lived caller's
-# shell (the main shell, the proc.status loop's own), and the next section
-# that gets through writes `trace.write_lost` first; a fragment this shell
+# written unlocked: the loss is counted HERE, in the main shell, and the next
+# section that gets through writes `trace.write_lost` first; a fragment this shell
 # closed is reported the same way (`trace.fragment_closed`).
 _TRACE_LOST=0
 _TRACE_LOST_SINCE=0
@@ -419,9 +418,6 @@ _TRACE_FRAGMENTS=0
 declare -A _TRACE_LOST_WHY=()
 _TRACE_LOST_NOTED=" "
 if command -v flock >/dev/null 2>&1; then _TRACE_FLOCK=1; else _TRACE_FLOCK=0; fi
-_trace_reset_counts() {  # a new long-lived caller (the proc.status loop) counts its own
-  _TRACE_LOST=0; _TRACE_LOST_SINCE=0; _TRACE_FRAGMENTS=0; _TRACE_LOST_WHY=(); _TRACE_LOST_NOTED=" "
-}
 _trace_count_loss() {  # why
   local why="$1"
   _TRACE_LOST=$((_TRACE_LOST + 1))
@@ -607,60 +603,41 @@ _stop_hal_sampler() {
     fi
 }
 
-# === TEMP PROC-STATUS PROBE === sample /proc/<gateway_pid>/status every 1s
-# and append a structured event to trace.ndjson so the bundler can
-# correlate gateway memory / context-switch counts against [LAG] events.
-# Cheap (~50us per sample) and runs in a separate bash subshell so a hang
-# in the proc read can't block our trap path.
-PROC_STATUS_PID=""
+# ── The stall observer (M9) ──
+# Why does nothing move any more? stall_observer.py watches milltask and the
+# gateway from outside, samples their threads when one stands, and writes the
+# gateway's proc.status line every second. The gateway's notes (heartbeat, the
+# command that is open) reach it through a named pipe, written by a small C
+# library built here when its source changed: a pull and a restart are enough.
+# Nothing waits for any of it; without a compiler it runs without the notes.
+OBSERVER_PID=""
 
-_start_proc_status_loop() {
-    local gw_pid="$1"
-    local mode="$2"
-    if [[ -z "$gw_pid" ]]; then return; fi
-    (
-        # Run until the gateway exits OR we get SIGTERM.
-        trap 'exit 0' TERM INT
-        # this loop's shell is the long-lived caller of its trace lines: it
-        # counts and reports its OWN losses (P3; the main shell's stay there)
-        _trace_reset_counts
-        while kill -0 "$gw_pid" 2>/dev/null; do
-            if [[ -r "/proc/$gw_pid/status" ]]; then
-                local rss="0" thr="0" vol="0" nvol="0"
-                while IFS= read -r line; do
-                    case "$line" in
-                        VmRSS:*)             rss=$(echo "$line"          | awk '{print $2}') ;;
-                        Threads:*)           thr=$(echo "$line"          | awk '{print $2}') ;;
-                        voluntary_ctxt*)     vol=$(echo "$line"          | awk '{print $2}') ;;
-                        nonvoluntary_ctxt*)  nvol=$(echo "$line"         | awk '{print $2}') ;;
-                    esac
-                done < "/proc/$gw_pid/status"
-                # schedstat field 2 = cumulative ns the gateway was runnable
-                # but waiting for a CPU (run-queue wait). Rising fast between
-                # samples = CPU starvation — the direct signal behind the
-                # event-loop stalls that lag.window catches only after the fact.
-                local rq_wait_ns="0"
-                if [[ -r "/proc/$gw_pid/schedstat" ]]; then
-                    read -r _ss_oncpu rq_wait_ns _ss_slices < "/proc/$gw_pid/schedstat" 2>/dev/null || rq_wait_ns="0"
-                fi
-                # NDJSON line — same schema as gateway/hal_reader emit —
-                # in the trace's coordinated section (_trace_append, P3).
-                local now_ns
-                now_ns=$(date +%s%N)
-                _trace_append "$(printf '{"t_wall_ns":%s,"t_mono_ms":0,"proc":"launcher","pid":%s,"tag":"proc.status","level":"info","gw_pid":%s,"vm_rss_kb":%s,"threads":%s,"voluntary_ctxt":%s,"nonvoluntary_ctxt":%s,"rq_wait_ns":%s}' \
-                    "$now_ns" "$$" "$gw_pid" "$rss" "$thr" "$vol" "$nvol" "$rq_wait_ns")"
-            fi
-            sleep 1
-        done
-    ) &
-    PROC_STATUS_PID=$!
-    _log "$mode proc.status loop started pid=$PROC_STATUS_PID (watching gw_pid=$gw_pid)"
+_prepare_stall_notes() {  # before the gateway starts
+    local mode="$1" said
+    said="$(timeout 30 python3 "$GATEWAY_DIR/stallnote.py" --build 2>&1)" || true
+    echo "${said:-stallnote: NOT AVAILABLE — the build step did not answer}"
+    _log "$mode ${said:-stallnote: the build step did not answer}"
+    LCNC_STALL_PIPE="$(mktemp -u /tmp/lcnc-stall.XXXXXX)"
+    if mkfifo -m 600 "$LCNC_STALL_PIPE"; then
+        export LCNC_STALL_PIPE
+    else
+        echo "WARNING: no pipe for the stall observer — it runs without the gateway's notes" >&2
+        LCNC_STALL_PIPE=""
+    fi
 }
 
-_stop_proc_status_loop() {
-    if [[ -n "$PROC_STATUS_PID" ]]; then
-        kill -TERM "$PROC_STATUS_PID" 2>/dev/null || true
-        PROC_STATUS_PID=""
+_start_observer() {
+    local gw_pid="$1" mode="$2"
+    if [[ -z "$gw_pid" ]]; then return; fi
+    python3 "$GATEWAY_DIR/stall_observer.py" --gateway "$gw_pid" --ini "$INI_FILE" --pipe "${LCNC_STALL_PIPE:-}" &
+    OBSERVER_PID=$!
+    _log "$mode stall observer started pid=$OBSERVER_PID (watching gw_pid=$gw_pid)"
+}
+
+_stop_observer() {
+    if [[ -n "$OBSERVER_PID" ]]; then
+        kill -TERM "$OBSERVER_PID" 2>/dev/null || true
+        OBSERVER_PID=""
     fi
 }
 
@@ -704,7 +681,7 @@ if [[ "$DEV" == "1" ]]; then
     _log "DEV _term: waiting for gateway pid=$GATEWAY_PID (≤2s, then SIGKILL)"
     _wait_or_kill "$GATEWAY_PID" "DEV"
     _stop_hal_sampler
-    _stop_proc_status_loop
+    _stop_observer
     _log "DEV _term: gateway reaped, exit 0"
     exit 0
   }
@@ -726,11 +703,12 @@ if [[ "$DEV" == "1" ]]; then
   # the trap above can signal it. Gateway exit (clean or crash) propagates:
   # we kill Vite, wait for reaping, and exit with the gateway's status.
   # No respawn — crash is operator-diagnosable, not silently retried.
+  _prepare_stall_notes "DEV"
   setsid python3 -m uvicorn gateway:app --host "$HOST" --port "$PORT" --app-dir "$GATEWAY_DIR" "${UVICORN_LOOP[@]}" "${UVICORN_COLOR[@]}" "${UVICORN_GRACEFUL[@]}" "${UVICORN_WS[@]}" &
   GATEWAY_PID=$!
   _log "DEV gateway started pid=$GATEWAY_PID"
   _start_hal_sampler "DEV"
-  _start_proc_status_loop "$GATEWAY_PID" "DEV"
+  _start_observer "$GATEWAY_PID" "DEV"
   # `|| status=$?` keeps set -e from killing us when the gateway exits
   # non-zero (e.g. status=143 after SIGTERM). We need to propagate the
   # status to LinuxCNC's Cleanup via `exit "$status"` below.
@@ -796,7 +774,7 @@ _term() {
   _log "PROD _term: waiting for gateway pid=$GATEWAY_PID (≤2s, then SIGKILL)"
   _wait_or_kill "$GATEWAY_PID" "PROD"
   _stop_hal_sampler
-  _stop_proc_status_loop
+  _stop_observer
   _log "PROD _term: gateway reaped, exit 0"
   exit 0
 }
@@ -807,11 +785,12 @@ trap _term INT TERM HUP
 # wait returns, the launcher exits with the gateway's status, which
 # triggers LinuxCNC's Cleanup phase. No respawn — crash is operator-
 # diagnosable, not silently retried.
+_prepare_stall_notes "PROD"
 setsid python3 -m uvicorn gateway:app --host "$HOST" --port "$PORT" --app-dir "$GATEWAY_DIR" "${UVICORN_LOOP[@]}" "${UVICORN_COLOR[@]}" "${UVICORN_GRACEFUL[@]}" "${UVICORN_WS[@]}" &
 GATEWAY_PID=$!
 _log "PROD gateway started pid=$GATEWAY_PID"
 _start_hal_sampler "PROD"
-_start_proc_status_loop "$GATEWAY_PID" "PROD"
+_start_observer "$GATEWAY_PID" "PROD"
 # `|| status=$?` keeps set -e from killing us when the gateway exits
 # non-zero (e.g. status=143 after SIGTERM). We need to propagate the
 # status to LinuxCNC's Cleanup via `exit "$status"` below.

@@ -299,6 +299,9 @@ def safety():
         rows = [ic.eval_safety(frames, events, hal, ctx.get("gw_pid"), ctx["t_ready"])]
         if rows[0]["status"] != "PASS":
             raise StepFailed(rows, "the safety chain is not proven")
+        rows.append(ic.eval_stall_notes(events, ctx.get("gw_pid")))
+        if rows[-1]["status"] != "PASS":
+            raise StepFailed(rows, "the stall observer does not watch")
         return rows
     return ("safety", step)
 

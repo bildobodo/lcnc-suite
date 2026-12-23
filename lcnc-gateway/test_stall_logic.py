@@ -1,0 +1,418 @@
+"""The stall observer's conclusions (plan v7; the numbers are its cases)."""
+import struct
+import zlib
+
+import pytest
+
+import stall_logic as L
+from stall_logic import MS, Frames, Incidents, Notes, Source
+
+
+def raw(type_, seq, t, w=(0, 0, 0, 0), code=0, part=0, parts=1):
+    body = struct.pack("<IBBBBQQ4QI", L.MAGIC, type_, code, part, parts, seq, t, *w, 0)
+    return body + struct.pack("<I", zlib.crc32(body))
+
+
+def kind(name):
+    return struct.unpack("<QQ", name.encode()[:16].ljust(16, b"\0"))
+
+
+class Gateway:
+    """The producers as stallnote.c keeps them; `lose` = the ring was full."""
+
+    def __init__(self):
+        self.f = dict(lseq=0, beat=(0, 0, 0, 0), wseq=0, begin=(0, 0, 0, 0), end=(0, 0, 0, 0), ends=0)
+        self.ring = [[], []]
+        self.done, self.lost_ring, self.lost_pipe = [0, 0], [0, 0], [0, 0]
+        self.ends_done = self.stand_no = self.stands_lost = 0
+        self.clear = [1, 1]
+
+    def _push(self, i, data, lose):
+        if lose:
+            self.lost_ring[i] += 1
+        else:
+            self.ring[i].append(data)
+
+    def beat(self, t, on=1, ident=(9, 8), lose=False):
+        self.f["lseq"] += 1
+        self.f["beat"] = (on, t, *ident)
+        self._push(0, (L.BEAT, self.f["lseq"], raw(L.BEAT, self.f["lseq"], t, (*ident, 0, 0), on)), lose)
+
+    def begin(self, t, op="mdi", lose=False):
+        self.f["wseq"] += 1
+        call = self.f["begin"][2] + 1
+        self.f["begin"] = (*kind(op), call, t)
+        self._push(1, (L.BEGIN, self.f["wseq"], raw(L.BEGIN, self.f["wseq"], t, (*kind(op), call, 0))), lose)
+
+    def end(self, t, outcome=0, lose=False):
+        self.f["wseq"] += 1
+        self.f["ends"] += 1
+        call, dur = self.f["begin"][2], t - self.f["begin"][3]
+        self.f["end"] = (call, outcome, t, dur)
+        self._push(1, (L.END, self.f["wseq"], raw(L.END, self.f["wseq"], t, (dur, 0, call, self.f["ends"]), outcome)), lose)
+
+    def send(self, i, pipe_full=False):
+        out = b""
+        for type_, seq, data in self.ring[i]:
+            self.done[i] = seq
+            self.ends_done += type_ == L.END
+            self.lost_pipe[i] += pipe_full
+            out += b"" if pipe_full else data
+        self.ring[i] = []
+        return out
+
+    def stand(self, t, late=0):
+        self.stand_no += 1
+        f, cl, cw = self.f, *self.clear
+        zero = (0, 0, 0, 0)
+        w = [(late, self.stands_lost, 0, 0),
+             (f["lseq"] if cl else 0, self.done[0], self.lost_ring[0], self.lost_pipe[0]),
+             f["beat"] if cl else zero,
+             (f["wseq"] if cw else 0, self.done[1], self.lost_ring[1], self.lost_pipe[1]),
+             f["begin"] if cw else zero, f["end"] if cw else zero,
+             (f["ends"] if cw else 0, self.ends_done, 0, 0), zero]
+        code = [1, cl, cl, cw, cw, cw, cw, 1]
+        return b"".join(raw(L.STAND, self.stand_no, t, w[i], code[i], i, 8) for i in range(8))
+
+    def flow(self, t):
+        return self.stand(t) + self.send(0) + self.send(1)
+
+
+class Reader:
+    def __init__(self):
+        self.frames, self.notes = Frames(), Notes()
+
+    def read(self, data):
+        return [row for r in self.frames.feed(data) for row in self.notes.take(r)]
+
+
+@pytest.fixture
+def gw():
+    return Gateway()
+
+
+# -- the frames --------------------------------------------------------------
+
+def test_a_reader_that_takes_over_mid_record_finds_the_next_boundary(gw):   # 15
+    for i in range(1, 5):
+        gw.beat(i * 30 * MS)
+    r = Reader()
+    r.read(gw.send(0)[32:])
+    assert r.notes.beat.seq == 4 and r.frames.dropped == 32
+
+
+def test_a_magic_word_inside_a_record_is_no_boundary():
+    inner = L.MAGIC | L.MAGIC << 32
+    good = raw(L.BEAT, 2, 5, (inner, inner, inner, 0), 1)
+    f = Frames()
+    assert [r.seq for r in f.feed(good[8:] + good)] == [2] and f.dropped == 56
+
+
+def test_a_damaged_record_is_dropped_and_counted_and_the_next_one_read():
+    a, b = bytearray(raw(L.BEAT, 1, 5)), raw(L.BEAT, 2, 6)
+    a[20] ^= 1
+    f = Frames()
+    assert [r.seq for r in f.feed(bytes(a) + b)] == [2] and f.dropped == 64
+
+
+@pytest.mark.parametrize("cut", range(0, 130, 7))
+def test_a_record_split_over_two_reads_is_whole(cut):
+    data = raw(L.BEAT, 1, 5) + raw(L.BEAT, 2, 6) + raw(L.BEAT, 3, 7)
+    f = Frames()
+    assert [r.seq for part in (data[:cut], data[cut:]) for r in f.feed(part)] == [1, 2, 3] and not f.dropped
+
+
+# -- what the producers did last ---------------------------------------------
+
+def test_a_begin_without_its_end_is_open_and_named(gw):
+    r = Reader()
+    gw.begin(100 * MS, "mdi")
+    r.read(gw.flow(110 * MS))
+    v = r.notes.write_view(130 * MS)
+    assert v["open"] is True and v["last"] == {"op": "mdi", "call": 1, "began_ms_ago": 30, "ended": False}
+
+
+def test_a_begin_whose_record_was_lost_is_open_at_the_next_stand(gw):   # 4, 16
+    r = Reader()
+    r.read(gw.flow(10 * MS))
+    gw.begin(20 * MS, "auto", lose=True)
+    r.read(gw.flow(60 * MS))
+    assert r.notes.write_view(70 * MS)["open"] is True and r.notes.begin.kind == "auto"
+
+
+@pytest.mark.parametrize("on", [1, 0])
+def test_a_last_beat_whose_record_was_lost_is_known_by_its_own_time(gw, on):   # 16
+    r = Reader()
+    gw.beat(10 * MS)
+    r.read(gw.flow(11 * MS))
+    gw.beat(40 * MS, on, lose=True)
+    r.read(gw.stand(900 * MS))       # a fresh stand reports an old beat
+    assert (r.notes.beat.t, r.notes.beat.beating) == (40 * MS, bool(on))
+
+
+def test_an_older_record_read_after_the_stand_sets_nothing_back(gw):
+    r = Reader()
+    gw.begin(10 * MS)
+    gw.end(20 * MS)
+    gw.beat(20 * MS)
+    gw.beat(50 * MS)
+    r.read(gw.flow(60 * MS))
+    assert r.notes.beat.t == 50 * MS and r.notes.write_view(61 * MS)["open"] is False
+
+
+def test_without_a_fresh_stand_the_writer_is_unknown_even_while_beats_arrive(gw):   # 4, 19
+    r = Reader()
+    gw.begin(10 * MS)
+    gw.end(12 * MS)
+    r.read(gw.flow(20 * MS))
+    for t in range(50, 900, 30):
+        gw.beat(t * MS)
+        r.read(gw.send(0))
+    v = r.notes.write_view(900 * MS)
+    assert v["open"] is None and v["stand_age_ms"] == 880 and not r.notes.silent(900 * MS)
+
+
+def test_a_part_that_was_not_cleared_up_leaves_that_producer_unknown_only(gw):   # 20
+    r = Reader()
+    gw.begin(10 * MS)
+    gw.beat(10 * MS)
+    r.read(gw.flow(20 * MS))
+    gw.clear = [1, 0]
+    gw.beat(60 * MS, lose=True)
+    r.read(gw.stand(70 * MS))
+    assert r.notes.write_view(71 * MS)["open"] is None and r.notes.beat.t == 60 * MS
+    gw.clear = [0, 1]
+    gw.beat(90 * MS, lose=True)
+    r.read(gw.stand(120 * MS))
+    assert r.notes.write_view(121 * MS)["open"] is True and r.notes.beat.t == 60 * MS
+
+
+def test_only_a_whole_stand_counts(gw):
+    r = Reader()
+    gw.begin(10 * MS, lose=True)
+    a, b = gw.stand(20 * MS), gw.stand(70 * MS)
+    r.read(a[:5 * 64] + b[3 * 64:])           # the head of one, the tail of the next
+    assert r.notes.stand is None and r.notes.write_view(71 * MS)["open"] is None
+    r.read(gw.stand(120 * MS))
+    assert r.notes.stand.no == 3 and r.notes.write_view(121 * MS)["open"] is True
+
+
+def test_no_note_at_all_is_silence_not_an_open_write(gw):   # 3, 17
+    r = Reader()
+    assert not r.notes.silent(10**12)          # nothing was ever noted
+    gw.beat(10 * MS)
+    r.read(gw.flow(20 * MS))
+    assert not r.notes.silent(310 * MS) and r.notes.silent(311 * MS)
+    r.read(gw.stand(200 * MS))                 # the sender goes on, only the beat stopped
+    assert not r.notes.silent(350 * MS) and r.notes.silent(351 * MS)
+
+
+def test_the_last_stand_before_a_stop_is_not_taken_for_fresh_at_the_trigger(gw):   # 3
+    """The stand comes up to 50 ms after the last beat: when the beat is 0.3 s
+    old the stand is not, and "no open command" would be its old claim."""
+    r = Reader()
+    gw.begin(5 * MS)
+    gw.end(6 * MS)
+    gw.beat(10 * MS)
+    r.read(gw.send(0) + gw.send(1) + gw.stand(59 * MS))
+    assert r.notes.write_view(209 * MS)["open"] is False
+    assert r.notes.write_view(210 * MS)["open"] is None and r.notes.silent(311 * MS)
+
+
+# -- the slow writes ---------------------------------------------------------
+
+def rows(got, tag="write.slow"):
+    return [x for x in got if x["tag"] == tag]
+
+
+def test_a_slow_write_followed_by_a_quick_one_is_named(gw):   # 8
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(1 * MS, "state")
+    gw.end(43 * MS)
+    gw.begin(44 * MS)
+    gw.end(46 * MS)
+    r.read(gw.send(1))
+    got = rows(r.read(gw.stand(50 * MS)))
+    assert [(x["op"], x["ms"], x["complete"], x["unseen"]) for x in got] == [("state", 42.0, True, 0)]
+
+
+def test_forty_milliseconds_are_no_slow_write(gw):
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(1 * MS)
+    gw.end(41 * MS)
+    r.read(gw.send(1))
+    assert r.read(gw.stand(50 * MS)) == []
+
+
+def test_an_end_the_sender_had_not_taken_yet_is_not_missing(gw):   # 18
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(1 * MS, "mdi")
+    gw.end(43 * MS)
+    assert r.read(gw.stand(44 * MS)) == []      # known to the stand, still in the ring
+    r.read(gw.send(1))
+    got = r.read(gw.stand(94 * MS))
+    assert [(x["ms"], x["complete"]) for x in got] == [(42.0, True)]
+
+
+@pytest.mark.parametrize("where", ["ring", "pipe"])
+def test_a_lost_slow_end_is_named_by_the_stand_and_every_no_longer_holds(gw, where):
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(1 * MS, "mdi")
+    r.read(gw.send(1))
+    gw.end(43 * MS, lose=where == "ring")
+    if where == "pipe":
+        assert gw.send(1, pipe_full=True) == b""
+    got = r.read(gw.stand(50 * MS))
+    assert [(x["op"], x["ms"], x["complete"], x["unseen"]) for x in rows(got)] == [("mdi", 42.0, False, 1)]
+    assert rows(got, "stall.notes_lost") == [{"tag": "stall.notes_lost", "beats": 0, "writes": 1}]
+
+
+def test_a_slow_end_named_by_the_stand_is_not_named_again_by_its_record(gw):
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(1 * MS, "auto", lose=True)        # the ring refused the begin, its end is still in it
+    gw.end(43 * MS)
+    got = rows(r.read(gw.stand(50 * MS)) + r.read(gw.send(1)) + r.read(gw.stand(100 * MS)))
+    assert [(x["op"], x["ms"]) for x in got] == [("auto", 42.0)]
+
+
+def test_lost_ends_are_counted_when_none_was_slow(gw):
+    r = Reader()
+    r.read(gw.flow(0))
+    for t in (1, 3, 5):
+        gw.begin(t * MS)
+        gw.end((t + 1) * MS)
+    gw.send(1, pipe_full=True)
+    gw.begin(8 * MS)
+    gw.end(9 * MS)
+    r.read(gw.send(1))
+    got = r.read(gw.stand(50 * MS))
+    assert rows(got, "write.unseen") == [{"tag": "write.unseen", "writes": 4, "seen": 1, "unseen": 3}]
+
+
+def test_a_successor_never_claims_a_count_for_what_it_did_not_watch(gw):   # 14
+    first = Reader()
+    first.read(gw.flow(0))
+    gw.begin(1 * MS, "mdi")
+    gw.end(43 * MS)
+    first.read(gw.send(1))                      # read, then replaced before the output
+    second = Reader()
+    gw.beat(50 * MS)
+    assert second.read(gw.flow(51 * MS)) == []
+    assert second.notes.end.dur == 42 * MS and second.notes.write_view(52 * MS)["open"] is False
+    gw.begin(60 * MS)
+    r2 = second.read(gw.send(1)) + second.read(gw.stand(101 * MS))
+    assert r2 == []                             # from its first stand on it is complete
+    gw.end(103 * MS)
+    second.read(gw.send(1))
+    assert [x["complete"] for x in second.read(gw.stand(151 * MS))] == [True]
+
+
+def test_a_slow_end_before_the_first_stand_is_named_without_every(gw):
+    gw.begin(1 * MS)
+    gw.end(50 * MS)
+    r = Reader()
+    r.read(gw.send(1))
+    assert [(x["complete"], x["unseen"]) for x in r.read(gw.stand(60 * MS))] == [(False, None)]
+
+
+# -- the sources and the incident --------------------------------------------
+
+class Watch:
+    """50 ms ticks over the two sources; `task` / `beat` move while True."""
+
+    def __init__(self):
+        self.task, self.beat = Source("milltask", L.TASK_NS), Source("gateway", L.SILENT_NS)
+        self.inc = Incidents([self.task, self.beat])
+        self.t = 0
+        self.moved = {"milltask": 0, "gateway": 0}
+        self.out = []
+
+    def run(self, ms, task=True, beat=True, task_ident=1, beat_wanted=True):
+        for _ in range(ms // 50):
+            self.t += 50 * MS
+            for s, on, ident, wanted in ((self.task, task, task_ident, True), (self.beat, beat, 1, beat_wanted)):
+                if on is True:
+                    self.moved[s.name] = self.t
+                s.see(self.t, ident if on is not None else None, None if on is None else self.moved[s.name], wanted)
+            self.out += self.inc.tick(self.t)
+        return self
+
+    @property
+    def tags(self):
+        return [(r["tag"], r.get("source")) for r in self.out]
+
+
+def test_a_second_source_joins_the_incident_and_it_ends_when_both_run():   # 1
+    w = Watch().run(1000).run(400, task=False)
+    assert w.out == []
+    w.run(200, task=False).run(600, task=False, beat=False)
+    assert w.tags == [("stall.begin", "milltask"), ("stall.cause_added", "gateway")]
+    w.run(900)
+    assert len(w.out) == 2
+    w.run(200)
+    end = w.out[-1]
+    assert (end["tag"], end["outcome"]) == ("stall.end", "recovered")
+    assert end["causes"] == {"milltask": {"ended": "runs", "ms": 1250}, "gateway": {"ended": "runs", "ms": 650}}
+
+
+def test_only_the_gateway_stands():   # 2, 3
+    assert Watch().run(500).run(500, beat=False).tags == [("stall.begin", "gateway")]
+
+
+def test_one_of_two_coming_back_is_no_end():   # 5
+    w = Watch().run(500).run(800, task=False, beat=False).run(5000, beat=False)
+    assert [t for t, _ in w.tags] == ["stall.begin", "stall.cause_added"]
+
+
+def test_a_source_that_turns_unreadable_is_closed_as_unresolved():   # 5
+    w = Watch().run(500).run(800, task=False, beat=False).run(1500, task=None)
+    end = w.out[-1]
+    assert end["outcome"] == "partly_unresolved" and end["causes"]["milltask"] == {"ended": "unknown", "ms": None}
+    assert end["not_counted"] == {"milltask": "unknown"}
+
+
+def test_nothing_left_to_judge_is_unresolved_never_recovered():
+    w = Watch().run(500).run(800, beat=False).run(100, task=None, beat=None)
+    assert w.out[-1]["outcome"] == "unresolved"
+
+
+def test_a_replaced_milltask_closes_its_series_as_incomplete():   # 6
+    w = Watch().run(500).run(800, task=False).run(1500, task_ident=2)
+    end = w.out[-1]
+    assert end["causes"]["milltask"] == {"ended": "identity_changed", "ms": None} and end["outcome"] == "unresolved"
+    assert w.task.state == L.RUNS
+
+
+def test_a_heartbeat_wanted_silent_is_no_stall_and_restarts_the_clock():
+    w = Watch().run(500).run(3000, beat=False, beat_wanted=False)
+    assert w.out == [] and w.beat.state == L.OFF
+    assert w.run(250, beat=False).out == []        # back on: a fresh 300 ms
+    assert w.run(200, beat=False).tags == [("stall.begin", "gateway")]
+
+
+def test_a_source_never_seen_never_stands():
+    assert Watch().run(5000, task=None).out == []
+
+
+def test_the_observers_own_sleep_proves_nothing():   # 7
+    w = Watch().run(500)
+    w.t += 2000 * MS
+    for s in (w.task, w.beat):
+        s.own_gap(w.t)
+    assert w.run(200, task=False, beat=False).out == []
+    assert w.run(1000).out == []
+
+
+def test_a_flood_of_incidents_is_counted_not_recorded():
+    w = Watch().run(500)
+    for _ in range(3):
+        w.run(400, beat=False).run(1500)
+    begins = [r for r in w.out if r["tag"] == "stall.begin"]
+    assert [(b["recorded"], b["unrecorded"]) for b in begins] == [(True, 0), (False, 1), (False, 2)]
+    w.run(30_000).run(400, beat=False)
+    assert w.out[-1]["recorded"] is True

@@ -151,7 +151,7 @@ fi
 # FIFO live on tmpfs by design (see CLAUDE.md); a stale one makes the next
 # gateway's reader connect to nothing.
 halrun -U >/dev/null 2>&1
-rm -f /tmp/webui-reader.sock /tmp/webui-safety.sock /tmp/lcnc-fifo.* 2>/dev/null
+rm -f /tmp/webui-reader.sock /tmp/webui-safety.sock /tmp/lcnc-fifo.* /tmp/lcnc-stall.* 2>/dev/null
 
 # ── verify, and SAY so — a stop that half-worked must not look clean ────
 # Brief settle: a just-killed listener's socket can still show in `ss` for
