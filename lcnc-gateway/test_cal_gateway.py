@@ -839,6 +839,132 @@ class TestTheOneWriterOf3032(_Base):
         self.assertIn("#3032=0.071200", self.cmd.mdis()[0])
 
 
+class TestAStoppedAngleProbe(_Base):
+    """Codex R787 MT-I272…274: the whole `probe_run` — two parameter blocks,
+    then the CALL — and its stops through their own commands. G54 loses its
+    17° to the stop: said exactly once, whoever stopped it, and whichever
+    came first, the status or the stop's own handler."""
+    JOBS = json.loads((ROOT / "scripts" / "test_fixtures" / "probe_panel_jobs.json").read_text())
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("_err_notices", gateway.collections.deque(maxlen=50)), ("_probe_turn", None)):
+            p = unittest.mock.patch.object(gateway, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.record(0.0712)
+        self.stat.rotation_xy, self.stat.g5x_offset = 17.0, (5.0, 6.0, 7.0)
+        self.var.write_text("".join(f"{k}\t0.0\n" for k in range(3014, 3117)))
+
+    def poll(self, **stat):
+        for k, v in stat.items():
+            setattr(self.stat, k, v)
+        conn, t = gateway.link(), gateway.time.monotonic()
+        gateway._release_after_poll(t, conn)
+        gateway._note_poll(t, conn)
+        gateway._probe_turn_tick(conn)
+
+    IDLE = {"interp_state": linuxcnc.INTERP_IDLE, "state": linuxcnc.RCS_DONE}
+
+    def case(self, stop=None, early=False, job="angle_measure", polled=False, end=None):
+        """One job, cut (or not) after its cleared rotation; the messages."""
+        self.macros.append(self.JOBS[job]["job"]["routine"])
+        self.stat.task_state, self.stat.enabled = linuxcnc.STATE_ON, True
+        self.poll(**self.IDLE)
+        if polled:                       # a status between the parameter blocks and the CALL
+            self.cmd.on_mdi = lambda text: self.poll(**self.IDLE) if text.startswith("O<") else None
+
+        async def go():
+            loop = asyncio.get_running_loop()
+
+            def through(*state):         # LinuxCNC takes the stop: its echo, idle, done
+                self.cmd._sent("stop")
+                if state:
+                    self.stat.task_state, self.stat.enabled = state[0], False
+                self.stat.interp_state = linuxcnc.INTERP_IDLE
+                if early:                # …and a poll reads it before the handler goes on
+                    loop.call_soon_threadsafe(lambda: self.poll(**self.IDLE))
+            r = await gateway.handle_command(self.JOBS[job]["job"], True, self.key)
+            self.assertTrue(r["ok"], r)
+            self.poll(interp_state=2, state=2, rotation_xy=0.0)
+            self.assertEqual(len(gateway._err_notices), 0, "it runs")
+            with unittest.mock.patch.object(self.cmd, "abort", through), unittest.mock.patch.object(self.cmd, "state", through):
+                if stop:
+                    r = await gateway.handle_command({"cmd": stop}, True, self.key)
+                    self.assertTrue(r["ok"], r)
+            await asyncio.sleep(0.02)
+            for _ in range(3):
+                self.poll(**{**self.IDLE, **(end or {})})
+        asyncio.run(go())
+        return [t for _k, t in gateway._err_notices]
+
+    TEXT = ["Probe stopped: rotation now 0.000°, was 17.000° — check it and the work zero"]
+
+    def test_every_stop_is_said_once_in_either_order(self):
+        for stop in ("abort", "estop", "machine_off"):
+            for early in (False, True):
+                with self.subTest(stop=stop, early=early):
+                    self.stat.rotation_xy = 17.0
+                    gateway._err_notices.clear()
+                    self.assertEqual(self.case(stop, early), self.TEXT)
+
+    def test_an_off_that_ends_in_an_error(self):
+        self.assertEqual(self.case("machine_off", end={"state": linuxcnc.RCS_ERROR}), self.TEXT)
+
+    def test_an_error_of_the_call_waits_for_no_parameter_block(self):
+        self.assertEqual(self.case(end={"state": linuxcnc.RCS_ERROR}), self.TEXT)
+
+    def test_nor_with_a_status_between_them(self):
+        self.assertEqual(self.case(end={"state": linuxcnc.RCS_ERROR}, polled=True), self.TEXT)
+
+    def test_a_stop_the_gateway_did_not_write(self):
+        # the HAL chain, or a probe that met nothing: the same echo, done
+        self.assertEqual(self.case(end={"task_state": linuxcnc.STATE_ESTOP}), self.TEXT)
+
+    def test_the_end_with_both_switches_is_none(self):
+        self.assertEqual(self.case(job="angle", end={"rotation_xy": 0.0, "g5x_offset": (5.5, 6.5, 7.0)}), [])
+
+    def test_what_the_job_s_last_line_sets_is_read_from_its_values(self):
+        job = self.JOBS["angle"]["job"]
+        self.macros.append(job["routine"])
+        for zero, turn, measures in ((0, 1, True), (0, 0, False), (1, 1, False), (1, 0, False)):
+            self.assertTrue(self.send({**job, "vars": {**job["vars"], "3030": zero, "3031": turn}})["ok"])
+            self.assertIs(gateway._probe_turn.measures, measures, (zero, turn))
+
+    def test_a_scan_is_not_watched(self):
+        self.assertTrue(self.send({"cmd": "surface_scan_run", "vars": {"3050": 0}})["ok"])
+        self.assertIsNone(gateway._probe_turn)
+
+    def test_a_call_that_raised_and_never_ran_is_let_go(self):
+        job = self.JOBS["angle_measure"]["job"]
+        self.macros.append(job["routine"])
+
+        def lost(text):
+            if text.startswith("O<"):
+                raise linuxcnc.error("NML write failed")
+        self.cmd.on_mdi = lost
+        try:
+            self.assertFalse(self.send(job)["ok"])
+        except linuxcnc.error:
+            pass
+        self.poll(**self.IDLE)
+        self.assertEqual((list(gateway._err_notices), gateway._probe_turn), ([], None))
+
+    def test_the_poller_asks_after_every_poll(self):
+        text = Path(gateway.__file__).read_text()
+        poller = text[text.index("st, status_dict = await loop.run_in_executor(None, _poll_and_serialize)"):][:400]
+        self.assertIn("            _probe_turn_tick(polled_link)\n", poller)
+
+    def test_a_refused_off_says_nothing_of_a_probe_that_ends_well(self):
+        self.macros.append(self.JOBS["angle_measure"]["job"]["routine"])
+        self.assertTrue(self.send(self.JOBS["angle_measure"]["job"])["ok"])
+        self.poll(interp_state=2, state=2, rotation_xy=0.0)
+        r = asyncio.run(gateway.handle_command({"cmd": "machine_off"}, False, self.key))
+        self.assertFalse(r["ok"], r)
+        self.poll(**self.IDLE, rotation_xy=17.0)
+        self.assertEqual((list(gateway._err_notices), gateway._probe_turn), ([], None))
+
+
 class TestTheUnits(_Base):
     """MT440-01: the form's values are in the machine's unit — the program
     unit must be that one, at every write; never converted."""

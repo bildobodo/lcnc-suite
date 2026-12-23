@@ -1744,8 +1744,8 @@ def _procedure_steps(ctx):
                 parts["g92"] = nc._row("g92", "PASS" if ok else "FAIL", f"#5210 {planted} before, {read[5210]} after — "
                                        "the routine cancels G92")
             rows.append(nc.combine(case, parts))
-        for case, stopped in (("proc-angle-wrong-tool", False), ("proc-angle-abort", True)):
-            rows.append(_angle_stopped(c, case, jobs["angle_measure"]["job"], stopped, prepare))
+        for case, how in ANGLE_STOPS:
+            rows.append(_angle_stopped(ctx, c, case, jobs["angle_measure"]["job"], how, prepare))
             _override_free(c)
         # the calibration routine at the same place with the switch it must not get
         case = "proc-calibrate.with-auto-zero"
@@ -1768,33 +1768,71 @@ def _procedure_steps(ctx):
     return rows
 
 
-def _angle_stopped(c, case, job, stopped, prepare) -> dict:
+#: the angle probe that does not reach its end, by what stops it. The last
+#: two are written by nobody: the search that meets nothing (LinuxCNC's own
+#: abort, the machine stays on) and a chain that opens (a hardware E-Stop)
+ANGLE_STOPS = (("proc-angle-wrong-tool", "tool"), ("proc-angle-abort", "abort"), ("proc-angle-off", "machine_off"),
+               ("proc-angle-nothing-found", "search"), ("proc-angle-chain", "chain"))
+
+
+def _angle_stopped(ctx, c, case, job, how, prepare) -> dict:
     """The measuring angle probe that does not reach its end, under a turned
-    G54 and a G92 (Codex R786 MT-I270). With another tool than the spindle's
-    it is refused before it changes anything: both stay, nothing is said but
-    LinuxCNC's own refusal. Stopped while it probes — after the status shows
-    the rotation cleared — it leaves 0, nothing writes it back, and the
-    gateway says so ONCE."""
+    G54 and a G92 (Codex R786 MT-I270, R787 MT-I272…274). With another tool
+    than the spindle's it is refused before it changes anything: both stay,
+    nothing is said but LinuxCNC's own refusal. Stopped while it probes —
+    after the status shows the rotation cleared — it leaves 0, nothing writes
+    it back, and the gateway says so ONCE, whoever stopped it."""
+    from test_support import servo as sv
     prepare((540.0, _EDGE["Y"] + 5), PROC_G54["R"], g92=True)
-    seen = len(c.errors)
-    vars_ = {**job["vars"], **({} if stopped else {"3014": PROBE_TOOL - 1})}
+    seen, stopped = len(c.errors), how != "tool"
+    vars_ = {**job["vars"], **{"tool": {"3014": PROBE_TOOL - 1}, "search": {"3018": 1}}.get(how, {})}
     _when_free(c, "probe_run", routine=job["routine"], vars=vars_)
     if stopped:
         _wait(c, lambda s: s.get("interp_state") != 1 and s.get("rotation_xy") == 0, 15, f"{case}: the rotation cleared")
-        c.request("abort")
+    if how in ("abort", "machine_off"):
+        c.request(how)
+    elif how == "chain":
+        gate = ctx["servo"].gate
+        signal = sv.signal_of(gate("show", "pin", ESTOP_CHAIN_PIN), ESTOP_CHAIN_PIN)
+        if not signal:
+            raise Refused(f"{ESTOP_CHAIN_PIN} is on no signal — not the chain this case opens")
+        gate("unlinkp", ESTOP_CHAIN_PIN)
+        try:
+            gate("setp", ESTOP_CHAIN_PIN, 0)
+            _wait(c, lambda s: s.get("is_estop") is True, 10, f"{case}: E-Stop by the chain")
+        finally:
+            gate("net", signal, ESTOP_CHAIN_PIN)     # back on its signal on every way out
+    elif how == "tool":
+        _until_said(c, seen, "not in spindle")
     else:
-        end = time.monotonic() + 10
-        while not any("not in spindle" in str(x) for _t, _k, x in c.errors[seen:]) and time.monotonic() < end:
-            time.sleep(0.05)
+        _until_said(c, seen, "without making contact", 30)
     if not _standstill(c, STAND_S):
         raise Refused(f"{case}: no standstill after the stop")
-    if not stopped:
-        c.request("set_mode", mode=1)   # the refusal is an error: MANUAL clears it before the next line
     time.sleep(0.5)                     # the message comes with the first status after the end
     said = [str(x) for _t, _k, x in c.errors[seen:]]
+    if how == "chain":
+        c.request("estop_reset")
+        _wait(c, lambda s: s.get("is_estop") is False, 10, "out of E-Stop")
+    if how in ("chain", "machine_off"):
+        c.request("machine_on")
+        _wait(c, lambda s: s.get("is_enabled") is True, 10, "machine on")
+        if not all(c.status.get("homed_joints") or [False]):
+            c.request("home_all")
+            _wait(c, lambda s: all(s.get("homed_joints") or [False]) and s.get("inpos"), 60, "homed again")
+    if how != "abort":
+        c.request("set_mode", mode=1)   # an error end: MANUAL clears it before the next line
+        time.sleep(0.3)
     read = _vars(c, sorted(nc.G54_ROW) + [5210])
     return nc.eval_angle_stopped(case, read, {**PROC_G54, "R": 0.0 if stopped else PROC_G54["R"]},
                                  0.0 if stopped else 1.0, said, stopped)
+
+
+def _until_said(c, seen, words, timeout=10.0) -> None:
+    """Until LinuxCNC's own message says so, or the time is over (the judge
+    names what is missing)."""
+    end = time.monotonic() + timeout
+    while not any(words in str(x) for _t, _k, x in c.errors[seen:]) and time.monotonic() < end:
+        time.sleep(0.05)
 
 
 def _old_routine(ctx, name: str) -> None:

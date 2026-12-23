@@ -9057,7 +9057,7 @@ def test_the_p5_variant_is_wired():
 
 def test_the_procedure_cases_name_their_jobs_and_start_over_the_workpiece():
     jobs = nr.panel_jobs()
-    assert {"proc-restore", "proc-calibrate.with-auto-zero", "proc-angle-wrong-tool", "proc-angle-abort", *(c for c, *_ in nr.PROC_CASES)} <= set(nc.REPORT_CASES["p5"])
+    assert {"proc-restore", "proc-calibrate.with-auto-zero", *(c for c, _how in nr.ANGLE_STOPS), *(c for c, *_ in nr.PROC_CASES)} <= set(nc.REPORT_CASES["p5"])
     s = nc.SURFACE
     for case, key, (x, y), _zero in nr.PROC_CASES:
         p = jobs[key]["panel"]

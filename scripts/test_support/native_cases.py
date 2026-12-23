@@ -103,7 +103,8 @@ REPORT_CASES: dict = {
         # package 5b: one probe per procedure the workpiece has a feature for,
         # and a calibration under a stored Auto Zero
         'proc-corner', 'proc-angle', 'proc-angle-measure', 'proc-angle-keep', 'proc-rect-boss', 'proc-ridge-x', 'proc-calibrate',
-        'proc-angle-wrong-tool', 'proc-angle-abort', 'proc-calibrate.with-auto-zero', 'proc-restore',
+        'proc-angle-wrong-tool', 'proc-angle-abort', 'proc-angle-off', 'proc-angle-nothing-found', 'proc-angle-chain',
+        'proc-calibrate.with-auto-zero', 'proc-restore',
     ),
 }
 

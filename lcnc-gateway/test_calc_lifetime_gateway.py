@@ -853,12 +853,14 @@ class TheRotaryCancelOfTheFirstLoad(_Base):
 
 
 class AProbeThatStoppedTurned(_Base):
-    """Codex R786 MT-I270: an angle routine clears the fixture's rotation and
-    sets it in its last line — a stop in between is said once, never undone."""
+    """Codex R786 MT-I270 / R787: an angle routine clears the fixture's
+    rotation and sets it in its last line — a stop in between is said once,
+    never undone. Judged by what it left (the whole commands with their
+    stops: test_cal_gateway.TestAStoppedAngleProbe)."""
 
     def setUp(self):
         super().setUp()
-        current().stat.rotation_xy = 17.0
+        current().stat.rotation_xy, current().stat.g5x_offset = 17.0, (5.0, 6.0, 7.0)
         for name, value in (("_err_notices", gateway.collections.deque(maxlen=50)), ("_probe_turn", None)):
             p = patch.object(gateway, name, value)
             p.start()
@@ -867,80 +869,76 @@ class AProbeThatStoppedTurned(_Base):
     def said(self):
         return list(gateway._err_notices)
 
-    def probe(self):
-        current().stat.interp_state, current().stat.echo_serial_number = linuxcnc.INTERP_IDLE, self.cmd.serial
+    def probe(self, measures=False):
+        S = current().stat
+        S.interp_state, S.state, S.echo_serial_number = linuxcnc.INTERP_IDLE, RCS_DONE, self.cmd.serial
+        conn = gateway.link()
+        _run(self.mdi("o<probe_top_front_edge_angle> call", wait=None,
+                      began=lambda: gateway._probe_turn_begins(conn, measures),
+                      written=lambda: gateway._probe_turn_written(conn)))
 
-        async def handler():
-            gateway._probe_turn_begins(gateway.link())
-            await self.mdi("o<probe_top_front_edge_angle> call", wait=None)
-        a = self.in_action("probe_run", handler)
-        current().stat.interp_state = 2
-        self.assertIsNone(a.outcome)
-        return a
-
-    def stop(self):
-        self.ledger.end_all("aborted")
-        gateway._trace_ended_actions()
-
-    def tick(self, dt=1.0, **stat):
+    def tick(self, **stat):
         for k, v in stat.items():
             setattr(current().stat, k, v)
-        gateway._probe_turn_tick(time.monotonic() + dt, gateway.link())
+        gateway._probe_turn_tick(gateway.link())
 
-    IDLE = {"interp_state": linuxcnc.INTERP_IDLE}
+    def over(self, **stat):
+        self.tick(**{"interp_state": linuxcnc.INTERP_IDLE, "state": RCS_DONE, "echo_serial_number": self.cmd.serial, **stat})
+
+    TEXT = "Probe stopped: rotation now 0.000°, was 17.000° — check it and the work zero"
 
     def test_a_stop_with_the_rotation_gone_is_said_once(self):
         self.probe()
-        self.tick(rotation_xy=0.0)
+        self.tick()
+        self.assertEqual((self.said(), gateway._probe_turn is None), ([], False), "not taken yet: the image from before it")
+        self.over(interp_state=2, rotation_xy=0.0)
+        self.over(state=2)                                 # idle, its last moves still under way
         self.assertEqual(self.said(), [], "it runs: the cleared rotation is the routine's")
-        self.stop()
-        self.tick(dt=-1.0, **self.IDLE)
-        self.assertEqual(self.said(), [], "a poll begun before the stop proves nothing")
-        self.tick(interp_state=2)
-        self.assertEqual(self.said(), [], "the interpreter not through yet")
-        self.tick(**self.IDLE)
-        self.assertEqual(self.said(), [(13, "Probe stopped: rotation now 0.000°, was 17.000° — check it and the work zero")])
-        self.tick()
+        self.over()
+        self.assertEqual(self.said(), [(13, self.TEXT)])
+        self.over()
         self.assertEqual(len(self.said()), 1)
-        self.assertEqual([c for c in self.cmd.calls if c[0] == "mdi"], [("mdi", "o<probe_top_front_edge_angle> call")], "nothing written back")
+        self.assertEqual(self.cmd.calls, [("mdi", "o<probe_top_front_edge_angle> call")], "nothing written back")
 
-    def test_an_error_end_is_a_stop_too(self):
-        a = self.probe()
-        with patch.object(gateway, "_CLAIM_ERROR_PROOF_S", 0.0):
-            for _ in range(3):
-                self.poll(state=RCS_ERROR, echo_serial_number=1, rotation_xy=0.0, **self.IDLE)
-        self.assertEqual(a.outcome, "error")
-        self.tick()
-        self.assertEqual(len(self.said()), 1)
+    def test_an_error_end_and_another_ui_s_stop_are_stops_too(self):
+        for end in ({"state": RCS_ERROR}, {"echo_serial_number": -400}):   # (another writer counts for itself)
+            current().stat.rotation_xy = 17.0
+            gateway._err_notices.clear()
+            self.probe()
+            self.over(rotation_xy=0.0, **end)
+            self.assertEqual(self.said(), [(13, self.TEXT)], end)
 
-    def test_a_refusal_that_changed_nothing_a_clean_end_and_another_link_say_nothing(self):
+    def test_an_unchanged_or_a_set_rotation_and_another_link_say_nothing(self):
+        for now in (17.0, 3.0):                            # refused before it changed anything; through
+            current().stat.rotation_xy = 17.0
+            self.probe()
+            self.over(rotation_xy=now)
+            self.assertEqual((self.said(), gateway._probe_turn), ([], None))
         self.probe()
-        self.stop()
-        self.tick(**self.IDLE)                         # another tool: the rotation still 17
-        self.assertEqual((self.said(), gateway._probe_turn), ([], None))
-        a = self.probe()                               # it set another one, by its end
-        self.poll(echo_serial_number=self.cmd.serial, rotation_xy=3.0, **self.IDLE)
-        self.assertEqual(a.outcome, "done")
-        self.tick()
-        self.assertEqual((self.said(), gateway._probe_turn), ([], None))
-        self.probe()
-        self.stop()
         use(self, cmd=_Cmd())
-        self.tick(rotation_xy=0.0, **self.IDLE)
+        self.over(rotation_xy=0.0)
         self.assertEqual((self.said(), gateway._probe_turn), ([], None))
+
+    def test_a_measured_zero_is_no_stop(self):
+        # both switches on, the edge exactly along the axis: its last line
+        # wrote X and Y with the 0. Stopped, they are still the old ones
+        for measures, xy, said in ((True, (5.5, 6.0, 7.0), 0), (True, (5.0, 6.5, 7.0), 0), (True, (5.0, 6.0, 1.0), 1),
+                                   (False, (5.5, 6.5, 7.0), 1)):   # never its to set: cut before its very last line
+            current().stat.rotation_xy, current().stat.g5x_offset = 17.0, (5.0, 6.0, 7.0)
+            gateway._err_notices.clear()
+            self.probe(measures)
+            self.over(rotation_xy=0.0, g5x_offset=xy)
+            self.assertEqual((len(self.said()), gateway._probe_turn), (said, None), (measures, xy))
 
     def test_a_small_angle_is_told_from_zero(self):
         current().stat.rotation_xy = 0.04
         self.probe()
-        self.stop()
-        self.tick(rotation_xy=0.0, **self.IDLE)
-        self.assertEqual([t for _k, t in self.said()], ["Probe stopped: rotation now 0.000°, was 0.040° — check it and the work zero"])
+        self.over(rotation_xy=0.0)
+        self.assertEqual([t for _k, t in self.said()], [self.TEXT.replace("17.000", "0.040")])
 
     def test_the_next_probe_does_not_swallow_it(self):
         self.probe()
-        self.stop()
         current().stat.rotation_xy = 0.0
-        time.sleep(0.001)
         self.probe()
         self.assertEqual((len(self.said()), gateway._probe_turn), (1, None))
 
@@ -949,11 +947,23 @@ class AProbeThatStoppedTurned(_Base):
             current().stat.rotation_xy = rot
             self.probe()
             self.assertIsNone(gateway._probe_turn)
-            self.stop()
         current().stat.rotation_xy = 17.0
         self.probe()
-        self.stop()
-        self.tick(rotation_xy=None, **self.IDLE)
+        self.over(rotation_xy=None)
+        self.over(rotation_xy=0.0, g5x_offset=None)
         self.assertEqual(self.said(), [])
-        self.tick(rotation_xy=0.0)
+        self.over(g5x_offset=(5.0, 6.0, 7.0))
         self.assertEqual(len(self.said()), 1)
+
+    def test_a_refused_call_leaves_no_record_and_a_raised_one_is_watched(self):
+        conn = gateway.link()
+        with self.assertRaises(gateway._WriteRefused):
+            _run(self.mdi("o<x> call", wait=None, admit=lambda: "no", began=lambda: gateway._probe_turn_begins(conn, False)))
+        self.assertIsNone(gateway._probe_turn)
+        # the binding raised: LinuxCNC may have taken the line all the same
+        self.cmd.fail_mdi = True
+        with self.assertRaises(linuxcnc.error):
+            _run(self.mdi("o<x> call", wait=None, began=lambda: gateway._probe_turn_begins(conn, False),
+                          raised=lambda _e: gateway._probe_turn_written(conn)))
+        self.over(rotation_xy=0.0)
+        self.assertEqual(self.said(), [(13, self.TEXT)])
