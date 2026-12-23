@@ -1363,13 +1363,19 @@ named exception, an older page's `mdi` with `vars` included (R336).
   stopped: rotation now 0.000°, was 17.000° — check it and the work zero",
   `_probe_turn_decide`, OPERATOR_DISPLAY). Judged by what the routine LEFT,
   never by how it ended (Codex R787 MT-I272…274): the rotation at 0 where it
-  was not. Zero may also be the measured angle, with Auto Zero and Set
-  Rotation on: the same line then wrote X and Y, and unchanged they say it
-  never ran. So a stop needs no hook — ours, another UI's, an open safety
+  was not. So a stop needs no hook — ours, another UI's, an open safety
   chain, a search that met nothing (its error is gone a cycle later) — and
-  the action's outcome plays no part. The record begins with the CALL's own
-  write; the first status that shows the controller idle and through with it
-  decides. Nothing is written back.
+  the action's outcome plays no part. With Auto Zero and Set Rotation on, 0
+  may be the measured angle: the same line then wrote X and Y. Changed, they
+  prove it, nothing is said; unchanged they prove nothing (that zero may have
+  stood there already), and only the change is said ("After the probe:
+  rotation now …", R788 MT-I277). The record begins with the CALL's own
+  write. The first status begun after it that shows the controller idle and
+  through with it decides — or, before that, our next write, on the image
+  that admits it (`_cmd_blocking`): its effect is never taken for the
+  probe's (R788 MT-I275). In another work system than it began in nothing is
+  said. The decision holds its lock without any output (MT-I276). Nothing is
+  written back.
 - **A change of the switches** (`_machine_state_admission`, the store's
   `admit_state(before, after)` inside its lock, the save under `_source_lock`
   — never in the WS reader, a program upload may hold that lock): the whole

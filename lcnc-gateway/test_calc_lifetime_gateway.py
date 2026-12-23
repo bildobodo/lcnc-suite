@@ -860,7 +860,7 @@ class AProbeThatStoppedTurned(_Base):
 
     def setUp(self):
         super().setUp()
-        current().stat.rotation_xy, current().stat.g5x_offset = 17.0, (5.0, 6.0, 7.0)
+        current().stat.rotation_xy, current().stat.g5x_offset, current().stat.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
         for name, value in (("_err_notices", gateway.collections.deque(maxlen=50)), ("_probe_turn", None)):
             p = patch.object(gateway, name, value)
             p.start()
@@ -921,7 +921,8 @@ class AProbeThatStoppedTurned(_Base):
 
     def test_a_measured_zero_is_no_stop(self):
         # both switches on, the edge exactly along the axis: its last line
-        # wrote X and Y with the 0. Stopped, they are still the old ones
+        # wrote X and Y with the 0. Unchanged, they may have stood there
+        # already: the change is said, no stop claimed (Codex R788 MT-I277)
         for measures, xy, said in ((True, (5.5, 6.0, 7.0), 0), (True, (5.0, 6.5, 7.0), 0), (True, (5.0, 6.0, 1.0), 1),
                                    (False, (5.5, 6.5, 7.0), 1)):   # never its to set: cut before its very last line
             current().stat.rotation_xy, current().stat.g5x_offset = 17.0, (5.0, 6.0, 7.0)
@@ -929,6 +930,46 @@ class AProbeThatStoppedTurned(_Base):
             self.probe(measures)
             self.over(rotation_xy=0.0, g5x_offset=xy)
             self.assertEqual((len(self.said()), gateway._probe_turn), (said, None), (measures, xy))
+            if said:
+                self.assertEqual(self.said(), [(13, self.TEXT.replace("Probe stopped", "After the probe") if measures else self.TEXT)])
+
+    def test_another_work_system_says_nothing_of_its_values(self):
+        for now in (0.0, 8.0, 17.0):                       # (17: its echo not even needed)
+            current().stat.rotation_xy, current().stat.g5x_index = 17.0, 1
+            self.probe()
+            self.over(rotation_xy=now, g5x_index=2, echo_serial_number=-400)
+            self.assertEqual((self.said(), gateway._probe_turn), ([], None), now)
+
+    def test_a_poll_begun_before_the_call_says_nothing_of_it(self):
+        # it still shows the 0 a probe before left, set right since
+        t0 = time.monotonic()
+        self.probe()
+        current().stat.rotation_xy, current().stat.interp_state = 0.0, linuxcnc.INTERP_IDLE
+        gateway._probe_turn_tick(gateway.link(), t0)
+        self.assertEqual((self.said(), gateway._probe_turn is None), ([], False))
+
+    def test_the_output_waits_outside_the_lock(self):
+        """Codex R788 MT-I276: the log's writer held up — the next CALL takes
+        the lock between its last check and its write, and goes out."""
+        self.probe()
+        writing, sent = threading.Event(), threading.Event()
+        seen = []
+
+        def emit(tag, **_kw):
+            if tag == "probe.stopped_turned":
+                writing.set()
+                seen.append((gateway._probe_turn_lock.locked(), sent.wait(5)))
+        with patch.object(gateway._trace, "emit", emit):
+            S = current().stat
+            S.rotation_xy, S.interp_state, S.state, S.echo_serial_number = 0.0, linuxcnc.INTERP_IDLE, RCS_DONE, self.cmd.serial
+            conn = gateway.link()
+            t = threading.Thread(target=gateway._probe_turn_tick, args=(conn,))
+            t.start()
+            self.assertTrue(writing.wait(5))
+            gateway._probe_turn_begins(conn, False)        # another thread's: it would block here
+            sent.set()
+            t.join(5)
+        self.assertEqual((seen, len(self.said())), ([(False, True)], 1))
 
     def test_a_small_angle_is_told_from_zero(self):
         current().stat.rotation_xy = 0.04

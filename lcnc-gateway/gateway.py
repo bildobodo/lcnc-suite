@@ -2440,7 +2440,7 @@ async def _status_poller():
             st, status_dict = await loop.run_in_executor(None, _poll_and_serialize)
             _release_after_poll(t0, polled_link)
             _note_poll(t0, polled_link)
-            _probe_turn_tick(polled_link)
+            _probe_turn_tick(polled_link, t0)
             _rfl_spindle_tick()
             # SL: the move-off record's evidence of THIS poll (no await)
             _mo = _sl_tick(polled_link)
@@ -6021,17 +6021,21 @@ def _handler_end(task: "asyncio.Task[Any]") -> str:
 # one). Judged by what the routine LEFT, never by how it ended (Codex R787
 # MT-I272…274): a stop may be ours, the HAL chain's, another UI's or a probe
 # that met nothing, and most of them look like a clean end one cycle later.
+# What it left is read before anything of ours changes it: by the poller, or
+# by the next write on the image that admits it (Codex R788 MT-I275).
 @dataclass
 class _ProbeTurn:
     link: int
+    index: Optional[int]               # the work system it probes in
     rotation: float                    # what it starts under, never 0
     xy: Optional[Tuple[float, float]]  # the fixture's X/Y then
     measures: bool                     # its last line sets the MEASURED rotation, X and Y with it
-    serial: Optional[int] = None       # its CALL's, once written
+    serial: Optional[int] = None       # its CALL's, once written…
+    sent_t: Optional[float] = None     # …and when, monotonic
 
 
 _probe_turn: Optional[_ProbeTurn] = None
-_probe_turn_lock = threading.Lock()    # begun in the CALL's write thread, decided by the poller
+_probe_turn_lock = threading.Lock()    # the poller's and the write threads': nothing waits under it
 _PROBE_TURN_KIND = 13                  # OPERATOR_DISPLAY: a message, no error
 
 
@@ -6043,54 +6047,74 @@ def _fixture_xy(stat: Any) -> Optional[Tuple[float, float]]:
 def _probe_turn_begins(conn: "Link", measures: bool) -> None:
     """The begin of a probe's CALL, in its write's thread: the rotation it
     starts under, from the status its admission has just read — none, or none
-    read: nothing to lose or to say. The probe before it is over: decided
-    first, never swallowed."""
+    read: nothing to lose or to say. (The probe before it was decided on that
+    image: _probe_turn_tick at every write.)"""
     global _probe_turn
+    st = conn.stat
+    rot = getattr(st, "rotation_xy", None)
+    turn = _ProbeTurn(conn.seq, getattr(st, "g5x_index", None), float(rot), _fixture_xy(st), measures) if rot else None
     with _probe_turn_lock:
-        _probe_turn_decide(conn)
-        rot = getattr(conn.stat, "rotation_xy", None)
-        _probe_turn = _ProbeTurn(conn.seq, float(rot), _fixture_xy(conn.stat), measures) if rot else None
+        _probe_turn = turn
 
 
 def _probe_turn_written(conn: "Link") -> None:
     p = _probe_turn
     if p is not None:
-        p.serial = _cmd_serial(conn.cmd)
+        p.serial, p.sent_t = _cmd_serial(conn.cmd), time.monotonic()
 
 
-def _probe_turn_tick(polled: Optional["Link"]) -> None:
-    """After a status poll."""
-    if _probe_turn is not None and polled is not None:
-        with _probe_turn_lock:
-            _probe_turn_decide(polled)
+def _probe_turn_tick(seen: Optional["Link"], began: Optional[float] = None) -> None:
+    """After a status poll — `began`: when it did, an image from before the
+    CALL says nothing of its run — and before every write of ours that is no
+    stop, on its admission's image: what an open probe left, said once. The trace's
+    output waits for its file's lock, so it comes after ours is free — the
+    next CALL takes that one between its last check and its write (Codex R788
+    MT-I276)."""
+    if _probe_turn is None or seen is None:
+        return
+    with _probe_turn_lock:
+        said = _probe_turn_decide(seen, time.monotonic() if began is None else began)
+    if said is None:
+        return
+    p, now, sure = said
+    _err_notices.append((_PROBE_TURN_KIND, f"{'Probe stopped' if sure else 'After the probe'}: rotation now {now:.3f}°, "
+                                           f"was {p.rotation:.3f}° — check it and the work zero"))
+    _trace.emit("probe.stopped_turned", level="warn", before=p.rotation, after=now, sure=sure)
 
 
-def _probe_turn_decide(polled: "Link") -> None:
-    """The status shows the probe over: the controller idle and done (or in
-    error), with the CALL's serial reached — or with another rotation than it
-    began under, which only its run can have left (another UI's commands
-    count their serials for themselves). Then: the rotation cleared and not
-    set again is a stop. Zero may also be what it measured: its last line
-    then wrote X and Y too."""
+def _probe_turn_decide(seen: "Link", began: float) -> Optional[Tuple[_ProbeTurn, float, bool]]:
+    """Under _probe_turn_lock. The status shows the probe over: the
+    controller idle and done (or in error), with the CALL's serial reached —
+    or with another rotation than it began under, which only its run can have
+    left (another UI's commands count their serials for themselves). Then:
+    the rotation cleared and not set again. A stop for sure, unless it was
+    the measured angle's to set: 0 may be that angle. Its last line then
+    wrote X and Y too — changed they prove it, unchanged they prove nothing
+    (the zero stood there already), so only the change is said (Codex R788
+    MT-I277). In another work system than it began in: another's command came
+    between, nothing is said of its values."""
     global _probe_turn
-    p, st = _probe_turn, polled.stat
+    p, st = _probe_turn, seen.stat
     if p is None:
-        return
-    if polled.seq != p.link:
+        return None
+    if seen.seq != p.link:
         _probe_turn = None             # another connection: nothing is known of that run
-        return
+        return None
+    if p.sent_t is None or began <= p.sent_t:
+        return None
     now, xy = getattr(st, "rotation_xy", None), _fixture_xy(st)
     if (now is None or xy is None or getattr(st, "interp_state", None) != linuxcnc.INTERP_IDLE
             or getattr(st, "state", None) not in (_CONTROLLER_CONSTS["RCS_DONE"], _CONTROLLER_CONSTS["RCS_ERROR"])):
-        return
-    if abs(now - p.rotation) <= 1e-6 and not serial_reached(getattr(st, "echo_serial_number", None), p.serial):
-        return
+        return None
+    index = getattr(st, "g5x_index", None)
+    if ((index, now) == (p.index, p.rotation)
+            and not serial_reached(getattr(st, "echo_serial_number", None), p.serial)):
+        return None
     _probe_turn = None
-    if abs(now) > 1e-9 or (p.measures and p.xy is not None and max(abs(xy[0] - p.xy[0]), abs(xy[1] - p.xy[1])) > 1e-6):
-        return
-    _trace.emit("probe.stopped_turned", level="warn", before=p.rotation, after=float(now))
-    _err_notices.append((_PROBE_TURN_KIND, f"Probe stopped: rotation now {float(now):.3f}°, was {p.rotation:.3f}° — "
-                                           "check it and the work zero"))
+    if (index != p.index or abs(now) > 1e-9
+            or (p.measures and p.xy is not None and max(abs(xy[0] - p.xy[0]), abs(xy[1] - p.xy[1])) > 1e-6)):
+        return None
+    return p, float(now), not p.measures
 
 
 def _trace_ended_actions() -> None:
@@ -7184,6 +7208,9 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                     _refused_before()
                     raise _WriteRefused(why_lease)
             if not is_stop:
+                # what a probe left is read before this write can change it
+                # (R788 MT-I275) — on this decision's image, no wait
+                _probe_turn_tick(conn)
                 # LAST: this write's right, asked now (admission package
                 # stage 3a) — a disarm while it waited, read or was admitted
                 why_right = _write_refusal((command.name, *args), coord_job)

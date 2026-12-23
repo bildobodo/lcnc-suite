@@ -853,7 +853,7 @@ class TestAStoppedAngleProbe(_Base):
             p.start()
             self.addCleanup(p.stop)
         self.record(0.0712)
-        self.stat.rotation_xy, self.stat.g5x_offset = 17.0, (5.0, 6.0, 7.0)
+        self.stat.rotation_xy, self.stat.g5x_offset, self.stat.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
         self.var.write_text("".join(f"{k}\t0.0\n" for k in range(3014, 3117)))
 
     def poll(self, **stat):
@@ -862,11 +862,11 @@ class TestAStoppedAngleProbe(_Base):
         conn, t = gateway.link(), gateway.time.monotonic()
         gateway._release_after_poll(t, conn)
         gateway._note_poll(t, conn)
-        gateway._probe_turn_tick(conn)
+        gateway._probe_turn_tick(conn, t)
 
     IDLE = {"interp_state": linuxcnc.INTERP_IDLE, "state": linuxcnc.RCS_DONE}
 
-    def case(self, stop=None, early=False, job="angle_measure", polled=False, end=None):
+    def case(self, stop=None, early=False, job="angle_measure", polled=False, end=None, then=None):
         """One job, cut (or not) after its cleared rotation; the messages."""
         self.macros.append(self.JOBS[job]["job"]["routine"])
         self.stat.task_state, self.stat.enabled = linuxcnc.STATE_ON, True
@@ -892,6 +892,14 @@ class TestAStoppedAngleProbe(_Base):
                 if stop:
                     r = await gateway.handle_command({"cmd": stop}, True, self.key)
                     self.assertTrue(r["ok"], r)
+            if then:                     # the next command, before any status showed the end
+                line, left, effect = then
+                for k, v in {**self.IDLE, "enabled": True, **left}.items():
+                    setattr(self.stat, k, v)
+                r = await gateway.handle_command({"cmd": "mdi", "text": line}, True, self.key)
+                self.assertTrue(r["ok"], r)
+                for k, v in effect.items():
+                    setattr(self.stat, k, v)
             await asyncio.sleep(0.02)
             for _ in range(3):
                 self.poll(**{**self.IDLE, **(end or {})})
@@ -920,6 +928,23 @@ class TestAStoppedAngleProbe(_Base):
     def test_a_stop_the_gateway_did_not_write(self):
         # the HAL chain, or a probe that met nothing: the same echo, done
         self.assertEqual(self.case(end={"task_state": linuxcnc.STATE_ESTOP}), self.TEXT)
+
+    def test_the_next_command_neither_hides_nor_makes_a_stop(self):
+        """Codex R788 MT-I275: what the probe left is read on the image that
+        admits the next write — its effect is never the probe's."""
+        g55, back = {"g5x_index": 2, "g5x_offset": (1.0, 2.0, 3.0)}, {"rotation_xy": 17.0}
+        maybe = [self.TEXT[0].replace("Probe stopped", "After the probe")]
+        for what, stop, job, then, said in (
+                ("stopped, then G55 with a rotation", "abort", "angle_measure", ("G55", {}, {**g55, "rotation_xy": 8.0}), self.TEXT),
+                ("through, then G55 without one", None, "angle_measure", ("G55", back, {**g55, "rotation_xy": 0.0}), []),
+                ("both switches, stopped, then G55", "abort", "angle", ("G55", {}, {**g55, "rotation_xy": 0.0}), maybe),
+                ("both switches, stopped, then X set", "abort", "angle", ("G10 L2 P1 X12", {}, {"g5x_offset": (12.0, 6.0, 7.0)}), maybe),
+                ("through, then the rotation cleared", None, "angle_measure", ("G10 L2 P1 R0", back, {"rotation_xy": 0.0}), [])):
+            with self.subTest(what):
+                self.stat.rotation_xy, self.stat.g5x_offset, self.stat.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
+                gateway._err_notices.clear()
+                self.assertEqual(self.case(stop, job=job, then=then), said)
+                self.assertIsNone(gateway._probe_turn)
 
     def test_the_end_with_both_switches_is_none(self):
         self.assertEqual(self.case(job="angle", end={"rotation_xy": 0.0, "g5x_offset": (5.5, 6.5, 7.0)}), [])
@@ -953,7 +978,7 @@ class TestAStoppedAngleProbe(_Base):
     def test_the_poller_asks_after_every_poll(self):
         text = Path(gateway.__file__).read_text()
         poller = text[text.index("st, status_dict = await loop.run_in_executor(None, _poll_and_serialize)"):][:400]
-        self.assertIn("            _probe_turn_tick(polled_link)\n", poller)
+        self.assertIn("            _probe_turn_tick(polled_link, t0)\n", poller)
 
     def test_a_refused_off_says_nothing_of_a_probe_that_ends_well(self):
         self.macros.append(self.JOBS["angle_measure"]["job"]["routine"])
