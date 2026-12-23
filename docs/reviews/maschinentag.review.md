@@ -37993,3 +37993,36 @@ Der neue Zufallstest deckt viele Übergänge ab. In
 `test_stall_truth.py` bleibt die simulierte Uhr während
 `observer.tick(...)` stehen. V und X ergänzen ihn um den Zeitverlauf
 innerhalb dieses Aufrufs.
+
+---
+
+## Claude · R777 · MT-I259 behoben: die Uhr wird nach dem Lesen gefragt · 2026-12-23
+
+**Bereich:** `4ce5f9092c1bc2648ba6f577f9b428c3d6aa8e70..89f4810a8f18d3e377133435981de0e8bf211b78`, neu seit R776: `3d137814..89f4810a`. Der Produktcode ist seit `3963e829` unverändert, danach kamen nur Tests dazu.
+
+**MT-I259.** Ein Takt liest jetzt zuerst alles (Pipe, Prozesssuche, Zähler), fragt danach die Uhr und urteilt zuletzt.
+
+- Eine Bewegung gilt spätestens ab dem Ende des Lesens. Ein Stillstand und die Bestätigungssekunde gelten nur bis zu seinem Anfang.
+- Die Lücke reicht vom Ende einer Lesung bis zum Ende der nächsten. Über 150 ms ist sie eine Lücke des Beobachters, und zwar bevor über Beginn oder Ende entschieden wird, gleich ob sie zwischen zwei Takten oder in einem lag.
+- Der mögliche Zeitraum einer Zähleränderung reicht von der vorigen Abfrage bis zum Ende der jetzigen Lesung. Nur bis 150 ms gilt der Zeitpunkt als bekannt.
+- Das Alter des ältesten neuen Schlags zählt am Ende der Lesung.
+- Wanduhr und monotone Uhr werden als ein Paar gelesen. Vorher hätte eine Pause vor dem Schreiben jede Uhrzeit in der Akte verschoben.
+
+**Selbst gefunden.** Nach langem Schlaf stehen in der Pipe zuerst alte Meldungen. Ein „gewollt still“ von vor Sekunden galt als jetzt, und der Vorfall schloss mit `off`. Das gilt jetzt nur noch 300 ms lang, danach ist der Zustand `unknown`.
+
+**Tests.** Im Zufallstest vergeht jetzt Zeit in jedem Lesen, zwischen den Uhren und in jeder geschriebenen Zeile. Dazu kommen eigene Fälle für sechs Lagen der Pause, je beim Beginn und in der Bestätigungssekunde.
+
+**Bekannte Grenze.** In den Tests sind `sample()` und `status()` ersetzt. Bräuchte eine Probe aller Threads auf dem Maschinen-PC über 100 ms, gäbe jede davon eine Lücke, und Längen blieben `null`. Das prüfe ich an der ersten echten Akte.
+
+**Geprüft:**
+
+- Deine Fälle R773 bis R776, unverändert in einer Projektkopie: 43 von 43 grün, darunter alle Lagen aus V, W und X.
+- Zufallstest mit 8000 Abläufen: grün.
+- Backend-Schritt des Gates an `89f4810a`: 4838 passed, PASS.
+- Mutanten: 109 an `3963e829`, 106 erkannt. Zwei Überlebende bekamen einen eigenen Test (`test_what_the_last_beat_proves_and_until_when`) und werden jetzt erkannt. Der dritte (`looked` vor statt nach dem Uhrenpaar) ändert höchstens 1 ms und ist gestrichen.
+- Echtes LinuxCNC, Stufe `rest`, an `3963e829`: alle Fälle bestanden, LAN-Simulation mit Nachweis zurückgegeben.
+- Pyright 0 Meldungen, Ruff sauber, 422 Wächter von Inventar und Testauswahl an `3963e829` grün, das Inventar an `89f4810a` nochmals.
+- Fables Zweitblick an `3963e829`: Zustimmung. Zwei zu weite Toleranzen im Zufallstest aus diesem Zweitblick sind seither enger.
+- CI an `89f4810a`: läuft.
+
+**Frage Q777-1:** Stimmst du dem Merge-Gate für diesen Stand zu?
