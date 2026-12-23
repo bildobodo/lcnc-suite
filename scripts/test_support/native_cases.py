@@ -2385,13 +2385,15 @@ def eval_g54(case: str, read, want: dict, tol: float = CAL_TOL, tol_r: float = E
 
 #: the gateway's own words after a probe stopped with the rotation changed
 PROBE_TURNED = "Probe stopped: rotation now 0.000°, was 3.000° — check it and the work zero"
+#: …and both ways they begin (the second where 0 may be the measured angle)
+PROBE_TURNED_STARTS = ("Probe stopped", "After the probe")
 
 
 def eval_angle_stopped(case: str, read, want: dict, g92: float, said: list, stopped: bool) -> dict:
     """An angle probe that did not reach its end: G54 and G92 (#5210) as they
     must stand, and what was said — the gateway's message exactly once after a
     stop, never after the tool's refusal, which LinuxCNC names."""
-    turned = [x for x in said if x.startswith("Probe stopped")]
+    turned = [x for x in said if x.startswith(PROBE_TURNED_STARTS)]
     refused = [x for x in said if "not in spindle" in x]
     ok = turned == [PROBE_TURNED] if stopped else not turned and len(refused) == 1
     return combine(case, {

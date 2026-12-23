@@ -948,6 +948,28 @@ class AProbeThatStoppedTurned(_Base):
         gateway._probe_turn_tick(gateway.link(), t0)
         self.assertEqual((self.said(), gateway._probe_turn is None), ([], False))
 
+    def test_a_late_poll_of_the_link_before_leaves_the_record(self):
+        # Codex R789 MT-I278: begun on the Link before, back after the CALL
+        # on the new one
+        old, t0 = gateway.link(), time.monotonic()
+        S = use(self, cmd=self.cmd).stat
+        S.rotation_xy, S.g5x_offset, S.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
+        self.assertLess(old.seq, gateway.link().seq)
+        self.probe()
+        gateway._probe_turn_tick(old, t0)
+        self.assertIsNotNone(gateway._probe_turn)
+        self.over(rotation_xy=0.0)
+        self.assertEqual(self.said(), [(13, self.TEXT)])
+
+    def test_a_poll_while_the_call_is_being_written_decides_nothing(self):
+        conn = gateway.link()
+        gateway._probe_turn_begins(conn, False)
+        self.over(rotation_xy=0.0)
+        self.assertEqual((self.said(), gateway._probe_turn is None), ([], False))
+        gateway._probe_turn_written(conn)
+        self.over()
+        self.assertEqual(self.said(), [(13, self.TEXT)])
+
     def test_the_output_waits_outside_the_lock(self):
         """Codex R788 MT-I276: the log's writer held up — the next CALL takes
         the lock between its last check and its write, and goes out."""

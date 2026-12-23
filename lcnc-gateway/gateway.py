@@ -6095,12 +6095,12 @@ def _probe_turn_decide(seen: "Link", began: float) -> Optional[Tuple[_ProbeTurn,
     between, nothing is said of its values."""
     global _probe_turn
     p, st = _probe_turn, seen.stat
-    if p is None:
+    # the time FIRST: a late poll of a Link replaced since may not even drop
+    # the record a CALL on the new one has made (Codex R789 MT-I278)
+    if p is None or p.sent_t is None or began <= p.sent_t:
         return None
     if seen.seq != p.link:
         _probe_turn = None             # another connection: nothing is known of that run
-        return None
-    if p.sent_t is None or began <= p.sent_t:
         return None
     now, xy = getattr(st, "rotation_xy", None), _fixture_xy(st)
     if (now is None or xy is None or getattr(st, "interp_state", None) != linuxcnc.INTERP_IDLE

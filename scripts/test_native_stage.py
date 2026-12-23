@@ -9087,15 +9087,17 @@ def test_the_g54_judge():
 def test_the_stopped_angle_probes_judge():
     want = {"X": 3.0, "Y": -4.0, "Z": 2.0, "R": 0.0}
     read = {5221: 3.0, 5222: -4.0, 5223: 2.0, 5230: 0.0, 5210: 0.0}
-    said = [nc.PROBE_TURNED]
+    said, after = [nc.PROBE_TURNED], [nc.PROBE_TURNED.replace("Probe stopped", "After the probe")]
     assert nc.eval_angle_stopped("a", read, want, 0.0, said, True)["status"] == "PASS"
     for name, r, s in (("written back", {**read, 5230: 3.0}, said), ("not said", read, []), ("said twice", read, said * 2),
+                       ("the other words beside it", read, said + after), ("the other words", read, after),
                        ("another text", read, ["Probe stopped: x"]), ("G92 kept", {**read, 5210: 1.0}, said)):
         assert nc.eval_angle_stopped("a", r, want, 0.0, s, True)["status"] == "FAIL", name
     kept, kept_read, tool = {**want, "R": 3.0}, {**read, 5230: 3.0, 5210: 1.0}, ["Specified probe tool 98 not in spindle, aborting"]
     assert nc.eval_angle_stopped("w", kept_read, kept, 1.0, tool, False)["status"] == "PASS"
     for name, r, s in (("rotation cleared", {**kept_read, 5230: 0.0}, tool), ("G92 cancelled", {**kept_read, 5210: 0.0}, tool),
-                       ("not refused", kept_read, []), ("said beside it", kept_read, tool + said)):
+                       ("not refused", kept_read, []), ("said beside it", kept_read, tool + said),
+                       ("the other words beside it", kept_read, tool + after)):
         assert nc.eval_angle_stopped("w", r, kept, 1.0, s, False)["status"] == "FAIL", name
     assert nc.eval_angle_stopped("w", None, kept, 1.0, tool, False)["status"] == "FAIL"
     # the words are the gateway's own
