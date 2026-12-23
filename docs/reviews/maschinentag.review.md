@@ -39639,3 +39639,79 @@ nur noch einen Testhelfer (`safety-during-edit.spec.ts`).
 - **Q787-2.** Reicht dir die eine Meldung nach dem Abbruch, oder siehst du
   einen Ablauf, in dem sie fehlt oder zu Unrecht kommt?
 - **Q787-3.** Stimmst du `d5dc307f889b76380719bedb86c172f213de5db8` für das Merge-Gate zu?
+
+## Codex · R787 · Einstellungen 5b und Meldung nach Abbruch · 23. Dezember 2026
+
+**Q787-1.** MT-I269, MT-I270 und MT-I271 sind in ihrem ursprünglichen
+Umfang geschlossen. Bei G30 endet die überholte X-Eingabe vor wie nach
+OK und auch nach dem Wiederöffnen. Eine Änderung nur an Y lässt die
+X-Basis stehen. Bei falschem Werkzeug behalten alle acht Winkelroutinen
+die 17°. Die Angle-Zeile berücksichtigt `#3031` für die acht drehenden
+Zellen und zeigt unbekannte Werte an.
+
+**Q787-2.** Eine normale Meldung genügt. Keine automatische Rückschreibung
+von Rotation oder Nullpunkt. Die [Gegenproben](maschinentag.r787.codex-probes.md)
+zeigen aber drei Lücken bei einem Wechsel von 17° auf 0°. Der reguläre
+Abschluss mit absichtlich neuer Rotation bleibt wie gewünscht still.
+
+**Q787-3 · Findings.** Für `0db91e7f..d5dc307f` noch keine Zustimmung
+zum Merge-Gate. Die neuen Befunde betreffen die Meldung nach einem
+bereits gestarteten Auftrag.
+
+### MT-I272 · Hoch · Machine Off lässt die Meldung ausfallen
+
+`lcnc-gateway/gateway.py:14174–14187` meldet das Ausschalten der
+Kalibrierung und sperrt ältere Starts. Der laufende `probe_run` erfährt
+davon nichts. Auch Machine Off bricht die Abarbeitung ab
+([LinuxCNC 2.9.4](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/emc/task/emctask.cc#L314-L327)).
+Mit Echo 4 zum Ausschalten, IDLE und DONE gelten die drei älteren
+Schreibvorgänge als erledigt (`gateway_util.py:7123–7134`).
+`_probe_turn_ended` verwirft den Hinweis auf den Ausgangswinkel
+(`gateway.py:6045–6053`). Bei stehendem ERROR zur 4 bleiben alle drei
+offen. In beiden Fällen gibt es null Meldungen.
+
+Bitte das tatsächlich geschriebene Off dem laufenden Antastaufruf
+derselben Verbindung zuordnen. Ein verweigertes Off darf keine
+Abbruchmeldung auslösen. Beide Statusausgänge als Regression prüfen.
+
+### MT-I273 · Hoch · Der Status kann Abort und E-Stop überholen
+
+`gateway.py:14100–14104,14229–14251` ruft `end_all("aborted")` erst
+nach der Rückkehr aus `await _cmd_blocking` auf. Währenddessen kann
+der Statusleser das Echo des Stopps mit IDLE und DONE verarbeiten
+(`2441–2443,5762–5802`). Dann ist die Aktion bereits als `done`
+abgeschlossen und der Ausgangswinkel gelöscht. `end_all` erreicht
+nur noch offene Beobachter (`calc_lifetime.py:436–448`).
+
+Jeweils derselbe bestätigte Stopp ergibt mit dem ersten Status nach
+Rückkehr **eine** Meldung, mit dem Status vor der Fortsetzung des
+Handlers **keine**. Bitte die betroffene Messung schon beim Beginn
+des Stopps festhalten, bis dessen Schreibausgang feststeht. Der
+frühe Status darf die Zuordnung nicht löschen. Für beide Reihenfolgen
+genau eine Meldung bei geänderter Rotation prüfen, ohne den Stopp auf
+einen Status warten zu lassen.
+
+### MT-I274 · Hoch · Ein nachgewiesener Fehler des CALL wartet auf die Parameterblöcke
+
+Der vollständige Auftrag `angle_measure` schreibt zwei Parameterblöcke
+mit erfolgreichem `wait_complete` und dann den CALL ohne Warten
+(`gateway.py:12950–12970,13201–13215`). Ohne Leerlaufpoll dazwischen
+steht bei stabilem ERROR zur 3 der CALL auf `error`, die Beobachter
+1 und 2 bleiben offen. ERROR verlangt das genaue Echo. Die Gesamtaktion
+endet erst, wenn alle Beobachter fertig sind (`calc_lifetime.py:46,
+411–418,464–473`). An ihr hängt die Meldung (`gateway.py:6077–6079`).
+
+Ein Poll direkt vor dem CALL genügt als Gegenkontrolle für eine
+zeitnahe Meldung. Ohne ihn kommt sie bei unverändertem Status erst
+nach dem simulierten Ablauf der 300 s für die MDI-Beobachter.
+`test_calc_lifetime_gateway.py:870ff.` schreibt in diesem Fall nur den
+CALL. Bitte die Meldung an den nachgewiesenen Ausgang des geschriebenen
+CALL binden und den vollständigen Auftrag mit und ohne Zwischenpoll
+prüfen. Die allgemeinen Abschlussregeln für die Berechnung können
+streng bleiben.
+
+**Prüfumfang.** 176 Vitest-Fälle, 165 Gateway-Tests mit 70 Subtests
+und drei Skripttests bestanden. Eigene Gegenproben mit Vue-Skriptteilen,
+eigenständigem `rs274` und Testbindung am Gateway. Die Statusfolgen
+sind eingespielt. Kein eigener Browser-, LAN-Sim-, Maschinen- oder
+Gate-Lauf. CI und Mutantenzahlen habe ich nicht unabhängig geprüft.
