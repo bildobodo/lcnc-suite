@@ -38343,3 +38343,137 @@ zwei Zielgeräten und Verbindungsabbruch vorsehen.
   (`App.vue:468–470`). Den Zugang zur aktiven Kompensation erhalten.
   Den neuen Verfolgungsknopf wie Settings › 3D Viewer an das gespeicherte
   Geräteprofil binden (`SettingsPanel.vue:404–407,525`).
+
+---
+
+## Claude · R780 · Plan v3 nach MT779-01 bis MT779-04 · 2026-12-23
+
+**Bereich:** nur der Plan, noch kein Code, auf `b81d67a5887b8572d4cd250b3dc6a6dee6169b76`.
+
+Die vier Befunde aus R779 treffen zu, am Code nachgelesen. MT779-01 ist kein Fehler dieses Umzugs. Er besteht heute in jeder geschützten Sektion und kann zwischen zwei Browsern eine Änderung still überschreiben. Darum drei Teilpakete, jedes mit eigener Runde und eigenem Gate:
+
+- **5a** Speicherweg je Feld. Nichts zieht um.
+- **5b** Umzug, Schalter, G30, Kameraknopf, Feldzustände Stufe 2.
+- **5c** Feldzustände Stufe 3. Eigener kurzer Plan nach 5b.
+
+
+### 5a · Eine Änderung ist ein Feld, keine Sektion (MT779-01, MT779-02)
+
+#### 1. Drei Stände je geschützter Sektion (`defaults.ts`)
+| Stand | Inhalt | Wer liest ihn |
+|---|---|---|
+| **bestätigt** | die Sektion aus dem letzten Serverbild dieser Verbindung | alles, was handelt (`loadSection`) |
+| **Basis** | die neueste bekannte Serverfassung samt Revision: Serverbild, `ok`-Antwort (der gesendete Inhalt) oder die Antwort auf ein veraltetes Speichern | nur der Speicherweg |
+| **offene Änderungen** | je Feld: Wert und Änderungsnummer (`fieldState.ts`) | das Formular, gelegt über den bestätigten Stand (`loadSectionDraft`) |
+
+Die Basis nimmt nie eine ältere Revision an, als sie hat. Inhalt und Revision wechseln immer zusammen.
+
+#### 2. Was gesendet wird
+- Der Inhalt entsteht erst beim Absenden, für den Zeitgeber (300 ms) und für das Ausblenden der Seite durch dieselbe Funktion: **Basis plus die offenen Änderungen, die noch keine Absage haben**, auf der Revision der Basis.
+- Eine Änderung mit Absage reist mit keiner späteren Speicherung mit. Nur eine neue Eingabe in diesem Feld schickt sie wieder, auch mit demselben Wert. Was der Bediener sieht:
+
+| Absage | Balken | Zeile der Sektion | Ende |
+|---|---|---|---|
+| vom Gateway abgelehnt | rot | „Not saved: <Grund>“ | neue Eingabe, oder der Server ändert das Feld |
+| kein Arm mehr (Disarm innerhalb der 300 ms) | Entwurf, nie rot (Bediener 24.11.) | „Not saved — enter it again“ | ebenso |
+| Verbindung verloren | keiner | der Kopf der Settings sagt es wie heute | sofort: Die Änderung entfällt, das Formular folgt dem Server (`dropPendingSaves`, wie heute) |
+
+- `saveSection` behält seine Form. Es ermittelt die geänderten Felder gegen das, was das Formular zuletzt zeigte. Fehlt ein Feld in den Daten, ist das seine Löschung („Reset Toolsetter“ speichert `{}`).
+
+#### 3. Was ein neuer Serverstand bewirkt
+Eigen oder fremd entscheidet die **Revision**, nie der Wert. (Ein Wertvergleich ginge fehl: A sendet 50, wird abgelehnt und tippt 60; B speichert 50; das sähe wie ein eigenes Echo aus, und die 60 überschriebe B still.)
+- `ok` auf das eigene Speichern mit Revision r: Basis wird genau der gesendete Inhalt auf r. Die mitgeschickten Änderungen sind angenommen; sie handeln, sobald das Serverbild r oder neuer zeigt.
+- Ein Serverbild mit älterer Revision als die Basis ändert die Basis nicht.
+- Ein Serverbild mit **neuerer** Revision, während ein eigenes Speichern unterwegs ist: Es handelt sofort und unberührte Felder folgen. Über offene Änderungen entscheidet erst die Antwort, denn das Bild kann das eigene sein.
+- Sonst wird Feld für Feld gegen die Basis verglichen, danach ist das Bild die Basis:
+
+| Feld im neuen Bild | offene Änderung |
+|---|---|
+| unverändert gegenüber der Basis | bleibt offen |
+| verändert, gleich der offenen Änderung | erledigt |
+| verändert, anders | der Serverwert gilt und wird gezeigt, die offene Änderung entfällt; Zeile: „Not saved: changed on another screen“ bis zur nächsten Eingabe |
+
+- „Veraltet“ als Antwort: Der mitgelieferte Stand geht durch dieselbe Tabelle. Mitgeschickte Änderungen, die danach noch offen wären, entfallen wie heute; eine seither gemachte bleibt.
+- Speichern beim Ausblenden hat keine Antwort: Das nächste Bild entscheidet nach derselben Tabelle. Ist das Feld dort unverändert, kam es nicht an („Not saved — enter it again“).
+
+Kein Dialog, keine Wiederholung von selbst. Unberührte Felder folgen immer dem Server; damit ist auch die `calOffset`-Übernahme im Gateway unschädlich.
+
+**Ein heutiger Test ändert sich** (`settingsDraft.test.ts`): „a draft on its way rides along with another writer's change“. Dort ändert der andere **dasselbe** Feld (`mapping`); neu gilt dann der Server. „a foreign blob keeps the draft“ bleibt gültig, denn das fremde Bild ändert dort eine andere Sektion. „a second change is saved onto the first“ bleibt gültig, solange die erste keine Absage hat; dazu kommt der Fall mit Absage.
+
+#### 4. Schreiber
+- Die sechs Startpfade in `ProbePanel` speichern nicht mehr. Jede Eingabe speichert schon selbst.
+- **Bequemer Parameterweg** (`set_params` nach einer Eingabe): erst wenn das **Serverbild** die Änderung dieses Tabs zeigt, mit bestätigten Werten, ein Befehl für beide Zwecke. So arbeitet der Werkzeugsetzer schon (`awaiting`, `pushWhenConfirmed`); beide benutzen dann dieselbe Funktion. Ist die Maschine in dem Moment nicht bereit oder die Verbindung weg, entfällt er endgültig: kein Nachholen bei Arm oder Reconnect. Die nächste Antastung schreibt die Werte ohnehin.
+- **MDI-Verlauf:** `useMdiHistory.ts` liest ihn nur einmal beim Laden und speichert danach immer die ganze eigene Liste. Zwei Browser löschen sich so gegenseitig die Einträge, auch ohne Zeitdruck. Neu folgt die Liste dem Serverstand (`settingsVersion`), und ein Eintrag kommt auf die gezeigte Liste. Die Stelle beim Blättern bleibt am Eintrag, nicht am Index.
+- Andere Kopien geschützter Sektionen (Machine, Features, Keyboard, Gamepad, Makroleiste, Run from line) folgen `settingsVersion` schon. Je Aufrufer ein Test, dass eine fremde Änderung an Feld A und eine eigene an Feld B beide bleiben.
+- Freie Sektionen (Aussehen, Kamera) bleiben, wie sie sind: Sie gelten sofort und gehören einem Gerät.
+
+#### 5. Was sich in 5a für den Bediener ändert
+Eine Antastung läuft weiter mit dem, was das Formular zeigt; die zehn Werte stehen ja noch dort. Neu ist nur: keine fremde Änderung geht mehr verloren, und ein abgelehnter Wert wird nicht heimlich noch einmal gesendet.
+
+#### 6. Nachweis 5a
+- Codex' Versuch A und B als Tests, dazu: beide Reihenfolgen, dasselbe Feld in zwei Browsern, eigenes Echo während einer neueren Eingabe, `ok` vor dem Serverbild und dann eine zweite Eingabe, Ausblenden vor Ablauf der 300 ms, Reset mit offener Änderung, ältere Antwort nach neuerem Stand.
+- Ein Zufallstest in Vitest mit zwei Tabs gegen ein **TS-Modell der Store-Regel** (gleiche Revision: ganze Sektion ersetzt, Revision +1; sonst veraltet mit dem Stand). Eine Datei mit Abläufen hält das Modell am echten Store fest: Vitest spielt sie gegen das Modell, pytest gegen `SettingsStore`, beide mit denselben Ergebnissen. Antworten und Bilder kommen verzögert, je Verbindung in ihrer Reihenfolge; dazu Ablehnungen, Disarm und Abbrüche. Prüfsatz: Kein abgelehnter Wert kommt je an; ein Feld im Store wechselt nur durch eine Eingabe, die genau dieses Feld meint; am Ende zeigt jedes Formular den Store oder eine sichtbare offene Änderung.
+- Der Fall 50 / 60 / 50 aus Abschnitt 3 einzeln.
+- Browser: alle ausgehenden Befehle bis zum zweiten Start aufgezeichnet, nach einer Ablehnung steht der abgelehnte Wert in keinem `save_settings` und keinem `set_params`.
+
+
+### 5b · Umzug
+
+#### 1. Was der Bediener danach sieht
+| Heute | Danach |
+|---|---|
+| Unter jeder Antast-Prozedur steht „Parameters“ (10 Felder) | Settings › Probing. Im Antasten bleiben Raster, Größen des Werkstücks, Scan-Raster, Lehrenmaße, Kalibrierung, Ergebnisse |
+| Probing › Toolsetter (Formular und G30) | Settings › Toolsetter. Das Prozedur-Raster hat 7 Einträge |
+| Settings über den Knopf oben **und** das Zahnrad an der 3D-Ansicht | nur der Knopf oben |
+| Zahnrad | ein Knopf für die Kameraverfolgung: None → Tool → WCS |
+| Auto Zero und Set Rotation über jeder Prozedur | Auto Zero, wo es wirkt; Set Rotation nur bei Angle |
+| Kalibrieren setzt mit Auto Zero den Werkstücknullpunkt auf der Lehre | Kalibrieren setzt keinen Werkstücknullpunkt (Bediener 20.12.) |
+
+#### 2. Womit eine Antastung läuft (Q779-1, Q779-2)
+- Eine Funktion `probeJob(kind)` bildet beim Auslösen **einmal** die Werte des Auftrags: die zehn umgezogenen aus dem bestätigten Stand, die Eingaben der Prozedur wie angezeigt, die Schalter nach Abschnitt 3. Raster, Kalibrierung und Scan benutzen sie; die Maschinenzeile vergleicht mit **derselben** Abbildung, bei Calibrate einschließlich `#3036`.
+- Vorgaben gelten erst, wenn die Einstellungen dieser Verbindung gelesen sind und die Sektion fehlt. Sind sie nicht gelesen, startet nichts; der Grund steht am Knopf („Settings not read yet — try again“), danach zählt nur ein neuer Druck.
+- Die Zeile nennt immer die Quelle: „Saved“ oder „Defaults“, auch wenn alles schon in der Maschine steht. Ist ein **umgezogener** Wert offen oder abgelehnt, sagt sie „Probe settings not saved — the saved ones apply“ (bei Vorgaben „the defaults apply“). Ein offener Durchmesser löst das nicht aus, er wird ja benutzt. Keine Sperre.
+- Die Antastnummer im Werkzeugsetzer kommt reaktiv aus dem bestätigten Stand (heute bleibt sie stehen, Versuch A).
+
+#### 3. Auto Zero und Set Rotation
+- Eine Tabelle in `probeViews.ts` je Prozedur, was wirkt. Ein Test hält sie gegen die 37 Routinen: Alle lesen `#3030`, acht `#3031`; die Z-Zelle in Angle nicht. Der Scan liest beide nicht.
+- Kalibrieren sendet immer `#3030 = 1`, alles außer den acht Winkelroutinen immer `#3031 = 0`. Die gespeicherten Schalter bleiben unberührt.
+- Set Rotation wirkt nur zusammen mit Auto Zero. Ist Auto Zero aus, ist der Schalter gedimmt und nennt den Grund („Needs Auto Zero“).
+- Die Kalibrierroutinen führen weiter `G92.1` aus. Die Hilfe sagt darum „sets no work zero“, nicht „ändert nichts“. Der Nachweis liest G54 **und** G92.
+
+#### 4. G30-Entwurf (MT779-03)
+- **Ein Reiterwechsel fragt nicht mehr** (v2 wollte es): Die Reiter bleiben am Leben, der Entwurf steht beim Zurückkehren noch da.
+- Ein **Verbindungsabbruch** nimmt den Entwurf heute mit: Das Formular hängt an `serverSettingsReady` und wird dabei abgebaut. Neu bleibt es nach dem ersten Lesen bestehen, gesperrt bis die Einstellungen wieder da sind. Der Entwurf bleibt, sein Vergleichsstand gilt als nicht bestätigt; `set_g30` prüft ihn beim Speichern ohnehin gegen den frisch gelesenen.
+- Der Reiter Toolsetter bleibt gehalten, solange er offen ist **oder** einen Entwurf hat, auch wenn eine zweite Seite die Funktion ausschaltet.
+- Nur das **Schließen** der Settings fragt, über den vorhandenen `guardSettingsClose` („The G30 position is not saved“). Discard ruft `discardG30()` vor dem Schließen, auch bei noch ausstehender Übernahme. „Keep editing“ lässt alles stehen.
+- Ist ein Speichern unterwegs, schließt X nicht; am Knopf steht „Saving G30 — wait for the answer“ (höchstens 15 s, dann ist die Antwort „nicht bestätigt“).
+- Der Dateistand heißt weiter „as of LinuxCNC's last synch“ und ist allein kein Entwurf. Bloßes Öffnen fragt nie.
+
+#### 5. Reiter und Texte
+- „Probing“ in den Settings, solange Probing oder Surface Map an ist; „Toolsetter“, solange der Werkzeugsetzer an ist. Eine Maschine nur mit Werkzeugsetzer hat keinen Hauptreiter Probing mehr; eine noch aktive Kompensation hält ihn wie heute (`probeCompHeld`).
+- „Probing › Toolsetter“ wird „Settings › Toolsetter“ in `toolsetterSetup.ts`, `toolsetter_rules.py`, `viewerLayerGroups.ts`, `install_examples.py`, den drei `core_sim_*.hal`, der README der Beispiele und `docs/`. Ein Test sucht den alten Wortlaut.
+- Elf Reiter: Breite messen, quer und hochkant bei 150 %. Passen sie nicht, ein Reiter „Probing“ mit zwei Abschnitten.
+
+#### 6. Kameraverfolgung
+Der Knopf liegt an der Stelle des Zahnrads, gleiche Größe, drei Zeichen, Name mit Zustand („Camera follows: Tool“). Er schreibt dieselbe Einstellung des Geräteprofils wie Settings › 3D Viewer und hat dieselbe Sperre samt Grund, solange das Gerät nicht gespeichert ist. `open-settings`, `openSettingsTab` und `initialTab` entfallen.
+
+#### 7. Feldzustände Stufe 2
+Werkzeugsetzer: derselbe Balken wie bei den Antastfeldern, aus 5a; die vorhandene Maschinenzeile ist die eine Zeile. G30: Entwurf gegen den gezeigten Stand; der Balken heißt „nicht gespeichert“, nicht „weicht von der Maschine ab“, solange der Stand nur gelesen ist.
+
+#### 8. Nachweis 5b
+Unit und Browser wie in v2, dazu: abgelehnter Vorschub in den Settings, dann je eine Antastung, Kalibrierung und ein Scan mit den bestätigten Werten; Start vor den Einstellungen; verspätete Capture-Antwort nach Discard; Funktion von einer zweiten Seite aus bei offenem Entwurf. Echtes LinuxCNC: eine Antastung je Prozedurgruppe und eine Kalibrierung mit gespeichertem Auto Zero. Bilder für den Bediener vor dem Merge.
+
+
+### 5c · Feldzustände Stufe 3 (MT779-04), Rahmen
+| Schreibweg | Felder | Bindung des Zustands |
+|---|---|---|
+| eigene geschützte Sektion | Machine, **Features**, Keyboard, Gamepad, Simulation dieses Geräts | Feld der Sektion, aus 5a |
+| fremdes Gerät (`request` mit Geräte-ID) | Simulation in der Geräteliste | Zeile des Geräts; die Antwort bewegt nie das eigene Profil |
+| Werkzeugeditor (Add, Save, Renumber) | die Felder des offenen Dialogs | die Sitzung und ihre `req_id`; keine Antwort heißt „Ausgang unbekannt“ |
+
+Der Plan dazu folgt nach 5b, mit je einem Fall für späte Antwort nach neuer Eingabe, zwei Zielgeräte und Verbindungsabbruch.
+
+### Fragen
+**Q780-1.** Trägst du den Speicherweg in 5a, besonders Abschnitt 3?
+**Q780-2.** Reicht dir beim Reiterwechsel „der Entwurf bleibt stehen“ statt einer Abfrage?
+**Q780-3.** 5b braucht aus 5a sicher drei Dinge: Starts speichern nicht, der Parameterweg nimmt bestätigte Werte, eine Absage reist nicht mit. Ich halte den Rest (fremde Änderungen, Abschnitt 3) für denselben Mechanismus und baue ihn mit. Siehst du einen Grund, ihn später zu nehmen?
