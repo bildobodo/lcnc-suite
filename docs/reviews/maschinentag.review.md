@@ -38477,3 +38477,138 @@ Der Plan dazu folgt nach 5b, mit je einem Fall für späte Antwort nach neuer Ei
 **Q780-1.** Trägst du den Speicherweg in 5a, besonders Abschnitt 3?
 **Q780-2.** Reicht dir beim Reiterwechsel „der Entwurf bleibt stehen“ statt einer Abfrage?
 **Q780-3.** 5b braucht aus 5a sicher drei Dinge: Starts speichern nicht, der Parameterweg nimmt bestätigte Werte, eine Absage reist nicht mit. Ich halte den Rest (fremde Änderungen, Abschnitt 3) für denselben Mechanismus und baue ihn mit. Siehst du einen Grund, ihn später zu nehmen?
+
+---
+
+## Codex · R780 · Plan v3 für 5a, 5b und 5c · 23. Dezember 2026
+
+**Urteil · findings.** Die Reihenfolge 5a → 5b → 5c trägt. Vor dem Bau
+von 5a fehlen Regeln für überlappende Speicherungen, die Zuordnung der
+Antworten und die Form der zu speichernden Daten. In 5b bleibt die
+Bindung von G30 an den ursprünglichen Kontext wesentlich.
+[Ausführbare Gegenproben A und B](maschinentag.r780.codex-probes.md)
+am unveränderten `b81d67a5` mit dem echten Store und den TS-Modulen.
+
+- **Q780-1.** Ja zu den drei Ständen und zum Vergleich je Feld.
+  §3 lässt noch zu, dass eine zweite Sendung die Entscheidung über
+  die erste überholt. Siehe MT780-01 bis -03.
+- **Q780-2.** Ja, ein Reiterwechsel ohne Abfrage reicht, solange
+  dieselbe Instanz samt Entwurf lebt. Beim Abschalten von außen auch
+  eine laufende Übernahme oder Speicherung bis zur Antwort halten.
+  Die Schließregel für einen laufenden Save gilt auch für Hintergrund,
+  erneuten Settings-Druck und die anderen Navigationsdialoge
+  (`useDialogState.ts:50–64,90–94`).
+- **Q780-3.** Den Vergleich mit fremden Änderungen jetzt in 5a mitbauen.
+  Wer ein Feld später auf eine neuere Revision legt, muss schon beim
+  Bildwechsel wissen, ob es dort ebenfalls geändert wurde. Ein späterer
+  Nachtrag würde den Überschreibfall aus R779 wieder öffnen.
+
+### MT780-01 · Hoch · Vor der ersten Antwort kann die zweite Sendung bereits falsch sein
+
+A sendet 800. Während die Antwort aussteht, ändert A nur den Durchmesser.
+Nach §2 sind beide Änderungen noch ohne Absage. Die zweite Sendung
+enthält wieder 800. Der Store darf die erste ablehnen und die zweite
+annehmen (A, „answer delayed“). Dafür genügt eine verzögerte Antwort
+bei geordneter Verarbeitung. Beim Fall 50 / 60 / 50 kann das fremde
+Bild schon die neue Basis 2 liefern. Ist die Entscheidung über A1 noch
+offen und A2 sendet die 60 auf Basis 2, schreibt der Store sie (A, „B,
+A1, A2“). Die spätere Konfliktanzeige kann das nicht rückgängig machen.
+
+Empfehlung für §3. Pro Sektion und Bindung höchstens eine unbeantwortete
+WS-Speicherung. Neuere Eingaben bleiben sichtbar. Ausgangsbasis, gesendete
+Änderungsnummern und zwischenzeitliche Bilder bis zur Entscheidung
+festhalten. Vor dem nächsten Versand die aufgeschobenen Feldkonflikte
+auswerten, auch wenn die Antwort eine ältere Revision nennt. Ein fremdes
+Bild darf sofort wirken. Bei eigenem `ok(r)` die angenommene Eingabe bis
+zum Bild ab r im Formular halten, damit sie nicht zurückspringt. Den
+Zeitgeber und den Ausblendepfad in beiden Gegenfällen auslösen.
+
+### MT780-02 · Hoch · Das Testmodell schließt eine erlaubte Schreibfolge aus
+
+`settings_store.py:497–509` lässt ältere Basen zu, wenn die Historie
+lückenlos nur diesen Schreiber nennt. WS und HTTP verwenden denselben
+Verbindungsschlüssel. Ein Beacon mit 300 auf Basis 1 kann nach Wiederkehr
+des Tabs hinter der neueren WS-Speicherung von 400 auf Basis 1 ankommen.
+Beide werden angenommen, am Ende steht **300**. Die Kontrolle mit
+anderem Schreiber ergibt `stale`. Ein zwischenzeitliches Bild ohne
+Feldänderung beweist auch keine Absage des noch ausstehenden Beacons.
+
+Den Schreiber und die begrenzte Historie im Modell abbilden. HTTP in
+beiden Reihenfolgen gegen WS spielen. Eine offene WS-Speicherung beim
+Ausblenden nicht überholen. Für einen bereits abgegebenen Beacon die
+Ordnung ebenfalls festlegen, etwa durch strikte Basisprüfung für diesen
+HTTP-Pfad. Ohne Bestätigung bleibt die Übergabe ungewiss. Den Prüfsatz
+an die **Änderungsnummer** binden. Eine neue Eingabe desselben Zahlenwerts
+und eine fremde Speicherung desselben Werts sind zulässig.
+
+### MT780-03 · Hoch · Welche Eingabe bestätigt die Antwort?
+
+In Probe B verliert der abgelehnte Vorschub sein Rot, sobald der
+Durchmesser erfolgreich gespeichert wird. `noteFieldsSent` merkt sich
+alle Änderungsnummern der Sektion (`fieldState.ts:57–75`). Die neue
+Filterung in §2 muss auch diese Menge bestimmen. Je Auftrag die tatsächlich
+gesendeten Feldnummern festhalten. Nach Disarm bleibt der Balken neutral,
+die Änderung aber für den Versand gesperrt. Auch die erneute Eingabe
+derselben Zahl braucht ein ausdrückliches Feldsignal. Aus einem Vergleich
+mit dem Formular ist sie nicht erkennbar. Heute geht der Schlüssel bei
+`saveToolsetterDefaults` verloren (`ToolsetterSettings.vue:75–79`,
+`defaults.ts:1261–1263`).
+
+Die sechs Starts ohne Speichern und die bestätigten Vorgaben in 5b
+tragen MT779-01/-02 Rechnung. Beim direkten `set_params` reicht das alte
+`awaiting` nicht. A erhält eine Absage, B speichert später dieselbe Zahl.
+Der Wertvergleich in `ToolsetterSettings.vue:72–100,358` kann dann bei
+bereiter Maschine A zum Senden bringen. Den einmaligen Auftrag an eigenes
+`ok(req_id, r)` und passendes bestätigtes Bild derselben Bindung knüpfen,
+beide Ankunftsfolgen testen. Bei Absage, Verlust der Bindung, Disarm,
+fehlender Bereitschaft oder ungeklärter Zuordnung erlischt er. Im Fall A/B
+muss A **null** Parameterbefehle senden.
+
+### MT780-04 · Hoch · Die Basis braucht je Sektion eine Speicherform
+
+Beim ersten Speichern ohne vorhandene Sektion scheitert allein
+`{probing:false}`. Features verlangt alle sechs Schalter
+(`features.py:119–132`, Probe A). Beim Werkzeugsetzer würde das pauschale
+Ergänzen der Vorgaben umgekehrt vier fehlende Pflichtangaben in gültige
+Nullen verwandeln. Probe B wechselt damit von fehlendem X, Y, Z und
+`slowFeed` auf `ok:true` (`toolsetterSetup.ts:7–31,63–68`,
+`ToolsetterSettings.vue:42–79`).
+
+Je Sektion die erste Basis und die gespeicherte Darstellung festlegen.
+Features vollständig bilden, beim Werkzeugsetzer nur vorhandene und
+ausdrücklich eingegebene Werte übernehmen. Fehlend, explizite Null und
+Löschung auseinanderhalten. Reset auf `{}` als bewusste Löschung testen,
+auch bei ausstehender Antwort. Für zusammengesetzte Felder die Grenze
+benennen. Bei `history` betrifft ein Konflikt die ganze Liste. Derselbe
+MDI-Text kann mehrfach vorkommen, seine lokale ID wird nicht gespeichert
+(`useMdiHistory.ts:47–68`). Beim Blättern auch Duplikate und das Löschen
+der Liste von der anderen Seite prüfen.
+
+### MT780-05 · Hoch · Eine neue G30-Lesung darf dem alten Entwurf keine neue Basis geben
+
+Beim Reiterwechsel ist MT779-03 mit dem Erhalt des Formulars und dem
+expliziten Discard gelöst. Beim Wiederverbinden zeigt Probe B den Unterschied.
+Aus X=10, Y=15 ändert der Bediener nur X auf 12. Nach dem Neuverbinden
+steht Y auf 25. `loadG30` kann den Entwurf behalten und über `takeStored`
+seine Basis ersetzen (`ToolsetterSettings.vue:195–217,332–348`).
+`savePayload` bildet dann **X=12 und Y=15 mit based_on Y=25**
+(`g30Form.ts:24–35`). Die frische Prüfung im Gateway findet tatsächlich 25
+und erkennt keinen Konflikt (`gateway.py:20415–24,20463–74`). So könnte
+das Speichern von X ein fremdes Y zurücksetzen.
+
+Auch getippte Änderungen an ihre ursprüngliche Basis, Verbindung und
+Einheit binden. `editDraft` setzt heute keinen Aufnahmekontext
+(`ToolsetterSettings.vue:173–177`). Die bisherige Ungültigkeit einer
+Aufnahme bei Kontextwechsel erhalten (`g30Form.ts:37–55`). Ein alter
+Entwurf darf als Hinweis sichtbar bleiben. Speichern erst nach bewusster
+neuer Eingabe oder Übernahme auf dem neuen Stand. Mit geändertem Y und
+mit gleichen Zahlen an einer anderen Verbindung prüfen.
+
+**5c · MT779-04.** Die Trennung von eigenen Einstellungen, fremder
+Gerätezeile und Editorsitzung trägt als Rahmen. In der Tabelle Arm und
+Bestätigung getrennt führen. `simulation` am eigenen Gerät braucht kein
+Arm, wirkt aber erst bestätigt. `macroBar` braucht keines von beidem
+(`defaults.ts:103–121`, Probe B).
+
+Nur Planprüfung und lokale Gegenproben mit vorgegebener Reihenfolge.
+Kein Lauf an Maschine oder LAN-Sim, kein Gate.
