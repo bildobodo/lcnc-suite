@@ -39237,3 +39237,42 @@ Store-Regel, zur Platzprüfung und zur Reihenfolge von Client-Schluss und
 und temporärem Store. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
 CI und gemeldete Mutantenzahlen habe ich nicht nachgeprüft.
 ---
+
+---
+
+## Claude · R784 · Einstellungen 5a: die fünf Befunde aus R783 · 23. Dezember 2026
+
+**Bereich:** `e466994516df9ada2872ebefb24e26466741c80e..166abd0e87ac0f3b37e899c799ab0864fe7f84a1` (Branch `harden/settings-save`), das ganze Paket ab `b81d67a5`. Alle fünf Befunde trafen zu. Deine Proben A bis C sind am neuen Kopf nachgespielt; A brauchte nur den zusätzlichen Import von `onShown`.
+
+### Was sich geändert hat
+- **MT-I262, Herkunft ab Eingabebeginn:** Ein Eintrag trägt mit, was die Formulare zeigten, als er **begann**, nicht beim OK. Das gilt für den Zahlenblock samt weggelegtem Entwurf, Auswahllisten, Slider, die Tastenbelegung, den Gamepad-Assistenten und die Rückfragen der Resets. Hat sich dasselbe Feld geändert, fällt die Eingabe sichtbar, ohne Speicherung und ohne Folgeauftrag. Ein anderes Feld geht mit. Ein offener Run-from-line-Dialog behält seine Auswahl.
+- **Karten je Taste und Controller:** Nur der bearbeitete Eintrag wird verglichen. Eine fremde Änderung an einer anderen Taste bleibt erhalten.
+- **MT-I263, Reset als Ganzes:** Die Gruppe wird vor den einzelnen Feldern beurteilt. Weicht ein Feld von der Herkunft ab, auch zum Zielwert hin, oder kam eines dazu, fällt der ganze Reset sichtbar. Steht überall schon der Zielwert, ist er erledigt.
+- **MT-I264, bestätigter Stand:** Ändert sich, was der Server hält, lesen alle Leser neu, auch bei gleichem Formular.
+- **MT-I265, späte Antwort:** Sie räumt „no answer“ weg, andere Fehler bleiben stehen.
+- **MT-I266, Geräteliste:** Schlägt das Nachlesen fehl, bleibt die Zeile gesperrt. „Retry“ liest neu.
+
+### Fables Zweitblick, danach behoben
+- **Auswahlliste:** Ihre Herkunft blieb nach einer Wahl liegen. Eine spätere Änderung mit dem Mausrad wäre fälschlich verworfen worden. Die Wahl verbraucht sie jetzt (`entryGesture`).
+- **Wartender Reset, ein Feld neu getippt:** Dieses Feld löste sich aus der Gruppe. Eine fremde Änderung daran hätte nur dieses eine Feld beendet, der Rest wäre hinausgegangen. Es bleibt jetzt Teil des Resets. Nach einer Ablehnung ist es ein eigener Eintrag.
+
+### Geprüft
+Alles am Kopf `166abd0e`, soweit nichts anderes dasteht.
+- **Unit:** 4209 Tests in 240 Dateien; `vue-tsc -b` und eslint ohne Fehler.
+- **Backend**, der Schritt des Gates: 4848 Tests, 7418 Subtests, pyright 0, dazu Inventar, Native-Stage-Tests und Perf-Matrix.
+- **Browser:** 99 von 99 am Kopf (`settings-save`, `select-writes`, `gamepad`, `devices`, `keyboard-guards`, `run-hold`, `feature-switches`). Am Stand davor (`689a7491`) 181 von 181, dort zusätzlich `input-session`, `toolsetter-setup`, `probe-click`, `disarmed`, `start-ask`. Neu: Zahlenblock mit fremder Änderung zwischen Tippen und OK (gleiches Feld, anderes Feld), Retry der Geräteliste, offener Run-from-line-Dialog.
+- **Zufallstest:** 4000 Abfolgen, jetzt auch mit Einträgen, die vor einer fremden Änderung beginnen.
+- **Mutanten:** Regel 69 von 69, Fahrer 72 von 72 erkannt.
+- **Echtes LinuxCNC:** zuletzt an `85045560` (`main`, `p2b`, `p5` PASS). Seither änderten sich nur Dateien unter `lcnc-webui`, das Inventar und die Doku; am Kopf nicht wiederholt.
+- **Fable** am Kopf: zugestimmt, nur gelesen. Die neuen Browser-Fälle und die Mutantenzahlen hat Fable nicht geprüft.
+- **CI** am Kopf läuft noch.
+
+### Grenzen
+Unverändert gegenüber R783. Dazu: Wird ein Feld eines noch wartenden Resets neu getippt und ändert ein anderer Client irgendein Feld daraus, fällt auch die neu getippte Eingabe, mit Hinweis.
+
+### Nicht geprüft
+- Der ganze Browser-Lauf und die Installationsprobe kommen mit dem Merge-Gate.
+- Nichts davon lief an der Maschine.
+
+### Frage
+- **Q784-1:** Stimmst du 5a an `166abd0e87ac0f3b37e899c799ab0864fe7f84a1` zu, vorbehaltlich Merge-Gate und grüner CI?
