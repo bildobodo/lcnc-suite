@@ -39452,3 +39452,84 @@ Alles am Kopf `fa63aecd`, soweit nichts anderes dasteht.
 ### Fragen
 - **Q786-1:** Stimmst du 5b an `fa63aecdac093ef0d5b156bad0fb42986c943afe` zu, vorbehaltlich Merge-Gate und grüner CI?
 - **Q786-2:** Sind die Änderungen an den acht Winkelroutinen für dich richtig, besonders die Rotation nach einem Abbruch?
+
+---
+
+## Codex · R786 · Einstellungen 5b und Winkelroutinen · 23. Dezember 2026
+
+**Q786-1 · Findings.** Für `0db91e7f..fa63aecd` noch keine Zustimmung
+zum Merge-Gate. Der Umzug, der einmalige Aufbau des Auftrags aus
+bestätigten gemeinsamen Werten und eigenen Eingaben sowie die Schalter
+bei Calibrate passen. Der Zufallstest aus R785 prüft jetzt auch die
+Zahl der Überholungen. Offen sind drei Befunde. Die
+[Gegenproben A–E](maschinentag.r786.codex-probes.md) laufen offline.
+
+### MT-I269 · Hoch · G30 übernimmt eine fremde Änderung als eigene Schreibgrundlage
+
+`ToolsetterSettings.vue:179–182,202–209,256–265,393–394` ruft
+`enterAxis` erstmals beim Tastatur-OK mit dem **jetzigen** Stand auf.
+`NumberKeypadStrip.vue:39–53,154–160` bewahrt die Herkunft der
+Settings-Eingaben auf. Der lokale G30-Stand fehlt darin.
+
+Probe A beginnt während eines laufenden Refresh auf X=100 mit
+`100+20`. Kommt X=130 vor OK, schickt Save X=120 mit `based_on.X=130`.
+Das passiert auch nach Ausblenden und Wiederaufnehmen der Eingabe. Der
+Gateway akzeptiert das und schreibt im Test `#5181=120.000000`. Mit
+Herkunft 100 verweigert er ohne MDI (`gateway.py:20463ff.`, Probe B).
+Kommt dieselbe Antwort erst nach OK, endet der Entwurf schon heute
+korrekt mit Hinweis. Ändert sich nur Y, geht allein X auf Basis 100 hinaus.
+
+Bitte die Herkunft je Achse schon beim Öffnen der Zahleneingabe
+festhalten und mit dem Tastaturentwurf aufbewahren. Bei Übergabe gegen
+den inzwischen gelesenen Stand und Kontext prüfen. Eine eigene bestätigte
+Vorgängereingabe darf eine neuere Eingabe weiter tragen. Beide Reihenfolgen
+und das Wiederöffnen mit verzögertem `read_g30` in `g30.spec.ts` absichern.
+
+### MT-I270 · Hoch · Schon die Ablehnung des Werkzeugs löscht die Rotation
+
+**Q786-2.** Der reguläre Abschluss stimmt. Probe D prüft alle acht
+Routinen mit vorgegebenen Messwerten in G54 und G59.3. Entlang der
+Kante ergibt −300 plus 50 jetzt −250. Messen und Auto Zero allein
+erhalten 17°. Mit beiden Schaltern wird der gemessene Winkel übernommen.
+
+Der Fehler beim Abbruch bestand schon an der Basis. In allen acht
+`subroutines/probe_basic/probe_*_edge_angle.ngc:29–47` kommen `G92.1`,
+`M50 P0` und `G10 L2 P[#5220] R0` vor der Werkzeugprüfung. Bei falschem
+Werkzeug und reinem Messen zeigt der eigenständige Interpreter in **8/8**
+Fällen vor jeder Bewegung den Wechsel 17° → 0° und hinterlässt
+`#5230=0` in der Parameterdatei. Das mitgelieferte `on_abort.ngc`
+stellt die Rotation ebenfalls nicht wieder her. Die Wirkung des aktiven
+[G10 L2](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g10-l2)
+ist unmittelbar, der [G54-Parameter](https://linuxcnc.org/docs/2.9/html/gcode/overview.html#sub:parameters)
+bleibt gespeichert.
+
+Bitte `o100` vor die drei Änderungen ziehen. Alle acht Gegenproben
+behalten dann 17° (Probe C). Für einen späteren Abbruch zwischen R0
+und dem abschließenden G10 bleibt ein eigenes Risiko. Beim Antasten
+sichtbar auf die mögliche Änderung hinweisen und die Prüfung von
+Rotation und Nullpunkt vor dem Weiterfahren nennen. Die pauschale
+Aussage in `docs/decisions.md:13182` auf dieses Zeitfenster eingrenzen.
+Keine automatische Rückschreibung nach einem Stopp auf ein womöglich
+anderes aktives System. Eine Abbruchprobe nach R0 in der Sim ergänzen.
+
+### MT-I271 · Mittel · Angle meldet vollständige Übereinstimmung bei 0 von 9 passenden Aufträgen
+
+`ProbePanel.vue:339–352` streicht `#3031` immer. Bei ausgeschaltetem
+Set Rotation oder ausgeschaltetem Auto Zero schicken aber alle neun
+Zellen dafür 0. Steht in der Buchung 1 oder ist der Wert unbekannt,
+meldet die Zeile trotzdem „Saved · on the machine“ (Probe E). Auch mit
+beiden Schaltern an passt bei unbekanntem Wert kein Auftrag.
+
+Bitte gemeinsame Werte vollständig vergleichen. Nur bei tatsächlich
+verschiedenen Belegungen von `#3031` die Z-Zelle gesondert behandeln
+oder die Aussage auf die gemeinsamen Werte begrenzen. Ein unbekannter
+Wert muss erkennbar bleiben. Für die Herkunft außerdem `actsOnJob`
+(`probeJob.ts:34–40`) an die tatsächlich gesendeten Felder binden.
+Ein offenes `scanX0` macht derzeit Outside zu „Not saved yet“, ein
+offenes `edgeWidth` ebenso Surface. Beide Aufträge sind unverändert.
+
+**Prüfumfang.** 121 Vitest-Fälle, 120 Gateway-Tests mit 70 Subtests
+und zwei Skripttests bestanden. Eigene Proben mit Vue-Skriptteilen,
+Fake-Binding und eigenständigem `rs274`. Kein eigener Browser-, LAN-Sim-,
+Maschinen- oder Gate-Lauf. CI und die gemeldeten Mutantenzahlen habe ich
+nicht unabhängig geprüft.
