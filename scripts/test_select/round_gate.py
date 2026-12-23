@@ -33,6 +33,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -299,6 +300,23 @@ INSTALL_PROBE_S = 3000
 PROBE_RUN_ID_LEN = 12
 
 
+TEMP_FREE_MB = 1024      # three browsers took up to 700 MB of it (measured 2026-12-23)
+
+
+def temp_space_refusal(folder: str | None = None) -> str | None:
+    """Why the browser run could not be trusted here, or None: Chromium keeps
+    its shared memory in the temp folder (Playwright's
+    --disable-dev-shm-usage). With 335 MB left there every WebGL canvas went
+    blank for a moment and one picture test was red (merge gate 2026-12-23) —
+    a red that says nothing about the change."""
+    folder = folder or tempfile.gettempdir()
+    free = shutil.disk_usage(folder).free // (1024 * 1024)
+    if free < TEMP_FREE_MB:
+        return (f"{folder} has {free} MB free, the browser run needs {TEMP_FREE_MB}: free some space or name "
+                f"another folder in TMPDIR, then run the gate again")
+    return None
+
+
 def install_probe_refusal(host=None, logs: Path | None = None) -> str | None:
     """Why the install probe could not run now, or None: its run folder under
     `logs` (the --out path decides it) too long for LinuxCNC's rtapi socket
@@ -492,6 +510,14 @@ def main(argv: list[str] | None = None) -> int:
         "node": output(["node", "--version"], WEB), "playwright": output(["npx", "playwright", "--version"], WEB)})
     record["selection"] = {k: sel[k] for k in ("unmatched", "unit", "browser", "backend", "firefox", "live")}
     omitted = []
+
+    # judged before anything heavy: without room the browser run is red for a
+    # reason of its own, after the hour the rest takes
+    if sel["browser"]["run"] or sel["firefox"].get("needed"):
+        refusal = temp_space_refusal()
+        if refusal:
+            checks.append({"name": "temp-space", "status": "FAIL", "why": [refusal]})
+            return finish("FAIL", checks=checks, omitted=omitted, pending=[])
 
     # The heavy sections hold the ONE heavy lock (Codex R269): another gate, a
     # load run or the native stage waits for this one, and this one for them.

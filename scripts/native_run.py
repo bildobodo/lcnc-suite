@@ -542,15 +542,21 @@ def _stop_copy(ctx):
     reader = ctx.pop("servo_reader", None)
     if reader:
         reader.stop()
-        # the stream segment goes with the sampler — never left for the next run
-        try:
-            ctx["servo"].gate("unloadrt", "sampler")
-            ctx["report"]["servo_unload"] = "unloaded"
-        except Exception as e:  # noqa: BLE001 — named; the next run's setup clears it
-            ctx["report"]["servo_unload"] = f"{type(e).__name__}: {e}"
     client = ctx.pop("client", None)
-    if client:
-        client.close(strict=True)
+    try:
+        # before the unload: a failed `unloadrt` left the client's last Abort
+        # open for 5 s (39 of 39 runs; 0 of 90 where it worked) — a stall of
+        # the rig, booked as one of the suite (2026-12-23)
+        if client:
+            client.close(strict=True)
+    finally:
+        if reader:
+            # the stream segment goes with the sampler — never left for the next run
+            try:
+                ctx["servo"].gate("unloadrt", "sampler")
+                ctx["report"]["servo_unload"] = "unloaded"
+            except Exception as e:  # noqa: BLE001 — named; the next run's setup clears it
+                ctx["report"]["servo_unload"] = f"{type(e).__name__}: {e}"
 
 
 def save_state(ctx):

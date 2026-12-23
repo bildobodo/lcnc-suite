@@ -5465,8 +5465,23 @@ def test_the_run_unloads_its_sampler_at_its_end():
     gate = sv.HalGate(run=lambda argv: calls.append(argv[1:]) or "")
     ctx = {"servo_reader": Reader(), "servo": type("M", (), {"gate": gate})(), "client": Client(), "report": {}}
     nr._stop_copy(ctx)
-    assert calls == ["reader.stop", ["unloadrt", "sampler"], "client.close"] and ctx["report"]["servo_unload"] == \
+    # the client first: a failed unload left its last Abort open for 5 s (2026-12-23)
+    assert calls == ["reader.stop", "client.close", ["unloadrt", "sampler"]] and ctx["report"]["servo_unload"] == \
         "unloaded"
+
+
+def test_a_client_that_does_not_close_leaves_no_sampler_behind():
+    calls = []
+
+    class Client:
+        def close(self, strict=False):
+            raise RuntimeError("abort not confirmed")
+    reader = type("R", (), {"stop": lambda self: calls.append("reader.stop")})()
+    gate = sv.HalGate(run=lambda argv: calls.append(argv[1:]) or "")
+    ctx = {"servo_reader": reader, "servo": type("M", (), {"gate": gate})(), "client": Client(), "report": {}}
+    with pytest.raises(RuntimeError, match="abort not confirmed"):
+        nr._stop_copy(ctx)
+    assert calls == ["reader.stop", ["unloadrt", "sampler"]] and ctx["report"]["servo_unload"] == "unloaded"
 
 
 def test_the_acknowledgements_reply_without_a_cmd_is_its_own():

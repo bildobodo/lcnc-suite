@@ -172,7 +172,12 @@ selects; the record says `kind: "merge"` and keeps the round's selection
 beside it) or `test_suite.py offline`. A round whose change happens to select
 the full browser run is NO merge gate — its heavy unit files may be left out
 (Codex R279 FI-I17). A full run already made on the identical state is
-reused. Live checks (`live-twp`, `twp_buttons_check.py`, the macro and
+reused. A gate that runs a browser refuses at its start when the temp folder has
+less than 1 GB free (`temp-space`): Chromium keeps its shared memory there, and
+with 335 MB left every WebGL canvas went blank for a moment — one picture test
+red after an hour, nothing wrong with the change (merge gate 2026-12-23: 9 of 93
+repeats red, 0 of 45 with room). `TMPDIR` names another folder, e.g. one under
+`/dev/shm`. Live checks (`live-twp`, `twp_buttons_check.py`, the macro and
 toolsetter read-backs, `perf_matrix.py`, the probe live check) stay owed before
 main and stand as `pending` in the record.
 

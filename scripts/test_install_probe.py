@@ -829,6 +829,60 @@ def test_the_merge_gate_passes_its_logs_to_the_refusal():
     assert calls and all(any(k.arg == "logs" and ast.unparse(k.value) == "logs" for k in c.keywords) for c in calls)
 
 
+def _gate_module():
+    sys.path.insert(0, str(ROOT / "scripts/test_select"))
+    import round_gate as rg
+    return rg
+
+
+@pytest.mark.parametrize("free_mb, refused", [(335, True), (1023, True), (1024, False), (9000, False)])
+def test_a_full_temp_folder_is_named_with_what_it_has_and_needs(monkeypatch, free_mb, refused):
+    rg = _gate_module()
+    asked = []
+    monkeypatch.setattr(rg.shutil, "disk_usage",
+                        lambda p: asked.append(p) or type("U", (), {"free": free_mb * 1024 * 1024})())
+    why = rg.temp_space_refusal("/some/tmp")
+    assert asked == ["/some/tmp"] and (why is not None) == refused
+    if refused:
+        assert f"/some/tmp has {free_mb} MB free" in why and "1024" in why and "TMPDIR" in why
+    monkeypatch.setattr(rg.tempfile, "gettempdir", lambda: "/the/default")
+    rg.temp_space_refusal()
+    assert asked[-1] == "/the/default", "the folder the browser itself takes"
+
+
+@pytest.mark.parametrize("browser, firefox, refused", [(True, False, True), (False, True, True), (False, False, False)])
+def test_the_gate_refuses_a_full_temp_folder_before_anything_heavy(monkeypatch, tmp_path, browser, firefox, refused):
+    """Merge gate 2026-12-23: 335 MB left in /tmp, one picture test red after
+    an hour — said at the start instead, for every gate that runs a browser."""
+    rg = _gate_module()
+
+    class Heavy(Exception):
+        pass
+
+    def lock(_who):
+        raise Heavy
+    sel = {"base": "b" * 40, "head": "h" * 40, "unmatched": [], "unit": {}, "backend": {}, "live": {},
+           "browser": {"run": browser}, "firefox": {"needed": firefox}}
+    monkeypatch.setattr(rg, "run", lambda name, *a, **k: {"name": name, "status": "PASS"})
+    monkeypatch.setattr(rg, "output", lambda *a, **k: "")
+    monkeypatch.setattr(rg, "plan", lambda s: [])
+    monkeypatch.setattr(rg.subprocess, "run", lambda *a, **k: type("P", (), {"stdout": ""})())
+    monkeypatch.setattr(rg.selector, "vitest_changed", lambda *a: [])
+    monkeypatch.setattr(rg.selector, "select", lambda *a: sel)
+    monkeypatch.setattr(rg, "temp_space_refusal", lambda: "/tmp has 335 MB free")
+    monkeypatch.setattr(rg, "heavy_lock", lock)
+    out = tmp_path / "g.json"
+    argv = ["--base", "b", "--out", str(out)]
+    if not refused:
+        with pytest.raises(Heavy):
+            rg.main(argv)
+        return
+    assert rg.main(argv) == 1
+    record = json.loads(out.read_text())
+    assert record["verdict"] == "FAIL"
+    assert record["checks"][-1] == {"name": "temp-space", "status": "FAIL", "why": ["/tmp has 335 MB free"]}
+
+
 # ── FI-I60 rest A: the owed return holds the lock between the probe and its restore (R331) ──
 def test_an_owed_return_keeps_every_other_taker_out(tmp_path):
     import test_support.heavy_lock as hl
