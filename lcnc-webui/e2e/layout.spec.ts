@@ -2092,8 +2092,8 @@ test('Settings: as wide as the tool editor, the 3D Viewer sections stacked with 
     });
     const dump = JSON.stringify(m);
     await dialog.screenshot({ path: test.info().outputPath(`settings-${vp}.png`) });
-    // the wide tier: 760 px wherever the content area leaves the margins
-    expect(Math.abs(m.width - Math.min(760, m.area - 40)), `${where}: the tool editor's width ${dump}`).toBeLessThan(1.5);
+    // the wide tier: 816 px wherever the content area leaves the margins
+    expect(Math.abs(m.width - Math.min(816, m.area - 40)), `${where}: the tool editor's width ${dump}`).toBeLessThan(1.5);
     // the sections one below the other, each across the whole width
     expect(m.sections.map(x => x.name).slice(0, 5), `${where}: the sections ${dump}`)
       .toEqual(['Layers', 'View', 'HUD', 'Camera Overlay', 'Colors']);

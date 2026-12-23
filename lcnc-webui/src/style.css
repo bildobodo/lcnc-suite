@@ -333,8 +333,9 @@
   /* Two columns inside a section (.sectionColumns): a column's floor — a
      layer table with its line samples and On top column. */
   --section-col-min: 320px;
-  /* The wide dialog tier (tool edit, library import, Settings). */
-  --dialog-wide-w: 760px;
+  /* The wide dialog tier (tool edit, library import, Settings): the eleven
+     sections of Settings stand in one row in it. */
+  --dialog-wide-w: 816px;
   /* Landscape strip-section height — the single content budget every strip
      section is built against. Fixed here (not derived from the strip's
      height) so it can never vary with the UA's scrollbar band: the strip

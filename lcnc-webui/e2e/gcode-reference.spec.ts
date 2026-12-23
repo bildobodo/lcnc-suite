@@ -112,10 +112,14 @@ test("the reference is as wide as Settings; nothing sideways at 100 % and at 150
   const width = async (name: string) => page.getByRole("dialog", { name, exact: true }).evaluate(d => d.getBoundingClientRect().width);
   await page.getByTitle("Settings", { exact: true }).click();
   const settings = await width("Settings");
+  // every section stands in ONE row (package 5b: "Debug" stood alone in a second one)
+  const tops = await page.getByRole("dialog", { name: "Settings", exact: true }).getByRole("tablist", { name: "Settings sections" })
+    .getByRole("tab").evaluateAll(ts => ts.map(t => Math.round(t.getBoundingClientRect().top)));
+  expect([tops.length, new Set(tops).size], "tabs, rows").toEqual([11, 1]);
   await page.getByRole("button", { name: "Close settings", exact: true }).click();
   await codesBlock(page).click();
   expect(await width("G-code Reference")).toBeCloseTo(settings, 0);
-  expect(settings).toBeCloseTo(760, 0);
+  expect(settings).toBeCloseTo(816, 0);
   await reference(page).getByRole("combobox", { name: "Filter by group" }).selectOption("");
   expect(await sidewaysOverflow(reference(page)), "desktop: content past its box sideways").toEqual([]);
   await close(page);

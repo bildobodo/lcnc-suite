@@ -34,7 +34,7 @@
   - `.dialog.lg` (large panels, 70vw×70vh): `padding: 0`, uses `.dialogHeader` + `.dialogContent` (+ custom footer if needed)
   - `.dialog.lg.dialog-full` = 90% height variant
   - All tiers inherit `font-size: var(--fs-base)` from `.dialog` base — never set font-size on dialog body content
-  - `.dialog.md.wide` = `--dialog-wide-w` (760 px) mid tier for two-column content (tool edit, library import); `.dialog.lg.wide` the same width on the large tier (Settings, the macro editor)
+  - `.dialog.md.wide` = `--dialog-wide-w` (816 px) mid tier for two-column content (tool edit, library import); `.dialog.lg.wide` the same width on the large tier (Settings, the macro editor)
   - The md and lg tiers pad their `.dialogActions` (`--gap-controls` / `--gap-section`); the lg tier lacked it and the macro editor's Cancel and Save sat on its lower edge (operator 2026-10-03) — `dialogs.spec` holds every dialog's buttons ≥ 8 px from its edges
   - A per-dialog `min-width` (`box-class`, and the base `.dialog`'s 280 px) is capped by the room like every `max-width` — `min(340px, calc(100% - 2 * var(--gap-panel)))`: a min-width beats a max-width, and a 296 px content area (150 % portrait) cut both sides off
   - Every dialog is a `DialogFrame` (see its entry above): the machine flows (tool change, shutdown, compensation) are `kind="flow"` with `class="safetyDialog"` (`--z-modal-top`, global) and close by their own buttons only; forms ignore the backdrop; Escape never closes a dialog (it is E-Stop)
