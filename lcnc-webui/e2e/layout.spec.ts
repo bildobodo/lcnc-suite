@@ -56,7 +56,7 @@ for (const profile of PROFILES) {
 // label, never a control's footprint here.
 const SIDE_TABS: { tab: string; sub?: string }[] = [
   { tab: 'Program' }, { tab: 'MDI' }, { tab: 'Offsets' }, { tab: 'Tools' }, { tab: 'Macros' },
-  ...['Outside', 'Inside', 'Angle', 'Boss/Pocket', 'Ridge/Valley', 'Surface', 'Calibrate', 'Toolsetter']
+  ...['Outside', 'Inside', 'Angle', 'Boss/Pocket', 'Ridge/Valley', 'Surface', 'Calibrate']
     .map(sub => ({ tab: 'Probing', sub })),
 ];
 
@@ -203,7 +203,7 @@ for (const viewport of VIEWPORTS.filter(v => v.name === 'desktop' || v.name === 
 
 // Design wave D3 (plan WP-DR, measured again with the bundled Inter): the
 // side pane's navigation in the four reference states. Five equal main tabs
-// and Probing's 4 × 2 grid while the pane has 400 px of content width
+// and Probing's grid of four columns while the pane has 400 px of content width
 // (Inter at the tab size: the widest main name 45 + 22 px → 351 px, the
 // widest procedure "Boss/Pocket" 71 + 22 px → 384 px); below 400 px the area
 // and the procedure are two selects on one row. No tab name is clipped (a

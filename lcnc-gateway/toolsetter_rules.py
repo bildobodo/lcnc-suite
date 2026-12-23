@@ -53,8 +53,8 @@ BOUNDS = {
 }
 _SIX = Decimal("0.000001")
 _WIDE = Context(prec=340)   # the largest finite double has 309 integer digits
-UNSET_REASON = "Toolsetter not set up — Probing › Toolsetter"
-INVALID_REASON = "Toolsetter values invalid — Probing › Toolsetter"
+UNSET_REASON = "Toolsetter not set up — Settings › Toolsetter"
+INVALID_REASON = "Toolsetter values invalid — Settings › Toolsetter"
 
 
 def canonical(v: float) -> float:

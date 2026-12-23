@@ -1,16 +1,14 @@
-// What the machine holds of the probing form (P5-2 c, plan v6; the texts by
-// the operator 2026-11-23/24): ONE line under "Parameters". The machine's half
-// compares the gateway's booking (`probe_booking`) with the values the FORM
-// shows — what this page's next probe sends, saved or not (BG-19; App passes
-// them on as they are) — over EVERY key that job writes; the first half says
-// where those values stand: saved, not saved yet (an open edit of one of
-// them), or defaults the server never held. So an open edit takes no unknown
-// value out of the line, and a machine that holds another value is never "on
-// the machine" (Codex R470 MT-I40: a field with a bar used to be no part of
-// the claim, and the rest read as complete). Pure.
+// What the machine holds of the probing values (P5-2 c, plan v6; texts by the
+// operator 2026-11-23/24; package 5b): ONE line in Probing and one in Settings
+// › Probing. The machine's half compares the gateway's booking
+// (`probe_booking`) with the values the next job SENDS (probeJob.ts) — over
+// EVERY key that job writes; the first half names their source: what the
+// server holds ("Saved"), the defaults where it holds none, or an own input
+// not saved yet, which counts as shown. A setting of Settings › Probing that
+// is open or refused is named instead: the job runs without it. A machine
+// that holds another value is never "on the machine" (Codex R470 MT-I40).
+// Pure.
 import type { FieldState } from "./fieldState";
-import { SCAN_VAR_FIELDS, PROBE_VAR_FIELDS, probeVarMap, surfaceVarMap } from "./probeVars";
-import type { ProbeDefaults } from "./defaults";
 
 export interface ProbeBookingEntry {
   value: number | null;
@@ -24,7 +22,7 @@ export interface ProbeBookingEntry {
 }
 export interface ProbeBooking { version: number; keys: Record<string, ProbeBookingEntry> }
 
-/** Where the form's values stand with the server. */
+/** Where the job's values stand with the server. */
 export type FormValues = "saved" | "draft" | "defaults";
 export type ProbeMachineState =
   | { kind: "unread" }                                  // no server settings or no booking on this connection yet
@@ -35,19 +33,19 @@ export type ProbeMachineState =
 
 const six = (v: number) => Number(v.toFixed(6));   // the number a parameter MDI sends
 
-/** `form`: the values the form shows — null before the server's settings
- *  arrived; `states`: its fields against what the server holds (fieldState.ts);
- *  `stored`: the server holds the section at all. `surface`: the surface map's
- *  job. */
-export function probeMachineState(form: ProbeDefaults | null, stored: boolean, states: Record<string, FieldState>,
-                                  booking: ProbeBooking | null | undefined, surface: boolean): ProbeMachineState {
-  if (!form || !booking) return { kind: "unread" };
-  const { autoZero, ...p } = form;
-  const map = surface ? surfaceVarMap(p) : probeVarMap(p, autoZero ? 0 : 1);
-  const fields: Record<string, string> = surface ? SCAN_VAR_FIELDS : PROBE_VAR_FIELDS;
-  let at = 0, unknown = false, taken = 0, refused = 0, other = 0, values: FormValues = stored ? "saved" : "defaults";
-  for (const [k, v] of Object.entries(map)) {
-    if (states[fields[k] ?? ""]) values = "draft";      // an open edit of a meant value — its key counts like every other
+/** Where the job's values come from: `draft` = an own input of it is not held
+ *  by the server yet. */
+export function valuesSource(stored: boolean, own: readonly FieldState[]): FormValues {
+  return own.some(Boolean) ? "draft" : stored ? "saved" : "defaults";
+}
+
+/** `vars`: what the next job sends — null before the server's settings were
+ *  read on this connection. */
+export function probeMachineState(vars: Record<string, number> | null, values: FormValues,
+                                  booking: ProbeBooking | null | undefined): ProbeMachineState {
+  if (!vars || !booking) return { kind: "unread" };
+  let at = 0, unknown = false, taken = 0, refused = 0, other = 0;
+  for (const [k, v] of Object.entries(vars)) {
     const e = booking.keys[k];
     if (e?.outcome === "unknown") { unknown = true; continue; }
     if (e && (e.outcome === "applied" || e.outcome === "read") && e.value !== null && six(e.value) === six(v)) {
@@ -72,13 +70,18 @@ const STAND: Record<FormValues, string> = { saved: "Saved", draft: "Not saved ye
 
 export function probeMachineText(s: ProbeMachineState): string {
   if (s.kind === "unread") return "Machine state not read yet";
-  const stand = STAND[s.values], draft = s.values === "draft";
+  const stand = STAND[s.values];
   switch (s.kind) {
-    case "machine": return `${draft ? `${stand} · on` : "On"} the machine · ${timeOfDay(s.at)}`;
+    case "machine": return `${stand} · on the machine · ${timeOfDay(s.at)}`;
     case "unknown": return `${stand} · machine value unknown`;
-    case "partly": return draft ? `${stand} · the next probe writes it` : "Partly on the machine · the next probe writes it";
+    case "partly": return `${stand} · partly on the machine · next probe writes it`;
     case "next": return `${stand} · the next probe writes ${s.values === "defaults" ? "them" : "it"}`;
   }
+}
+
+/** A setting of Settings › Probing is open or refused: what a job runs with. */
+export function settingsOpenText(stored: boolean): string {
+  return `Probe settings not saved — the ${stored ? "saved ones" : "defaults"} apply`;
 }
 
 /** The section's ONE line: a refusal reason, else what the machine holds. */

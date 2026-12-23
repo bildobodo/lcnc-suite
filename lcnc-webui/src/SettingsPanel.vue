@@ -21,7 +21,7 @@ import {
   type TrackMode, type Projection, type PreviewMode, type ToolChangeMode, type SpindleDir, type SpindleFeedbackUnit,
   type ThemeMode, type GamepadDefaults,
   loadKeyboardDraft, type KeyboardDefaults, isProtectedSection,
-  resetFeaturesDefaults, resetGamepadDefaults, resetKeyboardDefaults, resetMachineDefaults,
+  resetFeaturesDefaults, resetGamepadDefaults, resetKeyboardDefaults, resetMachineDefaults, clearToolsetterDefaults,
   loadFeaturesDraft, saveFeaturesDefaults, FEATURE_NAMES, type FeatureName, type FeaturesDefaults,
   deviceState, deviceSettingsBlock,
 } from "./defaults";
@@ -40,6 +40,8 @@ import DebugTab from "./DebugTab.vue";
 import HalshowTab from "./HalshowTab.vue";
 import KeyboardTab from "./KeyboardTab.vue";
 import GamepadTab from "./GamepadTab.vue";
+import ProbeSettings from "./ProbeSettings.vue";
+import ToolsetterSettings from "./ToolsetterSettings.vue";
 
 
 const themeMode = inject<Ref<ThemeMode>>("themeMode", ref("auto") as Ref<ThemeMode>);
@@ -55,14 +57,23 @@ const applyPaletteFromSettings = inject<() => void>("applyPaletteFromSettings", 
 const isDark = inject<Ref<boolean>>("isDark", ref(false));   // with themeMode (below)
 
 const gamepadTabRef = ref<{ wizardOpen: () => boolean } | null>(null);
-/** What closing Settings would throw away, in operator words — null when
- *  nothing (settings themselves save automatically). */
+const toolsetterRef = ref<InstanceType<typeof ToolsetterSettings> | null>(null);
+/** What closing Settings would throw away, as the question's sentences — null
+ *  when nothing (settings themselves save automatically). */
 function unsavedDraft(): string | null {
   // the macros moved to the Macros tab (package 5) with their own guard
-  if (gamepadTabRef.value?.wizardOpen()) return "The gamepad mapping in progress";
-  return null;
+  const what = [gamepadTabRef.value?.wizardOpen() ? "The gamepad mapping in progress has unsaved changes." : "",
+    toolsetterRef.value?.g30Unsaved ? "The G30 position is not saved." : ""].filter(Boolean);
+  return what.length ? what.join(" ") : null;
 }
-defineExpose({ unsavedDraft });
+/** Why Settings cannot close right now: a G30 save waits for its answer (at
+ *  most 15 s) — its outcome is shown here and nowhere else (Codex R780). */
+function closeBlock(): string | null {
+  return toolsetterRef.value?.g30Saving ? "Saving G30 — wait for the answer" : null;
+}
+/** Discard, before the close: a capture still out takes nothing over then. */
+function discardDraft() { toolsetterRef.value?.discardG30(); }
+defineExpose({ unsavedDraft, closeBlock, discardDraft });
 
 const props = defineProps<{
   gamepadConnected?: boolean;
@@ -70,7 +81,8 @@ const props = defineProps<{
   gamepadConfig?: GamepadDefaults;
   gamepadMappingSource?: MappingSource | null;
   keyboardConfig?: KeyboardDefaults;
-  initialTab?: string | null;
+  /** The machine's linear unit — the probing and toolsetter fields'. */
+  linearUnit: string;
 }>();
 
 const emit = defineEmits<{
@@ -90,7 +102,11 @@ watch(resetTarget, (t) => { if (t) resetShown = shownNow(); }, { flush: "sync" }
 
 const resetLabels: Record<string, string> = {
   viewer: "3D Viewer", machine: "Machine", features: "Features",
-  display: "Display", gamepad: "Gamepad", keyboard: "Keyboard",
+  display: "Display", gamepad: "Gamepad", keyboard: "Keyboard", toolsetter: "Toolsetter",
+};
+/** What a reset does, where "to their defaults" is not it. */
+const resetTexts: Record<string, string> = {
+  toolsetter: "Clears the toolsetter settings. Measure Current and Unload (M600) stay off until they are entered again; the machine keeps its values. This cannot be undone.",
 };
 
 function resetViewer() {
@@ -170,7 +186,7 @@ function resetFeatures() {
 
 const resetActions: Record<string, () => void> = {
   viewer: resetViewer, machine: resetMachine, features: resetFeatures,
-  display: resetDisplay, gamepad: resetGamepad, keyboard: resetKeyboard,
+  display: resetDisplay, gamepad: resetGamepad, keyboard: resetKeyboard, toolsetter: clearToolsetterDefaults,
 };
 
 function confirmReset() {
@@ -356,28 +372,40 @@ const defaultKbConfig = loadKeyboardDraft();
 function resetKeyboard() { resetKeyboardDefaults(); }
 
 // ─── Sub-tabs ──────────────────────────────
-// The Gamepad section leaves with the gamepad switched off (package 3) — the
-// one in use holds until it is left, with a note.
-const gamepadHeld = ref(false);
+// A function's section leaves with its switch (package 3) — the one in use
+// holds until it is left, with a note, and Toolsetter also while its G30
+// position is unsaved or on its way (package 5b): a draft is never lost
+// unasked. Probing's shared values serve the probe routines and the scan.
+type SectionId = "viewer" | "machine" | "features" | "probing" | "toolsetter" | "display" | "devices" | "gamepad" | "keyboard" | "halshow" | "debug";
+const activeTab = ref<string>("viewer");
+const sectionOn = (id: SectionId): boolean => id === "gamepad" ? featureShown.gamepad.value
+  : id === "probing" ? featureShown.probing.value || featureShown.surfaceMap.value
+  : id === "toolsetter" ? featureShown.toolsetter.value : true;
+const g30Open = computed(() => !!toolsetterRef.value && (toolsetterRef.value.g30Unsaved || toolsetterRef.value.g30Saving));
+const sectionHeld = (id: SectionId): boolean => !sectionOn(id) && (activeTab.value === id || (id === "toolsetter" && g30Open.value));
 /** What this machine can use (operator 2026-11-20): the reach and the rotary
  *  preview mode only with a rotary axis, the work plane only with a Plane
  *  mode — read from viewer_init (machineCapsOf). */
 const machineCaps = computed(() => machineCapsOf(viewerInit.value));
 const layerColumns = computed(() => layerColumnsFor(machineCaps.value));
-const subTabs = computed(() => [
+const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "viewer", label: "3D Viewer" },
   { id: "machine", label: "Machine" },
   { id: "features", label: "Features" },
+  { id: "probing", label: "Probing" },
+  { id: "toolsetter", label: "Toolsetter" },
   { id: "display", label: "Display" },
   { id: "devices", label: "Devices" },
-  ...(featureShown.gamepad.value || gamepadHeld.value ? [{ id: "gamepad", label: "Gamepad" }] : []),
+  { id: "gamepad", label: "Gamepad" },
   { id: "keyboard", label: "Keyboard" },
   { id: "halshow", label: "HAL" },
   { id: "debug", label: "Debug" },
-]);
-const activeTab = ref("viewer");
-watch(featureShown.gamepad, on => { gamepadHeld.value = !on && activeTab.value === "gamepad"; });
-watch(activeTab, id => { if (gamepadHeld.value && id !== "gamepad") gamepadHeld.value = false; });
+];
+const subTabs = computed(() => SECTIONS.filter(s => sectionOn(s.id) || sectionHeld(s.id)));
+// Toolsetter stands once this dialog has read the settings, also through a
+// reconnect: what became of a G30 draft stays readable.
+const settingsRead = ref(serverSettingsReady.value);
+watch(serverSettingsReady, on => { if (on) settingsRead.value = true; });
 const cameraShown = featureShown.camera;
 // This device's own settings (3D Viewer, Display): greyed until it is saved
 // (M8) — the local Gate around each tab, its reason the device's state.
@@ -386,8 +414,6 @@ const deviceBlock = computed(() => deviceSettingsBlock());
 // The toolsetter switched off: M600 is no tool change mode to choose (the
 // gateway refuses it too) — shown only while it is the stored one.
 const m600Shown = computed(() => featureShown.toolsetter.value || toolChangeMode.value === "m600");
-
-watch(() => props.initialTab, (t) => { if (t) activeTab.value = t; }, { immediate: true });
 
 
 
@@ -882,6 +908,22 @@ function resetMachineColor(id: string) {
         </div>
       </template>
 
+      <template #probing>
+        <div v-if="!serverSettingsReady" class="emptyState loading settingsLoading">Waiting for server settings…</div>
+        <div v-else class="stack-panel scrollContent scroll-thin fade-scroll">
+          <div v-if="sectionHeld('probing')" class="statusNote warn" role="status">{{ featureHeldNote("probing") }}</div>
+          <ProbeSettings :linear-unit="linearUnit" />
+        </div>
+      </template>
+
+      <template #toolsetter>
+        <div v-if="!settingsRead" class="emptyState loading settingsLoading">Waiting for server settings…</div>
+        <div v-else class="stack-panel scrollContent scroll-thin fade-scroll">
+          <div v-if="sectionHeld('toolsetter')" class="statusNote warn" role="status">{{ featureHeldNote("toolsetter") }}</div>
+          <ToolsetterSettings ref="toolsetterRef" :linear-unit="linearUnit" @reset-section="resetTarget = $event" />
+        </div>
+      </template>
+
       <template #display>
         <div v-if="!serverSettingsReady" class="emptyState loading settingsLoading">Waiting for server settings…</div>
         <div v-else class="stack-panel scrollContent scroll-thin fade-scroll">
@@ -922,7 +964,7 @@ function resetMachineColor(id: string) {
       <template #gamepad>
         <div v-if="!serverSettingsReady" class="emptyState loading settingsLoading">Waiting for server settings…</div>
         <div v-else class="stack-panel scrollContent scroll-thin fade-scroll">
-          <div v-if="gamepadHeld" class="statusNote warn" role="status">{{ featureHeldNote("gamepad") }}</div>
+          <div v-if="sectionHeld('gamepad')" class="statusNote warn" role="status">{{ featureHeldNote("gamepad") }}</div>
           <GamepadTab
             ref="gamepadTabRef"
             :gamepad-config="props.gamepadConfig"
@@ -966,7 +1008,7 @@ function resetMachineColor(id: string) {
 
       <DialogFrame v-if="resetTarget" kind="confirm" :title="`Reset ${resetLabels[resetTarget]} settings?`" danger
                    @close="resetTarget = null">
-        <div class="dialogBody">Restores the {{ resetLabels[resetTarget] }} settings to their defaults. This cannot be undone.</div>
+        <div class="dialogBody">{{ resetTexts[resetTarget] ?? `Restores the ${resetLabels[resetTarget]} settings to their defaults. This cannot be undone.` }}</div>
         <template #actions>
           <MachineBtn type="dialogCancel" @click="resetTarget = null">Cancel</MachineBtn>
           <!-- The reset's own gate (BG-19, package C): a display section

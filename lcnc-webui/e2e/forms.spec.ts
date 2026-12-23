@@ -3,6 +3,7 @@ import { enterTouch } from "./touchMode";
 import { ctl, MOCK, publishToolTable } from "./ctl";
 import { Folder, serve } from "./macroFolder";
 import { clickMore } from "./more";
+import { closeSettings, openSettings, settingsPanel } from "./settingsDialog";
 
 // Design wave D4 (UI-K03, K04, K10, plan WP-D4) — controls and forms:
 //
@@ -33,8 +34,8 @@ const PERMS_ALL = {
   programLoad: true, modeManual: true, modeCoord: true, parameterRead: true, g30Write: true, spindleManual: true, armEnable: true, estopReset: true,
 };
 const TOOL = { T: 5, P: 5, Z: -40, D: 6, type: "endmill", description: "Test cutter" };
-const PROBE_VIEWS = ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate", "Toolsetter"];
-const SETTINGS_TABS = ["3D Viewer", "Machine", "Display", "Gamepad", "Keyboard", "HAL", "Debug"];   // Macros: a side tab (package 5)
+const PROBE_VIEWS = ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate"];
+const SETTINGS_TABS = ["3D Viewer", "Machine", "Probing", "Toolsetter", "Display", "Gamepad", "Keyboard", "HAL", "Debug"];   // Macros: a side tab (package 5)
 // Run from line on, its preset forward (the speed field shows); gamepad
 // buttons on (the mapping table's selects show).
 const SETTINGS = { macros: { macros: [] }, macroBar: { bar: ["face_top"] }, machine: { runFromLine: true, rflSpindleDir: "forward" },
@@ -193,13 +194,13 @@ for (const touch of [false, true]) {
 
 test("a probe field carries its unit — the machine's linear unit, in its description and its keypad readout", async ({ page }) => {
   await ready(page, false);
-  await page.getByRole("tab", { name: "Probing", exact: true }).click();
+  await openSettings(page, "Probing");
   const slow = page.getByRole("textbox", { name: "Slow Feed", exact: true });
   await expect(slow).toHaveAccessibleDescription("mm/min");
   await expect(page.getByRole("textbox", { name: "Max Z Travel", exact: true })).toHaveAccessibleDescription("mm");
   await expect(page.getByRole("textbox", { name: "Probe Tool #", exact: true })).toHaveAccessibleDescription("");
   // A label tap is a tap on its field: the keypad opens, the unit in the readout.
-  await page.locator("label", { hasText: /^Slow Feed$/ }).click();
+  await settingsPanel(page, "Probing").locator("label", { hasText: /^Slow Feed$/ }).click();
   const pad = page.locator(".nkStrip");
   await expect(pad).toBeVisible();
   await expect(pad).toContainText("Slow Feed · mm/min");
@@ -210,7 +211,7 @@ test("a probe field carries its unit — the machine's linear unit, in its descr
   await ctl({ op: "setViewerInit", data: viewerInit("in") });
   await expect(slow).toHaveAccessibleDescription("in/min");
   await expect(page.getByRole("textbox", { name: "Max Z Travel", exact: true })).toHaveAccessibleDescription("in");
-  await page.getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  await openSettings(page, "Toolsetter");
   await expect(page.getByRole("textbox", { name: "Spindle Zero Height", exact: true })).toHaveAccessibleDescription("in");
   await expect(page.getByRole("textbox", { name: "Offset", exact: true })).toHaveAccessibleDescription("%");
   // A count takes whole numbers only (UI-11): the keypad refuses 2.5 retries.
@@ -229,8 +230,7 @@ test("a reset sits at the end of its section, right, and its confirm keeps its b
   // looser than their buttons (setup / probe): a Reset stayed available in
   // an open confirm after the machine had closed the button's class.
   await ready(page, false);
-  await page.getByRole("tab", { name: "Probing", exact: true }).click();
-  await page.getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  await openSettings(page, "Toolsetter");
   const reset = page.getByRole("button", { name: "Reset Toolsetter", exact: true });
   const [b, form] = [await reset.boundingBox(), await page.locator(".tsPanel").boundingBox()];
   expect(Math.abs(b!.x + b!.width - (form!.x + form!.width)), "right edge of its section").toBeLessThan(1.5);
@@ -246,6 +246,8 @@ test("a reset sits at the end of its section, right, and its confirm keeps its b
   await expect(ask).toHaveCount(0);
 
   await ctl({ op: "status_delta", armed: true, data: { permissions: PERMS_ALL } });
+  await closeSettings(page);
+  await page.getByRole("tab", { name: "Probing", exact: true }).click();
   await page.getByRole("tab", { name: "Calibrate", exact: true }).click();
   await page.getByRole("button", { name: "Reset Calibration", exact: true }).click();
   const cal = page.getByRole("dialog", { name: "Reset probe calibration?", exact: true });

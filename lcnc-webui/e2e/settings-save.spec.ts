@@ -2,6 +2,7 @@ import { test, expect, type Page } from "./test";
 import { ctl, MOCK } from "./ctl";
 import { holdMouse, installHoldClock } from "./holdClock";
 import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
+import { closeSettings, openSettings, settingsPanel } from "./settingsDialog";
 
 // The saves of the sections that act only once the gateway holds them
 // (settings package 5a): the mock answers by the store's rule — a save on
@@ -190,11 +191,9 @@ test("disarmed and armed again while a change waits: it does not go out by itsel
 test("a refused probe value: two probe starts later no save and no parameter write holds it", async ({ page }) => {
   await installHoldClock(page);
   await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
-  const side = page.locator(".sidePane");
-  await side.getByRole("tab", { name: "Probing", exact: true }).click();
-  await side.getByRole("tab", { name: "Outside", exact: true }).click();
-  const slow = side.getByLabel("Slow Feed", { exact: true });
-  const field = side.locator(".formField", { has: page.getByLabel("Slow Feed", { exact: true }) });
+  await openSettings(page, "Probing");
+  const slow = settingsPanel(page, "Probing").getByLabel("Slow Feed", { exact: true });
+  const field = settingsPanel(page, "Probing").locator(".formField", { has: page.getByLabel("Slow Feed", { exact: true }) });
   await ctl({ op: "clearCmds" });
   await ctl({ op: "replyFor", cmd: "save_settings", reply: { ok: false, error: "refused by the test" } });
   await slow.click();
@@ -204,6 +203,11 @@ test("a refused probe value: two probe starts later no save and no parameter wri
   await expect(field).toHaveClass(/fs-refused/);
   await ctl({ op: "replyFor", cmd: "save_settings", reply: null });
   const all = async () => ((await ctl({ op: "lastCmds" })).cmds ?? []) as Save[];
+  await closeSettings(page);
+  const side = page.locator(".sidePane");
+  await side.getByRole("tab", { name: "Probing", exact: true }).click();
+  await side.getByRole("tab", { name: "Outside", exact: true }).click();
+  await expect(side.locator('[data-section-line="probe"]')).toHaveText("Probe settings not saved — the defaults apply");
   for (const n of [1, 2]) {
     // the button itself: closed, it sits in a wrapper that takes its class
     const cell = side.getByRole("tabpanel").locator('button[data-control="probeCell"]').first();

@@ -91,7 +91,7 @@
         "tab semantics: tablist, tab, tabpanel — one Tab stop, the panel named by its tab",
         "arrows move focus, Enter selects; every navigation key stays in the list — no jog",
         "a navigation key with a modifier on a focused tab never reaches the jog map (UI-DI06)",
-        "Probing's 4 × 2 grid: Left / Right in reading order across rows, Up / Down change the row",
+        "Probing's grid of four columns: Left / Right in reading order across rows, Up / Down change the row",
         "a tab switch sends nothing — but a jog still running stops",
         "a Probing procedure switch stops a running jog like a main tab — in the grid and in the narrow select (UI-DI11)",
         "a hidden panel is not focusable",

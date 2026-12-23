@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from "./test";
 import { ctl, MOCK } from "./ctl";
 import { openLayout, PROFILES, settleLayout, VIEWPORTS, type LayoutViewport } from "./layout-fixtures";
 import { sidewaysOverflow } from "./layout-audit";
+import { closeSettings, openSettings, settingsPanel } from "./settingsDialog";
 
 // P5 (plan v6; operator 2026-11-23/24): the Calibrate view's offset and
 // candidate, and the probing fields' states — read from the DOM at the desktop,
@@ -15,7 +16,7 @@ import { sidewaysOverflow } from "./layout-audit";
 //     outcome, a second client's decision shows here, an aborted run offers
 //     nothing and has no buttons;
 //   - a draft has an amber bar, a refused change a red one (each 3 : 1 against
-//     its field), never a text under a field; ONE line under "Parameters", one
+//     its field), never a text under a field; ONE line under its heading, one
 //     line high with its longest text.
 
 type Sent = { cmd?: string; run?: number; value?: number; sets?: unknown; routine?: string };
@@ -54,6 +55,14 @@ async function openView(page: Page, vp: LayoutViewport, view: string): Promise<L
   }
   await expect(side.locator("[data-section-line]")).toBeVisible();
   return side;
+}
+/** Settings › Probing (package 5b): the shared feeds and travels, its own line. */
+async function openProbeSettings(page: Page, vp: LayoutViewport): Promise<Locator> {
+  await openView(page, vp, "Outside");
+  await openSettings(page, "Probing");
+  const panel = settingsPanel(page, "Probing");
+  await expect(panel.locator('[data-section-line="probe-settings"]')).toBeVisible();
+  return panel;
 }
 const put = (st: { rec: object; cand: object | null }, armed = true) =>
   ctl({ op: "status_delta", armed, data: {}, envelope: { probe_calibration: st.rec, cal_candidate: st.cand } });
@@ -100,8 +109,8 @@ for (const vp of [DESKTOP, FULLHD, NARROW]) {
     }
   });
 
-  test(`fields at ${vp.name}: draft, refused and saved keep every cell's height; the section line is one line`, async ({ page }) => {
-    const side = await openView(page, vp, "Outside");
+  test(`the settings at ${vp.name}: draft, refused and saved keep every cell's height; the section line is one line`, async ({ page }) => {
+    const side = await openProbeSettings(page, vp);
     await ctl({ op: "settingsEcho", on: false });
     const grid = side.locator(".formGrid:has([data-section-line])");
     const line = side.locator("[data-section-line]");
@@ -161,14 +170,14 @@ test("disarmed: Apply, Discard, Reset and the fields are closed and say why on a
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(page.locator(".btnHint"), name).toContainText("Not armed");
   }
-  await expect(side.getByLabel("Slow Feed", { exact: true })).toBeDisabled();
+  await expect(side.getByLabel("X Width", { exact: true })).toBeDisabled();
   await expect(side.locator(".fs-draft, .fs-refused")).toHaveCount(0);
   await expect(side.locator("[data-section-line]")).not.toHaveClass(/refused/);
   expect((await sent()).filter(c => c.cmd?.startsWith("cal_"))).toEqual([]);
 });
 
 test("disarmed between the entry and the save: the change stays a draft, never a red bar about arming", async ({ page }) => {
-  const side = await openView(page, DESKTOP, "Outside");
+  const side = await openProbeSettings(page, DESKTOP);
   await ctl({ op: "settingsEcho", on: false });
   await ctl({ op: "replyFor", cmd: "save_settings", reply: { ok: false, error: "Not armed — press Arm" } });
   const slow = side.getByLabel("Slow Feed", { exact: true });
@@ -269,10 +278,13 @@ test("Reset is asked once, goes out as the gateway's command, and a refusal stan
 });
 
 test("the page never sends or keeps the offset: a parameter save and a probe carry no 3032", async ({ page }) => {
-  const side = await openView(page, DESKTOP, "Outside");
+  const calibrate = await openView(page, DESKTOP, "Calibrate");
   await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { slowFr: 40, calOffset: 0.2 } } } });
+  await put({ rec: REC, cand: null });
+  await expect(calibrate.locator('[data-cal="active"]')).toContainText("0.0677 mm");   // the record's, not the section's
+  await openSettings(page, "Probing");
+  const side = settingsPanel(page, "Probing");
   await expect(side.getByLabel("Slow Feed", { exact: true })).toHaveValue("40");
-  await expect(side.getByLabel("Calibration Offset", { exact: true })).toHaveText("0.0000");   // the record's, not the section's
   await ctl({ op: "clearCmds" });
   await side.getByLabel("Slow Feed", { exact: true }).click();
   const pad = page.locator(".nkStrip");
@@ -285,14 +297,15 @@ test("the page never sends or keeps the offset: a parameter save and a probe car
 });
 
 test("the machine line follows the booking, value by value, and says no more than it proves", async ({ page }) => {
-  const side = await openView(page, DESKTOP, "Outside");
+  const side = await openView(page, DESKTOP, "Boss/Pocket");
   const line = side.locator("[data-section-line]");
-  await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { slowFr: 40 } } } });
+  await expect(line, "nothing stored: a probe runs with the defaults").toHaveText("Defaults · the next probe writes them");
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { diameterHint: 40 } } } });
   await expect(line).toHaveText("Saved · the next probe writes it");
   // what the page itself would send, booked as taken
   const vars = await (async () => {
     await ctl({ op: "clearCmds" });
-    await side.getByLabel("Slow Feed", { exact: true }).click();
+    await side.getByLabel("Diameter", { exact: true }).click();
     const pad = page.locator(".nkStrip");
     for (const d of "40") await pad.getByRole("button", { name: d, exact: true }).click();
     await pad.getByRole("button", { name: "Apply", exact: true }).click();
@@ -306,13 +319,13 @@ test("the machine line follows the booking, value by value, and says no more tha
     return ctl({ op: "status_delta", data: {}, envelope: { probe_booking: { version: 1, keys } } });
   };
   await book();
-  await expect(line).toHaveText("On the machine · 05:12");
-  await book({ "3015": { outcome: "unknown", value: null } });
+  await expect(line).toHaveText("Saved · on the machine · 05:12");
+  await book({ "3025": { outcome: "unknown", value: null } });
   await expect(line).toHaveText("Saved · machine value unknown");
-  await book({ "3015": { value: 41 } });
+  await book({ "3025": { value: 41 } });
   await expect(line).toHaveText("Saved · the next probe writes it");
-  await book({ "3015": { value: 25, refused: vars["3015"] } });
-  await expect(line).toHaveText("Partly on the machine · the next probe writes it");
+  await book({ "3025": { value: 25, refused: vars["3025"] } });
+  await expect(line).toHaveText("Saved · partly on the machine · next probe writes it");
 });
 
 // Codex R470 MT-I40: the line's machine half is judged on what the form shows
@@ -320,19 +333,19 @@ test("the machine line follows the booking, value by value, and says no more tha
 // takes no unknown value out of it.
 for (const vp of [DESKTOP, FULLHD, NARROW]) {
   test(`an open edit keeps the machine's evidence in the line, in one row, at ${vp.name}`, async ({ page }) => {
-    const side = await openView(page, vp, "Outside");
+    const side = await openView(page, vp, "Boss/Pocket");
     const line = side.locator("[data-section-line]");
-    const slow = side.getByLabel("Slow Feed", { exact: true });
-    const field = side.locator(".formField", { has: page.getByLabel("Slow Feed", { exact: true }) });
+    const own = side.getByLabel("Diameter", { exact: true });
+    const field = side.locator(".formField", { has: page.getByLabel("Diameter", { exact: true }) });
     const pad = page.locator(".nkStrip");
     const enter = async (digits: string) => {
-      await slow.click();
+      await own.click();
       for (const d of digits) await pad.getByRole("button", { name: d, exact: true }).click();
       await pad.getByRole("button", { name: "Apply", exact: true }).click();
       await expect(pad).toHaveCount(0);
     };
-    await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { slowFr: 40 } } } });
-    await expect(slow).toHaveValue("40");
+    await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { diameterHint: 40 } } } });
+    await expect(own).toHaveValue("40");
     await ctl({ op: "clearCmds" });
     await ctl({ op: "replyFor", cmd: "set_params", reply: "silent" });
     await enter("40");
@@ -342,16 +355,16 @@ for (const vp of [DESKTOP, FULLHD, NARROW]) {
     await ctl({ op: "settingsEcho", on: false });
     const t = await page.evaluate(() => new Date(2026, 10, 24, 5, 12).getTime());
     let version = 0;
-    const book = (slowFr: object) => ctl({ op: "status_delta", data: {}, envelope: { probe_booking: { version: ++version,
+    const book = (diameter: object) => ctl({ op: "status_delta", data: {}, envelope: { probe_booking: { version: ++version,
       keys: { ...Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, { value: v, outcome: "applied", t, job: "set_params" }])),
-        3015: { outcome: "applied", t, job: "set_params", ...slowFr } } } } });
+        3025: { outcome: "applied", t, job: "set_params", ...diameter } } } } });
     const reads = async (want: string, why: string) => {
       await expect(line, why).toHaveText(want);
       const cut = await line.evaluate(e => e.scrollWidth - e.clientWidth);
       expect(cut, `${want}: the whole text in its row`).toBeLessThanOrEqual(0);
     };
     await book({ value: 40 });
-    await reads("On the machine · 05:12", "every value booked as the form shows it");
+    await reads("Saved · on the machine · 05:12", "every value booked as the form shows it");
     await book({ value: null, outcome: "unknown" });
     await reads("Saved · machine value unknown", "one value unknown");
     await enter("60");
@@ -362,23 +375,31 @@ for (const vp of [DESKTOP, FULLHD, NARROW]) {
     await book({ value: 60 });
     await reads("Not saved yet · on the machine · 05:12", "the machine took 60 before the server held it");
     await book({ value: 25, refused: 60 });
-    await reads("Not saved yet · the next probe writes it", "its write was refused before it began");
+    await reads("Not saved yet · partly on the machine · next probe writes it", "its write was refused before it began");
     // the server holds it, set_params still without its answer: no draft any
     // more; what the machine holds is the line's
-    await ctl({ op: "raw", frame: { type: "settings_changed", settings: { probe: { slowFr: 60 } } } });
+    await ctl({ op: "raw", frame: { type: "settings_changed", settings: { probe: { diameterHint: 60 } } } });
     await expect(field, "confirmed by the server: saved, whatever set_params does").not.toHaveClass(/fs-/);
-    await reads("Partly on the machine · the next probe writes it", "saved; its write refused");
+    await reads("Saved · partly on the machine · next probe writes it", "saved; its write refused");
     await book({ value: null, outcome: "unknown" });
     await reads("Saved · machine value unknown", "saved; the write under way or its outcome unknown");
     await expect(field, "a write under way is no unsaved field").not.toHaveClass(/fs-/);
     await book({ value: 60 });
-    await reads("On the machine · 05:12", "every meant value provenly taken: positive again");
+    await reads("Saved · on the machine · 05:12", "every meant value provenly taken: positive again");
+    // a setting of Settings › Probing the server does not hold: the probe runs
+    // without it, and the procedure's line says so — in its one row
+    await openSettings(page, "Probing");
+    await settingsPanel(page, "Probing").getByLabel("Slow Feed", { exact: true }).click();
+    await pad.getByRole("button", { name: "9", exact: true }).click();
+    await pad.getByRole("button", { name: "Apply", exact: true }).click();
+    await closeSettings(page);
+    await reads("Probe settings not saved — the saved ones apply", "an open shared setting");
   });
 }
 
 test("forced colours: the bar is the field's own edge, the cells keep their size", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
-  const side = await openView(page, DESKTOP, "Outside");
+  const side = await openProbeSettings(page, DESKTOP);
   const got = await side.locator(".formGrid:has([data-section-line])").evaluate(grid => {
     const cell = grid.querySelector<HTMLElement>(".formField")!;
     const input = cell.querySelector<HTMLElement>(".inputField")!;
@@ -400,7 +421,7 @@ test("forced colours: the bar is the field's own edge, the cells keep their size
 
 for (const theme of ["light", "dark", "hc-light", "hc-dark"]) {
   test(`the bars hold 3 : 1 against their field and its surroundings (${theme})`, async ({ page }) => {
-    const side = await openView(page, DESKTOP, "Outside");
+    const side = await openProbeSettings(page, DESKTOP);
     await page.evaluate(t => document.documentElement.setAttribute("data-theme", t), theme);
     const got = await side.locator(".formGrid:has([data-section-line])").evaluate(grid => {
       const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;

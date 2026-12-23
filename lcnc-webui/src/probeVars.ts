@@ -69,3 +69,9 @@ export function surfaceVarMap(p: ProbeParams): Record<string, number> {
 export function calibrationVarMap(p: ProbeParams, probeMode: number, calAxis: number): Record<string, number> {
   return { ...probeVarMap(p, probeMode), "3036": calAxis };
 }
+
+/** The numbers of a `probe` / `surface` set that hold one of `fields` — what
+ *  a change of those settings alone has to bring to the machine. */
+export function varsOf(vars: Record<string, number>, names: Record<string, string>, fields: ReadonlySet<string>): Record<string, number> {
+  return Object.fromEntries(Object.entries(vars).filter(([n]) => fields.has(names[n] ?? "")));
+}

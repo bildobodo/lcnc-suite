@@ -368,8 +368,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Werkzeugtabelle herunterladen** `F-TOOLDOWNLOAD` | Tab „Tools“ | 2 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Werkzeugwechsel (M6) mit Bestätigung** `F-TOOLCHANGE` | Dialog, Einstellungen, Tab „Tools“ | 14 | 2 | 2 | 0 |
 | **Werkzeuglänge messen (M600) und Werkzeug entladen** `F-TOOLMEASURE` | Tab „Tools“ | 10 | 9 | 9 | 0 |
-| **Toolsetter einrichten (Werkzeuglängen-Messung)** `F-TOOLSETTER` | Tab „Probing“ › Toolsetter | 36 | 5 | 5 | 0 |
-| **Werkzeugwechselposition G30 lesen, übernehmen, speichern** `F-G30` | Tab „Probing“ › Toolsetter | 9 | 2 | 2 | 0 |
+| **Toolsetter einrichten (Werkzeuglängen-Messung)** `F-TOOLSETTER` | Einstellungen › Toolsetter | 36 | 5 | 5 | 0 |
+| **Werkzeugwechselposition G30 lesen, übernehmen, speichern** `F-G30` | Einstellungen › Toolsetter | 9 | 4 | 4 | 0 |
 
 ### Werkzeugtabelle ansehen, suchen, sortieren
 
@@ -490,13 +490,17 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_g30.py` — test_out_of_the_window_is_refused_before_anything_moves; gateway: `test_g30.py` — test_a_write_without_its_basis_is_refused
 - **S2 (Ablehnung):** Hat der Interpreter G30 inzwischen geändert, ist das ein Konflikt („G30 changed meanwhile — reload“); ein anders zurückgelesener Wert ist nicht bestätigt. — gilt für: alle
   - Beleg: gateway: `test_g30.py` — test_a_value_the_interpreter_changed_meanwhile_is_a_conflict; gateway: `test_g30.py` — test_a_value_read_back_differently_is_not_confirmed
+- **S3 (Daten):** Der Entwurf gilt je Achse: Speichern schreibt nur getippte Achsen, eine unberührte folgt dem gelesenen Stand — die Änderung einer anderen Station wird nicht zurückgesetzt. Eine übernommene Position gilt als Ganzes und schickt alle Achsen. — gilt für: alle
+  - Beleg: unit: `g30Form.test.ts` — only a typed axis is written, on the value it was entered on; browser: `g30.spec.ts` — another station's Y stays: an entry in X follows it, sends X alone and is saved; browser: `g30.spec.ts` — a captured position is one: every axis goes out, the unchanged ones too, and a foreign Y ends all of it
+- **S4 (Daten):** Eine Eingabe, deren gespeicherter Wert, Verbindung oder Einheit eine andere ist, endet und wird mit ihrem Wert genannt; Einstellungen schließen fragt über einem Entwurf und wartet auf ein laufendes Speichern. — gilt für: alle
+  - Beleg: unit: `g30Form.test.ts` — another connection or unit ends every entry, at equal numbers too; the kinematics mode only a captured one; browser: `g30.spec.ts` — a reconnect ends a typed entry, equal numbers or not; the section stays readable through it; browser: `g30.spec.ts` — closing over a draft asks: Keep editing keeps it, Discard closes and writes nothing; browser: `g30.spec.ts` — a save on its way: no way closes Settings, each says why where it was pressed; the answer opens them
 
 ## Antasten und Flächenkompensation
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut** `F-PROBE` | Tab „Probing“ | 86 | 7 | 7 | 0 |
-| **Taster kalibrieren** `F-PROBECAL` | Tab „Probing“ | 19 | 9 | 9 | 0 |
+| **Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut** `F-PROBE` | Einstellungen › Probing, Tab „Probing“ | 86 | 9 | 9 | 0 |
+| **Taster kalibrieren** `F-PROBECAL` | Tab „Probing“ | 19 | 10 | 10 | 0 |
 | **Fläche abtasten (Surface-Scan)** `F-SURFACE` | Tab „Probing“ | 7 | 3 | 3 | 0 |
 | **Flächenkompensation ein/aus und Interpolation umschalten** `F-COMP` | Dialog, Tab „Probing“ | 13 | 4 | 4 | 0 |
 
@@ -513,9 +517,13 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 - **S4 (Wirkung):** Auf echtem LinuxCNC startet der Z-Flächenknopf seinen ganzen Auftrag (Auto Zero an: Modus 0) über den Handler probe_run: der Handler liefert die Panelwerte samt #3116 = 0 einmal (aus dem Trace des Gateways), G54 Z wird die Platte (± 0,003 mm); eine unbekannte Routine und der ausgeschaltete Schalter werden abgelehnt und ändern nichts; ohne Kontakt kommt der Fehler über diesen Weg an. Ein auf mdi zurückgebauter Treiber fällt durch. — gilt für: 3axis_xyz
   - Beleg: native: `native_run.py` — probe-run; native: `native_run.py` — probe-run.counter-plate-1; native: `native_run.py` — probe-run.not-a-routine; native: `native_run.py` — probe-run.feature-off; native: `native_run.py` — probe-run-miss; browser: `probe-click.spec.ts` — ${key}: the job the button sends is the native stage's whole job (je: z_surface)
 - **S5 (Daten):** Ein geändertes, noch nicht vom Server gehaltenes Feld trägt einen amberfarbenen Balken, eine abgelehnte Änderung einen roten; gespeichert ist neutral. Die Zustände gehören der Änderung, nicht dem Wert, und ändern keine Feldhöhe. — gilt für: alle
-  - Beleg: unit: `fieldState.test.ts` — a refusal marks the refused change; the next edit is a draft — the same value too; browser: `probe-calibration.spec.ts` — fields at ${vp.name}: draft, refused and saved keep every cell's height; the section line is one line (je: desktop, touch-fullhd, narrow-150)
-- **S6 (Unbekannt):** Die Zeile unter „Parameters“ nennt nur, was eine gültige Buchung belegt: auf der Maschine, der nächste Probe schreibt, teils, oder Maschinenwert unbekannt. Ein Linkwechsel oder ein Text, der die Parameter schreiben kann, macht sie unbekannt. Verglichen werden die Werte, die das Formular zeigt (die der nächste Probe sendet); eine offene Bearbeitung („Not saved yet“) nimmt keinen unbekannten Maschinenwert aus der Aussage. — gilt für: alle
+  - Beleg: unit: `fieldState.test.ts` — a refusal marks the refused change; the next edit is a draft — the same value too; browser: `probe-calibration.spec.ts` — the settings at ${vp.name}: draft, refused and saved keep every cell's height; the section line is one line (je: desktop, touch-fullhd, narrow-150)
+- **S6 (Unbekannt):** Die Zeile unter „Probe Values“ nennt die Quelle der Werte (gespeichert, Vorgaben, noch nicht gespeichert) und nur, was eine gültige Buchung belegt: auf der Maschine, der nächste Probe schreibt, teils, oder Maschinenwert unbekannt. Ein Linkwechsel oder ein Text, der die Parameter schreiben kann, macht sie unbekannt. Verglichen werden genau die Werte, die der nächste Auftrag dieser Prozedur sendet; eine offene Bearbeitung („Not saved yet“) nimmt keinen unbekannten Maschinenwert aus der Aussage. — gilt für: alle
   - Beleg: unit: `probeMachine.test.ts` — one unknown value makes the line unknown — whatever the others are; unit: `probeMachine.test.ts` — an open edit takes no unknown value out of the line; gateway: `test_probe_book.py` — test_a_link_change_makes_every_entry_unknown; gateway: `test_cal_gateway.py` — test_what_the_text_does_not_settle_is_all; browser: `probe-calibration.spec.ts` — the machine line follows the booking, value by value, and says no more than it proves; browser: `probe-calibration.spec.ts` — an open edit keeps the machine's evidence in the line, in one row, at ${vp.name} (je: desktop, touch-fullhd, narrow-150)
+- **S7 (Daten):** Die zehn gemeinsamen Antastwerte stehen in den Einstellungen und gelten im Auftrag so, wie der Server sie hält: ein offener oder abgelehnter Wert erreicht die Maschine nie, und die Zeile sagt es. Die eigenen Eingaben der Prozedur gelten wie angezeigt. — gilt für: alle
+  - Beleg: unit: `probeJob.test.ts` — the shared settings count as the server holds them, the procedure's inputs as shown — in every procedure; browser: `settings-save.spec.ts` — a refused probe value: two probe starts later no save and no parameter write holds it
+- **S8 (Daten):** Auto Zero und Set Rotation wirken nur, wo eine Routine sie liest: #3031 ist außer bei den acht Winkelroutinen immer 0. Die Tabelle steht gegen die Routinendateien. — gilt für: alle
+  - Beleg: unit: `probeRoutines.test.ts` — every probe routine reads the mode, the eight angle routines the rotation; unit: `probeJob.test.ts` — Auto Zero and Set Rotation go out only where they act
 
 ### Taster kalibrieren
 
@@ -537,6 +545,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_cal_gateway.py` — test_g20_under_a_metric_form_is_refused_before_any_write; gateway: `test_cal_gateway.py` — test_a_switch_to_g20_between_the_admission_and_the_call_is_seen
 - **S8 (Daten):** Der aktive Offset gehört zur INI seiner Verbindung: Apply, Reset und die einmalige Übernahme des alten Formularwerts speichern genau unter ihr und nur, solange die Verbindung steht, sonst gar nicht. Bis zur Übernahme lässt keine Speicherung der Probe-Werte den gespeicherten Altwert fallen, und der eines Clients wird nie zur Quelle. — gilt für: alle
   - Beleg: gateway: `test_cal_gateway.py` — test_reset_whose_link_went_before_the_commit_stores_nothing; gateway: `test_cal_gateway.py` — test_apply_keeps_its_link_check_and_its_key; gateway: `test_cal_gateway.py` — test_a_migration_whose_link_went_migrates_no_ini_and_is_tried_again; gateway: `test_cal_gateway.py` — test_the_stored_value_survives_the_save_on_every_way; gateway: `test_cal_gateway.py` — test_a_failed_migration_s_waiting_time_is_open_to_saves
+- **S9 (Daten):** Kalibrieren misst nur: der Auftrag trägt immer #3030 = 1 und #3031 = 0, auch mit gespeichertem Auto Zero. — gilt für: alle
+  - Beleg: unit: `probeJob.test.ts` — Auto Zero and Set Rotation go out only where they act
 
 ### Fläche abtasten (Surface-Scan)
 
@@ -676,7 +686,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 205 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 206 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 22 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -734,7 +744,9 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | Einstellungen › Gamepad | Gamepad-Bedienung, Belegung und Einrichtungs-Assistent `F-GAMEPAD` |
 | Einstellungen › Geräte | Geräteliste: dieses Gerät speichern und benennen, Simulation schalten, andere Geräte verwalten `F-DEVICES` |
 | Einstellungen › HAL | Diagnose: HAL-Anzeige, Timing, Telemetrie `F-DIAG` |
+| Einstellungen › Probing | Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut `F-PROBE` |
 | Einstellungen › Tastatur | Tastatur-Bedienung und Tastenbelegung `F-KEYBOARD` |
+| Einstellungen › Toolsetter | Toolsetter einrichten (Werkzeuglängen-Messung) `F-TOOLSETTER`<br>Werkzeugwechselposition G30 lesen, übernehmen, speichern `F-G30` |
 | G-Code-Referenz | G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik `F-GCODEVIEW` |
 | Kopfzeile | Herunterfahren `F-SHUTDOWN`<br>G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik `F-GCODEVIEW`<br>Einstellungen öffnen, speichern, verwerfen, zurücksetzen `F-SETTINGS`<br>Darstellung: Farbschema, Vollbild, Bildschirm wach halten `F-DISPLAY`<br>Meldungen: Nachrichtenzentrale, Filter, Kopieren, Löschen `F-MESSAGES` |
 | Leiste › Jog | Betriebsart: Manuell, MDI, Automatik `F-MODE`<br>Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren `F-JOG`<br>Kinematik-Modus umschalten: Machine, TCP, Plane `F-KINS` |
@@ -750,7 +762,6 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | Tab „Macros“ | Abbrechen (Abort) `F-ABORT`<br>Makros verwalten: anlegen, bearbeiten, umbenennen, löschen, importieren, herunterladen `F-MACROFILES`<br>Makro starten (Tab, Leiste, Parameter-Dialog) `F-MACRORUN`<br>Makro-Leiste einrichten `F-MACROBAR` |
 | Tab „Offsets“ | Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen `F-WCS` |
 | Tab „Probing“ | Abbrechen (Abort) `F-ABORT`<br>Antast-Auslösung simulieren (nur Sim) `F-SIMTRIP`<br>Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut `F-PROBE`<br>Taster kalibrieren `F-PROBECAL`<br>Fläche abtasten (Surface-Scan) `F-SURFACE`<br>Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` |
-| Tab „Probing“ › Toolsetter | Toolsetter einrichten (Werkzeuglängen-Messung) `F-TOOLSETTER`<br>Werkzeugwechselposition G30 lesen, übernehmen, speichern `F-G30` |
 | Tab „Program“ | Abbrechen (Abort) `F-ABORT`<br>Programm laden, neu laden, entladen `F-LOAD`<br>Programm hochladen (mit Umbenennen oder Ersetzen) `F-UPLOAD`<br>Programm bearbeiten und speichern `F-EDIT`<br>Programm herunterladen `F-PROGDOWNLOAD`<br>Programm starten, pausieren, fortsetzen, Einzelschritt `F-RUN`<br>Start ab Zeile (mit Vormessung, sicherem Z, Spindel) `F-RFL`<br>Satz ausblenden und optionaler Halt `F-OPTSTOP`<br>G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik `F-GCODEVIEW` |
 | Tab „Program“ › Dateien | Programm laden, neu laden, entladen `F-LOAD` |
 | Tab „Sim“ | Simulation: Zeitleiste, Abspielen, Kollisions- und Grenzprüfung, Sim-Tab `F-SIM` |

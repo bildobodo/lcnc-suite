@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, computed, inject, onMounted, onUnmounted, watch, type Ref } from "vue";
-import { onShown, shownNow } from "./confirmedSaves";
 import DialogFrame from "./DialogFrame.vue";
 import MachineBtn from "./MachineBtn.vue";
 import { fmtNum, NO_VALUE } from "./format";
@@ -11,24 +10,26 @@ import MachineRadio from "./MachineRadio.vue";
 import { usePermissions, useFire } from "./permissions";
 import ChoiceGroup from "./ChoiceGroup.vue";
 import type { ChoiceOption } from "./choiceGroup";
-import { confirmedSection, loadProbeDefaults, loadProbeDraft, saveProbeDefaults, settingsVersion, serverSettingsReady, clearToolsetterDefaults,
+import { confirmedSection, loadProbeDefaults, loadProbeDraft, saveProbeDefaults, settingsVersion, serverSettingsReady,
   deviceState, deviceSettingsBlock, type ProbeDefaults } from "./defaults";
-import ToolsetterSettings from "./ToolsetterSettings.vue";
 import CornerGlyph from "./CornerGlyph.vue";
 import Gate from "./Gate.vue";
 import FormField from "./FormField.vue";
-import { PROBE_COMMON_FIELDS, PROBE_HINT_FIELDS, CAL_ROUND_FIELD, CAL_RECT_FIELDS, SCAN_FIELDS, unitText,
+import HelpIcon from "./HelpIcon.vue";
+import { PROBE_HINT_FIELDS, CAL_ROUND_FIELD, CAL_RECT_FIELDS, SCAN_FIELDS, unitText,
          bossPocketRefusal, bossPocketNote } from "./probeFields";
 import { showBtnHint } from "./btnHint";
 import { status, request } from "./lcncWs";
-import { activeOffsetText, calOffsetView, type CalRefusal } from "./calibrationView";
+import { calOffsetView, type CalRefusal } from "./calibrationView";
 import { fieldStates, sectionRefusal } from "./fieldState";
-import { probeMachineState, probeSectionLine } from "./probeMachine";
+import { savesVersion } from "./confirmedSaves";
+import { PROBE_SETTING_KEYS, SETTINGS_UNREAD_REASON, actsOnJob, probeJobVars } from "./probeJob";
+import { probeMachineState, probeSectionLine, settingsOpenText, valuesSource } from "./probeMachine";
 import { LABEL_FONT_URL } from "./viewer/labelFont";
 import TabNav from "./TabNav.vue";
 import { tabIds } from "./tabIds";
-import { PROBE_VIEWS, type ProbeView } from "./probeViews";
-import { PROBE_FALLBACK, calibrationVarMap, probeVarMap, surfaceVarMap } from "./probeVars";
+import { PROBE_SWITCHES, PROBE_VIEWS, type ProbeView } from "./probeViews";
+import { PROBE_FALLBACK } from "./probeVars";
 import { features, featureShown } from "./features";
 
 const props = defineProps<{
@@ -85,7 +86,7 @@ const themeMode = inject<Ref<string>>("themeMode", ref("auto"));
 const isDev = import.meta.env.DEV;
 
 // ─── Sub-view navigation ──────────────────────────────────────────
-// The procedure: a 4 × 2 TabNav here, App's select in the narrow tab bar
+// The procedure: a TabNav grid here, App's select in the narrow tab bar
 // (v-model:view — one state for both).
 const probeView = defineModel<ProbeView>("view", { default: "outside" });
 const probeViewLabel = computed(() => PROBE_VIEWS.find(v => v.id === probeView.value)?.label ?? "");
@@ -97,16 +98,11 @@ const compOnlyNote = computed(() => surfaceFull.value ? null
   : props.eoffsetEnabled === true ? "Surface map is off — the compensation is still on: turn it off here"
   : "Surface map is off — the compensation state is not read");
 
-// ─── Reset confirmation ──────────────────────────────────────────
-const resetTarget = ref<string | null>(null);
-// The question is about the values shown when it was asked (Codex R783 MT-I262)
-let resetShown = shownNow();
-watch(resetTarget, (t) => { if (t) resetShown = shownNow(); }, { flush: "sync" });
+// ─── Reset confirmation (the calibration offset) ─────────────────
+const resetAsk = ref(false);
 function confirmReset() {
-  const target = resetTarget.value;
-  resetTarget.value = null;
-  if (target === "toolsetter") onShown(resetShown, clearToolsetterDefaults);
-  else if (target === "cal") void calReset();
+  resetAsk.value = false;
+  void calReset();
 }
 
 // ─── Grid probe operations ────────────────────────────────────────
@@ -188,14 +184,13 @@ const setRotation = computed({
   set: (v: boolean) => { params.value.wcoRotation = v ? 1 : 0; saveParams("wcoRotation"); },
 });
 
+/** Set Rotation turns nothing while Auto Zero is off: the routine only measures. */
+const rotationWhy = computed(() => autoZero.value ? undefined : "Needs Auto Zero");
 
-/** Map UI params → LinuxCNC var numbers (writes both XY and Z distance/clearance) */
-function buildVarMap(probeMode: number): Record<string, number> {
-  return probeVarMap(params.value, probeMode);
-}
-
-// The probe parameters are a form: a probe runs with what it shows, under
-// its own gate — this tab's latest values, confirmed or not (BG-19).
+// The procedure's own inputs are a form: a probe runs with what it shows,
+// under its own gate — this tab's latest values, confirmed or not (BG-19).
+// The settings every procedure shares (Settings › Probing) count as the
+// server holds them (probeJob.ts, package 5b).
 function loadParams() {
   const saved = loadProbeDraft();
   autoZero.value = saved.autoZero;
@@ -206,22 +201,18 @@ function loadParams() {
 /** `field`: the one just entered — a change of its own, the same value too
  *  (P5: an entry repeated after a refusal is a new change). */
 function saveParams(field: keyof ProbeDefaults) {
-  saveProbeDefaults({ [field]: (formNow.value as ProbeDefaults)[field] }, pushParams);
+  const view = probeView.value;
+  saveProbeDefaults({ [field]: (formNow.value as ProbeDefaults)[field] }, () => pushParams(view));
 }
-/** The convenience after a saved entry (package 5a): the machine's numbers
- *  follow once, with what the SERVER holds — a refused entry sends nothing,
- *  and the next probe writes its own values anyway. */
-function pushParams() {
-  const held = loadProbeDefaults();
-  // Every purpose whose function is on, as ONE command:
-  // two left the second waiting in the browser, where an abort never
-  // reached it (Codex R343/R344 SS-I10). The numbers both read come from
-  // this one form: one value.
+/** The convenience after a saved entry (package 5a): the machine's numbers of
+ *  its procedure follow once, with what the SERVER holds — a refused entry
+ *  sends nothing, and the next probe writes its own values anyway. */
+function pushParams(view: ProbeView) {
   if (!can.value.ready) return;
-  const sets: Partial<Record<"probe" | "surface", Record<string, number>>> = {};
-  if (features.value.probing) sets.probe = probeVarMap(held, held.autoZero ? 0 : 1);
-  if (features.value.surfaceMap) sets.surface = surfaceVarMap(held);
-  if (Object.keys(sets).length) emit("setParams", sets);
+  const held = loadProbeDefaults();
+  const { "3036": _axis, ...vars } = probeJobVars({ view }, held, held);
+  if (view === "surface") { if (features.value.surfaceMap) emit("setParams", { surface: vars }); }
+  else if (features.value.probing) emit("setParams", { probe: vars });
 }
 
 // Re-read when another client changes probe settings
@@ -250,10 +241,22 @@ const probeIndicatorClass = computed(() => {
 });
 
 // ─── Run probe ────────────────────────────────────────────────────
+/** The job's values, once, at the press (probeJob.ts) — null: this
+ *  connection's settings are not read yet, said at the pressed control; only
+ *  a new press starts then. */
+function jobVars(routine: string): Record<string, number> | null {
+  if (!serverSettingsReady.value) {
+    showBtnHint(() => document.querySelector(`[data-probe-op="${routine}"]`), SETTINGS_UNREAD_REASON);
+    return null;
+  }
+  return probeJobVars({ view: probeView.value, routine, calAxis: calAxis.value }, loadProbeDefaults(), formNow.value);
+}
+
 function runGridProbe(op: GridOp) {
   if (!can.value.ready || props.probing) return;
+  const vars = jobVars(op.macro);
+  if (!vars) return;
   activeGridOp.value = op.id;
-  const vars = buildVarMap(autoZero.value ? 0 : 1);
   emit("runProbe", { vars, macro: op.macro });
 }
 
@@ -277,36 +280,23 @@ function runBossProbe(op: GridOp) {
   const cell = () => document.querySelector(`[data-boss-op="${op.id}"]`);
   const why = bossPocketRefusal(op.id, params.value as Record<string, unknown>);
   if (why) { showBtnHint(cell, why); return; }
+  const vars = jobVars(op.macro);
+  if (!vars) return;
   const note = bossPocketNote(op.id, params.value as Record<string, unknown>);
   if (note) showBtnHint(cell, note);
   activeGridOp.value = op.id;
-  const vars = buildVarMap(autoZero.value ? 0 : 1);
-  emit("runProbe", { vars, macro: op.macro });
-}
-
-function runRidgeProbe(op: GridOp) {
-  if (!can.value.ready || props.probing) return;
-  activeGridOp.value = op.id;
-  const vars = buildVarMap(autoZero.value ? 0 : 1);
-  emit("runProbe", { vars, macro: op.macro });
-}
-
-function runAngleProbe(op: GridOp) {
-  if (!can.value.ready || props.probing) return;
-  activeGridOp.value = op.id;
-  const vars = buildVarMap(autoZero.value ? 0 : 1);
   emit("runProbe", { vars, macro: op.macro });
 }
 
 function runCalProbe(macro: string) {
   if (!can.value.ready || props.probing) return;
-  const vars = calibrationVarMap(params.value, autoZero.value ? 0 : 1, calAxis.value);
-  emit("runProbe", { vars, macro });
+  const vars = jobVars(macro);
+  if (vars) emit("runProbe", { vars, macro });
 }
 
 function resetCal() {
   if (!can.value.ready || props.probing) return;
-  resetTarget.value = "cal";
+  resetAsk.value = true;
 }
 
 // ─── Calibration offset and candidate (P5, W3; operator 2026-11-23 O-2/O-4) ──
@@ -334,20 +324,32 @@ async function calReset() {
   if (why !== undefined) calRefusal.value = { kind: "cal_reset", rev, why };
 }
 
-// ─── The fields against the server, and what the machine holds (P5-2, W1) ──
+// ─── The inputs against the server, and what the machine holds (P5-2, W1) ──
 // The bar is the field's, the line the section's: one fact in one place. The
-// line's machine half is judged on the form as it stands — what a probe sends.
-const formNow = computed(() => ({ ...params.value, autoZero: autoZero.value }));
+// line judges exactly what the next job of this procedure sends (probeJob.ts).
+const formNow = computed<ProbeDefaults>(() => ({ ...params.value, autoZero: autoZero.value }));
 const heldProbe = computed(() => { void settingsVersion.value; return loadProbeDefaults(); });
 const states = computed(() => fieldStates("probe", formNow.value, heldProbe.value));
-const sectionLine = computed(() => probeSectionLine(sectionRefusal("probe"),
-  probeMachineState(serverSettingsReady.value ? formNow.value : null, confirmedSection("probe") !== undefined,
-                    states.value, status.value?.probe_booking, probeView.value === "surface")));
+/** A setting of Settings › Probing this tab changed that the server does not hold. */
+const settingsOpen = computed(() => {
+  void savesVersion.value; void settingsVersion.value;
+  const st = fieldStates("probe", loadProbeDraft(), heldProbe.value);
+  return [...PROBE_SETTING_KEYS].some(k => st[k]);
+});
+const sectionLine = computed(() => {
+  const view = probeView.value, stored = confirmedSection("probe") !== undefined;
+  if (settingsOpen.value) return { text: settingsOpenText(stored), refused: false };
+  const own = Object.entries(states.value).filter(([f]) => actsOnJob(view, f)).map(([, s]) => s);
+  return probeSectionLine(sectionRefusal("probe"), probeMachineState(
+    serverSettingsReady.value ? probeJobVars({ view, calAxis: calAxis.value }, heldProbe.value, formNow.value) : null,
+    valuesSource(stored, own), status.value?.probe_booking));
+});
 
 // ─── Surface map ──────────────────────────────────────────────────
 function runSurfaceScan() {
   if (!can.value.ready || props.probing) return;
-  emit("runSurface", surfaceVarMap(params.value));
+  const vars = jobVars("surface_scan");
+  if (vars) emit("runSurface", vars);
 }
 
 function refreshSurface() {
@@ -719,16 +721,17 @@ function fmtR(key: string): string {
 
 <template>
   <div class="probePanelWrap stack-tight">
-    <!-- The procedure grid (pinned, 4 × 2 — design wave D3) -->
+    <!-- The procedure grid (pinned, four columns — design wave D3) -->
     <TabNav v-if="!narrow" v-model="probeView" :tabs="views" label="Probing procedure" id-base="probe" :columns="4" />
     <div v-if="heldNote" class="statusNote warn" role="status">{{ heldNote }}</div>
 
     <div class="stack-sections probePanel scroll-thin fade-scroll" role="tabpanel" :id="tabIds('probe', probeView).panel"
          :aria-labelledby="narrow ? undefined : tabIds('probe', probeView).tab" :aria-label="narrow ? probeViewLabel : undefined">
-    <!-- Control bar (hidden for toolsetter view) -->
-    <div v-if="probeView !== 'toolsetter'" class="controlBar actionGroup">
-      <MachineToggle gate="probeParam" v-model="autoZero" label="Auto Zero" @update:model-value="saveParams('autoZero')" />
-      <MachineToggle gate="probeParam" v-model="setRotation" label="Set Rotation" />
+    <!-- Control bar: a switch stands only where it acts (probeViews.ts) -->
+    <div class="controlBar actionGroup">
+      <MachineToggle v-if="PROBE_SWITCHES[probeView].autoZero" gate="probeParam" v-model="autoZero" label="Auto Zero" @update:model-value="saveParams('autoZero')" />
+      <MachineToggle v-if="PROBE_SWITCHES[probeView].setRotation" gate="probeParam" v-model="setRotation" label="Set Rotation"
+                     :disabled="!!rotationWhy" :reason="rotationWhy" />
       <div class="controlBarRight">
         <div class="row-tight">
           <span class="statusDot" :class="probeIndicatorClass"></span>
@@ -753,6 +756,7 @@ function fmtR(key: string): string {
             v-for="op in outsideGrid"
             :key="op.id"
             type="probeCell"
+            :data-probe-op="op.macro"
             class="gridCell"
             :class="{ probing: probing && activeGridOp === op.id }"
             :title="op.description"
@@ -776,6 +780,7 @@ function fmtR(key: string): string {
             v-for="op in insideGrid"
             :key="op.id"
             type="probeCell"
+            :data-probe-op="op.macro"
             class="gridCell"
             :class="{ probing: probing && activeGridOp === op.id }"
             :title="op.description"
@@ -799,6 +804,7 @@ function fmtR(key: string): string {
             v-for="op in bossGrid"
             :key="op.id"
             type="probeCell"
+            :data-probe-op="op.macro"
             class="gridCell"
             :class="{ probing: probing && activeGridOp === op.id }"
             :disabled="!!bossRefusal[op.id]"
@@ -896,11 +902,12 @@ function fmtR(key: string): string {
             v-for="op in angleGrid"
             :key="op.id"
             type="probeCell"
+            :data-probe-op="op.macro"
             class="gridCell"
             :class="{ probing: probing && activeGridOp === op.id }"
             :title="op.description"
             :aria-label="op.description"
-            @click="runAngleProbe(op)"
+            @click="runGridProbe(op)"
           >
             <!-- Top Front (F): 56×56 square, arrows ↑ from below, crosshair on bottom edge -->
             <svg v-if="op.id === 'tf'" viewBox="0 0 80 80" class="gridIcon">
@@ -1004,7 +1011,7 @@ function fmtR(key: string): string {
       <!-- Round calibration: buttons + diameter -->
           <div class="calBtnPair">
             <div class="stack-micro">
-              <MachineBtn type="probeCell" class="gridCell" title="Round hole — edge start" aria-label="Round hole — edge start" @click="runCalProbe('probe_cal_round_pocket')">
+              <MachineBtn type="probeCell" class="gridCell" data-probe-op="probe_cal_round_pocket" title="Round hole — edge start" aria-label="Round hole — edge start" @click="runCalProbe('probe_cal_round_pocket')">
                 <svg viewBox="0 0 80 80" class="gridIcon">
                   <path d="M0 0H80V80H0Z M40 18a22 22 0 1 0 0 44a22 22 0 1 0 0-44Z" fill-rule="evenodd" class="workpiece" />
                   <circle cx="5" cy="40" r="3" class="probeTip" />
@@ -1018,7 +1025,7 @@ function fmtR(key: string): string {
               <span class="label-muted calCaption" aria-hidden="true">Round hole<br />edge start</span>
             </div>
             <div class="stack-micro">
-              <MachineBtn type="probeCell" class="gridCell" title="Round boss — above centre" aria-label="Round boss — above centre" @click="runCalProbe('probe_cal_round_boss')">
+              <MachineBtn type="probeCell" class="gridCell" data-probe-op="probe_cal_round_boss" title="Round boss — above centre" aria-label="Round boss — above centre" @click="runCalProbe('probe_cal_round_boss')">
                 <svg viewBox="0 0 80 80" class="gridIcon">
                   <circle cx="40" cy="40" r="22" class="workpiece" />
                   <polygon points="40,18 35,9 45,9" class="arrowHead" />
@@ -1045,7 +1052,7 @@ function fmtR(key: string): string {
       <!-- Rect calibration: buttons + x/y width -->
           <div class="calBtnPair">
             <div class="stack-micro">
-              <MachineBtn type="probeCell" class="gridCell" title="Rect pocket — edge start" aria-label="Rect pocket — edge start" @click="runCalProbe('probe_cal_square_pocket')">
+              <MachineBtn type="probeCell" class="gridCell" data-probe-op="probe_cal_square_pocket" title="Rect pocket — edge start" aria-label="Rect pocket — edge start" @click="runCalProbe('probe_cal_square_pocket')">
                 <svg viewBox="0 0 80 80" class="gridIcon">
                   <path d="M0 0H80V80H0Z M15 15H65V65H15Z" fill-rule="evenodd" class="workpiece" />
                   <circle cx="5" cy="40" r="3" class="probeTip" />
@@ -1059,7 +1066,7 @@ function fmtR(key: string): string {
               <span class="label-muted calCaption" aria-hidden="true">Rect pocket<br />edge start</span>
             </div>
             <div class="stack-micro">
-              <MachineBtn type="probeCell" class="gridCell" title="Rect boss — above centre" aria-label="Rect boss — above centre" @click="runCalProbe('probe_cal_square_boss')">
+              <MachineBtn type="probeCell" class="gridCell" data-probe-op="probe_cal_square_boss" title="Rect boss — above centre" aria-label="Rect boss — above centre" @click="runCalProbe('probe_cal_square_boss')">
                 <svg viewBox="0 0 80 80" class="gridIcon">
                   <rect x="15" y="15" width="50" height="50" class="workpiece" />
                   <polygon points="40,15 35,6 45,6" class="arrowHead" />
@@ -1132,11 +1139,12 @@ function fmtR(key: string): string {
             v-for="op in ridgeGrid"
             :key="op.id"
             type="probeCell"
+            :data-probe-op="op.macro"
             class="gridCell"
             :class="{ probing: probing && activeGridOp === op.id }"
             :title="op.description"
             :aria-label="op.description"
-            @click="runRidgeProbe(op)"
+            @click="runGridProbe(op)"
           >
             <!-- Ridge X: vertical bar, 2 horizontal arrows inward, probe+crosshair at center -->
             <svg v-if="op.id === 'rx'" viewBox="0 0 80 80" class="gridIcon">
@@ -1237,7 +1245,7 @@ function fmtR(key: string): string {
         </div>
         <div class="compPanel stack-controls">
           <template v-if="surfaceFull">
-          <MachineBtn type="surfaceScan" @click="runSurfaceScan">Start Scan</MachineBtn>
+          <MachineBtn type="surfaceScan" data-probe-op="surface_scan" @click="runSurfaceScan">Start Scan</MachineBtn>
           <MachineBtn type="surfaceRefresh" @click="refreshSurface"
                       :title="surfaceState?.points === 'loading' || surfaceState?.grid === 'loading' ? 'Loading…' : 'Reload the recorded points and the compensation grid'">
             {{ surfaceState?.points === 'loading' || surfaceState?.grid === 'loading' ? 'Loading…' : 'Reload Data' }}
@@ -1284,42 +1292,16 @@ function fmtR(key: string): string {
 
     </template>
 
-    <!-- ═══ TOOLSETTER VIEW ═══ -->
-    <template v-else-if="probeView === 'toolsetter'">
-      <div v-if="!serverSettingsReady" class="emptyState loading">Waiting for server settings…</div>
-      <ToolsetterSettings
-        v-else
-        :linearUnit="linearUnit"
-        @resetSection="resetTarget = $event"
-      />
-    </template>
-
-    <template v-if="probeView !== 'toolsetter' && (probeView !== 'surface' || surfaceFull)">
+    <template v-if="probeView !== 'surface' || surfaceFull">
     <div class="sep"></div>
 
-    <!-- Parameters: every procedure, the surface map included (one table,
-         probeFields.ts — design wave D4) -->
-    <div class="formGrid">
-      <div class="sub">Parameters</div>
+    <!-- What the next probe runs with: the shared settings live in Settings ›
+         Probing (operator 2026-12-20) -->
+    <div class="stack-tight">
+      <div class="sub textWithHelp">Probe Values<HelpIcon label="Probe Values">Probe tool, feeds and travel are in Settings › Probing — a probe runs with them as saved there.</HelpIcon></div>
       <div class="sectionLine" :class="{ refused: sectionLine.refused }" :title="sectionLine.text" role="status"
            data-section-line="probe">{{ sectionLine.text }}</div>
-      <FormField v-for="f in PROBE_COMMON_FIELDS" :key="f.key" :label="f.label" :unit="unitText(f.unit, linearUnit)" :state="states[f.key]">
-        <template #default="{ input }">
-          <MachineInput v-bind="input" gate="probeParam" type="number" v-model.number="params[f.key]"
-                        :min="f.min" :max="f.max" :integer="f.integer" @change="saveParams(f.key)" />
-        </template>
-        <template #help>{{ f.help }}</template>
-      </FormField>
-      <FormField label="Calibration Offset" :unit="linearUnit">
-        <template #default="{ field }">
-          <output v-bind="field" class="formValue">{{ activeOffsetText(calActive, (calActive?.unit ?? linearUnit) === linearUnit) }}</output>
-        </template>
-        <template #help>The active probe tip offset — set by Apply or Reset in Calibrate.</template>
-      </FormField>
     </div>
-    </template>
-
-    <template v-if="probeView !== 'toolsetter' && (probeView !== 'surface' || surfaceFull)">
     <div class="sep"></div>
 
     <!-- Probe Results (shared across all probe views) -->
@@ -1350,18 +1332,14 @@ function fmtR(key: string): string {
   <!-- Reset confirmation dialog -->
   <!-- The question names its object (N43); Cancel sits outside the action's
        own gate, so the dialog always closes (N42: danger + the old gate). -->
-  <DialogFrame v-if="resetTarget" kind="confirm" danger
-               :title="resetTarget === 'cal' ? 'Reset probe calibration?' : 'Reset Toolsetter settings?'"
-               @close="resetTarget = null">
-    <div class="dialogBody">{{ resetTarget === 'cal'
-      ? 'Zeroes the probe tip calibration offset; every later probe measurement uses it. This cannot be undone.'
-      : 'Clears the toolsetter settings. Measure Current and Unload (M600) stay off until they are entered again; the machine keeps its values. This cannot be undone.' }}</div>
+  <DialogFrame v-if="resetAsk" kind="confirm" danger title="Reset probe calibration?" @close="resetAsk = false">
+    <div class="dialogBody">Zeroes the probe tip calibration offset; every later probe measurement uses it. This cannot be undone.</div>
     <template #actions>
-      <MachineBtn type="dialogCancel" @click="resetTarget = null">Cancel</MachineBtn>
+      <MachineBtn type="dialogCancel" @click="resetAsk = false">Cancel</MachineBtn>
       <!-- The action's own gate, the one its button has (N65): a confirm
            looser than its button (ready / safety) let a Reset through that
            the button would no longer offer. -->
-      <Gate :gate="resetTarget === 'cal' ? 'probe' : 'armed'" class="row-controls">
+      <Gate gate="probe" class="row-controls">
         <MachineBtn type="dialogDanger" @click="confirmReset">Reset</MachineBtn>
       </Gate>
     </template>

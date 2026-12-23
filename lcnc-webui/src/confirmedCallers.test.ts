@@ -39,7 +39,7 @@ describe("a save names its fields", () => {
   const all = calls();
   it("the scan finds every caller", () => {
     expect([...new Set(all.map(c => c.file))].sort()).toEqual(["App.vue", "DevicesSettings.vue", "GamepadTab.vue", "GcodePanel.vue",
-      "KeyboardTab.vue", "ProbePanel.vue", "SettingsPanel.vue", "ToolsetterSettings.vue", "useKeyboardShortcuts.ts"]);
+      "KeyboardTab.vue", "ProbePanel.vue", "ProbeSettings.vue", "SettingsPanel.vue", "ToolsetterSettings.vue", "useKeyboardShortcuts.ts"]);
   });
   it.each(all.map(c => [`${c.file} ${c.fn}(${c.arg})`, c] as const))("%s", (_n, c) => {
     if (RELAYS.has(`${c.file}|${c.fn}|${c.arg}`)) return;

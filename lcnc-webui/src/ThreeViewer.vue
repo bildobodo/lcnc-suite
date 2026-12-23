@@ -19,7 +19,7 @@ import { shownPreviewInvalid } from "./previewValidity";
 import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, startAdmitted, onStartAdmission, coordBasis, type ViewerInit, type ViewerGcode } from "./lcncWs";
 import { droLine } from "./coordBasisView";
 import { driftVerdict, type DriftWait } from "./viewer/driftWait";
-import { loadViewerDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, simulationOn, type OnTopLayer, type Vec3, type Layer } from "./defaults";
+import { loadViewerDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, simulationOn, deviceSettingsBlock, type OnTopLayer, type TrackMode, type Vec3, type Layer } from "./defaults";
 import { pipVisible, storeCard } from "./cameraCard";
 import { useProgramMarks, useRunDisplay } from "./viewer/runDisplay";
 import { simShown } from "./simShown";
@@ -93,7 +93,7 @@ import { simMode } from "./simMode";
 import { pathReveal, revealFor, revealText, sectionOf } from "./viewer/pathReveal";
 import { twpPoseStale, twpDatumStale, kinsModeChip, fixtureOffDatum, stampAForFixture, poseAbcOf } from "./twpPose";
 import { planeView, type PlaneView } from "./viewer/planeView";
-import { Camera, Settings, ChevronDown, ChevronUp } from "lucide-vue-next";
+import { Axis3d, Camera, ChevronDown, ChevronUp, Drill, LocateOff } from "lucide-vue-next";
 
 const themeMode = inject<Ref<string>>("themeMode", ref("auto"));
 
@@ -203,6 +203,8 @@ type ViewerState = {
 const props = defineProps<{
   g5xLabel?: string;
   linearUnit?: string;
+  /** What the camera follows (this device's setting, App). */
+  trackMode: TrackMode;
   active?: boolean;
   activeFile?: string | null;
   spindleActual?: number | null;
@@ -213,7 +215,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "open-settings", tab: string): void;
+  /** The camera-follows button: the next mode (App saves it for this device). */
+  (e: "track-mode", mode: TrackMode): void;
   // Source line at the current scrub position (null = not scrubbing) — App
   // forwards it to GcodePanel for the code-view highlight.
   (e: "scrub-line", line: number | null): void;
@@ -233,6 +236,12 @@ const emit = defineEmits<{
   // The scrub bar's link: App shows the side pane's Sim tab.
   (e: "open-sim-tab"): void;
 }>();
+// The camera-follows button cycles None → Tool → WCS; the mode is a setting of
+// this DEVICE (Settings › 3D Viewer), closed until the device is saved (M8).
+const TRACK_NEXT: Record<TrackMode, TrackMode> = { none: "tool", tool: "wcs", wcs: "none" };
+const TRACK_LABELS: Record<TrackMode, string> = { none: "None", tool: "Tool", wcs: "WCS" };
+const trackLabel = computed(() => `Camera follows: ${TRACK_LABELS[props.trackMode]}`);
+const trackBlock = computed(() => deviceSettingsBlock());
 
 // HUD data (read from status for template)
 const vst = computed(() => status.value?.data ?? null);
@@ -624,7 +633,7 @@ let machineBoundsMesh: BoxEdges | null = null;
 // the server-confirmed section (re-placed on every settings change), G30
 // from GET /g30 — the parameter file as of the interpreter's last synch,
 // read again whenever the interpreter comes back to idle (a G30.1, a Save in
-// Probing › Toolsetter, a program end) — a display, no machine command.
+// Settings › Toolsetter, a program end) — a display, no machine command.
 let toolsetterMarker: PointMarker | null = null;
 let _toolsetterLayerOn = true;
 function applyToolsetterMarker() {
@@ -681,7 +690,7 @@ function refreshG30() {
     applyToolChangeMarker();
   }, 300);
 }
-// A confirmed read or save in Probing › Toolsetter moves the pin at once
+// A confirmed read or save in Settings › Toolsetter moves the pin at once
 // (Codex R50 VP-I18) — and outdates every read still out.
 watch(g30Confirmed, c => {
   if (!c) return;
@@ -6993,15 +7002,20 @@ defineExpose({
       @view-change="applyViewDirection"
     />
 
-    <!-- Quick-access grid under the ViewCube: Reset, Clear, PIP, Settings -->
+    <!-- Quick-access grid under the ViewCube: Reset, Clear, PIP, Camera follows -->
     <div class="viewerQuickGrid">
       <MachineBtn type="viewPreset" aria-label="Reset view" title="Reset view" @click="setView('reset')">Reset</MachineBtn>
       <MachineBtn type="viewPreset" aria-label="Clear backplot" title="Clear backplot" @click="resetBackplot">Clear</MachineBtn>
       <MachineBtn v-if="cameraShown" data-feature="camera" type="viewerQuickToggle" :selected="pipVisible" @click="togglePip" :aria-label="pipVisible ? 'Hide camera' : 'Show camera'" :title="pipVisible ? 'Hide camera' : 'Show camera'">
         <Camera :size="14" />
       </MachineBtn>
-      <MachineBtn type="viewerQuickToggle" @click="emit('open-settings', 'viewer')" aria-label="3D Viewer settings" title="3D Viewer settings">
-        <Settings :size="14" />
+      <!-- What the camera follows (operator 2026-12-20: in the gear's place;
+           Settings opens by the top button alone). One tap = the next mode. -->
+      <MachineBtn type="viewerTrackMode" :selected="trackMode !== 'none'" :disabled="!!trackBlock" :reason="trackBlock ?? undefined"
+                  :aria-label="trackLabel" :title="trackLabel" @click="emit('track-mode', TRACK_NEXT[trackMode])">
+        <Drill v-if="trackMode === 'tool'" :size="14" />
+        <Axis3d v-else-if="trackMode === 'wcs'" :size="14" />
+        <LocateOff v-else :size="14" />
       </MachineBtn>
     </div>
 

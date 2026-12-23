@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "./test";
 import { ctl, MOCK } from "./ctl";
 import { clickMore } from "./more";
+import { closeSettings, openSettings } from "./settingsDialog";
 
 // Design wave D1 — feedback channels (plan WP-D1, UI-K18, UI-D04, UI-D08).
 //  - A dimmed control's reason is told AT the control (the transient hint,
@@ -475,13 +476,13 @@ test("every help popover wraps and stays inside the window, in every tab", async
     await sweep(tab, side);
   }
   await side.getByRole("tab", { name: "Probing", exact: true }).click();
-  for (const sub of ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate", "Toolsetter"]) {
+  for (const sub of ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate"]) {
     await side.getByRole("tab", { name: sub, exact: true }).click();
     await sweep(`Probing/${sub}`, side);
   }
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.locator(".dialogOverlay").last();
-  for (const tab of ["3D Viewer", "Machine", "Display", "Gamepad", "Keyboard"]) {   // Macros: a side tab (package 5)
+  for (const tab of ["3D Viewer", "Machine", "Probing", "Toolsetter", "Display", "Gamepad", "Keyboard"]) {   // Macros: a side tab (package 5)
     await settings.getByRole("tab", { name: tab, exact: true }).click();
     await sweep(`Settings/${tab}`, settings);
   }
@@ -569,13 +570,13 @@ test("every help icon has one look: full opacity, one colour, enabled, the same 
     await sweep(tab, side);
   }
   await side.getByRole("tab", { name: "Probing", exact: true }).click();
-  for (const sub of ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate", "Toolsetter"]) {
+  for (const sub of ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate"]) {
     await side.getByRole("tab", { name: sub, exact: true }).click();
     await sweep(`Probing/${sub}`, side);
   }
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.locator(".dialogOverlay").last();
-  for (const tab of ["3D Viewer", "Machine", "Display", "Gamepad", "Keyboard"]) {   // Macros: a side tab (package 5)
+  for (const tab of ["3D Viewer", "Machine", "Probing", "Toolsetter", "Display", "Gamepad", "Keyboard"]) {   // Macros: a side tab (package 5)
     await settings.getByRole("tab", { name: tab, exact: true }).click();
     await sweep(`Settings/${tab}`, settings);
   }
@@ -584,12 +585,13 @@ test("every help icon has one look: full opacity, one colour, enabled, the same 
   // since button gates package C) and their "?" sits beside a disabled
   // field. Help is no machine action — the same "?" looks the same and
   // still opens.
-  for (const sub of ["Outside", "Calibrate", "Toolsetter"]) {
-    await side.getByRole("tab", { name: sub, exact: true }).click();
+  for (const [sub, box] of [["Outside", side], ["Calibrate", side], ["Probing", settings], ["Toolsetter", settings]] as const) {
+    if (box === side) await side.getByRole("tab", { name: sub, exact: true }).click();
+    else await openSettings(page, sub);
     await ctl({ op: "status_delta", armed: false, data: {} });
     await expect(page.locator(".pill.disarmed")).toHaveCount(1);
-    await sweep(`disarmed Probing/${sub}`, side);
-    const gated = side.locator(".helpIcon:visible").first();
+    await sweep(`disarmed ${box === side ? "Probing" : "Settings"}/${sub}`, box);
+    const gated = box.locator(".helpIcon:visible").first();
     await gated.click();
     await expect(page.locator(".helpPopover:popover-open"), `${sub}: a gated section's help still opens`).toHaveCount(1);
     await gated.click();
@@ -597,6 +599,7 @@ test("every help icon has one look: full opacity, one colour, enabled, the same 
     await ctl({ op: "status_delta", armed: true, data: {} });
     await expect(page.locator(".pill.armed")).toHaveCount(1);
   }
+  await closeSettings(page);
   // The kinematics chip in its warning states (Setup strip + HUD): only a
   // switchable-kins machine shows it — the table off the touch-off angle.
   await ctl({ op: "setAxes", axes: ["X", "Y", "Z", "A", "C"] });

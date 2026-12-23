@@ -2,6 +2,7 @@ import { test, expect, type Page, type Locator } from "./test";
 import { holdMouse, installHoldClock, onPageClock } from "./holdClock";
 import { ctl, MOCK, publishToolTable } from "./ctl";
 import { toolsetterSetup, toolsetterVarMap } from "../src/toolsetterSetup";
+import { closeSettings, openSettings } from "./settingsDialog";
 
 // Codex review R15 B1: the toolsetter's values reach the machine only when it
 // is SET UP — every required field in the section the SERVER confirmed, each
@@ -32,7 +33,7 @@ const SET_UP = {
   maxZTravel: 180, retractDist: 2, spindleZeroHeight: 180,
 };
 const M600 = { machine: { toolChangeMode: "m600" } };
-const UNSET = "Toolsetter not set up — Probing › Toolsetter";
+const UNSET = "Toolsetter not set up — Settings › Toolsetter";
 
 async function open(page: Page, settings: Record<string, unknown> | null) {
   await ctl({ op: "reset" });
@@ -92,8 +93,7 @@ test("the gate sits in the call path: a tool-table load in M600 mode sends nothi
 
 test("a partial section: the form names what is missing, shows unset fields empty, and a change saves only that field", async ({ page }) => {
   await open(page, { toolsetter: { touchZ: -300 } });
-  await page.getByRole("tab", { name: "Probing", exact: true }).click();
-  await page.getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  await openSettings(page, "Toolsetter");
   const note = page.locator(".tsPanel .statusNote.warn");
   await expect(note).toContainText("Not set up — enter Touch X, Touch Y, Fast Feed");
   await expect(page.getByRole("textbox", { name: "Touch X", exact: true })).toHaveValue("");
@@ -115,13 +115,13 @@ test("a save the server never confirmed is no setup; its confirmation is", async
   // like the gateway and broadcasts the blob — this test needs a save the
   // server never confirmed)
   await ctl({ op: "settingsEcho", on: false });
-  await page.getByRole("tab", { name: "Probing", exact: true }).click();
-  await page.getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  await openSettings(page, "Toolsetter");
   await page.getByRole("textbox", { name: "Spindle Zero Height", exact: true }).click();
   const pad = page.locator(".nkStrip");
   for (const k of ["1", "8", "0"]) await pad.getByRole("button", { name: k, exact: true }).click();
   await pad.getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(async () => (await sent()).some(c => c.cmd === "save_settings")).toBe(true);
+  await closeSettings(page);
   await page.getByRole("tab", { name: "Tools", exact: true }).click();
   // The mock never broadcasts the save: only this tab's optimistic copy has it.
   await expect(page.getByRole("button", { name: "Measure Current", exact: true })).toBeDisabled();
@@ -168,8 +168,7 @@ test("an abort while the reply is outstanding leaves nothing to send: a late suc
 
 test("Reset clears the section — no field counts as saved, nothing is pushed", async ({ page }) => {
   await open(page, { toolsetter: SET_UP });
-  await page.getByRole("tab", { name: "Probing", exact: true }).click();
-  await page.getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  await openSettings(page, "Toolsetter");
   await page.getByRole("button", { name: "Reset Toolsetter", exact: true }).click();
   const ask = page.getByRole("dialog", { name: "Reset Toolsetter settings?", exact: true });
   await expect(ask).toContainText("stay off until they are entered again");
@@ -266,8 +265,7 @@ function bookingOf(section: Record<string, number>, origin: string, over: Record
 }
 
 async function toolsetterTab(page: Page) {
-  await page.getByRole("tab", { name: "Probing", exact: true }).click();
-  await page.getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  await openSettings(page, "Toolsetter");
   // the line's text — the note around it also holds its "?"
   return page.locator(".tsPanel .tsMachine").getByRole("status");
 }

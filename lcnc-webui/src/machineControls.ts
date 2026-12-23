@@ -237,6 +237,7 @@ export const BUTTON_TYPES = {
   tabSub:         { gate: 'always',  variant: 'default', size: 'sm',  muted: true, tab: 'sub' },
   viewPreset:     { gate: 'always',  variant: 'default', size: 'sm' },
   viewerQuickToggle: { gate: 'always', variant: 'default', size: 'sm' },
+  viewerTrackMode: { gate: 'always', variant: 'default', size: 'sm' },
   // Program-scrub / simulation bar. `scrub` controls are display-only; the
   // MODE itself is what gates machine actions (permissions.ts SIM_GATES).
   // The Sim toggle uses `:selected` for its active state, like other toggles.

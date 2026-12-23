@@ -8,6 +8,6 @@
 // like the bar's switch: "Simulation" needed 574 px, past the 522 px pane of
 // the desktop and the touch landscape) at 497 px; 498 keeps 1 px for font
 // rounding. Before: 432 (six tabs, package 5), 400 (five, design wave DR).
-// Probing's 4 × 2 grid (widest "Boss/Pocket" 384 px) fits under it.
+// Probing's grid of four columns (widest "Boss/Pocket" 384 px) fits under it.
 // layout.spec checks one px under, at and over it.
 export const NARROW_PANE_PX = 498;

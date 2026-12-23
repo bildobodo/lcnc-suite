@@ -1,4 +1,4 @@
-// The stored G30 as last CONFIRMED in this tab (Codex R50 VP-I18): Probing ›
+// The stored G30 as last CONFIRMED in this tab (Codex R50 VP-I18): Settings ›
 // Toolsetter's confirmed read or save puts its values here, and the 3D
 // view's tool-change pin takes them at once. The pin's own read (GET /g30,
 // on every busy→idle edge) stays an extra trigger — a short parameter

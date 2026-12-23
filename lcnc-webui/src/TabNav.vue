@@ -11,7 +11,7 @@
 //                            wrapping at the ends
 //   Home / End             — the first / last tab
 //   ArrowUp / ArrowDown    — the row above / below in a grid (`columns`,
-//                            Probing's 4 × 2); nothing in a single row
+//                            Probing's four columns); nothing in a single row
 //
 // ALL six are default-prevented here: the global shortcut map listens on
 // window (bubble) and returns on `defaultPrevented` — with the default
@@ -37,7 +37,7 @@ const props = withDefaults(defineProps<{
   /** Unique base of the tab and panel ids (tabIds). */
   idBase: string;
   variant?: "main" | "sub";
-  /** A grid of this many columns (Probing 4 × 2); absent = one row. */
+  /** A grid of this many columns (Probing: four); absent = one row. */
   columns?: number;
 }>(), { variant: "sub" });
 

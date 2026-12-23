@@ -395,7 +395,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   // ── ProbePanel.vue ──
   "ProbePanel.vue|MachineBtn:abort|@click=emit('abort')":
     ["stop", "a stop: open without arm (BG-08 / BG-18); the backend's state decides"],
-  "ProbePanel.vue|MachineBtn:dialogCancel|@click=resetTarget = null":
+  "ProbePanel.vue|MachineBtn:dialogCancel|@click=resetAsk = false":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
   "ProbePanel.vue|MachineBtn:retry|@click=emit('getCompGrid')":
     ["read", "reads: a download, a retry of a read, a library preview or opening the file browser (BG-02, BG-14)"],
@@ -573,10 +573,10 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
   "ThreeViewer.vue|MachineBtn:viewPreset|@click=setView('reset')":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
-  "ThreeViewer.vue|MachineBtn:viewerQuickToggle|@click=emit('open-settings', 'viewer')":
-    ["nav", "opens Settings → 3D Viewer"],
   "ThreeViewer.vue|MachineBtn:viewerQuickToggle|@click=togglePip":
     ["display", "shows / hides the camera picture-in-picture in THIS tab, stored in the free `camera` section for the next page load"],
+  "ThreeViewer.vue|MachineBtn:viewerTrackMode|@click=emit('track-mode', TRACK_NEXT[trackMode])":
+    ["display", "what the 3D camera follows: this device's own viewer setting"],
   "ThreeViewer.vue|MachineBtn:windowToggle|@click=notesOpen = !notesOpen":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
   "ThreeViewer.vue|MachineBtn:windowToggle|@click=toolDetailsOpen = !toolDetailsOpen":

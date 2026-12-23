@@ -873,16 +873,10 @@
      "id": "control:ProbePanel.vue|MachineBtn:calDiscard|@click=calDecide('cal_discard')"
     },
     {
-     "id": "control:ProbePanel.vue|MachineBtn:dialogCancel|@click=resetTarget = null"
+     "id": "control:ProbePanel.vue|MachineBtn:dialogCancel|@click=resetAsk = false"
     },
     {
      "id": "control:ProbePanel.vue|MachineBtn:dialogDanger|@click=confirmReset"
-    },
-    {
-     "id": "control:ProbePanel.vue|MachineBtn:probeCell|@click=runAngleProbe(op)",
-     "family": [
-      "op in angleGrid"
-     ]
     },
     {
      "id": "control:ProbePanel.vue|MachineBtn:probeCell|@click=runBossProbe(op)",
@@ -915,7 +909,13 @@
      ]
     },
     {
-     "id": "control:ProbePanel.vue|MachineBtn:probeCell|@click=runRidgeProbe(op)",
+     "id": "control:ProbePanel.vue|MachineBtn:probeCell|@click=runGridProbe(op)#3",
+     "family": [
+      "op in angleGrid"
+     ]
+    },
+    {
+     "id": "control:ProbePanel.vue|MachineBtn:probeCell|@click=runGridProbe(op)#4",
      "family": [
       "op in ridgeGrid"
      ]
@@ -988,24 +988,6 @@
      ]
     },
     {
-     "id": "control:ProbePanel.vue|MachineInput:probeParam|@change=saveParams(f.key) v-model.number=params[f.key]#6",
-     "family": [
-      "f in PROBE_COMMON_FIELDS"
-     ],
-     "members": [
-      "probeTool",
-      "slowFr",
-      "traverseFr",
-      "fastFr",
-      "maxXYDistance",
-      "xyClearance",
-      "maxZDistance",
-      "zClearance",
-      "extraProbeDepth",
-      "stepOffWidth"
-     ]
-    },
-    {
      "id": "control:ProbePanel.vue|MachineInput:scanParam|@change=saveParams(f.key) v-model.number=params[f.key]",
      "family": [
       "f in SCAN_FIELDS"
@@ -1041,6 +1023,24 @@
     },
     {
      "id": "control:ProbePanel.vue|MachineToggle:viewerSetting|@update:modelValue=emit('toggleSurfaceLayer', $event!)"
+    },
+    {
+     "id": "control:ProbeSettings.vue|MachineInput:probeParam|@change=save(f.key) v-model.number=params[f.key]",
+     "family": [
+      "f in PROBE_COMMON_FIELDS"
+     ],
+     "members": [
+      "probeTool",
+      "slowFr",
+      "traverseFr",
+      "fastFr",
+      "maxXYDistance",
+      "xyClearance",
+      "maxZDistance",
+      "zClearance",
+      "extraProbeDepth",
+      "stepOffWidth"
+     ]
     },
     {
      "id": "control:RateRow.vue|MachineBtn:jogSpeedReset|@click=onReset"
@@ -1440,10 +1440,10 @@
      "id": "control:TextKeypadStrip.vue|MachineBtn:numOp|@click=target?.undo?.() @contextmenu.prevent= @pointerdown.prevent="
     },
     {
-     "id": "control:ThreeViewer.vue|MachineBtn:viewerQuickToggle|@click=emit('open-settings', 'viewer')"
+     "id": "control:ThreeViewer.vue|MachineBtn:viewerQuickToggle|@click=togglePip"
     },
     {
-     "id": "control:ThreeViewer.vue|MachineBtn:viewerQuickToggle|@click=togglePip"
+     "id": "control:ThreeViewer.vue|MachineBtn:viewerTrackMode|@click=emit('track-mode', TRACK_NEXT[trackMode])"
     },
     {
      "id": "control:ThreeViewer.vue|MachineBtn:viewPreset|@click=resetBackplot"
@@ -2306,6 +2306,9 @@
     },
     {
      "id": "buttonType:viewerQuickToggle"
+    },
+    {
+     "id": "buttonType:viewerTrackMode"
     },
     {
      "id": "buttonType:viewPreset"

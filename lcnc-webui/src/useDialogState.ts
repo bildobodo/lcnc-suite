@@ -12,7 +12,7 @@
 // injected as factory args so this composable stays free of imports
 // from lcncWs.ts.
 
-import { ref, watch } from "vue";
+import { ref } from "vue";
 import type { WsCommand } from "./lcnc";
 import type { Permissions } from "./permissions";
 
@@ -26,14 +26,14 @@ interface UseDialogStateOptions {
   fire: (payload: WsCommand, gate?: keyof Permissions) => string | null;
   /** Asked before Settings closes by ANY path (its X, the backdrop, opening
    *  another navigation dialog). Returns true when it took over — it shows
-   *  "Discard changes?" and calls `proceed` on Discard (UI-K16). */
+   *  "Discard changes?" and calls `proceed` on Discard (UI-K16), or says why
+   *  nothing closes now (a G30 save on its way). */
   guardSettingsClose?: (proceed: () => void) => boolean;
 }
 
 export function useDialogState(opts: UseDialogStateOptions) {
   // ── Navigation dialogs (mutually exclusive) ──
   const settingsDialogOpen = ref(false);
-  const settingsInitialTab = ref<string | null>(null);
   const gcodeRefOpen = ref(false);
   // What the reference opens on: AT a code word (a code tapped in the
   // program) or on its "Active now" filter (the Safety strip's codes).
@@ -93,17 +93,6 @@ export function useDialogState(opts: UseDialogStateOptions) {
     close();
   }
 
-  function openSettingsTab(tab: string) {
-    settingsInitialTab.value = tab;
-    settingsDialogOpen.value = true;
-  }
-
-  // Reset the initialTab anchor when the dialog closes so a subsequent
-  // open without a tab argument doesn't land on the previous selection.
-  watch(settingsDialogOpen, (open) => {
-    if (!open) settingsInitialTab.value = null;
-  });
-
   function openGcodeRef(on: { at?: string; active?: boolean } = {}) {
     gcodeRefAt.value = on.at ?? "";
     gcodeRefActive.value = on.active ?? false;
@@ -135,7 +124,6 @@ export function useDialogState(opts: UseDialogStateOptions) {
   return {
     // Navigation dialogs
     settingsDialogOpen,
-    settingsInitialTab,
     gcodeRefOpen,
     gcodeRefAt,
     gcodeRefActive,
@@ -145,7 +133,6 @@ export function useDialogState(opts: UseDialogStateOptions) {
     openMessages,
     closeMessages,
     closeSettings,
-    openSettingsTab,
     openGcodeRef,
     // Standalone dialogs
     showShutdownConfirm,

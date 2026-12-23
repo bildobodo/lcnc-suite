@@ -189,7 +189,7 @@ PROGRAM = ("editor-guards", "run-hold", "safety-during-edit", "input-session",
 TOOLS = ("example-tool-library", "freecad-import", "tool-geometry", "tool-holder", "tool-marker",
          "tool-import", "tool-table-read", "tool-preview", "tool-edit", "tool-load", "tool-forms")
 TOOLSETTER = ("toolsetter-setup", "g30", "forms", "toolsetter.viewer", "feature-switches")
-PROBING = ("probe-click", "probe-calibration", "probe-visual", "compensation", "forms", "disarmed", "tabs", "feature-switches")
+PROBING = ("probe-click", "probe-calibration", "probe-visual", "compensation", "forms", "disarmed", "tabs", "feature-switches", "settings-save")
 SETUP = ("offsets", "touchoff", "setup-gates", "setup-layout", "choices", "nine-axis", "strip-actions")
 STRIP = ("joint-jog", "keyboard-guards", "touch-hold", "hold-stall", "hold-stall-mouse", "touch-surface", "armed", "disarmed",
          "choices", "setup-layout", "safety-during-edit", "setup-gates", "input-session", "strip-actions",
@@ -314,7 +314,8 @@ RULES: tuple[Rule, ...] = (
          "the G-code reference", browser=("gcode-reference", "editor-guards")),
     Rule(src("MessagesDialog.vue", "messageView.ts"), "the message center", browser=MESSAGES),
     Rule(src("ProbePanel.vue", "probeFields.ts", "probeViews.ts", "probeVars.ts",
-             "CornerGlyph.vue", "axisColors.ts", "calibrationView.ts", "probeMachine.ts"),
+             "CornerGlyph.vue", "axisColors.ts", "calibrationView.ts", "probeMachine.ts",
+             "probeJob.ts", "ProbeSettings.vue"),
          "the probing panel and its glyphs", browser=PROBING, firefox=True,
          live=("probe-live",)),
     Rule(src("ToolsetterSettings.vue", "toolsetterSetup.ts", "toolsetterVars.ts",

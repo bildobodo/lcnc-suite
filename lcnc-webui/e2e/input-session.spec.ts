@@ -1014,7 +1014,9 @@ test.describe("D7, touch", () => {
         else {
           if (zoom === "1") await page.getByRole("tab", { name: "Probing", exact: true }).tap();
           else await page.getByRole("combobox", { name: "Side panel", exact: true }).selectOption("probe");
-          field = page.locator(".probePanel .formGrid input").first();
+          // the piece's own size: the shared settings are in Settings (package 5b)
+          if (zoom === "1") await page.locator(".sidePane").getByRole("tab", { name: "Boss/Pocket", exact: true }).tap();
+          field = page.locator(".probePanel .inlineParams input").first();
         }
         await field.scrollIntoViewIfNeeded();
         await field.tap();

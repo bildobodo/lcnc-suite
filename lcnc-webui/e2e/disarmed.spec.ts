@@ -127,7 +127,7 @@ test("disarmed at idle: every tab and sub-tab opens, nothing that acts is enable
     await t.click();
     await expect(t).toHaveAttribute("aria-selected", "true");
     if (tab === "Probing") {
-      for (const sub of ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate", "Toolsetter"]) {
+      for (const sub of ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate"]) {
         await side(page).getByRole("tab", { name: sub, exact: true }).click();
         await expect(side(page).getByRole("tab", { name: sub, exact: true })).toHaveAttribute("aria-selected", "true");
         bad.push(...await audit(side(page), `Probing/${sub}`));
@@ -145,7 +145,7 @@ test("disarmed at idle: every tab and sub-tab opens, nothing that acts is enable
   await settings.getByRole("tab", { name: "Machine", exact: true }).click();
   await expect(settings.getByText("Waiting for server settings…")).toHaveCount(0);
   await expect(settings.locator('[data-control="protectedSetting"]').first()).toBeAttached();
-  for (const sub of ["3D Viewer", "Machine", "Display", "Gamepad", "Keyboard"]) {
+  for (const sub of ["3D Viewer", "Machine", "Probing", "Toolsetter", "Display", "Gamepad", "Keyboard"]) {
     await settings.getByRole("tab", { name: sub, exact: true }).click();
     bad.push(...await audit(settings, `Settings/${sub}`));
   }

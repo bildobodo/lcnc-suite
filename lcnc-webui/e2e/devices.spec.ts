@@ -414,6 +414,36 @@ test("unsaved: Show Surface and the macro bar's cells are greyed — Run and Edi
   await expect(park.getByRole("button", { name: "Move park down in the bar order" })).toBeEnabled();
 });
 
+// Package 5b (operator 2026-12-20): the viewer's gear is gone — Settings opens
+// by the top button alone — and its place holds what the camera follows.
+test("the camera's follow button: one press per mode, the device's own setting, closed until the device is saved", async ({ page }) => {
+  await ready(page, { viewer: { trackingMode: "none" } });
+  const button = page.locator('[data-control="viewerTrackMode"]');
+  await expect(button).toHaveAccessibleName("Camera follows: None");
+  await expect(page.getByTitle("Settings", { exact: true }), "one way into Settings").toHaveCount(1);
+  for (const [name, mode] of [["Tool", "tool"], ["WCS", "wcs"], ["None", "none"], ["Tool", "tool"]] as const) {
+    await button.click();
+    await expect(button).toHaveAccessibleName(`Camera follows: ${name}`);
+    await expect.poll(async () => (await sent()).filter(c => c.cmd === "save_settings" && c.section === "viewer").at(-1)?.data?.trackingMode).toBe(mode);
+  }
+  // Settings › 3D Viewer shows and writes the same setting
+  const settings = await openSettings(page, "3D Viewer");
+  const radio = (name: string) => settings.getByRole("radio", { name, exact: true });
+  await expect(radio("Tool")).toBeChecked();
+  await radio("WCS").check({ force: true });
+  await settings.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(button).toHaveAccessibleName("Camera follows: WCS");
+});
+
+test("the camera's follow button on a device not saved: closed, with its reason", async ({ page }) => {
+  await ready(page, { viewer: { trackingMode: "tool" } }, undefined, { unsaved: true });
+  const button = page.locator('button[data-control="viewerTrackMode"]');
+  await expect(button).toBeDisabled();
+  await button.locator("xpath=..").click({ force: true });
+  await expect(page.locator(".btnHint")).toHaveText(SAVE_REASON);
+  expect((await sent()).filter(c => c.cmd === "save_settings")).toEqual([]);
+});
+
 /** The camera card's place in the viewer and its picture's size (camera.spec). */
 const cardBox = (page: Page) => page.evaluate(() => {
   const card = document.querySelector(".cameraPip") as HTMLElement;

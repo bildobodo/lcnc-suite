@@ -577,6 +577,23 @@ const ROWS: Row[] = [
     close: async (d) => { await byName("Cancel")(d).click(); },
   },
   {
+    // the G30 position typed and not saved (package 5b): the X itself asks
+    id: "26 Settings discard G30", title: "Discard changes?", tier: "sm", backdrop: "closes",
+    focus: byName("Keep editing"), actions: ["Keep editing", "Discard"],
+    open: async (page) => {
+      const settings = await openSettingsTab(page, "Toolsetter");
+      const x = settings.getByLabel("G30 X", { exact: true });
+      await x.click();
+      await page.keyboard.type("7");
+      await page.keyboard.press("Enter");
+      await expect(settings.locator(".g30Stored")).toHaveText(/draft not saved$/);
+      const trigger = settings.getByRole("button", { name: "Close settings", exact: true });
+      await trigger.click();
+      return trigger;
+    },
+    close: async (d) => { await byName("Keep editing")(d).click(); },
+  },
+  {
     // the macro editor dialog (operator 2026-10-03, like Edit Tool): New
     // and the pencil's Edit Macro are the same frame
     id: "23 New macro", title: "New Macro", tier: "lg", backdrop: "stays", before: macroFolder,

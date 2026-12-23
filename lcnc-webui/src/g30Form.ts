@@ -1,9 +1,12 @@
-// The G30 section's draft (operator point P4, Codex R21–R24): the fields are
-// a DRAFT that starts from the stored values; "Use current position" fills
-// it, only Save writes — as ONE gateway command that confirms from a fresh
-// parameter file. `basis` is the stored state the draft was started from
-// (set_g30's based_on): a value LinuxCNC holds by now that differs from it
-// is a conflict the gateway refuses, never a silent overwrite.
+// The G30 section's draft (operator point P4, Codex R21–R24; per AXIS since
+// package 5b, Codex R779–R782): only an axis the operator typed — or every
+// axis of a captured position — belongs to it. An untouched axis follows the
+// stored state and a save never writes it, so another station's Y is not put
+// back by an entry in X. Each axis carries its ORIGIN, the stored value it was
+// entered on (set_g30's based_on): a stored value that is another one by now
+// ends the entry — said with its value, never a silent overwrite. "Use
+// Current Position" fills the draft, only Save writes — as ONE gateway command
+// that confirms from a fresh parameter file.
 
 export type G30Values = Record<string, number | null>;
 
@@ -13,24 +16,109 @@ export function sameG30(a: number | null | undefined, b: number | null | undefin
   return a != null && b != null && Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-6;
 }
 
-/** Letters whose draft value differs from the basis (an empty field counts as changed). */
-export function changedAxes(draft: G30Values, basis: G30Values | null, letters: readonly string[]): string[] {
-  return letters.filter(l => !sameG30(draft[l], basis?.[l]));
+/** One axis of the draft: its value (null: the field was emptied), the stored
+ *  value it was entered on (null: none was read yet) and the entry's number. */
+export interface G30Axis { value: number | null; origin: number | null; rev: number }
+/** `captured`: it holds a captured POSITION — every axis, saved and ended as
+ *  one. `ctx`: what it was entered or captured under. */
+export interface G30Draft { captured: boolean; ctx: G30Context; axes: Readonly<Record<string, G30Axis>> }
+
+/** An operator entry into one axis. It keeps the origin of the entry it
+ *  replaces; a captured position stays one with it. */
+export function enterAxis(d: G30Draft | null, letter: string, value: number | null, stored: G30Values | null,
+                          ctx: G30Context, rev: number): G30Draft {
+  const before = d?.axes[letter];
+  const axis = { value, origin: before ? before.origin : stored?.[letter] ?? null, rev };
+  return { captured: d?.captured ?? false, ctx: d?.ctx ?? ctx, axes: { ...d?.axes, [letter]: axis } };
+}
+
+/** The captured position as the draft, on the stored values shown. */
+export function captureDraft(current: G30Values, stored: G30Values | null, letters: readonly string[],
+                             ctx: G30Context, rev: number): G30Draft {
+  return { captured: true, ctx, axes: Object.fromEntries(letters.map(l =>
+    [l, { value: current[l] ?? null, origin: stored?.[l] ?? null, rev }])) };
+}
+
+/** What ended unsaved: said once with its values (`endedText`). */
+export interface G30Ended { captured: boolean; values: [string, number][] }
+const ended = (d: G30Draft, letters: readonly string[]): G30Ended | null => {
+  const values = letters.flatMap(l => d.axes[l]?.value != null ? [[l, d.axes[l]!.value!] as [string, number]] : []);
+  return values.length ? { captured: d.captured, values } : null;
+};
+const without = (d: G30Draft, gone: readonly string[]): G30Draft | null => {
+  const axes = Object.fromEntries(Object.entries(d.axes).filter(([l]) => !gone.includes(l)));
+  return Object.keys(axes).length ? { ...d, axes } : null;
+};
+
+/** The draft against newly read stored values of its own connection and
+ *  units: an axis whose stored value is unchanged stays; one the machine
+ *  holds by now is done; one that changed otherwise ends — and with it the
+ *  whole captured position. An entry made before any value was read takes the
+ *  first one as its origin. */
+export function followStored(d: G30Draft | null, stored: G30Values): { draft: G30Draft | null; ended: G30Ended | null } {
+  if (!d) return { draft: null, ended: null };
+  const axes: Record<string, G30Axis> = {}, done: string[] = [], gone: string[] = [];
+  for (const [l, a] of Object.entries(d.axes)) {
+    const now = stored[l] ?? null;
+    axes[l] = a.origin === null ? { ...a, origin: now } : a;
+    if (a.origin === null || sameG30(a.origin, now)) continue;
+    if (!sameG30(a.value, now)) gone.push(l);
+    else if (d.captured) axes[l] = { ...a, origin: now };
+    else done.push(l);
+  }
+  if (d.captured && gone.length) return { draft: null, ended: ended(d, Object.keys(d.axes)) };
+  return { draft: without({ ...d, axes }, [...done, ...gone]), ended: ended(d, gone) };
+}
+
+/** The draft in the context as it is NOW: another connection or unit ends all
+ *  of it — equal numbers prove no equal machine —, another kinematics mode a
+ *  captured position (a typed machine coordinate does not depend on it). */
+export function followContext(d: G30Draft | null, now: G30Context): { draft: G30Draft | null; ended: G30Ended | null } {
+  if (!d || !(d.captured ? contextChanged(d.ctx, now) : storedContextChanged(d.ctx, now))) return { draft: d, ended: null };
+  return { draft: null, ended: ended(d, Object.keys(d.axes)) };
+}
+
+/** After the save's own confirmation: what it sent is stored; an axis entered
+ *  since stays a draft on the value the save wrote. */
+export function afterSave(d: G30Draft | null, sent: Readonly<Record<string, number>>, stored: G30Values): G30Draft | null {
+  if (!d) return null;
+  const axes = Object.fromEntries(Object.entries(d.axes).filter(([l, a]) => a.rev !== sent[l])
+    .map(([l, a]) => [l, l in sent ? { ...a, origin: stored[l] ?? null } : a]));
+  return Object.keys(axes).length ? { captured: false, ctx: d.ctx, axes } : null;
+}
+
+/** What a field shows: its entry, else the stored value. */
+export function shownG30(d: G30Draft | null, stored: G30Values, letter: string): number | null {
+  const a = d?.axes[letter];
+  return a ? a.value : stored[letter] ?? null;
+}
+
+/** The axis shows something else than what is stored. */
+export function axisDiffers(d: G30Draft | null, stored: G30Values, letter: string): boolean {
+  const a = d?.axes[letter];
+  return !!a && (a.value == null ? stored[letter] != null : !sameG30(a.value, stored[letter]));
+}
+
+/** "Not saved: X 12.000 — enter it again" (a hint, no draft). */
+export function endedText(e: G30Ended, fmt: (v: number) => string): string {
+  return `Not saved: ${e.values.map(([l, v]) => `${l} ${fmt(v)}`).join(", ")} — ${e.captured ? "capture" : "enter"} it again`;
 }
 
 export type G30Payload = { values: Record<string, number>; based_on: Record<string, number> };
 
-/** The set_g30 payload, or why nothing can be saved (≤ 60 chars). */
-export function savePayload(draft: G30Values, basis: G30Values | null, letters: readonly string[]): G30Payload | { error: string } {
-  if (!basis || letters.some(l => basis[l] == null || !Number.isFinite(basis[l]!)))
+/** The set_g30 payload, or why nothing can be saved (≤ 60 chars). Only the
+ *  draft's axes: the gateway compares exactly those with `based_on`, so a
+ *  captured position sends ALL of its axes, the unchanged ones too. */
+export function savePayload(d: G30Draft | null, stored: G30Values | null, letters: readonly string[]): G30Payload | { error: string } {
+  if (!stored || letters.some(l => stored[l] == null || !Number.isFinite(stored[l]!)))
     return { error: "Stored G30 not known — refresh first" };
-  const changed = changedAxes(draft, basis, letters);
-  if (!changed.length) return { error: "Nothing changed" };
-  const missing = changed.filter(l => draft[l] == null || !Number.isFinite(draft[l]!));
+  const own = letters.filter(l => d?.axes[l]);
+  if (!own.some(l => axisDiffers(d, stored, l))) return { error: "Nothing changed" };
+  const missing = own.filter(l => d!.axes[l]!.value == null || !Number.isFinite(d!.axes[l]!.value!));
   if (missing.length) return { error: `${missing.join(", ")}: enter a value` };
   return {
-    values: Object.fromEntries(changed.map(l => [l, draft[l]!])),
-    based_on: Object.fromEntries(letters.map(l => [l, basis[l]!])),
+    values: Object.fromEntries(own.map(l => [l, d!.axes[l]!.value!])),
+    based_on: Object.fromEntries(own.map(l => [l, d!.axes[l]!.origin ?? stored[l]!])),
   };
 }
 
@@ -60,14 +148,11 @@ export function storedContextChanged(at: G30Context, now: G30Context): boolean {
  *    reply is shown (a late file read never overwrites a confirmed save) AND
  *    in the connection and units it was sent under (Codex R26 OP-I03: an
  *    answer from before a reconnect supplies no basis);
- *  - `reset`: the draft may follow those stored values (a read, a save's
- *    confirmation) — nobody edited it since; the frame is irrelevant to
- *    machine coordinates;
  *  - `draft`: a CAPTURED position may fill the draft — unedited AND the
  *    whole context (units, kinematics, connection) unchanged.
- *  A save's confirmation never replaces an entry typed while it was out. */
-export function replyApplies(t: G30Ticket, now: { appliedSeq: number; rev: number; ctx: G30Context }): { stored: boolean; reset: boolean; draft: boolean } {
+ *  What a save's confirmation leaves of the draft is `afterSave`'s, by the
+ *  entries' numbers. */
+export function replyApplies(t: G30Ticket, now: { appliedSeq: number; rev: number; ctx: G30Context }): { stored: boolean; draft: boolean } {
   const stored = t.seq > now.appliedSeq && !storedContextChanged(t.ctx, now.ctx);
-  return { stored, reset: stored && t.rev === now.rev,
-           draft: t.rev === now.rev && !contextChanged(t.ctx, now.ctx) };
+  return { stored, draft: t.rev === now.rev && !contextChanged(t.ctx, now.ctx) };
 }

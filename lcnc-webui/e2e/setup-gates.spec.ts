@@ -1,3 +1,4 @@
+import { openSettings } from "./settingsDialog";
 // Button gates package D (BG-03, BG-04, BG-10, BG-11, BG-13, Q1; Codex
 // R202–R204), at the controls: what the gateway decides (its permissions
 // and reasons, tested in lcnc-gateway/test_button_gates_d.py), the strip,
@@ -149,8 +150,7 @@ test("the recovery order: E-Stop Reset and arming wait for the trip's acknowledg
 
 test("the G30 read: open with the machine off, closed ON in AUTO with the reason (BG-13)", async ({ page }) => {
   await open(page);
-  await page.getByRole("tab", { name: "Probing", exact: true }).click();
-  await page.locator(".sidePane").getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  await openSettings(page, "Toolsetter");
   const refresh = page.locator('[data-control="g30Read"]');
   await machine(page, { enabled: false, is_enabled: false }, { idle: false, ready: false, machineFrame: false, parameterRead: true });
   await expect(refresh, "off: the confirming synch works").toBeEnabled();

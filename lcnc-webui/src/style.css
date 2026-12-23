@@ -746,7 +746,7 @@ html.pointer-focus .helpIcon:focus-visible {
 
 /* ── Tab navigation (TabNav.vue, design wave D3) ──
    main: equal columns on a baseline the selected tab opens into; sub: a
-   wrapping row, or a grid of `columns` tracks (Probing 4 × 2). minmax(0,
+   wrapping row, or a grid of `columns` tracks (Probing: four). minmax(0,
    1fr): the semibold selected tab never shifts the column widths. */
 .tabNav {
   display: flex;

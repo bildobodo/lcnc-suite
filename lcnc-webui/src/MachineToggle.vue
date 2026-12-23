@@ -10,6 +10,8 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps<{
   gate: InputType;
   disabled?: boolean;
+  /** Why the CALLER disables it (like MachineBtn's). */
+  reason?: string;
   label?: string;
   modelValue?: boolean;
   /** Explanatory text rendered as a tap-friendly HelpIcon popover.
@@ -26,7 +28,8 @@ const isDisabled = computed(() => !can.value[def.value.gate] || props.disabled);
 // Why it is dimmed (UX-09): the label root carries the tap/keyboard
 // explanation while disabled with a reason, like MachineBtn's wrapper.
 const { active: explainActive, reason: explainReason, label: explainLabel, explain, onKeydown: explainKey } =
-  useGateExplain({ gate: () => def.value.gate, disabled: () => isDisabled.value });
+  useGateExplain({ gate: () => def.value.gate, disabled: () => isDisabled.value,
+    reason: () => props.disabled ? props.reason : undefined });
 
 function onChange(e: Event) {
   const el = e.target as HTMLInputElement;

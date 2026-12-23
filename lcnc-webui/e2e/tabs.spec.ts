@@ -9,7 +9,7 @@ import { publishFile, routeText } from "./programFixture";
 //     by its tab, ONE Tab stop per list (the selected tab);
 //   - MANUAL activation: the arrow keys move focus, Enter / Space select;
 //     Left / Right in reading order (wrapping), Home / End to the ends,
-//     Up / Down a grid row (Probing's 4 × 2);
+//     Up / Down a grid row (Probing's four columns);
 //   - every navigation key is the list's own: with keyboard jog on and the
 //     arrows / Home / End mapped to jog, a focused tab sends NOTHING (the
 //     same keys on an unfocused page jog — the control case);
@@ -215,14 +215,14 @@ test("a navigation key with a modifier on a focused tab never reaches the jog ma
   await expect.poll(cmds).toContain("jog_lease_end");   // the key's lease ends (P1b)
 });
 
-test("Probing's 4 × 2 grid: Left / Right in reading order across rows, Up / Down change the row", async ({ page }) => {
+test("Probing's grid of four columns: Left / Right in reading order across rows, Up / Down change the row", async ({ page }) => {
   await ready(page);
   await page.getByRole("tab", { name: "Probing", exact: true }).click();
   const probe = page.getByRole("tablist", { name: "Probing procedure", exact: true });
   const tab = (name: string) => probe.getByRole("tab", { name, exact: true });
   await expect(probe.getByRole("tab")).toHaveText(
-    ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate", "Toolsetter"]);
-  // Two rows of four: the fifth tab starts the second row.
+    ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate"]);
+  // Four columns, seven procedures: the fifth tab starts the second row.
   const [first, fifth] = await Promise.all([tab("Outside").boundingBox(), tab("Ridge/Valley").boundingBox()]);
   expect(Math.round(fifth!.x), "Ridge/Valley starts row 2 under Outside").toBe(Math.round(first!.x));
   expect(fifth!.y).toBeGreaterThan(first!.y);
@@ -238,9 +238,9 @@ test("Probing's 4 × 2 grid: Left / Right in reading order across rows, Up / Dow
   await page.keyboard.press("ArrowRight");
   await expect(tab("Ridge/Valley"), "reading order runs on into row 2").toBeFocused();
   await page.keyboard.press("End");
-  await expect(tab("Toolsetter")).toBeFocused();
+  await expect(tab("Calibrate")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("tabpanel", { name: "Toolsetter", exact: true })).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "Calibrate", exact: true })).toBeVisible();
   await settle(page);
   expect(await cmds()).toEqual([]);
 });
@@ -268,7 +268,7 @@ test("a Probing procedure switch stops a running jog like a main tab — in the 
   await ready(page);
   await page.getByRole("tab", { name: "Probing", exact: true }).click();
   const probe = page.getByRole("tablist", { name: "Probing procedure", exact: true });
-  for (const name of ["Inside", "Angle", "Toolsetter", "Outside"]) {
+  for (const name of ["Inside", "Angle", "Calibrate", "Outside"]) {
     await probe.getByRole("tab", { name, exact: true }).click();
   }
   await settle(page);

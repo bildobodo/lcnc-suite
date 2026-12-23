@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "./test";
 import { ctl, MOCK } from "./ctl";
 import { Folder, serve } from "./macroFolder";
+import { openSettings, settingsPanel } from "./settingsDialog";
 
 // The switchable suite functions (settings split package 3, plan R335–R337,
 // operator OP2): a function switched off LEAVES the UI — its tab, its
@@ -86,17 +87,17 @@ test("the tab in use stays with a note until it is left", async ({ page }) => {
   await expect(side(page).getByRole("tab", { name: "Macros", exact: true })).toHaveCount(0);
 });
 
-test("Probing shows the procedures of the functions on: each of the three is its own", async ({ page }) => {
+test("Probing shows the procedures of the functions on: each of the two is its own", async ({ page }) => {
   await open(page, { features: off("probing") });
   await side(page).getByRole("tab", { name: "Probing", exact: true }).click();
   const procs = side(page).getByRole("tablist", { name: "Probing procedure" }).getByRole("tab");
-  await expect(procs).toHaveText(["Surface", "Toolsetter"]);
-  await switchTo(off("probing", "toolsetter"));
-  // in use: Surface was chosen as the first one left — it stays
   await expect(procs).toHaveText(["Surface"]);
+  await switchTo(off("surfaceMap"));
+  // in use: Surface was chosen as the first one left — it stays until it is left
+  await expect(procs).toHaveText(["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate"]);
   await side(page).getByRole("tab", { name: "Program", exact: true }).click();
-  await switchTo(off("probing", "toolsetter", "surfaceMap"));
-  await expect(side(page).getByRole("tab", { name: "Probing", exact: true }), "none of the three: no tab").toHaveCount(0);
+  await switchTo(off("probing", "surfaceMap"));
+  await expect(side(page).getByRole("tab", { name: "Probing", exact: true }), "neither: no tab, the toolsetter alone brings none").toHaveCount(0);
 });
 
 test("surface map off with the compensation still on: its state and its OFF stay, nothing of the scan", async ({ page }) => {
@@ -116,16 +117,28 @@ test("surface map off with the compensation still on: its state and its OFF stay
   await expect(side(page).getByRole("tab", { name: "Surface", exact: true })).toHaveCount(0);
 });
 
-test("toolsetter off: its procedure, Measure Current and the M600 tool change are gone — Unload stays", async ({ page }) => {
+test("Settings: Probing with probing or the surface map, Toolsetter with the toolsetter — the one in use stays with a note", async ({ page }) => {
+  await open(page, { features: ALL_ON });
+  const settings = await openSettings(page, "Toolsetter");
+  const section = (name: string) => settings.getByRole("tab", { name, exact: true });
+  await switchTo(off("toolsetter", "probing"));
+  await expect(settings.getByText("Toolsetter is off — this closes once you leave it", { exact: true })).toBeVisible();
+  await expect(section("Probing"), "the scan reads the same values").toHaveCount(1);
+  await section("Probing").click();
+  await expect(section("Toolsetter")).toHaveCount(0);
+  await switchTo(off("toolsetter", "probing", "surfaceMap"));
+  await expect(settings.getByRole("tabpanel", { name: "Probing", exact: true }).locator(".statusNote.warn")).toBeVisible();
+  await section("Machine").click();
+  await expect(section("Probing")).toHaveCount(0);
+});
+
+test("toolsetter off: its settings, Measure Current and the M600 tool change are gone — Unload stays", async ({ page }) => {
   await open(page, { features: off("toolsetter") });
-  await side(page).getByRole("tab", { name: "Probing", exact: true }).click();
-  await expect(side(page).getByRole("tab", { name: "Toolsetter", exact: true })).toHaveCount(0);
   await side(page).getByRole("tab", { name: "Tools", exact: true }).click();
   await expect(side(page).getByRole("button", { name: "Measure Current", exact: true })).toHaveCount(0);
   await expect(side(page).getByRole("button", { name: "Unload", exact: true })).toBeVisible();
-  await page.getByTitle("Settings", { exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-  await settings.getByRole("tab", { name: "Machine", exact: true }).click();
+  const settings = await openSettings(page, "Machine");
+  await expect(settings.getByRole("tab", { name: "Toolsetter", exact: true })).toHaveCount(0);
   await expect(settings.getByText("M6 G43", { exact: true })).toBeVisible();
   await expect(settings.getByText("M600", { exact: true })).toHaveCount(0);
 });
@@ -258,11 +271,10 @@ for (const c of [
   { name: "probing off", features: off("probing"), purposes: ["surface"] },
   { name: "surface map off", features: off("surfaceMap"), purposes: ["probe"] },
 ]) {
-  test(`a probing parameter goes out to every purpose switched on, as ONE command — ${c.name} (SS-I10)`, async ({ page }) => {
+  test(`a setting of Settings › Probing goes out to every purpose switched on, as ONE command — ${c.name} (SS-I10)`, async ({ page }) => {
     await open(page, { features: c.features });
-    await side(page).getByRole("tab", { name: "Probing", exact: true }).click();
-    await side(page).getByRole("tab", { name: c.features.surfaceMap ? "Surface" : "Outside", exact: true }).click();
-    const field = side(page).getByLabel(c.features.surfaceMap ? "X Probes" : "Probe Tool #", { exact: true });
+    await openSettings(page, "Probing");
+    const field = settingsPanel(page, "Probing").getByLabel("Probe Tool #", { exact: true });
     await field.click();
     const pad = page.locator(".nkStrip");
     await pad.getByRole("button", { name: "9", exact: true }).click();
@@ -272,8 +284,11 @@ for (const c of [
     const [one] = await params();
     const sets = one!.sets as Record<string, Record<string, number>>;
     expect(Object.keys(sets).sort()).toEqual(c.purposes);
-    if (sets.surface) expect(sets.surface["3054"], "X Probes as entered").toBe(9);
-    if (sets.probe && sets.surface) expect(sets.probe["3014"], "a shared number: one value").toBe(sets.surface["3014"]);
+    for (const p of c.purposes) expect(sets[p]!["3014"], `${p}: as entered`).toBe(9);
+    // only the settings' own numbers: no procedure's value is touched
+    const own = ["3014", "3015", "3016", "3017", "3018", "3019", "3020", "3021", "3022", "3023"];
+    if (sets.probe) expect(Object.keys(sets.probe)).toEqual(own);
+    if (sets.surface) expect(Object.keys(sets.surface)).toEqual(["3014", "3021", "3056", "3057"]);
   });
 }
 

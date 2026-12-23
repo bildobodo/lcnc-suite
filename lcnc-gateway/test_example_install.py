@@ -543,7 +543,7 @@ class XyzacDatumMigrationTest(unittest.TestCase):
         installer.install(ROOT, self.dest, self.backups, report=report)
         p = self.params(var)
         self.assertEqual([p[k] for k in (3100, 3101, 3102)], [0, 0, -500], "the same physical point")
-        self.assertTrue(any("#3100" in line and "Probing › Toolsetter" in line for line in report), report)
+        self.assertTrue(any("#3100" in line and "Settings › Toolsetter" in line for line in report), report)
         self.assertAlmostEqual(p[5183], -26.275, places=6)
         self.assertEqual(p[5223], -220)
         self.assertIsNone(self.install(), "once")

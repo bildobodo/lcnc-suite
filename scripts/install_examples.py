@@ -196,7 +196,7 @@ def migrate_xyzac_var(text, template_text, window, setter_saved, report):
         if not setter_saved and triple == (0.0, 0.0, 0.0):
             report.append(f"{XYZAC_INI}: toolsetter #3100-#3102 read 0/0/0 and the WebUI saved none for "
                           f"this INI — kept at the same point (Z now {fmt_number(XYZAC_Z_SHIFT)}). If it was "
-                          f"never set up, set it in Probing › Toolsetter")
+                          f"never set up, set it in Settings › Toolsetter")
         rows[3102] += XYZAC_Z_SHIFT   # an absolute G53 Z moves with the datum
     for number, value in template_rows.items():
         rows.setdefault(number, value)

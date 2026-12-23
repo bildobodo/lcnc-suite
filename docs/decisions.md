@@ -13168,3 +13168,17 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 **Limits.** A page closed in the moment a save is on its way loses the entry typed after it. A save without an answer that lands late and is then set back to exactly the old value by another page reads as no change. A page loaded before the update can see one "changed elsewhere" after it.
 
 **Tests.** `sectionSave.test.ts`, `sectionSave.random.test.ts`, `storeRule.test.ts` / `test_store_rule.py` (one list of cases), `confirmedSaves.test.ts`, `confirmedCallers.test.ts`, `settings-save.spec.ts`.
+
+## 2026-12-23 — The probe and toolsetter values are settings; a job is built once (package 5b, plan v5, Codex R779–R782)
+
+**What the operator asked (2026-12-20).** The values under every probing procedure and the toolsetter form belong into Settings, and Settings opens by the button on top alone. The viewer's gear becomes the camera's follow button. Set Rotation stands only under Angle, Auto Zero only where it acts. A calibration only measures.
+
+**What was wrong beside it.** A probe ran with what its form showed, saved or not. For values that live in another place that is no longer honest: the operator does not see them at the press. A calibration with Auto Zero on set the work zero on the gauge. In the G30 section, Refresh over an open draft made Save put back an axis another station had changed since.
+
+**Decision.** One function builds a job at the press: the shared settings as the server holds them, the procedure's own inputs as shown, a switch only where a routine reads it. The machine line compares exactly these values and names their source. The G30 draft is per axis and each entry carries the stored value it was typed on; an entry that no longer applies ends and is named with its value. A captured position is one thing: it is saved whole and ends whole.
+
+**Rejected.** Blocking a probe while a shared setting is not saved: the saved ones are valid values, and the line says they apply. Keeping the G30 draft over a reconnect when the numbers are equal: equal numbers prove no equal machine. Asking on every change of the section: the draft is still there on the way back.
+
+**Limits.** The calibration routines still run `G92.1`; "sets no work zero" is what the help says, not "changes nothing". The machine line says what was booked, not what a program wrote since.
+
+**Tests.** `probeJob.test.ts`, `probeRoutines.test.ts` (the switches against the routine files), `probeMachine.test.ts`, `g30Form.test.ts`, `settingsWording.test.ts`, `g30.spec.ts`, `probe-calibration.spec.ts`, `feature-switches.spec.ts`.

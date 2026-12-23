@@ -20,10 +20,10 @@ const REF_PLATFORM = "linux/arm64";
 const HERE_PLATFORM = `${process.platform}/${process.arch}`;
 const compareImages = HERE_PLATFORM === REF_PLATFORM;
 
-/** Each procedure's grid: its cell count, ALL EIGHT named (a procedure
+/** Each procedure's grid: its cell count, ALL SEVEN named (a procedure
  *  without an entry fails below, never passes unmeasured). */
 const CELLS: Record<ProbeView, number> = {
-  outside: 9, inside: 9, angle: 9, boss: 6, ridge: 6, surface: 0, cal: 4, toolsetter: 0,
+  outside: 9, inside: 9, angle: 9, boss: 6, ridge: 6, surface: 0, cal: 4,
 };
 
 /** The surface view's two reads answered — the LATEST of each, as the panel

@@ -105,7 +105,7 @@ the start Z — from the top with a longer tool LinuxCNC refused that move. Sinc
 2026-11-05 the return goes to the start's X/Y at the top and Z stays up, so
 `#3106 = 1` is safe here too.) An M600 that ends in an error or is aborted under TCP
 stays in identity kinematics; the mode chip shows Machine. The WebUI writes
-its own Probing → Toolsetter values into these parameters (the form, Measure
+its own Settings → Toolsetter values into these parameters (the form, Measure
 Current, Unload), so set them there once for this config.
 
 ## Kinematic contract

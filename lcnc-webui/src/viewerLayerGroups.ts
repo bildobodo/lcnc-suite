@@ -51,7 +51,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
   { id: "references", label: "References & Markers", rows: [
     { key: "workzero", label: "Work Zero" },
     { key: "workplane", label: "Work Plane", needs: "plane" },
-    { key: "toolsetter", label: "Tool Setter", help: "Where the next tool measurement probes: the pin's point is the contact height. Needs Probing › Toolsetter." },
+    { key: "toolsetter", label: "Tool Setter", help: "Where the next tool measurement probes: the pin's point is the contact height. Needs Settings › Toolsetter." },
     { key: "toolChange", label: "Tool Change (G30)", help: "The stored tool-change position (G30), as of the last save of the parameter file." },
     { key: "surface", label: "Surface" },
   ] },

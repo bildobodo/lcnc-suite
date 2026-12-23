@@ -153,13 +153,13 @@ for (const { dpr, touch } of [{ dpr: 1, touch: false }, { dpr: 2, touch: false }
         await sweep(tab, side);
       }
       await side.getByRole("tab", { name: "Probing", exact: true }).click();
-      for (const sub of ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate", "Toolsetter"]) {
+      for (const sub of ["Outside", "Inside", "Angle", "Boss/Pocket", "Ridge/Valley", "Surface", "Calibrate"]) {
         await side.getByRole("tab", { name: sub, exact: true }).click();
         await sweep(`Probing/${sub}`, side);
       }
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       const settings = page.locator(".dialogOverlay").last();
-      for (const tab of ["3D Viewer", "Machine", "Display", "Gamepad", "Keyboard"]) {
+      for (const tab of ["3D Viewer", "Machine", "Probing", "Toolsetter", "Display", "Gamepad", "Keyboard"]) {
         await settings.getByRole("tab", { name: tab, exact: true }).click();
         await sweep(`Settings/${tab}`, settings);
       }

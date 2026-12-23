@@ -41,8 +41,8 @@ const FIELDS = new Map(
 );
 
 /** Reasons at the control ("why — what to do", ≤ 60 characters). */
-export const TOOLSETTER_UNSET_REASON = "Toolsetter not set up — Probing › Toolsetter";
-export const TOOLSETTER_INVALID_REASON = "Toolsetter values invalid — Probing › Toolsetter";
+export const TOOLSETTER_UNSET_REASON = "Toolsetter not set up — Settings › Toolsetter";
+export const TOOLSETTER_INVALID_REASON = "Toolsetter values invalid — Settings › Toolsetter";
 export const TOOLSETTER_PENDING_REASON = "Settings not loaded yet — wait";
 
 export type ToolsetterSetup =

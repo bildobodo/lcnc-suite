@@ -79,7 +79,7 @@ crossed its window. `install_examples.py` replaces that unchanged triple in an
 installed TWP var file when the WebUI saved no toolsetter for the INI, and
 says so.
 
-Set *Probing › Toolsetter* (X, Y, Z position) to the same point — the
+Set *Settings › Toolsetter* (X, Y, Z position) to the same point — the
 profile's shipped var file names it (`#3100` / `#3101` / `#3102`). That is the
 **supported** operation. The sim does not follow the WebUI's setting: a
 different setting measures wrong by the difference, like a machine whose

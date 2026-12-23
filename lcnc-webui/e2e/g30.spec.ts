@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "./test";
 import { ctl, MOCK } from "./ctl";
+import { closeSettings, openSettings } from "./settingsDialog";
 
 // G30's stored tool-change position (operator point P4, Codex R21–R24):
 // the fields are a DRAFT; "Use Current Position" fills it and writes nothing;
@@ -20,6 +21,11 @@ const PERMS_ALL = {
   // button gates D
   programLoad: true, modeManual: true, modeCoord: true, parameterRead: true, g30Write: true, spindleManual: true, armEnable: true, estopReset: true,
 };
+// The draft is per AXIS since package 5b (Codex R779–R782): an untouched axis
+// follows the stored state and a save never writes it; an entry whose own
+// stored value changed, or whose connection or unit did, ends — named with
+// its value. Settings asks before it closes over a draft and closes over no
+// save on its way.
 const STORED = { X: 100, Y: 0, Z: -26.275 };
 const SETTINGS = { toolsetter: { touchX: 0, touchY: 0, touchZ: -300, fastFeed: 200, slowFeed: 20, traverseFeed: 500,
   maxZTravel: 180, retractDist: 2, spindleZeroHeight: 180 } };
@@ -38,8 +44,7 @@ async function open(page: Page, g30: Record<string, number | null>, replies: Rec
   await ctl({ op: "status_delta", data: { permissions: PERMS_ALL, kins_type: 0 } });
   await ctl({ op: "raw", frame: { type: "settings_init", settings: SETTINGS } });
   await ctl({ op: "replies", replies });
-  await page.getByRole("tab", { name: "Probing", exact: true }).click();
-  await page.getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  await openSettings(page, "Toolsetter");
   await ctl({ op: "clearCmds" });
 }
 const sent = async () => ((await ctl({ op: "lastCmds" })).cmds as { cmd: string; [k: string]: unknown }[])
@@ -47,7 +52,11 @@ const sent = async () => ((await ctl({ op: "lastCmds" })).cmds as { cmd: string;
 const field = (page: Page, l: string) => page.getByLabel(`G30 ${l}`, { exact: true });
 const values = async (page: Page) => Promise.all(["X", "Y", "Z"].map(l => field(page, l).inputValue()));
 const storedLine = (page: Page) => page.locator(".g30Stored");
-/** The G30 section's inline result — in the Toolsetter procedure, never a
+/** What ended unsaved, with its values — a hint, no draft (package 5b). */
+const ended = (page: Page) => page.locator('[data-g30="ended"]');
+const settingsOf = (page: Page) => page.getByRole("dialog", { name: "Settings", exact: true });
+const ask = (page: Page) => page.getByRole("dialog", { name: "Discard changes?", exact: true });
+/** The G30 section's inline result — in Settings › Toolsetter, never a
  *  note of a hidden pane (the Macros tab's folder note is one). */
 const note = (page: Page, kind: string) =>
   // the G30 notes — not the toolsetter's machine line (.tsMachine, P2)
@@ -121,13 +130,21 @@ test("machine frame only: under TCP, Use Current Position and Save are dimmed wi
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
 });
 
-test("a captured draft is dropped when the kinematics mode changes", async ({ page }) => {
+test("a captured draft ends when the kinematics mode changes, its values named; a typed one stays", async ({ page }) => {
   await open(page, STORED, { capture_g30: { ok: true, confirmed: true, values: STORED, current: { X: 10, Y: 20, Z: -5 }, units: "mm" } });
   await page.getByRole("button", { name: "Use Current Position", exact: true }).click();
   await expect.poll(() => values(page)).toEqual(["10", "20", "-5"]);
   await ctl({ op: "status_delta", data: { kins_type: 1 } });
   await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
-  await expect(note(page, "warn")).toHaveText("Draft dropped — units, kinematics or connection changed");
+  await expect(ended(page)).toHaveText("Not saved: X 10.000, Y 20.000, Z -5.000 — capture it again");
+  await expect(storedLine(page)).not.toHaveText(/draft not saved$/);
+  // a machine coordinate typed in does not depend on the mode
+  await enter(page, "X", 120);
+  await expect(ended(page), "the hint goes with the next entry").toHaveCount(0);
+  await ctl({ op: "status_delta", data: { kins_type: 0 } });
+  await expect(storedLine(page)).toHaveText(/draft not saved$/);
+  await page.waitForTimeout(300);
+  expect(await values(page)).toEqual(["120", "0", "-26.275"]);
 });
 
 // Codex R25 OP-I03: a reply belongs to what its request was SENT under.
@@ -144,7 +161,7 @@ test("a save's confirmation never replaces an entry typed while it was out", asy
   // the next save is based on what LinuxCNC confirmed
   await ctl({ op: "clearCmds" });
   await page.getByRole("button", { name: "Save G30", exact: true }).click();
-  await expect.poll(async () => (await sent()).find(c => c.cmd === "set_g30")?.based_on).toEqual({ ...STORED, X: 110 });
+  await expect.poll(async () => (await sent()).find(c => c.cmd === "set_g30")?.based_on, "only the draft's axis").toEqual({ X: 110 });
 });
 
 test("a capture answered after the frame changed takes nothing over", async ({ page }) => {
@@ -172,7 +189,7 @@ test("a capture answered after the draft was edited takes nothing over; a refres
   await enter(page, "Y", 6);
   await deliver("read_g30", { ok: true, confirmed: true, values: { ...STORED, X: 105 } });
   await expect(page.locator(".tsPanel .statusNote.warn:not(.tsMachine)")).toHaveText("Stored G30 refreshed — your entry stays a draft");
-  expect(await values(page)).toEqual(["100", "6", "-26.275"]);
+  expect(await values(page), "the untouched X follows, the entry in Y stays").toEqual(["105", "6", "-26.275"]);
   await expect(storedLine(page)).toHaveText("Stored: confirmed by LinuxCNC · draft not saved");
 });
 
@@ -323,9 +340,10 @@ test("a capture from an unchanged draft can be discarded; it takes nothing over"
   expect((await sent()).map(c => c.cmd), "nothing written").toEqual(["capture_g30"]);
 });
 
-// Codex R437 MT-I23: an entry made DURING a read stays a draft even when it
-// equals the old stored value — Refresh, and the file read at a reconnect.
-test("Refresh keeps an entry made during it that equals the old stored value", async ({ page }) => {
+// Codex R437 MT-I23, per axis since package 5b: an entry made DURING a read is
+// the operator's even when it equals the old stored value — it stays while its
+// own stored value does, and ends NAMED when another one is stored by now.
+test("Refresh ends an entry whose own stored value changed — also one that equals the old one — and names it", async ({ page }) => {
   await open(page, STORED);
   await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -333,9 +351,10 @@ test("Refresh keeps an entry made during it that equals the old stored value", a
   await enter(page, "X", 120);
   await enter(page, "X", 100);
   await deliver("read_g30", { ok: true, confirmed: true, values: { ...STORED, X: 105 } });
-  await expect(storedLine(page)).toHaveText("Stored: confirmed by LinuxCNC · draft not saved");
-  await expect(field(page, "X")).toHaveValue("100");
-  await expect(page.locator(".tsPanel .statusNote.warn:not(.tsMachine)")).toHaveText("Stored G30 refreshed — your entry stays a draft");
+  await expect(ended(page)).toHaveText("Not saved: X 100.000 — enter it again");
+  await expect(field(page, "X")).toHaveValue("105");
+  await expect(storedLine(page)).toHaveText("Stored: confirmed by LinuxCNC");
+  await expect(discard(page), "a hint is nothing to discard").toBeDisabled();
 });
 
 test("the file read after a units change keeps an entry made during it that equals what was shown", async ({ page }) => {
@@ -376,9 +395,150 @@ test("Refresh keeps an entry typed BEFORE it (machine day F17)", async ({ page }
   await enter(page, "Y", 4);
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.locator(".tsPanel .statusNote.warn:not(.tsMachine)")).toHaveText("Stored G30 refreshed — your entry stays a draft");
-  expect(await values(page)).toEqual(["100", "4", "-26.275"]);
+  expect(await values(page), "the untouched X follows at once").toEqual(["105", "4", "-26.275"]);
   await expect(storedLine(page)).toHaveText("Stored: confirmed by LinuxCNC · draft not saved");
-  // an untouched draft follows the stored values
   await discard(page).click();
   expect(await values(page)).toEqual(["105", "0", "-26.275"]);
+});
+
+// Package 5b (Codex MT779-03, MT780-05): another station's axis is never put
+// back by an entry that is not about it — a captured POSITION is about all.
+test("another station's Y stays: an entry in X follows it, sends X alone and is saved", async ({ page }) => {
+  await open(page, STORED, { read_g30: { ok: true, confirmed: true, values: { ...STORED, Y: 25 } } });
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await enter(page, "X", 120);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.poll(() => values(page)).toEqual(["120", "25", "-26.275"]);
+  await ctl({ op: "clearCmds" });
+  await page.getByRole("button", { name: "Save G30", exact: true }).click();
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "set_g30").map(c => ({ values: c.values, based_on: c.based_on })))
+    .toEqual([{ values: { X: 120 }, based_on: { X: 100 } }]);
+  await deliver("set_g30", { ok: true, confirmed: true, values: { ...STORED, X: 120, Y: 25 } });
+  await expect(note(page, "ok")).toHaveText("G30 saved — confirmed by LinuxCNC");
+  expect(await values(page)).toEqual(["120", "25", "-26.275"]);
+});
+
+test("a captured position is one: every axis goes out, the unchanged ones too, and a foreign Y ends all of it", async ({ page }) => {
+  await open(page, STORED, { capture_g30: { ok: true, confirmed: true, values: STORED, current: { X: 120, Y: 0, Z: -26.275 }, units: "mm" } });
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await page.getByRole("button", { name: "Use Current Position", exact: true }).click();
+  await expect.poll(() => values(page)).toEqual(["120", "0", "-26.275"]);
+  await ctl({ op: "clearCmds" });
+  await page.getByRole("button", { name: "Save G30", exact: true }).click();
+  await expect.poll(async () => (await sent()).find(c => c.cmd === "set_g30")?.based_on, "the gateway compares every axis").toEqual(STORED);
+  expect((await sent()).find(c => c.cmd === "set_g30")!.values).toEqual({ X: 120, Y: 0, Z: -26.275 });
+  // the gateway found another Y before it wrote anything
+  await deliver("set_g30", { ok: false, confirmed: true, values: { ...STORED, Y: 25 }, error: "G30 changed meanwhile — reload" });
+  await expect(note(page, "error")).toHaveText("G30 changed meanwhile — reload");
+  await expect(ended(page)).toHaveText("Not saved: X 120.000, Y 0.000, Z -26.275 — capture it again");
+  expect(await values(page)).toEqual(["100", "25", "-26.275"]);
+});
+
+test("a reconnect ends a typed entry, equal numbers or not; the section stays readable through it", async ({ page }) => {
+  await open(page, STORED);
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await enter(page, "X", 120);
+  try {
+    await ctl({ op: "refuseWs", on: true });
+    await ctl({ op: "shutdownClose" });
+    await expect(page.getByText("Server shutting down")).toBeVisible();
+    await ctl({ op: "refuseWs", on: false });
+    await expect(ended(page)).toHaveText("Not saved: X 120.000 — enter it again", { timeout: 12_000 });
+    await expect.poll(() => values(page), { message: "the same numbers prove no same machine" }).toEqual(["100", "0", "-26.275"]);
+    await expect(storedLine(page)).toHaveText(/^Stored: as of LinuxCNC's last synch \(\d\d:\d\d\)$/);
+    await closeSettings(page);   // a hint asks nothing
+  } finally {
+    await ctl({ op: "refuseWs", on: false });
+  }
+});
+
+test("just opened, or another section and back: nothing is asked, the draft is still there", async ({ page }) => {
+  await open(page, STORED);
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await closeSettings(page);
+  await openSettings(page, "Toolsetter");
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await enter(page, "X", 120);
+  await openSettings(page, "Machine");
+  await expect(ask(page)).toHaveCount(0);
+  await openSettings(page, "Toolsetter");
+  expect(await values(page)).toEqual(["120", "0", "-26.275"]);
+});
+
+test("closing over a draft asks: Keep editing keeps it, Discard closes and writes nothing", async ({ page }) => {
+  await open(page, STORED);
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await enter(page, "X", 120);
+  const x = settingsOf(page).getByRole("button", { name: "Close settings", exact: true });
+  await x.click();
+  await expect(ask(page).locator(".dialogBody")).toHaveText("The G30 position is not saved.");
+  await ask(page).getByRole("button", { name: "Keep editing", exact: true }).click();
+  await expect(settingsOf(page)).toBeVisible();
+  expect(await values(page)).toEqual(["120", "0", "-26.275"]);
+  await x.click();
+  await ask(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(settingsOf(page)).toHaveCount(0);
+  await openSettings(page, "Toolsetter");
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  expect(await sent()).toEqual([]);
+});
+
+test("closing over a capture still out asks; discarded, its late answer changes nothing", async ({ page }) => {
+  await open(page, STORED);
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await page.getByRole("button", { name: "Use Current Position", exact: true }).click();
+  await expect.poll(async () => (await sent()).map(c => c.cmd)).toContain("capture_g30");
+  await settingsOf(page).getByRole("button", { name: "Close settings", exact: true }).click();
+  await ask(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(settingsOf(page)).toHaveCount(0);
+  await openSettings(page, "Toolsetter");
+  await deliver("capture_g30", { ok: true, confirmed: true, values: STORED, current: { X: 10, Y: 20, Z: -5 }, units: "mm" });
+  await page.waitForTimeout(300);
+  expect(await values(page)).toEqual(["100", "0", "-26.275"]);
+  expect((await sent()).map(c => c.cmd), "nothing written").toEqual(["capture_g30"]);
+});
+
+test("a save on its way: no way closes Settings, each says why where it was pressed; the answer opens them", async ({ page }) => {
+  await open(page, STORED);
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await enter(page, "X", 120);
+  await page.getByRole("button", { name: "Save G30", exact: true }).click();
+  await expect.poll(async () => (await sent()).map(c => c.cmd)).toContain("set_g30");
+  const hint = page.locator(".btnHint");
+  const x = settingsOf(page).getByRole("button", { name: "Close settings", exact: true });
+  const overlay = page.locator(".dialogOverlay").last();
+  const ways: [string, () => Promise<void>][] = [
+    ["the X", () => x.click()],
+    ["the backdrop", async () => { const b = (await overlay.boundingBox())!; await page.mouse.click(b.x + 2, b.y + 2); }],
+    ["the Settings button", () => page.getByTitle("Settings", { exact: true }).click()],
+    ["another dialog", () => page.getByTitle("G-code Reference", { exact: true }).click()],
+  ];
+  for (const [what, press] of ways) {
+    await press();
+    await expect(hint, what).toHaveText("Saving G30 — wait for the answer");
+    await expect(settingsOf(page), what).toBeVisible();
+    await expect(ask(page), `${what}: nothing to discard`).toHaveCount(0);
+    await expect(page.getByRole("dialog"), `${what}: no other dialog`).toHaveCount(1);
+    await page.mouse.click((await field(page, "Z").boundingBox())!.x - 4, 400);   // the next press ends the hint
+    await expect(hint).toHaveCount(0);
+  }
+  await deliver("set_g30", { ok: true, confirmed: true, values: { ...STORED, X: 120 } });
+  await expect(note(page, "ok")).toHaveText("G30 saved — confirmed by LinuxCNC");
+  await closeSettings(page);
+});
+
+test("another page switches the toolsetter off: the section stays while its G30 position is not saved", async ({ page }) => {
+  await open(page, STORED);
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await enter(page, "X", 120);
+  await openSettings(page, "Machine");
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { ...SETTINGS, features: { toolsetter: false } } } });
+  const tab = settingsOf(page).getByRole("tab", { name: "Toolsetter", exact: true });
+  await page.waitForTimeout(300);
+  await expect(tab, "held by its draft from another section").toHaveCount(1);
+  await openSettings(page, "Toolsetter");
+  await discard(page).click();
+  await expect(tab, "in use: until it is left").toHaveCount(1);
+  await openSettings(page, "Machine");
+  await expect(tab).toHaveCount(0);
 });

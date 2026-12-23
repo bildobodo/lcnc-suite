@@ -4,6 +4,7 @@ import { ctl } from "./ctl";
 import { framesDrawn, topViewStands } from "./viewerSettle";
 import { LABEL_HOLD_PX, LABEL_ROW_PX } from "../src/viewer/pointMarker";
 import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
+import { openSettings } from "./settingsDialog";
 
 // The tool setter in the 3D view (operator 2026-09-29): a puck in the machine
 // frame, its top face at the contact Z the WebUI's next measurement probes —
@@ -328,8 +329,7 @@ test("a confirmed Save G30 moves the tool-change pin without an idle edge (Codex
   await ctl({ op: "replies", replies: { set_g30: { ok: true, confirmed: true, values: { ...stored, X: 110 } } } });
   const pin = async () => (await page.evaluate(() => window.__viewerDiag!.getToolChange!()))?.top;
   await expect.poll(pin).toEqual([100, 0, -26.275]);
-  await page.getByRole("tab", { name: "Probing", exact: true }).click();
-  await page.getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  await openSettings(page, "Toolsetter");
   const x = page.getByLabel("G30 X", { exact: true });
   await x.click();
   await page.keyboard.press("Control+A");

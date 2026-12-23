@@ -454,8 +454,9 @@ watch(() => messages.value.length, (newLen, oldLen) => {
 // The Sim tab is there only on a device whose simulation is on (settings
 // split package 2): off, it is gone — not dimmed (operator OP2: a cleaner UI).
 // A switched-off function's tab is gone too (settings split package 3, OP2):
-// Probing while any of its three functions is on (probing, surface map,
-// toolsetter — each its own procedures, ProbePanel), Macros with macros. A
+// Probing while one of its functions is on (probing, surface map — each its
+// own procedures, ProbePanel; the toolsetter is a setting: Settings ›
+// Toolsetter), Macros with macros. A
 // tab the operator is IN when its function goes off stays until it is left
 // (`heldTab`, with a note — a draft in it is never lost unasked, SS334-02).
 // The surface compensation still ON with the surface map off: its state and
@@ -466,8 +467,7 @@ watch(() => messages.value.length, (newLen, oldLen) => {
 // reads "—" in Offsets, a stale reader is the banner's, and the gateway let
 // the switch go off only with the compensation known off.
 const probeCompHeld = computed(() => !featureShown.surfaceMap.value && st.value.eoffset_enabled === true);
-const probeTabOn = computed(() => featureShown.probing.value || featureShown.surfaceMap.value
-  || featureShown.toolsetter.value || probeCompHeld.value);
+const probeTabOn = computed(() => featureShown.probing.value || featureShown.surfaceMap.value || probeCompHeld.value);
 const tabShown = (id: string) => id === "probe" ? probeTabOn.value : id === "macros" ? featureShown.macros.value : true;
 const heldTab = ref<string | null>(null);
 const contentTabs = computed(() => [
@@ -537,7 +537,7 @@ function confirmTabLeave() {
   macrosPanelRef.value?.discardAll();
   activeTab.value = ask.to;
 }
-// Probing's procedure: ProbePanel's 4 × 2 grid and, narrow, the select in
+// Probing's procedure: ProbePanel's grid and, narrow, the select in
 // the tab bar (design wave D3).
 const probeView = ref<ProbeView>("outside");
 // The procedures of the functions switched on (settings split package 3):
@@ -817,6 +817,15 @@ watch(probeView, stopJogOnNavigation);
 // Viewer state (initialized from saved defaults, persisted on every change)
 const viewerLayers = reactive<Record<Layer, boolean>>({ ..._vd.layers });
 const viewerTrackMode = ref<TrackMode>(_vd.trackingMode);
+function applyTrackMode(m: TrackMode) {
+  viewerTrackMode.value = m;
+  viewerRef.value?.setTrackingMode?.(m);
+}
+/** The viewer's own button: this device's setting, as Settings › 3D Viewer writes it. */
+function setTrackMode(m: TrackMode) {
+  applyTrackMode(m);
+  saveViewerDefaults({ ...loadViewerDefaults(), trackingMode: m });
+}
 const viewerProjection = ref<Projection>(_vd.projection);
 
 // G-code viewer — gcodeContent is fetched via HTTP by lcncWs on viewer_gcode
@@ -1470,7 +1479,6 @@ function toggleBlockDelete() {
 // messages, shutdown-confirm, stats, and compensation-toggle dialogs.
 const {
   settingsDialogOpen,
-  settingsInitialTab,
   gcodeRefOpen,
   gcodeRefAt,
   gcodeRefActive,
@@ -1479,7 +1487,6 @@ const {
   openMessages,
   closeMessages,
   closeSettings,
-  openSettingsTab,
   openGcodeRef,
   showShutdownConfirm,
   statsDialogOpen,
@@ -1490,11 +1497,20 @@ const {
 } = useDialogState({ markMessagesRead, fire, guardSettingsClose: p => guardSettingsClose(p) });
 
 // Settings closes over a draft only after an explicit Discard (UI-K16): the
-// macro editor and the gamepad wizard are local to the panel and were lost
-// by every close path. Settings themselves save automatically — no ask.
-const settingsPanelRef = ref<{ unsavedDraft: () => string | null } | null>(null);
+// gamepad wizard and the G30 position are local to the panel and were lost by
+// every close path. Settings themselves save automatically — no ask. A G30
+// save on its way closes nothing: its outcome is shown in there (at most 15 s;
+// said at the pressed button, else at the dialog's X).
+const settingsPanelRef = ref<{ unsavedDraft: () => string | null; closeBlock: () => string | null; discardDraft: () => void } | null>(null);
 const settingsDiscard = ref<{ what: string; proceed: () => void } | null>(null);
 function guardSettingsClose(proceed: () => void): boolean {
+  const block = settingsPanelRef.value?.closeBlock() ?? null;
+  if (block) {
+    const pressed = window.event?.target;
+    showBtnHint((pressed instanceof Element ? pressed.closest("button") : null)
+      ?? document.querySelector('[role="dialog"] [aria-label="Close settings"]'), block);
+    return true;
+  }
   const what = settingsPanelRef.value?.unsavedDraft() ?? null;
   if (!what) return false;
   settingsDiscard.value = { what, proceed };
@@ -1503,7 +1519,9 @@ function guardSettingsClose(proceed: () => void): boolean {
 function confirmSettingsDiscard() {
   const pending = settingsDiscard.value;
   settingsDiscard.value = null;
-  pending?.proceed();
+  if (!pending) return;
+  settingsPanelRef.value?.discardDraft();
+  pending.proceed();
 }
 
 // Macro state + execution (macro FILES, package 5). See useMacros.ts.
@@ -2601,7 +2619,8 @@ watch(viewerGcode, (newGcode) => {
           :surfacePoints="surfacePoints"
           :compGrid="compGrid"
           :axes="axes"
-          @open-settings="openSettingsTab"
+          :trackMode="viewerTrackMode"
+          @track-mode="setTrackMode"
           @open-sim-tab="requestTab('sim')"
           @scrub-line="scrubLine = $event"
           @scrub-start="scrubStart = $event"
@@ -2928,14 +2947,14 @@ watch(viewerGcode, (newGcode) => {
           <div class="dialogContent">
             <SettingsPanel
               ref="settingsPanelRef"
-              :initialTab="settingsInitialTab"
+              :linearUnit="linearUnit"
               :gamepadConnected="gamepad.gamepadConnected.value"
               :gamepadName="gamepad.gamepadName.value"
               :gamepadConfig="gamepadDraft"
               :gamepadMappingSource="gamepad.gamepadMappingSource.value"
               @setLayerOnTop="(l: OnTopLayer, on: boolean) => viewerRef?.setLayerOnTop?.(l, on)"
               @setProjection="(p: Projection) => { viewerProjection = p; setProjection(p); }"
-              @setTrackMode="(m: TrackMode) => { viewerTrackMode = m; viewerRef?.setTrackingMode?.(m); }"
+              @setTrackMode="applyTrackMode"
               @toggleLayer="(l: Layer, on: boolean) => { viewerLayers[l] = on; viewerRef?.setLayerVisible?.(l, on); }"
               :keyboardConfig="keyboardDraft"
               @setKeyboardConfig="setKeyboardConfig"
@@ -2945,7 +2964,7 @@ watch(viewerGcode, (newGcode) => {
 
       <!-- Closing Settings over a local draft (UI-K16) — the tool editor's ask. -->
       <DialogFrame v-if="settingsDiscard" kind="confirm" title="Discard changes?" danger @close="settingsDiscard = null">
-        <div class="dialogBody">{{ settingsDiscard.what }} has unsaved changes.</div>
+        <div class="dialogBody">{{ settingsDiscard.what }}</div>
         <template #actions>
           <MachineBtn type="dialogCancel" @click="settingsDiscard = null">Keep editing</MachineBtn>
           <MachineBtn type="dialogDanger" @click="confirmSettingsDiscard">Discard</MachineBtn>
