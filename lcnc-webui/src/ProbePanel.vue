@@ -11,7 +11,7 @@ import { usePermissions, useFire } from "./permissions";
 import ChoiceGroup from "./ChoiceGroup.vue";
 import type { ChoiceOption } from "./choiceGroup";
 import { confirmedSection, loadProbeDefaults, loadProbeDraft, saveProbeDefaults, settingsVersion, serverSettingsReady, clearToolsetterDefaults,
-  deviceState, deviceSettingsBlock } from "./defaults";
+  deviceState, deviceSettingsBlock, type ProbeDefaults } from "./defaults";
 import ToolsetterSettings from "./ToolsetterSettings.vue";
 import CornerGlyph from "./CornerGlyph.vue";
 import Gate from "./Gate.vue";
@@ -181,7 +181,7 @@ const params = ref({ ...PROBE_PARAMS });
 const autoZero = ref(false);
 const setRotation = computed({
   get: () => params.value.wcoRotation === 1,
-  set: (v: boolean) => { params.value.wcoRotation = v ? 1 : 0; saveParams(); },
+  set: (v: boolean) => { params.value.wcoRotation = v ? 1 : 0; saveParams("wcoRotation"); },
 });
 
 
@@ -201,17 +201,22 @@ function loadParams() {
 
 /** `field`: the one just entered — a change of its own, the same value too
  *  (P5: an entry repeated after a refusal is a new change). */
-function saveParams(field?: string) {
-  saveProbeDefaults({ ...params.value, autoZero: autoZero.value }, field ? [field] : []);
-  // Sync to var file when machine is ready (execution functions also sync
-  // before each probe) — every purpose whose function is on, as ONE command:
+function saveParams(field: keyof ProbeDefaults) {
+  saveProbeDefaults({ [field]: (formNow.value as ProbeDefaults)[field] }, pushParams);
+}
+/** The convenience after a saved entry (package 5a): the machine's numbers
+ *  follow once, with what the SERVER holds — a refused entry sends nothing,
+ *  and the next probe writes its own values anyway. */
+function pushParams() {
+  const held = loadProbeDefaults();
+  // Every purpose whose function is on, as ONE command:
   // two left the second waiting in the browser, where an abort never
   // reached it (Codex R343/R344 SS-I10). The numbers both read come from
   // this one form: one value.
   if (!can.value.ready) return;
   const sets: Partial<Record<"probe" | "surface", Record<string, number>>> = {};
-  if (features.value.probing) sets.probe = buildVarMap(autoZero.value ? 0 : 1);
-  if (features.value.surfaceMap) sets.surface = surfaceVarMap(params.value);
+  if (features.value.probing) sets.probe = probeVarMap(held, held.autoZero ? 0 : 1);
+  if (features.value.surfaceMap) sets.surface = surfaceVarMap(held);
   if (Object.keys(sets).length) emit("setParams", sets);
 }
 
@@ -244,7 +249,6 @@ const probeIndicatorClass = computed(() => {
 function runGridProbe(op: GridOp) {
   if (!can.value.ready || props.probing) return;
   activeGridOp.value = op.id;
-  saveProbeDefaults({ ...params.value, autoZero: autoZero.value });
   const vars = buildVarMap(autoZero.value ? 0 : 1);
   emit("runProbe", { vars, macro: op.macro });
 }
@@ -272,7 +276,6 @@ function runBossProbe(op: GridOp) {
   const note = bossPocketNote(op.id, params.value as Record<string, unknown>);
   if (note) showBtnHint(cell, note);
   activeGridOp.value = op.id;
-  saveProbeDefaults({ ...params.value, autoZero: autoZero.value });
   const vars = buildVarMap(autoZero.value ? 0 : 1);
   emit("runProbe", { vars, macro: op.macro });
 }
@@ -280,7 +283,6 @@ function runBossProbe(op: GridOp) {
 function runRidgeProbe(op: GridOp) {
   if (!can.value.ready || props.probing) return;
   activeGridOp.value = op.id;
-  saveProbeDefaults({ ...params.value, autoZero: autoZero.value });
   const vars = buildVarMap(autoZero.value ? 0 : 1);
   emit("runProbe", { vars, macro: op.macro });
 }
@@ -288,14 +290,12 @@ function runRidgeProbe(op: GridOp) {
 function runAngleProbe(op: GridOp) {
   if (!can.value.ready || props.probing) return;
   activeGridOp.value = op.id;
-  saveProbeDefaults({ ...params.value, autoZero: autoZero.value });
   const vars = buildVarMap(autoZero.value ? 0 : 1);
   emit("runProbe", { vars, macro: op.macro });
 }
 
 function runCalProbe(macro: string) {
   if (!can.value.ready || props.probing) return;
-  saveProbeDefaults({ ...params.value, autoZero: autoZero.value });
   const vars = calibrationVarMap(params.value, autoZero.value ? 0 : 1, calAxis.value);
   emit("runProbe", { vars, macro });
 }
@@ -336,14 +336,13 @@ async function calReset() {
 const formNow = computed(() => ({ ...params.value, autoZero: autoZero.value }));
 const heldProbe = computed(() => { void settingsVersion.value; return loadProbeDefaults(); });
 const states = computed(() => fieldStates("probe", formNow.value, heldProbe.value));
-const sectionLine = computed(() => probeSectionLine(sectionRefusal("probe", states.value),
+const sectionLine = computed(() => probeSectionLine(sectionRefusal("probe"),
   probeMachineState(serverSettingsReady.value ? formNow.value : null, confirmedSection("probe") !== undefined,
                     states.value, status.value?.probe_booking, probeView.value === "surface")));
 
 // ─── Surface map ──────────────────────────────────────────────────
 function runSurfaceScan() {
   if (!can.value.ready || props.probing) return;
-  saveProbeDefaults({ ...params.value, autoZero: autoZero.value });
   emit("runSurface", surfaceVarMap(params.value));
 }
 

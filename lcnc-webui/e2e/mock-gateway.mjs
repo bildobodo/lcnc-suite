@@ -325,6 +325,10 @@ const server = createServer(async (req, res) => {
                              device: unsaved() ? { id: null, name: "" } : v.device }));
     return;
   }
+  if (req.method === "POST" && path.startsWith("/settings/") && strictSection(path.slice(10))) {
+    await settingsPost(req, res, path.slice(10));
+    return;
+  }
   if (path === "/devices") {
     res.e2eServed = "handler";
     // Settings › Devices (settings split): this device and what a spec set
@@ -665,6 +669,31 @@ const withDevice = (frame) => ({
   device: frame.device ?? (unsaved() ? UNSAVED_DEVICE : MOCK_DEVICE),
 });
 
+/** A save by the store's rule (settings_store.STRICT_SECTIONS, package 5a): a
+ *  section that acts only once it is held takes a save on EXACTLY its current
+ *  revision — else stale, with what is stored. The look takes every save. */
+const strictSection = (s) => !DEVICE_SECTION_NAMES.includes(s) || s === "simulation";
+function storeSave(section, data, base) {
+  const rev = settingsRevs[section] ?? 0;
+  if (strictSection(section) && base !== rev)
+    return { ok: false, stale: true, error: `${section} changed elsewhere — reloaded`, data: settingsStore[section] ?? null, rev };
+  settingsStore = { ...settingsStore, [section]: data };
+  settingsRevs[section] = rev + 1;
+  return { ok: true, rev: rev + 1 };
+}
+/** POST /settings/{section} of a strict section: the page-hide save, whose
+ *  answer the page reads (confirmedSaves.flushOnHide). */
+async function settingsPost(req, res, section) {
+  res.e2eServed = "handler";
+  const parts = [];
+  for await (const c of req) parts.push(c);
+  const { data, base_rev } = JSON.parse(Buffer.concat(parts).toString("utf8"));
+  const got = storeSave(section, data, base_rev);
+  res.writeHead(got.ok ? 200 : 409, { "content-type": "application/json" });
+  res.end(JSON.stringify(got));
+  if (got.ok) broadcast(withDevice({ type: "settings_changed", settings: settingsStore }));
+}
+
 /** Apply / Discard / Reset on what the mock holds: why not, or null (done). */
 function decideCalibration(cmd, msg) {
   const rec = envelope.probe_calibration ?? state.probe_calibration;
@@ -768,12 +797,12 @@ wss.on("connection", (ws, req) => {
                                section: msg.section, device: null }));
     }
     else if (cmd === "save_settings" && settingsEcho && typeof msg.section === "string") {
-      settingsStore = { ...settingsStore, [msg.section]: msg.data };
-      settingsRevs[msg.section] = (settingsRevs[msg.section] ?? 0) + 1;
-      ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: true, section: msg.section,
-                               rev: settingsRevs[msg.section] }));
-      broadcast(withDevice({ type: "settings_changed", settings: settingsStore }));
+      const got = storeSave(msg.section, msg.data, msg.base_rev);
+      ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, section: msg.section, ...got }));
+      if (got.ok) broadcast(withDevice({ type: "settings_changed", settings: settingsStore }));
     }
+    // ... and the question what is stored (a save without an answer)
+    else if (cmd === "get_settings") ws.send(JSON.stringify(withDevice({ type: "settings_init", settings: settingsStore })));
     else if (cmd === "device_rename" || cmd === "device_reset" || cmd === "device_delete") {
       if (cmd === "device_rename" && !msg.device) MOCK_DEVICE.name = String(msg.name ?? "");
       ws.send(JSON.stringify({ type: "reply", cmd, req_id: msg.req_id, ok: true }));

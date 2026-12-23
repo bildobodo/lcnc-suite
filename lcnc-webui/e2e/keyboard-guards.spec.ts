@@ -962,7 +962,7 @@ test("settings save status: Saving… on a change, Saved on the gateway's ok, th
     return sent.filter(c => c.cmd === "save_settings" && c.section === "keyboard").at(-1)?.req_id;
   };
   await expect.poll(saveReq).toMatch(/\S/);
-  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", ok: true, req_id: await saveReq() } });
+  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", ok: true, rev: 1, req_id: await saveReq() } });
   await expect(status).toHaveText("Saved");
   await ctl({ op: "clearCmds" });
   await abortCell.click();
@@ -972,15 +972,14 @@ test("settings save status: Saving… on a change, Saved on the gateway's ok, th
   await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", ok: false, error: "disk full", req_id: await saveReq() } });
   await expect(status).toHaveText("Save failed — keyboard: disk full");
   // A foreign reply moves nothing.
-  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", ok: true, req_id: "nobody-1" } });
+  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", ok: true, rev: 9, req_id: "nobody-1" } });
   await page.waitForTimeout(100);
   await expect(status).toHaveText("Save failed — keyboard: disk full");
 });
 
 test("settings save status (UI-I12): a failed section stays visible behind another section's ok; an old reply never says Saved for a newer change", async ({ page }) => {
-  // Review round 5: the status is a ledger per section and revision — a
-  // reply confirms only the revision it was sent for, and a failure stays
-  // until that section's own retry succeeds.
+  // Review round 5: a reply confirms only the change it was sent for, and a
+  // failure stays until that section's own retry succeeds.
   await openReady(page);
   await ctl({ op: "settingsEcho", on: false });   // this test answers the saves itself
   await page.getByTitle("Settings", { exact: true }).click();
@@ -993,8 +992,9 @@ test("settings save status (UI-I12): a failed section stays visible behind anoth
     const sent = ((await ctl({ op: "lastCmds" })).cmds ?? []) as { cmd?: string; section?: string; req_id?: string }[];
     return sent.filter(c => c.cmd === "save_settings" && c.section === section).map(c => c.req_id ?? "");
   };
+  let rev = 0;                                    // the store's revision each ok names
   const reply = (req_id: string, ok: boolean, error?: string) =>
-    ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", req_id, ok, error } });
+    ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", req_id, ok, error, ...(ok ? { rev: ++rev } : {}) } });
   const rebind = async (key: string) => {
     await ctl({ op: "clearCmds" });
     await abortCell.click();
@@ -1023,31 +1023,54 @@ test("settings save status (UI-I12): a failed section stays visible behind anoth
   await reply(k2, true);
   await expect(status).toHaveText("Saved");
 
-  // (2) F9 on the wire, F10 in the debounce: the ok for F9 confirms F9 only.
+  // (2) F9 on the wire, F10 waits behind it (one save open per section): the
+  // ok for F9 confirms F9 only, and F10 goes out at once.
   const first = await rebind("F9");
   await abortCell.click();
   await page.keyboard.press("F10");
   await expect(abortCell).toHaveText("F10");
   await expect(status).toHaveText("Saving…");
+  await status.evaluate(el => {                   // every text the header shows from here on
+    const seen: string[] = ((window as any).__saveTexts = []);
+    new MutationObserver(() => seen.push(el.textContent ?? "")).observe(el, { childList: true, characterData: true, subtree: true });
+  });
   await reply(first, true);
-  await settle(page);
-  // Sample until the second request is out (the 300 ms debounce): the
-  // header must never read Saved for a change that was never sent.
-  const samples: string[] = [];
-  let requests = 1;
-  const t0 = Date.now();
-  while (requests < 2 && Date.now() - t0 < 1500) {
-    samples.push(await status.innerText());
-    requests = (await saves("keyboard")).length;
-  }
-  console.log(`SAVE_OLD_REPLY ${samples.length} samples before the second request: ${JSON.stringify([...new Set(samples)])}`);
-  expect(samples.length).toBeGreaterThan(0);
-  expect([...new Set(samples)]).toEqual(["Saving…"]);
   await expect.poll(async () => (await saves("keyboard")).length).toBe(2);
   await expect(status).toHaveText("Saving…");
+  expect(await page.evaluate(() => (window as any).__saveTexts), "never Saved for a change not sent yet").not.toContain("Saved");
   await reply((await saves("keyboard"))[1], true);
   await expect(status).toHaveText("Saved");
 });
+
+/** The tab goes to the background and comes back. Headless Chromium keeps it
+ *  visible, so only the document's visibility is simulated; the production
+ *  listener, the request and the settings' update run unchanged. */
+const hideAndShow = (page: Page) => page.evaluate(() => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+  document.dispatchEvent(new Event("visibilitychange"));
+  Reflect.deleteProperty(document, "visibilityState");
+  document.dispatchEvent(new Event("visibilitychange"));
+});
+/** Settings › Display with its page-hide beacons recorded — a FREE section
+ *  (the key map and the other stored-first sections: settings-save.spec). */
+async function openDisplay(page: Page, answer: () => { status: number; body: object } | null) {
+  const beacons: { data: Record<string, any> }[] = [];
+  await page.route("**/settings/display*", async route => {
+    beacons.push(route.request().postDataJSON());
+    const a = answer();
+    if (a) await route.fulfill({ status: a.status, contentType: "application/json", body: JSON.stringify(a.body) });
+    else await route.abort("failed");
+  });
+  await openReady(page);
+  await page.getByTitle("Settings", { exact: true }).click();
+  const dialog = page.locator(".dialogOverlay").first();
+  await dialog.getByRole("tab", { name: "Display", exact: true }).click();
+  await ctl({ op: "clearCmds" });
+  const wsSaves = async () => (((await ctl({ op: "lastCmds" })).cmds ?? []) as { cmd?: string; section?: string }[])
+    .filter(c => c.cmd === "save_settings" && c.section === "display").length;
+  return { beacons, dialog, status: dialog.locator(".saveStatus"), wsSaves,
+           full: dialog.getByLabel("Start in fullscreen mode", { exact: true }) };
+}
 
 test("settings save status (UI-I12 rest): a page-hide save goes by beacon and only the server's state confirms it", async ({ page }) => {
   // Review round 6: a change still in the debounce when the page is hidden
@@ -1055,45 +1078,23 @@ test("settings save status (UI-I12 rest): a page-hide save goes by beacon and on
   // request, no correlated reply. The status is "unconfirmed" until the
   // gateway's full settings blob carries the section: equal → Saved, a
   // different one → not on the server (corrected by a later matching blob).
-  // Headless Chromium keeps the tab visible, so only the document's
-  // visibility is simulated; the production listener, the beacon, the HTTP
-  // request and the cache update run unchanged.
-  const beacons: { data: Record<string, any> }[] = [];
-  await page.route("**/settings/keyboard*", async route => {
-    beacons.push(route.request().postDataJSON());
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
-  });
-  await openReady(page);
-  await page.getByTitle("Settings", { exact: true }).click();
-  const dialog = page.locator(".dialogOverlay").first();
-  const status = dialog.locator(".saveStatus");
-  await dialog.getByRole("tab", { name: "Keyboard", exact: true }).click();
-  const abortCell = dialog.locator("tr").filter({ hasText: "Abort" }).locator(".kbKeyCell");
-  await ctl({ op: "clearCmds" });
-  await abortCell.click();
-  await page.keyboard.press("F9");
+  const { beacons, status, wsSaves, full } = await openDisplay(page, () => ({ status: 200, body: { ok: true } }));
+  await full.check();
   await expect(status).toHaveText("Saving…");
-  await page.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-    Reflect.deleteProperty(document, "visibilityState");
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  await hideAndShow(page);
   await expect.poll(() => beacons.length).toBe(1);
-  expect(beacons[0].data.mapping.abort).toBe("F9");
-  await expect(status).toHaveText("Sent on page hide — not yet confirmed (keyboard)");
-  // A blob with a different keyboard state (another client's broadcast
-  // before the beacon landed) is no confirmation — and it says so.
-  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { keyboard: { ...beacons[0].data, mapping: { ...beacons[0].data.mapping, abort: "F8" } } } } });
-  await expect(status).toHaveText("Save failed — keyboard: page-hide save not on the server — change it again");
+  expect(beacons[0].data.startFullscreen).toBe(true);
+  await expect(status).toHaveText("Sent on page hide — not yet confirmed (display)");
+  // A blob with a different state (another client's broadcast before the
+  // beacon landed) is no confirmation — and it says so.
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { display: { ...beacons[0].data, startFullscreen: false } } } });
+  await expect(status).toHaveText("Save failed — display: page-hide save not on the server — change it again");
   // The gateway's blob after the HTTP save carries what was sent: confirmed.
-  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { keyboard: beacons[0].data } } });
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { display: beacons[0].data } } });
   await expect(status).toHaveText("Saved");
-  await expect(abortCell).toHaveText("F9");
+  await expect(full).toBeChecked();
   await page.waitForTimeout(400);   // past the (cleared) 300 ms debounce
-  const wsSaves = (((await ctl({ op: "lastCmds" })).cmds ?? []) as { cmd?: string; section?: string }[])
-    .filter(c => c.cmd === "save_settings" && c.section === "keyboard");
-  expect(wsSaves, "the page-hide flush cancelled the debounce; no WS save follows").toHaveLength(0);
+  expect(await wsSaves(), "the page-hide flush cancelled the debounce; no WS save follows").toBe(0);
   await expect(status).toHaveText("Saved");
 });
 
@@ -1103,42 +1104,17 @@ test("settings save status (UI-I12 round 7): a page-hide save that never landed 
   // unwritten value and sent it back as if stored) is fixed in
   // settings_store.py and pinned by test_settings_store.py; here the refused
   // beacon's blob carries the STORED (old) value and must read as a failure.
-  let mode: "abort" | "refuse" = "abort";
-  const beacons: { data: Record<string, any> }[] = [];
-  await page.route("**/settings/keyboard*", async route => {
-    beacons.push(route.request().postDataJSON());
-    if (mode === "abort") await route.abort("failed");
-    else await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, error: "OSError: [Errno 28] No space left on device" }) });
-  });
-  await openReady(page);
-  await page.getByTitle("Settings", { exact: true }).click();
-  const dialog = page.locator(".dialogOverlay").first();
-  const status = dialog.locator(".saveStatus");
-  await dialog.getByRole("tab", { name: "Keyboard", exact: true }).click();
-  const abortCell = dialog.locator("tr").filter({ hasText: "Abort" }).locator(".kbKeyCell");
-  const hideAndShow = () => page.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-    Reflect.deleteProperty(document, "visibilityState");
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  const wsKeyboardSaves = async () => (((await ctl({ op: "lastCmds" })).cmds ?? []) as { cmd?: string; section?: string }[])
-    .filter(c => c.cmd === "save_settings" && c.section === "keyboard").length;
+  let answer: { status: number; body: object } | null = null;
+  const { beacons, dialog, status, wsSaves, full } = await openDisplay(page, () => answer);
 
-  // (B) the first beacon never arrives; the reconnect's blob has no keyboard section.
-  await ctl({ op: "clearCmds" });
-  await abortCell.click();
-  await page.keyboard.press("F9");
+  // (B) the first beacon never arrives; the reconnect's blob has no display section.
+  await full.check();
   await expect(status).toHaveText("Saving…");
-  await hideAndShow();
+  await hideAndShow(page);
   await expect.poll(() => beacons.length).toBe(1);
-  await expect(status).toHaveText("Sent on page hide — not yet confirmed (keyboard)");
+  await expect(status).toHaveText("Sent on page hide — not yet confirmed (display)");
   await ctl({ op: "raw", frame: { type: "settings_init", settings: {} } });
-  await expect(status).toHaveText("Save failed — keyboard: page-hide save not on the server — change it again");
-  // The draft stays what the form shows (button gates BG-19, Codex R203/R204:
-  // a failed save keeps the draft visible, the server's map acts) — the
-  // stored section did not change since the draft was made.
-  await expect(abortCell).toHaveText("F9");
+  await expect(status).toHaveText("Save failed — display: page-hide save not on the server — change it again");
   // The long failure wraps in the header; the hint keeps its lines and the
   // tabs stay where they were (a nowrap status once buried them).
   const head = await dialog.locator(".settingsHead").evaluate(el => {
@@ -1150,24 +1126,18 @@ test("settings save status (UI-I12 round 7): a page-hide save that never landed 
   expect(head.hintWidth, `hint width ${JSON.stringify(head)}`).toBeGreaterThan(150);
   expect(head.statusRight).toBeLessThanOrEqual(head.boxRight + 0.5);
   await page.waitForTimeout(400);
-  expect(await wsKeyboardSaves(), "no WS save follows the cleared debounce").toBe(0);
+  expect(await wsSaves(), "no WS save follows the cleared debounce").toBe(0);
 
-  // (A) the beacon is refused (409); the blob carries the STORED F8, not the sent F9.
-  // First another writer stores F8: the failed draft ends, the form follows.
-  mode = "refuse";
-  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { keyboard: { jogEnabled: false, buttonsEnabled: true, mapping: { abort: "F8", cycle: " ", estop: "Escape" } } } } });
-  await expect(abortCell).toHaveText("F8");
-  await abortCell.click();
-  await page.keyboard.press("F9");
-  await expect(abortCell).toHaveText("F9");
-  await hideAndShow();
+  // (A) the beacon is refused (409); the blob carries the STORED value, not the sent one.
+  answer = { status: 409, body: { ok: false, error: "OSError: [Errno 28] No space left on device" } };
+  await expect(full, "the look follows the server's blob").not.toBeChecked();
+  await full.check();
+  await hideAndShow(page);
   await expect.poll(() => beacons.length).toBe(2);
-  expect(beacons[1].data.mapping.abort).toBe("F9");
-  await expect(status).toHaveText("Sent on page hide — not yet confirmed (keyboard)");
-  await ctl({ op: "raw", frame: { type: "settings_init", settings: { keyboard: { jogEnabled: false, buttonsEnabled: true, mapping: { abort: "F8", cycle: " ", estop: "Escape" } } } } });
-  await expect(status).toHaveText("Save failed — keyboard: page-hide save not on the server — change it again");
-  await expect(abortCell).toHaveText("F9");            // the draft (BG-19); F8 acts
-  expect(await wsKeyboardSaves()).toBe(0);
+  await expect(status).toHaveText("Sent on page hide — not yet confirmed (display)");
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { display: { theme: "auto", startFullscreen: false, keepAwake: true } } } });
+  await expect(status).toHaveText("Save failed — display: page-hide save not on the server — change it again");
+  expect(await wsSaves()).toBe(0);
 });
 
 test("a refused key-map change acts nowhere; the draft stays; the server holding it makes it act (button gates BG-19)", async ({ page }) => {
@@ -1194,7 +1164,7 @@ test("a refused key-map change acts nowhere; the draft stays; the server holding
   await expect.poll(async () => (await saveReq())?.req_id).toMatch(/\S/);
   const sent = (await saveReq())!;
   await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", ok: false, error: "Not armed — press Arm", req_id: sent.req_id } });
-  await expect(status).toHaveText("Save failed — keyboard: Not armed — press Arm");
+  await expect(status).toHaveText("Not saved — keyboard: Not armed — press Arm");
   await expect(abortCell, "the draft stays what the form shows").toHaveText("F9");
   await dialog.getByRole("button", { name: "Close settings", exact: true }).click();
   await expect(page.locator(".dialogOverlay")).toHaveCount(0);

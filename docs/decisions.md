@@ -13152,3 +13152,15 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 **Changed 2026-12-22 (operator).** The open spindle was an error-tier banner that stood until the end was proven, with a mark behind a safety line and a second note in the message center (Codex R759, R762, R763). The operator, on the picture: exaggerated for an edge case, "at most a normal message". It is now ONE plain message when the gateway raises the flag ("Run from line: the spindle may still be running — check it"): five seconds in the status line, counted in the message center, no colour, nothing that stands. The gateway's record, its proof and its switch-off are unchanged. Accepted with it: behind a safety line or during a run only the message center says it. The message center is again what it was: with one note over it the list keeps its room under the older rule too (measured at 595 and 1280 px), so R763's went with the second note.
 
 **Tests.** `test_rfl_spindle.py` (the book), `test_rfl_spindle_gateway.py` (both paths through the real write thread and stop lane), `statusStore.test.ts` and `feedback-channels.spec.ts` (the message).
+
+## 2026-12-23 — A stored setting is saved field by field, on the version it was typed on (package 5a, plan v5, Codex R779–R782)
+
+**What was wrong.** A form saved its whole section. Two pages with the same section open overwrote each other's fields without a word; a probe start saved the form's draft again on the way; a save whose answer never came was sent once more over a value someone else had set meanwhile.
+
+**Decision.** For every section that acts only once the gateway holds it, a change is a field, with the server's value it was typed on. One save per section is open; the gateway takes it only on exactly the current revision. If another writer changed the same field since, the operator's entry is dropped and said ("the setting changed meanwhile"); another field's change stays. A change that was refused, barred by a disarm or never confirmed is not sent again by itself.
+
+**Rejected.** Merging in the gateway: it does not know what the operator saw. A revision alone as the proof of a conflict: every other field's save would refuse this one. Repeating an unanswered save: it can undo a newer value. Several saves on their way at once (plan v3): an answer then no longer says which version a later one stood on (Codex R780).
+
+**Limits.** A page closed in the moment a save is on its way loses the entry typed after it. A save without an answer that lands late and is then set back to exactly the old value by another page reads as no change. A page loaded before the update can see one "changed elsewhere" after it.
+
+**Tests.** `sectionSave.test.ts`, `sectionSave.random.test.ts`, `storeRule.test.ts` / `test_store_rule.py` (one list of cases), `confirmedSaves.test.ts`, `confirmedCallers.test.ts`, `settings-save.spec.ts`.

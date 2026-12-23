@@ -130,7 +130,12 @@ for (const vp of [DESKTOP, FULLHD, NARROW]) {
     const described = await slow.evaluate(e => (e.getAttribute("aria-describedby") ?? "").split(" ")
       .map(id => document.getElementById(id)?.textContent ?? "").join(" | "));
     expect(described).toContain("Not saved yet");
-    // a refusal of exactly this change: the red bar, the reason in the line
+    // answered (one save is open at a time) — then a refusal of exactly the
+    // next change: the red bar, the reason in the line
+    const saved = async () => (await sent()).filter(c => c.cmd === "save_settings").at(-1) as { req_id?: string } | undefined;
+    await expect.poll(saved).toBeTruthy();
+    const first = (await saved())!;
+    await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", req_id: first.req_id, ok: true, rev: 1 } });
     await ctl({ op: "replyFor", cmd: "save_settings", reply: { ok: false, error: "settings.json failed to parse and was not overwritten; fix or remove the file and restart the gateway" } });
     await enter("61");
     await expect(field).toHaveClass(/fs-refused/);
@@ -139,7 +144,7 @@ for (const vp of [DESKTOP, FULLHD, NARROW]) {
     expect(await measure(), "the longest text is still one line").toEqual(base);
     expect(await sidewaysOverflow(side)).toEqual([]);
     // the server holds it: neutral
-    await ctl({ op: "raw", frame: { type: "settings_changed", settings: { probe: { slowFr: 61 } } } });
+    await ctl({ op: "raw", frame: { type: "settings_changed", settings: { probe: { slowFr: 61 } }, revs: { probe: 2 } } });
     await expect(field).not.toHaveClass(/fs-/);
     expect(await measure(), "saved keeps every cell's size").toEqual(base);
   });
@@ -326,15 +331,15 @@ for (const vp of [DESKTOP, FULLHD, NARROW]) {
       await pad.getByRole("button", { name: "Apply", exact: true }).click();
       await expect(pad).toHaveCount(0);
     };
-    await ctl({ op: "settingsEcho", on: false });
     await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { slowFr: 40 } } } });
     await expect(slow).toHaveValue("40");
     await ctl({ op: "clearCmds" });
-    await ctl({ op: "replyFor", cmd: "save_settings", reply: "silent" });
     await ctl({ op: "replyFor", cmd: "set_params", reply: "silent" });
     await enter("40");
     await expect.poll(async () => (await sent()).filter(c => c.cmd === "set_params").length).toBe(1);
     const vars = ((await sent()).find(c => c.cmd === "set_params")!.sets as { probe: Record<string, number> }).probe;
+    // from here on no save is answered: what the form shows stays a draft
+    await ctl({ op: "settingsEcho", on: false });
     const t = await page.evaluate(() => new Date(2026, 10, 24, 5, 12).getTime());
     let version = 0;
     const book = (slowFr: object) => ctl({ op: "status_delta", data: {}, envelope: { probe_booking: { version: ++version,

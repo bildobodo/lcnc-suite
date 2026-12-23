@@ -65,6 +65,7 @@ const SERVER_ONLY: Record<string, string> = {
 };
 /** Commands the UI sends that have no gate entry — each with its reason. */
 const UNGATED: Record<string, string> = {
+  get_settings: "a read: what the server holds, asked when a save got no answer (confirmedSaves.ts)",
   get_tool_table: "a read", list_probe_macros: "a read", get_probe_results: "a read",
   get_comp_grid: "a read", get_wcs_table: "a read", tool_table_preview: "a read: compares the tool table file with LinuxCNC's, sends nothing (TF-2)",
   heartbeat: "the worker's frame, handled by the reader", tab_visibility: "the worker's frame, handled by the reader",

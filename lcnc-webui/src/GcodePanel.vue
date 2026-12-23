@@ -925,9 +925,8 @@ function confirmRunFromLine() {
   const programId = props.programId;
   if (!selectedLine.value || rflBlocked.value || programLoading.value || !parts || !programId) return;
   const program = { ...parts, source: props.programTextSource, programId };
-  const mach = loadMachineDraft();
-  if (mach.rflSafeZ !== dialogSafeZ.value) {
-    saveMachineDefaults({ ...mach, rflSafeZ: dialogSafeZ.value });
+  if (loadMachineDraft().rflSafeZ !== dialogSafeZ.value) {
+    saveMachineDefaults({ rflSafeZ: dialogSafeZ.value });
   }
   emit("runFromLine", {
     line: selectedLine.value,

@@ -195,7 +195,7 @@ STRIP = ("joint-jog", "keyboard-guards", "touch-hold", "hold-stall", "hold-stall
          "choices", "setup-layout", "safety-during-edit", "setup-gates", "input-session", "strip-actions",
          "jog-buttons", "strip-fit", "press-release", "jog-lease", "soft-limit", "slider-touch", "slider-mouse")
 SETTINGS = ("forms", "devices", "appearance", "select-writes", "tabs", "disarmed", "feedback-channels",
-            "keyboard-guards", "scenes.viewer", "feature-switches")
+            "keyboard-guards", "scenes.viewer", "feature-switches", "settings-save")
 MACROS = ("macros", "devices", "run-hold", "disarmed", "feature-switches")
 MESSAGES = ("messages", "feedback-channels")
 
@@ -243,7 +243,8 @@ RULES: tuple[Rule, ...] = (
              "MachineBtn.vue", "holdGesture.ts", "holdFill.ts", "MachineInput.vue", "MachineToggle.vue", "MachineSlider.vue", "sliderGesture.ts",
              "MachineSelect.vue", "MachineRadio.vue", "MachineColor.vue", "Gate.vue",
              "permissions.ts", "machineControls.ts",
-             "actionAdmission.ts", "lcnc.ts", "defaults.ts", "settingsSaveStatus.ts", "fieldState.ts", "deviceToken.ts", "simShown.ts", "features.ts",
+             "actionAdmission.ts", "lcnc.ts", "defaults.ts", "settingsSaveStatus.ts", "sectionSave.ts", "confirmedSaves.ts", "fieldState.ts",
+             "deviceToken.ts", "simShown.ts", "features.ts",
              "format.ts", "useAxes.ts", "useKeyboardShortcuts.ts", "touchDetect.ts", "focusModality.ts", "previewValidity.ts", "releaseClick.ts", "jogLease.ts",
              "sidePaneNarrow.ts", "stickyHead.ts", "scrollFade.ts", "helpPlacement.ts",
              "HelpIcon.vue", "FormField.vue", "MoreMenu.vue", "DetailsPopover.vue",
@@ -252,6 +253,9 @@ RULES: tuple[Rule, ...] = (
              "guidedMarks.ts", "actionTelemetry.ts"),
          "central: every surface, every dialog or every connection depends on it",
          browser=FULL, firefox=True),
+    Rule(src("storeModel.ts", "storeRule.cases.json"),
+         "the settings store's rule as the unit tests model it, and the cases the gateway's own store plays too "
+         "(test_store_rule.py): no page loads them", backend=True),
     Rule(src("macroFiles.ts", "runBasis.ts", "previewWait.ts", "viewerPerf.ts", "stallWindow.ts", "viewer/eventIndex.ts",
              "viewer/driftWait.ts", "coordBasisView.ts",
              "viewer/kinematics.ts", "viewer/kins.ts", "viewer/partFrame.ts",

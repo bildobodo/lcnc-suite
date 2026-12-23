@@ -19,8 +19,8 @@ import {
   ON_TOP_LAYERS, type OnTopLayer, type Layer, type ColorDefaults, type PaletteMode, type PaletteOrigin, type HudDefaults, type HudScale,
   type TrackMode, type Projection, type PreviewMode, type ToolChangeMode, type SpindleDir, type SpindleFeedbackUnit,
   type ThemeMode, type GamepadDefaults,
-  GAMEPAD_FALLBACK,
-  loadKeyboardDraft, type KeyboardDefaults, DEFAULT_KB_MAPPING, isProtectedSection,
+  loadKeyboardDraft, type KeyboardDefaults, isProtectedSection,
+  resetFeaturesDefaults, resetGamepadDefaults, resetKeyboardDefaults, resetMachineDefaults,
   loadFeaturesDraft, saveFeaturesDefaults, FEATURE_NAMES, type FeatureName, type FeaturesDefaults,
   deviceState, deviceSettingsBlock,
 } from "./defaults";
@@ -77,8 +77,8 @@ const emit = defineEmits<{
   (e: "setProjection", proj: Projection): void;
   (e: "setTrackMode", mode: TrackMode): void;
   (e: "toggleLayer", layer: Layer, on: boolean): void;
-  (e: "setGamepadConfig", cfg: GamepadDefaults): void;
-  (e: "setKeyboardConfig", cfg: KeyboardDefaults): void;
+  (e: "setGamepadConfig", fields: Partial<GamepadDefaults>): void;
+  (e: "setKeyboardConfig", fields: Partial<KeyboardDefaults>): void;
 }>();
 
 // ─── Per-tab reset ──────────────────────────────────────────────
@@ -114,20 +114,8 @@ function resetViewer() {
 }
 
 function resetMachine() {
-  saveMachineDefaults({
-    toolChangeMode: "m6g43", runFromLine: false,
-    rflSpindleDir: "forward", rflSpindleRpm: 10000, rflSafeZ: true,
-    spindleFeedbackUnit: "rps", spindleLoadPin: "",
-    autoDisarmMin: 10,
-  });
-  const md = loadMachineDraft();
-  toolChangeMode.value = md.toolChangeMode;
-  runFromLine.value = md.runFromLine;
-  rflSpindleDir.value = md.rflSpindleDir;
-  rflSpindleRpm.value = md.rflSpindleRpm;
-  spindleFeedbackUnit.value = md.spindleFeedbackUnit;
-  spindleLoadPin.value = md.spindleLoadPin;
-  autoDisarmMin.value = md.autoDisarmMin;
+  resetMachineDefaults();
+  readMachineDraft();
 }
 
 function saveStartFullscreen() {
@@ -150,11 +138,8 @@ function resetDisplay() {
   void enableWakeLock();
 }
 
-function resetGamepad() {
-  // Server-synced reset: emit the fallback config; the parent updates the
-  // gamepadConfig prop, which GamepadTab mirrors via its own watch.
-  emit("setGamepadConfig", { ...GAMEPAD_FALLBACK, mapping: { ...GAMEPAD_FALLBACK.mapping } });
-}
+// The parent's drafts, which the tabs mirror, follow (settingsVersion).
+function resetGamepad() { resetGamepadDefaults(); }
 
 // ─── Features (the machine's switches, settings split package 3) ─────
 // The form shows the DRAFT (BG-19): a switch acts once the server holds it;
@@ -172,11 +157,11 @@ const FEATURE_HELP: Record<FeatureName, string> = {
 };
 function setFeature(f: FeatureName, on: boolean) {
   featuresDraft.value = { ...featuresDraft.value, [f]: on };
-  saveFeaturesDefaults(featuresDraft.value);
+  saveFeaturesDefaults({ [f]: on });
 }
 function resetFeatures() {
   featuresDraft.value = Object.fromEntries(FEATURE_NAMES.map(f => [f, true])) as FeaturesDefaults;
-  saveFeaturesDefaults(featuresDraft.value);
+  resetFeaturesDefaults();
 }
 
 const resetActions: Record<string, () => void> = {
@@ -309,22 +294,13 @@ const spindleFeedbackUnit = ref<SpindleFeedbackUnit>(machSaved.spindleFeedbackUn
 const spindleLoadPin = ref(machSaved.spindleLoadPin);
 const autoDisarmMin = ref(machSaved.autoDisarmMin);
 
-function saveMachine() {
-  saveMachineDefaults({
-    toolChangeMode: toolChangeMode.value,
-    runFromLine: runFromLine.value,
-    rflSpindleDir: rflSpindleDir.value,
-    rflSpindleRpm: rflSpindleRpm.value,
-    rflSafeZ: loadMachineDraft().rflSafeZ,  // managed from the RFL dialog, preserved here
-    spindleFeedbackUnit: spindleFeedbackUnit.value,
-    spindleLoadPin: spindleLoadPin.value,
-    autoDisarmMin: autoDisarmMin.value,
-  });
+const machineForm = { toolChangeMode, runFromLine, rflSpindleDir, rflSpindleRpm, spindleFeedbackUnit, spindleLoadPin, autoDisarmMin };
+/** The one field a control just changed (package 5a). */
+function saveMachine(field: keyof typeof machineForm) {
+  saveMachineDefaults({ [field]: machineForm[field].value });
 }
 
-// Re-read when another client changes settings
-watch(settingsVersion, () => {
-  featuresDraft.value = loadFeaturesDraft();
+function readMachineDraft() {
   const md = loadMachineDraft();
   toolChangeMode.value = md.toolChangeMode;
   runFromLine.value = md.runFromLine;
@@ -333,6 +309,12 @@ watch(settingsVersion, () => {
   spindleFeedbackUnit.value = md.spindleFeedbackUnit;
   spindleLoadPin.value = md.spindleLoadPin;
   autoDisarmMin.value = md.autoDisarmMin;
+}
+
+// Re-read when another client changes settings
+watch(settingsVersion, () => {
+  featuresDraft.value = loadFeaturesDraft();
+  readMachineDraft();
   const vd = loadViewerDefaults();
   Object.assign(layers, vd.layers);
   paletteMode.value = vd.paletteMode;
@@ -367,15 +349,7 @@ watch(settingsVersion, () => {
 // Read once at setup; the live config is owned by KeyboardTab + parent.
 const defaultKbConfig = loadKeyboardDraft();
 
-function resetKeyboard() {
-  // Server-synced reset: emit the defaults; the parent updates the
-  // keyboardConfig prop, which KeyboardTab mirrors via its own watch.
-  emit("setKeyboardConfig", {
-    jogEnabled: false,
-    buttonsEnabled: true,
-    mapping: { ...DEFAULT_KB_MAPPING },
-  });
-}
+function resetKeyboard() { resetKeyboardDefaults(); }
 
 // ─── Sub-tabs ──────────────────────────────
 // The Gamepad section leaves with the gamepad switched off (package 3) — the
@@ -803,11 +777,11 @@ function resetMachineColor(id: string) {
             <div class="settingDesc">Controls what happens when you load a tool from the Tool Table.</div>
             <div class="radioGroup">
               <label>
-                <MachineRadio gate="protectedSetting" name="toolChangeMode" v-model="toolChangeMode" value="m6g43" @update:modelValue="saveMachine()" />
+                <MachineRadio gate="protectedSetting" name="toolChangeMode" v-model="toolChangeMode" value="m6g43" @update:modelValue="saveMachine('toolChangeMode')" />
                 <span><span class="radioLabel">M6 G43</span><br><span class="radioDesc">Load tool, activate length offset</span></span>
               </label>
               <label v-if="m600Shown" data-feature="toolsetter">
-                <MachineRadio gate="protectedSetting" name="toolChangeMode" v-model="toolChangeMode" value="m600" @update:modelValue="saveMachine()" />
+                <MachineRadio gate="protectedSetting" name="toolChangeMode" v-model="toolChangeMode" value="m600" @update:modelValue="saveMachine('toolChangeMode')" />
                 <span><span class="radioLabel">M600</span><br><span class="radioDesc">Load tool, measure with toolsetter, save offset</span></span>
               </label>
             </div>
@@ -818,7 +792,7 @@ function resetMachineColor(id: string) {
             <div class="settingDesc">Disarm this client after a period with no input while the machine is idle — protects an unattended touchscreen from stray taps. Never triggers while a program runs or is paused, while probing, or while a jog is held.</div>
             <div class="radioGroup inline">
               <label v-for="m in [0, 5, 10, 20, 30]" :key="m">
-                <MachineRadio gate="protectedSetting" name="autoDisarmMin" v-model.number="autoDisarmMin" :value="m" @update:modelValue="saveMachine()" />
+                <MachineRadio gate="protectedSetting" name="autoDisarmMin" v-model.number="autoDisarmMin" :value="m" @update:modelValue="saveMachine('autoDisarmMin')" />
                 {{ m === 0 ? 'Off' : m + ' min' }}
               </label>
             </div>
@@ -830,11 +804,11 @@ function resetMachineColor(id: string) {
             <div class="settingDesc">What unit does your spindle encoder / VFD driver output on the speed-in HAL pin? Simulators use RPS; most real VFDs output RPM directly.</div>
             <div class="radioGroup">
               <label>
-                <MachineRadio gate="protectedSetting" name="spindleFeedbackUnit" v-model="spindleFeedbackUnit" value="rps" @update:modelValue="saveMachine()" />
+                <MachineRadio gate="protectedSetting" name="spindleFeedbackUnit" v-model="spindleFeedbackUnit" value="rps" @update:modelValue="saveMachine('spindleFeedbackUnit')" />
                 <span><span class="radioLabel">RPS (default)</span><br><span class="radioDesc">Pin outputs revolutions per second (×60 for display)</span></span>
               </label>
               <label>
-                <MachineRadio gate="protectedSetting" name="spindleFeedbackUnit" v-model="spindleFeedbackUnit" value="rpm" @update:modelValue="saveMachine()" />
+                <MachineRadio gate="protectedSetting" name="spindleFeedbackUnit" v-model="spindleFeedbackUnit" value="rpm" @update:modelValue="saveMachine('spindleFeedbackUnit')" />
                 <span><span class="radioLabel">RPM</span><br><span class="radioDesc">Pin outputs RPM directly (most VFDs)</span></span>
               </label>
             </div>
@@ -848,7 +822,7 @@ function resetMachineColor(id: string) {
               type="text"
               v-model="spindleLoadPin"
               label="Spindle Load HAL Pin"
-              @change="saveMachine()"
+              @change="saveMachine('spindleLoadPin')"
               placeholder="e.g. spindle-load-conv.load-percentage"
               class="w-full"
             />
@@ -857,7 +831,7 @@ function resetMachineColor(id: string) {
           <div class="stack-controls">
             <div class="sub">Run from Line</div>
             <div class="settingDesc">Allow starting program execution from a selected line in the code viewer.</div>
-            <MachineToggle gate="protectedSetting" v-model="runFromLine" @update:modelValue="saveMachine()" label="Enable run from line (advanced — use with care)" />
+            <MachineToggle gate="protectedSetting" v-model="runFromLine" @update:modelValue="saveMachine('runFromLine')" label="Enable run from line (advanced — use with care)" />
             <div v-if="runFromLine" class="statusNote warn" role="alert">
               <span>Run-from-line is inherently risky: LinuxCNC reconstructs program
               state by skimming, entry moves follow modal axis words, and skipped
@@ -870,15 +844,15 @@ function resetMachineColor(id: string) {
                 <template #default="{ group }">
                   <!-- the spindle strip's order and words: Rev · Stop · Fwd (UI-N14) -->
                   <div v-bind="group" class="radioGroup inline">
-                    <label><MachineRadio gate="protectedSetting" name="rflDefaultSpindleDir" v-model="rflSpindleDir" value="reverse" @update:modelValue="saveMachine()" /> Rev</label>
-                    <label><MachineRadio gate="protectedSetting" name="rflDefaultSpindleDir" v-model="rflSpindleDir" value="off" @update:modelValue="saveMachine()" /> Stop</label>
-                    <label><MachineRadio gate="protectedSetting" name="rflDefaultSpindleDir" v-model="rflSpindleDir" value="forward" @update:modelValue="saveMachine()" /> Fwd</label>
+                    <label><MachineRadio gate="protectedSetting" name="rflDefaultSpindleDir" v-model="rflSpindleDir" value="reverse" @update:modelValue="saveMachine('rflSpindleDir')" /> Rev</label>
+                    <label><MachineRadio gate="protectedSetting" name="rflDefaultSpindleDir" v-model="rflSpindleDir" value="off" @update:modelValue="saveMachine('rflSpindleDir')" /> Stop</label>
+                    <label><MachineRadio gate="protectedSetting" name="rflDefaultSpindleDir" v-model="rflSpindleDir" value="forward" @update:modelValue="saveMachine('rflSpindleDir')" /> Fwd</label>
                   </div>
                 </template>
               </FormField>
               <FormField v-if="rflSpindleDir !== 'off'" label="Default Spindle Speed" unit="RPM">
                 <template #default="{ input }">
-                  <MachineInput v-bind="input" gate="protectedSettingNum" type="number" v-model.number="rflSpindleRpm" min="0" @change="saveMachine()" />
+                  <MachineInput v-bind="input" gate="protectedSettingNum" type="number" v-model.number="rflSpindleRpm" min="0" @change="saveMachine('rflSpindleRpm')" />
                 </template>
               </FormField>
             </div>

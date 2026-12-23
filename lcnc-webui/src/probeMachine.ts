@@ -82,6 +82,6 @@ export function probeMachineText(s: ProbeMachineState): string {
 }
 
 /** The section's ONE line: a refusal reason, else what the machine holds. */
-export function probeSectionLine(refusal: string | null, machine: ProbeMachineState): { text: string; refused: boolean } {
-  return refusal ? { text: `Not saved: ${refusal}`, refused: true } : { text: probeMachineText(machine), refused: false };
+export function probeSectionLine(refusal: { why: string; red: boolean } | null, machine: ProbeMachineState): { text: string; refused: boolean } {
+  return refusal ? { text: `Not saved: ${refusal.why}`, refused: refusal.red } : { text: probeMachineText(machine), refused: false };
 }

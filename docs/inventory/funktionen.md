@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1246 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1247 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -605,7 +605,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Einstellungen öffnen, speichern, verwerfen, zurücksetzen** `F-SETTINGS` | Dialog, Einstellungen, Kopfzeile | 29 | 1 | 1 | 0 |
+| **Einstellungen öffnen, speichern, verwerfen, zurücksetzen** `F-SETTINGS` | Dialog, Einstellungen, Kopfzeile | 30 | 4 | 4 | 0 |
 | **Geräteliste: dieses Gerät speichern und benennen, Simulation schalten, andere Geräte verwalten** `F-DEVICES` | Einstellungen › Geräte | 19 | 4 | 4 | 0 |
 | **Funktionen abschalten (Antasten, Toolsetter, Surface-Map, Kamera, Makros, Gamepad)** `F-FEATURES` | Einstellungen | 8 | 4 | 4 | 0 |
 | **Darstellung: Farbschema, Vollbild, Bildschirm wach halten** `F-DISPLAY` | Einstellungen, Kopfzeile | 13 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -617,6 +617,12 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 - **S1 (Ablehnung):** Eine Maschinen-Sektion speichert nur ein freigegebener Schreiber (403 sonst); die Sektionen des eigenen Geräts brauchen kein Arm. — gilt für: alle
   - Beleg: gateway: `test_button_gates_b.py` — test_a_protected_section_needs_an_armed_writer; gateway: `test_button_gates_b.py` — test_a_device_section_goes_to_the_tokens_device_without_arm
+- **S2 (Daten):** Eine Einstellung, die erst gespeichert wirkt, wird Feld für Feld gespeichert, auf genau dem aktuellen Stand der Sektion: hat ein anderer Client dasselbe Feld inzwischen geändert, gilt seines und die Anzeige sagt es; die Änderung eines anderen Feldes bleibt. — gilt für: alle
+  - Beleg: gateway: `test_store_rule.py` — test_every_sequence; browser: `settings-save.spec.ts` — two pages: a change made meanwhile elsewhere is never overwritten, another field's stays
+- **S3 (Ablehnung):** Von selbst wird keine Änderung wiederholt: abgelehnt, überholt, durch Disarm gesperrt oder ohne Antwort geblieben, geht sie erst mit einer neuen Eingabe hinaus. — gilt für: alle
+  - Beleg: browser: `settings-save.spec.ts` — disarmed and armed again while a change waits: it does not go out by itself; browser: `settings-save.spec.ts` — the hidden page's save without an answer: asked after, said, never repeated; a refusal says its reason
+- **S4 (Wirkung):** Eine Änderung, die beim Verlassen der Seite noch wartet, wird gespeichert und steht nach dem nächsten Öffnen da. — gilt für: alle
+  - Beleg: browser: `settings-save.spec.ts` — a page left with a change in its 300 ms: the change is there when the page is opened again
 
 ### Geräteliste: dieses Gerät speichern und benennen, Simulation schalten, andere Geräte verwalten
 

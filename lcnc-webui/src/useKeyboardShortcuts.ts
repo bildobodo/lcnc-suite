@@ -205,10 +205,10 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
 
   /** A change from Settings: the draft now, the active map once the server
    *  confirms it (the settingsVersion watch below). */
-  function setKeyboardConfig(cfg: KeyboardDefaults) {
-    const normalized = { ...cfg, mapping: normalizeKeyboardMapping(cfg.mapping) };
-    keyboardDraft.value = normalized;
-    saveKeyboardDefaults(normalized);
+  function setKeyboardConfig(fields: Partial<KeyboardDefaults>) {
+    const next = { ...keyboardDraft.value, ...fields };
+    keyboardDraft.value = { ...next, mapping: normalizeKeyboardMapping(next.mapping) };
+    saveKeyboardDefaults(fields);
   }
 
   /** End every keyboard jog with the stop it owns. Used by App.vue's global

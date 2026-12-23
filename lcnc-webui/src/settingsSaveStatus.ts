@@ -52,6 +52,9 @@ interface SectionLedger {
 }
 
 const _sections = new Map<string, SectionLedger>();
+/** The sections that act only once the server holds them say their own state
+ *  (confirmedSaves.ts, from their changes and the one open save) — no ledger. */
+const _direct = new Map<string, { state: SectionSaveState; detail: string }>();
 /** Saves on the wire, by the `req_id` the gateway echoes on every reply. */
 const _inflight = new Map<string, { section: string; rev: number }>();
 
@@ -68,6 +71,8 @@ export type SectionSaveState = "pending" | "saving" | "saved" | "error" | "block
 
 /** One section's state, from its ledger — null while it never changed. */
 export function sectionSaveState(section: string): SectionSaveState | null {
+  const d = _direct.get(section);
+  if (d) return d.state;
   const s = _sections.get(section);
   if (!s || s.rev === 0) return null;
   if (s.ackedRev === s.rev) return "saved";
@@ -76,20 +81,18 @@ export function sectionSaveState(section: string): SectionSaveState | null {
   return s.sentRev === s.rev ? "saving" : "pending";
 }
 
-/** The section's latest revision (0 = never changed) — defaults.ts tags
- *  a protected section's draft with it (button gates BG-19). */
+/** A confirmed section's state (null: nothing entered here). */
+export function noteSectionStatus(section: string, status: { state: SectionSaveState; detail: string } | null): void {
+  const was = _direct.get(section);
+  if (was?.state === status?.state && was?.detail === status?.detail) return;
+  if (status) _direct.set(section, status); else _direct.delete(section);
+  recompute();
+}
+
+/** A free section's latest revision (0 = never changed): a stale reply never
+ *  drops a change made after the save it answers (defaults.applyStale). */
 export function sectionRev(section: string): number {
   return _sections.get(section)?.rev ?? 0;
-}
-
-/** Did the gateway confirm revision `rev` of the section, or a later one? */
-export function sectionAcked(section: string, rev: number): boolean {
-  return (_sections.get(section)?.ackedRev ?? 0) >= rev;
-}
-
-/** Was revision `rev` refused, unsendable or not found on the server? */
-export function sectionFailed(section: string, rev: number): boolean {
-  return (_sections.get(section)?.failedRev ?? 0) >= rev;
 }
 
 /** JSON with sorted object keys, so a blob the gateway re-serialised
@@ -109,10 +112,11 @@ export function stableJson(v: unknown): string {
 function recompute(): void {
   const errors: string[] = [], blocked: string[] = [], moving: string[] = [], unconfirmed: string[] = [], saved: string[] = [];
   let anySent = false;
-  for (const [name, s] of _sections) {
+  for (const name of new Set([..._sections.keys(), ..._direct.keys()])) {
     const st = sectionSaveState(name);
-    if (st === "error") errors.push(`${name}: ${s.detail}`);
-    else if (st === "blocked") blocked.push(`${name}: ${s.detail}`);
+    const detail = (_direct.get(name) ?? _sections.get(name))?.detail ?? "";
+    if (st === "error") errors.push(`${name}: ${detail}`);
+    else if (st === "blocked") blocked.push(`${name}: ${detail}`);
     else if (st === "saving" || st === "pending") { moving.push(name); if (st === "saving") anySent = true; }
     else if (st === "unconfirmed") unconfirmed.push(name);
     else if (st === "saved") saved.push(name);
@@ -239,6 +243,6 @@ export function saveStatusText(s: { state: SaveState; detail: string } = saveSta
 }
 
 export function resetSaveStatusForTests(): void {
-  _inflight.clear(); _sections.clear();
+  _inflight.clear(); _sections.clear(); _direct.clear();
   saveStatus.state = "idle"; saveStatus.detail = ""; saveStatus.section = "";
 }

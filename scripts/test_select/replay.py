@@ -209,6 +209,8 @@ def _reader_rules() -> dict[str, dict[str, Rule]]:
         # (settings_store.device_name) — the ONE field the gateway reads; the
         # page sends nothing else, so a recorded run with another field fails
         "device_save": {"name": (REQ, _device_name)},
+        # _ws_get_settings: a question without a field
+        "get_settings": {},
         # a JSON boolean, else refused (R363)
         "timing_log": {"enable": (REQ, _bool)}, "halshow_live": {"on": (REQ, _bool)},
         # diagnostics without effect: no data or any data (a dict reaches the trace)

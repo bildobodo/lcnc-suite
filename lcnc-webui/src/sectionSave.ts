@@ -76,6 +76,9 @@ export class SectionSave {
   private readonly stored: (raw: unknown) => Fields;
   constructor(stored: (raw: unknown) => Fields) { this.stored = stored; }
 
+  /** The same section with nothing known (tests). */
+  fresh(): SectionSave { return new SectionSave(this.stored); }
+
   // ── what others read ──────────────────────────────────────────────
   /** The section as the form shows it: the server's picture, this tab's changes over it. */
   form(): Fields {

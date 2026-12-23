@@ -97,7 +97,8 @@ describe("what the machine holds of the probing form (P5-2 c)", () => {
   });
 
   it("a refusal reason takes the line", () => {
-    expect(probeSectionLine("settings.json not written", state(booking()))).toEqual({ text: "Not saved: settings.json not written", refused: true });
+    expect(probeSectionLine({ why: "settings.json not written", red: true }, state(booking()))).toEqual({ text: "Not saved: settings.json not written", refused: true });
+    expect(probeSectionLine({ why: "enter it again", red: false }, state(booking()))).toEqual({ text: "Not saved: enter it again", refused: false });
     expect(probeSectionLine(null, state(booking()))).toEqual({ text: `On the machine · ${timeOfDay(T)}`, refused: false });
   });
 

@@ -282,7 +282,7 @@
      ]
     },
     {
-     "id": "control:GamepadTab.vue|MachineSlider:inputConfig|@update:modelValue=(v: number | undefined) => emit('setGamepadConfig', { ...gamepadConfig!, deadZone: v ?? 0.15 })"
+     "id": "control:GamepadTab.vue|MachineSlider:inputConfig|@update:modelValue=(v: number | undefined) => emit('setGamepadConfig', { deadZone: v ?? 0.15 })"
     },
     {
      "id": "control:GamepadTab.vue|MachineToggle:inputConfig|@update:modelValue=setInverted(a.letter, $event)",
@@ -520,10 +520,10 @@
      ]
     },
     {
-     "id": "control:KeyboardTab.vue|MachineToggle:inputConfig|@update:modelValue=saveKb() v-model=kbConfig.buttonsEnabled"
+     "id": "control:KeyboardTab.vue|MachineToggle:inputConfig|@update:modelValue=emit('setKeyboardConfig', { buttonsEnabled: kbConfig.buttonsEnabled }) v-model=kbConfig.buttonsEnabled"
     },
     {
-     "id": "control:KeyboardTab.vue|MachineToggle:inputConfig|@update:modelValue=saveKb() v-model=kbConfig.jogEnabled"
+     "id": "control:KeyboardTab.vue|MachineToggle:inputConfig|@update:modelValue=emit('setKeyboardConfig', { jogEnabled: kbConfig.jogEnabled }) v-model=kbConfig.jogEnabled"
     },
     {
      "id": "control:KeyboardTab.vue|td|@click=startCapture(action, $event)",
@@ -1148,10 +1148,10 @@
      "id": "control:SettingsPanel.vue|MachineInput:cameraSetting|@change=saveCamTracked v-model.number=camGridSpacing"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineInput:protectedSetting|@change=saveMachine() v-model=spindleLoadPin"
+     "id": "control:SettingsPanel.vue|MachineInput:protectedSetting|@change=saveMachine('spindleLoadPin') v-model=spindleLoadPin"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineInput:protectedSettingNum|@change=saveMachine() v-model.number=rflSpindleRpm"
+     "id": "control:SettingsPanel.vue|MachineInput:protectedSettingNum|@change=saveMachine('rflSpindleRpm') v-model.number=rflSpindleRpm"
     },
     {
      "id": "control:SettingsPanel.vue|MachineRadio:displaySetting|@update:modelValue=setTheme('auto') v-model=themeMode"
@@ -1169,31 +1169,31 @@
      "id": "control:SettingsPanel.vue|MachineRadio:displaySetting|@update:modelValue=setTheme('light') v-model=themeMode"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine() v-model.number=autoDisarmMin",
+     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine('autoDisarmMin') v-model.number=autoDisarmMin",
      "family": [
       "m in [0, 5, 10, 20, 30]"
      ]
     },
     {
-     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine() v-model=rflSpindleDir"
+     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine('rflSpindleDir') v-model=rflSpindleDir"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine() v-model=rflSpindleDir#2"
+     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine('rflSpindleDir') v-model=rflSpindleDir#2"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine() v-model=rflSpindleDir#3"
+     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine('rflSpindleDir') v-model=rflSpindleDir#3"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine() v-model=spindleFeedbackUnit"
+     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine('spindleFeedbackUnit') v-model=spindleFeedbackUnit"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine() v-model=spindleFeedbackUnit#2"
+     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine('spindleFeedbackUnit') v-model=spindleFeedbackUnit#2"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine() v-model=toolChangeMode"
+     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine('toolChangeMode') v-model=toolChangeMode"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine() v-model=toolChangeMode#2"
+     "id": "control:SettingsPanel.vue|MachineRadio:protectedSetting|@update:modelValue=saveMachine('toolChangeMode') v-model=toolChangeMode#2"
     },
     {
      "id": "control:SettingsPanel.vue|MachineRadio:viewerSetting|@update:modelValue=hud.scale = s.value; save()",
@@ -1247,7 +1247,7 @@
      "id": "control:SettingsPanel.vue|MachineToggle:displaySetting|@update:modelValue=saveStartFullscreen v-model=startFullscreen"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineToggle:protectedSetting|@update:modelValue=saveMachine() v-model=runFromLine"
+     "id": "control:SettingsPanel.vue|MachineToggle:protectedSetting|@update:modelValue=saveMachine('runFromLine') v-model=runFromLine"
     },
     {
      "id": "control:SettingsPanel.vue|MachineToggle:protectedSetting|@update:modelValue=setFeature(f, $event!)",
@@ -2826,6 +2826,10 @@
     },
     {
      "id": "cmd:get_probe_results",
+     "members": []
+    },
+    {
+     "id": "cmd:get_settings",
      "members": []
     },
     {

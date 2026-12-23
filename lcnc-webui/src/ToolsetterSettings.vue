@@ -5,8 +5,8 @@ import FormField from "./FormField.vue";
 import { TS_POSITION_FIELDS, TS_PROBE_FIELDS, TS_OPTION_FIELDS, TS_OFFSET_FIELDS, TS_FINDER_FIELDS, unitText } from "./probeFields";
 import { usePermissions, useFire } from "./permissions";
 import {
-  saveToolsetterDefaults, savedSection, confirmedSection, serverSettingsReady,
-  loadProbeDefaults, settingsVersion, TOOLSETTER_FALLBACK, type ToolsetterDefaults,
+  saveToolsetterDefaults, savedSection, serverSettingsReady,
+  loadProbeDefaults, TOOLSETTER_FALLBACK, type ToolsetterDefaults,
 } from "./defaults";
 import { confirmedToolsetter, toolsetterVarMap, TOOLSETTER_REQUIRED } from "./toolsetterVars";
 import { fetchG30 } from "./lcncApi";
@@ -67,16 +67,12 @@ function loadTsParams() {
   }
 }
 
-// Fields saved here and not yet in the server's section: the push waits for
-// them (a broadcast of someone else's save must not push the old values).
-const awaiting = new Map<TsKey, number>();
 const pushError = ref<string | null>(null);
 
 function saveTsParams(key: TsKey) {
   const v = tsParams.value[key];
   if (typeof v !== "number" || !Number.isFinite(v)) return;
-  saveToolsetterDefaults({ ...savedToolsetter(), [key]: v });
-  awaiting.set(key, v);
+  saveToolsetterDefaults({ [key]: v }, pushSaved);
 }
 
 // What the interpreter holds (P2, Codex R308–R309 FI308-04): the server's
@@ -85,11 +81,9 @@ function saveTsParams(key: TsKey) {
 const machineState = computed(() => toolsetterMachineState(confirmedToolsetter(), status.value?.toolsetter_booking));
 const machineText = computed(() => toolsetterMachineText(machineState.value));
 
-async function pushWhenConfirmed() {
-  if (!awaiting.size) return;
-  const confirmed = (confirmedSection("toolsetter") ?? {}) as Record<string, unknown>;
-  if ([...awaiting].some(([k, v]) => confirmed[k] !== v)) return;
-  awaiting.clear();
+/** Once after an entry of this form that is saved and that the server shows
+ *  (confirmedSaves.ts) — never for another writer's save or a refused one. */
+async function pushSaved() {
   const setup = confirmedToolsetter();
   // A convenience: the next program start or measurement applies the
   // section anyway (the gateway's sync). Only set up, ready and not already
@@ -355,7 +349,6 @@ onMounted(() => {
 
 // The form follows the saved section — this tab's saves (a Reset) and the server's.
 watch(() => JSON.stringify(savedSection("toolsetter") ?? null), loadTsParams);
-watch(settingsVersion, () => { void pushWhenConfirmed(); });
 </script>
 
 <template>

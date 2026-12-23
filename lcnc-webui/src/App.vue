@@ -2235,9 +2235,9 @@ const gamepad = useGamepad({
   gated: gamepadGated,
 });
 
-function setGamepadConfig(cfg: GamepadDefaults) {
-  gamepadDraft.value = cfg;
-  saveGamepadDefaults(cfg);
+function setGamepadConfig(fields: Partial<GamepadDefaults>) {
+  gamepadDraft.value = { ...gamepadDraft.value, ...fields };
+  saveGamepadDefaults(fields);
 }
 
 watch(() => keyboardConfig.value.jogEnabled, (curr, prev) => {

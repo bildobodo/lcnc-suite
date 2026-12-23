@@ -210,6 +210,8 @@ export type WsCommand =
   // Shutdown
   | { cmd: "shutdown" }
   // Settings
+  /** What the server holds — asked when a save got no answer (confirmedSaves.ts). */
+  | { cmd: "get_settings" }
   | { cmd: "save_settings"; section: string; data: any; base_rev: number; device?: string }
   // Device profiles (settings split): this device's own needs no arm, another one armed
   | { cmd: "device_rename"; name: string; device?: string }

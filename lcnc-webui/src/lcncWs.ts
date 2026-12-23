@@ -19,7 +19,7 @@ import { type WsCommand, OPERATOR_ERROR, isQueueSafe } from "./lcnc";
 import { updateServerCache, loadDisplayDefaults, registerSettingsSaver, noteOwnSaveReply, dropPendingSaves, devicesVersion, invalidateServerSettings } from "./defaults";
 import { onDeviceRebind, recheckDeviceToken } from "./deviceToken";
 import { noteSaveReply, noteSaveConnectionLost, noteSaveServerState } from "./settingsSaveStatus";
-import { noteFieldsConnectionLost } from "./fieldState";
+import { noteArmed } from "./confirmedSaves";
 import { enableWakeLock, disableWakeLock } from "./wakeLock";
 import { applyHalshowSnapshot, applyHalshowUpdate, resetHalshow } from "./ws/halshowStore";
 import { emitTelemetry } from "./ws/telemetry";
@@ -127,9 +127,9 @@ function connectionGone() {
   connected.value = false;
   noteConnectionEdge();       // its frames, flushed later, open no check start (R516 B)
   noteSaveConnectionLost();   // a settings save in flight is not saved (UX-08)
-  noteFieldsConnectionLost(); // … and refuses no field (P5)
   settleAwaitedReplies();     // a request in flight has no answer coming
   armed.value = false;        // the next connection starts disarmed
+  noteArmed(false);
   setConnKey(null);           // the key died with its connection (button gates BG-14)
   try { disableWakeLock(); } catch { /* ignored */ }
   resetOnClose();             // latency readouts + RTT anchors are connection-scoped
@@ -357,6 +357,7 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
     // request armed-resume against the gateway's hold.
     if (msg.armed !== undefined) {
       armed.value = msg.armed;
+      noteArmed(msg.armed === true);   // in the order of the messages: a disarm bars what still waits
       persistArmedForReload(msg.armed === true);
     }
 
@@ -439,7 +440,7 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
       // gets (UX-08) — judged FIRST: a draft the blob proves not saved is a
       // failed one when the cache keeps or ends it (button gates BG-19).
       noteSaveServerState(msg.settings);
-      updateServerCache(msg.settings, msg.revs, msg.device);
+      updateServerCache(msg.settings, msg.revs, msg.device, msg.type === "settings_init");
       // (M8: the gateway makes no profile on its own any more — the note
       // "A new device profile was made …" went with the automatic profiles)
     } else if (msg.type === "jog_lease_expired") {
@@ -645,7 +646,7 @@ export function saveSettings(section: string, data: any, baseRev: number): strin
   return send({ cmd: "save_settings", section, data, base_rev: baseRev });
 }
 // Let defaults.ts flush settings through us without importing this module (P6).
-registerSettingsSaver(saveSettings);
+registerSettingsSaver(saveSettings, () => { send({ cmd: "get_settings" }); });
 
 export function acknowledgeSafetyTrip() {
   // No optimistic clear (Codex R321–R322, F-TRIP.S1b): the trip stays on the

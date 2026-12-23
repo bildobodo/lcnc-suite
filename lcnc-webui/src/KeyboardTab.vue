@@ -24,7 +24,7 @@ import { explainAt } from "./gateExplain";
 
 const props = defineProps<{ kbConfig: KeyboardDefaults }>();
 const emit = defineEmits<{
-  (e: "setKeyboardConfig", cfg: KeyboardDefaults): void;
+  (e: "setKeyboardConfig", fields: Partial<KeyboardDefaults>): void;
 }>();
 
 // Local COPY of the prop so the table inputs stay reactive while edits
@@ -42,8 +42,8 @@ const listeningAction = ref<KeyboardAction | null>(null);
 const captureError = ref("");
 let captureErrorTimer: ReturnType<typeof setTimeout> | null = null;
 
-function saveKb() {
-  emit("setKeyboardConfig", { ...kbConfig.value, mapping: { ...kbConfig.value.mapping } });
+function saveMapping() {
+  emit("setKeyboardConfig", { mapping: { ...kbConfig.value.mapping } });
 }
 
 // Actions to show in the key binding table. Jog rows are GENERATED from the
@@ -113,7 +113,7 @@ function handleCapture(e: KeyboardEvent) {
 
   kbConfig.value.mapping[listeningAction.value] = e.key;
   listeningAction.value = null;
-  saveKb();
+  saveMapping();
 }
 
 function showCaptureError(msg: string) {
@@ -124,7 +124,7 @@ function showCaptureError(msg: string) {
 
 function unbindKey(action: KeyboardAction) {
   kbConfig.value.mapping[action] = "";
-  saveKb();
+  saveMapping();
 }
 
 function cancelCapture() {
@@ -159,8 +159,8 @@ onUnmounted(() => {
     <div class="stack-controls">
       <div class="sub">Keyboard</div>
       <div class="settingDesc">Allow keyboard keys to control the machine. E-Stop is always active regardless of these settings.</div>
-      <MachineToggle gate="inputConfig" v-model="kbConfig.jogEnabled" @update:modelValue="saveKb()" label="Enable keyboard jogging" />
-      <MachineToggle gate="inputConfig" v-model="kbConfig.buttonsEnabled" @update:modelValue="saveKb()" label="Enable keyboard commands" />
+      <MachineToggle gate="inputConfig" v-model="kbConfig.jogEnabled" @update:modelValue="emit('setKeyboardConfig', { jogEnabled: kbConfig.jogEnabled })" label="Enable keyboard jogging" />
+      <MachineToggle gate="inputConfig" v-model="kbConfig.buttonsEnabled" @update:modelValue="emit('setKeyboardConfig', { buttonsEnabled: kbConfig.buttonsEnabled })" label="Enable keyboard commands" />
     </div>
 
     <template v-if="kbConfig.jogEnabled || kbConfig.buttonsEnabled">

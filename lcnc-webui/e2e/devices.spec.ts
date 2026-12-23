@@ -114,10 +114,9 @@ test("an unanswered save keeps the note; a refused save is never shown as held",
   await ctl({ op: "raw", frame: { type: "settings_changed", settings: { simulation: { enabled: false } } } });
   await expect(note, "not held: the note stays").toBeVisible();
   // refused as stale, carrying the server's state: OFF — the form shows it, nothing claims a hold
-  await ctl({ op: "replies", replies: { save_settings: { ok: false, stale: true, error: "simulation changed elsewhere — reloaded",
-                                                         section: "simulation", data: { enabled: false }, rev: 9 } } });
-  await sim.uncheck({ force: true });
-  await sim.check({ force: true });
+  const save = (await sent()).find(c => c.cmd === "save_settings") as { req_id?: string };
+  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", req_id: save.req_id, ok: false, stale: true,
+    error: "simulation changed elsewhere — reloaded", section: "simulation", data: { enabled: false }, rev: 9 } });
   await expect(sim).not.toBeChecked();
   await expect(note).toBeHidden();
 });

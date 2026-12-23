@@ -114,6 +114,7 @@ const DOM_GATED_ONLY = new Set([
  */
 const VARIABLE_SENDS: Record<string, { path: "raw" | "fired" | "relay" | "transport"; cmds: string[] }> = {
   "App.vue|send(payload)": { path: "transport", cmds: [] },                      // inside fire()
+  "confirmedSaves.ts|send(s.key, p.data, p.base)": { path: "transport", cmds: [] }, // its host is lcncWs.saveSettings
   "lcncWs.ts|send(obj)": { path: "transport", cmds: [] },                        // inside request()
   "App.vue|request(job, 15000)": { path: "fired", cmds: ["probe_run", "surface_scan_run", "tool_measure", "tool_unload_measure"] }, // fireJob: gate + busy latch
   "App.vue|request(load)": { path: "fired", cmds: ["load_file"] },             // reloadOwn: gate + busy latch, its answer names the load (P2b-F1-2)

@@ -103,8 +103,10 @@ async function loadDevices() {
     if (!current()) return;
     devices.value = rows;
     listError.value = null;
+    endOtherSaves(seq);
   } catch (e) {
     if (!current()) return;
+    endOtherSaves(seq);
     listError.value = `Device list not read — ${(e as Error).message}`;
   }
 }
@@ -129,11 +131,20 @@ function seen(d: DeviceRow): string {
   return when(d.last_seen);
 }
 
+/** Another device's switch on its way: closed until its answer AND a list
+ *  read after it — the row's revision is the next save's base (package 5a).
+ *  The value: the first list read that ends it. */
+const otherSaves = ref(new Map<string, number>());
+function endOtherSaves(seq: number) {
+  for (const [id, from] of [...otherSaves.value]) if (seq >= from) otherSaves.value.delete(id);
+}
 /** Another device's simulation: saved into ITS profile on the revision the
  *  list showed (a newer change there refuses this one as stale). */
 async function setOtherSim(d: DeviceRow, on: boolean) {
+  otherSaves.value.set(d.id, Infinity);
   const r = await request({ cmd: "save_settings", section: "simulation", data: { enabled: on },
                             base_rev: d.simulation_rev, device: d.id });
+  otherSaves.value.set(d.id, listSeq + 1);
   void loadDevices();
   if (!r) note.value = { kind: "error", text: "No answer from the gateway — try again" };
   else if (r.ok === false) note.value = { kind: "error", text: String(r.error ?? "Refused") };
@@ -228,7 +239,7 @@ async function confirmAsk() {
               <td class="mono">{{ d.last_address ?? NO_VALUE }}</td>
               <td>{{ seen(d) }}</td>
               <td>
-                <MachineToggle gate="deviceSettingOther" :modelValue="d.simulation"
+                <MachineToggle gate="deviceSettingOther" :modelValue="d.simulation" :disabled="otherSaves.has(d.id)"
                                @update:modelValue="setOtherSim(d, $event!)" :aria-label="`Simulation on ${label(d)}`" />
               </td>
               <td class="row-tight">

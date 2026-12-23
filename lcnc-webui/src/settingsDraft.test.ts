@@ -9,13 +9,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   initServerDefaults, updateServerCache, registerSettingsSaver, resetSettingsForTests,
   saveKeyboardDefaults, loadKeyboardDefaults, loadKeyboardDraft, DEFAULT_KB_MAPPING,
-  saveMachineDefaults, loadMachineDefaults, loadMachineDraft,
+  saveMachineDefaults, loadMachineDefaults,
   saveDisplayDefaults, loadDisplayDefaults, savedSection, isProtectedSection, FREE_SECTIONS,
   saveSimulationDefaults, loadSimulationDefaults, loadSimulationDraft, noteOwnSaveReply,
   dropPendingSaves, actsWhenConfirmed, deviceInfo, invalidateServerSettings, simulationOn, serverSettingsReady,
   type KeyboardDefaults,
 } from "./defaults";
-import { noteSaveReply, resetSaveStatusForTests, sectionSaveState } from "./settingsSaveStatus";
+import { ENTRY_DELAY_MS, noteArmed } from "./confirmedSaves";
+import { resetSaveStatusForTests, sectionSaveState } from "./settingsSaveStatus";
 
 const sent: { section: string; data: any; base: number; reqId: string }[] = [];
 registerSettingsSaver((section, data, base) => {
@@ -25,6 +26,8 @@ registerSettingsSaver((section, data, base) => {
 });
 
 const KB = (key: string): KeyboardDefaults => ({ jogEnabled: true, buttonsEnabled: true, mapping: { ...DEFAULT_KB_MAPPING, "jog_x+": key } });
+/** One entry on the Keyboard tab: the key map, and only it. */
+const saveKey = (key: string) => saveKeyboardDefaults({ mapping: KB(key).mapping });
 const SERVER_KB = KB("ArrowRight");
 
 beforeEach(() => {
@@ -34,32 +37,34 @@ beforeEach(() => {
   sent.length = 0;
   initServerDefaults({ keyboard: structuredClone(SERVER_KB) }, true, { keyboard: 4, display: 2, simulation: 0 },
                      { id: "dev-test", name: "" });
+  noteArmed(true);
 });
 afterEach(() => { vi.useRealTimers(); });
 
+const refuse = (reqId: string, error = "Not armed — press Arm") => noteOwnSaveReply(reqId, { ok: false, error });
 /** The debounced save goes out; returns what was sent. */
 function flush() {
-  vi.advanceTimersByTime(300);
+  vi.advanceTimersByTime(ENTRY_DELAY_MS);
   return sent[sent.length - 1]!;
 }
 
 describe("a protected section acts only once the server holds it (BG-19)", () => {
   it("a refused save changes no key; the form keeps the draft", () => {
-    saveKeyboardDefaults(KB("KeyD"));
+    saveKey("KeyD");
     // before any reply: the draft shows, the server's map acts
     expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyD");
     expect(loadKeyboardDefaults().mapping["jog_x+"]).toBe("ArrowRight");
     const s = flush();
     expect(s.section).toBe("keyboard");
-    noteSaveReply(s.reqId, false, "Not armed — press Arm");
-    expect(sectionSaveState("keyboard")).toBe("error");
+    refuse(s.reqId);
+    expect(sectionSaveState("keyboard"), "never red for the missing arm").toBe("blocked");
     expect(loadKeyboardDefaults().mapping["jog_x+"]).toBe("ArrowRight");
     expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyD");
   });
 
   it("a foreign blob keeps the draft and the server's map; nothing is resent later", () => {
-    saveKeyboardDefaults(KB("KeyD"));
-    noteSaveReply(flush().reqId, false, "Not armed — press Arm");
+    saveKey("KeyD");
+    refuse(flush().reqId);
     // another client saved the display: the full blob arrives
     updateServerCache({ keyboard: structuredClone(SERVER_KB), display: { theme: "dark" } });
     expect(loadKeyboardDefaults().mapping["jog_x+"]).toBe("ArrowRight");
@@ -73,12 +78,12 @@ describe("a protected section acts only once the server holds it (BG-19)", () =>
   });
 
   it("the server holding the draft makes it act, and the draft ends", () => {
-    saveKeyboardDefaults(KB("KeyD"));
+    saveKey("KeyD");
     const s = flush();
-    noteSaveReply(s.reqId, true);
+    noteOwnSaveReply(s.reqId, { ok: true, rev: 5 });
     // the reply alone does not change what acts: the server's blob does
     expect(loadKeyboardDefaults().mapping["jog_x+"]).toBe("ArrowRight");
-    updateServerCache({ keyboard: s.data });
+    updateServerCache({ keyboard: s.data }, { keyboard: 5 });
     expect(loadKeyboardDefaults().mapping["jog_x+"]).toBe("KeyD");
     // another client changes it later: the form follows (no stale draft)
     updateServerCache({ keyboard: KB("KeyQ") });
@@ -87,47 +92,46 @@ describe("a protected section acts only once the server holds it (BG-19)", () =>
   });
 
   it("a refused draft ends when another writer changes the section: the form follows the server", () => {
-    saveKeyboardDefaults(KB("KeyD"));
-    noteSaveReply(flush().reqId, false, "Not armed — press Arm");
+    saveKey("KeyD");
+    refuse(flush().reqId);
     updateServerCache({ keyboard: KB("KeyQ") });
     expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyQ");
     expect(loadKeyboardDefaults().mapping["jog_x+"]).toBe("KeyQ");
     expect(sectionSaveState("keyboard")).toBe("error");   // the failure stays said
   });
 
-  it("a draft on its way rides along with another writer's change", () => {
-    saveKeyboardDefaults(KB("KeyD"));                     // in the debounce
-    updateServerCache({ keyboard: KB("KeyQ") });
-    expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyD");
+  it("another writer's change of the same field: the server's holds, the waiting change goes — and says so", () => {
+    saveKey("KeyD");                     // in the debounce
+    updateServerCache({ keyboard: KB("KeyQ") }, { keyboard: 5 });
+    expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyQ");
     expect(loadKeyboardDefaults().mapping["jog_x+"]).toBe("KeyQ");
-    // refused now; the next blob of the same server state keeps it
-    noteSaveReply(flush().reqId, false, "Not armed — press Arm");
-    updateServerCache({ keyboard: KB("KeyQ") });
-    expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyD");
+    vi.advanceTimersByTime(1000);
+    expect(sent).toHaveLength(0);
+    expect(sectionSaveState("keyboard")).toBe("error");
   });
 
   it("an older confirmation never activates a newer draft", () => {
-    saveKeyboardDefaults(KB("KeyA"));
+    saveKey("KeyA");
     const first = flush();
-    saveKeyboardDefaults(KB("KeyB"));            // still in the debounce
-    noteSaveReply(first.reqId, true);
-    updateServerCache({ keyboard: first.data });  // the server holds A
+    saveKey("KeyB");            // still in the debounce
+    noteOwnSaveReply(first.reqId, { ok: true, rev: 5 });
+    updateServerCache({ keyboard: first.data }, { keyboard: 5 });  // the server holds A
     expect(loadKeyboardDefaults().mapping["jog_x+"]).toBe("KeyA");
     expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyB");
     // B refused: A acts, B stays the draft
-    noteSaveReply(flush().reqId, false, "Not armed — press Arm");
-    updateServerCache({ keyboard: first.data });
+    refuse(flush().reqId);
+    updateServerCache({ keyboard: first.data }, { keyboard: 5 });
     expect(loadKeyboardDefaults().mapping["jog_x+"]).toBe("KeyA");
     expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyB");
   });
 
   it("a second change is saved onto the first (the draft is the base)", () => {
-    saveMachineDefaults({ ...loadMachineDraft(), toolChangeMode: "m600" });
-    saveMachineDefaults({ ...loadMachineDraft(), runFromLine: true });
+    saveMachineDefaults({ toolChangeMode: "m600" });
+    saveMachineDefaults({ runFromLine: true });
     const s = flush();
     expect(s.data.toolChangeMode).toBe("m600");
     expect(s.data.runFromLine).toBe(true);
-    noteSaveReply(s.reqId, false, "Not armed — press Arm");
+    refuse(s.reqId);
     // the next tool change still uses the server's mode
     expect(loadMachineDefaults().toolChangeMode).toBe("m6g43");
     expect(loadMachineDefaults().runFromLine).toBe(false);
@@ -155,7 +159,7 @@ describe("device profiles (settings split, R335–R337)", () => {
     expect(loadSimulationDraft().enabled).toBe(true);
     expect(loadSimulationDefaults().enabled).toBe(false);     // nothing runs on a draft
     const s = flush();
-    noteSaveReply(s.reqId, false, "Device not bound — reload the page");
+    refuse(s.reqId, "Device not bound — reload the page");
     expect(loadSimulationDefaults().enabled).toBe(false);
     updateServerCache({ keyboard: SERVER_KB, simulation: { enabled: true } }, { simulation: 1 }, { id: "dev-test", name: "" });
     expect(loadSimulationDefaults().enabled).toBe(true);
@@ -247,19 +251,19 @@ describe("device profiles (settings split, R335–R337)", () => {
     expect(sent).toEqual([]);
     expect(sectionSaveState("display")).toBe("blocked");
     expect(loadDisplayDefaults().theme).not.toBe("dark");
-    saveKeyboardDefaults(KB("KeyD"));
+    saveKey("KeyD");
     expect(flush().section).toBe("keyboard");
   });
 
   it("binding anew drops what was not saved yet, and says so", () => {
     saveDisplayDefaults({ ...loadDisplayDefaults(), theme: "dark" });
-    saveKeyboardDefaults(KB("KeyD"));
+    saveKey("KeyD");
     dropPendingSaves("device binding renewed — not saved");
     vi.advanceTimersByTime(1000);
     expect(sent).toEqual([]);
     expect(sectionSaveState("display")).toBe("error");
     expect(sectionSaveState("keyboard")).toBe("error");
-    expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("KeyD");   // the form's value until the next blob
+    expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("ArrowRight");   // the form follows the server
     updateServerCache({ keyboard: SERVER_KB }, { keyboard: 4 }, { id: "dev-other", name: "" });
     expect(loadKeyboardDraft().mapping["jog_x+"]).toBe("ArrowRight");
   });

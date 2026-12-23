@@ -10,8 +10,8 @@
 // in-progress text so ArrowUp restores the user's mid-typed command when
 // they back out of the history entirely.
 
-import { ref, onMounted } from "vue";
-import { loadMdiHistory, saveMdiHistory } from "./defaults";
+import { ref, onMounted, watch } from "vue";
+import { loadMdiHistory, saveMdiHistory, settingsVersion } from "./defaults";
 import type { WsCommand } from "./lcnc";
 
 export interface MdiEntry { id: number; text: string }
@@ -48,6 +48,16 @@ export function useMdiHistory(opts: UseMdiHistoryOptions) {
   // appears empty for the first paint and fills on the next tick.
   onMounted(() => {
     mdiHistory.value = loadMdiHistory().map(text => ({ id: _mdiNextId++, text }));
+  });
+
+  // The list is the server's (package 5a): another client's lines appear here.
+  // While the operator pages, the line keeps its text and paging starts at
+  // the top again — no search for the old place by its text.
+  watch(settingsVersion, () => {
+    const texts = loadMdiHistory();
+    if (texts.length === mdiHistory.value.length && texts.every((t, i) => t === mdiHistory.value[i]!.text)) return;
+    mdiHistory.value = texts.map(text => ({ id: _mdiNextId++, text }));
+    mdiHistoryIndex.value = -1;
   });
 
   function persistMdiHistory() {

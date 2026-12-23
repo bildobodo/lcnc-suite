@@ -33,7 +33,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "setGamepadConfig", cfg: GamepadDefaults): void;
+  (e: "setGamepadConfig", fields: Partial<GamepadDefaults>): void;
 }>();
 
 const GP_BTN_LABELS: Record<keyof GamepadMapping, string> = {
@@ -57,11 +57,11 @@ watch(() => props.gamepadConfig?.mapping, (m) => {
 // mirror per flag and keeps the parent as single source of truth.
 const gpJogEnabled = computed({
   get: () => props.gamepadConfig?.jogEnabled ?? false,
-  set: (v: boolean) => { emit('setGamepadConfig', { ...props.gamepadConfig!, jogEnabled: v }); },
+  set: (v: boolean) => { emit('setGamepadConfig', { jogEnabled: v }); },
 });
 const gpButtonsEnabled = computed({
   get: () => props.gamepadConfig?.buttonsEnabled ?? false,
-  set: (v: boolean) => { emit('setGamepadConfig', { ...props.gamepadConfig!, buttonsEnabled: v }); },
+  set: (v: boolean) => { emit('setGamepadConfig', { buttonsEnabled: v }); },
 });
 // Axis inversion for the axes the sticks jog (X, Y, Z — by letter), only
 // those the machine has (useAxes, UI-N70): an XZ lathe gets no "Invert Y".
@@ -70,12 +70,12 @@ type InvertKey = "invertX" | "invertY" | "invertZ";
 const invertKey = (letter: string) => `invert${letter}` as InvertKey;
 function isInverted(letter: string): boolean { return props.gamepadConfig?.[invertKey(letter)] ?? false; }
 function setInverted(letter: string, v: boolean) {
-  emit('setGamepadConfig', { ...props.gamepadConfig!, [invertKey(letter)]: v });
+  emit('setGamepadConfig', { [invertKey(letter)]: v });
 }
 
 function onGpMappingChanged() {
   if (!props.gamepadConfig) return;
-  emit("setGamepadConfig", { ...props.gamepadConfig, mapping: { ...gpMapping } });
+  emit("setGamepadConfig", { mapping: { ...gpMapping } });
 }
 
 // ── Per-controller mapping profiles ──
@@ -96,7 +96,7 @@ function onWizardSave(p: GamepadProfile) {
   showWizard.value = false;
   if (!props.gamepadConfig) return;
   const profiles = { ...(props.gamepadConfig.profiles ?? {}), [p.id]: p };
-  emit("setGamepadConfig", { ...props.gamepadConfig, profiles });
+  emit("setGamepadConfig", { profiles });
 }
 
 // Removing a mapped profile asks first (P1); a DialogFrame stacks over
@@ -108,7 +108,7 @@ function removeProfile() {
   if (!props.gamepadConfig || !props.gamepadName) return;
   const profiles = { ...(props.gamepadConfig.profiles ?? {}) };
   delete profiles[props.gamepadName];
-  emit("setGamepadConfig", { ...props.gamepadConfig, profiles });
+  emit("setGamepadConfig", { profiles });
 }
 
 // Raw diagnostics — proves whether the device delivers ANY data to the
@@ -181,7 +181,7 @@ const rawSummary = computed(() => {
             gate="inputConfig"
             :min="0.05" :max="0.50" :step="0.01"
             :modelValue="gamepadConfig?.deadZone ?? 0.15"
-            @update:modelValue="(v: number | undefined) => emit('setGamepadConfig', { ...gamepadConfig!, deadZone: v ?? 0.15 })"
+            @update:modelValue="(v: number | undefined) => emit('setGamepadConfig', { deadZone: v ?? 0.15 })"
           />
         </template>
       </FormField>

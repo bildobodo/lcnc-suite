@@ -1,13 +1,14 @@
 // A field against the server (P5-2 a, plan v6): the identity is the CHANGE.
-// Codex' counter-cases (R440) on the real save path: saveSection → the saver →
-// its reply → the server's blob.
+// Codex' counter-cases (R440) on the real save path: saveFields → the saver →
+// its reply → the server's blob. One save is open at a time (package 5a).
 import "./testGlobals";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { initServerDefaults, loadProbeDefaults, loadProbeDraft, noteOwnSaveReply, registerSettingsSaver, resetSettingsForTests,
-         saveProbeDefaults, serverSettingsReady, updateServerCache } from "./defaults";
-import { ARM_REFUSAL, fieldStates, noteFieldsConnectionLost, resetFieldStatesForTests, sectionRefusal } from "./fieldState";
-import { noteSaveReply, resetSaveStatusForTests } from "./settingsSaveStatus";
+import { dropPendingSaves, initServerDefaults, loadProbeDefaults, loadProbeDraft, noteOwnSaveReply, registerSettingsSaver,
+         resetSettingsForTests, saveProbeDefaults, serverSettingsReady, updateServerCache } from "./defaults";
+import { ARM_REFUSAL, noteArmed } from "./confirmedSaves";
+import { fieldStates, sectionRefusal } from "./fieldState";
+import { resetSaveStatusForTests } from "./settingsSaveStatus";
 import { PROBE_FALLBACK } from "./probeVars";
 
 const BASE = { ...PROBE_FALLBACK, slowFr: 25, xyClearance: 2 };
@@ -15,13 +16,11 @@ let sent: { reqId: string; data: Record<string, unknown> }[] = [];
 let n = 0;
 
 const states = () => fieldStates("probe", loadProbeDraft(), loadProbeDefaults());
-const edit = (field: string, value: number) => saveProbeDefaults({ ...loadProbeDraft(), [field]: value }, [field]);
+const edit = (field: string, value: number) => saveProbeDefaults({ [field]: value });
 /** The debounce ends: what went out. */
 const flush = () => { vi.advanceTimersByTime(300); return sent[sent.length - 1]!; };
-const answer = (reqId: string, reply: Record<string, unknown>) => {
-  noteOwnSaveReply(reqId, reply);
-  noteSaveReply(reqId, reply.ok !== false, reply.error as string | undefined);
-};
+const answer = (reqId: string, reply: Record<string, unknown>) => { noteOwnSaveReply(reqId, reply); };
+const line = () => sectionRefusal("probe")?.why ?? null;
 const refuse = (reqId: string, error = "settings.json not written") => answer(reqId, { ok: false, error });
 const blob = (data: Record<string, unknown>, rev = 2) => updateServerCache({ probe: data }, { probe: rev }, { id: "d", name: "" });
 
@@ -29,11 +28,11 @@ beforeEach(() => {
   vi.useFakeTimers();
   resetSettingsForTests();
   resetSaveStatusForTests();
-  resetFieldStatesForTests();
   sent = [];
   n = 0;
   registerSettingsSaver((_s, data) => { const reqId = `r${++n}`; sent.push({ reqId, data }); return reqId; });
   initServerDefaults({ probe: { ...BASE } }, true, { probe: 1 }, { id: "d", name: "" });
+  noteArmed(true);
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -79,13 +78,13 @@ describe("a field's state", () => {
     edit("slowFr", 50);
     refuse(flush().reqId);
     expect(states().slowFr).toBe("refused");
-    expect(sectionRefusal("probe", states())).toBe("settings.json not written");
+    expect(line()).toBe("settings.json not written");
     // server 25; 50 refused → 60 → 50 unsent: a draft, not the old refusal
     edit("slowFr", 60);
     expect(states().slowFr).toBe("draft");
     edit("slowFr", 50);
     expect(states().slowFr).toBe("draft");
-    expect(sectionRefusal("probe", states())).toBeNull();
+    expect(line()).toBeNull();
     // the same value entered again is a change of its own
     refuse(flush().reqId);
     expect(states().slowFr).toBe("refused");
@@ -93,15 +92,16 @@ describe("a field's state", () => {
     expect(states().slowFr).toBe("draft");
   });
 
-  it("a late refusal of the first 50 belongs to change 1, not to the second 50", () => {
+  it("a late refusal of the first 50 belongs to change 1, not to the second 50 — which then goes out", () => {
     edit("slowFr", 50);
     const first = flush();
     edit("slowFr", 60);
     edit("slowFr", 50);
-    const second = flush();
+    expect(flush(), "one save is open: the second 50 waits").toBe(first);
     refuse(first.reqId);
     expect(states().slowFr).toBe("draft");
-    refuse(second.reqId);
+    expect(sent).toHaveLength(2);
+    refuse(sent[1]!.reqId);
     expect(states().slowFr).toBe("refused");
   });
 
@@ -118,32 +118,29 @@ describe("a field's state", () => {
     expect([states().slowFr, states().xyClearance]).toEqual(["refused", "draft"]);
   });
 
-  it("an old answer after a newer save changes nothing of it", () => {
+  it("a refused value is never sent again with another field's change", () => {
     edit("slowFr", 50);
-    const a = flush();
-    edit("slowFr", 60);
-    const b = flush();
-    refuse(b.reqId);
-    answer(a.reqId, { ok: true, rev: 2 });
-    expect(states().slowFr).toBe("refused");
+    refuse(flush().reqId);
+    edit("xyClearance", 3);
+    expect(flush().data).toMatchObject({ slowFr: 25, xyClearance: 3 });
   });
 
   it("a writer without arm is no refused field — the change stays a draft (operator 2026-11-24)", () => {
     edit("slowFr", 50);
     refuse(flush().reqId, ARM_REFUSAL);
     expect(states().slowFr).toBe("draft");
-    expect(sectionRefusal("probe", states())).toBeNull();
+    expect(sectionRefusal("probe")).toEqual({ why: ARM_REFUSAL, red: false });
     // the gateway's own words
     const policy = readFileSync(new URL("../../lcnc-gateway/command_policy.py", import.meta.url), "utf8");
     expect(policy).toContain(`"${ARM_REFUSAL}"`);
   });
 
-  it("a lost connection refuses nothing", () => {
+  it("a lost connection refuses nothing: the change is gone, the form shows the server's value", () => {
     edit("slowFr", 50);
     const a = flush();
-    noteFieldsConnectionLost();
+    dropPendingSaves("connection lost — not saved");
     refuse(a.reqId);
-    expect(states().slowFr).toBe("draft");
+    expect([states().slowFr, loadProbeDraft().slowFr, line()]).toEqual([null, 25, "connection lost — not saved"]);
   });
 
   it("a stale refusal: the form shows the server's state, the line why, until the next edit", () => {
@@ -152,30 +149,16 @@ describe("a field's state", () => {
     answer(a.reqId, { ok: false, stale: true, error: "probe changed elsewhere — reloaded", data: { ...BASE, slowFr: 70 }, rev: 5 });
     expect(loadProbeDraft().slowFr).toBe(70);
     expect(states().slowFr).toBeNull();
-    expect(sectionRefusal("probe", states())).toBe("probe changed elsewhere — reloaded");
+    expect(line()).toBe("the setting changed meanwhile");
     edit("slowFr", 80);
-    expect(sectionRefusal("probe", states())).toBeNull();
+    expect(line()).toBeNull();
   });
 
-  it("a save blocked before the wire marks its own edit", () => {
+  it("an entry before the server's settings is not taken, and says why", () => {
     serverSettingsReady.value = false;
-    const form = { ...BASE, slowFr: 50 };
-    saveProbeDefaults(form, ["slowFr"]);
-    const st = fieldStates("probe", form, loadProbeDefaults());
-    expect([st.slowFr, st.xyClearance]).toEqual(["refused", null]);
-    expect(sectionRefusal("probe", st)).toBe("waiting for server settings");
-  });
-
-  it("a save without an edit (a probe start saves the form) keeps the changes' identity", () => {
     edit("slowFr", 50);
-    refuse(flush().reqId);
-    saveProbeDefaults({ ...loadProbeDraft() });
-    expect(states().slowFr, "no new change").toBe("refused");
-    const again = flush();
-    answer(again.reqId, { ok: true, rev: 3 });
-    expect(states().slowFr, "the retry was taken, the blob is on its way").toBe("draft");
-    blob(again.data, 3);
-    expect(states().slowFr).toBeNull();
+    vi.advanceTimersByTime(300);
+    expect([loadProbeDraft().slowFr, sent.length, line()]).toEqual([25, 0, "waiting for server settings"]);
   });
 
   it("a section still carrying the old calOffset is read without it and makes no draft", () => {

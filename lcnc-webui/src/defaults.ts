@@ -4,8 +4,10 @@ import { PROBE_FALLBACK } from "./probeVars";
 import { withToken } from "./auth";
 import { connKey } from "./connKey";
 import { mergeViewerSection, ON_TOP_FALLBACK, type OnTopLayer } from "./viewerSection";
-import { noteSavePending, noteSaveSent, noteSaveBlocked, noteSaveFailed, noteSaveBeaconed, sectionRev, sectionAcked, sectionFailed, stableJson } from "./settingsSaveStatus";
-import { noteFieldsBlocked, noteFieldsEdited, noteFieldsReply, noteFieldsSent } from "./fieldState";
+import { noteSavePending, noteSaveSent, noteSaveBlocked, noteSaveFailed, noteSaveBeaconed, sectionRev } from "./settingsSaveStatus";
+import { dropConfirmedSaves, editSection, flushOnHide, noteSaveAnswer, onFormsMoved, registerConfirmedSection, registerSaveHost,
+  resetConfirmedSavesForTests, savesVersion, sectionSave, settlePictures, takePictures } from "./confirmedSaves";
+import { asEntered, type Fields } from "./sectionSave";
 import { deviceStorage, deviceToken } from "./deviceToken";
 import type { GamepadProfile } from "./gamepadProfile";
 import { mergeMacrosSection } from "./macroParams";
@@ -17,8 +19,10 @@ import { mergeMacrosSection } from "./macroParams";
 // The saver returns the `req_id` the save went out with (null = nothing
 // reached the transport) so the save status can follow the reply (UX-08).
 let _settingsSaver: ((section: string, data: any, baseRev: number) => string | null) | null = null;
-export function registerSettingsSaver(fn: (section: string, data: any, baseRev: number) => string | null): void {
+export function registerSettingsSaver(fn: (section: string, data: any, baseRev: number) => string | null,
+                                      ask: () => void = () => {}): void {
   _settingsSaver = fn;
+  registerSaveHost({ send: fn, ask });
 }
 
 // ─── Input step constants ─────────────────────────────────────────
@@ -116,7 +120,9 @@ export function isProtectedSection(key: string): boolean {
 
 /** Does this section act only once the server holds it (this tab's change
  *  a DRAFT until then — loadSection vs loadSectionDraft)? Every machine
- *  section and the simulation switch; the look applies at once. */
+ *  section and the simulation switch; the look applies at once. These are
+ *  saved FIELD by field, one save at a time (confirmedSaves.ts, package 5a);
+ *  the mirror of settings_store.STRICT_SECTIONS. */
 export function actsWhenConfirmed(key: string): boolean {
   return !DEVICE_SECTIONS.has(key) || CONFIRMED_DEVICE_SECTIONS.has(key);
 }
@@ -134,6 +140,12 @@ const sections = new Map<string, SectionDef<any>>();
  */
 export function registerSection<T>(key: string, fallback: T, merge: (saved: any, fb: T) => T): void {
   sections.set(key, { fallback, merge });
+  if (actsWhenConfirmed(key)) {
+    // Stored complete, the fallbacks merged in — except the toolsetter: only
+    // what was entered, so a value never set stays unset (Codex R15 B1).
+    registerConfirmedSection(key, key === "toolsetter" ? asEntered : raw => mergeSection<Fields>(key, raw),
+                             isProtectedSection(key));
+  }
 }
 
 // ─── Storage I/O ─────────────────────────────────────────────────
@@ -141,26 +153,13 @@ export function registerSection<T>(key: string, fallback: T, merge: (saved: any,
 /** Reactive version counter — incremented on every server settings update.
  *  Components watch this to re-read their section when another client saves. */
 export const settingsVersion = ref(0);
+// ... or when a decision about this tab's own save changed what a form shows
+onFormsMoved(() => { settingsVersion.value++; });
 
 /** In-memory cache — localStorage is read at most once per page load. What
- *  this tab last wrote or received: the server's blob with this tab's
- *  unconfirmed drafts over it (the forms show it). */
+ *  this tab last wrote or received of the FREE sections; a confirmed one is
+ *  read from its own saves (confirmedSaves.ts). */
 let _cache: Record<string, any> | null = null;
-
-/** This tab's unconfirmed changes of PROTECTED sections (BG-19), tagged with
- *  the ledger revision they were saved under and the server state they were
- *  made on (`baseJson`). The form keeps showing a draft through every server
- *  blob that does not hold it; the active configuration is the server's.
- *  A draft ends when
- *   - the server holds it (an equal section in a blob, or the reply for its
- *     revision): it acts now;
- *   - it FAILED (refused — not armed —, unsendable, a page-hide save not on
- *     the server) and the server's section changed since: another writer's
- *     newer state is what the form shows; the save status keeps the failure;
- *   - the next change replaces it.
- *  While it is on its way it rides along with the server's changes (a newer
- *  base). Nothing resends it: a later Arm applies nothing (Codex R203/R204). */
-const _drafts = new Map<string, { data: any; json: string; rev: number; baseJson: string }>();
 
 /** True once server settings have been confirmed (REST fetch or WS delivery). */
 export const serverSettingsReady = ref(false);
@@ -238,7 +237,7 @@ function takeServerMeta(revs: unknown, device: unknown): void {
   }
 }
 
-/** This tab's OWN saves on their way: the request id → the section, the
+/** This tab's OWN saves of FREE sections on their way: the request id → the section, the
  *  ledger revision it carries (settingsSaveStatus) and the binding it went
  *  out under. A reply moves this tab's settings ONLY through here (Codex
  *  R338 SS-I01: a save into ANOTHER device's profile — Settings › Devices,
@@ -268,11 +267,11 @@ export function invalidateServerSettings(): void {
  *  its settings (SS-I01/SS-I02): ok → the section's new revision; stale →
  *  the server's state, where it is not older than what the tab knows
  *  (SS-I03). Returns whether it was one. */
-export function noteOwnSaveReply(reqId: string, reply: { ok?: unknown; rev?: unknown; stale?: unknown; data?: unknown }): boolean {
+export function noteOwnSaveReply(reqId: string, reply: { ok?: unknown; rev?: unknown; stale?: unknown; data?: unknown; error?: unknown }): boolean {
+  if (noteSaveAnswer(reqId, reply)) return true;
   const own = _ownSaves.get(reqId);
   if (!own) return false;
   _ownSaves.delete(reqId);
-  noteFieldsReply(reqId, reply);      // the fields this save carried (P5, fieldState.ts)
   if (own.gen !== _bindingGen) return false;
   if (reply.ok !== false) noteSectionRev(own.section, reply.rev);
   else if (reply.stale === true) applyStale(own.section, reply.data, reply.rev, own.ledgerRev);
@@ -280,12 +279,14 @@ export function noteOwnSaveReply(reqId: string, reply: { ok?: unknown; rev?: unk
 }
 
 /** A save's reply named the section's new revision. */
-export function noteSectionRev(section: string, rev: unknown): void {
+function noteSectionRev(section: string, rev: unknown): void {
   if (typeof rev === "number" && Number.isInteger(rev) && rev > (_revs[section] ?? -1)) _revs[section] = rev;
 }
 
 /** The revision this tab knows for a section (tests, the device view). */
 export function sectionServerRev(section: string): number {
+  const save = sectionSave(section);
+  if (save) return save.rev;
   return _revs[section] ?? 0;
 }
 
@@ -309,9 +310,13 @@ export function initServerDefaults(data: Record<string, any>, fetchOk: boolean,
   if (fetchOk) {
     _confirmed = { ...data };
     takeServerMeta(revs, device);
+    takePictures(data, revsOf(revs), { fresh: true, asked: false });
     serverSettingsReady.value = true;
+    settlePictures();
   }
 }
+const revsOf = (revs: unknown): Record<string, unknown> | null =>
+  revs && typeof revs === "object" ? revs as Record<string, unknown> : null;
 
 /**
  * Called from lcncWs.ts on settings_init (connect) or settings_changed (broadcast).
@@ -319,25 +324,22 @@ export function initServerDefaults(data: Record<string, any>, fetchOk: boolean,
  * complete per-INI settings blob on both messages (gateway.py status_loop
  * "send full settings when version changes" + settings_init). Do NOT change
  * this to a merge — a merge would resurrect a section the operator deleted.
+ *  `asked`: a settings_init — the answer to this connection's hello or to
+ *  this tab's own question about a save without an answer.
  */
-export function updateServerCache(data: Record<string, any>, revs?: unknown, device?: unknown): void {
+export function updateServerCache(data: Record<string, any>, revs?: unknown, device?: unknown, asked = false): void {
   takeServerMeta(revs, device);
+  const fresh = !_deviceFromConnection.value;     // the first of this connection
   // after the device part (a ref since R628): a synchronous reader never sees
   // "Device not bound" for an instant on the connect of a saved or an unsaved
   // device; batched readers (computed, templates) see both together anyway
   _deviceFromConnection.value = true;
   _cache = { ...data };
   _confirmed = { ...data };
-  for (const [key, d] of _drafts) {
-    const json = stableJson(data[key]);
-    if (json === d.json || sectionAcked(key, d.rev)) { _drafts.delete(key); continue; }
-    const failed = sectionFailed(key, d.rev);
-    if (failed && json !== d.baseJson) { _drafts.delete(key); continue; }
-    if (!failed) d.baseJson = json;
-    _cache[key] = d.data;     // still a draft: the form keeps it, nothing acts on it
-  }
+  takePictures(data, revsOf(revs), { fresh, asked });
   serverSettingsReady.value = true;
   settingsVersion.value++;
+  settlePictures();     // a follow-up reads the settings as they are now
 }
 
 /** A save was refused as STALE (SS334-06): another writer changed the
@@ -354,7 +356,6 @@ function applyStale(section: string, data: unknown, rev: unknown, ledgerRev: num
   if (sectionRev(section) <= ledgerRev) {
     const all = readAll();
     if (data === undefined || data === null) delete all[section]; else all[section] = data;
-    _drafts.delete(section);
   }
   settingsVersion.value++;
 }
@@ -363,10 +364,10 @@ function applyStale(section: string, data: unknown, rev: unknown, ledgerRev: num
  *  what it has not saved yet does not move to that device — dropped, and
  *  said so in the save status. */
 export function dropPendingSaves(reason: string): void {
-  for (const key of new Set([..._pendingSaves.keys(), ..._drafts.keys()])) noteSaveFailed(key, reason);
+  for (const key of _pendingSaves.keys()) noteSaveFailed(key, reason);
   for (const key of Object.keys(_saveTimers)) { clearTimeout(_saveTimers[key]); delete _saveTimers[key]; }
   _pendingSaves.clear();
-  _drafts.clear();
+  dropConfirmedSaves(reason);
 }
 
 /** A section as the SERVER confirmed it — raw, no fallbacks merged in;
@@ -374,7 +375,12 @@ export function dropPendingSaves(reason: string): void {
  *  Reactive through settingsVersion. */
 export function confirmedSection(key: string): unknown {
   void settingsVersion.value;
-  return serverSettingsReady.value ? _confirmed[key] : undefined;
+  return serverSettingsReady.value ? confirmedRaw(key) : undefined;
+}
+
+function confirmedRaw(key: string): any {
+  const save = sectionSave(key);
+  return save ? save.confirmedRaw : _confirmed[key];
 }
 
 /** Bumped by every local save — savedSection() follows this tab's own writes. */
@@ -385,10 +391,14 @@ const _localRev = ref(0);
 export function savedSection(key: string): unknown {
   void settingsVersion.value;
   void _localRev.value;
+  void savesVersion.value;
+  const save = sectionSave(key);
+  if (save) return save.confirmedRaw === undefined && !save.touched ? undefined : save.form();
   return readAll()[key];
 }
 
-/** Flush pending debounced saves via sendBeacon (called on page hide).
+/** Flush the FREE sections' debounced saves via sendBeacon (called on page
+ *  hide; the confirmed ones leave as a POST with an answer: flushOnHide).
  *  The status ledger learns of the hand-off (round 6, UI-I12 rest): the
  *  revision is UNCONFIRMED until the gateway's next full settings blob
  *  shows it — the debounce timer is cleared below, so no WS request and no
@@ -416,7 +426,7 @@ function flushPendingSaves(): void {
 }
 
 const _onVisibilityFlush = () => {
-  if (document.visibilityState === "hidden") flushPendingSaves();
+  if (document.visibilityState === "hidden") { flushPendingSaves(); flushOnHide(); }
 };
 document.addEventListener("visibilitychange", _onVisibilityFlush);
 // Remove on HMR dispose so reloads don't stack duplicate flush listeners (#32).
@@ -433,7 +443,7 @@ function readAll(): Record<string, any> {
 export function resetSettingsForTests(): void {
   for (const key of Object.keys(_saveTimers)) { clearTimeout(_saveTimers[key]); delete _saveTimers[key]; }
   _pendingSaves.clear();
-  _drafts.clear();
+  resetConfirmedSavesForTests();
   _cache = null;
   _confirmed = {};
   _ownSaves.clear();
@@ -448,14 +458,13 @@ export function resetSettingsForTests(): void {
  *  tab's unconfirmed draft is not in it (BG-19); the look is this tab's
  *  latest. */
 export function loadSection<T>(key: string): T {
-  return mergeSection<T>(key, actsWhenConfirmed(key) ? _confirmed[key] : readAll()[key]);
+  return mergeSection<T>(key, actsWhenConfirmed(key) ? confirmedRaw(key) : readAll()[key]);
 }
 
 /** Load a section as this tab's FORM shows it: its latest change, confirmed
- *  or not (for a display section the same as loadSection). The base of a
- *  read-modify-write save, so a second change keeps the first. */
+ *  or not (for a display section the same as loadSection). */
 export function loadSectionDraft<T>(key: string): T {
-  return mergeSection<T>(key, readAll()[key]);
+  return mergeSection<T>(key, sectionSave(key)?.form() ?? readAll()[key]);
 }
 
 function mergeSection<T>(key: string, saved: unknown): T {
@@ -472,34 +481,34 @@ function mergeSection<T>(key: string, saved: unknown): T {
   }
 }
 
-/** The keys of `data` that differ from what this tab last held (fallbacks
- *  merged in — an untouched field is no edit). */
-function changedKeys(key: string, data: Record<string, unknown>): string[] {
-  let held: Record<string, unknown>;
-  try { held = loadSectionDraft<Record<string, unknown>>(key); } catch { return []; }
-  if (!data || typeof data !== "object") return [];
-  return Object.keys(data).filter(k => stableJson(data[k]) !== stableJson(held[k]));
+/** Why the section takes no entry now — null: it does. Saves wait for the
+ *  server's settings (else a fallback zero would overwrite them), a device
+ *  section for this browser's own profile (settings split; M8: an unsaved
+ *  device is told to save it, an unbound one why it cannot). */
+function saveBlock(key: string): string | null {
+  if (!serverSettingsReady.value) return "waiting for server settings";
+  return DEVICE_SECTIONS.has(key) ? deviceSettingsBlock() : null;
 }
 
-/** Save a section. Routes server sections through WS, local sections to localStorage.
- *  `edited`: the fields the operator just entered — an edit of their own even
- *  when the value is the one already shown (P5: a repeat after a refusal is a
- *  new change); every field whose value changed counts anyway. */
-export function saveSection(key: string, data: any, edited: readonly string[] = []): void {
-  const keys = [...new Set([...edited, ...changedKeys(key, data)])];
-  noteFieldsEdited(key, keys);
-  const block = (reason: string) => { noteSaveBlocked(key, reason); noteFieldsBlocked(key, keys, reason); };
-  // Block saves until server data is confirmed (prevents overwriting with
-  // fallback zeros) — visibly: the Settings header says so (UX-08).
-  if (!serverSettingsReady.value) { block("waiting for server settings"); return; }
-  // A device section is saved into THIS browser's profile — none while the
-  // connection has none (settings split; M8: an unsaved device is told to
-  // save it, an unbound one why it cannot).
-  const deviceBlock = deviceSettingsBlock();
-  if (DEVICE_SECTIONS.has(key) && deviceBlock !== null) {
-    block(deviceBlock);
-    return;
-  }
+/** Entries into a CONFIRMED section: exactly the fields the operator just
+ *  changed, each a change of its own even when the value is the one shown —
+ *  never the whole form, whose other fields may be older than the server's. */
+export function saveFields<T extends object>(key: string, fields: Partial<T>, follow?: () => void): void {
+  editSection(key, fields as Fields, { blocked: saveBlock(key), follow });
+}
+
+/** A reset of a confirmed section: every field at once, one change. */
+function resetFields(key: string, fields: Fields): void {
+  editSection(key, fields, { blocked: saveBlock(key), whole: true });
+  settingsVersion.value++;      // no form entered it: every one re-reads
+}
+
+/** Save a FREE section (it acts at once): the whole section, this tab's
+ *  latest — a confirmed one is saved by its fields (saveFields). */
+export function saveSection(key: string, data: any): void {
+  if (sectionSave(key)) throw new Error(`defaults: "${key}" is saved by its fields (saveFields)`);
+  const blocked = saveBlock(key);     // visibly: the Settings header says so (UX-08)
+  if (blocked !== null) { noteSaveBlocked(key, blocked); return; }
   const base = _revs[key] ?? 0;   // the revision this change was made on
 
   const all = readAll();
@@ -510,9 +519,6 @@ export function saveSection(key: string, data: any, edited: readonly string[] = 
   // Track pending save for sendBeacon flush on page exit
   _pendingSaves.set(key, { data, base });
   noteSavePending(key);
-  if (actsWhenConfirmed(key)) {
-    _drafts.set(key, { data, json: stableJson(data), rev: sectionRev(key), baseJson: stableJson(_confirmed[key]) });
-  }
   // Debounce server saves (camera sliders fire rapidly)
   clearTimeout(_saveTimers[key]);
   _saveTimers[key] = setTimeout(() => {
@@ -522,7 +528,6 @@ export function saveSection(key: string, data: any, edited: readonly string[] = 
       if (reqId === null) noteSaveFailed(key, "not connected");
       else {
         noteSaveSent(key, reqId);
-        noteFieldsSent(key, reqId);
         _ownSaves.set(reqId, { section: key, ledgerRev: sectionRev(key), gen: _bindingGen });
       }
     } else {
@@ -630,9 +635,10 @@ export function loadMachineDraft(): MachineDefaults {
   return loadSectionDraft<MachineDefaults>("machine");
 }
 
-export function saveMachineDefaults(data: MachineDefaults): void {
-  saveSection("machine", data);
+export function saveMachineDefaults(fields: Partial<MachineDefaults>): void {
+  saveFields<MachineDefaults>("machine", fields);
 }
+export function resetMachineDefaults(): void { resetFields("machine", { ...MACHINE_FALLBACK }); }
 
 // ─── Panels section ─────────────────────────────────────────────
 
@@ -692,7 +698,7 @@ export function loadMdiHistory(): string[] {
 }
 
 export function saveMdiHistory(history: string[]): void {
-  saveSection("mdi", { history });
+  saveFields<MdiDefaults>("mdi", { history });
 }
 
 // ─── Display section ────────────────────────────────────────────
@@ -792,7 +798,7 @@ export function loadSimulationDraft(): SimulationDefaults {
 }
 
 export function saveSimulationDefaults(data: SimulationDefaults): void {
-  saveSection("simulation", data);
+  saveFields<SimulationDefaults>("simulation", data);
 }
 
 // ─── Features section (the machine's) ─────────────────────────────
@@ -827,9 +833,10 @@ export function loadFeaturesDraft(): FeaturesDefaults {
   return loadSectionDraft<FeaturesDefaults>("features");
 }
 
-export function saveFeaturesDefaults(data: FeaturesDefaults): void {
-  saveSection("features", data);
+export function saveFeaturesDefaults(fields: Partial<FeaturesDefaults>): void {
+  saveFields<FeaturesDefaults>("features", fields);
 }
+export function resetFeaturesDefaults(): void { resetFields("features", { ...FEATURES_FALLBACK }); }
 
 /** The simulation on THIS device as the SERVER holds it (settings split
  *  package 2, plan Codex R335 SS334-03): false until the server's settings
@@ -1031,9 +1038,10 @@ export function loadGamepadDraft(): GamepadDefaults {
   return loadSectionDraft<GamepadDefaults>("gamepad");
 }
 
-export function saveGamepadDefaults(data: GamepadDefaults): void {
-  saveSection("gamepad", data);
+export function saveGamepadDefaults(fields: Partial<GamepadDefaults>): void {
+  saveFields<GamepadDefaults>("gamepad", fields);
 }
+export function resetGamepadDefaults(): void { resetFields("gamepad", { ...GAMEPAD_FALLBACK }); }
 
 // ── Keyboard shortcuts ──────────────────────────────────────────
 
@@ -1125,8 +1133,8 @@ export function formatKeyName(key: string): string {
 registerSection<KeyboardDefaults>("keyboard", KEYBOARD_FALLBACK, (saved, fb) => {
   if (!saved) {
     // Cross-section migration: read keyboardJog from raw machine data
-    // (loadSection strips unknown fields, so read raw cache instead)
-    const machRaw = readAll().machine;
+    // (loadSection strips unknown fields, so read the server's section raw)
+    const machRaw = confirmedRaw("machine");
     const jogEnabled = machRaw?.keyboardJog ?? fb.jogEnabled;
     return { ...fb, jogEnabled, mapping: { ...fb.mapping } };
   }
@@ -1157,9 +1165,11 @@ export function loadKeyboardDraft(): KeyboardDefaults {
   return loadSectionDraft<KeyboardDefaults>("keyboard");
 }
 
-export function saveKeyboardDefaults(data: KeyboardDefaults): void {
-  saveSection("keyboard", data);
+export function saveKeyboardDefaults(fields: Partial<KeyboardDefaults>): void {
+  saveFields<KeyboardDefaults>("keyboard", fields.mapping
+    ? { ...fields, mapping: normalizeKeyboardMapping(fields.mapping) } : fields);
 }
+export function resetKeyboardDefaults(): void { resetFields("keyboard", { ...KEYBOARD_FALLBACK }); }
 
 // ─── Probe section ──────────────────────────────────────────────
 
@@ -1214,8 +1224,9 @@ export function loadProbeDraft(): ProbeDefaults {
   return loadSectionDraft<ProbeDefaults>("probe");
 }
 
-export function saveProbeDefaults(data: ProbeDefaults, edited: readonly string[] = []): void {
-  saveSection("probe", data, edited);
+/** `follow`: once, when exactly this entry is saved and the server shows it. */
+export function saveProbeDefaults(fields: Partial<ProbeDefaults>, follow?: () => void): void {
+  saveFields<ProbeDefaults>("probe", fields, follow);
 }
 
 // ─── Toolsetter section ─────────────────────────────────────────
@@ -1258,13 +1269,16 @@ export function loadToolsetterDefaults(): ToolsetterDefaults {
   return loadSection<ToolsetterDefaults>("toolsetter");
 }
 
-export function saveToolsetterDefaults(data: Partial<ToolsetterDefaults>): void {
-  saveSection("toolsetter", data);
+/** `follow`: once, when exactly this entry is saved and the server shows it. */
+export function saveToolsetterDefaults(fields: Partial<ToolsetterDefaults>, follow?: () => void): void {
+  saveFields<ToolsetterDefaults>("toolsetter", fields, follow);
 }
 
 /** The Reset: an EMPTY section — no field set, so nothing counts as a saved
  *  value (the fallback's zeros used to become "saved coordinates"). */
 export function clearToolsetterDefaults(): void {
-  saveSection("toolsetter", {});
+  const held = sectionSave("toolsetter")!.form();
+  resetFields("toolsetter", Object.fromEntries(
+    [...new Set([...Object.keys(held), ...Object.keys(TOOLSETTER_FALLBACK)])].map(k => [k, undefined])));
 }
 
