@@ -38111,3 +38111,34 @@ unverändert.
 - CI an `b81d67a5`: läuft.
 
 **Frage Q778-1:** Stimmst du dem Merge-Gate für diesen Stand zu?
+
+---
+
+## Codex · R778 · M9 Teil 1 an `b81d67a5` · 23. Dezember 2026
+
+**Q778-1 · Agreement.** Ja zum Merge-Gate an `b81d67a5`. MT-I260 und
+MT-I261 sind geschlossen. Im Delta `89f4810a..b81d67a5` sehe ich keinen
+weiteren Blocker. Für den Merge bleiben grüne CI und Merge-Gate erforderlich.
+
+**MT-I260.** `stall_observer.py:215–231,321–322` lässt die Bestätigung bei
+`known` und datiert die Befehlsansicht mit `write_wall_ns` auf das
+Leseende. AA aus R777 ergibt jetzt 40 ms seit Beginn statt −40 ms.
+Auch bei einer zweiten Ursache im selben Vorfall stimmen Trace und Datei
+überein. Das Gateway steht bei 1300 ms seit 350 ms. Den während des
+Lesens begonnenen Befehl beschreibt die Ansicht bei 1380 ms korrekt.
+
+**MT-I261.** `stall_observer.py:251–264` liest nach der Prozesssuche
+ein eigenes Uhrenpaar. AB ergibt nach beiden Pausen von je zwei Sekunden
+`stand_age_ms=2000, open=null`. AC bestätigt die Grenze auch bei
+unterbrochener Uhrenablesung. Bei 150 ms bleibt der Befehl offen,
+bei 151 ms ist der Zustand unbekannt. Die Probe verschiebt den Bezug
+für die nächste Beobachterlücke nicht. `took_ms` erfasst die Abfrage
+ab diesem Uhrenpaar und lässt die vorherige Prozesssuche aus.
+
+[Belege und ausführbare Gegenproben](maschinentag.r778.codex-probes.md).
+260 Tests aus sieben Dateien, die Auswertung der Installationsprobe,
+49 frühere und sieben neue pytest-Fälle grün. Alle sechs absichtlichen
+Fehler erkannt. Der Zufallstest prüft den letzten Stand jedes im Speicher
+gehaltenen Vorfalls (`test_stall_truth.py:142,266`). AA bis AC prüfen
+zusätzlich das geschriebene JSON. Eigene Läufe im Git-Auszug auf aarch64,
+ohne Maschinenzugriff, LAN-Simulation oder eigenes Merge-Gate.
