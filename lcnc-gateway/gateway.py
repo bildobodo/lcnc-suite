@@ -6801,6 +6801,16 @@ def _due_refusal(conn: Optional[Link], still: bool = False) -> Optional[str]:
             or (_still_refusal(conn.stat) if still else None))
 
 
+_STATE_NOTES = {linuxcnc.STATE_ESTOP: "state estop", linuxcnc.STATE_ESTOP_RESET: "state reset",
+                linuxcnc.STATE_OFF: "state off", linuxcnc.STATE_ON: "state on"}
+
+
+def _note_kind(name: str, args: Tuple[Any, ...]) -> str:
+    """A command as the stall observer names it: its method, never its text —
+    `state` with which one it sets (a reset takes its time)."""
+    return _STATE_NOTES.get(args[0], name) if name == "state" and args else name
+
+
 async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD_WAIT_TIMEOUT,
                         claim: Optional["_StartClaim"] = None,
                         admit: Optional[Callable[[], Optional[str]]] = None,
@@ -7112,7 +7122,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             before = _cmd_serial(conn.cmd)
             try:
                 noted = _stallnote.RAISED
-                _stallnote.begin(command.name)   # the ONE place a command goes to LinuxCNC
+                _stallnote.begin(_note_kind(command.name, args))   # the ONE place a command goes to LinuxCNC
                 try:
                     getattr(conn.cmd, command.name)(*args)
                     sent = before is None or _cmd_serial(conn.cmd) != before

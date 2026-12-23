@@ -131,6 +131,7 @@ def test_milltask_stands_with_a_command_open(stage):   # 1, 9
     os.kill(stage.mill.pid, signal.SIGCONT)
     stage.until(lambda: stage.rows("stall.end"))
     assert stage.rows("stall.end")[0]["outcome"] == "recovered" and len(stage.rows("stall.begin")) == 1
+    stage.until(lambda: _records(stage)[0]["events"][-1]["tag"] == "stall.end")
     [rec] = _records(stage)
     assert [e["tag"] for e in rec["events"]][0] == "stall.begin" and rec["events"][-1]["tag"] == "stall.end"
     first = rec["samples"][0]["threads"]
@@ -265,7 +266,8 @@ def test_without_a_pipe_it_watches_milltask_alone(stage):
     os.kill(stage.mill.pid, signal.SIGSTOP)
     stage.until(lambda: stage.rows("stall.begin"))
     b = stage.rows("stall.begin")[0]
-    assert b["source"] == "milltask" and b["write"]["open"] is None and len(_records(stage)) == 1
+    assert b["source"] == "milltask" and b["write"]["open"] is None
+    stage.until(lambda: len(_records(stage)) == 1)      # the line comes first, then the first sample
 
 
 def test_only_the_newest_records_are_kept(tmp_path):

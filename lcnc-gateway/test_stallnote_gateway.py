@@ -42,6 +42,13 @@ class TestAWrite(so._Right):
         self.assertEqual(self.notes.rows, [("begin", "abort"), ("end", stallnote.RETURNED)])
         self.assertEqual({t.rsplit("_", 1)[0] for t in self.notes.threads}, {"command"})
 
+    def test_which_state_it_sets(self):
+        self.assertTrue(self.send({"cmd": "machine_off"})["ok"])
+        self.assertIn(("begin", "state off"), self.notes.rows)
+        for value, kind in ((linuxcnc.STATE_ESTOP_RESET, "state reset"), (99, "state")):
+            self.assertEqual(gateway._note_kind("state", (value,)), kind)
+        self.assertEqual(gateway._note_kind("mdi", (linuxcnc.STATE_ON,)), "mdi")
+
     def test_one_that_was_not_sent(self):
         self.cmd.broken.add("abort")
         self.assertEqual(self.send({"cmd": "abort"}), {"ok": False, "error": gateway.NOT_SENT})

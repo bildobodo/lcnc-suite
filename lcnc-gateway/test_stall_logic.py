@@ -26,6 +26,7 @@ class Gateway:
         self.done, self.lost_ring, self.lost_pipe = [0, 0], [0, 0], [0, 0]
         self.ends_done = self.stand_no = self.stands_lost = 0
         self.clear = [1, 1]
+        self.foreign = (0, 0)
 
     def _push(self, i, data, lose):
         if lose:
@@ -70,7 +71,7 @@ class Gateway:
              f["beat"] if cl else zero,
              (f["wseq"] if cw else 0, self.done[1], self.lost_ring[1], self.lost_pipe[1]),
              f["begin"] if cw else zero, f["end"] if cw else zero,
-             (f["ends"] if cw else 0, self.ends_done, 0, 0), zero]
+             (f["ends"] if cw else 0, self.ends_done, 0, 0), (*self.foreign, 0, 0)]
         code = [1, cl, cl, cw, cw, cw, cw, 1]
         return b"".join(raw(L.STAND, self.stand_no, t, w[i], code[i], i, 8) for i in range(8))
 
@@ -156,8 +157,13 @@ def test_an_older_record_read_after_the_stand_sets_nothing_back(gw):
     gw.end(20 * MS)
     gw.beat(20 * MS)
     gw.beat(50 * MS)
-    r.read(gw.flow(60 * MS))
-    assert r.notes.beat.t == 50 * MS and r.notes.write_view(61 * MS)["open"] is False
+    gw.begin(52 * MS)
+    gw.end(55 * MS)
+    r.read(gw.stand(60 * MS))
+    for data in (gw.send(0)[:64], gw.send(1)[:128]):      # the first beat, the first begin and end
+        r.read(data)
+        assert (r.notes.beat.t, r.notes.end.call, r.notes.begin.call) == (50 * MS, 2, 2)
+    assert r.notes.write_view(61 * MS)["open"] is False
 
 
 def test_without_a_fresh_stand_the_writer_is_unknown_even_while_beats_arrive(gw):   # 4, 19
@@ -191,7 +197,7 @@ def test_only_a_whole_stand_counts(gw):
     r = Reader()
     gw.begin(10 * MS, lose=True)
     a, b = gw.stand(20 * MS), gw.stand(70 * MS)
-    r.read(a[:5 * 64] + b[3 * 64:])           # the head of one, the tail of the next
+    r.read(a[:5 * 64] + b[5 * 64:])           # the head of one, the tail of the next
     assert r.notes.stand is None and r.notes.write_view(71 * MS)["open"] is None
     r.read(gw.stand(120 * MS))
     assert r.notes.stand.no == 3 and r.notes.write_view(121 * MS)["open"] is True
@@ -294,6 +300,28 @@ def test_lost_ends_are_counted_when_none_was_slow(gw):
     assert rows(got, "write.unseen") == [{"tag": "write.unseen", "writes": 4, "seen": 1, "unseen": 3}]
 
 
+def test_records_lost_beside_an_unread_count_leave_every_unknown(gw):   # Fable F1
+    r = Reader()
+    r.read(gw.flow(0))
+    for t in (1, 3, 5):
+        gw.begin(t * MS, lose=True)
+        gw.end((t + 1) * MS, lose=True)
+    gw.begin(8 * MS)
+    gw.end(60 * MS)
+    r.read(gw.send(1))
+    gw.clear = [1, 0]                           # the command thread inside a note
+    assert [(x["ms"], x["complete"], x["unseen"]) for x in rows(r.read(gw.stand(62 * MS)))] == [(52.0, False, None)]
+
+
+def test_another_thread_that_writes_leaves_the_writer_unknown(gw):   # Fable F2
+    r = Reader()
+    gw.foreign = (0, 3)
+    got = r.read(gw.flow(10 * MS)) + r.read(gw.flow(60 * MS))
+    assert r.notes.write_view(61 * MS)["open"] is None and rows(got, "stall.foreign_note") == []
+    gw.foreign = (0, 4)
+    assert rows(r.read(gw.flow(110 * MS)), "stall.foreign_note") == [{"tag": "stall.foreign_note", "loop": 0, "writer": 4}]
+
+
 def test_a_successor_never_claims_a_count_for_what_it_did_not_watch(gw):   # 14
     first = Reader()
     first.read(gw.flow(0))
@@ -386,6 +414,17 @@ def test_a_replaced_milltask_closes_its_series_as_incomplete():   # 6
     end = w.out[-1]
     assert end["causes"]["milltask"] == {"ended": "identity_changed", "ms": None} and end["outcome"] == "unresolved"
     assert w.task.state == L.RUNS
+
+
+def test_a_new_identity_restarts_the_clock():   # 6
+    s = Source("milltask", L.TASK_NS)
+    s.see(0, 1, 0)
+    s.see(400 * MS, 2, 0)                       # replaced; its last move is the old one's
+    assert (s.state, s.changed, s.moved) == (L.RUNS, True, 400 * MS)
+    s.see(900 * MS, 2, 0)
+    assert s.state == L.RUNS
+    s.see(901 * MS, 2, 0)
+    assert s.state == L.STANDS
 
 
 def test_a_heartbeat_wanted_silent_is_no_stall_and_restarts_the_clock():

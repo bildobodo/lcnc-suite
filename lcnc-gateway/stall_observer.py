@@ -210,8 +210,9 @@ class Observer:
         if self.record is None:
             return
         self.record["events"].append({"tag": tag, **row})
-        if tag == "stall.end":
+        if tag in ("stall.cause_added", "stall.end"):
             self.save()
+        if tag == "stall.end":
             self.record = None
 
     def sample(self, now: int) -> None:

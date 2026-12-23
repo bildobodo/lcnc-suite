@@ -203,11 +203,12 @@ class Notes:
         if old is None:
             missed: Optional[int] = None       # what a predecessor saw is unknown
         else:
-            # records the ring refused are in no `ends_done`; the produced count has them
-            total = s.ends_done - old.ends_done
-            if s.lost[1] != old.lost[1] and s.ends is not None and old.ends is not None:
-                total = max(total, s.ends - old.ends)
-            missed = max(0, total - seen)
+            # records the ring refused are in no `ends_done`; the produced count
+            # has them — unread on either side, nobody knows how many ends they were
+            total: Optional[int] = s.ends_done - old.ends_done
+            if s.lost[1] != old.lost[1]:
+                total = None if s.ends is None or old.ends is None else max(total or 0, s.ends - old.ends)
+            missed = None if total is None else max(0, total - seen)
         if lost_end is not None and lost_end.dur > SLOW_NS and old is not None:
             slow.append(self._slow_row(lost_end))
             self._named = lost_end.call
@@ -237,7 +238,8 @@ class Notes:
         """The command thread: `open` true / false, or None = not known (no
         fresh stand, or one whose writer part was not cleared up)."""
         age = self.stand_age(now)
-        known = age is not None and age <= FRESH_NS and self.stand is not None and self.stand.write_clear
+        known = age is not None and age <= FRESH_NS and self.stand is not None and self.stand.write_clear \
+            and not self.stand.foreign[1]      # another thread writes too: its begins are in no stand
         is_open = self.begin is not None and (self.end is None or self.begin.call > self.end.call)
         view: Dict[str, Any] = {"open": is_open if known else None,
                                 "stand_age_ms": None if age is None else round(age / MS)}

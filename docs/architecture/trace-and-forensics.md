@@ -135,7 +135,7 @@ gateway knows leaves it without a Python thread.
 each with its own ring of 256 × 64 bytes: the event loop at every heartbeat tick
 (beating / wanted silent, the linuxcncsvr it is bound to) and the ONE command
 thread around the ONE place a command goes to LinuxCNC (`_cmd_blocking`): begin
-(the method's name, never the text), end (returned / not sent / raised, the
+(the method's name, never the text; `state` with which one it sets), end (returned / not sent / raised, the
 duration). A note makes no system call, no allocation, no page fault (rings
 mlocked, `MADV_DONTFORK`; the clock through the vDSO) and never waits: a full
 ring loses the record and counts it. The first thread that notes owns its ring;
@@ -166,7 +166,9 @@ name carries the source's hash; a pull and a restart are enough). Without a
 compiler or a pipe everything runs, the notes are "not available": a line in
 `gateway.log`, `stall.notes` at level warn.
 
-**Limits.** The claim "no system call, no page fault" is for the C path once it
+**Limits.** An open command is the SEND alone: the wait for its completion
+(`wait_complete`, in slices of 50 ms) comes after the end note. A record names
+the library's own call number, not LinuxCNC's serial. The claim "no system call, no page fault" is for the C path once it
 ran, not for the Python call site. No screen = the heartbeat is wanted silent:
 then only `milltask` is watched. After a jam of the pipe (about 6 s of stands)
 the oldest notes come first and the newest are counted as lost.
