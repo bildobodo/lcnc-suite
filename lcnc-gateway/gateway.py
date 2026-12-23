@@ -6807,8 +6807,12 @@ _STATE_NOTES = {linuxcnc.STATE_ESTOP: "state estop", linuxcnc.STATE_ESTOP_RESET:
 
 def _note_kind(name: str, args: Tuple[Any, ...]) -> str:
     """A command as the stall observer names it: its method, never its text —
-    `state` with which one it sets (a reset takes its time)."""
-    return _STATE_NOTES.get(args[0], name) if name == "state" and args else name
+    `state` with which one it sets (a reset takes its time). Never raises: it
+    stands before the send, an E-Stop's too."""
+    try:
+        return _STATE_NOTES[args[0]] if name == "state" else name
+    except Exception:
+        return name
 
 
 async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD_WAIT_TIMEOUT,

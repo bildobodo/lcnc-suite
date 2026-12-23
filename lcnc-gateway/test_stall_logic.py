@@ -310,7 +310,7 @@ def test_records_lost_beside_an_unread_count_leave_every_unknown(gw):   # Fable 
     gw.end(60 * MS)
     r.read(gw.send(1))
     gw.clear = [1, 0]                           # the command thread inside a note
-    assert [(x["ms"], x["complete"], x["unseen"]) for x in rows(r.read(gw.stand(62 * MS)))] == [(52.0, False, None)]
+    assert [(x["ms"], x["complete"], x["unseen"]) for x in rows(r.read(gw.stand(62 * MS)))] == [(52.0, None, None)]
 
 
 def test_another_thread_that_writes_leaves_the_writer_unknown(gw):   # Fable F2
@@ -345,7 +345,7 @@ def test_a_slow_end_before_the_first_stand_is_named_without_every(gw):
     gw.end(50 * MS)
     r = Reader()
     r.read(gw.send(1))
-    assert [(x["complete"], x["unseen"]) for x in r.read(gw.stand(60 * MS))] == [(False, None)]
+    assert [(x["complete"], x["unseen"]) for x in r.read(gw.stand(60 * MS))] == [(None, None)]
 
 
 # -- the sources and the incident --------------------------------------------

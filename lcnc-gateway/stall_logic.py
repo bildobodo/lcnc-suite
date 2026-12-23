@@ -212,7 +212,7 @@ class Notes:
         if lost_end is not None and lost_end.dur > SLOW_NS and old is not None:
             slow.append(self._slow_row(lost_end))
             self._named = lost_end.call
-        rows = [{"tag": "write.slow", **r, "complete": missed == 0, "unseen": missed} for r in slow]
+        rows = [{"tag": "write.slow", **r, "complete": None if missed is None else missed == 0, "unseen": missed} for r in slow]
         if missed and not rows:
             rows.append({"tag": "write.unseen", "writes": missed + seen, "seen": seen, "unseen": missed})
         if old is not None and s.lost != old.lost:

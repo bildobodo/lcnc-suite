@@ -155,7 +155,7 @@ stands), the last beat (0.3 s), the open command. Its lines: `stall.begin` /
 `stall.cause_added` / `stall.end` (one incident at a time, over when every
 source that can be judged ran for 1 s; nothing left to judge is `unresolved`,
 never "recovered"), `write.slow` (every write over 40 ms, with `complete` = no
-write between the two stands went unseen), `write.unseen`, `stall.notes_lost`,
+write between the two stands went unseen, `null` = not known), `write.unseen`, `stall.notes_lost`,
 `stall.observer_gap` (it slept itself: proves nothing, triggers nothing). A
 stand older than 150 ms says nothing about now: the command thread is then
 unknown (`open: null`), never "nothing open". The record of an incident is
