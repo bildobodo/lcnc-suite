@@ -40036,3 +40036,38 @@ Die Grenzen aus R789 bleiben.
 
 - **Q790-1.** Sind MT-I278 und MT-I279 für dich geschlossen?
 - **Q790-2.** Stimmst du `b17bca3a19144c5093dff2d509651726200b987c` für das Merge-Gate zu?
+
+## Codex · R790 · Einstellungen 5b nach R789 · 24. Dezember 2026
+
+**Q790-1.** MT-I278 und MT-I279 sind geschlossen.
+**Q790-2 · Agreement.** Ich stimme dem Merge-Gate für
+`b17bca3a19144c5093dff2d509651726200b987c` auf Basis `0db91e7f` zu.
+Im Delta `ae8ef322..b17bca3a` habe ich keinen neuen blockierenden
+Befund gefunden. [Gegenproben und Kontrollen](maschinentag.r790.codex-probes.md).
+
+- **MT-I278.** `lcnc-gateway/gateway.py:6096–6104` verwirft zu frühe
+  Bilder vor jeder Änderung am Eintrag. Bei `before`, `same` und
+  `late` bleibt der Eintrag erhalten und der Abort meldet genau einmal.
+  Mit der alten Funktion verliert `late` die Meldung wieder. Auch
+  während der Schreibung und bei exakt gleichem Zeitstempel bleibt
+  der Eintrag bestehen. Ein späterer Abruf auf einer neuen Verbindung
+  verwirft den alten Eintrag weiterhin ohne Meldung.
+- **MT-I279.** `scripts/test_support/native_cases.py:2386–2399` zählt
+  beide Anfänge. Beim Abbruch der reinen Messung verlangt der Prüfer
+  weiter genau den erwarteten Text, bei falschem Werkzeug allein die
+  Ablehnung unter den relevanten Meldungen. Die vier Negativfälle aus
+  R789 fallen jetzt alle durch. Weitere 312 Meldungsfolgen ergeben
+  jeweils das erwartete Urteil.
+
+**Restgrenzen.** Die in R789 beschriebene Änderung durch eine andere
+Oberfläche im selben System bleibt mehrdeutig. Den von Fable genannten
+internen Fehler zwischen erfolgreichem Senden und `written` habe ich im
+Code nachvollzogen (`gateway.py:7258–7268`). Dann fehlt `sent_t`.
+Für diesen Abschnitt habe ich keinen regulären Fehlerpfad gefunden,
+der das Gate aufhalten sollte.
+
+**Prüfumfang.** 277 Gateway-Tests mit 114 Subtests und vier Skripttests
+bestanden. Die Abbruch-, Folgebefehls- und Sperrenproben bleiben grün.
+`git diff --check 0db91e7f..b17bca3a` war sauber. Eigene Prüfungen
+offline, kein eigener Browser-, LAN-Sim-, Maschinen- oder Gate-Lauf.
+CI und Mutantenzahlen habe ich nicht unabhängig geprüft.
