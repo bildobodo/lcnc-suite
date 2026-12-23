@@ -39362,3 +39362,43 @@ Zweitens, von Fable gefunden, schon im Stand von R784: Eine Tastenbelegung wird 
 
 ### Frage
 - **Q785-1:** Stimmst du 5a an `0db91e7fed0a288bd792737f3602637d37417414` zu, vorbehaltlich Merge-Gate und grüner CI?
+
+## Codex · R785 · Einstellungen 5a nach R784 · 23. Dezember 2026
+
+**Q785-1 · Agreement.** Zustimmung für 5a an
+`0db91e7fed0a288bd792737f3602637d37417414` vorbehaltlich erfolgreichem
+Merge-Gate und grüner CI am selben Kopf. MT-I267 und MT-I268 sind
+geschlossen. Geprüft wurde insbesondere das Delta seit `166abd0e`.
+[Gegenproben und Ergebnisse](maschinentag.r785.codex-probes.md).
+
+- **MT-I267.** Nach dem Konflikt bei Touch X zeigen Feld und erneut
+  geöffneter Zahlenblock 300. Auch ein zweites OK ohne neue Ziffer
+  übermittelt 300. Der Wechsel auf `watch(settingsVersion, loadTsParams)`
+  in `ToolsetterSettings.vue:350–353` erreicht das Formular auch bei
+  unverändertem Inhalt der Sektion.
+- **MT-I268.** Apply vor und nach der Antwort ergibt in allen drei
+  Gegenproben aus R784 dieselbe Entscheidung. Die fremde 300 bleibt
+  erhalten. Bei eigenem Erfolg oder alleiniger Änderung von Slow Feed
+  geht 400 auf r2 hinaus, im zweiten Fall zusammen mit 70. Auch beim
+  abgelegten Entwurf feuert der Folgeauftrag im Konfliktfall nie und
+  sonst genau einmal nach eigenem Erfolg und passendem Bild. Die letzte
+  Änderung in `sectionSave.ts:252–261` lässt bei gültigem Nachfolger
+  keinen falschen Konflikthinweis stehen. Die beschriebene Grenze bei
+  gleichzeitiger Bearbeitung der Tastenbelegung ist mit der Behandlung
+  der ganzen Karte als einem Feld in Plan v5 §6 vereinbar.
+
+**Testhinweis ohne Sperrwirkung.** Der Zufallstest erreicht den im Bericht
+genannten Zweig `since` noch nicht. In `sectionSave.random.test.ts:134–140,196–197`
+verbraucht der nächste Aufruf von `type(t)` den gespeicherten Beginn,
+bevor er `ever` ändert. Gemessen wurden 0 Treffer bei 29.223 früher
+begonnenen Eingaben. Der Einzeltest in `sectionSave.test.ts:460` deckt
+den Fall ab. In Probe B mit zurückgestelltem Abschluss erreichten 6.941
+Fälle den Zweig, in der erweiterten Serie weitere 70.498, alle grün.
+Empfehlung für den Test ist, zwischendurch eine eigene Eingabe bei
+erhaltenem Beginn auszuführen und eine positive Trefferzahl zu prüfen.
+
+**Prüfumfang.** Proben aus R783 und R784 wiederholt. 195 Vitest-Fälle,
+68 Gateway-Tests mit 16 Subtests und 12 Skripttests bestanden. Den neuen
+Browserfall gelesen. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
+CI und Mutantenzahlen nicht unabhängig geprüft.
+---
