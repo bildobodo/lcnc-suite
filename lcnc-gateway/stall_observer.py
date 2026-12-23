@@ -108,7 +108,7 @@ class Observer:
         self.beat = Source("gateway", SILENT_NS)
         self.incidents = Incidents([self.task, self.beat])
         self.milltask: Optional[Tuple[int, int]] = None
-        self.task_count, self.task_moved, self.task_read = -1, 0, 0
+        self.task_count, self.task_moved, self.task_read, self.task_exact = -1, 0, 0, False
         self.fd = -1
         # one buffer, held in memory: no page fault while the pipe's lock is ours
         self.buf = mmap.mmap(-1, READ_BYTES)
@@ -179,10 +179,12 @@ class Observer:
             return self.task.see(now, None, None)
         oldest = None
         if n != self.task_count:           # it moved at some time since the last look
-            oldest = now if self.task_count < 0 else self.task_read
+            first = self.task_count < 0    # first seen: when it last moved is not known
+            oldest = now if first else self.task_read
             self.task_count, self.task_moved = n, now
+            self.task_exact = not first and now - oldest <= OWN_GAP_NS
         self.task_read = now
-        return self.task.see(now, self.milltask, self.task_moved, oldest=oldest)
+        return self.task.see(now, self.milltask, self.task_moved, oldest=oldest, exact=self.task_exact)
 
     def see_beat(self, now: int) -> None:
         b = self.notes.beat
@@ -201,7 +203,8 @@ class Observer:
         tag = row.pop("tag")
         for key in ("t_end", "last_move"):
             if key in row:
-                row[f"{key}_wall_ns"] = self.wall(now, row.pop(key))
+                t = row.pop(key)
+                row[f"{key}_wall_ns"] = None if t is None else self.wall(now, t)
         if tag in ("stall.begin", "stall.cause_added"):
             row["write"] = self.notes.write_view(now)
             if row["source"] == "gateway":
@@ -282,7 +285,7 @@ class Observer:
         self.see_task(now)
         self.see_beat(now)
         n = self.notes
-        self.lead.append([now, self.task_count, None if n.beat is None else round((now - n.beat.t) / MS),
+        self.lead.append([now, self.task_count if self.milltask else None, None if n.beat is None else round((now - n.beat.t) / MS),
                           None if n.beat is None else n.beat.beating, None if n.begin is None else n.begin.call,
                           None if n.end is None else n.end.call,
                           None if n.stand is None else round((now - n.stand.t) / MS)])

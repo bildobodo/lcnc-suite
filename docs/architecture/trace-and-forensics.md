@@ -162,7 +162,9 @@ source that stops again in the same incident gets another. A `milltask` that
 ended while it stood stays beside its successor. `ms` is given only when every
 movement up to there was known within 150 ms: `null` when the source was out of
 sight in between, when the observer slept at its return or before that second
-was over, or when a movement was read late from the pipe), `write.slow` (every write over 40 ms), `write.unseen`,
+was over, or when a movement was read late from the pipe; the begin says
+`last_move_wall_ns: null` when `milltask` last moved while the observer slept or
+before it was first seen — `stood_ms` is then the least), `write.slow` (every write over 40 ms), `write.unseen`,
 `stall.notes_lost`, `stall.observer_gap` (it slept itself: proves nothing,
 triggers nothing; what stood goes on standing until it is seen to move). `milltask` is the one process of that name whose argument
 after `-ini` is exactly this INI path, compared as bytes. A

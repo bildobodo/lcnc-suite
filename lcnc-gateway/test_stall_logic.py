@@ -611,7 +611,7 @@ def test_a_new_identity_restarts_the_clock():   # 6
     s = Source("milltask", L.TASK_NS)
     s.see(0, 1, 0)
     s.see(400 * MS, 2, 0)                       # replaced; its last move is the old one's
-    assert (s.state, s.changed, s.moved) == (L.RUNS, True, 400 * MS)
+    assert (s.state, s.changed, s.watched) == (L.RUNS, True, 400 * MS)
     s.see(900 * MS, 2, 0)
     assert s.state == L.RUNS
     s.see(901 * MS, 2, 0)
@@ -695,6 +695,25 @@ def test_the_oldest_of_the_new_beats(gw):
     assert beats(76) == 76 * MS
     assert beats(110, 143, lose=(110,)) == 0                 # one is missing: when is not known
     assert beats(176) == 176 * MS
+
+
+def test_a_last_movement_nobody_timed_is_not_said_as_known():   # Fable, R776 F1
+    s = Source("milltask", L.TASK_NS)
+    inc = Incidents([s])
+    out = []
+    for ms, moved, exact in ((50, 50, True), (3000, 3000, False), (3550, 3000, True), (4000, 4000, True), (4600, 4550, True), (5000, 5000, True)):
+        s.see(ms * MS, 1, moved * MS, exact=exact)
+        out += inc.tick(ms * MS)
+    assert [(r["last_move"], r["stood_ms"]) for r in out if r["tag"] == "stall.begin"] == [(None, 550)]
+    assert lengths(out[-1], "milltask") == [("runs", None)]
+
+
+def test_a_source_back_from_silence_stands_since_its_own_last_beat():   # Fable, R776 F1 G
+    w = Watch().run(1000, beat=False, beat_wanted=False)
+    w.moved["gateway"] = w.t + 50 * MS
+    w.t += 2000 * MS
+    w.run(400, beat=False)
+    assert (w.out[0]["last_move"], w.out[0]["stood_ms"]) == (1050 * MS, 2350)
 
 
 def test_a_flood_of_incidents_is_counted_not_recorded():

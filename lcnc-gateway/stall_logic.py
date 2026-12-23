@@ -302,21 +302,24 @@ RUNS, STANDS, OFF, UNKNOWN = "runs", "stands", "off", "unknown"
 @dataclass
 class Source:
     """One thing that must move. Coming back from off or unknown restarts its
-    clock; a new identity closes the old series as incomplete."""
+    limit; a new identity closes the old series as incomplete."""
 
     name: str
     limit: int
     state: str = UNKNOWN
     ident: Any = None
     moved: int = 0                # its last movement
+    exact: bool = False           # that time is known; else it moved then at the latest
     watched: int = 0              # the limit counts from here at the earliest
     since: int = 0                # in this state since
     changed: bool = False         # another identity took over at this tick
     unwatched: bool = False       # at this tick: it moved, or may have, while nobody watched
 
-    def see(self, now: int, ident: Any, moved: Optional[int], wanted: bool = True, oldest: Optional[int] = None) -> None:
-        """`moved` = the time of its last movement; None = not readable. `oldest` =
-        of the movements first known at this tick, the oldest one's time."""
+    def see(self, now: int, ident: Any, moved: Optional[int], wanted: bool = True, oldest: Optional[int] = None,
+            exact: bool = True) -> None:
+        """`moved` = the time of its last movement (`exact`: else at the latest);
+        None = not readable. `oldest` = of the movements first known at this
+        tick, the oldest one's time."""
         if oldest is not None and now - oldest > OWN_GAP_NS:
             self.unwatched = True
         self.changed = ident is not None and self.ident is not None and ident != self.ident
@@ -326,11 +329,13 @@ class Source:
             return self._to(UNKNOWN, now)
         if not wanted:
             return self._to(OFF, now)
-        if self.state in (OFF, UNKNOWN) or self.changed:
-            self.moved = self.watched = now
-            self.state, self.since = RUNS, now
+        anew = self.state in (OFF, UNKNOWN) or self.changed
+        if anew or moved > self.moved:
+            self.moved, self.exact = moved, exact
+        if anew:
+            self.watched = self.since = now
+            self.state = RUNS
             return None
-        self.moved = max(self.moved, moved)
         return self._to(STANDS if now - max(self.moved, self.watched) > self.limit else RUNS, now)
 
     def own_gap(self, now: int) -> None:
@@ -397,8 +402,9 @@ class Incidents:
                 cause["ms"] = round((cause["back"] - cause["since"]) / MS)
 
     def _stopped(self, s: Source, now: int) -> Dict[str, Any]:
-        row = {"source": s.name, "last_move": s.moved, "stood_ms": round((now - s.moved) / MS)}
-        cause = {"source": s.name, "ident": s.ident, "since": s.moved}
+        # `last_move` None: it moved while nobody watched, `stood_ms` is the least
+        row = {"source": s.name, "last_move": s.moved if s.exact else None, "stood_ms": round((now - s.moved) / MS)}
+        cause = {"source": s.name, "ident": s.ident, "since": s.moved, "unwatched": not s.exact}
         if self.now is not None:
             self.now.causes.append(cause)
             return {"tag": "stall.cause_added", "no": self.now.no, **row}
