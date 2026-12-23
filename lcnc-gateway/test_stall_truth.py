@@ -426,3 +426,27 @@ def test_the_commands_state_is_of_the_moment_it_names(where, view, sample, monke
     assert begin["wall_ns"] == record["begin_wall_ns"] == start == next(row["wall_ns"] for row in said if "stood_ms" in row)
     assert ((begin["write_wall_ns"] - start) // MS, begin["write"]["open"], begin["write"]["last"]["began_ms_ago"]) == view
     assert ((first["wall_ns"] - start) // MS, first["write"]["open"], first["write"]["last"]["began_ms_ago"], first["took_ms"]) == sample
+
+
+@pytest.mark.parametrize("asked, state", [(990, "runs"), (1010, "stands")])
+def test_milltask_stands_no_longer_than_it_was_asked(asked, state, monkeypatch, tmp_path):
+    """It moved by 500 ms at the latest; the 60 ms the reading took prove nothing."""
+    now = 0
+
+    def switches(pid):
+        nonlocal now
+        now += 60 * MS if now == asked * MS else 0
+        return 6 if now >= 500 * MS else 5
+    monkeypatch.setattr(so._trace, "emit", lambda tag, **row: None)
+    monkeypatch.setattr(so.session_bind, "proc_start_ticks", lambda pid: 1)
+    monkeypatch.setattr(so, "switches", switches)
+    observer = so.Observer(2, "machine.ini", "", tmp_path)
+    observer.milltask = (7, 1)
+    monkeypatch.setattr(observer, "status", lambda t: None)
+    try:
+        for t in (450, 500, asked):
+            now = t * MS
+            observer.tick(now, 50 * MS, lambda: now)
+    finally:
+        observer.buf.close()
+    assert observer.task.state == state
