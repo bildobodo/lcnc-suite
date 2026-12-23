@@ -75,7 +75,7 @@ def happen(seed, monkeypatch, folder):
             "milltask": Phases(rnd, rnd.choice([["run", "stop"], ["run", "run", "stop", "gone", "new"]]))}
     task = plan["milltask"]
     w = SimpleNamespace(plan=plan, moves={"gateway": [], "milltask": []}, silent=[], looks=[], lines=[], writes={}, lead=[],
-                        watched=not (lossy or sleepy or halts), slack=2 * min(max(halts, default=0), 150))
+                        watched=not (lossy or sleepy or halts), slack=min(2 * max(halts, default=0), 150))
     now, busy, next_beat, counted = 0, None, 0, None
     observer, gw = None, Gateway()
     w.count = lambda t: 5 + bisect_right(w.moves["milltask"], t) - bisect_left(w.moves["milltask"], task.born(t))
@@ -175,7 +175,7 @@ def check_cause(w, at, since, cause):
     if cause["ended"] == "off":
         assert name == "gateway" and any(at - 300 - w.slack <= m <= at for m in w.silent), "it was wanted to beat"
     if name == "gateway" and cause["ended"] == "unknown":
-        assert w.silent and not (w.watched and any(at - 250 < m < at - 50 for m in moves + w.silent)), "it was heard of"
+        assert min(w.silent, default=END) <= at and not (w.watched and any(at - 250 < m < at - 50 for m in moves + w.silent)), "it was heard of"
     elif cause["ended"] in ("unknown", "identity_changed"):
         assert name == "milltask" and any(k in ("gone", "new") and t <= at for t, k in w.plan[name].list)
     if cause["ms"] is None:
@@ -313,3 +313,32 @@ def test_the_two_clocks_are_read_as_one(monkeypatch, tmp_path):
     said, _ = watched(monkeypatch, tmp_path, halts_once("between the clocks", 1000, 120), lambda t: min(t, 500))
     begin = next(row for _, tag, row in said if tag == "stall.begin")
     assert begin["last_move_wall_ns"] == 500 * MS + AHEAD
+
+
+@pytest.mark.parametrize("on, age, lost, state", [
+    (True, 290, 0, "runs"), (True, 290, 60, "runs"), (True, 310, 0, "stands"),      # the 60 ms after the reading prove nothing
+    (False, 290, 60, "off"), (False, 310, 0, "unknown"), (False, 50, 2000, "unknown")])
+def test_what_the_last_beat_proves_and_until_when(on, age, lost, state, monkeypatch, tmp_path):
+    monkeypatch.setattr(so._trace, "emit", lambda tag, **row: None)
+    monkeypatch.setattr(so.session_bind, "find_pids_by_comm", lambda name: [])
+    observer, gw, now = so.Observer(2, "machine.ini", "", tmp_path), Gateway(), 1000
+    monkeypatch.setattr(observer, "status", lambda t: None)
+    observer.fd, fd = os.pipe2(os.O_NONBLOCK)
+
+    def drain(read=observer.drain):
+        nonlocal now
+        rows = read()
+        now += lost if now == 1000 else 0
+        return rows
+    monkeypatch.setattr(observer, "drain", drain)
+    try:
+        gw.beat((1000 - age) * MS, on=int(on))
+        os.write(fd, gw.send(0))
+        for t in (1000 - age, 1000):          # seen there; then again, and nothing new came
+            now = t
+            observer.tick(t * MS, 50 * MS, lambda: now * MS)
+    finally:
+        os.close(observer.fd)
+        os.close(fd)
+        observer.buf.close()
+    assert observer.beat.state == state
