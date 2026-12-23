@@ -78,6 +78,7 @@ def happen(seed, monkeypatch, folder):
                         watched=not (lossy or sleepy or halts), slack=min(2 * max(halts, default=0), 150))
     now, busy, next_beat, counted = 0, None, 0, None
     observer, gw = None, Gateway()
+    w.begins, w.records, w.lost = {}, [], set()
     w.count = lambda t: 5 + bisect_right(w.moves["milltask"], t) - bisect_left(w.moves["milltask"], task.born(t))
 
     def go_on(ms):
@@ -87,7 +88,9 @@ def happen(seed, monkeypatch, folder):
             now += 5
             kind = plan["gateway"].at(now)
             if now >= next_beat and kind != "stop":
-                gw.beat(now * MS, on=int(kind == "run"), lose=len(gw.ring[0]) >= 256 or (lossy and rnd.random() < 0.02))
+                lose = len(gw.ring[0]) >= 256 or (lossy and rnd.random() < 0.02)
+                gw.beat(now * MS, on=int(kind == "run"), lose=lose)
+                w.lost.update([now] if lose else [])
                 (w.moves["gateway"] if kind == "run" else w.silent).append(now)
             next_beat = now + 33 if now >= next_beat else next_beat
             if now % 20 == 0 and task.at(now) in ("run", "new"):
@@ -100,6 +103,7 @@ def happen(seed, monkeypatch, folder):
             elif not busy and rnd.random() < 0.01:
                 busy = (now, now + rnd.choice([5, 20, 60, 400]), rnd.choice(["mdi", "abort", "state on"]))
                 gw.begin(now * MS, busy[2], lose=lose)
+                w.begins[gw.f["begin"][2]] = (now, busy[2])
             gw = flow(gw, fd, now * MS)
 
     def halting(f):
@@ -124,8 +128,8 @@ def happen(seed, monkeypatch, folder):
     def done():
         return observer.looked // MS if observer else 0
 
-    monkeypatch.setattr(so, "time", SimpleNamespace(time_ns=halting(lambda: now * MS + AHEAD), strftime=time.strftime,
-                                                    gmtime=time.gmtime))
+    monkeypatch.setattr(so, "time", SimpleNamespace(time_ns=halting(lambda: now * MS + AHEAD), monotonic_ns=lambda: now * MS,
+                                                    strftime=time.strftime, gmtime=time.gmtime))
     monkeypatch.setattr(so.session_bind, "proc_start_ticks", halting(lambda pid: 1))
     monkeypatch.setattr(so.session_bind, "find_pids_by_comm", halting(
         lambda name: [1000 + task.born(now)] if name == "milltask" and task.at(now) != "gone" else []))
@@ -133,8 +137,9 @@ def happen(seed, monkeypatch, folder):
     monkeypatch.setattr(so, "switches", halting(switches))
     monkeypatch.setattr(so._trace, "emit", halting(emit))
     observer = so.Observer(2, "machine.ini", "", folder)
+    monkeypatch.setattr(so, "threads", halting(lambda pid: {}))
     monkeypatch.setattr(observer, "status", lambda t: None)
-    monkeypatch.setattr(observer, "sample", lambda t: None)
+    monkeypatch.setattr(observer, "save", lambda: w.records.append(observer.record))
     monkeypatch.setattr(observer, "drain", halting(observer.drain))
     observer.fd, fd = os.pipe2(os.O_NONBLOCK)
     w.last = known = 0
@@ -158,6 +163,8 @@ def check_begin(w, at, row):
     """Since when it stands: the true last movement, or said as not known."""
     name = row["source"]
     moves = [m for m in w.moves[name] if m <= at and (name == "gateway" or m >= w.plan[name].born(at))]
+    if name == "gateway":         # a lost beat is known by the next stand, 50 ms later at the most
+        moves = [m for m in moves if m not in w.lost or m <= at - 50]
     true = max(moves, default=0)
     assert LIMIT[name] <= row["stood_ms"] <= at - true, "it stood shorter than that"
     if row["last_move_wall_ns"] is None:
@@ -196,6 +203,33 @@ def check_cause(w, at, since, cause):
     assert not any(a < m < b - 150 for _, a, b in w.looks for m in inside), "a movement read late"
 
 
+def check_write(w, at, view):
+    """The command's state is that of the moment it names."""
+    at, age, last = (at - AHEAD) // MS, view["stand_age_ms"], view.get("last")
+    assert last is None or last["began_ms_ago"] == at - w.begins[last["call"]][0], "not its age then"
+    if last and last["ended"]:
+        assert w.writes[last["call"]][1:] == (last["ms"], w.writes[last["call"]][2]) and w.writes[last["call"]][2] <= at
+    if view["open"] is None:
+        return
+    assert age <= 150, "a state that old says nothing"
+    ends = {call: w.writes.get(call, (0, 0, END))[2] for call in w.begins}
+    if view["open"]:
+        assert ends[last["call"]] >= at - age, "it had ended"
+    else:
+        assert not any(began < at - age and ends[call] > at for call, (began, _) in w.begins.items()), "one was open"
+
+
+def check_record(w, record):
+    for event in record["events"]:
+        assert event["tag"] == "gateway_ended" or event["wall_ns"] >= record["begin_wall_ns"]
+        if "write" in event:
+            assert 0 <= event["write_wall_ns"] - event["wall_ns"] <= 150 * MS
+            check_write(w, event["write_wall_ns"], event["write"])
+    for sample in record["samples"]:
+        check_write(w, sample["wall_ns"], sample["write"])
+    assert len(record["samples"]) > 0
+
+
 def check_end(w, at, row, begun):
     causes = row["causes"]
     assert [b["source"] for _, b in begun[:CAUSES]] == [c["source"] for c in causes]
@@ -217,6 +251,7 @@ def test_what_it_says_is_what_happened(seed, monkeypatch, tmp_path):
     w = happen(seed, monkeypatch, tmp_path)
     begun, named = [], []
     for known, at, tag, row in w.lines:
+        assert not tag.startswith("stall.") or "wall_ns" not in row or (row["wall_ns"] - AHEAD) // MS in (known, at), "not its moment"
         if tag in ("stall.begin", "stall.cause_added"):
             check_begin(w, known, row)
             begun.append((at, row))
@@ -228,6 +263,8 @@ def test_what_it_says_is_what_happened(seed, monkeypatch, tmp_path):
             assert row["op"] in (op, None) and (row["ms"], (row["t_end_wall_ns"] - AHEAD) // MS) == (ms, ended)
             named.append(row["call"])
     assert not begun, "an incident that never ended"
+    for record in {id(r): r for r in w.records}.values():
+        check_record(w, record)
     assert len(named) == len(set(named)), "a write named twice"
     slow = {call for call, (_, ms, ended) in w.writes.items() if ms > 40 and ended < END - 200}
     assert set(named) >= slow or not w.watched, "a slow write nobody named"
@@ -342,3 +379,50 @@ def test_what_the_last_beat_proves_and_until_when(on, age, lost, state, monkeypa
         os.close(fd)
         observer.buf.close()
     assert observer.beat.state == state
+
+
+@pytest.mark.parametrize("where, view, sample", [
+    ("nowhere", (0, True, 40), (0, True, 40, 0)), ("before the pipe", (80, True, 40), (80, True, 40, 0)),
+    ("the line", (0, True, 40), (2000, None, 2040, 0)), ("the search", (0, True, 40), (2000, None, 2040, 0)),
+    ("the threads", (0, True, 40), (0, True, 40, 2000))])
+def test_the_commands_state_is_of_the_moment_it_names(where, view, sample, monkeypatch, tmp_path):
+    now, said = 0, []
+
+    def rest(at, value=None):
+        nonlocal now
+        if at == where and now == 1050 * MS:
+            now += (80 if at == "before the pipe" else 2000) * MS
+        return value
+    monkeypatch.setattr(so, "time", SimpleNamespace(monotonic_ns=lambda: now, time_ns=lambda: now + AHEAD, strftime=time.strftime,
+                                                    gmtime=time.gmtime))
+    monkeypatch.setattr(so._trace, "emit", lambda tag, **row: said.append(row) or rest("the line"))
+    monkeypatch.setattr(so.session_bind, "proc_start_ticks", lambda pid: 1)
+    monkeypatch.setattr(so.session_bind, "find_pids_by_comm", lambda name: rest("the search", []))
+    monkeypatch.setattr(so, "threads", lambda pid: rest("the threads", {}))
+    monkeypatch.setattr(so, "switches", lambda pid: min(now // MS, 500))
+    observer, gw = so.Observer(2, "machine.ini", "", tmp_path), Gateway()
+    observer.milltask = (7, 1)
+    monkeypatch.setattr(observer, "status", lambda t: None)
+    observer.fd, fd = os.pipe2(os.O_NONBLOCK)
+    read = observer.drain
+
+    def drain():
+        rest("before the pipe")
+        if now >= 1050 * MS:
+            gw.begin(now - 40 * MS, "abort")
+        os.write(fd, gw.flow(now))
+        return read()
+    monkeypatch.setattr(observer, "drain", drain)
+    try:
+        for t in range(50, 1051, 50):
+            now = t * MS
+            observer.tick(now, now - observer.looked, lambda: now)
+    finally:
+        os.close(observer.fd)
+        os.close(fd)
+        observer.buf.close()
+    record = observer.record
+    begin, first, start = record["events"][0], record["samples"][0], 1050 * MS + AHEAD
+    assert begin["wall_ns"] == record["begin_wall_ns"] == start == next(row["wall_ns"] for row in said if "stood_ms" in row)
+    assert ((begin["write_wall_ns"] - start) // MS, begin["write"]["open"], begin["write"]["last"]["began_ms_ago"]) == view
+    assert ((first["wall_ns"] - start) // MS, first["write"]["open"], first["write"]["last"]["began_ms_ago"], first["took_ms"]) == sample

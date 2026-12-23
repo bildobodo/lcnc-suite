@@ -124,7 +124,7 @@ damaged lines, `truncated_before` (the window starts before the oldest record
 kept — a RETENTION bound, no proof of lost events) and `tail_missing` (the
 capture came before the window's end).
 
-## The stall observer (M9 part 1, plan v7, Codex R712–R717, R773–R776)
+## The stall observer (M9 part 1, plan v7, Codex R712–R717, R773–R777)
 
 **Why.** "Nothing works any more" on the machine left nothing behind: the
 gateway's own lines stop with the gateway, and the binding's calls hold the GIL
@@ -178,7 +178,14 @@ after `-ini` is exactly this INI path, compared as bytes. A
 stand older than 150 ms says nothing about now: the command thread is then
 unknown (`open: null`), never "nothing open"; `last` beside it is the last
 command known, so read `open` first. The record of an incident is
-written with its first sample — what follows may never come.
+written with its first sample — what follows may never come. Every time in it
+is that of its own reading (R777): an event's `wall_ns` (in the trace too,
+beside the time the line was written) is until when its
+statement holds, `write_wall_ns` the end of the reading, which the command's
+state and ages (`write`) count from — up to 150 ms later; a sample's `wall_ns`
+is taken after the process search, `write` counts from it, and reading the
+threads took `took_ms` from there. `lead` counts from the begin, so the look
+that began it stands at a few ms above 0.
 
 **What went missing is counted, never estimated** (Codex R773). An end the
 gateway produced is seen, or refused by the full ring, or lost in the pipe. The

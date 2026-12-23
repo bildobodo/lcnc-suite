@@ -111,6 +111,7 @@ class Observer:
         self.task_count, self.task_moved, self.task_read, self.task_exact = -1, 0, 0, False
         self.looked = 0            # when the last tick had read everything
         self.wall_ahead = 0        # the wall clock minus the monotonic one, at that moment
+        self.clock: Callable[[], int] = time.monotonic_ns
         self.fd = -1
         # one buffer, held in memory: no page fault while the pipe's lock is ours
         self.buf = mmap.mmap(-1, READ_BYTES)
@@ -204,23 +205,25 @@ class Observer:
 
     # -- writing -----------------------------------------------------------
 
-    def look_up(self, clock: Callable[[], int]) -> int:
-        """Now, on both clocks: a pair that something came between is no pair."""
+    def look_up(self) -> Tuple[int, int]:
+        """Now, and the wall clock ahead of it: a pair something came between is no pair."""
         while True:
-            before, wall, now = clock(), time.time_ns(), clock()
+            before, wall, now = self.clock(), time.time_ns(), self.clock()
             if now - before <= MS:
-                self.looked, self.wall_ahead = now, wall - now
-                return now
+                return now, wall - now
 
     def say(self, now: int, row: Dict[str, Any]) -> None:
-        row = dict(row)
+        """A line that holds as of `now`. The command's state is of another
+        moment, the end of the reading, and says so (Codex R777)."""
+        row = {"wall_ns": now + self.wall_ahead, **row}
         tag = row.pop("tag")
         for key in ("t_end", "last_move"):
             if key in row:
                 t = row.pop(key)
                 row[f"{key}_wall_ns"] = None if t is None else t + self.wall_ahead
         if tag in ("stall.begin", "stall.cause_added"):
-            row["write"] = self.notes.write_view(now)
+            row["write_wall_ns"] = self.looked + self.wall_ahead
+            row["write"] = self.notes.write_view(self.looked)
             if row["source"] == "gateway":
                 row["notes"] = "none" if self.notes.silent(now) else "no beat"
         _trace.emit(tag, level="info" if tag in ("stall.end", "write.unseen") else "warn", **row)
@@ -254,8 +257,9 @@ class Observer:
         for p in session_bind.find_pids_by_comm("python3"):
             names = {os.path.basename(a) for a in argv(p)}
             pids.update({f"{h}:{p}": p for h in HELPERS if h.encode() in names})
-        self.record["samples"].append({"wall_ns": time.time_ns(), "write": self.notes.write_view(now),
-                                       "threads": {k: threads(p) for k, p in pids.items()}})
+        at, ahead = self.look_up()         # the search took its time: how old the notes are counts from here
+        got = {"wall_ns": at + ahead, "write": self.notes.write_view(at), "threads": {k: threads(p) for k, p in pids.items()}}
+        self.record["samples"].append({**got, "took_ms": round((self.clock() - at) / MS)})
         if len(self.record["samples"]) in (1, SAMPLES):
             self.save()                # the first at once: what follows may never come
 
@@ -293,11 +297,12 @@ class Observer:
         can lose the processor inside a tick as well as between two (Codex
         R776). `known` = the time before the reading, `slept` = since the last
         one was done; no clock = the reading takes no time."""
-        clock = clock or (lambda: known)
+        self.clock = clock or (lambda: known)
         rows = self.drain()
         self.resolve(known)
-        asked, count = clock(), self.count_task()
-        now = self.look_up(clock)
+        asked, count = self.clock(), self.count_task()
+        self.looked, self.wall_ahead = self.look_up()
+        now = self.looked
         gap = slept + now - known
         if gap > OWN_GAP_NS:               # wherever in between it was: watched from here on
             known = now
