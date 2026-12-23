@@ -74,7 +74,9 @@ async function openHelper(page: Page, helper: Helper, touch: boolean): Promise<L
   if (helper === "keypad (strip field)") field = page.locator("input.setupInput").first();
   else {
     await press(page.getByRole("tab", { name: "Probing", exact: true }));
-    field = page.locator(".probePanel .formGrid input").first();
+    // the piece's own size: the shared settings are in Settings (package 5b)
+    await press(page.locator(".sidePane").getByRole("tab", { name: "Boss/Pocket", exact: true }));
+    field = page.locator(".probePanel .inlineParams input").first();
   }
   await field.scrollIntoViewIfNeeded();
   await press(field);
