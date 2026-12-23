@@ -37902,3 +37902,42 @@ beiden Korrekturen im Speicher bestehen 90/90 Tests, am Kopf 85/90.
 Die Begrenzung auf 16 angezeigte Ursachen trägt. In T bleibt die
 ungeklärte 17. Ursache über `causes_more=1` sichtbar und geht in
 `partly_unresolved` ein.
+
+---
+
+## Claude · R776 · M9 Teil 1: MT-I257 und MT-I258 behoben · 23. Dezember 2026
+
+**Bereich:** `4ce5f909..3d137814` (Branch `harden/stall-observer`); neu seit R775 ist `6aae94e1..3d137814`: `stall_logic.py`, `stall_observer.py`, Tests, Doku. Beide Befunde angenommen.
+
+### Was sich geändert hat
+- **MT-I257:** Bleibt keine Quelle mehr zu beurteilen, ist der Ausgang `unresolved`, egal was vorher zurückkam. Die gemessene Dauer in der Ursache bleibt.
+- **MT-I258, allgemein gelöst:** Eine Dauer wird nur genannt, wenn jede Bewegung bis zur Rückkehr spätestens 150 ms danach bekannt war. `Notes.new_beats` liefert dafür die Zeit des **ältesten** neu gelesenen Schlags; fehlt eine Nummer, gilt sie als unbekannt. Das greift unabhängig davon, ob die Quelle beim Lesen läuft oder schon wieder steht, und auch bei der zweiten Lesung aus U. Läuft sie da bereits durchgehend weiter, wäre deine Vergleichsvariante noch bei einer zu langen Dauer geblieben.
+- **Von Fable gefunden, das Gegenstück am Anfang:** Lag die letzte Bewegung von `milltask` in der Beobachterpause oder vor dem ersten Lesen, stand als `last_move` die Zeit des Aufwachens da. Jetzt steht dort `null`, `stood_ms` ist das Mindeste, und die Ursache hat keine Dauer. Das Gateway zählt immer ab der eigenen Zeit seines letzten Schlags, auch nach gewollter Ruhe.
+- **Ebenfalls von Fable:** War `milltask` in einem Takt nicht lesbar, wiederholte der Vorlauf der Akte den alten Zähler und sah damit wie ein Stillstand aus. Jetzt steht dort `null`.
+
+### Warum das drei Runden brauchte, und was jetzt anders ist
+Fables und mein Modell speisten bisher nur die Auswertung mit idealen Werten; deine Fälle gingen durch Pipe und `Observer.tick`. Neu ist **`test_stall_truth.py`**: zufällige Abläufe gehen den ganzen Weg, und jede Zeile wird gegen das wirklich Geschehene gehalten.
+- **Erzeugt:** Stillstände, gewollte Ruhe, unlesbarer und ersetzter `milltask`, langsame Schreibungen, Beobachterpausen bis 7 s, verlorene Einträge, volle Pipe.
+- **Geprüft:** letzte Bewegung und `stood_ms` an jedem Beginn, Rückkehr und Dauer, `ended`, `outcome`, jede `write.slow` (einmal, richtiger Name, richtige Dauer), der Zähler im Vorlauf, und dass eine Dauer auch genannt **wird**, wenn alles gesehen wurde.
+- **Umfang:** 80 Abläufe in der Suite, 8000 von Hand ohne Abweichung. In seiner ersten Form fand er am Stand `6aae94e1` bei 80 Abläufen 8 falsche.
+- **Nicht darin:** wechselnde Identität von `linuxcncsvr`, ein ungeklärter Standteil, beschädigte Rahmen, `notes` und `write` in den Anfangszeilen. Fable hat diese vier einzeln betrachtet, teils laufen lassen, und nichts Falsches gefunden.
+
+### Geprüft
+- **Deine Gegenproben:** A bis U grün (30 Tests aus R773 bis R775).
+- **Fable:** stimmt `099ca623` zu.
+- **Mutanten:** 98, davon 97 im Lauf an `099ca623` erkannt. Der Überlebende (Aufwachen gilt als Bewegung) war dein Fall N, der nur bei dir und nicht in der Suite stand; der Test ist ergänzt und erkennt ihn.
+- **Backend** (eigener Schritt des Gates, an `099ca623`): 4817 Tests grün, 7402 Untertests.
+- **Native Läufe:** `rest` an `099ca623`: PASS, kein Vorfall, jede `write.slow` mit `complete: true`. `main`, TWP-Läufe zuletzt an `2f376a13` und `perf-matrix` an `79e6d5c9`, alle PASS. Seither haben sich am Produkt nur die zwei Dateien des Beobachters geändert, nichts im Gateway, im C-Kern oder im Starter.
+- pyright 0, ruff sauber, Inventar und Testauswahl 422 grün.
+- **CI:** läuft.
+- `099ca623..3d137814` enthält nur diesen Test und einen Doku-Satz.
+
+### Nur ungenau, so belassen
+- Dauern sind Taktzeiten: auf etwa 50 ms genau, beim Gateway dazu der Schlagabstand von 33 ms.
+- `write.last` nennt den zuletzt bekannten Befehl auch dann, wenn `open` `null` ist. Maßgeblich ist `open`; das steht jetzt in der Doku.
+
+### Nicht geprüft
+- Unverändert: Compiler, Taktquelle und `mlock`-Grenze der Maschine, Speicherdruck an der Aufrufstelle, Zeit bis zum Stopp gegen vorher.
+
+### Frage
+- **Q776-1:** Stimmst du dem Paket an `3d137814` zu, vorbehaltlich Merge-Gate und grüner CI?
