@@ -1823,6 +1823,8 @@ def _angle_stopped(ctx, c, case, job, how, prepare) -> dict:
         c.request("set_mode", mode=1)   # an error end: MANUAL clears it before the next line
         time.sleep(0.3)
     read = _vars(c, sorted(nc.G54_ROW) + [5210])
+    if stopped:                         # it may stand beside the block: straight up before the next way
+        _to(c, *c.status["joint_pos"][:2], JOG_START[2])
     return nc.eval_angle_stopped(case, read, {**PROC_G54, "R": 0.0 if stopped else PROC_G54["R"]},
                                  0.0 if stopped else 1.0, said, stopped)
 
