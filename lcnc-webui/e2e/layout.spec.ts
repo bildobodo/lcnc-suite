@@ -244,6 +244,7 @@ for (const st of NAV_STATES) {
       await area.selectOption('probe');
       const procedure = page.getByRole('combobox', { name: 'Probing procedure', exact: true });
       await expect(procedure).toBeVisible();
+      await procedure.selectOption('surface');
       const [a, p] = await Promise.all([area.evaluate(e => [(e as HTMLElement).offsetTop, (e as HTMLElement).offsetHeight]),
         procedure.evaluate(e => [(e as HTMLElement).offsetTop, (e as HTMLElement).offsetHeight])]);
       expect(a[0], 'the two selects share one row').toBe(p[0]);
@@ -255,6 +256,7 @@ for (const st of NAV_STATES) {
       const grid = page.getByRole('tablist', { name: 'Probing procedure', exact: true });
       const rows = await grid.getByRole('tab').evaluateAll(els => new Set(els.map(e => (e as HTMLElement).offsetTop)).size);
       expect(rows, 'the procedures in two rows').toBe(2);
+      await grid.getByRole('tab', { name: 'Surface', exact: true }).click();
     }
     await settleLayout(page);
     const tabs = await side.locator('[role="tab"]').evaluateAll(els => els.map(e => {
@@ -265,8 +267,9 @@ for (const st of NAV_STATES) {
       expect(t.over, `"${t.name}" is clipped by ${t.over} px`).toBeLessThanOrEqual(0);
       expect(t.h, `"${t.name}" height`).toBe(st.h);
     }
+    // the scan grid: the one procedure with a form (the shared values are in Settings, 5b)
     const [content, rows] = await side.locator('.probePanel').evaluate(el => {
-      const grid = el.querySelector<HTMLElement>(':scope > .formGrid')!;
+      const grid = el.querySelector<HTMLElement>('.formGrid')!;
       const field = grid.querySelector<HTMLElement>('.formField')!;
       const gap = parseFloat(getComputedStyle(grid).rowGap);
       return [el.clientHeight, (el.clientHeight + gap) / (field.offsetHeight + gap)];

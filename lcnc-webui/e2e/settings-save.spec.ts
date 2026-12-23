@@ -113,9 +113,8 @@ test("two pages: a change made meanwhile elsewhere is never overwritten, another
 // meanwhile is not what the OK replaces, though the form behind shows it.
 test("a number typed while the same field changes elsewhere: Apply saves nothing; another field's change goes along", async ({ page }) => {
   await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
-  const side = page.locator(".sidePane");
-  await side.getByRole("tab", { name: "Probing", exact: true }).click();
-  await side.getByRole("tab", { name: "Outside", exact: true }).click();
+  const side = settingsPanel(page, "Probing");
+  await openSettings(page, "Probing");
   const fast = side.getByLabel("Fast Feed", { exact: true }), slow = side.getByLabel("Slow Feed", { exact: true });
   const field = side.locator(".formField", { has: page.getByLabel("Fast Feed", { exact: true }) });
   const pad = page.locator(".nkStrip");
@@ -188,7 +187,7 @@ test("disarmed and armed again while a change waits: it does not go out by itsel
   expect(await saves()).toHaveLength(1);
 });
 
-test("a refused probe value: two probe starts later no save and no parameter write holds it", async ({ page }) => {
+test("a refused probe value: a probe, a calibration and a scan later no save, no parameter write and no job holds it", async ({ page }) => {
   await installHoldClock(page);
   await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
   await openSettings(page, "Probing");
@@ -203,28 +202,32 @@ test("a refused probe value: two probe starts later no save and no parameter wri
   await expect(field).toHaveClass(/fs-refused/);
   await ctl({ op: "replyFor", cmd: "save_settings", reply: null });
   const all = async () => ((await ctl({ op: "lastCmds" })).cmds ?? []) as Save[];
+  const runs = async () => (await all()).filter(c => c.cmd === "probe_run" || c.cmd === "surface_scan_run") as (Save & { vars: Record<string, number> })[];
   await closeSettings(page);
   const side = page.locator(".sidePane");
   await side.getByRole("tab", { name: "Probing", exact: true }).click();
-  await side.getByRole("tab", { name: "Outside", exact: true }).click();
-  await expect(side.locator('[data-section-line="probe"]')).toHaveText("Probe settings not saved — the defaults apply");
-  for (const n of [1, 2]) {
+  for (const [i, view] of ["Outside", "Outside", "Calibrate", "Surface"].entries()) {
+    await side.getByRole("tab", { name: view, exact: true }).click();
+    if (i === 0) await expect(side.locator('[data-section-line="probe"]')).toHaveText("Probe settings not saved — the defaults apply");
     // the button itself: closed, it sits in a wrapper that takes its class
-    const cell = side.getByRole("tabpanel").locator('button[data-control="probeCell"]').first();
+    const cell = view === "Surface" ? side.getByRole("button", { name: "Start Scan", exact: true })
+      : side.getByRole("tabpanel").locator('button[data-control="probeCell"]').first();
     await expect(cell).toBeEnabled();
     await cell.scrollIntoViewIfNeeded();
     const box = (await cell.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await holdMouse(page, 700);
-    const runs = async () => (await all()).filter(c => c.cmd === "probe_run");
-    await expect.poll(async () => (await runs()).length).toBe(n);
+    await expect.poll(async () => (await runs()).length, view).toBe(i + 1);
     // the page waits for the start's answer: closed until it comes
     await expect(cell).toBeDisabled();
-    await ctl({ op: "raw", frame: { type: "reply", cmd: "probe_run", req_id: (await runs())[n - 1]!.req_id, ok: true } });
+    const job = (await runs())[i]!;
+    await ctl({ op: "raw", frame: { type: "reply", cmd: job.cmd, req_id: job.req_id, ok: true } });
   }
   await page.clock.runFor(1000);
   expect((await saves("probe")).map(s => s.data.slowFr), "the refused save, never again").toEqual([61]);
   expect((await all()).filter(c => c.cmd === "set_params")).toEqual([]);
+  // #3015 the probe's slow feed, #3057 the scan's
+  expect((await runs()).map(c => c.vars["3015"] ?? c.vars["3057"]), "each job runs with what the gateway holds").toEqual([50, 50, 50, 50]);
 });
 
 test("the MDI history is the server's: a line of another page appears here, and neither page loses one", async ({ page, context }) => {

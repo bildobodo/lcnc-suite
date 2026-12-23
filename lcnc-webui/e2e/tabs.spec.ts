@@ -79,13 +79,13 @@ test("tab semantics: tablist, tab, tabpanel — one Tab stop, the panel named by
 
   await side.getByRole("tab", { name: "Probing", exact: true }).click();
   const probe = page.getByRole("tablist", { name: "Probing procedure", exact: true });
-  await expect(probe.getByRole("tab")).toHaveCount(8);
+  await expect(probe.getByRole("tab")).toHaveCount(7);   // the toolsetter is in Settings (package 5b)
   await expect(stops(probe)).toHaveCount(1);
   await expect(page.getByRole("tabpanel", { name: "Outside", exact: true })).toBeVisible();
 
   await page.getByTitle("Settings", { exact: true }).click();
   const sections = page.getByRole("tablist", { name: "Settings sections", exact: true });
-  await expect(sections.getByRole("tab")).toHaveCount(9);   // Macros moved to the side pane (package 5); Devices, Features (settings split)
+  await expect(sections.getByRole("tab")).toHaveCount(11);   // Macros moved to the side pane (package 5); Devices, Features (settings split); Probing, Toolsetter (5b)
   await expect(stops(sections)).toHaveCount(1);
   await sections.getByRole("tab", { name: "HAL", exact: true }).click();
   const hal = page.getByRole("tablist", { name: "HAL view", exact: true });

@@ -188,7 +188,8 @@ for (const touch of [false, true]) {
     }
     expect(problems, problems.join("\n")).toEqual([]);
     // The scan saw the forms it guards (a broken surface must not pass empty).
-    expect(fields).toBeGreaterThan(250);
+    // 201 since the shared probe values stand once, in Settings (package 5b).
+    expect(fields).toBeGreaterThan(190);
   });
 }
 

@@ -174,7 +174,8 @@ for (const { dpr, touch } of [{ dpr: 1, touch: false }, { dpr: 2, touch: false }
       await sweep("HUD", page.locator(".hudMode"));
       if (process.env.HELP_OUT) writeFileSync(`${process.env.HELP_OUT}-${touch ? "touch" : "desktop"}-${dpr}.json`, JSON.stringify(rows, null, 1));
 
-      expect(rows.length, "the sweep found the icons").toBeGreaterThan(100);
+      // 69 since the shared probe values stand once, in Settings (package 5b)
+      expect(rows.length, "the sweep found the icons").toBeGreaterThan(60);
       expect(rows.some(r => r.name === "Help: LinuxCNC parameters"), "the toolsetter line's inline \"?\" is measured").toBe(true);
       const at = (r: Row) => `${r.view} · ${r.name}`;
       const drawn = rows.filter(r => r.glyphDx !== null && r.glyphDy !== null);

@@ -147,7 +147,8 @@ test("camera off: no quick toggle, no picture, no overlay settings", async ({ pa
   await open(page, { features: ALL_ON });
   await expect(page.getByRole("button", { name: "Show camera", exact: true })).toBeVisible();
   await switchTo(off("camera"));
-  await expect(page.getByRole("button", { name: /camera/i })).toHaveCount(0);
+  // (the 3D view's own camera — its tracking button — is no part of it)
+  await expect(page.getByRole("button", { name: /^(show|hide) camera$/i })).toHaveCount(0);
   await expect(page.locator(".cameraPip, .pip")).toHaveCount(0);
   await page.getByTitle("Settings", { exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });

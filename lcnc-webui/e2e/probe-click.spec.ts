@@ -129,6 +129,30 @@ for (const key of Object.keys(PANEL_JOBS).filter(k => !k.startsWith("_"))) {
   });
 }
 
+// Package 5b: a job runs with what the gateway holds — nothing starts before
+// this connection's settings are there, and their arrival starts nothing.
+test("before the settings are read a held probe button sends nothing and says why; after them a new press starts", async ({ page }) => {
+  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === 'desktop')!, () => ctl({ op: 'settingsOnHello', on: false }));
+  const side = page.locator('.sidePane');
+  await side.getByRole('tab', { name: 'Probing', exact: true }).click();
+  const jobs = async () => (await sent()).filter(c => c.cmd === 'probe_run' || c.cmd === 'surface_scan_run').length;
+  for (const view of ['Outside', 'Surface']) {
+    await side.getByRole('tab', { name: view, exact: true }).click();
+    const button = view === 'Surface' ? side.getByRole('button', { name: 'Start Scan', exact: true })
+      : side.getByRole('tabpanel').locator('.gridCell').first();
+    await expect(button).toBeEnabled();
+    await hold(page, button);
+    await expect(page.locator('.btnHint'), view).toHaveText('Settings not read yet — try again');
+    expect(await jobs(), view).toBe(0);
+  }
+  await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { probe: PROBE_FALLBACK } } });
+  await expect(side.locator('[data-section-line="probe"]')).toContainText('the next probe writes it');
+  await page.clock.runFor(1000);
+  expect(await jobs(), 'their arrival starts nothing').toBe(0);
+  await hold(page, side.getByRole('button', { name: 'Start Scan', exact: true }));
+  await expect.poll(jobs).toBe(1);
+});
+
 // The calibration cells name their piece and where their routine starts (machine day F28,
 // P4-4, Codex R433): the boss routines start ABOVE THE CENTRE (they touch Z
 // there, then step out by half the gauge plus Step Off) — the right cell sat

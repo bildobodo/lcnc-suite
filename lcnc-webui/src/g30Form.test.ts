@@ -64,6 +64,17 @@ describe("the draft per axis (package 5b)", () => {
     expect(draft).toBeNull();
     expect(endedText(ended!, v => v.toFixed(1))).toBe("Not saved: X 120.0, Y 0.0, Z -5.0, A 0.0, C 0.0 — capture it again");
   });
+  it("an axis retyped in a captured position: still one position, of the frame it was captured in", () => {
+    const d = enterAxis(captureDraft(HERE, stored, L, CTX, 1), "Z", -7, stored, { ...CTX, kinsType: 1 }, 2);
+    expect([d.captured, d.ctx, Object.keys(d.axes)]).toEqual([true, CTX, [...L]]);
+    expect(followContext(d, { ...CTX, kinsType: 1 }).draft, "another frame ends all of it").toBeNull();
+  });
+  it("an emptied field shows empty, never the stored value", () => {
+    expect(shownG30(typed({ X: null }), stored, "X")).toBeNull();
+  });
+  it("names the value it was entered on, not the one read since", () => {
+    expect(savePayload(typed({ X: 120 }), { ...stored, X: 100.0000004 }, L)).toEqual({ values: { X: 120 }, based_on: { X: 100 } });
+  });
   it("refuses without a known basis, without a change, with an emptied field", () => {
     expect(savePayload(typed({ X: 1 }), null, L)).toEqual({ error: "Stored G30 not known — refresh first" });
     expect(savePayload(typed({ X: 1 }), { ...stored, Z: null }, L)).toEqual({ error: "Stored G30 not known — refresh first" });

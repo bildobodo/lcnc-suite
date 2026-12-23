@@ -100,6 +100,7 @@ test("a help icon's target is a 24 px square around its glyph, and the glyph nev
   await page.touchscreen.tap(5, 400);
   await expect(page.locator("html")).toHaveClass(/touch-device/);
   await page.getByRole("tab", { name: "Probing", exact: true }).click();
+  await page.getByRole("tab", { name: "Surface", exact: true }).click();   // the scan grid's fields
   const field = page.locator(".probePanel .formGrid > .formField").first();
   await field.scrollIntoViewIfNeeded();
   const r = await field.evaluate(f => {

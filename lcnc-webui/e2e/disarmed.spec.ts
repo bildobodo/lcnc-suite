@@ -388,9 +388,10 @@ test("the disarm keeps a free field's keypad and its entry; a protected field's 
   await expect(pad.locator(".nkExpr"), "and its entry").toHaveText("7");
   await pad.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(pad).toBeHidden();
-  // protected: a probe parameter (armed)
+  // protected: a probe procedure's own input (armed)
   await armedIn(page);
   await page.getByRole("tab", { name: "Probing", exact: true }).click();
+  await page.getByRole("tab", { name: "Boss/Pocket", exact: true }).click();
   const field = page.locator('input.inputField[data-control="probeParam"]:visible').first();   // a number field, not a switch
   await field.click();
   await expect(pad).toBeVisible();

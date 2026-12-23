@@ -39,6 +39,12 @@ describe("what the machine holds of the probing form (P5-2 c)", () => {
     expect(text({ version: 0, keys: {} })).toBe("Saved · the next probe writes it");
   });
 
+  it("every write refused, nothing taken: not even partly on the machine", () => {
+    const map = probeVarMap(P, 1);
+    const none = Object.fromEntries(Object.entries(map).map(([k, v]) => [k, { value: null, outcome: null, refused: v }]));
+    expect(text(booking(none))).toBe("Saved · the next probe writes it");
+  });
+
   it("a section the server never held is no 'Saved'", () => {
     expect(text({ version: 0, keys: {} }, {}, false)).toBe("Defaults · the next probe writes them");
     expect(text(booking({ "3015": { outcome: "unknown", value: null } }), {}, false)).toBe("Defaults · machine value unknown");
@@ -71,7 +77,7 @@ describe("what the machine holds of the probing form (P5-2 c)", () => {
     expect(edited(b, { diameterHint: 60 }, { diameterHint: "draft" })).toBe("Not saved yet · the next probe writes it");
     expect(edited(b, { autoZero: true }, { autoZero: "draft" })).toBe("Not saved yet · the next probe writes it");
     expect(edited(booking({ "3025": { outcome: "applied", value: 0, refused: 60 } }), { diameterHint: 60 }, { diameterHint: "draft" }))
-      .toBe("Not saved yet · partly on the machine · next probe writes it");
+      .toBe("Not saved yet · partly on the machine");
     // taken before the server held it; then it is on the machine
     const taken = booking({ "3025": { value: 60 } });
     expect(edited(taken, { diameterHint: 60 }, { diameterHint: "draft" })).toBe("Not saved yet · on the machine · 05:12");

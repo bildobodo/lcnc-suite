@@ -74,7 +74,8 @@ export function probeMachineText(s: ProbeMachineState): string {
   switch (s.kind) {
     case "machine": return `${stand} · on the machine · ${timeOfDay(s.at)}`;
     case "unknown": return `${stand} · machine value unknown`;
-    case "partly": return `${stand} · partly on the machine · next probe writes it`;
+    // a draft's line is the longest: it says the state alone, or it ran out of the narrow pane
+    case "partly": return `${stand} · partly on the machine${s.values === "draft" ? "" : " · next probe writes it"}`;
     case "next": return `${stand} · the next probe writes ${s.values === "defaults" ? "them" : "it"}`;
   }
 }

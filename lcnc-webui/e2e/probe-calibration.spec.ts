@@ -375,7 +375,7 @@ for (const vp of [DESKTOP, FULLHD, NARROW]) {
     await book({ value: 60 });
     await reads("Not saved yet · on the machine · 05:12", "the machine took 60 before the server held it");
     await book({ value: 25, refused: 60 });
-    await reads("Not saved yet · partly on the machine · next probe writes it", "its write was refused before it began");
+    await reads("Not saved yet · partly on the machine", "its write was refused before it began");
     // the server holds it, set_params still without its answer: no draft any
     // more; what the machine holds is the line's
     await ctl({ op: "raw", frame: { type: "settings_changed", settings: { probe: { diameterHint: 60 } } } });
