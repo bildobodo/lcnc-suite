@@ -619,8 +619,10 @@ def test_a_new_identity_restarts_the_clock():   # 6
 
 
 def test_a_heartbeat_wanted_silent_is_no_stall_and_restarts_the_clock():
-    w = Watch().run(500).run(3000, beat=False, beat_wanted=False)
+    w = Watch().run(500).run(3000, beat_wanted=False).run(300, beat=False, beat_wanted=False)
     assert w.out == [] and w.beat.state == L.OFF
+    w.run(50, beat=False, beat_wanted=False)    # said too long ago to hold now
+    assert w.out == [] and w.beat.state == L.UNKNOWN
     assert w.run(250, beat=False).out == []        # back on: a fresh 300 ms
     assert w.run(200, beat=False).tags == [("stall.begin", "gateway")]
 

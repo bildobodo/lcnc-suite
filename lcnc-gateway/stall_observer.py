@@ -24,7 +24,7 @@ import signal
 import sys
 import time
 from pathlib import Path
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 import lcnc_trace as _trace
 import session_bind
@@ -109,6 +109,8 @@ class Observer:
         self.incidents = Incidents([self.task, self.beat])
         self.milltask: Optional[Tuple[int, int]] = None
         self.task_count, self.task_moved, self.task_read, self.task_exact = -1, 0, 0, False
+        self.looked = 0            # when the last tick had read everything
+        self.wall_ahead = 0        # the wall clock minus the monotonic one, at that moment
         self.fd = -1
         # one buffer, held in memory: no page fault while the pipe's lock is ours
         self.buf = mmap.mmap(-1, READ_BYTES)
@@ -169,34 +171,46 @@ class Observer:
                         milltask=self.milltask[0] if self.milltask else None)
         self.unresolved = why
 
-    def see_task(self, now: int) -> None:
+    def count_task(self) -> Optional[int]:
+        """Its switches; None = not found, gone, or another process by now."""
         if self.milltask is None:
-            return self.task.see(now, None, None)
+            return None
         pid, ticks = self.milltask
         n = switches(pid)
         if n is None or session_bind.proc_start_ticks(pid) != ticks:
             self.milltask = None
+            return None
+        return n
+
+    def see_task(self, known: int, now: int, n: Optional[int], asked: int) -> None:
+        """`n` was read between `asked` and `now`: a change happened at some time
+        since the last question, by `now` at the latest."""
+        if n is None:
             return self.task.see(now, None, None)
         oldest = None
-        if n != self.task_count:           # it moved at some time since the last look
+        if n != self.task_count:
             first = self.task_count < 0    # first seen: when it last moved is not known
             oldest = now if first else self.task_read
             self.task_count, self.task_moved = n, now
             self.task_exact = not first and now - oldest <= OWN_GAP_NS
-        self.task_read = now
-        return self.task.see(now, self.milltask, self.task_moved, oldest=oldest, exact=self.task_exact)
+        self.task_read = asked
+        return self.task.see(now, self.milltask, self.task_moved, oldest=oldest, exact=self.task_exact, known=known)
 
-    def see_beat(self, now: int) -> None:
+    def see_beat(self, known: int, now: int) -> None:
         b = self.notes.beat
         if b is None:
             return self.beat.see(now, None, None)
-        return self.beat.see(now, b.ident if b.ident[0] else None, b.t, b.beating, self.notes.new_beats())
+        return self.beat.see(now, b.ident if b.ident[0] else None, b.t, b.beating, self.notes.new_beats(), known=known)
 
     # -- writing -----------------------------------------------------------
 
-    @staticmethod
-    def wall(now: int, t: int) -> int:
-        return time.time_ns() - (now - t)
+    def look_up(self, clock: Callable[[], int]) -> int:
+        """Now, on both clocks: a pair that something came between is no pair."""
+        while True:
+            before, wall, now = clock(), time.time_ns(), clock()
+            if now - before <= MS:
+                self.looked, self.wall_ahead = now, wall - now
+                return now
 
     def say(self, now: int, row: Dict[str, Any]) -> None:
         row = dict(row)
@@ -204,7 +218,7 @@ class Observer:
         for key in ("t_end", "last_move"):
             if key in row:
                 t = row.pop(key)
-                row[f"{key}_wall_ns"] = None if t is None else self.wall(now, t)
+                row[f"{key}_wall_ns"] = None if t is None else t + self.wall_ahead
         if tag in ("stall.begin", "stall.cause_added"):
             row["write"] = self.notes.write_view(now)
             if row["source"] == "gateway":
@@ -217,7 +231,7 @@ class Observer:
         if tag == "stall.begin" and row["recorded"]:
             stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
             self.path = self.folder / f"{stamp}-{os.getpid()}-{row['no']}.json"
-            self.record = {"begin_wall_ns": time.time_ns(), "gateway": [self.gateway, self.gateway_ticks],
+            self.record = {"begin_wall_ns": now + self.wall_ahead, "gateway": [self.gateway, self.gateway_ticks],
                            "milltask": self.milltask, "events": [],
                            "lead_columns": ["ms", "milltask_switches", "beat_age_ms", "beating", "begin_call",
                                             "end_call", "stand_age_ms"],
@@ -274,23 +288,33 @@ class Observer:
 
     # -- the loop ----------------------------------------------------------
 
-    def tick(self, now: int, slept: int) -> None:
-        if slept > OWN_GAP_NS:
+    def tick(self, known: int, slept: int, clock: Optional[Callable[[], int]] = None) -> None:
+        """Read everything, THEN ask what time it is, then judge: the observer
+        can lose the processor inside a tick as well as between two (Codex
+        R776). `known` = the time before the reading, `slept` = since the last
+        one was done; no clock = the reading takes no time."""
+        clock = clock or (lambda: known)
+        rows = self.drain()
+        self.resolve(known)
+        asked, count = clock(), self.count_task()
+        now = self.look_up(clock)
+        gap = slept + now - known
+        if gap > OWN_GAP_NS:               # wherever in between it was: watched from here on
+            known = now
             for s in (self.task, self.beat):
                 s.own_gap(now)
-            self.say(now, {"tag": "stall.observer_gap", "ms": round(slept / MS)})
-        for row in self.drain():
+            self.say(now, {"tag": "stall.observer_gap", "ms": round(gap / MS)})
+        for row in rows:
             self.say(now, row)
-        self.resolve(now)
-        self.see_task(now)
-        self.see_beat(now)
+        self.see_task(known, now, count, asked)
+        self.see_beat(known, now)
         n = self.notes
         self.lead.append([now, self.task_count if self.milltask else None, None if n.beat is None else round((now - n.beat.t) / MS),
                           None if n.beat is None else n.beat.beating, None if n.begin is None else n.begin.call,
                           None if n.end is None else n.end.call,
                           None if n.stand is None else round((now - n.stand.t) / MS)])
-        for row in self.incidents.tick(now):
-            self.say(now, row)
+        for row in self.incidents.tick(known):
+            self.say(known, row)
         self.sample(now)
         self.status(now)
 
@@ -300,11 +324,10 @@ class Observer:
     def run(self) -> None:
         _trace.emit("stall.observer", gateway=self.gateway, pipe=bool(self.pipe),
                     msg="watching from here on: what was before is not known")
-        last = time.monotonic_ns()
+        self.looked = time.monotonic_ns()
         while not self.stop and self.gateway_lives():
             now = time.monotonic_ns()
-            self.tick(now, now - last)
-            last = now
+            self.tick(now, now - self.looked, time.monotonic_ns)
             time.sleep(max(0, now + TICK_NS - time.monotonic_ns()) / 1e9)
         if self.record is not None:
             self.record["events"].append({"tag": "gateway_ended", "wall_ns": time.time_ns()})

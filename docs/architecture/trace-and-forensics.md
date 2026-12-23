@@ -124,7 +124,7 @@ damaged lines, `truncated_before` (the window starts before the oldest record
 kept — a RETENTION bound, no proof of lost events) and `tail_missing` (the
 capture came before the window's end).
 
-## The stall observer (M9 part 1, plan v7, Codex R712–R717, R773–R775)
+## The stall observer (M9 part 1, plan v7, Codex R712–R717, R773–R776)
 
 **Why.** "Nothing works any more" on the machine left nothing behind: the
 gateway's own lines stop with the gateway, and the binding's calls hold the GIL
@@ -166,7 +166,14 @@ was over, or when a movement was read late from the pipe; the begin says
 `last_move_wall_ns: null` when `milltask` last moved while the observer slept or
 before it was first seen — `stood_ms` is then the least), `write.slow` (every write over 40 ms), `write.unseen`,
 `stall.notes_lost`, `stall.observer_gap` (it slept itself: proves nothing,
-triggers nothing; what stood goes on standing until it is seen to move). `milltask` is the one process of that name whose argument
+triggers nothing; what stood goes on standing until it is seen to move). It can
+lose the processor inside a look as well as between two (R776), so a look reads
+everything first, asks what time it is THEN, and judges last: a movement counts
+as of the end of the reading, a standstill and the confirming second only up to
+its start, and more than 150 ms from one reading's end to the next one's is the
+gap, before anything is concluded. Both clocks are read as one pair, so a wall
+time in a record never holds a pause. "Off" (wanted silent) holds while it was
+said within 300 ms, an older word is `unknown`. `milltask` is the one process of that name whose argument
 after `-ini` is exactly this INI path, compared as bytes. A
 stand older than 150 ms says nothing about now: the command thread is then
 unknown (`open: null`), never "nothing open"; `last` beside it is the last

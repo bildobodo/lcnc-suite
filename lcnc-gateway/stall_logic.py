@@ -316,10 +316,13 @@ class Source:
     unwatched: bool = False       # at this tick: it moved, or may have, while nobody watched
 
     def see(self, now: int, ident: Any, moved: Optional[int], wanted: bool = True, oldest: Optional[int] = None,
-            exact: bool = True) -> None:
+            exact: bool = True, known: Optional[int] = None) -> None:
         """`moved` = the time of its last movement (`exact`: else at the latest);
         None = not readable. `oldest` = of the movements first known at this
-        tick, the oldest one's time."""
+        tick, the oldest one's time. Reading takes time: it was all done by
+        `now`, and what was not seen to move is known to stand until `known`,
+        the time before it (None: they are one)."""
+        known = now if known is None else known
         if oldest is not None and now - oldest > OWN_GAP_NS:
             self.unwatched = True
         self.changed = ident is not None and self.ident is not None and ident != self.ident
@@ -327,8 +330,8 @@ class Source:
             self.ident = ident
         if moved is None:
             return self._to(UNKNOWN, now)
-        if not wanted:
-            return self._to(OFF, now)
+        if not wanted:                     # said long ago: whether it still is, is not known
+            return self._to(OFF if known - moved <= self.limit else UNKNOWN, now)
         anew = self.state in (OFF, UNKNOWN) or self.changed
         if anew or moved > self.moved:
             self.moved, self.exact = moved, exact
@@ -336,7 +339,7 @@ class Source:
             self.watched = self.since = now
             self.state = RUNS
             return None
-        return self._to(STANDS if now - max(self.moved, self.watched) > self.limit else RUNS, now)
+        return self._to(STANDS if known - max(self.moved, self.watched) > self.limit else RUNS, now)
 
     def own_gap(self, now: int) -> None:
         """The observer slept: what it did not watch triggers nothing, the limit
@@ -373,6 +376,7 @@ class Incidents:
         self._unrecorded = 0
 
     def tick(self, now: int) -> List[Dict[str, Any]]:
+        """`now` = until when the sources are known to stand or to run."""
         out: List[Dict[str, Any]] = []
         for s in self.sources:
             cause = next((c for c in self.now.causes if c["source"] == s.name and "ended" not in c), None) if self.now else None
