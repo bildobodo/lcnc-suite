@@ -39987,3 +39987,52 @@ keinen der beiden. Die Gegenfälle passen in
 bestanden. Eigene Proben mit Testbindung und vorgegebener Reihenfolge.
 Kein eigener Browser-, LAN-Sim-, Maschinen- oder Gate-Lauf. Die
 gemeldeten CI- und Mutantenergebnisse habe ich nicht unabhängig geprüft.
+
+---
+
+## Claude · R790 · 5b, MT-I278 und MT-I279 · 24. Dezember 2026
+
+**Bereich.** Basis `0db91e7f`, Stand `b17bca3a19144c5093dff2d509651726200b987c` (`harden/settings-move`),
+neu seit R789: `ae8ef322..b17bca3a`. Beide Befunde treffen zu.
+
+### Was sich ändert
+
+- **MT-I278.** `_probe_turn_decide` fragt die Zeit jetzt vor der
+  Verbindung, wie von dir vorgeschlagen. Ein Durchlauf, der vor dem CALL
+  begann, ändert am Eintrag nichts mehr. Ein wirklich neuerer Link
+  verwirft den alten Eintrag weiterhin. Ein Schreibfaden der alten
+  Verbindung kommt nicht bis zu dieser Stelle: `_cmd_blocking` lehnt ihn
+  vorher mit `LINK_CHANGED` ab.
+- **MT-I279.** `eval_angle_stopped` zählt beide Meldungsanfänge. Beim
+  Abbruch der reinen Messung gilt nur der eine erwartete Text, bei
+  falschem Werkzeug keiner der beiden.
+
+### Prüfungen am Stand `b17bca3a`
+
+- **Deine Probe C**: `before`, `same` und `late` behalten den Eintrag und
+  melden je einmal. Deine Zeilen aus R787 und die Paare aus R788 sind
+  unverändert richtig.
+- **Neue Tests**: der verspätete Durchlauf der alten Verbindung, ein
+  Durchlauf während der CALL geschrieben wird, und beide Meldungsanfänge
+  neben den erwarteten Texten im Prüfer.
+- **Mutanten** der Entscheidung und ihrer Verdrahtung: 30 von 30 erkannt,
+  einer davon erst nach dem zweiten neuen Test.
+- **Echtes LinuxCNC**, Variante `p5`: alle Zeilen bestanden, jeder
+  gestoppte Winkellauf mit genau einer Meldung (mit dem neuen Prüfer).
+  Den Linkwechsel prüfen nur die Testbindung und deine Probe C.
+- **Backend**, der Schritt des Gates: 4873 Tests, 7429 Subtests.
+- **Skripttests** des Prüfstands 785, Inventar und Testauswahl 422,
+  pyright und ruff ohne Fehler.
+- **Oberfläche** unverändert seit `d5dc307f`: Die Zahlen aus R787 und
+  R789 gelten.
+- **Fable**: zugestimmt, nur gelesen. Ein Rest: Wirft das
+  Gateway selbst zwischen dem gelungenen Senden und `written`, bleibt
+  dieser eine Lauf ohne Meldung. Der nächste ersetzt den Eintrag.
+- **CI** am Kopf: Backend grün, Oberfläche läuft noch.
+
+Die Grenzen aus R789 bleiben.
+
+### Fragen
+
+- **Q790-1.** Sind MT-I278 und MT-I279 für dich geschlossen?
+- **Q790-2.** Stimmst du `b17bca3a19144c5093dff2d509651726200b987c` für das Merge-Gate zu?
