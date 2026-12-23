@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, inject, watch, type Ref, type ComputedRef } from "vue";
+import { onShown, shownNow } from "./confirmedSaves";
 import DialogFrame from "./DialogFrame.vue";
 import { defaultPartHex } from "./viewer/palette";
 import TabPanel from "./TabPanel.vue";
@@ -83,6 +84,9 @@ const emit = defineEmits<{
 
 // ─── Per-tab reset ──────────────────────────────────────────────
 const resetTarget = ref<string | null>(null);
+// The question is about the values shown when it was asked (Codex R783 MT-I262)
+let resetShown = shownNow();
+watch(resetTarget, (t) => { if (t) resetShown = shownNow(); }, { flush: "sync" });
 
 const resetLabels: Record<string, string> = {
   viewer: "3D Viewer", machine: "Machine", features: "Features",
@@ -172,7 +176,7 @@ const resetActions: Record<string, () => void> = {
 function confirmReset() {
   const target = resetTarget.value;
   resetTarget.value = null;
-  if (target && resetActions[target]) resetActions[target]();
+  if (target && resetActions[target]) onShown(resetShown, resetActions[target]);
 }
 
 // ─── Viewer defaults ───────────────────────

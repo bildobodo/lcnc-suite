@@ -8,6 +8,9 @@
 //    section is open; else after that save's decision.
 //  - No answer within 15 s: the tab asks for the settings (`get_settings`),
 //    and nothing of the section goes out until a picture decides.
+//  - An entry belongs to what its form SHOWED when it began (`shownNow`): a
+//    keypad, an open list, a dialog hands that basis over with its result
+//    (`onShown`) — a value changed elsewhere meanwhile is never replaced.
 //  - Page hide: the waiting change leaves as a keepalive POST whose answer is
 //    read like a reply — never a second time over the socket.
 import { ref } from "vue";
@@ -40,8 +43,11 @@ interface Section {
   needsArm: boolean;
   entryTimer: ReturnType<typeof setTimeout> | undefined;
   answerTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The form as last shown — a decision that changes it re-reads the forms. */
+  /** The form as last shown and the section as the server held it then — a
+   *  decision that changes either re-reads the forms (what acts depends on
+   *  the server's picture alone, MT-I264). */
   shown: string;
+  held: string;
 }
 const _all = new Map<string, Section>();
 let _armed = false;
@@ -54,21 +60,50 @@ let _formsMoved: () => void = () => {};
 export function onFormsMoved(fn: () => void): void { _formsMoved = fn; }
 
 export function registerConfirmedSection(key: string, stored: (raw: unknown) => Fields, needsArm: boolean): void {
-  _all.set(key, { key, save: new SectionSave(stored), needsArm, entryTimer: undefined, answerTimer: undefined, shown: "" });
+  _all.set(key, { key, save: new SectionSave(stored), needsArm, entryTimer: undefined, answerTimer: undefined, shown: "", held: "" });
 }
 
 /** The section's save state; undefined: not a confirmed section. */
 export function sectionSave(key: string): SectionSave | undefined { return _all.get(key)?.save; }
 
 const formJson = (s: Section): string => stableJson(s.save.form());
+const heldJson = (s: Section): string => stableJson(s.save.held());
+
+/** What every confirmed section's form shows at a moment. */
+export type ShownForms = Readonly<Record<string, Fields>>;
+/** The forms as they are now — taken when an entry begins. */
+export function shownNow(): ShownForms {
+  return JSON.parse(JSON.stringify(Object.fromEntries([..._all].map(([k, s]) => [k, s.save.form()])))) as ShownForms;
+}
+let _shown: ShownForms | null = null;
+/** Runs an entry's hand-over: what it saves was entered on `shown` (null: on
+ *  what is shown now). */
+export function onShown(shown: ShownForms | null, run: () => void): void {
+  const before = _shown;
+  _shown = shown;
+  try { run(); } finally { _shown = before; }
+}
+/** What the entry being handed over was made on (inside `onShown`), else the
+ *  forms as they are now. */
+export function entryShown(): ShownForms { return _shown ?? shownNow(); }
+/** `shown` for an entry into ONE member of a field that is a map (a key's
+ *  binding, a controller's profile): the map as it is now, that member as it
+ *  was — another member changed elsewhere does not end the entry. */
+export function onShownMember(shown: ShownForms, section: string, field: string, member: string, run: () => void): void {
+  const now = shownNow();
+  const map = { ...(now[section]?.[field] as Fields | undefined) };
+  const old = (shown[section]?.[field] as Fields | undefined)?.[member];
+  if (old === undefined) delete map[member]; else map[member] = old;
+  onShown({ ...now, [section]: { ...now[section], [field]: map } }, run);
+}
 
 /** After anything happened to a section: its status, its forms, what came
  *  due, and the next save if one waits. */
 function step(s: Section): void {
   savesVersion.value++;
   noteSectionStatus(s.key, s.save.status());
-  const json = formJson(s);
-  if (json !== s.shown) { s.shown = json; _formsMoved(); }
+  const json = formJson(s), held = heldJson(s);
+  if (json !== s.shown || held !== s.held) { s.shown = json; s.held = held; _formsMoved(); }
   for (const run of s.save.takeRuns()) run();
   if (s.entryTimer === undefined && s.save.hasOpen) flush(s);
 }
@@ -84,8 +119,13 @@ export function editSection(key: string, values: Fields,
   // a copy: the form goes on changing what it handed over
   const own = Object.fromEntries(Object.entries(values)
     .map(([f, v]) => [f, v === undefined ? undefined : JSON.parse(JSON.stringify(v)) as unknown]));
-  s.save.edit(own, { whole: opts.whole, follow: opts.follow, barred: s.needsArm && !_armed ? NOT_ARMED_ENTRY : undefined });
-  s.shown = formJson(s);           // the form that entered it shows it already
+  // the form that entered it shows it already — an entry that goes at once
+  // (its value changed elsewhere meanwhile) makes the form read again
+  const entered = { ...s.save.form() };
+  for (const [f, v] of Object.entries(own)) { if (v === undefined) delete entered[f]; else entered[f] = v; }
+  s.shown = stableJson(entered);
+  s.save.edit(own, { whole: opts.whole, follow: opts.follow, shown: _shown?.[key],
+                     barred: s.needsArm && !_armed ? NOT_ARMED_ENTRY : undefined });
   clearTimeout(s.entryTimer);
   s.entryTimer = setTimeout(() => { s.entryTimer = undefined; step(s); }, ENTRY_DELAY_MS);
   if (s.save.unclear && s.answerTimer === undefined) ask(s);
@@ -152,7 +192,7 @@ export function takePictures(settings: Record<string, unknown>, revs: Record<str
     // a frame that names no revisions is read as the version known
     const rev = revs ? (isRev(revs[s.key]) ? revs[s.key] as number : 0) : s.save.rev;
     s.save.picture({ rev, raw: settings[s.key] ?? undefined }, opts.asked);
-    s.shown = formJson(s);         // the caller re-reads every form
+    s.shown = formJson(s); s.held = heldJson(s);   // the caller re-reads every form
   }
 }
 export function settlePictures(): void { for (const s of _all.values()) step(s); }
@@ -209,8 +249,9 @@ async function post(section: string, data: Fields, base: number): Promise<Record
 export function resetConfirmedSavesForTests(): void {
   for (const [key, s] of [..._all]) {
     clearTimeout(s.entryTimer); clearTimeout(s.answerTimer);
-    _all.set(key, { ...s, save: s.save.fresh(), entryTimer: undefined, answerTimer: undefined, shown: "" });
+    _all.set(key, { ...s, save: s.save.fresh(), entryTimer: undefined, answerTimer: undefined, shown: "", held: "" });
   }
+  _shown = null;
   _armed = false;
   savesVersion.value++;
 }

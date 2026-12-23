@@ -252,6 +252,37 @@ test("Run from line: a new revision cancels the action's hold, closes the dialog
     .map(c => [c.line, (c as { entry_x?: number }).entry_x])).toEqual([[3, 20]]);
 });
 
+// Codex R783 MT-I262: what is confirmed is what was read — settings saved
+// elsewhere while the dialog is open wait for its next opening.
+test("Run from line: new presets from elsewhere change nothing in the open dialog, and it saves none back", async ({ page }) => {
+  const machine = { runFromLine: true, rflSpindleDir: "forward", rflSpindleRpm: 8000, rflSafeZ: true };
+  await ready(page, { machine });
+  const open = async () => {
+    await page.locator(".codeLine").nth(2).click();
+    await page.getByRole("button", { name: "Start L3", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Run from Line 3", exact: true });
+    return { dialog, dir: (n: string) => dialog.getByRole("radio", { name: n, exact: true }),
+             rpm: dialog.getByLabel("Spindle Speed", { exact: true }), safeZ: dialog.getByRole("checkbox") };
+  };
+  const first = await open();
+  await expect(first.rpm).toHaveValue("8000");
+  await ctl({ op: "foreignSave", section: "machine",
+              data: { ...machine, rflSpindleDir: "reverse", rflSpindleRpm: 4000, rflSafeZ: false } });
+  await page.waitForTimeout(300);
+  await expect(first.dir("Fwd")).toBeChecked();
+  await expect(first.rpm).toHaveValue("8000");
+  await expect(first.safeZ).toBeChecked();
+  await press(page, first.dialog.getByRole("button", { name: "Run from Line 3", exact: true }), HOLD_MS);
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "auto_run"))
+    .toEqual([expect.objectContaining({ line: 3, spindle_dir: "forward", spindle_speed: 8000, safe_z: true })]);
+  await page.clock.runFor(1000);
+  expect(await count("save_settings"), "the other one's safe Z stays").toBe(0);
+  const second = await open();
+  await expect(second.dir("Rev")).toBeChecked();
+  await expect(second.rpm).toHaveValue("4000");
+  await expect(second.safeZ).not.toBeChecked();
+});
+
 test("a line selection belongs to its program: another program clears it", async ({ page }) => {
   await ready(page, { machine: { runFromLine: true, rflSpindleDir: "off" } });
   await page.locator(".codeLine").nth(2).click();

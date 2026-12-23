@@ -13,7 +13,8 @@
 // the expression stays) and HIDES without confirming when the pointer or
 // the focus leaves the input area; the unconfirmed expression is then filed
 // as the owner's DRAFT and offered back, marked, on re-open.
-import { reactive } from 'vue';
+import { markRaw, reactive } from 'vue';
+import { shownNow, type ShownForms } from './confirmedSaves';
 import type { EntryConstraints } from './mathEval';
 
 export interface KeypadOpts {
@@ -53,6 +54,9 @@ export const keypadState = reactive({
   trigger: null as HTMLElement | null,
   onConfirm: null as ((v: number) => void) | null,
   onCancel: null as (() => void) | null,
+  /** What the settings forms showed when the session began: the entry is
+   *  handed over on it (confirmedSaves.ts onShown, Codex R783 MT-I262). */
+  shown: null as ShownForms | null,
   /** Set by closeKeypad(keepDraft = true): the strip files its unconfirmed
    *  expression as the owner's draft while it unmounts. */
   keepDraft: false,
@@ -86,6 +90,7 @@ export function openKeypad(opts: KeypadOpts): void {
   keypadState.trigger = opts.trigger ?? null;
   keypadState.onConfirm = opts.onConfirm;
   keypadState.onCancel = opts.onCancel ?? null;
+  keypadState.shown = markRaw(shownNow());
   keypadState.keepDraft = false;
   keypadState.locked = false;
   keypadState.seq++;
@@ -113,6 +118,7 @@ export function closeKeypad(keepDraft = false): void {
   keypadState.trigger = null;
   keypadState.onConfirm = null;
   keypadState.onCancel = null;
+  keypadState.shown = null;
 }
 
 /** Hide without confirming (the pointer or the focus left the input area,
@@ -149,17 +155,20 @@ export function closeKeypadIf(ownerId: string, reason?: string): boolean {
 // edited or the helper was hidden, and offered back — visibly as a draft —
 // when the owner is re-opened. Short-lived: dropped on confirm, cancel,
 // owner end (unmount, gate closed, disconnect).
-const _drafts = new Map<string, string>();
+const _drafts = new Map<string, { expr: string; shown: ShownForms | null }>();
 /** File the owner's unconfirmed expression. An EMPTY expression is a draft
  *  too: it is the entry after "C" — the value 0, shown as "= 0" — not "no
- *  draft" (implementation review round 2, UI-I05 A). */
-export function saveDraft(ownerId: string, expr: string): void {
-  if (ownerId) _drafts.set(ownerId, expr);
+ *  draft" (implementation review round 2, UI-I05 A). `shown`: what the
+ *  forms showed when it was begun — a draft offered back keeps it. */
+export function saveDraft(ownerId: string, expr: string, shown: ShownForms | null = null): void {
+  if (ownerId) _drafts.set(ownerId, { expr, shown });
 }
 /** The owner's draft, or null when none is filed ('' is a filed draft). */
 export function takeDraft(ownerId: string): string | null {
-  return _drafts.get(ownerId) ?? null;
+  return _drafts.get(ownerId)?.expr ?? null;
 }
+/** What the forms showed when the owner's draft was begun. */
+export function draftShown(ownerId: string): ShownForms | null { return _drafts.get(ownerId)?.shown ?? null; }
 export function dropDraft(ownerId: string): void { _drafts.delete(ownerId); }
 /** Drop every draft whose owner matches — a panel ending all its cells'
  *  contexts at once (its gate closed, it unmounted). */

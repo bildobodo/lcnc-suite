@@ -108,6 +108,43 @@ test("two pages: a change made meanwhile elsewhere is never overwritten, another
   await other.close();
 });
 
+// Codex R783 MT-I262: the number was typed over 200 — a 300 that came
+// meanwhile is not what the OK replaces, though the form behind shows it.
+test("a number typed while the same field changes elsewhere: Apply saves nothing; another field's change goes along", async ({ page }) => {
+  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
+  const side = page.locator(".sidePane");
+  await side.getByRole("tab", { name: "Probing", exact: true }).click();
+  await side.getByRole("tab", { name: "Outside", exact: true }).click();
+  const fast = side.getByLabel("Fast Feed", { exact: true }), slow = side.getByLabel("Slow Feed", { exact: true });
+  const field = side.locator(".formField", { has: page.getByLabel("Fast Feed", { exact: true }) });
+  const pad = page.locator(".nkStrip");
+  const type = async (n: string) => { for (const d of n) await pad.getByRole("button", { name: d, exact: true }).click(); };
+  const apply = () => pad.getByRole("button", { name: "Apply", exact: true }).click();
+  const all = async () => ((await ctl({ op: "lastCmds" })).cmds ?? []) as Save[];
+  await fast.click(); await type("210"); await apply();
+  await expect.poll(async () => (await saves("probe")).length).toBe(1);
+  const held = (await saves("probe"))[0]!.data;
+  await expect(field).not.toHaveClass(/fs-/);        // saved and pictured
+  await ctl({ op: "clearCmds" });
+
+  await fast.click(); await type("250");
+  await ctl({ op: "foreignSave", section: "probe", data: { ...held, fastFr: 300 } });
+  await expect(fast, "the form behind follows").toHaveValue("300");
+  await apply();
+  await expect(fast).toHaveValue("300");
+  await expect(side.locator(".sectionLine")).toHaveText("Not saved: the setting changed meanwhile");
+  await page.waitForTimeout(400);                   // past the entry's 300 ms
+  expect(await all().then(cs => cs.filter(c => ["save_settings", "set_params"].includes(c.cmd!)))).toEqual([]);
+
+  // hidden and taken up again, the draft is still the entry begun over 300
+  await fast.click(); await type("260");
+  await pad.getByRole("button", { name: "Close keyboard", exact: true }).click();
+  await ctl({ op: "foreignSave", section: "probe", data: { ...held, fastFr: 300, slowFr: 71 } });
+  await expect(slow).toHaveValue("71");
+  await fast.click(); await apply();
+  await expect.poll(async () => (await saves("probe")).map(s => [s.data.fastFr, s.data.slowFr])).toEqual([[260, 71]]);
+});
+
 test("disarmed and armed again while a change waits: it does not go out by itself", async ({ page }) => {
   const k = await openKeyboard(page);
   await ctl({ op: "settingsEcho", on: false });

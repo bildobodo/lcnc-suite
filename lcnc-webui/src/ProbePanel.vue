@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, inject, onMounted, onUnmounted, watch, type Ref } from "vue";
+import { onShown, shownNow } from "./confirmedSaves";
 import DialogFrame from "./DialogFrame.vue";
 import MachineBtn from "./MachineBtn.vue";
 import { fmtNum, NO_VALUE } from "./format";
@@ -98,10 +99,13 @@ const compOnlyNote = computed(() => surfaceFull.value ? null
 
 // ─── Reset confirmation ──────────────────────────────────────────
 const resetTarget = ref<string | null>(null);
+// The question is about the values shown when it was asked (Codex R783 MT-I262)
+let resetShown = shownNow();
+watch(resetTarget, (t) => { if (t) resetShown = shownNow(); }, { flush: "sync" });
 function confirmReset() {
   const target = resetTarget.value;
   resetTarget.value = null;
-  if (target === "toolsetter") clearToolsetterDefaults();
+  if (target === "toolsetter") onShown(resetShown, clearToolsetterDefaults);
   else if (target === "cal") void calReset();
 }
 

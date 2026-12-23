@@ -706,7 +706,7 @@
     {"id": "S4", "kind": "Wirkung", "text": "Eine Änderung, die beim Verlassen der Seite noch wartet, wird gespeichert und steht nach dem nächsten Öffnen da.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "settings-save.spec.ts", "title": "a page left with a change in its 300 ms: the change is there when the page is opened again"}]}
    ]},
   {"id": "F-DEVICES", "area": "oberflaeche", "name": "Geräteliste: dieses Gerät speichern und benennen, Simulation schalten, andere Geräte verwalten",
-   "atoms": ["control:DevicesSettings.vue|*=12", "cmd:device_save", "cmd:device_rename", "cmd:device_reset", "cmd:device_delete",
+   "atoms": ["control:DevicesSettings.vue|*=13", "cmd:device_save", "cmd:device_rename", "cmd:device_reset", "cmd:device_delete",
              "http:GET /devices", "listener:deviceToken.ts:window.storage", "setting:simulation.enabled"],
    "statements": [
     {"id": "S1", "kind": "Ablehnung", "text": "Ein verbundenes Gerät wird nie gelöscht; ein anderes Gerät ändert nur ein freigegebener Schreiber, das eigene braucht kein Arm.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_button_gates_b.py", "title": "test_a_connected_device_is_never_deleted"}, {"layer": "gateway", "file": "test_button_gates_b.py", "title": "test_another_device_needs_an_armed_writer"}, {"layer": "gateway", "file": "test_device_profiles.py", "title": "test_a_connected_device_is_never_deleted_and_an_offline_one_only_armed"}, {"layer": "browser", "file": "devices.spec.ts", "title": "another device: its simulation, rename and reset need arm — a connected one's too; a connected one is never deleted"}]},

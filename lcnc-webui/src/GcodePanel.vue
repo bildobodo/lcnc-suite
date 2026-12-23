@@ -12,6 +12,7 @@ import { closeTextSessionIf, EDITOR_OWNER } from "./inputSession";
 import { splitSubLines, expansionAllowed, totalRows, rowAt, rowForMain, rowForSub, type SubExpansion } from "./subRows";
 import { usePermissions } from "./permissions";
 import { loadMachineDraft, saveMachineDefaults, settingsVersion } from "./defaults";
+import { onShown, shownNow } from "./confirmedSaves";
 import { confirmedToolsetter } from "./toolsetterVars";
 import { scanToolchangesBefore, scanEntryPositionBefore, revisionParts, type RflToolchangeScan, type RflEntryScan, type RflRunOptions } from "./gcodeRfl";
 import { highlightGcode, type Token } from "./gcodeHighlight";
@@ -874,7 +875,12 @@ function readRflDefaults() {
 }
 // Server-synced settings arrive after setup (settings_init on every WS
 // connect): re-read, or the dialog keeps a stale snapshot.
-watch(settingsVersion, readRflDefaults);
+// Not while the dialog is open: its choices are the operator's, and what they
+// confirm is what they read (Codex R783 MT-I262) — the next opening shows it.
+let rflUnread = false;
+watch(settingsVersion, () => { if (showRunDialog.value) rflUnread = true; else readRflDefaults(); });
+watch(showRunDialog, (open) => { if (!open && rflUnread) { rflUnread = false; readRflDefaults(); } });
+let rflOpened = { safeZ: true, shown: shownNow() };
 
 onMounted(() => {
   readRflDefaults();
@@ -911,6 +917,7 @@ function onStartClick() {
     rflEntry.value = props.gcodeContent
       ? scanEntryPositionBefore(props.gcodeContent, selectedLine.value)
       : null;
+    rflOpened = { safeZ: dialogSafeZ.value, shown: shownNow() };
     showRunDialog.value = true;
   } else {
     emit("cycleStart");
@@ -925,8 +932,9 @@ function confirmRunFromLine() {
   const programId = props.programId;
   if (!selectedLine.value || rflBlocked.value || programLoading.value || !parts || !programId) return;
   const program = { ...parts, source: props.programTextSource, programId };
-  if (loadMachineDraft().rflSafeZ !== dialogSafeZ.value) {
-    saveMachineDefaults({ rflSafeZ: dialogSafeZ.value });
+  // Only a choice made HERE is a new default, on what the dialog opened with.
+  if (rflOpened.safeZ !== dialogSafeZ.value) {
+    onShown(rflOpened.shown, () => saveMachineDefaults({ rflSafeZ: dialogSafeZ.value }));
   }
   emit("runFromLine", {
     line: selectedLine.value,

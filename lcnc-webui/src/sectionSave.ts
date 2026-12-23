@@ -28,11 +28,15 @@ interface Change {
   value: unknown;           // undefined = the field is deleted
   origin: unknown;          // the server's value it was typed on (undefined = none)
   after: number | null;     // its predecessor in the same field, still on its way
-  group: number | null;     // a reset: its fields stand and fall together
+  group: Group | null;      // a reset: its fields stand and fall together
   state: ChangeState;
   why: string;              // barred: the reason
   red: boolean;             // barred: the server refused exactly this change
 }
+
+/** A reset: `keys` = every field the form held when it was asked for — one
+ *  that appears later was entered elsewhere (MT-I263). */
+interface Group { keys: Set<string> }
 
 interface Flight { reqId: string; base: number; data: Fields; ids: Map<string, number>; unclear: boolean }
 
@@ -89,6 +93,8 @@ export class SectionSave {
     return out;
   }
   get confirmedRaw(): unknown { return this.confirmed.raw; }
+  /** The section as the SERVER holds it — what acts. */
+  held(): Fields { return this.stored(this.confirmed.raw); }
   get rev(): number { return Math.max(0, this.known.rev); }
   get busy(): boolean { return this.flight !== null; }
   get unclear(): boolean { return this.flight?.unclear === true; }
@@ -121,10 +127,13 @@ export class SectionSave {
   // ── the operator ──────────────────────────────────────────────────
   /** An entry into these fields (undefined = delete it): a change of its own
    *  each, also when the value is the one shown. `barred`: no save can take
-   *  it now (not armed). Returns the change numbers. */
-  edit(values: Fields, opts: { whole?: boolean; barred?: string; follow?: () => void } = {}): Map<string, number> {
-    const shown = this.stored(this.confirmed.raw);
-    const group = opts.whole ? ++_nextId : null;
+   *  it now (not armed). `shown`: the form as the operator saw it when the
+   *  entry BEGAN (a keypad opened, a dialog) — a value that changed elsewhere
+   *  since then is no longer what was typed over (MT-I262). Returns the
+   *  change numbers. */
+  edit(values: Fields, opts: { whole?: boolean; barred?: string; follow?: () => void; shown?: Fields } = {}): Map<string, number> {
+    const shown = opts.shown ?? this.stored(this.confirmed.raw);
+    const group = opts.whole ? { keys: new Set([...Object.keys(this.form()), ...Object.keys(values)]) } : null;
     const ids = new Map<string, number>();
     for (const [f, value] of Object.entries(values)) {
       const prev = this.changes.get(f);
@@ -140,8 +149,8 @@ export class SectionSave {
       this.orders = this.orders.filter(o => !o.ids.has(f));
     }
     this.note = null;
-    if (opts.barred) this.settle();
-    else if (opts.follow) this.orders.push({ ids, run: opts.follow, values: { ...values }, base: null, okRev: null });
+    if (opts.follow && !opts.barred) this.orders.push({ ids, run: opts.follow, values: { ...values }, base: null, okRev: null });
+    if (opts.barred || opts.shown) this.settle();
     return ids;
   }
 
@@ -195,6 +204,7 @@ export class SectionSave {
     const fl = this.flight;
     if (fl?.reqId !== reqId) return false;
     this.flight = null;
+    if (this.note?.why === NO_ANSWER) this.note = null;   // it came after all (MT-I265)
     if (a.kind === "ok") {
       this.everSaved = true;
       if (a.rev > this.known.rev) this.known = { rev: a.rev, raw: fl.data };
@@ -296,24 +306,30 @@ export class SectionSave {
    *  version — the field as it was when typed: it stands; the change's own
    *  value: done; anything else: the server's value holds, the change goes.
    *  A barred change to the very value the server holds has nothing left to
-   *  save: it goes without a word. */
+   *  save: it goes without a word. A RESET is judged as ONE change over all
+   *  its fields, before any of them alone: one that moved — also to its own
+   *  target — or a field entered since ends the whole of it (MT-I263). */
   private settle(): void {
     if (this.flight) return;
     const now = this.stored(this.known.raw);
-    for (const [f, c] of [...this.changes]) {
-      if (c.state !== "open" && c.state !== "barred" || this.changes.get(f) !== c) continue;
-      const stands = same(now[f], c.origin);
-      if (same(now[f], c.value) && (!stands || c.state === "barred")) {
-        // shown until a picture brings it: the form never steps back to an older value
-        c.state = "accepted";
-        this.orders = this.orders.filter(o => o.ids.get(f) !== c.id);
+    const waiting = [...this.changes].filter(([, c]) => c.state === "open" || c.state === "barred");
+    const units = new Map<Group | Change, [string, Change][]>();
+    for (const m of waiting) units.set(m[1].group ?? m[1], [...(units.get(m[1].group ?? m[1]) ?? []), m]);
+    for (const [unit, members] of units) {
+      const stands = members.every(([f, c]) => same(now[f], c.origin))
+        && (!("keys" in unit) || Object.keys(now).every(k => unit.keys.has(k) || this.changes.has(k)));
+      const there = members.every(([f, c]) => same(now[f], c.value));
+      if (there && (!stands || members.every(([, c]) => c.state === "barred"))) {
+        for (const [f, c] of members) {
+          // shown until a picture brings it: the form never steps back to an older value
+          c.state = "accepted";
+          this.orders = this.orders.filter(o => o.ids.get(f) !== c.id);
+        }
         if (!stands) this.everSaved = true;
-        continue;
+      } else if (!stands) {
+        for (const [f, c] of members) this.drop(f, c);
+        this.note = { why: CHANGED_MEANWHILE, blocked: false };
       }
-      if (stands) continue;
-      for (const [g, d] of [...this.changes])
-        if (g === f || c.group !== null && d.group === c.group && d.state !== "accepted") this.drop(g, d);
-      this.note = { why: CHANGED_MEANWHILE, blocked: false };
     }
     this.dropAccepted();
   }

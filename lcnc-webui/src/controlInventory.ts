@@ -256,7 +256,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "MachineRadio.vue|input|@pointerdown=explain v-model=model :disabled=isDisabled":
     ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one"],
   // ── MachineSelect.vue ──
-  "MachineSelect.vue|select|@pointerdown=explain v-model=model :disabled=isDisabled":
+  "MachineSelect.vue|select|@keydown=begin @pointerdown=begin(); explain($event) v-model=choice :disabled=isDisabled":
     ["internal", "the catalog component's own element: disabled by its catalog gate (isDisabled), or the explanation affordance of a dimmed one"],
   // ── MachineSlider.vue ──
   "MachineSlider.vue|input|@blur=onBlur @change=onNativeChange @contextmenu.prevent= @input=onInput @keydown=onKeyDown @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled":
@@ -426,6 +426,8 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "ScrubBar.vue|MachineBtn:scrub|@click=emit('open-sim-tab')":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
   // ── DevicesSettings.vue ──
+  "DevicesSettings.vue|MachineBtn:retry|@click=loadDevices":
+    ["read", "reads the device list again after a failed read"],
   "DevicesSettings.vue|MachineInput:deviceSetting|v-model=newName":
     ["draft", "the name an UNSAVED device is saved under (M8): a field of this tab until Save device"],
   "DevicesSettings.vue|MachineBtn:deviceOwnAction|@click=saveDevice":

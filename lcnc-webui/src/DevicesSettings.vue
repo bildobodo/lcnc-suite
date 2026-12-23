@@ -106,7 +106,6 @@ async function loadDevices() {
     endOtherSaves(seq);
   } catch (e) {
     if (!current()) return;
-    endOtherSaves(seq);
     listError.value = `Device list not read — ${(e as Error).message}`;
   }
 }
@@ -133,7 +132,8 @@ function seen(d: DeviceRow): string {
 
 /** Another device's switch on its way: closed until its answer AND a list
  *  read after it — the row's revision is the next save's base (package 5a).
- *  The value: the first list read that ends it. */
+ *  The value: the first list read that ends it; one that FAILED ends nothing,
+ *  the row still shows the old value and revision (MT-I266) — Retry reads. */
 const otherSaves = ref(new Map<string, number>());
 function endOtherSaves(seq: number) {
   for (const [id, from] of [...otherSaves.value]) if (seq >= from) otherSaves.value.delete(id);
@@ -190,7 +190,10 @@ async function confirmAsk() {
     <div class="stack-controls" data-devices="list">
       <div class="sub">Devices</div>
       <div class="settingDesc">How a browser looks, its macro bar and its simulation are its own once it is saved as a device. A new browser runs on the defaults, without the simulation, until it is saved. Changing another device needs Arm; a device is deleted only by hand, never while it is connected.</div>
-      <div v-if="listError" class="statusNote error" role="status">{{ listError }}</div>
+      <div v-if="listError" class="row-controls">
+        <div class="statusNote error" role="status">{{ listError }}</div>
+        <MachineBtn type="retry" @click="loadDevices">Retry</MachineBtn>
+      </div>
       <div class="dataTable">
         <table>
           <thead><tr><th class="rowMark" aria-label="This device"></th><th>Name</th><th>Last address</th><th>Last seen</th><th>Simulation</th><th aria-label="Actions"></th></tr></thead>

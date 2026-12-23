@@ -13153,11 +13153,13 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Tests.** `test_rfl_spindle.py` (the book), `test_rfl_spindle_gateway.py` (both paths through the real write thread and stop lane), `statusStore.test.ts` and `feedback-channels.spec.ts` (the message).
 
-## 2026-12-23 — A stored setting is saved field by field, on the version it was typed on (package 5a, plan v5, Codex R779–R782)
+## 2026-12-23 — A stored setting is saved field by field, on the version it was typed on (package 5a, plan v5, Codex R779–R783)
 
 **What was wrong.** A form saved its whole section. Two pages with the same section open overwrote each other's fields without a word; a probe start saved the form's draft again on the way; a save whose answer never came was sent once more over a value someone else had set meanwhile.
 
 **Decision.** For every section that acts only once the gateway holds it, a change is a field, with the server's value it was typed on. One save per section is open; the gateway takes it only on exactly the current revision. If another writer changed the same field since, the operator's entry is dropped and said ("the setting changed meanwhile"); another field's change stays. A change that was refused, barred by a disarm or never confirmed is not sent again by itself.
+
+**An entry begins before it is handed over (Codex R783).** The first build took the origin at the hand-over. A number typed on the keypad over 200 then replaced a 300 that had arrived behind the keypad, without a word. The keypad, its draft and every dialog that ends in a save now carry what the form showed when they were opened. An open Run-from-line dialog keeps its choices when settings arrive. A reset falls as a whole when any of its fields was changed elsewhere, also when that change went to the reset's own value.
 
 **Rejected.** Merging in the gateway: it does not know what the operator saw. A revision alone as the proof of a conflict: every other field's save would refuse this one. Repeating an unanswered save: it can undo a newer value. Several saves on their way at once (plan v3): an answer then no longer says which version a later one stood on (Codex R780).
 

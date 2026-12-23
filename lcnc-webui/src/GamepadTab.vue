@@ -20,6 +20,7 @@ import MachineSlider from "./MachineSlider.vue";
 import MachineSelect from "./MachineSelect.vue";
 import GamepadLiveInput from "./GamepadLiveInput.vue";
 import GamepadMapWizard from "./GamepadMapWizard.vue";
+import { entryShown, onShownMember, shownNow } from "./confirmedSaves";
 import DialogFrame from "./DialogFrame.vue";
 import { fmtPct, NO_VALUE } from "./format";
 import { viewerInit } from "./lcncWs";
@@ -73,13 +74,21 @@ function setInverted(letter: string, v: boolean) {
   emit('setGamepadConfig', { [invertKey(letter)]: v });
 }
 
-function onGpMappingChanged() {
+function onGpMappingChanged(key: keyof GamepadMapping) {
   if (!props.gamepadConfig) return;
-  emit("setGamepadConfig", { mapping: { ...gpMapping } });
+  onShownMember(entryShown(), "gamepad", "mapping", key, () => emit("setGamepadConfig", { mapping: { ...gpMapping } }));
 }
 
 // ── Per-controller mapping profiles ──
 const showWizard = ref(false);
+// A mapping run and the remove question take their time: what they end with
+// was made on the profile shown when they were opened — one mapped elsewhere
+// meanwhile stays, and the header says so (Codex R783 MT-I262).
+let profileShown = shownNow();
+function openWizard() { profileShown = shownNow(); showWizard.value = true; }
+function saveProfile(id: string, profiles: Record<string, GamepadProfile>) {
+  onShownMember(profileShown, "gamepad", "profiles", id, () => emit("setGamepadConfig", { profiles }));
+}
 // Settings asks before it closes over a running wizard (UI-K16): the wizard
 // lives and dies with this tab's parent dialog.
 defineExpose({ wizardOpen: () => showWizard.value });
@@ -95,20 +104,19 @@ const MAPPING_STATUS: Record<MappingSource, string> = {
 function onWizardSave(p: GamepadProfile) {
   showWizard.value = false;
   if (!props.gamepadConfig) return;
-  const profiles = { ...(props.gamepadConfig.profiles ?? {}), [p.id]: p };
-  emit("setGamepadConfig", { profiles });
+  saveProfile(p.id, { ...(props.gamepadConfig.profiles ?? {}), [p.id]: p });
 }
 
 // Removing a mapped profile asks first (P1); a DialogFrame stacks over
 // Settings.
 const removeConfirm = ref(false);
-function requestRemoveProfile() { removeConfirm.value = true; }
+function requestRemoveProfile() { profileShown = shownNow(); removeConfirm.value = true; }
 function removeProfile() {
   removeConfirm.value = false;
   if (!props.gamepadConfig || !props.gamepadName) return;
   const profiles = { ...(props.gamepadConfig.profiles ?? {}) };
   delete profiles[props.gamepadName];
-  emit("setGamepadConfig", { profiles });
+  saveProfile(props.gamepadName, profiles);
 }
 
 // Raw diagnostics — proves whether the device delivers ANY data to the
@@ -144,7 +152,7 @@ const rawSummary = computed(() => {
           {{ gamepadMappingSource ? MAPPING_STATUS[gamepadMappingSource] : '' }}
         </div>
         <div class="row-controls">
-          <MachineBtn type="settingInlineMd" @click="showWizard = true">Map Buttons…</MachineBtn>
+          <MachineBtn type="settingInlineMd" @click="openWizard">Map Buttons…</MachineBtn>
           <MachineBtn v-if="hasProfile" type="profileRemove" @click="requestRemoveProfile">Remove Profile</MachineBtn>
           <DialogFrame v-if="removeConfirm" kind="confirm" title="Remove profile?" danger @close="removeConfirm = false">
             <div class="dialogBody">The button and stick mapping for <strong>{{ gamepadName }}</strong> will be deleted. This cannot be undone.</div>
@@ -214,7 +222,7 @@ const rawSummary = computed(() => {
                 class="gpActionSelect"
                 :aria-label="`${label} action`"
                 v-model="gpMapping[key]"
-                @update:modelValue="onGpMappingChanged"
+                @update:modelValue="onGpMappingChanged(key)"
               >
                 <option v-for="a in GAMEPAD_ACTIONS" :key="a.value" :value="a.value">{{ a.label }}</option>
               </MachineSelect>

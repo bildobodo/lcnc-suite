@@ -10,6 +10,7 @@
 // the global listener is fine because it only acts when listeningAction
 // is non-null (the user is actively binding a key).
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
+import { onShownMember, shownNow } from "./confirmedSaves";
 import {
   type KeyboardDefaults, type KeyboardAction,
   KEYBOARD_ACTION_LABELS, formatKeyName, ESTOP_KEY,
@@ -39,6 +40,9 @@ const kbConfig = ref<KeyboardDefaults>(cloneKb(props.kbConfig));
 watch(() => props.kbConfig, (cfg) => { kbConfig.value = cloneKb(cfg); }, { deep: true });
 
 const listeningAction = ref<KeyboardAction | null>(null);
+// The key is bound on what the table showed when the capture began: this
+// action bound elsewhere meanwhile stays (Codex R783 MT-I262).
+let captureShown = shownNow();
 const captureError = ref("");
 let captureErrorTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -82,6 +86,7 @@ function startCapture(action: KeyboardAction, e?: Event) {
   if (action === "estop") return;  // fixed to Escape — not re-bindable
   if (bindReason.value) { explainAt(e, bindReason.value); return; }
   listeningAction.value = action;
+  captureShown = shownNow();
   captureError.value = "";
   if (captureErrorTimer) clearTimeout(captureErrorTimer);
 }
@@ -111,9 +116,10 @@ function handleCapture(e: KeyboardEvent) {
     return;
   }
 
-  kbConfig.value.mapping[listeningAction.value] = e.key;
+  const action = listeningAction.value;
+  kbConfig.value.mapping[action] = e.key;
   listeningAction.value = null;
-  saveMapping();
+  onShownMember(captureShown, "keyboard", "mapping", action, saveMapping);
 }
 
 function showCaptureError(msg: string) {

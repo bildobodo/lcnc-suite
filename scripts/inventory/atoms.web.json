@@ -216,6 +216,9 @@
      ]
     },
     {
+     "id": "control:DevicesSettings.vue|MachineBtn:retry|@click=loadDevices"
+    },
+    {
      "id": "control:DevicesSettings.vue|MachineInput:{askOwn ? 'deviceSetting' : 'deviceSettingOther'}|v-model=ask.name"
     },
     {
@@ -273,10 +276,10 @@
      "id": "control:GamepadTab.vue|MachineBtn:profileRemove|@click=requestRemoveProfile"
     },
     {
-     "id": "control:GamepadTab.vue|MachineBtn:settingInlineMd|@click=showWizard = true"
+     "id": "control:GamepadTab.vue|MachineBtn:settingInlineMd|@click=openWizard"
     },
     {
-     "id": "control:GamepadTab.vue|MachineSelect:inputConfig|@update:modelValue=onGpMappingChanged v-model=gpMapping[key]",
+     "id": "control:GamepadTab.vue|MachineSelect:inputConfig|@update:modelValue=onGpMappingChanged(key) v-model=gpMapping[key]",
      "family": [
       "(label, key) in GP_BTN_LABELS"
      ]
@@ -562,7 +565,7 @@
      "id": "control:MachineRadio.vue|input|@pointerdown=explain v-model=model :disabled=isDisabled"
     },
     {
-     "id": "control:MachineSelect.vue|select|@pointerdown=explain v-model=model :disabled=isDisabled"
+     "id": "control:MachineSelect.vue|select|@keydown=begin @pointerdown=begin(); explain($event) v-model=choice :disabled=isDisabled"
     },
     {
      "id": "control:MachineSlider.vue|input|@blur=onBlur @change=onNativeChange @contextmenu.prevent= @input=onInput @keydown=onKeyDown @lostpointercapture=onPointerEnd @pointercancel=onPointerEnd @pointerdown=onPointerDown @pointermove=onPointerMove @pointerup=onPointerEnd :disabled=isDisabled"

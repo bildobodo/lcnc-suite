@@ -280,6 +280,127 @@ describe("the stored form (MT780-04)", () => {
     s.picture({ rev: 2, raw: { x: 1, y: 3 } });
     expect([send(s), s.form(), s.reason()]).toEqual([null, { x: 1, y: 3 }, CHANGED_MEANWHILE]);
   });
+  // Codex R783 MT-I263
+  it.each<[string, Fields, Fields | null]>([
+    ["to its own target", { x: 0, y: 2 }, null],
+    ["to its own target and back", { x: 0, y: 2 }, { x: 1, y: 2 }],
+  ])("a foreign change %s ends the whole reset too: never a part of it", (_n, foreign, then) => {
+    const s = at1({ x: 1, y: 2 }, asEntered);
+    s.edit({ x: 0, y: 0 }, { whole: true });
+    s.picture({ rev: 2, raw: foreign });
+    if (then) s.picture({ rev: 3, raw: then });
+    expect([send(s), s.form(), s.reason()]).toEqual([null, then ?? foreign, CHANGED_MEANWHILE]);
+  });
+  it("a field entered elsewhere since the reset was asked for ends it", () => {
+    const s = at1({ x: 1 }, asEntered);
+    s.edit({ x: undefined }, { whole: true });
+    s.picture({ rev: 2, raw: { x: 1, later: 5 } });
+    expect([send(s), s.form(), s.reason()]).toEqual([null, { x: 1, later: 5 }, CHANGED_MEANWHILE]);
+  });
+  it("a field the reset does not name, there all along, is none of that", () => {
+    const s = at1({ x: 1, old: 5 }, asEntered);
+    s.edit({ x: 0 }, { whole: true });
+    s.picture({ rev: 2, raw: { x: 1, old: 5 } });
+    expect(send(s)).toMatchObject({ data: { x: 0, old: 5 }, base: 2 });
+  });
+  it("elsewhere everything was brought to the target: done, nothing said", () => {
+    const s = at1({ x: 1, y: 2 }, asEntered);
+    s.edit({ x: 0, y: 0 }, { whole: true });
+    s.picture({ rev: 2, raw: { x: 0, y: 0 } });
+    expect([send(s), s.reason(), s.touched]).toEqual([null, null, false]);
+  });
+  it("refused, one of its fields at the target already: it stays one, until a new entry", () => {
+    const s = at1({ x: 1, y: 0 }, asEntered);
+    s.edit({ x: 0, y: 0 }, { whole: true });
+    s.answer(send(s)!.reqId, refuse());
+    expect([s.refused("x"), s.refused("y"), s.payload()]).toEqual(["out of range", "out of range", null]);
+    s.picture({ rev: 2, raw: { x: 1, y: 3 } });
+    expect([s.form(), s.reason()]).toEqual([{ x: 1, y: 3 }, CHANGED_MEANWHILE]);
+  });
+  it("asked behind this tab's own open save of a new field: that one is no foreign entry", () => {
+    const s = at1({ x: 1 }, asEntered);
+    s.edit({ y: 5 });
+    const a = send(s)!;
+    s.edit({ x: undefined, y: undefined }, { whole: true });
+    s.answer(a.reqId, { kind: "ok", rev: 2 });
+    s.picture({ rev: 2, raw: { x: 1, y: 5 } });
+    expect(send(s)).toMatchObject({ data: {}, base: 2 });
+  });
+});
+
+describe("an entry begun earlier: what its form showed then is its origin (Codex R783 MT-I262)", () => {
+  const begin = () => { const s = at1(); return { s, shown: s.form() }; };
+  it("the field changed elsewhere before OK: no save, no follow-up, the server's value shown, said", () => {
+    const { s, shown } = begin(), run = vi.fn();
+    s.picture({ rev: 2, raw: { feed: 300, dia: 0 } });
+    s.edit({ feed: 250 }, { shown, follow: run });
+    expect([send(s), s.form().feed, s.reason(), s.touched]).toEqual([null, 300, CHANGED_MEANWHILE, false]);
+    s.picture({ rev: 3, raw: { feed: 250, dia: 0 } });      // the other one comes to the same number
+    expect(s.takeRuns()).toEqual([]);
+  });
+  it("another field changed: the entry goes out with it", () => {
+    const { s, shown } = begin();
+    s.picture({ rev: 2, raw: { feed: 200, dia: 7 } });
+    s.edit({ feed: 250 }, { shown });
+    expect(send(s)).toMatchObject({ data: { feed: 250, dia: 7 }, base: 2 });
+  });
+  it("changed and put back: it is what was typed over", () => {
+    const { s, shown } = begin();
+    s.picture({ rev: 2, raw: { feed: 300, dia: 0 } }); s.picture({ rev: 3, raw: { feed: 200, dia: 0 } });
+    s.edit({ feed: 250 }, { shown });
+    expect(send(s)).toMatchObject({ data: { feed: 250 }, base: 3 });
+  });
+  it("behind an open save: judged once that is decided", () => {
+    const { s, shown } = begin();
+    s.edit({ dia: 5 });
+    const a = send(s)!;
+    s.picture({ rev: 2, raw: { feed: 200, dia: 5 } }); s.picture({ rev: 3, raw: { feed: 300, dia: 5 } });
+    s.edit({ feed: 250 }, { shown });
+    s.answer(a.reqId, { kind: "ok", rev: 2 });
+    expect([send(s), s.form().feed, s.reason()]).toEqual([null, 300, CHANGED_MEANWHILE]);
+  });
+  it("begun over this tab's own entry on its way: that entry's rules hold", () => {
+    const s = at1();
+    s.edit({ feed: 300 });
+    const a = send(s)!, shown = s.form();
+    s.edit({ feed: 250 }, { shown });
+    s.answer(a.reqId, { kind: "ok", rev: 2 });
+    expect(send(s)).toMatchObject({ data: { feed: 250 }, base: 2 });
+  });
+  it("a reset asked for on other values than it would now replace: gone", () => {
+    const { s, shown } = begin();
+    s.picture({ rev: 2, raw: { feed: 200, dia: 7 } });
+    s.edit({ feed: 1, dia: 1 }, { whole: true, shown });
+    expect([send(s), s.form(), s.reason()]).toEqual([null, { feed: 200, dia: 7 }, CHANGED_MEANWHILE]);
+  });
+});
+
+describe("an answer after 'no answer' was said (Codex R783 MT-I265)", () => {
+  const lost = () => { const s = at1(); s.edit({ feed: 300 }); const a = send(s)!; s.noAnswer(a.reqId); s.unanswered(); return { s, a }; };
+  const PIC = { rev: 2, raw: { feed: 300, dia: 0 } };
+  it("the ok ends the line, whichever of answer and picture comes first", () => {
+    for (const pictureFirst of [false, true]) {
+      const { s, a } = lost();
+      expect(s.reason()).toBe(NO_ANSWER);
+      if (pictureFirst) s.picture(PIC, true);
+      s.answer(a.reqId, { kind: "ok", rev: 2 });
+      if (!pictureFirst) { expect(s.reason()).toBeNull(); s.picture(PIC, true); }
+      expect([s.reason(), s.status()?.state, s.form().feed]).toEqual([null, "saved", 300]);
+    }
+  });
+  it("another line than that one stays", () => {
+    const s = at1();
+    s.edit({ feed: 300 });
+    const a = send(s)!;
+    s.block("this device is not saved");
+    s.answer(a.reqId, { kind: "ok", rev: 2 });
+    expect(s.reason()).toBe("this device is not saved");
+  });
+  it("a refusal puts its own reason there", () => {
+    const { s, a } = lost();
+    s.answer(a.reqId, refuse());
+    expect(s.reason()).toBe("out of range");
+  });
 });
 
 describe("a barred change to the value the server holds: nothing is left to save, nothing is said", () => {
@@ -381,6 +502,15 @@ describe("the follow-up of an entry (MT780-03, MT781-02)", () => {
     s.answer(send(s)!.reqId, { kind: "ok", rev: 2 });
     s.picture({ rev: 3, raw: { feed: 300, dia: 5 } });
     expect([s.takeRuns().length, run.mock.calls.length]).toEqual([0, 0]);
+  });
+  it("another tab stores the same number before it went out: none, also with this tab's next save", () => {
+    const s = at1(), run = vi.fn();
+    s.edit({ feed: 300 }, { follow: run });
+    s.picture({ rev: 2, raw: { feed: 300, dia: 0 } });
+    s.edit({ dia: 5 });
+    s.answer(send(s)!.reqId, { kind: "ok", rev: 3 });
+    s.picture({ rev: 3, raw: { feed: 300, dia: 5 } });
+    expect(s.takeRuns()).toEqual([]);
   });
   it("refused, and another tab stores the same number: none", () => {
     const { s, a, drain } = followed();

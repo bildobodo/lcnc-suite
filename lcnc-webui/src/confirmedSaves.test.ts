@@ -3,7 +3,7 @@
 // driven through defaults.ts and — for the arm — the real socket handler.
 import "./testGlobals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { nextTick, watch } from "vue";
+import { computed, nextTick, watch } from "vue";
 
 const wire: Record<string, any>[] = [];
 let onEvent: ((m: any) => void) | null = null;
@@ -19,8 +19,10 @@ import { armed, connectWs } from "./lcncWs";
 import { clearToolsetterDefaults, confirmedSection, loadMachineDefaults, loadMachineDraft, loadProbeDefaults, loadProbeDraft,
   loadToolsetterDefaults, resetFeaturesDefaults, resetMachineDefaults, resetSettingsForTests, saveDisplayDefaults,
   saveFeaturesDefaults, saveMachineDefaults, saveProbeDefaults, saveSection, saveSimulationDefaults, saveToolsetterDefaults,
-  savedSection, settingsVersion, loadDisplayDefaults, loadSimulationDefaults } from "./defaults";
-import { ANSWER_MS, ENTRY_DELAY_MS, flushOnHide, NOT_ARMED_ENTRY, registerSaveHost } from "./confirmedSaves";
+  savedSection, settingsVersion, loadDisplayDefaults, loadFeaturesDefaults, loadGamepadDraft, loadKeyboardDefaults, loadKeyboardDraft, loadSimulationDefaults,
+  saveGamepadDefaults, saveKeyboardDefaults, simulationOn } from "./defaults";
+import { ANSWER_MS, ENTRY_DELAY_MS, entryShown, flushOnHide, NOT_ARMED_ENTRY, onShown, onShownMember, registerSaveHost, shownNow } from "./confirmedSaves";
+import { closeKeypad, draftShown, keypadState, openKeypad, saveDraft } from "./useNumberKeypad";
 import { setConnKey } from "./connKey";
 import { deviceToken } from "./deviceToken";
 import { fieldStates, sectionRefusal } from "./fieldState";
@@ -154,6 +156,103 @@ describe("the stored form", () => {
     later(1000);
     expect([saves().length, loadMachineDraft().toolChangeMode, sectionRefusal("machine")?.why]).toEqual([0, "m600", "the setting changed meanwhile"]);
     stop();
+  });
+});
+
+describe("an entry begun earlier (Codex R783 MT-I262)", () => {
+  const foreign = (section: string, data: Record<string, any>) => {
+    store = { ...store, [section]: { ...store[section], ...data } }; revs = { ...revs, [section]: (revs[section] ?? 0) + 1 };
+    picture();
+  };
+  it("the keypad and its draft hold what the forms showed when it opened", () => {
+    openKeypad({ value: 200, ownerId: "f", onConfirm: () => {} });
+    const began = keypadState.shown;
+    foreign("probe", { fastFr: 300 });
+    expect([keypadState.shown?.probe?.fastFr, shownNow().probe?.fastFr]).toEqual([200, 300]);
+    saveDraft("f", "250", began);
+    closeKeypad(true);
+    expect([keypadState.shown, draftShown("f")?.probe?.fastFr, draftShown("other")]).toEqual([null, 200, null]);
+  });
+  it("the same field changed elsewhere: no save, no follow-up, the form reads the server's value at once", () => {
+    const began = shownNow(), run = vi.fn();
+    foreign("probe", { fastFr: 300 });
+    const v = settingsVersion.value;
+    onShown(began, () => saveProbeDefaults({ fastFr: 250 }, run));
+    expect(settingsVersion.value, "the form shows 250 and must read again").toBeGreaterThan(v);
+    later(1000);
+    expect([saves(), loadProbeDraft().fastFr, sectionRefusal("probe")]).toEqual([[], 300, { why: "the setting changed meanwhile", red: true }]);
+    expect(run).not.toHaveBeenCalled();
+    saveProbeDefaults({ fastFr: 250 });               // seen, and entered again
+    later();
+    expect(saves()).toMatchObject([{ base_rev: 6, data: { fastFr: 250 } }]);
+  });
+  it("another field changed elsewhere: it goes out with it; an entry that stands re-reads no form", () => {
+    const began = shownNow(), v0 = settingsVersion.value;
+    foreign("probe", { slowFr: 70 });
+    const v = settingsVersion.value;
+    expect(v - v0, "a picture re-reads the forms once").toBe(1);
+    onShown(began, () => saveProbeDefaults({ fastFr: 250 }));
+    later();
+    expect([settingsVersion.value - v, saves().map(c => [c.base_rev, c.data.fastFr, c.data.slowFr])]).toEqual([0, [[6, 250, 70]]]);
+  });
+  it("one binding of the map: another one changed elsewhere stays, the same one is not replaced", () => {
+    const bind = (began: ReturnType<typeof shownNow>, key: string) => onShownMember(began, "keyboard", "mapping", "abort",
+      () => saveKeyboardDefaults({ mapping: { ...loadKeyboardDraft().mapping, abort: key } }));
+    let began = shownNow();
+    foreign("keyboard", { mapping: { ...loadKeyboardDefaults().mapping, cycle: "F2" } });
+    bind(began, "F9");
+    later();
+    expect(saves()).toMatchObject([{ base_rev: 1, data: { mapping: { cycle: "F2", abort: "F9" } } }]);
+    take(saves()[0]!);
+    began = shownNow();
+    foreign("keyboard", { mapping: { ...loadKeyboardDefaults().mapping, abort: "F7" } });
+    bind(began, "F10");
+    later();
+    expect([saves().length, loadKeyboardDraft().mapping.abort, sectionRefusal("keyboard")?.why]).toEqual([1, "F7", "the setting changed meanwhile"]);
+  });
+  it("a member that did not exist when it began and does now is not replaced", () => {
+    const began = shownNow();
+    foreign("gamepad", { profiles: { pad: { id: "pad", buttons: { btn_a: 1 }, sticks: {} } } });
+    onShownMember(began, "gamepad", "profiles", "pad", () => saveGamepadDefaults({ profiles: { pad: { id: "pad", buttons: { btn_a: 2 }, sticks: {} } as any } }));
+    later();
+    expect([saves(), sectionRefusal("gamepad")?.why]).toEqual([[], "the setting changed meanwhile"]);
+  });
+  it("is a copy: a form that goes on changing what it reads changes no basis", () => {
+    foreign("gamepad", { profiles: { pad: { id: "pad", buttons: { btn_a: 1 }, sticks: {} } } });
+    const began = shownNow();
+    (loadGamepadDraft().profiles.pad as any).buttons.btn_a = 9;
+    expect((began.gamepad as any).profiles.pad.buttons.btn_a).toBe(1);
+  });
+  it("the basis holds for its hand-over alone, also when that throws", () => {
+    const began = shownNow();
+    foreign("probe", { fastFr: 300 });
+    let inside: unknown;
+    expect(() => onShown(began, () => { inside = entryShown(); throw new Error("x"); })).toThrow("x");
+    expect(inside).toBe(began);
+    expect(entryShown().probe?.fastFr).toBe(300);
+  });
+});
+
+describe("what the server holds acts at once (Codex R783 MT-I264)", () => {
+  it("a stale answer with the very values asked for: every reader follows before the next picture", () => {
+    store = { ...store, features: { gamepad: true }, simulation: { enabled: true } }; revs = { ...revs, features: 1, simulation: 1 };
+    picture("settings_init");
+    const gamepad = computed(() => { void settingsVersion.value; return loadFeaturesDefaults().gamepad; });   // as features.ts reads it
+    expect([gamepad.value, simulationOn.value]).toEqual([true, true]);
+    saveFeaturesDefaults({ gamepad: false });
+    saveSimulationDefaults({ enabled: false });
+    later();
+    for (const c of saves()) reply(c.req_id, { ok: false, stale: true, error: "x", section: c.section, rev: 2, data: c.data });
+    expect([loadFeaturesDefaults().gamepad, gamepad.value, loadSimulationDefaults().enabled, simulationOn.value])
+      .toEqual([false, false, false, false]);
+    // told once each: the picture of the same state and later saves' steps tell nothing more
+    revs = { ...revs, features: 2, simulation: 2 }; store = { ...store, features: { gamepad: false }, simulation: { enabled: false } };
+    const v = settingsVersion.value;
+    saveFeaturesDefaults({ camera: true });
+    later();
+    expect(settingsVersion.value - v).toBe(0);
+    picture();
+    expect(settingsVersion.value - v, "a picture re-reads once").toBe(1);
   });
 });
 

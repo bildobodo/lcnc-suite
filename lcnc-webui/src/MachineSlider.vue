@@ -3,6 +3,7 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { usePermissions } from './permissions';
 import { INPUT_DEFS, type InputType } from './machineControls';
 import { GATE_SCOPE_KEY, useGateExplain } from './gateExplain';
+import { onShown, shownNow, type ShownForms } from './confirmedSaves';
 import { absoluteValue, axisOf, gridFrom, RANGE_KEYS, rangeKeyValue, relativeSteps, type SliderAxis } from './sliderGesture';
 
 defineOptions({ inheritAttrs: false });
@@ -181,7 +182,9 @@ function measure(inline: number) {
   travel = Math.max(0, (inline - thumb) * zoom);
 }
 
-interface Gesture { id: number; at: number; v0: number; v: number }
+/** `shown`: what the settings forms showed at the press — a value handed over
+ *  at the release was dragged from it (Codex R783 MT-I262). */
+interface Gesture { id: number; at: number; v0: number; v: number; shown: ShownForms | null }
 let g: Gesture | null = null;
 
 function coord(e: PointerEvent): number {
@@ -250,7 +253,7 @@ function finish(commit: boolean) {
     return;
   }
   if (!props.live) {
-    if (commit && changed) model.value = gg.v;
+    if (commit && changed) onShown(gg.shown, () => { model.value = gg.v; });
     draft.value = null;
     emit('draft', null);
   }
@@ -274,7 +277,7 @@ function onPointerDown(e: PointerEvent) {
     el.value?.focus({ preventScroll: true });
   }
   const v0 = model.value ?? lo();
-  g = { id: e.pointerId, at: coord(e), v0, v: v0 };
+  g = { id: e.pointerId, at: coord(e), v0, v: v0, shown: props.live || props.held ? null : shownNow() };
   blurSync();
   el.value?.setPointerCapture(e.pointerId);
   if ((props.drag ?? 'absolute') === 'absolute') apply(valueAt(e));

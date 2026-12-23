@@ -487,6 +487,30 @@ test("switching another device's simulation leaves this one's own off — ok and
     .toEqual([expect.objectContaining({ section: "simulation", data: { enabled: true }, base_rev: 0 })]);
 });
 
+// Codex R783 MT-I266: saved, but the list read after it failed — the row
+// still shows the old value and revision, so it stays closed until one is read.
+test("another device's switch stays closed while the list after its save could not be read; Retry opens it on the new state", async ({ page }) => {
+  await ready(page);
+  const settings = await openDevices(page);
+  const box = settings.locator('[data-device-row="dev-laptop"]').getByRole("checkbox");
+  await page.route("**/devices*", r => r.abort("failed"));
+  await ctl({ op: "clearCmds" });
+  await box.click({ force: true });
+  const list = settings.locator("[data-devices=list]");
+  await expect(list.getByText(/Device list not read/)).toBeVisible();
+  await expect(box).toBeDisabled();
+  // the save's answer comes first, then the failed list — now one is there again, on what it made
+  await ctl({ op: "devices", devices: [OTHER_ONLINE, { ...OTHER_OFFLINE, simulation: false, simulation_rev: 5 }] });
+  await page.unroute("**/devices*");
+  await list.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(box).toBeEnabled();
+  await expect(box).not.toBeChecked();
+  await expect(list.getByText(/Device list not read/)).toHaveCount(0);
+  await box.click({ force: true });
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "save_settings").map(c => [c.data.enabled, c.base_rev]))
+    .toEqual([[false, 4], [true, 5]]);
+});
+
 // SS-I02 rest: the device list takes an answer only for its LATEST read of
 // the CURRENT binding — an older read landing late shows nothing.
 test("a late device list from before a new binding never shows this device among the others", async ({ page }) => {

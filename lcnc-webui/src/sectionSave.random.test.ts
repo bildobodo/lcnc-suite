@@ -20,7 +20,9 @@ function prng(seed: number) {
 interface Entry { id: number; tab: string; field: Field; value: number; shown: number; image: number; pred: Entry | null
   sent: number; stored: boolean; dead: string | null
   /** Its save got no answer: the tab never learned whether it is stored. */
-  unsure: boolean }
+  unsure: boolean
+  /** Handed over on what the form showed when it BEGAN (a keypad, a dialog). */
+  begun: boolean }
 interface Request { reqId: string; conn: number; base: number; data: Fields; entries: Entry[] }
 
 class Tab {
@@ -36,6 +38,8 @@ class Tab {
   imageRev = -1;
   pushed = 0;                             // the revision last put on its way
   last = new Map<Field, Entry>();
+  /** An entry begun and not handed over yet: the form, the picture and this tab's entries as they were. */
+  begun: { form: Fields; image: Fields; last: Map<Field, Entry> } | null = null;
   readonly name: string;
   constructor(name: string) { this.name = name; }
 }
@@ -48,6 +52,7 @@ class Tab {
  *  from the value before it, and a writer that puts exactly that value back
  *  is, measured by the value, no change (the plan's limit). */
 function origins(e: Entry): number[] {
+  if (e.begun) return [e.shown, ...origins({ ...e, begun: false })];
   const own = e.pred && e.shown === e.pred.value
     ? [...(e.pred.stored ? [e.pred.value] : []), ...(!e.pred.stored || e.pred.unsure ? origins(e.pred) : [])] : [];
   return e.shown === e.image ? [e.shown, ...own] : own.length ? own : [e.shown];
@@ -125,12 +130,15 @@ function play(seed: number, steps: number) {
   function type(t: Tab) {
     if (!t.up) return;
     const field = pick(FIELDS), value = Math.floor(rnd() * 5);
-    const shown = t.s.form()[field] as number;
-    const id = t.s.edit({ [field]: value }, t.armed ? {} : { barred: ENTER_AGAIN }).get(field)!;
-    const e: Entry = { id, tab: t.name, field, value, shown, image: t.image[field] as number,
+    // begun earlier — unless this tab entered the field itself since then
+    const b = t.begun && t.begun.last.get(field) === t.last.get(field) ? t.begun : null;
+    t.begun = null;
+    const shown = (b?.form ?? t.s.form())[field] as number;
+    const id = t.s.edit({ [field]: value }, { ...(t.armed ? {} : { barred: ENTER_AGAIN }), ...(b ? { shown: b.form } : {}) }).get(field)!;
+    const e: Entry = { id, tab: t.name, field, value, shown, image: (b?.image ?? t.image)[field] as number, begun: b !== null,
                        pred: t.last.get(field) ?? null, sent: 0, stored: false, unsure: false, dead: t.armed ? null : "typed unarmed" };
     byId.set(id, e); t.last.set(field, e);
-    log.push(`${t.name} types #${id} ${field}=${value} over ${shown}`);
+    log.push(`${t.name} types #${id} ${field}=${value} over ${shown}${b ? " (begun earlier)" : ""}`);
   }
   function serverStep(t: Tab) {
     const m = t.toServer.shift();
@@ -182,7 +190,8 @@ function play(seed: number, steps: number) {
   for (const t of tabs) { picture(t, true); t.toPage.shift()!(); }
   for (let i = 0; i < steps; i++) {
     const t = pick(tabs), x = rnd();
-    if (x < 0.22) type(t);
+    if (x < 0.05) t.begun ??= { form: t.s.form(), image: t.image, last: new Map(t.last) };
+    else if (x < 0.22) type(t);
     else if (x < 0.36) { if (t.up) { const r = handOver(t); if (r) t.toServer.push({ save: r }); } }
     else if (x < 0.42) { if (t.up) { const r = handOver(t); if (r) t.http.push(r); } }
     else if (x < 0.58) serverStep(t);
@@ -214,9 +223,9 @@ function play(seed: number, steps: number) {
 }
 
 describe("the save path at random", () => {
-  it("holds in 3000 plays of two tabs", () => {
+  it("holds in 4000 plays of two tabs", () => {
     let landed = 0;
-    for (let seed = 1; seed <= 3000; seed++) landed += play(seed, 300);
+    for (let seed = 1; seed <= 4000; seed++) landed += play(seed, 300);
     expect(landed, "the plays do store").toBeGreaterThan(10000);
   });
 });

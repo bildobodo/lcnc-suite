@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
-import { keypadState, closeKeypad } from './useNumberKeypad';
+import { keypadState, closeKeypad, draftShown } from './useNumberKeypad';
+import { onShown, type ShownForms } from './confirmedSaves';
 import { evaluate, fmtEval, validateEntry } from './mathEval';
 import { saveDraft, takeDraft, dropDraft, returnFocusTo } from './inputSession';
 import MachineBtn from './MachineBtn.vue';
@@ -30,18 +31,24 @@ const replacing = ref(false);
 // unconfirmed expression; re-opening A offers it back, marked "draft".
 let _owner = '';
 let _dirty = false;
+// What the settings forms showed when this entry began (a draft: when IT was
+// begun) — OK hands the value over on it: a value changed elsewhere while
+// the operator typed is never replaced unseen (Codex R783 MT-I262).
+let _shown: ShownForms | null = null;
 const isDraft = ref(false);
 function loadFromState() {
-  if (_owner && _owner !== keypadState.ownerId && _dirty) saveDraft(_owner, expr.value);
+  if (_owner && _owner !== keypadState.ownerId && _dirty) saveDraft(_owner, expr.value, _shown);
   _owner = keypadState.ownerId;
   const draft = _owner ? takeDraft(_owner) : null;
   if (draft !== null) {
     expr.value = draft;
+    _shown = draftShown(_owner);
     isDraft.value = true;
     replacing.value = false;
     _dirty = true;
   } else {
     expr.value = keypadState.initial;
+    _shown = keypadState.shown;
     isDraft.value = false;
     replacing.value = !!keypadState.initial; // only replace when pre-populated
     _dirty = false;
@@ -54,7 +61,7 @@ watch(() => keypadState.focusTick, () => nextTick(() => rootEl.value?.focus()));
 // The session ended without a verdict (pointer/focus left the area, a text
 // helper took over — closeKeypad(keepDraft)): the expression stays with its
 // owner as a draft. Confirm/Cancel clear `_dirty` first, so they never file.
-onBeforeUnmount(() => { if (keypadState.keepDraft && _dirty && _owner) saveDraft(_owner, expr.value); });
+onBeforeUnmount(() => { if (keypadState.keepDraft && _dirty && _owner) saveDraft(_owner, expr.value, _shown); });
 
 // Live result from the expression — null means invalid/incomplete.
 const result = computed(() => evaluate(expr.value));
@@ -148,7 +155,8 @@ function confirm() {
   const trigger = keypadState.trigger;
   dropDraft(_owner); _dirty = false; isDraft.value = false;
   closeKeypad();
-  onConfirm?.(v.value);
+  const value = v.value;
+  onShown(_shown, () => onConfirm?.(value));
   returnFocusTo(trigger);
 }
 
