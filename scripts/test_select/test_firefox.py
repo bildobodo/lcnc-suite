@@ -79,9 +79,9 @@ def test_the_shipped_core_names_existing_specs_without_a_touch_call():
     assert firefox.touch_calls(entries) == []
     data = json.loads(firefox.CORE.read_text())
     required = {(e["file"], t) for e in data["required"] for t in e["titles"]}
-    # TS248-05 / R385 C: the required part — eight procedures, the grid guard's
+    # TS248-05 / R385 C: the required part — seven procedures, the grid guard's
     # four variants, smoke, the five dialog rows in both layouts
-    assert sum(1 for f, _ in required if f == "probe-visual.spec.ts") == 9
+    assert sum(1 for f, _ in required if f == "probe-visual.spec.ts") == 8
     assert sum(1 for f, _ in required if f == "layout.spec.ts") == 4
     assert sum(1 for f, _ in required if f == "smoke.spec.ts") == 3
     assert sum(1 for f, _ in required if f == "dialogs.spec.ts") == 10

@@ -4,13 +4,13 @@ import { openLayout, PROFILES, settleLayout, VIEWPORTS } from "./layout-fixtures
 import { PROBE_VIEWS, type ProbeView } from "../src/probeViews";
 
 // The probing procedures' reference images (test strategy TS248 d, plan
-// vor-maschine R385): ONE image per procedure — eight, in Chromium and in
+// vor-maschine R385): ONE image per procedure — seven, in Chromium and in
 // the pinned Firefox core, each browser with its own references — and each
 // procedure's grid cells counted and measured. The cells are the size check
 // that holds without an image: Firefox 159/160 sized a probe glyph's
 // percentage-wide SVG at zero and the grid fell to 10 px cells ("nur 9
 // Punkte", operator 2026-11-02; natively red in the pin at the CSS before
-// 769760ce). Surface and Toolsetter have no grid: counted as zero cells.
+// 769760ce). Surface has no grid: counted as zero cells.
 //
 // The references are made where they are reviewed (visual.spec.ts): Linux on
 // arm64, the dev VM. Another platform compares no image, says so in an

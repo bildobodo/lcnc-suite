@@ -132,6 +132,8 @@ for (const key of Object.keys(PANEL_JOBS).filter(k => !k.startsWith("_"))) {
 // Package 5b: a job runs with what the gateway holds — nothing starts before
 // this connection's settings are there, and their arrival starts nothing.
 test("before the settings are read a held probe button sends nothing and says why; after them a new press starts", async ({ page }) => {
+  // neither way in: the page's own first read fails, the connection brings none
+  await page.route(/\/settings$/, r => r.fulfill({ status: 503, body: '' }));
   await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === 'desktop')!, () => ctl({ op: 'settingsOnHello', on: false }));
   const side = page.locator('.sidePane');
   await side.getByRole('tab', { name: 'Probing', exact: true }).click();

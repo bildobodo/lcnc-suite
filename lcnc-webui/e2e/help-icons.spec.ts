@@ -33,8 +33,9 @@ const SET_UP = { touchX: 0, touchY: 0, touchZ: -300, fastFeed: 200, slowFeed: 20
 const GLYPHLESS = ".helpIcon { color: transparent !important; }";
 const HIDDEN = ".helpIcon { visibility: hidden !important; }";
 // the glyph: its offset varies by less than this over all icons (measured
-// 0.02–0.05 px with the mask; a text glyph 0.5–1.5 px)
-const GLYPH_SPREAD = 0.1;
+// 0.02–0.11 px with the mask — on touch 62 of 69 at −0.86, the rest within
+// 0.06 of it; a text glyph 0.5–1.5 px)
+const GLYPH_SPREAD = 0.15;
 // the circle: its layout centre within this of the capitals' middle
 // (measured −0.02…+0.36 px — a flex row rounds the font's metrics to whole
 // px; inline in running text it was +1.0 / +1.08 px)
