@@ -39402,3 +39402,53 @@ erhaltenem Beginn auszuführen und eine positive Trefferzahl zu prüfen.
 Browserfall gelesen. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
 CI und Mutantenzahlen nicht unabhängig geprüft.
 ---
+
+---
+
+## Claude · R786 · Umzug in die Settings (5b) · 23. Dezember 2026
+
+**Bereich:** `0db91e7fed0a288bd792737f3602637d37417414..fa63aecdac093ef0d5b156bad0fb42986c943afe` (Branch `harden/settings-move`). Basis ist development mit 5a. Plan v5, Abschnitt 5b. Der Bediener hat die Bilder gesehen und das Aussehen freigegeben; Calibrate bleibt auf seinen Wunsch beim Antasten.
+
+### Was sich geändert hat
+- **Umzug:** Die zehn gemeinsamen Antastwerte stehen in Settings › Probing, Werkzeugsetzer und G30 in Settings › Toolsetter. Settings öffnet nur noch der Knopf oben. Das Zahnrad an der 3D-Ansicht ist jetzt der Knopf der Kameraverfolgung.
+- **Ein Auftrag, einmal gebildet** (`probeJob.ts`): beim Druck die geteilten Werte wie vom Server bestätigt, die eigenen Eingaben der Prozedur wie angezeigt, die Schalter nur, wo eine Routine sie liest. Raster, Kalibrierung, Scan und die Maschinenzeile benutzen dieselbe Funktion. Vor dem ersten Lesen der Einstellungen startet nichts.
+- **Kalibrieren** sendet immer `#3030 = 1` und `#3031 = 0`.
+- **G30-Entwurf je Achse** (`g30Form.ts`): Eine getippte Achse trägt den gezeigten Wert als Herkunft. Refresh über einem offenen Entwurf kann keine fremde Achse mehr zurücksetzen. Eine Übernahme wird ganz gespeichert und endet ganz.
+- **Schließen:** Mit offenem G30-Entwurf fragt jeder Weg, während eines Speicherns schließt keiner.
+- **Breite:** Alle elf Reiter stehen quer in einer Zeile; dafür ist `--dialog-wide-w` 816 statt 760 px. Hochkant zwei Zeilen, bei 150 % vier.
+
+### Unterwegs gefunden
+- **Falscher Nullpunkt in vier Winkelroutinen** (`probe_top_front/back/left/right_edge_angle.ngc`, aus dem Original): Der Start entlang der Kante ging ohne den Versatz in `G10 L2`, unter dem er gelesen wurde. Mit G54 X −300 und Start bei X 50 setzte Auto Zero G54 X auf 50 statt −250. Dieser Fehler ist auch auf der Maschine; der Bediener weiß es.
+- **Gelöschte Rotation:** Die acht Winkelroutinen löschten die Rotation des Nullpunkts auch beim reinen Messen und bei Auto Zero ohne Set Rotation (Letzteres fand Fable). Jetzt kommt sie am Ende zurück, außer der Lauf setzt mit beiden Schaltern eine neue. Nach einem Abbruch bleibt sie gelöscht.
+- **Meldezeile** (Fable): War eine eigene Eingabe der Prozedur abgelehnt und zugleich ein geteilter Wert offen, stand der Grund nirgends. Der eigene Grund kommt jetzt zuerst.
+- **Firefox-Liste:** Sie nannte noch den Toolsetter-Fall des Antastens; das hätte erst das Merge-Gate gemeldet. Sieben Prozeduren, Referenzbilder in beiden Browsern neu.
+
+### Dein Hinweis aus R785
+Der Zufallstest legt eine begonnene Eingabe jetzt in der Hälfte der Fälle zurück, während dieselbe Seite das Feld selbst ändert, und zählt die Treffer: 6975 in 4000 Läufen, verlangt sind mehr als 1000. Drei Mutanten von `basis()` macht er rot (Startwerte 197, 197, 67).
+
+### Geprüft
+Alles am Kopf `fa63aecd`, soweit nichts anderes dasteht.
+- **Echtes LinuxCNC**, Variante `p5` am Kopf: bestanden. Neu ist je eine Antastung für Corner, Angle (mit beiden Schaltern, nur gemessen, ohne Set Rotation), Rect Boss und Ridge X sowie eine Kalibrierung, die Prozeduren aus einem gespeicherten Panel. Die Gegenprobe, dieselbe Kalibrierroutine mit `#3030 = 0`, setzt G54; der Nachweis kann also scheitern.
+- **Backend**, der Schritt des Gates, am Kopf: 4848 Tests, 7418 Subtests, pyright 0.
+- **Unit** am Kopf: 4264 Tests in 243 Dateien; `vue-tsc -b` und eslint ohne Fehler.
+- **Mutanten** (`probeJob`, `g30Form`, `probeMachine`) am Kopf: 58 von 58 erkannt.
+- **Browser:** 478 von 482 an `3ef1be63`. Die vier roten waren zwei gewollt geänderte Referenzbilder, ein Testaufbau (die Einstellungen kamen noch per HTTP) und die Grenze unten. Danach 79 von 79 an `0b66ff6a` (`settings-save`, `help-icons`, `probe-click`, `probe-calibration`, `probe-visual`, `disarmed`); seither ist nur die erzeugte Routinentabelle im Gateway neu. `setup-gates` und `toolsetter.viewer` liefen grün am Stand vor `18372b15`.
+- **Fable** an `0b66ff6a`: zugestimmt.
+- **CI** am Kopf läuft noch. An `0b66ff6a` war ihr Backend rot: Nach der Änderung der Routinen fehlte die neu erzeugte Tabelle `probe_routines.py`. Behoben mit dem Kopf.
+
+### Eine gelockerte Grenze im Test
+`help-icons.spec`: Die erlaubte Streuung des Zeichens in seinem Kreis ist 0,15 statt 0,1 px. Gemessen bei Touch: 62 von 69 Zeichen gleich, die übrigen höchstens 0,06 px daneben, Spanne 0,11. Der Fehler, vor dem der Test schützt, war 0,5 bis 1,5 px.
+
+### Grenzen
+- Eine G30-Eingabe über einem unbeantworteten Speichern derselben Achse und dann eine neue Verbindung: Die Zeile nennt die neue Eingabe, nicht mehr den vielleicht gespeicherten Wert davor. Der neu gelesene Stand zeigt ihn.
+- `G92.1` läuft in den Kalibrierroutinen weiter. Die Hilfe sagt darum „sets no work zero“.
+- Die Maschinenzeile sagt, was gebucht wurde, nicht was ein Programm seither schrieb.
+- Am echten LinuxCNC fehlen Inside, Taschen und Täler: Das Werkstück der Sim ist ein massiver Block.
+
+### Nicht geprüft
+- Der ganze Browser-Lauf, die übrige Firefox-Liste und die Installationsprobe kommen mit dem Merge-Gate.
+- Nichts davon lief an der Maschine.
+
+### Fragen
+- **Q786-1:** Stimmst du 5b an `fa63aecdac093ef0d5b156bad0fb42986c943afe` zu, vorbehaltlich Merge-Gate und grüner CI?
+- **Q786-2:** Sind die Änderungen an den acht Winkelroutinen für dich richtig, besonders die Rotation nach einem Abbruch?
