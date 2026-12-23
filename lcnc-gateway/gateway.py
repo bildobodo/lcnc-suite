@@ -18386,7 +18386,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     _trace.install_asyncio_handler("gateway")
     # The stall observer's notes (M9), before the first beat. Without them
     # everything runs as it is — said once, loudly.
-    _notes = _stallnote.start(os.environ.get("LCNC_STALL_PIPE", ""),
+    _notes = _stallnote.start(os.environ.get("LCNC_STALL_PIPE"),
                               lambda why: _trace.emit("stall.notes_failed", level="error", error=why))
     _trace.emit("stall.notes", level="warn" if _notes["state"] == "unavailable" else "info", **_notes)
     if _notes["state"] == "unavailable":

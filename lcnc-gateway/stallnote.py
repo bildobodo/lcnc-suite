@@ -104,14 +104,16 @@ def end(outcome: int) -> None:
             _give_up(e)
 
 
-def start(pipe: str, on_failed: Callable[[str], None]) -> Dict[str, Any]:
+def start(pipe: Optional[str], on_failed: Callable[[str], None]) -> Dict[str, Any]:
     """Load the built library and start its sender (once per process). Never
     compiles: a gateway without the library runs without notes. `on_failed`
     hears it once should a note fail later on (never raises, never waits)."""
     global _beat, _begin, _end, _on_failed
     _on_failed = on_failed
-    if not pipe:
+    if pipe is None:
         return {"state": "off", "why": "no pipe named (no launcher)"}
+    if not pipe:
+        return {"state": "unavailable", "why": "the launcher could not make the pipe"}
     try:
         path = library()
         if not path.is_file():

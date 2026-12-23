@@ -13074,7 +13074,7 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Tests.** `test_controller_rest.py` (the rule), `test_rest_gateway.py` (through the handlers: what reaches the controller), `test_cal_gateway.py`, `choices.spec.ts` (the amber key, Manual once more, both orders of reply and status).
 
-## 2026-12-23 — Why nothing moves any more is recorded from outside (M9 part 1, plan v7, Codex R712–R717)
+## 2026-12-23 — Why nothing moves any more is recorded from outside (M9 part 1, plan v7, Codex R712–R717, R773)
 
 **What was wrong.** On the machine the UI now and then answered nothing for a while, and nothing said why: what the gateway writes stops with the gateway, and a call of the binding holds the GIL for its whole wait.
 
@@ -13083,6 +13083,8 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 **Why native code in the gateway.** A note must leave the process while the binding holds the GIL — exactly then the open command is the answer. A Python sender would wait for the GIL; `os.write` on the command thread is a system call that can wait for a page. The library is about 400 lines, touches no Python object and allocates nothing after its start; should it crash, the gateway ends and the HAL chain trips: safe, but an outage.
 
 **Changed while building.** A stand counts as fresh for 150 ms, not 300: at the trigger the last beat is 0.3 s old and the last stand, up to 50 ms younger, was still called fresh — "no open command" was then a claim of the past (one of twelve runs with a stopped gateway). A due stand without room keeps the records in the rings instead of losing them.
+
+**Changed after Codex R773.** What went unseen was estimated from two counters that were not read at the same moment, and a begin was paired with whatever end came next: a slow write could carry another command's name, and "every one seen" could be untrue. Now the producer decides once whether a record has room and says so in its snapshot; the numbers add up exactly, and the call number alone pairs. An incident keeps every standstill as its own entry (a `milltask` that ended was reported as recovered once its successor ran). `milltask` is found by its whole INI argument. A pipe that cannot be made no longer ends the launcher; a damaged record no longer costs the trip bundle its manifest.
 
 **Rejected.** A shared memory page (each entry replaces the one before; plan v3). A fixed highest duration as the acceptance: on a kernel without real time a maximum proves nothing, so the shape is proven (no system call, no page fault). Restarting the observer when it dies: the trace names its end.
 

@@ -64,6 +64,7 @@ enum {
     F_STATE, F_T, F_PID, F_TICKS,   /* the loop: its last beat */
     F_KIND0, F_KIND1, F_CALL, F_BEGIN_T,          /* the writer: its last begin… */
     F_END_CALL, F_OUTCOME, F_END_T, F_END_DUR, F_ENDS, /* …and its last end */
+    F_REFUSED, F_END_KEPT,          /* ends the full ring refused; the last one is in the ring */
     FIELDS
 };
 
@@ -73,7 +74,7 @@ typedef struct {
     _Atomic uint64_t lost_ring;
     _Atomic uint64_t version;
     _Atomic uint64_t f[FIELDS];
-    uint64_t seq, call, ends, begin_t; /* the producer's own, never shared */
+    uint64_t seq, call, ends, refused, begin_t; /* the producer's own, never shared */
     int open;
     /* written once by the first caller, then only read */
     _Atomic uintptr_t owner;
@@ -124,11 +125,18 @@ static void snap_set(producer_t *p, int field, uint64_t value) {
     atomic_store_explicit(&p->f[field], value, SNAP_ORDER);
 }
 
-/* The record into the ring; full = lost and counted, never waited for. */
-static void push(producer_t *p, uint8_t type, uint8_t code, uint64_t seq, uint64_t t,
+/* Room for one more? Asked once per note, before its snapshot, so the snapshot
+ * says what becomes of the record (only this thread fills the ring: room stays). */
+static int room(producer_t *p) {
+    return atomic_load_explicit(&p->head, memory_order_relaxed)
+           - atomic_load_explicit(&p->tail, memory_order_acquire) < RING;
+}
+
+/* The record into the ring; no room = lost and counted, never waited for. */
+static void push(producer_t *p, int keep, uint8_t type, uint8_t code, uint64_t seq, uint64_t t,
                  uint64_t w0, uint64_t w1, uint64_t w2, uint64_t w3) {
     uint64_t head = atomic_load_explicit(&p->head, memory_order_relaxed);
-    if (head - atomic_load_explicit(&p->tail, memory_order_acquire) >= RING) {
+    if (!keep) {
         atomic_fetch_add_explicit(&p->lost_ring, 1, memory_order_relaxed);
         return;
     }
@@ -157,7 +165,7 @@ static void put_beat(producer_t *p, uint64_t t, uint64_t state, uint64_t pid, ui
     snap_set(p, F_PID, pid);
     snap_set(p, F_TICKS, ticks);
     snap_close(p);
-    push(p, T_BEAT, (uint8_t)state, seq, t, pid, ticks, 0, 0);
+    push(p, room(p), T_BEAT, (uint8_t)state, seq, t, pid, ticks, 0, 0);
 }
 
 static void put_begin(producer_t *p, uint64_t t, uint64_t k0, uint64_t k1) {
@@ -171,13 +179,15 @@ static void put_begin(producer_t *p, uint64_t t, uint64_t k0, uint64_t k1) {
     snap_set(p, F_CALL, call);
     snap_set(p, F_BEGIN_T, t);
     snap_close(p);
-    push(p, T_BEGIN, 0, seq, t, k0, k1, call, 0);
+    push(p, room(p), T_BEGIN, 0, seq, t, k0, k1, call, 0);
 }
 
 static void put_end(producer_t *p, uint64_t t, uint64_t outcome, uint64_t dur) {
     if (!p->open) return; /* an end without a begin says nothing */
     p->open = 0;
     uint64_t seq = ++p->seq, ends = ++p->ends;
+    int keep = room(p);
+    if (!keep) p->refused++;
     snap_open(p);
     snap_set(p, F_SEQ, seq);
     snap_set(p, F_END_CALL, p->call);
@@ -185,8 +195,10 @@ static void put_end(producer_t *p, uint64_t t, uint64_t outcome, uint64_t dur) {
     snap_set(p, F_END_T, t);
     snap_set(p, F_END_DUR, dur);
     snap_set(p, F_ENDS, ends);
+    snap_set(p, F_REFUSED, p->refused);
+    snap_set(p, F_END_KEPT, (uint64_t)keep);
     snap_close(p);
-    push(p, T_END, (uint8_t)outcome, seq, t, dur, 0, p->call, ends);
+    push(p, keep, T_END, (uint8_t)outcome, seq, t, dur, 0, p->call, ends);
 }
 
 /* The event loop, every heartbeat tick: 1 = beating, 0 = wanted silent; the
@@ -288,7 +300,7 @@ static int send_stand(sender_t *s, shared_t *sh) {
     part(&r[3], 3, no, t, okw, w[F_SEQ], pw->done, atomic_load(&pw->lost_ring), pw->lost_pipe);
     part(&r[4], 4, no, t, okw, w[F_KIND0], w[F_KIND1], w[F_CALL], w[F_BEGIN_T]);
     part(&r[5], 5, no, t, okw, w[F_END_CALL], w[F_OUTCOME], w[F_END_T], w[F_END_DUR]);
-    part(&r[6], 6, no, t, okw, w[F_ENDS], pw->done_ends, 0, 0);
+    part(&r[6], 6, no, t, okw, w[F_ENDS], pw->done_ends, w[F_REFUSED], w[F_END_KEPT]);
     part(&r[7], 7, no, t, 1, atomic_load(&pl->foreign), atomic_load(&pw->foreign), 0, 0);
     if (!put_pipe(s, r, STAND_PARTS)) {
         s->stands_lost++;

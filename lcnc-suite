@@ -321,7 +321,11 @@ _reap_children() {
     type _stop_hal_sampler >/dev/null 2>&1 && _stop_hal_sampler
     type _stop_observer >/dev/null 2>&1 && _stop_observer
 }
-trap '_EXIT_RC=$?; rm -f "$LCNC_FIFO" ${LCNC_STALL_PIPE:+"$LCNC_STALL_PIPE"} 2>/dev/null; _reap_children; _log "EXIT trap fired rc=$_EXIT_RC"' EXIT
+# Only what THIS launcher made is removed: the stall observer's pipe is named
+# here once it exists, never taken from the environment.
+_OWN_STALL_PIPE=""
+unset LCNC_STALL_PIPE
+trap '_EXIT_RC=$?; rm -f "$LCNC_FIFO" ${_OWN_STALL_PIPE:+"$_OWN_STALL_PIPE"} 2>/dev/null; _reap_children; _log "EXIT trap fired rc=$_EXIT_RC"' EXIT
 
 # ── uvicorn loop: stdlib asyncio, pinned ──
 # uvloop was A/B-tested (Experiment 3) and REJECTED: it produced 600 ms–1.6 s
@@ -613,17 +617,17 @@ _stop_hal_sampler() {
 OBSERVER_PID=""
 
 _prepare_stall_notes() {  # before the gateway starts
-    local mode="$1" said
+    local mode="$1" said name=""
     said="$(timeout 30 python3 "$GATEWAY_DIR/stallnote.py" --build 2>&1)" || true
     echo "${said:-stallnote: NOT AVAILABLE — the build step did not answer}"
     _log "$mode ${said:-stallnote: the build step did not answer}"
-    LCNC_STALL_PIPE="$(mktemp -u /tmp/lcnc-stall.XXXXXX)"
-    if mkfifo -m 600 "$LCNC_STALL_PIPE"; then
-        export LCNC_STALL_PIPE
+    if name="$(mktemp -u /tmp/lcnc-stall.XXXXXX)" && mkfifo -m 600 "$name"; then
+        _OWN_STALL_PIPE="$name"
     else
         echo "WARNING: no pipe for the stall observer — it runs without the gateway's notes" >&2
-        LCNC_STALL_PIPE=""
+        name=""
     fi
+    export LCNC_STALL_PIPE="$name"    # empty: tried and failed (stall.notes says so)
 }
 
 _start_observer() {

@@ -24,6 +24,7 @@ class Gateway:
         self.f = dict(lseq=0, beat=(0, 0, 0, 0), wseq=0, begin=(0, 0, 0, 0), end=(0, 0, 0, 0), ends=0)
         self.ring = [[], []]
         self.done, self.lost_ring, self.lost_pipe = [0, 0], [0, 0], [0, 0]
+        self.refused, self.kept = 0, 0
         self.ends_done = self.stand_no = self.stands_lost = 0
         self.clear = [1, 1]
         self.foreign = (0, 0)
@@ -50,6 +51,7 @@ class Gateway:
         self.f["ends"] += 1
         call, dur = self.f["begin"][2], t - self.f["begin"][3]
         self.f["end"] = (call, outcome, t, dur)
+        self.refused, self.kept = self.refused + lose, int(not lose)
         self._push(1, (L.END, self.f["wseq"], raw(L.END, self.f["wseq"], t, (dur, 0, call, self.f["ends"]), outcome)), lose)
 
     def send(self, i, pipe_full=False):
@@ -71,7 +73,7 @@ class Gateway:
              f["beat"] if cl else zero,
              (f["wseq"] if cw else 0, self.done[1], self.lost_ring[1], self.lost_pipe[1]),
              f["begin"] if cw else zero, f["end"] if cw else zero,
-             (f["ends"] if cw else 0, self.ends_done, 0, 0), (*self.foreign, 0, 0)]
+             (f["ends"], self.ends_done, self.refused, self.kept) if cw else (0, self.ends_done, 0, 0), (*self.foreign, 0, 0)]
         code = [1, cl, cl, cw, cw, cw, cw, 1]
         return b"".join(raw(L.STAND, self.stand_no, t, w[i], code[i], i, 8) for i in range(8))
 
@@ -286,6 +288,124 @@ def test_a_slow_end_named_by_the_stand_is_not_named_again_by_its_record(gw):
     assert [(x["op"], x["ms"]) for x in got] == [("auto", 42.0)]
 
 
+def test_an_end_is_paired_with_its_own_begin_not_with_the_newest(gw):   # MT-I249 A
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(1 * MS, "state reset")
+    r.read(gw.send(1))
+    gw.end(47 * MS)
+    gw.begin(48 * MS, "jog")
+    got = rows(r.read(gw.flow(50 * MS)) + r.read(gw.stand(100 * MS)))
+    assert [(x["call"], x["op"], x["complete"]) for x in got] == [(1, "state reset", True)]
+
+
+def test_an_end_whose_begin_was_lost_is_nobody_elses(gw):   # MT-I249 B
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(1 * MS, "mdi")
+    gw.end(3 * MS)
+    r.read(gw.send(1) + gw.stand(50 * MS))
+    gw.begin(51 * MS, "abort")
+    gw.send(1, pipe_full=True)
+    gw.end(94 * MS, outcome=2)
+    r.read(gw.send(1))
+    assert r.notes.write_view(96 * MS)["last"] == {"op": None, "call": 2, "began_ms_ago": 45, "ended": True,
+                                                   "outcome": "raised", "ms": 43.0}
+    got = rows(r.read(gw.stand(100 * MS)))       # the stand still knows which one it was
+    assert [(x["op"], x["call"], x["complete"]) for x in got] == [(None, 2, True)]
+
+
+def test_an_end_known_to_a_stand_and_then_lost_in_the_pipe_is_named_once(gw):   # MT-I250 C
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(1 * MS, "abort")
+    r.read(gw.send(1))
+    gw.end(47 * MS)
+    assert r.read(gw.stand(50 * MS)) == []        # still in the ring: its record may come
+    gw.send(1, pipe_full=True)
+    got = rows(r.read(gw.stand(100 * MS)))
+    assert [(x["op"], x["call"], x["complete"], x["unseen"]) for x in got] == [("abort", 1, False, 1)]
+    assert r.read(gw.stand(150 * MS)) == []
+
+
+def _full(gw, first=0):
+    if first:
+        gw.begin(1 * MS, "mdi")
+        gw.end(1 * MS + first)
+    for i in range(127 if first else 128):
+        gw.begin(46 * MS + 100_000 * i, "jog")
+        gw.end(46 * MS + 100_000 * i + 50_000)
+    assert len(gw.ring[1]) == 256
+
+
+def test_a_refused_end_counts_beside_a_ring_that_is_worked_off(gw):   # MT-I250 D
+    r = Reader()
+    r.read(gw.flow(0))
+    _full(gw)
+    r.read(gw.stand(60 * MS))
+    gw.begin(61 * MS, "state reset", lose=True)
+    gw.end(105 * MS, lose=True)
+    got = rows(r.read(gw.send(1)) + r.read(gw.stand(110 * MS)))
+    assert [(x["op"], x["call"], x["complete"], x["unseen"]) for x in got] == [("state reset", 129, False, 1)]
+
+
+def test_a_refused_end_hides_no_slow_one_still_in_the_ring(gw):   # MT-I250 I
+    r = Reader()
+    r.read(gw.flow(0))
+    _full(gw, first=44 * MS)
+    gw.begin(60 * MS, "abort", lose=True)
+    gw.end(104 * MS, lose=True)
+    got = rows(r.read(gw.flow(105 * MS)))
+    assert [(x["op"], x["call"], x["complete"], x["unseen"]) for x in got] == [("abort", 129, False, 1)]
+    got = rows(r.read(gw.stand(155 * MS)))
+    assert [(x["op"], x["call"], x["complete"], x["unseen"]) for x in got] == [("mdi", 1, True, 0)]
+
+
+def test_a_refusal_first_read_after_an_unread_part_is_in_no_section_for_sure(gw):
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(1 * MS, lose=True)
+    gw.end(2 * MS, lose=True)
+    gw.clear = [1, 0]
+    r.read(gw.stand(50 * MS))
+    gw.clear = [1, 1]
+    gw.begin(51 * MS)
+    gw.end(95 * MS)
+    r.read(gw.send(1))
+    assert [(x["complete"], x["unseen"]) for x in rows(r.read(gw.stand(100 * MS)))] == [(None, None)]
+    gw.clear = [1, 0]
+    r.read(gw.stand(150 * MS))
+    gw.clear = [1, 1]
+    gw.begin(151 * MS)
+    gw.end(195 * MS)
+    r.read(gw.send(1))                            # nothing refused in either section: this one is whole
+    assert [(x["complete"], x["unseen"]) for x in rows(r.read(gw.stand(200 * MS)))] == [(True, 0)]
+
+
+def test_a_successor_names_no_end_of_before_its_time(gw):
+    for lose in (True, False):
+        gw.begin(1 * MS)
+        gw.end(50 * MS, lose=lose)
+        gw.send(1)
+        r = Reader()
+        assert r.read(gw.stand(60 * MS)) + r.read(gw.stand(110 * MS)) == []
+    gw.begin(120 * MS, "auto")
+    gw.end(170 * MS)                              # still in the ring at its first stand, then lost
+    r = Reader()
+    assert r.read(gw.stand(175 * MS)) == []
+    gw.send(1, pipe_full=True)
+    assert [(x["op"], x["complete"], x["unseen"]) for x in rows(r.read(gw.stand(220 * MS)))] == [("auto", False, 1)]
+
+
+def test_the_names_kept_are_bounded(gw):
+    r = Reader()
+    for i in range(L.KINDS + 50):
+        gw.begin(i * MS)
+        gw.end(i * MS + 1)
+        r.read(gw.send(1))
+    assert len(r.notes._kinds) == L.KINDS and not r.notes._due
+
+
 def test_lost_ends_are_counted_when_none_was_slow(gw):
     r = Reader()
     r.read(gw.flow(0))
@@ -385,7 +505,8 @@ def test_a_second_source_joins_the_incident_and_it_ends_when_both_run():   # 1
     w.run(200)
     end = w.out[-1]
     assert (end["tag"], end["outcome"]) == ("stall.end", "recovered")
-    assert end["causes"] == {"milltask": {"ended": "runs", "ms": 1250}, "gateway": {"ended": "runs", "ms": 650}}
+    assert end["causes"] == [{"source": "milltask", "ident": 1, "ended": "runs", "ms": 1250},
+                             {"source": "gateway", "ident": 1, "ended": "runs", "ms": 650}]
 
 
 def test_only_the_gateway_stands():   # 2, 3
@@ -400,7 +521,7 @@ def test_one_of_two_coming_back_is_no_end():   # 5
 def test_a_source_that_turns_unreadable_is_closed_as_unresolved():   # 5
     w = Watch().run(500).run(800, task=False, beat=False).run(1500, task=None)
     end = w.out[-1]
-    assert end["outcome"] == "partly_unresolved" and end["causes"]["milltask"] == {"ended": "unknown", "ms": None}
+    assert end["outcome"] == "partly_unresolved" and [(c["ended"], c["ms"]) for c in end["causes"]] == [("runs", 850), ("unknown", None)]
     assert end["not_counted"] == {"milltask": "unknown"}
 
 
@@ -412,8 +533,24 @@ def test_nothing_left_to_judge_is_unresolved_never_recovered():
 def test_a_replaced_milltask_closes_its_series_as_incomplete():   # 6
     w = Watch().run(500).run(800, task=False).run(1500, task_ident=2)
     end = w.out[-1]
-    assert end["causes"]["milltask"] == {"ended": "identity_changed", "ms": None} and end["outcome"] == "unresolved"
-    assert w.task.state == L.RUNS
+    assert end["causes"] == [{"source": "milltask", "ident": 1, "ended": "identity_changed", "ms": None}]
+    assert end["outcome"] == "unresolved" and w.task.state == L.RUNS
+
+
+def test_a_replaced_milltask_stays_in_the_record_when_its_successor_stands_too():   # MT-I252 E
+    w = Watch().run(500).run(800, task=False, beat=False)
+    w.run(800, task=False, task_ident=2, beat=False).run(1200, task_ident=2)
+    end = w.out[-1]
+    assert [(c["source"], c["ident"], c["ended"]) for c in end["causes"]] == [
+        ("gateway", 1, "runs"), ("milltask", 1, "identity_changed"), ("milltask", 2, "runs")]
+    assert end["outcome"] == "partly_unresolved"
+
+
+def test_a_source_out_of_sight_for_a_while_has_no_length():
+    w = Watch().run(500).run(800, task=False, beat=False).run(100, task=None, beat=False).run(1500)
+    end = w.out[-1]
+    assert {c["source"]: (c["ended"], c["ms"] is None) for c in end["causes"]} == {
+        "milltask": ("runs", True), "gateway": ("runs", False)}
 
 
 def test_a_new_identity_restarts_the_clock():   # 6

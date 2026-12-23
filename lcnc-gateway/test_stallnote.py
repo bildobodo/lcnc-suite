@@ -98,7 +98,8 @@ def test_importing_starts_nothing_and_the_calls_do_nothing():
 
 
 @pytest.mark.parametrize("make, state, why", [
-    ("''", "off", "no pipe"),
+    ("None", "off", "no pipe"),
+    ("''", "unavailable", "could not make the pipe"),
     ("'/no/such/pipe'", "unavailable", "No such file"),
     ("__file__", "unavailable", "Device not a stream"),
 ])

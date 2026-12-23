@@ -235,25 +235,34 @@ static int cases(void) {
     NEED(r[1].w[0] == RING + 1 && r[1].w[1] == 0 && r[1].w[2] == 1, "the loop's counts");
     NEED(r[2].w[0] == 0 && r[2].w[1] == 777, "the lost last beat is not named");
     NEED(r[4].w[0] == 3 && r[4].w[3] == 888 && r[4].w[2] == r[5].w[0] + 1, "the lost begin is not open");
+    NEED(r[6].w[2] == 0 && r[6].w[3] == 1, "an end in the ring named as refused");
 
     /* one write per ring and round */
     int n = 0;
     while (one(fd[0], &x)) n++;
     NEED(n == 2 * BATCH, "%d records in one round", n);
 
+    /* a full ring refuses an end: counted as an end, and the last one is not in the ring */
+    while (atomic_load(&pw->head) - atomic_load(&pw->tail) < RING) push(pw, 1, T_BEGIN, 0, 0, 0, 0, 0, 0, 0);
+    put_end(pw, 900, 0, 12);
+    send_stand(&s, sh);
+    NEED(stand(fd[0], r), "stand");
+    NEED(r[6].w[0] == RING / 2 + 1 && r[6].w[2] == 1 && r[6].w[3] == 0, "a refused end is not named as refused");
+
     /* 18: the ring worked off, then an end: the stand's boundary lies before it */
     for (int i = 0; i < 8; i++) round_once(&s, sh, now, &due);
     while (one(fd[0], &x)) {}
+    put_begin(pw, 920, 1, 2);
     put_end(pw, 930, 0, 42);
     send_stand(&s, sh);
     NEED(stand(fd[0], r), "stand");
-    NEED(r[3].w[1] < r[3].w[0] && r[6].w[1] + 1 == r[6].w[0], "an end counted as worked off before it was");
+    NEED(r[3].w[1] < r[3].w[0] && r[6].w[1] + 1 == r[6].w[0] - r[6].w[2] && r[6].w[3] == 1, "an end counted as worked off before it was");
     round_once(&s, sh, now, &due);
     send_stand(&s, sh);
     while (one(fd[0], &x) && x.type != T_STAND) {}
     NEED(x.part == 0, "stand");
     for (int i = 1; i < STAND_PARTS; i++) one(fd[0], &r[i]);
-    NEED(r[3].w[1] == r[3].w[0] && r[6].w[1] == r[6].w[0], "the end was worked off");
+    NEED(r[3].w[1] == r[3].w[0] && r[6].w[1] == r[6].w[0] - r[6].w[2], "the end was worked off");
 
     /* 4/19: no room: the stand is due, nothing goes before it, no record is
      * lost while the ring holds it, and the newest state goes first */

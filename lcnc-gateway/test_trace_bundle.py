@@ -258,8 +258,25 @@ def test_the_stall_records_of_the_last_minutes_come_along(tmp_path):
         (folder / name).write_text(json.dumps({"url": "/ws?token=secret1"}))
         os.utime(folder / name, (time.time() - age,) * 2)
     tb = _bundler()
-    assert tb.copy_stalls(str(tmp_path), str(out)) == ["new.json"]
+    assert tb.copy_stalls(str(tmp_path), str(out)) == {"files": ["new.json"], "gaps": []}
     assert [p.name for p in (out / "stalls").iterdir()] == ["new.json"]
     assert "secret1" not in (out / "stalls" / "new.json").read_text()
-    assert tb.copy_stalls(str(out), str(tmp_path / "none")) == ["new.json"]
-    assert tb.copy_stalls(str(folder), str(out)) == []
+    assert tb.copy_stalls(str(out), str(tmp_path / "none"))["files"] == ["new.json"]
+    assert tb.copy_stalls(str(folder), str(out)) == {"files": [], "gaps": []}
+
+
+def test_a_stall_record_that_cannot_be_read_is_a_gap_and_costs_nothing_else(tmp_path):
+    folder, out = tmp_path / "stalls", tmp_path / "out"
+    folder.mkdir()
+    (folder / "damaged.json").write_bytes(b"\xff")
+    (folder / "good.json").write_text("{}")
+    os.symlink("nowhere", folder / "gone.json")
+    rc = subprocess.run([sys.executable, str(BUNDLER), "--log-dir", str(tmp_path), "--out", str(out)],
+                        capture_output=True, text=True, timeout=30)
+    assert rc.returncode == 0, rc.stderr
+    got = json.loads((out / "bundle.json").read_text())["stalls"]
+    assert got["files"] == ["good.json"]
+    assert got["gaps"] == ["damaged.json: UnicodeDecodeError", "gone.json: No such file or directory"]
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "stalls").write_text("a file where the folder should be")
+    assert _bundler().copy_stalls(str(tmp_path / "b"), str(out)) == {"files": [], "gaps": ["stalls: Not a directory"]}

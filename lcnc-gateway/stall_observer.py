@@ -67,8 +67,18 @@ def switches(pid: int) -> Optional[int]:
     return f["voluntary_ctxt_switches"] + f["nonvoluntary_ctxt_switches"]
 
 
-def cmdline(pid: int) -> str:
-    return (read_text(f"/proc/{pid}/cmdline") or "").replace("\0", " ")
+def argv(pid: int) -> List[bytes]:
+    """Its arguments as the kernel keeps them: a path is bytes, whole."""
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb", buffering=0) as f:
+            return f.read(65536).split(b"\0")[:-1]
+    except OSError:
+        return []
+
+
+def started_with(pid: int, ini: str) -> bool:
+    a = argv(pid)
+    return any(k == b"-ini" and v == os.fsencode(ini) for k, v in zip(a, a[1:]))
 
 
 def threads(pid: int) -> Dict[str, List[Any]]:
@@ -149,7 +159,7 @@ class Observer:
         if self.milltask is not None or now < self.next_resolve:
             return
         self.next_resolve = now + RESOLVE_NS
-        pids = [p for p in session_bind.find_pids_by_comm("milltask") if not self.ini or self.ini in cmdline(p)]
+        pids = [p for p in session_bind.find_pids_by_comm("milltask") if not self.ini or started_with(p, self.ini)]
         ticks = session_bind.proc_start_ticks(pids[0]) if len(pids) == 1 else None
         why = "" if ticks is not None else f"{len(pids)} processes"
         if ticks is not None:
@@ -222,8 +232,8 @@ class Observer:
         pids = {f"{name}:{p}": p for name in OTHERS for p in session_bind.find_pids_by_comm(name)}
         pids[f"gateway:{self.gateway}"] = self.gateway
         for p in session_bind.find_pids_by_comm("python3"):
-            line = cmdline(p)
-            pids.update({f"{h}:{p}": p for h in HELPERS if h in line})
+            names = {os.path.basename(a) for a in argv(p)}
+            pids.update({f"{h}:{p}": p for h in HELPERS if h.encode() in names})
         self.record["samples"].append({"wall_ns": time.time_ns(), "write": self.notes.write_view(now),
                                        "threads": {k: threads(p) for k, p in pids.items()}})
         if len(self.record["samples"]) in (1, SAMPLES):

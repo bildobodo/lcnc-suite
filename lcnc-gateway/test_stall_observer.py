@@ -234,9 +234,22 @@ def test_milltask_replaced_is_a_new_series(stage):   # 6
     stage.mill.wait()
     stage.mill = stage.start_mill()
     stage.until(lambda: stage.rows("stall.end"))
-    assert stage.rows("stall.end")[0]["causes"]["milltask"]["ended"] in ("identity_changed", "unknown")
+    assert [c["ended"] for c in stage.rows("stall.end")[0]["causes"]] in (["identity_changed"], ["unknown"])
     assert stage.rows("stall.end")[0]["outcome"] == "unresolved"
     assert [r["milltask"] for r in stage.rows("stall.milltask") if r["state"] == "resolved"][-1] == stage.mill.pid
+
+
+@pytest.mark.parametrize("folder", ["Mill", "Fräse"])
+def test_milltask_is_known_by_its_whole_ini_path(tmp_path, folder):   # MT-I251
+    import stall_observer as so
+    (tmp_path / folder).mkdir()
+    s = Stage(tmp_path / folder)
+    try:
+        ini = str(s.ini)
+        assert [so.started_with(s.mill.pid, i) for i in (ini, ini[:-1], ini + ".bak", "machine.ini")] == [True, False, False, False]
+        assert not so.started_with(2**22 + 1, ini)
+    finally:
+        s.close()
 
 
 def test_the_status_line_and_the_end_with_the_gateway(stage):
@@ -268,6 +281,31 @@ def test_without_a_pipe_it_watches_milltask_alone(stage):
     b = stage.rows("stall.begin")[0]
     assert b["source"] == "milltask" and b["write"]["open"] is None
     stage.until(lambda: len(_records(stage)) == 1)      # the line comes first, then the first sample
+
+
+LAUNCHER = HERE.parent / "lcnc-suite"
+
+
+def _launch(script, **env):
+    """The launcher's own lines around the pipe; `rm` only says what it would take."""
+    text = LAUNCHER.read_text()
+    trap = text[text.index('_OWN_STALL_PIPE=""\n'):]
+    trap = trap[:trap.index("' EXIT\n") + 7]
+    prepare = text[text.index("_prepare_stall_notes() {"):text.index("_start_observer() {")]
+    head = ("set -euo pipefail\nGATEWAY_DIR=.\nLCNC_FIFO=my-log\ntimeout() { echo built; }\n_log() { :; }\n"
+            "_reap_children() { :; }\nrm() { shift; printf 'takes %s\\n' \"$@\"; }\nmkfifo() { return ${MKFIFO:-0}; }\n")
+    r = subprocess.run(["bash", "-c", head + trap + prepare + script], capture_output=True, text=True, timeout=20,
+                       env={**os.environ, "LCNC_STALL_PIPE": "inherited", **env})
+    return r.returncode, r.stdout.splitlines()
+
+
+def test_the_launcher_goes_on_without_a_pipe_and_takes_only_its_own():   # MT-I253 G, H
+    say = '_prepare_stall_notes PROD\necho "gateway with [$(env | grep ^LCNC_STALL_PIPE)]"\n'
+    assert _launch("exit 1\n") == (1, ["takes my-log"])
+    for broken in ("mktemp() { return 1; }\n", "MKFIFO=1\n"):
+        assert _launch(broken + say) == (0, ["built", "gateway with [LCNC_STALL_PIPE=]", "takes my-log"])
+    rc, out = _launch("mktemp() { echo /tmp/own; }\n" + say)
+    assert (rc, out) == (0, ["built", "gateway with [LCNC_STALL_PIPE=/tmp/own]", "takes my-log", "takes /tmp/own"])
 
 
 def test_only_the_newest_records_are_kept(tmp_path):

@@ -21,7 +21,8 @@ Writes (into --out):
   - stalls/             — those records, copied
   - bundle.json         — the requested window, the capture bound, the
                           sources (name, dev, ino, size, records, damaged),
-                          gaps, truncated_before / tail_missing
+                          gaps, truncated_before / tail_missing; `stalls`:
+                          the files copied and, by name, those that were not
 
 Usage:
   python3 trace-bundle.py                  # whole capture
@@ -300,30 +301,37 @@ def copy_crash_log(log_dir: str, out_dir: str) -> dict:
 STALLS_BACK_S = 600
 
 
-def copy_stalls(log_dir: str, out_dir: str, *, now: Optional[float] = None) -> List[str]:
+def copy_stalls(log_dir: str, out_dir: str, *, now: Optional[float] = None) -> dict:
     """The stall observer's records written in the last ten minutes: why
-    nothing moved right before a trip."""
-    src, names = os.path.join(log_dir, "stalls"), []
+    nothing moved right before a trip. One that cannot be read is a gap with its
+    reason — it never costs the bundle its other evidence."""
+    src = os.path.join(log_dir, "stalls")
+    names: List[str] = []
+    gaps: List[str] = []
     now = time.time() if now is None else now
     try:
         found = sorted(n for n in os.listdir(src) if n.endswith(".json"))
     except FileNotFoundError:
-        return []
+        return {"files": names, "gaps": gaps}
+    except OSError as e:
+        found = []
+        gaps.append(f"stalls: {e.strerror}")
     for name in found:
         path = os.path.join(src, name)
         try:
             if now - os.path.getmtime(path) > STALLS_BACK_S:
                 continue
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 text = f.read()
-        except OSError as e:
-            sys.stderr.write(f"[bundler] {name}: {e}\n")
-            continue
-        os.makedirs(os.path.join(out_dir, "stalls"), exist_ok=True)
-        with open(os.path.join(out_dir, "stalls", name), "w") as f:
-            f.write(_redact(text))
-        names.append(name)
-    return names
+            os.makedirs(os.path.join(out_dir, "stalls"), exist_ok=True)
+            with open(os.path.join(out_dir, "stalls", name), "w", encoding="utf-8") as f:
+                f.write(_redact(text))
+            names.append(name)
+        except (OSError, UnicodeError) as e:
+            gaps.append(f"{name}: {getattr(e, 'strerror', None) or type(e).__name__}")
+    for g in gaps:
+        sys.stderr.write(f"[bundler] not copied — {g}\n")
+    return {"files": names, "gaps": gaps}
 
 
 def _is_json(line: str) -> bool:
