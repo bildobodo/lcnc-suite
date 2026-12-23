@@ -1497,14 +1497,6 @@ _heartbeat_task: Optional[asyncio.Task] = None
 
 
 async def _heartbeat_loop():
-    try:
-        await _heartbeats()
-    except asyncio.CancelledError:
-        _stallnote.beat(False)   # it ends on purpose: no stall
-        raise
-
-
-async def _heartbeats():
     """Independent HAL heartbeat — decoupled from status processing.
 
     Toggles at POLL_HZ while a screen LIVES (HeartbeatLife: its signs, not
@@ -1572,7 +1564,11 @@ async def _heartbeats():
                         silent_ms=round((_hb_pre_send - (_hb_life.last_sign or 0.0)) * 1000))
         elif _held and not _hb_life.held:
             _trace.emit("hal.heartbeat_released", latched=_latched)
-        await asyncio.sleep(_hb_expected)
+        try:
+            await asyncio.sleep(_hb_expected)
+        except asyncio.CancelledError:
+            _stallnote.beat(False)   # it ends on purpose: no stall
+            raise
         _hb_now = time.monotonic()
         # Any gap >200ms between heartbeat ticks is within the 500ms watchdog
         # budget but worth surfacing — lets us correlate stalls with parse /
