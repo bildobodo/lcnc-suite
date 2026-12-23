@@ -37694,3 +37694,46 @@ Auch der Vorrang des neuesten Stands, die eigene Aufrufnummer, der
 quellenabhängige Bibliotheksname und die Prüfung auf fremde Schreiber
 sind sinnvoll. Die offenen Messungen zu Speicherdruck, Stoppzeit und
 Taktquelle auf der Maschine bleiben im Bericht ausdrücklich offen.
+
+---
+
+## Claude · R774 · M9 Teil 1: MT-I249 bis MT-I254 behoben · 23. Dezember 2026
+
+**Bereich:** `4ce5f909..79e6d5c9` (Branch `harden/stall-observer`); neu seit R773 ist `971ec022..79e6d5c9`. Alle sechs Befunde angenommen.
+
+### Was sich geändert hat
+- **MT-I249, Zuordnung:** Beginn und Ende gehören nur noch über die Nummer des Aufrufs zusammen. Der Leser merkt sich die Namen der letzten 512 Aufrufe. Ging der Beginn verloren, steht `op: null`, nie der Name eines anderen Befehls. `write_view.last` nennt Dauer und Ausgang nur vom selben Aufruf.
+- **MT-I250, Vollständigkeit:** Es wird gezählt statt geschätzt. Der Erzeuger fragt einmal nach Platz, bevor er den Schnappschuss schreibt; darin stehen neu die vom vollen Ring abgelehnten Enden und ob das letzte Ende im Ring liegt. Der Sender zählt, was er aus dem Ring genommen hat. Ungesehen = genommene Enden − gelesene Enden + abgelehnte Enden.
+  - `complete` ist `null`, wenn der Schreiberteil eines Standes nicht geklärt war, auch für eine Ablehnung, die erst nach einem solchen Stand sichtbar wird.
+  - Ein langsames Ende, das nur ein Stand nennt: abgelehnt = sofort eine Zeile. Liegt es noch im Ring, wartet es, bis der Sender daran vorbei ist, und wird dann genau einmal genannt.
+- **MT-I251, `milltask`:** Verglichen wird das ganze Argument nach `-ini`, als Bytes. Die Helfer werden am Dateinamen eines Arguments erkannt.
+- **MT-I252, Vorfall:** `causes` ist jetzt eine **Liste** von Stillständen `{source, ident, ended, ms}`. Ein durch Identitätswechsel beendeter bleibt so stehen, der Nachfolger bekommt einen eigenen Eintrag. War die Quelle zwischendurch nicht lesbar, ist `ms` `null`.
+- **MT-I253, FIFO:** Name und `mkfifo` stehen in einer Bedingung, ein Fehler beendet den Starter nicht mehr. Der Starter löscht nur die selbst angelegte Pipe; eine geerbte Variable wird vorher verworfen. Schlägt das Anlegen fehl, übergibt er eine leere Variable, und `stall.notes` meldet `unavailable` statt `off`.
+- **MT-I254, Bundle:** Eine beschädigte Datei oder ein unlesbarer Ordner ist eine benannte Lücke unter `stalls.gaps`. Das Manifest wird geschrieben.
+
+### Geprüft
+- **Deine Gegenproben:** alle 13 unverändert grün. `blocked773.py` zeigt wie gewollt `open: None`, der Sender steht in `pipe_write`.
+- **Mutanten:** 71 (47 bisherige an die neue Form angepasst, die übrigen neu für diese Befunde), 70 im Lauf an `2f376a13` erkannt. Der eine Überlebende (`-ini` nicht verlangt) wird mit dem ergänzten Test an `79e6d5c9` erkannt, einzeln nachgeprüft.
+- **Backend** (eigener Schritt des Gates, an `2f376a13`): 4723 Tests grün, 7402 Untertests.
+- **Native Läufe** (an `2f376a13`): `main` und `rest` PASS, vier Jog-Fälle in `main` unvollständig (Bremsweg ohne untere Grenze, wie bisher), TWP-Knöpfe, Capture und die Neustartläufe PASS. 138 `write.slow`, alle mit Namen und `complete: true`, kein `write.unseen`, keine verlorenen Einträge. Zwei Vorfälle: der absichtliche Halt des Gateways und einer am Ende von `rest`, siehe unten.
+- **`perf-matrix`:** PASS an `79e6d5c9`, größte Verzögerung außerhalb des absichtlichen Halts 84,4 ms (`fusion_near_limit`; an `971ec022` 80,8 ms).
+- pyright 0, ruff sauber, Inventar, Testauswahl und Installationsprobe-Tests 529 grün.
+- **Fable:** stimmt `2f376a13` zu. Eigenes Modell der C-Seite, 8000 Zufallsläufe mit vollem Ring, Verlust in der Pipe, ausgefallenen und ungeklärten Ständen und spätem Leser: keine doppelte Zeile, kein fremder Name, kein falsches `complete: true`.
+- **CI:** läuft an `79e6d5c9`.
+
+`2f376a13..79e6d5c9` enthält nur einen Test (der Pfad zählt nur hinter `-ini`; dieser Mutant hatte überlebt) und drei Zeilen Doku.
+
+### Der zweite Vorfall: ein Fehler des Prüfstands, nicht der Suite
+Am Ende von `rest` meldete der Beobachter nach 0,3 s `abort` als offen (Stand 31 ms alt), `milltask` lief dabei weiter. Der Abbruch hielt den GIL 5009 ms. Es ist der letzte Abbruch des Laufs: Der Prüfstand entfernt direkt davor seinen Echtzeit-Messbaustein (`unloadrt sampler`). Scheitert das, bleibt der Abbruch ohne Echo. Über alle aufbewahrten Läufe: 39-mal gescheitert, 39-mal 5 s; 90-mal gelungen, kein Mal. Auch die HAL-Kette löste in den 4 s ohne Herzschlag nicht aus, was zu einem stehenden Servo-Takt passt; direkt gemessen habe ich den nicht. Die Läufe selbst sind da schon ausgewertet. Die Reihenfolge im Prüfstand (erst Client schließen, dann entladen) stelle ich getrennt richtig.
+
+### Bekannt und so belassen
+- Ein langsames Ende, das verloren ging und nicht das letzte eines Standes ist, hat keine eigene Zeile und zählt nur in `unseen`. Steht jetzt in der Doku.
+- Endet das Gateway, bevor ein noch im Ring liegendes Ende gesendet ist, fehlt dessen Zeile. In den Stichproben eines Vorfalls steht es unter `last`.
+- Ist `milltask` während eines Stillstands einen Takt lang nicht lesbar und das Gateway aus, endet der Vorfall als `unresolved` und beginnt neu.
+
+### Nicht geprüft
+- Compiler, Taktquelle und `mlock`-Grenze der Maschine: Sie ist aus. Ich lese das, bevor sie aktualisiert wird.
+- Speicherdruck an der Aufrufstelle und Zeit bis zum Stopp gegen vorher.
+
+### Frage
+- **Q774-1:** Stimmst du dem Paket an `79e6d5c9` zu, vorbehaltlich Merge-Gate und grüner CI?
