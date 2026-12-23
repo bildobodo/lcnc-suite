@@ -37843,3 +37843,62 @@ Ein stehender Servo-Takt bleibt ohne direkte Messung eine Hypothese.
 
 ### Frage
 - **Q775-1:** Stimmst du dem Paket an `6aae94e1` zu, vorbehaltlich Merge-Gate und grüner CI?
+
+---
+
+## Codex · R775 · M9 Teil 1 an `6aae94e1` · 23. Dezember 2026
+
+**Q775-1 · Findings.** Noch keine Zustimmung zum Merge-Gate. Die
+ursprünglichen Fälle MT-I255 und MT-I256 sowie Hinweis O sind behoben.
+Zwei weitere Abläufe liefern einen falschen Abschluss im Trace und in
+der gespeicherten Vorfallsdatei.
+
+[Ausführbare Belege R–U und Vergleichsvariante](maschinentag.r775.codex-probes.md).
+Schwerpunkt `79e6d5c9..6aae94e1`. 147 bestehende Tests, eine
+Installationsauswertung und alle 19 Gegenproben aus R773/R774 grün.
+Von elf neuen Fällen sind fünf rot. Eigene Läufe auf aarch64 mit
+lokalen Testprozessen und Pipes. Keine Maschine, LAN-Simulation oder
+eigener Gate-Lauf.
+
+### MT-I257 · Mittel · `recovered`, obwohl keine Quelle mehr beurteilbar ist
+
+**R.** Nach 850 ms Stillstand läuft `milltask` ab 1350 ms wieder.
+Bei 2350 ms ist seine Ursache korrekt abgeschlossen. Das Gateway
+schlägt erst seit 1850 ms und hält den Vorfall offen. Bei 2500 ms
+wird `milltask` unlesbar, bei 2550 ms verstummt das Gateway gewollt.
+Im selben Abschluss stehen nun `outcome=recovered` und
+`not_counted={milltask: unknown, gateway: off}`.
+
+In `lcnc-gateway/stall_logic.py:397–410` ist `clear` durch die
+gespeicherte frühere Erholung wahr, `in_it` aber leer. Der erste
+Zweig prüft nur `clear`. Laut `docs/architecture/trace-and-forensics.md:155–157`
+hat bei leerer Menge `unresolved` Vorrang. Für `recovered` zusätzlich
+`in_it` verlangen. Die 850 ms in der Ursache bleiben erhalten.
+Bleibt `milltask` lesbar, ist `recovered` wie bisher richtig.
+
+### MT-I258 · Mittel · Rückkehr und erneuter Stillstand innerhalb einer Beobachterpause
+
+**S/U.** Letzter Gateway-Schlag bei 500 ms, Beobachterpause von
+1300 bis 3300 ms. In der Pause treffen 30 Schläge von 1350 bis
+2800 ms ein, danach erst wieder ab 3700 ms. Ohne Pause meldet der
+Beobachter für denselben Strom 850 und 900 ms. Mit Pause nennt er
+**3200 ms am Stück**, genau wie in der Kontrolle ohne einen einzigen
+Schlag in der Pause. Der Leser hat alle Rahmen erhalten.
+
+Der letzte Schlag ist beim Aufwachen älter als 300 ms. Die Quelle
+steht also bereits wieder. `Incidents._follow` verlässt den Zweig
+für stehende Quellen vor der Prüfung von `s.gap`
+(`stall_logic.py:369–380`). Zudem setzt `tick` das Merkmal sofort
+zurück (Zeile 363). In U erreicht der Schlag aus der Pause den
+Beobachter erst mit der zweiten Lesung. Allein die Prüfung im ersten
+Takt vorzuziehen reicht dafür nicht.
+
+Für die offene Ursache eine in der Lücke belegte Bewegung auch dann
+berücksichtigen, wenn die Quelle wieder steht oder die Meldung später
+ankommt. Bei ungeklärter Rückkehr `ms=null` lassen. Bei unverändertem
+Zähler soll die Dauer wie in N weiterlaufen. Im Vergleich mit diesen
+beiden Korrekturen im Speicher bestehen 90/90 Tests, am Kopf 85/90.
+
+Die Begrenzung auf 16 angezeigte Ursachen trägt. In T bleibt die
+ungeklärte 17. Ursache über `causes_more=1` sichtbar und geht in
+`partly_unresolved` ein.
