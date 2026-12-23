@@ -149,9 +149,8 @@ test("a number typed while the same field changes elsewhere: Apply saves nothing
 // fell — the form behind the keypad showed the typed value for good
 test("Touch X typed while it changes elsewhere: the field and a keypad opened again show the server's value", async ({ page }) => {
   await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
-  const side = page.locator(".sidePane"), pad = page.locator(".nkStrip");
-  await side.getByRole("tab", { name: "Probing", exact: true }).click();
-  await side.getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  const side = settingsPanel(page, "Toolsetter"), pad = page.locator(".nkStrip");
+  await openSettings(page, "Toolsetter");
   const touchX = side.getByLabel("Touch X", { exact: true });
   const type = async (n: string) => { for (const d of n) await pad.getByRole("button", { name: d, exact: true }).click(); };
   const apply = () => pad.getByRole("button", { name: "Apply", exact: true }).click();

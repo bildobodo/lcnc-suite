@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1248 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1249 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -521,7 +521,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 - **S6 (Unbekannt):** Die Zeile unter „Probe Values“ nennt die Quelle der Werte (gespeichert, Vorgaben, noch nicht gespeichert) und nur, was eine gültige Buchung belegt: auf der Maschine, der nächste Probe schreibt, teils, oder Maschinenwert unbekannt. Ein Linkwechsel oder ein Text, der die Parameter schreiben kann, macht sie unbekannt. Verglichen werden genau die Werte, die der nächste Auftrag dieser Prozedur sendet; eine offene Bearbeitung („Not saved yet“) nimmt keinen unbekannten Maschinenwert aus der Aussage. — gilt für: alle
   - Beleg: unit: `probeMachine.test.ts` — one unknown value makes the line unknown — whatever the others are; unit: `probeMachine.test.ts` — an open edit takes no unknown value out of the line; gateway: `test_probe_book.py` — test_a_link_change_makes_every_entry_unknown; gateway: `test_cal_gateway.py` — test_what_the_text_does_not_settle_is_all; browser: `probe-calibration.spec.ts` — the machine line follows the booking, value by value, and says no more than it proves; browser: `probe-calibration.spec.ts` — an open edit keeps the machine's evidence in the line, in one row, at ${vp.name} (je: desktop, touch-fullhd, narrow-150)
 - **S7 (Daten):** Die zehn gemeinsamen Antastwerte stehen in den Einstellungen und gelten im Auftrag so, wie der Server sie hält: ein offener oder abgelehnter Wert erreicht die Maschine nie, und die Zeile sagt es. Die eigenen Eingaben der Prozedur gelten wie angezeigt. — gilt für: alle
-  - Beleg: unit: `probeJob.test.ts` — the shared settings count as the server holds them, the procedure's inputs as shown — in every procedure; browser: `settings-save.spec.ts` — a refused probe value: two probe starts later no save and no parameter write holds it
+  - Beleg: unit: `probeJob.test.ts` — the shared settings count as the server holds them, the procedure's inputs as shown — in every procedure; browser: `settings-save.spec.ts` — a refused probe value: a probe, a calibration and a scan later no save, no parameter write and no job holds it
 - **S8 (Daten):** Auto Zero und Set Rotation wirken nur, wo eine Routine sie liest: #3031 ist außer bei den acht Winkelroutinen immer 0. Die Tabelle steht gegen die Routinendateien. — gilt für: alle
   - Beleg: unit: `probeRoutines.test.ts` — every probe routine reads the mode, the eight angle routines the rotation; unit: `probeJob.test.ts` — Auto Zero and Set Rotation go out only where they act
 
