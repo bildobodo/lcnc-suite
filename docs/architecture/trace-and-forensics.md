@@ -124,7 +124,7 @@ damaged lines, `truncated_before` (the window starts before the oldest record
 kept — a RETENTION bound, no proof of lost events) and `tail_missing` (the
 capture came before the window's end).
 
-## The stall observer (M9 part 1, plan v7, Codex R712–R717, R773, R774)
+## The stall observer (M9 part 1, plan v7, Codex R712–R717, R773–R775)
 
 **Why.** "Nothing works any more" on the machine left nothing behind: the
 gateway's own lines stop with the gateway, and the binding's calls hold the GIL
@@ -159,9 +159,10 @@ never "recovered"; its `causes` is a LIST, one entry per standstill —
 standstill is over once its source was seen running for a whole second, `ms` up
 to its return (a shorter run belongs to the standstill); that entry stays as it is, and a
 source that stops again in the same incident gets another. A `milltask` that
-ended while it stood stays beside its successor. `ms` is `null` when the source
-was out of sight in between, or the observer slept at its return or before
-that second was over), `write.slow` (every write over 40 ms), `write.unseen`,
+ended while it stood stays beside its successor. `ms` is given only when every
+movement up to there was known within 150 ms: `null` when the source was out of
+sight in between, when the observer slept at its return or before that second
+was over, or when a movement was read late from the pipe), `write.slow` (every write over 40 ms), `write.unseen`,
 `stall.notes_lost`, `stall.observer_gap` (it slept itself: proves nothing,
 triggers nothing; what stood goes on standing until it is seen to move). `milltask` is the one process of that name whose argument
 after `-ini` is exactly this INI path, compared as bytes. A
@@ -291,7 +292,9 @@ watchdog's receipt-gap telemetry".
 The stall observer: `test_stallnote.py` (the C core's own checks —
 `native/stallnote_check.c` plain, under ThreadSanitizer and AddressSanitizer;
 a million notes under a seccomp filter that kills on any system call, with its
-counter-check), `test_stall_logic.py`, `test_stall_observer.py` (real
+counter-check), `test_stall_logic.py`, `test_stall_truth.py` (random runs through a
+real pipe, what `stall.end` says against what happened; `STALL_TRUTH_RUNS=6000`
+for a long one by hand), `test_stall_observer.py` (real
 processes: a stand-in `milltask`, a gateway that only notes).
 
 

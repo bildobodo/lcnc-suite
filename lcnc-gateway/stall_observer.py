@@ -108,7 +108,7 @@ class Observer:
         self.beat = Source("gateway", SILENT_NS)
         self.incidents = Incidents([self.task, self.beat])
         self.milltask: Optional[Tuple[int, int]] = None
-        self.task_count, self.task_moved = -1, 0
+        self.task_count, self.task_moved, self.task_read = -1, 0, 0
         self.fd = -1
         # one buffer, held in memory: no page fault while the pipe's lock is ours
         self.buf = mmap.mmap(-1, READ_BYTES)
@@ -177,15 +177,18 @@ class Observer:
         if n is None or session_bind.proc_start_ticks(pid) != ticks:
             self.milltask = None
             return self.task.see(now, None, None)
-        if n != self.task_count:
+        oldest = None
+        if n != self.task_count:           # it moved at some time since the last look
+            oldest = now if self.task_count < 0 else self.task_read
             self.task_count, self.task_moved = n, now
-        return self.task.see(now, self.milltask, self.task_moved)
+        self.task_read = now
+        return self.task.see(now, self.milltask, self.task_moved, oldest=oldest)
 
     def see_beat(self, now: int) -> None:
         b = self.notes.beat
         if b is None:
             return self.beat.see(now, None, None)
-        return self.beat.see(now, b.ident if b.ident[0] else None, b.t, b.beating)
+        return self.beat.see(now, b.ident if b.ident[0] else None, b.t, b.beating, self.notes.new_beats())
 
     # -- writing -----------------------------------------------------------
 

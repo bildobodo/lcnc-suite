@@ -134,6 +134,8 @@ class Notes:
         self.end: Optional[End] = None
         self.stand: Optional[Stand] = None
         self._parts: List[Rec] = []
+        self._beat_read = 0                 # the newest beat `new_beats` told of
+        self._beats: Dict[int, int] = {}    # beats since then: seq → time
         self._kinds: Dict[int, str] = {}    # call → its command, of the calls still to come
         self._seen_ends = 0                 # end records since the last stand
         self._seen_call = 0                 # the last end record's call
@@ -163,8 +165,21 @@ class Notes:
         return []
 
     def _beat(self, b: Beat) -> None:
+        if b.seq > self._beat_read:
+            self._beats[b.seq] = b.t
         if self.beat is None or b.seq > self.beat.seq:
             self.beat = b
+
+    def new_beats(self) -> Optional[int]:
+        """The time of the oldest beat read since the last call; None = no new
+        one, 0 = one before it is missing, so its time is not known."""
+        if not self._beats:
+            return None
+        first, last, n = min(self._beats), max(self._beats), len(self._beats)
+        whole = last - first + 1 == n and first == (self._beat_read or first - 1) + 1
+        oldest, self._beat_read = self._beats[first] if whole else 0, last
+        self._beats.clear()
+        return oldest
 
     def _begin(self, b: Write) -> None:
         self._kinds[b.call] = b.kind
@@ -297,10 +312,13 @@ class Source:
     watched: int = 0              # the limit counts from here at the earliest
     since: int = 0                # in this state since
     changed: bool = False         # another identity took over at this tick
-    gap: bool = False             # the observer slept before this tick
+    unwatched: bool = False       # at this tick: it moved, or may have, while nobody watched
 
-    def see(self, now: int, ident: Any, moved: Optional[int], wanted: bool = True) -> None:
-        """`moved` = the time of its last movement; None = not readable."""
+    def see(self, now: int, ident: Any, moved: Optional[int], wanted: bool = True, oldest: Optional[int] = None) -> None:
+        """`moved` = the time of its last movement; None = not readable. `oldest` =
+        of the movements first known at this tick, the oldest one's time."""
+        if oldest is not None and now - oldest > OWN_GAP_NS:
+            self.unwatched = True
         self.changed = ident is not None and self.ident is not None and ident != self.ident
         if ident is not None:
             self.ident = ident
@@ -318,11 +336,10 @@ class Source:
     def own_gap(self, now: int) -> None:
         """The observer slept: what it did not watch triggers nothing, the limit
         counts anew. One that stood goes on standing until it is seen to move."""
-        self.gap = True
         if self.state != STANDS:
             self.watched = now
         if self.state == RUNS:
-            self.since = now
+            self.since, self.unwatched = now, True
 
     def _to(self, state: str, now: int) -> None:
         if state != self.state:
@@ -360,20 +377,20 @@ class Incidents:
                 out.append(self._stopped(s, now))
             elif cause is not None:
                 self._follow(cause, s, now)
-            s.gap = False
+            s.unwatched = False
         if self.now is not None:
             out += self._ended(now)
         return out
 
     @staticmethod
     def _follow(cause: Dict[str, Any], s: Source, now: int) -> None:
-        """An open standstill: when its source came back, and since when for good."""
+        """An open standstill: when its source came back, and since when for good.
+        Its length is known only if every movement up to there was seen in time."""
+        cause["unwatched"] = cause.get("unwatched") or s.unwatched or s.state not in (RUNS, STANDS)
         if s.state != RUNS:
             cause.pop("back", None)
-            cause["unwatched"] = cause.get("unwatched") or s.state != STANDS
             return
         cause.setdefault("back", s.since)
-        cause["unwatched"] = cause.get("unwatched") or s.gap    # it came back, or stopped again, while nobody watched
         if now - s.since >= CALM_NS:
             cause["ended"] = RUNS
             if not cause["unwatched"]:
@@ -405,7 +422,7 @@ class Incidents:
         recovered = any(c["ended"] == RUNS for c in causes)
         clear = all(c["ended"] == RUNS for c in causes)
         row = {"tag": "stall.end", "no": self.now.no,
-               "outcome": "recovered" if clear else "partly_unresolved" if recovered and in_it else "unresolved",
+               "outcome": "unresolved" if not (recovered and in_it) else "recovered" if clear else "partly_unresolved",
                "ms": round((now - self.now.begin) / MS), "causes": causes[:CAUSES], "causes_more": len(causes[CAUSES:]),
                "not_counted": {n: v for n, v in state.items() if v in (OFF, UNKNOWN)}}
         self.now = None

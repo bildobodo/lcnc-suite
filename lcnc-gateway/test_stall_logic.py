@@ -491,6 +491,7 @@ class Watch:
         self.inc = Incidents([self.task, self.beat])
         self.t = 0
         self.moved = {"milltask": 0, "gateway": 0}
+        self.oldest = {}                # of the movements read late: the oldest one's time
         self.out = []
 
     def run(self, ms, task=True, beat=True, task_ident=1, beat_wanted=True):
@@ -499,7 +500,7 @@ class Watch:
             for s, on, ident, wanted in ((self.task, task, task_ident, True), (self.beat, beat, 1, beat_wanted)):
                 if on is True:
                     self.moved[s.name] = self.t
-                s.see(self.t, ident if on is not None else None, None if on is None else self.moved[s.name], wanted)
+                s.see(self.t, ident if on is not None else None, None if on is None else self.moved[s.name], wanted, self.oldest.pop(s.name, None))
             self.out += self.inc.tick(self.t)
         return self
 
@@ -541,6 +542,15 @@ def test_a_source_that_turns_unreadable_is_closed_as_unresolved():   # 5
 def test_nothing_left_to_judge_is_unresolved_never_recovered():
     w = Watch().run(500).run(800, beat=False).run(100, task=None, beat=None)
     assert w.out[-1]["outcome"] == "unresolved"
+
+
+def test_nothing_left_to_judge_is_unresolved_whatever_returned_before():   # MT-I257 R
+    def end(task):
+        w = Watch().run(500).run(800, task=False, beat_wanted=False)
+        return w.run(500, beat_wanted=False).run(650).run(50, task=task, beat_wanted=False).out[-1]
+    for task, outcome, off in ((True, "recovered", {"gateway": "off"}), (None, "unresolved", {"milltask": "unknown", "gateway": "off"})):
+        e = end(task)
+        assert (e["outcome"], e["not_counted"], lengths(e, "milltask")) == (outcome, off, [("runs", 850)])
 
 
 def test_a_replaced_milltask_closes_its_series_as_incomplete():   # 6
@@ -633,7 +643,7 @@ def test_the_observers_sleep_is_no_return_of_what_stood(moved_meanwhile, ms):   
     w = Watch().run(500).run(800, beat=False)
     w.t += 2000 * MS
     if moved_meanwhile:
-        w.moved["gateway"] = w.t - 250 * MS    # it came back, nobody saw when
+        w.oldest["gateway"] = w.t - 250 * MS    # it came back, nobody saw when
     for s in (w.task, w.beat):
         s.own_gap(w.t)
     w.run(400, beat=moved_meanwhile)
@@ -664,6 +674,27 @@ def test_a_standstill_the_observer_slept_into_counts_from_its_last_move():
     w.run(100, beat=False).run(1200)
     assert (w.tags[0], w.out[0]["stood_ms"]) == (("stall.begin", "gateway"), 2450)
     assert lengths(w.out[-1]) == [("runs", 2550)]
+
+
+def test_a_movement_read_late_leaves_the_length_open():   # MT-I258 S, U
+    w = Watch().run(500).run(800, beat=False)
+    w.oldest["gateway"], w.moved["gateway"] = w.t - 700 * MS, w.t - 350 * MS    # it ran and stands again
+    w.run(400, beat=False)
+    assert [t for t, _ in w.tags] == ["stall.begin"]
+    assert lengths(w.run(1200).out[-1]) == [("runs", None)]
+
+
+def test_the_oldest_of_the_new_beats(gw):
+    r = Reader()
+    def beats(*at, lose=()):
+        for t in at:
+            gw.beat(t * MS, lose=t in lose)
+        r.read(gw.flow(at[-1] * MS))
+        return r.notes.new_beats()
+    assert beats(10, 43) == 10 * MS and r.notes.new_beats() is None
+    assert beats(76) == 76 * MS
+    assert beats(110, 143, lose=(110,)) == 0                 # one is missing: when is not known
+    assert beats(176) == 176 * MS
 
 
 def test_a_flood_of_incidents_is_counted_not_recorded():
