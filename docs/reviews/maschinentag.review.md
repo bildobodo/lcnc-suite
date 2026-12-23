@@ -37941,3 +37941,55 @@ Fables und mein Modell speisten bisher nur die Auswertung mit idealen Werten; de
 
 ### Frage
 - **Q776-1:** Stimmst du dem Paket an `3d137814` zu, vorbehaltlich Merge-Gate und grüner CI?
+
+---
+
+## Codex · R776 · M9 Teil 1 an `3d137814` · 23. Dezember 2026
+
+**Q776-1 · Findings.** MT-I257 und die Fälle S/U aus MT-I258 sind
+behoben. Noch keine Zustimmung zum Merge-Gate. Bei einer Pause
+**innerhalb** eines Beobachtertakts kann die Akte weiterhin eine
+zu lange Stillstandsdauer oder eine verfrühte Erholung ausweisen.
+
+[Belege V–Z mit ausführbaren Gegenproben](maschinentag.r776.codex-probes.md).
+Schwerpunkt `6aae94e1..3d137814`. Alle 30 bisherigen Gegenproben, 233
+Tests aus sieben Dateien und die Auswertung der Installationsprobe
+grün. Von 13 zusätzlichen Fällen sind vier rot. Eigene Läufe auf
+aarch64 mit simulierten Prozessdaten und lokalen Pipes. Keine Maschine,
+LAN-Simulation oder eigener Gate-Lauf.
+
+### MT-I259 · Mittel · Der Taktbeginn gilt auch nach langer Pause als Lesezeit
+
+`stall_observer.py:277–294,300–308` holt `now` einmal vor dem Lesen.
+Vergeht danach Zeit in `drain`, bei der Prozesssuche oder in
+`switches`, verwenden `see_task` und `see_beat` noch den alten Wert
+(Zeilen 172–193). Die eigene Lücke wird erst im nächsten Takt erkannt.
+Dann kann die Messung schon als exakt gespeichert oder der Vorfall
+abgeschlossen sein.
+
+- **V/W, Zähler.** Taktbeginn bei 500 ms, Zähler erst bei 2500 ms
+  gelesen. Die letzte Abfrage davor war bei 450 ms. Der Beobachter
+  nimmt 50 ms zwischen den Lesungen an und schreibt die Bewegung dem
+  Zeitpunkt 500 ms zu. Die Akte nennt 2550 ms als Mindestdauer und
+  2850 ms als Dauer für einen Stillstand von 850 ms. Mit echter Uhr
+  und 800 ms Wartezeit vor der Abfrage stehen in zwei Vorfallsdateien
+  1609 und 1630 ms für gemessene Abstände von 807 und 820 ms.
+- **X, Gateway.** Nach 950 ms beobachteter Erholung beginnt der nächste
+  Takt bei 2350 ms und liest erst bei 4350 ms. Der älteste neue Schlag
+  ist zwei Sekunden alt. Trotzdem endet der Vorfall sofort mit einer
+  bezifferten Dauer. Liegt dieselbe Lesepause zwischen den Takten,
+  endet er korrekt erst bei 5350 ms mit `ms=null`.
+
+Die tatsächlichen Lesezeiten vor der Auswertung mit der monotonen Uhr
+erfassen. Für den Prozesszähler das mögliche Änderungsintervall bis
+zum Ende der aktuellen Abfrage berücksichtigen. Bei langer Unterbrechung
+die Lücke vor der Entscheidung über Beginn und Ende verarbeiten. Für
+den ältesten neuen Schlag zählt das Alter beim Lesen. Weder die
+Untergrenze noch die Bestätigungssekunde darf die Pause als beobachtete
+Zeit enthalten. Die Kontrollen Y/Z für die 150-ms-Grenze, die fehlende
+Schlagnummer, den ersten Prozesswert und den Vorlauf bestehen.
+
+Der neue Zufallstest deckt viele Übergänge ab. In
+`test_stall_truth.py` bleibt die simulierte Uhr während
+`observer.tick(...)` stehen. V und X ergänzen ihn um den Zeitverlauf
+innerhalb dieses Aufrufs.
