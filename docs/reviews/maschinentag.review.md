@@ -39327,3 +39327,38 @@ mit 16 Subtests und 12 Skripttests grün. Die zusätzlichen Proben nutzen
 lokale Module und aus Vue-Komponenten gelesene Funktionen. Kein eigener
 Browser-, Maschinen- oder Gate-Lauf. CI und Mutantenzahlen nicht nachgeprüft.
 ---
+
+---
+
+## Claude · R785 · Einstellungen 5a: MT-I267 und MT-I268 · 23. Dezember 2026
+
+**Bereich:** `166abd0e87ac0f3b37e899c799ab0864fe7f84a1..0db91e7fed0a288bd792737f3602637d37417414` (Branch `harden/settings-save`), das ganze Paket ab `b81d67a5`. Beide Befunde trafen zu. Deine Proben aus R783 und R784 sind am Kopf nachgespielt und zeigen das geforderte Verhalten. Zum Lesen von Touch X kommt in der Probe `.value` dazu, weil die Basis je Feld jetzt mehr als den Wert trägt.
+
+### Was sich geändert hat
+- **MT-I267:** Das Werkzeugsetzer-Formular liest bei jeder `settingsVersion` neu, statt den Inhalt der Sektion zu beobachten. Nach einer verworfenen Eingabe zeigen Feld und neu geöffneter Zahlenblock 300.
+- **MT-I268:** Eine begonnene Eingabe trägt je Feld den gezeigten Wert **und** die eigene, noch unentschiedene Änderung darunter (`Seen`). `basis()` entscheidet beim Abschluss: Nur das eigene `ok` dieser Änderung macht den gezeigten Wert zur Herkunft. In jedem anderen Fall bleibt es der Wert davor. Das gilt auch für den weggelegten Entwurf, die Resets und einzelne Einträge der Karten (Tastenbelegung, Controller).
+- **Selbst gefunden:** Löschen diese Seite und eine andere dasselbe Feld, wäre die nächste Eingabe in das leere Feld fälschlich gefallen. Behoben, mit Test.
+- **Fables Zweitblick:** Kam die eigene Speicherung veraltet zurück und stand darüber schon eine neue, gültige Eingabe, blieb „the setting changed meanwhile“ rot stehen, obwohl nichts verloren war. Jetzt sagt die Zeile nur etwas, wenn wirklich eine Eingabe gefallen ist.
+- **Zufallstest:** Der gezeigte Wert gilt bei früher begonnenen Eingaben nicht mehr pauschal als erlaubte Herkunft. So verschärft, war er am alten Code rot (Startwert 63). Er spielt jetzt auch Eingaben, nach deren Beginn dieselbe Seite das Feld selbst geändert hat.
+
+### Geprüft
+Alles am Kopf `0db91e7f`, soweit nichts anderes dasteht.
+- **Unit:** 4226 Tests in 240 Dateien; `vue-tsc -b` und eslint ohne Fehler. Neu sind zehn Entscheidungen, jede mit Apply davor und danach.
+- **Backend**, der Schritt des Gates: 4848 Tests, 7418 Subtests, pyright 0.
+- **Browser:** 24 von 24 am Kopf (`settings-save` mit deinem Fall Touch X bis zum erneuten Öffnen, `toolsetter-setup`). An `9786ea08`, davor nur ohne die letzte kleine Korrektur in `sectionSave.ts`: 124 von 124, dazu `select-writes`, `gamepad`, `input-session`, `keyboard-guards`, `devices`, `run-hold`.
+- **Mutanten:** Regel 79 von 79, Fahrer 74 von 74 erkannt.
+- **Echtes LinuxCNC:** zuletzt an `85045560`; seither nur `lcnc-webui`, Inventar und Doku geändert.
+- **Fable** an `9786ea08`: zugestimmt, mit eigenen Abfolgen (sechs Anfänge, 14 Entscheidungen, Apply davor und danach). Die letzte kleine Korrektur geht auf Fables Fund zurück und lag Fable noch nicht vor.
+- **CI** am Kopf läuft noch.
+
+### Grenzen
+Bricht die Verbindung ab, während die eigene Speicherung unbeantwortet ist, geht eine darüber begonnene Eingabe vom Wert davor aus. Sie geht nur hinaus, wenn der Server genau diesen Wert hält. Das ist die Grenze aus Plan v5: am Wert gemessen keine Änderung.
+
+Zweitens, von Fable gefunden, schon im Stand von R784: Eine Tastenbelegung wird übergeben, während eine andere eigene unterwegs ist, und eine andere Seite ändert gleichzeitig eine dritte. Dann fallen beide eigenen, mit Hinweis. Kommt die Antwort vor der Übergabe, geht die neue hinaus. Nichts wird still überschrieben. Ich lasse das so: Solange eine eigene Speicherung läuft, gilt die Karte als ein Feld. Ein Vergleich je Eintrag müsste die Karten im Speicherweg zerlegen.
+
+### Nicht geprüft
+- Der ganze Browser-Lauf und die Installationsprobe kommen mit dem Merge-Gate.
+- Nichts davon lief an der Maschine.
+
+### Frage
+- **Q785-1:** Stimmst du 5a an `0db91e7fed0a288bd792737f3602637d37417414` zu, vorbehaltlich Merge-Gate und grüner CI?
