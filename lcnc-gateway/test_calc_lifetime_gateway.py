@@ -850,3 +850,95 @@ class TheRotaryCancelOfTheFirstLoad(_Base):
             ns["_now"] = 103.0
             exec(code, ns)
         self.assertEqual([c for c in calls if c[0] == "schedule"], [("schedule", "rotary:A", False)])
+
+
+class AProbeThatStoppedTurned(_Base):
+    """Codex R786 MT-I270: an angle routine clears the fixture's rotation and
+    sets it in its last line — a stop in between is said once, never undone."""
+
+    def setUp(self):
+        super().setUp()
+        current().stat.rotation_xy = 17.0
+        for name, value in (("_err_notices", gateway.collections.deque(maxlen=50)), ("_probe_turn", None)):
+            p = patch.object(gateway, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def said(self):
+        return list(gateway._err_notices)
+
+    def probe(self):
+        current().stat.interp_state, current().stat.echo_serial_number = linuxcnc.INTERP_IDLE, self.cmd.serial
+
+        async def handler():
+            gateway._probe_turn_begins(gateway.link())
+            await self.mdi("o<probe_top_front_edge_angle> call", wait=None)
+        a = self.in_action("probe_run", handler)
+        current().stat.interp_state = 2
+        self.assertIsNone(a.outcome)
+        return a
+
+    def stop(self):
+        self.ledger.end_all("aborted")
+        gateway._trace_ended_actions()
+
+    def tick(self, dt=1.0, **stat):
+        for k, v in stat.items():
+            setattr(current().stat, k, v)
+        gateway._probe_turn_tick(time.monotonic() + dt, gateway.link())
+
+    IDLE = {"interp_state": linuxcnc.INTERP_IDLE}
+
+    def test_a_stop_with_the_rotation_gone_is_said_once(self):
+        self.probe()
+        self.tick(rotation_xy=0.0)
+        self.assertEqual(self.said(), [], "it runs: the cleared rotation is the routine's")
+        self.stop()
+        self.tick(dt=-1.0, **self.IDLE)
+        self.assertEqual(self.said(), [], "a poll begun before the stop proves nothing")
+        self.tick(interp_state=2)
+        self.assertEqual(self.said(), [], "the interpreter not through yet")
+        self.tick(**self.IDLE)
+        self.assertEqual(self.said(), [(13, "Probe stopped: rotation now 0.0°, was 17.0° — check it and the work zero")])
+        self.tick()
+        self.assertEqual(len(self.said()), 1)
+        self.assertEqual([c for c in self.cmd.calls if c[0] == "mdi"], [("mdi", "o<probe_top_front_edge_angle> call")], "nothing written back")
+
+    def test_an_error_end_is_a_stop_too(self):
+        a = self.probe()
+        with patch.object(gateway, "_CLAIM_ERROR_PROOF_S", 0.0):
+            for _ in range(3):
+                self.poll(state=RCS_ERROR, echo_serial_number=1, rotation_xy=0.0, **self.IDLE)
+        self.assertEqual(a.outcome, "error")
+        self.tick()
+        self.assertEqual(len(self.said()), 1)
+
+    def test_a_refusal_that_changed_nothing_a_clean_end_and_another_link_say_nothing(self):
+        self.probe()
+        self.stop()
+        self.tick(**self.IDLE)                         # another tool: the rotation still 17
+        self.assertEqual((self.said(), gateway._probe_turn), ([], None))
+        a = self.probe()                               # it set another one, by its end
+        self.poll(echo_serial_number=self.cmd.serial, rotation_xy=3.0, **self.IDLE)
+        self.assertEqual(a.outcome, "done")
+        self.tick()
+        self.assertEqual((self.said(), gateway._probe_turn), ([], None))
+        self.probe()
+        self.stop()
+        use(self, cmd=_Cmd())
+        self.tick(rotation_xy=0.0, **self.IDLE)
+        self.assertEqual((self.said(), gateway._probe_turn), ([], None))
+
+    def test_no_rotation_no_record_and_an_unread_one_waits(self):
+        for rot in (0.0, None):
+            current().stat.rotation_xy = rot
+            self.probe()
+            self.assertIsNone(gateway._probe_turn)
+            self.stop()
+        current().stat.rotation_xy = 17.0
+        self.probe()
+        self.stop()
+        self.tick(rotation_xy=None, **self.IDLE)
+        self.assertEqual(self.said(), [])
+        self.tick(rotation_xy=0.0)
+        self.assertEqual(len(self.said()), 1)

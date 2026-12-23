@@ -34,6 +34,31 @@ export function enterAxis(d: G30Draft | null, letter: string, value: number | nu
   return { captured: d?.captured ?? false, ctx: d?.ctx ?? ctx, axes: { ...d?.axes, [letter]: axis } };
 }
 
+/** What happened to the stored values in this section: per axis how often one
+ *  became ANOTHER value than the section showed or saved itself, and how often
+ *  a captured position ended. Replaced, never changed in place. */
+export interface G30Moves { axes: Readonly<Record<string, number>>; captures: number }
+/** What the section showed when a number entry BEGAN — the keypad opened; an
+ *  entry hidden and taken up again keeps it (Codex R786 MT-I269). */
+export interface G30Shown { ctx: G30Context; moves: G30Moves; captured: boolean }
+
+/** The moves after newly read stored values, before the draft follows them:
+ *  a first value is none, nor one the draft holds or a save sent (`own`). */
+export function movedBy(m: G30Moves, d: G30Draft | null, stored: G30Values, now: G30Values, own: G30Values | null): G30Moves {
+  const gone = Object.keys(stored).filter(l => stored[l] != null && !sameG30(stored[l], now[l])
+    && !sameG30(d?.axes[l]?.value, now[l]) && !sameG30(own?.[l], now[l]));
+  return gone.length ? { ...m, axes: { ...m.axes, ...Object.fromEntries(gone.map(l => [l, (m.axes[l] ?? 0) + 1])) } } : m;
+}
+
+/** An entry begun on `began` is handed over now: does it still apply? It ends
+ *  as the draft would have, had it been confirmed first — its own axis is
+ *  another one by now, another connection or unit, or the captured position it
+ *  was part of ended. An own save in between ends nothing. */
+export function entryFell(began: G30Shown, now: G30Shown, letter: string): boolean {
+  return storedContextChanged(began.ctx, now.ctx) || (began.moves.axes[letter] ?? 0) !== (now.moves.axes[letter] ?? 0)
+    || (began.captured && began.moves.captures !== now.moves.captures);
+}
+
 /** The captured position as the draft, on the stored values shown. */
 export function captureDraft(current: G30Values, stored: G30Values | null, letters: readonly string[],
                              ctx: G30Context, rev: number): G30Draft {
@@ -48,6 +73,12 @@ const ended = (d: G30Draft, letters: readonly string[]): G30Ended | null => {
   const values = letters.flatMap(l => d.axes[l]?.value != null ? [[l, d.axes[l]!.value!] as [string, number]] : []);
   return values.length ? { captured: d.captured, values } : null;
 };
+/** …and an entry that fell with its hand-over joins what ended before it. */
+export function alsoEnded(e: G30Ended | null, letter: string, value: number | null): G30Ended | null {
+  if (value === null) return e;
+  const before = e && !e.unsure ? e : { captured: false, values: [] };
+  return { ...before, values: [...before.values.filter(([l]) => l !== letter), [letter, value]] };
+}
 const without = (d: G30Draft, gone: readonly string[]): G30Draft | null => {
   const axes = Object.fromEntries(Object.entries(d.axes).filter(([l]) => !gone.includes(l)));
   return Object.keys(axes).length ? { ...d, axes } : null;

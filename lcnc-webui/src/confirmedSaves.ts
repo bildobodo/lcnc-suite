@@ -71,10 +71,22 @@ const heldJson = (s: Section): string => stableJson(s.save.held());
 
 /** What every confirmed section's form shows at a moment, field by field, and
  *  which own change of this tab each of them stood on. */
-export type ShownForms = Readonly<Record<string, Record<string, Seen>>>;
+export type ShownForms = Readonly<Record<string, Record<string, Seen>>> & { readonly [LOCAL]?: ReadonlyMap<string, unknown> };
+/** A form that is no settings section but takes entries by the same helpers
+ *  (the G30 draft): what IT shows rides along under its key. */
+const LOCAL = Symbol("local forms");
+const _local = new Map<string, () => unknown>();
+/** `read`: the form's state as an immutable value. Returns the un-register. */
+export function registerShown(key: string, read: () => unknown): () => void {
+  _local.set(key, read);
+  return () => { if (_local.get(key) === read) _local.delete(key); };
+}
+/** What the local form `key` showed when the entry being handed over began. */
+export function localShown<T>(key: string): T | undefined { return entryShown()[LOCAL]?.get(key) as T | undefined; }
 /** The forms as they are now — taken when an entry begins. */
 export function shownNow(): ShownForms {
-  return Object.fromEntries([..._all].map(([k, s]) => [k, s.save.seen()]));
+  return { ...Object.fromEntries([..._all].map(([k, s]) => [k, s.save.seen()])),
+           [LOCAL]: new Map([..._local].map(([k, read]) => [k, read()])) };
 }
 let _shown: ShownForms | null = null;
 /** Runs an entry's hand-over: what it saves was entered on `shown` (null: on

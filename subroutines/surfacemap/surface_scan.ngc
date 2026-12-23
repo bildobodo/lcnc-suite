@@ -22,6 +22,13 @@ o<surface_scan> sub
   #<z_clearance> = #3021  (Retract distance before slow probe pass - shared with other probes)
 
   ; ============================================================
+  ; Probe tool safety check (LCNC Suite: before anything is changed)
+  ; ============================================================
+  o109 if [#5400 NE #<probe_tool_number>]
+    (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
+  o109 endif
+
+  ; ============================================================
   ; Get into predictable state
   ; ============================================================
   M64 P0                  (Disable compensation)
@@ -32,13 +39,6 @@ o<surface_scan> sub
   G92.1                   (Cancel G92 offsets)
   M50 P0                  (Disable feedrate override during probing)
   ; Note: G49 NOT used - tool length offset must remain active for probe
-
-  ; ============================================================
-  ; Probe tool safety check
-  ; ============================================================
-  o109 if [#5400 NE #<probe_tool_number>]
-    (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
-  o109 endif
 
   ; ============================================================
   ; Rotary orientation safety check

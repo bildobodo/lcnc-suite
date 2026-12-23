@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { probeMachineState, probeMachineText, probeSectionLine, settingsOpenText, timeOfDay, valuesSource, type ProbeBooking, type ProbeBookingEntry } from "./probeMachine";
 import { PROBE_FALLBACK, probeVarMap, surfaceVarMap } from "./probeVars";
-import { actsOnJob, probeJobVars } from "./probeJob";
+import { changesJob, probeJobVars } from "./probeJob";
 import type { ProbeView } from "./probeViews";
 import type { FieldState } from "./fieldState";
 
@@ -20,7 +20,7 @@ const booking = (over: Record<string, Partial<ProbeBookingEntry> | null> = {}, m
 const HELD = { ...PROBE_FALLBACK };
 const state = (b: ProbeBooking | null, st: Record<string, FieldState> = {}, stored = true, view: ProbeView = "outside", form = {}) =>
   probeMachineState(probeJobVars({ view }, HELD, { ...HELD, ...form }),
-    valuesSource(stored, Object.entries(st).filter(([f]) => actsOnJob(view, f)).map(([, v]) => v)), b);
+    valuesSource(stored, Object.entries(st).filter(([f]) => changesJob({ view }, f, HELD, { ...HELD, ...form })).map(([, v]) => v)), b);
 const text = (b: ProbeBooking | null, st: Record<string, FieldState> = {}, stored = true) => probeMachineText(state(b, st, stored));
 /** The line with an open edit: the input's own value, its field's state. */
 const edited = (b: ProbeBooking | null, form: object, st: Record<string, FieldState>, view: ProbeView = "outside") =>
@@ -92,9 +92,27 @@ describe("what the machine holds of the probing form (P5-2 c)", () => {
 
   it("an edit of another job's value is no part of this one's", () => {
     expect(edited(booking(), { scanX0: 5 }, {})).toBe("Saved · on the machine · 05:12");
+    expect(edited(booking(), { scanX0: 5 }, { scanX0: "draft" })).toBe("Saved · on the machine · 05:12");
     const scan = booking({}, surfaceVarMap(P));
+    expect(edited(scan, { edgeWidth: 5 }, { edgeWidth: "draft" }, "surface")).toBe("Saved · on the machine · 05:12");
     expect(edited(scan, { scanX0: 5 }, { scanX0: "draft" }, "surface")).toBe("Not saved yet · the next probe writes it");
     expect(edited(scan, { autoZero: true }, { autoZero: "draft" }, "surface")).toBe("Saved · on the machine · 05:12");
+  });
+
+  it("Angle: 'on the machine' only when the job of its turning cells is — an unknown rotation switch is said", () => {
+    // Codex R786 MT-I271, probe E: the line left #3031 out and claimed a match with 0 of 9 cells
+    const line = (form: { autoZero: boolean; wcoRotation: number }, at: Partial<ProbeBookingEntry>) =>
+      probeMachineText(state(booking({ "3031": at }, probeVarMap(P, form.autoZero ? 0 : 1)), {}, true, "angle", form));
+    const none = { value: null, outcome: "unknown" as const };
+    for (const form of [{ autoZero: true, wcoRotation: 0 }, { autoZero: false, wcoRotation: 1 }]) {
+      expect(line(form, { value: 1 })).toBe("Saved · the next probe writes it");
+      expect(line(form, none)).toBe("Saved · machine value unknown");
+      expect(line(form, { value: 0 })).toBe("Saved · on the machine · 05:12");
+    }
+    const both = { autoZero: true, wcoRotation: 1 };
+    expect(line(both, { value: 1 })).toBe("Saved · on the machine · 05:12");
+    expect(line(both, none)).toBe("Saved · machine value unknown");
+    expect(line(both, { value: 0 }), "after its Z cell: the turning ones still bring it").toBe("Saved · the next probe writes it");
   });
 
   it("the offset is no part of it, the calibration's axis only of Calibrate", () => {

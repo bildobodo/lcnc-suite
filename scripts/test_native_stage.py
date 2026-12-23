@@ -9057,7 +9057,7 @@ def test_the_p5_variant_is_wired():
 
 def test_the_procedure_cases_name_their_jobs_and_start_over_the_workpiece():
     jobs = nr.panel_jobs()
-    assert {"proc-restore", "proc-calibrate.with-auto-zero", *(c for c, *_ in nr.PROC_CASES)} <= set(nc.REPORT_CASES["p5"])
+    assert {"proc-restore", "proc-calibrate.with-auto-zero", "proc-angle-wrong-tool", "proc-angle-abort", *(c for c, *_ in nr.PROC_CASES)} <= set(nc.REPORT_CASES["p5"])
     s = nc.SURFACE
     for case, key, (x, y), _zero in nr.PROC_CASES:
         p = jobs[key]["panel"]
@@ -9082,6 +9082,25 @@ def test_the_g54_judge():
         assert nc.eval_g54("g", {**read, n: v}, want)["status"] == "FAIL", n
     assert nc.eval_g54("g", {**read, 5230: None}, want)["status"] == "incomplete"
     assert nc.eval_g54("g", None, want)["status"] == "incomplete"
+
+
+def test_the_stopped_angle_probes_judge():
+    want = {"X": 3.0, "Y": -4.0, "Z": 2.0, "R": 0.0}
+    read = {5221: 3.0, 5222: -4.0, 5223: 2.0, 5230: 0.0, 5210: 0.0}
+    said = [nc.PROBE_TURNED]
+    assert nc.eval_angle_stopped("a", read, want, 0.0, said, True)["status"] == "PASS"
+    for name, r, s in (("written back", {**read, 5230: 3.0}, said), ("not said", read, []), ("said twice", read, said * 2),
+                       ("another text", read, ["Probe stopped: x"]), ("G92 kept", {**read, 5210: 1.0}, said)):
+        assert nc.eval_angle_stopped("a", r, want, 0.0, s, True)["status"] == "FAIL", name
+    kept, kept_read, tool = {**want, "R": 3.0}, {**read, 5230: 3.0, 5210: 1.0}, ["Specified probe tool 98 not in spindle, aborting"]
+    assert nc.eval_angle_stopped("w", kept_read, kept, 1.0, tool, False)["status"] == "PASS"
+    for name, r, s in (("rotation cleared", {**kept_read, 5230: 0.0}, tool), ("G92 cancelled", {**kept_read, 5210: 0.0}, tool),
+                       ("not refused", kept_read, []), ("said beside it", kept_read, tool + said)):
+        assert nc.eval_angle_stopped("w", r, kept, 1.0, s, False)["status"] == "FAIL", name
+    assert nc.eval_angle_stopped("w", None, kept, 1.0, tool, False)["status"] == "FAIL"
+    # the words are the gateway's own
+    text = (HERE.parent / "lcnc-gateway" / "gateway.py").read_text()
+    assert 'f"Probe stopped: rotation now {float(now):.1f}°, was {p.rotation:.1f}° — "' in text and '"check it and the work zero"' in text
 
 
 def test_the_cal_candidate_judge():

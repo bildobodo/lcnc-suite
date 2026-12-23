@@ -8,7 +8,7 @@
 import type { ProbeDefaults } from "./defaults";
 import { PROBE_COMMON_FIELDS } from "./probeFields";
 import { PROBE_SWITCHES, ROTATION_ROUTINES, type ProbeView } from "./probeViews";
-import { calibrationVarMap, probeVarMap, surfaceVarMap } from "./probeVars";
+import { PROBE_VAR_FIELDS, SCAN_VAR_FIELDS, calibrationVarMap, probeVarMap, surfaceVarMap } from "./probeVars";
 
 /** `routine`: the cell pressed — none for the machine line, which speaks for
  *  the procedure. `calAxis`: Calibrate's axis choice (#3036). */
@@ -31,10 +31,19 @@ export function probeJobVars(job: ProbeJob, held: ProbeDefaults, form: ProbeDefa
   return job.view === "cal" ? calibrationVarMap(p, mode, job.calAxis ?? 0) : probeVarMap(p, mode);
 }
 
-/** An own input of the procedure that acts on `job` — never one of Settings'. */
+/** An own input this procedure SENDS — never one of Settings', never another
+ *  procedure's (Codex R786 MT-I271: an open scan corner is no draft of
+ *  Outside). */
 export function actsOnJob(view: ProbeView, field: string | undefined): boolean {
   if (field === undefined || PROBE_SETTING_KEYS.has(field)) return false;
-  if (field === "autoZero") return view !== "surface" && PROBE_SWITCHES[view].autoZero;
-  if (field === "wcoRotation") return view !== "surface" && PROBE_SWITCHES[view].setRotation;
-  return true;
+  if (field === "autoZero") return PROBE_SWITCHES[view].autoZero;
+  if (field === "wcoRotation") return PROBE_SWITCHES[view].setRotation;
+  return Object.values(view === "surface" ? SCAN_VAR_FIELDS : PROBE_VAR_FIELDS).includes(field);
+}
+/** …and that makes the job another one than the server's values would: Set
+ *  Rotation changes nothing while Auto Zero is off. */
+export function changesJob(job: ProbeJob, field: string, held: ProbeDefaults, form: ProbeDefaults): boolean {
+  if (!actsOnJob(job.view, field)) return false;
+  const with_ = probeJobVars(job, held, form), without = probeJobVars(job, held, { ...form, [field]: held[field as keyof ProbeDefaults] });
+  return Object.keys(with_).some(k => with_[k] !== without[k]);
 }

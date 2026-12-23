@@ -1355,6 +1355,15 @@ named exception, an older page's `mdi` with `vars` included (R336).
   not set up, nothing starts. Each carries the `#3116` clear like every
   routine the WebUI starts. The normal tool change (`tool_change`, M6 G43)
   is tool handling and stays with the toolsetter off.
+- **A refused or stopped probe** (Codex R786 MT-I270): every bundled routine
+  checks the probe tool BEFORE it changes anything (`probeRoutines.test.ts`
+  holds the order; `probe_routines.py` the checksums). The eight angle
+  routines clear the fixture's rotation while they measure and set it in
+  their last line. A `probe_run` that ends otherwise with another rotation
+  than it began under is said once ("Probe stopped: rotation now 0.0°, was
+  17.0° — check it and the work zero", `_probe_turn_tick`, OPERATOR_DISPLAY):
+  the first status poll begun after the end that shows the interpreter idle
+  decides. Nothing is written back.
 - **A change of the switches** (`_machine_state_admission`, the store's
   `admit_state(before, after)` inside its lock, the save under `_source_lock`
   — never in the WS reader, a program upload may hold that lock): the whole

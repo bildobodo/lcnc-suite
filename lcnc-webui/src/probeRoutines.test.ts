@@ -27,6 +27,16 @@ describe("the switches against the routines", () => {
   it("the scan reads neither", () => {
     expect([reads("surface_scan", 3030), reads("surface_scan", 3031)]).toEqual([false, false]);
   });
+  it("a wrong tool is refused before the routine changes anything", () => {
+    // upstream cancelled G92, stopped the feed override and — in the eight angle
+    // routines — cleared the fixture's rotation first (Codex R786 MT-I270)
+    for (const n of names) {
+      const c = code(n), end = c.search(/^\s*o1\d\d endif/m);
+      const head = c.slice(0, end);
+      expect(head, n).toMatch(/o1\d\d if \[#5400 NE #<probe_tool_number>\]\s*$/);
+      expect(head.split("\n").filter(l => /^\s*(?!o\d*[<\d])[A-Z]/i.test(l)), n).toEqual([]);
+    }
+  });
   it("a routine's G10 L2 sets a MACHINE position: every axis word adds the work offset it was read under", () => {
     // upstream's four plain edge-angle routines wrote the start position along
     // the edge without it: G54 X -300 and a start at X 50 set X 50 (found

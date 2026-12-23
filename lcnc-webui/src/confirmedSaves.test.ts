@@ -21,7 +21,7 @@ import { clearToolsetterDefaults, confirmedSection, loadMachineDefaults, loadMac
   saveFeaturesDefaults, saveMachineDefaults, saveProbeDefaults, saveSection, saveSimulationDefaults, saveToolsetterDefaults,
   savedSection, settingsVersion, loadDisplayDefaults, loadFeaturesDefaults, loadGamepadDraft, loadKeyboardDefaults, loadKeyboardDraft, loadSimulationDefaults,
   noteOwnSaveReply, saveGamepadDefaults, saveKeyboardDefaults, simulationOn } from "./defaults";
-import { ANSWER_MS, ENTRY_DELAY_MS, entryGesture, entryShown, flushOnHide, NOT_ARMED_ENTRY, onShown, onShownMember, registerSaveHost, shownNow } from "./confirmedSaves";
+import { ANSWER_MS, ENTRY_DELAY_MS, entryGesture, entryShown, flushOnHide, localShown, NOT_ARMED_ENTRY, onShown, onShownMember, registerSaveHost, registerShown, shownNow } from "./confirmedSaves";
 import { closeKeypad, draftShown, keypadState, openKeypad, saveDraft } from "./useNumberKeypad";
 import { setConnKey } from "./connKey";
 import { deviceToken } from "./deviceToken";
@@ -172,6 +172,21 @@ describe("an entry begun earlier (Codex R783 MT-I262)", () => {
     saveDraft("f", "250", began);
     closeKeypad(true);
     expect([keypadState.shown, draftShown("f")?.probe?.fastFr?.value, draftShown("other")]).toEqual([null, 200, null]);
+  });
+  it("a form that is no section rides along: what IT showed when the entry began (Codex R786 MT-I269)", () => {
+    let shows = { v: 1 };
+    const off = registerShown("local", () => shows);
+    openKeypad({ value: 1, ownerId: "f", onConfirm: () => {} });
+    saveDraft("f", "5", keypadState.shown);
+    closeKeypad(true);
+    shows = { v: 2 };
+    expect(localShown("local"), "outside a hand-over: now").toEqual({ v: 2 });
+    onShown(draftShown("f"), () => expect(localShown("local")).toEqual({ v: 1 }));
+    registerShown("local", () => 3);
+    off();                                             // a later form's registration stays
+    expect(localShown("local")).toBe(3);
+    registerShown("local", () => 4)();
+    expect(localShown("local")).toBeUndefined();
   });
   it("the same field changed elsewhere: no save, no follow-up, the form reads the server's value at once", () => {
     const began = shownNow(), run = vi.fn();

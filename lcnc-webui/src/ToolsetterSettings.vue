@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, computed, onMounted, watch } from "vue";
+import { ref, shallowRef, computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { fmtClock, fmtNum } from "./format";
 import FormField from "./FormField.vue";
 import { TS_POSITION_FIELDS, TS_PROBE_FIELDS, TS_OPTION_FIELDS, TS_OFFSET_FIELDS, TS_FINDER_FIELDS, unitText } from "./probeFields";
@@ -8,6 +8,7 @@ import {
   saveToolsetterDefaults, savedSection, serverSettingsReady,
   loadProbeDefaults, confirmedSection, settingsVersion, TOOLSETTER_FALLBACK, type ToolsetterDefaults,
 } from "./defaults";
+import { localShown, registerShown } from "./confirmedSaves";
 import { fieldStates } from "./fieldState";
 import { confirmedToolsetter, toolsetterVarMap, TOOLSETTER_REQUIRED } from "./toolsetterVars";
 import { fetchG30 } from "./lcncApi";
@@ -16,8 +17,9 @@ import { status, viewerInit, request, awaitReply, connected } from "./lcncWs";
 import { TOOLSETTER_PARAMS_HELP, toolsetterMachineState, toolsetterMachineText } from "./toolsetterState";
 import { useAxes, DEFAULT_AXES } from "./useAxes";
 import {
-  afterSave, axisDiffers, captureDraft, contextChanged, endedText, enterAxis, followContext, followStored, replyApplies, sameG30,
-  savePayload, shownG30, type G30Context, type G30Draft, type G30Ended, type G30Ticket, type G30Values,
+  afterSave, alsoEnded, axisDiffers, captureDraft, contextChanged, endedText, enterAxis, entryFell, followContext, followStored,
+  movedBy, replyApplies, sameG30, savePayload, shownG30,
+  type G30Context, type G30Draft, type G30Ended, type G30Moves, type G30Shown, type G30Ticket, type G30Values,
 } from "./g30Form";
 import MachineInput from "./MachineInput.vue";
 import MachineToggle from "./MachineToggle.vue";
@@ -171,14 +173,25 @@ let discardSeq = 0;
 // What a save sent and no answer settled (axis → entry number): it may be
 // stored. The next stored values settle it, another connection ends it unsure.
 let g30Open: Record<string, number> | null = null;
+/** …and its values: read back, they are this section's own change. */
+let g30SentValues: G30Values | null = null;
+let g30Moves: G30Moves = { axes: {}, captures: 0 };
+/** What a number entry begins on (g30Form.ts G30Shown): the keypad takes it
+ *  when it opens and hands the entry over on it (Codex R786 MT-I269). */
+const g30Shown = (): G30Shown => ({ ctx: g30Context(), moves: g30Moves, captured: g30Draft.value?.captured ?? false });
+onBeforeUnmount(registerShown("g30", g30Shown));
 /** The stored values a save may be based on: every axis known, of this
  *  connection and unit. */
 const g30Known = computed(() => g30StoredState.value !== "unknown"
   && g30Letters.value.every(l => g30Stored.value[l] != null) ? g30Stored.value : null);
 /** An operator entry into a G30 field (the v-model.number cast, and an edit). */
 function editDraft(letter: string, v: string | number | null | undefined) {
-  g30Draft.value = enterAxis(g30Draft.value, letter, v == null || v === "" ? null : Number(v),
-    g30Stored.value, g30Context(), ++draftRev);
+  const value = v == null || v === "" ? null : Number(v), now = g30Shown();
+  if (entryFell(localShown<G30Shown>("g30") ?? now, now, letter)) {
+    g30Ended.value = alsoEnded(g30Ended.value, letter, value);
+    return;
+  }
+  g30Draft.value = enterAxis(g30Draft.value, letter, value, g30Stored.value, g30Context(), ++draftRev);
   g30Ended.value = null;
 }
 const ticket = (): G30Ticket => ({ seq: ++reqSeq, rev: draftRev, ctx: g30Context() });
@@ -196,12 +209,15 @@ const g30StoredLine = computed(() => {
 
 /** The draft against the new stored state or context; what ended is named. */
 function keepDraft(r: { draft: G30Draft | null; ended: G30Ended | null }) {
+  if (g30Draft.value?.captured && !r.draft) g30Moves = { ...g30Moves, captures: g30Moves.captures + 1 };
   if (r.draft !== g30Draft.value) g30Draft.value = r.draft;
   if (r.ended) g30Ended.value = r.ended;
 }
 function takeStored(t: G30Ticket, values: G30Values | undefined, state: "file" | "confirmed") {
   appliedSeq = t.seq;
   g30Open = null;
+  g30Moves = movedBy(g30Moves, g30Draft.value, g30Stored.value, values ?? {}, g30SentValues);
+  g30SentValues = null;
   g30Stored.value = { ...(values ?? {}) };
   g30StoredState.value = state;
   // The 3D view's tool-change pin follows a confirmed value at once (Codex R50 VP-I18).
@@ -299,9 +315,13 @@ async function saveG30() {
   const t = ticket();
   const sent = Object.fromEntries(Object.keys(p.values).map(l => [l, g30Draft.value!.axes[l]!.rev]));
   g30Open = sent;
+  g30SentValues = p.values;
   const r = await g30Request({ cmd: "set_g30", ...p });
   const may = applies(t);
-  if (r && r.confirmed !== false) g30Open = null;   // answered: written and confirmed, or refused
+  if (r && r.confirmed !== false) {   // answered: written and confirmed, or refused
+    g30Open = null;
+    if (!r.ok) g30SentValues = null;
+  }
   if (r?.ok) {
     if (g30Ended.value?.unsure) g30Ended.value = null;   // it ended while this answer was out
     // A newer entry typed while the save was out stays a draft — the

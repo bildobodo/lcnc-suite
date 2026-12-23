@@ -25,6 +25,11 @@ o<probe_cal_round_boss> sub
   #<cal_diameter> = #3033         (=0)
   #<sq_cal_axis> = #3036          (=0)
 
+  (Probe Tool Safety Check - LCNC Suite: before anything is changed)
+  o100 if [#5400 NE #<probe_tool_number>]
+      (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
+  o100 endif
+
   (Cancel G92 offsets)
   G92.1
 
@@ -38,11 +43,6 @@ o<probe_cal_round_boss> sub
   (LCNC Suite: the run token, carried by the result line. The active offset)
   (#3032 stays untouched, the XY probing calls below take 0 instead of it)
   #1014 = #1
-
-  (Probe Tool Safety Check)
-  o100 if [#5400 NE #<probe_tool_number>]
-      (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
-  o100 endif
 
   (Probe Diameter)
   #<probe_diameter> = #5410

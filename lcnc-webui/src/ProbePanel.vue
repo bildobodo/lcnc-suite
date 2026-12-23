@@ -23,7 +23,7 @@ import { status, request } from "./lcncWs";
 import { calOffsetView, type CalRefusal } from "./calibrationView";
 import { fieldStates, sectionRefusal } from "./fieldState";
 import { savesVersion, sectionSave } from "./confirmedSaves";
-import { PROBE_SETTING_KEYS, SETTINGS_UNREAD_REASON, actsOnJob, probeJobVars } from "./probeJob";
+import { PROBE_SETTING_KEYS, SETTINGS_UNREAD_REASON, actsOnJob, changesJob, probeJobVars } from "./probeJob";
 import { probeMachineState, probeSectionLine, settingsOpenText, valuesSource } from "./probeMachine";
 import { LABEL_FONT_URL } from "./viewer/labelFont";
 import TabNav from "./TabNav.vue";
@@ -343,11 +343,11 @@ const sectionLine = computed(() => {
   const why = acting.map(([f, s]) => s === "refused" ? sectionSave("probe")?.refused(f) : null).find(w => w != null);
   if (why) return { text: `Not saved: ${why}`, refused: true };
   if (settingsOpen.value) return { text: settingsOpenText(stored), refused: false };
-  const own = acting.map(([, s]) => s);
-  const vars = serverSettingsReady.value ? probeJobVars({ view, calAxis: calAxis.value }, heldProbe.value, formNow.value) : null;
-  // Angle's cells do not send the same #3031 (its Z cell turns nothing): no
-  // value of the PROCEDURE, so the line does not speak of it
-  if (vars && view === "angle") delete vars["3031"];
+  // Angle's line speaks for the eight cells that turn: with both switches on
+  // its Z cell alone sends #3031 = 0 (Codex R786 MT-I271)
+  const job = { view, calAxis: calAxis.value };
+  const own = acting.filter(([f]) => changesJob(job, f, heldProbe.value, formNow.value)).map(([, s]) => s);
+  const vars = serverSettingsReady.value ? probeJobVars(job, heldProbe.value, formNow.value) : null;
   return probeSectionLine(sectionRefusal("probe"), probeMachineState(vars,
     valuesSource(stored, own), status.value?.probe_booking));
 });

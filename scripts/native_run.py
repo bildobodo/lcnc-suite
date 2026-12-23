@@ -1744,6 +1744,9 @@ def _procedure_steps(ctx):
                 parts["g92"] = nc._row("g92", "PASS" if ok else "FAIL", f"#5210 {planted} before, {read[5210]} after — "
                                        "the routine cancels G92")
             rows.append(nc.combine(case, parts))
+        for case, stopped in (("proc-angle-wrong-tool", False), ("proc-angle-abort", True)):
+            rows.append(_angle_stopped(c, case, jobs["angle_measure"]["job"], stopped, prepare))
+            _override_free(c)
         # the calibration routine at the same place with the switch it must not get
         case = "proc-calibrate.with-auto-zero"
         job = jobs["calibrate"]["job"]
@@ -1763,6 +1766,33 @@ def _procedure_steps(ctx):
     if failure is not None:
         raise StepFailed(rows, f"{type(failure).__name__}: {failure}") from failure
     return rows
+
+
+def _angle_stopped(c, case, job, stopped, prepare) -> dict:
+    """The measuring angle probe that does not reach its end, under a turned
+    G54 and a G92 (Codex R786 MT-I270). With another tool than the spindle's
+    it is refused before it changes anything: both stay, nothing is said but
+    LinuxCNC's own refusal. Stopped while it probes — after the status shows
+    the rotation cleared — it leaves 0, nothing writes it back, and the
+    gateway says so ONCE."""
+    prepare((540.0, _EDGE["Y"] + 5), PROC_G54["R"], g92=True)
+    seen = len(c.errors)
+    vars_ = {**job["vars"], **({} if stopped else {"3014": PROBE_TOOL - 1})}
+    _when_free(c, "probe_run", routine=job["routine"], vars=vars_)
+    if stopped:
+        _wait(c, lambda s: s.get("interp_state") != 1 and s.get("rotation_xy") == 0, 15, f"{case}: the rotation cleared")
+        c.request("abort")
+    else:
+        end = time.monotonic() + 10
+        while not any("not in spindle" in str(x) for _t, _k, x in c.errors[seen:]) and time.monotonic() < end:
+            time.sleep(0.05)
+    if not _standstill(c, STAND_S):
+        raise Refused(f"{case}: no standstill after the stop")
+    time.sleep(0.5)                     # the message comes with the first status after the end
+    said = [str(x) for _t, _k, x in c.errors[seen:]]
+    read = _vars(c, sorted(nc.G54_ROW) + [5210])
+    return nc.eval_angle_stopped(case, read, {**PROC_G54, "R": 0.0 if stopped else PROC_G54["R"]},
+                                 0.0 if stopped else 1.0, said, stopped)
 
 
 def _old_routine(ctx, name: str) -> None:

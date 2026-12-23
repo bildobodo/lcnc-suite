@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  afterSave, axisDiffers, captureDraft, contextChanged, endedText, enterAxis, followContext, followStored, replyApplies,
-  sameG30, savePayload, shownG30, type G30Draft, type G30Values,
+  afterSave, alsoEnded, axisDiffers, captureDraft, contextChanged, endedText, enterAxis, entryFell, followContext, followStored,
+  movedBy, replyApplies, sameG30, savePayload, shownG30, type G30Draft, type G30Moves, type G30Shown, type G30Values,
 } from "./g30Form";
 
 const L = ["X", "Y", "Z", "A", "C"] as const;
@@ -142,5 +142,62 @@ describe("the draft per axis (package 5b)", () => {
     // an axis entered during the save that the save did not write keeps its origin
     const y = enterAxis(typed({ X: 120 }), "Y", 7, stored, CTX, 9);
     expect(afterSave(y, { X: 1 }, { ...stored, X: 120 })!.axes).toEqual({ Y: { value: 7, origin: 0, rev: 9 } });
+  });
+});
+
+describe("an entry begun before the stored values moved (Codex R786 MT-I269)", () => {
+  const NONE: G30Moves = { axes: {}, captures: 0 };
+  const at = (moves = NONE, captured = false, ctx = CTX): G30Shown => ({ ctx, moves, captured });
+  it("its own axis another one: it falls — another axis' change leaves it", () => {
+    const m = movedBy(NONE, null, stored, { ...stored, X: 130 }, null);
+    expect(m).toEqual({ axes: { X: 1 }, captures: 0 });
+    expect([entryFell(at(), at(m), "X"), entryFell(at(), at(m), "Y")]).toEqual([true, false]);
+    // begun after it: it stands on what it saw
+    expect(entryFell(at(m), at(m), "X")).toBe(false);
+  });
+  it("away and back again still fell: a draft would have ended in between", () => {
+    const back = movedBy(movedBy(NONE, null, stored, { ...stored, X: 130 }, null), null, { ...stored, X: 130 }, stored, null);
+    expect(entryFell(at(), at(back), "X")).toBe(true);
+  });
+  it("every change counts, beside the other axes' earlier ones", () => {
+    const one = movedBy(NONE, null, stored, { ...stored, X: 130 }, null);
+    const two = movedBy(one, null, { ...stored, X: 130 }, { ...stored, X: 140, Y: 5 }, null);
+    expect(two.axes).toEqual({ X: 2, Y: 1 });
+    expect(entryFell(at(one), at(two), "X"), "begun on the 130").toBe(true);
+    expect(movedBy(two, null, { ...stored, Z: 1 }, stored, null).axes).toEqual({ X: 2, Y: 1, Z: 1 });
+  });
+  it("a value read for the first time, an unchanged one, the draft's own and what a save sent are no foreign change", () => {
+    const now = { ...stored, X: 120 };
+    expect(movedBy(NONE, null, {}, now, null)).toBe(NONE);
+    expect(movedBy(NONE, null, { ...stored, X: null }, now, null)).toBe(NONE);
+    expect(movedBy(NONE, null, stored, { ...stored }, null)).toBe(NONE);
+    expect(movedBy(NONE, typed({ X: 120 }), stored, now, null)).toBe(NONE);
+    expect(movedBy(NONE, null, stored, now, { X: 120 })).toBe(NONE);
+    expect(movedBy(NONE, typed({ X: 110 }), stored, now, { X: 115 }).axes).toEqual({ X: 1 });
+  });
+  it("a stored value that is gone is another one", () => {
+    expect(movedBy(NONE, null, stored, { ...stored, X: null }, null).axes).toEqual({ X: 1 });
+    const { X: _x, ...rest } = stored;
+    expect(movedBy(NONE, null, stored, rest, null).axes).toEqual({ X: 1 });
+  });
+  it("another connection or unit: it falls at equal numbers; the kinematics mode does not touch a typed coordinate", () => {
+    expect(entryFell(at(), at(NONE, false, { ...CTX, epoch: 2 }), "X")).toBe(true);
+    expect(entryFell(at(), at(NONE, false, { ...CTX, units: "in" }), "X")).toBe(true);
+    expect(entryFell(at(), at(NONE, false, { ...CTX, kinsType: 1 }), "X")).toBe(false);
+  });
+  it("begun in a captured position that ended: it falls with it, one begun outside does not", () => {
+    const gone = { axes: { Y: 1 }, captures: 1 };
+    expect(entryFell(at(NONE, true), at(gone), "X")).toBe(true);
+    expect(entryFell(at(NONE, false), at(gone), "X")).toBe(false);
+    expect(entryFell(at(NONE, true), at(NONE, true), "X")).toBe(false);
+  });
+  it("it is named with its value, beside what ended before it", () => {
+    const fmt = (v: number) => v.toFixed(1);
+    expect(endedText(alsoEnded(null, "X", 120)!, fmt)).toBe("Not saved: X 120.0 — enter it again");
+    const before = followStored(typed({ X: 110, Y: 7 }), { ...stored, X: 130, Y: 9 }).ended;
+    expect(endedText(alsoEnded(before, "X", 120)!, fmt)).toBe("Not saved: Y 7.0, X 120.0 — enter it again");
+    const unsure = { captured: false, values: [["Y", 1]] as [string, number][], unsure: true };
+    expect(endedText(alsoEnded(unsure, "X", 120)!, fmt), "it was never sent").toBe("Not saved: X 120.0 — enter it again");
+    expect(alsoEnded(before, "X", null)).toBe(before);
   });
 });

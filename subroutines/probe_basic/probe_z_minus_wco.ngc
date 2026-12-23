@@ -18,6 +18,11 @@ o<probe_z_minus_wco> sub
   #<z_clearance> = #3021          (=0.1000)
   #<probe_mode> = #3030           (=0)
 
+  (Probe Tool Safety Check - LCNC Suite: before anything is changed)
+  o100 if [#5400 NE #<probe_tool_number>]
+      (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
+  o100 endif
+
   (Cancel G92 offsets)
   G92.1
 
@@ -25,11 +30,6 @@ o<probe_z_minus_wco> sub
   M50 P0
 
   #<workspace_z> = #[5203 + [20 * #5220]]
-
-  (Probe Tool Safety Check)
-  o100 if [#5400 NE #<probe_tool_number>]
-      (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
-  o100 endif
 
   (Current Z Position including offsets in current program units)
   #<z> = #5422

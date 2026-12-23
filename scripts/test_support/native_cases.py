@@ -103,7 +103,7 @@ REPORT_CASES: dict = {
         # package 5b: one probe per procedure the workpiece has a feature for,
         # and a calibration under a stored Auto Zero
         'proc-corner', 'proc-angle', 'proc-angle-measure', 'proc-angle-keep', 'proc-rect-boss', 'proc-ridge-x', 'proc-calibrate',
-        'proc-calibrate.with-auto-zero', 'proc-restore',
+        'proc-angle-wrong-tool', 'proc-angle-abort', 'proc-calibrate.with-auto-zero', 'proc-restore',
     ),
 }
 
@@ -2380,6 +2380,23 @@ def eval_g54(case: str, read, want: dict, tol: float = CAL_TOL, tol_r: float = E
     if unread:
         return _row(case, "incomplete", f"G54 {unread} not read", **measured)
     return _row(case, "PASS", "G54 " + " ".join(f"{a}{v:.4f}" for a, v in got.items()), **measured)
+
+
+#: the gateway's own words after a probe stopped with the rotation changed
+PROBE_TURNED = "Probe stopped: rotation now 0.0°, was 3.0° — check it and the work zero"
+
+
+def eval_angle_stopped(case: str, read, want: dict, g92: float, said: list, stopped: bool) -> dict:
+    """An angle probe that did not reach its end: G54 and G92 (#5210) as they
+    must stand, and what was said — the gateway's message exactly once after a
+    stop, never after the tool's refusal, which LinuxCNC names."""
+    turned = [x for x in said if x.startswith("Probe stopped")]
+    refused = [x for x in said if "not in spindle" in x]
+    ok = turned == [PROBE_TURNED] if stopped else not turned and len(refused) == 1
+    return combine(case, {
+        "g54": eval_g54("g54", read, want),
+        "g92": _row("g92", "PASS" if (read or {}).get(5210) == g92 else "FAIL", f"#5210 {(read or {}).get(5210)} — expected {g92}"),
+        "said": _row("said", "PASS" if ok else "FAIL", str(said))})
 
 
 def eval_cal_applied(case: str, reply, state, value: float) -> dict:

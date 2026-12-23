@@ -357,6 +357,58 @@ test("Refresh ends an entry whose own stored value changed — also one that equ
   await expect(discard(page), "a hint is nothing to discard").toBeDisabled();
 });
 
+/** The keypad on `l` with an expression typed, not confirmed. */
+async function begin(page: Page, l: string, text: string) {
+  await field(page, l).click();
+  await page.keyboard.type(text);
+}
+const basedOn = async () => (await sent()).filter(c => c.cmd === "set_g30").map(c => ({ values: c.values, based_on: c.based_on }));
+
+// Codex R786 MT-I269: the entry stands on what the section showed when the
+// KEYPAD OPENED. 100+20 begun on X = 100 went out as X = 120 on X = 130 —
+// another station's value taken as its own basis — because it was judged at OK.
+for (const [name, before] of [["a value read while the keypad is open", "open"], ["…and while its entry waits hidden", "hidden"]] as const) {
+  test(`${name}: the entry ends at OK, named — never saved on a value nobody saw`, async ({ page }) => {
+    await open(page, STORED);
+    await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await begin(page, "X", "100+20");
+    if (before === "hidden") {
+      await page.getByRole("button", { name: "Close keyboard", exact: true }).click();
+      await expect(page.locator(".nkStrip")).toHaveCount(0);
+    }
+    await deliver("read_g30", { ok: true, confirmed: true, values: { ...STORED, X: 130 } });
+    await expect(storedLine(page)).toHaveText("Stored: confirmed by LinuxCNC");
+    if (before === "hidden") await field(page, "X").click();
+    await page.keyboard.press("Enter");
+    await expect(ended(page)).toHaveText("Not saved: X 120.000 — enter it again");
+    await expect(field(page, "X")).toHaveValue("130");
+    await expect(page.getByRole("button", { name: "Save G30", exact: true })).toBeDisabled();
+    // seen now, and entered again: it stands on the 130
+    await enter(page, "X", 120);
+    await expect(ended(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Save G30", exact: true }).click();
+    await expect.poll(basedOn).toEqual([{ values: { X: 120 }, based_on: { X: 130 } }]);
+  });
+}
+
+test("another axis read while the keypad is open leaves the entry; the section's own save under it carries it", async ({ page }) => {
+  await open(page, STORED);
+  await expect.poll(() => values(page)).toEqual(["100", "0", "-26.275"]);
+  await enter(page, "X", 110);
+  await page.getByRole("button", { name: "Save G30", exact: true }).click();
+  await expect.poll(basedOn).toEqual([{ values: { X: 110 }, based_on: { X: 100 } }]);
+  await begin(page, "X", "110+20");                    // on the 110 just sent
+  await deliver("set_g30", { ok: true, confirmed: true, values: { ...STORED, X: 110, Y: 25 } });
+  await expect(storedLine(page)).toHaveText("Stored: confirmed by LinuxCNC");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => values(page)).toEqual(["130", "25", "-26.275"]);
+  await expect(ended(page)).toHaveCount(0);
+  await ctl({ op: "clearCmds" });
+  await page.getByRole("button", { name: "Save G30", exact: true }).click();
+  await expect.poll(basedOn, { message: "on the value its own save wrote" }).toEqual([{ values: { X: 130 }, based_on: { X: 110 } }]);
+});
+
 test("the file read after a units change: an entry made during it was made on the value shown — another one ends it, named", async ({ page }) => {
   // loadG30 (R437 MT-I23; package 5b): the units change reads the file again
   // while the section still shows X = 100. An entry made during that read —

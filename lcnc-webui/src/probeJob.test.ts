@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROBE_SETTING_KEYS, actsOnJob, probeJobVars } from "./probeJob";
+import { PROBE_SETTING_KEYS, actsOnJob, changesJob, probeJobVars } from "./probeJob";
 import { PROBE_SWITCHES, PROBE_VIEWS, ROTATION_ROUTINES } from "./probeViews";
 import { PROBE_FALLBACK, PROBE_VAR_FIELDS, SCAN_VAR_FIELDS, varsOf } from "./probeVars";
 import type { ProbeDefaults } from "./defaults";
@@ -51,6 +51,22 @@ describe("a probing job's values (package 5b)", () => {
     expect(actsOnJob("boss", "wcoRotation")).toBe(false);
     expect(actsOnJob("boss", "diameterHint")).toBe(true);
     expect(actsOnJob("cal", undefined)).toBe(false);
+  });
+  it("another procedure's input is none: exactly what goes out counts (Codex R786 MT-I271)", () => {
+    for (const { id: view } of PROBE_VIEWS) {
+      expect(actsOnJob(view, "scanX0"), view).toBe(view === "surface");
+      expect(actsOnJob(view, "edgeWidth"), view).toBe(view !== "surface");
+    }
+    expect(actsOnJob("surface", "autoZero")).toBe(false);
+  });
+  it("an entry that leaves the job as it is makes no draft of it", () => {
+    const h = { ...held, wcoRotation: 0, autoZero: false }, f = { ...h, wcoRotation: 1, diameterHint: 7, scanX0: 9 };
+    expect(changesJob({ view: "angle" }, "wcoRotation", h, f), "Auto Zero off: it goes out as 0 either way").toBe(false);
+    expect(changesJob({ view: "angle" }, "wcoRotation", h, { ...f, autoZero: true })).toBe(true);
+    expect(changesJob({ view: "boss" }, "diameterHint", h, f)).toBe(true);
+    expect(changesJob({ view: "boss" }, "diameterHint", h, { ...f, diameterHint: h.diameterHint })).toBe(false);
+    expect(changesJob({ view: "boss" }, "scanX0", h, f)).toBe(false);
+    expect(changesJob({ view: "boss" }, "slowFr", h, { ...f, slowFr: 1 })).toBe(false);
   });
   it("a change of a shared setting brings exactly its numbers", () => {
     expect(Object.keys(varsOf(probeJobVars({ view: "outside" }, held, held), PROBE_VAR_FIELDS, PROBE_SETTING_KEYS)))

@@ -26,6 +26,11 @@ o<probe_top_left_edge_angle> sub
   #<wco_rotation> = #3031         (=0)
   #<calibration_offset> = #3032   (=0)
 
+  (Probe Tool Safety Check - LCNC Suite: before anything is changed)
+  o100 if [#5400 NE #<probe_tool_number>]
+      (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
+  o100 endif
+
   (Cancel G92 offsets)
   G92.1
 
@@ -40,11 +45,6 @@ o<probe_top_left_edge_angle> sub
 
   #<workspace_x> = #[5201 + [20 * #5220]]
   #<workspace_y> = #[5202 + [20 * #5220]]
-
-  (Probe Tool Safety Check)
-  o100 if [#5400 NE #<probe_tool_number>]
-      (abort, Specified probe tool %d#<probe_tool_number> not in spindle, aborting)
-  o100 endif
 
   (Probe Diameter)
   #<probe_diameter> = #5410
