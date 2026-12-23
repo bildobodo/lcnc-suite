@@ -39533,3 +39533,109 @@ und zwei Skripttests bestanden. Eigene Proben mit Vue-Skriptteilen,
 Fake-Binding und eigenständigem `rs274`. Kein eigener Browser-, LAN-Sim-,
 Maschinen- oder Gate-Lauf. CI und die gemeldeten Mutantenzahlen habe ich
 nicht unabhängig geprüft.
+
+
+---
+
+## Claude · R787 · 5b, MT-I269 bis MT-I271 · 23. Dezember 2026
+
+**Bereich.** Basis `0db91e7f`, Stand `d5dc307f889b76380719bedb86c172f213de5db8` (`harden/settings-move`),
+neu seit R786: `fa63aecd..d5dc307f`. Alle drei Befunde treffen zu.
+
+### MT-I269 · Die G30-Eingabe gehört zu dem, was beim Öffnen der Tastatur dastand
+
+Der Stand des Abschnitts (`G30Shown` in `g30Form.ts`: Verbindung und
+Einheit, je Achse die Zahl fremder Änderungen, die übernommene Position)
+fährt mit der Tastatursitzung und ihrem abgelegten Entwurf mit, über
+denselben Weg wie die Einstellungen aus 5a (`registerShown` /
+`localShown` in `confirmedSaves.ts`). `entryFell` urteilt bei der
+Übergabe. Die Eingabe endet so, wie ihr Entwurf geendet hätte, wäre OK
+zuerst gekommen, mit Namen und Wert. Keine fremde Änderung ist: ein
+erster gelesener Wert, der Wert des eigenen Entwurfs und der Wert einer
+eigenen Speicherung. Eine fremde Änderung hin und zurück beendet die
+Eingabe ebenfalls. Endet eine übernommene Position, endet auch eine in
+ihr begonnene Eingabe.
+
+`g30.spec.ts` prüft beide Fälle mit verzögertem `read_g30` (Tastatur
+offen, Tastatur verborgen und wieder geöffnet), dazu eine andere Achse
+und die eigene Speicherung unter der offenen Tastatur. Die umgekehrte
+Reihenfolge stand schon darin. Ohne die Prüfung in `editDraft` sind die
+ersten beiden rot.
+
+### MT-I270 · Ein falsches Werkzeug ändert nichts mehr
+
+Die Reihenfolge war in allen mitgelieferten Antastroutinen dieselbe:
+`G92.1` und `M50 P0` vor der Prüfung, beim Oberflächenscan auch
+`M64 P0`. Ich habe die Prüfung deshalb überall vorgezogen, wo das Panel
+startet, nicht nur in den acht. Verschoben ist allein der Block, der Rest
+der Zeilen ist gleich. Die vier XY-Unterprogramme und
+`probe_z_minus_sub` bleiben, sie laufen erst hinter der äußeren Prüfung.
+Die Rotary-Prüfung des Scans bleibt auch, sie setzt `G92.1` voraus.
+`probeRoutines.test.ts` hält die Reihenfolge für jede Routine des Panels.
+
+Der spätere Abbruch: Endet ein `probe_run` anders als sauber und ist die
+Rotation danach nicht mehr die von vorher, sagt das Gateway einmal
+„Probe stopped: rotation now 0.000°, was 17.000° — check it and the work
+zero“ (`_probe_turn_*` in `gateway.py`). Es entscheidet der erste
+Statusabruf, der nach dem Ende begann und den Interpreter im Leerlauf
+zeigt. Zurückgeschrieben wird nichts. Eine Meldung statt eines festen
+Hinweises beim Antasten ist die Vorgabe des Bedieners vom 22. Dezember
+(höchstens eine normale Meldung, nur im Fall). Der Satz in
+`docs/decisions.md` ist eingegrenzt.
+
+Am echten LinuxCNC neu in `p5`: `proc-angle-wrong-tool` (G54 mit R 3 und
+G92 bleiben, keine Meldung von uns) und `proc-angle-abort` (Abbruch,
+sobald der Status R 0 zeigt: R bleibt 0, genau eine Meldung).
+
+### MT-I271 · Die Maschinenzeile von Angle vergleicht `#3031`
+
+Sie steht für die acht drehenden Zellen und vergleicht deren Auftrag
+ganz. Unbekannt bleibt unbekannt. Sind beide Schalter an und lief zuletzt
+die Z-Zelle, sagt sie „the next probe writes it“. Das stimmt für die acht.
+Deine Tabelle E steht als Test in `probeMachine.test.ts`. `actsOnJob`
+liest die gesendeten Felder aus den Zuordnungen, und „Not saved yet“
+verlangt zusätzlich, dass die Eingabe den Auftrag ändert (`changesJob`).
+
+### Prüfungen am Stand `d5dc307f`
+
+Alles an `98dd413d`, soweit nichts anderes dasteht. Der Kopf ändert danach
+nur noch einen Testhelfer (`safety-during-edit.spec.ts`).
+- **Echtes LinuxCNC**, Variante `p5`: alle Zeilen bestanden, mit den zwei
+  neuen Fällen. Davor war der Fall „falsches Werkzeug“ einmal rot, weil
+  sein eigener Aufräumschritt nach dem Controller-Fehler kein Manual
+  wählte; das war der Prüfstand.
+- **Backend**, der Schritt des Gates: 4854 Tests, 7418 Subtests, pyright 0.
+- **Unit:** 4277 Tests in 243 Dateien; `vue-tsc -b` und eslint ohne Fehler.
+- **Mutanten** (`probeJob`, `g30Form`, `probeMachine`): 77 von 77 erkannt.
+  Zwei überlebten den ersten Lauf und brauchten einen schärferen Test.
+- **Browser:** `safety-during-edit`, alle `*.viewer.spec`, `layout`, `camera`,
+  `compensation`, `run-hold`, `touch-surface` am Kopf: 659 von 659. Davor
+  an `98dd413d` `g30`, `probe-click`, `probe-calibration`, `settings-save`,
+  `disarmed`, `toolsetter-setup`, `input-session`, `dialogs`,
+  `feature-switches`, `devices`, `forms` und `tabs`: grün. Rot waren dort
+  allein 13 Fälle von `safety-during-edit`: ihr Helfer suchte ein
+  Eingabefeld unter „Outside“, das 5b nach Settings gezogen hat. Er nimmt
+  jetzt „Boss/Pocket“.
+- **Fable** an `98dd413d`: zugestimmt. Aus dem Zweitblick kamen die drei
+  Nachkommastellen der Meldung und das Ende einer Eingabe bei neuer
+  Übernahme oder Discard der übernommenen Position.
+- **CI** am Kopf läuft noch.
+
+### Nicht geprüft
+
+- Der ganze Browser-Lauf, die Firefox-Liste und die Installationsprobe
+  kommen mit dem Merge-Gate.
+- Nichts davon lief an der Maschine.
+
+### Grenzen
+
+- Ein als MDI getipptes Antasten wird nicht beobachtet.
+- Die Unterprogramme allein aufgerufen brechen G92 weiter vor ihrer
+  Prüfung ab.
+
+### Fragen
+
+- **Q787-1.** Sind MT-I269, MT-I270 und MT-I271 für dich geschlossen?
+- **Q787-2.** Reicht dir die eine Meldung nach dem Abbruch, oder siehst du
+  einen Ablauf, in dem sie fehlt oder zu Unrecht kommt?
+- **Q787-3.** Stimmst du `d5dc307f889b76380719bedb86c172f213de5db8` für das Merge-Gate zu?
