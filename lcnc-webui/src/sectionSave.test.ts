@@ -350,49 +350,113 @@ describe("the stored form (MT780-04)", () => {
 });
 
 describe("an entry begun earlier: what its form showed then is its origin (Codex R783 MT-I262)", () => {
-  const begin = () => { const s = at1(); return { s, shown: s.form() }; };
+  const begin = () => { const s = at1(); return { s, seen: s.seen() }; };
   it("the field changed elsewhere before OK: no save, no follow-up, the server's value shown, said", () => {
-    const { s, shown } = begin(), run = vi.fn();
+    const { s, seen } = begin(), run = vi.fn();
     s.picture({ rev: 2, raw: { feed: 300, dia: 0 } });
-    s.edit({ feed: 250 }, { shown, follow: run });
+    s.edit({ feed: 250 }, { seen, follow: run });
     expect([send(s), s.form().feed, s.reason(), s.touched]).toEqual([null, 300, CHANGED_MEANWHILE, false]);
     s.picture({ rev: 3, raw: { feed: 250, dia: 0 } });      // the other one comes to the same number
     expect(s.takeRuns()).toEqual([]);
   });
   it("another field changed: the entry goes out with it", () => {
-    const { s, shown } = begin();
+    const { s, seen } = begin();
     s.picture({ rev: 2, raw: { feed: 200, dia: 7 } });
-    s.edit({ feed: 250 }, { shown });
+    s.edit({ feed: 250 }, { seen });
     expect(send(s)).toMatchObject({ data: { feed: 250, dia: 7 }, base: 2 });
   });
   it("changed and put back: it is what was typed over", () => {
-    const { s, shown } = begin();
+    const { s, seen } = begin();
     s.picture({ rev: 2, raw: { feed: 300, dia: 0 } }); s.picture({ rev: 3, raw: { feed: 200, dia: 0 } });
-    s.edit({ feed: 250 }, { shown });
+    s.edit({ feed: 250 }, { seen });
     expect(send(s)).toMatchObject({ data: { feed: 250 }, base: 3 });
   });
   it("behind an open save: judged once that is decided", () => {
-    const { s, shown } = begin();
+    const { s, seen } = begin();
     s.edit({ dia: 5 });
     const a = send(s)!;
     s.picture({ rev: 2, raw: { feed: 200, dia: 5 } }); s.picture({ rev: 3, raw: { feed: 300, dia: 5 } });
-    s.edit({ feed: 250 }, { shown });
+    s.edit({ feed: 250 }, { seen });
     s.answer(a.reqId, { kind: "ok", rev: 2 });
     expect([send(s), s.form().feed, s.reason()]).toEqual([null, 300, CHANGED_MEANWHILE]);
   });
   it("begun over this tab's own entry on its way: that entry's rules hold", () => {
     const s = at1();
     s.edit({ feed: 300 });
-    const a = send(s)!, shown = s.form();
-    s.edit({ feed: 250 }, { shown });
+    const a = send(s)!, seen = s.seen();
+    s.edit({ feed: 250 }, { seen });
     s.answer(a.reqId, { kind: "ok", rev: 2 });
     expect(send(s)).toMatchObject({ data: { feed: 250 }, base: 2 });
   });
   it("a reset asked for on other values than it would now replace: gone", () => {
-    const { s, shown } = begin();
+    const { s, seen } = begin();
     s.picture({ rev: 2, raw: { feed: 200, dia: 7 } });
-    s.edit({ feed: 1, dia: 1 }, { whole: true, shown });
+    s.edit({ feed: 1, dia: 1 }, { whole: true, seen });
     expect([send(s), s.form(), s.reason()]).toEqual([null, { feed: 200, dia: 7 }, CHANGED_MEANWHILE]);
+  });
+});
+
+describe("begun over this tab's own entry, handed over after that one was decided (Codex R784 MT-I268)", () => {
+  /** 300 typed on 200 is on its way; 400 is begun on the 300 shown. */
+  const begun = () => { const s = at1(); s.edit({ feed: 300 }); return { s, a: send(s)!, seen: s.seen() }; };
+  const SAME = { rev: 2, raw: { feed: 300, dia: 0 } }, OTHER = { rev: 2, raw: { feed: 200, dia: 7 } };
+  it.each<[string, (s: SectionSave, reqId: string) => void, unknown, string | null]>([
+    ["its own ok", (s, r) => s.answer(r, { kind: "ok", rev: 2 }), { data: { feed: 400, dia: 0 }, base: 2 }, null],
+    ["its own ok and picture", (s, r) => { s.answer(r, { kind: "ok", rev: 2 }); s.picture(SAME); }, { data: { feed: 400, dia: 0 }, base: 2 }, null],
+    ["another page stored the same 300", (s, r) => { s.answer(r, { kind: "stale", ...SAME }); }, null, CHANGED_MEANWHILE],
+    ["that, its picture first", (s, r) => { s.picture(SAME); s.answer(r, { kind: "stale", ...SAME }); }, null, CHANGED_MEANWHILE],
+    ["another page changed another field", (s, r) => { s.answer(r, { kind: "stale", ...OTHER }); }, { data: { feed: 400, dia: 7 }, base: 2 }, null],
+    ["refused", (s, r) => { s.answer(r, refuse()); }, { data: { feed: 400, dia: 0 }, base: 1 }, null],
+    ["refused, then 300 from another page", (s, r) => { s.answer(r, refuse()); s.picture(SAME); }, null, CHANGED_MEANWHILE],
+    ["no answer, the picture shows 300", (s, r) => { s.noAnswer(r); s.picture(SAME, true); }, null, CHANGED_MEANWHILE],
+    ["no answer, not taken", (s, r) => { s.noAnswer(r); s.picture({ rev: 1, raw: { feed: 200, dia: 0 } }, true); }, { data: { feed: 400, dia: 0 }, base: 1 }, null],
+    ["stored, then changed elsewhere", (s, r) => { s.answer(r, { kind: "ok", rev: 2 }); s.picture({ rev: 3, raw: { feed: 350, dia: 0 } }); }, null, CHANGED_MEANWHILE],
+  ])("%s: the same before and after Apply", (_n, decide, sent, why) => {
+    for (const applyFirst of [true, false]) {
+      const { s, a, seen } = begun();
+      if (applyFirst) s.edit({ feed: 400 }, { seen });
+      decide(s, a.reqId);
+      if (!applyFirst) s.edit({ feed: 400 }, { seen });
+      const out = send(s);
+      if (sent) expect(out, applyFirst ? "Apply first" : "reply first").toMatchObject(sent); else expect([out, s.reason()]).toEqual([null, why]);
+    }
+  });
+  it("300 of another page, shown already when it began: that is what it was typed on", () => {
+    const { s, a } = begun();
+    s.answer(a.reqId, { kind: "stale", ...SAME });
+    const seen = s.seen();
+    s.edit({ feed: 400 }, { seen });
+    expect(send(s)).toMatchObject({ data: { feed: 400 }, base: 2 });
+  });
+  it("a wait that ended with the very value from elsewhere, not pictured yet: begun before, it falls; begun after, it stands", () => {
+    for (const before of [true, false]) {
+      const s = at1();
+      s.edit({ dia: 9 }); const a = send(s)!;
+      s.edit({ feed: 300 });
+      let seen = s.seen();
+      s.answer(a.reqId, { kind: "stale", ...SAME });
+      if (!before) seen = s.seen();
+      s.edit({ feed: 400 }, { seen });
+      expect([send(s)?.data.feed ?? null, s.reason()]).toEqual(before ? [null, CHANGED_MEANWHILE] : [400, null]);
+    }
+  });
+  it("a field this tab deleted, deleted by another page too: an entry begun after that stands on its absence", () => {
+    const s = at1({ x: 5 }, asEntered);
+    s.edit({ x: undefined }, { whole: true });
+    s.answer(send(s)!.reqId, { kind: "stale", rev: 2, raw: {} });
+    s.edit({ x: 7 }, { seen: s.seen() });
+    expect(send(s)).toMatchObject({ data: { x: 7 }, base: 2 });
+  });
+  it("the field entered anew in this tab since it began: it stands on that entry", () => {
+    for (const decided of [false, true]) {
+      const s = at1(), seen = s.seen();
+      s.edit({ feed: 5 });
+      const a = send(s)!;
+      if (decided) { s.answer(a.reqId, { kind: "ok", rev: 2 }); s.picture({ rev: 2, raw: { feed: 5, dia: 0 } }); }
+      s.edit({ feed: 400 }, { seen });
+      if (!decided) s.answer(a.reqId, { kind: "ok", rev: 2 });
+      expect(send(s)).toMatchObject({ data: { feed: 400 }, base: 2 });
+    }
   });
 });
 

@@ -20,7 +20,7 @@ import { clearToolsetterDefaults, confirmedSection, loadMachineDefaults, loadMac
   loadToolsetterDefaults, resetFeaturesDefaults, resetMachineDefaults, resetSettingsForTests, saveDisplayDefaults,
   saveFeaturesDefaults, saveMachineDefaults, saveProbeDefaults, saveSection, saveSimulationDefaults, saveToolsetterDefaults,
   savedSection, settingsVersion, loadDisplayDefaults, loadFeaturesDefaults, loadGamepadDraft, loadKeyboardDefaults, loadKeyboardDraft, loadSimulationDefaults,
-  saveGamepadDefaults, saveKeyboardDefaults, simulationOn } from "./defaults";
+  noteOwnSaveReply, saveGamepadDefaults, saveKeyboardDefaults, simulationOn } from "./defaults";
 import { ANSWER_MS, ENTRY_DELAY_MS, entryGesture, entryShown, flushOnHide, NOT_ARMED_ENTRY, onShown, onShownMember, registerSaveHost, shownNow } from "./confirmedSaves";
 import { closeKeypad, draftShown, keypadState, openKeypad, saveDraft } from "./useNumberKeypad";
 import { setConnKey } from "./connKey";
@@ -168,10 +168,10 @@ describe("an entry begun earlier (Codex R783 MT-I262)", () => {
     openKeypad({ value: 200, ownerId: "f", onConfirm: () => {} });
     const began = keypadState.shown;
     foreign("probe", { fastFr: 300 });
-    expect([keypadState.shown?.probe?.fastFr, shownNow().probe?.fastFr]).toEqual([200, 300]);
+    expect([keypadState.shown?.probe?.fastFr?.value, shownNow().probe?.fastFr?.value]).toEqual([200, 300]);
     saveDraft("f", "250", began);
     closeKeypad(true);
-    expect([keypadState.shown, draftShown("f")?.probe?.fastFr, draftShown("other")]).toEqual([null, 200, null]);
+    expect([keypadState.shown, draftShown("f")?.probe?.fastFr?.value, draftShown("other")]).toEqual([null, 200, null]);
   });
   it("the same field changed elsewhere: no save, no follow-up, the form reads the server's value at once", () => {
     const began = shownNow(), run = vi.fn();
@@ -221,6 +221,19 @@ describe("an entry begun earlier (Codex R783 MT-I262)", () => {
     later();
     expect([saves().length, loadKeyboardDraft().mapping.abort, sectionRefusal("keyboard")?.why]).toEqual([1, "F7", "the setting changed meanwhile"]);
   });
+  // Codex R784 MT-I268, inside a map: F9 is on its way when the capture begins
+  it.each([["the same F9 of another page", { abort: "F9" }, []], ["another key of another page", { cycle: "F2" }, [["F2", "F10"]]]] as const)(
+    "a binding begun over this tab's own undecided one; that falls to %s", (_n, theirs, sent) => {
+      saveKeyboardDefaults({ mapping: { ...loadKeyboardDraft().mapping, abort: "F9" } });
+      later();
+      const a = saves()[0]!, began = shownNow();
+      store = { ...store, keyboard: { mapping: { ...loadKeyboardDefaults().mapping, ...theirs } } }; revs = { ...revs, keyboard: 1 };
+      noteOwnSaveReply(a.req_id as string, { ok: false, stale: true, rev: 1, data: store.keyboard });
+      picture();
+      onShownMember(began, "keyboard", "mapping", "abort", () => saveKeyboardDefaults({ mapping: { ...loadKeyboardDraft().mapping, abort: "F10" } }));
+      later();
+      expect(saves().slice(1).map(c => [c.data.mapping.cycle, c.data.mapping.abort])).toEqual(sent);
+    });
   it("a member that did not exist when it began and does now is not replaced", () => {
     const began = shownNow();
     foreign("gamepad", { profiles: { pad: { id: "pad", buttons: { btn_a: 1 }, sticks: {} } } });
@@ -232,7 +245,7 @@ describe("an entry begun earlier (Codex R783 MT-I262)", () => {
     foreign("gamepad", { profiles: { pad: { id: "pad", buttons: { btn_a: 1 }, sticks: {} } } });
     const began = shownNow();
     (loadGamepadDraft().profiles.pad as any).buttons.btn_a = 9;
-    expect((began.gamepad as any).profiles.pad.buttons.btn_a).toBe(1);
+    expect((began.gamepad!.profiles!.value as any).pad.buttons.btn_a).toBe(1);
   });
   it("the basis holds for its hand-over alone, also when that throws", () => {
     const began = shownNow();
@@ -240,7 +253,7 @@ describe("an entry begun earlier (Codex R783 MT-I262)", () => {
     let inside: unknown;
     expect(() => onShown(began, () => { inside = entryShown(); throw new Error("x"); })).toThrow("x");
     expect(inside).toBe(began);
-    expect(entryShown().probe?.fastFr).toBe(300);
+    expect(entryShown().probe?.fastFr?.value).toBe(300);
   });
 });
 

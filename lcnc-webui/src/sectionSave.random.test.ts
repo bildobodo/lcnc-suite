@@ -20,9 +20,7 @@ function prng(seed: number) {
 interface Entry { id: number; tab: string; field: Field; value: number; shown: number; image: number; pred: Entry | null
   sent: number; stored: boolean; dead: string | null
   /** Its save got no answer: the tab never learned whether it is stored. */
-  unsure: boolean
-  /** Handed over on what the form showed when it BEGAN (a keypad, a dialog). */
-  begun: boolean }
+  unsure: boolean }
 interface Request { reqId: string; conn: number; base: number; data: Fields; entries: Entry[] }
 
 class Tab {
@@ -38,21 +36,23 @@ class Tab {
   imageRev = -1;
   pushed = 0;                             // the revision last put on its way
   last = new Map<Field, Entry>();
+  /** The same, a lost connection notwithstanding: did this tab enter the field since? */
+  ever = new Map<Field, Entry>();
   /** An entry begun and not handed over yet: the form, the picture and this tab's entries as they were. */
-  begun: { form: Fields; image: Fields; last: Map<Field, Entry> } | null = null;
+  begun: { seen: ReturnType<SectionSave["seen"]>; image: Fields; last: Map<Field, Entry>; ever: Map<Field, Entry> } | null = null;
   readonly name: string;
   constructor(name: string) { this.name = name; }
 }
 
 /** What the store may have held in the field for this entry to replace it:
- *  the server's value it was typed on, or — typed over this tab's own entry —
+ *  the server's value it was typed on (for an entry begun earlier, a keypad
+ *  or a dialog: when it BEGAN — `shown` and `image` are of that moment), or — typed over this tab's own entry —
  *  that entry's value once stored, else ITS origin. Where the server's value
  *  and the own entry read the same, the screen does not tell which it was.
  *  An entry whose save got no answer may land later still: the tab goes on
  *  from the value before it, and a writer that puts exactly that value back
  *  is, measured by the value, no change (the plan's limit). */
 function origins(e: Entry): number[] {
-  if (e.begun) return [e.shown, ...origins({ ...e, begun: false })];
   const own = e.pred && e.shown === e.pred.value
     ? [...(e.pred.stored ? [e.pred.value] : []), ...(!e.pred.stored || e.pred.unsure ? origins(e.pred) : [])] : [];
   return e.shown === e.image ? [e.shown, ...own] : own.length ? own : [e.shown];
@@ -131,13 +131,13 @@ function play(seed: number, steps: number) {
     if (!t.up) return;
     const field = pick(FIELDS), value = Math.floor(rnd() * 5);
     // begun earlier — unless this tab entered the field itself since then
-    const b = t.begun && t.begun.last.get(field) === t.last.get(field) ? t.begun : null;
+    const b = t.begun && t.begun.ever.get(field) === t.ever.get(field) ? t.begun : null;
     t.begun = null;
-    const shown = (b?.form ?? t.s.form())[field] as number;
-    const id = t.s.edit({ [field]: value }, { ...(t.armed ? {} : { barred: ENTER_AGAIN }), ...(b ? { shown: b.form } : {}) }).get(field)!;
-    const e: Entry = { id, tab: t.name, field, value, shown, image: (b?.image ?? t.image)[field] as number, begun: b !== null,
-                       pred: t.last.get(field) ?? null, sent: 0, stored: false, unsure: false, dead: t.armed ? null : "typed unarmed" };
-    byId.set(id, e); t.last.set(field, e);
+    const shown = (b ? b.seen[field]!.value : t.s.form()[field]) as number;
+    const id = t.s.edit({ [field]: value }, { ...(t.armed ? {} : { barred: ENTER_AGAIN }), ...(b ? { seen: b.seen } : {}) }).get(field)!;
+    const e: Entry = { id, tab: t.name, field, value, shown, image: (b?.image ?? t.image)[field] as number,
+                       pred: (b ?? t).last.get(field) ?? null, sent: 0, stored: false, unsure: false, dead: t.armed ? null : "typed unarmed" };
+    byId.set(id, e); t.last.set(field, e); t.ever.set(field, e);
     log.push(`${t.name} types #${id} ${field}=${value} over ${shown}${b ? " (begun earlier)" : ""}`);
   }
   function serverStep(t: Tab) {
@@ -177,6 +177,9 @@ function play(seed: number, steps: number) {
       t.up = false; t.armed = t.serverArmed = false;
       if (rnd() < 0.5) while (t.toServer.length) serverStep(t);   // read before it ended
       t.toServer = []; t.toPage = [];
+      // its answer never comes: an entry begun over it goes on from the value before it
+      const fl = (t.s as unknown as { flight: { ids: Map<string, number> } | null }).flight;
+      for (const id of fl?.ids.values() ?? []) byId.get(id)!.unsure = true;
       t.s.lost("connection lost");
       for (const e of byId.values()) if (e.tab === t.name && !e.sent) e.dead ??= "lost";
       t.last.clear();
@@ -190,7 +193,7 @@ function play(seed: number, steps: number) {
   for (const t of tabs) { picture(t, true); t.toPage.shift()!(); }
   for (let i = 0; i < steps; i++) {
     const t = pick(tabs), x = rnd();
-    if (x < 0.05) t.begun ??= { form: t.s.form(), image: t.image, last: new Map(t.last) };
+    if (x < 0.05) t.begun ??= { seen: t.s.seen(), image: t.image, last: new Map(t.last), ever: new Map(t.ever) };
     else if (x < 0.22) type(t);
     else if (x < 0.36) { if (t.up) { const r = handOver(t); if (r) t.toServer.push({ save: r }); } }
     else if (x < 0.42) { if (t.up) { const r = handOver(t); if (r) t.http.push(r); } }

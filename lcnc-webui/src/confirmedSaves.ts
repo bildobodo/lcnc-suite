@@ -17,7 +17,7 @@ import { ref } from "vue";
 import { withToken } from "./auth";
 import { connKey } from "./connKey";
 import { deviceToken } from "./deviceToken";
-import { SectionSave, type Fields, type SaveAnswer } from "./sectionSave";
+import { SectionSave, type Fields, type SaveAnswer, type Seen } from "./sectionSave";
 import { noteSectionStatus, stableJson } from "./settingsSaveStatus";
 
 export const ENTRY_DELAY_MS = 300;
@@ -69,11 +69,12 @@ export function sectionSave(key: string): SectionSave | undefined { return _all.
 const formJson = (s: Section): string => stableJson(s.save.form());
 const heldJson = (s: Section): string => stableJson(s.save.held());
 
-/** What every confirmed section's form shows at a moment. */
-export type ShownForms = Readonly<Record<string, Fields>>;
+/** What every confirmed section's form shows at a moment, field by field, and
+ *  which own change of this tab each of them stood on. */
+export type ShownForms = Readonly<Record<string, Record<string, Seen>>>;
 /** The forms as they are now — taken when an entry begins. */
 export function shownNow(): ShownForms {
-  return JSON.parse(JSON.stringify(Object.fromEntries([..._all].map(([k, s]) => [k, s.save.form()])))) as ShownForms;
+  return Object.fromEntries([..._all].map(([k, s]) => [k, s.save.seen()]));
 }
 let _shown: ShownForms | null = null;
 /** Runs an entry's hand-over: what it saves was entered on `shown` (null: on
@@ -100,11 +101,11 @@ export function entryShown(): ShownForms { return _shown ?? shownNow(); }
  *  binding, a controller's profile): the map as it is now, that member as it
  *  was — another member changed elsewhere does not end the entry. */
 export function onShownMember(shown: ShownForms, section: string, field: string, member: string, run: () => void): void {
-  const now = shownNow();
-  const map = { ...(now[section]?.[field] as Fields | undefined) };
-  const old = (shown[section]?.[field] as Fields | undefined)?.[member];
+  const now = shownNow(), seen = now[section]?.[field];
+  const map = { ...(seen?.value as Fields | undefined) };
+  const old = (sectionSave(section)?.basis(field, shown[section]?.[field]) as Fields | undefined)?.[member];
   if (old === undefined) delete map[member]; else map[member] = old;
-  onShown({ ...now, [section]: { ...now[section], [field]: map } }, run);
+  onShown({ ...now, [section]: { ...now[section], [field]: { value: map, last: seen?.last ?? null, undecided: false } } }, run);
 }
 
 /** After anything happened to a section: its status, its forms, what came
@@ -134,7 +135,7 @@ export function editSection(key: string, values: Fields,
   const entered = { ...s.save.form() };
   for (const [f, v] of Object.entries(own)) { if (v === undefined) delete entered[f]; else entered[f] = v; }
   s.shown = stableJson(entered);
-  s.save.edit(own, { whole: opts.whole, follow: opts.follow, shown: _shown?.[key],
+  s.save.edit(own, { whole: opts.whole, follow: opts.follow, seen: _shown?.[key],
                      barred: s.needsArm && !_armed ? NOT_ARMED_ENTRY : undefined });
   clearTimeout(s.entryTimer);
   s.entryTimer = setTimeout(() => { s.entryTimer = undefined; step(s); }, ENTRY_DELAY_MS);

@@ -145,6 +145,33 @@ test("a number typed while the same field changes elsewhere: Apply saves nothing
   await expect.poll(async () => (await saves("probe")).map(s => [s.data.fastFr, s.data.slowFr])).toEqual([[260, 71]]);
 });
 
+// Codex R784 MT-I267: the section is the same before and after an entry that
+// fell — the form behind the keypad showed the typed value for good
+test("Touch X typed while it changes elsewhere: the field and a keypad opened again show the server's value", async ({ page }) => {
+  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === "desktop")!);
+  const side = page.locator(".sidePane"), pad = page.locator(".nkStrip");
+  await side.getByRole("tab", { name: "Probing", exact: true }).click();
+  await side.getByRole("tab", { name: "Toolsetter", exact: true }).click();
+  const touchX = side.getByLabel("Touch X", { exact: true });
+  const type = async (n: string) => { for (const d of n) await pad.getByRole("button", { name: d, exact: true }).click(); };
+  const apply = () => pad.getByRole("button", { name: "Apply", exact: true }).click();
+  await touchX.click(); await type("20"); await apply();
+  await expect.poll(async () => (await saves("toolsetter")).length).toBe(1);
+  const held = (await saves("toolsetter"))[0]!.data;
+  await expect(page.locator(".nkStrip")).toHaveCount(0);
+
+  await touchX.click(); await type("25");
+  await ctl({ op: "foreignSave", section: "toolsetter", data: { ...held, touchX: 30 } });
+  await expect(touchX, "the form behind follows").toHaveValue("30");
+  await ctl({ op: "clearCmds" });
+  await apply();
+  await expect(touchX).toHaveValue("30");
+  await page.waitForTimeout(400);                   // past the entry's 300 ms
+  expect(await saves("toolsetter")).toEqual([]);
+  await touchX.click();
+  await expect(pad.locator(".nkExpr")).toHaveText("30");
+});
+
 test("disarmed and armed again while a change waits: it does not go out by itself", async ({ page }) => {
   const k = await openKeyboard(page);
   await ctl({ op: "settingsEcho", on: false });

@@ -5,7 +5,7 @@ import FormField from "./FormField.vue";
 import { TS_POSITION_FIELDS, TS_PROBE_FIELDS, TS_OPTION_FIELDS, TS_OFFSET_FIELDS, TS_FINDER_FIELDS, unitText } from "./probeFields";
 import { usePermissions, useFire } from "./permissions";
 import {
-  saveToolsetterDefaults, savedSection, serverSettingsReady,
+  saveToolsetterDefaults, savedSection, serverSettingsReady, settingsVersion,
   loadProbeDefaults, TOOLSETTER_FALLBACK, type ToolsetterDefaults,
 } from "./defaults";
 import { confirmedToolsetter, toolsetterVarMap, TOOLSETTER_REQUIRED } from "./toolsetterVars";
@@ -347,8 +347,10 @@ onMounted(() => {
   loadG30();
 });
 
-// The form follows the saved section — this tab's saves (a Reset) and the server's.
-watch(() => JSON.stringify(savedSection("toolsetter") ?? null), loadTsParams);
+// The form follows the saved section — this tab's saves (a Reset) and the
+// server's — and reads again whenever an entry was decided: one that fell
+// leaves the section as it was, but this form showing the value typed (MT-I267).
+watch(settingsVersion, loadTsParams);
 </script>
 
 <template>

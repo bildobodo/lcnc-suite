@@ -23,7 +23,7 @@ export type Fields = Record<string, unknown>;
 export interface Picture { rev: number; raw: unknown }
 
 type ChangeState = "open" | "sent" | "accepted" | "barred";
-interface Change {
+export interface Change {
   id: number;
   value: unknown;           // undefined = the field is deleted
   origin: unknown;          // the server's value it was typed on (undefined = none)
@@ -32,7 +32,14 @@ interface Change {
   state: ChangeState;
   why: string;              // barred: the reason
   red: boolean;             // barred: the server refused exactly this change
+  stored: boolean;          // this tab's own save of it was taken
 }
+
+/** One field as the form showed it when an entry into it BEGAN: the value, and
+ *  this tab's own latest change of it — `undecided` while that one still lay
+ *  over the server's value. The entry then stands on that change, and only its own
+ *  `ok` makes the value shown its origin (MT-I268). */
+export interface Seen { value: unknown; last: Change | null; undecided: boolean }
 
 /** A reset: `keys` = every field the form held when it was asked for — one
  *  that appears later was entered elsewhere (MT-I263). */
@@ -70,6 +77,8 @@ export class SectionSave {
   private confirmed: Picture = { rev: -1, raw: undefined };
   private known: Picture = { rev: -1, raw: undefined };
   private changes = new Map<string, Change>();
+  /** The latest change of each field, kept when it is decided and gone. */
+  private last = new Map<string, Change>();
   private flight: Flight | null = null;
   private orders: Order[] = [];
   private dueRuns = new Set<() => void>();
@@ -100,6 +109,23 @@ export class SectionSave {
   get unclear(): boolean { return this.flight?.unclear === true; }
   get hasOpen(): boolean { return [...this.changes.values()].some(c => c.state === "open"); }
   get touched(): boolean { return this.changes.size > 0; }
+  /** Every field as the form shows it now, one this tab deleted too — taken
+   *  when an entry begins. */
+  seen(): Record<string, Seen> {
+    const form = this.form();
+    return Object.fromEntries([...new Set([...Object.keys(form), ...this.last.keys()])].map(f =>
+      [f, { value: form[f] === undefined ? undefined : JSON.parse(JSON.stringify(form[f])) as unknown,
+            last: this.last.get(f) ?? null, undecided: this.changes.has(f) }]));
+  }
+  /** What an entry begun on `s` was typed over, as far as it is known now: the
+   *  value shown — or, over a change of this tab that was undecided then or
+   *  made since, what became of THAT one: stored by its own save, its value;
+   *  anything else, the value it was typed on itself. */
+  basis(field: string, s: Seen | undefined): unknown {
+    const last = this.last.get(field) ?? null;
+    if (last === null || (last === (s?.last ?? null) && !s?.undecided)) return s?.value;
+    return last.stored ? last.value : last.origin;
+  }
   /** Did the server refuse exactly this field's latest change? */
   refused(field: string): string | null {
     const c = this.changes.get(field);
@@ -127,20 +153,20 @@ export class SectionSave {
   // ── the operator ──────────────────────────────────────────────────
   /** An entry into these fields (undefined = delete it): a change of its own
    *  each, also when the value is the one shown. `barred`: no save can take
-   *  it now (not armed). `shown`: the form as the operator saw it when the
+   *  it now (not armed). `seen`: the form as the operator saw it when the
    *  entry BEGAN (a keypad opened, a dialog) — a value that changed elsewhere
    *  since then is no longer what was typed over (MT-I262). Returns the
    *  change numbers. */
-  edit(values: Fields, opts: { whole?: boolean; barred?: string; follow?: () => void; shown?: Fields } = {}): Map<string, number> {
-    const shown = opts.shown ?? this.stored(this.confirmed.raw);
+  edit(values: Fields, opts: { whole?: boolean; barred?: string; follow?: () => void; seen?: Record<string, Seen> } = {}): Map<string, number> {
+    const now = this.stored(this.confirmed.raw);
     const group = opts.whole ? { keys: new Set([...Object.keys(this.form()), ...Object.keys(values)]) } : null;
     const ids = new Map<string, number>();
     for (const [f, value] of Object.entries(values)) {
       const prev = this.changes.get(f);
       const from: Pick<Change, "origin" | "after"> =
-        !prev ? { origin: shown[f], after: null }
-        : prev.state === "sent" ? { origin: prev.origin, after: prev.id }
-        : prev.state === "accepted" ? { origin: prev.value, after: null }
+        prev?.state === "sent" ? { origin: prev.origin, after: prev.id }
+        : !prev || prev.state === "accepted"
+          ? { origin: opts.seen ? this.basis(f, opts.seen[f]) : prev ? prev.value : now[f], after: null }
         : { origin: prev.origin, after: prev.after };
       const id = ++_nextId;
       // one field of a reset that still waits, entered anew: it stays part of
@@ -148,13 +174,14 @@ export class SectionSave {
       // rest of the reset would go out
       const of = group ?? (prev?.state === "open" ? prev.group : null);
       ids.set(f, id);
-      this.changes.set(f, { id, value, ...from, group: of, state: opts.barred ? "barred" : "open",
-                            why: opts.barred ?? "", red: false });
+      const c: Change = { id, value, ...from, group: of, state: opts.barred ? "barred" : "open",
+                          why: opts.barred ?? "", red: false, stored: false };
+      this.changes.set(f, c); this.last.set(f, c);
       this.orders = this.orders.filter(o => !o.ids.has(f));
     }
     this.note = null;
     if (opts.follow && !opts.barred) this.orders.push({ ids, run: opts.follow, values: { ...values }, base: null, okRev: null });
-    if (opts.barred || opts.shown) this.settle();
+    if (opts.barred || opts.seen) this.settle();
     return ids;
   }
 
@@ -214,7 +241,7 @@ export class SectionSave {
       if (a.rev > this.known.rev) this.known = { rev: a.rev, raw: fl.data };
       for (const [f, id] of fl.ids) {
         const c = this.changes.get(f);
-        if (c?.id === id) { c.state = "accepted"; continue; }
+        if (c?.id === id) { c.state = "accepted"; c.stored = true; continue; }
         // typed while it was on its way: what it was typed on is stored now
         if (c?.after === id) { c.origin = fl.data[f]; c.after = null; }
       }
