@@ -34,6 +34,7 @@ FRESH_NS = 150 * MS          # a living sender's stand is 50 ms old at most; an 
 TASK_NS = 500 * MS           # milltask without a context switch (trigger 1)
 CALM_NS = 1000 * MS          # a source runs again once it ran this long
 OWN_GAP_NS = 150 * MS        # the observer itself slept
+CAUSES = 16                  # standstills listed in an incident's end; the rest are counted
 
 
 @dataclass(frozen=True)
@@ -235,6 +236,8 @@ class Notes:
                 missed = max(0, s.ends_done - old.ends_done - seen) + refused
         if s.refused is not None:
             self._refused = s.refused
+        if not missed and old is not None and s.foreign[1] != old.foreign[1]:
+            missed = None                      # another thread wrote too: its writes are in no account
         rows = [{"tag": "write.slow", **r, "complete": None if missed is None else missed == 0, "unseen": missed} for r in slow]
         if missed and not rows:
             rows.append({"tag": "write.unseen", "writes": missed + seen, "seen": seen, "unseen": missed})
@@ -291,8 +294,10 @@ class Source:
     state: str = UNKNOWN
     ident: Any = None
     moved: int = 0                # its last movement
+    watched: int = 0              # the limit counts from here at the earliest
     since: int = 0                # in this state since
     changed: bool = False         # another identity took over at this tick
+    gap: bool = False             # the observer slept before this tick
 
     def see(self, now: int, ident: Any, moved: Optional[int], wanted: bool = True) -> None:
         """`moved` = the time of its last movement; None = not readable."""
@@ -304,15 +309,18 @@ class Source:
         if not wanted:
             return self._to(OFF, now)
         if self.state in (OFF, UNKNOWN) or self.changed:
-            self.moved = now
+            self.moved = self.watched = now
             self.state, self.since = RUNS, now
             return None
         self.moved = max(self.moved, moved)
-        return self._to(STANDS if now - self.moved > self.limit else RUNS, now)
+        return self._to(STANDS if now - max(self.moved, self.watched) > self.limit else RUNS, now)
 
     def own_gap(self, now: int) -> None:
-        """The observer slept: what it did not watch proves nothing."""
-        self.moved = max(self.moved, now)
+        """The observer slept: what it did not watch triggers nothing, the limit
+        counts anew. One that stood goes on standing until it is seen to move."""
+        self.gap = True
+        if self.state != STANDS:
+            self.watched = now
         if self.state == RUNS:
             self.since = now
 
@@ -325,7 +333,8 @@ class Source:
 class Incident:
     no: int
     begin: int
-    #: each standstill of one identity of a source; a closed one stays as it ended
+    #: each standstill of a source, over once it ran for CALM_NS (a shorter run
+    #: belongs to it) or another identity took over; a closed one stays as it ended
     causes: List[Dict[str, Any]] = field(default_factory=list)
     recorded: bool = True
 
@@ -350,14 +359,26 @@ class Incidents:
             if s.state == STANDS and cause is None:
                 out.append(self._stopped(s, now))
             elif cause is not None:
-                if s.state == RUNS:
-                    cause.setdefault("back", s.since)
-                else:
-                    cause.pop("back", None)
-                    cause["unwatched"] = cause.get("unwatched") or s.state != STANDS
+                self._follow(cause, s, now)
+            s.gap = False
         if self.now is not None:
             out += self._ended(now)
         return out
+
+    @staticmethod
+    def _follow(cause: Dict[str, Any], s: Source, now: int) -> None:
+        """An open standstill: when its source came back, and since when for good."""
+        if s.state != RUNS:
+            cause.pop("back", None)
+            cause["unwatched"] = cause.get("unwatched") or s.state != STANDS
+            return
+        if "back" not in cause:
+            cause["back"] = s.since
+            cause["unwatched"] = cause.get("unwatched") or s.gap    # it came back while nobody watched
+        if now - s.since >= CALM_NS:
+            cause["ended"] = RUNS
+            if not cause["unwatched"]:
+                cause["ms"] = round((cause["back"] - cause["since"]) / MS)
 
     def _stopped(self, s: Source, now: int) -> Dict[str, Any]:
         row = {"source": s.name, "last_move": s.moved, "stood_ms": round((now - s.moved) / MS)}
@@ -379,18 +400,14 @@ class Incidents:
         in_it = [s for s in self.sources if s.state in (RUNS, STANDS)]
         if any(s.state == STANDS or now - s.since < CALM_NS for s in in_it):
             return []
-        causes = []
-        for c in self.now.causes:
-            src = next(s for s in self.sources if s.name == c["source"])
-            ended, ms = c.get("ended", src.state), None
-            if ended == RUNS and not c.get("unwatched"):    # else it runs again, since when is not known
-                ms = round((c.get("back", src.since) - c["since"]) / MS)
-            causes.append({"source": c["source"], "ident": c["ident"], "ended": ended, "ms": ms})
+        state = {s.name: s.state for s in self.sources}      # `ms` None: how long is not known
+        causes = [{"source": c["source"], "ident": c["ident"], "ended": c.get("ended", state[c["source"]]), "ms": c.get("ms")}
+                  for c in self.now.causes]
         recovered = any(c["ended"] == RUNS for c in causes)
         clear = all(c["ended"] == RUNS for c in causes)
         row = {"tag": "stall.end", "no": self.now.no,
                "outcome": "recovered" if clear else "partly_unresolved" if recovered and in_it else "unresolved",
-               "ms": round((now - self.now.begin) / MS), "causes": causes,
-               "not_counted": {s.name: s.state for s in self.sources if s.state in (OFF, UNKNOWN)}}
+               "ms": round((now - self.now.begin) / MS), "causes": causes[:CAUSES], "causes_more": len(causes[CAUSES:]),
+               "not_counted": {n: v for n, v in state.items() if v in (OFF, UNKNOWN)}}
         self.now = None
         return [row]

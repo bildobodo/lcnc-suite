@@ -442,6 +442,19 @@ def test_another_thread_that_writes_leaves_the_writer_unknown(gw):   # Fable F2
     assert rows(r.read(gw.flow(110 * MS)), "stall.foreign_note") == [{"tag": "stall.foreign_note", "loop": 0, "writer": 4}]
 
 
+def test_every_is_not_said_while_another_thread_writes(gw):   # Codex R774 O
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(1 * MS)
+    gw.end(56 * MS)
+    gw.foreign = (0, 2)
+    got = r.read(gw.send(1) + gw.stand(60 * MS))
+    assert [(x["complete"], x["unseen"]) for x in rows(got)] == [(None, None)]
+    gw.begin(61 * MS)
+    gw.end(120 * MS)
+    assert [x["complete"] for x in rows(r.read(gw.send(1) + gw.stand(130 * MS)))] == [True]
+
+
 def test_a_successor_never_claims_a_count_for_what_it_did_not_watch(gw):   # 14
     first = Reader()
     first.read(gw.flow(0))
@@ -553,6 +566,37 @@ def test_a_source_out_of_sight_for_a_while_has_no_length():
         "milltask": ("runs", True), "gateway": ("runs", False)}
 
 
+def lengths(end, source="gateway"):
+    return [(c["ended"], c["ms"]) for c in end["causes"] if c["source"] == source]
+
+
+def test_two_standstills_of_one_source_are_two_entries():   # MT-I255 L
+    w = Watch().run(500).run(800, task=False, beat=False)
+    w.run(3000, task=False).run(800, task=False, beat=False).run(1200)
+    assert w.tags == [("stall.begin", "gateway"), ("stall.cause_added", "milltask"), ("stall.cause_added", "gateway"), ("stall.end", None)]
+    assert lengths(w.out[-1]) == [("runs", 850), ("runs", 850)]
+    assert lengths(w.out[-1], "milltask") == [("runs", 4650)] and w.out[-1]["outcome"] == "recovered"
+
+
+def test_what_a_source_does_later_does_not_rewrite_its_return():   # MT-I255 M
+    w = Watch().run(500).run(800, task=False, beat=False)
+    w.run(3000, task=False).run(300, task=False, beat_wanted=False).run(1200, beat_wanted=False)
+    assert lengths(w.out[-1]) == [("runs", 850)] and w.out[-1]["not_counted"] == {"gateway": "off"}
+
+
+def test_a_run_shorter_than_a_second_belongs_to_the_standstill():
+    w = Watch().run(500).run(800, beat=False).run(600).run(800, beat=False).run(1200)
+    assert [t for t, _ in w.tags] == ["stall.begin", "stall.end"] and lengths(w.out[-1]) == [("runs", 2250)]
+
+
+def test_many_standstills_are_listed_up_to_a_bound_and_counted():
+    w = Watch().run(500).run(600, task=False)
+    for _ in range(20):
+        w.run(400, task=False, beat=False).run(1200, task=False)
+    end = w.run(1200).out[-1]
+    assert (len(end["causes"]), end["causes_more"]) == (L.CAUSES, 21 - L.CAUSES)
+
+
 def test_a_new_identity_restarts_the_clock():   # 6
     s = Source("milltask", L.TASK_NS)
     s.see(0, 1, 0)
@@ -582,6 +626,33 @@ def test_the_observers_own_sleep_proves_nothing():   # 7
         s.own_gap(w.t)
     assert w.run(200, task=False, beat=False).out == []
     assert w.run(1000).out == []
+
+
+@pytest.mark.parametrize("moved_meanwhile, ms", [(False, 3250), (True, None)])
+def test_the_observers_sleep_is_no_return_of_what_stood(moved_meanwhile, ms):   # MT-I256 N
+    w = Watch().run(500).run(800, beat=False)
+    w.t += 2000 * MS
+    if moved_meanwhile:
+        w.moved["gateway"] = w.t - 250 * MS    # it came back, nobody saw when
+    for s in (w.task, w.beat):
+        s.own_gap(w.t)
+    w.run(400, beat=moved_meanwhile)
+    assert w.beat.state == (L.RUNS if moved_meanwhile else L.STANDS)
+    w.run(1000 if not moved_meanwhile else 600)
+    assert [t for t, _ in w.tags] == ["stall.begin"]     # a whole second must be watched
+    w.run(100)
+    assert lengths(w.out[-1]) == [("runs", ms)]
+
+
+def test_a_standstill_the_observer_slept_into_counts_from_its_last_move():
+    w = Watch().run(500).run(100, beat=False)
+    w.t += 2000 * MS
+    for x in (w.task, w.beat):
+        x.own_gap(w.t)
+    assert w.run(300, beat=False).out == []              # triggered by what it watches alone
+    w.run(100, beat=False).run(1200)
+    assert (w.tags[0], w.out[0]["stood_ms"]) == (("stall.begin", "gateway"), 2450)
+    assert lengths(w.out[-1]) == [("runs", 2550)]
 
 
 def test_a_flood_of_incidents_is_counted_not_recorded():

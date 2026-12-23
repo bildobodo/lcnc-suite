@@ -124,7 +124,7 @@ damaged lines, `truncated_before` (the window starts before the oldest record
 kept — a RETENTION bound, no proof of lost events) and `tail_missing` (the
 capture came before the window's end).
 
-## The stall observer (M9 part 1, plan v7, Codex R712–R717, R773)
+## The stall observer (M9 part 1, plan v7, Codex R712–R717, R773, R774)
 
 **Why.** "Nothing works any more" on the machine left nothing behind: the
 gateway's own lines stop with the gateway, and the binding's calls hold the GIL
@@ -154,12 +154,15 @@ gateway. Every 50 ms: `milltask`'s context switches (none for 0.5 s = it
 stands), the last beat (0.3 s), the open command. Its lines: `stall.begin` /
 `stall.cause_added` / `stall.end` (one incident at a time, over when every
 source that can be judged ran for 1 s; nothing left to judge is `unresolved`,
-never "recovered"; its `causes` is a LIST, one entry per standstill of one
-identity — `{source, ident, ended, ms}` — so a `milltask` that ended while it
-stood stays in it beside its successor; `ms` is `null` when the source was out
-of sight in between), `write.slow` (every write over 40 ms), `write.unseen`,
+never "recovered"; its `causes` is a LIST, one entry per standstill —
+`{source, ident, ended, ms}`, the first 16, the rest counted in `causes_more`. A
+standstill is over once its source was seen running for a whole second, `ms` up
+to its return (a shorter run belongs to the standstill); that entry stays as it is, and a
+source that stops again in the same incident gets another. A `milltask` that
+ended while it stood stays beside its successor. `ms` is `null` when the source
+was out of sight in between or came back while the observer slept), `write.slow` (every write over 40 ms), `write.unseen`,
 `stall.notes_lost`, `stall.observer_gap` (it slept itself: proves nothing,
-triggers nothing). `milltask` is the one process of that name whose argument
+triggers nothing; what stood goes on standing until it is seen to move). `milltask` is the one process of that name whose argument
 after `-ini` is exactly this INI path, compared as bytes. A
 stand older than 150 ms says nothing about now: the command thread is then
 unknown (`open: null`), never "nothing open". The record of an incident is
@@ -171,7 +174,7 @@ producer asks ONCE for room, before its snapshot, so the snapshot itself says
 whether the last end is in the ring and how many the ring refused; the sender
 counts the ends it took. Between two stands: unseen = ends taken − end records
 seen + ends refused. `complete` is that being 0, `null` = not known (the first
-stand, a writer part that was not cleared up). A slow end that only a stand
+stand, a writer part that was not cleared up, another thread that wrote too). A slow end that only a stand
 names is a line at once when the ring refused it; one still in the ring waits
 for its record until the sender has passed it. A begin and an end belong
 together by the call number alone; an end whose begin was lost has `op: null`.
