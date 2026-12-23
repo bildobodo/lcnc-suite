@@ -22,7 +22,7 @@ import { showBtnHint } from "./btnHint";
 import { status, request } from "./lcncWs";
 import { calOffsetView, type CalRefusal } from "./calibrationView";
 import { fieldStates, sectionRefusal } from "./fieldState";
-import { savesVersion } from "./confirmedSaves";
+import { savesVersion, sectionSave } from "./confirmedSaves";
 import { PROBE_SETTING_KEYS, SETTINGS_UNREAD_REASON, actsOnJob, probeJobVars } from "./probeJob";
 import { probeMachineState, probeSectionLine, settingsOpenText, valuesSource } from "./probeMachine";
 import { LABEL_FONT_URL } from "./viewer/labelFont";
@@ -338,8 +338,12 @@ const settingsOpen = computed(() => {
 });
 const sectionLine = computed(() => {
   const view = probeView.value, stored = confirmedSection("probe") !== undefined;
+  const acting = Object.entries(states.value).filter(([f]) => actsOnJob(view, f));
+  // the procedure's OWN refused input first: its reason stands nowhere else
+  const why = acting.map(([f, s]) => s === "refused" ? sectionSave("probe")?.refused(f) : null).find(w => w != null);
+  if (why) return { text: `Not saved: ${why}`, refused: true };
   if (settingsOpen.value) return { text: settingsOpenText(stored), refused: false };
-  const own = Object.entries(states.value).filter(([f]) => actsOnJob(view, f)).map(([, s]) => s);
+  const own = acting.map(([, s]) => s);
   const vars = serverSettingsReady.value ? probeJobVars({ view, calAxis: calAxis.value }, heldProbe.value, formNow.value) : null;
   // Angle's cells do not send the same #3031 (its Z cell turns nothing): no
   // value of the PROCEDURE, so the line does not speak of it

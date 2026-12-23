@@ -102,7 +102,7 @@ REPORT_CASES: dict = {
         'cal-restore',
         # package 5b: one probe per procedure the workpiece has a feature for,
         # and a calibration under a stored Auto Zero
-        'proc-corner', 'proc-angle', 'proc-angle-measure', 'proc-rect-boss', 'proc-ridge-x', 'proc-calibrate',
+        'proc-corner', 'proc-angle', 'proc-angle-measure', 'proc-angle-keep', 'proc-rect-boss', 'proc-ridge-x', 'proc-calibrate',
         'proc-calibrate.with-auto-zero', 'proc-restore',
     ),
 }

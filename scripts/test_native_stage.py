@@ -9062,7 +9062,7 @@ def test_the_procedure_cases_name_their_jobs_and_start_over_the_workpiece():
     for case, key, (x, y), _zero in nr.PROC_CASES:
         p = jobs[key]["panel"]
         assert abs(x - s["cx"]) < s["half"] and abs(y - s["cy"]) < s["half"], case
-        if key in ("corner", "angle", "angle_measure"):
+        if key in ("corner", "angle", "angle_measure", "angle_keep"):
             # one step off reaches beside the block, within the search back
             assert 0 < p["stepOffWidth"] - (y - (s["cy"] - s["half"])) < p["maxXYDistance"], case
         assert nr.CAL_OVER < p["maxZDistance"], case

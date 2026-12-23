@@ -227,6 +227,13 @@ test("a refused probe value: a probe, a calibration and a scan later no save, no
   expect((await all()).filter(c => c.cmd === "set_params")).toEqual([]);
   // #3015 the probe's slow feed, #3057 the scan's
   expect((await runs()).map(c => c.vars["3015"] ?? c.vars["3057"]), "each job runs with what the gateway holds").toEqual([50, 50, 50, 50]);
+  // an input of the procedure refused beside it: ITS reason, which stands nowhere else
+  await ctl({ op: "replyFor", cmd: "save_settings", reply: { ok: false, error: "the edge is refused" } });
+  await side.getByRole("tab", { name: "Angle", exact: true }).click();
+  await side.getByLabel("Edge Width", { exact: true }).click();
+  await pad.getByRole("button", { name: "7", exact: true }).click();
+  await pad.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(side.locator('[data-section-line="probe"]')).toHaveText("Not saved: the edge is refused");
 });
 
 test("the MDI history is the server's: a line of another page appears here, and neither page loses one", async ({ page, context }) => {

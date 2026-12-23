@@ -36,13 +36,13 @@ describe("the switches against the routines", () => {
         .filter(w => !/#<(workspace_|ws)[xyz]>/.test(w[2]!)).map(w => `${n}: ${w[0]}`)));
     expect(bare).toEqual([]);
   });
-  it("an angle routine that only measures puts the rotation back it cleared", () => {
+  it("an angle routine puts the rotation back it cleared, unless Auto Zero and Set Rotation give it a new one", () => {
     for (const n of ROTATION_ROUTINES) {
       const c = code(n);
       const read = c.indexOf("#<wcs_rotation> = #[5210 + [20 * #5220]]"), clear = c.indexOf("G10 L2 P[#5220] R0");
       expect(read, n).toBeGreaterThan(-1);
       expect(clear, n).toBeGreaterThan(read);
-      expect(c, n).toMatch(/if \[#<probe_mode> NE 0\]\s*\n\s*G10 L2 P#5220 R\[#<wcs_rotation>\]/);
+      expect(c, n).toMatch(/if \[#<probe_mode> NE 0 OR #<wco_rotation> NE 1\]\s*\n\s*G10 L2 P#5220 R\[#<wcs_rotation>\]/);
     }
   });
 });

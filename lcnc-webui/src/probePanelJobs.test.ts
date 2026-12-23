@@ -22,7 +22,7 @@ const switches = (k: string) => [JOBS[k]!.job.vars["3030"], JOBS[k]!.job.vars["3
 
 describe("the probe panel's jobs (fixture)", () => {
   it("names the two jobs of the full run and the procedures, each with a whole panel state", () => {
-    expect([...names].sort()).toEqual(["angle", "angle_measure", "calibrate", "corner", "rect_boss", "ridge_x", "surface_scan", "z_surface"]);
+    expect([...names].sort()).toEqual(["angle", "angle_keep", "angle_measure", "calibrate", "corner", "rect_boss", "ridge_x", "surface_scan", "z_surface"]);
     for (const name of names) {
       expect(Object.keys(JOBS[name]!.panel).sort(), `${name}: every panel input, no other`).toEqual(Object.keys(PROBE_FALLBACK).sort());
     }
@@ -41,6 +41,7 @@ describe("the probe panel's jobs (fixture)", () => {
     expect(switches("corner")).toEqual([0, 0]);
     expect(switches("angle")).toEqual([0, 1]);
     expect(switches("angle_measure")).toEqual([1, 0]);
+    expect(switches("angle_keep")).toEqual([0, 0]);
     expect(switches("rect_boss")).toEqual([0, 0]);
     expect(switches("ridge_x")).toEqual([0, 0]);
     expect(switches("calibrate")).toEqual([1, 0]);

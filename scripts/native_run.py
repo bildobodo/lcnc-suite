@@ -1663,6 +1663,8 @@ PROC_CASES = (
     ("proc-corner", "corner", (_EDGE["X"] + 5, _EDGE["Y"] + 5), {**_EDGE, "R": 0.0}),
     ("proc-angle", "angle", (540.0, _EDGE["Y"] + 5), {"X": 540.0, "Y": _EDGE["Y"], "R": 0.0}),
     ("proc-angle-measure", "angle_measure", (540.0, _EDGE["Y"] + 5), None),
+    # Set Rotation off: the zero is new, the rotation stays (upstream cleared it)
+    ("proc-angle-keep", "angle_keep", (540.0, _EDGE["Y"] + 5), {"X": 540.0, "Y": _EDGE["Y"], "R": PROC_G54["R"]}),
     ("proc-rect-boss", "rect_boss", (_S["cx"], _S["cy"]), {"X": _S["cx"], "Y": _S["cy"], "R": 0.0}),
     ("proc-ridge-x", "ridge_x", (_S["cx"], _S["cy"]), {"X": _S["cx"], "Y": PROC_G54["Y"], "R": 0.0}),
     ("proc-calibrate", "calibrate", (_S["cx"], _S["cy"]), None),
