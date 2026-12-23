@@ -252,8 +252,12 @@ export class SectionSave {
       this.unlink();
       if (a.kind === "refused") this.bar((c, f) => fl.ids.get(f) === c.id, a.why, !a.arm);
       else {
-        for (const [f, id] of fl.ids) { const c = this.changes.get(f); if (c?.id === id) this.drop(f, c); }
-        this.note = { why: CHANGED_MEANWHILE, blocked: false };
+        for (const [f, id] of fl.ids) {
+          const c = this.changes.get(f);
+          if (c?.id !== id) continue;      // entered anew meanwhile: that entry is judged on its own
+          this.drop(f, c);
+          this.note = { why: CHANGED_MEANWHILE, blocked: false };
+        }
         this.take({ rev: a.rev, raw: a.raw });
       }
     }

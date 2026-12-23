@@ -421,6 +421,16 @@ describe("begun over this tab's own entry, handed over after that one was decide
       if (sent) expect(out, applyFirst ? "Apply first" : "reply first").toMatchObject(sent); else expect([out, s.reason()]).toEqual([null, why]);
     }
   });
+  it("the entry over it stands: nothing was lost, nothing is said (Fable, R785)", () => {
+    for (const applyFirst of [true, false]) {
+      const { s, a, seen } = begun();
+      if (applyFirst) s.edit({ feed: 400 }, { seen });
+      s.answer(a.reqId, { kind: "stale", ...OTHER });
+      if (!applyFirst) s.edit({ feed: 400 }, { seen });
+      s.answer(send(s)!.reqId, { kind: "ok", rev: 3 });
+      expect([s.reason(), s.status()?.state]).toEqual([null, "saved"]);
+    }
+  });
   it("300 of another page, shown already when it began: that is what it was typed on", () => {
     const { s, a } = begun();
     s.answer(a.reqId, { kind: "stale", ...SAME });

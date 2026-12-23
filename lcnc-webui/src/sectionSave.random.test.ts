@@ -130,13 +130,13 @@ function play(seed: number, steps: number) {
   function type(t: Tab) {
     if (!t.up) return;
     const field = pick(FIELDS), value = Math.floor(rnd() * 5);
-    // begun earlier — unless this tab entered the field itself since then
-    const b = t.begun && t.begun.ever.get(field) === t.ever.get(field) ? t.begun : null;
+    // begun earlier; did this tab enter the field itself since then, the entry stands on THAT one
+    const b = t.begun, since = b && b.ever.get(field) !== t.ever.get(field) ? t.ever.get(field)! : null;
     t.begun = null;
-    const shown = (b ? b.seen[field]!.value : t.s.form()[field]) as number;
+    const shown = since ? since.value : (b ? b.seen[field]!.value : t.s.form()[field]) as number;
     const id = t.s.edit({ [field]: value }, { ...(t.armed ? {} : { barred: ENTER_AGAIN }), ...(b ? { seen: b.seen } : {}) }).get(field)!;
-    const e: Entry = { id, tab: t.name, field, value, shown, image: (b?.image ?? t.image)[field] as number,
-                       pred: (b ?? t).last.get(field) ?? null, sent: 0, stored: false, unsure: false, dead: t.armed ? null : "typed unarmed" };
+    const e: Entry = { id, tab: t.name, field, value, shown, image: since ? NaN : (b?.image ?? t.image)[field] as number,
+                       pred: since ?? (b ?? t).last.get(field) ?? null, sent: 0, stored: false, unsure: false, dead: t.armed ? null : "typed unarmed" };
     byId.set(id, e); t.last.set(field, e); t.ever.set(field, e);
     log.push(`${t.name} types #${id} ${field}=${value} over ${shown}${b ? " (begun earlier)" : ""}`);
   }
