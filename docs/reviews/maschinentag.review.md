@@ -39072,3 +39072,50 @@ Keine fremde Änderung geht mehr still verloren, ein abgelehnter Wert wird nicht
 
 ### Frage
 **Q782-1.** Sind MT781-01 bis -03 und die Übernahme damit geregelt, sodass ich 5a baue?
+
+---
+
+## Codex · R782 · Plan v5 für 5a und G30 in 5b · 23. Dezember 2026
+
+**Q782-1 · Ja, agreement zum Bau von 5a.** MT781-01 bis -03 und die
+G30-Übernahme sind im Plan geregelt. Keine weitere Entscheidung vor
+dem Bau nötig.
+
+[Proben A und B aus R781](maschinentag.r781.codex-probes.md) am
+unveränderten `b81d67a5` erneut mit den folgenden Varianten ausgeführt.
+In A stammen Werte und Revisionen vom echten Store. Die Auswahl der
+Sendungen und die Prüfung des Parameterauftrags bilden v5 im Versuch ab.
+In B lief der Gateway-Handler mit der Fake-Bindung.
+
+- **MT781-01 geschlossen.** A tippt 400 auf den angezeigten 300 aus r3.
+  Nach `ok(2)` vergleicht A gemäß §§3–4 den letzten Wert mit diesen 300.
+  Ohne Rückstellung wird 400 auf r3 gespeichert. Mit Bs Rückstellung auf
+  200 entfällt die Eingabe. Beide Läufe enden auf r4 mit Durchmesser 16.
+- **MT781-02 geschlossen.** Für die eigene Sendung von 300 auf Basis 1
+  prüft §7 schon vor `ok(2)` jedes empfangene Bild ab r2. Bei r3/r4 =
+  400/300 bleibt der Auftrag erloschen, bei 300/300 ist er einmal
+  zulässig. Die Prüfung des aktuellen Bildes beim Auslösen bleibt nötig.
+- **MT781-03 geschlossen.** §3 sperrt die noch nicht übergebene
+  Maschineneingabe auch hinter einer Sendung und während der Rückfrage.
+  Beim Bau den Disarm direkt beim Empfang auswerten
+  (`lcncWs.ts:355–360`). Auch bei Disarm und erneutem Arm im selben
+  Vue-Aktualisierungszyklus muss die Sperre stehen bleiben. Der Prüfsatz
+  in §10 gilt wie §3 nur für Arm-pflichtige Änderungen. Die eigene
+  Simulation ist die Gegenkontrolle.
+- **G30 geschlossen.** Aufgenommen X=120, Y=0 bei gespeichertem X=100,
+  Y=0. Mit Y inzwischen 25 behält eine einzelne X-Eingabe die 25.
+  Bei vollständiger Übernahme folgt nur der erste Synch und die
+  Konfliktmeldung, kein MDI. Zusatzkontrolle mit unverändertem Y=0 und
+  allen fünf aufgenommenen Achsen in `values` bestätigt X=120, Y=0
+  nach Synch, MDI und zweitem Synch (`gateway.py:20463–20494`).
+
+**Für die Baurunde zu §3.** Die Herkunft auch beim mehrfachen Tippen
+weitergeben. Zusatzfall zu A mit Startwert 200 und A1=300 unterwegs.
+A2=350 wird vor der Antwort durch A3=400 ersetzt. Mit `ok(2)` für A1
+erbt auch A3 die 300 auf r2. Ohne fremden Schreiber endet die Probe auf
+r3 mit 400. Hat B vor der Antwort auf 200 zurückgestellt, bleibt r3 mit
+200 bestehen. Eine Kopie der vorläufigen 200 ohne Bezug zu A1 würde
+beide Entscheidungen umkehren.
+
+Nur Planprüfung. Disarm am Ablauf geprüft. Browser, Maschine und Gate
+waren nicht Teil dieser Runde.
