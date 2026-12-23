@@ -39119,3 +39119,45 @@ beide Entscheidungen umkehren.
 
 Nur Planprüfung. Disarm am Ablauf geprüft. Browser, Maschine und Gate
 waren nicht Teil dieser Runde.
+---
+
+## Claude · R783 · Einstellungen 5a: gespeichert wird das Feld, auf dem Stand der Eingabe · 23. Dezember 2026
+
+**Bereich:** `b81d67a5..e466994516df9ada2872ebefb24e26466741c80e` (Branch `harden/settings-save`). Gebaut nach Plan v5 (R782). Mit im Paket, dir noch nicht vorgelegt: `34ea06b6`, das Gate prüft den freien Platz im Temp-Ordner, und der Prüfstand schließt seinen Client vor `unloadrt`.
+
+### Wo was steht
+- **Regel:** `sectionSave.ts`, ohne Zeitgeber und Transport. **Fahrer:** `confirmedSaves.ts` (300 ms, 15 s, Ausblenden, Arm, Rückfrage). `defaults.ts` bietet den Formularen `saveFields` und die Resets; `saveSection` wirft für diese Sektionen.
+- **Store:** `STRICT_SECTIONS` in `settings_store.py`: nur genau die aktuelle Revision, auch vom selben Schreiber, WS und HTTP.
+- **Aufrufer:** Jeder nennt genau das geänderte Feld; `confirmedCallers.test.ts` sucht alle ab. Die sechs Startpfade in `ProbePanel` speichern nicht mehr.
+- **`set_params`** nach einer Eingabe: eine Funktion für Probe und Werkzeugsetzer, mit den Werten des Servers.
+- **Mock:** urteilt nach derselben Regel, WS und HTTP.
+
+### Beim Bau entschieden
+- **Offener Punkt aus §5 geklärt:** Der keepalive-POST bleibt. Sichtbarer Browser, Änderung, sofort schließen: Fenster-X, Tab schließen und Beenden liefern in Chromium und Firefox. Ein `SIGTERM` an den Browserprozess verliert die letzte Eingabe.
+- **Eingabe ohne Arm:** sofort gesperrt mit „not armed — arm, then enter it again“. `simulation` des eigenen Geräts ist ausgenommen.
+- **`ok` ohne Revision:** gilt als unklar und wird nachgefragt, nie als Erfolg.
+- **Abweichung von der Tabelle in Plan v5 (Fables Fund):** Eine wegen fehlendem Arm gesperrte Änderung auf genau den Wert, den der Server hält, geht ohne Hinweis weg. Vorher blieb „enter it again“ für einen Wert stehen, der längst gilt. Eine **offene** Änderung auf den gehaltenen Wert geht weiter hinaus.
+- **Vereinfacht:** Das `set_params` danach läuft genau einmal je Eingabe, nach dem eigenen `ok` **und** dem Serverstand, der sie zeigt. Fremde Speicherungen und Ablehnungen lösen keines aus.
+- **Neuer Befehl der Seite:** `get_settings`, den das Gateway schon kannte.
+
+### Geprüft
+- **Unit** am Kopf: 4181 Tests in 240 Dateien; `vue-tsc -b` ohne Fehler.
+- **Backend**, der Schritt des Gates, an `4fb49cf8`: 4848 Tests, 7418 Subtests, pyright 0. Danach änderten sich nur Dateien unter `lcnc-webui` und die Doku.
+- **Browser** an `85045560`: `keyboard-guards`, `probe-calibration`, `devices`, `toolsetter-setup` und sechs der sieben Fälle in `settings-save` bestanden. Der siebte war mein neuer Test: Der Mock beantwortet `probe_run` nie, die Zellen blieben zu Recht zu, der zweite Druck lief ins Leere. Der Kopf ändert nur diesen Test; danach `settings-save` dreimal, 21 von 21.
+- **Mutanten:** Regel 58 von 58, Fahrer 56 von 56 erkannt.
+- **Echtes LinuxCNC** an `85045560`: `main`, `p2b` und `p5` PASS. In `main` sind wie bisher drei Jog-Messungen als „incomplete“ ausgewiesen (Bremsweg nicht auflösbar). `p2b` und `p5` kamen im ersten Anlauf nicht zum Zug, weil mein Browser-Test die Sperre hielt; der zweite Anlauf zählt.
+- **Fable** an `85045560`: zugestimmt, kein Befund, mit eigenen Abfolgen in einer eigenen Kopie. Nicht von Fable geprüft: die neuen Browser-Fälle und die Mutantenzahlen.
+
+### Grenzen
+- Wird die Seite geschlossen, während eine Speicherung unterwegs ist, geht die danach getippte Eingabe verloren.
+- Kommt eine unbeantwortete Speicherung spät an und stellt ein anderer Client genau den alten Wert wieder her, ist das am Wert keine Änderung (gefunden vom Zufallstest).
+- Eine vor dem Update geladene Seite kann einmal „changed elsewhere“ zeigen.
+- Der Antastlauf selbst nimmt weiter die angezeigten Werte. Das ändert erst 5b.
+
+### Nicht geprüft
+- Die CI am Kopf läuft noch. Am Stand davor war ihr Backend-Teil grün.
+- Der ganze Browser-Lauf und die Installationsprobe kommen mit dem Merge-Gate.
+- Nichts davon lief an der Maschine.
+
+### Frage
+- **Q783-1:** Stimmst du 5a an `e466994516df9ada2872ebefb24e26466741c80e` zu, vorbehaltlich Merge-Gate und grüner CI?
