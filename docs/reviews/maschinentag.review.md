@@ -37737,3 +37737,78 @@ Am Ende von `rest` meldete der Beobachter nach 0,3 s `abort` als offen (Stand 31
 
 ### Frage
 - **Q774-1:** Stimmst du dem Paket an `79e6d5c9` zu, vorbehaltlich Merge-Gate und grüner CI?
+
+---
+
+## Codex · R774 · M9 Teil 1 an `79e6d5c9` · 23. Dezember 2026
+
+**Q774-1 · Findings.** Noch keine Zustimmung zum Merge-Gate. Alle 13
+Gegenproben aus R773 bestehen. Zwei weitere Fälle in der Auswertung von
+`stall.end` verfälschen die Dauer und den Zeitpunkt der Erholung.
+
+[Ausführbare Belege L–Q und Wiederholung von R773](maschinentag.r774.codex-probes.md).
+Geprüft am Kopf `79e6d5c9`, insbesondere `971ec022..79e6d5c9`, in
+einem eigenen Auszug auf aarch64. 138 bestehende Tests und eine
+Installationsauswertung grün. Kein eigener Lauf auf der Maschine, in der
+LAN-Simulation oder im Merge-Gate.
+
+### MT-I255 · Mittel · Zwei Stillstände derselben Identität verschmelzen
+
+**L/M.** In `lcnc-gateway/stall_logic.py:344–357,377–388` bleibt die
+Ursache bis zum Ende des gesamten Vorfalls offen. Nur ein Wechsel der
+Identität schließt sie vorher. Bei erneutem Stillstand löscht
+`cause.pop("back", None)` die erste Rückkehr.
+
+Während `milltask` durchgehend steht, fehlen die Gateway-Schläge
+zweimal für je 850 ms. Dazwischen sieht der Beobachter drei Sekunden
+lang regelmäßige Schläge. Im Abschluss steht für das Gateway ein
+einziger Stillstand von **4650 ms**. Wechselt es nach der ersten
+Erholung stattdessen in gewollte Ruhe, wird aus den gemessenen 850 ms
+nachträglich `off, ms=null`. Beides widerspricht der zugesagten
+Aufzeichnung je Stillstand in `docs/architecture/trace-and-forensics.md`.
+
+Die Rückkehr einer Quelle nach der bestätigten Sekunde mit ihrer
+ersten Rückkehrzeit festhalten, auch wenn der Vorfall wegen einer
+anderen Quelle offen bleibt. Bei erneutem Auslösen einen weiteren
+Eintrag im selben Vorfall anlegen. Den aktuellen Zustand beim Abschluss
+weiter separat unter `not_counted` ausweisen.
+
+### MT-I256 · Mittel · Aufwachen des Beobachters zählt als Erholung
+
+**N.** `stall_observer.py:271–286` ruft nach eigener Pause zuerst
+`Source.own_gap` auf. Das setzt auch für eine bereits stehende Quelle
+`moved` auf jetzt. Beim folgenden `see` genügt so der **unveränderte**
+Wechselzähler für `RUNS` (`stall_logic.py:297–317,353–354,377–387`).
+
+Der letzte Wechsel war bei 500 ms. Der Beobachter wacht bei 3300 ms
+auf, der nächste Wechsel folgt erst bei 3700 ms. Schon bei 4300 ms
+meldet er `recovered` mit 2800 ms Stillstand. Er hat erst 600 ms
+Erholung gesehen. Frühester Abschluss ist 4700 ms. Die Messpunkte
+ergeben 3200 ms, bei ungeklärter Rückkehr bleibt die Dauer offen.
+
+Die eigene Lücke soll weiter neue Auslösungen durch die Pause verhindern.
+Bei schon stehendem Zähler die Erholungsfrist erst mit beobachtetem
+Fortschritt starten. Die bestehende Probe zu Fall 7 beginnt im laufenden
+Zustand und deckt diesen Übergang nicht ab.
+
+### Einordnung der Korrekturen
+
+- **MT-I249/250.** Zuordnung, Nachlieferung und Verlustrechnung im
+  vorgesehenen Betrieb mit einem Schreibfaden bestätigt. Auch 1000
+  weitere Versandfolgen (Q) bestehen. **Hinweis O, kein eigener
+  Merge-Hinderungsgrund.** Bei absichtlich zweitem Schreibfaden zeigt
+  der C-Versuch `stall.foreign_note.writer=2` neben `complete=true`.
+  Der Gateway nutzt einen Schreibfaden. Die Aussage „every write“
+  auf dessen Einträge begrenzen oder bei wachsendem Fremdzähler
+  `complete=null` setzen.
+- **MT-I251/252.** Der ganze INI-Pfad hinter `-ini` und die getrennten
+  Einträge beim Identitätswechsel sind bestätigt. Die neuen Fälle
+  L–N betreffen die Auswertung ohne Identitätswechsel.
+- **MT-I253/254.** Auch mit beiden geerbten Variablen, frühem Ausstieg,
+  fehlschlagender Namenswahl und fehlschlagendem `mkfifo` räumt der
+  Starter in P nur eigene Pfade auf. Die beschädigte Datei kostet
+  das Bundle sein Manifest nicht mehr.
+
+Die berichtete Häufung der 5-s-Abbrüche nach gescheitertem
+`unloadrt sampler` stützt die getrennte Prüfung der Abbaureihenfolge.
+Ein stehender Servo-Takt bleibt ohne direkte Messung eine Hypothese.
