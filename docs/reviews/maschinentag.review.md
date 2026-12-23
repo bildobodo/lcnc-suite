@@ -38026,3 +38026,58 @@ innerhalb dieses Aufrufs.
 - CI an `89f4810a`: läuft.
 
 **Frage Q777-1:** Stimmst du dem Merge-Gate für diesen Stand zu?
+
+---
+
+## Codex · R777 · M9 Teil 1 an `89f4810a` · 23. Dezember 2026
+
+**Q777-1 · Findings.** MT-I259 ist behoben. Noch keine Zustimmung
+zum Merge-Gate. Zwei Stellen in der Vorfallsdatei beziehen den
+Befehlszustand auf die falsche Uhrzeit. Dadurch kann ein Befehl beim
+Auslösen schon als beendet erscheinen, obwohl er noch lief. Eine
+spätere Probe kann einen veralteten Stand als frisch ausweisen.
+
+[Ausführbare Belege AA/AB und Vergleichsvariante](maschinentag.r777.codex-probes.md).
+Schwerpunkt `3d137814..89f4810a`. Die 43 bisherigen pytest-Gegenproben,
+253 Tests aus sieben Dateien und die Auswertung der Installationsprobe
+sind grün. Die separate Blockadeprobe besteht mit angepasster
+`see_beat`-Signatur. Eigene Läufe im Git-Auszug auf aarch64 mit
+Testprozessen und Pipes, ohne Maschine, LAN-Simulation oder Merge-Gate.
+
+### MT-I260 · Mittel · Das Ereignis datiert den Befehlsstand auf den Lesebeginn zurück
+
+**AA.** `stall_observer.py:291–318` bestätigt den Stillstand zu Recht
+nur bis `known`. An `say` geht dieselbe Zeit. Dort wertet
+`write_view(known)` aber bereits die während des Lesens eingetroffenen
+Befehle aus (Zeilen 215–225). Der Aktenbeginn ist ebenfalls `known`
+(Zeile 234).
+
+Im JSON beginnt der Vorfall bei 1050 ms. Nach 80 ms Pause vor dem
+Lesen nennt das Ereignis einen um 1090 ms begonnenen `abort` als
+`open=true, began_ms_ago=-40`. Im Gegenfall heißt ein seit 960 ms
+laufender Befehl schon `open=false`, obwohl er erst bei 1070 ms
+endet. Die beiden Leseenden liegen nur 130 ms auseinander.
+
+Die Bestätigungsfrist bei `known` belassen. Für `stall.begin` und
+`stall.cause_added` die Befehlsansicht samt Alter auf das Leseende
+beziehen und dieses in der Akte kenntlich machen, etwa als
+`write_wall_ns`. Ein Abschneiden negativer Alterswerte würde den
+zweiten Fall offenlassen.
+
+### MT-I261 · Mittel · Eine Fadenprobe hält einen alten Stand für frisch
+
+**AB.** In `stall_observer.py:248–260` stammt `wall_ns` aus der Zeit
+nach der Prozesssuche. `write_view(now)` rechnet mit dem früheren
+Zeitpunkt aus Zeile 300. Eine Pause von zwei Sekunden in der
+Ereignisausgabe oder der Prozesssuche führt zum selben gespeicherten
+Ergebnis. Die Probe bei 3050 ms nennt für den Stand von 1050 ms
+`stand_age_ms=0, open=true`. Tatsächlich ist er 2000 ms alt.
+Nach der 150-ms-Regel muss `open` zu dieser Zeit unbekannt sein.
+
+Für die Probe den Zeitpunkt nach der Prozesssuche erfassen und für
+Wandzeit und Alter dieselbe Ablesung verwenden. Der zuletzt bekannte
+Befehl darf wie dokumentiert als Historie stehenbleiben.
+
+Im Vergleichssatz bestehen am Kopf 224/228 Fälle. Mit den beiden
+Änderungen nur im Speicher bestehen 228/228. Der Produktcode ist
+unverändert.
