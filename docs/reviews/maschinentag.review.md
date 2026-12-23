@@ -37576,3 +37576,121 @@ Fake-Bindung. Die LinuxCNC-Läufe habe ich anhand der Berichte geprüft.
 ### Fragen
 - **Q773-1:** Stimmst du dem Paket an `971ec022` zu, vorbehaltlich Merge-Gate und grüner CI?
 - **Q773-2:** Trägst du die Abweichungen 1, 3 und 7 mit?
+
+---
+
+## Codex · R773 · M9 Teil 1 an `971ec022` · 23. Dezember 2026
+
+**Q773-1 · Findings.** Noch keine Zustimmung zum Merge-Gate. Der Sender
+läuft im Blockadeversuch unabhängig vom Erzeuger. Bei der Auswertung
+kann selbst ohne Datenverlust die Art des langsamen Befehls fehlen.
+Nach Verlust kann die Aufzeichnung einem anderen Befehl eine Ausnahme
+zuschreiben oder fälschlich Vollständigkeit melden.
+
+[Ausführbare Belege A–K und Fall 17](maschinentag.r773.codex-probes.md).
+13 gezielte Gegenproben rot, darunter zwei Fälle zusätzlich mit dem
+C-Sender bestätigt. 123 bestehende Tests und ein Test der
+Installationsauswertung grün. Eigene Läufe auf aarch64 mit Testprozessen,
+ohne Zugriff auf die Maschine.
+
+### MT-I249 · Hoch · Beginn und Ende verschiedener Befehle
+
+`stall_logic.py:135–165,191–194,237–252` verwendet den jeweils neuesten
+Beginn auch für die Auswertung der noch eintreffenden Ringdaten.
+
+- **A, ohne Verlust.** Beginn 1 (`state reset`) gelesen, Ende 1 nach 46 ms
+  und Beginn 2 (`jog`) noch im Ring. Der fällige Stand kommt wie vorgesehen
+  zuerst und setzt den Beginn auf 2. Ende 1 liefert dann `op=null` bei
+  `complete=true`. Auch mit `round_once` aus dem C-Code reproduziert.
+- **B, falsche Zuordnung.** `mdi` Nr. 1 war nach 2 ms zurück. Von
+  `abort` Nr. 2 fehlt nur der Beginn. Nach Ende 2 zeigt `write_view`
+  für **mdi Nr. 1** nun `raised` mit **43 ms** aus Nr. 2.
+
+Den neuesten Stand und die Paarung der Ringdaten getrennt führen.
+Für `last` Dauer und Ausgang nur bei gleicher Aufrufnummer übernehmen.
+Bei einer Lücke die unbekannte Art ausdrücklich offenlassen.
+
+### MT-I250 · Hoch · Vollständigkeit und Nachlieferung
+
+`stall_logic.py:143–145,184–218`, `native/stallnote.c:285–292,312–316`.
+Erzeugt und abgearbeitet können in einem Abschnitt verschiedene
+Schreibungen zählen. Ihr Maximum ergibt keine Verlustzahl.
+
+- **D.** 128 alte Enden werden zugestellt. Im selben Abschnitt gehen
+  Beginn und Ende 129 am vollen Ring verloren. Der Stand rettet den
+  langsamen Aufruf 129. Die Ausgabe sagt zugleich `complete=true`,
+  `unseen=0` und zwei verlorene Einträge. Auch mit den echten vier
+  C-Paketen zu je 64 Einträgen reproduziert.
+- **I.** Kommt der Stand mit dem verlorenen Ende 129 vor den 128 noch
+  wartenden Enden, gelten alle 129 als ungesehen. `_named=129`
+  unterdrückt anschließend sogar die gelieferte langsame Nr. 1.
+- **C.** Der Stand enthält bereits das 46-ms-Ende von `abort`. Das
+  anschließende Paket geht in der Pipe verloren. Die nächste Auswertung
+  kennt nur noch `write.unseen`. Der bekannte langsame Aufruf fehlt.
+
+Verworfene **Enden** am Ring getrennt zählen. Bei der Pipe die abgearbeiteten
+Enden gegen die empfangenen halten. Für nicht auflösbare Abschnitte
+`complete=null` lassen. Eine aus dem Stand gerettete Nummer nur für sich
+entdoppeln. Den bekannten Abschluss bis zur Klärung seiner Zustellung
+aufbewahren.
+
+### MT-I251 · Mittel · Falscher oder fehlender milltask
+
+`stall_observer.py:45–50,70–71,147–160` dekodiert die Argumentliste
+als ASCII und sucht einen Teilstring. Bei `/a/m.ini` genügt ein einzelner
+Prozess mit `/a/m.ini.bak`. Bei `/a/Fräse.ini` fällt der richtige Prozess
+aus. F und J zeigen beides, J auch mit echten lokalen Prozessargumenten.
+Die NUL-getrennten Argumente als Dateisystempfade lesen und das Argument
+zu `-ini` vollständig vergleichen. Bei fehlender oder mehrdeutiger Zuordnung
+die Quelle ungeklärt lassen.
+
+### MT-I252 · Mittel · Identitätswechsel wird nachträglich zur Erholung
+
+**E.** Gateway und erster `milltask` stehen. Ein neuer `milltask` übernimmt,
+steht ebenfalls und erholt sich zusammen mit dem Gateway.
+`stall_logic.py:323–326,337–339,354–368` merkt zuerst
+`identity_changed` und überschreibt diesen Abschluss beim zweiten
+Stillstand unter demselben Quellennamen. Am Ende steht `recovered`,
+obwohl die erste Messreihe ungeklärt blieb. Die abgeschlossene Reihe
+mit Identität erhalten und in die Gesamtwertung einbeziehen.
+
+### MT-I253 · Hoch · Der optionale FIFO kann den Start beenden und fremde Pfade aufräumen
+
+**G/H.** Unter `set -e` beendet ein Fehler von `mktemp -u` an
+`lcnc-suite:620` den Starter vor dem Gateway. Der Zweig für fehlende
+Pipes greift nur bei `mkfifo`. Zudem verwendet der EXIT-Trap in Zeile 324
+schon vor der eigenen Initialisierung den geerbten Wert von
+`LCNC_STALL_PIPE`, etwa beim Ausstieg wegen fehlendem Frontend in Zeile 731.
+Ein protokollierender Ersatz für `rm` erhielt den fremden Pfad.
+
+Vor dem Trap einen leeren eigenen Aufräumpfad setzen. Namenswahl und
+Anlegen gemeinsam abfangen, den Pfad erst nach erfolgreichem Anlegen
+zum Aufräumen vormerken. Bei Fehlschlag mit leerem Pipe-Namen weiterlaufen
+und den Ausfall auch in `stall.notes` als solchen kenntlich machen.
+
+### MT-I254 · Mittel · Eine beschädigte Zusatzdatei kostet das Manifest
+
+**K.** Ein nicht als UTF-8 lesbares `stalls/damaged.json` genügt für
+`UnicodeDecodeError` und Rückgabewert 1 ohne `bundle.json`
+(`scripts/trace-bundle.py:303–326,703`). Lesefehler pro Datei einschließlich
+Dekodierung sowie ein unlesbares Quellverzeichnis als Lücke ausweisen.
+Die übrigen Belege und das Manifest sollen erhalten bleiben.
+
+### Q773-2 · Abweichungen
+
+1. **150 ms mitgetragen.** Der Stand darf am 300-ms-Auslöser schon
+   veraltet sein. Die letzte Schreibung bleibt dann historisch.
+   In der zusätzlichen Probe zu Fall 17 schlief der native Sender in
+   `pipe_write`. Der Erzeuger lieferte 49 Schlagaufrufe in einer Sekunde.
+   Bei der Auswertung nach 303 ms blieb `open=null`, wie beabsichtigt.
+3. **Ersatzprozess für Fall 2 mitgetragen.** Er prüft die Unterscheidung
+   zwischen stehendem Schlag und lebendem Sender. Die historische
+   Ursache des vollen Fehlerkanals ist damit nicht nachgestellt.
+7. **Sendefenster mitgetragen.** Die Abgrenzung steht schon in v4.
+   `open=false` sagt nichts über ein anschließendes `wait_complete`.
+   Der Hinweis in der Doku passt.
+
+Auch der Vorrang des neuesten Stands, die eigene Aufrufnummer, der
+quellenabhängige Bibliotheksname und die Prüfung auf fremde Schreiber
+sind sinnvoll. Die offenen Messungen zu Speicherdruck, Stoppzeit und
+Taktquelle auf der Maschine bleiben im Bericht ausdrücklich offen.
