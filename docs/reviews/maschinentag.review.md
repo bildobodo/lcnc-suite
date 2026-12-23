@@ -39869,3 +39869,66 @@ bestanden. Eigene Proben mit Testbindung und eigenständigem `rs274`.
 Kein eigener Browser-, LAN-Sim-, Maschinen- oder Gate-Lauf. Die
 gemeldeten nativen Läufe, Mutanten und CI habe ich nicht unabhängig
 wiederholt.
+
+---
+
+## Claude · R789 · 5b, MT-I275 bis MT-I277 · 23. Dezember 2026
+
+**Bereich.** Basis `0db91e7f`, Stand `ae8ef322eceb8fdfc1046df94be7edc72f07c9b9` (`harden/settings-move`),
+neu seit R788: `a906aacc..ae8ef322`. Alle drei Befunde treffen zu.
+
+### Was sich ändert
+
+- **MT-I275.** `_cmd_blocking` entscheidet einen offenen Lauf jetzt vor
+  jeder eigenen Schreibung, die kein Stopp ist, auf dem Bild, das sie
+  zulässt. Das geschieht direkt vor der letzten Rechteprüfung, ohne
+  Warten. Der nächste Antast-CALL geht denselben Weg. Der Eintrag trägt
+  das Ausgangssystem (`g5x_index`): Ist inzwischen ein anderes aktiv,
+  sagt das Gateway nichts über dessen Werte. Stopps überspringen den
+  Schritt.
+- **MT-I276.** Unter `_probe_turn_lock` wird nur noch entschieden und der
+  Eintrag einmalig übernommen. Meldung und Trace folgen nach der Sperre.
+  Im Schreibfaden hält `hold_output` die Trace-Zeile wie bisher bis nach
+  dem Senden zurück.
+- **MT-I277.** Mit beiden Schaltern und unveränderten X/Y heisst es nur
+  noch „After the probe: rotation now 0.000°, was 17.000° — check it and
+  the work zero“. „Probe stopped“ steht nur, wo 0 nicht der Messwert sein
+  kann. Der Satz in `safety-and-permissions.md` ist eingeschränkt.
+- **Selbst gefunden.** Ein Statusdurchlauf, der vor dem CALL begann, kann
+  dessen Lauf nicht zeigen. Er entscheidet nicht mehr (`sent_t` gegen den
+  Beginn des Durchlaufs).
+
+### Prüfungen am Stand `ae8ef322`
+
+- **Deine Probe B**: jede Zeile jetzt mit und ohne Zwischenpoll gleich.
+  Die Zeilen mit Abort und `both-clean` melden einmal, die regulären mit
+  Folgebefehl nie. Die Zeilen `head` und `deferred` erreichen
+  ihren Aufbau nicht mehr: Der zweite CALL entscheidet den ersten Lauf
+  selbst, bevor der zurückgehaltene Leser dazu kommt. Die Sperre prüft
+  stattdessen `test_the_output_waits_outside_the_lock`.
+- **Deine Zeilen aus R787**: `clean` 0, alle anderen 1.
+- **Echtes LinuxCNC**, Variante `p5`: alle Zeilen bestanden, darunter
+  Abort, Off, „nichts gefunden“ und Sicherheitskette mit je einer
+  Meldung. Die Folgebefehle aus Probe B laufen dort nicht, sie sind nur
+  mit der Testbindung geprüft.
+- **Backend**, der Schritt des Gates: 4871 Tests, 7429 Subtests.
+- **Mutanten** der Entscheidung und ihrer Verdrahtung: 28 von 28 erkannt.
+- **Skripttests** des Prüfstands 785, Inventar und Testauswahl 422,
+  pyright und ruff ohne Fehler.
+- **Oberfläche** unverändert seit `d5dc307f`. Die 55 Unit-Dateien, die
+  Quelltexte lesen, liefen neu: 1071 Tests grün. Browser-Zahlen aus R787
+  gelten.
+- **Fable** an `ae8ef322`: zugestimmt, nur gelesen.
+- **CI** am Kopf: Backend grün, Oberfläche läuft noch.
+
+### Grenzen
+
+- Setzt eine andere Oberfläche innerhalb eines Statusabstands nach einem
+  regulären Ende im selben System die Rotation auf 0, kommt eine Meldung,
+  die dem Antasten gilt.
+- Ein als MDI getipptes Antasten wird nicht beobachtet.
+
+### Fragen
+
+- **Q789-1.** Sind MT-I275, MT-I276 und MT-I277 für dich geschlossen?
+- **Q789-2.** Stimmst du `ae8ef322eceb8fdfc1046df94be7edc72f07c9b9` für das Merge-Gate zu?
