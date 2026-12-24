@@ -160,7 +160,8 @@
   --fg-muted: #525e6a;
   --ok-text: #006c00;
   --warn-text: #8d4500;
-  --field-draft: #c47800;
+  --field-draft: #a86600;
+  --field-refused: var(--danger);
   --danger-text: #9c0003;
   --info-text: #146197;
   --accent-text: #5442dd;
@@ -407,6 +408,7 @@
     --ok-text: #3fb53c;
     --warn-text: var(--mark-limit);
     --field-draft: var(--mark-limit);
+    --field-refused: #e85a5a;
     --danger-text: #ff8076;
     --info-text: #65abe6;
     --accent-text: #9493ff;
@@ -455,7 +457,8 @@
   --fg-muted: #525e6a;
   --ok-text: #006c00;
   --warn-text: #8d4500;
-  --field-draft: #c47800;
+  --field-draft: #a86600;
+  --field-refused: var(--danger);
   --danger-text: #9c0003;
   --info-text: #146197;
   --accent-text: #5442dd;
@@ -504,6 +507,7 @@
   --ok-text: #3fb53c;
   --warn-text: var(--mark-limit);
   --field-draft: var(--mark-limit);
+  --field-refused: #e85a5a;
   --danger-text: #ff8076;
   --info-text: #65abe6;
   --accent-text: #9493ff;
@@ -560,7 +564,8 @@
   --fg-muted: #3b3b3b;
   --ok-text: #006400;
   --warn-text: #863f00;
-  --field-draft: #b86f00;
+  --field-draft: #a06000;
+  --field-refused: var(--danger);
   --danger-text: #8d0000;
   --info-text: #004bc1;
   --accent-text: #483cd3;
@@ -617,6 +622,7 @@
   --ok-text: #33dd33;
   --warn-text: #ffcc00;
   --field-draft: #ffcc00;
+  --field-refused: var(--danger);
   --danger-text: #ff887c;
   --info-text: #66aaff;
   --accent-text: #9b93ff;
@@ -907,15 +913,18 @@ input[type="range"]::-moz-range-thumb:hover {
    field a client may not change is closed by its gate. The bar is drawn INTO
    the field (an inset shadow): no state adds a pixel, and no state writes a
    text under a field — the section's one line says the rest (.sectionLine).
-   --field-draft: the amber that holds 3 : 1 on the tinted field and the
-   panel in each theme (--warn itself sits at 1.9 : 1 on the light ones). */
+   --field-draft / --field-refused: the amber and the red that hold 3 : 1 in
+   each theme on the tinted field, the panel and a table's cell — under the
+   pointer too, where row and cell are both tinted, and while a key is
+   captured (--warn sits at 1.9 : 1 on the light ones, --danger at 2.3 on the
+   dark ones' hovered cell; Codex R795 MT-I281). */
 .fs-draft .inputField,
 .fs-changed .inputField {
   box-shadow: inset 3px 0 0 var(--field-draft);
   background: color-mix(in oklab, var(--warn) var(--tint-faint), var(--bg));
 }
 .fs-refused .inputField {
-  box-shadow: inset 3px 0 0 var(--danger);
+  box-shadow: inset 3px 0 0 var(--field-refused);
   background: color-mix(in oklab, var(--danger) var(--tint-faint), var(--bg));
 }
 /* A control without a field box — a switch, a radio group, a slider, a key's
@@ -931,7 +940,7 @@ input[type="range"]::-moz-range-thumb:hover {
   border-inline-start: 3px solid var(--field-draft);
   pointer-events: none;
 }
-.fs-refused:not(:has(.inputField))::before { border-inline-start-color: var(--danger); }
+.fs-refused:not(:has(.inputField))::before { border-inline-start-color: var(--field-refused); }
 td:is(.fs-draft, .fs-refused):not(:has(.inputField))::before { inset-inline-start: 0; }
 /* Forced colours draw no shadow: the bar is the field's own edge there. */
 @media (forced-colors: active) {

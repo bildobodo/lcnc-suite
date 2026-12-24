@@ -23,6 +23,7 @@ const VIEWER_LINES = ["--viewer-feed", "--viewer-rapid", "--viewer-backplot", "-
 const VIEWER_PATH = ["--viewer-feed", "--viewer-rapid", "--viewer-backplot", "--viewer-limit", "--viewer-collision"];
 const ROLES = [
   "--fg-muted", "--ok-text", "--warn-text", "--danger-text", "--info-text", "--accent-text", "--focus-ring",
+  "--field-draft", "--field-refused",
   "--syntax-gcode", "--syntax-mcode", "--syntax-coord", "--syntax-param", "--syntax-comment",
   ...VIEWER_LINES, "--viewer-bounds", "--viewer-toolpath-bounds", "--viewer-bounds-alt", "--viewer-tool", "--viewer-cutter",
   "--mark-clash", "--mark-limit", "--mark-tool",

@@ -174,6 +174,84 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+// The bar on a tinted ground (Codex R795 MT-I281): a key's cell under the
+// pointer has the row's tint and its own, the capture a third look. Painted
+// pixels, on both sides of the bar, at rest and in every tint, in every theme —
+// and the same two bars IN a field, on the state's own tint.
+for (const pass of ["light", "dark", "hc-light", "hc-dark", "auto-dark"] as const) {
+  test(`${pass}: both bars hold 3 : 1 at a key's cell — at rest, under the pointer, while capturing — and in a field`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: pass === "auto-dark" ? "dark" : "light" });
+    await open(page, VIEWPORTS[0]!);
+    await ctl({ op: "raw", frame: { type: "settings_init", settings: { ...SETTINGS, display: { theme: pass === "auto-dark" ? "auto" : pass } } } });
+    if (pass === "auto-dark") await expect(page.locator("html")).not.toHaveAttribute("data-theme", /./);
+    else await expect(page.locator("html")).toHaveAttribute("data-theme", pass);
+    /** The bar's contrast to what stands left and right of it. The box's edge is at 2 of the strip: a cell's bar covers
+     *  2–4, a field's 3–5 (inside its border) — 4 is the bar in both. */
+    const measure = async (box: Locator) => {
+      await box.evaluate(async el => {
+        for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(r));
+        await Promise.allSettled((el.closest("tr") ?? el).getAnimations({ subtree: true }).map(a => a.finished));
+      });
+      const b = (await box.boundingBox())!;
+      const png = (await page.screenshot({ clip: { x: Math.round(b.x) - 2, y: Math.round(b.y + b.height / 2), width: 9, height: 1 } })).toString("base64");
+      return page.evaluate(async b64 => {
+        const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+        const cv = document.createElement("canvas"); cv.width = img.width; cv.height = 1;
+        const cx = cv.getContext("2d")!; cx.drawImage(img, 0, 0);
+        const d = cx.getImageData(0, 0, img.width, 1).data;
+        const lum = (i: number) => [0, 1, 2].map(k => d[i * 4 + k]! / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+          .reduce((s, v, k) => s + v * [0.2126, 0.7152, 0.0722][k]!, 0);
+        const to = (i: number) => { const a = lum(4), c = lum(i); return (Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05); };
+        return { inside: to(7), outside: to(0), pixels: Array.from({ length: 9 }, (_, i) => Array.from(d.slice(i * 4, i * 4 + 3)).join(",")).join(" | ") };
+      }, png);
+    };
+    const refuse = async (section: string) => {
+      await expect.poll(async () => (await saves(section)).length).toBe(1);
+      await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", req_id: (await saves(section))[0]!.req_id, ok: false, section, error: "Refused" } });
+    };
+
+    await openSettings(page, "Keyboard");
+    const cell = settingsPanel(page, "Keyboard").locator("tr").filter({ hasText: "Abort" }).locator(".kbKeyCell");
+    const looks = async (state: string) => {
+      await page.mouse.move(0, 0);
+      const rest = await measure(cell);
+      await cell.hover();
+      const over = await measure(cell);
+      await cell.click();
+      await expect(cell).toHaveClass(/listening/);
+      const capture = await measure(cell);
+      await page.mouse.click(2, 2);
+      await expect(cell).not.toHaveClass(/listening/);
+      for (const [look, m] of Object.entries({ rest, over, capture })) {
+        expect.soft(m.inside, `${state}, ${look}: against the cell (${m.pixels})`).toBeGreaterThanOrEqual(3);
+        expect.soft(m.outside, `${state}, ${look}: against the row (${m.pixels})`).toBeGreaterThanOrEqual(3);
+      }
+    };
+    await cell.click();
+    await page.keyboard.press("F9");
+    await expect(cell).toHaveClass(/fs-draft/);
+    await looks("changed");
+    await refuse("keyboard");
+    await expect(cell).toHaveClass(/fs-refused/);
+    await looks("refused");
+
+    await ctl({ op: "clearCmds" });
+    await openSettings(page, "Machine");
+    const at = settingsPanel(page, "Machine").locator("div:has(> [aria-label='Spindle Load HAL Pin'])"), box = at.locator(".inputField");
+    await box.fill("load.pin"); await box.blur();
+    // off the scroller's fade, which lies over whatever stands at its edge
+    await box.evaluate(el => el.scrollIntoView({ block: "center" }));
+    await settleLayout(page);
+    await expect(at).toHaveClass(/fs-draft/);
+    const changed = await measure(box);
+    expect.soft(changed.inside, `changed, in the field (${changed.pixels})`).toBeGreaterThanOrEqual(3);
+    await refuse("machine");
+    await expect(at).toHaveClass(/fs-refused/);
+    const refused = await measure(box);
+    expect.soft(refused.inside, `refused, in the field (${refused.pixels})`).toBeGreaterThanOrEqual(3);
+  });
+}
+
 // ── The HAL pin: a text typed on the on-screen keys fired no `change`, so it
 //    was shown and never saved (found 2026-12-24, on every touchscreen). ──
 const pin = (page: Page) => settingsPanel(page, "Machine").getByLabel("Spindle Load HAL Pin", { exact: true });

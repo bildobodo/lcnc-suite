@@ -321,14 +321,51 @@ test("Run from line: Start waits for the connection's settings; nothing opens or
   await expect(start).toBeDisabled();
   await start.click({ force: true });
   await expect(page.locator("[data-btn-hint]")).toHaveText(/Settings not read yet — wait/);
-  await ctl({ op: "raw", frame: { type: "settings_init", settings: { machine: { ...machine, rflSpindleRpm: 6000 } } } });
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { machine: { ...machine, rflSpindleDir: "reverse", rflSpindleRpm: 6000, rflSafeZ: true } } } });
   await expect(start).toBeEnabled();
   await page.clock.runFor(1000);
   await expect(dialog, "never by itself").toHaveCount(0);
   expect((await sent()).filter(c => ["auto_run", "cycle_start"].includes(c.cmd!))).toEqual([]);
   await start.click();
+  await expect(dialog.getByRole("radio", { name: "Rev", exact: true })).toBeChecked();
   await expect(dialog.getByLabel("Spindle Speed", { exact: true })).toHaveValue("6000");
-  await expect(dialog.getByRole("checkbox")).not.toBeChecked();
+  await expect(dialog.getByRole("checkbox")).toBeChecked();
+  // ... and they are what is sent, once; nothing is saved
+  await press(page, dialog.getByRole("button", { name: "Run from Line 3", exact: true }), HOLD_MS);
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "auto_run"))
+    .toEqual([expect.objectContaining({ line: 3, spindle_dir: "reverse", spindle_speed: 6000, safe_z: true })]);
+  await page.clock.runFor(1000);
+  expect(await count("auto_run")).toBe(1);
+  expect(await count("save_settings")).toBe(0);
+});
+
+// Codex R795 MT-I280: with safe Z off only the dialog's own move to the start
+// position retracts (the gateway adds it: test_command_dispatch). An X/Y move
+// that stands ON the start line is the program's — nothing is asked before it.
+test("Run from line, safe Z off: the job names an entry for a position before the line, and none for a move on it", async ({ page }) => {
+  await ready(page, { machine: { runFromLine: true, rflSpindleDir: "off", rflSpindleRpm: 0, rflSafeZ: false } });
+  const text = "(program Z)\nG90\nG0 X20 Y10\nG1 X30 F100\nM2\n";
+  await routeText(page, text);
+  await publishFile("/A.ngc", 701, text);
+  await expect(page.locator(".codeLine").first()).toContainText("(program Z)");
+  const job = async (line: number) => {
+    await ctl({ op: "clearCmds" });
+    await page.locator(".codeLine").nth(line - 1).click();
+    await page.getByRole("button", { name: `Start L${line}`, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: `Run from Line ${line}`, exact: true });
+    await expect(dialog.getByRole("checkbox")).not.toBeChecked();
+    const position = await dialog.getByText("Start Position", { exact: true }).count();
+    await press(page, dialog.getByRole("button", { name: `Run from Line ${line}`, exact: true }), HOLD_MS);
+    await expect.poll(() => count("auto_run")).toBe(1);
+    return { position, sent: (await sent()).find(c => c.cmd === "auto_run")! };
+  };
+  const on = await job(3);
+  expect(on.position, "the dialog names no move of its own").toBe(0);
+  for (const key of ["safe_z", "entry_x", "entry_y"]) expect(on.sent, "the program's own move").not.toHaveProperty(key);
+  const after = await job(4);
+  expect(after.position).toBe(1);
+  expect(after.sent).toMatchObject({ line: 4, entry_x: 20, entry_y: 10 });
+  expect(after.sent, "the gateway adds the retract").not.toHaveProperty("safe_z");
 });
 
 test("a line selection belongs to its program: another program clears it", async ({ page }) => {

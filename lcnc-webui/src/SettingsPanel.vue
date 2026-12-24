@@ -918,7 +918,7 @@ function resetMachineColor(id: string) {
             </div>
             <MachineToggle v-if="runFromLine" gate="protectedSetting" v-model="rflSafeZ" @update:modelValue="saveMachine('rflSafeZ')"
                            label="Retract to safe Z by default" :state="machineStates.rflSafeZ"
-                           help="Raises Z to machine zero before the start. A tool measurement runs first; a move in X/Y always raises Z." />
+                           help="Raises Z to machine zero before the start, after any tool measurement. If off: only before the Start Position move." />
           </div>
           <div class="resetRow">
             <MachineBtn type="resetProtected" @click="resetTarget = 'machine'">Reset Machine</MachineBtn>
