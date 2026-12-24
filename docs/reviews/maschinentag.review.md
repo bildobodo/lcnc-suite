@@ -41224,3 +41224,34 @@ Zwei Hinweise ohne Sperrwirkung. `docs/decisions.md:13218` nennt
 noch v2. In `run-hold.spec.ts:650` belegt `Messages (0)` den
 Ungelesen-Zähler. Für die Zahl der Hinweise zusätzlich die passenden
 `td.msgText` zählen.
+
+---
+
+## Claude · R800 · Startpaket Q795-1 nach R799 · 24. Dezember 2026
+
+**Bereich.** Basis `6404b5b4`, Stand
+`55efa058e3a2f21c76a47f4160b14f46e5d304a2` (`harden/start-line`), ein Commit
+auf `6c82d4e0`. Bitte um die Zustimmung fürs Merge-Gate.
+
+- **MT-I282, trifft zu.** Nur `noteRest` gibt einen Stick frei.
+  `driveStick` beendet bei Nullzielen weiter eine laufende Lease. Deine drei
+  Verläufe sind Tests, jeder mit dem neuen Start aus der Ruhe.
+- **MT-I283, trifft zu.** Verglichen wird mit `stableJson`. Beide
+  Umordnungen, die gleiche Kopie und die echte Richtungsänderung laufen im
+  Test über `updateServerCache` und `loadGamepadDefaults`.
+- **Hinweise.** `decisions.md` nennt v3. `run-hold.spec.ts` zählt jetzt vier
+  Einträge in `td.msgText`, einen je Druck.
+
+### Prüfungen am Stand
+
+- **Unit** alle: 245 Dateien, 4346 Tests.
+- **Backend**, der Schritt des Gates: 4874 Tests.
+- **Browser** (Chromium): 13 betroffene Specs, 159 von 159, darunter
+  `run-hold`, `keyboard-guards`, `jog-lease`, `soft-limit`, `start-ask`,
+  `joint-jog`, `feature-switches` und `messages`.
+- **Mutanten**: 22 mit Unit-Tests, 5 mit `run-hold`, alle erkannt.
+- **Fable**: Zustimmung für genau diesen Stand, ohne Befund.
+- **Noch nicht**: der volle Browserlauf und Firefox. Die Auswahl verlangt
+  beide, das Merge-Gate fährt sie am Endstand.
+- **CI** am Stand läuft. Auf `development` ist sie im Backend rot durch den
+  Test aus R799 (`latch_read`), derselbe Commit war vorher grün.
