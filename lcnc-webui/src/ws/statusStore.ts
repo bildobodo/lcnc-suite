@@ -552,6 +552,56 @@ let _connGen = 0;
 let _pendingGen = -1;
 /** A status of the current connection was adopted (see above). */
 export const statusFresh = ref(false);
+
+// ---------- Is what is SHOWN still the machine? (status truth, plan v5 S2) ----------
+// Two questions, kept apart (Codex R806 MT806-01):
+// - DECIDE, now: `statusValidNow()`, asked at the press and in `send()` — a
+//   function, never a stored value: a click between two looks of a timer
+//   would act on an old state.
+// - SHOW: `statusCurrent` (state words, dimmed gates) and `statusStale` (the
+//   banner, after two looks) — statusWatch.ts moves them.
+// The age runs from the receipt of the frame that supplied the ADOPTED
+// status, on the page's clock: frames that wait in the page, or that no
+// animation frame adopts, make it older, never younger.
+/** How old the adopted status may be for a decision (ms). */
+export const STATUS_MAX_AGE_MS = 2000;
+interface ShownStatus { conn: number; epoch: number | null; err: number; rx: number | undefined; at: number }
+let _shown: ShownStatus | null = null;
+/** Counts the `status_error` frames: a status received before one never
+ *  reopens anything, whenever it is adopted. */
+let _errSeq = 0;
+let _pendingErrSeq = -1;
+let _run = 0;
+/** The number of this unbroken run of valid status: every gap — an error, a
+ *  closed connection, a hidden page, an adoption that came too late — begins
+ *  another one. A press that began in one run is no press of the next. */
+export function statusRun(): number { return _run; }
+const _pageNow = () => performance.timeOrigin + performance.now();
+/** How long ago the adopted status was received (page's clock, an upper
+ *  bound); undefined without a status or without its stamp. */
+export function statusAgeMs(): number | undefined {
+  return _shown?.rx === undefined ? undefined : _pageNow() - _shown.rx;
+}
+/** The adopted status says what the machine is NOW: this connection's, this
+ *  visible epoch's, no `status_error` since, received at most `maxAge` ago.
+ *  Whatever is not known makes it false. */
+export function statusValidNow(maxAge: number = STATUS_MAX_AGE_MS): boolean {
+  const s = _shown;
+  if (!s || !statusFresh.value || s.conn !== _conn || _pageHidden || s.epoch !== _visEpoch || s.err !== _errSeq) return false;
+  const age = statusAgeMs();
+  return age !== undefined && age <= maxAge;
+}
+/** The adopted status as the page SHOWS it: the same, but its age runs from
+ *  the page's return (`since`) and a missing stamp counts from the adoption —
+ *  a look at another tab dims nothing. */
+export function statusShownCurrent(since: number, maxAge: number = STATUS_MAX_AGE_MS): boolean {
+  const s = _shown;
+  if (!s || !statusFresh.value || s.err !== _errSeq) return false;
+  return _pageNow() - Math.max(s.rx ?? s.at, since) <= maxAge;
+}
+/** What the state words and the gates go by (statusWatch.ts). */
+export const statusCurrent = ref(false);
+
 /** The newest status data RECEIVED on this connection — the one that still
  *  waits for its frame, else the adopted one; undefined before the first. For
  *  a decision at a press (machineState.ts, Codex R801 MT-I284), never for a
@@ -594,6 +644,10 @@ export function statusAdoptionOf(st: unknown): StatusAdoption | undefined {
   return st && typeof st === "object" ? _adoptionOf.get(st) : undefined;
 }
 let _lastToolMeta: { num: number; meta: any } | null = null;
+/** A frame was received and not stored: a delta has no base until the next
+ *  full status (its changes would be missing for good). */
+let _baseLost = false;
+export function noteStatusLost(): void { _baseLost = true; }
 
 // ---------- The collision check's start admission (plan checks v3 §2, R516 B) ----------
 // A hidden tab gets no status (the gateway's storm guard), so its view of
@@ -618,6 +672,7 @@ const _admitListeners = new Set<() => void>();
  *  it with `tab_visibility`); the admission closes until a status of it. */
 export function noteVisibility(hidden: boolean): number {
   _visEpoch++;
+  _run++;
   _pageHidden = hidden;
   _admitted = null;
   return _visEpoch;
@@ -630,6 +685,7 @@ export function currentVisEpoch(): number {
  *  later, open nothing. */
 export function noteConnectionEdge(): void {
   _conn++;
+  _run++;
   _admitted = null;
 }
 /** The page's connection epoch (each open and close counts) — telemetry
@@ -667,6 +723,7 @@ export function rebaseStatusDelta(msg: any): boolean {
   // one once fresh — never the previous connection's machine state (R506).
   // Without one the delta is not adopted (false): the gateway's first frame
   // of a connection is a full status.
+  if (_baseLost) return false;
   const base = _pendingStatus?.data ?? (statusFresh.value ? status.value?.data : undefined);
   if (base === undefined) return false;
   msg.data = { ...base, ...(msg.data ?? {}) };
@@ -678,13 +735,14 @@ export function rebaseStatusDelta(msg: any): boolean {
  *  status itself is always stored (24.12.2026, review F3 — ~240 lines of
  *  bookkeeping ran before it, one throw per frame kept the page on its last
  *  state with the connection up). Said once per part and 10 s. */
-export function book(part: string, block: () => void): void {
-  try { block(); } catch (e) {
+export function book(part: string, block: () => void): boolean {
+  try { block(); return true; } catch (e) {
     const n = errorDue(`status:${part}`, performance.now());
-    if (!n) return;
+    if (!n) return false;
     console.error(`[status] ${part}:`, e);
     const err = e as { message?: unknown; stack?: unknown } | null;
     emitTelemetry("error.status_part", { part, msg: String(err?.message ?? e).slice(0, 300), stack: String(err?.stack ?? "").slice(0, 1500), n });
+    return false;
   }
 }
 
@@ -732,7 +790,7 @@ export function handleStatusMessage(msg: any, rx?: number, rxWorker?: number): v
     }
   });
 
-  book("carried", () => {
+  const carried = book("carried", () => {
     // Preserve tool_meta across batched messages — gateway sends it only
     // once per tool change, so if a second status overwrites _pendingStatus
     // before the rAF fires, the one-shot tool_meta would be lost forever.
@@ -760,6 +818,11 @@ export function handleStatusMessage(msg: any, rx?: number, rxWorker?: number): v
     // carry held when the frame arrived, so a fetch that resolved while this
     // frame sat in the rAF buffer would be overwritten by the older value.
   });
+  if (!carried) {
+    // what could not be carried is unknown — never an old value as this frame's
+    _tsBooking = null; _probeState = {}; _lastToolMeta = null;
+    for (const k of ["toolsetter_booking", "tool_meta", ...PROBE_STATE_KEYS]) delete msg[k];
+  }
 
   book("trip", () => {
     // Sync sticky safety-trip state from every status message. Gateway
@@ -955,12 +1018,13 @@ export function handleStatusMessage(msg: any, rx?: number, rxWorker?: number): v
   // Buffer status as plain data — flush to reactive ref once per rAF.
   // When messages queue up, only the latest triggers Vue reactivity.
   _pendingStatus = msg;
+  _baseLost = false;
   // its own receipt, or none — never an older frame's (Codex R742 Q742-1)
   _pendingLastRx = typeof rxWorker === "number" && rxWorker > 0 ? rxWorker : undefined;
   _pendingLastRxPage = _pendingLastRx !== undefined && typeof rx === "number" && rx > 0 ? rx : undefined;
   _pendingConn = _conn;   // the connection it came on — checked at the flush (R516 B)
   _pendingGen = _connGen;
-  lcncError.value = null;
+  _pendingErrSeq = _errSeq;
   if (!_flushScheduled) {
     _flushScheduled = true;
     requestAnimationFrame(_flushPending);
@@ -999,7 +1063,8 @@ function _flushPending(): void {
     // Fold the bulk carry in HERE — the last moment before the object becomes
     // `status.value`, so it always carries the freshest fetched value even if
     // that fetch resolved while this frame was sitting in the buffer.
-    _applyBulkCarry(_pendingStatus);
+    const carry = _pendingStatus;
+    book("bulk", () => _applyBulkCarry(carry));
     const rx = _pendingRx > 0 ? _pendingRx : undefined;
     if (rx !== undefined) _rxOf.set(_pendingStatus, rx);
     _pendingRx = 0;
@@ -1017,6 +1082,14 @@ function _flushPending(): void {
     status.value = st;
     // adopted together: the status and that it is this connection's
     statusFresh.value = _pendingGen === _connGen;
+    const now = _pageNow();
+    if (_shown && now - (_shown.rx ?? _shown.at) > STATUS_MAX_AGE_MS) _run++;
+    _shown = { conn: _pendingConn, epoch: typeof st.vis_epoch === "number" ? st.vis_epoch : null,
+               err: _pendingErrSeq, rx: lastRxPage, at: now };
+    // an error ends with the ADOPTION of a status received after it: until
+    // then the page shows the state from before it (MT806-01)
+    if (_pendingErrSeq === _errSeq) lcncError.value = null;
+    if (statusShownCurrent(0)) statusCurrent.value = true;
     _pendingStatus = null;
     for (const fn of _adoptListeners) {
       try { fn(st); } catch (e) { console.error("[status] adoption listener failed:", e); }
@@ -1032,6 +1105,9 @@ function _flushPending(): void {
 
 /** status_error frame: surface the error; clients list still updates. */
 export function handleStatusError(msg: any): void {
+  _errSeq++;
+  _run++;
+  statusCurrent.value = false;
   lcncError.value = msg.error;
   if (msg.clients != null) {
     mergeStatusPatch({ clients: msg.clients });
@@ -1120,6 +1196,9 @@ export function resetOnClose(): void {
   // old connection's adopted status until the new one's open
   noteConnectionEdge();
   statusFresh.value = false;
+  statusCurrent.value = false;
+  _shown = null;
+  _baseLost = false;   // the next connection begins with a full status
   // a parse seen on the closed socket: its end is not seen here (a restarted
   // gateway numbers its jobs from 1 again)
   _parseSeenOff(null, "closed");

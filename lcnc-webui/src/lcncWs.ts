@@ -36,7 +36,7 @@ import {
   handleToolTableChanged, handleViewerGcode, handleViewerGcodeReady, handleViewerInit,
 } from "./ws/bulkData";
 import {
-  book, handleStatusError, handleStatusMessage, handleStartAskVoided, noteBulkData,
+  book, handleStatusError, handleStatusMessage, handleStartAskVoided, noteBulkData, noteStatusLost,
   noteFrameSample, noteHeartbeatSent, notePong, pushMessage,
   rebaseStatusDelta, resetOnClose, safetyTrip, noteVisibility, noteConnectionEdge,
 } from "./ws/statusStore";
@@ -93,6 +93,21 @@ export {
  *  on every heartbeat it sends after (Codex R186 — the causal link). */
 export function noteWitnessDone(tick: number, n: number): void {
   postWorkerProbe({ type: "witness", tick, n });
+}
+
+/** One exchange of the page ↔ worker clock relation (viewerPerf): the age of
+ *  the shown status hangs on it (status truth S2) — one as the connection
+ *  opens, one per heartbeat and one with the status frames, at most every
+ *  CLOCK_EVERY_MS of the worker's time. */
+const CLOCK_EVERY_MS = 250;
+let clockAskedRx = 0;
+function probeClock(): void {
+  postWorkerProbe({ type: "clock", p0: performance.timeOrigin + performance.now() });
+}
+function probeClockWith(rx: number | undefined): void {
+  if (rx === undefined || Math.abs(rx - clockAskedRx) < CLOCK_EVERY_MS) return;
+  clockAskedRx = rx;
+  probeClock();
 }
 
 // Tab visibility changes — the known storm trigger.
@@ -173,6 +188,7 @@ function onWorkerMessage(m: any) {
   switch (m?.type) {
     case "open":
       emitTelemetry("ws.open", { dt_ms: m.dtMs, attempt: m.attempt });
+      probeClock();
       noteConnectionEdge();       // a new connection: its own status opens the start admission
       connected.value = true;
       serverShuttingDown.value = false;
@@ -235,7 +251,7 @@ function onWorkerMessage(m: any) {
       // witness word it had by then (the R overlap's causal link, Codex R186)
       noteHeartbeatSentAt(m.at, m.seq, m.dt, m.dn);
       // one exchange of the page ↔ worker clock relation a heartbeat
-      postWorkerProbe({ type: "clock", p0: performance.timeOrigin + performance.now() });
+      probeClock();
       break;
 
     case "clock":
@@ -348,6 +364,7 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
         binary: typeof data !== "string",
         bytes: typeof data === "string" ? data.length : data.byteLength,
       });
+      noteStatusLost();   // it may have been a status: no delta builds on what is missing
       return;
     }
     noteFrameSample("decode", performance.now() - _t0);
@@ -357,8 +374,8 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
     // request armed-resume against the gateway's hold.
     if (msg.armed !== undefined) {
       armed.value = msg.armed;
-      noteArmed(msg.armed === true);   // in the order of the messages: a disarm bars what still waits
-      persistArmedForReload(msg.armed === true);
+      // in the order of the messages: a disarm bars what still waits
+      book("armed", () => { noteArmed(msg.armed === true); persistArmedForReload(msg.armed === true); });
     }
 
     if (msg.type === "server_shutdown") {
@@ -388,6 +405,7 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
       book("heartbeat_reply", () => {
         if (msg.timing) noteHeartbeatReply(rx, msg.timing.server_ms, msg.timing.hb_seq, msg.timing.g_mono_ms, msg.timing.g_pid);
       });
+      probeClockWith(rx);
       book("received", () => noteStatusReceived(msg));   // its publication's stamp (the action rows' recording bound)
       // its age runs from the worker's receipt, at its earliest time on this
       // page's clock (the two-way relation, Codex R186) — none without one

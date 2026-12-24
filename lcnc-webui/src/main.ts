@@ -13,6 +13,7 @@ import { installReleaseClick } from './releaseClick'
 import { initFlashClock } from './flashClock'
 import { startClientDiag } from './clientDiag'
 import { reportVueErrors, startDisplayGuard } from './displayGuard'
+import { startStatusWatch } from './statusWatch'
 
 const SERVER_SECTIONS = ["macros", "machine", "camera", "mdi", "gamepad", "keyboard", "probe", "toolsetter", "display", "viewer", "panels", "macroBar", "simulation", "features", "probeCalibration"];
 
@@ -71,6 +72,7 @@ async function bootstrap() {
   reportVueErrors(app);
   app.mount('#app');
   startDisplayGuard();
+  startStatusWatch();   // the age of the shown status
   initDragScroll();
   initScrollFade();
   startClientDiag();

@@ -417,9 +417,10 @@ export function resetClockRelation(): void {
  *  (its clock), the page received at `p1`. θ = worker − page ∈ [w − p1, w − p0]
  *  widened by CLK_SLACK_MS; intersected with the relation so far. An empty
  *  intersection contradicts a constant relation: counted, and this exchange
- *  starts it anew. */
+ *  starts it anew. Kept with the telemetry off too: the age of the shown
+ *  status is read by it (statusStore `statusValidNow`). */
 export function noteClockExchange(p0: unknown, w: unknown, p1: number): void {
-  if (!_enabled || typeof p0 !== 'number' || typeof w !== 'number' || !(p1 >= p0)) return;
+  if (typeof p0 !== 'number' || typeof w !== 'number' || !(p1 >= p0)) return;
   const lo = w - p1 - CLK_SLACK_MS, hi = w - p0 + CLK_SLACK_MS;
   _clkN++;
   if (_clkValid && (lo > _clkU || hi < _clkL)) { _clkConflicts++; _clkValid = false; _clkGen++; }

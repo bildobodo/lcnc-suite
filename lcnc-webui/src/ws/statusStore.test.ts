@@ -57,9 +57,15 @@ describe("status rAF batcher", () => {
     expect(lcncError.value).toBeNull();
   });
 
-  it("clears lcncError synchronously on every status", () => {
-    lcncError.value = "boom";
-    handleStatusMessage({ type: "status", data: {} });
+  it("an error ends with the ADOPTION of a status received after it (MT806-01)", () => {
+    handleStatusMessage({ type: "status", data: { n: 1 } });
+    handleStatusError({ error: "boom" });
+    flushRaf();
+    expect(status.value?.data, "the status from before it is adopted").toEqual({ n: 1 });
+    expect(lcncError.value, "and ends nothing").toBe("boom");
+    handleStatusMessage({ type: "status", data: { n: 2 } });
+    expect(lcncError.value, "received, not shown").toBe("boom");
+    flushRaf();
     expect(lcncError.value).toBeNull();
   });
 
@@ -87,6 +93,19 @@ describe("the status is stored whatever its bookkeeping does (review F3)", () =>
     if (part !== "flags") expect(readerStale.value).toBe(true);
     if (part !== "messages") expect(messages.value.map(m => m.text)).toContain("still said");
     expect(said).toHaveBeenCalledWith(`[status] ${part}:`, expect.any(Error));
+    said.mockRestore();
+  });
+  it("what could not be carried is unknown, never an old value as this frame's", () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    handleStatusMessage({ type: "status", data: { tool_number: 5 }, tool_meta: { d: 1 }, toolsetter_booking: { ok: true }, probe_booking: { ok: true } });
+    flushRaf();
+    const bad: Record<string, unknown> = { type: "status", data: { tool_number: 5 } };
+    let reads = 0;   // the block's first read breaks, the store's own work goes on
+    Object.defineProperty(bad, "toolsetter_booking", { enumerable: true, configurable: true, get() { if (!reads++) throw new Error("broken"); return undefined; } });
+    handleStatusMessage(bad);
+    handleStatusMessage({ type: "status", data: { tool_number: 5 } });
+    flushRaf();
+    for (const k of ["tool_meta", "toolsetter_booking", "probe_booking"]) expect((status.value as any)?.[k], k).toBeUndefined();
     said.mockRestore();
   });
 });
