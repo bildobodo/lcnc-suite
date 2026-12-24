@@ -20,7 +20,7 @@ import TabPanel from "./TabPanel.vue";
 import { simShown } from "./simShown";
 import { contained } from "./contained";
 import { displayBeat } from "./displayGuard";
-import { estopResets, isEnabled, isEstop, machineStatus as st } from "./machineState";
+import { isEnabled, isEstop, machineStatus as st, pressResets } from "./machineState";
 import GcodePanel from "./GcodePanel.vue";
 import SimPanel from "./SimPanel.vue";
 import { gCodeWords, mCodeWords } from "./gcodeRefView";
@@ -1041,7 +1041,6 @@ const currentLine = computed<number | null>(() => resolveCurrentLine({
 const runSubName = computed<string | null>(() => runLineState.value?.subName ?? null);
 
 /** ---------- permissions (arming + machine state) ---------- */
-const canEstop = computed(() => !estopResets.value);
 
 
 /** Centralized permissions — single source of truth for all button enable/disable.
@@ -2213,7 +2212,7 @@ const {
   jogIncrement,
   axes,
   permissions,
-  canEstop,
+  canEstop: () => !pressResets(),
   startContext,
   jogAxisRefusal: axisJogRefusal,
   modalOpen,

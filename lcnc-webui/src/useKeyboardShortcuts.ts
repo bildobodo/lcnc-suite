@@ -37,7 +37,7 @@ interface UseKeyboardShortcutsOptions {
   jogIncrement: Ref<number>;
   axes: ComputedRef<string[]>;
   permissions: Ref<Permissions>;
-  canEstop: ComputedRef<boolean>;
+  canEstop: () => boolean;   // asked at the press
   /** Start's program context (actionAdmission.ts — the button's own rule). */
   startContext: Ref<StartContext>;
   /** Why this axis may not jog now beyond the `jog` class — before homing, an
@@ -118,7 +118,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
   function onEstopKey(e: KeyboardEvent) {
     if (e.key !== ESTOP_KEY) return;
     e.preventDefault();
-    if (opts.canEstop.value) {
+    if (opts.canEstop()) {
       opts.send({ cmd: "estop" });
       // the gateway ended this page's leases at the E-Stop's receipt: no
       // gesture still held may reopen as a change (P1b)

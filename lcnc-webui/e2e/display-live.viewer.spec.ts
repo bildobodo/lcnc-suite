@@ -8,7 +8,8 @@
 //    fit the task it starts in (a slow PC), so the page's clock runs fast here;
 // 2. any throw inside the timeline's or the viewer's update stays there;
 // 3. a page whose own update did stop says so, and the safety keys act on the
-//    machine's state all the same.
+//    machine's state all the same — also between a status's receipt and the
+//    frame that shows it.
 import { encode } from "@msgpack/msgpack";
 import { readFileSync } from "node:fs";
 import type { BrowserContext, Page } from "./test";
@@ -158,4 +159,46 @@ test("a mark takes no place: the last block of every strip section still fills i
     getComputedStyle([...s.children].filter(c => !(c as HTMLElement).hidden).at(-1)!).flexGrow));
   expect(grow.length).toBeGreaterThan(3);
   expect(new Set(grow)).toEqual(new Set(["1"]));
+});
+
+test("a status received but not yet shown decides the safety keys (Codex R801 MT-I284)", async ({ page, context }) => {
+  await open(page, context);
+  await expect(estopKey(page)).toHaveAccessibleName("Reset E-Stop");
+  await expect(estopKey(page)).toBeEnabled();
+  await ctl({ op: "quiet", on: true });
+  // from here on the page draws nothing until it is let go
+  await page.evaluate(() => {
+    const w = window as unknown as { __draw: () => void }, raf = window.requestAnimationFrame.bind(window), held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = cb => -held.push(cb);
+    w.__draw = () => { window.requestAnimationFrame = raf; held.forEach(cb => raf(cb)); };
+  });
+  await ctl({ op: "raw", frame: { type: "status_delta", armed: true, data: ON, errors: [[6, "R801 received"]] } });
+  await expect.poll(() => page.evaluate(() => Object.values(localStorage).some(x => x.includes("R801 received")))).toBe(true);
+  await expect(estopKey(page), "the old picture").toHaveAccessibleName("Reset E-Stop");
+  const press = async () => {
+    await ctl({ op: "clearCmds" });
+    await page.keyboard.press("Escape");
+    for (const key of [estopKey(page), page.locator('.strip [data-control="machineOn"]')]) {
+      const b = (await key.boundingBox())!;
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    }
+    await expect.poll(async () => ((await ctl({ op: "lastCmds" })) as { cmds: Array<{ cmd: string }> }).cmds.map(c => c.cmd).filter(c => /^(estop|machine_)/.test(c)))
+      .toEqual(["estop", "estop", "machine_off"]);
+  };
+  await press();
+  await page.evaluate(() => (window as unknown as { __draw: () => void }).__draw());
+  await expect(estopKey(page)).not.toHaveAccessibleName("Reset E-Stop");
+  await press();
+});
+
+test("a viewer that falls away after it was there is said (Codex R801 MT-I285)", async ({ page, context }) => {
+  await open(page, context);
+  const mark = page.locator('[data-display-part="viewer"][data-display-beat]');
+  await expect(mark).toHaveCount(1);
+  const at = Number(await mark.getAttribute("data-display-beat"));
+  await expect.poll(async () => Number(await mark.getAttribute("data-display-beat")), "one checked beat with it").toBeGreaterThan(at + 1);
+  expect(await breakPart(page, "ThreeViewer", "render")).toBe(true);
+  await expect(mark).toHaveCount(0);
+  await expect(alarm(page)).toContainText("Display stopped");
+  await expectSafetyLive(page);
 });

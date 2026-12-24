@@ -551,6 +551,14 @@ let _connGen = 0;
 let _pendingGen = -1;
 /** A status of the current connection was adopted (see above). */
 export const statusFresh = ref(false);
+/** The newest status data RECEIVED on this connection — the one that still
+ *  waits for its frame, else the adopted one; undefined before the first. For
+ *  a decision at a press (machineState.ts, Codex R801 MT-I284), never for a
+ *  display: what is shown changes with the adoption. */
+export function newestStatusData(): Record<string, any> | undefined {
+  if (_pendingStatus && _pendingGen === _connGen) return _pendingStatus.data;
+  return statusFresh.value ? status.value?.data : undefined;
+}
 
 /** The oldest socket receipt (global clock) of the frames folded into this
  *  flushed status object; undefined for a status no frame carried (a merge

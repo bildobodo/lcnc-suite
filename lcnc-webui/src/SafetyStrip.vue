@@ -7,7 +7,7 @@ import { Lock, LockOpen, TriangleAlert, Power, BookOpen } from "lucide-vue-next"
 import { NO_VALUE } from "./format";
 import { usePermissions, usePermissionReasons } from "./permissions";
 // the machine's state from the store itself, never through App (machineState.ts)
-import { estopResets, isEnabled, isEstop } from "./machineState";
+import { estopResets, isEnabled, isEstop, pressPowersOff, pressResets } from "./machineState";
 import {
   INTERP_IDLE, INTERP_READING, INTERP_PAUSED, INTERP_WAITING,
   TASK_MODE_MANUAL, TASK_MODE_AUTO, TASK_MODE_MDI,
@@ -101,7 +101,8 @@ const overridesActive = computed(() =>
 //
 // Each press is its OWN gesture, kept per pointer (Codex R420 MT-I01): its
 // action is decided at its press — "estop" when the button reads E-Stop, sent
-// at once; "reset" when it reads Reset — and its click (a tap, a mouse) ends
+// at once; "reset" when it reads Reset and no newer status says otherwise
+// (`pressResets`) — and its click (a tap, a mouse) ends
 // exactly that gesture. A press that stopped the machine never becomes a
 // Reset, however late its click and whatever another pointer does meanwhile;
 // a Reset needs a press that BEGAN on Reset; a new press of the same pointer
@@ -115,7 +116,7 @@ let estopGestureSeq = 0;
 const ESTOP_GESTURE_KEEP_MS = 2000;   // a gesture whose click never came (the panel's long press) is forgotten
 function onEstopPointerDown(e: PointerEvent) {
   if (e.pointerType === "mouse" && e.button !== 0) return;
-  const action = estopResets.value ? "reset" : "estop";
+  const action = pressResets() ? "reset" : "estop";
   const g = { action, seq: ++estopGestureSeq } as const;
   estopGestures.set(e.pointerId, g);
   const pid = e.pointerId;
@@ -132,7 +133,7 @@ function onEstopPointerDown(e: PointerEvent) {
 }
 function onEstopClick(e: MouseEvent) {
   if (e.detail === 0) {                       // a keyboard or assistive activation
-    if (estopResets.value) emit("estopReset"); else emit("estop");
+    if (pressResets()) emit("estopReset"); else emit("estop");
     return;
   }
   const pid = (e as PointerEvent).pointerId;
@@ -142,7 +143,7 @@ function onEstopClick(e: MouseEvent) {
   const g = key !== undefined ? estopGestures.get(key) : undefined;
   if (g === undefined) return;                // no press of this pointer began here: nothing
   estopGestures.delete(key!);
-  if (g.action === "reset" && estopResets.value) emit("estopReset");
+  if (g.action === "reset" && pressResets()) emit("estopReset");
   // an "estop" gesture acted at its press: its click is consumed
 }
 function onEstopKeydown(e: KeyboardEvent) {
@@ -202,7 +203,7 @@ const codesLabel = computed(() =>
         <MachineBtn
           type="machineOn"
           :active="isEnabled"
-          @click="isEnabled ? emit('machineOff') : emit('machineOn')"
+          @click="pressPowersOff() ? emit('machineOff') : emit('machineOn')"
           class="safetyBtn"
           block
         >

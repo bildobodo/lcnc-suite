@@ -78,11 +78,18 @@ describe("the display guard", () => {
   const mark = (displayPart: string, displayBeat?: string) => ({ dataset: { displayPart, displayBeat } });
   const all = ["app", "safety", "setup"].map(p => mark(p, "7"));
   it("a mark behind the beat, or a part that is gone, is a display that stopped — named", () => {
-    expect(displayBehind(all, 7), "the viewer comes later").toBeNull();
-    expect(displayBehind([...all, mark("viewer", "7")], 7)).toBeNull();
-    expect(displayBehind([...all, mark("viewer", "6")], 7)).toBe("viewer");
-    expect(displayBehind([mark("app"), ...all.slice(1)], 7)).toBe("app");
-    for (const gone of [0, 1, 2]) expect(displayBehind(all.filter((_, k) => k !== gone), 7)).toBe(["app", "safety", "setup"][gone]);
+    const behind = (marks: ReturnType<typeof mark>[], seen = new Set<string>()) => displayBehind(marks, 7, seen);
+    expect(behind([...all, mark("viewer", "7")])).toBeNull();
+    expect(behind([...all, mark("viewer", "6")])).toBe("viewer");
+    expect(behind([mark("app"), ...all.slice(1)])).toBe("app");
+    for (const gone of [0, 1, 2]) expect(behind(all.filter((_, k) => k !== gone))).toBe(["app", "safety", "setup"][gone]);
+  });
+  it("the viewer may load late, but once seen it has to stay (Codex R801 MT-I285)", () => {
+    const seen = new Set<string>();
+    expect(displayBehind(all, 7, seen), "still loading").toBeNull();
+    expect(displayBehind([...all, mark("viewer", "7")], 7, seen)).toBeNull();
+    expect(displayBehind(all, 7, seen), "gone").toBe("viewer");
+    expect(displayBehind([...all, mark("viewer", "7")], 7, seen), "back").toBeNull();
   });
   it("an error is said at once, then once per 10 s with how often it came", () => {
     const m = new Map<string, { at: number; n: number }>();

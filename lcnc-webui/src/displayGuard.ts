@@ -41,18 +41,20 @@ export function reportVueErrors(app: App): void {
   };
 }
 
-/** The parts that are always there (the viewer comes later). */
+/** The parts that are always there. The viewer loads later: from its first
+ *  mark on it belongs to them (Codex R801 MT-I285). */
 const PARTS = ["app", "safety", "setup"];
 /** The part of the page whose update did not reach its end (its mark is
  *  behind the beat) or that is gone; null: the display is live. */
-export function displayBehind(marks: ArrayLike<{ dataset: { displayBeat?: string; displayPart?: string } }>, beat: number): string | null {
+export function displayBehind(marks: ArrayLike<{ dataset: { displayBeat?: string; displayPart?: string } }>, beat: number, seen: Set<string>): string | null {
   const live = new Set<string>();
   for (let i = 0; i < marks.length; i++) {
     const { displayBeat: at, displayPart: part = "" } = marks[i]!.dataset;
     if (at !== String(beat)) return part;
     live.add(part);
+    seen.add(part);
   }
-  return PARTS.find(p => !live.has(p)) ?? null;
+  return [...PARTS, ...seen].find(p => !live.has(p)) ?? null;
 }
 
 export const DISPLAY_STOPPED = "Display stopped — do not trust its values. Stop with the machine's E-Stop, then reload.";
@@ -75,11 +77,12 @@ let timer: ReturnType<typeof setInterval> | null = null;
 export function startDisplayGuard(): void {
   if (timer !== null) return;
   let missed = 0, said = false;
+  const seen = new Set<string>();
   timer = setInterval(() => {
     if (document.hidden) { missed = 0; return; }
     displayBeat.value++;
     void nextTick().catch(() => {}).then(() => {
-      const part = displayBehind(document.querySelectorAll<HTMLElement>("[data-display-beat]"), displayBeat.value);
+      const part = displayBehind(document.querySelectorAll<HTMLElement>("[data-display-beat]"), displayBeat.value, seen);
       missed = part !== null ? missed + 1 : 0;
       if (missed < MISSED) { if (!missed && said) { said = false; document.getElementById("display-stopped")?.remove(); } return; }
       showStopped();
