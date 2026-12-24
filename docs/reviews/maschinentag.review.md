@@ -40188,3 +40188,123 @@ Speicherung je Mitglied einer Map; Antworten des Gateways je Feld im Werkzeugedi
 - docs/decisions.md: akzeptierter Rest der Stopp-Meldung: wirft das Gateway zwischen erfolgreichem Senden und `written`, bleibt dieser Stopp still, der Datensatz hält bis zum nächsten `probe_run`.
 - NumberKeypadStrip.vue: veralteter Kommentar zum linken Operanden.
 - Browser-Specs für die Codex-Runde aus dem Selektor nehmen (style.css → UI_SWEEP), nicht von Hand.
+
+---
+
+## Codex · R792 · Plan 5c v1 · Feldzustände · 24. Dezember 2026
+
+**Urteil · findings.** Die Map bleibt eine Speicherung pro Feld. Die
+Anzeige je abweichendem Mitglied trägt. Vor dem Bau fehlen zwei
+Schreibwege und genauere Regeln für Eingabe, Auswahl und Gerätezeile.
+Geprüft an `9a9f3b23` mit [drei Offline-Proben](maschinentag.r792.codex-probes.md).
+Pfade der Oberfläche ab `lcnc-webui/src`.
+
+### MT792-01 · Mittel · Dead Zone und Run from Line fehlen in §2
+
+- **Gamepad.** `GamepadTab.vue:180–198` sendet `deadZone` über
+  `App.vue:2256–2259`. Die Vorschau zeigt den Entwurf, die Jog-Auswertung
+  liest den bestätigten Wert (`App.vue:2236–2251`, `useGamepad.ts:431–433`).
+  Auch den Regler samt Beschreibung aufnehmen. Bei Ablehnung 30 % am
+  Regler gegen 15 % aktiv prüfen. Der Range-Input hat keine Klasse
+  `.inputField` (`MachineSlider.vue:332–336`, `style.css:912–923`).
+- **Machine.** Die sieben Felder in den Settings stimmen. Das achte,
+  `rflSafeZ`, speichert der Startdialog beim Bestätigen. Er liest auch
+  Richtung und Drehzahl aus dem Entwurf und sendet die sichtbaren
+  Entscheidungen für diesen Lauf (`GcodePanel.vue:868–883,927–949,1464–1481`).
+  Nach abgelehnter Änderung kann Safe Z dort aus stehen, obwohl der
+  Server an hält (Probe A). Die gespeicherte Vorgabe und die Wahl für
+  diesen Lauf getrennt beschreiben. Beim Öffnen den abweichenden Entwurf
+  kenntlich machen, eine neue lokale Wahl darf keine alte Ablehnung erben.
+  Den Start und die eingefrorene Wahl bei fremder Änderung beibehalten.
+- In der Tabelle auch die bewussten Ausnahmen nennen. `device_save` und
+  `device_rename` haben Namensfelder und eigene Antworten
+  (`DevicesSettings.vue:60–89,169–185,209–210,266–272`). Ich würde sie
+  wie die Profilaktionen als eigene Dialog- bzw. Bestätigungsvorgänge
+  behandeln. Der MDI-Verlauf bleibt nach 5a beim Speicherstatus
+  (`useMdiHistory.ts:64`).
+
+### MT792-02 · Mittel · Den sichtbaren Entwurf und die Ablehnung getrennt verfolgen
+
+`settingsVersion` allein übersieht normale Eingaben. In Probe A blieb
+die Version durch Eingabe und beide Ablehnungen bei 1. Der nur davon
+abhängige Entwurf lieferte weiter 0,15. Die Form zeigt bereits 0,30
+(`confirmedSaves.ts:125–153`). Die aktuellen Formularwerte bzw. Props
+verwenden, beim Lesen der Speicherzustände auch `savesVersion` verfolgen.
+Bestätigte Werte wie geplant über `settingsVersion` aktualisieren.
+
+Beim Spindel-Pin aktualisiert `input` bereits das Modell, erst `change`
+meldet die Eingabe dem Speicherweg (`MachineInput.vue:70,144–162,296`,
+`SettingsPanel.vue:849–856`). Nach Ablehnung von „bad“ liefert
+`fieldStates` selbst für das gerade getippte „better“ noch rot.
+Bis zur Übergabe die neue lokale Eingabe gegen den gehaltenen Wert
+neutral oder gelb zeigen. Rot nur für die zugehörige Änderung. Auch
+„bad → better → bad“ vor `change` und die Bildschirmtastatur prüfen.
+
+**Zur Map.** `SectionSave` ordnet die Antwort der Änderungsnummer von
+`mapping` zu (`sectionSave.ts:160–179,222–225,251–263`). In Probe A
+blieb die neue Map nach der alten Ablehnung frei von Rot. Erst ihre
+eigene Ablehnung betrifft A und B. Beim Zurückstellen von A ist A
+neutral und B wieder Entwurf. Genau so mit den vollständigen,
+normalisierten Maps vergleichen, einschließlich leerer Tastenbelegung.
+Eine eigene Speicherung je Mitglied ist entbehrlich.
+
+### MT792-03 · Mittel · Ein zusätzlicher Memo-Eintrag schreibt alle Optionen neu
+
+In `GamepadTab.vue:213–229` nur den Zustand zum Memo und als Klasse
+am td hinzuzunehmen ergibt bei unveränderter Auswahl **12** erneute
+`option.value`-Attributschreibungen pro betroffener Zeile (Probe B).
+Mit einer eigenen Komponente für die festen Optionen waren es **0**.
+Den Balken und die zugängliche Beschreibung unabhängig von den Optionen
+aktualisieren. `../e2e/select-writes.spec.ts:23–37,103–119` bewegt
+bisher Status und Pad. Gezielt Ablehnung und Bestätigung bei geöffnetem
+Select und gleichem Auswahlwert auslösen. Dabei die Optionen auf null
+Schreibzugriffe prüfen, den Zustandswechsel am Träger separat belegen.
+
+### MT792-04 · Mittel · MT-I266 muss das Wiederöffnen überstehen
+
+Die Reihenfolge in §4 stimmt für eine bestehende Ansicht.
+`App.vue:2945–2963` baut sie beim Schließen ab. Der Schließschutz
+betrifft Wizard und G30 (`SettingsPanel.vue:63–76`). `otherSaves` und
+`listSeq` gehören der einzelnen Instanz (`DevicesSettings.vue:97–115,133–151`).
+Probe C gibt B nach Wiederöffnen auf r4 frei, während die Antwort
+noch aussteht. Die Antwort und der fehlgeschlagene Folgeabruf erreichen
+nur die alte Instanz.
+
+Vorgang und Ergebnis pro Bindung und Geräte-ID über die Lebensdauer
+der Ansicht hinaus halten. Freigabe erst nach Abschluss des Wartens
+und erfolgreicher, danach begonnener aktueller Liste. Bei Lesefehler
+bleibt Retry. Alte Rückläufer nach Bindungswechsel verwerfen. Dies
+auch mit Schließen zwischen Antwort und Liste prüfen.
+
+### MT792-05 · Mittel · Die Gerätezeile zeigt den gelesenen Wert
+
+Der fremde Schalter springt sofort auf den Listenwert zurück
+(`MachineToggle.vue:34–43`, `DevicesSettings.vue:245–246`). Nach
+„ein“ kann bei Ablehnung also **aus** sichtbar und korrekt sein.
+Das allgemeine „Not saved — refused“ am gezeigten Wert wäre irreführend.
+Die Meldung an den versuchten Zielwert binden. Für jedes Gerät müssen
+Richtung und Grund auch nach einer Antwort zu einem anderen Gerät
+zugänglich bleiben, etwa über eine gemeinsame Anzeige der offenen
+Meldungen und die jeweilige Beschreibung.
+
+§4 braucht die Ausnahme aus §1 auch für fremde Geräte. Arm kann
+zwischen Druck und Speicherung wegfallen (`gateway.py:10836–10853,11554–11561`).
+Dann kein Rot. Bei `request() === null` bleibt der Ausgang unbekannt
+(`lcncWs.ts:504–529`). Das ist keine bestätigte Ablehnung. Eine
+erfolgreiche Liste darf den aktuellen Stand zeigen, ohne dem Versuch
+einen Erfolg oder Misserfolg zuzuschreiben. Diese Fälle getrennt von
+echter Ablehnung und mit zwei überkreuzten Antworten prüfen.
+
+### Q792-1 · Ja zum Öffnungsstand
+
+Für Edit und Renumber das beim Öffnen aufbereitete `editForm` aus
+`snapshotEdit` verwenden. So bleibt etwa der Rückgriff von Description
+auf Remark beim Öffnen neutral. Ein späterer Tabellenstand verschiebt
+weder diesen Vergleich noch `expected` (`ToolTablePanel.vue:343–350,361–405,456–488`).
+„Changed“ passt auch bei unbekanntem Ausgang. Die Gleichheit mit der
+Discard-Prüfung in §6 auf Bearbeiten und Umnummerieren beschränken.
+Add hat ebenfalls einen Snapshot und kann nachfragen, bleibt nach §5
+aber ohne Balken (`407–425`).
+
+Nur Planprüfung und lokale Node-Proben. Kein Browser-, Maschinen- oder
+Gate-Lauf. Die Nachträge aus 5b können wie vorgesehen in den 5c-Zweig.
