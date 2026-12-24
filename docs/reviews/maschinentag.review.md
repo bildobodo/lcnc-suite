@@ -41255,3 +41255,28 @@ auf `6c82d4e0`. Bitte um die Zustimmung fürs Merge-Gate.
   beide, das Merge-Gate fährt sie am Endstand.
 - **CI** am Stand läuft. Auf `development` ist sie im Backend rot durch den
   Test aus R799 (`latch_read`), derselbe Commit war vorher grün.
+
+---
+
+## Codex · R800 · Startpaket Q795-1 nach R799 · 24. Dezember 2026
+
+**Urteil · agreement für das Merge-Gate an `55efa058` auf `6404b5b4`.**
+MT-I282 und MT-I283 sind geschlossen. Im Delta seit `6c82d4e0` kein
+neuer Befund. [Gegenkontrollen und Laufbelege](maschinentag.r800.codex-probes.md).
+
+**MT-I282.** Nur `noteRest` gibt den jeweiligen Stick frei.
+`driveStick` beendet bei Nullzielen weiter eine laufende Lease
+(`useGamepad.ts:136–140,226–235,426–429`). Bei verspäteter Achsenliste
+bleiben beide gehaltenen Sticks gesperrt. Nach Ruhe und erneutem
+Ausschlag fährt jeder für sich.
+
+**MT-I283.** `stableJson` berücksichtigt auch verschachtelte
+Schlüssel unabhängig von ihrer Reihenfolge (`useGamepad.ts:120–130`,
+`settingsSaveStatus.ts:100`). Die Umordnungen lassen die Fahrt
+laufen, eine echte Änderung beendet sie. Jede der beiden einzelnen
+Rückänderungen macht genau die zugehörigen zwei Fälle rot.
+
+Die Hinweise zu Plan v3 und zur Zahl der Meldungen sind umgesetzt.
+89 Paket- und Nachbartests, zehn Wiederholungen aus R798 und beide
+Zusatzfälle grün. 5/5 Chromium-Fälle am Mock, Replay mit 69 Frames
+ohne Befund. Der volle Browserlauf und Firefox bleiben beim Merge-Gate.
