@@ -36,7 +36,7 @@ import {
   handleToolTableChanged, handleViewerGcode, handleViewerGcodeReady, handleViewerInit,
 } from "./ws/bulkData";
 import {
-  handleStatusError, handleStatusMessage, handleStartAskVoided, noteBulkData,
+  book, handleStatusError, handleStatusMessage, handleStartAskVoided, noteBulkData,
   noteFrameSample, noteHeartbeatSent, notePong, pushMessage,
   rebaseStatusDelta, resetOnClose, safetyTrip, noteVisibility, noteConnectionEdge,
 } from "./ws/statusStore";
@@ -385,8 +385,10 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
 
     if (msg.type === "status") {
       // a heartbeat's answer: the round trip timed in the worker (viewerPerf)
-      if (msg.timing) noteHeartbeatReply(rx, msg.timing.server_ms, msg.timing.hb_seq, msg.timing.g_mono_ms, msg.timing.g_pid);
-      noteStatusReceived(msg);   // its publication's stamp (the action rows' recording bound)
+      book("heartbeat_reply", () => {
+        if (msg.timing) noteHeartbeatReply(rx, msg.timing.server_ms, msg.timing.hb_seq, msg.timing.g_mono_ms, msg.timing.g_pid);
+      });
+      book("received", () => noteStatusReceived(msg));   // its publication's stamp (the action rows' recording bound)
       // its age runs from the worker's receipt, at its earliest time on this
       // page's clock (the two-way relation, Codex R186) — none without one
       handleStatusMessage(msg, receiptOnPage(rx), typeof rx === "number" ? rx : undefined);

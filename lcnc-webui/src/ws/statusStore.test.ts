@@ -71,6 +71,26 @@ describe("status rAF batcher", () => {
   });
 });
 
+describe("the status is stored whatever its bookkeeping does (review F3)", () => {
+  const PARTS: Array<[string, string]> = [["timing", "timing"], ["messages", "errors"], ["carried", "toolsetter_booking"],
+    ["trip", "safety_trip"], ["preview", "preview_tool_basis"], ["records", "preview_origin"], ["flags", "preview_table_stale"],
+    ["run_from_line", "rfl_spindle_open"], ["config", "config_warning"]];
+  it.each(PARTS)("a throw in %s (%s) keeps neither the status nor the other parts", (part, field) => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const msg: Record<string, unknown> = { type: "status", data: { n: 7 }, reader_stale: true };
+    if (part !== "messages") msg.errors = [[OPERATOR_ERROR, "still said"]];
+    Object.defineProperty(msg, field, { enumerable: true, configurable: true, get() { throw new Error(`broken ${field}`); } });
+    handleStatusMessage(msg);
+    flushRaf();
+    expect(status.value?.data).toEqual({ n: 7 });
+    expect(statusFresh.value).toBe(true);
+    if (part !== "flags") expect(readerStale.value).toBe(true);
+    if (part !== "messages") expect(messages.value.map(m => m.text)).toContain("still said");
+    expect(said).toHaveBeenCalledWith(`[status] ${part}:`, expect.any(Error));
+    said.mockRestore();
+  });
+});
+
 describe("the receipt of the frame that supplies a flush (Codex R742 Q742-1 (i))", () => {
   const adoption = () => statusAdoptionOf(status.value)!;
 

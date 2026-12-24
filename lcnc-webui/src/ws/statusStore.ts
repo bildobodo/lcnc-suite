@@ -18,6 +18,7 @@ import { parsePreviewOrigin, parseRunBasis, type PreviewOrigin, type RunBasis } 
 import { parseDriftDecision, type DriftDecision } from "../viewer/driftWait";
 import { parseCoordBasis, type CoordBasis } from "../coordBasisView";
 import { emitTelemetry } from "./telemetry";
+import { errorDue } from "../displayGuard";
 import type { CalCandidate, ProbeCalibration } from "../calibrationView";
 import type { ProbeBooking } from "../probeMachine";
 
@@ -673,6 +674,20 @@ export function rebaseStatusDelta(msg: any): boolean {
   return true;
 }
 
+/** One block of a frame's bookkeeping. What throws in it ends there: the
+ *  status itself is always stored (24.12.2026, review F3 — ~240 lines of
+ *  bookkeeping ran before it, one throw per frame kept the page on its last
+ *  state with the connection up). Said once per part and 10 s. */
+export function book(part: string, block: () => void): void {
+  try { block(); } catch (e) {
+    const n = errorDue(`status:${part}`, performance.now());
+    if (!n) return;
+    console.error(`[status] ${part}:`, e);
+    const err = e as { message?: unknown; stack?: unknown } | null;
+    emitTelemetry("error.status_part", { part, msg: String(err?.message ?? e).slice(0, 300), stack: String(err?.stack ?? "").slice(0, 1500), n });
+  }
+}
+
 /** The full former `status` branch of onFrame — behavior preserved verbatim.
  *  `rx` is the frame's socket receipt in the WS worker on the page's clock:
  *  the oldest receipt folded into a flush travels with it (`statusReceiptOf`).
@@ -680,241 +695,262 @@ export function rebaseStatusDelta(msg: any): boolean {
  *  supplies the flush names its receipt in the adoption (`lastReceipt`). */
 export function handleStatusMessage(msg: any, rx?: number, rxWorker?: number): void {
   if (typeof rx === "number" && rx > 0 && (_pendingRx === 0 || rx < _pendingRx)) _pendingRx = rx;
-  // Only act on status messages that carry timing (heartbeat-triggered).
-  // Plain status messages arrive first and must NOT consume _rtSentAt.
-  if (msg.timing) {
-    if (_rtSentAt > 0) {
-      const rtMs = performance.now() - _rtSentAt;
-      latency.value = Math.round(rtMs);
-      _rtSentAt = 0;
-      _pushSample("rt", rtMs);
-      _pushSample("server", msg.timing.server_ms);
-      _pushSample("network", rtMs - msg.timing.server_ms);
+  book("timing", () => {
+    // Only act on status messages that carry timing (heartbeat-triggered).
+    // Plain status messages arrive first and must NOT consume _rtSentAt.
+    if (msg.timing) {
+      if (_rtSentAt > 0) {
+        const rtMs = performance.now() - _rtSentAt;
+        latency.value = Math.round(rtMs);
+        _rtSentAt = 0;
+        _pushSample("rt", rtMs);
+        _pushSample("server", msg.timing.server_ms);
+        _pushSample("network", rtMs - msg.timing.server_ms);
+      }
+      const t = msg.timing;
+      if (t.cycle_ms != null) _pushSample("cycle", t.cycle_ms);
+      if (t.poll_ms != null) _pushSample("poll", t.poll_ms);
+      if (t.errors_ms != null) _pushSample("errors", t.errors_ms);
+      if (t.parse_ms != null) _pushSample("parse", t.parse_ms);
+      if (t.overhead_ms != null) _pushSample("overhead", t.overhead_ms);
+      if (t.encode_ms != null) _pushSample("encode", t.encode_ms);
+      if (t.shared_encode_ms != null) _pushSample("sharedEncode", t.shared_encode_ms);
+      _recomputeTimingStats();
     }
-    const t = msg.timing;
-    if (t.cycle_ms != null) _pushSample("cycle", t.cycle_ms);
-    if (t.poll_ms != null) _pushSample("poll", t.poll_ms);
-    if (t.errors_ms != null) _pushSample("errors", t.errors_ms);
-    if (t.parse_ms != null) _pushSample("parse", t.parse_ms);
-    if (t.overhead_ms != null) _pushSample("overhead", t.overhead_ms);
-    if (t.encode_ms != null) _pushSample("encode", t.encode_ms);
-    if (t.shared_encode_ms != null) _pushSample("sharedEncode", t.shared_encode_ms);
-    _recomputeTimingStats();
-  }
+  });
 
-  // Extract errors BEFORE rAF buffer to prevent message loss when
-  // a newer status overwrites _pendingStatus before the frame fires.
-  const errs: [number, string][] = msg.errors;
-  if (Array.isArray(errs) && errs.length > 0) {
-    for (const [kind, text] of errs) {
-      messages.value = [...messages.value, { id: _nextMsgId++, kind, text, ts: Date.now(), source: "linuxcnc" }];
-      unreadCount.value++;
+  book("messages", () => {
+    // Extract errors BEFORE rAF buffer to prevent message loss when
+    // a newer status overwrites _pendingStatus before the frame fires.
+    const errs: [number, string][] = msg.errors;
+    if (Array.isArray(errs) && errs.length > 0) {
+      for (const [kind, text] of errs) {
+        messages.value = [...messages.value, { id: _nextMsgId++, kind, text, ts: Date.now(), source: "linuxcnc" }];
+        unreadCount.value++;
+      }
+      persistMessages(messages.value);
     }
-    persistMessages(messages.value);
-  }
+  });
 
-  // Preserve tool_meta across batched messages — gateway sends it only
-  // once per tool change, so if a second status overwrites _pendingStatus
-  // before the rAF fires, the one-shot tool_meta would be lost forever.
-  // tool_meta lives at top level; tool_number stays inside data (it comes
-  // from linuxcnc.stat).
-  // The toolsetter booking rides only on a change: carried until the next
-  // one, connection-scoped (resetOnClose) — an old connection's booking
-  // never confirms a new instance (P2).
-  if (msg.toolsetter_booking !== undefined) _tsBooking = msg.toolsetter_booking;
-  else if (_tsBooking) msg.toolsetter_booking = _tsBooking;
-  // The calibration record, its candidate and the probe booking (P5): the
-  // same rule — null is a value (no candidate), absent is "as before".
-  for (const k of PROBE_STATE_KEYS) {
-    if (msg[k] !== undefined) _probeState[k] = msg[k];
-    else if (k in _probeState) msg[k] = _probeState[k];
-  }
-  if (msg.tool_meta && msg.data?.tool_number != null) {
-    _lastToolMeta = { num: msg.data.tool_number, meta: msg.tool_meta };
-  } else if (_lastToolMeta && msg.data?.tool_number === _lastToolMeta.num && !msg.tool_meta) {
-    msg.tool_meta = _lastToolMeta.meta;
-  }
-
-  // NOTE: the HTTP-fetched bulk channels are folded in at FLUSH time, not
-  // here — see _flushPending. Stamping on arrival would freeze whatever the
-  // carry held when the frame arrived, so a fetch that resolved while this
-  // frame sat in the rAF buffer would be overwritten by the older value.
-
-  // Sync sticky safety-trip state from every status message. Gateway
-  // includes the field while _unacked_trip is set; absence = no trip.
-  // Update synchronously (not via the rAF buffer) so the dialog opens
-  // on the first status after a trip without a frame of delay.
-  // Only reassign when the value actually changes (P4.3) — reassigning the ref
-  // each status allocated a fresh object AND re-triggered every watcher, even
-  // when the trip reason was identical.
-  if (msg.safety_trip) {
-    const trip = msg.safety_trip;
-    const id = typeof trip.id === "string" ? trip.id : undefined;
-    const before = safetyTrip.value;
-    if (before?.reason !== trip.reason || before?.id !== id) {
-      safetyTrip.value = id === undefined ? { reason: trip.reason } : { reason: trip.reason, id };
+  book("carried", () => {
+    // Preserve tool_meta across batched messages — gateway sends it only
+    // once per tool change, so if a second status overwrites _pendingStatus
+    // before the rAF fires, the one-shot tool_meta would be lost forever.
+    // tool_meta lives at top level; tool_number stays inside data (it comes
+    // from linuxcnc.stat).
+    // The toolsetter booking rides only on a change: carried until the next
+    // one, connection-scoped (resetOnClose) — an old connection's booking
+    // never confirms a new instance (P2).
+    if (msg.toolsetter_booking !== undefined) _tsBooking = msg.toolsetter_booking;
+    else if (_tsBooking) msg.toolsetter_booking = _tsBooking;
+    // The calibration record, its candidate and the probe booking (P5): the
+    // same rule — null is a value (no candidate), absent is "as before".
+    for (const k of PROBE_STATE_KEYS) {
+      if (msg[k] !== undefined) _probeState[k] = msg[k];
+      else if (k in _probeState) msg[k] = _probeState[k];
     }
-    const text = `Safety trip — ${tripReasonLabel(trip.reason)}`;
-    if (id !== undefined) _recordTripEvent(`safety-trip:${id}`, OPERATOR_ERROR, text);
-    // a gateway without trip ids: recorded where this page saw it begin
-    else if (before === null) pushMessage(OPERATOR_ERROR, text, "log");
-  } else if (safetyTrip.value !== null) {
-    safetyTrip.value = null;
-  }
-  const acked = msg.safety_trip_acked?.id;
-  if (typeof acked === "string" && _tripRecorded(`safety-trip:${acked}`)) {
-    _recordTripEvent(`safety-trip-ack:${acked}`, OPERATOR_TEXT, "Safety trip acknowledged");
-  }
-  const tb = msg.preview_tool_basis;
-  if (tb && typeof tb === "object" && Array.isArray(tb.xyz) && tb.xyz.length >= 3) {
-    const cur = previewToolBasis.value;
-    const xyz = [Number(tb.xyz[0]), Number(tb.xyz[1]), Number(tb.xyz[2])];
-    if (!cur || cur.version !== Number(tb.version) || cur.file !== String(tb.file ?? "")
-        || cur.xyz.some((v, i) => v !== xyz[i])) {
-      previewToolBasis.value = { file: String(tb.file ?? ""), version: Number(tb.version), xyz };
-      previewBasisPending.value = true;     // until bulkData applied (or needs nothing)
+    if (msg.tool_meta && msg.data?.tool_number != null) {
+      _lastToolMeta = { num: msg.data.tool_number, meta: msg.tool_meta };
+    } else if (_lastToolMeta && msg.data?.tool_number === _lastToolMeta.num && !msg.tool_meta) {
+      msg.tool_meta = _lastToolMeta.meta;
     }
-  } else if (previewToolBasis.value !== null) {
-    previewToolBasis.value = null;
-    previewBasisPending.value = true;
-  }
-  // Preview re-parse in flight — present while the gateway's worker runs,
-  // and (VP-I23) while the client still re-decodes the payload at a basis
-  // the gateway verified: the check is not over for the operator until the
-  // view shows its result — the same line, the same muted path.
-  const pfWire = msg.preview_failed;
-  const pf: PreviewFailed | null = pfWire && typeof pfWire === "object" && typeof pfWire.detail === "string"
-    && typeof pfWire.program_id === "string"
-    ? { programId: pfWire.program_id, file: String(pfWire.file ?? ""), why: String(pfWire.why ?? ""),
-        detail: pfWire.detail, job: typeof pfWire.job === "number" ? pfWire.job : null,
-        version: typeof pfWire.version === "number" ? pfWire.version : null }
-    : null;
-  const curPf = previewFailed.value;
-  if ((pf === null) !== (curPf === null) || (pf && curPf && (pf.job !== curPf.job || pf.programId !== curPf.programId
-      || pf.detail !== curPf.detail || pf.version !== curPf.version))) previewFailed.value = pf;
-  const piWire = msg.preview_invalid;
-  const pi: PreviewInvalid | null = piWire && typeof piWire === "object" && typeof piWire.program_id === "string"
-    && typeof piWire.version === "number" ? { programId: piWire.program_id, version: piWire.version } : null;
-  const curPi = previewInvalid.value;
-  if ((pi === null) !== (curPi === null) || (pi && curPi && (pi.programId !== curPi.programId || pi.version !== curPi.version)))
-    previewInvalid.value = pi;
-  const rvWire = msg.preview_revalidated;
-  const rv: PreviewInvalid | null = rvWire && typeof rvWire === "object" && typeof rvWire.program_id === "string"
-    && typeof rvWire.version === "number" ? { programId: rvWire.program_id, version: rvWire.version } : null;
-  const curRv = previewRevalidated.value;
-  if ((rv === null) !== (curRv === null) || (rv && curRv && (rv.programId !== curRv.programId || rv.version !== curRv.version)))
-    previewRevalidated.value = rv;
-  const prWire = msg.preview_refresh;
-  _frameHadRefresh = !!(prWire && typeof prWire === "object");
-  _noteParseSeen(_frameHadRefresh ? prWire : null, rx);
-  const pr = _frameHadRefresh ? prWire : (previewBasisPending.value
-    ? { reason: "tool_offset", file: previewToolBasis.value?.file ?? previewRefresh.value?.file ?? "",
-        expected_ms: null, started_ms: previewRefresh.value?.started_ms ?? null, queued: false, superseded: 0,
-        program_id: previewRefresh.value?.programId ?? null, first: false, phase: "running" }
-    : null);
-  if (pr && typeof pr === "object") {
-    const cur = previewRefresh.value;
-    const sameParse = !!cur && cur.started_ms === (pr.started_ms ?? null) && cur.file === String(pr.file ?? "");
-    const prId = typeof pr.program_id === "string" && pr.program_id ? pr.program_id : null;
-    const prPhase = typeof pr.phase === "string" ? pr.phase : "running";
-    if (!sameParse || cur!.reason !== String(pr.reason ?? "") || cur!.queued !== !!pr.queued
-        || cur!.superseded !== Number(pr.superseded ?? 0) || cur!.programId !== prId
-        || cur!.first !== (pr.first === true) || cur!.phase !== prPhase) {
-      previewRefresh.value = {
-        reason: String(pr.reason ?? ""), file: String(pr.file ?? ""),
-        programId: prId, first: pr.first === true, phase: prPhase,
-        expected_ms: typeof pr.expected_ms === "number" ? pr.expected_ms : null,
-        started_ms: typeof pr.started_ms === "number" ? pr.started_ms : null,
-        queued: !!pr.queued, superseded: Number(pr.superseded ?? 0),
-        seenAt: sameParse ? cur!.seenAt : performance.now(),
-      };
+
+    // NOTE: the HTTP-fetched bulk channels are folded in at FLUSH time, not
+    // here — see _flushPending. Stamping on arrival would freeze whatever the
+    // carry held when the frame arrived, so a fetch that resolved while this
+    // frame sat in the rAF buffer would be overwritten by the older value.
+  });
+
+  book("trip", () => {
+    // Sync sticky safety-trip state from every status message. Gateway
+    // includes the field while _unacked_trip is set; absence = no trip.
+    // Update synchronously (not via the rAF buffer) so the dialog opens
+    // on the first status after a trip without a frame of delay.
+    // Only reassign when the value actually changes (P4.3) — reassigning the ref
+    // each status allocated a fresh object AND re-triggered every watcher, even
+    // when the trip reason was identical.
+    if (msg.safety_trip) {
+      const trip = msg.safety_trip;
+      const id = typeof trip.id === "string" ? trip.id : undefined;
+      const before = safetyTrip.value;
+      if (before?.reason !== trip.reason || before?.id !== id) {
+        safetyTrip.value = id === undefined ? { reason: trip.reason } : { reason: trip.reason, id };
+      }
+      const text = `Safety trip — ${tripReasonLabel(trip.reason)}`;
+      if (id !== undefined) _recordTripEvent(`safety-trip:${id}`, OPERATOR_ERROR, text);
+      // a gateway without trip ids: recorded where this page saw it begin
+      else if (before === null) pushMessage(OPERATOR_ERROR, text, "log");
+    } else if (safetyTrip.value !== null) {
+      safetyTrip.value = null;
+    }
+    const acked = msg.safety_trip_acked?.id;
+    if (typeof acked === "string" && _tripRecorded(`safety-trip:${acked}`)) {
+      _recordTripEvent(`safety-trip-ack:${acked}`, OPERATOR_TEXT, "Safety trip acknowledged");
+    }
+  });
+
+  book("preview", () => {
+    const tb = msg.preview_tool_basis;
+    if (tb && typeof tb === "object" && Array.isArray(tb.xyz) && tb.xyz.length >= 3) {
+      const cur = previewToolBasis.value;
+      const xyz = [Number(tb.xyz[0]), Number(tb.xyz[1]), Number(tb.xyz[2])];
+      if (!cur || cur.version !== Number(tb.version) || cur.file !== String(tb.file ?? "")
+          || cur.xyz.some((v, i) => v !== xyz[i])) {
+        previewToolBasis.value = { file: String(tb.file ?? ""), version: Number(tb.version), xyz };
+        previewBasisPending.value = true;     // until bulkData applied (or needs nothing)
+      }
+    } else if (previewToolBasis.value !== null) {
+      previewToolBasis.value = null;
+      previewBasisPending.value = true;
+    }
+    // Preview re-parse in flight — present while the gateway's worker runs,
+    // and (VP-I23) while the client still re-decodes the payload at a basis
+    // the gateway verified: the check is not over for the operator until the
+    // view shows its result — the same line, the same muted path.
+    const pfWire = msg.preview_failed;
+    const pf: PreviewFailed | null = pfWire && typeof pfWire === "object" && typeof pfWire.detail === "string"
+      && typeof pfWire.program_id === "string"
+      ? { programId: pfWire.program_id, file: String(pfWire.file ?? ""), why: String(pfWire.why ?? ""),
+          detail: pfWire.detail, job: typeof pfWire.job === "number" ? pfWire.job : null,
+          version: typeof pfWire.version === "number" ? pfWire.version : null }
+      : null;
+    const curPf = previewFailed.value;
+    if ((pf === null) !== (curPf === null) || (pf && curPf && (pf.job !== curPf.job || pf.programId !== curPf.programId
+        || pf.detail !== curPf.detail || pf.version !== curPf.version))) previewFailed.value = pf;
+    const piWire = msg.preview_invalid;
+    const pi: PreviewInvalid | null = piWire && typeof piWire === "object" && typeof piWire.program_id === "string"
+      && typeof piWire.version === "number" ? { programId: piWire.program_id, version: piWire.version } : null;
+    const curPi = previewInvalid.value;
+    if ((pi === null) !== (curPi === null) || (pi && curPi && (pi.programId !== curPi.programId || pi.version !== curPi.version)))
+      previewInvalid.value = pi;
+    const rvWire = msg.preview_revalidated;
+    const rv: PreviewInvalid | null = rvWire && typeof rvWire === "object" && typeof rvWire.program_id === "string"
+      && typeof rvWire.version === "number" ? { programId: rvWire.program_id, version: rvWire.version } : null;
+    const curRv = previewRevalidated.value;
+    if ((rv === null) !== (curRv === null) || (rv && curRv && (rv.programId !== curRv.programId || rv.version !== curRv.version)))
+      previewRevalidated.value = rv;
+    const prWire = msg.preview_refresh;
+    _frameHadRefresh = !!(prWire && typeof prWire === "object");
+    _noteParseSeen(_frameHadRefresh ? prWire : null, rx);
+    const pr = _frameHadRefresh ? prWire : (previewBasisPending.value
+      ? { reason: "tool_offset", file: previewToolBasis.value?.file ?? previewRefresh.value?.file ?? "",
+          expected_ms: null, started_ms: previewRefresh.value?.started_ms ?? null, queued: false, superseded: 0,
+          program_id: previewRefresh.value?.programId ?? null, first: false, phase: "running" }
+      : null);
+    if (pr && typeof pr === "object") {
+      const cur = previewRefresh.value;
+      const sameParse = !!cur && cur.started_ms === (pr.started_ms ?? null) && cur.file === String(pr.file ?? "");
+      const prId = typeof pr.program_id === "string" && pr.program_id ? pr.program_id : null;
+      const prPhase = typeof pr.phase === "string" ? pr.phase : "running";
+      if (!sameParse || cur!.reason !== String(pr.reason ?? "") || cur!.queued !== !!pr.queued
+          || cur!.superseded !== Number(pr.superseded ?? 0) || cur!.programId !== prId
+          || cur!.first !== (pr.first === true) || cur!.phase !== prPhase) {
+        previewRefresh.value = {
+          reason: String(pr.reason ?? ""), file: String(pr.file ?? ""),
+          programId: prId, first: pr.first === true, phase: prPhase,
+          expected_ms: typeof pr.expected_ms === "number" ? pr.expected_ms : null,
+          started_ms: typeof pr.started_ms === "number" ? pr.started_ms : null,
+          queued: !!pr.queued, superseded: Number(pr.superseded ?? 0),
+          seenAt: sameParse ? cur!.seenAt : performance.now(),
+        };
+        _syncPreviewRefreshTimer();
+      }
+    } else if (previewRefresh.value !== null) {
+      previewRefresh.value = null;
       _syncPreviewRefreshTimer();
     }
-  } else if (previewRefresh.value !== null) {
-    previewRefresh.value = null;
-    _syncPreviewRefreshTimer();
-  }
-  // preview_origin / run_basis: reassigned only when the value changes (a
-  // watcher keyed on them must not fire 30 times a second).
-  const poKey = msg.preview_origin ? JSON.stringify(msg.preview_origin) : "";
-  if (poKey !== _previewOriginKey) {
-    _previewOriginKey = poKey;
-    previewOrigin.value = parsePreviewOrigin(msg.preview_origin);
-  }
-  const ddKey = msg.drift_decision ? JSON.stringify(msg.drift_decision) : "";
-  if (ddKey !== _driftDecisionKey) {
-    _driftDecisionKey = ddKey;
-    driftDecision.value = parseDriftDecision(msg.drift_decision);
-  }
-  const pwKey = msg.preview_wait ? JSON.stringify(msg.preview_wait) : "";
-  if (pwKey !== _previewWaitKey) {
-    _previewWaitKey = pwKey;
-    previewWait.value = parsePreviewWait(msg.preview_wait);
-  }
-  const cbKey = msg.coord_basis ? JSON.stringify(msg.coord_basis) : "";
-  if (cbKey !== _coordBasisKey) {
-    _coordBasisKey = cbKey;
-    coordBasis.value = parseCoordBasis(msg.coord_basis);
-  }
-  const rbKey = msg.run_basis ? JSON.stringify(msg.run_basis) : "";
-  if (rbKey !== _runBasisKey) {
-    _runBasisKey = rbKey;
-    runBasis.value = parseRunBasis(msg.run_basis);
-  }
-  const ts = msg.preview_table_stale;
-  if (ts && typeof ts === "object") {
-    const reason = String(ts.reason ?? ""), why = String(ts.why ?? "");
-    if (previewTableStale.value?.reason !== reason || previewTableStale.value?.why !== why) {
-      previewTableStale.value = { reason, why };
+  });
+
+  book("records", () => {
+    // preview_origin / run_basis: reassigned only when the value changes (a
+    // watcher keyed on them must not fire 30 times a second).
+    const poKey = msg.preview_origin ? JSON.stringify(msg.preview_origin) : "";
+    if (poKey !== _previewOriginKey) {
+      _previewOriginKey = poKey;
+      previewOrigin.value = parsePreviewOrigin(msg.preview_origin);
     }
-  } else if (previewTableStale.value !== null) {
-    previewTableStale.value = null;
-  }
-  // Reader staleness — set when gateway flag present, clear otherwise.
-  const stale = msg.reader_stale === true;
-  if (readerStale.value !== stale) readerStale.value = stale;
-
-  // Safety-chain completeness — reason string when present, null otherwise.
-  const sci = typeof msg.safety_chain_incomplete === "string" ? msg.safety_chain_incomplete : null;
-  if (safetyChainIncomplete.value !== sci) safetyChainIncomplete.value = sci;
-
-  const spindleOpen = msg.rfl_spindle_open != null;
-  if (spindleOpen && !_rflSpindleOpen) pushMessage(OPERATOR_DISPLAY, "Run from line: the spindle may still be running — check it");
-  _rflSpindleOpen = spindleOpen;
-
-  // RFL guard progress (rfl_status rides the status fanout; ts dedupes —
-  // the same phase repeats on every frame until the next one). Failures →
-  // operator error; key progress phases → display message, so the operator
-  // sees what the machine is doing during the pre-measure sequence.
-  const rfl = msg.rfl_status;
-  if (rfl && rfl.ts !== _lastRflTs) {
-    _lastRflTs = rfl.ts;
-    // the sequence's id and attempt (start message v3 §D.2): the page's
-    // start attempt ends on ITS sequence's status only
-    rflStatus.value = { phase: String(rfl.phase ?? ""), ok: rfl.ok !== false, error: typeof rfl.error === "string" ? rfl.error : "",
-                        seq_id: typeof rfl.seq_id === "number" ? rfl.seq_id : undefined,
-                        attempt: typeof rfl.attempt === "number" ? rfl.attempt : null };
-    const phaseText: Record<string, string> = {
-      measuring: "Run-from-line: measuring tool via MDI…",
-      safe_z: "Run-from-line: retracting to safe Z…",
-      starting: "Run-from-line: starting program…",
-    };
-    if (rfl.ok === false) {
-      pushMessage(OPERATOR_ERROR, `Run-from-line ${rfl.phase}: ${rfl.error || "failed"}`);
-    } else if (phaseText[rfl.phase]) {
-      pushMessage(OPERATOR_DISPLAY, phaseText[rfl.phase]!, "status");
+    const ddKey = msg.drift_decision ? JSON.stringify(msg.drift_decision) : "";
+    if (ddKey !== _driftDecisionKey) {
+      _driftDecisionKey = ddKey;
+      driftDecision.value = parseDriftDecision(msg.drift_decision);
     }
-  }
-
-  const cw = msg.config_warning;
-  if (cw) {
-    const units = cw.units === true;
-    if (configWarning.value?.reason !== cw.reason || configWarning.value?.units !== units) {
-      configWarning.value = { reason: cw.reason, units };
+    const pwKey = msg.preview_wait ? JSON.stringify(msg.preview_wait) : "";
+    if (pwKey !== _previewWaitKey) {
+      _previewWaitKey = pwKey;
+      previewWait.value = parsePreviewWait(msg.preview_wait);
     }
-  } else if (configWarning.value !== null) {
-    configWarning.value = null;
-  }
+    const cbKey = msg.coord_basis ? JSON.stringify(msg.coord_basis) : "";
+    if (cbKey !== _coordBasisKey) {
+      _coordBasisKey = cbKey;
+      coordBasis.value = parseCoordBasis(msg.coord_basis);
+    }
+    const rbKey = msg.run_basis ? JSON.stringify(msg.run_basis) : "";
+    if (rbKey !== _runBasisKey) {
+      _runBasisKey = rbKey;
+      runBasis.value = parseRunBasis(msg.run_basis);
+    }
+  });
+
+  book("flags", () => {
+    const ts = msg.preview_table_stale;
+    if (ts && typeof ts === "object") {
+      const reason = String(ts.reason ?? ""), why = String(ts.why ?? "");
+      if (previewTableStale.value?.reason !== reason || previewTableStale.value?.why !== why) {
+        previewTableStale.value = { reason, why };
+      }
+    } else if (previewTableStale.value !== null) {
+      previewTableStale.value = null;
+    }
+    // Reader staleness — set when gateway flag present, clear otherwise.
+    const stale = msg.reader_stale === true;
+    if (readerStale.value !== stale) readerStale.value = stale;
+
+    // Safety-chain completeness — reason string when present, null otherwise.
+    const sci = typeof msg.safety_chain_incomplete === "string" ? msg.safety_chain_incomplete : null;
+    if (safetyChainIncomplete.value !== sci) safetyChainIncomplete.value = sci;
+  });
+
+  book("run_from_line", () => {
+    const spindleOpen = msg.rfl_spindle_open != null;
+    if (spindleOpen && !_rflSpindleOpen) pushMessage(OPERATOR_DISPLAY, "Run from line: the spindle may still be running — check it");
+    _rflSpindleOpen = spindleOpen;
+
+    // RFL guard progress (rfl_status rides the status fanout; ts dedupes —
+    // the same phase repeats on every frame until the next one). Failures →
+    // operator error; key progress phases → display message, so the operator
+    // sees what the machine is doing during the pre-measure sequence.
+    const rfl = msg.rfl_status;
+    if (rfl && rfl.ts !== _lastRflTs) {
+      _lastRflTs = rfl.ts;
+      // the sequence's id and attempt (start message v3 §D.2): the page's
+      // start attempt ends on ITS sequence's status only
+      rflStatus.value = { phase: String(rfl.phase ?? ""), ok: rfl.ok !== false, error: typeof rfl.error === "string" ? rfl.error : "",
+                          seq_id: typeof rfl.seq_id === "number" ? rfl.seq_id : undefined,
+                          attempt: typeof rfl.attempt === "number" ? rfl.attempt : null };
+      const phaseText: Record<string, string> = {
+        measuring: "Run-from-line: measuring tool via MDI…",
+        safe_z: "Run-from-line: retracting to safe Z…",
+        starting: "Run-from-line: starting program…",
+      };
+      if (rfl.ok === false) {
+        pushMessage(OPERATOR_ERROR, `Run-from-line ${rfl.phase}: ${rfl.error || "failed"}`);
+      } else if (phaseText[rfl.phase]) {
+        pushMessage(OPERATOR_DISPLAY, phaseText[rfl.phase]!, "status");
+      }
+    }
+  });
+
+  book("config", () => {
+    const cw = msg.config_warning;
+    if (cw) {
+      const units = cw.units === true;
+      if (configWarning.value?.reason !== cw.reason || configWarning.value?.units !== units) {
+        configWarning.value = { reason: cw.reason, units };
+      }
+    } else if (configWarning.value !== null) {
+      configWarning.value = null;
+    }
+  });
 
   // Buffer status as plain data — flush to reactive ref once per rAF.
   // When messages queue up, only the latest triggers Vue reactivity.
