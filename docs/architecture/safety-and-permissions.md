@@ -715,11 +715,19 @@ joint jog before homing in E.
   never unread). The line comes from the panel that names the button
   (`runLineChange` → `StartContext.runLine`). Resume and Pause are decided
   first; Step is its own action and is not touched.
-- *A new reading of the pad is no press* (Codex R797 MT797-01): when the pad's
-  profile or an axis inversion changes in content under the hand (another
-  device's save, a reconnect), every pad jog ends and nothing STARTS — no
-  stick, D-pad, Start, Resume, Home All, coolant — until the pad was at rest
-  once. E-Stop, Abort, Pause and Spindle Stop pass (`startsWait`).
+- *The pad starts nothing by itself* (Codex R797 MT797-01, R798 MT798-01 to
+  -03; `useGamepad.ts`). A BUTTON acts on a physical press: the raw frame before
+  is read under the CURRENT profile, so a held button that a saved profile gives
+  another name is no press, and a button pressed as a new name's owner is one.
+  The stops (E-Stop, Abort, Pause, Spindle Stop) also pass on the logical edge.
+  A STICK starts from its own rest: whatever decides whether the same
+  deflection drives, and where — profile, inversions, dead zone, the jog switch,
+  the dead man's buttons, compared by content — ends every pad jog when it
+  changes and leaves a deflected stick spent; so does a jog gate or a Settings
+  dialog that was closed while it was held. Its rest frees it wherever it is
+  seen. Pressing the dead man with the stick already deflected still jogs: that
+  press is the operator's. Limit: an axis refused at its start (a soft limit,
+  before homing) joins when the refusal ends while the stick is still held.
 - *The recovery order* (BG-11): the trip is a policy input (`trip_unacked`,
   the gateway's `_unacked_trip`). `armEnable` (to ARM; judged by the backend
   alone — a disarmed client arms) and `estopReset` (armed + acknowledged)
