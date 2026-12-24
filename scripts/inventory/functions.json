@@ -26,7 +26,7 @@
     {"id": "S3b", "kind": "Daten", "text": "Das Herzschlag-Budget eines Clients ist 3 s auf monotoner Zeit; erst darüber entwaffnet die Statusschleife.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_hb_budget.py", "title": "test_the_budget_is_three_seconds"}, {"layer": "gateway", "file": "test_hb_budget.py", "title": "test_its_boundary_on_monotonic_time"}, {"layer": "gateway", "file": "test_hb_budget.py", "title": "test_a_silent_armed_client_is_disarmed_by_the_loop"}, {"layer": "gateway", "file": "test_hb_budget.py", "title": "test_a_beating_client_stays_armed"}]}
    ]},
   {"id": "F-ESTOP", "area": "sicherheit", "name": "Not-Halt auslösen und zurücksetzen",
-   "atoms": ["control:SafetyStrip.vue|MachineBtn:estop|*=1", "cmd:estop", "cmd:estop_reset", "status:data.estop",
+   "atoms": ["control:SafetyStrip.vue|MachineBtn:estop|*=1", "control:SafetyStrip.vue|div|*=1", "cmd:estop", "cmd:estop_reset", "status:data.estop",
              "status:data.is_estop", "status:data.emc_enable_in", "listener:SafetyStrip.vue:*=2"],
    "uses": ["key:estop", "pad:estop"],
    "statements": [

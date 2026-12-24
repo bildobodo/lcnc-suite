@@ -161,19 +161,25 @@ test("a mark takes no place: the last block of every strip section still fills i
   expect(new Set(grow)).toEqual(new Set(["1"]));
 });
 
-test("a status received but not yet shown decides the safety keys (Codex R801 MT-I284)", async ({ page, context }) => {
-  await open(page, context);
-  await expect(estopKey(page)).toHaveAccessibleName("Reset E-Stop");
-  await expect(estopKey(page)).toBeEnabled();
-  await ctl({ op: "quiet", on: true });
-  // from here on the page draws nothing until it is let go
+const safetyCmds = async () => ((await ctl({ op: "lastCmds" })) as { cmds: Array<{ cmd: string }> }).cmds.map(c => c.cmd).filter(c => /^(estop|machine_)/.test(c));
+/** The page receives a status and draws nothing until the returned call. */
+async function receivedNotShown(page: Page, what: { armed: boolean; data: Record<string, unknown> }) {
   await page.evaluate(() => {
     const w = window as unknown as { __draw: () => void }, raf = window.requestAnimationFrame.bind(window), held: FrameRequestCallback[] = [];
     window.requestAnimationFrame = cb => -held.push(cb);
     w.__draw = () => { window.requestAnimationFrame = raf; held.forEach(cb => raf(cb)); };
   });
-  await ctl({ op: "raw", frame: { type: "status_delta", armed: true, data: ON, errors: [[6, "R801 received"]] } });
-  await expect.poll(() => page.evaluate(() => Object.values(localStorage).some(x => x.includes("R801 received")))).toBe(true);
+  await ctl({ op: "raw", frame: { type: "status_delta", ...what, errors: [[6, "received, not shown"]] } });
+  await expect.poll(() => page.evaluate(() => Object.values(localStorage).some(x => x.includes("received, not shown")))).toBe(true);
+  return () => page.evaluate(() => (window as unknown as { __draw: () => void }).__draw());
+}
+
+test("a status received but not yet shown decides the safety keys (Codex R801 MT-I284)", async ({ page, context }) => {
+  await open(page, context);
+  await expect(estopKey(page)).toHaveAccessibleName("Reset E-Stop");
+  await expect(estopKey(page)).toBeEnabled();
+  await ctl({ op: "quiet", on: true });
+  const draw = await receivedNotShown(page, { armed: true, data: ON });
   await expect(estopKey(page), "the old picture").toHaveAccessibleName("Reset E-Stop");
   const press = async () => {
     await ctl({ op: "clearCmds" });
@@ -182,13 +188,51 @@ test("a status received but not yet shown decides the safety keys (Codex R801 MT
       const b = (await key.boundingBox())!;
       await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
     }
-    await expect.poll(async () => ((await ctl({ op: "lastCmds" })) as { cmds: Array<{ cmd: string }> }).cmds.map(c => c.cmd).filter(c => /^(estop|machine_)/.test(c)))
-      .toEqual(["estop", "estop", "machine_off"]);
+    await expect.poll(safetyCmds).toEqual(["estop", "estop", "machine_off"]);
   };
   await press();
-  await page.evaluate(() => (window as unknown as { __draw: () => void }).__draw());
+  await draw();
   await expect(estopKey(page)).not.toHaveAccessibleName("Reset E-Stop");
   await press();
+});
+
+// The lock is the Reset's: not armed from the start, disarmed with the newer
+// status, a trip's acknowledgement outstanding.
+for (const [why, armed, armedThen, permissions] of [
+  ["never armed", false, false, undefined], ["disarmed with it", true, false, undefined],
+  ["a trip to acknowledge", true, true, { always: true, estopReset: false, safety: true }],
+] as const) test(`a locked Reset never holds the E-Stop back (${why}; Codex R802 MT-I286)`, async ({ page, context }) => {
+  await open(page, context);
+  await ctl({ op: "quiet", on: true });
+  const locks = permissions ? { permissions, permission_reasons: { estopReset: "Acknowledge the trip first" } } : {};
+  await ctl({ op: "status_delta", armed, data: { ...ESTOP, ...locks } });
+  const key = estopKey(page), hint = page.locator(".btnHint");
+  const press = async () => {
+    await ctl({ op: "clearCmds" });
+    const b = (await key.boundingBox())!;
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await page.waitForTimeout(150);
+    return safetyCmds();
+  };
+  if (why === "disarmed with it") await expect(key).toBeEnabled();
+  else {
+    await expect(key).toBeDisabled();
+    expect(await press(), "the E-Stop is confirmed: nothing goes out").toEqual([]);
+    await expect(hint, "and the button says why").toBeVisible();
+    await page.mouse.move(5, 5);
+    await expect(hint).toHaveCount(0, { timeout: 8000 });
+  }
+  const draw = await receivedNotShown(page, { armed: armedThen, data: { ...ON, ...locks } });
+  await expect(key, "the old picture").toHaveAccessibleName("Reset E-Stop");
+  await expect(key).toBeDisabled();
+  expect(await press(), "one press, one E-Stop, no reset after it").toEqual(["estop"]);
+  await expect(hint, "it stopped: nothing to explain").toHaveCount(0);
+  await ctl({ op: "clearCmds" });
+  await page.locator('.strip .btnTip:has([data-control="estop"])').press("Enter");
+  await expect.poll(safetyCmds, "from the keyboard too").toEqual(["estop"]);
+  await draw();
+  await expect(key).not.toHaveAccessibleName("Reset E-Stop");
+  expect(await press()).toEqual(["estop"]);
 });
 
 test("a viewer that falls away after it was there is said (Codex R801 MT-I285)", async ({ page, context }) => {

@@ -13224,7 +13224,7 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 - *One throw ended the page.* The bar read it in a watcher's source, run inside App's own patch. Vue catches a function source, not a computed. Every part after the viewer lost its instance.
 - *The keys believed the display.* They decided on props App had handed down.
 
-**Decision.** A view stays readable until its successor is published. The viewer is a contained part: its update cannot end App's. The safety keys read the status store at the press, the shown status and the newest one received (Codex R801); in doubt the key is the E-Stop. Vue's errors reach the trace, and a display that stopped says so in plain DOM.
+**Decision.** A view stays readable until its successor is published. The viewer is a contained part: its update cannot end App's. The safety keys read the status store at the press, the shown status and the newest one received (Codex R801), also where a locked Reset shows (R802); in doubt the key is the E-Stop. Vue's errors reach the trace, and a display that stopped says so in plain DOM.
 
 **Rejected.** Going back to an older version: every version since October has it. Letting a dead view answer with nothing: "no contacts" where the check knows some. Reloading by itself: it would drop a hold or an entry without a word.
 

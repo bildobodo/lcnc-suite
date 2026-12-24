@@ -131,23 +131,51 @@ function onEstopPointerDown(e: PointerEvent) {
   window.addEventListener("pointercancel", end, true);
   if (action === "estop") emit("estop");
 }
-function onEstopClick(e: MouseEvent) {
-  if (e.detail === 0) {                       // a keyboard or assistive activation
-    if (pressResets()) emit("estopReset"); else emit("estop");
-    return;
-  }
+/** The gesture this click ends, taken out; undefined: no press began here. */
+function takeEstopGesture(e: MouseEvent) {
   const pid = (e as PointerEvent).pointerId;
   // a click that names no pointer (a browser without PointerEvent clicks):
   // only when exactly one gesture is open can it be that one's
   const key = typeof pid === "number" ? pid : estopGestures.size === 1 ? [...estopGestures.keys()][0]! : undefined;
   const g = key !== undefined ? estopGestures.get(key) : undefined;
+  if (g !== undefined) estopGestures.delete(key!);
+  return g;
+}
+function onEstopClick(e: MouseEvent) {
+  if (e.detail === 0) {                       // a keyboard or assistive activation
+    if (pressResets()) emit("estopReset"); else emit("estop");
+    return;
+  }
+  const g = takeEstopGesture(e);
   if (g === undefined) return;                // no press of this pointer began here: nothing
-  estopGestures.delete(key!);
   if (g.action === "reset" && pressResets()) emit("estopReset");
   // an "estop" gesture acted at its press: its click is consumed
 }
 function onEstopKeydown(e: KeyboardEvent) {
   if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+}
+
+// ── A locked Reset never holds the E-Stop back (Codex R802 MT-I286) ──
+// The lock (not armed, a trip not acknowledged) is the RESET's. While it
+// shows, the button is `disabled` and its wrapper explains; where the newest
+// status no longer says E-Stop the press is an E-Stop all the same, taken here
+// before the wrapper sees it. With the E-Stop still confirmed nothing is taken
+// and the wrapper says why.
+const resetLocked = computed(() => estopResets.value && !can.value.estopReset);
+const lockedStop = () => resetLocked.value && !pressResets();
+const taken = (e: Event) => { e.stopPropagation(); e.preventDefault(); };
+function onLockedPointerDown(e: PointerEvent) {
+  if (lockedStop()) onEstopPointerDown(e);
+}
+function onLockedClick(e: MouseEvent) {
+  if (!resetLocked.value) return;             // the button's own click
+  if (e.detail === 0) { if (!pressResets()) { taken(e); emit("estop"); } return; }
+  if (takeEstopGesture(e)) taken(e);          // it stopped at its press: no explanation after it
+}
+function onLockedKeydown(e: KeyboardEvent) {
+  if ((e.key !== "Enter" && e.key !== " ") || !lockedStop()) return;
+  taken(e);
+  if (!e.repeat) emit("estop");
 }
 
 const codesLabel = computed(() =>
@@ -179,12 +207,12 @@ const codesLabel = computed(() =>
         </MachineBtn>
       </div>
 
-      <div class="btnGate">
+      <div class="btnGate" @pointerdown.capture="onLockedPointerDown" @click.capture="onLockedClick" @keydown.capture="onLockedKeydown">
         <MachineBtn
           type="estop"
           :flashing="estopResets"
-          :disabled="estopResets && !can.estopReset"
-          :reason="estopResets && !can.estopReset ? reasons.estopReset : undefined"
+          :disabled="resetLocked"
+          :reason="resetLocked ? reasons.estopReset : undefined"
           :aria-label="estopResets ? 'Reset E-Stop' : undefined"
           :title="estopResets ? 'Reset E-Stop' : undefined"
           :data-press-owned="estopResets ? undefined : ''"
