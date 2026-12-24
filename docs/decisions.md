@@ -13199,7 +13199,7 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Decision.** Amber = changed here, not held yet; red = the server refused exactly this change; nothing = held. A control with a field box has the bar in it, any other one beside it. No text and no pixel is added. A control that always shows the held value has none: another device's switch says below the list what became of a change. The tool editor marks what Save would change.
 
-**The Run-from-line dialog decides one run.** Switching safe Z off for one start also changed the default of every later one, without a word. The dialog now opens with the defaults the server holds and saves nothing; the default has its own switch beside the other two in Settings › Machine. Its help says what the switch does not cover: a tool measurement runs first, and the dialog's own move to the Start Position (the X/Y the program had reached before the line) raises Z even when it is off. An X/Y move that stands on the start line is the program's own: with the switch off nothing retracts before it (Codex R795 MT-I280 — the first help promised a retract for every move in X/Y). Before the connection's first settings are read, Start with a line selected says so: what this page still holds belongs to the connection before (MT794-01).
+**The Run-from-line dialog decides one run.** Switching safe Z off for one start also changed the default of every later one, without a word. The dialog now opens with the defaults the server holds and saves nothing; the default has its own switch beside the other two in Settings › Machine. Its help says what the switch does not cover: a tool measurement runs first, and the dialog's own move to the Start Position (the X/Y the program had reached before the line) raises Z even when it is off. An X/Y move on the selected line does not itself request a retract: it is the program's own (Codex R795 MT-I280 — the first help promised a retract for every move in X/Y). Before the connection's first settings are read, Start with a line selected says so: what this page still holds belongs to the connection before (MT794-01).
 
 **Found on the way.**
 - *The HAL pin for the spindle load, typed on the on-screen keyboard, was never saved.* The browser fires `change` for a physical keyboard alone. A text field hands its entry over once now, whatever typed it. A dialog that opens over the field (a tool change request) ends no entry: half a text stays open under it, and the next leaving — or closing Settings — hands it over. A text that was not saved, whatever stopped it, goes out when it is entered again.
@@ -13214,3 +13214,17 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 **Beside it, from package 5b.** Dialogs on the wide tier are 816 px (were 760) so that Settings' eleven sections stand in one row; the tool editor, the import, the macro editor, the messages and the G-code reference share the tier. Accepted: when the gateway fails between sending a probe and booking it, the message of a stopped probe with a lost rotation does not come; the record stays until the next probe.
 
 **Tests.** `fieldState.test.ts`, `textEntry.test.ts`, `otherDevices.test.ts`, `field-states.spec.ts`, `devices.spec.ts`, `run-hold.spec.ts`, `select-writes.spec.ts`.
+
+## 2026-12-24 — The space bar and the gamepad start nothing while a line is selected (Codex R795 Q795-1, plan v2)
+
+**What was open.** With a line selected the Start button reads "Start L3" and opens the Run-from-line dialog. The space bar and the gamepad's Start knew nothing of the selection and ran the program from its top. That was so from the beginning; the selection only made it look different.
+
+**Decision.** A direct Cycle Start starts nothing while the button names a line. One plain note per press: "Line 3 selected — press Start L3 or deselect it". No dialog opens from a key, nothing starts later by itself. L1 is the program's top and starts as always.
+
+**Found on the way (MT797-01).** The gamepad compares its buttons by their names. When another device saved a new pad profile while a button was held, the same finger appeared under another name, and that counted as a press: a refused Start could start after all, and in the same way Resume, Home All, the coolant or a jog. Now the pad starts nothing after such a change until it was at rest once. Stops always pass.
+
+**Rejected.** Opening the dialog from the key or the pad: the pad has no way through it. Ignoring only the held Start button: the sticks and the D-pad had the same defect.
+
+**Limits.** The gateway does not know the selection; the rule holds per browser. "Step" with a line selected still begins at the top: it is an action of its own, held on the screen, with no key and no pad button.
+
+**Tests.** `actionAdmission.test.ts`, `useGamepad.test.ts`, `run-hold.spec.ts`.

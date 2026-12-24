@@ -708,7 +708,18 @@ joint jog before homing in E.
   and the gamepad admit Start (`run` + program context), Home All (`zero`)
   and the coolant (`override`) by the same rule. The shortcut and the pad
   stay silent on a refusal (they have no control to explain at) — a named
-  boundary.
+  boundary with ONE exception: a direct Cycle Start while the button reads
+  "Start L3" (Codex R795 Q795-1). It would run the program from its top, so
+  `requestDirectStart` starts nothing and says once per press "Line 3 selected
+  — press Start L3 or deselect it" (mode `status`: the status line, the list,
+  never unread). The line comes from the panel that names the button
+  (`runLineChange` → `StartContext.runLine`). Resume and Pause are decided
+  first; Step is its own action and is not touched.
+- *A new reading of the pad is no press* (Codex R797 MT797-01): when the pad's
+  profile or an axis inversion changes in content under the hand (another
+  device's save, a reconnect), every pad jog ends and nothing STARTS — no
+  stick, D-pad, Start, Resume, Home All, coolant — until the pad was at rest
+  once. E-Stop, Abort, Pause and Spindle Stop pass (`startsWait`).
 - *The recovery order* (BG-11): the trip is a policy input (`trip_unacked`,
   the gateway's `_unacked_trip`). `armEnable` (to ARM; judged by the backend
   alone — a disarmed client arms) and `estopReset` (armed + acknowledged)

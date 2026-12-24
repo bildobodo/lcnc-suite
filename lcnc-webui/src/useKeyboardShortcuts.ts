@@ -29,7 +29,7 @@ import { pushMessage } from "./ws/statusStore";
 
 import { isRotaryAxis } from "./useAxes";
 import { JogGestures, type JogGesture } from "./jogGesture";
-import { startAdmitted, type StartContext } from "./actionAdmission";
+import { requestDirectStart, type StartContext } from "./actionAdmission";
 
 interface UseKeyboardShortcutsOptions {
   jogVel: Ref<number>;
@@ -183,7 +183,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
       if (e.repeat) return;
       if (opts.permissions.value.resume) opts.fire({ cmd: "cycle_resume" }, 'resume');
       else if (opts.permissions.value.pause) opts.fire({ cmd: "cycle_pause" }, 'pause');
-      else if (startAdmitted(opts.permissions.value, opts.startContext.value)) opts.requestStart();
+      else requestDirectStart(opts.permissions.value, opts.startContext.value, opts.requestStart);
       return;
     }
 
