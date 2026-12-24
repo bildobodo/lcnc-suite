@@ -41674,3 +41674,115 @@ außerdem vom Statusversand ab.
 [Unabhängiges Architekturreview mit Rangliste und Rust-Abwägung](architektur-20261224.codex.md)
 und [Belege P1–P10](architektur-20261224.codex-proben.md).
 Keine Maschinenprobe und keine Freigabeentscheidung.
+
+---
+
+## Anfrage R806 · Plan „Statuswahrheit“ · 24. Dezember 2026
+
+Nur der Plan, noch kein Code. Basis ist `39b5dbf74cf914ea3687f2bdaa19120155bc9077`.
+Deine Befunde A805-01 bis A805-05 sind der Kern des Pakets, dazu Fables
+F1 (ein Wurf im Poller nach der Abfrage friert jeden Bildschirm ein),
+F3 (rund 240 Zeilen Buchhaltung vor dem Ablegen des Status) und F8.
+A805-06 (Fortschritt des Erzeugers der Korrektur) kommt zur Surface Map,
+A805-07 zur späteren Zerlegung.
+
+Abweichung von deiner Rangliste: Die Seite kommt zuerst, weil sie P1, P2,
+P4, P5 und P6 ohne Änderung am Gateway schließt. Die Grenze im Gateway
+(dein Rang 4) folgt nach einer Messung im Jog. Sag bitte, falls du das für
+falsch hältst.
+
+**Gewünscht:** Zustimmung oder Befunde zum Plan, Antworten auf die vier
+Fragen am Ende. Proben sind nicht nötig.
+
+### Paket "Statuswahrheit" (Plan v3, 24.12.2026, Basis 39b5dbf7)
+
+**Ziel.** Ein alter Stand sieht nie wie ein aktueller aus, ein gehaltener Jog endet, wenn die Position nicht mehr angezeigt wird, und der E-Stop hängt nicht an LinuxCNCs Antwort.
+Quellen: Codex R805 (P1–P9, nachgestellt), Fable F1–F3, F8 (gelesen; F1 von Claude im Code bestätigt, noch nicht nachgestellt). Kommt vor dem Isolationspaket.
+
+Drei Stufen, jede für sich gebaut, geprüft und gemergt. Die Stufe mit der grössten Wirkung für den Bediener kommt zuerst:
+
+| Stufe | Inhalt | schliesst |
+|---|---|---|
+| 1 | Seite: S1, S2, S3, S4a, S5 | P1, P2, P4, P5, P6; ein stehender Poller wird sichtbar |
+| 2 | Gateway: G5, G4, G6 | P7, P8, P9 |
+| 3 | Gateway: G1, G2, G3, dazu S4b | F1, F8, Rückstau im Netz |
+
+Stufe 1 braucht nichts vom Gateway: Das Statusbild trägt heute schon `trip_basis {gen, t_pub}`, und der Worker stempelt den Empfang.
+
+#### Messgrundlage, und was fehlt
+Trace vom Maschinen-PC, nur 20.12. und 24.12. vormittags (1994 sichtbare Fenster zu 3 s, Browser auf demselben PC): grösster Abstand zweier Statusbilder je Fenster p50 217 ms, p99 249 ms, p99,9 363 ms, Maximum 565 ms (24.12. 10:50, während des Ausfalls). Fast alles Ruhefenster.
+Bei voller Rate liegen nur 40 Fenster vor: grösster Abstand 341 ms, Alter von der Veröffentlichung bis zur Übernahme höchstens 217 ms.
+**Nicht gemessen:** ein gehaltener Jog als eigener Fall, ein Tablet im LAN, ein langer Lauf mit Reparse. Die Schwelle 2 s (S2) hat dagegen reichlich Abstand. Die 1,0 s für den Jog (S4) gelten als vorläufig: vor dem Merge der Stufe 1 auf der LAN-Sim mit gedrosseltem Browser gemessen, an der Abnahme auf dem Maschinen-PC und mit einem Tablet nachgemessen.
+
+#### G — Gateway
+
+**G1 Der Poller-Zyklus überlebt seine Zusatzteile (Fable F1).**
+Heute: `gateway.py:2485` setzt `_poll_fails = 0` vor rund 730 Zeilen Zusatzarbeit; ein Wurf, der sich dort wiederholt, zählt nie bis 5, veröffentlicht nie wieder und steht grösstenteils nicht im Trace.
+Neu: Die Reihenfolge bleibt, damit Meldungen, Kalibrier- und Koordinatenbeweise im selben Bild stehen wie bisher. Jeder Zusatzteil bekommt eine eigene Schranke `_cycle_part(name)`: Wurf → Trace mit Stack (je Teil und Fehler alle 10 s, mit Zähler), der Teil meldet sein "unbekannt", der Zyklus geht zur Veröffentlichung weiter. Teile: Meldungen, Caches/Fläche/Raster, Vorschau-Entscheidung, Vorschau-Wartezeile, Fixture-Heilung, Ruhe-Entscheidung.
+Nicht hinter die Schranke: Poll, Abschluss des Meldungsstapels (`_err_settle` / `_err_abandon` wie heute), Trip-Auswertung, Veröffentlichung. Ein Wurf dort ist ein gescheiterter Zyklus ohne Veröffentlichung. Jeder gescheiterte Zyklus steht im Trace.
+Der Teil "Meldungen" trägt bei einem Wurf seinen Namen in `_err_unsecured` ein: `_err_settle` geht dann den Weg `_err_abandon`, und `_cal_decide` / `_coord_serve_drains` bekommen "nicht gesichert", nie einen Beweis (F-FLOOD, MT-I67).
+**Entzug der Verbindung nur bei gescheiterter Abfrage.** `_revoke_link` nimmt auch Abort und Pause den Weg (`link()` wirft `NotConnected`). Ein Wurf NACH gelungener Abfrage zählt deshalb nie dafür: Er steht im Trace, es wird nichts veröffentlicht, die Seite zeigt "not current" (S2), der Dispatcher lehnt Neues ab (G3), die Stopps laufen. `_poll_fails` wird gleich nach der gelungenen Abfrage zurückgesetzt und zählt nur sie.
+Scheitert die Ruhe-Entscheidung, gilt "aktiv" (volle Rate), nie "ruhig".
+
+**G2 Der Zyklus wartet nicht auf Dateien (F8).**
+Die Abfrage bekommt einen eigenen Thread. Die Dateilesungen im Zyklus (Koordinatenbeleg, Antastergebnisse, Raster) werden je ein Hintergrundauftrag mit höchstens einem Lauf; der Zyklus nimmt das Ergebnis, wenn es da ist. Eine tote Freigabe hält so weder Abfrage noch Veröffentlichung auf.
+
+**G3 Alter der Veröffentlichung im Dispatcher.**
+Ist `_published` älter als 2 s (Beginn der Abfrage, monotone Uhr), lehnt der Dispatcher jeden Befehl ab, dessen Klasse eine Bedingung hat: "Status not current — wait". Die Klassen aus `STATELESS_GATES` und jeder Stopp bleiben offen. Die Prüfung am Schreibort bleibt unverändert.
+
+**G4 Die Client-Frist läuft für sich (Codex P7/P8).**
+Ein eigener Task prüft alle 0,5 s alle Verbindungen: `_hb_stalled` bei zwei Blicken hintereinander → `_revoke(client, "hb_stall")` mit derselben Forensik wie heute. Sichtbar, verborgen, mit und ohne neues Bild, mit und ohne Link: dieselbe Frist. Der Block im Statusversand (`:21957-21981`) entfällt, es gibt nur noch eine Stelle.
+Sichtbare Änderung: Ein Handy mit dunklem Bildschirm verliert nach 3 s Stille die Freigabe, heute behält es sie. Zuschauer und HAL-Lebensdauer (`HeartbeatLife`) unverändert.
+
+**G5 Der E-Stop senkt die HAL-Freigabe beim Eingang (Codex P9).**
+`_stop_arrival("estop")` ruft als ersten Schritt `_estop_holds_hal()`, vor Schlangen, Spur und Bindung. Der heutige Aufruf nach dem Handler (`_handle_locked`) bleibt als zweite Sicherung.
+Reihenfolge gegen Reset: Jeder E-Stop-Eingang erhöht `_estop_epoch`. Ein `estop_reset` merkt sich die Epoche seines Eingangs. Vor dem Latch-Puls, vor dem NML-Reset und vor `_estop_hold = False` muss sie noch gelten, sonst "Superseded by E-Stop". Die Freigabe wird nur in demselben Schritt zurückgegeben, der die Epoche prüft.
+Unverändert: Der Herzschlag läuft weiter, die Verriegelung löst also nicht aus, und es gibt kein Störungsbanner. Abort und Jog-Stopp senken nichts.
+**Grenze:** Hält die Bindung den GIL (bis 5 s), läuft auch der Leser nicht. Das löst nur ein eigener Prozess; Entscheidung erst nach der Messung am Maschinen-PC.
+
+**G6 Texte und Installation.** README ("last armed client" → "last screen"), Gateway-Docstring des Pollers, `docs/installation.md` und Option-A/B-Text: `err_reader.py` ergänzen. Ein Test vergleicht die Helferliste der Anleitung mit `install.sh`.
+
+#### S — Seite und Jog
+
+**S1 Der Status wird immer abgelegt (F3).** Die Buchhaltung in `handleStatusMessage` läuft in benannten, einzeln geschützten Blöcken (Telemetrie über `errorDue`). Das Ablegen am Ende wird immer erreicht.
+
+**S2 Alter des Gezeigten.** `statusCurrent` im Store: verbunden, dieser Verbindung, und der Empfang (Uhr des Workers) des zuletzt ÜBERNOMMENEN Bildes liegt höchstens 2 s zurück. Ein Rückstau wird dadurch nicht jünger. Der Empfang des übernommenen Bildes steht in einer eigenen Variablen: `mergeStatusPatch` und `noteBulkData` binden `status.value` an neue Objekte, die `_adoptionOf` nicht kennt. Solange "LinuxCNC not connected" gilt (`status_error` alle 2 s, keine Übernahme), sagt das bestehende Banner alles; es kommt kein zweites. Geprüft alle 500 ms, zwei Blicke hintereinander, nur sichtbar; nach dem Sichtbarwerden beginnt die Frist neu.
+Übernommen wird weiter nur im `requestAnimationFrame`. Bewusst KEIN Zeitgeber als Ersatz: Er würde Werte als gezeigt verbuchen, die niemand gezeichnet hat (P1/P4 blieben dann unentdeckt).
+
+**S3 Folgen, wenn nicht aktuell.** Banner (Fehlerstufe) "Status N s old — values not current"; Zustandswörter "—"; Maschinen-Freigaben zu mit "Status not current — wait"; Stopps offen; E-Stop-Taste und Escape sind E-Stop, nie Reset; Power schaltet aus. Endet von selbst mit dem nächsten übernommenen Bild. Positionen bleiben stehen, gedämpft wie ein unbekannter Wert.
+
+**S4a Jog hängt an der gezeigten Position, auf der Seite (Stufe 1; Codex P4/P5).**
+- Die Marke am Ende von SetupStrip (dort stehen die Positionen) trägt, solange eine Geste lebt, die Nummer des Bildes, mit dem sie gezeichnet wurde (`data-display-gen`).
+- Vor jeder Verlängerung (alle 100 ms) prüft `jogLease.ts`: Marke da, ihre Nummer ist die des zuletzt übernommenen Bildes, dessen Empfang höchstens 1,0 s her. Sonst endet jede Geste sofort (`endAllLeases`, mit Stopp).
+- Ein neuer Jog beginnt nur unter derselben Bedingung.
+- P4: das Alter wächst, Ende nach rund 1,0 s. P5: Marke weg, Ende nach rund 0,1 s. P3 (Hauptfaden steht): keine Verlängerung, Ende durch die Frist von 0,5 s wie heute. Dazu jeweils Stoppweg.
+- Die gehaltene Taste bleibt verbraucht bis zum Loslassen (heutige Regel). Text: "Jog stopped — display not current, press again".
+- Tastatur, Gamepad, Touch und Steuerkreuz gehen alle durch `jogLease.ts`, also eine Stelle. Einzelschritte haben keine Geste; ihr Start fällt unter S3.
+
+**S4b Dieselbe Grenze im Gateway (Stufe 3).** Die Seite kennt nur den Empfang, nicht, wie lange ein Bild im Netz lag. `jog_renew` und der Jogstart nennen darum die gezeigte Nummer; das Gateway kennt den Beginn ihrer Abfrage auf seiner Uhr. Frist = min(Eingang + 0,5 s, Beginn der Abfrage + Grenze). Dieselbe Nummer noch einmal verlängert nichts; unbekannt, fremd oder fehlend: keine Verlängerung. Die Grenze wird erst nach der Messung (Beginn der Abfrage bis Eingang der Verlängerung, im Jog, auch LAN-Tablet) festgelegt.
+
+**S5 Test der ersten roten Gate-Ursache.** `lifecycle.spec.ts` wartet vor Reload und Schliessen auf die eigenen Lesungen des Viewers.
+
+#### Tests (rot zuerst, dann bauen)
+| Nr | Probe | Erwartung |
+|---|---|---|
+| P1 | Bildcallbacks aus, Maschine wechselt auf ON | nach 2–3 s "not current", Klick auf die Taste sendet `estop` |
+| P2, P6 | Strom still bei offener Verbindung, zuletzt IDLE bzw. ESTOP | Banner, Freigaben zu, Klick UND Escape senden `estop`, nie `estop_reset` |
+| P4, P5 | gehaltener Jog, Bild steht bzw. SetupStrip wirft | Browser: letzte Verlängerung und das gesendete Ende; der aufgezeichnete Zeitverlauf läuft danach durch das echte `jog_lease.py` mit der Fake-Bindung: ein Stopp, kein Wiederanlauf bei gehaltener Taste |
+| P4+ | gehaltener Jog, gesunde Anzeige, Position unverändert (Achse am Anschlag), auch mit 6-fach gedrosseltem Browser | läuft weiter, 60 s ohne falschen Stopp |
+| P7, P8 | Tabelle: sichtbar/verborgen × Versand frei/blockiert × Poll läuft/steht × Zuschauer ja/nein | immer dieselbe Frist, der Zuschauer bleibt |
+| P9 | Bindung wartet vor und nach der Annahme; Reset in der Schlange, im Puls, im NML-Schreiben | `connected:false` im Schritt des Eingangs; kein älterer Reset hebt es auf |
+| G1 | Wurf in jedem Zusatzteil, in jedem Zyklus | Veröffentlichung läuft weiter, Trace benennt den Teil; Wurf im Meldungsteil: Stapel verworfen, kein Beweis; Wurf im Kern nach der Abfrage: Verbindung bleibt, Abort und E-Stop gehen durch; 5 gescheiterte Abfragen: "not connected" wie heute |
+| G2 | Dateilesung kehrt nie zurück, Standardpool voll | Veröffentlichung läuft weiter |
+| S1 | Wurf in jedem Buchhaltungsblock | Status wird trotzdem gezeigt |
+| falsch | Reload, Tabwechsel, 1,5 s Lücke, Neuverbindung, VM-Pause, "LinuxCNC not connected" | kein (zweites) Banner |
+Dazu Mutanten je Regel, ein Lauf am echten LinuxCNC (E-Stop beim Fahren, Reset danach, Jog mit angehaltener Seite) und der Lastvergleich `perf3.sh`.
+
+#### Bewusst nicht hier
+Trennung der übrigen Seitenteile (Isolationspaket), Zerlegung von `gateway.py`, eigener Prozess für die Bindung. Hängt Task selbst, liefert die Abfrage weiter das alte Abbild; das erkennt dieses Paket nicht.
+
+#### Fragen an Codex
+1. G5: Darf `connected:false` vor dem NML-E-Stop stehen, oder gibt es eine Verschaltung der Beispiele, in der die umgekehrte Reihenfolge nötig ist?
+2. S4a: Reicht die Prüfung auf der Seite als erste Stufe, oder hältst du die Grenze im Gateway (S4b) schon dort für nötig? Sind 1,0 s vorläufig vertretbar?
+3. G1: Fehlt in der Liste der Kernteile etwas, das nie hinter eine Schranke darf? Und ist es richtig, dass ein Wurf nach gelungener Abfrage die Verbindung NICHT entzieht, damit Abort bleibt?
+4. Hängender Task: Gibt es im STAT-Puffer der 2.9.x einen brauchbaren Fortschrittsbeleg?
