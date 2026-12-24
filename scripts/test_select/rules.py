@@ -182,11 +182,11 @@ UI_SWEEP = ("layout", "layout-audit", "contrast", "visual", "dialogs", "help-ico
 VIEWER = ("hud-tool", "bake-hold.viewer", "checks-through.viewer", "collisions.viewer", "fatpaths.viewer", "findings.viewer", "simulation-off.viewer", "display-live.viewer",
           "rapids.viewer", "reach.viewer", "scenes.viewer", "scrub-start.viewer", "sim-panel.viewer",
           "start-believed.viewer", "program-header.viewer", "idle-load.viewer",
-          "tool-shape-sim.viewer", "toolsetter.viewer", "labels.viewer", "viewcube.viewer", "viewer", "frames")
+          "tool-shape-sim.viewer", "toolsetter.viewer", "labels.viewer", "viewcube.viewer", "viewer", "frames", "status-truth")
 PROGRAM = ("editor-guards", "run-hold", "safety-during-edit", "input-session",
            "keyboard-guards", "feedback-channels", "disarmed", "tabs", "select-writes",
            "sim-panel.viewer", "scrub-start.viewer", "strip-actions", "program-identity", "start-ask",
-           "start-cost", "mdi-send-hold")
+           "start-cost", "mdi-send-hold", "status-truth")
 TOOLS = ("example-tool-library", "freecad-import", "tool-geometry", "tool-holder", "tool-marker",
          "tool-import", "tool-table-read", "tool-preview", "tool-edit", "tool-load", "tool-forms", "field-states")
 TOOLSETTER = ("toolsetter-setup", "g30", "forms", "toolsetter.viewer", "feature-switches")
@@ -194,7 +194,7 @@ PROBING = ("probe-click", "probe-calibration", "probe-visual", "compensation", "
 SETUP = ("offsets", "touchoff", "setup-gates", "setup-layout", "choices", "nine-axis", "strip-actions")
 STRIP = ("joint-jog", "keyboard-guards", "touch-hold", "hold-stall", "hold-stall-mouse", "touch-surface", "armed", "disarmed",
          "choices", "setup-layout", "safety-during-edit", "setup-gates", "input-session", "strip-actions",
-         "jog-buttons", "strip-fit", "press-release", "jog-lease", "soft-limit", "slider-touch", "slider-mouse")
+         "jog-buttons", "strip-fit", "press-release", "jog-lease", "soft-limit", "slider-touch", "slider-mouse", "status-truth")
 SETTINGS = ("forms", "devices", "appearance", "select-writes", "tabs", "disarmed", "feedback-channels",
             "keyboard-guards", "scenes.viewer", "feature-switches", "settings-save", "field-states")
 MACROS = ("macros", "devices", "run-hold", "disarmed", "feature-switches")
