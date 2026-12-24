@@ -2183,7 +2183,9 @@ label:has(input:disabled, select:disabled) {
   height: var(--strip-section-h);
   flex-shrink: 0;
 }
-.stripSection > :last-child { flex: 1; min-height: 0; }
+/* The last block fills the section; a `hidden` mark after it (displayGuard.ts)
+   is none. */
+.stripSection > :nth-last-child(1 of :not([hidden])) { flex: 1; min-height: 0; }
 
 @media (orientation: portrait) {
   /* In portrait each section is auto-height (strip scrolls vertically) */

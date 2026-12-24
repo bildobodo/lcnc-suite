@@ -59,7 +59,9 @@ async function expectLive(page: Page) {
   await ctl({ op: "status_delta", data: ESTOP });
   await expect(estopKey(page)).toHaveAccessibleName("Reset E-Stop");
   await expectSafetyLive(page);
-  await page.getByTitle(/^Messages/).click();
+  // a part that stays broken raises the alarm after two beats, and that lies
+  // over the header: the dialog is asked for by the event, not by the pointer
+  await page.getByTitle(/^Messages/).dispatchEvent("click");
   await expect(page.getByRole("dialog", { name: /Messages/ })).toBeVisible();
 }
 /** The safety keys act on the machine's state, whatever else stands still. */
@@ -122,6 +124,11 @@ for (const part of ["ScrubBar", "ThreeViewer"]) test(`a throw inside ${part}'s u
   await load(PATHLESS, "/b.ngc");
   await page.waitForTimeout(300);
   await expectLive(page);
+  // the timeline stands in the viewer's own update: said, and the strip lives on
+  if (part === "ScrubBar") {
+    await expect(alarm(page)).toContainText("Display stopped");
+    await expectSafetyLive(page);
+  }
 });
 
 test("a page whose own update stopped says so, and its safety keys act on the machine's state", async ({ page, context }) => {
@@ -142,4 +149,13 @@ for (const part of ["SafetyStrip", "SetupStrip"]) test(`${part} failing alone, i
   await expect(alarm(page), "a live page says nothing").toHaveCount(0);
   expect(await breakPart(page, part, "render")).toBe(true);
   await expect(alarm(page)).toContainText("Display stopped");
+});
+
+test("a mark takes no place: the last block of every strip section still fills it", async ({ page, context }) => {
+  await open(page, context);
+  await expect(page.locator(".stripSection > [data-display-part]")).toHaveCount(2);
+  const grow = await page.locator(".stripSection").evaluateAll(all => all.map(s =>
+    getComputedStyle([...s.children].filter(c => !(c as HTMLElement).hidden).at(-1)!).flexGrow));
+  expect(grow.length).toBeGreaterThan(3);
+  expect(new Set(grow)).toEqual(new Set(["1"]));
 });
