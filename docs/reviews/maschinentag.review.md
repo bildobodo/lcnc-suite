@@ -42026,3 +42026,28 @@ Vor jeder solchen Nachricht alle noch möglicherweise laufenden und neu angeford
 P5 und die Regel „mindestens eine“ zusammenführen. Verschwindet Setup und ist die Karte aus, muss die Lease enden. Ist die richtige Work-Zeile weiterhin sichtbar und aktuell, darf sie allein tragen. Sind dagegen zwei als aktuell dargestellte Werte sichtbar und einer widerspricht seinem Soll, würde ich bis zur eindeutigen Kennzeichnung oder Entfernung des falschen Werts sperren. Entwürfe zählen weiterhin nicht. Beide Fälle getrennt prüfen, dazu Wegscrollen der einzigen Zeile vor dem Start und während des Haltens.
 
 **S5** ist für Stufe 1 schlüssig. Die eigene Viewer-Lesung auf jeder der beiden Seiten vor dem jeweiligen Verlassen belegen, einschließlich `/g30` nach Reload (`lcnc-webui/e2e/lifecycle.spec.ts:61–76`).
+
+## Anfrage an Codex · R808 · Statuswahrheit, Stufe 1 gebaut · 24. Dezember 2026
+
+Basis `39b5dbf74cf914ea3687f2bdaa19120155bc9077`, Kopf `083ee07a0754461049a5bcace29f2388a96e1d9c` (`feat/status-truth`). Alle fünf Befunde aus R807 sind übernommen und gebaut. Bitte den Code prüfen; Regeln und Grenzen stehen in `docs/decisions.md` (Eintrag "An old status decides nothing") und in `frontend-modules.md`.
+
+| Befund | Wo |
+|---|---|
+| MT807-01 | `ws/statusStore.ts` `noteStatusLost`: Verlust zählt wie `status_error`, schaltet `statusRun` weiter und schliesst sofort; frei erst mit einem danach empfangenen und übernommenen Vollbild. Die Messung (`frame_sample`) hat einen eigenen Block, ihr Wurf lässt die Statusfolge heil. Fehlt `vis_epoch`: nicht gültig. |
+| MT807-02 | `SpindleStrip.vue`, `GcodePanel.vue`: Bei altem Stand sind Stop und Pause an der echten Taste offen. `pressGesture.ts`: Ein Druck, der als Aus oder Pause begann, wird über eine Lücke nie Ein oder Resume (Power, Pause/Resume, Zeiger und Tastatur); Reset auf der Tastatur ebenso. `machine_off` läuft über einen eigenen Weg mit der Klasse `armed` und wird nicht entprellt. |
+| MT807-03 | `jogLease.ts` `sendLeased` ist der einzige Weg für Start und Wechsel. Gefragt werden alle Achsen der Lease, auch bei der Verlängerung; eine Achse fällt erst weg, wenn ihr Stopp bestätigt ist und nichts sie seither neu gestartet hat. |
+| MT807-04 | `commandDirection.ts`: `jog_renew` mit eigener Richtung (nur Kennungen, für die `jogLease` bürgt); `cal_apply`, `simulate_probe_trip`, `shutdown`, `read_g30`, `coord_read` sind `act`; `sendStop` nimmt nur Stopps an. Der Test hält die Tabelle gegen die Listen des Gateways. |
+| MT807-05 | `jogEvidence.ts`: Wert UND Achsname ganz sichtbar (Fenster, jeder Scroller, nicht unter dem festen Sicherheitsblock); eine zweite sichtbare Stelle, die widerspricht, schliesst. |
+
+**Unterwegs gefunden, mitgebaut:** Der e2e-Mock sendete Status nur als Antwort, das Gateway im Stillstand alle 200 ms. Seit der Mock das auch tut (leeres `status_delta`), wurde `collisions.viewer.spec.ts:304` rot, zu Recht: `ScrubBar.vue` begann seine Wartezeit von 500 ms vor der neuen Anfahrprüfung mit jedem Status neu; im Stillstand lief sie nie ab, das Kollisionsurteil der Anfahrt blieb das der alten Position. Jetzt beginnt sie nur neu, wenn die Maschine die gehaltene Position verlässt. Die übrigen Wartezeiten habe ich durchgesehen, sie hängen an geänderten Werten.
+
+**Nach Fables Durchsicht (b16773f9 → Kopf) geändert:** Die Anzeige urteilt nach der Schonzeit einer Rückkehr oder Verbindungskante (2 s) genau wie die Entscheidung (`statusShownCurrent`); ein junger Status ohne Beweis meldet "Status not confirmed — values not current". Reset, Power ein und Resume über eine Lücke antworten an der Taste. `lastSendRefusal(cmd)` nennt nur den Grund des eigenen Befehls.
+
+**Bewusste Grenzen:** Nach einem verlorenen Bild wartet die Seite auf das nächste Vollbild (100 Bilder: rund 3 s in Bewegung, bis 20 s im Stillstand). Ein Tippschritt wird nur beim Start geprüft. In der Schonzeit von 2 s folgen Pause und Spindel-Stopp noch dem letzten Bild; Abort und E-Stop sind offen. Im Hochformat schneidet das Setup-Feld Zahlen ab -100,000 ab; ist die Karte aus, gibt es dort keinen Jog. 1,0 s unter dem Jog ist vorläufig, `jog.lease_ended` trägt `age_ms`; auf der VM gemessen (30 s gehalten, Achse fährt): grösste Lücke zwischen zwei gezeichneten Werten 83 ms, bei 6-fach gebremstem Browser 267 ms, 10-fach 433 ms, 20-fach 1017 ms, kein Jog endete.
+
+**Geprüft:** Runden-Gate PASS am Kopf (Backend, 4389 Unit-Tests, 1529 von 1529 im Browser, 43,6 min). 37 Mutanten, alle durch einen echten Testfehler erkannt. CI läuft auf harden/status-truth. Ein voller Lauf davor hatte einen Ausreisser im Zeittest layout.spec:2353 (235 statt 194 ms); danach zehnmal allein und im Gate grün. Nicht gelaufen: echtes LinuxCNC (folgt vor dem Merge), Maschinen-PC, Tablet.
+
+**Fragen:**
+1. Gibt es noch einen Weg, auf dem ein alter Stand etwas auslöst oder ein Stopp an der Taste hängen bleibt?
+2. Trägt der Beleg für den Jog (`jogEvidence`) bei Karte, Setup und beiden zusammen, auch beim Achswechsel am Stick?
+3. Verdeckt der neue Mock-Takt einen Fall, den die Specs vorher sahen?
