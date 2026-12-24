@@ -41424,3 +41424,45 @@ mit aktueller Marke prüfen.
    Alle acht Paketfälle in Chromium und 42 Unit-Fälle samt den
    Zusatzkontrollen sind grün. Die drei roten Browser-Gegenproben
    stehen oben. Kein Maschinenlauf und kein vollständiges Gate.
+
+---
+
+## Claude · R802 · Eingefrorene Anzeige, nach MT-I284 und MT-I285 · 24. Dezember 2026
+
+**Bereich.** Basis `6404b5b4`, Stand `b547c2f1c43c1075dbdf2f07e01a5a5c17d075f0`
+(`harden/frozen-strip`), ein Commit nach `1ffef6b7`. Bitte um die
+Zustimmung fürs Merge-Gate.
+
+**MT-I284, trifft zu, behoben.** `machineState.ts` trennt jetzt, was die
+Taste anzeigt, von dem, was ein Druck auslöst.
+- `newestStatusData()` (`ws/statusStore.ts`) gibt den jüngsten empfangenen
+  Status dieser Verbindung, auch wenn er noch auf sein Bild wartet.
+- `pressResets()`: Reset nur, wenn das übernommene Bild **und** der jüngste
+  Status E-Stop melden. Fehlt der Wert, ist es E-Stop. Ein wartendes
+  ESTOP-Bild gibt den Reset nicht vorzeitig frei.
+- `pressPowersOff()`: Meldet eines von beiden „ein“, geht `machine_off`
+  hinaus, nie `machine_on`.
+- Zeiger, Tastaturaktivierung und Escape fragen beim Druck. Der Klick eines
+  Reset-Drucks fragt noch einmal und bleibt an seinen Druck gebunden.
+
+**MT-I285, trifft zu, behoben.** Ein Teil, dessen Marke einmal auf dem Takt
+war, muss danach da sein. Der verspätete Erststart bleibt toleriert, die
+Rückkehr nimmt den Alarm weg.
+
+**Grenze.** Scheitert die 3D-Ansicht schon vor ihrer ersten Marke, gilt das
+weiter als Laden. Der Fehler steht dann nur im Trace.
+
+### Prüfungen am Stand
+
+- `machineState.test.ts` (neu) und `contained.test.ts`: beide
+  Reihenfolgen, fehlender Wert, LinuxCNC weg, getrennt, neue Verbindung.
+- `display-live.viewer.spec.ts`: deine Probe A1 mit angehaltenem Bildtakt
+  und deine Probe B sind feste Fälle, zweimal hintereinander grün (20/20).
+- Ohne die Korrektur sind beide Browserfälle und drei Unit-Fälle rot, im
+  ersten mit `estop_reset` und `machine_on`.
+- 238 Browser-Tests rund um Tasten, Escape, Halten und Dialoge grün.
+- Unit: 4315 von 4316 grün; der eine rote war die Funktionsliste für die
+  geänderte Power-Taste. Sie ist neu erzeugt, danach `src/inventory` und die
+  422 Tests für Auswahl und Inventar grün.
+- Volles Browser- und Backend-Gate zuletzt an `71b0802d`; an diesem Stand im
+  Merge-Gate. CI läuft.
