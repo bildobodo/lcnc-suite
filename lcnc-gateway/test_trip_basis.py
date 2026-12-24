@@ -32,6 +32,7 @@ import gateway  # noqa: E402
 import gateway_util  # noqa: E402
 import link_fixture  # noqa: E402
 import ws_fanout  # noqa: E402
+from fake_hal import write_values  # noqa: E402
 from test_helpers_admission import _HelperHarness  # noqa: E402
 from test_ws_smoke import _decode  # noqa: E402
 
@@ -167,8 +168,7 @@ class TheReaderBracketsItsLatchRead(_HelperHarness):
     def setUp(self):
         fd, self.values = tempfile.mkstemp(suffix=".json")
         os.close(fd)
-        with open(self.values, "w") as f:
-            json.dump({LATCH_PIN: False}, f)
+        write_values(self.values, {LATCH_PIN: False})
         self.addCleanup(os.unlink, self.values)
         os.environ["FAKE_HAL_VALUES"] = self.values
         self.addCleanup(os.environ.pop, "FAKE_HAL_VALUES", None)
@@ -188,8 +188,7 @@ class TheReaderBracketsItsLatchRead(_HelperHarness):
                     if st is not None and (not seen or st[0]["seq"] != seen[-1][0]["seq"]):
                         seen.append(st)
                         if len(seen) == 3:
-                            with open(self.values, "w") as f:
-                                json.dump({LATCH_PIN: True}, f)
+                            write_values(self.values, {LATCH_PIN: True})
                     await asyncio.sleep(0.01)
             finally:
                 task.cancel()
@@ -212,8 +211,7 @@ class TheReaderBracketsItsLatchRead(_HelperHarness):
         self.assertIs(seen[-1][0]["trip_latched"], True)
 
     def test_a_latch_read_that_fails_carries_no_bracket(self):
-        with open(self.values, "w") as f:
-            json.dump({}, f)
+        write_values(self.values, {})
         import asyncio
 
         async def run():

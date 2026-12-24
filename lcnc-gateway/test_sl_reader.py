@@ -7,11 +7,11 @@ in-position, the clock again, monotonic r1 — read in that snapshot, on the
 host's CLOCK_MONOTONIC. A missing pin drops the whole bracket (never a
 partial one); without the RPC there is none."""
 import asyncio
-import json
 import os
 import tempfile
 import time
 
+from fake_hal import write_values
 from test_helpers_admission import _HelperHarness
 from test_trip_basis import LATCH_PIN
 
@@ -43,8 +43,7 @@ class TheReaderBracketsTheServoWitness(_HelperHarness):
         super().setUp()
 
     def _write(self, v):
-        with open(self.values, "w") as f:
-            json.dump(v, f)
+        write_values(self.values, v)
 
     def _collect(self, joints, n=4, after=None):
         async def run():

@@ -3,7 +3,6 @@ index assignment (tool_table.home_tools) against the compiled upstream reader,
 the line the suite's writer emits, the prepared-tool rule
 (tool_proof.prepared_refusal), and the two pins hal_reader adds."""
 import asyncio
-import json
 import math
 import os
 import tempfile
@@ -11,6 +10,7 @@ import time
 import unittest
 
 from command_policy import REASON_MAX_CHARS, TOOL_NUMBER_MAX
+from fake_hal import write_values
 from test_helpers_admission import _HelperHarness
 import tool_proof
 import tool_table
@@ -445,8 +445,7 @@ class TestTheReadersPins(_HelperHarness):
         super().setUp()
 
     def give(self, values):
-        with open(self.values, "w") as f:
-            json.dump(values, f)
+        write_values(self.values, values)
 
     def snapshots(self, steps):
         """The first snapshot `done` accepts, for each (change, done)."""
