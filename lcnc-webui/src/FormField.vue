@@ -21,7 +21,7 @@
 // group).
 import { computed, useId, useSlots } from "vue";
 import HelpIcon from "./HelpIcon.vue";
-import type { FieldState } from "./fieldState";
+import { stateWordId, type FieldState } from "./fieldState";
 
 const props = defineProps<{
   label: string;
@@ -46,11 +46,9 @@ const id = `ff${useId()}`;
 const labelId = `${id}-label`;
 const unitId = `${id}-unit`;
 const errorId = `${id}-error`;
-const stateId = `${id}-state`;
-const STATE_WORDS = { draft: "Not saved yet", refused: "Not saved — refused" } as const;
 
 const describedBy = computed(() =>
-  [props.unit ? unitId : "", props.error ? errorId : "", props.state ? stateId : ""].filter(Boolean).join(" ") || undefined);
+  [props.unit ? unitId : "", props.error ? errorId : "", props.state ? stateWordId(props.state) : ""].filter(Boolean).join(" ") || undefined);
 const field = computed(() => ({
   id,
   "aria-describedby": describedBy.value,
@@ -78,7 +76,5 @@ const groupAttrs = computed(() => ({
     </div>
     <slot :field="field" :input="input" :group="groupAttrs" />
     <div v-if="error" :id="errorId" class="formError" role="alert">{{ error }}</div>
-    <!-- the state in words, for the field's description only (no layout) -->
-    <span v-if="state" :id="stateId" hidden>{{ STATE_WORDS[state] }}</span>
   </div>
 </template>

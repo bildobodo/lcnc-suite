@@ -909,18 +909,36 @@ input[type="range"]::-moz-range-thumb:hover {
    text under a field — the section's one line says the rest (.sectionLine).
    --field-draft: the amber that holds 3 : 1 on the tinted field and the
    panel in each theme (--warn itself sits at 1.9 : 1 on the light ones). */
-.formField.fs-draft .inputField {
+.fs-draft .inputField,
+.fs-changed .inputField {
   box-shadow: inset 3px 0 0 var(--field-draft);
   background: color-mix(in oklab, var(--warn) var(--tint-faint), var(--bg));
 }
-.formField.fs-refused .inputField {
+.fs-refused .inputField {
   box-shadow: inset 3px 0 0 var(--danger);
   background: color-mix(in oklab, var(--danger) var(--tint-faint), var(--bg));
 }
+/* A control without a field box — a switch, a radio group, a slider, a key's
+   cell — has the same bar BESIDE it, in the gap that is there already: placed
+   absolutely, so it takes no room either. A BORDER, not a background: forced
+   colours keep it. */
+:is(.fs-draft, .fs-changed, .fs-refused):not(:has(.inputField)) { position: relative; }
+:is(.fs-draft, .fs-changed, .fs-refused):not(:has(.inputField))::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--gap-controls));
+  border-inline-start: 3px solid var(--field-draft);
+  pointer-events: none;
+}
+.fs-refused:not(:has(.inputField))::before { border-inline-start-color: var(--danger); }
+td:is(.fs-draft, .fs-refused):not(:has(.inputField))::before { inset-inline-start: 0; }
 /* Forced colours draw no shadow: the bar is the field's own edge there. */
 @media (forced-colors: active) {
-  .formField.fs-draft .inputField { border-inline-start: 3px solid Highlight; }
-  .formField.fs-refused .inputField { border-inline-start: 3px solid LinkText; }
+  .fs-draft .inputField, .fs-changed .inputField { border-inline-start: 3px solid Highlight; }
+  .fs-refused .inputField { border-inline-start: 3px solid LinkText; }
+  :is(.fs-draft, .fs-changed):not(:has(.inputField))::before { border-inline-start-color: Highlight; }
+  .fs-refused:not(:has(.inputField))::before { border-inline-start-color: LinkText; }
 }
 /* A section's ONE line under its heading (P5, operator 2026-11-23): what the
    machine holds of the section, or why a change was not saved. Always

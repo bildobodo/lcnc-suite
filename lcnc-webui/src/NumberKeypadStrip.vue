@@ -9,10 +9,10 @@ import { X, Delete } from 'lucide-vue-next';
 
 const expr = ref('');
 const rootEl = ref<HTMLElement | null>(null);
-// When true, the next digit/decimal replaces the expression instead of appending.
-// Set on open so the pre-populated value acts as a starting point, not a base to edit.
-// Cleared on any keypad action. Operators do NOT replace — they keep the existing value
-// as the left operand, letting the user continue a calculation from the current value.
+// When true, the next digit, decimal, operator or parenthesis starts a new
+// expression instead of appending. Set on open over a pre-populated value and
+// by "=": the value is a starting point to read, not a left operand.
+// Backspace, Clr and ± act on the value shown.
 const replacing = ref(false);
 
 // No rule of its own for the disarm (button gates, Codex R213 BG-28): the

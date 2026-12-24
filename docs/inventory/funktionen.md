@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1249 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1250 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -169,7 +169,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
 | **Overrides (Speeds): Vorschub, Eilgang, Spindel** `F-OVERRIDE` | Leiste › Speeds | 17 | 6 | 6 | 0 |
-| **Spindel von Hand: Rechts, Links, Stopp, Drehzahl** `F-SPINDLE` | Einstellungen, Leiste › Spindel | 25 | 4 | 4 | 0 |
+| **Spindel von Hand: Rechts, Links, Stopp, Drehzahl** `F-SPINDLE` | Einstellungen, Leiste › Spindel | 25 | 5 | 5 | 0 |
 | **Kühlmittel: Flood und Mist** `F-COOLANT` | Leiste › Spindel | 8 | 2 | 2 | 0 |
 
 ### Overrides (Speeds): Vorschub, Eilgang, Spindel
@@ -197,6 +197,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: browser: `strip-actions.spec.ts` — Fwd and Rev send the preselected speed on a hold — a tap sends nothing; browser: `strip-actions.spec.ts` — ± move the preselection while the spindle stands, and send increase / decrease while it turns
 - **S4 (Wirkung):** Vor dem Referenzieren mit dem Schalter läuft die Spindel in MANUAL; ohne den Schalter wird sie abgelehnt. — gilt für: alle
   - Beleg: gateway: `test_button_gates_d.py` — test_unhomed_with_the_switch_in_manual_runs; gateway: `test_button_gates_d.py` — test_unhomed_without_the_switch_is_refused
+- **S5 (Daten):** Der HAL-Pin der Spindellast wird mit einer Eingabe genau einmal gespeichert, ob auf der Bildschirmtastatur oder einer Tastatur getippt; ein Disarm während der Eingabe verwirft sie. — gilt für: alle
+  - Beleg: browser: `field-states.spec.ts` — typed on the on-screen keyboard and left by ${name}: saved, once (je: the confirm key, the keyboard's X, another section, closing Settings); browser: `field-states.spec.ts` — a disarm while it is typed: nothing is saved, then or after the next arm; browser: `field-states.spec.ts` — the HAL pin from a physical keyboard: one save an entry, none for a text typed back, none over a newer one
 
 ### Kühlmittel: Flood und Mist
 
@@ -273,7 +275,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Programm bearbeiten und speichern** `F-EDIT` | Editor, Tab „Program“ | 10 | 2 | 2 | 0 |
 | **Programm herunterladen** `F-PROGDOWNLOAD` | Tab „Program“ | 2 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Programm starten, pausieren, fortsetzen, Einzelschritt** `F-RUN` | Tab „Program“ | 15 | 4 | 4 | 0 |
-| **Start ab Zeile (mit Vormessung, sicherem Z, Spindel)** `F-RFL` | Einstellungen, Tab „Program“ | 21 | 5 | 5 | 0 |
+| **Start ab Zeile (mit Vormessung, sicherem Z, Spindel)** `F-RFL` | Einstellungen, Tab „Program“ | 22 | 6 | 6 | 0 |
 | **Startfrage: Start vor fertiger Kollisionsprüfung bestätigen (Start, Einzelschritt, Start ab Zeile)** `F-STARTASK` | Startfrage (Start, Einzelschritt, Start ab Zeile) | 2 | 5 | 5 | 0 |
 | **Satz ausblenden und optionaler Halt** `F-OPTSTOP` | Tab „Program“ | 6 | 1 | 1 | 0 |
 | **G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik** `F-GCODEVIEW` | G-Code-Referenz, Kopfzeile, Leiste › Sicherheit, Tab „Program“ | 13 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -325,6 +327,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_rfl_spindle_gateway.py` — test_a_refusal_behind_the_spindle_stops_it_once; gateway: `test_rfl_spindle_gateway.py` — test_a_disarm_at_the_auto_write; gateway: `test_rfl_spindle_gateway.py` — test_a_cancel_while_the_spindle_starts; gateway: `test_rfl_spindle_gateway.py` — test_another_screens_mdi_line
 - **S5 (Unbekannt):** Ist nicht belegt, dass die Spindel dieses Starts steht oder dem Programm gehört, sagt es jeder Bildschirm: „Spindle may still be running — stop it“, solange Spindle Stop wirken würde, sonst „Spindle state unconfirmed — check the spindle“ — bis es gesehen wurde. — gilt für: alle
   - Beleg: gateway: `test_rfl_spindle_gateway.py` — test_never_seen_running; gateway: `test_rfl_spindle_gateway.py` — test_the_program_takes_it; browser: `feedback-channels.spec.ts` — the banner has two tiers, its why opens with a tap, and every way out of the message center marks it read
+- **S6 (Daten):** Die Wahl im Dialog gilt für diesen einen Lauf und speichert nichts; er öffnet mit den Vorgaben, die der Server hält. Sind die Einstellungen der Verbindung noch nicht gelesen, sagt Start das, und nichts startet statt dessen. — gilt für: alle
+  - Beleg: browser: `run-hold.spec.ts` — Run from line: new presets from elsewhere change nothing in the open dialog, and it saves none back; browser: `run-hold.spec.ts` — Run from line: Start waits for the connection's settings; nothing opens or starts by itself
 
 ### Startfrage: Start vor fertiger Kollisionsprüfung bestätigen (Start, Einzelschritt, Start ab Zeile)
 
@@ -615,7 +619,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Einstellungen öffnen, speichern, verwerfen, zurücksetzen** `F-SETTINGS` | Dialog, Einstellungen, Kopfzeile | 30 | 4 | 4 | 0 |
+| **Einstellungen öffnen, speichern, verwerfen, zurücksetzen** `F-SETTINGS` | Dialog, Einstellungen, Kopfzeile | 30 | 5 | 5 | 0 |
 | **Geräteliste: dieses Gerät speichern und benennen, Simulation schalten, andere Geräte verwalten** `F-DEVICES` | Einstellungen › Geräte | 20 | 4 | 4 | 0 |
 | **Funktionen abschalten (Antasten, Toolsetter, Surface-Map, Kamera, Makros, Gamepad)** `F-FEATURES` | Einstellungen | 8 | 4 | 4 | 0 |
 | **Darstellung: Farbschema, Vollbild, Bildschirm wach halten** `F-DISPLAY` | Einstellungen, Kopfzeile | 13 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -633,6 +637,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: browser: `settings-save.spec.ts` — disarmed and armed again while a change waits: it does not go out by itself; browser: `settings-save.spec.ts` — the hidden page's save without an answer: asked after, said, never repeated; a refusal says its reason
 - **S4 (Wirkung):** Eine Änderung, die beim Verlassen der Seite noch wartet, wird gespeichert und steht nach dem nächsten Öffnen da. — gilt für: alle
   - Beleg: browser: `settings-save.spec.ts` — a page left with a change in its 300 ms: the change is there when the page is opened again
+- **S5 (Bedienbarkeit):** Jedes Bedienelement einer Maschinen-Sektion sagt mit einem Balken, ob der Server den gezeigten Wert hält: noch nicht (gelb) oder abgelehnt (rot); nichts verschiebt sich dafür. — gilt für: alle
+  - Beleg: browser: `field-states.spec.ts` — ${name}: every control's bar — changed, refused, held — moves nothing and is whole (je: desktop, touch landscape, touch portrait at 150 %)
 
 ### Geräteliste: dieses Gerät speichern und benennen, Simulation schalten, andere Geräte verwalten
 

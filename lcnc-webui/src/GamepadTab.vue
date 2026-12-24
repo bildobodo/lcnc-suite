@@ -10,7 +10,7 @@
 import { reactive, computed, watch, ref, inject, type Ref } from "vue";
 import {
   type GamepadDefaults, type GamepadMapping,
-  GAMEPAD_ACTIONS, DEFAULT_MAPPING,
+  DEFAULT_MAPPING, loadGamepadDefaults, settingsVersion,
 } from "./defaults";
 import type { GamepadProfile, MappingSource } from "./gamepadProfile";
 import MachineBtn from "./MachineBtn.vue";
@@ -20,6 +20,8 @@ import MachineSlider from "./MachineSlider.vue";
 import MachineSelect from "./MachineSelect.vue";
 import GamepadLiveInput from "./GamepadLiveInput.vue";
 import GamepadMapWizard from "./GamepadMapWizard.vue";
+import { fieldStates, memberStates, stateAttrs } from "./fieldState";
+import GamepadActionOptions from "./GamepadActionOptions.vue";
 import { entryShown, onShownMember, shownNow } from "./confirmedSaves";
 import DialogFrame from "./DialogFrame.vue";
 import { fmtPct, NO_VALUE } from "./format";
@@ -53,6 +55,14 @@ watch(() => props.gamepadConfig?.mapping, (m) => {
     if (gpMapping[k] !== m[k]) gpMapping[k] = m[k];
   }
 });
+
+// The form against what the server holds (package 5c); a button its own.
+const held = computed(() => { void settingsVersion.value; return loadGamepadDefaults(); });
+const states = computed(() => {
+  const { mapping: _m, profiles: _p, ...fields } = props.gamepadConfig ?? held.value;
+  return fieldStates("gamepad", fields, held.value);
+});
+const buttonStates = computed(() => memberStates("gamepad", "mapping", gpMapping, held.value.mapping));
 
 // Boolean wrappers — get from prop, emit on set. Avoids a parallel reactive
 // mirror per flag and keeps the parent as single source of truth.
@@ -136,8 +146,8 @@ const rawSummary = computed(() => {
     <div class="stack-controls">
       <div class="sub">Gamepad</div>
       <div class="settingDesc">Use an Xbox, PlayStation, or standard gamepad to control the machine.</div>
-      <MachineToggle gate="inputConfig" v-model="gpJogEnabled" label="Enable gamepad jogging" />
-      <MachineToggle gate="inputConfig" v-model="gpButtonsEnabled" label="Enable gamepad commands" />
+      <MachineToggle gate="inputConfig" v-model="gpJogEnabled" label="Enable gamepad jogging" :state="states.jogEnabled" />
+      <MachineToggle gate="inputConfig" v-model="gpButtonsEnabled" label="Enable gamepad commands" :state="states.buttonsEnabled" />
     </div>
 
     <div class="sep"></div>
@@ -171,7 +181,7 @@ const rawSummary = computed(() => {
     <div v-if="gamepadConfig?.jogEnabled" class="stack-controls">
       <div class="sub">Axis Inversion</div>
       <div class="settingDesc">Flip axis direction if your gamepad moves the wrong way.</div>
-      <MachineToggle v-for="a in stickAxes" :key="a.letter" gate="inputConfig" :label="`Invert ${a.letter}`"
+      <MachineToggle v-for="a in stickAxes" :key="a.letter" gate="inputConfig" :label="`Invert ${a.letter}`" :state="states[invertKey(a.letter)]"
                      :modelValue="isInverted(a.letter)" @update:modelValue="setInverted(a.letter, $event)" />
     </div>
 
@@ -181,7 +191,7 @@ const rawSummary = computed(() => {
       <div class="sub">Dead Zone & Live Input</div>
       <div class="settingDesc">Ignore stick deflection below this threshold to prevent drift.</div>
       <!-- A slider's head shows its value where a field shows its unit -->
-      <FormField label="Dead Zone" :unit="fmtPct(gamepadConfig?.deadZone ?? 0.15)">
+      <FormField label="Dead Zone" :unit="fmtPct(gamepadConfig?.deadZone ?? 0.15)" :state="states.deadZone">
         <template #default="{ field }">
           <MachineSlider
             v-bind="field"
@@ -214,17 +224,20 @@ const rawSummary = computed(() => {
                the tab re-renders at the pad's poll rate, and Vue re-assigns a
                bound <option value> on every render; Firefox rebuilds an OPEN
                dropdown on any change inside it (2026-10-04, select-writes.spec:
-               242 writes in 20 packets). The row changes with its binding. -->
-          <tr v-for="(label, key) in GP_BTN_LABELS" :key="key" v-memo="[gpMapping[key], label]">
-            <td>
+               242 writes in 20 packets). The row changes with its binding and its
+               state; the options are a component of their own, so a state
+               alone writes none of them. -->
+          <tr v-for="(label, key) in GP_BTN_LABELS" :key="key" v-memo="[gpMapping[key], label, buttonStates[key]]">
+            <td :class="stateAttrs(buttonStates[key]).class">
               <MachineSelect
                 gate="inputConfig"
                 class="gpActionSelect"
                 :aria-label="`${label} action`"
+                :aria-describedby="stateAttrs(buttonStates[key])['aria-describedby']"
                 v-model="gpMapping[key]"
                 @update:modelValue="onGpMappingChanged(key)"
               >
-                <option v-for="a in GAMEPAD_ACTIONS" :key="a.value" :value="a.value">{{ a.label }}</option>
+                <GamepadActionOptions />
               </MachineSelect>
             </td>
             <td class="gpMapKey">{{ label }}</td>

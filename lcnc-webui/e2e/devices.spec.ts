@@ -79,46 +79,85 @@ test("this device switches its own simulation without arm; it acts once the gate
   await expect(sim).toBeChecked();   // the mock echoes: the gateway holds it
 });
 
-// P2b-F1-4 (Codex R449, point 4): the note "Not active until the gateway holds
-// it" follows the SERVER in the dialog left open — never reopened: it ends
-// when the gateway holds the switch (the switch itself unchanged), stays
-// while the save goes unanswered, and a refused save is never shown as held.
-test("the switch's note follows the gateway in the open dialog: pending, then held without reopening", async ({ page }) => {
+// P2b-F1-4 (Codex R449, point 4): the switch's bar follows the SERVER in the
+// dialog left open — never reopened: it ends when the gateway holds the switch
+// (the switch itself unchanged), stays while the save goes unanswered, and a
+// refused save is never shown as held. Before package 5c a note said it.
+const ownBar = (settings: ReturnType<Page["locator"]>) => own(settings).locator(".toggleRow");
+test("the switch's bar follows the gateway in the open dialog: changed, then held without reopening", async ({ page }) => {
   await ready(page, { simulation: { enabled: false } });
   await disarm();
   await ctl({ op: "settingsEcho", on: false });
   const settings = await openDevices(page);
   const sim = own(settings).getByRole("checkbox");
-  const note = settings.getByText("Not active until the gateway holds it", { exact: true });
   await sim.check({ force: true });
-  await expect(note).toBeVisible();
+  await expect(ownBar(settings)).toHaveClass(/fs-draft/);
+  await expect(sim).toHaveAccessibleDescription(/Not saved yet/);
   // the same component instance throughout — never a re-mount that would read anew
   await settings.locator("[data-devices=list]").evaluate(el => { (el as HTMLElement).dataset.p2bf = "same"; });
   // the gateway holds it: its full blob reaches every client (the save's own reply aside)
   await ctl({ op: "raw", frame: { type: "settings_changed", settings: { simulation: { enabled: true } } } });
-  await expect(note, "held: the note ends in the open dialog").toBeHidden();
+  await expect(ownBar(settings), "held: the bar ends in the open dialog").not.toHaveClass(/fs-/);
   await expect(settings.locator("[data-devices=list][data-p2bf=same]"), "not re-mounted").toHaveCount(1);
   await expect(sim).toBeChecked();
 });
 
-test("an unanswered save keeps the note; a refused save is never shown as held", async ({ page }) => {
+test("an unanswered save keeps the bar; a refused save is never shown as held", async ({ page }) => {
   await ready(page, { simulation: { enabled: false } });
   await disarm();
   await ctl({ op: "replies", replies: { save_settings: "silent" } });
   const settings = await openDevices(page);
   const sim = own(settings).getByRole("checkbox");
-  const note = settings.getByText("Not active until the gateway holds it", { exact: true });
   await sim.check({ force: true });
   await expect.poll(async () => (await sent()).filter(c => c.cmd === "save_settings").length).toBe(1);
   // an unrelated server change: the switch is still not held
   await ctl({ op: "raw", frame: { type: "settings_changed", settings: { simulation: { enabled: false } } } });
-  await expect(note, "not held: the note stays").toBeVisible();
+  await expect(ownBar(settings), "not held: the bar stays").toHaveClass(/fs-draft/);
   // refused as stale, carrying the server's state: OFF — the form shows it, nothing claims a hold
   const save = (await sent()).find(c => c.cmd === "save_settings") as { req_id?: string };
   await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", req_id: save.req_id, ok: false, stale: true,
     error: "simulation changed elsewhere — reloaded", section: "simulation", data: { enabled: false }, rev: 9 } });
   await expect(sim).not.toBeChecked();
-  await expect(note).toBeHidden();
+  await expect(ownBar(settings)).not.toHaveClass(/fs-/);
+});
+
+// Package 5c (Codex R792–R794): what became of a change to ANOTHER device is
+// said once per device under the list, and outlives the dialog.
+test("two other devices: each change its own line; Settings closed while one is on its way keeps its row closed", async ({ page }) => {
+  await ready(page);
+  await ctl({ op: "replies", replies: { save_settings: "silent" } });
+  let settings = await openDevices(page);
+  const box = (id: string) => settings.locator(`[data-device-row="${id}"]`).getByRole("checkbox");
+  const line = (id: string) => settings.locator(`[data-device-msg="${id}"]`);
+  await ctl({ op: "clearCmds" });
+  await box("dev-panel").click({ force: true });
+  await expect(box("dev-panel")).toBeDisabled();
+  await expect(box("dev-panel"), "it shows what was read").not.toBeChecked();
+  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(settingsDialog(page)).toHaveCount(0);
+  settings = await openDevices(page);
+  await expect(box("dev-panel"), "still on its way").toBeDisabled();
+  await expect(box("dev-laptop")).toBeEnabled();
+  const [panel] = (await sent()).filter(c => c.cmd === "save_settings");
+  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", req_id: panel!.req_id, ok: false, error: "No space left on device",
+    section: "simulation", device: "dev-panel" } });
+  await expect(line("dev-panel")).toHaveText("Panel: simulation on not saved — No space left on device");
+  await expect(line("dev-panel")).toHaveClass(/error/);
+  await expect(box("dev-panel")).toBeEnabled();
+  await expect(box("dev-panel")).toHaveAccessibleDescription(/not saved/);
+  // the other one's refusal for the arm is no red line, and leaves the first alone
+  await ctl({ op: "replies", replies: { save_settings: { ok: false, error: "Not armed — press Arm", section: "simulation", device: "dev-laptop" } } });
+  await box("dev-laptop").click({ force: true });
+  await expect(line("dev-laptop")).toHaveText(/^\(no name\): simulation off not saved — Not armed/);
+  await expect(line("dev-laptop")).toHaveClass(/warn/);
+  await expect(line("dev-panel")).toHaveText(/No space left/);
+  // its next change takes the old line away
+  await ctl({ op: "replies", replies: {} });
+  await ctl({ op: "devices", devices: [{ ...OTHER_ONLINE, simulation: true, simulation_rev: 3 }, OTHER_OFFLINE] });
+  await box("dev-panel").click({ force: true });
+  await expect(box("dev-panel")).toBeChecked();
+  await expect(line("dev-panel")).toHaveCount(0);
+  await expect(line("dev-laptop")).toHaveCount(1);
 });
 
 // MT622-03: a CONNECTED foreign device is only not deletable — its rename,

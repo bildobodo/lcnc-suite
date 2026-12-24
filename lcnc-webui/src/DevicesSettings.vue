@@ -28,24 +28,25 @@ import FormField from "./FormField.vue";
 import DialogFrame from "./DialogFrame.vue";
 import Gate from "./Gate.vue";
 import {
-  bindingGeneration, deviceInfo, deviceSettingsBlock, deviceState, devicesVersion, loadSimulationDefaults,
+  deviceInfo, deviceSettingsBlock, deviceState, devicesVersion, loadSimulationDefaults,
   loadSimulationDraft, saveSimulationDefaults, serverSettingsReady, settingsVersion,
 } from "./defaults";
 import { ownResetDone, ownResetSent } from "./cameraCard";
-import { fetchDevices, type DeviceRow } from "./lcncApi";
+import type { DeviceRow } from "./lcncApi";
+import { deviceClosed, deviceLabel, deviceMessages, devices, listError, loadDevices, setOtherSimulation } from "./otherDevices";
+import { fieldStates } from "./fieldState";
 import { request } from "./lcncWs";
 import { NO_VALUE } from "./format";
 
 // ── This device ──
 const simOn = ref(loadSimulationDraft().enabled);
-/** Shown while this tab's switch is not what the server holds yet. What the
- *  server holds is no reactive value (defaults.ts `_confirmed`): read again
- *  on every server change, like `simulationOn` — a "Saved" that leaves the
- *  switch as it was must still end the note (P2b-F1-4, Codex R449). */
-const simPending = computed(() => {
+/** The switch against what the server holds (package 5c); that is no reactive
+ *  value (defaults.ts), so it is read again on every server change. */
+const simState = computed(() => {
   void settingsVersion.value;
   void serverSettingsReady.value;
-  return deviceState.value === "saved" && simOn.value !== loadSimulationDefaults().enabled;
+  return deviceState.value === "saved"
+    ? fieldStates("simulation", { enabled: simOn.value }, loadSimulationDefaults()).enabled : null;
 });
 watch(settingsVersion, () => { simOn.value = loadSimulationDraft().enabled; });
 /** Why this device's own settings are closed now — null when it is saved. */
@@ -89,66 +90,21 @@ async function saveDevice() {
 }
 
 // ── The devices of this machine ──
-const devices = ref<DeviceRow[] | null>(null);
-const listError = ref<string | null>(null);
-/** A list answer counts only for the LATEST read of the CURRENT binding — an
- *  older read landing late, or one from before a reconnect or a rebind, shows
- *  nothing (Codex R339 SS-I02: it showed this device among the others). */
-let listSeq = 0;
-async function loadDevices() {
-  const seq = ++listSeq, gen = bindingGeneration();
-  const current = () => seq === listSeq && gen === bindingGeneration();
-  try {
-    const rows = await fetchDevices();
-    if (!current()) return;
-    devices.value = rows;
-    listError.value = null;
-    endOtherSaves(seq);
-  } catch (e) {
-    if (!current()) return;
-    listError.value = `Device list not read — ${(e as Error).message}`;
-  }
-}
 onMounted(loadDevices);
 watch(devicesVersion, loadDevices);
 // another binding (a reconnect, a rebind, this device saved): the list is read again for it
-watch(() => deviceInfo.value.id, () => { devices.value = null; listError.value = null; void loadDevices(); });
+watch(() => deviceInfo.value.id, () => { void loadDevices(); });
 /** This device's row in the list (saved only: an unsaved device has none). */
 const mine = computed(() => (devices.value ?? []).find(d => d.this) ?? null);
 const others = computed(() => (devices.value ?? []).filter(d => !d.this));
 
-/** A profile from the time of the automatic profiles may have no name. */
-function label(d: { name: string }): string {
-  return d.name || "(no name)";
-}
-const ownLabel = computed(() => label(mine.value ?? deviceInfo.value));
+const ownLabel = computed(() => deviceLabel(mine.value ?? deviceInfo.value));
 function when(iso: string | null): string {
   return iso ? iso.replace("T", " ").slice(0, 16) : NO_VALUE;
 }
 function seen(d: DeviceRow): string {
   if (d.online) return d.tabs === 1 ? "Online · 1 tab" : `Online · ${d.tabs} tabs`;
   return when(d.last_seen);
-}
-
-/** Another device's switch on its way: closed until its answer AND a list
- *  read after it — the row's revision is the next save's base (package 5a).
- *  The value: the first list read that ends it; one that FAILED ends nothing,
- *  the row still shows the old value and revision (MT-I266) — Retry reads. */
-const otherSaves = ref(new Map<string, number>());
-function endOtherSaves(seq: number) {
-  for (const [id, from] of [...otherSaves.value]) if (seq >= from) otherSaves.value.delete(id);
-}
-/** Another device's simulation: saved into ITS profile on the revision the
- *  list showed (a newer change there refuses this one as stale). */
-async function setOtherSim(d: DeviceRow, on: boolean) {
-  otherSaves.value.set(d.id, Infinity);
-  const r = await request({ cmd: "save_settings", section: "simulation", data: { enabled: on },
-                            base_rev: d.simulation_rev, device: d.id });
-  otherSaves.value.set(d.id, listSeq + 1);
-  void loadDevices();
-  if (!r) note.value = { kind: "error", text: "No answer from the gateway — try again" };
-  else if (r.ok === false) note.value = { kind: "error", text: String(r.error ?? "Refused") };
-  else note.value = { kind: "ok", text: `${label(d)}: simulation ${on ? "on" : "off"}` };
 }
 
 // ── The asks ──
@@ -162,9 +118,9 @@ const askOwn = computed(() => ask.value !== null && ask.value.kind !== "delete" 
 const askTitle = computed(() => {
   const a = ask.value;
   if (!a) return "";
-  if (a.kind === "rename") return a.d ? `Rename ${label(a.d)}?` : "Rename this device?";
-  if (a.kind === "reset") return a.d ? `Reset ${label(a.d)}?` : "Reset this device?";
-  return `Delete ${label(a.d)}?`;
+  if (a.kind === "rename") return a.d ? `Rename ${deviceLabel(a.d)}?` : "Rename this device?";
+  if (a.kind === "reset") return a.d ? `Reset ${deviceLabel(a.d)}?` : "Reset this device?";
+  return `Delete ${deviceLabel(a.d)}?`;
 });
 async function confirmAsk() {
   const a = ask.value;
@@ -221,7 +177,7 @@ async function confirmAsk() {
                   <!-- This device's own switch: no arm, only once it is saved -->
                   <Gate :open="deviceState === 'saved'" :reason="ownBlock">
                     <MachineToggle gate="deviceSetting" v-model="simOn" @update:modelValue="saveSim"
-                                   aria-label="Simulation on this device" data-device-sim />
+                                   aria-label="Simulation on this device" :state="simState" data-device-sim />
                   </Gate>
                 </td>
                 <td class="row-tight">
@@ -238,19 +194,20 @@ async function confirmAsk() {
             </tr>
             <tr v-for="d in others" :key="d.id" :data-device-row="d.id">
               <td class="rowMark"></td>
-              <td>{{ label(d) }}</td>
+              <td>{{ deviceLabel(d) }}</td>
               <td class="mono">{{ d.last_address ?? NO_VALUE }}</td>
               <td>{{ seen(d) }}</td>
               <td>
-                <MachineToggle gate="deviceSettingOther" :modelValue="d.simulation" :disabled="otherSaves.has(d.id)"
-                               @update:modelValue="setOtherSim(d, $event!)" :aria-label="`Simulation on ${label(d)}`" />
+                <MachineToggle gate="deviceSettingOther" :modelValue="d.simulation" :disabled="deviceClosed(d.id)"
+                               @update:modelValue="setOtherSimulation(d, $event!)"
+                               :aria-describedby="deviceMessages.some(m => m.id === d.id) ? `device-msg-${d.id}` : undefined" :aria-label="`Simulation on ${deviceLabel(d)}`" />
               </td>
               <td class="row-tight">
-                <MachineBtn type="listActionSetting" :aria-label="`Rename ${label(d)}`"
+                <MachineBtn type="listActionSetting" :aria-label="`Rename ${deviceLabel(d)}`"
                             @click="ask = { kind: 'rename', d, name: d.name }"><Pencil :size="14" /></MachineBtn>
-                <MachineBtn type="listActionSetting" :aria-label="`Reset ${label(d)}`"
+                <MachineBtn type="listActionSetting" :aria-label="`Reset ${deviceLabel(d)}`"
                             @click="ask = { kind: 'reset', d }"><RotateCcw :size="14" /></MachineBtn>
-                <MachineBtn type="listActionSetting" :aria-label="`Delete ${label(d)}`" :disabled="d.online"
+                <MachineBtn type="listActionSetting" :aria-label="`Delete ${deviceLabel(d)}`" :disabled="d.online"
                             reason="Device connected — close it first"
                             @click="ask = { kind: 'delete', d }"><Trash2 :size="14" /></MachineBtn>
               </td>
@@ -259,7 +216,9 @@ async function confirmAsk() {
           </tbody>
         </table>
       </div>
-      <div v-if="simPending" class="settingDesc" role="status">Not active until the gateway holds it</div>
+      <!-- what became of a change to another device: a line each, until its next -->
+      <div v-for="m in deviceMessages" :id="`device-msg-${m.id}`" :key="m.id" class="statusNote" :class="m.kind"
+           role="status" :data-device-msg="m.id">{{ m.text }}</div>
       <div v-if="note" class="statusNote" :class="note.kind" role="status">{{ note.text }}</div>
     </div>
 

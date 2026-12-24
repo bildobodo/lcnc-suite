@@ -16,6 +16,7 @@ import FileBrowser from "./FileBrowser.vue";
 import { listToolLibraries, readToolLibrary, fetchToolTableFile, type FileEntry } from "./lcncApi";
 import { saveAsFile } from "./download";
 import FormField from "./FormField.vue";
+import { changedStates, type FieldState } from "./fieldState";
 import MachineInput from "./MachineInput.vue";
 import MachineSelect from "./MachineSelect.vue";
 import MachineToggle from "./MachineToggle.vue";
@@ -343,6 +344,11 @@ const hoverMeta = computed(() => (hoverTool.value ? formMeta(hoverTool.value, to
 const editSnapshot = ref("");
 function snapshotEdit() { editSnapshot.value = JSON.stringify(editForm.value); }
 const editDirty = computed(() => JSON.stringify(editForm.value) !== editSnapshot.value);
+/** What Save would change, field by field, against what the dialog was opened
+ *  on — the discard ask's own snapshot, so bar and ask never disagree. A new
+ *  tool has none: everything in it is new. */
+const editStates = computed<Record<string, FieldState>>(() =>
+  isNewTool.value || !editSnapshot.value ? {} : changedStates(editForm.value, JSON.parse(editSnapshot.value) as object));
 const showEditDiscard = ref(false);
 function closeEditModal() {
   if (saving.value) return;   // a pending write owns the dialog until its reply
@@ -950,17 +956,17 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
                      description and holder span both. -->
                 <div class="formGrid">
                   <div class="sub">General</div>
-                  <FormField label="Tool #">
+                  <FormField label="Tool #" :state="editStates.T">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Tool #', 'count')" gate="toolEditNum" type="number" v-model.number="editForm.T" min="1" integer />
                     </template>
                   </FormField>
-                  <FormField label="Pocket">
+                  <FormField label="Pocket" :state="editStates.P">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Pocket', 'count')" gate="toolEditNum" type="number" v-model.number="editForm.P" min="0" integer />
                     </template>
                   </FormField>
-                  <FormField label="Type" wide>
+                  <FormField label="Type" wide :state="editStates.type">
                     <template #default="{ field }">
                       <MachineSelect v-bind="field" gate="toolEdit" v-model="editForm.type">
                         <option value="">-</option>
@@ -968,27 +974,27 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
                       </MachineSelect>
                     </template>
                   </FormField>
-                  <FormField label="Description" wide>
+                  <FormField label="Description" wide :state="editStates.description">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Description', 'count')" gate="toolEdit" type="text" v-model="editForm.description" />
                     </template>
                   </FormField>
-                  <FormField label="Diameter" :unit="linearUnit">
+                  <FormField label="Diameter" :unit="linearUnit" :state="editStates.D">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Diameter', 'len')" gate="toolEditNum" type="number" v-model.number="editForm.D" min="0" />
                     </template>
                   </FormField>
-                  <FormField label="Z Offset" :unit="linearUnit">
+                  <FormField label="Z Offset" :unit="linearUnit" :state="editStates.Z">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Z Offset', 'len')" gate="toolEditNum" type="number" v-model.number="editForm.Z" />
                     </template>
                   </FormField>
-                  <FormField label="Flutes">
+                  <FormField label="Flutes" :state="editStates.flutes">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Flutes', 'count')" gate="toolEditNum" type="number" v-model.number="editForm.flutes" min="0" integer />
                     </template>
                   </FormField>
-                  <FormField label="Material">
+                  <FormField label="Material" :state="editStates.material">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Material', 'count')" gate="toolEdit" type="text" v-model="editForm.material" placeholder="hss, carbide…" />
                     </template>
@@ -997,47 +1003,47 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
 
                 <div class="formGrid">
                   <div class="sub">Dimensions</div>
-                  <FormField label="Total Length" :unit="linearUnit">
+                  <FormField label="Total Length" :unit="linearUnit" :state="editStates.oal">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Total Length', 'len')" gate="toolEditNum" type="number" v-model.number="editForm.oal" min="0" />
                     </template>
                   </FormField>
-                  <FormField label="Length Below Holder" :unit="linearUnit">
+                  <FormField label="Length Below Holder" :unit="linearUnit" :state="editStates.body_length">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Length Below Holder', 'len')" gate="toolEditNum" type="number" v-model.number="editForm.body_length" min="0" />
                     </template>
                   </FormField>
-                  <FormField label="Flute Length" :unit="linearUnit">
+                  <FormField label="Flute Length" :unit="linearUnit" :state="editStates.flute_length">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Flute Length', 'len')" gate="toolEditNum" type="number" v-model.number="editForm.flute_length" min="0" />
                     </template>
                   </FormField>
-                  <FormField label="Shaft Ø" :unit="linearUnit">
+                  <FormField label="Shaft Ø" :unit="linearUnit" :state="editStates.shaft_diameter">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Shaft Ø', 'len')" gate="toolEditNum" type="number" v-model.number="editForm.shaft_diameter" min="0" />
                     </template>
                   </FormField>
-                  <FormField label="Corner R" :unit="linearUnit">
+                  <FormField label="Corner R" :unit="linearUnit" :state="editStates.corner_radius">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Corner R', 'len')" gate="toolEditNum" type="number" v-model.number="editForm.corner_radius" min="0" />
                     </template>
                   </FormField>
-                  <FormField label="Tip Ø" :unit="linearUnit">
+                  <FormField label="Tip Ø" :unit="linearUnit" :state="editStates.tip_diameter">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Tip Ø', 'len')" gate="toolEditNum" type="number" v-model.number="editForm.tip_diameter" min="0" />
                     </template>
                   </FormField>
-                  <FormField label="Taper" unit="°">
+                  <FormField label="Taper" unit="°" :state="editStates.taper_angle">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Taper', 'deg')" gate="toolEditNum" type="number" v-model.number="editForm.taper_angle" min="0" max="180" />
                     </template>
                   </FormField>
-                  <FormField label="Point" unit="°">
+                  <FormField label="Point" unit="°" :state="editStates.point_angle">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Point', 'deg')" gate="toolEditNum" type="number" v-model.number="editForm.point_angle" min="0" max="180" />
                     </template>
                   </FormField>
-                  <FormField label="Holder" wide>
+                  <FormField label="Holder" wide :state="editStates.holder">
                     <template #default="{ input }">
                       <MachineInput v-bind="input" :context="fieldContext('Holder', 'count')" gate="toolEdit" type="text" v-model="editForm.holder" placeholder="Holder name" />
                     </template>

@@ -13192,3 +13192,23 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 **Limits.** The calibration routines still run `G92.1`; "sets no work zero" is what the help says, not "changes nothing". The machine line says what was booked, not what a program wrote since.
 
 **Tests.** `probeJob.test.ts`, `probeRoutines.test.ts` (the switches against the routine files), `probeMachine.test.ts`, `g30Form.test.ts`, `settingsWording.test.ts`, `g30.spec.ts`, `probe-calibration.spec.ts`, `probe-click.spec.ts`, `feature-switches.spec.ts`. On the real task the native variant `p5`: one probe per procedure the workpiece has a feature for (none for Inside, pockets, valleys) and a calibration, all from one stored panel with both switches on.
+
+## 2026-12-24 — Every control says whether the machine holds what it shows (package 5c, plan v3, Codex R792–R794)
+
+**What was open.** The bar on a field (P5, 2026-11-24) stood at the probing and toolsetter values only. A switch, a radio group, a slider, a key or a pad button in Settings looked the same whether its change had been taken, was on its way or had been refused; only one line at the top of the dialog said it, for whichever section came last.
+
+**Decision.** Amber = changed here, not held yet; red = the server refused exactly this change; nothing = held. A control with a field box has the bar in it, any other one beside it. No text and no pixel is added. A control that always shows the held value has none: another device's switch says below the list what became of a change. The tool editor marks what Save would change.
+
+**The Run-from-line dialog decides one run.** Switching safe Z off for one start also changed the default of every later one, without a word. The dialog now opens with the defaults the server holds and saves nothing; the default has its own switch beside the other two in Settings › Machine. Its help says what the switch does not cover: a tool measurement runs first, and a pre-positioning in X/Y always raises Z. Before the connection's first settings are read, Start with a line selected says so: what this page still holds belongs to the connection before (MT794-01).
+
+**Found on the way.**
+- *The HAL pin for the spindle load, typed on the on-screen keyboard, was never saved.* The browser fires `change` for a physical keyboard alone. A text field hands its entry over once now, whatever typed it.
+- *The bar beside a control was cut off by Settings' own scroller.* The scroller leaves it the room now, taken from the dialog's padding; nothing moved.
+
+**Rejected.** A text under the control: the grid would shift (operator 2026-11-23). A bar on the run-from-line dialog: it is no form of a setting any more. Several bars for one map with a refusal per key: the map is saved as one field, so its changed members share one fate.
+
+**Limits.** A long refusal reason in Settings' head takes a line more in the narrow portrait dialog, as before; the section below moves down by it.
+
+**Beside it, from package 5b.** Dialogs on the wide tier are 816 px (were 760) so that Settings' eleven sections stand in one row; the tool editor, the import, the macro editor, the messages and the G-code reference share the tier. Accepted: when the gateway fails between sending a probe and booking it, the message of a stopped probe with a lost rotation does not come; the record stays until the next probe.
+
+**Tests.** `fieldState.test.ts`, `textEntry.test.ts`, `otherDevices.test.ts`, `field-states.spec.ts`, `devices.spec.ts`, `run-hold.spec.ts`, `select-writes.spec.ts`.

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, reactive, computed, inject, watch, type Ref, type ComputedRef } from "vue";
-import { onShown, shownNow } from "./confirmedSaves";
+import { onShown, sectionSave, shownNow } from "./confirmedSaves";
+import { fieldStates, stateAttrs } from "./fieldState";
+import { textEntry } from "./textEntry";
+import { usePermissions } from "./permissions";
 import DialogFrame from "./DialogFrame.vue";
 import { defaultPartHex } from "./viewer/palette";
 import TabPanel from "./TabPanel.vue";
@@ -10,11 +13,12 @@ import MachineInput from "./MachineInput.vue";
 import MachineToggle from "./MachineToggle.vue";
 import MachineSlider from "./MachineSlider.vue";
 import MachineRadio from "./MachineRadio.vue";
+import RadioGroup from "./RadioGroup.vue";
 import MachineColor from "./MachineColor.vue";
 import FormField from "./FormField.vue";
 import {
   loadViewerDefaults, saveViewerDefaults, viewerFallback,
-  loadMachineDraft, saveMachineDefaults,
+  loadMachineDefaults, loadMachineDraft, saveMachineDefaults,
   loadDisplayDefaults, saveDisplayDefaults, settingsVersion, serverSettingsReady,
   loadCameraDefaults, saveCameraDefaults,
   ON_TOP_LAYERS, type OnTopLayer, type Layer, type ColorDefaults, type PaletteMode, type PaletteOrigin, type HudDefaults, type HudScale,
@@ -22,7 +26,7 @@ import {
   type ThemeMode, type GamepadDefaults,
   loadKeyboardDraft, type KeyboardDefaults, isProtectedSection,
   resetFeaturesDefaults, resetGamepadDefaults, resetKeyboardDefaults, resetMachineDefaults, clearToolsetterDefaults,
-  loadFeaturesDraft, saveFeaturesDefaults, FEATURE_NAMES, type FeatureName, type FeaturesDefaults,
+  loadFeaturesDefaults, loadFeaturesDraft, saveFeaturesDefaults, FEATURE_NAMES, type FeatureName, type FeaturesDefaults,
   deviceState, deviceSettingsBlock,
 } from "./defaults";
 import { featureShown, featureHeldNote, FEATURE_LABELS } from "./features";
@@ -167,6 +171,10 @@ function resetGamepad() { resetGamepadDefaults(); }
 // stands, with the function's own state ended — a refusal shows in the save
 // status and the draft stays visible until the server's section changes.
 const featuresDraft = ref<FeaturesDefaults>(loadFeaturesDraft());
+const featureStates = computed(() => {
+  void settingsVersion.value;
+  return fieldStates("features", featuresDraft.value, loadFeaturesDefaults());
+});
 const FEATURE_HELP: Record<FeatureName, string> = {
   probing: "Probe routines: edges, corners, bores, bosses, angles, ridges and the probe's calibration.",
   toolsetter: "Tool length measuring with M600. To switch it off, choose M6 G43 under Machine first.",
@@ -310,15 +318,28 @@ const toolChangeMode = ref<ToolChangeMode>(machSaved.toolChangeMode);
 const runFromLine = ref(machSaved.runFromLine);
 const rflSpindleDir = ref<SpindleDir>(machSaved.rflSpindleDir);
 const rflSpindleRpm = ref(machSaved.rflSpindleRpm);
+const rflSafeZ = ref(machSaved.rflSafeZ);
 const spindleFeedbackUnit = ref<SpindleFeedbackUnit>(machSaved.spindleFeedbackUnit);
-const spindleLoadPin = ref(machSaved.spindleLoadPin);
+// Typed before it is handed over: one open entry with what it was typed on
+// (textEntry.ts) — ended by a disarm or an ended binding, never sent later.
+const pinEntry = textEntry(() => loadMachineDraft().spindleLoadPin, v => saveMachineDefaults({ spindleLoadPin: v }),
+                           () => sectionSave("machine")?.refused("spindleLoadPin") != null);
+const spindleLoadPin = pinEntry.text;
+const can = usePermissions();
+watch(() => can.value.armed && serverSettingsReady.value, (on) => { if (!on) pinEntry.drop(); }, { flush: "sync" });
 const autoDisarmMin = ref(machSaved.autoDisarmMin);
 
-const machineForm = { toolChangeMode, runFromLine, rflSpindleDir, rflSpindleRpm, spindleFeedbackUnit, spindleLoadPin, autoDisarmMin };
+const machineForm = { toolChangeMode, runFromLine, rflSpindleDir, rflSpindleRpm, rflSafeZ, spindleFeedbackUnit, spindleLoadPin, autoDisarmMin };
 /** The one field a control just changed (package 5a). */
-function saveMachine(field: keyof typeof machineForm) {
+function saveMachine(field: Exclude<keyof typeof machineForm, "spindleLoadPin">) {
   saveMachineDefaults({ [field]: machineForm[field].value });
 }
+/** Each control against what the server holds (package 5c). */
+const machineStates = computed(() => {
+  void settingsVersion.value;
+  return fieldStates("machine", Object.fromEntries(Object.entries(machineForm).map(([k, v]) => [k, v.value])),
+                     loadMachineDefaults(), pinEntry.open.value ? "spindleLoadPin" : null);
+});
 
 function readMachineDraft() {
   const md = loadMachineDraft();
@@ -326,8 +347,9 @@ function readMachineDraft() {
   runFromLine.value = md.runFromLine;
   rflSpindleDir.value = md.rflSpindleDir;
   rflSpindleRpm.value = md.rflSpindleRpm;
+  rflSafeZ.value = md.rflSafeZ;
   spindleFeedbackUnit.value = md.spindleFeedbackUnit;
-  spindleLoadPin.value = md.spindleLoadPin;
+  pinEntry.follow();
   autoDisarmMin.value = md.autoDisarmMin;
 }
 
@@ -805,7 +827,7 @@ function resetMachineColor(id: string) {
           <div class="stack-controls">
             <div class="sub">Tool Load Behavior</div>
             <div class="settingDesc">Controls what happens when you load a tool from the Tool Table.</div>
-            <div class="radioGroup">
+            <RadioGroup label="Tool load behavior" :state="machineStates.toolChangeMode">
               <label>
                 <MachineRadio gate="protectedSetting" name="toolChangeMode" v-model="toolChangeMode" value="m6g43" @update:modelValue="saveMachine('toolChangeMode')" />
                 <span><span class="radioLabel">M6 G43</span><br><span class="radioDesc">Load tool, activate length offset</span></span>
@@ -814,25 +836,25 @@ function resetMachineColor(id: string) {
                 <MachineRadio gate="protectedSetting" name="toolChangeMode" v-model="toolChangeMode" value="m600" @update:modelValue="saveMachine('toolChangeMode')" />
                 <span><span class="radioLabel">M600</span><br><span class="radioDesc">Load tool, measure with toolsetter, save offset</span></span>
               </label>
-            </div>
+            </RadioGroup>
           </div>
           <div class="sep"></div>
           <div class="stack-controls">
             <div class="sub">Idle Auto-Disarm</div>
             <div class="settingDesc">Disarm this client after a period with no input while the machine is idle — protects an unattended touchscreen from stray taps. Never triggers while a program runs or is paused, while probing, or while a jog is held.</div>
-            <div class="radioGroup inline">
+            <RadioGroup class="inline" label="Idle auto-disarm" :state="machineStates.autoDisarmMin">
               <label v-for="m in [0, 5, 10, 20, 30]" :key="m">
                 <MachineRadio gate="protectedSetting" name="autoDisarmMin" v-model.number="autoDisarmMin" :value="m" @update:modelValue="saveMachine('autoDisarmMin')" />
                 {{ m === 0 ? 'Off' : m + ' min' }}
               </label>
-            </div>
+            </RadioGroup>
           </div>
 
           <div class="sep"></div>
           <div class="stack-controls">
             <div class="sub">Spindle Feedback Unit</div>
             <div class="settingDesc">What unit does your spindle encoder / VFD driver output on the speed-in HAL pin? Simulators use RPS; most real VFDs output RPM directly.</div>
-            <div class="radioGroup">
+            <RadioGroup label="Spindle feedback unit" :state="machineStates.spindleFeedbackUnit">
               <label>
                 <MachineRadio gate="protectedSetting" name="spindleFeedbackUnit" v-model="spindleFeedbackUnit" value="rps" @update:modelValue="saveMachine('spindleFeedbackUnit')" />
                 <span><span class="radioLabel">RPS (default)</span><br><span class="radioDesc">Pin outputs revolutions per second (×60 for display)</span></span>
@@ -841,27 +863,31 @@ function resetMachineColor(id: string) {
                 <MachineRadio gate="protectedSetting" name="spindleFeedbackUnit" v-model="spindleFeedbackUnit" value="rpm" @update:modelValue="saveMachine('spindleFeedbackUnit')" />
                 <span><span class="radioLabel">RPM</span><br><span class="radioDesc">Pin outputs RPM directly (most VFDs)</span></span>
               </label>
-            </div>
+            </RadioGroup>
           </div>
           <div class="sep"></div>
           <div class="stack-controls">
             <div class="sub">Spindle Load HAL Pin</div>
             <div class="settingDesc">HAL pin that outputs spindle load percentage (e.g. <code>spindle-load-conv.load-percentage</code>). Leave empty to disable.</div>
+            <div :class="stateAttrs(machineStates.spindleLoadPin).class">
             <MachineInput
               gate="protectedSetting"
               type="text"
-              v-model="spindleLoadPin"
+              :modelValue="spindleLoadPin"
+              @update:modelValue="pinEntry.input(String($event ?? ''))"
               label="Spindle Load HAL Pin"
-              @change="saveMachine('spindleLoadPin')"
+              :aria-describedby="stateAttrs(machineStates.spindleLoadPin)['aria-describedby']"
+              @change="pinEntry.handOver"
               placeholder="e.g. spindle-load-conv.load-percentage"
               class="w-full"
             />
+            </div>
           </div>
           <div class="sep"></div>
           <div class="stack-controls">
             <div class="sub">Run from Line</div>
             <div class="settingDesc">Allow starting program execution from a selected line in the code viewer.</div>
-            <MachineToggle gate="protectedSetting" v-model="runFromLine" @update:modelValue="saveMachine('runFromLine')" label="Enable run from line (advanced — use with care)" />
+            <MachineToggle gate="protectedSetting" v-model="runFromLine" @update:modelValue="saveMachine('runFromLine')" label="Enable run from line (advanced — use with care)" :state="machineStates.runFromLine" />
             <div v-if="runFromLine" class="statusNote warn" role="alert">
               <span>Run-from-line is inherently risky: LinuxCNC reconstructs program
               state by skimming, entry moves follow modal axis words, and skipped
@@ -870,7 +896,7 @@ function resetMachineColor(id: string) {
               not recommended for unattended use.</span>
             </div>
             <div v-if="runFromLine" class="formGrid">
-              <FormField label="Default Spindle Preset" group>
+              <FormField label="Default Spindle Preset" group :state="machineStates.rflSpindleDir">
                 <template #default="{ group }">
                   <!-- the spindle strip's order and words: Rev · Stop · Fwd (UI-N14) -->
                   <div v-bind="group" class="radioGroup inline">
@@ -880,12 +906,15 @@ function resetMachineColor(id: string) {
                   </div>
                 </template>
               </FormField>
-              <FormField v-if="rflSpindleDir !== 'off'" label="Default Spindle Speed" unit="RPM">
+              <FormField v-if="rflSpindleDir !== 'off'" label="Default Spindle Speed" unit="RPM" :state="machineStates.rflSpindleRpm">
                 <template #default="{ input }">
                   <MachineInput v-bind="input" gate="protectedSettingNum" type="number" v-model.number="rflSpindleRpm" min="0" @change="saveMachine('rflSpindleRpm')" />
                 </template>
               </FormField>
             </div>
+            <MachineToggle v-if="runFromLine" gate="protectedSetting" v-model="rflSafeZ" @update:modelValue="saveMachine('rflSafeZ')"
+                           label="Retract to safe Z by default" :state="machineStates.rflSafeZ"
+                           help="Raises Z to machine zero before the start. A tool measurement runs first; a move in X/Y always raises Z." />
           </div>
           <div class="resetRow">
             <MachineBtn type="resetProtected" @click="resetTarget = 'machine'">Reset Machine</MachineBtn>
@@ -900,7 +929,7 @@ function resetMachineColor(id: string) {
             <div class="sub">Features</div>
             <div class="settingDesc">Switch off what this machine does not use: its tabs and buttons leave every screen, and the gateway refuses what they would start. MDI and programs stay free. A change needs Arm and a machine that stands.</div>
             <MachineToggle v-for="f in FEATURE_NAMES" :key="f" gate="protectedSetting" :modelValue="featuresDraft[f]"
-                           @update:modelValue="setFeature(f, $event!)" :label="FEATURE_LABELS[f]" :help="FEATURE_HELP[f]" />
+                           @update:modelValue="setFeature(f, $event!)" :label="FEATURE_LABELS[f]" :help="FEATURE_HELP[f]" :state="featureStates[f]" />
           </div>
           <div class="resetRow">
             <MachineBtn type="resetProtected" @click="resetTarget = 'features'">Reset Features</MachineBtn>
@@ -1053,6 +1082,10 @@ function resetMachineColor(id: string) {
   --help-reach: calc((var(--help-hit) - var(--help-icon-size)) / 2);
   padding-inline-end: var(--help-reach);
   margin-inline-end: calc(-1 * var(--help-reach));
+  /* ... and at the start the bar beside a changed control (style.css
+     .fs-draft): the same room, the same way. */
+  padding-inline-start: var(--gap-controls);
+  margin-inline-start: calc(-1 * var(--gap-controls));
 }
 /* The reach the negative margin gives back lies past the tab content's box:
    clipped there, it took the scroller's right edge — its scrollbar — with

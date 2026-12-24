@@ -67,7 +67,22 @@ const keypadDisplayValue = computed(() =>
 const textValue = computed(() =>
   attrs.value !== undefined ? (attrs.value as string | number) : (model.value ?? '')
 );
-function onNativeInput(e: Event) { model.value = (e.target as HTMLInputElement).value; }
+function onNativeInput(e: Event) { typed = true; model.value = (e.target as HTMLInputElement).value; }
+// The caller's `onChange` of a TEXT field, called ONCE per entry whatever
+// typed it (settings package 5c): the browser fires `change` for the
+// physical keyboard alone — a text set by the on-screen keys never fired it,
+// so a HAL pin typed on a touchscreen was shown and never saved. Handed over
+// by the browser's own change, Apply, the keyboard's close or leaving the
+// field; never by a closing gate or a field that goes away.
+let typed = false;
+function handOver() {
+  if (!typed) return;
+  typed = false;
+  const el = textEl.value;
+  const onChange = attrs.onChange as ((e: Event) => void) | undefined;
+  if (el && typeof onChange === 'function') onChange({ target: el } as unknown as Event);
+}
+const textAttrs = computed(() => { const { onChange: _own, ...rest } = attrs; return rest; });
 
 // Field contract handed to the keypad: min/max from the attrs (never
 // clamped there — an out-of-range value is refused), integer from the prop.
@@ -144,6 +159,7 @@ const textInputMode = computed<InputHTMLAttributes['inputmode']>(() =>
 function fireInput() {
   const el = textEl.value;
   if (!el) return;
+  typed = true;
   model.value = el.value;
   const evt = { target: el } as unknown as Event;
   const onInput = attrs.onInput as ((e: Event) => void) | undefined;
@@ -158,7 +174,7 @@ function textTarget(): TextTarget {
     // helper closes; never a machine action (search fields, descriptions).
     // The focus goes back through the guarded transition (UI-I10): the Done
     // key may hold focus when Enter/Space activated it.
-    enter() { const el = textEl.value; if (closeTextSessionIf(ownerId, 'done')) returnFocusTo(el); },
+    enter() { handOver(); const el = textEl.value; if (closeTextSessionIf(ownerId, 'done')) returnFocusTo(el); },
     clear() { const e = el(); if (!e) return; e.value = ''; fireInput(); },
     moveCursor(d) { const e = el(); if (!e) return; const p = Math.max(0, Math.min(e.value.length, (e.selectionStart ?? 0) + d)); e.setSelectionRange(p, p); },
     canConfirm: () => !isDisabled.value && !!textEl.value?.isConnected && textEl.value.offsetParent !== null
@@ -166,6 +182,7 @@ function textTarget(): TextTarget {
     // Hidden-but-mounted (tab switch) → the session locks (inputSession poll).
     isVisible: () => !!textEl.value && textEl.value.offsetParent !== null,
     focusEl: () => textEl.value,
+    onClose: handOver,
   };
 }
 function openText() {
@@ -201,7 +218,10 @@ function hideGlyph() {
 // the field's focus.
 function onTextFocusOut(e: FocusEvent) {
   const rel = e.relatedTarget as Element | null;
-  if (!rel || !rel.closest?.(`[data-input-area="${CSS.escape(ownerId)}"]`)) hideGlyph();
+  if (!rel || !rel.closest?.(`[data-input-area="${CSS.escape(ownerId)}"]`)) {
+    hideGlyph();
+    if (!isTextActive.value) handOver();
+  }
 }
 
 // The gate closing mid-entry (disarm, machine state change) ends the
@@ -217,11 +237,13 @@ function onTextFocusOut(e: FocusEvent) {
 const ownerEnded = computed(() => !!props.disabled || !ownerCan.value[def.value.gate]);
 watch(ownerEnded, (ended) => {
   if (!ended) return;
+  typed = false;
   closeKeypadIf(ownerId, 'field disabled while the keypad was open');
   closeTextSessionIf(ownerId, 'field disabled while the keyboard was open');
 });
-watch(connected, (c) => { if (!c) { closeKeypadIf(ownerId, 'connection lost'); closeTextSessionIf(ownerId, 'connection lost'); dropDraft(ownerId); } });
+watch(connected, (c) => { if (!c) { typed = false; closeKeypadIf(ownerId, 'connection lost'); closeTextSessionIf(ownerId, 'connection lost'); dropDraft(ownerId); } });
 onUnmounted(() => {
+  typed = false;
   closeKeypadIf(ownerId);
   closeTextSessionIf(ownerId);
   dropDraft(ownerId);
@@ -281,7 +303,7 @@ defineExpose({ inputElement: () => textEl.value ?? inputEl.value });
     spellcheck="false"
     :name="gate"
     :aria-label="label"
-    v-bind="attrs"
+    v-bind="textAttrs"
     :data-control="gate"
     :style="catalogStyle"
     :value="textValue"
@@ -294,6 +316,7 @@ defineExpose({ inputElement: () => textEl.value ?? inputEl.value });
     :title="fieldTitle"
     @pointerdown="explain"
     @input="onNativeInput"
+    @change="handOver"
     @click="onTextClick"
     @focus="onTextFocus"
     @focusout="onTextFocusOut"

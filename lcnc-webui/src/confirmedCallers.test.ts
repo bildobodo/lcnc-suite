@@ -37,8 +37,8 @@ function calls(): { file: string; fn: string; arg: string }[] {
 
 describe("a save names its fields", () => {
   const all = calls();
-  it("the scan finds every caller", () => {
-    expect([...new Set(all.map(c => c.file))].sort()).toEqual(["App.vue", "DevicesSettings.vue", "GamepadTab.vue", "GcodePanel.vue",
+  it("the scan finds every caller — the run-from-line dialog decides one run and saves nothing (R794)", () => {
+    expect([...new Set(all.map(c => c.file))].sort()).toEqual(["App.vue", "DevicesSettings.vue", "GamepadTab.vue",
       "KeyboardTab.vue", "ProbePanel.vue", "ProbeSettings.vue", "SettingsPanel.vue", "ToolsetterSettings.vue", "useKeyboardShortcuts.ts"]);
   });
   it.each(all.map(c => [`${c.file} ${c.fn}(${c.arg})`, c] as const))("%s", (_n, c) => {

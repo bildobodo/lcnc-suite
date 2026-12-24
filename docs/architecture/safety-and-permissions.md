@@ -552,9 +552,10 @@ the server re-checks before the effect. Package A closed what made that false:
   (`keyboardConfig` vs `keyboardDraft`), the pad (`gamepadConfig` vs
   `gamepadDraft`), the macro bar (`macroBarNames` vs `macroBarDraft`), the
   tool-change mode, run from line and the auto-disarm time follow the server's
-  blob; Settings, Probing's parameters and the run-from-line dialog are forms
-  (a probe and a run-from-line start send what their form shows, under their
-  own gates). A draft ends when the server holds it (an equal section, or the
+  blob; Settings and Probing's parameters are forms. The run-from-line dialog
+  decides ONE run: it opens with the defaults the server HOLDS, sends what it
+  shows under its own gate and saves nothing (package 5c); before the
+  connection's first settings are read Start says so and opens nothing. A draft ends when the server holds it (an equal section, or the
   reply for its revision), when it failed and the server's section changed
   since (another writer's state shows; the failure stays in the save status),
   or with the next change; on its way it rides along with other writers'

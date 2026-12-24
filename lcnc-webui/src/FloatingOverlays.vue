@@ -5,6 +5,7 @@
 // MachineBtn and MachineInput single-root components, so a parent's scoped
 // CSS still reaches the button / input (implementation review UI-I07).
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { STATE_WORDS, stateWordId } from "./fieldState";
 import { Keyboard } from "lucide-vue-next";
 import { btnHint, hintAnchor, hideBtnHint } from "./btnHint";
 import { inputGlyph } from "./inputSession";
@@ -84,6 +85,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- a field's state in words, for the controls' descriptions (fieldState.ts) -->
+  <span v-for="(words, s) in STATE_WORDS" :id="stateWordId(s)" :key="s" hidden>{{ words }}</span>
   <span v-if="btnHint.text" ref="hintEl" class="btnHint" role="status" data-btn-hint>{{ btnHint.text }}</span>
   <button v-if="inputGlyph.ownerId" type="button" class="inputAction" :data-input-area="inputGlyph.ownerId"
           aria-label="Open keyboard" title="Open keyboard"

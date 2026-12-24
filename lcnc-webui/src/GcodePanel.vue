@@ -11,8 +11,7 @@ import MoreMenu from "./MoreMenu.vue";
 import { closeTextSessionIf, EDITOR_OWNER } from "./inputSession";
 import { splitSubLines, expansionAllowed, totalRows, rowAt, rowForMain, rowForSub, type SubExpansion } from "./subRows";
 import { usePermissions } from "./permissions";
-import { loadMachineDraft, saveMachineDefaults, settingsVersion } from "./defaults";
-import { onShown, shownNow } from "./confirmedSaves";
+import { loadMachineDefaults, serverSettingsReady } from "./defaults";
 import { confirmedToolsetter } from "./toolsetterVars";
 import { scanToolchangesBefore, scanEntryPositionBefore, revisionParts, type RflToolchangeScan, type RflEntryScan, type RflRunOptions } from "./gcodeRfl";
 import { highlightGcode, type Token } from "./gcodeHighlight";
@@ -865,25 +864,22 @@ watch(() => props.activeFile, dropSelection);
 watch(() => props.activeProgramId, dropSelection);   // another load of the same path too (P2b-F1-2)
 watch(() => props.gcodeContent, (now, before) => { if (now !== before) dropSelection(); });
 
-// The run-from-line dialog is a form: it shows — and starts with — this
-// tab's latest values, confirmed or not (button gates BG-19).
+// The run-from-line dialog decides ONE run (settings package 5c, Codex R794):
+// it opens with the defaults the SERVER holds, read at every opening, and
+// saves nothing — its defaults, safe Z included, live in Settings › Machine.
+// While it is open its choices are the operator's: what they confirm is what
+// they read (Codex R783 MT-I262).
 function readRflDefaults() {
-  const mach = loadMachineDraft();
+  const mach = loadMachineDefaults();
   dialogSpindleDir.value = mach.rflSpindleDir;
   dialogSpindleSpeed.value = mach.rflSpindleRpm;
   dialogSafeZ.value = mach.rflSafeZ;
 }
-// Server-synced settings arrive after setup (settings_init on every WS
-// connect): re-read, or the dialog keeps a stale snapshot.
-// Not while the dialog is open: its choices are the operator's, and what they
-// confirm is what they read (Codex R783 MT-I262) — the next opening shows it.
-let rflUnread = false;
-watch(settingsVersion, () => { if (showRunDialog.value) rflUnread = true; else readRflDefaults(); });
-watch(showRunDialog, (open) => { if (!open && rflUnread) { rflUnread = false; readRflDefaults(); } });
-let rflOpened = { safeZ: true, shown: shownNow() };
+// A new connection's first settings are not read yet: what is held belongs
+// to the one before (MT794-01). No dialog opens then, an open one closes.
+watch(serverSettingsReady, (ready) => { if (!ready) showRunDialog.value = false; }, { flush: "sync" });
 
 onMounted(() => {
-  readRflDefaults();
   window.addEventListener("blur", dismissTooltip);
   window.addEventListener("resize", dismissTooltip);
 });
@@ -910,14 +906,15 @@ watch(() => props.runFromLine, (on) => {
 const opensRunDialog = computed(() => !!props.runFromLine && !!selectedLine.value && selectedLine.value > 1);
 
 function onStartClick() {
-  if (props.runFromLine && selectedLine.value && selectedLine.value > 1) {
+  if (opensRunDialog.value && selectedLine.value) {
+    if (!serverSettingsReady.value) return;   // never a plain start instead
     rflScan.value = props.gcodeContent
       ? scanToolchangesBefore(props.gcodeContent, selectedLine.value)
       : null;
     rflEntry.value = props.gcodeContent
       ? scanEntryPositionBefore(props.gcodeContent, selectedLine.value)
       : null;
-    rflOpened = { safeZ: dialogSafeZ.value, shown: shownNow() };
+    readRflDefaults();
     showRunDialog.value = true;
   } else {
     emit("cycleStart");
@@ -932,10 +929,6 @@ function confirmRunFromLine() {
   const programId = props.programId;
   if (!selectedLine.value || rflBlocked.value || programLoading.value || !parts || !programId) return;
   const program = { ...parts, source: props.programTextSource, programId };
-  // Only a choice made HERE is a new default, on what the dialog opened with.
-  if (rflOpened.safeZ !== dialogSafeZ.value) {
-    onShown(rflOpened.shown, () => saveMachineDefaults({ rflSafeZ: dialogSafeZ.value }));
-  }
   emit("runFromLine", {
     line: selectedLine.value,
     spindleDir: dialogSpindleDir.value,
@@ -961,7 +954,8 @@ function confirmRunFromLine() {
 const editing = ref(false);
 // Start's admission beyond its `run` gate — the shortcut and the gamepad
 // refuse by the same rule (button gates BG-10, actionAdmission.ts).
-const startBlock = computed(() => startRefusal({ activeFile: props.activeFile, editing: editing.value, loading: programLoading.value }));
+const startBlock = computed(() => startRefusal({ activeFile: props.activeFile, editing: editing.value, loading: programLoading.value })
+  ?? (opensRunDialog.value && !serverSettingsReady.value ? START_REASONS.settings : null));
 // Portrait edit mode folds the file ops, the run controls and the progress
 // row: none can act while a session is open (Start/Step/Browse/Upload say
 // "Finish or discard the edit first"), and the side pane is what the

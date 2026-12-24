@@ -187,7 +187,7 @@ PROGRAM = ("editor-guards", "run-hold", "safety-during-edit", "input-session",
            "sim-panel.viewer", "scrub-start.viewer", "strip-actions", "program-identity", "start-ask",
            "start-cost", "mdi-send-hold")
 TOOLS = ("example-tool-library", "freecad-import", "tool-geometry", "tool-holder", "tool-marker",
-         "tool-import", "tool-table-read", "tool-preview", "tool-edit", "tool-load", "tool-forms")
+         "tool-import", "tool-table-read", "tool-preview", "tool-edit", "tool-load", "tool-forms", "field-states")
 TOOLSETTER = ("toolsetter-setup", "g30", "forms", "toolsetter.viewer", "feature-switches")
 PROBING = ("probe-click", "probe-calibration", "probe-visual", "compensation", "forms", "disarmed", "tabs", "feature-switches", "settings-save")
 SETUP = ("offsets", "touchoff", "setup-gates", "setup-layout", "choices", "nine-axis", "strip-actions")
@@ -195,7 +195,7 @@ STRIP = ("joint-jog", "keyboard-guards", "touch-hold", "hold-stall", "hold-stall
          "choices", "setup-layout", "safety-during-edit", "setup-gates", "input-session", "strip-actions",
          "jog-buttons", "strip-fit", "press-release", "jog-lease", "soft-limit", "slider-touch", "slider-mouse")
 SETTINGS = ("forms", "devices", "appearance", "select-writes", "tabs", "disarmed", "feedback-channels",
-            "keyboard-guards", "scenes.viewer", "feature-switches", "settings-save")
+            "keyboard-guards", "scenes.viewer", "feature-switches", "settings-save", "field-states")
 MACROS = ("macros", "devices", "run-hold", "disarmed", "feature-switches")
 MESSAGES = ("messages", "feedback-channels")
 
@@ -243,7 +243,7 @@ RULES: tuple[Rule, ...] = (
              "MachineBtn.vue", "holdGesture.ts", "holdFill.ts", "MachineInput.vue", "MachineToggle.vue", "MachineSlider.vue", "sliderGesture.ts",
              "MachineSelect.vue", "MachineRadio.vue", "MachineColor.vue", "Gate.vue",
              "permissions.ts", "machineControls.ts",
-             "actionAdmission.ts", "lcnc.ts", "defaults.ts", "settingsSaveStatus.ts", "sectionSave.ts", "confirmedSaves.ts", "fieldState.ts",
+             "actionAdmission.ts", "lcnc.ts", "defaults.ts", "settingsSaveStatus.ts", "sectionSave.ts", "confirmedSaves.ts", "fieldState.ts", "textEntry.ts", "RadioGroup.vue",
              "deviceToken.ts", "simShown.ts", "features.ts",
              "format.ts", "useAxes.ts", "useKeyboardShortcuts.ts", "touchDetect.ts", "focusModality.ts", "previewValidity.ts", "releaseClick.ts", "jogLease.ts",
              "sidePaneNarrow.ts", "stickyHead.ts", "scrollFade.ts", "helpPlacement.ts",
@@ -350,7 +350,7 @@ RULES: tuple[Rule, ...] = (
     # the gamepad's jog gestures: its leases, its stops and the one jog
     # admission it asks (P1b, SL — Codex R542 (c))
     Rule(src("useGamepad.ts"), "the gamepad's jog gestures", browser=STRIP),
-    Rule(src("SettingsPanel.vue", "DevicesSettings.vue", "GamepadTab.vue", "GamepadLiveInput.vue",
+    Rule(src("SettingsPanel.vue", "DevicesSettings.vue", "otherDevices.ts", "GamepadTab.vue", "GamepadActionOptions.vue", "GamepadLiveInput.vue",
              "GamepadMapWizard.vue", "gamepadProfile.ts", "useGamepad.ts", "KeyboardTab.vue",
              "HalshowTab.vue", "DebugTab.vue", "viewerLayerGroups.ts", "viewerSection.ts", "cameraCard.ts"),
          "the settings tabs", browser=SETTINGS),

@@ -11,9 +11,10 @@
 // is non-null (the user is actively binding a key).
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { onShownMember, shownNow } from "./confirmedSaves";
+import { fieldStates, memberStates, stateAttrs } from "./fieldState";
 import {
   type KeyboardDefaults, type KeyboardAction,
-  KEYBOARD_ACTION_LABELS, formatKeyName, ESTOP_KEY,
+  KEYBOARD_ACTION_LABELS, formatKeyName, ESTOP_KEY, loadKeyboardDefaults, settingsVersion,
 } from "./defaults";
 import { viewerInit } from "./lcncWs";
 import { isRotaryAxis, DEFAULT_AXES } from "./useAxes";
@@ -38,6 +39,12 @@ function cloneKb(cfg: KeyboardDefaults): KeyboardDefaults {
 }
 const kbConfig = ref<KeyboardDefaults>(cloneKb(props.kbConfig));
 watch(() => props.kbConfig, (cfg) => { kbConfig.value = cloneKb(cfg); }, { deep: true });
+
+// The form against what the server holds (package 5c); a key's cell its own.
+const held = computed(() => { void settingsVersion.value; return loadKeyboardDefaults(); });
+const states = computed(() => fieldStates("keyboard",
+  { jogEnabled: kbConfig.value.jogEnabled, buttonsEnabled: kbConfig.value.buttonsEnabled }, held.value));
+const keyStates = computed(() => memberStates("keyboard", "mapping", kbConfig.value.mapping, held.value.mapping));
 
 const listeningAction = ref<KeyboardAction | null>(null);
 // The key is bound on what the table showed when the capture began: this
@@ -165,8 +172,8 @@ onUnmounted(() => {
     <div class="stack-controls">
       <div class="sub">Keyboard</div>
       <div class="settingDesc">Allow keyboard keys to control the machine. E-Stop is always active regardless of these settings.</div>
-      <MachineToggle gate="inputConfig" v-model="kbConfig.jogEnabled" @update:modelValue="emit('setKeyboardConfig', { jogEnabled: kbConfig.jogEnabled })" label="Enable keyboard jogging" />
-      <MachineToggle gate="inputConfig" v-model="kbConfig.buttonsEnabled" @update:modelValue="emit('setKeyboardConfig', { buttonsEnabled: kbConfig.buttonsEnabled })" label="Enable keyboard commands" />
+      <MachineToggle gate="inputConfig" v-model="kbConfig.jogEnabled" @update:modelValue="emit('setKeyboardConfig', { jogEnabled: kbConfig.jogEnabled })" label="Enable keyboard jogging" :state="states.jogEnabled" />
+      <MachineToggle gate="inputConfig" v-model="kbConfig.buttonsEnabled" @update:modelValue="emit('setKeyboardConfig', { buttonsEnabled: kbConfig.buttonsEnabled })" label="Enable keyboard commands" :state="states.buttonsEnabled" />
     </div>
 
     <template v-if="kbConfig.jogEnabled || kbConfig.buttonsEnabled">
@@ -182,7 +189,7 @@ onUnmounted(() => {
           <tbody>
             <tr v-for="action in LINEAR_JOG_ACTIONS" :key="action" :class="{ inactive: !kbConfig.jogEnabled }">
               <td class="kbMapAction">{{ KEYBOARD_ACTION_LABELS[action] }}</td>
-              <td class="kbKeyCell"
+              <td class="kbKeyCell" v-bind="stateAttrs(keyStates[action])"
                   :class="{ listening: listeningAction === action }"
                   :aria-disabled="bindReason ? 'true' : undefined" :title="bindReason"
                   @click="startCapture(action, $event)">
@@ -195,7 +202,7 @@ onUnmounted(() => {
             <template v-if="hasRotaryAxes">
               <tr v-for="action in ROTARY_JOG_ACTIONS" :key="action" :class="{ inactive: !kbConfig.jogEnabled }">
                 <td class="kbMapAction">{{ KEYBOARD_ACTION_LABELS[action] }}</td>
-                <td class="kbKeyCell"
+                <td class="kbKeyCell" v-bind="stateAttrs(keyStates[action])"
                     :class="{ listening: listeningAction === action }"
                     :aria-disabled="bindReason ? 'true' : undefined" :title="bindReason"
                     @click="startCapture(action, $event)">
@@ -217,7 +224,7 @@ onUnmounted(() => {
             </tr>
             <tr v-for="action in COMMAND_ACTIONS" :key="action" :class="{ inactive: !kbConfig.buttonsEnabled }">
               <td class="kbMapAction">{{ KEYBOARD_ACTION_LABELS[action] }}</td>
-              <td class="kbKeyCell"
+              <td class="kbKeyCell" v-bind="stateAttrs(keyStates[action])"
                   :class="{ listening: listeningAction === action }"
                   :aria-disabled="bindReason ? 'true' : undefined" :title="bindReason"
                   @click="startCapture(action, $event)">

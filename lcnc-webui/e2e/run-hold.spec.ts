@@ -281,6 +281,54 @@ test("Run from line: new presets from elsewhere change nothing in the open dialo
   await expect(second.dir("Rev")).toBeChecked();
   await expect(second.rpm).toHaveValue("4000");
   await expect(second.safeZ).not.toBeChecked();
+  // a choice is for this run: cancelled, the next opening has the held ones again
+  await second.safeZ.click({ force: true });
+  await second.dir("Fwd").click({ force: true });
+  await second.dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Start L3", exact: true }).click();   // the line is still the selected one
+  const third = second;
+  await expect(third.dir("Rev")).toBeChecked();
+  await expect(third.safeZ).not.toBeChecked();
+  // ... and run with another choice, no setting is saved
+  await third.safeZ.click({ force: true });
+  await ctl({ op: "clearCmds" });
+  await press(page, third.dialog.getByRole("button", { name: "Run from Line 3", exact: true }), HOLD_MS);
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "auto_run"))
+    .toEqual([expect.objectContaining({ spindle_dir: "reverse", spindle_speed: 4000, safe_z: true })]);
+  await page.clock.runFor(1000);
+  expect(await count("save_settings")).toBe(0);
+});
+
+// Codex R794 MT794-01: before the connection's first settings nothing held is
+// known — Start says so, no press falls back to a plain start, and only a new
+// press opens the dialog, on what was read.
+test("Run from line: Start waits for the connection's settings; nothing opens or starts by itself", async ({ page }) => {
+  const machine = { runFromLine: true, rflSpindleDir: "forward", rflSpindleRpm: 8000, rflSafeZ: false };
+  await ready(page, { machine });
+  await page.locator(".codeLine").nth(2).click();
+  const start = page.getByRole("button", { name: "Start L3", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Run from Line 3", exact: true });
+  await start.click();
+  await expect(dialog).toBeVisible();
+  // the connection ends and comes back; its settings are held back
+  await ctl({ op: "settingsOnHello", on: false });
+  await ctl({ op: "clearCmds" });
+  await ctl({ op: "shutdownClose" });
+  await expect(dialog, "an open one closes").toHaveCount(0);
+  await expect.poll(async () => ((await ctl({ op: "lastCmds" })).cmds as { cmd: string }[]).some(c => c.cmd === "hello"), { timeout: 20_000 }).toBe(true);
+  await expect(start, "connected again, its settings not read").toBeVisible();
+  await ctl({ op: "clearCmds" });
+  await expect(start).toBeDisabled();
+  await start.click({ force: true });
+  await expect(page.locator("[data-btn-hint]")).toHaveText(/Settings not read yet — wait/);
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { machine: { ...machine, rflSpindleRpm: 6000 } } } });
+  await expect(start).toBeEnabled();
+  await page.clock.runFor(1000);
+  await expect(dialog, "never by itself").toHaveCount(0);
+  expect((await sent()).filter(c => ["auto_run", "cycle_start"].includes(c.cmd!))).toEqual([]);
+  await start.click();
+  await expect(dialog.getByLabel("Spindle Speed", { exact: true })).toHaveValue("6000");
+  await expect(dialog.getByRole("checkbox")).not.toBeChecked();
 });
 
 test("a line selection belongs to its program: another program clears it", async ({ page }) => {

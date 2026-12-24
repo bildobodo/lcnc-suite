@@ -30,6 +30,8 @@ export const START_REASONS = {
   editing: "Finish or discard the edit first",
   noProgram: "No program loaded",
   loading: "Loading program — wait",
+  /** Run from line alone: its dialog opens with the server's defaults. */
+  settings: "Settings not read yet — wait",
 } as const;
 
 /** Why Start may not run the loaded program beyond its `run` gate — null

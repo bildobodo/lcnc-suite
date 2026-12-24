@@ -118,6 +118,33 @@ test("Settings › Gamepad with a pad polled: the mapping selects", async ({ pag
   expect(seen.some(n => n.endsWith(" action")), `mapping selects watched: ${seen.join(", ")}`).toBe(true);
 });
 
+// Package 5c (Codex R792 MT792-03): the refusal or the confirmation of a
+// mapping reaches the row while its list may be open again — the state is the
+// cell's and the select's description; not one option is written for it.
+test("Settings › Gamepad: a mapping's refusal and its confirmation write no option", async ({ page }) => {
+  await openLayout(page, PROFILES[1]!, VIEWPORTS[0]!);
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { gamepad: { jogEnabled: true, buttonsEnabled: true } } } });
+  await ctl({ op: "settingsEcho", on: false });
+  await page.getByTitle("Settings", { exact: true }).click();
+  await page.getByRole("dialog", { name: "Settings", exact: true }).getByRole("tab", { name: "Gamepad", exact: true }).click();
+  await ctl({ op: "clearCmds" });
+  const cell = page.locator("td:has(select[aria-label$=' action'])").first();
+  await cell.locator("select").selectOption({ label: "Abort" });
+  type Save = { cmd: string; section?: string; req_id?: string; data?: unknown };
+  const save = async () => ((await ctl({ op: "lastCmds" })).cmds as Save[]).find(c => c.cmd === "save_settings" && c.section === "gamepad");
+  await expect.poll(async () => !!(await save())).toBe(true);
+  await expect(cell).toHaveClass(/fs-draft/);
+  const writes = await watchSelects(page);
+  const { req_id, data } = (await save())!;
+  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", req_id, ok: false, section: "gamepad", error: "Refused" } });
+  await expect(cell).toHaveClass(/fs-refused/);
+  await ctl({ op: "foreignSave", section: "gamepad", data });
+  await expect(cell).not.toHaveClass(/fs-/);
+  const got = Object.values(await writes()).flat();
+  expect(got.length, "the observer saw the description change").toBeGreaterThan(0);
+  expect(got.filter(w => w !== "attributes SELECT aria-describedby")).toEqual([]);
+});
+
 test("the tool library import's mode select", async ({ page }) => {
   const row = { T: 1, type: "endmill", D: 6, current_diameter: 6, Z: -42.3, description: "Updated", current_description: "Measured", reason: null, match: "number" };
   await page.route("**/import-tool-library", r => r.fulfill({ json: {

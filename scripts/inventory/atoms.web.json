@@ -228,7 +228,7 @@
      "id": "control:DevicesSettings.vue|MachineToggle:deviceSetting|@update:modelValue=saveSim v-model=simOn"
     },
     {
-     "id": "control:DevicesSettings.vue|MachineToggle:deviceSettingOther|@update:modelValue=setOtherSim(d, $event!)",
+     "id": "control:DevicesSettings.vue|MachineToggle:deviceSettingOther|@update:modelValue=setOtherSimulation(d, $event!)",
      "family": [
       "d in others"
      ]
@@ -556,7 +556,7 @@
      "id": "control:MachineColor.vue|input|@pointerdown=explain v-model=model :disabled=isDisabled"
     },
     {
-     "id": "control:MachineInput.vue|input|@click=onTextClick @focus=onTextFocus @focusout=onTextFocusOut @input=onNativeInput @pointerdown=explain :disabled=isDisabled"
+     "id": "control:MachineInput.vue|input|@change=handOver @click=onTextClick @focus=onTextFocus @focusout=onTextFocusOut @input=onNativeInput @pointerdown=explain :disabled=isDisabled"
     },
     {
      "id": "control:MachineInput.vue|input|@click=openKeypadFromInput @keydown.enter.prevent=openKeypadFromInput @keydown.space.prevent=openKeypadFromInput @pointerdown=onNumberPointerDown :disabled=isDisabled"
@@ -1151,7 +1151,7 @@
      "id": "control:SettingsPanel.vue|MachineInput:cameraSetting|@change=saveCamTracked v-model.number=camGridSpacing"
     },
     {
-     "id": "control:SettingsPanel.vue|MachineInput:protectedSetting|@change=saveMachine('spindleLoadPin') v-model=spindleLoadPin"
+     "id": "control:SettingsPanel.vue|MachineInput:protectedSetting|@change=pinEntry.handOver @update:modelValue=pinEntry.input(String($event ?? ''))"
     },
     {
      "id": "control:SettingsPanel.vue|MachineInput:protectedSettingNum|@change=saveMachine('rflSpindleRpm') v-model.number=rflSpindleRpm"
@@ -1248,6 +1248,9 @@
     },
     {
      "id": "control:SettingsPanel.vue|MachineToggle:displaySetting|@update:modelValue=saveStartFullscreen v-model=startFullscreen"
+    },
+    {
+     "id": "control:SettingsPanel.vue|MachineToggle:protectedSetting|@update:modelValue=saveMachine('rflSafeZ') v-model=rflSafeZ"
     },
     {
      "id": "control:SettingsPanel.vue|MachineToggle:protectedSetting|@update:modelValue=saveMachine('runFromLine') v-model=runFromLine"
