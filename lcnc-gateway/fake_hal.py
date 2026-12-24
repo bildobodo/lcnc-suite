@@ -53,6 +53,15 @@ class component:
 _VALUES = os.environ.get("FAKE_HAL_VALUES", "")
 
 
+def write_values(path: str, values: dict) -> None:
+    """Replace the values file in one step: a helper process reads it at its
+    own rate, and one caught it empty between open("w") and the write
+    (KeyError 'latch_read' on a loaded CI runner, 2026-12-24)."""
+    with open(path + ".new", "w") as f:
+        json.dump(values, f)
+    os.replace(path + ".new", path)
+
+
 def get_value(name: str):
     if _VALUES:
         try:
