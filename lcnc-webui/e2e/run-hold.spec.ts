@@ -585,3 +585,90 @@ test("a macro with parameters opens on a tap; Enter opens a field's keypad and n
   await ctl({ op: "status_delta", data: { permissions: { ...PERMS_ALL, probe: false } } });
   await expect(page.locator(".macroBar").getByRole("button", { name: "Park", exact: true })).toBeDisabled();
 });
+
+// Codex R795 Q795-1: "Start L3" opens a dialog; the space bar and the pad
+// have none, and a plain start would run the program from its top.
+test("a selected line: the space bar and the gamepad start nothing and say so once per press; deselected, they start", async ({ page }) => {
+  await page.addInitScript(() => {
+    const pad = { id: "Test Pad (Vendor: 045e Product: 028e)", index: 0, connected: true, mapping: "standard", timestamp: 0,
+                  axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
+    (window as unknown as { __pad: typeof pad }).__pad = pad;
+    Object.defineProperty(navigator, "getGamepads", { value: () => [pad, null, null, null] });
+  });
+  const machine = { runFromLine: true };
+  const settings = { machine, keyboard: { buttonsEnabled: true }, gamepad: { buttonsEnabled: true } };
+  await ready(page, settings);
+  await page.clock.runFor(200);
+  const padA = async (on: boolean) => {
+    await page.evaluate((v) => {
+      const b = (window as unknown as { __pad: { buttons: { pressed: boolean; value: number }[] } }).__pad.buttons[0]!;
+      b.pressed = v; b.value = v ? 1 : 0;   // A: Start by default
+    }, on);
+    await page.clock.runFor(100);
+  };
+  const line = (n: number) => page.locator(".codeLine").nth(n - 1);
+  const ways = {
+    space: async () => { await page.keyboard.press("Space"); await page.clock.runFor(100); },
+    pad: async () => { await padA(true); await padA(false); },
+  };
+  const starts = async () => (await sent()).filter(c => ["cycle_start", "auto_run", "cycle_resume", "cycle_pause"].includes(c.cmd!)).map(c => c.cmd);
+  const blurred = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const note = page.locator(".statusBanner").getByText("Line 3 selected — press Start L3 or deselect it", { exact: true });
+  const unread = page.getByRole("button", { name: /message/ });
+  // both ways, with the button open and while it waits for the settings
+  for (const waiting of [false, true]) {
+    if (waiting) {
+      await ctl({ op: "settingsOnHello", on: false });
+      await ctl({ op: "clearCmds" });
+      await ctl({ op: "shutdownClose" });
+      await expect.poll(async () => ((await ctl({ op: "lastCmds" })).cmds as { cmd: string }[]).some(c => c.cmd === "hello"), { timeout: 20_000 }).toBe(true);
+    } else await line(3).click();
+    const start = page.getByRole("button", { name: "Start L3", exact: true });
+    await (waiting ? expect(start).toBeDisabled() : expect(start).toBeEnabled());
+    for (const [name, go] of Object.entries(ways)) {
+      await blurred();
+      await page.clock.runFor(6000);   // the note before is gone
+      await expect(note).toHaveCount(0);
+      await ctl({ op: "clearCmds" });
+      await go();
+      await expect(note, `${name}, waiting ${waiting}`).toBeVisible();
+      expect(await starts(), `${name}, waiting ${waiting}`).toEqual([]);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+  }
+  await ctl({ op: "raw", frame: { type: "settings_init", settings } });
+  await expect(page.getByRole("button", { name: "Start L3", exact: true })).toBeEnabled();
+  await page.clock.runFor(1000);
+  expect(await starts(), "never by itself").toEqual([]);
+  await expect(unread, "four notes, none unread").toHaveCount(0);
+  // paused and running keep their meaning with the line selected
+  await ctl({ op: "status_delta", data: { paused: true, permissions: { ...PERMS_ALL, resume: true, run: false } } });
+  await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeEnabled();
+  for (const go of Object.values(ways)) { await blurred(); await go(); }
+  await expect.poll(starts).toEqual(["cycle_resume", "cycle_resume"]);
+  await ctl({ op: "clearCmds" });
+  await ctl({ op: "status_delta", data: { paused: false, permissions: { ...PERMS_ALL, pause: true, run: false } } });
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
+  await blurred();
+  await ways.space();
+  await expect.poll(starts).toEqual(["cycle_pause"]);
+  await ctl({ op: "status_delta", data: { permissions: PERMS_ALL } });
+  // deselected, line 1, and the mode off: a plain start from both
+  const normal = page.getByRole("button", { name: "Start", exact: true });
+  for (const [what, set] of [
+    ["deselected", () => line(3).click()],
+    ["line 1", () => line(1).click()],
+    ["the mode off", async () => { await line(3).click(); await ctl({ op: "raw", frame: { type: "settings_init", settings: { ...settings, machine: { runFromLine: false } } } }); }],
+  ] as const) {
+    await set();
+    for (const [name, go] of Object.entries(ways)) {
+      // the attempt before is over: a program ran and ended
+      await ctl({ op: "clearCmds" });
+      await expect(normal).toBeEnabled();
+      await blurred();
+      await go();
+      await expect.poll(starts, { message: `${what}, ${name}` }).toEqual(["cycle_start"]);
+      await page.clock.runFor(1500);
+    }
+  }
+});

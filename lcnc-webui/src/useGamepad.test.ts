@@ -10,7 +10,7 @@ import { computed, ref } from "vue";
 import { useGamepad } from "./useGamepad";
 import { GAMEPAD_FALLBACK, type GamepadAction, type GamepadDefaults, type GamepadMapping } from "./defaults";
 import type { WsCommand } from "./lcnc";
-import { status } from "./lcncWs";
+import { messages, status, unreadCount } from "./lcncWs";
 import { ACTION_GATES } from "./actionAdmission";
 import { _resetJogLeasesForTest, isLeaseLive, onLeaseExpiredFrame } from "./jogLease";
 
@@ -52,7 +52,7 @@ function setup(step: number, closed: number[] = [], deadMan = false) {
     jogVel, angularJogVel: ref(5), jogIncrement,
     permissions: computed(() => ({ jog: jogOpen.value, run: true, zero: true, override: true, abort: true, pause: false, resume: false, spindleStop: true })),
     send: (c) => { sent.push(c); }, fire: () => {}, requestStart: () => {},
-    startContext: computed(() => ({ activeFile: null, editing: false, loading: false })), jogAxisRefusal: (a) => closed.includes(a) ? "Gantry axis — jog it after Home All" : null, config,
+    startContext: computed(() => ({ activeFile: null, editing: false, loading: false, runLine: null })), jogAxisRefusal: (a) => closed.includes(a) ? "Gantry axis — jog it after Home All" : null, config,
     axes: computed(() => ["X", "Y", "Z"]), gated: overlay,
   });
   pad_.start();
@@ -184,7 +184,7 @@ describe("useGamepad button actions (the function inventory's F-GAMEPAD S3)", ()
       fire: (c, gate) => { out.push({ cmd: c.cmd, gate, how: "fire" }); },
       // the start goes through the ONE start attempt (start message)
       requestStart: () => { out.push({ cmd: "cycle_start", gate: ACTION_GATES.start, how: "requestStart" }); },
-      startContext: computed(() => ({ activeFile: "/A.ngc", editing: false, loading: false })),
+      startContext: computed(() => ({ activeFile: "/A.ngc", editing: false, loading: false, runLine: null })),
       jogAxisRefusal: () => null, config, axes: computed(() => ["X", "Y", "Z"]), gated: ref(false),
     });
     pad_.start();
@@ -250,6 +250,147 @@ describe("useGamepad switched on (settings split package 3, Codex R335)", () => 
   });
 });
 
+// Codex R797 MT797-01: a new reading of the pad (its profile, an axis
+// inversion) under a held button or a deflected stick is no press. Nothing
+// starts until the pad was at rest once; a stop passes.
+describe("useGamepad: the pad's reading changes under the hand", () => {
+  // the standard layout with two buttons (and the X/Z sticks) swapped
+  const STD = { btn_a: 0, btn_b: 1, btn_x: 2, btn_y: 3, btn_lb: 4, btn_rb: 5, btn_lt: 6, btn_rt: 7,
+    btn_back: 8, btn_start: 9, btn_ls: 10, btn_rs: 11, dpad_up: 12, dpad_down: 13, dpad_left: 14, dpad_right: 15 };
+  type B = keyof typeof STD;
+  function profile(a?: B, b?: B, sticks: "same" | "swapped" = "same"): GamepadDefaults["profiles"][string] {
+    const idx: Record<B, number> = { ...STD };
+    if (a && b) [idx[a], idx[b]] = [idx[b], idx[a]];
+    const x = { index: 0, sign: 1 as const }, z = { index: 3, sign: -1 as const };
+    return { id: "test pad",
+      buttons: Object.fromEntries(Object.entries(idx).map(([k, index]) => [k, { type: "button", index }])) as never,
+      sticks: { lx: sticks === "same" ? x : z, ly: { index: 1, sign: -1 }, rz: sticks === "same" ? z : x } };
+  }
+  const NONE = Object.fromEntries(Object.keys(GAMEPAD_FALLBACK.mapping).map(k => [k, "none"])) as unknown as GamepadMapping;
+  const OPEN = { jog: true, run: true, resume: false, pause: false, zero: true, override: true, abort: true, spindleStop: true };
+
+  function rig(mapping: Partial<GamepadMapping>, perms: Partial<typeof OPEN> = {}, runLine: number | null = null) {
+    let clock = performance.now() + 1000;
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const out: WsCommand[] = [];
+    const line = ref(runLine);
+    const config = ref<GamepadDefaults>({ ...GAMEPAD_FALLBACK, jogEnabled: true, buttonsEnabled: true,
+      mapping: { ...NONE, ...mapping }, profiles: { "test pad": profile() } });
+    const p = useGamepad({
+      jogVel: ref(10), angularJogVel: ref(5), jogIncrement: ref(0),
+      permissions: computed(() => ({ ...OPEN, ...perms })),
+      send: c => { out.push(c); }, fire: c => { out.push(c); }, requestStart: () => { out.push({ cmd: "cycle_start" }); },
+      startContext: computed(() => ({ activeFile: "/A.ngc", editing: false, loading: false, runLine: line.value })),
+      jogAxisRefusal: () => null, config, axes: computed(() => ["X", "Y", "Z"]), gated: ref(false),
+    });
+    p.start();
+    const tick = (n = 1) => { for (; n > 0; n--) { clock += 300; const f = frame; frame = null; f?.(clock); } };
+    tick(2);
+    return { out, line, tick, cmds: () => out.map(c => c.cmd),
+      set: (patch: Partial<GamepadDefaults>) => { config.value = { ...config.value, ...patch }; },
+      read: (pr: GamepadDefaults["profiles"][string]) => { config.value = { ...config.value, profiles: { "test pad": pr } }; },
+      end: () => { p.stop(); spy.mockRestore(); } };
+  }
+  const hints = () => messages.value.filter(m => m.text.startsWith("Line 3 selected"));
+
+  // Codex's probe: L3 selected, button 0 held as A, then the new picture
+  it.each([
+    ["run from line off, the pad unchanged", null, "same"],
+    ["run from line off, only a mapping changed", null, "mapping"],
+    ["run from line off, the profile changed", null, "swap"],
+    ["run from line on, the profile changed", 3, "swap"],
+  ] as const)("a held Start, %s: one note, no start; a fresh press decides anew", (_n, after, change) => {
+    messages.value = [];
+    const unread = unreadCount.value;
+    const r = rig({ btn_a: "start", btn_x: "flood_toggle" }, {}, 3);
+    pressed[0] = true; r.tick(2);
+    expect(hints().map(m => m.text)).toEqual(["Line 3 selected — press Start L3 or deselect it"]);
+    expect(unreadCount.value, "a note, not an unread message").toBe(unread);
+    r.line.value = after;
+    if (change === "swap") { r.read(profile("btn_a", "btn_rb")); r.set({ mapping: { ...NONE, btn_rb: "start" } }); }
+    if (change === "mapping") r.set({ mapping: { ...NONE, btn_a: "start" } });
+    r.tick(3);
+    expect(r.cmds(), "held: no start").toEqual([]);
+    expect(hints(), "held: no second note").toHaveLength(1);
+    pressed[0] = false; r.tick();
+    r.line.value = null;
+    pressed[0] = true; r.tick(2);
+    expect(r.cmds()).toEqual(["cycle_start"]);
+    r.end();
+  });
+
+  it.each([
+    ["resume", { resume: true }, "cycle_resume"], ["start", { resume: true }, "cycle_resume"], ["home_all", {}, "home_all"],
+    ["flood_toggle", {}, "flood_on"], ["mist_toggle", {}, "mist_on"],
+  ] as const)("a held button that now reads as %s starts nothing before the pad was at rest", (action, perms, cmd) => {
+    const r = rig({ btn_rb: action }, perms);
+    pressed[0] = true; r.tick(2);
+    r.read(profile("btn_a", "btn_rb")); r.tick(3);
+    expect(r.cmds()).toEqual([]);
+    pressed[0] = false; r.tick(); pressed[0] = true; r.tick(2);
+    expect(r.cmds()).toEqual([cmd]);
+    r.end();
+  });
+
+  it.each([
+    ["abort", {}, "abort"], ["pause", { pause: true }, "cycle_pause"], ["spindle_stop", {}, "spindle_stop"], ["estop", {}, "estop"],
+  ] as const)("a stop passes at once while the starts wait: %s", (action, perms, cmd) => {
+    const r = rig({ btn_b: action, btn_y: "home_all" }, perms);
+    pressed[0] = true; r.tick(2);
+    r.read(profile("btn_x", "btn_rb")); r.tick();   // button 0 still held: the starts wait
+    pressed[3] = true; r.tick();
+    expect(r.cmds()).toEqual([]);
+    pressed[1] = true; r.tick();
+    expect(r.cmds()).toEqual([cmd]);
+    r.end();
+  });
+
+  it("the D-pad: a held button that now reads as a direction jogs nothing; a running D-pad jog ends once", () => {
+    const r = rig({});
+    pressed[0] = true; r.tick(2);
+    r.read(profile("btn_a", "dpad_right")); r.tick(3);
+    expect(r.cmds()).toEqual([]);
+    pressed[0] = false; r.tick(); pressed[0] = true; r.tick(2);
+    expect(r.cmds()).toEqual(["jog_cont"]);
+    r.read(profile("btn_x", "dpad_right")); r.tick(3);
+    expect(r.cmds()).toEqual(["jog_cont", "jog_lease_end"]);
+    r.end();
+  });
+
+  it.each([
+    ["the sticks swapped", (r: ReturnType<typeof rig>) => r.read(profile(undefined, undefined, "swapped")), 2, 10],
+    ["X inverted", (r: ReturnType<typeof rig>) => r.set({ invertX: !GAMEPAD_FALLBACK.invertX }), 0, -10],
+  ] as const)("a deflected stick, %s: its jog ends once, nothing starts before rest", (_n, change, axis, vel) => {
+    const r = rig({});
+    stick[0] = 1; r.tick(2);
+    expect(r.cmds()).toEqual(["jog_cont"]);
+    const sign = Math.sign((r.out[0] as { vel: number }).vel);
+    change(r); r.tick(3);
+    expect(r.cmds()).toEqual(["jog_cont", "jog_lease_end"]);
+    stick[0] = 0; r.tick(); stick[0] = 1; r.tick();
+    expect(r.out[2]).toMatchObject({ cmd: "jog_cont", axis });
+    if (axis === 0) expect((r.out[2] as { vel: number }).vel).toBe(sign * vel);
+    r.end();
+  });
+
+  it("a deflected axis that was bound to nothing drives nothing before rest", () => {
+    const r = rig({});
+    r.read({ ...profile(), sticks: {} }); r.tick(2);
+    stick[0] = 1; r.tick(2);
+    r.read(profile()); r.tick(3);
+    expect(r.cmds()).toEqual([]);
+    r.end();
+  });
+
+  it("the same content saved again stops nothing", () => {
+    const r = rig({});
+    stick[0] = 1; r.tick(2);
+    r.read(structuredClone(profile())); r.tick(3);
+    r.set({ mapping: { ...NONE, btn_a: "abort" } }); r.tick(3);
+    expect(r.cmds()).toEqual(["jog_cont"]);
+    r.end();
+  });
+});
 
 describe("useGamepad jog leases (P1b, plan v3 — Codex R423–R426)", () => {
   const RT = 7;   // the W3C right trigger, mapped to the dead man in setup(…, true)

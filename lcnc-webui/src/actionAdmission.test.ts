@@ -6,10 +6,11 @@
 import "./testGlobals";
 import { describe, it, expect, beforeEach } from "vitest";
 import { computed, ref } from "vue";
-import { ACTION_GATES, START_REASONS, startAdmitted, startRefusal, type StartContext } from "./actionAdmission";
+import { ACTION_GATES, START_REASONS, requestDirectStart, startRefusal, type StartContext } from "./actionAdmission";
 import { useGamepad } from "./useGamepad";
 import { GAMEPAD_FALLBACK, type GamepadDefaults } from "./defaults";
-import type { WsCommand } from "./lcnc";
+import { OPERATOR_DISPLAY, type WsCommand } from "./lcnc";
+import { messages } from "./lcncWs";
 
 const g = globalThis as any;
 let frame: ((t: number) => void) | null = null;
@@ -26,7 +27,7 @@ const pad = {
 Object.defineProperty(globalThis, "navigator", { value: { getGamepads: () => [pad] }, configurable: true });
 const BTN_A = 0, BTN_B = 1, BTN_X = 2;
 
-const READY_CTX: StartContext = { activeFile: "/nc/part.ngc", editing: false, loading: false };
+const READY_CTX: StartContext = { activeFile: "/nc/part.ngc", editing: false, loading: false, runLine: null };
 
 describe("the start admission", () => {
   it("needs run and the program context, in the button's order", () => {
@@ -34,8 +35,25 @@ describe("the start admission", () => {
     expect(startRefusal({ ...READY_CTX, editing: true, activeFile: null })).toBe(START_REASONS.editing);
     expect(startRefusal({ ...READY_CTX, activeFile: null })).toBe(START_REASONS.noProgram);
     expect(startRefusal({ ...READY_CTX, loading: true })).toBe(START_REASONS.loading);
-    expect(startAdmitted({ run: true }, READY_CTX)).toBe(true);
-    expect(startAdmitted({ run: false }, READY_CTX)).toBe(false);
+    let starts = 0;
+    requestDirectStart({ run: false }, READY_CTX, () => starts++);
+    requestDirectStart({ run: true }, { ...READY_CTX, loading: true }, () => starts++);
+    expect(starts).toBe(0);
+    requestDirectStart({ run: true }, READY_CTX, () => starts++);
+    expect(starts).toBe(1);
+  });
+
+  it("a selected line: no direct start, one note naming the button; any other reason first and silent", () => {
+    const ctx = { ...READY_CTX, runLine: 4 };
+    let starts = 0;
+    messages.value = [];
+    requestDirectStart({ run: false }, ctx, () => starts++);
+    for (const c of [{ editing: true }, { loading: true }, { activeFile: null }]) requestDirectStart({ run: true }, { ...ctx, ...c }, () => starts++);
+    expect(messages.value).toEqual([]);
+    requestDirectStart({ run: true }, ctx, () => starts++);
+    expect(messages.value).toEqual([expect.objectContaining({ kind: OPERATOR_DISPLAY, uncounted: true, text: "Line 4 selected — press Start L4 or deselect it" })]);
+    expect(starts).toBe(0);
+    expect(startRefusal(ctx), "the button stays open: it opens the dialog").toBeNull();
   });
 
   it("names each action's screen gate", () => {

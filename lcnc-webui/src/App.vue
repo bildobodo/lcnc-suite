@@ -657,6 +657,8 @@ const {
 // with an active text target). The editor still reports `editingChange` for
 // the keyboard-shortcut guard (Cycle Start never runs an edited buffer).
 const gcodeEditActive = ref(false);
+/** The line the Start button names ("Start L3"), reported by the panel. */
+const gcodeRunLine = ref<number | null>(null);
 
 // Number keypad swap-in: it replaces the strip sections except the section
 // that owns the trigger field (data-strip on each strip component), which
@@ -2208,6 +2210,7 @@ const startContext = computed<StartContext>(() => ({
   activeFile: activeFile.value,
   editing: gcodeEditActive.value,
   loading: gcodeRevision.value !== gcodeTextRevision.value,
+  runLine: gcodeRunLine.value,
 }));
 
 /** ---------- keyboard shortcuts ---------- */
@@ -2701,6 +2704,7 @@ watch(viewerGcode, (newGcode) => {
               @openGcodeRef="(code: string) => openGcodeRef({ at: code })"
               @showStats="statsDialogOpen = true"
               @editingChange="gcodeEditActive = $event"
+              @runLineChange="gcodeRunLine = $event"
             />
           </template>
 
