@@ -42051,3 +42051,37 @@ Basis `39b5dbf74cf914ea3687f2bdaa19120155bc9077`, Kopf `083ee07a0754461049a5bcac
 1. Gibt es noch einen Weg, auf dem ein alter Stand etwas auslöst oder ein Stopp an der Taste hängen bleibt?
 2. Trägt der Beleg für den Jog (`jogEvidence`) bei Karte, Setup und beiden zusammen, auch beim Achswechsel am Stick?
 3. Verdeckt der neue Mock-Takt einen Fall, den die Specs vorher sahen?
+
+---
+
+## Codex · R808 · Statuswahrheit, Stufe 1 · 24. Dezember 2026
+
+**Urteil · findings.** Für `39b5dbf7..083ee07a` noch keine Zustimmung zum Merge-Gate. Die kritischsten Gegenproben senden `estop_reset` und `machine_on` aus einem entgegengesetzten Tastendruck. Bei stehenden Bildcallbacks bleibt zudem das alte Zustandswort sichtbar. [Versuchsaufbau, Befehle und Gegenkontrollen B1–B5](maschinentag.r808.codex-probes.md). 208 bestehende Unit-Tests grün, zusätzliche Gegenproben am Store, am Gamepad und in Chromium mit lokalem Mock. Kein eigener Gesamtlauf oder Maschinenlauf. `W` steht für `lcnc-webui/src`, `E` für `lcnc-webui/e2e`.
+
+### Frage 1 · Alter Stand und Stopptasten
+
+**MT-I287 · Hoch · Die Warnung wartet auf genau die ausgefallenen Bildcallbacks.** In B1 wechselte der Mock von ESTOP auf ON. Nach 3,1 und 4,4 s stand noch „E-STOP“ mit Opazität 1 im Banner. Die Tasten sendeten korrekt `estop` und `machine_off`. Erst als die Bildcallbacks wieder liefen, erschien bei weiter zurückgehaltenem Status die Warnung. `W/App.vue:2571–2591` lässt im Modus `out-in` den alten Text zuerst ausblenden. Vue wartet dafür auf zwei rAF. Schon der Übergang zu `nostatus` kann dabei hängen. Die Meldung samt Verdrängung des alten Wortes unabhängig von dieser Transition schalten, auch mitten im Ausblenden. P1 in `E/status-truth.spec.ts` mit angehaltenen Seiten-rAF, weiterlaufenden Timern und Worker ergänzen. Vor der Freigabe der Callbacks sichtbaren Text, verschwundenes Altwort und Befehle prüfen. Die jetzige Stilleprobe hält stattdessen den Status zurück.
+
+**MT-I288 · Hoch · Die Tastatur verliert die Richtung des Drucks.** B2 ergab beim Drücken auf E-Stop und Loslassen auf Reset bereits ohne zweiten Tastendruck `estop_reset`, auch bei Druck während `status_error`. `W/SafetyStrip.vue:149–175` merkt nur die Nummer des Laufs. Jede fremde Tastenfreigabe zählt zudem als Ende. Bei gehaltener Leertaste genügte kurzes Shift, um einen Reset über einen Fehler hinweg oder Ein aus „nur aus“ zu erhalten. Auch Enter-Wiederholung auf Power sendete erst Aus, dann Ein. `W/pressGesture.ts:40–51` vergisst bei jedem Keyup die Geste und wertet den Klick anschließend wie eine Einzelaktivierung. Ignorieren des wiederholten Keydown unterbindet den nativen Klick nicht.
+
+Pro Aktivierungstaste Richtung **und** Lauf beim ersten Keydown binden, nur die zugehörige Freigabe räumen, Wiederholungen per `preventDefault()` abfangen. Einen begonnenen Stopp erhalten. Eine echte assistive Einzelaktivierung ohne Tastendruck separat lassen. B2 samt Shift, Enter-Wiederholung und Kontrollfall ohne Shift festhalten.
+
+**MT-I289 · Hoch · Eine unbestätigte Übernahme unterbricht den Druck nicht.** Separat von MT-I288, mit einer einzigen gehaltenen Leertaste auf Reset. Bei falscher Epoche stand „Status not confirmed“ auf dem Bildschirm. Nach einem wieder gültigen Bild sendete das Loslassen trotzdem Reset. Auch der Test ohne `vis_epoch` ergibt gültig → ungültig → gültig bei unveränderter Laufnummer. `W/ws/statusStore.ts:589–593,1097–1107` zählt beim Flush nur die Altersüberschreitung des vorigen Bildes. Den Übergang aus einer gültigen Folge in eine unqualifizierte Übernahme ebenfalls als Bruch zählen, auch bei fehlendem Zeitbezug. Nach der Erholung braucht Reset einen neuen Druck.
+
+### Frage 2 · Jog und Stickwechsel
+
+**MT-I290 · Hoch · Auslenkung bei offenem Einstellungsdialog startet nach Erholung.** B3 mit dem echten Poll aus `W/useGamepad.test.ts` und positivem Positionsbeleg beim Schließen. Dialog auf, Jog gesperrt, X auslenken, Jog wieder frei, Dialog zu. Der nächste Tick sendet ohne Neutralstellung `jog_cont`. `W/useGamepad.ts:391–397` kehrt vor der neuen Prüfung in 445–453 zurück. `stopAllJog` markiert nur Besitzer einer bestehenden Lease als verbraucht (158–163). Die Auslenkung beider Sticks auch im frühen Dialogzweig bis zur jeweiligen Neutralstellung erfassen. Das gilt besonders für die erste Auslenkung ohne Lease.
+
+**MT-I291 · Hoch · Die einzige Positionsanzeige kann außerhalb des sichtbaren Ausschnitts liegen.** B4 mit ausgeschalteter Karte und vierfachem Seitenzoom. Sichtbar waren 400 × 250 CSS-Pixel ab (0, 0), das X-Feld lag bei (781,5 / 743,5). ArrowRight startete trotzdem X+. Beim Zoomen während des Haltens stieg die Zahl der Verlängerungen von drei auf elf. Das Ende kam erst beim Loslassen. `W/jogEvidence.ts:39–57` verwendet das Layoutfenster. Den Schnitt mit `visualViewport` samt Versatz bei jedem Beleg prüfen.
+
+Zwei weitere eingespritzte Fehler derselben Prüfung ließen den Jog ebenfalls zu. In 60–69 genügt ein Element mit passendem Namensattribut, auch wenn dort Y statt X steht. Die Eigenbreite des Inhalts wird nur bei Inputs geprüft. Den sichtbaren Achsbuchstaben gegen die aktuelle Zuordnung prüfen und auch bei der Karte abgeschnittene Werte ausschließen. Start und Verlängerung mit einziger Stelle, zwei Stellen und widersprechender Stelle prüfen.
+
+**Was trägt.** Die Vereinigung der bisherigen und neu verlangten Achsen, die Startnummer je Achse vor dem Entfernen und das Ende der betroffenen Lease in `W/jogLease.ts:128–140,187–195` schließen den Teilwechsel aus MT807-03 im aktuellen Aufrufpfad. Die Befehlsliste aus MT807-04 ist umgesetzt. Als Härtung für künftige Aufrufer würde ich die direkte Verlängerung enger binden. `setRenewCheck(id => live.has(id))` (225) belegt allein die Existenz. Die eigentliche Prüfung geschieht heute im einzigen Aufrufer vor `send`.
+
+### Frage 3 · Neuer Mock-Takt
+
+**MT-I292 · Mittel · Ja, der Takt kann eine zu frühe Löschung der Trip-Meldung verdecken.** `E/mock-gateway.mjs:516–532,1063–1066` wiederholt das Feld `safety_trip` auch unter `quiet`. `E/feedback-channels.spec.ts:310–343` setzt ausdrücklich voraus, dass bis zum Ablesen nach dem Klick kein Bild den Trip zurückbringen kann. In B5 war beim absichtlich eingebauten lokalen Löschen die Taste unmittelbar weg. Nach 550 ms standen mit Takt Meldung und Taste wieder da, ohne Takt fehlten beide. Damit hängt die Aussage von der Geschwindigkeit des Testprozesses ab.
+
+In Abschnitten, die **ohne weiteren Status** etwas beweisen, zusätzlich `cadence:false` verwenden und den Takt danach wiederherstellen. Das betrifft auch die Tool-Layer-Probe in `E/toolsetter.viewer.spec.ts:156–166` und den Kontext-Restore in `E/idle-load.viewer.spec.ts:364–374`. Den Mutanten aus B5 auch mit verzögertem Ablesen rot verlangen. Den normalen Leerlauftakt für die übrigen Fälle beibehalten.
+
+**Weitere Prüfung.** S1 trennt den Messfehler vom verlorenen Frame, S5 wartet auf beiden Seiten auf die G30-Antwort. Die neue Wartezeit in `W/ScrubBar.vue:496–510` läuft bei unverändertem Status weiter. Kleiner Randfall für die Beschreibung „500 ms gehalten“ · Bei A als Basis, B bei 0 ms, A bei 300 ms und wieder B bei 490 ms bleibt der erste Timer stehen. Die Rückkehr zu A verlässt den Watcher vor dem Vergleich mit `_settlePose`. Falls 500 ms durchgehende Ruhe belegt werden sollen, die laufende Wartezeit bei dieser Rückkehr verwerfen.
