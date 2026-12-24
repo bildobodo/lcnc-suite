@@ -247,8 +247,8 @@ describe("useGamepad switched on (settings split package 3, Codex R335)", () => 
 });
 
 // Codex R797 MT797-01: a new reading of the pad (its profile, an axis
-// inversion) under a held button or a deflected stick is no press. Nothing
-// starts until the pad was at rest once; a stop passes.
+// inversion …) under a held button or a deflected stick is no press. A button
+// starts on a physical press, a stick from its own rest; a stop always passes.
 describe("useGamepad: the pad's reading changes under the hand", () => {
   // the standard layout with two buttons (and the X/Z sticks) swapped
   const STD = { btn_a: 0, btn_b: 1, btn_x: 2, btn_y: 3, btn_lb: 4, btn_rb: 5, btn_lt: 6, btn_rt: 7,
@@ -269,20 +269,20 @@ describe("useGamepad: the pad's reading changes under the hand", () => {
     let clock = performance.now() + 1000;
     const spy = vi.spyOn(performance, "now").mockImplementation(() => clock);
     const out: WsCommand[] = [];
-    const line = ref(runLine);
+    const line = ref(runLine), gated = ref(false), can = ref({ ...OPEN, ...perms });
     const config = ref<GamepadDefaults>({ ...GAMEPAD_FALLBACK, jogEnabled: true, buttonsEnabled: true,
       mapping: { ...NONE, ...mapping }, profiles: { "test pad": profile() } });
     const p = useGamepad({
       jogVel: ref(10), angularJogVel: ref(5), jogIncrement: ref(0),
-      permissions: computed(() => ({ ...OPEN, ...perms })),
+      permissions: computed(() => can.value),
       send: c => { out.push(c); }, fire: c => { out.push(c); }, requestStart: () => { out.push({ cmd: "cycle_start" }); },
       startContext: computed(() => ({ activeFile: "/A.ngc", editing: false, loading: false, runLine: line.value })),
-      jogAxisRefusal: () => null, config, axes: computed(() => ["X", "Y", "Z"]), gated: ref(false),
+      jogAxisRefusal: () => null, config, axes: computed(() => ["X", "Y", "Z"]), gated,
     });
     p.start();
     const tick = (n = 1) => { for (; n > 0; n--) { clock += 300; const f = frame; frame = null; f?.(clock); } };
     tick(2);
-    return { out, line, tick, cmds: () => out.map(c => c.cmd),
+    return { out, line, gated, can, tick, cmds: () => out.map(c => c.cmd),
       set: (patch: Partial<GamepadDefaults>) => { config.value = { ...config.value, ...patch }; },
       read: (pr: GamepadDefaults["profiles"][string]) => { config.value = { ...config.value, profiles: { "test pad": pr } }; },
       end: () => { p.stop(); spy.mockRestore(); } };
@@ -318,7 +318,7 @@ describe("useGamepad: the pad's reading changes under the hand", () => {
   it.each([
     ["resume", { resume: true }, "cycle_resume"], ["start", { resume: true }, "cycle_resume"], ["home_all", {}, "home_all"],
     ["flood_toggle", {}, "flood_on"], ["mist_toggle", {}, "mist_on"],
-  ] as const)("a held button that now reads as %s starts nothing before the pad was at rest", (action, perms, cmd) => {
+  ] as const)("a held button that now reads as %s starts nothing before a new press", (action, perms, cmd) => {
     const r = rig({ btn_rb: action }, perms);
     pressed[0] = true; r.tick(2);
     r.read(profile("btn_a", "btn_rb")); r.tick(3);
@@ -328,16 +328,91 @@ describe("useGamepad: the pad's reading changes under the hand", () => {
     r.end();
   });
 
-  it.each([
+  const STOPS = [
     ["abort", {}, "abort"], ["pause", { pause: true }, "cycle_pause"], ["spindle_stop", {}, "spindle_stop"], ["estop", {}, "estop"],
-  ] as const)("a stop passes at once while the starts wait: %s", (action, perms, cmd) => {
-    const r = rig({ btn_b: action, btn_y: "home_all" }, perms);
+  ] as const;
+  it.each(STOPS)("a held button that now reads as %s stops, once", (action, perms, cmd) => {
+    const r = rig({ btn_rb: action }, perms);
     pressed[0] = true; r.tick(2);
-    r.read(profile("btn_x", "btn_rb")); r.tick();   // button 0 still held: the starts wait
-    pressed[3] = true; r.tick();
-    expect(r.cmds()).toEqual([]);
-    pressed[1] = true; r.tick();
+    r.read(profile("btn_a", "btn_rb")); r.tick(3);
     expect(r.cmds()).toEqual([cmd]);
+    r.end();
+  });
+
+  // R798 MT798-02: A was button 0 (held) and is button 5 now, pressed anew in
+  // the same frame — the logical A never went up
+  it.each(STOPS)("a fresh press of the button that now is %s passes at once, once; a closed Settings and its rest before change nothing", (action, perms, cmd) => {
+    const r = rig({}, perms);
+    r.gated.value = true; r.tick(2); r.gated.value = false; r.tick();
+    pressed[0] = true; r.tick();
+    r.read(profile("btn_a", "btn_rb")); r.set({ mapping: { ...NONE, btn_a: action } });
+    pressed[0] = false; pressed[5] = true; r.tick(3);
+    expect(r.cmds()).toEqual([cmd]);
+    pressed[5] = false; r.tick(); pressed[5] = true; r.tick(2);
+    expect(r.cmds()).toEqual([cmd, cmd]);
+    r.end();
+  });
+
+  it("a start waits for no other control: a second button held, a stick off its rest", () => {
+    const r = rig({ btn_y: "home_all" });
+    pressed[0] = true; r.tick(2);
+    r.read(profile("btn_x", "btn_rb")); r.tick();
+    stick[0] = 1; r.tick(2);
+    expect(r.cmds()).toEqual(["jog_cont"]);
+    pressed[3] = true; r.tick(2);
+    expect(r.cmds()).toEqual(["jog_cont", "home_all"]);
+    r.end();
+  });
+
+  // R798 MT798-01: the profile is not all that decides whether a stick drives
+  const DM = (key: keyof GamepadMapping | null) => ({ mapping: { ...NONE, ...(key ? { [key]: "dead_man" } : {}) } as GamepadMapping });
+  it.each([
+    ["a smaller dead zone", { deadZone: 0.15 }, 0.12, { deadZone: 0.1 }, true],
+    ["the dead man taken away", DM("btn_rt"), 0.6, DM(null), true],
+    ["the dead man moved to a held button", DM("btn_rt"), 0.6, DM("btn_rb"), true],
+    ["jogging switched on", { jogEnabled: false }, 0.6, { jogEnabled: true }, true],
+    ["another button's action (no jog reading)", { deadZone: 0.15 }, 0.12, { mapping: { ...NONE, btn_x: "abort" } as GamepadMapping }, false],
+  ] as const)("a stick held still, %s: no jog before its rest", (_n, was, x, now, drives) => {
+    const r = rig({});
+    r.set(was); r.tick(2);
+    pressed[5] = true; stick[0] = x; r.tick(2);
+    expect(r.cmds()).toEqual([]);
+    r.set(now); r.tick(3);
+    expect(r.cmds()).toEqual([]);
+    stick[0] = 0; r.tick(); stick[0] = x; r.tick(2);
+    expect(r.cmds()).toEqual(drives ? ["jog_cont"] : []);
+    r.end();
+  });
+
+  it.each([
+    ["the jog gate", (r: ReturnType<typeof rig>, open: boolean) => { r.can.value = { ...r.can.value, jog: open }; }],
+    ["Settings", (r: ReturnType<typeof rig>, open: boolean) => { r.gated.value = !open; }],
+  ] as const)("a stick deflected while %s is closed starts nothing when it opens", (_n, gate) => {
+    const r = rig({});
+    gate(r, false); r.tick(2);
+    stick[0] = 1; r.tick(2);
+    gate(r, true); r.tick(3);
+    expect(r.cmds()).toEqual([]);
+    stick[0] = 0; r.tick(); stick[0] = 1; r.tick();
+    expect(r.cmds()).toEqual(["jog_cont"]);
+    r.end();
+  });
+
+  // R798 MT798-03: the rest counts wherever it is seen
+  it.each(["Settings open", "the dead man free"] as const)("rest seen only with %s frees the stick: the first deflection after it jogs", (where) => {
+    const r = rig({});
+    if (where === "the dead man free") { r.set(DM("btn_rt")); r.tick(); pressed[7] = true; }
+    stick[0] = 1; r.tick(2);
+    expect(r.cmds()).toEqual(["jog_cont"]);
+    const vel = (r.out[0] as { vel: number }).vel;
+    r.set({ invertX: !GAMEPAD_FALLBACK.invertX }); r.tick();
+    if (where === "Settings open") { r.gated.value = true; r.tick(); }
+    stick[0] = 0; pressed[7] = false; r.tick(2);
+    r.gated.value = false;
+    stick[0] = 1; pressed[7] = where !== "Settings open"; r.tick();
+    expect(r.cmds()).toEqual(["jog_cont", "jog_lease_end", "jog_cont"]);
+    expect((r.out[2] as { vel: number }).vel).toBe(-vel);
+    expect(leaseOf(r.out[2])).not.toBe(leaseOf(r.out[0]));
     r.end();
   });
 

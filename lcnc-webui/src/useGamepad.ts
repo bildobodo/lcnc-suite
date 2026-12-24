@@ -42,8 +42,7 @@ const VEL_EPSILON = 0.10;
 // Another connected pad pressing a button claims the active slot once the
 // current pad has been button-idle this long (phantom-device recovery).
 const PAD_SWITCH_IDLE_MS = 1500;
-/** The actions that only stop — they pass while a changed reading holds the
- *  starts back (`startsWait`). */
+/** The actions that only stop: a new name on a held button counts too. */
 const STOP_ACTIONS: ReadonlySet<GamepadAction> = new Set<GamepadAction>(["estop", "abort", "pause", "spindle_stop"]);
 
 const NO_BUTTONS: Record<LogicalButton, boolean> = resolveLogical([], [], null).buttons;
@@ -105,24 +104,39 @@ export function useGamepad(deps: {
   // Codex R335): nothing acts until the pad is at rest — no button held, every
   // stick in its dead zone. A held button is no press, a deflected stick no jog.
   let awaitRest = false;
-  // How the pad is READ — its profile and the axis inversions, by content —
-  // changed under the hand (another client's save, a reconnect): a held
-  // button or a deflected stick may now name something else, and that is no
-  // press (Codex R797 MT797-01). Nothing STARTS until the pad was at rest
-  // once; a stop always passes. null = no reading yet (a pad just adopted).
-  let reading: string | null = null;
-  let readingOf: GamepadDefaults | null = null;
-  let startsWait = false;
+  // The raw picture of the frame before (null = a pad just adopted). A press
+  // is judged on it under the CURRENT profile: a held button that a new
+  // profile gives another name is no press (Codex R797 MT797-01), and a
+  // button pressed as a new name's owner is one (R798 MT798-02).
+  let prevRaw: { axes: number[]; buttons: boolean[] } | null = null;
+  // What decides whether a stick at the same deflection drives, and where —
+  // the profile, the inversions, the dead zone, the jog switch, the dead
+  // man's buttons — by content. Changed (another device's save, a reconnect):
+  // every pad jog ends and a deflected stick starts nothing before its rest.
+  let jogReading: string | null = null;
+  let jogReadingOf: GamepadDefaults | null = null;
 
-  function noteReading(cfg: GamepadDefaults, padId: string) {
-    if (reading !== null && cfg === readingOf) return;
-    readingOf = cfg;
-    const now = JSON.stringify([cfg.profiles[padId] ?? null, cfg.invertX, cfg.invertY, cfg.invertZ]);
-    if (reading !== null && now !== reading) {
+  function noteJogReading(cfg: GamepadDefaults, padId: string) {
+    if (jogReading !== null && cfg === jogReadingOf) return;
+    jogReadingOf = cfg;
+    const deadMan = Object.entries(cfg.mapping).filter(([, a]) => a === "dead_man").map(([k]) => k).sort();
+    const now = JSON.stringify([cfg.profiles[padId] ?? null, cfg.invertX, cfg.invertY, cfg.invertZ,
+      cfg.deadZone, cfg.jogEnabled, deadMan]);
+    if (jogReading !== null && now !== jogReading) {
       stopAllJog();
-      startsWait = true;
+      sticks.left.spent = sticks.right.spent = true;
     }
-    reading = now;
+    jogReading = now;
+  }
+
+  /** A stick at rest ends its gesture and is free for the next one, whatever
+   *  the gates, the dead man or the settings say (R798 MT798-03). One held
+   *  while jogging is `closed` starts nothing when it opens. */
+  function noteRest(owner: StickOwner, atRest: boolean, closed: boolean) {
+    if (atRest) {
+      if (owner.lease !== null) endStick(owner);
+      owner.spent = false;
+    } else if (closed) owner.spent = true;
   }
 
   function applyDeadZone(raw: number, dz: number): number {
@@ -268,7 +282,6 @@ export function useGamepad(deps: {
 
   /** Dispatch a configurable button action. */
   function dispatchAction(action: GamepadAction) {
-    if (startsWait && !STOP_ACTIONS.has(action)) return;
     const perms = deps.permissions.value;
     switch (action) {
       // Every action admits as its screen control does (button gates BG-10,
@@ -351,8 +364,8 @@ export function useGamepad(deps: {
     gamepadConnected.value = true;
     gamepadName.value = gp.id;
     prevButtons = { ...NO_BUTTONS };
-    reading = null;
-    startsWait = false;
+    prevRaw = null;
+    jogReading = null;
     lastButtonActivity = now;
   }
 
@@ -395,8 +408,11 @@ export function useGamepad(deps: {
     const rawAxes = Array.from(gp.axes);
     const rawButtons = Array.from(gp.buttons).map(b => b.pressed);
     const profile = cfg.profiles[gp.id] ?? null;
-    noteReading(cfg, gp.id);
     const logical: LogicalState = resolveLogical(rawAxes, rawButtons, profile);
+    const before = prevRaw ? resolveLogical(prevRaw.axes, prevRaw.buttons, profile).buttons : prevButtons;
+    prevRaw = { axes: rawAxes, buttons: rawButtons };
+    /** Physically pressed since the frame before, as the profile reads it now. */
+    const pressedNow = (key: LogicalButton) => logical.buttons[key] && !before[key];
 
     // Update reactive state for UI (always, even when gated)
     gamepadAxesState.value = rawAxes;
@@ -405,16 +421,18 @@ export function useGamepad(deps: {
     gamepadLogicalSticks.value = logical.sticks;
     gamepadMappingSource.value = getMappingSource(profile, gp.mapping);
 
-    if (awaitRest || startsWait) {
+    const inRest = (v: number) => applyDeadZone(v, cfg.deadZone) === 0;
+    noteJogReading(cfg, gp.id);
+    noteRest(sticks.left, inRest(logical.sticks.lx) && inRest(logical.sticks.ly), !canJog);
+    noteRest(sticks.right, inRest(logical.sticks.rz), !canJog);
+
+    if (awaitRest) {
       const dz = cfg.deadZone;
       const still = Object.values(logical.sticks).every(v => Math.abs(v) < dz)
         && !Object.values(logical.buttons).some(Boolean);
-      if (still) startsWait = false;
-      if (awaitRest) {
-        prevButtons = logical.buttons;
-        if (!still) return;
-        awaitRest = false;
-      }
+      prevButtons = logical.buttons;
+      if (!still) return;
+      awaitRest = false;
     }
 
     // When gated (settings open), stop any active jogs and skip all commands
@@ -434,7 +452,7 @@ export function useGamepad(deps: {
     }
     prevDeadManOk = deadManOk;
 
-    const canJogNow = canJog && deadManOk && cfg.jogEnabled && !startsWait;
+    const canJogNow = canJog && deadManOk && cfg.jogEnabled;
 
     // ── D-pad releases FIRST (P1b: in every frame the stops, the releases
     // and the dead man go before any start) ──
@@ -483,7 +501,7 @@ export function useGamepad(deps: {
       // the Z modifier is held at the press
       const zModHeld = isActionHeld(logical.buttons, "z_mod");
       for (const btn of DPAD_BUTTONS) {
-        if (!logical.buttons[btn] || prevButtons[btn] || dpadJogs.has(btn)) continue;
+        if (!pressedNow(btn) || dpadJogs.has(btn)) continue;
         const vertical = btn === "dpad_up" || btn === "dpad_down";
         const dir = btn === "dpad_up" || btn === "dpad_right" ? 1 : -1;
         const axis = vertical ? (zModHeld ? zi : yi) : xi;
@@ -506,7 +524,7 @@ export function useGamepad(deps: {
     // ── Configurable button actions (edge-triggered) ──
     const mapping = cfg.mapping;
     for (const [key, action] of Object.entries(mapping) as [keyof GamepadMapping, GamepadAction][]) {
-      if (logical.buttons[key] && !prevButtons[key]) {
+      if (pressedNow(key) || (STOP_ACTIONS.has(action) && logical.buttons[key] && !prevButtons[key])) {
         if (action && action !== "none" && action !== "z_mod" && action !== "dead_man") {
           if (action === "estop" || cfg.buttonsEnabled) {
             dispatchAction(action);

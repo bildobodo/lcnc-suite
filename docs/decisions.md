@@ -13221,9 +13221,11 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Decision.** A direct Cycle Start starts nothing while the button names a line. One plain note per press: "Line 3 selected — press Start L3 or deselect it". No dialog opens from a key, nothing starts later by itself. L1 is the program's top and starts as always.
 
-**Found on the way (MT797-01).** The gamepad compares its buttons by their names. When another device saved a new pad profile while a button was held, the same finger appeared under another name, and that counted as a press: a refused Start could start after all, and in the same way Resume, Home All, the coolant or a jog. Now the pad starts nothing after such a change until it was at rest once. Stops always pass.
+**Found on the way (MT797-01).** The gamepad compares its buttons by their names. When another device saved a new pad profile while a button was held, the same finger appeared under another name, and that counted as a press: a refused Start could start after all, and in the same way Resume, Home All, the coolant or a jog. A button now acts on a physical press, read under the profile in force; a stop also passes when a held button becomes one.
 
-**Rejected.** Opening the dialog from the key or the pad: the pad has no way through it. Ignoring only the held Start button: the sticks and the D-pad had the same defect.
+**Beside it (MT798-01 to -03).** A stick held still could start a jog when another device saved a smaller dead zone, another dead man or switched jogging on, and just as well when the machine was armed, a program ended or Settings closed. It starts from its own rest now, and that rest counts wherever it is seen: before, a rest during Settings was missed and the first deflection after it did nothing.
+
+**Rejected.** Opening the dialog from the key or the pad: the pad has no way through it. Ignoring only the held Start button: the sticks and the D-pad had the same defect. One wait for the whole pad to be at rest: a stick that drifts past a small dead zone would have kept Start dead.
 
 **Limits.** The gateway does not know the selection; the rule holds per browser. "Step" with a line selected still begins at the top: it is an action of its own, held on the screen, with no key and no pad button.
 
