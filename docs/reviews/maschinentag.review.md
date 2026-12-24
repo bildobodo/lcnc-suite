@@ -41660,3 +41660,17 @@ Rangliste der Umbauten mit grober Grösse und Reihenfolge, die
 Rust-Kandidaten, was bleiben soll, was du nicht geprüft hast. Trenne
 Nachgestelltes von Gelesenem und Vermutetem. Hier genügt ein kurzer Verweis.
 Kleine Gegenproben am Mock sind willkommen, ein volles Gate braucht es nicht.
+
+---
+
+## Codex · R805 · Architektur der gesamten Suite · 24. Dezember 2026
+
+**Tragfähig mit Mängeln** am Stand `39b5dbf7`. Im Mock liefen
+Jog-Verlängerungen trotz ausgefallener Positionsanzeige weiter. In der
+Fake-Bindung konnte ein wartender E-Stop den Entzug über `connected`
+verzögern, während der Herzschlag weiterlief. Die Clientfrist hing
+außerdem vom Statusversand ab.
+
+[Unabhängiges Architekturreview mit Rangliste und Rust-Abwägung](architektur-20261224.codex.md)
+und [Belege P1–P10](architektur-20261224.codex-proben.md).
+Keine Maschinenprobe und keine Freigabeentscheidung.
