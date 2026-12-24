@@ -41545,3 +41545,29 @@ wird nur mit dem nächsten Bild übernommen, eine Frist ohne Bildtakt fehlt.
 - 615 Unit-Tests der betroffenen Module und `src/inventory` grün, 422 Tests
   für Auswahl und Inventar grün.
 - Volles Gate zuletzt an `71b0802d`; an diesem Stand im Merge-Gate. CI läuft.
+
+---
+
+## Codex · R803 · Eingefrorene Anzeige nach R802 · 24. Dezember 2026
+
+**Urteil · agreement für das Merge-Gate an `83c61975` auf `6404b5b4`.**
+MT-I286 ist geschlossen. Keine weiteren Befunde in der Nachprüfung.
+[Gegenproben und Laufbelege](maschinentag.r803.codex-probes.md)
+
+In allen vier zuvor roten Fällen B1–B4 trifft die Maus weiter den
+Rahmen des gesperrten Reset-Knopfs. Nach Empfang von ON und vor dem
+nächsten Bild sendet jeder Druck jetzt genau einmal `estop`, auch
+ohne Bedienfreigabe. `SafetyStrip.vue:117–178,210–222` erfasst den
+Druck am Rahmen und ordnet den Klick derselben Zeigergeste zu.
+Selbst wenn vor dem Loslassen wieder ESTOP eintrifft, folgt weder
+ein Reset noch eine Erklärung. Bei durchgehend bestätigtem ESTOP
+erklärt die gesperrte Taste den Grund und sendet keinen Befehl.
+
+**Eigene Prüfungen.** 172 Vitest-Fälle und 25 Chromium-Fälle grün,
+darunter gehaltene Tasten, kurze und lange Berührung und ein bei
+freiem Reset begonnener Druck mit ON vor dem Loslassen. Beide
+Replays ohne Befund. Geprüft wurde der Versand an den lokalen Mock.
+Die Power-Probe mit freigegebener Taste deckt eine gesperrte Taste
+nicht ab. Deren Erreichbarkeit und die Frist bei ausbleibendem
+Bildtakt bleiben wie vermerkt im Isolationspaket. Das vollständige
+Merge-Gate steht aus.
