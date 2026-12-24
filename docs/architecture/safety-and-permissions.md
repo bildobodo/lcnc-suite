@@ -1308,6 +1308,20 @@ joint jog before homing in E.
   probe (a real page, the main thread blocked while a jog is held: deadline,
   JOG_STOP and standstill observed separately) and twp-buttons.
 
+### An old status decides nothing (status truth stage 1, plan v5, Codex R805–R807)
+
+The page's rule, beside the gateway's own gates (which judge every command on their own state whatever the page says):
+
+| Shown status is old | What happens |
+|---|---|
+| Abort, E-Stop, Pause, Spindle Stop, a jog's end | go out; open at the control too (`applyClientOverlay`'s `stale` opens `STOP_GATES`), the gateway judges |
+| Power | reads "Power off", its Gate is `armed` — `safety` would open Power on; a press never switches on |
+| E-Stop key | the E-Stop, never the Reset |
+| a jog | no start; a held one ends at its next renewal (`jog_lease_end`) |
+| everything that acts | not sent: "Status not current — wait" |
+
+"Old" is asked, not remembered: `statusValidNow()` at the press and in `send()`. A key held over a gap acts on no side of it (`statusRun`). The jog's own rule — the figures of every axis of the lease — is in frontend-modules, `jogEvidence.ts` and `jogLease.ts`.
+
 ### Switchable suite functions (settings split package 3, plan R335–R337)
 
 A machine section `features` (`lcnc-gateway/features.py`, the client's

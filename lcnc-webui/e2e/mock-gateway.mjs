@@ -494,10 +494,10 @@ const isStatusFrame = (f) => !!f && (f.type === "status" || f.type === "status_d
 // SENT: the first status after a hidden spell carries every change the tab
 // missed — here the whole state (a delta of the mock's broadcast would rebase
 // onto what the tab last saw and lose them).
-function sendTo(ws, frame) {
+function sendTo(ws, frame, tick = false) {
   if (ws.readyState !== 1) return;
   if (!isStatusFrame(frame)) { ws.send(JSON.stringify(frame)); return; }
-  errorStands = false;          // a status after an error ends it
+  if (!tick) { errorStands = false; rawLevels = {}; }   // an ordinary status ends both
   if (withholdStatus) return;   // the control op withholds every status (central Abort specs)
   if (ws.visHidden) { ws.missedStatus = true; return; }
   const { __visEpoch: own, ...f } = frame;
@@ -517,11 +517,16 @@ function broadcast(frame) {
 // judges a status by its age (status truth S2: 2 s, 1 s under a jog), and the
 // heartbeat's echo alone came once a second. An EMPTY delta: it carries no
 // value a spec could take for its own (`quiet` keeps the full echoes out).
-// Only to a page (it said hello), and `withholdStatus` holds it back.
+// Only to a page (it said hello), and `withholdStatus` holds it back. What a
+// spec sent beside the data with a `raw` status (a trip, a stale reader, a
+// re-parse) is a LEVEL, as in the gateway: it rides every tick until the next
+// ordinary status — an echo, a scripted delta — ends it.
+let rawLevels = {};
+const NOT_LEVELS = new Set(["type", "data", "vis_epoch", "__visEpoch", "errors", "timing"]);
 setInterval(() => {
   if (errorStands) return;
   for (const client of wss.clients)
-    if (client.session !== undefined) sendTo(client, withEnvelope({ type: "status_delta", armed: state.armed, data: {} }));
+    if (client.session !== undefined) sendTo(client, { ...withEnvelope({ type: "status_delta", armed: state.armed }), ...rawLevels, data: {} }, true);
 }, 200).unref();
 
 // While true, the mock stops echoing full status on incoming messages (initial
@@ -945,6 +950,7 @@ ctlWss.on("connection", (ws) => {
       // stay monotonic — a revision that went back would read as unchanged.
       quiet = false;
       errorStands = false;
+      rawLevels = {};
       refuseWs = false;
       withholdStatus = false;
       replies = {};
@@ -1049,6 +1055,10 @@ ctlWss.on("connection", (ws) => {
         settingsStore = structuredClone(frame.settings);
       }
       broadcast(frame);
+      if (isStatusFrame(frame)) {
+        // (messages and a heartbeat's timing are events: once)
+        rawLevels = Object.fromEntries(Object.entries(frame).filter(([k]) => !NOT_LEVELS.has(k)));
+      }
     } else if (m.op === "foreignSave") {
       // ANOTHER client's save of a section (R602): stored at a NEW revision
       // and sent to every client, like the gateway after any writer's save
