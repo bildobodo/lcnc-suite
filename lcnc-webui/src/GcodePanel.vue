@@ -142,6 +142,7 @@ const emit = defineEmits<{
   (e: "openGcodeRef", code: string): void;
   (e: "showStats"): void;
   (e: "editingChange", editing: boolean): void;
+  (e: "runLineChange", line: number | null): void;
 }>();
 
 const optionalStopModel = computed({
@@ -907,6 +908,11 @@ watch(() => props.runFromLine, (on) => {
 
 /** Start opens the Run-from-line dialog instead of starting (no motion). */
 const opensRunDialog = computed(() => !!props.runFromLine && !!selectedLine.value && selectedLine.value > 1);
+// The line Start names, for the shortcut and the gamepad: they start nothing
+// while it does (requestDirectStart). Sync — a deselected line must not hold
+// the next press, nor a new one miss it.
+watch(() => opensRunDialog.value ? selectedLine.value : null, (line) => emit("runLineChange", line), { immediate: true, flush: "sync" });
+onUnmounted(() => emit("runLineChange", null));
 
 function onStartClick() {
   if (opensRunDialog.value && selectedLine.value) {
