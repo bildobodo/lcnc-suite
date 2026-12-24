@@ -13214,3 +13214,20 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 **Beside it, from package 5b.** Dialogs on the wide tier are 816 px (were 760) so that Settings' eleven sections stand in one row; the tool editor, the import, the macro editor, the messages and the G-code reference share the tier. Accepted: when the gateway fails between sending a probe and booking it, the message of a stopped probe with a lost rotation does not come; the record stays until the next probe.
 
 **Tests.** `fieldState.test.ts`, `textEntry.test.ts`, `otherDevices.test.ts`, `field-states.spec.ts`, `devices.spec.ts`, `run-hold.spec.ts`, `select-writes.spec.ts`.
+
+## 2026-12-24 — A failing part never stops the safety strip
+
+**What happened.** On the milling machine the strip stood still after a program change: E-Stop ACTIVE, Power OFF, UNHOMED on a machine that was on. The E-Stop key sent a reset, the power key "on", the start question and the messages never showed. The hardware chain worked; nothing in the trace said a word.
+
+**Why.** Three things together, the first two since 2026-10-15:
+- *A view died before its readers knew.* A collision request let go ended its published contact view at once; the scrub bar still held it and read it again when the program changed. On a fast PC the next publication came in the same task — nothing to see on the VM; on the machine's PC it came a task later.
+- *One throw ended the page.* The bar read it in a watcher's source, run inside App's own patch. Vue catches a function source, not a computed. Every part after the viewer lost its instance.
+- *The keys believed the display.* They decided on props App had handed down.
+
+**Decision.** A view stays readable until its successor is published. The viewer is a contained part: its update cannot end App's. The safety keys read the status store at the press; in doubt the key is the E-Stop. Vue's errors reach the trace, and a display that stopped says so in plain DOM.
+
+**Rejected.** Going back to an older version: every version since October has it. Letting a dead view answer with nothing: "no contacts" where the check knows some. Reloading by itself: it would drop a hold or an entry without a word.
+
+**Limits.** Only the viewer is contained; the side pane, the dialogs and the strips still update inside App (the alarm and the store-read safety keys cover them until the isolation package). The other strips still take their state through App.
+
+**Tests.** `display-live.viewer.spec.ts`, `contained.test.ts`, `contactPublisher.test.ts`.

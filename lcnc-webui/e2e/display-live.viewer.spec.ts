@@ -1,0 +1,137 @@
+// The display never stops while the page looks alive (24.12.2026: on the
+// milling machine the strip kept a state from minutes ago — the E-Stop key
+// read "Reset" and sent a reset). A throw inside one part's update used to end
+// the page's whole update: every part after it kept its last state.
+//
+// 1. the defect itself: a contact view let go was still read by the timeline
+//    before the next one was published — only where the publication does not
+//    fit the task it starts in (a slow PC), so the page's clock runs fast here;
+// 2. any throw inside the timeline's or the viewer's update stays there;
+// 3. a page whose own update did stop says so, and the safety keys act on the
+//    machine's state all the same.
+import { encode } from "@msgpack/msgpack";
+import { readFileSync } from "node:fs";
+import type { BrowserContext, Page } from "./test";
+import { test, expect } from "./test";
+import { ctl } from "./ctl";
+import { openLayout, PROFILES, VIEWPORTS } from "./layout-fixtures";
+import { fulfillPreview, newLoad, publish, routeText } from "./programFixture";
+
+const MODEL = new URL("../../examples/sim_config/machine-5axis-xyzac/", import.meta.url);
+const machine = JSON.parse(readFileSync(new URL("machine.json", MODEL), "utf8"));
+const TEXT = ["G1 X0 F100", "T1 M6", ...Array.from({ length: 8 }, (_, i) => `G1 X${i} F100`)].join("\n");
+const payload = (feed: number[][], lines: number[]) => ({ preview_schema: 11, feed, feed_lines: lines, feed_seq: lines.map((_, i) => i + 1),
+  feed_outside: new Uint8Array(feed.length), rapid: [], violations: [], violations_total: 0 });
+// the head meets the table on the way down; and a program without a path
+const CLASHING = payload([[0, 0, -100], [0, 0, -380], [240, 0, -380], [240, 0, -100]], [1, 6, 7, 8]);
+const PATHLESS = payload([], []);
+
+const ESTOP = { is_estop: true, estop: true, is_enabled: false, enabled: false };
+const ON = { is_estop: false, estop: false, is_enabled: true, enabled: true };
+
+async function open(page: Page, context: BrowserContext) {
+  let shown = { ...CLASHING, file: "/a.ngc" };
+  await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream", body: Buffer.from(encode(shown)) }));
+  await routeText(context, TEXT);
+  await context.route("**/xyzac-model/*.stl", r => r.fulfill({ contentType: "application/octet-stream",
+    body: readFileSync(new URL(new URL(r.request().url()).pathname.split("/").pop()!, MODEL)) }));
+  // a clock that runs fast on demand: every step of the page's work then
+  // "takes" 2 ms, as on a slow PC — a publication gets a task of its own
+  await page.addInitScript(() => {
+    const now = performance.now.bind(performance), w = window as unknown as { __slowPc?: boolean };
+    let ahead = 0;
+    performance.now = () => now() + (w.__slowPc ? (ahead += 2) : ahead);
+  });
+  await openLayout(page, PROFILES[1]!, VIEWPORTS.find(v => v.name === "desktop")!);
+  await ctl({ op: "setViewerInit", data: { units: "mm", stl_base_url: "/xyzac-model/", axes: ["X", "Y", "Z", "A", "C"], parts: machine.parts,
+    groups: machine.groups, kinematics: machine.kinematics, workGroup: machine.workGroup, toolGroup: machine.toolGroup } });
+  await ctl({ op: "status_delta", data: { joint_pos: [-100, 0, 0, 0, 0], actual_position: [-100, 0, 0, 0, 0], g5x_offset: Array(9).fill(0),
+    g92_offset: Array(9).fill(0), tool_offset: Array(9).fill(0), rotation_xy: 0, ...ESTOP } });
+  let version = 5000;
+  return async (what: typeof CLASHING, file: string) => { shown = { ...what, file }; await publish(newLoad(file, TEXT), ++version); };
+}
+
+const estopKey = (page: Page) => page.locator('.strip [data-control="estop"]');
+const alarm = (page: Page) => page.locator("#display-stopped");
+
+/** The strip follows the machine, its E-Stop key stops, a dialog opens. */
+async function expectLive(page: Page) {
+  await ctl({ op: "status_delta", data: ESTOP });
+  await expect(estopKey(page)).toHaveAccessibleName("Reset E-Stop");
+  await expectSafetyLive(page);
+  await page.getByTitle(/^Messages/).click();
+  await expect(page.getByRole("dialog", { name: /Messages/ })).toBeVisible();
+}
+/** The safety keys act on the machine's state, whatever else stands still. */
+async function expectSafetyLive(page: Page) {
+  await ctl({ op: "status_delta", data: ON });
+  await ctl({ op: "clearCmds" });
+  await estopKey(page).click();
+  const sent = async () => ((await ctl({ op: "lastCmds" })) as { cmds?: Array<{ cmd: string }> }).cmds?.map(c => c.cmd) ?? [];
+  await expect.poll(async () => (await sent()).filter(c => c.startsWith("estop"))).toEqual(["estop"]);
+  await page.locator('.strip [data-control="machineOn"]').click();
+  await expect.poll(async () => (await sent()).filter(c => c.startsWith("machine_"))).toEqual(["machine_off"]);
+}
+
+test.afterEach(async () => { await ctl({ op: "reset" }); });
+
+for (const sim of ["on", "left"] as const) test(`a program change after a simulation with contacts (${sim}) on a slow PC leaves the page live`, async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const load = await open(page, context);
+  await load(CLASHING, "/a.ngc");
+  await expect(page.locator(".scrubBar .checkSlot")).toHaveText("100 %", { timeout: 60_000 });
+  await expect(page.locator(".scrubTick.clash").first(), "the program has contacts").toBeAttached();
+  const box = page.locator(".scrubBar").getByRole("checkbox", { name: "Sim" });
+  await box.check();
+  await expect(page.locator(".scrubBar .checkSlot")).toHaveText("100 %", { timeout: 60_000 });
+  if (sim === "left") await box.uncheck();
+  await page.evaluate(() => { (window as unknown as { __slowPc?: boolean }).__slowPc = true; });
+  await load(PATHLESS, "/b.ngc");
+  await expect(page.locator(".scrubBar")).toHaveCount(0);
+  await page.evaluate(() => { (window as unknown as { __slowPc?: boolean }).__slowPc = false; });
+  await expectLive(page);
+  await expect(alarm(page)).toHaveCount(0);
+});
+
+/** Makes the next updates of a part throw where its parent runs them — raw,
+ *  past every handler of Vue's own (as the defect did). */
+async function breakPart(page: Page, name: string) {
+  return await page.evaluate((name) => {
+    type I = { type: { __name?: string; name?: string }; subTree: V; update: () => void };
+    type V = { component?: I | null; children?: unknown; dynamicChildren?: V[] | null } | null;
+    const root = (document.getElementById("app") as unknown as { _vnode: { component: I } })._vnode.component;
+    const find = (v: V, seen = new Set<unknown>()): I | null => {
+      if (!v || typeof v !== "object" || seen.has(v)) return null;
+      seen.add(v);
+      if (v.component) return (v.component.type.__name ?? v.component.type.name) === name ? v.component : find(v.component.subTree, seen);
+      for (const c of [...(v.dynamicChildren ?? []), ...(Array.isArray(v.children) ? v.children as V[] : [])]) { const f = find(c, seen); if (f) return f; }
+      return null;
+    };
+    const part = find(root.subTree);
+    if (!part) return false;
+    part.update = () => { throw new Error(`broken on purpose: ${name}`); };
+    return true;
+  }, name);
+}
+
+for (const part of ["ScrubBar", "ThreeViewer"]) test(`a throw inside ${part}'s update stops neither the strip nor the dialogs`, async ({ page, context }) => {
+  const load = await open(page, context);
+  await load(CLASHING, "/a.ngc");
+  await expect(page.locator(".scrubBar")).toBeVisible();
+  expect(await breakPart(page, part)).toBe(true);
+  await load(PATHLESS, "/b.ngc");
+  await page.waitForTimeout(300);
+  await expectLive(page);
+});
+
+test("a page whose own update stopped says so, and its safety keys act on the machine's state", async ({ page, context }) => {
+  await open(page, context);
+  await expect(estopKey(page)).toHaveAccessibleName("Reset E-Stop");
+  await expect(alarm(page)).toHaveCount(0);
+  // the wrapper itself runs in the page's own update; another fixture reaches it
+  expect(await breakPart(page, "ContainedThreeViewer")).toBe(true);
+  await ctl({ op: "status_delta", data: { ...ESTOP, g5x_index: 3 } });
+  await expect(alarm(page)).toContainText("Display stopped");
+  await expect(alarm(page).getByRole("button", { name: "Reload" })).toBeVisible();
+  await expectSafetyLive(page);
+});

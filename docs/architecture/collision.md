@@ -962,13 +962,18 @@ fallback (`heldCoverage`) discards a build, never evidence: the complete copy
 that is not published takes the drain (acknowledged as each delta lands) and is
 held from the new generation's first delta; `pub` stays shown until the union
 is published. Every ticket closes once (the catch-up, the fallback's
-transition, or a request let go — whose tables, queue, tickets and views go).
+transition, or a request let go — whose tables, queue and tickets go; its
+published view stays until the publication the release asks for).
 A discarded build (a fallback, a request let go) stops at its NEXT step and is
 closed, and a let-go request's delta stops going in at its next step too — it
 used to run to its end (Codex R157 VP-I116). A view's life ends at the
-publication that replaces it or with its request: `retire` → `retireView`, and
-every query of a retired view throws (`check`), even over unchanged tables
-(VP-I117). `viewOf` is a PURE read of the last publication (a request without
+publication that replaces it — `retire` → `retireView` AFTER the page was told
+(`publish`) —, and every query of a retired view throws (`check`), even over
+unchanged tables (VP-I117). A view that died with its request, before the page
+was told, was still held by the scrub bar: a program change on a slow PC read
+it, the throw ended the whole page's update and the strip stood still
+(2026-12-24, `display-live.viewer.spec.ts`; [frontend-modules.md](frontend-modules.md),
+`contained.ts`). `viewOf` is a PURE read of the last publication (a request without
 tables yet — nothing found so far — reads as one). `stats()` counts every live
 store ONCE — the published, work and held copies and the tables only a still
 published view reads (`byOwner.shown`: the old generation's published copy

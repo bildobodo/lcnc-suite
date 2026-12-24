@@ -14,9 +14,13 @@ import { connectWs, connected, status, send, request, awaitReply, armed, lastRep
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
-const ThreeViewer = defineAsyncComponent(() => import("./ThreeViewer.vue"));
+// Contained: what throws inside it never ends this page's own update.
+const ThreeViewer = contained(defineAsyncComponent(() => import("./ThreeViewer.vue")), "ThreeViewer");
 import TabPanel from "./TabPanel.vue";
 import { simShown } from "./simShown";
+import { contained } from "./contained";
+import { displayBeat } from "./displayGuard";
+import { estopResets, isEnabled, isEstop, machineStatus as st } from "./machineState";
 import GcodePanel from "./GcodePanel.vue";
 import SimPanel from "./SimPanel.vue";
 import { gCodeWords, mCodeWords } from "./gcodeRefView";
@@ -915,10 +919,7 @@ const collisionLines = shallowRef<CollisionLineQuery | null>(null);
 // Donut chart (distance breakdown) lives in StatsDonut.vue.
 
 /** ---------- status helpers ---------- */
-const st = computed<Record<string, any>>(() => {
-  if (lcncError.value) return {};  // LinuxCNC disconnected — show safe defaults
-  return status.value?.data ?? {};
-});
+// `st`, isEstop, isEnabled: machineState.ts (the safety keys read them there too)
 const connectedClients = computed<{ip: string, armed: boolean}[]>(() => status.value?.clients ?? []);
 
 // The switches' holds (settings split package 3) — here, below `st`, which
@@ -991,8 +992,6 @@ const lcncLabelShown = heldThroughPress(() => lcncLabel.value, () => false);
 // and DRO consume it here (review #5). safetyChainOpen stays local — it's the
 // raw chain pin, used only for the "safety chain open" banner text.
 const safetyChainOpen = computed(() => st.value.emc_enable_in === false);
-const isEstop = computed(() => !!st.value.is_estop);
-const isEnabled = computed(() => !!st.value.is_enabled);
 
 
 
@@ -1042,7 +1041,7 @@ const currentLine = computed<number | null>(() => resolveCurrentLine({
 const runSubName = computed<string | null>(() => runLineState.value?.subName ?? null);
 
 /** ---------- permissions (arming + machine state) ---------- */
-const canEstop = computed(() => !isEstop.value);
+const canEstop = computed(() => !estopResets.value);
 
 
 /** Centralized permissions — single source of truth for all button enable/disable.
@@ -3108,10 +3107,7 @@ watch(viewerGcode, (newGcode) => {
         :compact="safetyCompact"
         :armed="armed"
         :busy="busy"
-        :isEstop="isEstop"
-        :isEnabled="isEnabled"
         :isHomed="isHomed"
-        :canEstop="canEstop"
         :isTeleop="isTeleop"
         :taskMode="taskMode"
         :interpState="interpState"
@@ -3271,6 +3267,8 @@ watch(viewerGcode, (newGcode) => {
 
     <!-- The app-wide floating hint and keyboard glyph (single instances). -->
     <FloatingOverlays />
+    <!-- the last thing this template updates (displayGuard.ts) -->
+    <span hidden :data-display-beat="displayBeat"></span>
   </div>
 </template>
 <style scoped>

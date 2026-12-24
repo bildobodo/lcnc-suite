@@ -23,6 +23,7 @@ import { loadViewerDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, setting
 import { pipVisible, storeCard } from "./cameraCard";
 import { useProgramMarks, useRunDisplay } from "./viewer/runDisplay";
 import { simShown } from "./simShown";
+import { displayBeat } from "./displayGuard";
 import { featureShown } from "./features";
 import { applyOnTop, LABEL_RANK, ON_TOP_ORDER, type LabelKind } from "./viewer/onTop";
 import { layerAvailable, machineCapsOf } from "./viewerLayerGroups";
@@ -3963,7 +3964,9 @@ function _colEmitMarks() {
   const sv = contactViewFor(trk);
   if (!sv || !trk) { emit("collision-lines", null); return; }
   const runs = _lineRunsOf(trk);
-  emit("collision-lines", (line: number) => lineMark(sv.view, line, runsOf(runs, line), sv.lineAt));
+  // the code panel may draw between a publication and its new function: a
+  // view that ended marks nothing — the new function follows in that flush
+  emit("collision-lines", (line: number) => (sv.view.retired ? null : lineMark(sv.view, line, runsOf(runs, line), sv.lineAt)));
 }
 /** A side sweep's result while it runs: nothing known of it but its tables
  *  (C2) — the entry overlay is said still checking. */
@@ -7135,6 +7138,8 @@ defineExpose({
     />
     </div>
 
+    <!-- the last thing this template updates (displayGuard.ts) -->
+    <span hidden :data-display-beat="displayBeat"></span>
   </div>
 </template>
 

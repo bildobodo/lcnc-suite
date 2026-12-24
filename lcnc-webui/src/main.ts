@@ -12,6 +12,7 @@ import { initFocusModality } from './focusModality'
 import { installReleaseClick } from './releaseClick'
 import { initFlashClock } from './flashClock'
 import { startClientDiag } from './clientDiag'
+import { reportVueErrors, startDisplayGuard } from './displayGuard'
 
 const SERVER_SECTIONS = ["macros", "machine", "camera", "mdi", "gamepad", "keyboard", "probe", "toolsetter", "display", "viewer", "panels", "macroBar", "simulation", "features", "probeCalibration"];
 
@@ -66,7 +67,10 @@ async function bootstrap() {
   }
 
   initServerDefaults(serverSettings, fetchOk, serverRevs, serverDevice);
-  createApp(App).mount('#app');
+  const app = createApp(App);
+  reportVueErrors(app);
+  app.mount('#app');
+  startDisplayGuard();
   initDragScroll();
   initScrollFade();
   startClientDiag();

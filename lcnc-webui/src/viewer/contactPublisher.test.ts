@@ -30,7 +30,7 @@ class Sender {
 
 interface Shown { tag: string; n: number }
 /** A publisher over one track, its steps run by hand (each slice is one step). */
-function harness(o: { owners?: Set<number> } = {}) {
+function harness(o: { owners?: Set<number>; onPublish?: () => void } = {}) {
   const queue: Array<() => void> = [];
   const acks: Array<{ contactsAck: number; generation: number }> = [];
   const effects: PublisherMessage[] = [];
@@ -53,7 +53,7 @@ function harness(o: { owners?: Set<number> } = {}) {
     },
     effect: m => { effects.push(m); events.push(m.heldCoverage ? "effect:held" : "effect"); if (typeof m.tag === "string") live = { tag: m.tag, n: effects.length }; },
     stage: () => { events.push("stage"); return { ...live }; },
-    publish: s => { events.push("publish"); views = p.viewOf(track); published.push({ shown: s, views }); },
+    publish: s => { events.push("publish"); o.onPublish?.(); views = p.viewOf(track); published.push({ shown: s, views }); },
     retire: v => retireView(v),
     viewBytes: v => heldBytes(v),
     ack: a => { events.push("ack"); acks.push(a); },
@@ -310,7 +310,7 @@ describe("cancel and the shown state (plan 3.6)", () => {
     expect([h.p.viewOf(entry), posOf(h.p.viewOf(h.track)).length]).toEqual([null, 500]);
   });
 
-  it("a view reads a request without tables yet (nothing found so far); letting a request go takes its views", () => {
+  it("a view reads a request without tables yet (nothing found so far); letting a request go keeps its view until the next publication", () => {
     const owners = new Set([1, 99]);
     const h = harness({ owners }), s = new Sender(1, 0);
     h.p.receive(s.contact(0, 10).msg({ tag: "a" })); h.p.kick(); h.run();
@@ -319,7 +319,8 @@ describe("cancel and the shown state (plan 3.6)", () => {
     owners.delete(99); h.p.release();
     expect(posOf(h.p.viewOf(h.track)), "99 held no tables: nothing of it to let go").toEqual([10]);
     owners.delete(1); h.p.release();
-    expect(h.p.viewOf(h.track), "request 1's tables went: its view with them").toBeNull();
+    expect(h.p.tablesOf(1), "request 1 went").toBeNull();
+    expect(posOf(h.p.viewOf(h.track)), "what the page shows stays readable until it is told").toEqual([10]);
   });
 
   it("its later slices go in a macrotask, never a timer (R163: Chromium held timers and posted messages back under key input)", async () => {
@@ -531,14 +532,33 @@ describe("a view's life, a discarded build, the live memory (Codex R157)", () =>
     expect(() => targetPos(old, 0)).toThrow(/no longer published/);
     expect(posOf(h.views()), "the new view reads the same tables").toEqual([10]);
   });
-  it("VP-I117: a request let go takes its views — dead at once", () => {
+  // 24.12.2026: dead at once, the page's timeline still held it — a program
+  // change on a slow PC read it before the next publication, and the throw
+  // ended the whole page's update (e2e/display-live.viewer.spec.ts)
+  it("a request let go: its view is read as published until the next publication, dead from there on", () => {
     const owners = new Set([1]);
     const h = harness({ owners }), s = new Sender(1, 0);
     h.p.receive(s.contact(0, 10).msg()); h.p.kick(); h.run();
-    const old = h.views()!;
+    const old = h.views()!, version = h.p.version;
     owners.clear(); h.p.release();
-    expect(h.p.viewOf(h.track)).toBeNull();
+    expect(h.p.pending, "the publication it needs is asked for").toBe(true);
+    expect(h.p.viewOf(h.track)).toBe(old);
+    expect(targetPos(old, 0)).toBe(10);
+    h.p.kick();
+    h.run(() => h.p.version > version);
+    expect(h.p.version, "published").toBe(version + 1);
+    expect(h.p.viewOf(h.track)).not.toBe(old);
     expect(() => targetPos(old, 0)).toThrow(/no longer published/);
+  });
+  it("a view ends only after its successor was published: whoever is told reads the old one no more", () => {
+    let readAtPublish: unknown = "none";
+    const h = harness({ onPublish: () => { try { readAtPublish = old ? targetPos(old, 0) : "first"; } catch (e) { readAtPublish = e; } } }), s = new Sender(1, 0);
+    let old: ContactView | null = null;
+    h.p.receive(s.contact(0, 10).msg()); h.p.kick(); h.run();
+    old = h.views()!;
+    h.p.receive(s.contact(1, 20).msg()); h.p.kick(); h.run();
+    expect(readAtPublish).toBe(10);
+    expect(() => targetPos(old!, 0)).toThrow(/no longer published/);
   });
   it("VP-I118: the old generation's published copy counts while a view still shows it — every live store once", () => {
     const h = harness(), s = new Sender(1, 0);

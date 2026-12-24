@@ -102,6 +102,7 @@ READ_SITES: dict[str, tuple[Read, ...]] = {
     _E + "start-believed.viewer.spec.ts": (
         Read("readFileSync(new URL(`../../scripts/test_fixtures/start_dep_payloads/", 1,
              ("scripts/test_fixtures/start_dep_payloads/**",)),),
+    _E + "display-live.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5)),
     _E + "simulation-off.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5)),
     _E + "toolsetter.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 4, _MODEL5)),
     _E + "labels.viewer.spec.ts": (_MODEL_JSON, Read(_MODEL_ROUTE, 1, _MODEL5)),
@@ -178,7 +179,7 @@ FULL_ONLY = {
 # ── Spec groups ──────────────────────────────────────────────────────────
 # Every rendered surface: what any component change can move or recolour.
 UI_SWEEP = ("layout", "layout-audit", "contrast", "visual", "dialogs", "help-icons", "strip-fit")
-VIEWER = ("hud-tool", "bake-hold.viewer", "checks-through.viewer", "collisions.viewer", "fatpaths.viewer", "findings.viewer", "simulation-off.viewer",
+VIEWER = ("hud-tool", "bake-hold.viewer", "checks-through.viewer", "collisions.viewer", "fatpaths.viewer", "findings.viewer", "simulation-off.viewer", "display-live.viewer",
           "rapids.viewer", "reach.viewer", "scenes.viewer", "scrub-start.viewer", "sim-panel.viewer",
           "start-believed.viewer", "program-header.viewer", "idle-load.viewer",
           "tool-shape-sim.viewer", "toolsetter.viewer", "labels.viewer", "viewcube.viewer", "viewer", "frames")
@@ -244,7 +245,7 @@ RULES: tuple[Rule, ...] = (
              "MachineSelect.vue", "MachineRadio.vue", "MachineColor.vue", "Gate.vue",
              "permissions.ts", "machineControls.ts",
              "actionAdmission.ts", "lcnc.ts", "defaults.ts", "settingsSaveStatus.ts", "sectionSave.ts", "confirmedSaves.ts", "fieldState.ts", "textEntry.ts", "RadioGroup.vue",
-             "deviceToken.ts", "simShown.ts", "features.ts",
+             "deviceToken.ts", "contained.ts", "displayGuard.ts", "machineState.ts", "simShown.ts", "features.ts",
              "format.ts", "useAxes.ts", "useKeyboardShortcuts.ts", "touchDetect.ts", "focusModality.ts", "previewValidity.ts", "releaseClick.ts", "jogLease.ts",
              "sidePaneNarrow.ts", "stickyHead.ts", "scrollFade.ts", "helpPlacement.ts",
              "HelpIcon.vue", "FormField.vue", "MoreMenu.vue", "DetailsPopover.vue",

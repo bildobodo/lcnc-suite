@@ -1154,7 +1154,9 @@ const rowsNow = computed(() => {
   return { rows: atEnd ? [...rows, ...placeless] : rows, before: first,
            after: m.total - first - rows.length + (atEnd ? 0 : placeless.length) };
 });
-watch(rowsNow, r => { simRows.value = r.rows; simView.window = { before: r.before, after: r.after }; }, { immediate: true });
+// (a FUNCTION source: what throws in one is caught where the bar's parent runs
+// it — a computed given as the source threw through the whole page's update)
+watch(() => rowsNow.value, r => { if (!r) return; simRows.value = r.rows; simView.window = { before: r.before, after: r.after }; }, { immediate: true });
 // Per frame while playing, but it only CHANGES where the playhead passes a
 // target — the tab re-renders then, not per frame.
 const nextKeyNow = computed(() => nextTarget(simTargets.value, SIM_FILTER_KINDS.all, sPos.value)?.key ?? null);

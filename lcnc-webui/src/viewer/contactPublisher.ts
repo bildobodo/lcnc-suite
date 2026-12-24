@@ -189,8 +189,8 @@ export class ContactPublisher<T extends object, V, S> {
 
   /** The published view of `track` (null: none) — a pure read: the page
    *  shows the last publication until the next one. A request it reads may
-   *  have no tables yet (nothing found so far); one that was let go takes its
-   *  views with it (`release`). */
+   *  have no tables yet (nothing found so far); the views of one let go stay
+   *  until the publication `release` asks for. */
   viewOf(track: T): V | null { return this.views.get(track)?.view ?? null; }
 
   /** The state published last (null: none yet). */
@@ -207,7 +207,10 @@ export class ContactPublisher<T extends object, V, S> {
     for (const id of [...this.reqs.keys()]) if (!owners.has(id)) { this.reqs.delete(id); gone.add(id); }
     this.queue = this.queue.filter(m => owners.has(m.id));
     if (!gone.size) return;
-    for (const [t, p] of this.views) if (p.ids.some(id => gone.has(id))) { this.views.delete(t); this.retire(p); }
+    // the views that read one stay as published until the next publication —
+    // it comes at once — with everything else the page shows. Dead here they
+    // were still held by what had read them, and the page read them again
+    // before anything told it to (24.12.2026: the throw ended its update)
     this.markDirty();
     if (this.pass && this.pass.phase <= 2) this.pass.discard = true;
   }
@@ -413,11 +416,13 @@ export class ContactPublisher<T extends object, V, S> {
     const old = this.views;
     this.views = new Map(built);
     built.clear();
-    for (const p of old.values()) this.retire(p);
     this.staged = staged;
     this.version++;
     const p0 = this.clock();
+    // published first, then the old ones end: whoever holds one is told
+    // before it is dead
     this.deps.publish(staged);
+    for (const p of old.values()) this.retire(p);
     this.longestStepMs[2] = this.clock() - p0;
     // 4 — the other, now dead copy catches up; then the tickets (the page
     // renders the publication first)
