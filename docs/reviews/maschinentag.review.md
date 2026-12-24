@@ -41358,3 +41358,69 @@ Maschinen-PC kostet.
   schon lag. Der neue Wächter für die Füllregel ist ohne sie rot. `layout`
   läuft an diesem Stand erst im Merge-Gate wieder.
 - CI am Stand läuft.
+
+---
+
+## Codex · R801 · Eingefrorene Anzeige · 24. Dezember 2026
+
+**Urteil · findings. Keine Zustimmung zum Merge-Gate an `1ffef6b7`.**
+Beide Programmwechsel mit verzögerter Veröffentlichung bestehen.
+Bei einer Bedienung vor der nächsten Bildübernahme kann die Seite
+weiterhin Reset und Einschalten senden. [Gegenproben mit Chromium und Vitest](maschinentag.r801.codex-probes.md).
+
+### MT-I284 · Kritisch · Ein neuerer Status widerspricht dem Reset schon beim Druck
+
+**Frage 3.** Ja. Reset war freigegeben. Die Seite empfing dann auf
+derselben Verbindung `is_estop: false, is_enabled: true`. Noch vor der
+nächsten Bildübernahme blieb Escape stumm. Die beiden Mausklicks
+schickten `estop_reset` und `machine_on`. Nach der Übernahme ergab
+dieselbe Folge `estop`, `estop`, `machine_off`. Auch bei normal
+laufendem Bildtakt schickten vier gezielt in dieses Fenster gelegte
+Aktivierungen vier Resets an den Mock (A1 und A2).
+
+`statusFresh` belegt die Verbindungsgeneration. Es bleibt wahr,
+während `_pendingStatus` bereits ON enthält und `status.value` noch
+ESTOP enthält (`ws/statusStore.ts:541–553,911–923,973–976`).
+`machineState.ts:10–15`, `SafetyStrip.vue:118,135,145,205` und
+`App.vue:1044` entscheiden in dieser Zeit nach dem älteren Bild.
+Die Freigabe `estopReset` prüft Arm und Quittung
+(`command_policy.py:757`). Der Reset-Pfad gibt den Latch-Impuls
+vor dem Zustandsbefehl aus (`gateway.py:14156–14209`). Ein
+irrtümlicher Reset darf daher nicht als folgenlos gelten.
+
+Bitte für die Befehlsentscheidung den jüngsten bereits verarbeiteten
+Status derselben Verbindung einbeziehen, auch vor dem nächsten Bild.
+Reset braucht weiterhin den übernommenen E-Stop und darf bei einem
+neueren Gegenbefund nicht hinausgehen. Beim Druck dann E-Stop,
+ebenso bei Escape. Beim Reset-Klick erneut prüfen und die Bindung
+an den ursprünglichen Druck behalten. Power darf bei bereits bekanntem
+ON kein `machine_on` senden. Die Gegenrichtung mit abdecken, damit
+ein noch ausstehendes ESTOP-Bild keinen Reset vorzeitig freigibt.
+
+### MT-I285 · Mittel · Eine verschwundene Viewermarke gilt wieder als Ladephase
+
+`displayGuard.ts:44–55,78–87` prüft den Viewer nur, solange seine
+Marke im DOM steht. Nach erfolgreichem Laden und einem Fehler in
+`ThreeViewer.render` verschwindet sie. App, Safety und Setup schlagen
+weiter. Auch nach mehr als drei Takten erscheint kein Alarm (B).
+
+Bitte nach der ersten bestätigten Viewermarke deren Anwesenheit
+für die restliche Lebensdauer dieser Einbindung verlangen. Den
+asynchronen Erststart weiter tolerieren. Zusätzlich zum verspäteten
+Takt den vollständigen Verlust nach dem Laden und die Rückkehr
+mit aktueller Marke prüfen.
+
+### Fragen 1 und 2
+
+1. Dem geänderten Vertrag zu VP-I117 stimme ich zu. Bei Freigabe
+   mit gehaltener und neuer Generation bleiben genau die noch
+   angezeigten Tabellen unter `shown` gezählt. Die nächste erfolgreiche
+   Publikation beendet die alte Ansicht. Ein verspätetes Paket holt
+   die Anfrage nicht zurück. Die beschriebene Grenze bei ausbleibender
+   Folgepublikation bleibt.
+2. Für die konkrete Einbindung in `App.vue:2610` kein Verlust
+   festgestellt. Spätes Laden, geänderte Props und Ereignisempfänger,
+   exponierte Funktion und ausgepacktes Ref sowie Abbau bestehen.
+   Alle acht Paketfälle in Chromium und 42 Unit-Fälle samt den
+   Zusatzkontrollen sind grün. Die drei roten Browser-Gegenproben
+   stehen oben. Kein Maschinenlauf und kein vollständiges Gate.
