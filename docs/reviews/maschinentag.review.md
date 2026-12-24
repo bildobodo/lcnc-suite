@@ -41985,3 +41985,44 @@ Trennung der übrigen Seitenteile (Isolationspaket), Zerlegung von `gateway.py`,
 2. S3 sitzt in `send()`. Siehst du einen Befehl, der an der Tabelle vorbei etwas bewegt? HTTP-Schreibungen lässt sie aus; sie werden am Schreibort auf frischem STAT zugelassen.
 3. S4a erkennt ein im Stillstand eingefrorenes Feld erst nach der ersten Wertänderung. Genügt dir diese Grenze für Stufe 1?
 4. S4a vergleicht Text im DOM. Reicht "gerendert" (nicht `display: none`), oder muss die Zeile im sichtbaren Ausschnitt liegen? Die Leiste ist auf kleinen Schirmen seitlich gerollt.
+
+---
+
+## Codex · R807 · Statuswahrheit, Plan v5 · 24. Dezember 2026
+
+**Urteil · findings.** Die Entscheidung am Druck und beim Senden, der Vergleich der Ziffern und der eigene Weg für Power aus tragen grundsätzlich. Vor dem Bau würde ich die folgenden fünf Punkte in Stufe 1 festlegen. Geprüft am Plan gegen `39b5dbf7` (`W` = `lcnc-webui/src`, `G` = `lcnc-gateway`). Keine Prüfung des begonnenen S1, keine neuen Läufe. Die unten genannten Fälle sind Vorschläge für die Rotproben.
+
+### 1 · Was aus R806 geschlossen ist
+
+**MT807-01 · S1/S2, eine verlorene Statusänderung muss sofort sperren.** MT806-01 ist für Alter, Uhrenbezug, Tabwechsel und `status_error` im Ansatz geschlossen. Bei verlorener Delta-Basis lässt S1 nur das Alter wachsen. Beispiel mit frischem ESTOP, dann geht genau das Bild mit ON vor dem Ablegen verloren. Beim Klick 100 ms später sind alter und neuester bekannter Stand immer noch ESTOP. Die Altersfrage allein erlaubt Reset (`W/machineState.ts:14–23`, `W/ws/statusStore.ts:559,664–673,919–930`).
+
+- Sobald eine Statusänderung verloren sein kann, sofort `statusValidNow=false` und `statusRun` weiterschalten. Ein zuvor wartendes Bild darf die Lücke beim Flush nicht heilen. Nach Verlust der Basis erst mit einer wieder vollständigen Kette ab einem neuen Vollbild und Übernahme eines qualifizierten Bildes freigeben. Rotprobe mit wartendem Altbild, kaputtem Delta, Klick vor dem ersten Blick, weiterem Delta und Erholung. Stopps bleiben offen.
+- Davon die abgefangenen Fehler der Zusatzarbeit trennen. Beispiel `noteFrameSample` steht heute im Decode-Block (`W/lcncWs.ts:329–353,377–394`). Wirft nur die Messung bei jedem Bild, muss die intakte Statusfolge samt Deltas weiterlaufen. Sonst widersprechen sich S1 und seine Probe.
+- Kleine Berichtigung zu S2. `vis_epoch` kann bei Vollbild und Delta fehlen (`G/gateway.py:21512–21519,21633`, `G/ws_fanout.py:579–585`). Dann keine Freigabe. Pro Übernahme den Stempel des liefernden Bildes und dessen eigene Qualifikation verwenden (`W/ws/statusStore.ts:967–989`).
+
+**MT807-02 · S3, Stopp muss an der wirklichen Taste ankommen.** Der getrennte Aus-Weg schließt den Konflikt mit `safety` aus MT806-03. Zwei lokale Entscheidungen bleiben. Bei zuletzt stehender Spindel sperrt `W/SpindleStrip.vue:59–60` über `:disabled="!isSpinning"`. Bei zuletzt pausiertem Programm wählt `W/GcodePanel.vue:1174–1176` für Typ, Wort und Klick weiterhin Resume. Das geöffnete Pause-Gate erreicht der Klick nie. Bei unbekanntem Stand die lokale Sperre samt Grund aufheben und Pause durchgängig anbieten. Die Probe „Stopps“ über beide echten Tasten mit diesen alten Werten fahren, einschließlich `fire` und ausgehender Nachricht. Beim eigenen Aus-Weg auch `busy` prüfen (`W/App.vue:1904–1918`, `W/lcnc.ts:266–277`).
+
+Die Richtung über den Druck hinweg erhalten. Power entscheidet heute erst beim Klick (`W/SafetyStrip.vue:230–235`). Beginnt der Druck im Zustand „nur aus“ und kommt vor dem Klick ein gültiges OFF, darf daraus kein Ein werden. Entsprechend Pause → kein Resume. Ein und Fortsetzen brauchen eine dazu passende Geste ohne Lücke. Beim Reset auch die Leertaste auf dem fokussierten Knopf über die Lücke halten. Der heutige Tastaturklick mit `detail=0` fragt nur beim Klick, `keydown` unterdrückt nur Wiederholungen (144–156). Einen erkennbaren Tastendruck wie den Zeigerdruck binden, eine assistive Einzelaktivierung ohne vorausgehenden Druck gesondert prüfen.
+
+**MT807-03 · S4a, die gesamte Lease prüfen.** MT806-07 erfasst jetzt die richtigen Sendeanlässe. Es fehlt die genaue Achsenmenge. X und Y fahren links zusammen, nur Y wechselt die Geschwindigkeit. `W/useGamepad.ts:187–242` sendet dann nur Y. Damit verlängert das Gateway auch X (`G/gateway.py:10275–10309`, `G/jog_lease.py:102–124`). Auch ein `jog_change` mit leerem Startteil kann die Lease erneuern.
+
+Vor jeder solchen Nachricht alle noch möglicherweise laufenden und neu angeforderten Achsen dieser Lease prüfen, auch während die Antwort aussteht. Eine Achse erst nach gesichertem Ausscheiden streichen. Fehlt der Beleg, die ganze betroffene Lease mit `jog_lease_end` beenden, auch beim reinen Teilstopp, und die Sendeschleife dieser Geste sofort verlassen. Die vorhandene Regel bis Neutralstellung beibehalten. Rotprobe mit eingefrorenem X, gültigem Y, nur Y schneller oder mit Richtungswechsel und getrenntem gesundem Z am anderen Stick. Kein weiteres Verlängern von XY, genau ein Ende, Z bleibt unabhängig.
+
+### 2 · Versandwege und Ausnahmen
+
+**MT807-04 · S3 braucht einen eigenen Eintrag für `jog_renew` und eine enge Freiliste.** Keinen weiteren direkten Bewegungsversand per WebSocket gefunden. `request` geht über `send`, `sendStop` übergibt separat an den Worker (`W/lcncWs.ts:482–493,512–514,602–639`). Beide Übergaben müssen die Tabelle anwenden. Die HTTP-Zulassung habe ich in dieser Planrunde nicht erneut geprüft.
+
+- `jog_renew` gehört zu `WsCommand`, fehlt in der Tabelle und wird vor dem Dispatcher verarbeitet (`W/lcnc.ts:128–133`, `W/jogLease.ts:149–152`, `G/gateway.py:22221–22229`). Als Verlängerung je ID aus den lebenden, geprüften Leases bilden. Unbekannte IDs dürfen nichts verlängern. Bei gemischtem Ergebnis nur gültige IDs senden, bei leerer Menge nichts. Auch diesen Weg gegen ungeprüften Direktversand testen.
+- `always`/`armed` allein belegen keine harmlose Wirkung. Neben dem bereits getrennten `jog_change` schreibt `cal_apply` nach dem Speichern auch #3032, `simulate_probe_trip` schaltet einen HAL-Puls (`G/command_policy.py:857,937,978`, `G/gateway.py:13844–13876,13922–13955`). Beide als `act` eintragen. Auch `shutdown` ausdrücklich entscheiden, Empfehlung `act`. `read_g30` und `coord_read` trotz des Namens wegen Synchronisierung bzw. Moduswechsel bei `act` belassen. Den Tabellenvergleich um Leserbefehle außerhalb von `COMMAND_GATES` ergänzen und im Ziel die erlaubten `free`-Ausnahmen nennen.
+
+### 3 · Im Stillstand eingefrorenes Feld
+
+**Ja für Stufe 1, mit engerer Zeitangabe.** Gleichheit bei frischen Bildern zulassen. Beim Dauerjog greift die Prüfung spätestens beim nächsten Verlängerungsversuch nach der ersten übernommenen Änderung der **formatierten** Position, eventuell schon bei einer Stickänderung. Der Timer hat ein Sollintervall von 100 ms. Eine Frist ab Bewegungsbeginn lässt sich daraus nicht ableiten. Bis zur nächsten Rundungsstufe können beliebig viele Bilder vergehen (`W/format.ts:12–24`). Dazu kommen Timerverzug und der eigentliche Stopp. Bei `jog_incr(_multi)` gibt es nur die Startprüfung und keine Verlängerung (`W/JogStrip.vue:454–480`, `W/useKeyboardShortcuts.ts:156–168`). Ein bereits zugelassener Schritt kann vollständig ausgeführt werden. Diese Grenze ausdrücklich nennen.
+
+### 4 · Sichtbarer Ausschnitt und zweite Anzeige
+
+**MT807-05 · S4a, pro Achse muss mindestens ein Wert ablesbar sein.** Mit dieser Ergänzung schließt der Ziffernvergleich MT806-02. Ein vollständig weggerollter Wert erfüllt heute noch die vorgeschlagene DOM-Regel. Die Leiste scrollt je nach Lage horizontal oder vertikal, Safety bleibt angeheftet (`W/App.vue:3318–3342,3705–3726`). Beim Prüfen Achsenkennung und vollständigen Wert einschließlich Vorzeichen im sichtbaren Ausschnitt verlangen. Scrollcontainer, Bildschirmrand und die bekannte Überdeckung durch die feste Leiste berücksichtigen. Dafür ist kein Nachweis einzelner Bildpunkte nötig. Auf kleinen Schirmen kann die sichtbare Work-Zeile der Karte übernehmen (`W/ThreeViewer.vue:6952–6965`).
+
+P5 und die Regel „mindestens eine“ zusammenführen. Verschwindet Setup und ist die Karte aus, muss die Lease enden. Ist die richtige Work-Zeile weiterhin sichtbar und aktuell, darf sie allein tragen. Sind dagegen zwei als aktuell dargestellte Werte sichtbar und einer widerspricht seinem Soll, würde ich bis zur eindeutigen Kennzeichnung oder Entfernung des falschen Werts sperren. Entwürfe zählen weiterhin nicht. Beide Fälle getrennt prüfen, dazu Wegscrollen der einzigen Zeile vor dem Start und während des Haltens.
+
+**S5** ist für Stufe 1 schlüssig. Die eigene Viewer-Lesung auf jeder der beiden Seiten vor dem jeweiligen Verlassen belegen, einschließlich `/g30` nach Reload (`lcnc-webui/e2e/lifecycle.spec.ts:61–76`).
