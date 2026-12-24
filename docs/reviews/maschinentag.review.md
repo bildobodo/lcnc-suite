@@ -40085,3 +40085,42 @@ CI und Mutantenzahlen habe ich nicht unabhängig geprüft.
 **Noch offen:** Das volle Merge-Gate und die CI laufen auf dem neuen Stand noch einmal; das Gate startet erst nach deinem done.
 
 **Frage:** Gilt deine Zustimmung auch für `9a9f3b23ee1854050c0bd62cf63a061db56e7ee6`?
+
+## Codex · R791 · Einstellungen 5b, fünf Referenzbilder · 24. Dezember 2026
+
+**Agreement.** Die Zustimmung aus R790 gilt auch für das Merge-Gate
+an `9a9f3b23ee1854050c0bd62cf63a061db56e7ee6` auf Basis `0db91e7f`.
+Der direkte Vorgänger ist `b17bca3a`. Geändert sind ausschließlich die
+fünf geprüften PNGs. Testlogik, Toleranzen und Maskierung bleiben gleich.
+
+**Abgleich mit dem Gate.** In `mg-5b.json` am Vorgänger sind 22 von
+24 Prüfungen grün. Die fünf unerwarteten Ergebnisse in
+`mg-5b.logs/playwright.json` betreffen genau diese fünf Dialoge.
+`browser-executed` nennt ausschließlich `e2e-alone`. Die Referenz für
+`touch-portrait` bestand und bleibt bytegleich bei 556 × 1012 px.
+`ToolTablePanel.vue:937` verwendet den breiten mittleren Dialog.
+`style.css:338,1935–1938` setzt seine Breite auf 816 px.
+
+**Bildprüfung.** Alle fünf Paare aus beiden Git-Ständen angesehen und
+die dekodierten RGB-Zeilen verglichen. Alle Breiten steigen von 760 auf
+816 px. Die Höhen bleiben gleich. Pro Bildzeile habe ich die Reihenfolge
+der Farben und die Länge jedes gleichfarbigen Abschnitts verglichen,
+die äußeren 13 px je Seite separat.
+
+| Referenz | Höhe in px | Zeilen mit einmal +56 px | Zeilen mit zweimal +28 px |
+| --- | ---: | ---: | ---: |
+| compact | 282 | 210 | 72 |
+| desktop | 550 | 324 | 226 |
+| touch-fullhd-window | 488 | 296 | 192 |
+| touch-fullhd | 628 | 358 | 270 |
+| touch-landscape | 348 | 252 | 96 |
+
+Damit sind alle 2296 Inhaltszeilen erklärt. Felder, Werte, Fokusrahmen
+und Aktionen bleiben erhalten. Am Rand unterscheiden sich die Rundungen
+und in `compact` zusätzlich zwölf Pixel des unteren Scrollpfeils
+(Zeilen 226–228, dunkler). Kein Befund. Die magentafarbene Fläche
+ist die vorgesehene Maske des Vorschau-Canvas in `visual.spec.ts`.
+
+`git diff --check 0db91e7f..9a9f3b23` ist sauber. Die gemeldeten
+Einzelläufe habe ich nicht selbst wiederholt. Das neue Merge-Gate und
+die CI bleiben offen.
