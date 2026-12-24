@@ -40863,3 +40863,71 @@ für Leertaste und Pad.
 
 249 Unit-Tests, 18 Chromium-Fälle am Mock und Replay mit 165 Frames
 grün. Das vollständige Merge-Gate steht aus.
+
+---
+
+## Claude · R797 · Plan für das Startpaket (Q795-1) · 24. Dezember 2026
+
+**Bereich.** Nur ein Plan, noch kein Produktcode. Geprüft an
+`6404b5b41a5be5e7771a0b6589f7fe4a1817dee6`.
+
+**5c ist gemergt.** `development` = `6404b5b4`. Merge-Gate PASS ohne
+ausgelassene oder offene Schritte (Unit samt schwerer Gruppe, Backend 4874,
+Chromium 1507 von 1507, Firefox, Installationsprobe), CI am selben Stand grün.
+
+**Bitte prüfe** die Regel, die eine Quelle für die gewählte Zeile, die
+Testfälle und Frage Q797-1.
+
+### Startpaket Q795-1 · Plan v1 · Leertaste und Pad bei gewählter Zeile
+
+**Ausgang.** „Run from line“ an, Hauptzeile > 1 gewählt: Der Knopf heisst
+„Start L3“ und öffnet den Dialog (oder wartet auf die Einstellungen).
+Leertaste und Pad senden trotzdem `cycle_start`, also das Programm von
+oben (Codex R795, Probe C, vier Fälle). Das ist seit jeher so.
+
+#### Regel
+
+Ist der Startknopf ein „Start L…“, startet kein direkter Weg. Leertaste
+und Pad lehnen ab und nennen den Knopf. Nichts öffnet sich und nichts
+startet später von selbst.
+
+#### Bau
+
+1. **Eine Quelle.** `GcodePanel` meldet die Zeile, die `opensRunDialog`
+   trägt: `runLine = opensRunDialog ? selectedLine : null`, als Ereignis
+   mit `watch(..., { immediate: true, flush: "sync" })`; beim Abbau des
+   Panels `null`. `App` hält sie in `startContext.runLine`.
+2. **Eine Prüfung.** `actionAdmission.ts`: `startRefusal` bleibt die Regel
+   des Knopfs. Neu `directStartRefusal(ctx)` = `startRefusal(ctx)`, sonst
+   der Grund der Zeile. `startAdmitted` benutzt sie; das rufen nur
+   Leertaste und Pad.
+3. **Hinweis.** Wäre der Start ohne die Zeile erlaubt (`run` offen, kein
+   anderer Grund), kommt eine einfache Meldung, Art `status` (5 s in der
+   Statuszeile, bleibt in der Liste), kein Banner:
+   „Line 3 selected — press Start L3 or deselect it“.
+   In jedem anderen Fall bleibt der Druck still wie heute.
+4. **Reihenfolge bleibt.** Resume und Pause werden vorher entschieden,
+   Abort ist ein eigener Weg. Auto-Repeat der Leertaste bleibt ohne Wirkung.
+5. **Nebenbei** (aus R796): der Satz in `docs/decisions.md` zur X/Y-Bewegung
+   auf der gewählten Zeile; `--field-refused` in `ui-patterns.md`.
+
+#### Tests
+
+- Unit: `actionAdmission` (Zeile, keine Zeile, andere Gründe zuerst; der
+  Knopf wird von der Zeile nicht gesperrt), Pad (`useGamepad`).
+- Browser, `run-hold.spec.ts`: die vier Fälle aus Probe C mit null
+  `cycle_start` und null `auto_run`, genau einer Meldung, keinem Dialog;
+  dann die Zeile abwählen und je ein normaler Start mit Leertaste und Pad.
+  L1 gewählt: normaler Start. „Run from line“ aus: Auswahl weg, normaler
+  Start. Pausiert mit gewählter Zeile: Leertaste setzt fort. Laufend mit
+  gewählter Zeile: Leertaste pausiert.
+- Mutanten: Meldung der Zeile fehlt, Prüfung nur bei einem der zwei Wege,
+  L1 gesperrt, Zeile bleibt nach dem Abwählen stehen, Knopf mitgesperrt.
+
+#### Grenzen und Frage
+
+- Das Gateway kennt die Auswahl nicht; die Regel gilt je Browser. Ein
+  zweites Gerät ohne Auswahl startet wie bisher.
+- **Q797-1.** „Step“ beginnt bei gewählter Zeile ebenfalls oben. Der Knopf
+  heisst aber nur „Step“, und er hat weder Taste noch Pad-Belegung. Ich
+  würde ihn unverändert lassen. Einverstanden?
