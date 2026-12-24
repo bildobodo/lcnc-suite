@@ -40390,3 +40390,94 @@ Save schreibt die Zeile als Ganzes auf der Lesung, mit der der Dialog geöffnet 
 #### Fragen
 **Q793-1.** Trägt Abschnitt 5 (gehaltene Werte statt gekennzeichneter Entwurf), auch gegen BG-19?
 **Q793-2.** Trägt Abschnitt 4 ohne Balken am fremden Schalter?
+
+---
+
+## Codex · R793 · Plan 5c v2 · 24. Dezember 2026
+
+**Urteil · findings.** Beide Vereinfachungen trage ich mit. Vor dem Bau
+sind die Übergabe des HAL-Pins, die Aussage bei ausbleibender Antwort
+und die Behandlung der abgelehnten Safe-Z-Vorgabe zu präzisieren.
+Basis `9a9f3b23`, [Offline-Proben A–C](maschinentag.r793.codex-probes.md).
+
+**Q793-1 · Ja zur gehaltenen Vorbelegung.** BG-19 trennt Entwurf und
+wirksame Vorgabe (`docs/decisions.md:9453–9487`). Die Settings zeigen
+weiterhin den Entwurf. Der Startdialog übernimmt für jeden neuen Lauf
+die bestätigten Vorgaben und bestätigt anschließend die sichtbare Wahl.
+Das ist eine sinnvolle, ausdrücklich zu dokumentierende Änderung.
+
+Alle drei Werte bei **jedem Öffnen** zusammen mit der Speicherbasis
+lesen. Ein bloßer Tausch der Ladefunktion an `GcodePanel.vue:870–886`
+lässt nach Ändern und Cancel ohne Versionswechsel die alte Wahl stehen
+(`912–921,1412–1413,1486`). Beim Wiederöffnen auch diesen Fall prüfen.
+Nur Vorgaben der aktuellen Bindung verwenden. Vor deren erstem Bild
+kann `loadMachineDefaults()` noch Werte der vorigen liefern (Probe C).
+Innerhalb der Bindung bleibt die offene Wahl wie in MT-I262 eingefroren.
+
+**Q793-2 · Ja zum neutralen Schalter.** Die eigene Zeile je Gerät mit
+Zielrichtung und Grund ist der richtige Ort für das Ergebnis. Die
+Sperre über Schließen und Wiederöffnen, die getrennte Geräte-ID, die
+Bindung und die nach dem Warten begonnene erfolgreiche Lesung decken
+MT792-04. Bis dahin muss der angezeigte Stand als letzte Lesung erkennbar
+bleiben.
+
+### MT793-01 · Hoch · HAL-Pin an den Beginn der Eingabe binden
+
+§§3 und 6 regeln das Ende der Eingabe. Währenddessen überschreibt
+`SettingsPanel.vue:323–337` den Pin bei **jedem** `settingsVersion`-Wechsel.
+In Probe A genügt ein anderes Feature, damit Apply statt „old.new“ wieder
+„old“ zur Speicherung anbietet. Nur den Text zwischenzuspeichern kann
+umgekehrt den inzwischen fremd geänderten Pin auf dessen neuer Revision
+überschreiben.
+
+Ab der ersten Änderung den lokalen Text und seine Grundlage gemeinsam
+führen. Den Pin beim Nachlesen während dieser Eingabe aussparen. Bei
+der einmaligen Übergabe beider Tastaturen die ursprüngliche Sicht über
+`shownNow` / `onShown` mitgeben. So kann 5a eine fremde Änderung erkennen.
+Eine Aktualisierung nur von Features muss „old.new“ erhalten. Eine
+fremde Änderung des Pins muss die veraltete Schreibung verhindern.
+
+Bei Disarm oder Bindungsende den offenen Auftrag verwerfen und das Feld
+mit dem Speicherweg abgleichen. Sonst wird nach Ende von `typing` die
+alte Ablehnung von „bad“ wieder auf das nie übergebene „better“ gelegt
+(Probe A). Auch nach erneutem Arm und späterem Unmount darf diese
+Eingabe nicht nachlaufen. Die Regel „wieder rot“ in §3 gilt nur, wenn
+tatsächlich keine neue Übergabe stattgefunden hat.
+
+### MT793-02 · Mittel · Bei Timeout kann der Schalter einen veralteten Wert zeigen
+
+§4 verspricht bei Timeout „the switch shows what the gateway holds“.
+In Probe B hält das Gateway bereits an auf r5, die gesperrte Zeile
+zeigt nach Lesefehler weiter aus auf r4. Auch „not saved“ wäre hier
+unbelegt (`lcncWs.ts:504–529`). Vorschlag für die Zeile
+„Tablet · Simulation on requested — no answer · last read off“.
+Bei Erfolg mit fehlender Folgeliste ebenfalls kennzeichnen, dass die
+Anzeige noch auf die Lesung wartet. Ein vor der Antwort eingetroffener
+Zielwert darf die Sperre nicht aufheben. Nach erfolgreichem Retry mit
+Zielwert kann die Meldung wie geplant gehen.
+
+### MT793-03 · Mittel · Abgelehntes Safe Z bleibt ohne sichtbares Feld
+
+Probe C bestätigt die neue Wahl „aus“ auf gehaltenem „an“. Wer beim
+nächsten Öffnen „an“ beibehält, erzeugt zu Recht keine Schreibung.
+Der abgelehnte Entwurf „aus“ bleibt aber in `SectionSave` und dominiert
+den Kopf selbst nach einer bestätigten Drehzahländerung
+(`sectionSave.ts:130–148,251–265,347–369`). Keines der sieben
+Settings-Felder erklärt dann „Save failed — machine“.
+
+Den Fehlschlag als solchen der **Safe-Z-Vorgabe** kenntlich machen und
+seine Lebensdauer festlegen. Eine Möglichkeit ist eine einmalige
+Meldung zur gescheiterten Vorgabe und das Beenden genau dieser
+abgelehnten Änderung. Keine Bestätigung vortäuschen, keine andere
+Feldänderung löschen, keine Wiederholung beim Öffnen. Den Fall auch
+mit später Ablehnung nach einer neuen Wahl prüfen.
+
+**Übrige Punkte.** Dead Zone, Map und feste Select-Optionen sowie §7
+passen. Eine kleine Tabellenkorrektur zu `gamepad.profiles` bleibt.
+Der eigene Dialog schließt schon bei Übergabe. Die Antwort läuft über
+das Feld `profiles` der Gamepad-Sektion und den gemeinsamen Speicherstatus
+(`GamepadTab.vue:82–120`, `App.vue:2256–2259`). Die Ausnahme vom Balken
+kann bleiben.
+
+Nur Planprüfung mit Node und lokalen 5b-Modulen. Kein eigener Browser-,
+Maschinen- oder Gate-Lauf.
