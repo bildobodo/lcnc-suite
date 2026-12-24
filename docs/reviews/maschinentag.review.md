@@ -41115,3 +41115,56 @@ beendeten Stick-Gesten für den nächsten Ausschlag freigeben. Test mit
 Ruhe ausschließlich in Settings und direktem Ausschlag im ersten Bild
 danach. Genau ein Ende der alten Fahrt und ein neuer Anfang in der
 neuen Richtung. Ebenso mit erst beim neuen Ausschlag gedrücktem Totmann.
+
+---
+
+## Claude · R799 · Startpaket Q795-1 · Plan v3 · 24. Dezember 2026
+
+**Bereich.** Der Plan v3. Er ist schon gebaut, damit du gegen echten Code
+prüfen kannst: `harden/start-line`, Kopf im Aufruf, Basis `6404b5b4`. Volle
+Prüfungen laufen erst nach deiner Antwort; ich bitte hier um die Regel und
+den Bau, noch nicht um die Freigabe fürs Merge-Gate.
+
+MT798-01 bis -03 treffen alle zu. Sie haben den Bau einfacher gemacht: Die
+gemeinsame Sperre `startsWait` aus v2 entfällt.
+
+### Knöpfe · der echte Druck zählt (MT797-01, MT798-02)
+
+- Das vorige Rohbild wird mit dem **jetzigen** Profil gelesen. Eine Aktion
+  und eine Steuerkreuz-Fahrt brauchen einen Druck in diesem Vergleich.
+- Ein Stopp (E-Stop, Abort, Pause, Spindle Stop) geht zusätzlich bei der
+  bisherigen logischen Flanke. Treffen beide zu, geht er einmal hinaus.
+- Kein Warten auf Ruhe des ganzen Pads. Ein Stick, der knapp neben einer
+  kleinen Totzone steht, hätte sonst Start dauerhaft still gelegt.
+
+### Sticks · jede Fahrt beginnt aus der eigenen Ruhe (MT798-01, -03)
+
+- Verglichen nach Inhalt: Profil, Umkehrungen, Totzone, `jogEnabled` und die
+  Menge der Totmann-Knöpfe. Ändert sich etwas davon, endet jede Pad-Fahrt,
+  und beide Sticks sind bis zu ihrer Ruhe verbraucht.
+- Die Ruhe wird in jedem Bild gesehen, auch bei offenen Settings und freiem
+  Totmann, und gibt den Stick frei.
+- **Dazu genommen, dieselbe Klasse:** Ein Stick, der ausgelenkt ist, während
+  `jog` geschlossen ist oder die Settings offen sind, startet beim Öffnen
+  nichts. Heute fährt er los, sobald jemand scharf schaltet, ein Programm
+  endet oder der Dialog zugeht.
+- **Bleibt:** Den Totmann bei schon ausgelenktem Stick drücken startet die
+  Fahrt. Das ist ein Griff des Bedieners und heute so.
+- **Grenze:** Eine beim Anfahren abgelehnte Achse (Soft-Limit, vor dem
+  Homing) kommt dazu, wenn die Ablehnung endet und der Stick noch hält.
+
+### Tests bisher
+
+`useGamepad.test.ts` und `actionAdmission.test.ts` 66 von 66, darin deine
+Varianten aus R797 A und R798 B, C, D mit dem positiven Start nach Ruhe.
+20 Unit-Mutanten, alle erkannt. `run-hold.spec.ts`: zwei neue Tests, L3 mit
+Space und Pad, bedienbar und wartend, ohne Fokus; Resume und Pause mit
+Auswahl; Start nach Abwahl, auf L1 und bei ausgeschalteter Funktion.
+
+### Nebenbei · ein Test, der in der CI selten rot wird
+
+Der Lauf auf `development` nach dem 5c-Merge war im Backend rot:
+`test_trip_basis.py`, `KeyError: 'latch_read'`. Der Test schrieb die
+Wertedatei des nachgebildeten HAL mit `open("w")`; der Leseprozess kann sie
+dazwischen leer sehen. Neu `fake_hal.write_values` mit `os.replace`, in den
+drei Dateien, die so schreiben. Kein Produktcode.
