@@ -22,7 +22,7 @@ import {
 } from "./gamepadProfile";
 import { status } from "./lcncWs";
 import { JogGestures } from "./jogGesture";
-import { beginLease, endAllLeases, endLease, watchLeaseReply, type LeaseEnd } from "./jogLease";
+import { beginLease, endAllLeases, endLease, sendLeased, type LeaseEnd } from "./jogLease";
 import { OPERATOR_ERROR } from "./lcnc";
 import { pushMessage } from "./ws/statusStore";
 import { ACTION_GATES, startAdmitted, type StartContext } from "./actionAdmission";
@@ -232,13 +232,13 @@ export function useGamepad(deps: {
     if (stop.length > 0) {
       // ONE change: the leaving / reversing axes' stops, then every new jog
       const axes = [...change, ...conts];
-      watchLeaseReply(lease, deps.send({ cmd: "jog_change", lease, stop, axes }));
+      if (!sendLeased({ cmd: "jog_change", lease, stop, axes }, deps.send)) return;   // ended: nothing moves, spent until rest
       for (const a of stop) lastSentVel[a] = 0;
       for (const j of axes) { lastSentVel[j.axis] = j.vel; lastSendTime[j.axis] = now; }
       return;
     }
     for (const j of conts) {
-      watchLeaseReply(lease, deps.send({ cmd: "jog_cont", axis: j.axis, vel: j.vel, lease }));
+      if (!sendLeased({ cmd: "jog_cont", axis: j.axis, vel: j.vel, lease }, deps.send)) return;
       lastSentVel[j.axis] = j.vel;
       lastSendTime[j.axis] = now;
     }
@@ -445,6 +445,12 @@ export function useGamepad(deps: {
     } else if (!deadManOk || !canJog || !cfg.jogEnabled) {
       // Lost permission, dead man released, or jog disabled — stop everything
       stopAllJog();
+      // a stick deflected while the gate is closed is spent until rest: the
+      // gate opening again (an old status that recovers) starts nothing
+      if (!canJog) {
+        sticks.left.spent = lx !== 0 || ly !== 0;
+        sticks.right.spent = rz !== 0;
+      }
     }
 
     // ── D-pad → discrete jog ──
@@ -468,7 +474,7 @@ export function useGamepad(deps: {
           // the direction's lease (P1b): its release ends it; ended from
           // outside, the held direction is spent (a start needs a new press)
           const lease = beginLease(c => { deps.send(c); }, leaseEnded);
-          watchLeaseReply(lease, deps.send({ cmd: "jog_cont", axis, vel, lease }));
+          sendLeased({ cmd: "jog_cont", axis, vel, lease }, deps.send);
           dpadJogs.start(btn, { axes: [axis], cont: true, end: () => endLease(lease) });
         }
       }

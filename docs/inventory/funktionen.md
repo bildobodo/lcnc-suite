@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1251 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1254 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -25,9 +25,9 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
 | **Freigeben (Arm) und Sperren** `F-ARM` | Einstellungen, Leiste › Sicherheit | 6 | 4 | 4 | 0 |
-| **Not-Halt auslösen und zurücksetzen** `F-ESTOP` | Leiste › Sicherheit | 9 | 7 | 7 | 0 |
+| **Not-Halt auslösen und zurücksetzen** `F-ESTOP` | Leiste › Sicherheit | 11 | 8 | 8 | 0 |
 | **Sicherheits-Auslösung quittieren, Sicherheitskette** `F-TRIP` | Banner | 8 | 5 | 5 | 0 |
-| **Maschine ein und aus** `F-POWER` | Leiste › Sicherheit | 6 | 1 | 1 | 0 |
+| **Maschine ein und aus** `F-POWER` | Leiste › Sicherheit | 6 | 2 | 2 | 0 |
 | **Abbrechen (Abort)** `F-ABORT` | Banner, Makro-Leiste, Tab „Macros“, Tab „Probing“, Tab „Program“, Tab-Kopf (Abort) | 9 | 1 | 1 | 0 |
 | **Betriebsart: Manuell, MDI, Automatik** `F-MODE` | Leiste › Jog | 5 | 2 | 2 | 0 |
 | **Herunterfahren** `F-SHUTDOWN` | Dialog, Kopfzeile | 4 | 1 | 1 | 0 |
@@ -60,6 +60,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_last_screen.py` — test_the_operators_three_seconds; gateway: `test_last_screen.py` — test_a_silent_one_ends_it_though_its_connection_still_counts; gateway: `test_last_screen.py` — test_back_late_in_the_oneshots_width; gateway: `test_last_screen.py` — test_a_reload_goes_unnoticed; native: `native_run.py` — last-screen-silent; native: `native_run.py` — last-screen-closed; native: `native_run.py` — last-screen-back; native: `native_run.py` — last-screen-kept
 - **S5 (Bedienbarkeit):** Der E-Stop-Knopf löst beim Drücken aus, auch beim langen Druck am Touchpanel; derselbe Druck wird nie zum Zurücksetzen, auch wenn der Not-Halt vor dem Loslassen bestätigt ist. — gilt für: alle
   - Beleg: browser: `press-release.spec.ts` — the E-Stop stops at the press — and the same press never resets it; browser: `press-release.spec.ts` — the panel's long press on the E-Stop stops at the press and does nothing at the release; browser: `press-release.spec.ts` — the keyboard: Enter on the E-Stop stops once; the held key's repeats never reset
+- **S6 (Bedienbarkeit):** Zeigt die Seite einen alten Status, ist die Taste immer der Not-Halt, nie das Zurücksetzen. — gilt für: alle
+  - Beleg: browser: `status-truth.spec.ts` — an old E-Stop picture: the key stops, never resets; Power never switches on; browser: `status-truth.spec.ts` — a key press over the gap: neither Reset nor Power on
 
 ### Sicherheits-Auslösung quittieren, Sicherheitskette
 
@@ -78,6 +80,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 - **S1 (Ablehnung):** Maschine ein wird im Not-Halt abgelehnt. — gilt für: alle
   - Beleg: gateway: `test_command_dispatch.py` — test_machine_on_denied_in_estop
+- **S2 (Bedienbarkeit):** Ist der gezeigte Status alt, schaltet die Taste nur aus, nie ein; ein Druck über eine Lücke im Status schaltet nicht ein. — gilt für: alle
+  - Beleg: browser: `status-truth.spec.ts` — an old E-Stop picture: the key stops, never resets; Power never switches on; browser: `status-truth.spec.ts` — a key press over the gap: neither Reset nor Power on; browser: `status-truth.spec.ts` — silence: the page says so, closes what acts, and every new status opens it again
 
 ### Abbrechen (Abort)
 
@@ -692,7 +696,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 206 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 207 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 22 | 0 | 0 | Aussagen noch nicht formuliert |

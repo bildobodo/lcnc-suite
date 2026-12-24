@@ -34,6 +34,7 @@ vi.mock("./ws/wsTransport", async (orig) => ({
 
 import { clearAllMessages, connectWs, messages, send, sendStop } from "./lcncWs";
 import { resetOnClose } from "./ws/statusStore";
+import { receiveStatus, visiblePage } from "./testStatus";
 import { resetActionTelemetry } from "./actionTelemetry";
 
 const rows = () => emitted.filter(e => e.kind === "action").map(e => e.fields);
@@ -48,6 +49,8 @@ beforeEach(() => {
   onEvent!({ type: "open", attempt: 0, dtMs: 1 });
   clearAllMessages();
   resetOnClose();
+  visiblePage(); receiveStatus({}); vi.advanceTimersByTime(16);   // a current status: an old one sends no action
+  emitted.length = 0;
   resetActionTelemetry();
 });
 afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); });

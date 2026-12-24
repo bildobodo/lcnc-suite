@@ -59,17 +59,23 @@ test("reload while armed requests armed-resume with the same session id", async 
 // screen, gateway._LEFT_CODES; measured with Chromium 148 and Firefox 150): a
 // browser that said 1006 here would let the HAL heartbeat end earlier.
 test("a reload and a closed tab say going away (1001)", async ({ page }) => {
-  await page.goto(MOCK);
-  await expectArmed(page);
+  // the page has everything it loads: a fetch still on its way when the page
+  // leaves (the 3D labels' font, the viewer's G30 read) reaches the mock
+  // without the id the HTTP record gives it, and the gate's replay is red
+  // (merge gates mg-stops1, mg-order, mg-frz). The viewer's read is waited for
+  // by name — the network may be idle before it began — on BOTH pages.
+  const loaded = async (go: () => Promise<unknown>) => {
+    const g30 = page.waitForResponse((r) => new URL(r.url()).pathname === "/g30");
+    await go();
+    await expectArmed(page);
+    await (await g30).finished();
+    await page.waitForLoadState("networkidle");
+  };
+  await loaded(() => page.goto(MOCK));
   const session = await page.evaluate(() => sessionStorage.getItem("lcnc-session-id"));
   const codes = async () => (await ctlQuery({ op: "lastHellos" })).closes
     .filter((c: any) => c.session === session).map((c: any) => c.code);
-  // the page has everything it loads: a fetch still on its way when the page
-  // reloads (the 3D labels' font) reaches the mock without the id the HTTP
-  // record gives it, and the gate's replay is red (merge gates mg-stops1, mg-order)
-  await page.waitForLoadState("networkidle");
-  await page.reload();
-  await expectArmed(page);
+  await loaded(() => page.reload());
   await expect.poll(codes).toEqual([1001]);
   await page.close();
   await expect.poll(codes).toEqual([1001, 1001]);

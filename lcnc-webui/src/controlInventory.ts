@@ -189,7 +189,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["nav", "opens the program statistics"],
   "GcodePanel.vue|MachineBtn:inline|@click=keepEditing":
     ["draft", "keeps the local edit (save conflict note)"],
-  "GcodePanel.vue|MachineBtn:{isPaused ? 'resume' : 'pause'}|@click=isPaused ? emit('cycleResume') : emit('cyclePause')":
+  "GcodePanel.vue|MachineBtn:{resumeShown ? 'resume' : 'pause'}|@click=onPauseResume @keydown=pausePress.onKeydown @keyup=pausePress.onKeyup @pointerdown=pausePress.onPointerdown":
     ["stop", "Pause is a stop (no arm, BG-08); Resume is its own `resume` gate (armed) — the same button, the entry's gate per state"],
   "GcodePanel.vue|MachineInput:displaySettingNum|v-model.number=dialogSpindleSpeed":
     ["draft", "the run-from-line dialog's own fields: a draft; its confirm is under <Gate gate=\"run\">"],
@@ -410,8 +410,10 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
   "SafetyStrip.vue|MachineBtn:arm|@click=emit('arm', !armed)":
     ["recovery", "Arm / Disarm: the authorization itself"],
-  "SafetyStrip.vue|MachineBtn:estop|@click=onEstopClick @keydown=onEstopKeydown @pointerdown=onEstopPointerDown":
+  "SafetyStrip.vue|MachineBtn:estop|@click=onEstopClick @keydown=onEstopKeydown @keyup=onEstopKeyup @pointerdown=onEstopPointerDown":
     ["recovery", "E-Stop (always; acts on the PRESS and owns it — the same press never becomes a Reset, plan P1a) / E-Stop Reset on the release (disabled unless canResetEstop: armed; the gateway also refuses it while a trip is unacknowledged — one recovery map for both is package D, BG-11)"],
+  "SafetyStrip.vue|MachineBtn:machineOn|@click=onPowerClick @keydown=powerPress.onKeydown @keyup=powerPress.onKeyup @pointerdown=powerPress.onPointerdown":
+    ["dynamicGate", "Power: its Gate is `safety` while the shown status is current, `armed` while it is old — then Power off only (status truth S3); closed without arm either way"],
   "SafetyStrip.vue|div|@click.capture=onLockedClick @keydown.capture=onLockedKeydown @pointerdown.capture=onLockedPointerDown":
     ["stop", "around the E-Stop key while its Reset is locked: sends the E-Stop where the newest status no longer says E-Stop, never a reset (Codex R802 MT-I286)"],
   // ── ScrubBar.vue ──

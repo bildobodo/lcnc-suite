@@ -231,11 +231,13 @@ const actionEvents = {
         <div class="axisGrids row-controls">
           <div v-for="(chunk, ci) in axisChunks" :key="ci" class="setupGrid" :class="{ natural: layout.form !== 'rows' }">
             <template v-for="a in chunk" :key="a.letter">
-              <MachineInput :gate="isRotaryAxis(a.letter) ? 'touchoffRotary' : 'touchoff'" type="number" :label="targetLabel(a.letter)" :value="fmtAxisInput(workPos[a.index], a.letter)" @input="emit('setAxis', a.index, +($event.target as HTMLInputElement).value, expectNow())" class="setupInput" />
+              <MachineInput :gate="isRotaryAxis(a.letter) ? 'touchoffRotary' : 'touchoff'" type="number" :label="targetLabel(a.letter)" :value="fmtAxisInput(workPos[a.index], a.letter)"
+                            :data-pos-axis="a.index" data-pos-place="field" :data-pos-letter="a.letter" @input="emit('setAxis', a.index, +($event.target as HTMLInputElement).value, expectNow())" class="setupInput" />
               <!-- A symbol and the axis letter (operator 2026-10-01: the words
                    took the strip's width); the name and the hover title say
                    the action. The two houses are one size: no width jump. -->
               <MachineBtn :type="isRotaryAxis(a.letter) ? 'zeroRotary' : 'zero'"
+                          :data-pos-name="`field:${a.index}`"
                           :aria-label="`Zero ${a.letter}`" :title="`Hold to zero ${a.letter}`"
                           @click="emit('setAxis', a.index, 0, expectNow())"><SetupIcon kind="zero" />{{ a.letter }}</MachineBtn>
               <!-- Home / Unhome per AXIS: the state read at the axis' joint,

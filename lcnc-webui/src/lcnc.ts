@@ -271,6 +271,8 @@ const NEVER_DEBOUNCED = new Set<string>([
   // the stops of button gates BG-08 / BG-18: a pause or a spindle stop is
   // never dropped because another command is still settling
   "cycle_pause", "spindle_stop",
+  // Power off only ever takes the drives away (status truth S3, R807)
+  "machine_off",
 ]);
 
 export function isNeverDebounced(cmd: string): boolean {

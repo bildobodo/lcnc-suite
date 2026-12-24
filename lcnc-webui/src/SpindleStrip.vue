@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { statusCurrent } from "./ws/statusStore";
 import MachineBtn from "./MachineBtn.vue";
 import MachineInput from "./MachineInput.vue";
 import MachineToggle from "./MachineToggle.vue";
@@ -56,7 +57,9 @@ function noRepeat(e: KeyboardEvent) {
         <MachineBtn type="spindleRev" :active="isReverse" @click="emit('spindleRev', rpmInput)">
           <span class="btn-label"><RotateCcw :size="14" /> Rev</span>
         </MachineBtn>
-        <MachineBtn type="spindleStop" :active="isSpinning" :disabled="!isSpinning"
+        <!-- With an old status nobody knows whether it turns: the stop stays
+             open and the gateway judges (status truth S3). -->
+        <MachineBtn type="spindleStop" :active="isSpinning" :disabled="!isSpinning && statusCurrent"
                     :reason="!isSpinning ? 'Spindle is already stopped' : undefined" @click="emit('spindleStop')">
           <span class="btn-label"><Square :size="14" /> Stop</span>
         </MachineBtn>

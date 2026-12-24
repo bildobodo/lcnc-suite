@@ -567,8 +567,9 @@ export const statusFresh = ref(false);
 export const STATUS_MAX_AGE_MS = 2000;
 interface ShownStatus { conn: number; epoch: number | null; err: number; rx: number | undefined; at: number }
 let _shown: ShownStatus | null = null;
-/** Counts the `status_error` frames: a status received before one never
- *  reopens anything, whenever it is adopted. */
+/** Counts the breaks in the status' sequence — a `status_error`, a frame that
+ *  was lost: a status received before one never reopens anything, whenever it
+ *  is adopted. */
 let _errSeq = 0;
 let _pendingErrSeq = -1;
 let _run = 0;
@@ -647,7 +648,15 @@ let _lastToolMeta: { num: number; meta: any } | null = null;
 /** A frame was received and not stored: a delta has no base until the next
  *  full status (its changes would be missing for good). */
 let _baseLost = false;
-export function noteStatusLost(): void { _baseLost = true; }
+/** … and the shown status may already be past: nothing is decided by it — nor
+ *  by one that waits since before (Codex R807 MT807-01) — until a full status
+ *  received after the loss is adopted. The gates follow at once too. */
+export function noteStatusLost(): void {
+  _baseLost = true;
+  _errSeq++;
+  _run++;
+  statusCurrent.value = false;
+}
 
 // ---------- The collision check's start admission (plan checks v3 §2, R516 B) ----------
 // A hidden tab gets no status (the gateway's storm guard), so its view of

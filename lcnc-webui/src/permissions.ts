@@ -1,5 +1,6 @@
 import { computed, inject, type ComputedRef, type InjectionKey } from "vue";
 import type { WsCommand } from "./lcnc";
+import { STATUS_NOT_CURRENT } from "./statusText";
 
 /**
  * Permission classes — which controls are enabled in which machine state.
@@ -222,12 +223,16 @@ export type MachinePermissions = Partial<Record<keyof Permissions, boolean>>;
  * does not ship is CLOSED, never read from another one (button gates
  * BG-15: the old fallback opened Cycle Start, the machine-frame routines
  * and → Zero on `ready` alone); its reason says to restart the gateway.
+ * `stale`: the shown status is not the machine's any more (status truth S3):
+ * every class judged from it closes; the stops open — the gateway judges them
+ * on its own state. Power off has its own way (SafetyStrip), never `safety`.
  */
 export function applyClientOverlay(
   machine: MachinePermissions | null | undefined,
   armed: boolean,
   busy: boolean,
   sim: boolean = false,
+  stale: boolean = false,
 ): Permissions {
   const out = {} as Permissions;
   for (const g of GATE_NAMES) {
@@ -239,7 +244,8 @@ export function applyClientOverlay(
     // closed socket is answered at the button, never by a closed gate.
     if (g === "abort") { out[g] = true; continue; }
     if (g === "armEnable") { out[g] = machine?.[g] !== false; continue; }
-    if (BACKEND_ONLY_GATES.has(g)) { out[g] = !!machine?.[g]; continue; }
+    if (BACKEND_ONLY_GATES.has(g)) { out[g] = stale || !!machine?.[g]; continue; }
+    if (stale && g !== "armed") { out[g] = false; continue; }
     out[g] = !!machine?.[g] && armed
       && (BUSY_GATES.has(g) ? !busy : true)
       && (sim ? SIM_GATES.has(g) : true);
@@ -262,6 +268,8 @@ export const CLIENT_REASONS = {
   notArmed: "Not armed — press Arm",
   settling: "Busy — the last command is still running",
   sim: "Simulation mode — exit the simulation first",
+  /** The shown status is old (status truth S3). */
+  stale: STATUS_NOT_CURRENT,
   /** A status that carries permissions but not this class: the gateway
    *  predates it (BG-15). */
   unknownClass: "Gateway lacks this permission — restart it",
@@ -279,6 +287,7 @@ export function applyClientOverlayReasons(
   busy: boolean,
   sim: boolean = false,
   perms?: MachinePermissions | null,
+  stale: boolean = false,
 ): PermissionReasons {
   const out: PermissionReasons = {};
   for (const g of GATE_NAMES) {
@@ -290,11 +299,13 @@ export function applyClientOverlayReasons(
       continue;
     }
     if (BACKEND_ONLY_GATES.has(g)) {
+      if (stale) continue;
       const r = unknown ? CLIENT_REASONS.unknownClass : machine?.[g];
       if (r) out[g] = r;
       continue;
     }
     if (!armed) { out[g] = CLIENT_REASONS.notArmed; continue; }
+    if (stale && g !== "armed") { out[g] = CLIENT_REASONS.stale; continue; }
     if (unknown) { out[g] = CLIENT_REASONS.unknownClass; continue; }
     if (sim && !SIM_GATES.has(g)) { out[g] = CLIENT_REASONS.sim; continue; }
     if (busy && BUSY_GATES.has(g)) { out[g] = CLIENT_REASONS.settling; continue; }

@@ -23,6 +23,8 @@ import { isTouchDevice } from "./touchDetect";
 import { useMediaMql } from "./useMediaMql";
 import { glideAt, planGlide, stepDelay, type Glide } from "./codeGlide";
 import { emitTelemetry, pushMessage } from "./lcncWs";
+import { statusCurrent, statusValidNow } from "./ws/statusStore";
+import { usePressGestures } from "./pressGesture";
 import { OPERATOR_DISPLAY, OPERATOR_ERROR } from "./lcnc";
 import { GCODE_LOOKUP, GCODE_REFERENCE } from "./gcodeReference";
 import { refTargets, normaliseCode } from "./gcodeRefView";
@@ -964,6 +966,17 @@ const startBlock = computed(() => startRefusal({ activeFile: props.activeFile, e
 // running or paused program brings the controls back (Pause/Abort must
 // stay reachable here; the banner carries Abort in any case).
 const isPortrait = useMediaMql("(orientation: portrait)");
+// Pause / Resume is one key: Resume only while the status SAYS paused now; with
+// an old one it offers the stop. What the press began as, its click does
+// (pressGesture.ts): a Pause never turns into a Resume under the finger.
+const resumeShown = computed(() => props.isPaused && statusCurrent.value);
+const pausePress = usePressGestures(() => (resumeShown.value && statusValidNow() ? "resume" : "pause"));
+function onPauseResume(e: Event) {
+  const { action, whole } = pausePress.take(e);
+  if (action === "pause") emit("cyclePause");
+  else if (whole && resumeShown.value && statusValidNow()) emit("cycleResume");
+}
+
 const compactEdit = computed(() => isPortrait.value && editing.value && !can.value.pause && !can.value.resume);
 const saving = ref(false);
 const saveError = ref<string | null>(null);
@@ -1171,9 +1184,9 @@ async function saveEdit() {
           :reason="editing ? 'Finish or discard the edit first' : !(activeFile || can.resume) ? 'No program loaded' : programLoading ? LOADING_REASON : undefined">
           <SkipForward :size="14" class="ctrlIcon" /><span class="ctrlWord"> Step</span>
         </MachineBtn>
-        <MachineBtn :type="isPaused ? 'resume' : 'pause'" class="ctrlBtn" :aria-label="isPaused ? 'Resume' : 'Pause'" :hold-key="programHoldKey"
-          @click="isPaused ? emit('cycleResume') : emit('cyclePause')">
-          <span class="stable-width"><span :class="{ alt: isPaused }"><Pause :size="14" class="ctrlIcon" /><span class="ctrlWord"> Pause</span></span><span :class="{ alt: !isPaused }"><Play :size="14" class="ctrlIcon" /><span class="ctrlWord"> Resume</span></span></span>
+        <MachineBtn :type="resumeShown ? 'resume' : 'pause'" class="ctrlBtn" :aria-label="resumeShown ? 'Resume' : 'Pause'" :hold-key="programHoldKey"
+          @pointerdown="pausePress.onPointerdown" @keydown="pausePress.onKeydown" @keyup="pausePress.onKeyup" @click="onPauseResume">
+          <span class="stable-width"><span :class="{ alt: resumeShown }"><Pause :size="14" class="ctrlIcon" /><span class="ctrlWord"> Pause</span></span><span :class="{ alt: !resumeShown }"><Play :size="14" class="ctrlIcon" /><span class="ctrlWord"> Resume</span></span></span>
         </MachineBtn>
         <MachineBtn type="abort" class="ctrlBtn" @click="emit('abort')" />
         <MoreMenu class="ctrlMore" label="More program actions" :folded="foldedOptions || undefined" reserve="M01 /BD">

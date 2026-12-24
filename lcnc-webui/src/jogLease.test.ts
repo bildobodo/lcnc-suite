@@ -22,9 +22,17 @@ vi.mock("./lcncWs", () => ({
     const t = setTimeout(() => resolve(null), ms);
     replies.set(reqId, (r) => { clearTimeout(t); resolve(r); });
   }),
+  lastSendRefusal: () => null,
   setJogLeaseFrameHandler: (h: typeof frameHandler) => { frameHandler = h; },
 }));
-vi.mock("./ws/statusStore", () => ({ pushMessage: (_k: number, text: string) => { messages.push(text); } }));
+let shown: string | null = null;                // what the display's evidence says
+const asked: number[][] = [];
+vi.mock("./jogEvidence", () => ({
+  JOG_NOT_CURRENT: "not current",
+  jogEvidence: (axes: number[]) => { asked.push([...axes].sort()); return typeof shown === "string" && (frozen === null || axes.includes(frozen)) ? shown : null; },
+}));
+let frozen: number | null = null;               // … for this axis only
+vi.mock("./ws/statusStore", () => ({ statusAgeMs: () => 5, pushMessage: (_k: number, text: string) => { messages.push(text); } }));
 vi.mock("./ws/telemetry", () => ({ emitTelemetry: () => {} }));
 
 const lease = await import("./jogLease");
@@ -36,12 +44,15 @@ function gesture(name = "g") {
   const id = lease.beginLease(c => { ends.push({ ...c, via: name }); }, (why, text) => { outside.push({ why, text }); });
   return { id, ends, outside };
 }
+/** A start of axis 0 whose request is `id` (null: nothing went out). */
+const start = (g: number, id: string | null) => lease.sendLeased({ cmd: "jog_cont", axis: 0, vel: 1, lease: g }, () => id);
 const renewals = () => wire.filter(c => c.cmd === "jog_renew");
 
 beforeEach(() => {
   vi.useFakeTimers();
   wire.length = 0; messages.length = 0; replies.clear();
   connected.value = true;
+  shown = null; frozen = null; asked.length = 0;
   lease._resetJogLeasesForTest();
 });
 afterEach(() => { lease._resetJogLeasesForTest(); vi.useRealTimers(); });
@@ -131,7 +142,7 @@ describe("a gesture's ends", () => {
 describe("a start's reply", () => {
   it("refused: the gesture ends with the reason, and its lease ends at the gateway", async () => {
     const g = gesture("k");
-    lease.watchLeaseReply(g.id, "r-x");
+    start(g.id, "r-x");
     replies.get("r-x")!({ ok: false, error: "Not homed — press Home All" });
     await vi.runAllTimersAsync();
     expect(g.outside).toEqual([{ why: "refused", text: "Not homed — press Home All" }]);
@@ -140,7 +151,7 @@ describe("a start's reply", () => {
 
   it("refused as expired: the operator reads the page-delay words", async () => {
     const g = gesture("k");
-    lease.watchLeaseReply(g.id, "r-y");
+    start(g.id, "r-y");
     replies.get("r-y")!({ ok: false, error: "Jog expired — release and press again", expired: true });
     await vi.runAllTimersAsync();
     expect(g.outside).toEqual([{ why: "expired", text: lease.LEASE_EXPIRED_TEXT }]);
@@ -148,7 +159,7 @@ describe("a start's reply", () => {
 
   it("a failed stop in the reply comes first: said in the message center, never as a page delay (R428 MT-I11)", async () => {
     const g = gesture("k");
-    lease.watchLeaseReply(g.id, "r-sf");
+    start(g.id, "r-sf");
     replies.get("r-sf")!({ ok: false, error: lease.LEASE_STOP_FAILED_TEXT, stop_failed: [0], expired: true });
     await vi.runAllTimersAsync();
     expect(g.outside).toEqual([{ why: "stop_failed", text: lease.LEASE_STOP_FAILED_TEXT }]);
@@ -157,7 +168,7 @@ describe("a start's reply", () => {
 
   it("unanswered within REPLY_MS: the gesture ends", async () => {
     const g = gesture("k");
-    lease.watchLeaseReply(g.id, "r-z");
+    start(g.id, "r-z");
     await vi.advanceTimersByTimeAsync(lease.REPLY_MS + 1);
     expect(g.outside[0]?.why).toBe("refused");
     expect(lease.isLeaseLive(g.id)).toBe(false);
@@ -165,12 +176,68 @@ describe("a start's reply", () => {
 
   it("answered ok: nothing ends; nothing sent: it ends at once", async () => {
     const g = gesture("k");
-    lease.watchLeaseReply(g.id, "r-ok");
+    start(g.id, "r-ok");
     replies.get("r-ok")!({ ok: true });
     await Promise.resolve(); await Promise.resolve();
     expect(lease.isLeaseLive(g.id)).toBe(true);
     const h = gesture("k");
-    lease.watchLeaseReply(h.id, null);
+    start(h.id, null);
     expect(h.outside).toEqual([{ why: "refused", text: lease.LEASE_CONNECTION_TEXT }]);
+  });
+});
+
+describe("the position on screen (status truth S4a, Codex R807 MT807-03)", () => {
+  const X = 0, Y = 1, Z = 2;
+  let lastQ = "";
+  const cont = (g: number, axis: number, vel = 1) => lease.sendLeased({ cmd: "jog_cont", axis, vel, lease: g }, c => { wire.push(c); return lastQ = `q${++reqSeq}`; });
+  const change = (g: number, stop: number[], axes: { axis: number; vel: number }[]) =>
+    lease.sendLeased({ cmd: "jog_change", lease: g, stop, axes }, c => { wire.push(c); return lastQ = `q${++reqSeq}`; });
+  const answer = async () => { replies.get(lastQ)!({ ok: true }); await Promise.resolve(); await Promise.resolve(); };
+
+  it("without it no jog begins: nothing goes out, the control hears why", () => {
+    shown = "Position not shown";
+    const g = gesture("pad");
+    expect(cont(g.id, X)).toBe(false);
+    expect([wire, g.ends]).toEqual([[], []]);
+    expect(g.outside).toEqual([{ why: "display", text: "Position not shown" }]);
+  });
+
+  it("a renewal without it: the lease ends once with its stop; another one goes on", () => {
+    const left = gesture("left"), right = gesture("right");
+    cont(left.id, X); cont(left.id, Y); cont(right.id, Z);
+    wire.length = 0; shown = "x"; frozen = X;
+    vi.advanceTimersByTime(lease.RENEW_MS * 3);
+    expect(left.ends).toHaveLength(1);
+    expect(left.outside).toEqual([{ why: "display", text: lease.LEASE_DISPLAY_TEXT }]);
+    expect(renewals()).toEqual(Array(3).fill({ cmd: "jog_renew", ids: [right.id] }));
+  });
+
+  it.each([
+    ["Y faster", (g: number) => cont(g, 1, 5)],
+    ["Y reversed", (g: number) => change(g, [1], [{ axis: 1, vel: -1 }])],
+    ["Y only stopped", (g: number) => change(g, [1], [])],
+  ])("X frozen, %s: the whole lease ends, X is not carried on by Y's command", (_w, act) => {
+    const g = gesture("left");
+    cont(g.id, X); cont(g.id, Y);
+    wire.length = 0; shown = "x"; frozen = X;
+    expect(act(g.id)).toBe(false);
+    expect([wire, g.ends.length]).toEqual([[], 1]);
+  });
+
+  it("an axis leaves the question only once its stop is confirmed and nothing started it since", async () => {
+    const g = gesture("left");
+    cont(g.id, X); cont(g.id, Y);
+    change(g.id, [X], []);
+    asked.length = 0; vi.advanceTimersByTime(lease.RENEW_MS);
+    expect(asked, "not answered yet: it may still move").toEqual([[X, Y]]);
+    await answer();
+    asked.length = 0; vi.advanceTimersByTime(lease.RENEW_MS);
+    expect(asked).toEqual([[Y]]);
+    cont(g.id, X); change(g.id, [X], []);
+    const stopped = lastQ;
+    cont(g.id, X);
+    replies.get(stopped)!({ ok: true }); await Promise.resolve(); await Promise.resolve();
+    asked.length = 0; vi.advanceTimersByTime(lease.RENEW_MS);
+    expect(asked, "started again before the answer").toEqual([[X, Y]]);
   });
 });

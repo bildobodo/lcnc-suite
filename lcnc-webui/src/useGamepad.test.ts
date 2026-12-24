@@ -4,6 +4,8 @@
 // at rest never stops a D-pad jog it did not start.
 import "./testGlobals";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+let notShown: string | null = null;   // the position's evidence (jogEvidence.test.ts has its own rule)
+vi.mock("./jogEvidence", () => ({ JOG_NOT_CURRENT: "not current", jogEvidence: () => notShown }));
 import { computed, ref } from "vue";
 import { useGamepad } from "./useGamepad";
 import { GAMEPAD_FALLBACK, type GamepadAction, type GamepadDefaults, type GamepadMapping } from "./defaults";
@@ -35,6 +37,7 @@ Object.defineProperty(globalThis, "navigator", {
 
 const DPAD_UP = 12, DPAD_RIGHT = 15, LB = 4;
 
+const jogOpen = ref(true);
 function setup(step: number, closed: number[] = [], deadMan = false) {
   const sent: WsCommand[] = [];
   const jogIncrement = ref(step);
@@ -46,7 +49,7 @@ function setup(step: number, closed: number[] = [], deadMan = false) {
   });
   const pad_ = useGamepad({
     jogVel, angularJogVel: ref(5), jogIncrement,
-    permissions: computed(() => ({ jog: true, run: true, zero: true, override: true, abort: true, pause: false, resume: false, spindleStop: true })),
+    permissions: computed(() => ({ jog: jogOpen.value, run: true, zero: true, override: true, abort: true, pause: false, resume: false, spindleStop: true })),
     send: (c) => { sent.push(c); }, fire: () => {}, requestStart: () => {},
     startContext: computed(() => ({ activeFile: null, editing: false, loading: false })), jogAxisRefusal: (a) => closed.includes(a) ? "Gantry axis — jog it after Home All" : null, config,
     axes: computed(() => ["X", "Y", "Z"]), gated: ref(false),
@@ -58,7 +61,7 @@ function setup(step: number, closed: number[] = [], deadMan = false) {
 }
 
 beforeEach(() => {
-  pressed.fill(false); stick.fill(0); frame = null;
+  pressed.fill(false); stick.fill(0); frame = null; notShown = null; jogOpen.value = true;
   // the lease renewal timer (jogLease.ts) stays still: a test's frames are
   // the pad's, and this test has no connection to renew through
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
@@ -335,5 +338,28 @@ describe("useGamepad jog leases (P1b, plan v3 — Codex R423–R426)", () => {
     stick[0] = 0; tick(); stick[0] = 1; tick();
     expect(sent.slice(2)).toEqual([cont(0, 10)]);
     p.stop();
+  });
+});
+
+describe("useGamepad under an old status (status truth S3 / S4a)", () => {
+  it("the display fails under a stick: its change ends the lease, the next deflection begins anew after rest", () => {
+    const { sent, tick } = setup(0);
+    stick[0] = 0.5; tick();
+    const lease = leaseOf(sent[0]);
+    notShown = "Position display not current"; stick[0] = -1; tick();
+    expect(sent.slice(1)).toEqual([{ cmd: "jog_lease_end", lease }]);
+    notShown = null; tick();
+    expect(sent, "held on: spent").toHaveLength(2);
+    stick[0] = 0; tick(); stick[0] = 1; tick();
+    expect(sent.slice(2), "a start — no speed change of a jog that is gone").toEqual([cont(0, 10)]);
+    expect(leaseOf(sent[2])).not.toBe(lease);
+  });
+  it("a stick deflected while the gate is closed starts nothing when it opens", () => {
+    const { sent, tick } = setup(0);
+    jogOpen.value = false; stick[0] = 1; tick(); tick();
+    jogOpen.value = true; tick();
+    expect(sent).toEqual([]);
+    stick[0] = 0; tick(); stick[0] = 1; tick();
+    expect(sent).toEqual([cont(0, 10)]);
   });
 });

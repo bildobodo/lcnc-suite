@@ -10,7 +10,9 @@ import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop } from "./lcncWs";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal } from "./lcncWs";
+import { statusCurrent, statusValidNow } from "./ws/statusStore";
+import { statusStale } from "./statusWatch";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
@@ -206,7 +208,8 @@ const machineState = computed<MachineStateKey>(() => {
   // connected, but no status of THIS connection adopted yet (first connect,
   // a reconnect): no machine words at all — "MACHINE OFF" from an empty or
   // the old connection's status was a claim (central Abort, plan v2 §5)
-  if (!statusFresh.value) return 'nostatus';
+  // … and none from an old one (status truth S2)
+  if (!statusCurrent.value) return 'nostatus';
   if (isEstop.value) return 'estop';
   if (!isEnabled.value) return 'off';
   if (!isHomed.value) return 'unhomed';
@@ -248,6 +251,9 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (serverShuttingDown.value) return { key: "shutdown", tier: "error",
     text: "Server shutting down — start LinuxCNC again to reconnect",
     detail: "The gateway is shutting down with its LinuxCNC session. Start LinuxCNC again; this page reconnects by itself." };
+  if (statusStale.value !== null) return { key: "status-stale", tier: "error",
+    text: `Status ${statusStale.value} s old — values not current`,
+    detail: "The machine's status does not arrive or is not drawn. Nothing but stops is sent until it does. If the machine must stop, press its hardware E-Stop." };
   if (readerStale.value) return { key: "reader-stale", tier: "error",
     text: "HAL reader stale — restart the suite if it persists",
     detail: "The HAL reader has not delivered a snapshot for 2 s — UI values may be out of date. If it persists the LinuxCNC session may have ended: restart the suite." };
@@ -1053,10 +1059,13 @@ let _prevPerms: Permissions | null = null;
 // connection's classes after a reconnect.
 const machinePermissions = computed(() => (statusFresh.value ? st.value.permissions : undefined));
 const machinePermissionReasons = computed(() => (statusFresh.value ? st.value.permission_reasons : undefined));
+/** The status shown is old: the gates judged from it close, the stops open.
+ *  Before the first status and without LinuxCNC there are no classes at all. */
+const statusOld = computed(() => statusFresh.value && !lcncError.value && !statusCurrent.value);
 const permissions = computed(() => {
   // Policy lives on the backend now (issue #19): consume the broadcast
   // permission classes and overlay only the client-local armed + busy terms.
-  const next = applyClientOverlay(machinePermissions.value, armed.value, busy.value, simMode.value);
+  const next = applyClientOverlay(machinePermissions.value, armed.value, busy.value, simMode.value, statusOld.value);
   const keys = Object.keys(next) as (keyof typeof next)[];
   if (_prevPerms && keys.every(k => _prevPerms![k] === next[k])) return _prevPerms;
   _prevPerms = next;
@@ -1083,7 +1092,7 @@ provide("busy", busy);
 // client-local overlay's own — what a dimmed control shows on hover and
 // says on tap (MachineBtn), and what fire() reports when it drops a send.
 const permissionReasons = computed<PermissionReasons>(() =>
-  applyClientOverlayReasons(machinePermissionReasons.value, armed.value, busy.value, simMode.value, machinePermissions.value));
+  applyClientOverlayReasons(machinePermissionReasons.value, armed.value, busy.value, simMode.value, machinePermissions.value, statusOld.value));
 provide(PERMISSION_REASONS_KEY, permissionReasons);
 
 // Provide a probing flag so catalog-aware MachineBtn instances with
@@ -2326,11 +2335,18 @@ const ESTOP_RESET_NOT_SENT = "Not sent — no connection";
 const estopButton = () => document.querySelector('.strip [data-control="estop"]');
 function sendEstopReset() {
   const id = send({ cmd: "estop_reset" });
-  if (!id) { showBtnHint(estopButton, ESTOP_RESET_NOT_SENT); return; }
+  if (!id) { showBtnHint(estopButton, lastSendRefusal() ?? ESTOP_RESET_NOT_SENT); return; }
   void awaitReply(id, ESTOP_RESET_REPLY_MS).then((r) => {
     if (!r) showBtnHint(estopButton, ESTOP_RESET_NO_REPLY);
     else if (r.ok === false) showBtnHint(estopButton, typeof r.error === "string" ? r.error : "Reset refused");
   });
+}
+
+// Power off with an old status (status truth S3): the class `safety` is
+// closed then — it would open Power on too — so the key takes its own way
+// with the arm alone; the gateway checks the rest and answers.
+function powerOff() {
+  fire({ cmd: "machine_off" }, statusValidNow() ? "safety" : "armed");
 }
 
 function visHandler() {
@@ -3116,12 +3132,12 @@ watch(viewerGcode, (newGcode) => {
         :gcodes="activeGcodes"
         :mcodes="activeMcodes"
         :elapsed="elapsedDisplay"
-        :known="statusFresh"
+        :known="statusCurrent"
         @arm="arm"
         @estop="sendEstop"
         @estop-reset="sendEstopReset"
         @machine-on="fire({ cmd: 'machine_on' }, 'safety')"
-        @machine-off="fire({ cmd: 'machine_off' }, 'safety')"
+        @machine-off="powerOff"
         @open-active-codes="openGcodeRef({ active: true })"
       />
 

@@ -16,6 +16,7 @@ import {
 } from "./viewer/machineAssetCache";
 
 import { shownPreviewInvalid } from "./previewValidity";
+import { statusCurrent } from "./ws/statusStore";
 import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, startAdmitted, onStartAdmission, coordBasis, type ViewerInit, type ViewerGcode } from "./lcncWs";
 import { droLine } from "./coordBasisView";
 import { driftVerdict, type DriftWait } from "./viewer/driftWait";
@@ -6952,15 +6953,15 @@ defineExpose({
     <div v-show="hudVisible" ref="hudEl" class="hud hudCard overlay-card stack-tight"
          :class="[`hudScale-${hudFit.scale}`, { hudFoldDetails: hudFit.fold >= HUD_FOLD.details || !toolDetailsOpen, hudFoldMach: hudFit.fold >= HUD_FOLD.mach, hudFoldFS: hudFit.fold >= HUD_FOLD.fs, hudFoldTool: hudFit.fold >= HUD_FOLD.tool, hudFoldHead: hudFit.fold >= HUD_FOLD.head, hudFoldCorner: hudFit.fold >= HUD_FOLD.corner }]"
          :data-hud-fit="hudFit.overflow ? 'overflow' : 'fits'">
-      <div class="hudGrid" :class="{ noMach: !hudCfg.showMachine }">
+      <div class="hudGrid" :class="{ noMach: !hudCfg.showMachine, hudOld: !statusCurrent }">
         <!-- The corner: empty — or, with the tool line folded, the loaded
              tool (plan speeds S3: the one place it shows; .hudFoldHead keeps it). -->
         <span class="hudCorner"><span v-if="hudCfg.showTool" class="hudToolTag">T{{ vst?.tool_number ?? NO_VALUE }}</span></span>
         <span class="hudHead">Work · {{ props.g5xLabel || NO_VALUE }}</span>
         <span v-if="hudCfg.showMachine" class="hudHead hudMachCell">Machine</span>
         <template v-for="a in hudEntries" :key="a.letter">
-          <span class="hudAxis">{{ a.letter }}</span>
-          <span class="hudWork">{{ fmtCoord(vst?.work_pos?.[a.index], a.letter) }}</span>
+          <span class="hudAxis" :data-pos-name="`card:${a.index}`">{{ a.letter }}</span>
+          <span class="hudWork" :data-pos-axis="a.index" data-pos-place="card" :data-pos-letter="a.letter">{{ fmtCoord(vst?.work_pos?.[a.index], a.letter) }}</span>
           <span v-if="hudCfg.showMachine" class="hudMach hudMachCell">{{ fmtCoord(vst?.machine_pos?.[a.index], a.letter) }}</span>
         </template>
         <template v-if="hudCfg.showFeedSpindle">
@@ -7282,6 +7283,8 @@ defineExpose({
      Machines with >1m travel grow the column once, then it's stable. */
   min-width: 8ch;
 }
+/* the status is old: its figures step back, the banner says how old */
+.hudGrid.hudOld .hudWork { color: var(--fg-muted); }
 .hudMach {
   font-size: calc(var(--fs-lg) * var(--hud-scale));
   color: var(--fg-muted);

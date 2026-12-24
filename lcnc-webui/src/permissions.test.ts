@@ -307,3 +307,24 @@ describe("reason length (design wave D1 live look)", () => {
     for (const text of Object.values(CLIENT_REASONS)) expect(text.length, text).toBeLessThanOrEqual(REASON_MAX_CHARS);
   });
 });
+
+describe("an old status (status truth S3)", () => {
+  const PAUSED: MachinePermissions = { ...MACHINE_READY, pause: false, spindleStop: false };
+  it("closes every class judged from it and opens the stops: the gateway judges them", () => {
+    const p = applyClientOverlay(PAUSED, true, false, false, true) as Record<string, boolean>;
+    const open = Object.keys(p).filter(g => p[g]).sort();
+    expect(open).toEqual(["abort", "always", "armEnable", "armed", "pause", "spindleStop"]);
+    expect(p.safety, "Power off has its own way — `safety` would open Power on").toBe(false);
+  });
+  it("disarmed: the stops alone", () => {
+    const p = applyClientOverlay(PAUSED, false, false, false, true) as Record<string, boolean>;
+    expect(Object.keys(p).filter(g => p[g]).sort()).toEqual(["abort", "always", "armEnable", "pause", "spindleStop"]);
+  });
+  it("says so — and the missing arm first", () => {
+    const why = (armed: boolean) => applyClientOverlayReasons({}, armed, false, false, PAUSED, true) as Record<string, string | null | undefined>;
+    expect(why(true).ready).toBe(CLIENT_REASONS.stale);
+    expect(why(true).pause ?? null).toBeNull();
+    expect(why(false).ready).toBe(CLIENT_REASONS.notArmed);
+    expect(CLIENT_REASONS.stale.length).toBeLessThanOrEqual(REASON_MAX_CHARS);
+  });
+});

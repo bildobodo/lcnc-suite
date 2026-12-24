@@ -309,7 +309,7 @@
      "id": "control:GcodePanel.vue|input|@change=onFileSelect"
     },
     {
-     "id": "control:GcodePanel.vue|MachineBtn:{isPaused ? 'resume' : 'pause'}|@click=isPaused ? emit('cycleResume') : emit('cyclePause')"
+     "id": "control:GcodePanel.vue|MachineBtn:{resumeShown ? 'resume' : 'pause'}|@click=onPauseResume @keydown=pausePress.onKeydown @keyup=pausePress.onKeyup @pointerdown=pausePress.onPointerdown"
     },
     {
      "id": "control:GcodePanel.vue|MachineBtn:abort|@click=emit('abort')"
@@ -1073,10 +1073,10 @@
      "id": "control:SafetyStrip.vue|MachineBtn:arm|@click=emit('arm', !armed)"
     },
     {
-     "id": "control:SafetyStrip.vue|MachineBtn:estop|@click=onEstopClick @keydown=onEstopKeydown @pointerdown=onEstopPointerDown"
+     "id": "control:SafetyStrip.vue|MachineBtn:estop|@click=onEstopClick @keydown=onEstopKeydown @keyup=onEstopKeyup @pointerdown=onEstopPointerDown"
     },
     {
-     "id": "control:SafetyStrip.vue|MachineBtn:machineOn|@click=pressPowersOff() ? emit('machineOff') : emit('machineOn')"
+     "id": "control:SafetyStrip.vue|MachineBtn:machineOn|@click=onPowerClick @keydown=powerPress.onKeydown @keyup=powerPress.onKeyup @pointerdown=powerPress.onPointerdown"
     },
     {
      "id": "control:ScrubBar.vue|MachineBtn:scrub|@click=backToStart"
@@ -3791,10 +3791,19 @@
      "id": "listener:MoreMenu.vue:window.scroll"
     },
     {
+     "id": "listener:pressGesture.ts:window.pointercancel"
+    },
+    {
+     "id": "listener:pressGesture.ts:window.pointerup"
+    },
+    {
      "id": "listener:SafetyStrip.vue:window.pointercancel"
     },
     {
      "id": "listener:SafetyStrip.vue:window.pointerup"
+    },
+    {
+     "id": "listener:statusWatch.ts:document.visibilitychange"
     },
     {
      "id": "listener:ThreeViewer.vue:document.visibilitychange"

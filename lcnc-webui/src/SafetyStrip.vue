@@ -8,6 +8,8 @@ import { NO_VALUE } from "./format";
 import { usePermissions, usePermissionReasons } from "./permissions";
 // the machine's state from the store itself, never through App (machineState.ts)
 import { estopResets, isEnabled, isEstop, pressPowersOff, pressResets } from "./machineState";
+import { usePressGestures } from "./pressGesture";
+import { statusCurrent, statusRun } from "./ws/statusStore";
 import {
   INTERP_IDLE, INTERP_READING, INTERP_PAUSED, INTERP_WAITING,
   TASK_MODE_MANUAL, TASK_MODE_AUTO, TASK_MODE_MDI,
@@ -111,13 +113,14 @@ const overridesActive = computed(() =>
 // is a release control like any other. Keyboard / assistive activation
 // (detail 0) has no pointer gesture: it acts on the state it finds; a held
 // key's repeats do nothing (a repeat after the stop would be a Reset).
-const estopGestures = new Map<number, { action: "estop" | "reset"; seq: number }>();
+const estopGestures = new Map<number, { action: "estop" | "reset"; seq: number; run: number }>();
 let estopGestureSeq = 0;
 const ESTOP_GESTURE_KEEP_MS = 2000;   // a gesture whose click never came (the panel's long press) is forgotten
 function onEstopPointerDown(e: PointerEvent) {
   if (e.pointerType === "mouse" && e.button !== 0) return;
   const action = pressResets() ? "reset" : "estop";
-  const g = { action, seq: ++estopGestureSeq } as const;
+  // a status gap between the press and its click ends the Reset (statusRun)
+  const g = { action, seq: ++estopGestureSeq, run: statusRun() } as const;
   estopGestures.set(e.pointerId, g);
   const pid = e.pointerId;
   const end = (u: PointerEvent) => {
@@ -143,16 +146,28 @@ function takeEstopGesture(e: MouseEvent) {
 }
 function onEstopClick(e: MouseEvent) {
   if (e.detail === 0) {                       // a keyboard or assistive activation
-    if (pressResets()) emit("estopReset"); else emit("estop");
+    // a key's Reset needs its keydown on Reset and no status gap since; a
+    // click without any press (assistive) is decided here
+    const run = estopKeyRun;
+    estopKeyRun = null;
+    if (!pressResets()) emit("estop");
+    else if (run === null || run === statusRun()) emit("estopReset");
     return;
   }
   const g = takeEstopGesture(e);
   if (g === undefined) return;                // no press of this pointer began here: nothing
-  if (g.action === "reset" && pressResets()) emit("estopReset");
+  if (g.action === "reset" && g.run === statusRun() && pressResets()) emit("estopReset");
   // an "estop" gesture acted at its press: its click is consumed
 }
+/** The status run a key press on the button began in; null: none under way. */
+let estopKeyRun: number | null = null;
 function onEstopKeydown(e: KeyboardEvent) {
-  if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+  if (e.key !== "Enter" && e.key !== " ") return;
+  if (e.repeat) e.preventDefault(); else estopKeyRun = statusRun();
+}
+function onEstopKeyup() {
+  const run = estopKeyRun;                    // the click a Space gives comes first
+  setTimeout(() => { if (estopKeyRun === run) estopKeyRun = null; }, 0);
 }
 
 // ── A locked Reset never holds the E-Stop back (Codex R802 MT-I286) ──
@@ -176,6 +191,20 @@ function onLockedKeydown(e: KeyboardEvent) {
   if ((e.key !== "Enter" && e.key !== " ") || !lockedStop()) return;
   taken(e);
   if (!e.repeat) emit("estop");
+}
+
+// Power: the class `safety` — and with an old status the arm alone, for Power
+// off only (`pressPowersOff`; App's powerOff sends it past `safety`).
+const powerOpen = computed(() => (statusCurrent.value ? can.value.safety : can.value.armed));
+const powerReason = computed(() => (statusCurrent.value ? reasons.value.safety : reasons.value.armed));
+const powerOffShown = computed(() => isEnabled.value || !statusCurrent.value);
+
+// What the press began as, its click does: an "off" press never switches on.
+const powerPress = usePressGestures(() => (pressPowersOff() ? "off" : "on"));
+function onPowerClick(e: Event) {
+  const { action, whole } = powerPress.take(e);
+  if (action === "off") emit("machineOff");
+  else if (whole && !pressPowersOff()) emit("machineOn");
 }
 
 const codesLabel = computed(() =>
@@ -219,6 +248,7 @@ const codesLabel = computed(() =>
           @pointerdown="onEstopPointerDown"
           @click="onEstopClick"
           @keydown="onEstopKeydown"
+          @keyup="onEstopKeyup"
           class="safetyBtn"
           block
         >
@@ -227,16 +257,19 @@ const codesLabel = computed(() =>
         </MachineBtn>
       </div>
 
-      <Gate gate="safety" class="btnGate">
+      <Gate :open="powerOpen" :reason="powerReason" class="btnGate">
         <MachineBtn
           type="machineOn"
-          :active="isEnabled"
-          @click="pressPowersOff() ? emit('machineOff') : emit('machineOn')"
+          :active="isEnabled && statusCurrent"
+          @pointerdown="powerPress.onPointerdown"
+          @keydown="powerPress.onKeydown"
+          @keyup="powerPress.onKeyup"
+          @click="onPowerClick"
           class="safetyBtn"
           block
         >
           <Power :size="18" />
-          <span class="btn-label-sm stable-width"><span :class="{ alt: isEnabled }">Power on</span><span :class="{ alt: !isEnabled }">Power off</span></span>
+          <span class="btn-label-sm stable-width"><span :class="{ alt: powerOffShown }">Power on</span><span :class="{ alt: !powerOffShown }">Power off</span></span>
         </MachineBtn>
       </Gate>
     </div>

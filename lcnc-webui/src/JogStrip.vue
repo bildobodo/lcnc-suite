@@ -6,7 +6,7 @@ import { usePermissions } from "./permissions";
 import { INPUT_DEFS } from "./machineControls";
 import { registerJog, activeJogKeys, forceStopAllJogs, forceStopJog, jogKeyFor } from "./useJogPointers";
 import { endGesture, type JogGesture } from "./jogGesture";
-import { beginLease, endAllLeases, endLease, watchLeaseReply } from "./jogLease";
+import { beginLease, endAllLeases, endLease, sendLeased } from "./jogLease";
 import { showBtnHint } from "./btnHint";
 import { useAxes } from "./useAxes";
 import MachineBtn from "./MachineBtn.vue";
@@ -465,13 +465,12 @@ function startJog(btn: JogDef, e: PointerEvent) {
     }
   } else {
     lease = beginPointerLease(e.pointerId, btn.label, el);
-    const req = isDiag
-      ? send({ cmd: "jog_cont_multi", lease, axes: [
+    sendLeased(isDiag
+      ? { cmd: "jog_cont_multi", lease, axes: [
         { axis: btn.axis, vel: v * btn.dir },
         { axis: btn.axis2!, vel: v * btn.dir2! },
-      ]})
-      : send({ cmd: "jog_cont", axis: btn.axis, vel: v * btn.dir, lease });
-    watchLeaseReply(lease, req);
+      ]}
+      : { cmd: "jog_cont", axis: btn.axis, vel: v * btn.dir, lease }, send);
   }
 
   registerJog(e.pointerId, btn.label, stopFnFor({
@@ -524,7 +523,7 @@ function startAxisJog(axisIndex: number, dir: 1 | -1, vel: number, e: PointerEve
     send({ cmd: "jog_incr", axis: axisIndex, vel: vel * dir, distance: props.jogIncrement * dir });
   } else {
     lease = beginPointerLease(e.pointerId, key, el);
-    watchLeaseReply(lease, send({ cmd: "jog_cont", axis: axisIndex, vel: vel * dir, lease }));
+    sendLeased({ cmd: "jog_cont", axis: axisIndex, vel: vel * dir, lease }, send);
   }
 
   registerJog(e.pointerId, key, stopFnFor({ axes: [axisIndex], cont: !(props.jogIncrement > 0),

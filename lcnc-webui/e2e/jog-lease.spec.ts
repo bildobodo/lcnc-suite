@@ -85,6 +85,14 @@ test("a held jog button names its lease, the page renews it, its release ends ex
   const now = await page.evaluate(() => Date.now());
   await page.clock.pauseAt(now + 1_000);              // the clock stands before the gesture (MT439-04)
   try {
+    // the pause set the page's clock a second ahead: the shown status is that
+    // old now, and an old one starts no jog (status truth S4a). Two heartbeats
+    // of the worker's own time later the page knows the new relation of the two
+    // clocks; then a status received after that is drawn.
+    const p0 = (await timeline()).now;
+    await expect.poll(async () => (await timeline()).beats.filter((b) => b > p0).length).toBeGreaterThanOrEqual(2);
+    await ctl({ op: "status_delta", data: { work_pos: [7.125, 0, 0, 0, 0, 0, 0, 0, 0] } });
+    await expect.poll(async () => { await page.clock.runFor(20); return page.locator(".hudWork[data-pos-axis='0']").textContent(); }).toBe("7.125");
     await press(xPlus);
     const start = await startOf();                    // the start's RECEIPT at the mock
     expect(start).toMatchObject({ cmd: "jog_cont", axis: 0, lease: expect.any(Number) });
@@ -162,8 +170,11 @@ test("a blocked main thread renews nothing while the worker's heartbeat goes on"
   const inside = (t: number) => t > before + 250 && t < after - 250;
   expect(tl.renewals.filter((r) => inside(r.t)), "the main thread renewed while blocked").toEqual([]);
   expect(tl.beats.filter(inside).length, "the worker's heartbeat went on").toBeGreaterThanOrEqual(1);
-  await expect.poll(async () => (await timeline()).renewals.filter((r) => r.t > after && r.ids.includes(L)).length,
-    { message: "renewals resume once the thread runs", timeout: 10_000 }).toBeGreaterThan(0)
+  // the thread runs again: the status it shows is over a second old — the
+  // gesture ends by itself (status truth S4a), unless a new one was drawn first
+  await expect.poll(async () => (await timeline()).renewals.filter((r) => r.t > after && r.ids.includes(L)).length
+      + (await sent()).filter((c) => c.cmd === "jog_lease_end" && c.lease === L).length,
+    { message: "renewed or ended once the thread runs", timeout: 10_000 }).toBeGreaterThan(0)
     .catch(async (e) => {
       const sent = (await ctl({ op: "lastCmds" }) as { cmds?: { cmd: string }[] }).cmds?.map((c) => c.cmd) ?? [];
       throw new Error(`${String(e).slice(0, 300)}\nthe page said: ${JSON.stringify(said)}\ncommands: ${JSON.stringify(sent)}`);

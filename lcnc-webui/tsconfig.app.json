@@ -36,7 +36,7 @@
     "src/holdGuard.test.ts",
     "src/e2eJsonLines.test.ts",
     "src/radioNames.test.ts",
-    "src/commandShapes.test.ts", "src/confirmedCallers.test.ts", "src/toolLoadWords.test.ts",
+    "src/commandDirection.test.ts", "src/commandShapes.test.ts", "src/confirmedCallers.test.ts", "src/toolLoadWords.test.ts",
     "src/routeProjection.test.ts",
     "src/fieldState.test.ts", "src/probeRoutines.test.ts", "src/probeVarFiles.test.ts", "src/settingsWording.test.ts",
     "src/probePanelJobs.test.ts",

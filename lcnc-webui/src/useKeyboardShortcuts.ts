@@ -24,7 +24,7 @@ import {
 } from "./defaults";
 import type { Permissions } from "./permissions";
 import { OPERATOR_ERROR, type WsCommand } from "./lcnc";
-import { beginLease, endAllLeases, endLease, watchLeaseReply } from "./jogLease";
+import { beginLease, endAllLeases, endLease, sendLeased } from "./jogLease";
 import { pushMessage } from "./ws/statusStore";
 
 import { isRotaryAxis } from "./useAxes";
@@ -164,7 +164,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
         const lease = beginLease(c => { opts.send(c); }, (why, text) => {
           if (why !== "stopped" && why !== "stop_failed" && text) pushMessage(OPERATOR_ERROR, text);   // stop_failed: said once by jogLease
         });
-        watchLeaseReply(lease, opts.send({ cmd: "jog_cont", axis: jog.axis, vel, lease }));
+        sendLeased({ cmd: "jog_cont", axis: jog.axis, vel, lease }, opts.send);
         jogGestures.start(physicalKey(e), { axes: [jog.axis], cont: true, end: () => endLease(lease) });
       }
       return;

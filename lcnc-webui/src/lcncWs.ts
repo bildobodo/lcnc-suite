@@ -23,6 +23,7 @@ import { noteArmed } from "./confirmedSaves";
 import { enableWakeLock, disableWakeLock } from "./wakeLock";
 import { applyHalshowSnapshot, applyHalshowUpdate, resetHalshow } from "./ws/halshowStore";
 import { emitTelemetry } from "./ws/telemetry";
+import { sendRefusal, type StopCommand } from "./commandDirection";
 import { macroFilesVersion } from "./macroFiles";
 import { noteClockExchange, noteHeartbeatReply, noteHeartbeatSentAt, receiptOnPage, resetClockRelation } from "./viewerPerf";
 import { ACTION_OF_CMD, noteActionConnectionLost, noteActionFire, noteActionReply, noteActionTransport,
@@ -348,12 +349,9 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
     try {
       if (typeof data === "string") {
         msg = JSON.parse(data);
-        noteFrameSample("ws_bytes", data.length);
       } else {
         // Binary frame (msgpack). ArrayBuffer because binaryType = "arraybuffer".
-        const buf = data;
-        msg = msgpackDecode(new Uint8Array(buf));
-        noteFrameSample("ws_bytes", buf.byteLength);
+        msg = msgpackDecode(new Uint8Array(data));
       }
     } catch (e) {
       // A frame the gateway sent but we can't decode is a protocol fault,
@@ -367,7 +365,11 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
       noteStatusLost();   // it may have been a status: no delta builds on what is missing
       return;
     }
-    noteFrameSample("decode", performance.now() - _t0);
+    // apart from the decoding: a measurement that throws loses no status
+    book("frame_sample", () => {
+      noteFrameSample("ws_bytes", typeof data === "string" ? data.length : data.byteLength);
+      noteFrameSample("decode", performance.now() - _t0);
+    });
 
     // Server-authoritative armed state — update from every message that carries
     // it, and mirror to sessionStorage (change-only) so a page reload can
@@ -500,6 +502,10 @@ export function nextReqId(): string {
  * creates a pending state in a caller.
  */
 export function send(obj: WsCommand): string | null {
+  // An old status decides nothing (status truth S3): one place for every
+  // command, whatever its control showed; a stop always goes out.
+  _refused = sendRefusal(obj);
+  if (_refused !== null) { sayRefused(obj.cmd, _refused); return null; }
   // Classify here (main thread) where the structured command is visible.
   // Mutating/motion commands must not be queued+replayed across a reconnect
   // (issue #18); the worker drops them if the socket is closed.
@@ -511,6 +517,22 @@ export function send(obj: WsCommand): string | null {
                              action ? req_id : undefined, action);
   if (action) noteActionFire(obj.cmd, posted ? req_id : null);   // after the hand-over
   return posted ? req_id : null;
+}
+
+let _refused: string | null = null;
+/** Why the last `send()` sent nothing, when it was the status or the shown
+ *  position; null: it was not. Read right after a null. */
+export function lastSendRefusal(): string | null { return _refused; }
+// Said once per text and REFUSED_EVERY_MS, in the status line. A continuous
+// jog says it at its own control (jogLease.ts).
+const REFUSED_EVERY_MS = 3000;
+let _refusedSaid: { text: string; at: number } | null = null;
+function sayRefused(cmd: string, text: string): void {
+  if (cmd === "jog_cont" || cmd === "jog_cont_multi" || cmd === "jog_change" || cmd === "jog_renew") return;
+  const now = performance.now();
+  if (_refusedSaid?.text === text && now - _refusedSaid.at < REFUSED_EVERY_MS) return;
+  _refusedSaid = { text, at: now };
+  pushMessage(OPERATOR_ERROR, `Not sent — ${text.charAt(0).toLowerCase()}${text.slice(1)}`);
 }
 
 // Replies a caller WAITS for, by req_id — a map, not a watch on lastReply:
@@ -619,7 +641,7 @@ function noteStopReply(reqId: unknown): boolean {
  * the send (it may still be "not sent"). Each press is its own request — no
  * press waits for another, none is debounced.
  */
-export function sendStop(obj: WsCommand, timeoutMs = STOP_REPLY_MS): Promise<StopOutcome> {
+export function sendStop(obj: StopCommand, timeoutMs = STOP_REPLY_MS): Promise<StopOutcome> {
   const reqId = nextReqId();
   return new Promise<StopOutcome>(resolve => {
     let settled = false;

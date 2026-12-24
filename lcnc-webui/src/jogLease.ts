@@ -21,6 +21,9 @@
  *   goes. A dead lease is never revived: its gesture is SPENT until its
  *   source's own end (pointerup / keyup / rest), and a new press begins a
  *   new lease with a new id;
+ * - the moved axis' position is not on screen or not current (status truth
+ *   S4a, jogEvidence.ts): asked before every start, every change (`send()`)
+ *   and every renewal — the gesture ends with its stop;
  * - a start or change refused (`ok: false`) or not answered within
  *   REPLY_MS ends its gesture too (`jog_lease_end` — a stop, whatever the
  *   gate).
@@ -30,9 +33,11 @@
  * sender for the end — the gamepad's marks itself `via: "gamepad"`.
  */
 import { watch } from "vue";
-import { awaitReply, connected, send, setJogLeaseFrameHandler } from "./lcncWs";
-import { OPERATOR_ERROR } from "./lcnc";
-import { pushMessage } from "./ws/statusStore";
+import { jogAxes, setRenewCheck } from "./commandDirection";
+import { jogEvidence } from "./jogEvidence";
+import { awaitReply, connected, lastSendRefusal, send, setJogLeaseFrameHandler } from "./lcncWs";
+import { OPERATOR_ERROR, type WsCommand } from "./lcnc";
+import { pushMessage, statusAgeMs } from "./ws/statusStore";
 import { emitTelemetry } from "./ws/telemetry";
 
 /** The renewal period (jog_lease.py JOG_RENEW_EXPECTED_S — a test holds them
@@ -46,13 +51,14 @@ export const RENEW_IDS_MAX = 16;
 
 /** The operator's words for an ended gesture. */
 export const LEASE_EXPIRED_TEXT = "Jog stopped — page delayed, press again";
+export const LEASE_DISPLAY_TEXT = "Jog stopped — position display not current, press again";
 export const LEASE_CONNECTION_TEXT = "Connection lost — press again";
 export const LEASE_STOP_FAILED_TEXT = "Jog stop failed — press E-Stop if it still moves";
 
 /** Why a lease ended without its source's own end. */
 /** `stop_failed`: the reply said a stop failed — jogLease already put it in
  *  the message center (once); a source shows it at its control at most. */
-export type LeaseEnd = "expired" | "refused" | "stopped" | "connection" | "stop_failed";
+export type LeaseEnd = "expired" | "refused" | "stopped" | "connection" | "stop_failed" | "display";
 export type LeaseEndCommand = { cmd: "jog_lease_end"; lease: number };
 export type LeaseEndSender = (cmd: LeaseEndCommand) => void;
 /** Told when the lease ends from outside its source (expired, refused, an
@@ -60,16 +66,23 @@ export type LeaseEndSender = (cmd: LeaseEndCommand) => void;
  *  gesture spent until its own end. `text` says why, for the control. */
 export type LeaseEndHandler = (why: LeaseEnd, text: string) => void;
 
-interface LiveLease { id: number; sendEnd: LeaseEndSender; onEnd: LeaseEndHandler }
+/** The commands that begin or change a lease's jogs. */
+export type LeasedCommand = Extract<WsCommand, { cmd: "jog_cont" | "jog_cont_multi" | "jog_change" }>;
+
+/** `axes`: every axis this lease may still move, with the number of its last
+ *  start — it leaves only when the gateway confirmed its stop and nothing
+ *  started it since (Codex R807 MT807-03). */
+interface LiveLease { id: number; axes: Map<number, number>; starts: number; sendEnd: LeaseEndSender; onEnd: LeaseEndHandler }
 
 let lastId = 0;
+let _said: string | null = null;   // what the evidence said last, for the trace
 const live = new Map<number, LiveLease>();
 let timer: ReturnType<typeof setInterval> | null = null;
 
 /** Begin a gesture's lease: its id for the jog commands. */
 export function beginLease(sendEnd: LeaseEndSender, onEnd: LeaseEndHandler): number {
   const id = ++lastId;
-  live.set(id, { id, sendEnd, onEnd });
+  live.set(id, { id, axes: new Map(), starts: 0, sendEnd, onEnd });
   if (timer === null) timer = setInterval(renewTick, RENEW_MS);
   return id;
 }
@@ -107,19 +120,41 @@ export function endAllLeases(opts: { wire: boolean } = { wire: true }): void {
   idleCheck();
 }
 
+/** Send a start or a change under its lease — the ONE way a continuous jog
+ *  goes out. It renews the WHOLE lease at the gateway, so every axis the lease
+ *  may still move is asked, not only the one it names; without the evidence
+ *  the lease ends, a mere partial stop included. Its reply is watched. False:
+ *  the gesture ended — nothing of it went out, its source heard why. */
+export function sendLeased<C extends LeasedCommand>(c: C, sendCmd: (c: C) => string | null | undefined | void): boolean {
+  const l = live.get(c.lease);
+  if (!l) return false;
+  const why = _said = jogEvidence([...new Set([...l.axes.keys(), ...jogAxes(c)])]);
+  if (why !== null) {
+    endFromOutside(l.id, "display", l.axes.size > 0 ? LEASE_DISPLAY_TEXT : why, l.axes.size > 0);
+    return false;
+  }
+  const starts = jogAxes(c);
+  const leaving = c.cmd === "jog_change" ? c.stop.filter(a => !starts.includes(a)).map(a => [a, l.axes.get(a)] as const) : [];
+  for (const a of starts) l.axes.set(a, ++l.starts);
+  watchLeaseReply(c.lease, sendCmd(c), () => { for (const [a, n] of leaving) if (l.axes.get(a) === n) l.axes.delete(a); });
+  return live.has(c.lease);
+}
+
 /** Watch a start's or change's reply: refused or unanswered within
  *  REPLY_MS, the gesture ends (with the reply's reason). `reqId` null =
  *  nothing went out: it ends at once; undefined = a sender that does not
  *  say (a test's): nothing to watch. */
-export function watchLeaseReply(id: number, reqId: string | null | undefined | void): void {
+function watchLeaseReply(id: number, reqId: string | null | undefined | void, onDone: () => void): void {
   if (reqId === undefined) return;
   if (reqId === null) {
-    endFromOutside(id, "refused", LEASE_CONNECTION_TEXT, true);
+    const display = lastSendRefusal();
+    if (display !== null) endFromOutside(id, "display", display, true);
+    else endFromOutside(id, "refused", LEASE_CONNECTION_TEXT, true);
     return;
   }
   void awaitReply(reqId, REPLY_MS).then((reply: { ok?: boolean; error?: unknown; expired?: boolean;
     stop_failed?: unknown } | null) => {
-    if (reply && reply.ok !== false) return;
+    if (reply && reply.ok !== false) { onDone(); return; }
     // a failed stop comes FIRST (Codex R428 MT-I11): the axis may still
     // move — said in the message center too, never as a page delay
     const stopFailed = !!reply && Array.isArray(reply.stop_failed) && reply.stop_failed.length > 0;
@@ -141,7 +176,9 @@ function endFromOutside(id: number, why: LeaseEnd, text: string, wire: boolean):
   if (!l) return;
   live.delete(id);
   if (wire) l.sendEnd({ cmd: "jog_lease_end", lease: id });
-  emitTelemetry("jog.lease_ended", { why, lease: id });
+  // the display's own reason with its figures: whether a jog ended by a real
+  // gap or by a limit too tight for this screen is read from the trace
+  emitTelemetry("jog.lease_ended", { why, lease: id, ...(why === "display" ? { evidence: _said, age_ms: Math.round(statusAgeMs() ?? -1) } : {}) });
   l.onEnd(why, text);
   idleCheck();
 }
@@ -149,6 +186,10 @@ function endFromOutside(id: number, why: LeaseEnd, text: string, wire: boolean):
 function renewTick(): void {
   if (live.size === 0) { idleCheck(); return; }
   if (!connected.value) { connectionGone(); return; }
+  for (const l of [...live.values()]) {
+    if ((_said = jogEvidence([...l.axes.keys()])) !== null) endFromOutside(l.id, "display", LEASE_DISPLAY_TEXT, true);
+  }
+  if (live.size === 0) return;
   send({ cmd: "jog_renew", ids: [...live.keys()].slice(0, RENEW_IDS_MAX) });
 }
 
@@ -180,6 +221,7 @@ export function onLeaseExpiredFrame(msg: { id?: unknown; axes?: unknown; stop_fa
   else endFromOutside(msg.id, "expired", LEASE_EXPIRED_TEXT, false);
 }
 
+setRenewCheck(id => live.has(id));
 setJogLeaseFrameHandler(onLeaseExpiredFrame);
 watch(connected, (on) => { if (!on) connectionGone(); });
 

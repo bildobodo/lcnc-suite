@@ -497,6 +497,7 @@ const isStatusFrame = (f) => !!f && (f.type === "status" || f.type === "status_d
 function sendTo(ws, frame) {
   if (ws.readyState !== 1) return;
   if (!isStatusFrame(frame)) { ws.send(JSON.stringify(frame)); return; }
+  errorStands = false;          // a status after an error ends it
   if (withholdStatus) return;   // the control op withholds every status (central Abort specs)
   if (ws.visHidden) { ws.missedStatus = true; return; }
   const { __visEpoch: own, ...f } = frame;
@@ -505,9 +506,23 @@ function sendTo(ws, frame) {
   ws.missedStatus = false;
   ws.send(JSON.stringify({ ...whole, vis_epoch: epoch }));
 }
+// A status_error stands until the next status a spec (or an echo) sends: the
+// gateway sends no status while LinuxCNC does not answer.
+let errorStands = false;
 function broadcast(frame) {
+  if (frame?.type === "status_error") errorStands = true;
   for (const client of wss.clients) sendTo(client, frame);
 }
+// The gateway's idle cadence: a status every 200 ms, changed or not — the page
+// judges a status by its age (status truth S2: 2 s, 1 s under a jog), and the
+// heartbeat's echo alone came once a second. An EMPTY delta: it carries no
+// value a spec could take for its own (`quiet` keeps the full echoes out).
+// Only to a page (it said hello), and `withholdStatus` holds it back.
+setInterval(() => {
+  if (errorStands) return;
+  for (const client of wss.clients)
+    if (client.session !== undefined) sendTo(client, withEnvelope({ type: "status_delta", armed: state.armed, data: {} }));
+}, 200).unref();
 
 // While true, the mock stops echoing full status on incoming messages (initial
 // connect frames, pong, and halshow snapshot still flow). frames.spec flips
@@ -929,6 +944,7 @@ ctlWss.on("connection", (ws) => {
       // every key goes, the pristine ones come back. `_initRev` / `_gcodeVer`
       // stay monotonic — a revision that went back would read as unchanged.
       quiet = false;
+      errorStands = false;
       refuseWs = false;
       withholdStatus = false;
       replies = {};
