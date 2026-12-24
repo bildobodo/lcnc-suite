@@ -65,6 +65,7 @@ test("a key press over the gap: neither Reset nor Power on", async ({ page }) =>
     await silence(false);
     await expect(page.locator(".statusBanner")).not.toContainText("s old");
     await page.keyboard.up("Space");
+    await expect(page.locator("[data-btn-hint]"), "and the key says so").toHaveText("Status interrupted — press again");
   }
   // the marker: a whole press on the same way, received after both
   await key.focus(); await page.keyboard.press("Space");

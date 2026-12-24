@@ -252,7 +252,7 @@ const bannerLine = computed<BannerLine | null>(() => {
     text: "Server shutting down — start LinuxCNC again to reconnect",
     detail: "The gateway is shutting down with its LinuxCNC session. Start LinuxCNC again; this page reconnects by itself." };
   if (statusStale.value !== null) return { key: "status-stale", tier: "error",
-    text: `Status ${statusStale.value} s old — values not current`,
+    text: statusStale.value === 0 ? "Status not confirmed — values not current" : `Status ${statusStale.value} s old — values not current`,
     detail: "The machine's status does not arrive or is not drawn. Nothing but stops is sent until it does. If the machine must stop, press its hardware E-Stop." };
   if (readerStale.value) return { key: "reader-stale", tier: "error",
     text: "HAL reader stale — restart the suite if it persists",

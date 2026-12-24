@@ -136,7 +136,7 @@ export function sendLeased<C extends LeasedCommand>(c: C, sendCmd: (c: C) => str
   const starts = jogAxes(c);
   const leaving = c.cmd === "jog_change" ? c.stop.filter(a => !starts.includes(a)).map(a => [a, l.axes.get(a)] as const) : [];
   for (const a of starts) l.axes.set(a, ++l.starts);
-  watchLeaseReply(c.lease, sendCmd(c), () => { for (const [a, n] of leaving) if (l.axes.get(a) === n) l.axes.delete(a); });
+  watchLeaseReply(c, sendCmd(c), () => { for (const [a, n] of leaving) if (l.axes.get(a) === n) l.axes.delete(a); });
   return live.has(c.lease);
 }
 
@@ -144,10 +144,11 @@ export function sendLeased<C extends LeasedCommand>(c: C, sendCmd: (c: C) => str
  *  REPLY_MS, the gesture ends (with the reply's reason). `reqId` null =
  *  nothing went out: it ends at once; undefined = a sender that does not
  *  say (a test's): nothing to watch. */
-function watchLeaseReply(id: number, reqId: string | null | undefined | void, onDone: () => void): void {
+function watchLeaseReply(c: LeasedCommand, reqId: string | null | undefined | void, onDone: () => void): void {
   if (reqId === undefined) return;
+  const id = c.lease;
   if (reqId === null) {
-    const display = lastSendRefusal();
+    const display = lastSendRefusal(c);
     if (display !== null) endFromOutside(id, "display", display, true);
     else endFromOutside(id, "refused", LEASE_CONNECTION_TEXT, true);
     return;

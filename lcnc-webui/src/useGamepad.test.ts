@@ -362,4 +362,13 @@ describe("useGamepad under an old status (status truth S3 / S4a)", () => {
     stick[0] = 0; tick(); stick[0] = 1; tick();
     expect(sent).toEqual([cont(0, 10)]);
   });
+  it("a gate that closes and opens again never frees a spent stick that is still deflected", () => {
+    const { sent, tick } = setup(0);
+    stick[0] = 0.5; tick();
+    notShown = "Position display not current"; stick[0] = -1; tick();
+    notShown = null; jogOpen.value = false; tick(); jogOpen.value = true; tick(); tick();
+    expect(sent).toHaveLength(2);
+    stick[0] = 0; tick(); stick[0] = 1; tick();
+    expect(sent).toHaveLength(3);
+  });
 });

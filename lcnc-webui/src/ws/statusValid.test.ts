@@ -135,6 +135,16 @@ describe("the looks (statusWatch)", () => {
     shown(); connected.value = false; vi.advanceTimersByTime(5000);
     expect(statusStale.value).toBeNull();
   });
+  it.each([
+    ["without a proof of its age", { }, 0, 0], ["of another epoch", { vis_epoch: -1 }, undefined, undefined],
+  ] as const)("statuses that come %s: said after the connection's grace, never shown as current for good", (_why, o, rx, w) => {
+    startStatusWatch(); shown();
+    vi.advanceTimersByTime(3000);
+    for (let i = 0; i < 20; i++) { shown(o, ...(rx === undefined ? [] : [rx, w]) as [number, number]); vi.advanceTimersByTime(184); }
+    expect([statusValidNow(), statusCurrent.value, statusStale.value]).toEqual([false, false, 0]);
+    shown();
+    expect(statusCurrent.value).toBe(true);
+  });
   it("a look at another tab dims nothing; a status that stays away after it does", () => {
     startStatusWatch(); shown();
     hide(true); vi.advanceTimersByTime(60_000); lookAtStatus();

@@ -9,6 +9,8 @@ import { usePermissions, usePermissionReasons } from "./permissions";
 // the machine's state from the store itself, never through App (machineState.ts)
 import { estopResets, isEnabled, isEstop, pressPowersOff, pressResets } from "./machineState";
 import { usePressGestures } from "./pressGesture";
+import { showBtnHint } from "./btnHint";
+import { PRESS_OVER_GAP } from "./statusText";
 import { statusCurrent, statusRun } from "./ws/statusStore";
 import {
   INTERP_IDLE, INTERP_READING, INTERP_PAUSED, INTERP_WAITING,
@@ -152,11 +154,13 @@ function onEstopClick(e: MouseEvent) {
     estopKeyRun = null;
     if (!pressResets()) emit("estop");
     else if (run === null || run === statusRun()) emit("estopReset");
+    else showBtnHint(e.currentTarget ?? e.target, PRESS_OVER_GAP);
     return;
   }
   const g = takeEstopGesture(e);
   if (g === undefined) return;                // no press of this pointer began here: nothing
-  if (g.action === "reset" && g.run === statusRun() && pressResets()) emit("estopReset");
+  if (g.action === "reset" && g.run !== statusRun()) showBtnHint(e.currentTarget ?? e.target, PRESS_OVER_GAP);
+  else if (g.action === "reset" && pressResets()) emit("estopReset");
   // an "estop" gesture acted at its press: its click is consumed
 }
 /** The status run a key press on the button began in; null: none under way. */
@@ -204,7 +208,8 @@ const powerPress = usePressGestures(() => (pressPowersOff() ? "off" : "on"));
 function onPowerClick(e: Event) {
   const { action, whole } = powerPress.take(e);
   if (action === "off") emit("machineOff");
-  else if (whole && !pressPowersOff()) emit("machineOn");
+  else if (!whole) showBtnHint(e.currentTarget ?? e.target, PRESS_OVER_GAP);
+  else if (!pressPowersOff()) emit("machineOn");
 }
 
 const codesLabel = computed(() =>

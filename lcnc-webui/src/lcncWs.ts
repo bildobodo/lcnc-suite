@@ -505,6 +505,7 @@ export function send(obj: WsCommand): string | null {
   // An old status decides nothing (status truth S3): one place for every
   // command, whatever its control showed; a stop always goes out.
   _refused = sendRefusal(obj);
+  _refusedCmd = obj;
   if (_refused !== null) { sayRefused(obj.cmd, _refused); return null; }
   // Classify here (main thread) where the structured command is visible.
   // Mutating/motion commands must not be queued+replayed across a reconnect
@@ -520,9 +521,12 @@ export function send(obj: WsCommand): string | null {
 }
 
 let _refused: string | null = null;
+let _refusedCmd: WsCommand | null = null;
 /** Why the last `send()` sent nothing, when it was the status or the shown
- *  position; null: it was not. Read right after a null. */
-export function lastSendRefusal(): string | null { return _refused; }
+ *  position; null: it was not. Read right after a null. A caller whose sender
+ *  may hold a command back BEFORE `send()` (App's `fire`: the gate, the busy
+ *  latch) names the command: another one's reason is never its own. */
+export function lastSendRefusal(cmd?: WsCommand): string | null { return cmd && _refusedCmd !== cmd ? null : _refused; }
 // Said once per text and REFUSED_EVERY_MS, in the status line. A continuous
 // jog says it at its own control (jogLease.ts).
 const REFUSED_EVERY_MS = 3000;

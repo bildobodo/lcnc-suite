@@ -67,12 +67,15 @@ describe("an action sent through send()", () => {
   it("on an old status only what stops or switches off reaches the worker (status truth S3)", () => {
     vi.advanceTimersByTime(2100);
     sent.length = 0;
-    expect([send({ cmd: "cycle_start" }), send({ cmd: "estop_reset" }), send({ cmd: "machine_on" })]).toEqual([null, null, null]);
-    expect(lastSendRefusal()).toMatch(/not current/);
+    const on = { cmd: "machine_on" } as const;
+    expect([send({ cmd: "cycle_start" }), send({ cmd: "estop_reset" }), send(on)]).toEqual([null, null, null]);
+    expect(lastSendRefusal(on)).toMatch(/not current/);
+    expect(lastSendRefusal({ cmd: "machine_on" }), "a command held back before send(): never another's reason").toBeNull();
     expect(sent.filter(s => s.cmd !== "heartbeat")).toEqual([]);
-    send({ cmd: "cycle_pause" }); send({ cmd: "machine_off" }); send({ cmd: "estop" });
+    send({ cmd: "cycle_pause" }); send({ cmd: "machine_off" });
+    const stop = { cmd: "estop" } as const; send(stop);
     expect(sent.map(s => s.cmd).filter(c => c !== "heartbeat")).toEqual(["cycle_pause", "machine_off", "estop"]);
-    expect(lastSendRefusal()).toBeNull();
+    expect(lastSendRefusal(stop)).toBeNull();
     receiveStatus({}); vi.advanceTimersByTime(16);
     expect(send({ cmd: "cycle_start" }), "a new status opens it").not.toBeNull();
   });

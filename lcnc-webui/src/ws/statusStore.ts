@@ -592,14 +592,18 @@ export function statusValidNow(maxAge: number = STATUS_MAX_AGE_MS): boolean {
   const age = statusAgeMs();
   return age !== undefined && age <= maxAge;
 }
-/** The adopted status as the page SHOWS it: the same, but its age runs from
- *  the page's return (`since`) and a missing stamp counts from the adoption —
- *  a look at another tab dims nothing. */
-export function statusShownCurrent(since: number, maxAge: number = STATUS_MAX_AGE_MS): boolean {
-  const s = _shown;
-  if (!s || !statusFresh.value || s.err !== _errSeq) return false;
-  return _pageNow() - Math.max(s.rx ?? s.at, since) <= maxAge;
+/** The adopted status as the page SHOWS it: the decision's own rule — and for
+ *  `maxAge` after the page's return or a connection's edge the last picture
+ *  too, so a look at another tab dims nothing. Never longer: a page that shows
+ *  "current" while every press is refused would say no reason (Fable F1). */
+export function statusShownCurrent(maxAge: number = STATUS_MAX_AGE_MS): boolean {
+  if (statusValidNow(maxAge)) return true;
+  const s = _shown, now = _pageNow();
+  return !!s && statusFresh.value && s.err === _errSeq && now - _edgeAt <= maxAge
+    && now - Math.max(s.rx ?? s.at, _edgeAt) <= maxAge;
 }
+/** When the page last returned, or a connection opened or closed. */
+let _edgeAt = 0;
 /** What the state words and the gates go by (statusWatch.ts). */
 export const statusCurrent = ref(false);
 
@@ -683,6 +687,7 @@ export function noteVisibility(hidden: boolean): number {
   _visEpoch++;
   _run++;
   _pageHidden = hidden;
+  _edgeAt = _pageNow();
   _admitted = null;
   return _visEpoch;
 }
@@ -695,6 +700,7 @@ export function currentVisEpoch(): number {
 export function noteConnectionEdge(): void {
   _conn++;
   _run++;
+  _edgeAt = _pageNow();
   _admitted = null;
 }
 /** The page's connection epoch (each open and close counts) — telemetry
@@ -1098,7 +1104,7 @@ function _flushPending(): void {
     // an error ends with the ADOPTION of a status received after it: until
     // then the page shows the state from before it (MT806-01)
     if (_pendingErrSeq === _errSeq) lcncError.value = null;
-    if (statusShownCurrent(0)) statusCurrent.value = true;
+    if (statusShownCurrent()) statusCurrent.value = true;
     _pendingStatus = null;
     for (const fn of _adoptListeners) {
       try { fn(st); } catch (e) { console.error("[status] adoption listener failed:", e); }
