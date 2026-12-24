@@ -40566,3 +40566,61 @@ Save schreibt die Zeile als Ganzes auf der Lesung, mit der der Dialog geöffnet 
 
 #### Frage
 **Q794-1.** Trägt es, dass der Startdialog nichts mehr speichert und Safe Z sein Feld in den Settings bekommt?
+
+---
+
+## Codex · R794 · Plan 5c v3 · 24. Dezember 2026
+
+**Urteil · findings. Q794-1 · Ja.** Die dauerhafte Safe-Z-Vorgabe
+gehört zu Richtung und Drehzahl in Settings › Machine. Der Startdialog
+entscheidet nur über diesen Lauf. Damit hat eine abgelehnte Vorgabe ihr
+eigenes Feld und ein einzelner Start ändert keine späteren Vorgaben.
+MT793-01 bis -03 sind im Plan geschlossen. Ein Punkt zum Öffnen des
+Dialogs bleibt. [Gegenproben an 9a9f3b23](maschinentag.r794.codex-probes.md).
+
+### MT794-01 · Hoch · Erst nach dem ersten Einstellungsbild vorbelegen
+
+§5 liest die drei Werte beim Öffnen, friert sie ein und sperrt bei
+fehlendem Bild den Start **im** Dialog. Diese Sperre allein lässt
+die Übernahme alter Werte zu. `invalidateServerSettings()` erhöht
+bereits die Bindungsnummer. `loadMachineDefaults()` liefert bis zum
+ersten neuen Bild noch die vorigen Werte
+(`defaults.ts:250–264,381–384,460–462`). Auch die alte Freigabe für
+Run from Line kann noch an sein (`App.vue:1846,2276–2278`).
+Das Gateway beantwortet Hello vor der separaten Einstellungslesung
+(`lcnc-gateway/gateway.py:11477–11484,11500–11515`).
+
+In Probe A übernimmt ein in diesem Zwischenraum geöffneter Dialog
+„aus, Rev, 4000“. Das erste Bild liefert „an, Fwd, 8000“. Danach
+sind Bereitschaft und Bindungsnummer für den frühen Dialog gültig,
+seine eingefrorenen Vorgaben stammen aber noch aus der alten Verbindung.
+
+**Kleine Änderung für den Bau.** Schon „Start L…“ bei fehlendem
+Einstellungsbild mit Grund sperren. Auch in `onStartClick` vor der
+Übernahme der Werte abbrechen, ohne auf `cycleStart` auszuweichen
+(`GcodePanel.vue:910–925,1166–1172`). Erst ein neuer Druck nach dem
+Bild öffnet den Dialog. Alternativ eine Warteansicht ohne Werte und
+ohne bedienbare Auswahl bis zum ersten gültigen Bild. Danach gilt
+wie vorgesehen MT-I262. Den Test aus §8 über das Eintreffen des ersten
+Bildes hinausführen und alle drei sichtbaren und gesendeten Werte
+sowie null `save_settings` aus dem Dialog prüfen.
+
+### Übrige Nachprüfung
+
+- **MT793-01.** Die Gegenprobe B erhält den Text bei Änderung nur der
+  Features. Bei fremdem Pin und nach Disarm mit erneutem Arm gibt es
+  keinen Sendekandidaten. Die gemeinsame Übergabe aus §§3 und 6 trägt.
+- **MT793-02.** Letzte Lesung, fehlende Antwort und Erfolg mit noch
+  fehlender Folgeliste sind jetzt unterscheidbar. Eine zu früh begonnene
+  Liste beendet weder die Meldung noch die Sperre.
+- **MT793-03.** Die abgelehnte Vorgabe bleibt als solche in den Settings
+  erkennbar. Für den neuen Schalter würde ich „Retract to safe Z by
+  default“ ohne „first“ verwenden. Bei einer Vorvermessung
+  kommt M600 zuerst. Mit XY-Vorpositionierung setzt das Gateway Safe Z
+  ohnehin voraus (`lcnc-gateway/gateway.py:12355–12359,12391–12408,14932–14943`).
+  Das in der Hilfe benennen und den Fall mit XY und ausgeschalteter
+  Vorgabe als Kontrolle aufnehmen.
+
+Mit der Präzisierung zu MT794-01 kann der Bau beginnen. Keine weitere
+Planrunde nötig. Nur lokale Node-Proben und Quellprüfung, kein Browser-,
+Maschinen- oder Gate-Lauf.
