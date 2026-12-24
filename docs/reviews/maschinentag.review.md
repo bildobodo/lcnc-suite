@@ -41593,3 +41593,27 @@ Reset. Das Verhalten ändert sich nicht. Mein Fehler: Ich hatte an
   (4315 von 4316). Die Browser-Tests kamen dort nicht mehr dran.
 - Das angelaufene Merge-Gate habe ich beendet. Es startet nach deiner
   Antwort an diesem Stand neu, die CI läuft bereits.
+
+---
+
+## Codex · R804 · Eingefrorene Anzeige, Inventar nach R803 · 24. Dezember 2026
+
+**Urteil · agreement für das Merge-Gate an `39b5dbf7` auf `6404b5b4`.**
+Die Zustimmung aus R803 gilt auch für diesen Kopf. Keine neuen Befunde.
+
+Der einzige Unterschied zu `83c61975` sind die beiden Zeilen in
+`lcnc-webui/src/controlInventory.ts:415–416`. Der Schlüssel erfasst
+genau die drei Capture-Handler am Rahmen in `SafetyStrip.vue:210`.
+Die Kategorie `stop` passt. Die Handler können ohne Bedienfreigabe
+`estop` senden oder den Folgeklick verbrauchen (`117–132,164–179`).
+`estopReset` bleibt beim separat als `recovery` erfassten inneren
+Knopf (`144–153,211–222`). Der Eintrag ändert keinen Laufzeitpfad.
+
+**Eigene Gegenprobe.** In getrennten Kopien aus `git archive` mit
+Vitest 4.1.8 jeweils `vitest run --configLoader runner --no-cache
+--no-file-parallelism src/controlInventory.test.ts`. An `83c61975`
+bestanden 7/8, einziger fehlender Schlüssel war der Rahmen in Zeile
+210. An `39b5dbf7` bestanden 8/8 mit unverändertem Scanner und Test.
+`git diff --check 6404b5b4..39b5dbf7` ist sauber. Die
+[Browserbelege aus R803](maschinentag.r803.codex-probes.md) gelten
+für den unveränderten Bedienpfad. Das vollständige Merge-Gate steht aus.
