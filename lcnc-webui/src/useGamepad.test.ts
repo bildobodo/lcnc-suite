@@ -6,7 +6,7 @@ import "./testGlobals";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { computed, ref } from "vue";
 import { useGamepad } from "./useGamepad";
-import { GAMEPAD_FALLBACK, type GamepadAction, type GamepadDefaults, type GamepadMapping } from "./defaults";
+import { GAMEPAD_FALLBACK, loadGamepadDefaults, updateServerCache, type GamepadAction, type GamepadDefaults, type GamepadMapping } from "./defaults";
 import type { WsCommand } from "./lcnc";
 import { messages, status, unreadCount } from "./lcncWs";
 import { ACTION_GATES } from "./actionAdmission";
@@ -269,7 +269,7 @@ describe("useGamepad: the pad's reading changes under the hand", () => {
     let clock = performance.now() + 1000;
     const spy = vi.spyOn(performance, "now").mockImplementation(() => clock);
     const out: WsCommand[] = [];
-    const line = ref(runLine), gated = ref(false), can = ref({ ...OPEN, ...perms });
+    const line = ref(runLine), gated = ref(false), can = ref({ ...OPEN, ...perms }), axes = ref(["X", "Y", "Z"]);
     const config = ref<GamepadDefaults>({ ...GAMEPAD_FALLBACK, jogEnabled: true, buttonsEnabled: true,
       mapping: { ...NONE, ...mapping }, profiles: { "test pad": profile() } });
     const p = useGamepad({
@@ -277,12 +277,12 @@ describe("useGamepad: the pad's reading changes under the hand", () => {
       permissions: computed(() => can.value),
       send: c => { out.push(c); }, fire: c => { out.push(c); }, requestStart: () => { out.push({ cmd: "cycle_start" }); },
       startContext: computed(() => ({ activeFile: "/A.ngc", editing: false, loading: false, runLine: line.value })),
-      jogAxisRefusal: () => null, config, axes: computed(() => ["X", "Y", "Z"]), gated,
+      jogAxisRefusal: () => null, config, axes: computed(() => axes.value), gated,
     });
     p.start();
     const tick = (n = 1) => { for (; n > 0; n--) { clock += 300; const f = frame; frame = null; f?.(clock); } };
     tick(2);
-    return { out, line, gated, can, tick, cmds: () => out.map(c => c.cmd),
+    return { out, line, gated, can, axes, tick, cmds: () => out.map(c => c.cmd),
       set: (patch: Partial<GamepadDefaults>) => { config.value = { ...config.value, ...patch }; },
       read: (pr: GamepadDefaults["profiles"][string]) => { config.value = { ...config.value, profiles: { "test pad": pr } }; },
       end: () => { p.stop(); spy.mockRestore(); } };
@@ -450,6 +450,50 @@ describe("useGamepad: the pad's reading changes under the hand", () => {
     stick[0] = 1; r.tick(2);
     r.read(profile()); r.tick(3);
     expect(r.cmds()).toEqual([]);
+    r.end();
+  });
+
+  // R799 MT-I282: an axis the machine has not (yet) is not the stick's rest
+  it.each([
+    ["the axis list arrives late", [], false, []],
+    ["a machine without Y: X joins a held Y", ["X", "Z"], false, []],
+    ["a machine without Y: Y let go first", ["X", "Z"], true, ["jog_cont"]],
+  ] as const)("a stick held since the gate was closed, %s", (_n, list, rest, want) => {
+    const r = rig({});
+    r.axes.value = [...list];
+    r.can.value = { ...r.can.value, jog: false };
+    stick[1] = 1; r.tick(2);
+    r.can.value = { ...r.can.value, jog: true }; r.tick(2);
+    if (list.length === 0) r.axes.value = ["X", "Y", "Z"];
+    else {
+      if (rest) { stick[1] = 0; r.tick(); }
+      stick[0] = 1;
+    }
+    r.tick(2);
+    expect(r.cmds()).toEqual(want);
+    stick.fill(0); r.tick(); r.out.length = 0;
+    stick[0] = 1; r.tick();
+    expect(r.cmds(), "from its rest it jogs").toEqual(["jog_cont"]);
+    r.end();
+  });
+
+  // R799 MT-I283: read back from the server's settings, equal values in
+  // another key order are the same reading
+  it.each([
+    ["the same", (p: GamepadDefaults["profiles"][string]) => p, false],
+    ["the buttons in another order", (p) => ({ ...p, buttons: Object.fromEntries(Object.entries(p.buttons).reverse()) }), false],
+    ["a stick's fields in another order", (p) => ({ ...p, sticks: { ...p.sticks, lx: { sign: 1, index: 0 } } }), false],
+    ["another direction", (p) => ({ ...p, sticks: { ...p.sticks, lx: { index: 0, sign: -1 } } }), true],
+  ] as [string, (p: GamepadDefaults["profiles"][string]) => GamepadDefaults["profiles"][string], boolean][])("a running jog, the profile read again: %s", (_n, change, ends) => {
+    const r = rig({});
+    const load = (pr: GamepadDefaults["profiles"][string]) => {
+      updateServerCache({ gamepad: { ...GAMEPAD_FALLBACK, jogEnabled: true, buttonsEnabled: true, mapping: { ...NONE }, profiles: { "test pad": pr } } });
+      r.set(loadGamepadDefaults());
+    };
+    load(profile()); r.tick();
+    stick[0] = 1; r.tick(2);
+    load(change(profile())); r.tick(3);
+    expect(r.cmds()).toEqual(ends ? ["jog_cont", "jog_lease_end"] : ["jog_cont"]);
     r.end();
   });
 

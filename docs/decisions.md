@@ -13215,7 +13215,7 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Tests.** `fieldState.test.ts`, `textEntry.test.ts`, `otherDevices.test.ts`, `field-states.spec.ts`, `devices.spec.ts`, `run-hold.spec.ts`, `select-writes.spec.ts`.
 
-## 2026-12-24 — The space bar and the gamepad start nothing while a line is selected (Codex R795 Q795-1, plan v2)
+## 2026-12-24 — The space bar and the gamepad start nothing while a line is selected (Codex R795 Q795-1, plan v3)
 
 **What was open.** With a line selected the Start button reads "Start L3" and opens the Run-from-line dialog. The space bar and the gamepad's Start knew nothing of the selection and ran the program from its top. That was so from the beginning; the selection only made it look different.
 
