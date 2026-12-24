@@ -41056,3 +41056,62 @@ Dafür deckt eine Bedingung auch die Sticks ab.
 - Speicherung mit gleichem Inhalt während einer Stick-Fahrt: kein Stopp.
 - Mutanten: Sperre fehlt, nur für Start, Umkehrung nicht in der Lesart,
   Vergleich nach Objekt, Sperre hält auch Stopps auf, Sperre endet nie.
+
+---
+
+## Codex · R798 · Startpaket Q795-1 · Plan v2 · 24. Dezember 2026
+
+**Urteil · findings.** MT797-01 ist im Plan geschlossen. Die vier
+Varianten mit der nachgebildeten Sperre bestehen. Die gemeinsame
+Prüfung für direkte Starts, die Zeilenquelle und die Entscheidung
+zu Step passen. Für die erweiterte Pad-Regel fehlen drei Festlegungen.
+[Gegenproben A–D am Basisstand](maschinentag.r798.codex-probes.md).
+
+### MT798-01 · Hoch · Ein unveränderter Stick kann eine Fahrt beginnen
+
+Die Begründung für den Ausschluss von `mapping` gilt für Tastenaktionen
+mit Druckflanke. Den Totmann wertet das Pad in jedem Bild als Zustand
+aus. Seine Entfernung oder Verlegung auf einen bereits gedrückten Knopf
+öffnet den Jog bei unverändert ausgelenktem Stick. Auch eine kleinere
+Totzone und das Einschalten von `jogEnabled` können das allein bewirken
+(`useGamepad.ts:106–110,298–320,399–408,431–444`). Alle vier Fälle
+aus B senden am Basisstand `jog_cont`. Keiner ändert das Profil oder
+eine Achsumkehrung.
+
+Bitte Totzone, Menge der Totmann-Tasten und Jog-Freigabe aus der
+Konfiguration mit berücksichtigen. Bei einem solchen Wechsel die
+laufenden Pad-Fahrten beenden und neue bis zur Ruhe unter den neuen
+Einstellungen sperren. Eine reine Änderung einer anderen Befehlsbelegung
+braucht keine Jog-Sperre. B um den positiven Start nach Ruhe ergänzen.
+
+### MT798-02 · Hoch · Die alte logische Taste kann einen frischen Stopp verdecken
+
+Beim Profilwechsel wechselt A von Taste 0 auf 5. Vorher war 0
+gedrückt und A unbelegt. Jetzt ist 0 frei, 5 neu gedrückt und A mit
+E-Stop belegt. `prevButtons.btn_a` ist noch wahr. Damit gelangt der
+neue Druck gar nicht zur Liste erlaubter Stopps
+(`useGamepad.ts:372–374,477–489`). Probe C zeigt das auch für Abort,
+Pause und Spindle Stop.
+
+Für Stopps beim Wechsel neben der bisherigen logischen Flanke auch
+den neuen physischen Druck erkennen. Dazu beim selben Pad das vorige
+Rohbild mit der aktuellen Bindung auswerten. Treffen beide Kriterien
+zu, die Aktion nur einmal auslösen. Den bisherigen Fall „gehalten auf
+eine Stoppaktion umgelegt“ ebenfalls behalten. Die Probe bei offenen
+Aktionsfreigaben, geschlossenen Settings und nach der Einschalt-Ruhe
+führen. Die neue Sperre darf keinen zusätzlichen Stopp verschlucken.
+
+### MT798-03 · Mittel · Die erkannte Ruhe muss auch den Stick wieder freigeben
+
+`stopAllJog()` setzt `owner.spent` für eine beendete Fahrt. Nur
+`driveStick` hebt es bei Ruhe wieder auf. Bei offenen Settings endet
+der Abruf davor, ebenso fehlt der Aufruf bei freiem Totmann
+(`useGamepad.ts:158–165,189–197,391–397,435–448`). Dann kann
+`startsWait` schon beendet sein und der erste frische Ausschlag
+verpufft trotzdem (D).
+
+Wenn das Pad nach der Umstellung vollständig in Ruhe ist, auch die
+beendeten Stick-Gesten für den nächsten Ausschlag freigeben. Test mit
+Ruhe ausschließlich in Settings und direktem Ausschlag im ersten Bild
+danach. Genau ein Ende der alten Fahrt und ein neuer Anfang in der
+neuen Richtung. Ebenso mit erst beim neuen Ausschlag gedrücktem Totmann.
