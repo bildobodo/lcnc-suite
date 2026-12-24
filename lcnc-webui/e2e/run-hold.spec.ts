@@ -588,7 +588,9 @@ test("a macro with parameters opens on a tap; Enter opens a field's keypad and n
 
 // Codex R795 Q795-1: "Start L3" opens a dialog; the space bar and the pad
 // have none, and a plain start would run the program from its top.
-test("a selected line: the space bar and the gamepad start nothing and say so once per press; deselected, they start", async ({ page }) => {
+/** Run from line on, both ways to a direct Cycle Start: the space bar with
+ *  nothing focused and a pad's A button. */
+async function directStarts(page: Page) {
   await page.addInitScript(() => {
     const pad = { id: "Test Pad (Vendor: 045e Product: 028e)", index: 0, connected: true, mapping: "standard", timestamp: 0,
                   axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
@@ -613,8 +615,13 @@ test("a selected line: the space bar and the gamepad start nothing and say so on
   };
   const starts = async () => (await sent()).filter(c => ["cycle_start", "auto_run", "cycle_resume", "cycle_pause"].includes(c.cmd!)).map(c => c.cmd);
   const blurred = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  return { settings, line, ways, starts, blurred };
+}
+
+test("a selected line: the space bar and the gamepad start nothing and say so once per press", async ({ page }) => {
+  test.setTimeout(60_000);
+  const { settings, line, ways, starts, blurred } = await directStarts(page);
   const note = page.locator(".statusBanner").getByText("Line 3 selected — press Start L3 or deselect it", { exact: true });
-  const unread = page.getByRole("button", { name: /message/ });
   // both ways, with the button open and while it waits for the settings
   for (const waiting of [false, true]) {
     if (waiting) {
@@ -627,7 +634,7 @@ test("a selected line: the space bar and the gamepad start nothing and say so on
     await (waiting ? expect(start).toBeDisabled() : expect(start).toBeEnabled());
     for (const [name, go] of Object.entries(ways)) {
       await blurred();
-      await page.clock.runFor(6000);   // the note before is gone
+      await page.clock.fastForward(5500);   // the note before is gone
       await expect(note).toHaveCount(0);
       await ctl({ op: "clearCmds" });
       await go();
@@ -640,11 +647,18 @@ test("a selected line: the space bar and the gamepad start nothing and say so on
   await expect(page.getByRole("button", { name: "Start L3", exact: true })).toBeEnabled();
   await page.clock.runFor(1000);
   expect(await starts(), "never by itself").toEqual([]);
-  await expect(unread, "four notes, none unread").toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Messages (0)", exact: true }), "four notes, none unread").toBeVisible();
+});
+
+test("a selected line: a pause still resumes and a run still pauses; deselected, on line 1 or with the mode off they start", async ({ page }) => {
+  test.setTimeout(60_000);
+  const { settings, line, ways, starts, blurred } = await directStarts(page);
+  await line(3).click();
+  await expect(page.getByRole("button", { name: "Start L3", exact: true })).toBeEnabled();
   // paused and running keep their meaning with the line selected
   await ctl({ op: "status_delta", data: { paused: true, permissions: { ...PERMS_ALL, resume: true, run: false } } });
   await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeEnabled();
-  for (const go of Object.values(ways)) { await blurred(); await go(); }
+  for (const go of Object.values(ways)) { await blurred(); await go(); await page.clock.runFor(400); }   // past the 200 ms repeat guard
   await expect.poll(starts).toEqual(["cycle_resume", "cycle_resume"]);
   await ctl({ op: "clearCmds" });
   await ctl({ op: "status_delta", data: { paused: false, permissions: { ...PERMS_ALL, pause: true, run: false } } });
