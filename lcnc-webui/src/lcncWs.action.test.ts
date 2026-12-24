@@ -32,7 +32,7 @@ vi.mock("./ws/wsTransport", async (orig) => ({
   captureArmedForResume: () => {},
 }));
 
-import { clearAllMessages, connectWs, messages, send, sendStop } from "./lcncWs";
+import { clearAllMessages, connectWs, lastSendRefusal, messages, send, sendStop } from "./lcncWs";
 import { resetOnClose } from "./ws/statusStore";
 import { receiveStatus, visiblePage } from "./testStatus";
 import { resetActionTelemetry } from "./actionTelemetry";
@@ -62,6 +62,19 @@ describe("an action sent through send()", () => {
     send({ cmd: "set_feed_override", scale: 1 });
     expect(last().track).toBe(false);
     expect(last().reqId).toBeUndefined();
+  });
+
+  it("on an old status only what stops or switches off reaches the worker (status truth S3)", () => {
+    vi.advanceTimersByTime(2100);
+    sent.length = 0;
+    expect([send({ cmd: "cycle_start" }), send({ cmd: "estop_reset" }), send({ cmd: "machine_on" })]).toEqual([null, null, null]);
+    expect(lastSendRefusal()).toMatch(/not current/);
+    expect(sent.filter(s => s.cmd !== "heartbeat")).toEqual([]);
+    send({ cmd: "cycle_pause" }); send({ cmd: "machine_off" }); send({ cmd: "estop" });
+    expect(sent.map(s => s.cmd).filter(c => c !== "heartbeat")).toEqual(["cycle_pause", "machine_off", "estop"]);
+    expect(lastSendRefusal()).toBeNull();
+    receiveStatus({}); vi.advanceTimersByTime(16);
+    expect(send({ cmd: "cycle_start" }), "a new status opens it").not.toBeNull();
   });
 
   it("its row carries the worker's sent word and the reply", () => {

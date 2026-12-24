@@ -319,6 +319,7 @@ test("S4c: a re-check refused while hidden starts ONCE at the first fresh status
   expect((await gate(page)).admitted).toBe(true);
   const s0 = (await activity(page)).starts;
   await ctl({ op: "quiet", on: true });
+  await ctl({ op: "cadence", on: false });   // the first fresh status is this test's
   await recheckRefusedWhileHidden(page, -5);
   let g = await gate(page);
   expect([g.admitted, g.owed, (g.refused.auto ?? 0) > 0], "closed, owed, refused").toEqual([false, true, true]);
@@ -342,6 +343,7 @@ test("S4a: hidden idle, the machine starts a run, the tab shows: a due re-check,
   await expect.poll(async () => (await activity(page)).result, { timeout: 60_000 }).toBe(true);
   const s0 = (await activity(page)).starts;
   await ctl({ op: "quiet", on: true });
+  await ctl({ op: "cadence", on: false });   // the first fresh status is this test's
   await recheckRefusedWhileHidden(page, -6);
   // the machine starts while the tab is hidden: the mock sends it no status
   await ctl({ op: "status_delta", data: { interp_state: 2, task_mode: 2, is_enabled: true, enabled: true, motion_line: 7 } });
@@ -365,6 +367,7 @@ test("S4a: hidden idle, the machine starts a run, the tab shows: a due re-check,
   expect((await activity(page)).starts, "no idle check in a run").toBe(s0);
   // the run ends: the idle check follows
   await ctl({ op: "quiet", on: false });
+  await ctl({ op: "cadence" });
   await ctl({ op: "status_delta", data: { interp_state: 1, task_mode: 1 } });
   await expect.poll(async () => (await activity(page)).starts, { timeout: 15_000 }).toBe(s0 + 1);
 });
@@ -375,6 +378,7 @@ test("S4d: hidden again before the fresh status drops the release; a frame of an
   await expect.poll(async () => (await activity(page)).result, { timeout: 60_000 }).toBe(true);
   const s0 = (await activity(page)).starts;
   await ctl({ op: "quiet", on: true });
+  await ctl({ op: "cadence", on: false });   // the first fresh status is this test's
   await recheckRefusedWhileHidden(page, -7);
   await setHidden(page, false);
   await setHidden(page, true);              // hidden again before any status

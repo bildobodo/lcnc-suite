@@ -522,9 +522,11 @@ function broadcast(frame) {
 // re-parse) is a LEVEL, as in the gateway: it rides every tick until the next
 // ordinary status — an echo, a scripted delta — ends it.
 let rawLevels = {};
+// {op: "cadence", on: false}: no tick — the spec sends every status itself
+let cadence = true;
 const NOT_LEVELS = new Set(["type", "data", "vis_epoch", "__visEpoch", "errors", "timing"]);
 setInterval(() => {
-  if (errorStands) return;
+  if (errorStands || !cadence) return;
   for (const client of wss.clients)
     if (client.session !== undefined) sendTo(client, { ...withEnvelope({ type: "status_delta", armed: state.armed }), ...rawLevels, data: {} }, true);
 }, 200).unref();
@@ -925,6 +927,8 @@ ctlWss.on("connection", (ws) => {
         ...(m.visEpoch !== undefined ? { __visEpoch: m.visEpoch } : {}) }));
     } else if (m.op === "quiet") {
       quiet = m.on === true;
+    } else if (m.op === "cadence") {
+      cadence = m.on !== false;
     } else if (m.op === "hb_answer") {
       // quiet mode answers no heartbeat on its own: this answers each
       // client's latest one (a status_delta with its timing, as the gateway's)
@@ -951,6 +955,7 @@ ctlWss.on("connection", (ws) => {
       quiet = false;
       errorStands = false;
       rawLevels = {};
+      cadence = true;
       refuseWs = false;
       withholdStatus = false;
       replies = {};

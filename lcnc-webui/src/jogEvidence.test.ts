@@ -62,9 +62,13 @@ describe("jogEvidence", () => {
     const scroller = (l: number, r: number): El => ({ box: [l, 0, r, 800], text: "", data: {}, sel: "", over: "auto" });
     expect(cut([300, 100, 360, 120], scroller(200, 340))).toBe(JOG_NOT_SHOWN);
     expect(cut([300, 100, 360, 120], scroller(200, 900))).toBeNull();
-    const pinned: El = { box: [0, 0, 330, 800], text: "", data: {}, sel: ".safetyStrip" };
-    page = [...value("card", 0, "1.000", [300, 100, 360, 120]), pinned];
-    expect(jogEvidence([0]), "partly under the pinned section").toBe(JOG_NOT_SHOWN);
+    const under = (box: Box) => {
+      page = [...value("card", 0, "1.000", [300, 100, 360, 120]), { box, text: "", data: {}, sel: ".safetyStrip" }];
+      return jogEvidence([0]);
+    };
+    expect(under([340, 0, 700, 800]), "the figure partly under the pinned section").toBe(JOG_NOT_SHOWN);
+    expect(under([0, 0, 290, 800]), "its name partly under it").toBe(JOG_NOT_SHOWN);
+    expect(under([0, 0, 270, 800]), "beside it").toBeNull();
     page = value("card", 0, "1.000").slice(0, 1);
     expect(jogEvidence([0]), "no name beside it").toBe(JOG_NOT_SHOWN);
   });
