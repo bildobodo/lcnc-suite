@@ -574,8 +574,9 @@ let _errSeq = 0;
 let _pendingErrSeq = -1;
 let _run = 0;
 /** The number of this unbroken run of valid status: every gap — an error, a
- *  closed connection, a hidden page, an adoption that came too late — begins
- *  another one. A press that began in one run is no press of the next. */
+ *  closed connection, a hidden page, an adoption that came too late or proves
+ *  nothing (another epoch's, no receipt; Codex R808 MT-I289) — begins another
+ *  one. A press that began in one run is no press of the next. */
 export function statusRun(): number { return _run; }
 const _pageNow = () => performance.timeOrigin + performance.now();
 /** How long ago the adopted status was received (page's clock, an upper
@@ -1101,6 +1102,7 @@ function _flushPending(): void {
     if (_shown && now - (_shown.rx ?? _shown.at) > STATUS_MAX_AGE_MS) _run++;
     _shown = { conn: _pendingConn, epoch: typeof st.vis_epoch === "number" ? st.vis_epoch : null,
                err: _pendingErrSeq, rx: lastRxPage, at: now };
+    if (!statusValidNow()) _run++;
     // an error ends with the ADOPTION of a status received after it: until
     // then the page shows the state from before it (MT806-01)
     if (_pendingErrSeq === _errSeq) lcncError.value = null;

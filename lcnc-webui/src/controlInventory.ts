@@ -410,7 +410,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
   "SafetyStrip.vue|MachineBtn:arm|@click=emit('arm', !armed)":
     ["recovery", "Arm / Disarm: the authorization itself"],
-  "SafetyStrip.vue|MachineBtn:estop|@click=onEstopClick @keydown=onEstopKeydown @keyup=onEstopKeyup @pointerdown=onEstopPointerDown":
+  "SafetyStrip.vue|MachineBtn:estop|@click=onEstopClick @keydown=estopKeys.onKeydown @keyup=estopKeys.onKeyup @pointerdown=onEstopPointerDown":
     ["recovery", "E-Stop (always; acts on the PRESS and owns it — the same press never becomes a Reset, plan P1a) / E-Stop Reset on the release (disabled unless canResetEstop: armed; the gateway also refuses it while a trip is unacknowledged — one recovery map for both is package D, BG-11)"],
   "SafetyStrip.vue|MachineBtn:machineOn|@click=onPowerClick @keydown=powerPress.onKeydown @keyup=powerPress.onKeyup @pointerdown=powerPress.onPointerdown":
     ["dynamicGate", "Power: its Gate is `safety` while the shown status is current, `armed` while it is old — then Power off only (status truth S3); closed without arm either way"],

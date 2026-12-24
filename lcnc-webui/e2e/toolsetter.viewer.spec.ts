@@ -157,12 +157,14 @@ test("G49 with a tool in the spindle: the HUD says Off and warns, a pin marks th
   await ctl({ op: "status_delta", data: { tool_offset: nine(0), gcodes: [-1, 0, 170, 400, 490, 540, 800, 900, 940, 210] } });
   await expect.poll(async () => (await pin())?.visible ?? null).toBe(true);
   await ctl({ op: "quiet", on: true });
+  await ctl({ op: "cadence", on: false });   // not even the tick (Codex R808 MT-I292)
   for (const on of [false, true]) {
     await ctl({ op: "raw", frame: { type: "settings_changed", settings: { viewer: { layers: { tool: on } } } } });
     await expect.poll(async () => (await pin())?.visible ?? null, { message: `Tool layer ${on ? "on" : "off"}: the pin without a status`, timeout: 3_000 }).toBe(on);
     // the HUD line stands with the tool layer hidden too (speeds plan S3)
     await expect(warnLine).toContainText("T13 length not in effect — G49");
   }
+  await ctl({ op: "cadence", on: true });
   await ctl({ op: "quiet", on: false });
 });
 

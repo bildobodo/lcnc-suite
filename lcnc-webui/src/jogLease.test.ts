@@ -14,10 +14,11 @@ let frameHandler: ((msg: Record<string, unknown>) => void) | null = null;
 let reqSeq = 0;
 const connected = ref(true);
 const messages: string[] = [];
+const refusals: (string | null)[] = [];       // what lcncWs' send() would answer
 
 vi.mock("./lcncWs", () => ({
   connected,
-  send: (c: { cmd: string }) => { wire.push(c); return `r${++reqSeq}`; },
+  send: (c: { cmd: string }) => { wire.push(c); refusals.push(sendRefusal(c as Parameters<typeof sendRefusal>[0])); return `r${++reqSeq}`; },
   awaitReply: (reqId: string, ms: number) => new Promise(resolve => {
     const t = setTimeout(() => resolve(null), ms);
     replies.set(reqId, (r) => { clearTimeout(t); resolve(r); });
@@ -36,6 +37,7 @@ vi.mock("./ws/statusStore", () => ({ statusAgeMs: () => 5, pushMessage: (_k: num
 vi.mock("./ws/telemetry", () => ({ emitTelemetry: () => {} }));
 
 const lease = await import("./jogLease");
+const { sendRefusal } = await import("./commandDirection");
 
 type Ended = { why: string; text: string };
 function gesture(name = "g") {
@@ -50,7 +52,7 @@ const renewals = () => wire.filter(c => c.cmd === "jog_renew");
 
 beforeEach(() => {
   vi.useFakeTimers();
-  wire.length = 0; messages.length = 0; replies.clear();
+  wire.length = 0; refusals.length = 0; messages.length = 0; replies.clear();
   connected.value = true;
   shown = null; frozen = null; asked.length = 0;
   lease._resetJogLeasesForTest();
@@ -58,6 +60,12 @@ beforeEach(() => {
 afterEach(() => { lease._resetJogLeasesForTest(); vi.useRealTimers(); });
 
 describe("renewal from the main thread's timer", () => {
+  it("a renewal goes out of the look that proved it, from nowhere else (Codex R808)", () => {
+    const a = gesture();
+    vi.advanceTimersByTime(lease.RENEW_MS);
+    expect(refusals, "in its look").toEqual([null]);
+    expect(sendRefusal({ cmd: "jog_renew", ids: [a.id] }), "alive, not proven now").not.toBeNull();
+  });
   it("one jog_renew every RENEW_MS names every live lease, none once they ended", () => {
     const a = gesture("a");
     const b = gesture("b");

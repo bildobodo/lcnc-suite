@@ -38,6 +38,7 @@ Object.defineProperty(globalThis, "navigator", {
 const DPAD_UP = 12, DPAD_RIGHT = 15, LB = 4;
 
 const jogOpen = ref(true);
+const overlay = ref(false);   // a settings dialog is open
 function setup(step: number, closed: number[] = [], deadMan = false) {
   const sent: WsCommand[] = [];
   const jogIncrement = ref(step);
@@ -52,7 +53,7 @@ function setup(step: number, closed: number[] = [], deadMan = false) {
     permissions: computed(() => ({ jog: jogOpen.value, run: true, zero: true, override: true, abort: true, pause: false, resume: false, spindleStop: true })),
     send: (c) => { sent.push(c); }, fire: () => {}, requestStart: () => {},
     startContext: computed(() => ({ activeFile: null, editing: false, loading: false })), jogAxisRefusal: (a) => closed.includes(a) ? "Gantry axis — jog it after Home All" : null, config,
-    axes: computed(() => ["X", "Y", "Z"]), gated: ref(false),
+    axes: computed(() => ["X", "Y", "Z"]), gated: overlay,
   });
   pad_.start();
   const tick = (t = performance.now()) => { const f = frame; frame = null; f?.(t); };
@@ -61,7 +62,7 @@ function setup(step: number, closed: number[] = [], deadMan = false) {
 }
 
 beforeEach(() => {
-  pressed.fill(false); stick.fill(0); frame = null; notShown = null; jogOpen.value = true;
+  pressed.fill(false); stick.fill(0); frame = null; notShown = null; jogOpen.value = true; overlay.value = false;
   // the lease renewal timer (jogLease.ts) stays still: a test's frames are
   // the pad's, and this test has no connection to renew through
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
@@ -361,6 +362,17 @@ describe("useGamepad under an old status (status truth S3 / S4a)", () => {
     expect(sent).toEqual([]);
     stick[0] = 0; tick(); stick[0] = 1; tick();
     expect(sent).toEqual([cont(0, 10)]);
+  });
+  it("a stick deflected behind a settings dialog starts nothing when it closes — only from rest (Codex R808 MT-I290)", () => {
+    for (const i of [0, 1, 3]) {
+      const { sent, tick } = setup(0);
+      overlay.value = true; stick[i] = 1; tick(); tick();
+      overlay.value = false; tick(); tick();
+      expect(sent, `raw axis ${i}`).toEqual([]);
+      stick[i] = 0; tick(); stick[i] = 1; tick();
+      expect(sent.length, `raw axis ${i}, from rest`).toBe(1);
+      stick[i] = 0; tick();
+    }
   });
   it("a gate that closes and opens again never frees a spent stick that is still deflected", () => {
     const { sent, tick } = setup(0);

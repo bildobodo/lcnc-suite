@@ -165,6 +165,15 @@ export function useGamepad(deps: {
     for (const c of dpadJogs.endAll()) deps.send(c);
   }
 
+  /** A stick deflected while no jog may start — the gate closed, a settings
+   *  dialog open (Codex R808 MT-I290) — is spent until it is back at rest: the
+   *  way opening again starts nothing. */
+  function spendDeflected(l: LogicalState): void {
+    const out = (v: number) => applyDeadZone(v, deps.config.value.deadZone) !== 0;
+    sticks.left.spent = out(l.sticks.lx) || out(l.sticks.ly);
+    sticks.right.spent = out(l.sticks.rz);
+  }
+
   // A stick gesture keeps the maximum speed it started with (button gates
   // BG-05): the jog speed is a free preselection for the NEXT jog, and a
   // slider moved mid-gesture must not speed up a running one. Taken when the
@@ -391,6 +400,7 @@ export function useGamepad(deps: {
     // When gated (settings open), stop any active jogs and skip all commands
     if (gated) {
       stopAllJog();
+      spendDeflected(logical);
       // Still update prevButtons for edge detection continuity
       prevButtons = logical.buttons;
       return;
@@ -447,10 +457,7 @@ export function useGamepad(deps: {
       stopAllJog();
       // a stick deflected while the gate is closed is spent until rest: the
       // gate opening again (an old status that recovers) starts nothing
-      if (!canJog) {
-        sticks.left.spent = lx !== 0 || ly !== 0;
-        sticks.right.spent = rz !== 0;
-      }
+      if (!canJog) spendDeflected(logical);
     }
 
     // ── D-pad → discrete jog ──

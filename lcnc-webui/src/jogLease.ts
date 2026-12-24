@@ -191,7 +191,9 @@ function renewTick(): void {
     if ((_said = jogEvidence([...l.axes.keys()])) !== null) endFromOutside(l.id, "display", LEASE_DISPLAY_TEXT, true);
   }
   if (live.size === 0) return;
-  send({ cmd: "jog_renew", ids: [...live.keys()].slice(0, RENEW_IDS_MAX) });
+  const ids = [...live.keys()].slice(0, RENEW_IDS_MAX);
+  _proven = new Set(ids);        // just above, in this very look
+  try { send({ cmd: "jog_renew", ids }); } finally { _proven = new Set(); }
 }
 
 function idleCheck(): void {
@@ -222,7 +224,10 @@ export function onLeaseExpiredFrame(msg: { id?: unknown; axes?: unknown; stop_fa
   else endFromOutside(msg.id, "expired", LEASE_EXPIRED_TEXT, false);
 }
 
-setRenewCheck(id => live.has(id));
+// A renewal goes out only for the leases whose position THIS look has just
+// proven: that a lease lives says nothing about the display (Codex R808).
+let _proven: ReadonlySet<number> = new Set();
+setRenewCheck(id => _proven.has(id));
 setJogLeaseFrameHandler(onLeaseExpiredFrame);
 watch(connected, (on) => { if (!on) connectionGone(); });
 

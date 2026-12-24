@@ -363,6 +363,7 @@ test("a lost and restored WebGL context draws the scene again, at rest too (Fabl
   expect(await shownNow(), "after the jitter the labels are still pending").toBe("pending");
   // AT REST — no status at all — the restore alone must bring the picture back
   await ctl({ op: "quiet", on: true });
+  await ctl({ op: "cadence", on: false });
   await ctx("restore");
   await framesDrawn(page, 3);
   await settled(page);
@@ -372,6 +373,7 @@ test("a lost and restored WebGL context draws the scene again, at rest too (Fabl
   expect(before - lost, "losing the context empties the canvas (the guard can see a missing picture)").toBeGreaterThan(0.02);
   expect(restored - lost, "the restored canvas shows the scene again, at rest").toBeGreaterThan((before - lost) * 0.8);
   // and its reference is the restored frame: jitter after it draws nothing
+  await ctl({ op: "cadence", on: true });
   await ctl({ op: "quiet", on: false });
   const s0 = await stats(page);
   await stream(page, 30, () => { const j = [noise(0.002), noise(0.002), noise(0.002)]; return { joint_pos: j, machine_pos: j }; });

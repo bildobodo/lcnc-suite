@@ -52,6 +52,7 @@ import { simRows, simView, claimSimActions, SIM_FILTER_KINDS, SIM_SPEEDS, type S
 import { beginSentence, depTimeSentence, type RunBegin } from "./viewer/startDep";
 import { checkCard, type CheckContext } from "./viewer/checkContext";
 import type { ToolHeaderScan } from "./viewer/programToolHeader";
+import { EntrySettle, movedFrom } from "./viewer/entrySettle";
 import MachineToggle from "./MachineToggle.vue";
 
 const props = defineProps<{
@@ -478,38 +479,18 @@ watch(shownPreviewInvalid, bad => { if (bad) exitSim(); });
 // Outside sim a kept entry track built from ANOTHER pose is stale: once the
 // machine has held its new pose this long, rebuild the entry move from it and
 // re-check the segment (milliseconds — ThreeViewer's side sweep). Not per
-// status tick: a rebuild copies the whole track. The wait begins anew when the
-// machine left the pose it is held at — never with a mere status: the gateway
-// sends one every 200 ms at a standstill, and no wait of 500 ms ever ended.
-const ENTRY_SETTLE_MS = 500;
-let _entrySettleTimer: ReturnType<typeof setTimeout> | undefined;
-let _settlePose: number[] | null = null;   // where the running wait began
-function _movedFrom(pose: number[], jp: unknown): jp is number[] {
-  if (!Array.isArray(jp) || !pose.length) return false;
-  for (let i = 0; i < jp.length; i++) {
-    const base = pose[i];
-    if (base != null && Math.abs((jp[i] ?? 0) - base) > MOTION_EXIT_THRESHOLD) return true;
-  }
-  return false;
-}
+// status tick: a rebuild copies the whole track (viewer/entrySettle.ts).
+const entrySettle = new EntrySettle(MOTION_EXIT_THRESHOLD, 500, () => {
+  const now = st.value.joint_pos;
+  if (simMode.value || running.value || !entryTrack.value || !Array.isArray(now)) return;
+  _baseJoints = [...now];
+  _buildEntryTrack();
+  if (track.value) emit("check-entry", track.value, baseTrack.value);
+});
 watch(st, (d) => {
-  const jp = d.joint_pos;
   if (simMode.value) {
-    if (_movedFrom(_baseJoints, jp)) exitSim();
-    return;
-  }
-  if (!entryTrack.value || !_movedFrom(_baseJoints, jp)) return;
-  if (_settlePose && !_movedFrom(_settlePose, jp)) return;   // held there: the wait runs on
-  clearTimeout(_entrySettleTimer);
-  _settlePose = [...jp];
-  _entrySettleTimer = setTimeout(() => {
-    _settlePose = null;
-    const now = st.value.joint_pos;
-    if (simMode.value || running.value || !entryTrack.value || !Array.isArray(now)) return;
-    _baseJoints = [...now];
-    _buildEntryTrack();
-    if (track.value) emit("check-entry", track.value, baseTrack.value);
-  }, ENTRY_SETTLE_MS);
+    if (movedFrom(_baseJoints, d.joint_pos, MOTION_EXIT_THRESHOLD)) exitSim();
+  } else if (entryTrack.value) entrySettle.note(_baseJoints, d.joint_pos);
 });
 
 /** ---------- playback (distance-proportional, v1) ---------- */
@@ -1106,7 +1087,7 @@ const clashBands = computed(() => {
 onUnmounted(() => {
   cancelAnimationFrame(raf);
   clearTimeout(_wcsCheckTimer);
-  clearTimeout(_entrySettleTimer);
+  entrySettle.drop();
   exitSim();
 });
 

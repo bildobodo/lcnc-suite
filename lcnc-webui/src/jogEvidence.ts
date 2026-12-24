@@ -10,7 +10,10 @@
 // that says which axis it is, in the same place. One place readable as a whole
 // (value and name inside every scroller, the window, and not under the pinned
 // Safety section) is enough — and no place on screen may contradict: two
-// numbers of which one is wrong are no position.
+// numbers of which one is wrong are no position, and a name that says another
+// axis than the index is now makes its number wrong. "On screen" is what the
+// operator sees: a finger zoom leaves a part of the page (`visualViewport`),
+// and content wider than its box is cut (Codex R808 MT-I291).
 //
 // Equal digits are evidence as long as statuses come: an axis that stands. A
 // display that froze at a standstill is noticed at the renewal after the first
@@ -20,6 +23,7 @@
 // shown work position does not follow the joints, so its digits prove nothing
 // there; the age of the status and the lease still hold.
 import { fmtAxisValue, fmtCoord } from "./format";
+import { viewerInit } from "./ws/bulkData";
 import { status, statusValidNow } from "./ws/statusStore";
 
 /** How old the adopted status may be under a jog (ms) — provisional: to be
@@ -40,9 +44,11 @@ function onScreen(el: HTMLElement): "whole" | "part" | "none" {
   if (el.getClientRects().length === 0) return "none";   // it or a parent is not rendered
   if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return "none";
   const r = el.getBoundingClientRect();
-  let whole = !(el instanceof HTMLInputElement) || el.scrollWidth <= el.clientWidth + EDGE;
+  let whole = el.scrollWidth <= el.clientWidth + EDGE;
   const within = (b: Box) => { if (!inside(r, b)) whole = false; return meets(r, b); };
   if (!within({ left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })) return "none";
+  const v = window.visualViewport;
+  if (v && !within({ left: v.offsetLeft, top: v.offsetTop, right: v.offsetLeft + v.width, bottom: v.offsetTop + v.height })) return "none";
   for (let p = el.parentElement; p; p = p.parentElement) {
     const s = getComputedStyle(p);
     if ((s.overflowX !== "visible" || s.overflowY !== "visible") && !within(p.getBoundingClientRect())) return "none";
@@ -59,6 +65,7 @@ function onScreen(el: HTMLElement): "whole" | "part" | "none" {
 
 function drawn(axis: number, value: unknown): "right" | "wrong" | "unreadable" {
   let readable = false;
+  const letter = viewerInit.value?.axes?.[axis];
   for (const el of document.querySelectorAll<HTMLElement>(`[data-pos-axis="${axis}"]`)) {
     const seen = onScreen(el);
     if (seen === "none") continue;
@@ -66,7 +73,12 @@ function drawn(axis: number, value: unknown): "right" | "wrong" | "unreadable" {
     const write = WRITES[place];
     const text = (el instanceof HTMLInputElement ? el.value : el.textContent ?? "").trim();
     if (!write || typeof value !== "number" || !Number.isFinite(value) || text !== write(value, el.dataset.posLetter ?? "")) return "wrong";
-    if (seen === "whole" && [...document.querySelectorAll<HTMLElement>(`[data-pos-name="${place}:${axis}"]`)].some(n => onScreen(n) === "whole")) readable = true;
+    for (const n of document.querySelectorAll<HTMLElement>(`[data-pos-name="${place}:${axis}"]`)) {
+      const named = onScreen(n);
+      if (named === "none") continue;
+      if (!letter || (n.textContent ?? "").trim() !== letter) return "wrong";
+      if (named === "whole" && seen === "whole") readable = true;
+    }
   }
   return readable ? "right" : "unreadable";
 }

@@ -7,24 +7,26 @@ import { connected } from "./lcncWs";
 import { resetOnClose } from "./ws/statusStore";
 import { JOG_NOT_CURRENT, JOG_NOT_SHOWN, jogEvidence } from "./jogEvidence";
 import { receiveStatus, visiblePage } from "./testStatus";
+import { viewerInit } from "./ws/bulkData";
 
 type Box = [left: number, top: number, right: number, bottom: number];
-interface El { box: Box | null; text: string; data: Record<string, string>; sel: string; over?: string; parent?: El }
+interface El { box: Box | null; text: string; data: Record<string, string>; sel: string; over?: string; parent?: El; content?: number }
 let page: El[] = [];
 const g = globalThis as any;
 const wrap = (e: El): any => e && {
-  dataset: e.data, textContent: e.text, clientWidth: 100, scrollWidth: 100,
+  dataset: e.data, textContent: e.text, clientWidth: 100, scrollWidth: e.content ?? 100,
   getClientRects: () => (e.box ? [1] : []),
   getBoundingClientRect: () => { const [left, top, right, bottom] = e.box ?? [0, 0, 0, 0]; return { left, top, right, bottom }; },
   get parentElement() { return e.parent ? wrap(e.parent) : null; }, el: e, contains: () => false,
 };
 const value = (place: string, axis: number, text: string, box: Box | null = [100, 100, 160, 120], parent?: El): El[] => [
   { box, text, data: { posAxis: `${axis}`, posPlace: place, posLetter: "XYZ"[axis]! }, sel: `[data-pos-axis="${axis}"]`, parent },
-  { box: box && [box[0] - 20, box[1], box[0] - 5, box[3]], text: "", data: {}, sel: `[data-pos-name="${place}:${axis}"]`, parent }];
+  { box: box && [box[0] - 20, box[1], box[0] - 5, box[3]], text: "XYZ"[axis]!, data: {}, sel: `[data-pos-name="${place}:${axis}"]`, parent }];
 const now = (pos: unknown, age = 0) => { receiveStatus({ work_pos: pos }, age); vi.advanceTimersByTime(16); };
 
 beforeEach(() => {
   vi.useFakeTimers(); connected.value = true; resetOnClose(); visiblePage(); page = [];
+  viewerInit.value = { axes: ["X", "Y", "Z"] } as typeof viewerInit.value;
   vi.stubGlobal("window", { innerWidth: 1000, innerHeight: 800 });
   vi.stubGlobal("HTMLInputElement", class {});
   vi.stubGlobal("getComputedStyle", (w: any) => ({ overflowX: w.el.over ?? "visible", overflowY: w.el.over ?? "visible", position: "static" }));
@@ -71,6 +73,31 @@ describe("jogEvidence", () => {
     expect(under([0, 0, 270, 800]), "beside it").toBeNull();
     page = value("card", 0, "1.000").slice(0, 1);
     expect(jogEvidence([0]), "no name beside it").toBe(JOG_NOT_SHOWN);
+  });
+  // Codex R808 MT-I291
+  it("a finger zoom: only what it leaves on screen", () => {
+    now([1, 0, 0]);
+    const zoom = (offsetLeft: number, offsetTop: number) => vi.stubGlobal("window", { innerWidth: 1000, innerHeight: 800, visualViewport: { offsetLeft, offsetTop, width: 250, height: 200 } });
+    page = value("card", 0, "1.000");
+    zoom(0, 0); expect(jogEvidence([0])).toBeNull();
+    zoom(130, 0); expect(jogEvidence([0]), "cut").toBe(JOG_NOT_SHOWN);
+    zoom(500, 400); expect(jogEvidence([0]), "off screen").toBe(JOG_NOT_SHOWN);
+    page.push(...value("field", 0, "1.000", [600, 500, 660, 520]));
+    expect(jogEvidence([0]), "the other place is on it").toBeNull();
+    page = [...value("card", 0, "0.500"), ...value("field", 0, "1.000", [600, 500, 660, 520])];
+    expect(jogEvidence([0]), "a wrong one nobody sees").toBeNull();
+    zoom(0, 0); expect(jogEvidence([0]), "the wrong one is what he sees").toBe(JOG_NOT_CURRENT);
+  });
+  it("the name says the axis the index is NOW; content wider than its box is cut", () => {
+    now([1, 0, 0]);
+    page = value("card", 0, "1.000"); page[1]!.text = "Y";
+    expect(jogEvidence([0]), "named Y").toBe(JOG_NOT_CURRENT);
+    page.push(...value("field", 0, "1.000", [300, 700, 360, 720]));
+    expect(jogEvidence([0]), "whatever the other place says").toBe(JOG_NOT_CURRENT);
+    page = value("card", 0, "1.000"); page[0]!.content = 170;
+    expect(jogEvidence([0]), "the figure cut").toBe(JOG_NOT_SHOWN);
+    page = value("card", 0, "1.000"); viewerInit.value = null;
+    expect(jogEvidence([0]), "no axis set").toBe(JOG_NOT_CURRENT);
   });
   it("no status, an old one, no value: none", () => {
     page = value("card", 0, "1.000");

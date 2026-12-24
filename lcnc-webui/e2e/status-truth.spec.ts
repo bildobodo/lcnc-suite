@@ -72,6 +72,90 @@ test("a key press over the gap: neither Reset nor Power on", async ({ page }) =>
   await expect.poll(names).toEqual(["estop_reset"]);
 });
 
+// Codex R808 MT-I287: the words must not wait for an animation frame either
+for (const [when, change] of [["at rest", false], ["in the middle of a change", true]] as const)
+  test(`no animation frame runs any more (${when}): the banner says it, the old word is gone, the keys stop`, async ({ page }) => {
+    await open(page);
+    const words = page.locator(".statusBanner .bannerContent");
+    await expect(words).toHaveText("IDLE");
+    const at = async (control: string) => { const b = (await strip(page, control).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+    const keys = [await at("estop"), await at("machineOn")];
+    if (change) {
+      await ctl({ op: "status_delta", data: { is_estop: true, is_enabled: false, estop: 1, enabled: false } });
+      await expect(words).toContainText("E-STOP");
+    }
+    await page.evaluate(() => {
+      const held: FrameRequestCallback[] = [], run = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = cb => held.push(cb);
+      (window as unknown as { __run: () => void }).__run = () => { window.requestAnimationFrame = run; for (const cb of held.splice(0)) run(cb); };
+    });
+    await expect(words).toHaveText(OLD, { timeout: 8_000 });
+    for (const [x, y] of keys) await page.mouse.click(x, y);
+    await expect.poll(names).toEqual(["estop", "machine_off"]);
+    await page.evaluate(() => (window as unknown as { __run: () => void }).__run());
+    await expect(words).not.toContainText("s old");
+  });
+
+// Codex R808 MT-I288: each key keeps what its own press began as
+const ON = { is_estop: false, is_enabled: true, estop: 0, enabled: true };
+const OFF = { is_estop: false, is_enabled: false, estop: 0, enabled: false };
+const ESTOP = { is_estop: true, is_enabled: false, estop: 1, enabled: false };
+const isReset = (page: Page) => expect(strip(page, "estop")).toHaveAttribute("aria-label", "Reset E-Stop");
+const status = (data: Record<string, unknown>) => ctl({ op: "status_delta", data });
+const hint = (page: Page) => page.locator("[data-btn-hint]");
+
+test("a key pressed on E-Stop never lets go as Reset", async ({ page }) => {
+  await open(page, ON);
+  await strip(page, "estop").focus();
+  await page.keyboard.down("Space");
+  await page.keyboard.press("Shift");
+  await status(ESTOP); await isReset(page);
+  await page.keyboard.up("Space");
+  await expect.poll(names).toEqual(["estop"]);
+  // pressed while LinuxCNC did not answer, let go on Reset
+  await ctl({ op: "raw", frame: { type: "status_error", error: "no answer" } });
+  await expect(strip(page, "estop")).not.toHaveAttribute("aria-label", "Reset E-Stop");
+  await page.keyboard.down("Space");
+  await status(ESTOP); await isReset(page);
+  await page.keyboard.up("Space");
+  await expect.poll(names).toEqual(["estop", "estop"]);
+});
+
+test("another key let go meanwhile ends no press: Reset over an error stays refused", async ({ page }) => {
+  await open(page, ESTOP);
+  await isReset(page);
+  await strip(page, "estop").focus();
+  await page.keyboard.down("Space");
+  await page.keyboard.press("Shift");
+  await ctl({ op: "raw", frame: { type: "status_error", error: "no answer" } });
+  await expect(strip(page, "estop")).not.toHaveAttribute("aria-label", "Reset E-Stop");
+  await status(ESTOP); await isReset(page);
+  await page.keyboard.up("Space");
+  await expect(hint(page)).toHaveText("Status interrupted — press again");
+  await page.keyboard.press("Space");
+  await expect.poll(names, "the whole press alone").toEqual(["estop_reset"]);
+});
+
+test("Power off stays off under a held key, its repeats included", async ({ page }) => {
+  const power = strip(page, "machineOn"), shown = power.locator(".stable-width > span:not(.alt)");
+  await open(page, ON);
+  await power.focus();
+  await page.keyboard.down("Space");
+  await page.keyboard.press("Shift");
+  await status(OFF); await expect(shown).toHaveText("Power on");
+  await page.keyboard.up("Space");
+  await expect.poll(names).toEqual(["machine_off"]);
+  await status(ON); await expect(shown).toHaveText("Power off");
+  await page.keyboard.down("Enter");
+  await expect.poll(names).toEqual(["machine_off", "machine_off"]);
+  await status(OFF); await expect(shown).toHaveText("Power on");
+  await expect(strip(page, "arm"), "no command settles any more: a repeat would go out").toBeEnabled();
+  await page.keyboard.down("Enter"); await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.keyboard.press("Enter");
+  await expect.poll(names, "the new press alone").toEqual(["machine_off", "machine_off", "machine_on"]);
+});
+
 test("the stops reach the gateway from a picture that says there is nothing to stop", async ({ page }) => {
   await open(page, { paused: true, spindle_speed: 0, spindle_direction: 0 }, { resume: true, spindleStop: false });
   const pause = page.locator(".ctrlBtn[data-control='resume'], .ctrlBtn[data-control='pause']");
@@ -130,6 +214,27 @@ test("a moving axis on a live display: held for six seconds, nothing ends it", a
   for (let x = 0; Date.now() < until; x += 0.137) await move(x);
   expect(await names()).toEqual(["jog_cont"]);
   await page.mouse.up(); await ended();
+});
+
+// Codex R808 MT-I291: what a finger zoom leaves on screen
+test("the page zoomed past the figures: no jog starts, a held one ends", async ({ page }) => {
+  await open(page);
+  const cdp = await page.context().newCDPSession(page);
+  const zoom = (f: number) => cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: f });
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { keyboard: { jogEnabled: true }, viewer: { layers: { hud: false } } } } });
+  await expect(page.locator(".hudCard")).toBeHidden();
+  await expect.poll(async () => { await page.keyboard.press("ArrowRight"); return (await names()).length; }).toBeGreaterThan(1);
+  await ctl({ op: "clearCmds" });
+  await page.keyboard.down("ArrowRight"); await started();
+  await zoom(4);
+  await ended();
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await zoom(1);
+  await page.keyboard.down("ArrowRight");
+  await expect.poll(names, "zoomed: nothing; whole again: one").toEqual(["jog_cont", "jog_lease_end", "jog_cont"]);
+  await page.keyboard.up("ArrowRight");
 });
 
 test("no figure on screen, no jog: the card off and Setup scrolled out — either one back is enough", async ({ page }) => {

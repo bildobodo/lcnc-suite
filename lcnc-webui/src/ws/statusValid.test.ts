@@ -96,6 +96,10 @@ describe("statusRun — a press over a gap is no press of the next run", () => {
     ["an error", () => handleStatusError({ error: "x" })],
     ["a hidden page", () => { noteVisibility(true); epoch = noteVisibility(false); }],
     ["a new connection", () => { resetOnClose(); }],
+    ["a status of another epoch", () => shown({ vis_epoch: epoch - 1 })],
+    ["a status naming no epoch", () => shown({ vis_epoch: undefined })],
+    ["a status without a receipt", () => shown({}, 0, 0)],
+    ["a status that waited too long", () => shown({}, pageNow() - 2100)],
   ])("%s begins another", (_why, gap) => {
     shown(); const run = statusRun();
     gap(); shown();

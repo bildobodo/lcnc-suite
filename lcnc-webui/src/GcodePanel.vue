@@ -24,9 +24,8 @@ import { useMediaMql } from "./useMediaMql";
 import { glideAt, planGlide, stepDelay, type Glide } from "./codeGlide";
 import { emitTelemetry, pushMessage } from "./lcncWs";
 import { statusCurrent, statusValidNow } from "./ws/statusStore";
-import { usePressGestures } from "./pressGesture";
+import { pressAnchor, pressGap, usePressGestures } from "./pressGesture";
 import { showBtnHint } from "./btnHint";
-import { PRESS_OVER_GAP } from "./statusText";
 import { OPERATOR_DISPLAY, OPERATOR_ERROR } from "./lcnc";
 import { GCODE_LOOKUP, GCODE_REFERENCE } from "./gcodeReference";
 import { refTargets, normaliseCode } from "./gcodeRefView";
@@ -976,8 +975,8 @@ const pausePress = usePressGestures(() => (resumeShown.value && statusValidNow()
 function onPauseResume(e: Event) {
   const { action, whole } = pausePress.take(e);
   if (action === "pause") emit("cyclePause");
-  else if (!whole) showBtnHint(e.currentTarget ?? e.target, PRESS_OVER_GAP);
-  else if (resumeShown.value && statusValidNow()) emit("cycleResume");
+  else if (pressGap(whole)) showBtnHint(pressAnchor(e), pressGap(whole)!);
+  else if (resumeShown.value) emit("cycleResume");
 }
 
 const compactEdit = computed(() => isPortrait.value && editing.value && !can.value.pause && !can.value.resume);

@@ -315,6 +315,9 @@ test("a safety trip: the banner with Acknowledge; the click sends the ack, the t
   await expect(banner).not.toContainText("SAFETY TRIPPED");
   await expect(ack).toHaveCount(0);
 
+  // no tick while the test proves what stands WITHOUT a further status: one
+  // would bring a wrongly cleared trip back (Codex R808 MT-I292)
+  await ctl({ op: "cadence", on: false });
   const trip = { type: "status_delta", armed: true, data: {}, safety_trip: { reason: "hal_heartbeat_timeout", id: "e2e0001-1" } };
   await ctl({ op: "raw", frame: trip });
   await expect(banner.locator(".bannerError")).toContainText("SAFETY TRIPPED");

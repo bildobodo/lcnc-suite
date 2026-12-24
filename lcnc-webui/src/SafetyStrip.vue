@@ -8,7 +8,7 @@ import { NO_VALUE } from "./format";
 import { usePermissions, usePermissionReasons } from "./permissions";
 // the machine's state from the store itself, never through App (machineState.ts)
 import { estopResets, isEnabled, isEstop, pressPowersOff, pressResets } from "./machineState";
-import { usePressGestures } from "./pressGesture";
+import { pressAnchor, pressGap, usePressGestures } from "./pressGesture";
 import { showBtnHint } from "./btnHint";
 import { PRESS_OVER_GAP } from "./statusText";
 import { statusCurrent, statusRun } from "./ws/statusStore";
@@ -112,9 +112,10 @@ const overridesActive = computed(() =>
 // a Reset needs a press that BEGAN on Reset; a new press of the same pointer
 // replaces what its last one left (a cancelled stylus press included). While
 // it reads E-Stop the button owns its press (`data-press-owned`); as Reset it
-// is a release control like any other. Keyboard / assistive activation
-// (detail 0) has no pointer gesture: it acts on the state it finds; a held
-// key's repeats do nothing (a repeat after the stop would be a Reset).
+// is a release control like any other. A KEY's press is one too, kept per key
+// (pressGesture.ts, Codex R808 MT-I288): pressed on E-Stop it stops, whatever
+// the button reads when it is let go; its repeats do nothing. An assistive
+// activation has no press: it acts on the state it finds.
 const estopGestures = new Map<number, { action: "estop" | "reset"; seq: number; run: number }>();
 let estopGestureSeq = 0;
 const ESTOP_GESTURE_KEEP_MS = 2000;   // a gesture whose click never came (the panel's long press) is forgotten
@@ -148,31 +149,21 @@ function takeEstopGesture(e: MouseEvent) {
 }
 function onEstopClick(e: MouseEvent) {
   if (e.detail === 0) {                       // a keyboard or assistive activation
-    // a key's Reset needs its keydown on Reset and no status gap since; a
-    // click without any press (assistive) is decided here
-    const run = estopKeyRun;
-    estopKeyRun = null;
-    if (!pressResets()) emit("estop");
-    else if (run === null || run === statusRun()) emit("estopReset");
-    else showBtnHint(e.currentTarget ?? e.target, PRESS_OVER_GAP);
+    const { action, whole } = estopKeys.take(e);
+    if (action === "estop" || !pressResets()) emit("estop");
+    else if (whole) emit("estopReset");
+    else showBtnHint(pressAnchor(e), PRESS_OVER_GAP);
     return;
   }
   const g = takeEstopGesture(e);
   if (g === undefined) return;                // no press of this pointer began here: nothing
-  if (g.action === "reset" && g.run !== statusRun()) showBtnHint(e.currentTarget ?? e.target, PRESS_OVER_GAP);
-  else if (g.action === "reset" && pressResets()) emit("estopReset");
-  // an "estop" gesture acted at its press: its click is consumed
+  if (g.action === "estop") return;           // acted at its press: its click is consumed
+  const gap = pressGap(g.run === statusRun());
+  if (gap) showBtnHint(pressAnchor(e), gap);
+  else if (pressResets()) emit("estopReset");
 }
-/** The status run a key press on the button began in; null: none under way. */
-let estopKeyRun: number | null = null;
-function onEstopKeydown(e: KeyboardEvent) {
-  if (e.key !== "Enter" && e.key !== " ") return;
-  if (e.repeat) e.preventDefault(); else estopKeyRun = statusRun();
-}
-function onEstopKeyup() {
-  const run = estopKeyRun;                    // the click a Space gives comes first
-  setTimeout(() => { if (estopKeyRun === run) estopKeyRun = null; }, 0);
-}
+/** The keys' presses on the button. */
+const estopKeys = usePressGestures(() => (pressResets() ? "reset" : "estop"));
 
 // ── A locked Reset never holds the E-Stop back (Codex R802 MT-I286) ──
 // The lock (not armed, a trip not acknowledged) is the RESET's. While it
@@ -208,7 +199,7 @@ const powerPress = usePressGestures(() => (pressPowersOff() ? "off" : "on"));
 function onPowerClick(e: Event) {
   const { action, whole } = powerPress.take(e);
   if (action === "off") emit("machineOff");
-  else if (!whole) showBtnHint(e.currentTarget ?? e.target, PRESS_OVER_GAP);
+  else if (pressGap(whole)) showBtnHint(pressAnchor(e), pressGap(whole)!);
   else if (!pressPowersOff()) emit("machineOn");
 }
 
@@ -252,8 +243,8 @@ const codesLabel = computed(() =>
           :data-press-owned="estopResets ? undefined : ''"
           @pointerdown="onEstopPointerDown"
           @click="onEstopClick"
-          @keydown="onEstopKeydown"
-          @keyup="onEstopKeyup"
+          @keydown="estopKeys.onKeydown"
+          @keyup="estopKeys.onKeyup"
           class="safetyBtn"
           block
         >

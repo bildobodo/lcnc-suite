@@ -1073,7 +1073,7 @@
      "id": "control:SafetyStrip.vue|MachineBtn:arm|@click=emit('arm', !armed)"
     },
     {
-     "id": "control:SafetyStrip.vue|MachineBtn:estop|@click=onEstopClick @keydown=onEstopKeydown @keyup=onEstopKeyup @pointerdown=onEstopPointerDown"
+     "id": "control:SafetyStrip.vue|MachineBtn:estop|@click=onEstopClick @keydown=estopKeys.onKeydown @keyup=estopKeys.onKeyup @pointerdown=onEstopPointerDown"
     },
     {
      "id": "control:SafetyStrip.vue|MachineBtn:machineOn|@click=onPowerClick @keydown=powerPress.onKeydown @keyup=powerPress.onKeyup @pointerdown=powerPress.onPointerdown"

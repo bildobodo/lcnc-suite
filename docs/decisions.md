@@ -13232,7 +13232,7 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Tests.** `display-live.viewer.spec.ts`, `contained.test.ts`, `contactPublisher.test.ts`.
 
-## 2026-12-24 — An old status decides nothing (status truth stage 1, plan v5, Codex R805–R807)
+## 2026-12-24 — An old status decides nothing (status truth stage 1, plan v5, Codex R805–R808)
 
 **What was open.** The frozen strip showed a wrong state, and the page had no idea of it: "current" meant "a status of this connection was once adopted". A gateway that fell silent with the connection up, a page whose frames were received and not drawn, a tab that came back — in each the page showed the last state as the machine's, and every key acted on it (architecture review, 2026-12-24).
 
@@ -13241,6 +13241,8 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 - *One table says what an old status lets out* (`commandDirection.ts`), asked in `send()`: a stop always, Power off, what reads or keeps alive; nothing that acts. The stops are open at their controls too, whatever the last picture said — Pause where it said paused, Spindle Stop where it said standing. The gateway judges them.
 - *The display is never "current" for longer than the decision* (Fable F1): after the grace of a return it asks the same question; a young status that proves nothing (another epoch, no stamp, a lost frame) says "Status not confirmed — values not current".
 - *A two-way key keeps the direction of its press* (`pressGesture.ts`). A press that began as off or Pause never becomes on or Resume; on, Resume and Reset need a press without a gap in the status, and say so at the key ("Status interrupted — press again").
+- *The warning waits for no animation frame* (Codex R808 MT-I287): the banner's cross-fade kept the old word in front of it where none ran any more. The banner replaces its words at once; the new ones fade in by CSS.
+- *Per key, not per keyboard* (Codex R808 MT-I288): a Shift let go meanwhile, an Enter's repeats and a press on E-Stop let go on Reset each turned a stop into its opposite.
 - *A jog hangs on the figures the operator sees* (`jogEvidence.ts`). Before every start, change and renewal the figures of every axis the lease may still move are compared with the status as they stand on the page: readable as a whole, with the axis' name, in Setup or on the viewer's card, and no second one that contradicts. Without them the jog ends.
 
 **Rejected.** A deadline that adopts a status without the browser's frame: it would call current what nobody sees. The age of the newest frame RECEIVED: it says the line is alive, not the display. Closing the stops with everything else: what is unknown may be moving. `safety` open for Power off: it opens Power on too. A proof per pixel: whether a card is painted is the browser's.
@@ -13248,6 +13250,7 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 **Limits.**
 - A display that froze while the axis stood is noticed with the first figure it misses, at the renewal after it. A jog step is checked at its start only and runs its distance.
 - Joint jogging before homing under non-identity kinematics: the shown work position does not follow the joints, so its figures prove nothing there. The age and the lease hold.
+- A page zoomed by two fingers past Setup and the card jogs nothing: the figures are not on screen.
 - After a frame that could not be read the next full status is waited for: 100 frames, about 3 s under motion and up to 20 s at rest.
 - For 2 s after the page's return, or a new connection, the display keeps the last picture (a look at another tab dims nothing), and Pause and Spindle Stop follow it; Abort and E-Stop are open. Opening the two at once would flash them at every return.
 - In portrait Setup's field cuts a figure from -100.000 on (62 px for 70), in landscape from -10000. With the viewer's card off a jog is refused there: a cut figure is no position.
@@ -13257,4 +13260,6 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Found on the way.** The e2e mock sent a status only as an answer, the gateway sends one every 200 ms at a standstill. Since the mock does too, `collisions.viewer.spec.ts` "a shown side result …" went red, rightly: the scrub bar's wait before it computes the entry move from a NEW pose (500 ms) began anew with every status, so at a standstill it never ended, and the entry's collision verdict stayed the old pose's. The wait now begins anew only when the machine left the pose it is held at.
 
-**Tests.** `statusValid.test.ts`, `machineState.test.ts`, `commandDirection.test.ts` (the table against the gateway's lists), `jogEvidence.test.ts`, `jogLease.test.ts`, `pressGesture.test.ts`, `status-truth.spec.ts`.
+The tick can also hide a defect: it brings back what a page cleared by itself. A test of what stands WITHOUT a further status switches it off (`cadence`, Codex R808 MT-I292).
+
+**Tests.** `statusValid.test.ts`, `entrySettle.test.ts`, `machineState.test.ts`, `commandDirection.test.ts` (the table against the gateway's lists), `jogEvidence.test.ts`, `jogLease.test.ts`, `pressGesture.test.ts`, `status-truth.spec.ts`.

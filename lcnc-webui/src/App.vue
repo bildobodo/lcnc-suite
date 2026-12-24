@@ -2570,25 +2570,26 @@ watch(viewerGcode, (newGcode) => {
 
     <div class="statusBanner" :class="{ 'banner-pulse': bannerFlashMode === 'pulse', 'banner-flash': bannerFlashMode === 'flash' }" :style="{ '--state-color': `var(${machineStateColor})` }">
       <div class="bannerContent" @click="openMessages">
-        <Transition name="banner-fade" mode="out-in">
-          <!-- Every banner carries its recovery path — an operator must
-               never have to guess whether waiting, a UI action, or a
-               suite restart is the way out (no auto-recovery implied). -->
-          <span v-if="bannerLine" :key="bannerLine.key" :class="bannerLine.tier === 'error' ? 'bannerError text-danger' : 'bannerWarn text-warn'"
-                :title="bannerLine.detail">
-            {{ bannerLine.text }}
-          </span>
-          <span v-else-if="previewRefresh" :key="'preview-refresh'" class="bannerProgress" :title="previewRefreshTitle">
-            <span>Re-parsing · {{ previewRefreshLabel(previewRefresh.reason) }} · {{ previewRefreshFile }}{{ previewRefresh.queued ? ' · queued' : '' }}</span>
-            <div class="progressTrack" :title="previewRefreshTimes"><div class="progressFill" :style="{ width: previewRefreshPct + '%' }"></div></div>
-          </span>
-          <span v-else-if="bannerMessage && !runLineOwnsBanner" :key="'msg'" :class="{ 'bannerError text-danger': bannerMessageKind <= 2 }">
-            {{ bannerMessage }}
-          </span>
-          <span v-else :key="machineState">
-            {{ machineStateLabel }}
-          </span>
-        </Transition>
+        <!-- No <Transition>: it takes the old words away two animation
+             frames later, and where none run any more they stood in front of
+             the warning (Codex R808 MT-I287). The new words fade in by CSS. -->
+        <!-- Every banner carries its recovery path — an operator must
+             never have to guess whether waiting, a UI action, or a
+             suite restart is the way out (no auto-recovery implied). -->
+        <span v-if="bannerLine" :key="bannerLine.key" :class="bannerLine.tier === 'error' ? 'bannerError text-danger' : 'bannerWarn text-warn'"
+              :title="bannerLine.detail">
+          {{ bannerLine.text }}
+        </span>
+        <span v-else-if="previewRefresh" :key="'preview-refresh'" class="bannerProgress" :title="previewRefreshTitle">
+          <span>Re-parsing · {{ previewRefreshLabel(previewRefresh.reason) }} · {{ previewRefreshFile }}{{ previewRefresh.queued ? ' · queued' : '' }}</span>
+          <div class="progressTrack" :title="previewRefreshTimes"><div class="progressFill" :style="{ width: previewRefreshPct + '%' }"></div></div>
+        </span>
+        <span v-else-if="bannerMessage && !runLineOwnsBanner" :key="'msg'" :class="{ 'bannerError text-danger': bannerMessageKind <= 2 }">
+          {{ bannerMessage }}
+        </span>
+        <span v-else :key="machineState">
+          {{ machineStateLabel }}
+        </span>
       </div>
       <div class="bannerActions row-controls">
         <!-- data-dialog-reachable: in Tab reach from inside an open dialog
@@ -3577,14 +3578,8 @@ watch(viewerGcode, (newGcode) => {
   box-shadow: 0 0 0 1px var(--fg);
 }
 
-.banner-fade-enter-active,
-.banner-fade-leave-active {
-  transition: opacity 0.3s ease;
-}
-.banner-fade-enter-from,
-.banner-fade-leave-to {
-  opacity: 0;
-}
+.bannerContent > span { animation: banner-words 0.3s ease; }
+@keyframes banner-words { from { opacity: 0; } }
 
 /* The pulse moves the BACKGROUND — never the text (design wave D8,
    UI-D07): it faded the whole banner to 50 %, the state words included.
@@ -3626,8 +3621,7 @@ watch(viewerGcode, (newGcode) => {
   .statusBanner.banner-pulse::before,
   .statusBanner.banner-flash { animation: none; }
   .statusBanner.banner-flash { background: color-mix(in oklab, var(--state-color) var(--tint-heavy), var(--panel)); }
-  .banner-fade-enter-active,
-  .banner-fade-leave-active { transition: none; }
+  .bannerContent > span { animation: none; }
 }
 /* Forced colours drop every background: the banner keeps an outline so
    the state line still reads as one (its words carry the state). */

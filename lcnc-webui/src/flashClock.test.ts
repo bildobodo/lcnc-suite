@@ -15,7 +15,7 @@ describe("flashClock", () => {
     const flash: Fake = { animationName: "flash-danger-9f", startTime: 1610 };
     const transition: Fake = { startTime: 1600 };
     const pulse: Fake = { animationName: "banner-pulse-9f", startTime: 1200 };
-    const fade: Fake = { animationName: "banner-fade-enter", startTime: 1590 };
+    const fade: Fake = { animationName: "banner-words", startTime: 1590 };
     onFlashStart({ animationName: "flash-danger-9f", target: el([transition, pulse, fade, flash]) as unknown as EventTarget });
     expect([transition, pulse, fade, flash].map(a => a.startTime)).toEqual([1600, 1200, 1590, 0]);
   });
