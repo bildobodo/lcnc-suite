@@ -13350,7 +13350,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Test.** `test_ws_command_worker.py`, `test_the_event_loop_runs_between_two_slices`.
 
-## 2026-12-24 — The space bar and the gamepad start nothing while a line is selected (Codex R795 Q795-1, plan v2)
+## 2026-12-24 — The space bar and the gamepad start nothing while a line is selected (Codex R795 Q795-1, plan v3)
 
 **What was open.** With a line selected the Start button reads "Start L3" and opens the Run-from-line dialog. The space bar and the gamepad's Start knew nothing of the selection and ran the program from its top. That was so from the beginning; the selection only made it look different.
 

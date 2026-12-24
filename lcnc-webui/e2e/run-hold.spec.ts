@@ -647,7 +647,9 @@ test("a selected line: the space bar and the gamepad start nothing and say so on
   await expect(page.getByRole("button", { name: "Start L3", exact: true })).toBeEnabled();
   await page.clock.runFor(1000);
   expect(await starts(), "never by itself").toEqual([]);
-  await expect(page.getByRole("button", { name: "Messages (0)", exact: true }), "four notes, none unread").toBeVisible();
+  await expect(page.getByRole("button", { name: "Messages (0)", exact: true }), "none unread").toBeVisible();
+  await page.getByRole("button", { name: "Messages (0)", exact: true }).click();
+  await expect(page.locator("td.msgText").filter({ hasText: "Line 3 selected — press Start L3 or deselect it" }), "one per press").toHaveCount(4);
 });
 
 test("a selected line: a pause still resumes and a run still pauses; deselected, on line 1 or with the mode off they start", async ({ page }) => {

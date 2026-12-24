@@ -25,6 +25,7 @@ import { JogGestures } from "./jogGesture";
 import { beginLease, endAllLeases, endLease, sendLeased, type LeaseEnd } from "./jogLease";
 import { OPERATOR_ERROR } from "./lcnc";
 import { pushMessage } from "./ws/statusStore";
+import { stableJson } from "./settingsSaveStatus";
 import { ACTION_GATES, requestDirectStart, type StartContext } from "./actionAdmission";
 import type { Permissions as AllPermissions } from "./permissions";
 
@@ -120,7 +121,7 @@ export function useGamepad(deps: {
     if (jogReading !== null && cfg === jogReadingOf) return;
     jogReadingOf = cfg;
     const deadMan = Object.entries(cfg.mapping).filter(([, a]) => a === "dead_man").map(([k]) => k).sort();
-    const now = JSON.stringify([cfg.profiles[padId] ?? null, cfg.invertX, cfg.invertY, cfg.invertZ,
+    const now = stableJson([cfg.profiles[padId] ?? null, cfg.invertX, cfg.invertY, cfg.invertZ,
       cfg.deadZone, cfg.jogEnabled, deadMan]);
     if (jogReading !== null && now !== jogReading) {
       stopAllJog();
@@ -235,8 +236,9 @@ export function useGamepad(deps: {
     owner.axes = targets.map(([a]) => a);
     const atRest = targets.every(([, v]) => v === 0);
     if (atRest) {
+      // no axis to drive is not the stick's rest: only noteRest frees it (an
+      // axis list still empty, a stick axis the machine has not — R799 MT-I282)
       if (owner.lease !== null) endStick(owner);
-      owner.spent = false;
       return;
     }
     if (owner.spent) return;
