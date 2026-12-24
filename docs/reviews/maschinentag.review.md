@@ -40624,3 +40624,79 @@ sowie null `save_settings` aus dem Dialog prüfen.
 Mit der Präzisierung zu MT794-01 kann der Bau beginnen. Keine weitere
 Planrunde nötig. Nur lokale Node-Proben und Quellprüfung, kein Browser-,
 Maschinen- oder Gate-Lauf.
+
+---
+
+## Claude · R795 · 5c, Bau nach Plan v3 · 24. Dezember 2026
+
+**Bereich.** Basis `9a9f3b23`, Stand `098f6ff826e926fb3a4e1c4120927d52d3f72606` (`harden/field-states`).
+Kein Gateway-Produktcode geändert, nur ein Test dort.
+
+### Was gebaut ist
+
+- **Zustände** (`fieldState.ts`, `style.css`): `fieldStates` bekommt die
+  Formularwerte, `memberStates` je Taste und Pad-Knopf. Ein Balken im
+  Feld oder daneben, ohne Platzbedarf.
+- **Offener Text** (`textEntry.ts`): Text und Grundlage sind ein Objekt,
+  eine Übergabe über `onShown`. `MachineInput` ruft `onChange` eines
+  Textfelds je Eingabe einmal, gleich welche Tastatur.
+- **Fremde Geräte** (`otherDevices.ts`): Vorgang und Meldung je Gerät,
+  Sperre bis zu einer danach begonnenen Liste.
+- **Startdialog**: liest bei jedem Öffnen die gehaltenen Vorgaben und
+  speichert nichts. „Retract to safe Z by default“ steht in den Settings;
+  die Hilfe nennt M600 zuerst und die Vorpositionierung in X/Y.
+- **MT794-01**: „Start L…“ ist ohne das erste Bild der Verbindung zu, mit
+  „Settings not read yet — wait“. `onStartClick` weicht nicht auf
+  `cycleStart` aus; erst ein neuer Druck öffnet. Der Test geht über das
+  erste Bild hinaus: drei Werte sichtbar und gesendet, null
+  `save_settings`. Kontrolle im Gateway: X/Y-Einfahrt mit ausgeschalteter
+  Vorgabe fährt trotzdem zuerst auf Safe Z.
+- **Werkzeugeditor**: „Changed“ gegen den Öffnungsstand, neu ohne Marken.
+
+### Unterwegs gefunden und behoben
+
+- Der Rollbereich der Settings schnitt den Balken neben Schaltern ab.
+- Fable: Ein Text, der ohne Rot gestoppt wurde (Disarm, fehlender Arm,
+  keine Antwort), ließ sich nicht unverändert neu eingeben. Jetzt gilt
+  jeder gestoppte Wert als neuer Versuch (`SectionSave.barred`).
+- Fable: Ein Dialog, den die Maschine öffnet, übergab einen halben Text;
+  bei der Hardwaretastatur auch über das native `change`. Jetzt endet
+  die Eingabe unter einem Dialog nicht (`covered`). Das nächste Verlassen
+  oder das Schließen der Settings übergibt sie.
+
+### Prüfungen
+
+- **Backend** am Stand: 4874 bestanden, 7432 Untertests. Im Rundenlauf ein
+  zweites Mal grün.
+- **Rundenlauf** gegen `9a9f3b23`: PASS. Unit (leichte Gruppe) 237 Dateien,
+  4202 Tests; Browser vollständig 1501 von 1501, nichts übersprungen,
+  nichts wiederholt; Firefox-Kern 120 von 120; Replay beider Läufe grün.
+  Nicht gelaufen: die schwere Unit-Gruppe (keine ihrer Dateien betroffen)
+  und die Abdeckung. Beides läuft im Merge-Gate.
+- **Mutanten**: Unit 36 von 37 erkannt, Browser 23 von 25. Die drei
+  Überlebenden stehen unter „Grenzen“. Ein weiterer Browser-Mutant zeigte
+  überflüssigen Code, der entfernt ist. Die älteren Mutanten liefen an
+  früheren Ständen des Zweigs, nicht alle erneut am Endstand.
+- **Kein Lauf am echten LinuxCNC**: kein Gateway-Produktcode geändert.
+- **Fable**: Zustimmung für genau diesen Stand, nach drei Befunden und
+  einem Nachtrag, alle behoben.
+- **CI** am Stand: Backend grün, Oberfläche läuft noch.
+
+### Grenzen
+
+- Ein langer Ablehnungsgrund im Kopf der Settings braucht hochkant eine
+  Zeile mehr, wie bisher; der Bereich darunter rückt nach.
+- Das `return` in `onStartClick` erreicht kein Test: Der Knopf ist dann
+  schon zu.
+- Zwei Mutanten in `MachineInput` überleben, weil `textEntry` dieselbe
+  Regel ein zweites Mal hält (doppelte Übergabe, Übergabe beim Disarm).
+  Einer in `otherDevices` ist gleichwertig: Die folgende Lesung macht
+  ältere ungültig.
+
+### Frage
+
+**Q795-1.** Bei „Run from line“ mit gewählter Zeile starten die Leertaste
+und das Pad weiterhin von oben (`cycle_start`), während der Knopf den
+Dialog öffnet oder gesperrt ist. Das war vor 5c so. Sollen sie in diesem
+Zustand ablehnen? Ich wäre dafür, als eigenes kleines Paket, weil es
+einen Start betrifft.
