@@ -4,6 +4,7 @@
 import "./testGlobals";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { computed } from "vue";
 import { dropPendingSaves, initServerDefaults, loadKeyboardDefaults, loadKeyboardDraft, loadProbeDefaults, loadProbeDraft, noteOwnSaveReply, registerSettingsSaver,
          resetSettingsForTests, saveKeyboardDefaults, saveProbeDefaults, serverSettingsReady, updateServerCache } from "./defaults";
 import { ARM_REFUSAL, noteArmed } from "./confirmedSaves";
@@ -72,6 +73,15 @@ describe("a field's state", () => {
     expect(states().slowFr).toBe("draft");
     blob({ ...BASE, slowFr: 60 });
     expect(states().slowFr).toBeNull();
+  });
+
+  it("a form computed from it follows a refusal, which changes no setting", () => {
+    edit("slowFr", 50);
+    const req = flush().reqId;
+    const shown = computed(() => fieldStates("probe", { slowFr: 50 }, { slowFr: 25 }).slowFr);
+    expect(shown.value).toBe("draft");
+    refuse(req);
+    expect(shown.value).toBe("refused");
   });
 
   it("a refusal marks the refused change; the next edit is a draft — the same value too", () => {

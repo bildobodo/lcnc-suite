@@ -47,7 +47,7 @@ export function fieldStates(section: string, form: object, held: object, typing:
 export function memberStates(section: string, field: string, form: object, held: object): Record<string, FieldState> {
   const state = fieldStates(section, { [field]: form }, { [field]: held })[field]!;
   const f = form as Record<string, unknown>, h = held as Record<string, unknown>;
-  return Object.fromEntries([...new Set([...Object.keys(f), ...Object.keys(h)])]
+  return Object.fromEntries(Object.keys(f)
     .map(k => [k, same(f[k], h[k]) ? null : state]));
 }
 

@@ -92,6 +92,22 @@ describe("what is not known is not claimed", () => {
     await list(row("a", true, 5));
     expect([deviceClosed("a"), said()]).toEqual([false, []]);
   });
+  it("taken, and changed elsewhere before the list was read: done, a later failed read says nothing of it", async () => {
+    change("a", true);
+    await answer(0, { ok: true });
+    await list(row("a", false, 6), row("b", false));
+    void loadDevices();
+    await fail();
+    expect([deviceClosed("a"), said()]).toEqual([false, []]);
+  });
+  it("two reads: the older one landing late changes nothing", async () => {
+    void loadDevices();
+    const older = io.lists[io.lists.length - 1]!;
+    void loadDevices();
+    await list(row("a", true, 7));
+    older.ok([row("a", false, 6)]); await tick();
+    expect(devices.value!.map(d => d.simulation_rev)).toEqual([7]);
+  });
   it("a device that is gone has nothing to say", async () => {
     change("a", true);
     await answer(0, { ok: false, error: "gone" });
@@ -118,5 +134,18 @@ describe("another binding", () => {
     const reads = io.lists.length;
     await answer(0, { ok: false, error: "late" });
     expect([said(), deviceClosed("a"), io.lists.length]).toEqual([[], false, reads]);
+  });
+  it("the old one's late answer decides no change made under the new one", async () => {
+    change("a", true);
+    invalidateServerSettings();
+    initServerDefaults({}, true, {}, { id: "own", name: "" });
+    void loadDevices();
+    await list(row("a", false, 9));
+    change("a", true);
+    await answer(0, { ok: false, error: "late" });
+    expect([deviceClosed("a"), said()]).toEqual([true, []]);
+    await answer(1, { ok: true });
+    await list(row("a", true, 10));
+    expect([deviceClosed("a"), said()]).toEqual([false, []]);
   });
 });

@@ -51,6 +51,22 @@ describe("one open entry", () => {
       .toEqual(["theirs", "theirs", "the setting changed meanwhile"]);
   });
 
+  it("begins with its first character: the pin changed elsewhere between two of them stays", () => {
+    pin.input("m");
+    blob({ machine: { ...MACHINE, spindleLoadPin: "theirs" } }, { machine: 2 });
+    pin.input("mine");
+    pin.handOver();
+    expect([pins(), pin.text.value]).toEqual([[], "theirs"]);
+  });
+
+  it("a refused text left without typing is not sent again", () => {
+    pin.input("bad"); pin.handOver();
+    expect(pins()).toEqual(["bad"]);
+    noteOwnSaveReply("r1", { ok: false, error: "no such pin" });
+    pin.handOver();
+    expect(pins()).toEqual(["bad"]);
+  });
+
   it("dropped (a disarm, an ended binding): nothing goes out, also after a new arm", () => {
     pin.input("lost");
     noteArmed(false); pin.drop();
