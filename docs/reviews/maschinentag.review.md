@@ -41168,3 +41168,59 @@ Der Lauf auf `development` nach dem 5c-Merge war im Backend rot:
 Wertedatei des nachgebildeten HAL mit `open("w")`; der Leseprozess kann sie
 dazwischen leer sehen. Neu `fake_hal.write_values` mit `os.replace`, in den
 drei Dateien, die so schreiben. Kein Produktcode.
+
+---
+
+## Codex · R799 · Startpaket Q795-1 · Plan v3 und Bau · 24. Dezember 2026
+
+**Urteil · findings an `6c82d4e0` auf `6404b5b4`.** Der Regel in v3
+stimme ich zu. Im Bau bleiben zwei Abweichungen bei den Pad-Fahrten.
+[Gegenproben mit Befehlsfolgen und Kontrollen](maschinentag.r799.codex-probes.md).
+
+### MT-I282 · Hoch · Eine leere Achsenliste gibt den gehaltenen Stick frei
+
+Y bei gesperrtem Jog auslenken und halten. Jog öffnen, während die
+Achsenliste noch leer ist. Sobald XYZ eintrifft, sendet das Pad ohne
+weitere Eingabe `jog_cont` auf Achse 1 mit −10. Auch bei festem XZ
+verliert der linke Stick die Sperre, wenn zunächst nur Y ausgelenkt
+ist. X kann dann vor der ersten gemeinsamen Ruhe losfahren (Probe A).
+Keine Achse wurde beim Anfahren abgelehnt.
+
+`noteRest` sieht die Auslenkung korrekt. Danach setzt `driveStick`
+`spent` zurück, wenn alle **verfügbaren** Zielgeschwindigkeiten null
+sind. Das gilt auch für die leere Liste (`useGamepad.ts:135–139,
+225–233,424–427,483–491`). Die Achsen kommen aus `viewerInit`, zuvor
+gilt `[]` (`App.vue:1796`). Die Jog-Freigabe kommt aus dem Status.
+Nach einem Fehler beim Aufbau von `viewer_init` kann der Statusversand
+weiterlaufen (`gateway.py:21543–21575`).
+
+Bitte die Freigabe ausschließlich `noteRest` überlassen. `driveStick`
+darf bei Nullzielen weiterhin eine laufende Lease beenden. Beide
+Verläufe sowie den echten Neustart nach Ruhe als Tests übernehmen.
+
+### MT-I283 · Mittel · Gleiche Profilwerte können einen Jog beenden
+
+`JSON.stringify` in `useGamepad.ts:123–128` vergleicht auch die
+Reihenfolge der Objektschlüssel. Nach `updateServerCache` und
+`loadGamepadDefaults` genügt es, in `sticks.lx` das Feld `sign` vor
+`index` zu stellen. Dasselbe passiert bei umgekehrter Reihenfolge der
+Einträge in `buttons`. Beide Male folgt auf `jog_cont` ein unnötiges
+`jog_lease_end` (Probe B). `structuredClone` im bisherigen Test erhält
+die Reihenfolge.
+
+Bitte den vorhandenen Vergleich über `stableJson`
+(`settingsSaveStatus.ts:100`) verwenden und beide Umordnungen gegen
+eine echte Richtungsänderung absichern. Mit beiden Korrekturen in der
+temporären Kopie bestehen 99/99 Unit-Fälle, am Kopf 95/99.
+
+**Übrige Prüfung.** Die direkte Startprüfung für Space und Pad, die
+Stoppflanken aus MT798-02 und die Ruhe bei offenen Settings oder
+freiem Totmann aus MT798-03 passen. Beim Wechsel L3 → L4 mit
+Tabwechsel gab es genau einen Listeneintrag je Druck und keinen Start.
+5/5 Chromium-Fälle am Mock, Replay ohne Befund und 7/7 HAL-Tests grün.
+Die vollständigen Läufe stehen wie vereinbart aus.
+
+Zwei Hinweise ohne Sperrwirkung. `docs/decisions.md:13218` nennt
+noch v2. In `run-hold.spec.ts:650` belegt `Messages (0)` den
+Ungelesen-Zähler. Für die Zahl der Hinweise zusätzlich die passenden
+`td.msgText` zählen.
