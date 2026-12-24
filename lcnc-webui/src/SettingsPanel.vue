@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, inject, watch, type Ref, type ComputedRef } from "vue";
+import { ref, reactive, computed, inject, onBeforeUnmount, watch, type Ref, type ComputedRef } from "vue";
 import { onShown, sectionSave, shownNow } from "./confirmedSaves";
 import { fieldStates, stateAttrs } from "./fieldState";
 import { textEntry } from "./textEntry";
@@ -327,6 +327,10 @@ const pinEntry = textEntry(() => loadMachineDraft().spindleLoadPin, v => saveMac
 const spindleLoadPin = pinEntry.text;
 const can = usePermissions();
 watch(() => can.value.armed && serverSettingsReady.value, (on) => { if (!on) pinEntry.drop(); }, { flush: "sync" });
+// Settings closed with a text still open — under a tool change request the
+// field never lost the focus itself. A disarm or a lost connection has
+// dropped it before (above).
+onBeforeUnmount(pinEntry.handOver);
 const autoDisarmMin = ref(machSaved.autoDisarmMin);
 
 const machineForm = { toolChangeMode, runFromLine, rflSpindleDir, rflSpindleRpm, rflSafeZ, spindleFeedbackUnit, spindleLoadPin, autoDisarmMin };

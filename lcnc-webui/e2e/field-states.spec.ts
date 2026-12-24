@@ -245,6 +245,24 @@ test.describe("the HAL pin on a touchscreen", () => {
     await expect.poll(pins).toEqual(["ab"]);
   });
 
+  for (const [name, end] of [["the confirm key", (page: Page) => keys(page).locator(".tkEnter").click()],
+                             ["the physical Enter", (page: Page) => page.keyboard.press("Enter")]] as const) {
+    test(`typed on both keyboards and ended by ${name}: one save, of the whole text`, async ({ page }) => {
+      await open(page, VIEWPORTS.find(v => v.name === "touch-fullhd")!);
+      await openSettings(page, "Machine");
+      await typePin(page);
+      await page.keyboard.type("cd");
+      await keys(page).getByRole("button", { name: "e", exact: true }).click();
+      await expect(pin(page)).toHaveValue("abcde");
+      expect(await pins(), "nothing before it is handed over").toEqual([]);
+      await end(page);
+      await expect.poll(pins).toEqual(["abcde"]);
+      await closeSettings(page);
+      await page.waitForTimeout(500);
+      expect(await pins()).toEqual(["abcde"]);
+    });
+  }
+
   test("a disarm while it is typed: nothing is saved, then or after the next arm", async ({ page }) => {
     await open(page, VIEWPORTS.find(v => v.name === "touch-fullhd")!);
     await openSettings(page, "Machine");
@@ -314,6 +332,28 @@ test("a pin not saved for the missing arm is entered again as it stands: a new s
   await page.keyboard.type("d");
   await page.keyboard.press("Tab");
   await expect.poll(pins).toEqual(["load", "load"]);
+});
+
+test("Settings closed from the header under a tool change request: the half-typed pin is saved, and a disarm there saves nothing", async ({ page }) => {
+  await open(page, VIEWPORTS[0]!);
+  const header = page.getByRole("button", { name: "Settings", exact: true });
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  const ask = page.getByRole("dialog", { name: "Load Tool into Spindle", exact: true });
+  for (const [text, armed, want] of [["gone", false, []], ["load", true, ["load"]]] as const) {
+    await openSettings(page, "Machine");
+    await pin(page).click();
+    await page.keyboard.type(text);
+    await ctl({ op: "status_delta", data: { tool_change_requested: true, tool_change_tool: 3 } });
+    await expect(ask).toBeVisible();
+    if (!armed) await ctl({ op: "status_delta", armed: false, data: {} });
+    if (!armed) await expect(pin(page)).toHaveValue("");
+    await header.click();
+    await expect(settings).toHaveCount(0);
+    await ctl({ op: "status_delta", armed: true, data: { tool_change_requested: false } });
+    await expect(ask).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(await pins(), text).toEqual(want);
+  }
 });
 
 test("the tool editor marks what Save would change, and nothing in it moves; a new tool has no marks", async ({ page }) => {
