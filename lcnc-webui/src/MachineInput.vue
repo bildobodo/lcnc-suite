@@ -174,7 +174,7 @@ function textTarget(): TextTarget {
     // helper closes; never a machine action (search fields, descriptions).
     // The focus goes back through the guarded transition (UI-I10): the Done
     // key may hold focus when Enter/Space activated it.
-    enter() { handOver(); const el = textEl.value; if (closeTextSessionIf(ownerId, 'done')) returnFocusTo(el); },
+    enter() { const el = textEl.value; if (closeTextSessionIf(ownerId, 'done')) returnFocusTo(el); },
     clear() { const e = el(); if (!e) return; e.value = ''; fireInput(); },
     moveCursor(d) { const e = el(); if (!e) return; const p = Math.max(0, Math.min(e.value.length, (e.selectionStart ?? 0) + d)); e.setSelectionRange(p, p); },
     canConfirm: () => !isDisabled.value && !!textEl.value?.isConnected && textEl.value.offsetParent !== null

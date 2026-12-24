@@ -8,6 +8,7 @@
 import { test, expect, type Locator, type Page } from "./test";
 import { ctl, publishToolTable } from "./ctl";
 import { openLayout, PROFILES, settleLayout, VIEWPORTS, type LayoutViewport } from "./layout-fixtures";
+import { clickMore } from "./more";
 import { closeSettings, openSettings, settingsPanel } from "./settingsDialog";
 
 type Save = { cmd?: string; section?: string; data?: any; base_rev?: number; req_id?: string; device?: string };
@@ -265,4 +266,10 @@ test("the tool editor marks what Save would change, and nothing in it moves; a n
   expect(await rects()).toEqual(before);
   await text.fill("Test cutter");
   await expect(editor.locator(".fs-draft, .fs-refused, .fs-changed"), "typed back").toHaveCount(0);
+  await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+  // everything in a new tool is new: no marks
+  await clickMore(page.locator(".toolsHead"), "New");
+  const fresh = page.getByRole("dialog", { name: "Add Tool", exact: true });
+  await fresh.getByLabel("Description", { exact: true }).fill("Another cutter");
+  await expect(fresh.locator(".fs-draft, .fs-refused, .fs-changed")).toHaveCount(0);
 });
