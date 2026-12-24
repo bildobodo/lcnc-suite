@@ -108,6 +108,7 @@ async function sweep(page: Page, narrow: boolean) {
     await settleLayout(page);
     const draft = await boxes(page, narrow), amber = await bar(at);
     expect(amber, c.name).toMatchObject({ kind: expect.stringMatching(/^(in|beside)$/), clipped: false, over: "" });
+    if (amber.kind === "in") expect(amber.colour, `${c.name}: the bar is drawn`).toMatch(/3px 0px 0px 0px inset/);
     // described, in words that are on the page
     const words = (state: string) => at.evaluate((el, s) => [el, ...el.querySelectorAll("*")].some(n =>
       (n.getAttribute("aria-describedby") ?? "").split(" ").some(id => document.getElementById(id)?.textContent === s)), state);
@@ -185,6 +186,21 @@ async function typePin(page: Page) {
   await expect(pin(page)).toHaveValue("ab");
 }
 const pins = async () => (await saves("machine")).map(s => s.data.spindleLoadPin);
+/** The machine asks for a tool over the half-typed pin, and has it: nothing was handed over, the text still stands. */
+async function toolChangeOver(page: Page) {
+  const typed = await pin(page).inputValue();
+  const ask = page.getByRole("dialog", { name: "Load Tool into Spindle", exact: true });
+  await ctl({ op: "status_delta", data: { tool_change_requested: true, tool_change_tool: 3 } });
+  await expect(ask).toBeVisible();
+  await expect(pin(page)).not.toBeFocused();
+  await page.waitForTimeout(500);
+  expect(await pins(), "nothing while it is asked").toEqual([]);
+  await ctl({ op: "status_delta", data: { tool_change_requested: false } });
+  await expect(ask).toHaveCount(0);
+  await expect(pin(page)).toHaveValue(typed);
+  await page.waitForTimeout(500);
+  expect(await pins(), "nor by its end").toEqual([]);
+}
 test.describe("the HAL pin on a touchscreen", () => {
   test.use({ hasTouch: true });
   const ENDS: [string, (page: Page) => Promise<unknown>][] = [
@@ -205,6 +221,29 @@ test.describe("the HAL pin on a touchscreen", () => {
       expect(await pins()).toEqual(["ab"]);
     });
   }
+
+  test("a tool change request over half a text hands nothing over; typed on and left, it is saved once", async ({ page }) => {
+    await open(page, VIEWPORTS.find(v => v.name === "touch-fullhd")!);
+    await openSettings(page, "Machine");
+    await typePin(page);
+    await toolChangeOver(page);
+    await pin(page).tap();
+    await keys(page).getByRole("button", { name: "ABC keys", exact: true }).click();
+    await keys(page).getByRole("button", { name: "c", exact: true }).click();
+    await closeSettings(page);
+    await expect.poll(pins).toEqual(["abc"]);
+    await page.waitForTimeout(500);
+    expect(await pins()).toEqual(["abc"]);
+  });
+
+  test("a tool change request over half a text, and Settings closed after it: the text is saved", async ({ page }) => {
+    await open(page, VIEWPORTS.find(v => v.name === "touch-fullhd")!);
+    await openSettings(page, "Machine");
+    await typePin(page);
+    await toolChangeOver(page);
+    await closeSettings(page);
+    await expect.poll(pins).toEqual(["ab"]);
+  });
 
   test("a disarm while it is typed: nothing is saved, then or after the next arm", async ({ page }) => {
     await open(page, VIEWPORTS.find(v => v.name === "touch-fullhd")!);
@@ -244,6 +283,37 @@ test("the HAL pin from a physical keyboard: one save an entry, none for a text t
   await expect(pin(page)).toHaveValue("other");
   await page.waitForTimeout(500);
   expect(await pins(), "the newer one is not replaced").toEqual(["load"]);
+});
+
+test("a tool change request over a pin half typed on a physical keyboard hands nothing over; it is typed on where it stood", async ({ page }) => {
+  await open(page, VIEWPORTS[0]!);
+  await openSettings(page, "Machine");
+  await pin(page).click();
+  await page.keyboard.type("lo");
+  await toolChangeOver(page);
+  await expect(pin(page), "the focus is back").toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type("ad");
+  await page.keyboard.press("Tab");
+  await expect.poll(pins).toEqual(["load"]);
+});
+
+test("a pin not saved for the missing arm is entered again as it stands: a new save", async ({ page }) => {
+  await open(page, VIEWPORTS[0]!);
+  await openSettings(page, "Machine");
+  await pin(page).click();
+  await page.keyboard.type("load");
+  await page.keyboard.press("Tab");
+  await expect.poll(pins).toEqual(["load"]);
+  await ctl({ op: "raw", frame: { type: "reply", cmd: "save_settings", req_id: (await saves("machine"))[0]!.req_id, ok: false, section: "machine",
+    error: "Not armed — press Arm" } });
+  await expect(page.getByRole("dialog").getByText(/Not armed/).first()).toBeVisible();
+  await pin(page).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("d");
+  await page.keyboard.press("Tab");
+  await expect.poll(pins).toEqual(["load", "load"]);
 });
 
 test("the tool editor marks what Save would change, and nothing in it moves; a new tool has no marks", async ({ page }) => {

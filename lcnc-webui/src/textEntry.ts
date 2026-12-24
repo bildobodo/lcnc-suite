@@ -17,7 +17,8 @@ export interface TextEntry {
   follow: () => void;
   drop: () => void;
 }
-/** `unsaved`: the shown text was refused — entering it again is a new try. */
+/** `unsaved`: the shown text was not saved, whatever stopped it — entering it
+ *  again is a new try. */
 export function textEntry(read: () => string, save: (value: string) => void, unsaved: () => boolean): TextEntry {
   const text = ref(read());
   const open = ref(false);

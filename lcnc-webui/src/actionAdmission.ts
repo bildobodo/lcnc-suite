@@ -30,7 +30,8 @@ export const START_REASONS = {
   editing: "Finish or discard the edit first",
   noProgram: "No program loaded",
   loading: "Loading program — wait",
-  /** Run from line alone: its dialog opens with the server's defaults. */
+  /** Start's button alone, with a line selected: Run from line's dialog opens
+   *  with the server's defaults. The shortcut and the pad open no dialog. */
   settings: "Settings not read yet — wait",
 } as const;
 

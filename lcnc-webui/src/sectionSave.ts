@@ -131,6 +131,9 @@ export class SectionSave {
     const c = this.changes.get(field);
     return c?.state === "barred" && c.red ? c.why : null;
   }
+  /** Was this field's latest change stopped, for whatever reason (refused,
+   *  disarmed, no answer)? Entering the same value again is a new try then. */
+  barred(field: string): boolean { return this.changes.get(field)?.state === "barred"; }
   /** The one reason a change of the section is not saved (null: none). A
    *  refused field's own reason first. */
   reason(): string | null {

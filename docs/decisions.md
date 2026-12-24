@@ -13202,7 +13202,7 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 **The Run-from-line dialog decides one run.** Switching safe Z off for one start also changed the default of every later one, without a word. The dialog now opens with the defaults the server holds and saves nothing; the default has its own switch beside the other two in Settings › Machine. Its help says what the switch does not cover: a tool measurement runs first, and a pre-positioning in X/Y always raises Z. Before the connection's first settings are read, Start with a line selected says so: what this page still holds belongs to the connection before (MT794-01).
 
 **Found on the way.**
-- *The HAL pin for the spindle load, typed on the on-screen keyboard, was never saved.* The browser fires `change` for a physical keyboard alone. A text field hands its entry over once now, whatever typed it.
+- *The HAL pin for the spindle load, typed on the on-screen keyboard, was never saved.* The browser fires `change` for a physical keyboard alone. A text field hands its entry over once now, whatever typed it. A dialog that opens over the field (a tool change request) ends no entry: half a text stays open under it, and the next leaving hands it over. A text that was not saved, whatever stopped it, goes out when it is entered again.
 - *The bar beside a control was cut off by Settings' own scroller.* The scroller leaves it the room now, taken from the dialog's padding; nothing moved.
 
 **Rejected.** A text under the control: the grid would shift (operator 2026-11-23). A bar on the run-from-line dialog: it is no form of a setting any more. Several bars for one map with a refusal per key: the map is saved as one field, so its changed members share one fate.

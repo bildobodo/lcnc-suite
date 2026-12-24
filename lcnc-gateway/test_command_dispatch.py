@@ -879,6 +879,17 @@ class TestHandlerExecution(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(len(spawned), 1)
 
+    def test_an_entry_position_always_takes_the_safe_z_retract(self):
+        # the dialog's own switch names one run's retract; with an X/Y entry
+        # move the retract is not a choice (settings package 5c)
+        self._with_program()
+        for safe_z, entry, want in ((False, {"entry_x": 10.0, "entry_y": 0.0}, [True]), (False, {}, []), (True, {}, [True])):
+            with self.subTest(safe_z=safe_z, entry=entry):
+                self._rcs()
+                r, spawned = self._auto_run(safe_z=safe_z, **entry)
+                self.assertTrue(r["ok"], r)
+                self.assertEqual([args[2] for args, _ in spawned], want, "no sequence at all without a retract")
+
     def test_a_start_whose_clear_is_refused_starts_nothing(self):
         for name, msg in self._starts():
             with self.subTest(start=name):

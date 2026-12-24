@@ -323,7 +323,7 @@ const spindleFeedbackUnit = ref<SpindleFeedbackUnit>(machSaved.spindleFeedbackUn
 // Typed before it is handed over: one open entry with what it was typed on
 // (textEntry.ts) — ended by a disarm or an ended binding, never sent later.
 const pinEntry = textEntry(() => loadMachineDraft().spindleLoadPin, v => saveMachineDefaults({ spindleLoadPin: v }),
-                           () => sectionSave("machine")?.refused("spindleLoadPin") != null);
+                           () => sectionSave("machine")?.barred("spindleLoadPin") === true);
 const spindleLoadPin = pinEntry.text;
 const can = usePermissions();
 watch(() => can.value.armed && serverSettingsReady.value, (on) => { if (!on) pinEntry.drop(); }, { flush: "sync" });

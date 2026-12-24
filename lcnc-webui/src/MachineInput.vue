@@ -7,6 +7,7 @@ import { openTextSession, closeTextSessionIf, returnFocusTo, inputSession, dropD
 import { touchInput } from './touchDetect';
 import { useGateExplain } from './gateExplain';
 import { connected } from './lcncWs';
+import { topDialog } from './modalRegistry';
 import type { EntryConstraints } from './mathEval';
 
 defineOptions({ inheritAttrs: false });
@@ -73,10 +74,16 @@ function onNativeInput(e: Event) { typed = true; model.value = (e.target as HTML
 // physical keyboard alone — a text set by the on-screen keys never fired it,
 // so a HAL pin typed on a touchscreen was shown and never saved. Handed over
 // by the browser's own change, Apply, the keyboard's close or leaving the
-// field; never by a closing gate or a field that goes away.
+// field; never by a closing gate, a field that goes away or a dialog that
+// opens over it (a tool change request takes the focus from half a text):
+// the entry stays open there, and the next leaving hands it over.
 let typed = false;
+function covered(): boolean {
+  const top = topDialog.value?.el(), el = textEl.value;
+  return !!top && !!el && !top.contains(el);
+}
 function handOver() {
-  if (!typed) return;
+  if (!typed || covered()) return;
   typed = false;
   const el = textEl.value;
   const onChange = attrs.onChange as ((e: Event) => void) | undefined;

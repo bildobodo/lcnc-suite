@@ -27,7 +27,7 @@ beforeEach(() => {
   initServerDefaults({ machine: MACHINE, features: {} }, true, { machine: 1, features: 1 }, { id: "d", name: "" });
   noteArmed(true);
   pin = textEntry(() => loadMachineDraft().spindleLoadPin, v => saveMachineDefaults({ spindleLoadPin: v }),
-                  () => sectionSave("machine")!.refused("spindleLoadPin") !== null);
+                  () => sectionSave("machine")!.barred("spindleLoadPin"));
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -92,6 +92,28 @@ describe("one open entry", () => {
     pin.handOver();
     expect([state(), pins()]).toEqual(["draft", ["bad", "bad"]]);
   });
+
+  // what stopped the text is not red in these — the same text is a new try all the same
+  const STOPS: [string, string[], () => void][] = [
+    ["a disarm before it went out", [], () => { noteArmed(false); pin.drop(); noteArmed(true); }],
+    ["a disarm on its way", ["mine"], () => { pins(); noteOwnSaveReply("r1", { ok: false, error: "Not armed — press Arm" }); }],
+    ["no answer, and the server without it", ["mine"], () => {
+      pins(); vi.advanceTimersByTime(120_000);
+      blob({ machine: { ...MACHINE, rflSpindleRpm: 9000 } }, { machine: 2 });
+    }],
+  ];
+  for (const [name, before, stop] of STOPS) {
+    it(`stopped by ${name}: the same text entered again goes out`, () => {
+      pin.input("mine"); pin.handOver();
+      stop();
+      expect([pin.text.value, state()]).toEqual(["mine", "draft"]);
+      expect(pins(), "nothing by itself").toEqual(before);
+      pin.handOver();
+      expect(pins(), "nor without typing").toEqual(before);
+      pin.input("min"); pin.input("mine"); pin.handOver();
+      expect(pins()).toEqual([...before, "mine"]);
+    });
+  }
 
   it("a refused text dropped shows the refused one again", () => {
     pin.input("bad"); pin.handOver(); pins();
