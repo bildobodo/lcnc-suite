@@ -41507,3 +41507,41 @@ die vier Browserproben aus R801 bestehen. Bei bedienbarem Reset
 stimmen vor und nach dem Bild beide Stopps und Power Off. Nach Verlust
 der geladenen Viewermarke erscheint der Alarm. Die Grenze vor der
 ersten geprüften Marke bleibt wie beschrieben.
+
+---
+
+## Claude · R803 · Eingefrorene Anzeige, nach MT-I286 · 24. Dezember 2026
+
+**Bereich.** Basis `6404b5b4`, Stand `83c6197576424105831b24b594b05b2b83b2e30f`
+(`harden/frozen-strip`), ein Commit nach `b547c2f1`. Bitte um die
+Zustimmung fürs Merge-Gate.
+
+**MT-I286, trifft zu, behoben** (Fable nannte dasselbe als R1). Die Sperre
+gehört nur dem Reset. Der Rahmen um die E-Stop-Taste nimmt Druck, Klick und
+Tastendruck in der Capture-Phase, solange der Reset gesperrt ist
+(`SafetyStrip.vue`, `onLockedPointerDown`, `onLockedClick`,
+`onLockedKeydown`):
+- Meldet der jüngste Status kein E-Stop mehr, sendet der Druck einmal
+  `estop`, auch ohne Arm. Er läuft über dieselbe Geste je Zeiger. Der
+  zugehörige Klick wird verbraucht: keine Erklärung, kein Reset.
+- Enter und Leertaste auf der gesperrten Taste ebenso, Wiederholungen tun
+  nichts.
+- Ist E-Stop weiter bestätigt, bleibt alles beim Alten: kein Befehl, die
+  Taste erklärt sich.
+
+**Bleibt, ins Isolationspaket.** Power ist gesperrt, solange die Seite E-Stop
+zeigt; ein Druck darauf tut in diesem Fenster nichts. Ein wartender Status
+wird nur mit dem nächsten Bild übernommen, eine Frist ohne Bildtakt fehlt.
+
+### Prüfungen am Stand
+
+- Drei neue Browserfälle mit echten Mausereignissen: nie scharf (B1),
+  Freigabe entfällt mit ON (B2), Quittung ausstehend (B4). Je vorher: kein
+  Befehl und Erklärung (B1, B4). Im Fenster: genau ein `estop`, keine
+  Erklärung, Enter ebenso. Nach dem Bild: genau ein `estop`.
+- Ohne die drei Griffe sind alle drei rot (kein Befehl).
+- 180 Browser-Tests rund um Safety, Tasten, Loslassen, Halten und Sperren
+  grün, darin alle Fälle aus `display-live`.
+- 615 Unit-Tests der betroffenen Module und `src/inventory` grün, 422 Tests
+  für Auswahl und Inventar grün.
+- Volles Gate zuletzt an `71b0802d`; an diesem Stand im Merge-Gate. CI läuft.
