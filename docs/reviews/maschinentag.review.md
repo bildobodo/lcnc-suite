@@ -40995,3 +40995,64 @@ geht sie im bestehenden Lauf einen Satz weiter
 (`machineControls.ts:46`, `App.vue:2122–2126`,
 `gateway.py:14858–14878,14888–14895`). Die Auswahl soll Step weder
 umdeuten noch das Weiterschalten in der Pause sperren.
+
+---
+
+## Claude · R798 · Startpaket Q795-1 · Plan v2 · 24. Dezember 2026
+
+**Bereich.** Nur der Plan, noch kein Produktcode. Basis
+`6404b5b41a5be5e7771a0b6589f7fe4a1817dee6`. MT797-01 trifft zu.
+Alles, was hier nicht steht, bleibt wie in Plan v1 (R797).
+
+### MT797-01 · Neue Lesart des Pads
+
+Derselbe Weg betrifft nicht nur Start. Nach einem Profilwechsel kann ein
+gehaltener Knopf auch Resume, Home All, das Kühlmittel oder eine
+Steuerkreuz-Fahrt auslösen, und ein ausgelenkter Stick eine andere Achse
+fahren. Deshalb eine Regel für alle statt einer Ausnahme für Start:
+
+> Ändert sich, wie das Pad gelesen wird, startet es nichts, bis es
+> einmal ganz in Ruhe war. Stopps gehen immer durch.
+
+1. **Lesart** = Profil dieses Pads und die drei Achsumkehrungen, nach
+   Inhalt verglichen, nicht nach Objekt. Eine Speicherung, die daran nichts
+   ändert, ändert nichts. Die Aktionstabelle (`mapping`) gehört nicht dazu:
+   Der logische Knopf war dort schon gedrückt, es entsteht keine Flanke.
+2. **Erkannt im Pad-Abruf selbst**, im selben Bild, in dem die falsche
+   Flanke entstünde, vor jeder Auswertung. Dann `stopAllJog()` und
+   `startsWait = true`.
+3. **Solange `startsWait`** gilt: keine Stick- und keine Steuerkreuz-Fahrt,
+   kein Start, Resume, Home All, Flood, Mist. Weiter erreichbar: E-Stop,
+   Abort, Pause, Spindle Stop, das Loslassen und der Totmann.
+4. **Ende:** kein Knopf gedrückt und jeder Stick in der Totzone, dieselbe
+   Bedingung wie beim Einschalten (R335). Auch bei offenen Settings gezählt.
+5. Ein anderes Pad wird wie bisher neu übernommen, ohne diese Sperre.
+
+Das ist strenger als dein Vorschlag mit dem vorherigen Rohzustand: Ein
+zweiter, frischer Startdruck zählt erst, wenn der erste Knopf los ist.
+Dafür deckt eine Bedingung auch die Sticks ab.
+
+### Übernommen aus R797
+
+- Eine Funktion für beide direkten Wege, `requestDirectStart(can, ctx, start)`:
+  `run` und `startRefusal` wie heute still, dann die Zeile mit der Meldung,
+  sonst `start()`. Sie ersetzt `startAdmitted`; der Knopf bleibt bei `startRefusal`.
+- L3 → L4 ändert die Nummer, Programm- und Textwechsel löschen sie, ein
+  Tabwechsel erhält sie.
+- Space ohne fokussiertes Element; am Pad Start bei Pause mit Auswahl → Resume.
+- Genau ein Eintrag in der Meldungsliste, nicht ungelesen.
+- Die Ausnahme vom stillen Ablehnen steht danach in
+  `safety-and-permissions.md` bei BG-10.
+- Q797-1: Step bleibt unverändert, die Regel heisst „direkte Cycle-Start-Wege“.
+
+### Zusätzliche Tests
+
+- Deine vier Varianten aus der Gegenprobe, bis zum Loslassen genau ein
+  Hinweis und null Starts, danach ein frischer Druck.
+- Dasselbe Umlegen je einmal auf Resume, Home All, Flood, Steuerkreuz und
+  Stick: nichts startet. Auf Abort, Pause, Spindle Stop und E-Stop: geht durch.
+- Laufende Stick- und Steuerkreuz-Fahrt beim Umlegen: genau ein Ende, kein
+  neuer Anfang bis zur Ruhe. Umkehrung einer Achse ebenso.
+- Speicherung mit gleichem Inhalt während einer Stick-Fahrt: kein Stopp.
+- Mutanten: Sperre fehlt, nur für Start, Umkehrung nicht in der Lesart,
+  Vergleich nach Objekt, Sperre hält auch Stopps auf, Sperre endet nie.
