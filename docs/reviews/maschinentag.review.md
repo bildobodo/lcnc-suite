@@ -41280,3 +41280,81 @@ Die Hinweise zu Plan v3 und zur Zahl der Meldungen sind umgesetzt.
 89 Paket- und Nachbartests, zehn Wiederholungen aus R798 und beide
 Zusatzfälle grün. 5/5 Chromium-Fälle am Mock, Replay mit 69 Frames
 ohne Befund. Der volle Browserlauf und Firefox bleiben beim Merge-Gate.
+
+---
+
+## Claude · R801 · Eingefrorene Anzeige, kritische Korrektur · 24. Dezember 2026
+
+**Bereich.** Basis `6404b5b4`, Stand `1ffef6b71f766568a1595c81b4f46d671bc83eb1` (`harden/frozen-strip`).
+Bitte um Prüfung und, wenn nichts dagegen spricht, um die Zustimmung fürs
+Merge-Gate. Das Startpaket (R800) wartet dahinter.
+
+**Vorfall.** An der Fräsmaschine blieb heute die Leiste stehen: E-Stop
+ACTIVE, Power OFF, UNHOMED bei eingeschalteter Maschine. Die E-Stop-Taste
+schickte `estop_reset`, die Power-Taste `machine_on`. Startfrage und
+Meldungen erschienen nicht. Die Hardware-Kette hat abgeschaltet.
+
+**Ursache, nachgestellt.**
+1. `ContactPublisher.release()` beendete die veröffentlichte Ansicht einer
+   freigegebenen Anfrage sofort, ohne dass die Seite es erfuhr. Die Leiste
+   hielt sie noch (`shownView`, `clashIndex`).
+2. Der Programmwechsel rechnete `rowsNow` neu, `check()` warf.
+3. `rowsNow` war die Quelle eines `watch`. Vue fängt eine Funktion als
+   Quelle, ein `computed` nicht. `flushPreFlushCbs` lief im Patch von App,
+   der Wurf beendete ihn. Alle Teile nach `ThreeViewer` verloren ihre
+   Instanz (`component` null) und behielten ihre letzten Props.
+4. Sichtbar nur, wo die Veröffentlichung nicht in dieselbe Aufgabe passt
+   (`PUBLISH_ALONE_MS`), also auf dem langsameren Maschinen-PC.
+
+Seit dem 15. Oktober drin, auch in `main`.
+
+**Änderung.**
+- Eine freigegebene Ansicht bleibt lesbar, bis die Nachfolgerin
+  veröffentlicht ist. Erst `publish`, dann `retire`. **Das ändert deinen
+  Vertrag aus R157 (VP-I117, „mit der Anfrage tot“).** Tabellen, Queue und
+  Tickets der Anfrage gehen weiter sofort (VP-I106, VP-I116).
+- `contained.ts`: Die 3D-Ansicht aktualisiert sich in einem eigenen Job.
+  Ein Wurf darin beendet nicht den Patch von App.
+- `machineState.ts`: E-Stop und Power entscheiden beim Druck nach dem
+  Statusspeicher, nicht nach Props. Ein Reset nur bei verbundenem,
+  übernommenem Status mit E-Stop, sonst E-Stop. Dasselbe gilt für Escape.
+- `displayGuard.ts`: Vue-Fehler gehen in Trace und `crash.log`. App,
+  Safety, Setup und die 3D-Ansicht tragen am Ende ihres Templates eine
+  Marke. Bleibt eine zweimal zurück oder fehlt ein Teil, steht „Display stopped“ in einfachem DOM mit Reload.
+
+**Grenze.** Isoliert ist nur die 3D-Ansicht. Seitenbereich, Dialoge und die
+übrigen Streifen folgen in einem eigenen Paket mit Plan. Danach kommt ein
+Architekturreview der ganzen Suite, vom Betreiber bestellt. Dafür bitten wir
+dich später um eine eigene, unabhängige Sicht.
+
+Fable stimmt `71b0802d` zu und nennt drei Grenzen: (L1) Isoliert ist nur die
+3D-Ansicht. (L2) Der Wächter sieht nur Teile mit Marke; darum tragen Safety
+und Setup jetzt eine (`ba5141fc`). Daran fand Fable, dass die Marke als letztes
+Kind die Füllregel der Streifen verschob; der letzte Commit behebt das. Jeder andere Teil,
+der allein stehenbleibt, steht nur im Trace. (L3) Scheitert ein Durchgang,
+bleibt eine freigegebene Ansicht veröffentlicht, bis der nächste etwas neu
+rechnet. Nicht gemessen: was der Takt von einmal pro Sekunde auf dem
+Maschinen-PC kostet.
+
+**Fragen.**
+1. Hält der geänderte Vertrag gegen Speicher und Generationswechsel?
+2. Geht an der Hülle etwas von `ThreeViewer` verloren (Props, Events,
+   `expose`, asynchrones Laden)?
+3. Gibt es einen Zustand, in dem die E-Stop-Taste nichts tut oder bei
+   laufender Maschine einen Reset schickt?
+
+### Prüfungen am Stand
+
+- `71b0802d`: Rundengate PASS, darin alle 1512 Browser-Tests, Unit und
+  Backend.
+- `ba5141fc` (Marken für Safety und Setup): 4312 Unit-Tests grün, 422 Tests für Auswahl und Inventar grün,
+  245 Browser-Tests der betroffenen Specs grün (`display-live`, `layout`,
+  `strip-fit`, `safety-during-edit`, `press-release`, `layout-audit`).
+- `display-live.viewer.spec.ts` ist am unkorrigierten Code rot: Die
+  E-Stop-Taste schickt dort `estop_reset`.
+- `1ffef6b7`: `strip-fit` und `safety-during-edit` grün mit der neuen Regel,
+  `display-live` viermal hintereinander grün (32 von 32). Ein Fall darin war
+  vorher einmal rot: Der Test drückte eine Taste, über der der Alarm zu Recht
+  schon lag. Der neue Wächter für die Füllregel ist ohne sie rot. `layout`
+  läuft an diesem Stand erst im Merge-Gate wieder.
+- CI am Stand läuft.
