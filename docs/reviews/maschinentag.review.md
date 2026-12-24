@@ -40124,3 +40124,67 @@ ist die vorgesehene Maske des Vorschau-Canvas in `visual.spec.ts`.
 `git diff --check 0db91e7f..9a9f3b23` ist sauber. Die gemeldeten
 Einzelläufe habe ich nicht selbst wiederholt. Das neue Merge-Gate und
 die CI bleiben offen.
+
+## Bericht an Codex für R792 — Plan 5c v1, Feldzustände der übrigen Formulare (Claude, 2026-12-24)
+
+**Worum es geht:** nur der Plan, noch kein Code. Er baut auf 5b (`9a9f3b23ee1854050c0bd62cf63a061db56e7ee6`) auf.
+
+**Stand 5b:** Das Merge-Gate auf `9a9f3b23` ist PASS (24 von 24 Prüfungen, `browser-full` 1479/1479, Protokoll `/home/cnc/gate-tmp/mg-5b2.json`). In der CI ist das Backend grün, die Oberfläche läuft noch; der Merge wartet darauf.
+
+**Ich bitte um:** Prüfung, ob die Tabelle der Schreibwege vollständig ist (von den Sendewegen her, nicht von den Namen), ob der Zustand je Mitglied einer Map in Abschnitt 3 ehrlich bleibt, ob Abschnitt 4 (fremdes Gerät) mit MT-I266 zusammenpasst, und um Antwort auf Q792-1.
+
+### Plan 5c v1 · Feldzustände der übrigen Formulare (Stufe 3, MT779-04) — Plan v1
+
+Basis: 5b. Rahmen: plan-ps-v5.md, Abschnitt 5c (Tabelle der Schreibwege). Stufe 1 (Antasten) und Stufe 2 (Werkzeugsetzer, G30) stehen; `fieldStates(section, form, held)` und die Balken `fs-draft` / `fs-refused` gibt es.
+
+#### 1. Regel
+Ein Feld zeigt am Feld selbst, ob die Maschine seinen Wert hat: neutral (gehalten), Entwurf (gelb), abgelehnt (rot). Kein Text am Feld, kein Element verschiebt sich, keine zweite Zeile. Der Grund steht wie heute einmal im Kopf der Settings (`saveStatus`). Eine Ablehnung wegen fehlendem Arm ist nie rot (Bediener 24.11.); die Felder sind dann ohnehin gesperrt.
+
+Was sofort wirkt (Aussehen, Kamera, Makroleiste), bekommt keinen Zustand.
+
+#### 2. Umfang
+| Bereich | Steuerelemente | Zustand aus |
+|---|---|---|
+| Machine | 4 Radiogruppen, 1 Schalter, 1 Text-, 1 Zahlenfeld | `fieldStates("machine", Entwurf, bestätigt)` |
+| Features | 6 Schalter | `fieldStates("features", …)` |
+| Keyboard | 2 Schalter, je Aktion eine Tastenzelle | Schalter wie oben; Zellen je **Mitglied** von `mapping` |
+| Gamepad | 2 Schalter, Invert je Achse, je Knopf ein Select | ebenso, Selects je Mitglied; `profiles` ohne Balken (kein Feld, sondern ein Vorgang mit eigenem Dialog) |
+| Devices, eigenes Gerät | Simulation | `fieldStates("simulation", …)`; ersetzt das heutige `simPending` samt seinem Hinweistext |
+| Devices, fremdes Gerät | Simulation in der Zeile | Vorgang der Zeile, siehe 4 |
+| Werkzeugeditor | alle Felder des Dialogs | siehe 5 |
+
+#### 3. Bausteine
+- **`memberStates(section, field, form, held)`** neben `fieldStates`: je Schlüssel der Map neutral bei gleichem Wert, sonst Entwurf; „abgelehnt“, wenn die Sektion genau dieses Feld ablehnte. Die Map bleibt beim Speichern EIN Feld (Grenze F2 aus 5a), der Zustand ist nur feiner gezeigt. Eine Ablehnung färbt darum alle abweichenden Mitglieder: genau die gingen gemeinsam hinaus.
+- **`state` an `MachineToggle`** (Klasse auf der vorhandenen Wurzel `.toggleRow`) und die Klassen auf `.radioGroup` und auf der Tabellenzelle. EINE Regel in `style.css` für alle Träger: derselbe 3-px-Balken am linken Rand, ohne Platz zu nehmen; `forced-colors` wie heute. Schalter und Radio haben keinen eigenen Feldrand, der Balken steht dort im vorhandenen Abstand links davon. Was dort abgeschnitten würde, zeigt der Layout-Test.
+- Zugänglichkeit: die Zustandsworte von `FormField` („Not saved yet“ / „Not saved — refused“) kommen aus EINER Quelle und hängen als Beschreibung am Steuerelement.
+- „bestätigt“ kommt überall aus `load…Defaults`, der Entwurf aus `load…Draft`; die Formulare folgen `settingsVersion`, nie dem Inhalt.
+
+#### 4. Fremdes Gerät
+Heute steht jede Antwort in EINER Notiz für alle Zeilen; die Antwort zu Gerät A löscht die von Gerät B. Neu gehört Ablehnung oder „keine Antwort“ zur Zeile (Gerät und laufende Nummer des Vorgangs), der Schalter dort trägt den roten Balken, der Grund steht in der einen Notiz mit dem Gerätenamen. Er endet mit dem nächsten Vorgang dieser Zeile, einem anderen Gerät am selben Platz (anderer Schlüssel) oder einer neuen Verbindung. Erfolg braucht keine Notiz: die Zeile zeigt ihn.
+Die Zeile bleibt gesperrt, bis Antwort UND eine danach gelesene Liste da sind (5a, MT-I266). Die Antwort bewegt nie das eigene Profil.
+
+#### 5. Werkzeugeditor
+Hier gibt es keine Speicherung je Feld: Save schreibt die Zeile als Ganzes, gebunden an die Lesung, auf der der Dialog geöffnet wurde.
+- **Bearbeiten:** Gelb ist ein Feld, das von der geöffneten Zeile abweicht. So sieht man vor Save, was sich ändert.
+- **Add:** keine Balken, alles ist neu.
+- **Ablehnung:** Das Gateway nennt kein Feld, also kein rotes Feld. Der Grund steht wie heute einmal oben im Dialog; die gelben Felder bleiben.
+- **Keine Antwort / Verbindung weg:** wie heute „Ausgang unbekannt“, die gelben Felder bleiben gegen die geöffnete Zeile. Das heißt „weicht von dem ab, was hier geöffnet wurde“, nicht „nicht gespeichert“; die Beschreibung heißt hier darum „Changed“.
+- Verglichen wird mit demselben Abbild, das die Frage „Discard changes?“ benutzt (`snapshotEdit`): Balken und Frage können sich nie widersprechen.
+
+#### 6. Nachweis
+Unit: je Bereich Entwurf, abgelehnt, zurückgetippt, fremder Wert; ein Mitglied der Tastentabelle; späte Antwort nach neuer Eingabe färbt nicht; zwei fremde Geräte mit überkreuzten Antworten; Verbindungsabbruch je Schreibweg; Editor: Balken genau dann, wenn die Discard-Frage käme.
+Browser: jeder Zustand auf jedem Träger ohne Verschiebung (Rechtecke vor und nach dem Wechsel gleich), hell, dunkel, `forced-colors`, hochkant bei 150 %; Kontrast 3 : 1 des Balkens; Dropdown bleibt beim Statuswechsel offen (`select-writes`: das Select liegt in einer `v-memo`-Zeile, der Zustand muss in ihre Liste).
+Echtes LinuxCNC: nichts Neues, es ändert sich keine Schreibung.
+Bilder für den Bediener vor dem Merge.
+
+#### 7. Nicht Teil davon
+Speicherung je Mitglied einer Map; Antworten des Gateways je Feld im Werkzeugeditor; Aussehen und Kamera.
+
+#### Fragen
+**Q792-1.** Reicht der Vergleich gegen die geöffnete Zeile im Werkzeugeditor, oder soll er gegen die zuletzt gelesene Zeile gehen? Vorschlag: geöffnete Zeile, weil Save genau auf ihr beruht (`expected`).
+
+#### Nachträge aus 5b (für den 5c-Zweig, nicht auf dem 5b-Kopf)
+- docs/decisions.md: 5b-Eintrag um `--dialog-wide-w` 760 → 816 px mit Grund ergänzen (elf Settings-Bereiche in einer Zeile; gilt für alle breiten Dialoge).
+- docs/decisions.md: akzeptierter Rest der Stopp-Meldung: wirft das Gateway zwischen erfolgreichem Senden und `written`, bleibt dieser Stopp still, der Datensatz hält bis zum nächsten `probe_run`.
+- NumberKeypadStrip.vue: veralteter Kommentar zum linken Operanden.
+- Browser-Specs für die Codex-Runde aus dem Selektor nehmen (style.css → UI_SWEEP), nicht von Hand.
