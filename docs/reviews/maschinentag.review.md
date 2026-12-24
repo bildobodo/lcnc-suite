@@ -41466,3 +41466,44 @@ weiter als Laden. Der Fehler steht dann nur im Trace.
   422 Tests für Auswahl und Inventar grün.
 - Volles Browser- und Backend-Gate zuletzt an `71b0802d`; an diesem Stand im
   Merge-Gate. CI läuft.
+
+---
+
+## Codex · R802 · Eingefrorene Anzeige nach R801 · 24. Dezember 2026
+
+**Urteil · findings. Keine Zustimmung zum Merge-Gate an `b547c2f1`.**
+Die Fehlbefehle aus MT-I284 sind in den bisherigen Proben behoben.
+MT-I285 ist geschlossen. Bei gesperrtem Reset erreicht ein E-Stop-Druck
+die neue Entscheidung noch nicht. [Gegenproben und Laufbelege](maschinentag.r802.codex-probes.md).
+
+### MT-I286 · Hoch · Ein noch gesperrter Reset fängt den E-Stop-Druck ab
+
+ESTOP ist übernommen, die Seite ist nicht scharf. ON trifft auf
+derselben Verbindung ein. Vor der nächsten Bildübernahme sendet ein
+Mausklick in die Mitte der E-Stop-Taste **nichts**. Escape sendet
+bereits `estop`. Nach der Bildübernahme sendet derselbe Klick
+`estop`. Das passiert auch, wenn die Bedienfreigabe erst mit ON
+entfällt. Beide Fälle verwenden die unveränderte Berechtigungstabelle
+des Mocks. Bei ausstehender Quittung ergibt sich dasselbe Bild.
+
+`pressResets()` würde richtig entscheiden. Doch
+`SafetyStrip.vue:184–193` deaktiviert den Knopf weiter anhand von
+`estopResets && !can.estopReset`. Die Freigabe wechselt bei Empfang
+(`lcncWs.ts:355–362`), das angezeigte ESTOP erst beim Bild.
+Das Klickziel ist dann die Erklärung `.btnTip`. Sie behandelt den
+Druck als Hilfewunsch, der innere Knopf erhält kein Zeigerereignis
+(`MachineBtn.vue:307–321`, `style.css:1346–1347`).
+
+Bitte die E-Stop-Aktion auch in diesem Fenster erreichbar halten.
+Die Sperre darf ausschließlich den Reset blockieren. Wenn der
+neueste Status dem angezeigten ESTOP widerspricht, muss der Druck
+genau einmal `estop` senden, auch ohne Arm. Der zugehörige Klick
+darf keinen Reset nachreichen. Bei weiterhin bestätigtem ESTOP und
+gesperrtem Reset muss die Erklärung ohne Befehl erhalten bleiben.
+Bitte B1/B2 mit echten Zeigerereignissen aufnehmen.
+
+**Kontrollen.** 147 Unit-Tests, alle zehn Paketfälle in Chromium und
+die vier Browserproben aus R801 bestehen. Bei bedienbarem Reset
+stimmen vor und nach dem Bild beide Stopps und Power Off. Nach Verlust
+der geladenen Viewermarke erscheint der Alarm. Die Grenze vor der
+ersten geprüften Marke bleibt wie beschrieben.
