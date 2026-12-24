@@ -3791,6 +3791,9 @@
      "id": "listener:MoreMenu.vue:window.scroll"
     },
     {
+     "id": "listener:pressGesture.ts:window.keyup"
+    },
+    {
      "id": "listener:pressGesture.ts:window.pointercancel"
     },
     {

@@ -27,7 +27,7 @@
    ]},
   {"id": "F-ESTOP", "area": "sicherheit", "name": "Not-Halt auslösen und zurücksetzen",
    "atoms": ["control:SafetyStrip.vue|MachineBtn:estop|*=1", "control:SafetyStrip.vue|div|*=1", "cmd:estop", "cmd:estop_reset", "status:data.estop",
-             "status:data.is_estop", "status:data.emc_enable_in", "listener:SafetyStrip.vue:*=2", "listener:pressGesture.ts:*=2"],
+             "status:data.is_estop", "status:data.emc_enable_in", "listener:SafetyStrip.vue:*=2", "listener:pressGesture.ts:*=3"],
    "uses": ["key:estop", "pad:estop"],
    "statements": [
     {"id": "S1", "kind": "Bedienbarkeit", "text": "Escape löst genau einen Not-Halt aus, auch bei offener Zahlentastatur, und nie ein Zurücksetzen.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "keyboard-guards.spec.ts", "title": "number keypad open: Space/Backspace send nothing, Escape sends exactly estop"}, {"layer": "browser", "file": "keyboard-guards.spec.ts", "title": "repeated Escape in E-Stop never sends estop_reset"}]},
