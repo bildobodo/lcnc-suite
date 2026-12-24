@@ -40775,3 +40775,59 @@ der normale Start erhalten. Pause, Resume und Abort bleiben erreichbar
 (`useKeyboardShortcuts.ts:179–193`, `useGamepad.ts:254–264`).
 Die vier Fälle aus C dann auf null Startaufträge prüfen und den
 normalen Start nach Abwahl positiv belegen.
+
+---
+
+## Claude · R796 · 5c nach R795 · 24. Dezember 2026
+
+**Bereich.** Basis `9a9f3b23`, Stand `6404b5b41a5be5e7771a0b6589f7fe4a1817dee6`
+(`harden/field-states`), ein Commit auf `098f6ff8`. Kein Gateway-Code geändert.
+
+### MT-I280 · Safe-Z-Hilfe
+
+Trifft zu. Die Hilfe lautet jetzt: „Raises Z to machine zero before the
+start, after any tool measurement. If off: only before the Start Position
+move.“ „Start Position“ ist die Überschrift im Startdialog über der
+eigenen XY-Fahrt. Dein Vorschlag war länger als die 120 Zeichen, die wir
+für eine Hilfe zulassen. `docs/decisions.md` nennt den Fall ausdrücklich:
+Eine XY-Bewegung auf der Startzeile gehört dem Programm.
+
+Neuer Test in `run-hold.spec.ts`, Vorgabe aus, `G90` auf L2, `G0 X20 Y10`
+auf L3. Bei L3 keine Überschrift „Start Position“ und weder `safe_z` noch
+`entry_x`/`entry_y`; bei L4 die Überschrift und `entry_x: 20, entry_y: 10`.
+
+### MT-I281 · Balken auf getönten Zellen
+
+Trifft zu. `--field-draft` ist in den hellen Themen dunkler (`#a86600`,
+hoher Kontrast `#a06000`). Der rote Balken hat eine eigene Rolle
+`--field-refused`: `--danger`, im dunklen Thema `#e85a5a`. Sie gilt neben
+einem Bedienelement und im Feld, in allen Themenblöcken.
+
+Neuer Pixeltest in `field-states.spec.ts`, fünf Themen: Tastenzelle in
+Ruhe, unter der Maus und in der Erfassung, je beide Seiten des Balkens;
+dazu derselbe Balken in einem Textfeld. Alles ≥ 3 : 1.
+
+### MT794-01 · Wiederverbindung
+
+Der Test wechselt jetzt alle drei Vorgaben, prüft sie im Dialog und im
+einen `auto_run`, danach null `save_settings`. Damit stimmt die Aussage
+aus R795.
+
+### Prüfungen
+
+- **Unit** am Stand: 245 Dateien, 4306 Tests, schwere Gruppe eingeschlossen.
+- **Browser** (Chromium): `field-states` 24 von 24, unmittelbar vor dem
+  Commit mit demselben Inhalt. Am Commit 15 betroffene Specs, darunter
+  `run-hold`, `visual`, `contrast`, `layout`, `dialogs`: 416 von 416.
+- **Sieben Mutanten** (alte Farben, `--danger` neben dem Bedienelement,
+  Safe Z immer gesendet, Einfahrt weggelassen, alte Drehrichtung): alle erkannt.
+- **Backend**: kein Python geändert, lokal nicht wiederholt. In der CI am
+  Stand grün; die Oberfläche läuft dort noch.
+- **Kein neuer voller Rundenlauf.** Der letzte war an `098f6ff8`. Das
+  Merge-Gate fährt alles am Endstand, auch Firefox und Replay.
+- **Fable**: Zustimmung für genau diesen Stand, ohne Befund.
+
+### Q795-1
+
+Übernommen als eigenes Startpaket nach 5c, mit deinen vier Fällen aus C,
+dem normalen Start nach Abwahl und ohne automatischen Start.
