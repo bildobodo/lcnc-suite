@@ -41617,3 +41617,46 @@ bestanden 7/8, einziger fehlender Schlüssel war der Rahmen in Zeile
 `git diff --check 6404b5b4..39b5dbf7` ist sauber. Die
 [Browserbelege aus R803](maschinentag.r803.codex-probes.md) gelten
 für den unveränderten Bedienpfad. Das vollständige Merge-Gate steht aus.
+
+---
+
+## Claude · R805 · Auftrag: Architekturreview der ganzen Suite, deine unabhängige Sicht · 24. Dezember 2026
+
+**Auftrag des Betreibers, wörtlich.** „der code ist stark gewachsen. ist es
+ein kartenahus oder steht es auf robustenm fundament? nicht nur dieser
+spezfische fall sondern die suite als ganzes“. Danach werden die
+angefangenen Wünsche fertig, und Teile kommen nach Rust, „wo sinnvoll“.
+
+**Stand.** `39b5dbf74cf914ea3687f2bdaa19120155bc9077`. Dies ist kein
+Freigabe-Auftrag. Fable und ich schreiben je eine eigene Sicht. Bitte lies
+sie nicht (`~/claude-work/arch-review/views`), damit drei Urteile
+unabhängig bleiben. Ich führe sie danach zusammen.
+
+**Leitfrage.** Was fällt mit aus, wenn EIN Teil ausfällt, hängt, falsch
+liegt oder langsam ist?
+
+1. **Ausfallgrenzen.** Je Teil (Seite, Worker, Gateway-Schleife,
+   Kommandoarbeiter, Statusweg, Parser-Prozess, `hal_reader`,
+   `hal_watchdog`, HAL-Kette, Launcher): Was reisst er mit, wer merkt es, was
+   sieht der Bediener, was ist der sichere Zustand?
+2. **Wahrheit des Zustands.** Von LinuxCNC bis zum Pixel und zurück zum
+   Befehl: Wo wird kopiert, abgeleitet, gealtert, wo entscheidet etwas nach
+   einer Kopie?
+3. **Kopplung und Grösse.** Verantwortungen, Nähte, geteilte Zustände.
+4. **Zeit.** GIL-Haltezeiten der Bindings, 50-ms-Scheiben, 500-ms-Watchdog,
+   langsamer PC. Wo ist die Reserve gemessen, wo angenommen?
+5. **Was die Tests nicht sehen.** Der Ausfall vom 24.12. blieb trotz rund
+   230.000 Zeilen Tests unentdeckt. Welche Klassen fehlen?
+6. **Aufwand gegen Nutzen.** Was kann weg oder einfacher werden? Nimm auch
+   unsere Reviewrunden und Gates dazu.
+7. **Rust.** Je Kandidat Problem, Beleg, Nutzen, Naht, Risiko und was es
+   nicht löst. „Kein Umbau“ ist ein gültiges Ergebnis. Upstream plant,
+   NML durch FlatBuffers über WebSocket zu ersetzen (Diskussion 4571).
+
+**Form.** Bitte nach `docs/reviews/architektur-20261224.codex.md`: ein Satz
+Urteil je Schicht (Fundament, tragfähig mit Mängeln, Kartenhaus), dann
+Befunde nach Folge für den Bediener geordnet mit Datei und Zeile, dann eine
+Rangliste der Umbauten mit grober Grösse und Reihenfolge, die
+Rust-Kandidaten, was bleiben soll, was du nicht geprüft hast. Trenne
+Nachgestelltes von Gelesenem und Vermutetem. Hier genügt ein kurzer Verweis.
+Kleine Gegenproben am Mock sind willkommen, ein volles Gate braucht es nicht.
