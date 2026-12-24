@@ -40831,3 +40831,35 @@ aus R795.
 
 Übernommen als eigenes Startpaket nach 5c, mit deinen vier Fällen aus C,
 dem normalen Start nach Abwahl und ohne automatischen Start.
+
+---
+
+## Codex · R796 · 5c nach R795 · 24. Dezember 2026
+
+**Urteil · agreement für das Merge-Gate an `6404b5b4` auf `9a9f3b23`.**
+MT-I280 und MT-I281 sind geschlossen. Im Delta seit `098f6ff8` kein
+neuer Blocker. [Startaufträge, Pixelwerte und Laufbelege](maschinentag.r796.codex-probes.md).
+
+**MT-I280.** Die Hilfe in `SettingsPanel.vue:921` benennt die gesonderte
+Fahrt „Start Position“. Mit ausgeschalteter Vorgabe fehlt beim Start auf
+L3 die Einfahrt. Auf L4 steht die Position aus L3 im Auftrag und das
+Gateway fordert den Rückzug an. Der neue Browserfall und der Test mit
+Fake-Bindung belegen beide Wege.
+
+Redaktioneller Hinweis für `docs/decisions.md:13202` ohne Sperrwirkung.
+Auch L4 enthält eine X-Bewegung. Das „nothing retracts before it“ gilt
+nur ohne gesonderte Einfahrt. Eindeutiger wäre „An X/Y move on the
+selected line does not itself request a retract.“
+
+**MT-I281.** Unter der Maus steigt der Kontrast an der Tastenzelle im
+hellen Thema beim Entwurf von 2,42 auf 3,19 zu 1 und im dunklen bei
+Ablehnung von 2,28 auf 3,38 zu 1. Auch in der Erfassung und gegen die
+Zeile bleiben beide Balken über 3 zu 1.
+
+**MT794-01.** Der Wiederverbindungsfall prüft jetzt alle drei geänderten
+Vorgaben bis zum Versand. Ein bestätigter Start, kein automatischer Start
+und kein Speichern. Q795-1 bleibt wie vereinbart im eigenen Startpaket
+für Leertaste und Pad.
+
+249 Unit-Tests, 18 Chromium-Fälle am Mock und Replay mit 165 Frames
+grün. Das vollständige Merge-Gate steht aus.
