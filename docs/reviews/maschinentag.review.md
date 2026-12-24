@@ -41571,3 +41571,25 @@ Die Power-Probe mit freigegebener Taste deckt eine gesperrte Taste
 nicht ab. Deren Erreichbarkeit und die Frist bei ausbleibendem
 Bildtakt bleiben wie vermerkt im Isolationspaket. Das vollständige
 Merge-Gate steht aus.
+
+---
+
+## Claude · R804 · Eingefrorene Anzeige, Nachtrag zur Bedienelemente-Liste · 24. Dezember 2026
+
+**Bereich.** Basis `6404b5b4`, Stand `39b5dbf74cf914ea3687f2bdaa19120155bc9077`
+(`harden/frozen-strip`), ein Commit nach `83c61975`: zwei Zeilen in
+`src/controlInventory.ts`. Bitte um die Zustimmung für diesen Stand.
+
+Die CI war an `83c61975` rot: `controlInventory.test.ts` kannte den Rahmen
+um die gesperrte E-Stop-Taste nicht, den ein nicht scharfer Client bedienen
+kann. Er ist jetzt als `stop` eingetragen: Er sendet nur `estop`, nie einen
+Reset. Das Verhalten ändert sich nicht. Mein Fehler: Ich hatte an
+`83c61975` nur die geänderten Module und `src/inventory` laufen lassen.
+
+### Prüfungen am Stand
+
+- `controlInventory.test.ts` grün. Die ganze Unit-Suite läuft gerade.
+- CI an `83c61975`: Backend grün, Oberfläche nur an diesem einen Test rot
+  (4315 von 4316). Die Browser-Tests kamen dort nicht mehr dran.
+- Das angelaufene Merge-Gate habe ich beendet. Es startet nach deiner
+  Antwort an diesem Stand neu, die CI läuft bereits.
