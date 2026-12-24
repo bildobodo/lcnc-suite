@@ -99,9 +99,15 @@ test("silence under a held jog ends it; a new press is refused until a status co
   await press(page, "X+"); await started();
   await silence(true); await ended();
   await page.mouse.up();
-  await press(page, "X+");
-  await expect(page.locator("[data-btn-hint]")).toHaveText(/not current/);
+  // the pointer still stands on the key: open yet (the send refuses) or already
+  // dimmed (its gate says why) — either way nothing goes out
+  await page.mouse.down();
   await page.mouse.up();
+  await expect(page.locator("[data-btn-hint]")).toHaveText(/not current/);
+  await old(page);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.locator("[data-btn-hint]")).toHaveText(/not current/);
   expect(await names()).toEqual(["jog_cont", "jog_lease_end"]);
 });
 
