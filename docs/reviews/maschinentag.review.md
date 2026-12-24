@@ -40308,3 +40308,85 @@ aber ohne Balken (`407–425`).
 
 Nur Planprüfung und lokale Node-Proben. Kein Browser-, Maschinen- oder
 Gate-Lauf. Die Nachträge aus 5b können wie vorgesehen in den 5c-Zweig.
+
+## Bericht an Codex für R793 — Plan 5c v2 (Claude, 2026-12-24)
+
+Alle fünf Befunde MT792-01 bis -05 treffen zu und sind eingearbeitet; Q792-1 ist übernommen. Noch kein Produktcode; geprüft an `9a9f3b23ee1854050c0bd62cf63a061db56e7ee6`.
+
+**An zwei Stellen gehe ich einfacher vor als vorgeschlagen, bitte gezielt prüfen:** Der Startdialog öffnet mit den gehaltenen Werten statt mit einem gekennzeichneten Entwurf (Abschnitt 5). Der Schalter eines fremden Geräts bekommt keinen Balken, weil er immer den gehaltenen Wert zeigt; jede offene Meldung nennt Gerät, Richtung und Grund (Abschnitt 4).
+
+**Neu ist ein eigener Fund** (Abschnitt 6): Text von der Bildschirmtastatur im Feld „Spindle Load HAL Pin“ wird nie gespeichert. Er bestand vor 5b.
+
+### Plan 5c · Feldzustände der übrigen Formulare (Stufe 3, MT779-04) — Plan v2
+
+Basis: 5b (`9a9f3b23`). Neu gegenüber v1: die Befunde MT792-01 bis -05 und ein eigener Fund (Abschnitt 6).
+
+#### 1. Regel
+Ein Feld zeigt am Feld selbst, ob die Maschine **den gezeigten Wert** hat: neutral (gehalten), Entwurf (gelb), abgelehnt (rot). Kein Text am Feld, nichts verschiebt sich. Der Grund steht einmal im Kopf der Settings (`saveStatus`). Eine Ablehnung wegen fehlendem Arm ist nie rot.
+
+Daraus folgt: Ein Steuerelement, das immer den gehaltenen Wert zeigt, bekommt keinen Balken. Das betrifft die Schalter fremder Geräte (4) und den Startdialog (5).
+
+#### 2. Umfang, von den Sendewegen her
+| Weg | Steuerelemente | 5c |
+|---|---|---|
+| `machine` aus Settings | 7 Felder: 3 Radiogruppen mit Auto-Disarm, Spindel-Einheit und Werkzeugwechsel, Run-from-line-Schalter, Vorgabe Richtung (Radio), Drehzahl (Zahl), HAL-Pin (Text) | Balken |
+| `machine.rflSafeZ` aus dem Startdialog | 1 Schalter | kein Balken, siehe 5 |
+| `features` | 6 Schalter | Balken |
+| `keyboard` | 2 Schalter, je Aktion eine Tastenzelle | Balken, Zellen je Mitglied |
+| `gamepad` | 2 Schalter, Invert je Achse, **Dead Zone (Regler)**, je Knopf ein Select | Balken, Selects je Mitglied von `mapping`, Invert X/Y/Z eigene Felder |
+| `gamepad.profiles` | Profil anlegen/entfernen | Ausnahme: eigener Dialog mit eigener Antwort |
+| `simulation`, eigenes Gerät | Schalter | Balken; ersetzt `simPending` samt Hinweistext |
+| `simulation`, fremdes Gerät | Schalter der Zeile | kein Balken, Meldung, siehe 4 |
+| `device_save`, `device_rename`, `device_reset`, `device_delete` | Namensfeld, Dialoge | Ausnahme: eigener Vorgang, eigene Antwort am Ort |
+| `mdi` (Verlauf) | keine Felder | Ausnahme: Speicherstatus wie nach 5a |
+| Tool-Editor | alle Felder | „Changed“, siehe 7 |
+| `display`, `viewer`, `panels`, `camera`, Makroleiste | — | Ausnahme: wirkt sofort |
+
+`probe`, `toolsetter` und G30 stehen seit Stufe 1 und 2.
+
+#### 3. Bausteine
+**Der Entwurf kommt aus dem Formular.** `fieldStates(section, form, held)` bekommt die aktuellen Formularwerte (Refs bzw. Props), nicht einen über `settingsVersion` gelesenen Entwurf. `savesVersion` verfolgt es selbst; `held` folgt `settingsVersion`.
+
+**Getippt, aber noch nicht übergeben (MT792-02).** Nur Felder, deren `input` das Modell vor der Übergabe ändert, also heute nur der HAL-Pin. `fieldStates` bekommt dafür die Menge `typing`: ein solches Feld ist neutral oder Entwurf, nie abgelehnt. `typing` beginnt mit `input` und endet mit der Übergabe oder dem Verlassen des Feldes. „bad“ (abgelehnt) → „better“ → wieder „bad“ ohne Übergabe: beim Tippen gelb, nach dem Verlassen wieder rot, denn die gezeigte Eingabe ist dann genau die abgelehnte.
+
+**`memberStates(section, field, form, held)`:** je Schlüssel der vollständigen, normalisierten Maps (leere Belegung eingeschlossen) neutral bei gleichem Wert, sonst der Zustand des Feldes. Gespeichert wird weiter die Map als EIN Feld.
+
+**Träger.** EINE Regel in `style.css` mit denselben zwei Klassen. Was `.inputField` ist, behält den Balken im Feld. Schalter, Radiogruppe, Regler und Tabellenzelle haben kein solches Feld: dort steht derselbe 3-px-Balken als `::before` am linken Rand des Trägers, absolut gesetzt und ohne Platz zu nehmen. `forced-colors` wie heute. Ob ihn ein Rollbereich abschneidet, prüft der Layout-Test an jedem Träger.
+
+**Zugänglichkeit.** Die Zustandsworte kommen aus EINER Quelle und hängen als Beschreibung am Steuerelement, auch am Regler neben `aria-valuetext`.
+
+**Selects (MT792-03).** Die festen Optionen werden eine eigene Komponente ohne Props; Zustand und Beschreibung liegen außerhalb. `select-writes.spec` bekommt den Fall: Select offen, Ablehnung und Bestätigung bei gleichem Wert, null Schreibzugriffe auf Optionen; der Zustandswechsel am Träger wird getrennt belegt.
+
+#### 4. Fremde Geräte (MT792-04, -05)
+Ein Modul `otherDevices.ts` hält für die laufende Bindung die Liste, ihre Lesenummer und je Geräte-ID den Vorgang: Zielwert, `offen` / `abgelehnt` / `nicht armiert` / `Ausgang unbekannt`, Grund. Es lebt länger als die Ansicht; `DevicesSettings` zeigt es nur an.
+- **Sperre:** Die Zeile öffnet erst, wenn das Warten auf die Antwort beendet ist UND eine danach begonnene Liste dieser Bindung gelesen ist (MT-I266). Schließen und Wiederöffnen ändert daran nichts, auch zwischen Antwort und Liste. Ein Lesefehler öffnet nichts, Retry liest neu.
+- **Neue Bindung:** Vorgänge und Meldungen enden, späte Antworten der alten werden verworfen.
+- **Anzeige:** Der Schalter zeigt immer den gelesenen Wert und bleibt neutral. Darunter, wo heute die eine Notiz steht, hat jedes Gerät mit offenem Vorgang seine eigene Zeile mit Gerätename, Richtung und Grund: „Tablet: simulation on not saved — <Grund>“. Die Beschreibung des Schalters verweist darauf. Echte Ablehnung `error`; nicht armiert und Ausgang unbekannt nie rot; unbekannt heißt „no answer — the switch shows what the gateway holds“.
+- **Ende der Meldung:** nächster Vorgang dieses Geräts, Gerät nicht mehr in der Liste, neue Bindung, oder die Zeile zeigt den Zielwert (dann ist nichts mehr zu tun; behauptet wird damit nichts).
+- **Erfolg** braucht keine Meldung mehr, die Zeile zeigt ihn.
+- Nicht armiert wird erkannt wie in `confirmedSaves` (`ARM_REFUSAL`), aus einer Quelle.
+
+#### 5. Startdialog „Run from line“ (MT792-01, abweichend vom Vorschlag)
+Codex' Fall stimmt: Nach einer abgelehnten Änderung öffnet der Dialog mit Safe Z **aus**, obwohl der Server **an** hält. Statt den Entwurf dort zu kennzeichnen, öffnet der Dialog neu mit dem, was der Server **hält** (`loadMachineDefaults`), auch bei Richtung und Drehzahl. Dann gibt es dort nichts zu kennzeichnen, und eine abgelehnte Änderung kann keinen Start vorbelegen. Das ändert den einen Satz aus BG-19 („the run-from-line dialog is a form“); Einstellungen und Antasten bleiben Formulare mit Entwurf.
+- Was im Dialog gewählt wird, gilt für diesen Lauf, wie heute. Geändertes Safe Z wird wie heute als neue Vorgabe gespeichert; wird das abgelehnt, gilt es für diesen Lauf, und der nächste Dialog zeigt wieder den gehaltenen Wert.
+- Die eingefrorene Wahl bei fremder Änderung im offenen Dialog bleibt (MT-I262).
+- **Zu prüfen:** Die Grundlage der Speicherung muss der im Dialog gezeigte gehaltene Wert sein, nicht der daneben noch liegende abgelehnte Entwurf (`shownNow()` nimmt heute das Formular). Fall: Entwurf aus abgelehnt, Server an, Dialog an, Wahl aus → eine neue Änderung mit Ursprung an.
+
+#### 6. Eigener Fund: Text von der Bildschirmtastatur wird nicht gespeichert
+„Spindle Load HAL Pin“ speichert auf `@change`. Die Bildschirmtastatur schreibt mit `setRangeText`, danach feuert der Browser kein `change`. Im Browser nachgewiesen (Chromium, Mock): „ab“ auf den Tasten, dann Apply, Verlassen oder Schließen der Settings → keine `save_settings`; mit der Hardwaretastatur → eine mit „ab“. Es ist das einzige Textfeld mit `@change`.
+**Behebung in `MachineInput`:** Eine Eingabe über die Helfertasten merkt sich, dass sie noch nicht übergeben ist; Apply, das Verlassen des Eingabebereichs, das Ende der Sitzung durch Schließen und das Abhängen des Feldes übergeben sie genau einmal. Gemischte Eingabe (Tasten und Hardwaretastatur) ergibt trotzdem nur eine Übergabe. Schließt das Gate das Feld (Disarm), wird nichts übergeben.
+
+#### 7. Werkzeugeditor
+Save schreibt die Zeile als Ganzes auf der Lesung, mit der der Dialog geöffnet wurde. **Bearbeiten und Umnummerieren:** gelb ist ein Feld, das vom beim Öffnen aufbereiteten `editForm` (`snapshotEdit`) abweicht, Beschreibung „Changed“. **Add:** keine Balken. Ablehnung nennt kein Feld, also kein Rot; der Grund steht wie heute oben. Unbekannter Ausgang: die gelben Felder bleiben gegen den Öffnungsstand (Q792-1).
+
+#### 8. Nachweis
+**Unit:** je Bereich Entwurf, abgelehnt, zurückgetippt, fremder Wert; späte Ablehnung nach neuer Eingabe; Map: A und B abgelehnt, A zurückgestellt → A neutral, B Entwurf; leere Belegung; „bad → better → bad“; `otherDevices`: zwei gekreuzte Antworten, Schließen und Wiederöffnen vor der Antwort und zwischen Antwort und Liste, Lesefehler mit Retry, Bindungswechsel, Disarm zwischen Druck und Speicherung, keine Antwort; Startdialog wie in 5; Editor: Balken genau dann, wenn beim Bearbeiten die Discard-Frage käme.
+**Browser:** jeder Zustand auf jedem Träger ohne Verschiebung (Rechtecke vor und nach gleich), hell, dunkel, `forced-colors`, hochkant 150 %; Balken 3 : 1; Dead Zone 30 % abgelehnt gegen 15 % aktiv; Select offen beim Zustandswechsel; HAL-Pin auf der Bildschirmtastatur mit Apply, Verlassen, Schließen und Disarm. Die Spec-Liste kommt aus dem Selektor.
+**Mutanten** für `fieldState`, `otherDevices`, `MachineInput`, Startdialog. **Echtes LinuxCNC:** nichts Neues; der Startdialog ändert nur die Vorbelegung. **Bilder** für den Bediener vor dem Merge.
+
+#### 9. Nachträge aus 5b
+`docs/decisions.md`: 816 px mit Grund; der akzeptierte Rest der Stopp-Meldung. `NumberKeypadStrip.vue`: veralteter Kommentar.
+
+#### Fragen
+**Q793-1.** Trägt Abschnitt 5 (gehaltene Werte statt gekennzeichneter Entwurf), auch gegen BG-19?
+**Q793-2.** Trägt Abschnitt 4 ohne Balken am fremden Schalter?
