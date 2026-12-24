@@ -61,8 +61,16 @@ export function usePressGestures<A>(decide: () => A): PressGestures<A> {
     onKeydown(e) {
       if (!activates(e)) return;
       if (e.repeat) { if (e.key === "Enter") e.preventDefault(); return; }
-      keys.set(keyId(e), now());
-      if (e.key === "Enter") clicking = keyId(e);
+      const id = keyId(e), g = now();
+      keys.set(id, g);
+      if (e.key === "Enter") clicking = id;
+      // let go anywhere: the focus may have left the button meanwhile (Fable L1)
+      const up = (u: KeyboardEvent) => {
+        if (keyId(u) !== id) return;
+        window.removeEventListener("keyup", up, true);
+        setTimeout(() => { if (keys.get(id) === g) keys.delete(id); }, 0);   // after the click a Space gives
+      };
+      window.addEventListener("keyup", up, true);
     },
     onKeyup(e) {
       if (!activates(e)) return;

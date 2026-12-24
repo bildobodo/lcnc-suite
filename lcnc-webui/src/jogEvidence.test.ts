@@ -14,7 +14,7 @@ interface El { box: Box | null; text: string; data: Record<string, string>; sel:
 let page: El[] = [];
 const g = globalThis as any;
 const wrap = (e: El): any => e && {
-  dataset: e.data, textContent: e.text, clientWidth: 100, scrollWidth: e.content ?? 100,
+  dataset: e.data, textContent: e.text, clientWidth: 100, scrollWidth: 100,
   getClientRects: () => (e.box ? [1] : []),
   getBoundingClientRect: () => { const [left, top, right, bottom] = e.box ?? [0, 0, 0, 0]; return { left, top, right, bottom }; },
   get parentElement() { return e.parent ? wrap(e.parent) : null; }, el: e, contains: () => false,
@@ -31,6 +31,8 @@ beforeEach(() => {
   vi.stubGlobal("HTMLInputElement", class {});
   vi.stubGlobal("getComputedStyle", (w: any) => ({ overflowX: w.el.over ?? "visible", overflowY: w.el.over ?? "visible", position: "static" }));
   vi.stubGlobal("document", { ...g.document,
+    // what an element draws: its box, or as wide as its words
+    createRange: () => { let e: El; return { selectNodeContents: (w: any) => { e = w.el; }, getBoundingClientRect: () => { const [left, top, right, bottom] = e.box!; return { left, top, right: e.content ? left + e.content : right, bottom }; } }; },
     querySelectorAll: (s: string) => page.filter(e => e.sel === s).map(wrap),
     querySelector: (s: string) => { const e = page.find(x => x.sel === s); return e ? wrap(e) : null; } });
 });
@@ -88,13 +90,15 @@ describe("jogEvidence", () => {
     expect(jogEvidence([0]), "a wrong one nobody sees").toBeNull();
     zoom(0, 0); expect(jogEvidence([0]), "the wrong one is what he sees").toBe(JOG_NOT_CURRENT);
   });
-  it("the name says the axis the index is NOW; content wider than its box is cut", () => {
+  it("the name says the axis the index is NOW; a figure its own box cuts is none", () => {
     now([1, 0, 0]);
     page = value("card", 0, "1.000"); page[1]!.text = "Y";
     expect(jogEvidence([0]), "named Y").toBe(JOG_NOT_CURRENT);
     page.push(...value("field", 0, "1.000", [300, 700, 360, 720]));
     expect(jogEvidence([0]), "whatever the other place says").toBe(JOG_NOT_CURRENT);
-    page = value("card", 0, "1.000"); page[0]!.content = 170;
+    page = value("card", 0, "1.000"); page[0]!.content = 70;
+    expect(jogEvidence([0]), "wider than its column, cut by nothing").toBeNull();
+    page[0]!.over = "hidden";
     expect(jogEvidence([0]), "the figure cut").toBe(JOG_NOT_SHOWN);
     page = value("card", 0, "1.000"); viewerInit.value = null;
     expect(jogEvidence([0]), "no axis set").toBe(JOG_NOT_CURRENT);

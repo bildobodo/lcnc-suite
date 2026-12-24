@@ -6,12 +6,14 @@ vi.mock("./ws/statusStore", () => ({ statusRun: () => run, statusValidNow: () =>
 import { pressAnchor, pressGap, usePressGestures } from "./pressGesture";
 
 let says: "off" | "on" = "off";
+let ups: ((e: KeyboardEvent) => void)[] = [];   // the window's keyup listeners
 const press = () => usePressGestures(() => says);
 const down = (id: number, type = "touch") => ({ pointerId: id, pointerType: type, button: 0 }) as PointerEvent;
 const click = (id: number) => ({ pointerId: id, detail: 1 }) as unknown as Event;
 const key = (k = " ", repeat = false, preventDefault = () => {}) => ({ key: k, code: k === " " ? "Space" : k, repeat, preventDefault }) as KeyboardEvent;
 const keyClick = { pointerId: -1, detail: 0 } as unknown as Event;
-beforeEach(() => { vi.useFakeTimers(); run = 1; valid = true; says = "off"; vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} }); });
+beforeEach(() => { vi.useFakeTimers(); run = 1; valid = true; says = "off"; ups = [];
+  vi.stubGlobal("window", { addEventListener: (t: string, f: (e: KeyboardEvent) => void) => { if (t === "keyup") ups.push(f); }, removeEventListener: (_t: string, f: unknown) => { ups = ups.filter(u => u !== f); } }); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("an off press stays off, whatever the state says at the click", () => {
@@ -77,4 +79,14 @@ it("the reason: a gap since the press, or one that goes on", () => {
 it("the hint stands at the button, not at the icon the press hit", () => {
   const button = {}, icon = { closest: (s: string) => (s === "button" ? button : null) };
   expect(pressAnchor({ currentTarget: null, target: icon } as unknown as Event)).toBe(button);
+});
+it("let go after the focus left: that press is over, a foreign Space finds nothing of it (Fable L1)", () => {
+  const g = press(); says = "on"; g.onKeydown(key());
+  for (const up of [...ups]) up(key("Shift"));
+  expect(ups).toHaveLength(1);
+  for (const up of [...ups]) up(key());
+  vi.advanceTimersByTime(1);
+  expect(ups).toHaveLength(0);
+  g.onKeyup(key());
+  expect(g.take(keyClick).whole).toBe(false);
 });

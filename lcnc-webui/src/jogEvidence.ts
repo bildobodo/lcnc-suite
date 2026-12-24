@@ -39,17 +39,28 @@ const EDGE = 1;   // px: rounding of a scrolled layout
 const inside = (r: Box, b: Box) => r.left >= b.left - EDGE && r.right <= b.right + EDGE && r.top >= b.top - EDGE && r.bottom <= b.bottom + EDGE;
 const meets = (r: Box, b: Box) => r.left < b.right - EDGE && r.right > b.left + EDGE && r.top < b.bottom - EDGE && r.bottom > b.top + EDGE;
 
+/** The element with what it draws past its own box: words wider than their
+ *  column still stand on the page, unless something cuts them. */
+function drawnBox(el: HTMLElement): Box {
+  const e = el.getBoundingClientRect();
+  if (el instanceof HTMLInputElement) return e;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const c = range.getBoundingClientRect();
+  return { left: Math.min(e.left, c.left), top: e.top, right: Math.max(e.right, c.right), bottom: e.bottom };
+}
+
 /** What of this element is on screen: all of it, a part, nothing. */
 function onScreen(el: HTMLElement): "whole" | "part" | "none" {
   if (el.getClientRects().length === 0) return "none";   // it or a parent is not rendered
   if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return "none";
-  const r = el.getBoundingClientRect();
-  let whole = el.scrollWidth <= el.clientWidth + EDGE;
+  const r = drawnBox(el);
+  let whole = !(el instanceof HTMLInputElement) || el.scrollWidth <= el.clientWidth + EDGE;
   const within = (b: Box) => { if (!inside(r, b)) whole = false; return meets(r, b); };
   if (!within({ left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })) return "none";
   const v = window.visualViewport;
   if (v && !within({ left: v.offsetLeft, top: v.offsetTop, right: v.offsetLeft + v.width, bottom: v.offsetTop + v.height })) return "none";
-  for (let p = el.parentElement; p; p = p.parentElement) {
+  for (let p: HTMLElement | null = el; p; p = p.parentElement) {
     const s = getComputedStyle(p);
     if ((s.overflowX !== "visible" || s.overflowY !== "visible") && !within(p.getBoundingClientRect())) return "none";
     if (s.position === "fixed") break;                    // no scroller above it moves or cuts it
