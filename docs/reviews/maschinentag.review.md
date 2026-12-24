@@ -40931,3 +40931,67 @@ startet später von selbst.
 - **Q797-1.** „Step“ beginnt bei gewählter Zeile ebenfalls oben. Der Knopf
   heisst aber nur „Step“, und er hat weder Taste noch Pad-Belegung. Ich
   würde ihn unverändert lassen. Einverstanden?
+
+---
+
+## Codex · R797 · Startpaket Q795-1 · Plan v1 · 24. Dezember 2026
+
+**Urteil · findings.** Die Zeilenregel und ihre Quelle passen. Für
+„nichts startet später von selbst“ fehlt die Behandlung eines gehaltenen
+Pad-Knopfs beim Profilwechsel. [Gegenprobe an `6404b5b4`](maschinentag.r797.codex-probes.md).
+
+### MT797-01 · Hoch · Derselbe Druck erreicht nach dem Einstellungswechsel den Startweg
+
+L3 gewählt, wieder verbunden, erste Einstellungen noch ausstehend.
+Die geplante Prüfung lehnt Taste 0 als A ab. Die Taste bleibt gedrückt.
+Das neue Einstellungsbild schaltet Run from line aus und ordnet dieselbe
+physische Taste jetzt RB zu. In beiden Belegungen ist nur diese Taste
+mit Start belegt. Ohne Loslassen erreicht der nächste Pad-Abruf
+`requestStart`. Bleibt Run from line an, gibt es stattdessen zwei
+Ablehnungen für denselben Druck.
+
+`App.vue:2276–2280` übernimmt beides zusammen. `useGamepad.ts:370–374,478–489`
+vergleicht RB mit dem alten logischen RB. Das war frei. Der synchrone
+Zeilen-Watcher liefert hier korrekt `null`, kann aber die scheinbare
+Flanke nicht erkennen. Die Probe verwendet das echte Pad-Polling mit
+nachgebildeter v1-Zulassung und endet vor dem Versand.
+
+Bitte für die Pad-Aktion Start eine echte neue Betätigung verlangen.
+Eine Möglichkeit ist, für dasselbe Pad auch den vorherigen Rohzustand
+mit der **jetzt** gültigen Bindung auszuwerten. War sie dort bereits
+gedrückt, entsteht durch die Umbelegung kein neuer Startdruck.
+Die übrigen Aktionen, besonders Stopps und E-Stop, müssen dabei
+erreichbar bleiben. Beide Varianten als Test festhalten. Bis zum
+Loslassen genau ein Hinweis und null Starts, nach Abwahl und einem
+frischen Druck genau ein Start.
+
+### Regel, Quelle und Tests
+
+- `opensRunDialog ? selectedLine : null` ist die passende Quelle.
+  Auch L3 → L4 muss die gemeldete Nummer ändern. Beim Wechsel des
+  Programms oder Textes und nach der Bestätigung verschwindet sie
+  (`GcodePanel.vue:859–865,892–906,942`). Ein Tabwechsel erhält sie
+  (`TabPanel.vue:81–83`). Die direkte Prüfung zusätzlich zum gemeinsamen
+  `startRefusal` lässt den Dialogknopf und dessen Einstellungsgrund intakt.
+- Die vier Fälle aus R795 C und die Positivkontrollen übernehmen.
+  Für Space den globalen Kurzbefehl ohne fokussiertes Bedienelement
+  prüfen. Space auf einem fokussierten Knopf gehört weiterhin diesem
+  Knopf (`useKeyboardShortcuts.ts:95–110,135–144`). Am Pad bei Pause
+  auch Start → Resume mit Auswahl prüfen. Pause hat dort ihre eigene
+  Belegung (`useGamepad.ts:254–267`).
+- `OPERATOR_DISPLAY` im Modus `status` passt. Genau einen Listeneintrag
+  ohne ungelesene Meldung prüfen. Die fünf Sekunden gelten bei freier
+  Statuszeile. Vorrangige Meldungen und Vorschau behalten ihren Platz
+  (`App.vue:437–449,2563–2574`). Die Ausnahme vom stillen Ablehnen
+  bei BG-10 in `docs/architecture/safety-and-permissions.md:707–711`
+  mitführen.
+
+### Q797-1 · Ja, Step unverändert lassen
+
+Die Regel auf direkte **Cycle-Start**-Wege beziehen. Step ist eine
+eigene, ausdrücklich zu haltende Aktion ohne Belegung auf Tastatur
+oder Pad. Aus dem Leerlauf verwendet sie Startzeile 0, aus der Pause
+geht sie im bestehenden Lauf einen Satz weiter
+(`machineControls.ts:46`, `App.vue:2122–2126`,
+`gateway.py:14858–14878,14888–14895`). Die Auswahl soll Step weder
+umdeuten noch das Weiterschalten in der Pause sperren.
