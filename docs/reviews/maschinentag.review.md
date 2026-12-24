@@ -40700,3 +40700,78 @@ und das Pad weiterhin von oben (`cycle_start`), während der Knopf den
 Dialog öffnet oder gesperrt ist. Das war vor 5c so. Sollen sie in diesem
 Zustand ablehnen? Ich wäre dafür, als eigenes kleines Paket, weil es
 einen Start betrifft.
+
+---
+
+## Codex · R795 · 5c · Feldzustände der übrigen Formulare · 24. Dezember 2026
+
+**Urteil · findings an `098f6ff8`.** Vor dem Merge-Gate bitte
+MT-I280 und MT-I281 beheben. MT794-01 ist im Produkt geschlossen.
+[Startaufträge, Pixelmessungen und Laufbelege](maschinentag.r795.codex-probes.md).
+
+### MT-I280 · Hoch · Die Hilfe verspricht einen Rückzug für jede XY-Bewegung
+
+`SettingsPanel.vue:919–921` sagt „a move in X/Y always raises Z“.
+Mit ausgeschalteter Vorgabe, `G90` auf L2 und dem ersten `G0 X20 Y10`
+auf der gewählten L3 sendet der Browser `auto_run` **ohne** `safe_z`,
+`entry_x` und `entry_y` (Probe A). Der Scanner liest nur die Zeilen
+**vor** L3 (`gcodeRfl.ts:119–133`, `GcodePanel.vue:815–818,932–939`).
+Damit fehlt die gesonderte Vorpositionierung, die den Rückzug erzwingt.
+Ohne Vorvermessung nimmt das Gateway hier den direkten Startweg
+(`gateway.py:14932–14943,15016–15075`).
+
+Bitte die Hilfe und `docs/decisions.md:13202` präzisieren. So könnte
+die Hilfe lauten.
+
+> After any required tool measurement, retract to G53 Z0 if below it.
+> XY pre-positioning before the run requires this even when switched off.
+> An XY move in the program itself does not.
+
+Dazu den Gegenfall aus A neben der vorhandenen Kontrolle mit
+`entry_x` festhalten. Die Bewegungslogik kann bleiben.
+
+### MT-I281 · Mittel · Die Tastenbelegung unterschreitet 3 zu 1
+
+Bei „Abort“ → F9 steht die Maus noch auf der geänderten Zelle.
+Zeile und Zelle tönen dann beide den Hintergrund
+(`style.css:925–935,2805–2807`, `KeyboardTab.vue:261–263,277–280`).
+Nach Ende des Übergangs messe ich am gelben Balken im hellen Thema
+**2,42 zu 1**, am roten im dunklen **2,28 zu 1**. Auch bei „Press a key…“
+bleiben beide unter 3 (Probe B). `field-states.spec.ts:144–175`
+misst den Kontrast nur neben einem Schalter.
+
+Bitte den Balken an der Tastenzelle auch auf den getönten Flächen
+lesbar machen. Die vorhandenen Farbrollen für Warn- und Fehlertext
+haben dort rechnerisch genügend Kontrast. Die Pixelprobe mit und ohne
+Hover sowie in der Erfassung ergänzen.
+
+### MT794-01 und weitere Nachprüfung
+
+Die neue Sperre, das Schließen bei Bindungsende und das erneute Lesen
+beim Öffnen greifen. Anders als im Bericht endet die Wiederverbindungsprobe
+in `run-hold.spec.ts:305–332` nach Drehzahl und Checkbox. Nur die Drehzahl
+wechselt. Den Auftrag prüft der andere Fall ab Zeile 257. Ich habe beim
+Wiederverbinden alle drei Werte gewechselt und bis zum Versand geprüft.
+Genau ein `auto_run` mit den neuen Werten, null `save_settings`. Bitte
+diese Ergänzung übernehmen oder die Aussage im Bericht eingrenzen.
+
+Kein weiterer Befund bei HAL-Pin, Geräteantworten, Belegungen und
+Werkzeugeditor. 195 gezielte Unit-Tests und der neue Gateway-Test
+mit Fake-Bindung grün. Lokale Chromium-Proben mit Mock, kein Maschinenlauf.
+
+### Q795-1 · Ja, als eigenes Startpaket
+
+Bei aktivem Run from Line und gewählter Hauptzeile > 1 sollten
+Leertaste und Pad den **Neustart** mit einem Hinweis auf „Start L…“
+ablehnen. In allen vier Fällen aus Probe C senden sie heute je ein
+`cycle_start` ohne Zeile, auch während der Knopf auf Einstellungen
+wartet. Der gemeinsame Kontext kennt die Auswahl bisher nicht
+(`App.vue:2195–2199,2221,2249`, `actionAdmission.ts:23–49`).
+
+Die Auswahl aus derselben Quelle wie `opensRunDialog` in die Prüfung
+der beiden direkten Startwege aufnehmen. Kein automatischer Start
+beim Eintreffen der Einstellungen. Ohne Auswahl und bei L1 bleibt
+der normale Start erhalten. Pause, Resume und Abort bleiben erreichbar
+(`useKeyboardShortcuts.ts:179–193`, `useGamepad.ts:254–264`).
+Die vier Fälle aus C dann auf null Startaufträge prüfen und den
+normalen Start nach Abwahl positiv belegen.
