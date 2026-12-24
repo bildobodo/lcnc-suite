@@ -75,12 +75,14 @@ describe("a contained part", () => {
 });
 
 describe("the display guard", () => {
-  const mark = (displayBeat?: string) => ({ dataset: { displayBeat } });
-  it("a mark behind the beat, or none at all, is a display that stopped", () => {
-    expect(displayBehind([mark("7"), mark("7")], 7)).toBe(false);
-    expect(displayBehind([mark("7"), mark("6")], 7), "the viewer's stands").toBe(true);
-    expect(displayBehind([mark()], 7)).toBe(true);
-    expect(displayBehind([], 7)).toBe(true);
+  const mark = (displayPart: string, displayBeat?: string) => ({ dataset: { displayPart, displayBeat } });
+  const all = ["app", "safety", "setup"].map(p => mark(p, "7"));
+  it("a mark behind the beat, or a part that is gone, is a display that stopped — named", () => {
+    expect(displayBehind(all, 7), "the viewer comes later").toBeNull();
+    expect(displayBehind([...all, mark("viewer", "7")], 7)).toBeNull();
+    expect(displayBehind([...all, mark("viewer", "6")], 7)).toBe("viewer");
+    expect(displayBehind([mark("app"), ...all.slice(1)], 7)).toBe("app");
+    for (const gone of [0, 1, 2]) expect(displayBehind(all.filter((_, k) => k !== gone), 7)).toBe(["app", "safety", "setup"][gone]);
   });
   it("an error is said at once, then once per 10 s with how often it came", () => {
     const m = new Map<string, { at: number; n: number }>();

@@ -95,9 +95,9 @@ for (const sim of ["on", "left"] as const) test(`a program change after a simula
 
 /** Makes the next updates of a part throw where its parent runs them — raw,
  *  past every handler of Vue's own (as the defect did). */
-async function breakPart(page: Page, name: string) {
-  return await page.evaluate((name) => {
-    type I = { type: { __name?: string; name?: string }; subTree: V; update: () => void };
+async function breakPart(page: Page, name: string, how: "update" | "render" = "update") {
+  return await page.evaluate(({ name, how }) => {
+    type I = { type: { __name?: string; name?: string }; subTree: V; update: () => void; render: () => unknown };
     type V = { component?: I | null; children?: unknown; dynamicChildren?: V[] | null } | null;
     const root = (document.getElementById("app") as unknown as { _vnode: { component: I } })._vnode.component;
     const find = (v: V, seen = new Set<unknown>()): I | null => {
@@ -109,9 +109,9 @@ async function breakPart(page: Page, name: string) {
     };
     const part = find(root.subTree);
     if (!part) return false;
-    part.update = () => { throw new Error(`broken on purpose: ${name}`); };
+    part[how] = () => { throw new Error(`broken on purpose: ${name}`); };
     return true;
-  }, name);
+  }, { name, how });
 }
 
 for (const part of ["ScrubBar", "ThreeViewer"]) test(`a throw inside ${part}'s update stops neither the strip nor the dialogs`, async ({ page, context }) => {
@@ -134,4 +134,12 @@ test("a page whose own update stopped says so, and its safety keys act on the ma
   await expect(alarm(page)).toContainText("Display stopped");
   await expect(alarm(page).getByRole("button", { name: "Reload" })).toBeVisible();
   await expectSafetyLive(page);
+});
+
+for (const part of ["SafetyStrip", "SetupStrip"]) test(`${part} failing alone, in its own update, is said too`, async ({ page, context }) => {
+  await open(page, context);
+  await page.waitForTimeout(2500);
+  await expect(alarm(page), "a live page says nothing").toHaveCount(0);
+  expect(await breakPart(page, part, "render")).toBe(true);
+  await expect(alarm(page)).toContainText("Display stopped");
 });

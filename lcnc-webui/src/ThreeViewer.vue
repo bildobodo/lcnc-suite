@@ -7139,7 +7139,7 @@ defineExpose({
     </div>
 
     <!-- the last thing this template updates (displayGuard.ts) -->
-    <span hidden :data-display-beat="displayBeat"></span>
+    <span hidden data-display-part="viewer" :data-display-beat="displayBeat"></span>
   </div>
 </template>
 

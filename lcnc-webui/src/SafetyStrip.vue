@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import Gate from "./Gate.vue";
 import MachineBtn from "./MachineBtn.vue";
+import { displayBeat } from "./displayGuard";
 import { Lock, LockOpen, TriangleAlert, Power, BookOpen } from "lucide-vue-next";
 import { NO_VALUE } from "./format";
 import { usePermissions, usePermissionReasons } from "./permissions";
@@ -241,6 +242,8 @@ const codesLabel = computed(() =>
         </span>
       </MachineBtn>
     </div>
+    <!-- the last thing this template updates (displayGuard.ts) -->
+    <span hidden data-display-part="safety" :data-display-beat="displayBeat"></span>
   </div>
 </template>
 

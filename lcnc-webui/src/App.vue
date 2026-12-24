@@ -3268,7 +3268,7 @@ watch(viewerGcode, (newGcode) => {
     <!-- The app-wide floating hint and keyboard glyph (single instances). -->
     <FloatingOverlays />
     <!-- the last thing this template updates (displayGuard.ts) -->
-    <span hidden :data-display-beat="displayBeat"></span>
+    <span hidden data-display-part="app" :data-display-beat="displayBeat"></span>
   </div>
 </template>
 <style scoped>

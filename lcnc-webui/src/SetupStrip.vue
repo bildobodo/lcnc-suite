@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch, type Ref } from "vue";
 import MachineBtn from "./MachineBtn.vue";
+import { displayBeat } from "./displayGuard";
 import MachineInput from "./MachineInput.vue";
 import ChoiceGroup from "./ChoiceGroup.vue";
 import type { ChoiceOption } from "./choiceGroup";
@@ -287,6 +288,8 @@ const actionEvents = {
                      :act="v => wcsAct(String(v))" />
       </div>
     </div>
+    <!-- the last thing this template updates (displayGuard.ts) -->
+    <span hidden data-display-part="setup" :data-display-beat="displayBeat"></span>
   </div>
 </template>
 

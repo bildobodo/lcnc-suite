@@ -3,10 +3,12 @@
 //
 // - every error Vue hands on goes to the console AND the trace (crash.log:
 //   `browser.error.vue`) — before, nothing of it reached either log;
-// - App and the viewer each end their template with a mark that carries
-//   `displayBeat` (`data-display-beat`): their update that does not reach its
-//   end leaves the mark behind. Twice in a row: the alarm below — plain DOM,
-//   nothing of it hangs on the page's own update.
+// - App, the Safety and the Setup section and the viewer each end their
+//   template with a mark that carries `displayBeat` (`data-display-beat`):
+//   an update that does not reach its end leaves the mark behind, a part that
+//   fell away takes it along. Twice in a row: the alarm below — plain DOM,
+//   nothing of it hangs on the page's own update. A part without a mark that
+//   stops alone is in the trace only.
 import { nextTick, ref, type App } from "vue";
 import { emitTelemetry } from "./ws/telemetry";
 
@@ -39,12 +41,18 @@ export function reportVueErrors(app: App): void {
   };
 }
 
-/** Whether a mark of the page is behind the beat: its owner's update did not
- *  reach its end. App's own must be there; the viewer's comes with it. */
-export function displayBehind(marks: ArrayLike<{ dataset: { displayBeat?: string } }>, beat: number): boolean {
-  if (!marks.length) return true;
-  for (let i = 0; i < marks.length; i++) if (marks[i]!.dataset.displayBeat !== String(beat)) return true;
-  return false;
+/** The parts that are always there (the viewer comes later). */
+const PARTS = ["app", "safety", "setup"];
+/** The part of the page whose update did not reach its end (its mark is
+ *  behind the beat) or that is gone; null: the display is live. */
+export function displayBehind(marks: ArrayLike<{ dataset: { displayBeat?: string; displayPart?: string } }>, beat: number): string | null {
+  const live = new Set<string>();
+  for (let i = 0; i < marks.length; i++) {
+    const { displayBeat: at, displayPart: part = "" } = marks[i]!.dataset;
+    if (at !== String(beat)) return part;
+    live.add(part);
+  }
+  return PARTS.find(p => !live.has(p)) ?? null;
 }
 
 export const DISPLAY_STOPPED = "Display stopped — do not trust its values. Stop with the machine's E-Stop, then reload.";
@@ -71,10 +79,11 @@ export function startDisplayGuard(): void {
     if (document.hidden) { missed = 0; return; }
     displayBeat.value++;
     void nextTick().catch(() => {}).then(() => {
-      missed = displayBehind(document.querySelectorAll<HTMLElement>("[data-display-beat]"), displayBeat.value) ? missed + 1 : 0;
+      const part = displayBehind(document.querySelectorAll<HTMLElement>("[data-display-beat]"), displayBeat.value);
+      missed = part !== null ? missed + 1 : 0;
       if (missed < MISSED) { if (!missed && said) { said = false; document.getElementById("display-stopped")?.remove(); } return; }
       showStopped();
-      if (!said) emitTelemetry("error.display_stopped", { beat: displayBeat.value });
+      if (!said) emitTelemetry("error.display_stopped", { part, beat: displayBeat.value });
       said = true;
     });
   }, BEAT_MS);

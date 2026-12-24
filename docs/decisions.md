@@ -13228,6 +13228,6 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Rejected.** Going back to an older version: every version since October has it. Letting a dead view answer with nothing: "no contacts" where the check knows some. Reloading by itself: it would drop a hold or an entry without a word.
 
-**Limits.** Only the viewer is contained; the side pane, the dialogs and the strips still update inside App (the alarm and the store-read safety keys cover them until the isolation package). The other strips still take their state through App.
+**Limits.** Only the viewer is contained; the side pane, the dialogs and the strips still update inside App (the alarm and the store-read safety keys cover them until the isolation package). The other strips still take their state through App. The alarm knows App, the viewer, the Safety and the Setup section; another part that stops alone is in the trace only (Fable's second look).
 
 **Tests.** `display-live.viewer.spec.ts`, `contained.test.ts`, `contactPublisher.test.ts`.
