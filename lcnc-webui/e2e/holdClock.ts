@@ -16,13 +16,16 @@ export async function installHoldClock(page: Page): Promise<void> {
   await page.clock.install();
 }
 
-/** Pause the page's clock a second ahead of its own time (under load `page
- *  time + 50 ms` was in the past by the call's arrival — run-hold.spec's
- *  orientation case, 2026-11-03), run `body` (which advances it with
- *  `page.clock.runFor`), then let it run again. */
+/** Pause the page's clock at its own time (a moment ahead of it), run `body`
+ *  (which advances it with `page.clock.runFor`), then let it run again. Under
+ *  load the moment is in the past by the call's arrival: Playwright refuses it
+ *  AFTER it paused, and from the standing clock the second call always holds.
+ *  Never a second ahead, as it was: every jump makes the shown status that
+ *  much older for the page than it is, and two presses in a row were refused
+ *  as "Status not current" (2 s; status truth, 2026-12-25). */
 export async function onPageClock(page: Page, body: () => Promise<void>): Promise<void> {
-  const now = await page.evaluate(() => Date.now());
-  await page.clock.pauseAt(now + 1_000);
+  const ahead = async (ms: number) => page.clock.pauseAt(await page.evaluate(() => Date.now()) + ms);
+  await ahead(100).catch(() => ahead(10));
   try {
     await body();
   } finally {
