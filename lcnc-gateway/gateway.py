@@ -2648,6 +2648,11 @@ async def _publish_comp_grid(trigger: str, hal_ver: Any) -> None:
     _bulk.last_comp_hal_ver = hal_ver
 
 
+def _look(side: SideRead[_T], key: Any) -> side_read.Answer[_T]:
+    """Beside the status cycle, asked by it; here and now, by anyone else."""
+    return side.ask(key) if _in_status_cycle() else side.now(key)
+
+
 def _file_time(asked: Tuple[Optional[str], Any]) -> Optional[float]:
     """The file's time; None: none to be had (absent, no such path)."""
     try:
@@ -2664,14 +2669,14 @@ def _program_time(path: str) -> side_read.Answer[Optional[float]]:
     """The program file's time, bound to the latest parse: that one looked at
     the file itself, a time read before it is no edit after it."""
     asked = (path, _bulk.last_scheduled_job)
-    return _program_time_side.ask(asked) if _in_status_cycle() else _program_time_side.now(asked)
+    return _look(_program_time_side, asked)
 
 
 def _tool_table_time(tlo_meta: Any) -> Optional[float]:
     """The tool table's time; None: unreadable, or not looked at since the
     publication it is compared with."""
     asked = ((tlo_meta or {}).get("table_path"), _bulk.preview_version)
-    return (_table_time_side.ask(asked) if _in_status_cycle() else _table_time_side.now(asked)).value
+    return _look(_table_time_side, asked).value
 
 
 def _preview_step(st: Any) -> Tuple[bool, float]:

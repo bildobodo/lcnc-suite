@@ -32,12 +32,12 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 
 import linuxcnc
 
 import cycle_parts as _cycle_parts
-from side_read import RETRY_S, SideRead
+from side_read import RETRY_S, Answer, SideRead
 import lcnc_trace as _trace
 from command_policy import (
     MachineState as _PolicyMachineState,
@@ -755,6 +755,9 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
     )
 
 
+_T = TypeVar("_T")
+
+
 class PollFailed(RuntimeError):
     """LinuxCNC did not answer the poll itself — the ONE failure of a status
     cycle that speaks against the connection (stage 3, G1)."""
@@ -868,9 +871,8 @@ class StatusRuntime:
         self._program_pause_start_mono: Optional[float] = None
         self._program_active_last = False
         self._program_paused_last = False
-        # Tool-change info lookup cache: {(tool_num, tbl_mtime): merged_list},
-        # one entry max.
-        self._tc_info_cache: dict = {}
+        # what the tool of a pending change is, by its request
+        self._tc_info = SideRead("tool of the change", self._read_tc_info, refresh_s=1.0)
         # The loaded program (gateway_util.LoadedProgram): STAT.file flips to
         # subroutine paths while they run and can stay on one after an MDI
         # error, so active_file changes only from a load context — the
@@ -1031,7 +1033,7 @@ class StatusRuntime:
         instance = self._get_instance()
         if instance is None:
             return True
-        answer = self._record_side.ask(instance) if self._in_cycle() else self._record_side.now(instance)
+        answer = self._look(self._record_side, instance)
         if not answer.ready and answer.why is None:
             since = self._record_since = self._record_since or time.monotonic()
             if time.monotonic() - since < RECORD_WAIT_S:
@@ -1173,7 +1175,7 @@ class StatusRuntime:
             return
         known = self._wcs_var_file_mtime
         asked = (ini, self._var_epoch, known)
-        got = self._var_side.ask(asked) if self._in_cycle() else self._var_side.now(asked)
+        got = self._look(self._var_side, asked)
         if got.value is None or got.value[0] is None or got.value[0] == known:
             return
         self._put_wcs_rows(got.value[1])
@@ -1589,26 +1591,11 @@ class StatusRuntime:
             # T0 (spindle unload) is a valid tool number — don't treat 0 as "no
             # tool". Only an absent reader snapshot (None) means "unknown".
             tool_change_tool = int(_tc_num) if _tc_num is not None else None
-            if tool_change_tool is not None:
-                try:
-                    tbl_path = self._get_tool_tbl_path()
-                    if not tbl_path:
-                        raise ValueError("no tool table path known")
-                    tbl_mtime = os.path.getmtime(tbl_path) if os.path.exists(tbl_path) else 0
-                    cache_key = (tool_change_tool, tbl_mtime)
-                    if cache_key not in self._tc_info_cache:
-                        tbl_tools = parse_tool_table(tbl_path)
-                        library = self._load_tool_library()
-                        self._tc_info_cache.clear()
-                        self._tc_info_cache[cache_key] = _merge_tool_data(tbl_tools, library)
-                    entry = next((t for t in self._tc_info_cache[cache_key] if t["T"] == tool_change_tool), None)
-                    if entry:
-                        tool_change_info = {"D": entry["D"], "Z": entry["Z"], "description": entry.get("description", "")}
-                except (OSError, KeyError, ValueError, TypeError) as e:
-                    _trace.emit("toolchange.info_lookup_failed", level="warn",
-                                tool=tool_change_tool, exc=type(e).__name__, msg=str(e))
 
         tool_change_seq = self.track_tool_change(tool_change_requested, tool_change_tool)
+        if tool_change_requested is True and tool_change_tool is not None:
+            asked = (tool_change_tool, tool_change_seq)
+            tool_change_info = self._look(self._tc_info, asked).value
 
         spindle_ovr = self.get_spindle_override()
 
@@ -1750,6 +1737,19 @@ class StatusRuntime:
         if _jbl is not None:
             payload.joints_beyond_limit = _jbl
         return payload
+
+    def _look(self, side: SideRead[_T], key: Any) -> Answer[_T]:
+        """Beside the status cycle, asked by it; here and now, by anyone else."""
+        return side.ask(key) if self._in_cycle() else side.now(key)
+
+    def _read_tc_info(self, asked: Tuple[int, Any]) -> Optional[dict]:
+        """The requested tool's size and name, of the table and the library."""
+        path = self._get_tool_tbl_path()
+        if not path:
+            raise ValueError("no tool table path known")
+        tools = _merge_tool_data(parse_tool_table(path), self._load_tool_library())
+        entry = next((t for t in tools if t["T"] == asked[0]), None)
+        return {"D": entry["D"], "Z": entry["Z"], "description": entry.get("description", "")} if entry else None
 
     def track_tool_change(self, requested: Optional[bool], tool: Optional[int]) -> Optional[int]:
         """The pending request's number, or None while none is pending. A

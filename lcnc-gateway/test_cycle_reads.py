@@ -166,13 +166,24 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                                     ("published_tlo", {"table_path": os.path.join(d, "tool.tbl"), "table_mtime": 1.0, "tlos": []}),
                                     ("failed_attempt", failed if what == "failed" else None), ("reparse_pending", False),
                                     ("schedule_refresh", lambda _f, why, *_a, **_k: asked.append(why)),
-                                    ("published_program", pid)):
+                                    ("published_program", pid),
+                                    ("refresh_running", False)):    # (the load's own parse never runs here)
                     put.enter_context(patch.object(b, name, value))
                 put.enter_context(patch.object(gateway, "_actions_quiet", lambda: True))
                 with tripwire() as seen:
                     self.assertTrue(ws_worker._until(lambda: "table_mtime" in asked, 8), asked)
                 self.assertEqual({_of_the_product(k) for k in seen} - set(OWED), set(), seen)
                 self.assertIsNone(b.failed_attempt, "compared, and another by its key")
+
+    def test_none_for_the_tool_of_a_pending_change(self):
+        run = gateway._status_runtime
+        reader = {"tool_change": True, "tool_prep_number": 1}
+        with a_loaded_machine() as d, patch.object(run, "_reader_get", reader.get), \
+                patch.object(run, "_get_tool_tbl_path", lambda: os.path.join(d, "tool.tbl")), \
+                ws_worker.TestClient(gateway.app) as client, tripwire() as seen, client.websocket_connect("/ws"):
+            self.assertTrue(ws_worker._until(lambda: gateway._published and gateway._published.status.tool_change_info))
+            self.assertEqual({k: gateway._published.status.tool_change_info[k] for k in "DZ"}, {"D": 6.0, "Z": 10.0})
+        self.assertEqual({_of_the_product(k) for k in seen} - set(OWED), set(), seen)
 
     def test_an_ini_that_does_not_answer_holds_no_status_up(self):
         """The Link's INI stands: the status goes on, what it would have said

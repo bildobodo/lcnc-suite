@@ -61,10 +61,10 @@ class ToolChangeInfoWithoutTable(unittest.TestCase):
         with mock.patch.object(status_runtime._trace, "emit") as emit:
             payload = rt.poll_status()
         self.assertIsNone(payload.tool_change_info)
-        calls = [c for c in emit.call_args_list if c.args and c.args[0] == "toolchange.info_lookup_failed"]
+        calls = [c for c in emit.call_args_list if c.args and c.args[0] == "side_read.failed"]
         self.assertEqual(len(calls), 1, emit.call_args_list)
-        self.assertEqual(calls[0].kwargs.get("exc"), "ValueError")
-        self.assertIn("no tool table path", calls[0].kwargs.get("msg", ""))
+        self.assertEqual((calls[0].kwargs["read"], calls[0].kwargs["why"]),
+                         ("tool of the change", "ValueError: no tool table path known"))
 
 
 class CompensationGridWriteFailure(unittest.TestCase):
