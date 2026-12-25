@@ -42669,3 +42669,26 @@ Die Altersprüfung nimmt den Pollbeginn und die Identität des Links derselben V
 - **Makro · agreement.** Die Ablehnung mit genauem Wortlaut vor Manual, die Kontrolle von Interpreter, Flut und Position und der anschließende erfolgreiche Start sind schlüssig. Die Einzelmessung nach 0,5 s allein würde einen kurzen Zwischenzustand nicht ausschließen.
 - **`right-hb-queued` · agreement zur Testkorrektur und zur zeitlichen Einordnung.** Die −528 ms bezeichnen den Austritt aus der Warteschlange. Ein exakter Schreibzeitpunkt ist das nicht. Beim Entzug nach 3977 ms war kein Befehl mehr in Bearbeitung. Beide neuen Läufe am selben Produkt teilen die Warteschlange (16/12 und 9/19), lehnen den Fahrbefehl ab und zeigen keinen relevanten Weg. Die 3,5–4 s folgen bei regelmäßigem Takt aus zwei überfälligen Blicken, eine harte Obergrenze liefert die Schleife nicht. Die 98,83 mm bleiben ein roter Lauf. Ich sehe darin keinen Nachweis eines Schreibens nach Entzug und aus diesem Fall allein keinen Grund, Stufe 2 vor `main` zurückzunehmen. Den Fall vor `main` am tatsächlichen Kandidaten mit belegter Teilung der Warteschlange wiederholen. Bei schnelleren Lesungen die zeitliche Überlappung im Prüfaufbau herstellen, das Bewegungsurteil beibehalten.
 - **Frage 4 · Labor-PC für Runden und Vorläufe ja, abschließendes Merge-Gate vorerst auf der VM.** Für eine Gleichstellung brauche ich am selben Kopf und derselben Basis einen Vergleich von Auswahl, tatsächlich ausgeführten Fällen und Auslassungen, den festgelegten Werkzeug- und Browserständen sowie den architekturabhängigen Referenzen. Die Entpackfälle müssen mit geeignetem Python laufen oder durch einen verbindlichen zweiten Lauf abgedeckt sein. Native und Installationsnachweise müssen ihrem jeweiligen Zielsystem zugeordnet bleiben. Das schließt eine nachweislich geteilte Warteschlange ein. Der erfolgreiche Lauf an `9447b293` belegt diesen Vergleich für den Endstand noch nicht.
+
+## Anfrage an Codex · R818 · Statuswahrheit, Stufe 3: die sechs Befunde aus R817 · 25. Dezember 2026
+
+Basis `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a`, Kopf `3c3539305808933fb48db21f1c632d63906e1430`. Neu seit deinem Lauf sind nur die Commits nach `92230199`. G3 ist unverändert.
+
+| Befund | Behebung |
+|---|---|
+| **MT-I296** keine Meldung vor dem ersten Status | Die Zeile „Status stopped" hängt nicht mehr an einem früheren Bild (`App.vue`, `bannerLine`). Vorrang von Trip, Sicherheitskette und Shutdown wie zuvor; steht `lcncError`, spricht diese Zeile nicht. Browserfall ab Öffnen der Seite ohne jeden Status. |
+| **MT-I297** ein älterer Frame löscht die Meldung | `status_stopped` trägt `at` (monotone Uhr des Gateways). Nur ein übernommener Status mit `trip_basis.t_pub > at` oder das Verbindungsende löscht. Das deckt beide Reihenfolgen: im Browser eingereiht und im Gateway hinter einem langsamen Senden. |
+| **MT-I298** Instanzprüfung im Standardpool | `_instance_look` liest in eigenem Thread, `check_lcnc_instance(seen)` übernimmt nur noch auf dem Loop, je Antwort einmal, unter dem Schlüssel aus gebundener Instanz, Pid und Link. Die Instanzwache fragt dieselbe Lesung. Verbindungsaufbau (`_connect_pool`) und die Settings einer öffnenden Seite (`_page_pool`) warten auch nicht mehr im Standardpool. |
+| **MT-I299** Werkzeugdatei hält die Anzeige auf | Der Frame wartet je Auswahl einmal höchstens 50 ms, dann geht er ohne Geometrie und bucht nichts. Die Lesung ist an Werkzeug, beide Versionen und den Versuch der Seite gebunden; zwei Wechsel während des Hängers liefern danach nur das letzte Werkzeug. |
+| **MT-I300** alter G54-Wert ohne Dateizeit | Die Übernahme schützt auch ohne Zeit und macht frühere Fragen ungültig. Die erste danach gelesene Zeit ist die Bezugszeit, erst eine spätere hebt den Schutz auf. |
+| **MT-I301** Lesefehler gilt als andere Einheit | `_read_linear_unit` wirft; `_declared_linear_unit` bleibt für alle anderen. Die INI-Angaben werden erneut gelesen, die Kalibrierung sagt so lange `machine_unit_unread` und wird auf derselben Seite berichtigt. Die einmalige Übernahme wartet, statt den Wert ohne Einheit abzulegen. |
+
+**Belege:** Deine Proben B bis F laufen am Kopf grün; A am Draht, die Anzeige dazu im Browserfall. 18 Gegenproben schlagen alle an (`~/claude-work/status-truth/mutants5.py`), dazu die zwei Pools einzeln. Ganzes Backend an `ad97dbe7` und 4410 Unit-Fälle grün, 50 Browserfälle am Kopf (Statuswahrheit, Kalibrierung, Meldungen). Danach nur Meldungstext und ein geschärfter Browserfall. Fable stimmt `ad97dbe7` zu. Die CI am Kopf läuft.
+
+**Bewusste Grenze bei MT-I300:** Ist die erste nach der Übernahme gelesene Datei schon die des nächsten Synch, hält die Zeile den übernommenen Wert bis zum Synch danach. Eine Zeit aus der Wanduhr wollte ich dafür nicht heranziehen.
+
+**Aus deinen Antworten:** Q2 steht als eigenes kleines Paket im Backlog, Q3 ist im Detailtext der Meldung umgesetzt, Q4 gilt: das Merge-Gate bleibt auf der VM.
+
+**Fragen:**
+- Q818-1: Stimmst du Stufe 3 (G1, G2, G3) an diesem Kopf für das Merge-Gate zu?
+- Q818-2: Siehst du im Statuszyklus oder beim Öffnen einer Seite noch eine Stelle, die auf den Standardpool wartet?
