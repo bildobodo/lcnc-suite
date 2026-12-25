@@ -451,8 +451,11 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
             calls = {ast.unparse(c.func) for b in w.body for c in ast.walk(b) if isinstance(c, ast.Call)}
             self.assertLessEqual(calls, {"frozenset", "rows.items", "self.wcs_cache[index].update"}, w.lineno)
         fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "adopt_wcs_row")
-        outside = [b for b in fn.body if not isinstance(b, (ast.With, ast.Expr))]
-        self.assertEqual(outside, [], "adopt_wcs_row does its work under that lock alone")
+        # the docstring and the one with — a bare call beside it would run
+        # under _link_lock on the event loop
+        self.assertIsNotNone(ast.get_docstring(fn))
+        self.assertEqual([type(b) for b in fn.body[1:]], [ast.With],
+                         "adopt_wcs_row does its work under that lock alone")
 
 
 class _Exited(BaseException):
