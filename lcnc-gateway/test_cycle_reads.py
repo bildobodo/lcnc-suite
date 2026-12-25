@@ -54,8 +54,8 @@ def tripwire(loop=False):
         where, frame = [], sys._getframe(2)
         while frame is not None and len(where) < 9:
             path = frame.f_code.co_filename
-            if path.endswith(_LOG):
-                return
+            if path.endswith(_LOG) or frame.f_code.co_name == "_extract_endpoint_context":
+                return      # (FastAPI: a handler's source, once per process, for its error texts)
             if "lcnc-gateway" in path and "site-packages" not in path:
                 where.append(f"{os.path.basename(path)}:{frame.f_code.co_name}")
             frame = frame.f_back
@@ -460,6 +460,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 ws.send_json({"cmd": "hello", "session": "s", "device_token": token, "resume_armed": False})
                 ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 1})
                 revs = ws_worker._drain(ws, 5, stop=lambda f: f.get("type") == "settings_init")[-1][1]["revs"]
+                ws_worker._drain(ws, 5, stop=lambda f: f.get("type") == "status")      # the poller has published
                 with patch.object(settings_store, "atomic_write_bytes", disk):
                     saved = saver.submit(lambda: [put(s, revs[s]) for s in ("viewer", "display")])
                     self.assertTrue(ws_worker._until(begun.is_set))
