@@ -168,7 +168,8 @@ class TestTheHandler(unittest.TestCase):
     binding: the controller's echo and state are the fake stat's."""
 
     def _reset(self, state, preempt=False):
-        with _Harness() as h:
+        # (no status of the test before: the reset would go before the first poll)
+        with _Harness() as h, patch.object(gateway, "_shared_status", None):
             stat = current().stat
             stat.task_state, stat.estop, stat.enabled = ESTOP, 1, False
             stat.echo_serial_number = 10 ** 6          # the controller took every write
@@ -194,6 +195,7 @@ class TestTheHandler(unittest.TestCase):
                             if early or time.monotonic() > deadline:
                                 raise AssertionError(f"the reset was never in flight: {early}")
                         b.send_json({"cmd": "estop"})
+                        t0 = time.monotonic()       # the E-Stop's own time, not the way to it
                     fa = _drain(a, 5.0, 0.5, stop=lambda f: _is_reply(f, "estop_reset"))
                     return fa[-1][1], time.monotonic() - t0, h
 
