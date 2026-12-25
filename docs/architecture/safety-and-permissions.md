@@ -2545,13 +2545,13 @@ A read in the status cycle is as slow as its disk: a program on a share that is 
 | Read | Asked for by | Key |
 |---|---|---|
 | the Link's INI facts | the poll, the frames | the Link |
-| the loaded program's first sight, its load record | the poll | the path as LinuxCNC names it |
+| the loaded program's path, its load record | the poll | the path as LinuxCNC names it; the LinuxCNC instance |
 | the macro folder's signature | the macro part | the macro version |
-| the parameter file | the poll | its path |
+| the parameter file | the poll | the INI, the gateway's own writes, the time last taken |
 | the program's time, the tool table's time | the idle edge, the mid-run edge | the latest parse job; the published version |
-| the tool of a pending change | the poll | the tool, the metadata's version |
-| surface points, compensation grid | their parts | the Link, the scan, the reader's grid version |
-| the start record's instance | its part | the Link |
+| the tool of a pending change | the poll | the tool, the request's number |
+| surface points, compensation grid | their parts | the INI, the Link, the scan's number; the grid version of the HAL pin |
+| the start record | its part | the LinuxCNC instance |
 
 **Not covered.** A command's handler still reads where it stands, some of it on the event loop: a dead share under a load holds up that load, and what it reads on the loop holds up the status too. `/proc` is read as before (the kernel's memory). The settings store's lock is held through its file write.
 
