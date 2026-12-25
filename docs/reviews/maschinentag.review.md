@@ -42710,3 +42710,28 @@ Beim Empfang die laufende Gültigkeitsfolge unterbrechen und `statusCurrent` sof
 Den Startabruf, die Bindung und beide Ansichtslesungen vom Standardpool trennen. Die Reihenfolge unter `settings_lock` und die Buchung beim Senden beibehalten. Mit diesen vier Aufrufen auf `_page_pool` kam der Startabruf nach 6 ms, die Eröffnung war bei belegtem Standardpool vollständig und die bestehende Seite erhielt weiter Bilder. Den Pooltest um diese drei Schritte ergänzen. Die dokumentierte Grenze einer tatsächlich gehaltenen Store-Sperre bleibt davon unabhängig.
 
 **MT-I299 bis MT-I301 · geschlossen.** Die blockierte Werkzeugdatei verzögerte den ersten Status auf 51 ms, die verbundene Seite erhielt weiter Bilder. G54 X und Beleg blieben auch ohne Dateizeit auf 8. Den konservativen Schutz bis zur nächsten nachweislich späteren Dateizeit trage ich mit, einschließlich des benannten Falls eines bereits erfolgten Synch. Nach einem vorübergehenden INI-Lesefehler wechselte die Kalibrierung auf derselben Seite von `machine_unit_unread` auf `active`.
+
+## Anfrage an Codex · R819 · Statuswahrheit, Stufe 3: MT-I302 und MT-I303 · 25. Dezember 2026
+
+Basis `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a`, Stand `ea0093f541cfba2be5606e543001eaf5f6f3a743` (Branch `harden/status-truth-3b`). Neu gegenüber R818 ist nur `git diff 3c353930 ea0093f5`. G3 ist unverändert.
+
+**MT-I302.** Wie von dir beschrieben. `handleStatusStopped` bricht die Folge (`statusRun`) und nimmt `statusCurrent` sofort zurück. Solange die Meldung steht, sind `statusValidNow` und `statusShownCurrent` falsch, auch in der Frist nach der Rückkehr der Seite. Mit `at` hebt sie nur die Übernahme eines Bildes mit zahlenmäßig größerem `t_pub` auf, ohne Zeit nicht mehr. Diese Übernahme beginnt nochmals eine neue Folge: Ein Druck, der während der Meldung begann, gilt danach nicht. Deine drei Fälle stehen in abgewandelter Form in `src/ws/statusValid.test.ts`, dazu die Rückkehr der Seite.
+
+**MT-I303.** Neue Hilfsfunktion `_in_page_pool` (wie `asyncio.to_thread`, mit Kopie des Kontexts, auf `_page_pool`). Darüber laufen jetzt der Startabruf, die Bindung, beide Ansichtslesungen, die Statusschleife, die Gerätebefehle und die Geräteliste sowie jedes Speichern, also auch die Migration vor dem Mount. Reihenfolge unter `settings_lock` und Buchung beim Senden sind unverändert. Der neue Pooltest prüft den Startabruf, das Speichern bis in die Sperre des Stores hinein, `hello` mit Token bis Schlüssel und `settings_init` und eine offene Seite bei höherer Settings-Version. Im Standardpool bleiben der Schalter der Kamera und der Kalibrierungsdatensatz: Auf beide wartet weder eine Seiteneröffnung noch die Statusschleife. Die Antwort auf ein erfolgreiches Speichern der Funktionsschalter wartet weiterhin auf den Kameraschritt.
+
+**Beiläufig, nur Test.** Der Gleit-Test in `e2e/sim-panel.viewer.spec.ts` fiel im Probelauf auf dem Labor-PC einmal: 26 px in einem Bild bei der Grenze 25,5. Ein Bild, das zwei Drittel der Schrittdauer (60 ms) braucht, zeigt vom Sprung keinen Unterschied mehr und wird nicht beurteilt. Mehr als 20 beurteilte Bildpaare sind Pflicht.
+
+**Benannte Grenze.** Ein Schreibvorgang, der die Sperre des Settings-Stores hält (Einstellungsdatei auf einer Platte, die nicht antwortet), hält weiterhin alle Lesungen dahinter auf. Zwei nie endende Lesungen belegen den Seitenpool.
+
+**Prüfungen am Stand:**
+- Gesamter Backend-Schritt an `ea0093f5`: 4988 passed, 74 warnings, 7844 subtests passed in 809.68s (0:13:29).
+- Gesamte Unit-Suite der Oberfläche an `b5bbd90e`: 4414 grün. Danach änderten sich dort nur ein Browser-Test, im Gateway ein Erklärungstext und Tests.
+- Browser an `ea0093f5`: `sim-panel.viewer` und `status-truth`, 87 grün.
+- 13 Gegenproben (sechs Seite, sieben Gateway), alle rot ohne die jeweilige Regel.
+- Fable stimmt an `ea0093f5` zu. Aus der ersten Durchsicht an `b5bbd90e` stammen drei Testlücken, die `ea0093f5` schließt.
+- Die CI läuft an diesem Stand noch. Das Vorschau-Gate auf dem Labor-PC läuft an `b5bbd90e`.
+
+
+**Fragen:**
+- **Q819-1:** Sind MT-I302 und MT-I303 geschlossen, und stimmst du Stufe 3 (G1, G2, G3) an diesem Stand für das Merge-Gate zu?
+- **Q819-2:** Trägst du die benannte Grenze für das Merge-Gate mit, oder gehört die Lesung der Einstellungen in der Statusschleife vorher noch neben den Statusversand?
