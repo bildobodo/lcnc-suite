@@ -48,6 +48,9 @@ Rows:
                gateway's reply is the send, LinuxCNC's refusal is RCS_ERROR +
                its message) is released on its OWN error — or every MDI typo
                would block the macro writes until the next command
+  after-error  (3b-2 A) the error stands: a macro is refused with "choose
+               Manual, then retry" and nothing runs; Manual chosen, the
+               controller is free again (claim-run is the macro after it)
   claim-run    run_macro's claim: busy while the macro runs, released after
   refusal      (VP-I31) a PUT on a stale base answers the real route's body:
                exactly the keys of scripts/test_fixtures/macro_refusals.json's
@@ -85,6 +88,9 @@ s = linuxcnc.stat()
 #: row that compared the kind alone passed on them (2026-11-11: every write
 #: of a driver without X-Conn-Key)
 MACHINE_BUSY = ("A program or macro is starting or running — wait", "A program or MDI runs — wait")
+
+#: gateway_util.CONTROLLER_ERROR, the words the operator reads
+CONTROLLER_ERROR = "Controller error — choose Manual, then retry"
 
 
 def row(name, ok, detail=""):
@@ -235,6 +241,19 @@ async def mdi(gw, text):
         print(f"     mdi {text!r}: {r.get('error')}", flush=True)
     await wait_idle()
     return r
+
+
+async def choose_manual(gw, timeout=5.0):
+    """The operator's way out of a controller error: Manual. True once
+    LinuxCNC shows MANUAL and no error."""
+    r = await gw.cmd({"cmd": "set_mode", "mode": linuxcnc.MODE_MANUAL})
+    t0 = time.monotonic()
+    while r.get("ok") and time.monotonic() - t0 < timeout:
+        if poll().task_mode == linuxcnc.MODE_MANUAL and s.state != linuxcnc.RCS_ERROR:
+            return True
+        await asyncio.sleep(0.05)
+    print(f"     Manual: {r}, mode {poll().task_mode}, state {s.state}", flush=True)
+    return False
 
 
 async def run(gw, name, args=(), revision=None):
@@ -506,6 +525,15 @@ async def main(ini):
             f"reply {r.get('ok')} {r.get('error', '')}, LinuxCNC said {said}, "
             f"(state, exec_state, queued MDI, interp) {state}, admitted {lat if lat is None else round(lat, 2)} s after")
 
+        # the error stands until Manual is chosen: no macro before it
+        t1, before = time.monotonic(), tuple(poll().actual_position)
+        r = await run(gw, "coolant_flush", [2])
+        await asyncio.sleep(0.5)
+        still = poll().interp_state == linuxcnc.INTERP_IDLE and not s.flood and tuple(s.actual_position) == before
+        free = await choose_manual(gw)
+        row("after-error", not r.get("ok") and r.get("error") == CONTROLLER_ERROR and still and free,
+            f"reply {r.get('ok')} {r.get('error', '')}, nothing ran {still}, LinuxCNC said {other_messages(gw, t1)}, free after Manual {free}")
+
         # run_macro's claim: busy while the macro dwells, released after
         r = await run(gw, "coolant_flush", [2])
         await asyncio.sleep(0.8)
@@ -544,6 +572,8 @@ async def main(ini):
         # VP69-01: the stale offset cache, red through the plain MDI, green through run_macro
         helper = os.path.join(mdir, "probe_helper.ngc")
         for label, via_run in (("cache-red", False), ("cache-green", True)):
+            if poll().state == linuxcnc.RCS_ERROR:      # the stale offset may end in an error
+                await choose_manual(gw)
             with open(helper, "w") as f:
                 f.write(HELPER_PADDED)
             await asyncio.sleep(1.2)
