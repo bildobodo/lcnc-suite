@@ -20,11 +20,11 @@ function perms(): Permissions {
   return p;
 }
 
-type Sent = { cmd: string; axis?: number; vel?: number; lease?: number; axes?: unknown; stop?: unknown; via?: string };
+type Sent = { cmd: string; axis?: number; vel?: number; lease?: number; shown?: number; axes?: unknown; stop?: unknown; via?: string };
 const NOISE = ["hello", "client_diag", "tab_visibility", "get_tool_table", "heartbeat", "settings_flush"];
 const sent = async (): Promise<Sent[]> => (((await ctl({ op: "lastCmds" })) as { cmds?: Sent[] }).cmds ?? [])
   .filter((c) => !NOISE.includes(c.cmd));
-type Timeline = { renewals: { t: number; ids: number[] }[]; beats: number[]; now: number };
+type Timeline = { renewals: { t: number; ids: number[]; shown?: number }[]; beats: number[]; now: number };
 const timeline = async () => (await ctl({ op: "renewals" })) as unknown as Timeline;
 const startOf = async (): Promise<Sent> => {
   await expect.poll(async () => (await sent()).filter((c) => c.cmd === "jog_cont").length).toBeGreaterThan(0);
@@ -110,7 +110,7 @@ test("a held jog button names its lease, the page renews it, its release ends ex
     await expect.poll(async () => { await page.clock.runFor(20); return page.locator(".hudWork[data-pos-axis='0']").textContent(); }).toBe("7.125");
     await press(xPlus);
     const start = await startOf();                    // the start's RECEIPT at the mock
-    expect(start).toMatchObject({ cmd: "jog_cont", axis: 0, lease: expect.any(Number) });
+    expect(start).toMatchObject({ cmd: "jog_cont", axis: 0, lease: expect.any(Number), shown: expect.any(Number) });
     const L = start.lease!;
     const t0 = (await timeline()).now;
     expect((await timeline()).renewals.length, "no renewal before the page's clock moves").toBe(0);
@@ -124,6 +124,7 @@ test("a held jog button names its lease, the page renews it, its release ends ex
       await page.clock.runFor(AGREED_RENEW_MS);
       await expect.poll(async () => (await timeline()).renewals.length, `renewal ${k} received`).toBe(k);
       expect((await timeline()).renewals[k - 1]!.ids, `renewal ${k} names the lease`).toContain(L);
+      expect((await timeline()).renewals[k - 1]!.shown, `renewal ${k} names the status the page shows`).toBeGreaterThanOrEqual(start.shown!);
     }
     await page.mouse.up();
     await expect.poll(async () => (await sent()).map((c) => [c.cmd, c.axis ?? c.lease]), "the release's end received")
