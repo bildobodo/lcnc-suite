@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import fake_linuxcnc
@@ -313,6 +314,90 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 at = gateway._published.gen
                 self.assertTrue(ws_worker._until(lambda at=at: gateway._published.gen > at + 3))
             self.assertEqual(any("test_cycle_reads.py:reads" in k for k in seen), trips, seen)
+
+
+class TestWhatAnAnswerIsBoundTo(unittest.TestCase):
+    """What is asked in the cycle names what it depends on: an answer from
+    before the event it is asked about is none."""
+
+    def setUp(self):
+        p = patch.object(gateway, "_in_status_cycle", lambda: True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def fresh(self, name):
+        side = getattr(gateway, name)
+        p = patch.object(gateway, name, side_read.SideRead(side.name, side._read, side._refresh_s))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_finished_scan_has_a_file_of_its_own(self):
+        self.fresh("_surface_side")
+        b, points = gateway._bulk, [[[1.0, 1.0, 1.0]]]
+
+        async def run():
+            with patch.object(b, "read_probe_results_file", lambda _ini: points[0]), \
+                    patch.object(gateway, "_comp_reload", lambda _lk: asyncio.sleep(0)), \
+                    patch.object(gateway, "_surface_scans", 0):
+                def asked():
+                    return gateway._surface_side.ask(gateway._surface_key("m.ini"))
+                self.assertTrue(ws_worker._until(lambda: asked().ready))
+                self.assertEqual(asked().value[0], [[1.0, 1.0, 1.0]])
+                points[0] = [[2.0, 2.0, 2.0]]
+                gateway._surface_scan_ended()
+                seen = []
+                self.assertTrue(ws_worker._until(lambda: seen.append(asked()) or seen[-1].ready))
+                self.assertEqual([a.value[0] for a in seen if a.ready], [[[2.0, 2.0, 2.0]]], "never the scan before")
+        with patch.object(b, "surface_initialized", True):
+            asyncio.run(run())
+
+    def test_the_program_s_time_is_read_after_the_latest_parse(self):
+        """A time from before the parse began would look like an edit after it:
+        the file saved just before the parse was parsed twice."""
+        self.fresh("_program_time_side")
+        with tempfile.NamedTemporaryFile(suffix=".ngc") as f, patch.object(gateway._bulk, "last_scheduled_job", 7):
+            os.utime(f.name, (1000, 1000))
+            self.assertTrue(ws_worker._until(lambda: gateway._program_time(f.name).ready))
+            self.assertEqual(gateway._program_time(f.name).value, 1000)
+            os.utime(f.name, (2000, 2000))
+            gateway._bulk.last_scheduled_job = 8
+            seen = []
+            self.assertTrue(ws_worker._until(lambda: seen.append(gateway._program_time(f.name)) or seen[-1].ready))
+            self.assertEqual([a.value for a in seen if a.ready], [2000])
+
+    def test_the_migration_waits_for_the_unit_and_runs_once(self):
+        """No unit read yet: nothing starts. Then one at a time, however many
+        cycles pass while it writes."""
+        read, begun = [False], []
+
+        async def run():
+            let = asyncio.Event()
+
+            async def migrates():
+                begun.append(1)
+                await let.wait()
+
+            class Facts:
+                @staticmethod
+                def ask(_seq):
+                    return side_read.Answer(read[0])
+            with patch.object(gateway, "_cal_migrate_once", migrates), patch.object(gateway, "_cal_migrating", None), \
+                    patch.object(gateway, "_cal_migration_due", lambda: True), patch.object(gateway, "_link_facts", Facts):
+                async def cycles():
+                    for _ in range(3):
+                        gateway._cal_migrate_step(SimpleNamespace(seq=1))
+                        await asyncio.sleep(0)
+                await cycles()
+                self.assertEqual(len(begun), 0, "the unit is not read")
+                read[0] = True
+                await cycles()
+                self.assertEqual(len(begun), 1, "one at a time")
+                let.set()
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+                await cycles()
+                self.assertGreater(len(begun), 1, "the next once that one is through")
+        asyncio.run(run())
 
 
 if __name__ == "__main__":

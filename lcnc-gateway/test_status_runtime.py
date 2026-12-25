@@ -706,11 +706,19 @@ class TestTheFirstSightWaitsForNoFile(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
+        self.addCleanup(self.written)        # (before the folder goes: its thread may still write there)
+        self.rt = None
         self.path = os.path.join(d.name, "loaded_program.json")
         status_runtime.write_load_record(self.path, (10, 20), self.A)
 
+    def written(self):
+        job = self.rt and self.rt._record_job
+        if job:
+            job.join(5)
+            self.assertFalse(job.is_alive())
+
     def runtime(self, record_held=False, *dead):
-        rt = StatusRuntime(get_stat=lambda: None, get_err=lambda: None, reader_get=lambda _k: None,
+        self.rt = rt = StatusRuntime(get_stat=lambda: None, get_err=lambda: None, reader_get=lambda _k: None,
                            get_tool_tbl_path=lambda: None, load_tool_library=lambda: {}, get_fb_scale=lambda: 1.0,
                            get_instance=lambda: (10, 20), load_record_path=self.path, in_cycle=lambda: True)
         self.record = _Held(self, status_runtime.read_load_record, *([self.path] if record_held else []))
