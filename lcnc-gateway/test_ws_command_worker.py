@@ -49,7 +49,8 @@ class _Harness:
     def __enter__(self):
         self.events = []
         self._orig = (gateway._get_lcnc_pid, gateway._nml_connectable,
-                      gateway.handle_command, lcnc_trace.emit, gateway._HB_STALL_SEC)
+                      gateway.handle_command, lcnc_trace.emit, gateway._HB_STALL_SEC, gateway._hb_life)
+        gateway._hb_life = gateway.HeartbeatLife(gateway._LAST_SIGN_SEC)   # (a page that left ends this one)
         # each TestClient runs its own loop; the stop lane contends for the
         # write lock beside a handler (central Abort) — a fresh lock per test
         self._lock = gateway._cmd_lock
@@ -70,7 +71,7 @@ class _Harness:
     def __exit__(self, *_a):
         link_fixture.restore(self._conn)
         (gateway._get_lcnc_pid, gateway._nml_connectable,
-         gateway.handle_command, lcnc_trace.emit, gateway._HB_STALL_SEC) = self._orig
+         gateway.handle_command, lcnc_trace.emit, gateway._HB_STALL_SEC, gateway._hb_life) = self._orig
         gateway._cmd_lock = self._lock
         return False
 

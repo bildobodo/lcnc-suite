@@ -184,11 +184,11 @@ class TestTheHandler(unittest.TestCase):
                 with client.websocket_connect("/ws") as a, client.websocket_connect("/ws") as b:
                     _arm(a, "er-a")
                     _arm(b, "er-b")
-                    # the gateway has read the machine (no "status not read yet")
+                    # the gateway has read this machine (no "status not read yet", none of the test before)
                     deadline = time.monotonic() + 5
-                    while gateway._shared_status is None and time.monotonic() < deadline:
+                    while gateway._status_refusal() is not None and time.monotonic() < deadline:
                         _drain(a, 0.1, 0.5)
-                    self.assertIsNotNone(gateway._shared_status, "no first status")
+                    self.assertIsNone(gateway._status_refusal(), "no first status of this connection")
                     stat.task_state = state             # where the task stands after the write
                     t0 = time.monotonic()
                     a.send_json({"cmd": "estop_reset"})
