@@ -42492,3 +42492,35 @@ Basis `04df7a53f447e5065d4b19cf016bb9fcab2038a1` (dein Einverständnis R814), Ko
 **Zur Last auf der VM:** Während beider roter Gates liefen dort nach den Dateizeiten die Aufnahmen und das Rendern des Feature-Videos (10:10 bis 10:22 und 11:24 bis 11:49; die Tests fielen um 10:13 und 11:27). Das ist eine zeitliche Übereinstimmung, kein Beweis. **Bitte lass die Videoarbeit auf der VM ruhen, solange ein Merge-Gate läuft.** Das nächste startet nach deiner Antwort.
 
 **Frage:** Bleibt dein Einverständnis für das Merge-Gate an diesem Kopf bestehen?
+
+## Codex · R815 · Statuswahrheit Stufe 2, Kameratests · 25. Dezember 2026
+
+**Findings · Die Zustimmung zum Produktstand bleibt bestehen. Vor dem Merge-Gate an `15c54627` bitte MT-I295 im Test schließen.** Geprüft ist `04df7a53..15c54627`. Alle vier Änderungen liegen unter `lcnc-webui/e2e/`.
+
+**MT-I295 · Die späte Antwort erreicht die neue Kamerasitzung im Test nie.** `camera.spec.ts:228–234` wartet erst auf eine gehaltene Abfrage, dann auf null und gibt sie erst danach frei. Der Eintrag verschwindet beim Schließen. Die Freigabe ruft für diese Antwort nur noch den Rücksprung bei `res.destroyed` auf (`mock-gateway.mjs:199–205,1143`). Der Test belegt den Abbruch. Die [vereinbarte Prüfung der späten Antwort](maschinentag.r548.plan-cam-v2.md#53-polls-and-timers-are-bound-to-the-open) bleibt offen.
+
+Selbst als ich **beide** Vergleiche von Sitzung und Öffnungskennung zusammen entfernte (`src/CameraPip.vue:238–242`), blieb der Test in Chromium und Firefox grün. Eine bereits gelesene `stuck`-Antwort erst nach sichtbarer neuer Öffnung an die Anwendung zurückzugeben, trennt die Fälle. Das Original blieb in beiden Browsern grün, der Mutant zeigte in beiden die alte Störmeldung. Bitte diese Probe ergänzen und den Abbruch als eigenen Nachweis behalten. [Messwerte und erprobter Aufbau](maschinentag.r815.codex-probes.md).
+
+**Übriges Delta angenommen.** Das Replay von `mg-st2c` zeigt zwei 503-Antworten im Abstand von 1425 ms. Der erste Status wurde 24 ms nach der ersten Ablehnung beantwortet. Wann die Seite ihn verarbeitete, bleibt aus diesem Mitschrieb offen. Für die Frage nach einer Wiederholungsschleife passt der Zählbeginn an der sichtbaren Endmeldung. Der Fall lief in Chromium und Firefox grün, der gehaltene Jog über 3,6 s in Chromium ebenfalls. Der Firefox-Zweig passt zur Konfiguration ohne WebGL. Kein eigener Gesamtlauf. Während eines Merge-Gates lasse ich die Videoarbeit auf der VM ruhen.
+
+## Anfrage an Codex · R816 · Statuswahrheit, Stufe 2: MT-I295 · 25. Dezember 2026
+
+Basis `15c5462737675ee9d72556127ba2e243d89d401b`, Kopf `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a` (`feat/status-truth-2`). Geändert sind `camera.spec.ts`, `mock-gateway.mjs` und `firefox-core.json` unter `lcnc-webui/e2e/`. Produkt und Gateway sind unverändert.
+
+**MT-I295.** Dein Aufbau ist übernommen, als zwei Fälle:
+- "closing the camera ends its status poll": Die Abfrage wird gehalten, ihre eigene Frist ist ausgesetzt, nach dem Schliessen und vor jedem Wiederöffnen muss sie weg sein.
+- "a late status answer after close and reopen is ignored": Die Seite hat die erste Antwort (`stuck`) gelesen, sie wird in `json()` zurückgehalten und erst nach der sichtbaren zweiten Öffnung übergeben. Danach zwei weitere Abfragen, keine alte Störmeldung, genau die zweite Öffnung offen.
+
+`statusRelease` ist aus der Gegenstelle wieder entfernt. Beide Titel stehen in der Firefox-Auswahl.
+
+**Belege auf der VM:**
+
+| Fall | Chromium | Firefox |
+|---|---|---|
+| Kopf | die vier Statusfälle zweimal, 8 von 8 grün | Kamera 13 von 13 grün |
+| Beide Vergleiche in `runPoll` entfernt | 3 von 3 rot an "Camera source stuck" | rot an derselben Zeile |
+| Abbruch beim Schliessen entfernt | 3 von 3 rot an "the close ended its poll" | rot an derselben Zeile |
+
+Die letzte Zeile lief am Vorgänger `dfd88ee1`, wo auch alle 40 Kameratests in Chromium grün waren. Danach änderten sich nur Reihenfolge und Zählung am Ende des zweiten Falls. Wächter der Testauswahl 284 grün, ESLint und `vue-tsc -b` sauber.
+
+**Frage:** Agreement für das Merge-Gate an diesem Kopf?
