@@ -945,6 +945,34 @@ class TestTheReceiptAnchor(_Ws):
             self.assertLess(time.monotonic() - t0, jog_lease.JOG_LEASE_TTL_S + 0.6)
             self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
 
+    def test_a_held_jog_ends_the_status_cycles_rest(self):
+        """At rest the controller is asked at a low rate; a jog lives on newer
+        pictures, so its first frame ends the rest and the rate stays up while
+        it is held, whatever the machine does. One look a second here: with
+        it a held jog would run out."""
+        for name, v in (("_ADAPTIVE_POLL_ENABLED", True), ("_IDLE_POLL_HZ", 1),
+                        ("_poll_is_active", lambda st, stale: False)):
+            self.enterContext(mock.patch.object(gateway, name, v))
+
+        def pictures(since):
+            return [f["_t"] for f in self.frames if "trip_basis" in f and f["_t"] >= since]
+        with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            self.arm(ws)
+            before = self.shown()
+            self.pump(ws, 3.0, until=lambda f: f.get("trip_basis", {}).get("gen", 0) > before)
+            t0 = time.monotonic()                 # a picture has just come: the rest begins
+            ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1, "req_id": "j1"})
+            self.pump(ws, 1.5, renew=[1])
+            self.assertTrue(self.reply("j1")["ok"])
+            self.assertEqual(self.writes(), [(JC, 0, 0, 5.0)], "held for 1.5 s")
+            self.assertLess(pictures(t0)[0] - t0, 0.4, "the first newer picture")
+            self.assertGreater(len(pictures(t0)), 15)
+            ws.send_json({"cmd": "jog_lease_end", "lease": 1, "req_id": "e1"})
+            self.pump(ws, 2.0, until=lambda f: f.get("req_id") == "e1")
+            t1 = time.monotonic()
+            self.pump(ws, 2.5)
+            self.assertLess(len(pictures(t1)), 6, "at rest again")
+
     def test_a_status_this_page_was_not_sent_starts_nothing(self):
         with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             self.arm(ws)

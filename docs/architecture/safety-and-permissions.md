@@ -1199,6 +1199,28 @@ joint jog before homing in E.
   At 3000 mm/min 500 ms are 25 mm of travel; the real overrun after a page
   stops renewing is larger (transport, the stop's processing, deceleration)
   and is the sim probe's to measure, never a promise.
+- *Bound to the picture the operator sees* (status truth S4b, 2026-12-25;
+  Codex R807, R810–R812): every start, change and renewal of a lease names
+  `shown` — `trip_basis.gen` of the status the page has ADOPTED. The gateway
+  keeps, per connection, the last 64 numbers it sent with their poll time,
+  the visibility epoch and the Link (`ShownStatuses`, noted before the send's
+  await), and looks the number up at the frame's RECEIPT. Only a number newer
+  than the lease's last moves the deadline, to `min(receipt + TTL, that
+  status' poll + SHOWN_LIMIT_S)`; the same one again moves nothing and ends
+  nothing; a missing, unknown or foreign one starts nothing ("Position display
+  not current — press again", `jog.not_shown`), and a `jog_change` without a
+  valid one writes its stops and starts nothing. Why the page cannot judge
+  this alone: frames that wait in the network reach it fresh, one after the
+  other; only the gateway's clock knows when they were polled. A script's
+  leased jog names the number too (`trip_basis.gen` of its newest frame); one
+  without a lease keeps jog-until-stop. What is promised is the end of the
+  right to write, never the standstill: the stop's processing and the
+  deceleration come after it. `jog.lease_end` and `jog.lease_expired` carry
+  what was left (`least_left_ms`, `oldest_shown_ms`, `renewals`, `repeats`).
+  With the adaptive poll the status is read five times a second at rest: a
+  jog's first frame ends that rest (`_end_idle_rest`), and while a lease is
+  listed the poll and the sends keep the full rate — else up to 0.2 s of the
+  500 ms pass before a newer picture can exist.
 - *Every write*: `_lease_write_refusal` at the handler start and inside each
   write's thread (`_start_jogs`' admit — the switch to MANUAL, each jog):
   the deadline ahead NOW (the deadline decides, never whether the timer ran),

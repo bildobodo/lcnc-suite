@@ -3136,7 +3136,7 @@ def _quiet_step(st: Any) -> Tuple[Optional[str], float]:
         st, _reader_is_stale(), _quiet_eoffset[1] if _quiet_eoffset[0] == _qseq else None,
         _quiet_tol[1], _status_runtime.queued_mdi)
     _quiet_eoffset = (_qseq, _qref)
-    if _qreason is not None:
+    if _qreason is not None or len(_jog_leases) > 0:   # a held jog lives on new pictures (S4b)
         _quiet_from = max(_quiet_from, _qnow + _ws_fanout_mod.QUIET_HOLD_S)
     # A reason that is no activity and keeps the quiet send off (an
     # unread eoffset or queue, homing that reads None, a tool change
@@ -3514,7 +3514,9 @@ async def _status_poller():
         if _ADAPTIVE_POLL_ENABLED:
             _is_active = True             # (a decision that failed: the full rate)
             with _PARTS.part("poll rate"):
-                _is_active = _poll_is_active(_shared_status, _reader_is_stale())
+                # a held jog lives on NEW pictures (S4b): the full rate from its
+                # frame's receipt, before the machine moves
+                _is_active = len(_jog_leases) > 0 or _poll_is_active(_shared_status, _reader_is_stale())
             if _is_active and not _was_active:
                 # idle → active: skip the sleep, tick immediately
                 _was_active = True
@@ -3524,7 +3526,30 @@ async def _status_poller():
         else:
             target_hz = POLL_HZ
 
-        await asyncio.sleep(max(0, (1.0 / target_hz) - elapsed))
+        _rest = max(0, (1.0 / target_hz) - elapsed)
+        if target_hz < POLL_HZ:
+            await _idle_rest(_rest)
+        else:
+            await asyncio.sleep(_rest)
+
+
+#: the poller's rest at the idle rate, while it lasts: a held jog's first
+#: frame ends it (S4b), or a fifth of a second of its right passes unseen
+_poll_rest: Optional["asyncio.Future[None]"] = None
+
+
+async def _idle_rest(seconds: float) -> None:
+    global _poll_rest
+    rest = _poll_rest = asyncio.get_running_loop().create_future()
+    try:
+        await asyncio.wait({rest}, timeout=seconds)
+    finally:
+        _poll_rest = None
+
+
+def _end_idle_rest() -> None:
+    if _poll_rest is not None and not _poll_rest.done():
+        _poll_rest.set_result(None)
 
 
 def _start_status_poller():
@@ -10763,6 +10788,7 @@ def _receive_jog_lease(conn_key: str, msg: Dict[str, Any], shown: Optional[Shown
         return why
     if lease is not None and before is None:
         _arm_lease_timer(lease, lease.deadline - now)
+        _end_idle_rest()
         _trace.emit("jog.lease_begin", level="info", lease=lease_id, cmd=cmd)
     elif why:
         _trace.emit("jog.lease_dead_frame", level="info", lease=lease_id, cmd=cmd)
