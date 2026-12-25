@@ -72,7 +72,9 @@ class TestSideRead(unittest.TestCase):
         self.assertEqual({a.value for a in seen}, {None, "b"})
         self.assertEqual(self.disk.asked, ["a", "b"])
         self.assertTrue(_until(lambda: not r._out))
-        # back to the first: it was given up, so it is read again
+        # back to the first, given up a second ago: it is read again
+        self.now[0] += 1.1
+        r.ask("b")
         self.assertFalse(r.ask("a").ready)
         self.assertTrue(self.ready(r, "a"))
 
@@ -159,10 +161,62 @@ class TestSideRead(unittest.TestCase):
         self.assertTrue(_until(lambda: len(self.disk.asked) == side_read.MOST))
         time.sleep(0.02)
         self.assertEqual(sorted(self.disk.asked), [0, 1, 2, 3])
-        self.now[0] += 5.0
-        self.assertEqual(r.ask(9).why, "no answer for 5 s")
         self.disk.gate.set()
         self.assertTrue(self.ready(r, 9), "one came back: its place is free")
+
+    def test_reads_that_never_come_back_take_no_place(self):
+        """Six programs from a dead share, then one from the local disk
+        (Fable, stage 3 F1): it is read at once."""
+        gone = threading.Event()
+        self.addCleanup(gone.set)
+        r = SideRead("table", lambda k: gone.wait(20) if k != "here" else k, clock=lambda: self.now[0])
+        for key in range(6):
+            r.ask(key)
+            self.now[0] += 5.0
+        self.assertEqual(len(r._out), 6)
+        self.assertEqual([t for t, _f in self.said], ["side_read.stands"] * 5, "each named once")
+        self.assertTrue(self.ready(r, "here"))
+
+    def test_the_threads_of_one_kind_are_bounded_in_the_process(self):
+        """Each page has a read of its own (viewer_init): with a dead model
+        folder every reload parks one more. Past the bound the answer is why."""
+        gone = threading.Event()
+        self.addCleanup(gone.set)
+        with patch.object(side_read, "MOST_THREADS", 3):
+            pages = [SideRead("a page's", lambda k: gone.wait(20), clock=lambda: self.now[0]) for _ in range(5)]
+            why = [p.ask("model").why for p in pages]
+            self.assertEqual(why, [None, None, None, "3 reads never came back", "3 reads never came back"])
+            self.assertIsNone(SideRead("another kind", lambda k: gone.wait(20)).ask("x").why)
+            for _ in range(3):
+                pages[3].ask("model")
+            self.assertEqual([t for t, _f in self.said], ["side_read.failed"] * 2, "once per read, not per ask")
+            gone.set()
+            self.assertTrue(_until(lambda: side_read._threads["a page's"] == 0))
+            self.now[0] += 2.0
+            self.assertTrue(_until(lambda: pages[3].ask("model").ready), "they came back: tried again")
+
+    def test_a_thread_that_cannot_start_is_a_failed_read(self):
+        r = SideRead("no thread", self.disk, clock=lambda: self.now[0])
+        with patch.object(side_read.threading, "Thread", side_effect=RuntimeError("can't start new thread")):
+            self.assertEqual(r.ask("a").why, "RuntimeError: can't start new thread")
+        self.assertEqual((r._out, side_read._threads["no thread"]), ([], 0))
+        self.assertFalse(r.ask("a").ready, "after 2 s, not in the next cycle")
+        self.assertEqual(self.disk.asked, [])
+        self.now[0] += 2.0
+        self.assertTrue(self.ready(r, "a"))
+
+    def test_two_keys_asked_in_turn_both_have_their_answer(self):
+        """STAT.file flips to a subroutine's path while it runs (Fable, F2)."""
+        r = self.read()
+        self.assertTrue(_until(lambda: r.ask("main").ready and r.ask("sub").ready))
+        for _ in range(20):
+            self.now[0] += 0.03
+            self.assertEqual((r.ask("main").value, r.ask("sub").value), ("main", "sub"))
+        self.assertEqual(sorted(self.disk.asked), ["main", "sub"])
+        # one is asked no more: a second later it is forgotten
+        self.now[0] += 1.1
+        r.ask("main")
+        self.assertEqual(list(r._kept), ["main"])
 
     def test_here_and_now_a_failure_is_named_once(self):
         self.disk.answers["a"] = OSError("gone")

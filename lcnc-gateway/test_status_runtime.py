@@ -1,6 +1,7 @@
 """Unit tests for status_runtime (M2) — scripted STAT/ERR/reader stubs, real
 var files and INIs in a tempdir. No gateway import, no running LinuxCNC."""
 import os
+import shutil
 import tempfile
 import threading
 import time
@@ -394,6 +395,43 @@ class TestPollStatus(unittest.TestCase):
             self.assertIsNone(rt._wcs_var_file_mtime)
         finally:
             os.remove(path)
+
+    def _var(self, x, y=0.0, g55=0.0):
+        """The parameter file as a synch writes it: a new time every time."""
+        with open(self.var, "w") as f:
+            f.write(f"5221\t{x}\n5222\t{y}\n5241\t{g55}\n")
+        self.at = getattr(self, "at", 1000.0) + 1.0
+        os.utime(self.var, (self.at, self.at))
+
+    def test_a_row_taken_over_from_the_datum_outlives_the_file_before_it(self):
+        """M535 writes G54 in the interpreter; the switch to MDI before it
+        wrote the file with the old one (Fable, stage 3 F3)."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        self.var = os.path.join(d, "m.var")
+        rt = _runtime(stat=self._stat())
+        self._var(1.0, 2.0, 5.0)
+        rt.adopt_wcs_row(0, {"x": 8.0}, self.at)
+        # a read begun before the take-over ends after it
+        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at)
+        self.assertEqual([rt.wcs_cache[0]["x"], rt.wcs_cache[0]["y"], rt.wcs_cache[1]["x"]], [8.0, 2.0, 5.0],
+                         "only what the file cannot know stays")
+        # the gateway's own write carries the old row on
+        self._var(1.0, 2.0, 5.0)
+        rt.mark_var_file_written(self.var)
+        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at)
+        self.assertEqual(rt.wcs_cache[0]["x"], 8.0)
+        # the next synch knows it all, and so does every file after it
+        self._var(9.0)
+        for x in (9.0, 9.5):
+            self._var(x)
+            rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at)
+            self.assertEqual(rt.wcs_cache[0]["x"], x)
+        self.assertIsNone(rt._var_ahead)
+        # a datum that could not be read, a file whose time could not: no claim
+        rt.adopt_wcs_row(0, {}, self.at)
+        rt.adopt_wcs_row(0, {"x": 3.0}, None)
+        self.assertEqual((rt._var_ahead, rt.wcs_cache[0]["x"]), (None, 3.0))
 
     def test_wcs_prov_a_rides_the_injected_getter_absent_is_none(self):
         p = _runtime(stat=self._stat()).poll_status()

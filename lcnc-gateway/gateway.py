@@ -16445,7 +16445,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # file carries it. Seed our G54 row + stamp from the datum the
             # remap published, once it has settled.
             _adopt_m535_datum(*await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
-                              whole=mask == 7, owner=_cconn, step="touchoff.plane")     # its loss: the answer below
+                              whole=mask == 7, owner=_cconn, step="touchoff.plane",     # its loss: the answer below
+                              file_at=await asyncio.to_thread(_status_runtime.var_file_time))
             if mask != 7:
                 await _wcs_record_after_remap(_cconn)
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
@@ -16698,7 +16699,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "Capture: the plane touch-off failed — see the error channel",
                     **_wcs_record_note([1])}
         if not _adopt_m535_datum(*await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
-                                 whole=True, owner=step_link, step="twp.capture"):
+                                 whole=True, owner=step_link, step="twp.capture",
+                                 file_at=await asyncio.to_thread(_status_runtime.var_file_time)):
             return {"ok": False, "error": CAPTURE_TXT_LINK_CHANGED}
         _trace.emit("twp.capture", level="info", tip=tip)
         return {"ok": True, **_wcs_record_note([1])}
@@ -17816,7 +17818,8 @@ async def _settle_datum_after_m535(before, *, before_seq=None, timeout_s: float 
     return now, False
 
 
-def _adopt_m535_datum(datum, proven: bool, *, whole: bool, owner: Optional[Link], step: str) -> bool:
+def _adopt_m535_datum(datum, proven: bool, *, whole: bool, owner: Optional[Link], step: str,
+                      file_at: Optional[float]) -> bool:
     """After M535 wrote G54 through the plane: seed the gateway's G54 row and
     its provenance from the datum the remap published. Exact by M535's own
     contract — it writes G54 == saved_work_offset literally and stamps
@@ -17829,6 +17832,10 @@ def _adopt_m535_datum(datum, proven: bool, *, whole: bool, owner: Optional[Link]
     taken over together, and only while it is the published one (_owned_store).
     False: it was replaced while the datum settled — nothing is taken over,
     the caller says the write and the loss (Codex R702 MT-I156).
+
+    `file_at` — the var file's time after M535 (var_file_time): the switch to
+    MDI before it wrote that file with the OLD G54, and a read of it under way
+    beside the status must not bring that back (Fable, stage 3 F3).
 
     The record only where the datum is `proven` this write's and `whole`: all
     three axes. Of a partial one the remap decides; it is read
@@ -17845,8 +17852,7 @@ def _adopt_m535_datum(datum, proven: bool, *, whole: bool, owner: Optional[Link]
     stamp = {"kins": 0.0, "a": 0.0, **row}
 
     def adopt_datum() -> None:
-        for k in row:
-            _wcs_cache[0][k] = row[k]
+        _status_runtime.adopt_wcs_row(0, row, file_at)
         if row and proven and whole:
             _prov_cache[1] = stamp
     if not _owned_store("m535_datum", owner, adopt_datum):

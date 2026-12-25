@@ -858,6 +858,11 @@ class StatusRuntime:
         # gateway wrote the file or asked for it anew is no answer
         self._var_epoch = 0
         self._var_side = SideRead("parameter file", self._read_var_rows, refresh_s=0.1)
+        # what the gateway knows of a row and the file does not: (the file's
+        # time then, the row, its fields). A file of that time or older was
+        # written before it and leaves these fields alone.
+        self._var_ahead: Optional[Tuple[float, int, frozenset]] = None
+        self._var_lock = threading.Lock()   # the rows and `_var_ahead`: one step (poll thread, event loop)
         # Program timer (server-authoritative elapsed clock)
         self._program_start_mono: Optional[float] = None
         # The manual tool-change request's identity (button gates BG-17):
@@ -914,10 +919,32 @@ class StatusRuntime:
         rows from disk — those disk rows are the shutdown-stale values and
         would clobber a row the gateway seeded from the live datum."""
         try:
-            self._wcs_var_file_mtime = os.path.getmtime(path)
+            at = self._wcs_var_file_mtime = os.path.getmtime(path)
         except OSError:
-            self._wcs_var_file_mtime = None
+            at = self._wcs_var_file_mtime = None
+        with self._var_lock:
+            if at is not None and self._var_ahead is not None:
+                # our write carries the file's old rows on: still behind
+                self._var_ahead = (at, *self._var_ahead[1:])
         self._var_epoch += 1
+
+    def var_file_time(self) -> Optional[float]:
+        """The parameter file's time now; asks the disk, never on the loop."""
+        path = self.resolve_var_file_path()
+        try:
+            return os.path.getmtime(path) if path else None
+        except OSError:
+            return None
+
+    def adopt_wcs_row(self, index: int, row: Dict[str, float], file_at: Optional[float]) -> None:
+        """Take over fields of a fixture row the file does not hold yet (M535
+        wrote them in the interpreter). `file_at`: the file's time after that
+        write, read before this — rows of that file, also those a read under
+        way brings later, do not overwrite them; the next synch's do."""
+        with self._var_lock:
+            if file_at is not None and row:
+                self._var_ahead = (file_at, index, frozenset(row))
+            self.wcs_cache[index].update(row)
 
     def invalidate_wcs_mtime(self) -> None:
         """Force re-seed of the WCS cache from the var file on next poll."""
@@ -1178,13 +1205,19 @@ class StatusRuntime:
         got = self._look(self._var_side, asked)
         if got.value is None or got.value[0] is None or got.value[0] == known:
             return
-        self._put_wcs_rows(got.value[1])
+        self._put_wcs_rows(got.value[1], got.value[0])
         self._wcs_var_file_mtime = got.value[0]
 
-    def _put_wcs_rows(self, rows: Dict[str, float]) -> None:
-        for var_key, value in rows.items():
-            idx, field = _WCS_VARS[var_key]
-            self.wcs_cache[idx][field] = value
+    def _put_wcs_rows(self, rows: Dict[str, float], at: Optional[float]) -> None:
+        """The rows of the file of the time `at`."""
+        with self._var_lock:
+            ahead = self._var_ahead
+            if ahead is not None and at is not None and at > ahead[0]:
+                ahead = self._var_ahead = None      # a later synch: the file knows it all
+            for var_key, value in rows.items():
+                idx, field = _WCS_VARS[var_key]
+                if ahead is None or idx != ahead[1] or field not in ahead[2]:
+                    self.wcs_cache[idx][field] = value
 
     def seed_wcs_cache(self) -> None:
         """Re-read the WCS cache from the var file. Safe to call repeatedly."""
@@ -1192,11 +1225,12 @@ class StatusRuntime:
             var_file = self.resolve_var_file_path()
             if not var_file:
                 return
-            self._put_wcs_rows(read_var_file(var_file, set(_WCS_VARS)))
             try:
-                self._wcs_var_file_mtime = os.path.getmtime(var_file)
+                at = os.path.getmtime(var_file)     # before the rows: a file written meanwhile is read again
             except OSError:
-                self._wcs_var_file_mtime = None
+                at = None
+            self._put_wcs_rows(read_var_file(var_file, set(_WCS_VARS)), at)
+            self._wcs_var_file_mtime = at
         except Exception as e:
             _trace.emit("wcs.seed_cache_failed", level="warn",
                         exc=type(e).__name__, msg=str(e))

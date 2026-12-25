@@ -574,6 +574,11 @@ class TestASequenceCutShort(_Right):
                                 ("_coord_touchoff_admission", admitted), ("_reader_get", pins.get),
                                 ("_wcs_cache", rows), ("_prov_cache", prov)):
                 stack.enter_context(mock.patch.object(gateway, name, value))
+            # (the parameter file's time: asked once the line is out)
+            for name, value in (("wcs_cache", rows), ("_var_ahead", None),
+                                ("var_file_time", lambda: 42.0 if self.lines() else 1.0)):
+                stack.enter_context(mock.patch.object(gateway._status_runtime, name, value))
+            stack.callback(lambda: setattr(self, "ahead", gateway._status_runtime._var_ahead))
             self.cmd.calls.clear()
             self.writer.armed, self.writer.armed_link = True, gateway.link()
             was = current().cmd
@@ -636,7 +641,9 @@ class TestASequenceCutShort(_Right):
             return after
         r, x, prov = self.read_back_case("plane", settled(False))
         self.assertEqual((r["ok"], r["error"], x, prov), (False, gateway.WCS_TXT_LINK_CHANGED, 0.0, {}))
+        self.assertIsNone(self.ahead)
         r, x, prov = self.read_back_case("plane", settled(True))
+        self.assertEqual(self.ahead, (42.0, 0, {"x", "y", "z"}), "a file of before M535 does not bring the old row back")
         self.assertEqual((r["ok"], x, prov), (True, 8.0, {1: {"kins": 0.0, "a": 0.0, "x": 8.0, "y": 2.0, "z": 3.0}}))
 
     def test_the_first_write_refused_names_no_step(self):
@@ -726,7 +733,7 @@ class TestASequenceCutShort(_Right):
         self.writer.armed, self.writer.armed_link = True, gateway.link()
         with mock.patch.object(gateway, "_settle_datum_after_m535", settles), \
                 mock.patch.object(gateway, "_adopt_m535_datum", adopt), \
-                mock.patch.object(gateway, "_wcs_cache", rows), mock.patch.object(gateway, "_prov_cache", prov):
+                mock.patch.object(gateway, "_wcs_cache", rows), mock.patch.object(gateway._status_runtime, "wcs_cache", rows), mock.patch.object(gateway, "_prov_cache", prov):
             r = self.act({"cmd": "twp_capture"})
         self.assertEqual(r, {"ok": False, "error": "Plane captured — connection changed, offset not read back"})
         self.assertEqual((rows[0]["x"], prov), (0.0, {}))
