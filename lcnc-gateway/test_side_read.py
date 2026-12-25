@@ -1,0 +1,136 @@
+"""side_read.py: the status cycle's file reads beside it (stage 3, G2)."""
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+import side_read
+from side_read import SideRead
+
+
+def _until(pred, seconds=3.0):
+    end = time.monotonic() + seconds
+    while not pred() and time.monotonic() < end:
+        time.sleep(0.002)
+    return pred()
+
+
+class _Disk:
+    """A read a test holds and lets go."""
+
+    def __init__(self):
+        self.asked, self.gate, self.answers = [], threading.Event(), {}
+        self.gate.set()
+
+    def __call__(self, key):
+        self.asked.append(key)
+        self.gate.wait(5)
+        got = self.answers.get(key, key)
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+
+class TestSideRead(unittest.TestCase):
+
+    def setUp(self):
+        self.now, self.disk, self.said = [100.0], _Disk(), []
+        self.addCleanup(self.disk.gate.set)
+        p = patch.object(side_read._trace, "emit", lambda tag, **f: self.said.append((tag, f)))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def read(self, **k):
+        return SideRead("table", self.disk, clock=lambda: self.now[0], **k)
+
+    def ready(self, r, key):
+        return _until(lambda: r.ask(key).ready)
+
+    def test_the_first_answer_is_pending_and_waits_for_nothing(self):
+        self.disk.gate.clear()
+        r, t0 = self.read(), time.monotonic()
+        for _ in range(100):
+            a = r.ask("a")
+            self.assertEqual((a.ready, a.value, a.why), (False, None, None))
+        self.assertLess(time.monotonic() - t0, 0.5)
+        self.assertTrue(_until(lambda: self.disk.asked))
+        self.assertEqual(self.disk.asked, ["a"], "one read at a time")
+        self.disk.gate.set()
+        self.assertTrue(self.ready(r, "a"))
+        self.assertEqual(r.ask("a").value, "a")
+        self.assertEqual(self.disk.asked, ["a"], "a value stands")
+
+    def test_what_was_read_for_another_key_is_no_answer(self):
+        self.disk.gate.clear()
+        r = self.read()
+        r.ask("a")
+        self.assertTrue(_until(lambda: self.disk.asked))
+        self.assertFalse(r.ask("b").ready)
+        self.disk.gate.set()
+        seen = []
+        self.assertTrue(_until(lambda: seen.append(r.ask("b")) or seen[-1].ready))
+        self.assertEqual({a.value for a in seen}, {None, "b"})
+        self.assertEqual(self.disk.asked, ["a", "b"])
+        # back to the first: it was given up, so it is read again
+        self.assertFalse(r.ask("a").ready)
+        self.assertTrue(self.ready(r, "a"))
+
+    def test_a_value_stands_while_it_is_read_again(self):
+        r = self.read(refresh_s=0.25)
+        self.assertTrue(self.ready(r, "a"))
+        self.now[0] += 0.2
+        r.ask("a")
+        self.assertEqual(len(self.disk.asked), 1)
+        self.disk.answers["a"] = "new"
+        self.disk.gate.clear()
+        self.now[0] += 0.1
+        self.assertEqual(r.ask("a").value, "a")
+        self.assertTrue(_until(lambda: len(self.disk.asked) == 2))
+        self.assertEqual(r.ask("a").value, "a", "the last one while the disk stands")
+        self.disk.gate.set()
+        self.assertTrue(_until(lambda: r.ask("a").value == "new"))
+
+    def test_a_failed_read_says_why_and_is_tried_again_after_2_s(self):
+        self.disk.answers["a"] = OSError("gone")
+        r = self.read()
+        self.assertTrue(_until(lambda: r.ask("a").why))
+        self.assertEqual(r.ask("a").why, "OSError: gone")
+        self.now[0] += 1.9
+        for _ in range(20):
+            r.ask("a")
+        time.sleep(0.02)
+        self.assertEqual(len(self.disk.asked), 1)
+        self.now[0] += 0.2
+        r.ask("a")
+        self.assertTrue(_until(lambda: len(self.disk.asked) == 2))
+        self.disk.answers["a"] = "back"
+        self.now[0] += 2.1
+        self.assertTrue(_until(lambda: r.ask("a").value == "back"))
+        self.assertEqual([t for t, _f in self.said], ["side_read.failed"], "the same failure once")
+
+    def test_a_refresh_that_failed_is_no_old_value(self):
+        r = self.read(refresh_s=1.0)
+        self.assertTrue(self.ready(r, "a"))
+        self.disk.answers["a"] = OSError("gone")
+        self.now[0] += 1.0
+        self.assertTrue(_until(lambda: not r.ask("a").ready))
+        self.assertEqual(r.ask("a").value, None)
+
+    def test_a_read_that_never_comes_back_is_named_once_and_ends_nothing(self):
+        self.disk.gate.clear()
+        dead, other = self.read(), SideRead("other", lambda k: k)
+        dead.ask("a")
+        self.assertTrue(_until(lambda: self.disk.asked))
+        self.now[0] += 4.9
+        dead.ask("a")
+        self.assertEqual(self.said, [])
+        self.now[0] += 0.1
+        for _ in range(3):
+            dead.ask("b")                 # whatever is asked meanwhile
+        self.assertEqual(self.said, [("side_read.stands", {"level": "warn", "read": "table", "age_ms": 5000})])
+        self.assertTrue(_until(lambda: other.ask("x").ready))
+        self.assertTrue(all(t.daemon for t in threading.enumerate() if t.name.startswith("side-read-")))
+
+
+if __name__ == "__main__":
+    unittest.main()
