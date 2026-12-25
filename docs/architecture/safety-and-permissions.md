@@ -2516,6 +2516,23 @@ Tests: `test_write_right.py` — the rules; the source held against three lists 
 
 Tests: `test_estop_receipt.py`, `test_client_watch.py` (hidden or not × poll, send or nothing stands × another screen there or not).
 
+### The status cycle: what fails, and how old it is (status truth stage 3; Codex R810, R811)
+
+**A side part ends alone.** The status cycle (`_status_poller`) polls LinuxCNC and publishes; around that it does work that is no status: the macro folder, the spindle record, the message center's sorting, the surface and compensation data, the idle edge, the preview's decision, the fixture restore, the quiet send's decision, a console line, the poll rate. A fault in any of them used to end the whole cycle before its publication, silently, in every cycle: every screen stood. Each now stands in its own bound (`cycle_parts.PARTS.part(name)`): the fault is traced with its stack (`poller.part_failed`, per part and kind every 10 s with the count in between), the part's result is unknown, the status goes out.
+
+- *Nothing reads as done before it is.* The points and their bytes, the grid and its bytes are set together after the encoding; `surface_initialized`, `grid_initialized` and `last_comp_hal_ver` after that.
+- *Messages no one could sort prove nothing*: the batch is given up at the settle (a loss act), like any other consumer's failure.
+- *A decision that failed takes the careful side*: the quiet send stays off, the poll rate is the full one.
+- *The core has no bound*: the poll and what is booked from it (the move-off record), the calibration's and the coordinates' proofs, the settle, the trip, the publication. A fault there is no status.
+
+**Only LinuxCNC speaks against the connection.** Five failed cycles used to revoke the Link, whatever had failed — with it went every stop. Now `PollFailed` alone counts: `stat.poll()` that raised, or no channel. Any other fault of the cycle is the gateway's (`poller.cycle_failed`): the Link stays, stops go through.
+
+**A cycle that stands is said from outside** (`_watch_status`, a task of its own, every 0.5 s): no publication of the current Link for 5 s, seen by two looks at the same last one, with a page there. Each page gets one `status_stopped {part, why}` per standstill, one that connects during it too. The page puts it on the line that already says the status is old: "Status stopped — restart the suite"; the part is in the details. The next adopted status, or the connection's end, clears it. A poller task that ended is started again (`poller.ended`).
+
+**A command is judged on a status of now.** The publication carries when its poll was asked for (`t_poll`) and which Link it read; `_shared_status` and `_published` change in one step. Older than 2 s — the page's own bound — or of another Link, `_age_refusal` refuses every command with a state requirement: "Status not current — wait". Open: `STATELESS_GATES`, the stop class, `machine_off`. A `jog_change` keeps its stop half. The question at the write stays as it was.
+
+Tests: `test_status_cycle.py` (each part thrown in every cycle, over the app; the core; the watch), `test_status_age.py` (the table over `COMMAND_GATES`).
+
 ### The last screen: the HAL heartbeat ends 3 s after the last sign of life (operator 2026-12-16; Codex R708)
 
 The gateway toggles `webui-safety.heartbeat` only while a screen lives. A sign of life is a connection accepted, a `heartbeat` that arrived, and the close of a page that left while it lived. No arm, no status send, no other command is one, and whether a connection still exists plays no part.
