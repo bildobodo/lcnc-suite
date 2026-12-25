@@ -414,6 +414,7 @@ FILE_UNREAD = object()
 class _LoadAttempt:
     """One load from its open's begin to its outcome."""
     path: str                 # canonical
+    raw: str                  # as given to the open: STAT.file names it so
     began: float              # monotonic: a status read begun before shows nothing of it
     before: Any               # the canonical open file right before the open, or FILE_UNREAD
     gen: Optional[int]
@@ -509,6 +510,7 @@ class LoadedProgram:
         self._seen = False
         self._record: Optional[Tuple[Optional[str], Optional[str]]] = None   # this instance's record: (path, canonical)
         self._unsettled = False   # the record says a load/unload was under way (R17 XZ-08)
+        self._void = False        # a change began: what the record said counts no more
         self._attempt: Optional[_LoadAttempt] = None
         self._unresolved: Optional[str] = None    # why a change ended without its outcome (R18 XZ-08)
         self._ignored: Optional[str] = None       # the raw value last reported as ignored
@@ -520,6 +522,7 @@ class LoadedProgram:
     unconfirmed = property(lambda self: self.view.unconfirmed)
     change_pending = property(lambda self: self.view.change_pending)
     seen = property(lambda self: self.view.seen)
+    record_void = property(lambda self: self._void)
 
     def program_id(self, epoch) -> Optional[str]:
         return self.view.program_id(epoch)
@@ -527,13 +530,33 @@ class LoadedProgram:
     def restore(self, loaded):
         """The gateway's own load record for THIS LinuxCNC instance: the
         program it last loaded, or None (it unloaded). Before the first sight."""
-        self._record = (loaded, canonical_path(loaded))
+        self.restore_resolved(loaded, canonical_path(loaded))
 
+    @_one_change_at_a_time
+    def restore_resolved(self, loaded, canon):
+        """`restore` with the path resolved already. The record is read
+        beside the status: one that comes after a change began — or after the
+        first sight — proves nothing (Codex R811 MT811-01)."""
+        if not self._void and not self._seen:
+            self._record = (loaded, canon)
+
+    @_one_change_at_a_time
     def restore_unsettled(self):
         """The gateway's record for THIS instance says a load or unload was
         under way when it stopped: proof of neither program (Codex R17
         XZ-08). Before the first sight."""
         self._record, self._unsettled = None, True
+
+    @_one_change_at_a_time
+    def void_record(self):
+        """A load or unload begins: the record proves the old program no
+        more, read already or not."""
+        self._record, self._void = None, True
+
+    def resolved(self, raw):
+        """The canonical path of `raw` if a load under way resolved it, or None."""
+        attempt = self._attempt
+        return attempt.path if attempt is not None and raw == attempt.raw else None
 
     def request_load(self, path, now, before=None, gen=None):
         """A load's open BEGINS — called right before it, in its write thread
@@ -546,7 +569,7 @@ class LoadedProgram:
         if canon is None:
             raise ValueError("request_load needs the program's path")
         was = before if before is FILE_UNREAD else canonical_path(before or None)
-        self._begin(_LoadAttempt(canon, now, was, gen, now + LOAD_ANSWER_CAP_S))
+        self._begin(_LoadAttempt(canon, path, now, was, gen, now + LOAD_ANSWER_CAP_S))
 
     @_one_change_at_a_time
     def _begin(self, attempt: _LoadAttempt) -> None:
@@ -590,7 +613,7 @@ class LoadedProgram:
         """One status; `now` = when its read BEGAN: one begun before a load's
         open shows nothing of that load, however late it is used."""
         raw = raw_file or None
-        return self._update(raw, canonical_path(raw), interp_idle, now)
+        return self.update_resolved(raw, canonical_path(raw), interp_idle, now)
 
     def _adopt_attempt(self, attempt: _LoadAttempt) -> None:
         # the load in flight is the loaded program now — its own identity
@@ -599,7 +622,12 @@ class LoadedProgram:
         self._attempt = None
 
     @_one_change_at_a_time
-    def _update(self, raw, canon, interp_idle, now):
+    def deadlines(self, now):
+        """A status whose file is not resolved yet: a load's time runs on,
+        nothing else is said of it."""
+        return self._deadlines(now)
+
+    def _deadlines(self, now):
         events = []
         attempt = self._attempt
         if attempt is not None and now > attempt.deadline:
@@ -611,9 +639,15 @@ class LoadedProgram:
             else:
                 events.append(("status.load_not_observed", {"path": name}))
                 self._abandon("the load was not observed in its window")
-                attempt = None
-        if not self._seen:
-            self._seen = True
+        return events
+
+    @_one_change_at_a_time
+    def update_resolved(self, raw, canon, interp_idle, now):
+        """`update` with the open file's path resolved already."""
+        events = self._deadlines(now)
+        attempt = self._attempt
+        first, self._seen = not self._seen, True
+        if first and attempt is None:              # (a load under way says itself what is loaded)
             if raw is None:
                 return events                      # nothing open: nothing loaded
             recorded, recorded_canon = self._record if self._record else (None, None)

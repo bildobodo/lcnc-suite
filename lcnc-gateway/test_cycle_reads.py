@@ -120,14 +120,17 @@ def a_loaded_machine():
                 setattr(stat, field, value)
             program = gateway._status_runtime_mod.LoadedProgram()
             load_program(program, os.path.join(d, "a.ngc"))
-            with patch.object(gateway._status_runtime, "program", program), \
+            run = gateway._status_runtime
+            with patch.object(run, "program", program), patch.object(gateway, "_bound_instance", (424242, 7)), \
+                    patch.object(run, "_load_record_path", os.path.join(d, "loaded.json")), \
+                    patch.object(run, "_recorded", object()), \
                     patch.object(gateway, "_spawn_preview_task", _no_parse):
                 yield
 
 
 #: still read in the cycle: the function that does (each goes with its step)
 OWED = ("status_runtime.py:poll_status", "status_runtime.py:read_var_file", "status_runtime.py:seed_wcs_cache",
-        "gateway_util.py:canonical_path", "gateway.py:_preview_step", "gateway.py:_macro_folder_sig",
+        "gateway.py:_preview_step", "gateway.py:_macro_folder_sig",
         "gateway.py:_macro_folder_path", "gateway.py:_ini_dir_path", "gateway.py:_cal_migrate_once")
 
 

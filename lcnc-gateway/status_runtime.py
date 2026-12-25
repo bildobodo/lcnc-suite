@@ -38,6 +38,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import linuxcnc
 
 import cycle_parts as _cycle_parts
+from side_read import RETRY_S, SideRead
 import lcnc_trace as _trace
 from command_policy import (
     MachineState as _PolicyMachineState,
@@ -46,7 +47,7 @@ from command_policy import (
     permission_reasons,
 )
 from gateway_util import (
-    joint_window_sides, PROV_A_EPS, atomic_write_bytes, canonical_to_joint_order,
+    joint_window_sides, PROV_A_EPS, atomic_write_bytes, canonical_path, canonical_to_joint_order,
     twp_head_aligned,
                           LOAD_RECORD_UNSETTLED, LoadedProgram, read_load_record,
                           withdraw_load_record, write_load_record)
@@ -760,6 +761,10 @@ class PollFailed(RuntimeError):
     cycle that speaks against the connection (stage 3, G1)."""
 
 
+#: the first sight of the open file waits so long for the load record
+RECORD_WAIT_S = 2.0
+
+
 class StatusRuntime:
     def __init__(
         self,
@@ -785,7 +790,11 @@ class StatusRuntime:
         get_instance: Callable[[], Optional[tuple]] = lambda: None,
         load_record_path: Optional[str] = None,
         epoch: str = "",
+        in_cycle: Callable[[], bool] = lambda: False,
     ) -> None:
+        # is this the status cycle? It waits for no file: what it needs of one
+        # is read beside it (side_read.py). Any other caller reads here.
+        self._in_cycle = in_cycle
         self._get_stat = get_stat
         # called right behind each STAT poll, in its thread, with the stat: who
         # looks at the controller in step with the poll (3b-2 C)
@@ -864,6 +873,11 @@ class StatusRuntime:
         self._get_instance = get_instance
         self._load_record_path = load_record_path
         self._record_read = False
+        self._record_side = SideRead("load record", self._read_record)
+        self._record_since: Optional[float] = None      # it is awaited since
+        self._record_job: Optional[threading.Thread] = None
+        self._record_tried = -math.inf
+        self._canon_side = SideRead("program path", canonical_path, refresh_s=2.0)
         self._recorded: Any = object()   # sentinel: nothing written yet
         # the record file and `_recorded`: asked and written in one step — a
         # publication begun before a load cannot land on its withdrawal
@@ -975,19 +989,67 @@ class StatusRuntime:
         this LinuxCNC instance; after it, record every change of the loaded
         program — the proof a restarted gateway adopts it by. Events traced.
         Returns the loaded program."""
-        if not self.program.seen and not self._record_read and self._load_record_path:
-            instance = self._get_instance()
-            if instance is not None:
-                self._record_read = True
-                record = read_load_record(self._load_record_path, instance)
-                if record == LOAD_RECORD_UNSETTLED:
-                    self.program.restore_unsettled()
-                elif record is not None:
-                    self.program.restore(record[0])
-        for tag, fields in self.program.update(raw_file, interp_idle, now):
+        raw = raw_file or None
+        proven, (resolved, canon) = self._proof_known(), self._resolved(raw)
+        for tag, fields in (self.program.update_resolved(raw, canon, interp_idle, now) if proven and resolved
+                            else self.program.deadlines(now)):
             _trace.emit(tag, level="info", **fields)
-        self._record_loaded_program()
+        self._keep_record()
         return self.program.loaded
+
+    def _resolved(self, raw: Optional[str]) -> Tuple[bool, Optional[str]]:
+        """(known, the open file's canonical path)."""
+        if raw is None:
+            return True, None
+        if not self._in_cycle():
+            return True, canonical_path(raw)
+        answer = self._canon_side.ask(raw)
+        canon = answer.value if answer.ready else self.program.resolved(raw)
+        return canon is not None, canon
+
+    def _read_record(self, instance: tuple) -> Any:
+        """The load record of `instance`: None, LOAD_RECORD_UNSETTLED, or its
+        program and that one's canonical path."""
+        record = read_load_record(self._load_record_path, instance)
+        return record if record is None or record == LOAD_RECORD_UNSETTLED else (record[0], canonical_path(record[0]))
+
+    def _proof_known(self) -> bool:
+        """May the first sight be judged — is the load record read, or none to
+        come? One that cannot be read proves nothing, nor does one the disk
+        does not give within RECORD_WAIT_S: it is asked for no more."""
+        if self._record_read or self.program.seen or self.program.record_void or not self._load_record_path:
+            return True
+        instance = self._get_instance()
+        if instance is None:
+            return True
+        answer = self._record_side.ask(instance) if self._in_cycle() else self._record_side.now(instance)
+        if not answer.ready and answer.why is None:
+            since = self._record_since = self._record_since or time.monotonic()
+            if time.monotonic() - since < RECORD_WAIT_S:
+                return False
+            _trace.emit("status.load_record_late", level="warn", path=self._load_record_path)
+        self._record_read = True
+        if answer.value == LOAD_RECORD_UNSETTLED:
+            self.program.restore_unsettled()
+        elif answer.value is not None:
+            self.program.restore_resolved(*answer.value)
+        return True
+
+    def _keep_record(self) -> None:
+        """`_record_loaded_program`, from the cycle in a thread of its own —
+        only when there is something to write, again after RETRY_S."""
+        if not self._in_cycle():
+            self._record_loaded_program()
+            return
+        prog = self.program.view
+        if (not self._load_record_path or self._changing or not prog.seen or prog.change_pending
+                or prog.loaded == self._recorded or self._get_instance() is None
+                or (self._record_job is not None and self._record_job.is_alive())
+                or (self._record_failing and time.monotonic() - self._record_tried < RETRY_S)):
+            return
+        self._record_tried = time.monotonic()
+        self._record_job = threading.Thread(target=self._record_loaded_program, name="load-record", daemon=True)
+        self._record_job.start()
 
     def _record_loaded_program(self) -> None:
         """A settled record only for a settled state: never while a change is
@@ -1026,6 +1088,7 @@ class StatusRuntime:
         it the load's own window holds the record until the change is
         observed (Codex R17 XZ-08). Its next step: withdraw_load_proof()."""
         self._changing = True
+        self.program.void_record()
 
     def withdraw_load_proof(self) -> bool:
         """The record stops proving the old program, before the interpreter

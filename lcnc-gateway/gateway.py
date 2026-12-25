@@ -4099,6 +4099,7 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     # The loaded program's proof across a gateway restart (Codex R16 XZ-08):
     # the gateway's own record, per LinuxCNC instance, in the suite's dir.
     get_instance=lambda: _bound_instance,
+    in_cycle=lambda: _in_status_cycle(),
     load_record_path=os.path.join(lcnc_paths.resolve()[0], LOAD_RECORD_NAME),
     # the program identity's first part (P2b-F1-1): this process's epoch
     epoch=_TRIP_EPOCH,

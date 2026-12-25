@@ -2,6 +2,8 @@
 var files and INIs in a tempdir. No gateway import, no running LinuxCNC."""
 import os
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 from types import SimpleNamespace
@@ -679,6 +681,157 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class _Held:
+    """A read the test lets go, per argument (true: at once)."""
+
+    def __init__(self, test, real, *held):
+        self.real, self.gates = real, {k: threading.Event() for k in held}
+        for g in self.gates.values():
+            test.addCleanup(g.set)
+
+    def __call__(self, key, *rest):
+        if key in self.gates:
+            self.gates[key].wait(10)
+        return self.real(key, *rest)
+
+
+class TestTheFirstSightWaitsForNoFile(unittest.TestCase):
+    """Stage 3, G2 (Codex R811 MT811-01): in the status cycle the load record
+    and the open file's path are read beside it. Until both are there nothing
+    is said of the program — and a record that comes after a load or unload
+    began proves nothing, nor does it go back to the disk."""
+
+    A, B = "/nc/a.ngc", "/nc/b.ngc"
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.path = os.path.join(d.name, "loaded_program.json")
+        status_runtime.write_load_record(self.path, (10, 20), self.A)
+
+    def runtime(self, record_held=False, *dead):
+        rt = StatusRuntime(get_stat=lambda: None, get_err=lambda: None, reader_get=lambda _k: None,
+                           get_tool_tbl_path=lambda: None, load_tool_library=lambda: {}, get_fb_scale=lambda: 1.0,
+                           get_instance=lambda: (10, 20), load_record_path=self.path, in_cycle=lambda: True)
+        self.record = _Held(self, status_runtime.read_load_record, *([self.path] if record_held else []))
+        self.disk = _Held(self, status_runtime.canonical_path, *dead)
+        for name, held in (("read_load_record", self.record), ("canonical_path", self.disk)):
+            p = mock.patch.object(status_runtime, name, held)
+            p.start()
+            self.addCleanup(p.stop)
+        rt._canon_side._read = self.disk
+        return rt
+
+    def ticks(self, rt, raw, until, seconds=1.0):
+        """Status cycles until `until`; every program they showed."""
+        shown, end = set(), time.monotonic() + seconds
+        while time.monotonic() < end:
+            shown.add(rt.program_tick(raw, True, time.monotonic()))
+            if until():
+                break
+            time.sleep(0.005)
+        return shown
+
+    def on_disk(self):
+        return status_runtime.read_load_record(self.path, (10, 20))
+
+    def test_nothing_is_said_until_the_record_is_read(self):
+        rt = self.runtime(True)
+        self.assertEqual(self.ticks(rt, self.A, lambda: False, 0.1), {None})
+        self.assertEqual((rt.program.seen, rt.program.unconfirmed), (False, None))
+        self.record.gates[self.path].set()
+        self.ticks(rt, self.A, lambda: rt.program.loaded == self.A)
+        self.assertEqual((rt.program.loaded, rt.program.loaded_own), (self.A, False))
+
+    def load_refused(self, rt):
+        rt.begin_program_change()
+        self.assertTrue(rt.withdraw_load_proof())
+        rt.program.request_load(self.B, time.monotonic(), before=self.A, gen=1)
+        rt.program.open_answered(1, False, time.monotonic())
+        rt.end_program_change()
+
+    def test_a_record_that_comes_after_a_load_began_proves_nothing(self):
+        rt = self.runtime(True)
+        self.ticks(rt, self.A, lambda: False, 0.05)
+        self.load_refused(rt)
+        self.record.gates[self.path].set()
+        shown = self.ticks(rt, self.A, lambda: False, 0.15)
+        self.assertEqual((shown, rt.program.unconfirmed), ({None}, self.A))
+        self.assertEqual(self.on_disk(), status_runtime.LOAD_RECORD_UNSETTLED)
+        self.ticks(rt, None, lambda: False, 0.15)               # an empty interpreter settles it: no program
+        self.assertEqual(self.on_disk(), (None,))
+
+    def test_nor_does_one_that_was_read_and_not_yet_judged(self):
+        rt = self.runtime(False, self.A)                         # the record is there, the file's path is not
+        rt.program.restore_resolved(self.A, self.A)
+        self.ticks(rt, self.A, lambda: rt._record_read)
+        self.assertFalse(rt.program.seen)
+        self.load_refused(rt)
+        self.disk.gates[self.A].set()
+        self.assertEqual(self.ticks(rt, self.A, lambda: rt.program.seen), {None})
+        self.assertEqual(rt.program.unconfirmed, self.A)
+
+    def test_a_record_the_disk_does_not_give_is_none(self):
+        rt = self.runtime(True)
+        with mock.patch.object(status_runtime, "RECORD_WAIT_S", 0.1):
+            self.ticks(rt, self.A, lambda: rt.program.seen)
+        self.assertEqual((rt.program.loaded, rt.program.unconfirmed), (None, self.A))
+        self.record.gates[self.path].set()
+        self.assertEqual(self.ticks(rt, self.A, lambda: False, 0.1), {None}, "too late: asked for no more")
+
+    def test_an_own_load_waits_for_neither(self):
+        """The old file lies on a share that is gone, so does the record: the
+        program loaded meanwhile is loaded, under its own name."""
+        rt = self.runtime(True, self.A, self.B)
+        self.ticks(rt, self.A, lambda: False, 0.05)
+        rt.begin_program_change()
+        rt.program.request_load(self.B, time.monotonic(), before=self.A, gen=1)
+        self.assertEqual(self.ticks(rt, self.A, lambda: False, 0.05), {None})
+        self.assertIsNone(rt.program.unconfirmed, "the load says itself what is loaded")
+        rt.program.open_answered(1, True, time.monotonic())
+        rt.end_program_change()
+        self.assertEqual(self.ticks(rt, self.B, lambda: rt.program.loaded), {self.B})
+        self.assertEqual(rt.program.program_id("E"), "E.1")
+
+    def test_an_unload_before_the_first_sight_stays_an_unload(self):
+        rt = self.runtime(True)
+        self.ticks(rt, self.A, lambda: False, 0.05)
+        rt.begin_program_change()
+        rt.program.request_unload()
+        rt.end_program_change()
+        self.record.gates[self.path].set()
+        self.assertEqual(self.ticks(rt, self.A, lambda: False, 0.1), {None})
+        self.assertIsNone(rt.program.unconfirmed)
+
+    def test_a_loads_time_runs_while_a_path_stands(self):
+        rt = self.runtime(False, self.A)
+        t = time.monotonic()
+        rt.program.request_load(self.B, t, gen=1)
+        rt.program.open_answered(1, None, t)
+        rt.program_tick(self.A, True, t + 4.9)
+        self.assertTrue(rt.program.change_pending)
+        self.assertIsNone(rt.program._unresolved)
+        rt.program_tick(self.A, True, t + 5.1)
+        self.assertEqual(rt.program._unresolved, "the load was not observed in its window")
+
+    def test_the_record_is_written_beside_the_cycle(self):
+        rt = self.runtime()
+        self.ticks(rt, None, lambda: rt._recorded is None)
+        writers, real = [], status_runtime.write_load_record
+
+        def write(*a):
+            writers.append(threading.current_thread().name)
+            if len(writers) == 1:
+                raise OSError("full")
+            real(*a)
+        with mock.patch.object(status_runtime, "write_load_record", write), \
+                mock.patch.object(status_runtime, "RETRY_S", 0.1):
+            rt._recorded = object()
+            self.ticks(rt, None, lambda: rt._recorded is None, 2.0)
+        self.assertEqual(writers, ["load-record"] * 2, "a failed one is written again after RETRY_S, not in each cycle")
+        self.assertEqual(self.on_disk(), (None,))
+
+
 class TestLoadRecord(unittest.TestCase):
     """Codex R16 XZ-08: a restarted gateway adopts the interpreter's open file
     only when its OWN record says it loaded it into THIS LinuxCNC instance;
@@ -776,7 +929,7 @@ class TestLoadRecord(unittest.TestCase):
 
             def boom(*_a, **_k):
                 raise OSError("disk full")
-            with unittest.mock.patch.object(srt, "write_load_record", boom):
+            with mock.patch.object(srt, "write_load_record", boom):
                 self.assertEqual(rt.program_tick(B, True, 1.1), B)
             self.assertIsNone(self.runtime(path, (10, 20)).program_tick(B, True, 0.0))
             rt.program_tick(B, True, 1.2)                  # the write works again: retried
@@ -854,19 +1007,18 @@ class TestLoadRecord(unittest.TestCase):
 
             def boom(*_a, **_k):
                 raise OSError("read-only")
-            with unittest.mock.patch.object(gateway_util, "atomic_write_bytes", boom):
+            with mock.patch.object(gateway_util, "atomic_write_bytes", boom):
                 self.assertTrue(self.begin(rt), "the old record is removed instead")
             self.assertFalse(os.path.exists(path))
             rt.end_program_change()
             os.makedirs(path)                              # neither writable nor removable
-            with unittest.mock.patch.object(gateway_util, "atomic_write_bytes", boom):
+            with mock.patch.object(gateway_util, "atomic_write_bytes", boom):
                 self.assertFalse(self.begin(rt))
 
     def test_a_publication_and_a_withdrawal_never_overlap(self):
         """Codex R702 MT-I154: whichever came second stands. The poller asks
         and goes on — it never waits for the disk a load waits for."""
         import gateway_util
-        import threading
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "loaded_program.json")
             rt = self.settled(path, (10, 20), self.MAIN)
@@ -879,7 +1031,7 @@ class TestLoadRecord(unittest.TestCase):
                 return real(*a, **k)
             # an older publication first: the withdrawal waits for it
             rt._recorded = object()
-            with unittest.mock.patch.object(gateway_util, "atomic_write_bytes", held):
+            with mock.patch.object(gateway_util, "atomic_write_bytes", held):
                 older = threading.Thread(target=lambda: rt.program_tick(self.MAIN, True, 0.5))
                 older.start()
                 self.assertTrue(entered.wait(5))
@@ -898,7 +1050,7 @@ class TestLoadRecord(unittest.TestCase):
             # the withdrawal first: the poller skips the tick
             entered.clear()
             release.clear()
-            with unittest.mock.patch.object(gateway_util, "atomic_write_bytes", held):
+            with mock.patch.object(gateway_util, "atomic_write_bytes", held):
                 rt.begin_program_change()
                 withdrawal = threading.Thread(target=rt.withdraw_load_proof)
                 withdrawal.start()

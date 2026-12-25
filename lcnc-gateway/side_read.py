@@ -81,16 +81,23 @@ class SideRead(Generic[T]):
             awaited = mine or self._out[0]      # (none of its own: as many are out as may be)
             return Answer(False, why=f"no answer for {STANDS_S:.0f} s" if now - awaited.began >= STANDS_S else None)
 
+    def now(self, key: Hashable) -> Answer[T]:
+        """Read here and now, for a caller that may wait; kept for nobody."""
+        return self._answer(key)
+
+    def _answer(self, key: Hashable) -> Answer[T]:
+        try:
+            return Answer(True, self._read(key))
+        except BaseException as e:  # noqa: BLE001 - its why is the answer; a run always ends
+            return Answer(False, why=f"{type(e).__name__}: {e}"[:200])
+
     def _due(self, answer: Answer[T], age: float) -> bool:
         if answer.why is not None:
             return age >= RETRY_S
         return self._refresh_s is not None and age >= self._refresh_s
 
     def _work(self, run: _Run) -> None:
-        try:
-            answer: Answer[T] = Answer(True, self._read(run.key))
-        except BaseException as e:  # noqa: BLE001 - its why is the answer; the run always ends
-            answer = Answer(False, why=f"{type(e).__name__}: {e}"[:200])
+        answer = self._answer(run.key)
         with self._lock:
             self._out.remove(run)
             before = self._last[1] if self._last is not None and self._last[0] == run.key else None
