@@ -991,6 +991,9 @@ class TestTheReceiptAnchor(_Ws):
         for name, v in (("_ADAPTIVE_POLL_ENABLED", True), ("_IDLE_POLL_HZ", 1),
                         ("_poll_is_active", lambda st, stale: False), ("_QUIET_PERIOD", 1.0)):
             self.enterContext(mock.patch.object(gateway, name, v))
+        self.enterContext(mock.patch.object(gateway._ws_fanout_mod, "QUIET_HOLD_S", 0.1))
+        self.enterContext(mock.patch.object(gateway._status_runtime_mod, "quiet_reason",
+                                            lambda st, stale, ref, tol, queued: (None, ref)))
 
         def pictures(since):
             return [f["_t"] for f in self.frames if "trip_basis" in f and f["_t"] >= since]
