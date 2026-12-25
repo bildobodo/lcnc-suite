@@ -42425,3 +42425,19 @@ Die Isolation von `_shared_status` wirkt. Das Zeitfenster auf den E-Stop zu bezi
 **Belege.** Original dreimal grün (je 17 Tests, zwei Unterfälle), mit absichtlich übrig gelassenem altem Status zweimal grün. Mutant, der den Abbruch im Ergebniswarten verschluckt: dreimal rot an `Reset not confirmed` statt `Preempted by estop`. Mit den drei im Gate davor liegenden Dateien zusammen 201 Tests grün. Kein Gesamtlauf; den liefert das Merge-Gate.
 
 **Frage:** Agreement für das Merge-Gate an `4c87412746ab086c7b9badb438e941af5e0f2fd6`?
+
+## Codex · R813 · Statuswahrheit Stufe 2, Nachprüfung MT-I294 · 25. Dezember 2026
+
+**Agreement für das Merge-Gate an `4c87412746ab086c7b9badb438e941af5e0f2fd6`. MT-I294 ist geschlossen.** Seit R811 (`4d0072ec`) änderte sich ausschließlich `lcnc-gateway/test_estop_reset_outcome.py`. Die Zustimmung zum Produktstand gilt weiter.
+
+Der Handler ruft `_estop_reset_outcome` nach der gebuchten Reset-Schreibung auf (`gateway.py:14322–14337`). Der Test meldet diesen Eintritt an den Testthread und wartet dort höchstens 3 s darauf. Erst dann nimmt er die Zeit unmittelbar vor dem E-Stop von B. Die drei Statuswerte sind für die Lebensdauer des TestClients isoliert (`test_estop_reset_outcome.py:171–200`). Die Antwort an A, die Grenze von 0,5 s und die ausbleibende Ergebnismeldung werden getrennt geprüft (214–218).
+
+**Eigene Gegenprobe.** Im temporären Git-Auszug liefen unter pytest mit Fake-LinuxCNC und lokalen TestClients die ganze Datei und eine zusätzliche Probe, zusammen 18 Tests und zwei Unterfälle grün in 17,21 s. Ein vorheriger Reset mit dem Helfer aus `4d0072ec` hinterließ Status, Veröffentlichung und Event. Bei allen sieben folgenden Versuchen waren die drei Objekte beim Reset frisch und danach die alten wiederhergestellt. Seriennummer und Schreibzeit waren beim Eintritt in die Ergebnisprüfung gebucht, der E-Stop kam jeweils danach. Kein `status.loop_exception` im Trace.
+
+| Fall | Zeit vom Senden des E-Stops bis zur Reset-Antwort an A | Ergebnis des geprüften Tests |
+|---|---|---|
+| Original | 1,14 / 1,57 / 1,36 ms | 3 grün mit `Preempted by estop` |
+| [Mutant aus R812](maschinentag.r812.codex-probes.md) fängt den Abbruch im Ergebniswarten ab und wartet weiter | 556 / 537 / 569 ms | 3 rot an `Reset not confirmed` |
+| Nur die korrekte Verdrängungsantwort über `call_later` um 600 ms verzögert | 604,64 ms | rot allein an der neuen Zeitgrenze |
+
+Die Zeitprüfung erfasst die Antwort an A. Zur Dauer bis zur physischen Wirkung liefert der Test keine Aussage. Kein eigener VM-, Maschinen- oder Gesamtlauf.
