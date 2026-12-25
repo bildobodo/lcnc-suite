@@ -955,6 +955,18 @@ class TestTheReceiptAnchor(_Ws):
             self.assertLess(time.monotonic() - t0, jog_lease.JOG_LEASE_TTL_S + 0.6)
             self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
 
+    def test_a_change_that_begins_its_lease_on_no_status_is_not_called_expired(self):
+        """… and what it is refused for reaches no command after it."""
+        with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            self.arm(ws)
+            ws.send_json({"cmd": "jog_change", "lease": 1, "stop": [], "axes": [{"axis": 0, "vel": 5.0}],
+                          "shown": -1, "req_id": "c1"})
+            ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 2, "req_id": "i1"})
+            self.pump(ws, 3.0, until=lambda f: f.get("req_id") == "i1")
+            self.assertEqual(self.reply("c1").get("error"), jog_lease.JOG_NOT_SHOWN, self.reply("c1"))
+            self.assertNotIn("expired", self.reply("c1"))
+            self.assertTrue(self.reply("i1")["ok"], self.reply("i1"))
+
     def test_a_status_polled_before_the_page_was_shown_is_none_it_decides_by(self):
         with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             self.arm(ws)
@@ -975,8 +987,9 @@ class TestTheReceiptAnchor(_Ws):
         pictures, so its first frame ends the rest and the rate stays up while
         it is held, whatever the machine does. One look a second here: with
         it a held jog would run out."""
+        # … and every frame may be sent quietly, one a second
         for name, v in (("_ADAPTIVE_POLL_ENABLED", True), ("_IDLE_POLL_HZ", 1),
-                        ("_poll_is_active", lambda st, stale: False)):
+                        ("_poll_is_active", lambda st, stale: False), ("_QUIET_PERIOD", 1.0)):
             self.enterContext(mock.patch.object(gateway, name, v))
 
         def pictures(since):

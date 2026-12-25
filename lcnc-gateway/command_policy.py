@@ -1499,8 +1499,9 @@ _JOG_VEL = Num(lo=lambda l: _neg(_max_jog(l)), hi=_max_jog, clamp=True, required
 #: (a script) keeps the jog-until-stop contract; the WebUI always sends one
 _LEASE = Num(lo=1, hi=SAFE_INT_MAX, integer=True)
 # the status the page shows while it jogs under a lease: the number of the
-# adopted frame (`trip_basis.gen`; jog_lease.py ShownStatuses judges it)
-_SHOWN = Num(lo=0, hi=SAFE_INT_MAX, integer=True)
+# adopted frame (`trip_basis.gen`; jog_lease.py ShownStatuses judges it),
+# -1: none
+_SHOWN = Num(lo=-1, hi=SAFE_INT_MAX, integer=True)
 _TOOL = Num(lo=0, hi=TOOL_NUMBER_MAX, integer=True, required=True)
 _POCKET = Num(lo=0, hi=TOOL_NUMBER_MAX, integer=True)
 _TOOL_FIELDS: Dict[str, object] = {"pocket": _POCKET, "z_offset": Num(), "diameter": Num(lo=0),

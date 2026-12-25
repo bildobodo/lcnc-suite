@@ -15691,7 +15691,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         entries = [(finite_int(e["axis"], lo=0), finite_float(e["vel"]), None) for e in msg["axes"]]
         if not entries:
             return {"ok": True}
-        why = _lease_write_refusal(key)
+        why = _not_shown() or _lease_write_refusal(key)     # a lease never begun is not "expired"
         if why:
             return _lease_refused(why)
         off = _command_feature_refusal("jog_cont", {"via": msg["via"]} if "via" in msg else {})
