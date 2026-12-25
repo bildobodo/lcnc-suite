@@ -168,14 +168,13 @@ let camera = { ...CAMERA_PRISTINE };
 let cameraHang = { status: false, stream: false };
 /** what the NEXT stream request(s) get: {endAfter, refuse}; one-shot each */
 let cameraNext = [];
-/** the next status answer(s): {hold, body} (a late answer: it goes out at
- *  `statusRelease`), one-shot each */
+/** the next status answer(s): {hold, body} (held: never answered, only the
+ *  page's own abort ends it), one-shot each */
 let cameraStatusNext = [];
 let camN = 0;
 let camLedger = [];
 let camStatusLog = [];
 const camHeld = new Set();
-let camLate = [];
 const VIEWER_RE = /^[A-Za-z0-9._-]{1,80}$/;
 function cameraViewerState(viewer) {
   const e = viewer ? [...camLedger].reverse().find(x => x.viewer === viewer) : null;
@@ -202,7 +201,7 @@ function cameraRoute(req, res, path) {
       res.writeHead(body.state === "off" ? 403 : 200, { "content-type": "application/json", "cache-control": "no-store" });
       res.end(JSON.stringify(body));
     };
-    if (next?.hold) { camHeld.add(res); res.on("close", () => camHeld.delete(res)); camLate.push(answer); }
+    if (next?.hold) { camHeld.add(res); res.on("close", () => camHeld.delete(res)); }
     else answer();
     return true;
   }
@@ -260,7 +259,6 @@ function cameraReset() {
   cameraHang = { status: false, stream: false };
   cameraNext = [];
   cameraStatusNext = [];
-  camLate = [];
 }
 const cameraLedgerView = () => camLedger.map(e => Object.fromEntries(Object.entries(e).filter(([k]) => k !== "res" && k !== "timer")));
 
@@ -1135,12 +1133,11 @@ ctlWss.on("connection", (ws) => {
     } else if (m.op === "camera") {
       // {op: "camera", source: {state, frame_age_s, interval}, hang: {status, stream},
       //  next: [{endAfter, refuse}], statusNext: [{hold, body}],
-      //  statusRelease, viewer: {match, hold, end}} — the reply carries the ledger
+      //  viewer: {match, hold, end}} — the reply carries the ledger
       if (m.source && typeof m.source === "object") camera = { ...camera, ...m.source };
       if (m.hang && typeof m.hang === "object") cameraHang = { ...cameraHang, ...m.hang };
       if (Array.isArray(m.next)) cameraNext.push(...m.next);
       if (Array.isArray(m.statusNext)) cameraStatusNext.push(...m.statusNext);
-      if (m.statusRelease === true) { for (const answer of camLate) answer(); camLate = []; }
       if (m.hang && m.hang.status === false) { for (const r of camHeld) r.destroy(); camHeld.clear(); }
       if (m.viewer && typeof m.viewer === "object") {
         for (const e of camLedger) {

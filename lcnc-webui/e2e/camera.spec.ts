@@ -209,7 +209,10 @@ test("only the status hangs: the line says the status is unknown, the stream goe
   await expect(line(page)).toHaveCount(0);
 });
 
-test("a late status answer after close and reopen is ignored", async ({ page }) => {
+const STUCK = { configured: true, state: "stuck", viewers: 1, frame_age_s: null, reader: "mjpeg", fps_cap: 10,
+                viewer: { state: "active", send_age_s: 0 } };
+
+test("closing the camera ends its status poll", async ({ page }) => {
   // the poll's own time limit never comes: what ends the held poll here is the
   // close, on a slow machine too
   await page.addInitScript((limit) => {
@@ -218,26 +221,55 @@ test("a late status answer after close and reopen is ignored", async ({ page }) 
       ms === limit ? 0 : real(f, ms, ...a)) as typeof window.setTimeout;
   }, POLL_TIMEOUT_MS);
   await openApp(page);
-  // the first poll's answer is held past the close and the reopen, and names a
-  // state that would end the request (held, not timed: beside other load a
-  // second was over before the close)
-  await cam({ statusNext: [{ hold: true, body: { configured: true, state: "stuck", viewers: 1, frame_age_s: null,
-                                                   reader: "mjpeg", fps_cap: 10, viewer: { state: "active", send_age_s: 0 } } }] });
+  await cam({ statusNext: [{ hold: true }] });
+  await showCamera(page);
+  await expect.poll(async () => (await cam()).held).toBe(1);
+  await page.getByRole("button", { name: "Close camera" }).click();
+  await expect.poll(async () => (await cam()).held, { message: "the close ended its poll" }).toBe(0);
+});
+
+test("a late status answer after close and reopen is ignored", async ({ page }) => {
+  // the first open's answer names a state that would end the request, and has
+  // been READ when the camera closes: the abort cannot take it back any more,
+  // it reaches the app after the reopen (Codex R815 MT-I295)
+  await page.addInitScript(() => {
+    const w = window as unknown as { __late?: { viewer: string | null; go: () => void; delivered: boolean } };
+    const json = Response.prototype.json;
+    Response.prototype.json = async function (this: Response) {
+      const body = await json.call(this);
+      const url = new URL(this.url, location.href);
+      if (url.pathname === "/camera/status" && body?.state === "stuck" && !w.__late) {
+        await new Promise<void>((go) => { w.__late = { viewer: url.searchParams.get("viewer"), go, delivered: false }; });
+        w.__late!.delivered = true;
+      }
+      return body;
+    };
+  });
+  const late = () => page.evaluate(() => {
+    const l = (window as unknown as { __late?: { viewer: string | null; delivered: boolean } }).__late;
+    return l ? { viewer: l.viewer, delivered: l.delivered } : null;
+  });
+  await openApp(page);
+  await cam({ statusNext: [{ body: STUCK }] });
   await showCamera(page);
   await recordLines(page);
-  await expect.poll(async () => (await cam()).held).toBe(1);
+  await expect.poll(late).not.toBeNull();
+  const first = open(await ledger())[0].viewer;
+  expect((await late())!.viewer).toBe(first);
   await page.getByRole("button", { name: "Close camera" }).click();
   await page.getByRole("button", { name: "Show camera", exact: true }).click();
   await showing(page);
-  await expect.poll(async () => (await cam()).held, { message: "the close ended its poll" }).toBe(0);
-  await cam({ statusRelease: true });
-  // the late answer has come and gone; the next polls answer the new open
   const second = open(await ledger())[0].viewer;
+  expect(second).not.toBe(first);
+  await page.evaluate(() => (window as unknown as { __late: { go: () => void } }).__late.go());
+  await expect.poll(async () => (await late())?.delivered).toBe(true);
+  // … and has come and gone: the next polls answer the new open
   const asked = async () => (await cam()).statusLog.filter(s => s.viewer === second).length;
   const before = await asked();
   await expect.poll(asked, { timeout: 8_000 }).toBeGreaterThan(before + 1);
   await expect(line(page)).toHaveCount(0);
   expect(await linesSeen(page)).not.toContain(LINES.stuck);
+  expect(open(await ledger()).map(e => e.viewer)).toEqual([second]);
 });
 
 test("one viewer held: only it opens again, the other streams on; two pages never share an id", async ({ page, browser, browserName, mock }, testInfo) => {
