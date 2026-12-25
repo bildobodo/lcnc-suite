@@ -41,6 +41,15 @@ async function open(page: Page, settings: Record<string, unknown> = {}) {
   await ctl({ op: "status_delta", armed: true, data: { homed: true, homed_joints: [true, true, true],
     permissions: perms(), permission_reasons: {} } });
   await expect(page.locator(".pill.armed")).toHaveCount(1);
+  // the 3D view is built and drawn once: its build blocks the main thread after
+  // the strip already stands (300–600 ms measured, a second beside other pages),
+  // and a jog held through it ends by the page's own rule — the shown status is
+  // over a second old (stage 2's merge gate, 2026-12-25). The answer comes from
+  // that very thread, so it is there once the build is over.
+  await expect.poll(() => page.evaluate(() => {
+    const d = window.__viewerDiag;
+    return d?.ready === true && (d.getDrawStats?.().draws ?? 0) > 0;
+  }), { message: "the 3D view built and drawn", timeout: 20_000 }).toBe(true);
   await ctl({ op: "clearCmds" });
   await ctl({ op: "clearRenewals" });
 }
@@ -51,6 +60,20 @@ const jogButton = (page: Page, name: string) =>
 async function hold(page: Page, name: string) {
   await jogButton(page, name).hover();
   await page.mouse.down();
+}
+
+/** The page's own word on why a lease ended (`jog.lease_ended {why}`) and its
+ *  console, from now on: a red test says the reason. */
+function pageSays(page: Page): string[] {
+  const said: string[] = [];
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/telemetry") || req.method() !== "POST") return;
+    for (const line of (req.postData() ?? "").split("\n")) {
+      if (line.includes("lease_ended") || line.includes("jog.")) said.push(line.slice(0, 200));
+    }
+  });
+  page.on("console", (m) => { if ((m.type() === "error" || m.type() === "warning") && !m.text().includes("GL Driver Message")) said.push(`console ${m.type()}: ${m.text().slice(0, 160)}`); });
+  return said;
 }
 
 test.afterEach(async () => {
@@ -135,29 +158,23 @@ test("a held jog button names its lease, the page renews it, its release ends ex
 });
 
 test("an answered start keeps its gesture past REPLY_MS: renewals go on while held", async ({ page }) => {
+  const said = pageSays(page);
   await open(page);
   await hold(page, "X-");
   const L = (await startOf()).lease!;
   await page.waitForTimeout(3600);   // past REPLY_MS (3 s): the answered start ends nothing
   const now = (await timeline()).now;
   await expect.poll(async () => (await timeline()).renewals.filter((r) => r.t > now && r.ids.includes(L)).length,
-    "renewals go on after 3.6 s held").toBeGreaterThan(0);
+    "renewals go on after 3.6 s held").toBeGreaterThan(0)
+    .catch((e) => { throw new Error(`${String(e).slice(0, 300)}\nthe page said: ${JSON.stringify(said)}`); });
   expect((await sent()).filter((c) => c.cmd === "jog_lease_end"), "nothing ended it").toEqual([]);
   await page.mouse.up();
 });
 
 test("a blocked main thread renews nothing while the worker's heartbeat goes on", async ({ page }) => {
-  // the page's own word on why a lease ended (jog.lease_ended {why}) and
-  // its console — a renewal that never resumes says why (round 6 at
-  // a4076beb stopped renewing after the block once, with no record)
-  const said: string[] = [];
-  page.on("request", (req) => {
-    if (!req.url().endsWith("/telemetry") || req.method() !== "POST") return;
-    for (const line of (req.postData() ?? "").split("\n")) {
-      if (line.includes("lease_ended") || line.includes("jog.")) said.push(line.slice(0, 200));
-    }
-  });
-  page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") said.push(`console ${m.type()}: ${m.text().slice(0, 160)}`); });
+  // a renewal that never resumes says why (round 6 at a4076beb stopped
+  // renewing after the block once, with no record)
+  const said = pageSays(page);
   await open(page);
   await hold(page, "Y+");
   const L = (await startOf()).lease!;
