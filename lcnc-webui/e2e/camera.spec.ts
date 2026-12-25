@@ -1,5 +1,5 @@
 import { test, expect, unloadOwnPage, type Page } from "./test";
-import { ctl, MOCK } from "./ctl";
+import { ctl, MOCK, viewerBuilt } from "./ctl";
 
 // The camera picture (CAM, plan v1 §3 + v2 §5 + v3 §3, Codex R546–R550),
 // against the mock's /camera routes and their connection LEDGER: a close,
@@ -34,6 +34,7 @@ async function openApp(page: Page) {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(MOCK);
   await expect(page.locator("input.setupInput").first()).toBeVisible();
+  await viewerBuilt(page);
 }
 
 /** The PiP visible (the toggle may already show it: the setting is shared).
@@ -209,18 +210,23 @@ test("only the status hangs: the line says the status is unknown, the stream goe
 
 test("a late status answer after close and reopen is ignored", async ({ page }) => {
   await openApp(page);
-  // the first poll answers late, and with a state that would end the request
-  await cam({ statusNext: [{ delayMs: 1000, body: { configured: true, state: "stuck", viewers: 1, frame_age_s: null,
-                                                     reader: "mjpeg", fps_cap: 10, viewer: { state: "active", send_age_s: 0 } } }] });
+  // the first poll's answer is held past the close and the reopen, and names a
+  // state that would end the request (held, not timed: beside other load a
+  // second was over before the close)
+  await cam({ statusNext: [{ hold: true, body: { configured: true, state: "stuck", viewers: 1, frame_age_s: null,
+                                                   reader: "mjpeg", fps_cap: 10, viewer: { state: "active", send_age_s: 0 } } }] });
   await showCamera(page);
   await recordLines(page);
   await expect.poll(async () => (await cam()).statusLog.length).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Close camera" }).click();
   await page.getByRole("button", { name: "Show camera", exact: true }).click();
   await showing(page);
+  await cam({ statusRelease: true });
   // the late answer has come and gone; the next polls answer the new open
   const second = open(await ledger())[0].viewer;
-  await expect.poll(async () => (await cam()).statusLog.filter(s => s.viewer === second).length).toBeGreaterThan(1);
+  const asked = async () => (await cam()).statusLog.filter(s => s.viewer === second).length;
+  const before = await asked();
+  await expect.poll(asked, { timeout: 8_000 }).toBeGreaterThan(before + 1);
   await expect(line(page)).toHaveCount(0);
   expect(await linesSeen(page)).not.toContain(LINES.stuck);
 });
@@ -275,9 +281,11 @@ test("final states show their line and retry nothing; a stuck source that recove
   await cam({ source: { state: "unconfigured" } });
   await showCamera(page);
   await expect(line(page)).toHaveText(LINES.unconfigured);
-  const polls = (await cam()).statusLog.length;
-  await expect.poll(async () => (await cam()).statusLog.length, { timeout: 8_000 }).toBeGreaterThan(polls + 1);
-  expect((await ledger()).length).toBe(1);                          // no retry loop
+  // no retry loop: from the shown final line on nothing opens any more (one
+  // retry may lie before it: the refused request's timer due before the status)
+  const { statusLog, ledger: opened } = await cam();
+  await expect.poll(async () => (await cam()).statusLog.length, { timeout: 8_000 }).toBeGreaterThan(statusLog.length + 1);
+  expect((await ledger()).length).toBe(opened.length);
   await cam({ source: { state: "off" } });
   await expect(line(page)).toHaveText(LINES.off);
   await cam({ source: { state: "stuck" } });

@@ -69,6 +69,20 @@ export async function publishToolTable(tools: unknown[], base: string = MOCK): P
   await ctlAt(base, { op: "raw", frame: { type: "tool_table_changed", version: ++toolTableVersion } });
 }
 
+/** The 3D view is built and drawn once. Its build blocks the main thread after
+ *  the strip already stands (300–600 ms measured, a second and more beside
+ *  other load): what a test does in that window meets due timers before the
+ *  answers that arrived in time — a held jog ends by the page's own rule, the
+ *  camera's retry runs before the status that makes it needless (both of
+ *  stage 2's red merge gates, 2026-12-25). The answer here comes from that
+ *  very thread, so it is there once the build is over. */
+export async function viewerBuilt(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => {
+    const d = window.__viewerDiag;
+    return d?.ready === true && (d.getDrawStats?.().draws ?? 0) > 0;
+  }), { message: "the 3D view built and drawn", timeout: 20_000 }).toBe(true);
+}
+
 /** Connected, ARMED and the first status's permissions applied. The outer
  *  armed fieldset used to say all three (`fieldset[data-gate="armed"]` not
  *  disabled); button gates package C removed it: the ARMED pill says the

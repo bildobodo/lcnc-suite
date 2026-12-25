@@ -10,7 +10,7 @@
 // stopped — the gateway's own tests (test_jog_lease_gateway.py) and the sim
 // probe hold the stop.
 import { test, expect, type Page } from "./test";
-import { ctl, MOCK } from "./ctl";
+import { ctl, MOCK, viewerBuilt } from "./ctl";
 import { GATE_NAMES, type Permissions } from "../src/permissions";
 import { installHoldClock } from "./holdClock";
 
@@ -41,15 +41,7 @@ async function open(page: Page, settings: Record<string, unknown> = {}) {
   await ctl({ op: "status_delta", armed: true, data: { homed: true, homed_joints: [true, true, true],
     permissions: perms(), permission_reasons: {} } });
   await expect(page.locator(".pill.armed")).toHaveCount(1);
-  // the 3D view is built and drawn once: its build blocks the main thread after
-  // the strip already stands (300–600 ms measured, a second beside other pages),
-  // and a jog held through it ends by the page's own rule — the shown status is
-  // over a second old (stage 2's merge gate, 2026-12-25). The answer comes from
-  // that very thread, so it is there once the build is over.
-  await expect.poll(() => page.evaluate(() => {
-    const d = window.__viewerDiag;
-    return d?.ready === true && (d.getDrawStats?.().draws ?? 0) > 0;
-  }), { message: "the 3D view built and drawn", timeout: 20_000 }).toBe(true);
+  await viewerBuilt(page);   // a jog held through the build ends by the page's own rule
   await ctl({ op: "clearCmds" });
   await ctl({ op: "clearRenewals" });
 }
