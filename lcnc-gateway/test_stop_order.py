@@ -542,10 +542,10 @@ class TestInTheQueue(_Wire):
         """Codex R820 MT-I306: the start has its turn and waits for a save of
         the switches on a disk that hangs; the stop goes out meanwhile, the
         start it passed no more, a newer one does."""
-        for start in (JOG, {**JOG, "lease": 7}, FWD):
-            for stop in (STOP if start is not FWD else OFF, {"cmd": "abort"}):
-                with self.subTest(start=start, stop=stop["cmd"]), self.http() as http, self.page(http) as ws, \
-                        http.websocket_connect("/ws") as other:
+        abort = {"cmd": "abort"}
+        for start, stop in ((JOG, STOP), (JOG, OFF), (JOG, abort), ({**JOG, "lease": 7}, STOP), (FWD, OFF), (FWD, abort)):
+            with self.subTest(start=start, stop=stop["cmd"]):
+                with self.http() as http, self.page(http) as ws, http.websocket_connect("/ws") as other:
                     self.cmd.calls.clear()
                     gateway._active_jogs.clear()
                     other.send_json({"cmd": "hello", "session": "stopping"})
