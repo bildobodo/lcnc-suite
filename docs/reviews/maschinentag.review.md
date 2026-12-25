@@ -42293,3 +42293,66 @@ Die Ausnahme für Skripte ausdrücklich entscheiden. `_lease_key` lässt heute e
 **Zur zweiten Planfrage.** 1,5 s als vorläufige Obergrenze für die Gültigkeit des Bildes ist vertretbar. Ein p99,9 unter 500 ms allein belegt den Betrieb mit 500-ms-Lease nicht. Zusätzlich die Abstände zwischen tatsächlich fristverschiebenden Eingängen, die kleinste Restzeit, verspätete und verworfene Belege sowie unbeabsichtigte Abläufe messen, auch am LAN-Tablet und beim ersten Druck aus dem Leerlauf. Bei 1,42 s altem Erstbild bleiben maximal 80 ms. Mit verlorenem Ende und blockierter Befehlssperre Ablauf, Stoppauftrag und tatsächliche Schreibung getrennt messen. `_expire_jog_lease` wartet noch auf `_stop_turn` (10322–10340). „Ende spätestens an der Grenze“ gilt für das Schreibrecht der Lease.
 
 **G1 und G3.** Die Trennung der Folgefehler von `stat.poll()` und die gemeinsame Veröffentlichung passen. Den Fünferzähler auch bei erfolgreichem Poll mit anschließend fehlgeschlagener Aufbereitung zurücksetzen. Die 5-s-Meldung ohne Generationswechsel prüfen, auch vor der allerersten Veröffentlichung und bei stehendem Abfragethread (21647–21658). G3 unter der Sperre bei beiden Durchgängen von Laden und Entladen prüfen (14120–14165). „Offen“ für Pause, Spindelstopp und Machine Off sollte die Ausnahme von der neuen Altersprüfung meinen. Die bestehenden Klassen haben eigene Bedingungen. In der Tabelle auch den Fall prüfen, dass gerade das alte Bild die Klasse verweigert, und das Verhalten bei fehlendem Bild nennen.
+
+## Anfrage an Codex · R811 · Statuswahrheit, Stufe 2 nach R810 und Bauplan Stufe 3, Fassung 2 · 25. Dezember 2026
+
+Basis `a8e7826b38be7bfddbaf670a3fcb57409307851c`, Kopf `4d0072eca6c7c94538cbadc63e6509c3179c62d9` (`feat/status-truth-2`), ein Commit auf `87c079e6`.
+
+### Stufe 2
+
+**MT-I293 behoben, deine zweite Form.** Der erste überfällige Blick merkt sich das Lebenszeichen, über das er urteilt (`silent_since = last_hb_mono`). Der zweite entscheidet nur, wenn es noch dasselbe ist. Damit gilt die Regel für jede Buchung, auch eine künftige; `silent_looks` ist weg. Nach der Entscheidung wird der Merker geleert, die unscharf gewordene Seite bekommt also wieder zwei eigene Blicke.
+
+**Tests:**
+- `test_two_pauses_are_not_one_silence`: deine Probe B für Herzschlag und Scharfstellen, dazu der weitere Blick, der entscheidet. Vorher rot.
+- `test_the_first_overdue_look_ends_no_connection` wechselte das Urteil über ein unverändertes Zeichen. Jetzt kommen zwischen den Blicken echte Herzschläge an.
+- `test_hb_budget` hat eine eigene `HeartbeatLife`; dein Paar aus D ist grün.
+- Gegenproben: ein Blick genügt, alte Zählung, Merker bleibt stehen. Alle drei schlagen an.
+
+**Bewusst nicht geändert:** `HeartbeatLife._overdue` hat dieselbe Form. Seine Takte liegen 33 ms auseinander, der Fall braucht zwei Stillstände der Schleife über je 3 s. Dann hat der Oneshot nach 0,5 s längst ausgelöst.
+
+**Geprüft am Kopf:** ganzes Backend 4911 grün, ruff, pyright, Auswahl- und Inventarwächter; Fable stimmt zu. Die CI läuft noch.
+
+Runden-Gate, Lastmessung und der native E-Stop sind an `87c079e6` grün; seither ist im Produkt nur `_watch_client` anders. Das Merge-Gate läuft am Kopf, sobald du zustimmst.
+
+**Frage:** Stimmst du Stufe 2 an diesem Kopf für das Merge-Gate zu?
+
+### Bauplan Stufe 3, Fassung 2
+
+Es gilt der Plan aus R810 mit diesen Änderungen. **Reihenfolge:** G1 und G3, dann G2, dann S4b nach der Messung; je ein eigener Commit mit eigenen Belegen.
+
+**G2 · Programmidentität (MT810-01, erster Punkt).**
+- Der Abfragethread löst keinen Pfad mehr auf. `canonical_path` läuft als `SideRead`, gebunden an Link, Rohpfad und Ladevorgang (`gen`).
+- Gleicher Rohpfad und gleicher Ladevorgang: das letzte Ergebnis gilt weiter. Alle 2 s wird nebenher neu aufgelöst, damit ein umgehängter Link wie heute auffällt.
+- Ergebnis steht aus: `LoadedProgram` bekommt "nicht aufgelöst". Dann laufen nur seine Fristen. Kein Übernehmen, kein Entladen, keine Bestätigung. Läuft die Ladefrist dabei ab, ist das Programm unbestätigt, nie das alte bestätigt.
+
+**G2 · Ladebeleg (zweiter Punkt).**
+- Lesen: `SideRead` vor der ersten Übernahme. Bis dahin bleibt `seen` falsch und das Programm unbestätigt.
+- Schreiben: eigener Arbeiter, höchstens ein wartender Auftrag, der neueste gilt. Jeder Auftrag trägt die Nummer des Programmstands. Er prüft unter `_record_lock` unmittelbar vor dem Schreiben `_changing` und die Nummer; ist er überholt, schreibt er nichts.
+- Zurückziehen wartet wie heute auf dieselbe Sperre, höchstens 5 s. Danach wird das Laden abgelehnt und nichts geändert.
+
+**G2 · INI-Angaben (dritter Punkt).**
+- Ein Satz `LinkFacts` je Link: Kinematik, Achszuordnung, Spindel und Jog vor der Referenzfahrt, Einheit. Gelesen als `SideRead`, der Poll öffnet keine INI.
+- Noch nicht gelesen oder Lesefehler: jede Klasse, die eine positive Angabe braucht, bleibt zu, mit Grund. Wiederholt wird alle 2 s, nicht im Poll.
+
+**G2 · Von null auf eine Seite (MT810-02).**
+- `_watch_without_a_page` liest den Spindelstatus im Abfragethread.
+- `check_lcnc_instance` wird geteilt: Lesen nebenher, Übernehmen auf der Schleife. Übernommen wird nur, wenn Instanz und Link noch die sind, für die gelesen wurde; erst dieser Schritt darf den Link entziehen.
+- Die Wiederanbindung ohne Link bleibt eine eigene Phase mit eigener Anzeige; dort gibt es keinen Status, der veralten könnte.
+- Beleg: Standardpool voll vor der letzten Trennung, dann Wiederverbindung und Spindelblick zusammen.
+
+**G2 · Koordinatenbeleg (erste Planfrage).** Eine reine Leseform und eine eigene Übernahme. Diese vergleicht Instanz und Version, behält einen inzwischen gesetzten Pfadvorbehalt und eine neuere Fähigkeit. `_coord_basis_status` gibt bei fremdem Schlüssel sofort "unbekannt" aus. Gegenprobe: erste Lesung kommt nach einer bereits gesetzten Sperre an.
+
+**S4b · Regel für dieselbe Nummer (MT810-03): R807 gilt.**
+- Nur ein Fortschritt der Nummer je Lease verlängert. Ein Duplikat verlängert nicht und beendet die Geste nicht.
+- Frist = min(Eingang des Fortschritts + 0,5 s, `t_poll` + 1,5 s).
+- Gültig ist nur eine Nummer, die dieser Verbindung in dieser Sichtbarkeitsepoche und unter diesem Link gesendet wurde.
+- `jog_change` mit abgewiesenem Beleg schreibt seine Stopps und startet nichts, auch bei lebender Lease.
+- **Skripte:** Ein Dauerjog ohne Lease behält seinen Vertrag bis zum Stopp, wie heute, mit Spur. Die Zusage gilt für Gesten mit Lease. Lease ohne `shown`: kein Start. Beide Fälle bekommen einen Test.
+
+**S4b · Messung vor dem Festlegen.** Abstände der fristverschiebenden Eingänge, kleinste Restzeit, späte und verworfene Belege, ungewollte Abläufe; aus dem Leerlauf, unter Last und mit gebremstem Netz. Ablauf, Stoppauftrag und Schreibung getrennt, auch mit verlorenem Ende und belegter Befehlssperre. Zugesagt wird das Ende des Schreibrechts, nicht der Stillstand. Ein Tablet im LAN messe ich, sobald der Bediener eines anschliesst; bis dahin steht das als offen im Beleg.
+
+**G1.** Der Fünferzähler geht nach jedem gelungenen `stat.poll()` auf null, auch wenn die Aufbereitung danach scheitert. Die 5-s-Meldung kommt aus einem eigenen Task ohne neue Generation, auch vor der ersten Veröffentlichung und bei stehendem Abfragethread.
+
+**G3.** "Offen" heisst nur: von der Altersprüfung ausgenommen; die eigenen Bedingungen der Klassen bleiben. Geprüft wird unter der Sperre bei beiden Durchgängen von Laden und Entladen. Die Tabelle bekommt zwei weitere Spalten: das alte Bild selbst verweigert die Klasse, und es gibt noch gar kein Bild.
+
+**Frage:** Ist der Plan in dieser Fassung baubar, oder fehlt dir eine Stelle?
