@@ -519,12 +519,15 @@ test("a moved window keeps the picture: the row shown before stays where it was,
   const at = frames.findIndex(f => f.moved);
   expect(at, "a frame after the move").toBeGreaterThan(0);
   expect(Math.abs(frames[at]!.y! - y0), "the first frame after the move: the row where it was").toBeLessThan(3);
+  let judged = 0;
   for (let i = at + 1; i < frames.length; i++) {
-    // a frame that took most of the step's time (GLIDE.stepMs, slowing in)
-    // shows its end: that is the glide too (a loaded PC, 2026-12-25)
-    if (frames[i]!.t - frames[i - 1]!.t >= GLIDE.stepMs / 2) continue;
+    // after two thirds of its time the step, slowing in, is within 4 % of its
+    // end: a frame that long shows no difference to a jump (a loaded PC, 2026-12-25)
+    if (frames[i]!.t - frames[i - 1]!.t >= GLIDE.stepMs * 2 / 3) continue;
+    judged++;
     expect(Math.abs(frames[i]!.y! - frames[i - 1]!.y!), `frame ${i}: a glide, never a jump`).toBeLessThan(rowH);
   }
+  expect(judged, "frames short enough to tell a glide from a jump").toBeGreaterThan(20);
 });
 
 // Operator 2026-10-19 (live, haus.ngc): with a row shown, the list could not

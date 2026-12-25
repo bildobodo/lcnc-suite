@@ -3987,9 +3987,10 @@ _page_pool = ThreadPoolExecutor(2, "page")
 
 
 async def _in_page_pool(fn: Callable[..., Any], *args: Any) -> Any:
-    """Every call into the settings store off the loop (asyncio.to_thread's
-    form). The store's own lock still orders them: a write that holds it holds
-    up the reads behind it."""
+    """asyncio.to_thread for the settings store's calls a page's opening, its
+    hello, its status loop or a save waits for (the camera's switch and the
+    calibration record are no part of those). The store's own lock still orders
+    them: a write that holds it holds up the reads behind it."""
     context = contextvars.copy_context()
     return await asyncio.get_running_loop().run_in_executor(_page_pool, lambda: context.run(fn, *args))
 

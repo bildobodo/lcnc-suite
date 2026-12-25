@@ -408,6 +408,10 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             self.assertEqual(client.get("/settings", headers={"X-Device-Token": token}).status_code, 200)
             self.assertEqual(client.put("/settings/viewer", json={"data": {}, "base_rev": 0},
                                         headers={"X-Device-Token": token}).status_code, 403, "an unsaved device")
+            # refused inside the store's lock: the save itself had its thread
+            for section, data in (("machine", {}), ("features", gateway._features.features_of({}))):
+                r = client.put(f"/settings/{section}", json={"data": data, "base_rev": 0})
+                self.assertEqual((r.status_code, r.json()["ok"]), (403, False), r.text)
             self.assertFalse(gate.is_set(), "neither waited for the pool")
             opener.cancel()
             with client.websocket_connect("/ws") as ws:
@@ -423,7 +427,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                                 "an open page's status goes on")
             self.assertFalse(gate.is_set())
 
-    def test_every_settings_store_call_off_the_loop_has_its_own_pool(self):
+    def test_no_direct_settings_store_call_is_left_in_the_shared_pool(self):
         with open(gateway.__file__, encoding="utf-8") as f:
             text = f.read()
         store = r"(_settings_store\.|load_settings|save_settings_section|settings_view|connection_settings_view)"
