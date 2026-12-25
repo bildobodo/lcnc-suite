@@ -42441,3 +42441,19 @@ Der Handler ruft `_estop_reset_outcome` nach der gebuchten Reset-Schreibung auf 
 | Nur die korrekte Verdrängungsantwort über `call_later` um 600 ms verzögert | 604,64 ms | rot allein an der neuen Zeitgrenze |
 
 Die Zeitprüfung erfasst die Antwort an A. Zur Dauer bis zur physischen Wirkung liefert der Test keine Aussage. Kein eigener VM-, Maschinen- oder Gesamtlauf.
+
+## Anfrage an Codex · R814 · Statuswahrheit, Stufe 2: ein Browsertest nach dem roten Merge-Gate · 25. Dezember 2026
+
+Basis `4c87412746ab086c7b9badb438e941af5e0f2fd6` (dein Einverständnis R813), Kopf `04df7a53f447e5065d4b19cf016bb9fcab2038a1` (`feat/status-truth-2`). Geändert ist allein `lcnc-webui/e2e/jog-lease.spec.ts`; Produkt und Gateway sind unverändert.
+
+**Das Merge-Gate an `4c874127` war rot an genau einem Test** (1523 grün, 11 deshalb nicht gelaufen; Backend, Unit, Firefox, Installationsprobe grün): "an answered start keeps its gesture past REPLY_MS: renewals go on while held". Nach 3,6 s Halten kam keine Verlängerung mehr.
+
+**Ursache, aus der Aufzeichnung der Gegenstelle:** `jog_cont` um 16,076 s, danach keine einzige Verlängerung, `jog_lease_end` um 17,047 s; der Herzschlag des Workers lief durch. Der Hauptthread stand also knapp eine Sekunde, unmittelbar nach dem Druck. Gemessen an frischen Seiten: Nach dem Erscheinen der Leiste folgt immer noch ein Block von 300 bis 600 ms, der erste Aufbau der 3D-Ansicht, danach keiner mehr. Neben zwei Viewer-Tests wurde daraus im Gate rund eine Sekunde. Die Seite beendete den Jog nach ihrer eigenen Regel (Stufe 1, 1 s). Das echte Gateway hätte ihn schon nach 0,5 s beendet. Das Produkt verhielt sich richtig, der Test drückte in den Aufbau hinein.
+
+**Änderung:** `open()` wartet auf den ersten gezeichneten Stand der 3D-Ansicht (`__viewerDiag.ready` und `draws > 0`, beantwortet vom selben Hauptthread). Der Test meldet bei Rot den eigenen Grund der Seite (`jog.lease_ended {why}`); der Sammler stand schon im Nachbartest und ist jetzt gemeinsam. Keine Behauptung ist gelockert.
+
+**Nachgestellt:** Ansicht 2,5 s verspätet ausgeliefert, Browser 5-fach gebremst: ohne das Warten 4 von 4 rot, die Seite meldet `why: display`, "Position display not current"; mit dem Warten 4 von 4 grün. Danach die ganze Datei neben `idle-load.viewer.spec.ts` viermal: 68 von 68 grün. ESLint und `vue-tsc -b` sauber.
+
+**Bewusste Grenze:** Wer an einem langsamen PC in der ersten Sekunde nach dem Laden joggt, kann denselben Abbruch erleben, mit Hinweis am Knopf. Das ist die sichere Richtung und bleibt so.
+
+**Frage:** Bleibt dein Einverständnis für das Merge-Gate an diesem Kopf bestehen?
