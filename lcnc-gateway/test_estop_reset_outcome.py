@@ -11,6 +11,7 @@ poller over the fake binding (the reply shapes, and an E-Stop from another
 client preempting the wait).
 """
 import asyncio
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -168,8 +169,14 @@ class TestTheHandler(unittest.TestCase):
     binding: the controller's echo and state are the fake stat's."""
 
     def _reset(self, state, preempt=False):
-        # (no status of the test before: the reset would go before the first poll)
-        with _Harness() as h, patch.object(gateway, "_shared_status", None):
+        waits, real = threading.Event(), gateway._estop_reset_outcome
+
+        async def outcome(*a):
+            waits.set()                    # written: the handler waits for what the controller shows
+            return await real(*a)
+        # (nothing of the test before: its status, its publication, its loop's event)
+        with _Harness() as h, patch.object(gateway, "_shared_status", None), patch.object(gateway, "_published", None), \
+                patch.object(gateway, "_status_event", None), patch.object(gateway, "_estop_reset_outcome", outcome):
             stat = current().stat
             stat.task_state, stat.estop, stat.enabled = ESTOP, 1, False
             stat.echo_serial_number = 10 ** 6          # the controller took every write
@@ -183,19 +190,12 @@ class TestTheHandler(unittest.TestCase):
                         _drain(a, 0.1, 0.5)
                     self.assertIsNotNone(gateway._shared_status, "no first status")
                     stat.task_state = state             # where the task stands after the write
-                    a.send_json({"cmd": "estop_reset"})
                     t0 = time.monotonic()
-                    early = []
+                    a.send_json({"cmd": "estop_reset"})
                     if preempt:
-                        # the reset IN FLIGHT (its handler waiting) before the E-Stop
-                        deadline = time.monotonic() + 3
-                        while not any(getattr(c, "cmd_inflight", None) == "estop_reset"
-                                      for c in list(gateway._clients.values())):
-                            early += [f for _t, f in _drain(a, 0.02, 0.5) if _is_reply(f, "estop_reset")]
-                            if early or time.monotonic() > deadline:
-                                raise AssertionError(f"the reset was never in flight: {early}")
+                        self.assertTrue(waits.wait(3), "the reset never came to its wait")
+                        t0 = time.monotonic()
                         b.send_json({"cmd": "estop"})
-                        t0 = time.monotonic()       # the E-Stop's own time, not the way to it
                     fa = _drain(a, 5.0, 0.5, stop=lambda f: _is_reply(f, "estop_reset"))
                     return fa[-1][1], time.monotonic() - t0, h
 
@@ -214,7 +214,7 @@ class TestTheHandler(unittest.TestCase):
     def test_an_estop_from_another_client_displaces_the_wait(self):
         reply, dt, h = self._reset(ESTOP, preempt=True)
         self.assertEqual(reply.get("error"), "Preempted by estop", reply)
-        self.assertLess(dt, gateway.ESTOP_RESET_SETTLE_S + 0.5, "the wait held the E-Stop back")
+        self.assertLess(dt, gateway.ESTOP_RESET_SETTLE_S, "the reset waited out its window")
         self.assertEqual(h.tags("estop.reset_outcome"), [], "a preempted reset says no outcome")
 
     def test_the_reset_is_preemptable_not_a_stop(self):
