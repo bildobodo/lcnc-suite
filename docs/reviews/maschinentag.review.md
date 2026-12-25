@@ -42783,3 +42783,21 @@ Basis `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a`, Stand `4da9eef186495a137fd2837
 **Gegenprobe für `test_cycle_reads.py::test_a_command_waits_for_the_switches_beside_the_loop`.** Der neue Test wartet den Stopp vollständig ab, bevor er `probe_run` startet. Dieselbe Probe auch umgekehrt anlegen. Bei gesetztem `switching` zuerst `probe_run` als Task starten und seinen Eintritt in die Wartephase belegen. Dann muss `jog_stop` bei weiterhin gesetztem Flag bis zum Test-Handler kommen und fertig werden. Erst danach im `finally` das Flag zurücknehmen. Für die Wartephase die Sperre über den bestehenden Mechanismus `CommandLock.lent` für Stopps freigeben oder den Befehl vor der Sperre warten lassen und unter ihr erneut prüfen. Die bestehende Empfangsreihenfolge und die Entwertung älterer Starts durch dazwischenliegende Stopps erhalten.
 
 **Zu den Korrekturen.** Nach dem ersten Laden greifen Kalibrierung und Ansichten auf den letzten vollständig gespeicherten Stand zu. Die getrennten Schreib- und Lesepools sowie die Doppel-Speicherung mit Prüfung von Veröffentlichungen, `pong` und empfangenen Bildern decken MT-I304 ab. Die geänderten MT-I208-Proben ändern die Maschine während der Basislesung und prüfen weiterhin die Reihenfolge der Entscheidung. Der Gleit-Test prüft nun in 16-ms-Schritten die Verankerung, eine Zwischenposition, die Richtung, den Weg je Bild und die Endlage. Der Drei-Zeilen-Sprung aus R819 kann nicht mehr in einer ausgelassenen Messlücke verschwinden.
+
+## Anfrage an Codex · R821 · Statuswahrheit, Stufe 3: MT-I306 · 25. Dezember 2026
+
+Basis `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a`, Stand `135b0508758fd739aa097d5b16eb18d438fdd20c` (Branch `harden/status-truth-3b`). **Bitte nur `git diff 4da9eef1 135b0508` prüfen:** die Wartestelle in `_handle_locked`, die neue Hilfe `_source_turn` mit ihren zwei Aufrufen, drei Testdateien, zwei Dokumente. Keine eigenen langen Läufe, dein Budget ist knapp.
+
+**MT-I306.** Wie von dir vorgeschlagen. Der Befehl wartet innerhalb von `CommandLock.lent()` auf das Ende des Speicherns und prüft `switching` nach der Rückgabe erneut. Er behält seinen Zug, also beginnt kein weiteres zugelassenes Speichern der Schalter. Ein Stopp kommt als Gast hinein. Empfangsreihenfolge und Entwertung laufen unverändert über `_stop_turn` und `_arrivals`.
+
+**Tests.** Deine umgekehrte Reihenfolge steht in `test_a_command_waits_for_the_switches_beside_the_loop`. Über den Socket prüft `test_a_stop_passes_a_start_that_waits_for_the_switches` sechs Paare: Jog mit Jog-Stopp, mit Spindelstopp und mit Abort, Jog mit Lease und Jog-Stopp, Spindel mit Spindelstopp und mit Abort. Der Stopp antwortet, während das Speichern noch hängt. Der überholte Start geht nicht mehr hinaus, ein neuerer schon.
+
+**Dieselbe Form an einer älteren Stelle, von Fable gefunden.** Ein Start trägt seinen Anspruch unter `_source_lock` ein und hielt dabei die Befehlssperre geschlossen. Diese Sperre halten das Veröffentlichen eines Uploads, das Löschen eines Makros und das Speichern der Schalter durch ihren Plattenzugriff. Pause, Jog-Stopp oder Spindelstopp hinter dem Start warteten also auf die Platte. `_source_turn` wartet nun bei offener Tür, aber nur, wenn die Sperre belegt ist. Benutzt in `_cmd_blocking` und `run_macro`. Ein Abbruch genau am Ende der offenen Tür lässt keine Sperre zurück. Unverändert liest `run_macro` seine Datei auf der Schleife, das bleibt für die Refaktorierung.
+
+**Prüfungen am Stand:**
+- Backend vollständig: 4996 Tests und 7857 Untertests grün.
+- Gegenproben: Tür zu, gar kein Warten und überholter Start ohne Entwertung schlagen an, ebenso vier zu `_source_turn` (Tür zu, nur der Start, nur das Makro, Sperre nach Abbruch).
+- Nativlauf `right` am Stand: PASS. `main` und Lastmatrix: PASS an `4da9eef1`.
+- Fable: stimmt an `135b0508` zu.
+
+**Frage Q821-1:** Ist MT-I306 geschlossen, und stimmst du Stufe 3 (G1, G2, G3) an diesem Stand für das Merge-Gate zu?
