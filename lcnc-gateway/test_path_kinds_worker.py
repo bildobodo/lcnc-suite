@@ -27,6 +27,7 @@ time, but 14 mm elsewhere at the same time and 2 contacts of 4. One way is
 judged here on the values the wire carries, with rationals and no tolerance
 (Codex R489): the worker's own arithmetic is not asked."""
 import json
+import math
 import os
 import random
 import subprocess
@@ -523,13 +524,38 @@ class TestRandomPrograms(PathKinds):
             self.assertGreater(dropped, 20, "what runs one way and evenly is still thinned")
 
 
+def _same_payload(a, b):
+    """Two decoded payloads: every key, count, text and packed array exactly; a
+    single number up to its last digits (the libm of another processor rounds
+    a helix' sine one unit differently: two bounds on x86-64)."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return list(a) == list(b) and all(_same_payload(a[k], b[k]) for k in a)
+    if isinstance(a, list):
+        return len(a) == len(b) and all(map(_same_payload, a, b))
+    if isinstance(a, float):
+        return math.isclose(a, b, rel_tol=4 * sys.float_info.epsilon)
+    return a == b
+
+
 class TestTheClientsPayloadsAreFresh(unittest.TestCase):
     """The payloads lcnc-webui/src/viewer/pathKinds.test.ts takes through the
-    client, regenerated from the worker under test and compared byte for byte
-    (the reason in test_start_dep_worker's freshness guard)."""
+    client, regenerated from the worker under test and compared (the reason in
+    test_start_dep_worker's freshness guard)."""
+
+    def test_what_counts_as_the_same_payload(self):
+        x = -8.99408018528482
+        near = math.nextafter(x, 0)
+        self.assertNotEqual(x, near)
+        self.assertTrue(_same_payload({"a": [x, b"12", None]}, {"a": [near, b"12", None]}))
+        for other in ({"a": [x + 1e-12, b"12", None]}, {"a": [x, b"13", None]}, {"a": [x, b"12"]},
+                      {"a": [x, b"12", 0]}, {"b": [x, b"12", None]}, {"a": [x, b"12", None], "c": 1}):
+            self.assertFalse(_same_payload({"a": [x, b"12", None]}, other), other)
 
     def test_each_payload_is_what_the_worker_under_test_writes(self):
         import importlib.util
+        import msgspec
         root = HERE.parent
         spec = importlib.util.spec_from_file_location("gen_path_kinds_payloads", root / "scripts" / "gen_path_kinds_payloads.py")
         assert spec is not None and spec.loader is not None
@@ -544,7 +570,8 @@ class TestTheClientsPayloadsAreFresh(unittest.TestCase):
                     name = f"{case}{'.full' if full else ''}.msgpack"
                     if not gen.write_payload(case, Path(tmp) / name, full):
                         raise unittest.SkipTest("no native LinuxCNC modules")
-                    if (Path(tmp) / name).read_bytes() != (gen.OUT / name).read_bytes():
+                    new, kept = (Path(tmp) / name).read_bytes(), (gen.OUT / name).read_bytes()
+                    if new != kept and not _same_payload(msgspec.msgpack.decode(new), msgspec.msgpack.decode(kept)):
                         stale.append(name)
         self.assertEqual(stale, [], "regenerate (scripts/gen_path_kinds_payloads.py) and review the difference")
 

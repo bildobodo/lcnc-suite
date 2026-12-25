@@ -91,7 +91,11 @@ class CompensationGridWriteFailure(unittest.TestCase):
                 exec(compile(src[:-len(entry)], {COMPENSATION!r}, "exec"), mod.__dict__)
                 def refuse(*a, **k):
                     raise PermissionError("folder not writable")
-                mod.tempfile.mkstemp = refuse
+                # the module's own name only: scipy's cubic grid makes a temp file too
+                # and crashes the process when it gets none (scipy 1.10, Debian 12)
+                own = types.ModuleType("tempfile")
+                own.__dict__.update(mod.tempfile.__dict__, mkstemp=refuse)
+                mod.tempfile = own
                 c = object.__new__(mod.Compensation)
                 c.filename = {probe!r}
                 c.h = {{"method": 1, "resolution": 5.0}}
