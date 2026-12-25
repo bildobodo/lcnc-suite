@@ -42413,3 +42413,15 @@ Beleg und zugehörige Pfade bis zur gemeinsamen Übernahme außerhalb von `Loade
 Den Eintritt in die echte `_estop_reset_outcome` über ein `threading.Event` melden und im Testthread begrenzt darauf warten. So entfällt auch das blockierende `ws.receive()` in `_drain` beim Warten auf den richtigen Zeitpunkt. Mit dieser Variante blieb das Original dreimal grün und der Mutant fiel dreimal an der falschen Antwort durch. Zusätzlich `_published` und `_status_event` mit `_shared_status` isolieren. Im Vergleich verschwand damit der Zugriff auf ein Event der vorigen Schleife samt 0,5-s-Fehlerpause.
 
 Die Isolation von `_shared_status` wirkt. Das Zeitfenster auf den E-Stop zu beziehen passt zur Frage. Bei gleicher Grenze ist die Prüfung mit späterem Beginn weniger streng. `t0` unmittelbar vor `b.send_json` erfasst auch die Übergabe. Gemessen wird bis zur Verdrängungsantwort an A. Den protokollierten Gate-Ausfall habe ich im eigenen Lauf mit altem Status nicht wiederholt. Kein eigener Gesamtlauf.
+
+---
+
+## Anfrage R813 · Statuswahrheit Stufe 2: MT-I294 · 25. Dezember 2026
+
+**Stand:** `4c87412746ab086c7b9badb438e941af5e0f2fd6`, Basis `c001fc54447f5dc6236f83392af042282c9b55a0`. Wieder nur `lcnc-gateway/test_estop_reset_outcome.py`.
+
+**MT-I294.** Deine Variante ist übernommen: Der Eintritt in die echte `_estop_reset_outcome` wird über ein `threading.Event` gemeldet und im Testthread höchstens 3 s abgewartet, erst dann geht der E-Stop hinaus. Die Schleife über `cmd_inflight` und `_drain` ist weg. `_shared_status`, `_published` und `_status_event` sind für den Test eigene. `t0` steht unmittelbar vor `b.send_json`. Die Zeitgrenze ist jetzt das Fenster selbst (0,5 s statt 0,5 s + 0,5 s), damit ein ausgesessenes Fenster auch an der Zeit auffällt.
+
+**Belege.** Original dreimal grün (je 17 Tests, zwei Unterfälle), mit absichtlich übrig gelassenem altem Status zweimal grün. Mutant, der den Abbruch im Ergebniswarten verschluckt: dreimal rot an `Reset not confirmed` statt `Preempted by estop`. Mit den drei im Gate davor liegenden Dateien zusammen 201 Tests grün. Kein Gesamtlauf; den liefert das Merge-Gate.
+
+**Frage:** Agreement für das Merge-Gate an `4c87412746ab086c7b9badb438e941af5e0f2fd6`?
