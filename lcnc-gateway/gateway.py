@@ -3579,7 +3579,9 @@ def _watch_status(now: float) -> None:
             client.status_stopped_said = since
             _trace.emit("poller.status_stopped", level="error", ip=client.ip, age_ms=round((now - since) * 1000),
                         **fault)
-            _client_reply(client, {"type": "status_stopped", **fault})
+            # `at`: a frame published by then, received or adopted after
+            # this, does not end it (Codex R817 MT-I297)
+            _client_reply(client, {"type": "status_stopped", "at": now, **fault})
 
 
 async def _instance_watch_loop() -> None:

@@ -252,7 +252,8 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (serverShuttingDown.value) return { key: "shutdown", tier: "error",
     text: "Server shutting down — start LinuxCNC again to reconnect",
     detail: "The gateway is shutting down with its LinuxCNC session. Start LinuxCNC again; this page reconnects by itself." };
-  if (statusStale.value !== null && statusStopped.value) return { key: "status-stale", tier: "error",
+  // (also on a page that never had a status: it has no age — Codex R817 MT-I296)
+  if (statusStopped.value && !lcncError.value) return { key: "status-stale", tier: "error",
     text: "Status stopped — restart the suite",
     detail: `The gateway reads no status from LinuxCNC any more (${statusStopped.value.part}: ${statusStopped.value.why}). Nothing but stops is sent. If the machine must stop, press its hardware E-Stop; then restart the suite.` };
   if (statusStale.value !== null) return { key: "status-stale", tier: "error",

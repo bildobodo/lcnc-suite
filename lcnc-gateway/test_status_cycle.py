@@ -199,6 +199,7 @@ class TestThePollItself(unittest.TestCase):
                 while frame.get("type") != "status_stopped" and time.monotonic() < deadline:
                     raw = ws.receive()
                     frame = msgspec.msgpack.decode(raw["bytes"]) if raw.get("bytes") else json.loads(raw["text"])
+                self.assertGreater(frame.pop("at"), gateway._published.trip_basis["t_pub"])
                 self.assertEqual(frame, {"type": "status_stopped", "part": "poll_and_serialize",
                                          "why": "ValueError: part broken"})
                 self.assertEqual(gateway._published.gen, at)
@@ -306,7 +307,7 @@ class TestTheWatch(unittest.TestCase):
         self.published(100.0)
         self.assertEqual(self.look(104.9), [])
         self.assertEqual(self.look(105.0), [], "one look: a pause of the process looks the same")
-        self.assertEqual(self.look(105.5), [{"type": "status_stopped", "part": "read_errors", "why": "no answer"}])
+        self.assertEqual(self.look(105.5), [{"type": "status_stopped", "at": 105.5, "part": "read_errors", "why": "no answer"}])
         self.assertEqual(self.look(106.0, 200.0), [])
         self.clients[2] = self.page()
         self.assertEqual(len(self.look(201.0)), 1, "the page that came meanwhile")

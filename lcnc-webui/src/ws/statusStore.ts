@@ -1106,7 +1106,7 @@ function _flushPending(): void {
     // an error ends with the ADOPTION of a status received after it: until
     // then the page shows the state from before it (MT806-01)
     if (_pendingErrSeq === _errSeq) lcncError.value = null;
-    statusStopped.value = null;
+    if (statusStopped.value && _publishedAfter(st, statusStopped.value.at)) statusStopped.value = null;
     if (statusShownCurrent()) statusCurrent.value = true;
     _pendingStatus = null;
     for (const fn of _adoptListeners) {
@@ -1124,10 +1124,16 @@ function _flushPending(): void {
 /** The gateway has a connection to LinuxCNC and publishes no status (its
  *  `status_stopped`, after 5 s): which part of its cycle stands, and why. The
  *  status is long too old for a decision by then — this only names it, until a
- *  status is adopted again or the connection ends. */
-export const statusStopped = ref<{ part: string; why: string } | null>(null);
-export function handleStatusStopped(msg: { part?: unknown; why?: unknown }): void {
-  statusStopped.value = { part: String(msg.part ?? ""), why: String(msg.why ?? "") };
+ *  status published AFTER `at` (the gateway's clock) is adopted or the
+ *  connection ends: one buffered here or held up in a send is from before. */
+export const statusStopped = ref<{ part: string; why: string; at: number | null } | null>(null);
+export function handleStatusStopped(msg: { part?: unknown; why?: unknown; at?: unknown }): void {
+  statusStopped.value = { part: String(msg.part ?? ""), why: String(msg.why ?? ""),
+                          at: typeof msg.at === "number" ? msg.at : null };
+}
+function _publishedAfter(st: any, at: number | null): boolean {
+  const pub = st.trip_basis?.t_pub;
+  return at === null || typeof pub !== "number" || pub > at;
 }
 
 /** status_error frame: surface the error; clients list still updates. */

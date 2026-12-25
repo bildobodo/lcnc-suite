@@ -47,6 +47,17 @@ test("silence: the page says so, closes what acts, and every new status opens it
   await expect(strip(page, "spindleFwd")).toBeEnabled();
 });
 
+test("a cycle that stands before the page's first status is said, and its first status ends it", async ({ page }) => {
+  await silence(true);
+  await page.goto(MOCK);
+  await expect(page.locator(".pill", { hasText: "WS connected" }).first()).toHaveClass(/ok/);
+  await ctl({ op: "raw", frame: { type: "status_stopped", part: "poll_and_serialize", why: "no answer" } });
+  await expect(page.locator(".statusBanner")).toContainText("Status stopped — restart the suite");
+  await expect(strip(page, "spindleFwd")).toBeDisabled();
+  await silence(false);
+  await expect(page.locator(".statusBanner")).not.toContainText("Status stopped");
+});
+
 test("an old E-Stop picture: the key stops, never resets; Power never switches on", async ({ page }) => {
   await open(page, { is_estop: true, is_enabled: false, estop: 1, enabled: false });
   const key = strip(page, "estop");

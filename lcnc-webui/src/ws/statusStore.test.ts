@@ -585,7 +585,7 @@ describe("mergeStatusPatch", () => {
   it("a stopped status is named until one is adopted again, or the connection ends", () => {
     const stopped = { type: "status_stopped", part: "poll_and_serialize", why: "no answer" };
     handleStatusStopped(stopped);
-    expect(statusStopped.value).toEqual({ part: "poll_and_serialize", why: "no answer" });
+    expect(statusStopped.value).toEqual({ part: "poll_and_serialize", why: "no answer", at: null });
     handleStatusMessage({ type: "status", data: {} });
     expect(statusStopped.value, "received is not shown yet").not.toBeNull();
     flushRaf();
@@ -593,6 +593,21 @@ describe("mergeStatusPatch", () => {
     handleStatusStopped(stopped);
     resetOnClose();
     expect(statusStopped.value).toBeNull();
+  });
+
+  it("a status published before the standstill does not end its line, whenever it is received or adopted", () => {
+    const frame = (t_pub: number) => ({ type: "status", data: {}, trip_basis: { t_pub } });
+    const shown = () => statusStopped.value?.part ?? null;
+    handleStatusMessage(frame(100));             // buffered here before the word came
+    handleStatusStopped({ part: "read_errors", why: "no answer", at: 100 });
+    flushRaf();
+    expect(shown(), "received before").toBe("read_errors");
+    handleStatusMessage(frame(99.9));            // held up in the gateway's send
+    flushRaf();
+    expect(shown(), "sent after, published before").toBe("read_errors");
+    handleStatusMessage(frame(100.1));
+    flushRaf();
+    expect(shown()).toBeNull();
   });
 
   it("status_error surfaces the error and patches the clients list in", () => {
