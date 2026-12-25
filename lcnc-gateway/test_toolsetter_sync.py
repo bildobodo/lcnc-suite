@@ -9,7 +9,6 @@ import tempfile
 import threading
 import unittest
 import unittest.mock
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
@@ -87,59 +86,31 @@ class TestProgramStartSync(unittest.TestCase):
             out.append((n, a))
         return out
 
-    # ── the store's wait before the decision's image (Codex R749 MT-I208) ──
-    def store_wait(self, send, change):
-        """Codex R749's probe (MT-I208): a REAL store (this class's own
-        `load_section` is a plain double — the suite's tripwire does not see
-        a wait through it); the first toolsetter read in a write thread
-        waits on the store's lock while another client's save (`bind`)
-        holds it, and `change(stat)` (None: the control) runs during that
-        wait. Returns what `send()` returns."""
+    # ── the basis read before the decision's image (Codex R749 MT-I208) ──
+    def change_at_the_read(self, send, change):
+        """Codex R749's probe (MT-I208): a REAL store; `change(stat)` (None:
+        the control) runs while a write thread reads the toolsetter section
+        (then a wait on the store's lock; since R819 no read waits for a
+        save). Returns what `send()` returns."""
         st = current().stat
         log = []
-        with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(1) as other_client:
+        with tempfile.TemporaryDirectory() as d:
             store = settings_store.SettingsStore(Path(d) / "settings.json", gateway._current_ini_path)
             store.save_section("toolsetter", dict(SECTION), base_rev=0)
-            token = "a" * 32
-            store.save_device(settings_store.token_hash(token), "test", "local")
-            real_lock, save, read = store._lock, store._save_all, store.load_section
-            entered, writing = threading.Event(), threading.Event()
-
-            def in_write_thread():
-                return threading.current_thread().name.startswith("command")
-
-            def save_all(data):
-                writing.set()
-                self.assertTrue(entered.wait(2), "the write never waited on the lock")
-                if change is not None:
-                    change(st)
-                save(data)
-
-            class ObservedLock:
-                def __enter__(self):
-                    if in_write_thread() and writing.is_set() and real_lock.locked():
-                        log.append("blocked")
-                        entered.set()
-                    real_lock.acquire()
-
-                def __exit__(self, *exc):
-                    real_lock.release()
+            read = store.load_section
 
             def section(name):
-                if name != "toolsetter" or not in_write_thread() or writing.is_set():
-                    return read(name)
-                saving = other_client.submit(store.bind, token, "local")
-                self.assertTrue(writing.wait(2))
                 value = read(name)
-                self.assertTrue(saving.result())
+                if name == "toolsetter" and threading.current_thread().name.startswith("command"):
+                    log.append("read")
+                    if change is not None:
+                        change(st)
                 return value
             with unittest.mock.patch.object(gateway, "_settings_store", store), \
                     unittest.mock.patch.object(store, "load_section", section), \
-                    unittest.mock.patch.object(store, "_lock", ObservedLock()), \
-                    unittest.mock.patch.object(store, "_save_all", save_all), \
                     unittest.mock.patch.object(gateway, "_resolve_var_file_path", return_value=None):
                 out = send()
-        self.assertIn("blocked", log, "the case did not happen")
+        self.assertIn("read", log, "the case did not happen")
         return out
 
     def follow_the_switch(self):
@@ -151,12 +122,11 @@ class TestProgramStartSync(unittest.TestCase):
             return 0
         self.cmd.mode = follows
 
-    def test_a_change_while_the_basis_waits_on_the_store_writes_nothing(self):
+    def test_a_change_while_the_basis_is_read_writes_nothing(self):
         # Codex R749 (their second probe, here for good): the sync's chunks
-        # read the chosen basis again in the write thread; that read waits on
-        # the store's lock while another client saves, and the interpreter
-        # leaves IDLE during the wait. The class's image is taken AFTER the
-        # wait: from MANUAL no switch, from MDI no parameter block (at
+        # read the chosen basis again in the write thread, and the interpreter
+        # leaves IDLE during that read. The class's image is taken AFTER
+        # it: from MANUAL no switch, from MDI no parameter block (at
         # 344258dc the class took the image first: mode(MDI) / the first
         # block went out). The change happens in the source only.
         st = current().stat
@@ -167,7 +137,7 @@ class TestProgramStartSync(unittest.TestCase):
                     self.cmd.calls.clear()
                     gateway._ts_basis, gateway._ts_basis_version = {}, 0
                     st.task_mode, st.interp_state = mode, INTERP_IDLE
-                    r = self.store_wait(lambda: self._send({"cmd": "cycle_start"}),
+                    r = self.change_at_the_read(lambda: self._send({"cmd": "cycle_start"}),
                                         (lambda s: setattr(s, "interp_state", INTERP_READING)) if change else None)
                     if not change:   # the control: the section reaches the interpreter, then AUTO
                         self.assertTrue(r["ok"], r)
@@ -177,13 +147,13 @@ class TestProgramStartSync(unittest.TestCase):
                     self.assertEqual([(n, a) for n, a, _k in self.cmd.calls if n in ("mode", "mdi", "auto")], [],
                                      "neither the switch nor a block nor the start")
 
-    def test_run_from_lines_values_wait_on_the_store_before_the_image(self):
-        # The same wait at run from line's pre-measurement values (their
+    def test_run_from_lines_values_read_the_basis_before_the_image(self):
+        # The same read at run from line's pre-measurement values (their
         # admission reads the chosen basis again in the write thread): the
-        # interpreter leaves IDLE while the read waits on the store — no
+        # interpreter leaves IDLE while it is read — no
         # switch, no value block, no sequence. A mutant that read the basis
         # after the start's class survived the suite (R750): this class's
-        # store double hid the wait from the tripwire.
+        # store double hid it from the tripwire.
         self._with_program()
         import toolsetter_rules as tr
         client = {str(k): v for k, v in tr.setup(SECTION)["values"].items()}
@@ -195,7 +165,7 @@ class TestProgramStartSync(unittest.TestCase):
                     self.cmd.calls.clear()
                     gateway._ts_basis, gateway._ts_basis_version = {}, 0
                     st.task_mode, st.interp_state = mode, INTERP_IDLE
-                    r, spawned = self.store_wait(
+                    r, spawned = self.change_at_the_read(
                         lambda: self._auto_run(pre_tool=5, probe_vars=client),
                         (lambda s: setattr(s, "interp_state", INTERP_READING)) if change else None)
                     if not change:   # the control: the values reach the interpreter, the sequence starts

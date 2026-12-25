@@ -817,7 +817,8 @@ joint jog before homing in E.
   toolsetter basis read the INI's NAME through the write's own channel —
   which took the image — and then waited while another client saved;
   Cycle Start and Step went out `ok: true` after the interpreter had left
-  IDLE or homing was lost) and an INI read (the declared unit read last; a
+  IDLE or homing was lost; since Codex R819 only the switches' read may wait
+  there) and an INI read (the declared unit read last; a
   declaration that cannot be read, read again inside `_controller_read`
   after its poll — a mode switch or an MDI line went out on the older
   image). The rule now:
@@ -869,7 +870,7 @@ joint jog before homing in E.
   module, a store or file read through a test's double — a class that
   replaces `load_section` with a plain function hid run from line's
   values from it until R750) is outside it: such a path gets a test with
-  a REAL store (`test_toolsetter_sync.store_wait`).
+  a REAL store (`test_toolsetter_sync.change_at_the_read`).
   The move-off's HAL witness reads the LIVE reader (`_reader_current_now`),
   never the window's snapshot — it stays the later read that must agree
   with the image.
