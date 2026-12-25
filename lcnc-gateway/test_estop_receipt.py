@@ -133,6 +133,14 @@ class TestTheReceipt(_Estop):
                 self.assertEqual(told, [(tag, "receipt"), (tag, "turn")])
 
 
+    def test_whatever_fails_there_the_estop_is_written(self):
+        async def body():
+            with mock.patch.object(gateway, "_estop_holds_hal", mock.Mock(side_effect=[RuntimeError("planted"), None])):
+                self.receive(self.page(1), "estop")
+                await self.settle(lambda: ESTOP in self.seen and gateway._stop_lane.taken is None)
+        self.run_it(body)
+
+
 class TestTheReset(_Estop):
     def after(self, *stops):
         """The stops received while the lock is held — the lane has taken the

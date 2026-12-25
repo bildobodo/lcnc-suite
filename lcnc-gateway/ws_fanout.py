@@ -195,6 +195,7 @@ class ClientState:
     # closes the socket AND ends the reader, so the cleanup runs.
     ending: Optional[str] = None
     reader_live: bool = False
+    reader_task: Optional["asyncio.Task[Any]"] = None      # the endpoint's own task: ended with the connection
     # Looks in a row at which its heartbeat was overdue (gateway._client_watch_loop)
     # — its own count: nothing another connection does or waits for enters it.
     silent_looks: int = 0

@@ -475,6 +475,20 @@ class TestStopLane(_Lane):
             self.assertEqual([f for f in self.outbox(b) if f.get("cmd") == "abort"], [])
         asyncio.run(body())
 
+    def test_a_turn_that_ended_with_its_task_holds_no_reset_back(self):
+        async def body():
+            a = self.client(1)
+            release, _t = await self.hold_lock()
+            gateway._stop_arrival("estop", 1, a, {"cmd": "estop"})
+            await self.settle(lambda: gateway._stop_lane.taken is not None)
+            gateway._stop_lane.task.cancel()
+            await self.settle(lambda: gateway._stop_lane.task.done())
+            release.set()
+            self.assertIsNotNone(gateway._stop_lane.taken, "else this shows nothing")
+            gateway._start_stop_lane()
+            self.assertFalse(gateway._stop_lane_owes("estop"))
+        asyncio.run(body())
+
     def test_a_lane_without_a_live_task_is_restarted_by_the_arrival(self):
         async def body():
             a = self.client(1)

@@ -2119,10 +2119,11 @@ def _watch_client(client_id: int, client: "ClientState") -> None:
         _disarm_silent(client_id, client)
     else:
         # evicted, so _clients stays true: decided in this step, closed by a
-        # task of its own — nothing waits for it (the HAL heartbeat counts
-        # signs of life, _screen_lives, and this one has given none)
+        # task of its own, which ends the reader too — a hidden page is sent
+        # nothing that would fail and end it (Fable's second look F1)
         _connection_ends(client, "heartbeat timeout")
-        register_bg_task(asyncio.get_running_loop().create_task(_close_silent(client_id, client.ws)))
+        register_bg_task(asyncio.get_running_loop().create_task(_end_ws_connection(
+            client.ws, client, client_id, client.reader_task, "heartbeat timeout", 1000, "Heartbeat timeout")))
 
 
 def _disarm_silent(client_id: int, client: "ClientState") -> None:
@@ -2153,16 +2154,6 @@ def _disarm_silent(client_id: int, client: "ClientState") -> None:
                                   "armed": False}):
         # disarmed all the same; the page learns it from the next status
         _trace.emit("safety.disarm_notify_failed", level="warn", client_id=client_id, exc="outbox_closed", err="")
-
-
-async def _close_silent(client_id: int, ws: Any) -> None:
-    """The evicted client's close, with the WS library's own bound; the
-    endpoint's cleanup takes it out of _clients."""
-    try:
-        await ws.close(code=1000, reason="Heartbeat timeout")
-    except Exception as e:  # noqa: BLE001 - recoverable (the cleanup still runs), but repeated ones mean a sick WS layer
-        _trace.emit("ws.close_failed", level="warn", client_id=client_id, reason="hb_stall_nonarmed",
-                    exc=type(e).__name__, err=str(e))
 
 
 def _start_client_watch() -> None:
@@ -11551,12 +11542,20 @@ def _drop_at_end(client_id: int, items: Sequence[Tuple[Dict[str, Any], Optional[
     return cmds
 
 
-async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["asyncio.Task"], why: str) -> None:
+async def _close_quietly(ws, code: int, reason: Optional[str]) -> None:
+    try:
+        await ws.close(code=code, reason=reason)
+    except Exception:  # noqa: BLE001 — closed or closing already (the send timeout's own close): taken over
+        pass
+
+
+async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["asyncio.Task"], why: str,
+                             code: int = 1011, reason: Optional[str] = None) -> None:
     """END this connection for good (Codex R516 rest A, plan checks v3 §1.2):
     a terminal send outcome — zero bytes after a send timeout (whose own close
     is already scheduled: taken over here), zero bytes after a RuntimeError
     with NO close at all, or a raising send — must not leave an open socket
-    whose status producer stopped. A bounded close (1011), then the READER
+    whose status producer stopped; a silent page (_watch_client) neither. A bounded close, then the READER
     ends (its task is cancelled with `_END_CANCEL_MSG`; the endpoint's
     cleanup runs: the client leaves `_clients`, its leases and worker end).
     Idempotent: a second end, a close already sent, a reader already in its
@@ -11567,10 +11566,12 @@ async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["
         _screen_left(client, client.left_code)      # its page closed: the send met it before the reader
     if _connection_ends(client, why):
         _trace.emit("ws.connection_ended", level="warn", client_id=client_id, why=why)
-    try:
-        await asyncio.wait_for(ws.close(code=1011), timeout=_END_CLOSE_S)
-    except Exception:  # noqa: BLE001 — closed or closing already (the send timeout's own close): taken over
-        pass
+    # Waited for in a task of its own: the library's close takes a cancel for
+    # the end of ONE of its waits and goes on with the next (websockets legacy,
+    # up to 20 s) — a wait_for around it bounded nothing with a peer that reads
+    # and never answers.
+    closing = register_bg_task(asyncio.get_running_loop().create_task(_close_quietly(ws, code, reason)))
+    await asyncio.wait({closing}, timeout=_END_CLOSE_S)
     if client.reader_live and not client.end_cancelled and reader_task is not None and not reader_task.done():
         client.end_cancelled = True
         reader_task.cancel(_END_CANCEL_MSG)
@@ -21067,6 +21068,10 @@ def _start_stop_lane() -> None:
         lane.taken = None
     elif lane.task is not None and lane.loop is loop:
         _trace.emit("stop_lane.restarted", level="error", pending=len(lane.jobs))
+        if lane.taken is not None:      # its turn ended with its task: it holds no reset back
+            if lane.taken.record is not None:
+                _rfl_spindles.job_done(lane.taken.record, "the lane's task ended")
+            lane.taken = None
     lane.loop = loop
     lane.wake = asyncio.Event()
     if lane.jobs:
@@ -21238,10 +21243,10 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
     voided: list = []
     job: Optional[_StopJob] = None
     unreplied = False
-    if by == "estop":                                    # 0
-        _arrivals.estop_came(_place_in_line())
-        _estop_holds_hal("receipt")
     try:
+        if by == "estop":                                # 0
+            _arrivals.estop_came(_place_in_line())
+            _estop_holds_hal("receipt")
         for cid, c in list(_clients.items()):            # 1
             try:
                 items = _drain_queue(c.cmd_queue)
@@ -22246,7 +22251,7 @@ async def ws_endpoint(ws: WebSocket):
     # Settings work runs beside it (_beside_reader), everything else that takes
     # time is this connection's worker's.
     try:
-        client.reader_live = True
+        client.reader_task, client.reader_live = _reader_task, True
         while True:
             _set_phase(f"ws.receive client#{client_id}")
             # Not receive_text(): a BINARY frame makes starlette's

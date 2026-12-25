@@ -13275,7 +13275,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Rejected.** A second counter for E-Stops (an epoch) beside the order of arrivals: two orders can disagree. The question in the write's `admit`: it runs before the last wait, `stopped=` after it. A reset that waits for the E-Stop in the lane: it holds the lock that E-Stop needs. Lowering the enable for an Abort: it would cut the drives where a controlled stop was asked for.
 
-**What changes for the operator.** A screen that is locked or in the background and silent for more than 3.5 s loses its arm; until now it kept it while its status pass stood. A watching screen is untouched.
+**What changes for the operator.** A screen that is locked or in the background and silent for more than 3.5 s loses its arm; until now it kept it while its status pass stood. A watching screen is untouched while it gives its sign (a hidden tab does); one whose page is frozen — a tablet asleep — is closed now, and connects again when it wakes.
 
 **Limits.** 3.5–4 s instead of 3 s until the disarm. Where the binding holds the GIL no reader runs either; HAL's 0.5 s oneshot remains.
 

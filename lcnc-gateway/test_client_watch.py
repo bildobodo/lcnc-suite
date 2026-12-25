@@ -93,11 +93,13 @@ class TestASilentScreen(_Screens):
 
     def test_one_whose_page_answers_nothing_goes_too(self):
         """Its page neither answers the close nor ends the socket."""
-        for what in ("nothing", "poll"):
-            with self.subTest(stands=what):
+        for what, hidden in (("nothing", False), ("nothing", True), ("poll", False), ("poll", True)):
+            with self.subTest(stands=what, hidden=hidden):
                 ws = self.screen()
                 (c,) = gateway._clients.values()
-                self.until(lambda: c.reader_live)
+                ws.send_json({"cmd": "tab_visibility", "hidden": hidden, "epoch": 1})
+                self.until(lambda: c.reader_live and c.hidden == hidden)
+                time.sleep(0.05)
                 told = len(self.h.events)
                 with self.stands(what):
                     self.alive(ws, seconds=0.2)
