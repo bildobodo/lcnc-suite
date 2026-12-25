@@ -44,6 +44,8 @@ _trace.init("gateway")
 _trace.install_crash_hooks("gateway")
 
 import session_bind as _session_bind
+import side_read                      # stage 3 (G2): what the status cycle needs from a file
+from side_read import SideRead
 import err_client as _errc            # F-FLOOD: the message reader's stream (the gateway reads no NML errors)
 import coord_basis as _cb             # F-G5X step 1: the coordinate basis (pure)
 import ini_start_record as _isr       # F-G5X step 1: the instance's INI start record
@@ -938,6 +940,79 @@ def _link_const(owner: Optional[Link], name: str) -> Any:
     if name not in _INSTANCE_CONSTANTS:
         raise ValueError(f"not a constant of the instance: {name}")
     return getattr(owner.status, name, None) if owner is not None else None
+
+
+_cycle_thread = threading.local()
+
+#: the status poll's own thread: with the common ones all waiting for a disk
+#: the machine's status still comes (stage 3, G2)
+_poll_pool = ThreadPoolExecutor(1, "status-poll", initializer=lambda: setattr(_cycle_thread, "poll", True))
+
+
+def _in_status_cycle() -> bool:
+    """Is this the status cycle itself — its poll's thread, or the poller's
+    own task? It asks no file (side_read.py); a thread or a task it starts
+    does."""
+    if getattr(_cycle_thread, "poll", False):
+        return True
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:             # no loop runs in this thread
+        return False
+    return task is not None and task is _status_poller_task
+
+
+class _LinkFactsUnread(RuntimeError):
+    """Some of the Link's INI facts could not be read."""
+
+
+@dataclass(frozen=True)
+class _LinkFacts:
+    """What the cycle alone needs of the INI; the rest is in the session caches."""
+    unit: Optional[str]                     # _declared_linear_unit
+
+
+def _read_link_facts(seq: int) -> _LinkFacts:
+    """Every INI fact the status cycle asks for, read into the session caches
+    of Link `seq` by the functions that own them (_link_facts' worker). One
+    that stayed unread fails the whole read: it is tried again."""
+    owner = current_link()
+    if owner is None or owner.seq != seq:
+        raise _LinkFactsUnread("the connection changed")
+    _decl_facts()
+    _axis_joint_map(owner)
+    period = _servo_period()
+    joints = range(_link_const(owner, "joints") or 0)
+    for j in joints:
+        _sl_target_tol(j, period or 1.0)
+    unit = _declared_linear_unit(_ini_of(owner))
+    unread = [name for name, kept in (
+        ("kinematics", _kins_decl_cache), ("joints", _axis_joint_cache), ("NO_FORCE_HOMING", _coord_without_homing_cache),
+        ("spindle before homing", _spindle_before_homing_cache), ("jog before homing", _joint_jog_cache),
+        ("servo period", _servo_period_cache if _servo_period_cache and _servo_period_cache[0] is owner else None),
+        ("joint accelerations", None if joints and (_joint_acc_cache is None or _joint_acc_cache[0] is not owner
+                                                    or not _joint_acc_cache[1].keys() >= set(joints)) else ()),
+    ) if kept is None]
+    if unread:
+        raise _LinkFactsUnread(f"not read: {', '.join(unread)}")
+    return _LinkFacts(unit)
+
+
+#: asked only where a fact is not in memory: one kept is never read again
+_link_facts = SideRead("link facts", _read_link_facts, refresh_s=side_read.RETRY_S)
+
+
+def _reads_ini_here() -> bool:
+    """May a fact of the Link that is not in memory be read from the INI
+    here? Everywhere but in the status cycle: there the read is asked for
+    beside it, and until it has come the fact is unread — closed, as with an
+    INI that cannot be read."""
+    if not _in_status_cycle():
+        return True
+    owner = current_link()
+    if owner is not None:
+        _link_facts.ask(owner.seq)
+    return False
 
 
 def _ini_open(path: str) -> Any:
@@ -2999,12 +3074,15 @@ def _quiet_step(st: Any) -> Tuple[Optional[str], float]:
     if _quiet_tol[0] != _qseq or (_quiet_tol[1] == 0.0 and _qnow - _quiet_tol_read >= 30.0):
         # once per link; an exact bound (every change counts) is read
         # again every 30 s, and named (Fable QF7-05)
-        _qunit = _declared_linear_unit()
+        _qread = _link_facts.ask(_qseq) if _qseq is not None else side_read.Answer(True)
+        _qunit = _qread.value.unit if _qread.value is not None else None
         _qtol = _ws_fanout_mod.length_tolerance(_qunit) if _qunit else 0.0
-        if _qtol == 0.0 and (_quiet_tol[0] != _qseq or _quiet_tol[1] != 0.0):
+        if _qtol == 0.0 and _qread.ready and (_quiet_tol[0] != _qseq or _quiet_tol[1] != 0.0
+                                                 or _quiet_tol_read == -math.inf):
             _trace.emit("status.quiet_exact", level="warn", units=_qunit,
                         msg="[TRAJ] LINEAR_UNITS not read or not recognised")
-        _quiet_tol, _quiet_tol_read = (_qseq, _qtol), _qnow
+        # (not read yet: exact, and asked again in the next cycle)
+        _quiet_tol, _quiet_tol_read = (_qseq, _qtol), _qnow if _qread.ready else -math.inf
     _qreason, _qref = _status_runtime_mod.quiet_reason(
         st, _reader_is_stale(), _quiet_eoffset[1] if _quiet_eoffset[0] == _qseq else None,
         _quiet_tol[1], _status_runtime.queued_mdi)
@@ -3138,7 +3216,7 @@ async def _status_poller():
             t0 = time.monotonic()
             polled_link = current_link()     # the Link this poll reads (VM-I09)
             _set_phase("status_poller.poll_and_serialize")
-            st, status_dict = await loop.run_in_executor(None, _poll_and_serialize)
+            st, status_dict = await loop.run_in_executor(_poll_pool, _poll_and_serialize)
             _poll_fails = 0
             _release_after_poll(t0, polled_link)
             _note_poll(t0, polled_link)
@@ -4107,7 +4185,7 @@ def _parse_kins_decl() -> Optional[dict]:
         return cached
     owner = current_link()      # the Link read through; stored only while it is current (VM-I08)
     ini_filename = _link_const(owner, "ini_filename")
-    if not ini_filename:
+    if not ini_filename or not _reads_ini_here():
         return None
     try:
         _kini = _ini_open(ini_filename)
@@ -9068,21 +9146,25 @@ SL_WITNESS_FRESH_S = 0.25
 
 def _servo_period() -> Optional[float]:
     """The servo period in seconds from the running INI ([EMCMOT]
-    SERVO_PERIOD, ns), cached per Link; None unreadable (no proof then)."""
+    SERVO_PERIOD, ns), cached per Link; None: none declared, or unread —
+    asked again then (no proof either way)."""
     global _servo_period_cache
     lk = current_link()
     if lk is None:
         return None
     if _servo_period_cache is not None and _servo_period_cache[0] is lk:
         return _servo_period_cache[1]
+    if not _reads_ini_here():
+        return None
     val: Optional[float] = None
     try:
         ini_path = _link_const(lk, "ini_filename")
         raw = _ini_open(ini_path).find("EMCMOT", "SERVO_PERIOD") if ini_path else None
         ns = float(raw) if raw is not None else float("nan")
         val = ns * 1e-9 if math.isfinite(ns) and ns > 0 else None
-    except Exception as e:  # noqa: BLE001 — unreadable: no witness, said once per Link
+    except Exception as e:  # noqa: BLE001 — unreadable: no witness
         _trace.emit("sl.servo_period_unreadable", level="warn", error=repr(e)[:120])
+        return None
     _servo_period_cache = (lk, val)
     return val
 
@@ -9104,13 +9186,15 @@ def _sl_target_tol(joint: int, period: Optional[float]) -> float:
         _joint_acc_cache = (lk, {})
     accs = _joint_acc_cache[1]
     if joint not in accs:
+        if not _reads_ini_here():
+            return 0.0
         try:
             ini_path = _link_const(lk, "ini_filename")
             raw = _ini_open(ini_path).find(f"JOINT_{joint}", "MAX_ACCELERATION") if ini_path else None
             a = float(raw) if raw is not None else float("nan")
             accs[joint] = a if math.isfinite(a) and a > 0 else None
-        except Exception:  # noqa: BLE001
-            accs[joint] = None
+        except Exception:  # noqa: BLE001 - unread: asked again
+            return 0.0
     a = accs[joint]
     return 0.0 if a is None else 1.5 * a * period * period * 0.001
 
@@ -17767,7 +17851,7 @@ def _coord_without_homing() -> bool:
     owner = current_link()      # stored only while its Link is current (VM-I08)
     ini_filename = _link_const(owner, "ini_filename")
     kt = _link_const(owner, "kinematics_type")
-    if not ini_filename or kt is None:
+    if not ini_filename or kt is None or not _reads_ini_here():
         return False
     try:
         nfh = (_ini_open(ini_filename).find("TRAJ", "NO_FORCE_HOMING") or "").strip()
@@ -17794,7 +17878,7 @@ def _spindle_before_homing() -> bool:
         return cached
     owner = current_link()      # stored only while its Link is current (VM-I08)
     ini_filename = _link_const(owner, "ini_filename")
-    if not ini_filename:
+    if not ini_filename or not _reads_ini_here():
         return False
     try:
         raw = _ini_open(ini_filename).find("DISPLAY", "WEBUI_SPINDLE_BEFORE_HOMING")
@@ -17842,6 +17926,8 @@ def _axis_joint_map(owner: Optional["Link"] = None) -> dict:
         return cached
     if owner is None:
         owner = current_link()   # ONE Link for the INI path, the joints and the axes (package 2b)
+    if not _reads_ini_here():
+        return _AXIS_JOINT_UNREAD
     amap = _read_joint_map(_link_const(owner, "ini_filename"), _link_const(owner, "joints"),
                            _link_const(owner, "axis_mask"))
     if amap is None:
@@ -17883,7 +17969,7 @@ def _joint_jog_facts() -> dict:
         _owned_store("joint_jog", owner, put)
         return facts
     ini_filename = _link_const(owner, "ini_filename")
-    if not ini_filename:
+    if not ini_filename or not _reads_ini_here():
         return _JOINT_JOG_OFF
     # the same status the switch is read through — and asked whatever the
     # switch says: these facts are the status tick's, so a mapping its Link's

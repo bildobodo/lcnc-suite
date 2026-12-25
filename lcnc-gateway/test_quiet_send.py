@@ -46,6 +46,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
 import link_fixture  # noqa: E402
+from side_read import SideRead  # noqa: E402
 import status_runtime  # noqa: E402
 import tool_store  # noqa: E402
 import ws_fanout as wf  # noqa: E402
@@ -342,6 +343,11 @@ class TheP1Rule(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- on the route
+def _declares(unit):
+    """The cycle's INI facts of a machine that declares `unit`."""
+    return SideRead("test facts", lambda seq: gateway._LinkFacts(unit))
+
+
 class _Route(unittest.TestCase):
     """The real client loop against the real poller (fake binding), the P1
     rule patched to the case at hand, the adaptive poll on."""
@@ -355,13 +361,13 @@ class _Route(unittest.TestCase):
         self.addCleanup(self.h.__exit__)
         saved = (gateway._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gateway._quiet_from,
                  gateway._HB_STALL_SEC, gateway.load_tool_library_marked, gateway._tool_meta_version,
-                 gateway.get_machine_units, gateway._quiet_tol, gateway._declared_linear_unit,
+                 gateway.get_machine_units, gateway._quiet_tol, gateway._link_facts,
                  gateway._TOOL_META_RETRY_S)
 
         def restore():
             (gateway._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gateway._quiet_from,
              gateway._HB_STALL_SEC, gateway.load_tool_library_marked, gateway._tool_meta_version,
-             gateway.get_machine_units, gateway._quiet_tol, gateway._declared_linear_unit,
+             gateway.get_machine_units, gateway._quiet_tol, gateway._link_facts,
              gateway._TOOL_META_RETRY_S) = saved
         self.addCleanup(restore)
         gateway._ADAPTIVE_POLL_ENABLED = True
@@ -369,7 +375,7 @@ class _Route(unittest.TestCase):
         # the fake binding has no INI: no unit is declared and the bound would
         # be 0 (every change counts — the safe default); a mm machine here
         gateway.get_machine_units = lambda: "mm"
-        gateway._declared_linear_unit = lambda ini=None: "mm"
+        gateway._link_facts = _declares("mm")
         gateway._quiet_tol = (object(), 0.0)   # re-read on the first cycle
         if not type(self).real_rule:
             status_runtime.quiet_reason = lambda st, stale, ref, tol, queued: (type(self).reason, ref)
@@ -1028,7 +1034,7 @@ class TheUnitBound(_Route):
     R653 MT-I115): the display's "mm" for an unknown word is no bound."""
 
     def bound_with(self, declared):
-        gateway._declared_linear_unit = lambda ini=None: declared
+        gateway._link_facts = _declares(declared)
         gateway.get_machine_units = lambda: "mm"
         gateway._quiet_tol = (object(), 0.0)   # read again on the first cycle
         with TestClient(gateway.app) as client:
