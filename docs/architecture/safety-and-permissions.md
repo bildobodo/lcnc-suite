@@ -2518,7 +2518,7 @@ Tests: `test_estop_receipt.py`, `test_client_watch.py` (hidden or not × poll, s
 
 ### The status cycle: what fails, and how old it is (status truth stage 3; Codex R810, R811)
 
-**A side part ends alone.** The status cycle (`_status_poller`) polls LinuxCNC and publishes; around that it does work that is no status: the macro folder, the spindle record, the message center's sorting, the surface and compensation data, the idle edge, the preview's decision, the fixture restore, the quiet send's decision, a console line, the poll rate. A fault in any of them used to end the whole cycle before its publication, silently, in every cycle: every screen stood. Each now stands in its own bound (`cycle_parts.PARTS.part(name)`): the fault is traced with its stack (`poller.part_failed`, per part and kind every 10 s with the count in between), the part's result is unknown, the status goes out.
+**A side part ends alone.** The status cycle (`_status_poller`) polls LinuxCNC and publishes; around that it does work that is no status: the macro folder, the spindle record, the message center's sorting, the surface and compensation data, the calibration's and the start's records, the idle edge, the preview's decision, the fixture restore, the quiet send's decision, a console line, the poll rate. A fault in any of them used to end the whole cycle before its publication, silently, in every cycle: every screen stood. Each now stands in its own bound (`cycle_parts.PARTS.part(name)`): the fault is traced with its stack (`poller.part_failed`, per part and kind every 10 s with the count in between), the part's result is unknown, the status goes out.
 
 - *Nothing reads as done before it is.* The points and their bytes, the grid and its bytes are set together after the encoding; `surface_initialized`, `grid_initialized` and `last_comp_hal_ver` after that.
 - *Messages no one could sort prove nothing*: the batch is given up at the settle (a loss act), like any other consumer's failure.
@@ -2532,6 +2532,30 @@ Tests: `test_estop_receipt.py`, `test_client_watch.py` (hidden or not × poll, s
 **A command is judged on a status of now.** The publication carries when its poll was asked for (`t_poll`) and which Link it read; `_shared_status` and `_published` change in one step. Older than 2 s — the page's own bound — or of another Link, `_age_refusal` refuses every command with a state requirement: "Status not current — wait". Open: `STATELESS_GATES`, the stop class, `machine_off`. A `jog_change` keeps its stop half. The question at the write stays as it was.
 
 Tests: `test_status_cycle.py` (each part thrown in every cycle, over the app; the core; the watch), `test_status_age.py` (the table over `COMMAND_GATES`).
+
+### The status cycle waits for no file (status truth stage 3, G2; Codex R811)
+
+A read in the status cycle is as slow as its disk: a program on a share that is gone held up the status, and with it every stop's effect on the screen, until the kernel gave up. So **the cycle asks for a file, and reads none**. `side_read.SideRead(name, read, refresh_s)`: `ask(key)` answers at once — the value read for exactly that key, "under way", or why there is none — and the read runs in a daemon thread of its own. One that never comes back holds up no other, not even the next key of its own; four at most are out per kind; one of 5 s is named once (`side_read.stands`), a failed one is tried again after 2 s (`side_read.failed`). Everywhere else the same fact is read here and now (`now(key)`): `_look(side, key)` tells the two apart by `_in_status_cycle()` — the poll's own thread, or the poller's own task.
+
+- *What a value depends on is in its key*: the Link's number, the latest parse job, the publication's version, the scan's number. An answer for another key is none.
+- *Unread is unread.* Until the Link's INI facts have come (`_link_facts`), what they would open is closed, as with an INI that cannot be read. A comparison without its file time decides nothing in that cycle.
+- *Nothing is booked before it is read*: the surface and grid versions, the calibration's migration, the start record's instance.
+- *The page's opening waits for no file either*: its `viewer_init` is built in a thread (`_viewer_init_for`), for at most 0.3 s before the first frame; after that the status goes out without it and a later frame brings it. The unit the calibration is judged by comes from the Link's facts.
+
+| Read | Asked for by | Key |
+|---|---|---|
+| the Link's INI facts | the poll, the frames | the Link |
+| the loaded program's first sight, its load record | the poll | the path as LinuxCNC names it |
+| the macro folder's signature | the macro part | the macro version |
+| the parameter file | the poll | its path |
+| the program's time, the tool table's time | the idle edge, the mid-run edge | the latest parse job; the published version |
+| the tool of a pending change | the poll | the tool, the metadata's version |
+| surface points, compensation grid | their parts | the Link, the scan, the reader's grid version |
+| the start record's instance | its part | the Link |
+
+**Not covered.** A command's handler still reads where it stands, some of it on the event loop: a dead share under a load holds up that load, and what it reads on the loop holds up the status too. `/proc` is read as before (the kernel's memory). The settings store's lock is held through its file write.
+
+Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, stat, INI and process start in the cycle and on the loop at a page's opening, with a program, a published preview, a failed one, a run, a pending tool change; and every file of the machine standing still while the status goes on.
 
 ### The last screen: the HAL heartbeat ends 3 s after the last sign of life (operator 2026-12-16; Codex R708)
 

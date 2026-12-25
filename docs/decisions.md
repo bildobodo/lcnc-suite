@@ -13298,6 +13298,20 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What changes for the operator.** A fault in the preview, the surface data or a macro folder no longer freezes the display. If the display does stop, the banner says "Status stopped — restart the suite"; the hardware E-Stop is the way to stop the machine then.
 
-**Limits.** Files are still waited for inside the cycle (G2), and a jog's renewal does not yet name the status it was held on (S4b).
+**Limits.** A jog's renewal does not yet name the status it was held on (S4b).
 
 **Tests.** `test_status_cycle.py`, `test_status_age.py`, `statusStore.test.ts`, `status-truth.spec.ts`.
+
+## 2026-12-25 — The status cycle asks for its files, it reads none (status truth stage 3, G2; Codex R811)
+
+**What was open.** Some twenty places of the status cycle opened, stat'ed or parsed a file: the INI, the program, the tool table, the parameter file, the macro folder, the scan's points. Each is quick on a healthy disk. With the program on a share that is gone, the status stood until the kernel gave up, and nothing said why.
+
+**Decision.** One helper (`side_read.py`): the cycle asks and has its answer at once, the read runs beside it under a key that carries what the value depends on. A test puts a wire on every file call of the cycle and fails on the first.
+
+**Rejected.** A time limit around each read: a thread in the kernel cannot be ended, the pool fills up. One reader task for everything: one dead share would hold up the INI too. A last value while the new one is unread, without its key: the old program's time under the new program's name.
+
+**What changes for the operator.** Nothing on a healthy machine. When a file or a share does not answer, the display goes on; what depends on that file stays closed or unshown until it answers.
+
+**Limits.** A command's handler still reads where it stands. Which of those run on the event loop is for the refactoring.
+
+**Tests.** `test_side_read.py`, `test_cycle_reads.py`.
