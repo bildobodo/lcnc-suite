@@ -13328,7 +13328,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Decision.** Every start, change and renewal names the number of the status the page has adopted. The gateway knows when that status was polled and that it was sent to this page. Only a newer number extends the jog: to half a second after its receipt, and never past 1.5 s after the poll.
 
-**Measured** (a real page on the VM's LinuxCNC, eight short presses from rest and one of 4 s in each case, no jog ended by the gateway): what was left of the half second when the next picture extended it — at least 0.30 s plain, 0.24 s with the browser slowed twelve times, 0.23 s with 120–200 ms of delay each way. The oldest picture named was 0.46 s old. The first run had left 0.19 s: at rest the controller is asked five times a second, and a jog waited for the next look. Its first frame ends that rest now.
+**Measured** (a real page on the VM's LinuxCNC, eight short presses from rest and one of 4 s in each case, no jog ended by the gateway): what was left of the half second when the next picture extended it — at least 0.30 s plain, 0.21 s with the browser slowed twelve times, 0.15 s with 120–200 ms of delay each way (the smaller of two runs). The oldest picture named was 0.48 s old. The first run had left 0.19 s: at rest the controller is asked five times a second, and a jog waited for the next look. Its first frame ends that rest now.
 
 **Rejected.** A page that judges the age alone: it cannot see the network's part. A clock compared between page and gateway: two clocks, a third thing to prove. Ending the jog at the first repeated number: a renewal comes every 100 ms, a page on a slow computer draws less often.
 

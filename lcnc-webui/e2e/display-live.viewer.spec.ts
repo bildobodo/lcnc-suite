@@ -165,14 +165,17 @@ const safetyCmds = async () => ((await ctl({ op: "lastCmds" })) as { cmds: Array
 /** The page receives a status and draws nothing until the returned call. Its
  *  clock stands with it: the picture is OLDER than what was received, never old
  *  by age — past 2 s the page shows "values not current" and the key reads
- *  E-Stop again (another rule, status-truth.spec), however slow the test runs. */
+ *  E-Stop again (another rule, status-truth.spec), however slow the test runs.
+ *  A frame already asked for when it stops is drawn first: a status of the
+ *  idle cadence may have asked for it, and it draws the newest one received. */
 async function receivedNotShown(page: Page, what: { armed: boolean; data: Record<string, unknown> }) {
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const w = window as unknown as { __draw: () => void }, raf = window.requestAnimationFrame.bind(window), held: FrameRequestCallback[] = [];
     const now = performance.now, at = performance.now();
     window.requestAnimationFrame = cb => -held.push(cb);
     performance.now = () => at;
     w.__draw = () => { performance.now = now; window.requestAnimationFrame = raf; held.forEach(cb => raf(cb)); };
+    await new Promise(drawn => raf(drawn));
   });
   await ctl({ op: "raw", frame: { type: "status_delta", ...what, errors: [[6, "received, not shown"]] } });
   await expect.poll(() => page.evaluate(() => Object.values(localStorage).some(x => x.includes("received, not shown")))).toBe(true);
