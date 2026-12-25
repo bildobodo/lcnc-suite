@@ -6,6 +6,7 @@ import builtins
 import contextlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -21,6 +23,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import settings_store  # noqa: E402
 import side_read  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 from link_fixture import FakeConnection, load_program, raw_status, swap_connection  # noqa: E402
@@ -427,12 +430,78 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                                 "an open page's status goes on")
             self.assertFalse(gate.is_set())
 
+    def test_a_save_on_a_disk_that_hangs_holds_up_no_status(self):
+        """Codex R819 MT-I304: the first save's version sends the status cycle
+        for the calibration record while the second one writes."""
+        token, let_go, begun = "e" * 32, threading.Event(), threading.Event()
+        self.addCleanup(let_go.set)
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = Path(d) / "settings.json"
+        store = settings_store.SettingsStore(path, gateway._current_ini_path)
+        real, writes = settings_store.atomic_write_bytes, []
+
+        def disk(name, data):
+            if str(name) == str(path):
+                writes.append(store.version)
+                if len(writes) == 2:
+                    begun.set()
+                    let_go.wait(10)
+            return real(name, data)
+
+        def put(section, rev):
+            return client.put(f"/settings/{section}", json={"data": {}, "base_rev": rev},
+                              headers={"X-Device-Token": token}).status_code
+        with a_loaded_machine(), patch.object(gateway, "_settings_store", store), \
+                ws_worker.TestClient(gateway.app) as client:
+            store.save_device(settings_store.token_hash(token), "test", None)
+            store.migrate_calibration("mm", lambda: None, ini=gateway._current_ini_path())
+            with client.websocket_connect("/ws") as ws, ThreadPoolExecutor(1) as saver:
+                ws.send_json({"cmd": "hello", "session": "s", "device_token": token, "resume_armed": False})
+                ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 1})
+                revs = ws_worker._drain(ws, 5, stop=lambda f: f.get("type") == "settings_init")[-1][1]["revs"]
+                with patch.object(settings_store, "atomic_write_bytes", disk):
+                    saved = saver.submit(lambda: [put(s, revs[s]) for s in ("viewer", "display")])
+                    self.assertTrue(ws_worker._until(begun.is_set))
+                    at, gen = time.monotonic(), gateway._published.gen
+                    ws.send_json({"cmd": "heartbeat"})
+                    got = [(t - at, f.get("type")) for t, f in ws_worker._drain(ws, 1.5, hb_every=0)]
+                    gen = gateway._published.gen - gen
+                    let_go.set()
+                    self.assertEqual(saved.result(10), [200, 200])
+            self.assertEqual(writes[:2], [writes[0], writes[0] + 1], "the case: a new version, then the held write")
+            self.assertGreater(gen, 5, "the poller goes on")
+            self.assertTrue([t for t, k in got if k == "pong" and t < 1], "and the readers")
+            self.assertTrue([t for t, k in got if k in ("status", "status_delta") and t > 0.5], "and the page's picture")
+
+    def test_a_command_waits_for_the_switches_beside_the_loop(self):
+        store = gateway._settings_store
+
+        async def check():
+            seen = []
+
+            async def impl(msg, _armed, _key):
+                seen.append((msg["cmd"], store.switching))
+                return {"ok": True}
+            with patch.object(gateway, "_cmd_lock", None), patch.object(gateway, "_handle_command_impl", impl), \
+                    patch.object(store, "switching", True):
+                stop = gateway.handle_command({"cmd": "jog_stop"}, True)
+                self.assertTrue((await asyncio.wait_for(stop, 2))["ok"], "a stop never waits")
+                command = asyncio.create_task(gateway.handle_command({"cmd": "probe_run"}, True))
+                await asyncio.sleep(0.1)
+                self.assertEqual(seen, [("jog_stop", True)])
+                store.switching = False
+                await asyncio.wait_for(command, 2)
+                self.assertEqual(seen[1:], [("probe_run", False)])
+        with a_loaded_machine():
+            asyncio.run(check())
+
     def test_no_direct_settings_store_call_is_left_in_the_shared_pool(self):
         with open(gateway.__file__, encoding="utf-8") as f:
             text = f.read()
         store = r"(_settings_store\.|load_settings|save_settings_section|settings_view|connection_settings_view)"
         self.assertEqual(re.findall(r"to_thread\(\s*" + store, text), [])
-        self.assertGreater(len(re.findall(r"_in_page_pool\(\s*" + store, text)), 10)
+        self.assertGreater(len(re.findall(r"_in_(?:page_pool|settings_write)\(\s*" + store, text)), 10)
 
     def test_a_look_at_an_earlier_instance_ends_no_later_connection(self):
         with a_loaded_machine():

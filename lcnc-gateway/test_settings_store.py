@@ -1,14 +1,17 @@
 """Unit tests for settings_store (issue #33; device profiles, settings split
 R334–R337). Pure — a temp file + an injected INI-key callable; no
 linuxcnc/gateway import."""
+import contextlib
 import errno
 import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import settings_store
 from settings_store import (CONFIRMED_DEVICE_SECTIONS, DEVICE_SECTIONS, FREE_SECTIONS, STRICT_SECTIONS,
                             MACHINE_SECTIONS, VALID_SECTIONS, DeviceExists, SettingsStore, Stale,
                             UnknownDevice, section_needs_arm, token_hash)
@@ -28,6 +31,26 @@ class _Base(unittest.TestCase):
     def tearDown(self):
         if self.path.exists():
             self.path.unlink()
+
+    @contextlib.contextmanager
+    def held_write(self):
+        """The disk holds the first write until `let_go`: (it began, let_go)."""
+        begun, let_go, real = threading.Event(), threading.Event(), settings_store.atomic_write_bytes
+
+        def disk(path, data):
+            begun.set()
+            let_go.wait(10)
+            return real(path, data)
+        with patch("settings_store.atomic_write_bytes", disk):
+            yield begun, let_go
+
+    def in_time(self, read):
+        got = []
+        t = threading.Thread(target=lambda: got.append(read()), daemon=True)
+        t.start()
+        t.join(2)
+        self.assertTrue(got, "the read waits for the write")
+        return got[0]
 
     def save(self, section, data, device=None, writer="w1", store=None):
         """A save on the section's current revision."""
@@ -106,6 +129,66 @@ class TestMachineSections(_Base):
         self.assertEqual(self.file_entry()["keyboard"], {"abort": "F8"})
         self.assertEqual(SettingsStore(self.path, lambda: "ini-A").load(), {"keyboard": {"abort": "F8"}})
         self.assertEqual(self.store.view_for(None)["revs"]["keyboard"], 1)
+
+    def test_no_read_waits_for_a_write(self):
+        """Codex R819 MT-I304: the disk does not answer a write — every read
+        goes on with the state from before it, and has the new one after."""
+        pid = self.device(TOK_A)
+        self.save("viewer", {"a": 1}, device=pid)
+        self.save("toolsetter", {"x": 1})
+        self.store.migrate_calibration("mm", lambda: None, ini="ini-A")
+        st, v = self.store, self.store.version
+        reads = {
+            "load": st.load, "section": lambda: st.load_section("toolsetter"), "switches": st.features,
+            "view": lambda: st.view_for(pid), "device": lambda: st.find_device(TOK_A), "list": st.list_devices,
+            "calibration": st.calibration,
+        }
+        before = {n: r() for n, r in reads.items()}
+        with self.held_write() as (begun, let_go):
+            w = threading.Thread(target=lambda: self.save("viewer", {"a": 2}, device=pid))
+            w.start()
+            self.addCleanup(w.join, 5)
+            self.addCleanup(let_go.set)
+            self.assertTrue(begun.wait(5))
+            for n, r in reads.items():
+                with self.subTest(n):
+                    self.assertEqual(self.in_time(r), before[n])
+            self.assertEqual(st.version, v)
+            let_go.set()
+            w.join(5)
+        self.assertEqual((st.view_for(pid)["settings"]["viewer"], st.version), ({"a": 2}, v + 1))
+
+    def test_the_switches_wait_for_their_own_save(self):
+        """Its admission asks whether a command runs: a command that began
+        after it reads what this save stores."""
+        off = {**self.store.features(), "probing": False}
+        at_admission = []
+        with self.held_write() as (begun, let_go):
+            rev = self.store.view_for(None)["revs"]["features"]
+            w = threading.Thread(target=lambda: self.store.save_section(
+                "features", off, base_rev=rev, admit=lambda: at_admission.append(self.store.switching)))
+            w.start()
+            self.addCleanup(w.join, 5)
+            self.addCleanup(let_go.set)
+            self.assertTrue(begun.wait(5))
+            self.assertEqual((at_admission, self.store.switching), ([True], True))
+            got = []
+            r = threading.Thread(target=lambda: got.append(self.store.features()["probing"]))
+            r.start()
+            r.join(0.2)
+            self.assertEqual(got, [], "waits")
+            let_go.set()
+            r.join(5)
+            w.join(5)
+        self.assertEqual((got, self.store.switching), ([False], False))
+
+        def refuse():
+            raise PermissionError("no")
+        with self.assertRaises(PermissionError):
+            self.store.save_section("features", off, base_rev=rev + 1, admit=refuse)
+        self.assertFalse(self.store.switching, "a refused one is over")
+        self.save("machine", {}, None)
+        self.assertFalse(self.store.switching)
 
     def test_failed_first_write_leaves_the_section_absent(self):
         with patch("settings_store.atomic_write_bytes", side_effect=OSError(errno.ENOSPC, "full")):

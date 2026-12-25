@@ -198,9 +198,17 @@ class SettingsStore:
         self._on_dropped = on_dropped
         # Serializes RMW from BOTH the WS save path and the REST save/reset
         # routes (the latter not under _cmd_lock) — threading.Lock because the
-        # guarded methods run in executor threads (#24).
+        # guarded methods run in executor threads (#24). The READS take none:
+        # a write is prepared on a copy and `_cache` is REPLACED once it is on
+        # the disk, never changed in place — what a read finds there is one
+        # state, from before a write or after it, and a disk that does not
+        # answer holds up no reader (Codex R819 MT-I304). A write bumps
+        # `version` last: read BEFORE the value, it never names a newer one.
         self._lock = threading.Lock()
         self._cache: Optional[Dict[str, JsonValue]] = None
+        #: a save of the switches is under way, from before its admission
+        #: (features)
+        self.switching = False
         self._load_failed = False
         self.version = 0
         # Bumped when the device LIST changes (a new, renamed, deleted or
@@ -277,15 +285,24 @@ class SettingsStore:
         """The entry of `ini` — a job's own INI — or of the current one."""
         return _obj(all_data.setdefault(self._ini_key() if ini is None else ini, {}), "this INI's entry")
 
-    def _current(self, ini: Optional[str] = None) -> JsonObject:
-        """The entry of `ini`, else of the current INI, as cached (not a copy
-        — read under the lock, never changed in place)."""
-        return _obj(self._load_all().get(self._ini_key() if ini is None else ini, {}), "this INI's entry")
+    def _stored(self) -> Dict[str, JsonValue]:
+        """What a READ stands on, taken without the lock: the stored state as
+        it is now. Only the process' first read takes it (the file)."""
+        stored = self._cache
+        if stored is None:
+            with self._lock:
+                stored = self._load_all()
+        return stored
+
+    def _current(self, all_data: Dict[str, JsonValue], ini: Optional[str] = None) -> JsonObject:
+        """The entry of `ini`, else of the current INI, in `all_data` (not a
+        copy — never changed in place)."""
+        return _obj(all_data.get(self._ini_key() if ini is None else ini, {}), "this INI's entry")
 
     def _read_entry(self) -> JsonObject:
         """The current INI's entry with its device part — a COPY (a read
         never writes; the migration lands with the next write)."""
-        entry = copy.deepcopy(self._current())
+        entry = copy.deepcopy(self._current(self._stored()))
         self._v2(entry)
         return entry
 
@@ -337,27 +354,30 @@ class SettingsStore:
         that is an object. One that is not (a save took any JSON value before
         2a — `machine: null` stopped the status loop of every client that
         connected) is left out, as if never saved."""
-        with self._lock:
-            entry = self._current()
-            out: Dict[str, JsonObject] = {}
-            for s in MACHINE_SECTIONS:
-                value = entry.get(s)
-                if isinstance(value, dict):
-                    out[s] = copy.deepcopy(value)
-            return out
+        entry = self._current(self._stored())
+        out: Dict[str, JsonObject] = {}
+        for s in MACHINE_SECTIONS:
+            value = entry.get(s)
+            if isinstance(value, dict):
+                out[s] = copy.deepcopy(value)
+        return out
 
     def load_section(self, section: str) -> JsonValue:
-        """One MACHINE section of the current INI config — a copy read under
-        the lock (P2: what a program start chooses and binds; a save in
-        another thread lands before or after it, never half)."""
-        with self._lock:
-            return copy.deepcopy(self._current().get(section))
+        """One MACHINE section of the current INI config — a copy (P2: what a
+        program start chooses and binds; a save in another thread lands before
+        or after it, never half)."""
+        return copy.deepcopy(self._current(self._stored()).get(section))
 
     def features(self) -> Dict[str, bool]:
-        """The switches as they act now (features.features_of) — read under
-        the lock, so a save lands before or after it, never half."""
-        with self._lock:
-            return features_of(self._current().get("features"))
+        """The switches as they act now (features.features_of). The one read
+        that WAITS — for a save of the switches: its admission asks whether a
+        command runs, so a command that began after it must read what it
+        stores (`switching` stands before that question; a command holds
+        _cmd_lock before it looks here)."""
+        if self.switching:
+            with self._lock:
+                return features_of(self._current(self._load_all()).get("features"))
+        return features_of(self._current(self._stored()).get("features"))
 
     def view_for(self, device_id: Optional[str]) -> JsonObject:
         """What one client sees, flat as schema 1 (the client's sections keep
@@ -365,40 +385,38 @@ class SettingsStore:
         template's (every device section present, simulation off) for a
         client without a profile. `revs` names each section's revision,
         `device` the profile ({"id": None} = no profile)."""
-        with self._lock:
-            entry = self._read_entry()
-            v2 = _obj(entry["_v2"], "the device part")
-            settings: JsonObject = {s: entry[s] for s in MACHINE_SECTIONS if s in entry}
-            macros = settings.get("macros")
-            if isinstance(macros, dict):
-                settings["macros"] = {k: v for k, v in macros.items() if k != "bar"}
-            probe = settings.get("probe")
-            if isinstance(probe, dict):
-                # what a page saved, not what the file keeps for the migration:
-                # a beacon save is confirmed by an EQUAL section in the view
-                settings["probe"] = _without_offset(probe)
-            machine_revs = _obj(v2.get("revs"), "the machine revisions")
-            revs: JsonObject = {s: to_int(machine_revs.get(s, 0)) for s in MACHINE_SECTIONS}
-            profile = self._profile(v2, device_id) if device_id else None
-            device: JsonObject
-            if profile is not None:
-                settings.update(_obj(profile.get("sections"), f"device {device_id}'s sections"))
-                profile_revs = _obj(profile.get("revs", {}), f"device {device_id}'s revisions")
-                revs.update({s: to_int(profile_revs.get(s, 0)) for s in DEVICE_SECTIONS})
-                device = {"id": device_id, "name": profile.get("name", "")}
-            else:
-                settings.update(self._fresh_device_sections(v2))
-                revs.update({s: 0 for s in DEVICE_SECTIONS})
-                device = {"id": None, "name": ""}
-            return {"settings": settings, "revs": revs, "device": device}
+        entry = self._read_entry()
+        v2 = _obj(entry["_v2"], "the device part")
+        settings: JsonObject = {s: entry[s] for s in MACHINE_SECTIONS if s in entry}
+        macros = settings.get("macros")
+        if isinstance(macros, dict):
+            settings["macros"] = {k: v for k, v in macros.items() if k != "bar"}
+        probe = settings.get("probe")
+        if isinstance(probe, dict):
+            # what a page saved, not what the file keeps for the migration:
+            # a beacon save is confirmed by an EQUAL section in the view
+            settings["probe"] = _without_offset(probe)
+        machine_revs = _obj(v2.get("revs"), "the machine revisions")
+        revs: JsonObject = {s: to_int(machine_revs.get(s, 0)) for s in MACHINE_SECTIONS}
+        profile = self._profile(v2, device_id) if device_id else None
+        device: JsonObject
+        if profile is not None:
+            settings.update(_obj(profile.get("sections"), f"device {device_id}'s sections"))
+            profile_revs = _obj(profile.get("revs", {}), f"device {device_id}'s revisions")
+            revs.update({s: to_int(profile_revs.get(s, 0)) for s in DEVICE_SECTIONS})
+            device = {"id": device_id, "name": profile.get("name", "")}
+        else:
+            settings.update(self._fresh_device_sections(v2))
+            revs.update({s: 0 for s in DEVICE_SECTIONS})
+            device = {"id": None, "name": ""}
+        return {"settings": settings, "revs": revs, "device": device}
 
     def find_device(self, token: object) -> Optional[str]:
         """The public id of the profile this token belongs to — None for an
         unknown or malformed token. Never creates one."""
         if not valid_token(token):
             return None
-        with self._lock:
-            return self._profile_by_token(_obj(self._read_entry()["_v2"], "the device part"), token)
+        return self._profile_by_token(_obj(self._read_entry()["_v2"], "the device part"), token)
 
     def list_devices(self) -> List[JsonObject]:
         """Every profile of this INI as the device list shows it — never the
@@ -408,18 +426,17 @@ class SettingsStore:
         failed the whole list before 2a). Every profile is a SAVED device —
         one from the time of the automatic profiles too (M8): no "never
         changed" any more."""
-        with self._lock:
-            v2 = _obj(self._read_entry()["_v2"], "the device part")
-            out: List[JsonObject] = []
-            for pid, raw in self._devices(v2).items():
-                p = _obj(raw, f"device profile {pid}")
-                sim = _obj(p.get("sections", {}), f"device {pid}'s sections").get("simulation")
-                revs = _obj(p.get("revs", {}), f"device {pid}'s revisions")
-                out.append({"id": pid, "name": p.get("name", ""), "created": p.get("created"),
-                            "last_seen": p.get("last_seen"), "last_address": p.get("last_address"),
-                            "simulation": isinstance(sim, dict) and bool(sim.get("enabled")),
-                            "simulation_rev": to_int(revs.get("simulation", 0))})
-            return out
+        v2 = _obj(self._read_entry()["_v2"], "the device part")
+        out: List[JsonObject] = []
+        for pid, raw in self._devices(v2).items():
+            p = _obj(raw, f"device profile {pid}")
+            sim = _obj(p.get("sections", {}), f"device {pid}'s sections").get("simulation")
+            revs = _obj(p.get("revs", {}), f"device {pid}'s revisions")
+            out.append({"id": pid, "name": p.get("name", ""), "created": p.get("created"),
+                        "last_seen": p.get("last_seen"), "last_address": p.get("last_address"),
+                        "simulation": isinstance(sim, dict) and bool(sim.get("enabled")),
+                        "simulation_rev": to_int(revs.get("simulation", 0))})
+        return out
 
     # ---- writes -------------------------------------------------------
 
@@ -592,11 +609,15 @@ class SettingsStore:
                 _obj(profile.get("sections"), f"device {device}'s sections")[section] = data
                 listed = section == "simulation"   # the list's Simulation column
             revs[section] = current + 1
-            if admit is not None:
-                admit()
-            if admit_state is not None and before is not None:   # a machine save (device None)
-                admit_state(before, {s: entry[s] for s in MACHINE_SECTIONS if s in entry})
-            self._save_all(all_data)
+            try:
+                self.switching = section == "features"      # before the admission's questions
+                if admit is not None:
+                    admit()
+                if admit_state is not None and before is not None:   # a machine save (device None)
+                    admit_state(before, {s: entry[s] for s in MACHINE_SECTIONS if s in entry})
+                self._save_all(all_data)
+            finally:
+                self.switching = False
             self._book(key, current + 1, writer)
             self.version += 1
             if listed:
@@ -608,9 +629,8 @@ class SettingsStore:
     def calibration(self, ini: Optional[str] = None) -> Optional[JsonObject]:
         """The stored record of `ini`, else of the current INI (a copy), None
         before its migration."""
-        with self._lock:
-            found = self._current(ini).get(CALIBRATION_SECTION)
-            return copy.deepcopy(found) if isinstance(found, dict) else None
+        found = self._current(self._stored(), ini).get(CALIBRATION_SECTION)
+        return copy.deepcopy(found) if isinstance(found, dict) else None
 
     def migrate_calibration(self, unit: Optional[str], admit: Callable[[], None],
                             *, ini: str) -> Tuple[JsonObject, bool]:
@@ -626,7 +646,7 @@ class SettingsStore:
         A record that exists is never migrated again."""
         key = _job_ini(ini)
         with self._lock:
-            found = self._current(key).get(CALIBRATION_SECTION)
+            found = self._current(self._load_all(), key).get(CALIBRATION_SECTION)
             if isinstance(found, dict):
                 return copy.deepcopy(found), False
             all_data = copy.deepcopy(self._load_all())

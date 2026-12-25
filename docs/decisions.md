@@ -13316,6 +13316,8 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **After Codex R818.** "Status stopped" promised that only stops go out, but a picture published before the standstill and received late counted as current: the E-Stop key would have sent Reset. The message now closes every decision until a picture proven younger is shown. And the settings were still read in the pool the file reads share: a page did not open, and an open one lost its picture whenever another device saved something. They have a pool of their own.
 
+**After Codex R819.** The store's lock was held through the whole write, and the status cycle asked for the calibration under it — on the event loop: a settings disk that did not answer stopped the poller, every page and the heartbeat, and a stopped heartbeat is an E-Stop. A longer list of pools would have moved the wait, not ended it. The store never changed its state in place, so its reads need no lock at all; only the switches keep the wait, because their save is refused while a command runs and counts on the next command reading the result. The test of the gliding list looked at the real clock and took a jump of three rows for a slow frame: it goes frame by frame on a standing clock now.
+
 **Limits.** A command's handler still reads where it stands. Which of those run on the event loop is for the refactoring.
 
 **Tests.** `test_side_read.py`, `test_cycle_reads.py`.

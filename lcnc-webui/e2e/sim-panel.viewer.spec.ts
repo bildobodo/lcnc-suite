@@ -11,7 +11,6 @@ import { readFileSync } from "node:fs";
 import { ctl } from "./ctl";
 import { openLayout, PROFILES, VIEWPORTS, settleLayout } from "./layout-fixtures";
 import { openSimTab, simLine, simShow, simStepBtn } from "./simTab";
-import { GLIDE } from "../src/codeGlide";
 import { FIRST_ROWS } from "../src/viewer/simListRange";
 import { withLimitRuns } from "./limitRuns";
 import { fulfillPreview, loadOf, publishFile, routeText } from "./programFixture";
@@ -480,6 +479,7 @@ test("the list keeps ONE tab stop while it fills around a focus far from the reg
 });
 
 test("a moved window keeps the picture: the row shown before stays where it was, then the list glides (plan 4.4)", async ({ page, context }) => {
+  await page.clock.install();
   await prepare(page, context, "desktop", PREVIEW, false);
   // the list glides (openLayout emulates reduced motion, where it snaps), and
   // the browser's own scroll anchoring is off: the panel keeps the picture
@@ -493,41 +493,37 @@ test("a moved window keeps the picture: the row shown before stays where it was,
   // the last row before the window's margin, shown and settled in the middle of the list
   await page.locator(`.simPanel [data-sim-row="${key(349)}"]`).click();
   await expect(page.locator(`.simPanel [data-sim-row="${key(349)}"]`)).toHaveClass(/shownRow/);
-  const yOf = (k: string) => page.evaluate(k => {
+  const look = () => page.evaluate(k => {
     const sc = document.querySelector(".simPanel .simTable")!, tr = sc.querySelector(`tr[data-sim-row="${k}"]`);
-    return tr ? tr.getBoundingClientRect().top - sc.getBoundingClientRect().top : null;
-  }, k);
-  let last = NaN;
-  await expect.poll(async () => { const y = await yOf(key(349)); const still = y === last; last = y ?? NaN; return still; }, { intervals: [200] }).toBe(true);
-  const y0 = last, rowH = await page.locator(`.simPanel [data-sim-row="${key(349)}"]`).evaluate(e => e.getBoundingClientRect().height);
-  // every frame from here: where that row is, and whether the window has moved
-  await page.evaluate(k => {
-    const w = window as any;
-    w.__frames = [];
-    const tick = (t: number) => {
-      const sc = document.querySelector(".simPanel .simTable")!, tr = sc.querySelector(`tr[data-sim-row="${k}"]`);
-      w.__frames.push({ t, y: tr ? tr.getBoundingClientRect().top - sc.getBoundingClientRect().top : null,
-                        moved: /150 earlier/.test(sc.querySelector(".windowMore")?.textContent ?? "") });
-      if (w.__frames.length < 90) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    return { y: tr ? tr.getBoundingClientRect().top - sc.getBoundingClientRect().top : null,
+             moved: /150 earlier/.test(sc.querySelector(".windowMore")?.textContent ?? "") };
   }, key(349));
-  await simStepBtn(page, "Next collision").click();
+  let last = NaN;
+  await expect.poll(async () => { const { y } = await look(); const still = y === last; last = y ?? NaN; return still; }, { intervals: [200] }).toBe(true);
+  const y0 = last, rowH = await page.locator(`.simPanel [data-sim-row="${key(349)}"]`).evaluate(e => e.getBoundingClientRect().height);
+  // from here the page's clock stands and goes on frame by frame: a loaded PC
+  // draws the same frames (a real clock let one long frame take the whole
+  // step, which is then no different from a jump — Codex R819 MT-I305)
+  // (the button first: under a standing clock a locator's action would wait
+  // on the page's animation frames)
+  const next = (await simStepBtn(page, "Next collision").elementHandle())!;
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  expect((await look()).y, "at rest").toBe(y0);
+  await next.evaluate(b => (b as HTMLElement).click());
+  const frames: Array<{ y: number | null; moved: boolean }> = [];
+  for (let i = 0; i < 40; i++) { await page.clock.runFor(16); frames.push(await look()); }
   await expect(page.locator(".simPanel .windowMore"), "the next row passed the margin: the window moved").toHaveText(["150 earlier", "450 later"]);
-  await expect.poll(() => page.evaluate(() => (window as any).__frames.length)).toBe(90);
-  const frames: Array<{ t: number; y: number | null; moved: boolean }> = await page.evaluate(() => (window as any).__frames);
-  const at = frames.findIndex(f => f.moved);
-  expect(at, "a frame after the move").toBeGreaterThan(0);
-  expect(Math.abs(frames[at]!.y! - y0), "the first frame after the move: the row where it was").toBeLessThan(3);
-  let judged = 0;
-  for (let i = at + 1; i < frames.length; i++) {
-    // after two thirds of its time the step, slowing in, is within 4 % of its
-    // end: a frame that long shows no difference to a jump (a loaded PC, 2026-12-25)
-    if (frames[i]!.t - frames[i - 1]!.t >= GLIDE.stepMs * 2 / 3) continue;
-    judged++;
-    expect(Math.abs(frames[i]!.y! - frames[i - 1]!.y!), `frame ${i}: a glide, never a jump`).toBeLessThan(rowH);
+  expect(frames.map(f => f.y), "the row is there in every frame").not.toContain(null);
+  const at = frames.findIndex(f => f.moved), ys = frames.slice(at).map(f => f.y!);
+  expect(at, "the window moved in a frame").toBeGreaterThanOrEqual(0);
+  expect(Math.abs(ys[0]! - y0), "the first frame after the move: the row where it was").toBeLessThan(3);
+  const rest = y0 - rowH, between = ys.filter(y => y < y0 - 3 && y > rest + 3);
+  expect(Math.abs(ys.at(-1)! - rest), "at rest again, one row further").toBeLessThanOrEqual(1);
+  expect(between.length, `pictures on the way: ${ys.slice(0, 10).join(" ")}`).toBeGreaterThanOrEqual(1);
+  for (let i = 1; i < ys.length; i++) {
+    expect(ys[i]! - ys[i - 1]!, `frame ${i}: never back`).toBeLessThanOrEqual(1);
+    expect(ys[i - 1]! - ys[i]!, `frame ${i}: a glide, never a jump`).toBeLessThan(rowH - 3);
   }
-  expect(judged, "frames short enough to tell a glide from a jump").toBeGreaterThan(20);
 });
 
 // Operator 2026-10-19 (live, haus.ngc): with a row shown, the list could not

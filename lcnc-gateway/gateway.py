@@ -3984,15 +3984,22 @@ _instance_look = SideRead("instance", _look_at_instance, refresh_s=_INSTANCE_LOO
 #: status of an open one (Codex R817 MT-I298, R818 MT-I303)
 _connect_pool = ThreadPoolExecutor(1, "lcnc-connect")
 _page_pool = ThreadPoolExecutor(2, "page")
+#: the store's WRITES (a save, a device's binding): one after the other anyway
+#: (its lock), and on a disk that does not answer they take no reader's thread
+_settings_write_pool = ThreadPoolExecutor(1, "settings-write")
 
 
 async def _in_page_pool(fn: Callable[..., Any], *args: Any) -> Any:
-    """asyncio.to_thread for the settings store's calls a page's opening, its
-    hello, its status loop or a save waits for (the camera's switch and the
-    calibration record are no part of those). The store's own lock still orders
-    them: a write that holds it holds up the reads behind it."""
+    """asyncio.to_thread for the settings store's READS a page's opening or
+    its status loop waits for: they wait for no write (settings_store)."""
     context = contextvars.copy_context()
     return await asyncio.get_running_loop().run_in_executor(_page_pool, lambda: context.run(fn, *args))
+
+
+async def _in_settings_write(fn: Callable[..., Any], *args: Any) -> Any:
+    """asyncio.to_thread for a page's writes into the settings store."""
+    context = contextvars.copy_context()
+    return await asyncio.get_running_loop().run_in_executor(_settings_write_pool, lambda: context.run(fn, *args))
 
 
 def _on_instance_ended(where: str) -> None:
@@ -5678,10 +5685,10 @@ async def _save_settings(section: str, data, admit, *, device=None, base_rev=Non
     call = lambda: save_settings_section(section, data, admit, device=device,  # noqa: E731
                                          base_rev=base_rev, writer=writer)
     if section != "features":
-        return await _in_page_pool(call)
+        return await _in_settings_write(call)
     try:
         async with _get_source_lock():
-            rev = await _thread_to_end(asyncio.ensure_future(_in_page_pool(call)))
+            rev = await _thread_to_end(asyncio.ensure_future(_in_settings_write(call)))
     except asyncio.CancelledError:
         # the write ran to its end (_thread_to_end): a committed camera OFF
         # still ends its streams before the cancel goes on (Codex R344)
@@ -5703,8 +5710,8 @@ async def _camera_switched_off() -> None:
 
 
 def _feature_refusal(feature: str) -> Optional[str]:
-    """None while `feature` is on (the server's `features` section, read
-    under the store's lock), else why its job is refused (OP2: the suite's
+    """None while `feature` is on (the server's `features` section; the read
+    waits for a save of the switches), else why its job is refused (OP2: the suite's
     operating function — free MDI and programs are not searched)."""
     try:
         on = _settings_store.features()
@@ -11300,7 +11307,7 @@ async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> 
         client.device_unsaved_hash = h
         client.device_unsaved_address = address
     try:
-        pid = await _in_page_pool(_settings_store.bind, token, address, claim, claim_unsaved)
+        pid = await _in_settings_write(_settings_store.bind, token, address, claim, claim_unsaved)
     except ValueError:
         _trace.emit("device.token_malformed", level="warn", client_id=client_id)
         return
@@ -12024,11 +12031,11 @@ async def _ws_device_command(client, msg: Dict[str, Any]) -> Dict[str, Any]:
             if not isinstance(name, str):
                 # a string (package 3a, R363): anything else cleared the name
                 return _settings_refusal(echo, "Device name missing — type a name")
-            await _in_page_pool(_settings_store.rename_device, target, name, admit)
+            await _in_settings_write(_settings_store.rename_device, target, name, admit)
         elif cmd == "device_reset":
-            await _in_page_pool(_settings_store.reset_device, target, admit)
+            await _in_settings_write(_settings_store.reset_device, target, admit)
         else:
-            await _in_page_pool(_settings_store.delete_device, target, admit)
+            await _in_settings_write(_settings_store.delete_device, target, admit)
     except PermissionError as pe:
         return _settings_refusal(echo, str(pe))
     except _UnknownDevice:
@@ -12100,7 +12107,7 @@ async def _ws_device_save(client, msg: Dict[str, Any]) -> Dict[str, Any]:
                 c.device_unsaved_address = None
                 bound.append(c)
     try:
-        pid = await _in_page_pool(_settings_store.save_device, h, name, client.device_unsaved_address,
+        pid = await _in_settings_write(_settings_store.save_device, h, name, client.device_unsaved_address,
                                       admit, claim)
     except _DeviceSaveRefused as r:
         if str(r) == DEVICE_ALREADY_SAVED:
@@ -13503,8 +13510,8 @@ def _ts_booking_for(client) -> Optional[Dict[str, Any]]:
 
 def _toolsetter_basis() -> Dict[str, Any]:
     """The toolsetter basis a PROGRAM start applies (P2, Codex R308–R309):
-    the server's confirmed `toolsetter` section of the current INI, read under
-    the store's lock and judged by the form's rule (toolsetter_rules). Its
+    the server's confirmed `toolsetter` section of the current INI, one stored
+    state of it, judged by the form's rule (toolsetter_rules). Its
     digest binds it — the section and the INI, never the store's global
     counter (a camera save is no other basis). {"ok": True, "ini", "digest",
     "values": {var: canonical}}, or {"ok": False, "reason", …}: no sync."""
@@ -13562,7 +13569,7 @@ async def _toolsetter_sync(armed: bool, basis: Dict[str, Any],
         return None, note
     # the start's class first (3b-2 B: this may be the start's first write)
     def sync_admit() -> Optional[str]:
-        # the basis read FIRST — the store's lock may wait, and after the
+        # the basis read FIRST — the settings store may wait, and after the
         # image it aged it (Codex R749 MT-I208) — reported after the class
         changed = _basis_refusal(basis)
         return (admit() if admit is not None else None) or changed or _interp_idle_refusal()
@@ -14503,6 +14510,12 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
     token = _tool_jobs_of_command.set(jobs)
     try:
         async with _stop_turn(_place_in_line()) if msg.get("cmd") in _WS_STOP_CMDS else _get_cmd_lock():
+            if msg.get("cmd") not in _WS_STOP_CMDS:
+                # a save of the switches that was admitted before this command
+                # had the lock ends first (settings_store.features): waited
+                # for HERE, not in the read, which would hold up the loop
+                while _settings_store.switching:
+                    await asyncio.sleep(0.005)
             # the command runs on the Link published NOW (package 2b): every
             # write of it, and the tasks it starts, on that one
             with _pinned_link():
@@ -15511,7 +15524,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                 # In this handler: an abort cancels it here too. The chosen
                 # basis, with the skip flag's clear, admitted on it.
                 def values_admit() -> Optional[str]:
-                    # the basis read FIRST (the store's lock — R749 MT-I208),
+                    # the basis read FIRST (the settings store — R749 MT-I208),
                     # reported after the start's class
                     changed = _basis_refusal(basis)
                     return run_admit() or changed or _interp_idle_refusal()
@@ -19072,6 +19085,10 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # rather than waiting for the first WS connect, so the [IDLE] log fires
     # during the pre-first-client window. The poller's `if not _clients`
     # branch sleeps cheaply, so running from boot is harmless.
+    try:
+        await _in_page_pool(load_settings)      # the settings file, once: no status cycle reads it
+    except Exception as e:  # noqa: BLE001 - each reader says it
+        _trace.emit_exc("settings.first_read_failed", e)
     _start_status_poller()
     # The stop lane (central Abort): ONE gateway-owned task writes every
     # Abort / E-Stop from its arrival on, independent of any socket.
