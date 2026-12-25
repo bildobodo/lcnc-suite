@@ -76,6 +76,19 @@ class TestSideRead(unittest.TestCase):
         self.assertFalse(r.ask("a").ready)
         self.assertTrue(self.ready(r, "a"))
 
+    def test_an_answer_that_comes_late_takes_nothing_away(self):
+        """The old question's read ends AFTER the new one's: what is shown
+        stands, and nothing is read a second time."""
+        old, asked = threading.Event(), []
+        self.addCleanup(old.set)
+        r = SideRead("table", lambda k: (asked.append(k), k == "old" and old.wait(20), k)[2], clock=lambda: self.now[0])
+        r.ask("old")
+        self.assertTrue(self.ready(r, "new"))
+        old.set()
+        self.assertTrue(_until(lambda: not r._out))
+        self.assertEqual(r.ask("new"), side_read.Answer(True, "new"))
+        self.assertEqual(sorted(asked), ["new", "old"])
+
     def test_a_value_stands_while_it_is_read_again(self):
         r = self.read(refresh_s=0.25)
         self.assertTrue(self.ready(r, "a"))
