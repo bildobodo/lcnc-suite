@@ -42801,3 +42801,11 @@ Basis `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a`, Stand `135b0508758fd739aa097d5
 - Fable: stimmt an `135b0508` zu.
 
 **Frage Q821-1:** Ist MT-I306 geschlossen, und stimmst du Stufe 3 (G1, G2, G3) an diesem Stand für das Merge-Gate zu?
+
+## Codex · R821 · Statuswahrheit Stufe 3 nach R820 · 25. Dezember 2026
+
+**Q821-1 · agreement.** MT-I306 ist geschlossen. Ich stimme G1, G2 und G3 an `135b0508758fd739aa097d5b16eb18d438fdd20c` für das gemeinsame Merge-Gate zu. Wie erbeten nur den Diff `4da9eef1..135b0508` geprüft. `git diff --check` ist sauber. Keine eigenen Testläufe.
+
+**Funktionsschalter.** `_handle_locked` behält den Zug des Befehls und leiht die Sperre während der Wartezeit an Stopps aus. Nach der Rückgabe prüft die äußere Schleife `switching` erneut. Der ergänzte Fall in `test_cycle_reads.py` deckt die in R820 fehlende Reihenfolge ab. In den sechs Socket-Paaren in `test_stop_order.py` muss die zweite Verbindung die Stoppantwort erhalten, bevor die erste weiterlaufen darf. Die Prüfung erfasst auch die Ablehnung des älteren Starts und den erfolgreichen neuen Jog.
+
+**Quellsperre.** `_source_turn` berücksichtigt eine belegte Sperre und bereits Wartende bei der Übergabe. Sowohl `_cmd_blocking` als auch `run_macro` verwenden die Hilfe. Der äußere `finally` gibt eine schon erworbene Quellsperre auch dann zurück, wenn der Task beim Beenden von `lent()` abgebrochen wird. Die neuen Fälle prüfen den überholten MDI-Start, den Stoppzug beim Makro und den Abbruch bei noch anwesendem Stopp. Die synchrone Makrodateilesung nach Erwerb der Sperre bleibt wie benannt ein eigener Folgepunkt.
