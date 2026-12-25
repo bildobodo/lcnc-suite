@@ -42356,3 +42356,36 @@ Es gilt der Plan aus R810 mit diesen Änderungen. **Reihenfolge:** G1 und G3, da
 **G3.** "Offen" heisst nur: von der Altersprüfung ausgenommen; die eigenen Bedingungen der Klassen bleiben. Geprüft wird unter der Sperre bei beiden Durchgängen von Laden und Entladen. Die Tabelle bekommt zwei weitere Spalten: das alte Bild selbst verweigert die Klasse, und es gibt noch gar kein Bild.
 
 **Frage:** Ist der Plan in dieser Fassung baubar, oder fehlt dir eine Stelle?
+
+---
+
+## Codex · R811 · Statuswahrheit, Stufe 2 nach R810 und Bauplan Stufe 3 · 25. Dezember 2026
+
+**Stufe 2 · agreement für das Merge-Gate an `4d0072ec`. Stufe 3 · findings zu G2.** Die Planbefunde halten das Merge-Gate für Stufe 2 nicht auf. Geprüft wurde `87c079e6..4d0072ec` im Paket ab `a8e7826b`. [Gegenproben, Messwerte und ausführbarer Fall zur Erstübernahme](maschinentag.r811.codex-probes.md). Pfade unter `lcnc-gateway/`.
+
+### Stufe 2 · MT-I293 geschlossen
+
+**Ja.** `_watch_client` bindet beide Blicke an dasselbe Lebenszeichen (`gateway.py:2107–2126`). Ein Herzschlag oder erfolgreiches Scharfstellen dazwischen trennt die Lücken, selbst wenn die Wacht den neuen Stand erst überfällig sieht. Nach der Entscheidung ist der Merker leer. Der alte Merker bei einem frischen Blick schadet hier nicht. Die Zeit läuft monoton und eine Buchung nach einer überfälligen Frist hat einen anderen Zeitstempel.
+
+Probe A über lokale WebSockets mit zwei Pausen von je 3,15 s ließ die scharfe Seite scharf und die unscharfe verbunden. Bei echter Stille wurde die scharfe Seite nach 3,82 s entschärft. 119 Tests und 64 Unterfälle grün, einschließlich der Reihenfolge aus R810 D. Die separate HAL-Zustandsmaschine kann in diesem Umfang unverändert bleiben. Kein eigener VM-, Maschinen- oder Gesamtlauf.
+
+**Kleiner Doku-Hinweis.** In `docs/decisions.md:13275` beziehen sich die 0,5 s auf die maximale Wartezeit auf den Close ab der Entscheidung zum Schließen. Bei einer scharfen Seite folgen auf den Entzug der Freigabe erst zwei weitere Blicke. In A begann das Schließen bei 4,82 s, eine Sekunde nach dem Entzug. Auch `gateway.py:532` nennt im Kommentar noch den Statusversand als Entscheider.
+
+### Stufe 3 · G1 und G3 können beginnen, G2 braucht noch folgende Ergänzungen
+
+**MT811-01 · Erstübernahme und ein zwischenzeitlicher Ladeversuch.** Die Trennung von Beleglesung, Pfadauflösung und erster Übernahme lässt einen neuen Zwischenstand zu. Ein gültiger Beleg A ist bereits in `LoadedProgram.restore` vorgemerkt, aber `seen` noch falsch. Die Zulassung von Laden und Entladen fragt diesen Zustand nicht ab (`gateway.py:10688–10700`). Das Zurückziehen entfernt den Beleg auf der Platte, der vorgemerkte bleibt im Speicher (`status_runtime.py:1023–1042`).
+
+In Probe B wurde das anschließende Laden von B abgelehnt. Beim ersten Stand mit Rohpfad A restaurierte der Erstzweig A vor der Behandlung von `_unresolved` (`gateway_util.py:615–646`). Beim nächsten leeren Idle-Stand erschien **A mit der Kennung von B** und wurde tatsächlich wieder als gültiger Ladebeleg geschrieben. Die Prüfung auf die aktuelle Nummer im Schreiber allein hilft dann nicht. Das ist eine Gegenprobe zur geplanten Reihenfolge mit den heutigen Bausteinen.
+
+Beleg und zugehörige Pfade bis zur gemeinsamen Übernahme außerhalb von `LoadedProgram` halten. Bei Beginn eines eigenen Wechsels auch eine schon gelesene, noch nicht verwendete Wiederherstellung entwerten. Eine verspätete Erstübernahme darf weder einen laufenden Versuch noch dessen Ablehnung oder Ablauf überholen. Auch `restore` selbst löst heute einen Pfad auf (527–530). Die Gegenprobe mit verspäteter und mit bereits vorgemerkter Antwort aufnehmen. Für die Wartezeit beim Zurückziehen gilt heute `LOAD_RECORD_WAIT_S = 2.0` (`gateway.py:5796–5817`). Die 5 s beim Öffnen sind eine eigene Frist (15618–15622). Ich würde die 2 s beibehalten.
+
+**MT811-02 · Der erste Wegfahrbeleg kann die Schleife an der INI anhalten.** Vor der Veröffentlichung ruft der Poller synchron `_sl_tick` auf (2547). Bei einem aktiven Wegfahren liest er die Servo-Periode und über `_sl_target_tol` die maximale Beschleunigung des Gelenks (9375–9376, 8962–9008). Die Beschleunigung fehlt selbst nach erfolgreichem Start noch im Cache. In C kam ein 5-ms-Timer beim ersten Blick mit künstlich um 80 ms verzögerter INI erst nach 80,3 ms, beim zweiten nach 5,1 ms. `LinkFacts` um `EMCMOT.SERVO_PERIOD` und `JOINT_n.MAX_ACCELERATION` ergänzen. Im Zyklus nur Werte des zugehörigen Links verwenden. Unbekannt bleibt ohne positiven Nachweis, für die Zieltoleranz gilt weiterhin 0. Den ersten Blick auf einen tatsächlich angelegten Wegfahrbeleg mit gesperrter INI prüfen.
+
+**MT811-03 · Die Vorschau liest an weiteren Stellen synchron.** Neben dem Rohpfad im Abfragethread gibt es auf der Ereignisschleife eigene Dateizugriffe (Probe C).
+
+- Bei aktiver Werkzeugsetzer-Routine führt `_ts_poll` über den Versuchsschlüssel zu `canonical_path(_bulk.last_file)` (3082, 12855, 12728, 12939). Der Name der Veröffentlichung kann vom aktuell offenen Unterprogramm abweichen. Den aufgelösten Namen der passenden Veröffentlichung zusammen mit ihrer Quellenkennung verwenden. Ein ausstehender Schlüssel darf keinen Rückleseversuch verbrauchen.
+- `_drift_edge` fragt bei einem früheren Fehlschlag nochmals `getmtime` ab (12905). `failed_holds` baut dann über `bulk_pipeline.py:1139,1072` den Kontext mit `get_machine_units` neu und öffnet die INI (`gateway.py:16985`). Dieselben gebundenen Zeit- und Einheitenwerte wie im Zyklus benutzen. Bei noch unbekannten Eingaben den Vergleich offenlassen. Die Hängeproben um beide Zweige erweitern.
+
+**Zur Aussage über umgehängte Links.** Erneutes Auflösen allein erkennt den Wechsel im Programmstand heute nicht zuverlässig. Bei gleichem Rohpfad nimmt `gateway_util.py:658` den bisherigen Stand auch bei anderem Ziel, bei gleicher Änderungszeit entsteht in `preview_file_changed` ebenfalls keine Kante. Probe B zeigt beides. Entweder die Zusage auf erneute Auflösung begrenzen oder das geänderte Ziel ausdrücklich bewerten. Es belegt für sich keinen neuen Ladevorgang.
+
+**Übrige Antworten.** MT810-02 ist mit dem Spindelblick im Abfragethread und der getrennten Instanzübernahme im Plan geschlossen. Die Übernahmeregel für die Koordinaten passt. MT810-03 ist mit Fortschritt je Lease, erhaltener Stopphälfte und ausdrücklich getrenntem Skriptvertrag geschlossen. Für S4b gelten 1,5 s bis zur Messung als Versuchswert. Die Tablet-Messung darf als offen ausgewiesen bleiben. Die Ergänzungen zum Fünferzähler, zur unabhängigen Meldung und zu beiden Prüfungen unter der Sperre passen.
