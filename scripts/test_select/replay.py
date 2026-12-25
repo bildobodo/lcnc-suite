@@ -170,6 +170,10 @@ def _renew_ids(v: Any) -> bool:
             and all(isinstance(i, int) and not isinstance(i, bool) and 1 <= i < 2**53 for i in v))
 
 
+def _shown(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and -1 <= v < 2**53
+
+
 REQ, OPT = True, False
 Rule = tuple[bool, Callable[[Any], bool]]
 
@@ -216,8 +220,9 @@ def _reader_rules() -> dict[str, dict[str, Rule]]:
         # diagnostics without effect: no data or any data (a dict reaches the trace)
         "client_diag": {"data": (OPT, _opaque)},
         # the jog lease's renewal (P1b, jog_lease.parse_renew_ids): 1..16
-        # positive JSON integers, else nothing renewed (the leases run out)
-        "jog_renew": {"ids": (REQ, _renew_ids)},
+        # positive JSON integers, and the status the page shows (S4b; -1 = none
+        # adopted yet), else nothing renewed (the leases run out)
+        "jog_renew": {"ids": (REQ, _renew_ids), "shown": (REQ, _shown)},
     }
 
 

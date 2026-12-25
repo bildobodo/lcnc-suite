@@ -422,6 +422,8 @@ def test_a_reader_frame_without_a_required_field_fails(tmp_path, msg, field):
     ({"cmd": "device_save", "name": "x" * 41}, "name"),
     ({"cmd": "device_save", "name": 5}, "name"),
     ({"cmd": "safety_trip_ack", "id": ""}, "id"),
+    ({"cmd": "jog_renew", "ids": [1], "shown": -2}, "shown"),   # -1 = no status adopted yet
+    ({"cmd": "jog_renew", "ids": [1], "shown": True}, "shown"),
 ])
 def test_a_reader_field_the_reader_refuses_fails(tmp_path, msg, field):
     assert _one(tmp_path, msg) == [f"x.spec.ts › t [retry 0]: {msg['cmd']} the reader refuses ['{field}']"]
@@ -431,6 +433,12 @@ def test_a_device_on_a_machine_section_fails_and_on_a_device_section_passes(tmp_
     assert _one(tmp_path, {"cmd": "save_settings", "section": "machine", "base_rev": 0, "data": {}, "device": "d1"}) \
         == ["x.spec.ts › t [retry 0]: save_settings the reader refuses a device on the machine section 'machine'"]
     assert _one(tmp_path, {"cmd": "save_settings", "section": "viewer", "base_rev": 0, "data": {}, "device": "d1"}) == []
+
+
+def test_a_renewal_names_the_status_it_shows(tmp_path):
+    assert _one(tmp_path, {"cmd": "jog_renew", "ids": [1], "shown": -1}) == []
+    assert _one(tmp_path, {"cmd": "jog_renew", "ids": [1]}) \
+        == ["x.spec.ts › t [retry 0]: jog_renew the reader refuses: missing ['shown']"]
 
 
 def test_a_device_save_is_closed(tmp_path):
