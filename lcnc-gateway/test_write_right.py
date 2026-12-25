@@ -1311,8 +1311,16 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         def stands():
             st.interp_state = linuxcnc.INTERP_IDLE
         claim = object()
+        basis = gateway._status_basis
+
+        def ages():
+            gateway._status_basis = lambda: (time.monotonic() - 3, gateway.current_link())
+
+        def comes_again():
+            gateway._status_basis = basis
         for between, after, why in (
                 (runs, stands, "A program or MDI runs — wait"),
+                (ages, comes_again, gateway.STATUS_NOT_CURRENT),      # stage 3, G3
                 (lambda: claims.append(claim), lambda: claims.remove(claim),
                  "A program or macro is starting or running — wait"),
                 (self.revoke, lambda: None, NOT_ARMED)):

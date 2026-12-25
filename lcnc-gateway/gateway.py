@@ -2260,7 +2260,8 @@ _shared_timing: dict = {}  # poll_ms, errors_ms, parse_ms, poller_ts
 # errors, the client list (rebuilt once, not per client), the probe updates
 # and the trip latch's provenance. A client loop reads it ONCE per frame:
 # whatever the frame awaits while it is built, it never mixes two ticks.
-# None until the first tick. (`_shared_status` stays for the handlers.)
+# None until the first tick. (`_shared_status` stays for the handlers: the
+# same tick's status, set in the same step.)
 _published: Optional["_ws_fanout_mod.StatusPublication"] = None
 _tool_table_version: int = int(time.time())  # bumped at a gateway table write job's end (LinuxCNC shows it), by the file watch and the metadata refresh; per-client trackers in status_loop send a `tool_table_changed` ping so other clients refetch
 
@@ -3154,8 +3155,6 @@ async def _status_poller():
                     asyncio.to_thread(_snapshot_trip, _trip_ts_ns)
                 )
 
-            # The handlers' latest status (the client loops read _published)
-            _shared_status = st
             # Pre-encode the shared `data` dict into msgpack bytes once per tick so
             # each client's envelope encode can splice via msgspec.Raw instead of
             # re-encoding the identical payload N times. Only the `_use_shared`
@@ -3280,9 +3279,10 @@ async def _status_poller():
                     _quiet_held_start = _qnow
                     _quiet_held_counts.clear()
             _gen = _status_gen + 1
+            _shared_status = st        # the handlers' status and the clients' tick: one step
             _t_pub = time.monotonic()
             _published = _ws_fanout_mod.StatusPublication(
-                gen=_gen, status=st, status_dict=status_dict, data_msgpack=_data_msgpack,
+                gen=_gen, status=st, t_poll=t0, link=polled_link, status_dict=status_dict, data_msgpack=_data_msgpack,
                 errors=errs, clients_list=_clients_list, probe_updates=probe_updates,
                 trip_basis={"gen": _gen, "epoch": _TRIP_EPOCH, **_trip_basis_in, "t_pub": _t_pub},
                 poll_cycle=_cycle_of_poll,
@@ -15254,6 +15254,9 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         off = _command_feature_refusal("jog_cont", {"via": msg["via"]} if "via" in msg else {})
         if off:
             return {"ok": False, "error": off}
+        old = _status_refusal()          # its stops are written; a start needs a status of now
+        if old:
+            return {"ok": False, "error": old}
         require_armed(armed)
         blocked = reject_if_auto_running()
         if blocked:
@@ -16671,6 +16674,11 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
     # Denials are bounded + traced — never silently dropped
     # (feedback_no_silent_fallbacks).
     if _shared_status is not None:
+        # a status that is not of now decides nothing (G3) — asked under the
+        # lock, so in both passes of a load or unload
+        _old = _age_refusal(cmd)
+        if _old is not None:
+            return {"ok": False, "error": _old}
         # no stop's gate asks the machine's declaration: none reads it
         _state = (_live_policy_state(armed, _NO_DECL_FACTS) if cmd in _WS_STOP_CMDS
                   else _live_policy_state(armed))
@@ -18331,6 +18339,51 @@ _NO_DECL_FACTS: Dict[str, Any] = {
 
 #: the gates of the stops (always, abort, pause, spindleStop)
 _STOP_COMMAND_GATES = frozenset(COMMAND_GATES[c] for c in STOP_COMMANDS)
+
+
+#: How old the published status may be for a command to be judged on it: the
+#: page's own bound (lcnc-webui ws/statusStore.ts STATUS_MAX_AGE_MS).
+_STATUS_DECIDES_S = 2.0
+STATUS_NOT_CURRENT = "Status not current — wait"
+
+
+def _status_basis() -> Optional[Tuple[Optional[float], Any]]:
+    """When the status the commands are judged on was asked for, and of which
+    Link: the publication it came with. None: no publication carries it."""
+    pub = _published
+    return (pub.t_poll, pub.link) if pub is not None and pub.status is _shared_status else None
+
+
+def _status_refusal() -> Optional[str]:
+    """May a command be judged on the published status? None = yes. A status
+    poll that stands, or a LinuxCNC connection replaced since, leaves the last
+    status in place — it says nothing about now (status truth stage 3, G3)."""
+    basis = _status_basis()
+    if basis is None or basis[0] is None:
+        return STATUS_NOT_CURRENT
+    if basis[1] is not current_link() or time.monotonic() - basis[0] > _STATUS_DECIDES_S:
+        return STATUS_NOT_CURRENT
+    return None
+
+
+#: judged on an old status too, by their own class: a stop never waits for a
+#: status, and the machine's power goes off without one
+_AGE_EXEMPT = _WS_STOP_CMDS | {"machine_off"}
+
+
+def _age_refusal(cmd: str) -> Optional[str]:
+    """`_status_refusal` for the commands whose class asks a state; traced."""
+    gate = COMMAND_GATES.get(cmd)
+    if gate is None or gate in STATELESS_GATES or cmd in _AGE_EXEMPT:
+        return None
+    why = _status_refusal()
+    if why is not None:
+        basis = _status_basis()
+        t_poll = basis[0] if basis is not None else None
+        _trace.emit("ws.command_denied", level="warn", cmd=cmd, reason=why,
+                    age_ms=None if t_poll is None else round((time.monotonic() - t_poll) * 1000),
+                    link_now=basis is not None and basis[1] is current_link())
+    return why
 
 
 def _live_policy_state(armed: bool, facts: Optional[Dict[str, Any]] = None):

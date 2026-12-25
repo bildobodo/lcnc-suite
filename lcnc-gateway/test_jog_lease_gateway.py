@@ -641,6 +641,14 @@ class TestTheChange(_Lease):
         self.assertEqual(r, {"ok": False, "error": jog_lease.JOG_LEASE_DEAD, "expired": True})
         self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
 
+    def test_on_an_old_status_it_only_stops(self):
+        """Status truth stage 3, G3: a stop asks no status, its start does."""
+        self.jog(1, vel=5.0)
+        with mock.patch.object(gateway, "_status_basis", lambda: (time.monotonic() - 3, gateway.current_link())):
+            r = self.change(1, [0], [{"axis": 0, "vel": -5.0}])
+        self.assertEqual((r["ok"], r["error"]), (False, gateway.STATUS_NOT_CURRENT), r)
+        self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
+
     def test_a_connection_whose_end_is_decided_between_the_halves_starts_nothing(self):
         self.jog(1, axis=0)
         msg = self.receive({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": [{"axis": 1, "vel": 5.0}]})

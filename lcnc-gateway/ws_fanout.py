@@ -495,6 +495,11 @@ class StatusPublication:
     clients_list: Any
     probe_updates: Any
     trip_basis: dict
+    # When this tick's STAT poll was asked for (monotonic) and the Link it
+    # read: a command is judged on this status only while both are current
+    # (gateway._status_refusal; status truth stage 3, G3).
+    t_poll: Optional[float] = None
+    link: Any = None
     # The poller cycle this tick's poll BEGAN in (`gateway._poll_cycle`,
     # counted before the poll is dispatched): the show boundary of the
     # visibility epoch compares against it (plan checks v3 §2.1, R516 B).
