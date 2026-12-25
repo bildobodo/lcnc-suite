@@ -13337,3 +13337,15 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **Limits.** What ends is the right to write; the stop's processing and the deceleration come after it. A script that jogs without a lease jogs until its stop, as before. The measurement over a real wireless network with a tablet is owed.
 
 **Tests.** `test_jog_lease.py`, `test_jog_lease_gateway.py`, `jogLease.test.ts`, `jog-lease.spec.ts`; the native case `jog-lease`.
+
+## 2026-12-25 — The event loop runs between two slices of an awaited command
+
+**What happened.** The native soft-limit case failed twice in four runs: the first press of a move-off was refused with "Message reader not running — writes paused". Before such a jog the gateway switches motion to joint mode, which takes 0.25–0.36 s, and LinuxCNC's `wait_complete` holds Python's interpreter lock for its whole wait. The wait is cut into 50 ms slices, but between two of them the event loop got only a moment: its next `select` gives the lock away again, often for the next whole slice. The message reader's pings lay unread past their 0.3 s. One of six older runs, before S4b, shows the same standstill.
+
+**Decision.** Five milliseconds with the lock free after every slice that is not the last. The write itself, the order of the writes and the time a cancel needs stay as they are.
+
+**Measured** on the VM's LinuxCNC, the same case: standstills of the event loop of 0.1 s and more, up to six in a run before (nine runs, the longest 0.24 s), one in six runs after; six of six runs passed. The heartbeat runs in the same loop and gains the same time.
+
+**Rejected.** A longer limit for the message reader: it would hide a reader that really stands. Asking the socket once more before a refusal: it repairs this one consumer and leaves the heartbeat and the jog's renewals waiting.
+
+**Test.** `test_ws_command_worker.py`, `test_the_event_loop_runs_between_two_slices`.
