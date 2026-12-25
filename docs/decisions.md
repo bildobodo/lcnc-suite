@@ -13272,7 +13272,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 - *The HAL enable falls at the receipt*, for every E-Stop, before queues, questions and preemption.
 - *The one order of arrivals says which reset is older* (`Arrivals.estop_came`, `estop_since`). A reset the E-Stop overtook, or whose E-Stop still waits in the lane, ends: "E-Stop pressed — reset again".
 - *One task looks at every connection's deadline*, every 0.5 s, two looks at the same last sign (R810: a count of overdue looks took two pauses for one silence).
-- *A silent page is gone 0.5 s after that decision* (the wait for its close; an armed page is disarmed first and takes two more looks), its close goes on beside it. This ends the contract of `f274ccf5` (it stayed in `_clients` through the library's close, up to 20 s): that held the 26 s while the HAL heartbeat counted open connections; since 2026-12-16 it counts signs of life.
+- *A silent page is gone at most 0.5 s after that decision* (the longest wait for its close; an armed page is disarmed first and takes two more looks), its close goes on beside it. This ends the contract of `f274ccf5` (it stayed in `_clients` through the library's close, up to 20 s): that held the 26 s while the HAL heartbeat counted open connections; since 2026-12-16 it counts signs of life.
 
 **Rejected.** A second counter for E-Stops (an epoch) beside the order of arrivals: two orders can disagree. The question in the write's `admit`: it runs before the last wait, `stopped=` after it. A reset that waits for the E-Stop in the lane: it holds the lock that E-Stop needs. Lowering the enable for an Abort: it would cut the drives where a controlled stop was asked for.
 
