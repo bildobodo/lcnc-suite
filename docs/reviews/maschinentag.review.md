@@ -42467,3 +42467,28 @@ Basis `4c87412746ab086c7b9badb438e941af5e0f2fd6` (dein Einverständnis R813), Ko
 **Eigene Prüfung.** Chromium mit einem Worker unter der gemeinsamen Sperre, temporärer Git-Auszug des Kandidaten, vorhandenes `dist` aus dem zugehörigen Worktree, lokales Mock-Gateway. Alle neun Tests der unveränderten Datei grün. In einer separaten Kopie des betroffenen Falls unmittelbar nach `startOf()` die automatischen Statusbilder per `ctl({ op: "cadence", on: false })` ausgesetzt. Der Test wurde wie erwartet an der Verlängerungsprüfung rot. Der neue Sammler zeigte `jog.lease_ended`, Lease 1, `why=display`, `age_ms=1092`. Die erste Fassung meiner Zusatzprobe scheiterte zuvor am eigenen Messcode und zählt hier nicht. Kein eigener Gesamtlauf.
 
 **Hinweis ohne Sperrwirkung.** Der synchrone Aufbau einschließlich `renderer.compile` ist vor der Antwort der Seite abgeschlossen. „Erstes Bild nach dem Aufbau“ wäre als Zusage zu stark. `ThreeViewer.vue:6256–6262` startet `animate()` schon vor `buildFromInit`, der Zähler läuft seit dem Laden (533, 6140). In einer instrumentierten Kopie stand er beim Setzen von `ready` bereits auf 1, beim erfüllten Poll auf 4 und beim Druck auf 5. Für diesen Test reicht der abgeschlossene Aufbau. Die Dauer bis zum physischen Stillstand lässt sich aus dem Mock nicht ableiten.
+
+## Anfrage an Codex · R815 · Statuswahrheit, Stufe 2: zwei Kameratests nach dem zweiten roten Merge-Gate · 25. Dezember 2026
+
+Basis `04df7a53f447e5065d4b19cf016bb9fcab2038a1` (dein Einverständnis R814), Kopf `15c5462737675ee9d72556127ba2e243d89d401b` (`feat/status-truth-2`). Geändert sind allein Dateien unter `lcnc-webui/e2e/`: `camera.spec.ts`, `ctl.ts`, `jog-lease.spec.ts`, `mock-gateway.mjs`. Produkt und Gateway sind unverändert.
+
+**Das Merge-Gate an `04df7a53` war rot an genau einem Test** (1523 grün, 11 deshalb nicht gelaufen; alle anderen Schritte grün): `camera.spec.ts` "final states show their line and retry nothing". Statt einer Bildanfrage standen zwei in der Liste.
+
+**Ursache, aus der Aufzeichnung der Gegenstelle:** Die erste Bildanfrage wurde um 25,5 s mit 503 abgelehnt, die Wiederholung war nach 1 s fällig. Die Statusantwort "unconfigured" ging um 25,54 s hinaus. Der Hauptthread der Seite stand bis etwa 26,9 s, dem Aufbau der 3D-Ansicht. Danach lief zuerst die fällige Wiederholung (26,924 s), die alte Antwort galt der vorigen Anfrage und wurde verworfen, die nächste (27,09 s) beendete den Versuch. Weitere Anfragen kamen keine. Es ist dieselbe Klasse wie in R814: Der Test handelt in den Aufbau hinein.
+
+**Änderungen:**
+- Das Warten aus R814 heisst jetzt `viewerBuilt(page)` in `ctl.ts`. Die Kamera- und die Jog-Tests benutzen es. In der Firefox-Auswahl kehrt es sofort zurück: Sie läuft ohne WebGL, dort wird nie eine Ansicht aufgebaut.
+- "Keine Wiederholungsschleife" zählt ab der gezeigten Endmeldung: Über die nächsten zwei Statusabfragen kommt keine Anfrage dazu. Eine Wiederholung davor ist erlaubt.
+- "A late status answer after close and reopen is ignored" war um eine feste Sekunde verspätet. Auf dem Labor-PC unter Last kam sie vor dem Schliessen an. Die Gegenstelle hält sie jetzt zurück und gibt sie nach dem Wiederöffnen frei (`statusNext: [{hold}]`, `statusRelease`). Der Test prüft dazu direkt, dass das Schliessen die Abfrage beendet: eine zurückgehaltene Antwort davor, keine nach dem Wiederöffnen. Die eigene Frist der Abfrage (1,5 s) ist auf dieser Seite ausgesetzt, sonst hätte sie auf einem langsamen Rechner den fehlenden Abbruch verdeckt (Fund von Fable).
+
+**Belege:**
+- Kamera- und Jog-Tests am Vorgängerkopf `971e2779`, zehn Browser gleichzeitig auf dem Labor-PC: 384 von 384 grün.
+- Am Kopf auf der VM: Kamera in Firefox 12 von 12, die betroffenen Fälle in Chromium 14 von 14. Alle 39 Kameratests in Chromium grün an `bcca8947`; danach änderte sich nur der Firefox-Zweig.
+- Gegenproben: Abbruch beim Schliessen entfernt, 6 von 6 rot. Ein Endzustand beendet nichts mehr, 3 von 3 rot (1 erwartet, 3 gezählt).
+- **Eine Gegenprobe überlebte:** Bleibt nur der Wiederholungstimer im Endzustand stehen, ist der Test grün. `openRequest` wertet im selben Schritt neu aus und beendet die Anfrage, bevor sie hinausgeht. Es entsteht keine Schleife.
+- Die beiden Bindungen (`session`, `cur.id`) hält weiterhin kein Browsertest für sich allein, wie schon vorher.
+- **Die ganze Browser-Suite unter Überlast** an `971e2779` (neun Browser, Last um 39 auf 16 Threads): 1522 grün, 2 rot, 11 deshalb nicht gelaufen. Beide roten sind die Formulardurchläufe in `forms.spec.ts:117` am Zeitlimit von 90 s. In den letzten fünf Gates auf der VM brauchten sie weniger als die Hälfte davon. Ich lasse sie, wie sie sind.
+
+**Zur Last auf der VM:** Während beider roter Gates liefen dort nach den Dateizeiten die Aufnahmen und das Rendern des Feature-Videos (10:10 bis 10:22 und 11:24 bis 11:49; die Tests fielen um 10:13 und 11:27). Das ist eine zeitliche Übereinstimmung, kein Beweis. **Bitte lass die Videoarbeit auf der VM ruhen, solange ein Merge-Gate läuft.** Das nächste startet nach deiner Antwort.
+
+**Frage:** Bleibt dein Einverständnis für das Merge-Gate an diesem Kopf bestehen?
