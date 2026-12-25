@@ -37,7 +37,7 @@ import {
   handleToolTableChanged, handleViewerGcode, handleViewerGcodeReady, handleViewerInit,
 } from "./ws/bulkData";
 import {
-  book, handleStatusError, handleStatusMessage, handleStartAskVoided, noteBulkData, noteStatusLost,
+  book, handleStatusError, handleStatusMessage, handleStatusStopped, handleStartAskVoided, noteBulkData, noteStatusLost,
   noteFrameSample, noteHeartbeatSent, notePong, pushMessage,
   rebaseStatusDelta, resetOnClose, safetyTrip, noteVisibility, noteConnectionEdge,
 } from "./ws/statusStore";
@@ -414,6 +414,8 @@ function onFrame(data: string | ArrayBuffer, rx?: number) {
       handleStatusMessage(msg, receiptOnPage(rx), typeof rx === "number" ? rx : undefined);
     } else if (msg.type === "status_error") {
       handleStatusError(msg);
+    } else if (msg.type === "status_stopped") {
+      handleStatusStopped(msg);
     } else if (msg.type === "reply") {
       // The hello reply names this connection's key for protected HTTP
       // writes (button gates BG-14); the same for every hello on it.

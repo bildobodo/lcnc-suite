@@ -179,8 +179,9 @@ import soft_limit as _sl
 from jog_lease import LeaseTable as _LeaseTable, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK
 from command_lock import CommandLock
 import status_runtime as _status_runtime_mod
-from status_runtime import StatusPayload
+from status_runtime import PollFailed, StatusPayload
 import bulk_pipeline as _bulk_mod
+from cycle_parts import PARTS as _PARTS
 from calc_lifetime import ActionLedger, Action as _Action, Generation, input_write_class, inflight_outdated
 from tool_store import ToolLibraryStore, ToolLibraryUnreadable
 import tool_proof as _tool_proof_mod
@@ -1617,15 +1618,18 @@ _PHASE_RING_LEN = 256
 _phase_ring: List[Tuple[float, str]] = []
 _phase_ring_idx = 0
 _current_phase: str = "idle"
+_cycle_phase: str = "start"        # the status cycle's own, whatever else set one since
 _phase_started_at: float = 0.0
 
 
 def _set_phase(name: str) -> None:
     """Append a phase marker to the ring and update the current pointer.
     Cheap: append + 2 globals + monotonic()."""
-    global _current_phase, _phase_started_at, _phase_ring_idx
+    global _current_phase, _phase_started_at, _phase_ring_idx, _cycle_phase
     now = time.monotonic()
     _current_phase = name
+    if name.startswith("status_poller."):
+        _cycle_phase = name[len("status_poller."):]
     _phase_started_at = now
     if len(_phase_ring) < _PHASE_RING_LEN:
         _phase_ring.append((now, name))
@@ -2477,8 +2481,8 @@ def _take_messages(raw_errs: Any) -> Tuple[List[Any], Dict[str, float], bool]:
     return errs, probe_updates, surface_scan_done
 
 
-async def _surface_comp_step(st: Any, surface_scan_done: bool) -> None:
-    """The surface scan's and the compensation grid's data for the clients."""
+async def _surface_step() -> None:
+    """The surface scan's data for the clients, and what an INI change voids."""
     # INI-change invalidation (issue #29): if the active INI changed
     # under a persistent gateway, the surface/comp caches hold the
     # previous config's data. Reset the init flags + clear pending/bytes
@@ -2500,87 +2504,73 @@ async def _surface_comp_step(st: Any, surface_scan_done: bool) -> None:
 
     # Startup init: push existing probe-results.txt to new clients on first connect
     if not _bulk.surface_initialized and getattr(_stat_now(), "ini_filename", None):
-        pts = await asyncio.to_thread(_bulk.read_probe_results_file)
-        if pts:
-            _bulk.surface_pending = pts
-            _bulk.surface_bytes = await asyncio.to_thread(
-                _msgspec.msgpack.encode, pts
-            )
-            _bulk.surface_version += 1
+        await _publish_surface_data()
         _bulk.surface_initialized = True
 
-    # Scan completion: re-read file and push updated data to all clients
-    if surface_scan_done:
-        scan_lk = current_link()   # the scan's own connection, before the file is read (stage 3a)
-        pts = await asyncio.to_thread(_bulk.read_probe_results_file)
-        if pts:
-            _bulk.surface_pending = pts
-            _bulk.surface_bytes = await asyncio.to_thread(
-                _msgspec.msgpack.encode, pts
-            )
-            _bulk.surface_version += 1
-        # Tell compensation.py the file is complete and ready to load.
-        # Wrapped: compensation.py may not be loaded in all configs.
-        try:
-            with _follow_up("comp_reload", scan_lk, _CALL_COMP_RELOAD):
-                why_reload = _write_refusal(_CALL_COMP_RELOAD)
-            if why_reload:
-                raise _WriteRefused(why_reload)
-            _note_write()   # the reload bump is a HAL write (Q-F16-1 v3.1 A)
-            await _reader_request("set_p", pin="compensation.reload-req", value=str(int(time.time())))
-        except Exception as e:
-            _trace.emit("comp.reload_req_failed", level="warn",
-                        exc=type(e).__name__, msg=str(e),
-                        hint="compensation.py not loaded?")
-        finally:
-            _note_write()   # …and from the write's end (Codex R653 MT-I119)
 
-    # Comp grid startup init: push existing probe-results-grid.json on first connect
-    if not _bulk.grid_initialized and getattr(_stat_now(), "ini_filename", None):
-        t_read = time.monotonic()
-        grid = await asyncio.to_thread(_bulk.read_comp_grid_file)
-        t_read_done = time.monotonic()
-        if grid:
-            _bulk.grid_pending = grid
-            _bulk.grid_bytes = await asyncio.to_thread(
-                _msgspec.msgpack.encode, grid
-            )
-            t_enc_done = time.monotonic()
-            _bulk.grid_version += 1
-            print(
-                f"[COMP] publish v={_bulk.grid_version} trigger=init "
-                f"file_ms={(t_read_done - t_read)*1000:.0f} "
-                f"encode_ms={(t_enc_done - t_read_done)*1000:.0f} "
-                f"bytes={len(_bulk.grid_bytes)}B "
-                f"total_ms={(t_enc_done - t_read)*1000:.0f}",
-                flush=True,
-            )
-        _bulk.last_comp_hal_ver = st.comp_grid_version  # sync — prevents re-fire below
-        _bulk.grid_initialized = True
+async def _publish_surface_data() -> None:
+    """The scan's points and their bytes together, or neither."""
+    pts = await asyncio.to_thread(_bulk.read_probe_results_file)
+    if pts:
+        data = await asyncio.to_thread(_msgspec.msgpack.encode, pts)
+        _bulk.surface_pending, _bulk.surface_bytes = pts, data
+        _bulk.surface_version += 1
 
-    # Comp grid update: detect via compensation.grid-version HAL pin
-    if _bulk.grid_initialized and st.comp_grid_version is not None \
-            and st.comp_grid_version != _bulk.last_comp_hal_ver:
-        t_read = time.monotonic()
-        grid = await asyncio.to_thread(_bulk.read_comp_grid_file)
-        t_read_done = time.monotonic()
-        if grid:
-            _bulk.grid_pending = grid
-            _bulk.grid_bytes = await asyncio.to_thread(
-                _msgspec.msgpack.encode, grid
-            )
-            t_enc_done = time.monotonic()
-            _bulk.grid_version += 1
-            print(
-                f"[COMP] publish v={_bulk.grid_version} trigger=hal "
-                f"hal_ver={st.comp_grid_version} "
-                f"file_ms={(t_read_done - t_read)*1000:.0f} "
-                f"encode_ms={(t_enc_done - t_read_done)*1000:.0f} "
-                f"bytes={len(_bulk.grid_bytes)}B "
-                f"total_ms={(t_enc_done - t_read)*1000:.0f}",
-                flush=True,
-            )
-        _bulk.last_comp_hal_ver = st.comp_grid_version
+
+async def _surface_scan_step() -> None:
+    """Scan completion: re-read the file and push the data to all clients;
+    whatever became of that, the compensation hears that the file is complete."""
+    scan_lk = current_link()   # the scan's own connection, before the file is read (stage 3a)
+    with _PARTS.part("surface data"):
+        await _publish_surface_data()
+    # Tell compensation.py the file is complete and ready to load.
+    # Wrapped: compensation.py may not be loaded in all configs.
+    try:
+        with _follow_up("comp_reload", scan_lk, _CALL_COMP_RELOAD):
+            why_reload = _write_refusal(_CALL_COMP_RELOAD)
+        if why_reload:
+            raise _WriteRefused(why_reload)
+        _note_write()   # the reload bump is a HAL write (Q-F16-1 v3.1 A)
+        await _reader_request("set_p", pin="compensation.reload-req", value=str(int(time.time())))
+    except Exception as e:
+        _trace.emit("comp.reload_req_failed", level="warn",
+                    exc=type(e).__name__, msg=str(e),
+                    hint="compensation.py not loaded?")
+    finally:
+        _note_write()   # …and from the write's end (Codex R653 MT-I119)
+
+
+async def _comp_grid_step(st: Any) -> None:
+    """The compensation's grid: the file there is at the first connect, then
+    each new one the compensation.grid-version HAL pin names."""
+    if not _bulk.grid_initialized:
+        if getattr(_stat_now(), "ini_filename", None):
+            await _publish_comp_grid("init", st.comp_grid_version)
+            _bulk.grid_initialized = True
+    elif st.comp_grid_version is not None and st.comp_grid_version != _bulk.last_comp_hal_ver:
+        await _publish_comp_grid("hal", st.comp_grid_version)
+
+
+async def _publish_comp_grid(trigger: str, hal_ver: Any) -> None:
+    """The grid and its bytes together, or neither; `hal_ver` counts as shown
+    only once they are."""
+    t_read = time.monotonic()
+    grid = await asyncio.to_thread(_bulk.read_comp_grid_file)
+    t_read_done = time.monotonic()
+    if grid:
+        data = await asyncio.to_thread(_msgspec.msgpack.encode, grid)
+        t_enc_done = time.monotonic()
+        _bulk.grid_pending, _bulk.grid_bytes = grid, data
+        _bulk.grid_version += 1
+        print(
+            f"[COMP] publish v={_bulk.grid_version} trigger={trigger} hal_ver={hal_ver} "
+            f"file_ms={(t_read_done - t_read)*1000:.0f} "
+            f"encode_ms={(t_enc_done - t_read_done)*1000:.0f} "
+            f"bytes={len(data)}B "
+            f"total_ms={(t_enc_done - t_read)*1000:.0f}",
+            flush=True,
+        )
+    _bulk.last_comp_hal_ver = hal_ver
 
 
 def _preview_step(st: Any) -> Tuple[bool, float]:
@@ -3056,7 +3046,7 @@ async def _status_poller():
     """
     global _shared_status, _published, _errors_total
     global _status_gen, _reconnect_fails, _shared_timing
-    global _status_event, _poll_cycle
+    global _status_event, _poll_cycle, _cycle_fault
     loop = asyncio.get_event_loop()
     _poll_fails = 0
     _last_pid_check = 0.0
@@ -3148,15 +3138,18 @@ async def _status_poller():
             polled_link = current_link()     # the Link this poll reads (VM-I09)
             _set_phase("status_poller.poll_and_serialize")
             st, status_dict = await loop.run_in_executor(None, _poll_and_serialize)
+            _poll_fails = 0
             _release_after_poll(t0, polled_link)
             _note_poll(t0, polled_link)
             _probe_turn_tick(polled_link, t0)
-            _rfl_spindle_tick()
+            with _PARTS.part("spindle record"):
+                _rfl_spindle_tick()
             # SL: the move-off record's evidence of THIS poll (no await)
             _mo = _sl_tick(polled_link)
             st.move_off = _mo
             status_dict["move_off"] = _mo
-            _check_macro_folder()
+            with _PARTS.part("macro folder"):
+                _check_macro_folder()
             t1 = time.monotonic()
             _set_phase("status_poller.read_errors")
             # The messages (F-FLOOD): from the Link's message source — the
@@ -3192,9 +3185,13 @@ async def _status_poller():
                 _coord_wire_now["v"] = None
             t2 = time.monotonic()
             _set_phase("status_poller.post_poll")
-            _poll_fails = 0
 
-            errs, probe_updates, surface_scan_done = _take_messages(raw_errs)
+            errs, probe_updates, surface_scan_done = [], {}, False
+            try:
+                errs, probe_updates, surface_scan_done = _take_messages(raw_errs)
+            except Exception as e:  # noqa: BLE001 - named; the settle below gives the batch up, unproven
+                _PARTS.failed("messages", e)
+                _err_unsecured.append("message center")
             # F-FLOOD: every consumer of this cycle took its messages — the
             # processed watermark moves, and only NOW is a drain's proof
             # decided: the calibration's run step and the waiting drains
@@ -3204,22 +3201,30 @@ async def _status_poller():
             _cal_decide(cal_step, polled_link, not_drained)
             _coord_serve_drains(polled_link, not_drained)
 
-            await _surface_comp_step(st, surface_scan_done)
+            with _PARTS.part("surface data"):
+                await _surface_step()
+            if surface_scan_done:
+                await _surface_scan_step()
+            with _PARTS.part("compensation data"):
+                await _comp_grid_step(st)
 
-            # the idle transition opens a drift decision (P2b-2)
-            _dd_idle_edge(st.interp_state == linuxcnc.INTERP_IDLE)
-            if _bulk.unloading and not st.active_file:
-                _bulk.unloading = False   # the unload settled (P2b-3)
-            file_changed, _now = _preview_step(st)
-            # the wait for the active program's own preview, named (P2b-F1-3)
-            _preview_wait_tick(st, file_changed, _now)
+            with _PARTS.part("idle edge"):
+                # the idle transition opens a drift decision (P2b-2)
+                _dd_idle_edge(st.interp_state == linuxcnc.INTERP_IDLE)
+                if _bulk.unloading and not st.active_file:
+                    _bulk.unloading = False   # the unload settled (P2b-3)
+            with _PARTS.part("preview"):
+                file_changed, _now = _preview_step(st)
+                # the wait for the active program's own preview, named (P2b-F1-3)
+                _preview_wait_tick(st, file_changed, _now)
 
             # A reserved TWP fixture (G59..G59.3) active on identity kins at
             # boot — the previous session shut down (or aborted) in Plane
             # mode. The var file persisted #5220=6, so the DRO reads the
             # plane frame's TOOL-frame numbers on a machine that is not in
             # that frame. Banner now, restore G54 once the machine is ready.
-            _reserved_fixture_heal_tick(st, polled_link)
+            with _PARTS.part("fixture restore"):
+                _reserved_fixture_heal_tick(st, polled_link)
 
             # Safety-trip detection via the servo-thread HAL latch level
             # (webui-hb-latch.fault-out, issue #34). The latch is sticky and
@@ -3304,12 +3309,15 @@ async def _status_poller():
                 "shared_encode_ms": shared_encode_ms,
                 "poller_ts": t3,
             }
-            _tick_outlier_print(poll_ms, errors_ms, parse_ms, overhead_ms, shared_encode_ms)
+            with _PARTS.part("console line"):
+                _tick_outlier_print(poll_ms, errors_ms, parse_ms, overhead_ms, shared_encode_ms)
 
             # Publish the tick: ONE object, ONE rebind, `t_pub` stamped right
             # before it — the publish time, never a reading time (R370 2); the
             # lower bound of a fresh display's delay (R376 Q-L4).
-            _qreason, _qnow = _quiet_step(st)
+            _qreason, _qnow = "decision_failed", time.monotonic()   # (never quiet on a decision that failed)
+            with _PARTS.part("quiet send"):
+                _qreason, _qnow = _quiet_step(st)
             _gen = _status_gen + 1
             _shared_status = st        # the handlers' status and the clients' tick: one step
             _t_pub = time.monotonic()
@@ -3330,6 +3338,9 @@ async def _status_poller():
             _status_gen += 1
             old_evt = _status_event
             _status_event = asyncio.Event()
+            if old_evt is not None:
+                old_evt.set()             # (they run at this cycle's next await: after what follows)
+            _cycle_fault = None
             # Exclude hidden tabs from expected — they intentionally skip the
             # send loop, so counting them as "expected to finish" would flag
             # every tick as an outlier and spam the log. send_pending peers
@@ -3342,20 +3353,25 @@ async def _status_poller():
                 "done": 0, "encode_sum": 0.0, "send_sum": 0.0, "send_max": 0.0,
                 "bytes_sum": 0, "bytes_max": 0, "tool_meta_count": 0, "skipped": 0,
             })
-            if old_evt is not None:
-                old_evt.set()
 
         except Exception as e:
             if _open_batch is not None:
                 _err_abandon(*_open_batch, f"status cycle failed: {type(e).__name__}")
                 _open_batch = None
             _err_unsecured.clear()           # that abandon covers them
-            _poll_fails += 1
-            if _poll_fails >= 5:
-                _revoke_link(f"5 status cycles failed: {type(e).__name__}")
-                _poll_fails = 0
-                _trace.emit("poller.persistent_failure", level="warn",
-                            exc=type(e).__name__, msg=str(e))
+            # Only a poll LinuxCNC did not answer speaks against the
+            # connection. Any other fault is this gateway's: it is named, the
+            # connection — and every stop on it — stays, and what the clients
+            # miss is said by _watch_status (stage 3, G1).
+            _cycle_fault = {"part": _cycle_phase, "why": f"{type(e).__name__}: {e}"[:200]}
+            _PARTS.failed(_cycle_phase, e, tag="poller.cycle_failed")
+            if isinstance(e, PollFailed):
+                _poll_fails += 1
+                if _poll_fails >= 5:
+                    _revoke_link(f"5 status polls failed: {e}")
+                    _poll_fails = 0
+                    _trace.emit("poller.persistent_failure", level="warn",
+                                exc=type(e).__name__, msg=str(e))
 
         # Adaptive sleep: subtract time already spent polling this cycle
         elapsed = time.monotonic() - _cycle_start
@@ -3368,7 +3384,9 @@ async def _status_poller():
         # image — and thins the SENDS instead (the quiet send, Q-F16-1 v3:
         # `pub.p1_quiet` / `hold_over`, decided above, applied per connection).
         if _ADAPTIVE_POLL_ENABLED:
-            _is_active = _poll_is_active(_shared_status, _reader_is_stale())
+            _is_active = True             # (a decision that failed: the full rate)
+            with _PARTS.part("poll rate"):
+                _is_active = _poll_is_active(_shared_status, _reader_is_stale())
             if _is_active and not _was_active:
                 # idle → active: skip the sleep, tick immediately
                 _was_active = True
@@ -3382,9 +3400,63 @@ async def _status_poller():
 
 
 def _start_status_poller():
-    global _status_poller_task
+    global _status_poller_task, _status_watch_task
     if _status_poller_task is None or _status_poller_task.done():
         _status_poller_task = register_bg_task(asyncio.get_event_loop().create_task(_status_poller()))
+    if _status_watch_task is None or _status_watch_task.done():
+        _status_watch_task = register_bg_task(asyncio.get_event_loop().create_task(_status_watch_loop()))
+
+
+#: no publication for this long, with a page and a connection there: said to
+#: every page (stage 3, G1). Its own 2 s age closes its commands long before.
+_STATUS_STOPPED_S = 5.0
+_status_watch_task: Optional["asyncio.Task[None]"] = None
+#: the fault that ended the last cycle — None once one has published again
+_cycle_fault: Optional[Dict[str, str]] = None
+#: what the watch looks at: (the Link, since when a publication is awaited)
+_status_awaited: Tuple[Any, float] = (None, 0.0)
+#: the standstill its last look saw: only a second look at the SAME one says
+#: it (after a pause of the whole process the first comes before the cycle)
+_status_stands: Optional[float] = None
+
+
+async def _status_watch_loop() -> None:
+    """Whether the status cycle publishes — looked at from a task of its own:
+    a cycle that stands cannot say so."""
+    while True:
+        await asyncio.sleep(0.5)
+        with _PARTS.part("status watch"):
+            task = _status_poller_task
+            if task is not None and task.done() and not task.cancelled():
+                _trace.emit("poller.ended", level="error", exc=repr(task.exception()))
+                _start_status_poller()
+            _watch_status(time.monotonic())
+
+
+def _watch_status(now: float) -> None:
+    global _status_awaited, _status_stands
+    owner = current_link()
+    if not _clients or owner is None:
+        _status_awaited = (None, now)      # nobody to tell; without a connection each page is told that
+        return
+    if _status_awaited[0] is not owner:
+        _status_awaited = (owner, now)
+    pub = _published
+    since = _status_awaited[1]
+    if pub is not None and pub.link is owner:
+        since = max(since, pub.trip_basis["t_pub"])
+    if now - since < _STATUS_STOPPED_S:
+        return
+    if _status_stands != since:
+        _status_stands = since
+        return
+    fault = _cycle_fault or {"part": _cycle_phase, "why": "no answer"}
+    for client in list(_clients.values()):
+        if client.status_stopped_said != since:       # once per standstill, one that connects in it too
+            client.status_stopped_said = since
+            _trace.emit("poller.status_stopped", level="error", ip=client.ip, age_ms=round((now - since) * 1000),
+                        **fault)
+            _client_reply(client, {"type": "status_stopped", **fault})
 
 
 async def _instance_watch_loop() -> None:

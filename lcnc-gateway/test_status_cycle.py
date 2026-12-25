@@ -1,0 +1,294 @@
+"""The status cycle goes on without a part that fails, and says when it does
+not go on (status truth stage 3, G1): each side part's fault is named and ends
+the part; only a poll LinuxCNC does not answer speaks against the connection;
+a cycle that publishes nothing for 5 s is said by a task of its own."""
+import asyncio
+import contextlib
+import inspect
+import json
+import re
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import msgspec
+
+import fake_linuxcnc
+
+linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
+
+import cycle_parts  # noqa: E402
+import gateway  # noqa: E402
+import status_runtime  # noqa: E402
+import test_ws_command_worker as ws_worker  # noqa: E402
+from err_client import Batch  # noqa: E402
+from link_fixture import connect_fake  # noqa: E402
+
+
+@contextlib.contextmanager
+def _traced():
+    """What the trace says meanwhile: (tag, its fields)."""
+    said = []
+    real, real_tb = cycle_parts._trace.emit, cycle_parts._trace.emit_exc_tb
+    with patch.object(gateway._trace, "emit", lambda tag, *a, **k: (said.append((tag, k)), real(tag, *a, **k))), \
+            patch.object(cycle_parts._trace, "emit_exc_tb",
+                         lambda tag, e, *a, **k: (said.append((tag, k)), real_tb(tag, e, *a, **k))), \
+            patch.object(gateway._PARTS, "_said", {}):
+        yield said
+
+
+def _boom(*_a, **_k):
+    raise ValueError("part broken")
+
+
+async def _aboom(*_a, **_k):
+    raise ValueError("part broken")
+
+
+#: every part of the cycle: its name in the trace, and what breaks it
+PARTS = [
+    ("macro folder", "_check_macro_folder", _boom),
+    ("spindle record", "_rfl_spindle_tick", _boom),
+    ("messages", "_take_messages", _boom),
+    ("surface data", "_surface_step", _aboom),
+    ("compensation data", "_comp_grid_step", _aboom),
+    ("idle edge", "_dd_idle_edge", _boom),
+    ("preview", "_preview_step", _boom),
+    ("preview", "_preview_wait_tick", _boom),
+    ("fixture restore", "_reserved_fixture_heal_tick", _boom),
+    ("console line", "_tick_outlier_print", _boom),
+    ("quiet send", "_quiet_step", _boom),
+    ("poll rate", "_poll_is_active", _boom),
+]
+
+
+class TestAPartThatFails(unittest.TestCase):
+
+    def test_the_status_goes_out_without_it(self):
+        """Over the app: the part throws in EVERY cycle; the publication goes on,
+        its status is the machine's, the trace names the part."""
+        with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
+            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            owner = gateway.current_link()
+            for name, fn, broken in PARTS:
+                with self.subTest(part=name, by=fn), _traced() as said, patch.object(gateway, fn, broken), \
+                        patch.object(gateway, "_ADAPTIVE_POLL_ENABLED", True):
+                    at = gateway._published.gen
+                    self.assertTrue(ws_worker._until(lambda at=at: gateway._published.gen >= at + 7), "no publication")
+                    self.assertIn(name, [k.get("part") for tag, k in said if tag == "poller.part_failed"])
+                    self.assertFalse([t for t, _k in said if t == "poller.cycle_failed"], said)
+                    self.assertIs(gateway.current_link(), owner)
+                    self.assertIsNotNone(gateway._published.status)
+
+    def test_every_part_in_the_source_has_its_row(self):
+        src = inspect.getsource(gateway._status_poller)
+        named = set(re.findall(r'_PARTS\.(?:part|failed)\("([^"]+)"', src))
+        self.assertEqual(named, {name for name, _f, _b in PARTS})
+
+    def test_a_quiet_decision_that_failed_is_never_quiet(self):
+        with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
+            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            with patch.object(gateway, "_quiet_step", _boom), patch.object(gateway, "_ADAPTIVE_POLL_ENABLED", True):
+                at = gateway._published.gen
+                self.assertTrue(ws_worker._until(lambda: gateway._published.gen >= at + 3))
+                self.assertFalse(gateway._published.p1_quiet)
+                self.assertEqual(gateway._published.quiet_reason, "decision_failed")
+
+    def test_it_says_so_every_10_s_with_the_count(self):
+        now, said = [100.0], []
+        parts = cycle_parts.CycleParts(clock=lambda: now[0])
+        with patch.object(cycle_parts._trace, "emit_exc_tb", lambda tag, e, **k: said.append((k["part"], k["unsaid"]))):
+            for _ in range(5):
+                with parts.part("a"):
+                    raise ValueError("x")
+            with parts.part("a"):
+                raise KeyError("another fault of the same part")
+            now[0] += 10.0
+            with parts.part("a"):
+                raise ValueError("x")
+        self.assertEqual(said, [("a", 0), ("a", 0), ("a", 4)])
+
+    def test_a_cancel_is_no_fault_of_the_part(self):
+        with self.assertRaises(asyncio.CancelledError), cycle_parts.CycleParts().part("a"):
+            raise asyncio.CancelledError
+
+
+class TestTheMessages(unittest.TestCase):
+
+    def test_a_batch_no_one_could_sort_is_given_up_not_proven(self):
+        given_up = []
+
+        async def read(_src, _drain):
+            gateway._err_unsecured.clear()
+            return Batch([(11, "x")])
+        with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
+            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            with patch.object(gateway, "_err_read", read), patch.object(gateway, "_take_messages", _boom), \
+                    patch.object(gateway, "_err_abandon", lambda _s, _b, why: given_up.append(why)):
+                self.assertTrue(ws_worker._until(lambda: given_up))
+        self.assertIn("message center failed", given_up[0])
+
+
+class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
+
+    def setUp(self):
+        self.b = SimpleNamespace(surface_pending=["old"], surface_bytes=b"old", surface_version=3,
+                                 surface_initialized=False, caches_ini=None, grid_pending=["g"], grid_bytes=b"g",
+                                 grid_version=5, grid_initialized=True, last_comp_hal_ver=1,
+                                 read_probe_results_file=lambda: [object()], read_comp_grid_file=lambda: {"z": object()})
+        p = patch.object(gateway, "_bulk", self.b)
+        p.start()
+        self.addCleanup(p.stop)
+
+    async def test_a_part_that_failed_leaves_no_mark_that_reads_as_done(self):
+        """What cannot be encoded (a bare object) is published by no half."""
+        with patch.object(gateway, "_stat_now", lambda: SimpleNamespace(ini_filename="/m.ini")):
+            with self.assertRaises(TypeError):
+                await gateway._surface_step()
+            with self.assertRaises(TypeError):
+                await gateway._comp_grid_step(SimpleNamespace(comp_grid_version=2))
+        self.assertEqual((self.b.surface_pending, self.b.surface_bytes, self.b.surface_version), (["old"], b"old", 3))
+        self.assertFalse(self.b.surface_initialized)
+        self.assertEqual((self.b.grid_pending, self.b.grid_bytes, self.b.grid_version), (["g"], b"g", 5))
+        self.assertEqual(self.b.last_comp_hal_ver, 1, "the new grid is still owed")
+
+    async def test_the_compensation_hears_of_the_scan_all_the_same(self):
+        asked = []
+
+        async def request(*a, **k):
+            asked.append(k.get("pin"))
+        with patch.object(gateway, "_reader_request", request), patch.object(gateway, "_write_refusal", lambda *_a: None):
+            await gateway._surface_scan_step()
+        self.assertEqual(asked, ["compensation.reload-req"])
+
+
+class TestThePollItself(unittest.TestCase):
+
+    def test_only_an_unanswered_poll_is_a_poll_that_failed(self):
+        connect_fake(self)
+        run = gateway._status_runtime
+        stat = run._get_stat()
+        self.assertIsNotNone(stat)
+        with patch.object(run, "_get_stat", lambda: SimpleNamespace(poll=_boom)), \
+                self.assertRaises(status_runtime.PollFailed):
+            run.poll_status()
+        with patch.object(run, "_get_stat", lambda: None), self.assertRaises(status_runtime.PollFailed):
+            run.poll_status()
+        for what in ("on_poll", "resolve_var_file_path"):
+            with self.subTest(what), _traced() as said, patch.object(run, "_get_stat", lambda: stat), \
+                    patch.object(run, what, _boom):
+                self.assertIsNotNone(run.poll_status())
+                self.assertIn("poller.part_failed", [t for t, _k in said])
+
+    def test_a_fault_of_the_gateway_leaves_the_connection(self):
+        """The core throws in every cycle: nothing is published — and the
+        connection, and with it every stop, stays (it was revoked after five)."""
+        with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            owner = gateway.current_link()
+            with _traced() as said, patch.object(gateway, "_sl_tick", _boom), \
+                    patch.object(gateway, "_STATUS_STOPPED_S", 0.6):
+                time.sleep(0.1)
+                at = gateway._published.gen
+                frame = {}
+                deadline = time.monotonic() + 8
+                while frame.get("type") != "status_stopped" and time.monotonic() < deadline:
+                    raw = ws.receive()
+                    frame = msgspec.msgpack.decode(raw["bytes"]) if raw.get("bytes") else json.loads(raw["text"])
+                self.assertEqual(frame, {"type": "status_stopped", "part": "poll_and_serialize",
+                                         "why": "ValueError: part broken"})
+                self.assertEqual(gateway._published.gen, at)
+                self.assertIs(gateway.current_link(), owner)
+                self.assertIn("poller.cycle_failed", [t for t, _k in said])
+            self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at), "it goes on by itself")
+            self.assertIsNone(gateway._cycle_fault)
+
+    def test_five_unanswered_polls_end_the_connection(self):
+        def unanswered():
+            raise status_runtime.PollFailed("no answer")
+        revoked = []
+        with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
+            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            with patch.object(gateway, "_revoke_link", revoked.append), \
+                    patch.object(gateway, "_poll_and_serialize", unanswered):
+                self.assertTrue(ws_worker._until(lambda: revoked))
+        self.assertIn("5 status polls failed", revoked[0])
+
+    def test_a_poller_that_ended_is_started_again(self):
+        with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
+            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+
+            class Ended(BaseException):
+                pass
+
+            def end(*_a):
+                raise Ended
+            with _traced() as said:
+                with patch.object(gateway, "_sl_tick", end):
+                    self.assertTrue(ws_worker._until(lambda: gateway._status_poller_task.done()))
+                at = gateway._published.gen
+                self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at))
+                self.assertIn("poller.ended", [t for t, _k in said])
+
+
+class TestTheWatch(unittest.TestCase):
+
+    def setUp(self):
+        self.link, self.sent = object(), []
+        self.clients = {1: self.page()}
+        for name, val in (("_clients", self.clients), ("current_link", lambda: self.link),
+                          ("_status_awaited", (None, 0.0)), ("_status_stands", None), ("_cycle_fault", None),
+                          ("_cycle_phase", "read_errors"), ("_published", None),
+                          ("_client_reply", lambda c, f: self.sent.append((c, f)))):
+            p = patch.object(gateway, name, val)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def page(self):
+        return SimpleNamespace(ip="10.0.0.1", status_stopped_said=None)
+
+    def published(self, at, link=None):
+        gateway._published = SimpleNamespace(link=link or self.link, trip_basis={"t_pub": at})
+
+    def look(self, *times):
+        for t in times:
+            gateway._watch_status(t)
+        n, self.sent[:] = [f for _c, f in self.sent], []
+        return n
+
+    def test_two_looks_at_the_same_standstill_say_it_once_to_each_page(self):
+        self.look(100.0)
+        self.published(100.0)
+        self.assertEqual(self.look(104.9), [])
+        self.assertEqual(self.look(105.0), [], "one look: a pause of the process looks the same")
+        self.assertEqual(self.look(105.5), [{"type": "status_stopped", "part": "read_errors", "why": "no answer"}])
+        self.assertEqual(self.look(106.0, 200.0), [])
+        self.clients[2] = self.page()
+        self.assertEqual(len(self.look(201.0)), 1, "the page that came meanwhile")
+        self.published(202.0)
+        self.assertEqual(self.look(203.0, 206.0), [])
+        self.assertEqual(len(self.look(207.0, 207.5)), 2, "another standstill")
+
+    def test_a_publication_between_two_looks_begins_anew(self):
+        self.look(100.0)
+        self.published(100.0)
+        self.assertEqual(self.look(106.0), [])
+        self.published(106.1)
+        self.assertEqual(self.look(106.5, 111.0), [])
+
+    def test_a_connection_that_never_published_is_awaited_from_its_begin(self):
+        self.published(1.0, link=object())        # another connection's
+        self.assertEqual(self.look(100.0, 104.9), [])
+        self.assertEqual(len(self.look(105.1, 105.6)), 1)
+
+    def test_without_a_page_or_a_connection_nothing_is_awaited(self):
+        self.look(100.0)
+        self.link = None
+        self.assertEqual(self.look(110.0, 111.0), [])
+        self.link = object()
+        self.assertEqual(self.look(112.0, 116.9), [], "the new one's own 5 s")
+
+
+if __name__ == "__main__":
+    unittest.main()

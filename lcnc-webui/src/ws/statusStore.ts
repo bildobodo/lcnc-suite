@@ -1106,6 +1106,7 @@ function _flushPending(): void {
     // an error ends with the ADOPTION of a status received after it: until
     // then the page shows the state from before it (MT806-01)
     if (_pendingErrSeq === _errSeq) lcncError.value = null;
+    statusStopped.value = null;
     if (statusShownCurrent()) statusCurrent.value = true;
     _pendingStatus = null;
     for (const fn of _adoptListeners) {
@@ -1118,6 +1119,15 @@ function _flushPending(): void {
       }
     }
   }
+}
+
+/** The gateway has a connection to LinuxCNC and publishes no status (its
+ *  `status_stopped`, after 5 s): which part of its cycle stands, and why. The
+ *  status is long too old for a decision by then — this only names it, until a
+ *  status is adopted again or the connection ends. */
+export const statusStopped = ref<{ part: string; why: string } | null>(null);
+export function handleStatusStopped(msg: { part?: unknown; why?: unknown }): void {
+  statusStopped.value = { part: String(msg.part ?? ""), why: String(msg.why ?? "") };
 }
 
 /** status_error frame: surface the error; clients list still updates. */
@@ -1201,6 +1211,7 @@ function _applyBulkCarry(msg: any): void {
 
 /** WS close: latency readouts and RTT anchors are connection-scoped. */
 export function resetOnClose(): void {
+  statusStopped.value = null;
   // the connection's status ends with it: a status still waiting for its
   // rAF is the closed connection's and is never adopted; nothing is fresh
   // until the next connection's first status is (R506)

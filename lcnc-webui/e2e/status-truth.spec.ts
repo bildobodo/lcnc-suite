@@ -38,8 +38,12 @@ test("silence: the page says so, closes what acts, and every new status opens it
   await expect(strip(page, "spindleFwd")).toBeDisabled();
   await strip(page, "machineOn").click();
   expect(await names(), "Power goes one way only").toEqual(["machine_off"]);
+  // the gateway says why nothing comes: the same line, with what to do
+  await ctl({ op: "raw", frame: { type: "status_stopped", part: "poll_and_serialize", why: "no answer" } });
+  await expect(page.locator(".statusBanner")).toContainText("Status stopped — restart the suite");
   await silence(false);
   await expect(page.locator(".statusBanner")).not.toContainText("s old");
+  await expect(page.locator(".statusBanner")).not.toContainText("Status stopped");
   await expect(strip(page, "spindleFwd")).toBeEnabled();
 });
 

@@ -27,6 +27,7 @@ module never imports gateway.
 No-silent-fallback rule: absent STAT fields and absent reader snapshots
 propagate as None all the way to the frontend.
 """
+import contextlib
 import math
 import os
 import threading
@@ -36,6 +37,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import linuxcnc
 
+import cycle_parts as _cycle_parts
 import lcnc_trace as _trace
 from command_policy import (
     MachineState as _PolicyMachineState,
@@ -753,6 +755,11 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
     )
 
 
+class PollFailed(RuntimeError):
+    """LinuxCNC did not answer the poll itself — the ONE failure of a status
+    cycle that speaks against the connection (stage 3, G1)."""
+
+
 class StatusRuntime:
     def __init__(
         self,
@@ -1226,7 +1233,7 @@ class StatusRuntime:
     def poll_status(self) -> StatusPayload:
         stat = self._get_stat()
         if stat is None:
-            raise RuntimeError("LinuxCNC not connected")
+            raise PollFailed("LinuxCNC not connected")
         safe_get = self.safe_get
         reader_get = self._reader_get
         # Time STAT.poll() in isolation. Trace shows status_poller.poll_and_serialize
@@ -1235,10 +1242,14 @@ class StatusRuntime:
         # Per-call probe surfaces the actual culprit. Threshold tight enough to
         # catch storm-time elevations (typical poll is <2 ms).
         _stat_t0 = time.monotonic()
-        stat.poll()
+        try:
+            stat.poll()
+        except Exception as e:
+            raise PollFailed(f"{type(e).__name__}: {e}") from e
         _stat_dt_ms = (time.monotonic() - _stat_t0) * 1000
         if self.on_poll is not None:
-            self.on_poll(stat)
+            with _cycle_parts.PARTS.part("spindle record's look"):
+                self.on_poll(stat)
         if _stat_dt_ms > 30:
             _trace.emit("stat.poll_slow", level="warn",
                         duration_ms=round(_stat_dt_ms, 1), caller="poll_status")
@@ -1273,14 +1284,13 @@ class StatusRuntime:
         # mid-motion authoritative source); an inactive slot written by the
         # remap (M535 → G10 L2 P1 while G59 is active) is seeded by the
         # gateway from the helper's datum pins (seed_wcs_row_xyz).
-        try:
+        with _cycle_parts.PARTS.part("parameter file"), contextlib.suppress(OSError):
+            # (it may be absent for a moment while it is being replaced)
             _vfp = self.resolve_var_file_path()
             if _vfp:
                 _vmt = os.path.getmtime(_vfp)
                 if self._wcs_var_file_mtime is None or _vmt != self._wcs_var_file_mtime:
                     self.seed_wcs_cache()
-        except OSError:
-            pass  # var file may be momentarily absent during rename-atomic writes
         if g5x_index is not None and g5x is not None:
             ci = g5x_index - 1  # STAT.g5x_index is 1-based
             if 0 <= ci < 9:
