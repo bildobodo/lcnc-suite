@@ -91,6 +91,23 @@ class TestSideRead(unittest.TestCase):
         self.assertEqual(r.ask("new"), side_read.Answer(True, "new"))
         self.assertEqual(sorted(asked), ["new", "old"])
 
+    def test_an_answer_to_a_key_given_up_is_kept_for_nobody(self):
+        """Asked for no more since a second, then it comes: it is not there
+        when the key is asked again — what it says is of then."""
+        old, n = threading.Event(), []
+        self.addCleanup(old.set)
+        r = SideRead("table", lambda k: (k == "old" and not n and (n.append(1), old.wait(20)), len(n))[1],
+                     clock=lambda: self.now[0])
+        r.ask("old")
+        self.assertTrue(_until(lambda: n))
+        self.now[0] += 1.1
+        self.assertTrue(self.ready(r, "new"))
+        old.set()
+        self.assertTrue(_until(lambda: not r._out))
+        self.assertEqual(list(r._kept), ["new"])
+        self.assertFalse(r.ask("old").ready)
+        self.assertTrue(self.ready(r, "old"))
+
     def test_a_value_stands_while_it_is_read_again(self):
         r = self.read(refresh_s=0.25)
         self.assertTrue(self.ready(r, "a"))
