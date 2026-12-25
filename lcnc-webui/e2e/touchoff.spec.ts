@@ -84,6 +84,7 @@ test.describe('strip layout', () => {
       test(`${profile.name} ${layout}: unhome preserves control geometry`, async ({ page }, testInfo) => {
         await ctlSend({ op: 'reset' });
         await page.setViewportSize(portrait ? { width: 900, height: 1200 } : { width: 1600, height: 1000 });
+        await installHoldClock(page);
         await page.goto(MOCK);
         await expect(page.getByRole('button', { name: 'Zero X', exact: true })).toBeVisible();
         if (layout.includes('touch')) await enterTouch(page);
@@ -151,15 +152,11 @@ test.describe('strip layout', () => {
           const box = (await zero.boundingBox())!;
           await ctlSend({ op: 'clearCmds' });
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-          await page.mouse.down();
-          try {
-            await expect.poll(async () => {
-              const sent = await ctlSend({ op: 'lastCmds' }) as { cmds: { cmd: string; axes?: Record<string, number> }[] };
-              return sent.cmds.filter(c => c.cmd === 'touchoff').map(c => c.axes);
-            }).toEqual([{ X: 0, Y: 0, Z: 0 }]);
-          } finally {
-            await page.mouse.up();
-          }
+          await holdMouse(page, 600);
+          await expect.poll(async () => {
+            const sent = await ctlSend({ op: 'lastCmds' }) as { cmds: { cmd: string; axes?: Record<string, number> }[] };
+            return sent.cmds.filter(c => c.cmd === 'touchoff').map(c => c.axes);
+          }).toEqual([{ X: 0, Y: 0, Z: 0 }]);
         }
       });
     }
