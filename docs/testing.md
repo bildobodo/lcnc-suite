@@ -48,7 +48,7 @@ reported, never bounded; a counter runs the expiry judge on the renewed jog). Th
 client renews as the page's main thread does; the real page on the sim with its
 main thread blocked is the browser probe, a separate live check.
 Who may write (admission stage 3a): `right-disarm-queued`, `right-hb-queued` (a client disarmed, or
-silent for 3 s, while its own reads and a move wait in its queue: what had not begun is refused, the
+silent for 3.5–4 s, while its own reads and a move wait in its queue: what had not begun is refused, the
 axis stands in every servo period) and `right-rfl-disarmed` (disarmed in the measurement before run
 from line: the measurement ends, then no phase, spindle or start) — in the main run, and alone as
 `native_run.py … --variant right`.

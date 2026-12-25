@@ -4844,7 +4844,12 @@ def _abort_n9_confirmed(ctx, c, token, j0, rows) -> None:
 
 
 RIGHT_READS = 28                         # with the move under the queue's 32 non-stops
-RIGHT_LEAD_S = 0.6                       # the burst starts this long before the heartbeat's 3 s end
+#: the burst starts this long after B's last heartbeat. A silent client loses
+#: its right 3.5-4 s after it (the gateway's _HB_STALL_SEC and two looks of
+#: _CLIENT_WATCH_S): the first reads run before that, the last (28 x ~45 ms)
+#: and the move wait beyond it. At 3 s - 0.6 the whole burst was through, the
+#: move rightly driven, before the right ended (main run 2026-12-25)
+RIGHT_BURST_AT_S = 3.25
 
 
 def _wait_beat(b, timeout=2.0) -> None:
@@ -4862,7 +4867,7 @@ def right_cases():
     300 mm and its disarm in one go — the disarm acts at its receipt, the
     reads not yet begun and the move are refused, joint X stands (every servo
     period). right-hb-queued: the same, the disarm is the end of B's heartbeat
-    (3 s); the gateway then closes the silent connection, as ever.
+    (3.5-4 s after the last); the gateway then closes the silent connection.
     right-rfl-disarmed: run from line with
     its measurement; disarmed once the tool change is confirmed and the
     routine moves — the measurement ends, then nothing."""
@@ -4890,7 +4895,7 @@ def right_cases():
                     if case == "right-hb-queued":
                         _wait_beat(b)
                         b.mute.set()
-                        time.sleep(max(0.0, b.last_beat + 3.0 - RIGHT_LEAD_S - time.monotonic()))
+                        time.sleep(max(0.0, b.last_beat + RIGHT_BURST_AT_S - time.monotonic()))
                     for i in range(RIGHT_READS):
                         b.send({"cmd": "read_g30", "req_id": f"{case}-r{i}"})
                     b.send({"cmd": "mdi", "text": f"G53 G1 X{ABORT_TARGET_X:g} F3000", "req_id": f"{case}-move"})

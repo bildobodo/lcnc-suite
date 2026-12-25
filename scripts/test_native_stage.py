@@ -8,6 +8,7 @@ import json
 import os
 import math
 import subprocess
+import re
 import shutil
 import sys
 import time
@@ -9212,6 +9213,17 @@ def test_the_right_cases_are_in_the_main_run_and_a_variant():
     cases = {"right-disarm-queued", "right-hb-queued", "right-rfl-disarmed"}
     assert "right" in nr.VARIANTS
     assert cases <= set(nc.REPORT_CASES["right"]) and cases <= set(nc.REPORT_CASES[None])
+
+
+def test_the_silent_clients_burst_lies_across_the_end_of_its_right():
+    """The gateway's own numbers: the burst begins before the earliest end of
+    the right (3 s and the first look, then one more) and at the ~45 ms a read
+    takes, at 35 too, it is not through at the latest one."""
+    src = (Path(nr.__file__).resolve().parents[1] / "lcnc-gateway/gateway.py").read_text(encoding="utf-8")
+    stall, look = (float(re.search(rf"^{n} = ([\d.]+)$", src, re.M)[1]) for n in ("_HB_STALL_SEC", "_CLIENT_WATCH_S"))
+    first, last = stall + look, stall + 2 * look
+    assert nr.RIGHT_BURST_AT_S <= first - 0.2
+    assert nr.RIGHT_BURST_AT_S + nr.RIGHT_READS * 0.035 >= last + 0.2
 
 
 def test_a_muted_client_sends_no_heartbeat_and_goes_on_after():
