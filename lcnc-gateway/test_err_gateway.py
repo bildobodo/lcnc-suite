@@ -436,15 +436,11 @@ class TestTheCycleOrder(unittest.TestCase):
                 name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
                 if name:
                     order.append((node.lineno, name))
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "append":
-                base = node.func.value
-                if isinstance(base, ast.Name) and base.id == "errs":
-                    order.append((node.lineno, "errs.append"))
         return {name: min(ln for ln, n in order if n == name) for _ln, name in order}
 
     def test_settle_after_every_consumer_and_before_the_decisions(self):
         at = self.calls_in_order()
-        for consumer in ("_err_read", "_cal_consume", "_coord_consume", "errs.append"):
+        for consumer in ("_err_read", "_cal_consume", "_coord_consume", "_take_messages"):
             self.assertLess(at[consumer], at["_err_settle"], consumer)
         for decision in ("_cal_decide", "_coord_serve_drains"):
             self.assertLess(at["_err_settle"], at[decision], decision)

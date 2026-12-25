@@ -109,8 +109,10 @@ class TestThePollersOwn(unittest.TestCase):
         """Over the app: what the poller publishes is the handlers' status, its
         poll's start and its Link — a command goes through on it."""
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client:
+            begun = time.monotonic()      # (an earlier test's publication may still stand)
             with client.websocket_connect("/ws"):
-                self.assertTrue(ws_worker._until(lambda: gateway._published is not None and gateway._published.gen > 1))
+                self.assertTrue(ws_worker._until(lambda: gateway._published is not None
+                                                 and (gateway._published.t_poll or 0.0) > begun))
                 t0, pub = time.monotonic(), gateway._published
                 self.assertIs(pub.link, gateway.current_link())
                 self.assertLess(t0 - pub.t_poll, 1.0)

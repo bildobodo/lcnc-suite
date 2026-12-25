@@ -59,10 +59,11 @@ class TestTheFileEdge(unittest.TestCase):
         self.assertFalse(f(None, None, "/p.ngc", 1.0), "nothing loaded")
 
     def test_the_poller_decides_its_edge_with_it(self):
-        tree = ast.parse(inspect.getsource(gateway._status_poller))
+        self.assertIn("_preview_step(st)", inspect.getsource(gateway._status_poller))
+        tree = ast.parse(inspect.getsource(gateway._preview_step))
         assigned = [n for n in ast.walk(tree) if isinstance(n, ast.Assign)
                     and isinstance(n.value, ast.Call) and getattr(n.value.func, "id", None) == "preview_file_changed"]
-        self.assertEqual(len(assigned), 1, "_status_poller computes its file edge through preview_file_changed")
+        self.assertEqual(len(assigned), 1, "_preview_step computes its file edge through preview_file_changed")
         name = assigned[0].targets[0].id
         edge = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
                 and getattr(n.func, "id", None) == "preview_file_edge_action"]

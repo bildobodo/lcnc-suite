@@ -2435,6 +2435,615 @@ async def _watch_without_a_page() -> None:
     _rfl_spindle_tick()
 
 
+def _take_messages(raw_errs: Any) -> Tuple[List[Any], Dict[str, float], bool]:
+    """The cycle's messages, sorted: what the message center gets, the probe
+    routines' values, and whether a surface scan said it is done."""
+    # Parse probe results from DEBUG EVAL messages; detect surface scan completion
+    errs = []
+    probe_updates = {}
+    surface_scan_done = False
+    OPERATOR_DISPLAY = 13
+    for kind, text in raw_errs:
+        if _MODE_IGNORED_TEXT in str(text):
+            _note_mode_ignored()
+        if kind == OPERATOR_DISPLAY:
+            m = _PROBE_EVAL_RE.search(text)
+            if m:
+                key = _PROBE_WIDGET_MAP.get(m.group(1))
+                if key:
+                    try:
+                        probe_updates[key] = float(m.group(2))
+                    except ValueError as e:
+                        _trace.emit_exc(
+                            "probe.widget_value_parse_failed", e,
+                            widget=m.group(1), raw=m.group(2)[:80],
+                        )
+                    continue
+            elif "LCNC_SURFACE_SCAN_DONE" in text:
+                surface_scan_done = True
+                continue  # consume — don't forward to frontend as an error
+        errs.append((kind, text))
+        # LinuxCNC's operator channel also rides the trace (2026-09-04):
+        # a refused MDI / mode switch used to be visible only in the
+        # operator's browser, so an aborted → Zero was undiagnosable
+        # from runlogs. OPERATOR_TEXT/DISPLAY (12/13) are messages;
+        # everything else (NML/operator errors) is a warn.
+        _trace.emit("nml.error", level="info" if kind in (12, 13) else "warn",
+                    kind=kind, text=str(text)[:240])
+    # the message source's own notices (a loss, a dead reader):
+    # the message center only, never a consumer's input
+    while _err_notices:
+        errs.append(_err_notices.popleft())
+    return errs, probe_updates, surface_scan_done
+
+
+async def _surface_comp_step(st: Any, surface_scan_done: bool) -> None:
+    """The surface scan's and the compensation grid's data for the clients."""
+    # INI-change invalidation (issue #29): if the active INI changed
+    # under a persistent gateway, the surface/comp caches hold the
+    # previous config's data. Reset the init flags + clear pending/bytes
+    # and bump versions so clients refetch — the init blocks below then
+    # reload from the new config's result files (or stay empty).
+    _cur_ini = getattr(_stat_now(), "ini_filename", None)
+    if _cur_ini and _bulk.caches_ini is not None and _bulk.caches_ini != _cur_ini:
+        _bulk.surface_initialized = False
+        _bulk.grid_initialized = False
+        _bulk.surface_pending = None
+        _bulk.surface_bytes = None
+        _bulk.grid_pending = None
+        _bulk.grid_bytes = None
+        _bulk.surface_version += 1
+        _bulk.grid_version += 1
+        _trace.emit("cache.ini_changed_invalidated", old=_bulk.caches_ini, new=_cur_ini)
+    if _cur_ini:
+        _bulk.caches_ini = _cur_ini
+
+    # Startup init: push existing probe-results.txt to new clients on first connect
+    if not _bulk.surface_initialized and getattr(_stat_now(), "ini_filename", None):
+        pts = await asyncio.to_thread(_bulk.read_probe_results_file)
+        if pts:
+            _bulk.surface_pending = pts
+            _bulk.surface_bytes = await asyncio.to_thread(
+                _msgspec.msgpack.encode, pts
+            )
+            _bulk.surface_version += 1
+        _bulk.surface_initialized = True
+
+    # Scan completion: re-read file and push updated data to all clients
+    if surface_scan_done:
+        scan_lk = current_link()   # the scan's own connection, before the file is read (stage 3a)
+        pts = await asyncio.to_thread(_bulk.read_probe_results_file)
+        if pts:
+            _bulk.surface_pending = pts
+            _bulk.surface_bytes = await asyncio.to_thread(
+                _msgspec.msgpack.encode, pts
+            )
+            _bulk.surface_version += 1
+        # Tell compensation.py the file is complete and ready to load.
+        # Wrapped: compensation.py may not be loaded in all configs.
+        try:
+            with _follow_up("comp_reload", scan_lk, _CALL_COMP_RELOAD):
+                why_reload = _write_refusal(_CALL_COMP_RELOAD)
+            if why_reload:
+                raise _WriteRefused(why_reload)
+            _note_write()   # the reload bump is a HAL write (Q-F16-1 v3.1 A)
+            await _reader_request("set_p", pin="compensation.reload-req", value=str(int(time.time())))
+        except Exception as e:
+            _trace.emit("comp.reload_req_failed", level="warn",
+                        exc=type(e).__name__, msg=str(e),
+                        hint="compensation.py not loaded?")
+        finally:
+            _note_write()   # …and from the write's end (Codex R653 MT-I119)
+
+    # Comp grid startup init: push existing probe-results-grid.json on first connect
+    if not _bulk.grid_initialized and getattr(_stat_now(), "ini_filename", None):
+        t_read = time.monotonic()
+        grid = await asyncio.to_thread(_bulk.read_comp_grid_file)
+        t_read_done = time.monotonic()
+        if grid:
+            _bulk.grid_pending = grid
+            _bulk.grid_bytes = await asyncio.to_thread(
+                _msgspec.msgpack.encode, grid
+            )
+            t_enc_done = time.monotonic()
+            _bulk.grid_version += 1
+            print(
+                f"[COMP] publish v={_bulk.grid_version} trigger=init "
+                f"file_ms={(t_read_done - t_read)*1000:.0f} "
+                f"encode_ms={(t_enc_done - t_read_done)*1000:.0f} "
+                f"bytes={len(_bulk.grid_bytes)}B "
+                f"total_ms={(t_enc_done - t_read)*1000:.0f}",
+                flush=True,
+            )
+        _bulk.last_comp_hal_ver = st.comp_grid_version  # sync — prevents re-fire below
+        _bulk.grid_initialized = True
+
+    # Comp grid update: detect via compensation.grid-version HAL pin
+    if _bulk.grid_initialized and st.comp_grid_version is not None \
+            and st.comp_grid_version != _bulk.last_comp_hal_ver:
+        t_read = time.monotonic()
+        grid = await asyncio.to_thread(_bulk.read_comp_grid_file)
+        t_read_done = time.monotonic()
+        if grid:
+            _bulk.grid_pending = grid
+            _bulk.grid_bytes = await asyncio.to_thread(
+                _msgspec.msgpack.encode, grid
+            )
+            t_enc_done = time.monotonic()
+            _bulk.grid_version += 1
+            print(
+                f"[COMP] publish v={_bulk.grid_version} trigger=hal "
+                f"hal_ver={st.comp_grid_version} "
+                f"file_ms={(t_read_done - t_read)*1000:.0f} "
+                f"encode_ms={(t_enc_done - t_read_done)*1000:.0f} "
+                f"bytes={len(_bulk.grid_bytes)}B "
+                f"total_ms={(t_enc_done - t_read)*1000:.0f}",
+                flush=True,
+            )
+        _bulk.last_comp_hal_ver = st.comp_grid_version
+
+
+def _preview_step(st: Any) -> Tuple[bool, float]:
+    """The preview's decision of the cycle: parse, cancel, re-parse or leave.
+    Answers whether the program file changed, and the time it decided at."""
+    # Gcode preview: parse once (in subprocess) on file change, share
+    # to all clients via version counter. Single-flight via
+    # _bulk.refresh_running so rapid-fire loads don't stack
+    # subprocesses. Parse output is WCS-invariant (worker un-rotates
+    # and un-offsets), so rotation edits and WCS switches never
+    # trigger a re-parse — frontend re-applies LIVE origin+rotation
+    # as scene-graph updates.
+    # Edge on either the path OR the file's mtime: re-loading the same
+    # path after an in-place edit (web editor Save, or an external
+    # edit) keeps active_file constant, so without the mtime check the
+    # preview would never re-parse and the UI would show stale content.
+    if st.active_file:
+        try:
+            _cur_mtime = os.path.getmtime(st.active_file)
+        except OSError:
+            # File momentarily absent (e.g. mid atomic-write swap).
+            # Leave _bulk.last_mtime as-is; next tick re-checks.
+            _cur_mtime = _bulk.last_mtime
+    else:
+        _cur_mtime = None
+    # The edge is the program IDENTITY (P2b-F1-1, Codex R449/R450 C1):
+    # a reload of the same path and A→B→A are new loads, each parses
+    # its own; within ONE program the file's path/mtime edge stays.
+    # No edge while no program is proven (the load window, an
+    # unresolved change): a parse there would read the old path under
+    # the new generation and turn the real load into a restart.
+    _pid = st.program_id
+    _pub_active = bool(_pid) and _pid == _bulk.published_program
+    file_changed = preview_file_changed(st.active_file, _cur_mtime, _bulk.last_file, _bulk.last_mtime,
+                                        _pid, _bulk.published_program)
+    # reparse_pending: an operator Reparse that arrived during an
+    # in-flight parse (or any Reparse — the flag is the request,
+    # the cache keys are no longer cleared for it).
+    _now = time.monotonic()
+    _bulk.rotary_hold = rotary_hold_update(_bulk.rotary_hold, st.rotary_abc, _now)
+    # M1 (R584 rest A): a failed attempt of this program at this file
+    # time still standing — its full attempt key read from the LIVE
+    # inputs, publication or not — is no file edge: one failure, one
+    # attempt. A changed input clears it here and the edge plans.
+    # (one statement: the file edge's chain is read from here on —
+    # test_calc_lifetime_gateway's `_file_edge_chain`)
+    _fe = preview_file_edge_action(
+        file_changed, _bulk.reparse_pending, _bulk.refresh_running,
+        _bulk.inflight, st.active_file if st.program_id else None, _cur_mtime,
+        failed_hold=(file_changed and _bulk.failed_attempt is not None
+                     and _bulk.failed_holds(st.program_id, st.active_file, _cur_mtime)))
+    _rw = _restart_wait(st, file_changed) if _fe == "schedule" else None
+    if _rw is not None:
+        # A restart (reparse_pending) waits for the input actions'
+        # observed end and the debounce, a discarded one for idle too
+        # (P2b-3); a new file never waits
+        if not _bulk.reparse_wait_noted:
+            _bulk.reparse_wait_noted = True
+            _trace.emit("gcode.parse_waits_for_actions", why=_rw, reason=_bulk.reparse_pending_reason)
+        _fe = None
+    if _fe == "schedule" and not rotary_hold_settled(_bulk.rotary_hold, st.rotary_abc, _now):
+        # A parse spawned mid-jog seeds the moving pose and is doomed
+        # on the next tick (inflight_doomed_reason below): the START
+        # waits for the rotary pose to hold still for 1 s. Linear
+        # motion never defers — the payload does not depend on XYZ.
+        if not _bulk.reparse_wait_noted:
+            _bulk.reparse_wait_noted = True
+            _trace.emit("gcode.parse_waits_for_settle", live=st.rotary_abc)
+        _fe = None
+    # (`and st.active_file`: what preview_file_edge_action already
+    # requires for any action — said here for the type check)
+    if _fe is not None and st.active_file:
+        if _fe == "schedule":
+            _bulk.reparse_wait_noted = False
+            if _bulk.schedule_refresh(
+                    st.active_file,
+                    _bulk.reparse_pending_reason or ("file" if file_changed else "reparse"),
+                    _spawn_preview_task, program_id=st.program_id):
+                _dd_decide("parse", _bulk.last_scheduled_job)
+        else:
+            # The running parse is for another file/mtime, or the
+            # operator asked for a fresh one: its result is stale
+            # before it lands. Cancel it; this branch re-fires as
+            # soon as the flag clears (cancel_inflight is idempotent
+            # per parse). A running parse for THIS file+mtime is
+            # left alone (preview_file_edge_action) — file_changed
+            # holds until it publishes.
+            _bulk.cancel_inflight(_fe.split(":", 1)[1])
+    elif (
+        # Doomed in-flight parse (2026-09-12): the rotary pose has
+        # ALREADY left the running parse's seed — its result is wrong
+        # whatever happens next, so cancel NOW (every tick, no settle,
+        # no debounce) instead of letting it run through the whole
+        # jog. reparse_pending restarts it, and the settle gate above
+        # holds that restart until the pose has come to rest.
+        _bulk.refresh_running
+        and _bulk.inflight is not None
+        and bool(st.active_file)
+        and (_doom := inflight_doomed_reason(_bulk.inflight, st.rotary_abc)) is not None
+    ):
+        _trace.emit("gcode.inflight_doomed", reason=_doom,
+                    seed=_bulk.inflight.get("rotary_seed"), live=st.rotary_abc)
+        _bulk.reparse_pending = True
+        _bulk.reparse_pending_reason = _doom
+        _bulk.cancel_inflight(_doom)
+    elif (
+        # P2b-3: a running parse of an older generation — an input
+        # write began after its snapshot, or another program: its
+        # publication is banned already; its process ends too (its
+        # load on the machine is the point). Under the same program
+        # the restart is asked for; it waits for the actions' end
+        # and idle (_restart_wait).
+        _bulk.refresh_running
+        and _bulk.inflight is not None
+        and inflight_outdated(_bulk.inflight.get("gen"), _calc_gen.snapshot())
+    ):
+        if _calc_gen.snapshot()[0] == _bulk.inflight["gen"][0]:
+            _bulk.reparse_pending = True
+            _bulk.reparse_pending_reason = f"discarded:{_calc_gen.last_why() or 'input'}"
+        _bulk.cancel_inflight("generation")
+    elif (
+        # A pinned (mid-run) parse whose run has ended (operator
+        # 2026-10-20): its preview is for no run any more, and the
+        # idle edges below re-parse from the machine's state now —
+        # cancel it at once, they decide (one parse, not two).
+        _bulk.refresh_running
+        and _bulk.inflight is not None
+        and (_ended := pinned_parse_outlived(
+            _bulk.inflight, st.interp_state == linuxcnc.INTERP_IDLE)) is not None
+    ):
+        _bulk.cancel_inflight(_ended)
+    elif (
+        # In-flight supersede (2026-09-05): the drift edges below are
+        # gated on `not refresh_running`, so an edge raised DURING a
+        # parse — a touch-off while the rotary-drift parse from
+        # → Zero still runs, i.e. every zeroing sequence live — was
+        # not even evaluated until that parse published, and then
+        # queued a second full parse behind it (41–167 s to a
+        # correct preview on the 1.18 M-line program). Evaluate the
+        # same edges against the RUNNING parse's input snapshot and
+        # cancel it when one fires; reparse_pending restarts it with
+        # fresh inputs. Same idle gate, settle guards and 2 s
+        # debounce (inflight_stale_reason, pure).
+        _bulk.refresh_running
+        and _bulk.inflight is not None
+        and bool(st.active_file)
+        and drift_gate_open(
+            st.active_file, False, True,
+            st.interp_state == linuxcnc.INTERP_IDLE, st.current_vel,
+            time.monotonic() - _bulk.tlo_check_ts)
+    ):
+        _bulk.tlo_check_ts = time.monotonic()
+        _wflat = wcs_offset_flat_from_table(st.wcs_table, st.g92_offset)
+        _stale = inflight_stale_reason(
+            _bulk.inflight, st.rotary_abc, _bulk.rotary_check_prev,
+            st.kins_type, _live_kins_frame_of(st), _wflat,
+            _bulk.wcsoff_check_prev, live_start=_bulk.live_start(st))
+        _bulk.rotary_check_prev = st.rotary_abc
+        _bulk.wcsoff_check_prev = _wflat
+        if _stale:
+            _bulk.reparse_pending = True
+            _bulk.reparse_pending_reason = _stale
+            _bulk.cancel_inflight(_stale)
+    elif (
+        # Schema edge (P1): the published payload's wire-format stamp
+        # disagrees with the schema this gateway was started with —
+        # the cache key (file+mtime) can't see a code upgrade, so the
+        # stamp is the missing key component. Latched per (file,
+        # mtime): if the mismatch survives one reparse (the worker on
+        # disk genuinely emits a different schema than this process
+        # imported — a half-upgraded install), respawning every tick
+        # fixes nothing; the client banner carries the signal instead.
+        bool(st.active_file)
+        and _pub_active   # (the active program's own publication — P2b-F1-1)
+        and not _bulk.refresh_running
+        and _bulk.preview_available()
+        and _bulk.published_schema != PREVIEW_SCHEMA
+        and _bulk.schema_reparse_attempted != (_bulk.last_file, _bulk.last_mtime)
+    ):
+        _bulk.schema_reparse_attempted = (_bulk.last_file, _bulk.last_mtime)
+        _trace.emit("gcode.schema_stale_reparse", level="warn",
+                    published=_bulk.published_schema, expected=PREVIEW_SCHEMA)
+        _bulk.schedule_refresh(st.active_file, "schema", _spawn_preview_task, program_id=st.program_id)
+    elif st.active_file and _pub_active and midrun_table_gate_open(   # (the file, and its own publication — P2b-F1-1)
+        # Mid-run tool-table edge (operator 2026-09-29): the program
+        # measured a tool (T13 M600 → G10 L1) and goes on cutting —
+        # the idle edge below never gets its turn before M2, so the
+        # preview stayed muted on the old length for the whole run.
+        # Re-parse NOW with the published parse's start state
+        # PINNED (bulk_pipeline.pinned_ctx) and the table read live,
+        # niced; only the table signals count (evaluate_tlo_drift
+        # table_only) — the run's own G43 / M6 are no drift.
+        st.active_file, _bulk.refresh_running, _bulk.preview_available(),
+        st.task_mode == linuxcnc.MODE_AUTO,
+        st.interp_state == linuxcnc.INTERP_IDLE,
+        time.monotonic() - _bulk.tlo_check_ts,
+    ):
+        _bulk.tlo_check_ts = time.monotonic()
+        _mdrift = None
+        if _bulk.published_tlo is not None:
+            _tt_cur, _rows = _tool_table_now(_bulk.published_tlo)
+            _mdrift = evaluate_tlo_drift(
+                _bulk.published_tlo, _tt_cur, None,
+                table_rows=_rows, table_only=True)
+        _mact, _mwhy = midrun_table_action(
+            _mdrift,
+            bool(_bulk.published_ctx) and _bulk.published_ctx.get("file") == st.active_file and _pub_active,
+            bool(_bulk.published_params) and _bulk.published_params.get("text") is not None,
+            _bulk.pin_unsupported)
+        # (an action only with a drift — midrun_table_action — and a
+        # "stale" one always with its reason: said for the type check)
+        if (_mact == "pinned" and _mdrift and _bulk.failed_attempt is not None
+                and _bulk.failed_holds(st.program_id, st.active_file, _cur_mtime, pinned=True)):
+            pass    # the pinned attempt failed on this table: no new one (M1, Fable on R590)
+        elif _mact == "pinned" and _mdrift:
+            _trace.emit("gcode.reparse_table_midrun", reason=_mdrift,
+                        tool=st.tool_number)
+            _bulk.schedule_refresh(st.active_file, "midrun:" + _mdrift,
+                                   _spawn_preview_task, pinned=True,
+                                   run=_run_for_pin(st.active_file), program_id=st.program_id)
+        elif _mact == "stale" and _mdrift and _mwhy:
+            # No faithful re-parse before idle: the viewer keeps the
+            # path muted and says why (MR-I04).
+            _bulk.mark_table_stale(_mdrift, _mwhy)
+    elif (
+        # TLO drift edge (W2 P4): the per-line limit flags bake the
+        # parse-time tool table, so a toolsetter re-measure after
+        # load leaves them stale (11,532 false Z-max flags live).
+        # Idle-gated — never reparse under a run (the client's
+        # parse_tlos hint covers that window) — and debounced to one
+        # check per 2 s so MDI/touch-off sequences settle first.
+        # The rotary / kins / WCS-offset edges below share this
+        # gate. They used to sit under `published_tlo is not None`
+        # too, so a payload whose __TLO__ line was absent or
+        # malformed never re-seeded its rotary pose at all.
+        st.active_file and _pub_active and drift_gate_open(   # (drift of the active program's own publication — P2b-F1-1)
+            st.active_file, _bulk.refresh_running, _bulk.preview_available(),
+            st.interp_state == linuxcnc.INTERP_IDLE, st.current_vel,
+            time.monotonic() - _bulk.tlo_check_ts)
+        # P2b-3: no input action held or observed, all clients, and
+        # the debounce from its OBSERVED end
+        and _actions_quiet()
+    ):
+        _bulk.tlo_check_ts = time.monotonic()
+        _drift = None
+        _dd_unsettled = False   # an edge still settling decides nothing yet (P2b-2)
+        _tlo_meta = _bulk.published_tlo
+        if _tlo_meta is not None:
+            _tt_cur, _rows = _tool_table_now(_tlo_meta)
+            _drift = evaluate_tlo_drift(
+                _tlo_meta, _tt_cur, st.tool_number, table_rows=_rows)
+            if _drift is None:
+                # The START tool state (VP-I20): the next run starts
+                # under the live applied offset — any actual change
+                # is VERIFIED by a parse at it, published only when
+                # a consumer would see a difference (bulk_pipeline).
+                _drift = evaluate_start_drift(
+                    _tlo_meta, _bulk.tool_basis, _bulk.live_start(st))
+        if _drift is None:
+            # Rotary-pose drift (W6): the payload poses every
+            # uncommanded-rotary segment at the PARSE-time pose; a
+            # run that parks the table tilted makes that stale (the
+            # sim then shows an orient sweep the next run will not
+            # perform — the arc-vs-plunge class). Same idle gate and
+            # debounce; reparse re-seeds from the current pose.
+            # SETTLE GUARD: interp is IDLE while jogging, so drift
+            # alone would reparse every 2 s DURING a rotary jog and
+            # the preview chases the head in laggy snaps (operator-
+            # caught). Fire only once the pose has held still for a
+            # full debounce interval, and never while the trajectory
+            # reports motion.
+            _rdrift = evaluate_rotary_drift(
+                _bulk.published_rotary_seed, st.rotary_abc)
+            _rsettled = (
+                not st.current_vel
+                and rotary_drift_settled(
+                    _bulk.rotary_check_prev, st.rotary_abc)
+            )
+            _bulk.rotary_check_prev = st.rotary_abc
+            _dd_unsettled = bool(_rdrift and not _rsettled)
+            if _rdrift and _rsettled:
+                _trace.emit("gcode.reparse_rotary_drift",
+                            reason=_rdrift,
+                            seed=_bulk.published_rotary_seed,
+                            live=st.rotary_abc)
+                _drift = _rdrift
+            elif _rdrift is None:
+                # Switchkins drift (fifth freshness input): the
+                # payload's segment modes start from the PARSE-time
+                # switchkins type (and, in TOOL kins, its plane
+                # frame). An M428/M430 or G53.x/G69 issued after
+                # load — or a program parking the machine in TOOL
+                # kins — makes that stale (the 855-unit class). A
+                # type/frame change is a discrete step (no settle
+                # needed); same idle gate and 2 s debounce.
+                _kdrift = evaluate_kins_drift(
+                    _bulk.published_kins_seed, st.kins_type,
+                    _live_kins_frame_of(st))
+                if _kdrift:
+                    _trace.emit("gcode.reparse_kins_drift",
+                                reason=_kdrift,
+                                seed=_bulk.published_kins_seed,
+                                live=st.kins_type)
+                    _drift = _kdrift
+                else:
+                    # WCS-offset drift: a touch-off changes the
+                    # offsets the payload's abc peel and soft-limit
+                    # flags were baked with, with NO pose change —
+                    # no other edge sees it (live-caught: Zero All
+                    # on a tilted head wrote the rotary pose into
+                    # G54's rotary offsets; the client re-added
+                    # them onto the payload's unpeeled values and
+                    # the sim posed A at double the real angle).
+                    # Burst-settled: a multi-G10 Zero All reparses
+                    # once, after the last write.
+                    _wflat = wcs_offset_flat_from_table(
+                        st.wcs_table, st.g92_offset)
+                    _wdrift = evaluate_wcs_offset_drift(
+                        _bulk.published_wcs_off, _wflat)
+                    _wsettled = (_wflat is not None
+                                 and _wflat == _bulk.wcsoff_check_prev)
+                    _bulk.wcsoff_check_prev = _wflat
+                    _dd_unsettled = bool(_wdrift and not _wsettled)
+                    if _wdrift and _wsettled:
+                        _trace.emit("gcode.reparse_wcsoff_drift",
+                                    reason=_wdrift)
+                        _drift = _wdrift
+                    elif _wdrift is None or not _wsettled:
+                        # Soft-limit window drift (2026-09-12): the
+                        # payload's per-line records and per-vertex
+                        # outside flags were checked against the
+                        # LIVE joint window at parse time; a runtime
+                        # window change (ini.N.* pins) makes both
+                        # stale. Fires only for a live-sourced
+                        # window, so it cannot loop.
+                        _ldrift = evaluate_limits_drift(
+                            _bulk.published_limits, st.joint_limits,
+                            _axes_from_mask(int(getattr(st, "axis_mask", 0) or 0)))
+                        if _ldrift:
+                            _trace.emit("gcode.reparse_limits_drift",
+                                        reason=_ldrift)
+                            _drift = _ldrift
+        elif _drift:
+            _trace.emit("gcode.reparse_tlo_drift", reason=_drift,
+                        tool=st.tool_number)
+        # The toolsetter basis (M600 plan, section 2): read the values
+        # back once while unconfirmed, re-parse when they changed.
+        _ts_reason = _ts_poll(st)
+        if not _drift and _ts_reason:
+            _drift = _ts_reason
+            _trace.emit("gcode.reparse_toolsetter", version=_ts_basis_version)
+        if _drift:
+            _de = _drift_edge(st, st.active_file, _drift, _ts_reason)
+            if _de == "scheduled":
+                _dd_decide("parse", _bulk.last_scheduled_job)
+            elif _de == "failed":
+                _dd_decide("none")   # no parse comes: the attempt failed on these inputs (M1)
+        elif not _dd_unsettled and _ts_hold_reason(st) is None:
+            _dd_decide("none")   # a complete evaluation: no edge (P2b-2)
+    elif not st.active_file and (_bulk.last_file is not None
+                                 or _bulk.preview_available()):
+        # Unload: one contract (clear_preview — it was dead code
+        # diverged from an inline copy here). The preview_available
+        # term keeps the branch reachable when the keys were cleared
+        # by something other than an unload.
+        _calc_gen.new_program("unload")   # P2b-3: a late parse end publishes nothing
+        _bulk.cancel_inflight("unload")
+        _bulk.clear_preview()
+        _bulk.reparse_pending = False
+    return file_changed, _now
+
+
+def _tick_outlier_print(poll_ms: float, errors_ms: float, parse_ms: float, overhead_ms: float,
+                        shared_encode_ms: float) -> None:
+    """The console line of a slow tick."""
+    # Snapshot prior tick's aggregate before rolling gen. Silent under
+    # normal load. wall_ms naturally ≈ heartbeat period (~33 ms at
+    # 30 Hz active, ~200 ms at 5 Hz idle), so we only log on genuine
+    # outliers: an unfinished client (done<expected → real stall),
+    # a slow per-client send (send_max>20 ms), or wall_ms well above
+    # the idle floor (>400 ms but still under the 500 ms HAL trip).
+    _s = _status_tick_stats
+    if _s["expected"] > 0:
+        _wall_ms = (time.monotonic() - _s["tick_start"]) * 1000
+        if (
+            _s["done"] < _s["expected"]
+            or _s["send_max"] > 20
+            or _wall_ms > 400
+        ):
+            # Include this tick's poller-side breakdown so outliers
+            # show *where* the time went (poll vs encode vs send vs
+            # untracked overhead). Without these, a 510 ms wall_ms
+            # with 66 ms of encode+send leaves ~444 ms unexplained.
+            print(
+                f"[STATUS] tick gen={_s['gen']} "
+                f"clients={_s['done']}/{_s['expected']} "
+                f"skipped={_s.get('skipped', 0)} "
+                f"poll_ms={poll_ms:.0f} "
+                f"errors_ms={errors_ms:.0f} "
+                f"parse_ms={parse_ms:.0f} "
+                f"overhead_ms={overhead_ms:.0f} "
+                f"shared_encode_ms={shared_encode_ms:.0f} "
+                f"encode_sum_ms={_s['encode_sum']:.0f} "
+                f"send_sum_ms={_s['send_sum']:.0f} "
+                f"send_max_ms={_s['send_max']:.0f} "
+                f"bytes_sum={_s['bytes_sum']} "
+                f"bytes_max={_s['bytes_max']} "
+                f"tool_meta_n={_s['tool_meta_count']} "
+                f"wall_ms={_wall_ms:.0f}",
+                flush=True,
+            )
+
+
+def _quiet_step(st: Any) -> Tuple[Optional[str], float]:
+    """Whether this cycle's frame may be sent quietly: the reason against it
+    (None: none), and the time it was decided at."""
+    global _quiet_from, _quiet_eoffset, _quiet_tol, _quiet_tol_read, _quiet_held_start
+    # The quiet send's basis (Q-F16-1 v3.1 A, v3.2 §7): ONE decision
+    # per cycle. The bound (0.5 µm in machine units) is read once per
+    # link from a RECOGNISED [TRAJ] LINEAR_UNITS only — an unknown or
+    # unread unit compares exactly (Codex R653 MT-I115; the display's
+    # get_machine_units answers "mm" for an unknown word).
+    _qlink = current_link()
+    _qseq = _qlink.seq if _qlink is not None else None
+    _qnow = time.monotonic()
+    if _quiet_tol[0] != _qseq or (_quiet_tol[1] == 0.0 and _qnow - _quiet_tol_read >= 30.0):
+        # once per link; an exact bound (every change counts) is read
+        # again every 30 s, and named (Fable QF7-05)
+        _qunit = _declared_linear_unit()
+        _qtol = _ws_fanout_mod.length_tolerance(_qunit) if _qunit else 0.0
+        if _qtol == 0.0 and (_quiet_tol[0] != _qseq or _quiet_tol[1] != 0.0):
+            _trace.emit("status.quiet_exact", level="warn", units=_qunit,
+                        msg="[TRAJ] LINEAR_UNITS not read or not recognised")
+        _quiet_tol, _quiet_tol_read = (_qseq, _qtol), _qnow
+    _qreason, _qref = _status_runtime_mod.quiet_reason(
+        st, _reader_is_stale(), _quiet_eoffset[1] if _quiet_eoffset[0] == _qseq else None,
+        _quiet_tol[1], _status_runtime.queued_mdi)
+    _quiet_eoffset = (_qseq, _qref)
+    if _qreason is not None:
+        _quiet_from = max(_quiet_from, _qnow + _ws_fanout_mod.QUIET_HOLD_S)
+    # A reason that is no activity and keeps the quiet send off (an
+    # unread eoffset or queue, homing that reads None, a tool change
+    # left open — or one that comes back faster than the 2 s hold):
+    # named once per 30 s window in which the machine never reached
+    # the quiet send, with its cycle counts; only with the adaptive
+    # poll on (Fable QF7-01, QF8-01/-02)
+    if _ADAPTIVE_POLL_ENABLED:
+        if _quiet_held_start is None:
+            _quiet_held_start = _qnow
+        if _qreason is not None and _qreason not in _QUIET_ACTIVITY:
+            _quiet_held_counts[_qreason] += 1
+        if _qnow >= _quiet_from:
+            _quiet_held_start = _qnow
+            _quiet_held_counts.clear()
+        elif _qnow - _quiet_held_start >= _QUIET_HELD_WINDOW_S:
+            if _quiet_held_counts:
+                _trace.emit("status.quiet_reason_held", reasons=dict(_quiet_held_counts),
+                            window_s=round(_qnow - _quiet_held_start))
+            _quiet_held_start = _qnow
+            _quiet_held_counts.clear()
+    return _qreason, _qnow
+
+
 async def _status_poller():
     """Single global poller — polls LinuxCNC once per cycle for all clients.
 
@@ -2448,7 +3057,6 @@ async def _status_poller():
     global _shared_status, _published, _errors_total
     global _status_gen, _reconnect_fails, _shared_timing
     global _status_event, _poll_cycle
-    global _quiet_from, _quiet_eoffset, _quiet_tol, _quiet_tol_read, _quiet_held_start
     loop = asyncio.get_event_loop()
     _poll_fails = 0
     _last_pid_check = 0.0
@@ -2586,42 +3194,7 @@ async def _status_poller():
             _set_phase("status_poller.post_poll")
             _poll_fails = 0
 
-            # Parse probe results from DEBUG EVAL messages; detect surface scan completion
-            errs = []
-            probe_updates = {}
-            surface_scan_done = False
-            OPERATOR_DISPLAY = 13
-            for kind, text in raw_errs:
-                if _MODE_IGNORED_TEXT in str(text):
-                    _note_mode_ignored()
-                if kind == OPERATOR_DISPLAY:
-                    m = _PROBE_EVAL_RE.search(text)
-                    if m:
-                        key = _PROBE_WIDGET_MAP.get(m.group(1))
-                        if key:
-                            try:
-                                probe_updates[key] = float(m.group(2))
-                            except ValueError as e:
-                                _trace.emit_exc(
-                                    "probe.widget_value_parse_failed", e,
-                                    widget=m.group(1), raw=m.group(2)[:80],
-                                )
-                            continue
-                    elif "LCNC_SURFACE_SCAN_DONE" in text:
-                        surface_scan_done = True
-                        continue  # consume — don't forward to frontend as an error
-                errs.append((kind, text))
-                # LinuxCNC's operator channel also rides the trace (2026-09-04):
-                # a refused MDI / mode switch used to be visible only in the
-                # operator's browser, so an aborted → Zero was undiagnosable
-                # from runlogs. OPERATOR_TEXT/DISPLAY (12/13) are messages;
-                # everything else (NML/operator errors) is a warn.
-                _trace.emit("nml.error", level="info" if kind in (12, 13) else "warn",
-                            kind=kind, text=str(text)[:240])
-            # the message source's own notices (a loss, a dead reader):
-            # the message center only, never a consumer's input
-            while _err_notices:
-                errs.append(_err_notices.popleft())
+            errs, probe_updates, surface_scan_done = _take_messages(raw_errs)
             # F-FLOOD: every consumer of this cycle took its messages — the
             # processed watermark moves, and only NOW is a drain's proof
             # decided: the calibration's run step and the waiting drains
@@ -2631,477 +3204,13 @@ async def _status_poller():
             _cal_decide(cal_step, polled_link, not_drained)
             _coord_serve_drains(polled_link, not_drained)
 
-            # INI-change invalidation (issue #29): if the active INI changed
-            # under a persistent gateway, the surface/comp caches hold the
-            # previous config's data. Reset the init flags + clear pending/bytes
-            # and bump versions so clients refetch — the init blocks below then
-            # reload from the new config's result files (or stay empty).
-            _cur_ini = getattr(_stat_now(), "ini_filename", None)
-            if _cur_ini and _bulk.caches_ini is not None and _bulk.caches_ini != _cur_ini:
-                _bulk.surface_initialized = False
-                _bulk.grid_initialized = False
-                _bulk.surface_pending = None
-                _bulk.surface_bytes = None
-                _bulk.grid_pending = None
-                _bulk.grid_bytes = None
-                _bulk.surface_version += 1
-                _bulk.grid_version += 1
-                _trace.emit("cache.ini_changed_invalidated", old=_bulk.caches_ini, new=_cur_ini)
-            if _cur_ini:
-                _bulk.caches_ini = _cur_ini
-
-            # Startup init: push existing probe-results.txt to new clients on first connect
-            if not _bulk.surface_initialized and getattr(_stat_now(), "ini_filename", None):
-                pts = await asyncio.to_thread(_bulk.read_probe_results_file)
-                if pts:
-                    _bulk.surface_pending = pts
-                    _bulk.surface_bytes = await asyncio.to_thread(
-                        _msgspec.msgpack.encode, pts
-                    )
-                    _bulk.surface_version += 1
-                _bulk.surface_initialized = True
-
-            # Scan completion: re-read file and push updated data to all clients
-            if surface_scan_done:
-                scan_lk = current_link()   # the scan's own connection, before the file is read (stage 3a)
-                pts = await asyncio.to_thread(_bulk.read_probe_results_file)
-                if pts:
-                    _bulk.surface_pending = pts
-                    _bulk.surface_bytes = await asyncio.to_thread(
-                        _msgspec.msgpack.encode, pts
-                    )
-                    _bulk.surface_version += 1
-                # Tell compensation.py the file is complete and ready to load.
-                # Wrapped: compensation.py may not be loaded in all configs.
-                try:
-                    with _follow_up("comp_reload", scan_lk, _CALL_COMP_RELOAD):
-                        why_reload = _write_refusal(_CALL_COMP_RELOAD)
-                    if why_reload:
-                        raise _WriteRefused(why_reload)
-                    _note_write()   # the reload bump is a HAL write (Q-F16-1 v3.1 A)
-                    await _reader_request("set_p", pin="compensation.reload-req", value=str(int(time.time())))
-                except Exception as e:
-                    _trace.emit("comp.reload_req_failed", level="warn",
-                                exc=type(e).__name__, msg=str(e),
-                                hint="compensation.py not loaded?")
-                finally:
-                    _note_write()   # …and from the write's end (Codex R653 MT-I119)
-
-            # Comp grid startup init: push existing probe-results-grid.json on first connect
-            if not _bulk.grid_initialized and getattr(_stat_now(), "ini_filename", None):
-                t_read = time.monotonic()
-                grid = await asyncio.to_thread(_bulk.read_comp_grid_file)
-                t_read_done = time.monotonic()
-                if grid:
-                    _bulk.grid_pending = grid
-                    _bulk.grid_bytes = await asyncio.to_thread(
-                        _msgspec.msgpack.encode, grid
-                    )
-                    t_enc_done = time.monotonic()
-                    _bulk.grid_version += 1
-                    print(
-                        f"[COMP] publish v={_bulk.grid_version} trigger=init "
-                        f"file_ms={(t_read_done - t_read)*1000:.0f} "
-                        f"encode_ms={(t_enc_done - t_read_done)*1000:.0f} "
-                        f"bytes={len(_bulk.grid_bytes)}B "
-                        f"total_ms={(t_enc_done - t_read)*1000:.0f}",
-                        flush=True,
-                    )
-                _bulk.last_comp_hal_ver = st.comp_grid_version  # sync — prevents re-fire below
-                _bulk.grid_initialized = True
-
-            # Comp grid update: detect via compensation.grid-version HAL pin
-            if _bulk.grid_initialized and st.comp_grid_version is not None \
-                    and st.comp_grid_version != _bulk.last_comp_hal_ver:
-                t_read = time.monotonic()
-                grid = await asyncio.to_thread(_bulk.read_comp_grid_file)
-                t_read_done = time.monotonic()
-                if grid:
-                    _bulk.grid_pending = grid
-                    _bulk.grid_bytes = await asyncio.to_thread(
-                        _msgspec.msgpack.encode, grid
-                    )
-                    t_enc_done = time.monotonic()
-                    _bulk.grid_version += 1
-                    print(
-                        f"[COMP] publish v={_bulk.grid_version} trigger=hal "
-                        f"hal_ver={st.comp_grid_version} "
-                        f"file_ms={(t_read_done - t_read)*1000:.0f} "
-                        f"encode_ms={(t_enc_done - t_read_done)*1000:.0f} "
-                        f"bytes={len(_bulk.grid_bytes)}B "
-                        f"total_ms={(t_enc_done - t_read)*1000:.0f}",
-                        flush=True,
-                    )
-                _bulk.last_comp_hal_ver = st.comp_grid_version
+            await _surface_comp_step(st, surface_scan_done)
 
             # the idle transition opens a drift decision (P2b-2)
             _dd_idle_edge(st.interp_state == linuxcnc.INTERP_IDLE)
             if _bulk.unloading and not st.active_file:
                 _bulk.unloading = False   # the unload settled (P2b-3)
-            # Gcode preview: parse once (in subprocess) on file change, share
-            # to all clients via version counter. Single-flight via
-            # _bulk.refresh_running so rapid-fire loads don't stack
-            # subprocesses. Parse output is WCS-invariant (worker un-rotates
-            # and un-offsets), so rotation edits and WCS switches never
-            # trigger a re-parse — frontend re-applies LIVE origin+rotation
-            # as scene-graph updates.
-            # Edge on either the path OR the file's mtime: re-loading the same
-            # path after an in-place edit (web editor Save, or an external
-            # edit) keeps active_file constant, so without the mtime check the
-            # preview would never re-parse and the UI would show stale content.
-            if st.active_file:
-                try:
-                    _cur_mtime = os.path.getmtime(st.active_file)
-                except OSError:
-                    # File momentarily absent (e.g. mid atomic-write swap).
-                    # Leave _bulk.last_mtime as-is; next tick re-checks.
-                    _cur_mtime = _bulk.last_mtime
-            else:
-                _cur_mtime = None
-            # The edge is the program IDENTITY (P2b-F1-1, Codex R449/R450 C1):
-            # a reload of the same path and A→B→A are new loads, each parses
-            # its own; within ONE program the file's path/mtime edge stays.
-            # No edge while no program is proven (the load window, an
-            # unresolved change): a parse there would read the old path under
-            # the new generation and turn the real load into a restart.
-            _pid = st.program_id
-            _pub_active = bool(_pid) and _pid == _bulk.published_program
-            file_changed = preview_file_changed(st.active_file, _cur_mtime, _bulk.last_file, _bulk.last_mtime,
-                                                _pid, _bulk.published_program)
-            # reparse_pending: an operator Reparse that arrived during an
-            # in-flight parse (or any Reparse — the flag is the request,
-            # the cache keys are no longer cleared for it).
-            _now = time.monotonic()
-            _bulk.rotary_hold = rotary_hold_update(_bulk.rotary_hold, st.rotary_abc, _now)
-            # M1 (R584 rest A): a failed attempt of this program at this file
-            # time still standing — its full attempt key read from the LIVE
-            # inputs, publication or not — is no file edge: one failure, one
-            # attempt. A changed input clears it here and the edge plans.
-            # (one statement: the file edge's chain is read from here on —
-            # test_calc_lifetime_gateway's `_file_edge_chain`)
-            _fe = preview_file_edge_action(
-                file_changed, _bulk.reparse_pending, _bulk.refresh_running,
-                _bulk.inflight, st.active_file if st.program_id else None, _cur_mtime,
-                failed_hold=(file_changed and _bulk.failed_attempt is not None
-                             and _bulk.failed_holds(st.program_id, st.active_file, _cur_mtime)))
-            _rw = _restart_wait(st, file_changed) if _fe == "schedule" else None
-            if _rw is not None:
-                # A restart (reparse_pending) waits for the input actions'
-                # observed end and the debounce, a discarded one for idle too
-                # (P2b-3); a new file never waits
-                if not _bulk.reparse_wait_noted:
-                    _bulk.reparse_wait_noted = True
-                    _trace.emit("gcode.parse_waits_for_actions", why=_rw, reason=_bulk.reparse_pending_reason)
-                _fe = None
-            if _fe == "schedule" and not rotary_hold_settled(_bulk.rotary_hold, st.rotary_abc, _now):
-                # A parse spawned mid-jog seeds the moving pose and is doomed
-                # on the next tick (inflight_doomed_reason below): the START
-                # waits for the rotary pose to hold still for 1 s. Linear
-                # motion never defers — the payload does not depend on XYZ.
-                if not _bulk.reparse_wait_noted:
-                    _bulk.reparse_wait_noted = True
-                    _trace.emit("gcode.parse_waits_for_settle", live=st.rotary_abc)
-                _fe = None
-            # (`and st.active_file`: what preview_file_edge_action already
-            # requires for any action — said here for the type check)
-            if _fe is not None and st.active_file:
-                if _fe == "schedule":
-                    _bulk.reparse_wait_noted = False
-                    if _bulk.schedule_refresh(
-                            st.active_file,
-                            _bulk.reparse_pending_reason or ("file" if file_changed else "reparse"),
-                            _spawn_preview_task, program_id=st.program_id):
-                        _dd_decide("parse", _bulk.last_scheduled_job)
-                else:
-                    # The running parse is for another file/mtime, or the
-                    # operator asked for a fresh one: its result is stale
-                    # before it lands. Cancel it; this branch re-fires as
-                    # soon as the flag clears (cancel_inflight is idempotent
-                    # per parse). A running parse for THIS file+mtime is
-                    # left alone (preview_file_edge_action) — file_changed
-                    # holds until it publishes.
-                    _bulk.cancel_inflight(_fe.split(":", 1)[1])
-            elif (
-                # Doomed in-flight parse (2026-09-12): the rotary pose has
-                # ALREADY left the running parse's seed — its result is wrong
-                # whatever happens next, so cancel NOW (every tick, no settle,
-                # no debounce) instead of letting it run through the whole
-                # jog. reparse_pending restarts it, and the settle gate above
-                # holds that restart until the pose has come to rest.
-                _bulk.refresh_running
-                and _bulk.inflight is not None
-                and bool(st.active_file)
-                and (_doom := inflight_doomed_reason(_bulk.inflight, st.rotary_abc)) is not None
-            ):
-                _trace.emit("gcode.inflight_doomed", reason=_doom,
-                            seed=_bulk.inflight.get("rotary_seed"), live=st.rotary_abc)
-                _bulk.reparse_pending = True
-                _bulk.reparse_pending_reason = _doom
-                _bulk.cancel_inflight(_doom)
-            elif (
-                # P2b-3: a running parse of an older generation — an input
-                # write began after its snapshot, or another program: its
-                # publication is banned already; its process ends too (its
-                # load on the machine is the point). Under the same program
-                # the restart is asked for; it waits for the actions' end
-                # and idle (_restart_wait).
-                _bulk.refresh_running
-                and _bulk.inflight is not None
-                and inflight_outdated(_bulk.inflight.get("gen"), _calc_gen.snapshot())
-            ):
-                if _calc_gen.snapshot()[0] == _bulk.inflight["gen"][0]:
-                    _bulk.reparse_pending = True
-                    _bulk.reparse_pending_reason = f"discarded:{_calc_gen.last_why() or 'input'}"
-                _bulk.cancel_inflight("generation")
-            elif (
-                # A pinned (mid-run) parse whose run has ended (operator
-                # 2026-10-20): its preview is for no run any more, and the
-                # idle edges below re-parse from the machine's state now —
-                # cancel it at once, they decide (one parse, not two).
-                _bulk.refresh_running
-                and _bulk.inflight is not None
-                and (_ended := pinned_parse_outlived(
-                    _bulk.inflight, st.interp_state == linuxcnc.INTERP_IDLE)) is not None
-            ):
-                _bulk.cancel_inflight(_ended)
-            elif (
-                # In-flight supersede (2026-09-05): the drift edges below are
-                # gated on `not refresh_running`, so an edge raised DURING a
-                # parse — a touch-off while the rotary-drift parse from
-                # → Zero still runs, i.e. every zeroing sequence live — was
-                # not even evaluated until that parse published, and then
-                # queued a second full parse behind it (41–167 s to a
-                # correct preview on the 1.18 M-line program). Evaluate the
-                # same edges against the RUNNING parse's input snapshot and
-                # cancel it when one fires; reparse_pending restarts it with
-                # fresh inputs. Same idle gate, settle guards and 2 s
-                # debounce (inflight_stale_reason, pure).
-                _bulk.refresh_running
-                and _bulk.inflight is not None
-                and bool(st.active_file)
-                and drift_gate_open(
-                    st.active_file, False, True,
-                    st.interp_state == linuxcnc.INTERP_IDLE, st.current_vel,
-                    time.monotonic() - _bulk.tlo_check_ts)
-            ):
-                _bulk.tlo_check_ts = time.monotonic()
-                _wflat = wcs_offset_flat_from_table(st.wcs_table, st.g92_offset)
-                _stale = inflight_stale_reason(
-                    _bulk.inflight, st.rotary_abc, _bulk.rotary_check_prev,
-                    st.kins_type, _live_kins_frame_of(st), _wflat,
-                    _bulk.wcsoff_check_prev, live_start=_bulk.live_start(st))
-                _bulk.rotary_check_prev = st.rotary_abc
-                _bulk.wcsoff_check_prev = _wflat
-                if _stale:
-                    _bulk.reparse_pending = True
-                    _bulk.reparse_pending_reason = _stale
-                    _bulk.cancel_inflight(_stale)
-            elif (
-                # Schema edge (P1): the published payload's wire-format stamp
-                # disagrees with the schema this gateway was started with —
-                # the cache key (file+mtime) can't see a code upgrade, so the
-                # stamp is the missing key component. Latched per (file,
-                # mtime): if the mismatch survives one reparse (the worker on
-                # disk genuinely emits a different schema than this process
-                # imported — a half-upgraded install), respawning every tick
-                # fixes nothing; the client banner carries the signal instead.
-                bool(st.active_file)
-                and _pub_active   # (the active program's own publication — P2b-F1-1)
-                and not _bulk.refresh_running
-                and _bulk.preview_available()
-                and _bulk.published_schema != PREVIEW_SCHEMA
-                and _bulk.schema_reparse_attempted != (_bulk.last_file, _bulk.last_mtime)
-            ):
-                _bulk.schema_reparse_attempted = (_bulk.last_file, _bulk.last_mtime)
-                _trace.emit("gcode.schema_stale_reparse", level="warn",
-                            published=_bulk.published_schema, expected=PREVIEW_SCHEMA)
-                _bulk.schedule_refresh(st.active_file, "schema", _spawn_preview_task, program_id=st.program_id)
-            elif st.active_file and _pub_active and midrun_table_gate_open(   # (the file, and its own publication — P2b-F1-1)
-                # Mid-run tool-table edge (operator 2026-09-29): the program
-                # measured a tool (T13 M600 → G10 L1) and goes on cutting —
-                # the idle edge below never gets its turn before M2, so the
-                # preview stayed muted on the old length for the whole run.
-                # Re-parse NOW with the published parse's start state
-                # PINNED (bulk_pipeline.pinned_ctx) and the table read live,
-                # niced; only the table signals count (evaluate_tlo_drift
-                # table_only) — the run's own G43 / M6 are no drift.
-                st.active_file, _bulk.refresh_running, _bulk.preview_available(),
-                st.task_mode == linuxcnc.MODE_AUTO,
-                st.interp_state == linuxcnc.INTERP_IDLE,
-                time.monotonic() - _bulk.tlo_check_ts,
-            ):
-                _bulk.tlo_check_ts = time.monotonic()
-                _mdrift = None
-                if _bulk.published_tlo is not None:
-                    _tt_cur, _rows = _tool_table_now(_bulk.published_tlo)
-                    _mdrift = evaluate_tlo_drift(
-                        _bulk.published_tlo, _tt_cur, None,
-                        table_rows=_rows, table_only=True)
-                _mact, _mwhy = midrun_table_action(
-                    _mdrift,
-                    bool(_bulk.published_ctx) and _bulk.published_ctx.get("file") == st.active_file and _pub_active,
-                    bool(_bulk.published_params) and _bulk.published_params.get("text") is not None,
-                    _bulk.pin_unsupported)
-                # (an action only with a drift — midrun_table_action — and a
-                # "stale" one always with its reason: said for the type check)
-                if (_mact == "pinned" and _mdrift and _bulk.failed_attempt is not None
-                        and _bulk.failed_holds(st.program_id, st.active_file, _cur_mtime, pinned=True)):
-                    pass    # the pinned attempt failed on this table: no new one (M1, Fable on R590)
-                elif _mact == "pinned" and _mdrift:
-                    _trace.emit("gcode.reparse_table_midrun", reason=_mdrift,
-                                tool=st.tool_number)
-                    _bulk.schedule_refresh(st.active_file, "midrun:" + _mdrift,
-                                           _spawn_preview_task, pinned=True,
-                                           run=_run_for_pin(st.active_file), program_id=st.program_id)
-                elif _mact == "stale" and _mdrift and _mwhy:
-                    # No faithful re-parse before idle: the viewer keeps the
-                    # path muted and says why (MR-I04).
-                    _bulk.mark_table_stale(_mdrift, _mwhy)
-            elif (
-                # TLO drift edge (W2 P4): the per-line limit flags bake the
-                # parse-time tool table, so a toolsetter re-measure after
-                # load leaves them stale (11,532 false Z-max flags live).
-                # Idle-gated — never reparse under a run (the client's
-                # parse_tlos hint covers that window) — and debounced to one
-                # check per 2 s so MDI/touch-off sequences settle first.
-                # The rotary / kins / WCS-offset edges below share this
-                # gate. They used to sit under `published_tlo is not None`
-                # too, so a payload whose __TLO__ line was absent or
-                # malformed never re-seeded its rotary pose at all.
-                st.active_file and _pub_active and drift_gate_open(   # (drift of the active program's own publication — P2b-F1-1)
-                    st.active_file, _bulk.refresh_running, _bulk.preview_available(),
-                    st.interp_state == linuxcnc.INTERP_IDLE, st.current_vel,
-                    time.monotonic() - _bulk.tlo_check_ts)
-                # P2b-3: no input action held or observed, all clients, and
-                # the debounce from its OBSERVED end
-                and _actions_quiet()
-            ):
-                _bulk.tlo_check_ts = time.monotonic()
-                _drift = None
-                _dd_unsettled = False   # an edge still settling decides nothing yet (P2b-2)
-                _tlo_meta = _bulk.published_tlo
-                if _tlo_meta is not None:
-                    _tt_cur, _rows = _tool_table_now(_tlo_meta)
-                    _drift = evaluate_tlo_drift(
-                        _tlo_meta, _tt_cur, st.tool_number, table_rows=_rows)
-                    if _drift is None:
-                        # The START tool state (VP-I20): the next run starts
-                        # under the live applied offset — any actual change
-                        # is VERIFIED by a parse at it, published only when
-                        # a consumer would see a difference (bulk_pipeline).
-                        _drift = evaluate_start_drift(
-                            _tlo_meta, _bulk.tool_basis, _bulk.live_start(st))
-                if _drift is None:
-                    # Rotary-pose drift (W6): the payload poses every
-                    # uncommanded-rotary segment at the PARSE-time pose; a
-                    # run that parks the table tilted makes that stale (the
-                    # sim then shows an orient sweep the next run will not
-                    # perform — the arc-vs-plunge class). Same idle gate and
-                    # debounce; reparse re-seeds from the current pose.
-                    # SETTLE GUARD: interp is IDLE while jogging, so drift
-                    # alone would reparse every 2 s DURING a rotary jog and
-                    # the preview chases the head in laggy snaps (operator-
-                    # caught). Fire only once the pose has held still for a
-                    # full debounce interval, and never while the trajectory
-                    # reports motion.
-                    _rdrift = evaluate_rotary_drift(
-                        _bulk.published_rotary_seed, st.rotary_abc)
-                    _rsettled = (
-                        not st.current_vel
-                        and rotary_drift_settled(
-                            _bulk.rotary_check_prev, st.rotary_abc)
-                    )
-                    _bulk.rotary_check_prev = st.rotary_abc
-                    _dd_unsettled = bool(_rdrift and not _rsettled)
-                    if _rdrift and _rsettled:
-                        _trace.emit("gcode.reparse_rotary_drift",
-                                    reason=_rdrift,
-                                    seed=_bulk.published_rotary_seed,
-                                    live=st.rotary_abc)
-                        _drift = _rdrift
-                    elif _rdrift is None:
-                        # Switchkins drift (fifth freshness input): the
-                        # payload's segment modes start from the PARSE-time
-                        # switchkins type (and, in TOOL kins, its plane
-                        # frame). An M428/M430 or G53.x/G69 issued after
-                        # load — or a program parking the machine in TOOL
-                        # kins — makes that stale (the 855-unit class). A
-                        # type/frame change is a discrete step (no settle
-                        # needed); same idle gate and 2 s debounce.
-                        _kdrift = evaluate_kins_drift(
-                            _bulk.published_kins_seed, st.kins_type,
-                            _live_kins_frame_of(st))
-                        if _kdrift:
-                            _trace.emit("gcode.reparse_kins_drift",
-                                        reason=_kdrift,
-                                        seed=_bulk.published_kins_seed,
-                                        live=st.kins_type)
-                            _drift = _kdrift
-                        else:
-                            # WCS-offset drift: a touch-off changes the
-                            # offsets the payload's abc peel and soft-limit
-                            # flags were baked with, with NO pose change —
-                            # no other edge sees it (live-caught: Zero All
-                            # on a tilted head wrote the rotary pose into
-                            # G54's rotary offsets; the client re-added
-                            # them onto the payload's unpeeled values and
-                            # the sim posed A at double the real angle).
-                            # Burst-settled: a multi-G10 Zero All reparses
-                            # once, after the last write.
-                            _wflat = wcs_offset_flat_from_table(
-                                st.wcs_table, st.g92_offset)
-                            _wdrift = evaluate_wcs_offset_drift(
-                                _bulk.published_wcs_off, _wflat)
-                            _wsettled = (_wflat is not None
-                                         and _wflat == _bulk.wcsoff_check_prev)
-                            _bulk.wcsoff_check_prev = _wflat
-                            _dd_unsettled = bool(_wdrift and not _wsettled)
-                            if _wdrift and _wsettled:
-                                _trace.emit("gcode.reparse_wcsoff_drift",
-                                            reason=_wdrift)
-                                _drift = _wdrift
-                            elif _wdrift is None or not _wsettled:
-                                # Soft-limit window drift (2026-09-12): the
-                                # payload's per-line records and per-vertex
-                                # outside flags were checked against the
-                                # LIVE joint window at parse time; a runtime
-                                # window change (ini.N.* pins) makes both
-                                # stale. Fires only for a live-sourced
-                                # window, so it cannot loop.
-                                _ldrift = evaluate_limits_drift(
-                                    _bulk.published_limits, st.joint_limits,
-                                    _axes_from_mask(int(getattr(st, "axis_mask", 0) or 0)))
-                                if _ldrift:
-                                    _trace.emit("gcode.reparse_limits_drift",
-                                                reason=_ldrift)
-                                    _drift = _ldrift
-                elif _drift:
-                    _trace.emit("gcode.reparse_tlo_drift", reason=_drift,
-                                tool=st.tool_number)
-                # The toolsetter basis (M600 plan, section 2): read the values
-                # back once while unconfirmed, re-parse when they changed.
-                _ts_reason = _ts_poll(st)
-                if not _drift and _ts_reason:
-                    _drift = _ts_reason
-                    _trace.emit("gcode.reparse_toolsetter", version=_ts_basis_version)
-                if _drift:
-                    _de = _drift_edge(st, st.active_file, _drift, _ts_reason)
-                    if _de == "scheduled":
-                        _dd_decide("parse", _bulk.last_scheduled_job)
-                    elif _de == "failed":
-                        _dd_decide("none")   # no parse comes: the attempt failed on these inputs (M1)
-                elif not _dd_unsettled and _ts_hold_reason(st) is None:
-                    _dd_decide("none")   # a complete evaluation: no edge (P2b-2)
-            elif not st.active_file and (_bulk.last_file is not None
-                                         or _bulk.preview_available()):
-                # Unload: one contract (clear_preview — it was dead code
-                # diverged from an inline copy here). The preview_available
-                # term keeps the branch reachable when the keys were cleared
-                # by something other than an unload.
-                _calc_gen.new_program("unload")   # P2b-3: a late parse end publishes nothing
-                _bulk.cancel_inflight("unload")
-                _bulk.clear_preview()
-                _bulk.reparse_pending = False
+            file_changed, _now = _preview_step(st)
             # the wait for the active program's own preview, named (P2b-F1-3)
             _preview_wait_tick(st, file_changed, _now)
 
@@ -3195,89 +3304,12 @@ async def _status_poller():
                 "shared_encode_ms": shared_encode_ms,
                 "poller_ts": t3,
             }
-            # Snapshot prior tick's aggregate before rolling gen. Silent under
-            # normal load. wall_ms naturally ≈ heartbeat period (~33 ms at
-            # 30 Hz active, ~200 ms at 5 Hz idle), so we only log on genuine
-            # outliers: an unfinished client (done<expected → real stall),
-            # a slow per-client send (send_max>20 ms), or wall_ms well above
-            # the idle floor (>400 ms but still under the 500 ms HAL trip).
-            _s = _status_tick_stats
-            if _s["expected"] > 0:
-                _wall_ms = (time.monotonic() - _s["tick_start"]) * 1000
-                if (
-                    _s["done"] < _s["expected"]
-                    or _s["send_max"] > 20
-                    or _wall_ms > 400
-                ):
-                    # Include this tick's poller-side breakdown so outliers
-                    # show *where* the time went (poll vs encode vs send vs
-                    # untracked overhead). Without these, a 510 ms wall_ms
-                    # with 66 ms of encode+send leaves ~444 ms unexplained.
-                    print(
-                        f"[STATUS] tick gen={_s['gen']} "
-                        f"clients={_s['done']}/{_s['expected']} "
-                        f"skipped={_s.get('skipped', 0)} "
-                        f"poll_ms={poll_ms:.0f} "
-                        f"errors_ms={errors_ms:.0f} "
-                        f"parse_ms={parse_ms:.0f} "
-                        f"overhead_ms={overhead_ms:.0f} "
-                        f"shared_encode_ms={shared_encode_ms:.0f} "
-                        f"encode_sum_ms={_s['encode_sum']:.0f} "
-                        f"send_sum_ms={_s['send_sum']:.0f} "
-                        f"send_max_ms={_s['send_max']:.0f} "
-                        f"bytes_sum={_s['bytes_sum']} "
-                        f"bytes_max={_s['bytes_max']} "
-                        f"tool_meta_n={_s['tool_meta_count']} "
-                        f"wall_ms={_wall_ms:.0f}",
-                        flush=True,
-                    )
+            _tick_outlier_print(poll_ms, errors_ms, parse_ms, overhead_ms, shared_encode_ms)
 
             # Publish the tick: ONE object, ONE rebind, `t_pub` stamped right
             # before it — the publish time, never a reading time (R370 2); the
             # lower bound of a fresh display's delay (R376 Q-L4).
-            # The quiet send's basis (Q-F16-1 v3.1 A, v3.2 §7): ONE decision
-            # per cycle. The bound (0.5 µm in machine units) is read once per
-            # link from a RECOGNISED [TRAJ] LINEAR_UNITS only — an unknown or
-            # unread unit compares exactly (Codex R653 MT-I115; the display's
-            # get_machine_units answers "mm" for an unknown word).
-            _qlink = current_link()
-            _qseq = _qlink.seq if _qlink is not None else None
-            _qnow = time.monotonic()
-            if _quiet_tol[0] != _qseq or (_quiet_tol[1] == 0.0 and _qnow - _quiet_tol_read >= 30.0):
-                # once per link; an exact bound (every change counts) is read
-                # again every 30 s, and named (Fable QF7-05)
-                _qunit = _declared_linear_unit()
-                _qtol = _ws_fanout_mod.length_tolerance(_qunit) if _qunit else 0.0
-                if _qtol == 0.0 and (_quiet_tol[0] != _qseq or _quiet_tol[1] != 0.0):
-                    _trace.emit("status.quiet_exact", level="warn", units=_qunit,
-                                msg="[TRAJ] LINEAR_UNITS not read or not recognised")
-                _quiet_tol, _quiet_tol_read = (_qseq, _qtol), _qnow
-            _qreason, _qref = _status_runtime_mod.quiet_reason(
-                st, _reader_is_stale(), _quiet_eoffset[1] if _quiet_eoffset[0] == _qseq else None,
-                _quiet_tol[1], _status_runtime.queued_mdi)
-            _quiet_eoffset = (_qseq, _qref)
-            if _qreason is not None:
-                _quiet_from = max(_quiet_from, _qnow + _ws_fanout_mod.QUIET_HOLD_S)
-            # A reason that is no activity and keeps the quiet send off (an
-            # unread eoffset or queue, homing that reads None, a tool change
-            # left open — or one that comes back faster than the 2 s hold):
-            # named once per 30 s window in which the machine never reached
-            # the quiet send, with its cycle counts; only with the adaptive
-            # poll on (Fable QF7-01, QF8-01/-02)
-            if _ADAPTIVE_POLL_ENABLED:
-                if _quiet_held_start is None:
-                    _quiet_held_start = _qnow
-                if _qreason is not None and _qreason not in _QUIET_ACTIVITY:
-                    _quiet_held_counts[_qreason] += 1
-                if _qnow >= _quiet_from:
-                    _quiet_held_start = _qnow
-                    _quiet_held_counts.clear()
-                elif _qnow - _quiet_held_start >= _QUIET_HELD_WINDOW_S:
-                    if _quiet_held_counts:
-                        _trace.emit("status.quiet_reason_held", reasons=dict(_quiet_held_counts),
-                                    window_s=round(_qnow - _quiet_held_start))
-                    _quiet_held_start = _qnow
-                    _quiet_held_counts.clear()
+            _qreason, _qnow = _quiet_step(st)
             _gen = _status_gen + 1
             _shared_status = st        # the handlers' status and the clients' tick: one step
             _t_pub = time.monotonic()
