@@ -3990,8 +3990,8 @@ async def _in_page_pool(fn: Callable[..., Any], *args: Any) -> Any:
     """Every call into the settings store off the loop (asyncio.to_thread's
     form). The store's own lock still orders them: a write that holds it holds
     up the reads behind it."""
-    return await asyncio.get_running_loop().run_in_executor(
-        _page_pool, contextvars.copy_context().run, fn, *args)
+    context = contextvars.copy_context()
+    return await asyncio.get_running_loop().run_in_executor(_page_pool, lambda: context.run(fn, *args))
 
 
 def _on_instance_ended(where: str) -> None:
