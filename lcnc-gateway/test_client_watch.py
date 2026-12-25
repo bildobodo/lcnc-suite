@@ -61,6 +61,21 @@ class TestASilentScreen(_Screens):
             (watcher,) = [x for x in gateway._clients.values() if x is not c]
             self.assertIsNone(watcher.ending, "who gives its sign is not touched")
 
+    @staticmethod
+    def said(ws, last=b"Heartbeat timeout", seconds=3):
+        """What the socket still holds, up to the close frame's reason."""
+        got, end = b"", time.monotonic() + seconds
+        ws.s.settimeout(0.2)
+        while last not in got and time.monotonic() < end:
+            try:
+                chunk = ws.s.recv(65536)
+            except TimeoutError:
+                continue
+            if not chunk:
+                break
+            got = got[-64:] + chunk
+        return got
+
     def test_a_silent_unarmed_one_is_closed_and_gone(self):
         for what in ("nothing", "poll"):
             with self.subTest(stands=what):
@@ -72,6 +87,7 @@ class TestASilentScreen(_Screens):
                     self.until(lambda: c.ending is not None)
                     self.assertGreater(time.monotonic() - last, self.LIMIT)
                     self.assertEqual(c.ending, "heartbeat timeout")
+                    self.assertIn(b"Heartbeat timeout", self.said(ws), "it was told the close")
                     ws.close()               # a silent page answers no close: its socket ends
                     self.until(lambda: not gateway._clients)
 
