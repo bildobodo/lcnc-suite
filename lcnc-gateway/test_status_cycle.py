@@ -287,7 +287,8 @@ class TestTheWatch(unittest.TestCase):
         self.assertEqual(len(self.look(201.0)), 1, "the page that came meanwhile")
         self.published(202.0)
         self.assertEqual(self.look(203.0, 206.0), [])
-        self.assertEqual(len(self.look(207.0, 207.5)), 2, "another standstill")
+        self.assertEqual(self.look(207.0), [], "another standstill has its own two looks")
+        self.assertEqual(len(self.look(207.5)), 2)
 
     def test_a_publication_between_two_looks_begins_anew(self):
         self.look(100.0)
