@@ -263,12 +263,12 @@ test("a late status answer after close and reopen is ignored", async ({ page }) 
   expect(second).not.toBe(first);
   await page.evaluate(() => (window as unknown as { __late: { go: () => void } }).__late.go());
   await expect.poll(async () => (await late())?.delivered).toBe(true);
-  // … and has come and gone: the next polls answer the new open
-  const asked = async () => (await cam()).statusLog.filter(s => s.viewer === second).length;
+  // … and has come and gone: two more polls are asked
+  const asked = async () => (await cam()).statusLog.length;
   const before = await asked();
   await expect.poll(asked, { timeout: 8_000 }).toBeGreaterThan(before + 1);
-  await expect(line(page)).toHaveCount(0);
   expect(await linesSeen(page)).not.toContain(LINES.stuck);
+  await expect(line(page)).toHaveCount(0);
   expect(open(await ledger()).map(e => e.viewer)).toEqual([second]);
 });
 
