@@ -10797,8 +10797,8 @@ def _receive_jog_lease(conn_key: str, msg: Dict[str, Any], shown: Optional[Shown
 
 def _receive_jog_renew(conn_key: str, msg: Dict[str, Any], shown: Optional[Shown]) -> List[int]:
     """A `jog_renew` frame READ now: every live lease named moves its deadline
-    when `shown` is newer than its last status (LeaseTable.renew); the dead ids are returned (the reader answers them — nothing revives a
-    dead lease). A malformed frame renews nothing (traced): its leases run
+    when `shown` is newer than its last status (LeaseTable.renew); the dead
+    ids are returned (the reader answers them — nothing revives a dead lease). A malformed frame renews nothing (traced): its leases run
     out, the safe direction."""
     ids = _jog_lease_mod.parse_renew_ids(msg.get("ids"))
     if ids is None:
@@ -15691,7 +15691,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         entries = [(finite_int(e["axis"], lo=0), finite_float(e["vel"]), None) for e in msg["axes"]]
         if not entries:
             return {"ok": True}
-        why = _not_shown() or _lease_write_refusal(key)
+        why = _lease_write_refusal(key)
         if why:
             return _lease_refused(why)
         off = _command_feature_refusal("jog_cont", {"via": msg["via"]} if "via" in msg else {})
@@ -22828,7 +22828,8 @@ async def ws_endpoint(ws: WebSocket):
                 if msg.get("cmd") == "jog_renew":
                     # The jog lease's renewal (P1b): bookkeeping in the reader
                     # like the heartbeat — no handler, no queue, no lock; the
-                    # receipt and the shown status' poll are the anchors. Only the page's MAIN thread sends
+                    # receipt and the shown status' poll are the anchors.
+                    # Only the page's MAIN thread sends
                     # it (jogLease.ts). No reply on success; a dead id is
                     # answered so the page ends that gesture.
                     for _dead in _receive_jog_renew(client.conn_key, msg, _shown_status(client, msg)):

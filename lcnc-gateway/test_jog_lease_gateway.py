@@ -768,6 +768,16 @@ def _decode(m):
     return json.loads(m["text"])
 
 
+class TestTheExpiryTimer(_Lease):
+    def test_it_waits_for_the_lease_s_own_deadline(self):
+        """A start on a picture 1.2 s old has 0.3 s, not the whole TTL."""
+        now, waits = time.monotonic(), []
+        with mock.patch.object(gateway, "_arm_lease_timer", lambda lease, delay: waits.append(delay)):
+            gateway._receive_jog_lease(self.ck, {"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1},
+                                       jog_lease.Shown(1, now - 1.2))
+        self.assertAlmostEqual(waits[0], jog_lease.SHOWN_LIMIT_S - 1.2, delta=0.05)
+
+
 class _Ws(unittest.TestCase):
     """The real reader, the client's FIFO, `_cmd_lock` and the write over the
     fake binding (a recording CMD), with the controller on, idle, homed."""
@@ -944,6 +954,21 @@ class TestTheReceiptAnchor(_Ws):
             self.assertEqual(self.frames[-1].get("type"), "jog_lease_expired")
             self.assertLess(time.monotonic() - t0, jog_lease.JOG_LEASE_TTL_S + 0.6)
             self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
+
+    def test_a_status_polled_before_the_page_was_shown_is_none_it_decides_by(self):
+        with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            self.arm(ws)
+            c = next(iter(gateway._clients.values()))
+            c.show_cycle, before = 10 ** 9, c.show_cycle      # every poll from now on began before the show
+            shown = self.shown()
+            self.pump(ws, 3.0, until=lambda f: f.get("trip_basis", {}).get("gen", 0) > shown + 2)
+            for n, why in ((1, jog_lease.JOG_NOT_SHOWN), (2, None)):
+                ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": n, "req_id": f"n{n}"})
+                self.pump(ws, 2.0, until=lambda f, n=n: f.get("req_id") == f"n{n}")
+                self.assertEqual(self.reply(f"n{n}").get("error"), why)
+                c.show_cycle = before
+                shown = self.shown()
+                self.pump(ws, 3.0, until=lambda f: f.get("trip_basis", {}).get("gen", 0) > shown + 2)
 
     def test_a_held_jog_ends_the_status_cycles_rest(self):
         """At rest the controller is asked at a low rate; a jog lives on newer
