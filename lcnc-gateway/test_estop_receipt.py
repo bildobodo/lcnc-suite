@@ -124,7 +124,7 @@ class TestTheReceipt(_Estop):
                 async def body():
                     with mock.patch.object(gateway._trace, "emit_exc", lambda t, _e, **f: failed.append((t, f["at"]))):
                         self.receive(self.page(1), "estop")
-                        await self.settle(lambda: len(self.seen) == 3)
+                        await self.settle(lambda: len(self.seen) == 3 and gateway._stop_lane.taken is None)
                 n = len(self.events)
                 self.run_it(body)
                 self.assertEqual(self.seen, [DOWN, ESTOP, DOWN])
