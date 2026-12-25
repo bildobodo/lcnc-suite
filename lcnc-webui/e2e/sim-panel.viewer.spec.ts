@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { ctl } from "./ctl";
 import { openLayout, PROFILES, VIEWPORTS, settleLayout } from "./layout-fixtures";
 import { openSimTab, simLine, simShow, simStepBtn } from "./simTab";
+import { GLIDE } from "../src/codeGlide";
 import { FIRST_ROWS } from "../src/viewer/simListRange";
 import { withLimitRuns } from "./limitRuns";
 import { fulfillPreview, loadOf, publishFile, routeText } from "./programFixture";
@@ -503,9 +504,9 @@ test("a moved window keeps the picture: the row shown before stays where it was,
   await page.evaluate(k => {
     const w = window as any;
     w.__frames = [];
-    const tick = () => {
+    const tick = (t: number) => {
       const sc = document.querySelector(".simPanel .simTable")!, tr = sc.querySelector(`tr[data-sim-row="${k}"]`);
-      w.__frames.push({ y: tr ? tr.getBoundingClientRect().top - sc.getBoundingClientRect().top : null,
+      w.__frames.push({ t, y: tr ? tr.getBoundingClientRect().top - sc.getBoundingClientRect().top : null,
                         moved: /150 earlier/.test(sc.querySelector(".windowMore")?.textContent ?? "") });
       if (w.__frames.length < 90) requestAnimationFrame(tick);
     };
@@ -514,11 +515,14 @@ test("a moved window keeps the picture: the row shown before stays where it was,
   await simStepBtn(page, "Next collision").click();
   await expect(page.locator(".simPanel .windowMore"), "the next row passed the margin: the window moved").toHaveText(["150 earlier", "450 later"]);
   await expect.poll(() => page.evaluate(() => (window as any).__frames.length)).toBe(90);
-  const frames: Array<{ y: number | null; moved: boolean }> = await page.evaluate(() => (window as any).__frames);
+  const frames: Array<{ t: number; y: number | null; moved: boolean }> = await page.evaluate(() => (window as any).__frames);
   const at = frames.findIndex(f => f.moved);
   expect(at, "a frame after the move").toBeGreaterThan(0);
   expect(Math.abs(frames[at]!.y! - y0), "the first frame after the move: the row where it was").toBeLessThan(3);
   for (let i = at + 1; i < frames.length; i++) {
+    // a frame that took most of the step's time (GLIDE.stepMs, slowing in)
+    // shows its end: that is the glide too (a loaded PC, 2026-12-25)
+    if (frames[i]!.t - frames[i - 1]!.t >= GLIDE.stepMs / 2) continue;
     expect(Math.abs(frames[i]!.y! - frames[i - 1]!.y!), `frame ${i}: a glide, never a jump`).toBeLessThan(rowH);
   }
 });

@@ -605,6 +605,9 @@ describe("mergeStatusPatch", () => {
     handleStatusMessage(frame(99.9));            // held up in the gateway's send
     flushRaf();
     expect(shown(), "sent after, published before").toBe("read_errors");
+    handleStatusMessage({ type: "status", data: {} });
+    flushRaf();
+    expect(shown(), "no time to prove it by").toBe("read_errors");
     handleStatusMessage(frame(100.1));
     flushRaf();
     expect(shown()).toBeNull();

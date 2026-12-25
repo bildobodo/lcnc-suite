@@ -5,6 +5,7 @@ import asyncio
 import builtins
 import contextlib
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -381,6 +382,53 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                     self.assertIn("status", kinds)
             finally:
                 gate.set()
+
+    def test_the_settings_wait_for_no_file_read(self):
+        """Codex R818 MT-I303: the page's first fetch, the hello with its
+        device's token, a changed settings version under an open page and a
+        save — each over a full default pool."""
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        token = "e" * 32
+
+        def fill():
+            loop = asyncio.get_running_loop()
+            loop.set_default_executor(ThreadPoolExecutor(1))
+            loop.run_in_executor(None, gate.wait, 20)
+
+        def is_status(f):
+            return f.get("type") in ("status", "status_delta")
+        with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, \
+                patch.object(gateway._settings_store, "version", gateway._settings_store.version):
+            client.portal.call(fill)
+            # a fetch that waits for the pool ends with it, and is red below
+            opener = threading.Timer(4, gate.set)
+            self.addCleanup(opener.cancel)
+            opener.start()
+            self.assertEqual(client.get("/settings", headers={"X-Device-Token": token}).status_code, 200)
+            self.assertEqual(client.put("/settings/viewer", json={"data": {}, "base_rev": 0},
+                                        headers={"X-Device-Token": token}).status_code, 403, "an unsaved device")
+            self.assertFalse(gate.is_set(), "neither waited for the pool")
+            opener.cancel()
+            with client.websocket_connect("/ws") as ws:
+                ws.send_json({"cmd": "hello", "session": "s", "device_token": token, "resume_armed": False})
+                ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 1})
+                got = [f for _t, f in ws_worker._drain(ws, 5, stop=lambda f: f.get("type") == "settings_init")]
+                self.assertTrue(any(f.get("conn_key") for f in got), "the key")
+                self.assertEqual(got[-1].get("type"), "settings_init")
+                ws_worker._drain(ws, 5, stop=is_status)
+                gateway._settings_store.version += 1
+                since = time.monotonic()
+                self.assertTrue([t for t, f in ws_worker._drain(ws, 1.5) if is_status(f) and t - since > 0.5],
+                                "an open page's status goes on")
+            self.assertFalse(gate.is_set())
+
+    def test_every_settings_store_call_off_the_loop_has_its_own_pool(self):
+        with open(gateway.__file__, encoding="utf-8") as f:
+            text = f.read()
+        store = r"(_settings_store\.|load_settings|save_settings_section|settings_view|connection_settings_view)"
+        self.assertEqual(re.findall(r"to_thread\(\s*" + store, text), [])
+        self.assertGreater(len(re.findall(r"_in_page_pool\(\s*" + store, text)), 10)
 
     def test_a_look_at_an_earlier_instance_ends_no_later_connection(self):
         with a_loaded_machine():

@@ -585,11 +585,11 @@ export function statusAgeMs(): number | undefined {
   return _shown?.rx === undefined ? undefined : _pageNow() - _shown.rx;
 }
 /** The adopted status says what the machine is NOW: this connection's, this
- *  visible epoch's, no `status_error` since, received at most `maxAge` ago.
- *  Whatever is not known makes it false. */
+ *  visible epoch's, no `status_error` since, no `status_stopped` standing,
+ *  received at most `maxAge` ago. Whatever is not known makes it false. */
 export function statusValidNow(maxAge: number = STATUS_MAX_AGE_MS): boolean {
   const s = _shown;
-  if (!s || !statusFresh.value || s.conn !== _conn || _pageHidden || s.epoch !== _visEpoch || s.err !== _errSeq) return false;
+  if (!s || statusStopped.value || !statusFresh.value || s.conn !== _conn || _pageHidden || s.epoch !== _visEpoch || s.err !== _errSeq) return false;
   const age = statusAgeMs();
   return age !== undefined && age <= maxAge;
 }
@@ -600,7 +600,7 @@ export function statusValidNow(maxAge: number = STATUS_MAX_AGE_MS): boolean {
 export function statusShownCurrent(maxAge: number = STATUS_MAX_AGE_MS): boolean {
   if (statusValidNow(maxAge)) return true;
   const s = _shown, now = _pageNow();
-  return !!s && statusFresh.value && s.err === _errSeq && now - _edgeAt <= maxAge
+  return !!s && !statusStopped.value && statusFresh.value && s.err === _errSeq && now - _edgeAt <= maxAge
     && now - Math.max(s.rx ?? s.at, _edgeAt) <= maxAge;
 }
 /** When the page last returned, or a connection opened or closed. */
@@ -1102,7 +1102,7 @@ function _flushPending(): void {
     if (_shown && now - (_shown.rx ?? _shown.at) > STATUS_MAX_AGE_MS) _run++;
     _shown = { conn: _pendingConn, epoch: typeof st.vis_epoch === "number" ? st.vis_epoch : null,
                err: _pendingErrSeq, rx: lastRxPage, at: now };
-    if (!statusValidNow()) _run++;
+    if (!statusValidNow()) _run++;   // (the one that ends a `status_stopped` too: asked before it is taken back)
     // an error ends with the ADOPTION of a status received after it: until
     // then the page shows the state from before it (MT806-01)
     if (_pendingErrSeq === _errSeq) lcncError.value = null;
@@ -1122,18 +1122,21 @@ function _flushPending(): void {
 }
 
 /** The gateway has a connection to LinuxCNC and publishes no status (its
- *  `status_stopped`, after 5 s): which part of its cycle stands, and why. The
- *  status is long too old for a decision by then — this only names it, until a
- *  status published AFTER `at` (the gateway's clock) is adopted or the
- *  connection ends: one buffered here or held up in a send is from before. */
+ *  `status_stopped`, after 5 s): which part of its cycle stands, and why. While
+ *  it stands no status decides anything or is shown as current, however late
+ *  it was received (Codex R818 MT-I302): one buffered here or held up in a
+ *  send was published before. It ends with the adoption of a status PROVEN to
+ *  be published after `at` (the gateway's clock), or with the connection. */
 export const statusStopped = ref<{ part: string; why: string; at: number | null } | null>(null);
 export function handleStatusStopped(msg: { part?: unknown; why?: unknown; at?: unknown }): void {
   statusStopped.value = { part: String(msg.part ?? ""), why: String(msg.why ?? ""),
                           at: typeof msg.at === "number" ? msg.at : null };
+  _run++;
+  statusCurrent.value = false;
 }
 function _publishedAfter(st: any, at: number | null): boolean {
   const pub = st.trip_basis?.t_pub;
-  return at === null || typeof pub !== "number" || pub > at;
+  return at === null || (typeof pub === "number" && pub > at);
 }
 
 /** status_error frame: surface the error; clients list still updates. */

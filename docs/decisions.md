@@ -13314,6 +13314,8 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **After Codex R817.** Two places still waited: the look at LinuxCNC's process, in the pool the file reads share, and the tool data of a tool just selected. Both are asked beside the status now. A G54 taken over from the interpreter while the parameter file has no time, and a passing read error of the machine's unit, no longer bring an old or a wrong value back.
 
+**After Codex R818.** "Status stopped" promised that only stops go out, but a picture published before the standstill and received late counted as current: the E-Stop key would have sent Reset. The message now closes every decision until a picture proven younger is shown. And the settings were still read in the pool the file reads share: a page did not open, and an open one lost its picture whenever another device saved something. They have a pool of their own.
+
 **Limits.** A command's handler still reads where it stands. Which of those run on the event loop is for the refactoring.
 
 **Tests.** `test_side_read.py`, `test_cycle_reads.py`.

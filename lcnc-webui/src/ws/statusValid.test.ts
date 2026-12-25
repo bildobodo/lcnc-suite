@@ -4,8 +4,10 @@ import "../testGlobals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connected } from "../lcncWs";
 import { lookAtStatus, LOOK_MS, startStatusWatch, statusStale, stopStatusWatch } from "../statusWatch";
+import { sendRefusal } from "../commandDirection";
+import { pressPowersOff, pressResets } from "../machineState";
 import {
-  handleStatusError, handleStatusMessage, lcncError, mergeStatusPatch, noteBulkData, noteStatusLost, noteVisibility, rebaseStatusDelta,
+  handleStatusError, handleStatusMessage, handleStatusStopped, statusShownCurrent, statusStopped, lcncError, mergeStatusPatch, noteBulkData, noteStatusLost, noteVisibility, rebaseStatusDelta,
   resetOnClose, status, statusAgeMs, statusCurrent, statusRun, statusValidNow,
 } from "./statusStore";
 
@@ -157,5 +159,49 @@ describe("the looks (statusWatch)", () => {
     expect([statusCurrent.value, statusValidNow()], "shown, but nothing is decided on it").toEqual([true, false]);
     vi.advanceTimersByTime(2000);
     expect([statusCurrent.value, statusStale.value !== null]).toEqual([false, true]);
+  });
+});
+
+// Codex R818 MT-I302: a status published before the standstill and received
+// around its word is young here and still an old picture of the machine.
+describe("while `status_stopped` stands no status decides", () => {
+  const STOP = { part: "poll_and_serialize", why: "no answer", at: 100 };
+  const pub = (t_pub?: number) => ({ data: { is_estop: true, is_enabled: false }, ...(t_pub === undefined ? {} : { trip_basis: { t_pub } }) });
+
+  it.each(["before", "after"])("an old picture received %s the word: only stops, until a younger one", order => {
+    shown(pub(94));
+    expect([statusValidNow(), pressResets()], "a status like any other").toEqual([true, true]);
+    if (order === "before") shown(pub(94));
+    handleStatusStopped(STOP);
+    expect(statusCurrent.value, "at once, not at the next look").toBe(false);
+    if (order === "after") shown(pub(94));
+    lookAtStatus();
+    expect([!!statusStopped.value, statusValidNow(), statusShownCurrent(), statusCurrent.value, pressResets(), pressPowersOff()])
+      .toEqual([true, false, false, false, false, true]);
+    expect([sendRefusal({ cmd: "machine_on" }), sendRefusal({ cmd: "estop" })]).toEqual([expect.any(String), null]);
+    shown(pub(101));
+    expect([statusStopped.value, statusValidNow(), statusCurrent.value, pressResets()]).toEqual([null, true, true, true]);
+  });
+
+  it("the page's return shows no picture from before as current either", () => {
+    shown(pub(94));
+    handleStatusStopped(STOP);
+    noteVisibility(true); epoch = noteVisibility(false);
+    lookAtStatus();
+    expect([statusShownCurrent(), statusCurrent.value]).toEqual([false, false]);
+  });
+
+  it("a waiting frame, the same time and no time open nothing; no press runs across it", () => {
+    shown(pub(94));
+    const before = statusRun();
+    got(pub(95));
+    handleStatusStopped(STOP);
+    const during = statusRun(), seen = [statusValidNow()];
+    frame();
+    seen.push(statusValidNow());
+    for (const t of [100, undefined, 101]) { shown(pub(t)); seen.push(statusValidNow()); }
+    expect(seen).toEqual([false, false, false, false, true]);
+    expect(during, "a press from before is over").not.toBe(before);
+    expect(statusRun(), "and one begun while it stood").not.toBe(during);
   });
 });

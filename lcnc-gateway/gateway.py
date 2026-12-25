@@ -1442,7 +1442,7 @@ async def _reader_configure_extra_pins() -> None:
         return
     pins: Dict[str, str] = {}
     try:
-        _settings = await asyncio.to_thread(load_settings)  # file read off the loop (B3)
+        _settings = await _in_page_pool(load_settings)  # file read off the loop (B3)
         slp = _settings.get("machine", {}).get("spindleLoadPin", "")
     except Exception:
         slp = ""
@@ -3978,11 +3978,20 @@ def _look_at_instance(key: Tuple[Any, Optional[int], Optional[int]]) -> Any:
 
 
 _instance_look = SideRead("instance", _look_at_instance, refresh_s=_INSTANCE_LOOK_S)
-#: the connects, one at a time (_connect_lock), and what a page's status loop
-#: reads itself (the settings): never the pool the file reads share — full, it
-#: would hold up the first status (Codex R817 MT-I298)
+#: the connects, one at a time (_connect_lock), and the settings store, which a
+#: page's start, its hello and every step of its status loop read: never the
+#: pool the file reads share — full, it would hold up a page's opening and the
+#: status of an open one (Codex R817 MT-I298, R818 MT-I303)
 _connect_pool = ThreadPoolExecutor(1, "lcnc-connect")
 _page_pool = ThreadPoolExecutor(2, "page")
+
+
+async def _in_page_pool(fn: Callable[..., Any], *args: Any) -> Any:
+    """Every call into the settings store off the loop (asyncio.to_thread's
+    form). The store's own lock still orders them: a write that holds it holds
+    up the reads behind it."""
+    return await asyncio.get_running_loop().run_in_executor(
+        _page_pool, contextvars.copy_context().run, fn, *args)
 
 
 def _on_instance_ended(where: str) -> None:
@@ -5668,10 +5677,10 @@ async def _save_settings(section: str, data, admit, *, device=None, base_rev=Non
     call = lambda: save_settings_section(section, data, admit, device=device,  # noqa: E731
                                          base_rev=base_rev, writer=writer)
     if section != "features":
-        return await asyncio.to_thread(call)
+        return await _in_page_pool(call)
     try:
         async with _get_source_lock():
-            rev = await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(call)))
+            rev = await _thread_to_end(asyncio.ensure_future(_in_page_pool(call)))
     except asyncio.CancelledError:
         # the write ran to its end (_thread_to_end): a committed camera OFF
         # still ends its streams before the cancel goes on (Codex R344)
@@ -11274,7 +11283,7 @@ async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> 
         client.device_bound = True
         return
     if client.device_bound:
-        if token is not None and client.device_id != await asyncio.to_thread(_settings_store.find_device, token):
+        if token is not None and client.device_id != await _in_page_pool(_settings_store.find_device, token):
             _trace.emit("device.rebind_refused", level="warn", client_id=client_id, device=client.device_id)
         return
     client.device_bound = True
@@ -11290,7 +11299,7 @@ async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> 
         client.device_unsaved_hash = h
         client.device_unsaved_address = address
     try:
-        pid = await asyncio.to_thread(_settings_store.bind, token, address, claim, claim_unsaved)
+        pid = await _in_page_pool(_settings_store.bind, token, address, claim, claim_unsaved)
     except ValueError:
         _trace.emit("device.token_malformed", level="warn", client_id=client_id)
         return
@@ -11307,7 +11316,7 @@ async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> 
 
 async def _read_connection_view(client) -> dict:
     """A connection's settings view, read off the loop (the reconcile's reader)."""
-    return await asyncio.to_thread(connection_settings_view, client)
+    return await _in_page_pool(connection_settings_view, client)
 
 
 # The cancel message of a gateway-side END of a connection (Codex R516 rest A)
@@ -11893,7 +11902,7 @@ async def _send_settings_view(ws, client, kind: str) -> None:
     async with client.settings_lock:
         v = _settings_store.version          # BEFORE the view (settings_reconcile.py rule 2)
         try:
-            view = await asyncio.to_thread(connection_settings_view, client)
+            view = await _in_page_pool(connection_settings_view, client)
         except Exception as e:
             _trace.emit("settings.view_failed", level="warn", exc=type(e).__name__, msg=str(e))
             client.settings_ready = True
@@ -12014,11 +12023,11 @@ async def _ws_device_command(client, msg: Dict[str, Any]) -> Dict[str, Any]:
             if not isinstance(name, str):
                 # a string (package 3a, R363): anything else cleared the name
                 return _settings_refusal(echo, "Device name missing — type a name")
-            await asyncio.to_thread(_settings_store.rename_device, target, name, admit)
+            await _in_page_pool(_settings_store.rename_device, target, name, admit)
         elif cmd == "device_reset":
-            await asyncio.to_thread(_settings_store.reset_device, target, admit)
+            await _in_page_pool(_settings_store.reset_device, target, admit)
         else:
-            await asyncio.to_thread(_settings_store.delete_device, target, admit)
+            await _in_page_pool(_settings_store.delete_device, target, admit)
     except PermissionError as pe:
         return _settings_refusal(echo, str(pe))
     except _UnknownDevice:
@@ -12090,7 +12099,7 @@ async def _ws_device_save(client, msg: Dict[str, Any]) -> Dict[str, Any]:
                 c.device_unsaved_address = None
                 bound.append(c)
     try:
-        pid = await asyncio.to_thread(_settings_store.save_device, h, name, client.device_unsaved_address,
+        pid = await _in_page_pool(_settings_store.save_device, h, name, client.device_unsaved_address,
                                       admit, claim)
     except _DeviceSaveRefused as r:
         if str(r) == DEVICE_ALREADY_SAVED:
@@ -21987,13 +21996,12 @@ async def ws_endpoint(ws: WebSocket):
 
             _set_phase(f"status_loop.entry client#{client_id}")
             global _fb_scale, _spindle_load_pin
-            loop = asyncio.get_event_loop()
             _last_settings_ver = _settings_store.version
             _last_macros_ver = _macros_version
             _last_gen = 0  # tracks which _status_gen we last processed
             _consec_fails = 0  # consecutive status_loop exceptions — bail after 10
             # Spindle feedback scale: 60 if pin outputs RPS (default), 1 if RPM
-            _ss_init = await loop.run_in_executor(_page_pool, load_settings)  # file read off the loop (B3)
+            _ss_init = await _in_page_pool(load_settings)  # file read off the loop (B3)
             _machine_s = _ss_init.get("machine", {})
             _fb_scale = 1 if _machine_s.get("spindleFeedbackUnit") == "rpm" else 60
             _slp = _machine_s.get("spindleLoadPin", "")
@@ -22437,7 +22445,7 @@ async def ws_endpoint(ws: WebSocket):
                     if _last_settings_ver != _settings_store.version:
                         _last_settings_ver = _settings_store.version
                         try:
-                            _ss = await loop.run_in_executor(_page_pool, load_settings)
+                            _ss = await _in_page_pool(load_settings)
                             _machine_s = _ss.get("machine", {})
                             _fb_scale = 1 if _machine_s.get("spindleFeedbackUnit") == "rpm" else 60
                             _slp = _machine_s.get("spindleLoadPin", "")
@@ -23196,7 +23204,7 @@ async def get_settings(x_device_token: Optional[str] = Header(None)):
     device's own "Save device" does)."""
     def view():
         return settings_view(_settings_store.find_device(x_device_token))
-    v = await asyncio.to_thread(view)
+    v = await _in_page_pool(view)
     return {"ok": True, "settings": v["settings"], "revs": v["revs"], "device": v["device"]}
 
 
@@ -23205,8 +23213,8 @@ async def get_devices(x_device_token: Optional[str] = Header(None)):
     """The device profiles of this machine configuration (settings split):
     name, public id, online with how many tabs, last seen and address,
     never changed — and which one is the asking device's. Never a token."""
-    devices = await asyncio.to_thread(_settings_store.list_devices)
-    me = await asyncio.to_thread(_settings_store.find_device, x_device_token)
+    devices = await _in_page_pool(_settings_store.list_devices)
+    me = await _in_page_pool(_settings_store.find_device, x_device_token)
     tabs: Dict[str, int] = {}
     for c in list(_clients.values()):
         if c.device_id:
@@ -23244,7 +23252,7 @@ async def put_settings_section(section: str, request: Request,
     device = None
     if section in _DEVICE_SECTIONS:
         token = x_device_token if isinstance(x_device_token, str) and x_device_token else body.get("device_token")
-        device = await asyncio.to_thread(_settings_store.find_device, token)
+        device = await _in_page_pool(_settings_store.find_device, token)
         if device is None:
             # M8: a token the store does not know is an UNSAVED device — no
             # profile until its own "Save device"; still DEVICE_UNKNOWN's 403,
