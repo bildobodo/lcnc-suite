@@ -363,6 +363,25 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         with a_loaded_machine():
             asyncio.run(check())
 
+    def test_a_page_opens_over_a_full_pool(self):
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+
+        def fill():
+            loop = asyncio.get_running_loop()
+            loop.set_default_executor(ThreadPoolExecutor(1))
+            loop.run_in_executor(None, gate.wait, 20)
+        with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client:
+            client.portal.call(fill)
+            swap_connection(None)       # (the page's own connect, too)
+            try:
+                with client.websocket_connect("/ws") as ws:
+                    kinds = {f.get("type") for _t, f in ws_worker._drain(
+                        ws, 5, stop=lambda f: f.get("type") == "status")}
+                    self.assertIn("status", kinds)
+            finally:
+                gate.set()
+
     def test_a_look_at_an_earlier_instance_ends_no_later_connection(self):
         with a_loaded_machine():
             gate = threading.Event()

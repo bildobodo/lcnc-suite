@@ -13291,7 +13291,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **Decision.**
 - *Every side part in its own bound* (`cycle_parts.py`), named when it fails. The core has none: a status that could not be proven is not published.
 - *Only an unanswered poll counts against the connection.* Revoking the Link after five failed cycles took the stops away for a fault LinuxCNC had no part in.
-- *A cycle that stands is said by another task*, after 5 s, on the line that already says "Status … old": one message, with what to do.
+- *A cycle that stands is said by another task*, after 5 s, on the line that already says "Status … old": one message, with what to do. It also comes on a page that never had a status, and a frame from before the standstill does not take it away (Codex R817).
 - *The gateway refuses on a status older than 2 s*, the page's own bound; stops and Machine Off do not ask.
 
 **Rejected.** A bound around each line that could fail: it hides which rule holds where. Publishing the last status again with a newer time: the very defect. Restarting the gateway by itself when the cycle stands: a running program would lose its screen to a guess.
@@ -13310,7 +13310,9 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Rejected.** A time limit around each read: a thread in the kernel cannot be ended, the pool fills up. One reader task for everything: one dead share would hold up the INI too. A last value while the new one is unread, without its key: the old program's time under the new program's name.
 
-**What changes for the operator.** Nothing on a healthy machine. When a file or a share does not answer, the display goes on; what depends on that file stays closed or unshown until it answers.
+**What changes for the operator.** Nothing on a healthy machine. When a file or a share does not answer, the display goes on; what depends on that file stays closed or unshown until it answers: a tool is drawn as a plain cylinder until its data is there.
+
+**After Codex R817.** Two places still waited: the look at LinuxCNC's process, in the pool the file reads share, and the tool data of a tool just selected. Both are asked beside the status now. A G54 taken over from the interpreter while the parameter file has no time, and a passing read error of the machine's unit, no longer bring an old or a wrong value back.
 
 **Limits.** A command's handler still reads where it stands. Which of those run on the event loop is for the refactoring.
 

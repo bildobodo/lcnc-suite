@@ -2527,7 +2527,7 @@ Tests: `test_estop_receipt.py`, `test_client_watch.py` (hidden or not × poll, s
 
 **Only LinuxCNC speaks against the connection.** Five failed cycles used to revoke the Link, whatever had failed — with it went every stop. Now `PollFailed` alone counts: `stat.poll()` that raised, or no channel. Any other fault of the cycle is the gateway's (`poller.cycle_failed`): the Link stays, stops go through.
 
-**A cycle that stands is said from outside** (`_watch_status`, a task of its own, every 0.5 s): no publication of the current Link for 5 s, seen by two looks at the same last one, with a page there. Each page gets one `status_stopped {part, why}` per standstill, one that connects during it too. The page puts it on the line that already says the status is old: "Status stopped — restart the suite"; the part is in the details. The next adopted status, or the connection's end, clears it. A poller task that ended is started again (`poller.ended`).
+**A cycle that stands is said from outside** (`_watch_status`, a task of its own, every 0.5 s): no publication of the current Link for 5 s, seen by two looks at the same last one, with a page there. Each page gets one `status_stopped {at, part, why}` per standstill, one that connects during it too. The page says "Status stopped — restart the suite", in place of the line on the status' age, and also when it never had a status (Codex R817 MT-I296); the part is in the details. Only a status published after `at` (the gateway's clock, `trip_basis.t_pub`), or the connection's end, clears it: a frame buffered in the page, or held up in a send, is from before the standstill whenever it is adopted (MT-I297). A poller task that ended is started again (`poller.ended`).
 
 **A command is judged on a status of now.** The publication carries when its poll was asked for (`t_poll`) and which Link it read; `_shared_status` and `_published` change in one step. Older than 2 s — the page's own bound — or of another Link, `_age_refusal` refuses every command with a state requirement: "Status not current — wait". Open: `STATELESS_GATES`, the stop class, `machine_off`. A `jog_change` keeps its stop half. The question at the write stays as it was.
 
@@ -2541,6 +2541,10 @@ A read in the status cycle is as slow as its disk: a program on a share that is 
 - *Unread is unread.* Until the Link's INI facts have come (`_link_facts`), what they would open is closed, as with an INI that cannot be read. A comparison without its file time decides nothing in that cycle.
 - *Nothing is booked before it is read*: the surface and grid versions, the calibration's migration, the start record's instance.
 - *The page's opening waits for no file either*: its `viewer_init` is built in a thread (`_viewer_init_for`), for at most 0.3 s before the first frame; after that the status goes out without it and a later frame brings it. The unit the calibration is judged by comes from the Link's facts.
+- *A tool's geometry is waited for 50 ms, once per selection*; after that the frame goes without it, books nothing, and the frame after the read brings it — for the tool then in the spindle (Codex R817 MT-I299).
+- *No pool that file reads share is waited in* (MT-I298): a look at LinuxCNC's process has its own thread and changes nothing; the poller takes each answer over once, on the loop, and only for the same instance and connection. Connects and a page's settings have pools of their own.
+- *A row taken over from the interpreter is protected without a file time too* (`adopt_wcs_row(…, None)`, MT-I300): the first time read after it stands for the missing one, only a later one lifts it.
+- *An INI not read is not an INI without a unit* (`_read_linear_unit` raises, MT-I301): the facts are asked again, the calibration says `machine_unit_unread` meanwhile and is corrected on the same page, and the one-time migration waits.
 
 | Read | Asked for by | Key |
 |---|---|---|
@@ -2552,8 +2556,10 @@ A read in the status cycle is as slow as its disk: a program on a share that is 
 | the tool of a pending change | the poll | the tool, the request's number |
 | surface points, compensation grid | their parts | the INI, the Link, the scan's number; the grid version of the HAL pin |
 | the start record | its part | the LinuxCNC instance |
+| LinuxCNC's process | the poll, the instance watch | the bound instance, the pid, the Link |
+| the geometry of the tool in the spindle | each page's frames | the tool, the library's and the table's version, the page's try |
 
-**Not covered.** A command's handler still reads where it stands, some of it on the event loop: a dead share under a load holds up that load, and what it reads on the loop holds up the status too. `/proc` is read as before (the kernel's memory). The settings store's lock is held through its file write.
+**Not covered.** A command's handler still reads where it stands, some of it on the event loop: a dead share under a load holds up that load, and what it reads on the loop holds up the status too. The HAL and the poll itself read what the kernel holds in memory. The settings store's lock is held through its file write.
 
 Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, stat, INI and process start in the cycle and on the loop at a page's opening, with a program, a published preview, a failed one, a run, a pending tool change; and every file of the machine standing still while the status goes on.
 

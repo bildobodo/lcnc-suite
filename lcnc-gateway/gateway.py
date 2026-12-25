@@ -3978,8 +3978,11 @@ def _look_at_instance(key: Tuple[Any, Optional[int], Optional[int]]) -> Any:
 
 
 _instance_look = SideRead("instance", _look_at_instance, refresh_s=_INSTANCE_LOOK_S)
-#: the poller's connects, one at a time: never the pool the file reads share
+#: the connects, one at a time (_connect_lock), and what a page's status loop
+#: reads itself (the settings): never the pool the file reads share — full, it
+#: would hold up the first status (Codex R817 MT-I298)
 _connect_pool = ThreadPoolExecutor(1, "lcnc-connect")
+_page_pool = ThreadPoolExecutor(2, "page")
 
 
 def _on_instance_ended(where: str) -> None:
@@ -21881,7 +21884,7 @@ async def ws_endpoint(ws: WebSocket):
         _t = time.monotonic()
         _stat_path = "noop"
         if current_link() is None:
-            await asyncio.to_thread(try_connect_lcnc)
+            await asyncio.get_running_loop().run_in_executor(_connect_pool, try_connect_lcnc)
             _stat_path = "reconnect"
         _trace.emit(
             "ws.conn.lcnc_restored",
@@ -21990,7 +21993,7 @@ async def ws_endpoint(ws: WebSocket):
             _last_gen = 0  # tracks which _status_gen we last processed
             _consec_fails = 0  # consecutive status_loop exceptions — bail after 10
             # Spindle feedback scale: 60 if pin outputs RPS (default), 1 if RPM
-            _ss_init = await asyncio.to_thread(load_settings)  # file read off the loop (B3)
+            _ss_init = await loop.run_in_executor(_page_pool, load_settings)  # file read off the loop (B3)
             _machine_s = _ss_init.get("machine", {})
             _fb_scale = 1 if _machine_s.get("spindleFeedbackUnit") == "rpm" else 60
             _slp = _machine_s.get("spindleLoadPin", "")
@@ -22434,7 +22437,7 @@ async def ws_endpoint(ws: WebSocket):
                     if _last_settings_ver != _settings_store.version:
                         _last_settings_ver = _settings_store.version
                         try:
-                            _ss = await loop.run_in_executor(None, load_settings)
+                            _ss = await loop.run_in_executor(_page_pool, load_settings)
                             _machine_s = _ss.get("machine", {})
                             _fb_scale = 1 if _machine_s.get("spindleFeedbackUnit") == "rpm" else 60
                             _slp = _machine_s.get("spindleLoadPin", "")
