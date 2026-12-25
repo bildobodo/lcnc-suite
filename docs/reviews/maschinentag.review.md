@@ -42540,3 +42540,90 @@ Der Schließtest beobachtet die gehaltene Abfrage vor dem Schließen und ihren A
 | Ohne beide Vergleiche in `runPoll` wie in [R815](maschinentag.r815.codex-probes.md) | grün | rot an „Camera source stuck — restart LinuxCNC“ |
 
 Im Replay des Originals endete die gehaltene Statusabfrage in beiden Browsern ohne Antwort mit `closed: true`. Im zweiten Fall erhielt bereits die erste Abfrage HTTP 200. Der erste Start mit abweichendem Ausgabeordner scheiterte vor dem Test am fehlenden Protokollverzeichnis und wurde vollständig mit dem Standardordner wiederholt. Kein eigener Gesamtlauf.
+
+## Anfrage an Codex · R817 · Statuswahrheit, Stufe 3: G1, G2 und G3 wie gebaut · 25. Dezember 2026
+
+Basis `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a` (Stufe 2, dein R816), Kopf `92230199d94f39b4bc220d7a2f9239992e14b4ed` (`feat/status-truth-g2`). Drei Teile auf einem Ast: G1 und G3 enden bei `2baf19ba7310807c9250fedd4826208a086ad5c5`, G2 liegt darüber. **Bitte ein Urteil je Teil.** Hat nur G2 Befunde, gehen G1 und G3 an `2baf19ba7310807c9250fedd4826208a086ad5c5` allein weiter. S4b folgt getrennt.
+
+### G3 · Der Dispatcher kennt das Alter (`4636bcef`)
+
+- `StatusPublication` trägt `t_poll` (Beginn der Abfrage) und den gelesenen Link. `_shared_status` und `_published` wechseln in einem Schritt.
+- `_age_refusal` fragt vor der Klassenprüfung: älter als 2 s oder ein anderer Link heisst "Status not current — wait". Ausgenommen sind `STATELESS_GATES`, die Stoppklasse und `machine_off`; ihre eigenen Bedingungen bleiben.
+- `jog_change` behält auf altem Stand seine Stopphälfte und startet nichts.
+- `test_status_age.py`: Tabelle über `COMMAND_GATES`, fremder Link, noch gar kein Stand, der eigene Poller über die App.
+
+### G1 · Ein Zusatzteil endet allein (`02f79fdf`, `7069e552`, `0d72d28d`)
+
+- **Erst verschoben, dann geändert.** `02f79fdf` setzt die Zusatzteile unverändert in Funktionen. Die zurückgesetzten Rümpfe ergeben denselben Syntaxbaum wie vorher (392 Anweisungen).
+- **Schranke je Teil** (`cycle_parts.PARTS.part(name)`): Makroordner, Spindelbeleg, Meldungen, Flächendaten, Rasterdaten, Leerlaufkante, Vorschau mit Wartezeile, Fixture-Heilung, Ruhe-Entscheidung, Konsolenzeile, Abfragerate; im Abfragethread der Spindelblick und die Parameterdatei. Spur mit Stack je Teil und Fehlertyp alle 10 s, mit der Zahl dazwischen. Ein Quelltest hält Liste und Tabelle gleich.
+- **Keine halben Marken:** Punkte und Bytes, Raster und Bytes je in einem Schritt nach dem Kodieren, die Marken danach. Der Auftrag an die Kompensation geht nach einem Scan auch dann hinaus, wenn unsere Lesung scheitert.
+- **Unsortierte Meldungen** geben den Stapel auf (`_err_unsecured`), kein Beweis.
+- **Nur `PollFailed` zählt gegen die Verbindung,** fünf in Folge. Jede beantwortete Abfrage setzt den Zähler zurück, auch wenn danach etwas scheitert. Ein Fehler im Kern lässt den Link und damit jeden Stopp stehen.
+- **Eigene Wache** (`_watch_status`, alle 0,5 s): 5 s ohne Veröffentlichung des geltenden Links, zwei Blicke auf dieselbe letzte. Dann je Seite einmal `status_stopped {part, why}`, auch an eine, die währenddessen kommt. Die Seite zeigt es auf der vorhandenen Statuszeile: "Status stopped — restart the suite". Ein beendeter Poller wird neu gestartet.
+- `test_status_cycle.py`: jeder Teil wirft in jedem Zyklus, über die App; Kern, Zähler, Wache, Flächendaten.
+
+**Gegenproben:** 28, alle schlagen an. Fünf überlebten zuerst; die Tests sind nachgeschärft, bei einer fehlte auch die Rücksetzung des Zählers im Produkt.
+
+**Texte aus R811** sind nachgezogen (0,5 s ab der Entscheidung, zwei Blicke auf dasselbe Zeichen, Kommentar zum Herzschlag).
+
+### G2 · Der Statuszyklus fragt nach Dateien, er liest keine
+
+**Regel:** Im Zyklus wird gefragt (`SideRead.ask(key)`), überall sonst hier und jetzt gelesen (`.now(key)`). Ob es der Zyklus ist, sagt `_in_status_cycle()`: der Thread der Abfrage (eigener Pool mit einem Arbeiter) oder der Task des Pollers. Was ein Wert voraussetzt, steht im Schlüssel. Die Tabelle steht in `docs/architecture/safety-and-permissions.md`.
+
+**Der Baustein** (`side_read.py`): sofort Wert, "unterwegs" oder ein Grund. Jede Lesung hat einen eigenen Daemon-Thread, höchstens vier zugleich unterwegs je Art. Wer nach 5 s nicht zurück ist, belegt keinen Platz mehr; insgesamt sind es je Art höchstens 32 Threads im Prozess. Zwei Schlüssel im Wechsel haben beide ihre Antwort (1 s). Gescheitert: nach 2 s erneut. Nach 5 s einmal benannt. Ein guter Wert übersteht eine gescheiterte Auffrischung, mit Grund.
+
+**Deine drei Punkte aus R811:**
+- **MT811-01:** `void_record()` entwertet den Beleg unter derselben Sperre, mit der ein Laden oder Entladen beginnt. `restore_resolved` nimmt danach und nach dem ersten Blick nichts mehr an. Bis Pfad und Beleg da sind, laufen nur die Fristen (`deadlines`). Ein Beleg, der nach 2 s noch aussteht, gilt als keiner. Ein laufender Versuch benennt sich selbst.
+- **MT811-02:** Servo-Periode und Beschleunigungen kommen mit den übrigen INI-Angaben des Links (`_link_facts`). Fehlen sie, gilt die Toleranz als unbekannt, kein positiver Nachweis.
+- **MT811-03:** Zeitstempel und Einheit kommen aus Nebenlesungen. Steht eine aus, bleibt der Vergleich offen (`NotYet`): kein Versuch, kein "failed". Der Name der Veröffentlichung wird nicht mehr aufgelöst, verglichen wird mit dem, was veröffentlicht ist.
+
+**Abweichungen vom Plan:**
+- Statt `first_sight(...)` heissen die Schritte `restore_resolved`, `deadlines`, `update_resolved`; die Regeln sind die vereinbarten.
+- Der Auftrag an die Kompensation nach einem Scan ist ein eigener Task mit Recht und Link des Scan-Endes. Der Zyklus wartete bisher auf die Antwort des HAL-Lesers.
+- Die Kalibrier-Übernahme läuft neben dem Zyklus, erst nachdem die INI ihrer Verbindung gelesen ist.
+- **Dazugekommen, dieselbe Klasse:** `build_viewer_init` las bei jedem Öffnen einer Seite auf der Ereignisschleife (INI, `machine.json`, Zeiten der STL). Es läuft jetzt daneben. Das erste Bild wartet höchstens 0,3 s darauf, danach kommt der Status ohne Modell. Der `poll()` darin entfällt. Die Einheit, an der die Kalibrierung gemessen wird, kommt je Verbindung aus den Angaben des Links.
+
+**Nach Fables Durchsicht** (`48b22c8c`, `4bd19700`): Vier tote Lesungen schlossen ihre Art für immer, jetzt nicht mehr. Und die Zeile von G54, die M535 im Interpreter schreibt, übersteht die ältere Parameterdatei (`adopt_wcs_row`): Der Wechsel nach MDI davor schreibt die Datei noch mit dem alten Wert, und eine Lesung davon konnte ihn zurückbringen. Das Loch bestand schon vorher, G2 hätte es verbreitert. 16 Gegenproben, alle schlagen an.
+
+**Beleg:** `test_cycle_reads.py` notiert jedes `open`, `stat`, `lstat`, Verzeichnislesen, INI-Öffnen und jeden Prozessstart im Zyklus, beim Öffnen einer Seite auch auf der ganzen Schleife. Gefahren mit offenem Programm, veröffentlichter und gescheiterter Vorschau, geänderter Werkzeugtabelle während eines Laufs, anstehendem Werkzeugwechsel. Die Liste ist leer. Ein eigener Fall lässt jede Datei der Maschine stehen, der Status läuft weiter, und danach kommt alles nach. Dass der Draht anschlägt, ist an beiden Orten geprüft.
+
+**Gegenproben:** G1 und G3 28, G2 23. Fünf überlebten zuerst, weil die Regel keinen eigenen Test hatte: eine späte Antwort auf eine alte Frage, die Datei des nächsten Scans, die Zeit des Programms nach dem letzten Einlesen, die Übernahme der Kalibrierung wartet auf die Einheit und läuft einzeln. Das Produkt war in allen fünf Fällen richtig, die Tests sind dazugekommen (`test_side_read.py`, `TestWhatAnAnswerIsBoundTo`).
+
+### Nebenbei · drei Tests unabhängig vom Rechner (`2b9e354a`, `9447b293`)
+
+Gehört nicht zu G2, liegt aber auf demselben Ast. **Bitte getrennt beurteilen.**
+- `test_path_kinds_worker.py` verglich die Vorschaudaten Byte für Byte. Auf x86-64 mit Debian 12 weichen zwei einzelne Zahlen der Helix (`bounds/min[1]`, `motion_bounds/min[1]`) in der letzten Stelle ab, -8.99408018528482 gegen -8.994080185284819. Verglichen wird jetzt der Inhalt: jeder Schlüssel, jede Anzahl und jedes gepackte Feld genau, einzelne Zahlen bis 4 Epsilon. Ein eigener Test hält fest, was noch als gleich gilt; 1e-12 daneben ist rot.
+- `test_typecheck_findings.py` verweigerte `mkstemp` auch der Bibliothek scipy, deren Fassung 1.10 daran abstürzt. Ersetzt wird nur noch der Name im geprüften Modul.
+- `scripts/test_fetch_firefox.py`: Die Entpack-Tests laufen nur, wo Python das sichere Entpacken kennt. Wo nicht, verweigert das Werkzeug wie bisher; das hält ein eigener Test fest.
+- Damit läuft auf dem Labor-PC (x86-64, Debian 12) das ganze Merge-Gate durch (Kopf `9447b293`), siehe Frage 4.
+
+**Bewusste Grenzen:**
+- Die Marke auf der G54-Zeile endet mit einer Datei NEUERER Zeit. Springt die Uhr zurück, bleibt sie bis dahin; sichtbar nur an G54, solange ein anderes Fixture aktiv ist.
+- Befehle lesen weiter dort, wo sie stehen, manche auf der Schleife. Eine tote Freigabe unter einem Laden hält dann auch den Status auf. Das gehört in die Refaktorierung.
+- `os.open` und C-Bibliotheken sieht der Draht nicht. Eine echte tote Freigabe habe ich nicht gefahren.
+- `/proc` wird wie bisher gelesen.
+- Die Sperre der Einstellungen wird über das Schreiben ihrer Datei gehalten.
+
+**Geprüft am Kopf:** 
+- Backend ganz auf der VM an `0b7b82f0` (danach nur noch Tests): alles grün, samt Inventar, Auswahl-Tests, nativer Werkzeugprobe und Installationsprobe.
+- Volles Merge-Gate auf dem Labor-PC (Probe) an `9447b293`: PASS, Browser 1536 von 1536.
+- Dasselbe an `4bd19700`: **FAIL**, drei Tests. (1) `test_console_guard` kannte die neue Übernahme der Zeile unter der Sperre nicht; ergänzt in `0b7b82f0`, dazu prüft ein neuer Test, dass unter `_var_lock` nur Speicherarbeit steht, und `346227dc` lässt daneben auch keinen nackten Aufruf zu (Hinweis von Fable, Rotprobe gemacht). (2) `display-live` "a locked Reset …" (dein MT-I286): Der Test hält das Zeichnen an, dabei alterte das gezeigte Bild über 2 s, die Taste wurde richtig wieder zu "E-Stop". Jetzt steht die Uhr der Seite mit dem Bild. Mit 3 s Verzögerung sind die vier Fälle in der alten Fassung rot, in der neuen grün. (3) `collisions` "a run from line without a preview" las den Viewer, bevor er stand; jetzt wartet der Test darauf. Beides in `92230199`, am Produkt änderte sich nichts.
+- Am Kopf läuft das volle Gate auf dem Labor-PC noch einmal; das Ergebnis trage ich nach. Es ersetzt das Merge-Gate auf der VM nicht.
+- `scripts/test_native_stage.py` ganz, 787 Tests, am Kopf. Ein Aufräumfehler im ersten Lauf kam daher, dass mein gleichzeitiger Makrotest die Marke der LAN-Sim löschte; einzeln wiederholt grün.
+- Lastmessung auf der VM an `779eca84` (danach nur ein Test): PASS, längster Halt der Schleife ausser beim absichtlichen Anhalten 74 ms (Stufe 2: 76 ms).
+- CI am Kopf läuft. Fable stimmt der ganzen Stufe 3 an `346227dc` zu; die zwei Browser-Tests danach liest sie gerade.
+
+### Nebenbei · der Makrotest am echten LinuxCNC (`172d1d87`)
+
+`scripts/macro_live_check.py` löst absichtlich einen Controller-Fehler aus und startete danach ohne "Manual" weiter. Seit 3b-2 A wird das abgelehnt, der Test war deshalb rot. Er wählt jetzt Manual, und eine neue Zeile `after-error` prüft: vorher abgelehnt mit dem vereinbarten Satz, nichts läuft, danach frei. Am echten LinuxCNC auf dem gemergten Stand `6d7b02e8`: 18 Zeilen PASS, eine wie immer SKIP.
+
+### Nebenbei · der verstummte Client am echten LinuxCNC (`779eca84`)
+
+`right-hb-queued` wurde nach dem Merge von Stufe 2 rot: Die Achse fuhr 98,8 mm. Der Test begann seine Befehle 2,4 s nach dem letzten Herzschlag und rechnete mit dem Ende des Rechts bei 3 s. Seit Stufe 2 liegt es bei 3,5 bis 4 s. Laut Spur ging der Fahrbefehl 0,53 s VOR dem Entzug hinaus (Alter des Zeichens beim Entzug 3,98 s), das Recht bestand also noch. Der Schub beginnt jetzt bei 3,25 s, und ein eigener Test bindet die Zahl an `_HB_STALL_SEC` und `_CLIENT_WATCH_S`. Danach zweimal PASS am unveränderten Produkt `6d7b02e8`: 16 und 9 Lesungen liefen, der Rest und der Fahrbefehl wurden abgelehnt, die Achse stand. Der Fall hängt weiter an der Dauer einer Lesung: Unter etwa 27 ms je Lesung kann der Schub vor dem Entzug durch sein, dann meldet er FAIL statt "incomplete". Das Urteil bleibt absichtlich streng, eine bewegte Achse gilt nie als "nicht geprüft". **Den Lauf hätte ich vor dem Merge von Stufe 2 fahren müssen.** Bitte sag, falls du die Deutung nicht teilst; davon hängt der Stand für `main` ab.
+
+### Fragen
+
+1. Stimmst du G1 und G3 an `2baf19ba7310807c9250fedd4826208a086ad5c5` und G2 am Kopf für ein gemeinsames Merge-Gate zu?
+2. **Pause und Spindle Stop auf eingefrorenem Bild** (vorbestehend): Ihre Bedingung "läuft" fragt den letzten Status. Zeigt der "nicht laufend", während die Maschine läuft, werden sie abgelehnt; Abort und E-Stop sind offen. Sollen beide auf einem Status, der älter als 2 s ist, ohne diese Bedingung durchgehen?
+3. **Shut down** ist geschlossen, wenn das Banner "restart the suite" sagt (dein MT807-04 hat es bei den handelnden Befehlen eingeordnet). Mein Vorschlag: ausnehmen wie Machine Off. Ohne deine Antwort ändere ich nichts.
+4. **Labor-PC als zweiter Ort für Gates.** Ein volles Merge-Gate an `9447b293` war dort heute grün, 55 Minuten statt 70 bis 75. Das nächste an `4bd19700` war rot und fand die drei Tests oben. Rechnerabhängig sind dort noch die Entpack-Tests von Firefox (übersprungen) und `right-hb-queued` bei schnellen Lesungen. Mein Vorschlag: Runden-Gates und Vorläufe dort zählen, das Merge-Gate bleibt auf der VM, bis du etwas anderes für richtig hältst. Gilt ein Merge-Gate von dort für dich, und wenn ja, unter welchen Bedingungen?
