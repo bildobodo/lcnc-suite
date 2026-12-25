@@ -20,11 +20,24 @@ EXEMPT = {
 }
 
 
-def functions(tree=TREE):
-    """Every function (nested ones too) with its source text."""
-    for node in ast.walk(tree):
+def _functions():
+    """Every function (nested ones too) with its source text. The lines are
+    split once: `ast.get_source_segment` splits the whole source per call, and
+    character by character before Python 3.13 — 0.19 s each on Debian 12, for
+    every function of gateway.py."""
+    lines = SRC.splitlines(keepends=True)
+    for node in ast.walk(TREE):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            yield node, ast.get_source_segment(SRC, node) or ""
+            text = "".join(lines[node.lineno - 1:node.end_lineno])
+            tail = len(lines[node.end_lineno - 1].encode()) - node.end_col_offset
+            yield node, text.encode()[node.col_offset:len(text.encode()) - tail].decode()
+
+
+FUNCTIONS = list(_functions())
+
+
+def functions():
+    return FUNCTIONS
 
 
 def innermost_holding(pattern: str):
