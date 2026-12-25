@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OPERATOR_DISPLAY, OPERATOR_ERROR, OPERATOR_TEXT } from "../lcnc";
 import {
   clearAllMessages, clearBulkCarry, configWarning, dismissMessage, getTimingCsv,
-  handleStatusError, handleStatusMessage, latency, lcncError,
+  handleStatusError, handleStatusMessage, handleStatusStopped, statusStopped, latency, lcncError,
   markMessagesRead, mergeStatusPatch, messages, networkLatency, noteBulkData,
   noteFrameSample, noteHeartbeatSent, notePong, pushMessage,
   previewOrigin, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewToolBasis,
@@ -580,6 +580,19 @@ describe("mergeStatusPatch", () => {
     handleStatusMessage({ type: "status", data: {} });
     flushRaf();
     expect(status.value?.comp_grid).toBeTruthy();
+  });
+
+  it("a stopped status is named until one is adopted again, or the connection ends", () => {
+    const stopped = { type: "status_stopped", part: "poll_and_serialize", why: "no answer" };
+    handleStatusStopped(stopped);
+    expect(statusStopped.value).toEqual({ part: "poll_and_serialize", why: "no answer" });
+    handleStatusMessage({ type: "status", data: {} });
+    expect(statusStopped.value, "received is not shown yet").not.toBeNull();
+    flushRaf();
+    expect(statusStopped.value).toBeNull();
+    handleStatusStopped(stopped);
+    resetOnClose();
+    expect(statusStopped.value).toBeNull();
   });
 
   it("status_error surfaces the error and patches the clients list in", () => {

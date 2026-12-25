@@ -13,6 +13,7 @@ import { latestPress, stopOutcomeText } from "./stopOutcome";
 import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal } from "./lcncWs";
 import { statusCurrent, statusValidNow } from "./ws/statusStore";
 import { statusStale } from "./statusWatch";
+import { statusStopped } from "./ws/statusStore";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
@@ -251,6 +252,9 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (serverShuttingDown.value) return { key: "shutdown", tier: "error",
     text: "Server shutting down — start LinuxCNC again to reconnect",
     detail: "The gateway is shutting down with its LinuxCNC session. Start LinuxCNC again; this page reconnects by itself." };
+  if (statusStale.value !== null && statusStopped.value) return { key: "status-stale", tier: "error",
+    text: "Status stopped — restart the suite",
+    detail: `The gateway reads no status from LinuxCNC any more (${statusStopped.value.part}: ${statusStopped.value.why}). Nothing but stops is sent. If the machine must stop, press its hardware E-Stop; then restart the suite.` };
   if (statusStale.value !== null) return { key: "status-stale", tier: "error",
     text: statusStale.value === 0 ? "Status not confirmed — values not current" : `Status ${statusStale.value} s old — values not current`,
     detail: "The machine's status does not arrive or is not drawn. Nothing but stops is sent until it does. If the machine must stop, press its hardware E-Stop." };

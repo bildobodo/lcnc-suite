@@ -199,6 +199,8 @@ class ClientState:
     # The last sign (last_hb_mono) the watch's first look found overdue: the
     # second one ends it only while that is still the last (gateway._watch_client).
     silent_since: Optional[float] = None
+    #: the standstill of the status this page was told of (gateway._watch_status)
+    status_stopped_said: Optional[float] = None
     binary_warned: bool = False   # a binary frame is traced once per connection
     # Its settings work under way, receipt number → task, in their order
     # (gateway._beside_reader); a command received later waits for it.
