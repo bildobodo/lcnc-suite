@@ -262,24 +262,22 @@ class TestFileReaders(unittest.TestCase):
     def test_probe_results_parses_and_skips_bad_lines(self):
         with open(os.path.join(self.tmp.name, "probe-results.txt"), "w") as f:
             f.write("1.0 2.0 -0.5\nnot a point\n3.5 4.5 0.25 extra-ok\n1.0 nan-ish\n")
-        pts = _pipeline(self.ini).read_probe_results_file()
+        pts = _pipeline(self.ini).read_probe_results_file(self.ini)
         self.assertEqual(pts, [[1.0, 2.0, -0.5], [3.5, 4.5, 0.25]])
 
-    def test_probe_results_absent_file_and_no_ini(self):
-        self.assertEqual(_pipeline(self.ini).read_probe_results_file(), [])
-        self.assertEqual(_pipeline(None).read_probe_results_file(), [])
+    def test_probe_results_absent_file(self):
+        self.assertEqual(_pipeline(self.ini).read_probe_results_file(self.ini), [])
 
     def test_comp_grid_valid_corrupt_absent(self):
         path = os.path.join(self.tmp.name, "probe-results-grid.json")
         with open(path, "w") as f:
             json.dump({"nx": 3, "ny": 2, "z": [[0, 0, 0], [1, 1, 1]]}, f)
         b = _pipeline(self.ini)
-        self.assertEqual(b.read_comp_grid_file()["nx"], 3)
+        self.assertEqual(b.read_comp_grid_file(self.ini)["nx"], 3)
         open(path, "w").write("{broken json")
-        self.assertIsNone(b.read_comp_grid_file())   # corrupt → None, loud trace
+        self.assertIsNone(b.read_comp_grid_file(self.ini))   # corrupt → None, loud trace
         os.unlink(path)
-        self.assertIsNone(b.read_comp_grid_file())   # absent → None
-        self.assertIsNone(_pipeline(None).read_comp_grid_file())
+        self.assertIsNone(b.read_comp_grid_file(self.ini))   # absent → None
 
 
 if __name__ == "__main__":

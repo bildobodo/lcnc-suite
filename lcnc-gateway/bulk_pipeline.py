@@ -1870,12 +1870,8 @@ class BulkPipeline:
 
     # ---- surface / comp grid file loading ----
 
-    def read_probe_results_file(self) -> list:
-        """Read probe-results.txt and return list of [x, y, z] triples."""
-        stat = self._get_stat()
-        ini_path = getattr(stat, "ini_filename", None) if stat is not None else None
-        if not ini_path:
-            return []
+    def read_probe_results_file(self, ini_path: str) -> list:
+        """Read probe-results.txt beside the INI: a list of [x, y, z] triples."""
         path = os.path.join(os.path.dirname(ini_path), "probe-results.txt")
         points = []
         skipped = 0
@@ -1897,13 +1893,8 @@ class BulkPipeline:
                         parsed=len(points))
         return points
 
-    def read_comp_grid_file(self) -> "dict | None":
-        """Read probe-results-grid.json and return parsed dict, or None if unavailable."""
-        import json
-        stat = self._get_stat()
-        ini_path = getattr(stat, "ini_filename", None) if stat is not None else None
-        if not ini_path:
-            return None
+    def read_comp_grid_file(self, ini_path: str) -> "dict | None":
+        """Read probe-results-grid.json beside the INI: the parsed dict, or None if unavailable."""
         path = os.path.join(os.path.dirname(ini_path), "probe-results-grid.json")
         if not os.path.isfile(path):
             return None

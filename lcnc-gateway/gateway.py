@@ -2508,7 +2508,7 @@ async def _watch_without_a_page() -> None:
     owner = current_link()
     if owner is not None:
         try:
-            await asyncio.get_running_loop().run_in_executor(None, _rfl_spindle_seen, owner.status)
+            await asyncio.get_running_loop().run_in_executor(_poll_pool, _rfl_spindle_seen, owner.status)
         except Exception as e:  # noqa: BLE001 - unread is not off
             _trace.emit_exc("rfl.spindle_look_failed", e)
     _rfl_spindle_tick()
@@ -2556,7 +2556,7 @@ def _take_messages(raw_errs: Any) -> Tuple[List[Any], Dict[str, float], bool]:
     return errs, probe_updates, surface_scan_done
 
 
-async def _surface_step() -> None:
+def _surface_step() -> None:
     """The surface scan's data for the clients, and what an INI change voids."""
     # INI-change invalidation (issue #29): if the active INI changed
     # under a persistent gateway, the surface/comp caches hold the
@@ -2577,29 +2577,45 @@ async def _surface_step() -> None:
     if _cur_ini:
         _bulk.caches_ini = _cur_ini
 
-    # Startup init: push existing probe-results.txt to new clients on first connect
-    if not _bulk.surface_initialized and getattr(_stat_now(), "ini_filename", None):
-        await _publish_surface_data()
-        _bulk.surface_initialized = True
+    # the file there is at the first connect, then each finished scan's
+    if not _bulk.surface_initialized and _cur_ini:
+        got = _look(_surface_side, _surface_key(_cur_ini))
+        if got.ready:
+            if got.value:
+                _bulk.surface_pending, _bulk.surface_bytes = got.value
+                _bulk.surface_version += 1
+            _bulk.surface_initialized = True
 
 
-async def _publish_surface_data() -> None:
+_surface_scans = 0      # finished scans: each one's file is another
+
+
+def _surface_key(ini: str) -> Tuple[str, Optional[int], int]:
+    lk = current_link()
+    return (ini, lk.seq if lk is not None else None, _surface_scans)
+
+
+def _read_surface(asked: Tuple[str, Optional[int], int]) -> Optional[Tuple[list, bytes]]:
     """The scan's points and their bytes together, or neither."""
-    pts = await asyncio.to_thread(_bulk.read_probe_results_file)
-    if pts:
-        data = await asyncio.to_thread(_msgspec.msgpack.encode, pts)
-        _bulk.surface_pending, _bulk.surface_bytes = pts, data
-        _bulk.surface_version += 1
+    pts = _bulk.read_probe_results_file(asked[0])
+    return (pts, _msgspec.msgpack.encode(pts)) if pts else None
 
 
-async def _surface_scan_step() -> None:
-    """Scan completion: re-read the file and push the data to all clients;
-    whatever became of that, the compensation hears that the file is complete."""
-    scan_lk = current_link()   # the scan's own connection, before the file is read (stage 3a)
-    with _PARTS.part("surface data"):
-        await _publish_surface_data()
-    # Tell compensation.py the file is complete and ready to load.
-    # Wrapped: compensation.py may not be loaded in all configs.
+_surface_side: SideRead[Optional[Tuple[list, bytes]]] = SideRead("surface points", _read_surface)
+
+
+def _surface_scan_ended() -> None:
+    """A scan is through: its file is read for the clients, and — whatever
+    becomes of that — the compensation hears that the file is complete."""
+    global _surface_scans
+    _surface_scans += 1
+    _bulk.surface_initialized = False
+    # the scan's own connection, taken before anything waits (stage 3a)
+    register_bg_task(asyncio.create_task(_comp_reload(current_link())))
+
+
+async def _comp_reload(scan_lk: Optional[Link]) -> None:
+    """compensation.py told to load the file. It may not be loaded in all configs."""
     try:
         with _follow_up("comp_reload", scan_lk, _CALL_COMP_RELOAD):
             why_reload = _write_refusal(_CALL_COMP_RELOAD)
@@ -2615,37 +2631,33 @@ async def _surface_scan_step() -> None:
         _note_write()   # …and from the write's end (Codex R653 MT-I119)
 
 
-async def _comp_grid_step(st: Any) -> None:
+def _read_comp_grid(asked: Tuple[str, Optional[int], Any]) -> Optional[Tuple[dict, bytes]]:
+    """The grid and its bytes together, or neither."""
+    grid = _bulk.read_comp_grid_file(asked[0])
+    return (grid, _msgspec.msgpack.encode(grid)) if grid else None
+
+
+_grid_side: SideRead[Optional[Tuple[dict, bytes]]] = SideRead("compensation grid", _read_comp_grid)
+
+
+def _comp_grid_step(st: Any) -> None:
     """The compensation's grid: the file there is at the first connect, then
-    each new one the compensation.grid-version HAL pin names."""
-    if not _bulk.grid_initialized:
-        if getattr(_stat_now(), "ini_filename", None):
-            await _publish_comp_grid("init", st.comp_grid_version)
-            _bulk.grid_initialized = True
-    elif st.comp_grid_version is not None and st.comp_grid_version != _bulk.last_comp_hal_ver:
-        await _publish_comp_grid("hal", st.comp_grid_version)
-
-
-async def _publish_comp_grid(trigger: str, hal_ver: Any) -> None:
-    """The grid and its bytes together, or neither; `hal_ver` counts as shown
-    only once they are."""
-    t_read = time.monotonic()
-    grid = await asyncio.to_thread(_bulk.read_comp_grid_file)
-    t_read_done = time.monotonic()
-    if grid:
-        data = await asyncio.to_thread(_msgspec.msgpack.encode, grid)
-        t_enc_done = time.monotonic()
-        _bulk.grid_pending, _bulk.grid_bytes = grid, data
+    each new one the compensation.grid-version HAL pin names. It counts as
+    shown only once it was read."""
+    ini, ver = getattr(_stat_now(), "ini_filename", None), st.comp_grid_version
+    if not ini or (_bulk.grid_initialized and (ver is None or ver == _bulk.last_comp_hal_ver)):
+        return
+    lk = current_link()
+    got = _look(_grid_side, (ini, lk.seq if lk is not None else None, ver))
+    if not got.ready:
+        return
+    if got.value:
+        _bulk.grid_pending, _bulk.grid_bytes = got.value
         _bulk.grid_version += 1
-        print(
-            f"[COMP] publish v={_bulk.grid_version} trigger={trigger} hal_ver={hal_ver} "
-            f"file_ms={(t_read_done - t_read)*1000:.0f} "
-            f"encode_ms={(t_enc_done - t_read_done)*1000:.0f} "
-            f"bytes={len(data)}B "
-            f"total_ms={(t_enc_done - t_read)*1000:.0f}",
-            flush=True,
-        )
-    _bulk.last_comp_hal_ver = hal_ver
+        print(f"[COMP] publish v={_bulk.grid_version} trigger={'hal' if _bulk.grid_initialized else 'init'} "
+              f"hal_ver={ver} bytes={len(got.value[1])}B", flush=True)
+    _bulk.last_comp_hal_ver = ver
+    _bulk.grid_initialized = True
 
 
 def _look(side: SideRead[_T], key: Any) -> side_read.Answer[_T]:
@@ -3277,18 +3289,15 @@ async def _status_poller():
             batch = await _err_read(msg_src, _cal_wants_drain(cal_fields, polled_link) or _coord_wants_drain())
             _open_batch = (msg_src, batch)
             raw_errs = batch.messages
-            await _cal_migrate_once()
+            with _PARTS.part("calibration record"):
+                _cal_migrate_step(polled_link)
             cal_step = _cal_consume(t0, polled_link, cal_fields, st.estop, st.enabled, raw_errs)
             raw_errs = cal_step.out
             # F-G5X step 1: the coordinate basis's step of the cycle — the ONE
             # reader's replies to a read, the effects without an own write,
             # the touch-off's drain (v3 §2.4, §3.3; v4 §6.3)
-            try:
-                if _coord_inst is None or _coord_inst["instance"] != (tuple(_bound_instance) if _bound_instance
-                                                                      else None):
-                    await asyncio.to_thread(_coord_instance)   # the record: once per instance, off the loop
-            except Exception as e:  # noqa: BLE001 - a record read never stops the status loop
-                _trace.emit_exc("coord.instance_failed", e)
+            with _PARTS.part("start record"):
+                _coord_instance_step()
             raw_errs = _coord_consume(polled_link, raw_errs)
             try:
                 _coord_wire_now["v"] = _coord_basis_status()
@@ -3314,11 +3323,11 @@ async def _status_poller():
             _coord_serve_drains(polled_link, not_drained)
 
             with _PARTS.part("surface data"):
-                await _surface_step()
-            if surface_scan_done:
-                await _surface_scan_step()
+                if surface_scan_done:
+                    _surface_scan_ended()
+                _surface_step()
             with _PARTS.part("compensation data"):
-                await _comp_grid_step(st)
+                _comp_grid_step(st)
 
             with _PARTS.part("idle edge"):
                 # the idle transition opens a drift decision (P2b-2)
@@ -7826,23 +7835,42 @@ def _coord_instance() -> Dict[str, Any]:
     """The bound instance's PATH and CAPABILITY (v6 §2.2), read from its
     start record once per instance — never re-invented from today's file.
     No record, another instance's, an incomplete one: PATH UNKNOWN."""
-    global _coord_inst
     inst = _bound_instance
     key = tuple(inst) if inst else None
     cur = _coord_inst
-    if cur is not None and cur["instance"] == key:
-        return cur
+    return cur if cur is not None and cur["instance"] == key else _take_coord_instance(_read_coord_instance(inst))
+
+
+def _coord_instance_step() -> None:
+    """The status cycle's: the record of an instance not known yet is asked
+    for beside it; until it was read the path is unknown."""
+    inst = _bound_instance
+    if _coord_inst is None or _coord_inst["instance"] != (tuple(inst) if inst else None):
+        got = _look(_coord_side, inst)
+        if got.value is not None:
+            _take_coord_instance(got.value)
+
+
+def _take_coord_instance(new: Dict[str, Any]) -> Dict[str, Any]:
+    global _coord_inst
+    _coord_inst = new
+    _trace.emit("coord.instance", instance=list(new["instance"]) if new["instance"] else None, path=new["start_path"],
+                why=new["path_why"], capability=new["cap"], latched=new["latched"],
+                toplevel=(new["record"] or {}).get("python_toplevel"))
+    return new
+
+
+def _read_coord_instance(inst: Optional[Tuple[int, int]]) -> Dict[str, Any]:
     log_dir = lcnc_paths.resolve()[0]
     rec = _isr.load_record(log_dir, inst) if inst else None
     start_path, why = _cb.record_path(rec, inst, (rec or {}).get("instance_start"))
     cap = (_isr.load_capability(log_dir, inst) if inst else None) or _cb.CAP_UNTRIED
     latched = _isr.load_path_latched(log_dir, inst) if inst else False
-    new = {"instance": key, "record": rec, "start_path": start_path, "path_why": why, "cap": cap,
-           "latched": latched, "log_dir": log_dir}
-    _coord_inst = new
-    _trace.emit("coord.instance", instance=list(key) if key else None, path=start_path, why=why, capability=cap,
-                latched=latched, toplevel=(rec or {}).get("python_toplevel"))
-    return new
+    return {"instance": tuple(inst) if inst else None, "record": rec, "start_path": start_path, "path_why": why,
+            "cap": cap, "latched": latched, "log_dir": log_dir}
+
+
+_coord_side: SideRead[Dict[str, Any]] = SideRead("start record", _read_coord_instance)
 
 
 def _coord_path(check_hash: bool) -> str:
@@ -13807,6 +13835,26 @@ def _cal_base_rev(owner: Optional[Link]) -> Optional[int]:
     return _cal_rev_of(_cal_record(_ini_of(owner)))
 
 
+_cal_migrating: Optional["asyncio.Task[None]"] = None
+
+
+def _cal_migrate_step(polled: Optional[Link]) -> None:
+    """The status cycle's: starts the migration beside it, one at a time, and
+    only once that connection's INI was read — a unit nobody read is no unit
+    to keep an old value in."""
+    global _cal_migrating
+    if polled is None or not _cal_migration_due() or (_cal_migrating is not None and not _cal_migrating.done()):
+        return
+    if _link_facts.ask(polled.seq).ready:
+        _cal_migrating = register_bg_task(asyncio.create_task(_cal_migrate_once()))
+
+
+def _cal_migration_due() -> bool:
+    origin = _cal_origin()
+    return (origin is not None and _cal_migrated.get(origin.ini) != 0
+            and time.monotonic() - _cal_migrated.get(origin.ini, -10.0) >= 5.0)
+
+
 async def _cal_migrate_once() -> None:
     """The record's one migration per INI (settings_store.migrate_calibration),
     at the first status cycle that knows it: the old form value with the
@@ -13815,11 +13863,9 @@ async def _cal_migrate_once() -> None:
     the commit stores nothing and is open again at that INI's next cycle. A
     failed write is tried again after 5 s; until then nothing is known of it."""
     origin = _cal_origin()
-    if origin is None or _cal_migrated.get(origin.ini) == 0:
+    if origin is None or not _cal_migration_due():
         return
-    if time.monotonic() - _cal_migrated.get(origin.ini, -10.0) < 5.0:
-        return
-    ini, unit = origin.ini, _declared_linear_unit(origin.ini)
+    ini = origin.ini
 
     def admit() -> None:
         why = _cal_origin_refusal(origin)
@@ -13827,7 +13873,7 @@ async def _cal_migrate_once() -> None:
             raise _OriginGone(why)
 
     def migrate() -> Tuple[Dict[str, Any], bool]:
-        return _settings_store.migrate_calibration(unit, admit, ini=ini)
+        return _settings_store.migrate_calibration(_declared_linear_unit(ini), admit, ini=ini)
     try:
         rec, made = await asyncio.to_thread(migrate)
     except _OriginGone as e:        # nothing stored, nothing marked: its next cycle tries again
@@ -16852,7 +16898,8 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
             return await _preview_tool_load()
 
         if cmd == "get_probe_results":
-            pts = await asyncio.to_thread(_bulk.read_probe_results_file)
+            ini = getattr(_stat_now(), "ini_filename", None)
+            pts = await asyncio.to_thread(_bulk.read_probe_results_file, ini) if ini else []
             return {"ok": True, "points": pts}
 
         if cmd == "get_comp_grid":

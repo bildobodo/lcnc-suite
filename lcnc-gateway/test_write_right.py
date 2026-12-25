@@ -188,7 +188,7 @@ HAL_SITES = {
     ("_admitted_hal_call", "_admitted_hal_write.send"): (1, "command"),
     ("_admitted_hal_write", "_cmds_files_and_probing"): (4, "command"),
     ("_reader_request", "_reader_configure_extra_pins"): (2, "sets up what is read"),
-    ("_reader_request", "_surface_scan_step"): (1, "follow-up comp_reload"),
+    ("_reader_request", "_comp_reload"): (1, "follow-up comp_reload"),
     ("_reader_request", "_halshow_value_snapshot"): (1, "reads"),
     ("_request_process_shutdown", "_on_helper_rejected"): (1, "the helper refused this gateway"),
     ("_request_process_shutdown", "_on_instance_ended"): (1, "LinuxCNC ended"),
@@ -207,7 +207,7 @@ FOLLOW_UPS = {
     "tool_table_reload": ["_reload_tool_table"],
     "reserved_fixture_heal": ["_reserved_fixture_heal"],
     "toolsetter_read_back": ["_ts_read_back"],
-    "comp_reload": ["_surface_scan_step"],
+    "comp_reload": ["_comp_reload"],
 }
 
 

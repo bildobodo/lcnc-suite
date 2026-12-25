@@ -109,7 +109,8 @@ def a_loaded_machine():
     with tempfile.TemporaryDirectory() as d:
         os.mkdir(os.path.join(d, "macros"))
         for name, text in (("m.ini", INI.format(d=d)), ("machine.var", "5221 0\n"), ("tool.tbl", "T1 P1 D6 Z10\n"),
-                           ("a.ngc", "G0 X1\nM2\n"), ("macros/one.ngc", "o<one> sub\no<one> endsub\nM2\n")):
+                           ("a.ngc", "G0 X1\nM2\n"), ("macros/one.ngc", "o<one> sub\no<one> endsub\nM2\n"),
+                           ("probe-results.txt", "1 2 3\n"), ("probe-results-grid.json", '{"nx": 1}')):
             with open(os.path.join(d, name), "w") as f:
                 f.write(text)
         with patch.dict(os.environ, {"LCNC_INI_FILE": os.path.join(d, "m.ini")}), \
@@ -129,9 +130,6 @@ def a_loaded_machine():
                 yield d
 
 
-#: still read in the cycle: the function that does (each goes with its step)
-OWED = ("gateway.py:_cal_migrate_once",)
-
 
 def _of_the_product(key):
     """The product's function that asked: past the INI's own ways in."""
@@ -148,8 +146,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             at = gateway._published.gen
             self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at + 40, 8))
         found = {_of_the_product(k) for k in seen}
-        self.assertEqual(found - set(OWED), set(), "\n" + "\n".join(f"{n} {k}" for k, n in seen.items()))
-        self.assertEqual(set(OWED) - found, set(), "gone from the cycle: strike it")
+        self.assertEqual(found, set(), "\n" + "\n".join(f"{n} {k}" for k, n in seen.items()))
 
     def test_none_with_a_preview_to_compare(self):
         """The idle edges over a published preview, and a failed attempt."""
@@ -172,7 +169,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 put.enter_context(patch.object(gateway, "_actions_quiet", lambda: True))
                 with tripwire() as seen:
                     self.assertTrue(ws_worker._until(lambda: "table_mtime" in asked, 8), asked)
-                self.assertEqual({_of_the_product(k) for k in seen} - set(OWED), set(), seen)
+                self.assertEqual({_of_the_product(k) for k in seen}, set(), seen)
                 self.assertIsNone(b.failed_attempt, "compared, and another by its key")
 
     def test_none_for_the_tool_of_a_pending_change(self):
@@ -183,34 +180,41 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 ws_worker.TestClient(gateway.app) as client, tripwire() as seen, client.websocket_connect("/ws"):
             self.assertTrue(ws_worker._until(lambda: gateway._published and gateway._published.status.tool_change_info))
             self.assertEqual({k: gateway._published.status.tool_change_info[k] for k in "DZ"}, {"D": 6.0, "Z": 10.0})
-        self.assertEqual({_of_the_product(k) for k in seen} - set(OWED), set(), seen)
+        self.assertEqual({_of_the_product(k) for k in seen}, set(), seen)
 
-    def test_an_ini_that_does_not_answer_holds_no_status_up(self):
-        """The Link's INI stands: the status goes on, what it would have said
-        is closed — and open once it was read."""
-        gate = threading.Event()
+    def test_no_file_that_does_not_answer_holds_the_status_up(self):
+        """Every file of the machine stands, in whatever thread it is asked:
+        the status goes on; once they answer, what they say is there."""
+        gate, real = threading.Event(), (builtins.open, os.stat, _Ini)
         self.addCleanup(gate.set)
-
-        def stands(path):
-            with contextlib.suppress(RuntimeError):
-                asyncio.get_running_loop()           # on the loop: what is still OWED
-                return _Ini(path)
-            if not gateway._in_status_cycle():
-                gate.wait(5)
-            return _Ini(path)
-        with a_loaded_machine(), patch.object(linuxcnc, "ini", stands), \
-                patch.object(gateway, "build_viewer_init", lambda *_a, **_k: {}), \
-                patch.object(gateway, "_link_facts", side_read.SideRead("link facts", gateway._read_link_facts)), \
-                ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
-            at = gateway._published.gen
-            self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at + 10))
-            self.assertEqual(gateway._published.status.home_axes, [])
-            self.assertIsNot((gateway._servo_period_cache or [None])[0], gateway.current_link())
-            gate.set()
-            self.assertTrue(ws_worker._until(lambda: len(gateway._published.status.home_axes) == 3))
-            self.assertEqual([r["joint"] for r in gateway._published.status.home_axes], [0, 1, 2])
-            self.assertEqual(gateway._quiet_tol, (gateway.current_link().seq, 0.0005))
+        b = gateway._bulk
+        with a_loaded_machine() as d, contextlib.ExitStack() as put, ws_worker.TestClient(gateway.app) as client:
+            def held(fn):
+                def asks(path, *a, **k):
+                    if isinstance(path, str) and path.startswith(d):
+                        gate.wait(8)
+                    return fn(path, *a, **k)
+                return asks
+            for obj, name, value in ((b, "surface_initialized", False), (b, "grid_initialized", False), (b, "caches_ini", None),
+                                     (gateway, "_cal_migrated", {}), (gateway, "_macro_seen", (-1, None)),
+                                     (gateway, "build_viewer_init", lambda *_a, **_k: {}),
+                                     (gateway, "_link_facts", side_read.SideRead("link facts", gateway._read_link_facts)),
+                                     (builtins, "open", held(real[0])), (os, "stat", held(real[1])), (linuxcnc, "ini", held(real[2]))):
+                put.enter_context(patch.object(obj, name, value))
+            surface, grid, before = b.surface_version, b.grid_version, gateway._published
+            with client.websocket_connect("/ws"):
+                self.assertTrue(ws_worker._until(lambda: gateway._published is not before, 3))
+                at = gateway._published.gen
+                self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at + 40, 4))
+                self.assertEqual((b.surface_version, b.grid_version, gateway._cal_migrated), (surface, grid, {}))
+                self.assertEqual(gateway._published.status.home_axes, [], "what the INI would say is closed")
+                gate.set()
+                self.assertTrue(ws_worker._until(lambda: b.surface_version > surface and b.grid_version > grid
+                                                 and gateway._cal_migrated and gateway._published.status.active_file
+                                                 and len(gateway._published.status.home_axes) == 3, 5))
+                self.assertEqual((b.surface_pending, b.grid_pending), ([[1.0, 2.0, 3.0]], {"nx": 1}))
+                self.assertEqual([r["joint"] for r in gateway._published.status.home_axes], [0, 1, 2])
+                self.assertEqual(gateway._quiet_tol, (gateway.current_link().seq, 0.0005))
 
     def test_a_macro_changed_outside_the_suite_is_seen(self):
         with a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"), \
@@ -231,8 +235,8 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         def reads(*_a, **_k):
             os.path.exists("/planted")
 
-        async def beside(*_a, **_k):
-            await asyncio.to_thread(reads)
+        def beside(*_a, **_k):
+            threading.Thread(target=reads).start()
         real = gateway._poll_and_serialize
         for name, planted, trips in (("_poll_and_serialize", lambda: (reads(), real())[1], True),
                                      ("_rfl_spindle_tick", reads, True), ("_surface_step", beside, False)):

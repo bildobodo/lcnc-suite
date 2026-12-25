@@ -42,17 +42,15 @@ def _boom(*_a, **_k):
     raise ValueError("part broken")
 
 
-async def _aboom(*_a, **_k):
-    raise ValueError("part broken")
-
-
 #: every part of the cycle: its name in the trace, and what breaks it
 PARTS = [
     ("macro folder", "_check_macro_folder", _boom),
     ("spindle record", "_rfl_spindle_tick", _boom),
     ("messages", "_take_messages", _boom),
-    ("surface data", "_surface_step", _aboom),
-    ("compensation data", "_comp_grid_step", _aboom),
+    ("calibration record", "_cal_migrate_step", _boom),
+    ("start record", "_coord_instance_step", _boom),
+    ("surface data", "_surface_step", _boom),
+    ("compensation data", "_comp_grid_step", _boom),
     ("idle edge", "_dd_idle_edge", _boom),
     ("preview", "_preview_step", _boom),
     ("preview", "_preview_wait_tick", _boom),
@@ -68,12 +66,13 @@ class TestAPartThatFails(unittest.TestCase):
     def test_the_status_goes_out_without_it(self):
         """Over the app: the part throws in EVERY cycle; the publication goes on,
         its status is the machine's, the trace names the part."""
-        with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
+        with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
             owner = gateway.current_link()
             for name, fn, broken in PARTS:
                 with self.subTest(part=name, by=fn), _traced() as said, patch.object(gateway, fn, broken), \
                         patch.object(gateway, "_ADAPTIVE_POLL_ENABLED", True):
+                    ws.send_json({"cmd": "heartbeat"})      # (a page that says nothing is closed)
                     at = gateway._published.gen
                     self.assertTrue(ws_worker._until(lambda at=at: gateway._published.gen >= at + 7), "no publication")
                     self.assertIn(name, [k.get("part") for tag, k in said if tag == "poller.part_failed"])
@@ -136,7 +135,8 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
         self.b = SimpleNamespace(surface_pending=["old"], surface_bytes=b"old", surface_version=3,
                                  surface_initialized=False, caches_ini=None, grid_pending=["g"], grid_bytes=b"g",
                                  grid_version=5, grid_initialized=True, last_comp_hal_ver=1,
-                                 read_probe_results_file=lambda: [object()], read_comp_grid_file=lambda: {"z": object()})
+                                 read_probe_results_file=lambda _ini: [object()],
+                                 read_comp_grid_file=lambda _ini: {"z": object()})
         p = patch.object(gateway, "_bulk", self.b)
         p.start()
         self.addCleanup(p.stop)
@@ -144,10 +144,10 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
     async def test_a_part_that_failed_leaves_no_mark_that_reads_as_done(self):
         """What cannot be encoded (a bare object) is published by no half."""
         with patch.object(gateway, "_stat_now", lambda: SimpleNamespace(ini_filename="/m.ini")):
-            with self.assertRaises(TypeError):
-                await gateway._surface_step()
-            with self.assertRaises(TypeError):
-                await gateway._comp_grid_step(SimpleNamespace(comp_grid_version=2))
+            with _traced() as said:
+                gateway._surface_step()
+                gateway._comp_grid_step(SimpleNamespace(comp_grid_version=2))
+        self.assertEqual([k["read"] for t, k in said if t == "side_read.failed"], ["surface points", "compensation grid"])
         self.assertEqual((self.b.surface_pending, self.b.surface_bytes, self.b.surface_version), (["old"], b"old", 3))
         self.assertFalse(self.b.surface_initialized)
         self.assertEqual((self.b.grid_pending, self.b.grid_bytes, self.b.grid_version), (["g"], b"g", 5))
@@ -159,8 +159,11 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
         async def request(*a, **k):
             asked.append(k.get("pin"))
         with patch.object(gateway, "_reader_request", request), patch.object(gateway, "_write_refusal", lambda *_a: None):
-            await gateway._surface_scan_step()
+            scans = gateway._surface_scans
+            gateway._surface_scan_ended()
+            await asyncio.gather(*[t for t in gateway._bg_tasks if t.get_coro().__name__ == "_comp_reload"])
         self.assertEqual(asked, ["compensation.reload-req"])
+        self.assertEqual((gateway._surface_scans, self.b.surface_initialized), (scans + 1, False), "its file is read anew")
 
 
 class TestThePollItself(unittest.TestCase):
