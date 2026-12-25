@@ -513,6 +513,7 @@ class TestWhatEndsTheObservation(_Load):
                 while gateway._tool_write_job is None:
                     await asyncio.sleep(.001)
                 job = gateway._tool_write_job
+                await asyncio.sleep(0)      # (the observation has begun)
                 job.task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task

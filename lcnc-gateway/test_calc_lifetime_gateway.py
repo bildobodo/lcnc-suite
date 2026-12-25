@@ -460,7 +460,7 @@ class TheRestartWaits(_Base):
             with patch.object(gateway, "_own_load_unparsed", return_value=True):
                 self.assertIsNone(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), True))
         src = open(gateway.__file__).read()
-        self.assertIn("if _bulk.unloading and not st.active_file:\n                _bulk.unloading = False", src)
+        self.assertRegex(src, r"if _bulk\.unloading and not st\.active_file:\n +_bulk\.unloading = False")
         self.assertEqual(src.count("_bulk.unloading = False"), 3, "settled, refused, cut short")
 
     def test_every_restart_waits_for_the_actions(self):
