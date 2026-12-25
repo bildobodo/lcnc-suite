@@ -45,7 +45,12 @@ async function prepare(page: Page, context: BrowserContext, o: {
     g5x_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], g92_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0], tool_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0],
     rotation_xy: 0, is_enabled: false, enabled: false } });
   if (o.before) await o.before();
-  if (o.publish === false) { await openSimTab(page); return; }
+  if (o.publish === false) {
+    await openSimTab(page);
+    // no publication to wait for: the viewer itself is what the caller reads
+    await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready === true), { message: "the viewer is up", timeout: 30_000 }).toBe(true);
+    return;
+  }
   await publishFile(o.file, o.version);
   // The findings live in the side pane's Simulation tab, its list on the collisions.
   await simShow(page, "clash");

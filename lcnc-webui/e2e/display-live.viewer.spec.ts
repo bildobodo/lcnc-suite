@@ -162,12 +162,17 @@ test("a mark takes no place: the last block of every strip section still fills i
 });
 
 const safetyCmds = async () => ((await ctl({ op: "lastCmds" })) as { cmds: Array<{ cmd: string }> }).cmds.map(c => c.cmd).filter(c => /^(estop|machine_)/.test(c));
-/** The page receives a status and draws nothing until the returned call. */
+/** The page receives a status and draws nothing until the returned call. Its
+ *  clock stands with it: the picture is OLDER than what was received, never old
+ *  by age — past 2 s the page shows "values not current" and the key reads
+ *  E-Stop again (another rule, status-truth.spec), however slow the test runs. */
 async function receivedNotShown(page: Page, what: { armed: boolean; data: Record<string, unknown> }) {
   await page.evaluate(() => {
     const w = window as unknown as { __draw: () => void }, raf = window.requestAnimationFrame.bind(window), held: FrameRequestCallback[] = [];
+    const now = performance.now, at = performance.now();
     window.requestAnimationFrame = cb => -held.push(cb);
-    w.__draw = () => { window.requestAnimationFrame = raf; held.forEach(cb => raf(cb)); };
+    performance.now = () => at;
+    w.__draw = () => { performance.now = now; window.requestAnimationFrame = raf; held.forEach(cb => raf(cb)); };
   });
   await ctl({ op: "raw", frame: { type: "status_delta", ...what, errors: [[6, "received, not shown"]] } });
   await expect.poll(() => page.evaluate(() => Object.values(localStorage).some(x => x.includes("received, not shown")))).toBe(true);
