@@ -151,6 +151,15 @@ class TestSideRead(unittest.TestCase):
         self.disk.gate.set()
         self.assertTrue(self.ready(r, 9), "one came back: its place is free")
 
+    def test_here_and_now_a_failure_is_named_once(self):
+        self.disk.answers["a"] = OSError("gone")
+        r = self.read()
+        for _ in range(3):
+            self.assertEqual(r.now("a").why, "OSError: gone")
+        self.assertEqual(self.said, [("side_read.failed", {"level": "warn", "read": "table", "why": "OSError: gone"})])
+        self.disk.answers.clear()
+        self.assertEqual(r.now("a"), side_read.Answer(True, "a"))
+
     def test_a_read_ends_whatever_it_raises(self):
         self.disk.answers["a"] = SystemExit(1)
         r = self.read()

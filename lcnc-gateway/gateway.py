@@ -19880,8 +19880,8 @@ def _program_name_refusal(dest_path: str) -> Optional[str]:
 
 
 _macros_version = 0          # bumped on every change of the macro folder
-_macro_sig: Optional[tuple] = None
-_macro_sig_t = 0.0
+#: the folder as it was first seen after that change: (version, signature)
+_macro_seen: Tuple[int, Optional[tuple]] = (-1, None)
 _macro_dir_cache: Tuple[Optional[str], Optional[str]] = (None, None)   # (ini, dir)
 
 
@@ -19922,24 +19922,25 @@ def _macros_changed(reason: str) -> None:
     """Clients reload the list: every client status loop sends
     `macros_changed` when the version moved (its own writes and the
     poller's folder check, which also catches an editor outside the suite)."""
-    global _macros_version, _macro_sig
+    global _macros_version
     _macros_version += 1
-    _macro_sig = _macro_folder_sig()
     _trace.emit("macros.changed", reason=reason, version=_macros_version)
 
 
+_macro_folder = SideRead("macro folder", lambda _version: _macro_folder_sig(), refresh_s=1.0)
+
+
 def _check_macro_folder() -> None:
-    """Status poller, at most once a second: the folder's (name, mtime,
-    size) signature; a change made outside the suite bumps the version."""
-    global _macro_sig, _macro_sig_t
-    now = time.monotonic()
-    if now - _macro_sig_t < 1.0:
+    """Status poller: the folder's (name, mtime, size) signature, read beside
+    it once a second; a change made outside the suite bumps the version."""
+    global _macro_seen
+    now = _macro_folder.ask(_macros_version)
+    if not now.ready:
         return
-    _macro_sig_t = now
-    sig = _macro_folder_sig()
-    if _macro_sig is not None and sig != _macro_sig:
+    version, sig = _macro_seen
+    if version == _macros_version and sig is not None and now.value != sig:
         _macros_changed("folder")
-    _macro_sig = sig
+    _macro_seen = (_macros_version, now.value)
 
 
 @app.get("/macros", dependencies=[Depends(require_token)])

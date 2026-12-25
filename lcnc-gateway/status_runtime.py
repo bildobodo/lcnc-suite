@@ -27,7 +27,6 @@ module never imports gateway.
 No-silent-fallback rule: absent STAT fields and absent reader snapshots
 propagate as None all the way to the frontend.
 """
-import contextlib
 import math
 import os
 import threading
@@ -761,6 +760,11 @@ class PollFailed(RuntimeError):
     cycle that speaks against the connection (stage 3, G1)."""
 
 
+#: a fixture's numbers in the parameter file: number -> (row, field)
+_WCS_VARS: Dict[str, Tuple[int, str]] = {
+    str(base + n): (i, key) for i, base in enumerate(WCS_BASES)
+    for n, key in [*((j + 1, k) for j, k in enumerate(WCS_AXIS_KEYS)), (10, "r")]}
+
 #: the first sight of the open file waits so long for the load record
 RECORD_WAIT_S = 2.0
 
@@ -845,8 +849,12 @@ class StatusRuntime:
         # Memoized resolved var-file path, keyed by the active INI filename
         # (P2.1): PARAMETER_FILE is static for a given INI, so the INI parse
         # runs once per INI, not per 30 Hz poll. Cleared on reconnect.
-        self._var_file_path_cache_key: Optional[str] = None
-        self._var_file_path_cache_val: Optional[str] = None
+        # One value: read and stored from several threads.
+        self._var_file_path_cache: Tuple[Optional[str], Optional[str]] = (None, None)
+        # the file's rows, read beside the status; what was read before the
+        # gateway wrote the file or asked for it anew is no answer
+        self._var_epoch = 0
+        self._var_side = SideRead("parameter file", self._read_var_rows, refresh_s=0.1)
         # Program timer (server-authoritative elapsed clock)
         self._program_start_mono: Optional[float] = None
         # The manual tool-change request's identity (button gates BG-17):
@@ -896,8 +904,7 @@ class StatusRuntime:
 
     def invalidate_var_file_path(self) -> None:
         """Re-resolve the var-file path on next use (reconnect, P2.1)."""
-        self._var_file_path_cache_key = None
-        self._var_file_path_cache_val = None
+        self._var_file_path_cache = (None, None)
 
     def mark_var_file_written(self, path: str) -> None:
         """The GATEWAY just wrote the var file (provenance rows, probe vars).
@@ -908,10 +915,12 @@ class StatusRuntime:
             self._wcs_var_file_mtime = os.path.getmtime(path)
         except OSError:
             self._wcs_var_file_mtime = None
+        self._var_epoch += 1
 
     def invalidate_wcs_mtime(self) -> None:
         """Force re-seed of the WCS cache from the var file on next poll."""
         self._wcs_var_file_mtime = None
+        self._var_epoch += 1
 
     def reset_warn_flags(self) -> None:
         self._machine_pos_warned = False
@@ -1134,8 +1143,9 @@ class StatusRuntime:
         ini_path = self.safe_get("ini_filename", None)
         if not ini_path:
             return None
-        if ini_path == self._var_file_path_cache_key:
-            return self._var_file_path_cache_val
+        key, val = self._var_file_path_cache
+        if ini_path == key:
+            return val
         try:
             ini = linuxcnc.ini(ini_path)
         except Exception:
@@ -1143,9 +1153,36 @@ class StatusRuntime:
         var_file = ini.find("RS274NGC", "PARAMETER_FILE")
         if var_file and not os.path.isabs(var_file):
             var_file = os.path.join(os.path.dirname(ini_path), var_file)
-        self._var_file_path_cache_key = ini_path
-        self._var_file_path_cache_val = var_file or None
-        return self._var_file_path_cache_val
+        self._var_file_path_cache = (ini_path, var_file or None)
+        return var_file or None
+
+    def _read_var_rows(self, asked: Tuple[str, int, Optional[float]]) -> Tuple[Optional[float], Dict[str, float]]:
+        """The parameter file's time and, when that is not the time known, its
+        fixture rows. No file for a moment (LinuxCNC replaces it): neither."""
+        path = self.resolve_var_file_path()
+        try:
+            at = os.path.getmtime(path) if path else None
+            return (at, read_var_file(path, set(_WCS_VARS)) if path and at != asked[2] else {})
+        except FileNotFoundError:
+            return None, {}
+
+    def _wcs_from_file(self) -> None:
+        """The rows of a parameter file somebody else wrote."""
+        ini = self.safe_get("ini_filename", None)
+        if not ini:
+            return
+        known = self._wcs_var_file_mtime
+        asked = (ini, self._var_epoch, known)
+        got = self._var_side.ask(asked) if self._in_cycle() else self._var_side.now(asked)
+        if got.value is None or got.value[0] is None or got.value[0] == known:
+            return
+        self._put_wcs_rows(got.value[1])
+        self._wcs_var_file_mtime = got.value[0]
+
+    def _put_wcs_rows(self, rows: Dict[str, float]) -> None:
+        for var_key, value in rows.items():
+            idx, field = _WCS_VARS[var_key]
+            self.wcs_cache[idx][field] = value
 
     def seed_wcs_cache(self) -> None:
         """Re-read the WCS cache from the var file. Safe to call repeatedly."""
@@ -1153,15 +1190,7 @@ class StatusRuntime:
             var_file = self.resolve_var_file_path()
             if not var_file:
                 return
-            var_map = {}
-            for i, base in enumerate(WCS_BASES):
-                for j, key in enumerate(WCS_AXIS_KEYS):
-                    var_map[str(base + 1 + j)] = (i, key)
-                var_map[str(base + 10)] = (i, "r")
-            raw = read_var_file(var_file, set(var_map))
-            for var_key, value in raw.items():
-                idx, field = var_map[var_key]
-                self.wcs_cache[idx][field] = value
+            self._put_wcs_rows(read_var_file(var_file, set(_WCS_VARS)))
             try:
                 self._wcs_var_file_mtime = os.path.getmtime(var_file)
             except OSError:
@@ -1347,13 +1376,8 @@ class StatusRuntime:
         # mid-motion authoritative source); an inactive slot written by the
         # remap (M535 → G10 L2 P1 while G59 is active) is seeded by the
         # gateway from the helper's datum pins (seed_wcs_row_xyz).
-        with _cycle_parts.PARTS.part("parameter file"), contextlib.suppress(OSError):
-            # (it may be absent for a moment while it is being replaced)
-            _vfp = self.resolve_var_file_path()
-            if _vfp:
-                _vmt = os.path.getmtime(_vfp)
-                if self._wcs_var_file_mtime is None or _vmt != self._wcs_var_file_mtime:
-                    self.seed_wcs_cache()
+        with _cycle_parts.PARTS.part("parameter file"):
+            self._wcs_from_file()
         if g5x_index is not None and g5x is not None:
             ci = g5x_index - 1  # STAT.g5x_index is 1-based
             if 0 <= ci < 9:

@@ -21,8 +21,7 @@ class _Stat:
 
 class TestVarFilePathCache(unittest.TestCase):
     def setUp(self):
-        gateway._var_file_path_cache_key = None
-        gateway._var_file_path_cache_val = None
+        gateway._status_runtime.invalidate_var_file_path()
         self._orig_ini = gateway.linuxcnc.ini
         self.calls = {"n": 0}
         test = self
@@ -41,8 +40,7 @@ class TestVarFilePathCache(unittest.TestCase):
 
     def tearDown(self):
         gateway.linuxcnc.ini = self._orig_ini
-        gateway._var_file_path_cache_key = None
-        gateway._var_file_path_cache_val = None
+        gateway._status_runtime.invalidate_var_file_path()
 
     def test_parses_ini_once_for_same_filename(self):
         use(self, stat=_Stat("/cfg/machine.ini"))
@@ -70,7 +68,7 @@ class TestVarFilePathCache(unittest.TestCase):
 
         gateway.linuxcnc.ini = _raise
         self.assertIsNone(gateway._resolve_var_file_path())
-        self.assertIsNone(gateway._var_file_path_cache_key)  # not poisoned
+        self.assertEqual(gateway._status_runtime._var_file_path_cache, (None, None))  # not poisoned
 
         gateway.linuxcnc.ini = self._counting_ini  # recovers
         self.assertEqual(gateway._resolve_var_file_path(), os.path.join("/cfg", "sim.var"))

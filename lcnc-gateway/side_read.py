@@ -60,6 +60,8 @@ class SideRead(Generic[T]):
         self._wanted: Hashable = None
         #: (key, answer, when) — the last one, good or failed
         self._last: Optional[tuple[Hashable, Answer[T], float]] = None
+        #: why the latest read here and now failed (named once, not per call)
+        self._said: Optional[str] = None
 
     def ask(self, key: Hashable) -> Answer[T]:
         """Now, whatever the disk does. From any thread."""
@@ -83,7 +85,11 @@ class SideRead(Generic[T]):
 
     def now(self, key: Hashable) -> Answer[T]:
         """Read here and now, for a caller that may wait; kept for nobody."""
-        return self._answer(key)
+        answer = self._answer(key)
+        if answer.why is not None and answer.why != self._said:
+            _trace.emit("side_read.failed", level="warn", read=self.name, why=answer.why)
+        self._said = answer.why
+        return answer
 
     def _answer(self, key: Hashable) -> Answer[T]:
         try:

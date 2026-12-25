@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -125,13 +126,11 @@ def a_loaded_machine():
                     patch.object(run, "_load_record_path", os.path.join(d, "loaded.json")), \
                     patch.object(run, "_recorded", object()), \
                     patch.object(gateway, "_spawn_preview_task", _no_parse):
-                yield
+                yield d
 
 
 #: still read in the cycle: the function that does (each goes with its step)
-OWED = ("status_runtime.py:poll_status", "status_runtime.py:read_var_file", "status_runtime.py:seed_wcs_cache",
-        "gateway.py:_preview_step", "gateway.py:_macro_folder_sig",
-        "gateway.py:_macro_folder_path", "gateway.py:_ini_dir_path", "gateway.py:_cal_migrate_once")
+OWED = ("gateway.py:_preview_step", "gateway.py:_cal_migrate_once")
 
 
 def _of_the_product(key):
@@ -173,11 +172,24 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             at = gateway._published.gen
             self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at + 10))
             self.assertEqual(gateway._published.status.home_axes, [])
-            self.assertIsNone(gateway._servo_period_cache)
+            self.assertIsNot((gateway._servo_period_cache or [None])[0], gateway.current_link())
             gate.set()
             self.assertTrue(ws_worker._until(lambda: len(gateway._published.status.home_axes) == 3))
             self.assertEqual([r["joint"] for r in gateway._published.status.home_axes], [0, 1, 2])
             self.assertEqual(gateway._quiet_tol, (gateway.current_link().seq, 0.0005))
+
+    def test_a_macro_changed_outside_the_suite_is_seen(self):
+        with a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"), \
+                patch.object(gateway, "_macro_dir_cache", (None, None)), \
+                patch.object(gateway, "_macro_folder", side_read.SideRead("m", lambda _v: gateway._macro_folder_sig(), 0.05)):
+            self.assertTrue(ws_worker._until(lambda: gateway._macro_seen == (
+                gateway._macros_version, gateway._macro_folder_sig())))
+            at = gateway._macros_version
+            with open(os.path.join(d, "macros", "two.ngc"), "w") as f:
+                f.write("o<two> sub\no<two> endsub\nM2\n")
+            self.assertTrue(ws_worker._until(lambda: gateway._macros_version == at + 1))
+            time.sleep(0.3)
+            self.assertEqual(gateway._macros_version, at + 1, "one change, one version")
 
     def test_the_wire_trips_in_both_places(self):
         """A read put into the poll's thread and one put into the poller's own

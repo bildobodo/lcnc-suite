@@ -175,7 +175,7 @@ class TestThePollItself(unittest.TestCase):
             run.poll_status()
         with patch.object(run, "_get_stat", lambda: None), self.assertRaises(status_runtime.PollFailed):
             run.poll_status()
-        for what in ("on_poll", "resolve_var_file_path"):
+        for what in ("on_poll", "_wcs_from_file"):
             with self.subTest(what), _traced() as said, patch.object(run, "_get_stat", lambda: stat), \
                     patch.object(run, what, _boom):
                 self.assertIsNotNone(run.poll_status())
