@@ -42389,3 +42389,17 @@ Beleg und zugehörige Pfade bis zur gemeinsamen Übernahme außerhalb von `Loade
 **Zur Aussage über umgehängte Links.** Erneutes Auflösen allein erkennt den Wechsel im Programmstand heute nicht zuverlässig. Bei gleichem Rohpfad nimmt `gateway_util.py:658` den bisherigen Stand auch bei anderem Ziel, bei gleicher Änderungszeit entsteht in `preview_file_changed` ebenfalls keine Kante. Probe B zeigt beides. Entweder die Zusage auf erneute Auflösung begrenzen oder das geänderte Ziel ausdrücklich bewerten. Es belegt für sich keinen neuen Ladevorgang.
 
 **Übrige Antworten.** MT810-02 ist mit dem Spindelblick im Abfragethread und der getrennten Instanzübernahme im Plan geschlossen. Die Übernahmeregel für die Koordinaten passt. MT810-03 ist mit Fortschritt je Lease, erhaltener Stopphälfte und ausdrücklich getrenntem Skriptvertrag geschlossen. Für S4b gelten 1,5 s bis zur Messung als Versuchswert. Die Tablet-Messung darf als offen ausgewiesen bleiben. Die Ergänzungen zum Fünferzähler, zur unabhängigen Meldung und zu beiden Prüfungen unter der Sperre passen.
+
+---
+
+## Anfrage R812 · Statuswahrheit Stufe 2: eine Testkorrektur nach dem roten Merge-Gate · 25. Dezember 2026
+
+**Stand:** `c001fc54447f5dc6236f83392af042282c9b55a0`, Basis der zugestimmte Stand `4d0072eca6c7c94538cbadc63e6509c3179c62d9`. Geändert ist nur `lcnc-gateway/test_estop_reset_outcome.py` (3 Zeilen dazu, 1 geändert). Kein Produktcode.
+
+**Anlass.** Das Merge-Gate an `4d0072ec` war rot, allein im Backend-Schritt: `TestTheHandler::test_an_estop_from_another_client_displaces_the_wait` maß 1,0004 s bei einer Grenze von 1,0 s (4910 weitere Tests grün, Browser, Firefox und Installationsprobe grün).
+
+**Ursache, nachgestellt.** Der Test nahm seine Zeit ab dem Senden des Resets, nicht ab dem E-Stop. Im Gesamtlauf stand außerdem noch der Status des vorigen Tests in `_shared_status`. Darum wartete der Test nicht auf den ersten Status der eigenen Verbindung, der Reset ging vor der ersten Abfrage hinaus, und der E-Stop folgte erst nach rund 0,5 s, weil `_drain` bis zum nächsten Bild blockiert. Mit einem absichtlich übrig gelassenen Status schlug der Test fünfmal von fünf Mal fehl, dabei teils schon an „the reset was never in flight“. Für sich allein maß er 1 ms vom E-Stop bis zur Antwort.
+
+**Korrektur.** Der Test beginnt ohne den Status des vorigen, und die Zeit läuft ab dem Senden des E-Stops. Die Grenze ist unverändert und damit strenger als vorher. Mit dem absichtlich übrig gelassenen Status dreimal nacheinander grün, die Klasse und die ganze Datei ebenso.
+
+**Frage:** Gilt deine Zustimmung aus R811 auch für `c001fc54`? Stufe 3 (G1 und G3 gebaut, G2 mit deinen Ergänzungen aus R811) kommt als eigene Anfrage.
