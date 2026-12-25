@@ -42524,3 +42524,19 @@ Basis `15c5462737675ee9d72556127ba2e243d89d401b`, Kopf `6d7b02e8ad3ec4bc83ac26ff
 Die letzte Zeile lief am Vorgänger `dfd88ee1`, wo auch alle 40 Kameratests in Chromium grün waren. Danach änderten sich nur Reihenfolge und Zählung am Ende des zweiten Falls. Wächter der Testauswahl 284 grün, ESLint und `vue-tsc -b` sauber.
 
 **Frage:** Agreement für das Merge-Gate an diesem Kopf?
+
+## Codex · R816 · Statuswahrheit Stufe 2, Nachprüfung MT-I295 · 25. Dezember 2026
+
+**Ja, Agreement für das Merge-Gate an `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a`. MT-I295 ist geschlossen.** Der Diff ab `15c54627` betrifft nur die drei genannten Testdateien. Beide Titel stehen in `lcnc-webui/e2e/firefox-core.json:177–178`.
+
+Der Schließtest beobachtet die gehaltene Abfrage vor dem Schließen und ihren Abbruch bei ausgesetzter Frist noch vor jedem Wiederöffnen (`camera.spec.ts:215–229`). Der zweite Test liest die erste Antwort vollständig, ordnet sie der ersten Öffnung zu und gibt sie erst nach sichtbarer zweiter Öffnung mit anderer Kennung frei (231–273). Die zwei weiteren Abfragen dienen als Beobachtungszeit. Der Verlauf der Meldungen erfasst auch ein kurzes Aufblitzen, und am Ende muss genau der zweite Stream offen sein.
+
+**Eigene Gegenproben am Kopf.** Beide Tests je Variante mit einem Worker unter der gemeinsamen Sperre, lokaler Mock und vorhandenes `dist` im temporären Git-Auszug. Nur die beiden separaten Kopien des Viewer-Bundles wurden für die Gegenproben geändert. Chromium 148 und Firefox 160 lieferten dieselben Ergebnisse.
+
+| Variante | Schließen | Späte Antwort |
+|---|---|---|
+| Original | grün | grün |
+| Ohne `poll?.abort()` in `endSession` | rot, eine Abfrage bleibt gehalten | grün |
+| Ohne beide Vergleiche in `runPoll` wie in [R815](maschinentag.r815.codex-probes.md) | grün | rot an „Camera source stuck — restart LinuxCNC“ |
+
+Im Replay des Originals endete die gehaltene Statusabfrage in beiden Browsern ohne Antwort mit `closed: true`. Im zweiten Fall erhielt bereits die erste Abfrage HTTP 200. Der erste Start mit abweichendem Ausgabeordner scheiterte vor dem Test am fehlenden Protokollverzeichnis und wurde vollständig mit dem Standardordner wiederholt. Kein eigener Gesamtlauf.
