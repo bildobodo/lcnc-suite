@@ -1,7 +1,8 @@
 """The quiet send (Q-F16-1 plan v3 / v3.1 / v3.2, Codex R650–R652, Fable
 QF5/QF6): the poller keeps its rate; a connection whose frame carries nothing
 but noise skips the SEND down to the idle rate. Only the status send and its
-bookkeeping are skipped — the stall check and the rest of the pass run.
+bookkeeping are skipped — the rest of the pass runs. A silent client is
+judged outside the pass, by its own task (test_client_watch.py).
 
 Pure rules (ws_fanout / status_runtime):
 - the P1 rule: only the MDI/AUTO mode keeps the poll fast; homing, a tool
@@ -16,7 +17,8 @@ Pure rules (ws_fanout / status_runtime):
 
 On the route (the real client loop, a TestClient):
 - a quiet machine gets ~5 frames/s, a non-quiet one every publication;
-- the stall check runs on every pass, sent or not (MT650-01);
+- every publication is a pass, sent or not, and the look for a silent client
+  goes on beside it (MT650-01);
 - a discrete change leaves in the same pass and starts 2 s of full rate;
 - an event leaves every time, also twice the same;
 - `tool_meta` per connection: a version raised while the library is read
@@ -482,7 +484,7 @@ class _Route(unittest.TestCase):
 class AQuietMachine(_Route):
     reason = None
 
-    def test_gets_the_idle_rate_and_every_pass_runs_the_stall_check(self):
+    def test_gets_the_idle_rate_and_every_publication_is_a_pass(self):
         calls = []
         real = gateway._hb_stalled
         self.addCleanup(setattr, gateway, "_hb_stalled", real)
@@ -493,7 +495,7 @@ class AQuietMachine(_Route):
                 for _try in range(4):
                     gen0, calls[:] = gateway._status_gen, []
                     got = self.frames(ws, 3.0)
-                    pubs = gateway._status_gen - gen0
+                    pubs, looks = gateway._status_gen - gen0, len(calls)
                     changes = self.changes(got[0][0] - 2.1, got[-1][0])
                     if not changes:
                         break   # a window no real change (and its hold) touched
@@ -503,8 +505,12 @@ class AQuietMachine(_Route):
         self.assertAlmostEqual(self.rate(got), 5.0, delta=1.2, msg=str(why))
         gaps = [round((b[0] - a[0]) * 1000) for a, b in zip(got, got[1:])]
         self.assertLess(statistics.median(gaps), 260, gaps)
-        # MT650-01: the stall check runs on every pass, sent or skipped
-        self.assertGreater(len(calls), 0.8 * pubs, (len(calls), pubs, len(got)))
+        # MT650-01: a skipped send skips no pass …
+        passes = sum(why.values())
+        self.assertGreater(passes, 0.8 * pubs, (passes, pubs, len(got)))
+        # … and the look for a silent client goes on beside the passes (3 s of
+        # frames, one look every _CLIENT_WATCH_S)
+        self.assertGreaterEqual(looks, 3, (looks, passes))
 
     def test_a_discrete_change_leaves_in_the_same_pass_and_holds_the_rate(self):
         with TestClient(gateway.app) as client:
@@ -804,15 +810,11 @@ class AQuietMachine(_Route):
     def wrong_form(self, bad):
         """Codex R654 MT-I120: tool 7 got 60; the library turns into `bad`
         (its version raised), then reads 70 again with NO version raised.
-        Returns the frames of both windows, the passes and stall checks of
+        Returns the frames of both windows, the publications and passes of
         the bad one, and the reads."""
         self.stat.tool_in_spindle = 7
         self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
         gateway._TOOL_META_RETRY_S = 0.4
-        calls = []
-        real = gateway._hb_stalled
-        self.addCleanup(setattr, gateway, "_hb_stalled", real)
-        gateway._hb_stalled = lambda *a: (calls.append(1), real(*a))[1]
         geo = {"type": "flat_end_mill", "flute_length": 20}
         path, reads = self.real_store({"/ini": {"7": dict(geo, oal=60)}})
         with TestClient(gateway.app) as client:
@@ -821,21 +823,21 @@ class AQuietMachine(_Route):
                 path.write_text(json.dumps(bad))
                 gateway._tool_meta_version += 1
                 version = gateway._tool_meta_version
-                gen0, calls[:] = gateway._status_gen, []
+                gen0, dec0 = gateway._status_gen, len(self.decisions)
                 bad_frames = self.frames(ws, 1.5)
-                passes, checks = gateway._status_gen - gen0, len(calls)
+                pubs, passes = gateway._status_gen - gen0, len(self.decisions) - dec0
                 path.write_text(json.dumps({"/ini": {"7": dict(geo, oal=70)}}))
                 t_fixed = time.monotonic()
                 good = self.frames(ws, 1.5)
         self.assertEqual(gateway._tool_meta_version, version)
-        return bad_frames, passes, checks, good, t_fixed, reads
+        return bad_frames, pubs, passes, good, t_fixed, reads
 
     def check_wrong_form(self, bad):
-        bad_frames, passes, checks, good, t_fixed, reads = self.wrong_form(bad)
-        # the status goes on and every pass runs the stall check
+        bad_frames, pubs, passes, good, t_fixed, reads = self.wrong_form(bad)
+        # the status goes on and every publication is a pass
         self.assertGreater(len(bad_frames), 4, (len(bad_frames), reads))
         self.assertGreater(bad_frames[-1][0] - bad_frames[0][0], 1.0)
-        self.assertGreater(checks, 0.8 * passes, (checks, passes))
+        self.assertGreater(passes, 0.8 * pubs, (passes, pubs))
         self.assertFalse([f for _t, f in bad_frames if "tool_meta" in f])
         # read as a fallback, asked again — not every tick
         failed = [t for t, degraded in reads if degraded]

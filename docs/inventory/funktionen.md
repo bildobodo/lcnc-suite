@@ -24,8 +24,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Freigeben (Arm) und Sperren** `F-ARM` | Einstellungen, Leiste › Sicherheit | 6 | 4 | 4 | 0 |
-| **Not-Halt auslösen und zurücksetzen** `F-ESTOP` | Leiste › Sicherheit | 12 | 8 | 8 | 0 |
+| **Freigeben (Arm) und Sperren** `F-ARM` | Einstellungen, Leiste › Sicherheit | 6 | 5 | 5 | 0 |
+| **Not-Halt auslösen und zurücksetzen** `F-ESTOP` | Leiste › Sicherheit | 12 | 9 | 9 | 0 |
 | **Sicherheits-Auslösung quittieren, Sicherheitskette** `F-TRIP` | Banner | 8 | 5 | 5 | 0 |
 | **Maschine ein und aus** `F-POWER` | Leiste › Sicherheit | 6 | 2 | 2 | 0 |
 | **Abbrechen (Abort)** `F-ABORT` | Banner, Makro-Leiste, Tab „Macros“, Tab „Probing“, Tab „Program“, Tab-Kopf (Abort) | 9 | 1 | 1 | 0 |
@@ -41,8 +41,10 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_button_gates_d.py` — test_arming_waits_for_the_acknowledgement; browser: `setup-gates.spec.ts` — the recovery order: E-Stop Reset and arming wait for the trip's acknowledgement — the reason at the button (BG-11)
 - **S3 (Wirkung):** Ein Client, der länger als sein Herzschlag-Budget schweigt, verliert seine Freigabe (geprüft mit verkürztem Budget). — gilt für: alle
   - Beleg: gateway: `test_ws_command_worker.py` — test_hb_stall_disarms_silent_client
-- **S3b (Daten):** Das Herzschlag-Budget eines Clients ist 3 s auf monotoner Zeit; erst darüber entwaffnet die Statusschleife. — gilt für: alle
+- **S3b (Daten):** Das Herzschlag-Budget eines Clients ist 3 s auf monotoner Zeit; erst darüber, beim zweiten Blick der Wacht, wird er entwaffnet. — gilt für: alle
   - Beleg: gateway: `test_hb_budget.py` — test_the_budget_is_three_seconds; gateway: `test_hb_budget.py` — test_its_boundary_on_monotonic_time; gateway: `test_hb_budget.py` — test_a_silent_armed_client_is_disarmed_by_the_loop; gateway: `test_hb_budget.py` — test_a_beating_client_stays_armed
+- **S3c (Wirkung):** Die Frist eines schweigenden Clients läuft für sich: steht die Statusabfrage oder ein Versand, ist der Tab verborgen oder schaut ein anderer Bildschirm zu, verliert er seine Freigabe trotzdem; ein nicht freigegebener wird geschlossen. — gilt für: alle
+  - Beleg: gateway: `test_client_watch.py` — test_a_silent_unarmed_one_is_closed_and_gone; gateway: `test_client_watch.py` — test_the_fault_of_one_leaves_the_others_their_deadline; gateway: `test_client_watch.py` — test_the_watch_that_died_runs_again_for_who_is_there
 
 ### Not-Halt auslösen und zurücksetzen
 
@@ -62,6 +64,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: browser: `press-release.spec.ts` — the E-Stop stops at the press — and the same press never resets it; browser: `press-release.spec.ts` — the panel's long press on the E-Stop stops at the press and does nothing at the release; browser: `press-release.spec.ts` — the keyboard: Enter on the E-Stop stops once; the held key's repeats never reset
 - **S6 (Bedienbarkeit):** Zeigt die Seite einen alten Status, ist die Taste immer der Not-Halt, nie das Zurücksetzen. — gilt für: alle
   - Beleg: browser: `status-truth.spec.ts` — an old E-Stop picture: the key stops, never resets; Power never switches on; browser: `status-truth.spec.ts` — a key press over the gap: neither Reset nor Power on
+- **S7 (Wirkung):** Der E-Stop nimmt der Maschine die HAL-Freigabe beim Eingang, auch wenn ein Befehl in LinuxCNC hängt; ein davor empfangenes Zurücksetzen nimmt sie nicht wieder auf. — gilt für: alle
+  - Beleg: gateway: `test_estop_receipt.py` — test_down_at_once_while_a_hanging_command_has_the_lock; gateway: `test_estop_receipt.py` — test_one_received_before_the_estop_ends; gateway: `test_estop_receipt.py` — test_before_the_estops_turn_it_is_refused
 
 ### Sicherheits-Auslösung quittieren, Sicherheitskette
 

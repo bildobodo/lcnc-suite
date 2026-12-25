@@ -131,6 +131,7 @@ class Arrivals:
         self._passed = 0
         self._jogs_stopped = [0] * MAX_AXES      # per wire axis: the last stop that had its turn
         self._stopped: Dict[str, int] = dict.fromkeys(STOP_MARKS, 0)     # per mark: the newest of its stops
+        self._estop = 0      # the newest E-Stop RECEIVED — not the newest that had its turn
 
     def next(self) -> int:
         self._last += 1
@@ -170,6 +171,18 @@ class Arrivals:
         if right.received is None:
             return None
         return next((m for m in sorted(marks) if right.received < self._stopped[m]), None)
+
+    def estop_came(self, received: int) -> None:
+        """An E-Stop was received: from here on, long before its turn at the
+        command lock, no older reset takes the machine's enable up again
+        (status truth stage 2, Codex R809)."""
+        self._estop = max(self._estop, received)
+
+    def estop_since(self, right: Any) -> bool:
+        """Was an E-Stop received after this command? A command without a
+        place in the order cannot say it was not."""
+        received = right.received if isinstance(right, CommandRight) else None
+        return received is None or received < self._estop
 
 
 class ResumeHold:

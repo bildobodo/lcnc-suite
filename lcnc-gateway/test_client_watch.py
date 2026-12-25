@@ -1,0 +1,198 @@
+"""Every connection's own heartbeat deadline (status truth stage 2, G4; Codex
+R805 G4, R809 MT809-03): a silent client loses its arm, a silent unarmed one
+its connection — whatever the status poll, its own sends, its tab's visibility
+or another screen do. Over real sockets (test_last_screen's screens; the
+budget 1 s here), the looks one by one on the functions."""
+import asyncio
+import threading
+import time
+import unittest
+from unittest import mock
+
+import fake_linuxcnc
+
+linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
+
+import gateway  # noqa: E402
+import link_fixture  # noqa: E402
+from test_last_screen import _Screens  # noqa: E402
+from ws_fanout import ClientState  # noqa: E402
+
+
+class TestASilentScreen(_Screens):
+    def armed(self, hidden=False):
+        ws = self.screen()
+        c = list(gateway._clients.values())[-1]
+        ws.send_json({"cmd": "heartbeat"})
+        ws.send_json({"cmd": "arm", "armed": True})
+        if hidden:
+            ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 1})
+        self.until(lambda: c.armed and c.hidden == hidden)
+        return ws, c
+
+    def stands(self, what):
+        """The status poll gives nothing new, or this process' status sends
+        wait — from now on."""
+        if what == "poll":
+            return mock.patch.multiple(gateway, _published=None, _status_event=None, _start_status_poller=lambda: None)
+        if what == "send":
+            async def waits(*_a, **_k):
+                await asyncio.sleep(30)
+                return "", 0
+            return mock.patch.object(gateway, "ws_send_measured", waits)
+        return mock.patch.object(gateway, "_HB_STALL_SEC", self.LIMIT)
+
+    def silent(self, hidden, what, watched):
+        other = self.screen() if watched else None
+        ws, c = self.armed(hidden)
+        with self.stands(what):
+            last = self.alive(*[s for s in (ws, other) if s], seconds=0.2)
+            while c.armed and time.monotonic() < last + 4:
+                if other is not None:
+                    other.send_json({"cmd": "heartbeat"})
+                time.sleep(0.05)
+            took = time.monotonic() - last
+        self.assertFalse(c.armed)
+        self.assertGreater(took, self.LIMIT)
+        self.assertLess(took, self.LIMIT + 2 * gateway._CLIENT_WATCH_S + 0.4)
+        (told,) = self.h.tags("safety.hb_stall_disarmed")
+        self.assertGreater(told["hb_age_ms"], self.LIMIT * 1000)
+        if other is not None:
+            (watcher,) = [x for x in gateway._clients.values() if x is not c]
+            self.assertIsNone(watcher.ending, "who gives its sign is not touched")
+
+    def test_a_silent_unarmed_one_is_closed_and_gone(self):
+        for what in ("nothing", "poll"):
+            with self.subTest(stands=what):
+                ws = self.screen()
+                self.until(lambda: next(iter(gateway._clients.values())).reader_live)
+                (c,) = gateway._clients.values()
+                with self.stands(what):
+                    last = self.alive(ws, seconds=0.2)
+                    self.until(lambda: c.ending is not None)
+                    self.assertGreater(time.monotonic() - last, self.LIMIT)
+                    self.assertEqual(c.ending, "heartbeat timeout")
+                    ws.close()               # a silent page answers no close: its socket ends
+                    self.until(lambda: not gateway._clients)
+
+    def test_what_it_sent_while_it_was_set_up_counts(self):
+        """R809 C: the connection to LinuxCNC takes 2.5 budgets to answer; its
+        heartbeats lie in the socket."""
+        gate, began = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+
+        def slow():
+            began.set()
+            gate.wait(10)
+            return False
+        with mock.patch.object(gateway, "current_link", lambda: None), mock.patch.object(gateway, "try_connect_lcnc", slow):
+            ws = self.screen()
+            self.until(began.is_set)
+            (c,) = gateway._clients.values()
+            self.alive(ws, seconds=self.LIMIT * 2.5)
+            self.assertEqual((c.reader_live, c.ending, c.silent_looks), (False, None, 0))
+            gate.set()
+            self.alive(ws, seconds=self.LIMIT * 1.2)
+            self.assertEqual((c.reader_live, c.ending), (True, None))
+        # … and one that sent nothing meanwhile has no more than its deadline
+        self.until(lambda: c.ending == "heartbeat timeout")
+
+    def test_the_watch_that_died_runs_again_for_who_is_there(self):
+        ws, c = self.armed()
+
+        async def kill():
+            t, died = gateway._client_watch_task, asyncio.get_running_loop().create_future()
+
+            async def boom():
+                raise MemoryError("planted")
+            t.remove_done_callback(gateway._client_watch_ended)
+            t.cancel()
+            gateway._client_watch_task = b = asyncio.get_running_loop().create_task(boom())
+            b.add_done_callback(gateway._client_watch_ended)
+            b.add_done_callback(lambda _t: died.set_result(None))
+            await died
+        asyncio.run_coroutine_threadsafe(kill(), self.srv.loop).result(5)
+        self.alive(ws, seconds=0.1)
+        self.until(lambda: not c.armed)
+        (told,) = self.h.tags("client_watch.ended")
+        self.assertIn("planted", told["exc"])
+
+
+def _case(hidden, what, watched):
+    return lambda self: self.silent(hidden, what, watched)
+
+
+for _hidden in (False, True):            # a gateway of its own each: a silent last screen trips it
+    for _what in ("nothing", "poll", "send"):
+        for _watched in (False, True):
+            setattr(TestASilentScreen, f"test_disarmed_{'hidden' if _hidden else 'shown'}_{_what}_stands"
+                    + ("_watched" if _watched else ""), _case(_hidden, _what, _watched))
+
+
+class TestOneLook(unittest.TestCase):
+    def setUp(self):
+        link_fixture.connect_fake(self)
+        self.enterContext(mock.patch.dict(gateway._clients, {}, clear=True))
+        self.ended = []
+        self.enterContext(mock.patch.object(gateway, "_disarm_silent", lambda cid, _c: self.ended.append(cid)))
+
+    def client(self, cid, age, **over):
+        c = ClientState(ip="t", ws=None, armed=True, last_hb_mono=time.monotonic() - age)
+        c.reader_live = True
+        for k, v in over.items():
+            setattr(c, k, v)
+        gateway._clients[cid] = c
+        return c
+
+    def test_the_second_in_a_row_ends_it(self):
+        c = self.client(1, age=5)
+        gateway._watch_client(1, c)
+        self.assertEqual(self.ended, [], "after a stall of the loop its heartbeats are still unread")
+        c.last_hb_mono = time.monotonic()
+        gateway._watch_client(1, c)
+        c.last_hb_mono -= 5
+        gateway._watch_client(1, c)
+        self.assertEqual(self.ended, [], "a sign between them begins the count anew")
+        gateway._watch_client(1, c)
+        self.assertEqual(self.ended, [1])
+
+    def test_none_that_is_set_up_or_ends_is_judged(self):
+        for over in ({"reader_live": False}, {"ending": "send timeout"}):
+            c = self.client(1, age=50, silent_looks=1, **over)
+            for _ in range(3):
+                gateway._watch_client(1, c)
+            self.assertEqual((self.ended, c.silent_looks), ([], 0), over)
+
+    def test_the_fault_of_one_leaves_the_others_their_deadline(self):
+        broken, silent = self.client(1, age=5), self.client(2, age=5)
+        broken.last_hb_mono = None
+
+        async def go():
+            with mock.patch.object(gateway, "_CLIENT_WATCH_S", 0.01):
+                t = asyncio.get_running_loop().create_task(gateway._client_watch_loop())
+                end = time.monotonic() + 3
+                while not self.ended and time.monotonic() < end:
+                    await asyncio.sleep(0.01)
+                self.assertFalse(t.done())
+                t.cancel()
+        asyncio.run(go())
+        self.assertEqual((set(self.ended), silent.silent_looks < 2), ({2}, True))
+
+    def test_an_arm_renews_it_as_ever(self):
+        c = self.client(1, age=5)
+        c.armed = False
+        gateway._watch_client(1, c)
+        self.assertTrue(gateway._arm(c, gateway.link()))
+        gateway._watch_client(1, c)
+        self.assertEqual((self.ended, c.silent_looks), ([], 0))
+
+    def test_no_watch_begins_while_the_server_ends(self):
+        with mock.patch.object(gateway, "_shutting_down", True), mock.patch.object(gateway, "_client_watch_task", None):
+            gateway._start_client_watch()
+            self.assertIsNone(gateway._client_watch_task)
+
+
+del _Screens
+
+if __name__ == "__main__":
+    unittest.main()

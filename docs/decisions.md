@@ -13263,3 +13263,22 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 The tick can also hide a defect: it brings back what a page cleared by itself. A test of what stands WITHOUT a further status switches it off (`cadence`, Codex R808 MT-I292).
 
 **Tests.** `statusValid.test.ts`, `entrySettle.test.ts`, `machineState.test.ts`, `commandDirection.test.ts` (the table against the gateway's lists), `jogEvidence.test.ts`, `jogLease.test.ts`, `pressGesture.test.ts`, `status-truth.spec.ts`.
+
+## 2026-12-25 — The E-Stop needs no turn, a silent client no status pass (status truth stage 2, Codex R807, R809)
+
+**What was open.** The UI's E-Stop has two ways to the machine: LinuxCNC, and the HAL enable past it. The second one was taken at the end of the first: with a command hanging in LinuxCNC both waited. And the 3 s after which a silent client loses its arm were counted in its status pass — whatever held the pass up held the disarm up.
+
+**Decision.**
+- *The HAL enable falls at the receipt*, for every E-Stop, before queues, questions and preemption.
+- *The one order of arrivals says which reset is older* (`Arrivals.estop_came`, `estop_since`). A reset the E-Stop overtook, or whose E-Stop still waits in the lane, ends: "E-Stop pressed — reset again".
+- *One task looks at every connection's deadline*, every 0.5 s, two looks.
+
+**Rejected.** A second counter for E-Stops (an epoch) beside the order of arrivals: two orders can disagree. The question in the write's `admit`: it runs before the last wait, `stopped=` after it. A reset that waits for the E-Stop in the lane: it holds the lock that E-Stop needs. Lowering the enable for an Abort: it would cut the drives where a controlled stop was asked for.
+
+**What changes for the operator.** A screen that is locked or in the background and silent for more than 3.5 s loses its arm; until now it kept it while its status pass stood. A watching screen is untouched.
+
+**Limits.** 3.5–4 s instead of 3 s until the disarm. Where the binding holds the GIL no reader runs either; HAL's 0.5 s oneshot remains.
+
+**Found on the way.** The guide for the manual installation did not link `err_reader.py`; a test compares it with `install.sh` now.
+
+**Tests.** `test_estop_receipt.py`, `test_client_watch.py`, `test_install_guide.py`.

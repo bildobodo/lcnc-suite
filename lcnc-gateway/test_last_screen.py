@@ -511,10 +511,14 @@ class TestTheLatchIsSecured(_Screens):
     def test_no_reset_takes_it_up_meanwhile(self):
         """E-Stop Reset during the hold is refused; one already under way when
         the heartbeat ends leaves `connected` down."""
+        async def run(armed):
+            (c,) = gateway._clients.values()
+            c.armed, c.armed_link = True, gateway.link()
+            gateway._write_right.set(gateway._receipt_right(c, "estop_reset"))
+            return await gateway._cmds_machine_state("estop_reset", {"cmd": "estop_reset"}, armed, None)
+
         def reset(armed=True):
-            return asyncio.run_coroutine_threadsafe(
-                gateway._cmds_machine_state("estop_reset", {"cmd": "estop_reset"}, armed, None),
-                self.srv.loop).result(5)
+            return asyncio.run_coroutine_threadsafe(run(armed), self.srv.loop).result(5)
         self.alive(self.screen(), seconds=0.2)
         at: list = []
 

@@ -309,9 +309,10 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
         self.assertEqual(sorted(by_name), sorted(k for k in HAL_SITES if k[0] in self.BY_NAME))
 
     def test_the_resets_pulse_leaves_in_the_step_its_right_was_asked_in(self):
-        """`require_armed`, the reset's connection, the latch
-        pulse, nothing awaited between: the pulse asks no second time
-        (Fable's second look, F2; R701 MT-I148, MT-I149)."""
+        """`require_armed`, no E-Stop after it or still in its lane (Codex
+        R809), the reset's connection, the latch pulse, nothing awaited
+        between: the pulse asks no second time (Fable's second look, F2; R701
+        MT-I148, MT-I149)."""
         tree = ast.parse((Path(__file__).parent / "gateway.py").read_text(encoding="utf-8"))
         pulse = next(n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_hal_send"
                      and n.args and "trip_reset" in ast.unparse(n.args[0]))
@@ -323,7 +324,11 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
         self.assertEqual([type(n).__name__ for s in between for n in ast.walk(s)
                           if isinstance(n, (ast.Await, ast.AsyncFor, ast.AsyncWith))], [])
         self.assertEqual([ast.unparse(s) for s in between],
-                         ["require_armed(armed)", "conn = link()", "pulsed = _hal_send({'trip_reset': True})"])
+                         ["require_armed(armed)", "right = _write_right.get()",
+                          "def _estop_since() -> bool:\n    return _arrivals.estop_since(right)",
+                          "if _estop_since() or _stop_lane_owes('estop'):\n"
+                          "    return {'ok': False, 'error': ESTOP_HAS_THE_WORD}",
+                          "conn = link()", "pulsed = _hal_send({'trip_reset': True})"])
 
     def test_halcmd_runs_in_the_sim_trip_alone(self):
         at = {w for _name, w, n in self.src.calls for a in n.args if isinstance(a, ast.List) and a.elts

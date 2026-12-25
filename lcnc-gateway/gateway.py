@@ -537,7 +537,7 @@ _HB_STALL_SEC = 3.0
 def _hb_stalled(last_hb_mono: float, now: float) -> bool:
     """A client's heartbeat budget is spent: MORE than _HB_STALL_SEC (3 s) of
     monotonic time since its last beat — exactly 3 s is not yet a stall. The
-    status loop disarms through this (F-ARM.S3b)."""
+    client watch disarms through this (F-ARM.S3b)."""
     return now - last_hb_mono > _HB_STALL_SEC
 
 
@@ -1485,12 +1485,21 @@ def _hal_connected() -> bool:
     return _hb_life.beating and not _estop_hold
 
 
-def _estop_holds_hal() -> None:
+def _estop_holds_hal(at: str) -> None:
     """The UI's E-Stop lets the HAL chain down and holds it there until the
-    reset. It needs no channel to LinuxCNC."""
+    reset. It needs no channel to LinuxCNC and no turn at the command lock:
+    sent when the E-Stop is RECEIVED (`at` "receipt", _stop_arrival) and once
+    more at its turn's end. A send that failed holds nothing up: the heartbeat
+    carries `connected: false` with every further beat (_hal_connected)."""
     global _estop_hold
     _estop_hold = True
-    _hal_send({"connected": False})
+    try:
+        sent = _hal_send({"connected": False})
+    except Exception as e:  # noqa: BLE001 - the E-Stop goes on to LinuxCNC whatever became of the HAL frame
+        _trace.emit_exc("safety.estop_hal_failed", e, at=at)
+        return
+    if sent is not True:
+        _trace.emit("safety.estop_hal_not_delivered", level="error", at=at, delivered=sent)
 
 
 _heartbeat_task: Optional[asyncio.Task] = None
@@ -2073,8 +2082,109 @@ async def _loop_tick():
             await asyncio.sleep(1.0)
 
 
+#: how often the client watch looks: a client is silent at the SECOND overdue
+#: look in a row — after a stall of the loop its heartbeats are still unread,
+#: and its reader has the loop between two looks
+_CLIENT_WATCH_S = 0.5
+_client_watch_task: Optional["asyncio.Task[None]"] = None
+
+
+async def _client_watch_loop() -> None:
+    """Every connection's own heartbeat deadline (status truth stage 2): 3 s
+    after its last heartbeat or arm (_hb_stalled) plus the two looks, so
+    3.5–4 s. In a task of its own: a status poll that stands, a send that
+    waits, a tab that is hidden or another connection's trouble keep no silent
+    client armed."""
+    while True:
+        await asyncio.sleep(_CLIENT_WATCH_S)
+        for client_id, client in list(_clients.items()):
+            try:
+                _watch_client(client_id, client)
+            except Exception as e:  # noqa: BLE001 - one connection's fault ends no other's deadline
+                _trace.emit_exc("client_watch.failed", e, client_id=client_id)
+
+
+def _watch_client(client_id: int, client: "ClientState") -> None:
+    """One look. Only while its reader runs: what a connection sends while it
+    is still set up lies unread (Codex R809 MT809-03), and one that ends has
+    no deadline any more."""
+    if not client.reader_live or client.ending is not None or not _hb_stalled(client.last_hb_mono, time.monotonic()):
+        client.silent_looks = 0
+        return
+    client.silent_looks += 1
+    if client.silent_looks < 2:
+        return
+    client.silent_looks = 0
+    if client.armed:
+        _disarm_silent(client_id, client)
+    else:
+        # evicted, so _clients stays true: decided in this step, closed by a
+        # task of its own — nothing waits for it (the HAL heartbeat counts
+        # signs of life, _screen_lives, and this one has given none)
+        _connection_ends(client, "heartbeat timeout")
+        register_bg_task(asyncio.get_running_loop().create_task(_close_silent(client_id, client.ws)))
+
+
+def _disarm_silent(client_id: int, client: "ClientState") -> None:
+    """A silent armed client is a UI event, no safety event: the HAL chain is
+    the safety and trips by itself. Disarmed and its jog's stop owed (_revoke);
+    no program abort, no resume entry — it arms again by hand."""
+    _revoke(client, "hb_stall")
+    # Forensics: arrival gaps (ms between the last hb arrivals) + total frames
+    # received. "No frames at all in the gap" = delivery-path stall (e.g. the
+    # Vite dev proxy); "frames but no heartbeat" = browser-side.
+    now, ring = time.monotonic(), list(client.hb_ring)
+    _trace.emit(
+        "safety.hb_stall_disarmed",
+        client_id=client_id,
+        hb_age_ms=round((now - client.last_hb_mono) * 1000),
+        # Wall-clock age kept alongside: divergence from hb_age_ms proves a
+        # clock step in the event itself.
+        hb_age_wall_ms=round((time.time() - client.last_hb) * 1000),
+        last_hb_arrival_ms_ago=round((now - ring[-1]) * 1000) if ring else None,
+        hb_arrival_gaps_ms=[round((b - a) * 1000) for a, b in zip(ring, ring[1:])],
+        frames_rx_total=client.frames_rx,
+        # Which handler (if any) this client's worker was running — the
+        # forensic the 2026-09-03 touchoff/capture stall hunt lacked.
+        inflight_cmd=client.cmd_inflight,
+        inflight_ms=round((now - client.cmd_inflight_since_mono) * 1000) if client.cmd_inflight else None,
+    )
+    if not _client_reply(client, {"type": "reply", "ok": False, "error": "Heartbeat timeout \u2014 disarmed for safety",
+                                  "armed": False}):
+        # disarmed all the same; the page learns it from the next status
+        _trace.emit("safety.disarm_notify_failed", level="warn", client_id=client_id, exc="outbox_closed", err="")
+
+
+async def _close_silent(client_id: int, ws: Any) -> None:
+    """The evicted client's close, with the WS library's own bound; the
+    endpoint's cleanup takes it out of _clients."""
+    try:
+        await ws.close(code=1000, reason="Heartbeat timeout")
+    except Exception as e:  # noqa: BLE001 - recoverable (the cleanup still runs), but repeated ones mean a sick WS layer
+        _trace.emit("ws.close_failed", level="warn", client_id=client_id, reason="hb_stall_nonarmed",
+                    exc=type(e).__name__, err=str(e))
+
+
+def _start_client_watch() -> None:
+    global _client_watch_task
+    if _shutting_down or (_client_watch_task is not None and not _client_watch_task.done()):
+        return
+    _client_watch_task = register_bg_task(asyncio.get_running_loop().create_task(_client_watch_loop()))
+    _client_watch_task.add_done_callback(_client_watch_ended)
+
+
+def _client_watch_ended(task: "asyncio.Task[None]") -> None:
+    """It ends by the server's own cancel alone. Anything else: the clients
+    there are would have no deadline until the next one connects."""
+    if task.cancelled() or task is not _client_watch_task:
+        return
+    _trace.emit("client_watch.ended", level="error", exc=repr(task.exception()), clients=len(_clients))
+    _start_client_watch()
+
+
 def _start_heartbeat():
     global _heartbeat_task, _lag_monitor_task, _loop_tick_task
+    _start_client_watch()
     if _heartbeat_task is None or _heartbeat_task.done():
         _heartbeat_task = register_bg_task(asyncio.get_event_loop().create_task(_heartbeat_loop()))
     if _lag_monitor_task is None or _lag_monitor_task.done():
@@ -11307,6 +11417,8 @@ def _beside_reader(client: "ClientState", msg: Dict[str, Any],
 
 #: the answer to a command that still waited for settings when a stop came
 STOP_CAME_BEHIND = "Not done — a stop came after it"
+#: an E-Stop Reset that an E-Stop overtook, or whose E-Stop is not written yet
+ESTOP_HAS_THE_WORD = "E-Stop pressed — reset again"
 
 
 def _stop_came(client: "ClientState") -> None:
@@ -14078,7 +14190,7 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
                     if msg.get("cmd") == "estop":
                         # whatever became of the command: no connection to
                         # LinuxCNC, a write that failed (Codex R713 MT-I173)
-                        _estop_holds_hal()
+                        _estop_holds_hal("turn")
     finally:
         _tool_jobs_of_command.reset(token)
     # a tool-table write's reply follows LinuxCNC's load of it — AFTER the
@@ -14166,6 +14278,17 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "Safety latch unknown — HAL reader stale" if _reader_is_stale() else
                     "Safety latch not confirmed yet — try again"}
         require_armed(armed)
+        # An E-Stop received after this reset has the last word — asked before
+        # the pulse, last of all in the write's thread, and before the chain
+        # goes up again. One received BEFORE it may still wait in its lane
+        # while this reset has the lock (Codex R809 MT809-01): waiting for it
+        # here would hold it up, so this reset ends.
+        right = _write_right.get()
+
+        def _estop_since() -> bool:
+            return _arrivals.estop_since(right)
+        if _estop_since() or _stop_lane_owes("estop"):
+            return {"ok": False, "error": ESTOP_HAS_THE_WORD}
         # Do NOT pre-check emc_enable_in here. Standard LinuxCNC safety
         # chains feed iocontrol.0.user-enable-out back into the AND that
         # drives emc-enable-in (the operator-acknowledgement latch).
@@ -14199,11 +14322,15 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
             booked.update(serial=getattr(conn.cmd, "serial", None), t=time.monotonic())
         try:
             await _cmd_blocking(conn, op(linuxcnc.command.state, linuxcnc.STATE_ESTOP_RESET), wait=None,
-                                written=_reset_written)
+                                written=_reset_written, stopped=_estop_since)
         except _NOT_WRITTEN as refused:
+            if _estop_since():
+                return {"ok": False, "error": ESTOP_HAS_THE_WORD}
             # the latch pulse went out, LinuxCNC's reset did not: it stays in E-Stop
             cut = _cut_short(refused)
             return {"ok": False, "error": f"{cut[:1].upper()}{cut[1:]} — NML reset not sent"}
+        if _estop_since():       # received while the reset was written: its own write follows
+            return {"ok": False, "error": ESTOP_HAS_THE_WORD}
         _estop_hold = False
         _hal_send({"connected": _hal_connected()})
         return await _estop_reset_outcome(conn, booked)
@@ -20947,6 +21074,14 @@ def _start_stop_lane() -> None:
     lane.task = register_bg_task(loop.create_task(_stop_lane_run()))
 
 
+def _stop_lane_owes(kind: str) -> bool:
+    """Does a stop of this kind still wait for its turn, or have it? The lane
+    is one task: behind an Abort at the command lock, an E-Stop is not even in
+    the lock's line yet, and what came after it may stand there before it."""
+    lane = _stop_lane
+    return any(j.kind == kind for j in lane.jobs) or (lane.taken is not None and lane.taken.kind == kind)
+
+
 def _stop_lane_admit(kind: str, client_id: int, client: Any, msg: Dict[str, Any]) -> Tuple[_StopJob, bool]:
     """Create or join the lane job for one arrival. Returns (job, unreplied):
     unreplied = joined past the origin bound (answered at once, `joined`)."""
@@ -21085,6 +21220,9 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
     R505 Q-C2, R506 Q2-C1). Synchronous — ONE loop step, no await, no lock —
     and run in FULL at every arrival, a join and one past the origin bound
     too (R506: what began between two Aborts must not survive the second):
+      0. an E-Stop lets the HAL chain down, now, and no reset received before
+         it takes it up again (status truth stage 2: a LinuxCNC that hangs in
+         a command holds the lock, and the stop's turn never comes),
       1. drain every connection's queue (_dropped_at_stop, Q505-1),
       2. release every dropped item's action hold — before any reply exists,
       3. void every open start ask (S1 seam),
@@ -21100,6 +21238,9 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
     voided: list = []
     job: Optional[_StopJob] = None
     unreplied = False
+    if by == "estop":                                    # 0
+        _arrivals.estop_came(_place_in_line())
+        _estop_holds_hal("receipt")
     try:
         for cid, c in list(_clients.items()):            # 1
             try:
@@ -21417,7 +21558,6 @@ async def ws_endpoint(ws: WebSocket):
             _last_macros_ver = _macros_version
             _last_gen = 0  # tracks which _status_gen we last processed
             _consec_fails = 0  # consecutive status_loop exceptions — bail after 10
-            _silent = 0  # looks in a row at which this client's heartbeat was overdue
             # Spindle feedback scale: 60 if pin outputs RPS (default), 1 if RPM
             _ss_init = await asyncio.to_thread(load_settings)  # file read off the loop (B3)
             _machine_s = _ss_init.get("machine", {})
@@ -21657,7 +21797,7 @@ async def ws_endpoint(ws: WebSocket):
 
                     # The quiet send (Q-F16-1 plan v3.1 B, v3.2): send this frame
                     # or skip ONLY its send — every other step of this pass runs
-                    # (the stall check below, the notices, the bulk pushes; Codex
+                    # (the notices, the bulk pushes; Codex
                     # R650 MT650-01). Nothing is compared while the machine is
                     # active (the active path pays nothing, v3.2 §2); once only the
                     # MDI/AUTO mode keeps the poll fast, the BUILT frame is compared
@@ -21953,89 +22093,6 @@ async def ws_endpoint(ws: WebSocket):
                             })
                         except RuntimeError:
                             pass  # safe-silent: WS closed between iteration start and send
-
-                    # Heartbeat timeout — per-client liveness signal.
-                    #
-                    # Per the architecture cleanup: a client-side heartbeat
-                    # stall is NOT a safety event. It is a UI event. The HAL
-                    # chain (oneshot.0 + trip-latch) is the real safety, and
-                    # it independently trips on gateway hang or all-clients-out.
-                    # Stalling on one armed client while others (or even just
-                    # viewers) keep the HAL chain alive must NOT abort a
-                    # running program. So: disarm the client + jog-stop any
-                    # in-flight jog from this client. No program abort.
-                    if client_id in _clients:
-                        # Monotonic aging: an NTP wall-clock step (+2.9 s observed
-                        # on this VM, 2026-08-11) made time.time()-last_hb blow the
-                        # 3 s budget while heartbeats arrived on schedule → false
-                        # disarm. time.monotonic() is immune in both directions
-                        # (a backward step also can't keep a dead client "fresh").
-                        # And judged like the HAL heartbeat (HeartbeatLife): at the
-                        # second look, after a stall of the loop its signs are unread.
-                        _silent = _silent + 1 if _hb_stalled(client.last_hb_mono, time.monotonic()) else 0
-                        if _silent >= 2:
-                            if client.armed:
-                                # disarmed, the jog stop owed by its own task; no
-                                # resume entry — an unhealthy client: the operator
-                                # must explicitly re-arm (safety clarity)
-                                _revoke(client, "hb_stall")
-                                # Forensics: arrival gaps (ms between the last hb
-                                # arrivals) + total frames received. "No frames at
-                                # all in the gap" = delivery-path stall (e.g. the
-                                # Vite dev proxy); "frames but no heartbeat" =
-                                # browser-side generation problem.
-                                _c = _clients[client_id]
-                                _now_m = time.monotonic()
-                                _ring = list(_c.hb_ring)
-                                _gaps = [round((_ring[i] - _ring[i - 1]) * 1000) for i in range(1, len(_ring))]
-                                _trace.emit(
-                                    "safety.hb_stall_disarmed",
-                                    client_id=client_id,
-                                    hb_age_ms=round((_now_m - _c.last_hb_mono) * 1000),
-                                    # Wall-clock age kept alongside: divergence from
-                                    # hb_age_ms proves a clock step in the event itself.
-                                    hb_age_wall_ms=round((time.time() - _c.last_hb) * 1000),
-                                    last_hb_arrival_ms_ago=round((_now_m - _ring[-1]) * 1000) if _ring else None,
-                                    hb_arrival_gaps_ms=_gaps,
-                                    frames_rx_total=_c.frames_rx,
-                                    # Which handler (if any) this client's worker
-                                    # was running — the forensic the 2026-09-03
-                                    # touchoff/capture stall hunt lacked.
-                                    inflight_cmd=_c.cmd_inflight,
-                                    inflight_ms=(round((_now_m - _c.cmd_inflight_since_mono) * 1000)
-                                                 if _c.cmd_inflight else None),
-                                )
-                                if not _client_reply(client, {"type": "reply", "ok": False, "error": "Heartbeat timeout \u2014 disarmed for safety", "armed": False}):
-                                    # Server-side disarm already happened; the
-                                    # notification just can't reach the client.
-                                    # UI may show stale armed state until the
-                                    # next status frame. Logged so the missed
-                                    # signal is auditable rather than silently
-                                    # lost.
-                                    _trace.emit(
-                                        "safety.disarm_notify_failed", level="warn",
-                                        client_id=client_id, exc="outbox_closed", err="",
-                                    )
-                            else:
-                                # Non-armed client stalled — evict to keep _clients accurate
-                                # Closing WS triggers finally block → removes from _clients.
-                                # The close keeps the WS library's own bound (NOT _END_CLOSE_S): nothing
-                                # waits for it — the HAL heartbeat counts signs of life (_screen_lives),
-                                # and this client has given none for _HB_STALL_SEC.
-                                _connection_ends(client, "heartbeat timeout")   # before the close is awaited
-                                try:
-                                    await ws.close(code=1000, reason="Heartbeat timeout")
-                                except Exception as _e:
-                                    # Close failure is recoverable (finally block
-                                    # still runs cleanup) but worth surfacing —
-                                    # repeated occurrences indicate the WS layer
-                                    # is unhealthy.
-                                    _trace.emit(
-                                        "ws.close_failed", level="warn",
-                                        client_id=client_id, reason="hb_stall_nonarmed",
-                                        exc=type(_e).__name__, err=str(_e),
-                                    )
-                                return  # exit status_loop; finally block handles cleanup
 
                     # Full iteration completed without exception — reset failure counter.
                     # (Healthy early-`continue` paths above are neutral: they don't

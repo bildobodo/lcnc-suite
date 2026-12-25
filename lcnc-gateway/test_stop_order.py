@@ -1017,7 +1017,7 @@ class TestACallThatSentNothing(_Right):
         self.assertEqual((self.hal, gateway._estop_hold), ([{"connected": False}], True))
         self.assertEqual([lz.key for lz in gateway._jog_leases.unsettled(("estop",))], [(self.ck, 1)])
         with mock.patch.object(gateway, "_unacked_trip", None), mock.patch.object(gateway, "_hb_life", gateway.HeartbeatLife(3)):
-            r = self.send({"cmd": "estop_reset"})
+            r = self.act({"cmd": "estop_reset"})
         self.assertFalse(gateway._estop_hold, r)
 
     def test_and_one_whose_handler_fails(self):

@@ -25,7 +25,10 @@ export async function installHoldClock(page: Page): Promise<void> {
  *  as "Status not current" (2 s; status truth, 2026-12-25). */
 export async function onPageClock(page: Page, body: () => Promise<void>): Promise<void> {
   const ahead = async (ms: number) => page.clock.pauseAt(await page.evaluate(() => Date.now()) + ms);
-  await ahead(100).catch(() => ahead(10));
+  await ahead(100).catch(e => {
+    if (!/to the past/.test(String(e))) throw e;   // any other fault stays visible (Codex R809)
+    return ahead(10);
+  });
   try {
     await body();
   } finally {

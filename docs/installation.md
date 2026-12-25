@@ -94,6 +94,7 @@ mkdir -p ~/.local/bin
 ln -sf "$PWD/lcnc-suite" ~/.local/bin/lcnc-suite
 ln -sf "$PWD/lcnc-gateway/hal_watchdog.py" ~/.local/bin/hal_watchdog.py
 ln -sf "$PWD/lcnc-gateway/hal_reader.py" ~/.local/bin/hal_reader.py
+ln -sf "$PWD/lcnc-gateway/err_reader.py" ~/.local/bin/err_reader.py
 ln -sf "$PWD/subroutines/surfacemap/compensation.py" ~/.local/bin/compensation.py
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -107,7 +108,7 @@ sudo halcompile --install examples/sim_config/twp/xyzacb_trsrn.comp
 If you used Option A or B, **everything is already wired** — INI,
 `lcnc_webui.hal` (with the HAL heartbeat / e-stop safety chain), seeded
 `sim.var`, plus `~/.local/bin/` symlinks for the launcher and HAL helpers
-(`hal_watchdog.py`, `hal_reader.py`, `compensation.py`) so LinuxCNC's
+(`hal_watchdog.py`, `hal_reader.py`, `err_reader.py`, `compensation.py`) so LinuxCNC's
 DISPLAY launcher and halcmd/haltcl find them via PATH. No further
 configuration needed:
 

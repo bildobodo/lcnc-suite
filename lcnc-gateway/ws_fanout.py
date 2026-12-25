@@ -195,6 +195,9 @@ class ClientState:
     # closes the socket AND ends the reader, so the cleanup runs.
     ending: Optional[str] = None
     reader_live: bool = False
+    # Looks in a row at which its heartbeat was overdue (gateway._client_watch_loop)
+    # — its own count: nothing another connection does or waits for enters it.
+    silent_looks: int = 0
     binary_warned: bool = False   # a binary frame is traced once per connection
     # Its settings work under way, receipt number → task, in their order
     # (gateway._beside_reader); a command received later waits for it.
