@@ -3372,6 +3372,8 @@ async def _status_poller():
                     _poll_fails = 0
                     _trace.emit("poller.persistent_failure", level="warn",
                                 exc=type(e).__name__, msg=str(e))
+            elif _cycle_phase == "poll_and_serialize":
+                _poll_fails = 0              # it was answered: what failed came after the poll
 
         # Adaptive sleep: subtract time already spent polling this cycle
         elapsed = time.monotonic() - _cycle_start

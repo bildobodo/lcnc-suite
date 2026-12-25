@@ -215,6 +215,25 @@ class TestThePollItself(unittest.TestCase):
                 self.assertTrue(ws_worker._until(lambda: revoked))
         self.assertIn("5 status polls failed", revoked[0])
 
+    def test_a_fault_after_the_poll_is_an_answered_poll(self):
+        """Neither alone in every cycle nor between unanswered ones: the five
+        are five in a row (Codex R810)."""
+        for name, row in (("always", ["answered"]), ("between", ["not"] * 4 + ["answered"])):
+            with self.subTest(name), ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, \
+                    client.websocket_connect("/ws"):
+                self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+                revoked, n = [], [0]
+
+                def poll(row=row, n=n):
+                    n[0] += 1
+                    if row[(n[0] - 1) % len(row)] == "not":
+                        raise status_runtime.PollFailed("no answer")
+                    raise ValueError("what is read cannot be made a status")
+                with patch.object(gateway, "_revoke_link", revoked.append), \
+                        patch.object(gateway, "_poll_and_serialize", poll):
+                    self.assertTrue(ws_worker._until(lambda n=n: n[0] >= 15))
+                self.assertEqual(revoked, [])
+
     def test_a_poller_that_ended_is_started_again(self):
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
             self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
