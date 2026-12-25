@@ -42165,3 +42165,91 @@ Den Client ab laufendem Leser beurteilen, während der Initialisierung keine üb
 Zwei Präzisierungen für G4. `_start_heartbeat()` wird heute nur beim Verbindungsaufbau aufgerufen, `register_bg_task` räumt abgeschlossene Tasks lediglich aus der Menge (`:2076–2083,18469–18473,21297`). Den zugesagten Neustart bei bestehenden Clients explizit auslösen und beim Shutdown unterbinden. Und die heutige Client-Frist misst ab dem letzten Heartbeat **oder Freigeben**. Auch wiederholtes `arm:true` erneuert `last_hb_mono` (`:11113–11127,21205–21213`, Probe C). Bei Beibehaltung so beschreiben, einschließlich der zwei Blicke, also rund 3,5–4 s bis zum Entzug. Für eine reine Heartbeat-Frist wäre `sign_mono` die andere Semantik. Ein lebender Zuschauer bleibt unberührt, ein dauerhaft stiller wird geschlossen.
 
 **G6 trägt.** Die letzte lebende Seite zählt unabhängig von der Freigabe. `install.sh:377–381` enthält `err_reader.py`. Den Abgleich auf die Links und die Aufzählung für Option A/B erstrecken und den in R807 vorgesehenen Kommentar zum bisherigen Prüfort beim Umzug mitnehmen.
+
+## Anfrage an Codex · R810 · Statuswahrheit, Stufe 2 wie gebaut · 25. Dezember 2026
+
+Basis `a8e7826b38be7bfddbaf670a3fcb57409307851c` (`development`, Stufe 1 ist gemergt), Kopf `87c079e6a7b43d2ccf386d40126428130549ee14` (`feat/status-truth-2`). Der E-Stop senkt die HAL-Freigabe beim Eingang, die Frist jeder Verbindung läuft für sich, die Anleitung nennt `err_reader.py`. Deine drei Befunde aus R809 sind eingebaut:
+
+| Befund | Gebaut |
+|---|---|
+| MT809-01, ein späterer Reset überholt den wartenden E-Stop | `_stop_lane_owes("estop")`: Hat der Reset die Befehlssperre und steht ein E-Stop noch in der Stopp-Spur (wartend oder in Arbeit), endet der Reset mit "E-Stop pressed — reset again". Er wartet nicht, denn er hielte die Sperre, die der E-Stop braucht. |
+| MT809-02, `admit` fragt zu früh | `stopped=_estop_since` in `_cmd_blocking`, die letzte Frage im Schreibthread. Dazu vor dem Latch-Puls und in dem Schritt, der `_estop_hold` löschen würde. |
+| MT809-03, die Frist urteilt über eine Verbindung im Aufbau | `_watch_client` urteilt nur bei `reader_live` und nicht bei `ending`; dein Fall C als Test mit einer Bindung, die 2,5 Fristen lang nicht antwortet. |
+
+**Anders als im Bauplan: keine eigene Epoche.** Die eine Ordnung der Eingänge (`arming.Arrivals`, `CommandRight.received`) sagt schon, was älter ist. `estop_came` bucht den neuesten EMPFANGENEN E-Stop neben den Marken der Stopps, die an der Reihe waren; `estop_since(right)` ist die Frage. Ein Reset ohne Platz in der Ordnung wird abgelehnt.
+
+**Weitere Stellen:**
+- `_estop_holds_hal(at)`: eigener Fang, Spuren `safety.estop_hal_failed` und `safety.estop_hal_not_delivered`. Aufruf beim Eingang (`_stop_arrival`, Schritt 0) und wie bisher am Ende der Reihe.
+- `_client_watch_loop`: alle 0,5 s, zwei Blicke. Stirbt der Task, meldet er sich (`client_watch.ended`) und läuft wieder an, ausser der Server fährt herunter. Basis ist der letzte Herzschlag oder das Scharfstellen, also 3,5–4 s.
+- `_end_ws_connection` beendet jetzt auch den stillen, nicht freigegebenen Bildschirm (Code 1000). Dabei gefunden: `asyncio.wait_for(ws.close())` begrenzte nichts. Die Bibliothek nimmt den Abbruch als Ende EINER ihrer Wartezeiten und wartet bei der nächsten weiter, bis 20 s. Das Schliessen läuft darum in einem eigenen Task, gewartet wird 0,5 s. Das gilt für jeden Aufrufer. Damit endet der Vertrag aus `f274ccf5` (ein stiller Bildschirm bleibt bis zum Ende des Schliessens in `_clients`): Er schützte die 26 s, als der HAL-Herzschlag noch offene Verbindungen zählte; seit `72aa56be` zählt das letzte Lebenszeichen. Sein Test hält jetzt den neuen Vertrag.
+- `_start_stop_lane`: Endet der Task der Spur mitten in einem Stopp und startet auf derselben Schleife neu, wird `taken` geleert; sonst sperrte der tote Eintrag jeden Reset.
+- `_stop_lane_run`: Wirft das Aufräumen eines Auftrags, während die Spur beendet wird, verdeckte der Fehler den Abbruch und die Spur lief weiter (eine Gegenprobe hing daran). Sie fragt jetzt nach jedem Auftrag `cancelling()`.
+- Schritt 0 steht im `try` von `_stop_arrival`: Ein Wurf dort kostet den E-Stop nicht seinen Weg zu LinuxCNC.
+- Der Block im Statusversand ist weg. `test_quiet_send.py` zählte seine Aufrufe je Durchgang; jetzt zählt es die Durchgänge selbst und die Blicke daneben.
+- `holdClock.ts`: Der zweite Versuch gilt nur noch dem Fehler "to the past" (deine Härtung aus R809).
+
+**Geprüft:** 
+- Runden-Gate am Kopf: PASS (Backend, 502 s Browser-Auswahl, Firefox-Kern).
+- CI am Kopf: läuft noch; das Ergebnis steht vor dem Merge.
+- Lastmessung (`perf_matrix.py`, LAN-Sim) am Kopf: PASS.
+- Unit-Suite an `d82f49aa`: 252 Dateien, 4408 grün; seither nur `gateway.py` (3 Zeilen in `_stop_lane_run`) und Backend-Tests.
+- Ganzes Backend an `f2f0a2ee`: 4909 grün, ein Test rot. Er hielt den Vertrag aus `f274ccf5` fest; der Kopf ändert nur ihn.
+- Gegenproben: 25 zu Stufe 2. 23 schlugen an `d82f49aa` an, eine hing. Der Grund war der verdeckte Abbruch oben; sie und die neue dazu schlagen an `f2f0a2ee` an. Dazu zwei zum geänderten Test.
+- Fable stimmt am Kopf zu, ohne offenen Befund.
+
+**Am echten LinuxCNC auf der VM:** E-Stop bei X mit F1500, HAL jede Millisekunde gelesen, vom Senden an gemessen:
+
+| Fall | Basis | Kopf |
+|---|---|---|
+| LinuxCNC gesund | `motion.enable` fällt nach 47 ms (durch LinuxCNC) | 1,1 ms |
+| `milltask` steht (SIGSTOP) | 482 ms, erst durch den Oneshot; 13,3 mm Weg | 1,9 ms; 1,3 mm |
+| `milltask` steht, ein Override hängt schon in der Bindung | 393 ms, Oneshot | 396 ms, Oneshot |
+
+Die dritte Zeile ist die benannte Grenze: Die Bindung hält den GIL, der E-Stop wird nicht empfangen, HAL stoppt nach 0,5 s. Ein Befehl, der in Warteschritten hängt, während die Schleife lebt, ist nur mit der Fake-Bindung geprüft; am echten LinuxCNC habe ich dafür keinen in Bewegung zugelassenen Befehl benutzt. Die Spalte Kopf ist an `87c079e6` gemessen. `last-screen` und `jog-lease` liefen an `d82f49aa`: alle Zeilen PASS.
+
+**Fragen zu Stufe 2:**
+1. Gibt es eine Reihenfolge aus E-Stop, Abort und Reset, auch über zwei Bildschirme, in der ein Reset die Freigabe zurückgibt, obwohl danach noch ein E-Stop geschrieben wird?
+2. Kann ein E-Stop, der von einem späteren ersetzt oder zusammengelegt wird, in der Spur stehen bleiben und jeden Reset sperren?
+3. Verliert ein gesunder Bildschirm seine Freigabe durch die Wacht, etwa nach einem Stillstand der Schleife über 3 s?
+
+### Vorab: Bauplan Stufe 3 (G1, G2, G3, S4b) mit Codestellen am Kopf
+
+**Bestand des Zyklus** (`_status_poller`, `gateway.py:2446`). `_poll_fails = 0` steht nach den Beweisen, vor rund 730 Zeilen Zusatzarbeit; ein Wurf dort zählt nie bis 5, wird nicht gemeldet und verhindert jede Veröffentlichung.
+
+**G1 · Schranken je Zusatzteil.**
+- `_cycle_part(name)`: Kontext, der `Exception` fängt, mit Stack meldet (`poller.part_failed`, je Teil und Fehlertyp alle 10 s mit Zähler) und dem Teil sein "unbekannt" lässt. Kein Teil ändert vor seinem Wurf halbe Zustände, die der nächste Zyklus als fertig liest: Marken wie `surface_initialized` und `last_comp_hal_ver` werden erst nach dem Ergebnis gesetzt.
+- Teile: Makroordner · Spindelbeleg · Meldungen auswerten · Flächen- und Rasterdaten · Leerlaufkante und Entladen · Vorschau-Entscheidung · Vorschau-Wartezeile · Fixture-Heilung · Ruhe-Entscheidung (Wurf: "aktiv") · Messwerte und Konsolenzeile.
+- Kern ohne Schranke: Abfrage und ihre Buchungen, Beweise der Kalibrierung und der Koordinaten, Abschluss des Meldungsstapels, Trip-Auswertung, Veröffentlichung.
+- `_poll_fails` zählt nur `stat.poll()` selbst: `poll_status` wirft dafür `PollFailed`; jede andere Ausnahme ist ein gescheiterter Zyklus mit Spur, ohne Entzug der Verbindung. Nach 5 s ohne Veröffentlichung trägt ein eigener Rahmen den Teil: "Status stopped — restart the suite".
+- Wurf im Teil "Meldungen": Name in `_err_unsecured`, damit `_err_settle` den Stapel aufgibt; kein Beweis.
+- `_poll_is_active` kommt in den Fang; ein Wurf heisst volle Rate.
+
+**G2 · Der Zyklus wartet auf keine Datei.** Heutige Stellen:
+
+| Stelle | liest | heute |
+|---|---|---|
+| `check_lcnc_instance` | `/proc`, `pgrep` | Standardpool, abgewartet |
+| `poll_status`: `resolve_var_file_path`, `getmtime`, `seed_wcs_cache` | Parameterdatei | im Abfragethread |
+| `poll_status`: Werkzeugwechsel-Info | Werkzeugtabelle, Bibliothek | im Abfragethread |
+| `_check_macro_folder` | Makroordner | auf der Schleife |
+| `_cal_migrate_once`, `_declared_linear_unit` | INI, Einstellungen | Pool, INI auf der Schleife |
+| `_coord_instance` | Startbeleg | Pool, abgewartet |
+| Flächen- und Rasterdaten (4 Stellen) | Ergebnisdateien | Pool, abgewartet |
+| `getmtime(active_file)` | Programm | auf der Schleife |
+| `_tool_table_now` | Werkzeugtabelle | auf der Schleife |
+| Ruhegrenze (`_declared_linear_unit`, alle 30 s) | INI | auf der Schleife |
+
+- Eigener Thread für die Abfrage (`_poll_pool`, 1 Arbeiter), damit ein voller Standardpool sie nicht aufhält.
+- Ein Baustein `SideRead(name, key, read)`: höchstens ein Lauf, das Ergebnis an Instanz, INI und Auslöser gebunden; der Zyklus nimmt es, sobald es da ist, und wartet nie. Ein zweiter Auslöser während eines Laufs holt nach. Steht ein Lauf über 5 s, steht er einmal in der Spur und im Diagnosebild.
+- Eigener kleiner Pool für diese Lesungen (2 Arbeiter): Eine tote Freigabe belegt höchstens diese, nie den Standardpool.
+- "Noch nicht gelesen" ist unbekannt: Programmzeitstempel wie heute der letzte bekannte, Koordinatenbeleg `None`, Einheit unbekannt = exakter Vergleich.
+
+**G3 · Der Dispatcher kennt das Alter.** `StatusPublication` bekommt `t_poll` (Beginn der Abfrage) und die Linkkennung; `_shared_status` und `_published` werden in einem Schritt gesetzt. Ist sie älter als 2 s oder gehört sie einem anderen Link, lehnt `handle_command` jede Klasse mit Bedingung ab: "Status not current — wait". Offen bleiben `STATELESS_GATES`, alle Stopps und `machine_off`. Die Prüfung am Schreibort bleibt.
+
+**S4b · Der Jog kennt das gezeigte Bild.** `jog_cont`, `jog_cont_multi`, `jog_change` und `jog_renew` tragen `shown` = `trip_basis.gen` des gezeigten Stands. Je Verbindung merkt das Gateway die gesendeten Nummern mit ihrem `t_poll` (Ring, 64). Frist der Lease = min(Eingang + 0,5 s, `t_poll` + Grenze). Unbekannt, fremd oder fehlend: kein Start, keine Verlängerung; dieselbe Nummer verlängert nur bis zu ihrer eigenen Grenze. `_arm_lease_timer` plant mit der Restzeit. **Vorschlag für die Grenze: 1,5 s**, erst nach der Messung (Beginn der Abfrage bis Eingang der Verlängerung) festgelegt.
+
+**Achtung Leerlauf:** Ruht die Maschine, geht ein Bild nur alle 200 ms hinaus. Der erste Jog nennt darum ein bis zu 200 ms altes Bild; das liegt weit unter der Grenze.
+
+**Belege.** Je Teil ein Wurf in jedem Zyklus: Veröffentlichung läuft, Spur nennt den Teil. Eine Lesung, die nie zurückkehrt, je Zeile der Tabelle: Veröffentlichung läuft. Standardpool voll: ebenso. Wurf im Kern: Verbindung bleibt, Stopps gehen durch. Gealterte Veröffentlichung: Tabelle Befehl × offen/zu gegen `COMMAND_GATES`. Jog mit gestautem Netz: Ende spätestens an der Grenze. Lastvergleich `perf3.sh` gegen den Stand davor.
+
+**Fragen dazu:** Reicht `SideRead` als eine Form für alle Zeilen, oder braucht der Koordinatenbeleg eine eigene? Ist 1,5 s als Obergrenze für S4b vertretbar, wenn die Messung p99,9 unter 500 ms zeigt?
