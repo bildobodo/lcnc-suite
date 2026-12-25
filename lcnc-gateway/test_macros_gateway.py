@@ -779,6 +779,31 @@ class RunMacro(_Folder):
                          "the switch is sent although task is in MDI: it empties the subroutine cache")
         self.assertEqual([(c.what, c.state) for c in gateway._source_claims], [("run_macro", "sent")])
 
+    def test_no_stop_waits_for_the_writer_a_macro_waits_for(self):
+        async def go():
+            source, turn = gateway._get_source_lock(), gateway._get_cmd_lock()
+            await source.acquire()
+            macro = asyncio.ensure_future(gateway.handle_command(
+                {"cmd": "run_macro", "name": "face_top", "args": [1.5, 400], "revision": rev(FACE)}, True))
+            try:
+                for _ in range(200):
+                    if turn._open:
+                        break
+                    await asyncio.sleep(0.005)
+
+                async def stop():
+                    async with turn.stop() as guest:
+                        return guest
+                self.assertTrue(await asyncio.wait_for(stop(), 1))
+                self.assertEqual(self.cmd.calls, [])
+            finally:
+                source.release()
+            return await asyncio.wait_for(macro, 5)
+        self.send(name="nothing")              # (the published state of `send`)
+        self.cmd.calls.clear()
+        r = _run(go())
+        self.assertTrue(r["ok"], r)
+
     def test_the_compensation_on_since_the_snapshot_runs_nothing(self):
         # 3b-2 B: the macro's class (`probe`) on a current read — the
         # published snapshot said off; nothing is switched or sent

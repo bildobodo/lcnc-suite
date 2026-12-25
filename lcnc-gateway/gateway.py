@@ -6144,6 +6144,26 @@ def _get_source_lock() -> asyncio.Lock:
     return _source_lock
 
 
+@contextlib.asynccontextmanager
+async def _source_turn() -> AsyncIterator[None]:
+    """_source_lock for a START, which holds the command lock. Who has it may
+    be writing a file (an upload's publish, a macro's delete, a save of the
+    switches): waited for with the command lock's door open, or a stop behind
+    this start would wait for that disk too. A stop that came in meanwhile
+    ends the start at its next write (_arrivals)."""
+    lock, turn, got = _get_source_lock(), _get_cmd_lock(), False
+    try:
+        if turn.locked() and (lock.locked() or getattr(lock, "_waiters", None)):
+            async with turn.lent():
+                got = await lock.acquire()     # (kept if the door's end is cancelled)
+        else:
+            got = await lock.acquire()
+        yield
+    finally:
+        if got:
+            lock.release()
+
+
 def _start_kind(name: str, args: Tuple[object, ...]) -> Optional[str]:
     """'mdi' / 'auto' for a command that makes the interpreter read files,
     else None. By the command's name (op(): the binding's own method name);
@@ -7514,7 +7534,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             start_ctx = None   # no new run: nothing to decide, no fence
     try:
         if claim is None and kind:
-            async with _get_source_lock():
+            async with _source_turn():
                 claim = _StartClaim(kind)
                 _source_claims.append(claim)
     except BaseException:
@@ -14896,7 +14916,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         if jog_active:
             return {"ok": False, "error": "A jog is active — release it"}
         path = os.path.join(mstate["dir"], name + ".ngc")
-        async with _get_source_lock():
+        async with _source_turn():
             try:
                 got = _macro_bytes(mstate, path)   # the list's admission (Codex R70 VP-I33)
             except _MacroOutside as e:

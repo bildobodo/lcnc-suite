@@ -562,6 +562,67 @@ class TestInTheQueue(_Wire):
                     self.assertTrue(newer["ok"], newer)
                     self.assertEqual(self.writes(), [(JC, 0, 1, 6.0)])
 
+    def test_a_stop_passes_a_start_that_waits_for_a_program_file(self):
+        """A start registers its claim under _source_lock, which an upload or a
+        save of the switches holds through its write to the disk."""
+        self.enterContext(mock.patch.object(gateway, "check_command", lambda *_a: None))
+        controller_reads(current().stat, task_mode=linuxcnc.MODE_MDI)
+        with self.http() as http, self.page(http) as ws, http.websocket_connect("/ws") as other:
+            other.send_json({"cmd": "hello", "session": "stopping"})
+            held, free = threading.Event(), threading.Event()
+
+            async def upload():
+                async with gateway._get_source_lock():
+                    held.set()
+                    while not free.is_set():
+                        await asyncio.sleep(0.002)
+            writing = http.portal.start_task_soon(upload)
+            try:
+                self.assertTrue(held.wait(2))
+                ws.send_json({**MDI, "req_id": "older"})
+                self.until(ws, lambda: gateway._get_cmd_lock()._open)
+                other.send_json({**OFF, "req_id": "stop"})
+                self.assertTrue(self.answer(other, "stop")[0]["ok"])
+            finally:
+                free.set()
+            writing.result(2)
+            older, = self.answer(ws, "older")
+            self.assertFalse(older["ok"], older)
+            self.assertNotIn("mdi", self.cmd.names())
+            self.assertFalse(gateway._get_source_lock().locked())
+            ws.send_json({**MDI, "req_id": "newer"})
+            self.assertTrue(self.answer(ws, "newer")[0]["ok"])
+            self.assertEqual([a[0] for n, a, _kw in self.cmd.calls if n == "mdi"][-1:], [MDI["text"]])
+
+    def test_a_cancel_at_the_doors_end_leaves_no_lock_behind(self):
+        """The start has the source lock and waits for the guest to leave."""
+        async def go():
+            with mock.patch.object(gateway, "_cmd_lock", None), mock.patch.object(gateway, "_source_lock", None):
+                turn, source, leave = gateway._get_cmd_lock(), gateway._get_source_lock(), asyncio.Event()
+                await source.acquire()
+
+                async def start():
+                    async with turn, gateway._source_turn():
+                        self.fail("cancelled before it")
+
+                async def stop():
+                    async with turn.stop():
+                        await leave.wait()
+                starting = asyncio.create_task(start())
+                await asyncio.sleep(0)
+                stopping = asyncio.create_task(stop())
+                await asyncio.sleep(0.01)
+                source.release()
+                await asyncio.sleep(0.01)
+                self.assertTrue(source.locked(), "the case: the start has it, the stop is still in")
+                starting.cancel()
+                await asyncio.sleep(0.01)
+                leave.set()
+                await asyncio.wait([starting, stopping], timeout=2)
+                self.assertTrue(starting.cancelled())
+                self.assertEqual((source.locked(), turn.locked()), (False, False))
+        asyncio.run(go())
+
     def test_so_is_one_behind_the_shut_door(self):
         """Codex test_r707 / test_r707_base, with two connections: the reads of
         one keep its jog in the queue, the stop of the other comes to the lock."""
