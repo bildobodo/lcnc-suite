@@ -1,5 +1,6 @@
 import { test, expect, unloadOwnPage, type Page } from "./test";
 import { ctl, MOCK, viewerBuilt } from "./ctl";
+import { POLL_TIMEOUT_MS } from "../src/cameraView";
 
 // The camera picture (CAM, plan v1 §3 + v2 §5 + v3 §3, Codex R546–R550),
 // against the mock's /camera routes and their connection LEDGER: a close,
@@ -11,7 +12,7 @@ import { ctl, MOCK, viewerBuilt } from "./ctl";
 // Mouse and keyboard only (the Firefox core runs it under BiDi).
 
 interface Entry { n: number; viewer: string | null; opened_at: number; ended_at: number | null; sent: number; status: number }
-interface Cam { ledger: Entry[]; statusLog: { viewer: string | null; at: number }[] }
+interface Cam { ledger: Entry[]; statusLog: { viewer: string | null; at: number }[]; held: number }
 
 const cam = async (op: Record<string, unknown> = {}): Promise<Cam> => (await ctl({ op: "camera", ...op })) as Cam;
 const ledger = async () => (await cam()).ledger;
@@ -209,6 +210,13 @@ test("only the status hangs: the line says the status is unknown, the stream goe
 });
 
 test("a late status answer after close and reopen is ignored", async ({ page }) => {
+  // the poll's own time limit never comes: what ends the held poll here is the
+  // close, on a slow machine too
+  await page.addInitScript((limit) => {
+    const real = window.setTimeout;
+    window.setTimeout = ((f: TimerHandler, ms?: number, ...a: unknown[]) =>
+      ms === limit ? 0 : real(f, ms, ...a)) as typeof window.setTimeout;
+  }, POLL_TIMEOUT_MS);
   await openApp(page);
   // the first poll's answer is held past the close and the reopen, and names a
   // state that would end the request (held, not timed: beside other load a
@@ -217,10 +225,11 @@ test("a late status answer after close and reopen is ignored", async ({ page }) 
                                                    reader: "mjpeg", fps_cap: 10, viewer: { state: "active", send_age_s: 0 } } }] });
   await showCamera(page);
   await recordLines(page);
-  await expect.poll(async () => (await cam()).statusLog.length).toBeGreaterThan(0);
+  await expect.poll(async () => (await cam()).held).toBe(1);
   await page.getByRole("button", { name: "Close camera" }).click();
   await page.getByRole("button", { name: "Show camera", exact: true }).click();
   await showing(page);
+  expect((await cam()).held, "the close ended its poll").toBe(0);
   await cam({ statusRelease: true });
   // the late answer has come and gone; the next polls answer the new open
   const second = open(await ledger())[0].viewer;

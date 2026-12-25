@@ -1149,7 +1149,7 @@ ctlWss.on("connection", (ws) => {
           if (m.viewer.end === true) { e.ended_at = performance.now(); clearInterval(e.timer); e.res?.end(); }
         }
       }
-      ws.send(JSON.stringify({ ok: true, op: m.op, ledger: cameraLedgerView(), statusLog: camStatusLog }));
+      ws.send(JSON.stringify({ ok: true, op: m.op, ledger: cameraLedgerView(), statusLog: camStatusLog, held: camHeld.size }));
       return;
     } else if (m.op === "refuseWs") {
       refuseWs = m.on === true;
