@@ -428,12 +428,31 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
             self.assertIsInstance(arg, ast.Name)
             # the nearest def of that name is a nested put(): only assignments,
             # a dict pop / len for the viewer cache's bound, the records' own
-            # dict and the rows just read
+            # dict and the rows just read; adopt_wcs_row: its own lock, under
+            # which nothing else is called (the test below)
             for put in [f for f in ast.walk(self.tree) if isinstance(f, ast.FunctionDef) and f.name == arg.id]:
                 calls = {ast.unparse(c.func) for c in ast.walk(put) if isinstance(c, ast.Call)}
                 self.assertLessEqual(calls, {"_viewer_init_cache.pop", "len", "next", "iter",
-                                             "_prov_cache.pop", "got.items", "_prov_rows_ensured.add"}, (put.lineno, calls))
+                                             "_prov_cache.pop", "got.items", "_prov_rows_ensured.add",
+                                             "_status_runtime.adopt_wcs_row"}, (put.lineno, calls))
         self.assertIn("_owned_store", funcs)
+
+    def test_every_body_under_the_rows_lock_is_in_memory(self):
+        """status_runtime's `_var_lock` is taken under _link_lock (M535's row):
+        whoever holds it — the poll's thread too — reads no file, says nothing
+        and takes no other lock."""
+        tree = ast.parse((HERE / "status_runtime.py").read_text(), "status_runtime.py")
+        bodies = [n for n in ast.walk(tree) if isinstance(n, ast.With)
+                  and any(ast.unparse(i.context_expr) == "self._var_lock" for i in n.items)]
+        self.assertGreaterEqual(len(bodies), 3, "fewer bodies than known — the scan lost them")
+        for w in bodies:
+            self.assertEqual(len(w.items), 1)
+            self.assertFalse([n for b in w.body for n in ast.walk(b) if isinstance(n, ast.With)], w.lineno)
+            calls = {ast.unparse(c.func) for b in w.body for c in ast.walk(b) if isinstance(c, ast.Call)}
+            self.assertLessEqual(calls, {"frozenset", "rows.items", "self.wcs_cache[index].update"}, w.lineno)
+        fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "adopt_wcs_row")
+        outside = [b for b in fn.body if not isinstance(b, (ast.With, ast.Expr))]
+        self.assertEqual(outside, [], "adopt_wcs_row does its work under that lock alone")
 
 
 class _Exited(BaseException):
