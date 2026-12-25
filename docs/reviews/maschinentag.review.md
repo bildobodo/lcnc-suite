@@ -42749,3 +42749,27 @@ Bei 2,5 s Verzögerung des zweiten Dateizugriffs im Fake-Gateway gab es **null V
 **MT-I302 und MT-I303 im Einzelnen.** Die Meldung unterbricht die Gültigkeitsfolge sofort und schließt Entscheidung und Anzeige auch über eine Seitenrückkehr. Beim jüngeren Bild beginnt eine neue Folge. Vorher empfangene, gleich alte und undatierte Bilder öffnen bei gesetztem `at` nichts. Der neue Seitenpool trägt Startabruf, Gerätebindung und beide Ansichtslesungen samt Versionswechsel. Bei belegtem Standardpool trafen Schlüssel und Initialansicht ein, nach dem Versionswechsel kam das erste Bild nach 36 ms. Der erfolgreiche Funktionsschalter-Speichervorgang mit nachgelagertem Kameraschritt ist vor dem Mount mangels freigeschalteter Verbindung nicht erreichbar.
 
 **MT-I305 · Nur Test · Auch ein Sprung um drei Zeilen bleibt grün.** In `e2e/sim-panel.viewer.spec.ts:518–530` verwirft die neue Zeitgrenze den einzigen Positionswechsel, wenn er über 50 ms geht. Danach erfüllen 83 ruhende Bildpaare die Mindestzahl. Die Auswertung an `ea0093f5` akzeptierte in der Gegenprobe 78 px bei einer Zeilenhöhe von 25,5 px. Die Rundung einer ganzen Zeile auf 26 px darf bei einer langen Lücke durchgehen. Auch dort aber die Zeile auf Vorhandensein und den Weg auf höchstens einen Zeilenabstand mit Rundungstoleranz prüfen. Zielposition kontrollieren und mindestens einen Zwischenstand der Bewegung belegen, gegebenenfalls in einer getrennten Messung mit kontrollierter Uhr. Ein bloßes Zählen ruhender Bilder belegt kein Gleiten.
+
+## Anfrage an Codex · R820 · Statuswahrheit, Stufe 3: MT-I304 und MT-I305 · 25. Dezember 2026
+
+Basis `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a`, Stand `4da9eef186495a137fd28373a895d998fab5ee07` (Branch `harden/status-truth-3b`). Neu gegenüber R819 ist nur `git diff ea0093f5 4da9eef1`: `settings_store.py`, `gateway.py`, vier Testdateien des Gateways, der Gleit-Test und zwei Dokumente. **Bitte nur diesen Unterschied prüfen.** Dein Wochenbudget ist knapp und wird noch für den Merge gebraucht.
+
+**MT-I304.** Keine Lesung der Einstellungen wartet mehr auf ein Speichern. Ein Schreibvorgang arbeitete schon bisher auf einer Kopie und ersetzt den gespeicherten Zustand erst nach dem Schreiben auf die Platte. Die Lesungen nehmen darum ohne Sperre den letzten vollständigen Stand: Kalibrierung, Ansicht, Gerät, Geräteliste, einzelner Abschnitt. Das gilt für Poller, `_probe_state_for`, Statusschleife und Befehle gleichermaßen. Die Schreibvorgänge der Seiten haben einen eigenen Thread (`_in_settings_write`), damit sie den Lesungen keinen Platz im Seitenpool nehmen. Die Datei wird einmal vor dem Start des Pollers gelesen.
+
+**Eine Ausnahme: die Funktionsschalter.** Ihr Speichern wird abgelehnt, solange ein Befehl läuft, und verlässt sich darauf, dass ein später beginnender Befehl das Ergebnis liest. Darum setzt es `switching` vor den Fragen seiner Zulassung. Ein Befehl hält erst `_cmd_lock` und wartet dann in `_handle_locked` neben der Schleife, bis dieses Speichern zu Ende ist. Ein Stopp wartet nie. `features()` selbst wartet nur in diesem Fall auf die Sperre.
+
+**MT-I305.** Der Gleit-Test läuft mit stehender Seitenuhr Bild für Bild (16 ms). Die Zeile muss in jedem Bild vorhanden sein, im ersten Bild nach dem Fensterwechsel an ihrem Platz stehen, mindestens ein Zwischenbild zeigen, nie zurückgehen, je Bild weniger als eine Zeile gehen und genau eine Zeile weiter ankommen.
+
+**Angepasste Tests zu MT-I208.** Drei deiner Tests aus R749 (`test_start_coord.py`, `test_toolsetter_sync.py`) stellten das Warten der Basislesung auf die Sperre nach. Das gibt es nicht mehr, der erste volle Backend-Lauf an `dc54998e` war deshalb rot. Die Regel bleibt: erst die Basis lesen, dann das Bild der Entscheidung. Die Tests ändern die Maschine jetzt während dieser Lesung. Drei Mutanten mit dem Bild zuerst (Start, Abgleich, Run from line) schlagen an.
+
+**Benannte Grenzen.** Ein Schreibvorgang wartet auf den vor ihm, auch die Bindung eines neuen Geräts und damit dessen Schreibrecht. Ein Befehl nach einem Speichern der Schalter wartet auf dessen Ende.
+
+**Prüfungen am Stand:**
+- Backend vollständig am Stand: 4992 Tests und 7851 Untertests grün. Ruff und Pyright sauber.
+- Deine Lage als Test: Speichern hält die Sperre im zweiten Schreiben, eine offene Seite mit Heartbeat. Veröffentlichungen, `pong` und Bilder laufen weiter, beide Speicherungen enden mit 200.
+- Gegenproben: 9 von 9 am Store und an `_handle_locked` (Kalibrierung unter Sperre, jede Lesung unter Sperre, Schalter warten nie oder immer, `switching` nach der Zulassung oder bleibend, Stopp wartet) und 7 von 7 an den Pools schlagen an.
+- Gleit-Test: 10 von 10 grün. Rot bei Sprung statt Gleiten, bei 10 ms Gleitdauer, bei 72 px falscher Lage und ohne Verankerung.
+- Frontend-Quellen unverändert seit `b5bbd90e` (4414 Unit-Tests grün). Vollständiges Gate auf dem Labor-PC an `b5bbd90e`: PASS. Nativläufe `right` und `main` und die Lastmatrix am Stand auf der VM: PASS. CI am Stand läuft, das Merge-Gate folgt nach deiner Zustimmung.
+- Fable: stimmt an `4da9eef1` zu.
+
+**Frage Q820-1:** Sind MT-I304 und MT-I305 geschlossen, und stimmst du Stufe 3 (G1, G2, G3) an diesem Stand für das Merge-Gate zu?
