@@ -491,9 +491,13 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 command = asyncio.create_task(gateway.handle_command({"cmd": "probe_run"}, True))
                 await asyncio.sleep(0.1)
                 self.assertEqual(seen, [("jog_stop", True)])
+                self.assertTrue(gateway._get_cmd_lock().locked(), "it waits with its turn: no save of the switches begins")
+                stop = gateway.handle_command({"cmd": "jog_stop"}, True)
+                self.assertTrue((await asyncio.wait_for(stop, 2))["ok"], "nor one behind the command that waits (R820)")
+                self.assertEqual(seen, [("jog_stop", True)] * 2)
                 store.switching = False
                 await asyncio.wait_for(command, 2)
-                self.assertEqual(seen[1:], [("probe_run", False)])
+                self.assertEqual(seen[2:], [("probe_run", False)])
         with a_loaded_machine():
             asyncio.run(check())
 

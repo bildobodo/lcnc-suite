@@ -14513,9 +14513,13 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
             if msg.get("cmd") not in _WS_STOP_CMDS:
                 # a save of the switches that was admitted before this command
                 # had the lock ends first (settings_store.features): waited
-                # for HERE, not in the read, which would hold up the loop
+                # for HERE, not in the read, which would hold up the loop —
+                # with the lock's door open: no stop waits for a disk, and what
+                # it passed starts no more (Codex R820 MT-I306)
                 while _settings_store.switching:
-                    await asyncio.sleep(0.005)
+                    async with _get_cmd_lock().lent():
+                        while _settings_store.switching:
+                            await asyncio.sleep(0.005)
             # the command runs on the Link published NOW (package 2b): every
             # write of it, and the tasks it starts, on that one
             with _pinned_link():

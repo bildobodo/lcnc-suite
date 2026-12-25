@@ -538,6 +538,30 @@ class TestInTheQueue(_Wire):
                 self.assertTrue(newer["ok"], newer)
                 self.assertEqual(jogs, [(JC, 0, 1, 6.0)])
 
+    def test_a_stop_passes_a_start_that_waits_for_the_switches(self):
+        """Codex R820 MT-I306: the start has its turn and waits for a save of
+        the switches on a disk that hangs; the stop goes out meanwhile, the
+        start it passed no more, a newer one does."""
+        for start in (JOG, {**JOG, "lease": 7}, FWD):
+            for stop in (STOP if start is not FWD else OFF, {"cmd": "abort"}):
+                with self.subTest(start=start, stop=stop["cmd"]), self.http() as http, self.page(http) as ws, \
+                        http.websocket_connect("/ws") as other:
+                    self.cmd.calls.clear()
+                    gateway._active_jogs.clear()
+                    other.send_json({"cmd": "hello", "session": "stopping"})
+                    with mock.patch.object(gateway._settings_store, "switching", True, create=True):
+                        ws.send_json({**start, "req_id": "older"})
+                        self.until(ws, lambda: gateway._get_cmd_lock()._open)
+                        other.send_json({**stop, "req_id": "stop"})
+                        self.assertTrue(self.answer(other, "stop")[0]["ok"])
+                        gateway._settings_store.switching = False
+                        older, = self.answer(ws, "older")
+                    ws.send_json({**JOG_Y, "req_id": "newer"})
+                    newer, = self.answer(ws, "newer")
+                    self.assertFalse(older["ok"], older)
+                    self.assertTrue(newer["ok"], newer)
+                    self.assertEqual(self.writes(), [(JC, 0, 1, 6.0)])
+
     def test_so_is_one_behind_the_shut_door(self):
         """Codex test_r707 / test_r707_base, with two connections: the reads of
         one keep its jog in the queue, the stop of the other comes to the lock."""
