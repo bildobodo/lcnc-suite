@@ -26,7 +26,7 @@ class _Disk:
         self.asked.append(key)
         self.gate.wait(5)
         got = self.answers.get(key, key)
-        if isinstance(got, Exception):
+        if isinstance(got, BaseException):
             raise got
         return got
 
@@ -71,6 +71,7 @@ class TestSideRead(unittest.TestCase):
         self.assertTrue(_until(lambda: seen.append(r.ask("b")) or seen[-1].ready))
         self.assertEqual({a.value for a in seen}, {None, "b"})
         self.assertEqual(self.disk.asked, ["a", "b"])
+        self.assertTrue(_until(lambda: not r._out))
         # back to the first: it was given up, so it is read again
         self.assertFalse(r.ask("a").ready)
         self.assertTrue(self.ready(r, "a"))
@@ -102,34 +103,59 @@ class TestSideRead(unittest.TestCase):
         self.assertEqual(len(self.disk.asked), 1)
         self.now[0] += 0.2
         r.ask("a")
-        self.assertTrue(_until(lambda: len(self.disk.asked) == 2))
+        self.assertTrue(_until(lambda: len(self.disk.asked) == 2 and not r._out))
         self.disk.answers["a"] = "back"
         self.now[0] += 2.1
         self.assertTrue(_until(lambda: r.ask("a").value == "back"))
         self.assertEqual([t for t, _f in self.said], ["side_read.failed"], "the same failure once")
 
-    def test_a_refresh_that_failed_is_no_old_value(self):
+    def test_a_value_survives_a_refresh_that_failed_and_says_so(self):
         r = self.read(refresh_s=1.0)
         self.assertTrue(self.ready(r, "a"))
         self.disk.answers["a"] = OSError("gone")
         self.now[0] += 1.0
-        self.assertTrue(_until(lambda: not r.ask("a").ready))
-        self.assertEqual(r.ask("a").value, None)
+        self.assertTrue(_until(lambda: r.ask("a").why))
+        self.assertEqual(r.ask("a"), side_read.Answer(True, "a", "OSError: gone"))
+        self.disk.answers["a"] = "back"
+        self.now[0] += 2.0
+        self.assertTrue(_until(lambda: r.ask("a") == side_read.Answer(True, "back")))
 
-    def test_a_read_that_never_comes_back_is_named_once_and_ends_nothing(self):
-        self.disk.gate.clear()
-        dead, other = self.read(), SideRead("other", lambda k: k)
-        dead.ask("a")
-        self.assertTrue(_until(lambda: self.disk.asked))
+    def test_a_read_that_never_comes_back_holds_up_no_other(self):
+        """Neither another kind nor the next key of its own: the program
+        loaded after the one on a dead share (Fable, stage 3)."""
+        gone = threading.Event()
+        self.addCleanup(gone.set)
+        dead = SideRead("table", lambda k: gone.wait(20) if k == "dead" else k, clock=lambda: self.now[0])
+        dead.ask("dead")
         self.now[0] += 4.9
-        dead.ask("a")
+        self.assertIsNone(dead.ask("dead").why)
         self.assertEqual(self.said, [])
         self.now[0] += 0.1
         for _ in range(3):
-            dead.ask("b")                 # whatever is asked meanwhile
+            self.assertEqual(dead.ask("dead").why, "no answer for 5 s")
         self.assertEqual(self.said, [("side_read.stands", {"level": "warn", "read": "table", "age_ms": 5000})])
-        self.assertTrue(_until(lambda: other.ask("x").ready))
+        self.assertTrue(self.ready(dead, "b"))
+        self.assertTrue(self.ready(SideRead("other", lambda k: k), "x"))
         self.assertTrue(all(t.daemon for t in threading.enumerate() if t.name.startswith("side-read-")))
+
+    def test_dead_reads_do_not_pile_up(self):
+        self.disk.gate.clear()
+        r = self.read()
+        for key in range(10):
+            self.assertIsNone(r.ask(key).why)
+        self.assertTrue(_until(lambda: len(self.disk.asked) == side_read.MOST))
+        time.sleep(0.02)
+        self.assertEqual(sorted(self.disk.asked), [0, 1, 2, 3])
+        self.now[0] += 5.0
+        self.assertEqual(r.ask(9).why, "no answer for 5 s")
+        self.disk.gate.set()
+        self.assertTrue(self.ready(r, 9), "one came back: its place is free")
+
+    def test_a_read_ends_whatever_it_raises(self):
+        self.disk.answers["a"] = SystemExit(1)
+        r = self.read()
+        self.assertTrue(_until(lambda: r.ask("a").why))
+        self.assertEqual(r._out, [])
 
 
 if __name__ == "__main__":
