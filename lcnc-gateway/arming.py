@@ -56,6 +56,7 @@ class CommandRight:
     received: Optional[int] = None      # its place in the Arrivals; None: no stop holds it back
     cmd: str = ""                       # the frame's command
     off_place: Optional[int] = None     # a Machine Off's place: what it holds back, itself held back by nothing
+    not_shown: Optional[str] = None     # why this frame's leased jog may not start: the status it named (S4b)
 
     def revoked(self) -> bool:
         """Was the connection disarmed, resumed or ended since the receipt?"""

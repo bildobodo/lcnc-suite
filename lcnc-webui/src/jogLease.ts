@@ -24,6 +24,10 @@
  * - the moved axis' position is not on screen or not current (status truth
  *   S4a, jogEvidence.ts): asked before every start, every change (`send()`)
  *   and every renewal — the gesture ends with its stop;
+ * - each of them names the status it was judged on (`shown`, S4b): the
+ *   gateway knows when it polled that one and moves the deadline only for a
+ *   newer one, at most 1.5 s past its poll — a picture held up in the
+ *   network is received fresh here;
  * - a start or change refused (`ok: false`) or not answered within
  *   REPLY_MS ends its gesture too (`jog_lease_end` — a stop, whatever the
  *   gate).
@@ -36,8 +40,8 @@ import { watch } from "vue";
 import { jogAxes, setRenewCheck } from "./commandDirection";
 import { jogEvidence } from "./jogEvidence";
 import { awaitReply, connected, lastSendRefusal, send, setJogLeaseFrameHandler } from "./lcncWs";
-import { OPERATOR_ERROR, type WsCommand } from "./lcnc";
-import { pushMessage, statusAgeMs } from "./ws/statusStore";
+import { OPERATOR_ERROR, type Shown, type WsCommand } from "./lcnc";
+import { pushMessage, shownStatusNumber, statusAgeMs } from "./ws/statusStore";
 import { emitTelemetry } from "./ws/telemetry";
 
 /** The renewal period (jog_lease.py JOG_RENEW_EXPECTED_S — a test holds them
@@ -68,6 +72,9 @@ export type LeaseEndHandler = (why: LeaseEnd, text: string) => void;
 
 /** The commands that begin or change a lease's jogs. */
 export type LeasedCommand = Extract<WsCommand, { cmd: "jog_cont" | "jog_cont_multi" | "jog_change" }>;
+/** … as its source writes it: the shown status is named here, in the look
+ *  that judged it. */
+export type JogOrder = LeasedCommand extends infer C ? C extends LeasedCommand ? Omit<C, "shown"> : never : never;
 
 /** `axes`: every axis this lease may still move, with the number of its last
  *  start — it leaves only when the gateway confirmed its stop and nothing
@@ -125,9 +132,11 @@ export function endAllLeases(opts: { wire: boolean } = { wire: true }): void {
  *  may still move is asked, not only the one it names; without the evidence
  *  the lease ends, a mere partial stop included. Its reply is watched. False:
  *  the gesture ended — nothing of it went out, its source heard why. */
-export function sendLeased<C extends LeasedCommand>(c: C, sendCmd: (c: C) => string | null | undefined | void): boolean {
-  const l = live.get(c.lease);
+export function sendLeased<O extends JogOrder>(order: O, sendCmd: (c: O & Shown) => string | null | undefined | void): boolean {
+  const l = live.get(order.lease);
   if (!l) return false;
+  const out = { ...order, shown: shownStatusNumber() ?? -1 };   // -1: no status — the evidence says so too
+  const c = out as LeasedCommand;
   const why = _said = jogEvidence([...new Set([...l.axes.keys(), ...jogAxes(c)])]);
   if (why !== null) {
     endFromOutside(l.id, "display", l.axes.size > 0 ? LEASE_DISPLAY_TEXT : why, l.axes.size > 0);
@@ -136,7 +145,7 @@ export function sendLeased<C extends LeasedCommand>(c: C, sendCmd: (c: C) => str
   const starts = jogAxes(c);
   const leaving = c.cmd === "jog_change" ? c.stop.filter(a => !starts.includes(a)).map(a => [a, l.axes.get(a)] as const) : [];
   for (const a of starts) l.axes.set(a, ++l.starts);
-  watchLeaseReply(c, sendCmd(c), () => { for (const [a, n] of leaving) if (l.axes.get(a) === n) l.axes.delete(a); });
+  watchLeaseReply(c, sendCmd(out), () => { for (const [a, n] of leaving) if (l.axes.get(a) === n) l.axes.delete(a); });
   return live.has(c.lease);
 }
 
@@ -193,7 +202,7 @@ function renewTick(): void {
   if (live.size === 0) return;
   const ids = [...live.keys()].slice(0, RENEW_IDS_MAX);
   _proven = new Set(ids);        // just above, in this very look
-  try { send({ cmd: "jog_renew", ids }); } finally { _proven = new Set(); }
+  try { send({ cmd: "jog_renew", ids, shown: shownStatusNumber() ?? -1 }); } finally { _proven = new Set(); }
 }
 
 function idleCheck(): void {

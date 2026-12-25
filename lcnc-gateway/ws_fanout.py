@@ -32,6 +32,7 @@ import msgspec as _msgspec
 from fastapi import WebSocket, WebSocketDisconnect
 
 import lcnc_trace as _trace
+from jog_lease import ShownStatuses
 
 # ---- Wire format ----
 # WEBUI_WIRE_FORMAT=json explicitly to debug status frames in browser DevTools.
@@ -131,6 +132,9 @@ class ClientState:
     # show_cycle`) — an older recording never becomes fresh by late wrapping.
     vis_epoch: Optional[int] = None
     show_cycle: int = 0
+    # The statuses this connection was sent (their number, poll, epoch, Link):
+    # what a leased jog names as shown is looked up here (S4b).
+    shown_sent: ShownStatuses = field(default_factory=ShownStatuses)
     session_id: Optional[str] = None  # tab-scoped UUID; basis for armed-resume across brief reconnects
     # This CONNECTION's key for protected HTTP writes (button gates BG-14,
     # Codex R204): unguessable, minted when the connection is accepted (not

@@ -86,6 +86,8 @@ export interface WsStatus {
   // display reads it from the adopted status itself (plan run-playhead B rule
   // 7); `runBasis` follows the receipt, before the frame is adopted.
   run_basis?: unknown;
+  // The gateway's number of this status and when it was published.
+  trip_basis?: { gen?: number; t_pub?: number };
 }
 
 /** Per parameter number, what the gateway knows the interpreter holds and
@@ -607,6 +609,14 @@ export function statusShownCurrent(maxAge: number = STATUS_MAX_AGE_MS): boolean 
 let _edgeAt = 0;
 /** What the state words and the gates go by (statusWatch.ts). */
 export const statusCurrent = ref(false);
+
+/** The number of the status the page shows (`trip_basis.gen` of the adopted
+ *  frame): what a jog names so that the gateway can tell how old it is;
+ *  undefined before the first. */
+export function shownStatusNumber(): number | undefined {
+  const gen = status.value?.trip_basis?.gen;
+  return typeof gen === "number" ? gen : undefined;
+}
 
 /** The newest status data RECEIVED on this connection — the one that still
  *  waits for its frame, else the adopted one; undefined before the first. For

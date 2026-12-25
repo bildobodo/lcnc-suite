@@ -33,7 +33,8 @@ vi.mock("./jogEvidence", () => ({
   jogEvidence: (axes: number[]) => { asked.push([...axes].sort()); return typeof shown === "string" && (frozen === null || axes.includes(frozen)) ? shown : null; },
 }));
 let frozen: number | null = null;               // … for this axis only
-vi.mock("./ws/statusStore", () => ({ statusAgeMs: () => 5, pushMessage: (_k: number, text: string) => { messages.push(text); } }));
+let number: number | undefined = 41;            // the shown status' number
+vi.mock("./ws/statusStore", () => ({ statusAgeMs: () => 5, shownStatusNumber: () => number, pushMessage: (_k: number, text: string) => { messages.push(text); } }));
 vi.mock("./ws/telemetry", () => ({ emitTelemetry: () => {} }));
 
 const lease = await import("./jogLease");
@@ -54,7 +55,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   wire.length = 0; refusals.length = 0; messages.length = 0; replies.clear();
   connected.value = true;
-  shown = null; frozen = null; asked.length = 0;
+  shown = null; frozen = null; number = 41; asked.length = 0;
   lease._resetJogLeasesForTest();
 });
 afterEach(() => { lease._resetJogLeasesForTest(); vi.useRealTimers(); });
@@ -64,17 +65,17 @@ describe("renewal from the main thread's timer", () => {
     const a = gesture();
     vi.advanceTimersByTime(lease.RENEW_MS);
     expect(refusals, "in its look").toEqual([null]);
-    expect(sendRefusal({ cmd: "jog_renew", ids: [a.id] }), "alive, not proven now").not.toBeNull();
+    expect(sendRefusal({ cmd: "jog_renew", ids: [a.id], shown: 41 }), "alive, not proven now").not.toBeNull();
   });
   it("one jog_renew every RENEW_MS names every live lease, none once they ended", () => {
     const a = gesture("a");
     const b = gesture("b");
     expect(b.id).toBeGreaterThan(a.id);
     vi.advanceTimersByTime(lease.RENEW_MS * 3);
-    expect(renewals()).toEqual(Array(3).fill({ cmd: "jog_renew", ids: [a.id, b.id] }));
+    expect(renewals()).toEqual(Array(3).fill({ cmd: "jog_renew", ids: [a.id, b.id], shown: 41 }));
     lease.endLease(a.id);
     vi.advanceTimersByTime(lease.RENEW_MS);
-    expect(renewals()[renewals().length - 1]).toEqual({ cmd: "jog_renew", ids: [b.id] });
+    expect(renewals()[renewals().length - 1]).toEqual({ cmd: "jog_renew", ids: [b.id], shown: 41 });
     lease.endLease(b.id);
     const n = renewals().length;
     vi.advanceTimersByTime(lease.RENEW_MS * 5);
@@ -210,6 +211,15 @@ describe("the position on screen (status truth S4a, Codex R807 MT807-03)", () =>
     expect(g.outside).toEqual([{ why: "display", text: "Position not shown" }]);
   });
 
+  it("every frame names the status it was judged on, as it is then (S4b)", () => {
+    const g = gesture("pad");
+    cont(g.id, X);
+    number = 42; vi.advanceTimersByTime(lease.RENEW_MS);
+    number = 43; change(g.id, [X], [{ axis: Y, vel: 1 }]);
+    number = undefined; vi.advanceTimersByTime(lease.RENEW_MS);
+    expect(wire.map(c => [c.cmd, c.shown])).toEqual([["jog_cont", 41], ["jog_renew", 42], ["jog_change", 43], ["jog_renew", -1]]);
+  });
+
   it("a renewal without it: the lease ends once with its stop; another one goes on", () => {
     const left = gesture("left"), right = gesture("right");
     cont(left.id, X); cont(left.id, Y); cont(right.id, Z);
@@ -217,7 +227,7 @@ describe("the position on screen (status truth S4a, Codex R807 MT807-03)", () =>
     vi.advanceTimersByTime(lease.RENEW_MS * 3);
     expect(left.ends).toHaveLength(1);
     expect(left.outside).toEqual([{ why: "display", text: lease.LEASE_DISPLAY_TEXT }]);
-    expect(renewals()).toEqual(Array(3).fill({ cmd: "jog_renew", ids: [right.id] }));
+    expect(renewals()).toEqual(Array(3).fill({ cmd: "jog_renew", ids: [right.id], shown: 41 }));
   });
 
   it.each([

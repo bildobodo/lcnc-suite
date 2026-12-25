@@ -36,7 +36,7 @@ import gateway  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
-from link_fixture import current  # noqa: E402
+from link_fixture import current, shown_now  # noqa: E402
 from test_admission_fields import ws_endpoint_task  # noqa: E402
 from test_button_gates import _RecordingCmd, _payload, _run, controller_reads  # noqa: E402
 from test_button_gates_d import _Writer  # noqa: E402
@@ -72,7 +72,8 @@ class _Lease(_Writer):
 
     # --- the reader's receipt and the lease's clock ----------------------
     def receive(self, msg, ck=None):
-        gateway._receive_jog_lease(ck or self.ck, msg)
+        """As the reader does, for a page that shows the status of now."""
+        gateway._receive_jog_lease(ck or self.ck, msg, shown_now())
         return msg
 
     def lease(self, lease_id, ck=None):
@@ -236,7 +237,7 @@ class TestTheExpiry(_Lease):
         self.assertEqual(self.notes, [(self.ck, {"type": "jog_lease_expired", "id": 1, "axes": [0, 1],
                                                  "stop_failed": []})])
         self.assertIsNone(self.lease(1), "forgotten — and its id stays dead")
-        self.assertEqual(gateway._jog_leases.renew(self.ck, [1], time.monotonic()), [1])
+        self.assertEqual(gateway._jog_leases.renew(self.ck, [1], time.monotonic(), shown_now()), [1])
 
     def test_an_expired_lease_leaves_an_axis_another_gesture_took(self):
         """Codex R425 MT425-01: A's lease runs out while B already took the
@@ -775,6 +776,8 @@ class _Ws(unittest.TestCase):
         # arm() waits for the first status: never one an earlier test left (an
         # E-Stop of it refused the first jog, by the order of the files — R689)
         self.enterContext(mock.patch.object(gateway, "_shared_status", None))
+        # … nor its publication: a status of another Link is none a jog may name
+        self.enterContext(mock.patch.object(gateway, "_published", None))
         saved = link_fixture.snapshot()
         self.addCleanup(link_fixture.restore, saved)
         orig = (gateway._get_lcnc_pid, gateway._nml_connectable, gateway.handle_command)
@@ -860,11 +863,19 @@ class _Ws(unittest.TestCase):
             if until is not None and until(f):
                 break
 
+    def shown(self):
+        """The newest status this page has read: what it shows."""
+        return next((f["trip_basis"]["gen"] for f in reversed(self.frames) if "trip_basis" in f), None)
+
     def arm(self, ws):
+        # from here this socket sends as the page does: a jog's frame names
+        # the status it shows, unless the test says another one
+        raw = ws.send_json
+        ws.send_json = lambda m: raw({"shown": self.shown(), **m} if "lease" in m or "ids" in m else m)
         ws.send_json({"cmd": "hello", "session": "jog-lease", "resume_armed": False})
         ws.send_json({"cmd": "arm", "armed": True})
         self.pump(ws, 8.0, until=lambda f: gateway._shared_status is not None and any(
-            g.get("type") == "reply" and g.get("armed") is True for g in self.frames))
+            g.get("type") == "reply" and g.get("armed") is True for g in self.frames) and self.shown() is not None)
         self.assertIsNotNone(gateway._shared_status, "no status within 8 s")
         self.conn_key = next(c.conn_key for c in gateway._clients.values())
 
@@ -918,6 +929,56 @@ class TestTheReceiptAnchor(_Ws):
             ws.send_json({"cmd": "jog_lease_end", "lease": 3, "req_id": "e3"})
             self.pump(ws, 2.0, until=lambda f: f.get("req_id") == "e3")
             self.assertEqual(self.writes()[-1], (JS, 0, 0))
+
+    def test_a_picture_that_stands_ends_the_jog_although_it_is_renewed(self):
+        """S4b: the page's timer runs, its picture does not move on."""
+        with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            self.arm(ws)
+            stands = self.shown()
+            ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1, "req_id": "j1"})
+            t0, shown = time.monotonic(), self.shown
+            self.shown = lambda: stands
+            self.pump(ws, 3.0, renew=[1], until=lambda f: f.get("type") == "jog_lease_expired")
+            self.shown = shown
+            self.assertTrue(self.reply("j1")["ok"])
+            self.assertEqual(self.frames[-1].get("type"), "jog_lease_expired")
+            self.assertLess(time.monotonic() - t0, jog_lease.JOG_LEASE_TTL_S + 0.6)
+            self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
+
+    def test_a_status_this_page_was_not_sent_starts_nothing(self):
+        with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            self.arm(ws)
+            for n, shown in ((1, None), (2, self.shown() + 100000), (3, -1)):
+                with self.subTest(shown=shown):
+                    ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": n, "shown": shown,
+                                  "req_id": f"n{n}"})
+                    self.pump(ws, 2.0, until=lambda f, n=n: f.get("req_id") == f"n{n}")
+                    r = self.reply(f"n{n}")
+                    self.assertFalse(r["ok"])
+                    self.assertNotIn("expired", r, "the page did not hang")
+            self.assertEqual(self.reply("n2")["error"], jog_lease.JOG_NOT_SHOWN)
+            self.assertEqual(self.writes(), [])
+            # a status sent before the page was hidden is none of the epoch after it
+            before = self.shown()
+            ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 7})
+            ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 4, "shown": before, "req_id": "n4"})
+            self.pump(ws, 2.0, until=lambda f: f.get("req_id") == "n4")
+            self.assertEqual(self.reply("n4")["error"], jog_lease.JOG_NOT_SHOWN)
+            self.pump(ws, 2.0, until=lambda f: f.get("vis_epoch") == 7)
+            ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 5, "req_id": "n5"})
+            self.pump(ws, 2.0, until=lambda f: f.get("req_id") == "n5")
+            self.assertTrue(self.reply("n5")["ok"], self.reply("n5"))
+
+    def test_a_change_that_names_no_status_of_this_page_only_stops(self):
+        with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+            self.arm(ws)
+            ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1, "req_id": "j1"})
+            self.pump(ws, 2.0, until=lambda f: f.get("req_id") == "j1", renew=[1])
+            ws.send_json({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": [{"axis": 1, "vel": 5.0}],
+                          "shown": self.shown() + 100000, "req_id": "c1"})
+            self.pump(ws, 2.0, until=lambda f: f.get("req_id") == "c1", renew=[1])
+            self.assertEqual(self.reply("c1").get("error"), jog_lease.JOG_NOT_SHOWN)
+            self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
 
     def test_late_renewals_revive_nothing(self):
         with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:

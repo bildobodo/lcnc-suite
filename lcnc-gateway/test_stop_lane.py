@@ -21,6 +21,7 @@ import gateway  # noqa: E402
 import jog_lease  # noqa: E402
 import lcnc_trace  # noqa: E402
 import link_fixture  # noqa: E402
+from link_fixture import shown_now  # noqa: E402
 from ws_fanout import ClientState  # noqa: E402
 
 
@@ -260,8 +261,8 @@ class TestArrivalTransaction(_Lane):
         async def body():
             a, b = self.client(1), self.client(2)
             now = time.monotonic()
-            gateway._receive_jog_lease(a.conn_key, {"cmd": "jog_cont", "lease": 3})
-            gateway._receive_jog_lease(b.conn_key, {"cmd": "jog_cont", "lease": 7})
+            gateway._receive_jog_lease(a.conn_key, {"cmd": "jog_cont", "lease": 3}, shown_now())
+            gateway._receive_jog_lease(b.conn_key, {"cmd": "jog_cont", "lease": 7}, shown_now())
             self.assertTrue(gateway._jog_leases.is_live((b.conn_key, 7), now))
             gateway._stop_arrival("abort", 1, a, {"cmd": "abort"})
             self.assertFalse(gateway._jog_leases.is_live((a.conn_key, 3), time.monotonic()))
@@ -286,7 +287,7 @@ class TestArrivalTransaction(_Lane):
                                    lambda by: (voids.append(by), real_void(by))[1]):
                 j1 = gateway._stop_arrival("abort", 1, a, {"cmd": "abort", "req_id": "x1"})
                 await asyncio.sleep(0.05)   # the lane takes j1 and waits for the lock
-                gateway._receive_jog_lease(b.conn_key, {"cmd": "jog_cont", "lease": 9})
+                gateway._receive_jog_lease(b.conn_key, {"cmd": "jog_cont", "lease": 9}, shown_now())
                 self.queue(b, {"cmd": "mdi", "req_id": "between"})
                 j2 = gateway._stop_arrival("abort", 2, b, {"cmd": "abort", "req_id": "x2"})
                 j3 = gateway._stop_arrival("abort", 1, a, {"cmd": "abort", "req_id": "x3"})

@@ -46,6 +46,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import itertools
 import sys
 import threading
 import time
@@ -58,6 +59,7 @@ import linuxcnc
 
 import err_client
 import gateway
+from jog_lease import Shown
 from lcnc_iface import OPTIONAL_STAT_FIELDS, STAT_FIELDS
 
 
@@ -470,6 +472,15 @@ def swap_connection(conn: Optional[FakeConnection]) -> None:
     """Replace the connection NOW (mid-test — a reconnect, a revocation);
     the test's earlier connect_fake / disconnect restores at its end."""
     _install(conn)
+
+
+_shown_numbers = itertools.count(1)
+
+
+def shown_now() -> Shown:
+    """What a jog's frame names in a test that is not about the picture: a
+    status newer than every one before it, polled now (S4b)."""
+    return Shown(next(_shown_numbers), time.monotonic())
 
 
 def is_connected() -> bool:

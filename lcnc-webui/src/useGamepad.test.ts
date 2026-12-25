@@ -72,7 +72,7 @@ afterEach(() => { _resetJogLeasesForTest(); vi.useRealTimers(); });
 
 // Since P1b every continuous jog names its gesture's lease (jogLease.ts) and
 // its end is that lease's end — the gateway stops the axes it still owns.
-const cont = (axis: number, vel: number) => ({ cmd: "jog_cont", axis, vel, lease: expect.any(Number) });
+const cont = (axis: number, vel: number) => ({ cmd: "jog_cont", axis, vel, lease: expect.any(Number), shown: expect.any(Number) });
 const leaseOf = (c: WsCommand | undefined): number => (c as { lease: number }).lease;
 const endOf = (c: WsCommand | undefined) => ({ cmd: "jog_lease_end", lease: leaseOf(c) });
 
@@ -254,7 +254,7 @@ describe("useGamepad switched on (settings split package 3, Codex R335)", () => 
 describe("useGamepad jog leases (P1b, plan v3 — Codex R423–R426)", () => {
   const RT = 7;   // the W3C right trigger, mapped to the dead man in setup(…, true)
   const change = (lease: number, stop: number[], axes: { axis: number; vel: number }[]) =>
-    ({ cmd: "jog_change", lease, stop, axes });
+    ({ cmd: "jog_change", lease, stop, axes, shown: expect.any(Number) });
 
   it("a reversal inside one stick gesture is ONE change under the same lease", () => {
     const { sent, tick, pad: p } = setup(0);

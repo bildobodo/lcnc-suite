@@ -70,6 +70,9 @@ export type ParamPurpose = "probe" | "surface" | "toolsetter";
  *  off the gateway refuses them, its stops excepted. Only the commands the
  *  gamepad sends declare it (the gateway's `features.GAMEPAD_COMMANDS`). */
 export interface Via { via?: "gamepad" }
+/** The number of the status on the screen (`trip_basis.gen`): a jog under a
+ *  lease names the picture it goes by (jogLease.ts; gateway jog_lease.py). */
+export type Shown = { shown: number };
 /** The start question's fields (start message, Codex R502–R504): the page's
  *  attempt, the load it shows, its claim of its OWN check and — only from
  *  the dialog or the run-from-line hold — the consent naming the gateway's
@@ -118,19 +121,19 @@ export type WsCommand =
   // here: every continuous jog the WebUI sends carries one (the gateway takes
   // a lease-less jog from a script); the gateway stops it when the page's
   // main thread stops renewing it
-  | ({ cmd: "jog_cont"; axis: number; vel: number; lease: number } & Via)
+  | ({ cmd: "jog_cont"; axis: number; vel: number; lease: number } & Shown & Via)
   | ({ cmd: "jog_incr"; axis: number; vel: number; distance: number } & Via)
   | ({ cmd: "jog_stop"; axis: number } & Via)
   // Jogging (multi axis)
-  | { cmd: "jog_cont_multi"; axes: { axis: number; vel: number }[]; lease: number }
+  | ({ cmd: "jog_cont_multi"; axes: { axis: number; vel: number }[]; lease: number } & Shown)
   | { cmd: "jog_incr_multi"; axes: { axis: number; vel: number; distance: number }[] }
   | ({ cmd: "jog_stop_multi"; axes: number[] } & Via)
   // The jog lease (P1b): a change inside one gesture — the stops of axes the
   // lease owns, then new jogs under it — and the gesture's end; both STOPS.
   // The renewal is a reader frame from the main thread only (jogLease.ts).
-  | ({ cmd: "jog_change"; lease: number; stop: number[]; axes: { axis: number; vel: number }[] } & Via)
+  | ({ cmd: "jog_change"; lease: number; stop: number[]; axes: { axis: number; vel: number }[] } & Shown & Via)
   | ({ cmd: "jog_lease_end"; lease: number } & Via)
-  | { cmd: "jog_renew"; ids: number[] }
+  | ({ cmd: "jog_renew"; ids: number[] } & Shown)
   // Spindle
   | { cmd: "spindle_forward"; speed: number }
   | { cmd: "spindle_reverse"; speed: number }

@@ -118,8 +118,20 @@ class SimulatorClient:
         self.mute = threading.Event()
         self.last_beat = None
 
+    def shown(self):
+        """The number of the newest status this client received — what a held
+        jog names, as the page names the status it shows (S4b)."""
+        # without the record lock: `request` sends while it holds it (`mark`)
+        last = self.basis_history[-1:]
+        return (last[0][1] or {}).get("gen") if last else None
+
     def send(self, command):
+        """A leased jog and its renewal name the newest status received, unless
+        the case names one itself."""
         from websockets.exceptions import ConnectionClosed
+        if (command.get("cmd") == "jog_renew" or "lease" in command and command.get("cmd") != "jog_lease_end") \
+                and "shown" not in command and (shown := self.shown()) is not None:
+            command = {**command, "shown": shown}
         try:
             self.ws.send(json.dumps(command))
         except (ConnectionClosed, OSError) as e:

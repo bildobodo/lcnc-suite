@@ -2885,6 +2885,7 @@
      "members": [
       "axes",
       "lease",
+      "shown",
       "stop",
       "via"
      ]
@@ -2894,6 +2895,7 @@
      "members": [
       "axis",
       "lease",
+      "shown",
       "vel",
       "via"
      ]
@@ -2902,7 +2904,8 @@
      "id": "cmd:jog_cont_multi",
      "members": [
       "axes",
-      "lease"
+      "lease",
+      "shown"
      ]
     },
     {
@@ -2930,7 +2933,8 @@
     {
      "id": "cmd:jog_renew",
      "members": [
-      "ids"
+      "ids",
+      "shown"
      ]
     },
     {

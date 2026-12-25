@@ -1498,6 +1498,9 @@ _JOG_VEL = Num(lo=lambda l: _neg(_max_jog(l)), hi=_max_jog, clamp=True, required
 #: a continuous jog's lease id (P1b): optional — a client without leases
 #: (a script) keeps the jog-until-stop contract; the WebUI always sends one
 _LEASE = Num(lo=1, hi=SAFE_INT_MAX, integer=True)
+# the status the page shows while it jogs under a lease: the number of the
+# adopted frame (`trip_basis.gen`; jog_lease.py ShownStatuses judges it)
+_SHOWN = Num(lo=0, hi=SAFE_INT_MAX, integer=True)
 _TOOL = Num(lo=0, hi=TOOL_NUMBER_MAX, integer=True, required=True)
 _POCKET = Num(lo=0, hi=TOOL_NUMBER_MAX, integer=True)
 _TOOL_FIELDS: Dict[str, object] = {"pocket": _POCKET, "z_offset": Num(), "diameter": Num(lo=0),
@@ -1528,14 +1531,14 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     # -max, not 0. A velocity of 0 stays valid and unchanged (N4: what the
     # controller does with it is not verified here).
     "jog_cont":  {"axis": Num(lo=0, hi=_axis_index, integer=True, required=True), "vel": _JOG_VEL,
-                  "lease": _LEASE},
+                  "lease": _LEASE, "shown": _SHOWN},
     "jog_incr":  {"axis": Num(lo=0, hi=_axis_index, integer=True, required=True), "vel": _JOG_VEL,
                   "distance": Num(required=True)},
     # the stops: a payload that fails here is WIDENED, never refused
     # (gateway dispatch, widen_stop — N5)
     "jog_stop":  {"axis": Num(lo=0, hi=_axis_index, integer=True, required=True)},
     "jog_cont_multi":  {"axes": Seq(max_len=_axis_count, required=True, item=_jog_entry(False), min_len=1),
-                        "lease": _LEASE},
+                        "lease": _LEASE, "shown": _SHOWN},
     "jog_incr_multi":  {"axes": Seq(max_len=_axis_count, required=True, item=_jog_entry(True), min_len=1)},
     "jog_stop_multi":  {"axes": Seq(max_len=_axis_count, required=True,
                                     item=Num(lo=0, hi=_axis_index, integer=True))},
@@ -1549,7 +1552,8 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     "jog_change": {"lease": Num(lo=1, hi=SAFE_INT_MAX, integer=True, required=True),
                    "stop": Seq(max_len=_axis_count, required=True,
                                item=Num(lo=0, hi=_axis_index, integer=True)),
-                   "axes": Seq(max_len=_axis_count, required=True, item=_jog_entry(False))},
+                   "axes": Seq(max_len=_axis_count, required=True, item=_jog_entry(False)),
+                   "shown": _SHOWN},
     "jog_lease_end": {"lease": Num(lo=1, hi=SAFE_INT_MAX, integer=True, required=True)},
     # --- homing per AXIS (package 3a F-HOME.S2b; operator Q349-1): the strip's
     #     wire index; the gateway names the joint from the declared mapping

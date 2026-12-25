@@ -30,6 +30,7 @@ import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
+from link_fixture import shown_now  # noqa: E402
 from test_button_gates import _payload, controller_reads  # noqa: E402
 from test_write_right import _replace_link, _Right, _Wire, _settled  # noqa: E402
 from test_jog_lease_gateway import JC, JS  # noqa: E402
@@ -151,7 +152,7 @@ class TestTheOrderOfArrival(_Right):
             else:
                 gateway._write_right.set(gateway._receipt_right(by, what["cmd"]))
                 if "lease" in what:
-                    gateway._receive_jog_lease(by.conn_key, what)
+                    gateway._receive_jog_lease(by.conn_key, what, shown_now())
                 r = await gateway.handle_command(what, by.armed, by.conn_key)
             done[i] = len(self.log)
             return r
@@ -250,7 +251,7 @@ class TestPassedByAStop(_Right):
     def passed(self, msg, stop=STOP, before=()):
         async def arrive(what):
             gateway._write_right.set(gateway._receipt_right(self.writer, what["cmd"]))
-            gateway._receive_jog_lease(self.ck, what)
+            gateway._receive_jog_lease(self.ck, what, shown_now())
             return await gateway.handle_command(what, True, self.ck)
 
         async def go():
@@ -354,7 +355,7 @@ class _Arrived(_Right):
             for msg in frames:
                 rights.append(gateway._receipt_right(self.writer, msg["cmd"]))
                 if "lease" in msg:
-                    gateway._receive_jog_lease(self.ck, msg)
+                    gateway._receive_jog_lease(self.ck, msg, shown_now())
             for i in order:
                 gateway._write_right.set(rights[i])
                 replies[i] = await gateway.handle_command(frames[i], True, self.ck)
@@ -1166,7 +1167,7 @@ class TestEveryStopHasItsThread(_Right):
         async def go():
             gateway._write_right.set(gateway._receipt_right(self.writer))
             if not running_program:
-                gateway._receive_jog_lease(self.ck, LEASED)
+                gateway._receive_jog_lease(self.ck, LEASED, shown_now())
                 self.assertTrue((await gateway.handle_command(LEASED, True, self.ck))["ok"])
             self.cmd.calls.clear()
             loop = asyncio.get_running_loop()
@@ -1294,7 +1295,7 @@ class TestEveryStopHasItsThread(_Right):
                 self.cmd.calls.clear()
 
                 def send(msg):
-                    gateway._receive_jog_lease(self.ck, msg)
+                    gateway._receive_jog_lease(self.ck, msg, shown_now())
                     if name == "expired" and msg is not LEASED:
                         gateway._jog_leases.get((self.ck, 3)).deadline = time.monotonic() - 0.001
                     gateway._cmd_lock = None

@@ -178,7 +178,7 @@ import arming as _arming
 from rfl_spindle import Image as SpindleImage, Record as SpindleRecord, SpindleBook, image_of as spindle_image_of
 import jog_lease as _jog_lease_mod
 import soft_limit as _sl
-from jog_lease import LeaseTable as _LeaseTable, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK
+from jog_lease import LeaseTable as _LeaseTable, Shown, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK, JOG_NOT_SHOWN
 from command_lock import CommandLock
 import status_runtime as _status_runtime_mod
 from status_runtime import PollFailed, StatusPayload
@@ -9243,8 +9243,16 @@ DIAGONAL_BEFORE_HOMING = "Diagonal jog after Home All"
 
 def _lease_refused(why: str) -> Dict[str, Any]:
     """A leased start refused for its lease: `expired` only when the lease is
-    dead (the page names it "page delayed"), never for a Link change."""
+    dead (the page names it "page delayed"), never for a Link change or for
+    the status it named (_not_shown)."""
     return {"ok": False, "error": why, **({"expired": True} if why == JOG_LEASE_DEAD else {})}
+
+
+def _not_shown() -> Optional[str]:
+    """Why the running command's leased jog may not start: the status its
+    frame named as shown (S4b, judged at the receipt)."""
+    right = _write_right.get()
+    return right.not_shown if isinstance(right, _arming.CommandRight) else None
 
 
 def _lease_write_refusal(lease_key: Tuple[str, int]) -> Optional[str]:
@@ -10069,7 +10077,7 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
     its gesture already wrote is stopped in ONE place, handle_command's
     _end_refused_start."""
     if lease_key is not None:
-        why = _lease_write_refusal(lease_key)
+        why = _not_shown() or _lease_write_refusal(lease_key)
         if why:
             return _lease_refused(why)
     right, axes = _write_right.get(), frozenset(axis for axis, _vel, _dist in entries)
@@ -10659,6 +10667,15 @@ def _on_lease_timer(key: Tuple[str, int]) -> None:
     task.add_done_callback(_retrieve_task_exc)
 
 
+def _lease_figures(lease: "_jog_lease_mod.Lease") -> Dict[str, Any]:
+    """How a gesture's renewals went, for the trace: whether a jog ended by a
+    real gap or by a limit too tight for this screen is read from these."""
+    return {"renewals": lease.renewals, "repeats": lease.repeats,
+            "least_left_ms": None if lease.least_left is None else round(lease.least_left * 1000),
+            "oldest_shown_ms": round(lease.oldest_shown * 1000),
+            "age_ms": round((time.monotonic() - lease.began) * 1000)}
+
+
 async def _expire_jog_lease(lease: "_jog_lease_mod.Lease") -> None:
     """No renewal reached the gateway by the deadline: stop exactly the axes
     still booked under this lease (after `_cmd_lock`, behind a write in
@@ -10694,8 +10711,7 @@ async def _expire_jog_lease(lease: "_jog_lease_mod.Lease") -> None:
             result = {"stopped": [], "failed": owed}
     _trace.emit("jog.lease_expired", level="warn" if (result["stopped"] or result["failed"]) else "info",
                 lease=key[1], stopped=result["stopped"], failed=result["failed"],
-                late_ms=late_ms, renewals=lease.renewals, ended_by=lease.ended_by,
-                age_ms=round((time.monotonic() - lease.began) * 1000))
+                late_ms=late_ms, ended_by=lease.ended_by, **_lease_figures(lease))
     _jog_leases.forget(key)
     await _notify_lease_owner(key[0], {"type": "jog_lease_expired", "id": key[1],
                                        "axes": result["stopped"], "stop_failed": result["failed"],
@@ -10713,41 +10729,56 @@ async def _notify_lease_owner(conn_key: str, frame: Dict[str, Any]) -> None:
             return
 
 
-def _receive_jog_lease(conn_key: str, msg: Dict[str, Any]) -> None:
+def _shown_status(client: "ClientState", msg: Dict[str, Any]) -> Optional[Shown]:
+    """The status a jog frame names as shown on its screen, as THIS connection
+    was sent it in its visibility epoch, under the published Link (S4b)."""
+    return client.shown_sent.named(msg.get("shown"), client.vis_epoch, current_link())
+
+
+def _receive_jog_lease(conn_key: str, msg: Dict[str, Any], shown: Optional[Shown]) -> Optional[str]:
     """The reader read a frame of the jog lease (P1b) — the deadline's
     ANCHOR is now: a start or change under a new id begins its lease (and
     its timer); under a live one it is a renewal; `jog_lease_end` ends the
     lease at once, so a start of it still queued is refused at its write.
-    Payload faults are the dispatcher's (a malformed lease begins nothing)."""
+    Payload faults are the dispatcher's (a malformed lease begins nothing).
+    Returns why THIS frame's jog may not start although its lease may live:
+    the status it names as `shown` is unknown or too old (S4b) — its stops
+    are written all the same."""
     cmd = msg.get("cmd")
     lease_id = _jog_lease_mod.lease_id_of(msg.get("lease"))
     if lease_id is None:
         if cmd == "jog_lease_end":
             for lz in _jog_leases.leases_of(conn_key):
                 _jog_leases.end(lz.key)
-        return
+        return None
     if cmd == "jog_lease_end":
         _jog_leases.end((conn_key, lease_id))
-        return
+        return None
     before = _jog_leases.get((conn_key, lease_id))
-    lease, why = _jog_leases.receive_start(conn_key, lease_id, current_link(), time.monotonic())
+    now = time.monotonic()
+    lease, why = _jog_leases.receive_start(conn_key, lease_id, current_link(), now, shown)
+    if why == JOG_NOT_SHOWN:
+        _trace.emit("jog.not_shown", level="warn", lease=lease_id, cmd=cmd, named=msg.get("shown"),
+                    age_ms=None if shown is None else round((now - shown.t_poll) * 1000))
+        return why
     if lease is not None and before is None:
-        _arm_lease_timer(lease, _jog_leases.ttl)
+        _arm_lease_timer(lease, lease.deadline - now)
         _trace.emit("jog.lease_begin", level="info", lease=lease_id, cmd=cmd)
     elif why:
         _trace.emit("jog.lease_dead_frame", level="info", lease=lease_id, cmd=cmd)
+    return None
 
 
-def _receive_jog_renew(conn_key: str, msg: Dict[str, Any]) -> List[int]:
-    """A `jog_renew` frame READ now: every live lease named gets now + TTL;
-    the dead ids are returned (the reader answers them — nothing revives a
+def _receive_jog_renew(conn_key: str, msg: Dict[str, Any], shown: Optional[Shown]) -> List[int]:
+    """A `jog_renew` frame READ now: every live lease named moves its deadline
+    when `shown` is newer than its last status (LeaseTable.renew); the dead ids are returned (the reader answers them — nothing revives a
     dead lease). A malformed frame renews nothing (traced): its leases run
     out, the safe direction."""
     ids = _jog_lease_mod.parse_renew_ids(msg.get("ids"))
     if ids is None:
         _trace.emit("jog.renew_malformed", level="warn", kind=type(msg.get("ids")).__name__)
         return []
-    return _jog_leases.renew(conn_key, ids, time.monotonic())
+    return _jog_leases.renew(conn_key, ids, time.monotonic(), shown)
 
 
 def _end_client_leases(conn_key: Optional[str], *, why: str, drop: bool = False) -> List[int]:
@@ -15634,7 +15665,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         entries = [(finite_int(e["axis"], lo=0), finite_float(e["vel"]), None) for e in msg["axes"]]
         if not entries:
             return {"ok": True}
-        why = _lease_write_refusal(key)
+        why = _not_shown() or _lease_write_refusal(key)
         if why:
             return _lease_refused(why)
         off = _command_feature_refusal("jog_cont", {"via": msg["via"]} if "via" in msg else {})
@@ -15672,8 +15703,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
             failed += result["failed"]
             if lease is not None:
                 _trace.emit("jog.lease_end", level="info", lease=key[1], stopped=result["stopped"],
-                            failed=result["failed"], renewals=lease.renewals,
-                            age_ms=round((time.monotonic() - lease.began) * 1000))
+                            failed=result["failed"], **_lease_figures(lease))
             # its own stop ran (a failed write is said in the reply): settled
             _settle_lease(key)
         if failed:
@@ -22218,6 +22248,9 @@ async def ws_endpoint(ws: WebSocket):
                         status_data: Any = _msgspec.Raw(pub.data_msgpack)
                     else:
                         status_data = pub.status_dict.copy() if pub.status_dict else st.__dict__.copy()
+                    # recorded in the epoch the connection is in: the page may
+                    # decide by this frame, and a jog may name it as shown
+                    _vis_now = _vis_fresh and client.vis_epoch == _vis_epoch_sel
                     # Envelope assembly moved to ws_fanout.build_status_envelope
                     # (M3): safety metadata is named in the call — when trip /
                     # stale / config-warning state rides the frame, it's visible
@@ -22256,7 +22289,7 @@ async def ws_endpoint(ws: WebSocket):
                         probe_results=client.probe_results,
                         rfl_status=_rfl_status,
                         rfl_spindle_open=_rfl_spindles.shown(),
-                        vis_epoch=(_vis_epoch_sel if _vis_fresh and client.vis_epoch == _vis_epoch_sel else None),
+                        vis_epoch=(_vis_epoch_sel if _vis_now else None),
                     )
 
                     # F-G5X step 1: the coordinate basis of this cycle (small;
@@ -22408,6 +22441,10 @@ async def ws_endpoint(ws: WebSocket):
                         if client_id in _clients:
                             _clients[client_id].send_pending = True
                         _send_why = None
+                        # noted before the send's await: the page may name it
+                        # before this loop runs again
+                        if pub.t_poll is not None and _vis_now:
+                            client.shown_sent.sent(pub.gen, pub.t_poll, _vis_epoch_sel, pub.link)
                         try:
                             _prev_encode_ms, _bytes_sent = await ws_send_measured(ws, status_msg)
                         except asyncio.CancelledError:
@@ -22755,7 +22792,8 @@ async def ws_endpoint(ws: WebSocket):
                 # THIS frame's right, taken at its receipt — for what the
                 # reader handles itself, for every task it starts here, and
                 # with the command into the queue (admission package stage 3a)
-                _write_right.set(_receipt_right(client, msg["cmd"]))
+                _right = _receipt_right(client, msg["cmd"])
+                _write_right.set(_right)
 
                 if msg.get("cmd") == "heartbeat":
                     _book_heartbeat(client, msg)
@@ -22764,10 +22802,10 @@ async def ws_endpoint(ws: WebSocket):
                 if msg.get("cmd") == "jog_renew":
                     # The jog lease's renewal (P1b): bookkeeping in the reader
                     # like the heartbeat — no handler, no queue, no lock; the
-                    # receipt is the anchor. Only the page's MAIN thread sends
+                    # receipt and the shown status' poll are the anchors. Only the page's MAIN thread sends
                     # it (jogLease.ts). No reply on success; a dead id is
                     # answered so the page ends that gesture.
-                    for _dead in _receive_jog_renew(client.conn_key, msg):
+                    for _dead in _receive_jog_renew(client.conn_key, msg, _shown_status(client, msg)):
                         _client_reply(client, {"type": "jog_lease_expired", "id": _dead, "late_renewal": True})
                     continue
 
@@ -23039,7 +23077,9 @@ async def ws_endpoint(ws: WebSocket):
                     # the deadline's anchor: receipt. Once the end is decided
                     # no lease begins (R689 MT-I143); a stop is queued below
                     # all the same.
-                    _receive_jog_lease(client.conn_key, msg)
+                    _not = _receive_jog_lease(client.conn_key, msg, _shown_status(client, msg))
+                    if _not is not None:
+                        _right = _dc_replace(_right, not_shown=_not)   # the queued command's
                 if _rcmd in _WS_STOP_CMDS or _rcmd in _SWITCHES_OFF:
                     _stop_came(client)
                 _depth = cmd_queue.qsize()
@@ -23056,7 +23096,7 @@ async def ws_endpoint(ws: WebSocket):
                 # to its handler's end (P2b-3 queue ownership)
                 _qact = (_actions.hold(str(_rcmd), str(client_id))
                          if command_effect(str(_rcmd)) == "input_action" else None)
-                cmd_queue.put_nowait((msg, time.monotonic(), _qact, _write_right.get()))
+                cmd_queue.put_nowait((msg, time.monotonic(), _qact, _right))
             except Exception as _frame_e:  # noqa: BLE001 — answered and traced; the reader reads on
                 _frame_refused(client, msg, _frame_e)
 

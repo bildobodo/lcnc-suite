@@ -17,6 +17,15 @@ page's main thread sends (every 100 ms). The gateway:
   `t_receipt + TTL`; queue and lock time never extend it;
 - renews in the reader (no handler, no queue, no lock), and only a lease that
   is still alive: a lease past its deadline is dead and stays dead;
+- binds it to the picture the operator SEES (status truth S4b, 2026-12-25;
+  plan agreed with Codex R807, R810–R812): each start, change and renewal
+  names the `shown` status — the number of the adopted frame, one this
+  connection was sent in this visibility epoch and under this Link
+  (`ShownStatuses`). Only a NEWER number than the lease's last moves the
+  deadline, to min(receipt + TTL, that status' poll + SHOWN_LIMIT_S): frames
+  that wait in the network are received fresh by the page, and only this
+  clock knows their age. The same number again extends nothing and ends
+  nothing; an unknown one starts nothing;
 - checks the deadline at EVERY write the lease admits (the switch to MANUAL,
   each jog), in the write's own thread;
 - books every written axis with its owner (`(conn_key, id)`), a write
@@ -36,7 +45,8 @@ already forgotten is never revived by a late frame.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from collections import OrderedDict
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 #: the lease's validity (operator decision Q423-1, 2026-11-21): at 3000 mm/min
 #: 500 ms are 25 mm of travel; the real overrun after a page stops renewing is
@@ -46,14 +56,52 @@ JOG_LEASE_TTL_S = 0.5
 #: the page renews every 100 ms (jogLease.ts RENEW_MS — a test holds them
 #: together): four renewals may be lost before a healthy page's lease ends
 JOG_RENEW_EXPECTED_S = 0.1
+#: how old the status a leased jog goes by may be, from its poll (S4b)
+SHOWN_LIMIT_S = 1.5
+#: the sent statuses remembered per connection: past SHOWN_LIMIT_S at 30 Hz
+SHOWN_KEPT = 64
 #: one renew frame names at most this many leases (a page has a few gestures)
 RENEW_IDS_MAX = 16
 
 #: the replies a dead lease's commands get
 JOG_LEASE_DEAD = "Jog expired — release and press again"
 JOG_LEASE_FOREIGN_LINK = "Connection to LinuxCNC changed — release and press again"
+#: a start or change that names no status of this screen, or one too old
+#: (the page's own words for it: jogEvidence.ts JOG_NOT_CURRENT)
+JOG_NOT_SHOWN = "Position display not current — press again"
 
 LeaseKey = Tuple[str, int]
+
+
+class Shown(NamedTuple):
+    """A status one connection was sent: its number and when its poll began
+    (monotonic, this process)."""
+    gen: int
+    t_poll: float
+
+
+class ShownStatuses:
+    """The statuses one connection was sent, by their number — each with the
+    visibility epoch and the controller Link it was recorded for. Written and
+    read on the event loop."""
+
+    def __init__(self) -> None:
+        self._sent: "OrderedDict[int, Tuple[float, Optional[int], Any]]" = OrderedDict()
+
+    def sent(self, gen: int, t_poll: float, epoch: Optional[int], link: Any) -> None:
+        self._sent[gen] = (t_poll, epoch, link)
+        while len(self._sent) > SHOWN_KEPT:
+            self._sent.popitem(last=False)
+
+    def named(self, raw: Any, epoch: Optional[int], link: Any) -> Optional[Shown]:
+        """The status a frame names as shown; None: no number, never sent to
+        this connection, of another visibility epoch or of another Link."""
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            return None
+        row = self._sent.get(raw)
+        if row is None or row[1] != epoch or link is None or row[2] is not link:
+            return None
+        return Shown(raw, row[0])
 
 
 @dataclass
@@ -74,8 +122,12 @@ class Lease:
     link: Any                 # the controller Link it began on (identity compared)
     deadline: float           # monotonic
     began: float
+    shown: int = -1           # the newest status number that moved the deadline
     state: str = "live"
-    renewals: int = 0
+    renewals: int = 0         # frames that moved the deadline
+    repeats: int = 0          # frames that named no newer status
+    least_left: Optional[float] = None   # the least time left when one moved it
+    oldest_shown: float = 0.0            # the oldest status one of them named
     timer: Any = None         # the gateway's TimerHandle (owned there)
     stop_scheduled: bool = False
     ended_by: Optional[str] = None
@@ -97,42 +149,47 @@ class LeaseTable:
         self._max_id: Dict[str, int] = {}
 
     # --- receipt -----------------------------------------------------------
-    def receive_start(self, conn_key: str, lease_id: int, link: Any,
-                      now: float) -> Tuple[Optional[Lease], Optional[str]]:
-        """A frame that starts or changes a jog under `lease_id` was READ now.
+    def receive_start(self, conn_key: str, lease_id: int, link: Any, now: float,
+                      shown: Optional[Shown]) -> Tuple[Optional[Lease], Optional[str]]:
+        """A frame that starts or changes a jog under `lease_id` was READ now;
+        `shown`: the status it names (ShownStatuses.named).
 
-        A new id (above every id this connection began) begins a lease whose
-        deadline is now + TTL. A live lease's frame is a renewal: it, too,
-        came from the page's main thread. A known lease past its deadline,
-        an ended one, or a forgotten id (at or below the highest begun) is
-        dead: (None, the reason) — nothing may start under it."""
+        A new id (above every id this connection began) begins a lease — on a
+        status that is known and not past SHOWN_LIMIT_S. A live lease's frame
+        is a renewal: it, too, came from the page's main thread. A known lease
+        past its deadline, an ended one, or a forgotten id (at or below the
+        highest begun) is dead: (None, the reason) — nothing may start under
+        it. (lease, a reason): the lease lives on, this frame starts nothing."""
         key = (conn_key, lease_id)
         lease = self._leases.get(key)
+        current = shown is not None and now < shown.t_poll + SHOWN_LIMIT_S
         if lease is not None:
             if self._alive(lease, now):
-                lease.deadline = now + self.ttl
-                lease.renewals += 1
-                return lease, None
+                self._renewed(lease, now, shown)
+                return lease, None if current else JOG_NOT_SHOWN
             self._mark_dead(lease, now)
             return None, JOG_LEASE_DEAD
         if lease_id <= self._max_id.get(conn_key, 0):
             return None, JOG_LEASE_DEAD
         self._max_id[conn_key] = lease_id
-        lease = Lease(conn_key=conn_key, lease_id=lease_id, link=link,
-                      deadline=now + self.ttl, began=now)
+        if shown is None or not current:
+            return None, JOG_NOT_SHOWN
+        lease = Lease(conn_key=conn_key, lease_id=lease_id, link=link, shown=shown.gen,
+                      deadline=min(now + self.ttl, shown.t_poll + SHOWN_LIMIT_S), began=now,
+                      oldest_shown=now - shown.t_poll)
         self._leases[key] = lease
         return lease, None
 
-    def renew(self, conn_key: str, ids: List[int], now: float) -> List[int]:
-        """A `jog_renew` frame READ now. Each live lease named gets the
-        deadline now + TTL; the ids that are dead (past the deadline, ended,
-        forgotten or never begun) are returned — nothing revives them."""
+    def renew(self, conn_key: str, ids: List[int], now: float, shown: Optional[Shown]) -> List[int]:
+        """A `jog_renew` frame READ now, naming `shown`. A live lease moves its
+        deadline when that status is newer than its last (_renewed); the ids
+        that are dead (past the deadline, ended, forgotten or never begun) are
+        returned — nothing revives them."""
         dead: List[int] = []
         for lease_id in ids:
             lease = self._leases.get((conn_key, lease_id))
             if lease is not None and self._alive(lease, now):
-                lease.deadline = now + self.ttl
-                lease.renewals += 1
+                self._renewed(lease, now, shown)
                 continue
             if lease is not None:
                 self._mark_dead(lease, now)
@@ -208,6 +265,19 @@ class LeaseTable:
         return gone
 
     # --- internals ---------------------------------------------------------
+    def _renewed(self, lease: Lease, now: float, shown: Optional[Shown]) -> None:
+        """A live lease's frame: only a status newer than its last moves the
+        deadline (never back: receipt and poll both only grow)."""
+        if shown is None or shown.gen <= lease.shown:
+            lease.repeats += 1
+            return
+        left = lease.deadline - now
+        lease.least_left = left if lease.least_left is None else min(lease.least_left, left)
+        lease.oldest_shown = max(lease.oldest_shown, now - shown.t_poll)
+        lease.shown = shown.gen
+        lease.deadline = max(lease.deadline, min(now + self.ttl, shown.t_poll + SHOWN_LIMIT_S))
+        lease.renewals += 1
+
     @staticmethod
     def _alive(lease: Lease, now: float) -> bool:
         return lease.state == "live" and now < lease.deadline

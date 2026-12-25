@@ -95,6 +95,7 @@ const UNBOUNDED: Record<string, string> = {
   "tab_visibility.hidden": "the reader's: a JSON boolean, else the state stays (no reply by design)",
   "tab_visibility.epoch": "the reader's: an integer ≥ 0 (a bool is none), else the state stays (plan checks v3 §2.1)",
   "safety_trip_ack.id": "the reader's: the CURRENT trip's id, else refused (package 3a Q363-2)",
+  "jog_renew.shown": "the reader's: a status this connection was sent (jog_lease.ShownStatuses), else no deadline moves",
   "jog_renew.ids": "the reader's: 1..16 positive integers (jog_lease.parse_renew_ids), else nothing renewed — the leases run out",
 };
 /** The tool editor's fields beyond the bounded ones (ToolFields): the

@@ -31,7 +31,7 @@ import arming  # noqa: E402
 import gateway  # noqa: E402
 import link_fixture  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
-from link_fixture import current  # noqa: E402
+from link_fixture import current, shown_now  # noqa: E402
 from test_button_gates import _payload, _RecordingCmd  # noqa: E402
 from test_g30 import _G30Case  # noqa: E402
 from test_jog_lease_gateway import JC, JS, TestClient, _Lease, _Ws  # noqa: E402
@@ -1595,7 +1595,7 @@ class TestATableThatHangs(_Tools):
         return [a for n, a, _k in self.cmd.calls if n == "jog"]
 
     def command(self, msg):
-        gateway._receive_jog_lease(self.writer.conn_key, msg)
+        gateway._receive_jog_lease(self.writer.conn_key, msg, shown_now())
         gateway._write_right.set(dataclasses.replace(gateway._write_right.get(), cmd=msg["cmd"]))
         return asyncio.create_task(gateway.handle_command(msg, True, self.writer.conn_key))
 
