@@ -252,6 +252,12 @@ def test_documentation_selects_no_product_test_and_says_why(repo: Path):
     assert sel["backend"]["reasons"] == ["no path under a backend rule: a UI-only round"]
 
 
+def test_the_installation_guide_selects_the_backend_that_reads_it(repo: Path):
+    base = commit_change(repo, lambda r: (r / "docs/installation.md").write_text("v2\n"))
+    sel = selector.select(repo, base, "HEAD", vitest_files=[])
+    assert sel["backend"]["run"] and sel["browser"]["run"] == [] and sel["unit"]["heavy"] == []
+
+
 def test_a_missing_base_is_an_error_never_an_empty_diff(repo: Path):
     with pytest.raises(selector.SelectError, match="missing base"):
         selector.select(repo, "0" * 40, "HEAD", vitest_files=[])

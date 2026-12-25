@@ -229,6 +229,9 @@ TEST_ONLY_GLOBS = src("inventory/**", "controlScan.ts", "controlInventory.ts")
 
 RULES: tuple[Rule, ...] = (
     # ── No product code: decides alone ───────────────────────────────────
+    # (this one first: a page of the docs a test reads)
+    Rule(("docs/installation.md",), "the manual installation, held against install.sh (test_install_guide.py)",
+         backend=True, final=True),
     Rule(("docs/**", "*.md", "**/README.md", "subroutines/**/*.md", ".claude/**", "LICENSE",
           "NOTICE", ".gitattributes", "**/.gitignore", W + ".vscode/**", ".github/**"),
          "documentation, agent and CI configuration (CI proves itself on GitHub)",
@@ -514,7 +517,7 @@ def decide(path: str, rules: tuple[Rule, ...] = RULES) -> Decision:
         if not any(matches(g, path) for g in rule.globs):
             continue
         if rule.final:
-            d.rules, d.none = [rule.why], rule.none
+            d.rules, d.none, d.backend = [rule.why], rule.none, rule.backend
             return d
         d.rules.append(rule.why)
         owned |= not rule.additive

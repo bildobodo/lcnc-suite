@@ -91,6 +91,21 @@ class TestASilentScreen(_Screens):
                     ws.close()               # a silent page answers no close: its socket ends
                     self.until(lambda: not gateway._clients)
 
+    def test_one_whose_page_answers_nothing_goes_too(self):
+        """Its page neither answers the close nor ends the socket."""
+        for what in ("nothing", "poll"):
+            with self.subTest(stands=what):
+                ws = self.screen()
+                (c,) = gateway._clients.values()
+                self.until(lambda: c.reader_live)
+                told = len(self.h.events)
+                with self.stands(what):
+                    self.alive(ws, seconds=0.2)
+                    self.until(lambda: c.ending is not None)
+                    self.until(lambda: not gateway._clients, seconds=2)   # not the library's 20 s
+                self.assertEqual([t for t, _f in self.h.events[told:] if t.startswith("ws.") and t != "ws.conn.viewer_init"],
+                                 ["ws.disconnect"], "no send of it fails meanwhile")
+
     def test_what_it_sent_while_it_was_set_up_counts(self):
         """R809 C: the connection to LinuxCNC takes 2.5 budgets to answer; its
         heartbeats lie in the socket."""
