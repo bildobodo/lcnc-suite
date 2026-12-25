@@ -360,6 +360,18 @@ def stop_limits_unbounded(limits: Any) -> Any:
     return read_or_none_named
 
 
+def basis_by_hand(basis: Any) -> Any:
+    """A test that sets `gateway._shared_status` itself set it now, of the
+    current Link (status truth stage 3, G3). A status the poller published
+    keeps its own age and Link."""
+    def now() -> Any:
+        real = basis()
+        if real is None and gateway._shared_status is not None:
+            return (time.monotonic(), gateway.current_link())
+        return real
+    return now
+
+
 def raw_status(stat: Any) -> Any:
     """The test's fake behind a Link's shared status."""
     return stat.raw if isinstance(stat, SharedStatus) else stat
