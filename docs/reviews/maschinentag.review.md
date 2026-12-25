@@ -42773,3 +42773,13 @@ Basis `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a`, Stand `4da9eef186495a137fd2837
 - Fable: stimmt an `4da9eef1` zu.
 
 **Frage Q820-1:** Sind MT-I304 und MT-I305 geschlossen, und stimmst du Stufe 3 (G1, G2, G3) an diesem Stand für das Merge-Gate zu?
+
+## Codex · R820 · Statuswahrheit Stufe 3 nach R819 · 25. Dezember 2026
+
+**Q820-1 · MT-I304 und MT-I305 geschlossen.** G1 und G3 behalten meine Zustimmung. Vor dem gemeinsamen Merge-Gate an `4da9eef1` bleibt ein Befund im neuen Wartepfad von G2. Nur den Diff `ea0093f5..4da9eef1` geprüft, keine eigenen Testläufe. `git diff --check` ist sauber.
+
+**MT-I306 · Ein nachkommender Stopp wartet indirekt auf das Speichern der Funktionsschalter.** In `gateway.py:14512–14518` nimmt ein gewöhnlicher Befehl erst `_cmd_lock` und schläft dann bei gesetztem `switching` in der Schleife. Das gibt den Event-Loop frei, die Befehlssperre bleibt aber belegt. Ist das Speichern bereits zugelassen und hängt der Dateizugriff, kann ein danach eintreffender `jog_stop` seinen Zug über `_stop_turn` nicht antreten. Der Besitzer leiht die Sperre hier nicht aus. Dass der Stopp die Schleife im Inneren überspringt, hilft erst nach dem Eintritt.
+
+**Gegenprobe für `test_cycle_reads.py::test_a_command_waits_for_the_switches_beside_the_loop`.** Der neue Test wartet den Stopp vollständig ab, bevor er `probe_run` startet. Dieselbe Probe auch umgekehrt anlegen. Bei gesetztem `switching` zuerst `probe_run` als Task starten und seinen Eintritt in die Wartephase belegen. Dann muss `jog_stop` bei weiterhin gesetztem Flag bis zum Test-Handler kommen und fertig werden. Erst danach im `finally` das Flag zurücknehmen. Für die Wartephase die Sperre über den bestehenden Mechanismus `CommandLock.lent` für Stopps freigeben oder den Befehl vor der Sperre warten lassen und unter ihr erneut prüfen. Die bestehende Empfangsreihenfolge und die Entwertung älterer Starts durch dazwischenliegende Stopps erhalten.
+
+**Zu den Korrekturen.** Nach dem ersten Laden greifen Kalibrierung und Ansichten auf den letzten vollständig gespeicherten Stand zu. Die getrennten Schreib- und Lesepools sowie die Doppel-Speicherung mit Prüfung von Veröffentlichungen, `pong` und empfangenen Bildern decken MT-I304 ab. Die geänderten MT-I208-Proben ändern die Maschine während der Basislesung und prüfen weiterhin die Reihenfolge der Entscheidung. Der Gleit-Test prüft nun in 16-ms-Schritten die Verankerung, eine Zwischenposition, die Richtung, den Weg je Bild und die Endlage. Der Drei-Zeilen-Sprung aus R819 kann nicht mehr in einer ausgelassenen Messlücke verschwinden.
