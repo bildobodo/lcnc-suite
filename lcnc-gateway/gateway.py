@@ -2648,6 +2648,32 @@ async def _publish_comp_grid(trigger: str, hal_ver: Any) -> None:
     _bulk.last_comp_hal_ver = hal_ver
 
 
+def _file_time(asked: Tuple[Optional[str], Any]) -> Optional[float]:
+    """The file's time; None: none to be had (absent, no such path)."""
+    try:
+        return os.path.getmtime(asked[0]) if asked[0] else None
+    except OSError:
+        return None
+
+
+_program_time_side: SideRead[Optional[float]] = SideRead("program time", _file_time, refresh_s=0.1)
+_table_time_side: SideRead[Optional[float]] = SideRead("tool table time", _file_time, refresh_s=0.1)
+
+
+def _program_time(path: str) -> side_read.Answer[Optional[float]]:
+    """The program file's time, bound to the latest parse: that one looked at
+    the file itself, a time read before it is no edit after it."""
+    asked = (path, _bulk.last_scheduled_job)
+    return _program_time_side.ask(asked) if _in_status_cycle() else _program_time_side.now(asked)
+
+
+def _tool_table_time(tlo_meta: Any) -> Optional[float]:
+    """The tool table's time; None: unreadable, or not looked at since the
+    publication it is compared with."""
+    asked = ((tlo_meta or {}).get("table_path"), _bulk.preview_version)
+    return (_table_time_side.ask(asked) if _in_status_cycle() else _table_time_side.now(asked)).value
+
+
 def _preview_step(st: Any) -> Tuple[bool, float]:
     """The preview's decision of the cycle: parse, cancel, re-parse or leave.
     Answers whether the program file changed, and the time it decided at."""
@@ -2662,13 +2688,15 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
     # path after an in-place edit (web editor Save, or an external
     # edit) keeps active_file constant, so without the mtime check the
     # preview would never re-parse and the UI would show stale content.
+    if _bulk.published_tlo is not None:
+        _tool_table_time(_bulk.published_tlo)     # (asked every cycle: at a drift check it is of now)
     if st.active_file:
-        try:
-            _cur_mtime = os.path.getmtime(st.active_file)
-        except OSError:
-            # File momentarily absent (e.g. mid atomic-write swap).
-            # Leave _bulk.last_mtime as-is; next tick re-checks.
-            _cur_mtime = _bulk.last_mtime
+        _read = _program_time(st.active_file)
+        if not _read.ready:
+            return False, time.monotonic()        # nothing is decided on a file not looked at yet
+        # File momentarily absent (e.g. mid atomic-write swap):
+        # leave _bulk.last_mtime as-is; next tick re-checks.
+        _cur_mtime = _read.value if _read.value is not None else _bulk.last_mtime
     else:
         _cur_mtime = None
     # The edge is the program IDENTITY (P2b-F1-1, Codex R449/R450 C1):
@@ -10144,11 +10172,7 @@ def _tool_table_now(tlo_meta):
     now (None when unreadable) and the live STAT rows [(id, z)] for every
     tool (schema 8: a re-measure of a tool that is NOT loaded stales the
     per-segment pose too). STAT was polled this tick."""
-    _tt_path = (tlo_meta or {}).get("table_path")
-    try:
-        cur = os.path.getmtime(_tt_path) if _tt_path else None
-    except OSError:
-        cur = None
+    cur = _tool_table_time(tlo_meta)
     try:
         rows = [(int(t.id), float(t.zoffset))
                 for t in (getattr(_stat_now(), "tool_table", None) or [])]
@@ -13093,11 +13117,7 @@ def _drift_edge(st, active_file: str, drift: str, ts_reason: Optional[str]) -> s
     # comes after the schedule and the source hash, so a level edge would
     # hash the file and flip `preview_refresh` every debounce period.
     if _bulk.failed_attempt is not None:
-        try:
-            _mt: Optional[float] = os.path.getmtime(active_file)
-        except OSError:
-            _mt = None
-        if _bulk.failed_holds(getattr(st, "program_id", None), active_file, _mt):
+        if _bulk.failed_holds(getattr(st, "program_id", None), active_file, _program_time(active_file).value):
             return "failed"
     # The specific edge ("wcsoff:G54:x", "rotary:A", "kins:type", "tlo:…") is
     # the reason the trace and the operator's banner carry — not the bare
@@ -13127,8 +13147,9 @@ def _schedule_drift_refresh(active_file: str, drift: str, ts_reason: Optional[st
 
 def _ts_program_identity() -> Tuple[Optional[str], Optional[str]]:
     """The published program: its path and the source fingerprint it was
-    parsed from (a new version of the file is another program)."""
-    return (canonical_path(_bulk.last_file or ""), _bulk.published_source)
+    parsed from (a new version of the file is another program). Compared with
+    itself alone: the path as LinuxCNC names it, no file asked."""
+    return (_bulk.last_file or None, _bulk.published_source)
 
 
 def _ts_reparse_asked() -> None:
@@ -17178,6 +17199,12 @@ def get_machine_units() -> str:
     so each fallback is surfaced via _set_units_fallback (issue #21) rather than
     silently returning a default.
     """
+    if _in_status_cycle():
+        owner = current_link()
+        facts = _link_facts.ask(owner.seq) if owner is not None else None
+        if facts is None or facts.value is None:
+            raise side_read.NotYet("LINEAR_UNITS")
+        return "in" if facts.value.unit == "in" else "mm"
     if not _stat_now() or not getattr(_stat_now(), "ini_filename", None):
         _set_units_fallback(True, "no INI loaded")
         return "mm"

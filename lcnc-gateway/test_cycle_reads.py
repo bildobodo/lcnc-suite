@@ -130,7 +130,7 @@ def a_loaded_machine():
 
 
 #: still read in the cycle: the function that does (each goes with its step)
-OWED = ("gateway.py:_preview_step", "gateway.py:_cal_migrate_once")
+OWED = ("gateway.py:_cal_migrate_once",)
 
 
 def _of_the_product(key):
@@ -150,6 +150,29 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         found = {_of_the_product(k) for k in seen}
         self.assertEqual(found - set(OWED), set(), "\n" + "\n".join(f"{n} {k}" for k, n in seen.items()))
         self.assertEqual(set(OWED) - found, set(), "gone from the cycle: strike it")
+
+    def test_none_with_a_preview_to_compare(self):
+        """The idle edges over a published preview, and a failed attempt."""
+        b = gateway._bulk
+        for what in ("published", "failed"):
+            with self.subTest(what), a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, \
+                    client.websocket_connect("/ws"), contextlib.ExitStack() as put:
+                self.assertTrue(ws_worker._until(lambda: gateway._published and gateway._published.status.active_file))
+                file, asked = os.path.join(d, "a.ngc"), []
+                pid = gateway._published.status.program_id
+                failed = {"program_id": pid, "file": file, "mtime": os.path.getmtime(file), "key": "k", "job": 1}
+                for name, value in (("last_file", file), ("last_mtime", os.path.getmtime(file)),
+                                    ("published_schema", gateway.PREVIEW_SCHEMA), ("preview_bytes", b"x"),
+                                    ("published_tlo", {"table_path": os.path.join(d, "tool.tbl"), "table_mtime": 1.0, "tlos": []}),
+                                    ("failed_attempt", failed if what == "failed" else None), ("reparse_pending", False),
+                                    ("schedule_refresh", lambda _f, why, *_a, **_k: asked.append(why)),
+                                    ("published_program", pid)):
+                    put.enter_context(patch.object(b, name, value))
+                put.enter_context(patch.object(gateway, "_actions_quiet", lambda: True))
+                with tripwire() as seen:
+                    self.assertTrue(ws_worker._until(lambda: "table_mtime" in asked, 8), asked)
+                self.assertEqual({_of_the_product(k) for k in seen} - set(OWED), set(), seen)
+                self.assertIsNone(b.failed_attempt, "compared, and another by its key")
 
     def test_an_ini_that_does_not_answer_holds_no_status_up(self):
         """The Link's INI stands: the status goes on, what it would have said

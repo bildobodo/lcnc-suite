@@ -39,6 +39,7 @@ from typing import Any, Callable, Dict, Optional
 import msgspec as _msgspec
 
 import lcnc_trace as _trace
+from side_read import NotYet
 from tool_import import decode_tool_blob
 from gateway_util import (AXIS_LETTERS, PIN_UNSUPPORTED_EXIT, evaluate_limits_drift,
                           evaluate_start_drift, evaluate_tlo_drift, evaluate_wcs_offset_drift,
@@ -343,6 +344,16 @@ async def terminate_parse_proc(proc) -> None:
     except asyncio.TimeoutError:
         proc.kill()
         await asyncio.to_thread(proc.wait)
+
+
+def _time_then_source(path: str) -> tuple:
+    """The program's time, THEN its text's fingerprint: an edit between the
+    two is newer than the time and seen as one."""
+    try:
+        at: Optional[float] = os.path.getmtime(path)
+    except OSError:
+        at = None
+    return at, program_source(path)
 
 
 def _write_verify_blob(blob: bytes) -> str:
@@ -1137,6 +1148,8 @@ class BulkPipeline:
                 key = self.attempt_key(pin[0], tuple(pin[1]), stat) if pin is not None else None
             else:
                 key = self.attempt_key(self.live_ctx(filepath, stat), self.live_seeds(stat), stat)
+        except NotYet:              # an input still being read: compared when it is there
+            return True
         except Exception as e:      # an input not readable: no proof of sameness
             _trace.emit("gcode.failed_attempt_unread", level="warn", exc=type(e).__name__, msg=str(e)[:200])
             key = None
@@ -1347,15 +1360,11 @@ class BulkPipeline:
             # Snapshot mtime BEFORE the parse: if an edit lands while the subprocess is
             # running, we record the pre-parse mtime, so the poller's next tick still
             # sees a mismatch and re-parses the newest content rather than missing it.
-            try:
-                _mtime_at_parse: Optional[float] = os.path.getmtime(filepath)
-            except OSError:
-                _mtime_at_parse = None
             # The text this parse reads, fingerprinted BEFORE the worker and
             # checked after it: the publication names exactly the text it was
             # parsed from, or none (Codex R17 XZ-07). Off the loop — a 44 MB
             # program hashes in ~0.2 s, the GIL released.
-            _source_at_parse = await asyncio.to_thread(program_source, filepath)
+            _mtime_at_parse, _source_at_parse = await asyncio.to_thread(_time_then_source, filepath)
             # ... and the load again after that await (MT-I29): a load
             # during the hash discards the job before its admission and its
             # worker (no refusal, no restart asked — another program)

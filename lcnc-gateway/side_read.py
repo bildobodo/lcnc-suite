@@ -28,6 +28,10 @@ STANDS_S = 5.0
 MOST = 4
 
 
+class NotYet(RuntimeError):
+    """What was asked for in the cycle is not read yet."""
+
+
 @dataclass(frozen=True)
 class Answer(Generic[T]):
     """`ready`: `value` was read for the key asked — with a `why`, by an
