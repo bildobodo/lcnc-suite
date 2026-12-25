@@ -2107,14 +2107,14 @@ async def _client_watch_loop() -> None:
 def _watch_client(client_id: int, client: "ClientState") -> None:
     """One look. Only while its reader runs: what a connection sends while it
     is still set up lies unread (Codex R809 MT809-03), and one that ends has
-    no deadline any more."""
+    no deadline any more. Two looks end it, both overdue at the SAME last sign:
+    one booked between them, which no look saw, begins anew (R810 MT-I293)."""
     if not client.reader_live or client.ending is not None or not _hb_stalled(client.last_hb_mono, time.monotonic()):
-        client.silent_looks = 0
         return
-    client.silent_looks += 1
-    if client.silent_looks < 2:
+    if client.silent_since != client.last_hb_mono:
+        client.silent_since = client.last_hb_mono
         return
-    client.silent_looks = 0
+    client.silent_since = None
     if client.armed:
         _disarm_silent(client_id, client)
     else:

@@ -7,6 +7,7 @@ beating client 1 s without a beat read); at 3 s a tick like that keeps a
 margin of 2 s."""
 import time
 import unittest
+from unittest import mock
 
 import fake_linuxcnc
 
@@ -42,6 +43,9 @@ class TestTheLoopDisarmsThroughIt(unittest.TestCase):
         gateway._nml_connectable = lambda: True
         restore_after(self)
         self.assertTrue(gateway.try_connect_lcnc(), "fake linuxcnc must connect")
+        life = mock.patch.object(gateway, "_hb_life", gateway.HeartbeatLife(gateway._LAST_SIGN_SEC))
+        life.start()                     # its silent last screen ends a heartbeat: never the module's
+        self.addCleanup(life.stop)
         self.calls = []
         real = gateway._hb_stalled
         self.addCleanup(setattr, gateway, "_hb_stalled", real)

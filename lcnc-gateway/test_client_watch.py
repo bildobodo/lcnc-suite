@@ -123,7 +123,7 @@ class TestASilentScreen(_Screens):
             self.until(began.is_set)
             (c,) = gateway._clients.values()
             self.alive(ws, seconds=self.LIMIT * 2.5)
-            self.assertEqual((c.reader_live, c.ending, c.silent_looks), (False, None, 0))
+            self.assertEqual((c.reader_live, c.ending, c.silent_since), (False, None, None))
             gate.set()
             self.alive(ws, seconds=self.LIMIT * 1.2)
             self.assertEqual((c.reader_live, c.ending), (True, None))
@@ -188,16 +188,40 @@ class TestOneLook(unittest.TestCase):
         self.assertEqual(self.ended, [], "a sign between them begins the count anew")
         gateway._watch_client(1, c)
         self.assertEqual(self.ended, [1])
+        gateway._watch_client(1, c)
+        self.assertEqual(self.ended, [1], "what follows takes two looks of its own")
+
+    def test_two_pauses_are_not_one_silence(self):
+        """Codex R810 MT-I293: the sign between them is booked between two
+        looks — no look sees it."""
+        for by in ("a heartbeat", "an arm"):
+            with self.subTest(by=by):
+                c = self.client(1, age=3.2)
+                c.armed = by == "a heartbeat"
+                closed = mock.Mock()
+                with mock.patch.object(gateway, "_connection_ends", closed):
+                    gateway._watch_client(1, c)
+                    if by == "an arm":
+                        self.assertTrue(gateway._arm(c, gateway.link()))
+                    else:
+                        gateway._book_heartbeat(c, {"cmd": "heartbeat"})
+                    c.last_hb_mono -= 3.2
+                    gateway._watch_client(1, c)
+                    self.assertEqual((self.ended, closed.called), ([], False))
+                    gateway._watch_client(1, c)
+                    self.assertEqual(self.ended, [1], "the second pause goes on: silent")
+                self.ended.clear()
 
     def test_none_that_is_set_up_or_ends_is_judged(self):
         for over in ({"reader_live": False}, {"ending": "send timeout"}):
-            c = self.client(1, age=50, silent_looks=1, **over)
+            c = self.client(1, age=50, **over)
+            c.silent_since = c.last_hb_mono
             for _ in range(3):
                 gateway._watch_client(1, c)
-            self.assertEqual((self.ended, c.silent_looks), ([], 0), over)
+            self.assertEqual((self.ended, c.ending), ([], over.get("ending")), over)
 
     def test_the_fault_of_one_leaves_the_others_their_deadline(self):
-        broken, silent = self.client(1, age=5), self.client(2, age=5)
+        broken, _silent = self.client(1, age=5), self.client(2, age=5)
         broken.last_hb_mono = None
 
         async def go():
@@ -209,7 +233,7 @@ class TestOneLook(unittest.TestCase):
                 self.assertFalse(t.done())
                 t.cancel()
         asyncio.run(go())
-        self.assertEqual((set(self.ended), silent.silent_looks < 2), ({2}, True))
+        self.assertEqual(set(self.ended), {2})
 
     def test_an_arm_renews_it_as_ever(self):
         c = self.client(1, age=5)
@@ -217,7 +241,7 @@ class TestOneLook(unittest.TestCase):
         gateway._watch_client(1, c)
         self.assertTrue(gateway._arm(c, gateway.link()))
         gateway._watch_client(1, c)
-        self.assertEqual((self.ended, c.silent_looks), ([], 0))
+        self.assertEqual(self.ended, [])
 
     def test_no_watch_begins_while_the_server_ends(self):
         with mock.patch.object(gateway, "_shutting_down", True), mock.patch.object(gateway, "_client_watch_task", None):

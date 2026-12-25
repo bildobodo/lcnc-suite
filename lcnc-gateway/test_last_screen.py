@@ -359,13 +359,9 @@ class TestTheReceipt(_Screens):
     def test_the_first_overdue_look_ends_no_connection(self):
         """The looks one by one: what a stall leaves unread arrives between two."""
         looks: list = []
-
-        def overdue(*_a):                          # every other one
-            looks.append(len(looks) % 2 == 0)
-            return looks[-1]
-        self.screen()
-        with unittest.mock.patch.object(gateway, "_hb_stalled", overdue):
-            self.until(lambda: len(looks) > 6)
+        ws = self.screen()
+        with unittest.mock.patch.object(gateway, "_hb_stalled", lambda *_a: looks.append(1) or True):
+            self.until(lambda: ws.send_json({"cmd": "heartbeat"}) or len(looks) > 6)
         self.assertEqual([c.ending for c in gateway._clients.values()], [None])
 
     def test_a_screen_whose_settings_wait_lives_and_stays_armed(self):

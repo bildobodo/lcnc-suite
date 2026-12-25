@@ -196,9 +196,9 @@ class ClientState:
     ending: Optional[str] = None
     reader_live: bool = False
     reader_task: Optional["asyncio.Task[Any]"] = None      # the endpoint's own task: ended with the connection
-    # Looks in a row at which its heartbeat was overdue (gateway._client_watch_loop)
-    # — its own count: nothing another connection does or waits for enters it.
-    silent_looks: int = 0
+    # The last sign (last_hb_mono) the watch's first look found overdue: the
+    # second one ends it only while that is still the last (gateway._watch_client).
+    silent_since: Optional[float] = None
     binary_warned: bool = False   # a binary frame is traced once per connection
     # Its settings work under way, receipt number → task, in their order
     # (gateway._beside_reader); a command received later waits for it.
