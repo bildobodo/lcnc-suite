@@ -26,13 +26,24 @@ from link_fixture import load_program, raw_status  # noqa: E402
 _LOG = ("lcnc_trace.py", "logging/__init__.py", "logging/handlers.py")
 
 
+def _on_the_loop():
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
 @contextlib.contextmanager
-def tripwire():
-    """Every file read of the cycle itself: "what at where < where"."""
+def tripwire(loop=False):
+    """Every file read of the cycle itself — with `loop`, of anything that
+    runs on the event loop: "what at where < where"."""
     seen: dict[str, int] = {}
 
-    def note(what):
-        if not gateway._in_status_cycle():
+    def note(what, path):
+        if str(path).startswith("/proc/"):      # the kernel's memory, no disk
+            return
+        if not gateway._in_status_cycle() and not (loop and _on_the_loop()):
             return
         where, frame = [], sys._getframe(2)
         while frame is not None and len(where) < 9:
@@ -47,7 +58,7 @@ def tripwire():
 
     def wrap(name, real):
         def noted(*a, **k):
-            note(name)
+            note(name, a[0] if a else None)
             return real(*a, **k)
         return noted
     with patch.object(builtins, "open", wrap("open", builtins.open)), \
@@ -148,6 +159,16 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         found = {_of_the_product(k) for k in seen}
         self.assertEqual(found, set(), "\n" + "\n".join(f"{n} {k}" for k, n in seen.items()))
 
+    def test_none_on_the_event_loop_when_a_page_opens(self):
+        """What a page is given at its opening, and every frame after it."""
+        with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, tripwire(loop=True) as seen, \
+                client.websocket_connect("/ws") as ws:
+            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            frames = [f for _t, f in ws_worker._drain(ws, 2.0)]
+            self.assertIn("viewer_init", [f.get("type") for f in frames])
+        found = {_of_the_product(k) for k in seen}
+        self.assertEqual(found, set(), "\n" + "\n".join(f"{n} {k}" for k, n in seen.items()))
+
     def test_none_with_a_preview_to_compare(self):
         """The idle edges over a published preview, and a failed attempt."""
         b = gateway._bulk
@@ -181,6 +202,25 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             self.assertTrue(ws_worker._until(lambda: gateway._published and gateway._published.status.tool_change_info))
             self.assertEqual({k: gateway._published.status.tool_change_info[k] for k in "DZ"}, {"D": 6.0, "Z": 10.0})
         self.assertEqual({_of_the_product(k) for k in seen}, set(), seen)
+
+    def test_a_page_has_its_status_while_its_viewer_init_is_not_built(self):
+        """machine.json on a share that is gone: the page shows the machine's
+        state, and its model as soon as the file answers."""
+        gone = threading.Event()
+        real = gateway._machine_json_mtime
+
+        def stands():
+            gone.wait(20)
+            return real()
+        with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, \
+                patch.object(gateway, "_machine_json_mtime", stands), client.websocket_connect("/ws") as ws:
+            try:
+                kinds = [f.get("type") for _t, f in ws_worker._drain(ws, 1.5)]
+                self.assertGreater(sum(k in ("status", "status_delta") for k in kinds), 5, str(kinds))
+                self.assertNotIn("viewer_init", kinds)
+            finally:
+                gone.set()
+            self.assertEqual([f.get("type") for _t, f in ws_worker._drain(ws, 1.0)].count("viewer_init"), 1)
 
     def test_no_file_that_does_not_answer_holds_the_status_up(self):
         """Every file of the machine stands, in whatever thread it is asked:

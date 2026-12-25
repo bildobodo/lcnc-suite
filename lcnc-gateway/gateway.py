@@ -13911,10 +13911,11 @@ def _active_offset() -> Tuple[Optional[float], Optional[str]]:
     return canonical_param(float(value)), None
 
 
-def _cal_wire(link_seq: Optional[int], ini: Optional[str] = None) -> Dict[str, Any]:
+def _cal_wire(link_seq: Optional[int], ini: Optional[str] = None, declared: Any = _UNIT_READ_HERE) -> Dict[str, Any]:
     """The status wire's `probe_calibration`: the active value, its unit and
     what the machine holds of it (the booking of #3032) — of ONE machine:
-    `ini`'s record, judged by `ini`'s unit, booked on that Link."""
+    `ini`'s record, judged by `ini`'s unit (`declared`, else read here),
+    booked on that Link."""
     if ini is None:
         ini = _ini_of(current_link())
     rec = _cal_record(ini)
@@ -13923,7 +13924,7 @@ def _cal_wire(link_seq: Optional[int], ini: Optional[str] = None) -> Dict[str, A
     state, unit, value = rec.get("state"), rec.get("unit"), rec.get("value")
     if state == "active" and unit is None:
         state = "unit_unknown"
-    elif state == "active" and unit != _declared_linear_unit(ini):
+    elif state == "active" and unit != (_declared_linear_unit(ini) if declared is _UNIT_READ_HERE else declared):
         state = "unit_other"
     machine = (machine_outcome(canonical_param(float(value)), _probe_book.entry(OFFSET_KEY, link_seq), _cal_writing)
                if state == "active" and isinstance(value, (int, float)) else None)
@@ -13934,14 +13935,22 @@ def _cal_wire(link_seq: Optional[int], ini: Optional[str] = None) -> Dict[str, A
 def _probe_state_for(client) -> Optional[Dict[str, Any]]:
     """The calibration record, the candidate and the probe booking for this
     connection's next frame — on its first frame and on every change (like
-    the toolsetter booking), else None."""
+    the toolsetter booking), else None. The unit the record is judged by is
+    the Link's, read beside this loop: the frame waits for it to be read, one
+    sent without it (the INI does not answer) is followed by one with it."""
     owner = current_link()
     seq, ini = (owner.seq if owner is not None else None), _ini_of(owner)
     key = (_cal.version, _probe_book.version, _settings_store.version, ini, seq, _cal_writing)
-    if client.probe_state_sent == key:
+    sent = client.probe_state_sent
+    if sent == (*key, True):
         return None
-    client.probe_state_sent = key
-    return {"probe_calibration": _cal_wire(seq, ini), "cal_candidate": _cal.wire(), "probe_booking": _probe_book.wire(seq)}
+    read = _link_facts.ask(seq) if seq is not None else side_read.Answer(False, why="no connection")
+    if (not read.ready and read.why is None) or sent == (*key, read.ready):
+        return None
+    client.probe_state_sent = (*key, read.ready)
+    unit = read.value.unit if read.value is not None else None
+    return {"probe_calibration": _cal_wire(seq, ini, unit), "cal_candidate": _cal.wire(),
+            "probe_booking": _probe_book.wire(seq)}
 
 
 def _cal_wants_drain(fields: Dict[str, Any], polled: Optional[Link]) -> bool:
@@ -18754,12 +18763,9 @@ def build_viewer_init(stl_base_url: str) -> Dict[str, Any]:
     # connected yet, we ship no axes — the client waits for viewer_init before
     # rendering axis-dependent UI.
     _t = time.monotonic()
-    if _stat_now():
-        link().stat.poll()
-        axes = _axes_from_mask(link().stat.axis_mask)
-    else:
-        axes = []
-    _mark("stat_poll_axes", _t)
+    # (never polled here: it runs beside the poller, on what that one read)
+    axes = _axes_from_mask(vi_stat.axis_mask) if vi_stat else []
+    _mark("axes", _t)
 
     # Build parts with cache-busted filenames
     parts = []
@@ -18871,6 +18877,27 @@ def build_viewer_init(stl_base_url: str) -> Dict[str, Any]:
             _viewer_init_cache.pop(next(iter(_viewer_init_cache)))
     _owned_store("viewer_init", vi_owner, put)
     return out
+
+
+#: so long a page's first frame waits for its viewer_init, once: after it the
+#: status goes out without it and the build's end is met by a later frame
+_VIEWER_INIT_FIRST_S = 0.3
+
+
+async def _viewer_init_for(client: Any, stl_base_url: str) -> Optional[Dict[str, Any]]:
+    """This connection's viewer_init, built in a thread of its own; None
+    while it is under way or could not be built (side_read names why)."""
+    owner = current_link()
+    key = (stl_base_url, owner.seq if owner is not None else None)
+    read, until = client.viewer_init_read, 0.0
+    if read is None:
+        read = client.viewer_init_read = SideRead("viewer init", lambda k: build_viewer_init(k[0]))
+        until = time.monotonic() + _VIEWER_INIT_FIRST_S
+    while True:
+        answer = read.ask(key)
+        if answer.ready or answer.why is not None or time.monotonic() >= until:
+            return answer.value
+        await asyncio.sleep(0.005)
 
 
 def _build_wcs_rotation_patches() -> Dict[str, str]:
@@ -21941,8 +21968,7 @@ async def ws_endpoint(ws: WebSocket):
 
                     # Not connected — disarm and send error to this client
                     if current_link() is None:
-                        if client.viewer_init_sent:
-                            client.viewer_init_sent = False
+                        client.viewer_init_sent, client.viewer_init_read = False, None
                         if client.armed:
                             _revoke(client, "not_connected")
                         try:
@@ -22019,18 +22045,21 @@ async def ws_endpoint(ws: WebSocket):
                     # successful poll, so it always carries live axis data. Also
                     # re-fires after a LinuxCNC reconnect (the not-connected branch
                     # above resets viewer_init_sent).
-                    _vinit_now = not client.viewer_init_sent   # a status duty (v3.2 §6)
-                    if not client.viewer_init_sent:
+                    # Built beside the loop (it stats the model and reads the INI): a
+                    # page gets its status without it when a file does not answer.
+                    _vinit = None if client.viewer_init_sent else await _viewer_init_for(client, stl_base_url)
+                    _vinit_now = _vinit is not None   # a status duty (v3.2 §6)
+                    if _vinit is not None:
                         print(f"[VINIT] client#{client_id} sending viewer_init (post-poll), STAT={'OK' if _stat_now() else 'None'}", flush=True)
                         _t = time.monotonic()
                         try:
-                            _set_phase(f"build_viewer_init client#{client_id}")
+                            _set_phase(f"viewer_init client#{client_id}")
                             # + the configured joints of THIS tick (run start guard, plan
                             # run-playhead B rule 2) — per poll, outside the cached build
                             await _send_or_end({"type": "viewer_init", "data": {
-                                **build_viewer_init(stl_base_url),
+                                **_vinit,
                                 **_ws_fanout_mod.viewer_init_joints(pub.joint_linear, pub.joint_count)}})
-                            client.viewer_init_sent = True
+                            client.viewer_init_sent, client.viewer_init_read = True, None
                             _trace.emit(
                                 "ws.conn.viewer_init",
                                 client_id=client_id,

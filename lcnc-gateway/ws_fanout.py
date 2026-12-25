@@ -142,6 +142,7 @@ class ClientState:
     # status loop. `armed` was previously a closure var duplicated into this
     # field at every write site.
     viewer_init_sent: bool = False
+    viewer_init_read: Any = None          # its build under way (gateway._viewer_init_for)
     probe_results: dict = field(default_factory=dict)  # per-client probe DRO results
     prev_tc_req: Optional[bool] = False   # tool-change-requested edge detection
     # The (tool number, metadata version, table version) whose `tool_meta`

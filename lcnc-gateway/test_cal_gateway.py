@@ -19,6 +19,7 @@ from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
+import side_read  # noqa: E402
 import gateway_util  # noqa: E402
 import linuxcnc  # noqa: E402
 import features  # noqa: E402
@@ -91,6 +92,15 @@ class _Err:
         return self.queue.pop(0) if self.queue else None
 
 
+class _FactsRead:
+    """The Link's facts, read (their thread: test_side_read, test_cycle_reads)."""
+
+    @staticmethod
+    def ask(_seq):
+        ini = gateway._ini_of(gateway.current_link())
+        return side_read.Answer(True, gateway._LinkFacts(gateway._declared_linear_unit(ini)))
+
+
 class _Base(unittest.TestCase):
     def setUp(self):
         td.TestHandlerExecution.setUp(self)
@@ -116,6 +126,7 @@ class _Base(unittest.TestCase):
         self.store = SettingsStore(self.dir / "settings.json", lambda: str(self.ini))
         self.macros = [ROUTINE, "probe_cal_square_boss", "probe_round_boss", "probe_z_minus_wco"]
         for name, value in (("_settings_store", self.store), ("_declared_linear_unit", lambda *_a: self.unit),
+                            ("_link_facts", _FactsRead()),
                             ("get_probe_macros", lambda: list(self.macros)),
                             ("_resolve_var_file_path", lambda: str(self.var)),
                             ("_remap_env", lambda: gateway.RemapEnv([], [], keys=gateway._REMAP_KEYS)),
@@ -1196,6 +1207,22 @@ class TestTheBookingInTheGateway(_Base):
         self.assertEqual(gateway._probe_state_for(c)["probe_booking"]["keys"]["3015"]["outcome"], "applied")
         swap_connection(FakeConnection(stat=self.stat, cmd=self.cmd, err=self.err))
         self.assertEqual(gateway._probe_state_for(c)["probe_booking"]["keys"]["3015"]["outcome"], "unknown")
+
+    def test_the_unit_it_is_judged_by_is_never_waited_for(self):
+        answers = []
+        facts = unittest.mock.Mock(ask=lambda _seq: answers[-1])
+        unread = unittest.mock.Mock(side_effect=AssertionError("read on the loop"))
+        with unittest.mock.patch.object(gateway, "_link_facts", facts), \
+                unittest.mock.patch.object(gateway, "_declared_linear_unit", unread):
+            c = gateway.ClientState(ip="x", ws=None)
+            answers.append(side_read.Answer(False))
+            self.assertIsNone(gateway._probe_state_for(c), "under way: the next frame asks again")
+            answers.append(side_read.Answer(False, why="no answer for 5 s"))
+            self.assertEqual(gateway._probe_state_for(c)["probe_calibration"]["state"], "unit_other")
+            self.assertIsNone(gateway._probe_state_for(c), "said once")
+            answers.append(side_read.Answer(True, gateway._LinkFacts("mm")))
+            self.assertEqual(gateway._probe_state_for(c)["probe_calibration"]["state"], "active")
+            self.assertIsNone(gateway._probe_state_for(c))
 
 
 class TestTheMigration(_Base):
