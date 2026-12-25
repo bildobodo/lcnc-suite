@@ -530,7 +530,7 @@ def _kept_at_disconnect(msg: Optional[Mapping[str, Any]]) -> bool:
     `arm` never: a closed connection is never armed afterwards. The jog stop
     a disarm owes is no command (_settle_disarm)."""
     return msg is not None and msg.get("cmd") in _WS_STOP_CMDS
-# Client heartbeat budget (s): status_loop disarms an armed client whose
+# Client heartbeat budget (s): _client_watch_loop disarms an armed client whose
 # last heartbeat is older than this. Module-level so tests can shrink it.
 _HB_STALL_SEC = 3.0
 

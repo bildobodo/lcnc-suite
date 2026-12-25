@@ -13272,7 +13272,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 - *The HAL enable falls at the receipt*, for every E-Stop, before queues, questions and preemption.
 - *The one order of arrivals says which reset is older* (`Arrivals.estop_came`, `estop_since`). A reset the E-Stop overtook, or whose E-Stop still waits in the lane, ends: "E-Stop pressed — reset again".
 - *One task looks at every connection's deadline*, every 0.5 s, two looks at the same last sign (R810: a count of overdue looks took two pauses for one silence).
-- *A silent page is gone 0.5 s after that*, its close goes on beside it. This ends the contract of `f274ccf5` (it stayed in `_clients` through the library's close, up to 20 s): that held the 26 s while the HAL heartbeat counted open connections; since 2026-12-16 it counts signs of life.
+- *A silent page is gone 0.5 s after that decision* (the wait for its close; an armed page is disarmed first and takes two more looks), its close goes on beside it. This ends the contract of `f274ccf5` (it stayed in `_clients` through the library's close, up to 20 s): that held the 26 s while the HAL heartbeat counted open connections; since 2026-12-16 it counts signs of life.
 
 **Rejected.** A second counter for E-Stops (an epoch) beside the order of arrivals: two orders can disagree. The question in the write's `admit`: it runs before the last wait, `stopped=` after it. A reset that waits for the E-Stop in the lane: it holds the lock that E-Stop needs. Lowering the enable for an Abort: it would cut the drives where a controlled stop was asked for.
 
@@ -13283,3 +13283,21 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **Found on the way.** The guide for the manual installation did not link `err_reader.py`; a test compares it with `install.sh` now.
 
 **Tests.** `test_estop_receipt.py`, `test_client_watch.py`, `test_install_guide.py`.
+
+## 2026-12-25 — A side part of the status cycle ends alone, and the gateway asks its own status' age (status truth stage 3, G1 and G3; Codex R810, R811)
+
+**What was open.** The status cycle publishes at its end, after some 700 lines of other work. A fault anywhere in them ended the cycle, in silence, thirty times a second: LinuxCNC answered, and no screen got a status. Commands went on being judged on the last one, however old.
+
+**Decision.**
+- *Every side part in its own bound* (`cycle_parts.py`), named when it fails. The core has none: a status that could not be proven is not published.
+- *Only an unanswered poll counts against the connection.* Revoking the Link after five failed cycles took the stops away for a fault LinuxCNC had no part in.
+- *A cycle that stands is said by another task*, after 5 s, on the line that already says "Status … old": one message, with what to do.
+- *The gateway refuses on a status older than 2 s*, the page's own bound; stops and Machine Off do not ask.
+
+**Rejected.** A bound around each line that could fail: it hides which rule holds where. Publishing the last status again with a newer time: the very defect. Restarting the gateway by itself when the cycle stands: a running program would lose its screen to a guess.
+
+**What changes for the operator.** A fault in the preview, the surface data or a macro folder no longer freezes the display. If the display does stop, the banner says "Status stopped — restart the suite"; the hardware E-Stop is the way to stop the machine then.
+
+**Limits.** Files are still waited for inside the cycle (G2), and a jog's renewal does not yet name the status it was held on (S4b).
+
+**Tests.** `test_status_cycle.py`, `test_status_age.py`, `statusStore.test.ts`, `status-truth.spec.ts`.
