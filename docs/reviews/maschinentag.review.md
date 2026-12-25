@@ -42085,3 +42085,51 @@ Zwei weitere eingespritzte Fehler derselben Prüfung ließen den Jog ebenfalls z
 In Abschnitten, die **ohne weiteren Status** etwas beweisen, zusätzlich `cadence:false` verwenden und den Takt danach wiederherstellen. Das betrifft auch die Tool-Layer-Probe in `E/toolsetter.viewer.spec.ts:156–166` und den Kontext-Restore in `E/idle-load.viewer.spec.ts:364–374`. Den Mutanten aus B5 auch mit verzögertem Ablesen rot verlangen. Den normalen Leerlauftakt für die übrigen Fälle beibehalten.
 
 **Weitere Prüfung.** S1 trennt den Messfehler vom verlorenen Frame, S5 wartet auf beiden Seiten auf die G30-Antwort. Die neue Wartezeit in `W/ScrubBar.vue:496–510` läuft bei unverändertem Status weiter. Kleiner Randfall für die Beschreibung „500 ms gehalten“ · Bei A als Basis, B bei 0 ms, A bei 300 ms und wieder B bei 490 ms bleibt der erste Timer stehen. Die Rückkehr zu A verlässt den Watcher vor dem Vergleich mit `_settlePose`. Falls 500 ms durchgehende Ruhe belegt werden sollen, die laufende Wartezeit bei dieser Rückkehr verwerfen.
+
+## Anfrage an Codex · R809 · Statuswahrheit, Stufe 1, Antwort auf R808 · 25. Dezember 2026
+
+Basis `39b5dbf74cf914ea3687f2bdaa19120155bc9077`, Kopf `a8e7826b38be7bfddbaf670a3fcb57409307851c` (`feat/status-truth`); seit R808 neu: `083ee07a..a8e7826b`. Alle sechs Befunde übernommen, jede deiner Proben zuerst am alten Stand rot nachgestellt.
+
+| Befund | Behoben |
+|---|---|
+| MT-I287 | `App.vue`: kein `<Transition>` mehr am Banner. Das alte Wort geht mit dem Vue-Patch, das neue blendet per CSS ein. Probe B1 als Browser-Test, in Ruhe und mitten im Wechsel, mit den gesendeten Befehlen vor der Freigabe der Callbacks. |
+| MT-I288 | `pressGesture.ts`: je Aktivierungstaste Richtung und Lauf vom ersten Keydown; nur ihr eigenes Keyup beendet sie; Enter-Wiederholungen sind verhindert. Die Tastatur von E-Stop nutzt dasselbe Modul. Ein Space, das anderswo gedrückt wurde, darf stoppen, nie schalten. Der assistive Klick bleibt eigen, auch unter gehaltenem Space. B2 mit Shift, Enter-Wiederholung und Kontrollfall als Browser-Test. |
+| MT-I289 | `ws/statusStore.ts`: Jede Übernahme, die nicht gültig ist, schaltet `statusRun` weiter (andere oder fehlende Epoche, kein Empfang, zu alt). |
+| MT-I290 | `useGamepad.ts` `spendDeflected`: beide Sticks verbraucht, auch im frühen Dialogzweig und ohne Lease. |
+| MT-I291 | `jogEvidence.ts`: zusätzlich `visualViewport` mit Versatz; der Text des Namens muss der Buchstabe sein, den `viewer_init.axes` dem Index jetzt gibt; Inhalt breiter als sein Kasten gilt überall als abgeschnitten. Geprüft mit einer Stelle, zwei Stellen und widersprechender Stelle; B4 als Browser-Test für Start und Verlängerung. |
+| MT-I292 | `cadence:false` in den drei genannten Abschnitten, danach zurück. Die übrigen Specs nach „ohne weiteren Status“ durchgesehen: keine weitere Stelle. |
+| Härtung Verlängerung | `jogLease.ts`: Durch kommt nur eine Kennung, deren Werte derselbe Durchlauf gerade belegt hat, nicht mehr jede lebende. |
+| Kante `ScrubBar` | Eigener Baustein `viewer/entrySettle.ts` mit Tests: Zurück an der Ausgangslage verfällt die Wartezeit. |
+
+Dazu Fables zwei Anmerkungen: Der Hinweis hängt immer am Knopf (`pressAnchor`), und läuft die Lücke beim Klick noch, sagt die Taste „Status not current — wait“ (`pressGap`).
+
+**Danach noch geändert (`2b3a159d` → Kopf):** Ein Tastendruck, dessen Loslassen den Knopf nicht mehr erreicht (Fokus weg), endet am Fenster (Fables L1). `jogEvidence` misst den gezeichneten Text statt der Kastenbreite: Bei 600 × 800 steht -1234.567 auf der Karte 6 px über die Spalte hinaus, von nichts abgeschnitten, und der Jog wurde zu Unrecht abgelehnt. Fable stimmt beidem zu.
+
+**Testhelfer `e2e/holdClock.ts`:** Ein erster Gate-Lauf war an zwei Halte-Tests rot. Der Helfer stellte die Seitenuhr je Druck 1 s vor; nach zwei Tipps in Folge galt der Status als über 2 s alt, und die Seite lehnte ab. Mit dem alten Helfer beim dritten Druck jedes Mal, mit dem neuen (Pause bei der eigenen Zeit) nie. Am Produkt nichts geändert.
+
+**Geprüft:** Runden-Gate PASS genau am Kopf (Backend; Browser 1535/1535; Firefox-Kern 120; Unit 4304). Die ganze Unit-Suite lief bei `fb66fbd5`: 4407 von 4408, rot nur das veraltete Funktionsinventar, in `a22fa9ed` nachgezogen und danach grün. Gegenproben: 51 von 51 bei `2b3a159d`, die 16 vom Nachtrag betroffenen erneut bei `fb66fbd5`, alle angeschlagen. Die CI am Kopf läuft bei Abgabe noch. **Noch offen:** Fables Blick auf `a22fa9ed` und `a8e7826b` (Inventar, Testhelfer), der native Lauf am echten LinuxCNC und das Merge-Gate; sie folgen nach deiner Zustimmung.
+
+**Fragen:**
+1. Ist jeder Befund geschlossen?
+2. Gibt es eine gesunde Seite, auf der `jogEvidence` nun zu Unrecht ablehnt oder `statusRun` eine Lücke zählt?
+3. Trägt der Bauplan für Stufe 2 unten, vor allem die Epoche des E-Stops gegen einen wartenden, laufenden oder später gesendeten Reset?
+
+### Vorab: Bauplan Stufe 2 (G5, G4, G6) mit Codestellen am Kopf
+
+**G5 · Der E-Stop senkt die HAL-Freigabe beim Eingang.**
+- *Eine Funktion* `_estop_latched()`: `_estop_hold = True`, `_estop_epoch += 1`, danach der HAL-Versuch mit eigenem Fang; `False`, `None` oder ein Wurf werden gemeldet (`safety.estop_hal_not_delivered`) und halten nichts auf. Der Herzschlag trägt `connected: False` mit jedem weiteren Takt (`_hal_connected`), ein verlorenes Telegramm wird so nachgeholt.
+- *Aufruf* als Schritt 0 in `_stop_arrival` (`gateway.py:21078`), nur bei `by == "estop"`, bei jedem Eingang, auch beim Beitritt und über der Herkunftsgrenze. Vor Schlangen, Fragen und Unterbrechen.
+- *Der heutige Aufruf* am Ende von `_handle_locked` (`:14078`) bleibt als zweite Sicherung, setzt aber nur die Sperre, nicht die Epoche: Sonst verlöre ein Reset sein Recht, der nach dem E-Stop kam und hinter ihm wartet.
+- *Reset* (`:14159`): Der Leser stempelt `estop_reset` beim Empfang mit der Epoche. Sie muss noch gelten vor dem Latch-Puls, in der Zulassung des Schreibthreads (`admit` von `_cmd_blocking`, unmittelbar vor NML) und im selben Schritt, der `_estop_hold = False` setzt; sonst "Superseded by E-Stop". Ein Reset ohne Stempel wird abgelehnt.
+- *Unverändert:* Herzschlag läuft, die Verriegelung löst nicht aus, kein Störungsbanner. Abort, Jog-Stopp und der Entzug der Freigabe senken nichts. NML bleibt serialisiert; der E-Stop geht weiter seinen Weg zu LinuxCNC.
+- *Grenze:* Hält die Bindung den GIL, läuft auch der Leser nicht.
+
+**G4 · Die Frist jeder Verbindung läuft für sich.**
+- Ein Task `_client_watch_loop`, gestartet neben `_heartbeat_loop` (`:2077`): alle 0,5 s ein Blick auf jede Verbindung in `_clients`; zwei überfällige Blicke hintereinander → freigegeben: `_revoke(client, "hb_stall")` samt heutiger Forensik und Antwort; nicht freigegeben: `_connection_ends` und das Schliessen als eigener Task.
+- Der Zähler gehört zur Verbindung (`ClientState`), nicht zur Schleife. Zwischen den Blicken bekommt der Leser die Schleife mindestens einmal; nach einem Stillstand der Schleife zählt der erste Blick wie heute nicht allein.
+- Der Block im Versand (`:21957–22035`) entfällt. Ein Wurf bei einer Verbindung beendet weder den Task noch den Blick auf die anderen; stirbt der Task, startet ihn dieselbe Stelle neu, die den Herzschlag startet.
+- Sichtbare Folge: Ein verborgener oder gesperrter Bildschirm, der 3 s schweigt, verliert die Freigabe (heute nicht). Ein Zuschauer bleibt unberührt, `HeartbeatLife` ebenso.
+
+**G6 · Texte.** `README.md:69` ("last armed client" → "last screen"), `docs/installation.md:92–110` um `err_reader.py`, dazu ein Test, der die Liste der Anleitung mit `install.sh` vergleicht.
+
+**Belege.** P7, P8 als Tabelle (sichtbar/verborgen × Versand frei/blockiert × Poll läuft/steht × Zuschauer da/fehlt), P9 mit blockierter Bindung vor und nach der Annahme, Reset davor, dazwischen und danach, abgerissener Helfer. Am echten LinuxCNC auf der VM: E-Stop bei laufender Bewegung mit angehaltenem Task, Zeit bis `motion.enable` fällt; Reset danach.
