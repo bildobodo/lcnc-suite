@@ -6734,7 +6734,9 @@ def _run_for_pin(file: Optional[str]) -> Optional[Dict[str, Any]]:
     rb = _run_basis
     if rb is None or not rb.get("verified") or rb.get("state") != "sent" or not file:
         return None
-    if canonical_path(rb.get("file") or "") != canonical_path(file):
+    # (both are the loaded program's path as its view gives it: compared as
+    # they are — the status cycle asks, no file is resolved there)
+    if rb.get("file") != file:
         return None
     # the run's program identity is the active one's (P2b-F1-1)
     if rb.get("program_id") is None or rb.get("program_id") != _active_program_id():

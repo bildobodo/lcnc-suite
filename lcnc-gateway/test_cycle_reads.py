@@ -175,8 +175,9 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         for what in ("published", "failed"):
             with self.subTest(what), a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, \
                     client.websocket_connect("/ws"), contextlib.ExitStack() as put:
-                self.assertTrue(ws_worker._until(lambda: gateway._published and gateway._published.status.active_file))
                 file, asked = os.path.join(d, "a.ngc"), []
+                self.assertTrue(ws_worker._until(lambda file=file: gateway._published
+                                                 and gateway._published.status.active_file == file))
                 pid = gateway._published.status.program_id
                 failed = {"program_id": pid, "file": file, "mtime": os.path.getmtime(file), "key": "k", "job": 1}
                 for name, value in (("last_file", file), ("last_mtime", os.path.getmtime(file)),
@@ -192,6 +193,32 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                     self.assertTrue(ws_worker._until(lambda: "table_mtime" in asked, 8), asked)
                 self.assertEqual({_of_the_product(k) for k in seen}, set(), seen)
                 self.assertIsNone(b.failed_attempt, "compared, and another by its key")
+
+    def test_none_for_a_tool_table_changed_during_a_run(self):
+        """The one mid-run edge: the pinned parse, bound to the run it is of."""
+        b, runs = gateway._bulk, []
+        with a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, \
+                client.websocket_connect("/ws"), contextlib.ExitStack() as put:
+            file = os.path.join(d, "a.ngc")
+            self.assertTrue(ws_worker._until(lambda: gateway._published and gateway._published.status.active_file == file))
+            st = gateway._published.status
+            run = {"verified": True, "state": "sent", "file": file, "program_id": st.program_id}
+            for obj, name, value in ((b, "last_file", file), (b, "last_mtime", os.path.getmtime(file)),
+                                     (b, "published_schema", gateway.PREVIEW_SCHEMA), (b, "preview_bytes", b"x"),
+                                     (b, "published_tlo", {"table_path": os.path.join(d, "tool.tbl"), "table_mtime": 1.0,
+                                                           "tlos": []}),
+                                     (b, "published_ctx", {"file": file}), (b, "published_params", {"text": ""}),
+                                     (b, "published_program", st.program_id), (b, "failed_attempt", None),
+                                     (b, "reparse_pending", False), (b, "refresh_running", False),
+                                     (b, "schedule_refresh", lambda _f, why, *_a, **k: runs.append((why, k.get("run")))),
+                                     (gateway, "_run_basis", run)):
+                put.enter_context(patch.object(obj, name, value))
+            stat = raw_status(gateway.current_link().status)
+            stat.task_mode, stat.interp_state = linuxcnc.MODE_AUTO, linuxcnc.INTERP_READING
+            with tripwire() as seen:
+                self.assertTrue(ws_worker._until(lambda: any(w.startswith("midrun:") for w, _r in runs), 8), runs)
+            self.assertIs(next(r for w, r in runs if w.startswith("midrun:")), run)
+            self.assertEqual({_of_the_product(k) for k in seen}, set(), seen)
 
     def test_none_for_the_tool_of_a_pending_change(self):
         run = gateway._status_runtime
