@@ -229,7 +229,7 @@ test("a late status answer after close and reopen is ignored", async ({ page }) 
   await page.getByRole("button", { name: "Close camera" }).click();
   await page.getByRole("button", { name: "Show camera", exact: true }).click();
   await showing(page);
-  expect((await cam()).held, "the close ended its poll").toBe(0);
+  await expect.poll(async () => (await cam()).held, { message: "the close ended its poll" }).toBe(0);
   await cam({ statusRelease: true });
   // the late answer has come and gone; the next polls answer the new open
   const second = open(await ledger())[0].viewer;
