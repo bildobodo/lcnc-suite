@@ -298,16 +298,27 @@ class TestTheWatch(unittest.TestCase):
         self.assertEqual(self.look(106.5, 111.0), [])
 
     def test_a_connection_that_never_published_is_awaited_from_its_begin(self):
-        self.published(1.0, link=object())        # another connection's
-        self.assertEqual(self.look(100.0, 104.9), [])
+        self.look(100.0)
+        self.published(104.0, link=object())      # another connection's proves nothing of this one
+        self.assertEqual(self.look(104.9), [])
         self.assertEqual(len(self.look(105.1, 105.6)), 1)
+
+    def test_a_connection_that_replaced_another_has_its_own_5_s(self):
+        self.look(100.0)
+        self.link = object()
+        self.assertEqual(self.look(104.0, 105.1, 108.9), [])
+        self.assertEqual(len(self.look(109.0, 109.5)), 1)
 
     def test_without_a_page_or_a_connection_nothing_is_awaited(self):
         self.look(100.0)
         self.link = None
-        self.assertEqual(self.look(110.0, 111.0), [])
+        self.assertEqual(self.look(110.0, 116.0, 117.0), [], "each page is told of the lost connection as ever")
         self.link = object()
-        self.assertEqual(self.look(112.0, 116.9), [], "the new one's own 5 s")
+        page = dict(self.clients)
+        self.clients.clear()
+        self.assertEqual(self.look(118.0, 124.0, 125.0), [])
+        self.clients.update(page)
+        self.assertEqual(self.look(126.0, 130.9), [], "with the page its own 5 s begin")
 
 
 if __name__ == "__main__":
