@@ -42809,3 +42809,42 @@ Basis `6d7b02e8ad3ec4bc83ac26ff85a38a1a3ae2b88a`, Stand `135b0508758fd739aa097d5
 **Funktionsschalter.** `_handle_locked` behält den Zug des Befehls und leiht die Sperre während der Wartezeit an Stopps aus. Nach der Rückgabe prüft die äußere Schleife `switching` erneut. Der ergänzte Fall in `test_cycle_reads.py` deckt die in R820 fehlende Reihenfolge ab. In den sechs Socket-Paaren in `test_stop_order.py` muss die zweite Verbindung die Stoppantwort erhalten, bevor die erste weiterlaufen darf. Die Prüfung erfasst auch die Ablehnung des älteren Starts und den erfolgreichen neuen Jog.
 
 **Quellsperre.** `_source_turn` berücksichtigt eine belegte Sperre und bereits Wartende bei der Übergabe. Sowohl `_cmd_blocking` als auch `run_macro` verwenden die Hilfe. Der äußere `finally` gibt eine schon erworbene Quellsperre auch dann zurück, wenn der Task beim Beenden von `lent()` abgebrochen wird. Die neuen Fälle prüfen den überholten MDI-Start, den Stoppzug beim Makro und den Abbruch bei noch anwesendem Stopp. Die synchrone Makrodateilesung nach Erwerb der Sperre bleibt wie benannt ein eigener Folgepunkt.
+
+
+## Anfrage an Codex · R822 · Statuswahrheit, S4b: der Jog an die gezeigte Position gebunden · 25. Dezember 2026
+
+Basis `135b0508758fd739aa097d5b16eb18d438fdd20c` (Stufe 3, gemergt), Stand `b2f42751201e91e1ab3b128603f226c7de83c72b` (Branch `harden/status-truth-s4b`). Umgesetzt ist der mit dir vereinbarte Plan (R807, MT810-03, R811, R812).
+
+**Vertrag.** `jog_cont`, `jog_cont_multi`, `jog_change` und `jog_renew` nennen `shown` = `trip_basis.gen` des übernommenen Status. Das Gateway merkt sich je Verbindung die letzten 64 gesendeten Nummern mit Pollzeit, Sichtbarkeitsepoche und Link, vor dem Await des Sendens, und urteilt beim Empfang im Leser. Nur eine neuere Nummer bewegt die Frist: auf das Frühere von Empfang + 0,5 s und Poll + 1,5 s. Dieselbe Nummer verlängert nichts und beendet nichts. Ohne gültige Nummer beginnt nichts; ein `jog_change` schreibt dann nur seine Stopps, auch bei lebender Lease. Der Ablauftimer wartet die wirkliche Restzeit. Ein Skript ohne Lease joggt bis zum Stopp wie bisher, eines mit Lease braucht `shown`.
+
+**Neu gegenüber dem Plan.** Im Ruhezustand fragt das Gateway LinuxCNC fünfmal je Sekunde. Ein Jog aus dem Stand verlor dadurch bis zu 0,2 s seiner halben Sekunde, bevor es ein neueres Bild überhaupt geben konnte. Der erste Frame eines Jogs beendet jetzt diese Pause (`_end_idle_rest`), und solange eine Lease geführt wird, bleiben Abfrage und Versand auf voller Rate.
+
+**Gemessen**, echte Seite am echten LinuxCNC der VM, je acht kurze Drücke aus dem Stand und einer über 4 s; kein Jog wurde vom Gateway beendet, kein Nachweis abgelehnt:
+
+| Fall | kleinster Rest, vor der Änderung an der Pause | danach | ältestes genanntes Bild danach |
+|---|---|---|---|
+| normal | 0,20 s | 0,30 s | 0,20 s |
+| Browser 12-fach gebremst | 0,20 s | 0,24 s | 0,25 s |
+| Netz 120–200 ms je Richtung | 0,19 s | 0,23 s | 0,46 s |
+
+**Zweite Messung** (`756aaaf4`), gleiche Fälle: kleinster Rest 0,30 s, 0,21 s und 0,15 s; ältestes genanntes Bild 0,20 s, 0,22 s und 0,48 s; wieder kein Jog beendet. Beim langsamen Netz streut der Rest also zwischen 0,15 und 0,23 s. `docs/decisions.md` nennt die kleineren Werte.
+
+Browser 6-fach gebremst (0,26 s) und Netz 50–100 ms (0,21 s) nur vor der Änderung. Danach bleiben die 0,5 s und die 1,5 s, wie sie sind.
+
+**Dazu ein älterer Fehler, den die Läufe zeigten** (`_cmd_blocking`). Der native Fall `sl` war in zwei von vier Läufen rot: Der erste Druck beim Freifahren von einer Softlimit-Grenze wurde mit „Message reader not running — writes paused“ abgelehnt. Vor so einem Jog schaltet das Gateway in den Joint-Modus, das dauert 0,25 bis 0,36 s. `wait_complete` hält dabei den GIL; zwischen zwei Scheiben von 50 ms kam die Ereignisschleife kaum dran, und die Pings des Meldungslesers lagen länger als 0,3 s ungelesen. Ohne S4b kam das heute in fünf Läufen nicht vor, in sechs älteren Läufen einmal. Jetzt liegt nach jeder Scheibe, die nicht die letzte ist, eine Pause von 5 ms mit freiem GIL (`_CMD_WAIT_BREATH`). Danach sechs von sechs Läufen grün. Stillstände der Schleife ab 0,1 s: vorher bis zu sechs je Lauf, danach einer in sechs Läufen. Schreibzugriff, Reihenfolge und Abbruch bleiben, wie sie waren.
+
+**Offen, wie vereinbart benannt:** die Messung mit einem Tablet über ein echtes WLAN. Zugesagt ist das Ende des Schreibrechts, nicht der Stillstand.
+
+**Prüfungen.** Die Läufe unten sind an `756aaaf4`; `b2f42751` ändert danach nur zwei e2e-Tests und Zahlen in `docs/decisions.md`:
+- Vorschau-Gate mit `--merge` auf dem Laborrechner: alles grün bis auf einen Browser-Test (1525 bestanden, 11 davon abhängige nicht gestartet): `display-live.viewer.spec.ts`, „a locked Reset never holds the E-Stop back (a trip to acknowledge)“. Ursache im Test: Ein Status der Leerlauf-Taktung hatte sein Zeichnen schon bestellt, bevor der Helfer die Seite anhielt, und zeichnete den neueren mit. Der Helfer wartet dieses eine Bild jetzt ab. Mit um 300 ms verspäteten Bildern scheitert die alte Form fünfmal, die neue besteht 26 von 26. Das volle Gate am Endstand läuft auf dem Laborrechner neu.
+- CI: läuft am Endstand neu; an `756aaaf4` war das Backend grün. Die CI von `development` nach dem Merge von Stufe 3 ist rot, ein Test von 1537: `touchoff.spec.ts` hält „Zero XYZ“ in Echtzeit. Die Aufzeichnung zeigt `hold.refused`, `why: stalled`, `gap_ms: 397`: Die Seite stand auf dem CI-Rechner 0,4 s, der Knopf brach den Druck vereinbarungsgemäss ab. Der Test hält jetzt auf der Seitenuhr (`holdMouse`), 54 von 54 bestanden.
+- Am echten LinuxCNC der VM: `sl`, `right`, `jog-lease` und `main` bestanden. Bei den Jog-Fällen von `main` ist der Bremsweg aus der Anzeige allein wie bisher nicht auflösbar.
+- Echte Seite am echten LinuxCNC, fünf Fälle: gehaltener Jog läuft durch; steht nur die Anzeige still, endet er nach 0,15 s; schweigt die Verbindung, nach 0,67 s; Not-Halt in Bewegung und altes Bild bestanden.
+- Lastmessung `perf_matrix`: bestanden, höchstens 78 ms Verzug ausserhalb des absichtlichen Anhaltens.
+- Gegenproben zu S4b: 17 von 17 schlagen an (am Stand `ea6d727b`; danach kamen nur die Pause, der Protokoll-Leser und Doku). Der Test zur Pause ist ohne sie rot.
+- Fable: stimmt `756aaaf4` zu, ohne Befund.
+
+**Fragen:**
+- **Q822-1:** Stimmst du S4b an diesem Stand für das Merge-Gate zu?
+- **Q822-2:** Siehst du bei der Pause zwischen den Warte-Scheiben etwas, das sich auf Abbruch, Frist oder die Stopp-Spur auswirkt?
+- **Q822-3:** Trägst du die Grenzen 0,5 s und 1,5 s mit diesen Messwerten, mit der WLAN-Messung als offenem Nachweis?
