@@ -489,6 +489,34 @@ class TestStopLane(_Lane):
             self.assertFalse(gateway._stop_lane_owes("estop"))
         asyncio.run(body())
 
+    def test_a_failure_in_the_cancelled_turn_does_not_keep_the_lane_alive(self):
+        """The turn's clean-up raises over the cancel: the lane ends all the
+        same (it waited on, and the server's end with it)."""
+        async def body():
+            a = self.client(1)
+
+            async def fails_at_its_end(job):
+                try:
+                    await asyncio.sleep(3600)
+                finally:
+                    raise RuntimeError("the clean-up failed")
+            with mock.patch.object(gateway, "_run_stop_job", fails_at_its_end):
+                gateway._stop_arrival("estop", 1, a, {"cmd": "estop", "req_id": "x"})
+                gateway._stop_arrival("abort", 1, a, {"cmd": "abort", "req_id": "y"})
+                await self.settle(lambda: gateway._stop_lane.taken is not None)
+                await asyncio.sleep(0)
+                task = gateway._stop_lane.task
+                task.cancel()
+                await asyncio.wait({task}, timeout=1.0)
+                ended = task.done()
+                if not ended:
+                    task.cancel()        # waiting for a job now: this one ends it
+            self.assertTrue(ended, "the lane outlived its cancel")
+            self.assertTrue(task.cancelled())
+            self.assertEqual([f["ok"] for f in self.outbox(a) if f.get("req_id") == "x"], [False])
+            self.assertEqual([j[1] for j in self.tags("stop_lane.cancelled_at_shutdown")[0]["jobs"]], ["abort"])
+        asyncio.run(body())
+
     def test_a_lane_without_a_live_task_is_restarted_by_the_arrival(self):
         async def body():
             a = self.client(1)

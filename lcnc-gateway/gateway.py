@@ -21184,6 +21184,9 @@ async def _stop_lane_run() -> None:
                 _stop_job_done(job, reply, round((time.monotonic() - t0) * 1000))
             except Exception as e:  # noqa: BLE001 - delivery never ends the lane
                 _trace.emit_exc("stop_lane.delivery_failed", e, job_id=job.job_id)
+            me = asyncio.current_task()
+            if me is not None and me.cancelling():
+                raise asyncio.CancelledError   # a turn's clean-up raised over the cancel: it stands
     except asyncio.CancelledError:
         left = ([lane.taken] if lane.taken is not None else []) + list(lane.jobs)
         if left:
