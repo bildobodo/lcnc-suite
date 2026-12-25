@@ -59,6 +59,20 @@ def test_the_shipped_pin_names_both_arches_with_sums():
     assert pin["signing_key_fingerprint"] == ff.RELEASE_KEY
 
 
+# Debian 12's Python 3.11.2 has no tarfile data filter: there the tool unpacks
+# nothing (its own test below), so what an unpacked archive gives is asked
+# where one can be unpacked
+unpacks = pytest.mark.skipif(not hasattr(tarfile, "data_filter"), reason="this Python's tarfile has no data filter")
+
+
+def test_a_python_without_the_data_filter_unpacks_nothing(tmp_path, monkeypatch):
+    monkeypatch.delattr(tarfile, "data_filter", raising=False)
+    get, _ = serve(GOOD)
+    with pytest.raises(ff.FetchError, match="no data filter"):
+        ff.fetch(pin_for(GOOD), "linux-aarch64", tmp_path, get)
+    assert not list(tmp_path.rglob("firefox"))
+
+
 def test_a_wrong_sum_unpacks_nothing(tmp_path):
     pin = pin_for(GOOD)
     get, _ = serve(GOOD + b"tampered")
@@ -68,6 +82,7 @@ def test_a_wrong_sum_unpacks_nothing(tmp_path):
     assert not (d / "firefox").exists() and not (d / ff.MARKER).exists()
 
 
+@unpacks
 def test_the_pinned_archive_is_unpacked_and_then_a_cache_hit(tmp_path):
     pin = pin_for(GOOD)
     get, calls = serve(GOOD)
@@ -78,6 +93,7 @@ def test_the_pinned_archive_is_unpacked_and_then_a_cache_hit(tmp_path):
     assert again["cache"] == "hit" and len(calls) == 1
 
 
+@unpacks
 def test_a_binary_without_the_pinned_marker_is_no_hit(tmp_path):
     pin = pin_for(GOOD)
     get, calls = serve(GOOD)
@@ -96,6 +112,7 @@ def test_a_missing_arch_is_named(tmp_path):
     assert calls == []
 
 
+@unpacks
 def test_an_archive_reaching_outside_is_refused(tmp_path):
     evil = archive({"firefox/firefox": b"x", "../evil": b"x"})
     pin = pin_for(evil)
