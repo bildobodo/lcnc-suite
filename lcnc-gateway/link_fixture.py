@@ -116,6 +116,7 @@ _MAY_READ_SHARED = {
     "_tool_load_preview",    # shown, then judged again at the write
     "_tool_edit_basis",      # the edit's basis: the write asks again
     "_features_change_refusal",   # a settings save: refuses while a command runs
+    "build_viewer_init",     # what a page draws, read beside the loop (stage 3, G2)
 }
 
 
