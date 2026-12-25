@@ -19,6 +19,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import cycle_parts  # noqa: E402
+import side_read  # noqa: E402
 import gateway  # noqa: E402
 import status_runtime  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
@@ -253,7 +254,8 @@ class TestThePollItself(unittest.TestCase):
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
             self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
             with _traced() as said, patch.object(gateway, "_revoke_link", revoked.append), \
-                    patch.object(gateway, "_PID_CHECK_INTERVAL", 0.0), \
+                    patch.object(gateway, "_instance_look", SimpleNamespace(
+                        ask=lambda _key: side_read.Answer(True, 1))), \
                     patch.object(gateway, "check_lcnc_instance", every_other), \
                     patch.object(gateway, "_poll_and_serialize", unanswered):
                 self.assertTrue(ws_worker._until(lambda: revoked))

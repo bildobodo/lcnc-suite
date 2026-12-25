@@ -37,6 +37,8 @@ describe("calOffsetView (P5, W3)", () => {
     expect(activeOffsetText(active, true)).toBe("0.0677");
     expect(calOffsetView({ value: 0.2, unit: "in", state: "unit_other", machine: null }, null, "mm").machine)
       .toBe("other unit, calibrate or Reset");
+    expect(calOffsetView({ value: 0.2, unit: "mm", state: "machine_unit_unread", machine: null }, null, "mm").machine)
+      .toBe("machine unit not read, set LINEAR_UNITS");
   });
 
   it("a pending candidate: its value, routine, size and axis — the old value stays in the Active line only", () => {

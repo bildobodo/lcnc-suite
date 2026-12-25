@@ -414,6 +414,9 @@ _QUIET_REPORT_S = 10.0
 # asked again after this long (Codex R653 MT-I118): each retry is a booking
 # frame, so not every tick.
 _TOOL_META_RETRY_S = 5.0
+#: so long a frame waits for the geometry of a tool just selected (a page would
+#: draw the plain cylinder for one frame), once: then it goes without
+_TOOL_META_FIRST_S = 0.05
 # The held-reason window: one status.quiet_reason_held per window at most
 _QUIET_HELD_WINDOW_S = 30.0
 _quiet_encoder = _msgspec.msgpack.Encoder(order="deterministic")
@@ -985,7 +988,7 @@ def _read_link_facts(seq: int) -> _LinkFacts:
     joints = range(_link_const(owner, "joints") or 0)
     for j in joints:
         _sl_target_tol(j, period or 1.0)
-    unit = _declared_linear_unit(_ini_of(owner))
+    unit = _read_linear_unit(_ini_of(owner))
     unread = [name for name, kept in (
         ("kinematics", _kins_decl_cache), ("joints", _axis_joint_cache), ("NO_FORCE_HOMING", _coord_without_homing_cache),
         ("spindle before homing", _spindle_before_homing_cache), ("jog before homing", _joint_jog_cache),
@@ -2472,7 +2475,8 @@ def _log_timing(timing: dict):
                     exc=type(e).__name__, msg=str(e))
 
 
-_PID_CHECK_INTERVAL = 5.0  # seconds between pgrep PID checks
+#: how often LinuxCNC's process is looked at (one /proc read)
+_INSTANCE_LOOK_S = 0.9
 
 
 # Probe result widget names from DEBUG EVAL messages → friendly keys.
@@ -3172,7 +3176,7 @@ async def _status_poller():
     global _status_event, _poll_cycle, _cycle_fault, _cycle_phase
     loop = asyncio.get_event_loop()
     _poll_fails = 0
-    _last_pid_check = 0.0
+    _looked: Any = None         # the last answer on LinuxCNC's process taken over
     _cycle_start = time.monotonic()
     _was_active = True  # Experiment 4: track active/idle edge for instant wake-up
     # === IDLE-GATEWAY DIAGNOSTICS (permanent) === log when the gateway is up but no
@@ -3216,8 +3220,8 @@ async def _status_poller():
                     # Bound instance ended: no re-bind, shutdown in progress.
                     await asyncio.sleep(0.5)
                     continue
-                pid = await asyncio.to_thread(_get_lcnc_pid)
-                if pid is not None and await asyncio.to_thread(try_connect_lcnc):
+                pid = await loop.run_in_executor(_connect_pool, _get_lcnc_pid)
+                if pid is not None and await loop.run_in_executor(_connect_pool, try_connect_lcnc):
                     _reconnect_fails = 0
                     _hal_connect()
                     # Re-push extra pins: the kins pin needs STAT (INI path),
@@ -3236,13 +3240,14 @@ async def _status_poller():
                     await asyncio.sleep(2.0)
                     continue
 
-            # ---- Process-level detection: rate-limited PID check ----
-            now = time.monotonic()
-            if now - _last_pid_check >= _PID_CHECK_INTERVAL:
-                _last_pid_check = now
-                if await asyncio.to_thread(check_lcnc_instance):
+            # ---- Process-level detection: looked at beside the cycle, each
+            # answer taken over once, here (Codex R817 MT-I298) ----
+            seen = _instance_look.ask(_instance_key())
+            if seen.ready and seen.why is None and seen is not _looked:
+                _looked = seen
+                if check_lcnc_instance(seen.value):
                     if _lcnc_pid is not None:
-                        if await asyncio.to_thread(try_connect_lcnc):
+                        if await loop.run_in_executor(_connect_pool, try_connect_lcnc):
                             _reconnect_fails = 0
                             _hal_connect()
                             register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
@@ -3590,19 +3595,15 @@ async def _instance_watch_loop() -> None:
     The status poller only runs its instance check while clients are
     connected — exactly the state an orphan sits in (the 2026-09-13 orphan
     served nobody for 14 minutes and never noticed its LinuxCNC was gone).
-    One /proc stat read per second, off the loop.
+    One /proc stat read per second, beside the loop and in no pool a file
+    that does not answer could fill.
     """
     while True:
-        await asyncio.sleep(1.0)
-        if _instance_ended or _bound_instance is None or not _bind_once_enabled():
+        await asyncio.sleep(0.25)
+        if _instance_ended or not _bound_for_good():
             continue
-        try:
-            alive = await asyncio.to_thread(_bound_instance_alive)
-        except Exception as e:
-            _trace.emit("session.watch_failed", level="warn",
-                        exc=type(e).__name__, msg=str(e))
-            continue
-        if not alive:
+        seen = _instance_look.ask(_instance_key())
+        if seen.ready and seen.why is None and seen.value is False:
             _on_instance_ended("instance watch")
 
 
@@ -3959,6 +3960,28 @@ def _bound_instance_alive() -> bool:
         _session_bind.instance_for_pid(_bound_instance[0]) == _bound_instance
 
 
+def _bound_for_good() -> bool:
+    return _bound_instance is not None and _bind_once_enabled()
+
+
+def _instance_key() -> Tuple[Any, Optional[int], Optional[int]]:
+    """What a look at LinuxCNC's process is about: an answer to an earlier
+    instance or connection is none."""
+    owner = current_link()
+    return (_bound_instance if _bound_for_good() else None, _lcnc_pid, owner.seq if owner is not None else None)
+
+
+def _look_at_instance(key: Tuple[Any, Optional[int], Optional[int]]) -> Any:
+    """The read alone, for check_lcnc_instance: whether the bound instance
+    lives, else the pid of the LinuxCNC there is (None: none)."""
+    return _session_bind.instance_for_pid(key[0][0]) == key[0] if key[0] is not None else _get_lcnc_pid()
+
+
+_instance_look = SideRead("instance", _look_at_instance, refresh_s=_INSTANCE_LOOK_S)
+#: the poller's connects, one at a time: never the pool the file reads share
+_connect_pool = ThreadPoolExecutor(1, "lcnc-connect")
+
+
 def _on_instance_ended(where: str) -> None:
     """The bound LinuxCNC instance died or was replaced. Never re-bind:
     disconnect HAL and end the process (the launcher then returns to
@@ -4076,16 +4099,17 @@ def _try_connect_lcnc() -> bool:
         return False
 
 
-def check_lcnc_instance() -> bool:
-    """Check if linuxcncsvr PID changed. Returns True if reconnect needed
+def check_lcnc_instance(seen: Any) -> bool:
+    """Takes over what _look_at_instance saw: has linuxcncsvr's PID changed?
+    In memory only, on the loop. Returns True if reconnect needed
     (legacy/rebind mode only — with bind-once the end of the bound instance
     shuts the gateway down and this returns False)."""
     global _lcnc_pid, _tool_tbl_path, _tool_tbl_ini
-    if _bound_instance is not None and _bind_once_enabled():
-        if not _instance_ended and not _bound_instance_alive():
+    if _bound_for_good():
+        if not _instance_ended and seen is False:
             _on_instance_ended("instance check")
         return False
-    pid = _get_lcnc_pid()
+    pid = seen
     if pid == _lcnc_pid:
         if pid is None and current_link() is not None:
             print("[VINIT] check_lcnc_instance: PID=None but was connected, resetting", flush=True)
@@ -5501,6 +5525,26 @@ def load_tool_library_marked() -> Tuple[dict, bool]:
     return _tool_lib_store.load_marked()
 
 
+def _read_tool_meta(key: Tuple[tuple, int]) -> Tuple[Any, bool, Optional[Tuple[str, str]]]:
+    """(tool_meta or None, read — not answered from a fallback —, what the
+    read raised) for the selection `key[0]` = (tool number, versions …)."""
+    try:
+        lib, fallback = load_tool_library_marked()
+        # a missing key is no entry; a value that is no object — JSON null
+        # too — is no geometry: a failed read, never "no entry" booked
+        # (the library's own form: load_marked, R654; null: Codex R655)
+        entry = lib.get(str(key[0][0]), {})
+        if not isinstance(entry, dict):
+            raise TypeError(f"entry is {type(entry).__name__}, not an object")
+        return (tool_visual_metadata(entry) or None) if entry else None, not fallback, None
+    except Exception as e:  # noqa: BLE001 - closed by construction (Fable QF10-01): whatever the read raises (a deeply nested file's RecursionError, the INI lookup) is a failed read, traced by its type — never the end of the status loop
+        return None, False, (type(e).__name__, str(e))
+
+
+_tool_meta_side = SideRead("tool geometry", _read_tool_meta)
+_tool_meta_tries = itertools.count(1)
+
+
 class _ToolMetaRead:
     """One connection's tool_meta read (Q-F16-1 v3.2 §4): the mark itself is
     `ClientState.tool_meta_sent`, booked by the loop only after the frame went
@@ -5509,15 +5553,19 @@ class _ToolMetaRead:
     R653 MT-I118); the wait belongs to the selection that failed — a new one
     is read at once (Fable QF9-01) — and such a read forces no frame unless it
     brings this connection a different tool_meta (QF9-02): compared WITH its
-    tool number, the same geometry for another tool is new (Codex R654 MT-I118)."""
+    tool number, the same geometry for another tool is new (Codex R654 MT-I118).
+    The file is read beside the loop: a frame waits _TOOL_META_FIRST_S for it,
+    once per selection, then goes without (Codex R817 MT-I299)."""
 
-    __slots__ = ("retry_at", "failed_sel", "last_meta")
+    __slots__ = ("retry_at", "failed_sel", "last_meta", "waited_sel", "tries")
 
     def __init__(self) -> None:
         self.retry_at = 0.0
         self.failed_sel: Optional[tuple] = None
         # (tool number, tool_meta) this connection last got
         self.last_meta: Optional[Tuple[int, Any]] = None
+        self.waited_sel: Optional[tuple] = None
+        self.tries = 0      # which read is waited for: one selected or tried anew is its own
 
     def due(self, sel: tuple, sent: Optional[tuple]) -> bool:
         """A selection this connection has not got yet — a failed one only
@@ -5527,29 +5575,28 @@ class _ToolMetaRead:
     async def read(self, tool_number: Optional[int], sel: tuple) -> Tuple[Any, bool, bool]:
         """(tool_meta or None, ok, book): `ok` — the read neither raised nor
         answered from a fallback, so the mark may be booked; `book` — the
-        frame is forced (a booking)."""
+        frame is forced (a booking). Under way: nothing of it — the next
+        frame asks again, and takes only what was read for its selection."""
         if tool_number is None:
             return None, True, True
+        until = 0.0
+        if self.waited_sel != sel:
+            self.waited_sel, until = sel, time.monotonic() + _TOOL_META_FIRST_S
+            self.tries = next(_tool_meta_tries)     # (the file as it is now, not as an earlier page read it)
+        answer = _tool_meta_side.ask((sel, self.tries))
+        while not answer.ready and answer.why is None:
+            if time.monotonic() >= until:
+                return None, False, False
+            await asyncio.sleep(0.002)
+            answer = _tool_meta_side.ask((sel, self.tries))
         meta: Any = None
-        try:
-            # off the loop: the store is mtime-cached and lock-guarded (B3)
-            lib, fallback = await asyncio.to_thread(load_tool_library_marked)
-            # a missing key is no entry; a value that is no object — JSON null
-            # too — is no geometry: a failed read, never "no entry" booked
-            # (the library's own form: load_marked, R654; null: Codex R655)
-            entry = lib.get(str(tool_number), {})
-            if not isinstance(entry, dict):
-                raise TypeError(f"entry is {type(entry).__name__}, not an object")
-            if entry:
-                meta = tool_visual_metadata(entry) or None
-            ok = not fallback   # a fallback's rows still go out as read
-        except Exception as e:  # noqa: BLE001 - closed by construction (Fable QF10-01): whatever the read raises (a deeply nested file's RecursionError, the INI lookup) is a failed read, traced by its type — never the end of the status loop
-            ok = False
-            if self.failed_sel != sel:
-                _trace.emit("status.tool_meta_failed", level="warn",
-                            tool=tool_number, exc=type(e).__name__, msg=str(e))
-        if ok:
-            return meta, True, True
+        if answer.value is not None:
+            meta, ok, failed = answer.value
+            if ok:
+                return meta, True, True
+            self.tries = next(_tool_meta_tries)
+            if failed is not None and self.failed_sel != sel:
+                _trace.emit("status.tool_meta_failed", level="warn", tool=tool_number, exc=failed[0], msg=failed[1])
         self.failed_sel = sel
         self.retry_at = time.monotonic() + _TOOL_META_RETRY_S
         if meta is None or (tool_number, meta) == self.last_meta:
@@ -13691,14 +13738,19 @@ def _declared_linear_unit(ini: Optional[str] = None) -> Optional[str]:
     """[TRAJ] LINEAR_UNITS as `ini` (a job's own; else the connection's)
     declares it ("mm" / "in"), None when it cannot be read or names no unit —
     never a default."""
-    path = _ini_of(current_link()) if ini is None else ini
-    if path == _NO_INI:
-        return None
     try:
-        raw = _ini_open(path).find("TRAJ", "LINEAR_UNITS")
+        return _read_linear_unit(_ini_of(current_link()) if ini is None else ini)
     except Exception as e:  # noqa: BLE001 - an unread INI declares nothing
         _trace.emit_exc("cal.linear_units_unread", e)
         return None
+
+
+def _read_linear_unit(path: str) -> Optional[str]:
+    """_declared_linear_unit for who must tell the two apart (Codex R817
+    MT-I301): None is an INI that names no unit; one not read raises."""
+    if path == _NO_INI:
+        return None
+    raw = _ini_open(path).find("TRAJ", "LINEAR_UNITS")
     return _LENGTH_UNIT_NAMES.get(str(raw).strip().lower()) if raw else None
 
 
@@ -13865,7 +13917,9 @@ async def _cal_migrate_once() -> None:
     DECLARED machine unit — never the program unit in force now. It migrates
     and marks exactly the INI it began with; one whose connection went before
     the commit stores nothing and is open again at that INI's next cycle. A
-    failed write is tried again after 5 s; until then nothing is known of it."""
+    failed write is tried again after 5 s, and so is an INI not read (it would
+    keep the value without its unit for good); until then nothing is known of
+    it."""
     origin = _cal_origin()
     if origin is None or not _cal_migration_due():
         return
@@ -13877,7 +13931,7 @@ async def _cal_migrate_once() -> None:
             raise _OriginGone(why)
 
     def migrate() -> Tuple[Dict[str, Any], bool]:
-        return _settings_store.migrate_calibration(_declared_linear_unit(ini), admit, ini=ini)
+        return _settings_store.migrate_calibration(_read_linear_unit(ini), admit, ini=ini)
     try:
         rec, made = await asyncio.to_thread(migrate)
     except _OriginGone as e:        # nothing stored, nothing marked: its next cycle tries again
@@ -13910,7 +13964,10 @@ def _active_offset() -> Tuple[Optional[float], Optional[str]]:
     unit = rec.get("unit")
     if unit is None:
         return None, "Calibration offset without a unit — calibrate or Reset"
-    if unit != _declared_linear_unit(ini):
+    declared = _declared_linear_unit(ini)
+    if declared is None:
+        return None, "Machine unit not read — set [TRAJ] LINEAR_UNITS"
+    if unit != declared:
         return None, "Calibration offset in another unit — calibrate or Reset"
     return canonical_param(float(value)), None
 
@@ -13928,8 +13985,10 @@ def _cal_wire(link_seq: Optional[int], ini: Optional[str] = None, declared: Any 
     state, unit, value = rec.get("state"), rec.get("unit"), rec.get("value")
     if state == "active" and unit is None:
         state = "unit_unknown"
-    elif state == "active" and unit != (_declared_linear_unit(ini) if declared is _UNIT_READ_HERE else declared):
-        state = "unit_other"
+    elif state == "active":
+        machine_unit = _declared_linear_unit(ini) if declared is _UNIT_READ_HERE else declared
+        if unit != machine_unit:
+            state = "unit_other" if machine_unit is not None else "machine_unit_unread"
     machine = (machine_outcome(canonical_param(float(value)), _probe_book.entry(OFFSET_KEY, link_seq), _cal_writing)
                if state == "active" and isinstance(value, (int, float)) else None)
     return {"value": value, "unit": unit, "state": state, "rev": rec.get("rev"), "at": rec.get("at"),

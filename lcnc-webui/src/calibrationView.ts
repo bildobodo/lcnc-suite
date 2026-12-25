@@ -18,12 +18,13 @@ export type CalMachineOutcome =
  *  status names it. `state`: `active`; `none` (no value: a probe whose routine
  *  reads #3032 is refused until Calibrate or Reset); `unit_unknown` /
  *  `unit_other` (a value that goes nowhere: no unit, or not the machine's);
+ *  `machine_unit_unread` (the INI names none or was not read);
  *  `unread` (not migrated yet, or the settings not readable). */
 export interface ProbeCalibration {
   value: number | null;
   unit: string | null;
   rev?: number | null;
-  state?: "active" | "none" | "unit_unknown" | "unit_other" | "unread";
+  state?: "active" | "none" | "unit_unknown" | "unit_other" | "machine_unit_unread" | "unread";
   machine?: { outcome: CalMachineOutcome; at?: number | null; why?: string | null } | null;
 }
 
@@ -106,6 +107,7 @@ const STATE_TEXT: Partial<Record<NonNullable<ProbeCalibration["state"]>, string>
   none: "calibrate or Reset",
   unit_unknown: "unit unknown, calibrate or Reset",
   unit_other: "other unit, calibrate or Reset",
+  machine_unit_unread: "machine unit not read, set LINEAR_UNITS",
 };
 
 /** The active value as every place shows it ("0.0677 mm"; `bare`: the number

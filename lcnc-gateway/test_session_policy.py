@@ -18,6 +18,11 @@ from link_fixture import is_connected, restore_after, swap_connection  # noqa: E
 import session_bind  # noqa: E402
 
 
+def looked():
+    """One look at LinuxCNC's process, taken over at once."""
+    return gateway.check_lcnc_instance(gateway._look_at_instance(gateway._instance_key()))
+
+
 class _Policy(unittest.TestCase):
     def setUp(self):
         restore_after(self)   # the connection the tests make through try_connect_lcnc
@@ -62,7 +67,7 @@ class TestBindOnce(_Policy):
         self.assertEqual(gateway._bound_instance, session_bind.instance_for_pid(os.getpid()))
         self.assertIn("session.bound", self._tags())
         self.assertTrue(gateway._bound_instance_alive())
-        self.assertFalse(gateway.check_lcnc_instance())   # bound + alive → nothing to do
+        self.assertFalse(looked())   # bound + alive → nothing to do
         self.assertEqual(self.shutdowns, [])
         hello = gateway._hal_bridge._hello()
         self.assertEqual(hello["instance"], {"pid": os.getpid(), "start": gateway._bound_instance[1]})
@@ -72,7 +77,7 @@ class TestBindOnce(_Policy):
         self.assertTrue(gateway.try_connect_lcnc())
         # The bound instance dies (simulated: /proc no longer identifies it).
         session_bind.instance_for_pid = lambda pid, proc_root="/proc": None
-        self.assertFalse(gateway.check_lcnc_instance())
+        self.assertFalse(looked())
         self.assertTrue(gateway._instance_ended)
         self.assertFalse(is_connected())
         self.assertEqual(self.shutdowns, ["linuxcnc instance ended"])
@@ -80,7 +85,7 @@ class TestBindOnce(_Policy):
         # A new instance appearing must NOT be adopted.
         session_bind.instance_for_pid = lambda pid, proc_root="/proc": (pid, 999)
         self.assertFalse(gateway.try_connect_lcnc())
-        self.assertFalse(gateway.check_lcnc_instance())
+        self.assertFalse(looked())
         self.assertEqual(len(self.shutdowns), 1)          # idempotent
 
     def test_reconnect_to_different_instance_is_refused(self):

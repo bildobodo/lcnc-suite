@@ -413,25 +413,54 @@ class TestPollStatus(unittest.TestCase):
         self._var(1.0, 2.0, 5.0)
         rt.adopt_wcs_row(0, {"x": 8.0}, self.at)
         # a read begun before the take-over ends after it
-        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at)
+        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch)
         self.assertEqual([rt.wcs_cache[0]["x"], rt.wcs_cache[0]["y"], rt.wcs_cache[1]["x"]], [8.0, 2.0, 5.0],
                          "only what the file cannot know stays")
         # the gateway's own write carries the old row on
         self._var(1.0, 2.0, 5.0)
         rt.mark_var_file_written(self.var)
-        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at)
+        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch)
         self.assertEqual(rt.wcs_cache[0]["x"], 8.0)
         # the next synch knows it all, and so does every file after it
         self._var(9.0)
         for x in (9.0, 9.5):
             self._var(x)
-            rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at)
+            rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch)
             self.assertEqual(rt.wcs_cache[0]["x"], x)
         self.assertIsNone(rt._var_ahead)
-        # a datum that could not be read, a file whose time could not: no claim
         rt.adopt_wcs_row(0, {}, self.at)
-        rt.adopt_wcs_row(0, {"x": 3.0}, None)
-        self.assertEqual((rt._var_ahead, rt.wcs_cache[0]["x"]), (None, 3.0))
+        self.assertIsNone(rt._var_ahead, "a datum that could not be read claims nothing")
+
+    def test_a_row_taken_over_while_the_file_has_no_time_outlives_it_too(self):
+        """LinuxCNC replaces the file as M535's row is taken over: a read of the
+        old one, under way or after, does not put the old row back — the next
+        synch's does (Codex R817 MT-I300)."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        self.var = os.path.join(d, "m.var")
+        for known in (True, False):     # the old file read before the take-over, or not
+            with self.subTest(known=known):
+                stat = self._stat()
+                stat.ini_filename = "/m.ini"
+                rt = _runtime(stat=stat)
+                rt.resolve_var_file_path = lambda: self.var
+                self._var(1.0, 2.0, 5.0)
+                old = status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS))
+                if known:
+                    rt._wcs_from_file()
+                under_way = rt._var_epoch
+                rt.adopt_wcs_row(0, {"x": 8.0}, None)
+                rt._put_wcs_rows(old, self.at, under_way)
+                self.assertEqual((rt.wcs_cache[0]["x"], rt.wcs_cache[0]["y"], rt._var_ahead[0]), (8.0, 2.0, None),
+                                 "asked before: its time is not the reference")
+                for _ in range(2):      # read anew, and again: the same old file
+                    rt._wcs_from_file()
+                    rt._wcs_var_file_mtime = None
+                    self.assertEqual((rt.wcs_cache[0]["x"], rt.wcs_cache[1]["x"]), (8.0, 5.0))
+                self.assertEqual(rt._var_ahead[0], self.at)
+                self._var(9.0)
+                rt._wcs_from_file()
+                self.assertEqual((rt.wcs_cache[0]["x"], rt._var_ahead), (9.0, None), "the next synch")
 
     def test_wcs_prov_a_rides_the_injected_getter_absent_is_none(self):
         p = _runtime(stat=self._stat()).poll_status()

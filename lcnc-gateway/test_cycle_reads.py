@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -21,7 +22,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import side_read  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
-from link_fixture import load_program, raw_status  # noqa: E402
+from link_fixture import FakeConnection, load_program, raw_status, swap_connection  # noqa: E402
 
 #: what logs is no part of the cycle's work: its own lock and file, never a share
 _LOG = ("lcnc_trace.py", "logging/__init__.py", "logging/handlers.py")
@@ -284,6 +285,100 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 self.assertEqual([r["joint"] for r in gateway._published.status.home_axes], [0, 1, 2])
                 self.assertEqual(gateway._quiet_tol, (gateway.current_link().seq, 0.0005))
 
+    def test_a_tool_file_that_does_not_answer_holds_no_page_up(self):
+        """The tool data stands from before the page, then over two tool
+        changes: every page has its status; once it answers, the geometry of
+        the tool in the spindle and of no other (Codex R817 MT-I299)."""
+        gone, asked = threading.Event(), []
+        self.addCleanup(gone.set)
+
+        def stands():
+            asked.append(1)
+            gone.wait(20)
+            return {str(t): {"type": "flat_end_mill", "oal": 60 + t} for t in (1, 2, 3)}, False
+        with a_loaded_machine(), patch.object(gateway, "load_tool_library_marked", stands), \
+                ws_worker.TestClient(gateway.app) as client:
+            stat = raw_status(gateway.current_link().status)
+            stat.tool_in_spindle = 1
+            with client.websocket_connect("/ws") as ws:
+                for tool in (1, 2, 3):
+                    before = len(asked)
+                    stat.tool_in_spindle = tool
+                    self.assertTrue(ws_worker._until(lambda tool=tool: gateway._published
+                                                     and gateway._published.status.tool_number == tool))
+                    frames = [f for _t, f in ws_worker._drain(ws, 1.0) if f.get("type") in ("status", "status_delta")]
+                    self.assertGreater(len(frames), 3, f"T{tool}")
+                    self.assertFalse([f for f in frames if "tool_meta" in f])
+                    self.assertTrue(tool == 1 or len(asked) == before + 1, "one read per selection")
+                gone.set()
+                got = [f["tool_meta"]["oal"] for _t, f in ws_worker._drain(ws, 1.0) if "tool_meta" in f]
+                self.assertEqual(got, [63])
+
+    def test_the_first_frame_of_a_tool_has_its_geometry(self):
+        """A file that answers: no frame draws the plain cylinder first."""
+        with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, \
+                patch.object(gateway, "load_tool_library_marked",
+                             lambda: ({str(t): {"type": "flat_end_mill", "oal": 60 + t} for t in (1, 2)}, False)):
+            stat = raw_status(gateway.current_link().status)
+            stat.tool_in_spindle = 1
+            with client.websocket_connect("/ws") as ws:
+                for tool in (1, 2):
+                    stat.tool_in_spindle = tool
+                    first = [f for _t, f in ws_worker._drain(
+                        ws, 3, stop=lambda f, tool=tool: (f.get("data") or {}).get("tool_number") == tool)][-1]
+                    self.assertEqual(first["tool_meta"]["oal"], 60 + tool)
+
+    def test_a_full_pool_holds_no_poll_up(self):
+        """Every place of the pool the file reads share is taken by one that
+        does not answer: the status is polled, and an instance that went is
+        still seen (Codex R817 MT-I298)."""
+        async def check():
+            loop, gate = asyncio.get_running_loop(), threading.Event()
+            loop.set_default_executor(ThreadPoolExecutor(1))
+            loop.run_in_executor(None, gate.wait, 10)
+            polls, real = [], gateway._poll_and_serialize
+
+            async def until(cond):
+                end = time.monotonic() + 3
+                while not cond() and time.monotonic() < end:
+                    await asyncio.sleep(0.01)
+                return cond()
+
+            def poll():
+                polls.append(1)
+                return real()
+            with patch.object(gateway, "_clients", {1: SimpleNamespace(status_stopped_said=None)}), \
+                    patch.object(gateway, "_poll_and_serialize", poll), \
+                    patch.object(gateway, "_instance_look", side_read.SideRead(
+                        "instance", gateway._look_at_instance, refresh_s=0.05)):
+                task = asyncio.create_task(gateway._status_poller())
+                try:
+                    self.assertTrue(await until(lambda: len(polls) > 3))
+                    with patch.object(gateway, "_get_lcnc_pid", lambda: None):
+                        self.assertTrue(await until(lambda: gateway.current_link() is None))
+                finally:
+                    gate.set()
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+        with a_loaded_machine():
+            asyncio.run(check())
+
+    def test_a_look_at_an_earlier_instance_ends_no_later_connection(self):
+        with a_loaded_machine():
+            gate = threading.Event()
+            self.addCleanup(gate.set)
+
+            def held(key):
+                gate.wait(5)
+                return gateway._look_at_instance(key)
+            look = side_read.SideRead("instance", held)
+            look.ask(gateway._instance_key())
+            swap_connection(FakeConnection())
+            with patch.object(gateway, "_get_lcnc_pid", lambda: None):
+                gate.set()
+                self.assertTrue(ws_worker._until(lambda: not look._out))
+            self.assertEqual(look.ask(gateway._instance_key()), side_read.Answer(False))
+
     def test_a_macro_changed_outside_the_suite_is_seen(self):
         with a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"), \
                 patch.object(gateway, "_macro_dir_cache", (None, None)), \
@@ -314,6 +409,40 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 at = gateway._published.gen
                 self.assertTrue(ws_worker._until(lambda at=at: gateway._published.gen > at + 3))
             self.assertEqual(any("test_cycle_reads.py:reads" in k for k in seen), trips, seen)
+
+
+class TestTheUnitTheOffsetIsJudgedBy(unittest.TestCase):
+
+    def test_a_passing_read_error_is_put_right(self):
+        """Not another unit's offset meanwhile, and corrected on the same page
+        once the INI answers (Codex R817 MT-I301)."""
+        now, find = [0.0], _Ini.find
+        page = SimpleNamespace(probe_state_sent=None)
+        rec = {"state": "active", "unit": "mm", "value": 0.25, "rev": 2}
+
+        def broken(ini, section, option, *a):
+            if (section, option) == ("TRAJ", "LINEAR_UNITS"):
+                raise OSError("gone")
+            return find(ini, section, option, *a)
+        with a_loaded_machine(), patch.object(gateway, "_cal_record", return_value=rec), patch.object(
+                gateway, "_link_facts", side_read.SideRead("link facts", gateway._read_link_facts, 2.0, lambda: now[0])):
+            seq = gateway.current_link().seq
+
+            def state():
+                gateway._link_facts.ask(seq)
+                self.assertTrue(ws_worker._until(lambda: not gateway._link_facts._out))
+                wire = gateway._probe_state_for(page)
+                return wire and wire["probe_calibration"]["state"]
+            with patch.object(_Ini, "find", broken):
+                self.assertEqual((state(), state()), ("machine_unit_unread", None))
+                now[0] += 0.9
+                self.assertIsNone(state())
+            for _ in range(3):
+                now[0] += 0.9
+                seen = state()
+                if seen is not None:
+                    break
+            self.assertEqual((seen, state()), ("active", None))
 
 
 class TestWhatAnAnswerIsBoundTo(unittest.TestCase):

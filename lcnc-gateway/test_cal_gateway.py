@@ -31,7 +31,8 @@ from settings_store import SettingsStore  # noqa: E402
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
 ROOT = Path(__file__).resolve().parents[1]
-DECLARED = gateway._declared_linear_unit      # (the fixture replaces it)
+DECLARED = gateway._declared_linear_unit      # (the fixture replaces both)
+READ_UNIT = gateway._read_linear_unit
 CAL = {"3014": 99, "3015": 20, "3033": 20, "3036": 0}
 ROUTINE = "probe_cal_round_pocket"
 
@@ -126,6 +127,7 @@ class _Base(unittest.TestCase):
         self.store = SettingsStore(self.dir / "settings.json", lambda: str(self.ini))
         self.macros = [ROUTINE, "probe_cal_square_boss", "probe_round_boss", "probe_z_minus_wco"]
         for name, value in (("_settings_store", self.store), ("_declared_linear_unit", lambda *_a: self.unit),
+                            ("_read_linear_unit", lambda *_a: self.unit),
                             ("_link_facts", _FactsRead()),
                             ("get_probe_macros", lambda: list(self.macros)),
                             ("_resolve_var_file_path", lambda: str(self.var)),
@@ -833,6 +835,11 @@ class TestTheOneWriterOf3032(_Base):
                                         (0.2, "in", "active", "Calibration offset in another unit — calibrate or Reset")):
             self.record(value, unit, state)
             self.assertEqual(self.probe()["error"], why)
+        self.record(0.2, "mm", "active")
+        with unittest.mock.patch.object(gateway, "_declared_linear_unit", lambda *_a: None):
+            self.assertEqual(gateway._active_offset(), (None, "Machine unit not read — set [TRAJ] LINEAR_UNITS"))
+            self.assertEqual(self.wire()["probe_calibration"]["state"], "machine_unit_unread")
+        self.record(0.2, "in", "active")
         self.assertEqual(self.cmd.mdis(), [])
         # the record's state on the wire says the same, no machine claim
         self.assertEqual((self.wire()["probe_calibration"]["state"], self.wire()["probe_calibration"]["machine"]),
@@ -1047,10 +1054,12 @@ class TestTheUnits(_Base):
 
                 def find(self, section, option, raw=raw):
                     return raw if (section, option) == ("TRAJ", "LINEAR_UNITS") else None
-            with unittest.mock.patch.object(linuxcnc, "ini", Ini):
+            with unittest.mock.patch.object(linuxcnc, "ini", Ini), \
+                    unittest.mock.patch.object(gateway, "_read_linear_unit", READ_UNIT):
                 self.assertEqual(DECLARED(), want, raw)
         self.stat.ini_filename = ""
-        self.assertIsNone(DECLARED())
+        with unittest.mock.patch.object(gateway, "_read_linear_unit", READ_UNIT):
+            self.assertIsNone(DECLARED())
 
     def test_an_inch_machine_asks_for_g20(self):
         self.unit = "in"
@@ -1218,7 +1227,7 @@ class TestTheBookingInTheGateway(_Base):
             answers.append(side_read.Answer(False))
             self.assertIsNone(gateway._probe_state_for(c), "under way: the next frame asks again")
             answers.append(side_read.Answer(False, why="no answer for 5 s"))
-            self.assertEqual(gateway._probe_state_for(c)["probe_calibration"]["state"], "unit_other")
+            self.assertEqual(gateway._probe_state_for(c)["probe_calibration"]["state"], "machine_unit_unread")
             self.assertIsNone(gateway._probe_state_for(c), "said once")
             answers.append(side_read.Answer(True, gateway._LinkFacts("mm")))
             self.assertEqual(gateway._probe_state_for(c)["probe_calibration"]["state"], "active")
@@ -1262,6 +1271,18 @@ class TestTheMigration(_Base):
         self.assertIsNone(gateway._cal_wire(1)["machine"])
         self.assertEqual(gateway._active_offset()[0], None)
 
+    def test_an_ini_not_read_migrates_nothing_and_is_tried_again(self):
+        """The INI fell away between the cycle's read and the migration's:
+        the value would have been kept without its unit for good (Codex R817
+        MT-I301)."""
+        s = self.fresh_store({"calOffset": 0.2})
+        with unittest.mock.patch.object(gateway, "_read_linear_unit", side_effect=OSError("gone")):
+            self.migrate()
+        self.assertIsNone(s.calibration())
+        gateway._cal_migrated[str(self.ini)] = gateway.time.monotonic() - 6
+        self.migrate()
+        self.assertEqual((s.calibration()["value"], s.calibration()["unit"]), (0.2, "mm"))
+
     def test_a_missing_or_invalid_old_value_is_none(self):
         for probe in (None, {}, {"calOffset": None}, {"calOffset": "0.2"}, {"calOffset": True}):
             s = self.fresh_store(probe)
@@ -1303,7 +1324,8 @@ class _TwoInis(_Base):
 
             def find(self, section, option):
                 return units.get(self.path) if (section, option) == ("TRAJ", "LINEAR_UNITS") else None
-        for target, name, value in ((gateway, "_declared_linear_unit", DECLARED), (linuxcnc, "ini", Ini)):
+        for target, name, value in ((gateway, "_declared_linear_unit", DECLARED), (gateway, "_read_linear_unit", READ_UNIT),
+                                    (linuxcnc, "ini", Ini)):
             p = unittest.mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
