@@ -234,6 +234,28 @@ class TestThePollItself(unittest.TestCase):
                     self.assertTrue(ws_worker._until(lambda n=n: n[0] >= 15))
                 self.assertEqual(revoked, [])
 
+    def test_a_fault_before_the_poll_says_nothing_about_the_last_one(self):
+        """The instance check breaks after each unanswered poll: named as the
+        connection's, and the five in a row still end it (Fable, stage 3)."""
+        def unanswered():
+            raise status_runtime.PollFailed("no answer")
+        turns, revoked = [0], []
+
+        def every_other(*_a):
+            turns[0] += 1
+            if turns[0] % 2:
+                raise ValueError("part broken")
+            return False
+        with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
+            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            with _traced() as said, patch.object(gateway, "_revoke_link", revoked.append), \
+                    patch.object(gateway, "_PID_CHECK_INTERVAL", 0.0), \
+                    patch.object(gateway, "check_lcnc_instance", every_other), \
+                    patch.object(gateway, "_poll_and_serialize", unanswered):
+                self.assertTrue(ws_worker._until(lambda: revoked))
+        self.assertIn("5 status polls failed", revoked[0])
+        self.assertIn("connection", [k.get("part") for t, k in said if t == "poller.cycle_failed"])
+
     def test_a_poller_that_ended_is_started_again(self):
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
             self.assertTrue(ws_worker._until(lambda: gateway._published is not None))

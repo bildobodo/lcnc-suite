@@ -3046,7 +3046,7 @@ async def _status_poller():
     """
     global _shared_status, _published, _errors_total
     global _status_gen, _reconnect_fails, _shared_timing
-    global _status_event, _poll_cycle, _cycle_fault
+    global _status_event, _poll_cycle, _cycle_fault, _cycle_phase
     loop = asyncio.get_event_loop()
     _poll_fails = 0
     _last_pid_check = 0.0
@@ -3062,6 +3062,7 @@ async def _status_poller():
     while True:
         try:
             _cycle_start = time.monotonic()
+            _cycle_phase = "connection"      # what fails before the poll is no word about the last one
 
             if not _clients:
                 _set_phase("status_poller.idle_wait")
