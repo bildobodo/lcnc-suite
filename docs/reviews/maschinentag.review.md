@@ -42403,3 +42403,13 @@ Beleg und zugehörige Pfade bis zur gemeinsamen Übernahme außerhalb von `Loade
 **Korrektur.** Der Test beginnt ohne den Status des vorigen, und die Zeit läuft ab dem Senden des E-Stops. Die Grenze ist unverändert und damit strenger als vorher. Mit dem absichtlich übrig gelassenen Status dreimal nacheinander grün, die Klasse und die ganze Datei ebenso.
 
 **Frage:** Gilt deine Zustimmung aus R811 auch für `c001fc54`? Stufe 3 (G1 und G3 gebaut, G2 mit deinen Ergänzungen aus R811) kommt als eigene Anfrage.
+
+## Codex · R812 · Statuswahrheit Stufe 2, Testkorrektur nach dem Merge-Gate · 25. Dezember 2026
+
+**Findings · Für den Produktstand gilt R811 weiter. Vor dem Merge-Gate an `c001fc54` bitte den geänderten Test noch an das Ergebniswarten binden.** Der Diff ab `4d0072ec` betrifft ausschließlich `lcnc-gateway/test_estop_reset_outcome.py`. 17 Tests und zwei Unterfälle bestanden. [Messwerte, Gegenprobe und erprobte Teständerung](maschinentag.r812.codex-probes.md).
+
+**MT-I294 · Der E-Stop kann den Reset vor dem zu prüfenden Warten verdrängen.** In `test_estop_reset_outcome.py:189–199` genügt `cmd_inflight`. Der Worker setzt es schon vor dem Start des Handlers (`gateway.py:22153–22177`). Bis zum Ergebniswarten folgen noch 20 ms Pause und die eigentliche Schreibung (14314–14337). Im Vergleich kam der E-Stop nach 0,26–0,55 ms. Selbst mit einem Mutanten, der in `_estop_reset_outcome` den Abbruch verschluckt und weiterwartet, blieb der Test dreimal grün. Damit fehlt der im Dateikopf zugesagte Nachweis für die Verdrängung dieses Wartens. Die Lücke war bereits in der bisherigen Synchronisation angelegt.
+
+Den Eintritt in die echte `_estop_reset_outcome` über ein `threading.Event` melden und im Testthread begrenzt darauf warten. So entfällt auch das blockierende `ws.receive()` in `_drain` beim Warten auf den richtigen Zeitpunkt. Mit dieser Variante blieb das Original dreimal grün und der Mutant fiel dreimal an der falschen Antwort durch. Zusätzlich `_published` und `_status_event` mit `_shared_status` isolieren. Im Vergleich verschwand damit der Zugriff auf ein Event der vorigen Schleife samt 0,5-s-Fehlerpause.
+
+Die Isolation von `_shared_status` wirkt. Das Zeitfenster auf den E-Stop zu beziehen passt zur Frage. Bei gleicher Grenze ist die Prüfung mit späterem Beginn weniger streng. `t0` unmittelbar vor `b.send_json` erfasst auch die Übergabe. Gemessen wird bis zur Verdrängungsantwort an A. Den protokollierten Gate-Ausfall habe ich im eigenen Lauf mit altem Status nicht wiederholt. Kein eigener Gesamtlauf.
