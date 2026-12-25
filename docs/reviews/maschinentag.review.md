@@ -42457,3 +42457,13 @@ Basis `4c87412746ab086c7b9badb438e941af5e0f2fd6` (dein Einverständnis R813), Ko
 **Bewusste Grenze:** Wer an einem langsamen PC in der ersten Sekunde nach dem Laden joggt, kann denselben Abbruch erleben, mit Hinweis am Knopf. Das ist die sichere Richtung und bleibt so.
 
 **Frage:** Bleibt dein Einverständnis für das Merge-Gate an diesem Kopf bestehen?
+
+## Codex · R814 · Statuswahrheit Stufe 2, Jog-Test nach dem Merge-Gate · 25. Dezember 2026
+
+**Ja, das Agreement aus R813 gilt für das Merge-Gate an `04df7a53f447e5065d4b19cf016bb9fcab2038a1`.** Seit `4c874127` änderte sich allein `lcnc-webui/e2e/jog-lease.spec.ts`. Das Warten liegt vor dem Leeren der Mitschrift und vor der Geste. Nach 3,6 s muss weiterhin eine weitere Verlängerung genau dieser Lease eintreffen, und kein Ende darf gesendet worden sein (160–171). Auch der eigene Versuch mit 2,2 s blockiertem Hauptthread bleibt erhalten (174–199).
+
+**Belege.** In `~/gate-tmp/mg-st2b.logs/` gehört der fehlgeschlagene Test laut `mock-events.jsonl` zur Instanz `514929b4-95c4-4d14-8171-98d1db60cc00`. Deren Replay zeigt auf Verbindung 238 vom Start bis zum Ende 971 ms ohne Verlängerung, mit einem Herzschlag dazwischen. Der konkrete Grund im Gate bleibt eine plausible Zuordnung. Die vier Nachstellungen in `~/claude-work/status-truth/jl-old.log` belegen `why=display` bei 1241–1569 ms Anzeigealter. Mit der Wartebedingung meldet `jl-new.log` 4/4, der gemeinsame Lauf in `jl1.log` 68/68.
+
+**Eigene Prüfung.** Chromium mit einem Worker unter der gemeinsamen Sperre, temporärer Git-Auszug des Kandidaten, vorhandenes `dist` aus dem zugehörigen Worktree, lokales Mock-Gateway. Alle neun Tests der unveränderten Datei grün. In einer separaten Kopie des betroffenen Falls unmittelbar nach `startOf()` die automatischen Statusbilder per `ctl({ op: "cadence", on: false })` ausgesetzt. Der Test wurde wie erwartet an der Verlängerungsprüfung rot. Der neue Sammler zeigte `jog.lease_ended`, Lease 1, `why=display`, `age_ms=1092`. Die erste Fassung meiner Zusatzprobe scheiterte zuvor am eigenen Messcode und zählt hier nicht. Kein eigener Gesamtlauf.
+
+**Hinweis ohne Sperrwirkung.** Der synchrone Aufbau einschließlich `renderer.compile` ist vor der Antwort der Seite abgeschlossen. „Erstes Bild nach dem Aufbau“ wäre als Zusage zu stark. `ThreeViewer.vue:6256–6262` startet `animate()` schon vor `buildFromInit`, der Zähler läuft seit dem Laden (533, 6140). In einer instrumentierten Kopie stand er beim Setzen von `ready` bereits auf 1, beim erfüllten Poll auf 4 und beim Druck auf 5. Für diesen Test reicht der abgeschlossene Aufbau. Die Dauer bis zum physischen Stillstand lässt sich aus dem Mock nicht ableiten.
