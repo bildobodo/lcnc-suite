@@ -51,10 +51,17 @@ test("a cycle that stands before the page's first status is said, and its first 
   await silence(true);
   await page.goto(MOCK);
   await expect(page.locator(".pill", { hasText: "WS connected" }).first()).toHaveClass(/ok/);
-  await ctl({ op: "raw", frame: { type: "status_stopped", part: "poll_and_serialize", why: "no answer" } });
-  await expect(page.locator(".statusBanner")).toContainText("Status stopped — restart the suite");
+  await ctl({ op: "raw", frame: { type: "status_stopped", at: 100, part: "poll_and_serialize", why: "no answer" } });
+  const banner = page.locator(".statusBanner");
+  await expect(banner).toContainText("Status stopped — restart the suite");
   await expect(strip(page, "spindleFwd")).toBeDisabled();
+  // a frame from before the standstill, held up in a send: it stays
+  await ctl({ op: "status_delta", data: {}, envelope: { trip_basis: { t_pub: 99 } } });
   await silence(false);
+  await expect(page.locator("input.setupInput").first()).toBeVisible();
+  await expect(page.locator(".hudWork[data-pos-axis='0']")).not.toHaveText("");
+  await expect(banner).toContainText("Status stopped");
+  await ctl({ op: "status_delta", data: {}, envelope: { trip_basis: { t_pub: 101 } } });
   await expect(page.locator(".statusBanner")).not.toContainText("Status stopped");
 });
 

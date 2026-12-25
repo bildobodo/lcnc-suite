@@ -255,7 +255,7 @@ const bannerLine = computed<BannerLine | null>(() => {
   // (also on a page that never had a status: it has no age — Codex R817 MT-I296)
   if (statusStopped.value && !lcncError.value) return { key: "status-stale", tier: "error",
     text: "Status stopped — restart the suite",
-    detail: `The gateway reads no status from LinuxCNC any more (${statusStopped.value.part}: ${statusStopped.value.why}). Nothing but stops is sent. If the machine must stop, press its hardware E-Stop; then restart the suite.` };
+    detail: `The gateway reads no status from LinuxCNC any more (${statusStopped.value.part}: ${statusStopped.value.why}). Nothing but stops is sent. If the machine must stop, press its hardware E-Stop. Then end LinuxCNC on the machine's own PC and start it again: Shut down does not work from here.` };
   if (statusStale.value !== null) return { key: "status-stale", tier: "error",
     text: statusStale.value === 0 ? "Status not confirmed — values not current" : `Status ${statusStale.value} s old — values not current`,
     detail: "The machine's status does not arrive or is not drawn. Nothing but stops is sent until it does. If the machine must stop, press its hardware E-Stop." };
