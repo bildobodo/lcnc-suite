@@ -75,8 +75,11 @@ export async function publishToolTable(tools: unknown[], base: string = MOCK): P
  *  answers that arrived in time — a held jog ends by the page's own rule, the
  *  camera's retry runs before the status that makes it needless (both of
  *  stage 2's red merge gates, 2026-12-25). The answer here comes from that
- *  very thread, so it is there once the build is over. */
+ *  very thread, so it is there once the build is over. The Firefox core runs
+ *  without WebGL (playwright.firefox.config.ts, held by the runner's
+ *  firefox-graphics check): no view is built there, nothing to wait for. */
 export async function viewerBuilt(page: Page): Promise<void> {
+  if (page.context().browser()?.browserType().name() === "firefox") return;
   await expect.poll(() => page.evaluate(() => {
     const d = window.__viewerDiag;
     return d?.ready === true && (d.getDrawStats?.().draws ?? 0) > 0;
