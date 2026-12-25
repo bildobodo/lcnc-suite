@@ -491,7 +491,6 @@ server.on("upgrade", (req, socket, head) => {
 // its own: `__visEpoch` a number, or "stale" (the connection's epoch − 1 — a
 // recording from before the show).
 const isStatusFrame = (f) => !!f && (f.type === "status" || f.type === "status_delta");
-let statusNumber = 0;
 // The gateway's delta baseline is per connection and moves only with what it
 // SENT: the first status after a hidden spell carries every change the tab
 // missed — here the whole state (a delta of the mock's broadcast would rebase
@@ -507,7 +506,7 @@ function sendTo(ws, frame, tick = false) {
   const whole = ws.missedStatus && f.type === "status_delta" ? { ...f, type: "status", data: state.data } : f;
   ws.missedStatus = false;
   // the number of this status: a leased jog names the one its page shows (S4b)
-  ws.send(JSON.stringify({ ...whole, vis_epoch: epoch, trip_basis: { gen: ++statusNumber, ...whole.trip_basis } }));
+  ws.send(JSON.stringify({ ...whole, vis_epoch: epoch, trip_basis: { gen: (ws.statusNumber = (ws.statusNumber ?? 0) + 1), ...whole.trip_basis } }));
 }
 // A status_error stands until the next status a spec (or an echo) sends: the
 // gateway sends no status while LinuxCNC does not answer.

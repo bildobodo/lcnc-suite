@@ -13298,7 +13298,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What changes for the operator.** A fault in the preview, the surface data or a macro folder no longer freezes the display. If the display does stop, the banner says "Status stopped — restart the suite"; the hardware E-Stop is the way to stop the machine then.
 
-**Limits.** A jog's renewal does not yet name the status it was held on (S4b).
+**Limits.** A jog's renewal did not name the status it was held on yet (S4b, below).
 
 **Tests.** `test_status_cycle.py`, `test_status_age.py`, `statusStore.test.ts`, `status-truth.spec.ts`.
 
@@ -13321,3 +13321,19 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **Limits.** A command's handler still reads where it stands. Which of those run on the event loop is for the refactoring.
 
 **Tests.** `test_side_read.py`, `test_cycle_reads.py`.
+
+## 2026-12-25 — A held jog lives on newer pictures (status truth stage 4, S4b; Codex R807, R810–R812)
+
+**What was open.** A held jog lived as long as the page's main thread renewed it. The page asks its own picture before every renewal, but it can only measure when a frame reached it: frames that wait in the network arrive one after the other, each of them fresh. The axis went on while the operator looked at a position from seconds ago.
+
+**Decision.** Every start, change and renewal names the number of the status the page has adopted. The gateway knows when that status was polled and that it was sent to this page. Only a newer number extends the jog: to half a second after its receipt, and never past 1.5 s after the poll.
+
+**Measured** (a real page on the VM's LinuxCNC, eight short presses from rest and one of 4 s in each case, no jog ended by the gateway): what was left of the half second when the next picture extended it — at least 0.30 s plain, 0.24 s with the browser slowed twelve times, 0.23 s with 120–200 ms of delay each way. The oldest picture named was 0.46 s old. The first run had left 0.19 s: at rest the controller is asked five times a second, and a jog waited for the next look. Its first frame ends that rest now.
+
+**Rejected.** A page that judges the age alone: it cannot see the network's part. A clock compared between page and gateway: two clocks, a third thing to prove. Ending the jog at the first repeated number: a renewal comes every 100 ms, a page on a slow computer draws less often.
+
+**What changes for the operator.** Nothing while the picture is live. Where it stands or comes late, the jog ends by itself and the button says why.
+
+**Limits.** What ends is the right to write; the stop's processing and the deceleration come after it. A script that jogs without a lease jogs until its stop, as before. The measurement over a real wireless network with a tablet is owed.
+
+**Tests.** `test_jog_lease.py`, `test_jog_lease_gateway.py`, `jogLease.test.ts`, `jog-lease.spec.ts`; the native case `jog-lease`.
