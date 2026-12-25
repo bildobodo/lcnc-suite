@@ -16,6 +16,7 @@ slow / blocking / raising handlers; `lcnc_trace.emit` is wrapped to record
 events.
 """
 import asyncio
+import ctypes
 import threading
 import time
 import unittest
@@ -525,6 +526,36 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
             await asyncio.sleep(0.15)
             self.assertEqual(len(cmd.calls), n, "the slice loop kept polling after the cancel")
             self.assertEqual(wrote, [1], "the command write must run exactly once")
+        self._run(body)
+
+    def test_the_event_loop_runs_between_two_slices(self):
+        """The wait holds the GIL as the binding does (ctypes.PyDLL keeps it);
+        every step of the loop gives the GIL away in its select. Without the
+        pause it got a few to a hundred steps per slice (with it: thousands), and a
+        frame that needs several waited several slices (native `sl`, 25.12.: the reader's pings unread for
+        0.32 s, the jog refused)."""
+        libc, steps, seen = ctypes.PyDLL(None), [0], []
+
+        async def body(cmd):
+            def wait_complete(t):
+                seen.append(steps[0])
+                if len(seen) > 5:
+                    return 1
+                libc.usleep(int(t * 1e6))
+                return -1
+            cmd.wait_complete = wait_complete
+
+            async def spin():
+                while True:
+                    steps[0] += 1
+                    await asyncio.sleep(0)
+            spinner = asyncio.create_task(spin())
+            async with gateway._get_cmd_lock():
+                rc = await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.abort), wait=5.0)
+            spinner.cancel()
+            self.assertEqual(rc, 1)
+            between = sorted(b - a for a, b in zip(seen, seen[1:]))
+            self.assertGreater(between[len(between) // 2], 400, f"loop steps per slice: {between}")
         self._run(body)
 
     def test_wait_returns_rc_when_done_and_minus_one_past_deadline(self):

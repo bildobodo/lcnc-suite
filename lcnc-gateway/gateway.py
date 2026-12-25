@@ -1362,6 +1362,12 @@ _CMD_WAIT_TIMEOUT = 2.0
 # the GIL, and a cancel (abort/estop preemption, disconnect) lands after
 # the current slice instead of after the whole wait.
 _CMD_WAIT_SLICE = 0.05
+# …and the pause between two slices, with the GIL free. Without it the event
+# loop got a moment per slice — its next select() gives the GIL away, often
+# for the whole next slice: a mode switch of 0.25–0.36 s (measured, every
+# soft-limit move-off) left the message reader's pings unread past their 0.3 s
+# and refused the jog the switch was made for.
+_CMD_WAIT_BREATH = 0.005
 # wait_complete() rc when _cmd_blocking gave up the wait on cancel — treated
 # as failed by _cmd_rc_failed (the handler is being cancelled anyway).
 _RC_WAIT_CANCELLED = -2
@@ -7405,8 +7411,9 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     loop) for as long as the command ran. Live it never showed because every
     awaited command so far completes in ms. So the wait runs in
     _CMD_WAIT_SLICE slices: repeated wait_complete(t) calls re-poll the same
-    stored serial (N slices ≡ one long wait to 10 ms), each return lets the
-    loop breathe, and a cancel lands after the current slice. The command
+    stored serial (N slices ≡ one long wait to 10 ms), the pause after each
+    (_CMD_WAIT_BREATH) lets the loop run, and a cancel lands after the
+    current slice. The command
     WRITE `cmd_fn(*args)` is never interrupted.
 
     `admit`: the write's last check — a program start's (button gates BG-09 /
@@ -7740,6 +7747,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                 return rc
             if cancel.is_set() or (until is not None and until()):
                 return _RC_WAIT_CANCELLED
+            time.sleep(_CMD_WAIT_BREATH)
     # Shield-and-wait (2026-09-03): the caller holds _cmd_lock via `async
     # with`, which RELEASES on CancelledError — but a thread cannot be
     # cancelled, so a plain `await to_thread()` would free the lock while
