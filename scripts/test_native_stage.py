@@ -6259,14 +6259,13 @@ def test_the_scan_releases_the_override_only_after_its_return():
 
 
 def test_the_shipped_scan_frees_the_override_after_its_last_move():
-    """The routine's text: M50 P1 after the last motion line, before DONE."""
+    """The routine's text: M50 P1 after the last motion line."""
     lines = [ln.split(";")[0].strip() for ln in
              (HERE.parent / "subroutines/surfacemap/surface_scan.ngc").read_text().splitlines()]
     code = [ln for ln in lines if ln]
     release = max(i for i, ln in enumerate(code) if ln.startswith("M50 P1"))
-    done = next(i for i, ln in enumerate(code) if "LCNC_SURFACE_SCAN_DONE" in ln)
     moves = [i for i, ln in enumerate(code) if ln.startswith(("G0", "G1", "G38"))]
-    assert max(moves) < release < done, (code[max(moves)], code[release])
+    assert max(moves) < release, (code[max(moves)], code[release])
     assert sum(ln.startswith("M50 P1") for ln in code) == 1
 
 

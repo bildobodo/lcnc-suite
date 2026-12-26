@@ -128,9 +128,21 @@ o<surface_scan> sub
   (DEBUG, Grid: X[#<x0> to #<x1>] Y[#<y0> to #<y1>], Spacing: X#<x_spacing> Y#<y_spacing>)
 
   ; ============================================================
-  ; Open probe results file (no header for np.loadtxt compatibility)
+  ; Open the scan's own file (LCNC Suite)
   ; ============================================================
-  (LOGOPEN,probe-results.txt)
+  ; Never the map itself: an aborted scan used to leave a part of a map in the
+  ; map's place. The file says what it is - the grid asked for, the zero the
+  ; points are given in, a line per point with or without contact - and the
+  ; gateway makes it the map only when every point is there.
+  ; Points and grid are in PROGRAM units, the zero (#5221...) in MACHINE units.
+  #<zero_x> = #[#<_wcs_base> + 1]
+  #<zero_y> = #[#<_wcs_base> + 2]
+  #<zero_z> = #[#<_wcs_base> + 3]
+  #<zero_r> = #[#<_wcs_base> + 10]
+  (LOGOPEN,probe-scan.txt)
+  (LOG,# scan 1 #<xprobes> #<yprobes> #<_metric> #5220 #5400)
+  (LOG,# grid #<x0> #<x1> #<y0> #<y1>)
+  (LOG,# zero #<zero_x> #<zero_y> #<zero_z> #<zero_r>)
 
   ; ============================================================
   ; Move to safe position
@@ -181,6 +193,8 @@ o<surface_scan> sub
       ; Log point only if contact was made
       o240 if [#5070 EQ 1]
         (LOG,#5061 #5062 #5063)
+      o240 else
+        (LOG,# miss #<current_x> #<current_y>)
       o240 endif
 
       ; Retract to safe Z
@@ -206,9 +220,6 @@ o<surface_scan> sub
   ; The override stays locked through the return: the scan's lock covers
   ; every move of the routine, freed only after its last (Codex R326 FI326-01)
   M50 P1                  (Restore feedrate override)
-
-  (DEBUG, LCNC_SURFACE_SCAN_DONE)
-  (MSG, Surface scan complete. Results saved to probe-results.txt)
 
 o<surface_scan> endsub
 

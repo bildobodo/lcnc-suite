@@ -13,6 +13,7 @@ class TestCompensationDelivery(base._Handlers):
     def _set(self, msg, outcome):
         sent = []
         with unittest.mock.patch.object(gateway, "_hal_send", lambda m: sent.append(m) or outcome), \
+                unittest.mock.patch.object(gateway, "_surface_map_refusal", lambda: None), \
                 unittest.mock.patch.object(gateway, "check_command", lambda *_a: None):
             r = self._send(msg)
         return r, sent
@@ -35,6 +36,15 @@ class TestCompensationDelivery(base._Handlers):
             with self.subTest(msg=msg):
                 r, _ = self._set(msg, None)
                 self.assertEqual(r, {"ok": False, "error": "Compensation unclear — check the display"})
+
+    def test_on_without_a_map_sends_nothing_off_asks_for_none(self):
+        sent = []
+        with unittest.mock.patch.object(gateway, "_hal_send", lambda m: sent.append(m) or True), \
+                unittest.mock.patch.object(gateway, "_surface_map_refusal", lambda: gateway._NO_MAP), \
+                unittest.mock.patch.object(gateway, "check_command", lambda *_a: None):
+            self.assertEqual(self._send({"cmd": "set_compensation", "enable": True}), {"ok": False, "error": gateway._NO_MAP})
+            self.assertEqual(sent, [])
+            self.assertEqual(self._send({"cmd": "set_compensation", "enable": False}), {"ok": True})
 
     def test_a_missing_value_sends_nothing(self):
         # the payload contract (package 3a, R363–R365) refuses these at its ONE

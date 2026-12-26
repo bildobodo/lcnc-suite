@@ -1849,6 +1849,7 @@ class TestHalOutputs(_Right):
                             state=types.SimpleNamespace(rotary_at_zero=True))), \
                         mock.patch.object(gateway, "_gate_on", lambda *_a: None), \
                         mock.patch.object(gateway, "check_command", lambda *_a, **_k: None, create=True), \
+                        mock.patch.object(gateway, "_surface_map_refusal", lambda: None), \
                         mock.patch.object(gateway, "require_no_rotary_tilt", lambda: None):
                     r = self.act(msg, **status)
                 self.assertTrue(asked, r)
