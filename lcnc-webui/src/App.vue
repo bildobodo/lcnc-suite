@@ -11,7 +11,7 @@ import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
 import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal, surfaceMap, compAsk, compUnanswered } from "./lcncWs";
-import { mapNotes } from "./surfaceMapView";
+import { mapHeights, mapNotes, signedZ } from "./surfaceMapView";
 import { statusCurrent, statusValidNow } from "./ws/statusStore";
 import { statusStale } from "./statusWatch";
 import { statusStopped } from "./ws/statusStore";
@@ -2439,6 +2439,12 @@ let _lastGridVersion: number | undefined;
 
 /** ---------- Surface map probe results ---------- */
 const surfacePoints = ref<[number, number, number][] | null>(null);
+/** What switching on does to Z: the lowest and the highest the map holds. */
+const compMoves = computed(() => {
+  if (surfaceMap.value?.id !== compMap.value?.id) return null;      // the points are the newer map's
+  const h = mapHeights(compMap.value, surfacePoints.value), inch = linearUnit.value === "inch";
+  return h && `${signedZ(h[0], inch)} to ${signedZ(h[1], inch)} ${linearUnit.value}`;
+});
 /** ---------- Compensation grid (from compensation.py) ---------- */
 const compGrid = ref<{ x: number[]; y: number[]; zi: number[][]; method: number } | null>(null);
 
@@ -3175,7 +3181,8 @@ watch(viewerGcode, (newGcode) => {
                    :title="compConfirmPending ? 'Enable surface compensation?' : 'Disable surface compensation?'">
           <div class="dialogBody">
             <template v-if="compConfirmPending">
-              Z axis will move based on the surface compensation map.<br>
+              <template v-if="compMoves">Z axis moves now, by <strong>{{ compMoves }}</strong>.</template>
+              <template v-else>Z axis will move based on the surface compensation map.</template><br>
               Ensure tool is clear of the workpiece.
               <div v-for="n in compMapNotes" :key="n" class="statusNote warn">{{ n }}</div>
             </template>

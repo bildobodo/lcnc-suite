@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "./test";
+import { encode } from "@msgpack/msgpack";
 import { ctl } from "./ctl";
 import { PROFILES, VIEWPORTS, openLayout, settleLayout, type LayoutViewport } from "./layout-fixtures";
 import { measureLayout, sidewaysOverflow } from "./layout-audit";
@@ -99,6 +100,26 @@ test("Probe and Cut show the input and the length the tool really has", async ({
   await step(page, "5 Cut").click();
   await ctl({ op: "status_delta", data: { tool_number: 5, tool_length: 0 } });
   await expect(side(page).getByText("No length", { exact: true })).toBeVisible();
+  await expect(button(page, "Choose Tool"), "no length: the tool comes first").toHaveClass(/primary/);
+  await expect(button(page, "Enable")).not.toHaveClass(/primary/);
+  await ctl({ op: "status_delta", data: { tool_length: 50 } });
+  await expect(button(page, "Enable")).toHaveClass(/primary/);
+  await expect(button(page, "Choose Tool")).not.toHaveClass(/primary/);
+});
+
+test("the map's heights are said at the step and in the dialog that moves Z", async ({ page }) => {
+  const pts = Array.from({ length: 25 }, (_, i) => [i % 5, Math.floor(i / 5), i === 7 ? 0.38 : i === 9 ? -0.12 : 0]);
+  await page.context().route(/\/surface_points\?/, r => r.fulfill({ body: Buffer.from(encode(pts)) }));
+  await open(page, { tool_number: 5, tool_length: 50 }, {}, MAP);
+  const dialog = page.getByRole("dialog", { name: "Enable surface compensation?" });
+  await button(page, "Enable").click();
+  await expect(dialog, "nothing read yet: no numbers").toContainText("Z axis will move based on the surface compensation map.");
+  await ctl({ op: "raw", frame: { type: "surface_points_ready", version: 9 } });
+  await expect(dialog).toContainText("Z axis moves now, by −0.120 to +0.380 mm.");
+  await expect(side(page).getByText("Z −0.120 … +0.380")).toBeVisible();
+  await ctl({ op: "status_delta", data: {}, envelope: { surface_map: { ...MAP, id: 78 } } });
+  await expect(dialog, "the points are another map's now").not.toContainText("+0.380");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 });
 
 test("Zero: the corner is probed with Auto Zero for this job alone — and only with the probe in the spindle", async ({ page }) => {
@@ -206,9 +227,11 @@ test("Scan: a search that ends above the zero is said beside its fields", async 
   await step(page, "4 Scan").click();
   const note = side(page).getByText("Probe Depth ends above Z 0 — make it larger", { exact: true });
   await expect(note).toBeVisible();
+  await expect(side(page).locator(".picture").getByText("Z 5", { exact: true }), "where the search ends").toBeVisible();
   await expect(side(page).getByRole("img", { name: "The probe crosses at Safe Z 15 and searches 10 down" })).toBeVisible();
   await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { scanSafeZ: 15, scanDepthZ: 25 } } } });
   await expect(note).toHaveCount(0);
+  await expect(side(page).locator(".picture").getByText("Z −10", { exact: true })).toBeVisible();
 });
 
 const RUN = { n: "g.1", v: 1, state: "running", grid: [10, 50, 10, 40, 5, 4], done: 6, missed: 0, left_s: null, why: null };
@@ -260,8 +283,21 @@ test("a scan as it runs: its points, how long, the missed ones — and an old ma
   await expect(step(page, "4 Scan").getByRole("img", { name: "done" })).toBeVisible();
   await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { scanX0: 10, scanX1: 50, scanY0: 10, scanY1: 40, scanXProbes: 5, scanYProbes: 4 } } } });
   await expect(picture).toBeVisible();
+  await expect(button(page, "Change Grid")).toHaveClass(/primary/);
+  await expect(button(page, "Start Scan"), "the same grid would miss again").not.toHaveClass(/primary/);
   await button(page, "Change Grid").click();
   await expect(chosen(page)).toContainText("3 Grid");
+  // where it missed stays in the picture while the grid is changed — not for another zero
+  const crosses = side(page).locator(".gridPicture .missedPoint");
+  await expect(crosses).toHaveCount(1);
+  const xMax = (v: number) => ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { scanX0: 10, scanX1: v, scanY0: 10, scanY1: 40, scanXProbes: 5, scanYProbes: 4 } } } });
+  await xMax(40);
+  await expect(side(page).getByLabel("X Max", { exact: true })).toHaveValue("40");
+  await expect(crosses).toHaveCount(1);
+  await ctl({ op: "status_delta", data: { g5x_offset: [505, 511, -30, 0, 0, 0, 0, 0, 0] } });
+  await expect(crosses).toHaveCount(0);
+  await ctl({ op: "status_delta", data: { g5x_offset: [505, 510, -30, 0, 0, 0, 0, 0, 0] } });
+  await xMax(50);
   // it made the map
   await frame({ n: "g.2", v: 0, state: "done", done: 20 });
   await expect(step(page, "4 Scan").getByRole("img", { name: "done" })).toBeVisible();

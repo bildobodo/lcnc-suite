@@ -322,7 +322,7 @@ RULES: tuple[Rule, ...] = (
              "CornerGlyph.vue", "axisColors.ts", "calibrationView.ts", "probeMachine.ts",
              "probeJob.ts", "ProbeSettings.vue", "surfaceMapView.ts",
              "surfaceGuide.ts", "surfaceGrid.ts", "surfaceProgram.ts", "surfaceKept.ts", "SurfaceGuide.vue",
-             "GridPicture.vue", "GuideScene.vue", "GuideGlyph.vue", "ToolGlyph.vue"),
+             "GridPicture.vue", "GuideScene.vue", "GuideGlyph.vue", "JobGlyph.vue", "ToolGlyph.vue"),
          "the probing panel and its glyphs", browser=PROBING, firefox=True,
          live=("probe-live",)),
     Rule(src("CompAskDialog.vue"),

@@ -13472,6 +13472,16 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Tests.** `surfaceGuide.test.ts`, `surfaceGrid.test.ts`, `surfaceProgram.test.ts`, `surface-guide.spec.ts`.
 
+## 2026-12-26 — What the third walk through the built guide changed (surface map stage 3)
+
+**What was seen.** Somebody who did not know the software reached the goal "probably" from the pictures of the built view. Unsure were: where to jog before the corner is probed, what to do after missed points (Start Scan stood there green), a tool without a length (Enable stood there green), how far Z moves at the switch-on.
+
+**Decision.** No text was added. The zero's picture shows the circle at the corner and says "Jog here first"; the two probe buttons carry a glyph of what is touched. The main action is the one that helps: Change Grid after missed points, Choose Tool without a length. The missed points stay in the grid's picture while it is changed. The dialog says "Z axis moves now, by −0.120 to +0.380 mm", from this map's points only. The search's lower line carries its Z.
+
+**Kept.** No resting mark on a button to hold (operator 2026-09-26). "Fit to Program" lays the outer points on the program's edge: whether the part goes on there, nothing knows.
+
+**Tests.** `surface-guide.spec.ts`, `surfaceMap.test.ts`.
+
 ## 2026-12-26 — A scan shows its points as it runs (surface map stage 3b, Codex R825 Q825-E3)
 
 **What was open.** A scan takes minutes and showed nothing until its end. Which points touched nothing stood in the message alone, as a number.
