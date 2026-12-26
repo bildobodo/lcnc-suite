@@ -24,7 +24,7 @@ defineProps<{ step: GuideStep }>();
 </template>
 
 <style scoped>
-.guideGlyph { width: 52px; height: 46px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.guideGlyph { width: 41px; height: 36px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .dot { fill: currentColor; stroke: none; }
 .glyphZ { stroke: var(--pic-axis-z); }
 .origin { fill: var(--pic-axis-x); stroke: none; }

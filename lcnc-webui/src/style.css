@@ -1638,6 +1638,11 @@ label:has(input:disabled, select:disabled) {
 .formGrid > .sep,
 .formGrid > .settingDesc,
 .formGrid > .sectionLine { grid-column: 1 / -1; }
+/* .formGrid.three: three equal columns by the same floor — a row per axis. */
+.formGrid.three {
+  grid-template-columns: repeat(auto-fit,
+    minmax(max(var(--form-col-min), calc((100% - 2 * var(--gap-controls)) / 3)), 1fr));
+}
 /* .sectionColumns: two EQUAL columns INSIDE a section while each keeps
    --section-col-min, else one (the .formGrid rule a level up). Settings'
    3D Viewer stacks its sections and splits each one (operator 2026-10-01:

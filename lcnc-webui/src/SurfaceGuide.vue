@@ -148,8 +148,10 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
       </div>
 
       <template v-if="step === 'probe'">
-        <MachineBtn v-if="!probeIn" type="toolLoad" variant="primary" block :disabled="probing" @click="loadTool(probeTool)">Load T{{ probeTool }}</MachineBtn>
-        <MachineBtn v-else type="guideNext" variant="primary" block @click="step = 'zero'">Next</MachineBtn>
+        <div class="acts">
+          <MachineBtn v-if="!probeIn" type="toolLoad" variant="primary" :disabled="probing" @click="loadTool(probeTool)">Load T{{ probeTool }}</MachineBtn>
+          <MachineBtn v-else type="guideNext" variant="primary" @click="step = 'zero'">Next</MachineBtn>
+        </div>
       </template>
 
       <template v-else-if="step === 'zero'">
@@ -168,7 +170,7 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
         </div>
       </template>
 
-      <div v-if="fields.length" class="formGrid">
+      <div v-if="fields.length" class="formGrid" :class="{ three: step === 'grid' }">
         <FormField v-for="f in fields" :key="f.key" :label="f.label" :unit="unitText(f.unit, linearUnit)" :state="states[f.key]">
           <template #default="{ input }">
             <MachineInput v-bind="input" gate="scanParam" type="number" v-model.number="params[f.key]"
@@ -176,7 +178,8 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
           </template>
           <template #help>{{ f.help }}</template>
         </FormField>
-        <div class="sectionLine" :class="{ refused: sectionLine.refused }" :title="sectionLine.text" role="status"
+        <!-- What the job runs with stands where the job starts; a refused field, everywhere -->
+        <div v-if="step === 'scan' || sectionLine.refused" class="sectionLine" :class="{ refused: sectionLine.refused }" :title="sectionLine.text" role="status"
              data-section-line="probe">{{ sectionLine.text }}</div>
       </div>
 
@@ -233,9 +236,10 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
 
 <style scoped>
 .stepFace { position: relative; display: grid; justify-items: center; }
-.stepMark { position: absolute; top: 0; right: 0; font-weight: var(--fw-bold); font-size: var(--fs-lg); }
+.stepMark { position: absolute; top: 0; right: calc(-1 * var(--gap-controls)); font-weight: var(--fw-bold); font-size: var(--fs-lg); }
 /* One height in every step: nothing below it moves when a step is opened. */
-.picture { aspect-ratio: 496 / 310; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); overflow: hidden; }
-.acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: var(--gap-controls); }
+.picture { height: 169px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); overflow: hidden; }
+/* What to do next stands at the pane's edge however low the pane is. */
+.acts { position: sticky; bottom: 0; z-index: var(--z-pane-overlay); margin-top: calc(-1 * var(--gap-tight)); padding-top: var(--gap-tight); background: var(--panel); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: var(--gap-controls); }
 .between { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--gap-controls); }
 </style>
