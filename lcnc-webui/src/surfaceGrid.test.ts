@@ -11,6 +11,7 @@ describe("a grid the routine would refuse", () => {
     ["one point", { nx: 1 }, "At least 2 points each way"],
     ["half a point", { ny: 2.5 }, "At least 2 points each way"],
     ["an empty field", { x0: NaN }, "Fill in every field of the grid"],
+    ["half a point", { nx: 4.5 }, "At least 2 points each way"],
   ])("%s", (_n, over, want) => { expect(gridRefusal({ ...G, ...over })).toBe(want); });
 });
 
@@ -51,7 +52,7 @@ describe("a dragged corner", () => {
 });
 
 it("fits outward: no cut beside the frame, a line gets a width", () => {
-  expect(fitRect({ x0: 19.2, x1: 71, y0: 15.999, y1: 64.01 }, 1)).toEqual({ x0: 19, x1: 71, y0: 15, y1: 65 });
+  expect(fitRect({ x0: 19.2, x1: 70.3, y0: 15.999, y1: 64.01 }, 1)).toEqual({ x0: 19, x1: 71, y0: 15, y1: 65 });
   expect(fitRect({ x0: 5, x1: 9, y0: 4, y1: 4 }, 1)).toEqual({ x0: 5, x1: 9, y0: 3, y1: 5 });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GUIDE_STEPS, cutterIn, guideStart, guideStates, covers, zeroKey, type GuideFacts } from "./surfaceGuide";
+import { GUIDE_STEPS, cutterIn, depthNote, guideStart, guideStates, covers, zeroKey, type GuideFacts } from "./surfaceGuide";
 import type { SurfaceMap } from "./surfaceMap";
 
 const MAP: SurfaceMap = { id: 7, at: 1, points: 25, fixture: 1, zeroZ: -175, earlier: false };
@@ -63,4 +63,8 @@ it("the grid holds the cuts on all four sides", () => {
 
 it("a cutter is a known tool other than the probe", () => {
   expect([5, 99, 0, null].map(tool => cutterIn(at({ tool })))).toEqual([true, false, false, false]);
+});
+
+it("a search that ends above the zero is said; one that reaches it is not", () => {
+  expect([depthNote(15, 14.9), depthNote(15, 15), depthNote(15, 25), depthNote(NaN, 5)]).toEqual(["Probe Depth ends above Z 0 — make it larger", null, null, null]);
 });
