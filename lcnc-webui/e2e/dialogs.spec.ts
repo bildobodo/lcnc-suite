@@ -423,9 +423,10 @@ const ROWS: Row[] = [
     open: async (page) => {
       await page.getByRole("tab", { name: "Probing", exact: true }).click();
       await page.getByRole("tab", { name: "Surface", exact: true }).click();
-      const toggle = page.getByLabel("Enable Compensation", { exact: true });
-      await toggle.click();
-      return null;
+      await page.getByRole("tab", { name: "5 Cut" }).click();
+      const trigger = page.getByRole("button", { name: "Turn On", exact: true });
+      await trigger.click();
+      return trigger;
     },
     close: async (d) => { await byName("Cancel")(d).click(); },
   },

@@ -13,7 +13,12 @@ const sent = async () => ((await ctl({ op: "lastCmds" })).cmds as { cmd: string;
   .filter(c => c.cmd === "set_compensation_method" || c.cmd === "set_compensation");
 // by role and name, as the operator meets them (a native radio or a choice)
 const method = (page: Page, name: string) => page.locator(".sidePane").getByRole("radio", { name, exact: true });
-const state = (page: Page) => page.locator("span", { hasText: /^Compensation:/ }).locator("b > span:not(.alt)");
+const stepTab = (page: Page, name: string) => page.locator(".sidePane").getByRole("tablist", { name: "Surface map steps" }).getByRole("tab", { name });
+/** The state as the Cut step's picture says it. */
+const state = (page: Page) => page.locator(".sidePane .guideScene .tag .big");
+const turn = (page: Page, to: "On" | "Off") => page.locator(".sidePane").getByRole("button", { name: `Turn ${to}`, exact: true });
+/** Method, Show Surface and Reload Data stand behind More. */
+const openMore = (page: Page) => page.locator(".sidePane").getByRole("button", { name: "More surface map settings" }).click();
 
 async function open(page: Page, status: Record<string, unknown>) {
   await openLayout(page, PROFILES[0]!, DESKTOP);
@@ -22,27 +27,33 @@ async function open(page: Page, status: Record<string, unknown>) {
   await side.getByRole("tab", { name: "Probing", exact: true }).click();
   await side.getByRole("tab", { name: "Surface", exact: true }).click();
   await ctl({ op: "status_delta", data: status });
+  await stepTab(page, "Cut").click();
   await ctl({ op: "clearCmds" });
 }
 
 test("unread pins are never OFF or Cubic: the state reads —, no method is checked, the switch is not on", async ({ page }) => {
   await open(page, { eoffset_enabled: null, comp_method: null });
   await expect(state(page)).toHaveText("—");
+  await expect(turn(page, "On"), "nothing to switch from an unread state").toBeDisabled();
+  await expect(turn(page, "Off")).toHaveCount(0);
+  await openMore(page);
   for (const m of ["Nearest", "Linear", "Cubic"]) await expect(method(page, m), m).not.toBeChecked();
-  await expect(page.getByRole("checkbox", { name: "Enable Compensation" })).not.toBeChecked();
 });
 
 test("the reported state: ON with its method checked, OFF once the status says so", async ({ page }) => {
   await open(page, { eoffset_enabled: true, comp_method: 1 });
   await expect(state(page)).toHaveText("ON");
+  await expect(turn(page, "Off")).toBeEnabled();
+  await expect(turn(page, "On")).toHaveCount(0);
+  await openMore(page);
   await expect(method(page, "Linear")).toBeChecked();
-  await expect(page.getByRole("checkbox", { name: "Enable Compensation" })).toBeChecked();
   await ctl({ op: "status_delta", data: { eoffset_enabled: false } });
   await expect(state(page)).toHaveText("OFF");
 });
 
 test("a chosen method is sent once and pending; the reported one stays checked, 'Not confirmed' after 5 s", async ({ page }) => {
   await open(page, { eoffset_enabled: false, comp_method: 1 });
+  await openMore(page);
   const cubic = method(page, "Cubic");
   await cubic.click();
   await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_compensation_method", method: 2 })]);
@@ -57,18 +68,6 @@ test("a chosen method is sent once and pending; the reported one stays checked, 
   await ctl({ op: "status_delta", data: { comp_method: 2 } });
   await expect(cubic).toBeChecked();
   await expect(cubic).not.toHaveAttribute("aria-busy", "true");
-});
-
-// The compensation switch carries its name (machine day 8.7b–d, P4-4: a
-// recorder named it "INPUT") — its accessible name is the label around it.
-test("Surface: the compensation switch is named", async ({ page }) => {
-  // machine day 8.7b–d: a recorder named it "INPUT" — its accessible name
-  // is the label around it
-  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === 'desktop')!);
-  const side = page.locator('.sidePane');
-  await side.getByRole('tab', { name: 'Probing', exact: true }).click();
-  await side.getByRole('tab', { name: 'Surface', exact: true }).click();
-  await expect(side.getByRole('checkbox', { name: 'Enable Compensation', exact: true })).toHaveCount(1);
 });
 
 // Surface map stage 1: only a complete scan's map may be switched on, and the
@@ -95,31 +94,35 @@ test("a switch that is not answered: the note offers Off, whatever the pin says"
 
 test("no complete map: the switch stays closed, and points of another file say why", async ({ page }) => {
   await open(page, { eoffset_enabled: false, comp_method: 1 });
-  const toggle = page.getByRole("checkbox", { name: "Enable Compensation" });
+  const toggle = turn(page, "On");
+  await setMap(MAP);
   await expect(toggle).toBeEnabled();
   const why = page.locator(".sidePane").getByText("No complete map — scan first", { exact: true });
   // points without a map: a file no complete scan made (the panel's own read)
   const reads = async () => (((await ctl({ op: "lastCmds" })).cmds ?? []) as { cmd: string; req_id?: string }[]).filter(c => c.cmd === "get_probe_results");
-  await page.locator(".sidePane").getByRole("button", { name: /Reload Data|Loading…/ }).click();
+  await openMore(page);
+  await page.locator(".sidePane").getByRole("button", { name: "Reload Data" }).click();
   await expect.poll(async () => (await reads()).length).toBeGreaterThan(0);
   await expect.poll(async () => {
     await ctl({ op: "raw", frame: { type: "reply", cmd: "get_probe_results", req_id: (await reads()).at(-1)!.req_id, ok: true,
                                     points: [[0, 0, 0], [10, 0, 0.1], [0, 10, 0.2]] } });
-    return page.getByText("Loading surface map…").count();
-  }).toBe(0);
+    await setMap(null);
+    return why.count();
+  }).toBe(1);
+  await setMap(MAP);
   await expect(why).toHaveCount(0);
   await setMap(null);
   await expect(toggle).toBeDisabled();
   await expect(why).toBeVisible();
   // on is on: OFF never waits for a map
   await ctl({ op: "status_delta", data: { eoffset_enabled: true } });
-  await expect(toggle).toBeEnabled();
+  await expect(turn(page, "Off")).toBeEnabled();
 });
 
 test("the switch-on dialog: nothing to say after a fresh scan; a moved zero, another fixture, an old map each get their line", async ({ page }) => {
   await open(page, { eoffset_enabled: false, comp_method: 1, ...zero(1, -30) });
   await setMap(MAP);
-  await page.locator(".sidePane").getByLabel("Enable Compensation", { exact: true }).click();
+  await turn(page, "On").click();
   const dialog = page.getByRole("dialog", { name: "Enable surface compensation?" });
   const notes = dialog.locator(".statusNote");
   await expect(dialog).toBeVisible();
@@ -140,7 +143,7 @@ test("the switch-on dialog: nothing to say after a fresh scan; a moved zero, ano
 test("a map scanned while the dialog is open: the dialog keeps speaking of its own map, and its ON names that one", async ({ page }) => {
   await open(page, { eoffset_enabled: false, comp_method: 1, ...zero(1, -30) });
   await setMap({ ...MAP, earlier: true });
-  await page.locator(".sidePane").getByLabel("Enable Compensation", { exact: true }).click();
+  await turn(page, "On").click();
   const dialog = page.getByRole("dialog", { name: "Enable surface compensation?" });
   const notes = dialog.locator(".statusNote");
   await expect(notes).toHaveCount(1);

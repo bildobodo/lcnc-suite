@@ -808,10 +808,15 @@ test("surface map: empty state without a toast, error with retry, points load wi
     await ctlSend({ op: "status_delta", data: { permissions: PERMS_ALL } });
     await page.getByRole("tab", { name: "Probing", exact: true }).click();
     await page.getByRole("tab", { name: "Surface", exact: true }).click();
+    await page.getByRole("tab", { name: "4 Scan" }).click();
+    const reload = async () => {
+      await page.getByRole("button", { name: "More surface map settings" }).click();
+      await page.getByRole("button", { name: "Reload Data", exact: true }).click();
+    };
     const messages = page.getByRole("button", { name: /^Messages \(/ });
     const before = await messages.getAttribute("title");
     await ctlSend({ op: "clearCmds" });
-    await page.getByRole("button", { name: /Reload Data|Loading…/ }).click();
+    await reload();
     const sent = async () => ((await ctlSend({ op: "lastCmds" })).cmds ?? []) as { cmd?: string; req_id?: string }[];
     // The panel's own auto-fetch (view change, points/grid version) may send
     // a request after the click: the App correlates replies with the LATEST
@@ -823,24 +828,20 @@ test("surface map: empty state without a toast, error with retry, points load wi
     // No grid yet is a STATE (ok, comp_grid null): empty text, no message.
     await ctlSend({ op: "raw", frame: { type: "reply", cmd: "get_comp_grid", req_id: grid.req_id, ok: true, comp_grid: null, reason: "no grid file" } });
     await ctlSend({ op: "raw", frame: { type: "reply", cmd: "get_probe_results", req_id: points.req_id, ok: true, points: [] } });
-    await expect(page.getByText("No surface map recorded yet", { exact: true })).toBeVisible();
-    await expect(page.getByText("No compensation grid yet", { exact: true })).toBeVisible();
+    await expect(page.getByText("No map yet", { exact: true })).toBeVisible();
+    await expect(page.locator(".surfaceGuide .statusNote")).toHaveCount(0);
     expect(await messages.getAttribute("title")).toBe(before);
     // A damaged grid file is an error with a retry; the points still load.
     await ctlSend({ op: "clearCmds" });
-    await page.getByRole("button", { name: /Reload Data|Loading…/ }).click();
+    await reload();
     await expect.poll(async () => (await sent()).length).toBeGreaterThanOrEqual(2);
     const points2 = await last("get_probe_results");
-    // Points first: their arrival activates the surface viewer, which asks
-    // for the grid once more — the LATEST grid request is the one whose
-    // reply the panel shows, so it is answered after the points landed.
     await ctlSend({ op: "raw", frame: { type: "reply", cmd: "get_probe_results", req_id: points2.req_id, ok: true, points: [[0, 0, 0], [10, 0, 0.1], [0, 10, -0.1], [10, 10, 0]] } });
-    await expect(page.getByText("No surface map recorded yet", { exact: true })).toHaveCount(0);
-    await page.waitForTimeout(300);
+    await expect(page.getByText("No complete map — scan first", { exact: true }), "points without a map").toBeVisible();
     const grid2 = await last("get_comp_grid");
     await ctlSend({ op: "raw", frame: { type: "reply", cmd: "get_comp_grid", req_id: grid2.req_id, ok: false, error: "Invalid grid file" } });
     await expect(page.getByText(/Grid: Invalid grid file/)).toBeVisible();
-    await expect(page.getByText("No surface map recorded yet", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("No complete map — scan first", { exact: true })).toBeVisible();
     await ctlSend({ op: "clearCmds" });
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect.poll(async () => (await sent()).map(c => c.cmd)).toContain("get_comp_grid");

@@ -190,7 +190,7 @@ PROGRAM = ("editor-guards", "run-hold", "safety-during-edit", "input-session",
 TOOLS = ("example-tool-library", "freecad-import", "tool-geometry", "tool-holder", "tool-marker",
          "tool-import", "tool-table-read", "tool-preview", "tool-edit", "tool-load", "tool-forms", "field-states")
 TOOLSETTER = ("toolsetter-setup", "g30", "forms", "toolsetter.viewer", "feature-switches")
-PROBING = ("probe-click", "probe-calibration", "probe-visual", "compensation", "forms", "disarmed", "tabs", "feature-switches", "settings-save")
+PROBING = ("probe-click", "surface-guide", "probe-calibration", "probe-visual", "compensation", "forms", "disarmed", "tabs", "feature-switches", "settings-save")
 SETUP = ("offsets", "touchoff", "setup-gates", "setup-layout", "choices", "nine-axis", "strip-actions")
 STRIP = ("joint-jog", "keyboard-guards", "touch-hold", "hold-stall", "hold-stall-mouse", "touch-surface", "armed", "disarmed",
          "choices", "setup-layout", "safety-during-edit", "setup-gates", "input-session", "strip-actions",
@@ -321,7 +321,8 @@ RULES: tuple[Rule, ...] = (
     Rule(src("ProbePanel.vue", "probeFields.ts", "probeViews.ts", "probeVars.ts",
              "CornerGlyph.vue", "axisColors.ts", "calibrationView.ts", "probeMachine.ts",
              "probeJob.ts", "ProbeSettings.vue", "surfaceMapView.ts",
-             "surfaceGuide.ts", "surfaceGrid.ts"),
+             "surfaceGuide.ts", "surfaceGrid.ts", "surfaceProgram.ts", "SurfaceGuide.vue",
+             "GridPicture.vue", "GuideScene.vue", "GuideGlyph.vue", "ToolGlyph.vue"),
          "the probing panel and its glyphs", browser=PROBING, firefox=True,
          live=("probe-live",)),
     Rule(src("CompAskDialog.vue"),
@@ -350,8 +351,8 @@ RULES: tuple[Rule, ...] = (
              "SetupActions.vue", "SetupIcon.vue", "setupLayout.ts"),
          "offsets, touch-off and the Setup section", browser=SETUP,
          live=("twp-buttons",)),
-    Rule(src("wcs.ts", "twpPose.ts"), "fixtures and the plane pose: Setup and the viewer",
-         browser=SETUP + VIEWER, live=("twp-buttons",)),
+    Rule(src("wcs.ts", "twpPose.ts"), "fixtures and the plane pose: Setup, the viewer and the surface map's Zero step",
+         browser=SETUP + VIEWER + PROBING, live=("twp-buttons",)),
     Rule(src("JogStrip.vue", "jointJog.ts", "jogGesture.ts", "useJogPointers.ts",
              "SafetyStrip.vue", "SafetyInfo.vue", "safetyFold.ts", "SpeedsStrip.vue", "RateRow.vue", "pendingRate.ts", "overrideRate.ts",
              "SpindleStrip.vue", "rpmPreselect.ts"),

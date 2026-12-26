@@ -399,10 +399,24 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["stop", "a stop: open without arm (BG-08 / BG-18); the backend's state decides"],
   "ProbePanel.vue|MachineBtn:dialogCancel|@click=resetAsk = false":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
-  "ProbePanel.vue|MachineBtn:retry|@click=emit('getCompGrid')":
-    ["read", "reads: a download, a retry of a read, a library preview or opening the file browser (BG-02, BG-14)"],
-  "ProbePanel.vue|MachineBtn:retry|@click=emit('getProbeResults')":
-    ["read", "reads: a download, a retry of a read, a library preview or opening the file browser (BG-02, BG-14)"],
+  "GridPicture.vue|g|@lostpointercapture=end($event, false) @pointercancel=end($event, false) @pointerdown=down($event, k.c) @pointermove=move @pointerup=end($event, true)":
+    ["gatedInHandler", "a corner is drawn and dragged only under the scan fields' own gate (armed)"],
+  "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'zero'":
+    ["nav", "opens a step of the guided surface map"],
+  "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'grid'":
+    ["nav", "opens a step of the guided surface map"],
+  "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'scan'":
+    ["nav", "opens a step of the guided surface map"],
+  "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'cut'":
+    ["nav", "opens a step of the guided surface map"],
+  "SurfaceGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'program')":
+    ["nav", "opens the Program tab"],
+  "SurfaceGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'tools')":
+    ["nav", "opens the Tools tab — the tool is loaded there"],
+  "SurfaceGuide.vue|MachineBtn:retry|@click=emit('retryPoints')":
+    ["read", "reads the recorded points again"],
+  "SurfaceGuide.vue|MachineBtn:retry|@click=emit('retryGrid')":
+    ["read", "reads the compensation grid again"],
   "ProbePanel.vue|MachineBtn:surfaceRefresh|@click=refreshSurface":
     ["read", "reads: a download, a retry of a read, a library preview or opening the file browser (BG-02, BG-14)"],
   "ProbePanel.vue|MachineToggle:viewerSetting|@update:modelValue=emit('toggleSurfaceLayer', $event!)":

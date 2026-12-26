@@ -431,9 +431,9 @@ test("unsaved: Show Surface and the macro bar's cells are greyed — Run and Edi
   const side = page.locator(".sidePane");
   await side.getByRole("tab", { name: "Probing", exact: true }).click();
   await side.getByRole("tab", { name: "Surface", exact: true }).click();
+  await side.getByRole("button", { name: "More surface map settings" }).click();
   await expect(side.getByRole("checkbox", { name: "Show Surface" })).toBeDisabled();
-  await expect(side.getByRole("checkbox", { name: "Enable Compensation" }), "the machine's switch is not the device's")
-    .toHaveCount(1);
+  await expect(side.getByRole("radio", { name: "Linear", exact: true }), "the machine's choice is not the device's").toHaveCount(1);
   // Macros: On bar and the order closed; the row's Edit open; Remove from bar closed
   await side.getByRole("tab", { name: "Macros", exact: true }).click();
   const park = page.locator('[data-macro-row="park"]');
