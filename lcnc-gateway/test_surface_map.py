@@ -120,7 +120,9 @@ def test_a_complete_scan_becomes_the_map_once(tmp_path):
     made_at = (tmp_path / sm.MAP_FILE).stat().st_mtime_ns
     assert take(tmp_path, got.scan_id).made == 0        # looked at already
     assert take(tmp_path).made == 0                     # a gateway that starts anew: the map names this scan
-    assert (tmp_path / sm.MAP_FILE).stat().st_mtime_ns == made_at
+    os.utime(tmp_path / sm.MAP_FILE, ns=(5, 5))          # … also when the clock was set back in between
+    assert take(tmp_path).made == 0
+    assert (tmp_path / sm.MAP_FILE).stat().st_mtime_ns == 5 < made_at
     assert sorted(p.name for p in tmp_path.iterdir()) == [sm.MAP_FILE, sm.SCAN_FILE]
 
 
