@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1292 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1294 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 49 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -379,7 +379,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Werkzeugbibliothek importieren (Fusion 360, FreeCAD)** `F-TOOLIMPORT` | Tab „Tools“ | 17 | 6 | 6 | 0 |
 | **Werkzeugtabelle herunterladen** `F-TOOLDOWNLOAD` | Tab „Tools“ | 2 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Werkzeugwechsel (M6) mit Bestätigung** `F-TOOLCHANGE` | Dialog, Einstellungen, Tab „Tools“ | 14 | 2 | 2 | 0 |
-| **Werkzeuglänge messen (M600) und Werkzeug entladen** `F-TOOLMEASURE` | Tab „Tools“ | 10 | 9 | 9 | 0 |
+| **Werkzeuglänge messen (M600) und Werkzeug entladen** `F-TOOLMEASURE` | Tab „Probing“ › Surface, Tab „Tools“ | 12 | 9 | 9 | 0 |
 | **Toolsetter einrichten (Werkzeuglängen-Messung)** `F-TOOLSETTER` | Einstellungen › Toolsetter | 36 | 5 | 5 | 0 |
 | **Werkzeugwechselposition G30 lesen, übernehmen, speichern** `F-G30` | Einstellungen › Toolsetter | 9 | 4 | 4 | 0 |
 
@@ -757,7 +757,7 @@ Je Schalter (Einstellungen › Features) die Funktionen und was mit ihren Atomen
 | surfaceMap | Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` | geschaltet 2, nach Inhalt 5, bleibt lesbar 7, bleibt 3 | Kompensation AUS ist immer zugelassen; EIN und die Methode gehören zum Schalter |
 | surfaceMap | Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch `F-COMPASK` | nach Inhalt 5, bleibt 3 | nur die Antwort EIN gehört zum Schalter; jede andere ist immer zugelassen |
 | surfaceMap | Fläche abtasten (Surface-Scan) `F-SURFACE` | geschaltet 19, bleibt lesbar 2 | — |
-| toolsetter | Werkzeuglänge messen (M600) und Werkzeug entladen `F-TOOLMEASURE` | geschaltet 4, bleibt lesbar 3, bleibt 3 | Unload bleibt: mit Toolsetter aus ist der Werkzeugwechsel M6 G43 (ein gespeichertes M600 verweigert das Ausschalten) |
+| toolsetter | Werkzeuglänge messen (M600) und Werkzeug entladen `F-TOOLMEASURE` | geschaltet 6, bleibt lesbar 3, bleibt 3 | Unload bleibt: mit Toolsetter aus ist der Werkzeugwechsel M6 G43 (ein gespeichertes M600 verweigert das Ausschalten) |
 | toolsetter | Toolsetter einrichten (Werkzeuglängen-Messung) `F-TOOLSETTER` | geschaltet 13, bleibt lesbar 23 | — |
 
 ## Nach Bedienort
@@ -800,7 +800,7 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | Tab „Macros“ | Abbrechen (Abort) `F-ABORT`<br>Makros verwalten: anlegen, bearbeiten, umbenennen, löschen, importieren, herunterladen `F-MACROFILES`<br>Makro starten (Tab, Leiste, Parameter-Dialog) `F-MACRORUN`<br>Makro-Leiste einrichten `F-MACROBAR` |
 | Tab „Offsets“ | Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen `F-WCS` |
 | Tab „Probing“ | Abbrechen (Abort) `F-ABORT`<br>Antast-Auslösung simulieren (nur Sim) `F-SIMTRIP`<br>Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut `F-PROBE`<br>Taster kalibrieren `F-PROBECAL`<br>Fläche abtasten (Surface-Scan) `F-SURFACE`<br>Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` |
-| Tab „Probing“ › Surface | Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut `F-PROBE`<br>Fläche abtasten (Surface-Scan) `F-SURFACE`<br>Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` |
+| Tab „Probing“ › Surface | Werkzeuglänge messen (M600) und Werkzeug entladen `F-TOOLMEASURE`<br>Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut `F-PROBE`<br>Fläche abtasten (Surface-Scan) `F-SURFACE`<br>Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` |
 | Tab „Program“ | Abbrechen (Abort) `F-ABORT`<br>Programm laden, neu laden, entladen `F-LOAD`<br>Programm hochladen (mit Umbenennen oder Ersetzen) `F-UPLOAD`<br>Programm bearbeiten und speichern `F-EDIT`<br>Programm herunterladen `F-PROGDOWNLOAD`<br>Programm starten, pausieren, fortsetzen, Einzelschritt `F-RUN`<br>Start ab Zeile (mit Vormessung, sicherem Z, Spindel) `F-RFL`<br>Satz ausblenden und optionaler Halt `F-OPTSTOP`<br>G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik `F-GCODEVIEW` |
 | Tab „Program“ › Dateien | Programm laden, neu laden, entladen `F-LOAD` |
 | Tab „Sim“ | Simulation: Zeitleiste, Abspielen, Kollisions- und Grenzprüfung, Sim-Tab `F-SIM` |

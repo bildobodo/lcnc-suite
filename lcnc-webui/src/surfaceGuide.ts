@@ -32,6 +32,9 @@ export interface GuideFacts {
   missed: number;
   /** the compensation's pin; null = not read (never OFF) */
   on: boolean | null;
+  /** the cutter has no length and this machine measures them: the depth it
+   *  cuts at is not known, whatever the compensation does */
+  unmeasured: boolean;
 }
 
 /** The WHOLE zero a "Keep Zero" is for: the fixture, its offsets, G92, the
@@ -48,7 +51,7 @@ export const covers = (grid: GridRect, cuts: GridRect): boolean =>
 const RIM = 0.001;
 
 /** A tool that cuts is in the spindle — known, and not the probe. */
-export const cutterIn = (f: GuideFacts): boolean => f.tool !== null && f.tool !== 0 && f.tool !== f.probeTool;
+export const cutterIn = (f: Pick<GuideFacts, "tool" | "probeTool">): boolean => f.tool !== null && f.tool !== 0 && f.tool !== f.probeTool;
 
 /** The search ends above the zero: over a part whose top is the zero it
  *  touches nothing. Null = it reaches it (or a field is empty). */
@@ -66,7 +69,7 @@ export function guideStates(f: GuideFacts): Record<GuideStep, StepState> {
     // A map from before makes no newer attempt a good one.
     scan: f.scan === "stopped" ? "bad" : f.scan === "running" || f.scan === "ended" ? "todo" : scanned && !f.map!.earlier ? "done" : "todo",
     // A cutter over a scanned part with the compensation off cuts through its humps.
-    cut: f.on === true ? "done" : scanned && f.on === false && cutterIn(f) ? "bad" : "todo",
+    cut: f.on === true ? (f.unmeasured ? "bad" : "done") : scanned && f.on === false && cutterIn(f) ? "bad" : "todo",
   };
 }
 

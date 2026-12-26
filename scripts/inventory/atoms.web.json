@@ -1454,6 +1454,12 @@
      "id": "control:SurfaceGuide.vue|MachineBtn:toolLoad|@click=loadTool(probeTool)"
     },
     {
+     "id": "control:SurfaceGuide.vue|MachineBtn:toolMeasure|@click=measure"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:toolMeasure|@click=measure#2"
+    },
+    {
      "id": "control:SurfaceGuide.vue|MachineInput:scanParam|@change=saveField(f.key) v-model.number=params[f.key]",
      "family": [
       "f in fields"
