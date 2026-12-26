@@ -289,6 +289,13 @@ class TestTheAnswer(base._Handlers):
                 self.assertEqual(self.say("on"), {"ok": False, "error": error})
             self.assertEqual(self.out, [])
 
+    def test_a_map_never_read_is_said_to_be_that(self):
+        self.halt(HALT2)
+        with unittest.mock.patch.object(gateway._comp_asks, "now", replace(gateway._comp_asks.now, map=None)):
+            self.assertEqual(self.say("on"), {"ok": False, "error": gateway._MAP_WAS_NOT_READ})
+            self.assertEqual(self.out, [])
+            self.assertTrue(self.say("without")["ok"])
+
     def test_an_earlier_map_comes_back_on_unless_homed_since(self):
         """Its part was confirmed when it was switched on; a homing since then
         is a new question, and the switch's."""

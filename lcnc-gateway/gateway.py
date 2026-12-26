@@ -2818,6 +2818,7 @@ _COMP_STILL_ON = "Compensation is not off yet — try again"
 _COMP_NOT_READ = "Compensation state not read — try again"
 _COMP_NOT_THERE = "Compensation not loaded in LinuxCNC, or an older one"
 _COMP_SILENT = "Compensation does not answer — try again"
+_MAP_WAS_NOT_READ = "Map not read at the stop — go on without it"
 _COMP_NOT_ON = "Compensation not switched on — map changed or unreadable"
 #: What switches the compensation is ONE message to hal_watchdog.py: a number —
 #: odd for an ON, even for an OFF — and with an ON the map it is for.
@@ -19014,6 +19015,8 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
         return {"ok": False, "error": _COMP_ASK_GONE}
     if choice not in _comp_ask.CHOICES[ask.kind]:
         return {"ok": False, "error": "No answer to this question"}
+    if choice == "on" and ask.map is None:      # which map it was nobody read: no ON names one
+        return {"ok": False, "error": _MAP_WAS_NOT_READ}
     _trace.emit("compensation.answer", kind=ask.kind, choice=choice)
 
     def stands() -> bool:
@@ -19022,8 +19025,8 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
     def the_map() -> Tuple[int, bool]:
         """The one that moved Z when the program stopped; its part was
         confirmed for the homing it was switched on under."""
-        which, session = ask.map or (None, None)
-        return which or 0, session == _map_session()
+        which, session = ask.map or (0, None)      # none: no ON gets here
+        return which, session == _map_session()
 
     if ask.kind == _comp_ask.END:
         if choice == "keep":
