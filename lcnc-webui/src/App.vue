@@ -17,11 +17,10 @@ import { statusStopped } from "./ws/statusStore";
 // Lazy-load the 3D viewer so Three.js (~866 KB) + troika load as a separate async
 // chunk after first paint instead of blocking the initial bundle (P6). The viewerRef
 // methods are all `?.`-guarded, so calls during the brief load gap safely no-op.
-// Contained: what throws inside it never ends this page's own update.
-const ThreeViewer = contained(defineAsyncComponent(() => import("./ThreeViewer.vue")), "ThreeViewer");
+const ThreeViewer = defineAsyncComponent(() => import("./ThreeViewer.vue"));
 import TabPanel from "./TabPanel.vue";
 import { simShown } from "./simShown";
-import { contained } from "./contained";
+import DisplayPart from "./DisplayPart.vue";
 import { displayBeat } from "./displayGuard";
 import { isEnabled, isEstop, machineStatus as st, pressResets } from "./machineState";
 import GcodePanel from "./GcodePanel.vue";
@@ -2509,6 +2508,7 @@ watch(viewerGcode, (newGcode) => {
 <template>
   <div class="wrap stack-controls">
     <!-- ══ Header ══ -->
+    <DisplayPart name="header">
     <header class="hdr">
       <div class="title">LinuxCNC WebUI ({{ connLabel }})</div>
       <div class="hdrRight">
@@ -2575,7 +2575,9 @@ watch(viewerGcode, (newGcode) => {
         </div>
       </div>
     </header>
+    </DisplayPart>
 
+    <DisplayPart name="banner">
     <div class="statusBanner" :class="{ 'banner-pulse': bannerFlashMode === 'pulse', 'banner-flash': bannerFlashMode === 'flash' }" :style="{ '--state-color': `var(${machineStateColor})` }">
       <div class="bannerContent" @click="openMessages">
         <!-- No <Transition>: it takes the old words away two animation
@@ -2621,6 +2623,7 @@ watch(viewerGcode, (newGcode) => {
                     @click="pressBannerAbort" @keydown="onStopKeyRepeat" />
       </div>
     </div>
+    </DisplayPart>
 
     <!-- ══ Content area — no outer Gate (button gates BG-01, package C):
          navigation, views, reading and the dialogs' close are open to a
@@ -2631,6 +2634,7 @@ watch(viewerGcode, (newGcode) => {
            bar sits under it, in the same column (package 5, stage A) ══ -->
       <div class="viewerColumn stack-controls">
       <div class="viewerPane">
+        <DisplayPart name="viewer-pane">
         <ThreeViewer
           ref="viewerRef"
           :active="true"
@@ -2650,12 +2654,16 @@ watch(viewerGcode, (newGcode) => {
           @scrub-back="scrubBack = $event"
           @collision-lines="collisionLines = $event"
         />
+        </DisplayPart>
       </div>
+      <DisplayPart name="macro-bar">
       <MacroBar v-if="isPortrait && macrosShown && macroBar.items.length" data-feature="macros" :items="macroBar.items" @run="runBarItem" />
+      </DisplayPart>
       </div>
 
       <!-- ══ Right pane — Program / Probing tabs ══ -->
       <div ref="sidePaneEl" class="sidePane bordered-panel" :class="{ narrow: sideNarrow }">
+        <DisplayPart name="side-pane">
         <TabPanel ref="contentTabPanel" :tabs="contentTabs" :modelValue="activeTab" label="Side panel" variant="main" :narrow="sideNarrow"
                   @update:modelValue="requestTab($event)">
           <template #bar>
@@ -2665,6 +2673,7 @@ watch(viewerGcode, (newGcode) => {
             </MachineSelect>
           </template>
           <template #gcode>
+            <DisplayPart name="program">
             <GcodePanel
               :activeFile="activeFile"
               :gcodeContent="gcodeContent"
@@ -2706,9 +2715,11 @@ watch(viewerGcode, (newGcode) => {
               @editingChange="gcodeEditActive = $event"
               @runLineChange="gcodeRunLine = $event"
             />
+            </DisplayPart>
           </template>
 
           <template #probe>
+            <DisplayPart name="probing">
             <ProbePanel
               v-model:view="probeView"
               :views="probeViews"
@@ -2740,9 +2751,11 @@ watch(viewerGcode, (newGcode) => {
               @getCompGrid="requestCompGrid"
               @setCompensation="requestCompToggle"
             />
+            </DisplayPart>
           </template>
 
           <template #mdi>
+            <DisplayPart name="mdi">
             <div class="mdiTab stack-controls">
               <!-- Machine actions (design wave D5): the line, Send, Abort last -->
               <div class="mdiRow actionGroup">
@@ -2790,9 +2803,11 @@ watch(viewerGcode, (newGcode) => {
                 <div v-if="mdiHistory.length === 0" class="emptyState mdiHistoryEmpty">No history</div>
               </div>
             </div>
+            </DisplayPart>
           </template>
 
           <template #offsets>
+            <DisplayPart name="offsets">
             <OffsetPanel
               :axes="axes"
               :g5xLabel="g5xLabel"
@@ -2804,9 +2819,11 @@ watch(viewerGcode, (newGcode) => {
               :wcsTable="st.wcs_table ?? []"
               :linearUnit="linearUnit"
             />
+            </DisplayPart>
           </template>
 
           <template #tools>
+            <DisplayPart name="tools">
             <div class="toolsTab stack-controls">
               <!-- The tab's pattern (design wave D5, UI-K05): the tool in the
                    spindle and the probe's state, the machine actions with Abort
@@ -2858,16 +2875,23 @@ watch(viewerGcode, (newGcode) => {
                 :linearUnit="linearUnit"
               />
             </div>
+            </DisplayPart>
           </template>
           <template #sim>
+            <DisplayPart name="sim">
             <SimPanel />
+            </DisplayPart>
           </template>
           <template #macros>
+            <DisplayPart name="macros">
             <MacrosPanel ref="macrosPanelRef" :bar-names="macroBarDraft" :held-note="heldTab === 'macros' ? heldTabNote : null"
                          @run="runMacroFile" @update-bar="setMacroBar" />
+            </DisplayPart>
           </template>
         </TabPanel>
+        </DisplayPart>
 
+        <DisplayPart name="tab-leave-dialog">
         <DialogFrame v-if="tabLeaveAsk" kind="confirm" title="Discard changes?" @close="tabLeaveAsk = null">
           <div class="dialogBody">{{ tabLeaveAsk.what }} has unsaved changes. This cannot be undone.</div>
           <template #actions>
@@ -2875,8 +2899,10 @@ watch(viewerGcode, (newGcode) => {
             <MachineBtn type="dialogDanger" @click="confirmTabLeave">Discard</MachineBtn>
           </template>
         </DialogFrame>
+        </DisplayPart>
 
         <!-- Program stats dialog -->
+        <DisplayPart name="stats-dialog">
         <DialogFrame v-if="statsDialogOpen && gcodeStats" kind="info" size="md" box-class="statsDialog"
                      title="Program Stats" close-label="Close program stats" @close="statsDialogOpen = false">
             <div class="dialogContent stack-sections scroll-thin fade-scroll">
@@ -2961,11 +2987,13 @@ watch(viewerGcode, (newGcode) => {
               </div>
             </div>
         </DialogFrame>
+        </DisplayPart>
       </div>
 
       <!-- Dialogs — inside content area so strip stays accessible beneath -->
 
       <!-- Settings dialog -->
+      <DisplayPart name="settings-dialog">
       <DialogFrame v-if="settingsDialogOpen" kind="host" size="lg" full wide title="Settings" close-label="Close settings"
                    initial-focus="button.selected" @close="closeSettings">
           <div class="dialogContent">
@@ -2985,8 +3013,10 @@ watch(viewerGcode, (newGcode) => {
               @setGamepadConfig="setGamepadConfig" />
           </div>
       </DialogFrame>
+      </DisplayPart>
 
       <!-- Closing Settings over a local draft (UI-K16) — the tool editor's ask. -->
+      <DisplayPart name="settings-discard-dialog">
       <DialogFrame v-if="settingsDiscard" kind="confirm" title="Discard changes?" danger @close="settingsDiscard = null">
         <div class="dialogBody">{{ settingsDiscard.what }}</div>
         <template #actions>
@@ -2994,18 +3024,24 @@ watch(viewerGcode, (newGcode) => {
           <MachineBtn type="dialogDanger" @click="confirmSettingsDiscard">Discard</MachineBtn>
         </template>
       </DialogFrame>
+      </DisplayPart>
 
       <!-- G-code reference dialog -->
+      <DisplayPart name="gcode-reference">
       <GcodeReferenceDialog :open="gcodeRefOpen" :at="gcodeRefAt" :active="gcodeRefActive" :activeCodes="activeCodeWords"
         @close="gcodeRefOpen = false" />
+      </DisplayPart>
 
       <!-- Messages dialog (operator 2026-10-04: like the reference and the
            Macros tab — search, one filter, a sortable head, the trash) -->
+      <DisplayPart name="messages-dialog">
       <MessagesDialog v-if="messagesDialogOpen" :messages="messages" :banner="bannerLine"
                       @close="closeMessages" @dismiss="dismissMessage" @clear-all="clearMessagesAsk = true"
                       @copy="copyToClipboard" />
+      </DisplayPart>
 
       <!-- Clear All asks first (N47): the message center is the protocol. -->
+      <DisplayPart name="clear-messages-dialog">
       <DialogFrame v-if="clearMessagesAsk" kind="confirm" title="Clear all messages?" danger @close="clearMessagesAsk = false">
         <div class="dialogBody">All {{ messages.length }} messages leave the log. This cannot be undone.</div>
         <template #actions>
@@ -3013,11 +3049,13 @@ watch(viewerGcode, (newGcode) => {
           <MachineBtn type="dialogDanger" @click="clearAllMessages(); clearMessagesAsk = false">Clear All</MachineBtn>
         </template>
       </DialogFrame>
+      </DisplayPart>
 
       <!-- Safety confirmation dialogs — z-index 1010 to always appear above other dialogs -->
       <!-- Both actions are machine actions: focus starts on the container, so
            no button sits under Enter / Space (Anhang B); Abort is the cancel
            side, left (N40). -->
+      <DisplayPart name="tool-change-dialog">
       <DialogFrame v-if="toolChangeRequested" kind="flow" initial-focus="container"
                    :title="!toolChangeTool ? 'Remove Tool from Spindle' : 'Load Tool into Spindle'">
           <div class="dialogBody">
@@ -3038,7 +3076,9 @@ watch(viewerGcode, (newGcode) => {
                         @click="confirmToolChange">{{ confirmSent ? 'Confirming…' : 'Confirm' }}</MachineBtn>
           </template>
       </DialogFrame>
+      </DisplayPart>
 
+      <DisplayPart name="macro-dialog">
       <DialogFrame v-if="macroParamDialog" kind="form" size="md" :title="macroParamDialog.title">
           <div class="dialogContent">
             <!-- A macro FILE (package 5): its header's parameters, numbers with
@@ -3076,15 +3116,19 @@ watch(viewerGcode, (newGcode) => {
                         @click="confirmMacroParams">Execute</MachineBtn>
           </template>
       </DialogFrame>
+      </DisplayPart>
 
       <!-- The start question (start message): opened by the gateway's ask,
            held through the press that caused it -->
+      <DisplayPart name="start-dialog">
       <StartCheckDialog v-if="startAskView" :title="startAskView.title" :help="START_ASK_HELP"
                         :lines="startAskView.lines" :consequence="startAskView.consequence"
                         :label="startAskView.label" :labels="startAskView.labels" :type="startAskView.type"
                         :hold-key="startAskView.holdKey"
                         @cancel="startAttempts.cancel()" @confirm="confirmStartAsk" />
+      </DisplayPart>
 
+      <DisplayPart name="shutdown-dialog">
       <DialogFrame v-if="showShutdownConfirm" kind="flow" title="Shut Down LinuxCNC?" danger>
         <div class="dialogBody">This will stop all motion and exit LinuxCNC.</div>
         <template #actions>
@@ -3092,7 +3136,9 @@ watch(viewerGcode, (newGcode) => {
           <MachineBtn type="shutdown" @click="send({ cmd: 'shutdown' }); showShutdownConfirm = false">Shut Down</MachineBtn>
         </template>
       </DialogFrame>
+      </DisplayPart>
 
+      <DisplayPart name="compensation-dialog">
       <DialogFrame v-if="compConfirmPending !== null" kind="flow"
                    :title="compConfirmPending ? 'Enable surface compensation?' : 'Disable surface compensation?'">
           <div class="dialogBody">
@@ -3119,15 +3165,19 @@ watch(viewerGcode, (newGcode) => {
             <MachineBtn type="dialogReady" @click="confirmCompToggle">{{ compConfirmPending ? 'Enable' : 'Disable' }}</MachineBtn>
           </template>
       </DialogFrame>
+      </DisplayPart>
     </div><!-- /content -->
 
     <!-- ══ Macro Bar — landscape: a row under the content (portrait: in the
          viewer column above) ══ -->
+    <DisplayPart name="macro-bar">
     <MacroBar v-if="!isPortrait && macrosShown && macroBar.items.length" data-feature="macros" :items="macroBar.items" @run="runBarItem" />
+    </DisplayPart>
 
     <!-- ══ Bottom Action Strip — SafetyStrip first and sticky; every control
          gated by its own catalog gate (no outer Gate, BG-01) ══ -->
     <div ref="stripEl" class="strip bordered-panel scroll-thin" tabindex="-1">
+      <DisplayPart name="safety-section">
       <SafetyStrip
         :compact="safetyCompact"
         :armed="armed"
@@ -3150,7 +3200,9 @@ watch(viewerGcode, (newGcode) => {
         @machine-off="powerOff"
         @open-active-codes="openGcodeRef({ active: true })"
       />
+      </DisplayPart>
 
+      <DisplayPart name="jog">
       <JogStrip
         v-show="stripVis('jog')"
         data-strip="jog"
@@ -3177,7 +3229,9 @@ watch(viewerGcode, (newGcode) => {
         :controllerError="controllerError"
         :modeAct="setTaskMode"
       />
+      </DisplayPart>
 
+      <DisplayPart name="setup-section">
       <SetupStrip
         v-show="stripVis('setup')"
         data-strip="setup"
@@ -3212,6 +3266,7 @@ watch(viewerGcode, (newGcode) => {
         @goToHome="fire({ cmd: 'mdi', text: 'O<go_to_home> CALL' }, 'machineFrame')"
         @goToZero="fire({ cmd: 'go_to_zero' }, 'goZero')"
       />
+      </DisplayPart>
 
       <!-- Text/code keyboard: replaces every strip section except
            SafetyStrip while a text session is open (MDI line, editor,
@@ -3219,9 +3274,12 @@ watch(viewerGcode, (newGcode) => {
            and the active WCS stays visible in the HUD. SafetyStrip is
            pinned first and the strip never centres, so Safety stays where
            it is when the keyboard swaps in/out (stripLayout). -->
+      <DisplayPart name="text-keypad">
       <TextKeypadStrip v-if="heldHelper === 'text' && shownHelper === 'text'" :axes="axes" />
       <div v-else-if="heldHelper === 'text' && helperPlace?.at === 'text'" class="stripHelperPlace" aria-hidden="true" :style="helperPlace.style"></div>
+      </DisplayPart>
 
+      <DisplayPart name="speeds">
       <SpeedsStrip
         v-show="stripVis('speeds')"
         data-strip="speeds"
@@ -3254,7 +3312,9 @@ watch(viewerGcode, (newGcode) => {
         @update:angularJogVel="setAngularJogVel"
         @override="setOverride"
       />
+      </DisplayPart>
 
+      <DisplayPart name="spindle">
       <SpindleStrip
         v-show="stripVis('spindle')"
         data-strip="spindle"
@@ -3276,13 +3336,16 @@ watch(viewerGcode, (newGcode) => {
         @toggleFlood="toggleFlood"
         @toggleMist="toggleMist"
       />
+      </DisplayPart>
 
       <!-- Number keypad: swaps in like the G-code keypad, but keeps the
            section that owns the edited field visible (see stripVis). Last in
            DOM so it renders directly right of whichever section survives. -->
+      <DisplayPart name="number-keypad">
       <NumberKeypadStrip v-if="keypadState.open && (keypadState.locked || heldHelper === 'number')" v-show="!keypadState.locked" />
       <!-- The keypad's place while a press holds the strip (helperPlace) -->
       <div v-else-if="heldHelper === 'number' && helperPlace?.at === 'number'" class="stripHelperPlace" aria-hidden="true" :style="helperPlace.style"></div>
+      </DisplayPart>
 
       <!-- Scroll-edge affordance: fades in at the far edge while strip
            sections are scrolled out of view (strip-more class, JS-toggled).
@@ -3291,7 +3354,9 @@ watch(viewerGcode, (newGcode) => {
     </div><!-- /strip -->
 
     <!-- The app-wide floating hint and keyboard glyph (single instances). -->
+    <DisplayPart name="overlays">
     <FloatingOverlays />
+    </DisplayPart>
     <!-- the last thing this template updates (displayGuard.ts) -->
     <span hidden data-display-part="app" :data-display-beat="displayBeat"></span>
   </div>
