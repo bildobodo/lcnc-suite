@@ -550,21 +550,22 @@
    ]},
   {"id": "F-SURFACE", "area": "antasten", "name": "Fläche abtasten (Surface-Scan)",
    "atoms": ["control:ProbePanel.vue|MachineBtn:surfaceRefresh|*=1", "control:SurfaceGuide.vue|MachineBtn:surfaceScan|*=1",
-             "control:SurfaceGuide.vue|MachineInput:scanParam|*=1", "control:SurfaceGuide.vue|MachineBtn:guide*=10",
+             "control:SurfaceGuide.vue|MachineInput:scanParam|*=1", "control:SurfaceGuide.vue|MachineBtn:guide*=11",
              "control:SurfaceGuide.vue|MachineBtn:toolLoad|*=1", "control:GridPicture.vue|g|*=1",
              "control:ProbePanel.vue|MachineToggle:viewerSetting|*=1", "routine:surface_scan",
-             "cmd:surface_scan_run", "http:GET /surface_points"],
+             "cmd:surface_scan_run", "http:GET /surface_points", "http:GET /surface_scan"],
    "feature": {"switch": "surfaceMap", "roles": {
     "control:ProbePanel.vue|MachineBtn:surfaceRefresh|*=1": "switched",
     "control:SurfaceGuide.vue|MachineBtn:surfaceScan|*=1": "switched",
     "control:SurfaceGuide.vue|MachineInput:scanParam|*=1": "switched",
-    "control:SurfaceGuide.vue|MachineBtn:guide*=10": "switched",
+    "control:SurfaceGuide.vue|MachineBtn:guide*=11": "switched",
     "control:SurfaceGuide.vue|MachineBtn:toolLoad|*=1": "switched",
     "control:GridPicture.vue|g|*=1": "switched",
     "control:ProbePanel.vue|MachineToggle:viewerSetting|*=1": "switched",
     "routine:surface_scan": "switched",
     "cmd:surface_scan_run": "switched",
-    "http:GET /surface_points": "readable"
+    "http:GET /surface_points": "readable",
+    "http:GET /surface_scan": "readable"
    }},
    "statements": [
     {"id": "S1", "kind": "Daten", "text": "Der Surface-Scan sendet auf ein Halten EINEN Auftrag surface_scan_run mit genau den Werten seines Zwecks aus dem Panel (ein vom Server gehaltener Wert kommt an).", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "probe-click.spec.ts", "title": "Surface: a held Start Scan sends the surface_scan_run job with the panel's numbers"}]},

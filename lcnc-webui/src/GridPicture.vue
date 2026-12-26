@@ -9,6 +9,7 @@ import { fmtNum } from "./format";
 import { GRID_CORNERS, dragCorner, dragStep, fromPx, gridPoints, gridRefusal, gridView, toPx,
          type GridCorner, type GridJob, type GridRect, type GridView } from "./surfaceGrid";
 import type { ProgramCuts } from "./surfaceProgram";
+import { heightShare, nextPoint, type ScanPoints } from "./scanRun";
 
 const props = defineProps<{
   grid: GridJob;
@@ -18,6 +19,8 @@ const props = defineProps<{
   inch: boolean;
   /** the corners can be dragged now */
   editable: boolean;
+  /** a scan over this grid: its points so far, and whether it goes on */
+  scan?: { points: ScanPoints | null; runs: boolean } | null;
 }>();
 const emit = defineEmits<{ (e: "change", rect: GridRect): void }>();
 
@@ -40,6 +43,27 @@ const box = computed(() => {
 const points = computed(() => gridPoints(shown.value).map(([x, y]) => toPx(view.value, x, y)));
 /** Few enough to be told apart: past that they would be one dark field. */
 const dots = computed(() => points.value.length <= 2000 ? points.value : []);
+// ── The scan's points: each where the grid has it ──
+const cell = (c: number, r: number): [number, number] => {
+  const g = shown.value;
+  return toPx(view.value, g.x0 + c * (g.x1 - g.x0) / (g.nx - 1), g.y0 + r * (g.y1 - g.y0) / (g.ny - 1));
+};
+const NO_POINTS = { hits: [] as [number, number, number][], missed: [] as [number, number][] };
+const touched = computed(() => {
+  const hits = (props.scan?.points ?? NO_POINTS).hits, zs = hits.map(h => h[2]);
+  const lo = zs.reduce((a, b) => Math.min(a, b), Infinity), hi = zs.reduce((a, b) => Math.max(a, b), -Infinity);
+  return hits.map(([c, r, z]) => ({ at: cell(c, r), z: fmtNum(z, props.inch ? 3 : 2), share: `${Math.round(25 + 75 * heightShare(z, lo, hi))}%` }));
+});
+const missed = computed(() => (props.scan?.points ?? NO_POINTS).missed.map(([c, r]) => cell(c, r)));
+const next = computed(() => {
+  const n = props.scan?.runs ? nextPoint(shown.value, props.scan.points ?? NO_POINTS) : null;
+  return n && cell(...n);
+});
+/** The heights are written where two points stand far enough apart for them. */
+const roomy = computed(() => {
+  const g = shown.value, b = box.value;
+  return (b.r - b.l) / (g.nx - 1) >= 42 && (b.b - b.t) / (g.ny - 1) >= 26;
+});
 const program = computed(() => (props.cuts?.lines ?? []).map(l => {
   let d = "";
   for (let i = 0; i + 1 < l.length; i += 2) { const [x, y] = toPx(view.value, l[i]!, l[i + 1]!); d += `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`; }
@@ -78,7 +102,7 @@ onUnmounted(() => { drag.value = null; });
 </script>
 
 <template>
-  <svg ref="svg" class="gridPicture no-drag-scroll" :viewBox="`0 0 ${W} ${H}`" role="img" aria-label="Scan grid seen from above">
+  <svg ref="svg" class="gridPicture no-drag-scroll" :viewBox="`0 0 ${W} ${H}`" role="img" :aria-label="scan ? 'The scan seen from above' : 'Scan grid seen from above'">
     <!-- What lies beside the grid is cut without the map: said by its colour -->
     <defs><clipPath :id="clip"><rect v-if="box.ok" :x="box.l" :y="box.t" :width="box.r - box.l" :height="box.b - box.t" /></clipPath></defs>
     <path v-if="program" class="program beside" :d="program" />
@@ -93,8 +117,16 @@ onUnmounted(() => { drag.value = null; });
     <template v-if="box.ok">
       <rect class="frame" :x="box.l" :y="box.t" :width="box.r - box.l" :height="box.b - box.t" />
       <circle v-for="(p, i) in dots" :key="i" class="point" :cx="p[0]" :cy="p[1]" r="4" />
-      <text :x="box.l" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x0) }}</text>
-      <text :x="box.r" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x1) }}</text>
+      <template v-if="scan">
+        <g v-for="(p, i) in touched" :key="`h${i}`" class="touched">
+          <circle :cx="p.at[0]" :cy="p.at[1]" r="6" :style="{ '--share': p.share }" />
+          <text v-if="roomy" :x="p.at[0]" :y="p.at[1] + 18" text-anchor="middle">{{ p.z }}</text>
+        </g>
+        <path v-for="(p, i) in missed" :key="`m${i}`" class="missedPoint" :d="`M${p[0] - 6} ${p[1] - 6}l12 12m0 -12l-12 12`" />
+        <circle v-if="next" class="nextPoint" :cx="next[0]" :cy="next[1]" r="11" />
+      </template>
+      <text v-if="!(scan && roomy)" :x="box.l" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x0) }}</text>
+      <text v-if="!(scan && roomy)" :x="box.r" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x1) }}</text>
       <text :x="box.r + 17" :y="box.b + 4">Y {{ label(shown.y0) }}</text>
       <text :x="box.r + 17" :y="box.t + 4">Y {{ label(shown.y1) }}</text>
       <!-- The visible square, and the finger's 44 px around it -->
@@ -120,6 +152,10 @@ onUnmounted(() => { drag.value = null; });
 .zero circle { fill: var(--fg); }
 .frame { fill: color-mix(in oklab, var(--info) var(--tint-faint), transparent); stroke: var(--info-text); stroke-width: 2; }
 .point { fill: var(--panel); stroke: var(--fg); stroke-width: 1.5; }
+.touched circle { fill: color-mix(in oklab, var(--info-text) var(--share), var(--panel)); stroke: var(--info-text); stroke-width: 1.5; }
+.gridPicture .touched text { font-size: var(--fs-sm); paint-order: stroke; stroke: var(--bg); stroke-width: 3; }
+.missedPoint { fill: none; stroke: var(--danger-text); stroke-width: 4; }
+.nextPoint { fill: none; stroke: var(--fg); stroke-width: 3; }
 .gridCorner { cursor: grab; }
 .gridCorner:active { cursor: grabbing; }
 .reach { fill: transparent; }

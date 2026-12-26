@@ -13,7 +13,8 @@ import surface_map as sm
 from test_surface_map import scan
 
 
-class TestTheScanIsLookedAt(unittest.IsolatedAsyncioTestCase):
+class ScanCycles(unittest.IsolatedAsyncioTestCase):
+    """The status cycle's part over a config folder of its own."""
 
     def setUp(self):
         d = tempfile.TemporaryDirectory()
@@ -49,6 +50,9 @@ class TestTheScanIsLookedAt(unittest.IsolatedAsyncioTestCase):
         got = list(gateway._err_notices)
         gateway._err_notices.clear()
         return got
+
+
+class TestTheScanIsLookedAt(ScanCycles):
 
     async def test_a_scan_that_ended_is_the_map_and_is_said_once(self):
         await self.cycle(True)

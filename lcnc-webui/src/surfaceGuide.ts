@@ -3,6 +3,7 @@
 // starts the next, and every one can be opened at any time.
 import type { SurfaceMap } from "./surfaceMap";
 import type { GridRect } from "./surfaceGrid";
+import type { ScanRun } from "./scanRun";
 
 export const GUIDE_STEPS = ["probe", "zero", "grid", "scan", "cut"] as const;
 export type GuideStep = (typeof GUIDE_STEPS)[number];
@@ -25,7 +26,9 @@ export interface GuideFacts {
   covered: boolean | null;
   /** why the scan's fields make no scan; null = they do */
   gridWhy: string | null;
-  /** points of the last scan that touched nothing */
+  /** the scan over this grid that runs or ran last; null = none seen */
+  scan: ScanRun["state"] | null;
+  /** its points that touched nothing */
   missed: number;
   /** the compensation's pin; null = not read (never OFF) */
   on: boolean | null;
@@ -58,8 +61,9 @@ export function guideStates(f: GuideFacts): Record<GuideStep, StepState> {
     // After the scan the probe has done its work: a cutter there undoes nothing.
     probe: scanned || f.tool === f.probeTool ? "done" : "todo",
     zero: f.zeroKept ? "done" : "todo",
-    grid: f.gridWhy !== null || (!scanned && f.missed > 0) ? "bad" : scanned || f.covered === true ? "done" : "todo",
-    scan: scanned && !f.map!.earlier ? "done" : "todo",
+    grid: f.gridWhy !== null || (f.scan === "stopped" && f.missed > 0) ? "bad" : scanned || f.covered === true ? "done" : "todo",
+    // A map from before makes no newer attempt a good one.
+    scan: f.scan === "stopped" ? "bad" : f.scan === "running" || f.scan === "ended" ? "todo" : scanned && !f.map!.earlier ? "done" : "todo",
     // A cutter over a scanned part with the compensation off cuts through its humps.
     cut: f.on === true ? "done" : scanned && f.on === false && cutterIn(f) ? "bad" : "todo",
   };
@@ -68,7 +72,7 @@ export function guideStates(f: GuideFacts): Record<GuideStep, StepState> {
 /** The step to open the view with: where the work stands, not where it was left. */
 export function guideStart(f: GuideFacts): GuideStep {
   if (f.on === true) return "cut";
+  if (f.scan !== null && f.scan !== "done") return "scan";
   if (f.map !== null) return "cut";      // an earlier one too: the switch-on dialog asks for the part
-  if (f.missed > 0) return "scan";
   return f.tool === f.probeTool ? "zero" : "probe";
 }
