@@ -27,6 +27,8 @@ RATE_POINTS = 3
 Grid = surface_map.Grid
 #: why a run whose file is another scan's has none of its own to show
 ANOTHER = "Another scan came in between"
+#: a map was made, of a scan nobody can say was this run's
+WHOSE = "Not seen which scan made the map — check its time"
 
 
 @dataclass(frozen=True)
@@ -134,12 +136,13 @@ class ScanRun:
         """What the look number `look` at the scan's file came to (surface_map.take_scan)."""
         if got.waits or self.state != "ended" or look <= self.rest_look:
             return
+        whose = None
         if self.before == UNKNOWN and got.scan_id != UNKNOWN:
             # it ended before any look told its file from the one there before:
             # whose this is cannot be said, and no success is claimed (R829 MT-I330)
-            self.before = got.scan_id
+            self.before, whose = got.scan_id, WHOSE if got.made else None
         if got.scan_id == self.before != UNKNOWN:       # it opened none: what the one before came to is not its own
-            got = surface_map.Taken(got.scan_id)
+            got = surface_map.Taken(got.scan_id, why=whose)
         elif got.grid is not None and not _same_grid(got.grid, self.grid):
             got, self.gone = surface_map.Taken(got.scan_id, why=ANOTHER), True
         self.result = got

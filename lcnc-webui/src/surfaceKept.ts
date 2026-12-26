@@ -13,7 +13,7 @@ export const keptZero = ref<string | null>(null);
 // Another zero ends it for good, whoever looks: one that came back unseen was
 // not kept (Codex R829 MT-I328).
 watch(() => keptZero.value !== null && zeroNow.value !== null && zeroNow.value !== keptZero.value,
-      moved => { if (moved) keptZero.value = null; });
+      moved => { if (moved) keptZero.value = null; }, { flush: "sync" });
 /** The zero in effect while this page saw a scan run: the run names none, so
  *  its points have a place in the part only as long as that is known. */
 export const scanZero = ref<{ n: string; key: string | null } | null>(null);

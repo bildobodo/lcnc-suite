@@ -119,7 +119,11 @@ def test_no_success_is_taken_over_from_a_scan_that_may_be_another():
     r = run(sr.UNKNOWN)
     r.rests(0)
     r.taken(sm.Taken("b", made=6, grid=GRID), 1)
-    assert (r.state, r.why, r.open) == ("stopped", None, False)
+    assert (r.state, r.why, r.open) == ("stopped", sr.WHOSE, False), "a map was made: it is not said that none was"
+    r = run(sr.UNKNOWN)
+    r.rests(0)
+    r.taken(sm.Taken("b", why="Scan incomplete", grid=GRID), 1)
+    assert (r.state, r.why) == ("stopped", None)
     # … and a look that failed names no file: its reason stands
     r = run(sr.UNKNOWN)
     r.rests(0)
@@ -239,7 +243,7 @@ class TestInTheGateway(ScanCycles):
         with patch.object(gateway, "_look", lambda *_a: types.SimpleNamespace(ready=False)):    # its file not read yet
             await self.cycle(True)
         await self.cycle(True)
-        self.assertEqual(self.shown(), ("stopped", 0, 0, None))
+        self.assertEqual(self.shown(), ("stopped", 0, 0, sr.WHOSE))
 
     async def test_a_whole_scan_of_another_grid_is_not_this_ones(self):
         await self.cycle(True)
