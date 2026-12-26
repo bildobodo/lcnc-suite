@@ -79,7 +79,7 @@ const g5x = computed<number[] | undefined>(() => st.value.g5x_offset), g92 = com
 const zeroAt = computed(() => [0, 1, 2].map(i => g5x.value && g92.value ? g5x.value[i]! + g92.value[i]! : null));
 const fixture = computed<number | null>(() => st.value.g5x_index ?? null);
 const keyNow = computed(() => zeroKey({ fixture: fixture.value, g5x: g5x.value, g92: g92.value, rotation: st.value.rotation_xy ?? null }));
-// The program's answer, and what it is of: it is read in the Grid step alone.
+// The program's answer, and what it is of.
 const program = shallowRef<ProgramAnswer>({ why: "Program not read yet" });
 const readFor = shallowRef<[unknown, string | null]>([null, null]);
 const cuts = computed(() => "cuts" in program.value ? program.value.cuts : null);
@@ -98,6 +98,16 @@ const marks = computed(() => guideStates(facts.value));
 const zeroName = computed(() => fixture.value === null ? NO_VALUE : g5xLabel(fixture.value));
 const probeIn = computed(() => facts.value.tool === facts.value.probeTool);
 const notProbe = computed(() => tool.value !== null && !probeIn.value ? `T${props.probeTool} is not in the spindle` : undefined);
+
+// ── The program under the grid ──
+// Read when the program or a zero changes, never per status — in whichever
+// step: that the program runs past the map is said on the step row.
+const programKey = computed(() => JSON.stringify([g5x.value, g92.value, st.value.rotation_xy, st.value.wcs_table]));
+watch([viewerGcode, programKey], () => {
+  const live = g5x.value && g92.value ? { g5x: g5x.value, g92: g92.value, rotationDeg: st.value.rotation_xy ?? 0 } : null;
+  program.value = programCuts(viewerGcode.value, live, st.value.wcs_table as WcsTableRow[] | undefined);
+  readFor.value = [viewerGcode.value, keyNow.value];
+}, { immediate: true });
 
 // ── The step ──
 const TABS = GUIDE_STEPS.map((id, i) => ({ id, label: `${i + 1} ${GUIDE_LABELS[id]}` }));
@@ -149,17 +159,6 @@ function saveField(key: keyof ProbeDefaults) {
   if (step.value === "scan") heightsFor.value = scanRun.value?.n ?? null;
   emit("save", [key]);
 }
-
-// ── The program under the grid ──
-// Read when the program or a zero changes, never per status.
-const programKey = computed(() => step.value === "grid" || (step.value === "scan" && shownRun.value)
-  ? JSON.stringify([g5x.value, g92.value, st.value.rotation_xy, st.value.wcs_table]) : null);
-watch([viewerGcode, programKey], () => {
-  if (programKey.value === null) return;
-  const live = g5x.value && g92.value ? { g5x: g5x.value, g92: g92.value, rotationDeg: st.value.rotation_xy ?? 0 } : null;
-  program.value = programCuts(viewerGcode.value, live, st.value.wcs_table as WcsTableRow[] | undefined);
-  readFor.value = [viewerGcode.value, keyNow.value];
-}, { immediate: true });
 
 function takeRect(r: GridRect) {
   Object.assign(params.value, { scanX0: r.x0, scanX1: r.x1, scanY0: r.y0, scanY1: r.y1 });
