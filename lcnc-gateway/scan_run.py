@@ -105,6 +105,7 @@ class ScanRun:
     #: when its CALL was written, and its serial (gateway: the rest behind it)
     sent_t: float = 0.0
     serial: Optional[int] = None
+    rest_look: int = 0
     _times: List[Tuple[int, float]] = field(default_factory=list)
 
     def look(self, got: Optional[Seen], now: float) -> None:
@@ -134,28 +135,20 @@ class ScanRun:
         last = self.result.scan_id
         return not self.gone and last not in (None, self.before) and (self.seen is None or self.seen.file != last)
 
-    def rests(self) -> bool:
-        """The controller is through with it. True: what became of its file is
-        still to be asked (a run over within a status cycle is no end anybody saw)."""
+    def rests(self, looks: int) -> None:
+        """The controller is through with it. `looks`: the looks at the scan's
+        file begun until now — none of them says what became of it."""
         if self.state == "running":
-            self.state = "ended"
-            self._settle()
-        return self.result is None
+            self.state, self.rest_look = "ended", looks
 
-    def taken(self, got: surface_map.Taken) -> None:
-        """What a look at the scan's file came to (surface_map.take_scan). One
-        that comes before the rest is seen counts when it is of this run's file."""
-        if got.waits or self.result is not None:
+    def taken(self, got: surface_map.Taken, look: int) -> None:
+        """What the look number `look` at the scan's file came to (surface_map.take_scan)."""
+        if got.waits or self.state != "ended" or look <= self.rest_look:
             return
         if got.scan_id == self.before != UNKNOWN:       # it opened none: what the one before came to is not its own
             got = surface_map.Taken(got.scan_id)
-        if self.state == "ended" or (self.state == "running" and self.before != UNKNOWN and got.scan_id not in (self.before, UNKNOWN)):
-            self.result = got
-            self._settle()
-
-    def _settle(self) -> None:
-        if self.state == "ended" and self.result is not None:
-            self.state, self.why = ("done", None) if self.result.made else ("stopped", self.result.why)
+        self.result = got
+        self.state, self.why = ("done", None) if got.made else ("stopped", got.why)
 
     def left_s(self) -> Optional[int]:
         """From the pace of the points SEEN to come; None: too few yet."""
