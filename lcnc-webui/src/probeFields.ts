@@ -93,9 +93,9 @@ export const CAL_RECT_FIELDS: ProbeField[] = [
 export const SCAN_FIELDS: ProbeField[] = [
   { key: "scanX0", label: "X Min", unit: "len", help: "Left edge of the scan area, work coordinates." },
   { key: "scanX1", label: "X Max", unit: "len", help: "Right edge of the scan area, work coordinates." },
+  { key: "scanXProbes", label: "X Probes", unit: null, min: 2, integer: true, help: "Points along X, at least 2." },
   { key: "scanY0", label: "Y Min", unit: "len", help: "Front edge of the scan area, work coordinates." },
   { key: "scanY1", label: "Y Max", unit: "len", help: "Back edge of the scan area, work coordinates." },
-  { key: "scanXProbes", label: "X Probes", unit: null, min: 2, integer: true, help: "Points along X, at least 2." },
   { key: "scanYProbes", label: "Y Probes", unit: null, min: 2, integer: true, help: "Points along Y, at least 2." },
   { key: "scanSafeZ", label: "Safe Z", unit: "len",
     help: "Retract height between points — above the part and its clamps (work coordinates)." },

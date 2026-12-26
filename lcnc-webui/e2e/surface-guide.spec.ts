@@ -164,7 +164,8 @@ test("Scan: a search that ends above the zero is said beside its fields", async 
 });
 
 // Every step in every density: nothing runs out of the pane, no control lies
-// on another, and the picture keeps one height.
+// on another, the picture keeps one height, and what to do next is on screen
+// before anything is scrolled; on the machine's own panel all of a step is.
 for (const vp of VIEWPORTS) {
   test(`${vp.name}: every step fits the pane`, async ({ page }, info) => {
     await open(page, { tool_number: 99 }, { scanX0: 13, scanX1: 77, scanY0: 8, scanY1: 72, scanSafeZ: 15, scanDepthZ: 25 }, MAP, vp);
@@ -175,6 +176,15 @@ for (const vp of VIEWPORTS) {
       expect(await sidewaysOverflow(side(page)), name).toEqual([]);
       const snap = await measureLayout(side(page), name);
       expect(snap.issues, name).toEqual([]);
+      await side(page).locator(".probePanel").evaluate(e => { e.scrollTop = e.scrollHeight; });
+      expect((await measureLayout(side(page), name)).issues, `${name}, scrolled to its end`).toEqual([]);
+      await side(page).locator(".probePanel").evaluate(e => { e.scrollTop = 0; });
+      const acts = await side(page).locator(".acts").evaluate(e => {
+        const r = e.getBoundingClientRect(), p = e.closest(".probePanel")!, q = p.getBoundingClientRect();
+        return { inside: r.top >= q.top && r.bottom <= q.bottom + 0.5, over: p.scrollHeight - p.clientHeight, at: p.scrollTop };
+      });
+      expect(acts, name).toMatchObject({ inside: true, at: 0 });
+      if (vp.name === "touch-fullhd") expect(acts.over, `${name}: all of it without scrolling`).toBe(0);
       heights.push(await side(page).locator(".picture").evaluate(e => Math.round(e.getBoundingClientRect().height)));
       await info.attach(`${vp.name}-${name}.png`, { body: await side(page).screenshot(), contentType: "image/png" });
     }

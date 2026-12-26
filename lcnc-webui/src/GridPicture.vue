@@ -21,7 +21,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ (e: "change", rect: GridRect): void }>();
 
-const W = 496, H = 310, PAD = 44;
+const W = 496, H = 176, PAD = { x: 44, top: 16, bottom: 34 };
 const ZERO: GridRect = { x0: 0, x1: 0, y0: 0, y1: 0 };
 const svg = useTemplateRef<SVGSVGElement>("svg");
 
@@ -84,11 +84,11 @@ onUnmounted(() => { drag.value = null; });
       <path :d="`M${origin[0]} ${origin[1]}h30`" class="axisX" />
       <path :d="`M${origin[0]} ${origin[1]}v-30`" class="axisY" />
       <circle :cx="origin[0]" :cy="origin[1]" r="4" />
-      <text :x="origin[0]" :y="origin[1] + 16" text-anchor="middle">{{ zero }}</text>
+      <text :x="origin[0] - 9" :y="origin[1] + 5" text-anchor="end">{{ zero }}</text>
     </g>
     <template v-if="box.ok">
       <rect class="frame" :x="box.l" :y="box.t" :width="box.r - box.l" :height="box.b - box.t" />
-      <circle v-for="(p, i) in dots" :key="i" class="point" :cx="p[0]" :cy="p[1]" r="5" />
+      <circle v-for="(p, i) in dots" :key="i" class="point" :cx="p[0]" :cy="p[1]" r="4" />
       <text :x="box.l" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x0) }}</text>
       <text :x="box.r" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x1) }}</text>
       <text :x="box.r + 17" :y="box.b + 4">Y {{ label(shown.y0) }}</text>

@@ -42,6 +42,16 @@ export async function measureLayout(root: Locator, name: string,
       }
       return true;
     });
+    // An action row pinned to a scroller's lower edge (the surface map's) covers
+    // what the scroll has not brought up yet: that part counts as scrolled out.
+    // At the scroll's end nothing is excused: there a covered control is lost.
+    const pinned = [...element.querySelectorAll<HTMLElement>('*')].filter(el => {
+      const css = getComputedStyle(el);
+      return css.position === 'sticky' && css.bottom !== 'auto' && el.getClientRects().length > 0;
+    });
+    const pinnedTop = (scroller: HTMLElement, el: HTMLElement) =>
+      scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1 ? Infinity
+        : Math.min(Infinity, ...pinned.filter(p => scroller.contains(p) && !p.contains(el)).map(p => p.getBoundingClientRect().top));
     const visible: { x: number; y: number; width: number; height: number }[] = [];
     const controls = candidates.map((el, i) => {
       const rect = el.getBoundingClientRect();
@@ -62,6 +72,7 @@ export async function measureLayout(root: Locator, name: string,
         const css = getComputedStyle(parent), clip = parent.getBoundingClientRect();
         if (['auto', 'scroll'].includes(css.overflowY)) { vis.top = Math.max(vis.top, clip.top); vis.bottom = Math.min(vis.bottom, clip.bottom); }
         if (['auto', 'scroll'].includes(css.overflowX)) { vis.left = Math.max(vis.left, clip.left); vis.right = Math.min(vis.right, clip.right); }
+        if (['auto', 'scroll'].includes(css.overflowY)) vis.bottom = Math.min(vis.bottom, pinnedTop(parent, el));
       }
       const scrolledOut = vis.right - vis.left < 1 || vis.bottom - vis.top < 1;
       if (rect.width < 4 || rect.height < 4) issue('collapsed', `${label}: ${rect.width} × ${rect.height}px`);
@@ -112,6 +123,7 @@ export async function measureLayout(root: Locator, name: string,
         const css = getComputedStyle(parent), clip = parent.getBoundingClientRect();
         if (css.overflowY !== 'visible' && (cy < clip.top || cy > clip.bottom)) seen = false;
         if (css.overflowX !== 'visible' && (cx < clip.left || cx > clip.right)) seen = false;
+        if (['auto', 'scroll'].includes(css.overflowY) && cy > pinnedTop(parent, icon)) seen = false;
       }
       if (!seen) continue;
       candidates.forEach((c, i) => {
