@@ -2665,6 +2665,10 @@ _scan_run: Optional[_scan_runs.ScanRun] = None
 _scan_run_count = 0
 #: what the newest file looked at came to (its reason is told only once)
 _scan_took: Optional[_surface_map.Taken] = None
+#: the looks that opened the scan's file so far, and how many of them did before
+#: the newest scan's CALL: what one of those finds is of an earlier scan
+_scan_look_count = 0
+_scan_looks_before = 0
 
 _scan_side: SideRead[Optional[_scan_runs.Seen]] = SideRead("scan points", lambda k: _scan_runs.read_file(k[0]), refresh_s=0.4)
 
@@ -2679,9 +2683,9 @@ def _scan_run_watch(conn: Link, values: Mapping[str, Any]) -> Dict[str, Callable
     made: List[_scan_runs.ScanRun] = []
 
     def began() -> None:
-        global _scan_run_count, _scan_took
+        global _scan_run_count, _scan_took, _scan_looks_before
         _scan_run_count += 1
-        _scan_took = None
+        _scan_took, _scan_looks_before = None, _scan_look_count
         looked = _scan_link == conn.seq and not _scan_looks and _scan_owed is None
         before = _scan_runs.UNKNOWN if not looked else _scan_waits[0] if _scan_waits is not None else _scan_seen
         made.append(_scan_runs.ScanRun(f"{_SCAN_SESSION}.{_scan_run_count}", conn.seq, grid, before))
@@ -2706,25 +2710,28 @@ def _scan_run_step(polled_at: float, polled_link: Optional[Link]) -> None:
     if (run.state == "running" and polled_link is lk and polled_at > run.sent_t
             and serial_reached(safe_get("echo_serial_number", None), run.serial)
             and safe_get("interp_state", None) == linuxcnc.INTERP_IDLE
-            and safe_get("state", None) in (linuxcnc.RCS_DONE, linuxcnc.RCS_ERROR)
-            and run.rests()):
-        if _scan_took is not None and not _scan_looks and _scan_owed is None:
-            run.taken(_scan_took)
-        elif _scan_owed is None:
-            _scan_owed = _map_session()     # over within a cycle: no end was seen, its file is still to be asked
+            and safe_get("state", None) in (linuxcnc.RCS_DONE, linuxcnc.RCS_ERROR)):
+        # what became of it is said by a look of AFTER its rest: one still
+        # running, or done, may have found the scan before it, or half of this one
+        run.rests(_scan_look_count)
+        if _scan_owed is None:
+            _scan_owed = _map_session()
     if run.open and ini:
         got = _look(_scan_side, (os.path.dirname(ini), run.n))
         if got.ready:
             run.look(got.value, time.monotonic())
 
 
-def _scan_run_took(got: _surface_map.Taken) -> None:
+def _scan_run_took(got: _surface_map.Taken, look: int) -> None:
+    """What the look number `look` came to."""
     global _scan_took
+    if look <= _scan_looks_before:
+        return
     if _scan_took is None or got.scan_id != _scan_took.scan_id or got.made or got.why:
         _scan_took = got
     run = _scan_run
     if run is not None and _scan_link == run.link:
-        run.taken(_scan_took)
+        run.taken(_scan_took, look)
 
 
 def _scan_step(idle: bool, homed: Optional[bool]) -> None:
@@ -2749,8 +2756,8 @@ def _scan_step(idle: bool, homed: Optional[bool]) -> None:
 
 
 async def _look_at_scan(lk: Link, folder: str, idle: bool) -> None:
-    global _scan_link, _scan_there, _scan_seen, _scan_owed, _scan_waits, _scan_begins, _scan_looks
-    silent = True
+    global _scan_link, _scan_there, _scan_seen, _scan_owed, _scan_waits, _scan_begins, _scan_looks, _scan_look_count
+    silent, look = True, 0
     try:
         if _scan_link != lk.seq:
             _scan_link, _scan_seen, _scan_waits, _scan_owed, _scan_begins = lk.seq, None, None, None, True
@@ -2766,6 +2773,7 @@ async def _look_at_scan(lk: Link, folder: str, idle: bool) -> None:
         # the oldest of the rests it may be from: which one made it is not known
         owed, waited = _scan_owed, _scan_waits
         _scan_owed = None
+        look = _scan_look_count = _scan_look_count + 1      # with the owed one taken: an end owed from here on gets a look of its own
         session = waited[1] if waited is not None else owed if owed is not None else ""
         silent = waited is None and owed is None
         unit = safe_get("linear_units", None)
@@ -2777,7 +2785,7 @@ async def _look_at_scan(lk: Link, folder: str, idle: bool) -> None:
             _scan_waits = got.scan_id, "" if got.found else session
             return
         _scan_seen, _scan_waits = got.scan_id, None
-        _scan_run_took(got)
+        _scan_run_took(got, look)
         silent = silent or got.found      # nobody just scanned
         if _scan_there == _surface_map.ANY_SCAN:
             _scan_there = got.scan_id
@@ -2792,7 +2800,7 @@ async def _look_at_scan(lk: Link, folder: str, idle: bool) -> None:
     except Exception as e:  # noqa: BLE001 - named; the map stands as it was
         _scan_there = _surface_map.ANY_SCAN     # its rest is over: a later look no longer knows whose it was
         _trace.emit_exc("surface.scan_look_failed", e)
-        _scan_run_took(_surface_map.Taken(_surface_map.ANY_SCAN, why="Surface scan not read — map unchanged"))
+        _scan_run_took(_surface_map.Taken(_surface_map.ANY_SCAN, why="Surface scan not read — map unchanged"), look)
         if not silent:
             _err_notices.append((_ERR_NOTICE_KIND, "Surface scan not read — map unchanged"))
     finally:

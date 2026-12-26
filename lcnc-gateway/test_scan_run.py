@@ -1,7 +1,9 @@
 """One surface scan as it runs (scan_run.py, and the gateway's part of it):
 which file is this attempt's, how far it is, and what became of it."""
+import asyncio
 import inspect
 import json
+import threading
 import types
 from unittest.mock import patch
 
@@ -83,48 +85,49 @@ def test_the_time_left_is_from_the_points_seen_to_come():
     assert r.shown()["left_s"] is None, "two points are no pace"
     r.look(seen(part(4), "c"), 16.0)
     assert r.shown()["left_s"] == 4
-    r.rests()
+    r.rests(0)
     assert r.shown()["left_s"] is None
 
 
 def test_what_became_of_it_is_what_became_of_its_file():
     r = run()
-    r.taken(sm.Taken("old", made=6))
-    r.taken(sm.Taken("b", waits=True))
-    assert r.state == "running"
-    r.taken(sm.Taken("b", made=6))
+    r.taken(sm.Taken("b", made=6), 1)
     assert r.state == "running", "not over before the controller rests"
-    r.taken(sm.Taken("c", why="another scan's"))
-    assert r.rests() is False and (r.state, r.result.scan_id) == ("done", "b"), "what became of it is said once"
+    r.rests(1)
+    r.taken(sm.Taken("b", why="half of it"), 1)
+    r.taken(sm.Taken("b", waits=True), 2)
+    assert r.state == "ended", "only a look of after the rest, and one that says something"
+    r.taken(sm.Taken("b", made=6), 2)
+    r.taken(sm.Taken("c", why="another scan's"), 3)
+    r.rests(3)
+    assert (r.state, r.why, r.result.scan_id) == ("done", None, "b"), "what became of it is said once"
 
     r = run()
-    assert r.rests() is True and r.state == "ended"
-    r.taken(sm.Taken("old", made=6))
+    r.rests(0)
+    r.taken(sm.Taken("old", made=6), 1)
     assert (r.state, r.why) == ("stopped", None), "it opened no file: the map before is not its own"
 
     r = run()
-    r.taken(sm.Taken(sr.UNKNOWN, why="not read"))
-    assert r.state == "running", "which look failed is not known yet"
-    r.rests()
-    r.taken(sm.Taken("b", why="Scan incomplete"))
+    r.rests(0)
+    r.taken(sm.Taken("b", why="Scan incomplete"), 1)
     assert (r.state, r.shown()["why"]) == ("stopped", "Scan incomplete")
 
 
 def test_its_last_points_are_still_read_after_the_rest_and_then_no_more():
     r = run()
     r.look(seen(part(4), "b"), 0)
-    r.rests()
-    r.taken(sm.Taken("c", made=6))
+    r.rests(0)
+    r.taken(sm.Taken("c", made=6), 1)
     assert r.open
     r.look(seen(scan(), "c"), 1)
     assert (r.shown()["done"], r.open) == (6, False)
 
     r = run()
-    r.rests()
-    r.taken(sm.Taken("c", made=6))
+    r.rests(0)
+    r.taken(sm.Taken("c", made=6), 1)
     r.look(seen(scan(), "d"), 1)
     assert (r.shown()["done"], r.open) == (0, False), "another scan wrote over it"
-    assert not (lambda q: (q.rests(), q.taken(sm.Taken("old")), q.open)[-1])(run())
+    assert not (lambda q: (q.rests(0), q.taken(sm.Taken("old"), 1), q.open)[-1])(run())
 
 
 class TestInTheGateway(ScanCycles):
@@ -134,7 +137,7 @@ class TestInTheGateway(ScanCycles):
         super().setUp()
         self.ctl = {"linear_units": 1.0, "interp_state": linuxcnc.INTERP_IDLE, "state": linuxcnc.RCS_DONE, "echo_serial_number": 7}
         self.conn = types.SimpleNamespace(seq=1, cmd=types.SimpleNamespace(serial=8))
-        for name, value in (("_scan_run", None), ("_scan_took", None), ("_scan_run_count", 0),
+        for name, value in (("_scan_run", None), ("_scan_took", None), ("_scan_run_count", 0), ("_scan_look_count", 0), ("_scan_looks_before", 0),
                             ("safe_get", lambda k, default=None: self.ctl.get(k, default)),
                             ("_cmd_serial", lambda cmd: cmd.serial)):
             p = patch.object(gateway, name, value)
@@ -232,6 +235,77 @@ class TestInTheGateway(ScanCycles):
         self.assertEqual(self.call().before, sr.UNKNOWN)
         gateway._scan_looks, gateway._scan_waits = False, ("w", "")
         self.assertEqual(self.call().before, "w")
+
+    def held_look(self):
+        """A look that has read the file as it stands and brings it only once let go."""
+        read, go, take = threading.Event(), threading.Event(), sm.take_scan
+
+        def slow(*args, **kw):
+            got = take(*args, **kw)
+            read.set()
+            self.assertTrue(go.wait(5))
+            return got
+        self.addCleanup(go.set)
+        return read, go, patch.object(sm, "take_scan", slow)
+
+    def tick(self, idle):
+        self.ctl["interp_state"] = linuxcnc.INTERP_IDLE if idle else 2
+        gateway._scan_run_step(1e12, self.link)
+        gateway._scan_step(idle, True)
+
+    async def test_a_look_under_way_at_the_call_says_nothing_of_it(self):
+        # the variables' own MDI lines end just before the CALL: their look is still reading
+        self.write(scan())
+        await self.cycle(True)
+        await self.cycle(False)
+        read, go, slow = self.held_look()
+        with slow:
+            self.tick(True)
+            await asyncio.to_thread(read.wait, 5)
+            self.call()
+            go.set()
+            await self.cycle(False)         # … and the file there is read once: the one before
+        self.ctl["echo_serial_number"] = 8
+        self.write(scan() + "\n")
+        for idle in (False, True, True):
+            await self.cycle(idle)
+        self.assertEqual(self.shown()[0], "done")
+
+    async def test_the_scan_before_brings_its_map_late_and_this_one_never_began(self):
+        await self.cycle(True)
+        await self.cycle(False)
+        self.write(scan())
+        read, go, slow = self.held_look()
+        with slow:
+            self.tick(True)
+            await asyncio.to_thread(read.wait, 5)
+            self.call()
+            go.set()
+            await super().cycle(False)
+        self.assertEqual(self.reloads, [1])
+        self.ctl["echo_serial_number"] = 8
+        with patch.object(gateway, "_look", lambda *_a: types.SimpleNamespace(ready=False)):    # its file not read yet either
+            for _ in range(2):
+                await self.cycle(True)
+        self.assertEqual(self.shown(), ("stopped", 0, 0, None))
+
+    async def test_a_look_under_way_at_the_rest_may_have_seen_half_of_it(self):
+        await self.cycle(True)
+        self.call()
+        await self.cycle(False)
+        self.write(part(4))
+        read, go, slow = self.held_look()
+        with slow:
+            self.tick(True)                 # idle, but not this command's rest yet
+            await asyncio.to_thread(read.wait, 5)
+            self.write(scan())
+            self.ctl["echo_serial_number"] = 8
+            self.tick(True)
+            go.set()
+            await super().cycle(True)
+        for _ in range(2):
+            await self.cycle(True)
+        self.assertEqual(self.shown(), ("done", 6, 0, None))
 
     async def test_a_call_without_a_grid_is_not_followed(self):
         self.assertEqual(gateway._scan_run_watch(self.conn, {"3050": 0}), {})
