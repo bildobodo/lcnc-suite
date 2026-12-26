@@ -2659,7 +2659,9 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   wait, or switch it off"): a start would run without the correction asked for or measure a tool under it, and a zero
   taken then would be off by it. It is part of `ready`, `run`, `machineFrame`, `goZero`, Step from idle and of every
   class that asks for "no compensation". `_comp_owed` holds the numbers whose answer ends it: the ON's own and every
-  one sent after it, also when an OFF overtook the ON (`compensation.py` may be held in the middle of it).
+  one sent after it, also when an OFF overtook the ON (`compensation.py` may be held in the middle of it). A picture
+  of the reader without the answer (torn between two numbers, a failed read) is no answer: it stays closed. Only the
+  reader's own word that the component is not loaded (`comp_loaded`, `hal.component_exists`) opens it (Codex R827 MT-I321).
 - **The way out is OFF** (`set_compensation` has the gate `idle`, not `ready`, which this very state closes; what an ON
   needs is asked at its write). An answer missing for over 3 s: the frame says `comp_unanswered`, the Probing tab
   "Compensation does not answer" with a Switch Off. A gateway that goes leaves no number behind: `hal_watchdog.py`
@@ -2695,7 +2697,8 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   stands right after the M6, for one switched on meanwhile. So no way leads past it: MDI, a macro, run from line, a
   resume button at the machine, a gateway restart. "On" is at all three looks also an ON still on its way:
   `compensation.rising`, or a number `compensation.py` has not answered — asked before the enable, which an answer
-  read afterwards already shows.
+  read afterwards already shows. `rising` is asked for itself: the head-less `legacy` way has it without a number
+  (Codex R827 MT-I320).
   After the measurement it stops once more (`=2`), in place of the #3105 pause, and goes on only with the gateway's
   word for THIS stop: `webui-safety.compensation-go`, another number than before it, odd = on again (the enable up,
   the map of the first stop), even = without (down, no offset). Else it aborts at the top ("Compensation was on before
@@ -2716,14 +2719,18 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   window says so. Every switch is the one numbered
   message of stage 1. What it is seen by (`comp_proof.py`, pure; MT-I316): the answer to exactly this number, over two
   frames of the reader or more, none older than 0.15 s behind the last, on one connection; a hole, another number or
-  another map starts it anew. Then the word `compensation-go` (after the measurement) and the resume, each of which
-  asks again at its write whether what was proven is so NOW ("Compensation changed meanwhile — try again"). An ON of
-  an earlier try that is up already is taken, not sent twice. ON comes back only for the map that moved Z at the
+  another map starts it anew. The number's direction counts too: an OFF is answered while its map is still in Z. It is
+  watched on until the resume (`_comp_watch`), so a write that waits for its turn is no hole and a hole before the
+  write is one (Codex R827 MT-I324). Then the word `compensation-go` (after the measurement) and the resume, each of which
+  asks again at its write whether what was proven is so NOW ("Compensation not steady just now — try again"). An ON of
+  an earlier try OF THE SAME QUESTION that is up already is taken, not sent twice — by its own number, never by a
+  picture that merely looks like it (`_comp_halt_on`, MT-I323). ON comes back only for the map that moved Z at the
   first stop, named by its id (`comp_map_on`), and not after a homing since, asked at every write ("Homed since the scan — confirm the map again", MT-I317); asked back at rest (`back`) it is the Probing
   tab's switch, with that switch's own checks. While a halt's question is open, `resume` and
   `step` are closed ("Answer the compensation question first"); Abort stays open and ends the wait.
 - **Limits.** `[RS274NGC] FEATURES` with HAL_PIN_VARS switched off (LinuxCNC's default is on): the routine sees no pin,
-  asks nothing and guards nothing; so no ON goes out there ("Needs HAL_PIN_VARS = 1 in the INI's [RS274NGC]"). T0 (unload) measures nothing and is not asked about: the tool goes to the change
+  asks nothing and guards nothing; so no ON goes out there ("Needs HAL_PIN_VARS = 1 in the INI's [RS274NGC]"), nor with an INI
+  that could not be read ("Machine INI not read — try again": the default is one of an INI that says nothing, MT-I322). T0 (unload) measures nothing and is not asked about: the tool goes to the change
   position with the correction in Z. After a gateway restart in the second pause nobody asks, and a resume ends in the
   routine's abort at the top. Sent past the question by ANOTHER client (a button at the machine) in MDI, the routine's
   abort leaves the gateway's start claim open — an error after a foreign command proves nothing (`controller_done`):

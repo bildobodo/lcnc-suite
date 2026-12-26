@@ -557,6 +557,16 @@ class TestCompensation(_Base):
             self.assertTrue(self._send({"cmd": "set_compensation", "enable": False})["ok"])
         self.assertEqual(calls, [self.OFF_SENT])
 
+    def test_the_ini_is_read_without_another_look_at_the_status(self):
+        """Off the loop: a poll there could land between two reads of
+        somebody's one image. Its path is a constant of the connection."""
+        owner, polls = gateway.current_link(), []
+        with mock.patch.object(gateway, "_link_const", lambda o, name: "/missing/this.ini" if o is owner and name == "ini_filename" else None), \
+                mock.patch.object(gateway, "_ini_open", side_effect=OSError("unreadable")) as opened, \
+                mock.patch.object(link_fixture.raw_status(current().stat), "poll", lambda: polls.append(1)):
+            self.assertEqual(gateway._read_ini_config(owner), ({}, False))
+        self.assertEqual((opened.call_args[0], polls), (("/missing/this.ini",), []))
+
     def test_off_stays_unchecked(self):
         calls = self._hal_calls()
         current().stat.actual_position = (0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0)

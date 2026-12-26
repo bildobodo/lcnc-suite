@@ -13431,3 +13431,15 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What changes on an existing machine.** `compensation.py`, `hal_watchdog.py`, `hal_reader.py` and `tool_touch_off.ngc` belong together. No HAL file changes. The head-less way (`legacy`) rises at idle only now, too.
 
 **Tests.** `test_comp_ask.py`, `test_compensation.py`, `test_compensation_component.py`, `test_watchdog_compensation.py`, `test_tool_touch_off_paths.py`, `compensation.spec.ts`.
+
+## 2026-12-26 — Not read is not an answer, for the compensation too (surface map stages 1 and 2, Codex R827)
+
+**What was open.** Five places where something missing or something that merely looked right was taken for a yes. A start went through while an ON was on its way, because one picture of the HAL reader lacked the answer. An ON went out although the INI could not be read. The program could go on "with the compensation" on the answer of an OFF whose drain had not begun yet, and on a proof with a hole in it. The head-less way was seen by the measuring routine only where the WebUI's own number exists.
+
+**Decision.** What was not read stays closed, and what is not there is said by whoever can know it: the reader names a component that is not loaded. A question goes on only by the number of its own ON. The proof is watched until the resume.
+
+**Rejected.** Counting a missing answer as gone after some time: a component held for that long would raise the ON afterwards. Comparing only the last picture at the resume: the same picture after a hole says nothing about what lay between.
+
+**What changes for the operator.** After a pause of the page or the gateway of more than 0.15 s just at the answer, the window may say "Compensation not steady just now — try again". Pressing again goes on; nothing is sent twice.
+
+**Tests.** `test_comp_ask.py`, `test_compensation.py`, `test_admission_fields.py`, `test_tool_touch_off_paths.py`, `test_watchdog_compensation.py`.

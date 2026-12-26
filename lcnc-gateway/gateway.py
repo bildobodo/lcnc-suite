@@ -2823,7 +2823,7 @@ _COMP_SILENT = "Compensation does not answer — switch it off"
 _COMP_UNSEEN = "Needs HAL_PIN_VARS = 1 in the INI's [RS274NGC]"
 _COMP_INI_UNREAD = "Machine INI not read — try again"
 _COMP_STARTING = "A program or command is starting — try again"
-_COMP_MOVED = "Compensation changed meanwhile — try again"
+_COMP_MOVED = "Compensation not steady just now — try again"
 _MAP_WAS_NOT_READ = "Map not read at the stop — go on without it"
 _COMP_NOT_ON = "Compensation not switched on — map changed, or a program ran"
 #: What switches the compensation is ONE message to hal_watchdog.py: a number —
@@ -4735,8 +4735,12 @@ def _read_ini_config(owner: Optional[Link]) -> Tuple[dict, bool]:
         return config, False
 
     try:
-        owner.stat.poll()
-        ini_path = getattr(owner.stat, "ini_filename", None)
+        # a constant, known since the Link's first poll: another one here, off
+        # the loop, could land between two reads of somebody's one image
+        ini_path = _link_const(owner, "ini_filename")
+        if not ini_path:
+            owner.stat.poll()
+            ini_path = getattr(owner.stat, "ini_filename", None)
         if not ini_path:
             return config, False
 
