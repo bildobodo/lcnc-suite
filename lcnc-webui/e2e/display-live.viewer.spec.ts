@@ -165,7 +165,7 @@ test("each part updates on its own: one after the other fails, and the rest of t
   expect(new Set(parts).size).toBe(parts.length);
   expect(await v.unstable(), "its parent never patches into a part").toEqual([]);
   // the parts the machine is operated by last, Safety as the very last
-  const LAST = ["3D view", "Program", "Start dialog", "Tool change dialog", "Position card", "Speeds", "Spindle", "Jog", "Setup", "Machine info", "Banner", "Safety"];
+  const LAST = ["3D view", "Side panel", "Program", "Start dialog", "Tool change dialog", "Position card", "Speeds", "Spindle", "Jog", "Setup", "Machine info", "Banner", "Safety"];
   const order = [...parts.filter(p => !LAST.includes(p)), ...LAST];
   expect(order.length).toBe(parts.length);
   const gone: string[] = [];
@@ -187,7 +187,7 @@ test("each part updates on its own: one after the other fails, and the rest of t
   await expectSafetyLive(page);   // its own update still runs: the part stopped around it
 });
 
-for (const [part, child] of [["Tools", "ToolTablePanel"], ["Side panel", "TabNav"], ["Timeline", "ScrubBar"]] as const)
+for (const [part, child] of [["Tools", "ToolTablePanel"], ["Timeline", "ScrubBar"]] as const)
   test(`${child} fails in the update that carries it: "${part} stopped", the strip and the dialogs work`, async ({ page, context }) => {
     const load = await open(page, context);
     await load(CLASHING, "/a.ngc");
@@ -201,6 +201,42 @@ for (const [part, child] of [["Tools", "ToolTablePanel"], ["Side panel", "TabNav
     await page.getByRole("dialog", { name: /Messages/ }).getByRole("button", { name: /^Close/ }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
+
+test("the side panel's frame falls away with Program and its Abort: the alarm, and the stop keys work (Codex R823 MT-I308)", async ({ page, context }) => {
+  await open(page, context);
+  const program = page.locator('[data-display-part="Program"]');
+  await expect.poll(() => program.getAttribute("data-display-beat").then(Number), "seen by the guard").toBeGreaterThan(1);
+  await (await vue(page)).broken("TabPanel", "render");
+  await expect(program).toHaveCount(0);
+  await expect(alarm(page)).toContainText("Display stopped");
+  await expectSafetyLive(page);
+  await ctl({ op: "clearCmds" });
+  await page.keyboard.press("Escape");
+  await expect.poll(safetyCmds, "the key stops too").toEqual(["estop"]);
+});
+
+for (const how of ["late", "never"] as const) test(`the 3D view's file comes ${how}: ${how === "late" ? "no alarm" : "the alarm, and it stays"} (Codex R823 MT-I309)`, async ({ page, context }) => {
+  let release = () => {};
+  const held = new Promise<void>(r => { release = r; });
+  await context.route(/\/ThreeViewer[^/]*\.js/, async r => { await held; await (how === "late" ? r.continue() : r.abort()); });
+  await openLayout(page, PROFILES[1]!, VIEWPORTS.find(v => v.name === "desktop")!);
+  const view = page.locator('[data-display-part="3D view"]'), viewer = page.locator('[data-display-part="viewer"]');
+  await expect.poll(() => view.getAttribute("data-display-beat").then(Number), "past the beats a stop takes to be said").toBeGreaterThan(3);
+  await expect(viewer).toHaveCount(0);
+  await expect(alarm(page), "still loading").toHaveCount(0);
+  release();
+  if (how === "late") {
+    await expect(viewer).toHaveCount(1);
+    await expect(alarm(page)).toHaveCount(0);
+    return;
+  }
+  await expect(alarm(page)).toContainText("Display stopped");
+  // values handed to the empty place update it, and prove nothing
+  for (let i = 0; i < 4; i++) { await ctl({ op: "status_delta", data: { joint_pos: [i, 0, 0], actual_position: [i, 0, 0], work_pos: Array(9).fill(i) } }); await page.waitForTimeout(400); }
+  await page.waitForTimeout(2200);
+  await expect(alarm(page)).toContainText("Display stopped");
+  await expectSafetyLive(page);
+});
 
 test("a dialog that failed is named and closes, and the rest of the page goes on", async ({ page, context }) => {
   await open(page, context);

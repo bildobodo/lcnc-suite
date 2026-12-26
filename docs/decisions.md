@@ -13376,6 +13376,8 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Rejected.** Wrapping each component by hand, as with the viewer: thirty wrappers, each with its own list of values, and a forgotten one shows nothing. One part for the whole strip and one for the side pane: a failing tab would take the program's Pause and Abort with it. Drawing a failed part anew by itself: what the failure left half drawn throws again when it is taken away.
 
+**Two alarms added (Codex R823 MT-I308, MT-I309).** The side panel's frame raises the red bar: failing, it takes the program with its Pause and Abort along, and a part taken away that way says nothing. A 3D view whose file never arrived raises it too, and it stays: the empty place updates with every value handed in, which proves nothing. While the file is still loading there is no alarm.
+
 **What changes for the operator.** Nothing while all is well. When a part fails, the others go on and the page says which one stopped.
 
 **Limits.** A part whose content failed while it was being drawn stays stopped until the reload. The failure itself is not repaired, it is contained and named. An endless loop in one part still stops the whole page: there is one main thread.

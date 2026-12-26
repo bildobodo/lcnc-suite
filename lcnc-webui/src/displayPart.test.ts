@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { parse } from "vue/compiler-sfc";
-import { displayBehind, endsUpdate, errorDue, partOf, partsLabel, raisesAlarm } from "./displayGuard";
+import { displayBehind, endsUpdate, errorDue, loadFailed, partOf, partsLabel, raisesAlarm } from "./displayGuard";
 
 // Every component App's and the viewer's templates name stands in a part, and
 // every part is one the parent never patches into: a static name as its only
@@ -63,7 +63,7 @@ describe("the display guard", () => {
     expect(displayBehind([...all, mark("viewer", "7")], 7, seen), "back").toEqual([]);
   });
   it("the alarm is for what the machine is operated by", () => {
-    for (const p of ["app", "safety", "Safety", "Setup", "Jog", "Banner", "3D view", "Position card", "Program", "Start dialog", "Tool change dialog"]) expect(raisesAlarm(p), p).toBe(true);
+    for (const p of ["app", "safety", "Safety", "Setup", "Jog", "Banner", "3D view", "Position card", "Side panel", "Program", "Start dialog", "Tool change dialog"]) expect(raisesAlarm(p), p).toBe(true);
     for (const p of ["Tools", "Offsets", "Messages", "Timeline", "Macros"]) expect(raisesAlarm(p), p).toBe(false);
   });
   it("the banner's line stays one line, however many stopped", () => {
@@ -78,9 +78,10 @@ describe("the display guard", () => {
   });
   it("tells an error that ends an update from a handler's, in a build and in development", () => {
     const code = (n: number) => `https://vuejs.org/error-reference/#runtime-${n}`;
-    expect([0, 1, 14, 15].every(n => endsUpdate(code(n)))).toBe(true);
+    expect([0, 1, 13, 14, 15].every(n => endsUpdate(code(n)))).toBe(true);
     expect([2, 3, 4, 5, 6, 7, 10, 11].some(n => endsUpdate(code(n)))).toBe(false);
-    expect(endsUpdate("component update") && endsUpdate("render function")).toBe(true);
+    expect(endsUpdate("component update") && endsUpdate("render function") && endsUpdate("async component loader")).toBe(true);
+    expect([loadFailed(code(13)), loadFailed("async component loader"), loadFailed(code(1)), loadFailed(code(113))]).toEqual([true, true, false, false]);
     expect(endsUpdate("native event handler")).toBe(false);
   });
   it("an error is said at once, then once per 10 s with how often it came", () => {

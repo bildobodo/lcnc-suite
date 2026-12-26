@@ -34,11 +34,14 @@ export function errorDue(text: string, now: number, m: Map<string, { at: number;
   return (e?.n ?? 0) + 1;
 }
 
+/** A component whose file never arrived (`defineAsyncComponent`): final until it is mounted anew. */
+const LOAD_FAILED = /(?:runtime-13|async component loader)$/;
+export const loadFailed = (info: string): boolean => LOAD_FAILED.test(info);
 /** Vue's word (or, in a build, its number) for an error that leaves the display
- *  as it was or empties it: setup, render, the scheduler's flush, an update. A
- *  handler or a watcher's callback that threw does not. */
+ *  as it was or empties it: setup, render, the scheduler's flush, an update, a
+ *  failed load. A handler or a watcher's callback that threw does not. */
 const ENDS_UPDATE = /(?:runtime-(?:0|1|14|15)|setup function|render function|scheduler flush|component update)$/;
-export const endsUpdate = (info: string): boolean => ENDS_UPDATE.test(info);
+export const endsUpdate = (info: string): boolean => ENDS_UPDATE.test(info) || loadFailed(info);
 
 /** The part a component stands in: its nearest DisplayPart, else App. */
 export function partOf(i: ComponentInternalInstance | null | undefined): string {
@@ -50,22 +53,23 @@ export function partOf(i: ComponentInternalInstance | null | undefined): string 
 
 /** The components whose last update failed, each with its part. */
 const failing = new Map<ComponentInternalInstance, string>();
-const watched = new WeakMap<ComponentInternalInstance, { fresh: boolean }>();
-export function noteFailed(i: ComponentInternalInstance): void {
+const watched = new WeakMap<ComponentInternalInstance, { fresh: boolean; final: boolean }>();
+export function noteFailed(i: ComponentInternalInstance, final = false): void {
   failing.set(i, partOf(i));
   const w = watched.get(i);
-  if (w) { w.fresh = true; return; }
-  const own = { fresh: true };
+  if (w) { w.fresh = true; w.final ||= final; return; }
+  const own = { fresh: true, final };
   watched.set(i, own);
   // a render that threw ends in "updated" as well (an empty part): the first
-  // one after a failure proves nothing, the second does
-  onUpdated(() => { if (own.fresh) own.fresh = false; else failing.delete(i); }, i);
+  // one after a failure proves nothing, the second does. The empty place of a
+  // failed load updates with every value handed in: that proves nothing ever
+  onUpdated(() => { if (own.fresh) own.fresh = false; else if (!own.final) failing.delete(i); }, i);
   onUnmounted(() => { failing.delete(i); }, i);
 }
 
 export function reportVueErrors(app: App): void {
   app.config.errorHandler = (err, instance, info) => {
-    if (instance && endsUpdate(info)) noteFailed(instance.$);
+    if (instance && endsUpdate(info)) noteFailed(instance.$, loadFailed(info));
     console.error(err);
     const e = err as { message?: unknown; stack?: unknown } | null, msg = String(e?.message ?? err).slice(0, 300);
     const n = errorDue(msg, performance.now());
@@ -77,10 +81,12 @@ export function reportVueErrors(app: App): void {
 
 /** What the machine is operated by — its live values and states, its stop
  *  keys, a question it waits for: a stop of one of these is the alarm. The
+ *  side panel's frame too: failing, it takes "Program" with its Pause and
+ *  Abort along, and a part taken away says nothing (Codex R823 MT-I308). The
  *  lower-case ones are the marks inside App, SafetyStrip, SetupStrip and ThreeViewer. */
 const ALARM_PARTS: ReadonlySet<string> = new Set(["app", "safety", "setup", "viewer",
   "Banner", "Safety", "Machine info", "Jog", "Setup", "Speeds", "Spindle", "3D view", "Position card",
-  "Program", "Start dialog", "Tool change dialog"]);
+  "Side panel", "Program", "Start dialog", "Tool change dialog"]);
 export const raisesAlarm = (part: string): boolean => ALARM_PARTS.has(part);
 
 /** The parts that are always there; any other (the viewer loads later) from
