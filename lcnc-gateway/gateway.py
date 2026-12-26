@@ -2654,32 +2654,34 @@ def _scan_step(idle: bool, homed: Optional[bool], comp_on: bool) -> None:
     first = lk is not None and _scan_seen[0] != lk.seq
     if lk is None or not ini or not idle or _scan_looks or not (_scan_owed or first):
         return
-    _scan_owed, _scan_looks = False, True
+    # found there: its end was not seen from here
+    found, _scan_owed, _scan_looks = not _scan_owed, False, True
     register_bg_task(asyncio.create_task(_look_at_scan(
-        lk, os.path.dirname(ini), first, comp_on or _scan_under_comp or _comp_on_age() < _COMP_LOADS_S)))
+        lk, os.path.dirname(ini), None if first else _scan_seen[1], found, comp_on or _scan_under_comp or _comp_on_age() < _COMP_LOADS_S)))
 
 
-async def _look_at_scan(lk: Link, folder: str, first: bool, comp_on: bool) -> None:
+async def _look_at_scan(lk: Link, folder: str, seen: Optional[str], found: bool, comp_on: bool) -> None:
     global _scan_seen, _scan_looks
     try:
         unit = safe_get("linear_units", None)
         if not unit:
             raise RuntimeError("machine unit not read")
-        got = await asyncio.to_thread(_surface_map.take_scan, folder, float(unit), _map_session(),
-                                      None if first else _scan_seen[1], time.time(), first=first, comp_on=comp_on)
+        # one found at the connection: nobody here saw the homing it was made under
+        got = await asyncio.to_thread(_surface_map.take_scan, folder, float(unit), "" if found else _map_session(),
+                                      seen, time.time(), found=found, comp_on=comp_on)
         _scan_seen = (lk.seq, got.scan_id)
         if got.made:
             _trace.emit("surface.map_made", points=got.made, scan=got.scan_id)
             _err_notices.append((_PROBE_TURN_KIND, f"Surface scan complete — {got.made} points"))
             _surface_scan_ended()
         elif got.why:
-            _trace.emit("surface.scan_refused", level="warn", why=got.why, scan=got.scan_id, first=first)
-            if not first:       # found at the connection: nobody just scanned
+            _trace.emit("surface.scan_refused", level="warn", why=got.why, scan=got.scan_id, found=found)
+            if not found:       # nobody just scanned
                 _err_notices.append((_ERR_NOTICE_KIND, got.why))
     except Exception as e:  # noqa: BLE001 - named; the map stands as it was
         _scan_seen = (lk.seq, _scan_seen[1])
         _trace.emit_exc("surface.scan_look_failed", e)
-        if not first:
+        if not found:
             _err_notices.append((_ERR_NOTICE_KIND, "Surface scan not read — map unchanged"))
     finally:
         _scan_looks = False

@@ -26,6 +26,9 @@ from typing import Any, List, Optional, Tuple
 
 SCAN_FILE = "probe-scan.txt"
 MAP_FILE = "probe-results.txt"
+#: a scan read under the compensation, put aside: complete as it is, a later
+#: start of the gateway would take it
+REFUSED_FILE = "probe-scan-refused.txt"
 #: compensation.py's Compensation.MACHINE_HEAD — the two are held together by
 #: test_surface_map.py
 MAP_HEAD = "# map 1 machine"
@@ -171,9 +174,9 @@ class Taken:
 
 
 def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str], at: float, *,
-              first: bool = False, comp_on: bool = False) -> Taken:
+              found: bool = False, comp_on: bool = False) -> Taken:
     """The scan file made the map if it is a complete scan not taken yet.
-    `seen`: the file last looked at. `first`: found there at the connection —
+    `seen`: the file last looked at. `found`: there at the connection —
     one older than the map is history then; a scan just run is judged by its
     name alone (a clock set back made it "older" and it went unsaid).
     `comp_on`: its heights were read with the compensation in Z, or the map
@@ -189,13 +192,14 @@ def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str
     now = facts_in(folder)
     if now is not None and now["scan"] == scan_id:
         return Taken(scan_id)
-    if first:
+    if found:
         try:
             if os.stat(target).st_mtime_ns > st.st_mtime_ns:
                 return Taken(scan_id)
         except FileNotFoundError:
             pass
     if comp_on:
+        os.replace(path, os.path.join(folder, REFUSED_FILE))
         return Taken(scan_id, why="Compensation was on — scan not used, map unchanged")
     try:
         scan = read_scan(_text_of(path) or "", units_per_mm)

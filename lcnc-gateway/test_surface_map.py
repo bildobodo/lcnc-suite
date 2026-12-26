@@ -141,13 +141,13 @@ def test_an_aborted_scan_leaves_the_map_byte_for_byte(tmp_path):
 def test_a_scan_older_than_the_map_is_history(tmp_path):
     put(tmp_path, sm.SCAN_FILE, scan(), 10)
     put(tmp_path, sm.MAP_FILE, "0 0 0\n1 1 1\n", 20)
-    assert take(tmp_path, first=True).made == 0
+    assert take(tmp_path, found=True).made == 0
     assert sm.facts_in(str(tmp_path)) is None           # an older file in work coordinates: no map to switch on
 
 
 def test_a_scan_just_run_is_taken_though_the_clock_was_set_back(tmp_path):
     put(tmp_path, sm.SCAN_FILE, scan(), 1000)
-    seen = take(tmp_path, first=True).scan_id
+    seen = take(tmp_path, found=True).scan_id
     put(tmp_path, sm.SCAN_FILE, scan(), 10)
     assert (tmp_path / sm.MAP_FILE).stat().st_mtime_ns > 10
     assert take(tmp_path, seen).made == 6
@@ -158,7 +158,9 @@ def test_a_scan_read_with_the_compensation_on_is_no_map(tmp_path):
     got = take(tmp_path, comp_on=True)
     assert (got.made, got.why) == (0, "Compensation was on — scan not used, map unchanged")
     assert not (tmp_path / sm.MAP_FILE).exists()
-    assert take(tmp_path, got.scan_id) == sm.Taken(got.scan_id)      # said once, and never taken later
+    assert take(tmp_path, got.scan_id) == sm.Taken(None)             # said once …
+    assert take(tmp_path, found=True) == sm.Taken(None)              # … and no later start takes it
+    assert (tmp_path / sm.REFUSED_FILE).read_text() == scan()
     # any program's end under the compensation: nothing to say
     put(tmp_path, sm.SCAN_FILE, scan(), 20)
     made = take(tmp_path)
