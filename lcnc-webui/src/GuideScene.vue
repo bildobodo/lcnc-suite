@@ -16,6 +16,11 @@ const props = defineProps<{
   on: boolean | null;
   safeZ: number;
   depth: number;
+  /** the probe's input is up */
+  touched: boolean;
+  /** where the corner probe may stand: this far in from both sides, and this far up */
+  stepOff: number;
+  maxZ: number;
 }>();
 
 /** The ONE arrow: one line width, one head. */
@@ -45,15 +50,18 @@ const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : pro
       <ToolGlyph kind="mill" :x="160" :tip="163" :scale="1.3" :label="named(other)" />
       <path class="arrow" :d="arrow(214, 72, 282, 72)" />
     </template>
-    <ToolGlyph kind="probe" :x="other !== null ? 336 : 248" :tip="163" :scale="1.3" :label="named(probeTool)" lit />
+    <ToolGlyph kind="probe" :x="other !== null ? 336 : 248" :tip="163" :scale="1.3" :label="named(probeTool)" lit :touched="touched" />
+    <text v-if="touched" class="touchedText" :x="other !== null ? 372 : 284" y="156">Touched</text>
   </svg>
 
-  <svg v-else-if="scene === 'zero'" class="guideScene" viewBox="0 0 496 176" role="img" aria-label="The probe above the part's front left corner">
+  <svg v-else-if="scene === 'zero'" class="guideScene" viewBox="0 0 496 176" role="img" :aria-label="`The probe above the part's front left corner: at most ${stepOff} in and ${maxZ} up`">
     <path class="stock" d="M96 90l114-46 114 46-114 52z" /><path class="solid" d="M96 90v22l114 54 114-54v-22M210 142v24" />
     <g class="axes"><path class="axisX" d="M210 142l48-22" /><path class="axisY" d="M210 142l-48-22" /><path class="axisZ" d="M210 142v-34" /></g>
     <g class="big"><text x="270" y="160">X</text><text x="136" y="160">Y</text><text x="218" y="116">Z</text></g>
     <g class="mark"><ellipse cx="210" cy="86" rx="24" ry="10" /><path d="M210 68v17" stroke-dasharray="4 5" /><path d="M234 80l92-38" /></g>
-    <text class="strong" x="332" y="44">Probe here</text>
+    <text class="strong" x="332" y="38">Probe here</text>
+    <text x="332" y="58">≤ {{ stepOff }} in from the corner</text>
+    <text x="332" y="76">≤ {{ maxZ }} above</text>
     <ToolGlyph kind="probe" :x="210" :tip="66" :scale="0.52" />
   </svg>
 
@@ -70,7 +78,7 @@ const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : pro
     <path class="arrow" :d="arrow(134, 42, 214, 42) + arrow(228, 64, 228, 102) + arrow(458, 64, 458, 144)" />
     <ToolGlyph kind="probe" :x="113" :tip="57" :scale="0.45" />
     <text x="420" y="50" text-anchor="middle">Safe Z {{ safeZ }}</text>
-    <text x="444" y="138" text-anchor="end">Depth {{ depth }}</text>
+    <text x="446" y="108" text-anchor="end">Depth {{ depth }}</text>
   </svg>
 
   <svg v-else class="guideScene" viewBox="0 0 496 176" role="img" :aria-label="`Compensation ${TAG.text}`">
@@ -98,6 +106,7 @@ const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : pro
 .guideScene :is(.strong, .big) { font-weight: var(--fw-bold); font-size: var(--fs-lg); }
 .guideScene :is(.big text, text.big) { font-weight: var(--fw-bold); font-size: var(--fs-2xl); }
 .guideScene text.small { font-size: var(--fs-sm); }
+.guideScene .touchedText { fill: var(--warn-text); font-weight: var(--fw-bold); }
 .stock { fill: var(--pic-stock); stroke: currentColor; stroke-width: 3; }
 .solid { fill: none; stroke: currentColor; stroke-width: 3; }
 .arrow { fill: none; stroke: var(--info-text); stroke-width: 3.5; }

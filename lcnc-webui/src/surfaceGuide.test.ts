@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { GUIDE_STEPS, cutterIn, guideStart, guideStates, zeroIsTheMaps, type GuideFacts } from "./surfaceGuide";
+import { GUIDE_STEPS, cutterIn, guideStart, guideStates, covers, zeroKey, type GuideFacts } from "./surfaceGuide";
 import type { SurfaceMap } from "./surfaceMap";
 
 const MAP: SurfaceMap = { id: 7, at: 1, points: 25, fixture: 1, zeroZ: -175, earlier: false };
 const at = (over: Partial<GuideFacts> = {}): GuideFacts =>
-  ({ tool: 5, probeTool: 99, map: null, fixture: 1, zeroZ: -175, gridWhy: null, missed: 0, on: false, ...over });
+  ({ tool: 5, probeTool: 99, map: null, zeroKept: false, covered: null, gridWhy: null, missed: 0, on: false, ...over });
 const states = (over: Partial<GuideFacts> = {}) => { const s = guideStates(at(over)); return GUIDE_STEPS.map(k => s[k]).join(" "); };
 
 describe("the steps are what the machine shows", () => {
@@ -15,32 +15,42 @@ describe("the steps are what the machine shows", () => {
     ["the probe is in", { tool: 99 }, "done todo todo todo todo", "zero"],
     ["points missed, no map", { tool: 99, missed: 3 }, "done todo bad todo todo", "scan"],
     ["fields that make no scan", { tool: 99, gridWhy: "X Min must be below X Max" }, "done todo bad todo todo", "zero"],
-    ["scanned, the probe still in", { tool: 99, map: MAP }, "done done done done todo", "cut"],
-    ["scanned, no tool in", { tool: 0, map: MAP }, "done done done done todo", "cut"],
-    ["scanned, a cutter in, off", { map: MAP }, "done done done done bad", "cut"],
-    ["…the pin not read is not OFF", { map: MAP, on: null }, "done done done done todo", "cut"],
-    ["on", { map: MAP, on: true }, "done done done done done", "cut"],
-    ["a map from before the last homing", { map: { ...MAP, earlier: true } }, "done done done todo bad", "cut"],
+    ["scanned, the probe still in", { tool: 99, map: MAP }, "done todo done done todo", "cut"],
+    ["scanned, no tool in", { tool: 0, map: MAP }, "done todo done done todo", "cut"],
+    ["scanned, a cutter in, off", { map: MAP }, "done todo done done bad", "cut"],
+    ["…the pin not read is not OFF", { map: MAP, on: null }, "done todo done done todo", "cut"],
+    ["on", { map: MAP, on: true }, "done todo done done done", "cut"],
+    ["a map from before the last homing", { map: { ...MAP, earlier: true } }, "done todo done todo bad", "cut"],
+    ["the zero kept", { tool: 99, zeroKept: true }, "done done todo todo todo", "zero"],
+    ["the grid holds the program", { tool: 99, covered: true }, "done todo done todo todo", "zero"],
+    ["the program runs out of it", { tool: 99, covered: false }, "done todo todo todo todo", "zero"],
+    ["a grid that holds it but makes no scan", { tool: 99, covered: true, gridWhy: "Y Probes" }, "done todo bad todo todo", "zero"],
     ["on without a map in the frame", { on: true }, "todo todo todo todo done", "cut"],
-    ["the old misses are nothing once a map is there", { map: MAP, missed: 3, on: true }, "done done done done done", "cut"],
+    ["the old misses are nothing once a map is there", { map: MAP, missed: 3, on: true }, "done todo done done done", "cut"],
   ])("%s", (_n, over, want, start) => {
     expect(states(over)).toBe(want);
     expect(guideStart(at(over))).toBe(start);
   });
 });
 
-describe("the zero is proven only by a scan under it", () => {
-  it.each<[string, Partial<GuideFacts>, boolean]>([
-    ["no map", {}, false],
-    ["the map's own", { map: MAP }, true],
-    ["below what a zero is set to", { map: MAP, zeroZ: -175.0004 }, true],
-    ["moved", { map: MAP, zeroZ: -174.99 }, false],
-    ["another fixture at the same height", { map: MAP, fixture: 2 }, false],
-    ["not read", { map: MAP, zeroZ: null }, false],
-  ])("%s", (_n, over, want) => {
-    expect(zeroIsTheMaps(at(over))).toBe(want);
-    expect(guideStates(at(over)).zero).toBe(want ? "done" : "todo");
+describe("a kept zero is the WHOLE zero", () => {
+  const Z = { fixture: 1, g5x: [1, 2, 3], g92: [0, 0, 0], rotation: 0 };
+  it.each<[string, Partial<Parameters<typeof zeroKey>[0]>]>([
+    ["another fixture at the same place", { fixture: 2 }], ["X moved", { g5x: [1.001, 2, 3] }], ["Z moved", { g5x: [1, 2, 3.001] }],
+    ["G92", { g92: [0, 0, 0.1] }], ["the rotation", { rotation: 1 }],
+  ])("%s is another one", (_n, over) => {
+    expect(zeroKey({ ...Z, ...over })).not.toBe(zeroKey(Z));
+    expect(zeroKey({ ...Z })).toBe(zeroKey(Z));
   });
+  it.each<[string, Partial<Parameters<typeof zeroKey>[0]>]>([
+    ["fixture", { fixture: null }], ["offsets", { g5x: undefined }], ["G92", { g92: undefined }], ["rotation", { rotation: null }],
+  ])("%s not read = no zero to keep", (_n, over) => expect(zeroKey({ ...Z, ...over })).toBeNull());
+});
+
+it("the grid holds the cuts on all four sides", () => {
+  const G = { x0: 0, x1: 100, y0: 0, y1: 50 };
+  expect(covers(G, G)).toBe(true);
+  for (const out of [{ x0: -1 }, { x1: 101 }, { y0: -1 }, { y1: 51 }]) expect(covers(G, { ...G, ...out }), JSON.stringify(out)).toBe(false);
 });
 
 it("a cutter is a known tool other than the probe", () => {
