@@ -107,7 +107,7 @@ function close(focusTrigger: boolean) {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (!NAV_KEYS.includes(e.key)) return;
+  if (!NAV_KEYS.includes(e.key) || e.defaultPrevented) return;   // a choice group inside has its own arrows
   e.preventDefault();          // never the shortcut map's: an arrow there jogs
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   const list = items();
@@ -128,7 +128,7 @@ function onKeydown(e: KeyboardEvent) {
  *  dialog had focused its field, which this then took away (measured). A
  *  toggle keeps the panel open — its new state shows where it was set. */
 function onClick(e: MouseEvent) {
-  const b = (e.target as Element | null)?.closest("button");
+  const b = (e.target as Element | null)?.closest('button:not([role="radio"])');   // a choice is an option, like a toggle
   if (b && pop.value?.contains(b)) close(true);
 }
 

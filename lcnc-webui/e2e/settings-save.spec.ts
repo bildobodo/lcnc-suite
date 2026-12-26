@@ -207,6 +207,10 @@ test("a refused probe value: a probe, a calibration and a scan later no save, no
   await side.getByRole("tab", { name: "Probing", exact: true }).click();
   for (const [i, view] of ["Outside", "Outside", "Calibrate", "Surface"].entries()) {
     await side.getByRole("tab", { name: view, exact: true }).click();
+    if (view === "Surface") {
+      await ctl({ op: "status_delta", data: { tool_number: 99 } });   // a scan needs the probe in the spindle
+      await side.getByRole("tab", { name: "4 Scan" }).click();
+    }
     if (i === 0) await expect(side.locator('[data-section-line="probe"]')).toHaveText("Probe settings not saved — the defaults apply");
     // the button itself: closed, it sits in a wrapper that takes its class
     const cell = view === "Surface" ? side.getByRole("button", { name: "Start Scan", exact: true })

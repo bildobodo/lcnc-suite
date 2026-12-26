@@ -77,7 +77,10 @@ test("Surface: a held Start Scan sends the surface_scan_run job with the panel's
   const side = page.locator('.sidePane');
   await side.getByRole('tab', { name: 'Probing', exact: true }).click();
   await side.getByRole('tab', { name: 'Surface', exact: true }).click();
+  await side.getByRole('tab', { name: '3 Grid' }).click();
   await expect(side.getByLabel('X Probes', { exact: true })).toHaveValue('7');
+  await ctl({ op: 'status_delta', data: { tool_number: 99 } });   // a scan needs the probe in the spindle
+  await side.getByRole('tab', { name: '4 Scan' }).click();
   await ctl({ op: 'clearCmds' });
   await hold(page, side.getByRole('button', { name: 'Start Scan', exact: true }));
   await expect.poll(async () => (await sent()).filter(c => c.cmd === 'surface_scan_run').length, { message: 'one scan job' }).toBe(1);

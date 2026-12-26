@@ -41,6 +41,11 @@ export function zeroIsTheMaps(f: GuideFacts): boolean {
 /** A tool that cuts is in the spindle — known, and not the probe. */
 export const cutterIn = (f: GuideFacts): boolean => f.tool !== null && f.tool !== 0 && f.tool !== f.probeTool;
 
+/** The search ends above the zero: over a part whose top is the zero it
+ *  touches nothing. Null = it reaches it (or a field is empty). */
+export const depthNote = (safeZ: number, depth: number): string | null =>
+  depth < safeZ ? "Probe Depth ends above Z 0 — make it larger" : null;
+
 export function guideStates(f: GuideFacts): Record<GuideStep, StepState> {
   const scanned = f.map !== null;
   return {
@@ -57,7 +62,7 @@ export function guideStates(f: GuideFacts): Record<GuideStep, StepState> {
 /** The step to open the view with: where the work stands, not where it was left. */
 export function guideStart(f: GuideFacts): GuideStep {
   if (f.on === true) return "cut";
-  if (f.map !== null) return f.map.earlier ? "scan" : "cut";
+  if (f.map !== null) return "cut";      // an earlier one too: the switch-on dialog asks for the part
   if (f.missed > 0) return "scan";
   return f.tool === f.probeTool ? "zero" : "probe";
 }

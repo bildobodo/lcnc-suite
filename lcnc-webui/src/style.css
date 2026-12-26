@@ -72,6 +72,15 @@
   --display: #22b8cf;
   --fg-on-accent: #ffffff; /* text on colored backgrounds (--ok, --accent, --err) */
 
+  /* The guided pictures (SurfaceGuide): drawings on a panel, not the 3D scene.
+     Mixed from the theme's own colours where they have one — these resolve on
+     the root, so every theme block's override carries. */
+  --pic-program: color-mix(in oklab, var(--viewer-feed) 55%, var(--fg));
+  --pic-stock: color-mix(in oklab, #e8590c var(--tint-note), var(--panel));
+  --pic-axis-x: #d03050;
+  --pic-axis-y: #2f9e44;
+  --pic-axis-z: #2f6fe0;
+
   /* Panel sizing */
   --panel-min-w: 460px;
   --panel-min-w-wide: 540px;

@@ -258,8 +258,10 @@ for (const st of NAV_STATES) {
       expect(rows, 'the procedures in two rows').toBe(2);
       await grid.getByRole('tab', { name: 'Surface', exact: true }).click();
     }
+    await side.getByRole('tab', { name: '3 Grid' }).click();   // the step with the scan's fields
     await settleLayout(page);
-    const tabs = await side.locator('[role="tab"]').evaluateAll(els => els.map(e => {
+    // (the surface map's steps carry a picture: a height of their own)
+    const tabs = await side.locator('[role="tab"]').evaluateAll(els => els.filter(e => !e.closest('.surfaceGuide')).map(e => {
       const t = e as HTMLElement;
       return { name: t.textContent!.trim(), over: t.scrollWidth - t.clientWidth, h: t.offsetHeight };
     }));

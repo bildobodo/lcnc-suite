@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "./test";
+import { test, expect } from "./test";
 import { ctl } from "./ctl";
 import { openLayout, PROFILES, settleLayout, VIEWPORTS } from "./layout-fixtures";
 import { PROBE_VIEWS, type ProbeView } from "../src/probeViews";
@@ -10,7 +10,7 @@ import { PROBE_VIEWS, type ProbeView } from "../src/probeViews";
 // that holds without an image: Firefox 159/160 sized a probe glyph's
 // percentage-wide SVG at zero and the grid fell to 10 px cells ("nur 9
 // Punkte", operator 2026-11-02; natively red in the pin at the CSS before
-// 769760ce). Surface has no grid: counted as zero cells.
+// 769760ce). Surface has steps, no grid: counted as zero cells.
 //
 // The references are made where they are reviewed (visual.spec.ts): Linux on
 // arm64, the dev VM. Another platform compares no image, says so in an
@@ -26,25 +26,6 @@ const CELLS: Record<ProbeView, number> = {
   outside: 9, inside: 9, angle: 9, boss: 6, ridge: 6, surface: 0, cal: 4,
 };
 
-/** The surface view's two reads answered — the LATEST of each, as the panel
- *  correlates its replies with its latest request: no points, no grid. */
-async function answerSurfaceReads(page: Page) {
-  const sent = async () => (((await ctl({ op: "lastCmds" })) as { cmds?: { cmd?: string; req_id?: string }[] }).cmds ?? []);
-  const last = async (cmd: string) => [...(await sent())].reverse().find(c => c.cmd === cmd);
-  // the mock keeps the last 50 commands: fresh reads, asked for now
-  await ctl({ op: "clearCmds" });
-  await page.locator(".sidePane").getByRole("button", { name: /Reload Data|Loading…/ }).click();
-  await expect.poll(async () => Boolean(await last("get_probe_results")) && Boolean(await last("get_comp_grid"))).toBe(true);
-  const emptyShown = async () => await page.getByText("No surface map recorded yet", { exact: true }).isVisible()
-    && await page.getByText("No compensation grid yet", { exact: true }).isVisible();
-  await expect.poll(async () => {
-    const grid = await last("get_comp_grid"), points = await last("get_probe_results");
-    await ctl({ op: "raw", frame: { type: "reply", cmd: "get_comp_grid", req_id: grid!.req_id, ok: true, comp_grid: null, reason: "no grid file" } });
-    await ctl({ op: "raw", frame: { type: "reply", cmd: "get_probe_results", req_id: points!.req_id, ok: true, points: [] } });
-    return emptyShown();
-  }, { message: "the surface view shows its empty state" }).toBe(true);
-}
-
 test("every procedure has its grid entry", () => {
   expect(Object.keys(CELLS).sort()).toEqual(PROBE_VIEWS.map(v => v.id).sort());
 });
@@ -57,11 +38,9 @@ for (const view of PROBE_VIEWS) {
     await side.getByRole("tab", { name: view.label, exact: true }).click();
     const panel = side.locator(".probePanel");
     await expect(panel).toBeVisible();
-    // Surface reads its points and grid from the gateway; the mock answers
-    // neither, and "Loading…" turns into a failed read after 15 s — an image
-    // that would depend on the run's pace. Its state is SET: the latest
-    // requests answered with no points and no grid (touchoff.spec's way).
-    if (view.id === "surface") await answerSurfaceReads(page);
+    // Surface opens where the work stands (its first step here); its scan
+    // grid is the step with the fields.
+    if (view.id === "surface") await side.getByRole("tab", { name: "3 Grid" }).click();
     await settleLayout(page);
 
     const cells = await panel.locator(".gridCell").evaluateAll(els => els.map(el => {
@@ -86,8 +65,6 @@ for (const view of PROBE_VIEWS) {
     await expect(panel).toHaveScreenshot(`probe-${view.id}.png`, {
       animations: "disabled", caret: "hide", scale: "css",
       threshold: 0.2, maxDiffPixelRatio: 0.002,
-      // a WebGL surface is no part of the layout contract
-      mask: [panel.locator("canvas")],
     });
   });
 }
