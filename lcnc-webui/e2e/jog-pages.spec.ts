@@ -51,7 +51,9 @@ test("a machine with X Y Z alone has no pages", async ({ page }) => {
 });
 
 test("turning a page stops a running jog; each page jogs its own axes at their own speed", async ({ page }) => {
-  await openLayout(page, NINE, VIEWPORTS[4]);
+  // the INI's two defaults, told apart (without them both are 10)
+  await openLayout(page, NINE, VIEWPORTS[4], () => ctl({ op: "setViewerInit", data: { units: "mm", axes: NINE.axes, parts: [], kinematics: [],
+    stl_base_url: "/machine/", ini_config: { default_jog_velocity: 20, max_jog_velocity: 40, default_angular_jog_velocity: 7, max_angular_jog_velocity: 30 } } }));
   await turn(page, "U V W");
   await ctl({ op: "clearCmds" });
   const press = (name: string, type: string, pointerId: number) => strip(page).getByRole("button", { name, exact: true })
@@ -64,8 +66,7 @@ test("turning a page stops a running jog; each page jogs its own axes at their o
   await press("B+", "pointerdown", 8);
   await expect.poll(async () => (await sent()).filter(c => c.cmd === "jog_cont").map(c => c.axis)).toEqual([7, 4]);
   const b = (await sent()).filter(c => c.cmd === "jog_cont")[1]!;
-  expect([Math.sign(v.vel!), Math.sign(b.vel!)]).toEqual([-1, 1]);
-  expect(Math.abs(b.vel!), "degrees and millimetres have a speed each").not.toBe(Math.abs(v.vel!));
+  expect([v.vel, b.vel], "degrees and millimetres have a speed each").toEqual([-20, 7]);
   await ctl({ op: "clearCmds" });
   await strip(page).getByRole("button", { name: "Stop", exact: true }).click();
   await expect.poll(async () => (await sent()).filter(c => c.cmd === "jog_stop").map(c => c.axis)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);

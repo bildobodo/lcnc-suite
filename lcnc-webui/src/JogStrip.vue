@@ -632,7 +632,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
         </div>
       </div>
       <!-- the other groups: rotary axes with the angular speed, U V W with the linear one -->
-      <div v-for="[group, axes] in extraGroups" :key="group" class="jogBtns axisCluster" :class="{ pageOff: paged && page !== group }">
+      <div v-for="[group, axes] in extraGroups" :key="group" class="jogBtns axisCluster" :class="{ pageOff: paged && page !== group }" :style="{ '--axes': axes.length }">
           <div v-for="ra in axes" :key="ra.letter" class="axisCol">
             <MachineBtn
               type="jog"
@@ -749,8 +749,10 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
 }
 .xyGrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
+  /* minmax(0, …): a key's text never widens its column — the pages' choice
+     in the head leaves the pad 68 px keys, and a closed "Y+" asked for 70 */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
   /* --gap-controls: every neighbor pair here jogs a different direction */
   gap: var(--gap-controls);
   width: 100%;
@@ -823,7 +825,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
 /* ── Landscape: a page is three rows — +, Stop across, − — and a column
    per axis; the axis columns dissolve into it. ── */
 @media (orientation: landscape) {
-  .paged > .axisCluster { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .paged > .axisCluster { display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(var(--axes), minmax(0, 1fr)); grid-auto-flow: column; }
   .paged > .axisCluster > .axisCol { display: contents; }
   .paged > .axisCluster > .axisCol > :first-child { grid-row: 1; }
   .paged > .axisCluster > .axisCol > :last-child { grid-row: 3; }
