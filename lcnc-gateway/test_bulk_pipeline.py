@@ -10,7 +10,9 @@ import os
 import tempfile
 import types
 import unittest
+from unittest import mock
 
+import bulk_pipeline
 from bulk_pipeline import BulkPipeline, ctx_digest, parse_span_of
 from gateway_util import program_source
 
@@ -264,6 +266,13 @@ class TestFileReaders(unittest.TestCase):
             f.write("1.0 2.0 -0.5\nnot a point\n3.5 4.5 0.25 extra-ok\n1.0 nan-ish\n")
         pts = _pipeline(self.ini).read_probe_results_file(self.ini)
         self.assertEqual(pts, [[1.0, 2.0, -0.5], [3.5, 4.5, 0.25]])
+
+    def test_a_map_s_own_words_are_no_bad_points(self):
+        with open(os.path.join(self.tmp.name, "probe-results.txt"), "w") as f:
+            f.write('# map 1 machine\n# {"nx":2}\n1.0 2.0 -0.5\n')
+        with mock.patch.object(bulk_pipeline._trace, "emit") as said:
+            pts = _pipeline(self.ini).read_probe_results_file(self.ini)
+        self.assertEqual((pts, said.call_args_list), ([[1.0, 2.0, -0.5]], []))
 
     def test_probe_results_absent_file(self):
         self.assertEqual(_pipeline(self.ini).read_probe_results_file(self.ini), [])

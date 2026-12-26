@@ -105,6 +105,7 @@ class TestTheScanIsLookedAt(unittest.IsolatedAsyncioTestCase):
         await self.cycle(True, homed=None)
         self.assertFalse(gateway._surface_map_status()["earlier"], "not read is no homing")
         await self.cycle(True, homed=False)
+        await self.cycle(True, homed=None)      # … nor does it hide the one around it
         await self.cycle(True, homed=True)
         self.assertTrue(gateway._surface_map_status()["earlier"])
 
