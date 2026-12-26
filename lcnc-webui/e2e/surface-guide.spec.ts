@@ -196,6 +196,64 @@ test("Scan: a search that ends above the zero is said beside its fields", async 
   await expect(note).toHaveCount(0);
 });
 
+const RUN = { n: "g.1", v: 1, state: "running", grid: [10, 50, 10, 40, 5, 4], done: 6, missed: 0, left_s: null, why: null };
+const HITS = [[0, 0, 0.44], [1, 0, 3.09], [2, 0, 4.5], [3, 0, 4.69], [4, 0, 3.64], [4, 1, 5.01]];
+
+test("a scan as it runs: its points, how long, the missed ones — and an old map makes a stopped one no good one", async ({ page }) => {
+  let body: Record<string, unknown> = { n: "g.1", v: 1, hits: HITS, missed: [] };
+  let fails = false;
+  const asked: string[] = [];
+  await page.route(/\/surface_scan\?/, r => {
+    asked.push(new URL(r.request().url()).search);
+    return fails ? r.fulfill({ status: 500, json: { detail: "no" } }) : r.fulfill({ json: body });
+  });
+  await open(page, { tool_number: 99 }, { scanX0: 10, scanX1: 50, scanY0: 10, scanY1: 40, scanXProbes: 5, scanYProbes: 4 }, MAP);
+  const frame = (over: Record<string, unknown>) => ctl({ op: "status_delta", data: {}, envelope: { surface_map: MAP, surface_scan: { ...RUN, ...over } } });
+  await frame({});
+  await step(page, "4 Scan").click();
+  const picture = side(page).getByRole("img", { name: "The scan seen from above" });
+  await expect(picture.locator(".touched")).toHaveCount(6);
+  await expect(picture.getByText("5.01", { exact: true })).toBeVisible();
+  await expect(picture.locator(".nextPoint")).toHaveCount(1);
+  await expect(side(page).getByText("6 of 20", { exact: true })).toBeVisible();
+  await expect(step(page, "4 Scan").getByRole("img"), "the map there is an older one's").toHaveCount(0);
+  await expect(button(page, "Next")).toHaveCount(0);
+
+  // the next points cannot be read: said, and asked for again
+  fails = true;
+  await frame({ v: 2, done: 7, missed: 1, left_s: 130 });
+  await expect(side(page).getByText("about 2 min left", { exact: true })).toBeVisible();
+  await expect(side(page).getByText("1 touched nothing", { exact: true })).toBeVisible();
+  await expect(side(page).getByText("Scan points not read:")).toBeVisible();
+  await expect(picture.locator(".touched"), "what was read stands").toHaveCount(6);
+  fails = false;
+  body = { n: "g.1", v: 2, hits: [...HITS, [3, 1, 6.05]], missed: [[2, 1]] };
+  await expect(picture.locator(".missedPoint")).toHaveCount(1);
+  await expect(side(page).getByText("Scan points not read:")).toHaveCount(0);
+  expect(asked.at(-1)).toBe("?n=g.1&v=2");
+
+  await frame({ v: 2, done: 7, missed: 1, state: "stopped", why: "1 of 20 points touched nothing — map unchanged" });
+  await expect(side(page).getByText("1 point touched nothing — beside the part, or lower than the depth", { exact: true })).toBeVisible();
+  for (const s of ["3 Grid", "4 Scan"]) await expect(step(page, s).getByRole("img", { name: "needs attention" }), s).toBeVisible();
+  await expect(picture.locator(".nextPoint")).toHaveCount(0);
+  await expect(button(page, "Next")).toHaveCount(0);
+  // heights for another scan: their picture; another grid: nothing of this scan
+  const heights = side(page).getByRole("img", { name: /^The probe crosses at Safe Z/ });
+  await expect(heights).toHaveCount(0);
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { scanX0: 5, scanX1: 50, scanY0: 10, scanY1: 40, scanXProbes: 5, scanYProbes: 4 } } } });
+  await expect(heights).toBeVisible();
+  await expect(step(page, "4 Scan").getByRole("img", { name: "done" })).toBeVisible();
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { scanX0: 10, scanX1: 50, scanY0: 10, scanY1: 40, scanXProbes: 5, scanYProbes: 4 } } } });
+  await expect(picture).toBeVisible();
+  await button(page, "Change Grid").click();
+  await expect(chosen(page)).toContainText("3 Grid");
+  // it made the map
+  await frame({ n: "g.2", v: 0, state: "done", done: 20 });
+  await expect(step(page, "4 Scan").getByRole("img", { name: "done" })).toBeVisible();
+  await step(page, "4 Scan").click();
+  await expect(button(page, "Next")).toBeVisible();
+});
+
 // Every step in every density: nothing runs out of the pane, no control lies
 // on another, the picture keeps one height, and what to do next is on screen
 // before anything is scrolled; on the machine's own panel all of a step is.
@@ -221,6 +279,16 @@ for (const vp of VIEWPORTS) {
       heights.push(await side(page).locator(".picture").evaluate(e => Math.round(e.getBoundingClientRect().height)));
       await info.attach(`${vp.name}-${name}.png`, { body: await side(page).screenshot(), contentType: "image/png" });
     }
+    // … and Scan at its fullest: stopped, with missed points
+    await page.route(/\/surface_scan\?/, r => r.fulfill({ json: { n: "f.1", v: 1, hits: HITS, missed: [[3, 3], [4, 3], [4, 2]] } }));
+    await ctl({ op: "status_delta", data: {}, envelope: { surface_map: MAP, surface_scan: { ...RUN, n: "f.1", grid: [13, 77, 8, 72, 5, 5], missed: 3, state: "stopped" } } });
+    await step(page, "4 Scan").click();
+    await expect(side(page).locator(".missedPoint")).toHaveCount(3);
+    await settleLayout(page);
+    expect(await sidewaysOverflow(side(page)), "stopped").toEqual([]);
+    expect((await measureLayout(side(page), "stopped")).issues, "stopped").toEqual([]);
+    heights.push(await side(page).locator(".picture").evaluate(e => Math.round(e.getBoundingClientRect().height)));
+    await info.attach(`${vp.name}-stopped.png`, { body: await side(page).screenshot(), contentType: "image/png" });
     expect(new Set(heights).size, `${heights}`).toBe(1);
   });
 }

@@ -225,6 +225,8 @@ A command received before a stop does not go out after it, from whichever client
 
 `surface_map` in every status frame: `{"id": <the file's checksum>, "at": <s since the epoch>, "points": 25, "fixture": 1, "zero_z": -30.0, "earlier": false}` — the map the compensation may be switched on with (made of a complete scan only), or `null`. `earlier`: made before the last homing or before this gateway. `set_compensation {enable: true, map: <id>, earlier: <asked>}` names the map the operator saw and whether they were asked for the part; another map, or a homing since, refuses. `{enable: false}` needs neither.
 
+`surface_scan` in every status frame: the scan started from here that runs, or ran last on this connection, else `null`: `{"n": "<its number>", "v": 12, "state": "running" | "ended" | "done" | "stopped", "grid": [x0, x1, y0, y1, nx, ny], "done": 11, "missed": 1, "left_s": 95, "why": null}`. `v` counts what changed in its points, which `GET /surface_scan?n=<n>` gives: `{"n", "v", "hits": [[column, row, height], …], "missed": [[column, row], …]}` (404 for another run). `ended`: over, what became of its file not said yet. A display alone: what may be switched on says `surface_map`.
+
 ### Error Handling
 
 All commands return a reply:

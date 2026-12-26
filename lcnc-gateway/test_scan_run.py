@@ -1,0 +1,246 @@
+"""One surface scan as it runs (scan_run.py, and the gateway's part of it):
+which file is this attempt's, how far it is, and what became of it."""
+import json
+import types
+from unittest.mock import patch
+
+import linuxcnc
+import pytest
+from fastapi import HTTPException
+
+import gateway
+import scan_run as sr
+import surface_map as sm
+from test_surface_gateway import ScanCycles
+from test_surface_map import scan
+
+GRID = (0.0, 20.0, 0.0, 10.0, 3, 2)
+CALL = {"3050": 0, "3051": 20, "3052": 0, "3053": 10, "3054": 3, "3055": 2}
+
+
+def seen(text, file="a"):
+    return sr.seen_in(file, text)
+
+
+def part(n, **kw):
+    return scan(body=lambda r: r[:n], end=(), **kw)
+
+
+def test_a_growing_file_is_read_by_whole_lines():
+    text = part(2)
+    assert seen(text).hits == ((0, 0, 0.0), (1, 0, 1.0))
+    assert len(seen(text + "20.000000 0.0").hits) == 2, "the last line is half written"
+    assert len(seen(text + "20.000000 0.000000 2.000000 0.000000\n").hits) == 3
+    for text in ("", "# scan 1 3", "# scan 1 3 2 1 2 99\n", "# another\n# grid 0 20 0 10\n", "# scan 1 1 2 1 2 99\n# grid 0 20 0 10\n",
+                 "# scan 1 3 2 1 2 99\n# grid 20 0 0 10\n", "# scan 1 nan 2 1 2 99\n# grid 0 20 0 10\n"):
+        assert seen(text) is None, text
+
+
+def test_a_point_that_touched_nothing_is_a_missed_one():
+    s = seen(scan(body=lambda r: [r[0], "# miss 10.000000 0.000000", "# miss 90 0", "# other", "junk"], end=()))
+    assert (s.hits, s.missed) == (((0, 0, 0.0),), ((1, 0),))
+
+
+def test_the_grid_is_the_calls():
+    assert sr.grid_of(CALL) == GRID
+    for k, v in (("3054", 1), ("3050", "x"), ("3053", float("nan"))):
+        assert sr.grid_of({**CALL, k: v}) is None
+    assert sr.grid_of({k: v for k, v in CALL.items() if k != "3055"}) is None
+
+
+def run(before="old", **kw):
+    return sr.ScanRun("n", 1, GRID, before, **kw)
+
+
+def test_the_file_there_before_is_never_this_runs():
+    r = run()
+    r.look(seen(scan(), "old"), 0)
+    r.look(None, 0)
+    assert r.shown()["done"] == 0
+    r.look(seen(part(1), "b"), 1)
+    r.look(seen(part(3), "c"), 2)
+    assert (r.shown()["done"], r.looks) == (3, 2)
+    r.look(seen(part(1), "d"), 3)
+    assert r.shown()["done"] == 3, "it only grows"
+    r.look(seen(part(4, grid=(0.0, 30.0, 0.0, 10.0)), "e"), 4)
+    assert r.shown()["done"] == 3, "another grid is another scan"
+
+
+def test_not_known_what_was_there_the_first_file_seen_is_that_one():
+    r = run(sr.UNKNOWN)
+    r.look(seen(part(2), "old"), 0)
+    assert r.shown()["done"] == 0
+    r.look(seen(part(3), "b"), 1)
+    assert r.shown()["done"] == 3
+
+
+def test_the_time_left_is_from_the_points_seen_to_come():
+    r = run()
+    r.look(seen(part(1), "a"), 10.0)
+    r.look(seen(part(3), "b"), 14.0)
+    assert r.shown()["left_s"] is None, "two points are no pace"
+    r.look(seen(part(4), "c"), 16.0)
+    assert r.shown()["left_s"] == 4
+    r.rests()
+    assert r.shown()["left_s"] is None
+
+
+def test_what_became_of_it_is_what_became_of_its_file():
+    r = run()
+    r.taken(sm.Taken("old", made=6))
+    r.taken(sm.Taken("b", waits=True))
+    assert r.state == "running"
+    r.taken(sm.Taken("b", made=6))
+    assert r.state == "running", "not over before the controller rests"
+    assert r.rests() is False and r.state == "done"
+
+    r = run()
+    assert r.rests() is True and r.state == "ended"
+    r.taken(sm.Taken("old", made=6))
+    assert (r.state, r.why) == ("stopped", None), "it opened no file: the map before is not its own"
+
+    r = run()
+    r.taken(sm.Taken(sr.UNKNOWN, why="not read"))
+    assert r.state == "running", "which look failed is not known yet"
+    r.rests()
+    r.taken(sm.Taken("b", why="Scan incomplete"))
+    assert (r.state, r.shown()["why"]) == ("stopped", "Scan incomplete")
+
+
+def test_its_last_points_are_still_read_after_the_rest_and_then_no_more():
+    r = run()
+    r.look(seen(part(4), "b"), 0)
+    r.rests()
+    r.taken(sm.Taken("c", made=6))
+    assert r.open
+    r.look(seen(scan(), "c"), 1)
+    assert (r.shown()["done"], r.open) == (6, False)
+
+    r = run()
+    r.rests()
+    r.taken(sm.Taken("c", made=6))
+    r.look(seen(scan(), "d"), 1)
+    assert (r.shown()["done"], r.open) == (0, False), "another scan wrote over it"
+    assert not (lambda q: (q.rests(), q.taken(sm.Taken("old")), q.open)[-1])(run())
+
+
+class TestInTheGateway(ScanCycles):
+    """The attempt from its CALL's write on, over the status cycle."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctl = {"linear_units": 1.0, "interp_state": linuxcnc.INTERP_IDLE, "state": linuxcnc.RCS_DONE, "echo_serial_number": 7}
+        self.conn = types.SimpleNamespace(seq=1, cmd=types.SimpleNamespace(serial=8))
+        for name, value in (("_scan_run", None), ("_scan_took", None), ("_scan_run_count", 0),
+                            ("safe_get", lambda k, default=None: self.ctl.get(k, default)),
+                            ("_cmd_serial", lambda cmd: cmd.serial)):
+            p = patch.object(gateway, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    async def cycle(self, idle, homed=True, after=True):
+        self.ctl["interp_state"] = linuxcnc.INTERP_IDLE if idle else 2
+        gateway._scan_run_step(1e12 if after else 0.0, self.link)
+        await super().cycle(idle, homed)
+
+    def call(self, **over):
+        w = gateway._scan_run_watch(self.conn, {**CALL, **over})
+        w["began"]()
+        w["written"]()
+        return gateway._scan_run
+
+    def shown(self):
+        s = gateway._scan_run.shown()
+        return s["state"], s["done"], s["missed"], s["why"]
+
+    async def test_a_scan_from_its_call_to_the_map(self):
+        self.write(part(5))
+        await self.cycle(True)
+        self.said()
+        r = self.call()
+        await self.cycle(True, after=False)     # the poll was from before the write
+        await self.cycle(True)                  # … or the controller has not reached it
+        self.assertEqual(self.shown(), ("running", 0, 0, None), "the last scan's file is not this one's")
+        self.ctl["echo_serial_number"] = 8
+        self.write(part(2))
+        await self.cycle(False)
+        self.assertEqual(self.shown(), ("running", 2, 0, None))
+        self.write(scan())
+        await self.cycle(True)
+        await self.cycle(True)
+        self.assertEqual(self.shown(), ("done", 6, 0, None))
+        self.assertEqual(self.reloads, [1])
+        self.assertFalse(r.open)
+
+    async def test_an_aborted_one_says_why_and_the_map_before_does_not_make_it_green(self):
+        self.write(scan())
+        await self.cycle(True)
+        self.assertEqual(self.reloads, [1])
+        self.call()
+        self.ctl["echo_serial_number"] = 9
+        self.write(scan(body=lambda r: [r[0], "# miss 10.000000 0.000000"], end=()))
+        await self.cycle(False)
+        self.ctl["state"] = linuxcnc.RCS_ERROR
+        await self.cycle(True)
+        await self.cycle(True)
+        self.assertEqual(self.shown(), ("stopped", 1, 1, "1 of 6 points touched nothing — map unchanged"))
+
+    async def test_one_over_within_a_cycle_is_looked_at_all_the_same(self):
+        await self.cycle(True)
+        self.call()
+        self.ctl["echo_serial_number"] = 8
+        self.write(scan())
+        await self.cycle(True)
+        await self.cycle(True)
+        self.assertEqual((self.shown()[0], self.reloads), ("done", [1]))
+
+    async def test_one_that_opened_no_file_is_stopped(self):
+        self.write(scan())
+        await self.cycle(True)
+        self.call()
+        self.ctl["echo_serial_number"] = 8
+        await self.cycle(True)
+        await self.cycle(True)
+        self.assertEqual(self.shown(), ("stopped", 0, 0, None))
+
+    async def test_a_file_that_could_not_be_looked_at_is_said(self):
+        await self.cycle(True)
+        self.call()
+        self.ctl["echo_serial_number"] = 8
+        self.write(scan())
+        self.ctl["linear_units"] = None
+        await self.cycle(True)
+        self.assertEqual(self.shown()[::3], ("stopped", "Surface scan not read — map unchanged"))
+
+    async def test_under_another_connection_there_is_none(self):
+        await self.cycle(True)
+        self.call()
+        self.link = types.SimpleNamespace(seq=2)
+        await self.cycle(True)
+        self.assertIsNone(gateway._scan_run)
+
+    async def test_what_was_there_is_not_known_while_a_look_runs(self):
+        self.assertEqual(self.call().before, sr.UNKNOWN, "never looked at")
+        await self.cycle(True)
+        self.assertIsNone(self.call().before)
+        gateway._scan_looks = True
+        self.assertEqual(self.call().before, sr.UNKNOWN)
+        gateway._scan_looks, gateway._scan_waits = False, ("w", "")
+        self.assertEqual(self.call().before, "w")
+
+    async def test_a_call_without_a_grid_is_not_followed(self):
+        self.assertEqual(gateway._scan_run_watch(self.conn, {"3050": 0}), {})
+
+    async def test_its_points_go_out_by_its_own_number(self):
+        await self.cycle(True)
+        first = self.call().n
+        self.write(part(2))
+        await self.cycle(False)
+        r = gateway.get_surface_scan(first)
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        self.assertEqual(gateway._scan_run.shown()["grid"], [0, 20, 0, 10, 3, 2])
+        self.assertEqual(json.loads(r.body), {
+            "n": first, "v": 1, "hits": [[0, 0, 0.0], [1, 0, 1.0]], "missed": []})
+        self.assertNotEqual(self.call().n, first)
+        with pytest.raises(HTTPException):
+            gateway.get_surface_scan(first)

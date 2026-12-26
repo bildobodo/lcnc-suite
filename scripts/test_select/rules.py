@@ -262,7 +262,7 @@ RULES: tuple[Rule, ...] = (
          "the settings store's rule as the unit tests model it, and the cases the gateway's own store plays too "
          "(test_store_rule.py): no page loads them", backend=True),
     Rule(src("macroFiles.ts", "runBasis.ts", "previewWait.ts", "viewerPerf.ts", "stallWindow.ts", "viewer/eventIndex.ts",
-             "viewer/driftWait.ts", "coordBasisView.ts", "surfaceMap.ts", "compAsk.ts",
+             "viewer/driftWait.ts", "coordBasisView.ts", "surfaceMap.ts", "scanRun.ts", "compAsk.ts",
              "viewer/kinematics.ts", "viewer/kins.ts", "viewer/partFrame.ts",
              "viewer/tloEvents.ts", "viewer/wcsEpochs.ts"),
          "the connection's status and bulk path (lcncWs, ws/statusStore, ws/bulkData) "
@@ -321,7 +321,7 @@ RULES: tuple[Rule, ...] = (
     Rule(src("ProbePanel.vue", "probeFields.ts", "probeViews.ts", "probeVars.ts",
              "CornerGlyph.vue", "axisColors.ts", "calibrationView.ts", "probeMachine.ts",
              "probeJob.ts", "ProbeSettings.vue", "surfaceMapView.ts",
-             "surfaceGuide.ts", "surfaceGrid.ts", "surfaceProgram.ts", "SurfaceGuide.vue",
+             "surfaceGuide.ts", "surfaceGrid.ts", "surfaceProgram.ts", "surfaceKept.ts", "SurfaceGuide.vue",
              "GridPicture.vue", "GuideScene.vue", "GuideGlyph.vue", "ToolGlyph.vue"),
          "the probing panel and its glyphs", browser=PROBING, firefox=True,
          live=("probe-live",)),
@@ -393,8 +393,8 @@ RULES: tuple[Rule, ...] = (
     Rule(src("gcodeRefView.ts", "gcodeReference.ts"), "the reference opened from the code panel",
          browser=PROGRAM),
     Rule(src("g30Shared.ts", "toolHolder.ts", "toolUnits.ts", "viewer/toolOffsetState.ts"),
-         "tool and G30 values the 3D view draws (the offset state: the HUD's warning line and tool details)",
-         browser=TOOLS + TOOLSETTER + VIEWER),
+         "tool and G30 values the 3D view draws (the offset state: the HUD's warning line and tool details, the surface guide's Cut step)",
+         browser=TOOLS + TOOLSETTER + VIEWER + PROBING),
     Rule(src("toolsetterSetup.ts", "toolsetterVars.ts", "probeFields.ts"),
          "the toolsetter's values: the form, the measure from the table, run from line, the setter in 3D",
          browser=TOOLSETTER + TOOLS + PROGRAM + VIEWER + PROBING),

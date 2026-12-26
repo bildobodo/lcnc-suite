@@ -180,6 +180,7 @@ from rfl_spindle import Image as SpindleImage, Record as SpindleRecord, SpindleB
 import jog_lease as _jog_lease_mod
 import soft_limit as _sl
 import surface_map as _surface_map
+import scan_run as _scan_runs
 import comp_ask as _comp_ask
 import comp_proof as _comp_proof
 from jog_lease import LeaseTable as _LeaseTable, Shown, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK, JOG_NOT_SHOWN
@@ -2658,6 +2659,74 @@ def _homing_sent() -> None:
         _scan_there = _surface_map.ANY_SCAN
 
 
+# The scan that runs now, or ran last on this connection (scan_run.py): what
+# its file shows of it while it grows. A display alone: nothing is decided by it.
+_scan_run: Optional[_scan_runs.ScanRun] = None
+_scan_run_count = 0
+#: what the newest file looked at came to (its reason is told only once)
+_scan_took: Optional[_surface_map.Taken] = None
+
+_scan_side: SideRead[Optional[_scan_runs.Seen]] = SideRead("scan points", lambda k: _scan_runs.read_file(k[0]), refresh_s=0.4)
+
+
+def _scan_run_watch(conn: Link, values: Mapping[str, Any]) -> Dict[str, Callable[..., None]]:
+    """The hooks of a scan's CALL, in its write's thread. The file there
+    before is known when it was looked at since the last run's end; no file is
+    read here (the command lock is held)."""
+    grid = _scan_runs.grid_of(values)
+    if grid is None:
+        return {}
+    made: List[_scan_runs.ScanRun] = []
+
+    def began() -> None:
+        global _scan_run_count, _scan_took
+        _scan_run_count += 1
+        _scan_took = None
+        looked = _scan_link == conn.seq and not _scan_looks and _scan_owed is None
+        before = _scan_runs.UNKNOWN if not looked else _scan_waits[0] if _scan_waits is not None else _scan_seen
+        made.append(_scan_runs.ScanRun(f"{_SCAN_SESSION}.{_scan_run_count}", conn.seq, grid, before))
+
+    def written(*_a: Any) -> None:
+        global _scan_run
+        run = made[0]
+        run.serial, run.sent_t = _cmd_serial(conn.cmd), time.monotonic()
+        _scan_run = run
+    return {"began": began, "written": written, "raised": written}
+
+
+def _scan_run_step(polled_at: float, polled_link: Optional[Link]) -> None:
+    """Once per status cycle, before _scan_step."""
+    global _scan_run, _scan_owed
+    run, lk, ini = _scan_run, current_link(), getattr(_stat_now(), "ini_filename", None)
+    if run is None:
+        return
+    if lk is None or lk.seq != run.link:
+        _scan_run = None        # nobody saw how it went on
+        return
+    if (run.state == "running" and polled_link is lk and polled_at > run.sent_t
+            and serial_reached(safe_get("echo_serial_number", None), run.serial)
+            and safe_get("interp_state", None) == linuxcnc.INTERP_IDLE
+            and safe_get("state", None) in (linuxcnc.RCS_DONE, linuxcnc.RCS_ERROR)
+            and run.rests()):
+        if _scan_took is not None and not _scan_looks and _scan_owed is None:
+            run.taken(_scan_took)
+        elif _scan_owed is None:
+            _scan_owed = _map_session()     # over within a cycle: no end was seen, its file is still to be asked
+    if run.open and ini:
+        got = _look(_scan_side, (os.path.dirname(ini), run.n))
+        if got.ready:
+            run.look(got.value, time.monotonic())
+
+
+def _scan_run_took(got: _surface_map.Taken) -> None:
+    global _scan_took
+    if _scan_took is None or got.scan_id != _scan_took.scan_id or got.made or got.why:
+        _scan_took = got
+    run = _scan_run
+    if run is not None and _scan_link == run.link:
+        run.taken(_scan_took)
+
+
 def _scan_step(idle: bool, homed: Optional[bool]) -> None:
     """Once per status cycle."""
     global _was_homed, _scan_idle, _scan_owed, _scan_begins, _scan_looks
@@ -2708,6 +2777,7 @@ async def _look_at_scan(lk: Link, folder: str, idle: bool) -> None:
             _scan_waits = got.scan_id, "" if got.found else session
             return
         _scan_seen, _scan_waits = got.scan_id, None
+        _scan_run_took(got)
         silent = silent or got.found      # nobody just scanned
         if _scan_there == _surface_map.ANY_SCAN:
             _scan_there = got.scan_id
@@ -2722,6 +2792,7 @@ async def _look_at_scan(lk: Link, folder: str, idle: bool) -> None:
     except Exception as e:  # noqa: BLE001 - named; the map stands as it was
         _scan_there = _surface_map.ANY_SCAN     # its rest is over: a later look no longer knows whose it was
         _trace.emit_exc("surface.scan_look_failed", e)
+        _scan_run_took(_surface_map.Taken(_surface_map.ANY_SCAN, why="Surface scan not read — map unchanged"))
         if not silent:
             _err_notices.append((_ERR_NOTICE_KIND, "Surface scan not read — map unchanged"))
     finally:
@@ -3592,6 +3663,7 @@ async def _status_poller():
 
             with _PARTS.part("surface data"):
                 _comp_open_step()
+                _scan_run_step(t0, polled_link)
                 _scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed)
                 _surface_step()
             with _PARTS.part("compensation data"):
@@ -14046,6 +14118,8 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
             measures = finite_float(vars_to_set.get("3030", 0)) == 0 and finite_float(vars_to_set.get("3031", 1)) == 1
             watch = {"began": lambda: _probe_turn_begins(conn, measures), "written": lambda: _probe_turn_written(conn),
                      "raised": lambda _e: _probe_turn_written(conn)}
+        elif cmd == "surface_scan_run":
+            watch = _scan_run_watch(conn, vars_to_set)
         # the CALL goes with wait=None: the reply comes long before the
         # routine ends — its observer owns the action past this return (P2b-3)
         await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=None, admit=admit,
@@ -21439,6 +21513,17 @@ def get_surface_points(v: Optional[int] = None):
             )
 
 
+@app.get("/surface_scan")
+def get_surface_scan(n: str, v: Optional[int] = None) -> JSONResponse:
+    """The points of the scan run `n` as far as they are seen (`v`: a hint, as
+    above; the body names its own): a few KB while the probe goes from point to
+    point. Another run's points are never sent."""
+    run = _scan_run
+    if run is None or run.n != n:
+        raise HTTPException(status_code=404, detail="No such scan")
+    return JSONResponse(run.points(), headers={"Cache-Control": "no-store"})
+
+
 @app.get("/comp_grid")
 def get_comp_grid(v: Optional[int] = None):
     """Return the cached msgpack-encoded compensation grid.
@@ -22927,6 +23012,7 @@ async def ws_endpoint(ws: WebSocket):
                     # every frame — the DRO, strip, Offsets and Sim marks)
                     status_msg["coord_basis"] = _coord_wire_now["v"]
                     status_msg["surface_map"] = _surface_map_now["v"]
+                    status_msg["surface_scan"] = _scan_run.shown() if _scan_run is not None else None
                     status_msg["comp_ask"] = _comp_asks.shown(_status_runtime_mod.interp_terms(st.interp_state, st.paused)["is_paused"])
                     status_msg["comp_unanswered"] = _comp_unanswered()
                     # The toolsetter booking: on the connection's first frame and

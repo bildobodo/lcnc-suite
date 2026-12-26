@@ -2,6 +2,7 @@
  * REST API helpers for file upload/listing.
  * Complements lcncWs.ts (which handles WebSocket).
  */
+import type { ScanPoints } from "./scanRun";
 import { authHeaders } from "./auth";
 import { connHeaders } from "./connKey";
 import { deviceToken } from "./deviceToken";
@@ -147,6 +148,13 @@ export interface G30Response {
 
 export async function fetchG30(): Promise<G30Response> {
   const resp = await fetch(`${getBaseUrl()}/g30`);
+  if (!resp.ok) await throwHttpError(resp);
+  return resp.json();
+}
+
+/** The points of the surface scan run `n` (scanRun.ts), as far as they are seen. */
+export async function fetchScanPoints(n: string, v: number, signal: AbortSignal): Promise<ScanPoints> {
+  const resp = await fetch(`${getBaseUrl()}/surface_scan?n=${encodeURIComponent(n)}&v=${v}`, { signal, cache: "no-store" });
   if (!resp.ok) await throwHttpError(resp);
   return resp.json();
 }
