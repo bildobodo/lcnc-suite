@@ -29,6 +29,24 @@ o<surface_scan> sub
   o109 endif
 
   ; ============================================================
+  ; Compensation off (LCNC Suite: before anything is changed)
+  ; ============================================================
+  ; It moves Z by itself: a height read under it is no height of the part. Off
+  ; here, and never switched on until a point was read (compensation.on-count,
+  ; counted before each time it is), Z was moved by nothing at the contact
+  ; either: each point says so below, and the map is made from those alone.
+  ; M66 E0 waits for the machine; task only, a preview has no HAL.
+  #<under_comp> = 0
+  #<ons> = 0
+  o111 if [#<_task> EQ 1]
+    M66 E0 L0
+    o112 if [#<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT 0.001]
+      (ABORT, Compensation is on - switch it off before scanning)
+    o112 endif
+    #<ons> = #<_hal[compensation.on-count]>
+  o111 endif
+
+  ; ============================================================
   ; Get into predictable state
   ; ============================================================
   M64 P0                  (Disable compensation)
@@ -190,9 +208,19 @@ o<surface_scan> sub
         G38.3 Z#<probe_target_z> F#<slow_fr>
       o230 endif
 
+      ; Was Z compensated, at the contact or at any time before it? Read behind
+      ; the G38 that gave the height: a probing move ends the reading ahead, so
+      ; this is the machine's now.
+      o235 if [#<_task> EQ 1]
+        #<under_comp> = 0
+        o236 if [#<_hal[compensation.on-count]> NE #<ons> OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT 0.001]
+          #<under_comp> = 1
+        o236 endif
+      o235 endif
+
       ; Log point only if contact was made
       o240 if [#5070 EQ 1]
-        (LOG,#5061 #5062 #5063)
+        (LOG,#5061 #5062 #5063 #<under_comp>)
       o240 else
         (LOG,# miss #<current_x> #<current_y>)
       o240 endif
@@ -214,6 +242,7 @@ o<surface_scan> sub
   ; ============================================================
   ; Clean up and finish
   ; ============================================================
+  (LOG,# end)
   (LOGCLOSE)
   G0 G53 Z0               (Return to machine Z0)
   G0 X#<x0> Y#<y0>        (Return to start position)

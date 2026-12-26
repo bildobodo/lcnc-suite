@@ -31,6 +31,7 @@ import gateway  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 from link_fixture import shown_now  # noqa: E402
+from reader_fixture import ReaderStandIn  # noqa: E402
 from test_button_gates import _payload, controller_reads  # noqa: E402
 from test_write_right import _replace_link, _Right, _Wire, _settled  # noqa: E402
 from test_jog_lease_gateway import JC, JS  # noqa: E402
@@ -1506,19 +1507,29 @@ class TestTheMarksOfAStop(_Arrived):
     def test_the_compensation_switched_on_moves_z(self):
         """On, Z takes the map's value: held back like a jog. Off and the
         method go out."""
-        on, off, method = ({"cmd": "set_compensation", "enable": True}, {"cmd": "set_compensation", "enable": False},
+        on, off, method = ({"cmd": "set_compensation", "enable": True, "map": 3, "earlier": False}, {"cmd": "set_compensation", "enable": False},
                            {"cmd": "set_compensation_method", "method": 1})
         self.enterContext(mock.patch.object(gateway, "require_no_rotary_tilt", lambda: None))
-        self.enterContext(mock.patch.object(gateway, "_surface_map_refusal", lambda: None))
+        self.enterContext(mock.patch.object(gateway, "_surface_map_refusal", lambda *_a: None))
+        self.enterContext(mock.patch.object(gateway, "_map_refusal", lambda *_a: None))
+        reader = ReaderStandIn(self, gateway)
+
+        def write(message):
+            reader.compensation(message)
+            return True
         for order, msg, stop, went in (((1, 0), on, self.MACHINE_OFF, False), ((0, 1), on, self.MACHINE_OFF, True),
                                        ((1, 0), off, self.MACHINE_OFF, True), ((1, 0), method, self.MACHINE_OFF, True),
                                        ((1, 0), on, PAUSE, True), ((1, 0), on, OFF, True)):
             with self.subTest(order=order, msg=msg, stop=stop), \
-                    mock.patch.object(gateway, "_hal_write", return_value=True) as sent:
-                gateway._comp_on_sent = None
+                    mock.patch.object(gateway, "_hal_write", side_effect=write) as sent:
+                gateway._comp_open = None
+                reader.snapshot(z_eoffset_enable=False)
                 controller_reads(current().stat, **self.AT_REST)
                 reply = self.run_in(order, msg, stop, **self.AT_REST)[0]
-                self.assertEqual((reply["ok"], sent.call_count), (went, int(went)), reply)
+                # (an ON's own OFF, which goes before it, is no part of the question)
+                got = [c.args[0] for c in sent.call_args_list]
+                what = [m for m in got if m.get("compensation_enable")] if msg is on else got
+                self.assertEqual((reply["ok"], len(what)), (went, int(went)), reply)
                 if not went:
                     self.assertEqual(reply["error"], gateway.OFF_CAME_FIRST)
 

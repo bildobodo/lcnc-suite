@@ -73,7 +73,7 @@ test("Surface: the compensation switch is named", async ({ page }) => {
 // Surface map stage 1: only a complete scan's map may be switched on, and the
 // dialog says what changed since its scan — nothing in the usual case.
 test.use({ timezoneId: "Europe/Zurich" });
-const MAP = { at: Date.UTC(2026, 11, 25, 16, 5) / 1000, points: 25, fixture: 1, zero_z: -30, earlier: false };
+const MAP = { id: 77, at: Date.UTC(2026, 11, 25, 16, 5) / 1000, points: 25, fixture: 1, zero_z: -30, earlier: false };
 const setMap = (surface_map: unknown) => ctl({ op: "status_delta", data: {}, envelope: { surface_map } });
 const zero = (g5x_index: number, z: number) =>
   ({ g5x_index, g5x_offset: [0, 0, z, 0, 0, 0, 0, 0, 0], g92_offset: Array(9).fill(0) });
@@ -119,5 +119,21 @@ test("the switch-on dialog: nothing to say after a fresh scan; a moved zero, ano
     "Scanned in G54 — the height follows G55's Z zero."]);
   expect(await sent()).toEqual([]);
   await dialog.getByRole("button", { name: "Enable", exact: true }).click();
-  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_compensation", enable: true })]);
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_compensation", enable: true, map: 77, earlier: true })]);
+});
+
+test("a map scanned while the dialog is open: the dialog keeps speaking of its own map, and its ON names that one", async ({ page }) => {
+  await open(page, { eoffset_enabled: false, comp_method: 1, ...zero(1, -30) });
+  await setMap({ ...MAP, earlier: true });
+  await page.locator(".sidePane").getByLabel("Enable Compensation", { exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Enable surface compensation?" });
+  const notes = dialog.locator(".statusNote");
+  await expect(notes).toHaveCount(1);
+  await setMap({ ...MAP, id: 78 });
+  // the zero moves after it: seen in the dialog, so the new map was there too
+  await ctl({ op: "status_delta", data: zero(1, -30.2) });
+  await expect(notes).toHaveCount(2);
+  await expect(notes.first()).toContainText("before the last homing or restart");
+  await dialog.getByRole("button", { name: "Enable", exact: true }).click();
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_compensation", enable: true, map: 77, earlier: true })]);
 });

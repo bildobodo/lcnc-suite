@@ -7,6 +7,7 @@ import io
 import os
 import sys
 import types
+import zlib
 
 import pytest
 
@@ -34,7 +35,10 @@ class Component:
         self.file, self.hal, self.now = tmp_path / "probe-results.txt", _Hal(), [1000]
         self.stat = types.SimpleNamespace(poll=lambda: None, task_state=4, linear_units=linear_units,
                                           actual_position=(0.0,) * 9, tool_offset=(0.0,) * 9)
-        hal = types.SimpleNamespace(component=lambda _n: self.hal, HAL_BIT=0, HAL_IN=0, HAL_OUT=0, HAL_FLOAT=0, HAL_S32=0, HAL_U32=0)
+        # webui-safety's pins: what the watchdog wrote of the gateway's last message
+        self.number, self.want = 0, 0
+        self.pins = {"webui-safety.compensation-number": lambda: self.number, "webui-safety.compensation-map": lambda: self.want}
+        hal = types.SimpleNamespace(component=lambda _n: self.hal, get_value=lambda name: self.pins[name](), HAL_BIT=0, HAL_IN=0, HAL_OUT=0, HAL_FLOAT=0, HAL_S32=0, HAL_U32=0)
         monkeypatch.setitem(sys.modules, "hal", hal)
         monkeypatch.setitem(sys.modules, "linuxcnc", types.SimpleNamespace(stat=lambda: self.stat, STATE_ON=4))
         monkeypatch.setattr(sys, "argv", ["compensation.py", str(self.file), "linear", *args])
@@ -75,12 +79,21 @@ def comp(tmp_path, monkeypatch):
     return lambda *a, **k: Component(tmp_path, monkeypatch, *a, **k)
 
 
-def on(c):
-    return lambda: c.hal.__setitem__("enable-in", 1)
+def on(c, want=None):
+    """An ON as the watchdog writes it: for the file there now, or for `want`."""
+    def step():
+        raw = c.file.read_bytes() if c.file.exists() else b""
+        c.want = zlib.crc32(raw) if want is None else want
+        c.number += 1 + c.number % 2
+        c.hal["enable-in"] = 1
+    return step
 
 
 def off(c):
-    return lambda: c.hal.__setitem__("enable-in", 0)
+    def step():
+        c.hal["enable-in"] = 0
+        c.number += 2 - c.number % 2
+    return step
 
 
 def test_a_map_at_the_machine_is_read_at_the_tip_whatever_the_zero(comp):
@@ -110,7 +123,7 @@ def test_what_is_no_map_at_the_machine_is_not_applied_and_ends_nothing(comp, tex
           off(c), on(c), lambda: seen.append(c.hal["enable-out"]))
     # a good map that comes later moves nothing by itself: a new ON does
     assert seen == [(0, 0, False), 0, 1], c.said.getvalue()
-    assert c.said.getvalue().count("[COMP] map not loaded") + c.said.getvalue().count("[COMP] the map is not fixed") == 1
+    assert c.said.getvalue().count("not switched on") == 1
 
 
 def test_no_file_ends_the_on_too_and_a_map_made_later_waits_for_a_new_one(comp):
@@ -164,10 +177,168 @@ def test_a_broken_file_shown_while_off_ends_nothing(comp):
     assert seen == [(0, False), 1]
 
 
+def answers(c, seen):
+    return lambda: seen.append((c.hal["enable-out"], c.hal["counts"], c.hal["on-done"] == c.number, c.hal["map-on"] != 0))
+
+
+OTHER = PLANE.replace(" 1.000", " 2.000")
+
+
+def at_one(c):
+    """The tip where PLANE is 1.000 and OTHER 2.000."""
+    c.stat.actual_position = (110.0, 205.0) + (0.0,) * 7
+
+
+def test_an_on_applies_the_map_it_names_or_none(comp):
+    """However late it is dealt with, and whatever file stands there by then
+    (Codex R823 MT-I311, Q823-6)."""
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+
+    def late():
+        at_one(c)
+        on(c)()
+        c.write(MACHINE + OTHER)    # before the component's next turn
+    c.run(late, answers(c, seen), off(c), on(c), answers(c, seen))
+    assert seen == [(0, 0, True, False), (1, 2000.0, True, True)]
+
+
+def test_a_map_cut_after_it_was_published_is_not_applied(comp):
+    """MT-I312: five of six lines are a map of their own to np.loadtxt."""
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+
+    def cut():
+        on(c)()
+        c.write(MACHINE + "".join(PLANE.splitlines(True)[:-1]))
+    c.run(cut, answers(c, seen))
+    assert seen == [(0, 0, True, False)]
+
+
+def test_a_new_number_is_a_new_on_though_no_off_was_seen_between(comp):
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+    c.run(on(c, want=7), answers(c, seen), lambda: (at_one(c), off(c)(), on(c)()), answers(c, seen))
+    assert seen == [(0, 0, True, False), (1, 1000.0, True, True)]
+
+
+def test_a_new_number_while_on_brings_its_own_map(comp):
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+    c.run(lambda: (at_one(c), on(c)()), answers(c, seen), lambda: (c.write(MACHINE + OTHER), on(c)()), lambda: None, answers(c, seen))
+    assert seen == [(1, 1000.0, True, True), (1, 2000.0, True, True)]
+
+
+def test_an_on_that_names_nothing_is_none(comp):
+    """The enable alone, and a number dealt with before."""
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+    c.run(lambda: c.hal.__setitem__("enable-in", 1), answers(c, seen), on(c), off(c),
+          lambda: c.hal.__setitem__("enable-in", 1), answers(c, seen))
+    assert seen == [(0, 0, True, False), (0, 0, True, False)]
+    assert "this ON names no map" in c.said.getvalue()
+
+
+def test_a_message_half_written_is_not_dealt_with(comp):
+    """An ON's number before its enable, an OFF's fall before its number, an
+    OFF's number under an enable read before it."""
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+
+    def set_(number, enable):
+        def step():
+            at_one(c)
+            c.want, c.number, c.hal["enable-in"] = zlib.crc32(c.file.read_bytes()), number, enable
+        return step
+    c.run(set_(3, 0), answers(c, seen), set_(3, 1), answers(c, seen), set_(4, 1), answers(c, seen), set_(4, 0), answers(c, seen))
+    assert seen == [(0, 0, False, False), (1, 1000.0, True, True), (1, 1000.0, False, True), (0, 0, True, False)]
+
+
+def test_an_on_written_while_it_is_read_is_whole_in_the_next_turn(comp):
+    """Whichever of its pins this turn saw."""
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+    plain, once = c.pins["webui-safety.compensation-number"], [True]
+
+    def number():
+        got = plain()
+        if once and c.hal["on-done"]:
+            once.clear()
+            on(c)()
+        return got
+
+    def arm():
+        at_one(c)
+        c.pins["webui-safety.compensation-number"] = number
+    c.run(off(c), arm, lambda: None, answers(c, seen))
+    assert seen == [(1, 1000.0, True, True)] and not once
+    assert "names no map" not in c.said.getvalue()
+
+
+def test_an_off_is_answered_though_nothing_was_on(comp):
+    """What the gateway waits for before an ON."""
+    c, seen = comp(), []
+    c.run(off(c), answers(c, seen), off(c), answers(c, seen))
+    assert seen == [(0, 0, True, False)] * 2
+
+
+def test_without_the_watchdogs_pins_nothing_goes_on_and_nothing_ends(comp):
+    c, seen = comp(), []
+    c.pins = {}
+    c.write(MACHINE + PLANE)
+    c.run(on(c), lambda: seen.append((c.hal["enable-out"], c.hal["on-done"], "gone" in c.hal)))
+    assert seen == [(0, 0, False)]
+    assert c.said.getvalue().count("no number from the gateway") == 1
+
+
+def written(c):
+    """Every write of these pins, in order."""
+    order, plain = [], c.hal.__class__.__setitem__
+
+    class Watched(c.hal.__class__):
+        def __setitem__(self, k, v):
+            if k in ("map-on", "on-done", "on-count", "enable-out") and (k != "enable-out" or v != self[k]):
+                order.append((k, bool(v)))
+            plain(self, k, v)
+    return order, lambda: setattr(c.hal, "__class__", Watched)
+
+
+def test_the_number_is_away_while_its_answer_is_written(comp):
+    """Who finds the same number before and after the map read one answer."""
+    c = comp()
+    c.write(MACHINE + PLANE)
+    order, watch = written(c)
+    c.run(watch, on(c), lambda: None)
+    assert order[:3] == [("on-done", False), ("map-on", True), ("on-done", True)]
+
+
+def test_each_time_z_may_move_is_counted_before(comp):
+    """surface_scan.ngc's proof (Codex R824 MT824-01): not a change of method,
+    not an ON that found no map."""
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+    order, watch = written(c)
+
+    def look():
+        seen.append(c.hal["on-count"])
+    c.run(watch, on(c, want=7), look, off(c), on(c), look, lambda: c.hal.__setitem__("method", 0), look, off(c), on(c), look)
+    assert seen == [0, 1, 1, 2]
+    assert [o for o in order if o[0] in ("on-count", "enable-out")] == [
+        ("on-count", True), ("enable-out", True), ("enable-out", False)] * 2
+
+
+def test_the_grid_is_made_once_for_one_file_and_method(comp):
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+    c.run(on(c), lambda: seen.append(c.hal["grid-version"]), off(c), on(c), lambda: seen.append(c.hal["grid-version"]),
+          off(c), lambda: c.write(MACHINE + OTHER), on(c), lambda: seen.append(c.hal["grid-version"]))
+    assert seen == [1, 1, 2]
+
+
 def test_the_old_reading_only_when_it_is_asked_for(comp):
     c, seen = comp("legacy"), []
     c.write(PLANE)
-    c.run(on(c), lambda: c.hal.update({"x-pos": 110.0, "y-pos": 205.0}), lambda: seen.append(round(c.hal["counts"] * c.hal["scale"], 3)))
+    c.run(lambda: c.hal.__setitem__("enable-in", 1), lambda: c.hal.update({"x-pos": 110.0, "y-pos": 205.0}), lambda: seen.append(round(c.hal["counts"] * c.hal["scale"], 3)))
     assert seen == [1.0]
     with pytest.raises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
         comp("legcy").mod.Compensation()

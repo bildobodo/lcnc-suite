@@ -13,6 +13,7 @@ import ast
 import asyncio
 import contextlib
 import dataclasses
+import itertools
 import json
 import os
 import tempfile
@@ -186,7 +187,8 @@ HAL_SITES = {
     ("_hal_send", "ws_endpoint.status_loop"): (1, "the confirmation taken back: its request is gone"),
     ("_hal_write", "_admitted_hal_call"): (1, "command"),
     ("_admitted_hal_call", "_admitted_hal_write.send"): (1, "command"),
-    ("_admitted_hal_write", "_cmds_files_and_probing"): (5, "command (the compensation's ON may send its OFF first)"),
+    ("_admitted_hal_write", "_cmds_files_and_probing"): (2, "command"),
+    ("_admitted_hal_write", "_comp_send"): (1, "command: the compensation's ON or OFF"),
     ("_reader_request", "_reader_configure_extra_pins"): (2, "sets up what is read"),
     ("_reader_request", "_comp_reload"): (1, "follow-up comp_reload"),
     ("_reader_request", "_halshow_value_snapshot"): (1, "reads"),
@@ -1781,6 +1783,13 @@ class TestATableThatHangs(_Tools):
 class TestHalOutputs(_Right):
     """Plan v5 §8: HAL messages ask the same right as NML."""
 
+    def setUp(self):
+        super().setUp()
+        for name, value in (("_comp_open", None), ("_comp_count", itertools.repeat(4))):
+            p = mock.patch.object(gateway, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
     def behind_the_lock(self, msg, revoke=True):
         """`msg` waits for the lock; the disarm lands before it gets it."""
         out = []
@@ -1807,7 +1816,7 @@ class TestHalOutputs(_Right):
         return out[0]
 
     CASES = (({"cmd": "estop_reset"}, [{"trip_reset": True}, {"connected": True}]),
-             ({"cmd": "set_compensation", "enable": False}, [{"compensation_enable": False}]),
+             ({"cmd": "set_compensation", "enable": False}, [{"compensation_enable": False, "compensation_number": 8}]),
              ({"cmd": "shutdown"}, [{"shutdown": "web UI shutdown"}]))
 
     def test_disarmed_at_the_lock_nothing_leaves(self):
@@ -1829,16 +1838,19 @@ class TestHalOutputs(_Right):
         """The thread's LAST question: the disarm lands after every other
         check of the HAL write was passed."""
         status = dict(compensation_method=1, eoffset_enabled=False)
-        for msg in ({"cmd": "set_compensation", "enable": False}, {"cmd": "set_compensation", "enable": True},
-                    {"cmd": "set_compensation_method", "method": 1}):
-            with self.subTest(**msg):
+        on, off = {"cmd": "set_compensation", "enable": True, "map": 7, "earlier": False}, [
+            {"compensation_enable": False, "compensation_number": 8}]
+        # `gone`: what has left when the disarm lands (the ON sends its OFF first)
+        for msg, gone in (({"cmd": "set_compensation", "enable": False}, []), (on, []), (on, off),
+                          ({"cmd": "set_compensation_method", "method": 1}, [])):
+            with self.subTest(**msg, gone=len(gone)):
                 self.hal.clear()
                 self.writer.armed, self.writer.armed_link = True, gateway.link()
                 real, asked = gateway._link_is_current, []
 
-                def current(lk, real=real, asked=asked):
+                def current(lk, real=real, asked=asked, gone=gone):
                     out = real(lk)
-                    if threading.current_thread() is not threading.main_thread() and not asked:
+                    if threading.current_thread() is not threading.main_thread() and not asked and self.hal == gone:
                         asked.append(lk)
                         # as _revoke does, from the thread: single assignments
                         self.writer.revocation += 1
@@ -1849,11 +1861,15 @@ class TestHalOutputs(_Right):
                             state=types.SimpleNamespace(rotary_at_zero=True))), \
                         mock.patch.object(gateway, "_gate_on", lambda *_a: None), \
                         mock.patch.object(gateway, "check_command", lambda *_a, **_k: None, create=True), \
-                        mock.patch.object(gateway, "_surface_map_refusal", lambda: None), \
+                        mock.patch.object(gateway, "_surface_map_refusal", lambda *_a: None), \
+                        mock.patch.object(gateway, "_map_refusal", lambda *_a: None), \
+                        mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: {
+                            "z_eoffset_enable": False, "comp_on_done": 8 if self.hal else 5}), \
                         mock.patch.object(gateway, "require_no_rotary_tilt", lambda: None):
                     r = self.act(msg, **status)
                 self.assertTrue(asked, r)
-                self.assertEqual((r, self.hal), ({"ok": False, "error": NOT_ARMED}, []))
+                self.assertEqual((r, self.hal), ({"ok": False, "error": NOT_ARMED}, gone))
+                self.assertIsNone(gateway._comp_open, "an ON that never left is not open")
 
     def test_a_reset_cut_after_its_pulse_says_so(self):
         with mock.patch.object(gateway, "_estop_hold", True):

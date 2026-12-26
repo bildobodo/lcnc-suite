@@ -363,7 +363,8 @@ def receiver(tracker, *, strip=False, clock=None):
         "_trace": SimpleNamespace(emit=lambda *a, **k: calls.append(("emit", a, tuple(sorted(k))))),
         "_hb_gap": tracker,
     }
-    exec(compile(ast.Module(body=[fn], type_ignores=[]), str(WATCHDOG), "exec"), state)
+    helpers = [_function(_watchdog_tree(), name) for name in ("_u32", "_compensation")]
+    exec(compile(ast.Module(body=[*helpers, fn], type_ignores=[]), str(WATCHDOG), "exec"), state)
     state["calls"] = calls
     return state
 
@@ -387,7 +388,7 @@ def _frames():
         (33, {"heartbeat": False}),
         (5, {"tool_changed": True}),
         (5, '{"heartbeat": tru'),            # a cut frame: dropped as bad json
-        (5, {"compensation_enable": True, "compensation_method": 1}),
+        (5, {"compensation_enable": True, "compensation_number": 7, "compensation_map": 3, "compensation_method": 1}),
         (33, {"heartbeat": True}),
         (33, {"heartbeat": True}),           # a repeated True is a receipt too
         (5, {"trip_reset": True}),

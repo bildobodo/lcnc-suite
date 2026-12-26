@@ -2615,73 +2615,109 @@ _surface_side: SideRead[Optional[Tuple[list, bytes]]] = SideRead("surface points
 # The scan → the map (surface map stage 1, surface_map.py). The scan's file is
 # looked at when the interpreter comes to rest — after a scan that ended or was
 # aborted, whoever started it — and once per connection; what is no complete
-# scan leaves the map as it is.
+# scan leaves the map as it is. Whether its heights were read under the
+# compensation stands in the file, point by point: nothing seen here decides it.
 _SCAN_SESSION = uuid.uuid4().hex[:12]   # this gateway's life
 _homings = 0                            # how often it saw the machine become homed
 _was_homed: Optional[bool] = None
-#: the file last looked at (id), for which connection
-_scan_seen: Tuple[Optional[int], Optional[str]] = (None, None)
+_scan_link: Optional[int] = None        # the connection the next three belong to
+#: the file there when the connection, or the newest run, began (id): no end
+#: seen since is its end, so the homing it was made under is not known.
+#: ANY_SCAN: whichever is there (that look failed, or an end was missed)
+_scan_there: Optional[str] = None
+_scan_seen: Optional[str] = None        # the file last looked at (id)
 _scan_idle: Optional[bool] = None
-_scan_owed = False      # the interpreter came to rest and the file was not looked at since
+#: the session at the OLDEST rest the file was not looked at since; None: none.
+#: Taken there, not at the look: a homing between them is a later one
+_scan_owed: Optional[str] = None
+#: a new, whole scan that waits for the compensation to be off: its id and session
+_scan_waits: Optional[Tuple[Optional[str], str]] = None
+_scan_begins = False    # a run began: which file is there is still to be asked
 _scan_looks = False     # a look runs
-_scan_under_comp = False    # Z was compensated at some time since the interpreter last left its rest
 
 
 def _map_session() -> str:
     """What a map was made under. Machine coordinates are those of ONE homing:
-    under another session the part, or the machine's zero, may lie elsewhere."""
-    return f"{_SCAN_SESSION}.{_homings}"
+    under another session the part, or the machine's zero, may lie elsewhere.
+    Another connection is another session: nobody watched between them."""
+    lk = current_link()
+    return f"{_SCAN_SESSION}.{lk.seq if lk is not None else '-'}.{_homings}"
 
 
 def _homing_sent() -> None:
     """Home went out from here. Counted at the command too: a machine that
     homes in place is unhomed for less than a status cycle."""
-    global _homings
+    global _homings, _scan_there
     _homings += 1
+    if _scan_idle is False:     # nothing homes under a run: its end was missed, and the next one is another's
+        _scan_there = _surface_map.ANY_SCAN
 
 
-def _scan_step(idle: bool, homed: Optional[bool], comp_on: bool) -> None:
+def _scan_step(idle: bool, homed: Optional[bool]) -> None:
     """Once per status cycle."""
-    global _homings, _was_homed, _scan_idle, _scan_owed, _scan_looks, _scan_under_comp
-    if homed is True and _was_homed is False:
-        _homings += 1
-    if homed is not None:
-        _was_homed = homed
-    if not idle:
-        _scan_under_comp = comp_on or (_scan_under_comp and _scan_idle is False)
-    _scan_owed, _scan_idle = _scan_owed or (idle and _scan_idle is False), idle
+    global _was_homed, _scan_idle, _scan_owed, _scan_begins, _scan_looks
+    if homed is True and _was_homed is not True:    # not read is not seen: it may have been homed there
+        _homing_sent()
+    _was_homed = homed
+    if idle and _scan_idle is False and _scan_owed is None:
+        _scan_owed = _map_session()
+    if not idle and _scan_idle is not False:
+        _scan_begins = True
+    _scan_idle = idle
     lk, ini = current_link(), getattr(_stat_now(), "ini_filename", None)
-    first = lk is not None and _scan_seen[0] != lk.seq
-    if lk is None or not ini or not idle or _scan_looks or not (_scan_owed or first):
+    if lk is None or not ini or _scan_looks:
         return
-    # found there: its end was not seen from here
-    found, _scan_owed, _scan_looks = not _scan_owed, False, True
-    register_bg_task(asyncio.create_task(_look_at_scan(
-        lk, os.path.dirname(ini), None if first else _scan_seen[1], found, comp_on or _scan_under_comp or _comp_on_age() < _COMP_LOADS_S)))
+    if not (_scan_link != lk.seq or _scan_begins or (idle and (_scan_owed is not None or (
+            _scan_waits is not None and _comp_is_off())))):
+        return
+    _scan_looks = True
+    register_bg_task(asyncio.create_task(_look_at_scan(lk, os.path.dirname(ini), idle)))
 
 
-async def _look_at_scan(lk: Link, folder: str, seen: Optional[str], found: bool, comp_on: bool) -> None:
-    global _scan_seen, _scan_looks
+async def _look_at_scan(lk: Link, folder: str, idle: bool) -> None:
+    global _scan_link, _scan_there, _scan_seen, _scan_owed, _scan_waits, _scan_begins, _scan_looks
+    silent = True
     try:
+        if _scan_link != lk.seq:
+            _scan_link, _scan_seen, _scan_waits, _scan_owed, _scan_begins = lk.seq, None, None, None, True
+        # (an end not looked at yet: the file is judged by the run before this one)
+        begins, _scan_begins = _scan_begins and _scan_owed is None, False
+        if begins:
+            _scan_there = _surface_map.ANY_SCAN
+            there = await asyncio.to_thread(_surface_map.scan_id_in, folder)
+            # a scan that waits keeps the session of its own end
+            _scan_there = None if _scan_waits is not None and there == _scan_waits[0] else there
+            if not idle:
+                return      # … and looked into at the next rest
+        # the oldest of the rests it may be from: which one made it is not known
+        owed, waited = _scan_owed, _scan_waits
+        _scan_owed = None
+        session = waited[1] if waited is not None else owed if owed is not None else ""
+        silent = waited is None and owed is None
         unit = safe_get("linear_units", None)
         if not unit:
             raise RuntimeError("machine unit not read")
-        # one found at the connection: nobody here saw the homing it was made under
-        got = await asyncio.to_thread(_surface_map.take_scan, folder, float(unit), "" if found else _map_session(),
-                                      seen, time.time(), found=found, comp_on=comp_on)
-        _scan_seen = (lk.seq, got.scan_id)
+        got = await asyncio.to_thread(_surface_map.take_scan, folder, float(unit), session, _scan_seen, time.time(),
+                                      there=_scan_there, hold=not _comp_is_off())
+        if got.waits:
+            _scan_waits = got.scan_id, "" if got.found else session
+            return
+        _scan_seen, _scan_waits = got.scan_id, None
+        silent = silent or got.found      # nobody just scanned
+        if _scan_there == _surface_map.ANY_SCAN:
+            _scan_there = got.scan_id
         if got.made:
             _trace.emit("surface.map_made", points=got.made, scan=got.scan_id)
             _err_notices.append((_PROBE_TURN_KIND, f"Surface scan complete — {got.made} points"))
             _surface_scan_ended()
         elif got.why:
-            _trace.emit("surface.scan_refused", level="warn", why=got.why, scan=got.scan_id, found=found)
-            if not found:       # nobody just scanned
+            _trace.emit("surface.scan_refused", level="warn", why=got.why, scan=got.scan_id, found=got.found)
+            if not silent:
                 _err_notices.append((_ERR_NOTICE_KIND, got.why))
     except Exception as e:  # noqa: BLE001 - named; the map stands as it was
-        _scan_seen = (lk.seq, _scan_seen[1])
+        _scan_there = _surface_map.ANY_SCAN     # its rest is over: a later look no longer knows whose it was
         _trace.emit_exc("surface.scan_look_failed", e)
-        if not found:
+        if not silent:
             _err_notices.append((_ERR_NOTICE_KIND, "Surface scan not read — map unchanged"))
     finally:
         _scan_looks = False
@@ -2758,46 +2794,68 @@ def _surface_map_status() -> Optional[Dict[str, Any]]:
     got = _look(_map_side, _surface_key(ini)).value if ini else None
     if got is None:
         return None
-    return {"at": got["at"], "points": got["points"], "fixture": got["fixture"], "zero_z": got["zero"][2],
+    return {"id": got["id"], "at": got["at"], "points": got["points"], "fixture": got["fixture"], "zero_z": got["zero"][2],
             "earlier": got["session"] != _map_session()}
 
 
 _surface_map_now: Dict[str, Any] = {"v": None}    # the cycle's, as every frame carries it
 _NO_MAP = "No complete surface map — scan first"
 _MAP_COMES = "Surface scan being read — try again"
-#: When ON was sent (monotonic) and no OFF since. compensation.py ends an ON
-#: it finds no usable file for and waits for a new one: a pin still TRUE is none.
-_comp_on_sent: Optional[float] = None
-#: s: a few of compensation.py's turns (0.05 s), for it to see the OFF between
-_COMP_EDGE_S = 0.2
-#: s: an ON this young may still be loading its map (its pin rises after it):
-#: no OFF is put before a second one, and no map changes under it
-_COMP_LOADS_S = 3.0
+_MAP_CHANGED = "Surface map changed — look at it again"
+_MAP_EARLIER = "Homed since the scan — confirm the map again"
+_COMP_STILL_ON = "Compensation is not off yet — try again"
+_COMP_NOT_READ = "Compensation state not read — try again"
+_COMP_NOT_THERE = "Compensation not loaded in LinuxCNC, or an older one"
+_COMP_SILENT = "Compensation does not answer — try again"
+_COMP_NOT_ON = "Compensation not switched on — map changed or unreadable"
+#: What switches the compensation is ONE message to hal_watchdog.py: a number —
+#: odd for an ON, even for an OFF — and with an ON the map it is for.
+#: compensation.py applies that very file or none, however late it gets to it,
+#: and answers with the number. The last one sent and not answered: it ends with
+#: its answer or with a later one's, never by the clock, a delivery or another
+#: connection (Codex R823 MT-I311, R824 MT824-02).
+_comp_open: Optional[int] = None
+_comp_count = itertools.count(int(uuid.uuid4()) % 2**30 + 1)     # another gateway names others
+#: how long an ON waits for the answer to the OFF before it. It decides
+#: nothing: given up, only that OFF is on its way
+_COMP_ANSWER_S = 3.0
 
 
-def _comp_on_age() -> float:
-    return math.inf if _comp_on_sent is None else time.monotonic() - _comp_on_sent
+def _comp_is_off() -> bool:
+    """Z takes no map and no ON is on its way: another map may lie there now.
+    Not read is not off."""
+    snap = _reader_fresh_snapshot()
+    return _comp_open is None and snap is not None and snap.get("z_eoffset_enable") is False and not snap.get("comp_map_on")
 
 
-def _book_comp_on(delivered: Any) -> None:
-    global _comp_on_sent
-    if delivered is not False:
-        _comp_on_sent = time.monotonic()
+def _comp_open_step() -> None:
+    """Once per status cycle: the answer to what was sent."""
+    global _comp_open
+    snap = _reader_fresh_snapshot()
+    if _comp_open is None or snap is None or snap.get("comp_on_done") != _comp_open:
+        return
+    on, _comp_open = _comp_open % 2 == 1, None
+    if on and not snap.get("comp_map_on"):
+        _trace.emit("comp.on_refused", level="warn")
+        _err_notices.append((_ERR_NOTICE_KIND, _COMP_NOT_ON))
 
 
-def _book_comp_off(delivered: Any) -> None:
-    global _comp_on_sent
-    if delivered is True:
-        _comp_on_sent = None
+def _surface_map_refusal(want: int, asked: bool) -> Optional[str]:
+    """At the write that switches the compensation ON: the map the operator
+    saw is the one every client is shown, and none is on its way. `asked`: the
+    dialog asked for the part of an earlier homing. No file is read under the
+    command lock; compensation.py applies the file of this name or none."""
+    return _MAP_COMES if _scan_looks or _scan_owed is not None or _scan_waits is not None else _map_refusal(want, asked)
 
 
-def _surface_map_refusal() -> Optional[str]:
-    """At the write that switches the compensation ON: the map every client is
-    shown, and none on its way. No file is read under the command lock;
-    compensation.py judges the one it loads and stays OFF for any other."""
-    if _scan_looks or _scan_owed:
-        return _MAP_COMES
-    return _NO_MAP if _surface_map_now["v"] is None else None
+def _map_refusal(want: int, asked: bool) -> Optional[str]:
+    """… of the map alone."""
+    now = _surface_map_now["v"]
+    if now is None:
+        return _NO_MAP
+    if now["id"] != want:
+        return _MAP_CHANGED
+    return _MAP_EARLIER if now["earlier"] and not asked else None
 
 
 def _look(side: SideRead[_T], key: Any) -> side_read.Answer[_T]:
@@ -3464,7 +3522,8 @@ async def _status_poller():
             _coord_serve_drains(polled_link, not_drained)
 
             with _PARTS.part("surface data"):
-                _scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed, _reader_get("z_eoffset_enable") is True)
+                _comp_open_step()
+                _scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed)
                 _surface_step()
             with _PARTS.part("compensation data"):
                 _surface_map_now["v"] = _surface_map_status()
@@ -16395,6 +16454,9 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "Compensation not sent — on or off missing"}
         if enable:
             require_no_rotary_tilt()
+            want, asked = msg.get("map"), msg.get("earlier")
+            if not isinstance(want, int) or isinstance(want, bool) or not isinstance(asked, bool):
+                return {"ok": False, "error": "Compensation not sent — its map is missing"}
 
             def comp_admit() -> Optional[str]:
                 # ON on a current read (admission package stage 1, R647
@@ -16405,16 +16467,9 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
                 why = _gate_on("ready", read, armed)
                 if why:
                     return why
-                return _surface_map_refusal() if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
+                return _surface_map_refusal(want, asked) if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
             try:
-                if _COMP_LOADS_S <= _comp_on_age() < math.inf and _reader_get("z_eoffset_enable") is False:
-                    # an ON the component ended (no usable map): the pin still
-                    # stands TRUE, and only an edge is a new ON
-                    edge = await _admitted_hal_write({"compensation_enable": False}, lambda: None, _book_comp_off)
-                    if edge is not True:
-                        return _compensation_reply("compensation.enable", edge, enable=True)
-                    await asyncio.sleep(_COMP_EDGE_S)
-                delivered = await _admitted_hal_write({"compensation_enable": True}, comp_admit, _book_comp_on)
+                delivered = await _comp_switch_on(comp_admit, want, asked)
             except _NOT_WRITTEN as refused:
                 _trace.emit("compensation.enable_refused", level="warn", reason=str(refused))
                 return {"ok": False, "error": str(refused)}
@@ -16422,7 +16477,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         try:
             # OFF asks no machine state (the safe direction) — but the
             # command's right like every output (stage 3a plan v5 §8)
-            delivered = await _admitted_hal_write({"compensation_enable": False}, lambda: None, _book_comp_off)
+            delivered = await _comp_send(False, lambda: None)
         except _NOT_WRITTEN as refused:
             _trace.emit("compensation.disable_refused", level="warn", reason=str(refused))
             return {"ok": False, "error": str(refused)}
@@ -18814,6 +18869,64 @@ async def _admitted_hal_write(payload: Dict[str, Any], admit: Callable[[], Optio
             book(delivered)
         return delivered
     return await _thread_to_end(asyncio.ensure_future(send()))
+
+
+async def _comp_send(on: bool, admit: Callable[[], Optional[str]], want: Optional[int] = None) -> Any:
+    """The compensation ON (for the map `want`) or OFF; open from BEFORE its
+    write's thread until compensation.py answers its number. Nothing awaited
+    before that: what the caller asked right before is still so."""
+    global _comp_open
+    before, number = _comp_open, 2 * next(_comp_count) % 2**32 + on
+    _comp_open = number
+    left = False
+
+    def book(delivered: Any) -> None:
+        nonlocal left
+        left = delivered is not False       # not known whether it left: it may be acted on
+    message: Dict[str, Any] = {"compensation_enable": on, "compensation_number": number}
+    if on:
+        message["compensation_map"] = want
+    try:
+        return await _admitted_hal_write(message, admit, book)
+    finally:
+        if not left and _comp_open == number:
+            _comp_open = before
+
+
+async def _comp_switch_on(admit: Callable[[], Optional[str]], want: int, asked: bool) -> Any:
+    """Compensation ON for the map `want`. An OFF goes first and is answered:
+    all that was sent before it is dealt with, and the enable was seen low. Only
+    then the ON, admitted whole at its write. Returns the delivery, or raises
+    _WriteRefused with the compensation off."""
+    snap = _reader_fresh_snapshot()
+    if snap is None or snap.get("z_eoffset_enable") is None:
+        raise _WriteRefused(_COMP_NOT_READ)
+    if snap["z_eoffset_enable"] is not False:
+        raise _WriteRefused(_COMP_STILL_ON)
+    why = _map_refusal(want, asked)
+    if why:
+        raise _WriteRefused(why)
+    off = await _comp_send(False, lambda: None)
+    if off is not True:
+        return off
+    number, until = _comp_open, time.monotonic() + _COMP_ANSWER_S
+    while _comp_open is not None and _comp_open == number:
+        if time.monotonic() > until:
+            snap = _reader_fresh_snapshot()
+            there = snap is not None and snap.get("comp_on_done") is not None
+            _trace.emit("comp.no_answer", level="warn", there=there)
+            raise _WriteRefused(_COMP_SILENT if there else _COMP_NOT_THERE)
+        await asyncio.sleep(0.02)
+        _comp_open_step()
+    # from here to the write's booking nothing is awaited: no scan becomes the
+    # map in between, and one being read refuses
+    snap = _reader_fresh_snapshot()
+    if _comp_open is not None or snap is None or snap.get("z_eoffset_enable") is not False:
+        raise _WriteRefused(_COMP_STILL_ON)
+    why = _surface_map_refusal(want, asked)
+    if why:
+        raise _WriteRefused(why)
+    return await _comp_send(True, admit, want)
 
 
 def _step_start_refusal(armed: bool) -> Optional[str]:

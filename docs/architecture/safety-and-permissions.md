@@ -2608,37 +2608,57 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
 ### The surface map: only a complete scan, fixed at the machine (surface map stage 1; plan v3)
 
 - **The scan writes a file of its own** (`probe-scan.txt`): the grid asked for, the zero, rotation and unit it
-  was taken under, one line per contact, one `# miss` per point that touched nothing. `surface_map.take_scan`
+  was taken under, one line per contact, one `# miss` per point that touched nothing, `# end`. `surface_map.take_scan`
   reads it at the edge "a program or MDI ran → idle" and once per connection, and makes the map
-  (`probe-results.txt`, atomic) ONLY of a complete one: every point asked for, once, within 0.05 mm of its place.
-  Anything else leaves the map as it was, byte for byte, and says why ("Scan incomplete — 14 of 25 points, map
-  unchanged"). The routine's end message decides nothing any more.
+  (`probe-results.txt`, atomic) ONLY of a complete one: every point asked for, once, within 0.05 mm of its place,
+  the end mark behind the last. Anything else leaves the map as it was, byte for byte, and says why ("Scan incomplete
+  — 14 of 25 points, map unchanged"). The routine's end message decides nothing any more.
+- **The file proves that Z was not compensated** (Codex R823 MT-I310, R824 MT824-01), whoever looks at it and when.
+  The routine stops at its start while Z is compensated and notes `compensation.on-count`, which the component raises
+  BEFORE each time it lets Z be moved. Behind each contact it reads again: off, no offset left AND the same count
+  = nothing moved Z at the contact or before it → the line's fourth number is 0, else 1. One 1, or no fourth number,
+  and the scan is no map ("Compensation was on — scan not used, map unchanged"). An offset switched off and drained
+  between the contact and the reading shows in the count. It holds for a call typed as MDI too. Without
+  `compensation.py` (or with an older one) the pin is missing and LinuxCNC refuses the routine before its first move.
 - **Where the map lies.** Its X/Y are MACHINE coordinates of the tool tip; `compensation.py` reads the tip's place
   itself (`actual_position − tool_offset`), so no zero, G92, G52, rotation or fixture — from the panel, a program
   or MDI, the compensation ON or not — moves it. Its heights stand over the Z zero and FOLLOW it: a deliberately
   lower Z works as it reads. The HAL file needs no change (`compensation.x-pos` / `y-pos` are read for a
   head-less file only).
-- **What may be switched on.** `set_compensation` ON needs the frame's `surface_map` (`_surface_map_refusal`, "No
-  complete surface map — scan first"), judged at the write on the map the clients are shown; no file is read under
-  the command lock. `compensation.py` holds itself OFF for a file
-  without the head `# map 1 machine`, a broken one or none, and lives on. Such an ON is OVER (it used to wait and
-  would have moved Z by itself once a map came): only a new edge is a new ON, so the gateway sends OFF first when
-  its last ON is older than 3 s and not what the pin shows (`_comp_on_sent`, `_COMP_LOADS_S` — a younger one may
-  still be loading its map, and an OFF would dip Z); the word `legacy` as its third argument
-  applies a head-less file over the work position as before.
-- **No map changes under an ON.** A scan run while Z was compensated is not used ("Compensation was on — scan not
-  used, map unchanged": its heights hold the offset) and is put aside as `probe-scan-refused.txt` — it is complete,
-  and the next start would take it —, and no ON goes out while a scan's file is being read.
+- **What may be switched on.** `set_compensation` ON names the map its dialog showed (`map`, the frame's
+  `surface_map.id`: the CRC32 of the whole file, never 0) and whether the dialog asked for the part (`earlier`).
+  Judged at the write (`_surface_map_refusal`): a map there ("No complete surface map — scan first"), the same one
+  ("Surface map changed — look at it again"), the question asked if it is due ("Homed since the scan — confirm the map
+  again"), no scan being read. No file is read under the command lock. `compensation.py` holds itself OFF for a file
+  without the head `# map 1 machine`, a broken one or none, and lives on; the word `legacy` as its third argument
+  applies a head-less file over the work position, and an ON that names nothing, as before.
+- **An ON is ONE message** (Codex R824 MT824-02): `{compensation_enable, compensation_number, compensation_map}` to
+  `hal_watchdog.py`, which writes map, number, enable — an OFF: enable, number — to its own pins; `compensation.py`
+  reads them by name (no net, no HAL file changes). Numbers are odd for an ON, even for an OFF. The component reads the
+  file once and applies exactly the map the number came with, or none, however late it gets to it; it answers with
+  `on-done` (the number) and `map-on` (what moves Z, 0 = nothing), the number away while it writes; the reader takes
+  the two only between two equal numbers. Nothing is prepared beforehand, so nothing prepared can switch on.
+  Order of an ON: Z read as off → the map judged → an OFF, which must be ANSWERED (all sent before it is dealt with,
+  the enable was seen low; none within 3 s: "Compensation does not answer — try again", with only that OFF on its way)
+  → judged again and reserved in one step → the ON, admitted at its write. `_comp_open` = the last number not
+  answered; it ends with an answer alone, never by a clock, a delivery or another connection. A number lost for good
+  (the watchdog restarted) is overtaken by the next ON's own OFF.
+- **No map changes under an ON.** A whole new scan waits until Z is read as off and no number is open
+  (`_comp_is_off`), and no ON goes out while a scan's file is being read.
   Another method while on makes the grid anew from the points Z is moved by, never from the file.
-- **What the page says.** `surface_map` = `{at, points, fixture, zero_z, earlier}` or null. The switch-on dialog
-  names only what changed since the scan (`surfaceMapView.mapNotes`): the Z zero moved, another fixture is active,
+- **What the page says.** `surface_map` = `{id, at, points, fixture, zero_z, earlier}` or null. The switch-on dialog
+  speaks of the map it was opened for, its ON names that one, and it says only what changed since the scan (`surfaceMapView.mapNotes`): the Z zero moved, another fixture is active,
   or `earlier` — the map is older than the last homing or this gateway (`_map_session`): machine coordinates hold
   for the homing they were taken under. A homing counts when a status cycle saw it AND when Home went out from here
   (a machine that homes in place is unhomed for less than a cycle); a map made of a scan found at the connection is
   `earlier` from the start. None of them refuses. The 3D view hangs the surface in the work group at
   machine X/Y, its height at the live Z zero (`surfaceController.place`).
+- **Whose scan it is.** The session is the gateway's life, the connection and the homings, taken at the run's END,
+  not at the look. The file there when a run BEGINS is not that run's; a homing seen or sent while a run seems to go on
+  means an end was missed; both, a look that failed and the first look of a connection make the map `earlier`.
 - **Limits.** Nothing knows whether the part was moved in the vice, nor of a homing in place started past the
-  WebUI (a pendant on halui) between two status cycles. The map is a 3-axis feature as before.
+  WebUI (a pendant on halui) between two status cycles. A HAL file of its own that moves Z by something else than
+  `compensation.enable-out` is seen only while it does. The map is a 3-axis feature as before.
 
 ### The last screen: the HAL heartbeat ends 3 s after the last sign of life (operator 2026-12-16; Codex R708)
 

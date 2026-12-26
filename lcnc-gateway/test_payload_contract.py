@@ -73,7 +73,7 @@ VALID = {
                                  "rev": "0" * 64, "memory": "f" * 64}, "removed": [0, 7]},
     "tool_change": {"tool_number": 5},
     "tool_measure": {"tool": 5},
-    "set_compensation": {"enable": True},
+    "set_compensation": {"enable": True, "map": 3, "earlier": False},
     "set_compensation_method": {"method": 1},
     "set_params": {"sets": {"probe": {"3014": 1.0}}},
     "probe_run": {"routine": "probe_x_plus", "vars": {"3014": 1.0}},

@@ -86,7 +86,8 @@ class _Base(unittest.TestCase):
         gateway._skip_flag_unknown = False
         self.reader = ReaderStandIn(self, gateway, {"z_eoffset_enable": False})
         # a complete scan's map is there (test_surface_gateway.py: without)
-        self.enterContext(mock.patch.object(gateway, "_surface_map_refusal", lambda: None))
+        self.enterContext(mock.patch.object(gateway, "_surface_map_refusal", lambda *_a: None))
+        self.enterContext(mock.patch.object(gateway, "_map_refusal", lambda *_a: None))
         coord_fixture.interim(self)
         if self.records_out:
             coord_fixture.without_records(self)
@@ -114,7 +115,8 @@ class _Base(unittest.TestCase):
         calls = []
 
         def fake(req):
-            calls.append(dict(req))
+            calls.append({k: v for k, v in req.items() if k != "compensation_number"})
+            self.reader.compensation(req)
             return True
         p = mock.patch.object(gateway, "_hal_write", fake)
         p.start()
@@ -510,19 +512,27 @@ class TestKinsMode(_Base):
 # 5. The compensation's HAL writes, admitted in their thread (R647 MT647-02)
 # ---------------------------------------------------------------------------
 class TestCompensation(_Base):
+    """An ON sends an OFF first and waits for its answer; what is asked here is
+    the ON's own write, the one that lets Z take the map."""
+    ON = {"cmd": "set_compensation", "enable": True, "map": 3, "earlier": False}
+    OFF_SENT = {"compensation_enable": False}
+    SENT = [OFF_SENT, {"compensation_enable": True, "compensation_map": 3}]
+
+    def assertNoOn(self, calls, why=None):
+        self.assertEqual([c for c in calls if c.get("compensation_enable")], [], why)
 
     def test_repro_tilted_since_the_snapshot(self):
         calls = self._hal_calls()
         current().stat.actual_position = (0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-        r = self._send({"cmd": "set_compensation", "enable": True}, rotary_at_zero=True)
-        self.assertEqual(calls, [], r)
+        r = self._send(self.ON, rotary_at_zero=True)
+        self.assertNoOn(calls, r)
         self.assertEqual(r["error"], gateway._COMP_TILT_REFUSAL)
 
     def test_switched_off_since_the_snapshot(self):
         calls = self._hal_calls()
         current().stat.enabled = False
-        r = self._send({"cmd": "set_compensation", "enable": True})
-        self.assertEqual(calls, [], r)
+        r = self._send(self.ON)
+        self.assertNoOn(calls, r)
         self.assertFalse(r["ok"])
 
     def test_off_stays_unchecked(self):
@@ -530,13 +540,13 @@ class TestCompensation(_Base):
         current().stat.actual_position = (0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         current().stat.enabled = False
         r = self._send({"cmd": "set_compensation", "enable": False})
-        self.assertEqual(calls, [{"compensation_enable": False}], r)
+        self.assertEqual(calls, [self.OFF_SENT], r)
         self.assertTrue(r["ok"])
 
     def test_on_unchanged_is_delivered(self):
         calls = self._hal_calls()
-        r = self._send({"cmd": "set_compensation", "enable": True})
-        self.assertEqual(calls, [{"compensation_enable": True}], r)
+        r = self._send(self.ON)
+        self.assertEqual(calls, self.SENT, r)
         self.assertEqual(r, {"ok": True})
 
     def test_on_whatever_poll_sees_the_change(self):
@@ -554,7 +564,8 @@ class TestCompensation(_Base):
 
         def run(n, change):
             calls.clear()
-            gateway._comp_on_sent = None
+            gateway._comp_open = None
+            self.reader.snapshot(z_eoffset_enable=False)
             raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
             real, box = raw.poll, {"polls": 0, "at": None}
 
@@ -566,10 +577,10 @@ class TestCompensation(_Base):
                         change()
                 return real(*a, **k)
             with mock.patch.object(raw, "poll", poll):
-                r = self._send({"cmd": "set_compensation", "enable": True}, rotary_at_zero=True)
+                r = self._send(self.ON, rotary_at_zero=True)
             return box, r
         box, r = run(0, None)
-        self.assertEqual((r, calls), ({"ok": True}, [{"compensation_enable": True}]))
+        self.assertEqual((r, calls), ({"ok": True}, self.SENT))
         total = box["polls"]
         self.assertGreaterEqual(total, 1)
         for what, change in changes:
@@ -577,7 +588,7 @@ class TestCompensation(_Base):
                 with self.subTest(change=what, poll=n):
                     box, r = run(n, change)
                     self.assertIsNotNone(box["at"], "the change never happened")
-                    self.assertEqual(calls[box["at"]:], [], (n, r))
+                    self.assertNoOn(calls[box["at"]:], (n, r))
                     self.assertFalse(r["ok"], (n, r))
 
     def test_on_with_a_change_during_the_declarations_read(self):
@@ -616,15 +627,16 @@ class TestCompensation(_Base):
                 calls.clear()
                 raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
                 gateway._kins_decl_cache = None
-                gateway._comp_on_sent = None
+                gateway._comp_open = None
+                self.reader.snapshot(z_eoffset_enable=False)
                 box.update(change=change, changed=False)
                 with mock.patch.object(linuxcnc, "ini", Ini):
-                    r = self._send({"cmd": "set_compensation", "enable": True}, rotary_at_zero=True)
+                    r = self._send(self.ON, rotary_at_zero=True)
                 if change is None:
-                    self.assertEqual((r, calls), ({"ok": True}, [{"compensation_enable": True}]))
+                    self.assertEqual((r, calls), ({"ok": True}, self.SENT))
                     continue
                 self.assertTrue(box["changed"], "the case did not happen")
-                self.assertEqual(calls, [], r)
+                self.assertNoOn(calls, r)
                 self.assertFalse(r["ok"], r)
 
     def test_repro_method_change_with_the_compensation_on_now(self):
@@ -1654,11 +1666,10 @@ class TestNoNewRefusalOnThreeAxes(_Base):
 
     def test_compensation_on_off_and_method(self):
         calls = self._hal_calls()
-        for msg in ({"cmd": "set_compensation", "enable": True},
-                    {"cmd": "set_compensation", "enable": False},
+        for msg in (TestCompensation.ON, {"cmd": "set_compensation", "enable": False},
                     {"cmd": "set_compensation_method", "method": 1}):
             self.assertEqual(self._send(msg), {"ok": True}, msg)
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 4)
 
     def test_resume(self):
         st = current().stat

@@ -262,6 +262,18 @@ def _build_snapshot() -> dict:
             _note_pin_ok(source)
         except Exception as e:
             _note_pin_fail(source, f"'{source}' failed: {e}")
+    # the compensation's answer is ONE thing: the number of the last ON or OFF it
+    # dealt with and the map that moves Z since (0: none). It takes the number
+    # away while it writes, so equal numbers around the map mean they belong
+    # together; else neither goes into this snapshot
+    try:
+        number = int(hal.get_value("compensation.on-done"))
+        which = int(hal.get_value("compensation.map-on"))
+        if number == int(hal.get_value("compensation.on-done")):
+            snap["comp_on_done"], snap["comp_map_on"] = number, which
+        _note_pin_ok("compensation.on-done")
+    except Exception as e:
+        _note_pin_fail("compensation.on-done", f"'compensation.on-done' failed: {e}")
     if _servo_joints:
         # ONE bracket: the monotonic clock, the servo clock, every joint's
         # pins, the servo clock again, the monotonic clock — all read HERE

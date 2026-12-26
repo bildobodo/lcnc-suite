@@ -3381,7 +3381,10 @@ def _comp_off(ctx, c) -> dict:
 
 
 def _comp_on(ctx, c, method: str) -> dict:
-    _comp_request(c, "set_compensation", enable=True)
+    m = c.surface_map
+    if not m:
+        raise Refused("no surface map in the status to switch on")
+    _comp_request(c, "set_compensation", enable=True, map=m["id"], earlier=m["earlier"])
     idx = nc.METHODS.index(method)
     return _comp_read(ctx, c, lambda st: st.get("eoffset_enabled") is True and st.get("comp_method") == idx)
 

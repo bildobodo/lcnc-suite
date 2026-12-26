@@ -191,7 +191,9 @@ export type WsCommand =
   | { cmd: "get_probe_results" }
   | { cmd: "get_comp_grid" }
   // Surface compensation
-  | { cmd: "set_compensation"; enable: boolean }
+  // ON names the map its dialog showed and whether it asked for the part of
+  // an earlier homing — both, or the gateway refuses; OFF needs neither
+  | { cmd: "set_compensation"; enable: boolean; map?: number; earlier?: boolean }
   | { cmd: "set_compensation_method"; method: number }
   // Tool change
   | { cmd: "confirm_tool_change"; request?: number }

@@ -5,13 +5,13 @@ import { mapNotes } from "./surfaceMapView";
 import { createSurfaceController } from "./viewer/surfaceController";
 import type { ViewerCtx } from "./viewer/viewerContext";
 
-const RAW = { at: new Date(2026, 11, 25, 17, 5).getTime() / 1000, points: 25, fixture: 1, zero_z: -30, earlier: false };
+const RAW = { id: 77, at: new Date(2026, 11, 25, 17, 5).getTime() / 1000, points: 25, fixture: 1, zero_z: -30, earlier: false };
 const map = (o: Partial<typeof RAW> = {}): SurfaceMap => parseSurfaceMap({ ...RAW, ...o })!;
 
 describe("the frame's surface_map", () => {
   it("is taken whole or not at all", () => {
-    expect(map()).toEqual({ at: RAW.at, points: 25, fixture: 1, zeroZ: -30, earlier: false });
-    for (const bad of [null, undefined, 1, {}, { ...RAW, zero_z: null }, { ...RAW, at: NaN }, { ...RAW, earlier: undefined }])
+    expect(map()).toEqual({ id: 77, at: RAW.at, points: 25, fixture: 1, zeroZ: -30, earlier: false });
+    for (const bad of [null, undefined, 1, {}, { ...RAW, zero_z: null }, { ...RAW, at: NaN }, { ...RAW, id: undefined }, { ...RAW, earlier: undefined }])
       expect(parseSurfaceMap(bad)).toBeNull();
   });
 });

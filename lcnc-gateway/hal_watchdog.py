@@ -58,6 +58,10 @@ try:
     comp.newpin("tool-changed", hal.HAL_BIT, hal.HAL_OUT)
     comp.newpin("compensation-enable", hal.HAL_BIT, hal.HAL_OUT)
     comp.newpin("compensation-method", hal.HAL_U32, hal.HAL_OUT)
+    # what the ON or OFF is and which map an ON is for; compensation.py reads
+    # both by name (no net, so no HAL file needs one)
+    comp.newpin("compensation-number", hal.HAL_U32, hal.HAL_OUT)
+    comp.newpin("compensation-map", hal.HAL_U32, hal.HAL_OUT)
     # Safety-trip detection: watches oneshot.0.out (HAL heartbeat watchdog).
     # Runs in this independent userspace process so edges are captured even
     # if the gateway itself is frozen during the FALSE window.
@@ -227,6 +231,29 @@ _wd_tick_agg = _trace.Aggregator(
     "wd.tick_summary", every=10, count_field="ticks", extra_fields=_wd_extras
 )
 
+def _u32(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and 0 < v < 2**32
+
+
+def _compensation(msg) -> None:
+    """The compensation ON or OFF, whole in ONE message: an ON brings its
+    number and its map, and is nothing without them. The enable rises last and
+    falls first, so compensation.py never meets a number whose ON was not
+    sent. Nothing here may raise: it would take the heartbeat with it."""
+    on, number, which = msg["compensation_enable"] is True, msg.get("compensation_number"), msg.get("compensation_map")
+    if on and not (_u32(number) and _u32(which)):
+        _trace.emit("wd.compensation_refused", level="warn")
+        return
+    if on:
+        comp["compensation-map"] = which
+    else:
+        comp["compensation-enable"] = False
+    if _u32(number):
+        comp["compensation-number"] = number
+    if on:
+        comp["compensation-enable"] = True
+
+
 def _consume_buf() -> None:
     """Parse every complete line in `buf` and drive the pins. Called for
     the admitted client on each recv AND right after admission (a gateway
@@ -290,7 +317,7 @@ def _consume_buf() -> None:
         if "tool_changed" in msg:
             comp["tool-changed"] = bool(msg["tool_changed"])
         if "compensation_enable" in msg:
-            comp["compensation-enable"] = bool(msg["compensation_enable"])
+            _compensation(msg)
         if "compensation_method" in msg:
             comp["compensation-method"] = int(msg["compensation_method"])
         if msg.get("trip_reset"):

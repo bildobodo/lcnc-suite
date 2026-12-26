@@ -1,7 +1,9 @@
 """The surface map: from a scan to what the compensation may apply.
 
 surface_scan.ngc writes a file of its own (SCAN_FILE) that says what it is:
-the grid asked for, the zero its points are given in, one line per point.
+the grid asked for, the zero its points are given in, one line per point with
+whether Z was compensated when it was read, and an end mark. The file alone is
+the proof: who watched the scan, and when it is looked at, decide nothing.
 Only a COMPLETE scan — every point asked for, once — becomes the map
 (MAP_FILE): an aborted one, or one whose probe met nothing somewhere, changes nothing — it
 used to stand in the map's place, and the compensation applied it (up to
@@ -21,18 +23,18 @@ import json
 import math
 import os
 import tempfile
+import zlib
 from dataclasses import dataclass
 from typing import Any, List, Optional, Tuple
 
 SCAN_FILE = "probe-scan.txt"
 MAP_FILE = "probe-results.txt"
-#: a scan read under the compensation, put aside: complete as it is, a later
-#: start of the gateway would take it
-REFUSED_FILE = "probe-scan-refused.txt"
 #: compensation.py's Compensation.MACHINE_HEAD — the two are held together by
 #: test_surface_map.py
 MAP_HEAD = "# map 1 machine"
 SCAN_HEAD = "# scan 1 "
+#: the routine's last line: a file cut anywhere before it is no whole scan
+SCAN_END = "# end"
 
 Point = Tuple[float, float, float]
 
@@ -84,6 +86,9 @@ def read_scan(text: str, units_per_mm: float) -> Scan:
     nx, ny = int(nx_f), int(ny_f)
     if nx < 2 or ny < 2 or nx != nx_f or ny != ny_f or not (x1 > x0 and y1 > y0):
         raise ScanRefused("Scan file not readable — map unchanged")
+    # an aborted scan ends anywhere: its count says how far it came. With the
+    # mark behind it the last number is whole too
+    whole = lines[-1] == SCAN_END
     # points and grid are in the PROGRAM's unit, the zero in the machine's
     scale = units_per_mm if metric == 1 else units_per_mm * MM_PER_INCH
     tol = PLACE_TOL_MM / (1.0 if metric == 1 else MM_PER_INCH)
@@ -91,21 +96,27 @@ def read_scan(text: str, units_per_mm: float) -> Scan:
     dx, dy = (x1 - x0) / (nx - 1), (y1 - y0) / (ny - 1)
     heights: dict[Tuple[int, int], float] = {}
     missed = 0
-    for ln in lines[3:]:
+    under_comp = False
+    for ln in lines[3:-1] if whole else lines[3:]:
         if ln.startswith("# miss "):
             missed += 1
             continue
-        x, y, z = _numbers(ln, "", 3)
+        x, y, z, comp = _numbers(ln, "", 4)
+        under_comp = under_comp or comp != 0
         col, row = round((x - x0) / dx), round((y - y0) / dy)
         if not (0 <= col < nx and 0 <= row < ny) or (col, row) in heights \
                 or abs(x - (x0 + col * dx)) > tol or abs(y - (y0 + row * dy)) > tol:
             raise ScanRefused("Scan points not on the grid — map unchanged")
         heights[(col, row)] = z
     asked = nx * ny
+    if under_comp:
+        raise ScanRefused("Compensation was on — scan not used, map unchanged")
     if missed:
         raise ScanRefused(f"{missed} of {asked} points touched nothing — map unchanged")
     if len(heights) != asked:
         raise ScanRefused(f"Scan incomplete — {len(heights)} of {asked} points, map unchanged")
+    if not whole:
+        raise ScanRefused("Scan file has no end — map unchanged")
 
     # the points where they were ASKED for: a row is then one line, and the
     # interpolation has no slivers along the map's edge
@@ -148,67 +159,92 @@ def map_facts(text: str) -> Optional[dict[str, Any]]:
     return {**facts, "points": len(rows)} if whole else None
 
 
-def _text_of(path: str) -> Optional[str]:
-    """The file's text; None: there is none."""
+def map_id(raw: bytes) -> int:
+    """Which map this is: its file's bytes. compensation.py names the file it
+    reads the same way (Compensation.mapIdOf); never 0, which is "none" there."""
+    return zlib.crc32(raw) or 1
+
+
+def _bytes_of(path: str) -> Optional[bytes]:
+    """The file's bytes; None: there is none."""
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
+        with open(path, "rb") as f:
             return f.read()
     except FileNotFoundError:
         return None
 
 
 def facts_in(folder: str) -> Optional[dict[str, Any]]:
-    """`map_facts` of the map in this folder."""
-    text = _text_of(os.path.join(folder, MAP_FILE))
-    return None if text is None else map_facts(text)
+    """`map_facts` of the map in this folder, with its `id` — of one reading."""
+    raw = _bytes_of(os.path.join(folder, MAP_FILE))
+    facts = None if raw is None else map_facts(raw.decode("utf-8", "replace"))
+    return None if raw is None or facts is None else {**facts, "id": map_id(raw)}
+
+
+#: in place of a scan's id: whichever file is there (`take_scan(there=…)`)
+ANY_SCAN = "*"
+
+
+def _id_of(st: os.stat_result) -> str:
+    return f"{st.st_mtime_ns}-{st.st_size}"
+
+
+def scan_id_in(folder: str) -> Optional[str]:
+    """Which scan file is there; None: none."""
+    try:
+        return _id_of(os.stat(os.path.join(folder, SCAN_FILE)))
+    except FileNotFoundError:
+        return None
 
 
 @dataclass(frozen=True)
 class Taken:
     """What a look at the scan file came to. `scan_id`: the file looked at
     (None: none there); `made`: it is the map now; `why`: it is not, and an
-    operator who just scanned hears it."""
+    operator who just scanned hears it. `found`: it was there before anyone
+    watched. `waits`: a whole new scan, not taken yet (`hold`)."""
     scan_id: Optional[str]
     made: int = 0
     why: Optional[str] = None
+    found: bool = False
+    waits: bool = False
 
 
 def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str], at: float, *,
-              found: bool = False, comp_on: bool = False) -> Taken:
+              there: Optional[str] = None, hold: bool = False) -> Taken:
     """The scan file made the map if it is a complete scan not taken yet.
-    `seen`: the file last looked at. `found`: there at the connection —
-    one older than the map is history then; a scan just run is judged by its
-    name alone (a clock set back made it "older" and it went unsaid).
-    `comp_on`: its heights were read with the compensation in Z, or the map
-    would change under it."""
+    `seen`: the file last looked at. `there`: the one there when the connection
+    began — its map is of no known session, and older than the map it is
+    history; a scan just run is judged by its name alone (a clock set back made
+    it "older" and it went unsaid). `hold`: the map is in use and stays."""
     path, target = os.path.join(folder, SCAN_FILE), os.path.join(folder, MAP_FILE)
     try:
         st = os.stat(path)
     except FileNotFoundError:
         return Taken(None)
-    scan_id = f"{st.st_mtime_ns}-{st.st_size}"
+    scan_id = _id_of(st)
+    found = there in (scan_id, ANY_SCAN)
     if scan_id == seen:
-        return Taken(scan_id)
+        return Taken(scan_id, found=found)
     now = facts_in(folder)
     if now is not None and now["scan"] == scan_id:
-        return Taken(scan_id)
+        return Taken(scan_id, found=found)
     if found:
         try:
             if os.stat(target).st_mtime_ns > st.st_mtime_ns:
-                return Taken(scan_id)
+                return Taken(scan_id, found=True)
         except FileNotFoundError:
             pass
-    if comp_on:
-        os.replace(path, os.path.join(folder, REFUSED_FILE))
-        return Taken(scan_id, why="Compensation was on — scan not used, map unchanged")
     try:
-        scan = read_scan(_text_of(path) or "", units_per_mm)
+        scan = read_scan((_bytes_of(path) or b"").decode("utf-8", "replace"), units_per_mm)
     except ScanRefused as e:
-        return Taken(scan_id, why=str(e))
+        return Taken(scan_id, why=str(e), found=found)
+    if hold:
+        return Taken(scan_id, found=found, waits=True)
     fd, tmp = tempfile.mkstemp(prefix=MAP_FILE + ".", dir=folder)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(map_text(scan, at=at, session=session, scan_id=scan_id))
+            f.write(map_text(scan, at=at, session="" if found else session, scan_id=scan_id))
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, 0o644)
@@ -216,4 +252,4 @@ def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str
     except BaseException:
         os.unlink(tmp)
         raise
-    return Taken(scan_id, made=len(scan.points))
+    return Taken(scan_id, made=len(scan.points), found=found)

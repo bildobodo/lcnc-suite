@@ -3084,7 +3084,9 @@
     {
      "id": "cmd:set_compensation",
      "members": [
-      "enable"
+      "earlier",
+      "enable",
+      "map"
      ]
     },
     {

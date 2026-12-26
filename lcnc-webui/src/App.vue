@@ -1262,9 +1262,9 @@ const g5xLabel = computed(() => fixtureLabel(st.value.g5x_index));
 
 /** What the switch-on dialog says of the map: only what changed since its scan. */
 const compMapNotes = computed(() => {
-  if (!surfaceMap.value) return [];
+  if (!compMap.value) return [];
   const z = st.value.g5x_offset?.[2], g92 = st.value.g92_offset?.[2];
-  return mapNotes(surfaceMap.value, { fixture: st.value.g5x_index ?? null, zeroZ: z == null || g92 == null ? null : z + g92 }, linearUnit.value);
+  return mapNotes(compMap.value, { fixture: st.value.g5x_index ?? null, zeroZ: z == null || g92 == null ? null : z + g92 }, linearUnit.value);
 });
 
 // Override values (raw 0.0-2.0 scale). Returns null until status delivers a
@@ -1518,10 +1518,11 @@ const {
   showShutdownConfirm,
   statsDialogOpen,
   compConfirmPending,
+  compMap,
   requestCompToggle,
   confirmCompToggle,
   cancelCompToggle,
-} = useDialogState({ markMessagesRead, fire, guardSettingsClose: p => guardSettingsClose(p) });
+} = useDialogState({ markMessagesRead, fire, surfaceMap: () => surfaceMap.value, guardSettingsClose: p => guardSettingsClose(p) });
 
 // Settings closes over a draft only after an explicit Discard (UI-K16): the
 // gamepad wizard and the G30 position are local to the panel and were lost by

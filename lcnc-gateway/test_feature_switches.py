@@ -259,14 +259,15 @@ class TestEachSwitch(_Store, unittest.TestCase):
         self.switch("surfaceMap")
         for msg in ({"cmd": "surface_scan_run", "vars": self.SCAN},
                     {"cmd": "set_params", "sets": {"surface": self.SCAN}},
-                    {"cmd": "set_compensation", "enable": True},
+                    {"cmd": "set_compensation", "enable": True, "map": 3, "earlier": False},
                     {"cmd": "set_compensation_method", "method": 1}):
             self.assertEqual(self._send(msg)["error"], "Surface map is off — Settings › Features", msg)
         self.assertEqual(self.hal, [])
         # switching the compensation OFF is always admitted (SS334-02)
         r = self._send({"cmd": "set_compensation", "enable": False})
         self.assertTrue(r["ok"], r)
-        self.assertEqual(self.hal, [{"compensation_enable": False}])
+        self.assertEqual([{**m, "compensation_number": m["compensation_number"] % 2} for m in self.hal],
+                         [{"compensation_enable": False, "compensation_number": 0}])
         # probing stays: its routine runs
         self.assertTrue(self._send({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": self.PROBE})["ok"])
         self.assertIn("O<probe_z_minus_wco> CALL", self.mdis())

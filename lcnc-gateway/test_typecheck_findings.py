@@ -98,6 +98,7 @@ class CompensationGridWriteFailure(unittest.TestCase):
                 mod.tempfile = own
                 c = object.__new__(mod.Compensation)
                 c.filename = {probe!r}
+                c.gridOf = None
                 c.h = {{"method": 1, "resolution": 5.0}}
                 c.loadMap()
                 print("LOADMAP RETURNED")

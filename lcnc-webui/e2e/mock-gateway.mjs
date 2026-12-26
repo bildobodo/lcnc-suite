@@ -581,7 +581,7 @@ const COORD_CONFIRMED = { state: "confirmed", reason: null, path: "python", capa
                           publication: null };
 // a complete scan's map, made just now under the mock's Z zero (surface map
 // stage 1): the compensation may be switched on; a spec sets another or null
-const SURFACE_MAP = { at: 1_700_000_000, points: 25, fixture: 1, zero_z: 0, earlier: false };
+const SURFACE_MAP = { id: 4242, at: 1_700_000_000, points: 25, fixture: 1, zero_z: 0, earlier: false };
 const pristineEnvelope = () => ({ coord_basis: COORD_CONFIRMED, surface_map: SURFACE_MAP });
 let envelope = pristineEnvelope();
 // the identity of the latest announced publication (viewer_gcode_ready): the

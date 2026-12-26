@@ -12,9 +12,10 @@
 // injected as factory args so this composable stays free of imports
 // from lcncWs.ts.
 
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import type { WsCommand } from "./lcnc";
 import type { Permissions } from "./permissions";
+import type { SurfaceMap } from "./surfaceMap";
 
 interface UseDialogStateOptions {
   /** Called when the messages dialog opens via openDialog("messages"). */
@@ -24,6 +25,8 @@ interface UseDialogStateOptions {
    *  The compensation toggle is `ready`-tier on the backend. Required: the
    *  raw `send` fallback it once had is gone (issue #31 — one path). */
   fire: (payload: WsCommand, gate?: keyof Permissions) => string | null;
+  /** The map the gateway may switch on now (the frame's `surface_map`). */
+  surfaceMap: () => SurfaceMap | null;
   /** Asked before Settings closes by ANY path (its X, the backdrop, opening
    *  another navigation dialog). Returns true when it took over — it shows
    *  "Discard changes?" and calls `proceed` on Discard (UI-K16), or says why
@@ -106,13 +109,25 @@ export function useDialogState(opts: UseDialogStateOptions) {
   // Compensation toggle: null = no dialog; boolean = pending operator
   // confirmation of enabling/disabling compensation.
   const compConfirmPending = ref<boolean | null>(null);
+  // The map the dialog was opened for: it speaks of this one and its ON names
+  // it. One scanned meanwhile never slips under the button — the gateway
+  // refuses the old one and says so.
+  const compOpenedFor = ref<SurfaceMap | null>(null);
+  const compMap = computed(() => {
+    const now = opts.surfaceMap();
+    return now !== null && now.id === compOpenedFor.value?.id ? now : compOpenedFor.value;
+  });
 
   function requestCompToggle(enable: boolean) {
+    compOpenedFor.value = enable ? opts.surfaceMap() : null;
     compConfirmPending.value = enable;
   }
   function confirmCompToggle() {
     if (compConfirmPending.value !== null) {
-      const payload = { cmd: "set_compensation" as const, enable: compConfirmPending.value };
+      const m = compMap.value;
+      const payload = compConfirmPending.value
+        ? { cmd: "set_compensation" as const, enable: true, map: m?.id, earlier: m?.earlier }
+        : { cmd: "set_compensation" as const, enable: false };
       opts.fire(payload, "ready");
       compConfirmPending.value = null;
     }
@@ -138,6 +153,7 @@ export function useDialogState(opts: UseDialogStateOptions) {
     showShutdownConfirm,
     statsDialogOpen,
     compConfirmPending,
+    compMap,
     requestCompToggle,
     confirmCompToggle,
     cancelCompToggle,

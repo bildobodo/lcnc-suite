@@ -993,7 +993,8 @@ def eval_surface_scan(case: str, points, errors=(), base: float = SURFACE_BASE, 
                       tol: float = SCAN_TOL) -> dict:
     """F-SURFACE.S2: the scan's result file holds exactly the grid, in the
     routine's snake order, each Z = the workpiece's height there − the G54 Z
-    of the scan (the map holds deviations) ± tol. `points` = the rows read
+    of the scan (the map holds deviations) ± tol, and each read with Z moved
+    by no compensation (the row's fourth number, 0). `points` = the rows read
     from the file (None: not read)."""
     measured = {"tol_mm": tol, "errors": list(errors)}
     failed = _failures(errors)
@@ -1007,8 +1008,10 @@ def eval_surface_scan(case: str, points, errors=(), base: float = SURFACE_BASE, 
         return _row(case, "FAIL", f"{len(points)} points, the grid has {len(grid)}", **measured)
     worst = (0.0, None)
     for i, (p, (x, y)) in enumerate(zip(points, grid)):
-        if len(p) < 3 or not _finite(*p[:3]):
-            return _row(case, "FAIL", f"point {i + 1} not three numbers: {p}", **measured)
+        if len(p) != 4 or not _finite(*p):
+            return _row(case, "FAIL", f"point {i + 1} not four numbers: {p}", **measured)
+        if p[3] != 0:
+            return _row(case, "FAIL", f"point {i + 1} says Z was compensated: {p}", **measured)
         if abs(p[0] - x) > GRID_TOL or abs(p[1] - y) > GRID_TOL:
             return _row(case, "FAIL", f"point {i + 1} at X{p[0]:g} Y{p[1]:g} — the snake's is X{x:g} Y{y:g}",
                         **measured)
@@ -1027,6 +1030,7 @@ def eval_map_made(case: str, scan, made, shown) -> dict:
     """F-SURFACE.S2: the map holds exactly the scan's points (the fixture's
     X/Y zero and rotation are 0, so machine and program coordinates are one),
     and the status shows it with their number."""
+    scan = None if scan is None else [p[:3] for p in scan]     # its fourth number is the scan's own
     if scan is None or made is None:
         return _row(case, "incomplete" if scan is None else "FAIL", "no map was made of the scan")
     measured = {"points": len(made), "shown": shown}

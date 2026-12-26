@@ -14,16 +14,16 @@ HERE = pathlib.Path(__file__).parent
 SURFACE = HERE.parent / "subroutines" / "surfacemap"
 
 
-def scan(nx=3, ny=2, metric=1, zero=(100.0, 200.0, -50.0), rot=0.0, body=None,
+def scan(nx=3, ny=2, metric=1, zero=(100.0, 200.0, -50.0), rot=0.0, body=None, comp=lambda i: 0, end=("# end",),
          grid=(0.0, 20.0, 0.0, 10.0), z=lambda x, y: 0.1 * x + 0.01 * y):
     x0, x1, y0, y1 = grid
     pts = [(x0 + c * (x1 - x0) / (nx - 1), y0 + r * (y1 - y0) / (ny - 1))
            for r in range(ny) for c in (range(nx) if r % 2 == 0 else reversed(range(nx)))]
-    rows = [f"{x:.6f} {y:.6f} {z(x, y):.6f}" for x, y in pts]
+    rows = [f"{x:.6f} {y:.6f} {z(x, y):.6f} {comp(i):.6f}" for i, (x, y) in enumerate(pts)]
     head = [f"# scan 1 {nx:.6f} {ny:.6f} {metric:.6f} 2.000000 99.000000",
             "# grid " + " ".join(f"{v:.6f}" for v in grid),
             "# zero " + " ".join(f"{v:.6f}" for v in (*zero, rot))]
-    return "\n".join(head + (rows if body is None else body(rows))) + "\n"
+    return "\n".join([*head, *(rows if body is None else body(rows)), *end]) + "\n"
 
 
 def test_a_whole_scan_lies_at_the_machine_its_height_over_the_zero():
@@ -48,18 +48,27 @@ def test_points_are_in_the_programs_unit_the_zero_in_the_machines(metric, units_
 
 
 @pytest.mark.parametrize("text, says", [
-    (scan(body=lambda r: r[:2]), "Scan incomplete — 2 of 6 points, map unchanged"),
+    (scan(body=lambda r: r[:2], end=()), "Scan incomplete — 2 of 6 points, map unchanged"),
     (scan(body=lambda r: r[:-1]), "Scan incomplete — 5 of 6 points, map unchanged"),
     (scan(body=lambda r: r[:4] + ["# miss 10.000000 10.000000", "# miss 0.000000 10.000000"]),
      "2 of 6 points touched nothing — map unchanged"),
     (scan(body=lambda r: r[:-1] + [r[0]]), "Scan points not on the grid — map unchanged"),
-    (scan(body=lambda r: r[:-1] + ["0.080000 10.000000 1.000000"]), "Scan points not on the grid — map unchanged"),
-    (scan(body=lambda r: r[:-1] + ["0.000000 10.000000 nan"]), "Scan file not readable — map unchanged"),
-    (scan(body=lambda r: r[:-1] + ["0.000000 10.000000 ######"]), "Scan file not readable — map unchanged"),
+    (scan(body=lambda r: r[:-1] + ["0.080000 10.000000 1.000000 0.000000"]), "Scan points not on the grid — map unchanged"),
+    (scan(body=lambda r: r[:-1] + ["0.000000 10.000000 nan 0.000000"]), "Scan file not readable — map unchanged"),
+    (scan(body=lambda r: r[:-1] + ["0.000000 10.000000 ###### 0.000000"]), "Scan file not readable — map unchanged"),
     (scan().replace("# zero 100.000000", "# zero ######"), "Scan file not readable — map unchanged"),
     (scan().replace("# scan 1 3.000000", "# scan 1 3.500000"), "Scan file not readable — map unchanged"),
     ("", "Scan file not readable — map unchanged"),
     ("1 2 3\n4 5 6\n7 8 9\n", "Scan file not readable — map unchanged"),
+    # what only the file can say (Codex R823 MT-I310, MT-I312): read under the
+    # compensation at one point, or at one nobody can tell; cut anywhere
+    (scan(comp=lambda i: i == 3), "Compensation was on — scan not used, map unchanged"),
+    (scan(comp=lambda i: 1), "Compensation was on — scan not used, map unchanged"),
+    (scan(body=lambda r: r[:3] + [r[3].rsplit(" ", 1)[0]] + r[4:]), "Scan file not readable — map unchanged"),
+    (scan(end=()), "Scan file has no end — map unchanged"),
+    (scan()[:-2], "Scan file not readable — map unchanged"),
+    (scan(z=lambda x, y: 1.987654, end=())[:-5] + "\n", "Scan file has no end — map unchanged"),
+    (scan() + scan(), "Scan file not readable — map unchanged"),
 ])
 def test_anything_less_is_refused_with_what_is_missing(text, says):
     with pytest.raises(sm.ScanRefused) as e:
@@ -95,9 +104,40 @@ def test_the_routine_writes_what_is_read_here_and_never_the_map():
     assert re.findall(r"\(LOGOPEN,(.*?)\)", src) == [sm.SCAN_FILE]
     logs = re.findall(r"^\s*\(LOG,(.*?)\)", src, re.M)
     words = [ln.split() for ln in logs]
-    assert [w[:2] for w in words] == [["#", "scan"], ["#", "grid"], ["#", "zero"], ["#5061", "#5062"], ["#", "miss"]]
-    assert [len(w) for w in words] == [8, 6, 6, 3, 4]
+    assert [w[:2] for w in words] == [["#", "scan"], ["#", "grid"], ["#", "zero"], ["#5061", "#5062"], ["#", "miss"], ["#", "end"]]
+    assert [len(w) for w in words] == [8, 6, 6, 4, 4, 2]
+    assert logs[-1] == sm.SCAN_END
     assert math.isfinite(sum(len(ln) for ln in logs)) and max(len(ln) for ln in logs) < 200     # a comment holds 256
+
+
+def _holds(cond, hal, names=None):
+    """The routine's condition as the interpreter reads it, over these pins."""
+    py = re.sub(r"#<_hal\[([^\]]+)\]>", lambda m: repr(float(hal[m[1]])), cond)
+    py = re.sub(r"#<(\w+)>", lambda m: repr(float((names or {})[m[1]])), py)
+    for a, b in (("ABS[", "abs["), (" NE ", " != "), (" GT ", " > "), (" OR ", " or "), ("[", "("), ("]", ")")):
+        py = py.replace(a, b)
+    return bool(eval(py, {"__builtins__": {}, "abs": abs}))
+
+
+def test_the_routine_proves_each_row_uncompensated():
+    """Codex R824 MT824-01: off at the start and never on since. What the
+    interpreter makes of it is the native stage's."""
+    lines = [ln.split(";")[0].strip() for ln in (SURFACE / "surface_scan.ngc").read_text().splitlines()]
+    lines = [ln for ln in lines if ln]
+    begin, ask = lines.index("o111 if [#<_task> EQ 1]"), lines.index("o235 if [#<_task> EQ 1]")
+    # before anything is changed or moved, behind a wait that ends the reading ahead
+    assert not any(re.match(r"[GMTSF]\d", ln) for ln in lines[:begin])
+    assert lines[begin + 1] == "M66 E0 L0" and "(ABORT," in lines[begin + 3]
+    assert lines[begin + 5] == "#<ons> = #<_hal[compensation.on-count]>"
+    # behind the probing move that gave the height, right before its row
+    assert "G38.3" in lines[ask - 2] and lines[ask - 1] == "o230 endif"
+    assert lines[ask + 6] == "o240 if [#5070 EQ 1]" and lines[ask + 7] == "(LOG,#5061 #5062 #5063 #<under_comp>)"
+    start, row = (re.fullmatch(r"o\d+ if (\[.*\])", lines[i])[1] for i in (begin + 2, ask + 2))
+    en, z, n = "axis.z.eoffset-enable", "axis.z.eoffset", "compensation.on-count"
+    for on, e, count, at_start, at_row in ((0, 0, 4, False, False), (0, -0.0005, 4, False, False), (1, 0, 4, True, True),
+                                           (0, 0.02, 4, True, True), (0, -0.02, 4, True, True), (0, 0, 5, False, True)):
+        hal = {en: on, z: e, n: count}
+        assert (_holds(start, hal), _holds(row, hal, {"ons": 4})) == (at_start, at_row), hal
 
 
 def put(folder, name, text, at_ns):
@@ -131,7 +171,7 @@ def test_an_aborted_scan_leaves_the_map_byte_for_byte(tmp_path):
     take(tmp_path)
     before = (tmp_path / sm.MAP_FILE).read_bytes()
     late = (tmp_path / sm.MAP_FILE).stat().st_mtime_ns + 10**9
-    put(tmp_path, sm.SCAN_FILE, scan(body=lambda r: r[:2]), late)
+    put(tmp_path, sm.SCAN_FILE, scan(body=lambda r: r[:2], end=()), late)
     got = take(tmp_path)
     assert (got.made, got.why) == (0, "Scan incomplete — 2 of 6 points, map unchanged")
     assert (tmp_path / sm.MAP_FILE).read_bytes() == before
@@ -141,27 +181,53 @@ def test_an_aborted_scan_leaves_the_map_byte_for_byte(tmp_path):
 def test_a_scan_older_than_the_map_is_history(tmp_path):
     put(tmp_path, sm.SCAN_FILE, scan(), 10)
     put(tmp_path, sm.MAP_FILE, "0 0 0\n1 1 1\n", 20)
-    assert take(tmp_path, found=True).made == 0
+    assert take(tmp_path, there=sm.scan_id_in(str(tmp_path))).made == 0
     assert sm.facts_in(str(tmp_path)) is None           # an older file in work coordinates: no map to switch on
 
 
 def test_a_scan_just_run_is_taken_though_the_clock_was_set_back(tmp_path):
     put(tmp_path, sm.SCAN_FILE, scan(), 1000)
-    seen = take(tmp_path, found=True).scan_id
+    seen = take(tmp_path, there=sm.ANY_SCAN).scan_id
     put(tmp_path, sm.SCAN_FILE, scan(), 10)
     assert (tmp_path / sm.MAP_FILE).stat().st_mtime_ns > 10
     assert take(tmp_path, seen).made == 6
 
 
-def test_a_scan_read_with_the_compensation_on_is_no_map(tmp_path):
+def test_a_scan_read_with_the_compensation_on_is_no_map_whoever_looks_when(tmp_path):
+    put(tmp_path, sm.SCAN_FILE, scan(comp=lambda i: i == 5), 10)
+    for how in ({}, {"there": sm.ANY_SCAN}, {"hold": True}):
+        got = take(tmp_path, **how)
+        assert (got.made, got.why, got.waits) == (0, "Compensation was on — scan not used, map unchanged", False)
+    assert take(tmp_path, got.scan_id).why is None      # said once
+    assert sorted(p.name for p in tmp_path.iterdir()) == [sm.SCAN_FILE]
+
+
+def test_a_new_scan_waits_while_the_map_is_in_use(tmp_path):
     put(tmp_path, sm.SCAN_FILE, scan(), 10)
-    got = take(tmp_path, comp_on=True)
-    assert (got.made, got.why) == (0, "Compensation was on — scan not used, map unchanged")
-    assert not (tmp_path / sm.MAP_FILE).exists()
-    assert take(tmp_path, got.scan_id) == sm.Taken(None)             # said once …
-    assert take(tmp_path, found=True) == sm.Taken(None)              # … and no later start takes it
-    assert (tmp_path / sm.REFUSED_FILE).read_text() == scan()
-    # any program's end under the compensation: nothing to say
-    put(tmp_path, sm.SCAN_FILE, scan(), 20)
-    made = take(tmp_path)
-    assert take(tmp_path, comp_on=True) == sm.Taken(made.scan_id)
+    seen = take(tmp_path).scan_id
+    before = (tmp_path / sm.MAP_FILE).read_bytes()
+    assert take(tmp_path, seen, hold=True) == sm.Taken(seen)            # nothing new: nothing waits
+    put(tmp_path, sm.SCAN_FILE, scan(z=lambda x, y: -2), 20)
+    assert take(tmp_path, seen, hold=True).waits and (tmp_path / sm.MAP_FILE).read_bytes() == before
+    assert take(tmp_path, seen).made == 6
+
+
+def test_a_scan_found_at_the_connection_is_of_no_known_session(tmp_path):
+    put(tmp_path, sm.SCAN_FILE, scan(), 10)
+    got = take(tmp_path, there=sm.scan_id_in(str(tmp_path)))
+    assert (got.made, got.found, sm.facts_in(str(tmp_path))["session"]) == (6, True, "")
+
+
+def test_a_map_is_named_by_its_bytes_and_read_once(tmp_path):
+    raw = made().encode()
+    put(tmp_path, sm.MAP_FILE, made(), 10)
+    assert sm.facts_in(str(tmp_path))["id"] == sm.map_id(raw) != sm.map_id(raw[:-1])
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sm.zlib, "crc32", lambda _b: 0)
+        assert sm.map_id(raw) == 1      # 0 is "none" at the component's pin
+
+
+def test_the_component_names_a_file_the_same_way():
+    src = (SURFACE / "compensation.py").read_text()
+    body = re.search(r"def mapIdOf\(raw\) :\n\t\t\"\"\".*?\"\"\"\n\t\treturn ([^\n]*)\n", src, re.S)
+    assert body and body.group(1) == "zlib.crc32(raw) or 1"

@@ -1,5 +1,6 @@
 """Button gates BG-20 / BG-09 — Codex's R208 probe, adopted UNCHANGED as the
-guard (docs/reviews/button-gates.r208.backend.py; only this header differs).
+guard (docs/reviews/button-gates.r208.backend.py; only this header and the
+compensation's message — an ON names its number and its map — differ).
 R208 fake-only transport and last-write probes at 66f58e2a.
 No sockets or live HAL; real watchdog_send plus the repository receiver AST.
 No product edits; fault injection supplies partial writes and thread order.
@@ -64,6 +65,7 @@ class TestSequentialRecovery(unittest.TestCase):
         # a repair+heartbeat frame. Neither abandoned message may apply late.
         first={'tool_changed':True}
         second={'heartbeat':True,'connected':True}
+        on={'compensation_enable':True,'compensation_number':7,'compensation_map':3}
         n1=len((json.dumps(first)+'\n').encode())
         n2=2+len((json.dumps(second)+'\n').encode())
         total=0
@@ -74,7 +76,7 @@ class TestSequentialRecovery(unittest.TestCase):
                         rx=receiver();sock=CutSocket(rx,[i,j]);b=bridge(sock)
                         self.assertIsNone(b.watchdog_send(first))
                         self.assertIsNone(b.watchdog_send(second))
-                        self.assertIs(b.watchdog_send({'compensation_enable':True}),True)
+                        self.assertIs(b.watchdog_send(on),True)
                         self.assertNotIn('tool-changed',rx['comp'])
                         self.assertNotIn('heartbeat',rx['comp'])
                         self.assertNotIn('connected',rx['comp'])

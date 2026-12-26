@@ -6024,7 +6024,8 @@ def test_the_plate_is_instance_0_and_a_second_declaration_is_refused():
 
 
 def _ideal_points():
-    return [[x, y, nc.surface_z(x, y) - nc.SURFACE_BASE] for x, y in nc.scan_order()]
+    """The scan's rows: X, Y, Z and "Z was compensated" (0)."""
+    return [[x, y, nc.surface_z(x, y) - nc.SURFACE_BASE, 0.0] for x, y in nc.scan_order()]
 
 
 def test_the_scan_is_the_grid_in_its_snake_on_the_surface():
@@ -6032,15 +6033,17 @@ def test_the_scan_is_the_grid_in_its_snake_on_the_surface():
     assert nc.eval_surface_scan("s", pts)["status"] == "PASS"
     assert [tuple(p[:2]) for p in pts[:6]] == [(518, 518), (534, 518), (550, 518), (566, 518), (582, 518),
                                                 (582, 534)], "row 2 runs back"
-    near = [[x, y, z + 0.004] for x, y, z in pts]
+    near = [[x, y, z + 0.004, c] for x, y, z, c in pts]
     assert nc.eval_surface_scan("s", near)["status"] == "PASS"
     bad = {
         "a point missing": pts[:-1],
         "a point added": pts + [pts[-1]],
-        "not snaked": [[x, y, nc.surface_z(x, y) - nc.SURFACE_BASE] for y in nc.SCAN_AXIS for x in nc.SCAN_AXIS],
-        "off the surface": [p if i != 12 else [p[0], p[1], p[2] + 0.006] for i, p in enumerate(pts)],
-        "a word no number": [p if i != 3 else [p[0], None, p[2]] for i, p in enumerate(pts)],
-        "X/Y swapped": [[y, x, z] for x, y, z in pts],
+        "not snaked": [[x, y, nc.surface_z(x, y) - nc.SURFACE_BASE, 0.0] for y in nc.SCAN_AXIS for x in nc.SCAN_AXIS],
+        "off the surface": [p if i != 12 else [p[0], p[1], p[2] + 0.006, 0.0] for i, p in enumerate(pts)],
+        "a word no number": [p if i != 3 else [p[0], None, p[2], 0.0] for i, p in enumerate(pts)],
+        "compensated": [p if i != 7 else [*p[:3], 1.0] for i, p in enumerate(pts)],
+        "without its word on that": [p if i != 7 else p[:3] for i, p in enumerate(pts)],
+        "X/Y swapped": [[y, x, z, c] for x, y, z, c in pts],
     }
     for name, points in bad.items():
         assert nc.eval_surface_scan("s", points)["status"] == "FAIL", name
@@ -6058,7 +6061,7 @@ def test_the_scan_counters_refuse_their_plants():
 
 def test_the_map_is_the_scans_points_and_shown():
     pts, shown = _ideal_points(), {"points": 25, "earlier": False}
-    rows = sorted(pts, key=lambda p: (p[1], p[0]))              # row by row, not the snake
+    rows = sorted((p[:3] for p in pts), key=lambda p: (p[1], p[0]))     # row by row, not the snake
     assert nc.eval_map_made("m", pts, rows, shown)["status"] == "PASS"
     for name, made, said in (("none", None, shown), ("cut", rows[:-1], shown), ("not shown", rows, None),
                              ("shown as an old one", rows, {**shown, "earlier": True}),
@@ -6331,6 +6334,7 @@ class SurfaceSim:
         self.sent.append((cmd, kw))
         self.events.append(f"wire:{cmd}")
         if cmd == "set_compensation":
+            assert not kw["enable"] or (kw["map"], kw["earlier"]) == (77, False), kw     # as the gateway asks it
             self.enables += kw["enable"] is True
             self.offs += kw["enable"] is False
             # the 5th enable is the one before the move (3 methods, ON/OFF at
@@ -6354,10 +6358,11 @@ class SurfaceSim:
             pts = [[x, y, nc.surface_z(x, y) - nc.SURFACE_BASE + (1.0 if self.defect == "scan off" and (x, y)
                                                                  == nr.COMP_A else 0.0)] for x, y in nc.scan_order()]
             text = "".join(f"{x:g} {y:g} {z:.6f}\n" for x, y, z in pts)
-            (self.config / nr.SCAN_FILE).write_text("# scan 1 5 5 1 1 99\n" + text)
+            (self.config / nr.SCAN_FILE).write_text(
+                "# scan 1 5 5 1 1 99\n" + "".join(ln + " 0\n" for ln in text.splitlines()) + "# end\n")
             if self.defect != "no map":
                 (self.config / nr.MAP_FILE).write_text("# map 1 machine\n" + (text if self.defect != "map cut" else text[:200]))
-                self.surface_map = {"points": len(pts), "earlier": False}
+                self.surface_map = {"id": 77, "points": len(pts), "earlier": False}
             self.tick(2)
             self.free = False
             self.tick(30, interp_state=2, current_vel=20.0, inpos=False)

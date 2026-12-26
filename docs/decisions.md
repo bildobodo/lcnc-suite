@@ -13394,6 +13394,10 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Rejected.** Converting the map once at the switch-on: a zero set by a program would have moved it again in the middle of the job. Fixing the heights at the machine too: a deliberately changed Z would have been cancelled silently. Refusing an older map: after a homing on good switches it is still right, and only the operator knows whether the part is where it was. Changing the HAL file: every installed machine would have needed the edit.
 
-**What changes on an existing machine.** A map from before this change has no head and is not applied: scan once.
+**The proof lies in the thing, not in who watched it** (Codex R823, R824). First the gateway remembered whether the compensation had been on during a scan, and a refused scan was put aside under another name; a gateway that started late, or was busy, forgot it. Now the scan's own file says at every point that nothing had moved Z until then. An ON used to be a level on a pin, with 3 s after which it counted as dealt with; a component standing still for longer applied it to whatever map lay there by then. Now each ON is one message with a number and its map, and only its answer ends it.
+
+**Also rejected.** Setting the number and the map ahead of the ON over another way (the reader's `set_p`): a number prepared for an ON that is then refused could meet an enable still high from before. A net from the watchdog to the component: every installed HAL file would have needed it.
+
+**What changes on an existing machine.** A map from before this change has no head and is not applied: scan once. `compensation.py`, `hal_watchdog.py` and `hal_reader.py` belong together: beside an older one an ON is refused and says so.
 
 **Tests.** `test_surface_map.py`, `test_surface_gateway.py`, `test_compensation_component.py`, `surfaceMap.test.ts`, `compensation.spec.ts`, the native case `surface-scan.map-file`.

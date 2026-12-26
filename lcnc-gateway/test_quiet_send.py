@@ -1066,9 +1066,10 @@ class TheHalWrite(unittest.TestCase):
         src = open(gateway.__file__).read()
         # the compensation ON and OFF, its method and the M6 confirmation: an
         # ADMITTED write, whose thread half sends through _hal_write too
-        for key in ('{"compensation_enable": True}', '{"compensation_enable": False}',
-                    '{"compensation_method": method}', '{"tool_changed": True}'):
+        for key in ('{"compensation_method": method}', '{"tool_changed": True}'):
             self.assertRegex(src, r"_admitted_hal_write\(\s*" + re.escape(key))
+        self.assertIn("await _admitted_hal_write(message, admit, book)", inspect.getsource(gateway._comp_send))
+        self.assertEqual(src.count('"compensation_enable":'), 1, "only _comp_send names it")
         self.assertIn("return _hal_write(payload)", inspect.getsource(gateway._admitted_hal_call))
         self.assertNotIn("_hal_send", inspect.getsource(gateway._admitted_hal_call))
 

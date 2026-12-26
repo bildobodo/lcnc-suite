@@ -6,6 +6,8 @@
  */
 
 export interface SurfaceMap {
+  /** which file it is (its checksum): the ON names it, the gateway applies this one or none */
+  id: number;
   /** made, s since the epoch */
   at: number;
   points: number;
@@ -19,7 +21,7 @@ export interface SurfaceMap {
 export function parseSurfaceMap(raw: unknown): SurfaceMap | null {
   const m = raw as Record<string, unknown> | null | undefined;
   if (!m || typeof m !== "object") return null;
-  const { at, points, fixture, zero_z, earlier } = m;
-  if (![at, points, fixture, zero_z].every(v => typeof v === "number" && Number.isFinite(v)) || typeof earlier !== "boolean") return null;
-  return { at: at as number, points: points as number, fixture: fixture as number, zeroZ: zero_z as number, earlier };
+  const { id, at, points, fixture, zero_z, earlier } = m;
+  if (![id, at, points, fixture, zero_z].every(v => typeof v === "number" && Number.isFinite(v)) || typeof earlier !== "boolean") return null;
+  return { id: id as number, at: at as number, points: points as number, fixture: fixture as number, zeroZ: zero_z as number, earlier };
 }

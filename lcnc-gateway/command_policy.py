@@ -1640,7 +1640,9 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     # ("Tool change request changed — confirm again", BG-17/BG-20)
     "confirm_tool_change": {"request": Num(lo=0, hi=SAFE_INT_MAX, integer=True)},
     # --- surface compensation
-    "set_compensation": {"enable": Flag(required=True)},
+    # ON names the map the operator saw (`surface_map.id`) and whether the
+    # dialog asked for the part of an earlier homing
+    "set_compensation": {"enable": Flag(required=True), "map": Num(lo=1, hi=2**32 - 1, integer=True), "earlier": Flag()},
     "set_compensation_method": {"method": Enum(frozenset({0, 1, 2}), required=True)},  # nearest/linear/cubic
     # --- parameters with their purpose, and the routines as jobs (package 3;
     #     each purpose's own variables are the handler's check, features.py;

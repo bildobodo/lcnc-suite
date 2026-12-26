@@ -899,12 +899,12 @@ def receiver():
     # `_hb_gap`: the receipt-gap telemetry the parser stamps a True heartbeat
     # into (hal_hb_gap.py, Codex R567) — the real tracker, as in the module.
     tree=ast.parse((Path(__file__).resolve().parent / 'hal_watchdog.py').read_text())
-    fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='_consume_buf')
+    fns=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_u32','_compensation','_consume_buf')]
     warnings=[]
     state={'buf':'','comp':{},'json':json,'_wd_msgs_processed':0,
            '_trace':SimpleNamespace(emit=lambda *a,**kw:warnings.append((a,kw))),
            '_hb_gap':HbGapTracker()}
-    exec(compile(ast.Module(body=[fn],type_ignores=[]),'hal_watchdog.py:actual-parser','exec'),state)
+    exec(compile(ast.Module(body=fns,type_ignores=[]),'hal_watchdog.py:actual-parser','exec'),state)
     state['warnings']=warnings
     return state
 

@@ -22,7 +22,7 @@ update = 0.05	# this is how often the z external offset value is updated based o
 
 import sys
 import signal
-import os.path, time, json, tempfile
+import io, os.path, time, json, tempfile, zlib
 import numpy as np
 from scipy.interpolate import griddata
 from enum import Enum, unique
@@ -72,14 +72,17 @@ class Compensation :
 			print(f"ERROR! Unknown interpolation method '{_method_arg}'. Expected one of: {sorted(_VALID_METHODS)}", file=sys.stderr)
 			sys.exit(2)
 		self.default_method = _VALID_METHODS[_method_arg]
-		# LCNC Suite: only a map fixed at the machine (MACHINE_HEAD) is applied.
-		# A file without that head is read over the work position as before
+		# LCNC Suite: only a map fixed at the machine (MACHINE_HEAD) is applied,
+		# and only the one an ON names (request). A file without that head, read
+		# over the work position, and an ON that names nothing are as before
 		# with the word "legacy" here, and only then.
 		if sys.argv[3:] not in ([], ["legacy"]):
 			print(f"ERROR! Unknown argument {sys.argv[3:]} (only: legacy)", file=sys.stderr)
 			sys.exit(2)
 		self.legacy = sys.argv[3:] == ["legacy"]
 		self.machine = False	# the loaded map is one fixed at the machine
+		self.mapId = None	# the file the points are from
+		self.gridOf = None	# what the grid was made of: file, resolution, method
 
 	# The first line of a map the gateway made from a complete scan: its X/Y are
 	# MACHINE coordinates of the tip, so no zero, G92, G52 or rotation - from
@@ -90,20 +93,32 @@ class Compensation :
 	# HAL U32 → scipy griddata method name
 	METHOD_NAMES = {0: "nearest", 1: "linear", 2: "cubic"}
 
-	def loadMap(self, keep=False) :
+	class NotTheMap(ValueError):
+		"""The file is not the one the ON names."""
+
+	def loadMap(self, keep=False, want=None) :
 		"""The file's points and the grid of the method chosen. keep: only the
 		grid anew - the points are the ones Z is moved by now, whatever file
-		stands there meanwhile."""
+		stands there meanwhile. want: the file must be this one (mapIdOf).
+		Read ONCE: what it is, its head and its points are of one state."""
 		method = self.METHOD_NAMES.get(int(self.h['method']), 'cubic')
 
 		# data coordinates and values (np.loadtxt reads over the # lines)
 		if not keep:
-			with open(self.filename) as f:
-				machine = f.readline().rstrip() == self.MACHINE_HEAD
-			data = np.loadtxt(self.filename, dtype=float, delimiter=" ", usecols=(0, 1, 2), ndmin=2)
+			with open(self.filename, "rb") as f:
+				raw = f.read()
+			mapId = self.mapIdOf(raw)
+			if want is not None and mapId != want:
+				raise self.NotTheMap(f"it is {mapId}, asked for {want}")
+			text = raw.decode("utf-8", "replace")
+			data = np.loadtxt(io.StringIO(text), dtype=float, delimiter=" ", usecols=(0, 1, 2), ndmin=2)
 			if not np.isfinite(data).all():
 				raise ValueError("a point is no number")
-			self.machine, self.data = machine, data
+			self.mapId, self.machine, self.data = mapId, text.split("\n", 1)[0].rstrip() == self.MACHINE_HEAD, data
+		gridOf = (self.mapId, self.h['resolution'], self.h['method'])
+		if gridOf == self.gridOf:
+			return
+		self.gridOf = None
 		self.x_data = self.data[:,0]
 		self.y_data = self.data[:,1]
 		self.z_data = self.data[:,2]
@@ -182,13 +197,45 @@ class Compensation :
 					os.unlink(tmp_path)
 			except OSError as cleanup_err:
 				print(f"  Warning: tmp cleanup failed for {tmp_path}: {cleanup_err}")
+		self.gridOf = gridOf
 
 
-	def tryLoadMap(self, keep=False) :
+	@staticmethod
+	def mapIdOf(raw) :
+		"""Which file this is: its bytes, as the gateway names it. Never 0."""
+		return zlib.crc32(raw) or 1
+
+
+	def request(self) :
+		"""(enable-in, number, map) of the last ON or OFF from the gateway, read
+		in this order: an ON writes map, number, enable, an OFF enable, number.
+		Its numbers are odd for an ON, even for an OFF. No such pins (another
+		hal_watchdog.py, none loaded): number 0, nothing asked."""
+		enable = self.h["enable-in"]
+		try:
+			number = self.hal.get_value("webui-safety.compensation-number")
+			return enable, number, self.hal.get_value("webui-safety.compensation-map")
+		except Exception as e:
+			if not self.saidNoPins:
+				self.saidNoPins = True
+				print(f"[COMP] no number from the gateway: {type(e).__name__}: {e}", flush=True)
+			return enable, 0, 0
+
+
+	def answer(self, req, mapId=0) :
+		"""The ON or OFF number req is dealt with: mapId moves Z now, 0: none
+		does. The number is away while the map is written, so whoever finds the
+		same number before and after it read the map of that number."""
+		self.h["on-done"] = 0
+		self.h["map-on"] = mapId
+		self.h["on-done"] = req
+
+
+	def tryLoadMap(self, keep=False, want=None) :
 		"""The file loaded: True. A file that cannot be is said and ends nothing -
 		an exception here used to end the component."""
 		try:
-			self.loadMap(keep)
+			self.loadMap(keep, want)
 			return True
 		except Exception as e:
 			print(f"[COMP] map not loaded: {type(e).__name__}: {e}", flush=True)
@@ -222,6 +269,7 @@ class Compensation :
 	def run(self) :
 		import hal
 		
+		self.hal, self.saidNoPins = hal, False
 		self.h = hal.component("compensation")
 		self.h.newpin("enable-in", hal.HAL_BIT, hal.HAL_IN)
 		self.h.newpin("enable-out", hal.HAL_BIT, hal.HAL_OUT)
@@ -238,6 +286,13 @@ class Compensation :
 		self.h.newpin("method", hal.HAL_U32, hal.HAL_IN)
 		self.h.newpin("reload-req", hal.HAL_U32, hal.HAL_IN)
 		self.h.newpin("grid-version", hal.HAL_U32, hal.HAL_OUT)
+		# LCNC Suite: an ON names the map it is for (request). on-done: the last ON
+		# or OFF dealt with; map-on: the file that moves Z, 0: none (answer).
+		self.h.newpin("on-done", hal.HAL_U32, hal.HAL_OUT)
+		self.h.newpin("map-on", hal.HAL_U32, hal.HAL_OUT)
+		# how often enable-out rose, counted BEFORE it does: Z moved by nothing
+		# since, where it is off and this is as it was (surface_scan.ngc)
+		self.h.newpin("on-count", hal.HAL_U32, hal.HAL_OUT)
 		self.h.ready()
 		print(" grid-version pin created (U32 OUT)", flush=True)
 
@@ -246,11 +301,10 @@ class Compensation :
 		currentState = States.START
 		prevState = States.STOP
 		# set again in the START state, which always runs first (currentState above)
-		prevMapTime = 0
 		prevMethod = None
 		prevReloadReq = None
 		PrevResolution = None
-		refused = False	# this enable found no map to use: it is over, whatever file comes later
+		refused = False	# this ON found no map to use: it is over, whatever file comes later
 
 		self.h['resolution'] = 1 # 1 mm, in machine units from the START state on
 		self.h['method'] = self.default_method
@@ -261,7 +315,14 @@ class Compensation :
 				
 				# get linuxcnc task_state status for machine on / off transitions
 				s.poll()
-				if not self.h["enable-in"]:
+				enableIn, req, want = self.request()
+				# not dealt with yet: an ON is, once its enable is there too (it is
+				# written last), an OFF once the enable fell
+				new = req not in (0, self.h["on-done"])
+				asked = new and req % 2 == 1
+				if new and req % 2 == 0 and not enableIn:
+					self.answer(req, int(self.h["map-on"]))
+				if asked or not enableIn:
 					refused = False
 				
 				if currentState == States.START :
@@ -275,10 +336,9 @@ class Compensation :
 					else:
 						print(" %s not found -- waiting for probe data" % self.filename)
 					
-					prevMapTime = 0
 					prevMethod = self.h['method']
 					prevReloadReq = self.h['reload-req']
-					PrevResolution = None  # read at LOADMAP line 243 before assignment at 248
+					PrevResolution = None
 
 					self.h["counts"] = 0
 					# 1 mm on an inch machine too (linear_units: units per mm)
@@ -310,7 +370,7 @@ class Compensation :
 						prevReloadReq = currentReloadReq
 
 					# stay in IDLE state until compensation is enabled
-					if self.h["enable-in"] and not refused :
+					if enableIn and not refused :
 						currentState = States.LOADMAP
 			
 				elif currentState == States.LOADMAP :
@@ -324,35 +384,32 @@ class Compensation :
 					# move Z by itself. From a drain that was interrupted (RESET) the
 					# offset still goes to 0.
 					noMap = States.RESET if self.h["enable-out"] else States.IDLE
-					if not self.h["enable-in"]:
+					if not enableIn:
 						currentState = noMap
 						continue
-					if not applied and not os.path.isfile(self.filename):
-						print("[COMP] no map file - not switched on", flush=True)
+					why, gridWas = None, self.gridOf
+					currentMethod = self.h['method']
+					if not (applied or asked or self.legacy):
+						why = "this ON names no map"
+					elif not applied and not os.path.isfile(self.filename):
+						why = "no map file"
+					elif not self.tryLoadMap(keep=applied, want=want if asked and not applied else None):
+						why = "the map cannot be used"
+					elif not (self.machine or self.legacy):
+						why = "the map is not fixed at the machine (no complete scan made it)"
+					if why:
+						self.h["counts"] = 0
+						print("[COMP] %s - not switched on" % why, flush=True)
+						self.answer(req)
 						refused, currentState = True, noMap
 						continue
-
-					mapTime = prevMapTime if applied else os.path.getmtime(self.filename)
-					currentMethod = self.h['method']
-
-					#if mapTime != prevMapTime:
-					if (mapTime != prevMapTime) or (self.h['resolution'] != PrevResolution) or (currentMethod != prevMethod):
-						if not self.tryLoadMap(keep=applied):
-							prevMapTime = 0
-							self.h["counts"] = 0
-							refused, currentState = True, noMap
-							continue
+					if self.gridOf != gridWas:
 						self.h["grid-version"] = (self.h["grid-version"] + 1) % 2**32
 						print("	Compensation map loaded, grid-version=%d" % self.h["grid-version"], flush=True)
-						prevMapTime = mapTime
-						PrevResolution = self.h['resolution']
-						prevMethod = currentMethod
-
-					if not (self.machine or self.legacy):
-						self.h["counts"] = 0
-						print("[COMP] the map is not fixed at the machine (no complete scan made it) - not switched on", flush=True)
-						refused, currentState = True, noMap
-						continue
+					PrevResolution = self.h['resolution']
+					prevMethod = currentMethod
+					if not applied:
+						self.answer(req, self.mapId or 0)
 
 					# transition to RUNNING state
 					currentState = States.RUNNING
@@ -362,12 +419,14 @@ class Compensation :
 						print("\nCompensation entering RUNNING state")
 						prevState = currentState
 			
-					if self.h["enable-in"] :
+					if enableIn and not asked :
 						# reload map if method or resolution changed at runtime
 						if self.h['method'] != prevMethod or self.h['resolution'] != PrevResolution:
 							currentState = States.LOADMAP
 							continue
 
+						if not self.h["enable-out"]:
+							self.h["on-count"] = (self.h["on-count"] + 1) % 2**32
 						self.h["enable-out"] = 1
 						
 						fadeHeight = self.h["fade-height"]
@@ -393,7 +452,7 @@ class Compensation :
 							self.h["counts"] = 0
 						
 					else :
-						# transition to RESET state
+						# transition to RESET state (another ON: it brings its own map)
 						currentState = States.RESET
 						
 				elif currentState == States.RESET :
@@ -412,8 +471,9 @@ class Compensation :
 					# (eoffset ramps via OFFSET_AV_RATIO, can't disable until it reaches 0)
 					if abs(self.h["eoffset"]) < 0.0001 :
 						self.h["enable-out"] = 0
+						self.h["map-on"] = 0
 						currentState = States.IDLE
-					elif self.h["enable-in"] and not refused :
+					elif enableIn and not refused :
 						# User re-enabled during drain — go back to running
 						currentState = States.LOADMAP
 
@@ -432,6 +492,7 @@ class Compensation :
 				time.sleep(0.05)  # a few servo cycles so the clear pulse latches
 				self.h["clear"] = 0
 				self.h["enable-out"] = 0
+				self.h["map-on"] = 0
 				print("[COMP] failsafe teardown: counts zeroed, clear pulsed, enable dropped", flush=True)
 			except Exception as e:
 				print(f"[COMP] failsafe teardown failed: {e}", flush=True)
