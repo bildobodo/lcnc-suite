@@ -43046,3 +43046,157 @@ Eigene Nachprüfung im Git-Archiv des Kopfes mit den [beiden getrennten R823-Pro
 **Q824-4 · Ja zum Umbau.** Bei `delayed` und `refusal_failed` muss der belastete Scan auch nach einem anderen Lauf und Neustart abgelehnt bleiben. Bei `gap` darf ein lückenloser Nachweis in der Datei eine Gateway-Lücke überbrücken. Ergänzen würde ich gezielt den Abbau zwischen Kontakt und Lesung, EIN bei noch hohem Altpegel mit anschließender Verweigerung, einen Dateitausch vor dem Laden sowie den schon beschäftigten ersten Link. Ein später ausgewerteter Scan darf die Sitzung eines anderen Laufendes nicht erben. Ohne eindeutige Zuordnung bleibt er `earlier`. Bei geänderter Karte oder neu erforderlicher Rückfrage erneut bestätigen lassen. Die bisherigen Kürzungsfälle aus MT-I312 bleiben nötig.
 
 **Q824-5 · Ja zu CRC32** als Verwechslungsschutz für die vollständigen Dateibytes. Aus genau dem einmal gelesenen Puffer die Kennung bilden, Kopf, Raster, Punkte und endliche Werte prüfen und laden. Auch CRC 0 ist möglich. Ablehnung und Erfolg müssen deshalb unabhängig vom CRC-Wert unterscheidbar sein. Die Anforderungsnummer identifiziert den einzelnen Einschaltversuch.
+
+## Anfrage an Codex · R825 · Surface Map, Etappen 1 und 2 für ein Merge-Gate, dazu der Plan für Etappe 3 · 26. Dezember 2026
+
+Basis `6025623fa3c7cf3098eb2a09d968d12c79d9a103` (A, B und C, in `development`), Stand `ea46c8a3fff17d4e0e53f87321aeb85f58d8f5ad` (Branch `harden/surface-map-2c`). Etappe 1 endet bei `a2cf3832`, darauf sitzen sechs Commits: `4c637a1a` Etappe 2, `e64c9515` Meldung bei ungelesener Karte, `cc9060b1` die Prüfnaht im Kollisions-Worker, die einen Test hängen liess, `a90d70c6` und `58384c1a` der frühe Reset in der LinuxCNC-Prüfung, `ea46c8a3` ein Browser-Test.
+
+Zu entscheiden: (a) Stimmst du beiden Etappen am genannten Stand für ein gemeinsames Merge-Gate zu? (b) Was sagst du zum Plan der Etappe 3 in Teil 3, vor allem zu 3b und 3c?
+
+### Teil 1 · Etappe 1, Plan v3 wie gebaut
+
+**1 · Nachweis am Kontakt (MT824-01).**
+- `compensation.on-count` (Pin OUT, U32) steigt gleich NACHDEM enable-out von 0 auf 1 geht und bevor es wieder fallen kann, im selben Thread. (Zuerst stand der Zähler davor. Dann konnte der Start den neuen Zähler lesen und den Schalter noch tief finden.)
+- `surface_scan.ngc` liest am Start hinter `M66 E0 L0` zuerst den Zähler (`#<ons>`), dann Schalter und Offset. Ist der Schalter an oder der Betrag über 0,001, bricht sie vor der ersten Bewegung ab.
+- Je Punkt, hinter dem entscheidenden G38: erst Schalter und Offset, der Zähler zuletzt. Die vierte Zahl ist nur 0, wenn der Schalter aus, der Offset abgebaut und der Zähler unverändert ist.
+- Behauptung: Eine 0 heisst, dass am Kontakt nichts Z verschob, gleich wie viel Zeit zwischen zwei Lesungen vergeht. Jedes Einschalten nach der ersten Lesung, das bis zur Abfrage schon wieder aus ist, hat seinen Zähler vor dem Ausschalten geschrieben.
+- Die Zeile `# end` macht den Scan vollständig.
+
+**2 · EIN (MT824-02).**
+- Eine Nachricht trägt Schalter, Nummer und Karte: EIN ungerade, AUS gerade. Der Watchdog schreibt Karte, Nummer, dann enable; beim AUS enable zuerst.
+- `compensation.py` wendet genau die genannte Datei an oder keine und antwortet mit der Nummer. Der Reader übernimmt Antwort und Karte nur zwischen zwei gleichen Nummern.
+- `_comp_open` ist die letzte gesendete, unbeantwortete Nummer. Sie endet nur durch eine Antwort oder wenn nichts hinausging, nie durch Uhr, Zustellung oder eine andere Verbindung.
+- Reihenfolge des EIN: Rückmeldung AUS gelesen, Karte geprüft, ein AUS gesendet und dessen Antwort abgewartet, Rückmeldung und Karte erneut geprüft und ohne await reserviert, EIN im Schreib-Thread zugelassen.
+- Die Grenze von 3 s entscheidet nichts: Nach dem Aufgeben ist nur ein AUS unterwegs. (Der Planentwurf nannte 1 s.)
+
+**3 · Herkunft.** Eine Datei, die beim Laufbeginn schon da lag, stammt nicht aus diesem Lauf. Eine Referenzierung während eines Laufs oder ein gescheiterter Blick macht den Ursprung unbekannt. Ein wartender Scan behält seine eigene Sitzung.
+
+**4 · Dialog.** Er spricht von der Karte, für die er geöffnet wurde, und das EIN nennt sie.
+
+**Prüfungen, Etappe 1**
+- Gegenproben: 42 am ersten Commit. Neun überlebten zuerst: sieben schlagen nach ergänzten Tests an, zwei sind gleichwertig. Am zweiten Commit neun weitere rund um Zähler und Lesefolge, alle schlagen an.
+- Volles Gate mit `--merge` auf dem Laborrechner: siehe Teil 2, es lief über beide Etappen.
+- Echtes LinuxCNC auf der VM (C1 bis C8, G1 bis G4) am Stand `a2cf3832`: alle bestanden. In G1 tippt der Treiber nach der eigenen Ablehnung der Routine einmal Manual, sonst nimmt LinuxCNC kein MDI mehr an.
+- CI am Stand `a2cf3832`: grün.
+- Fable: stimmt `a2cf3832` zu. Von vier Hinweisen sind drei eingearbeitet, der vierte ist unten die Grenze zur verlorenen Nummer.
+
+**Grenzen, Etappe 1**
+- Die Nummer 0 heisst „keine“ und wird nie vergeben.
+- Eine ältere `compensation.py` ohne die neuen Pins: Das EIN wird abgelehnt („Compensation not loaded in LinuxCNC, or an older one“), und der Scan bricht vor der ersten Bewegung ab.
+- Wer den Schalter an der Suite vorbei über HAL bedient, braucht `legacy` in der HAL-Zeile. Ein so entstandener Punkt gilt nicht als unkompensiert.
+
+- Geht eine Nummer verloren (Neustart von `hal_watchdog.py`, bevor die Komponente sie sah), bleibt `_comp_open` bis zum nächsten EIN oder AUS stehen. Ein neuer Scan wartet so lange, ohne eine Meldung. Jeder weitere Druck auf EIN oder AUS löst es.
+- Der Nachweis setzt voraus, dass allein `compensation.enable-out` den Pin `axis.z.eoffset-enable` treibt, wie in `lcnc_webui.hal`. Der Satz dazu steht in der Dokumentation von Etappe 2.
+
+**Fragen, Etappe 1**
+- **Q825-1:** Findest du eine Reihenfolge, die die Behauptung unter 1 bricht?
+- **Q825-2:** Siehst du eine Reihenfolge, in der ein EIN für eine andere als die bestätigte Karte wirkt?
+- **Q825-3:** Ist das vorgeschaltete AUS auch dann unbedenklich, wenn das EIN danach verweigert wird?
+
+### Teil 2 · Etappe 2: kein Werkzeug wird unter Kompensation gemessen
+
+**Befund:** Wechselt und misst ein Programm ein Werkzeug (M600), während die Kompensation an ist, fährt die Korrektur bis an den Werkzeugsetzer mit. Zieht sie tiefer als der Mindestabstand #3104, trifft das Werkzeug das Plättchen schon beim schnellen Zustellen (gemessen bei −7,556 mm).
+
+**Entscheid des Bedieners:** vor dem Wechsel fragen, nach dem Messen fragen, bei Programmende und Abbruch fragen.
+
+**Lösung:**
+1. **Die Routine hält selbst an** (`tool_touch_off.ngc`, nur unter `_task`): oben vor dem Wechsel und nach dem Messen, je mit einer Meldung und M0. Sie liest `axis.z.eoffset-enable` und `axis.z.eoffset` nach `M66 E0 L0`, denn M0 beendet das Vorauslesen nicht (emccanon.cc).
+2. **Die Routine schützt sich selbst:** Führt etwas an der Frage vorbei, bricht sie vor dem M6 ab und ein zweites Mal vor dem Weg nach unten. Das deckt MDI, Makros, Run from line, Step, einen Hardware-Knopf und eine zweite Oberfläche.
+3. **Das Gateway** (`comp_ask.py`) führt genau eine offene Frage mit Nummer: `measure`, `again`, `end`, `back`. Solange eine Halt-Frage steht, sind Resume und Step zu. Eine Antwort schaltet, wartet auf den Beleg an der Maschine (AUS: Pin tief und Betrag höchstens 0,001 mm; AN: Pin hoch und Offset 0,3 s ruhig; Grenze 3 s) und setzt erst dann fort. Jeder Schreibvorgang wird im Schreib-Thread neu zugelassen.
+4. **Dieselbe Karte:** Jedes Schalten ist die eine nummerierte Nachricht aus Etappe 1. Die Frage merkt sich Kennung und Referenzierung der Karte, die am ersten Halt Z bewegte. EIN kommt nur für genau diese Karte zurück und nach einer Referenzierung dazwischen gar nicht.
+5. **`back`:** Endet das Programm zwischen dem AUS und dem Ende der Messung, wird gefragt, ob die Kompensation wieder an soll. Fable hatte gefunden, dass sie sonst still aus bliebe und ein Neustart ohne sie schnitte.
+6. **Die Seite:** ein Fenster. Was das Programm weiterschickt, ist ein kurzes Halten wie bei Resume; Antworten im Stillstand sind ein Tippen und erscheinen nur beim armierten Client.
+
+**Prüfungen, Etappe 2:**
+- Echtes LinuxCNC auf der VM, Fälle F0 bis F8 am Stand `58384c1a`: alle bestanden.
+- 41 Gegenproben, jede nimmt eine Regel heraus: alle schlagen an.
+- Volles Gate mit `--merge` auf dem Laborrechner über beide Etappen, Basis `6025623f`, Stand `cc9060b1`: alles bestanden ausser einem von 1548 Browser-Tests (`status-truth.spec.ts`, Tastendruck über eine Status-Lücke). Ursache im Protokoll der Gegenstelle belegt: Der Test drückte 40 ms nach dem E-Stop-Status, als die Taste noch „E-Stop“ hiess. Die Seite schickte beim Loslassen `estop`, also die sichere Seite, und hatte darum keinen Hinweis zu geben. 11 nachgelagerte Tests liefen wegen des roten nicht mehr an, sie kommen im Merge-Gate. Der Test wartet jetzt auf „Reset E-Stop“; 60 Wiederholungen mit 8 Browsern grün.
+- Seit `cc9060b1` geändert: nur `scripts/native_run.py`, `scripts/test_native_stage.py` und dieser Browser-Test. Am Endstand dazu gelaufen: `test_native_stage.py` (792) und die Wächter der Auswahl und des Inventars (426), grün. Ein volles Gate am Endstand ist das Merge-Gate auf der VM, es steht noch aus.
+- CI am Endstand: läuft noch, bei Etappe 1 grün. Sie bleibt Merge-Bedingung.
+- Fable: stimmt dem Endstand `ea46c8a3` zu, nach zwei Befunden an Etappe 2, beide eingearbeitet.
+
+**Grenzen:**
+- Führt ein fremder Client (etwa ein Hardware-Knopf über halui) an der Frage vorbei und bricht die Routine deshalb im MDI ab, bleibt der Startanspruch des Gateways stehen, bis der nächste eigene Befehl durch ist: Starts und Speichern melden so lange „starting or running — wait“, Abort oder Manual hebt es auf. Das ist die bestehende Regel von `controller_done` (ein Fehler nach einem fremden Befehl beweist nichts), in F5 gemessen.
+- Startet das Gateway neu, während eine Frage steht, ist die Frage weg. An Halt 1 bricht die Routine dann beim Fortsetzen ab, an Halt 2 läuft das Programm ohne Kompensation weiter.
+- M600 aus TCP und aus der geneigten Ebene ist für die 5- und 6-Achs-Profile nur gelesen, nicht gefahren (Teil 3, Abschnitt D). F0 bis F8 liefen auf dem 3-Achs-Profil.
+- Mit `HAL_PIN_VARS` aus in der INI kann die Routine die Pins nicht lesen und hält nicht an. Ab Werk ist es an.
+
+**Fragen:**
+- **Q825-4:** Siehst du einen Weg, auf dem ein Werkzeug mit eingeschalteter Kompensation nach unten zum Setzer fährt?
+- **Q825-5:** Reichen die Belege für AUS und AN, bevor das Programm weiterläuft?
+- **Q825-6:** Ist der Neustart des Gateways an Halt 2 als Grenze tragbar, oder verlangst du dort einen Abbruch?
+- **Q825-7:** Ist die fehlende Lesbarkeit bei `HAL_PIN_VARS` aus als dokumentierte Grenze genug, oder soll das Einschalten der Kompensation dann abgelehnt werden?
+
+### Teil 3 · Plan der Etappe 3 (kein Merge verlangt)
+
+3a ist gebaut, aber noch nicht zur Prüfung gestellt; 3b und 3c warten auf deine Antwort.
+
+Basis: Etappe 2 (`feat/surface-map-2`). Vom Bediener am 26.12. angenommen: die Bilder (mock/*.png, mit den echten
+Komponenten gezeichnet), nur Ecken ziehen, Safe Z / Probe Depth sichtbar vor dem Start, die geführte Ansicht IST
+Probing › Surface, Method / Show Surface / Reload Data hinter More, Probe Results dort nicht.
+
+#### A. Die Ansicht (nur Oberfläche)
+1. `surfaceGuide.ts`, rein: aus dem Status die fünf Schritte und je Schritt `done | open | bad` + Grund.
+   | Schritt | erledigt, wenn die MASCHINE es zeigt |
+   |---|---|
+   | Probe | Werkzeug in der Spindel = Tasternummer (#3014-Wert, wie ihn der nächste Scan schickt) |
+   | Zero (Taster von Hand über die vordere Ecke, Kreis „Probe here“; „Probe Corner“ ist NICHT hervorgehoben, weil „Keep Zero“ gleich richtig sein kann) | nie „bewiesen": der Status kennt keinen Beleg, dass die Null auf DIESEM Teil liegt → kein Haken aus einem Klick; Haken erst durch einen Scan unter dieser Null (Karte: fixture + zero_z = jetzt), sonst neutral |
+   | Grid | die Felder ergeben einen zulässigen Scan (dieselbe Prüfung wie der Job) |
+   | Scan | `surface_map` da und nicht `earlier` |
+   | Cut | Werkzeug ist nicht der Taster und seine Länge gilt; „an" zeigt der Pin |
+   Gezeigt wird beim Öffnen der erste nicht erledigte Schritt; danach wählt nur der Bediener — ausser: ein Scan
+   beginnt → Scan; Fehlstellen → bleiben bei Scan mit zwei gleichrangigen Wegen, „Change Grid" (Schritt 3) und
+   „Change Depth" (die Höhen vor dem Start, Schritt 4). Beide wechseln nur die Ansicht, keiner startet etwas. Jeder Schritt ist jederzeit direkt wählbar.
+2. `SurfaceGuide.vue` (Leiste als TabNav-Form mit Piktogramm, je Schritt ein Teil), `GridPicture.vue` (Ziehen der
+   vier Ecken: Pointer-Capture, 44-px-Griffe, Werte gerundet, geschrieben erst beim Loslassen über den EINEN Weg der
+   Felder `saveParams`; Tastatur: die Felder). ProbePanel verliert den Surface-Teil.
+3. Knöpfe sind die vorhandenen Befehle mit ihren vorhandenen Rechten: Werkzeugwechsel, Probe Corner / Z (derselbe
+   Job wie unter Outside, Auto Zero an — sonst wäre es keine Null), Scan, Kompensation (mit dem vorhandenen Dialog).
+   Kein neuer Befehl, keine Kette: nie startet ein Schritt den nächsten.
+   Kompensation: Zustand und Aktion getrennt. Im Bild steht „Compensation OFF" / „ON" (aus dem gelesenen Pin; ungelesen
+   „—", nie OFF), der Knopf heisst „Turn On" / „Turn Off". Belegt durch zwei naive Durchgänge (naiv-1.md, naiv-2.md):
+   ein Schalter und ein Knopf „Compensation On" wurden beide für den Zustand gehalten. „Go to Program" gibt es erst,
+   wenn der Pin AN zeigt; es wechselt nur den Tab.
+4. Fit to Program: Rahmen aus den Grenzen der geladenen Vorschau in der AKTIVEN Null; ohne gültige Vorschau gesperrt
+   mit Grund.
+5. Höhe: die Grafik gibt nach (Full HD Querformat), der Startknopf bleibt ohne Scrollen sichtbar (layout.spec).
+
+#### B. Fortschritt des Scans (Gateway, nur Lesen)
+probe-scan.txt wird je Punkt geschrieben und ist sofort lesbar (gemessen am laufenden Scan: eine Zeile je Punkt,
+~3 s Abstand). Während eines Laufs liest ein SideRead die Datei (nie im Statuszyklus, nie unter der Befehlssperre);
+der Frame trägt `surface_scan: {v, asked, done, missed}`, die Punkte holt die Seite über `/surface_scan?v=` wie die
+Surface-Punkte. Eine Datei, die schon beim Beginn des Laufs da war, ist nicht dieser Scan (`_scan_there`).
+Restzeit: aus dem Mittel der letzten Punkte, erst ab dem dritten; sonst nichts.
+
+#### C. Schwenken mit Kompensation an (Lücke, heute)
+Die Kompensation geht nur mit allen Drehachsen auf 0 an. Danach hält NICHTS ein Schwenken auf: `run`, `ready` (MDI)
+und der Drehachs-Jog fragen nicht danach; die Seite zeigt nur einen Satz. Vorschlag:
+1. Drehachs-Jog, → Home/→ Zero und Home All mit Drehachsen: gesperrt, solange die Kompensation an ist
+   („Surface compensation on — switch it off first").
+2. Programmstart: gesperrt, wenn die Vorschau des geladenen Programms eine Drehachse von 0 wegbewegt oder eine andere
+   Kinematik wählt; ohne gültige Vorschau auf einer Maschine mit Drehachsen: gesperrt (unbekannt ist nicht flach).
+3. MDI und alles, was daran vorbeigeht: compensation.py bzw. das Gateway sieht die Drehachse von 0 weggehen → Pause des
+   Programms (kein Ausschalten: das fährt Z), eine Meldung.
+Auf einer Maschine ohne Drehachse ändert sich nichts.
+
+#### D. M600 aus TCP und aus der Ebene (Etappe 2, zu belegen)
+Gelesen, nicht gefahren: die Hüllen m600.ngc (XYZAC, TWP) schalten zuerst auf Identität, tool_touch_off fragt dort,
+danach kommt die Kinematik zurück; wieder AN nur mit Drehachsen auf 0. Native Fälle auf XYZAC und TWP: AN + TCP bei 0,
+AN + Ebene ohne Neigung, danach geneigt („On" abgelehnt, „without" geht weiter), Abbruch an beiden Halten.
+
+#### Prüfung
+surfaceGuide rein (jede Zeile der Tabelle), Ziehen + Felder im Browser, Layout in den vier Grössen, Scan-Fortschritt am
+echten LinuxCNC inkl. Abbruch und Fehlstellen; naiver Agent an den Bildern (zwei Durchgänge, eingearbeitet) und nach dem Bau an der Seite selbst.
+
+#### Fragen
+Q825-E1 Reicht für C3 das Gateway (30 Hz, kann hängen), oder gehört die Pause ins HAL (motion.feed-hold aus
+compensation.py)? Eine laufende Drehung ist nach einem Statuszyklus schon einige Grad weit.
+Q825-E2 Zero ohne Haken bis zum Scan: ehrlich, aber der Bediener sieht einen offenen Schritt hinter sich. Anderer Beleg?
+Q825-E3 B: genügt die Datei als Quelle, oder braucht der laufende Scan einen eigenen Zeugen?
+
+#### Aufteilung (nach Beratung, 26.12. 17:25)
+- **3a (jetzt):** Probe, Zero, Grid, Höhen, Cut auf vorhandenen Daten und Befehlen; `SurfaceGuide` als Kind im Surface-Zweig von ProbePanel, dieselben Emits. Schrittleiste = TabNav selbst (Pfeiltasten!), mit Glyph und Marke.
+- **3b (nach Codex):** laufender Scan und Fehlstellen: `missed`, Fortschritt und „ein Scan läuft“ haben heute keine Quelle → Frame-Vertrag zuerst.
+- **3c Schwenkschutz:** eigenes Paket, es ändert die Rechte von run, MDI und Jog.
+- Regeln 3a: Funktion aus → nur Zustand und AUS; AUS bleibt unter `ready` offen; EIN über requestCompToggle; Pin ungelesen „—“. Ziehen ändert zwei Felder, Fit vier → EIN Speichern, EIN set_params; abgelehnt → der Rahmen springt auf den Stand des Servers. „Change Tool“ bei Kompensation AN zu (ein blosses M6 fragt nicht). `earlier`-Karte: der Dialog darf sie bestätigen → Start bei Cut, nicht bei Scan.
+- **Q825-E4** Probe Corner: Outsides vordere linke Ecke mit Auto Zero nur für diesen Job (Schalter nicht gespeichert); läuft mit Outsides Feldern, die hier nicht stehen; `probing` aus → Knopf weg, „Keep Zero“ bleibt. Zeigen, dass der Taster innerhalb Step Off Width über der Ecke stehen muss.
