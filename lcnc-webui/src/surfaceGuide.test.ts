@@ -4,7 +4,7 @@ import type { SurfaceMap } from "./surfaceMap";
 
 const MAP: SurfaceMap = { id: 7, at: 1, points: 25, fixture: 1, zeroZ: -175, earlier: false };
 const at = (over: Partial<GuideFacts> = {}): GuideFacts =>
-  ({ tool: 5, probeTool: 99, map: null, zeroKept: false, covered: null, gridWhy: null, scan: null, missed: 0, on: false, ...over });
+  ({ tool: 5, probeTool: 99, map: null, zeroKept: false, covered: null, gridWhy: null, scan: null, missed: 0, on: false, unmeasured: false, ...over });
 const states = (over: Partial<GuideFacts> = {}) => { const s = guideStates(at(over)); return GUIDE_STEPS.map(k => s[k]).join(" "); };
 
 describe("the steps are what the machine shows", () => {
@@ -26,6 +26,7 @@ describe("the steps are what the machine shows", () => {
     ["scanned, a cutter in, off", { map: MAP }, "done todo done done bad", "cut"],
     ["…the pin not read is not OFF", { map: MAP, on: null }, "done todo done done todo", "cut"],
     ["on", { map: MAP, on: true }, "done todo done done done", "cut"],
+    ["on, the cutter not measured", { map: MAP, on: true, unmeasured: true }, "done todo done done bad", "cut"],
     ["a map from before the last homing", { map: { ...MAP, earlier: true } }, "done todo done todo bad", "cut"],
     ["the zero kept", { tool: 99, zeroKept: true }, "done done todo todo todo", "zero"],
     ["the grid holds the program", { tool: 99, covered: true }, "done todo done todo todo", "zero"],

@@ -100,11 +100,39 @@ test("Probe and Cut show the input and the length the tool really has", async ({
   await step(page, "5 Cut").click();
   await ctl({ op: "status_delta", data: { tool_number: 5, tool_length: 0 } });
   await expect(side(page).getByText("No length", { exact: true })).toBeVisible();
-  await expect(button(page, "Choose Tool"), "no length: the tool comes first").toHaveClass(/primary/);
+  await expect(button(page, "Measure Tool"), "no length: measuring comes first").toHaveClass(/primary/);
+  await expect(button(page, "Choose Tool"), "it is chosen").toHaveCount(0);
   await expect(button(page, "Enable")).not.toHaveClass(/primary/);
+  // switched on all the same: neither a tick nor a green way to the program
+  const mark = (name: string) => step(page, "5 Cut").getByRole("img", { name });
+  await ctl({ op: "status_delta", data: { eoffset_enabled: true } });
+  await expect(mark("needs attention")).toBeVisible();
+  await expect(button(page, "Measure Tool")).toHaveClass(/primary/);
+  await expect(button(page, "Open Program")).not.toHaveClass(/primary/);
   await ctl({ op: "status_delta", data: { tool_length: 50 } });
+  await expect(mark("done")).toBeVisible();
+  await expect(button(page, "Measure Tool")).toHaveCount(0);
+  await expect(button(page, "Open Program")).toHaveClass(/primary/);
+  await ctl({ op: "status_delta", data: { eoffset_enabled: false } });
   await expect(button(page, "Enable")).toHaveClass(/primary/);
   await expect(button(page, "Choose Tool")).not.toHaveClass(/primary/);
+});
+
+test("Measure Tool is the tool table's job, a hold; a machine without a toolsetter is not asked for a length", async ({ page }) => {
+  await installHoldClock(page);
+  await open(page, { tool_number: 5, tool_length: 0 }, {}, MAP);
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: {}, toolsetter: { touchX: 0, touchY: 0, touchZ: -300, fastFeed: 200, slowFeed: 0, traverseFeed: 500, maxZTravel: 180, retractDist: 2, spindleZeroHeight: 180 } } } });
+  await ctl({ op: "clearCmds" });
+  await expect(button(page, "Measure Tool")).toBeEnabled();
+  await button(page, "Measure Tool").click();
+  expect(await cmds("tool_measure"), "a tap starts nothing").toEqual([]);
+  const at = (await button(page, "Measure Tool").boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await holdMouse(page, 700);
+  await expect.poll(() => cmds("tool_measure")).toEqual([expect.objectContaining({ cmd: "tool_measure", tool: 5 })]);
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: {}, features: { toolsetter: false } } } });
+  await expect(button(page, "Measure Tool")).toHaveCount(0);
+  await expect(button(page, "Choose Tool")).toHaveClass(/primary/);
 });
 
 test("the map's heights are said at the step and in the dialog that moves Z", async ({ page }) => {
@@ -287,12 +315,14 @@ test("a scan as it runs: its points, how long, the missed ones — and an old ma
   await expect(button(page, "Start Scan"), "the same grid would miss again").not.toHaveClass(/primary/);
   await button(page, "Change Grid").click();
   await expect(chosen(page)).toContainText("3 Grid");
+  await expect(button(page, "Next"), "nothing changed yet").not.toHaveClass(/primary/);
   // where it missed stays in the picture while the grid is changed — not for another zero
   const crosses = side(page).locator(".gridPicture .missedPoint");
   await expect(crosses).toHaveCount(1);
   const xMax = (v: number) => ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { scanX0: 10, scanX1: v, scanY0: 10, scanY1: 40, scanXProbes: 5, scanYProbes: 4 } } } });
   await xMax(40);
   await expect(side(page).getByLabel("X Max", { exact: true })).toHaveValue("40");
+  await expect(button(page, "Next")).toHaveClass(/primary/);
   await expect(crosses).toHaveCount(1);
   await ctl({ op: "status_delta", data: { g5x_offset: [505, 511, -30, 0, 0, 0, 0, 0, 0] } });
   await expect(crosses).toHaveCount(0);
@@ -343,6 +373,14 @@ for (const vp of VIEWPORTS) {
       heights.push(await side(page).locator(".picture").evaluate(e => Math.round(e.getBoundingClientRect().height)));
       await info.attach(`${vp.name}-${name}.png`, { body: await side(page).screenshot(), contentType: "image/png" });
     }
+    // … Cut at its fullest: on, with a cutter that has no length
+    await ctl({ op: "status_delta", data: { tool_number: 5, tool_length: 0, eoffset_enabled: true, eoffset_z: -0.1234 } });
+    await expect(button(page, "Measure Tool")).toBeVisible();
+    await settleLayout(page);
+    expect(await sidewaysOverflow(side(page)), "on, unmeasured").toEqual([]);
+    expect((await measureLayout(side(page), "on, unmeasured")).issues, "on, unmeasured").toEqual([]);
+    await info.attach(`${vp.name}-unmeasured.png`, { body: await side(page).screenshot(), contentType: "image/png" });
+    await ctl({ op: "status_delta", data: { tool_number: 99, eoffset_enabled: false } });
     // … and Scan at its fullest: stopped, with missed points
     await page.route(/\/surface_scan\?/, r => r.fulfill({ json: { n: "f.1", v: 1, hits: HITS, missed: [[3, 3], [4, 3], [4, 2]] } }));
     await ctl({ op: "status_delta", data: {}, envelope: { surface_map: MAP, surface_scan: { ...RUN, n: "f.1", grid: [13, 77, 8, 72, 5, 5], missed: 3, state: "stopped" } } });

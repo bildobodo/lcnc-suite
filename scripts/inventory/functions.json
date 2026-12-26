@@ -409,12 +409,13 @@
     {"id": "S2", "kind": "Wirkung", "text": "Auf echtem LinuxCNC wartet M6 bis zur ausdrücklichen Bestätigung (5 s gehalten: Anforderung offen, Interpreter nicht idle, Werkzeug unverändert, mit 20 Hz geprüft) und läuft dann mit dem neuen Werkzeug und seiner Länge weiter.", "applies": ["3axis_xyz"], "evidence": [{"layer": "native", "file": "native_run.py", "title": "m6-hold", "profile": "3axis_xyz"}]}
    ]},
   {"id": "F-TOOLMEASURE", "area": "werkzeug", "name": "Werkzeuglänge messen (M600) und Werkzeug entladen",
-   "atoms": ["control:App.vue|MachineBtn:toolMeasure|*=1", "control:App.vue|MachineBtn:toolUnload|*=1",
+   "atoms": ["control:App.vue|MachineBtn:toolMeasure|*=1", "control:SurfaceGuide.vue|MachineBtn:toolMeasure|*=2", "control:App.vue|MachineBtn:toolUnload|*=1",
              "cmd:tool_measure", "cmd:tool_unload_measure", "routine:M600", "remap:M600", "remap:M601",
              "status:data.tool_length", "status:data.tool_offset", "status:data.tool_diameter"],
    "uses": ["cmd:mdi", "cmd:auto_run"],
    "feature": {"switch": "toolsetter", "note": "Unload bleibt: mit Toolsetter aus ist der Werkzeugwechsel M6 G43 (ein gespeichertes M600 verweigert das Ausschalten)", "roles": {
     "control:App.vue|MachineBtn:toolMeasure|*=1": "switched",
+    "control:SurfaceGuide.vue|MachineBtn:toolMeasure|*=2": "switched",
     "control:App.vue|MachineBtn:toolUnload|*=1": "stays",
     "cmd:tool_measure": "switched",
     "cmd:tool_unload_measure": "switched",

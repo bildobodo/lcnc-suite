@@ -19,11 +19,12 @@ import { fmtNum, NO_VALUE } from "./format";
 import { g5xLabel } from "./wcs";
 import { INPUT_DEFS } from "./machineControls";
 import { usePermissions } from "./permissions";
+import { featureShown } from "./features";
 import { scanRun, status, viewerGcode } from "./lcncWs";
 import { fetchScanPoints } from "./lcncApi";
 import { sameGrid, timeLeft, type ScanPoints } from "./scanRun";
 import { SCAN_FIELDS, unitText } from "./probeFields";
-import { useLoadTool } from "./toolsetterVars";
+import { confirmedToolsetter, useLoadTool, useToolsetterJob } from "./toolsetterVars";
 import { timeOfDay } from "./probeMachine";
 import type { ProbeDefaults } from "./defaults";
 import type { FieldState } from "./fieldState";
@@ -70,7 +71,7 @@ const emit = defineEmits<{
 }>();
 
 const can = usePermissions();
-const loadTool = useLoadTool();
+const loadTool = useLoadTool(), toolsetterJob = useToolsetterJob();
 const inch = computed(() => props.linearUnit === "inch");
 
 const grid = computed<GridJob>(() => ({ x0: params.value.scanX0, x1: params.value.scanX1, y0: params.value.scanY0, y1: params.value.scanY1,
@@ -86,6 +87,10 @@ const program = shallowRef<ProgramAnswer>({ why: "Program not read yet" });
 const readFor = shallowRef<[unknown, string | null]>([null, null]);
 const cuts = computed(() => "cuts" in program.value ? program.value.cuts : null);
 const noFit = computed(() => "why" in program.value ? program.value.why : undefined);
+/** A cutter without a length on a machine with a toolsetter: measuring it is
+ *  the next thing. Without a toolsetter a length of 0 may be how it is run. */
+const unmeasured = computed(() => featureShown.toolsetter.value && !st.value.tool_length && cutterIn({ tool: tool.value, probeTool: props.probeTool }));
+const setter = computed(() => confirmedToolsetter());
 // The scan that runs, or the last one over the grid the form holds now.
 const run = computed(() => { const r = scanRun.value; return r && (r.state === "running" || r.state === "ended" || sameGrid(r.grid, grid.value)) ? r : null; });
 const scanning = computed(() => run.value?.state === "running" || run.value?.state === "ended");
@@ -94,7 +99,7 @@ const facts = computed<GuideFacts>(() => ({
   zeroKept: keyNow.value !== null && keyNow.value === keptZero.value,
   covered: cuts.value && gridRefusal(grid.value) === null && readFor.value[0] === viewerGcode.value && readFor.value[1] === keyNow.value
     ? covers(grid.value, cuts.value.rect) : null,
-  gridWhy: gridRefusal(grid.value), scan: run.value?.state ?? null, missed: run.value?.missed ?? 0,
+  unmeasured: unmeasured.value, gridWhy: gridRefusal(grid.value), scan: run.value?.state ?? null, missed: run.value?.missed ?? 0,
 }));
 const marks = computed(() => guideStates(facts.value));
 const zeroName = computed(() => fixture.value === null ? NO_VALUE : g5xLabel(fixture.value));
@@ -196,6 +201,10 @@ const lengthWarn = computed(() => st.value.tool_number ? toolOffsetWarning(st.va
 /** A tool that cuts, and whose length is known: only then is ON the next thing. */
 const cutReady = computed(() => cutterIn(facts.value) && !!st.value.tool_length);
 const toolLength = computed(() => st.value.tool_length ? `L ${fmtNum(st.value.tool_length, 3)}` : "No length");
+/** The tool table's Measure Current. */
+function measure() {
+  if (tool.value) void toolsetterJob("Measure Tool", tool.value);
+}
 function keepZero() {
   keptZero.value = keyNow.value;
   step.value = "grid";
@@ -273,7 +282,7 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
         <div v-if="facts.gridWhy" class="statusNote warn" role="status">{{ facts.gridWhy }}</div>
         <div class="acts">
           <MachineBtn type="guideFit" :variant="facts.covered === false ? 'primary' : undefined" :disabled="!cuts" :reason="noFit" @click="cuts && takeRect(fitRect(cuts.rect, dragStep(inch)))">Fit to Program</MachineBtn>
-          <MachineBtn type="guideNext" :variant="facts.covered === false ? undefined : 'primary'" :disabled="!!facts.gridWhy" :reason="facts.gridWhy ?? undefined" @click="step = 'scan'">Next<ChevronRight :size="16" aria-hidden="true" /></MachineBtn>
+          <MachineBtn type="guideNext" :variant="facts.covered === false || (stopped && run?.missed) ? undefined : 'primary'" :disabled="!!facts.gridWhy" :reason="facts.gridWhy ?? undefined" @click="step = 'scan'">Next<ChevronRight :size="16" aria-hidden="true" /></MachineBtn>
         </div>
       </template>
 
@@ -301,7 +310,7 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
         <div v-else-if="map || !stopped" class="between"><b>{{ count }}</b><span class="text-muted">{{ mapLine }}<template v-if="heights"> · {{ heights }}</template></span></div>
         <div class="acts">
           <MachineBtn v-if="stopped && run?.missed" type="guideNext" variant="primary" @click="step = 'grid'">Change Grid</MachineBtn>
-          <MachineBtn type="surfaceScan" :variant="map || (stopped && run?.missed) ? undefined : 'primary'" data-probe-op="surface_scan" :disabled="!!(facts.gridWhy ?? notProbe)"
+          <MachineBtn type="surfaceScan" :variant="map || scanning || (stopped && run?.missed) ? undefined : 'primary'" data-probe-op="surface_scan" :disabled="!!(facts.gridWhy ?? notProbe)"
                       :reason="facts.gridWhy ?? notProbe" @click="emit('scan')">Start Scan</MachineBtn>
           <MachineBtn v-if="map && !scanning && !stopped" type="guideNext" variant="primary" @click="step = 'cut'">Next<ChevronRight :size="16" aria-hidden="true" /></MachineBtn>
         </div>
@@ -316,10 +325,12 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
         </div>
         <div v-if="on === true" class="acts">
           <MachineBtn type="compOff" @click="emit('compensation', false)">Disable</MachineBtn>
-          <MachineBtn type="guideNext" variant="primary" @click="emit('openTab', 'program')">Open Program</MachineBtn>
+          <MachineBtn v-if="unmeasured" type="toolMeasure" :hold-key="`measure:T${tool ?? 0}`" :disabled="probing || !setter.ok" :reason="setter.ok ? undefined : setter.reason" @click="measure">Measure Tool</MachineBtn>
+          <MachineBtn type="guideNext" :variant="unmeasured ? undefined : 'primary'" @click="emit('openTab', 'program')">Open Program</MachineBtn>
         </div>
         <div v-else class="acts">
-          <MachineBtn type="guideNext" :variant="cutReady ? undefined : 'primary'" @click="emit('openTab', 'tools')">Choose Tool</MachineBtn>
+          <MachineBtn v-if="unmeasured" type="toolMeasure" :hold-key="`measure:T${tool ?? 0}`" :disabled="probing || !setter.ok" :reason="setter.ok ? undefined : setter.reason" @click="measure">Measure Tool</MachineBtn>
+          <MachineBtn v-else type="guideNext" :variant="cutReady ? undefined : 'primary'" @click="emit('openTab', 'tools')">Choose Tool</MachineBtn>
           <MachineBtn type="compOn" :variant="cutReady ? 'primary' : 'default'" :disabled="!map || on === null"
                       :reason="on === null ? 'Compensation state not read' : 'No complete map — scan first'"
                       @click="emit('compensation', true)">Enable</MachineBtn>
