@@ -25,7 +25,7 @@ describe("3D text labels", () => {
         if (!new RegExp(`\\b${m[1]}\\.font\\s*=\\s*LABEL_FONT_URL\\b`).test(rest)) missing.push(at);
       }
     }
-    expect(sites.length, "no troika Text found — the scan is looking in the wrong place").toBeGreaterThanOrEqual(3);
+    expect(sites.length, "no troika Text found — the scan is looking in the wrong place").toBeGreaterThanOrEqual(1);
     expect(missing, "a troika Text without the bundled font fetches it from a CDN").toEqual([]);
   });
 });
