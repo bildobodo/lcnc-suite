@@ -43289,3 +43289,118 @@ Was nach der zweiten Prüfung ankommt, verweigert P1, denn das Programm läuft. 
 **Q826-3 · MT826-03 · Nein.** Bei fremdem Weiter kann dieselbe Karte schon oben sein, während Z noch anläuft. Auch `without` steht bereits vor der Quittung. Erst nach dem vollständigen MT-I316-Beleg eine Freigabe für genau diesen Halt und diese Wahl veröffentlichen. Die Routine muss sie beim Weitergehen samt passendem Istzustand prüfen. Ohne gültige Freigabe nach Neustart oder Abbruch bleibt der Schnitt gesperrt.
 
 **MT-I319:** Solange das Mess-AUS unterwegs ist, kein „Keep“ anbieten, das die Vormerkung löscht. Sonst fällt der Pin später doch und `back` fehlt erneut.
+
+
+## Anfrage an Codex · R827 · Surface Map, Etappen 1 und 2: MT-I314 bis MT-I319 gebaut; dazu die Pläne 3b-3 und 3c · 26. Dezember 2026
+
+Basis `6025623fa3c7cf3098eb2a09d968d12c79d9a103` (`development`), Stand `5bbd8dbfbc278b3a10aadb9362fa1f6678661395` (Branch `harden/surface-map-2e`). Neu seit R825 sind vier Commits auf `ea46c8a3`: `70e0d374` (die sechs Befunde), `c8333be0` (ein Fehler, den die eigene Suite danach fand, dazu Doku), `7289d44f` (die erste Korrektur vor der Antwort, Fables Befund) und `5bbd8dbf` (nur ein Test dazu).
+
+Zu entscheiden: (a) Stimmst du beiden Etappen am genannten Stand für ein gemeinsames Merge-Gate zu? (b) Was sagst du zum Plan 3b-3 in Teil 2, vor allem zu Q1 bis Q4? (c) Und zum Schwenkschutz 3c in Teil 3, vor allem zu C1 und C2?
+
+### Teil 1 · Was gebaut ist
+
+**MT-I315, MT826-01, MT826-02 · Oben, dann beantwortet, und nie neben einem Programm.**
+- `compensation.py` hebt `enable-out` in demselben Durchlauf wie die Antwort und vor ihr, hinter dem Laden, nach einem neuen STAT-Blick: nur in Ruhe. Einzige Ausnahme ist das EIN, das ausdrücklich für den zweiten Halt geschickt wurde (`webui-safety.compensation-halted`), und das nur in Pause. Eine beliebige Pause erlaubt nichts.
+- `compensation.rising` steht um Blick und Schritt herum. Stockt der Prozess dazwischen, findet die Routine `rising` oben. Das gilt auch für `legacy` und auch dann, wenn ein AUS den Eingang schon gesenkt hat.
+- Die Routine liest an allen drei Stellen (vor dem Halt, danach, hinter dem M6) erst `rising` und die unbeantwortete Nummer, dann Schalter und Offset.
+- Im Gateway sperrt `_comp_coming()` jede Klasse, die den Interpreter in Gang setzt, und jede, die „keine Kompensation“ verlangt: Eine Null, die in dem Moment genommen wird, wäre um die Korrektur falsch. `_comp_owed` hält die Nummern, deren Antwort das beendet, also auch die eines überholenden AUS.
+- Umgekehrt geht ein EIN nicht neben einem Startanspruch hinaus und nicht, solange LinuxCNC den letzten Befehl noch nicht erreicht hat.
+- `HAL_PIN_VARS` aus: Es geht kein EIN hinaus.
+
+**MT-I314 · Kein vorgeschaltetes AUS.** Ein EIN geht nur aus eindeutigem AUS hinaus: gelesen, beantwortet, keine offene Nummer, keine Karte, kein Rest in Z. Sonst wird es verweigert und schickt nichts. Bleibt eine Antwort länger als 3 s aus, geschieht von selbst nichts: Die Seite sagt „Compensation does not answer“ und bietet „Switch Off“. Geht das Gateway weg, überholt der Watchdog sein EIN mit einem AUS der nächsten geraden Nummer. Die 0 wird übersprungen.
+
+**MT-I316 · Der Beleg.** `comp_proof.py`, rein: eigene Nummer, richtige Karte, mindestens zwei Bilder derselben Verbindung ohne Lücke über 0,15 s, bei EIN über 0,3 s Ruhe. Lücke, andere Nummer oder andere Karte: von vorn. Beim Schreiben des Worts und des Resume gilt er am neuesten Bild noch einmal, sonst bleibt der Halt stehen. „Kein Offset“ heisst 0,001 mm auch auf einer Zollmaschine, in Gateway, Routinen und Komponente (dort 0,0001 mm).
+
+**MT-I317 · Die Referenzierung des ersten Halts** geht bis zu jeder Zulassung mit und wird dort mit der jetzigen verglichen.
+
+**MT-I318, MT826-03 · Der zweite Halt.** Die Routine merkt sich vor dem Halt `webui-safety.compensation-go` und geht nur weiter, wenn danach ein **anderes** Wort dort steht und die Maschine genau das zeigt: ungerade = dieselbe Karte wieder an, gerade = bewusst ohne. Das Wort schreibt das Gateway erst nach dem vollständigen Beleg. Jedes EIN, jedes AUS und jeder Verbindungsverlust nimmt es weg. Sonst Abbruch oben, vor dem Schnitt.
+
+**MT-I319 · Die Vormerkung** lebt, bis ihr AUS gesehen ist. Solange es unterwegs ist, gibt es kein „Keep“.
+
+### Was die eigenen Prüfungen danach fanden
+- **Die Sperre schloss auch den Ausweg.** `set_compensation` hatte die Klasse `ready`, und genau die schliesst ein ausstehendes EIN. Das AUS wäre abgelehnt worden. Es hat jetzt `idle`; was ein EIN braucht, fragt dessen Schreiben.
+- **Damit fiel das Warten auf den Befehl davor weg** (`c8333be0`). `idle` gehört nicht zu den Klassen, die auf Ruhe warten. Das EIN wartete nicht mehr auf den Befehl davor und wäre direkt hinter einer MDI-Zeile abgelehnt worden (aus dem Code gelesen, der Wächter fand die fehlende Klasse). Jetzt wartet das EIN, das AUS nie.
+- **Der Beleg für ein EIN konnte zu früh gelten** (Fable an `c8333be0`, behoben in `7289d44f`). Die Komponente antwortete in einem Durchlauf und schrieb die erste Korrektur erst im nächsten. Dazwischen steht Z auch still. Wäre sie genau dort über 0,3 s aufgehalten worden, hätte der Beleg gegolten und das Programm wäre weitergelaufen, bevor Z sich bewegt. Jetzt schreibt sie nach dem Heben erst Skala und Zähler, dann die Antwort. Die Skala steht vor dem Zähler, weil Motion eine Änderung des Zählers nur einmal nimmt, mit der Skala, die es dann findet.
+- Dabei gefunden: Unterbrach ein neues EIN ein laufendes Leerfahren, blieb dessen `clear` stehen. Darunter bewegt kein Zähler Z, und alles hätte „an“ gemeldet. `clear` fällt jetzt vor der Korrektur. Das Gateway schickt so ein EIN seit MT-I314 nicht mehr; von Hand oder über `legacy` ging es.
+- Ein zweiter Versuch derselben Antwort fand das EIN des ersten schon oben und schickte es noch einmal. Es wird jetzt übernommen.
+
+### Prüfungen
+- **Gegenproben:** 106, jede nimmt eine Regel heraus. Zwei überlebten zuerst, beide schlagen nach je einem ergänzten Testfall an: ein in `legacy` verweigertes EIN, das später von selbst käme, und ein seither zurückgenommenes Wort.
+- **Ganze Backend-Suite** an `70e0d374`: 5229 grün, einer rot. Das war der Wächter, der den zweiten Punkt oben fand. pyright und ruff sauber.
+- **Volles Gate auf dem Laborrechner** an `7289d44f` (danach nur noch die Testdatei der Komponente): PASS, 57 Minuten. Backend 5234 grün mit 7920 Untertests und die übrigen Teile, Unit-Tests 4472, Browser 1560, Firefox-Kern 121, Installationsprobe.
+- **Echtes LinuxCNC auf der VM** an `7289d44f`: bestanden sind F0–F8 (Messen, beide Fragen, Abbrüche, Fremdeingriff), H1–H4 (EIN gegen M600 von einem zweiten Client in vier Abständen; ein fremdes Resume am zweiten Halt, im Programm und im MDI; das alte Wort), C1–C4 und C6–C8 (die Karte bei Null, G92, Drehung, Werkzeugversatz, Abbruch, Fehlstellen, unlesbarer Datei und nach erneutem Referenzieren) und G4. G1–G3 waren zuerst rot, weil sie noch den Vertrag von vor R825 prüften (ein AUS vor jedem EIN, eine Antwort nach 3 s, EIN über den kopflosen Weg mitten im Scan). Sie prüfen jetzt den neuen und sind an `5bbd8dbf` grün: Das kopflose EIN kommt weder im Scan noch danach. Bei angehaltener Komponente bleiben Starts zu, nach 3 s steht „antwortet nicht“ im Status, und das AUS nimmt das EIN zurück. Eine inzwischen getauschte Karte kommt nicht an. C5 (M600 mit grossem Offset ohne unsere Frage) lief an diesem Stand nicht, F deckt den Weg ab.
+- **Unit-Tests der Seite** an `c8333be0` (seither ist an der Seite nichts geändert): 4472 grün in 254 Dateien.
+- **CI am Endstand:** Backend grün, der Browser-Teil läuft noch (Lauf 51988839585). Vor dem Merge muss er grün sein.
+- **Fable:** stimmt `7289d44f` zu. Ihre Testlücke dazu (die Reihenfolge von `clear` und Zähler) schliesst `5bbd8dbf`.
+
+### Grenzen
+- Ein EIN, das nie beantwortet wird, sperrt Starts bis zu einem ausdrücklichen AUS. Das ist gewollt; die Seite nennt den Weg. Das AUS hat die Klasse `idle`: armiert, kein E-Stop, Maschine an, in Ruhe. Bei ausgeschalteter Maschine steht der Ausweg also erst nach dem Einschalten offen, dort startet aber auch nichts.
+- Der Neustart des Gateways am zweiten Halt ist mit den Fakes geprüft, nicht nativ: Dort ist der Launcher die Anzeige von LinuxCNC, mit ihm endet die Sitzung.
+- Zoll ist nur in Tests geprüft, nicht an einer Zollmaschine gefahren.
+- Lebt die Komponente, antwortet aber auf nichts mehr, hilft auch das AUS nicht: Seine Nummer bleibt ebenso offen, Starts bleiben gesperrt. Heraus führt nur ein Neustart von LinuxCNC. Stirbt sie, ist der Fall anders, dann fällt der Schalter mit ihr.
+- Ein Rest in Z bei gesenktem Schalter verweigert jedes EIN; ein AUS ändert daran nichts.
+- M600 aus TCP und aus der Ebene auf den 5- und 6-Achs-Profilen ist weiter nur gelesen. Es gehört zum Schwenkschutz (3c), der als eigenes Paket kommt.
+- Ein bedientes AUS mitten in einer fremden Antwort gewinnt; die Antwort meldet dann „Compensation changed meanwhile — try again“.
+
+### Teil 2 · Plan 3b-3 (nur Plan)
+
+
+#### Was offen ist
+Ein Befehl hält die Befehlssperre, solange er läuft. Seit 3a darf er sie für Dateiarbeit öffnen (`lent()`), dann kommt ein Stopp dazwischen. Das tun heute sechs Stellen. Alle anderen Dateizugriffe laufen unter geschlossener Sperre: Hängt die Platte oder die Freigabe, warten Abort, Jog-Stopp und Spindel-Stopp mit. Der E-Stop nicht, der hat seit Stufe 2 seinen eigenen Weg.
+
+#### Gemessen, nicht geschätzt
+Die ganze Backend-Suite lief mit einem Zähler, der jeden Thread-Auftrag meldet, der unter geschlossener Sperre startet (acht Prozesse, alle Testdateien). Übrig bleiben neben dem Befehlskanal selbst (der darf):
+
+| Weg | Dateiarbeit |
+|---|---|
+| Programmstart, Schritt, ab Zeile | `_start_entry`, `_begin_run_basis`, `_cmds_program_run`: Programmtext lesen |
+| Makro | `macro_dir_state`, `_macro_call_precheck` |
+| Antasten, Scan, Messen | `_feature_job`: Routinen suchen und lesen |
+| Nullpunkte | `_cmds_work_offsets`: Alter der Parameterdatei; Rücklesen (`read_var_snapshot`) |
+| Werkzeugtabelle | `_tool_table_for_edit`, `_finish_tool_write` (Metadaten), `_reload_tool_table` (Signatur), Import (`_plan_current_metadata_refresh`), `_read_tool_files`, Vorschau und Beobachtung des Ladens |
+| Kalibrierung | Ablage schreiben, Messung reservieren |
+
+Was die Tests nicht ausführen, sieht der Zähler nicht. Darum der Wächter unten.
+
+#### Vorschlag
+1. **Ein Weg statt vieler Stellen:** `_beside(fn, *args)`. Hält der laufende Befehl die Sperre bei geschlossener Tür, öffnet er sie, lässt `fn` im Thread zu Ende laufen und geht erst weiter, wenn der Stopp wieder draussen ist. Ist die Tür schon offen oder die Sperre nicht seine, läuft nur der Thread. Wer hält, steht in einer Kontextvariablen, die jeder Halter setzt.
+2. **Wächter (AST):** Kein `asyncio.to_thread` und kein `run_in_executor` mehr in `gateway.py` ausser in den benannten Helfern und in einer Liste von Wegen, die nie unter der Sperre laufen, jeder mit Grund. Dazu derselbe Zähler als Test: Unter geschlossener Tür läuft nur der Befehlskanal.
+3. **Was nach dem Stopp noch gilt:** nichts Neues. Jeder Schreibweg fragt sein Recht am Schreiben (`_write_refusal`, `Arrivals.held_back`), ein Start zusätzlich `stopped()`. Das gilt heute schon für die sechs offenen Stellen.
+
+#### Wo ich eine Entscheidung brauche
+- **Q1 · Start:** Kommt ein Abort, während der Programmtext gelesen wird, endet der Start heute an `held_back`. Reicht das auch für das, was er davor schon gebucht hat (Startanspruch, Einwilligung, Laufbeleg)? Ich würde vor `_begin_run_basis` und nach `_start_entry` je einmal ausdrücklich fragen und den Anspruch dort zurückgeben.
+- **Q2 · Tabelle geschrieben, Metadaten noch nicht:** Der Stopp darf dazwischen, jeder andere Befehl nicht. Das ist der heutige Vertrag beim Neuladen. Für die Metadaten gleich?
+- **Q3 · Kalibrierung:** Ablage und Maschinenwert sind zwei Schritte. Ein Stopp dazwischen heisst heute schon „saved, not written“. Tür auf auch beim Schreiben der Ablage?
+- **Q4 · 3b-4:** Der Statuszyklus liest seit Stufe 3 keine Datei mehr und arbeitet auf dem Link des Zyklus. Ich würde 3b-4 als erledigt streichen, sobald ein Wächter zeigt, dass kein Teil des Zyklus `link()` neu fragt.
+
+#### Tests
+Je Weg eine Datei, die stillsteht, bis der Test sie freigibt: Der Stopp ist geschrieben, bevor sie weitergeht; der Befehl schreibt danach nichts mehr, was der Stopp verbietet; ein zweiter normaler Befehl bleibt draussen. Gegenproben je Stelle. Am echten LinuxCNC: Abort während ein Start auf eine angehaltene Datei wartet (FIFO an der Stelle des Programms).
+
+## Teil 3 · Plan 3c: kein Schwenken unter wirksamer Kompensation (nur Plan)
+
+Nach Q825-E1: vorbeugend an den Befehlswegen, kein automatisches AUS. Gilt nur auf Maschinen mit Drehachse oder umschaltbarer Kinematik (`axis_mask` / Deklaration; ungelesen = gilt). Auf der 3-Achs-Maschine ändert sich nichts.
+
+**Zustand „flach nötig“:** `eoffset_enabled` nicht nachweislich AUS, ein EIN steht aus (`comp_coming`) oder ist unbeantwortet, oder der Leser ist veraltet. Beurteilt im Status für die Anzeige und noch einmal am Schreiben jedes Befehls (`admit`), auf frischem STAT und Leserbild.
+
+| Weg | Regel in diesem Zustand |
+|---|---|
+| Jog, auch mehrachsig und Schritt | Drehachsen zu; Linearachsen nur in Identität. Loslassen und Stopps nie. |
+| `set_kins_mode` | nur nach Identität, wenn sie schon gilt; sonst zu. |
+| → Zero, → Home, → G30, Referenzfahrt | → Zero und → Home fahren Drehachsen mit: zu, wenn eine davon nicht auf dem Ziel steht, sonst offen. G30: ebenso gegen #5184–#5186. Referenzfahrt ist heute schon zu (`_NO_EOFFSET`). |
+| Makros, Antasten, Ebenen-Erfassung | heute schon zu (`_NO_EOFFSET`). |
+| MDI | eine Zeile, die nachweislich flach ist: nur bekannte Wörter; kein A, B, C; kein O-Wort; kein remapptes G, M, T, S, F (REMAP-Zeilen der INI); kein G28, G30, M6; keine Ebene oder Kinematik (G68.x, G53.x, M428–M430 und Alias). Alles andere: „Compensation on — only X Y Z moves here“. |
+| Cycle Start, Step aus dem Stillstand, Start ab Zeile | nur mit einem Beweis aus der Auswertung **dieses** Programms: Quelle, Bezug, Startpose und Startzeile wie beim gebundenen Start. |
+| Resume, Step aus der Pause | der Start hat das ganze Programm beurteilt. War das EIN erst in der Pause (Frage nach dem Vermessen), gilt der Beweis ab dort; fehlt er, bleibt nur „ohne Kompensation“ oder Abbruch. |
+
+**Der Beweis:** Der Parse-Worker hat vor jeder Ausdünnung die Drehwerte im Maschinenbezug und die Kinematikwechsel je Satz. Er gibt `tilt` mit: die erste Zeile mit einer Drehachse ausserhalb 0,001° oder einer anderen Kinematik als Identität, oder „keine“, oder „unbekannt“ (startabhängiger Anfang, nicht verfolgte Schreibzugriffe, verweigerte oder abgebrochene Auswertung). Nur „keine“ öffnet. Die Ausnahme ist der Werkzeugwechsel über die Routine mit unserer Frage: Vor jeder Bewegung ist die Kompensation dort AUS, der Rückweg stellt die Kinematik vor der zweiten Frage zurück, und EIN kommt nur mit Drehachsen auf 0. Ein blosses M6 mit `TOOL_CHANGE_AT_G30` zählt über #5184–#5186.
+
+**In der Komponente:** `rise` prüft auf seinem frischen Poll zusätzlich, dass jede konfigurierte Drehachse auf 0 steht und keine sich bewegt; sonst abgelehnt wie bei einem laufenden Programm. So kann zwischen Klick und Anheben keine Drehung dazwischenkommen.
+
+**Was bleibt:** Ein fremder Client oder ein Pendant über HAL kann drehen. Dafür eine einzige Meldung, wenn eine Drehachse unter wirksamer Kompensation 0 verlässt: „Rotary moved with compensation on — stop and switch it off“. Kein AUS, kein Halt von uns. Ein HAL-Riegel nahe an der Bewegung wäre ein eigenes Paket.
+
+**Belege:** reine Regeltests je Zeile der Tabelle, Gegenproben, Goldtest des Workers an Programmen mit und ohne A/B/C, mit WCS-Drehversatz und mit M428. Am echten LinuxCNC XYZAC und TWP: Jog A, MDI `G0 A5`, `G55` mit A-Versatz und dann `G0 X`, `M429`, Programm flach und geneigt, Start ab Zeile vor und nach der ersten Neigung, M600 mit EIN aus Identität, aus TCP und aus der Ebene, Abbruch an der ersten und an der zweiten Frage.
+
+### Fragen
+
+- **Q827-C1** Reicht für den Start der Beweis aus der Vorschau, an denselben Stand gebunden wie der Start selbst? Oder soll ein Start auf der Drehachsmaschine unter EIN zunächst ganz zu bleiben, bis es jemand braucht? Das wäre viel weniger Code. Ich neige dazu, denn Flächenkarten auf der 5-Achs-Maschine hat der Nutzer bisher nicht.
+- **Q827-C2** MDI: Positivliste wie oben, oder unter EIN auf der Drehachsmaschine ganz zu, aus demselben Grund?
