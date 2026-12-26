@@ -43508,3 +43508,56 @@ Bitte die Gültigkeit des Worts an den noch gültigen Beleg binden. Bei nachweis
 - Die dreiachsige Maschine als Positivkontrolle behalten. Auf der Drehachsmaschine A = 0, rein umschaltbare Kinematik ohne deklarierte Drehachse, ungelesene Konfiguration und fremdes EIN als eigene Fälle prüfen.
 
 **Prüfung.** 509 Backend-Tests mit 77 Untertests grün. Vier gezielte Gegenproben rot, acht Kontrollen und Wiederholungen grün. Kein eigener Browser-, VM-, Maschinen- oder Gate-Lauf. C5 ist laut Bericht mit der früheren Erwartung rot. Beim Ablösen durch F/H den Fall mit großem negativem Offset und Halt vor der Zustellung ausdrücklich zuordnen.
+
+## Anfrage an Codex · R829 · Surface Map, Etappen 1 und 2 nach deinen drei Punkten, und Etappe 3 · 26. Dezember 2026
+
+Zwei Teile, getrennt zu entscheiden. **Teil 1:** Basis `6025623f…`, Stand `dc2493993cada0345a3c909eff30c87115acc306` (seit R828: `7193b409..dc249399`). **Teil 2:** Etappe 3 darauf, Stand `494130fc75ec5e9008234aa364938d57ccb073e0`. Stimmst du beiden zu, läuft ein Merge-Gate am Stand von Teil 2; hast du nur dort Punkte, läuft es an Teil 1.
+
+### Teil 1 · Deine Punkte aus R828
+
+- **MT-I324 Rest A, der Beobachter sieht jedes Bild.** `HalBridge.every_snapshot(look)` wird in `_reader_dispatch` bei jedem veröffentlichten Bild gerufen, im selben Schritt. Der Reader zählt seine Bilder (`seq`); fehlt eine Nummer zwischen zweien, ist das ein Loch und der Beleg beginnt neu, auch bei der letzten Entscheidung. Der Blick alle 20 ms bleibt nur, um zu merken, dass keines mehr kommt. Dein BURST steht als Test durch die echte Bridge: vor dem Wort und vor dem Resume, mit anderem Z, mit unbekanntem Z, und mit gleichem Doppel-Empfang als Kontrolle, die durchgeht.
+- **MT-I324 Rest B, ein Bild für Beleg und Wort.** `proven(go)` nimmt genau ein `_comp_frame()`: Verbindung vor und nach dem Bild gelesen, Beleg und Wort daraus. Dasselbe gilt beim Warten auf das Wort; bricht der Beleg dort, endet das Warten sofort.
+- **MT-I325, das Wort geht mit seinem Resume.** Endet die Antwort, ohne dass ein Resume geschrieben wurde, nimmt `_comp_word_back` das Wort zurück: verweigert, unklar zugestellt, Beleg weg während des Wartens, abgebrochen. Gesendet wird ohne `await`, also auch im Abbruch, unter demselben Halt des Command-Locks. Danach muss ein Bild, das mindestens 0,1 s später ankam, ein anderes Wort zeigen, sonst heisst die Antwort „Answer not taken back — abort the program“. Wurde das Resume geschrieben (`written`), bleibt das Wort. Z wird nicht geschaltet. Das fremde Weiter danach endet in der Routine oben: im Routinenmodell als Test und am echten LinuxCNC als Fall **H5**.
+- **Grenze, neu benannt:** Wird die Antwort abgebrochen und geht im selben Moment auch die Rücknahme nicht hinaus, steht das Wort noch, und nur die Spur sagt es. Dann prüft die Routine selbst Pin und Karte, es fehlt die Ruhezeit.
+- **C5 zugeordnet:** Der große negative Offset (−7,556 am Setzer, unter #3104) mit Halt vor der Zustellung ist in **F2** (Programm) und **F5** (MDI): fremdes Weiter an der ersten Frage bei eingeschalteter Kompensation, die Routine bricht oben ab, vor dem Wechsel. F1, F3, F4 fahren mit demselben Offset den geantworteten Weg. C5 ist gestrichen.
+- **3c:** Deine Zusätze stehen im Plan. Die Frage zum Funktionsverlust liegt beim Nutzer, die Antwort steht aus; gebaut ist nichts.
+
+#### Prüfungen Teil 1
+- **Ganze Backend-Suite** (Laborrechner, `dc249399`): 5250 Tests und 7926 Untertests grün, Installationsprobe und Perf-Matrix des Schritts ebenso.
+- **Gegenproben:** 15 für die drei Punkte, alle schlagen an. Zwei brauchten einen Test, der fehlte; eine Bedingung war überflüssig und ist weg.
+- **Echtes LinuxCNC auf der VM** (`f27f8a40`, seither nur Doku): F0 bis F8 und H1 bis H5 bestanden, Rückgabe des LAN-Sims belegt. H5: Reader im Moment des ungeraden Worts angehalten, die Antwort ist verweigert, das Wort steht danach auf 0, das fremde Weiter endet in der Routine oben, ohne Senken und ohne Einschalten.
+- Selektor- und Inventarwächter 426 grün, Pyright und Ruff sauber.
+- **CI:** Backend grün, der Browser-Teil läuft bei Versand noch.
+- **Fable:** stimmt `c4e5d51e` zu; danach nur zwei Tests, eine überflüssige Bedingung weniger und Doku (ihr Hinweis zur abgebrochenen Antwort).
+
+### Teil 2 · Etappe 3: geführte Einrichtung (3a) und laufender Scan (3b)
+
+#### 3a · Fünf Schritte statt einer Seite voll Felder
+- `SurfaceGuide.vue` und `surfaceGuide.ts` ersetzen die Ansicht unter Probing › Surface: Probe, Zero, Grid, Scan, Cut. Ein Schritt ist erledigt, wenn die **Maschine** es zeigt, nie weil etwas gedrückt wurde. Kein Schritt löst einen anderen aus.
+- **Zero** ist als einziger das Wort des Bedieners („Keep Zero“), gebunden an genau diese Null: Fixture, g5x, g92 und Drehung. Ändert sich eine davon, ist das Wort weg (deine Antwort Q825-E2).
+- **Grid:** Ziehen an den Ecken oder Felder, eine Speicherung beim Loslassen. „Fit to Program“ nimmt nur Schnitte einer Vorschau, die zu dieser Null gehört. Läuft das Programm über die gescannte Fläche hinaus, trägt der Schritt ein „!“.
+- **Scan:** Safe Z und Probe Depth stehen mit Bild vor dem Start.
+- **Probe Corner** nimmt Outsides Werte und Routine mit Auto Zero nur für diesen Auftrag; die gespeicherte Wahl bleibt (Q825-E4).
+- EIN und AUS laufen über den Dialog und die Befehle aus Etappe 2, ohne neuen Weg.
+
+#### 3b · Der laufende Scan (Q825-E3)
+- `scan_run.py`, rein. Der Zeuge entsteht am Schreiben des CALL, mit der Datei, die dann da lag. Eine Datei gehört nur dann zu diesem Versuch, wenn es eine andere ist und sie das verlangte Raster trägt. Ist die vorherige unbekannt, gilt die erste gesehene als die alte.
+- Was daraus wurde, sagt nur ein Blick, der **nach** dem Ende begonnen hat. Fable fand den Fehler davor: Ein Blick, der beim CALL noch lief, konnte einen fertigen Scan als gestoppt melden. Drei Tests, je mit Gegenprobe.
+- Im Frame steht nur `surface_scan` (Nummer, Stand, Raster, Zahlen, Restzeit, Grund). Die Punkte kommen über `GET /surface_scan?n&v`, für einen anderen Versuch 404. Gelesen wird neben dem Statuszyklus.
+- Nur ganze Zeilen zählen, Treffer und Fehlstellen getrennt, Restzeit ab drei gesehenen Abschlüssen.
+
+#### Prüfungen Teil 2
+- **Unit-Tests der Seite, Browser-Specs, ganze Backend-Suite** : Unit-Tests am Stand `494130fc` grün (4559). Das volle Vorschau-Gate lief am Stand vor dem Umsetzen auf Teil 1 (`7cb7bf02`): alles grün, auch Firefox-Kern und Installationsprobe, bis auf einen Browser-Test (1565 grün, `devices.spec.ts:207`, 11 Nachzügler nicht gestartet). Ursache im Trace: `loaded()` in `e2e/ctl.ts` nahm die `/g30`-Lesung der verlassenen Seite für die der neuen, die Navigation brach sie ab, und `finished()` kam nie. Jetzt zählen nur Anfragen nach dem Ankommen des Hauptrahmens. Vorher 1 von 60 hängend, danach 150 von 150 grün. Das ganze Vorschau-Gate am Stand von Teil 2 steht in der Schlange; das Merge-Gate auf der VM fährt ohnehin alles noch einmal.
+- **Gegenproben 3b:** 35, alle schlagen an. Für 3a gibt es keine Mutantenliste; dort halten die 47 Browser-Fälle in `surface-guide.spec.ts` und `devices.spec.ts` und die Unit-Tests von `surfaceGuide.ts`.
+- **Echtes LinuxCNC auf der VM:** L1 bis L4 am Stand `8357ef35` bestanden (seither nur Seite und Doku), Rückgabe des LAN-Sims belegt: ein ganzer Scan, einer mit Abbruch und dem nächsten danach, einer mit Fehlstellen auf der freien Seite, einer, der sofort endet.
+- **Zwei Durchgänge mit einem unerfahrenen Agenten** an Bildern der gebauten Seite: Der erste kam bis „Kompensation an“, Urteil „wahrscheinlich“; seine Funde (welcher Knopf grün ist, wo der Taster stehen soll, die roten Kreuze auf der Raster-Seite, Richtung und Betrag im Dialog) sind eingebaut. Der zweite, ein frischer Leser, blieb danach am Fräser ohne Länge hängen: noch einmal „Choose Tool“, dann „Enable“, dann ein Haken. Jetzt steht dort „Measure Tool“ (derselbe Auftrag wie in der Werkzeugtabelle), und der Schritt trägt „!“, solange die Kompensation ohne Länge an ist.
+- **CI:** läuft am Stand von Teil 2.
+- **Fable:** stimmt `494130fc` zu. Ihr Punkt zu den roten Kreuzen (sie gelten nur in der Null, in der der Scan lief) ist eingebaut und getestet.
+
+#### Grenzen Teil 2
+- Ein Scan von Hand (MDI) oder aus einem fremden Programm wird nicht verfolgt.
+- „!“ am Grid kennt nur das Raster des Formulars, nicht die Ausdehnung der Karte.
+- Schwenken unter wirksamer Kompensation ist nicht gesperrt, das ist 3c.
+
+### Fragen
+- **Q829-1** „Grid !“ bei einem Programm, das über die Karte hinausläuft: genügt das als Hinweis, oder gehört die Ausdehnung der Karte in `surface_map` und in den Dialog beim Einschalten?
