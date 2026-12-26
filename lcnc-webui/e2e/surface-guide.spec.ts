@@ -1,9 +1,8 @@
 import { test, expect, type Page } from "./test";
-import { encode } from "@msgpack/msgpack";
 import { ctl } from "./ctl";
 import { PROFILES, VIEWPORTS, openLayout, settleLayout, type LayoutViewport } from "./layout-fixtures";
 import { measureLayout, sidewaysOverflow } from "./layout-audit";
-import { holdMouse, installHoldClock } from "./holdClock";
+import { holdMouse, installHoldClock, onPageClock } from "./holdClock";
 
 // The guided surface map (operator 2026-12-20 / 2026-12-26): five steps whose
 // marks come from the machine, one picture each. A press opens a step and
@@ -11,7 +10,8 @@ import { holdMouse, installHoldClock } from "./holdClock";
 
 type Cmd = { cmd: string; req_id?: string; vars?: Record<string, number>; [k: string]: unknown };
 const cmds = async (...names: string[]) => (((await ctl({ op: "lastCmds" })).cmds ?? []) as Cmd[]).filter(c => names.includes(c.cmd));
-const MAP = { id: 77, at: Date.UTC(2026, 11, 25, 16, 5) / 1000, points: 25, fixture: 1, zero_z: -30, earlier: false };
+const MAP = { id: 77, at: Date.UTC(2026, 11, 25, 16, 5) / 1000, points: 25, fixture: 1, zero_z: -30, z: [-0.12, 0.38],
+              corners: [[518, 518], [582, 518], [582, 582], [518, 582]], earlier: false };
 const side = (page: Page) => page.locator(".sidePane");
 const step = (page: Page, name: string) => side(page).getByRole("tab", { name });
 const button = (page: Page, name: string) => side(page).getByRole("button", { name, exact: true });
@@ -85,6 +85,20 @@ test("Keep Zero holds for that zero alone; a map can be used without the probe's
   await expect(kept, "the view came back").toBeVisible();
   await ctl({ op: "status_delta", data: { g5x_offset: [505.01, 510, -30, 0, 0, 0, 0, 0, 0] } });
   await expect(kept, "X moved: another zero").toHaveCount(0);
+  // moved and moved back while another procedure was shown: nobody kept that one
+  await ctl({ op: "status_delta", data: { g5x_offset: [505, 510, -30, 0, 0, 0, 0, 0, 0] } });
+  await expect(kept).toHaveCount(0);
+  await step(page, "2 Zero").click();
+  await button(page, "Keep Zero").click();
+  await expect(kept).toBeVisible();
+  await side(page).getByRole("tab", { name: "Outside", exact: true }).click();
+  for (const [n, x] of [[2, 506], [1, 505]] as const) {
+    await ctl({ op: "status_delta", data: { g5x_index: n, g5x_offset: [x, 510, -30, 0, 0, 0, 0, 0, 0] } });
+    await expect(page.getByRole("radio", { name: n === 2 ? "G55" : "G54", exact: true }), "the page has read it").toHaveAttribute("aria-checked", "true");
+  }
+  await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
+  await expect(step(page, "2 Zero")).toBeVisible();
+  await expect(kept, "it came back unseen").toHaveCount(0);
   await step(page, "1 Probe").click();
   await button(page, "Use the Map").click();
   await expect(chosen(page)).toContainText("5 Cut");
@@ -135,19 +149,67 @@ test("Measure Tool is the tool table's job, a hold; a machine without a toolsett
   await expect(button(page, "Choose Tool")).toHaveClass(/primary/);
 });
 
-test("the map's heights are said at the step and in the dialog that moves Z", async ({ page }) => {
-  const pts = Array.from({ length: 25 }, (_, i) => [i % 5, Math.floor(i / 5), i === 7 ? 0.38 : i === 9 ? -0.12 : 0]);
-  await page.context().route(/\/surface_points\?/, r => r.fulfill({ body: Buffer.from(encode(pts)) }));
+test("the measured heights are said at the step and in the dialog — as measured, never as what Z will do", async ({ page }) => {
   await open(page, { tool_number: 5, tool_length: 50 }, {}, MAP);
+  await expect(side(page).getByText("Z −0.120 … +0.380")).toBeVisible();
   const dialog = page.getByRole("dialog", { name: "Enable surface compensation?" });
   await button(page, "Enable").click();
-  await expect(dialog, "nothing read yet: no numbers").toContainText("Z axis will move based on the surface compensation map.");
-  await ctl({ op: "raw", frame: { type: "surface_points_ready", version: 9 } });
-  await expect(dialog).toContainText("Z axis moves now, by −0.120 to +0.380 mm.");
-  await expect(side(page).getByText("Z −0.120 … +0.380")).toBeVisible();
-  await ctl({ op: "status_delta", data: {}, envelope: { surface_map: { ...MAP, id: 78 } } });
-  await expect(dialog, "the points are another map's now").not.toContainText("+0.380");
+  await expect(dialog).toContainText("Z axis will move based on the surface compensation map.");
+  await expect(dialog).toContainText("Measured heights: −0.120 … +0.380 mm.");
+  await ctl({ op: "status_delta", data: {}, envelope: { surface_map: { ...MAP, id: 78, z: [0, 0.05] } } });
+  await expect(side(page).getByText("Z +0.000 … +0.050")).toBeVisible();
+  await expect(dialog, "it asks about the map it was opened for: its heights").toContainText("Measured heights: −0.120 … +0.380 mm.");
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+});
+
+test("a Load held for one tool or one way loads no other (M7)", async ({ page }) => {
+  await installHoldClock(page);
+  await open(page, { tool_number: 5 });
+  const set = (probeTool: number, toolChangeMode: string) =>
+    ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { probeTool }, machine: { toolChangeMode } } } });
+  await set(99, "m6g43");
+  await ctl({ op: "clearCmds" });
+  const load = side(page).getByRole("button", { name: /^Load T/ });
+  const loads = () => cmds("tool_change", "tool_measure", "mdi");
+  for (const [tool, way] of [[98, "m6g43"], [98, "m600"]] as const) {
+    const at = (await load.boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await onPageClock(page, async () => {
+      await page.mouse.down();
+      await page.clock.runFor(300);
+      await set(tool, way);
+      await expect(load).toHaveText(`Load T${tool}`);
+      await expect.poll(async () => { await page.clock.runFor(20); return (await load.getAttribute("class"))!.includes("holding"); }).toBe(false);
+      await page.clock.runFor(700);
+      await page.mouse.up();
+    });
+    expect(await loads(), `${tool} ${way}`).toEqual([]);
+  }
+  await set(98, "m6g43");
+  await holdMouse(page, 700);
+  await expect.poll(loads).toEqual([expect.objectContaining({ cmd: "tool_change", tool_number: 98 })]);
+});
+
+test("under G92 nothing is laid out: the scan would cancel it and run elsewhere", async ({ page }) => {
+  await open(page, { tool_number: 99, g92_offset: [10, 0, 1, 0, 0, 0, 0, 0, 0], rotation_xy: 90 });
+  const why = side(page).getByText("G92 offset active — run G92.1 first", { exact: true });
+  await step(page, "2 Zero").click();
+  await expect(why).toBeVisible();
+  await expect(side(page).getByText("X 505.000 Y 520.000 Z -29.000"), "where the zero in effect is").toBeVisible();
+  await expect(button(page, "Keep Zero")).toBeDisabled();
+  await step(page, "3 Grid").click();
+  await ctl({ op: "loadGcode" });
+  await expect(why).toBeVisible();
+  await expect(button(page, "Fit to Program")).toBeDisabled();
+  await step(page, "4 Scan").click();
+  await expect(why).toBeVisible();
+  await expect(button(page, "Start Scan")).toBeDisabled();
+  await ctl({ op: "status_delta", data: { g92_offset: Array(9).fill(0) } });
+  await expect(why).toHaveCount(0);
+  await expect(button(page, "Start Scan")).toBeEnabled();
+  await ctl({ op: "status_delta", data: { g92_offset: [10, 0, 1, 0, 0, 0, 0, 0, 0] } });
+  await button(page, "Open MDI").click();
+  await expect(side(page).getByRole("tab", { name: "MDI", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
 test("Zero: the corner is probed with Auto Zero for this job alone — and only with the probe in the spindle", async ({ page }) => {
@@ -155,7 +217,7 @@ test("Zero: the corner is probed with Auto Zero for this job alone — and only 
   await open(page, {}, { autoZero: false, wcoRotation: 1 });
   await step(page, "2 Zero").click();
   await expect(side(page).getByText("X 505.000")).toBeVisible();
-  await expect(button(page, "Probe Corner"), "T5 is in the spindle").toBeDisabled();
+  await expect(button(page, "Probe XYZ Zero"), "T5 is in the spindle").toBeDisabled();
   await ctl({ op: "status_delta", data: { tool_number: 99 } });
   const press = async (name: string) => {
     const b = button(page, name);
@@ -164,7 +226,7 @@ test("Zero: the corner is probed with Auto Zero for this job alone — and only 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await holdMouse(page, 700);
   };
-  await press("Probe Corner");
+  await press("Probe XYZ Zero");
   await expect.poll(async () => (await cmds("probe_run")).length).toBe(1);
   const [job] = await cmds("probe_run");
   expect(job!.routine).toBe("probe_front_left_top_corner");
@@ -225,19 +287,58 @@ test("Grid: Fit to Program frames the loaded program's cuts; without one it says
   await expect(button(page, "Fit to Program")).toBeDisabled();
 });
 
-test("a program that runs past the map is said on the step row, whichever step is open", async ({ page }) => {
-  const SMALL = { scanX0: 0, scanX1: 20, scanY0: 0, scanY1: 20 };
-  await open(page, { tool_number: 5, g5x_offset: Array(9).fill(0) }, SMALL, MAP);
-  const grid = (mark: string) => step(page, "3 Grid").getByRole("img", { name: mark });
+test("a program that runs past the map: a larger frame is no larger map, only another scan is", async ({ page }) => {
+  const AT = { scanX0: 0, scanX1: 20, scanY0: 0, scanY1: 20 };
+  const small = { ...MAP, zero_z: 0, corners: [[0, 0], [20, 0], [20, 20], [0, 20]] };
+  await open(page, { tool_number: 5, tool_length: 50, g5x_offset: Array(9).fill(0) }, AT, small);
+  const mark = (name: string, m: string) => step(page, name).getByRole("img", { name: m });
+  const anew = async () => {
+    await side(page).getByRole("tab", { name: "Outside", exact: true }).click();
+    await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
+  };
+  const beside = side(page).getByText("The program cuts beside the scanned area — scan again", { exact: true });
+  const dialog = page.getByRole("dialog", { name: "Enable surface compensation?" });
   await expect(chosen(page)).toContainText("5 Cut");
-  await expect(grid("done"), "no program: the map stands for itself").toBeVisible();
+  await expect(mark("3 Grid", "done"), "no program: the map stands for itself").toBeVisible();
+  await expect(button(page, "Enable")).toHaveClass(/primary/);
   await ctl({ op: "loadGcode" });
-  await expect(grid("needs attention"), "the Grid step was never opened").toBeVisible();
+  for (const s of ["3 Grid", "4 Scan"]) await expect(mark(s, "needs attention"), `${s}: never opened`).toBeVisible();
   await expect(chosen(page), "no step changes by itself").toContainText("5 Cut");
+  await expect(beside).toBeVisible();
+  await expect(button(page, "Enable")).not.toHaveClass(/primary/);
+  await button(page, "Enable").click();
+  await expect(dialog).toContainText("The program cuts beside the scanned area — scan again.");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   // … and opened anew the guide begins there
-  await side(page).getByRole("tab", { name: "Outside", exact: true }).click();
-  await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
+  await anew();
   await expect(chosen(page)).toContainText("3 Grid");
+  await expect(side(page).locator(".scannedArea"), "the frame is where the map is").toHaveCount(0);
+  await button(page, "Fit to Program").click();
+  await expect(mark("3 Grid", "done")).toBeVisible();
+  await expect(side(page).locator(".scannedArea")).toBeVisible();
+  await expect(mark("4 Scan", "needs attention"), "nothing was scanned").toBeVisible();
+  await anew();
+  await expect(chosen(page)).toContainText("4 Scan");
+  await expect(beside).toBeVisible();
+  await expect(button(page, "Next")).not.toHaveClass(/primary/);
+  await ctl({ op: "status_delta", data: {}, envelope: { surface_map: { ...small, id: 78, corners: [[0, 0], [100, 0], [100, 101], [0, 101]] } } });
+  await expect(mark("4 Scan", "done")).toBeVisible();
+  await expect(beside).toHaveCount(0);
+  await step(page, "5 Cut").click();
+  await expect(button(page, "Enable")).toHaveClass(/primary/);
+  await button(page, "Enable").click();
+  await expect(dialog).toContainText("Measured heights:");
+  await expect(dialog).not.toContainText("scanned area");
+});
+
+test("a grid of millions of points is counted, not drawn; the zero's picture has the settings the job runs with", async ({ page }) => {
+  await open(page, { tool_number: 99 }, { scanX0: 0, scanX1: 100, scanY0: 0, scanY1: 100, scanXProbes: 5000, scanYProbes: 5000, stepOffWidth: 7, maxZDistance: 21 });
+  await expect(side(page).getByRole("img", { name: "The probe above the part's front left corner: at most 7 mm from it and 21 mm above" })).toBeVisible();
+  await step(page, "3 Grid").click();
+  await expect(side(page).locator('[data-corner="x1y1"]')).toBeVisible();
+  await expect(side(page).locator(".gridPicture .point")).toHaveCount(0);
+  await step(page, "4 Scan").click();
+  await expect(side(page).getByText("25000000 points", { exact: true })).toBeVisible();
 });
 
 test("a grid that makes no scan says so and goes no further", async ({ page }) => {
@@ -381,6 +482,17 @@ for (const vp of VIEWPORTS) {
     expect((await measureLayout(side(page), "on, unmeasured")).issues, "on, unmeasured").toEqual([]);
     await info.attach(`${vp.name}-unmeasured.png`, { body: await side(page).screenshot(), contentType: "image/png" });
     await ctl({ op: "status_delta", data: { tool_number: 99, eoffset_enabled: false } });
+    // … the steps that lay something out, under G92
+    await ctl({ op: "status_delta", data: { g92_offset: [1, 0, 0, 0, 0, 0, 0, 0, 0] } });
+    for (const name of ["2 Zero", "3 Grid", "4 Scan"]) {
+      await step(page, name).click();
+      await expect(button(page, "Open MDI")).toBeVisible();
+      await settleLayout(page);
+      expect(await sidewaysOverflow(side(page)), `${name}, G92`).toEqual([]);
+      expect((await measureLayout(side(page), `${name}, G92`)).issues, `${name}, G92`).toEqual([]);
+      await info.attach(`${vp.name}-${name}-g92.png`, { body: await side(page).screenshot(), contentType: "image/png" });
+    }
+    await ctl({ op: "status_delta", data: { g92_offset: Array(9).fill(0) } });
     // … and Scan at its fullest: stopped, with missed points
     await page.route(/\/surface_scan\?/, r => r.fulfill({ json: { n: "f.1", v: 1, hits: HITS, missed: [[3, 3], [4, 3], [4, 2]] } }));
     await ctl({ op: "status_delta", data: {}, envelope: { surface_map: MAP, surface_scan: { ...RUN, n: "f.1", grid: [13, 77, 8, 72, 5, 5], missed: 3, state: "stopped" } } });

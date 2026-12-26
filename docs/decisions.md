@@ -13476,7 +13476,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What was seen.** Somebody who did not know the software reached the goal "probably" from the pictures of the built view. Unsure were: where to jog before the corner is probed, what to do after missed points (Start Scan stood there green), a tool without a length (Enable stood there green), how far Z moves at the switch-on.
 
-**Decision.** No text was added. The zero's picture shows the circle at the corner and says "Jog here first"; the two probe buttons carry a glyph of what is touched. The main action is the one that helps: Change Grid after missed points; for a cutter without a length Measure Tool, the tool table's own job, where the machine has a toolsetter (without one a length of 0 may be how it is run: Choose Tool). The missed points stay in the grid's picture while it is changed, in the zero the scan ran in and only where this page saw it run. The dialog says "Z axis moves now, by −0.120 to +0.380 mm", from this map's points only (after another scan of the same grid the former ones for the moment until its points are read). The search's lower line carries its Z. A second reader of the built view stopped at exactly that cutter: "Choose Tool" again, then Enable, then a tick. The Cut step now carries "!" with the compensation on and no length, and neither Start Scan while a scan runs nor Next over the grid that just missed is the main action.
+**Decision.** No text was added. The zero's picture shows the circle at the corner and says "Jog here first"; the two probe buttons carry a glyph of what is touched. The main action is the one that helps: Change Grid after missed points; for a cutter without a length Measure Tool, the tool table's own job, where the machine has a toolsetter (without one a length of 0 may be how it is run: Choose Tool). The missed points stay in the grid's picture while it is changed, in the zero the scan ran in and only where this page saw it run. The dialog said "Z axis moves now, by −0.120 to +0.380 mm" (since Codex R829: "Measured heights: −0.120 … +0.380 mm", see below). The search's lower line carries its Z. A second reader of the built view stopped at exactly that cutter: "Choose Tool" again, then Enable, then a tick. The Cut step now carries "!" with the compensation on and no length, and neither Start Scan while a scan runs nor Next over the grid that just missed is the main action.
 
 **Kept.** No resting mark on a button to hold (operator 2026-09-26). "Fit to Program" lays the outer points on the program's edge: whether the part goes on there, nothing knows.
 
@@ -13495,3 +13495,15 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **Limits.** A scan started by hand (MDI) or from another program is not followed. When it is not known which file was there (a scan started within the first look at the folder), the first file seen counts as the old one.
 
 **Tests.** `test_scan_run.py`, `scanRun.test.ts`, `surfaceGuide.test.ts`, `surface-guide.spec.ts`.
+
+## 2026-12-27 — What the guided surface map shows is what it runs with (surface map stage 3, Codex R829)
+
+**What was open.** Seven places where the view and the machine could mean different things. Under a G92 offset the grid was drawn in one place and scanned in another, because the scan cancels G92. After "Fit to Program" the steps read as done although the map was still the small one. The dialog gave the measured heights as the way Z would go. The corner's picture showed an entry the server had refused. A Load held for one tool loaded another when the number changed under the finger. A run's success could be read from another scan's file. A grid typed with thousands of points a side froze the page.
+
+**Decision.** The map carries its area and its heights. Whether the program lies in it is asked of that area, and only another scan makes it larger. Under G92 nothing is laid out and no scan starts, on the page and in the gateway. The heights are called measured. A hold is for its number and its way of loading.
+
+**Rejected.** Adding G92 to the grid before the scan: the routine cancels it for good reason, and the operator would find another zero afterwards than the one he laid the grid out in. Refusing the compensation when the program runs beside the map: at its rim the correction ends, which may be what is wanted; the dialog says it. Clamping the cubic method to the measured heights: a change of the surface itself, not of what is said about it.
+
+**What changes for the operator.** With G92 active the guide says so and offers the MDI tab. The dialog says when the loaded program cuts beside the scanned area.
+
+**Tests.** `surface-guide.spec.ts`, `surfaceGuide.test.ts`, `surfaceProgram.test.ts`, `surfaceMap.test.ts`, `surfaceGrid.test.ts`, `test_scan_run.py`, `test_surface_map.py`, `test_command_policy.py`.

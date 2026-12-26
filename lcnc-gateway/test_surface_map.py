@@ -84,6 +84,9 @@ def test_the_map_says_what_it_is():
     f = sm.map_facts(made())
     assert f is not None
     assert (f["points"], f["at"], f["session"], f["scan"], f["fixture"], f["zero"]) == (6, 1000.5, "s1", "7-120", 2, [100.0, 200.0, -50.0])
+    assert f["z"] == pytest.approx([0.0, 2.1])
+    assert f["corners"] == [[100.0, 200.0], [120.0, 200.0], [120.0, 210.0], [100.0, 210.0]], "round the scanned area"
+    assert sm.map_facts(made(rot=90.0))["corners"][1] == pytest.approx([100.0, 220.0])
 
 
 @pytest.mark.parametrize("text", [

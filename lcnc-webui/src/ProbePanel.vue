@@ -82,7 +82,7 @@ const emit = defineEmits<{
   (e: "getCompGrid"): void;
   (e: "setCompensation", enable: boolean): void;
   (e: "toggleSurfaceLayer", on: boolean): void;
-  (e: "openTab", tab: "tools" | "program"): void;
+  (e: "openTab", tab: "tools" | "program" | "mdi"): void;
 }>();
 
 
@@ -924,7 +924,8 @@ function fmtR(key: string): string {
       </div>
       <SurfaceGuide v-if="surfaceFull" v-model:params="params" :probing="probing" :linearUnit="linearUnit" :map="map"
         :on="eoffsetEnabled" :eoffsetZ="eoffsetZ" :rotaryTilted="rotaryTilted" :surfacePoints="surfacePoints" :surfaceState="surfaceState"
-        :states="states" :sectionLine="sectionLine" :probeTool="heldProbe.probeTool" :canProbe="featureShown.probing.value" :probeInput="probeInput" @save="saveParams(...$event)" @probe="runGuideProbe"
+        :states="states" :sectionLine="sectionLine" :probeTool="heldProbe.probeTool" :canProbe="featureShown.probing.value" :probeInput="probeInput"
+        :stepOff="serverSettingsReady ? heldProbe.stepOffWidth : null" :maxZ="serverSettingsReady ? heldProbe.maxZDistance : null" @save="saveParams(...$event)" @probe="runGuideProbe"
         @scan="runSurfaceScan" @compensation="emit('setCompensation', $event)" @retryPoints="emit('getProbeResults')"
         @retryGrid="emit('getCompGrid')" @openTab="emit('openTab', $event)" />
       <template v-else>

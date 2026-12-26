@@ -173,8 +173,9 @@ class TestTheScanIsLookedAt(ScanCycles):
         self.write(scan())
         await self.cycle(True)
         got = gateway._surface_map_status()
-        self.assertEqual({k: got[k] for k in ("points", "fixture", "zero_z", "earlier")},
-                         {"points": 6, "fixture": 2, "zero_z": -50.0, "earlier": False})
+        self.assertEqual({k: got[k] for k in ("points", "fixture", "zero_z", "z", "earlier")},
+                         {"points": 6, "fixture": 2, "zero_z": -50.0, "z": [0.0, 2.1], "earlier": False})
+        self.assertEqual(got["corners"], [[100.0, 200.0], [120.0, 200.0], [120.0, 210.0], [100.0, 210.0]])
         await self.cycle(True, homed=None)
         self.assertFalse(gateway._surface_map_status()["earlier"], "not read is no homing")
         await self.cycle(True, homed=True)      # … but one may lie in what was not read

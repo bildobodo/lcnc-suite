@@ -1,30 +1,24 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
 import { parseSurfaceMap, type SurfaceMap } from "./surfaceMap";
-import { mapHeights, mapNotes, signedZ } from "./surfaceMapView";
+import { mapNotes, measuredZ } from "./surfaceMapView";
 import { createSurfaceController } from "./viewer/surfaceController";
 import type { ViewerCtx } from "./viewer/viewerContext";
 
-const RAW = { id: 77, at: new Date(2026, 11, 25, 17, 5).getTime() / 1000, points: 25, fixture: 1, zero_z: -30, earlier: false };
+const RAW = { id: 77, at: new Date(2026, 11, 25, 17, 5).getTime() / 1000, points: 25, fixture: 1, zero_z: -30, z: [-0.12, 0.38], corners: [[0, 0], [10, 0], [10, 5], [0, 5]], earlier: false };
 const map = (o: Partial<typeof RAW> = {}): SurfaceMap => parseSurfaceMap({ ...RAW, ...o })!;
 
 describe("the frame's surface_map", () => {
   it("is taken whole or not at all", () => {
-    expect(map()).toEqual({ id: 77, at: RAW.at, points: 25, fixture: 1, zeroZ: -30, earlier: false });
-    for (const bad of [null, undefined, 1, {}, { ...RAW, zero_z: null }, { ...RAW, at: NaN }, { ...RAW, id: undefined }, { ...RAW, earlier: undefined }])
+    expect(map()).toEqual({ id: 77, at: RAW.at, points: 25, fixture: 1, zeroZ: -30, z: RAW.z, corners: RAW.corners, earlier: false });
+    for (const bad of [null, undefined, 1, {}, { ...RAW, zero_z: null }, { ...RAW, at: NaN }, { ...RAW, id: undefined }, { ...RAW, earlier: undefined },
+                       { ...RAW, z: [1] }, { ...RAW, z: [0, null] }, { ...RAW, corners: RAW.corners.slice(1) }, { ...RAW, corners: [[0, 0], [1, 0], [1, 1], [0]] }])
       expect(parseSurfaceMap(bad)).toBeNull();
   });
 });
 
-describe("the heights a map adds to Z", () => {
-  const three = map({ points: 3 });
-  it("the lowest and the highest of its own points; other points are not its own", () => {
-    expect(mapHeights(three, [[0, 0, -0.12], [1, 0, 0.38], [2, 0, 0]])).toEqual([-0.12, 0.38]);
-    for (const bad of [null, [], [[0, 0, 1], [1, 0, 1]], [[0, 0, NaN], [1, 0, NaN], [2, 0, NaN]]] as ([number, number, number][] | null)[])
-      expect(mapHeights(three, bad)).toBeNull();
-    expect(mapHeights(null, [[0, 0, 1]])).toBeNull();
-    expect([signedZ(-0.12, false), signedZ(0.38, true)]).toEqual(["−0.120", "+0.3800"]);
-  });
+it("the heights are the measured ones, with their signs", () => {
+  expect([measuredZ(map(), false), measuredZ(map(), true)]).toEqual(["−0.120 … +0.380", "−0.1200 … +0.3800"]);
 });
 
 describe("what the switch-on dialog says of the map", () => {
@@ -38,6 +32,12 @@ describe("what the switch-on dialog says of the map", () => {
   });
   it("another fixture: which one the height follows, not a distance between two zeros", () => {
     expect(mapNotes(map(), { fixture: 2, zeroZ: -50 }, "mm")).toEqual(["Scanned in G54 — the height follows G55's Z zero."]);
+  });
+  it("the program past the scanned area, or not known: said; no program: nothing", () => {
+    const say = (onMap?: boolean | null) => mapNotes(map(), { fixture: 1, zeroZ: -30, onMap }, "mm");
+    expect([say(), say(true)]).toEqual([[], []]);
+    expect(say(false)).toEqual(["The program cuts beside the scanned area — scan again."]);
+    expect(say(null)).toEqual(["Not known whether the program stays in the scanned area."]);
   });
   it("an unread zero is said, never taken as unmoved", () => {
     for (const now of [{ fixture: null, zeroZ: -30 }, { fixture: 1, zeroZ: null }])

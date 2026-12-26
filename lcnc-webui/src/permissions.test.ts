@@ -14,7 +14,7 @@ const MACHINE_READY: MachinePermissions = {
   // the spindle stop at idle; no tool change is pending
   spindleStop: true, toolChangeConfirm: false, compAnswer: false,
   probe: true, zero: true, touchoff: true, touchoffRotary: true, twpCapture: true,
-  surfaceComp: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true,
+  surfaceComp: true, surfaceScan: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true,
   programLoad: true, modeManual: true, modeCoord: true, parameterRead: true, g30Write: true,
   spindleManual: true, armEnable: true, estopReset: true,
   armed: true, always: true,
@@ -133,7 +133,7 @@ describe("simulation-mode overlay (client-local, simMode.ts)", () => {
     // test_command_policy.py); the frontend must neither re-derive it nor
     // drop it. A tilted machine broadcasts surfaceComp:false while `ready`
     // stays open, so turning compensation OFF remains possible.
-    const tilted = applyClientOverlay({ ...MACHINE_READY, surfaceComp: false }, true, false);
+    const tilted = applyClientOverlay({ ...MACHINE_READY, surfaceComp: false, surfaceScan: false }, true, false);
     expect(tilted.surfaceComp).toBe(false);
     expect(tilted.ready).toBe(true);
     expect(applyClientOverlay(MACHINE_READY, true, true).surfaceComp).toBe(false);  // busy

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { GUIDE_STEPS, cutterIn, depthNote, guideStart, guideStates, covers, zeroKey, type GuideFacts } from "./surfaceGuide";
+import { GUIDE_STEPS, cutterIn, depthNote, g92Refusal, guideStart, guideStates, covers, zeroKey, type GuideFacts } from "./surfaceGuide";
 import type { SurfaceMap } from "./surfaceMap";
 
-const MAP: SurfaceMap = { id: 7, at: 1, points: 25, fixture: 1, zeroZ: -175, earlier: false };
+const MAP: SurfaceMap = { id: 7, at: 1, points: 25, fixture: 1, zeroZ: -175, z: [0, 1], corners: [[0, 0], [10, 0], [10, 10], [0, 10]], earlier: false };
 const at = (over: Partial<GuideFacts> = {}): GuideFacts =>
-  ({ tool: 5, probeTool: 99, map: null, zeroKept: false, covered: null, gridWhy: null, scan: null, missed: 0, on: false, unmeasured: false, ...over });
+  ({ tool: 5, probeTool: 99, map: null, zeroKept: false, covered: null, onMap: null, gridWhy: null, scan: null, missed: 0, on: false, unmeasured: false, ...over });
 const states = (over: Partial<GuideFacts> = {}) => { const s = guideStates(at(over)); return GUIDE_STEPS.map(k => s[k]).join(" "); };
 
 describe("the steps are what the machine shows", () => {
@@ -31,8 +31,11 @@ describe("the steps are what the machine shows", () => {
     ["the zero kept", { tool: 99, zeroKept: true }, "done done todo todo todo", "zero"],
     ["the grid holds the program", { tool: 99, covered: true }, "done todo done todo todo", "zero"],
     ["the program runs out of it", { tool: 99, covered: false }, "done todo todo todo todo", "zero"],
-    ["a map, and a program that runs past it", { tool: 99, covered: false, map: MAP }, "done todo bad done todo", "grid"],
-    ["… with the compensation on", { tool: 5, covered: false, map: MAP, on: true }, "done todo bad done done", "cut"],
+    ["a map, and a program that runs past it", { tool: 99, covered: false, onMap: false, map: MAP }, "done todo bad bad todo", "grid"],
+    ["… with the compensation on", { tool: 5, covered: false, onMap: false, map: MAP, on: true }, "done todo bad bad bad", "cut"],
+    ["… the frame laid round the program: the map is as small as before", { tool: 99, covered: true, onMap: false, map: MAP }, "done todo done bad todo", "scan"],
+    ["… and the new scan runs", { tool: 99, covered: true, onMap: false, map: MAP, scan: "running" }, "done todo done todo todo", "scan"],
+    ["the map holds the program, the frame was made smaller since", { tool: 5, covered: false, onMap: true, map: MAP }, "done todo done done bad", "cut"],
     ["a grid that holds it but makes no scan", { tool: 99, covered: true, gridWhy: "Y Probes" }, "done todo bad todo todo", "zero"],
     ["on without a map in the frame", { on: true }, "todo todo todo todo done", "cut"],
     ["on, whatever a later scan came to", { map: MAP, scan: "stopped", missed: 3, on: true }, "done todo bad bad done", "cut"],
@@ -60,6 +63,12 @@ it("the grid holds the cuts on all four sides", () => {
   const G = { x0: 0, x1: 100, y0: 0, y1: 50 };
   expect(covers(G, G)).toBe(true);
   for (const out of [{ x0: -1 }, { x1: 101 }, { y0: -1 }, { y1: 51 }]) expect(covers(G, { ...G, ...out }), JSON.stringify(out)).toBe(false);
+});
+
+it("nothing is laid out by a zero the scan would cancel, nor by one not read", () => {
+  expect(g92Refusal([0, 0, 0, 5, 0, 0])).toBeNull();
+  for (const g of [[20, 0, 0], [0, 0, 0.001]]) expect(g92Refusal(g)).toMatch(/G92\.1/);
+  for (const g of [undefined, [0, 0]]) expect(g92Refusal(g)).toMatch(/not read/);
 });
 
 it("a cutter is a known tool other than the probe", () => {

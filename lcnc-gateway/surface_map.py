@@ -37,6 +37,7 @@ SCAN_HEAD = "# scan 1 "
 SCAN_END = "# end"
 
 Point = Tuple[float, float, float]
+Grid = Tuple[float, float, float, float, int, int]     # x0 x1 y0 y1 nx ny, in the program's unit
 
 #: a contact may lie this far from where the point was asked for (mm): the
 #: probe moves in Z only, so anything more is not this grid's point
@@ -71,6 +72,27 @@ def _numbers(line: str, head: str, count: int) -> List[float]:
     if len(got) != count or not all(math.isfinite(v) for v in got):
         raise ScanRefused("Scan file not readable — map unchanged")
     return got
+
+
+def floats(text: str, count: int) -> Optional[List[float]]:
+    try:
+        got = [float(w) for w in text.split()]
+    except ValueError:
+        return None
+    return got if len(got) == count and all(math.isfinite(v) for v in got) else None
+
+
+def grid_in(text: str) -> Optional[Grid]:
+    """The grid a scan file was opened for; None: no scan's head yet."""
+    lines = [ln.strip() for ln in text.split("\n", 2)]
+    if len(lines) < 3 or not lines[0].startswith(SCAN_HEAD) or not lines[1].startswith("# grid "):
+        return None
+    head, box = floats(lines[0][len(SCAN_HEAD):], 5), floats(lines[1][7:], 4)
+    if head is None or box is None:
+        return None
+    x0, x1, y0, y1 = box
+    nx, ny = int(head[0]), int(head[1])
+    return (x0, x1, y0, y1, nx, ny) if nx >= 2 and ny >= 2 and x1 > x0 and y1 > y0 else None
 
 
 def read_scan(text: str, units_per_mm: float) -> Scan:
@@ -140,8 +162,11 @@ def map_text(scan: Scan, *, at: float, session: str, scan_id: str) -> str:
 
 
 def map_facts(text: str) -> Optional[dict[str, Any]]:
-    """What a map file says of itself, with `points` counted; None: not a map
-    this gateway may switch on (no head, facts or points not whole)."""
+    """What a map file says of itself, with `points` counted, the lowest and the
+    highest height MEASURED (`z`: the interpolation may pass them) and the four
+    `corners` of the scanned area at the machine, one after the other round it.
+    None: not a map this gateway may switch on (no head, facts or points not
+    whole)."""
     lines = text.splitlines()
     if len(lines) < 3 or lines[0].rstrip() != MAP_HEAD or not lines[1].startswith("# "):
         return None
@@ -156,7 +181,11 @@ def map_facts(text: str) -> Optional[dict[str, Any]]:
                  and isinstance(facts["fixture"], int))
     except (ValueError, TypeError, KeyError):
         return None
-    return {**facts, "points": len(rows)} if whole else None
+    if not whole:
+        return None
+    nx, zs = int(facts["nx"]), [r[2] for r in rows]
+    return {**facts, "points": len(rows), "z": [min(zs), max(zs)],
+            "corners": [r[:2] for r in (rows[0], rows[nx - 1], rows[-1], rows[-nx])]}
 
 
 def map_id(raw: bytes) -> int:
@@ -202,12 +231,14 @@ class Taken:
     """What a look at the scan file came to. `scan_id`: the file looked at
     (None: none there); `made`: it is the map now; `why`: it is not, and an
     operator who just scanned hears it. `found`: it was there before anyone
-    watched. `waits`: a whole new scan, not taken yet (`hold`)."""
+    watched. `waits`: a whole new scan, not taken yet (`hold`). `grid`: what
+    the file was opened for, when it was read into."""
     scan_id: Optional[str]
     made: int = 0
     why: Optional[str] = None
     found: bool = False
     waits: bool = False
+    grid: Optional[Grid] = None
 
 
 def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str], at: float, *,
@@ -235,12 +266,14 @@ def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str
                 return Taken(scan_id, found=True)
         except FileNotFoundError:
             pass
+    text = (_bytes_of(path) or b"").decode("utf-8", "replace")
+    grid = grid_in(text)
     try:
-        scan = read_scan((_bytes_of(path) or b"").decode("utf-8", "replace"), units_per_mm)
+        scan = read_scan(text, units_per_mm)
     except ScanRefused as e:
-        return Taken(scan_id, why=str(e), found=found)
+        return Taken(scan_id, why=str(e), found=found, grid=grid)
     if hold:
-        return Taken(scan_id, found=found, waits=True)
+        return Taken(scan_id, found=found, waits=True, grid=grid)
     fd, tmp = tempfile.mkstemp(prefix=MAP_FILE + ".", dir=folder)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -252,4 +285,4 @@ def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str
     except BaseException:
         os.unlink(tmp)
         raise
-    return Taken(scan_id, made=len(scan.points), found=found)
+    return Taken(scan_id, made=len(scan.points), found=found, grid=grid)

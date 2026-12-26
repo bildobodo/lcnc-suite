@@ -407,7 +407,7 @@ const state = {
       resume: false, step: true, abort: true, spindleStop: true, toolChangeConfirm: false, compAnswer: false,
       probe: true, zero: true,
       touchoff: true, touchoffRotary: true, twpCapture: true,
-      surfaceComp: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true,
+      surfaceComp: true, surfaceScan: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true,
       // button gates D: load, the task mode per target, the G30 read / save,
       // the manual spindle, the recovery (no trip: arming and Reset open)
       programLoad: true, modeManual: true, modeCoord: true, parameterRead: true, g30Write: true,
@@ -581,7 +581,8 @@ const COORD_CONFIRMED = { state: "confirmed", reason: null, path: "python", capa
                           publication: null };
 // a complete scan's map, made just now under the mock's Z zero (surface map
 // stage 1): the compensation may be switched on; a spec sets another or null
-const SURFACE_MAP = { id: 4242, at: 1_700_000_000, points: 25, fixture: 1, zero_z: 0, earlier: false };
+const SURFACE_MAP = { id: 4242, at: 1_700_000_000, points: 25, fixture: 1, zero_z: 0, z: [-0.1, 0.2],
+                      corners: [[-1000, -1000], [1000, -1000], [1000, 1000], [-1000, 1000]], earlier: false };
 const pristineEnvelope = () => ({ coord_basis: COORD_CONFIRMED, surface_map: SURFACE_MAP });
 let envelope = pristineEnvelope();
 // the identity of the latest announced publication (viewer_gcode_ready): the

@@ -80,7 +80,7 @@ export const BUTTON_TYPES = {
   guideProbe:     { gate: 'machineFrame', variant: 'default', size: 'md', whileProbing: true, hold: true },
   guideFit:       { gate: 'armed',    variant: 'default', size: 'md' },
   guideNext:      { gate: 'always',   variant: 'default', size: 'md' },
-  surfaceScan:    { gate: 'surfaceComp', variant: 'default', size: 'md', whileProbing: true, hold: true },
+  surfaceScan:    { gate: 'surfaceScan', variant: 'default', size: 'md', whileProbing: true, hold: true },
 
   // Tool. Loading, measuring and unloading move the machine (the G53 tool
   // change, M600 at the setter): holds like Start (machine day 2026-12-05 M7 —

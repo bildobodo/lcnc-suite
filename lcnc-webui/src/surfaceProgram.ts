@@ -4,20 +4,48 @@
 import type { ViewerGcode } from "./ws/bulkData";
 import type { GridRect } from "./surfaceGrid";
 import { epochTermsFor, previewWcsStaleFor, rebasePositions, type WcsTableRow } from "./viewer/wcsEpochs";
-import { tipWcs, wcsTerms, type PartFrameWcs } from "./viewer/partFrame";
+import { machineToProgram, tipWcs, wcsTerms, type PartFrameWcs, type WcsTerms } from "./viewer/partFrame";
 
 export interface ProgramCuts {
   rect: GridRect;
   /** polylines [x, y, …], thinned to what the picture can show */
   lines: number[][];
 }
-export type ProgramAnswer = { cuts: ProgramCuts } | { why: string };
+/** `onMap`: every cut lies in the area the map was scanned over (null = no map). */
+export type ProgramAnswer = { cuts: ProgramCuts; onMap: boolean | null } | { why: string };
+
+/** The zero in effect as the status has it; null = not all of it read. */
+export function liveZero(d: { g5x_offset?: number[]; g92_offset?: number[]; rotation_xy?: number } | null | undefined): PartFrameWcs | null {
+  return d?.g5x_offset && d.g92_offset && d.rotation_xy != null ? { g5x: d.g5x_offset, g92: d.g92_offset, rotationDeg: d.rotation_xy } : null;
+}
+
+/** Points at the machine as the zero `live` names them. */
+export function toWork(live: PartFrameWcs, at: readonly (readonly [number, number])[]): [number, number][] {
+  const t: WcsTerms = wcsTerms(tipWcs(live)), out: number[] = [];
+  return at.map(([x, y]) => { machineToProgram(x, y, 0, 0, 0, 0, t, out); return [out[0]!, out[1]!]; });
+}
+
+/** A cut this far beside the area counts as within it. */
+const RIM = 0.001;
+/** Every point of `pos` within the convex `area` (its corners one after the
+ *  other, counter-clockwise). The exact path, not the drawn one. */
+function within(pos: Float32Array, area: readonly (readonly [number, number])[]): boolean {
+  const sides = area.map(([x, y], i) => {
+    const [u, v] = area[(i + 1) % area.length]!, l = Math.hypot(u - x, v - y);
+    return { x, y, nx: -(v - y) / l, ny: (u - x) / l };       // the normal that points inward
+  });
+  for (let i = 0; i + 2 < pos.length; i += 3)
+    for (const s of sides) if (!((pos[i]! - s.x) * s.nx + (pos[i + 1]! - s.y) * s.ny >= -RIM)) return false;
+  return true;
+}
 
 /** The picture's detail: a point nearer than this part of the program's size
  *  to the one before is left out. */
 const THIN = 1 / 400;
 
-export function programCuts(g: ViewerGcode | null, live: PartFrameWcs | null, table: readonly WcsTableRow[] | undefined): ProgramAnswer {
+/** `area`: the map's corners at the machine. */
+export function programCuts(g: ViewerGcode | null, live: PartFrameWcs | null, table: readonly WcsTableRow[] | undefined,
+                            area: readonly (readonly [number, number])[] | null = null): ProgramAnswer {
   if (!g?.feedPos?.length) return { why: "No program with cuts loaded" };
   if (!live) return { why: "Zero not read — try again" };
   // A turned part or a tilted plane is no flat picture — and no surface map.
@@ -34,7 +62,8 @@ export function programCuts(g: ViewerGcode | null, live: PartFrameWcs | null, ta
     if (y > rect.y1) rect.y1 = y;
   }
   if (!Object.values(rect).every(Number.isFinite)) return { why: "Preview has no usable cuts" };
-  return { cuts: { rect, lines: thin(pos, g.feedBreaks, Math.max(rect.x1 - rect.x0, rect.y1 - rect.y0) * THIN) } };
+  return { cuts: { rect, lines: thin(pos, g.feedBreaks, Math.max(rect.x1 - rect.x0, rect.y1 - rect.y0) * THIN) },
+           onMap: area ? within(pos, toWork(live, area)) : null };
 }
 
 const turns = (abc: Float32Array | undefined): boolean => !!abc?.some(v => Math.abs(v) > 1e-3);

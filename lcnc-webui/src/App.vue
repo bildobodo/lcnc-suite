@@ -11,7 +11,8 @@ import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
 import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal, surfaceMap, compAsk, compUnanswered } from "./lcncWs";
-import { mapHeights, mapNotes, signedZ } from "./surfaceMapView";
+import { mapNotes, measuredZ } from "./surfaceMapView";
+import { liveZero, programCuts } from "./surfaceProgram";
 import { statusCurrent, statusValidNow } from "./ws/statusStore";
 import { statusStale } from "./statusWatch";
 import { statusStopped } from "./ws/statusStore";
@@ -1262,11 +1263,20 @@ onUnmounted(() => { if (_clockHandle) clearInterval(_clockHandle); });
 // G5x work coordinate system (G54, G55, etc.) — one source: wcs.ts.
 const g5xLabel = computed(() => fixtureLabel(st.value.g5x_index));
 
+/** The loaded program against the map the switch-on dialog is about: asked
+ *  while it is open, again only when the zero, the program or the map changes. */
+const compZero = computed(() => compMap.value ? JSON.stringify([liveZero(st.value), st.value.wcs_table]) : null);
+const compOnMap = computed(() => {
+  if (!compMap.value || !compZero.value || !viewerGcode.value?.feedPos?.length) return undefined;
+  const [live, table] = JSON.parse(compZero.value);
+  const got = programCuts(viewerGcode.value, live, table ?? undefined, compMap.value.corners);
+  return "onMap" in got ? got.onMap : null;
+});
 /** What the switch-on dialog says of the map: only what changed since its scan. */
 const compMapNotes = computed(() => {
   if (!compMap.value) return [];
   const z = st.value.g5x_offset?.[2], g92 = st.value.g92_offset?.[2];
-  return mapNotes(compMap.value, { fixture: st.value.g5x_index ?? null, zeroZ: z == null || g92 == null ? null : z + g92 }, linearUnit.value);
+  return mapNotes(compMap.value, { fixture: st.value.g5x_index ?? null, zeroZ: z == null || g92 == null ? null : z + g92, onMap: compOnMap.value }, linearUnit.value);
 });
 
 // Override values (raw 0.0-2.0 scale). Returns null until status delivers a
@@ -1969,7 +1979,7 @@ function onRunProbe({ vars, macro }: { vars: Record<string, number>; macro: stri
   void fireJob("Probe", { cmd: "probe_run", routine: macro, vars }, "machineFrame");
 }
 function onRunSurface(vars: Record<string, number>) {
-  void fireJob("Surface scan", { cmd: "surface_scan_run", vars }, "surfaceComp");
+  void fireJob("Surface scan", { cmd: "surface_scan_run", vars }, "surfaceScan");
 }
 
 // Reachable by descendants that cannot see this closure, so a component never
@@ -2439,12 +2449,6 @@ let _lastGridVersion: number | undefined;
 
 /** ---------- Surface map probe results ---------- */
 const surfacePoints = ref<[number, number, number][] | null>(null);
-/** What switching on does to Z: the lowest and the highest the map holds. */
-const compMoves = computed(() => {
-  if (surfaceMap.value?.id !== compMap.value?.id) return null;      // the points are the newer map's
-  const h = mapHeights(compMap.value, surfacePoints.value), inch = linearUnit.value === "inch";
-  return h && `${signedZ(h[0], inch)} to ${signedZ(h[1], inch)} ${linearUnit.value}`;
-});
 /** ---------- Compensation grid (from compensation.py) ---------- */
 const compGrid = ref<{ x: number[]; y: number[]; zi: number[][]; method: number } | null>(null);
 
@@ -3181,8 +3185,8 @@ watch(viewerGcode, (newGcode) => {
                    :title="compConfirmPending ? 'Enable surface compensation?' : 'Disable surface compensation?'">
           <div class="dialogBody">
             <template v-if="compConfirmPending">
-              <template v-if="compMoves">Z axis moves now, by <strong>{{ compMoves }}</strong>.</template>
-              <template v-else>Z axis will move based on the surface compensation map.</template><br>
+              Z axis will move based on the surface compensation map.<br>
+              <template v-if="compMap">Measured heights: <strong>{{ measuredZ(compMap, linearUnit === "inch") }} {{ linearUnit }}</strong>.<br></template>
               Ensure tool is clear of the workpiece.
               <div v-for="n in compMapNotes" :key="n" class="statusNote warn">{{ n }}</div>
             </template>

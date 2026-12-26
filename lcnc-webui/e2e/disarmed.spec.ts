@@ -49,7 +49,7 @@ function perms(state: "idle" | "running" | "unhomed" | "estop"): Permissions {
   p.toolChangeConfirm = false;
   if (state === "running" || state === "estop") {
     for (const k of ["idle", "ready", "run", "jog", "probe", "zero", "touchoff", "touchoffRotary", "machineFrame",
-      "goZero", "planeFrame", "twpCapture", "surfaceComp", "step", "setup", "sourceWrite", "toolTableWrite", "g30Capture",
+      "goZero", "planeFrame", "twpCapture", "surfaceComp", "surfaceScan", "step", "setup", "sourceWrite", "toolTableWrite", "g30Capture",
       "g30Write", "spindleManual", "modeCoord"] as const) p[k] = false;
   }
   if (state === "running") {
@@ -61,7 +61,7 @@ function perms(state: "idle" | "running" | "unhomed" | "estop"): Permissions {
   if (state === "estop") { p.safety = false; p.override = false; p.spindleStop = false; }
   if (state === "unhomed") {
     for (const k of ["ready", "run", "jog", "probe", "touchoff", "touchoffRotary", "machineFrame", "goZero",
-      "planeFrame", "twpCapture", "surfaceComp", "g30Capture", "g30Write", "spindleManual", "modeCoord"] as const) p[k] = false;
+      "planeFrame", "twpCapture", "surfaceComp", "surfaceScan", "g30Capture", "g30Write", "spindleManual", "modeCoord"] as const) p[k] = false;
   }
   return p;
 }

@@ -1,5 +1,5 @@
-import { inject, type InjectionKey } from "vue";
-import { confirmedSection, loadMachineDefaults, serverSettingsReady } from "./defaults";
+import { computed, inject, type InjectionKey } from "vue";
+import { confirmedSection, loadMachineDefaults, serverSettingsReady, settingsVersion } from "./defaults";
 import { useFire } from "./permissions";
 import { toolsetterSetup, TOOLSETTER_PENDING_REASON, type ToolsetterSetup } from "./toolsetterSetup";
 
@@ -26,6 +26,12 @@ export function useToolsetterJob(): ToolsetterJob {
   if (!fn) throw new Error("useToolsetterJob() called without provider — App.vue provides TOOLSETTER_JOB_KEY");
   return fn;
 }
+
+// The route a load takes NOW (M600 at the setter or the plain change).
+const loadRoute = computed(() => { void settingsVersion.value; return loadMachineDefaults().toolChangeMode; });
+/** What a "Load T<n>" hold is FOR: another number, or another route set while
+ *  it is held, ends it (M7, Codex R829 MT-I326). */
+export const loadHoldKey = (tool: number): string => `load:T${tool}:${loadRoute.value}`;
 
 /** Loading a tool from a panel, by the route the machine is set to: ONE rule
  *  for the tool table and the guided surface map. Both start motion through

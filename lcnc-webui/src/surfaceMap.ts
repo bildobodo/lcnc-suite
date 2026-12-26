@@ -14,6 +14,11 @@ export interface SurfaceMap {
   /** the fixture of the scan (1 = G54) and its Z zero, machine units */
   fixture: number;
   zeroZ: number;
+  /** the lowest and the highest height MEASURED over that zero: the
+   *  interpolation between the points may pass them */
+  z: [number, number];
+  /** the scanned area at the machine: its corners, one after the other round it */
+  corners: [number, number][];
   /** made before the gateway's start or the last homing */
   earlier: boolean;
 }
@@ -21,7 +26,9 @@ export interface SurfaceMap {
 export function parseSurfaceMap(raw: unknown): SurfaceMap | null {
   const m = raw as Record<string, unknown> | null | undefined;
   if (!m || typeof m !== "object") return null;
-  const { id, at, points, fixture, zero_z, earlier } = m;
+  const { id, at, points, fixture, zero_z, z, corners, earlier } = m;
+  const pair = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
+  if (!pair(z) || !Array.isArray(corners) || corners.length !== 4 || !corners.every(pair)) return null;
   if (![id, at, points, fixture, zero_z].every(v => typeof v === "number" && Number.isFinite(v)) || typeof earlier !== "boolean") return null;
-  return { id: id as number, at: at as number, points: points as number, fixture: fixture as number, zeroZ: zero_z as number, earlier };
+  return { id: id as number, at: at as number, points: points as number, fixture: fixture as number, zeroZ: zero_z as number, z, corners, earlier };
 }

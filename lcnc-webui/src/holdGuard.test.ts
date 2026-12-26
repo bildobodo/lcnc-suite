@@ -13,7 +13,7 @@ import { BUTTON_TYPES, type ButtonDef } from "./machineControls";
 // permissions.ts a motion command is sent under.
 const MOTION_GATES = new Set([
   "run", "step", "resume", "ready", "machineFrame", "goZero", "zero", "probe",
-  "surfaceComp", "spindleManual", "jog", "touchoff", "touchoffRotary", "twpCapture",
+  "surfaceComp", "surfaceScan", "spindleManual", "jog", "touchoff", "touchoffRotary", "twpCapture",
   "toolChangeConfirm", "compAnswer", "idle",
 ]);
 

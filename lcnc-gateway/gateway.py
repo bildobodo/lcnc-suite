@@ -2879,7 +2879,7 @@ def _surface_map_status() -> Optional[Dict[str, Any]]:
     if got is None:
         return None
     return {"id": got["id"], "at": got["at"], "points": got["points"], "fixture": got["fixture"], "zero_z": got["zero"][2],
-            "earlier": got["session"] != _map_session()}
+            "z": got["z"], "corners": got["corners"], "earlier": got["session"] != _map_session()}
 
 
 _surface_map_now: Dict[str, Any] = {"v": None}    # the cycle's, as every frame carries it

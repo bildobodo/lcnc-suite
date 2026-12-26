@@ -1412,6 +1412,9 @@
      "id": "control:SurfaceGuide.vue|MachineBtn:guideFit|@click=cuts && takeRect(fitRect(cuts.rect, dragStep(inch)))"
     },
     {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'mdi')"
+    },
+    {
      "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'program')"
     },
     {

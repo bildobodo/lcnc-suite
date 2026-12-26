@@ -18,9 +18,10 @@ const props = defineProps<{
   depth: number;
   /** the probe's input is up */
   touched: boolean;
-  /** where the corner probe may stand: this far in from both sides, and this far up */
-  stepOff: number;
-  maxZ: number;
+  /** where the corner probe may stand: this far in from both sides, and this
+   *  far up — what the job runs with; null = not read */
+  stepOff: number | null;
+  maxZ: number | null;
   /** "mm" or "inch" */
   unit: string;
 }>();
@@ -31,6 +32,7 @@ function arrow(x1: number, y1: number, x2: number, y2: number): string {
   return `M${x1} ${y1}L${x2} ${y2}M${x2 - ux * h - uy * w} ${y2 - uy * h + ux * w}L${x2} ${y2}L${x2 - ux * h + uy * w} ${y2 - uy * h - ux * w}`;
 }
 const named = (t: number) => `T${t}`;
+const reach = (v: number | null) => v === null ? NO_VALUE : `${v} ${props.unit}`;
 /** Another tool stands in the spindle: from it to the probe. */
 const other = computed(() => props.tool !== null && props.tool !== 0 && props.tool !== props.probeTool ? props.tool : null);
 
@@ -61,14 +63,14 @@ const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : pro
     <text v-if="touched" class="touchedText" :x="other !== null ? 372 : 284" y="156">Touched</text>
   </svg>
 
-  <svg v-else-if="scene === 'zero'" class="guideScene" viewBox="0 0 496 176" role="img" :aria-label="`The probe above the part's front left corner: at most ${stepOff} ${unit} from it and ${maxZ} ${unit} above`">
+  <svg v-else-if="scene === 'zero'" class="guideScene" viewBox="0 0 496 176" role="img" :aria-label="`The probe above the part's front left corner: at most ${reach(stepOff)} from it and ${reach(maxZ)} above`">
     <path class="stock" d="M96 90l114-46 114 46-114 52z" /><path class="solid" d="M96 90v22l114 54 114-54v-22M210 142v24" />
     <g class="axes"><path class="axisX" d="M210 142l48-22" /><path class="axisY" d="M210 142l-48-22" /><path class="axisZ" d="M210 142v-34" /></g>
     <g class="big"><text x="270" y="160">X</text><text x="136" y="160">Y</text><text x="188" y="118">Z</text></g>
     <g class="mark"><ellipse cx="229" cy="122" rx="15" ry="7" /><path d="M229 98v20" stroke-dasharray="4 5" /><path d="M243 116l83-74" /></g>
     <text class="strong" x="332" y="38">Jog here first</text>
-    <text x="332" y="58">≤ {{ stepOff }} {{ unit }} from the corner</text>
-    <text x="332" y="76">≤ {{ maxZ }} {{ unit }} above</text>
+    <text x="332" y="58">≤ {{ reach(stepOff) }} from the corner</text>
+    <text x="332" y="76">≤ {{ reach(maxZ) }} above</text>
     <ToolGlyph kind="probe" :x="229" :tip="94" :scale="0.52" />
   </svg>
 

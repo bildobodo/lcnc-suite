@@ -73,14 +73,15 @@ test("a chosen method is sent once and pending; the reported one stays checked, 
 // Surface map stage 1: only a complete scan's map may be switched on, and the
 // dialog says what changed since its scan — nothing in the usual case.
 test.use({ timezoneId: "Europe/Zurich" });
-const MAP = { id: 77, at: Date.UTC(2026, 11, 25, 16, 5) / 1000, points: 25, fixture: 1, zero_z: -30, earlier: false };
+const MAP = { id: 77, at: Date.UTC(2026, 11, 25, 16, 5) / 1000, points: 25, fixture: 1, zero_z: -30, z: [-0.12, 0.38],
+              corners: [[0, 0], [100, 0], [100, 100], [0, 100]], earlier: false };
 const setMap = (surface_map: unknown) => ctl({ op: "status_delta", data: {}, envelope: { surface_map } });
 const zero = (g5x_index: number, z: number) =>
   ({ g5x_index, g5x_offset: [0, 0, z, 0, 0, 0, 0, 0, 0], g92_offset: Array(9).fill(0) });
 
 test("a switch that is not answered: the note offers Off, whatever the pin says", async ({ page }) => {
   // an ON on its way closes what starts a program or an MDI line; the way out of it stays open
-  await open(page, { eoffset_enabled: false, comp_method: 1, permissions: { ...PERMS_ALL, ready: false, probe: false, surfaceComp: false } });
+  await open(page, { eoffset_enabled: false, comp_method: 1, permissions: { ...PERMS_ALL, ready: false, probe: false, surfaceComp: false, surfaceScan: false } });
   const off = page.locator(".sidePane").getByRole("button", { name: "Disable", exact: true });
   await expect(off).toHaveCount(0);
   await ctl({ op: "status_delta", data: {}, envelope: { comp_unanswered: true } });

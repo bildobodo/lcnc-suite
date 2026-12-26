@@ -24,6 +24,9 @@ export interface GuideFacts {
   zeroKept: boolean;
   /** the program's cuts all lie in the grid; null = no program to tell */
   covered: boolean | null;
+  /** the program's cuts all lie in the area the MAP was scanned over; null = no
+   *  map, or no program to tell */
+  onMap: boolean | null;
   /** why the scan's fields make no scan; null = they do */
   gridWhy: string | null;
   /** the scan over this grid that runs or ran last; null = none seen */
@@ -45,6 +48,15 @@ export function zeroKey(z: { fixture: number | null; g5x?: readonly number[]; g9
   return z.fixture === null || !z.g5x || !z.g92 || z.rotation === null ? null : JSON.stringify([z.fixture, z.g5x, z.g92, z.rotation]);
 }
 
+/** Why nothing may be laid out by the zero shown: the scan cancels G92, so its
+ *  points would lie beside where they were drawn (surface_scan.ngc). */
+export function g92Refusal(g92: readonly number[] | undefined): string | null {
+  if (!g92 || g92.length < 3) return "G92 not read — try again";
+  return g92.slice(0, 3).some(v => !(Math.abs(v) <= G92_NONE)) ? "G92 offset active — run G92.1 first" : null;
+}
+/** The gateway's (_CAPTURE_OFFSET_EPS). */
+const G92_NONE = 1e-6;
+
 /** The program's cuts beside the grid: the compensation ends at its rim. */
 export const covers = (grid: GridRect, cuts: GridRect): boolean =>
   cuts.x0 >= grid.x0 - RIM && cuts.x1 <= grid.x1 + RIM && cuts.y0 >= grid.y0 - RIM && cuts.y1 <= grid.y1 + RIM;
@@ -64,12 +76,14 @@ export function guideStates(f: GuideFacts): Record<GuideStep, StepState> {
     // After the scan the probe has done its work: a cutter there undoes nothing.
     probe: scanned || f.tool === f.probeTool ? "done" : "todo",
     zero: f.zeroKept ? "done" : "todo",
-    // Cuts beside the scanned grid run past the map: it is that step that no longer holds.
-    grid: f.gridWhy !== null || (f.scan === "stopped" && f.missed > 0) || (scanned && f.covered === false) ? "bad" : scanned || f.covered === true ? "done" : "todo",
+    // The frame is the NEXT scan's: laying it round the program makes the map no
+    // larger (Codex R829 MT-I331) — that the map holds the program is the scan's mark.
+    grid: f.gridWhy !== null || (f.scan === "stopped" && f.missed > 0) || (f.onMap === false && f.covered === false) ? "bad"
+      : (scanned && f.onMap !== false) || f.covered === true ? "done" : "todo",
     // A map from before makes no newer attempt a good one.
-    scan: f.scan === "stopped" ? "bad" : f.scan === "running" || f.scan === "ended" ? "todo" : scanned && !f.map!.earlier ? "done" : "todo",
+    scan: f.scan === "stopped" ? "bad" : f.scan === "running" || f.scan === "ended" ? "todo" : f.onMap === false ? "bad" : scanned && !f.map!.earlier ? "done" : "todo",
     // A cutter over a scanned part with the compensation off cuts through its humps.
-    cut: f.on === true ? (f.unmeasured ? "bad" : "done") : scanned && f.on === false && cutterIn(f) ? "bad" : "todo",
+    cut: f.on === true ? (f.unmeasured || f.onMap === false ? "bad" : "done") : scanned && f.on === false && cutterIn(f) ? "bad" : "todo",
   };
 }
 
@@ -77,6 +91,7 @@ export function guideStates(f: GuideFacts): Record<GuideStep, StepState> {
 export function guideStart(f: GuideFacts): GuideStep {
   if (f.on === true) return "cut";
   if (f.scan !== null && f.scan !== "done") return "scan";
-  if (f.map !== null) return f.covered === false ? "grid" : "cut";      // an earlier one too: the switch-on dialog asks for the part
+  if (f.onMap === false) return f.covered === true ? "scan" : "grid";
+  if (f.map !== null) return "cut";      // an earlier one too: the switch-on dialog asks for the part
   return f.tool === f.probeTool ? "zero" : "probe";
 }

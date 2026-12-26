@@ -2671,12 +2671,13 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
 - **No map changes under an ON.** A whole new scan waits until Z is read as off and no number is open
   (`_comp_is_off`), and no ON goes out while a scan's file is being read.
   Another method while on makes the grid anew from the points Z is moved by, never from the file.
-- **What the page says.** `surface_map` = `{id, at, points, fixture, zero_z, earlier}` or null. The switch-on dialog
+- **What the page says.** `surface_map` = `{id, at, points, fixture, zero_z, z, corners, earlier}` or null — `z` the lowest and highest height MEASURED
+  (not what Z will do: the cubic method may pass them, and Z moves from where it stands), `corners` the scanned area at the machine (Codex R829 MT-I329 / I331). The switch-on dialog
   speaks of the map it was opened for, its ON names that one, and it says only what changed since the scan (`surfaceMapView.mapNotes`): the Z zero moved, another fixture is active,
   or `earlier` — the map is older than the last homing or this gateway (`_map_session`): machine coordinates hold
   for the homing they were taken under. A homing counts when a status cycle saw it AND when Home went out from here
   (a machine that homes in place is unhomed for less than a cycle); a map made of a scan found at the connection is
-  `earlier` from the start. None of them refuses. The 3D view hangs the surface in the work group at
+  `earlier` from the start. None of them refuses. It also says when the loaded program cuts beside the scanned area, or that this is not known. The 3D view hangs the surface in the work group at
   machine X/Y, its height at the live Z zero (`surfaceController.place`).
 - **Whose scan it is.** The session is the gateway's life, the connection and the homings, taken at the run's END,
   not at the look. The file there when a run BEGINS is not that run's; a homing seen or sent while a run seems to go on

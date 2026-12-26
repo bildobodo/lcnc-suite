@@ -3,24 +3,27 @@ import { fmtNum, fmtQty } from "./format";
 import { g5xLabel } from "./wcs";
 import type { SurfaceMap } from "./surfaceMap";
 
-/** The map's own heights over the Z zero: what the compensation adds to Z.
- *  Null = the points read are not this map's, or none are. */
-export function mapHeights(map: SurfaceMap | null, points: readonly (readonly [number, number, number])[] | null): [number, number] | null {
-  if (!map || points?.length !== map.points) return null;
-  let lo = Infinity, hi = -Infinity;
-  for (const [, , z] of points) { if (z < lo) lo = z; if (z > hi) hi = z; }
-  return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : null;
-}
 export const signedZ = (v: number, inch: boolean): string => `${v < 0 ? "−" : "+"}${fmtNum(Math.abs(v), inch ? 4 : 3)}`;
+
+/** The heights the scan measured — not what Z will do: the interpolation may
+ *  pass them, and Z moves from where it stands (Codex R829 MT-I329). */
+export const measuredZ = (map: SurfaceMap, inch: boolean): string => `${signedZ(map.z[0], inch)} … ${signedZ(map.z[1], inch)}`;
+
+/** The program loaded runs past the scanned area: the map says nothing of the
+ *  part there. */
+export const BESIDE_MAP = "The program cuts beside the scanned area — scan again";
 
 /** Said from this on (machine units: below what a zero is set to). */
 const MOVED = 0.0005;
 
 /** What the operator should know before the map moves Z: nothing in the usual
- *  case (scanned just now, the zero as it was). `zeroZ`: the Z zero now, G92
- *  included; null = not read. */
-export function mapNotes(map: SurfaceMap, now: { fixture: number | null; zeroZ: number | null }, unit: string): string[] {
+ *  case (scanned just now, the zero as it was, the program within the scan).
+ *  `zeroZ`: the Z zero now, G92 included; null = not read. `onMap`: the loaded
+ *  program's cuts lie in the scanned area; null = not known, left out = none. */
+export function mapNotes(map: SurfaceMap, now: { fixture: number | null; zeroZ: number | null; onMap?: boolean | null }, unit: string): string[] {
   const out: string[] = [];
+  if (now.onMap === false) out.push(`${BESIDE_MAP}.`);
+  else if (now.onMap === null) out.push("Not known whether the program stays in the scanned area.");
   if (map.earlier) {
     const d = new Date(map.at * 1000), two = (n: number) => String(n).padStart(2, "0");
     out.push(`Map from ${two(d.getDate())}.${two(d.getMonth() + 1)}. ${two(d.getHours())}:${two(d.getMinutes())}, before the last homing or restart — is the part still in place?`);

@@ -3,8 +3,8 @@ import { ref, shallowRef, computed, nextTick, watch, onMounted, onBeforeUnmount,
 import { touchInput } from "./touchDetect";
 import { awaitReply, connected, request, toolTableVersion } from "./lcncWs";
 import { useFire } from "./permissions";
-import { useLoadTool } from "./toolsetterVars";
-import { loadMachineDefaults, settingsVersion, type ToolChangeMode } from "./defaults";
+import { loadHoldKey, useLoadTool } from "./toolsetterVars";
+import { loadMachineDefaults, type ToolChangeMode } from "./defaults";
 import { TOOL_TYPE_LABELS, toolTypeLabel } from "./toolTypes";
 import { fmtCell } from "./format";
 import { authHeaders } from "./auth";
@@ -71,9 +71,6 @@ const props = defineProps<{
 const fire = useFire();
 const loadTool = useLoadTool();
 const toolChangeMode = ref<ToolChangeMode>(loadMachineDefaults().toolChangeMode);
-// The route a load takes NOW (M600 at the setter or the plain change): part of
-// the T<n> hold's target, so a route switched during the hold cancels it (M7).
-const loadRoute = computed<ToolChangeMode>(() => { void settingsVersion.value; return loadMachineDefaults().toolChangeMode; });
 const unitsPerMm = computed(() => toolUnitsPerMillimeter(props.linearUnit));
 
 interface Tool extends ToolMeta {
@@ -1211,7 +1208,7 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
                 @mouseleave="onToolLeave">
               <!-- A hold (M7): it starts the tool change; its release's click
                    is not the row's tap (onToolTap skips the button) -->
-              <MachineBtn type="toolLoad" :hold-key="`load:T${tool.T}:${loadRoute}`" :title="`Hold to load T${tool.T}`"
+              <MachineBtn type="toolLoad" :hold-key="loadHoldKey(tool.T)" :title="`Hold to load T${tool.T}`"
                           @click="requestToolChange(tool.T)">T{{ tool.T }}</MachineBtn>
             </td>
             <td class="colDesc" :title="rowNotices.get(tool.T)?.full || tool.description">{{ tool.description || tool.remark || "-" }}

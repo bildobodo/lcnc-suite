@@ -6,7 +6,7 @@
 // keyboard's way to the same numbers.
 import { computed, onUnmounted, ref, useId, useTemplateRef } from "vue";
 import { fmtNum } from "./format";
-import { GRID_CORNERS, dragCorner, dragStep, fromPx, gridPoints, gridRefusal, gridView, toPx,
+import { GRID_CORNERS, dragCorner, dragStep, fromPx, DRAWN, drawnPoints, gridRefusal, gridView, toPx,
          type GridCorner, type GridJob, type GridRect, type GridView } from "./surfaceGrid";
 import type { ProgramCuts } from "./surfaceProgram";
 import { heightShare, nextPoint, scanLabelWidth, type ScanPoints } from "./scanRun";
@@ -23,6 +23,8 @@ const props = defineProps<{
   scan?: { points: ScanPoints | null; runs: boolean } | null;
   /** where the scan before touched nothing: a frame laid around them misses again */
   missedAt?: readonly (readonly [number, number])[];
+  /** the area the map was scanned over, its corners in the active zero */
+  scanned?: readonly (readonly [number, number])[] | null;
 }>();
 const emit = defineEmits<{ (e: "change", rect: GridRect): void }>();
 
@@ -35,17 +37,27 @@ const clip = useId();
  *  away from the finger. */
 const drag = ref<{ pointer: number; corner: GridCorner; view: GridView; rect: GridRect } | null>(null);
 const shown = computed<GridJob>(() => ({ ...props.grid, ...(drag.value?.rect ?? {}) }));
+const spot = ([x, y]: readonly [number, number]): GridRect => ({ x0: x, x1: x, y0: y, y1: y });
+/** Drawn only where it is another than the frame, and near enough to be seen
+ *  with it: another part's map would make everything else a dot. */
+const area = computed(() => {
+  const at = props.scanned, g = props.grid;
+  if (!at || props.scan) return null;
+  const xs = at.map(p => p[0]), ys = at.map(p => p[1]);
+  const same = at.every(([x, y]) => Math.min(Math.abs(x - g.x0), Math.abs(x - g.x1)) < 0.01 && Math.min(Math.abs(y - g.y0), Math.abs(y - g.y1)) < 0.01);
+  const near = Math.min(...xs) <= g.x1 && Math.max(...xs) >= g.x0 && Math.min(...ys) <= g.y1 && Math.max(...ys) >= g.y0;
+  return near && !same ? at : null;
+});
+const areaPx = computed(() => area.value?.map(([x, y]) => toPx(view.value, x, y)) ?? null);
 /** While it is scanned the grid fills the picture: its points are what counts. */
 const view = computed(() => drag.value?.view
-  ?? gridView([props.grid, ...(props.scan ? [] : [ZERO, ...(props.cuts ? [props.cuts.rect] : []), ...(props.missedAt ?? []).map(([x, y]) => ({ x0: x, x1: x, y0: y, y1: y }))])], W, H, PAD));
+  ?? gridView([props.grid, ...(props.scan ? [] : [ZERO, ...(props.cuts ? [props.cuts.rect] : []), ...(props.missedAt ?? []).map(spot), ...(area.value ?? []).map(spot)])], W, H, PAD));
 
 const box = computed(() => {
   const g = shown.value, [l, b] = toPx(view.value, g.x0, g.y0), [r, t] = toPx(view.value, g.x1, g.y1);
   return { l, t, r, b, ok: gridRefusal(g) === null };
 });
-const points = computed(() => gridPoints(shown.value).map(([x, y]) => toPx(view.value, x, y)));
-/** Few enough to be told apart: past that they would be one dark field. */
-const dots = computed(() => points.value.length <= 2000 ? points.value : []);
+const dots = computed(() => drawnPoints(shown.value).map(([x, y]) => toPx(view.value, x, y)));
 // ── The scan's points: each where the grid has it ──
 const cell = (c: number, r: number): [number, number] => {
   const g = shown.value;
@@ -53,14 +65,15 @@ const cell = (c: number, r: number): [number, number] => {
 };
 const NO_POINTS = { hits: [] as [number, number, number][], missed: [] as [number, number][] };
 const touched = computed(() => {
-  const hits = (props.scan?.points ?? NO_POINTS).hits, zs = hits.map(h => h[2]);
+  // of more than can be told apart the newest: where the probe is
+  const hits = (props.scan?.points ?? NO_POINTS).hits.slice(-DRAWN), zs = hits.map(h => h[2]);
   const lo = zs.reduce((a, b) => Math.min(a, b), Infinity), hi = zs.reduce((a, b) => Math.max(a, b), -Infinity);
   return hits.map(([c, r, z]) => ({ at: cell(c, r), z: fmtNum(z, props.inch ? 3 : 2), share: `${Math.round(25 + 75 * heightShare(z, lo, hi))}%` }));
 });
-const missed = computed(() => props.scan ? (props.scan.points ?? NO_POINTS).missed.map(([c, r]) => cell(c, r))
+const missed = computed(() => props.scan ? (props.scan.points ?? NO_POINTS).missed.slice(-DRAWN).map(([c, r]) => cell(c, r))
   : (props.missedAt ?? []).map(([x, y]) => toPx(view.value, x, y)));
 const next = computed(() => {
-  const n = props.scan?.runs ? nextPoint(shown.value, props.scan.points ?? NO_POINTS) : null;
+  const n = props.scan?.runs && shown.value.nx * shown.value.ny <= DRAWN ? nextPoint(shown.value, props.scan.points ?? NO_POINTS) : null;
   return n && cell(...n);
 });
 /** The heights are written where two points stand far enough apart for them. */
@@ -119,6 +132,10 @@ onUnmounted(() => { drag.value = null; });
       <circle :cx="origin[0]" :cy="origin[1]" r="4" />
       <text :x="origin[0] - 9" :y="origin[1] + 5" text-anchor="end">{{ zero }}</text>
     </g>
+    <g v-if="areaPx" class="scannedArea">
+      <path :d="`M${areaPx.map(p => p.join(' ')).join('L')}z`" />
+      <text :x="Math.min(...areaPx.map(p => p[0])) + 6" :y="Math.min(...areaPx.map(p => p[1])) + 16">Scanned</text>
+    </g>
     <template v-if="box.ok">
       <rect class="frame" :x="box.l" :y="box.t" :width="box.r - box.l" :height="box.b - box.t" />
       <circle v-for="(p, i) in dots" :key="i" class="point" :cx="p[0]" :cy="p[1]" r="4" />
@@ -157,6 +174,8 @@ onUnmounted(() => { drag.value = null; });
 .zero .axisY { stroke: var(--pic-axis-y); }
 .zero circle { fill: var(--fg); }
 .frame { fill: color-mix(in oklab, var(--info) var(--tint-faint), transparent); stroke: var(--info-text); stroke-width: 2; }
+.scannedArea path { fill: none; stroke: var(--fg-muted); stroke-width: 2; stroke-dasharray: 6 5; }
+.gridPicture .scannedArea text { fill: var(--fg-muted); font-size: var(--fs-sm); }
 .point { fill: var(--panel); stroke: var(--fg); stroke-width: 1.5; }
 .touched circle { fill: color-mix(in oklab, var(--info-text) var(--share), var(--panel)); stroke: var(--info-text); stroke-width: 1.5; }
 .gridPicture .touched text { font-size: var(--fs-sm); paint-order: stroke; stroke: var(--bg); stroke-width: 3; }

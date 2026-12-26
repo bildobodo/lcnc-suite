@@ -12,6 +12,12 @@ export const GRID_CORNERS: readonly GridCorner[] = [
 /** The drawing's window: `scale` px per unit, Y up. */
 export interface GridView { scale: number; left: number; bottom: number; height: number }
 
+/** More points than this are one dark field: the picture draws none of them. */
+export const DRAWN = 2000;
+/** The points of a grid that can be told apart; none past DRAWN — asked before
+ *  the first is made (a typed 5000 × 5000 froze the page, Codex R829 MT-I332). */
+export const drawnPoints = (g: GridJob): [number, number][] => g.nx * g.ny <= DRAWN ? gridPoints(g) : [];
+
 const finite = (...v: number[]) => v.every(Number.isFinite);
 
 /** Why the routine would refuse this grid (surface_scan.ngc o100–o105), in the

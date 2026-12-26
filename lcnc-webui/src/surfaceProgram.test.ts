@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { programCuts } from "./surfaceProgram";
+import { liveZero, programCuts, toWork } from "./surfaceProgram";
 import type { ViewerGcode } from "./ws/bulkData";
 import type { WcsEpoch } from "./viewer/wcsEpochs";
 
@@ -35,6 +35,34 @@ it("a program in another fixture lies where it is cut, seen from the active zero
   const two = g(SQUARE, { feedWcs: new Uint32Array(5), wcsEvents: [epoch(2, 160, 190)] });
   const table = [row(100, 200), row(160, 190)];
   expect(cuts(programCuts(two, live(), table)).rect).toEqual({ x0: 60, x1: 100, y0: -10, y1: 20 });
+});
+
+describe("against the area the map was scanned over", () => {
+  const AREA: [number, number][] = [[100, 200], [140, 200], [140, 230], [100, 230]];
+  const on = (o: { zero?: ReturnType<typeof live>; pts?: number[][]; area?: [number, number][] } = {}) => {
+    const a = programCuts(g(o.pts ?? SQUARE), o.zero ?? live(), undefined, o.area ?? AREA);
+    return "onMap" in a ? a.onMap : a.why;
+  };
+  it("within, to its rim; past any side is not", () => {
+    expect(on()).toBe(true);
+    for (const p of [[-0.1, 5], [40.1, 5], [5, -0.1], [5, 30.1]]) expect(on({ pts: [[1, 1, 0], [...p, 0]] }), String(p)).toBe(false);
+  });
+  it("a zero moved since the scan carries the program off it", () => {
+    expect([on({ zero: live(101) }), on({ zero: live(100, 199) })]).toEqual([false, false]);
+    expect(on({ zero: { ...live(), g92: [5, 0, 0, 0, 0, 0] } })).toBe(false);
+  });
+  it("a turned map is judged by its own sides, not by a box round it", () => {
+    const turned = { ...live(), rotationDeg: 90 }, area: [number, number][] = [[100, 200], [100, 240], [70, 240], [70, 200]];
+    expect([on({ zero: turned, area }), on({ zero: { ...turned, rotationDeg: 80 }, area })]).toEqual([true, false]);
+    expect(toWork(turned, area).map(p => p.map(v => Math.round(v * 1e6) / 1e6 + 0))).toEqual([[0, 0], [40, 0], [40, 30], [0, 30]]);
+  });
+  it("judged on the path itself, not on the thinned drawing", () => {
+    expect(on({ pts: [[0, 0, 0], [20, 0, 0], [20.01, -0.05, 0], [20.02, 0, 0], [40, 0, 0]] })).toBe(false);
+  });
+  it("no map, no answer; a zero not wholly read is none", () => {
+    expect(programCuts(g(SQUARE), live(), undefined)).toMatchObject({ onMap: null });
+    expect(liveZero({ g5x_offset: [1], g92_offset: [0] })).toBeNull();
+  });
 });
 
 describe("says why it cannot", () => {

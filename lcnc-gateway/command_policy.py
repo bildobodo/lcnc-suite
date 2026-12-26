@@ -222,6 +222,7 @@ _R_EOFFSET_KNOWN: Requirement = (lambda s: s.eoffset_enabled is not None,
                     "Surface compensation state unknown — HAL reader stale")
 _R_NO_EOFFSET: Requirement = (lambda s: s.eoffset_enabled is False,
                  "Surface compensation on — switch it off first")
+_R_G92_CLEAN: Requirement = (lambda s: s.g92_xyz_clean, "G92 offset active — run G92.1 first")
 _R_ROTARY_ZERO: Requirement = (lambda s: s.rotary_at_zero,
                   "Rotary not at 0 — surface maps are 3-axis only")
 _R_RUNNING: Requirement = (lambda s: s.is_running, "No program running")
@@ -645,8 +646,7 @@ _TWP_CAPTURE_RULES: Requirements = (
      "Capture works on G54 — select G54 first"),
     (lambda s: s.rotary_offsets_clean,
      "Rotary offset active — clear A/B/C offsets and G92"),
-    (lambda s: s.g92_xyz_clean,
-     "G92 offset active — run G92.1 first"),
+    _R_G92_CLEAN,
 )
 
 
@@ -751,6 +751,10 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # handler-side (require_no_rotary_tilt) and inside surface_scan.ngc, which
     # also covers an operator typing the MDI by hand.
     "surfaceComp": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + (_R_ROTARY_ZERO,),
+    # The scan itself: + no G92 X/Y/Z. The routine cancels G92 before it moves
+    # (surface_scan.ngc), so a grid laid out under one is scanned beside where
+    # the page drew it (Codex R829 MT-I328). An unread G92 refuses too.
+    "surfaceScan": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + (_R_ROTARY_ZERO, _R_G92_CLEAN),
     # Program / macro maintenance (button gates BG-14): armed and the
     # interpreter KNOWN idle — no E-Stop or power term, the files are not the
     # machine. The commit adds what the snapshot cannot see (gateway
@@ -938,7 +942,7 @@ COMMAND_GATES: Dict[str, str] = {
     # starts it (machineControls.ts probeCell / surfaceScan / toolMeasure /
     # toolUnload); its switch is checked on top (features.COMMAND_FEATURES).
     "probe_run": "machineFrame",
-    "surface_scan_run": "surfaceComp",
+    "surface_scan_run": "surfaceScan",
     "tool_measure": "machineFrame",
     "tool_unload_measure": "machineFrame",
     # G30's stored tool-change position (operator P4, Codex R21–R24): a
@@ -1079,7 +1083,7 @@ READ_ONLY_COMMANDS = frozenset({
 #: the classes whose commands send MDI, a parameter synch or a mode switch
 #: from an idle controller: they wait for it at rest (gateway._rest_refusal)
 REST_GATES = frozenset({"run", "step", "ready", "probe", "machineFrame", "goZero", "touchoff", "twpCapture",
-                        "surfaceComp", "parameterRead", "g30Capture", "g30Write"})
+                        "surfaceComp", "surfaceScan", "parameterRead", "g30Capture", "g30Write"})
 
 
 def needs_rest(msg: Mapping[str, object]) -> bool:

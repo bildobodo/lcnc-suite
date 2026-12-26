@@ -24,7 +24,9 @@ UNKNOWN = surface_map.ANY_SCAN
 #: this many points must have been seen to come before a time is given
 RATE_POINTS = 3
 
-Grid = Tuple[float, float, float, float, int, int]     # x0 x1 y0 y1 nx ny, as asked for
+Grid = surface_map.Grid
+#: why a run whose file is another scan's has none of its own to show
+ANOTHER = "Another scan came in between"
 
 
 @dataclass(frozen=True)
@@ -36,33 +38,20 @@ class Seen:
     missed: Tuple[Tuple[int, int], ...]
 
 
-def _floats(text: str, count: int) -> Optional[List[float]]:
-    try:
-        got = [float(w) for w in text.split()]
-    except ValueError:
-        return None
-    return got if len(got) == count and all(math.isfinite(v) for v in got) else None
-
-
 def seen_in(file: str, text: str) -> Optional[Seen]:
     """What a growing scan file says; None: no scan's head yet. Whole lines
     only — the last one may be half written."""
     lines = [ln.strip() for ln in text.split("\n")[:-1]]
-    if len(lines) < 2 or not lines[0].startswith(surface_map.SCAN_HEAD) or not lines[1].startswith("# grid "):
+    grid = surface_map.grid_in(text)
+    if grid is None:
         return None
-    head, box = _floats(lines[0][len(surface_map.SCAN_HEAD):], 5), _floats(lines[1][7:], 4)
-    if head is None or box is None:
-        return None
-    nx, ny = int(head[0]), int(head[1])
-    x0, x1, y0, y1 = box
-    if nx < 2 or ny < 2 or not (x1 > x0 and y1 > y0):
-        return None
+    x0, x1, y0, y1, nx, ny = grid
     dx, dy = (x1 - x0) / (nx - 1), (y1 - y0) / (ny - 1)
     hits: Dict[Tuple[int, int], float] = {}
     missed: Dict[Tuple[int, int], None] = {}
     for ln in lines[2:]:
         miss = ln.startswith("# miss ")
-        got = _floats(ln[7:], 2) if miss else None if ln.startswith("#") else _floats(ln, 4)
+        got = surface_map.floats(ln[7:], 2) if miss else None if ln.startswith("#") else surface_map.floats(ln, 4)
         if got is None:
             continue
         at = round((got[0] - x0) / dx), round((got[1] - y0) / dy)
@@ -72,7 +61,7 @@ def seen_in(file: str, text: str) -> Optional[Seen]:
             missed[at] = None
         else:
             hits[at] = got[2]
-    return Seen(file, (x0, x1, y0, y1, nx, ny), tuple((c, r, z) for (c, r), z in hits.items()), tuple(missed))
+    return Seen(file, grid, tuple((c, r, z) for (c, r), z in hits.items()), tuple(missed))
 
 
 def read_file(folder: str) -> Optional[Seen]:
@@ -145,8 +134,14 @@ class ScanRun:
         """What the look number `look` at the scan's file came to (surface_map.take_scan)."""
         if got.waits or self.state != "ended" or look <= self.rest_look:
             return
+        if self.before == UNKNOWN and got.scan_id != UNKNOWN:
+            # it ended before any look told its file from the one there before:
+            # whose this is cannot be said, and no success is claimed (R829 MT-I330)
+            self.before = got.scan_id
         if got.scan_id == self.before != UNKNOWN:       # it opened none: what the one before came to is not its own
             got = surface_map.Taken(got.scan_id)
+        elif got.grid is not None and not _same_grid(got.grid, self.grid):
+            got, self.gone = surface_map.Taken(got.scan_id, why=ANOTHER), True
         self.result = got
         self.state, self.why = ("done", None) if got.made else ("stopped", got.why)
 

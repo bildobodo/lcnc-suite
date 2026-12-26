@@ -301,6 +301,14 @@ class TestCheckCommand(unittest.TestCase):
         self.assertFalse(evaluate_permissions(state(eoffset_enabled=True))["surfaceComp"])
         self.assertFalse(evaluate_permissions(state(is_idle=False, is_running=True))["surfaceComp"])
 
+    def test_a_scan_wants_no_g92_the_compensation_does_not_mind(self):
+        # The routine cancels G92: a grid laid out under one is scanned
+        # beside where it was drawn (Codex R829 MT-I328).
+        self.assertIsNone(check_command("surface_scan_run", state(g92_xyz_clean=True)))
+        self.assertIn("G92", check_command("surface_scan_run", state(g92_xyz_clean=False)) or "")
+        self.assertFalse(evaluate_permissions(state(rotary_at_zero=False, g92_xyz_clean=True))["surfaceScan"])
+        self.assertTrue(evaluate_permissions(state(g92_xyz_clean=False))["surfaceComp"])
+
     def test_compensation_toggle_not_gated_on_rotary(self):
         # Turning compensation OFF while tilted is the SAFE direction and must
         # stay available; the ENABLE direction is guarded handler-side.

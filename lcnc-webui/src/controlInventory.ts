@@ -411,6 +411,8 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["nav", "opens a step of the guided surface map"],
   "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'cut'":
     ["nav", "opens a step of the guided surface map"],
+  "SurfaceGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'mdi')":
+    ["nav", "opens the MDI tab — G92.1 is entered there"],
   "SurfaceGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'program')":
     ["nav", "opens the Program tab"],
   "SurfaceGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'tools')":

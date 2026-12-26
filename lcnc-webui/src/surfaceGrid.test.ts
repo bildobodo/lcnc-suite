@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRID_CORNERS, dragCorner, dragStep, fitRect, fromPx, gridPoints, gridRefusal, gridView, toPx, type GridJob, type GridRect } from "./surfaceGrid";
+import { DRAWN, GRID_CORNERS, dragCorner, drawnPoints, dragStep, fitRect, fromPx, gridPoints, gridRefusal, gridView, toPx, type GridJob, type GridRect } from "./surfaceGrid";
 
 const G: GridJob = { x0: 13, x1: 77, y0: 8, y1: 72, nx: 5, ny: 5 };
 
@@ -54,6 +54,12 @@ describe("a dragged corner", () => {
 it("fits outward: no cut beside the frame, a line gets a width", () => {
   expect(fitRect({ x0: 19.2, x1: 70.3, y0: 15.999, y1: 64.01 }, 1)).toEqual({ x0: 19, x1: 71, y0: 15, y1: 65 });
   expect(fitRect({ x0: 5, x1: 9, y0: 4, y1: 4 }, 1)).toEqual({ x0: 5, x1: 9, y0: 3, y1: 5 });
+});
+
+it("draws the points that can be told apart and asks before it makes the first (MT-I332)", () => {
+  expect(drawnPoints({ ...G, nx: 50, ny: DRAWN / 50 })).toHaveLength(DRAWN);
+  expect(drawnPoints({ ...G, nx: 50, ny: DRAWN / 50 + 1 })).toEqual([]);
+  expect(drawnPoints({ ...G, nx: 1e9, ny: 1e9 })).toEqual([]);
 });
 
 it("the points come in the routine's order: there and back", () => {

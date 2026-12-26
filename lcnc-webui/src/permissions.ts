@@ -127,6 +127,9 @@ export type Permissions = {
    *  compensation toggle itself: turning comp OFF while tilted is the safe
    *  direction and stays available under `ready`. */
   surfaceComp: boolean;
+  /** surfaceScan: surfaceComp + no G92 X/Y/Z — the scan's routine cancels G92,
+   *  so a grid laid out under one is scanned beside where it was drawn. */
+  surfaceScan: boolean;
   /** safety: armed + estop cleared — Machine On/Off (no enabled needed) */
   safety: boolean;
   /** setup: armed + estop cleared + idle (admin ops, no enabled needed) */
@@ -151,7 +154,7 @@ export const GATE_NAMES = [
   "idle", "jog", "override", "ready", "run", "machineFrame", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame",
   "pause", "resume", "step",
   "abort", "spindleStop", "toolChangeConfirm", "compAnswer", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture",
-  "surfaceComp", "programLoad", "modeManual", "modeCoord", "spindleManual", "armEnable", "estopReset",
+  "surfaceComp", "surfaceScan", "programLoad", "modeManual", "modeCoord", "spindleManual", "armEnable", "estopReset",
   "safety", "setup", "sourceWrite", "toolTableWrite", "armed", "always",
 ] as const;
 
@@ -164,7 +167,7 @@ export const GATE_NAMES = [
  */
 const BUSY_GATES: ReadonlySet<keyof Permissions> = new Set([
   "idle", "override", "ready", "run", "machineFrame", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame", "probe",
-  "zero", "touchoff", "touchoffRotary", "twpCapture", "surfaceComp", "setup", "sourceWrite", "toolTableWrite",
+  "zero", "touchoff", "touchoffRotary", "twpCapture", "surfaceComp", "surfaceScan", "setup", "sourceWrite", "toolTableWrite",
   "programLoad", "modeManual", "modeCoord", "spindleManual",
 ]);
 

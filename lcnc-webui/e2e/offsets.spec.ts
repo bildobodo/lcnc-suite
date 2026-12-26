@@ -114,7 +114,7 @@ test("the active fixture is named, not only tinted; a row click selects for Clea
 // once under the head, and the focus goes back to the button when the gate
 // opens. Surface compensation on: `probe` closes, jog and run stay open.
 const PERMS_ALL = Object.fromEntries(["idle", "jog", "override", "ready", "run", "machineFrame", "g30Capture", "goZero",
-  "planeFrame", "step", "abort", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture", "surfaceComp",
+  "planeFrame", "step", "abort", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture", "surfaceComp", "surfaceScan",
   "safety", "setup", "sourceWrite", "toolTableWrite", "armed", "always",
   // button gates D
   "programLoad", "modeManual", "modeCoord", "parameterRead", "g30Write", "spindleManual", "armEnable", "estopReset"].map(g => [g, true]));
@@ -127,7 +127,7 @@ test("a focused value keeps its focus in its cell while locked; the next keys st
   const heightBefore = await line.evaluate(e => e.getBoundingClientRect().height);
   await page.getByRole("button", { name: "Edit G54 C", exact: true }).focus();
   await ctl({ op: "status_delta", data: { eoffset_enabled: true,
-    permissions: { ...PERMS_ALL, probe: false, zero: false, touchoff: false, touchoffRotary: false, surfaceComp: false },
+    permissions: { ...PERMS_ALL, probe: false, zero: false, touchoff: false, touchoffRotary: false, surfaceComp: false, surfaceScan: false },
     permission_reasons: { probe: "Surface compensation on — switch it off first" } } });
   await expect(line).toHaveText("Read-only — Surface compensation on — switch it off first");
   expect(await line.evaluate(e => e.getBoundingClientRect().height), "one reserved line").toBe(heightBefore);

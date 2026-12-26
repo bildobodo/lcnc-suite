@@ -114,6 +114,26 @@ def test_what_became_of_it_is_what_became_of_its_file():
     assert (r.state, r.shown()["why"]) == ("stopped", "Scan incomplete")
 
 
+def test_no_success_is_taken_over_from_a_scan_that_may_be_another():
+    # what was there before the CALL was never seen, and the first file named is the finished one (R829 FIRST)
+    r = run(sr.UNKNOWN)
+    r.rests(0)
+    r.taken(sm.Taken("b", made=6, grid=GRID), 1)
+    assert (r.state, r.why, r.open) == ("stopped", None, False)
+    # … and a look that failed names no file: its reason stands
+    r = run(sr.UNKNOWN)
+    r.rests(0)
+    r.taken(sm.Taken(sm.ANY_SCAN, why="Surface scan not read"), 1)
+    assert (r.state, r.why) == ("stopped", "Surface scan not read")
+
+    # another grid is another scan, whole or not (R829 GRID)
+    for kw in ({"made": 6}, {"why": "Scan incomplete"}):
+        r = run()
+        r.rests(0)
+        r.taken(sm.Taken("b", grid=(0.0, 30.0, *GRID[2:]), **kw), 1)
+        assert (r.state, r.why, r.open) == ("stopped", sr.ANOTHER, False)
+
+
 def test_its_last_points_are_still_read_after_the_rest_and_then_no_more():
     r = run()
     r.look(seen(part(4), "b"), 0)
@@ -211,6 +231,25 @@ class TestInTheGateway(ScanCycles):
         await self.cycle(True)
         await self.cycle(True)
         self.assertEqual(self.shown(), ("stopped", 0, 0, None))
+
+    async def test_the_one_before_the_connection_is_no_success_of_this_one(self):
+        self.write(scan())
+        self.call()
+        self.ctl["echo_serial_number"] = 8
+        with patch.object(gateway, "_look", lambda *_a: types.SimpleNamespace(ready=False)):    # its file not read yet
+            await self.cycle(True)
+        await self.cycle(True)
+        self.assertEqual(self.shown(), ("stopped", 0, 0, None))
+
+    async def test_a_whole_scan_of_another_grid_is_not_this_ones(self):
+        await self.cycle(True)
+        r = self.call()
+        self.ctl["echo_serial_number"] = 8
+        await self.cycle(False)
+        self.write(scan(grid=(0, 30, 0, 10)))
+        for _ in range(3):
+            await self.cycle(True)
+        self.assertEqual((self.shown(), r.open), (("stopped", 0, 0, sr.ANOTHER), False))
 
     async def test_a_file_that_could_not_be_looked_at_is_said(self):
         await self.cycle(True)
