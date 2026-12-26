@@ -265,7 +265,8 @@ def _build_snapshot() -> dict:
     # the compensation's answer is ONE thing: the number of the last ON or OFF it
     # dealt with and the map that moves Z since (0: none). It takes the number
     # away while it writes, so equal numbers around the map mean they belong
-    # together; else neither goes into this snapshot
+    # together; else neither goes into this snapshot. (0 answers no number: it
+    # only says that the component is there.)
     try:
         number = int(hal.get_value("compensation.on-done"))
         which = int(hal.get_value("compensation.map-on"))

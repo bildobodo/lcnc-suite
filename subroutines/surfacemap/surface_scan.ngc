@@ -33,17 +33,18 @@ o<surface_scan> sub
   ; ============================================================
   ; It moves Z by itself: a height read under it is no height of the part. Off
   ; here, and never switched on until a point was read (compensation.on-count,
-  ; counted before each time it is), Z was moved by nothing at the contact
-  ; either: each point says so below, and the map is made from those alone.
+  ; counted right after each time it is), Z was moved by nothing at the contact
+  ; either: each point says so below, and the map is made from those alone. The
+  ; count is read FIRST here and LAST there: no switch falls between two reads.
   ; M66 E0 waits for the machine; task only, a preview has no HAL.
   #<under_comp> = 0
   #<ons> = 0
   o111 if [#<_task> EQ 1]
     M66 E0 L0
+    #<ons> = #<_hal[compensation.on-count]>
     o112 if [#<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT 0.001]
       (ABORT, Compensation is on - switch it off before scanning)
     o112 endif
-    #<ons> = #<_hal[compensation.on-count]>
   o111 endif
 
   ; ============================================================
@@ -213,7 +214,7 @@ o<surface_scan> sub
       ; this is the machine's now.
       o235 if [#<_task> EQ 1]
         #<under_comp> = 0
-        o236 if [#<_hal[compensation.on-count]> NE #<ons> OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT 0.001]
+        o236 if [#<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT 0.001 OR #<_hal[compensation.on-count]> NE #<ons>]
           #<under_comp> = 1
         o236 endif
       o235 endif

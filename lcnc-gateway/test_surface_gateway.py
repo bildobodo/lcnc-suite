@@ -211,7 +211,7 @@ class TestTheScanIsLookedAt(unittest.IsolatedAsyncioTestCase):
     async def test_a_new_scan_waits_until_the_compensation_is_off(self):
         await self.cycle(True)
         for nth, busy in enumerate(({"z_eoffset_enable": True, "comp_map_on": 7}, {"z_eoffset_enable": False, "comp_map_on": 7},
-                     {"z_eoffset_enable": None, "comp_map_on": 0}, None, "open")):
+                     {"z_eoffset_enable": None, "comp_map_on": 0}, {"z_eoffset_enable": False}, None, "open")):
             await self.cycle(False)
             self.reloads.clear()
             self.write(scan() + "\n" * nth)     # another size: two writes can share a time

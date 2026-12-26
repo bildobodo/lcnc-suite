@@ -2614,8 +2614,9 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   the end mark behind the last. Anything else leaves the map as it was, byte for byte, and says why ("Scan incomplete
   — 14 of 25 points, map unchanged"). The routine's end message decides nothing any more.
 - **The file proves that Z was not compensated** (Codex R823 MT-I310, R824 MT824-01), whoever looks at it and when.
-  The routine stops at its start while Z is compensated and notes `compensation.on-count`, which the component raises
-  BEFORE each time it lets Z be moved. Behind each contact it reads again: off, no offset left AND the same count
+  The routine notes `compensation.on-count` at its start, then stops if Z is compensated; the component raises the
+  count right AFTER each time it lets Z be moved, and before that can end. Behind each contact it reads again, the
+  count last (so no switch falls between two reads): off, no offset left AND the same count
   = nothing moved Z at the contact or before it → the line's fourth number is 0, else 1. One 1, or no fourth number,
   and the scan is no map ("Compensation was on — scan not used, map unchanged"). An offset switched off and drained
   between the contact and the reading shows in the count. It holds for a call typed as MDI too. Without

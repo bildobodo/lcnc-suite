@@ -312,7 +312,7 @@ def test_the_number_is_away_while_its_answer_is_written(comp):
     assert order[:3] == [("on-done", False), ("map-on", True), ("on-done", True)]
 
 
-def test_each_time_z_may_move_is_counted_before(comp):
+def test_each_time_z_may_move_is_counted_before_it_ends(comp):
     """surface_scan.ngc's proof (Codex R824 MT824-01): not a change of method,
     not an ON that found no map."""
     c, seen = comp(), []
@@ -324,7 +324,7 @@ def test_each_time_z_may_move_is_counted_before(comp):
     c.run(watch, on(c, want=7), look, off(c), on(c), look, lambda: c.hal.__setitem__("method", 0), look, off(c), on(c), look)
     assert seen == [0, 1, 1, 2]
     assert [o for o in order if o[0] in ("on-count", "enable-out")] == [
-        ("on-count", True), ("enable-out", True), ("enable-out", False)] * 2
+        ("enable-out", True), ("on-count", True), ("enable-out", False)] * 2
 
 
 def test_the_grid_is_made_once_for_one_file_and_method(comp):

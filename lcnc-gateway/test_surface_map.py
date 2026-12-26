@@ -127,12 +127,14 @@ def test_the_routine_proves_each_row_uncompensated():
     begin, ask = lines.index("o111 if [#<_task> EQ 1]"), lines.index("o235 if [#<_task> EQ 1]")
     # before anything is changed or moved, behind a wait that ends the reading ahead
     assert not any(re.match(r"[GMTSF]\d", ln) for ln in lines[:begin])
-    assert lines[begin + 1] == "M66 E0 L0" and "(ABORT," in lines[begin + 3]
-    assert lines[begin + 5] == "#<ons> = #<_hal[compensation.on-count]>"
+    assert lines[begin + 1] == "M66 E0 L0" and "(ABORT," in lines[begin + 4]
+    # the count first, then whether it is off; at a row the other way round
+    assert lines[begin + 2] == "#<ons> = #<_hal[compensation.on-count]>"
+    assert lines[ask + 2].index("eoffset-enable") < lines[ask + 2].index("on-count")
     # behind the probing move that gave the height, right before its row
     assert "G38.3" in lines[ask - 2] and lines[ask - 1] == "o230 endif"
     assert lines[ask + 6] == "o240 if [#5070 EQ 1]" and lines[ask + 7] == "(LOG,#5061 #5062 #5063 #<under_comp>)"
-    start, row = (re.fullmatch(r"o\d+ if (\[.*\])", lines[i])[1] for i in (begin + 2, ask + 2))
+    start, row = (re.fullmatch(r"o\d+ if (\[.*\])", lines[i])[1] for i in (begin + 3, ask + 2))
     en, z, n = "axis.z.eoffset-enable", "axis.z.eoffset", "compensation.on-count"
     for on, e, count, at_start, at_row in ((0, 0, 4, False, False), (0, -0.0005, 4, False, False), (1, 0, 4, True, True),
                                            (0, 0.02, 4, True, True), (0, -0.02, 4, True, True), (0, 0, 5, False, True)):

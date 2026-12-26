@@ -154,6 +154,6 @@ ROUTINES: Dict[str, Tuple[str, Tuple[int, ...], Tuple[str, ...], bool]] = {
         "30ed63da5a5918a0c8cf606c0a6c5e14f2146e37b2df00a3027b767375fbea9c",
         (), (), False),
     "surface_scan": (
-        "42de8f23d29377c9a8fa9f6b98be87ba374390630f66de94eadb928102b69a67",
+        "815fba294c1d9bc4178da511e4756a0d170ee1687d25c2f58fd5660688564098",
         (), (), False),
 }

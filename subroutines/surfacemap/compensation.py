@@ -290,8 +290,10 @@ class Compensation :
 		# or OFF dealt with; map-on: the file that moves Z, 0: none (answer).
 		self.h.newpin("on-done", hal.HAL_U32, hal.HAL_OUT)
 		self.h.newpin("map-on", hal.HAL_U32, hal.HAL_OUT)
-		# how often enable-out rose, counted BEFORE it does: Z moved by nothing
-		# since, where it is off and this is as it was (surface_scan.ngc)
+		# how often enable-out rose, counted right AFTER it and before it can
+		# fall: who reads this, then finds it off, and later finds it off and
+		# then reads the same, knows that Z was moved by nothing in between -
+		# whatever time passes between two reads (surface_scan.ngc)
 		self.h.newpin("on-count", hal.HAL_U32, hal.HAL_OUT)
 		self.h.ready()
 		print(" grid-version pin created (U32 OUT)", flush=True)
@@ -426,8 +428,8 @@ class Compensation :
 							continue
 
 						if not self.h["enable-out"]:
+							self.h["enable-out"] = 1
 							self.h["on-count"] = (self.h["on-count"] + 1) % 2**32
-						self.h["enable-out"] = 1
 						
 						fadeHeight = self.h["fade-height"]
 						zPos = self.h["z-pos"]

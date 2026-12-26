@@ -2825,7 +2825,7 @@ def _comp_is_off() -> bool:
     """Z takes no map and no ON is on its way: another map may lie there now.
     Not read is not off."""
     snap = _reader_fresh_snapshot()
-    return _comp_open is None and snap is not None and snap.get("z_eoffset_enable") is False and not snap.get("comp_map_on")
+    return _comp_open is None and snap is not None and snap.get("z_eoffset_enable") is False and snap.get("comp_map_on") == 0
 
 
 def _comp_open_step() -> None:
