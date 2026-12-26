@@ -125,6 +125,7 @@ def test_the_routine_proves_each_row_uncompensated():
     lines = [ln.split(";")[0].strip() for ln in (SURFACE / "surface_scan.ngc").read_text().splitlines()]
     lines = [ln for ln in lines if ln]
     begin, ask = lines.index("o111 if [#<_task> EQ 1]"), lines.index("o235 if [#<_task> EQ 1]")
+    assert lines[begin - 4:begin] == ["#<comp_none> = 0.001", "o113 if [#<_metric_machine> EQ 0]", "#<comp_none> = [0.001 / 25.4]", "o113 endif"]
     # before anything is changed or moved, behind a wait that ends the reading ahead
     assert not any(re.match(r"[GMTSF]\d", ln) for ln in lines[:begin])
     assert lines[begin + 1] == "M66 E0 L0" and "(ABORT," in lines[begin + 4]
@@ -139,7 +140,9 @@ def test_the_routine_proves_each_row_uncompensated():
     for on, e, count, at_start, at_row in ((0, 0, 4, False, False), (0, -0.0005, 4, False, False), (1, 0, 4, True, True),
                                            (0, 0.02, 4, True, True), (0, -0.02, 4, True, True), (0, 0, 5, False, True)):
         hal = {en: on, z: e, n: count}
-        assert (_holds(start, hal), _holds(row, hal, {"ons": 4})) == (at_start, at_row), hal
+        assert (_holds(start, hal, {"comp_none": 0.001}), _holds(row, hal, {"ons": 4, "comp_none": 0.001})) == (at_start, at_row), hal
+    inch = {"ons": 4, "comp_none": 0.001 / 25.4}
+    assert _holds(start, {en: 0, z: 0.0005, n: 4}, inch) and _holds(row, {en: 0, z: 0.0005, n: 4}, inch)
 
 
 def put(folder, name, text, at_ns):

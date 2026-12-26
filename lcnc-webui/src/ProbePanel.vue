@@ -42,6 +42,8 @@ const props = defineProps<{
   eoffsetZ: number | null;
   /** The pin as the status reports it; null = not read (never OFF). */
   eoffsetEnabled: boolean | null;
+  /** its last switch is not answered: it may still come (statusStore.ts) */
+  compUnanswered: boolean;
   compMethod: number | null;  // 0=nearest, 1=linear, 2=cubic
   compGridVersion: number;
   surfacePoints: [number, number, number][] | null;
@@ -1292,6 +1294,10 @@ function fmtR(key: string): string {
           <MachineToggle gate="compToggle" :modelValue="eoffsetEnabled === true"
             :disabled="probing || (eoffsetEnabled !== true && (!can.surfaceComp || !surfaceFull || !mapReady))"
             @update:modelValue="onCompToggle" label="Enable Compensation" />
+          <div v-if="compUnanswered" class="statusNote warn row-controls" role="status">
+            <span>Compensation does not answer</span>
+            <MachineBtn type="compOff" @click="emit('setCompensation', false)">Switch Off</MachineBtn>
+          </div>
           <div v-if="surfaceFull && !mapReady && surfacePoints?.length" class="statusNote warn">No complete map — scan first</div>
           <div v-if="eoffsetEnabled === true && rotaryTilted" class="statusNote warn" role="alert">
             Compensation active with a rotary off zero — the Z shim does not

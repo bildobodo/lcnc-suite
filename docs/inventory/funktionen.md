@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1268 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1273 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 47 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -514,8 +514,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut** `F-PROBE` | Einstellungen › Probing, Tab „Probing“ | 86 | 9 | 9 | 0 |
 | **Taster kalibrieren** `F-PROBECAL` | Tab „Probing“ | 19 | 10 | 10 | 0 |
 | **Fläche abtasten (Surface-Scan)** `F-SURFACE` | Tab „Probing“ | 7 | 3 | 3 | 0 |
-| **Flächenkompensation ein/aus und Interpolation umschalten** `F-COMP` | Dialog, Tab „Probing“ | 13 | 4 | 4 | 0 |
-| **Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch** `F-COMPASK` | Kompensationsfrage (Werkzeugwechsel, Programmende, Abbruch) | 8 | 5 | 5 | 0 |
+| **Flächenkompensation ein/aus und Interpolation umschalten** `F-COMP` | Dialog, Tab „Probing“ | 15 | 5 | 5 | 0 |
+| **Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch** `F-COMPASK` | Kompensationsfrage (Werkzeugwechsel, Programmende, Abbruch) | 8 | 6 | 6 | 0 |
 
 ### Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut
 
@@ -578,6 +578,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: browser: `compensation.spec.ts` — unread pins are never OFF or Cubic: the state reads —, no method is checked, the switch is not on; browser: `compensation.spec.ts` — a chosen method is sent once and pending; the reported one stays checked, 'Not confirmed' after 5 s
 - **S3 (Ablehnung):** Ein Umschalten, das HAL nicht zustellt, antwortet nicht ok; ein fehlender Wert schickt nichts (kein stilles AUS, kein stilles Cubic). — gilt für: alle
   - Beleg: gateway: `test_compensation.py` — test_nothing_written_is_not_sent; gateway: `test_compensation.py` — test_an_unclear_send_is_never_ok; gateway: `test_compensation.py` — test_a_missing_value_sends_nothing
+- **S3b (Ablehnung):** Solange ein EIN unterwegs ist, startet weder Programm noch Vermessen noch Nullpunkt; antwortet die Kompensation nicht, bietet die Oberfläche das Ausschalten an, und das geht immer. — gilt für: alle
+  - Beleg: gateway: `test_comp_ask.py` — test_the_gates_while_an_on_is_on_its_way; gateway: `test_admission_fields.py` — test_no_measurement_while_an_on_is_on_its_way; gateway: `test_compensation.py` — test_no_on_goes_out_on_top_of_one_on_its_way; browser: `compensation.spec.ts` — a switch that is not answered: the note offers Off, whatever the pin says
 - **S4 (Wirkung):** Auf echtem LinuxCNC wirkt AN/AUS, und die drei Methoden unterscheiden sich an bekannten Punkten einer nicht ebenen Fläche: am Prüfpunkt trägt jede ihren Referenzwert aus den aufgezeichneten Punkten (± 0,002 mm), AN hält die Spitze 12 mm über dem Werkstück, AUS lässt den Offset ablaufen; nach einer XY-Verfahrt erreicht die eingeschwungene Kompensation den neuen Kartenwert. — gilt für: 3axis_xyz
   - Beleg: native: `native_run.py` — comp-nearest; native: `native_run.py` — comp-nearest.counter-linear; native: `native_run.py` — comp-linear; native: `native_run.py` — comp-linear.counter-cubic; native: `native_run.py` — comp-cubic; native: `native_run.py` — comp-cubic.counter-nearest; native: `native_run.py` — comp-on-off; native: `native_run.py` — comp-on-off.counter-gap+0.05; native: `native_run.py` — comp-after-xy; native: `native_run.py` — comp-after-xy.counter-frozen
 
@@ -589,6 +591,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_comp_ask.py` — test_a_plain_resume_and_a_step_wait_for_the_answer; gateway: `test_comp_ask.py` — test_only_the_open_question_and_only_its_answers; gateway: `test_comp_ask.py` — test_a_question_that_ends_while_the_switch_is_awaited_resumes_nothing
 - **S3 (Wirkung):** Nach dem Vermessen: wieder ein oder ohne weiter; eine Ablehnung steht im Fenster. — gilt für: alle
   - Beleg: browser: `compensation.spec.ts` — measured: on again or go on without; a refusal stands in the window; gateway: `test_comp_ask.py` — test_an_offset_still_moving_is_not_on; gateway: `test_comp_ask.py` — test_another_map_comes_not_back_on
+- **S3b (Ablehnung):** Am zweiten Halt geht es nur mit der Antwort auf genau diesen Halt weiter: ein fremdes Resume oder ein neu gestartetes Gateway bricht das Programm dort ab, statt ohne Korrektur zu fräsen. — gilt für: alle
+  - Beleg: gateway: `test_tool_touch_off_paths.py` — test_past_the_second_stop_only_with_its_own_answer; gateway: `test_comp_ask.py` — test_no_word_for_the_routine_is_no_going_on
 - **S4 (Abbruch):** Endet oder bricht ein Programm mit eingeschalteter Kompensation ab, fragt ein Fenster einmal: ausschalten oder eingeschaltet lassen; ohne Arm erscheint es nicht. — gilt für: alle
   - Beleg: browser: `compensation.spec.ts` — after the program: off or keep, only where armed; the window goes with the question; gateway: `test_comp_ask.py` — test_the_end_asks_once_after_a_program_with_the_compensation_on; gateway: `test_comp_ask.py` — test_an_abort_at_the_first_halt_ends_in_the_question_at_the_end; gateway: `test_comp_ask.py` — test_the_end_switches_off_or_keeps
 - **S5 (Abbruch):** Bricht es zwischen dem Ausschalten und dem Ende der Messung ab, fragt ein Fenster einmal, ob die Kompensation wieder an soll; still ausgeschaltet bleibt sie nicht. — gilt für: alle
@@ -714,10 +718,10 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 211 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 213 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
-| **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 22 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 23 | 0 | 0 | Aussagen noch nicht formuliert |
 
 ### Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung
 
@@ -746,7 +750,7 @@ Je Schalter (Einstellungen › Features) die Funktionen und was mit ihren Atomen
 | keiner (Ausnahme) | Antast-Auslösung simulieren (nur Sim) `F-SIMTRIP` | bleibt 3 | Diagnose des Taster-Eingangs, nur in Dev-Builds sichtbar, serverseitig nur Arm — benannte Ausnahme (R336), kein Schalter |
 | probing | Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut `F-PROBE` | geschaltet 39, nach Inhalt 1, bleibt lesbar 37, gemeinsam 9 | — |
 | probing | Taster kalibrieren `F-PROBECAL` | geschaltet 19 | — |
-| surfaceMap | Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` | geschaltet 2, nach Inhalt 4, bleibt lesbar 7 | Kompensation AUS ist immer zugelassen; EIN und die Methode gehören zum Schalter |
+| surfaceMap | Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` | geschaltet 2, nach Inhalt 4, bleibt lesbar 7, bleibt 2 | Kompensation AUS ist immer zugelassen; EIN und die Methode gehören zum Schalter |
 | surfaceMap | Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch `F-COMPASK` | nach Inhalt 5, bleibt 3 | nur die Antwort EIN gehört zum Schalter; jede andere ist immer zugelassen |
 | surfaceMap | Fläche abtasten (Surface-Scan) `F-SURFACE` | geschaltet 6, bleibt lesbar 1 | — |
 | toolsetter | Werkzeuglänge messen (M600) und Werkzeug entladen `F-TOOLMEASURE` | geschaltet 4, bleibt lesbar 3, bleibt 3 | Unload bleibt: mit Toolsetter aus ist der Werkzeugwechsel M6 G43 (ein gespeichertes M600 verweigert das Ausschalten) |

@@ -10,7 +10,7 @@ import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal, surfaceMap, compAsk } from "./lcncWs";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal, surfaceMap, compAsk, compUnanswered } from "./lcncWs";
 import { mapNotes } from "./surfaceMapView";
 import { statusCurrent, statusValidNow } from "./ws/statusStore";
 import { statusStale } from "./statusWatch";
@@ -2758,6 +2758,7 @@ watch(viewerGcode, (newGcode) => {
               :probeResults="probeResults"
               :eoffsetZ="st.eoffset_z ?? null"
               :eoffsetEnabled="st.eoffset_enabled ?? null"
+              :compUnanswered="compUnanswered"
               :compMethod="st.comp_method ?? null"
               :mapReady="surfaceMap !== null"
               :compGridVersion="st.comp_grid_version ?? 0"
@@ -3194,7 +3195,8 @@ watch(viewerGcode, (newGcode) => {
           </div>
           <template #actions>
             <MachineBtn type="dialogCancel" @click="cancelCompToggle">Cancel</MachineBtn>
-            <MachineBtn type="dialogReady" @click="confirmCompToggle">{{ compConfirmPending ? 'Enable' : 'Disable' }}</MachineBtn>
+            <MachineBtn v-if="compConfirmPending" type="dialogReady" @click="confirmCompToggle">Enable</MachineBtn>
+            <MachineBtn v-else type="dialogIdle" @click="confirmCompToggle">Disable</MachineBtn>
           </template>
       </DialogFrame>
       </DisplayPart>

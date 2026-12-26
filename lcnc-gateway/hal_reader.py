@@ -66,6 +66,7 @@ SNAPSHOT_PINS = [
     ("motion.probe-input",           "probe_input",       bool),
     ("compensation.method",          "comp_method",       int),
     ("compensation.grid-version",    "comp_grid_version", int),
+    ("webui-safety.compensation-go", "comp_go",           int),
     # Servo-thread heartbeat trip latch (issue #34): fault-out is TRUE while the
     # chain is latched open. Read the latch LEVEL — sticky, so it survives a
     # frozen poller and is the authoritative source for the operator trip banner.

@@ -250,17 +250,17 @@ class TestCheckCommand(unittest.TestCase):
     # check_command at all. A direct websocket client could enable machine-Z
     # compensation on an unhomed or running machine.
 
-    def test_set_compensation_blocked_unhomed_and_while_running(self):
-        r = check_command("set_compensation", state(is_homed=False))
-        self.assertIsNotNone(r)
-        self.assertIn("homed", r.lower())
+    def test_set_compensation_blocked_while_running(self):
+        # (what an ON needs beyond idle, homed among it, is asked at its write:
+        # test_admission_fields TestCompensation; an OFF needs none of it)
+        self.assertIsNone(check_command("set_compensation", state(is_homed=False, comp_coming=True)))
         self.assertIsNotNone(check_command("set_compensation", state(is_idle=False, is_running=True)))
         self.assertIsNone(check_command("set_compensation", state()))
 
     def test_set_compensation_still_allowed_while_eoffset_active(self):
         # The toggle must be usable in the DISABLE direction once compensation
         # is on, so its gate must NOT carry _R_NO_EOFFSET (that is why it is
-        # `ready` and not `probe`/`zero`).
+        # `idle` and not `probe`/`zero`).
         self.assertIsNone(check_command("set_compensation", state(eoffset_enabled=True)))
 
     def test_set_compensation_method_blocked_while_eoffset_active(self):

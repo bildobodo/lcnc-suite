@@ -260,7 +260,7 @@ class TestTheScanIsLookedAt(unittest.IsolatedAsyncioTestCase):
 
     async def test_an_open_number_ends_with_its_answer_alone(self):
         """No clock, no other connection, no answer read in two halves."""
-        not_on = [(11, "Compensation not switched on — map changed or unreadable")]
+        not_on = [(11, "Compensation not switched on — map changed, or a program ran")]
         for hal, number, still, said in (
                 ({"comp_on_done": 4, "comp_map_on": 0}, 5, 5, []), (None, 5, 5, []), ({}, 5, 5, []),
                 ({"comp_on_done": 5, "comp_map_on": 9}, 5, None, []), ({"comp_on_done": 5, "comp_map_on": 0}, 5, None, not_on),

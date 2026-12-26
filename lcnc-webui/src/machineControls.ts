@@ -73,6 +73,7 @@ export const BUTTON_TYPES = {
   // Surface-map scan: `probe` plus every rotary parked at zero. The map is a
   // machine-Z shim valid only with the tool normal to the mapped surface and
   // the grid aligned to the work, so probing one tilted is directionally wrong.
+  compOff:        { gate: 'idle', variant: 'default', size: 'md' },
   surfaceScan:    { gate: 'surfaceComp', variant: 'default', size: 'md', whileProbing: true, hold: true },
 
   // Tool. Loading, measuring and unloading move the machine (the G53 tool
@@ -221,6 +222,7 @@ export const BUTTON_TYPES = {
 
   // ── Gated dialog actions (confirm/danger that require machine state) ──
   dialogReady:    { gate: 'ready',   variant: 'primary', size: 'md' },
+  dialogIdle:     { gate: 'idle',    variant: 'primary', size: 'md' },
   dialogReadyDanger: { gate: 'ready', variant: 'danger', size: 'md' },
   // A destructive dialog action under the action's own gate (N42): the look
   // never replaces the gate — `dialogDanger` is `always` (the file and
@@ -377,7 +379,9 @@ export const INPUT_DEFS = {
   // disarmed draft a later probe would carry).
   probeParam:      { gate: 'armed',    mono: true, align: 'right' },
   scanParam:       { gate: 'armed',    mono: true, align: 'right' },
-  compToggle:      { gate: 'ready' },
+  // OFF is what this gate is for (ON asks `surfaceComp` besides): it stays open
+  // while an ON is on its way, which closes `ready`.
+  compToggle:      { gate: 'idle' },
   compMethod:      { gate: 'probe' },
 
   // Toolsetter parameters: the protected `toolsetter` section — armed.

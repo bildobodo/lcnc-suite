@@ -34,13 +34,14 @@ class Component:
     def __init__(self, tmp_path, monkeypatch, *args, linear_units=1.0):
         self.file, self.hal, self.now = tmp_path / "probe-results.txt", _Hal(), [1000]
         self.stat = types.SimpleNamespace(poll=lambda: None, task_state=4, linear_units=linear_units,
-                                          actual_position=(0.0,) * 9, tool_offset=(0.0,) * 9)
+                                          actual_position=(0.0,) * 9, tool_offset=(0.0,) * 9, interp_state=1, paused=False)
         # webui-safety's pins: what the watchdog wrote of the gateway's last message
-        self.number, self.want = 0, 0
-        self.pins = {"webui-safety.compensation-number": lambda: self.number, "webui-safety.compensation-map": lambda: self.want}
+        self.number, self.want, self.halted = 0, 0, False
+        self.pins = {"webui-safety.compensation-number": lambda: self.number, "webui-safety.compensation-map": lambda: self.want,
+                     "webui-safety.compensation-halted": lambda: self.halted}
         hal = types.SimpleNamespace(component=lambda _n: self.hal, get_value=lambda name: self.pins[name](), HAL_BIT=0, HAL_IN=0, HAL_OUT=0, HAL_FLOAT=0, HAL_S32=0, HAL_U32=0)
         monkeypatch.setitem(sys.modules, "hal", hal)
-        monkeypatch.setitem(sys.modules, "linuxcnc", types.SimpleNamespace(stat=lambda: self.stat, STATE_ON=4))
+        monkeypatch.setitem(sys.modules, "linuxcnc", types.SimpleNamespace(stat=lambda: self.stat, STATE_ON=4, INTERP_IDLE=1, INTERP_PAUSED=3))
         monkeypatch.setattr(sys, "argv", ["compensation.py", str(self.file), "linear", *args])
         src = open(SOURCE).read().replace("signal.signal(", "(lambda *_a: None)(")
         entry = "comp = Compensation()\ncomp.run()\n"
@@ -160,6 +161,14 @@ def test_a_grid_that_cannot_be_made_under_an_on_drains_and_goes_off(comp):
           lambda: c.hal.update({"resolution": 0, "eoffset": 1.5}), look,
           lambda: c.hal.__setitem__("eoffset", 0.0), look)
     assert seen == [(1, 1500.0), (1, 0), (0, 0)]
+
+
+@pytest.mark.parametrize("units, left, off_yet", [(1.0, 0.00005, True), (1.0, 0.0002, False), (1 / 25.4, 0.00005, False), (1 / 25.4, 0.000003, True)])
+def test_drained_is_a_length_in_millimetres(comp, units, left, off_yet):
+    c, seen = comp(linear_units=units), []
+    c.write(MACHINE + PLANE)
+    c.run(on(c), lambda: (c.hal.__setitem__("eoffset", left), off(c)()), lambda: seen.append(c.hal["enable-out"] == 0))
+    assert seen == [off_yet]
 
 
 def test_an_off_at_zero_leaves_no_clear_behind(comp):
@@ -297,19 +306,62 @@ def written(c):
 
     class Watched(c.hal.__class__):
         def __setitem__(self, k, v):
-            if k in ("map-on", "on-done", "on-count", "enable-out") and (k != "enable-out" or v != self[k]):
+            if k in ("map-on", "on-done", "on-count", "enable-out", "rising") and (k != "enable-out" or v != self[k]):
                 order.append((k, bool(v)))
             plain(self, k, v)
     return order, lambda: setattr(c.hal, "__class__", Watched)
 
 
-def test_the_number_is_away_while_its_answer_is_written(comp):
-    """Who finds the same number before and after the map read one answer."""
+def test_it_is_up_before_it_is_answered_and_the_answer_is_of_one_number(comp):
+    """Whoever reads "answered, with a map" finds the enable up: no ON is
+    answered and still to come (Codex R825 MT-I315). And whoever finds the same
+    number before and after the map read one answer."""
     c = comp()
     c.write(MACHINE + PLANE)
     order, watch = written(c)
     c.run(watch, on(c), lambda: None)
-    assert order[:3] == [("on-done", False), ("map-on", True), ("on-done", True)]
+    assert order[:7] == [("rising", True), ("enable-out", True), ("on-count", True), ("rising", False),
+                         ("on-done", False), ("map-on", True), ("on-done", True)]
+
+
+@pytest.mark.parametrize("halted, interp, paused, up", [
+    (False, 1, False, True), (False, 2, False, False), (False, 4, False, False), (False, 3, True, False), (False, 1, True, False),
+    (True, 3, True, True), (True, 2, True, True), (True, 3, False, True), (True, 1, False, False), (True, 2, False, False)])
+def test_an_on_rises_beside_no_program_but_the_one_that_stands_for_it(comp, halted, interp, paused, up):
+    """Asked where the enable goes up, behind the load: a program or an MDI
+    line that began meanwhile may be measuring a tool."""
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+    c.halted = halted
+    polls = [0]
+
+    def poll():
+        polls[0] += 1
+        if c.hal.get("rising"):     # the look of its own, not the turn's
+            c.stat.interp_state, c.stat.paused = interp, paused
+    c.stat.poll = poll
+
+    def later():
+        c.stat.poll, c.stat.interp_state, c.stat.paused = (lambda: None), 1, False
+    c.run(lambda: (at_one(c), on(c)()), answers(c, seen), later, answers(c, seen), off(c), lambda: setattr(c, "halted", False), on(c), answers(c, seen))
+    first = (1, 1000.0, True, True) if up else (0, 0, True, False)
+    assert seen == [first, first, (1, 1000.0, True, True)]      # it is over: idle later brings it not
+    assert ("a program is running" in c.said.getvalue()) is not up
+    assert c.hal["rising"] == 0 and c.hal["on-count"] == 1 + up
+
+
+def test_the_look_is_open_to_a_failing_poll(comp):
+    """`rising` stays up on no way out."""
+    c = comp()
+    c.write(MACHINE + PLANE)
+
+    def poll():
+        if c.hal.get("rising"):
+            raise RuntimeError("no STAT")
+    c.stat.poll = poll
+    with contextlib.suppress(RuntimeError):
+        c.run(on(c), lambda: None)
+    assert (c.hal["rising"], c.hal["enable-out"]) == (0, 0)
 
 
 def test_each_time_z_may_move_is_counted_before_it_ends(comp):

@@ -15,6 +15,8 @@ reproduce: no probe (G38), no M00/M01, no M50, no log file.
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 NEW = ROOT / "subroutines" / "tool_length_probe" / "tool_touch_off.ngc"
 OLD = ROOT / "scripts" / "test_fixtures" / "tool_touch_off.before_preview.ngc"
@@ -160,19 +162,20 @@ DECIDED_REMOVALS = (
 
 #: The task-path ADDITIONS decided since (surface map stage 2, operator
 #: 2026-12-20): the compensation's two stops and the guard, each a block of
-#: its own, one variable, and the #3105 pause left out where the second stop
+#: its own, their variables, and the #3105 pause left out where the second stop
 #: stands. Taken out of the routine before the comparison, each found once.
-ADDED_BLOCKS = ("550", "553", "556")
-ADDED_VARIABLE = "#<comp_was_on> = 0 "
+ADDED_BLOCKS = ("550", "553", "556", "559")
+ADDED_VARIABLES = ("#<comp_was_on> = 0 ", "#<comp_map> = 0 ", "#<comp_none> = 0.001 ")
 ADDED_TERM = ("o<504> if [#<comp_was_on> EQ 0 AND #<_task> EQ 1]", "o<504> if [#<_task> EQ 1]")
 
 
 def _without_comp(text):
     assert text.count(ADDED_TERM[0]) == 1
     lines = text.replace(*ADDED_TERM).splitlines()
-    var = [i for i, x in enumerate(lines) if x.startswith(ADDED_VARIABLE)]
-    assert len(var) == 1
-    del lines[var[0]]
+    for name in ADDED_VARIABLES:
+        var = [i for i, x in enumerate(lines) if x.startswith(name)]
+        assert len(var) == 1, name
+        del lines[var[0]]
     for label in ADDED_BLOCKS:
         at = [i for i, x in enumerate(lines) if x.strip().startswith(f"o<{label}>")]
         assert len(at) == 2, (label, at)
@@ -221,15 +224,141 @@ def test_the_compensation_stops_before_the_change_and_is_guarded_before_the_way_
     flat = _order(NEW.read_text(encoding="utf-8"))
     one, two = (next(i for i, s in enumerate(flat) if f"WEBUI_COMP_HALT={n}" in s) for n in "12")
     early, guard = (i for i, s in enumerate(flat) if s.startswith("(ABORT,COMPENSATIONISON"))
+    late = next(i for i, s in enumerate(flat) if s.startswith("(ABORT,COMPENSATIONWASON"))
     probes = [i for i, s in enumerate(flat) if s.startswith("G38")]
     change = max(i for i, s in enumerate(flat) if s.startswith("M6T") and i < guard)
     assert one < early < change < guard < min(probes) and max(probes) < two
     moves = [i for i, s in enumerate(flat) if re.match(r"G53G|G[01](?!\d)|G38|M6T", s)]
-    assert not [i for i in moves if one < i <= early or change < i < guard]
+    assert not [i for i in moves if one < i <= early or change < i < guard or two < i <= late]
     for halt in (one, two):
         assert flat[halt - 1] == "#5599=1"
         assert flat[halt + 1:halt + 4] == ["#5599=#<SAID_DEBUG>", "M0", "M66E0L0"]
-    assert early == one + 4 and flat[guard - 1] == "M66E0L0"
+    # every look begins behind an M66, with nothing but its own words between
+    for end in (early, guard, late):
+        look = flat[max(i for i, s in enumerate(flat) if s == "M66E0L0" and i < end) + 1:end]
+        assert look and not [s for s in look if not s.startswith("#<COMP_")], look
+
+
+class _Routine:
+    """The three blocks around the compensation, run statement by statement
+    over a machine's pins: `at_m0` is what happens while the program stands.
+    What the interpreter makes of the words themselves is the native stage's."""
+
+    def __init__(self, pins, at_m0=None, inch=False):
+        self.pins, self.at_m0, self.said, self.order = pins, at_m0, [], []
+        self.names = {"_TASK": 1.0, "_METRIC_MACHINE": 0.0 if inch else 1.0, "COMP_WAS_ON": 0.0, "COMP_MAP": 0.0, "COMP_NONE": 0.001, "TOOL_SELECTED": 5.0}
+        self.blocks = {n[1]: n for n in _walk(_tree(NEW.read_text(encoding="utf-8"), comments=True)) if n[0] == "if"}
+        self.block("559")
+
+    def value(self, expr):
+        # a pin that is not there is 0, and EXISTS says so (measured on LinuxCNC 2026-12-26)
+        def pin(m):
+            self.order.append(m[1].lower())
+            return repr(float(self.pins.get(m[1].lower(), 0)))
+        py = re.sub(r"EXISTS\[#<_HAL\[([^\]]+)\]>\]", lambda m: str(float(m[1].lower() in self.pins)), expr)
+        py = re.sub(r"#<_HAL\[([^\]]+)\]>", pin, py)
+        py = re.sub(r"#<(\w+)>", lambda m: repr(self.names[m[1]]), py)
+        for a, b in (("NE", "!="), ("GT", ">"), ("LE", "<="), ("EQ", "=="), ("AND", " and "), ("OR", " or "), ("MOD", "%")):
+            py = re.sub(rf"(?<=[\d\])]){a}(?=[-\d\[(A])", b, py)
+        return float(eval(py.replace("ABS[", "abs[").replace("[", "(").replace("]", ")"), {"__builtins__": {}, "abs": abs}))
+
+    def block(self, label):
+        """False once it aborted."""
+        return self.run([self.blocks[f"<{label}>"]])
+
+    def run(self, nodes):
+        for n in nodes:
+            if n[0] == "if":
+                for cond, body in n[2]:
+                    if cond is None or self.value(cond):
+                        if not self.run(body):
+                            return False
+                        break
+                continue
+            s = n[1]
+            if s.startswith("(ABORT"):
+                self.said.append("abort")
+                return False
+            if s == "M0":
+                self.said.append("halt")
+                if self.at_m0:
+                    self.at_m0(self.pins)
+            elif m := re.match(r"#<(COMP_\w+)>=(.*)$", s):
+                self.names[m[1]] = self.value(m[2])
+        return True
+
+
+def _walk(nodes):
+    for n in nodes:
+        yield n
+        if n[0] == "if":
+            for _, body in n[2]:
+                yield from _walk(body)
+        elif n[0] in ("do", "sub", "while"):
+            yield from _walk(n[3] if n[0] == "while" else n[2])
+
+
+EN, Z, RISING, NUMBER, DONE, MAP, GO = ("axis.z.eoffset-enable", "axis.z.eoffset", "compensation.rising", "webui-safety.compensation-number",
+                                        "compensation.on-done", "compensation.map-on", "webui-safety.compensation-go")
+
+
+def _pins(**over):
+    """Off, and everything sent is answered."""
+    names = dict(en=EN, z=Z, rising=RISING, number=NUMBER, done=DONE, map=MAP, go=GO)
+    pins = {EN: 0, Z: 0.0, RISING: 0, NUMBER: 8, DONE: 8, MAP: 0, GO: 0}
+    pins.update({names[k]: v for k, v in over.items()})
+    return pins
+
+
+ON_NOW = dict(en=1, z=-0.4, number=9, done=9, map=77)
+#: what is off, and every way it is not (yet)
+LOOKS = [({}, False), (dict(z=0.0005), False), (ON_NOW, True), (dict(z=0.02), True), (dict(z=-0.02), True), (dict(en=1), True),
+         (dict(rising=1), True), (dict(number=9), True), (dict(number=10, done=9), True)]
+
+
+@pytest.mark.parametrize("over, on", LOOKS)
+def test_every_look_takes_what_is_still_coming_for_on(over, on):
+    """Before the change it is the stop; behind it, and behind the change, the
+    abort (Codex R826 MT826-01)."""
+    r = _Routine(_pins(**over), at_m0=lambda pins: (pins.clear(), pins.update(_pins())))
+    assert (r.block("550"), r.said, r.names["COMP_WAS_ON"]) == (True, ["halt"] if on else [], float(on))
+    assert r.order[:3] == [RISING, NUMBER, DONE], "what is to come first, then what is: else it slips between"
+    r = _Routine(_pins(**ON_NOW), at_m0=lambda pins: (pins.clear(), pins.update(_pins(**over))))
+    assert (r.block("550"), r.said) == (not on, ["halt", "abort"] if on else ["halt"])
+    r = _Routine(_pins(**over))
+    assert (r.block("553"), r.said) == (not on, ["abort"] if on else [])
+
+
+def test_an_inch_machine_has_an_offset_sooner():
+    for inch, on in ((True, True), (False, False)):
+        assert _Routine(_pins(z=0.0005), inch=inch).block("553") is not on
+
+
+def test_a_machine_without_the_compensation_measures_as_ever():
+    for pins in ({}, {EN: 0, Z: 0.0}, {EN: 0, Z: 0.0, RISING: 0}):      # none; not loaded; no gateway's watchdog
+        r = _Routine(pins)
+        assert (r.block("550"), r.block("553"), r.block("556"), r.said) == (True, True, True, [])
+    r = _Routine({EN: 1, Z: 0.3})       # one that knows none of this is on: it stops, and is found on
+    assert (r.block("550"), r.said) == (False, ["halt", "abort"])
+
+
+@pytest.mark.parametrize("before, then, goes", [
+    (0, dict(ON_NOW, go=11), True), (0, dict(go=12), True), (12, dict(ON_NOW, go=13), True),
+    (0, {}, False), (0, ON_NOW, False),                       # nobody's word: another program's resume, a new gateway
+    (12, dict(go=12), False), (11, dict(ON_NOW, go=11), False),      # an earlier stop's
+    (0, dict(go=11), False), (0, dict(ON_NOW, go=12), False),        # not what the machine shows
+    (0, dict(ON_NOW, map=78, go=11), False), (0, dict(z=0.02, go=12), False), (0, dict(en=1, go=12), False)])
+def test_past_the_second_stop_only_with_its_own_answer(before, then, goes):
+    """Codex R825 MT-I318, R826 MT826-03."""
+    r = _Routine(_pins(**ON_NOW), at_m0=lambda pins: (pins.clear(), pins.update(_pins(go=before))))
+    assert r.block("550")
+    r.at_m0 = lambda pins: (pins.clear(), pins.update(_pins(**then)))
+    assert (r.block("556"), r.said) == (goes, ["halt", "halt"] + ([] if goes else ["abort"]))
+
+
+def test_the_second_stop_is_no_stop_where_it_was_off():
+    r = _Routine(_pins())
+    assert r.block("550") and r.block("556") and r.said == []
 
 
 def test_the_preview_path_reaches_no_probe_no_pause_no_m50_no_log():

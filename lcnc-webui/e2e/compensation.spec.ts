@@ -79,6 +79,20 @@ const setMap = (surface_map: unknown) => ctl({ op: "status_delta", data: {}, env
 const zero = (g5x_index: number, z: number) =>
   ({ g5x_index, g5x_offset: [0, 0, z, 0, 0, 0, 0, 0, 0], g92_offset: Array(9).fill(0) });
 
+test("a switch that is not answered: the note offers Off, whatever the pin says", async ({ page }) => {
+  // an ON on its way closes what starts a program or an MDI line; the way out of it stays open
+  await open(page, { eoffset_enabled: false, comp_method: 1, permissions: { ...PERMS_ALL, ready: false, probe: false, surfaceComp: false } });
+  const off = page.locator(".sidePane").getByRole("button", { name: "Switch Off", exact: true });
+  await expect(off).toHaveCount(0);
+  await ctl({ op: "status_delta", data: {}, envelope: { comp_unanswered: true } });
+  await expect(page.locator(".sidePane").getByText("Compensation does not answer", { exact: true })).toBeVisible();
+  await off.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Disable", exact: true }).click();
+  await expect.poll(sent).toEqual([{ cmd: "set_compensation", enable: false, req_id: expect.anything() }]);
+  await ctl({ op: "status_delta", data: {}, envelope: { comp_unanswered: false } });
+  await expect(off).toHaveCount(0);
+});
+
 test("no complete map: the switch stays closed, and points of another file say why", async ({ page }) => {
   await open(page, { eoffset_enabled: false, comp_method: 1 });
   const toggle = page.getByRole("checkbox", { name: "Enable Compensation" });

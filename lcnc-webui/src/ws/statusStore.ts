@@ -194,6 +194,9 @@ let _surfaceMapKey = "";
 /** The compensation's open question; null: none. */
 export const compAsk = ref<CompAsk | null>(null);
 let _compAskKey = "";
+/** An ON or OFF compensation.py has not answered for seconds: OFF is offered,
+ *  whatever its pin says. */
+export const compUnanswered = ref(false);
 // The wait for the active program's own preview (P2b-F1-3, Codex R449
 // MT449-03): every reason that holds its parse, while it holds — the gateway
 // rides it on every frame. Null: no such wait (a publication of it exists,
@@ -991,6 +994,7 @@ export function handleStatusMessage(msg: any, rx?: number, rxWorker?: number): v
       _compAskKey = caKey;
       compAsk.value = parseCompAsk(msg.comp_ask);
     }
+    compUnanswered.value = msg.comp_unanswered === true;
     const rbKey = msg.run_basis ? JSON.stringify(msg.run_basis) : "";
     if (rbKey !== _runBasisKey) {
       _runBasisKey = rbKey;
@@ -1249,6 +1253,7 @@ function _applyBulkCarry(msg: any): void {
 /** WS close: latency readouts and RTT anchors are connection-scoped. */
 export function resetOnClose(): void {
   compAsk.value = null; _compAskKey = "";     // its question is the gateway's: the next frame says it
+  compUnanswered.value = false;
   statusStopped.value = null;
   // the connection's status ends with it: a status still waiting for its
   // rAF is the closed connection's and is never adopted; nothing is fresh

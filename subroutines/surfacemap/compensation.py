@@ -207,19 +207,38 @@ class Compensation :
 
 
 	def request(self) :
-		"""(enable-in, number, map) of the last ON or OFF from the gateway, read
-		in this order: an ON writes map, number, enable, an OFF enable, number.
-		Its numbers are odd for an ON, even for an OFF. No such pins (another
-		hal_watchdog.py, none loaded): number 0, nothing asked."""
+		"""(enable-in, number, map, halted) of the last ON or OFF from the gateway,
+		read in this order: an ON writes map, halted, number, enable, an OFF
+		enable, number. Its numbers are odd for an ON, even for an OFF. No such
+		pins (another hal_watchdog.py, none loaded): number 0, nothing asked."""
 		enable = self.h["enable-in"]
 		try:
 			number = self.hal.get_value("webui-safety.compensation-number")
-			return enable, number, self.hal.get_value("webui-safety.compensation-map")
+			return enable, number, self.hal.get_value("webui-safety.compensation-map"), bool(self.hal.get_value("webui-safety.compensation-halted"))
 		except Exception as e:
 			if not self.saidNoPins:
 				self.saidNoPins = True
 				print(f"[COMP] no number from the gateway: {type(e).__name__}: {e}", flush=True)
-			return enable, 0, 0
+			return enable, 0, 0, False
+
+
+	def rise(self, s, halted) :
+		"""enable-out up: True. Never beside a program, an MDI line or a macro: it
+		may be measuring a tool, and Z would move on top of it. `halted`: this
+		ON is for the program that stands at the question for it. `rising` is up
+		around the look and the step: a program that starts in between finds it
+		up, however long this process is held there (tool_touch_off.ngc)."""
+		self.h["rising"] = 1
+		try:
+			s.poll()
+			paused = bool(s.paused) or s.interp_state == linuxcnc.INTERP_PAUSED
+			if not (paused if halted else s.interp_state == linuxcnc.INTERP_IDLE and not paused):
+				return False
+			self.h["enable-out"] = 1
+			self.h["on-count"] = (self.h["on-count"] + 1) % 2**32
+			return True
+		finally:
+			self.h["rising"] = 0
 
 
 	def answer(self, req, mapId=0) :
@@ -295,6 +314,7 @@ class Compensation :
 		# then reads the same, knows that Z was moved by nothing in between -
 		# whatever time passes between two reads (surface_scan.ngc)
 		self.h.newpin("on-count", hal.HAL_U32, hal.HAL_OUT)
+		self.h.newpin("rising", hal.HAL_BIT, hal.HAL_OUT)	# see rise()
 		self.h.ready()
 		print(" grid-version pin created (U32 OUT)", flush=True)
 
@@ -306,7 +326,8 @@ class Compensation :
 		prevMethod = None
 		prevReloadReq = None
 		PrevResolution = None
-		refused = False	# this ON found no map to use: it is over, whatever file comes later
+		refused = False	# this ON found no map to use, or a program running: it is over, whatever comes later
+		drained = 0.0001	# set anew in the START state
 
 		self.h['resolution'] = 1 # 1 mm, in machine units from the START state on
 		self.h['method'] = self.default_method
@@ -317,7 +338,7 @@ class Compensation :
 				
 				# get linuxcnc task_state status for machine on / off transitions
 				s.poll()
-				enableIn, req, want = self.request()
+				enableIn, req, want, halted = self.request()
 				# not dealt with yet: an ON is, once its enable is there too (it is
 				# written last), an OFF once the enable fell
 				new = req not in (0, self.h["on-done"])
@@ -345,6 +366,8 @@ class Compensation :
 					self.h["counts"] = 0
 					# 1 mm on an inch machine too (linear_units: units per mm)
 					self.h["resolution"] = s.linear_units or 1
+					# what counts as drained: 0.0001 mm, on an inch machine too
+					drained = 0.0001 * (s.linear_units or 1)
 
 					# transition to IDLE state
 					currentState = States.IDLE
@@ -410,6 +433,14 @@ class Compensation :
 						print("	Compensation map loaded, grid-version=%d" % self.h["grid-version"], flush=True)
 					PrevResolution = self.h['resolution']
 					prevMethod = currentMethod
+					# Up FIRST, then the answer: whoever reads "answered, with a map"
+					# finds the enable up - there is no ON answered and still to come.
+					# Asked here, behind the load: that may have taken seconds
+					if not self.h["enable-out"] and not self.rise(s, halted):
+						print("[COMP] a program is running - not switched on", flush=True)
+						self.answer(req)
+						refused, currentState = True, States.IDLE
+						continue
 					if not applied:
 						self.answer(req, self.mapId or 0)
 
@@ -427,10 +458,6 @@ class Compensation :
 							currentState = States.LOADMAP
 							continue
 
-						if not self.h["enable-out"]:
-							self.h["enable-out"] = 1
-							self.h["on-count"] = (self.h["on-count"] + 1) % 2**32
-						
 						fadeHeight = self.h["fade-height"]
 						zPos = self.h["z-pos"]
 						
@@ -471,7 +498,7 @@ class Compensation :
 
 					# Wait for eoffset to drain to ~0 before disabling
 					# (eoffset ramps via OFFSET_AV_RATIO, can't disable until it reaches 0)
-					if abs(self.h["eoffset"]) < 0.0001 :
+					if abs(self.h["eoffset"]) < drained :
 						self.h["enable-out"] = 0
 						self.h["map-on"] = 0
 						currentState = States.IDLE

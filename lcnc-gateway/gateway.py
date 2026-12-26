@@ -181,6 +181,7 @@ import jog_lease as _jog_lease_mod
 import soft_limit as _sl
 import surface_map as _surface_map
 import comp_ask as _comp_ask
+import comp_proof as _comp_proof
 from jog_lease import LeaseTable as _LeaseTable, Shown, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK, JOG_NOT_SHOWN
 from command_lock import CommandLock
 import status_runtime as _status_runtime_mod
@@ -2815,11 +2816,15 @@ _MAP_COMES = "Surface scan being read — try again"
 _MAP_CHANGED = "Surface map changed — look at it again"
 _MAP_EARLIER = "Homed since the scan — confirm the map again"
 _COMP_STILL_ON = "Compensation is not off yet — try again"
+_COMP_SWITCHING = "Compensation still switching — try again"
 _COMP_NOT_READ = "Compensation state not read — try again"
 _COMP_NOT_THERE = "Compensation not loaded in LinuxCNC, or an older one"
-_COMP_SILENT = "Compensation does not answer — try again"
+_COMP_SILENT = "Compensation does not answer — switch it off"
+_COMP_UNSEEN = "Needs HAL_PIN_VARS = 1 in the INI's [RS274NGC]"
+_COMP_STARTING = "A program or command is starting — try again"
+_COMP_MOVED = "Compensation changed meanwhile — try again"
 _MAP_WAS_NOT_READ = "Map not read at the stop — go on without it"
-_COMP_NOT_ON = "Compensation not switched on — map changed or unreadable"
+_COMP_NOT_ON = "Compensation not switched on — map changed, or a program ran"
 #: What switches the compensation is ONE message to hal_watchdog.py: a number —
 #: odd for an ON, even for an OFF — and with an ON the map it is for.
 #: compensation.py applies that very file or none, however late it gets to it,
@@ -2827,24 +2832,72 @@ _COMP_NOT_ON = "Compensation not switched on — map changed or unreadable"
 #: its answer or with a later one's, never by the clock, a delivery or another
 #: connection (Codex R823 MT-I311, R824 MT824-02).
 _comp_open: Optional[int] = None
+_comp_since = 0.0       # when it went out
+#: the numbers any of which, answered, means that no ON of this gateway is on
+#: its way any more: from the ON on, all that was sent. An OFF that overtook it
+#: is no answer yet — compensation.py may be held in the middle of the ON
+#: (Codex R826 MT826-01). None: no ON is.
+_comp_owed: Optional[FrozenSet[int]] = None
 _comp_count = itertools.count(int(uuid.uuid4()) % 2**30 + 1)     # another gateway names others
-#: how long an ON waits for the answer to the OFF before it. It decides
-#: nothing: given up, only that OFF is on its way
+#: s: unanswered for longer, the page says so and offers OFF. It decides nothing
 _COMP_ANSWER_S = 3.0
+
+
+def _comp_number(on: bool) -> int:
+    """The next one: odd for an ON, even for an OFF, never 0 (no number)."""
+    while True:
+        number = 2 * next(_comp_count) % 2**32 + on
+        if number:
+            return number
+
+
+def _comp_overtaken(number: int) -> int:
+    """hal_watchdog.py's own OFF for an ON whose gateway left it."""
+    return (number + 1) % 2**32 or 2
+
+
+def _comp_none() -> float:
+    """What counts as no offset in Z, in machine units (STAT.linear_units:
+    units per mm); not read: the smaller of the two."""
+    per_mm = safe_get("linear_units", None)
+    return _comp_proof.TOL_MM * (per_mm if per_mm else 1 / 25.4)
 
 
 def _comp_is_off() -> bool:
     """Z takes no map and no ON is on its way: another map may lie there now.
     Not read is not off."""
     snap = _reader_fresh_snapshot()
-    return _comp_open is None and snap is not None and snap.get("z_eoffset_enable") is False and snap.get("comp_map_on") == 0
+    return (_comp_open is None and _comp_owed is None and snap is not None
+            and snap.get("z_eoffset_enable") is False and snap.get("comp_map_on") == 0)
+
+
+def _comp_coming() -> bool:
+    """An ON is on its way: nothing is started that would run without the
+    correction it was asked for, or measure a tool under it. A compensation
+    that is not there (any more) brings none."""
+    snap, owed = _reader_fresh_snapshot(), _comp_owed
+    if snap is None:
+        return owed is not None
+    done = snap.get("comp_on_done")
+    if done is None:
+        return False
+    return (owed is not None and done not in owed) or (bool(snap.get("comp_map_on")) and snap.get("z_eoffset_enable") is False)
+
+
+def _comp_unanswered() -> bool:
+    return _comp_open is not None and time.monotonic() - _comp_since > _COMP_ANSWER_S
 
 
 def _comp_open_step() -> None:
     """Once per status cycle: the answer to what was sent."""
-    global _comp_open
+    global _comp_open, _comp_owed
     snap = _reader_fresh_snapshot()
-    if _comp_open is None or snap is None or snap.get("comp_on_done") != _comp_open:
+    done = None if snap is None else snap.get("comp_on_done")
+    if snap is None or done is None:
+        return
+    if _comp_owed is not None and done in _comp_owed:
+        _comp_owed = None
+    if _comp_open is None or done not in ({_comp_open, _comp_overtaken(_comp_open)} if _comp_open % 2 else {_comp_open}):
         return
     on, _comp_open = _comp_open % 2 == 1, None
     if on and not snap.get("comp_map_on"):
@@ -4406,6 +4459,7 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     # before homing (late-bound: defined below).
     get_trip_unacked=lambda: _unacked_trip is not None,
     get_comp_ask=lambda: _comp_ask_kind(),
+    get_comp_coming=lambda: _comp_coming(),
     get_coord_without_homing=lambda: _coord_without_homing(),
     get_spindle_before_homing=lambda: _spindle_before_homing(),
     get_joint_jog_before_homing=lambda: _joint_jog_facts()["enabled"],
@@ -4751,6 +4805,9 @@ def _read_ini_config(owner: Optional[Link]) -> Tuple[dict, bool]:
                 break
         else:
             config["max_spindle_speed"] = None     # every spindle asked: none declares one
+
+        # may G-code read a HAL pin (rs274ngc_pre.cc: on unless said otherwise)?
+        config["hal_pin_vars"] = (ini.find("RS274NGC", "HAL_PIN_VARS") or "1").strip() == "1"
 
         # Subroutine paths for probe macros [RS274NGC]SUBROUTINE_PATH
         sub_raw = ini.find("RS274NGC", "SUBROUTINE_PATH")
@@ -16475,8 +16532,10 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             if not isinstance(want, int) or isinstance(want, bool) or not isinstance(asked, bool):
                 return {"ok": False, "error": "Compensation not sent — its map is missing"}
 
+            def the_map() -> Optional[str]:
+                return _surface_map_refusal(want, asked)
             try:
-                delivered = await _comp_switch_on(lambda: _comp_on_refusal(armed, want, asked), want, asked)
+                delivered, _ = await _comp_switch_on(lambda: _comp_on_refusal(armed, the_map), want, the_map)
             except _NOT_WRITTEN as refused:
                 _trace.emit("compensation.enable_refused", level="warn", reason=str(refused))
                 return {"ok": False, "error": str(refused)}
@@ -16484,7 +16543,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         try:
             # OFF asks no machine state (the safe direction) — but the
             # command's right like every output (stage 3a plan v5 §8)
-            delivered = await _comp_send(False, lambda: None)
+            delivered, _ = await _comp_send(False, lambda: None)
         except _NOT_WRITTEN as refused:
             _trace.emit("compensation.disable_refused", level="warn", reason=str(refused))
             return {"ok": False, "error": str(refused)}
@@ -18705,7 +18764,7 @@ def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None) -> _Co
         # payload-shaped, not the wire struct: exactly the fields the rule
         # reads (test_admission_fields holds the two together)
         cast("StatusPayload", now), armed, trip_unacked=_unacked_trip is not None,
-        comp_ask=_comp_ask_kind(), **facts)
+        comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(), **facts)
     state = _dc_replace(state, is_estop=base.is_estop or state.is_estop,
                         is_enabled=base.is_enabled and state.is_enabled)
     return _ControllerRead(state, hal, None, facts)
@@ -18887,105 +18946,121 @@ async def _admitted_hal_write(payload: Dict[str, Any], admit: Callable[[], Optio
     return await _thread_to_end(asyncio.ensure_future(send()))
 
 
-def _comp_on_refusal(armed: bool, want: int, asked: bool) -> Optional[str]:
+def _comp_on_refusal(armed: bool, the_map: Callable[[], Optional[str]]) -> Optional[str]:
     """ON from idle on a current read (admission package stage 1, R647
     reproduced): its class and the rotaries parked, from ONE STAT poll — a
     tilt or a power-off since the snapshot refuses; OFF stays unchecked (the
-    safe direction)."""
-    read = _controller_read(armed)
+    safe direction). A start just written still reads idle: it is asked for
+    by its claim and by the last command's number (Codex R826 MT826-02)."""
+    read = _comp_ask_blind(_controller_read(armed))
     why = _gate_on("ready", read, armed)
     if why:
         return why
-    return _surface_map_refusal(want, asked) if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
+    if _source_claims or not serial_reached(safe_get("echo_serial_number", None), _cmd_serial(link().cmd)):
+        return _COMP_STARTING
+    return the_map() if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
 
 
-async def _comp_send(on: bool, admit: Callable[[], Optional[str]], want: Optional[int] = None,
-                     sent: Callable[[], None] = lambda: None) -> Any:
-    """The compensation ON (for the map `want`) or OFF; open from BEFORE its
-    write's thread until compensation.py answers its number. Nothing awaited
-    before that: what the caller asked right before is still so. `sent`: called
-    with the delivery, also when nobody waits for it any more."""
-    global _comp_open
-    before, number = _comp_open, 2 * next(_comp_count) % 2**32 + on
-    _comp_open = number
+def _comp_ask_blind(read: _ControllerRead) -> _ControllerRead:
+    """The read without the compensation's own two terms: its answer and its
+    ON are not refused for the question or the switch they are."""
+    if read.state is None:
+        return read
+    return _dc_replace(read, state=_dc_replace(read.state, comp_ask=None, comp_coming=False))
+
+
+async def _comp_send(on: bool, admit: Callable[[], Optional[str]], want: Optional[int] = None, *, halted: bool = False,
+                     measure: Optional[_comp_ask.Ask] = None) -> Tuple[Any, int]:
+    """The compensation ON (for the map `want`; `halted`: for the program that
+    stands at the question for it) or OFF (`measure`: for this question's
+    measurement); open from BEFORE its write's thread until compensation.py
+    answers its number. Nothing awaited before that: what the caller asked
+    right before is still so. Its delivery and its number."""
+    global _comp_open, _comp_owed, _comp_since
+    before, number = (_comp_open, _comp_owed, _comp_since), _comp_number(on)
+    _comp_open, _comp_since = number, time.monotonic()
+    if on:
+        _comp_owed = frozenset((number, _comp_overtaken(number)))
+    elif _comp_owed is not None:
+        _comp_owed |= {number}
     left = False
 
     def book(delivered: Any) -> None:
         nonlocal left
         left = delivered is not False       # not known whether it left: it may be acted on
         if left:
-            sent()
+            _comp_asks.switched(measure)
     message: Dict[str, Any] = {"compensation_enable": on, "compensation_number": number}
     if on:
-        message["compensation_map"] = want
+        message.update(compensation_map=want, compensation_halted=halted)
     try:
-        return await _admitted_hal_write(message, admit, book)
+        return await _admitted_hal_write(message, admit, book), number
     finally:
         if not left and _comp_open == number:
-            _comp_open = before
+            _comp_open, _comp_owed, _comp_since = before
 
 
-async def _comp_switch_on(admit: Callable[[], Optional[str]], want: int, asked: bool) -> Any:
-    """Compensation ON for the map `want`. An OFF goes first and is answered:
-    all that was sent before it is dealt with, and the enable was seen low. Only
-    then the ON, admitted whole at its write. Returns the delivery, or raises
-    _WriteRefused with the compensation off."""
+def _hal_pin_vars() -> Optional[bool]:
+    """May a routine read a HAL pin? None: the INI was not read."""
+    return get_ini_config().get("hal_pin_vars")
+
+
+def _comp_off_refusal() -> Optional[str]:
+    """An ON goes out from an OFF that is one beyond doubt: read, answered, and
+    nothing left in Z. So it takes nobody's away, whatever becomes of it
+    (Codex R825 MT-I314)."""
+    if _hal_pin_vars() is False:    # tool_touch_off.ngc could not see it
+        return _COMP_UNSEEN
+    _comp_open_step()
     snap = _reader_fresh_snapshot()
-    if snap is None or snap.get("z_eoffset_enable") is None:
-        raise _WriteRefused(_COMP_NOT_READ)
-    if snap["z_eoffset_enable"] is not False:
-        raise _WriteRefused(_COMP_STILL_ON)
-    why = _map_refusal(want, asked)
+    z = None if snap is None else snap.get("z_eoffset")
+    if snap is None or snap.get("z_eoffset_enable") is None or z is None:
+        return _COMP_NOT_READ
+    if snap.get("comp_on_done") is None:
+        return _COMP_NOT_THERE
+    if _comp_open is not None or _comp_owed is not None:
+        return _COMP_SILENT if _comp_unanswered() else _COMP_SWITCHING
+    return None if snap["z_eoffset_enable"] is False and snap.get("comp_map_on") == 0 and abs(z) <= _comp_none() else _COMP_STILL_ON
+
+
+async def _comp_switch_on(admit: Callable[[], Optional[str]], want: int, the_map: Callable[[], Optional[str]],
+                          halted: bool = False) -> Tuple[Any, int]:
+    """Compensation ON for the map `want`, admitted whole at its write
+    (`the_map`: may it be that map?). Its delivery and its number, or raises
+    _WriteRefused with nothing sent."""
+    why = _comp_off_refusal() or the_map()
     if why:
         raise _WriteRefused(why)
-    off = await _comp_send(False, lambda: None)
-    if off is not True:
-        return off
-    number, until = _comp_open, time.monotonic() + _COMP_ANSWER_S
-    while _comp_open is not None and _comp_open == number:
-        if time.monotonic() > until:
-            snap = _reader_fresh_snapshot()
-            there = snap is not None and snap.get("comp_on_done") is not None
-            _trace.emit("comp.no_answer", level="warn", there=there)
-            raise _WriteRefused(_COMP_SILENT if there else _COMP_NOT_THERE)
-        await asyncio.sleep(0.02)
-        _comp_open_step()
     # from here to the write's booking nothing is awaited: no scan becomes the
-    # map in between, and one being read refuses
-    snap = _reader_fresh_snapshot()
-    if _comp_open is not None or snap is None or snap.get("z_eoffset_enable") is not False:
-        raise _WriteRefused(_COMP_STILL_ON)
-    why = _surface_map_refusal(want, asked)
-    if why:
-        raise _WriteRefused(why)
-    return await _comp_send(True, admit, want)
+    # map in between, and one being read refused
+    return await _comp_send(True, admit, want, halted=halted)
 
 
 _COMP_ASK_GONE = "Question no longer open"
 #: s: the pin and the offset must show the answer within this
 #: (measured 2026-12-26: 0.2–0.75 s)
 _COMP_PROOF_S = 3.0
-#: s: the offset has arrived once it stood still this long
-_COMP_QUIET_S = 0.3
+#: s: a reader frame older than this proves nothing about now
+_COMP_NOW_S = 0.5
 
 
-async def _comp_proven(on: bool, asked: Callable[[], bool]) -> bool:
-    """Does the machine show the switch? Off: the pin down and no offset in Z.
-    On: the pin up and the offset still for _COMP_QUIET_S — at its value, or
-    held at the axis limit, as it may be at the top of travel."""
-    end, still = time.monotonic() + _COMP_PROOF_S, None
+_NO_FRAME = _comp_proof.Frame({}, 0.0, -1)
+
+
+def _comp_frame() -> Optional[_comp_proof.Frame]:
+    """The reader's newest frame of the live connection, with its arrival."""
+    cur, conn = _reader_current_now(), _hal_bridge.reader_connection
+    if cur is None or time.monotonic() - cur[1] > _COMP_NOW_S:
+        return None
+    return _comp_proof.Frame(cur[0], cur[1], conn)
+
+
+async def _comp_seen(shown: Callable[[], bool], asked: Callable[[], bool]) -> bool:
+    """Does the machine show it, while the question stands?"""
+    end = time.monotonic() + _COMP_PROOF_S
     while asked() and time.monotonic() < end:
-        snap = _reader_fresh_snapshot() or {}
-        up, z = snap.get("z_eoffset_enable"), snap.get("z_eoffset")
-        if not on and up is False and z is not None and abs(z) <= 0.001:
+        if shown():
             return True
-        if on and up is True and z is not None:
-            if still is None or abs(z - still[0]) > 0.001:
-                still = (z, time.monotonic())
-            elif time.monotonic() - still[1] >= _COMP_QUIET_S:
-                return True
-        else:
-            still = None
         await asyncio.sleep(0.03)
     return False
 
@@ -19018,61 +19093,84 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
     if choice == "on" and ask.map is None:      # which map it was nobody read: no ON names one
         return {"ok": False, "error": _MAP_WAS_NOT_READ}
     _trace.emit("compensation.answer", kind=ask.kind, choice=choice)
+    on = choice == "on"
+    want, session = ask.map or (0, None)        # none: no ON gets here
 
     def stands() -> bool:
         return _comp_asks.now is ask
 
-    def the_map() -> Tuple[int, bool]:
+    def the_map() -> Optional[str]:
         """The one that moved Z when the program stopped; its part was
-        confirmed for the homing it was switched on under."""
-        which, session = ask.map or (0, None)      # none: no ON gets here
-        return which, session == _map_session()
+        confirmed for the homing it was switched on under — asked for at every
+        write, not once before the waits (Codex R825 MT-I317)."""
+        return _MAP_EARLIER if session != _map_session() else _surface_map_refusal(want, True)
 
     if ask.kind == _comp_ask.END:
         if choice == "keep":
             _comp_asks.answered(ask)
             return {"ok": True}
-        delivered = await _comp_send(False, lambda: None if stands() else _COMP_ASK_GONE)
+        delivered, _ = await _comp_send(False, lambda: None if stands() else _COMP_ASK_GONE)
         return _compensation_reply("compensation.enable", delivered, enable=False)
     if ask.kind == _comp_ask.BACK:
         if choice == "without":
             _comp_asks.answered(ask)
             return {"ok": True}
-        want, asked = the_map()
-        delivered = await _comp_switch_on(lambda: _comp_on_refusal(armed, want, asked) if stands() else _COMP_ASK_GONE, want, asked)
+        delivered, _ = await _comp_switch_on(lambda: _comp_on_refusal(armed, the_map) if stands() else _COMP_ASK_GONE, want, the_map)
         return _compensation_reply("compensation.enable", delivered, enable=True)
-
-    def off_sent() -> None:
-        if ask.kind == _comp_ask.MEASURE:
-            _comp_asks.switched_off(ask)
-
-    want, asked = the_map()
 
     def halted() -> Optional[str]:
         if not stands():
             return _COMP_ASK_GONE
-        read = _controller_read(armed)
-        if read.state is not None:      # the halt's own way on: not refused for its question
-            read = _dc_replace(read, state=_dc_replace(read.state, comp_ask=None))
+        read = _comp_ask_blind(_controller_read(armed))
         why = _gate_on("resume", read, armed)
-        if why or choice != "on":
+        if why or not on:
             return why
-        return _surface_map_refusal(want, asked) if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
+        return the_map() if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
 
-    on = choice == "on"
-    if on:
-        delivered = await _comp_switch_on(halted, want, asked)
+    _comp_open_step()
+    snap = _reader_fresh_snapshot() or {}
+    delivered: Any = True
+    if on and _comp_open is None and snap.get("z_eoffset_enable") is True and snap.get("comp_map_on") == want:
+        number = snap["comp_on_done"]           # an earlier try's: it is on already
+    elif on:
+        delivered, number = await _comp_switch_on(halted, want, the_map, halted=True)
     else:
-        delivered = await _comp_send(False, halted, sent=off_sent)
+        delivered, number = await _comp_send(False, halted, measure=ask if ask.kind == _comp_ask.MEASURE else None)
     if delivered is not True:
         return _compensation_reply("compensation.enable", delivered, enable=on)
-    if not await _comp_proven(on, stands):
+    proof = _comp_proof.CompProof(number, want if on else None, _comp_none())
+
+    def unproven() -> Dict[str, Any]:
         _trace.emit("compensation.answer_unproven", level="warn", on=on)
         return {"ok": False, "error": (_COMP_ASK_GONE if not stands() else
                                        "Compensation unknown — HAL reader stale" if _reader_fresh_snapshot() is None else
                                        "Compensation not on yet — try again" if on else
                                        "Compensation not off yet — try again")}
-    await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None, admit=halted,
+    if not await _comp_seen(lambda: proof.look(_comp_frame()), stands):
+        return unproven()
+
+    def goes_on(go: Optional[int]) -> Optional[str]:
+        """At each write from here on: is what was proven so NOW? A switch
+        since then — anybody's — has another number."""
+        why = halted()
+        if why:
+            return why
+        frame = _comp_frame()
+        if _comp_open not in (None, number) or not proof.still(frame):
+            return _COMP_MOVED
+        return None if go is None or (frame is not None and frame.snap.get("comp_go") == go) else _COMP_MOVED
+    go = None
+    if ask.kind == _comp_ask.AGAIN:
+        # the routine's own proof that THIS stop was answered, and how: without
+        # it no resume, whoever sends it, gets the program past the stop
+        # (Codex R825 MT-I318, R826 MT826-03). Any later switch takes it away
+        go = _comp_number(on)
+        delivered = await _admitted_hal_write({"compensation_go": go}, lambda: goes_on(None))
+        if delivered is not True:
+            return _compensation_reply("compensation.go", delivered, enable=on)
+        if not await _comp_seen(lambda: (_comp_frame() or _NO_FRAME).snap.get("comp_go") == go, stands):
+            return unproven()
+    await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None, admit=lambda: goes_on(go),
                         written=lambda: _comp_asks.answered(ask))
     return {"ok": True}
 
@@ -19272,7 +19370,7 @@ def _live_policy_state(armed: bool, facts: Optional[Dict[str, Any]] = None):
     if status is None:
         raise PermissionError(STATE_UNKNOWN)
     return _policy_state_from_payload(status, armed, trip_unacked=_unacked_trip is not None,
-                                      comp_ask=_comp_ask_kind(),
+                                      comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(),
                                       **(_decl_facts() if facts is None else facts))
 
 
@@ -22743,6 +22841,7 @@ async def ws_endpoint(ws: WebSocket):
                     status_msg["coord_basis"] = _coord_wire_now["v"]
                     status_msg["surface_map"] = _surface_map_now["v"]
                     status_msg["comp_ask"] = _comp_asks.shown(_status_runtime_mod.interp_terms(st.interp_state, st.paused)["is_paused"])
+                    status_msg["comp_unanswered"] = _comp_unanswered()
                     # The toolsetter booking: on the connection's first frame and
                     # on every change (P2) — beside `data`, like tool_meta.
                     _booking = _ts_booking_for(client)

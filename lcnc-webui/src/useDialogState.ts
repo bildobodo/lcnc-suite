@@ -128,7 +128,7 @@ export function useDialogState(opts: UseDialogStateOptions) {
       const payload = compConfirmPending.value
         ? { cmd: "set_compensation" as const, enable: true, map: m?.id, earlier: m?.earlier }
         : { cmd: "set_compensation" as const, enable: false };
-      opts.fire(payload, "ready");
+      opts.fire(payload, payload.enable ? "ready" : "idle");
       compConfirmPending.value = null;
     }
   }

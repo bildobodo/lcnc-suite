@@ -58,10 +58,15 @@ try:
     comp.newpin("tool-changed", hal.HAL_BIT, hal.HAL_OUT)
     comp.newpin("compensation-enable", hal.HAL_BIT, hal.HAL_OUT)
     comp.newpin("compensation-method", hal.HAL_U32, hal.HAL_OUT)
-    # what the ON or OFF is and which map an ON is for; compensation.py reads
-    # both by name (no net, so no HAL file needs one)
+    # what the ON or OFF is, which map an ON is for and whether it is the one of
+    # a program that stands at the question for it; compensation.py reads them by
+    # name (no net, so no HAL file needs one)
     comp.newpin("compensation-number", hal.HAL_U32, hal.HAL_OUT)
     comp.newpin("compensation-map", hal.HAL_U32, hal.HAL_OUT)
+    comp.newpin("compensation-halted", hal.HAL_BIT, hal.HAL_OUT)
+    # the gateway's word that the program may go on after the measurement (odd:
+    # on again, even: without); tool_touch_off.ngc asks for it. 0: none
+    comp.newpin("compensation-go", hal.HAL_U32, hal.HAL_OUT)
     # Safety-trip detection: watches oneshot.0.out (HAL heartbeat watchdog).
     # Runs in this independent userspace process so edges are captured even
     # if the gateway itself is frozen during the FALSE window.
@@ -239,19 +244,33 @@ def _compensation(msg) -> None:
     """The compensation ON or OFF, whole in ONE message: an ON brings its
     number and its map, and is nothing without them. The enable rises last and
     falls first, so compensation.py never meets a number whose ON was not
-    sent. Nothing here may raise: it would take the heartbeat with it."""
+    sent. What a program may go on with is over with either. Nothing here may
+    raise: it would take the heartbeat with it."""
     on, number, which = msg["compensation_enable"] is True, msg.get("compensation_number"), msg.get("compensation_map")
     if on and not (_u32(number) and _u32(which)):
         _trace.emit("wd.compensation_refused", level="warn")
         return
+    comp["compensation-go"] = 0
     if on:
         comp["compensation-map"] = which
+        comp["compensation-halted"] = msg.get("compensation_halted") is True
     else:
         comp["compensation-enable"] = False
     if _u32(number):
         comp["compensation-number"] = number
     if on:
         comp["compensation-enable"] = True
+
+
+def _compensation_gone() -> None:
+    """The gateway is gone or another one: off. An ON it may have left on its
+    way is overtaken by an OFF of its own number (the next even one), so
+    compensation.py answers and nobody waits for that ON."""
+    comp["compensation-enable"] = False
+    comp["compensation-go"] = 0
+    number = comp["compensation-number"]
+    if number % 2:
+        comp["compensation-number"] = (number + 1) % 2**32 or 2
 
 
 def _consume_buf() -> None:
@@ -318,6 +337,8 @@ def _consume_buf() -> None:
             comp["tool-changed"] = bool(msg["tool_changed"])
         if "compensation_enable" in msg:
             _compensation(msg)
+        if "compensation_go" in msg:
+            comp["compensation-go"] = msg["compensation_go"] if _u32(msg["compensation_go"]) else 0
         if "compensation_method" in msg:
             comp["compensation-method"] = int(msg["compensation_method"])
         if msg.get("trip_reset"):
@@ -391,7 +412,7 @@ try:
                     comp["connected"] = False
                     comp["heartbeat"] = False
                     comp["tool-changed"] = False
-                    comp["compensation-enable"] = False
+                    _compensation_gone()
                     client = admitted.sock
                     buf = admitted.leftover
                     _last_hb_recv = None
@@ -405,7 +426,7 @@ try:
                         comp["connected"] = False
                         comp["heartbeat"] = False
                         comp["tool-changed"] = False
-                        comp["compensation-enable"] = False
+                        _compensation_gone()
                         client.close()
                         client = None
                         buf = ""
@@ -417,7 +438,7 @@ try:
                     comp["connected"] = False
                     comp["heartbeat"] = False
                     comp["tool-changed"] = False
-                    comp["compensation-enable"] = False
+                    _compensation_gone()
                     try:
                         if client is not None:
                             client.close()

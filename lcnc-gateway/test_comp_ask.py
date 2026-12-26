@@ -2,17 +2,20 @@
 ends one (comp_ask.py, pure), and what an answer does at the gateway — switch,
 see it on the machine, go on, in this order."""
 import asyncio
+import itertools
 import re
+import time
 import unittest
 import unittest.mock
 from dataclasses import replace
 from pathlib import Path
 
+import comp_proof
 import gateway
 import linuxcnc
 import test_button_gates as base
 from comp_ask import AGAIN, BACK, DRAIN_LOOKS, END, MEASURE, CompAsks
-from command_policy import COMP_HALTED, gate_refusal
+from command_policy import COMMAND_GATES, COMP_COMING, COMP_HALTED, GATE_REQUIREMENTS, gate_refusal
 from link_fixture import current
 from test_command_policy import state
 
@@ -97,7 +100,7 @@ class TestTheQuestion(unittest.TestCase):
         a = CompAsks()
         cyc(a, "run", HALT1)
         cyc(a, "paused")
-        a.switched_off(a.now)
+        a.switched(a.now)
         cyc(a, "paused", comp_on=comp_on)
         a.answered(a.now)
         cyc(a, "run", comp_on=comp_on)
@@ -141,7 +144,30 @@ class TestTheQuestion(unittest.TestCase):
         a = self.off_for(comp_on=True)
         for _ in range(DRAIN_LOOKS + 1):
             cyc(a, "idle", comp_on=True)
-        self.assertEqual(self.kind(a, paused=False), END, "it never went off")
+        self.assertEqual(self.kind(a, paused=False), END, "it did not go off yet")
+
+    def test_an_off_that_comes_late_is_asked_back_all_the_same(self):
+        """Codex R825 MT-I319: the question at the end meanwhile, answered or
+        not, does not forget what the OFF was for."""
+        for keep in (False, True):
+            a = self.off_for(comp_on=True)
+            for _ in range(DRAIN_LOOKS + 1):
+                cyc(a, "idle", comp_on=True)
+            if keep:
+                a.answered(a.now)
+                cyc(a, "idle", comp_on=True)
+                self.assertIsNone(a.now)
+            cyc(a, "idle", comp_on=False)
+            self.assertEqual((self.kind(a, paused=False), a.now.tool, a.now.map), (BACK, 5, 7.0), keep)
+
+    def test_what_is_decided_later_ends_what_an_off_was_for(self):
+        """The switch by hand, on or off, and another program's own stop."""
+        for then in (lambda a: a.switched(), lambda a: a.message(HALT1, 9.0)):
+            a = self.off_for(comp_on=True)
+            then(a)
+            for on in (True, False):
+                cyc(a, "idle", comp_on=on)
+            self.assertNotEqual(a.now and a.now.kind, BACK)
 
     def test_the_end_asks_once_after_a_program_with_the_compensation_on(self):
         a = CompAsks()
@@ -181,7 +207,58 @@ class TestTheQuestion(unittest.TestCase):
         self.assertEqual(a.now.kind, AGAIN)
 
 
-OFF, ON = {"compensation_enable": False}, {"compensation_enable": True, "compensation_map": 7}
+class TestTheProof(unittest.TestCase):
+    """comp_proof.py: number 9 is this ON for map 7, number 8 this OFF."""
+
+    def run_(self, want, *frames, tol=0.001):
+        """`frames`: (at, over) or (at, over, conn); the time it was proven."""
+        p = comp_proof.CompProof(8 if want is None else 9, want, tol)
+        up = {"comp_on_done": 9, "comp_map_on": 7, "z_eoffset_enable": True, "z_eoffset": -0.4}
+        down = {"comp_on_done": 8, "comp_map_on": 0, "z_eoffset_enable": False, "z_eoffset": 0.0}
+        for f in frames:
+            fr = f and comp_proof.Frame({**(down if want is None else up), **f[1]}, f[0], f[2] if len(f) > 2 else 1)
+            if p.look(fr):
+                return f[0], p, fr
+        return None
+
+    @staticmethod
+    def every(start, end, over=None, conn=1):
+        return [(start + i / 30, over or {}, conn) for i in range(round((end - start) * 30) + 1)]
+
+    def test_an_on_stands_still_and_an_off_is_seen_twice(self):
+        self.assertAlmostEqual(self.run_(7, *self.every(0, 1))[0], 0.3, delta=0.04)
+        self.assertEqual(self.run_(None, *self.every(0, 1))[0], 1 / 30)
+
+    def test_what_is_no_proof(self):
+        still = self.every(0, 0.2)
+        for name, want, frames in (
+                ("the same one again", 7, [(1.0, {})] * 20), ("the same OFF again", None, [(1.0, {})] * 20),
+                ("a hole", 7, [*still, *self.every(0.4, 0.6)]), ("another connection", 7, [*still, *self.every(7 / 30, 0.4, conn=2)]),
+                ("no reader between", 7, [*still, None, *self.every(7 / 30, 0.4)]),
+                ("moving", 7, [(i / 30, {"z_eoffset": -0.01 * i}) for i in range(30)]),
+                ("creeping", 7, [(i / 30, {"z_eoffset": -0.0002 * i}) for i in range(30)]),
+                ("another number", 7, self.every(0, 1, {"comp_on_done": 11})), ("another map", 7, self.every(0, 1, {"comp_map_on": 8})),
+                ("not up", 7, self.every(0, 1, {"z_eoffset_enable": False})), ("no height", 7, self.every(0, 1, {"z_eoffset": None})),
+                ("an OFF not answered", None, self.every(0, 1, {"comp_on_done": 6})), ("a map still on", None, self.every(0, 1, {"comp_map_on": 7})),
+                ("an offset left", None, self.every(0, 1, {"z_eoffset": 0.002})), ("an enable not read", None, self.every(0, 1, {"z_eoffset_enable": None}))):
+            with self.subTest(name):
+                self.assertIsNone(self.run_(want, *frames))
+        self.assertIsNone(self.run_(None, *self.every(0, 1, {"z_eoffset": 0.0005}), tol=0.001 / 25.4), "an inch machine")
+
+    def test_still_so_is_asked_of_the_picture_of_now(self):
+        at, p, last = self.run_(7, *self.every(0, 1))
+        self.assertTrue(p.still(last))
+        self.assertFalse(p.still(None))
+        for over, conn in (({"z_eoffset": -0.3}, 1), ({"comp_on_done": 10}, 1), ({"z_eoffset_enable": False}, 1), ({}, 2)):
+            self.assertFalse(p.still(comp_proof.Frame({**last.snap, **over}, at + 0.03, conn)), (over, conn))
+
+
+OFF = {"compensation_enable": False}
+ON = {"compensation_enable": True, "compensation_map": 7, "compensation_halted": True}      # for the program that stands
+ON_IDLE = {**ON, "compensation_halted": False}
+#: the word the routine goes on by: on again, without
+GO_ON, GO_OFF = ("go", True), ("go", False)
+CONTROLLER_RESTS = True
 
 
 class TestTheAnswer(base._Handlers):
@@ -190,15 +267,20 @@ class TestTheAnswer(base._Handlers):
 
     def setUp(self):
         super().setUp()
-        self.asks, self.out, self.hal = CompAsks(), [], {"z_eoffset_enable": True, "z_eoffset": -0.4, "comp_map_on": 7}
+        self.asks, self.out, self.hal = CompAsks(), [], {"z_eoffset_enable": True, "z_eoffset": -0.4, "comp_map_on": 7, "comp_on_done": 3, "comp_go": 0}
         self.follows, self.answer, self.map, self.homing = True, True, {"id": 7, "earlier": False}, 1
 
         def hal_send(m):
+            if "compensation_go" in m:
+                self.out.append(("go", m["compensation_go"] % 2 == 1))
+                if self.answer is True and self.follows:
+                    self.hal["comp_go"] = m["compensation_go"]
+                return self.answer
             on, number = m["compensation_enable"], m["compensation_number"]
             self.assertEqual(number % 2, on)
             self.out.append({k: v for k, v in m.items() if k != "compensation_number"})
             if self.answer is True:
-                self.hal.update(comp_on_done=number, comp_map_on=m["compensation_map"] if on else 0)
+                self.hal.update(comp_go=0, comp_on_done=number, comp_map_on=m["compensation_map"] if on else 0)
                 if self.follows:
                     self.hal.update(z_eoffset_enable=on, z_eoffset=-0.4 if on else 0.0)
             return self.answer
@@ -209,12 +291,16 @@ class TestTheAnswer(base._Handlers):
             return auto(*a)
         self.cmd.auto = resume
         for name, value in (("_comp_asks", self.asks), ("_hal_send", hal_send), ("_surface_map_now", {"v": self.map}),
-                            ("_reader_fresh_snapshot", lambda: dict(self.hal)), ("_COMP_PROOF_S", 0.15),
-                            ("_COMP_QUIET_S", 0.05), ("_COMP_ANSWER_S", 0.3), ("_comp_open", None),
+                            ("_reader_fresh_snapshot", lambda: dict(self.hal)), ("_COMP_PROOF_S", 0.2),
+                            ("_reader_current_now", lambda: (dict(self.hal), time.monotonic())),
+                            ("_hal_pin_vars", lambda: True), ("_comp_open", None), ("_comp_owed", None), ("_comp_since", 0.0),
                             ("_map_session", lambda: self.homing)):
             p = unittest.mock.patch.object(gateway, name, value)
             p.start()
             self.addCleanup(p.stop)
+        p = unittest.mock.patch.object(comp_proof, "QUIET_S", 0.05)
+        p.start()
+        self.addCleanup(p.stop)
 
     def halt(self, text):
         self.asks.message(HALT1, (7, self.homing))
@@ -231,8 +317,8 @@ class TestTheAnswer(base._Handlers):
     RESUME = ("auto", linuxcnc.AUTO_RESUME)
 
     def test_each_answer_switches_first_and_goes_on_after(self):
-        for text, choice, want in ((HALT1, "off", [OFF, self.RESUME]), (HALT2, "without", [OFF, self.RESUME]),
-                                   (HALT2, "on", [OFF, ON, self.RESUME])):
+        for text, choice, want in ((HALT1, "off", [OFF, self.RESUME]), (HALT2, "without", [OFF, GO_OFF, self.RESUME]),
+                                   (HALT2, "on", [ON, GO_ON, self.RESUME])):
             with self.subTest(choice=choice):
                 self.out.clear()
                 self.halt(text)
@@ -259,20 +345,18 @@ class TestTheAnswer(base._Handlers):
 
     def test_an_offset_still_moving_is_not_on(self):
         self.follows = False
-        self.halt(HALT2)
         # every value once, and every value twice: one reading seen by two
         # looks in a row (the reader sends at 30 Hz) is no standstill
         for looks in (1, 2):
+            self.halt(HALT2)
             n = [0]
 
             def snap():
-                if ON not in self.out:
-                    return dict(self.hal)
                 n[0] += 1
-                return {**self.hal, "z_eoffset_enable": True, "z_eoffset": -0.01 * (n[0] // looks)}
-            with unittest.mock.patch.object(gateway, "_reader_fresh_snapshot", snap):
+                return {**self.hal, "z_eoffset_enable": True, "z_eoffset": -0.01 * (n[0] // looks)}, time.monotonic()
+            with unittest.mock.patch.object(gateway, "_reader_current_now", snap):
                 self.assertEqual(self.say("on")["error"], "Compensation not on yet — try again", looks)
-            self.assertEqual(self.out, [OFF, ON])
+            self.assertEqual(self.out, [ON])
             self.out.clear()
 
     def test_undelivered_goes_no_further(self):
@@ -309,11 +393,124 @@ class TestTheAnswer(base._Handlers):
         self.assertEqual(self.out, [])
 
     def test_a_component_that_does_not_answer_goes_no_further(self):
+        """No second ON on top of the first, however long it takes: an OFF is
+        the way out, and it is the operator's (Codex R826 MT826-02)."""
         self.halt(HALT2)
-        self.follows, self.hal["comp_on_done"] = False, 1
         with unittest.mock.patch.object(gateway, "_hal_send", lambda m: self.out.append(m) or True):
+            self.assertEqual(self.say("on"), {"ok": False, "error": "Compensation not on yet — try again"})
+            self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_SWITCHING})
+            self.assertFalse(gateway._comp_unanswered())
+            gateway._comp_since -= gateway._COMP_ANSWER_S
+            self.assertTrue(gateway._comp_unanswered())
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_SILENT})
-        self.assertEqual([m["compensation_enable"] for m in self.out], [False])
+            self.assertEqual([m["compensation_enable"] for m in self.out], [True])
+        self.out.clear()
+        self.assertEqual(self.say("without"), {"ok": True})
+        self.assertEqual(self.out, [OFF, GO_OFF, self.RESUME])
+
+    def frames(self, frame):
+        """`frame(n)`: what the reader's n-th look since now finds."""
+        n = itertools.count()
+        p = unittest.mock.patch.object(gateway, "_reader_current_now", lambda: frame(next(n)))
+        p.start()
+        self.addCleanup(p.stop)
+        return p
+
+    def test_one_picture_looked_at_again_proves_nothing(self):
+        """Codex R825 MT-I316: the reader stopped right after the answer; its
+        last picture is no standstill, however long it is looked at."""
+        self.halt(HALT2)
+        at = time.monotonic() + 0.05
+        self.frames(lambda _n: (dict(self.hal), at))
+        self.assertEqual(self.say("on")["error"], "Compensation not on yet — try again")
+        self.assertEqual(self.out, [ON])
+
+    def test_what_was_so_before_it_was_asked_proves_nothing(self):
+        """Delivered, not answered: an OFF is no OFF yet though the pins say so."""
+        self.halt(HALT2)
+        with unittest.mock.patch.object(gateway, "_hal_send", lambda m: self.out.append(m) or True):
+            self.assertEqual(self.say("without")["error"], "Compensation not off yet — try again")
+        self.assertEqual(len(self.out), 1)
+
+    def test_proven_and_gone_again_goes_nowhere(self):
+        """Asked in the write's own thread: the last picture is the one that counts."""
+        for spoil in ({"z_eoffset_enable": False, "z_eoffset": 0.0, "comp_map_on": 0}, {"z_eoffset": -0.2}, {"comp_on_done": 99}, {"comp_go": 0}):
+            self.out.clear()
+            self.halt(HALT2)
+            plain = gateway._cmd_blocking
+
+            async def late(*a, **kw):
+                self.hal.update(spoil)
+                return await plain(*a, **kw)
+            with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
+                self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED}, spoil)
+            self.assertEqual(self.out, [ON, GO_ON])
+            self.assertIsNotNone(self.asks.now)
+            gateway._comp_open = gateway._comp_owed = None
+
+    def test_a_switch_from_elsewhere_after_the_proof_goes_nowhere(self):
+        """Another client's OFF, sent and not answered yet."""
+        self.halt(HALT2)
+        plain = gateway._cmd_blocking
+
+        async def late(*a, **kw):
+            gateway._comp_open = 4242
+            return await plain(*a, **kw)
+        with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
+            self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED})
+        self.assertNotIn(self.RESUME, self.out)
+
+    def test_homed_while_it_is_awaited_goes_nowhere(self):
+        """Codex R825 MT-I317: the map's homing is asked for at every write."""
+        self.halt(HALT2)
+        plain = gateway._hal_send
+
+        def homed(m):
+            r = plain(m)
+            self.homing += 1
+            return r
+        with unittest.mock.patch.object(gateway, "_hal_send", homed):
+            self.assertEqual(self.say("on"), {"ok": False, "error": gateway._MAP_EARLIER})
+        self.assertEqual(self.out, [ON])
+
+    def test_on_already_from_an_earlier_try_is_not_switched_again(self):
+        """Its answer came later than the wait for it: the same switch goes on
+        now, and no OFF or ON of its own moves Z under the question."""
+        self.follows = False
+        self.halt(HALT2)
+        self.assertFalse(self.say("on")["ok"])
+        self.hal.update(z_eoffset_enable=True, z_eoffset=-0.4)
+        self.follows = True
+        self.assertEqual(self.say("on"), {"ok": True})
+        self.assertEqual(self.out, [ON, GO_ON, self.RESUME])
+        # another map is on: not this one's
+        self.out.clear()
+        self.halt(HALT2)
+        self.hal.update(z_eoffset_enable=True, z_eoffset=-0.4, comp_map_on=8)
+        self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_STILL_ON})
+        self.assertEqual(self.out, [])
+
+    def test_no_word_for_the_routine_is_no_going_on(self):
+        plain = gateway._hal_send
+        for answer, error in ((False, "Compensation not sent — try again"), (None, "Compensation unclear — check the display"), (True, "Compensation not off yet — try again")):
+            self.out.clear()
+            self.halt(HALT2)
+
+            def send(m):
+                if "compensation_go" not in m:
+                    return plain(m)
+                self.out.append(GO_OFF)     # not seen in the reader either
+                return answer
+            with unittest.mock.patch.object(gateway, "_hal_send", send):
+                self.assertEqual(self.say("without"), {"ok": False, "error": error})
+            self.assertEqual(self.out, [OFF, GO_OFF])
+
+    def test_a_routine_that_cannot_read_the_pins_gets_no_compensation(self):
+        """HAL_PIN_VARS = 0: tool_touch_off.ngc would not see it is on."""
+        self.halt(HALT2)
+        with unittest.mock.patch.object(gateway, "_hal_pin_vars", lambda: False):
+            self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_UNSEEN})
+        self.assertEqual(self.out, [])
 
     def test_only_the_open_question_and_only_its_answers(self):
         self.halt(HALT1)
@@ -368,14 +565,14 @@ class TestTheAnswer(base._Handlers):
     def back(self):
         self.hal.update(z_eoffset_enable=False, z_eoffset=0.0, comp_map_on=0)
         self.asks.message(HALT1, (7, self.homing))
-        self.asks.switched_off(self.asks.now)
+        self.asks.switched(self.asks.now)
         self.asks.answered(self.asks.now)
         cyc(self.asks, "idle", comp_on=False)
 
     def test_asked_back_it_comes_on_like_by_the_switch_or_stays_off(self):
         self.back()
         self.assertEqual(self.say("on", paused=False), {"ok": True})
-        self.assertEqual(self.out, [OFF, ON])
+        self.assertEqual(self.out, [ON_IDLE])
         self.assertIsNotNone(self.asks.now, "it ends with the pin")
         cyc(self.asks, "idle", comp_on=True)
         self.assertIsNone(self.asks.now)
@@ -387,7 +584,7 @@ class TestTheAnswer(base._Handlers):
         homed, stat.homed = stat.homed, (0,) * 16
         self.assertFalse(self.say("on", paused=False)["ok"], "the switch's own class")
         stat.homed = homed
-        self.assertNotIn(ON, self.out)
+        self.assertEqual(self.out, [])
         self.out.clear()
         self.assertEqual(self.say("without", paused=False), {"ok": True})
         self.assertEqual(self.out, [])
@@ -396,7 +593,8 @@ class TestTheAnswer(base._Handlers):
     def test_a_reader_that_is_gone_is_named(self):
         self.follows = False
         self.halt(HALT1)
-        with unittest.mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: None):
+        with unittest.mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: None), \
+                unittest.mock.patch.object(gateway, "_reader_current_now", lambda: None):
             self.assertEqual(self.say("off"), {"ok": False, "error": "Compensation unknown — HAL reader stale"})
 
     def test_the_gates(self):
@@ -409,6 +607,22 @@ class TestTheAnswer(base._Handlers):
                             (dict(comp_ask=MEASURE, armed=False), False), (dict(comp_ask=END, armed=False), False),
                             (dict(comp_ask=AGAIN, is_paused=False, is_running=True), False)):
             self.assertEqual(gate_refusal("compAnswer", replace(paused, **over)) is None, open_, over)
+
+    def test_the_gates_while_an_on_is_on_its_way(self):
+        """What runs a program or an MDI line waits, or it runs without the
+        correction asked for, or measures under it (Codex R825 MT-I315). What
+        stops, stands or moves by hand does not."""
+        idle = state(comp_coming=True)
+        waits = {"ready", "run", "step", "machineFrame", "goZero", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture", "surfaceComp"}
+        self.assertEqual(COMMAND_GATES["set_compensation"], "idle", "an OFF is the way out")
+        for gate in GATE_REQUIREMENTS:
+            why = gate_refusal(gate, idle)
+            if gate_refusal(gate, replace(idle, comp_coming=False)) is not None:
+                continue            # closed at rest for a reason of its own
+            self.assertEqual(why, COMP_COMING if gate in waits else None, gate)
+        paused = state(is_paused=True, is_idle=False, is_running=False, comp_coming=True)
+        for gate in ("resume", "step"):
+            self.assertIsNone(gate_refusal(gate, paused), "a program that stands has its own stops")
 
     def test_a_plain_resume_and_a_step_wait_for_the_answer(self):
         for text in (HALT1, HALT2):

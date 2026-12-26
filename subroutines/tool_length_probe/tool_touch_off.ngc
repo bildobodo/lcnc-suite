@@ -232,6 +232,11 @@ o<100> endif
 #<fastprobefailed> = 0
 #<addreps> = [#<addreps> + 1]
 #<comp_was_on> = 0         ;lcnc-suite: 1 = the surface compensation was on at the stop before the change
+#<comp_map> = 0            ;lcnc-suite: ... the map it was on with
+#<comp_none> = 0.001       ;lcnc-suite: what counts as no offset in Z, 0.001 mm in the machine's units
+o<559> if [#<_metric_machine> EQ 0]
+  #<comp_none> = [0.001 / 25.4]
+o<559> endif
 o<200> do
 
 
@@ -248,23 +253,41 @@ o<200> do
   ;the plate while it is still positioning (measured 2026-12-26). On: stop here,
   ;at the top; the WebUI switches it off and goes on. M66 E0 waits for the machine -
   ;M0 alone does not stop the reading ahead. Task only: a preview has no HAL.
+  ;ON is also what is still on its way: an ON or OFF compensation.py has not
+  ;answered, or one it is just about to carry out - asked FIRST, the enable after.
+  ;A pin that is not there (no compensation) EXISTS not.
   o<550> if [#<_task> EQ 1]
     M66 E0 L0
+    #<comp_on> = 0
+    o<560> if [EXISTS[#<_hal[compensation.rising]>] AND EXISTS[#<_hal[webui-safety.compensation-number]>]]
+      #<comp_on> = [#<_hal[compensation.rising]> NE 0 OR #<_hal[webui-safety.compensation-number]> NE #<_hal[compensation.on-done]>]
+    o<560> endif
     o<551> if [EXISTS[#<_hal[axis.z.eoffset-enable]>]]
-      o<552> if [#<_hal[axis.z.eoffset-enable]> NE 0]
-        #<comp_was_on> = 1
-        #<said_debug> = #5599   ;a program may have switched the messages off
-        #5599 = 1
-        (DEBUG, WEBUI_COMP_HALT=1 T#<tool_selected>)
-        #5599 = #<said_debug>
-        M0
-        M66 E0 L0
-        o<557> if [#<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT 0.001]
-          ;gone on with it still on, past the WebUI: no tool is changed for nothing
-          (ABORT, Compensation is on - switch it off before measuring a tool)
-        o<557> endif
-      o<552> endif
+      #<comp_on> = [#<comp_on> OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT #<comp_none>]
     o<551> endif
+    o<552> if [#<comp_on> NE 0]
+      #<comp_was_on> = 1
+      o<561> if [EXISTS[#<_hal[compensation.map-on]>]]
+        #<comp_map> = #<_hal[compensation.map-on]>
+      o<561> endif
+      #<said_debug> = #5599   ;a program may have switched the messages off
+      #5599 = 1
+      (DEBUG, WEBUI_COMP_HALT=1 T#<tool_selected>)
+      #5599 = #<said_debug>
+      M0
+      M66 E0 L0
+      #<comp_on> = 0
+      o<562> if [EXISTS[#<_hal[compensation.rising]>] AND EXISTS[#<_hal[webui-safety.compensation-number]>]]
+        #<comp_on> = [#<_hal[compensation.rising]> NE 0 OR #<_hal[webui-safety.compensation-number]> NE #<_hal[compensation.on-done]>]
+      o<562> endif
+      o<563> if [EXISTS[#<_hal[axis.z.eoffset-enable]>]]
+        #<comp_on> = [#<comp_on> OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT #<comp_none>]
+      o<563> endif
+      o<557> if [#<comp_on> NE 0]
+        ;gone on with it still on, past the WebUI: no tool is changed for nothing
+        (ABORT, Compensation is on - switch it off before measuring a tool)
+      o<557> endif
+    o<552> endif
   o<550> endif
 
   o<106> if [#<disable_pre_pos> EQ 0 AND [[#<mode> EQ 1 AND #<fastprobefailed> NE 2] OR #<fastprobefailed> EQ 1]] 
@@ -307,11 +330,16 @@ o<200> do
   ;past the WebUI - the tool does not go down to the plate with the compensation in Z.
   o<553> if [#<_task> EQ 1]
     M66 E0 L0
+    #<comp_on> = 0
+    o<564> if [EXISTS[#<_hal[compensation.rising]>] AND EXISTS[#<_hal[webui-safety.compensation-number]>]]
+      #<comp_on> = [#<_hal[compensation.rising]> NE 0 OR #<_hal[webui-safety.compensation-number]> NE #<_hal[compensation.on-done]>]
+    o<564> endif
     o<554> if [EXISTS[#<_hal[axis.z.eoffset-enable]>]]
-      o<555> if [#<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT 0.001]
-        (ABORT, Compensation is on - switch it off before measuring a tool)
-      o<555> endif
+      #<comp_on> = [#<comp_on> OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT #<comp_none>]
     o<554> endif
+    o<555> if [#<comp_on> NE 0]
+      (ABORT, Compensation is on - switch it off before measuring a tool)
+    o<555> endif
   o<553> endif
   (LOG, Old tool length: #<tool_length_old>)
 
@@ -649,15 +677,37 @@ o<140> if [#<mode> EQ 1]
 o<140> endif
 
 ;lcnc-suite: the compensation was on before: stop at the top, the WebUI asks
-;whether it comes on again and goes on.
+;whether it comes on again and goes on. Gone on past it - by another program, or
+;the WebUI started anew meanwhile and knows of no question - the program would cut
+;without a correction it had, or while Z is still moving to it. So it goes on only
+;with the WebUI's word for THIS stop (compensation-go: another number than before
+;it, odd = on again, even = without) and as long as the machine shows just that.
 o<556> if [#<comp_was_on> EQ 1 AND #<_task> EQ 1]
   M66 E0 L0
+  #<comp_go> = 0
+  o<565> if [EXISTS[#<_hal[webui-safety.compensation-go]>]]
+    #<comp_go> = #<_hal[webui-safety.compensation-go]>
+  o<565> endif
   #<said_debug> = #5599
   #5599 = 1
   (DEBUG, WEBUI_COMP_HALT=2 T#<tool_selected>)
   #5599 = #<said_debug>
   M0
   M66 E0 L0
+  #<comp_answered> = 0
+  o<566> if [EXISTS[#<_hal[webui-safety.compensation-go]>] AND EXISTS[#<_hal[compensation.map-on]>]]
+    #<comp_word> = #<_hal[webui-safety.compensation-go]>
+    o<567> if [#<comp_word> NE 0 AND #<comp_word> NE #<comp_go>]
+      o<568> if [[#<comp_word> MOD 2] EQ 1]
+        #<comp_answered> = [#<_hal[axis.z.eoffset-enable]> NE 0 AND #<_hal[compensation.map-on]> EQ #<comp_map>]
+      o<568> else
+        #<comp_answered> = [#<_hal[axis.z.eoffset-enable]> EQ 0 AND ABS[#<_hal[axis.z.eoffset]>] LE #<comp_none>]
+      o<568> endif
+    o<567> endif
+  o<566> endif
+  o<569> if [#<comp_answered> EQ 0]
+    (ABORT, Compensation was on before the tool change - stopped, start again)
+  o<569> endif
 o<556> endif
 
 o<505> if [#<_task> EQ 1]          ;lcnc-suite: task only

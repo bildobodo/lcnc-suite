@@ -32,7 +32,9 @@ import arming  # noqa: E402
 import gateway  # noqa: E402
 import link_fixture  # noqa: E402
 from comp_ask import CompAsks  # noqa: E402
+from reader_fixture import COMP_OFF  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
+from test_command_policy import state  # noqa: E402
 from link_fixture import current, shown_now  # noqa: E402
 from test_button_gates import _payload, _RecordingCmd  # noqa: E402
 from test_g30 import _G30Case  # noqa: E402
@@ -191,6 +193,7 @@ HAL_SITES = {
     ("_admitted_hal_call", "_admitted_hal_write.send"): (1, "command"),
     ("_admitted_hal_write", "_cmds_files_and_probing"): (2, "command"),
     ("_admitted_hal_write", "_comp_send"): (1, "command: the compensation's ON or OFF"),
+    ("_admitted_hal_write", "_comp_answer"): (1, "command: the word the program goes on by"),
     ("_reader_request", "_reader_configure_extra_pins"): (2, "sets up what is read"),
     ("_reader_request", "_comp_reload"): (1, "follow-up comp_reload"),
     ("_reader_request", "_halshow_value_snapshot"): (1, "reads"),
@@ -1840,37 +1843,32 @@ class TestHalOutputs(_Right):
         """The thread's LAST question: the disarm lands after every other
         check of the HAL write was passed."""
         status = dict(compensation_method=1, eoffset_enabled=False)
-        on, off = {"cmd": "set_compensation", "enable": True, "map": 7, "earlier": False}, [
-            {"compensation_enable": False, "compensation_number": 8}]
-        # `gone`: what has left when the disarm lands (the ON sends its OFF first)
-        for msg, gone in (({"cmd": "set_compensation", "enable": False}, []), (on, []), (on, off),
-                          ({"cmd": "set_compensation_method", "method": 1}, [])):
-            with self.subTest(**msg, gone=len(gone)):
+        for msg in ({"cmd": "set_compensation", "enable": False}, {"cmd": "set_compensation", "enable": True, "map": 7, "earlier": False},
+                    {"cmd": "set_compensation_method", "method": 1}):
+            with self.subTest(**msg):
                 self.hal.clear()
                 self.writer.armed, self.writer.armed_link = True, gateway.link()
                 real, asked = gateway._link_is_current, []
 
-                def current(lk, real=real, asked=asked, gone=gone):
+                def current(lk, real=real, asked=asked):
                     out = real(lk)
-                    if threading.current_thread() is not threading.main_thread() and not asked and self.hal == gone:
+                    if threading.current_thread() is not threading.main_thread() and not asked:
                         asked.append(lk)
                         # as _revoke does, from the thread: single assignments
                         self.writer.revocation += 1
                         self.writer.armed = False
                     return out
                 with mock.patch.object(gateway, "_link_is_current", current), \
-                        mock.patch.object(gateway, "_controller_read", lambda _a: types.SimpleNamespace(
-                            state=types.SimpleNamespace(rotary_at_zero=True))), \
+                        mock.patch.object(gateway, "_controller_read", lambda _a: gateway._ControllerRead(state(), None, None, None)), \
                         mock.patch.object(gateway, "_gate_on", lambda *_a: None), \
                         mock.patch.object(gateway, "check_command", lambda *_a, **_k: None, create=True), \
                         mock.patch.object(gateway, "_surface_map_refusal", lambda *_a: None), \
-                        mock.patch.object(gateway, "_map_refusal", lambda *_a: None), \
                         mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: {
-                            "z_eoffset_enable": False, "comp_on_done": 8 if self.hal else 5}), \
+                            **COMP_OFF}), \
                         mock.patch.object(gateway, "require_no_rotary_tilt", lambda: None):
                     r = self.act(msg, **status)
                 self.assertTrue(asked, r)
-                self.assertEqual((r, self.hal), ({"ok": False, "error": NOT_ARMED}, gone))
+                self.assertEqual((r, self.hal), ({"ok": False, "error": NOT_ARMED}, []))
                 self.assertIsNone(gateway._comp_open, "an ON that never left is not open")
 
     def test_an_answer_about_the_compensation_keeps_asking(self):
@@ -1896,7 +1894,7 @@ class TestHalOutputs(_Right):
 
                 def send(m, cut=cut):
                     self.hal.append(m)
-                    pins.update(z_eoffset_enable=False, z_eoffset=0.0)
+                    pins.update(z_eoffset_enable=False, z_eoffset=0.0, comp_on_done=m["compensation_number"], comp_map_on=0)
                     if cut == "after it":
                         self.writer.revocation += 1
                         self.writer.armed = False
@@ -1905,6 +1903,7 @@ class TestHalOutputs(_Right):
                 with self.subTest(halt=halt, cut=cut), mock.patch.object(gateway, "_comp_asks", asks), \
                         mock.patch.object(gateway, "_hal_send", send), \
                         mock.patch.object(gateway, "_COMP_PROOF_S", 0.2), \
+                        mock.patch.object(gateway, "_reader_current_now", lambda: (dict(pins), time.monotonic())), \
                         mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: dict(pins)):
                     if cut == "at the switch":
                         real = gateway._admitted_hal_write

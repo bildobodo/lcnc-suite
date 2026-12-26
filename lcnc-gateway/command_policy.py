@@ -142,6 +142,9 @@ class MachineState:
     #: The surface compensation's open question (comp_ask.py): "measure" /
     #: "again" stand in a paused program, "end" after one. None = none.
     comp_ask: Optional[str] = None
+    #: Its ON is still on its way (gateway _comp_coming): a start now would run
+    #: without the correction asked for, or measure a tool under it.
+    comp_coming: bool = False
 
 
 #: Below this |current_vel| (machine units per second) the machine stands —
@@ -227,6 +230,8 @@ _R_RUNNING: Requirement = (lambda s: s.is_running, "No program running")
 #: aborts there), or leave it off without a word.
 COMP_HALTED = "Answer the compensation question first"
 _R_NO_COMP_HALT: Requirement = (lambda s: s.comp_ask not in ("measure", "again"), COMP_HALTED)
+COMP_COMING = "Compensation switching on — wait, or switch it off"
+_R_COMP_SETTLED: Requirement = (lambda s: not s.comp_coming, COMP_COMING)
 _R_COMP_ASKED: Requirement = (lambda s: s.comp_ask in ("end", "back") or (s.comp_ask is not None and s.is_paused),
                  "No compensation question open")
 _R_NOT_PAUSED: Requirement = (lambda s: not s.is_paused, "Program already paused")
@@ -466,7 +471,7 @@ def step_refusal(s: MachineState) -> Optional[str]:
         return "Program running — pause first to step"
     if not s.is_homed:
         return _R_HOMED[1]
-    return kins_runnable(s)
+    return kins_runnable(s) or (None if _R_COMP_SETTLED[0](s) else COMP_COMING)
 
 
 def machine_frame_required(s: MachineState) -> Optional[str]:
@@ -668,7 +673,8 @@ _BASE: Requirements = (_R_ARMED, _R_NOT_ESTOP, _R_ENABLED)
 # Every idle rule is preceded by "the state was read" (BG-12), every eoffset
 # rule by "the eoffset is known".
 _IDLE: Requirements = (_R_INTERP_KNOWN, _R_IDLE)
-_NO_EOFFSET: Requirements = (_R_EOFFSET_KNOWN, _R_NO_EOFFSET)
+# … and by "no correction is about to come": a zero taken under one is off by it.
+_NO_EOFFSET: Requirements = (_R_EOFFSET_KNOWN, _R_NO_EOFFSET, _R_COMP_SETTLED)
 _MODE_SWITCH: Requirements = (_R_MOTION_KNOWN, _R_STANDS, _R_HOMING_KNOWN, _R_NOT_HOMING)
 _G30_SYNCH: Requirements = (_R_TASK_MODE_KNOWN, _R_SYNCH_POSSIBLE)
 
@@ -680,14 +686,16 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # homing; an unread homing state opens nothing. The stops stay open.
     "jog":      _BASE + _IDLE + (_R_HOMING_KNOWN, _R_NOT_HOMING, _R_HOMED_OR_JOINT_JOG, _R_JOG_KINS),
     "override": _BASE,
-    "ready":    _BASE + _IDLE + (_R_HOMED,),
+    # Every class an interpreter start goes by waits for the compensation's ON
+    # to be settled (surface map, Codex R825 MT-I315).
+    "ready":    _BASE + _IDLE + (_R_HOMED, _R_COMP_SETTLED),
     # Program start (Cycle Start / run-from-line): `ready` plus the
     # kinematics-runnable rule above — a stranded Plane-kins state (post-M2)
     # must not start a program in the tilted frame (2026-09-03).
-    "run":      _BASE + _IDLE + (_R_HOMED, _R_RUNNABLE),
+    "run":      _BASE + _IDLE + (_R_HOMED, _R_RUNNABLE, _R_COMP_SETTLED),
     # G53-moving routines (go-to Home/G30, tool change / toolsetter, probing
     # cycles): identity kinematics only — see machine_frame_required.
-    "machineFrame": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME),
+    "machineFrame": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_COMP_SETTLED),
     # G30 Capture (operator P4): machineFrame AND the machine stands — the
     # current position is what gets taken over.
     "g30Capture": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_MOTION_KNOWN, _R_STILL)
@@ -700,7 +708,7 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     "parameterRead": (_R_ARMED,) + _IDLE + (_R_TASK_MODE_KNOWN, _R_READ_POSSIBLE),
     # The → Zero button: Machine frame (subroutine) or Plane frame (retract
     # along the tool axis, then X0 Y0 in the plane); TCP refuses.
-    "goZero":   _BASE + _IDLE + (_R_HOMED, _R_GOZERO),
+    "goZero":   _BASE + _IDLE + (_R_HOMED, _R_GOZERO, _R_COMP_SETTLED),
     # The Plane jog frame radio (set_kins_mode 2): TWP machine, plane
     # defined, head aligned — see plane_frame_check. Machine/TCP stay on
     # `ready` like the MDI remap they run.
@@ -974,10 +982,13 @@ COMMAND_GATES: Dict[str, str] = {
     #     inline ladder, where they were `armed`-only and structurally invisible
     #     to the coverage test — see test_command_policy._inline_commands) ---
     # Gates match the frontend catalog exactly (machineControls.ts INPUT_DEFS):
-    # compToggle -> ready, compMethod -> probe. NOT `zero`/`probe` for the
+    # compToggle -> idle, compMethod -> probe. NOT `zero`/`probe` for the
     # toggle: those carry _R_NO_EOFFSET, which would block DISABLING
-    # compensation once it is on — the one direction that must stay available.
-    "set_compensation": "ready",
+    # compensation once it is on — the one direction that must stay available;
+    # nor `ready`, closed while an ON is on its way: OFF is the way out of one
+    # that is never answered. What an ON needs (`ready` among it) is asked at
+    # its write (gateway _comp_on_refusal).
+    "set_compensation": "idle",
     "set_compensation_method": "probe",
     "comp_answer": "compAnswer",
     # Confirming a manual tool change is meaningful only while iocontrol is

@@ -78,6 +78,9 @@
      "id": "control:App.vue|MachineBtn:dialogDanger|@click=confirmTabLeave"
     },
     {
+     "id": "control:App.vue|MachineBtn:dialogIdle|@click=confirmCompToggle"
+    },
+    {
      "id": "control:App.vue|MachineBtn:dialogReady|@click=confirmCompToggle"
     },
     {
@@ -895,6 +898,9 @@
     },
     {
      "id": "control:ProbePanel.vue|MachineBtn:calDiscard|@click=calDecide('cal_discard')"
+    },
+    {
+     "id": "control:ProbePanel.vue|MachineBtn:compOff|@click=emit('setCompensation', false)"
     },
     {
      "id": "control:ProbePanel.vue|MachineBtn:dialogCancel|@click=resetAsk = false"
@@ -2053,6 +2059,9 @@
      "id": "buttonType:compContinueOther"
     },
     {
+     "id": "buttonType:compOff"
+    },
+    {
      "id": "buttonType:coordRead"
     },
     {
@@ -2069,6 +2078,9 @@
     },
     {
      "id": "buttonType:dialogDanger"
+    },
+    {
+     "id": "buttonType:dialogIdle"
     },
     {
      "id": "buttonType:dialogReady"

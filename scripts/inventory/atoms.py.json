@@ -357,6 +357,9 @@
      "id": "ini:KINS/KINEMATICS"
     },
     {
+     "id": "ini:RS274NGC/HAL_PIN_VARS"
+    },
+    {
      "id": "ini:RS274NGC/ON_ABORT_COMMAND"
     },
     {

@@ -28,7 +28,8 @@ import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use  # noqa: E402
-from reader_fixture import ReaderStandIn  # noqa: E402
+from command_policy import COMP_COMING  # noqa: E402
+from reader_fixture import COMP_OFF, ReaderStandIn  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 from test_button_gates import closing_at_thread_read  # noqa: E402
 from test_feature_switches import TOOLSETTER, _Store  # noqa: E402
@@ -84,7 +85,7 @@ class _Base(unittest.TestCase):
         gateway._prov_cache.clear()
         self.addCleanup(lambda: (gateway._prov_cache.clear(), gateway._prov_cache.update(prov)))
         gateway._skip_flag_unknown = False
-        self.reader = ReaderStandIn(self, gateway, {"z_eoffset_enable": False})
+        self.reader = ReaderStandIn(self, gateway, COMP_OFF)
         # a complete scan's map is there (test_surface_gateway.py: without)
         self.enterContext(mock.patch.object(gateway, "_surface_map_refusal", lambda *_a: None))
         self.enterContext(mock.patch.object(gateway, "_map_refusal", lambda *_a: None))
@@ -512,11 +513,10 @@ class TestKinsMode(_Base):
 # 5. The compensation's HAL writes, admitted in their thread (R647 MT647-02)
 # ---------------------------------------------------------------------------
 class TestCompensation(_Base):
-    """An ON sends an OFF first and waits for its answer; what is asked here is
-    the ON's own write, the one that lets Z take the map."""
+    """What is asked at the ON's own write, the one that lets Z take the map."""
     ON = {"cmd": "set_compensation", "enable": True, "map": 3, "earlier": False}
     OFF_SENT = {"compensation_enable": False}
-    SENT = [OFF_SENT, {"compensation_enable": True, "compensation_map": 3}]
+    SENT = [{"compensation_enable": True, "compensation_map": 3, "compensation_halted": False}]
 
     def assertNoOn(self, calls, why=None):
         self.assertEqual([c for c in calls if c.get("compensation_enable")], [], why)
@@ -534,6 +534,14 @@ class TestCompensation(_Base):
         r = self._send(self.ON)
         self.assertNoOn(calls, r)
         self.assertFalse(r["ok"])
+
+    def test_an_on_unhomed_is_refused_at_its_write_and_an_off_is_not(self):
+        calls = self._hal_calls()
+        current().stat.homed = (0,) * 9
+        r = self._send(self.ON, homed=False)
+        self.assertEqual((r["ok"], calls), (False, []))
+        self.assertIn("omed", r["error"])
+        self.assertEqual((self._send({"cmd": "set_compensation", "enable": False}, homed=False), calls), ({"ok": True}, [self.OFF_SENT]))
 
     def test_off_stays_unchecked(self):
         calls = self._hal_calls()
@@ -564,8 +572,8 @@ class TestCompensation(_Base):
 
         def run(n, change):
             calls.clear()
-            gateway._comp_open = None
-            self.reader.snapshot(z_eoffset_enable=False)
+            gateway._comp_open = gateway._comp_owed = None
+            self.reader.snapshot(**COMP_OFF)
             raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
             real, box = raw.poll, {"polls": 0, "at": None}
 
@@ -627,8 +635,8 @@ class TestCompensation(_Base):
                 calls.clear()
                 raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
                 gateway._kins_decl_cache = None
-                gateway._comp_open = None
-                self.reader.snapshot(z_eoffset_enable=False)
+                gateway._comp_open = gateway._comp_owed = None
+                self.reader.snapshot(**COMP_OFF)
                 box.update(change=change, changed=False)
                 with mock.patch.object(linuxcnc, "ini", Ini):
                     r = self._send(self.ON, rotary_at_zero=True)
@@ -1524,6 +1532,19 @@ class TestFeatureJobGate(_Store, _Base):
         self.assertTrue(r["ok"], r)
         self.assertEqual(self._mdi_lines()[-1], "T5 M600")
 
+    def test_no_measurement_while_an_on_is_on_its_way(self):
+        """Codex R825 MT-I315 (PENDING): sent and not answered, or answered with
+        a map while the enable is still down. It asks nobody whose it is."""
+        for pins, owed in (({**COMP_OFF}, frozenset((23, 24))), ({**COMP_OFF, "comp_map_on": 3, "comp_on_done": 23}, None)):
+            self.reader.snapshot(**pins)
+            gateway._comp_owed = owed
+            r = self._measure()
+            self.assertEqual((r["ok"], r["error"]), (False, COMP_COMING), pins)
+            self.assertNotIn("T5 M600", self._mdi_lines())
+        self.reader.snapshot(**COMP_OFF)
+        gateway._comp_owed = None
+        self.assertTrue(self._measure()["ok"])
+
     def test_not_homed_since_the_snapshot(self):
         current().stat.homed = (0,) * 9
         r = self._measure()
@@ -1539,7 +1560,7 @@ class TestCalibrationReset(cal._Base):
     def setUp(self):
         super().setUp()
         self.stat.axis_mask = 0b111
-        self.reader = ReaderStandIn(self, gateway, {"z_eoffset_enable": False})
+        self.reader = ReaderStandIn(self, gateway, COMP_OFF)
 
     def _reset(self):
         r = self.send({"cmd": "cal_reset"})
@@ -1669,7 +1690,7 @@ class TestNoNewRefusalOnThreeAxes(_Base):
         for msg in (TestCompensation.ON, {"cmd": "set_compensation", "enable": False},
                     {"cmd": "set_compensation_method", "method": 1}):
             self.assertEqual(self._send(msg), {"ok": True}, msg)
-        self.assertEqual(len(calls), 4)
+        self.assertEqual(len(calls), 3)
 
     def test_resume(self):
         st = current().stat

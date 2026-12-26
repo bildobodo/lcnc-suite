@@ -28,8 +28,8 @@ MEASURE, AGAIN, END, BACK = "measure", "again", "end", "back"
 CHOICES = {MEASURE: ("off",), AGAIN: ("on", "without"), END: ("off", "keep"), BACK: ("on", "without")}
 #: the two that stand in a paused program
 HALTS = (MEASURE, AGAIN)
-#: status cycles at idle for a sent OFF to reach the pin (the offset drains
-#: first: 0.2–0.75 s measured; 5 to 30 cycles a second)
+#: status cycles at idle before a compensation still on after its OFF is asked
+#: about (the offset drains first: 0.2–0.75 s measured; 5 to 30 cycles a second)
 DRAIN_LOOKS = 30
 
 
@@ -48,7 +48,9 @@ class CompAsks:
         self._paused = False    # the halt's own pause was seen
         self._ran = False       # a program ran since the last question at an end
         self._map: Any = None   # what moved Z at the last first stop; None: not read yet
-        self._off_for: Optional[Ask] = None     # switched off for this one's measurement
+        #: switched off for this one's measurement, until that OFF was seen or
+        #: something newer was decided (Codex R825 MT-I319)
+        self._off_for: Optional[Ask] = None
         self._looks = 0
 
     def _open(self, kind: str, tool: Optional[int] = None, on_map: Any = None) -> None:
@@ -64,16 +66,17 @@ class CompAsks:
             return False
         tool = int(m.group(2)) if m.group(2) else None
         if m.group(1) == "1":
-            self._map = on_map
+            self._map, self._off_for = on_map, None
             self._open(MEASURE, tool)
         else:
             self._open(AGAIN, tool, self._map)
             self._off_for = None
         return True
 
-    def switched_off(self, ask: Ask) -> None:
-        """The OFF for this measurement went out."""
-        self._off_for, self._looks = ask, 0
+    def switched(self, measure: Optional[Ask] = None) -> None:
+        """An ON or OFF went out: what an earlier one was for is over.
+        `measure`: this OFF is for that question's measurement."""
+        self._off_for, self._looks = measure, 0
 
     def step(self, *, idle: Optional[bool], paused: bool, program: bool, comp_on: Optional[bool], on_map: Any = None) -> None:
         """One status cycle, BEFORE its messages. `idle` None: not read,
@@ -102,10 +105,11 @@ class CompAsks:
         if off_for is not None and comp_on and self._looks < DRAIN_LOOKS:
             self._looks += 1            # its OFF is on the way
             return
-        ran, self._ran, self._off_for = self._ran, False, None
+        ran, self._ran = self._ran, False
         if comp_on and ran:
-            self._open(END)
+            self._open(END)             # an OFF still owed comes all the same
         elif not comp_on and off_for is not None:
+            self._off_for = None
             self._open(BACK, off_for.tool, self._map)
 
     def answered(self, ask: Ask) -> None:

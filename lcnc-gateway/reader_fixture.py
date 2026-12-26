@@ -22,6 +22,10 @@ from unittest import mock
 Snapshot = Tuple[Dict[str, Any], float]
 
 
+#: the compensation off, beyond doubt: read, answered, nothing left in Z
+COMP_OFF = {"z_eoffset_enable": False, "z_eoffset": 0.0, "comp_on_done": 2, "comp_map_on": 0}
+
+
 class ReaderStandIn:
     """Patches the gateway's reader accessors for the test's lifetime."""
 
@@ -48,12 +52,14 @@ class ReaderStandIn:
 
     def compensation(self, message: Dict[str, Any]) -> None:
         """compensation.py's answer to a message of the gateway's: the number,
-        and with an ON the map that is on. A lost reader hears of nothing."""
+        and with an ON the map that is on, the enable up with it. A lost reader
+        hears of nothing."""
         if self._current is None or "compensation_enable" not in message:
             return
         on, number = message["compensation_enable"], message["compensation_number"]
         assert number % 2 == on, message
-        self.snapshot(**{**self._current[0], "comp_on_done": number, "comp_map_on": message["compensation_map"] if on else 0})
+        self.snapshot(**{**self._current[0], "comp_on_done": number, "comp_map_on": message["compensation_map"] if on else 0,
+                         "z_eoffset_enable": on, "z_eoffset": 0.0})
 
     def lose(self) -> None:
         """A loss detected: nothing is "now"; the history keeps its last."""

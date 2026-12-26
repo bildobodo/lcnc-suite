@@ -727,6 +727,12 @@ class HalBridge:
         return cur[1]
 
     @property
+    def reader_connection(self) -> int:
+        """Which connection `reader_current` speaks of: two snapshots with the
+        same number came on the same one."""
+        return self._reader_gen
+
+    @property
     def stale_sec(self) -> float:
         """The window past which a snapshot's arrival is stale."""
         return self._stale_sec

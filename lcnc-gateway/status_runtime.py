@@ -659,7 +659,8 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
                               coord_without_homing: bool = False,
                               spindle_before_homing: bool = False,
                               joint_jog_before_homing: bool = False,
-                              comp_ask: Optional[str] = None) -> _PolicyMachineState:
+                              comp_ask: Optional[str] = None,
+                              comp_coming: bool = False) -> _PolicyMachineState:
     """Build the command-policy MachineState from a status snapshot.
 
     `kins_switchable` is the machine's kins DECLARATION (gateway
@@ -680,7 +681,8 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
     the task-mode and the manual-spindle gates (button gates D);
     `joint_jog_before_homing` (the WEBUI_JOINT_JOG_BEFORE_HOMING switch with
     a valid joint order, package E) for the jog gate; each defaults CLOSED.
-    `comp_ask` is the compensation's open question (gateway _comp_asks).
+    `comp_ask` is the compensation's open question (gateway _comp_asks),
+    `comp_coming` its ON that is still on its way (gateway _comp_coming).
 
     The estop/enabled HAL-merge lives here (issues #14 + #19): STAT.estop/enabled
     merged with the safety chain (emc_enable_in). poll_status broadcasts the
@@ -755,6 +757,7 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
         spindle_before_homing=bool(spindle_before_homing),
         joint_jog_before_homing=bool(joint_jog_before_homing),
         comp_ask=comp_ask,
+        comp_coming=bool(comp_coming),
     )
 
 
@@ -790,6 +793,7 @@ class StatusRuntime:
         get_identity_first: Callable[[], bool] = lambda: False,
         get_trip_unacked: Callable[[], bool] = lambda: True,
         get_comp_ask: Callable[[], Optional[str]] = lambda: None,
+        get_comp_coming: Callable[[], bool] = lambda: False,
         get_coord_without_homing: Callable[[], bool] = lambda: False,
         get_spindle_before_homing: Callable[[], bool] = lambda: False,
         get_joint_jog_before_homing: Callable[[], bool] = lambda: False,
@@ -830,6 +834,7 @@ class StatusRuntime:
         # spindle-before-homing switch — CLOSED defaults (the gateway wires them).
         self._get_trip_unacked = get_trip_unacked
         self._get_comp_ask = get_comp_ask
+        self._get_comp_coming = get_comp_coming
         self._get_coord_without_homing = get_coord_without_homing
         self._get_spindle_before_homing = get_spindle_before_homing
         self._get_joint_jog_before_homing = get_joint_jog_before_homing
@@ -1773,6 +1778,7 @@ class StatusRuntime:
             identity_first=self._get_identity_first(),
             trip_unacked=self._get_trip_unacked(),
             comp_ask=self._get_comp_ask(),
+            comp_coming=self._get_comp_coming(),
             coord_without_homing=self._get_coord_without_homing(),
             spindle_before_homing=self._get_spindle_before_homing(),
             joint_jog_before_homing=self._get_joint_jog_before_homing())
