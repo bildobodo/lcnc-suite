@@ -152,7 +152,8 @@ it — `probe_run` with the panel's whole job (`scripts/test_fixtures/probe_pane
 `probeJob.ts` by `probePanelJobs.test.ts` and to the job the page sends by `probe-click.spec`; Auto Zero on,
 mode 0) on a plant P that an undelivered set would show (`probe-run`, its refusals `.not-a-routine` and
 `.feature-off`, `probe-run-miss`) — and the surface scan runs through `surface_scan_run` (`surface-scan.job`,
-`surface-scan.feature-off`). Each such command is proven from the gateway's OWN trace: the driver brackets
+`surface-scan.feature-off`) and must have become the gateway's map: every point asked for, in machine
+coordinates (`surface-scan.map-file`). Each such command is proven from the gateway's OWN trace: the driver brackets
 it with two `client_diag` marks, and only a window framed in the started gateway's stream (one start and
 one end mark of its pid in the same file, every line between them whole, the rotations searched —
 `native_cases.frame_window`) is judged; a driver rebuilt on `mdi` fails for the missing `features.job`.
