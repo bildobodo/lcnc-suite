@@ -94,6 +94,20 @@ export async function viewerBuilt(page: Page): Promise<void> {
  *  taken when its frame arrives, the frame's data at the next animation
  *  frame — a test that acts at once (a key, a pad) on state from that same
  *  frame first waits for a sign of that state (soft-limit.spec, 2026-12-07). */
+/** A page load or reload whose own start-up reads are THROUGH. A page that
+ *  leaves while one is on its way (the viewer's G30 read, the 3D labels' font
+ *  from the text worker) lets it reach the mock without the id the HTTP record
+ *  gives it, and the gate's replay is red (mg-stops1, mg-order, mg-frz2,
+ *  pv-iso2). Both are waited for by name — the network may be idle before they
+ *  began. For every load a spec's reload follows. */
+export async function loaded(page: Page, go: () => Promise<unknown>): Promise<void> {
+  const reads = [/^\/g30$/, /\/Inter-Regular-.*\.woff$/]
+    .map(at => page.waitForResponse(r => at.test(new URL(r.url()).pathname)));
+  await go();
+  for (const read of reads) await (await read).finished();
+  await page.waitForLoadState("networkidle");
+}
+
 export async function expectArmed(page: Page, timeout?: number): Promise<void> {
   await expect(page.locator(".pill.armed")).toBeVisible(timeout ? { timeout } : undefined);
   // the attribute: toBeDisabled ignores a <fieldset disabled> (native controls only)

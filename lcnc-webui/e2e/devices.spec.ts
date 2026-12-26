@@ -10,7 +10,7 @@
 // card); the bootstrap migrates no device section without a profile and
 // adopts only what the server took.
 import { test, expect, type Page } from "./test";
-import { ctl, MOCK } from "./ctl";
+import { ctl, loaded, MOCK } from "./ctl";
 import { Folder, serve } from "./macroFolder";
 
 const OTHER_ONLINE = { id: "dev-panel", name: "Panel", created: null, last_seen: "2026-11-07T20:00:00",
@@ -27,7 +27,7 @@ async function ready(page: Page, settings?: Record<string, unknown>, device?: { 
   await ctl({ op: "devices", devices: [OTHER_ONLINE, OTHER_OFFLINE] });
   if (opts.unsaved) await ctl({ op: "deviceMode", mode: "unsaved" });
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto(MOCK);
+  await loaded(page, () => page.goto(MOCK));     // the bootstrap cases reload it
   await expect(page.locator("input.setupInput").first()).toBeVisible();
   if (settings || device) await ctl({ op: "raw", frame: { type: "settings_init", settings: settings ?? {}, ...(device ? { device } : {}) } });
   await ctl({ op: "clearCmds" });
@@ -633,7 +633,7 @@ async function recordPuts(page: Page, status: (section: string) => number) {
 }
 async function seedAndReload(page: Page, legacy: Record<string, unknown>) {
   await page.evaluate(l => localStorage.setItem("lcnc-defaults", JSON.stringify(l)), legacy);
-  await page.reload();
+  await loaded(page, () => page.reload());
   await expect(page.locator("input.setupInput").first()).toBeVisible();
 }
 const stored = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("lcnc-defaults") ?? "null"));
@@ -648,7 +648,7 @@ test("bootstrap: an unsaved device uploads no device section and keeps it; after
   expect(await stored(page), "both values kept for later").toEqual(LEGACY);
   // the device is saved; the next load finds every device section on the server
   await ctl({ op: "settingsOnHello", on: true });
-  await page.reload();
+  await loaded(page, () => page.reload());
   const settings = await openDevices(page);
   await saveDevice(settings, "Bench");
   puts.length = 0;
