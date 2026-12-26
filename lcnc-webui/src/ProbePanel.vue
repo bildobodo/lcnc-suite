@@ -99,7 +99,7 @@ const probeViewLabel = computed(() => PROBE_VIEWS.find(v => v.id === probeView.v
 // it is the view in use when the map went off (held whole until left).
 const surfaceFull = computed(() => featureShown.surfaceMap.value || props.heldNote !== null);
 const compOnlyNote = computed(() => surfaceFull.value ? null
-  : props.eoffsetEnabled === true ? "Surface map is off — the compensation is still on: turn it off here"
+  : props.eoffsetEnabled === true ? "Surface map is off — the compensation is still on: disable it here"
   : "Surface map is off — the compensation state is not read");
 
 // ─── Reset confirmation (the calibration offset) ─────────────────
@@ -920,7 +920,7 @@ function fmtR(key: string): string {
     <template v-else-if="probeView === 'surface'">
       <div v-if="compUnanswered" class="statusNote warn row-controls" role="status">
         <span>Compensation does not answer</span>
-        <MachineBtn type="compOff" @click="emit('setCompensation', false)">Switch Off</MachineBtn>
+        <MachineBtn type="compOff" @click="emit('setCompensation', false)">Disable</MachineBtn>
       </div>
       <SurfaceGuide v-if="surfaceFull" v-model:params="params" :probing="probing" :linearUnit="linearUnit" :map="map"
         :on="eoffsetEnabled" :eoffsetZ="eoffsetZ" :rotaryTilted="rotaryTilted" :surfacePoints="surfacePoints" :surfaceState="surfaceState"

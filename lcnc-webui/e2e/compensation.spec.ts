@@ -16,7 +16,7 @@ const method = (page: Page, name: string) => page.locator(".sidePane").getByRole
 const stepTab = (page: Page, name: string) => page.locator(".sidePane").getByRole("tablist", { name: "Surface map steps" }).getByRole("tab", { name });
 /** The state as the Cut step's picture says it. */
 const state = (page: Page) => page.locator(".sidePane .guideScene .tag .big");
-const turn = (page: Page, to: "On" | "Off") => page.locator(".sidePane").getByRole("button", { name: `Turn ${to}`, exact: true });
+const turn = (page: Page, to: "On" | "Off") => page.locator(".sidePane").getByRole("button", { name: to === "On" ? "Enable" : "Disable", exact: true });
 /** Method, Show Surface and Reload Data stand behind More. */
 const openMore = (page: Page) => page.locator(".sidePane").getByRole("button", { name: "More surface map settings" }).click();
 
@@ -81,7 +81,7 @@ const zero = (g5x_index: number, z: number) =>
 test("a switch that is not answered: the note offers Off, whatever the pin says", async ({ page }) => {
   // an ON on its way closes what starts a program or an MDI line; the way out of it stays open
   await open(page, { eoffset_enabled: false, comp_method: 1, permissions: { ...PERMS_ALL, ready: false, probe: false, surfaceComp: false } });
-  const off = page.locator(".sidePane").getByRole("button", { name: "Switch Off", exact: true });
+  const off = page.locator(".sidePane").getByRole("button", { name: "Disable", exact: true });
   await expect(off).toHaveCount(0);
   await ctl({ op: "status_delta", data: {}, envelope: { comp_unanswered: true } });
   await expect(page.locator(".sidePane").getByText("Compensation does not answer", { exact: true })).toBeVisible();
