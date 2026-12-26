@@ -5216,9 +5216,13 @@ def _ls_early_reset(c, timeout: float = 0.8) -> dict:
     gateway's last status is old, and that is refused first ("Status not
     current") — true, but it says nothing about the hold. So it asks again
     until a status is there; an accepted one ends it at once."""
+    from test_support.live_session import Refused as SessionRefused
     end = time.monotonic() + timeout
     while True:
-        r = c.request("estop_reset")
+        try:
+            r = c.request("estop_reset")
+        except SessionRefused as e:      # the session's client raises a refusal
+            r = {"ok": False, "error": str(e)}
         if r.get("ok") is True or LS_STATUS_OLD not in str(r.get("error")) or time.monotonic() >= end:
             return r
         time.sleep(0.02)

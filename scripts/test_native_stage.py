@@ -9371,13 +9371,19 @@ def test_a_rest_case_is_judged_fact_by_fact():
 
 
 class _ResetClient:
+    """A refusal is RAISED, as the session's client does (26.12.: a stand-in
+    that returned it kept a loop green that asked only once)."""
     def __init__(self, *replies):
         self.replies, self.asked = list(replies), 0
 
     def request(self, cmd, **_kw):
         assert cmd == "estop_reset"
         self.asked += 1
-        return self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        r = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        if not r["ok"]:
+            from test_support.live_session import Refused
+            raise Refused(r["error"])
+        return r
 
 
 OLD = {"ok": False, "error": "estop_reset refused: Status not current — wait"}
