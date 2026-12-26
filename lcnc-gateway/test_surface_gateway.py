@@ -75,6 +75,7 @@ class TestTheScanIsLookedAt(unittest.IsolatedAsyncioTestCase):
         self.write(scan())
         await self.cycle(True)
         self.assertEqual(self.reloads, [1])
+        self.assertTrue(gateway._surface_map_status()["earlier"], "nobody saw the homing it was made under")
 
     async def test_a_rest_during_a_look_is_not_lost(self):
         await self.cycle(True)
