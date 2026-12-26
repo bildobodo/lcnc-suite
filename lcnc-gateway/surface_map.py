@@ -185,14 +185,14 @@ def facts_in(folder: str) -> Optional[dict[str, Any]]:
 ANY_SCAN = "*"
 
 
-def _id_of(st: os.stat_result) -> str:
+def id_of(st: os.stat_result) -> str:
     return f"{st.st_mtime_ns}-{st.st_size}"
 
 
 def scan_id_in(folder: str) -> Optional[str]:
     """Which scan file is there; None: none."""
     try:
-        return _id_of(os.stat(os.path.join(folder, SCAN_FILE)))
+        return id_of(os.stat(os.path.join(folder, SCAN_FILE)))
     except FileNotFoundError:
         return None
 
@@ -222,7 +222,7 @@ def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str
         st = os.stat(path)
     except FileNotFoundError:
         return Taken(None)
-    scan_id = _id_of(st)
+    scan_id = id_of(st)
     found = there in (scan_id, ANY_SCAN)
     if scan_id == seen:
         return Taken(scan_id, found=found)

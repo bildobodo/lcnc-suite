@@ -39,6 +39,7 @@ export default defineConfig({
       '/gcode': 'http://127.0.0.1:8000',
       '/preview': 'http://127.0.0.1:8000',
       '/surface_points': 'http://127.0.0.1:8000',
+      '/surface_scan': 'http://127.0.0.1:8000',
       '/comp_grid': 'http://127.0.0.1:8000',
       '/upload': 'http://127.0.0.1:8000',
       '/save': 'http://127.0.0.1:8000',

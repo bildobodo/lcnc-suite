@@ -4,7 +4,7 @@
 // (surfaceGuide.ts), never from a press; every step can be opened at any
 // time, and none starts the next by itself. The scan's values, the jobs and
 // the compensation stay the panel's own — this only shows and asks.
-import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { ChevronRight } from "lucide-vue-next";
 import MachineBtn from "./MachineBtn.vue";
 import MachineInput from "./MachineInput.vue";
@@ -18,7 +18,9 @@ import { fmtNum, NO_VALUE } from "./format";
 import { g5xLabel } from "./wcs";
 import { INPUT_DEFS } from "./machineControls";
 import { usePermissions } from "./permissions";
-import { status, viewerGcode } from "./lcncWs";
+import { scanRun, status, viewerGcode } from "./lcncWs";
+import { fetchScanPoints } from "./lcncApi";
+import { sameGrid, timeLeft, type ScanPoints } from "./scanRun";
 import { SCAN_FIELDS, unitText } from "./probeFields";
 import { useLoadTool } from "./toolsetterVars";
 import { timeOfDay } from "./probeMachine";
@@ -82,12 +84,15 @@ const program = shallowRef<ProgramAnswer>({ why: "Program not read yet" });
 const readFor = shallowRef<[unknown, string | null]>([null, null]);
 const cuts = computed(() => "cuts" in program.value ? program.value.cuts : null);
 const noFit = computed(() => "why" in program.value ? program.value.why : undefined);
+// The scan that runs, or the last one over the grid the form holds now.
+const run = computed(() => { const r = scanRun.value; return r && (r.state === "running" || r.state === "ended" || sameGrid(r.grid, grid.value)) ? r : null; });
+const scanning = computed(() => run.value?.state === "running" || run.value?.state === "ended");
 const facts = computed<GuideFacts>(() => ({
   tool: tool.value, probeTool: props.probeTool, map: props.map, on: props.on,
   zeroKept: keyNow.value !== null && keyNow.value === keptZero.value,
   covered: cuts.value && gridRefusal(grid.value) === null && readFor.value[0] === viewerGcode.value && readFor.value[1] === keyNow.value
     ? covers(grid.value, cuts.value.rect) : null,
-  gridWhy: gridRefusal(grid.value), missed: 0,
+  gridWhy: gridRefusal(grid.value), scan: run.value?.state ?? null, missed: run.value?.missed ?? 0,
 }));
 const marks = computed(() => guideStates(facts.value));
 const zeroName = computed(() => fixture.value === null ? NO_VALUE : g5xLabel(fixture.value));
@@ -111,9 +116,43 @@ watch([step, probeIn, () => props.on, () => props.map === null], () => {
   });
 }, { flush: "pre" });
 
+// ── The scan's points ──
+const points = shallowRef<ScanPoints | null>(null);
+const pointsWhy = ref<string | null>(null);
+let asking: AbortController | null = null, again: ReturnType<typeof setTimeout> | undefined;
+async function readPoints() {
+  clearTimeout(again);
+  asking?.abort();
+  const r = run.value;
+  if (points.value && points.value.n !== r?.n) points.value = null;
+  if (!r || !r.v) { pointsWhy.value = null; return; }
+  const mine = asking = new AbortController();
+  try {
+    const got = await fetchScanPoints(r.n, r.v, mine.signal);
+    if (asking === mine) { points.value = got; pointsWhy.value = null; }
+  } catch (e) {
+    if (asking !== mine || mine.signal.aborted) return;
+    pointsWhy.value = e instanceof Error ? e.message : String(e);
+    again = setTimeout(() => { void readPoints(); }, 2000);
+  }
+}
+watch(() => run.value && `${run.value.n} ${run.value.v}`, () => { void readPoints(); }, { immediate: true });
+onUnmounted(() => { clearTimeout(again); asking?.abort(); asking = null; });
+/** The heights are chosen for another scan: their picture, not the last one's points. */
+const heightsFor = ref<string | null>(null);
+const shownRun = computed(() => run.value && (scanning.value || heightsFor.value !== run.value.n) ? run.value : null);
+const left = computed(() => run.value?.state === "ended" ? "Reading the scan" : timeLeft(run.value?.leftS ?? null));
+const stopped = computed(() => run.value?.state !== "stopped" ? null
+  : run.value.missed ? `${run.value.missed} ${run.value.missed === 1 ? "point" : "points"} touched nothing — beside the part, or lower than the depth`
+  : run.value.why ?? "Scan stopped — no map made");
+function saveField(key: keyof ProbeDefaults) {
+  if (step.value === "scan") heightsFor.value = scanRun.value?.n ?? null;
+  emit("save", [key]);
+}
+
 // ── The program under the grid ──
 // Read when the program or a zero changes, never per status.
-const programKey = computed(() => step.value === "grid"
+const programKey = computed(() => step.value === "grid" || (step.value === "scan" && shownRun.value)
   ? JSON.stringify([g5x.value, g92.value, st.value.rotation_xy, st.value.wcs_table]) : null);
 watch([viewerGcode, programKey], () => {
   if (programKey.value === null) return;
@@ -164,6 +203,8 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
     <div class="stack-controls" role="tabpanel" :id="tabIds('guide', step).panel" :aria-labelledby="tabIds('guide', step).tab" :data-guide="step">
       <div class="picture">
         <GridPicture v-if="step === 'grid'" :grid="grid" :cuts="cuts" :zero="zeroName" :inch="inch" :editable="can[INPUT_DEFS.scanParam.gate]" @change="takeRect" />
+        <GridPicture v-else-if="step === 'scan' && shownRun" :grid="shownRun.grid" :cuts="cuts" :zero="zeroName" :inch="inch" :editable="false"
+                     :scan="{ points, runs: shownRun.state === 'running' }" />
         <GuideScene v-else :scene="step === 'scan' ? 'heights' : step" :tool="tool" :probeTool="probeTool" :on="on"
                     :safeZ="params.scanSafeZ" :depth="params.scanDepthZ" :touched="probeInput" :stepOff="params.stepOffWidth" :maxZ="params.maxZDistance" />
       </div>
@@ -202,7 +243,7 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
         <FormField v-for="f in fields" :key="f.key" :label="f.label" :unit="unitText(f.unit, linearUnit)" :state="states[f.key]">
           <template #default="{ input }">
             <MachineInput v-bind="input" gate="scanParam" type="number" v-model.number="params[f.key]"
-                          :min="f.min" :max="f.max" :integer="f.integer" @change="emit('save', [f.key])" />
+                          :min="f.min" :max="f.max" :integer="f.integer" @change="saveField(f.key)" />
           </template>
           <template #help>{{ f.help }}</template>
         </FormField>
@@ -233,11 +274,19 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
 
       <template v-if="step === 'scan'">
         <div v-if="shortDepth" class="statusNote warn" role="status">{{ shortDepth }}</div>
-        <div class="between"><b>{{ count }}</b><span class="text-muted">{{ mapLine }}<template v-if="heights"> · {{ heights }}</template></span></div>
+        <div v-if="pointsWhy" class="statusNote error" role="alert">Scan points not read: {{ pointsWhy }}</div>
+        <div v-if="stopped" class="statusNote warn" role="status">{{ stopped }}</div>
+        <div v-if="run && scanning" class="between">
+          <b>{{ run.done + run.missed }} of {{ run.grid.nx * run.grid.ny }}</b>
+          <span v-if="run.missed" class="text-warn">{{ run.missed }} touched nothing</span>
+          <span v-if="left" class="text-muted">{{ left }}</span>
+        </div>
+        <div v-else class="between"><b>{{ count }}</b><span class="text-muted">{{ mapLine }}<template v-if="heights"> · {{ heights }}</template></span></div>
         <div class="acts">
+          <MachineBtn v-if="stopped && run?.missed" type="guideNext" @click="step = 'grid'">Change Grid</MachineBtn>
           <MachineBtn type="surfaceScan" :variant="map ? undefined : 'primary'" data-probe-op="surface_scan" :disabled="!!(facts.gridWhy ?? notProbe)"
                       :reason="facts.gridWhy ?? notProbe" @click="emit('scan')">Start Scan</MachineBtn>
-          <MachineBtn v-if="map" type="guideNext" variant="primary" @click="step = 'cut'">Next<ChevronRight :size="16" aria-hidden="true" /></MachineBtn>
+          <MachineBtn v-if="map && !scanning && !stopped" type="guideNext" variant="primary" @click="step = 'cut'">Next<ChevronRight :size="16" aria-hidden="true" /></MachineBtn>
         </div>
       </template>
 

@@ -18,6 +18,7 @@ import { parsePreviewOrigin, parseRunBasis, type PreviewOrigin, type RunBasis } 
 import { parseDriftDecision, type DriftDecision } from "../viewer/driftWait";
 import { parseCoordBasis, type CoordBasis } from "../coordBasisView";
 import { parseSurfaceMap, type SurfaceMap } from "../surfaceMap";
+import { parseScanRun, type ScanRun } from "../scanRun";
 import { parseCompAsk, type CompAsk } from "../compAsk";
 import { emitTelemetry } from "./telemetry";
 import { errorDue } from "../displayGuard";
@@ -191,6 +192,9 @@ let _coordBasisKey = "";
 /** The map the compensation may be switched on with; null: none, or not read. */
 export const surfaceMap = ref<SurfaceMap | null>(null);
 let _surfaceMapKey = "";
+/** The surface scan that runs, or ran last on this connection; null: none seen. */
+export const scanRun = ref<ScanRun | null>(null);
+let _scanRunKey = "";
 /** The compensation's open question; null: none. */
 export const compAsk = ref<CompAsk | null>(null);
 let _compAskKey = "";
@@ -989,6 +993,11 @@ export function handleStatusMessage(msg: any, rx?: number, rxWorker?: number): v
       _surfaceMapKey = smKey;
       surfaceMap.value = parseSurfaceMap(msg.surface_map);
     }
+    const srKey = msg.surface_scan ? JSON.stringify(msg.surface_scan) : "";
+    if (srKey !== _scanRunKey) {
+      _scanRunKey = srKey;
+      scanRun.value = parseScanRun(msg.surface_scan);
+    }
     const caKey = msg.comp_ask ? JSON.stringify(msg.comp_ask) : "";
     if (caKey !== _compAskKey) {
       _compAskKey = caKey;
@@ -1252,6 +1261,7 @@ function _applyBulkCarry(msg: any): void {
 
 /** WS close: latency readouts and RTT anchors are connection-scoped. */
 export function resetOnClose(): void {
+  scanRun.value = null; _scanRunKey = "";
   compAsk.value = null; _compAskKey = "";     // its question is the gateway's: the next frame says it
   compUnanswered.value = false;
   statusStopped.value = null;

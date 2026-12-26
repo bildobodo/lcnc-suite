@@ -64,7 +64,7 @@ export {
   statusAdoptionOf, type StatusAdoption,
   startAdmitted, onStartAdmission,
   coordBasis,
-  surfaceMap, compAsk, compUnanswered,
+  surfaceMap, scanRun, compAsk, compUnanswered,
   latency, networkLatency, timingStats, messages, unreadCount,
   resetTimingStats, getTimingCsv, dismissMessage, clearAllMessages, markMessagesRead,
   pushMessage,

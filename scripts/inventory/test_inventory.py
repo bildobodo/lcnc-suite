@@ -51,7 +51,7 @@ def test_no_source_site_is_unresolved(loaded):
 def test_the_counts_codex_named(tree):
     a = tree["adapters"]
     routes = [x["id"] for x in a["http"]["atoms"] if x["id"].split(":")[1].split()[0] in ("GET", "POST", "PUT", "DELETE")]
-    assert len(routes) == 31
+    assert len(routes) == 32
     assert {"ini:HAL/HALCMD", "ini:RS274NGC/REMAP"} <= {x["id"] for x in a["ini"]["atoms"]}
 
 

@@ -4,7 +4,7 @@ import type { SurfaceMap } from "./surfaceMap";
 
 const MAP: SurfaceMap = { id: 7, at: 1, points: 25, fixture: 1, zeroZ: -175, earlier: false };
 const at = (over: Partial<GuideFacts> = {}): GuideFacts =>
-  ({ tool: 5, probeTool: 99, map: null, zeroKept: false, covered: null, gridWhy: null, missed: 0, on: false, ...over });
+  ({ tool: 5, probeTool: 99, map: null, zeroKept: false, covered: null, gridWhy: null, scan: null, missed: 0, on: false, ...over });
 const states = (over: Partial<GuideFacts> = {}) => { const s = guideStates(at(over)); return GUIDE_STEPS.map(k => s[k]).join(" "); };
 
 describe("the steps are what the machine shows", () => {
@@ -13,7 +13,13 @@ describe("the steps are what the machine shows", () => {
     ["the spindle not read", { tool: null }, "todo todo todo todo todo", "probe"],
     ["no tool", { tool: 0 }, "todo todo todo todo todo", "probe"],
     ["the probe is in", { tool: 99 }, "done todo todo todo todo", "zero"],
-    ["points missed, no map", { tool: 99, missed: 3 }, "done todo bad todo todo", "scan"],
+    ["a scan runs", { tool: 99, scan: "running" }, "done todo todo todo todo", "scan"],
+    ["it stopped, points missed", { tool: 99, scan: "stopped", missed: 3 }, "done todo bad bad todo", "scan"],
+    ["it stopped, none missed", { tool: 99, scan: "stopped" }, "done todo todo bad todo", "scan"],
+    ["a scan runs, a map is there from before", { tool: 99, map: MAP, scan: "running" }, "done todo done todo todo", "scan"],
+    ["it ended, not judged yet", { tool: 99, map: MAP, scan: "ended", missed: 1 }, "done todo done todo todo", "scan"],
+    ["it stopped: the map before makes it no good one", { map: MAP, scan: "stopped", missed: 3 }, "done todo bad bad bad", "scan"],
+    ["it made the map", { tool: 99, map: MAP, scan: "done" }, "done todo done done todo", "cut"],
     ["fields that make no scan", { tool: 99, gridWhy: "X Min must be below X Max" }, "done todo bad todo todo", "zero"],
     ["scanned, the probe still in", { tool: 99, map: MAP }, "done todo done done todo", "cut"],
     ["scanned, no tool in", { tool: 0, map: MAP }, "done todo done done todo", "cut"],
@@ -26,7 +32,7 @@ describe("the steps are what the machine shows", () => {
     ["the program runs out of it", { tool: 99, covered: false }, "done todo todo todo todo", "zero"],
     ["a grid that holds it but makes no scan", { tool: 99, covered: true, gridWhy: "Y Probes" }, "done todo bad todo todo", "zero"],
     ["on without a map in the frame", { on: true }, "todo todo todo todo done", "cut"],
-    ["the old misses are nothing once a map is there", { map: MAP, missed: 3, on: true }, "done todo done done done", "cut"],
+    ["on, whatever a later scan came to", { map: MAP, scan: "stopped", missed: 3, on: true }, "done todo bad bad done", "cut"],
   ])("%s", (_n, over, want, start) => {
     expect(states(over)).toBe(want);
     expect(guideStart(at(over))).toBe(start);

@@ -13456,6 +13456,20 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Rejected.** A wizard that leads on by itself: every step here can move the machine. A switch for the compensation: two people who did not know the software read the green "Compensation On" as the state, so the state stands in the picture and the button says what it does. Marking a step done at a press.
 
-**Not in this step.** The scan's progress and the points that touched nothing (stage 3b), and the guard against tilting with the compensation on (stage 3c).
+**Not in this step.** The guard against tilting with the compensation on (stage 3c).
 
 **Tests.** `surfaceGuide.test.ts`, `surfaceGrid.test.ts`, `surfaceProgram.test.ts`, `surface-guide.spec.ts`.
+
+## 2026-12-26 — A scan shows its points as it runs (surface map stage 3b, Codex R825 Q825-E3)
+
+**What was open.** A scan takes minutes and showed nothing until its end. Which points touched nothing stood in the message alone, as a number.
+
+**Decision.** The Scan step shows the grid from above: every point with its height as it comes, the next one, the time left from the pace of the points seen, and a red cross where nothing was touched. A stopped scan marks its step and, with missed points, the grid; "Change Grid" leads there.
+
+**Whose file it is.** The scan's file grows line by line and does not say whose run it is; the last scan's file stands there until the routine opens its own. So the attempt is noted when its CALL is written, with the file that was there then. A file is this run's only when it is another one and has the grid that was asked for. What became of it is what became of that file, never that a map exists.
+
+**Rejected.** A marker sent from the routine per point: each one goes through the error channel, which floods. Reading the file in the status cycle: a disk that does not answer would hold the status. Counting the map's points: an old map would show a new attempt as complete.
+
+**Limits.** A scan started by hand (MDI) or from another program is not followed. When it is not known which file was there (a scan started within the first look at the folder), the first file seen counts as the old one.
+
+**Tests.** `test_scan_run.py`, `scanRun.test.ts`, `surfaceGuide.test.ts`, `surface-guide.spec.ts`.
