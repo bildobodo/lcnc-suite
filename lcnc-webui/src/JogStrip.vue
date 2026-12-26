@@ -303,9 +303,17 @@ const pageOptions = computed<ChoiceOption<JogPage>[]>(() => [
 // buttons give that back, or the step's two rows no longer fit (touch, landscape).
 const blockGap = computed(() => (paged.value ? "stack-micro" : "stack-tight"));
 function turnPage(v: JogPage) {
-  emit("navigate");
+  if (v !== page.value) emit("navigate");
   chosenPage.value = v;
 }
+// The page went by itself (another machine): a key focused on it is hidden
+// now, and on the page's body an arrow jogs — the choice takes the focus.
+const pagesRef = ref<HTMLElement>();
+watch(page, () => {
+  if (!pagesRef.value?.contains(document.activeElement)) return;
+  const strip = pagesRef.value.closest(".stripSection");
+  void nextTick(() => strip?.querySelector<HTMLElement>('.pageChoice [role="radio"][tabindex="0"]')?.focus());
+}, { flush: "pre" });
 
 // ─── XY grid square sizing (aspect-ratio unreliable in flex) ──
 // Measures the PARENT row (.jogBtns) and applies the same value to both
@@ -571,7 +579,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
     <div class="sub row-tight jogHead">Jog<span v-if="jointOn" class="jogNote text-warn" :title="jointJogNote(jointJog)">· {{ jointJogNote(jointJog) }}</span><HelpIcon v-if="jointOn" label="Jogging before homing">{{ jointJogHelp(jointJog) }}</HelpIcon>
       <ChoiceGroup v-if="paged" class="pageChoice" label="Jog axes" activation="auto" :options="pageOptions" :modelValue="page" @choose="turnPage" /></div>
     <div class="jogContent row-sections">
-      <div class="jogPages" :class="paged ? 'paged' : 'row-sections'">
+      <div ref="pagesRef" class="jogPages" :class="paged ? 'paged' : 'row-sections'">
       <div ref="jogBtnsRef" class="jogBtns row-sections" :class="{ pageOff: page !== 'xyz' }">
         <div v-if="hasXyPad" class="xyWrap" :style="xySize ? { width: xySize + 'px', height: xySize + 'px' } : undefined">
           <div class="xyGrid">
@@ -864,7 +872,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
      see the isPortrait watcher), so this rule is the only width source. */
   .xyWrap   { flex: 0 0 100%; width: 100%; aspect-ratio: 1; height: auto; }
 
-  .jogPages { display: grid; grid-template: auto / minmax(0, 1fr); }
+  .jogPages, .jogPages.paged { display: grid; grid-template: auto / minmax(0, 1fr); }
   .jogBtns  { display: grid; grid-template-columns: repeat(4, 1fr); }
   .xyWrap   { grid-column: 1 / -1; }
   /* Arrow + label + button padding need more than the former fixed 48px.

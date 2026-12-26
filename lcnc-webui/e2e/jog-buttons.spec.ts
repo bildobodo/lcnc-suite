@@ -43,7 +43,18 @@ for (const [name, set] of [["XYZABCUVW", NINE], ["XYZAC", XYZAC]] as const) {
       permissions: perms(), permission_reasons: {} } });
     await expect(page.locator(".pill.armed")).toHaveCount(1);
     const strip = page.locator('[data-strip="jog"]');
+    const pages = strip.getByRole("radiogroup", { name: "Jog axes", exact: true });
+    const names: string[] = [];
+    let shown = "";
     for (const [letter, index] of set) {
+      // each axis on its group's page (jog pages, 2026-12-26)
+      const group = ["XYZ", "ABC", "UVW"].find((g) => g.includes(letter))!;
+      if (group !== shown) {
+        shown = group;
+        await pages.getByRole("radio", { name: set.map(([l]) => l).filter((l) => group.includes(l)).join(" "), exact: true }).click();
+        names.push(...await strip.getByRole("button").evaluateAll((els) =>
+          els.map((e) => (e.checkVisibility({ visibilityProperty: true }) ? e.textContent ?? "" : "").trim()).filter((t) => /^[A-Z][+-]$/.test(t))));
+      }
       for (const [dir, sign] of [["+", 1], ["-", -1]] as const) {
         const label = `${letter}${dir}`;
         const btn = strip.getByRole("button", { name: label, exact: true });
@@ -67,8 +78,6 @@ for (const [name, set] of [["XYZABCUVW", NINE], ["XYZAC", XYZAC]] as const) {
       }
     }
     // the strip has no single-axis jog button beyond the fixture's letters
-    const names = await strip.getByRole("button").evaluateAll((els) =>
-      els.map((e) => (e.textContent ?? "").trim()).filter((t) => /^[A-Z][+-]$/.test(t)));
     expect([...names].sort()).toEqual(set.flatMap(([l]) => [`${l}+`, `${l}-`]).sort());
   });
 }

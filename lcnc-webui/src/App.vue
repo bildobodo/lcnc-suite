@@ -97,7 +97,7 @@ import { deviceInfo } from "./defaults";
 import { connectionEpoch, onStatusAdopted, statusReceiptOf } from "./ws/statusStore";
 import { jogDirectionRefusal, softLimitBanner, type JointJog, type LimitStateEntry, type MoveOffState } from "./jointJog";
 import { forceStopAllJogs, initJogPointerSafety, destroyJogPointerSafety, activeJogKeys } from "./useJogPointers";
-import { endAllLeases } from "./jogLease";
+import { endAllLeases, liveLeaseIds } from "./jogLease";
 import {
   INTERP_IDLE, INTERP_READING, INTERP_PAUSED, INTERP_WAITING,
   TRAJ_MODE_FREE, TRAJ_MODE_TELEOP, TASK_MODE_MANUAL,
@@ -830,7 +830,8 @@ function openMdiSession() {
 // tab, the jog strip's page AND the Probing procedure (grid or narrow select) — the procedure used
 // to keep jogging until the keyup (implementation review round 4, UI-DI11).
 function stopJogOnNavigation() {
-  if (keyboardJogActive.value || activeJogKeys.size > 0) stopAllJog();
+  // a stick or a D-pad key held is a lease alone: it counts too
+  if (keyboardJogActive.value || activeJogKeys.size > 0 || liveLeaseIds().length > 0) stopAllJog();
 }
 watch(activeTab, (tab) => {
   lockTextSessionIf(EDITOR_OWNER, tab !== "gcode");
