@@ -923,15 +923,13 @@ class StatusRuntime:
         """Re-resolve the var-file path on next use (reconnect, P2.1)."""
         self._var_file_path_cache = (None, None)
 
-    def mark_var_file_written(self, path: str) -> None:
-        """The GATEWAY just wrote the var file (provenance rows, probe vars).
+    def mark_var_file_written(self, path: str, at: Optional[float]) -> None:
+        """The GATEWAY just wrote the var file (provenance rows, probe vars);
+        `at`: its time since, read by the caller (never on the loop).
         Adopt its new mtime so the next poll does not reseed all nine axis
         rows from disk — those disk rows are the shutdown-stale values and
         would clobber a row the gateway seeded from the live datum."""
-        try:
-            at = self._wcs_var_file_mtime = os.path.getmtime(path)
-        except OSError:
-            at = self._wcs_var_file_mtime = None
+        self._wcs_var_file_mtime = at
         with self._var_lock:
             if at is not None and self._var_ahead is not None:
                 # our write carries the file's old rows on: still behind

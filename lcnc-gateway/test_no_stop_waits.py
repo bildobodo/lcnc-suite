@@ -1,0 +1,423 @@
+"""No stop waits for a file (3b-3, Codex R827): a command that works on a file
+opens the command lock's door for it. Here a stop of another page comes in
+at EVERY door of every command that has one — and what the command had not
+sent by then never goes out. Composition: each way runs in the case of the
+module that knows its machine, made anew for every door."""
+import ast
+import asyncio
+import contextlib
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import fake_linuxcnc
+from link_fixture import current
+linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
+import gateway  # noqa: E402
+import test_cal_gateway as cal  # noqa: E402
+import test_g30  # noqa: E402
+import test_macros_gateway as macros  # noqa: E402
+import test_start_ask_gateway as starts  # noqa: E402
+import test_tool_load_gateway as loads  # noqa: E402
+from command_lock import CommandLock  # noqa: E402
+from command_policy import STOP_COMMANDS  # noqa: E402
+
+CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
+
+#: what a controller is sent that a stop forbids to follow it
+STARTS = {"mdi", "auto", "program_open", "load_tool_table", "reset_interpreter", "mode", "task_plan_synch", "jog"}
+
+
+class _Ask(starts.StartAskBase):
+    def runTest(self):
+        pass
+
+    def message(self, cmd, **more):
+        return {"cmd": cmd, **more}
+
+
+class _Macro(macros.RunMacro):
+    __test__ = False
+
+
+class _Load(loads._Load):
+    def runTest(self):
+        pass
+
+
+class _G30(test_g30._G30Case):
+    def runTest(self):
+        pass
+
+
+class _Cal(cal._Base):
+    def runTest(self):
+        pass
+
+    def drive(self, coro):
+        """Beside the poller; a routine reads from its call on."""
+        self.stat.interp_state = linuxcnc.INTERP_IDLE
+
+        def reads(text):
+            if text.startswith("O<"):
+                self.stat.interp_state = linuxcnc.INTERP_READING
+        self.cmd.on_mdi = reads
+        return self.run_async(coro)
+
+
+@contextlib.contextmanager
+def made(cls, name="runTest"):
+    case = cls(name)
+    case.setUp()
+    try:
+        yield case
+    finally:
+        case.doCleanups()
+
+
+def program(case):
+    return {"file": case.prog, "version": 10, "source": gateway.program_source(case.prog), "program_id": case.pid}
+
+
+class TestAStopAtEveryDoor(unittest.TestCase):
+
+    def run_it(self, case, msg, at=None):
+        """The command beside a stop at its door number `at`: its reply, the
+        stop's and what had gone out before it, what went out after it, and
+        how many doors."""
+        page, other = (getattr(case, "writer", None) or gateway.ClientState(ip="a", ws=None, armed=True),
+                       gateway.ClientState(ip="b", ws=None, armed=True))
+        doors, real, sent, stopped = [0], CommandLock.lent, [], {}
+
+        async def arrive(client, what):
+            gateway._write_right.set(gateway._receipt_right(client, what["cmd"]))
+            return await gateway.handle_command(what, True, client.conn_key)
+
+        @contextlib.asynccontextmanager
+        async def lent(lock):
+            async with real(lock):
+                if doors[0] == at:
+                    stopped["reply"] = await asyncio.wait_for(asyncio.create_task(arrive(other, {"cmd": "abort"})), 5)
+                    stopped["before"] = [n for n, _a in sent]
+                    sent.clear()
+                doors[0] += 1
+                yield
+
+        async def go():
+            return await asyncio.create_task(arrive(page, msg))
+        cmd = gateway._link.cmd
+
+        def seen(name, fn):
+            def call(*a):
+                sent.append((name, a))
+                return fn(*a)
+            return call
+
+        def aborted():
+            cmd.serial += 1
+        calls = {n: seen(n, getattr(cmd, n)) for n in STARTS if hasattr(cmd, n)}
+        gateway._cmd_lock = gateway._var_file_lock = gateway._source_lock = None
+        gateway._shared_status = starts._payload(inpos=True, current_vel=0.0)
+        with mock.patch.dict(gateway._clients, {811: page, 812: other}), mock.patch.object(CommandLock, "lent", lent), \
+                mock.patch.multiple(cmd, create=True, abort=getattr(cmd, "abort", aborted), **calls):
+            page.armed_link = other.armed_link = gateway.link()
+            reply = getattr(case, "drive", asyncio.run)(go())
+        return reply, stopped, sent, doors[0]
+
+    def sweep(self, cls, make, name="runTest", held=lambda reply, _before: reply["ok"] is False, before=lambda case: None,
+              more=lambda case: [], may=()):
+        """`may`: what may still go out once the command's own effect had (it
+        proves that effect, and moves nothing)."""
+        with made(cls, name) as case:
+            before(case)
+            reply, _none, sent, doors = self.run_it(case, make(case))
+            self.assertTrue(reply["ok"], reply)
+            self.assertTrue(sent + more(case), "it sends something, or the sweep proves nothing")
+            self.assertGreater(doors, 0)
+        for at in range(doors):
+            with self.subTest(door=at), made(cls, name) as case:
+                before(case)
+                reply, stop, sent, _n = self.run_it(case, make(case), at)
+                self.assertTrue(stop["reply"]["ok"], stop)
+                self.assertEqual([n for n, _a in sent if not (stop["before"] and n in may)] + more(case), [], reply)
+                self.assertTrue(held(reply, stop["before"]), reply)
+                if reply["ok"] is False:
+                    self.assertEqual(reply["error"], gateway.STOP_FIRST_PRESS, "it says why")
+        return doors
+
+    def test_an_mdi_line(self):
+        self.sweep(_Ask, lambda c: {"cmd": "mdi", "text": "G0 X1"})
+
+    def test_a_program_start(self):
+        """… and it leaves no run and no claim behind (Codex R827 Q1)."""
+        def held(reply, before):
+            run = gateway._run_basis
+            self.assertIsNone(run, "a stop during its file work: no record at all")
+            self.assertEqual([c.state for c in gateway._source_claims if c.state != "unsent"], [])
+            return reply["ok"] is False
+
+        def fresh(case):
+            gateway._run_basis = None
+        self.sweep(_Ask, lambda c: {"cmd": "cycle_start", **program(c)}, held=held, before=fresh)
+
+    def test_a_run_from_line(self):
+        """Up to its acceptance; the sequence behind it takes the lock step by
+        step and asks for each of its own writes."""
+        def job(case):
+            return {"cmd": "auto_run", "line": 2, "safe_z": True, "attempt": 1, "check": {"calc": "none"}, **program(case)}
+
+        def asked(case):
+            case.consent, case.started = {"ask_id": case.send(job(case))["ask"]["ask_id"], "kind": "unchecked"}, []
+            case.enterContext(mock.patch.object(gateway, "_rfl_start", lambda *_a, **k: (
+                case.started.append("sequence"), gateway._rfl_current.update({"seq_id": 77, "attempt": k["start_ctx"].attempt}))))
+        self.sweep(_Ask, lambda c: {**job(c), "consent": c.consent}, before=asked, more=lambda c: c.started)
+
+    def test_a_load(self):
+        with mock.patch.object(gateway, "get_nc_files_dir", lambda: "/tmp"), \
+                mock.patch.object(gateway, "validate_path_within", lambda *_a: True):
+            self.sweep(_Ask, lambda c: {"cmd": "load_file", "path": c.prog})
+
+    def test_a_macro(self):
+        self.sweep(_Macro, lambda c: {"cmd": "run_macro", "name": "face_top", "args": [1.5, 400],
+                                      "revision": macros.rev(macros.FACE)},
+                   name="test_the_built_line_runs_after_a_forced_mode_switch")
+
+    def test_a_calibration_run(self):
+        self.sweep(_Cal, lambda c: {"cmd": "probe_run", "routine": cal.ROUTINE, "vars": cal.CAL})
+
+    def test_a_probing_cycle(self):
+        self.sweep(_Cal, lambda c: {"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": {"3014": 99, "3015": 20}})
+
+    def test_a_line_with_its_values(self):
+        self.sweep(_Cal, lambda c: {"cmd": "mdi", "text": "T5 M600", "vars": {"3014": 99, "3015": 20}})
+
+    def test_a_calibration_s_result(self):
+        """Stored, it is applied whatever follows; the machine gets it only if
+        no stop came — and the reply says of each what is (Codex R827 Q3)."""
+        now = []
+
+        def ready(case):
+            case.run_ = case.offered()
+            now[:] = [case]
+
+        def held(reply, before):
+            self.assertEqual(reply["ok"], now[0].rec()["value"] == 0.0712, reply)
+            return reply["ok"] is False or before or (
+                reply["machine"]["outcome"], reply["machine"]["why"]) == ("saved_not_written", gateway.STOP_FIRST_PRESS)
+        self.sweep(_Cal, lambda c: {"cmd": "cal_apply", "run": c.run_, "value": 0.0712}, held=held, before=ready)
+
+    def test_a_tool_s_edit(self):
+        """Up to the new table a stop holds the edit back, whole. From there on
+        the table's reload and its library follow it, stop or not: LinuxCNC and
+        the file would part otherwise, and neither moves anything."""
+        ends = []
+        for at in [None, *range(5)]:
+            with self.subTest(door=at), made(_Load) as case:
+                case.fresh()
+                old = case.table.read_bytes()
+                edit = {"cmd": "save_tool", "tool_number": 5, "expected": case.expect(5), "Z": 51.0}
+                reply, stop, sent, doors = self.run_it(case, edit, at)
+                self.assertGreaterEqual(doors, 2)
+                written = case.table.read_bytes() != old
+                self.assertEqual(reply["ok"], written, reply)
+                if at is not None and at < doors:
+                    self.assertTrue(stop["reply"]["ok"], stop)
+                gone = stop.get("before", []) + [n for n, _a in sent]
+                self.assertEqual(gone, ["load_tool_table"] if written else [], reply)
+                ends.append(written)
+        self.assertEqual(ends[:3], [True, False, False], "a stop before the new table: nothing written")
+        self.assertTrue(all(ends[3:]))
+
+    def test_the_stored_g30(self):
+        self.sweep(_G30, lambda c: {"cmd": "set_g30", "values": {"x": 120.0}, "based_on": c.stored()},
+                   may=("task_plan_synch",), held=lambda r, before: r["ok"] is ("mdi" in before))
+        self.sweep(_G30, lambda c: {"cmd": "read_g30"}, 
+                   held=lambda r, before: r.get("confirmed") is True or not before)
+
+    def test_a_tool_table_taken_from_its_file(self):
+        self.sweep(_Load, lambda c: c.message(), before=lambda c: (c.fresh(), c.hand_edit()))
+
+
+class TestTheInstallationsFacts(unittest.TestCase):
+    """What a command needs of the INI, the start record and the settings is
+    read once per Link, beside the lock (gateway._command_facts)."""
+    COLD_FACTS = True
+
+    class Ini:
+        FACTS = {("KINS", "KINEMATICS"): "trivkins", ("TRAJ", "LINEAR_UNITS"): "mm", ("TRAJ", "COORDINATES"): "XYZ",
+                 ("EMCMOT", "SERVO_PERIOD"): "1000000", ("RS274NGC", "PARAMETER_FILE"): "none.var"}
+
+        def __init__(self, _path):
+            pass
+
+        def find(self, section, key):
+            return self.FACTS.get((section, key))
+
+        def findall(self, *_a):
+            return []
+
+    def cold(self, case):
+        case.enterContext(mock.patch.object(gateway, "_ini_open", self.Ini))
+        st = current().stat
+        st.ini_filename, st.kinematics_type = str(Path(case.prog).with_name("m.ini")), linuxcnc.KINEMATICS_IDENTITY
+        with gateway._link_lock:
+            gateway._clear_session_caches()
+        gateway._coord_cfg = None
+
+    def counted(self, case, msgs):
+        reads, real = [], gateway._command_facts
+
+        def facts():
+            door = gateway._get_cmd_lock()._open
+            real()
+            reads.append(door and gateway._facts_in_memory())       # all of them, here
+        gateway._shared_status = starts._payload(inpos=True, current_vel=0.0)
+        gateway._cmd_lock = None
+
+        async def go():
+            return [await gateway.handle_command(m, True, case.key) for m in msgs]
+        with mock.patch.object(gateway, "_command_facts", facts):
+            return asyncio.run(go()), reads
+
+    def test_read_once_and_with_the_door_open(self):
+        with made(_Ask) as case:
+            self.cold(case)
+            replies, reads = self.counted(case, [{"cmd": "mdi", "text": "G0 X1"}, {"cmd": "mdi", "text": "G0 X2"}])
+            self.assertEqual(([r["ok"] for r in replies], reads), ([True, True], [True]), replies)
+            self.assertTrue(gateway._facts_in_memory())
+
+    def test_anew_on_another_link(self):
+        with made(_Ask) as case:
+            self.cold(case)
+            self.counted(case, [{"cmd": "mdi", "text": "G0 X1"}])
+            self.assertTrue(gateway._facts_in_memory())
+            with mock.patch.dict(gateway._coord_cfg, seq=gateway._link.seq - 1):
+                self.assertFalse(gateway._facts_in_memory(), "the coordinate facts are the link's before")
+
+    def test_a_stop_asks_for_none(self):
+        for cmd in ("abort", "cycle_pause", "spindle_stop", "jog_stop"):
+            with self.subTest(cmd=cmd), made(_Ask) as case:
+                self.cold(case)
+                msg = {"cmd": cmd, **({"axis": 0} if cmd == "jog_stop" else {})}
+                with mock.patch.object(type(case.cmd), "abort", lambda _s: None, create=True):
+                    _replies, reads = self.counted(case, [msg])
+                self.assertEqual(reads, [])
+
+
+class TestFileWorkEndsUnderItsLock(unittest.IsolatedAsyncioTestCase):
+    async def test_a_cancel_waits_for_the_thread(self):
+        """… or the next command would work on a file still being written."""
+        gateway._cmd_lock = None
+        lock, go, log = gateway._get_cmd_lock(), threading.Event(), []
+
+        def work():
+            go.wait(5)
+            log.append("written")
+
+        async def holder():
+            async with lock:
+                await gateway._beside(work)
+
+        async def after():
+            async with lock:
+                log.append("the next command")
+        first = asyncio.create_task(holder())
+        await asyncio.sleep(0.02)
+        then = asyncio.create_task(after())
+        for _ in range(2):
+            first.cancel()
+            await asyncio.sleep(0.02)
+        self.assertEqual((log, first.done()), ([], False))
+        go.set()
+        await asyncio.gather(first, then, return_exceptions=True)
+        self.assertEqual(log, ["written", "the next command"])
+        self.assertTrue(first.cancelled())
+
+
+class TestEveryFileThreadHasItsDoor(unittest.TestCase):
+    """The gateway's threads: file work goes through the helpers that open the
+    door for whoever holds the lock. A thread made elsewhere holds up a stop
+    if a command waits for it — each of those is named with who waits."""
+    HELPERS = {"_in_command_thread": "the write itself", "_in_write_status": "opens the door for files",
+               "_beside": "opens it", "_var_file_thread": "opens it"}
+    NO_COMMAND = {
+        "_estop_loop_check_once", "_watch_without_a_page", "_look_at_scan", "_status_poller", "_in_page_pool",
+        "_in_settings_write", "_confirm_tool_write", "_observe_tool_load", "_tool_table_watch_loop",
+        "_camera_switched_off", "_cal_migrate_once", "ws_endpoint",
+        # HTTP routes, before or without the command lock
+        "_atomic_stream_write", "list_macros_route", "get_macro", "_macro_read_or_raise", "put_macro", "upload_macro",
+        "delete_macro", "get_tool_table", "import_tool_library", "apply_tool_library_import", "_halshow_topology",
+        "get_g30", "camera_stream", "camera_status"}
+    #: opened by hand, around the whole sequence
+    BY_HAND = {"_cmds_files_and_probing": "async with _get_cmd_lock().aside():"}
+
+    def test_each_is_one_of_them(self):
+        source = Path(gateway.__file__).read_text()
+        found = {}
+
+        def walk(node, name):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and name is None:
+                name = node.name
+            if isinstance(node, ast.Attribute) and node.attr in ("to_thread", "run_in_executor"):
+                found.setdefault(name, []).append(node.lineno)
+            for child in ast.iter_child_nodes(node):
+                walk(child, name)
+        for top in ast.parse(source).body:
+            walk(top, None)
+        known = set(self.HELPERS) | self.NO_COMMAND | set(self.BY_HAND)
+        self.assertEqual({k: v for k, v in found.items() if k not in known}, {},
+                         "file work of a command goes through _beside")
+        self.assertEqual(known - set(found), set(), "no thread there any more")
+        lines = source.splitlines()
+        for name, door in self.BY_HAND.items():
+            self.assertEqual(len(found[name]), 1, name)
+            at = found[name][0]
+            self.assertIn(door, "\n".join(lines[at:at + 12]), name)
+
+
+class _Kept:
+    """The settings store's lock in another thread's hands for good."""
+    def __enter__(self):
+        raise AssertionError("a stop asked for the settings store")
+
+    def __exit__(self, *_exc):
+        pass
+
+
+class TestTheStops(unittest.TestCase):
+    """What a holder keeps while its door is open is nothing a stop asks for:
+    else both wait for ever (Codex R827)."""
+
+    def test_no_stop_waits_for_the_holders_other_locks(self):
+        for stop in sorted(STOP_COMMANDS - {"jog_stop", "jog_stop_multi"}):
+            with self.subTest(stop), made(_Ask) as _case:
+                client = gateway.ClientState(ip="b", ws=None, armed=True)
+                client.armed_link = gateway.link()
+
+                async def go(cmd=stop, page=client):
+                    gateway._cmd_lock = gateway._var_file_lock = gateway._source_lock = gateway._cal_lock = None
+                    held = (gateway._get_var_file_lock(), gateway._get_source_lock(), gateway._get_cal_lock())
+                    for one in held:
+                        await one.acquire()
+                    lock = gateway._get_cmd_lock()
+
+                    async def arrive():
+                        gateway._write_right.set(gateway._receipt_right(page, cmd))
+                        return await gateway.handle_command({"cmd": cmd}, True, page.conn_key)
+                    async with lock, lock.lent():
+                        reply = await asyncio.wait_for(asyncio.create_task(arrive()), 5)
+                    for one in held:
+                        one.release()
+                    return reply
+                gateway._shared_status = starts._payload()
+                with mock.patch.dict(gateway._clients, {812: client}), \
+                        mock.patch.object(gateway, "_hal_send", lambda *_a, **_k: None), \
+                        mock.patch.object(gateway, "_estop_hold", gateway._estop_hold), \
+                        mock.patch.object(gateway._settings_store, "_lock", _Kept()), \
+                        mock.patch.object(gateway._settings_store, "switching", 1):
+                    self.assertIn("ok", asyncio.run(go()))
+
+
+if __name__ == "__main__":
+    unittest.main()

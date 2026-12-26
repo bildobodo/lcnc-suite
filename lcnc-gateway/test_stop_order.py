@@ -1650,8 +1650,10 @@ class TestTwoPagesAtTheLock(_Wire):
     def test_a_line_that_starts_the_spindle(self):
         x, m, s = self.triple(MDI, {"cmd": "mdi", "text": "M3 S100"}, OFF, {"task_mode": linuxcnc.MODE_MDI},
                               lambda *_a: {})
-        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gateway.STOP_FIRST_PRESS))
-        self.assertNotIn(("M3 S100",), [a for _n, a, _k in self.cmd.calls])
+        # the line before it had not gone out either: it read its macro files
+        # (REMAP, the called routines) with the door open, and the stop passed (3b-3)
+        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (False, True, False, gateway.STOP_FIRST_PRESS))
+        self.assertEqual([a for n, a, _k in self.cmd.calls if n == "mdi"], [])
 
     def test_a_program_that_goes_on(self):
         def follow(name, args):

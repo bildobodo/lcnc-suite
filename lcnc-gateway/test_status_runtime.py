@@ -389,9 +389,9 @@ class TestPollStatus(unittest.TestCase):
             f.write("5221\t0.0\n")
             path = f.name
         try:
-            rt.mark_var_file_written(path)
+            rt.mark_var_file_written(path, os.path.getmtime(path))
             self.assertEqual(rt._wcs_var_file_mtime, os.path.getmtime(path))
-            rt.mark_var_file_written(path + ".missing")
+            rt.mark_var_file_written(path + ".missing", None)
             self.assertIsNone(rt._wcs_var_file_mtime)
         finally:
             os.remove(path)
@@ -418,7 +418,7 @@ class TestPollStatus(unittest.TestCase):
                          "only what the file cannot know stays")
         # the gateway's own write carries the old row on
         self._var(1.0, 2.0, 5.0)
-        rt.mark_var_file_written(self.var)
+        rt.mark_var_file_written(self.var, os.path.getmtime(self.var))
         rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch)
         self.assertEqual(rt.wcs_cache[0]["x"], 8.0)
         # the next synch knows it all, and so does every file after it

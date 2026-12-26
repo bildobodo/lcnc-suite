@@ -20,7 +20,7 @@ import threading
 import hmac
 from dataclasses import dataclass
 from urllib.parse import urlsplit
-from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
+from typing import Mapping, Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 #: M1 (machine day 2026-12-05, Codex R585 MT-I93): a progress witness the
 #: preview worker installs (gcode_parse_worker.progress) so its long
@@ -558,17 +558,20 @@ class LoadedProgram:
         attempt = self._attempt
         return attempt.path if attempt is not None and raw == attempt.raw else None
 
-    def request_load(self, path, now, before=None, gen=None):
+    def request_load(self, path, now, before=None, gen=None, names: Optional[Mapping[str, Optional[str]]] = None):
         """A load's open BEGINS — called right before it, in its write thread
         (gateway `_program_began`), never earlier: only a status read from
         here on can show this load (Codex R701 MT-I150; `now`, as `update`'s,
         is monotonic). `before` = STAT.file read there (FILE_UNREAD: it could
         not be), `gen` its own program generation. Its handler owes it
-        `open_answered`."""
-        canon = canonical_path(path)
+        `open_answered`. `names`: the canonical paths resolved before the
+        write, by name — then no disk is asked here, and an open file they do
+        not hold counts as unread."""
+        canon = canonical_path(path) if names is None else names.get(path)
         if canon is None:
             raise ValueError("request_load needs the program's path")
-        was = before if before is FILE_UNREAD else canonical_path(before or None)
+        was = (before if before is FILE_UNREAD else canonical_path(before or None) if names is None
+               else names.get(before, FILE_UNREAD) if before else None)
         self._begin(_LoadAttempt(canon, path, now, was, gen, now + LOAD_ANSWER_CAP_S))
 
     @_one_change_at_a_time

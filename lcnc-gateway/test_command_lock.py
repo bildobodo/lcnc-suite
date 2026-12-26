@@ -206,6 +206,102 @@ class TestLent(_Case):
         self.assertFalse(self.lock.locked())
 
 
+class TestTheDoorIsTheHoldersOwn(_Case):
+    """`aside` and `by`: file work opens the door only for the task that has
+    the turn — bound to the task, not to its context, which every child
+    inherits (Codex R827 on 3b-3)."""
+
+    async def beside(self, during=None):
+        async with self.lock.aside():
+            if during is not None:
+                await during()
+
+    async def test_the_holder_lets_a_stop_in_and_no_other_command(self):
+        s, c = None, None
+
+        async def during():
+            nonlocal s, c
+            s, c = self.job("s", True), self.job("c")
+            self.free("s", "c")
+            await self.steps()
+            self.log.append("work done")
+        async with self.lock:
+            await self.beside(during)
+            self.log.append("goes on")
+        await asyncio.gather(s, c)
+        self.assertEqual(self.log, ["s", "-s", "work done", "goes on", "c", "-c"])
+
+    async def test_its_child_opens_nothing(self):
+        async def child():
+            self.assertFalse(self.lock.mine())
+            await self.beside(self.steps)
+        async with self.lock:
+            self.assertTrue(self.lock.mine())
+            s = self.job("s", True)
+            self.free("s")
+            await asyncio.create_task(child())
+            self.assertEqual(self.log, [], "a job of its own lets nobody in")
+        await s
+
+    async def test_a_child_left_over_opens_not_the_next_ones_door(self):
+        go = asyncio.Event()
+
+        async def child():
+            await go.wait()
+            await self.beside(self.steps)
+        async with self.lock:
+            left = asyncio.create_task(child())
+        async with self.lock:
+            s = self.job("s", True)
+            self.free("s")
+            go.set()
+            await left
+            self.assertEqual(self.log, [])
+        await s
+
+    async def test_the_step_it_waits_for_works_in_its_place(self):
+        async def step():
+            self.assertTrue(self.lock.mine())
+            await self.beside(self.steps)
+        async with self.lock:
+            self.job("s", True)
+            self.free("s")
+            task = asyncio.create_task(step())
+            with self.lock.by(task):
+                self.assertFalse(self.lock.mine())
+                await task
+            self.assertTrue(self.lock.mine(), "it has the turn again")
+            self.assertEqual(self.log, ["s", "-s"])
+        self.assertFalse(self.lock.mine())
+
+    async def test_whoever_has_no_turn_hands_none_on(self):
+        async def step():
+            self.assertFalse(self.lock.mine())
+        a = self.job("a")
+        await self.steps()
+        task = asyncio.create_task(step())
+        with self.lock.by(task):
+            await task
+        self.free("a")
+        await a
+
+    async def test_a_stop_that_is_in_opens_nothing_further(self):
+        async def stop():
+            async with self.lock.stop() as guest:
+                self.assertEqual((guest, self.lock.mine()), (True, False))
+                t = self.job("t", True)
+                self.free("t")
+                await self.beside(self.steps)
+                self.assertEqual(self.log, [], "one stop at a time")
+                return t
+        async with self.lock:
+            async with self.lock.aside():
+                t = await asyncio.create_task(stop())
+                await self.beside(self.steps)       # its own door stands open already
+        await t
+        self.assertEqual(self.log, ["t", "-t"])
+
+
 class TestAStopKnowsHowItCameIn(_Case):
     """`as guest`: before its turn, so it has passed whoever came before it
     (Codex R705 MT-I163, R706)."""

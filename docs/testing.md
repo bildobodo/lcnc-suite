@@ -1375,6 +1375,21 @@ For a focused rerun, repeat `--gate NAME` with names such as `live-parity` or
 `twp_touchoff_check`. These reports say `scope: partial` and list omitted gates;
 they are not a substitute for the full acceptance record.
 
+## No stop waits for a file (3b-3)
+
+`lcnc-gateway/test_no_stop_waits.py` runs each way that has file work — an MDI
+line with and without values, a start, a run from line, a load, a macro, a
+probing cycle, a calibration and its result, a tool edit, G30, a table load —
+once to count its doors, then once per door with another page's Abort coming in
+right there: nothing goes out afterwards that had not before, and the reply says
+the stop's reason. The edit is told apart by its file: held back up to the new
+table, whole from there on. A source guard names every thread of the gateway
+that opens no door with who waits for it; a run with the parameter file's, the
+sources' and the calibration's locks held shows that no stop asks for one.
+`test_command_lock.py` holds the lock's own rules. A class with
+`COLD_FACTS = True` starts without the installation's facts in memory
+(`conftest.py` gives every other test a Link whose facts were read).
+
 ## Evidence and scope
 
 Each invocation creates a new `runlogs/test-suite/<timestamp>-<mode>/` directory

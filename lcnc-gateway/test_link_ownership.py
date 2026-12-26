@@ -271,7 +271,7 @@ class TheWritersOwnStatus(unittest.TestCase):
         """`fn(stat)` as a write's thread runs it."""
         return asyncio.run(gateway._in_write_status(gateway.link(), lambda: fn(gateway.link().stat)))
 
-    def test_a_connect_publishes_three_proven_channels(self):
+    def test_a_connect_publishes_four_proven_channels(self):
         restore_after(self)
         made = []
 
@@ -280,17 +280,18 @@ class TheWritersOwnStatus(unittest.TestCase):
                 super().__init__()
                 self.fails = len(made) in refusing
                 made.append(self)
-        for refusing in ((), (1,), (2,)):
+        for refusing in ((), (1,), (2,), (3,)):
             made.clear()
             with self.subTest(refusing=refusing), mock.patch.object(gateway.linuxcnc, "stat", Stat), \
                     mock.patch.object(gateway, "_nml_connectable", lambda: True):
                 self.assertEqual(gateway.try_connect_lcnc(), not refusing)
-                self.assertEqual([s.polls for s in made], [1, 1, 0 if refusing == (1,) else 1])
+                self.assertEqual([s.polls for s in made], [1] * (refusing[0] + 1 if refusing else 4)
+                                 + [0] * (3 - refusing[0] if refusing else 0))
                 if refusing:
                     self.assertIsNone(gateway._link, "half a connection is none")
                 else:
                     lk = gateway._link
-                    self.assertEqual([lk.status, lk.write_status, lk.watch_status], made)
+                    self.assertEqual([lk.status, lk.write_status, lk.watch_status, lk.file_status], made)
 
     def test_the_first_read_polls_once_and_what_changes_later_waits_for_a_poll(self):
         def fn(st):
@@ -421,7 +422,7 @@ class TheWritersOwnStatus(unittest.TestCase):
         conn = gateway.link()
 
         def seen():
-            return conn.stat is conn.status, conn.write_status_lock.locked()
+            return conn.stat is conn.status, conn.write_status_lock.locked() or conn.file_status_lock.locked()
 
         def refused():
             raise gateway._WriteRefused("no")
@@ -439,7 +440,7 @@ class TheWritersOwnStatus(unittest.TestCase):
                     self.assertEqual(await after(), (True, False))
                 held = threading.Event()
                 job = asyncio.ensure_future(gateway._in_write_status(conn, held.wait, 5.0, on_cancel=held.set, files=files))
-                while not conn.write_status_lock.locked():
+                while not (conn.file_status_lock if files else conn.write_status_lock).locked():
                     await asyncio.sleep(0.001)
                 job.cancel()
                 with self.assertRaises(asyncio.CancelledError):
@@ -463,6 +464,34 @@ class TheWritersOwnStatus(unittest.TestCase):
             await asyncio.sleep(0)
         asyncio.run(go())
         self.assertEqual(seen, [False, True])
+
+    def test_a_stop_beside_a_file_write_reads_a_channel_of_its_own(self):
+        conn, seen = gateway.link(), {}
+        there, on = threading.Event(), threading.Event()
+
+        def files():
+            seen["file"] = conn.stat
+            there.set()
+            self.assertTrue(on.wait(5))
+            seen["still"] = conn.stat
+
+        async def go():
+            async with gateway._get_cmd_lock():
+                job = asyncio.ensure_future(gateway._in_write_status(conn, files, files=True))
+                with gateway._get_cmd_lock().by(job):
+                    while not there.is_set():
+                        await asyncio.sleep(0.001)
+                    async with gateway._get_cmd_lock().stop() as guest:
+                        seen["guest"] = guest
+                        await gateway._in_write_status(conn, lambda: seen.update(stop=conn.stat))
+                    on.set()
+                    await job
+        with mock.patch.object(gateway._trace, "emit") as said, mock.patch.object(gateway, "_cmd_lock", None):
+            asyncio.run(go())
+        self.assertTrue(seen["guest"])
+        self.assertIs(seen["still"], seen["file"])
+        self.assertEqual(len({id(seen["file"]), id(seen["stop"]), id(conn.status)}), 3)
+        self.assertNotIn("lcnc.write_status_in_use", [c.args[0] for c in said.call_args_list])
 
     def test_another_links_status_stays_the_shared_one(self):
         other = link_fixture.link_over(_CountedStat(), self.conn.cmd, self.conn.err, 1)

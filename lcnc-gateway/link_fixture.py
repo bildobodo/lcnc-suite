@@ -380,16 +380,16 @@ def raw_status(stat: Any) -> Any:
     return stat.raw if isinstance(stat, SharedStatus) else stat
 
 
-def _channels(stat: Any, cmd: Any = None) -> tuple[Any, Any, Any]:
-    """The three status channels of a Link over one fake, as in production."""
-    return SharedStatus(stat, cmd), OwnChannel(stat, cmd), OwnChannel(stat, cmd)
+def _channels(stat: Any, cmd: Any = None) -> tuple[Any, Any, Any, Any]:
+    """The four status channels of a Link over one fake, as in production."""
+    return SharedStatus(stat, cmd), OwnChannel(stat, cmd), OwnChannel(stat, cmd), OwnChannel(stat, cmd)
 
 
 def link_over(stat: Any, cmd: Any, err: Any, seq: int) -> gateway.Link:
     """A Link over the test's fakes."""
-    status, write_status, watch_status = _channels(stat, cmd)
-    return gateway.Link(status=status, write_status=write_status, watch_status=watch_status, cmd=cmd, err=err,
-                        pid=None, seq=seq)
+    status, write_status, watch_status, file_status = _channels(stat, cmd)
+    return gateway.Link(status=status, write_status=write_status, watch_status=watch_status, file_status=file_status,
+                        cmd=cmd, err=err, pid=None, seq=seq)
 
 
 def publish(stat: Any, cmd: Any = None, err: Any = None) -> Optional[gateway.Link]:

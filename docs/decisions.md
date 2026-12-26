@@ -13533,3 +13533,19 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What changes for the operator.** Right after a file is changed the guide says "Preview not ready", and "Not known" when the page could not read the new one.
 
 **Tests.** `surfaceCoverage.test.ts`.
+
+## 2026-12-26 — No stop waits for a file (admission package 3b-3, Codex R827)
+
+**What was open.** One command at a time uses LinuxCNC's channel, and a stop takes its turn like any other. While a command read or wrote a file, the channel was idle and the stop still waited: on a slow disk or a network share for as long as that took.
+
+**Decision.** Whoever holds the turn opens a door for the stops while it works on a file. Afterwards the command asks whether a stop has passed it, and then nothing more of it goes out. What is needed from a file for the write itself is read before the write.
+
+**What is finished all the same.** A tool table that is already replaced gets its reload and its library: otherwise the file and LinuxCNC would no longer say the same, and none of it moves the machine. Up to that moment a stop holds the edit back, and the page says so.
+
+**Rejected.** Letting every command in while another works on a file: what a command has begun must stay one step for the others. A time limit on the file: a write cut off in the middle is worse than one that takes long. Binding the door to the context: a job a command left behind would open the next command's door.
+
+**What changes for the operator.** On a fast disk nothing. An Abort during a tool edit or a start that is still reading its files ends it with "A stop came first — press again".
+
+**Still open.** The status poller's own look at files (3b-4).
+
+**Tests.** `test_no_stop_waits.py`, `test_command_lock.py`, `test_stop_order.py`, `test_link_ownership.py`.

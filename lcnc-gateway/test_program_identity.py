@@ -458,9 +458,9 @@ class TheLoadReplyNamesItsLoad(unittest.TestCase):
 
     def test_the_reply_names_the_generation_its_load_began_under(self):
         src = inspect.getsource(gateway._cmds_files_and_probing)
-        self.assertIn('begun = _program_began("load", abs_path)', src)
+        self.assertIn('begun = _program_began("load", abs_path, names)', src)
         self.assertIn('"program_id": f"{_TRIP_EPOCH}.{begun}"', src)
-        self.assertIn("_status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0])",
+        self.assertIn("_status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0], names=names)",
                       inspect.getsource(gateway._program_began))
 
 

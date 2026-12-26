@@ -86,6 +86,11 @@ def _no_host_nml_and_the_connection_as_found(request):
         gw._stop_limits = link_fixture.stop_limits_unbounded(stop_limits)
         status_basis = gw._status_basis
         gw._status_basis = link_fixture.basis_by_hand(status_basis)
+        # a Link whose installation facts were read by an earlier command: the
+        # thread beside the lock for the first one is a test's own (COLD_FACTS)
+        facts = gw._facts_in_memory
+        if not getattr(request.cls or request.module, "COLD_FACTS", False):
+            gw._facts_in_memory = lambda: True
         # a consumer failure a test caused never reaches another test's settle (MT-I67)
         gw._err_unsecured.clear()
         # an ON one test sent is no ON of the next, nor is a scan it let end
@@ -100,6 +105,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         gw._read_ini_config = read_ini
         gw._stop_limits = stop_limits
         gw._status_basis = status_basis
+        gw._facts_in_memory = facts
     gw = sys.modules.get("gateway")
     if gw is not None and "link_fixture" in sys.modules:
         import link_fixture

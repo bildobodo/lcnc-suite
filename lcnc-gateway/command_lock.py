@@ -14,6 +14,11 @@ and a command whose work is a FILE for the moment lets the stops in
   holder began (a table written, its reload still to come) stays one step for
   them. It goes on only once the stop that came in has left, however often it
   is cancelled meanwhile.
+- `async with lock.aside():` — the same for whoever may be asked for file work:
+  the holder's own task opens the door (or finds it open), any other task — a
+  background job the command began, a stop that is in as a guest — opens
+  nothing. `with lock.by(task):` — the holder waits for `task`, which works in
+  its place and is the holder until it is done.
 
 A stop that came in this way may write whatever a stop writes; the holder asks
 its own right again at its next write, as always (_cmd_blocking).
@@ -24,7 +29,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
-from typing import AsyncIterator, Deque, Optional, Tuple
+from typing import Any, AsyncIterator, Deque, Iterator, Optional, Tuple
 
 
 class CommandLock:
@@ -32,6 +37,9 @@ class CommandLock:
         self._held = False        # a command has its turn
         self._open = False        # … and the door open
         self._guest = False       # a stop is in
+        #: the task that has the turn: a command's children inherit its context,
+        #: never its turn (Codex R827 on the plan)
+        self._holder: Optional["asyncio.Task[object]"] = None
         #: who waits, in the order of arrival: the future that lets it in (its
         #: result: as a guest?), whether it is a stop, and one somebody asked for
         self._line: Deque[Tuple["asyncio.Future[bool]", bool, bool]] = collections.deque()
@@ -61,7 +69,7 @@ class CommandLock:
 
     def _leave(self, guest: bool) -> None:
         if not guest:
-            self._held = False
+            self._held, self._holder = False, None
         else:
             self._guest = False
             if self._left is not None and not self._left.done():
@@ -86,6 +94,7 @@ class CommandLock:
 
     async def acquire(self) -> None:
         await self._enter(False)
+        self._holder = asyncio.current_task()
 
     def release(self) -> None:
         self._leave(False)
@@ -100,10 +109,36 @@ class CommandLock:
     async def stop(self, errand: bool = False) -> AsyncIterator[bool]:
         """… the value: did it come in as a guest?"""
         guest = await self._enter(True, not errand)
+        if not guest:
+            self._holder = asyncio.current_task()
         try:
             yield guest
         finally:
             self._leave(guest)
+
+    def mine(self) -> bool:
+        """The task that asks has the turn itself."""
+        return self._holder is not None and self._holder is asyncio.current_task()
+
+    @contextlib.contextmanager
+    def by(self, task: "asyncio.Task[Any]") -> Iterator[None]:
+        """`task` works in the holder's place, which waits for its end inside."""
+        if not self.mine():
+            yield
+            return
+        me, self._holder = self._holder, task
+        try:
+            yield
+        finally:
+            self._holder = me
+
+    @contextlib.asynccontextmanager
+    async def aside(self) -> AsyncIterator[None]:
+        if self.mine() and not self._open:
+            async with self.lent():
+                yield
+        else:
+            yield
 
     @contextlib.asynccontextmanager
     async def lent(self) -> AsyncIterator[None]:

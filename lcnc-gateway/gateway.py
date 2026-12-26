@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import replace as _dc_replace
 from types import SimpleNamespace
-from typing import (AbstractSet, Any, AsyncIterator, Awaitable, Callable, Concatenate, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, Optional,
+from typing import (AbstractSet, Any, AsyncIterator, Awaitable, Callable, Concatenate, Coroutine, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, Optional,
                     ParamSpec, Sequence, Set, Tuple, TypeVar, Union, cast)
 from fastapi.staticfiles import StaticFiles
 import re
@@ -635,7 +635,7 @@ class Link:
     """One published connection: its channels and the instance it reached
     (None when it could not be identified). Identity is the Link object.
 
-    THREE status channels (Codex R695 MT-I145): `status` is shared — the
+    FOUR status channels (Codex R695 MT-I145): `status` is shared — the
     poller's thread and the event loop poll it, and a poll replaces every
     field at once; `write_status` belongs to the thread that writes to the
     machine (_write_status), whose last admission reads many fields one by
@@ -644,11 +644,14 @@ class Link:
     `linuxcnc.stat()` has its own channel and its own copy of the status
     (emcmodule.cc Stat_init / poll). `watch_status` is the poller thread's
     alone, polled only while run from line's spindle is open: its record ends
-    by fields that stood in ONE image (Codex R760 MT-I230). `stat` is the
-    right one of the first two for the thread that asks — read it there, never hand it to another thread."""
+    by fields that stood in ONE image (Codex R760 MT-I230). `file_status`
+    belongs to the thread that writes a file under the command lock (the tool
+    table), which a stop does not wait for: it writes meanwhile, by
+    `write_status` (3b-3). `stat` is the right one for the thread that asks — read it there, never hand it to another thread."""
     status: linuxcnc.stat
     write_status: linuxcnc.stat
     watch_status: linuxcnc.stat
+    file_status: linuxcnc.stat
     cmd: linuxcnc.command
     #: the MESSAGE SOURCE (F-FLOOD): production's err_client.ReaderSource —
     #: never an NML error channel; the gateway reads none (Q-F1, no fallback)
@@ -657,6 +660,8 @@ class Link:
     seq: int
     #: held by the one thread `write_status` belongs to now
     write_status_lock: threading.Lock = dataclass_field(default_factory=threading.Lock)
+    #: … and by the one `file_status` belongs to
+    file_status_lock: threading.Lock = dataclass_field(default_factory=threading.Lock)
 
     @property
     def stat(self) -> linuxcnc.stat:
@@ -709,16 +714,6 @@ class _WriteStatus:
         self._held = False
         self._hal = _HAL_UNTAKEN
 
-    def renew(self) -> None:
-        """In a held window: the NEXT poll and reader snapshot are a new
-        image — ONLY for a decision that decides EVERY term again on it after
-        a read of its own (the tool load: the shared admission, the file's
-        bytes, then the whole admission and the comparison once more on the
-        later poll, Codex R491 MT-I47). Outside a window: nothing."""
-        if self._held:
-            self._seen = None
-            self._hal = _HAL_UNTAKEN
-
     @property
     def imaged(self) -> bool:
         """A held window whose image is taken (a poll tried, or the reader
@@ -764,14 +759,6 @@ class _WriteStatus:
 _writing = threading.local()
 
 
-def _write_image_renew() -> None:
-    """This write thread's held window takes a NEW image at its next read
-    (`_WriteStatus.renew`) — for a decision that decides every term again."""
-    mine = getattr(_writing, "mine", None)
-    if mine is not None:
-        mine[1].renew()
-
-
 def _write_prework(conn: Link) -> None:
     """In a write's thread, BEFORE its window (_WriteStatus.hold): the Link's
     config facts its decision and booking read — the policy's declaration
@@ -789,27 +776,58 @@ def _write_prework(conn: Link) -> None:
     _coord_config(conn)
 
 
+def _facts_in_memory() -> bool:
+    """What _command_facts reads, all of it kept?"""
+    seq = _link.seq if _link is not None else None
+    return (None not in (_machine_limits, _ini_config, _kins_decl_cache, _coord_without_homing_cache,
+                         _spindle_before_homing_cache, _joint_jog_cache, _axis_joint_cache, _coord_inst)
+            and _coord_cfg is not None and _coord_cfg["seq"] == seq)
+
+
+def _command_facts() -> None:
+    """Before a command's own work, in a thread with the lock's door open
+    (3b-3, Codex R827: `_hal_pin_vars` read the INI on the event loop with an
+    empty cache): what commands read of the installation once per Link — the
+    INI's facts, the parameter file's numbers, the start record, the settings.
+    Kept, a command's decision finds them in memory; unreadable, it is asked
+    for again before the next command. A stop asks for none of it."""
+    conn = current_link()
+    if conn is None:
+        return
+    with _write_status(conn, files=True):
+        _write_prework(conn)
+        get_ini_config()
+        get_machine_limits()
+        _coord_instance()
+        get_tool_tbl_path()
+        _settings_store.features()
+
+
 @contextlib.contextmanager
-def _write_status(conn: Optional[Link]) -> Iterator[None]:
+def _write_status(conn: Optional[Link], files: bool = False) -> Iterator[None]:
     """In a thread that writes to the machine or its tool table, or proves
     what a write did, under `_cmd_lock`: `conn.stat` is that thread's own
     channel until the end. The lock holds one such thread at a time; a second
     one is a defect — traced, and its status stays unread (its admission
-    refuses, a stop still goes out), never shared and never waited for."""
+    refuses, a stop still goes out), never shared and never waited for.
+    `files`: a thread that writes a file, beside which a stop writes — on the
+    channel of its own (Link.file_status)."""
     if conn is None:     # no connection: nothing to read, the admission says so
         yield
         return
-    free = conn.write_status_lock.acquire(blocking=False)
+    channel, lock = ((conn.file_status, conn.file_status_lock) if files
+                     else (conn.write_status, conn.write_status_lock))
+    free = lock.acquire(blocking=False)
     if not free:
-        _trace.emit("lcnc.write_status_in_use", level="error", seq=conn.seq)
+        _trace.emit("lcnc.write_status_in_use", level="error", seq=conn.seq, files=files)
     before = getattr(_writing, "mine", None)
-    _writing.mine = (conn, _WriteStatus(conn.write_status if free else None))
+    _writing.mine = (conn, _WriteStatus(channel if free else None))
     try:
         yield
     finally:
         _writing.mine = before
         if free:
-            conn.write_status_lock.release()
+            lock.release()
 
 
 _T = TypeVar("_T")
@@ -832,12 +850,15 @@ async def _in_write_status(conn: Optional[Link], fn: Callable[..., _T], *args: A
                            on_cancel: Optional[Callable[[], None]] = None, files: bool = False) -> _T:
     """`fn(*args)` with the writer's status channel, to its END (_thread_to_end:
     the caller's `_cmd_lock` is never released under it) — in the command
-    thread; `files`: work that writes a file, in one of the others."""
+    thread; `files`: work that writes a file, in one of the others, a stop let
+    in meanwhile (CommandLock.aside)."""
     def run() -> _T:
-        with _write_status(conn):
+        with _write_status(conn, files):
             return fn(*args)
-    thread = asyncio.to_thread(run) if files else _in_command_thread(run)
-    return await _thread_to_end(asyncio.ensure_future(thread), on_cancel=on_cancel)
+    if files:
+        async with _get_cmd_lock().aside():
+            return await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(run)), on_cancel=on_cancel)
+    return await _thread_to_end(asyncio.ensure_future(_in_command_thread(run)), on_cancel=on_cancel)
 
 
 _link: Optional[Link] = None
@@ -1166,7 +1187,7 @@ def _read_joint_map(ini_filename: Any, joints: Any, axis_mask: Any) -> Optional[
 
 
 def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_status: linuxcnc.stat,
-                  cmd: linuxcnc.command, err: Any, pid: Optional[int]) -> Optional[Link]:
+                  file_status: linuxcnc.stat, cmd: linuxcnc.command, err: Any, pid: Optional[int]) -> Optional[Link]:
     """Publish a prepared, checked channel set as THE connection — one step.
     None, nothing published, once the bound instance ENDED: the end and the
     publish decide under the same lock (Codex R359 VM-I07 — a connect that
@@ -1181,8 +1202,8 @@ def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_stat
     with _link_lock:
         if not _instance_ended:
             _link_seq += 1
-            new = Link(status=status, write_status=write_status, watch_status=watch_status, cmd=cmd, err=err,
-                       pid=pid, seq=_link_seq)
+            new = Link(status=status, write_status=write_status, watch_status=watch_status, file_status=file_status,
+                       cmd=cmd, err=err, pid=pid, seq=_link_seq)
             _link = new
             _clear_session_caches()
             _axis_joint_cache = joint_map
@@ -2403,7 +2424,8 @@ _status_event: Optional[asyncio.Event] = None
 # Must be held for every CMD.* call — direct, via _cmd_blocking, or via
 # asyncio.to_thread. Non-reentrant: helpers (_cmd_blocking, set_mode) assume
 # the caller already holds the lock. A pure stop takes it by `.stop()`: it may
-# come in while the holder only works on a file (command_lock.py, `.lent()`).
+# come in while the holder only works on a file: all file work of a command goes
+# through _beside or its kin (command_lock.py, `.aside()`; 3b-3).
 _cmd_lock: Optional[CommandLock] = None
 
 
@@ -2457,10 +2479,33 @@ async def _thread_to_end(inner, on_cancel: Optional[Callable[[], None]] = None):
         raise
 
 
+async def _section(coro: Coroutine[Any, Any, _T], on_cancel: Optional[Callable[[], None]] = None) -> _T:
+    """A step of the command lock's holder that runs to its END, whatever
+    cancels it: a task of its own, which has the turn meanwhile."""
+    task = asyncio.ensure_future(coro)
+    with _get_cmd_lock().by(task):
+        return await _thread_to_end(task, on_cancel=on_cancel)
+
+
+async def _beside(fn: Callable[..., _T], *args: Any, **kw: Any) -> _T:
+    """File work: in a thread, and no stop waits for a disk (3b-3). The command
+    lock's holder opens its door for it and goes on once the work has ended —
+    through a cancel too — and the stop that came in has left. What a stop
+    forbids, the holder's next write asks (_write_refusal); what a start has
+    booked before it, _held_back. Anyone else has no door to open."""
+    lock = _get_cmd_lock()
+    if not lock.mine():
+        return await asyncio.to_thread(fn, *args, **kw)
+    async with lock.aside():
+        return await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(fn, *args, **kw)))
+
+
 async def _var_file_thread(fn, *args):
     """Run a parameter-file read or write in a thread, to its end (the
-    caller's _var_file_lock is never released under a write still running)."""
-    return await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(fn, *args)))
+    caller's _var_file_lock is never released under a write still running); no
+    stop waits for it (Codex R765 MT-I239) — none takes that lock."""
+    async with _get_cmd_lock().aside():
+        return await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(fn, *args)))
 
 # Timing log (toggled via "timing_log" WS command from Debug tab)
 _timing_log_enabled = False
@@ -4444,11 +4489,13 @@ def _try_connect_lcnc() -> bool:
         stat = linuxcnc.stat()
         write_status = linuxcnc.stat()   # the write thread's own (Link, Codex R695 MT-I145)
         watch_status = linuxcnc.stat()   # the poller's own, for the open spindle records
+        file_status = linuxcnc.stat()    # … and of the thread that writes a file (3b-3)
         cmd = linuxcnc.command()
         err = _message_source    # never error_channel(): err_reader.py is its only reader (F-FLOOD)
         stat.poll()  # verify it actually works
         write_status.poll()
         watch_status.poll()
+        file_status.poll()
         pid = _get_lcnc_pid()
         inst = _session_bind.instance_for_pid(pid)
         if _bound_instance is None:
@@ -4473,7 +4520,7 @@ def _try_connect_lcnc() -> bool:
                         old=list(_bound_instance), new=list(inst) if inst else None)
             print(f"[SAFETY] re-binding to a new LinuxCNC instance {inst} (WEBUI_ALLOW_REBIND)", flush=True)
             _bound_instance = inst
-        if _publish_link(stat, write_status, watch_status, cmd, err, pid) is None:
+        if _publish_link(stat, write_status, watch_status, file_status, cmd, err, pid) is None:
             return False   # the bound instance ended meanwhile: nothing published
         _lcnc_pid = pid
         _ever_connected = True
@@ -5290,8 +5337,7 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
         with _follow_up("tool_table_reload", owner.link, ("load_tool_table",)):
             why = owner.refusal()
             if why is None:
-                async with _get_cmd_lock().lent():
-                    why = await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(file_changed)))
+                why = await _beside(file_changed)
             if why:
                 raise _WriteRefused(why)
             await _cmd_blocking(owner.link, op(linuxcnc.command.load_tool_table), wait=None,
@@ -5303,7 +5349,7 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
                     seq=_tool_write_seq + 1, exc=type(e).__name__, msg=str(e))
     if owner.table:
         try:
-            sig = await asyncio.to_thread(_tool_table_file_sig, owner.table, owner)
+            sig = await _beside(_tool_table_file_sig, owner.table, owner)
         except Exception as e:  # noqa: BLE001 — named; the watch then counts our write too: one ping more
             sig = None
             _trace.emit_exc("tools.watch_baseline_failed", e)
@@ -5327,7 +5373,7 @@ async def _finish_tool_write(data: bytes, library: dict, owner: _ToolOwner) -> _
     writer section, whose end this is."""
     job = await _reload_tool_table(data, owner)
     try:
-        await asyncio.to_thread(save_tool_library, library, ini_key=owner.ini_key)
+        await _beside(save_tool_library, library, ini_key=owner.ini_key)
     except Exception as e:  # noqa: BLE001 — named: the table is written, its metadata alone are not
         job.metadata = "not saved"
         _trace.emit_exc("tools.metadata_not_saved", e, seq=job.seq, ini_key=owner.ini_key)
@@ -5564,7 +5610,7 @@ async def _preview_tool_load() -> Dict[str, Any]:
     if not owner.table:
         return {"ok": False, "error": "Tool table path not available"}
     try:
-        reply = await asyncio.to_thread(_tool_load_preview, owner)
+        reply = await _beside(_tool_load_preview, owner)
     except OSError as e:
         _trace.emit("tools.table_unread", level="warn", tbl_path=owner.table, exc=type(e).__name__, msg=str(e))
         return {"ok": False, "error": f"Tool table not read — {e.strerror or type(e).__name__}"}
@@ -5603,7 +5649,10 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
     """tool_table_load: ask LinuxCNC once to load its tool table file. The
     caller holds _cmd_lock (handle_command). Everything that decides it runs
     in the write's own thread right before the NML write (_cmd_blocking's
-    `admit`): the shared tool-table admission first (no reads for a writer
+    `admit`) but the file's read, which comes right before it with the lock's
+    door open (3b-3: no stop waits for a disk; LinuxCNC opens the file itself
+    after the write — a change in between it alone sees, as at a reload):
+    the shared tool-table admission first (no reads for a writer
     already refused), ONE read of the file's bytes (their revision), then the
     admission once more with those bytes — standstill and a prepared tool
     (tool guard) — and, on ITS poll, the comparison again (_tool_load_commit:
@@ -5622,23 +5671,23 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
     got: List[_ToolLoadRead] = []
     jobs: List[_ToolWriteJob] = []
     preempted = threading.Event()
+    file: Tuple[bytes, bool, float] = (b"", False, 0.0)
 
-    def admit() -> Optional[str]:
-        why = _write_admission_refusal(conn_key, tool_table=True, owner=owner)
-        if why:
-            return why
+    def before_the_read() -> Optional[str]:
+        return _write_admission_refusal(conn_key, tool_table=True, owner=owner)
+
+    def read_it() -> Union[str, Tuple[bytes, bool, float]]:
         try:
-            data, same, saved_at = _read_table_bytes(owner.table or "")
+            read = _read_table_bytes(owner.table or "")
         except OSError as e:
             _trace.emit("tools.table_unread", level="warn", tbl_path=owner.table, exc=type(e).__name__, msg=str(e))
             return f"Tool table not read — {e.strerror or type(e).__name__}"
-        if _tool_content_rev(data) != base["rev"]:
-            return TOOL_LOAD_FILE_CHANGED
+        return read if _tool_content_rev(read[0]) == base["rev"] else TOOL_LOAD_FILE_CHANGED
+
+    def admit() -> Optional[str]:
+        # its image is taken here, AFTER the file's read (R491 MT-I47)
+        data, same, saved_at = file
         got.clear()
-        # the comparison's poll comes AFTER the file's read (R491 MT-I47): a
-        # new image of this write's window — the admission below decides
-        # every term again on it, and the booking reads it (R748 MT-I206)
-        _write_image_renew()
         why = _write_admission_refusal(
             conn_key, tool_table=True, owner=owner, load=data,
             controller=lambda polled: _tool_load_commit(owner, base, removed, data, same, saved_at, polled, got))
@@ -5646,9 +5695,15 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
 
     async def section() -> None:
         global _tool_write_seq, _tool_write_job
+        nonlocal file
         began: List[bool] = []
         unclear: Optional[str] = None
         try:
+            why = await _in_write_status(conn, before_the_read)
+            read_now = why or await _beside(read_it)
+            if isinstance(read_now, str):
+                raise _WriteRefused(read_now)
+            file = read_now
             await _cmd_blocking(conn, op(linuxcnc.command.load_tool_table), wait=None, admit=admit,
                                 began=lambda: began.append(True))
         except Exception as e:  # noqa: BLE001 — before its begin: refused; after it: whether it reached LinuxCNC is unknown
@@ -5671,7 +5726,7 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
         if mine is not None:
             mine.append(job)
     try:
-        await _thread_to_end(asyncio.ensure_future(section()), on_cancel=preempted.set)
+        await _section(section(), on_cancel=preempted.set)
     except asyncio.CancelledError:
         if not jobs:
             raise               # nothing reached LinuxCNC
@@ -5875,7 +5930,7 @@ async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
     how = "error"
     try:
         async with _get_cmd_lock():
-            job: _ToolWriteJob = await _thread_to_end(asyncio.ensure_future(section()))
+            job: _ToolWriteJob = await _section(section())
         how = "ok"
     except asyncio.CancelledError:
         how = "cancelled"
@@ -6425,6 +6480,11 @@ def _file_effect_if_another_parse(names: Tuple[Optional[str], Optional[str]]) ->
         yield
 
 
+def _same_file(a: Optional[str], b: Optional[str]) -> bool:
+    """Two names of one file? Asks the disk: in a thread (_beside)."""
+    return canonical_path(a) == canonical_path(b)
+
+
 def _open_file_at_the_write() -> Any:
     """STAT.file on a poll of the writing thread's own channel, right before
     its open — FILE_UNREAD when that poll fails (never an earlier value, and
@@ -6438,7 +6498,8 @@ def _open_file_at_the_write() -> Any:
         return FILE_UNREAD
 
 
-def _program_began(why: str, load: Optional[str] = None) -> int:
+def _program_began(why: str, load: Optional[str] = None,
+                   names: Optional[Mapping[str, Optional[str]]] = None) -> int:
     """A load's or an unload's begin (P2b-3), in its write thread right
     before the write: a new program generation (returned), and the action
     counts as one that wrote (its end opens a drift decision and the debounce).
@@ -6448,7 +6509,8 @@ def _program_began(why: str, load: Optional[str] = None) -> int:
     refused load left its window standing, and a file the interpreter had open
     for its own reasons was taken over as loaded. And the file open before it
     is read HERE (R702 MT-I153): read before the write waited and was
-    admitted, it missed what the interpreter opened meanwhile."""
+    admitted, it missed what the interpreter opened meanwhile. `names`: the
+    paths resolved before the write (LoadedProgram.request_load)."""
     gen = _calc_gen.new_program(why)
     if why == "load":
         # a new program: a discard of the old one's parse asks for nothing
@@ -6465,7 +6527,7 @@ def _program_began(why: str, load: Optional[str] = None) -> int:
         # and LAST here: what fails above sends no open, and a load begun
         # without one would cost the program loaded before
         before = _open_file_at_the_write()
-        _status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0])
+        _status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0], names=names)
     return gen[0]
 
 
@@ -6533,8 +6595,8 @@ async def _source_turn() -> AsyncIterator[None]:
     ends the start at its next write (_arrivals)."""
     lock, turn, got = _get_source_lock(), _get_cmd_lock(), False
     try:
-        if turn.locked() and (lock.locked() or getattr(lock, "_waiters", None)):
-            async with turn.lent():
+        if lock.locked() or getattr(lock, "_waiters", None):
+            async with turn.aside():
                 got = await lock.acquire()     # (kept if the door's end is cancelled)
         else:
             got = await lock.acquire()
@@ -7127,9 +7189,12 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
     # program's start-dependent beginning to.
     start_joints, joints_why = _start_joints_now(_stat_now())
     prog = _status_runtime.program.view     # the file and ITS identity, through the await below
+    why_not = _held_back()                  # before the file work and behind it: no record of a run a stop ended
+    if why_not:
+        raise _WriteRefused(why_not)
     try:
         file = prog.loaded
-        source = await asyncio.to_thread(program_source, file) if file else None
+        source = await _beside(program_source, file) if file else None
         ctx = _bulk.start_ctx(file) if file else None
         ok, why = _bulk.run_start_check(file, _stat_now(), source, open_drift=_ts_open_drift())
         start = _start_snapshot(_stat_now())
@@ -7139,7 +7204,13 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
             start["joints_why"] = joints_why
     except Exception as e:  # noqa: BLE001 - the start goes out; it names no start
         _trace.emit_exc("run_basis.capture_failed", e)
+        why_not = _held_back()
+        if why_not:
+            raise _WriteRefused(why_not) from e
         return _unverified_run_basis("start not captured", start_line)
+    why_not = _held_back()
+    if why_not:
+        raise _WriteRefused(why_not)
     # the publication the check compared with, read in the SAME step as the
     # check (no await since): the start question's record decision is made
     # against it (start message, Codex R502 MT502-01) — server-side only
@@ -7498,7 +7569,11 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
             break
         except Exception as e:  # noqa: BLE001 - traced; not verified below
             _trace.emit_exc("start.entry_poll_failed", e, attempt=n + 1)
-    source = await asyncio.to_thread(program_source, file) if file else None
+    source = await _beside(program_source, file) if file else None
+    why_not = _held_back()
+    if why_not:
+        # nothing is booked yet but the consent, redeemed once (Codex R827 Q1)
+        return {"ok": False, "error": why_not}
     if polled:
         pending = _coord_start_pending(sctx)
         if pending:
@@ -7529,8 +7604,7 @@ async def _start_before_spindle(sctx: Optional[_StartCtx], stopped: Callable[[],
     file = _status_runtime.program.view.loaded
     source = None
     if file:
-        async with _get_cmd_lock().lent():
-            source = await asyncio.to_thread(program_source, file)
+        source = await _beside(program_source, file)
     if stopped():
         raise _WriteRefused(STOP_CAME_BEHIND)
     link().stat.poll()
@@ -7881,18 +7955,23 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     if kind and coord_job is not None and coord_job.owns(command.name, args):
         probe_keys = frozenset()         # the read job writes no parameter (by its object)
     elif kind:
-        text = str(args[0]) if args and kind == "mdi" else ""
-        env = _remap_env() if kind == "mdi" else None
-        if env is not None:
-            probe_keys = (param_assigned_keys(text, env, PROBE_KEYS)
-                          if isinstance(probe_effect, _ByText) else probe_effect)
+        ts_keys = None
+        if kind == "mdi":
+            # which parameters the line may write: the INI's REMAPs and the
+            # subroutines it names — files, so beside the lock (3b-3)
+            probe_keys, ts_keys = await _beside(_mdi_writes, str(args[0]) if args else "",
+                                                isinstance(probe_effect, _ByText))
+            if not isinstance(probe_effect, _ByText):
+                probe_keys = probe_effect
+        else:
+            ts_keys = _ts_program_writes()
         # A start may write the toolsetter's values (M600 plan section 2,
         # Codex R105 VP-I60): booked here — every MDI line and every AUTO
         # run / step / resume passes this one place — and BEFORE the command
         # can reach the interpreter, so neither a cancel nor a timeout after
         # the write skips it (it was booked after the await, on four of five
         # paths). A command that never went out costs only a confirmation.
-        _ts_mark_assumed(toolsetter_assigned_keys(text, env) if env is not None else _ts_program_writes())
+        _ts_mark_assumed(ts_keys)
     run_basis = None
     if kind == "auto" and args and args[0] in (getattr(linuxcnc, "AUTO_RUN", None),
                                                getattr(linuxcnc, "AUTO_STEP", None)):
@@ -8353,16 +8432,20 @@ def _read_coord_instance(inst: Optional[Tuple[int, int]]) -> Dict[str, Any]:
 _coord_side: SideRead[Dict[str, Any]] = SideRead("start record", _read_coord_instance)
 
 
-def _coord_path(check_hash: bool) -> str:
-    """The PATH now. `check_hash`: the INI's bytes compared with the start
-    record's in THIS step (before every name read and every `;py,` attempt,
-    v6 §2.2) — a difference latches UNKNOWN until a new instance, across a
-    gateway restart too (R513)."""
+def _coord_path() -> str:
+    """The PATH as last checked (_coord_path_now)."""
     st = _coord_instance()
-    if not check_hash:
-        return _cb.PATH_UNKNOWN if st["latched"] else st["start_path"]
+    return _cb.PATH_UNKNOWN if st["latched"] else st["start_path"]
+
+
+async def _coord_path_now() -> str:
+    """The PATH now: the INI's bytes compared with the start record's in THIS
+    step (before every name read and every `;py,` attempt, v6 §2.2) — a
+    difference latches UNKNOWN until a new instance, across a gateway restart
+    too (R513)."""
+    st = await _beside(_coord_instance)
     rec = st["record"] or {}
-    cur = _isr.current_sha(rec["ini"]) if rec.get("ini") else None
+    cur = await _beside(_isr.current_sha, rec["ini"]) if rec.get("ini") else None
     path, latched = _cb.current_path(st["start_path"], rec.get("sha256"), cur, st["latched"])
     if latched and not st["latched"]:
         st["latched"] = True
@@ -8372,13 +8455,13 @@ def _coord_path(check_hash: bool) -> str:
         _coord_ledger.book(_cb.ALL, "path_unknown")
         if st["instance"]:
             try:
-                _isr.save_capability(st["log_dir"], st["instance"], st["cap"], path_latched=True)
+                await _beside(_isr.save_capability, st["log_dir"], st["instance"], st["cap"], path_latched=True)
             except OSError as e:
                 _trace.emit_exc("coord.capability_save_failed", e)
     return path
 
 
-def _coord_set_capability(cap: str) -> None:
+async def _coord_set_capability(cap: str) -> None:
     st = _coord_instance()
     if st["cap"] == cap:
         return
@@ -8386,7 +8469,7 @@ def _coord_set_capability(cap: str) -> None:
     st["cap"] = cap
     if st["instance"]:
         try:
-            _isr.save_capability(st["log_dir"], st["instance"], cap, path_latched=st["latched"])
+            await _beside(_isr.save_capability, st["log_dir"], st["instance"], cap, path_latched=st["latched"])
         except OSError as e:
             _trace.emit_exc("coord.capability_save_failed", e)
 
@@ -8828,7 +8911,7 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
     (ok, reason): ok = the read completed and its result was adopted into
     the ledger (a finding included); reason = why not, or the finding."""
     global _coord_last
-    path = _coord_path(check_hash=True)       # the hash in THIS step (v6 §2.2)
+    path = await _coord_path_now()       # the hash in THIS step (v6 §2.2)
     inst = _coord_instance()
     if path == _cb.PATH_PYTHON:
         if not _cb.may_attempt_full(path, inst["cap"], deliberate):
@@ -8984,7 +9067,7 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
                         _coord_ledger.point_statement(tuple(side.position), _coord_ledger.snapshot().rev,
                                                       time.time())
     if full:
-        _coord_set_capability(_cb.next_capability(inst["cap"], outcome))
+        await _coord_set_capability(_cb.next_capability(inst["cap"], outcome))
     st["adopted"] = adopted   # an unsuccessful attempt is booked by _coord_read on every exit
     finding = None
     if adopted and result is not None and result.findings:
@@ -9075,7 +9158,7 @@ async def _coord_start_read(why: str, unchecked: bool = False,
     if unchecked:
         _trace.emit("coord.start_read_skipped", why=why, by="unchecked consent")
         return None
-    if _coord_path(check_hash=False) != _cb.PATH_PYTHON:
+    if _coord_path() != _cb.PATH_PYTHON:
         return None
     pn = _coord_pub_need()
     if pn is None:
@@ -9220,7 +9303,7 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
     if route != "plane" and not 1 <= p <= 9:
         return f"Active fixture index {p} out of range", None, False
     cfg = _coord_config(conn)
-    path = _coord_path(check_hash=False)
+    path = _coord_path()
     need = _coord_need_touchoff(route, p)
     seq = conn.seq
     if _coord_ledger.snapshot().link_seq != seq:
@@ -9360,7 +9443,7 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: Link) -> Op
     read (R520 MT-I57 Rest A — a file read that returns after a reconnect
     adopts nothing into the table). None, or why not (nothing adopted; the
     caller stamps nothing)."""
-    before = _wcs_file_identity()
+    before = await _beside(_wcs_file_identity)
     try:
         rc, how = await _synch_interp_params()
     except _NotAtRest as refused:
@@ -9375,7 +9458,7 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: Link) -> Op
     keys = list(_WCS_AXIS_KEYS)
     got: Dict[int, Dict[str, float]] = {}
     source = None
-    if rows and _coord_path(check_hash=False) == _cb.PATH_PYTHON:
+    if rows and _coord_path() == _cb.PATH_PYTHON:
         ok, why = await _coord_read_safe(conn, rows, deliberate=False, why=f"{what}_after")
         v = _coord_ledger.snapshot().values
         if ok and v is not None and v.full and v.link_seq == conn.seq and all(n in v.rows for n in rows):
@@ -9386,7 +9469,7 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: Link) -> Op
         else:
             _trace.emit("wcs.read_back_read_not_adopted", level="warn", what=what, why=why)
     if source is None:
-        after = _wcs_file_identity()
+        after = await _beside(_wcs_file_identity)
         if after is None or (before is not None and after == before):
             _trace.emit("wcs.read_back_file_not_fresh", level="warn", what=what, before=before, after=after)
             return "Work offset written — table not read back"
@@ -11512,7 +11595,7 @@ async def _tool_table_for_edit(tbl_path: str) -> Tuple[Optional[List[Dict[str, A
     refusal): nothing is written."""
     owner = _tool_owner()
     try:
-        return await asyncio.to_thread(_tool_edit_basis, tbl_path), owner, None
+        return await _beside(_tool_edit_basis, tbl_path), owner, None
     except ToolTableUnreadable as e:
         _trace.emit("tools.table_unreadable", level="warn", tbl_path=tbl_path, msg=str(e))
         return None, owner, f"{e} — nothing written"
@@ -11551,7 +11634,7 @@ def _tool_table_identity(tbl_path: str) -> Dict[str, str]:
 def _tool_table_name(tbl_path: str, inst: Optional[Tuple[int, int]]) -> Dict[str, str]:
     """The table's identity under `inst`: a read or an edit is named by the
     instance it began under (_ToolOwner), never by the one bound at its end."""
-    return {"path": os.path.realpath(tbl_path),
+    return {"path": tbl_path,            # resolved already (get_tool_tbl_path): no disk is asked here
             "instance": f"{inst[0]}:{inst[1]}" if inst is not None else "unbound"}
 
 
@@ -11614,8 +11697,10 @@ def _write_tool_table_admitted(tbl_path: str, tools: list, conn_key,
     The file about to be written is built before that admission too — a line
     LinuxCNC would read as something else refuses by name — and is what the
     admission judges the reload on (tool guard: standstill, a prepared tool).
-    A write once begun is not taken back: the section runs to its end
-    (_persist_tool_edit). The bytes written, and the library to save."""
+    A stop that came in while the files were read holds the edit back like
+    any command (_held_back). A write once begun is not taken back: the
+    section runs to its end (_persist_tool_edit), its reload the table's own
+    follow-up. The bytes written, and the library to save."""
     why = _write_admission_refusal(conn_key, tool_table=True, owner=owner)
     if why:
         raise PermissionError(why)
@@ -11633,7 +11718,7 @@ def _write_tool_table_admitted(tbl_path: str, tools: list, conn_key,
     except ToolTableUnwritable as e:
         _trace.emit("tools.line_refused", level="warn", reason=str(e))
         raise PermissionError(str(e)) from None
-    why = _write_admission_refusal(conn_key, tool_table=True, owner=owner, load=data)
+    why = _write_admission_refusal(conn_key, tool_table=True, owner=owner, load=data) or _held_back()
     if why:
         _trace.emit("tools.edit_admission_lost", level="warn", reason=why)
         raise PermissionError(why)
@@ -11669,7 +11754,7 @@ async def _persist_tool_edit(tbl_path: str, tools: list, conn_key, update_librar
         if meta_dirty:
             _tool_meta_version += 1
     try:
-        await _thread_to_end(asyncio.ensure_future(section()))
+        await _section(section())
     except asyncio.CancelledError:
         if not written:
             raise       # refused or failed: nothing is written
@@ -11937,6 +12022,14 @@ def _write_refusal(call: Tuple[Any, ...] = (), job: Optional[_cb.ReadJob] = None
     if why == _arming.NO_RIGHT:
         _trace.emit("write.outside_follow_up", level="error", name=right.name, call=[str(c)[:80] for c in call])
     return why
+
+
+def _held_back() -> Optional[str]:
+    """Why the running command goes no further — asked behind file work, where
+    a stop may have come in (_beside), before the command books what a start
+    books: disarmed, another connection, or that stop. Its writes ask for
+    themselves (_write_refusal)."""
+    return _write_refusal() if isinstance(_write_right.get(), _arming.CommandRight) else None
 
 
 def _armed_right(armed: bool) -> bool:
@@ -12876,7 +12969,7 @@ async def _rfl_program_changed(identity) -> Optional[str]:
     loaded = _status_runtime.program.view.loaded
     if canonical_path(loaded) != canonical_path(identity[0]):
         return f"another program is loaded ({os.path.basename(loaded or '') or 'none'})"
-    if await asyncio.to_thread(program_source, identity[0]) != identity[1]:
+    if await _beside(program_source, identity[0]) != identity[1]:
         return "the program text changed on disk"
     return None
 
@@ -13466,12 +13559,20 @@ def _remap_env() -> RemapEnv:
         return RemapEnv.unknown()
 
 
+def _mdi_writes(text: str, probing: bool) -> Tuple[Optional[FrozenSet[int]], Any]:
+    """What an MDI line may write (in a thread: it reads the INI and the
+    subroutines): the probing parameters — asked for only when its caller does
+    not state them — and the toolsetter's."""
+    env = _remap_env()
+    return param_assigned_keys(text, env, PROBE_KEYS) if probing else None, toolsetter_assigned_keys(text, env)
+
+
 def _ts_program_writes():
     """The keys the LOADED program may write (the worker's text scan), None:
     any, or no scan of exactly that program."""
     pts = _bulk.published_toolsetter
     loaded = _status_runtime.program.view.loaded
-    if (not pts or not loaded or canonical_path(_bulk.last_file or "") != canonical_path(loaded)
+    if (not pts or not loaded or _bulk.last_file != loaded      # by its name: no disk is asked here
             or not _bulk.published_is_active()):
         return None
     return pts.get("writes")
@@ -13919,7 +14020,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
             try:
                 async with _get_var_file_lock():
                     await _var_file_thread(_var_file_write_began("var_file"), var_file, applied)
-                    _status_runtime.mark_var_file_written(var_file)
+                    _status_runtime.mark_var_file_written(var_file, await _var_file_thread(_file_time, (var_file,)))
                 persisted = True
             except Exception as e:  # noqa: BLE001 — the take-over stands; the file's failure is named
                 file_error = f"{type(e).__name__}: {e}"
@@ -14051,7 +14152,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
     routine = None
     if cmd == "probe_run":
         routine = msg["routine"]   # required (validate_payload)
-        if not isinstance(routine, str) or routine not in await asyncio.to_thread(get_probe_macros):
+        if not isinstance(routine, str) or routine not in await _beside(get_probe_macros):
             return {"ok": False, "error": "Not a probe routine — reload the page"}
         if routine == "probe_cal_reset":
             # it would zero #3032 behind the active record's back
@@ -14089,7 +14190,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
     effect: Union[_ByText, Optional[FrozenSet[int]]] = _BY_TEXT
     if routine is not None or cmd == "surface_scan_run":
         name = routine if routine is not None else "surface_scan"
-        effect, reads_offset = await asyncio.to_thread(_routine_facts, name)
+        effect, reads_offset = await _beside(_routine_facts, name)
         if purpose == "probe" and reads_offset:
             value, why = _active_offset()
             if why:
@@ -14119,7 +14220,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
         persisted, mdi_ok = r["persisted"], r["mdi_set"]
         if not mdi_ok:
             _actions.stopped_short(_current_action.get())   # a chunk may be taken: partial (P2b-3)
-            return {"ok": False, "error": admit() or "Parameters not taken over — nothing started",
+            return {"ok": False, "error": _held_back() or admit() or "Parameters not taken over — nothing started",
                     "persisted": persisted, "mdi_set": False}
         await set_mode(linuxcnc.MODE_MDI, admit=admit)
         conn = link()
@@ -14609,22 +14710,24 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
             if why:
                 _trace.emit("cal.not_settled", level="warn", why=why)
                 return {"ok": False, "error": NOT_SETTLED}
-            path = os.path.join(os.path.dirname(os.path.realpath(ini_path)), COUNTER_FILE)
+            path = await _beside(lambda: os.path.join(os.path.dirname(os.path.realpath(ini_path)), COUNTER_FILE))
             try:
-                n, created = await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(
-                    reserve_run, path, os.path.basename(ini_path), _cal_last_reserved)))
+                n, created = await _beside(reserve_run, path, os.path.basename(ini_path), _cal_last_reserved)
             except CounterError as e:
                 _trace.emit("cal.run_not_reserved", level="warn", why=str(e))
                 return {"ok": False, "error": str(e)}
             _cal_last_reserved = n
             if created:
                 _trace.emit("cal.run_counter_created", path=path, ini=os.path.basename(ini_path), run=n)
+            why = _held_back()       # (the number stays used)
+            if why:
+                return {"ok": False, "error": why}
             progress: List[Dict[str, Any]] = []
             r = await _apply_probe_vars_detail(_skip_flag_cleared(vars_to_set), armed, admit=admit,
                                                job="calibration", progress=progress)
             if not r["mdi_set"]:
                 _actions.stopped_short(_current_action.get())
-                return {"ok": False, "error": admit() or "Parameters not taken over — nothing started",
+                return {"ok": False, "error": _held_back() or admit() or "Parameters not taken over — nothing started",
                         "persisted": r["persisted"], "mdi_set": False}
             await set_mode(linuxcnc.MODE_MDI, admit=admit)
             sent = {str(k): canonical_param(finite_float(v)) for k, v in vars_to_set.items()}
@@ -14688,7 +14791,7 @@ async def _cal_store(record: Dict[str, Any], admit, origin: _CalOrigin) -> Dict[
             _trace.emit_exc("cal.store_failed", e)
             out["error"] = "settings file not written"
     try:
-        await _thread_to_end(asyncio.ensure_future(asyncio.to_thread(write)))
+        await _beside(write)
     except asyncio.CancelledError:
         out["cancelled"] = True
     return out
@@ -14725,7 +14828,7 @@ async def _cal_write_machine(record: Dict[str, Any], conn_key: Optional[str], jo
                 or record_why or _cal_origin_refusal(origin) or _writer_refusal(conn_key))
     why: Optional[str]
     try:
-        why = admit()
+        why = _held_back() or admit()      # a stop may have come in while the record was written
     except NotConnected as e:
         why = str(e)
     if why:
@@ -15311,13 +15414,13 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "Not a macro name"}
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{64}", revision):
             return {"ok": False, "error": "Missing revision — reload the macros"}
-        mstate = await asyncio.to_thread(macro_dir_state)
+        mstate = await _beside(macro_dir_state)
         if mstate["problems"]:
             return {"ok": False, "error": mstate["problems"][0]}
         # The operator's values against the file's header BEFORE anything is
         # written (package 3a A2, R363): _start_guard may switch to MDI and
         # write #3116. The binding build below stays the one under the lock.
-        pre, frame0 = await asyncio.to_thread(_macro_call_precheck, mstate, name, revision, values)
+        pre, frame0 = await _beside(_macro_call_precheck, mstate, name, revision, values)
         if pre:
             return {"ok": False, "error": pre}
         # 3b-2 B: the macro's class (`probe`, a `FRAME machine` header adds
@@ -15340,18 +15443,16 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "Jog state unknown — wait"}
         if jog_active:
             return {"ok": False, "error": "A jog is active — release it"}
-        path = os.path.join(mstate["dir"], name + ".ngc")
         async with _source_turn():
             try:
-                got = _macro_bytes(mstate, path)   # the list's admission (Codex R70 VP-I33)
+                got = await _beside(_macro_now, mstate, name)   # the list's admission (Codex R70 VP-I33)
             except _MacroOutside as e:
                 return {"ok": False, "error": str(e)}
             if got is None:
                 return {"ok": False, "error": "Macro not found — reload the macros"}
-            data = got[0]
-            if macro_files.revision_of(data) != revision:
+            entry = got
+            if entry["revision"] != revision:
                 return {"ok": False, "error": "Macro changed — hold again"}
-            entry = _macro_entry(mstate, name, data, 0.0)
             if not entry["runnable"]:
                 return {"ok": False, "error": entry["reason"]}
             if entry["frame"] != frame0:      # the class above was built on it
@@ -15900,7 +16001,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         prog = _status_runtime.program.view
         if (not isinstance(confirmed, str) or version is None or not isinstance(source, str)
                 or prog.change_pending
-                or canonical_path(confirmed) != canonical_path(prog.loaded)
+                or confirmed != prog.loaded and not await _beside(_same_file, confirmed, prog.loaded)
                 or finite_int(version) != _bulk.preview_version
                 or source != _bulk.published_source
                 # the same LOAD the dialog showed (P2b-F1-2): a reload of the
@@ -15912,7 +16013,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         # XZ-07): the version moves only after a re-parse, so a file
         # rewritten since the publication still carries the old version.
         # The binding is never stamped from the file found at arrival.
-        current = await asyncio.to_thread(program_source, prog.loaded)
+        current = await _beside(program_source, prog.loaded)
         if current is None:
             return {"ok": False, "error": "Program file unreadable — not started"}
         if current != source:
@@ -16356,15 +16457,21 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "Missing path"}
 
         abs_path = os.path.abspath(path)
-        if not os.path.isfile(abs_path):
-            return {"ok": False, "error": "File not found"}
+        now = getattr(_stat_now(), "file", None)
 
-        nc_dir = get_nc_files_dir()
-        if not validate_path_within(abs_path, nc_dir):
-            return {"ok": False, "error": "File not in NC files directory"}
-
-        if not validate_extension(abs_path):
-            return {"ok": False, "error": "Invalid file extension"}
+        def look() -> Union[str, Dict[str, Optional[str]]]:
+            """The file's admission, and the names its write needs — its own
+            and the open file's: the write's thread asks no disk (3b-3)."""
+            if not os.path.isfile(abs_path):
+                return "File not found"
+            if not validate_path_within(abs_path, get_nc_files_dir()):
+                return "File not in NC files directory"
+            if not validate_extension(abs_path):
+                return "Invalid file extension"
+            return {name: canonical_path(name) for name in (abs_path, now) if name}
+        names = await _beside(look)
+        if isinstance(names, str):
+            return {"ok": False, "error": names}
         # Before the record and the open: program_open sends PLAN_CLOSE
         # before its own length check (R367) — a path it cannot take would
         # close the loaded program and open nothing.
@@ -16414,7 +16521,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
 
         def open_begins() -> None:
             nonlocal begun
-            begun = _program_began("load", abs_path)
+            begun = _program_began("load", abs_path, names)
 
         def open_answers(rc: int) -> None:
             nonlocal answer
@@ -16699,9 +16806,11 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         # ONE sequence in ONE thread, awaited to its end even through a
         # repeated cancel (Codex R321–R322 FI321-01): the reset follows
         # every attempted set, and no late "1" can follow the final "0"
+        # — halcmd's processes, so no stop waits for them (3b-3)
         seq = asyncio.ensure_future(asyncio.to_thread(_sim_trip_sequence))
         try:
-            out = await _thread_to_end(seq)
+            async with _get_cmd_lock().aside():
+                out = await _thread_to_end(seq)
         except asyncio.CancelledError:
             # no one is left to answer: the outcome goes to the trace
             if seq.done() and not seq.cancelled() and seq.exception() is None:
@@ -16984,7 +17093,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # remap published, once it has settled.
             _adopt_m535_datum(*await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                               whole=mask == 7, owner=_cconn, step="touchoff.plane",     # its loss: the answer below
-                              file_at=await asyncio.to_thread(_status_runtime.var_file_time))
+                              file_at=await _beside(_status_runtime.var_file_time))
             if mask != 7:
                 await _wcs_record_after_remap(_cconn)
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
@@ -17238,7 +17347,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                     **_wcs_record_note([1])}
         if not _adopt_m535_datum(*await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                                  whole=True, owner=step_link, step="twp.capture",
-                                 file_at=await asyncio.to_thread(_status_runtime.var_file_time)):
+                                 file_at=await _beside(_status_runtime.var_file_time)):
             return {"ok": False, "error": CAPTURE_TXT_LINK_CHANGED}
         _trace.emit("twp.capture", level="info", tip=tip)
         return {"ok": True, **_wcs_record_note([1])}
@@ -17330,6 +17439,13 @@ _COMMAND_GROUPS = (_cmds_machine_state, _cmds_mdi_and_frames, _cmds_tool_table, 
                    _cmds_motion_and_overrides, _cmds_files_and_probing, _cmds_work_offsets)
 
 
+def _macro_now(mstate: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
+    """The macro as its file says NOW (_macro_entry; in a thread), None
+    without one; _MacroOutside as _macro_bytes."""
+    got = _macro_bytes(mstate, os.path.join(mstate["dir"], name + ".ngc"))
+    return None if got is None else _macro_entry(mstate, name, got[0], 0.0)
+
+
 def _macro_call_precheck(mstate: Dict[str, Any], name: str, revision: str,
                          values: list) -> Tuple[Optional[str], Optional[str]]:
     """run_macro's refusal of its values, read before any write (package 3a
@@ -17338,16 +17454,14 @@ def _macro_call_precheck(mstate: Dict[str, Any], name: str, revision: str,
     FRAME). (None, frame) = they build, and the class goes with that frame
     (3b-2 B, MT-I203); the binding build after _start_guard repeats it under
     the source lock and verifies the frame."""
-    path = os.path.join(mstate["dir"], name + ".ngc")
     try:
-        got = _macro_bytes(mstate, path)
+        entry = _macro_now(mstate, name)
     except _MacroOutside as e:
         return str(e), None
-    if got is None:
+    if entry is None:
         return "Macro not found — reload the macros", None
-    if macro_files.revision_of(got[0]) != revision:
+    if entry["revision"] != revision:
         return "Macro changed — hold again", None
-    entry = _macro_entry(mstate, name, got[0], 0.0)
     if not entry["runnable"]:
         return entry["reason"], None
     call = macro_files.build_call(entry, values)
@@ -17393,7 +17507,7 @@ async def _read_tool_files(tbl_path: str, have_library: object = None) -> Dict[s
     try:
         while True:
             attempt += 1
-            data, scan, proof = await asyncio.to_thread(_tool_files_attempt, tbl_path, scope, owner)
+            data, scan, proof = await _beside(_tool_files_attempt, tbl_path, scope, owner)
             if proof["state"] != "partial" or attempt >= TOOL_READ_ATTEMPTS:
                 break
             await asyncio.sleep(TOOL_READ_RETRY_S)
@@ -17401,7 +17515,7 @@ async def _read_tool_files(tbl_path: str, have_library: object = None) -> Dict[s
         _trace.emit("tools.table_unread", level="warn", tbl_path=tbl_path, exc=type(e).__name__, msg=str(e))
         return {"ok": False, "error": f"Tool table not read — {e.strerror or type(e).__name__}"}
     try:
-        library, lib_rev = await asyncio.to_thread(load_tool_library_with_rev, strict=True, ini_key=owner.ini_key)
+        library, lib_rev = await _beside(load_tool_library_with_rev, strict=True, ini_key=owner.ini_key)
     except ToolLibraryUnreadable as e:
         _trace.emit("tools.library_unread", level="warn", msg=str(e))
         return {"ok": False, "error": f"Tool library {e} — check tool_library.json"}
@@ -17417,7 +17531,7 @@ async def _read_tool_files(tbl_path: str, have_library: object = None) -> Dict[s
                     differs=[d["T"] for d in proof["differs"]][:20], missing=proof["missing"][:20],
                     extra=proof["extra"][:20], unread=len(unread), ends_newline=proof["ends_newline"])
     current_tool = _spindle_tool(owner.link)
-    load_why = await asyncio.to_thread(_tool_load_words, data, scan, proof, current_tool)
+    load_why = await _beside(_tool_load_words, data, scan, proof, current_tool)
     reply = {"ok": True, "tools": merged, "current_tool": current_tool,
              "table": table, "proof": {**proof, "attempts": attempt}, "unread": unread,
              "edit_refusal": _tool_basis_refusal(proof, scan, load_why), "load_refusal": load_why,
@@ -17450,7 +17564,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
 
         if cmd == "get_probe_results":
             ini = getattr(_stat_now(), "ini_filename", None)
-            pts = await asyncio.to_thread(_bulk.read_probe_results_file, ini) if ini else []
+            pts = await _beside(_bulk.read_probe_results_file, ini) if ini else []
             return {"ok": True, "points": pts}
 
         if cmd == "get_comp_grid":
@@ -17471,7 +17585,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
                     except (json.JSONDecodeError, ValueError):
                         return None, "Invalid grid file"
 
-            grid, err = await asyncio.to_thread(_load_grid)
+            grid, err = await _beside(_load_grid)
             if err:
                 return {"ok": False, "error": err}
             return {"ok": True, "comp_grid": grid}
@@ -17547,6 +17661,8 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
             cmd, msg = "jog_lease_end", {"cmd": "jog_lease_end", "lease": msg.get("lease"),
                                          **({"via": msg["via"]} if "via" in msg else {})}
     else:
+        if not _facts_in_memory():
+            await _beside(_command_facts)
         try:
             _fixed = validate_payload(cmd, msg, get_machine_limits())
         except ValueError as _bounds_e:
@@ -18216,12 +18332,12 @@ async def _wcs_records_read(owner: Link, path: str, rows: Sequence[int]) -> Opti
     values: Dict[str, Optional[float]] = {}
     try:
         async with _get_var_file_lock():       # after _cmd_lock, never the reverse
-            before, _ = await _var_file_open_door(read_var_snapshot, path, keys)
+            before, _ = await _var_file_thread(read_var_snapshot, path, keys)
             rc, how = await _synch_interp_params()
             if rc is None or _cmd_rc_failed(rc):
                 why = f"no synch ({how})"
             else:
-                after, values = await _var_file_open_door(read_var_snapshot, path, keys)
+                after, values = await _var_file_thread(read_var_snapshot, path, keys)
                 if after == before:
                     why = "parameters not saved"
     except (OSError, ValueError) as e:
@@ -18233,13 +18349,6 @@ async def _wcs_records_read(owner: Link, path: str, rows: Sequence[int]) -> Opti
     _trace.emit("wcs.records_read", rows=list(rows), unknown=[r for r in rows if got[r] is None],
                 refuted=[r for r in rows if got[r] is WCS_REFUTED])
     return got
-
-
-async def _var_file_open_door(fn: Callable[..., _T], *args: Any) -> _T:
-    """A parameter-file read of the command lock's holder: no stop waits for a
-    disk (Codex R765 MT-I239)."""
-    async with _get_cmd_lock().lent():
-        return await _var_file_thread(fn, *args)
 
 
 async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Callable[[], Optional[str]]] = None) -> None:
@@ -18261,7 +18370,6 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
     by a command (`owner`, its `admit`), holding _cmd_lock, in MDI. A file
     that loses a row later, under a running gateway, is not noticed.
     """
-    door = _var_file_open_door if owner is not None else _var_file_thread
     try:
         if _stat_now() is None:
             return
@@ -18273,7 +18381,7 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
         slots = {i: [str(n) for n in wcs_prov_params(i).values()] for i in range(1, 10)}
         keys = {k for ks in slots.values() for k in ks}
         async with _get_var_file_lock():
-            _ino, have = await door(read_var_snapshot, path, keys)
+            _ino, have = await _var_file_thread(read_var_snapshot, path, keys)
             missing = {i: [k for k in ks if have[k] is None] for i, ks in slots.items()}
             damaged = [i for i in slots if 0 < len(missing[i]) < 6]
             put = {k: 0.0 for ks in missing.values() for k in ks}
@@ -18289,9 +18397,9 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
                 n = wcs_prov_params(i)
                 put.update({str(n["stamped"]): PROV_STAMPED, str(n["kins"]): PROV_UNKNOWN_KINS})
             if put:
-                await door(_var_file_write_began("var_file_rows"), path, put)
-                _status_runtime.mark_var_file_written(path)
-                _ino, have = await door(read_var_snapshot, path, keys)
+                await _var_file_thread(_var_file_write_began("var_file_rows"), path, put)
+                _status_runtime.mark_var_file_written(path, await _var_file_thread(_file_time, (path,)))
+                _ino, have = await _var_file_thread(read_var_snapshot, path, keys)
         still = [k for k in keys if have[k] is None]
         if still:
             _trace.emit("wcs.provenance_seed_failed", level="warn", path=path, still_missing=len(still))
@@ -19124,7 +19232,7 @@ async def _comp_switch_on(admit: Callable[[], Optional[str]], want: int, the_map
     (`the_map`: may it be that map?). Its delivery and its number, or raises
     _WriteRefused with nothing sent."""
     if _hal_pin_vars() is None:     # not read yet, or the last try failed
-        await asyncio.to_thread(_ini_config_of, current_link())
+        await _beside(_ini_config_of, current_link())
     why = _comp_off_refusal() or the_map()
     if why:
         raise _WriteRefused(why)
@@ -21082,7 +21190,7 @@ async def _plan_current_metadata_refresh(raw: bytes, parsed: list, skipped: list
                                          machine_unit: str) -> dict:
     # Caller holds _cmd_lock, shared with every WS tool edit. Keep I/O, copying
     # and JSON hashing off the event loop, just like the import decoder.
-    ini_key, tbl_path = _metadata_refresh_context(machine_unit)
+    ini_key, tbl_path = await _beside(_metadata_refresh_context, machine_unit)
 
     def build():
         table = parse_tool_table(tbl_path)
@@ -21093,8 +21201,8 @@ async def _plan_current_metadata_refresh(raw: bytes, parsed: list, skipped: list
         plan["existing_count"] = len(table)
         return plan
 
-    plan = await asyncio.to_thread(build)
-    if _metadata_refresh_context(machine_unit) != (ini_key, tbl_path):
+    plan = await _beside(build)
+    if await _beside(_metadata_refresh_context, machine_unit) != (ini_key, tbl_path):
         raise ValueError("Machine configuration changed; preview the library again")
     return plan
 
@@ -21114,7 +21222,7 @@ async def _save_refreshed_metadata(plan: dict, conn_key=None) -> None:
         _tool_meta_version += 1
 
     # to its end through a second cancel too (button gates BG-22)
-    await _thread_to_end(asyncio.ensure_future(persist()))
+    await _section(persist())
 
 
 @app.post("/import-tool-library", dependencies=[Depends(require_token)])
