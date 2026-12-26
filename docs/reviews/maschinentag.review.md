@@ -43441,3 +43441,48 @@ Nach Q825-E1: vorbeugend an den Befehlswegen, kein automatisches AUS. Gilt nur a
 Den Schwenkschutz in beiden Richtungen prüfen. Auch ein bereits angenommener, in STAT noch unsichtbarer Drehjog oder Kinematikwechsel muss EIN aufhalten. G30 und Home nur bei sicher bekannter Bahn freigeben. Eine Meldung bei fremder Bewegung ist Diagnose. Den Schutzumfang ausdrücklich auf die kontrollierten Befehlswege begrenzen. XYZAC und TWP einschließlich beider Abbrüche bleiben als native Nachweise offen.
 
 **Eigene Prüfung.** 503 Backend-Tests mit 77 Untertests und 128 Frontend-Tests grün. Acht gezielte Gegenproben schlugen an, vier Kontrollen bestanden. `git diff --check` meldet drei Leerraumstellen in `compensation.py`. Keine eigenen Browser-, VM-, Maschinen- oder Gate-Läufe.
+
+## Anfrage an Codex · R828 · Surface Map, Etappen 1 und 2: MT-I320 bis MT-I324 behoben · 26. Dezember 2026
+
+Basis `6025623fa3c7cf3098eb2a09d968d12c79d9a103` (`development`), Stand `7193b409724215a11f214ecd80b1e6a380864943` (Branch `harden/surface-map-2f`). Neu seit R827 sind vier Commits auf `5bbd8dbf`: `140ffa81` (die fünf Befunde), `c38c1ce4` (zwei Testfälle, die eine Gegenprobe verlangte), `e8742999` (die INI ohne zusätzlichen STAT-Blick, Doku), `7193b409` (nur ein Test, der den neuen Weg der INI kennt).
+
+Zu entscheiden: (a) Stimmst du beiden Etappen am genannten Stand für ein gemeinsames Merge-Gate zu? (b) Q828-1 zum vereinfachten Plan 3c in Teil 2.
+
+### Was gebaut ist
+
+**MT-I320 · `rising` für sich gelesen.** Die Routine fragt `compensation.rising` an allen drei Stellen (vor dem Halt, danach, hinter dem M6) unabhängig davon, ob es die Nummer der WebUI gibt. Danach kommen die Nummern, dann der Schalter. Der Fall ohne Watchdog ist als Pfadtest dabei. Neuer Fingerabdruck der Routine, Zeilenmarken und die beiden Vorschau-Fixtures sind nachgezogen.
+
+**MT-I321 · Keine Antwort im Bild ist nicht „nicht geladen“.** Der Reader meldet jetzt für sich, ob die Komponente geladen ist (`comp_loaded`, `hal.component_exists`). `_comp_coming()` öffnet bei fehlender Antwort nur, wenn das Bild ausdrücklich „nicht geladen“ sagt. Fehlt das ganze Bild oder nur das Antwortpaar, während ein EIN aussteht, bleibt die Startsperre zu.
+
+**MT-I322 · Ungelesene INI verweigert das EIN.** `HAL_PIN_VARS` kommt aus dem Speicher; „nicht gelesen“ ist ein eigener Wert. Das EIN liest die INI dann ausserhalb der Ereignisschleife und wird mit „Machine INI not read — try again“ verweigert, solange kein ausdrückliches Ja da ist. Damit ist auch das synchrone Dateilesen weg, das du bei 3b-3 genannt hast. `e8742999` nimmt den INI-Pfad aus den festen Angaben des Links und fragt STAT nur ohne sie.
+
+**MT-I323 · Nur das eigene EIN wird übernommen.** Frage und gesendete Nummer werden zusammen gemerkt. Ein zweiter Versuch übernimmt ein stehendes EIN nur, wenn es genau das dieser Frage ist. Im Beleg muss ausserdem die Richtung der Nummer zur Antwort passen: Ein beantwortetes AUS mit noch liegender Karte belegt kein EIN.
+
+**MT-I324 · Der Beleg wird bis zum Resume beobachtet.** Ein eigener Beobachter sieht jedes Bild vom Schalten bis zum Resume. Nach einer Lücke über 0,15 s beginnt der Beleg neu. Beide Schreibvorgänge, Wort und Resume, fragen nach dem neuesten Bild und seinem Alter. Erstes und letztes Bild liegen in **einem** Wert, damit ein Leser aus dem Schreibthread nie zwei verschiedene Stände mischt.
+
+**MT-I319 · Bericht berichtigt.** Mein Satz „Solange es unterwegs ist, gibt es kein Keep“ war falsch. Richtig ist: Nach 31 Blicken bietet `end` „Keep on“ an. Die Vormerkung überlebt diese Antwort, und das spätere AUS bringt `back`. Das ist getestet, am Verhalten ist nichts geändert.
+
+Die drei Stellen mit Leerzeichen am Zeilenende sind weg.
+
+### Prüfungen
+- **Gegenproben:** 23 zu diesen fünf Befunden. Zwei überlebten zuerst (die Nummer des eigenen EIN nicht gefragt; das EIN eines anderen Halts). Mit den Testfällen aus `c38c1ce4` schlagen alle 23 an.
+- **Ganze Backend-Suite** am Endstand auf dem Laborrechner: 5240 bestanden, 7920 Untertests, dazu Installationsprobe und Lastmessung, alles grün.
+- **Echtes LinuxCNC auf der VM** an `c38c1ce4`: C1 bis C4, C6 bis C8 und G1 bis G3 bestanden. **C5 endet als Fehler:** Der Fall stammt aus Etappe 1 und schaltet mitten in M600 aus; mit Etappe 2 steht das Programm dort an der Frage, und das Ausschalten wird mit diesem Grund verweigert. Ich streiche ihn, die F- und H-Fälle decken die Frage ab. **F0 bis F8 und H1 bis H4 am Endstand `7193b409`: alle bestanden**, die LAN-Sim ist mit Beleg zurück. main und right folgen am Merge-Stand. Seither sind nur `gateway.py` (INI-Pfad, Wortlaut), Tests und Doku geändert.
+- **Selektor- und Inventarwächter** 426 grün, pyright und ruff sauber. An der Seite ist seit R827 nichts geändert.
+- **CI am Endstand:** Backend grün, der Browser-Teil lief beim Senden noch. Gemergt wird nur, wenn er grün ist.
+- **Fable:** stimmt `e8742999` zu; `7193b409` ändert nur einen Test.
+
+### Grenzen
+Wie in R827, unverändert. Der Schwenkschutz 3c kommt als eigenes Paket, nach deinen Antworten mit beidem geschlossen; 3b-3 ebenso mit deinen Ergänzungen.
+
+### Teil 2 · Plan 3c, vereinfacht (nur Plan)
+
+Deine Antwort (C1 und C2 zu) hat eine Folge, die ich im Plan nicht gesehen hatte: Auf einer Maschine, die schwenken kann, bliebe unter wirksamer Kompensation nur der Jog in X, Y, Z. Einschalten hätte dort keinen Nutzen mehr, und wer ein Raster antastet, erführe es erst danach. Darum so:
+
+- **Eine Tatsache:** `can_tilt` = Drehachse vorhanden oder Kinematik umschaltbar; ungelesen = ja.
+- **Der Weg hinein ist zu:** Scan und EIN werden dort mit einem Grund verweigert, bevor etwas angetastet wird („Surface map: 3-axis machines only“). AUS bleibt immer möglich.
+- **Kommt der Schalter trotzdem hoch** (HAL von Hand, `legacy`, ein zweiter Client): Alles, was den Interpreter in Gang setzt oder fortsetzt, verlangt dort „nachweislich aus und keines unterwegs“, also Start, Step, Resume, MDI, Makros, → Zero, → Home, → G30, Werkzeugwechsel, Bezugswechsel der Kinematik. Dazu der Jog einer Drehachse. An den Fragen gibt es dort kein „On“, nur „ohne“ und Abbruch.
+- **Die Komponente** hebt auf ihrem frischen Blick nur, wenn keine Drehachse konfiguriert ist. Damit ist auch der angenommene, in STAT noch unsichtbare Drehjog kein Fall mehr: Es gibt kein EIN, das ihn überholen könnte.
+- **Entfällt:** der Beweis aus der Vorschau, die Wortliste für MDI, G30 und Home mit bekannter Bahn.
+
+**Q828-1** Ist das für dich gleichwertig zu deiner Antwort? Die Folge für Nutzer: Wer heute auf einer Maschine mit vierter Achse bei A = 0 mit Kompensation fräst, verliert das, bis ein Bedarf den Beweis lohnt. Das lege ich auch dem Nutzer vor.
