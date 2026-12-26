@@ -19089,7 +19089,9 @@ def _comp_word_back(word: int) -> Callable[[], bool]:
     """The program did not go on by it: the routine's word is taken back, or
     whoever resumes the program next gets past the stop on a proof that broke
     (Codex R828 MT-I325). Nothing is awaited: a cancelled answer takes it back
-    too. Z is not touched. The machine shows it once what this returns is True."""
+    too. Z is not touched. The machine shows it once what this returns is True:
+    the 0 itself, read after it was sent — a word nobody read is still there
+    (Codex R829)."""
     _note_write()
     sent = _hal_send({"compensation_go": 0})
     said = time.monotonic()
@@ -19097,7 +19099,7 @@ def _comp_word_back(word: int) -> Callable[[], bool]:
 
     def gone() -> bool:
         f = _comp_frame()       # not one read before the word was gone
-        return sent is True and f is not None and f.at - said > _COMP_PINS_S and f.snap.get("comp_go") != word
+        return sent is True and f is not None and f.at - said > _COMP_PINS_S and f.snap.get("comp_go") == 0
     return gone
 
 

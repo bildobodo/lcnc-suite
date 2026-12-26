@@ -656,6 +656,28 @@ class TestTheAnswer(base._Handlers):
         with unittest.mock.patch.object(gateway, "_hal_send", stuck), unittest.mock.patch.object(gateway, "_reader_current_now", now):
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_WORD_LEFT})
 
+    def test_a_word_not_read_any_more_is_not_one_taken_back(self):
+        # what hal_reader leaves out of its picture (a failed read), and a word of somebody else's
+        for left in ({}, {"comp_go": 99}):
+            self.halt(HALT2)
+            plain, back = gateway._hal_send, []
+
+            def stuck(m, back=back, plain=plain):
+                if "compensation_go" in m and not m["compensation_go"]:
+                    back.append(m)
+                    return True
+                r = plain(m)
+                if m.get("compensation_go"):
+                    self.asks.now = None
+                return r
+
+            def now(back=back, left=left):
+                snap = {k: v for k, v in self.hal.items() if not (back and k == "comp_go")}
+                return {**snap, **(left if back else {})}, time.monotonic()
+            with unittest.mock.patch.multiple(gateway, _hal_send=stuck, _reader_current_now=now, _COMP_WORD_BACK_S=0.4):
+                self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_WORD_LEFT}, left)
+            gateway._comp_open = gateway._comp_owed = None
+
     def test_a_frame_and_its_connection_are_of_one_moment(self):
         class Bridge:
             reader_connection = 4
