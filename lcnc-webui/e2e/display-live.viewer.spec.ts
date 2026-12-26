@@ -231,8 +231,9 @@ for (const how of ["late", "never"] as const) test(`the 3D view's file comes ${h
     return;
   }
   await expect(alarm(page)).toContainText("Display stopped");
-  // values handed to the empty place update it, and prove nothing
-  for (let i = 0; i < 4; i++) { await ctl({ op: "status_delta", data: { joint_pos: [i, 0, 0], actual_position: [i, 0, 0], work_pos: Array(9).fill(i) } }); await page.waitForTimeout(400); }
+  // a value handed to the empty place (App gives the viewer the spindle's
+  // speed) updates it, and proves nothing
+  for (let i = 1; i <= 4; i++) { await ctl({ op: "status_delta", data: { spindle_speed_actual: 100 * i } }); await page.waitForTimeout(400); }
   await page.waitForTimeout(2200);
   await expect(alarm(page)).toContainText("Display stopped");
   await expectSafetyLive(page);
