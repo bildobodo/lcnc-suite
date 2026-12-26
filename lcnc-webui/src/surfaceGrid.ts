@@ -25,16 +25,16 @@ export function gridRefusal(g: GridJob): string | null {
 }
 
 /** Everything of `rects` in the window, the same scale both ways, centred.
- *  `pad`: px kept free all round (the corners' handles and the labels). */
-export function gridView(rects: readonly GridRect[], width: number, height: number, pad: number): GridView {
+ *  `pad`: px kept free for the corners' handles and the labels. */
+export function gridView(rects: readonly GridRect[], width: number, height: number, pad: { x: number; top: number; bottom: number }): GridView {
   const all = rects.filter(r => finite(r.x0, r.x1, r.y0, r.y1));
   const x0 = Math.min(...all.map(r => Math.min(r.x0, r.x1))), x1 = Math.max(...all.map(r => Math.max(r.x0, r.x1)));
   const y0 = Math.min(...all.map(r => Math.min(r.y0, r.y1))), y1 = Math.max(...all.map(r => Math.max(r.y0, r.y1)));
-  const w = Math.max(width - 2 * pad, 1), h = Math.max(height - 2 * pad, 1);
+  const w = Math.max(width - 2 * pad.x, 1), h = Math.max(height - pad.top - pad.bottom, 1);
   const sx = x1 - x0, sy = y1 - y0;
   const scale = !all.length || (sx <= 0 && sy <= 0) ? 1 : Math.min(sx > 0 ? w / sx : Infinity, sy > 0 ? h / sy : Infinity);
   const cx = all.length ? (x0 + x1) / 2 : 0, cy = all.length ? (y0 + y1) / 2 : 0;
-  return { scale, left: cx - width / 2 / scale, bottom: cy - height / 2 / scale, height };
+  return { scale, left: cx - width / 2 / scale, bottom: cy - (pad.bottom + h / 2) / scale, height };
 }
 export const toPx = (v: GridView, x: number, y: number): [number, number] =>
   [(x - v.left) * v.scale, v.height - (y - v.bottom) * v.scale];
