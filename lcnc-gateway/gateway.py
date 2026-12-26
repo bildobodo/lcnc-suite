@@ -779,9 +779,13 @@ def _write_prework(conn: Link) -> None:
 def _facts_in_memory() -> bool:
     """What _command_facts reads, all of it kept?"""
     seq = _link.seq if _link is not None else None
+    configured = os.environ.get("LCNC_INI_FILE")
     return (None not in (_machine_limits, _ini_config, _kins_decl_cache, _coord_without_homing_cache,
-                         _spindle_before_homing_cache, _joint_jog_cache, _axis_joint_cache, _coord_inst)
-            and _coord_cfg is not None and _coord_cfg["seq"] == seq)
+                         _spindle_before_homing_cache, _joint_jog_cache, _axis_joint_cache, _coord_inst,
+                         _linear_units_cache, _kins_mode_cmd_cache)
+            and _coord_cfg is not None and _coord_cfg["seq"] == seq
+            and (not configured or (_tool_scope_cache is not None and _tool_scope_cache[0] == configured
+                                    and _macro_dir_cache[0] == configured)))
 
 
 def _command_facts() -> None:
@@ -799,6 +803,10 @@ def _command_facts() -> None:
         get_ini_config()
         get_machine_limits()
         _coord_instance()
+        _declared_linear_unit()
+        _kins_mode_commands()
+        _tool_table_scope()
+        _macro_folder_path()
         get_tool_tbl_path()
         _settings_store.features()
 
@@ -1235,9 +1243,11 @@ def _clear_session_caches() -> None:
     Reference assignments only, no I/O."""
     global _nc_files_dir, _ini_config, _machine_limits, _kins_decl_cache, _kins_mode_cmd_cache
     global _coord_without_homing_cache, _spindle_before_homing_cache, _joint_jog_cache, _axis_joint_cache
+    global _linear_units_cache
     _prov_cache.clear()
     _prov_rows_ensured.clear()
     _nc_files_dir = None
+    _linear_units_cache = None
     _kins_mode_cmd_cache = None
     _viewer_init_cache.clear()
     _ini_config = None
@@ -6587,13 +6597,14 @@ def _get_source_lock() -> asyncio.Lock:
 
 
 @contextlib.asynccontextmanager
-async def _source_turn() -> AsyncIterator[None]:
-    """_source_lock for a START, which holds the command lock. Who has it may
-    be writing a file (an upload's publish, a macro's delete, a save of the
-    switches): waited for with the command lock's door open, or a stop behind
-    this start would wait for that disk too. A stop that came in meanwhile
-    ends the start at its next write (_arrivals)."""
-    lock, turn, got = _get_source_lock(), _get_cmd_lock(), False
+async def _file_turn(lock: asyncio.Lock) -> AsyncIterator[None]:
+    """A file's lock (_source_lock, _var_file_lock) for whoever holds the
+    command lock. Who has it may be at a disk (an upload's publish, a macro's
+    delete, a save of the switches; the parameter file's record rows at a
+    connect): waited for with the command lock's door open, or a stop behind
+    this command would wait for that disk too. A stop that came in meanwhile
+    ends the command at its next write (_arrivals)."""
+    turn, got = _get_cmd_lock(), False
     try:
         if lock.locked() or getattr(lock, "_waiters", None):
             async with turn.aside():
@@ -7994,7 +8005,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
             start_ctx = None   # no new run: nothing to decide, no fence
     try:
         if claim is None and kind:
-            async with _source_turn():
+            async with _file_turn(_get_source_lock()):
                 claim = _StartClaim(kind)
                 _source_claims.append(claim)
     except BaseException:
@@ -9476,7 +9487,7 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: Link) -> Op
         want = {str(_cb.row_base(n) + 1 + i): (n, keys[i]) for n in rows for i in axes}
         want.update({str(_cb.row_base(n) + 10): (n, "r") for n in rows})
         try:
-            async with _get_var_file_lock():       # after _cmd_lock, never the reverse
+            async with _file_turn(_get_var_file_lock()):       # after _cmd_lock, never the reverse
                 ino, vals = await _var_file_thread(read_var_snapshot, after[0], list(want))
         except OSError as e:
             _trace.emit_exc("wcs.read_back_file_unread", e)
@@ -12967,7 +12978,7 @@ async def _rfl_program_changed(identity) -> Optional[str]:
     if identity is None:
         return None
     loaded = _status_runtime.program.view.loaded
-    if canonical_path(loaded) != canonical_path(identity[0]):
+    if not await _beside(_same_file, loaded, identity[0]):
         return f"another program is loaded ({os.path.basename(loaded or '') or 'none'})"
     if await _beside(program_source, identity[0]) != identity[1]:
         return "the program text changed on disk"
@@ -13644,7 +13655,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[Link])
         attempt = _ts_attempt_key()   # a direct call; the poll passes the one it created
     try:
         async with _get_cmd_lock():
-            async with _get_var_file_lock():
+            async with _file_turn(_get_var_file_lock()):
                 # the parameter file, the synch's mode check, the synch, its
                 # wait, the file read AND the booking on ONE Link (package 2b,
                 # Codex R359 / R360 VM-I06): a completion whose Link was
@@ -14018,7 +14029,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
             file_error = "no PARAMETER_FILE"
         else:
             try:
-                async with _get_var_file_lock():
+                async with _file_turn(_get_var_file_lock()):
                     await _var_file_thread(_var_file_write_began("var_file"), var_file, applied)
                     _status_runtime.mark_var_file_written(var_file, await _var_file_thread(_file_time, (var_file,)))
                 persisted = True
@@ -14312,11 +14323,28 @@ def _declared_linear_unit(ini: Optional[str] = None) -> Optional[str]:
 def _read_linear_unit(path: str) -> Optional[str]:
     """_declared_linear_unit for who must tell the two apart (Codex R817
     MT-I301): None is an INI that names no unit; one not read raises."""
-    if path == _NO_INI:
-        return None
-    raw = _ini_open(path).find("TRAJ", "LINEAR_UNITS")
-    return _LENGTH_UNIT_NAMES.get(str(raw).strip().lower()) if raw else None
+    raw = _linear_units_word(path) if path != _NO_INI else None
+    return _LENGTH_UNIT_NAMES.get(raw.strip().lower()) if raw else None
 
+
+def _linear_units_word(path: str) -> Optional[str]:
+    """[TRAJ] LINEAR_UNITS as it stands in the INI `path`, read once per Link
+    (LinuxCNC reads it at its start only)."""
+    kept = _linear_units_cache
+    if kept is not None and kept[0] == path:
+        return kept[1]
+    owner = current_link()
+    raw = _ini_open(path).find("TRAJ", "LINEAR_UNITS")
+    word = str(raw) if raw else None
+    if path == _link_const(owner, "ini_filename"):
+        def keep() -> None:
+            global _linear_units_cache
+            _linear_units_cache = (path, word)
+        _owned_store("linear_units", owner, keep)
+    return word
+
+
+_linear_units_cache: Optional[Tuple[str, Optional[str]]] = None     # (INI path, the word)
 
 #: _probe_unit_refusal's default: the declared unit is read there
 _UNIT_READ_HERE = object()
@@ -15443,7 +15471,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "Jog state unknown — wait"}
         if jog_active:
             return {"ok": False, "error": "A jog is active — release it"}
-        async with _source_turn():
+        async with _file_turn(_get_source_lock()):
             try:
                 got = await _beside(_macro_now, mstate, name)   # the list's admission (Codex R70 VP-I33)
             except _MacroOutside as e:
@@ -17571,7 +17599,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
             ini_path = getattr(_stat_now(), "ini_filename", None)
             config_dir = os.path.dirname(ini_path) if ini_path else ""
             path = os.path.join(config_dir, "probe-results-grid.json")
-            if not os.path.isfile(path):
+            if not await _beside(os.path.isfile, path):
                 # No grid yet (nothing scanned) is a STATE, not a failure:
                 # every ok:false lands in the operator's message center, and
                 # "Reload Data" on a fresh machine raised "No grid file" each
@@ -17603,6 +17631,8 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
     # require_armed()/reject_if_auto_running() guards remain as defense in depth.
     # Denials are bounded + traced — never silently dropped
     # (feedback_no_silent_fallbacks).
+    if cmd not in _WS_STOP_CMDS and not _facts_in_memory():
+        await _beside(_command_facts)       # before the gate: the machine's declaration is one of them
     if _shared_status is not None:
         # a status that is not of now decides nothing (G3) — asked under the
         # lock, so in both passes of a load or unload
@@ -17661,8 +17691,6 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
             cmd, msg = "jog_lease_end", {"cmd": "jog_lease_end", "lease": msg.get("lease"),
                                          **({"via": msg["via"]} if "via" in msg else {})}
     else:
-        if not _facts_in_memory():
-            await _beside(_command_facts)
         try:
             _fixed = validate_payload(cmd, msg, get_machine_limits())
         except ValueError as _bounds_e:
@@ -17928,7 +17956,7 @@ def get_machine_units() -> str:
         _set_units_fallback(True, "no INI loaded")
         return "mm"
     try:
-        lu = _ini_open(link().stat.ini_filename).find("TRAJ", "LINEAR_UNITS")
+        lu = _linear_units_word(link().stat.ini_filename)
         if not lu:
             _set_units_fallback(True, "[TRAJ]LINEAR_UNITS missing")
             return "mm"
@@ -18331,7 +18359,7 @@ async def _wcs_records_read(owner: Link, path: str, rows: Sequence[int]) -> Opti
     why: Optional[str] = None
     values: Dict[str, Optional[float]] = {}
     try:
-        async with _get_var_file_lock():       # after _cmd_lock, never the reverse
+        async with _file_turn(_get_var_file_lock()):       # after _cmd_lock, never the reverse
             before, _ = await _var_file_thread(read_var_snapshot, path, keys)
             rc, how = await _synch_interp_params()
             if rc is None or _cmd_rc_failed(rc):
@@ -18380,7 +18408,7 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
             return
         slots = {i: [str(n) for n in wcs_prov_params(i).values()] for i in range(1, 10)}
         keys = {k for ks in slots.values() for k in ks}
-        async with _get_var_file_lock():
+        async with _file_turn(_get_var_file_lock()):
             _ino, have = await _var_file_thread(read_var_snapshot, path, keys)
             missing = {i: [k for k in ks if have[k] is None] for i, ks in slots.items()}
             damaged = [i for i in slots if 0 < len(missing[i]) < 6]
@@ -21989,6 +22017,7 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
     path = _resolve_var_file_path()
     if not path:
         return {"ok": False, "confirmed": False, "error": "No parameter file — G30 not confirmed"}
+    wrapped = await _beside(_g30_wrapped) if cmd == "capture_g30" else set()
     link().stat.poll()
     letters = _g30_letters()
     keys = {L: str(g30_param(L)) for L in letters}
@@ -21998,7 +22027,7 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
     if cmd == "set_g30":
         values = {str(k).upper(): finite_float(v) for k, v in msg["values"].items()}
         based = {str(k).upper(): finite_float(v) for k, v in (msg.get("based_on") or {}).items()}
-        limits = _g30_limits()
+        limits = await _beside(_g30_limits)
         why = g30_window_refusal(values, letters, limits)
         if why:
             return {"ok": False, "error": why}
@@ -22010,7 +22039,7 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
         if why:
             return {"ok": False, "error": f"set_g30: {why}"}
         open_axes = [L for L in values if L not in limits]
-    async with _get_var_file_lock():
+    async with _file_turn(_get_var_file_lock()):
         try:
             stored = await _g30_synch_read(path, list(keys.values()))
         except _G30Unconfirmed as e:
@@ -22038,7 +22067,6 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
             if not pos or len(pos) < 9:
                 return {"ok": False, "confirmed": True, "values": by_letter,
                         "error": "No machine position — nothing taken over"}
-            wrapped = _g30_wrapped()
             current = {L: wrap_rotary(pos[AXIS_LETTERS.index(L)]) if L in wrapped else pos[AXIS_LETTERS.index(L)]
                        for L in letters}
             return {"ok": True, "confirmed": True, "values": by_letter, "current": current,

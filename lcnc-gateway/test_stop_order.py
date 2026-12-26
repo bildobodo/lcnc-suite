@@ -604,7 +604,7 @@ class TestInTheQueue(_Wire):
                 await source.acquire()
 
                 async def start():
-                    async with turn, gateway._source_turn():
+                    async with turn, gateway._file_turn(gateway._get_source_lock()):
                         self.fail("cancelled before it")
 
                 async def stop():

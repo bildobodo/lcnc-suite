@@ -1056,6 +1056,7 @@ class TestTheUnits(_Base):
                 def find(self, section, option, raw=raw):
                     return raw if (section, option) == ("TRAJ", "LINEAR_UNITS") else None
             with unittest.mock.patch.object(linuxcnc, "ini", Ini), \
+                    unittest.mock.patch.object(gateway, "_linear_units_cache", None), \
                     unittest.mock.patch.object(gateway, "_read_linear_unit", READ_UNIT):
                 self.assertEqual(DECLARED(), want, raw)
         self.stat.ini_filename = ""

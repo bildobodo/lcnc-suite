@@ -349,7 +349,9 @@ class TestTheJobs(_Store, unittest.TestCase):
         # thread's first read of it — the mode switch's decision reads that on
         # the image it takes after the read (at 344258dc the unit was read
         # last, after the image, and mode(MDI) went out). The change happens
-        # in the source only; the real unit read, nothing patches hold or poll.
+        # in the source only; nothing patches hold or poll. Kept once per Link
+        # since (3b-3, _linear_units_word): here it is asked for each time, as
+        # where the INI could not be read.
         st = current().stat
         st.ini_filename = "/x/machine.ini"
         st.task_mode = gateway.linuxcnc.MODE_MANUAL
@@ -379,6 +381,8 @@ class TestTheJobs(_Store, unittest.TestCase):
                     st.interp_state = gateway.linuxcnc.INTERP_IDLE
                     box.update(change=change, changed=False)
                     with unittest.mock.patch.object(gateway, "_declared_linear_unit", REAL_DECLARED_UNIT), \
+                            unittest.mock.patch.object(gateway, "_linear_units_word",
+                                                       lambda path: Ini(path).find("TRAJ", "LINEAR_UNITS")), \
                             unittest.mock.patch.object(gateway.linuxcnc, "ini", Ini):
                         # the booking's facts read already, as after any write:
                         # the write's own INI (_WriteIni) has no answer yet, so

@@ -248,8 +248,12 @@ class TestTheInstallationsFacts(unittest.TestCase):
         FACTS = {("KINS", "KINEMATICS"): "trivkins", ("TRAJ", "LINEAR_UNITS"): "mm", ("TRAJ", "COORDINATES"): "XYZ",
                  ("EMCMOT", "SERVO_PERIOD"): "1000000", ("RS274NGC", "PARAMETER_FILE"): "none.var"}
 
+        shut = []       # opened while a stop would have waited for it
+
         def __init__(self, _path):
-            pass
+            lock = gateway._get_cmd_lock()
+            if lock.locked() and not lock._open:
+                self.shut.append(threading.current_thread().name)
 
         def find(self, section, key):
             return self.FACTS.get((section, key))
@@ -286,6 +290,34 @@ class TestTheInstallationsFacts(unittest.TestCase):
             replies, reads = self.counted(case, [{"cmd": "mdi", "text": "G0 X1"}, {"cmd": "mdi", "text": "G0 X2"}])
             self.assertEqual(([r["ok"] for r in replies], reads), ([True, True], [True]), replies)
             self.assertTrue(gateway._facts_in_memory())
+
+    def test_no_ini_is_opened_under_the_shut_lock(self):
+        """… by a command's own work either: the unit the values are in, asked
+        by name before anything goes out and again by each write (Fable's look
+        at 8286febb)."""
+        values = {"3014": 99, "3015": 20}
+        for msg in ({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": values},
+                    {"cmd": "set_params", "sets": {"probe": values}}, {"cmd": "cal_reset"},
+                    {"cmd": "probe_run", "routine": cal.ROUTINE, "vars": cal.CAL}):
+            with self.subTest(msg), made(_Cal) as case:
+                case.enterContext(mock.patch.object(gateway, "_declared_linear_unit", cal.DECLARED))
+                case.enterContext(mock.patch.object(gateway, "_read_linear_unit", cal.READ_UNIT))
+                case.prog = case.stat.ini_filename
+                self.cold(case)
+                case.stat.ini_filename = case.prog
+                self.Ini.shut.clear()
+                page = gateway.ClientState(ip="a", ws=None, armed=True)
+                page.armed_link = gateway.link()
+
+                async def go(m=msg, c=page):
+                    gateway._write_right.set(gateway._receipt_right(c, m["cmd"]))
+                    return await gateway.handle_command(m, True, c.conn_key)
+                gateway._shared_status = starts._payload(inpos=True, current_vel=0.0)
+                gateway._cmd_lock = None
+                with mock.patch.dict(gateway._clients, {811: page}):
+                    reply = case.drive(go())
+                self.assertTrue(reply["ok"], reply)
+                self.assertEqual(self.Ini.shut, [])
 
     def test_anew_on_another_link(self):
         with made(_Ask) as case:
@@ -376,6 +408,22 @@ class TestEveryFileThreadHasItsDoor(unittest.TestCase):
             self.assertIn(door, "\n".join(lines[at:at + 12]), name)
 
 
+class TestTheFilesLocks(unittest.TestCase):
+    #: taken plainly: by nobody who holds the command lock
+    PLAIN = {"_atomic_stream_write", "delete_macro", "_save_settings", "_file_turn"}
+
+    def test_each_is_taken_with_the_door_open(self):
+        found = set()
+        for top in ast.walk(ast.parse(Path(gateway.__file__).read_text())):
+            if isinstance(top, ast.AsyncFunctionDef):
+                for node in ast.walk(top):
+                    if isinstance(node, ast.AsyncWith) and any(
+                            isinstance(i.context_expr, ast.Call) and getattr(i.context_expr.func, "id", "") in
+                            ("_get_source_lock", "_get_var_file_lock") for i in node.items):
+                        found.add(top.name)
+        self.assertEqual(found - self.PLAIN, set(), "async with _file_turn(…)")
+
+
 class _Kept:
     """The settings store's lock in another thread's hands for good."""
     def __enter__(self):
@@ -388,6 +436,41 @@ class _Kept:
 class TestTheStops(unittest.TestCase):
     """What a holder keeps while its door is open is nothing a stop asks for:
     else both wait for ever (Codex R827)."""
+
+    def test_no_stop_waits_for_a_file_s_lock_the_holder_waits_for(self):
+        """The parameter file is in the hands of a task without the command
+        lock (the record rows at a connect), its disk does not answer: the
+        command that needs the file next waits with its door open."""
+        with made(_G30) as case:
+            page = gateway.ClientState(ip="a", ws=None, armed=True)
+            page.armed_link = gateway.link()
+
+            async def go():
+                gateway._cmd_lock = gateway._var_file_lock = gateway._source_lock = None
+                files, lock = gateway._get_var_file_lock(), gateway._get_cmd_lock()
+                await files.acquire()
+
+                async def arrive(what):
+                    gateway._write_right.set(gateway._receipt_right(page, what["cmd"]))
+                    return await gateway.handle_command(what, True, page.conn_key)
+                waiting = asyncio.create_task(arrive({"cmd": "set_g30", "values": {"x": 120.0}, "based_on": case.stored()}))
+                while not files._waiters:
+                    self.assertFalse(waiting.done(), "the case: it comes to the file's lock")
+                    await asyncio.sleep(0.005)
+                self.assertTrue(lock.locked())
+                stop = await asyncio.wait_for(asyncio.create_task(arrive({"cmd": "abort"})), 5)
+                files.release()
+                return stop, await waiting
+            gateway._shared_status = starts._payload(inpos=True, current_vel=0.0)
+            cmd = gateway._link.cmd
+
+            def aborted():
+                cmd.serial += 1
+            case.enterContext(mock.patch.object(cmd, "abort", aborted, create=True))
+            with mock.patch.dict(gateway._clients, {811: page}):
+                stop, reply = asyncio.run(go())
+            self.assertTrue(stop["ok"], stop)
+            self.assertIs(reply["ok"], False, reply)
 
     def test_no_stop_waits_for_the_holders_other_locks(self):
         for stop in sorted(STOP_COMMANDS - {"jog_stop", "jog_stop_multi"}):
