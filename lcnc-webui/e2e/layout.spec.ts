@@ -1959,16 +1959,15 @@ for (const key of Object.keys(STEP_LAYOUT)) {
   });
 }
 
-// The strips more compact (operator 2026-10-01: "jeden Button splitten — das
-// gibt mehr Platz; X, Y, Z können bleiben"; "mit Symbolen arbeiten bei Home
-// und Zero"). Landscape: two rotary / UVW axes share a jog column — A+ over
-// A− in the top half, the next axis below, a last odd axis keeps a whole
-// column, together exactly the Z column's height; portrait keeps a column
-// per axis. The Setup strip's axis actions show a symbol and the letter and
-// are NAMED for the action (and titled for the hold).
+// The strips more compact (operator 2026-10-01: "mit Symbolen arbeiten bei
+// Home und Zero"): the Setup strip's axis actions show a symbol and the
+// letter and are NAMED for the action (and titled for the hold). The rotary
+// jog buttons have a page of their own (operator 2026-12-26, jog-pages.spec):
+// landscape a column per axis, + above Stop above −; portrait a row per axis,
+// − left of +.
 for (const [name, vpName] of [['5axis-xyzac', 'desktop'], ['5axis-xyzac', 'touch-landscape'],
   ['6axis-twp', 'desktop'], ['5axis-xyzac', 'touch-portrait']] as const) {
-  test(`${name} ${vpName}: rotary jog buttons share a column in landscape, the Setup axis actions are symbols`, async ({ page }) => {
+  test(`${name} ${vpName}: each rotary axis has its column (portrait: its row) of the jog page, the Setup axis actions are symbols`, async ({ page }) => {
     const profile = PROFILES.find(p => p.name === name)!;
     const viewport = VIEWPORTS.find(v => v.name === vpName)!;
     await openLayout(page, profile, viewport);
@@ -1989,20 +1988,19 @@ for (const [name, vpName] of [['5axis-xyzac', 'desktop'], ['5axis-xyzac', 'touch
     const dump = JSON.stringify(m);
     const b = (k: string) => { expect(m.btns[k], `${k} ${dump}`).toBeTruthy(); return m.btns[k]!; };
     const h = (k: string) => b(k).b - b(k).t;
-    const portrait = vpName === 'touch-portrait';
-    if (portrait) {
-      expect(Math.abs(b('A+').l - b('C+').l), `portrait: a column per axis ${dump}`).toBeGreaterThan(1);
-      expect(Math.abs(b('A+').l - b('A-').l) < 1 && b('A-').t >= b('A+').b, `portrait: A+ over A- ${dump}`).toBe(true);
-    } else {
-      const pair = name === '6axis-twp' ? ['A+', 'A-', 'B+', 'B-'] : ['A+', 'A-', 'C+', 'C-'];
-      for (const k of pair) expect(Math.abs(b(k).l - b(pair[0]!).l), `${k} in ${pair[0]}'s column ${dump}`).toBeLessThan(1);
-      for (let i = 1; i < 4; i++) expect(b(pair[i]!).t, `${pair[i]} below ${pair[i - 1]} ${dump}`).toBeGreaterThanOrEqual(b(pair[i - 1]!).b - 0.5);
-      for (const k of pair) expect(Math.abs(h(k) - h(pair[0]!)), `${k} as tall as ${pair[0]} ${dump}`).toBeLessThan(1);
-      expect(Math.abs(b(pair[0]!).t - b('Z+').t) < 1 && Math.abs(b(pair[3]!).b - b('Z-').b) < 1, `the pair column spans the Z column ${dump}`).toBe(true);
-      if (name === '6axis-twp') {
-        // the odd last axis keeps a whole column: C+ as tall as Z+
-        expect(b('C+').l, `C in a column of its own ${dump}`).toBeGreaterThan(b('A+').r);
-        expect(Math.abs(h('C+') - h('Z+')), `C+ as tall as Z+ ${dump}`).toBeLessThan(1);
+    const near = (x: number, y: number) => Math.abs(x - y) < 1;
+    const rotary = name === '6axis-twp' ? ['A', 'B', 'C'] : ['A', 'C'];
+    for (const [i, a] of rotary.entries()) {
+      const [plus, minus, next] = [b(`${a}+`), b(`${a}-`), rotary[i + 1]];
+      expect(near(h(`${a}+`), h('A+')) && near(plus.r - plus.l, b('A+').r - b('A+').l), `${a} as large as A ${dump}`).toBe(true);
+      if (vpName === 'touch-portrait') {
+        expect(near(plus.t, minus.t) && minus.r <= plus.l, `portrait: ${a}- left of ${a}+ ${dump}`).toBe(true);
+        if (next) expect(b(`${next}+`).t, `portrait: a row per axis ${dump}`).toBeGreaterThanOrEqual(plus.b);
+      } else {
+        expect(near(plus.l, minus.l) && near(plus.r, minus.r), `${a}+ and ${a}- in one column ${dump}`).toBe(true);
+        expect(near(plus.t, b('Z+').t) && near(minus.b, b('Z-').b), `the page spans the Z column ${dump}`).toBe(true);
+        expect(minus.t - plus.b, `Stop's row between ${a}+ and ${a}- ${dump}`).toBeGreaterThan(h('A+') / 2);
+        if (next) expect(b(`${next}+`).l, `a column per axis ${dump}`).toBeGreaterThanOrEqual(plus.r);
       }
     }
     const letters = profile.name === '6axis-twp' ? 'XYZABC' : 'XYZAC';
