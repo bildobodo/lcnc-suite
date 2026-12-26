@@ -394,6 +394,8 @@ net tool-prep-loop iocontrol.0.tool-prepare iocontrol.0.tool-prepared
 # Surface compensation (optional — requires surfacemap subroutine)
 net compensation-on  webui-safety.compensation-enable => compensation.enable-in
 net comp-method      webui-safety.compensation-method => compensation.method
+# compensation.py reads the tool tip's machine position itself; compensation.x-pos / y-pos
+# matter only for a map file no scan of the suite made (its third argument `legacy`).
 
 # Program elapsed timer (optional)
 loadrt time

@@ -6056,6 +6056,16 @@ def test_the_scan_counters_refuse_their_plants():
     assert nc.counter("c1", node, base)["status"] == "PASS" and nc.counter("c2", swap, base)["status"] == "PASS"
 
 
+def test_the_map_is_the_scans_points_and_shown():
+    pts, shown = _ideal_points(), {"points": 25, "earlier": False}
+    rows = sorted(pts, key=lambda p: (p[1], p[0]))              # row by row, not the snake
+    assert nc.eval_map_made("m", pts, rows, shown)["status"] == "PASS"
+    for name, made, said in (("none", None, shown), ("cut", rows[:-1], shown), ("not shown", rows, None),
+                             ("shown as an old one", rows, {**shown, "earlier": True}),
+                             ("moved", [[x + 0.1, y, z] for x, y, z in rows], shown)):
+        assert nc.eval_map_made("m", pts, made, said)["status"] == "FAIL", name
+
+
 def test_the_map_reload_needs_the_version_to_advance():
     assert nc.eval_map_reload("m", 3, 4)["status"] == "PASS"
     assert nc.eval_map_reload("m", 3, 3)["status"] == "FAIL"
@@ -6259,14 +6269,13 @@ def test_the_scan_releases_the_override_only_after_its_return():
 
 
 def test_the_shipped_scan_frees_the_override_after_its_last_move():
-    """The routine's text: M50 P1 after the last motion line, before DONE."""
+    """The routine's text: M50 P1 after the last motion line."""
     lines = [ln.split(";")[0].strip() for ln in
              (HERE.parent / "subroutines/surfacemap/surface_scan.ngc").read_text().splitlines()]
     code = [ln for ln in lines if ln]
     release = max(i for i, ln in enumerate(code) if ln.startswith("M50 P1"))
-    done = next(i for i, ln in enumerate(code) if "LCNC_SURFACE_SCAN_DONE" in ln)
     moves = [i for i, ln in enumerate(code) if ln.startswith(("G0", "G1", "G38"))]
-    assert max(moves) < release < done, (code[max(moves)], code[release])
+    assert max(moves) < release, (code[max(moves)], code[release])
     assert sum(ln.startswith("M50 P1") for ln in code) == 1
 
 
@@ -6285,6 +6294,7 @@ class SurfaceSim:
         self.zj, self.moves = 0.0, []            # the control point's joint Z (G53 Z0 after the scan)
         self.g54_z, self.free, self.points, self.e = 0.0, True, None, 0.0
         self.enables = self.offs = 0
+        self.surface_map = None
         self.tick()
 
     @property
@@ -6343,7 +6353,11 @@ class SurfaceSim:
         if text == "O<surface_scan> CALL":
             pts = [[x, y, nc.surface_z(x, y) - nc.SURFACE_BASE + (1.0 if self.defect == "scan off" and (x, y)
                                                                  == nr.COMP_A else 0.0)] for x, y in nc.scan_order()]
-            (self.config / nr.SCAN_FILE).write_text("".join(f"{x:g} {y:g} {z:.6f}\n" for x, y, z in pts))
+            text = "".join(f"{x:g} {y:g} {z:.6f}\n" for x, y, z in pts)
+            (self.config / nr.SCAN_FILE).write_text("# scan 1 5 5 1 1 99\n" + text)
+            if self.defect != "no map":
+                (self.config / nr.MAP_FILE).write_text("# map 1 machine\n" + (text if self.defect != "map cut" else text[:200]))
+                self.surface_map = {"points": len(pts), "earlier": False}
             self.tick(2)
             self.free = False
             self.tick(30, interp_state=2, current_vel=20.0, inpos=False)
@@ -6465,7 +6479,7 @@ def test_the_surface_step_passes_on_a_sim_that_does_what_it_should(monkeypatch, 
     assert error is None
     assert sorted(by) == sorted(["surface-scan.feature-off", "surface-scan.job", "surface-scan.start",
                                  "surface-scan", "surface-scan.counter-node+1", "surface-scan.counter-xy-swapped",
-                                 "surface-override-lock", "surface-scan.map", "comp-nearest",
+                                 "surface-override-lock", "surface-scan.map-file", "surface-scan.map", "comp-nearest",
                                  "comp-nearest.counter-linear", "comp-linear", "comp-linear.counter-cubic",
                                  "comp-cubic", "comp-cubic.counter-nearest", "comp-on-off",
                                  "comp-on-off.counter-gap+0.05", "comp-after-xy", "comp-after-xy.counter-frozen"])
@@ -7047,6 +7061,7 @@ def test_a_probe_start_is_timed_from_the_send_mark():
 def test_the_surface_step_names_each_planted_defect(monkeypatch, tmp_path):
     cases = {"method ignored": ("comp-nearest", "FAIL"), "frozen": ("comp-after-xy", "FAIL"),
              "no reload": ("surface-scan.map", "FAIL"), "early release": ("surface-override-lock", "FAIL"),
+             "no map": ("surface-scan.map-file", "FAIL"), "map cut": ("surface-scan.map-file", "FAIL"),
              "wrong arrival": ("comp-after-xy", "FAIL"), "missing version": ("comp-nearest", "incomplete"),
              "scan off": ("surface-scan", "FAIL")}
     for i, (defect, (case, status)) in enumerate(cases.items()):

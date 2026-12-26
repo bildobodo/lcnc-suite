@@ -69,3 +69,55 @@ test("Surface: the compensation switch is named", async ({ page }) => {
   await side.getByRole('tab', { name: 'Surface', exact: true }).click();
   await expect(side.getByRole('checkbox', { name: 'Enable Compensation', exact: true })).toHaveCount(1);
 });
+
+// Surface map stage 1: only a complete scan's map may be switched on, and the
+// dialog says what changed since its scan — nothing in the usual case.
+test.use({ timezoneId: "Europe/Zurich" });
+const MAP = { at: Date.UTC(2026, 11, 25, 16, 5) / 1000, points: 25, fixture: 1, zero_z: -30, earlier: false };
+const setMap = (surface_map: unknown) => ctl({ op: "status_delta", data: {}, envelope: { surface_map } });
+const zero = (g5x_index: number, z: number) =>
+  ({ g5x_index, g5x_offset: [0, 0, z, 0, 0, 0, 0, 0, 0], g92_offset: Array(9).fill(0) });
+
+test("no complete map: the switch stays closed, and points of another file say why", async ({ page }) => {
+  await open(page, { eoffset_enabled: false, comp_method: 1 });
+  const toggle = page.getByRole("checkbox", { name: "Enable Compensation" });
+  await expect(toggle).toBeEnabled();
+  const why = page.locator(".sidePane").getByText("No complete map — scan first", { exact: true });
+  // points without a map: a file no complete scan made (the panel's own read)
+  const reads = async () => (((await ctl({ op: "lastCmds" })).cmds ?? []) as { cmd: string; req_id?: string }[]).filter(c => c.cmd === "get_probe_results");
+  await page.locator(".sidePane").getByRole("button", { name: /Reload Data|Loading…/ }).click();
+  await expect.poll(async () => (await reads()).length).toBeGreaterThan(0);
+  await expect.poll(async () => {
+    await ctl({ op: "raw", frame: { type: "reply", cmd: "get_probe_results", req_id: (await reads()).at(-1)!.req_id, ok: true,
+                                    points: [[0, 0, 0], [10, 0, 0.1], [0, 10, 0.2]] } });
+    return page.getByText("Loading surface map…").count();
+  }).toBe(0);
+  await expect(why).toHaveCount(0);
+  await setMap(null);
+  await expect(toggle).toBeDisabled();
+  await expect(why).toBeVisible();
+  // on is on: OFF never waits for a map
+  await ctl({ op: "status_delta", data: { eoffset_enabled: true } });
+  await expect(toggle).toBeEnabled();
+});
+
+test("the switch-on dialog: nothing to say after a fresh scan; a moved zero, another fixture, an old map each get their line", async ({ page }) => {
+  await open(page, { eoffset_enabled: false, comp_method: 1, ...zero(1, -30) });
+  await setMap(MAP);
+  await page.locator(".sidePane").getByLabel("Enable Compensation", { exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Enable surface compensation?" });
+  const notes = dialog.locator(".statusNote");
+  await expect(dialog).toBeVisible();
+  await expect(notes).toHaveCount(0);
+  await ctl({ op: "status_delta", data: zero(1, -30.2) });
+  await expect(notes).toHaveText(["Z zero moved −0.200 mm since the scan — the height follows it."]);
+  await ctl({ op: "status_delta", data: zero(2, -50) });
+  await expect(notes).toHaveText(["Scanned in G54 — the height follows G55's Z zero."]);
+  await setMap({ ...MAP, earlier: true });
+  await expect(notes).toHaveText([
+    "Map from 25.12. 17:05, before the last homing or restart — is the part still in place?",
+    "Scanned in G54 — the height follows G55's Z zero."]);
+  expect(await sent()).toEqual([]);
+  await dialog.getByRole("button", { name: "Enable", exact: true }).click();
+  await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_compensation", enable: true })]);
+});

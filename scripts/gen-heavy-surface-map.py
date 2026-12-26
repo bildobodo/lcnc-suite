@@ -54,7 +54,7 @@ def main() -> None:
                 pts.append((x, y, surface_z(x - cx, y - cy)))
 
     txt_path = os.path.join(args.out_dir, "probe-results.txt")
-    with open(txt_path, "w") as f:
+    with open(txt_path, "w") as f:      # head-less: drawn at the work zero, never applied
         for x, y, z in pts:
             f.write(f"{x:.3f} {y:.3f} {z:.4f}\n")
 

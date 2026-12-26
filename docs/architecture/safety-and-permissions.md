@@ -2605,6 +2605,33 @@ A read in the status cycle is as slow as its disk: a program on a share that is 
 
 Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, stat, INI and process start in the cycle and on the loop at a page's opening, with a program, a published preview, a failed one, a run, a pending tool change; and every file of the machine standing still while the status goes on.
 
+### The surface map: only a complete scan, fixed at the machine (surface map stage 1; plan v3)
+
+- **The scan writes a file of its own** (`probe-scan.txt`): the grid asked for, the zero, rotation and unit it
+  was taken under, one line per contact, one `# miss` per point that touched nothing. `surface_map.take_scan`
+  reads it at the edge "a program or MDI ran → idle" and once per connection, and makes the map
+  (`probe-results.txt`, atomic) ONLY of a complete one: every point asked for, once, within 0.05 mm of its place.
+  Anything else leaves the map as it was, byte for byte, and says why ("Scan incomplete — 14 of 25 points, map
+  unchanged"). The routine's end message decides nothing any more.
+- **Where the map lies.** Its X/Y are MACHINE coordinates of the tool tip; `compensation.py` reads the tip's place
+  itself (`actual_position − tool_offset`), so no zero, G92, G52, rotation or fixture — from the panel, a program
+  or MDI, the compensation ON or not — moves it. Its heights stand over the Z zero and FOLLOW it: a deliberately
+  lower Z works as it reads. The HAL file needs no change (`compensation.x-pos` / `y-pos` are read for a
+  head-less file only).
+- **What may be switched on.** `set_compensation` ON needs the frame's `surface_map` (`_surface_map_refusal`, "No
+  complete surface map — scan first"), judged at the write on the map the clients are shown; no file is read under
+  the command lock. `compensation.py` holds itself OFF for a file
+  without the head `# map 1 machine`, a broken one or none, and lives on. Such an ON is OVER (it used to wait and
+  would have moved Z by itself once a map came): only a new edge is a new ON, so the gateway sends OFF first when
+  its last ON is not what the pin shows (`_comp_on_sent`); the word `legacy` as its third argument
+  applies a head-less file over the work position as before.
+- **What the page says.** `surface_map` = `{at, points, fixture, zero_z, earlier}` or null. The switch-on dialog
+  names only what changed since the scan (`surfaceMapView.mapNotes`): the Z zero moved, another fixture is active,
+  or `earlier` — the map is older than the last homing or this gateway (`_map_session`): machine coordinates hold
+  for the homing they were taken under. None of them refuses. The 3D view hangs the surface in the work group at
+  machine X/Y, its height at the live Z zero (`surfaceController.place`).
+- **Limits.** Nothing knows whether the part was moved in the vice. The map is a 3-axis feature as before.
+
 ### The last screen: the HAL heartbeat ends 3 s after the last sign of life (operator 2026-12-16; Codex R708)
 
 The gateway toggles `webui-safety.heartbeat` only while a screen lives. A sign of life is a connection accepted, a `heartbeat` that arrived, and the close of a page that left while it lived. No arm, no status send, no other command is one, and whether a connection still exists plays no part.

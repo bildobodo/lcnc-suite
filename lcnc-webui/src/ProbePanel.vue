@@ -49,6 +49,8 @@ const props = defineProps<{
   /** Owner's per-channel load state (App.vue, UI-10): the panel only renders it. */
   surfaceState?: { points: string; pointsError: string | null; grid: string; gridError: string | null };
   surfaceLayerVisible: boolean;
+  /** a complete scan's map is there: the compensation may go on */
+  mapReady: boolean;
   /** A configured rotary is off zero (backend `rotary_at_zero === false`), so
    *  an ACTIVE surface map is no longer valid for the tool's orientation. Only
    *  used for the live truth label — the gating itself is `surfaceComp`. */
@@ -1288,8 +1290,9 @@ function fmtR(key: string): string {
                parked at zero. Both classes are backend-derived; this only
                chooses which one applies to which direction. -->
           <MachineToggle gate="compToggle" :modelValue="eoffsetEnabled === true"
-            :disabled="probing || (eoffsetEnabled !== true && (!can.surfaceComp || !surfaceFull))"
+            :disabled="probing || (eoffsetEnabled !== true && (!can.surfaceComp || !surfaceFull || !mapReady))"
             @update:modelValue="onCompToggle" label="Enable Compensation" />
+          <div v-if="surfaceFull && !mapReady && surfacePoints?.length" class="statusNote warn">No complete map — scan first</div>
           <div v-if="eoffsetEnabled === true && rotaryTilted" class="statusNote warn" role="alert">
             Compensation active with a rotary off zero — the Z shim does not
             tilt with the tool and is no longer valid for this orientation.

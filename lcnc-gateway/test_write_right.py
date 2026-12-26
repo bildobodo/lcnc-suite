@@ -186,7 +186,7 @@ HAL_SITES = {
     ("_hal_send", "ws_endpoint.status_loop"): (1, "the confirmation taken back: its request is gone"),
     ("_hal_write", "_admitted_hal_call"): (1, "command"),
     ("_admitted_hal_call", "_admitted_hal_write.send"): (1, "command"),
-    ("_admitted_hal_write", "_cmds_files_and_probing"): (4, "command"),
+    ("_admitted_hal_write", "_cmds_files_and_probing"): (5, "command (the compensation's ON may send its OFF first)"),
     ("_reader_request", "_reader_configure_extra_pins"): (2, "sets up what is read"),
     ("_reader_request", "_comp_reload"): (1, "follow-up comp_reload"),
     ("_reader_request", "_halshow_value_snapshot"): (1, "reads"),
@@ -1849,6 +1849,7 @@ class TestHalOutputs(_Right):
                             state=types.SimpleNamespace(rotary_at_zero=True))), \
                         mock.patch.object(gateway, "_gate_on", lambda *_a: None), \
                         mock.patch.object(gateway, "check_command", lambda *_a, **_k: None, create=True), \
+                        mock.patch.object(gateway, "_surface_map_refusal", lambda: None), \
                         mock.patch.object(gateway, "require_no_rotary_tilt", lambda: None):
                     r = self.act(msg, **status)
                 self.assertTrue(asked, r)

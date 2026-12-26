@@ -85,6 +85,8 @@ class _Base(unittest.TestCase):
         self.addCleanup(lambda: (gateway._prov_cache.clear(), gateway._prov_cache.update(prov)))
         gateway._skip_flag_unknown = False
         self.reader = ReaderStandIn(self, gateway, {"z_eoffset_enable": False})
+        # a complete scan's map is there (test_surface_gateway.py: without)
+        self.enterContext(mock.patch.object(gateway, "_surface_map_refusal", lambda: None))
         coord_fixture.interim(self)
         if self.records_out:
             coord_fixture.without_records(self)
@@ -552,6 +554,7 @@ class TestCompensation(_Base):
 
         def run(n, change):
             calls.clear()
+            gateway._comp_on_sent = False
             raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
             real, box = raw.poll, {"polls": 0, "at": None}
 
@@ -613,6 +616,7 @@ class TestCompensation(_Base):
                 calls.clear()
                 raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
                 gateway._kins_decl_cache = None
+                gateway._comp_on_sent = False
                 box.update(change=change, changed=False)
                 with mock.patch.object(linuxcnc, "ini", Ini):
                     r = self._send({"cmd": "set_compensation", "enable": True}, rotary_at_zero=True)

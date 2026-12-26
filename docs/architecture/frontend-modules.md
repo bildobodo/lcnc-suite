@@ -99,6 +99,7 @@
 - `DebugTab.vue` — Debug/diagnostics tab (SettingsPanel Debug sub-tab)
 - `gcodeReference.ts` — G/M-code reference data + lookup map
 - `interpolation.ts` — IDW interpolation for probe surface maps
+- `surfaceMap.ts` + `surfaceMapView.ts` — the frame's `surface_map` (parsed whole or not at all) and what the switch-on dialog says of it: only what changed since the scan. The switch is closed without a map ("No complete map — scan first" where points are shown); OFF never waits for one. Rules: safety-and-permissions, "The surface map".
 - `toolsetterVars.ts` — Toolsetter variable mapping utilities
 - `dragScroll.ts` — Drag-to-scroll handler for touch/mouse on `.scroll-thin` containers
 - `edgeWorker.ts` — Web Worker for Three.js edge geometry computation

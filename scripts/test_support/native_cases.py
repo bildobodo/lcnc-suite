@@ -1023,10 +1023,26 @@ def eval_surface_scan(case: str, points, errors=(), base: float = SURFACE_BASE, 
     return _row(case, "PASS", f"{len(grid)} points in the snake, each on the surface within ± {tol:g}", **measured)
 
 
+def eval_map_made(case: str, scan, made, shown) -> dict:
+    """F-SURFACE.S2: the map holds exactly the scan's points (the fixture's
+    X/Y zero and rotation are 0, so machine and program coordinates are one),
+    and the status shows it with their number."""
+    if scan is None or made is None:
+        return _row(case, "incomplete" if scan is None else "FAIL", "no map was made of the scan")
+    measured = {"points": len(made), "shown": shown}
+    a, b = sorted(map(tuple, scan)), sorted(map(tuple, made))
+    if len(a) != len(b) or any(len(p) != len(q) or not _finite(*p, *q) or max(abs(u - v) for u, v in zip(p, q)) > GRID_TOL
+                               for p, q in zip(a, b)):
+        return _row(case, "FAIL", "the map is not the scan's points", **measured)
+    if not isinstance(shown, dict) or shown.get("points") != len(made) or shown.get("earlier") is not False:
+        return _row(case, "FAIL", f"the status shows {shown}", **measured)
+    return _row(case, "PASS", f"the scan's {len(made)} points are the map, and shown as it", **measured)
+
+
 def eval_map_reload(case: str, before, after) -> dict:
     """F-SURFACE.S2 "liefert die Punkte für die Kompensation": the
     compensation's map version (compensation.grid-version) advanced after
-    the scan's end — the gateway's DONE → reload-req → compensation.py loaded
+    the scan's end — the map made → reload-req → compensation.py loaded
     the new file."""
     measured = {"version_before": before, "version_after": after}
     if not _finite(before, after):

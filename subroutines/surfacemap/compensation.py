@@ -72,7 +72,20 @@ class Compensation :
 			print(f"ERROR! Unknown interpolation method '{_method_arg}'. Expected one of: {sorted(_VALID_METHODS)}", file=sys.stderr)
 			sys.exit(2)
 		self.default_method = _VALID_METHODS[_method_arg]
+		# LCNC Suite: only a map fixed at the machine (MACHINE_HEAD) is applied.
+		# A file without that head is read over the work position as before
+		# with the word "legacy" here, and only then.
+		if sys.argv[3:] not in ([], ["legacy"]):
+			print(f"ERROR! Unknown argument {sys.argv[3:]} (only: legacy)", file=sys.stderr)
+			sys.exit(2)
+		self.legacy = sys.argv[3:] == ["legacy"]
+		self.machine = False	# the loaded map is one fixed at the machine
 
+	# The first line of a map the gateway made from a complete scan: its X/Y are
+	# MACHINE coordinates of the tip, so no zero, G92, G52 or rotation - from
+	# the panel, a program or MDI - moves it. Its Z is the height over the Z
+	# zero, and follows that zero.
+	MACHINE_HEAD = "# map 1 machine"
 
 	# HAL U32 → scipy griddata method name
 	METHOD_NAMES = {0: "nearest", 1: "linear", 2: "cubic"}
@@ -80,17 +93,22 @@ class Compensation :
 	def loadMap(self) :
 		method = self.METHOD_NAMES.get(int(self.h['method']), 'cubic')
 
-		# data coordinates and values
-		self.data = np.loadtxt(self.filename, dtype=float, delimiter=" ", usecols=(0, 1, 2))
-		self.x_data = np.around(self.data[:,0],1)
-		self.y_data = np.around(self.data[:,1],1)
+		# data coordinates and values (np.loadtxt reads over the # lines)
+		with open(self.filename) as f:
+			machine = f.readline().rstrip() == self.MACHINE_HEAD
+		data = np.loadtxt(self.filename, dtype=float, delimiter=" ", usecols=(0, 1, 2), ndmin=2)
+		if not np.isfinite(data).all():
+			raise ValueError("a point is no number")
+		self.machine, self.data = machine, data
+		self.x_data = self.data[:,0]
+		self.y_data = self.data[:,1]
 		self.z_data = self.data[:,2]
 
 		# get the x and y, min and max values from the data
-		self.xMin = int(np.min(self.x_data))
-		self.xMax = int(np.max(self.x_data))
-		self.yMin = int(np.min(self.y_data))
-		self.yMax = int(np.max(self.y_data))
+		self.xMin = float(np.min(self.x_data))
+		self.xMax = float(np.max(self.x_data))
+		self.yMin = float(np.min(self.y_data))
+		self.yMax = float(np.max(self.y_data))
 
 		print (" xMin = ", self.xMin)
 		print (" xMax = ", self.xMax)
@@ -99,8 +117,8 @@ class Compensation :
 		print (" method = ", method)
 
 		# higher resolution target grid to interpolate to
-		self.xSteps = int((self.xMax-self.xMin) / self.h['resolution']) + 1
-		self.ySteps = int((self.yMax-self.yMin) / self.h['resolution']) + 1
+		self.xSteps = max(2, round((self.xMax-self.xMin) / self.h['resolution']) + 1)
+		self.ySteps = max(2, round((self.yMax-self.yMin) / self.h['resolution']) + 1)
 		self.x = np.linspace(self.xMin, self.xMax, self.xSteps)
 		self.y = np.linspace(self.yMin, self.yMax, self.ySteps)
 		self.xi,self.yi = np.meshgrid(self.x,self.y)
@@ -162,18 +180,30 @@ class Compensation :
 				print(f"  Warning: tmp cleanup failed for {tmp_path}: {cleanup_err}")
 
 
-	def compensate(self) :
-		# pass the full resolution
-		self.xpos = (self.h['x-pos'])
-		self.ypos = (self.h['y-pos'])
+	def tryLoadMap(self) :
+		"""The file loaded: True. A file that cannot be is said and ends nothing -
+		an exception here used to end the component."""
+		try:
+			self.loadMap()
+			return True
+		except Exception as e:
+			print(f"[COMP] map not loaded: {type(e).__name__}: {e}", flush=True)
+			return False
 
-		# clamp the range
-		self.xpos = self.xMin if self.xpos < self.xMin else self.xMax if self.xpos > self.xMax else self.xpos
-		self.ypos = self.yMin if self.ypos < self.yMin else self.yMax if self.ypos > self.yMax else self.ypos
 
-		#Get the nearest point in the high resolution array
-		self.Xn = np.argmin(np.abs(self.x - self.h['x-pos']))
-		self.Yn = np.argmin(np.abs(self.y - self.h['y-pos']))
+	def position(self, s) :
+		"""The tip's X/Y in the map's own coordinates."""
+		if self.machine:
+			return (s.actual_position[0] - s.tool_offset[0], s.actual_position[1] - s.tool_offset[1])
+		return (self.h['x-pos'], self.h['y-pos'])
+
+
+	def compensate(self, s) :
+		self.xpos, self.ypos = self.position(s)
+
+		#Get the nearest point in the high resolution array (off the map: its edge)
+		self.Xn = np.argmin(np.abs(self.x - self.xpos))
+		self.Yn = np.argmin(np.abs(self.y - self.ypos))
 		
 		# get the nearest compensation offset and convert to counts (s32) with a scale (float) 
 		# Requested offset == counts * scale
@@ -216,8 +246,9 @@ class Compensation :
 		prevMethod = None
 		prevReloadReq = None
 		PrevResolution = None
+		refused = False	# this enable found no map to use: it is over, whatever file comes later
 
-		self.h['resolution'] = 1 #give the resolution pin a value of 1
+		self.h['resolution'] = 1 # 1 mm, in machine units from the START state on
 		self.h['method'] = self.default_method
 
 		try:
@@ -226,6 +257,8 @@ class Compensation :
 				
 				# get linuxcnc task_state status for machine on / off transitions
 				s.poll()
+				if not self.h["enable-in"]:
+					refused = False
 				
 				if currentState == States.START :
 					if currentState != prevState :
@@ -244,7 +277,9 @@ class Compensation :
 					PrevResolution = None  # read at LOADMAP line 243 before assignment at 248
 
 					self.h["counts"] = 0
-					
+					# 1 mm on an inch machine too (linear_units: units per mm)
+					self.h["resolution"] = s.linear_units or 1
+
 					# transition to IDLE state
 					currentState = States.IDLE
 				
@@ -252,6 +287,7 @@ class Compensation :
 					if currentState != prevState :
 						print("\nCompensation entering IDLE state")
 						prevState = currentState
+						self.h["clear"] = 0	# a drain that was over at once left it set
 						
 					# Recompute grid preview when method changes OR gateway requests
 					# a reload (set after surface_scan.ngc completes — file is then
@@ -262,15 +298,15 @@ class Compensation :
 					if os.path.isfile(self.filename) and (
 						currentMethod != prevMethod or currentReloadReq != prevReloadReq
 					):
-						self.loadMap()
-						self.h["grid-version"] = (self.h["grid-version"] + 1) % 2**32
-						reason = "reload requested" if currentReloadReq != prevReloadReq else "method changed"
-						print("	Grid recomputed for preview (%s while idle), grid-version=%d" % (reason, self.h["grid-version"]), flush=True)
+						if self.tryLoadMap():
+							self.h["grid-version"] = (self.h["grid-version"] + 1) % 2**32
+							reason = "reload requested" if currentReloadReq != prevReloadReq else "method changed"
+							print("	Grid recomputed for preview (%s while idle), grid-version=%d" % (reason, self.h["grid-version"]), flush=True)
 						prevMethod = currentMethod
 						prevReloadReq = currentReloadReq
 
 					# stay in IDLE state until compensation is enabled
-					if self.h["enable-in"] :
+					if self.h["enable-in"] and not refused :
 						currentState = States.LOADMAP
 			
 				elif currentState == States.LOADMAP :
@@ -278,10 +314,17 @@ class Compensation :
 						print("\nCompensation entering LOADMAP state")
 						prevState = currentState
 
+					# No map to use (none there, not readable, not fixed at the
+					# machine): this enable is over - a map made later must never
+					# move Z by itself. From a drain that was interrupted (RESET) the
+					# offset still goes to 0.
+					noMap = States.RESET if self.h["enable-out"] else States.IDLE
+					if not self.h["enable-in"]:
+						currentState = noMap
+						continue
 					if not os.path.isfile(self.filename):
-						# File doesn't exist yet -- stay here or return to IDLE if disabled
-						if not self.h["enable-in"]:
-							currentState = States.IDLE
+						print("[COMP] no map file - not switched on", flush=True)
+						refused, currentState = True, noMap
 						continue
 
 					mapTime = os.path.getmtime(self.filename)
@@ -289,13 +332,22 @@ class Compensation :
 
 					#if mapTime != prevMapTime:
 					if (mapTime != prevMapTime) or (self.h['resolution'] != PrevResolution) or (currentMethod != prevMethod):
-						self.loadMap()
+						if not self.tryLoadMap():
+							prevMapTime = 0
+							self.h["counts"] = 0
+							refused, currentState = True, noMap
+							continue
 						self.h["grid-version"] = (self.h["grid-version"] + 1) % 2**32
 						print("	Compensation map loaded, grid-version=%d" % self.h["grid-version"], flush=True)
 						prevMapTime = mapTime
 						PrevResolution = self.h['resolution']
 						prevMethod = currentMethod
 
+					if not (self.machine or self.legacy):
+						self.h["counts"] = 0
+						print("[COMP] the map is not fixed at the machine (no complete scan made it) - not switched on", flush=True)
+						refused, currentState = True, noMap
+						continue
 
 					# transition to RUNNING state
 					currentState = States.RUNNING
@@ -329,7 +381,7 @@ class Compensation :
 							# get the compensation if machine power is on, else set to 0
 							# otherwise we loose compensation eoffset if machine power is cycled 
 							# when compensation is enable
-							compensation = self.compensate()
+							compensation = self.compensate(s)
 							self.h["counts"] = compensation * compScale
 							self.h["scale"] = self.scale
 						else :
@@ -356,7 +408,7 @@ class Compensation :
 					if abs(self.h["eoffset"]) < 0.0001 :
 						self.h["enable-out"] = 0
 						currentState = States.IDLE
-					elif self.h["enable-in"] :
+					elif self.h["enable-in"] and not refused :
 						# User re-enabled during drain — go back to running
 						currentState = States.LOADMAP
 

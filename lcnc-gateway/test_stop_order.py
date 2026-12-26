@@ -1509,11 +1509,13 @@ class TestTheMarksOfAStop(_Arrived):
         on, off, method = ({"cmd": "set_compensation", "enable": True}, {"cmd": "set_compensation", "enable": False},
                            {"cmd": "set_compensation_method", "method": 1})
         self.enterContext(mock.patch.object(gateway, "require_no_rotary_tilt", lambda: None))
+        self.enterContext(mock.patch.object(gateway, "_surface_map_refusal", lambda: None))
         for order, msg, stop, went in (((1, 0), on, self.MACHINE_OFF, False), ((0, 1), on, self.MACHINE_OFF, True),
                                        ((1, 0), off, self.MACHINE_OFF, True), ((1, 0), method, self.MACHINE_OFF, True),
                                        ((1, 0), on, PAUSE, True), ((1, 0), on, OFF, True)):
             with self.subTest(order=order, msg=msg, stop=stop), \
                     mock.patch.object(gateway, "_hal_write", return_value=True) as sent:
+                gateway._comp_on_sent = False
                 controller_reads(current().stat, **self.AT_REST)
                 reply = self.run_in(order, msg, stop, **self.AT_REST)[0]
                 self.assertEqual((reply["ok"], sent.call_count), (went, int(went)), reply)

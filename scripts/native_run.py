@@ -97,7 +97,8 @@ TOOLSETTER_VARS = (3004, 3005, 3006, 3007, 3009, 3010, 3013) + tuple(range(3100,
 #: (G54 Z = nc.SURFACE_BASE), the retract #3021 1 mm, #3014 the probe tool —
 #: since plan R381 read from the panel's own job (probe_panel_jobs.json,
 #: `surface_scan`), the one number source the browser case holds the page to
-SCAN_FILE = "probe-results.txt"
+#: what the routine writes, and the map the gateway makes of it when it is complete
+SCAN_FILE, MAP_FILE = "probe-scan.txt", "probe-results.txt"
 SCAN_DEADLINE = 600.0
 #: the compensation's readouts: program Z 12 under G43 H99 → the control
 #: point −175 + 50 + 12 = −113; Q on the edge (534,550)–(550,550) at a
@@ -110,7 +111,7 @@ SETTLE_DEADLINE = 20.0      # s for a reading to settle (nc.settled_window), els
 AT_TOL = 0.001              # mm: a readout move already there is not sent (no travel, no end)
 METHOD_CONFIRM_S = 15.0     # s for a method switch and its reloaded map
 OVERRIDE_CONFIRM_S = 5.0    # s for a status frame after M50 P1 to show the override free
-MAP_RELOAD_S = 15.0         # s after the scan's end for the map's reload (DONE → reload-req → load)
+MAP_RELOAD_S = 15.0         # s after the scan's end for the map's reload (its file → the map → reload-req → load)
 #: the workpiece's chain in its thread order (hallib/sim_surface.hal)
 SURFACE_CHAIN = ("surf-dx", "surf-dy", "surf-dx2", "surf-dy2", "surf-tilt", "surf-curve", "surf-z")
 M600_SLOW = 20.0
@@ -3421,8 +3422,9 @@ def _at(c, xy, feed=None):
 
 
 def _scan_points(path: Path):
-    """The result file's rows as numbers (a word that is none stays None — the
-    evaluator names it); None if there is no file."""
+    """The rows of the scan or the map as numbers (a word that is none stays
+    None — the evaluator names it; `#` lines are the head); None if there is
+    no file."""
     if not path.is_file():
         return None
 
@@ -3431,7 +3433,8 @@ def _scan_points(path: Path):
             return float(w)
         except ValueError:
             return None
-    return [[num(w) for w in ln.split()] for ln in path.read_text().splitlines() if ln.strip()]
+    return [[num(w) for w in ln.split()] for ln in path.read_text().splitlines()
+            if ln.strip() and not ln.startswith("#")]
 
 
 def mapped_scipy(maps: str, read=lambda path: Path(path).read_text()) -> str:
@@ -3603,11 +3606,13 @@ def _scan_and_compensate(ctx, c, frames, method0, rows: list, entry) -> None:
     row appended to the step's own list as it is judged (kept on every
     path)."""
     import hashlib
-    results = ctx["config"] / SCAN_FILE
-    aside = None
-    if results.exists():
-        aside = results.with_name(f"probe-results.before-{int(time.time())}.txt")
-        results.rename(aside)
+    results, made = ctx["config"] / SCAN_FILE, ctx["config"] / MAP_FILE
+    aside = []
+    for old in (results, made):
+        if old.exists():
+            to = old.with_name(f"{old.stem}.before-{int(time.time())}.txt")
+            old.rename(to)
+            aside.append(str(to))
     v_before = c.status.get("comp_grid_version")
     job = entry["job"]
     values, line = _job_values(entry), _job_line(job)
@@ -3641,13 +3646,16 @@ def _scan_and_compensate(ctx, c, frames, method0, rows: list, entry) -> None:
                                                 for t, st in frames[-50:]):
         time.sleep(0.05)
     rows.append(nc.eval_override_lock("surface-override-lock", [f for f in frames if f[0] >= r["t0"]], r["t0"]))
-    # the map: the gateway's DONE → reload-req → compensation.py loaded the file
+    # the map: made by the gateway of the complete scan, shown in the status,
+    # loaded by compensation.py
     end = time.monotonic() + MAP_RELOAD_S
-    while time.monotonic() < end and c.status.get("comp_grid_version") == v_before:
+    while time.monotonic() < end and (c.status.get("comp_grid_version") == v_before
+                                      or c.surface_map is None):
         time.sleep(0.05)
+    rows.append(nc.eval_map_made("surface-scan.map-file", points, _scan_points(made), c.surface_map))
     rows.append(nc.eval_map_reload("surface-scan.map", v_before, c.status.get("comp_grid_version")))
     ctx["report"]["surface_scan"] = {
-        "file": str(results), "moved_aside": str(aside) if aside else None,
+        "file": str(results), "moved_aside": aside,
         "sha256": hashlib.sha256(text).hexdigest() if text is not None else None,
         "t0": r["t0"], "t_done": r["t_done"], "version_before": v_before,
         "version_after": c.status.get("comp_grid_version"), "vars": dict(job["vars"]),

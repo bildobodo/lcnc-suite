@@ -69,6 +69,7 @@ class SimulatorClient:
         # LAST frame's — absent in a frame is none (the gateway sends them
         # with every frame while they exist)
         self.preview_refresh = None
+        self.surface_map = None
         self.drift_decision = None
         self.rfl_spindle_open = None
         self.probe_results: dict = {}
@@ -211,6 +212,7 @@ class SimulatorClient:
                         self.run_basis = msg["run_basis"]
                         self.run_basis_history.append((now, msg["run_basis"]))
                     self.preview_refresh = msg.get("preview_refresh")
+                    self.surface_map = msg.get("surface_map")
                     self.drift_decision = msg.get("drift_decision")
                     self.rfl_spindle_open = msg.get("rfl_spindle_open")
                     self.safety_trip = msg.get("safety_trip")

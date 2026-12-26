@@ -12,6 +12,7 @@ from stat import S_ISREG
 import os
 import subprocess
 import tempfile
+import uuid
 from concurrent.futures import Future as ThreadFuture, ThreadPoolExecutor
 import contextlib
 import copy
@@ -178,6 +179,7 @@ import arming as _arming
 from rfl_spindle import Image as SpindleImage, Record as SpindleRecord, SpindleBook, image_of as spindle_image_of
 import jog_lease as _jog_lease_mod
 import soft_limit as _sl
+import surface_map as _surface_map
 from jog_lease import LeaseTable as _LeaseTable, Shown, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK, JOG_NOT_SHOWN
 from command_lock import CommandLock
 import status_runtime as _status_runtime_mod
@@ -2524,13 +2526,12 @@ async def _watch_without_a_page() -> None:
     _rfl_spindle_tick()
 
 
-def _take_messages(raw_errs: Any) -> Tuple[List[Any], Dict[str, float], bool]:
-    """The cycle's messages, sorted: what the message center gets, the probe
-    routines' values, and whether a surface scan said it is done."""
-    # Parse probe results from DEBUG EVAL messages; detect surface scan completion
+def _take_messages(raw_errs: Any) -> Tuple[List[Any], Dict[str, float]]:
+    """The cycle's messages, sorted: what the message center gets and the
+    probe routines' values."""
+    # Parse probe results from DEBUG EVAL messages
     errs = []
     probe_updates = {}
-    surface_scan_done = False
     OPERATOR_DISPLAY = 13
     for kind, text in raw_errs:
         if _MODE_IGNORED_TEXT in str(text):
@@ -2548,9 +2549,6 @@ def _take_messages(raw_errs: Any) -> Tuple[List[Any], Dict[str, float], bool]:
                             widget=m.group(1), raw=m.group(2)[:80],
                         )
                     continue
-            elif "LCNC_SURFACE_SCAN_DONE" in text:
-                surface_scan_done = True
-                continue  # consume — don't forward to frontend as an error
         errs.append((kind, text))
         # LinuxCNC's operator channel also rides the trace (2026-09-04):
         # a refused MDI / mode switch used to be visible only in the
@@ -2563,7 +2561,7 @@ def _take_messages(raw_errs: Any) -> Tuple[List[Any], Dict[str, float], bool]:
     # the message center only, never a consumer's input
     while _err_notices:
         errs.append(_err_notices.popleft())
-    return errs, probe_updates, surface_scan_done
+    return errs, probe_updates
 
 
 def _surface_step() -> None:
@@ -2614,9 +2612,71 @@ def _read_surface(asked: Tuple[str, Optional[int], int]) -> Optional[Tuple[list,
 _surface_side: SideRead[Optional[Tuple[list, bytes]]] = SideRead("surface points", _read_surface)
 
 
+# The scan → the map (surface map stage 1, surface_map.py). The scan's file is
+# looked at when the interpreter comes to rest — after a scan that ended or was
+# aborted, whoever started it — and once per connection; what is no complete
+# scan leaves the map as it is.
+_SCAN_SESSION = uuid.uuid4().hex[:12]   # this gateway's life
+_homings = 0                            # how often it saw the machine become homed
+_was_homed: Optional[bool] = None
+#: the file last looked at (id), for which connection
+_scan_seen: Tuple[Optional[int], Optional[str]] = (None, None)
+_scan_idle: Optional[bool] = None
+_scan_owed = False      # the interpreter came to rest and the file was not looked at since
+_scan_looks = False     # a look runs
+
+
+def _map_session() -> str:
+    """What a map was made under. Machine coordinates are those of ONE homing:
+    under another session the part, or the machine's zero, may lie elsewhere."""
+    return f"{_SCAN_SESSION}.{_homings}"
+
+
+def _scan_step(idle: bool, homed: Optional[bool]) -> None:
+    """Once per status cycle."""
+    global _homings, _was_homed, _scan_idle, _scan_owed, _scan_looks
+    if homed is True and _was_homed is False:
+        _homings += 1
+    if homed is not None:
+        _was_homed = homed
+    _scan_owed, _scan_idle = _scan_owed or (idle and _scan_idle is False), idle
+    lk, ini = current_link(), getattr(_stat_now(), "ini_filename", None)
+    first = lk is not None and _scan_seen[0] != lk.seq
+    if lk is None or not ini or not idle or _scan_looks or not (_scan_owed or first):
+        return
+    _scan_owed, _scan_looks = False, True
+    register_bg_task(asyncio.create_task(_look_at_scan(lk, os.path.dirname(ini), first)))
+
+
+async def _look_at_scan(lk: Link, folder: str, first: bool) -> None:
+    global _scan_seen, _scan_looks
+    try:
+        unit = safe_get("linear_units", None)
+        if not unit:
+            raise RuntimeError("machine unit not read")
+        got = await asyncio.to_thread(_surface_map.take_scan, folder, float(unit), _map_session(),
+                                      None if first else _scan_seen[1], time.time())
+        _scan_seen = (lk.seq, got.scan_id)
+        if got.made:
+            _trace.emit("surface.map_made", points=got.made, scan=got.scan_id)
+            _err_notices.append((_PROBE_TURN_KIND, f"Surface scan complete — {got.made} points"))
+            _surface_scan_ended()
+        elif got.why:
+            _trace.emit("surface.scan_refused", level="warn", why=got.why, scan=got.scan_id, first=first)
+            if not first:       # found at the connection: nobody just scanned
+                _err_notices.append((_ERR_NOTICE_KIND, got.why))
+    except Exception as e:  # noqa: BLE001 - named; the map stands as it was
+        _scan_seen = (lk.seq, _scan_seen[1])
+        _trace.emit_exc("surface.scan_look_failed", e)
+        if not first:
+            _err_notices.append((_ERR_NOTICE_KIND, "Surface scan not read — map unchanged"))
+    finally:
+        _scan_looks = False
+
+
 def _surface_scan_ended() -> None:
-    """A scan is through: its file is read for the clients, and — whatever
-    becomes of that — the compensation hears that the file is complete."""
+    """There is a new map: it is read for the clients, and — whatever becomes
+    of that — the compensation hears of it."""
     global _surface_scans
     _surface_scans += 1
     _bulk.surface_initialized = False
@@ -2668,6 +2728,51 @@ def _comp_grid_step(st: Any) -> None:
               f"hal_ver={ver} bytes={len(got.value[1])}B", flush=True)
     _bulk.last_comp_hal_ver = ver
     _bulk.grid_initialized = True
+
+
+def _map_facts_of(asked: Tuple[str, Optional[int], int]) -> Optional[dict]:
+    return _surface_map.facts_in(os.path.dirname(asked[0]))
+
+
+_map_side: SideRead[Optional[dict]] = SideRead("surface map", _map_facts_of)
+
+
+def _surface_map_status() -> Optional[Dict[str, Any]]:
+    """The frame's `surface_map`: the map the compensation may apply, or None
+    (none, or not read yet). `earlier`: made before this gateway or before
+    the last homing — the dialog asks for the part then."""
+    ini = getattr(_stat_now(), "ini_filename", None)
+    got = _look(_map_side, _surface_key(ini)).value if ini else None
+    if got is None:
+        return None
+    return {"at": got["at"], "points": got["points"], "fixture": got["fixture"], "zero_z": got["zero"][2],
+            "earlier": got["session"] != _map_session()}
+
+
+_surface_map_now: Dict[str, Any] = {"v": None}    # the cycle's, as every frame carries it
+_NO_MAP = "No complete surface map — scan first"
+#: ON was asked for and no OFF since. compensation.py ends an ON it finds no
+#: usable file for and waits for a new one: a pin still TRUE is none.
+_comp_on_sent = False
+#: s: a few of compensation.py's turns (0.05 s), for it to see the OFF between
+_COMP_EDGE_S = 0.2
+
+
+def _book_comp_on(delivered: Any) -> None:
+    global _comp_on_sent
+    _comp_on_sent = _comp_on_sent or delivered is not False
+
+
+def _book_comp_off(delivered: Any) -> None:
+    global _comp_on_sent
+    _comp_on_sent = _comp_on_sent and delivered is not True
+
+
+def _surface_map_refusal() -> Optional[str]:
+    """At the write that switches the compensation ON: the map every client is
+    shown. No file is read under the command lock; compensation.py judges the
+    one it loads and stays OFF for any other."""
+    return _NO_MAP if _surface_map_now["v"] is None else None
 
 
 def _look(side: SideRead[_T], key: Any) -> side_read.Answer[_T]:
@@ -3318,9 +3423,9 @@ async def _status_poller():
             t2 = time.monotonic()
             _set_phase("status_poller.post_poll")
 
-            errs, probe_updates, surface_scan_done = [], {}, False
+            errs, probe_updates = [], {}
             try:
-                errs, probe_updates, surface_scan_done = _take_messages(raw_errs)
+                errs, probe_updates = _take_messages(raw_errs)
             except Exception as e:  # noqa: BLE001 - named; the settle below gives the batch up, unproven
                 _PARTS.failed("messages", e)
                 _err_unsecured.append("message center")
@@ -3334,10 +3439,10 @@ async def _status_poller():
             _coord_serve_drains(polled_link, not_drained)
 
             with _PARTS.part("surface data"):
-                if surface_scan_done:
-                    _surface_scan_ended()
+                _scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed)
                 _surface_step()
             with _PARTS.part("compensation data"):
+                _surface_map_now["v"] = _surface_map_status()
                 _comp_grid_step(st)
 
             with _PARTS.part("idle edge"):
@@ -16275,9 +16380,16 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
                 why = _gate_on("ready", read, armed)
                 if why:
                     return why
-                return None if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
+                return _surface_map_refusal() if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
             try:
-                delivered = await _admitted_hal_write({"compensation_enable": True}, comp_admit)
+                if _comp_on_sent and _reader_get("z_eoffset_enable") is False:
+                    # an ON the component ended (no usable map): the pin still
+                    # stands TRUE, and only an edge is a new ON
+                    edge = await _admitted_hal_write({"compensation_enable": False}, lambda: None, _book_comp_off)
+                    if edge is not True:
+                        return _compensation_reply("compensation.enable", edge, enable=True)
+                    await asyncio.sleep(_COMP_EDGE_S)
+                delivered = await _admitted_hal_write({"compensation_enable": True}, comp_admit, _book_comp_on)
             except _NOT_WRITTEN as refused:
                 _trace.emit("compensation.enable_refused", level="warn", reason=str(refused))
                 return {"ok": False, "error": str(refused)}
@@ -16285,7 +16397,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         try:
             # OFF asks no machine state (the safe direction) — but the
             # command's right like every output (stage 3a plan v5 §8)
-            delivered = await _admitted_hal_write({"compensation_enable": False}, lambda: None)
+            delivered = await _admitted_hal_write({"compensation_enable": False}, lambda: None, _book_comp_off)
         except _NOT_WRITTEN as refused:
             _trace.emit("compensation.disable_refused", level="warn", reason=str(refused))
             return {"ok": False, "error": str(refused)}
@@ -22336,6 +22448,7 @@ async def ws_endpoint(ws: WebSocket):
                     # F-G5X step 1: the coordinate basis of this cycle (small;
                     # every frame — the DRO, strip, Offsets and Sim marks)
                     status_msg["coord_basis"] = _coord_wire_now["v"]
+                    status_msg["surface_map"] = _surface_map_now["v"]
                     # The toolsetter booking: on the connection's first frame and
                     # on every change (P2) — beside `data`, like tool_meta.
                     _booking = _ts_booking_for(client)

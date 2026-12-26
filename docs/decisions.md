@@ -13383,3 +13383,17 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **Limits.** A part whose content failed while it was being drawn stays stopped until the reload. The failure itself is not repaired, it is contained and named. An endless loop in one part still stops the whole page: there is one main thread.
 
 **Tests.** `displayPart.test.ts`, `display-live.viewer.spec.ts`.
+
+## 2026-12-26 — The surface map is true (surface map stage 1)
+
+**What was open.** The scan wrote straight into the map's file. An aborted scan, or one that touched nothing somewhere, therefore stood in the map's place and was applied: up to 3.3 mm wrong on the 3-axis example. And the map lay over the work zero: another fixture, a G92 or a new X/Y zero moved it away from the workpiece while the compensation was on: 2 mm wrong in height after a 20 mm step in X, in the same test.
+
+**Decision.** Only a complete scan becomes the map; anything else changes nothing and says so once. The map's X and Y are fixed at the machine, whatever happens to the zeros. Its heights follow the Z zero, as before: setting Z 0.2 mm lower cuts 0.2 mm lower. Without such a map the compensation cannot be switched on. An ON for which the component finds no usable map is over: it never goes on by itself once a good map appears, it needs a new press.
+
+**What the operator is asked.** Nothing in the usual case. The dialog that switches the compensation on gets a line only when something changed since the scan: the Z zero, the fixture, or a homing or restart in between.
+
+**Rejected.** Converting the map once at the switch-on: a zero set by a program would have moved it again in the middle of the job. Fixing the heights at the machine too: a deliberately changed Z would have been cancelled silently. Refusing an older map: after a homing on good switches it is still right, and only the operator knows whether the part is where it was. Changing the HAL file: every installed machine would have needed the edit.
+
+**What changes on an existing machine.** A map from before this change has no head and is not applied: scan once.
+
+**Tests.** `test_surface_map.py`, `test_surface_gateway.py`, `test_compensation_component.py`, `surfaceMap.test.ts`, `compensation.spec.ts`, the native case `surface-scan.map-file`.

@@ -1879,6 +1879,8 @@ class BulkPipeline:
         if os.path.isfile(path):
             with open(path) as f:
                 for line in f:
+                    if line.startswith("#"):
+                        continue        # what the map says of itself (surface_map.py)
                     parts = line.strip().split()
                     if len(parts) >= 3:
                         try:

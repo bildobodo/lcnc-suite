@@ -1,10 +1,11 @@
 // Surface-map controller (frontend split, A3 — extracted from ThreeViewer.vue).
 //
 // Renders the probe surface map: a viridis-coloured mesh from the scipy comp
-// grid plus the raw probe points as a single InstancedMesh, grouped under the
-// work-rotation group. build() atomically replaces the prior surface (disposing
-// its geometry/materials/instanceMatrix — H6: it owns the group, so a scene
-// rebuild can't leave a stale double-disposed reference behind).
+// grid plus the raw probe points as a single InstancedMesh, grouped at the
+// machine (place) or under the work-rotation group. build() atomically replaces
+// the prior surface (disposing its geometry/materials/instanceMatrix — H6: it
+// owns the group, so a scene rebuild can't leave a stale double-disposed
+// reference behind).
 //
 // Factory: created once in <script setup>; build() takes a fresh ViewerCtx per
 // call (scene/workRotGroup/workOrigin are reassigned per rebuild — never cached).
@@ -34,6 +35,11 @@ export interface SurfaceController {
   /** Atomically (re)build the surface from points + grid, or clear it if the
    *  data is incomplete. No-op until scene/workOrigin exist. */
   build(ctx: ViewerCtx, pts: Pt[], grid: CompGrid | null | undefined): void;
+  /** Where the map lies. `atMachine`: its X/Y are machine coordinates — it
+   *  hangs in the work group itself, only its height follows `zeroZ` (the live
+   *  Z zero); else (a file no scan of ours made) at the live work zero. A
+   *  change of `atMachine` takes effect with the next build. */
+  place(atMachine: boolean, zeroZ: number): void;
   setVisible(on: boolean): void;
   /** Drop the group reference WITHOUT disposing — the scene teardown
    *  (clearScene/disposeObject) already freed it; this just prevents a stale
@@ -45,6 +51,7 @@ export interface SurfaceController {
 export function createSurfaceController(): SurfaceController {
   let group: THREE.Group | null = null;
   let visible = true;
+  let atMachine = false, zeroZ = 0;
 
   function disposeGroup() {
     if (group) {
@@ -132,9 +139,17 @@ export function createSurfaceController(): SurfaceController {
       dots.instanceMatrix.needsUpdate = true;
       group.add(dots);
 
-      ctx.workRotGroup!.add(group);
+      const anchor = atMachine ? ctx.workOrigin.parent : ctx.workRotGroup;
+      if (atMachine) group.position.z = zeroZ;
+      group.userData.atMachine = atMachine;
+      anchor!.add(group);
       group.visible = visible;
       ctx.requestRender();
+    },
+
+    place(machine, z) {
+      atMachine = machine; zeroZ = z;
+      if (group?.userData.atMachine) group.position.z = z;
     },
 
     setVisible(on) {
