@@ -43,6 +43,7 @@ const NO_HOLD: Record<string, string> = {
   compAnswerOther: "the same question's other answer",
   compOff: "takes the compensation out of Z: OFF is the safe direction and the way out of an ON never answered",
   dialogIdle: "the same OFF, confirmed in its dialog",
+  compOn: "asks first (the App's Enable dialog, dialogReady), as the switch did",
   probeReset: "opens the calibration reset's confirmation; it writes values, moves nothing",
   wcs: "selects the work offset (G54 …); moves nothing",
   offsetCell: "opens a work offset's value editor; moves nothing",

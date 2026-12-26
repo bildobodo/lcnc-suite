@@ -120,7 +120,10 @@ for (const key of Object.keys(PANEL_JOBS).filter(k => !k.startsWith("_"))) {
       const az = side.getByRole('checkbox', { name: 'Auto Zero', exact: true });
       await (e.panel.autoZero ? expect(az).toBeChecked() : expect(az).not.toBeChecked());
     } else {
+      await side.getByRole('tab', { name: '3 Grid' }).click();
       await expect(side.getByLabel('X Probes', { exact: true })).toHaveValue(String(e.panel.scanXProbes));
+      await ctl({ op: 'status_delta', data: { tool_number: e.job.vars['3014'] } });     // a scan needs the probe in the spindle
+      await side.getByRole('tab', { name: '4 Scan' }).click();
     }
     await ctl({ op: 'clearCmds' });
     await hold(page, side.getByRole('button', { name: e.button, exact: true }));
@@ -143,6 +146,10 @@ test("before the settings are read a held probe button sends nothing and says wh
   const jobs = async () => (await sent()).filter(c => c.cmd === 'probe_run' || c.cmd === 'surface_scan_run').length;
   for (const view of ['Outside', 'Surface']) {
     await side.getByRole('tab', { name: view, exact: true }).click();
+    if (view === 'Surface') {
+      await ctl({ op: 'status_delta', data: { tool_number: 99 } });     // the probe in the spindle
+      await side.getByRole('tab', { name: '4 Scan' }).click();
+    }
     const button = view === 'Surface' ? side.getByRole('button', { name: 'Start Scan', exact: true })
       : side.getByRole('tabpanel').locator('.gridCell').first();
     await expect(button).toBeEnabled();

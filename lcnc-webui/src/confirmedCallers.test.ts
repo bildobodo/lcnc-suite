@@ -12,6 +12,7 @@ const SAVES = /\b(save(?:Machine|Probe|Toolsetter|Features|Keyboard|Gamepad|Simu
 /** A parameter handed on: what was named where the control is. */
 const RELAYS = new Set([
   "App.vue|saveGamepadDefaults|fields", "useKeyboardShortcuts.ts|saveKeyboardDefaults|fields",
+  "ProbePanel.vue|saveProbeDefaults|Object.fromEntries(fields.map(f => [f, formNow.value[f]]))",      // saveParams(...fields); the guide's corner drag changes four
   "SettingsPanel.vue|setGamepadConfig|$event", "SettingsPanel.vue|setKeyboardConfig|$event",
 ]);
 
