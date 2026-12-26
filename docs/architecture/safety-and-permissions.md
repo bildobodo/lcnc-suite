@@ -2726,7 +2726,7 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   (`seq`) is a hole. The proof and the routine's word are read from ONE frame (Codex R828 MT-I324). Then the word `compensation-go` (after the measurement) and the resume, each of which
   asks again at its write whether what was proven is so NOW ("Compensation not steady just now — try again"). An answer
   that ends without its resume takes the word back (`_comp_word_back`: refused, not delivered for certain, cancelled) and
-  waits until the machine shows it gone, 1 s at most, else "Answer not taken back — abort the program": left there it
+  waits until the machine shows it gone, 1 s at most (a cancelled one does not wait), else "Answer not taken back — abort the program": left there it
   would let ANYBODY's resume past the second stop on a proof that is broken (Codex R828 MT-I325). Taken back, that resume
   ends in the routine's abort at the top. Z is not touched by it. An ON of
   an earlier try OF THE SAME QUESTION that is up already is taken, not sent twice — by its own number, never by a
@@ -2734,7 +2734,10 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   first stop, named by its id (`comp_map_on`), and not after a homing since, asked at every write ("Homed since the scan — confirm the map again", MT-I317); asked back at rest (`back`) it is the Probing
   tab's switch, with that switch's own checks. While a halt's question is open, `resume` and
   `step` are closed ("Answer the compensation question first"); Abort stays open and ends the wait.
-- **Limits.** `[RS274NGC] FEATURES` with HAL_PIN_VARS switched off (LinuxCNC's default is on): the routine sees no pin,
+- **Limits.** An answer that is cancelled (its page went) while the frame that takes its word back does not leave
+  either: the word stays, and only the trace says so (`compensation.word_taken_back`, `delivered`). A foreign resume then
+  passes the second stop on what the routine itself sees: the enable and the map, or neither and no offset.
+  `[RS274NGC] FEATURES` with HAL_PIN_VARS switched off (LinuxCNC's default is on): the routine sees no pin,
   asks nothing and guards nothing; so no ON goes out there ("Needs HAL_PIN_VARS = 1 in the INI's [RS274NGC]"), nor with an INI
   that could not be read ("Machine INI not read — try again": the default is one of an INI that says nothing, MT-I322). T0 (unload) measures nothing and is not asked about: the tool goes to the change
   position with the correction in Z. After a gateway restart in the second pause nobody asks, and a resume ends in the

@@ -13448,7 +13448,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What was open.** The proof that the compensation is steady looked at the newest picture every 20 ms: one that came and was followed by another in between was never seen. The proof and the routine's word could come from two pictures. And an answer refused after its word had gone out left the word standing: a button at the machine could then resume the program past the second stop, on a proof that had just broken.
 
-**Decision.** The proof looks at every picture as it comes in, and a number missing between two is a hole. The last decision takes one picture for both. The word belongs to its resume: an answer that ends without it takes it back, also when it is cancelled, and says so if the machine does not show it gone.
+**Decision.** The proof looks at every picture as it comes in, and a number missing between two is a hole. The last decision takes one picture for both. The word belongs to its resume: an answer that ends without it takes it back, also when it is cancelled. Who still waits for the answer is told if the machine does not show it gone.
 
 **Rejected.** Looking more often: it makes the gap rarer, not impossible. Giving the word a time after which it no longer counts: the routine reads a pin, it knows no age. Aborting the program at a refused answer: it stands safely at the top, and pressing again is enough.
 
