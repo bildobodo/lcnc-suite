@@ -556,18 +556,23 @@ class TestHomeOnTheCurrentRead(_Writer):
         for msg in self.CMDS:
             with self.subTest(cmd=msg["cmd"]):
                 self.cmd.calls.clear()
+                before = gateway._homings
                 r = self.send(msg, controller={"task_mode": linuxcnc.MODE_MDI})
                 self.assertFalse(r.get("ok"), r)
                 self.assertEqual(self.issued(), ["mode"])
+                self.assertEqual(gateway._homings, before, "nothing homed")
 
     def test_the_current_read_admits(self):
         self.takes_the_mode()
         for msg, then in zip(self.CMDS, (["home"], ["home"], ["teleop_enable", "unhome"], ["teleop_enable", "unhome"])):
             with self.subTest(cmd=msg["cmd"]):
                 self.cmd.calls.clear()
+                before = gateway._homings
                 r = self.send(msg, controller={"task_mode": linuxcnc.MODE_MDI})
                 self.assertTrue(r["ok"], r)
                 self.assertEqual(self.issued(), ["mode"] + then)
+                # a surface map from before is said to be from before a homing
+                self.assertEqual(gateway._homings - before, int("home" in then))
 
 
 class TestStartOnTheCurrentRead(_Writer):

@@ -89,7 +89,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         # a consumer failure a test caused never reaches another test's settle (MT-I67)
         gw._err_unsecured.clear()
         # an ON one test sent is no ON of the next
-        gw._comp_on_sent = False
+        gw._comp_on_sent = None
         link_fixture.SHARED_READS.clear()
         link_fixture.AGED_WAITS.clear()
         link_fixture.RESTS = getattr(request.module, "CONTROLLER_RESTS", False) is True
