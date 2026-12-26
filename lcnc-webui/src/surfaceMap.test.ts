@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
-import { mapNotes, parseSurfaceMap, type SurfaceMap } from "./surfaceMap";
+import { parseSurfaceMap, type SurfaceMap } from "./surfaceMap";
+import { mapNotes } from "./surfaceMapView";
 import { createSurfaceController } from "./viewer/surfaceController";
 import type { ViewerCtx } from "./viewer/viewerContext";
 

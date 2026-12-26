@@ -262,7 +262,7 @@ RULES: tuple[Rule, ...] = (
          "the settings store's rule as the unit tests model it, and the cases the gateway's own store plays too "
          "(test_store_rule.py): no page loads them", backend=True),
     Rule(src("macroFiles.ts", "runBasis.ts", "previewWait.ts", "viewerPerf.ts", "stallWindow.ts", "viewer/eventIndex.ts",
-             "viewer/driftWait.ts", "coordBasisView.ts",
+             "viewer/driftWait.ts", "coordBasisView.ts", "surfaceMap.ts",
              "viewer/kinematics.ts", "viewer/kins.ts", "viewer/partFrame.ts",
              "viewer/tloEvents.ts", "viewer/wcsEpochs.ts"),
          "the connection's status and bulk path (lcncWs, ws/statusStore, ws/bulkData) "
@@ -320,7 +320,7 @@ RULES: tuple[Rule, ...] = (
     Rule(src("MessagesDialog.vue", "messageView.ts"), "the message center", browser=MESSAGES),
     Rule(src("ProbePanel.vue", "probeFields.ts", "probeViews.ts", "probeVars.ts",
              "CornerGlyph.vue", "axisColors.ts", "calibrationView.ts", "probeMachine.ts",
-             "probeJob.ts", "ProbeSettings.vue"),
+             "probeJob.ts", "ProbeSettings.vue", "surfaceMapView.ts"),
          "the probing panel and its glyphs", browser=PROBING, firefox=True,
          live=("probe-live",)),
     Rule(src("ToolsetterSettings.vue", "toolsetterSetup.ts", "toolsetterVars.ts",

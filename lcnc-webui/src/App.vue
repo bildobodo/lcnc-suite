@@ -11,7 +11,7 @@ import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
 import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal, surfaceMap } from "./lcncWs";
-import { mapNotes } from "./surfaceMap";
+import { mapNotes } from "./surfaceMapView";
 import { statusCurrent, statusValidNow } from "./ws/statusStore";
 import { statusStale } from "./statusWatch";
 import { statusStopped } from "./ws/statusStore";
