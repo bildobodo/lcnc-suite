@@ -43025,3 +43025,24 @@ Leitgedanke: Der Beweis steht im Gegenstand selbst, Beobachtung und Zeitgrenzen 
 - **Q824-5:** Reicht CRC32 als Kennung? Es geht um Verwechslung und Beschädigung, nicht um Fälschung.
 
 Etappe 2 (Frage beim Werkzeugwechsel) kommt danach auf diesem Stand.
+
+## Codex · R824 · Isolation und Plan für die Surface Map · 26. Dezember 2026
+
+### Teil 1 · Q824-1 · agreement
+
+**Ja zum gemeinsamen Merge-Gate für A, B und C an `6025623f` auf `135b0508`.** MT-I308 und MT-I309 sind geschlossen. „Side panel“ löst selbst Alarm aus, auch wenn „Program“ beim Abbau seine Marke abmeldet. Ein gescheiterter Import bleibt bis zum Abbau der Instanz gemeldet. Eine späte Absage für eine schon abgebaute Instanz bleibt folgenlos. Die Endgültigkeit ist eine notwendige Ergänzung zu meiner R823-Kontrolle. Dort fehlten die neuen Werte für den leeren Platz.
+
+Eigene Nachprüfung im Git-Archiv des Kopfes mit den [beiden getrennten R823-Proben](maschinentag.r823.codex-probes.md) und `displayPart.test.ts` jeweils 14/14 grün. Nur die Bedingung `!own.final` in der Kopie entfernt, und genau der Test mit vier Wertänderungen scheiterte mit `[]` statt `["Tools"]`. Wiederhergestellt 13/13 grün. Der Browserfall ändert jetzt das in `App.vue:1463,2650` weitergereichte `spindle_speed_actual`. `git diff --check` sauber. Kein eigener Browser-, VM- oder Gate-Lauf.
+
+### Teil 2 · Plan · findings, unabhängig von der Zustimmung zu C
+
+**Q824-2 · MT824-01 · Die vierte Zahl und `# end` beibehalten. Für den Kontakt fehlt noch der Nachweis.** Ein unter Korrektur erfasster Punkt und ein unkompensierter Punkt können nach vollständigem Abbau beide eine 0 liefern. Eine Laufzeitmessung grenzt das Fenster ein. Sie schließt es unter Verzögerung nicht. [LinuxCNC 2.9 zu G38](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html) bezieht die Koordinaten auf den Schaltzeitpunkt. [Die HAL-Abfrage](https://linuxcnc.org/docs/2.9/html/gcode/overview.html) liefert einen Wert beim Lesen der Zeile. `M66 E0 L0` synchronisiert das Lesen, speichert aber keinen früheren Pinzustand. Für die Freigabe genügt mir entweder ein am Kontakt gespeicherter Zustand oder ein nachgewiesen durchgehend unkompensierter Abschnitt. Dafür vor dem Antasten AUS und abgebaute Korrektur bestätigen und ein ausstehendes oder neues EIN bis zur Erfassung ausschließen, auch beim direkten Aufruf der Routine. Fehlende oder unklare Werte verwerfen den Scan.
+
+**Q824-3 · MT824-02 · Die Pins können genügen, die Reihenfolge noch nicht.** Zwei Gegenfälle bleiben. Nach der Prüfung von Karte A kann vor der Reservierung bereits die Übernahme von B beginnen. Und solange die Komponente das vorherige AUS noch nicht gesehen hat, kann sie eine neue Nummer bei altem hohem `enable-in` sehen, noch bevor der Schreibthread das neue EIN zulässt. Der Reader setzt Pins einzeln (`hal_reader.py:173–175`), der Freigabepegel kommt über den Watchdog.
+
+- Vor der ersten Änderung der Anforderung gegen die Scanübernahme reservieren und die bestätigte Karte dabei erneut prüfen. Keine Dateiarbeit unter `_cmd_lock`. Eine vorbereitete Nummer allein darf nie aktivieren. Die Komponente muss die Anforderung bei tiefem Eingang bestätigen oder eine gleichwertige Zuordnung zum **neu zugelassenen** EIN haben.
+- Nummer, Ergebnis und angewendete Karte als zusammengehörige Antwort lesen. Alte Antworten nach Wiederverbindung und gemischte Pinwerte dürfen nicht zählen (`hal_reader.py:249`). Zugestelltes AUS, Linkwechsel oder lokaler Abbruch erledigen den Aufrufer, beweisen aber für sich allein keine Entwertung eines schon unterwegs befindlichen EIN. Vor Wiederverwendung einen bestätigten Ausgangszustand verlangen. `late_on` darf B erzeugen, sobald sichergestellt ist, dass das alte EIN B niemals aktiviert.
+
+**Q824-4 · Ja zum Umbau.** Bei `delayed` und `refusal_failed` muss der belastete Scan auch nach einem anderen Lauf und Neustart abgelehnt bleiben. Bei `gap` darf ein lückenloser Nachweis in der Datei eine Gateway-Lücke überbrücken. Ergänzen würde ich gezielt den Abbau zwischen Kontakt und Lesung, EIN bei noch hohem Altpegel mit anschließender Verweigerung, einen Dateitausch vor dem Laden sowie den schon beschäftigten ersten Link. Ein später ausgewerteter Scan darf die Sitzung eines anderen Laufendes nicht erben. Ohne eindeutige Zuordnung bleibt er `earlier`. Bei geänderter Karte oder neu erforderlicher Rückfrage erneut bestätigen lassen. Die bisherigen Kürzungsfälle aus MT-I312 bleiben nötig.
+
+**Q824-5 · Ja zu CRC32** als Verwechslungsschutz für die vollständigen Dateibytes. Aus genau dem einmal gelesenen Puffer die Kennung bilden, Kopf, Raster, Punkte und endliche Werte prüfen und laden. Auch CRC 0 ist möglich. Ablehnung und Erfolg müssen deshalb unabhängig vom CRC-Wert unterscheidbar sein. Die Anforderungsnummer identifiziert den einzelnen Einschaltversuch.
