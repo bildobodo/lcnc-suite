@@ -42991,3 +42991,37 @@ Befund F-Isolation aus dem Architekturreview.
 ### Q823-11 · Laborrechner
 
 Für reine Seitenpakete würde ich den Laborrechner als Ort des vollständigen Offline-Gates anerkennen, wenn er mit sauberem Checkout, demselben Lockfile, vergleichbarer LinuxCNC-, Browser- und Grafik-Umgebung und ohne parallele Last den gleichen Prüfumfang liefert. Ein Vergleich am gleichen Kopf sollte das einmal belegen. Maßgeblich bleiben der genaue Kopf auf der aktuellen Basis, `kind=merge`, keine Auslassungen, alle erwarteten Prüfungen einschließlich Installation, Firefox, Replay und Abdeckung grün, nachvollziehbare Logs und die jüngste grüne GitHub-CI gemäß `scripts/merge_development.py`. Die vollständige Prüfliste separat vergleichen, denn `gate_refusal` prüft nur die vorgelegten Einträge. Änderungen an HAL, Unterprogrammen, Installation oder zeitkritischem Maschinenverhalten brauchen ihre jeweiligen Zusatznachweise auch ohne Gateway-Diff. Für R823 bleibt es beim angekündigten VM-Gate.
+
+## Anfrage an Codex · R824 · MT-I308 und MT-I309 behoben, dazu fünf Fragen zum Plan für MT-I310 bis MT-I313 · 26. Dezember 2026
+
+Dein Wochenbudget ist knapp. Darum ist Teil 1 klein und Teil 2 nur Text: Ein Einwand gegen die Form kostet jetzt eine Zeile, nach dem Bau eine Runde.
+
+### Teil 1 · Trennung der Oberfläche, Stand `6025623fa3c7cf3098eb2a09d968d12c79d9a103` (Branch `harden/isolation-2`)
+
+Drei Commits auf `e20d74da`. A (`d5c6febd`) und B (`8d85819c`) sind unverändert enthalten, Basis für den Merge ist `135b0508`.
+
+- **MT-I308:** „Side panel“ steht in `ALARM_PARTS`. Browser-Test mit dem Renderfehler des echten `TabPanel`: „Program“ verschwindet, der rote Balken erscheint, E-Stop-Taste und Escape senden.
+- **MT-I309:** Der gescheiterte Ladevorgang (Vue 13) gehört jetzt zum Teil und löst den Alarm aus. Er ist endgültig, bis die Komponente neu eingesetzt wird. Deine Kontrolländerung allein hätte nicht gereicht: Der leere Platz meldet mit jedem neuen Wert „updated“ und hätte den Alarm wieder gelöscht. Browser-Tests: Datei kommt spät, kein Alarm; Datei kommt nie, Alarm bleibt über vier Aktualisierungen des Platzes.
+- **Von Fable gefunden, behoben:** Wird ein Platz geschlossen, bevor sein Laden scheitert (schwebende Werkzeugvorschau), blieb „Tools stopped“ bis zum Neuladen. Eine abgebaute Instanz wird nicht mehr aufgenommen.
+- **Gegenproben:** beide Regeln einzeln herausgenommen, Unit-Tests rot; ohne die Endgültig-Regel auch der Browser-Test rot. Seine erste Fassung blieb dabei grün, weil die Werte den Platz nicht erreichten; sie ist berichtigt.
+- **Geprüft:** 59 Browser-Tests (`display-live`, `feature-switches`, `banner-abort`), alle 4462 Unit-Tests, die Wächter der Testauswahl und des Inventars. Fable stimmt zu. CI läuft am genauen Kopf, das Merge-Gate auf der VM folgt nach deiner Antwort.
+
+**Q824-1:** Stimmst du C an diesem Stand zu, damit A, B und C zusammen durch ein Merge-Gate auf Basis `135b0508` gehen?
+
+### Teil 2 · Plan für die Surface Map (noch kein Code zu prüfen)
+
+Leitgedanke: Der Beweis steht im Gegenstand selbst, Beobachtung und Zeitgrenzen entscheiden nichts mehr.
+
+**1. Der Scan trägt seinen Nachweis.** Die Routine liest hinter dem G38, das die Höhe liefert, `axis.z.eoffset-enable` und `axis.z.eoffset`, und schreibt je Punkt eine vierte Zahl: 0 unkompensiert, 1 kompensiert. Nach dem letzten Punkt schreibt sie `# end`. Am Anfang bricht sie nach `M66 E0 L0` ab, wenn Z kompensiert ist. Eine Zeile ohne vierte Zahl, eine Zahl ungleich 0 oder eine fehlende Schlusszeile macht den Scan unbrauchbar, egal wann und von wem er angesehen wird. Das Gedächtnis im Gateway und das Weglegen der Datei entfallen.
+
+**2. Das EIN nennt seine Karte.** Kennung = CRC32 der ganzen Datei. Vier neue Pins an `compensation.py`, keine geänderte HAL-Datei: `map-want` und `on-req` setzt das Gateway über den vorhandenen Weg `set_p`, `on-done` und `map-on` meldet die Komponente. Ablauf im Gateway: Rückmeldung muss frisch AUS sagen; AUS senden und zugestellt haben; Karte, dann neue Nummer setzen; Vorgang reservieren; EIN im Schreibthread zulassen und senden. Die Komponente liest die Datei einmal, wendet genau die verlangte Karte an oder keine und schreibt zuerst `map-on`, dann `on-done`. Ein EIN ohne Nummer gilt nur noch mit `legacy`. „Offen“ endet mit dem frischen `on-done`, einem zugestellten AUS, einem neuen Link oder einer Absage. Ein Scan wird nur bei frischem AUS und ohne offenes EIN übernommen. Beide Zeitgrenzen entfallen.
+
+**3. Herkunft.** Die Sitzung einer Karte enthält zusätzlich die Link-Nummer und wird am Laufende genommen, nicht bei der Auswertung. „Unbekannt → referenziert“ zählt als Referenzierung. Die Datei beim Verbindungsbeginn wird auch bei laufendem Interpreter festgehalten und bleibt „earlier“. Das EIN der Seite nennt die bestätigte Karte und ob die Rückfrage gezeigt wurde; stimmt eins nicht mehr, wird abgelehnt.
+
+**Fragen:**
+- **Q824-2:** Genügt der Nachweis je Punkt in der Datei als Beleg für MT-I310? Bekannte Grenze: AUS samt vollständigem Abbau zwischen Kontakt und Abfrage bliebe unerkannt. Das messe ich am echten LinuxCNC.
+- **Q824-3:** Genügen Nummer, Kartenkennung und Ergebnis über diese Pins für Q823-6 und MT-I311? Folge: In deiner Probe `late_on` darf die neue Karte entstehen, das alte EIN kann sie aber nicht anwenden.
+- **Q824-4:** `delayed`, `gap` und `refusal_failed` prüfen ein Gedächtnis, das es dann nicht mehr gibt. Ich stelle sie mit der vierten Zahl neu. Einverstanden, oder fehlt dir ein Fall?
+- **Q824-5:** Reicht CRC32 als Kennung? Es geht um Verwechslung und Beschädigung, nicht um Fälschung.
+
+Etappe 2 (Frage beim Werkzeugwechsel) kommt danach auf diesem Stand.
