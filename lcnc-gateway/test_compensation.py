@@ -46,6 +46,22 @@ class TestCompensationDelivery(base._Handlers):
             self.assertEqual(sent, [])
             self.assertEqual(self._send({"cmd": "set_compensation", "enable": False}), {"ok": True})
 
+    def test_an_on_that_ended_at_the_component_is_asked_for_anew(self):
+        """compensation.py ends an ON it has no usable file for; the pin is
+        still TRUE then, and only an edge is a new ON."""
+        on, off = {"compensation_enable": True}, {"compensation_enable": False}
+        with unittest.mock.patch.object(gateway, "_COMP_EDGE_S", 0), \
+                unittest.mock.patch.object(gateway, "_reader_get", lambda _n: shown):
+            for shown, enable, want in ((False, True, [on]), (True, True, [on]), (False, True, [off, on]), (None, True, [on]),
+                                        (True, False, [off]), (False, True, [on])):
+                r, sent = self._set({"cmd": "set_compensation", "enable": enable}, True)
+                self.assertEqual((r, sent), ({"ok": True}, want), (shown, enable))
+            # an OFF that did not leave: no edge, so no ON is claimed
+            gateway._comp_on_sent, shown = True, False
+            for answer, error in ((False, "Compensation not sent — try again"), (None, "Compensation unclear — check the display")):
+                r, sent = self._set({"cmd": "set_compensation", "enable": True}, answer)
+                self.assertEqual((r, sent), ({"ok": False, "error": error}, [off]))
+
     def test_a_missing_value_sends_nothing(self):
         # the payload contract (package 3a, R363–R365) refuses these at its ONE
         # check, before the handler's own wording — nothing sent either way

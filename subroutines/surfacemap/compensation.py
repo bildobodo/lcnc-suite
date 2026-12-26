@@ -246,7 +246,7 @@ class Compensation :
 		prevMethod = None
 		prevReloadReq = None
 		PrevResolution = None
-		badMapTime = None	# the file that could not be used, said once
+		refused = False	# this enable found no map to use: it is over, whatever file comes later
 
 		self.h['resolution'] = 1 # 1 mm, in machine units from the START state on
 		self.h['method'] = self.default_method
@@ -257,6 +257,8 @@ class Compensation :
 				
 				# get linuxcnc task_state status for machine on / off transitions
 				s.poll()
+				if not self.h["enable-in"]:
+					refused = False
 				
 				if currentState == States.START :
 					if currentState != prevState :
@@ -285,6 +287,7 @@ class Compensation :
 					if currentState != prevState :
 						print("\nCompensation entering IDLE state")
 						prevState = currentState
+						self.h["clear"] = 0	# a drain that was over at once left it set
 						
 					# Recompute grid preview when method changes OR gateway requests
 					# a reload (set after surface_scan.ngc completes — file is then
@@ -303,7 +306,7 @@ class Compensation :
 						prevReloadReq = currentReloadReq
 
 					# stay in IDLE state until compensation is enabled
-					if self.h["enable-in"] :
+					if self.h["enable-in"] and not refused :
 						currentState = States.LOADMAP
 			
 				elif currentState == States.LOADMAP :
@@ -312,25 +315,27 @@ class Compensation :
 						prevState = currentState
 
 					# No map to use (none there, not readable, not fixed at the
-					# machine) -- stay here, the output off, or return to IDLE if disabled.
-					# From a drain that was interrupted (RESET) the offset still goes to 0.
+					# machine): this enable is over - a map made later must never
+					# move Z by itself. From a drain that was interrupted (RESET) the
+					# offset still goes to 0.
+					noMap = States.RESET if self.h["enable-out"] else States.IDLE
 					if not self.h["enable-in"]:
-						currentState = States.RESET if self.h["enable-out"] else States.IDLE
+						currentState = noMap
 						continue
 					if not os.path.isfile(self.filename):
+						print("[COMP] no map file - not switched on", flush=True)
+						refused, currentState = True, noMap
 						continue
 
 					mapTime = os.path.getmtime(self.filename)
-					if mapTime == badMapTime:
-						continue
 					currentMethod = self.h['method']
 
 					#if mapTime != prevMapTime:
 					if (mapTime != prevMapTime) or (self.h['resolution'] != PrevResolution) or (currentMethod != prevMethod):
 						if not self.tryLoadMap():
-							badMapTime = mapTime
 							prevMapTime = 0
 							self.h["counts"] = 0
+							refused, currentState = True, noMap
 							continue
 						self.h["grid-version"] = (self.h["grid-version"] + 1) % 2**32
 						print("	Compensation map loaded, grid-version=%d" % self.h["grid-version"], flush=True)
@@ -339,11 +344,10 @@ class Compensation :
 						prevMethod = currentMethod
 
 					if not (self.machine or self.legacy):
-						badMapTime = mapTime
 						self.h["counts"] = 0
-						print("[COMP] the map is not fixed at the machine (no complete scan made it) - not applied", flush=True)
+						print("[COMP] the map is not fixed at the machine (no complete scan made it) - not switched on", flush=True)
+						refused, currentState = True, noMap
 						continue
-					badMapTime = None
 
 					# transition to RUNNING state
 					currentState = States.RUNNING
@@ -404,7 +408,7 @@ class Compensation :
 					if abs(self.h["eoffset"]) < 0.0001 :
 						self.h["enable-out"] = 0
 						currentState = States.IDLE
-					elif self.h["enable-in"] :
+					elif self.h["enable-in"] and not refused :
 						# User re-enabled during drain — go back to running
 						currentState = States.LOADMAP
 

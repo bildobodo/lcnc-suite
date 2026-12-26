@@ -109,14 +109,20 @@ class TestTheScanIsLookedAt(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(gateway._surface_map_status()["earlier"])
 
     async def test_on_asks_for_a_map_a_complete_scan_made(self):
-        self.assertEqual(gateway._surface_map_refusal(), "No complete surface map — scan first")
+        self.addCleanup(gateway._surface_map_now.update, v=None)
+
+        def refusal():
+            gateway._surface_map_now["v"] = gateway._surface_map_status()      # the cycle's own step
+            return gateway._surface_map_refusal()
+        self.assertEqual(refusal(), "No complete surface map — scan first")
         with open(os.path.join(self.dir, sm.MAP_FILE), "w") as f:
             f.write("0 0 0\n10 0 1\n0 10 1\n10 10 2\n")
-        self.assertEqual(gateway._surface_map_refusal(), "No complete surface map — scan first", "work coordinates")
+        gateway._surface_scans += 1
+        self.assertEqual(refusal(), "No complete surface map — scan first", "work coordinates")
         self.write(scan())
         os.utime(os.path.join(self.dir, sm.SCAN_FILE), (2**31, 2**31))
         await self.cycle(True)
-        self.assertIsNone(gateway._surface_map_refusal())
+        self.assertIsNone(refusal())
 
 
 if __name__ == "__main__":

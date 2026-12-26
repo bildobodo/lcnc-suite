@@ -79,6 +79,10 @@ def on(c):
     return lambda: c.hal.__setitem__("enable-in", 1)
 
 
+def off(c):
+    return lambda: c.hal.__setitem__("enable-in", 0)
+
+
 def test_a_map_at_the_machine_is_read_at_the_tip_whatever_the_zero(comp):
     c, seen = comp(), []
     c.write(MACHINE + PLANE)
@@ -102,9 +106,37 @@ def test_what_is_no_map_at_the_machine_is_not_applied_and_ends_nothing(comp, tex
     c, seen = comp(), []
     c.write(text)
     c.run(on(c), lambda: None, lambda: seen.append((c.hal["enable-out"], c.hal["counts"], "gone" in c.hal)),
-          lambda: c.write(MACHINE + PLANE), lambda: seen.append((c.hal["enable-out"], "gone" in c.hal)))
-    assert seen == [(0, 0, False), (1, False)], c.said.getvalue()
+          lambda: c.write(MACHINE + PLANE), lambda: seen.append(c.hal["enable-out"]),
+          off(c), on(c), lambda: seen.append(c.hal["enable-out"]))
+    # a good map that comes later moves nothing by itself: a new ON does
+    assert seen == [(0, 0, False), 0, 1], c.said.getvalue()
     assert c.said.getvalue().count("[COMP] map not loaded") + c.said.getvalue().count("[COMP] the map is not fixed") == 1
+
+
+def test_no_file_ends_the_on_too_and_a_map_made_later_waits_for_a_new_one(comp):
+    c, seen = comp(), []
+    c.run(on(c), lambda: c.write(MACHINE + PLANE), lambda: seen.append(c.hal["enable-out"]), off(c), on(c),
+          lambda: seen.append(c.hal["enable-out"]))
+    assert seen == [0, 1]
+
+
+def test_a_file_that_broke_under_an_on_drains_and_goes_off(comp):
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+
+    def look():
+        seen.append((c.hal["enable-out"], c.hal["counts"]))
+    c.run(on(c), lambda: setattr(c.stat, "actual_position", (115.0, 205.0) + (0.0,) * 7), look,
+          lambda: (c.write("rubbish\n"), c.hal.update({"resolution": 2, "eoffset": 1.5})), look,
+          lambda: c.hal.__setitem__("eoffset", 0.0), look)
+    assert seen == [(1, 1500.0), (1, 0), (0, 0)]
+
+
+def test_an_off_at_zero_leaves_no_clear_behind(comp):
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+    c.run(on(c), off(c), lambda: seen.append((c.hal["enable-out"], c.hal["clear"])))
+    assert seen == [(0, 0)]
 
 
 def test_a_broken_file_shown_while_off_ends_nothing(comp):

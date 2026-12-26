@@ -220,7 +220,8 @@ strips (no seq = no honest interleaving — same degradation as the scrub
 bar). ANCHOR INVARIANT: baked geometry (part-frame output, or a programmed
 multi-epoch rebase) hangs under its OWN `pathAnchor`/`pathRot`, posed only
 by `toolpath.apply` from `anchorTerms` of the WCS it was baked with —
-never from live status. `workOrigin` (stock, surface map, axes) keeps
+never from live status. `workOrigin` (stock, axes; the surface map only in its
+height — its X/Y lie at the machine, 2026-12-26) keeps
 following the live offsets. A mid-run G10 L2 / fixture switch used to move
 the live origin ahead of the 300 ms re-bake: the whole path jumped, then
 returned.

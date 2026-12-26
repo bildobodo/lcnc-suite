@@ -2751,17 +2751,28 @@ def _surface_map_status() -> Optional[Dict[str, Any]]:
 
 _surface_map_now: Dict[str, Any] = {"v": None}    # the cycle's, as every frame carries it
 _NO_MAP = "No complete surface map — scan first"
+#: ON was asked for and no OFF since. compensation.py ends an ON it finds no
+#: usable file for and waits for a new one: a pin still TRUE is none.
+_comp_on_sent = False
+#: s: a few of compensation.py's turns (0.05 s), for it to see the OFF between
+_COMP_EDGE_S = 0.2
+
+
+def _book_comp_on(delivered: Any) -> None:
+    global _comp_on_sent
+    _comp_on_sent = _comp_on_sent or delivered is not False
+
+
+def _book_comp_off(delivered: Any) -> None:
+    global _comp_on_sent
+    _comp_on_sent = _comp_on_sent and delivered is not True
 
 
 def _surface_map_refusal() -> Optional[str]:
-    """At the write that switches the compensation ON: the file there now is a
-    map a complete scan made (never an older file in work coordinates)."""
-    ini = getattr(_stat_now(), "ini_filename", None)
-    try:
-        return None if ini and _surface_map.facts_in(os.path.dirname(ini)) is not None else _NO_MAP
-    except OSError as e:
-        _trace.emit_exc("surface.map_read_failed", e)
-        return "Surface map not read — try again"
+    """At the write that switches the compensation ON: the map every client is
+    shown. No file is read under the command lock; compensation.py judges the
+    one it loads and stays OFF for any other."""
+    return _NO_MAP if _surface_map_now["v"] is None else None
 
 
 def _look(side: SideRead[_T], key: Any) -> side_read.Answer[_T]:
@@ -16371,7 +16382,14 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
                     return why
                 return _surface_map_refusal() if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
             try:
-                delivered = await _admitted_hal_write({"compensation_enable": True}, comp_admit)
+                if _comp_on_sent and _reader_get("z_eoffset_enable") is False:
+                    # an ON the component ended (no usable map): the pin still
+                    # stands TRUE, and only an edge is a new ON
+                    edge = await _admitted_hal_write({"compensation_enable": False}, lambda: None, _book_comp_off)
+                    if edge is not True:
+                        return _compensation_reply("compensation.enable", edge, enable=True)
+                    await asyncio.sleep(_COMP_EDGE_S)
+                delivered = await _admitted_hal_write({"compensation_enable": True}, comp_admit, _book_comp_on)
             except _NOT_WRITTEN as refused:
                 _trace.emit("compensation.enable_refused", level="warn", reason=str(refused))
                 return {"ok": False, "error": str(refused)}
@@ -16379,7 +16397,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         try:
             # OFF asks no machine state (the safe direction) — but the
             # command's right like every output (stage 3a plan v5 §8)
-            delivered = await _admitted_hal_write({"compensation_enable": False}, lambda: None)
+            delivered = await _admitted_hal_write({"compensation_enable": False}, lambda: None, _book_comp_off)
         except _NOT_WRITTEN as refused:
             _trace.emit("compensation.disable_refused", level="warn", reason=str(refused))
             return {"ok": False, "error": str(refused)}

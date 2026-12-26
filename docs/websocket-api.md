@@ -223,6 +223,8 @@ A command received before a stop does not go out after it, from whichever client
 
 `set_probe_vars` sets the variables in the interpreter via MDI, then writes the keys it took into the LinuxCNC parameter file (the reply names `mdi_set`, `applied_keys`, `persisted`). There is no read of the parameter file: `get_probe_vars` was removed (2026-11-05) — the file is what LinuxCNC last saved, not what the interpreter holds; the toolsetter's state rides the status as `toolsetter_booking`. `probe_results` (including `cal_offset`) are parsed in real-time from ProbeBasic's `DEBUG EVAL` messages on the LinuxCNC error channel and included in `status` messages automatically.
 
+`surface_map` in every status frame: `{"at": <s since the epoch>, "points": 25, "fixture": 1, "zero_z": -30.0, "earlier": false}` — the map the compensation may be switched on with (made of a complete scan only), or `null`. `earlier`: made before the last homing or before this gateway.
+
 ### Error Handling
 
 All commands return a reply:
