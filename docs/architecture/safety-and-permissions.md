@@ -2664,7 +2664,7 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   reader's own word that the component is not loaded (`comp_loaded`, `hal.component_exists`) opens it (Codex R827 MT-I321).
 - **The way out is OFF** (`set_compensation` has the gate `idle`, not `ready`, which this very state closes; what an ON
   needs is asked at its write). An answer missing for over 3 s: the frame says `comp_unanswered`, the Probing tab
-  "Compensation does not answer" with a Switch Off. A gateway that goes leaves no number behind: `hal_watchdog.py`
+  "Compensation does not answer" with a Disable. A gateway that goes leaves no number behind: `hal_watchdog.py`
   overtakes its ON with an OFF of the next even number.
 - **"No offset" is 0.001 mm** on an inch machine too: gateway (`_comp_none`, STAT.linear_units), routines
   (`#<_metric_machine>`) and the component's drain (0.0001 mm).

@@ -105,7 +105,7 @@ test("surface map off with the compensation still on: its state and its OFF stay
   await side(page).getByRole("tab", { name: "Probing", exact: true }).click();
   await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
   await expect(side(page).locator(".statusNote.warn").first())
-    .toHaveText("Surface map is off — the compensation is still on: turn it off here");
+    .toHaveText("Surface map is off — the compensation is still on: disable it here");
   await expect(side(page).getByRole("button", { name: "Start Scan", exact: true })).toHaveCount(0);
   await expect(side(page).getByRole("radiogroup", { name: "Compensation method" })).toHaveCount(0);
   await expect(side(page).getByRole("tablist", { name: "Surface map steps" })).toHaveCount(0);

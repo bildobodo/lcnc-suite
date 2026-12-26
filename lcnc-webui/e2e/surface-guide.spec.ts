@@ -21,7 +21,7 @@ async function open(page: Page, status: Record<string, unknown> = {}, probe: Rec
   await openLayout(page, PROFILES[0]!, viewport);
   await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe } } });
   await ctl({ op: "status_delta", data: { tool_number: 5, eoffset_enabled: false, g5x_index: 1, g5x_offset: [505, 510, -30, 0, 0, 0, 0, 0, 0],
-                                          g92_offset: Array(9).fill(0), ...status }, envelope: { surface_map: map } });
+                                          g92_offset: Array(9).fill(0), rotation_xy: 0, ...status }, envelope: { surface_map: map } });
   const area = side(page).getByRole("combobox", { name: "Side panel", exact: true });
   if (await area.count()) {
     await area.selectOption("probe");
