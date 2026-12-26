@@ -13478,7 +13478,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Decision.** The Scan step shows the grid from above: every point with its height as it comes, the next one, the time left from the pace of the points seen, and a red cross where nothing was touched. A stopped scan marks its step and, with missed points, the grid; "Change Grid" leads there.
 
-**Whose file it is.** The scan's file grows line by line and does not say whose run it is; the last scan's file stands there until the routine opens its own. So the attempt is noted when its CALL is written, with the file that was there then. A file is this run's only when it is another one and has the grid that was asked for. What became of it is what became of that file, never that a map exists.
+**Whose file it is.** The scan's file grows line by line and does not say whose run it is; the last scan's file stands there until the routine opens its own. So the attempt is noted when its CALL is written, with the file that was there then. A file is this run's only when it is another one and has the grid that was asked for. What became of it is what became of that file, never that a map exists. Only a look begun after the run's rest says it: one still under way at the CALL may have read the scan before, one under way at the rest half of this one.
 
 **Rejected.** A marker sent from the routine per point: each one goes through the error channel, which floods. Reading the file in the status cycle: a disk that does not answer would hold the status. Counting the map's points: an old map would show a new attempt as complete.
 
