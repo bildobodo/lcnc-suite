@@ -5191,6 +5191,10 @@ def _ls_event(ctx, tag: str, offset: int, timeout: float):
     return None
 
 
+#: gateway.STATUS_NOT_CURRENT's words (test_native_stage holds the two together)
+LS_STATUS_OLD = "Status not current"
+
+
 def _ls_beating(ctx, timeout: float) -> bool:
     """The heartbeat is back in HAL after the trip: the watchdog's newest
     edge is a rising one. Until then the latch cannot clear. This driver
@@ -5204,6 +5208,19 @@ def _ls_beating(ctx, timeout: float) -> bool:
             return True
         if time.monotonic() >= end:
             return False
+        time.sleep(0.02)
+
+
+def _ls_early_reset(c, timeout: float = 0.8) -> dict:
+    """The E-Stop Reset of a screen just back. With no screen for 3 s the
+    gateway's last status is old, and that is refused first ("Status not
+    current") — true, but it says nothing about the hold. So it asks again
+    until a status is there; an accepted one ends it at once."""
+    end = time.monotonic() + timeout
+    while True:
+        r = c.request("estop_reset")
+        if r.get("ok") is True or LS_STATUS_OLD not in str(r.get("error")) or time.monotonic() >= end:
+            return r
         time.sleep(0.02)
 
 
@@ -5305,7 +5322,7 @@ def last_screen_cases():
                 back_ms = accepted["t_mono_ms"] - ended["t_mono_ms"]
             try:
                 c.request("arm", armed=True)
-                early = c.request("estop_reset")
+                early = _ls_early_reset(c)
             except SessionRefused as e:
                 early = {"ok": False, "error": str(e)}
             time.sleep(LS_POST_S)

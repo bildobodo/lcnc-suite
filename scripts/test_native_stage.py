@@ -9370,6 +9370,40 @@ def test_a_rest_case_is_judged_fact_by_fact():
     assert nc.eval_rest("r", [])["status"] == "incomplete"
 
 
+class _ResetClient:
+    def __init__(self, *replies):
+        self.replies, self.asked = list(replies), 0
+
+    def request(self, cmd, **_kw):
+        assert cmd == "estop_reset"
+        self.asked += 1
+        return self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+
+
+OLD = {"ok": False, "error": "estop_reset refused: Status not current — wait"}
+HELD = {"ok": False, "error": "Safety latch not confirmed yet"}
+
+
+@pytest.mark.parametrize("replies, asked, want", [
+    ((HELD,), 1, HELD),
+    ((OLD, OLD, HELD), 3, HELD),                    # the hold is asked once a status is there
+    ((OLD, {"ok": True}, HELD), 2, {"ok": True}),   # an accepted reset is never asked past
+])
+def test_the_early_reset_waits_for_a_status_not_for_the_hold(replies, asked, want):
+    c = _ResetClient(*replies)
+    assert nr._ls_early_reset(c) == want and c.asked == asked
+
+
+def test_the_early_reset_ends_when_no_status_comes():
+    c = _ResetClient(OLD)
+    assert nr._ls_early_reset(c, 0.05) == OLD and c.asked >= 2
+
+
+def test_the_old_status_refusal_is_the_gateways_own_words():
+    text = (REPO / "lcnc-gateway" / "gateway.py").read_text()
+    assert f'STATUS_NOT_CURRENT = "{nr.LS_STATUS_OLD}' in text
+
+
 def test_the_last_screen_is_a_variant_of_its_own():
     cases = {"last-screen-kept", "last-screen-closed", "last-screen-back", "last-screen-silent"}
     assert "last-screen" in nr.VARIANTS and cases <= set(nc.REPORT_CASES["last-screen"])
