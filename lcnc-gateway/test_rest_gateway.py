@@ -486,7 +486,24 @@ class TestRightBehindAnother(order._Wire):
         idle = {g for g, reqs in command_policy.GATE_REQUIREMENTS.items()
                 if command_policy._R_IDLE in reqs and g in set(command_policy.COMMAND_GATES.values())}
         self.assertEqual(idle - command_policy.REST_GATES,
-                         {"jog", "zero", "spindleManual", "modeManual", "toolTableWrite", "programLoad"})
+                         {"jog", "zero", "spindleManual", "modeManual", "toolTableWrite", "programLoad",
+                          "idle"})      # the compensation's switch: by its direction (below)
+
+    def test_the_compensations_on_waits_and_its_off_does_not(self):
+        st = current().stat
+        st.state, st.queued_mdi_commands, st.interp_state = EXEC, 0, linuxcnc.INTERP_IDLE
+        looks = []
+
+        async def look(_s):
+            looks.append(1)
+            st.state = DONE
+        for enable, waits in ((True, 1), (False, 0)):
+            with self.subTest(enable=enable), mock.patch.object(gateway.asyncio, "sleep", look):
+                st.state = EXEC
+                looks.clear()
+                client = ws_fanout.ClientState(ip="", ws=mock.Mock())
+                self.assertTrue(self.begins(client, {"cmd": "set_compensation", "enable": enable}))
+                self.assertEqual(len(looks), waits)
 
 
 class TestAMacro(macros._Base):

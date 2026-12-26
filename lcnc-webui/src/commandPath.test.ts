@@ -125,7 +125,7 @@ const VARIABLE_SENDS: Record<string, { path: "raw" | "fired" | "relay" | "transp
   "ToolTablePanel.vue|fire(payload, \"toolTableWrite\")": { path: "fired", cmds: ["add_tool", "save_tool", "renumber_tool"] },
   "ToolsetterSettings.vue|request(msg, 15000)": { path: "raw", cmds: ["read_g30", "capture_g30", "set_g30"] },
   "DevicesSettings.vue|request(cmd)": { path: "raw", cmds: ["device_rename", "device_reset", "device_delete", "device_save"] },
-  "useDialogState.ts|opts.fire(payload, \"ready\")": { path: "fired", cmds: ["set_compensation"] },
+  "useDialogState.ts|opts.fire(payload, payload.enable ? \"ready\" : \"idle\")": { path: "fired", cmds: ["set_compensation"] },
   "useGamepad.ts|deps.send(c)": { path: "raw", cmds: ["jog_stop", "jog_stop_multi"] },
   "useGamepad.ts|deps.send(stop)": { path: "raw", cmds: ["jog_stop", "jog_stop_multi"] },
   "useKeyboardShortcuts.ts|opts.send(stop)": { path: "raw", cmds: ["jog_stop", "jog_stop_multi"] },

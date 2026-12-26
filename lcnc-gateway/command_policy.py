@@ -1084,9 +1084,12 @@ REST_GATES = frozenset({"run", "step", "ready", "probe", "machineFrame", "goZero
 
 def needs_rest(msg: Mapping[str, object]) -> bool:
     """The command goes out only to a controller at rest. Manual is the
-    operator's way out of an error and waits for nothing (3b-2 A). Pure."""
+    operator's way out of an error and waits for nothing (3b-2 A). The
+    compensation's ON waits for the program line before it, which may be a tool
+    measurement (`idle`, its class, is no class of the rest); its OFF never. Pure."""
     cmd = str(msg.get("cmd"))
-    return COMMAND_GATES.get(cmd) in REST_GATES or (cmd == "set_mode" and msg.get("mode") != 1)
+    return (COMMAND_GATES.get(cmd) in REST_GATES or (cmd == "set_mode" and msg.get("mode") != 1)
+            or (cmd == "set_compensation" and msg.get("enable") is not False))
 
 
 def check_command(cmd: str, state: MachineState) -> Optional[str]:

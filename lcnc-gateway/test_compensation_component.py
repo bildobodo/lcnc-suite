@@ -350,6 +350,22 @@ def test_an_on_rises_beside_no_program_but_the_one_that_stands_for_it(comp, halt
     assert c.hal["rising"] == 0 and c.hal["on-count"] == 1 + up
 
 
+def test_a_legacy_on_refused_beside_a_program_does_not_come_when_it_ends(comp):
+    """There no ON names a map: what is over is only what `refused` says."""
+    c, seen = comp("legacy"), []
+    c.write(PLANE)
+    c.pins = {}
+
+    def program(runs):
+        def step():
+            c.stat.interp_state = 2 if runs else 1
+        return step
+    c.run(program(True), lambda: c.hal.__setitem__("enable-in", 1), program(False),
+          lambda: seen.append((c.hal["enable-out"], c.hal["on-count"])), lambda: c.hal.__setitem__("enable-in", 0),
+          lambda: c.hal.__setitem__("enable-in", 1), lambda: seen.append((c.hal["enable-out"], c.hal["on-count"])))
+    assert seen == [(0, 0), (1, 1)]
+
+
 def test_the_look_is_open_to_a_failing_poll(comp):
     """`rising` stays up on no way out."""
     c = comp()

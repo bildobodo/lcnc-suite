@@ -14,7 +14,7 @@ import { BUTTON_TYPES, type ButtonDef } from "./machineControls";
 const MOTION_GATES = new Set([
   "run", "step", "resume", "ready", "machineFrame", "goZero", "zero", "probe",
   "surfaceComp", "spindleManual", "jog", "touchoff", "touchoffRotary", "twpCapture",
-  "toolChangeConfirm", "compAnswer",
+  "toolChangeConfirm", "compAnswer", "idle",
 ]);
 
 // The gates that admit nothing that starts motion — each with its reason. A
@@ -41,6 +41,8 @@ const NO_HOLD: Record<string, string> = {
   toolChangeConfirm: "answers the running program's own M6 request (the program asked; BG-17/BG-20)",
   compAnswer: "the compensation at rest, after a program: on or off, as the Probing tab's switch (dialogReady)",
   compAnswerOther: "the same question's other answer",
+  compOff: "takes the compensation out of Z: OFF is the safe direction and the way out of an ON never answered",
+  dialogIdle: "the same OFF, confirmed in its dialog",
   probeReset: "opens the calibration reset's confirmation; it writes values, moves nothing",
   wcs: "selects the work offset (G54 …); moves nothing",
   offsetCell: "opens a work offset's value editor; moves nothing",

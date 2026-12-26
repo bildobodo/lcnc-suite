@@ -346,6 +346,7 @@ def test_a_machine_without_the_compensation_measures_as_ever():
     (0, dict(ON_NOW, go=11), True), (0, dict(go=12), True), (12, dict(ON_NOW, go=13), True),
     (0, {}, False), (0, ON_NOW, False),                       # nobody's word: another program's resume, a new gateway
     (12, dict(go=12), False), (11, dict(ON_NOW, go=11), False),      # an earlier stop's
+    (12, dict(go=0), False),                                  # taken back by a switch since
     (0, dict(go=11), False), (0, dict(ON_NOW, go=12), False),        # not what the machine shows
     (0, dict(ON_NOW, map=78, go=11), False), (0, dict(z=0.02, go=12), False), (0, dict(en=1, go=12), False)])
 def test_past_the_second_stop_only_with_its_own_answer(before, then, goes):

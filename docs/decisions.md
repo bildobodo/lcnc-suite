@@ -13417,3 +13417,17 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What changes for the operator.** With the compensation off, nothing. With it on, two questions per measured tool and one at the end.
 
 **Tests.** `test_comp_ask.py`, `compAsk.test.ts`, `compensation.spec.ts`, `dialogs.spec.ts`.
+
+## 2026-12-26 — The compensation's switch is proven by the machine (surface map stages 1 and 2, Codex R825, R826)
+
+**What was open.** Six gaps, all between "sent" and "done". An ON could come up after a start that had begun without it, or while a tool was being measured. An ON that was refused sent an OFF first and so could take another screen's compensation away. The program went on after a stop on what the pins had shown a moment before, by whomever. A program stopped after the measurement could be resumed past the question, without the correction it had begun with.
+
+**Decision.** The component raises the enable first and answers then, never beside a running program. While an ON is on its way nothing starts and no zero is taken. An ON goes out only from an OFF that is beyond doubt. The second stop is passed only with the gateway's own word for that stop, and the routine checks that the machine shows just that.
+
+**The way out is OFF, always.** An ON never answered closes every start; so OFF is open at idle whatever else is closed, and the Probing tab offers it. Found while testing: OFF had the class the new rule closes.
+
+**Rejected.** An ON that gives itself up after 3 s: a component held for longer would raise it afterwards, unexpected. An OFF sent by itself after a refused ON: it could meet somebody else's ON. Letting the second stop pass while the compensation reads as on: on with another map reads the same.
+
+**What changes on an existing machine.** `compensation.py`, `hal_watchdog.py`, `hal_reader.py` and `tool_touch_off.ngc` belong together. No HAL file changes. The head-less way (`legacy`) rises at idle only now, too.
+
+**Tests.** `test_comp_ask.py`, `test_compensation.py`, `test_compensation_component.py`, `test_watchdog_compensation.py`, `test_tool_touch_off_paths.py`, `compensation.spec.ts`.

@@ -204,7 +204,7 @@ TIER 4 — Machine idle (requires base + isIdle)
   zero ───────────────── base + isIdle + !busy + !eoffset             Home, Unhome
 
 TIER 5 — Full ready (requires everything)
-  ready ──────────────── base + isIdle + !busy + isHomed              MDI
+  ready ──────────────── base + isIdle + !busy + isHomed + no compensation ON on its way (also run, machineFrame, goZero, step from idle and every !eoffset class)   MDI
   spindleManual ──────── base + isIdle + (homed OR [DISPLAY] WEBUI_SPINDLE_BEFORE_HOMING = 1 in MANUAL) (operator Q1)   Spindle Fwd / Rev / ±
   run ────────────────── ready + kins runnable (Plane kins needs its plane + G59; unknown mode refuses)   Cycle Start, Run from line
   machineFrame ───────── ready + identity kins (G53 routines: → Home/G30, tool load/measure/unload, probe ops)
