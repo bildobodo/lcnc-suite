@@ -13548,6 +13548,18 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Found on the way.** Two waits behind the door: a command waited for the parameter file's lock while a task without a turn held it at the disk, and some facts of the INI (the unit first of all) were read by name inside the write. The lock is now waited for with the door open, the facts are read once before the gate.
 
-**Still open.** The status poller's own look at files (3b-4).
-
 **Tests.** `test_no_stop_waits.py`, `test_command_lock.py`, `test_stop_order.py`, `test_link_ownership.py`.
+
+## 2026-12-26 — A status picture is one connection's (admission package 3b-4, Codex R827)
+
+**What was open.** Two things were left of the status channel. The poller's look at files is settled since the status truth's stage 3: it asks and does not read. And a status read while the connection to LinuxCNC was being replaced could hold fields of both, under the name of the old one.
+
+**Decision.** The cycle drops such a picture and reads the new connection whole. It asks behind the poll and once more right before the publication.
+
+**Rejected.** A lock around the cycle: a connect would wait for a poll that stands, which is just when it is needed. Sending the picture with a mark: every reader of the status would have to know it.
+
+**What is not dropped.** LinuxCNC's messages that were taken in that cycle: they are read once and would be lost. They go out with the next picture.
+
+**What changes for the operator.** Nothing: one picture of thirty a second is missing when LinuxCNC's connection changes.
+
+**Tests.** `test_status_one_link.py`.

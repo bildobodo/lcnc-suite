@@ -3583,6 +3583,8 @@ async def _status_poller():
     # a batch taken from the message source and not yet settled (F-FLOOD):
     # a cycle that fails between the two abandons it — named, never proven
     _open_batch: Optional[Tuple[Any, Any]] = None
+    # what a cycle took and did not publish, for the next one's clients
+    _kept_messages: Tuple[List[Any], Dict[str, Any]] = ([], {})
     while True:
         try:
             _cycle_start = time.monotonic()
@@ -3665,6 +3667,10 @@ async def _status_poller():
             _set_phase("status_poller.poll_and_serialize")
             st, status_dict = await loop.run_in_executor(_poll_pool, _poll_and_serialize)
             _poll_fails = 0
+            if current_link() is not polled_link:
+                # its fields may be of two connections: a cycle is ONE Link's
+                _trace.emit("poller.cycle_dropped", why="the connection changed", at="poll")
+                continue
             _release_after_poll(t0, polled_link)
             _note_poll(t0, polled_link)
             _probe_turn_tick(polled_link, t0)
@@ -3709,11 +3715,12 @@ async def _status_poller():
             t2 = time.monotonic()
             _set_phase("status_poller.post_poll")
 
-            errs, probe_updates = [], {}
+            errs, probe_updates = _kept_messages
             with _PARTS.part("compensation question"):
                 _comp_ask_step(st)
             try:
-                errs, probe_updates = _take_messages(raw_errs)
+                _errs, _updates = _take_messages(raw_errs)
+                errs, probe_updates = errs + _errs, {**probe_updates, **_updates}
             except Exception as e:  # noqa: BLE001 - named; the settle below gives the batch up, unproven
                 _PARTS.failed("messages", e)
                 _err_unsecured.append("message center")
@@ -3816,11 +3823,6 @@ async def _status_poller():
                 {"ip": c.ip, "armed": c.armed} for c in _clients.values()
             ]
             t3 = time.monotonic()
-            if errs:
-                # Monotonic error counter: lets long-running sequences (RFL guard)
-                # detect "did ANY error/abort surface during my window" even though
-                # each tick publishes only its own errors.
-                _errors_total += len(errs)
             poll_ms = round((t1 - t0) * 1000, 2)
             errors_ms = round((t2 - t1) * 1000, 2)
             parse_ms = round((t3 - t2) * 1000, 2)
@@ -3845,6 +3847,17 @@ async def _status_poller():
             _qreason, _qnow = "decision_failed", time.monotonic()   # (never quiet on a decision that failed)
             with _PARTS.part("quiet send"):
                 _qreason, _qnow = _quiet_step(st)
+            if current_link() is not polled_link:
+                # asked last: whatever this cycle read of the connection, it
+                # read before. Its messages go out with the next picture.
+                _kept_messages = (errs, probe_updates)
+                _trace.emit("poller.cycle_dropped", why="the connection changed", at="publication")
+                continue
+            _kept_messages = ([], {})
+            # Monotonic error counter: lets long-running sequences (RFL guard)
+            # detect "did ANY error/abort surface during my window" even though
+            # each tick publishes only its own errors.
+            _errors_total += len(errs)
             _gen = _status_gen + 1
             _shared_status = st        # the handlers' status and the clients' tick: one step
             _t_pub = time.monotonic()
