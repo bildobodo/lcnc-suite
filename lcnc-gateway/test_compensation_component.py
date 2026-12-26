@@ -306,7 +306,7 @@ def written(c):
 
     class Watched(c.hal.__class__):
         def __setitem__(self, k, v):
-            if k in ("map-on", "on-done", "on-count", "enable-out", "rising", "scale", "counts") and (k != "enable-out" or v != self[k]):
+            if k in ("map-on", "on-done", "on-count", "enable-out", "rising", "scale", "counts", "clear") and (k != "enable-out" or v != self[k]):
                 order.append((k, bool(v)))
             plain(self, k, v)
     return order, lambda: setattr(c.hal, "__class__", Watched)
@@ -325,19 +325,24 @@ def test_it_is_up_before_it_is_answered_and_the_answer_is_of_one_number(comp):
     order, watch = written(c)
     c.run(watch, on(c), lambda: None)
     order = order[order.index(("rising", True)):]
-    assert order[:9] == [("rising", True), ("enable-out", True), ("on-count", True), ("rising", False), ("scale", True), ("counts", True),
-                         ("on-done", False), ("map-on", True), ("on-done", True)]
+    assert order[:10] == [("rising", True), ("enable-out", True), ("on-count", True), ("rising", False),
+                         ("clear", False), ("scale", True), ("counts", True), ("on-done", False), ("map-on", True), ("on-done", True)]
 
 
-def test_an_on_that_interrupts_a_drain_moves_z_again(comp):
-    """The drain's clear pulse was still up when the new ON came: under it Z
-    stays at 0 while everything says "on"."""
+def test_an_on_that_interrupts_a_drain_takes_its_clear_down_first(comp):
+    """The drain's clear pulse was still up when the new ON came. Motion takes a
+    change of the counts once: seen under the clear it is gone, and Z stays at
+    0 while everything says "on"."""
     c, seen = comp(), []
     c.write(MACHINE + PLANE)
     c.stat.actual_position = (110.0, 210.0) + (0.0,) * 7
-    c.run(lambda: (on(c)(), c.hal.__setitem__("eoffset", 1.0)), on(c),
+    order, watch = written(c)
+    c.run(lambda: (on(c)(), c.hal.__setitem__("eoffset", 1.0)), lambda: (watch(), on(c)()),
           lambda: seen.append((c.hal["clear"], c.hal["counts"], c.hal["enable-out"], c.hal["on-done"] == c.number)))
     assert seen == [(0, 1000.0, 1, True)]
+    drain = order.index(("clear", True))
+    assert [x for x in order[drain:] if x[0] in ("clear", "counts", "on-done")][:5] == [
+        ("clear", True), ("clear", False), ("counts", True), ("on-done", False), ("on-done", True)]
 
 
 @pytest.mark.parametrize("halted, interp, paused, up", [
