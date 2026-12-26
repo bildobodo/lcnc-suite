@@ -61,7 +61,8 @@ export function guideStates(f: GuideFacts): Record<GuideStep, StepState> {
     // After the scan the probe has done its work: a cutter there undoes nothing.
     probe: scanned || f.tool === f.probeTool ? "done" : "todo",
     zero: f.zeroKept ? "done" : "todo",
-    grid: f.gridWhy !== null || (f.scan === "stopped" && f.missed > 0) ? "bad" : scanned || f.covered === true ? "done" : "todo",
+    // Cuts beside the scanned grid run past the map: it is that step that no longer holds.
+    grid: f.gridWhy !== null || (f.scan === "stopped" && f.missed > 0) || (scanned && f.covered === false) ? "bad" : scanned || f.covered === true ? "done" : "todo",
     // A map from before makes no newer attempt a good one.
     scan: f.scan === "stopped" ? "bad" : f.scan === "running" || f.scan === "ended" ? "todo" : scanned && !f.map!.earlier ? "done" : "todo",
     // A cutter over a scanned part with the compensation off cuts through its humps.
@@ -73,6 +74,6 @@ export function guideStates(f: GuideFacts): Record<GuideStep, StepState> {
 export function guideStart(f: GuideFacts): GuideStep {
   if (f.on === true) return "cut";
   if (f.scan !== null && f.scan !== "done") return "scan";
-  if (f.map !== null) return "cut";      // an earlier one too: the switch-on dialog asks for the part
+  if (f.map !== null) return f.covered === false ? "grid" : "cut";      // an earlier one too: the switch-on dialog asks for the part
   return f.tool === f.probeTool ? "zero" : "probe";
 }

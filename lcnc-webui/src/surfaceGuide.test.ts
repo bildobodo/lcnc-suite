@@ -30,6 +30,8 @@ describe("the steps are what the machine shows", () => {
     ["the zero kept", { tool: 99, zeroKept: true }, "done done todo todo todo", "zero"],
     ["the grid holds the program", { tool: 99, covered: true }, "done todo done todo todo", "zero"],
     ["the program runs out of it", { tool: 99, covered: false }, "done todo todo todo todo", "zero"],
+    ["a map, and a program that runs past it", { tool: 99, covered: false, map: MAP }, "done todo bad done todo", "grid"],
+    ["… with the compensation on", { tool: 5, covered: false, map: MAP, on: true }, "done todo bad done done", "cut"],
     ["a grid that holds it but makes no scan", { tool: 99, covered: true, gridWhy: "Y Probes" }, "done todo bad todo todo", "zero"],
     ["on without a map in the frame", { on: true }, "todo todo todo todo done", "cut"],
     ["on, whatever a later scan came to", { map: MAP, scan: "stopped", missed: 3, on: true }, "done todo bad bad done", "cut"],
