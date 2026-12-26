@@ -206,7 +206,7 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
         <GridPicture v-else-if="step === 'scan' && shownRun" :grid="shownRun.grid" :cuts="cuts" :zero="zeroName" :inch="inch" :editable="false"
                      :scan="{ points, runs: shownRun.state === 'running' }" />
         <GuideScene v-else :scene="step === 'scan' ? 'heights' : step" :tool="tool" :probeTool="probeTool" :on="on"
-                    :safeZ="params.scanSafeZ" :depth="params.scanDepthZ" :touched="probeInput" :stepOff="params.stepOffWidth" :maxZ="params.maxZDistance" />
+                    :safeZ="params.scanSafeZ" :depth="params.scanDepthZ" :touched="probeInput" :stepOff="params.stepOffWidth" :maxZ="params.maxZDistance" :unit="linearUnit" />
       </div>
 
       <!-- The switched-on state is said in every step -->
