@@ -479,12 +479,14 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
       sendContacts(run);
     };
     const pump = () => {
-      if (run.pausedDiag && !run.cancelled) {
+      // (a stop before the sweep has a snapshot to hand over runs it on to that
+      // point first: under load a slice ends before it)
+      if (run.pausedDiag && !run.cancelled && !(run.stopRequested && !run.snapshot.take)) {
         // A stop under the seam's hold parks right here — the generator is
         // suspended at a checkpoint already (2026-09-12: a stop must never
         // wait for a hold to end). The hold stays: a continue while the seam
         // still holds computes nothing (the former re-parse lifetime, R197).
-        if (run.stopRequested && run.snapshot.take) { park(); return; }
+        if (run.stopRequested) { park(); return; }
         setTimeout(pump, PAUSE_POLL_MS);
         return;
       }

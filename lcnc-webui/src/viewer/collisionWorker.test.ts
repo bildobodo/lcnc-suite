@@ -273,7 +273,7 @@ describe("a failing sub-worker (VP-I48, VP-I49)", () => {
 describe("the seam's hold (the former re-parse lifetime, VP188-02 E1, Codex R197)", () => {
   /** A local run (one core) whose slices are counted, its contact deltas
    *  acknowledged as they come. */
-  async function counted() {
+  async function counted(bodies?: Msg[]) {
     let slices = 0;
     vi.doMock("./sweepPump", () => ({ runSweepSlice: (it: Iterator<number | undefined, CollisionResult>, _ms: number, cancelled: () => boolean) => {
       slices++;
@@ -286,7 +286,7 @@ describe("the seam's hold (the former re-parse lifetime, VP188-02 E1, Codex R197
     const { sent, send } = await setup(2);   // one core: the local path
     const n = 201, pos = new Float32Array(n * 3), cum = new Float32Array(n), lines = new Uint32Array(n);
     for (let i = 0; i < n; i++) { pos[i * 3] = 10 - i * 0.1; cum[i] = i * 0.1; lines[i] = i + 1; }
-    send({ ...req(41), contacts: { generation: 2 },
+    send({ ...req(41), ...(bodies ? { bodies, modelKey: "many" } : {}), contacts: { generation: 2 },
            track: { pos, abc: new Float32Array(n * 3), cum, rapid: new Uint8Array(n).fill(1), lines, count: n } });
     // every delta acknowledged as it comes (as the page does — localRun's way)
     const ack = () => { if (sent.some(m => m.contacts)) send({ contactsAck: 41, generation: 2 }); };
@@ -325,6 +325,25 @@ describe("the seam's hold (the former re-parse lifetime, VP188-02 E1, Codex R197
     expect(t.slices(), "slices under the retired words").toBeGreaterThan(before);
     await t.run(20_000);
     expect(t.done()).toBe(true);
+  });
+
+  it("a stop under a hold that came before the first snapshot parks — the sweep runs on just so far", async () => {
+    // more pairs than one prescreen step takes: a loaded machine ends the first
+    // slice there, before the sweep has a snapshot to hand over, and the stop
+    // waited for the hold's end (bake-hold E1 on 26.12., 4 of 60 under load)
+    const t = await counted([{ id: "moving", group: "moving", positions: triangle() },
+      ...Array.from({ length: 300 }, (_, i) => ({ id: `fixed${i}`, group: "fixed", positions: triangle() }))]);
+    t.send({ pause: 41, why: "diag" });
+    await t.run(1000);
+    const held = t.slices();
+    t.send({ stop: 41 });
+    await t.run(1000);
+    expect(t.sent.filter(m => m.id === 41 && m.stopped), "parked").toHaveLength(1);
+    expect(t.slices() - held, "up to its snapshot, no further").toBeLessThan(5);
+    const parked = t.slices();
+    await t.run(5000);
+    expect(t.slices(), "parked: nothing more").toBe(parked);
+    expect(t.done()).toBe(false);
   });
 
   it("a check parked under the hold computes nothing after continue until the hold ends", async () => {

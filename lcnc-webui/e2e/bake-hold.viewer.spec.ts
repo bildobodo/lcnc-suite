@@ -744,7 +744,9 @@ test("E1: a check parked by a rotary jog under the hold goes on after the hold â
   await waitHold(page, "parsing");
   await parse(null);
   await waitHold(page, "after_parse");
-  await page.waitForTimeout(3_000);
+  // 4 s into the gap's 6: the pose settles 4.5 s after the jog, 2.5 s behind the
+  // hold's end (1.5 s were too few under load, 1 of 100)
+  await page.waitForTimeout(4_000);
   // a rotary jog parks the running check (the park stays: a pose change)
   await ctl({ op: "status_delta", data: { rotary_abc: [1, 0, 0] } });
   await expect.poll(async () => (await activity(page)).resumable, { timeout: 5_000 }).toBe(true);
