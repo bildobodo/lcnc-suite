@@ -1,5 +1,6 @@
 """One surface scan as it runs (scan_run.py, and the gateway's part of it):
 which file is this attempt's, how far it is, and what became of it."""
+import inspect
 import json
 import types
 from unittest.mock import patch
@@ -29,7 +30,8 @@ def part(n, **kw):
 def test_a_growing_file_is_read_by_whole_lines():
     text = part(2)
     assert seen(text).hits == ((0, 0, 0.0), (1, 0, 1.0))
-    assert len(seen(text + "20.000000 0.0").hits) == 2, "the last line is half written"
+    for half in ("20.000000 0.0", "20.000000 0.000000 2.000000 0.0"):
+        assert len(seen(text + half).hits) == 2, "the last line is half written"
     assert len(seen(text + "20.000000 0.000000 2.000000 0.000000\n").hits) == 3
     for text in ("", "# scan 1 3", "# scan 1 3 2 1 2 99\n", "# another\n# grid 0 20 0 10\n", "# scan 1 1 2 1 2 99\n# grid 0 20 0 10\n",
                  "# scan 1 3 2 1 2 99\n# grid 20 0 0 10\n", "# scan 1 nan 2 1 2 99\n# grid 0 20 0 10\n"):
@@ -92,7 +94,8 @@ def test_what_became_of_it_is_what_became_of_its_file():
     assert r.state == "running"
     r.taken(sm.Taken("b", made=6))
     assert r.state == "running", "not over before the controller rests"
-    assert r.rests() is False and r.state == "done"
+    r.taken(sm.Taken("c", why="another scan's"))
+    assert r.rests() is False and (r.state, r.result.scan_id) == ("done", "b"), "what became of it is said once"
 
     r = run()
     assert r.rests() is True and r.state == "ended"
@@ -158,7 +161,9 @@ class TestInTheGateway(ScanCycles):
         await self.cycle(True)
         self.said()
         r = self.call()
+        self.ctl["echo_serial_number"] = 8
         await self.cycle(True, after=False)     # the poll was from before the write
+        self.ctl["echo_serial_number"] = 7
         await self.cycle(True)                  # … or the controller has not reached it
         self.assertEqual(self.shown(), ("running", 0, 0, None), "the last scan's file is not this one's")
         self.ctl["echo_serial_number"] = 8
@@ -244,3 +249,6 @@ class TestInTheGateway(ScanCycles):
         self.assertNotEqual(self.call().n, first)
         with pytest.raises(HTTPException):
             gateway.get_surface_scan(first)
+
+    def test_the_frame_carries_it(self):
+        self.assertIn('status_msg["surface_scan"] = _scan_run.shown() if _scan_run is not None else None', inspect.getsource(gateway.ws_endpoint))
