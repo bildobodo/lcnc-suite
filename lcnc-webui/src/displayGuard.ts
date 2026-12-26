@@ -75,10 +75,12 @@ export function reportVueErrors(app: App): void {
   };
 }
 
-/** What is operated by: a stop of one of these is the alarm. The lower-case
- *  ones are the marks inside App, SafetyStrip, SetupStrip and ThreeViewer. */
+/** What the machine is operated by — its live values and states, its stop
+ *  keys, a question it waits for: a stop of one of these is the alarm. The
+ *  lower-case ones are the marks inside App, SafetyStrip, SetupStrip and ThreeViewer. */
 const ALARM_PARTS: ReadonlySet<string> = new Set(["app", "safety", "setup", "viewer",
-  "Banner", "Safety", "Machine info", "Jog", "Setup", "Speeds", "Spindle", "3D view", "Position card"]);
+  "Banner", "Safety", "Machine info", "Jog", "Setup", "Speeds", "Spindle", "3D view", "Position card",
+  "Program", "Start dialog", "Tool change dialog"]);
 export const raisesAlarm = (part: string): boolean => ALARM_PARTS.has(part);
 
 /** The parts that are always there; any other (the viewer loads later) from
@@ -98,6 +100,14 @@ export function displayBehind(marks: ArrayLike<{ dataset: { displayBeat?: string
 }
 /** The other parts that stopped, for the banner's one line. */
 export const stoppedParts = ref<readonly string[]>([]);
+/** "Tools", "Tools, Sim", "5 parts" — one line, however many. */
+export const partsLabel = (parts: readonly string[]): string => parts.length > 2 ? `${parts.length} parts` : parts.join(", ");
+
+/** The parts seen so far. One that its parent takes away (a tab whose function
+ *  was switched off) says so and is expected no longer; one that vanished
+ *  without a word stays expected. */
+const present = new Set<string>();
+export const partLeft = (part: string): void => { present.delete(part); };
 
 export const DISPLAY_STOPPED = "Display stopped — do not trust its values. Stop with the machine's E-Stop, then reload.";
 
@@ -121,12 +131,12 @@ function showStopped(): void {
 let timer: ReturnType<typeof setInterval> | null = null;
 export function startDisplayGuard(): void {
   if (timer !== null) return;
-  const missed = new Map<string, number>(), said = new Set<string>(), seen = new Set<string>();
+  const missed = new Map<string, number>(), said = new Set<string>();
   timer = setInterval(() => {
     if (document.hidden) { missed.clear(); return; }
     displayBeat.value++;
     void nextTick().catch(() => {}).then(() => {
-      const now = new Set([...displayBehind(document.querySelectorAll<HTMLElement>("[data-display-beat]"), displayBeat.value, seen), ...failing.values()]);
+      const now = new Set([...displayBehind(document.querySelectorAll<HTMLElement>("[data-display-beat]"), displayBeat.value, present), ...failing.values()]);
       for (const p of [...missed.keys()]) if (!now.has(p)) { missed.delete(p); said.delete(p); }
       for (const p of now) missed.set(p, (missed.get(p) ?? 0) + 1);
       const stopped = [...now].filter(p => missed.get(p)! >= MISSED);

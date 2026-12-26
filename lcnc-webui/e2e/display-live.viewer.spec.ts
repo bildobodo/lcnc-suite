@@ -165,7 +165,7 @@ test("each part updates on its own: one after the other fails, and the rest of t
   expect(new Set(parts).size).toBe(parts.length);
   expect(await v.unstable(), "its parent never patches into a part").toEqual([]);
   // the parts the machine is operated by last, Safety as the very last
-  const LAST = ["3D view", "Position card", "Speeds", "Spindle", "Jog", "Setup", "Machine info", "Banner", "Safety"];
+  const LAST = ["3D view", "Program", "Start dialog", "Tool change dialog", "Position card", "Speeds", "Spindle", "Jog", "Setup", "Machine info", "Banner", "Safety"];
   const order = [...parts.filter(p => !LAST.includes(p)), ...LAST];
   expect(order.length).toBe(parts.length);
   const gone: string[] = [];
@@ -216,6 +216,22 @@ test("a dialog that failed is named and closes, and the rest of the page goes on
   await expectSafetyLive(page);
   await page.getByTitle(/^Settings/).click();
   await expect(page.getByRole("dialog", { name: /Settings/ })).toBeVisible();
+});
+
+test("tabs switched off are no stop, and come back whole", async ({ page, context }) => {
+  await open(page, context);
+  const switchTo = (features: Record<string, boolean>) => ctl({ op: "raw", frame: { type: "settings_changed", settings: { features } } });
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true }), mark = (name: string) => page.locator(`[data-display-part="${name}"]`);
+  await expect(tab("Macros")).toBeVisible();
+  await expect.poll(() => mark("Macros").getAttribute("data-display-beat").then(Number), "seen by the guard").toBeGreaterThan(1);
+  await switchTo({ macros: false, probing: false, surfaceMap: false });
+  for (const name of ["Macros", "Probing"]) await expect(mark(name)).toHaveCount(0);
+  await page.waitForTimeout(3500);   // past the two beats a stop takes to be said
+  await expect(said(page)).not.toContainText("stopped");
+  await expect(alarm(page)).toHaveCount(0);
+  await switchTo({ macros: true, probing: true, surfaceMap: true });
+  await (await vue(page)).broken("Macros");
+  await expect(said(page), "expected again").toHaveText("Macros stopped — reload the page");
 });
 
 test("a render that failed is named until it works again", async ({ page, context }) => {

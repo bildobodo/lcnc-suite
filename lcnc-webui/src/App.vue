@@ -21,7 +21,7 @@ const ThreeViewer = defineAsyncComponent(() => import("./ThreeViewer.vue"));
 import TabPanel from "./TabPanel.vue";
 import { simShown } from "./simShown";
 import DisplayPart from "./DisplayPart.vue";
-import { displayBeat, stoppedParts } from "./displayGuard";
+import { displayBeat, partsLabel, stoppedParts } from "./displayGuard";
 import { isEnabled, isEstop, machineStatus as st, pressResets } from "./machineState";
 import GcodePanel from "./GcodePanel.vue";
 import SimPanel from "./SimPanel.vue";
@@ -262,10 +262,6 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (readerStale.value) return { key: "reader-stale", tier: "error",
     text: "HAL reader stale — restart the suite if it persists",
     detail: "The HAL reader has not delivered a snapshot for 2 s — UI values may be out of date. If it persists the LinuxCNC session may have ended: restart the suite." };
-  // a part of the page that failed (isolation): the rest works on
-  if (stoppedParts.value.length) return { key: "part-stopped", tier: "error",
-    text: `${stoppedParts.value.join(", ")} stopped — reload the page`,
-    detail: "This part of the page failed and shows old values. The other parts and the safety keys work." };
   // SL: an unclear move-off or a failed stop says so first; then the first
   // soft-limit state with its amount and the one direction that is open
   const mo = moveOff.value;
@@ -278,6 +274,11 @@ const bannerLine = computed<BannerLine | null>(() => {
   if (jointsBeyondLimit.value.length) return { key: "beyond-limit", tier: "error",
     text: `Joint ${jointsBeyondLimit.value.join(", ")} beyond its soft limit — jog it back inside`,
     detail: "Every other move is refused while a joint sits beyond its soft limit. Jog it back inside — the jog runs in joint mode until it is." };
+  // a part of the page that failed (isolation): the rest works on. After
+  // what the machine itself needs: none of these parts is what it is operated by
+  if (stoppedParts.value.length) return { key: "part-stopped", tier: "error",
+    text: `${partsLabel(stoppedParts.value)} stopped — reload the page`,
+    detail: `Failed and showing old values: ${stoppedParts.value.join(", ")}. The other parts and the safety keys work.` };
   if (configWarning.value) return { key: "config-warning", tier: "warn",
     text: `Config fallback — ${configWarning.value.reason} — fix the INI, then restart the suite`,
     detail: `The gateway runs on a fallback: ${configWarning.value.reason}. Fix the INI and restart the suite; until then the affected feature shows defaults.` };
