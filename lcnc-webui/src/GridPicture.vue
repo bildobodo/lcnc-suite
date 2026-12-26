@@ -4,7 +4,7 @@
 // dragged with the finger; while it moves only the drawing follows — the
 // frame is handed over ONCE, at the release. The fields beside it are the
 // keyboard's way to the same numbers.
-import { computed, onUnmounted, ref, useTemplateRef } from "vue";
+import { computed, onUnmounted, ref, useId, useTemplateRef } from "vue";
 import { fmtNum } from "./format";
 import { GRID_CORNERS, dragCorner, dragStep, fromPx, gridPoints, gridRefusal, gridView, toPx,
          type GridCorner, type GridJob, type GridRect, type GridView } from "./surfaceGrid";
@@ -24,6 +24,7 @@ const emit = defineEmits<{ (e: "change", rect: GridRect): void }>();
 const W = 496, H = 176, PAD = { x: 44, top: 16, bottom: 34 };
 const ZERO: GridRect = { x0: 0, x1: 0, y0: 0, y1: 0 };
 const svg = useTemplateRef<SVGSVGElement>("svg");
+const clip = useId();
 
 /** The press on a corner: its window stands still, or the frame would run
  *  away from the finger. */
@@ -78,7 +79,10 @@ onUnmounted(() => { drag.value = null; });
 
 <template>
   <svg ref="svg" class="gridPicture no-drag-scroll" :viewBox="`0 0 ${W} ${H}`" role="img" aria-label="Scan grid seen from above">
-    <path v-if="program" class="program" :d="program" />
+    <!-- What lies beside the grid is cut without the map: said by its colour -->
+    <defs><clipPath :id="clip"><rect v-if="box.ok" :x="box.l" :y="box.t" :width="box.r - box.l" :height="box.b - box.t" /></clipPath></defs>
+    <path v-if="program" class="program beside" :d="program" />
+    <path v-if="program" class="program" :d="program" :clip-path="`url(#${clip})`" />
     <text v-if="programAt" class="programName" :x="programAt[0]" :y="programAt[1] - 6" text-anchor="middle">Program</text>
     <g class="zero">
       <path :d="`M${origin[0]} ${origin[1]}h30`" class="axisX" />
@@ -108,6 +112,7 @@ onUnmounted(() => { drag.value = null; });
 .gridPicture { display: block; width: 100%; height: 100%; touch-action: none; }
 .gridPicture text { font-family: var(--font-sans); font-size: var(--fs-base); font-variant-numeric: tabular-nums; fill: var(--fg); }
 .program { fill: none; stroke: var(--pic-program); stroke-width: 1.5; }
+.program.beside { stroke: var(--warn-text); }
 .gridPicture .programName { fill: var(--pic-program); font-weight: var(--fw-semibold); }
 .zero path { fill: none; stroke-width: 4; }
 .zero .axisX { stroke: var(--pic-axis-x); }

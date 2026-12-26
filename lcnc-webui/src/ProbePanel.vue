@@ -924,7 +924,7 @@ function fmtR(key: string): string {
       </div>
       <SurfaceGuide v-if="surfaceFull" v-model:params="params" :probing="probing" :linearUnit="linearUnit" :map="map"
         :on="eoffsetEnabled" :eoffsetZ="eoffsetZ" :rotaryTilted="rotaryTilted" :surfacePoints="surfacePoints" :surfaceState="surfaceState"
-        :states="states" :sectionLine="sectionLine" :probeTool="heldProbe.probeTool" :canProbe="featureShown.probing.value" @save="saveParams(...$event)" @probe="runGuideProbe"
+        :states="states" :sectionLine="sectionLine" :probeTool="heldProbe.probeTool" :canProbe="featureShown.probing.value" :probeInput="probeInput" @save="saveParams(...$event)" @probe="runGuideProbe"
         @scan="runSurfaceScan" @compensation="emit('setCompensation', $event)" @retryPoints="emit('getProbeResults')"
         @retryGrid="emit('getCompGrid')" @openTab="emit('openTab', $event)" />
       <template v-else>
@@ -932,7 +932,7 @@ function fmtR(key: string): string {
         <div class="row-controls">
           <span>Compensation: <b>{{ eoffsetEnabled === null ? NO_VALUE : eoffsetEnabled ? "ON" : "OFF" }}</b></span>
           <span v-if="eoffsetZ != null" class="text-muted mono">Z: {{ fmtNum(eoffsetZ, 4) }}</span>
-          <MachineBtn type="compOff" :disabled="eoffsetEnabled !== true" @click="emit('setCompensation', false)">Turn Off</MachineBtn>
+          <MachineBtn type="compOff" :disabled="eoffsetEnabled !== true" @click="emit('setCompensation', false)">Disable</MachineBtn>
         </div>
       </template>
     </template>

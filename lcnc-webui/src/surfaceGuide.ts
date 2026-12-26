@@ -2,6 +2,7 @@
 // MACHINE shows — never by a press. A step is one of the panel's views; none
 // starts the next, and every one can be opened at any time.
 import type { SurfaceMap } from "./surfaceMap";
+import type { GridRect } from "./surfaceGrid";
 
 export const GUIDE_STEPS = ["probe", "zero", "grid", "scan", "cut"] as const;
 export type GuideStep = (typeof GUIDE_STEPS)[number];
@@ -18,9 +19,10 @@ export interface GuideFacts {
   probeTool: number;
   /** the map the gateway may switch on now */
   map: SurfaceMap | null;
-  /** the fixture and its Z zero now (G92 included); null = not read */
-  fixture: number | null;
-  zeroZ: number | null;
+  /** the operator kept the zero that is in effect NOW (zeroKey) */
+  zeroKept: boolean;
+  /** the program's cuts all lie in the grid; null = no program to tell */
+  covered: boolean | null;
   /** why the scan's fields make no scan; null = they do */
   gridWhy: string | null;
   /** points of the last scan that touched nothing */
@@ -29,14 +31,18 @@ export interface GuideFacts {
   on: boolean | null;
 }
 
-/** Below what a zero is set to (surfaceMapView.ts). */
-const MOVED = 0.0005;
-
-/** The zero the map was scanned under is the one in effect: the only proof
- *  there is that a zero belongs to this part. */
-export function zeroIsTheMaps(f: GuideFacts): boolean {
-  return f.map !== null && f.fixture === f.map.fixture && f.zeroZ !== null && Math.abs(f.zeroZ - f.map.zeroZ) <= MOVED;
+/** The WHOLE zero a "Keep Zero" is for: the fixture, its offsets, G92, the
+ *  rotation. Nothing measures that a zero belongs to this part — the operator
+ *  says so (Codex R825 Q825-E2), and one that moves is another one. Null = not
+ *  read, which is no zero to keep. */
+export function zeroKey(z: { fixture: number | null; g5x?: readonly number[]; g92?: readonly number[]; rotation: number | null }): string | null {
+  return z.fixture === null || !z.g5x || !z.g92 || z.rotation === null ? null : JSON.stringify([z.fixture, z.g5x, z.g92, z.rotation]);
 }
+
+/** The program's cuts beside the grid: the compensation ends at its rim. */
+export const covers = (grid: GridRect, cuts: GridRect): boolean =>
+  cuts.x0 >= grid.x0 - RIM && cuts.x1 <= grid.x1 + RIM && cuts.y0 >= grid.y0 - RIM && cuts.y1 <= grid.y1 + RIM;
+const RIM = 0.001;
 
 /** A tool that cuts is in the spindle — known, and not the probe. */
 export const cutterIn = (f: GuideFacts): boolean => f.tool !== null && f.tool !== 0 && f.tool !== f.probeTool;
@@ -51,8 +57,8 @@ export function guideStates(f: GuideFacts): Record<GuideStep, StepState> {
   return {
     // After the scan the probe has done its work: a cutter there undoes nothing.
     probe: scanned || f.tool === f.probeTool ? "done" : "todo",
-    zero: zeroIsTheMaps(f) ? "done" : "todo",
-    grid: f.gridWhy !== null || (!scanned && f.missed > 0) ? "bad" : scanned ? "done" : "todo",
+    zero: f.zeroKept ? "done" : "todo",
+    grid: f.gridWhy !== null || (!scanned && f.missed > 0) ? "bad" : scanned || f.covered === true ? "done" : "todo",
     scan: scanned && !f.map!.earlier ? "done" : "todo",
     // A cutter over a scanned part with the compensation off cuts through its humps.
     cut: f.on === true ? "done" : scanned && f.on === false && cutterIn(f) ? "bad" : "todo",

@@ -110,7 +110,7 @@ test("surface map off with the compensation still on: its state and its OFF stay
   await expect(side(page).getByRole("radiogroup", { name: "Compensation method" })).toHaveCount(0);
   await expect(side(page).getByRole("tablist", { name: "Surface map steps" })).toHaveCount(0);
   await expect(side(page).getByText("Compensation: ON", { exact: true })).toBeVisible();
-  await expect(side(page).getByRole("button", { name: "Turn Off", exact: true })).toBeEnabled();
+  await expect(side(page).getByRole("button", { name: "Disable", exact: true })).toBeEnabled();
   // off (the status shows it), then left: the view and — nothing else on — the tab go
   await ctl({ op: "status_delta", data: { eoffset_enabled: false } });
   await side(page).getByRole("tab", { name: "Outside", exact: true }).click();

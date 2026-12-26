@@ -1418,10 +1418,13 @@
      "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'tools')"
     },
     {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=keepZero"
+    },
+    {
      "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'cut'"
     },
     {
-     "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'grid'"
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'cut'#2"
     },
     {
      "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'scan'"
