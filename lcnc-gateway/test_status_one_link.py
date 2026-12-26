@@ -61,10 +61,11 @@ class TestOneLinkOnePicture(unittest.TestCase):
     def running(self):
         """The app with a page; the publications it makes. Links by which
         connection they are over: self.over."""
-        self.made, self.over, real = [], {}, gateway._ws_fanout_mod.StatusPublication
+        self.made, self.probed, self.over, real = [], [], {}, gateway._ws_fanout_mod.StatusPublication
 
         def publication(**k):
             self.made.append((k["link"], whose(k["status"]), [text for _kind, text in k["errors"]]))
+            self.probed.append(dict(k["probe_updates"]))
             return real(**k)
         with ws_worker._Harness(), patch.object(gateway._ws_fanout_mod, "StatusPublication", publication), \
                 patch.object(gateway, "check_lcnc_instance", lambda *_a: False), \
@@ -138,6 +139,62 @@ class TestOneLinkOnePicture(unittest.TestCase):
                 self.more(3)
             self.judged(first, told[0])
             self.assertEqual([text for m in self.made for text in m[2]], ["joint 0 following error"])
+
+    def test_a_dropped_cycles_messages_go_out_with_the_next_picture(self):
+        """Taken, then the connection replaced before the publication: errors
+        and probe values join the next cycle's own, the newer value stands,
+        each is told once and counted once — and the drop is on record."""
+        def value(widget, number):
+            return (13, f'EVAL[vcp.getWidget{{"{widget}"}}.setValue{{{number}}}]')
+        said = [[(11, "first"), value("x_probed_width", 1), value("x_center_probed", 2)],
+                [(11, "second"), value("x_probed_width", 3)]]
+        with self.running():
+            read, quiet, state = gateway._err_read, gateway._quiet_step, {"cycle": 0}
+            counted, dropped = gateway._errors_total, []
+
+            async def reading(src, wants):
+                batch = await read(src, wants)
+                if said:
+                    state["cycle"] += 1
+                    batch = replace(batch, messages=said.pop(0))
+                return batch
+
+            def step(st):
+                if state["cycle"] == 1 and "at" not in state:
+                    state["at"] = len(self.made)
+                    self.swap(1)
+                    state["counted"] = gateway._errors_total
+                return quiet(st)
+
+            def emit(tag, **k):
+                if tag == "poller.cycle_dropped":
+                    dropped.append(k["at"])
+            with patch.object(gateway, "_err_read", reading), patch.object(gateway, "_quiet_step", step), \
+                    patch.object(gateway._trace, "emit", emit):
+                self.assertTrue(self.until(lambda: "at" in state and len(self.made) >= state["at"] + 3))
+            at = state["at"]
+            self.assertEqual([errs for _l, _v, errs in self.made[at:at + 3]], [["first", "second"], [], []])
+            self.assertEqual(self.probed[at:at + 3], [{"x_width": 3.0, "x_center": 2.0}, {}, {}])
+            self.assertEqual((state["counted"], gateway._errors_total), (counted, counted + 2))
+            self.assertEqual(dropped, ["publication"])
+
+    def test_a_cycle_dropped_at_the_poll_is_on_record(self):
+        with self.running():
+            first, dropped, polls = gateway._link, [], []
+
+            def on_read(name):
+                if name == "poll" and not polls:
+                    polls.append(1)
+                    self.swap(1)
+
+            def emit(tag, **k):
+                if tag == "poller.cycle_dropped":
+                    dropped.append(k["at"])
+            object.__setattr__(first, "status", _Counted(raw_status(first.status), on_read))
+            with patch.object(gateway._trace, "emit", emit):
+                self.assertTrue(self.until(lambda: bool(dropped)))
+                self.more(2)
+            self.assertEqual(dropped, ["poll"])
 
     def test_replaced_or_lost_in_a_later_part(self):
         with self.running():
