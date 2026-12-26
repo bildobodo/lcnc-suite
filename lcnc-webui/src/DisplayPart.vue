@@ -18,9 +18,11 @@
 //
 // The mark is the last thing it updates (displayGuard.ts): one that stays
 // behind the beat names the part that stopped.
-import { displayBeat } from "./displayGuard";
-defineProps<{ name: string }>();
+import { onUnmounted } from "vue";
+import { displayBeat, partLeft } from "./displayGuard";
+const props = defineProps<{ name: string }>();
 defineSlots<{ default(): unknown }>();
+onUnmounted(() => partLeft(props.name));   // taken away by its parent (a tab switched off): no stop
 </script>
 
 <template>

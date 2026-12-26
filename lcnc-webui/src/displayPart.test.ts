@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { parse } from "vue/compiler-sfc";
-import { displayBehind, endsUpdate, errorDue, partOf, raisesAlarm } from "./displayGuard";
+import { displayBehind, endsUpdate, errorDue, partOf, partsLabel, raisesAlarm } from "./displayGuard";
 
 // Every component App's and the viewer's templates name stands in a part, and
 // every part is one the parent never patches into: a static name as its only
@@ -63,8 +63,11 @@ describe("the display guard", () => {
     expect(displayBehind([...all, mark("viewer", "7")], 7, seen), "back").toEqual([]);
   });
   it("the alarm is for what the machine is operated by", () => {
-    for (const p of ["app", "safety", "Safety", "Setup", "Jog", "Banner", "3D view", "Position card"]) expect(raisesAlarm(p), p).toBe(true);
+    for (const p of ["app", "safety", "Safety", "Setup", "Jog", "Banner", "3D view", "Position card", "Program", "Start dialog", "Tool change dialog"]) expect(raisesAlarm(p), p).toBe(true);
     for (const p of ["Tools", "Offsets", "Messages", "Timeline", "Macros"]) expect(raisesAlarm(p), p).toBe(false);
+  });
+  it("the banner's line stays one line, however many stopped", () => {
+    expect([partsLabel(["Tools"]), partsLabel(["Tools", "Sim"]), partsLabel(["Tools", "Sim", "MDI"])]).toEqual(["Tools", "Tools, Sim", "3 parts"]);
   });
   it("names the nearest part a component stands in, else App", () => {
     const at = (type: object, parent: unknown, props = {}) => ({ type, parent, props }) as unknown as Parameters<typeof partOf>[0];
