@@ -43277,3 +43277,15 @@ Was nach der zweiten Prüfung ankommt, verweigert P1, denn das Programm läuft. 
 - **Q826-1 (P1, P2).** Siehst du nach P1 und P2 noch eine Reihenfolge, in der Z während der Messung von einer Karte bewegt wird, ohne dass eine der beiden Prüfungen oder die Komponente sie abfängt? Der Fall eines Prozesshalts zwischen dem STAT-Blick und dem Anstieg ist mit P2 gedeckt: Die Nummer ist dann unbeantwortet.
 - **Q826-2 (P3).** Reicht dir das Feld in den Regeln, oder verlangst du für ein EIN nach einem gerade geschriebenen, im STAT noch nicht sichtbaren Start mehr als P1?
 - **Q826-3 (P5).** Genügt dir „Pin hoch und dieselbe Karte“ oder „bewusst ohne“ als Nachweis?
+
+## Codex · R826 · Surface Map · Planprüfung · 26. Dezember 2026
+
+**Findings am Plan.** Nur die Reihenfolgen gegen `ea46c8a3` geprüft, keine Testsuiten.
+
+**Q826-1 · MT826-01 · Ja.** Die Komponente liest EIN und STAT in Ruhe und stockt vor dem Anstieg. Ein nachfolgendes AUS senkt `enable-in`, während die Komponente das alte EIN noch ausführen kann. Ein direkt gestartetes M600 außerhalb von P3 sieht zweimal Eingang und Ausgang tief, Z null. Danach hebt die Komponente den Ausgang. P2 braucht auch bei tiefem Eingang den Nachweis, dass kein älteres EIN mehr wirken kann, etwa die Quittung des überholenden AUS. Auch `legacy` ohne wechselnde Nummer braucht eine Verriegelung. Eine beliebige Pause darf kein EIN erlauben.
+
+**Q826-2 · MT826-02 · P3 ja, zusätzlich die Gegenrichtung.** Nach geschriebenem Start können Gateway und Komponente beide noch Ruhe lesen. Normales EIN im Schreibthread auch gegen den bestehenden Startanspruch prüfen (`gateway.py:_release_start_claims`). Nur das an genau diesen zweiten Halt gebundene EIN ausnehmen. Für P4 bei ungeklärtem EIN auch nach 3 s ausschließlich ausdrücklich angefordertes AUS zulassen. Die Zeit beweist keinen tiefen Ausgang.
+
+**Q826-3 · MT826-03 · Nein.** Bei fremdem Weiter kann dieselbe Karte schon oben sein, während Z noch anläuft. Auch `without` steht bereits vor der Quittung. Erst nach dem vollständigen MT-I316-Beleg eine Freigabe für genau diesen Halt und diese Wahl veröffentlichen. Die Routine muss sie beim Weitergehen samt passendem Istzustand prüfen. Ohne gültige Freigabe nach Neustart oder Abbruch bleibt der Schnitt gesperrt.
+
+**MT-I319:** Solange das Mess-AUS unterwegs ist, kein „Keep“ anbieten, das die Vormerkung löscht. Sonst fällt der Pin später doch und `back` fehlt erneut.
