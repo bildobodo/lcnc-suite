@@ -231,6 +231,7 @@ o<100> endif
 ;If #<lasttry> is set to "1" and #<addreps> ist higher than "0", at the last repetition the machine does a measurement without the tool table.
 #<fastprobefailed> = 0
 #<addreps> = [#<addreps> + 1]
+#<comp_was_on> = 0         ;lcnc-suite: 1 = the surface compensation was on at the stop before the change
 o<200> do
 
 
@@ -241,6 +242,30 @@ o<200> do
   G53 G1 F#<traverse_fr> Z0       (move to z0 home position)
   #<offset_z> = #5422 (WEBUI_POS_READ=Z) ;Stores the offset of the current Z coordinate at G53 Z0 without tool offset.
   M#<spindle_stop_m>
+
+  ;lcnc-suite: never measured with the surface compensation in Z. It moves the
+  ;tool on top of what is commanded: a correction lower than #3104 brings it onto
+  ;the plate while it is still positioning (measured 2026-12-26). On: stop here,
+  ;at the top; the WebUI switches it off and goes on. M66 E0 waits for the machine -
+  ;M0 alone does not stop the reading ahead. Task only: a preview has no HAL.
+  o<550> if [#<_task> EQ 1]
+    M66 E0 L0
+    o<551> if [EXISTS[#<_hal[axis.z.eoffset-enable]>]]
+      o<552> if [#<_hal[axis.z.eoffset-enable]> NE 0]
+        #<comp_was_on> = 1
+        #<said_debug> = #5599   ;a program may have switched the messages off
+        #5599 = 1
+        (DEBUG, WEBUI_COMP_HALT=1 T#<tool_selected>)
+        #5599 = #<said_debug>
+        M0
+        M66 E0 L0
+        o<557> if [#<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT 0.001]
+          ;gone on with it still on, past the WebUI: no tool is changed for nothing
+          (ABORT, Compensation is on - switch it off before measuring a tool)
+        o<557> endif
+      o<552> endif
+    o<551> endif
+  o<550> endif
 
   o<106> if [#<disable_pre_pos> EQ 0 AND [[#<mode> EQ 1 AND #<fastprobefailed> NE 2] OR #<fastprobefailed> EQ 1]] 
     ;Change position
@@ -277,6 +302,17 @@ o<200> do
   ;-90- Tool change
   M6 T#<tool_selected> 
   #<tool_length_old> = #5403                  ;Old tool length of the tool selected by T
+
+  ;lcnc-suite: the guard. Whatever way led here - MDI, a macro, another GUI, a resume
+  ;past the WebUI - the tool does not go down to the plate with the compensation in Z.
+  o<553> if [#<_task> EQ 1]
+    M66 E0 L0
+    o<554> if [EXISTS[#<_hal[axis.z.eoffset-enable]>]]
+      o<555> if [#<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT 0.001]
+        (ABORT, Compensation is on - switch it off before measuring a tool)
+      o<555> endif
+    o<554> endif
+  o<553> endif
   (LOG, Old tool length: #<tool_length_old>)
 
 
@@ -602,7 +638,7 @@ o<140> if [#<mode> EQ 1]
   o<141> endif
   
   ;Selects the type of pause after the survey.
-  o<504> if [#<_task> EQ 1]          ;lcnc-suite: task only
+  o<504> if [#<comp_was_on> EQ 0 AND #<_task> EQ 1]          ;lcnc-suite: task only; the stop below is the one pause then
   o<142> if [ #<brake_after_M600> EQ 1]
     M00			;Interrupts the program flow until you press Start again
   o<142> elseif [#<brake_after_M600> EQ 2]
@@ -611,6 +647,18 @@ o<140> if [#<mode> EQ 1]
   o<504> endif
 
 o<140> endif
+
+;lcnc-suite: the compensation was on before: stop at the top, the WebUI asks
+;whether it comes on again and goes on.
+o<556> if [#<comp_was_on> EQ 1 AND #<_task> EQ 1]
+  M66 E0 L0
+  #<said_debug> = #5599
+  #5599 = 1
+  (DEBUG, WEBUI_COMP_HALT=2 T#<tool_selected>)
+  #5599 = #<said_debug>
+  M0
+  M66 E0 L0
+o<556> endif
 
 o<505> if [#<_task> EQ 1]          ;lcnc-suite: task only
 M50 P1

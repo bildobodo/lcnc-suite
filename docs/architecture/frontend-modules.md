@@ -100,6 +100,7 @@
 - `gcodeReference.ts` — G/M-code reference data + lookup map
 - `interpolation.ts` — IDW interpolation for probe surface maps
 - `surfaceMap.ts` + `surfaceMapView.ts` — the frame's `surface_map` (parsed whole or not at all) and what the switch-on dialog says of it: only what changed since the scan. The switch is closed without a map ("No complete map — scan first" where points are shown); OFF never waits for one. Rules: safety-and-permissions, "The surface map".
+- `compAsk.ts` + `CompAskDialog.vue` — the compensation's question (the frame's `comp_ask`; the gateway's half: safety-and-permissions, "The compensation's question"): ONE flow dialog with four states, each a title that is the question, Z's way as an arrow with its number, and the answers named for what they do. The answer goes through App's `fire` and takes its own reply; a refusal stands in the window, the window goes with the question. What sends the program on (`compContinue`, `compContinueOther`) is a hold like Resume, bound to the question's id; the two asked at rest (`atRest`: `end`, `back`) are taps like the Probing tab's switch and are shown to an armed client only. At `end` the plain way is "Keep on": switched off, Z moves, and after an abort the tool may stand in the cut. Guards: `compAsk.test.ts`, `compensation.spec.ts`, `dialogs.spec.ts`.
 - `toolsetterVars.ts` — Toolsetter variable mapping utilities
 - `dragScroll.ts` — Drag-to-scroll handler for touch/mouse on `.scroll-thin` containers
 - `edgeWorker.ts` — Web Worker for Three.js edge geometry computation

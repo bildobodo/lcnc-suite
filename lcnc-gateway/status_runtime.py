@@ -658,7 +658,8 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
                               trip_unacked: bool = True,
                               coord_without_homing: bool = False,
                               spindle_before_homing: bool = False,
-                              joint_jog_before_homing: bool = False) -> _PolicyMachineState:
+                              joint_jog_before_homing: bool = False,
+                              comp_ask: Optional[str] = None) -> _PolicyMachineState:
     """Build the command-policy MachineState from a status snapshot.
 
     `kins_switchable` is the machine's kins DECLARATION (gateway
@@ -679,6 +680,7 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
     the task-mode and the manual-spindle gates (button gates D);
     `joint_jog_before_homing` (the WEBUI_JOINT_JOG_BEFORE_HOMING switch with
     a valid joint order, package E) for the jog gate; each defaults CLOSED.
+    `comp_ask` is the compensation's open question (gateway _comp_asks).
 
     The estop/enabled HAL-merge lives here (issues #14 + #19): STAT.estop/enabled
     merged with the safety chain (emc_enable_in). poll_status broadcasts the
@@ -752,6 +754,7 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
         trip_unacked=bool(trip_unacked),
         spindle_before_homing=bool(spindle_before_homing),
         joint_jog_before_homing=bool(joint_jog_before_homing),
+        comp_ask=comp_ask,
     )
 
 
@@ -786,6 +789,7 @@ class StatusRuntime:
         get_twp_capable: Callable[[], bool] = lambda: False,
         get_identity_first: Callable[[], bool] = lambda: False,
         get_trip_unacked: Callable[[], bool] = lambda: True,
+        get_comp_ask: Callable[[], Optional[str]] = lambda: None,
         get_coord_without_homing: Callable[[], bool] = lambda: False,
         get_spindle_before_homing: Callable[[], bool] = lambda: False,
         get_joint_jog_before_homing: Callable[[], bool] = lambda: False,
@@ -825,6 +829,7 @@ class StatusRuntime:
         # Button gates D: the unacknowledged trip, COORD without homing, the
         # spindle-before-homing switch — CLOSED defaults (the gateway wires them).
         self._get_trip_unacked = get_trip_unacked
+        self._get_comp_ask = get_comp_ask
         self._get_coord_without_homing = get_coord_without_homing
         self._get_spindle_before_homing = get_spindle_before_homing
         self._get_joint_jog_before_homing = get_joint_jog_before_homing
@@ -1767,6 +1772,7 @@ class StatusRuntime:
             twp_capable=self._get_twp_capable(),
             identity_first=self._get_identity_first(),
             trip_unacked=self._get_trip_unacked(),
+            comp_ask=self._get_comp_ask(),
             coord_without_homing=self._get_coord_without_homing(),
             spindle_before_homing=self._get_spindle_before_homing(),
             joint_jog_before_homing=self._get_joint_jog_before_homing())

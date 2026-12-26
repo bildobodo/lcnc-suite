@@ -35,7 +35,7 @@ PLACES = {
     "SpeedsStrip.vue": "Leiste › Speeds", "RateRow.vue": "Leiste › Speeds", "SpindleStrip.vue": "Leiste › Spindel",
     "GcodePanel.vue": "Tab „Program“", "FileBrowser.vue": "Tab „Program“ › Dateien", "CodeEditor.vue": "Editor",
     "ProbePanel.vue": "Tab „Probing“", "ToolsetterSettings.vue": "Einstellungen › Toolsetter", "ProbeSettings.vue": "Einstellungen › Probing", "OffsetPanel.vue": "Tab „Offsets“",
-    "ToolTablePanel.vue": "Tab „Tools“", "ToolLoadDialog.vue": "Tab „Tools“ › Tabelle laden", "StartCheckDialog.vue": "Startfrage (Start, Einzelschritt, Start ab Zeile)", "MacrosPanel.vue": "Tab „Macros“", "MacroBar.vue": "Makro-Leiste", "SimPanel.vue": "Tab „Sim“",
+    "ToolTablePanel.vue": "Tab „Tools“", "ToolLoadDialog.vue": "Tab „Tools“ › Tabelle laden", "CompAskDialog.vue": "Kompensationsfrage (Werkzeugwechsel, Programmende, Abbruch)", "StartCheckDialog.vue": "Startfrage (Start, Einzelschritt, Start ab Zeile)", "MacrosPanel.vue": "Tab „Macros“", "MacroBar.vue": "Makro-Leiste", "SimPanel.vue": "Tab „Sim“",
     "ThreeViewer.vue": "3D-Ansicht", "HudToolDetails.vue": "3D-Ansicht › Werkzeugdetails", "ViewCube.vue": "3D-Ansicht › Würfel", "ScrubBar.vue": "3D-Ansicht › Zeitleiste",
     "CameraPip.vue": "3D-Ansicht › Kamerabild", "SettingsPanel.vue": "Einstellungen", "KeyboardTab.vue": "Einstellungen › Tastatur",
     "DevicesSettings.vue": "Einstellungen › Geräte",

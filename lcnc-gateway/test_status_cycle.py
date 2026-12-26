@@ -48,6 +48,7 @@ PARTS = [
     ("macro folder", "_check_macro_folder", _boom),
     ("spindle record", "_rfl_spindle_tick", _boom),
     ("messages", "_take_messages", _boom),
+    ("compensation question", "_comp_ask_step", _boom),
     ("calibration record", "_cal_migrate_step", _boom),
     ("start record", "_coord_instance_step", _boom),
     ("surface data", "_surface_step", _boom),

@@ -14,7 +14,7 @@ import { BUTTON_TYPES, type ButtonDef } from "./machineControls";
 const MOTION_GATES = new Set([
   "run", "step", "resume", "ready", "machineFrame", "goZero", "zero", "probe",
   "surfaceComp", "spindleManual", "jog", "touchoff", "touchoffRotary", "twpCapture",
-  "toolChangeConfirm",
+  "toolChangeConfirm", "compAnswer",
 ]);
 
 // The gates that admit nothing that starts motion — each with its reason. A
@@ -39,6 +39,8 @@ const NO_HOLD: Record<string, string> = {
   spindleIncrease: "changes a TURNING spindle's speed; a stopped one stays stopped (LinuxCNC 2.9.4 motion/command.c EMCMOT_SPINDLE_INCREASE)",
   spindleDecrease: "changes a TURNING spindle's speed; a stopped one stays stopped (LinuxCNC 2.9.4 motion/command.c EMCMOT_SPINDLE_DECREASE)",
   toolChangeConfirm: "answers the running program's own M6 request (the program asked; BG-17/BG-20)",
+  compAnswer: "the compensation at rest, after a program: on or off, as the Probing tab's switch (dialogReady)",
+  compAnswerOther: "the same question's other answer",
   probeReset: "opens the calibration reset's confirmation; it writes values, moves nothing",
   wcs: "selects the work offset (G54 …); moves nothing",
   offsetCell: "opens a work offset's value editor; moves nothing",

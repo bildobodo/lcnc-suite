@@ -139,6 +139,9 @@ class MachineState:
     #: joint-wise, per axis only where one joint carries the letter, capped
     #: (the gateway's _joint_jog_facts). Closed default.
     joint_jog_before_homing: bool = False
+    #: The surface compensation's open question (comp_ask.py): "measure" /
+    #: "again" stand in a paused program, "end" after one. None = none.
+    comp_ask: Optional[str] = None
 
 
 #: Below this |current_vel| (machine units per second) the machine stands —
@@ -219,6 +222,13 @@ _R_NO_EOFFSET: Requirement = (lambda s: s.eoffset_enabled is False,
 _R_ROTARY_ZERO: Requirement = (lambda s: s.rotary_at_zero,
                   "Rotary not at 0 — surface maps are 3-axis only")
 _R_RUNNING: Requirement = (lambda s: s.is_running, "No program running")
+#: A program that stands at the compensation's question goes on by its answer
+#: alone: a plain Resume would measure with the compensation on (the routine
+#: aborts there), or leave it off without a word.
+COMP_HALTED = "Answer the compensation question first"
+_R_NO_COMP_HALT: Requirement = (lambda s: s.comp_ask not in ("measure", "again"), COMP_HALTED)
+_R_COMP_ASKED: Requirement = (lambda s: s.comp_ask in ("end", "back") or (s.comp_ask is not None and s.is_paused),
+                 "No compensation question open")
 _R_NOT_PAUSED: Requirement = (lambda s: not s.is_paused, "Program already paused")
 _R_PAUSED: Requirement = (lambda s: s.is_paused, "No program paused")
 # The spindle stop while a program or an MDI runs or pauses: the program owns
@@ -451,7 +461,7 @@ def step_refusal(s: MachineState) -> Optional[str]:
     kinematics included (button gates BG-09: the stranded Plane-kins state
     refused Cycle Start and let Step through). Pure."""
     if s.is_paused:
-        return None
+        return None if _R_NO_COMP_HALT[0](s) else COMP_HALTED
     if not s.is_idle:
         return "Program running — pause first to step"
     if not s.is_homed:
@@ -699,7 +709,7 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # effects; E-Stop was already `always`). Pause interrupts a running
     # sequence — AUTO or MDI; resuming it is new motion and needs arm.
     "pause":    (_R_INTERP_KNOWN, _R_RUNNING, _R_NOT_PAUSED),
-    "resume":   _BASE + (_R_INTERP_KNOWN, _R_PAUSED),
+    "resume":   _BASE + (_R_INTERP_KNOWN, _R_PAUSED, _R_NO_COMP_HALT),
     # Step out of a pause continues; from idle it is a START (BG-09).
     "step":     _BASE + (_R_INTERP_KNOWN, _R_STEP),
     "abort":    (),
@@ -709,6 +719,10 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # The manual tool-change confirmation (BG-17): it continues the real
     # interpreter, so armed — and only for a FRESH pending request.
     "toolChangeConfirm": (_R_ARMED, _R_TOOL_CHANGE_KNOWN, _R_TOOL_CHANGE_PENDING),
+    # The answer to the compensation's question (surface map stage 2): the
+    # question itself is the state it needs; what an answer switches or resumes
+    # is judged at each write (gateway _comp_answer).
+    "compAnswer": (_R_ARMED, _R_COMP_ASKED),
     "probe":    _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET,
     "zero":     _BASE + _IDLE + _NO_EOFFSET,
     # Touch-off (G10 L20 / the Plane-mode remap route): `probe` plus the
@@ -965,6 +979,7 @@ COMMAND_GATES: Dict[str, str] = {
     # compensation once it is on — the one direction that must stay available.
     "set_compensation": "ready",
     "set_compensation_method": "probe",
+    "comp_answer": "compAnswer",
     # Confirming a manual tool change is meaningful only while iocontrol is
     # actually asking for one: the gate is armed + a FRESH pending request
     # (button gates BG-17; the handler re-reads it, require_tool_change_pending).
@@ -1028,7 +1043,7 @@ COMMAND_EFFECTS: Dict[str, str] = {
     "reparse_preview": "none",
     # the surface map's external Z offset is no parse input (a HAL shim after
     # kinematics); its method switch reloads a map, never a parse file
-    "set_compensation": "none", "set_compensation_method": "none",
+    "set_compensation": "none", "set_compensation_method": "none", "comp_answer": "none",
     # a manual change mid-program: the tool's offset moves — the TLO edge
     "confirm_tool_change": "drift_only",
     "simulate_probe_trip": "none",
@@ -1643,6 +1658,8 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     # ON names the map the operator saw (`surface_map.id`) and whether the
     # dialog asked for the part of an earlier homing
     "set_compensation": {"enable": Flag(required=True), "map": Num(lo=1, hi=2**32 - 1, integer=True), "earlier": Flag()},
+    "comp_answer": {"ask": Num(lo=0, hi=SAFE_INT_MAX, integer=True, required=True),
+                    "choice": Choice(frozenset({"off", "on", "without", "keep"}), required=True)},
     "set_compensation_method": {"method": Enum(frozenset({0, 1, 2}), required=True)},  # nearest/linear/cubic
     # --- parameters with their purpose, and the routines as jobs (package 3;
     #     each purpose's own variables are the handler's check, features.py;

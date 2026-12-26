@@ -12,7 +12,7 @@ const MACHINE_READY: MachinePermissions = {
   idle: true, jog: true, override: true, ready: true, run: true, machineFrame: true, goZero: true, planeFrame: true,
   pause: false, resume: false, step: true, abort: true,
   // the spindle stop at idle; no tool change is pending
-  spindleStop: true, toolChangeConfirm: false,
+  spindleStop: true, toolChangeConfirm: false, compAnswer: false,
   probe: true, zero: true, touchoff: true, touchoffRotary: true, twpCapture: true,
   surfaceComp: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true,
   programLoad: true, modeManual: true, modeCoord: true, parameterRead: true, g30Write: true,

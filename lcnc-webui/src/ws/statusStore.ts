@@ -18,6 +18,7 @@ import { parsePreviewOrigin, parseRunBasis, type PreviewOrigin, type RunBasis } 
 import { parseDriftDecision, type DriftDecision } from "../viewer/driftWait";
 import { parseCoordBasis, type CoordBasis } from "../coordBasisView";
 import { parseSurfaceMap, type SurfaceMap } from "../surfaceMap";
+import { parseCompAsk, type CompAsk } from "../compAsk";
 import { emitTelemetry } from "./telemetry";
 import { errorDue } from "../displayGuard";
 import type { CalCandidate, ProbeCalibration } from "../calibrationView";
@@ -190,6 +191,9 @@ let _coordBasisKey = "";
 /** The map the compensation may be switched on with; null: none, or not read. */
 export const surfaceMap = ref<SurfaceMap | null>(null);
 let _surfaceMapKey = "";
+/** The compensation's open question; null: none. */
+export const compAsk = ref<CompAsk | null>(null);
+let _compAskKey = "";
 // The wait for the active program's own preview (P2b-F1-3, Codex R449
 // MT449-03): every reason that holds its parse, while it holds — the gateway
 // rides it on every frame. Null: no such wait (a publication of it exists,
@@ -982,6 +986,11 @@ export function handleStatusMessage(msg: any, rx?: number, rxWorker?: number): v
       _surfaceMapKey = smKey;
       surfaceMap.value = parseSurfaceMap(msg.surface_map);
     }
+    const caKey = msg.comp_ask ? JSON.stringify(msg.comp_ask) : "";
+    if (caKey !== _compAskKey) {
+      _compAskKey = caKey;
+      compAsk.value = parseCompAsk(msg.comp_ask);
+    }
     const rbKey = msg.run_basis ? JSON.stringify(msg.run_basis) : "";
     if (rbKey !== _runBasisKey) {
       _runBasisKey = rbKey;
@@ -1239,6 +1248,7 @@ function _applyBulkCarry(msg: any): void {
 
 /** WS close: latency readouts and RTT anchors are connection-scoped. */
 export function resetOnClose(): void {
+  compAsk.value = null; _compAskKey = "";     // its question is the gateway's: the next frame says it
   statusStopped.value = null;
   // the connection's status ends with it: a status still waiting for its
   // rAF is the closed connection's and is never adopted; nothing is fresh

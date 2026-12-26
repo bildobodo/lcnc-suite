@@ -389,6 +389,15 @@ const ROWS: Row[] = [
     close: async () => { await ctl({ op: "status_delta", data: M6_DONE }); },
   },
   {
+    id: "5b Compensation question", title: "Compensation off to measure T3?", tier: "sm", backdrop: "stays", machine: true,
+    focus: (d) => d, actions: ["Abort", "Off and continue"],
+    open: async () => {
+      await ctl({ op: "status_delta", data: { permissions: { ...PERMS_ALL, compAnswer: true } }, envelope: { comp_ask: { id: 1, kind: "measure", tool: 3 } } });
+      return null;
+    },
+    close: async () => { await ctl({ op: "status_delta", data: { permissions: PERMS_ALL }, envelope: { comp_ask: null } }); },
+  },
+  {
     id: "6 Macro parameters", title: "Face top", tier: "md", backdrop: "stays", settings: MACRO_BAR, before: macroFolder,
     focus: firstField, actions: ["Cancel", "Execute"],
     open: async (page) => {

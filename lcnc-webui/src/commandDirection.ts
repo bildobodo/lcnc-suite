@@ -46,7 +46,7 @@ export const COMMAND_DIRECTION: Record<WsCommand["cmd"], Direction> = {
   set_params: "act", probe_run: "act", surface_scan_run: "act", tool_measure: "act", tool_unload_measure: "act",
   read_g30: "act", coord_read: "act", capture_g30: "act", set_g30: "act",
   cal_apply: "act", cal_discard: "act", cal_reset: "act",
-  set_compensation: "act", set_compensation_method: "act",
+  set_compensation: "act", set_compensation_method: "act", comp_answer: "act",
   clear_wcs: "act", touchoff: "act", set_kins_mode: "act", set_wcs: "act",
   shutdown: "act", simulate_probe_trip: "act",
   arm: "free", safety_trip_ack: "free",

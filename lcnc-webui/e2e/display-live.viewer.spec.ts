@@ -165,7 +165,7 @@ test("each part updates on its own: one after the other fails, and the rest of t
   expect(new Set(parts).size).toBe(parts.length);
   expect(await v.unstable(), "its parent never patches into a part").toEqual([]);
   // the parts the machine is operated by last, Safety as the very last
-  const LAST = ["3D view", "Side panel", "Program", "Start dialog", "Tool change dialog", "Position card", "Speeds", "Spindle", "Jog", "Setup", "Machine info", "Banner", "Safety"];
+  const LAST = ["3D view", "Side panel", "Program", "Start dialog", "Tool change dialog", "Compensation question", "Position card", "Speeds", "Spindle", "Jog", "Setup", "Machine info", "Banner", "Safety"];
   const order = [...parts.filter(p => !LAST.includes(p)), ...LAST];
   expect(order.length).toBe(parts.length);
   const gone: string[] = [];

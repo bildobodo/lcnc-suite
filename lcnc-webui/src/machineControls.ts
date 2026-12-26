@@ -294,6 +294,11 @@ export const BUTTON_TYPES = {
   // Manual tool-change confirm: armed and a FRESH pending request, closed in
   // simulation (button gates BG-17) — mid-program, never idle/ready.
   toolChangeConfirm: { gate: 'toolChangeConfirm', variant: 'primary', size: 'md' },
+  // the compensation's question: what sends the program on is a hold like Resume
+  compContinue:      { gate: 'compAnswer', variant: 'primary', size: 'md', hold: true },
+  compContinueOther: { gate: 'compAnswer', variant: 'default', size: 'md', hold: true },
+  compAnswer:      { gate: 'compAnswer', variant: 'primary', size: 'md' },
+  compAnswerOther: { gate: 'compAnswer', variant: 'default', size: 'md' },
   headerIcon:     { gate: 'always',  variant: 'default', size: 'md',  icon: true },
   // A DetailsPopover's trigger beside a section's "?" in the side pane (the
   // Sim tab's check basis): reading, never a machine action — the icon look

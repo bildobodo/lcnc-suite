@@ -158,7 +158,7 @@ RFL_Z_LINE, RFL_Z_END = -100.0, -80.0
 #: MARKED_POS_ROUTINES' (gateway_util), the wrapper has no motion line
 ROUTINE_TEXTS = {
     "subroutines/tool_length_probe/tool_touch_off.ngc":
-        "4990c7b303cb43bf0aa8cb11948277072874558f5902d3c48a59133ec555097d",
+        "e30d7239ea44cfcb4731d29200051f10bb89f59cfa003773e56b6ebe20689e92",
     "subroutines/tool_length_probe/m600.ngc": "acbaeb68313eb7f769eea45f5b1bf83455d55976515857f47811c1d0d773e919"}
 RFL_SAFE_Z = 0.0        # the joint Z the safe-Z step leaves (G53 Z0) — lines 7 and 8 run there
 #: P2 (Codex R308–R309): a PROGRAM's M600 after a section saved with the

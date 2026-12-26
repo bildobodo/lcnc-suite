@@ -10,7 +10,7 @@ import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal, surfaceMap } from "./lcncWs";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal, surfaceMap, compAsk } from "./lcncWs";
 import { mapNotes } from "./surfaceMapView";
 import { statusCurrent, statusValidNow } from "./ws/statusStore";
 import { statusStale } from "./statusWatch";
@@ -69,6 +69,8 @@ import type { GcodeStats } from "./GcodePanel.vue";
 import type { LimitViolation } from "./ws/bulkData";
 import { Settings, MessageSquare, PowerOff, Gamepad2, Keyboard, BookOpen, Expand, Shrink, Activity } from "lucide-vue-next";
 import GcodeReferenceDialog from "./GcodeReferenceDialog.vue";
+import CompAskDialog from "./CompAskDialog.vue";
+import { atRest, type CompChoice } from "./compAsk";
 import NumberKeypadStrip from "./NumberKeypadStrip.vue";
 import FloatingOverlays from "./FloatingOverlays.vue";
 import { keypadState } from "./useNumberKeypad";
@@ -1370,6 +1372,13 @@ const confirmRefusal = ref<string | null>(null);
 watch([toolChangeSeq, toolChangeTool], () => { confirmSent.value = null; confirmRefusal.value = null; });
 watch(connected, (c) => { if (!c) confirmSent.value = null; });
 
+
+/** Longer than the gateway waits for the machine to show the switch (3 s). */
+const COMP_REPLY_MS = 10_000;
+async function answerCompAsk(ask: number, choice: CompChoice) {
+  const id = fire({ cmd: "comp_answer", ask, choice }, "compAnswer");
+  return id ? await awaitReply(id, COMP_REPLY_MS) : { ok: false, error: "Not sent — try again" };
+}
 
 // The overrides (speeds plan v5 S2): a row shows `pending ?? status` — a
 // value handed over stays shown until its echo or 1 s (overrideRate.ts);
@@ -3092,6 +3101,12 @@ watch(viewerGcode, (newGcode) => {
                         @click="confirmToolChange">{{ confirmSent ? 'Confirming…' : 'Confirm' }}</MachineBtn>
           </template>
       </DialogFrame>
+      </DisplayPart>
+
+      <!-- A program at its end leaves the question to whoever is armed: an observer keeps the page. -->
+      <DisplayPart name="Compensation question">
+      <CompAskDialog v-if="compAsk && (!atRest(compAsk) || armed)" :ask="compAsk" :eoffsetZ="st.eoffset_z ?? null"
+                     :linearUnit="linearUnit" :send="answerCompAsk" @abort="fire({ cmd: 'abort' }, 'abort')" />
       </DisplayPart>
 
       <DisplayPart name="Macro dialog">

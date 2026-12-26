@@ -33,7 +33,7 @@ const REF_EXPORTS = [
   "previewBasisPending", "previewDecodeFailure", "previewDecoding", "previewFailed", "previewInvalid", "previewLoadError", "previewOrigin", "previewParseError", "previewRefresh", "previewRefreshElapsedMs", "previewRefreshPct", "previewRefusal", "previewRevalidated", "previewTableStale", "previewWait", "previewWaitView", "readerStale", "rflStatus", "runBasis", "safetyChainIncomplete",
   "safetyTrip", "serverShuttingDown", "startAskVoided",
   "status", "statusFresh", "timingStats", "toolTableVersion", "unreadCount",
-  "surfaceMap", "viewerGcode", "viewerInit",
+  "compAsk", "surfaceMap", "viewerGcode", "viewerInit",
 ] as const;
 
 const FN_EXPORTS = [

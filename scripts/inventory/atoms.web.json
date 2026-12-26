@@ -171,6 +171,30 @@
      "id": "control:CodeEditor.vue|div|@pointerup=onPointerUp"
     },
     {
+     "id": "control:CompAskDialog.vue|MachineBtn:abort|@click=emit('abort')"
+    },
+    {
+     "id": "control:CompAskDialog.vue|MachineBtn:compAnswer|@click=answer('keep')"
+    },
+    {
+     "id": "control:CompAskDialog.vue|MachineBtn:compAnswer|@click=answer('on')"
+    },
+    {
+     "id": "control:CompAskDialog.vue|MachineBtn:compAnswerOther|@click=answer('off')"
+    },
+    {
+     "id": "control:CompAskDialog.vue|MachineBtn:compAnswerOther|@click=answer('without')"
+    },
+    {
+     "id": "control:CompAskDialog.vue|MachineBtn:compContinue|@click=answer('off')"
+    },
+    {
+     "id": "control:CompAskDialog.vue|MachineBtn:compContinue|@click=answer('on')"
+    },
+    {
+     "id": "control:CompAskDialog.vue|MachineBtn:compContinueOther|@click=answer('without')"
+    },
+    {
      "id": "control:DebugTab.vue|MachineBtn:inline|@click=downloadTimingCsv"
     },
     {
@@ -2017,6 +2041,18 @@
      "id": "buttonType:close"
     },
     {
+     "id": "buttonType:compAnswer"
+    },
+    {
+     "id": "buttonType:compAnswerOther"
+    },
+    {
+     "id": "buttonType:compContinue"
+    },
+    {
+     "id": "buttonType:compContinueOther"
+    },
+    {
      "id": "buttonType:coordRead"
     },
     {
@@ -2745,6 +2781,13 @@
      "id": "cmd:client_diag",
      "members": [
       "data"
+     ]
+    },
+    {
+     "id": "cmd:comp_answer",
+     "members": [
+      "ask",
+      "choice"
      ]
     },
     {

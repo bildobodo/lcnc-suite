@@ -2619,7 +2619,8 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   count last (so no switch falls between two reads): off, no offset left AND the same count
   = nothing moved Z at the contact or before it → the line's fourth number is 0, else 1. One 1, or no fourth number,
   and the scan is no map ("Compensation was on — scan not used, map unchanged"). An offset switched off and drained
-  between the contact and the reading shows in the count. It holds for a call typed as MDI too. Without
+  between the contact and the reading shows in the count. (It rests on `axis.z.eoffset-enable` being driven by
+  `compensation.enable-out` alone, as in `lcnc_webui.hal`: a config that switches it elsewhere switches Z uncounted.) It holds for a call typed as MDI too. Without
   `compensation.py` (or with an older one) the pin is missing and LinuxCNC refuses the routine before its first move.
 - **Where the map lies.** Its X/Y are MACHINE coordinates of the tool tip; `compensation.py` reads the tip's place
   itself (`actual_position − tool_offset`), so no zero, G92, G52, rotation or fixture — from the panel, a program
@@ -2660,6 +2661,41 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
 - **Limits.** Nothing knows whether the part was moved in the vice, nor of a homing in place started past the
   WebUI (a pendant on halui) between two status cycles. A HAL file of its own that moves Z by something else than
   `compensation.enable-out` is seen only while it does. The map is a 3-axis feature as before.
+
+### The compensation's question: no tool is measured with it in Z (surface map stage 2; plan v5)
+
+- **Why.** The compensation moves the tool on top of what is commanded. With it on, the measured length was right as
+  long as the correction at the plate stayed above #3104 (`tool_min_dis`); a lower one brings the tool onto the plate
+  while it is still POSITIONING at rapid speed (measured on the 3-axis example, 2026-12-26).
+- **The routine protects itself** (`tool_touch_off.ngc`, task only). On at the start: it stops at the top before the
+  change and says so (`(DEBUG, WEBUI_COMP_HALT=1 T…)`, then M0; #5599 set for the message and given back, so a program
+  that silenced its messages is no way around). Gone on with the compensation still on or an offset over 0.001 left, it
+  aborts there, before the change ("Compensation is on - switch it off before measuring a tool"). The same test stands
+  right after the M6, for one switched on meanwhile. So no way leads past it: MDI, a macro, run from line, a resume
+  button at the machine, a gateway restart.
+  After the measurement it stops once more (`=2`), in place of the #3105 pause. Every read has an `M66 E0 L0` before
+  it: M0 alone does not stop the reading ahead. It reads `axis.z.eoffset-enable` and `axis.z.eoffset` only, which
+  motion makes itself — a missing HAL pin is an interpreter error even inside EXISTS.
+- **The gateway keeps the ONE open question** (`comp_ask.py`, pure; the frame's `comp_ask` = `{id, kind, tool}` or
+  null): `measure` (off), `again` (on / without), `end` (off / keep: the program is over, or was aborted, with the
+  compensation on), `back` (on / without: it stopped between the OFF and the measurement's end — a failed probe, an
+  abort at the M6 —, and a restart would cut without the compensation unseen). The last two are asked once, at rest,
+  and end with the switch or the next start; a sent OFF has 30 idle cycles to reach the pin first (`DRAIN_LOOKS`). The
+  two messages are taken out of the protocol.
+- **An answer is `comp_answer {ask, choice}`** (`compAnswer`: armed and a question open): switch, see it on the machine
+  (off: the pin down and the offset gone; on: the pin up and the offset still for 0.3 s; 3 s at most), then resume. Each write
+  is admitted again while the same question stands in the same pause. Not seen: the program keeps standing and the
+  window says so. Every switch is the one numbered
+  message of stage 1. ON comes back only for the map that moved Z at the first stop, named by its id (`comp_map_on`), and
+  not after a homing since ("Homed since the scan — confirm the map again"); asked back at rest (`back`) it is the Probing
+  tab's switch, with that switch's own checks. While a halt's question is open, `resume` and
+  `step` are closed ("Answer the compensation question first"); Abort stays open and ends the wait.
+- **Limits.** `[RS274NGC] FEATURES` with HAL_PIN_VARS switched off (LinuxCNC's default is on): the routine sees no pin,
+  asks nothing and guards nothing. T0 (unload) measures nothing and is not asked about: the tool goes to the change
+  position with the correction in Z. After a gateway restart in the second pause nobody asks: the program goes on
+  without the compensation. Sent past the question by ANOTHER client (a button at the machine) in MDI, the routine's
+  abort leaves the gateway's start claim open — an error after a foreign command proves nothing (`controller_done`):
+  starts and saves say "starting or running — wait" until its next own command, Abort or Manual, is through.
 
 ### The last screen: the HAL heartbeat ends 3 s after the last sign of life (operator 2026-12-16; Codex R708)
 

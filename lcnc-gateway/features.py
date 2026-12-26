@@ -76,6 +76,7 @@ COMMAND_FEATURES = {
 VARIANT_COMMANDS = {
     "set_params": "the switch of each of its purposes (PURPOSE_FEATURE) — any off refuses the whole",
     "set_compensation": "surfaceMap when it switches ON — OFF is always admitted",
+    "comp_answer": "surfaceMap when the answer switches ON again — every other answer is always admitted",
     "auto_run": "toolsetter with run from line's pre-measurement (pre_tool)",
 }
 #: The HTTP routes a switch refuses (macro writes; the camera's two).

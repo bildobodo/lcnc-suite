@@ -75,6 +75,7 @@ VALID = {
     "tool_measure": {"tool": 5},
     "set_compensation": {"enable": True, "map": 3, "earlier": False},
     "set_compensation_method": {"method": 1},
+    "comp_answer": {"ask": 1, "choice": "off"},
     "set_params": {"sets": {"probe": {"3014": 1.0}}},
     "probe_run": {"routine": "probe_x_plus", "vars": {"3014": 1.0}},
     "surface_scan_run": {"vars": {"3054": 5.0}},
@@ -303,6 +304,15 @@ class _Dispatch(unittest.TestCase):
 
 
 class TestRefusedBeforeAnyWrite(_Dispatch):
+    def setUp(self):
+        super().setUp()
+        # comp_answer's gate asks for an open question: with one, the payload is judged
+        asks = gateway._comp_ask.CompAsks()
+        asks._open("end")
+        p = unittest.mock.patch.object(gateway, "_comp_asks", asks)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_every_required_field_fault_writes_nothing_and_books_nothing(self):
         for cmd, field, spec in _required_fields():
             if cmd in cp.STOP_COMMANDS:

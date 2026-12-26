@@ -89,7 +89,7 @@ export function reportVueErrors(app: App): void {
  *  lower-case ones are the marks inside App, SafetyStrip, SetupStrip and ThreeViewer. */
 const ALARM_PARTS: ReadonlySet<string> = new Set(["app", "safety", "setup", "viewer",
   "Banner", "Safety", "Machine info", "Jog", "Setup", "Speeds", "Spindle", "3D view", "Position card",
-  "Side panel", "Program", "Start dialog", "Tool change dialog"]);
+  "Side panel", "Program", "Start dialog", "Tool change dialog", "Compensation question"]);
 export const raisesAlarm = (part: string): boolean => ALARM_PARTS.has(part);
 
 /** The parts that are always there; any other (the viewer loads later) from

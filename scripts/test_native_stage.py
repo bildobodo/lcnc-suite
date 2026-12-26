@@ -4005,7 +4005,7 @@ def test_only_a_known_claim_refusal_is_asked_again(monkeypatch, kind, asked):
 
 
 # ── 2c-b: the run-from-line start point from the servo stream (R309/R310) ──
-R_LINES = frozenset({308, 341, 453, 587, 601})        # the routine's motion lines (a sample of them)
+R_LINES = frozenset({344, 377, 489, 623, 637})        # the routine's motion lines (a sample of them)
 P_LINES = frozenset(range(1, 12))                     # the program's lines 1…11
 
 
@@ -4032,7 +4032,7 @@ def _rfl_servo(*parts, n0=1000):
 
 
 def _good(**over):
-    parts = {"measure": _seg(587, (10, 10, -127), (10, 10, 0)) + _seg(601, (10, 10, 0), (0, 0, 0)),
+    parts = {"measure": _seg(623, (10, 10, -127), (10, 10, 0)) + _seg(637, (10, 10, 0), (0, 0, 0)),
              "runout": [(0, (0, 0, 0, -0.01, -0.01, 0), 0)] * 2,
              "entry": _seg(0, (0, 0, 0), (100, 100, 0)),
              "rest": _rest(0, (100, 100, 0)),
@@ -4068,16 +4068,16 @@ def test_the_start_point_from_the_servo_stream_passes_a_clean_entry():
      "FAIL", "after reaching the entry"),
     ("line 7 moves Z", {"l7": _seg(7, (100, 100, 0), (200, 100, -1))}, "FAIL", "line 7 moved"),
     # R310: a later routine line never cuts a known earlier program motion
-    ("line 6 moved before a later routine line", {"measure": _seg(587, (10, 10, -127), (10, 10, 0))
-                                                  + _seg(6, (10, 10, 0), (10, 10, -3)) + _seg(601, (10, 10, -3), (0, 0, 0))},
+    ("line 6 moved before a later routine line", {"measure": _seg(623, (10, 10, -127), (10, 10, 0))
+                                                  + _seg(6, (10, 10, 0), (10, 10, -3)) + _seg(637, (10, 10, -3), (0, 0, 0))},
      "FAIL", "line 6"),
     ("line 6 moved before the first routine line", {"measure": _seg(6, (10, 10, -100), (10, 10, -127))
-                                                    + _seg(587, (10, 10, -127), (10, 10, 0)) + _seg(601, (10, 10, 0), (0, 0, 0))},
+                                                    + _seg(623, (10, 10, -127), (10, 10, 0)) + _seg(637, (10, 10, 0), (0, 0, 0))},
      "FAIL", "line 6"),
     # missing proofs: incomplete
     ("no line 7", {"l7": [], "l8": [], "l9": []}, "incomplete", "line 7"),
     ("no rest at the entry", {"rest": []}, "incomplete", "rest"),
-    ("a routine line after the program began", {"end": _seg(601, (200, 200, -30), (200, 200, 0))}, "incomplete", "order"),
+    ("a routine line after the program began", {"end": _seg(637, (200, 200, -30), (200, 200, 0))}, "incomplete", "order"),
     ("an unattributed motion", {"entry": _seg(0, (0, 0, 0), (100, 100, 0)) + [(44, (100, 100, 0, 1.0, 0, 0), 0)] * 3},
      "incomplete", "attribut"),
     ("line 8 moves X: the mapping fails its self-check", {"l8": _seg(8, (200, 100, 0), (202, 200, 0))}, "incomplete", "self-check"),
@@ -4384,8 +4384,8 @@ _BACK_UP = _seg(0, (0, 0, -0.002), (0, 0, 0)) + _seg(0, (0, 0, 0), (100, 100, 0)
     ({"runout": [(0, (0, 0, -0.0006, 0, 0, -0.1), 0), (0, (0, 0, -0.0012, 0, 0, -0.1), 0)],
       "entry": _seg(0, (0, 0, -0.0012), (0, 0, 0)) + _seg(0, (0, 0, 0), (100, 100, 0))}, "FAIL", "descent"),
     # the routine's last Z unread: no proven step into the entry
-    ({"measure": _seg(587, (10, 10, -127), (10, 10, 0)) + _seg(601, (10, 10, 0), (0, 0, 0))[:-1]
-      + [(601, (0, 0, None, 0, 0, 0), 0)]}, "incomplete", "not proven"),
+    ({"measure": _seg(623, (10, 10, -127), (10, 10, 0)) + _seg(637, (10, 10, 0), (0, 0, 0))[:-1]
+      + [(637, (0, 0, None, 0, 0, 0), 0)]}, "incomplete", "not proven"),
     # an XY run-out at a constant Z stays allowed
     ({"runout": [(0, (0, 0, 0, -0.02, -0.02, 0), 0)] * 3}, "PASS", "at rest"),
     # FI-I41: no routine sample — the boundary is not proven…
@@ -4423,8 +4423,8 @@ def _with_line_after(rel, n, extra):
 
 
 @pytest.mark.parametrize("change, part", [
-    # the R311 probe: a modal axis word after line 601 — the word scan misses it, the hash does not
-    ({_TTO: _with_line_after(_TTO, 601, "X25")}, "not the checked one"),
+    # the R311 probe: a modal axis word after line 637 — the word scan misses it, the hash does not
+    ({_TTO: _with_line_after(_TTO, 637, "X25")}, "not the checked one"),
     ({_M600: _with_line_after(_M600, 1, "(a changed wrapper)")}, "not the checked one"),
     ({_M600: None}, "not readable"),
 ])

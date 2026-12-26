@@ -31,6 +31,7 @@ linuxcnc = fake_linuxcnc.install()
 import arming  # noqa: E402
 import gateway  # noqa: E402
 import link_fixture  # noqa: E402
+from comp_ask import CompAsks  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
 from link_fixture import current, shown_now  # noqa: E402
 from test_button_gates import _payload, _RecordingCmd  # noqa: E402
@@ -172,6 +173,7 @@ NML_SITES = {
     "_reserved_fixture_heal": (1, "follow-up"),
     "_stamp_wcs_rows": (1, "follow-up"),
     "_ensure_prov_var_rows": (1, "the command's own"),
+    "_comp_answer": (1, "command"),            # the resume: asked again after the switch was seen
     "_manual_command": (1, "command"),
     "_synch_interp_params": (1, "either"),
     "_g30_command": (1, "command"),
@@ -1870,6 +1872,54 @@ class TestHalOutputs(_Right):
                 self.assertTrue(asked, r)
                 self.assertEqual((r, self.hal), ({"ok": False, "error": NOT_ARMED}, gone))
                 self.assertIsNone(gateway._comp_open, "an ON that never left is not open")
+
+    def test_an_answer_about_the_compensation_keeps_asking(self):
+        """Each write of `comp_answer` asks the right: disarmed at its switch
+        nothing leaves; disarmed between the OFF and the way on, the program
+        stays where it stands."""
+        pins = {"z_eoffset_enable": True, "z_eoffset": -0.4}
+        for halt in (True, False):
+            for cut in ("at the switch", "after it", None):
+                asks = CompAsks()
+                if halt:
+                    asks.message("WEBUI_COMP_HALT=1 T5.0", (7, None))
+                else:
+                    for idle in (False, True):
+                        asks.step(idle=idle, paused=False, program=True, comp_on=True)
+                pins.update(z_eoffset_enable=True, z_eoffset=-0.4)
+                self.hal.clear()
+                self.cmd.calls.clear()
+                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                st = current().stat
+                st.task_mode, st.interp_state, st.paused = (linuxcnc.MODE_AUTO, linuxcnc.INTERP_PAUSED if halt
+                                                            else linuxcnc.INTERP_IDLE, halt)
+
+                def send(m, cut=cut):
+                    self.hal.append(m)
+                    pins.update(z_eoffset_enable=False, z_eoffset=0.0)
+                    if cut == "after it":
+                        self.writer.revocation += 1
+                        self.writer.armed = False
+                    return True
+                msg = {"cmd": "comp_answer", "ask": asks.now.id, "choice": "off"}
+                with self.subTest(halt=halt, cut=cut), mock.patch.object(gateway, "_comp_asks", asks), \
+                        mock.patch.object(gateway, "_hal_send", send), \
+                        mock.patch.object(gateway, "_COMP_PROOF_S", 0.2), \
+                        mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: dict(pins)):
+                    if cut == "at the switch":
+                        real = gateway._admitted_hal_write
+
+                        async def revoked(*a, real=real, **k):
+                            self.revoke()
+                            return await real(*a, **k)
+                        with mock.patch.object(gateway, "_admitted_hal_write", revoked):
+                            r = self.act(msg, interp_state=st.interp_state, paused=halt)
+                    else:
+                        r = self.act(msg, interp_state=st.interp_state, paused=halt)
+                    self.assertEqual([(m["compensation_enable"], m["compensation_number"] % 2) for m in self.hal],
+                                     [] if cut == "at the switch" else [(False, 0)], r)
+                    self.assertEqual("auto" in self.cmd.names(), halt and cut is None, r)
+                    self.assertEqual(r["ok"], cut is None or (cut == "after it" and not halt), r)
 
     def test_a_reset_cut_after_its_pulse_says_so(self):
         with mock.patch.object(gateway, "_estop_hold", True):

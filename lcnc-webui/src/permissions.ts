@@ -100,6 +100,8 @@ export type Permissions = {
   /** toolChangeConfirm: the manual tool-change confirmation — armed and a
    *  FRESH pending request; closed in simulation (BG-17). */
   toolChangeConfirm: boolean;
+  /** compAnswer: armed and the compensation's question is open (compAsk.ts) */
+  compAnswer: boolean;
   /** probe: ready + no eoffset (probing with comp active contaminates) */
   probe: boolean;
   /** zero: idle + no eoffset (zeroing with comp active bakes offset into G5x) */
@@ -148,7 +150,7 @@ export type Permissions = {
 export const GATE_NAMES = [
   "idle", "jog", "override", "ready", "run", "machineFrame", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame",
   "pause", "resume", "step",
-  "abort", "spindleStop", "toolChangeConfirm", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture",
+  "abort", "spindleStop", "toolChangeConfirm", "compAnswer", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture",
   "surfaceComp", "programLoad", "modeManual", "modeCoord", "spindleManual", "armEnable", "estopReset",
   "safety", "setup", "sourceWrite", "toolTableWrite", "armed", "always",
 ] as const;

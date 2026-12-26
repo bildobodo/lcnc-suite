@@ -158,6 +158,28 @@ DECIDED_REMOVALS = (
 )
 
 
+#: The task-path ADDITIONS decided since (surface map stage 2, operator
+#: 2026-12-20): the compensation's two stops and the guard, each a block of
+#: its own, one variable, and the #3105 pause left out where the second stop
+#: stands. Taken out of the routine before the comparison, each found once.
+ADDED_BLOCKS = ("550", "553", "556")
+ADDED_VARIABLE = "#<comp_was_on> = 0 "
+ADDED_TERM = ("o<504> if [#<comp_was_on> EQ 0 AND #<_task> EQ 1]", "o<504> if [#<_task> EQ 1]")
+
+
+def _without_comp(text):
+    assert text.count(ADDED_TERM[0]) == 1
+    lines = text.replace(*ADDED_TERM).splitlines()
+    var = [i for i, x in enumerate(lines) if x.startswith(ADDED_VARIABLE)]
+    assert len(var) == 1
+    del lines[var[0]]
+    for label in ADDED_BLOCKS:
+        at = [i for i, x in enumerate(lines) if x.strip().startswith(f"o<{label}>")]
+        assert len(at) == 2, (label, at)
+        del lines[at[0]:at[1] + 1]
+    return "\n".join(lines) + "\n"
+
+
 def _decided(text):
     lines = text.splitlines()
     for gone in DECIDED_REMOVALS:
@@ -167,9 +189,9 @@ def _decided(text):
 
 
 def test_task_path_is_the_routine_before_the_preview_branch():
-    """…with the decided changes alone (DECIDED_REMOVALS)."""
+    """…with the decided changes alone (DECIDED_REMOVALS, ADDED_*)."""
     old = _specialise(_tree(_decided(OLD.read_text(encoding="utf-8"))), 1)
-    new = _specialise(_tree(NEW.read_text(encoding="utf-8")), 1)
+    new = _specialise(_tree(_without_comp(NEW.read_text(encoding="utf-8"))), 1)
     assert new == old
 
 
@@ -182,6 +204,32 @@ def test_the_decided_removals_are_what_differs():
     flat_old, flat_new = list(_flat(old)), list(_flat(new))
     gone = [x for x in flat_old if x not in flat_new]
     assert gone == ["#<STOP_POSITION_Z>=#5422", "G1F#<TRAVERSE_FR>Z[#<STOP_POSITION_Z>]"], gone
+
+
+def _order(text):
+    """The task path's statements, comments with them, in the file's order."""
+    return list(_flat(_specialise(_tree(text, comments=True), 1)))
+
+
+def test_the_compensation_stops_before_the_change_and_is_guarded_before_the_way_down():
+    """The stop before the M6 the measurement follows; gone on past it with
+    the compensation still on, an abort there, before anything moves or a
+    tool is changed for nothing (Fable F2); the guard right after the M6 and
+    before anything moves; the second stop last. Every pin is read behind an
+    M66 (M0 alone does not stop the reading ahead), and each stop says so
+    whatever the program made of #5599."""
+    flat = _order(NEW.read_text(encoding="utf-8"))
+    one, two = (next(i for i, s in enumerate(flat) if f"WEBUI_COMP_HALT={n}" in s) for n in "12")
+    early, guard = (i for i, s in enumerate(flat) if s.startswith("(ABORT,COMPENSATIONISON"))
+    probes = [i for i, s in enumerate(flat) if s.startswith("G38")]
+    change = max(i for i, s in enumerate(flat) if s.startswith("M6T") and i < guard)
+    assert one < early < change < guard < min(probes) and max(probes) < two
+    moves = [i for i, s in enumerate(flat) if re.match(r"G53G|G[01](?!\d)|G38|M6T", s)]
+    assert not [i for i in moves if one < i <= early or change < i < guard]
+    for halt in (one, two):
+        assert flat[halt - 1] == "#5599=1"
+        assert flat[halt + 1:halt + 4] == ["#5599=#<SAID_DEBUG>", "M0", "M66E0L0"]
+    assert early == one + 4 and flat[guard - 1] == "M66E0L0"
 
 
 def test_the_preview_path_reaches_no_probe_no_pause_no_m50_no_log():

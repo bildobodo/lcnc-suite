@@ -262,7 +262,7 @@ RULES: tuple[Rule, ...] = (
          "the settings store's rule as the unit tests model it, and the cases the gateway's own store plays too "
          "(test_store_rule.py): no page loads them", backend=True),
     Rule(src("macroFiles.ts", "runBasis.ts", "previewWait.ts", "viewerPerf.ts", "stallWindow.ts", "viewer/eventIndex.ts",
-             "viewer/driftWait.ts", "coordBasisView.ts", "surfaceMap.ts",
+             "viewer/driftWait.ts", "coordBasisView.ts", "surfaceMap.ts", "compAsk.ts",
              "viewer/kinematics.ts", "viewer/kins.ts", "viewer/partFrame.ts",
              "viewer/tloEvents.ts", "viewer/wcsEpochs.ts"),
          "the connection's status and bulk path (lcncWs, ws/statusStore, ws/bulkData) "
@@ -323,6 +323,9 @@ RULES: tuple[Rule, ...] = (
              "probeJob.ts", "ProbeSettings.vue", "surfaceMapView.ts"),
          "the probing panel and its glyphs", browser=PROBING, firefox=True,
          live=("probe-live",)),
+    Rule(src("CompAskDialog.vue"),
+         "the compensation's question at a tool change, a program's end and an abort (surface map stage 2)",
+         browser=("compensation", "dialogs")),
     Rule(src("ToolsetterSettings.vue", "toolsetterSetup.ts", "toolsetterVars.ts",
              "g30Form.ts", "g30Shared.ts", "toolsetterState.ts"),
          "the toolsetter form and G30", browser=TOOLSETTER, live=("toolsetter-readback",)),

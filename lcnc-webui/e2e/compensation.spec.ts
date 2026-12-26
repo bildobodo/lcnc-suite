@@ -1,5 +1,6 @@
-import { test, expect, type Page } from "./test";
+import { test, expect, type Locator, type Page } from "./test";
 import { ctl } from "./ctl";
+import { HOLD_MS, PERMS_ALL } from "./startAskFixture";
 import { PROFILES, VIEWPORTS, openLayout, settleLayout } from "./layout-fixtures";
 
 // Surface compensation shows what the status reports (Codex R265, the function
@@ -136,4 +137,80 @@ test("a map scanned while the dialog is open: the dialog keeps speaking of its o
   await expect(notes.first()).toContainText("before the last homing or restart");
   await dialog.getByRole("button", { name: "Enable", exact: true }).click();
   await expect.poll(sent).toEqual([expect.objectContaining({ cmd: "set_compensation", enable: true, map: 77, earlier: true })]);
+});
+
+// Surface map stage 2: a tool is never measured with the compensation in Z.
+// The measuring routine stops and asks before the change and after the
+// measurement; the end of a program asks once. The gateway switches, sees it
+// on the machine and goes on — the page only answers.
+const ask = (comp_ask: unknown, more: Record<string, unknown> = {}) =>
+  ctl({ op: "status_delta", data: { permissions: { ...PERMS_ALL, compAnswer: comp_ask !== null } }, envelope: { comp_ask }, ...more });
+const answers = async () => ((await ctl({ op: "lastCmds" })).cmds as { cmd: string; [k: string]: unknown }[]).filter(c => c.cmd === "comp_answer");
+
+const hold = async (page: Page, b: Locator) => { await b.hover(); await page.mouse.down(); await page.waitForTimeout(HOLD_MS); await page.mouse.up(); };
+
+test("a tool to measure: the question names the tool and Z's way, one press answers once", async ({ page }) => {
+  await open(page, { eoffset_enabled: true, comp_method: 1, eoffset_z: -0.412 });
+  await ask({ id: 7, kind: "measure", tool: 5 });
+  const d = page.getByRole("dialog", { name: "Compensation off to measure T5?", exact: true });
+  await expect(d.locator("[data-move]")).toHaveText(/Off: Z\s*0\.412 mm/);
+  await expect(d.locator("[data-move]").getByRole("img", { name: "up", exact: true })).toBeVisible();
+  await ctl({ op: "status_delta", data: { eoffset_z: null } });
+  await expect(d.locator("[data-move]")).toHaveText(/Off: Z\s*moves by an unknown amount/);
+  await ctl({ op: "replyFor", cmd: "comp_answer", reply: "silent" });
+  const go = d.getByRole("button", { name: "Off and continue", exact: true });
+  await go.click();       // what sends the program on is a hold, like Resume
+  await page.waitForTimeout(300);
+  expect(await answers()).toEqual([]);
+  await hold(page, go);
+  await expect(d.getByRole("button", { name: "Switching off…", exact: true })).toBeDisabled();
+  await expect.poll(answers).toEqual([expect.objectContaining({ cmd: "comp_answer", ask: 7, choice: "off" })]);
+  // Abort stays open while the switch is awaited
+  await expect(d.getByRole("button", { name: "Abort", exact: true })).toBeEnabled();
+  await ask(null);
+  await expect(d).toHaveCount(0);
+});
+
+test("measured: on again or go on without; a refusal stands in the window", async ({ page }) => {
+  await open(page, { eoffset_enabled: false, comp_method: 1, eoffset_z: 0 });
+  await ask({ id: 8, kind: "again", tool: 5 });
+  const d = page.getByRole("dialog", { name: "Compensation on again?", exact: true });
+  await expect(d).toContainText("T5 is measured. Z moves onto the map.");
+  await ctl({ op: "replyFor", cmd: "comp_answer", reply: { ok: false, error: "Compensation did not switch on — try again" } });
+  await hold(page, d.getByRole("button", { name: "On and continue", exact: true }));
+  await expect(d.getByRole("alert")).toHaveText("Compensation did not switch on — try again");
+  await hold(page, d.getByRole("button", { name: "Continue without", exact: true }));
+  await expect.poll(async () => (await answers()).map(a => [a.ask, a.choice])).toEqual([[8, "on"], [8, "without"]]);
+  // the next question starts clean
+  await ask({ id: 9, kind: "again", tool: 6 });
+  await expect(d).toContainText("T6 is measured.");
+  await expect(d.getByRole("alert")).toHaveCount(0);
+});
+
+test("after the program: off or keep, only where armed; the window goes with the question", async ({ page }) => {
+  await open(page, { eoffset_enabled: true, comp_method: 1, eoffset_z: 0.2 });
+  await ask({ id: 10, kind: "end", tool: null });
+  const d = page.getByRole("dialog", { name: "Keep the compensation on?", exact: true });
+  await expect(d.locator("[data-move]").getByRole("img", { name: "down", exact: true })).toBeVisible();
+  await expect(d.getByRole("button", { name: "Abort", exact: true })).toHaveCount(0);
+  await d.getByRole("button", { name: "Keep on", exact: true }).click();
+  await expect.poll(async () => (await answers()).map(a => [a.ask, a.choice])).toEqual([[10, "keep"]]);
+  await ctl({ op: "status_delta", armed: false, data: {} });
+  await expect(d, "an observer is not asked").toHaveCount(0);
+  await ctl({ op: "status_delta", armed: true, data: {} });
+  await expect(d).toBeVisible();
+  await ask(null);
+  await expect(d).toHaveCount(0);
+});
+
+test("stopped during a measurement: on again or left off, by a tap", async ({ page }) => {
+  await open(page, { eoffset_enabled: false, comp_method: 1, eoffset_z: 0 });
+  await ask({ id: 11, kind: "back", tool: 5 });
+  const d = page.getByRole("dialog", { name: "Compensation on again?", exact: true });
+  await expect(d).toContainText("Off since measuring T5. On: Z moves onto the map.");
+  await expect(d.getByRole("button", { name: "Abort", exact: true })).toHaveCount(0);
+  await d.getByRole("button", { name: "Switch on", exact: true }).click();
+  await expect.poll(async () => (await answers()).map(a => [a.ask, a.choice])).toEqual([[11, "on"]]);
+  await d.getByRole("button", { name: "Leave off", exact: true }).click();
+  await expect.poll(async () => (await answers()).map(a => [a.ask, a.choice])).toEqual([[11, "on"], [11, "without"]]);
 });

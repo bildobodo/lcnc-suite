@@ -13401,3 +13401,19 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What changes on an existing machine.** A map from before this change has no head and is not applied: scan once. `compensation.py`, `hal_watchdog.py` and `hal_reader.py` belong together: beside an older one an ON is refused and says so.
 
 **Tests.** `test_surface_map.py`, `test_surface_gateway.py`, `test_compensation_component.py`, `surfaceMap.test.ts`, `compensation.spec.ts`, the native case `surface-scan.map-file`.
+
+## 2026-12-26 — No tool is measured with the surface compensation on (surface map stage 2)
+
+**What was open.** A program with the compensation on that changes and measures a tool (M600) took the correction along to the toolsetter. A small one did no harm. One lower than the approach distance #3104 brought the tool onto the plate while it was still moving there quickly.
+
+**Decision (operator, 2026-12-20).** The program stops at the top before the change and asks "Compensation off to measure T5?". After the measurement it asks "Compensation on again?": on, or go on without. When a program ends or is aborted with the compensation on, one window asks whether it stays on. When it stops while the compensation is off for a measurement, one window asks whether it comes on again: a restart would otherwise cut without it, unseen. Every switch is seen on the machine before the program goes on.
+
+**What holds it.** The measuring routine itself. Whatever way leads past the question, it aborts at the top, before the tool is changed and once more before it goes down.
+
+**A hold, not a tap.** The window comes unasked on a touch screen, and what it sends on is the program: held for half a second, like Resume.
+
+**Rejected.** Reading the program for its tool changes: a macro, a subroutine or a typed line is missed, and the interpreter reads ahead of the machine. Switching without asking: Z moves, and the operator wanted to be asked. Refusing the start of such a program: most of them are right up to the change.
+
+**What changes for the operator.** With the compensation off, nothing. With it on, two questions per measured tool and one at the end.
+
+**Tests.** `test_comp_ask.py`, `compAsk.test.ts`, `compensation.spec.ts`, `dialogs.spec.ts`.

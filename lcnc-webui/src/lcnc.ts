@@ -195,6 +195,8 @@ export type WsCommand =
   // an earlier homing — both, or the gateway refuses; OFF needs neither
   | { cmd: "set_compensation"; enable: boolean; map?: number; earlier?: boolean }
   | { cmd: "set_compensation_method"; method: number }
+  // The answer to its open question (compAsk.ts)
+  | { cmd: "comp_answer"; ask: number; choice: "off" | "on" | "without" | "keep" }
   // Tool change
   | { cmd: "confirm_tool_change"; request?: number }
   // Offsets

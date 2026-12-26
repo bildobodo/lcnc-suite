@@ -404,7 +404,7 @@ const state = {
       // from ready); planeFrame, g30Capture and the M6 confirmation closed
       idle: true, jog: true, override: true, ready: true, run: true, machineFrame: true,
       goZero: true, planeFrame: false, g30Capture: false, pause: false,
-      resume: false, step: true, abort: true, spindleStop: true, toolChangeConfirm: false,
+      resume: false, step: true, abort: true, spindleStop: true, toolChangeConfirm: false, compAnswer: false,
       probe: true, zero: true,
       touchoff: true, touchoffRotary: true, twpCapture: true,
       surfaceComp: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true,
