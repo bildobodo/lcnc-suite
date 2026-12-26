@@ -31,6 +31,7 @@ label, title or message follows this page. The CSS audit
 | G54–G59.3 | **Work offset(s)** ("Work Offsets", "Clear all work offsets") | "fixture offset", "work coordinate offset" |
 | The same, in a compact button | **WCS** ("Go to WCS 0") | — |
 | G0 motion | **Rapid** (viewer colour, overrides) | "Fast Feed" |
+| The jog buttons' pages | named by their axes: **X Y Z**, **A C**, **U V W** (the group: "Jog axes") | "Linear", "Rotary", "Page 2" |
 | The strip section with the jog speed and the overrides | **Speeds** (rows **Jog** / **Jog linear** / **Jog rotary**, **Feed**, **Spindle**, **Rapid**; buttons "Raise feed override", "Lower jog speed", "Reset feed override to 100 %") | "Overrides" for the section, "Rates" |
 | The loaded tool's details under the HUD's tool line | chevron **Show tool details** / **Hide tool details**; rows **Pocket**, **In effect**, **Type**, **Description** | "Tool info", "Tool strip" |
 | The HUD line while the spindle tool's own length is not in effect | "T8 length not in effect — G49" / "T8: no length offset in effect" / "T8: length offset differs (42.000 in effect, table 65.000)" | "TLO off", "wrong tool" |

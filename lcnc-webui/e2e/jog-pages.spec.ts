@@ -1,0 +1,88 @@
+import { test, expect, type Page } from "./test";
+import { ctl } from "./ctl";
+import { openLayout, settleLayout, setLayoutState, PROFILES, VIEWPORTS, type Profile } from "./layout-fixtures";
+import { assertLayout, measureLayout } from "./layout-audit";
+
+// The jog buttons in pages (operator 2026-12-20 / 26): one per axis GROUP
+// the machine has — X Y Z, the rotary axes, U V W —, Stop on each, all in
+// one place. A machine with X Y Z alone looks as it always did.
+const [XYZ, XYZAC, TWP] = PROFILES;
+const XYZUVW: Profile = { name: "6axis-xyzuvw", axes: ["X", "Y", "Z", "U", "V", "W"], kins: null };
+const NINE: Profile = { name: "9axis", axes: ["X", "Y", "Z", "A", "B", "C", "U", "V", "W"], kins: null };
+
+const strip = (page: Page) => page.locator('[data-strip="jog"]');
+const pages = (page: Page) => page.getByRole("radiogroup", { name: "Jog axes", exact: true });
+const turn = (page: Page, name: string) => pages(page).getByRole("radio", { name, exact: true }).click();
+const keys = async (page: Page) => (await strip(page).locator(".jogLabel").filter({ visible: true }).allInnerTexts()).sort();
+const both = (axes: string) => [...axes.split(" ").flatMap(l => [`${l}+`, `${l}-`]), "Stop"].sort();
+async function sent(): Promise<{ cmd?: string; axis?: number; vel?: number; lease?: number }[]> {
+  return (await ctl({ op: "lastCmds" }) as { cmds?: { cmd?: string }[] }).cmds ?? [];
+}
+
+for (const [profile, labels] of [[XYZAC, ["X Y Z", "A C"]], [TWP, ["X Y Z", "A B C"]], [XYZUVW, ["X Y Z", "U V W"]],
+  [NINE, ["X Y Z", "A B C", "U V W"]]] as [Profile, string[]][]) {
+  for (const viewport of VIEWPORTS) {
+    test(`${profile.name}, ${viewport.name}: a page per group, whole and in one place`, async ({ page }, info) => {
+      await openLayout(page, profile, viewport);
+      await expect(pages(page).getByRole("radio")).toHaveText(labels);
+      const place = async () => ({ jog: await strip(page).boundingBox(), setup: await page.locator('[data-strip="setup"]').boundingBox() });
+      const before = await place();
+      for (const label of labels) {
+        await turn(page, label);
+        await settleLayout(page);
+        expect(await keys(page), label).toEqual(both(label));
+        await assertLayout(strip(page), await measureLayout(strip(page), `${profile.name}-${viewport.name}-${label}`), info);
+        expect(await place(), "turning a page moves nothing").toEqual(before);
+        const cut = await strip(page).locator(".jogBtn").filter({ visible: true }).evaluateAll(all => all.flatMap(b => {
+          const r = b.getBoundingClientRect(), t = b.querySelector(".jogInner")!.getBoundingClientRect();
+          return t.left < r.left || t.right > r.right || t.top < r.top || t.bottom > r.bottom || r.width < 44 || r.height < 36
+            ? [`${(b as HTMLElement).innerText} ${Math.round(r.width)} × ${Math.round(r.height)}`] : [];
+        }));
+        expect(cut, `${label}: every key holds its text`).toEqual([]);
+      }
+    });
+  }
+}
+
+test("a machine with X Y Z alone has no pages", async ({ page }) => {
+  await openLayout(page, XYZ, VIEWPORTS[4]);
+  await expect(pages(page)).toHaveCount(0);
+  expect(await keys(page)).toEqual(both("X Y Z"));
+});
+
+test("turning a page stops a running jog; each page jogs its own axes at their own speed", async ({ page }) => {
+  await openLayout(page, NINE, VIEWPORTS[4]);
+  await turn(page, "U V W");
+  await ctl({ op: "clearCmds" });
+  const press = (name: string, type: string, pointerId: number) => strip(page).getByRole("button", { name, exact: true })
+    .dispatchEvent(type, { pointerId, isPrimary: true, button: 0, bubbles: true });
+  await press("V-", "pointerdown", 7);
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "jog_cont").map(c => c.axis)).toEqual([7]);
+  const v = (await sent()).find(c => c.cmd === "jog_cont")!;
+  await turn(page, "A B C");
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "jog_lease_end").map(c => c.lease)).toEqual([v.lease]);
+  await press("B+", "pointerdown", 8);
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "jog_cont").map(c => c.axis)).toEqual([7, 4]);
+  const b = (await sent()).filter(c => c.cmd === "jog_cont")[1]!;
+  expect([Math.sign(v.vel!), Math.sign(b.vel!)]).toEqual([-1, 1]);
+  expect(Math.abs(b.vel!), "degrees and millimetres have a speed each").not.toBe(Math.abs(v.vel!));
+  await ctl({ op: "clearCmds" });
+  await strip(page).getByRole("button", { name: "Stop", exact: true }).click();
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "jog_stop").map(c => c.axis)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
+test("a disarmed screen turns the pages and stops; its jog keys are closed", async ({ page }) => {
+  await openLayout(page, XYZAC, VIEWPORTS[4]);
+  await setLayoutState(page, XYZAC, "disarmed");
+  await turn(page, "A C");
+  await expect(strip(page).getByRole("button", { name: "A+", exact: true })).toBeDisabled();
+  await expect(strip(page).getByRole("button", { name: "Stop", exact: true })).toBeEnabled();
+});
+
+test("another machine without the shown group: back to X Y Z", async ({ page }) => {
+  await openLayout(page, NINE, VIEWPORTS[4]);
+  await turn(page, "U V W");
+  await ctl({ op: "setAxes", axes: XYZAC.axes });
+  await expect(pages(page).getByRole("radio", { name: "X Y Z", exact: true })).toBeChecked();
+  expect(await keys(page)).toEqual(both("X Y Z"));
+});

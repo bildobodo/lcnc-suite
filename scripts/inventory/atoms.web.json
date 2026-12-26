@@ -487,6 +487,9 @@
      "id": "control:HudToolDetails.vue|MachineBtn:retry|@click=emit('retry')"
     },
     {
+     "id": "control:JogStrip.vue|ChoiceGroup:Jog axes|@choose=turnPage"
+    },
+    {
      "id": "control:JogStrip.vue|ChoiceGroup:Jog step|@choose=v => emit('update:jogIncrement', Number(v))"
     },
     {
@@ -505,27 +508,17 @@
      ]
     },
     {
-     "id": "control:JogStrip.vue|MachineBtn:jog|@contextmenu.prevent= @pointercancel.prevent=stopAxisJog(ra.index, -1, $event) @pointerdown.prevent=startAxisJog(ra.index, -1, angularJogVel, $event) @pointerleave.prevent=stopAxisJog(ra.index, -1, $event) @pointermove=slideOffCheck @pointerup.prevent=stopAxisJog(ra.index, -1, $event)",
+     "id": "control:JogStrip.vue|MachineBtn:jog|@contextmenu.prevent= @pointercancel.prevent=stopAxisJog(ra.index, -1, $event) @pointerdown.prevent=startAxisJog(ra.index, -1, ra.kind === 'rotary' ? angularJogVel : jogVel, $event) @pointerleave.prevent=stopAxisJog(ra.index, -1, $event) @pointermove=slideOffCheck @pointerup.prevent=stopAxisJog(ra.index, -1, $event)",
      "family": [
-      "(ra, i) in abcAxes"
+      "[group, axes] in extraGroups",
+      "ra in axes"
      ]
     },
     {
-     "id": "control:JogStrip.vue|MachineBtn:jog|@contextmenu.prevent= @pointercancel.prevent=stopAxisJog(ra.index, -1, $event) @pointerdown.prevent=startAxisJog(ra.index, -1, jogVel, $event) @pointerleave.prevent=stopAxisJog(ra.index, -1, $event) @pointermove=slideOffCheck @pointerup.prevent=stopAxisJog(ra.index, -1, $event)",
+     "id": "control:JogStrip.vue|MachineBtn:jog|@contextmenu.prevent= @pointercancel.prevent=stopAxisJog(ra.index, 1, $event) @pointerdown.prevent=startAxisJog(ra.index, 1, ra.kind === 'rotary' ? angularJogVel : jogVel, $event) @pointerleave.prevent=stopAxisJog(ra.index, 1, $event) @pointermove=slideOffCheck @pointerup.prevent=stopAxisJog(ra.index, 1, $event)",
      "family": [
-      "(ra, i) in uvwAxes"
-     ]
-    },
-    {
-     "id": "control:JogStrip.vue|MachineBtn:jog|@contextmenu.prevent= @pointercancel.prevent=stopAxisJog(ra.index, 1, $event) @pointerdown.prevent=startAxisJog(ra.index, 1, angularJogVel, $event) @pointerleave.prevent=stopAxisJog(ra.index, 1, $event) @pointermove=slideOffCheck @pointerup.prevent=stopAxisJog(ra.index, 1, $event)",
-     "family": [
-      "(ra, i) in abcAxes"
-     ]
-    },
-    {
-     "id": "control:JogStrip.vue|MachineBtn:jog|@contextmenu.prevent= @pointercancel.prevent=stopAxisJog(ra.index, 1, $event) @pointerdown.prevent=startAxisJog(ra.index, 1, jogVel, $event) @pointerleave.prevent=stopAxisJog(ra.index, 1, $event) @pointermove=slideOffCheck @pointerup.prevent=stopAxisJog(ra.index, 1, $event)",
-     "family": [
-      "(ra, i) in uvwAxes"
+      "[group, axes] in extraGroups",
+      "ra in axes"
      ]
     },
     {
@@ -533,6 +526,12 @@
     },
     {
      "id": "control:JogStrip.vue|MachineBtn:jog|@contextmenu.prevent= @pointercancel.prevent=stopAxisJog(zAxis.index, 1, $event) @pointerdown.prevent=startAxisJog(zAxis.index, 1, jogVel, $event) @pointerleave.prevent=stopAxisJog(zAxis.index, 1, $event) @pointermove=slideOffCheck @pointerup.prevent=stopAxisJog(zAxis.index, 1, $event)"
+    },
+    {
+     "id": "control:JogStrip.vue|MachineBtn:jogStop|@click=stopAllJog @contextmenu.prevent= @keydown=onStopKey",
+     "family": [
+      "[group, axes] in extraGroups"
+     ]
     },
     {
      "id": "control:JogStrip.vue|MachineSelect:jogIncrement|@update:modelValue=(v: string | number | undefined) => { if (v != null) emit('update:jogIncrement', Number(v)) }"
@@ -1890,17 +1889,17 @@
     {
      "file": "JogStrip.vue",
      "form": "v-for family",
-     "expr": "(ra, i) in abcAxes"
-    },
-    {
-     "file": "JogStrip.vue",
-     "form": "v-for family",
-     "expr": "(ra, i) in uvwAxes"
+     "expr": "[group, axes] in extraGroups"
     },
     {
      "file": "JogStrip.vue",
      "form": "v-for family",
      "expr": "btn in xyBtns"
+    },
+    {
+     "file": "JogStrip.vue",
+     "form": "v-for family",
+     "expr": "ra in axes"
     },
     {
      "file": "KeyboardTab.vue",
@@ -2498,6 +2497,9 @@
     },
     {
      "id": "inputDef:jogIncrement"
+    },
+    {
+     "id": "inputDef:jogPage"
     },
     {
      "id": "inputDef:jogSpeed"

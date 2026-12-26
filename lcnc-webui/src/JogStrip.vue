@@ -73,6 +73,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "update:jogIncrement", v: number): void;
+  /** Another jog page is shown: a jog still running stops, as on a tab. */
+  (e: "navigate"): void;
 }>();
 
 const can = usePermissions();
@@ -281,9 +283,26 @@ onUnmounted(() => {
 });
 watch([stepOptions, isPortrait, () => props.kinsType, () => props.twpCapable], () => nextTick(measureStep));
 
-// Landscape: two axes of a cluster share a column (see the CSS); a last
-// odd axis keeps a whole one.
-const soloAxis = (n: number, i: number) => n % 2 === 1 && i === n - 1;
+// ─── Pages (operator 2026-12-20 / 26) ───────────────────────
+// One page per axis GROUP the machine has: X Y Z, the rotary axes, U V W —
+// at most six buttons and Stop on each, and never degrees beside
+// millimetres. A machine with X Y Z alone has none. Keyboard and gamepad
+// jog every axis, whichever page is shown. All pages lie in ONE place (the
+// CSS: one grid cell, the hidden ones keep their size), so turning one
+// moves nothing. A machine without the X/Y pad keeps its axes side by side.
+type JogPage = "xyz" | "abc" | "uvw";
+const extraGroups = computed(() => ([["abc", abcAxes.value], ["uvw", uvwAxes.value]] as const).filter(g => g[1].length > 0));
+const paged = computed(() => hasXyPad.value && extraGroups.value.length > 0);
+const chosenPage = ref<JogPage>("xyz");
+const page = computed<JogPage>(() => (paged.value && extraGroups.value.some(g => g[0] === chosenPage.value) ? chosenPage.value : "xyz"));
+const pageOptions = computed<ChoiceOption<JogPage>[]>(() => [
+  { value: "xyz", label: zAxis.value ? "X Y Z" : "X Y", gate: "jogPage" },
+  ...extraGroups.value.map(([value, axes]) => ({ value, label: axes.map(a => a.letter).join(" "), gate: "jogPage" as const })),
+]);
+function turnPage(v: JogPage) {
+  emit("navigate");
+  chosenPage.value = v;
+}
 
 // ─── XY grid square sizing (aspect-ratio unreliable in flex) ──
 // Measures the PARENT row (.jogBtns) and applies the same value to both
@@ -434,8 +453,10 @@ function onPadClick(btn: JogDef) {
   if (btn.axis < 0) stopAllJog();
 }
 function onJogKey(btn: JogDef, e: KeyboardEvent) {
-  if (btn.axis >= 0 || (e.key !== "Enter" && e.key !== " ")) return;
-  if (e.repeat) e.preventDefault();
+  if (btn.axis < 0) onStopKey(e);
+}
+function onStopKey(e: KeyboardEvent) {
+  if ((e.key === "Enter" || e.key === " ") && e.repeat) e.preventDefault();
 }
 
 function startJog(btn: JogDef, e: PointerEvent) {
@@ -544,9 +565,11 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
     <!-- Before homing (package E) the head states the joint jog and its cap
          in ITS OWN LINE: never a second one (it moved the buttons in the
          narrow portrait strip) — cut with an ellipsis, the whole in the title. -->
-    <div class="sub row-tight jogHead">Jog<span v-if="jointOn" class="jogNote text-warn" :title="jointJogNote(jointJog)">· {{ jointJogNote(jointJog) }}</span><HelpIcon v-if="jointOn" label="Jogging before homing">{{ jointJogHelp(jointJog) }}</HelpIcon></div>
+    <div class="sub row-tight jogHead">Jog<span v-if="jointOn" class="jogNote text-warn" :title="jointJogNote(jointJog)">· {{ jointJogNote(jointJog) }}</span><HelpIcon v-if="jointOn" label="Jogging before homing">{{ jointJogHelp(jointJog) }}</HelpIcon>
+      <ChoiceGroup v-if="paged" class="pageChoice" label="Jog axes" activation="auto" :options="pageOptions" :modelValue="page" @choose="turnPage" /></div>
     <div class="jogContent row-sections">
-      <div ref="jogBtnsRef" class="jogBtns row-sections">
+      <div class="jogPages" :class="paged ? 'paged' : 'row-sections'">
+      <div ref="jogBtnsRef" class="jogBtns row-sections" :class="{ pageOff: page !== 'xyz' }">
         <div v-if="hasXyPad" class="xyWrap" :style="xySize ? { width: xySize + 'px', height: xySize + 'px' } : undefined">
           <div class="xyGrid">
             <MachineBtn
@@ -573,7 +596,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
           </div>
         </div>
 
-        <div v-if="zAxis" class="axisCol zCol" :class="{ zTall: abcAxes.length > 0 && uvwAxes.length > 0, zOnly: abcAxes.length === 0 && uvwAxes.length === 0 }">
+        <div v-if="zAxis" class="axisCol zCol" :class="{ zOnly: hasXyPad }">
           <MachineBtn
             type="jog"
             :disabled="!!heldAxisRefusal(zAxis.index, 1)"
@@ -607,10 +630,10 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
             @contextmenu.prevent
           ><span v-if="jointMark(zAxis.index) != null" class="cornerLabel" aria-hidden="true">J{{ jointMark(zAxis.index) }}</span><div class="jogInner jogZDown"><ArrowDown class="jogIcon" /><span class="jogLabel">Z-</span></div></MachineBtn>
         </div>
-
-        <!-- ABC axes (rotary — use angularJogVel), tight cluster -->
-        <div v-if="abcAxes.length > 0" class="axisCluster">
-          <div v-for="(ra, i) in abcAxes" :key="ra.letter" class="axisCol" :class="{ solo: soloAxis(abcAxes.length, i) }">
+      </div>
+      <!-- the other groups: rotary axes with the angular speed, U V W with the linear one -->
+      <div v-for="[group, axes] in extraGroups" :key="group" class="jogBtns axisCluster" :class="{ pageOff: paged && page !== group }">
+          <div v-for="ra in axes" :key="ra.letter" class="axisCol">
             <MachineBtn
               type="jog"
               :disabled="!!heldAxisRefusal(ra.index, 1)"
@@ -620,7 +643,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
               class="jogBtn"
               data-press-owned
               :active="activeJogKeys.has(ra.letter + '+')"
-              @pointerdown.prevent="startAxisJog(ra.index, 1, angularJogVel, $event)"
+              @pointerdown.prevent="startAxisJog(ra.index, 1, ra.kind === 'rotary' ? angularJogVel : jogVel, $event)"
               @pointerup.prevent="stopAxisJog(ra.index, 1, $event)"
               @pointercancel.prevent="stopAxisJog(ra.index, 1, $event)"
               @pointerleave.prevent="stopAxisJog(ra.index, 1, $event)"
@@ -636,7 +659,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
               class="jogBtn"
               data-press-owned
               :active="activeJogKeys.has(ra.letter + '-')"
-              @pointerdown.prevent="startAxisJog(ra.index, -1, angularJogVel, $event)"
+              @pointerdown.prevent="startAxisJog(ra.index, -1, ra.kind === 'rotary' ? angularJogVel : jogVel, $event)"
               @pointerup.prevent="stopAxisJog(ra.index, -1, $event)"
               @pointercancel.prevent="stopAxisJog(ra.index, -1, $event)"
               @pointerleave.prevent="stopAxisJog(ra.index, -1, $event)"
@@ -644,45 +667,9 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
               @contextmenu.prevent
             ><span v-if="jointMark(ra.index) != null" class="cornerLabel" aria-hidden="true">J{{ jointMark(ra.index) }}</span><div class="jogInner jogZDown"><ArrowDown class="jogIcon" /><span class="jogLabel">{{ ra.letter }}-</span></div></MachineBtn>
           </div>
-        </div>
-
-        <!-- UVW axes (secondary linear — use jogVel), tight cluster -->
-        <div v-if="uvwAxes.length > 0" class="axisCluster">
-          <div v-for="(ra, i) in uvwAxes" :key="ra.letter" class="axisCol" :class="{ solo: soloAxis(uvwAxes.length, i) }">
-            <MachineBtn
-              type="jog"
-              :disabled="!!heldAxisRefusal(ra.index, 1)"
-              :reason="heldAxisRefusal(ra.index, 1)"
-              :aria-description="jointDescription(ra.index)"
-              :variant="dirVariant(ra.index, 1)"
-              class="jogBtn"
-              data-press-owned
-              :active="activeJogKeys.has(ra.letter + '+')"
-              @pointerdown.prevent="startAxisJog(ra.index, 1, jogVel, $event)"
-              @pointerup.prevent="stopAxisJog(ra.index, 1, $event)"
-              @pointercancel.prevent="stopAxisJog(ra.index, 1, $event)"
-              @pointerleave.prevent="stopAxisJog(ra.index, 1, $event)"
-              @pointermove="slideOffCheck"
-              @contextmenu.prevent
-            ><span v-if="jointMark(ra.index) != null" class="cornerLabel" aria-hidden="true">J{{ jointMark(ra.index) }}</span><div class="jogInner jogZUp"><ArrowUp class="jogIcon" /><span class="jogLabel">{{ ra.letter }}+</span></div></MachineBtn>
-            <MachineBtn
-              type="jog"
-              :disabled="!!heldAxisRefusal(ra.index, -1)"
-              :reason="heldAxisRefusal(ra.index, -1)"
-              :aria-description="jointDescription(ra.index)"
-              :variant="dirVariant(ra.index, -1)"
-              class="jogBtn"
-              data-press-owned
-              :active="activeJogKeys.has(ra.letter + '-')"
-              @pointerdown.prevent="startAxisJog(ra.index, -1, jogVel, $event)"
-              @pointerup.prevent="stopAxisJog(ra.index, -1, $event)"
-              @pointercancel.prevent="stopAxisJog(ra.index, -1, $event)"
-              @pointerleave.prevent="stopAxisJog(ra.index, -1, $event)"
-              @pointermove="slideOffCheck"
-              @contextmenu.prevent
-            ><span v-if="jointMark(ra.index) != null" class="cornerLabel" aria-hidden="true">J{{ jointMark(ra.index) }}</span><div class="jogInner jogZDown"><ArrowDown class="jogIcon" /><span class="jogLabel">{{ ra.letter }}-</span></div></MachineBtn>
-          </div>
-        </div>
+          <MachineBtn v-if="paged" type="jogStop" variant="danger" class="jogBtn pageStop" @keydown="onStopKey" @click="stopAllJog" @contextmenu.prevent
+            ><div class="jogInner"><Square class="jogIcon" /><span class="jogLabel">Stop</span></div></MachineBtn>
+      </div>
       </div>
 
       <!-- Step, mode and frame: connected rows in ONE column (operator
@@ -778,14 +765,17 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
   height: 100%;
   min-width: 50px;
 }
-/* Axis columns inside one cluster (ABC / UVW) sit tight — matching the
-   vertical gap between their +/- buttons; the wider row-sections gap of
-   .jogBtns separates pad | Z | ABC | UVW. Not row-tight: that utility
+/* The pages lie in ONE grid cell, stretched to it: the largest gives the
+   place its size and none moves anything when it comes (nor does a hidden
+   one take a press, the focus or a name: visibility, not opacity). */
+.jogPages { align-self: stretch; }
+.jogPages.paged { display: grid; grid-template: minmax(0, 1fr) / auto; }
+.jogPages.paged > .jogBtns { grid-area: 1 / 1; }
+.pageOff { visibility: hidden; }
+.pageChoice { margin-left: auto; }
+/* U V W or the rotary axes: a column each. Not row-tight: that utility
    centers items, these must stretch. */
-.axisCluster {
-  display: flex;
-  gap: var(--gap-controls);
-}
+.axisCluster { display: flex; gap: var(--gap-controls); }
 /* No aspect-ratio on the buttons: they fill their grid cells. The cells
    are square because the WRAP is square (aspect-ratio / JS above) — a
    button-level ratio would underfill any transiently non-square cell
@@ -830,24 +820,14 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
   line-height: 1;
 }
 
-/* ── Landscape: two rotary / UVW axes share a column (operator 2026-10-01:
-   "so, dass A+ A- den Platz von heute nur A+ einnimmt … jeden Button
-   splitten — das gibt mehr Platz; X, Y, Z können bleiben"): an axis takes
-   HALF a column, its + over its −, the next axis below — a cluster needs
-   half the columns. The cluster is a four-row grid filled down the
-   columns, the axis columns dissolve into it; a last odd axis keeps the
-   whole column (alone it frees nothing). A half-height button puts its
-   arrow beside the letter. Portrait keeps its own grid below. ── */
+/* ── Landscape: a page is three rows — +, Stop across, − — and a column
+   per axis; the axis columns dissolve into it. ── */
 @media (orientation: landscape) {
-  .axisCluster {
-    display: grid;
-    grid-auto-flow: column;
-    grid-template-rows: repeat(4, minmax(0, 1fr));
-    grid-auto-columns: minmax(50px, auto);
-  }
-  .axisCluster > .axisCol { display: contents; }
-  .axisCluster > .axisCol.solo > .jogBtn { grid-row: span 2; }
-  .axisCluster > .axisCol:not(.solo) .jogInner { flex-direction: row; }
+  .paged > .axisCluster { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .paged > .axisCluster > .axisCol { display: contents; }
+  .paged > .axisCluster > .axisCol > :first-child { grid-row: 1; }
+  .paged > .axisCluster > .axisCol > :last-child { grid-row: 3; }
+  .paged > .axisCluster > .pageStop { grid-area: 2 / 1 / auto / -1; }
 }
 
 /* ── Choice column: the step row's measure takes no space ── */
@@ -879,21 +859,19 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
      see the isPortrait watcher), so this rule is the only width source. */
   .xyWrap   { flex: 0 0 100%; width: 100%; aspect-ratio: 1; height: auto; }
 
-  /* Axis area below the pad: 4 equal columns — Z leftmost at the same
-     width as the others, ABC / UVW pairs fill columns 2-4 (one band row
-     per cluster; clusters dissolve via display:contents). Full width
-     used, no ragged leftover. */
+  .jogPages { display: grid; grid-template: auto / minmax(0, 1fr); }
   .jogBtns  { display: grid; grid-template-columns: repeat(4, 1fr); }
   .xyWrap   { grid-column: 1 / -1; }
-  .axisCluster { display: contents; }
   /* Arrow + label + button padding need more than the former fixed 48px.
      Let content set the row floor so both enabled and explained/disabled
      buttons fit without clipping the arrow or the axis letter. */
   .axisCol  { height: auto; grid-template-rows: repeat(2, minmax(48px, auto)); min-width: 0; }
-  /* Both ABC and UVW present → Z spans both band rows (Z+ / Z- each get
-     a full band, single-column width) */
-  .zCol.zTall { grid-column: 1; grid-row: 2 / span 2; grid-template-rows: 1fr 1fr; }
-  /* No extra axes at all → Z pair spans the full width */
+  /* A page: Z's pair in one row under the pad; the other groups a row per
+     axis, − left and + right, Stop below. */
+  .paged .zCol, .paged > .axisCluster > .axisCol { grid-template: minmax(48px, 1fr) / 1fr 1fr; }
+  .paged .axisCol > :first-child { order: 2; }
+  .paged > .axisCluster { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); align-self: stretch; }
+  /* The Z pair spans the pad's width */
   .zCol.zOnly { grid-column: 1 / -1; }
 }
 </style>

@@ -113,7 +113,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["display", "the camera picture-in-picture: position, size, minimize, close — the free `camera` section"],
   // ── ChoiceGroup.vue ──
   "ChoiceGroup.vue|MachineChoice:{o.gate}|@choose=el => choose(o, el)":
-    ["internal", "each option carries its own catalog gate (task mode: modeSelect/idle, frame: jogFrame/planeFrame, WCS: wcsSelect/probe; the jog step: jogIncrement, a free preselection)"],
+    ["internal", "each option carries its own catalog gate (task mode: modeSelect/idle, frame: jogFrame/planeFrame, WCS: wcsSelect/probe; the jog step and the jog page: jogIncrement, jogPage, free preselections)"],
   // ── DebugTab.vue ──
   "DebugTab.vue|MachineBtn:inline|@click=downloadTimingCsv":
     ["read", "downloads the timing CSV: reading"],
@@ -233,6 +233,8 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   // ── JogStrip.vue ──
   "JogStrip.vue|MachineBtn:{btn.axis < 0 ? 'jogStop' : 'jog'}|@click=onPadClick(btn) @contextmenu.prevent= @keydown=onJogKey(btn, $event) @pointercancel.prevent=stopJog(btn, $event) @pointerdown.prevent=startJog(btn, $event) @pointerleave.prevent=stopJog(btn, $event) @pointermove=slideOffCheck @pointerup.prevent=stopJog(btn, $event)":
     ["stop", "the jog pad: the centre Stop is a stop (jogStop, no arm) by pointer and by Enter / Space (R213 BG-29); every direction is `jog` (armed + homed), no keyboard jog"],
+  "JogStrip.vue|MachineBtn:jogStop|@click=stopAllJog @contextmenu.prevent= @keydown=onStopKey":
+    ["stop", "the Stop of the pages with the rotary axes or U V W, the pad's own twin (BG-08)"],
   "JogStrip.vue|MachineSelect:jogIncrement|@update:modelValue=(v: string | number | undefined) => { if (v != null) emit('update:jogIncrement', Number(v)) }":
     ["local", "a preselection for the NEXT jog (BG-05): no command; a running jog keeps its start values"],
   "JogStrip.vue|div|@focusin=onStepFocusin @focusout=onStepFocusout @keydown=onStepKeydown @pointerdown=holdStep":

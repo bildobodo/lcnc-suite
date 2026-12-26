@@ -348,6 +348,7 @@ export const INPUT_DEFS = {
   // the values it started with.
   jogSpeed:        { gate: 'always',   mono: true, align: 'right' },
   jogIncrement:    { gate: 'always',   mono: true, align: 'right' },
+  jogPage:         { gate: 'always' },                       // which axes the jog buttons show: moves nothing
   jogWheel:        { gate: 'jog' },
   jogAxis:         { gate: 'jog' },
   mdiText:         { gate: 'always' },

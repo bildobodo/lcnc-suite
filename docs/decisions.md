@@ -13571,3 +13571,17 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What a dropped picture leaves behind (Codex R835).** The dropped cycle had already put a row into the table of the fixtures, with the old connection's number and the new one's offset: G54 showed G55's X in the pictures that followed. Every field of a poll now comes from the one status channel it polled, and the row is kept only while that channel is the published connection's. The same holds for the rows read from the parameter file (Codex R836): a read begun for the old connection brings neither rows nor a time, and the new connection reads for itself while the old read still stands.
 
 **Tests.** `test_status_one_link.py`, `test_status_runtime.py`.
+
+## 2026-12-26 — The jog buttons come in pages, one per axis group (operator)
+
+**What was open.** On a machine with rotary axes the jog buttons stood in half-height pairs beside the pad: small under a finger, and degrees next to millimetres.
+
+**Decision (operator, 2026-12-20 and 26).** One page per group the machine has: X Y Z, the rotary axes, U V W. Never more than six buttons and Stop on a page. A machine with X Y Z alone stays as it was. Turning a page stops a jog that still runs. Keyboard and gamepad reach every axis whatever is shown.
+
+**In one place.** All pages share one spot sized by the largest; the hidden ones are there and invisible. Measuring the first page and giving the others its size was the draft, and it would have been one more thing to be late.
+
+**Rejected.** Rotary axes and U V W on one page: twelve buttons on nine axes. Keeping the page per machine in the settings: X Y Z after a reload is what one expects.
+
+**What changes for the operator.** On the milling machine nothing: it has three axes.
+
+**Tests.** `jog-pages.spec.ts`.

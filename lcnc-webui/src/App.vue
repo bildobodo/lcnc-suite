@@ -827,7 +827,7 @@ function openMdiSession() {
 // A tab switch is never a machine action — but a jog still running (a jog
 // key held while a tab is clicked) stops (design wave D3). Only then:
 // stopAllJog sends jog_stop per axis whenever jogging is allowed. The main
-// tab AND the Probing procedure (grid or narrow select) — the procedure used
+// tab, the jog strip's page AND the Probing procedure (grid or narrow select) — the procedure used
 // to keep jogging until the keyup (implementation review round 4, UI-DI11).
 function stopJogOnNavigation() {
   if (keyboardJogActive.value || activeJogKeys.size > 0) stopAllJog();
@@ -3275,6 +3275,7 @@ watch(viewerGcode, (newGcode) => {
         :limitState="limitState"
         :moveOff="moveOff"
         @update:jogIncrement="jogIncrement = $event"
+        @navigate="stopJogOnNavigation"
         :controllerError="controllerError"
         :modeAct="setTaskMode"
       />
