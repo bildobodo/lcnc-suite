@@ -31,7 +31,7 @@ import type { SurfaceMap } from "./surfaceMap";
 import { mapHeights, signedZ } from "./surfaceMapView";
 import type { WcsTableRow } from "./viewer/wcsEpochs";
 import { GUIDE_LABELS, GUIDE_STEPS, covers, cutterIn, depthNote, guideStart, guideStates, zeroKey, type GuideFacts, type GuideStep } from "./surfaceGuide";
-import { keptZero } from "./surfaceKept";
+import { keptZero, scanZero } from "./surfaceKept";
 import { toolOffsetWarning } from "./viewer/toolOffsetState";
 import { dragStep, fitRect, gridRefusal, type GridJob, type GridRect } from "./surfaceGrid";
 import { programCuts, type ProgramAnswer } from "./surfaceProgram";
@@ -150,16 +150,24 @@ async function readPoints() {
   }
 }
 watch(() => run.value && `${run.value.n} ${run.value.v}`, () => { void readPoints(); }, { immediate: true });
+watch([run, keyNow], () => {
+  const r = run.value;
+  if (r?.state === "running" && scanZero.value?.n !== r.n) scanZero.value = { n: r.n, key: keyNow.value };
+}, { immediate: true });
 /** Where the last scan touched nothing, in the zero it ran in: the Grid step
- *  shows it while the grid is changed — until another scan, or another zero. */
-const missedRun = shallowRef<{ n: string; key: string | null; at: [number, number][] } | null>(null);
+ *  shows it while the grid is changed — until another scan, or another zero.
+ *  Not after a reload, nor for a scan this page did not see run. */
+const missedRun = shallowRef<{ n: string; at: [number, number][] } | null>(null);
 watch([points, run], () => {
   const r = run.value, p = points.value;
   if (r?.state !== "stopped" || p?.n !== r.n || !p.missed.length) return;
   const g = r.grid;
-  missedRun.value = { n: r.n, key: keyNow.value, at: p.missed.map(([c, l]) => [g.x0 + c * (g.x1 - g.x0) / (g.nx - 1), g.y0 + l * (g.y1 - g.y0) / (g.ny - 1)]) };
+  missedRun.value = { n: r.n, at: p.missed.map(([c, l]) => [g.x0 + c * (g.x1 - g.x0) / (g.nx - 1), g.y0 + l * (g.y1 - g.y0) / (g.ny - 1)]) };
 });
-const missedAt = computed(() => { const m = missedRun.value; return m && m.n === scanRun.value?.n && m.key === keyNow.value ? m.at : []; });
+const missedAt = computed(() => {
+  const m = missedRun.value, z = scanZero.value;
+  return m && m.n === scanRun.value?.n && z?.n === m.n && z.key !== null && z.key === keyNow.value ? m.at : [];
+});
 onUnmounted(() => { clearTimeout(again); asking?.abort(); asking = null; });
 /** The heights are chosen for another scan: their picture, not the last one's points. */
 const heightsFor = ref<string | null>(null);

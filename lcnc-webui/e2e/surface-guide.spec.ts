@@ -298,6 +298,19 @@ test("a scan as it runs: its points, how long, the missed ones — and an old ma
   await expect(crosses).toHaveCount(0);
   await ctl({ op: "status_delta", data: { g5x_offset: [505, 510, -30, 0, 0, 0, 0, 0, 0] } });
   await xMax(50);
+  await expect(crosses).toHaveCount(1);
+  // … nor when the zero was moved while another procedure was shown
+  const zero = (y: number) => ctl({ op: "status_delta", data: { g5x_offset: [505, y, -30, 0, 0, 0, 0, 0, 0] } });
+  for (const [y, n] of [[511, 0], [510, 1]] as const) {
+    await side(page).getByRole("tab", { name: "Outside", exact: true }).click();
+    await expect(side(page).locator(".surfaceGuide")).toHaveCount(0);
+    await zero(y);
+    await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
+    await step(page, "4 Scan").click();
+    await expect(picture.locator(".missedPoint"), "the scan's own picture has them in any zero").toHaveCount(1);
+    await step(page, "3 Grid").click();
+    await expect(crosses, `Y zero ${y}`).toHaveCount(n);
+  }
   // it made the map
   await frame({ n: "g.2", v: 0, state: "done", done: 20 });
   await expect(step(page, "4 Scan").getByRole("img", { name: "done" })).toBeVisible();
