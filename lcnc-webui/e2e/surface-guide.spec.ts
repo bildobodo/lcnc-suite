@@ -176,6 +176,21 @@ test("Grid: Fit to Program frames the loaded program's cuts; without one it says
   await expect(button(page, "Fit to Program")).toBeDisabled();
 });
 
+test("a program that runs past the map is said on the step row, whichever step is open", async ({ page }) => {
+  const SMALL = { scanX0: 0, scanX1: 20, scanY0: 0, scanY1: 20 };
+  await open(page, { tool_number: 5, g5x_offset: Array(9).fill(0) }, SMALL, MAP);
+  const grid = (mark: string) => step(page, "3 Grid").getByRole("img", { name: mark });
+  await expect(chosen(page)).toContainText("5 Cut");
+  await expect(grid("done"), "no program: the map stands for itself").toBeVisible();
+  await ctl({ op: "loadGcode" });
+  await expect(grid("needs attention"), "the Grid step was never opened").toBeVisible();
+  await expect(chosen(page), "no step changes by itself").toContainText("5 Cut");
+  // … and opened anew the guide begins there
+  await side(page).getByRole("tab", { name: "Outside", exact: true }).click();
+  await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
+  await expect(chosen(page)).toContainText("3 Grid");
+});
+
 test("a grid that makes no scan says so and goes no further", async ({ page }) => {
   await open(page, { tool_number: 99 }, { scanX0: 50, scanX1: 10 });
   await step(page, "3 Grid").click();
