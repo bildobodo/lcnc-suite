@@ -285,6 +285,33 @@ class Compensation :
 		return compensation
 
 
+	def correct(self, s) :
+		"""Z's correction for where the machine stands now. The scale before the
+		counts: motion moves by a CHANGE of the counts times the scale it finds
+		beside it, once."""
+		fadeHeight = self.h["fade-height"]
+		zPos = self.h["z-pos"]
+		
+		if fadeHeight == 0 :
+			compScale = 1
+		elif zPos < fadeHeight :
+			compScale = (fadeHeight - zPos)/fadeHeight
+			if compScale > 1 :
+				compScale = 1
+		else :
+			compScale = 0
+			
+		if s.task_state == linuxcnc.STATE_ON :
+			# get the compensation if machine power is on, else set to 0
+			# otherwise we loose compensation eoffset if machine power is cycled 
+			# when compensation is enable
+			compensation = self.compensate(s)
+			self.h["scale"] = self.scale
+			self.h["counts"] = compensation * compScale
+		else :
+			self.h["counts"] = 0
+
+
 	def run(self) :
 		import hal
 		
@@ -433,8 +460,10 @@ class Compensation :
 						print("	Compensation map loaded, grid-version=%d" % self.h["grid-version"], flush=True)
 					PrevResolution = self.h['resolution']
 					prevMethod = currentMethod
-					# Up FIRST, then the answer: whoever reads "answered, with a map"
-					# finds the enable up - there is no ON answered and still to come.
+					# Up FIRST, then the first correction, then the answer: whoever
+					# reads "answered, with a map" finds the enable up and Z on its
+					# way - there is no ON answered and still to come, and a Z that
+					# stands after the answer stands at its value (comp_proof.py).
 					# Asked here, behind the load: that may have taken seconds
 					if not self.h["enable-out"] and not self.rise(s, halted):
 						print("[COMP] a program is running - not switched on", flush=True)
@@ -442,6 +471,10 @@ class Compensation :
 						refused, currentState = True, States.IDLE
 						continue
 					if not applied:
+						# a drain this ON interrupted left it set: under it no
+						# correction moves Z
+						self.h["clear"] = 0
+						self.correct(s)
 						self.answer(req, self.mapId or 0)
 
 					# transition to RUNNING state
@@ -458,28 +491,8 @@ class Compensation :
 							currentState = States.LOADMAP
 							continue
 
-						fadeHeight = self.h["fade-height"]
-						zPos = self.h["z-pos"]
-						
-						if fadeHeight == 0 :
-							compScale = 1
-						elif zPos < fadeHeight :
-							compScale = (fadeHeight - zPos)/fadeHeight
-							if compScale > 1 :
-								compScale = 1
-						else :
-							compScale = 0
-							
-						if s.task_state == linuxcnc.STATE_ON :
-							# get the compensation if machine power is on, else set to 0
-							# otherwise we loose compensation eoffset if machine power is cycled 
-							# when compensation is enable
-							compensation = self.compensate(s)
-							self.h["counts"] = compensation * compScale
-							self.h["scale"] = self.scale
-						else :
-							self.h["counts"] = 0
-						
+						self.correct(s)
+
 					else :
 						# transition to RESET state (another ON: it brings its own map)
 						currentState = States.RESET

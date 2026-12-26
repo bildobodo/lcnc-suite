@@ -2651,6 +2651,10 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   question for it (`compensation-halted`), only paused. A program that started meanwhile: not switched on, and that ON
   is over. `compensation.rising` is up around the look and the step, so a program that starts between the two finds it
   up, however long the process is held there. The word `legacy` rises at idle only as well.
+  Before the answer it also writes the first correction (`correct`: the scale, then the counts — motion takes a change
+  of the counts once, with the scale it finds beside it): the proof waits for a Z that stands still, and between an
+  answer and a correction still to be written Z stands still too. A drain's clear pulse the ON interrupted is taken
+  down first; under it no count moves Z.
 - **While an ON is on its way nothing starts** (`_comp_coming`, policy `_R_COMP_SETTLED`: "Compensation switching on —
   wait, or switch it off"): a start would run without the correction asked for or measure a tool under it, and a zero
   taken then would be off by it. It is part of `ready`, `run`, `machineFrame`, `goZero`, Step from idle and of every

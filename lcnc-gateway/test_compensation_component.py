@@ -306,22 +306,38 @@ def written(c):
 
     class Watched(c.hal.__class__):
         def __setitem__(self, k, v):
-            if k in ("map-on", "on-done", "on-count", "enable-out", "rising") and (k != "enable-out" or v != self[k]):
+            if k in ("map-on", "on-done", "on-count", "enable-out", "rising", "scale", "counts") and (k != "enable-out" or v != self[k]):
                 order.append((k, bool(v)))
             plain(self, k, v)
     return order, lambda: setattr(c.hal, "__class__", Watched)
 
 
 def test_it_is_up_before_it_is_answered_and_the_answer_is_of_one_number(comp):
-    """Whoever reads "answered, with a map" finds the enable up: no ON is
-    answered and still to come (Codex R825 MT-I315). And whoever finds the same
-    number before and after the map read one answer."""
+    """Whoever reads "answered, with a map" finds the enable up and the first
+    correction written: no ON is answered and still to come (Codex R825
+    MT-I315), and a Z that stands after the answer is not one that has yet to
+    begin. The scale before the counts: motion takes a change of the counts
+    once. And whoever finds the same number before and after the map read one
+    answer."""
     c = comp()
     c.write(MACHINE + PLANE)
+    c.stat.actual_position = (110.0, 210.0) + (0.0,) * 7
     order, watch = written(c)
     c.run(watch, on(c), lambda: None)
-    assert order[:7] == [("rising", True), ("enable-out", True), ("on-count", True), ("rising", False),
+    order = order[order.index(("rising", True)):]
+    assert order[:9] == [("rising", True), ("enable-out", True), ("on-count", True), ("rising", False), ("scale", True), ("counts", True),
                          ("on-done", False), ("map-on", True), ("on-done", True)]
+
+
+def test_an_on_that_interrupts_a_drain_moves_z_again(comp):
+    """The drain's clear pulse was still up when the new ON came: under it Z
+    stays at 0 while everything says "on"."""
+    c, seen = comp(), []
+    c.write(MACHINE + PLANE)
+    c.stat.actual_position = (110.0, 210.0) + (0.0,) * 7
+    c.run(lambda: (on(c)(), c.hal.__setitem__("eoffset", 1.0)), on(c),
+          lambda: seen.append((c.hal["clear"], c.hal["counts"], c.hal["enable-out"], c.hal["on-done"] == c.number)))
+    assert seen == [(0, 1000.0, 1, True)]
 
 
 @pytest.mark.parametrize("halted, interp, paused, up", [
