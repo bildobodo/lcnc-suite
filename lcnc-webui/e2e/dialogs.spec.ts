@@ -424,7 +424,7 @@ const ROWS: Row[] = [
       await page.getByRole("tab", { name: "Probing", exact: true }).click();
       await page.getByRole("tab", { name: "Surface", exact: true }).click();
       await page.getByRole("tab", { name: "5 Cut" }).click();
-      const trigger = page.getByRole("button", { name: "Turn On", exact: true });
+      const trigger = page.locator(".sidePane").getByRole("button", { name: "Enable", exact: true });
       await trigger.click();
       return trigger;
     },

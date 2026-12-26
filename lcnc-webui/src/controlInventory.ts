@@ -403,7 +403,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["gatedInHandler", "a corner is drawn and dragged only under the scan fields' own gate (armed)"],
   "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'zero'":
     ["nav", "opens a step of the guided surface map"],
-  "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'grid'":
+  "SurfaceGuide.vue|MachineBtn:guideNext|@click=keepZero":
     ["nav", "opens a step of the guided surface map"],
   "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'scan'":
     ["nav", "opens a step of the guided surface map"],

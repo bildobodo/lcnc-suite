@@ -72,6 +72,35 @@ test("a press opens a step and sends nothing; the focus stays in the view", asyn
   expect(await cmds("jog_cont", "jog_incr", "jog_stop", "mdi", "probe_run", "surface_scan_run", "tool_change", "set_params", "save_settings", "set_compensation")).toEqual([]);
 });
 
+test("Keep Zero holds for that zero alone; a map can be used without the probe's steps", async ({ page }) => {
+  await open(page, { tool_number: 99 }, {}, MAP);
+  const kept = step(page, "2 Zero").getByRole("img", { name: "done" });
+  await expect(kept, "a scan proves no zero").toHaveCount(0);
+  await step(page, "2 Zero").click();
+  await button(page, "Keep Zero").click();
+  await expect(kept).toBeVisible();
+  await side(page).getByRole("tab", { name: "Outside", exact: true }).click();
+  await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
+  await expect(kept, "the view came back").toBeVisible();
+  await ctl({ op: "status_delta", data: { g5x_offset: [505.01, 510, -30, 0, 0, 0, 0, 0, 0] } });
+  await expect(kept, "X moved: another zero").toHaveCount(0);
+  await step(page, "1 Probe").click();
+  await button(page, "Use the Map").click();
+  await expect(chosen(page)).toContainText("5 Cut");
+});
+
+test("Probe and Cut show the input and the length the tool really has", async ({ page }) => {
+  await open(page, { tool_number: 99, probe_input: false }, {}, MAP);
+  await step(page, "1 Probe").click();
+  const touched = side(page).locator(".picture").getByText("Touched", { exact: true });
+  await expect(touched).toHaveCount(0);
+  await ctl({ op: "status_delta", data: { probe_input: true } });
+  await expect(touched).toBeVisible();
+  await step(page, "5 Cut").click();
+  await ctl({ op: "status_delta", data: { tool_number: 5, tool_length: 0 } });
+  await expect(side(page).getByText("No length", { exact: true })).toBeVisible();
+});
+
 test("Zero: the corner is probed with Auto Zero for this job alone — and only with the probe in the spindle", async ({ page }) => {
   await installHoldClock(page);
   await open(page, {}, { autoZero: false, wcoRotation: 1 });
@@ -136,7 +165,11 @@ test("Grid: Fit to Program frames the loaded program's cuts; without one it says
   await step(page, "3 Grid").click();
   await ctl({ op: "loadGcode" });
   await expect(side(page).locator(".gridPicture").getByText("Program", { exact: true })).toBeVisible();
+  await expect(button(page, "Fit to Program"), "the program runs out of the grid: this comes first").toHaveClass(/primary/);
+  await expect(button(page, "Next")).not.toHaveClass(/primary/);
   await button(page, "Fit to Program").click();
+  await expect(button(page, "Next")).toHaveClass(/primary/);
+  await expect(step(page, "3 Grid").getByRole("img", { name: "done" })).toBeVisible();
   for (const [n, v] of [["X Min", "0"], ["X Max", "100"], ["Y Min", "0"], ["Y Max", "101"]] as const)
     await expect(side(page).getByLabel(n, { exact: true }), n).toHaveValue(v);
   await ctl({ op: "raw", frame: { type: "viewer_gcode", data: null } });

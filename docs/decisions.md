@@ -13450,7 +13450,9 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Decision (operator, 2026-12-20 and 2026-12-26).** A guided view with graphics that explain themselves and no long texts; it is the normal view, not a second one. The grid is set by dragging its corners or by its fields. Safe Z and Probe Depth stand before the start of the scan, because a Safe Z that is too low drives the probe into a clamp. Method, Show Surface and Reload Data are in More.
 
-**What holds it.** A step is marked by what the machine shows. Zero has no mark until a scan was made under it: nothing else proves that a zero belongs to the part on the table. No step starts another one.
+**What holds it.** A step is marked by what the machine shows. The zero alone is the operator's word ("Keep Zero"): nothing measures that a zero belongs to the part on the table, not even a scan made under it. The word is for exactly that zero and ends when it moves. No step starts another one.
+
+**After the first walk by somebody who did not know the software** (2026-12-26, eleven of twelve guesses right): the program's cuts outside the grid are marked and fitting the grid comes first; the pictures say when the probe touches and where it may stand; the map shows its heights; a map can be used without going through the probe's steps; "Next" has an arrow, so it does not look like a button that moves the machine.
 
 **Rejected.** A wizard that leads on by itself: every step here can move the machine. A switch for the compensation: two people who did not know the software read the green "Compensation On" as the state, so the state stands in the picture and the button says what it does. Marking a step done at a press.
 

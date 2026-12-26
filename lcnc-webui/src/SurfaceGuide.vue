@@ -5,6 +5,7 @@
 // time, and none starts the next by itself. The scan's values, the jobs and
 // the compensation stay the panel's own — this only shows and asks.
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { ChevronRight } from "lucide-vue-next";
 import MachineBtn from "./MachineBtn.vue";
 import MachineInput from "./MachineInput.vue";
 import FormField from "./FormField.vue";
@@ -25,7 +26,9 @@ import type { ProbeDefaults } from "./defaults";
 import type { FieldState } from "./fieldState";
 import type { SurfaceMap } from "./surfaceMap";
 import type { WcsTableRow } from "./viewer/wcsEpochs";
-import { GUIDE_LABELS, GUIDE_STEPS, cutterIn, depthNote, guideStart, guideStates, type GuideFacts, type GuideStep } from "./surfaceGuide";
+import { GUIDE_LABELS, GUIDE_STEPS, covers, cutterIn, depthNote, guideStart, guideStates, zeroKey, type GuideFacts, type GuideStep } from "./surfaceGuide";
+import { keptZero } from "./surfaceKept";
+import { toolOffsetWarning } from "./viewer/toolOffsetState";
 import { dragStep, fitRect, gridRefusal, type GridJob, type GridRect } from "./surfaceGrid";
 import { programCuts, type ProgramAnswer } from "./surfaceProgram";
 
@@ -46,6 +49,8 @@ const props = defineProps<{
   probeTool: number;
   /** the probe routines are switched on */
   canProbe: boolean;
+  /** the probe's input is up */
+  probeInput: boolean;
 }>();
 /** The panel's own form (one object, one draft). */
 const params = defineModel<Omit<ProbeDefaults, "autoZero">>("params", { required: true });
@@ -70,13 +75,22 @@ const st = computed(() => status.value?.data ?? {});
 const tool = computed<number | null>(() => st.value.tool_number ?? null);
 const g5x = computed<number[] | undefined>(() => st.value.g5x_offset), g92 = computed<number[] | undefined>(() => st.value.g92_offset);
 const zeroAt = computed(() => [0, 1, 2].map(i => g5x.value && g92.value ? g5x.value[i]! + g92.value[i]! : null));
+const fixture = computed<number | null>(() => st.value.g5x_index ?? null);
+const keyNow = computed(() => zeroKey({ fixture: fixture.value, g5x: g5x.value, g92: g92.value, rotation: st.value.rotation_xy ?? null }));
+// The program's answer, and what it is of: it is read in the Grid step alone.
+const program = shallowRef<ProgramAnswer>({ why: "Program not read yet" });
+const readFor = shallowRef<[unknown, string | null]>([null, null]);
+const cuts = computed(() => "cuts" in program.value ? program.value.cuts : null);
+const noFit = computed(() => "why" in program.value ? program.value.why : undefined);
 const facts = computed<GuideFacts>(() => ({
   tool: tool.value, probeTool: props.probeTool, map: props.map, on: props.on,
-  fixture: st.value.g5x_index ?? null, zeroZ: zeroAt.value[2] ?? null,
+  zeroKept: keyNow.value !== null && keyNow.value === keptZero.value,
+  covered: cuts.value && gridRefusal(grid.value) === null && readFor.value[0] === viewerGcode.value && readFor.value[1] === keyNow.value
+    ? covers(grid.value, cuts.value.rect) : null,
   gridWhy: gridRefusal(grid.value), missed: 0,
 }));
 const marks = computed(() => guideStates(facts.value));
-const zeroName = computed(() => facts.value.fixture === null ? NO_VALUE : g5xLabel(facts.value.fixture));
+const zeroName = computed(() => fixture.value === null ? NO_VALUE : g5xLabel(fixture.value));
 const probeIn = computed(() => facts.value.tool === facts.value.probeTool);
 const notProbe = computed(() => tool.value !== null && !probeIn.value ? `T${props.probeTool} is not in the spindle` : undefined);
 
@@ -99,16 +113,14 @@ watch([step, probeIn, () => props.on, () => props.map === null], () => {
 
 // ── The program under the grid ──
 // Read when the program or a zero changes, never per status.
-const program = shallowRef<ProgramAnswer>({ why: "Program not read yet" });
-const zeroKey = computed(() => step.value === "grid"
+const programKey = computed(() => step.value === "grid"
   ? JSON.stringify([g5x.value, g92.value, st.value.rotation_xy, st.value.wcs_table]) : null);
-watch([viewerGcode, zeroKey], () => {
-  if (zeroKey.value === null) return;
+watch([viewerGcode, programKey], () => {
+  if (programKey.value === null) return;
   const live = g5x.value && g92.value ? { g5x: g5x.value, g92: g92.value, rotationDeg: st.value.rotation_xy ?? 0 } : null;
   program.value = programCuts(viewerGcode.value, live, st.value.wcs_table as WcsTableRow[] | undefined);
+  readFor.value = [viewerGcode.value, keyNow.value];
 }, { immediate: true });
-const cuts = computed(() => "cuts" in program.value ? program.value.cuts : null);
-const noFit = computed(() => "why" in program.value ? program.value.why : undefined);
 
 function takeRect(r: GridRect) {
   Object.assign(params.value, { scanX0: r.x0, scanX1: r.x1, scanY0: r.y0, scanY1: r.y1 });
@@ -117,6 +129,21 @@ function takeRect(r: GridRect) {
 const GRID_FIELDS = SCAN_FIELDS.slice(0, 6), HEIGHT_FIELDS = SCAN_FIELDS.slice(6);
 const fields = computed(() => step.value === "grid" ? GRID_FIELDS : step.value === "scan" ? HEIGHT_FIELDS : []);
 const shortDepth = computed(() => depthNote(params.value.scanSafeZ, params.value.scanDepthZ));
+/** The map's own heights over the Z zero: what the compensation will add. */
+const heights = computed(() => {
+  const p = props.surfacePoints;
+  if (!props.map || p?.length !== props.map.points) return null;
+  let lo = Infinity, hi = -Infinity;
+  for (const [, , z] of p) { if (z < lo) lo = z; if (z > hi) hi = z; }
+  return Number.isFinite(lo) && Number.isFinite(hi) ? `Z ${signed(lo)} … ${signed(hi)}` : null;
+});
+const signed = (v: number) => `${v < 0 ? "−" : "+"}${fmtNum(Math.abs(v), inch.value ? 4 : 3)}`;
+const lengthWarn = computed(() => st.value.tool_number ? toolOffsetWarning(st.value) : null);
+const toolLength = computed(() => st.value.tool_length ? `L ${fmtNum(st.value.tool_length, 3)}` : "No length");
+function keepZero() {
+  keptZero.value = keyNow.value;
+  step.value = "grid";
+}
 const count = computed(() => facts.value.gridWhy === null ? `${grid.value.nx * grid.value.ny} points` : NO_VALUE);
 const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 1000)} · ${props.map.points} points` : "No map yet");
 </script>
@@ -138,7 +165,7 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
       <div class="picture">
         <GridPicture v-if="step === 'grid'" :grid="grid" :cuts="cuts" :zero="zeroName" :inch="inch" :editable="can[INPUT_DEFS.scanParam.gate]" @change="takeRect" />
         <GuideScene v-else :scene="step === 'scan' ? 'heights' : step" :tool="tool" :probeTool="probeTool" :on="on"
-                    :safeZ="params.scanSafeZ" :depth="params.scanDepthZ" />
+                    :safeZ="params.scanSafeZ" :depth="params.scanDepthZ" :touched="probeInput" :stepOff="params.stepOffWidth" :maxZ="params.maxZDistance" />
       </div>
 
       <!-- The switched-on state is said in every step -->
@@ -150,7 +177,8 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
       <template v-if="step === 'probe'">
         <div class="acts">
           <MachineBtn v-if="!probeIn" type="toolLoad" variant="primary" :disabled="probing" @click="loadTool(probeTool)">Load T{{ probeTool }}</MachineBtn>
-          <MachineBtn v-else type="guideNext" variant="primary" @click="step = 'zero'">Next</MachineBtn>
+          <MachineBtn v-else type="guideNext" variant="primary" @click="step = 'zero'">Next<ChevronRight :size="16" aria-hidden="true" /></MachineBtn>
+          <MachineBtn v-if="map" type="guideNext" :title="mapLine" @click="step = 'cut'">Use the Map</MachineBtn>
         </div>
       </template>
 
@@ -166,7 +194,7 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
             <MachineBtn type="guideProbe" data-probe-op="probe_z_minus_wco" :disabled="!!notProbe" :reason="notProbe"
                         title="Set Z only" @click="emit('probe', 'z')">Probe Z</MachineBtn>
           </template>
-          <MachineBtn type="guideNext" @click="step = 'grid'">Keep Zero</MachineBtn>
+          <MachineBtn type="guideNext" :disabled="keyNow === null" reason="Zero not read — try again" @click="keepZero">Keep Zero</MachineBtn>
         </div>
       </template>
 
@@ -186,8 +214,8 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
       <template v-if="step === 'grid'">
         <div v-if="facts.gridWhy" class="statusNote warn" role="status">{{ facts.gridWhy }}</div>
         <div class="acts">
-          <MachineBtn type="guideFit" :disabled="!cuts" :reason="noFit" @click="cuts && takeRect(fitRect(cuts.rect, dragStep(inch)))">Fit to Program</MachineBtn>
-          <MachineBtn type="guideNext" variant="primary" :disabled="!!facts.gridWhy" :reason="facts.gridWhy ?? undefined" @click="step = 'scan'">Next</MachineBtn>
+          <MachineBtn type="guideFit" :variant="facts.covered === false ? 'primary' : undefined" :disabled="!cuts" :reason="noFit" @click="cuts && takeRect(fitRect(cuts.rect, dragStep(inch)))">Fit to Program</MachineBtn>
+          <MachineBtn type="guideNext" :variant="facts.covered === false ? undefined : 'primary'" :disabled="!!facts.gridWhy" :reason="facts.gridWhy ?? undefined" @click="step = 'scan'">Next<ChevronRight :size="16" aria-hidden="true" /></MachineBtn>
         </div>
       </template>
 
@@ -205,29 +233,30 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
 
       <template v-if="step === 'scan'">
         <div v-if="shortDepth" class="statusNote warn" role="status">{{ shortDepth }}</div>
-        <div class="between"><b>{{ count }}</b><span class="text-muted">{{ mapLine }}</span></div>
+        <div class="between"><b>{{ count }}</b><span class="text-muted">{{ mapLine }}<template v-if="heights"> · {{ heights }}</template></span></div>
         <div class="acts">
           <MachineBtn type="surfaceScan" :variant="map ? undefined : 'primary'" data-probe-op="surface_scan" :disabled="!!(facts.gridWhy ?? notProbe)"
                       :reason="facts.gridWhy ?? notProbe" @click="emit('scan')">Start Scan</MachineBtn>
-          <MachineBtn v-if="map" type="guideNext" variant="primary" @click="step = 'cut'">Next</MachineBtn>
+          <MachineBtn v-if="map" type="guideNext" variant="primary" @click="step = 'cut'">Next<ChevronRight :size="16" aria-hidden="true" /></MachineBtn>
         </div>
       </template>
 
       <template v-else-if="step === 'cut'">
         <div class="between">
           <b>{{ tool === null ? NO_VALUE : tool === 0 ? "No tool" : `T${tool}` }}<template v-if="tool && probeIn"> · the probe</template></b>
+          <span v-if="tool" class="mono" :class="{ 'text-warn': lengthWarn || !st.tool_length }" :title="lengthWarn?.text">{{ lengthWarn?.text ?? toolLength }}</span>
           <span v-if="on === true && eoffsetZ !== null" class="text-muted mono">Z: {{ fmtNum(eoffsetZ, 4) }}</span>
-          <span class="text-muted">{{ mapLine }}</span>
+          <span class="text-muted">{{ mapLine }}<template v-if="heights"> · {{ heights }}</template></span>
         </div>
         <div v-if="on === true" class="acts">
-          <MachineBtn type="compOff" @click="emit('compensation', false)">Turn Off</MachineBtn>
-          <MachineBtn type="guideNext" variant="primary" @click="emit('openTab', 'program')">Go to Program</MachineBtn>
+          <MachineBtn type="compOff" @click="emit('compensation', false)">Disable</MachineBtn>
+          <MachineBtn type="guideNext" variant="primary" @click="emit('openTab', 'program')">Open Program</MachineBtn>
         </div>
         <div v-else class="acts">
           <MachineBtn type="guideNext" :variant="cutterIn(facts) ? undefined : 'primary'" @click="emit('openTab', 'tools')">Choose Tool</MachineBtn>
           <MachineBtn type="compOn" :variant="cutterIn(facts) ? 'primary' : 'default'" :disabled="!map || on === null"
                       :reason="on === null ? 'Compensation state not read' : 'No complete map — scan first'"
-                      @click="emit('compensation', true)">Turn On</MachineBtn>
+                      @click="emit('compensation', true)">Enable</MachineBtn>
         </div>
       </template>
     </div>
