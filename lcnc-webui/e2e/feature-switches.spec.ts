@@ -108,9 +108,9 @@ test("surface map off with the compensation still on: its state and its OFF stay
     .toHaveText("Surface map is off — the compensation is still on: turn it off here");
   await expect(side(page).getByRole("button", { name: "Start Scan", exact: true })).toHaveCount(0);
   await expect(side(page).getByRole("radiogroup", { name: "Compensation method" })).toHaveCount(0);
-  const toggle = side(page).getByRole("checkbox", { name: "Enable Compensation" });
-  await expect(toggle).toBeChecked();
-  await expect(toggle).toBeEnabled();
+  await expect(side(page).getByRole("tablist", { name: "Surface map steps" })).toHaveCount(0);
+  await expect(side(page).getByText("Compensation: ON", { exact: true })).toBeVisible();
+  await expect(side(page).getByRole("button", { name: "Turn Off", exact: true })).toBeEnabled();
   // off (the status shows it), then left: the view and — nothing else on — the tab go
   await ctl({ op: "status_delta", data: { eoffset_enabled: false } });
   await side(page).getByRole("tab", { name: "Outside", exact: true }).click();
@@ -298,6 +298,7 @@ test("an abort while the take-over is answered leaves nothing to send after it (
   await ctl({ op: "replies", replies: { set_params: "silent" } });   // the answer withheld
   await side(page).getByRole("tab", { name: "Probing", exact: true }).click();
   await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
+  await side(page).getByRole("tab", { name: "3 Grid" }).click();
   await side(page).getByLabel("X Probes", { exact: true }).click();
   const pad = page.locator(".nkStrip");
   await pad.getByRole("button", { name: "9", exact: true }).click();

@@ -73,7 +73,13 @@ export const BUTTON_TYPES = {
   // Surface-map scan: `probe` plus every rotary parked at zero. The map is a
   // machine-Z shim valid only with the tool normal to the mapped surface and
   // the grid aligned to the work, so probing one tilted is directionally wrong.
-  compOff:        { gate: 'idle', variant: 'default', size: 'md' },
+  // the guided surface map (SurfaceGuide.vue): ON needs every rotary at zero;
+  // OFF stays open at idle, also while an ON is on its way, which closes `ready`
+  compOn:         { gate: 'surfaceComp', variant: 'primary', size: 'md', whileProbing: true },
+  compOff:        { gate: 'idle',     variant: 'default', size: 'md', whileProbing: true },
+  guideProbe:     { gate: 'machineFrame', variant: 'default', size: 'md', whileProbing: true, hold: true },
+  guideFit:       { gate: 'armed',    variant: 'default', size: 'md' },
+  guideNext:      { gate: 'always',   variant: 'default', size: 'md' },
   surfaceScan:    { gate: 'surfaceComp', variant: 'default', size: 'md', whileProbing: true, hold: true },
 
   // Tool. Loading, measuring and unloading move the machine (the G53 tool
@@ -379,9 +385,6 @@ export const INPUT_DEFS = {
   // disarmed draft a later probe would carry).
   probeParam:      { gate: 'armed',    mono: true, align: 'right' },
   scanParam:       { gate: 'armed',    mono: true, align: 'right' },
-  // OFF is what this gate is for (ON asks `surfaceComp` besides): it stays open
-  // while an ON is on its way, which closes `ready`.
-  compToggle:      { gate: 'idle' },
   compMethod:      { gate: 'probe' },
 
   // Toolsetter parameters: the protected `toolsetter` section — armed.

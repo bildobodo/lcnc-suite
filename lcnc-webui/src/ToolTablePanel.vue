@@ -3,7 +3,7 @@ import { ref, shallowRef, computed, nextTick, watch, onMounted, onBeforeUnmount,
 import { touchInput } from "./touchDetect";
 import { awaitReply, connected, request, toolTableVersion } from "./lcncWs";
 import { useFire } from "./permissions";
-import { useToolsetterJob } from "./toolsetterVars";
+import { useLoadTool } from "./toolsetterVars";
 import { loadMachineDefaults, settingsVersion, type ToolChangeMode } from "./defaults";
 import { TOOL_TYPE_LABELS, toolTypeLabel } from "./toolTypes";
 import { fmtCell } from "./format";
@@ -69,7 +69,7 @@ const props = defineProps<{
 }>();
 
 const fire = useFire();
-const toolsetterJob = useToolsetterJob();
+const loadTool = useLoadTool();
 const toolChangeMode = ref<ToolChangeMode>(loadMachineDefaults().toolChangeMode);
 // The route a load takes NOW (M600 at the setter or the plain change): part of
 // the T<n> hold's target, so a route switched during the hold cancels it (M7).
@@ -523,17 +523,7 @@ function cancelEditModal() {
 // ---- Tool change ----
 function requestToolChange(toolNum: number) {
   toolChangeMode.value = loadMachineDefaults().toolChangeMode;
-  // Through the one gated path (issue #31): `mdi` was fired with a permission
-  // re-check at every other call site and raw here — the same command with two
-  // policies. Both branches start machine motion, so both take `ready`.
-  // Both routines retract with G53 — identity kinematics only (machineFrame).
-  if (toolChangeMode.value === "m600") {
-    // The M600 job of every other caller (Codex R15 B1, package 3): a set-up
-    // toolsetter, the gateway's values taken over, then `T<n> M600`.
-    void toolsetterJob(`Load T${toolNum}`, toolNum);
-  } else {
-    fire({ cmd: "tool_change", tool_number: toolNum }, "machineFrame");
-  }
+  loadTool(toolNum);
 }
 
 // ---- Delete ----

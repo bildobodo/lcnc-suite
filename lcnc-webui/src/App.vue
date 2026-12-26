@@ -2760,10 +2760,9 @@ watch(viewerGcode, (newGcode) => {
               :eoffsetEnabled="st.eoffset_enabled ?? null"
               :compUnanswered="compUnanswered"
               :compMethod="st.comp_method ?? null"
-              :mapReady="surfaceMap !== null"
+              :map="surfaceMap"
               :compGridVersion="st.comp_grid_version ?? 0"
               :surfacePoints="surfacePoints"
-              :compGrid="compGrid"
               :surfaceState="surfaceState"
               :surfaceLayerVisible="viewerLayers.surface"
               :rotaryTilted="st.rotary_at_zero === false"
@@ -2776,6 +2775,7 @@ watch(viewerGcode, (newGcode) => {
               @getProbeResults="requestProbeResults"
               @getCompGrid="requestCompGrid"
               @setCompensation="requestCompToggle"
+              @openTab="requestTab"
             />
             </DisplayPart>
           </template>

@@ -1,0 +1,183 @@
+import { test, expect, type Page } from "./test";
+import { ctl } from "./ctl";
+import { PROFILES, VIEWPORTS, openLayout, settleLayout, type LayoutViewport } from "./layout-fixtures";
+import { measureLayout, sidewaysOverflow } from "./layout-audit";
+import { holdMouse, installHoldClock } from "./holdClock";
+
+// The guided surface map (operator 2026-12-20 / 2026-12-26): five steps whose
+// marks come from the machine, one picture each. A press opens a step and
+// nothing else; the jobs and the compensation are the panel's own.
+
+type Cmd = { cmd: string; req_id?: string; vars?: Record<string, number>; [k: string]: unknown };
+const cmds = async (...names: string[]) => (((await ctl({ op: "lastCmds" })).cmds ?? []) as Cmd[]).filter(c => names.includes(c.cmd));
+const MAP = { id: 77, at: Date.UTC(2026, 11, 25, 16, 5) / 1000, points: 25, fixture: 1, zero_z: -30, earlier: false };
+const side = (page: Page) => page.locator(".sidePane");
+const step = (page: Page, name: string) => side(page).getByRole("tab", { name });
+const button = (page: Page, name: string) => side(page).getByRole("button", { name, exact: true });
+const STEPS = ["1 Probe", "2 Zero", "3 Grid", "4 Scan", "5 Cut"];
+
+async function open(page: Page, status: Record<string, unknown> = {}, probe: Record<string, unknown> = {}, map: unknown = null,
+                    viewport: LayoutViewport = VIEWPORTS[0]!) {
+  await openLayout(page, PROFILES[0]!, viewport);
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe } } });
+  await ctl({ op: "status_delta", data: { tool_number: 5, eoffset_enabled: false, g5x_index: 1, g5x_offset: [505, 510, -30, 0, 0, 0, 0, 0, 0],
+                                          g92_offset: Array(9).fill(0), ...status }, envelope: { surface_map: map } });
+  const area = side(page).getByRole("combobox", { name: "Side panel", exact: true });
+  if (await area.count()) {
+    await area.selectOption("probe");
+    await side(page).getByRole("combobox", { name: "Probing procedure", exact: true }).selectOption("surface");
+  } else {
+    await side(page).getByRole("tab", { name: "Probing", exact: true }).click();
+    await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
+  }
+  await expect(step(page, "1 Probe")).toBeVisible();
+  await ctl({ op: "clearCmds" });
+}
+const chosen = (page: Page) => side(page).getByRole("tablist", { name: "Surface map steps" }).locator('[aria-selected="true"]');
+
+test("opens where the work stands: another tool, the probe, a map", async ({ page }) => {
+  await open(page);
+  await expect(chosen(page)).toContainText("1 Probe");
+  await expect(side(page).getByRole("img", { name: "Change T5 for the probe T99" })).toBeVisible();
+  const again = async (data: Record<string, unknown>, map: unknown) => {
+    await side(page).getByRole("tab", { name: "Outside", exact: true }).click();
+    await ctl({ op: "status_delta", data, envelope: { surface_map: map } });
+    await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
+  };
+  await again({ tool_number: 99 }, null);
+  await expect(chosen(page)).toContainText("2 Zero");
+  await expect(step(page, "1 Probe").getByRole("img", { name: "done" })).toBeVisible();
+  await again({ tool_number: 5 }, MAP);
+  await expect(chosen(page)).toContainText("5 Cut");
+  await expect(step(page, "4 Scan").getByRole("img", { name: "done" })).toBeVisible();
+  await expect(step(page, "5 Cut").getByRole("img", { name: "needs attention" }), "a cutter over a scanned part, the compensation off").toBeVisible();
+});
+
+test("a press opens a step and sends nothing; the focus stays in the view", async ({ page }) => {
+  await open(page, { tool_number: 99 });
+  await expect(chosen(page)).toContainText("2 Zero");
+  await button(page, "Keep Zero").focus();
+  await page.keyboard.press("Enter");
+  await expect(chosen(page)).toContainText("3 Grid");
+  await expect(step(page, "3 Grid"), "the pressed button is gone: the step row has the focus").toBeFocused();
+  // the row's arrows move among the steps — and jog nothing
+  await page.keyboard.press("ArrowRight");
+  await expect(step(page, "4 Scan")).toBeFocused();
+  await expect(chosen(page), "manual activation").toContainText("3 Grid");
+  await button(page, "Next").click();
+  await expect(chosen(page)).toContainText("4 Scan");
+  await step(page, "5 Cut").click();
+  await button(page, "Choose Tool").click();
+  await expect(side(page).getByRole("tab", { name: "Tools", exact: true })).toHaveAttribute("aria-selected", "true");
+  expect(await cmds("jog_cont", "jog_incr", "jog_stop", "mdi", "probe_run", "surface_scan_run", "tool_change", "set_params", "save_settings", "set_compensation")).toEqual([]);
+});
+
+test("Zero: the corner is probed with Auto Zero for this job alone — and only with the probe in the spindle", async ({ page }) => {
+  await installHoldClock(page);
+  await open(page, {}, { autoZero: false, wcoRotation: 1 });
+  await step(page, "2 Zero").click();
+  await expect(side(page).getByText("X 505.000")).toBeVisible();
+  await expect(button(page, "Probe Corner"), "T5 is in the spindle").toBeDisabled();
+  await ctl({ op: "status_delta", data: { tool_number: 99 } });
+  const press = async (name: string) => {
+    const b = button(page, name);
+    await expect(b).toBeEnabled();
+    const box = (await b.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await holdMouse(page, 700);
+  };
+  await press("Probe Corner");
+  await expect.poll(async () => (await cmds("probe_run")).length).toBe(1);
+  const [job] = await cmds("probe_run");
+  expect(job!.routine).toBe("probe_front_left_top_corner");
+  expect([job!.vars!["3030"], job!.vars!["3031"]], "sets the zero, turns nothing").toEqual([0, 0]);
+  expect(await cmds("save_settings"), "the switch of the other procedures is not touched").toEqual([]);
+  await side(page).getByRole("tab", { name: "Outside", exact: true }).click();
+  await expect(side(page).getByRole("checkbox", { name: "Auto Zero" })).not.toBeChecked();
+});
+
+test("Grid: a dragged corner is saved once at the release; a cancelled press changes nothing", async ({ page }) => {
+  await open(page, { tool_number: 99 }, { scanX0: 10, scanX1: 50, scanY0: 10, scanY1: 40, scanXProbes: 5, scanYProbes: 4 });
+  await step(page, "3 Grid").click();
+  const field = (n: string) => side(page).getByLabel(n, { exact: true });
+  const knob = side(page).locator('[data-corner="x1y1"]');
+  await expect(side(page).locator(".gridPicture .point")).toHaveCount(20);
+  const at = async () => { const b = (await knob.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+  const [x, y] = await at();
+  // cancelled by the system: the frame stands where it was
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 60, y + 40, { steps: 4 });
+  await expect.poll(async () => (await at())[0]).toBeLessThan(x - 40);
+  await knob.dispatchEvent("pointercancel", { pointerId: 1 });
+  await expect.poll(async () => Math.round((await at())[0])).toBe(Math.round(x));
+  await page.mouse.up();
+  expect(await cmds("save_settings", "set_params")).toEqual([]);
+  // dragged and released
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 60, y + 40, { steps: 6 });
+  expect(await cmds("save_settings"), "nothing while it moves").toEqual([]);
+  await page.mouse.up();
+  await expect.poll(async () => Number(await field("X Max").inputValue())).toBeLessThan(50);
+  const [x1, y1] = [Number(await field("X Max").inputValue()), Number(await field("Y Max").inputValue())];
+  expect([x1 % 1, y1 % 1], "whole millimetres").toEqual([0, 0]);
+  expect(y1).toBeLessThan(40);
+  await expect(field("X Min")).toHaveValue("10");
+  await expect.poll(async () => (await cmds("save_settings")).length).toBe(1);
+  expect(((await cmds("save_settings"))[0]!.data as Record<string, number>)).toMatchObject({ scanX0: 10, scanX1: x1, scanY0: 10, scanY1: y1 });
+  await page.waitForTimeout(400);   // no second save and no second write can follow
+  expect((await cmds("save_settings")).length).toBe(1);
+  expect((await cmds("set_params")).length).toBeLessThanOrEqual(1);
+});
+
+test("Grid: Fit to Program frames the loaded program's cuts; without one it says why", async ({ page }) => {
+  await open(page, { tool_number: 99, g5x_offset: Array(9).fill(0) });
+  await step(page, "3 Grid").click();
+  await ctl({ op: "loadGcode" });
+  await expect(side(page).locator(".gridPicture").getByText("Program", { exact: true })).toBeVisible();
+  await button(page, "Fit to Program").click();
+  for (const [n, v] of [["X Min", "0"], ["X Max", "100"], ["Y Min", "0"], ["Y Max", "101"]] as const)
+    await expect(side(page).getByLabel(n, { exact: true }), n).toHaveValue(v);
+  await ctl({ op: "raw", frame: { type: "viewer_gcode", data: null } });
+  await expect(button(page, "Fit to Program")).toBeDisabled();
+});
+
+test("a grid that makes no scan says so and goes no further", async ({ page }) => {
+  await open(page, { tool_number: 99 }, { scanX0: 50, scanX1: 10 });
+  await step(page, "3 Grid").click();
+  await expect(side(page).getByText("X Max must be above X Min", { exact: true })).toBeVisible();
+  await expect(button(page, "Next")).toBeDisabled();
+  await expect(step(page, "3 Grid").getByRole("img", { name: "needs attention" })).toBeVisible();
+  await step(page, "4 Scan").click();
+  await expect(button(page, "Start Scan")).toBeDisabled();
+});
+
+test("Scan: a search that ends above the zero is said beside its fields", async ({ page }) => {
+  await open(page, { tool_number: 99 }, { scanSafeZ: 15, scanDepthZ: 10 });
+  await step(page, "4 Scan").click();
+  const note = side(page).getByText("Probe Depth ends above Z 0 — make it larger", { exact: true });
+  await expect(note).toBeVisible();
+  await expect(side(page).getByRole("img", { name: "The probe crosses at Safe Z 15 and searches 10 down" })).toBeVisible();
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { scanSafeZ: 15, scanDepthZ: 25 } } } });
+  await expect(note).toHaveCount(0);
+});
+
+// Every step in every density: nothing runs out of the pane, no control lies
+// on another, and the picture keeps one height.
+for (const vp of VIEWPORTS) {
+  test(`${vp.name}: every step fits the pane`, async ({ page }, info) => {
+    await open(page, { tool_number: 99 }, { scanX0: 13, scanX1: 77, scanY0: 8, scanY1: 72, scanSafeZ: 15, scanDepthZ: 25 }, MAP, vp);
+    const heights: number[] = [];
+    for (const name of STEPS) {
+      await step(page, name).click();
+      await settleLayout(page);
+      expect(await sidewaysOverflow(side(page)), name).toEqual([]);
+      const snap = await measureLayout(side(page), name);
+      expect(snap.issues, name).toEqual([]);
+      heights.push(await side(page).locator(".picture").evaluate(e => Math.round(e.getBoundingClientRect().height)));
+      await info.attach(`${vp.name}-${name}.png`, { body: await side(page).screenshot(), contentType: "image/png" });
+    }
+    expect(new Set(heights).size, `${heights}`).toBe(1);
+  });
+}

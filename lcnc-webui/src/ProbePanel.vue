@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, inject, onMounted, onUnmounted, watch, type Ref } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import DialogFrame from "./DialogFrame.vue";
 import MachineBtn from "./MachineBtn.vue";
 import { fmtNum, NO_VALUE } from "./format";
-import { AXIS_HEX, AXIS_CSS } from "./axisColors";
+import SurfaceGuide from "./SurfaceGuide.vue";
+import MoreMenu from "./MoreMenu.vue";
+import type { SurfaceMap } from "./surfaceMap";
 import MachineInput from "./MachineInput.vue";
 import MachineToggle from "./MachineToggle.vue";
 import MachineRadio from "./MachineRadio.vue";
@@ -16,7 +18,7 @@ import CornerGlyph from "./CornerGlyph.vue";
 import Gate from "./Gate.vue";
 import FormField from "./FormField.vue";
 import HelpIcon from "./HelpIcon.vue";
-import { PROBE_HINT_FIELDS, CAL_ROUND_FIELD, CAL_RECT_FIELDS, SCAN_FIELDS, unitText,
+import { PROBE_HINT_FIELDS, CAL_ROUND_FIELD, CAL_RECT_FIELDS, unitText,
          bossPocketRefusal, bossPocketNote } from "./probeFields";
 import { showBtnHint } from "./btnHint";
 import { status, request } from "./lcncWs";
@@ -25,7 +27,6 @@ import { fieldStates, sectionRefusal } from "./fieldState";
 import { savesVersion, sectionSave } from "./confirmedSaves";
 import { PROBE_SETTING_KEYS, SETTINGS_UNREAD_REASON, actsOnJob, changesJob, probeJobVars } from "./probeJob";
 import { probeMachineState, probeSectionLine, settingsOpenText, valuesSource } from "./probeMachine";
-import { LABEL_FONT_URL } from "./viewer/labelFont";
 import TabNav from "./TabNav.vue";
 import { tabIds } from "./tabIds";
 import { PROBE_SWITCHES, PROBE_VIEWS, type ProbeView } from "./probeViews";
@@ -47,12 +48,11 @@ const props = defineProps<{
   compMethod: number | null;  // 0=nearest, 1=linear, 2=cubic
   compGridVersion: number;
   surfacePoints: [number, number, number][] | null;
-  compGrid: { x: number[]; y: number[]; zi: number[][]; method: number } | null;
   /** Owner's per-channel load state (App.vue, UI-10): the panel only renders it. */
   surfaceState?: { points: string; pointsError: string | null; grid: string; gridError: string | null };
   surfaceLayerVisible: boolean;
-  /** a complete scan's map is there: the compensation may go on */
-  mapReady: boolean;
+  /** a complete scan's map: the compensation may go on */
+  map: SurfaceMap | null;
   /** A configured rotary is off zero (backend `rotary_at_zero === false`), so
    *  an ACTIVE surface map is no longer valid for the tool's orientation. Only
    *  used for the live truth label — the gating itself is `surfaceComp`. */
@@ -82,11 +82,11 @@ const emit = defineEmits<{
   (e: "getCompGrid"): void;
   (e: "setCompensation", enable: boolean): void;
   (e: "toggleSurfaceLayer", on: boolean): void;
+  (e: "openTab", tab: "tools" | "program"): void;
 }>();
 
 
 const can = usePermissions();
-const themeMode = inject<Ref<string>>("themeMode", ref("auto"));
 const isDev = import.meta.env.DEV;
 
 // ─── Sub-view navigation ──────────────────────────────────────────
@@ -204,9 +204,9 @@ function loadParams() {
 
 /** `field`: the one just entered — a change of its own, the same value too
  *  (P5: an entry repeated after a refusal is a new change). */
-function saveParams(field: keyof ProbeDefaults) {
+function saveParams(...fields: (keyof ProbeDefaults)[]) {
   const view = probeView.value;
-  saveProbeDefaults({ [field]: (formNow.value as ProbeDefaults)[field] }, () => pushParams(view));
+  saveProbeDefaults(Object.fromEntries(fields.map(f => [f, formNow.value[f]])), () => pushParams(view));
 }
 /** The convenience after a saved entry (package 5a): the machine's numbers of
  *  its procedure follow once, with what the SERVER holds — a refused entry
@@ -248,12 +248,12 @@ const probeIndicatorClass = computed(() => {
 /** The job's values, once, at the press (probeJob.ts) — null: this
  *  connection's settings are not read yet, said at the pressed control; only
  *  a new press starts then. */
-function jobVars(routine: string): Record<string, number> | null {
+function jobVars(routine: string, as = { view: probeView.value, form: formNow.value }): Record<string, number> | null {
   if (!serverSettingsReady.value) {
     showBtnHint(() => document.querySelector(`[data-probe-op="${routine}"]`), SETTINGS_UNREAD_REASON);
     return null;
   }
-  return probeJobVars({ view: probeView.value, routine, calAxis: calAxis.value }, loadProbeDefaults(), formNow.value);
+  return probeJobVars({ view: as.view, routine, calAxis: calAxis.value }, loadProbeDefaults(), as.form);
 }
 
 function runGridProbe(op: GridOp) {
@@ -363,6 +363,14 @@ function runSurfaceScan() {
   if (vars) emit("runSurface", vars);
 }
 
+/** The guide's zero: Outside's own routines, with Auto Zero for this job
+ *  alone — the switch of the other procedures stays as it is. */
+function runGuideProbe(cell: "fl" | "z") {
+  if (!can.value.ready || props.probing) return;
+  const op = outsideGrid.find(o => o.id === cell)!;
+  const vars = jobVars(op.macro, { view: "outside", form: { ...formNow.value, autoZero: true } });
+  if (vars) emit("runProbe", { vars, macro: op.macro });
+}
 function refreshSurface() {
   emit("getProbeResults");
   emit("getCompGrid");
@@ -379,339 +387,12 @@ const METHOD_OPTIONS: ChoiceOption<number>[] = Object.entries(METHOD_LABELS)
   .map(([id, label]) => ({ value: Number(id), label, gate: "compMethod" }));
 const methodAct = (m: number) => fire({ cmd: "set_compensation_method", method: m }, "probe");
 
-function onCompToggle(v: boolean | undefined) { if (v !== undefined) emit("setCompensation", v); }
-
-
-// ─── Inline 3D surface viewer ────────────────────────────────────
-const surfaceContainer = ref<HTMLDivElement | null>(null);
-const surfaceViewerActive = computed(() =>
-  probeView.value === 'surface' && (props.surfacePoints?.length ?? 0) > 0
-);
-
-/** Viridis-like colormap (simplified 5-stop) */
-function viridis(t: number): [number, number, number] {
-  t = Math.max(0, Math.min(1, t));
-  const c: [number, number, number][] = [
-    [68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37],
-  ];
-  const idx = t * (c.length - 1);
-  const i = Math.floor(idx);
-  const f = idx - i;
-  const a = c[Math.min(i, c.length - 1)]!;
-  const b = c[Math.min(i + 1, c.length - 1)]!;
-  return [
-    Math.round(a[0] + (b[0] - a[0]) * f),
-    Math.round(a[1] + (b[1] - a[1]) * f),
-    Math.round(a[2] + (b[2] - a[2]) * f),
-  ];
-}
-
-
-// Persistent surface viewer state — lives for the duration of surfaceViewerActive.
-// Splitting setup (renderer/camera/controls) from rebuild (geometry/mesh/labels)
-// avoids re-creating the WebGL context on every data update, which was blocking
-// the JS main thread for 300ms–1500ms per call on slow hardware (Intel N100).
-let _svRenderer: any = null;
-let _svScene: any = null;
-let _svCamera: any = null;
-let _svControls: any = null;
-let _svLabels: any[] = [];    // Text objects — disposed on rebuild
-let _svItems: any[] = [];     // all scene children added during rebuild
-let _svRo: ResizeObserver | null = null;
-let _threeCleanup: (() => void) | null = null;
-let _renderTimer: ReturnType<typeof setTimeout> | null = null;
-
-function scheduleRender() {
-  if (_renderTimer) clearTimeout(_renderTimer);
-  _renderTimer = setTimeout(() => {
-    _renderTimer = null;
-    if (surfaceViewerActive.value && props.surfacePoints?.length) {
-      render3DSurface(props.surfacePoints!);
-    }
-  }, 150);
-}
-
-// Render-on-demand (like the main viewer): render once on a data change and on
-// OrbitControls 'change' (user interaction), NOT a continuous rAF loop. The old loop
-// re-rendered the heavy surface every frame forever — even with the probing tab
-// hidden — dropping frames until a browser reload. enableDamping is off, so there's
-// no inertia to animate; 'change' covers all camera motion.
-function _svRenderOnce() {
-  if (!_svRenderer || !_svScene || !_svCamera) return;
-  for (const lbl of _svLabels) lbl.quaternion.copy(_svCamera.quaternion);
-  _svRenderer.render(_svScene, _svCamera);
-}
-
-function render3DSurface(pts: [number, number, number][]) {
-  if (!surfaceContainer.value || pts.length < 3) return;
-  // Atomic render: scipy comp grid required, no IDW fallback
-  const grid = props.compGrid;
-  if (!grid || grid.x.length < 2 || grid.y.length < 2) return;
-
-  // Dynamic import Three.js (already bundled, cached after first load)
-  Promise.all([
-    import("three"),
-    import("three/examples/jsm/controls/OrbitControls.js"),
-    import("troika-three-text"),
-  ]).then(([THREE, { OrbitControls }, { Text }]) => {
-      const container = surfaceContainer.value!;
-      const style = getComputedStyle(document.documentElement);
-      const bgColor = style.getPropertyValue('--bg').trim();
-      const fgColor = style.getPropertyValue('--fg').trim();
-
-      // ── One-time setup: create renderer/scene/camera only on first render ─────
-      // On subsequent renders (new data, theme change) we reuse the existing
-      // context — no WebGL re-initialisation, no shader recompilation.
-      if (!_svRenderer) {
-        const w = container.clientWidth || 300;
-        const h = container.clientHeight || 200;
-
-        _svScene = new THREE.Scene();
-        _svCamera = new THREE.PerspectiveCamera(45, w / h, 0.1, 10000);
-        _svCamera.up.set(0, 0, 1); // Z-up before OrbitControls construction
-        _svRenderer = new THREE.WebGLRenderer({ antialias: true });
-        _svRenderer.setSize(w, h);
-        container.innerHTML = "";
-        container.appendChild(_svRenderer.domElement);
-
-        _svControls = new OrbitControls(_svCamera, _svRenderer.domElement);
-        _svControls.enableDamping = false;
-        _svControls.rotateSpeed = 0.6;
-        _svControls.zoomSpeed = 1.2;
-        _svControls.panSpeed = 0.8;
-        _svControls.enablePan = true;
-        _svControls.screenSpacePanning = true;
-
-        // Render-on-demand: only when the user moves the camera (no rAF loop).
-        _svControls.addEventListener("change", _svRenderOnce);
-
-        _svRo = new ResizeObserver(() => {
-          const cw = container.clientWidth || 1;
-          const ch = container.clientHeight || 1;
-          if (cw === 0 || ch === 0) return;
-          _svCamera!.aspect = cw / ch;
-          _svCamera!.updateProjectionMatrix();
-          _svRenderer!.setSize(cw, ch);
-          _svRenderOnce();
-        });
-        _svRo.observe(container);
-
-        _threeCleanup = () => {
-          _svControls?.removeEventListener("change", _svRenderOnce);
-          _svRo?.disconnect(); _svRo = null;
-          for (const lbl of _svLabels) { _svScene?.remove(lbl); lbl.dispose(); }
-          _svLabels = [];
-          _svItems = [];
-          _svRenderer?.dispose(); _svRenderer = null;
-          _svScene = null; _svCamera = null; _svControls = null;
-          container.innerHTML = "";
-        };
-      }
-
-      // ── Rebuild: remove previous scene items, build from current data ─────────
-      // Remove all data-specific objects (mesh, dots, labels, lights, arrows)
-      for (const obj of _svItems) {
-        _svScene.remove(obj);
-        if (obj.geometry) obj.geometry.dispose();
-        if (obj.material) {
-          if (Array.isArray(obj.material)) obj.material.forEach((m: any) => m.dispose());
-          else obj.material.dispose();
-        }
-        if (typeof obj.dispose === "function") obj.dispose();  // InstancedMesh.instanceMatrix
-      }
-      for (const lbl of _svLabels) { _svScene.remove(lbl); lbl.dispose(); }
-      _svLabels = [];
-      _svItems = [];
-
-      _svScene.background = new THREE.Color(bgColor);
-
-      // Build mesh from scipy-interpolated comp grid (atomic — early return above
-      // ensures grid is valid here)
-      const nx = grid.x.length, ny = grid.y.length;
-      const gxRange = grid.x[nx - 1]! - grid.x[0]!;
-      const gyRange = grid.y[ny - 1]! - grid.y[0]!;
-      const geom = new THREE.PlaneGeometry(gxRange || 1, gyRange || 1, nx - 1, ny - 1);
-      const posArr = geom.attributes.position!;
-
-      // First pass: set XY positions and collect Z values (handle NaN/null from scipy)
-      let gridZMin = Infinity, gridZMax = -Infinity;
-      for (let iy = 0; iy < ny; iy++) {
-        for (let ix = 0; ix < nx; ix++) {
-          const vi = iy * nx + ix;
-          let z = grid.zi[ix]?.[iy];
-          // Complete grid expected — out-of-hull cells are filled server-side now
-          // (compensation.py nearest backfill; a95fc7d "no IDW fallback"). A residual
-          // null only means a stale/pre-fix grid file → render flat, no main-thread scan.
-          if (z == null || !isFinite(z)) z = 0;
-          if (z < gridZMin) gridZMin = z;
-          if (z > gridZMax) gridZMax = z;
-          posArr.setX(vi, grid.x[ix]! - grid.x[0]! - (gxRange / 2));
-          posArr.setY(vi, grid.y[iy]! - grid.y[0]! - (gyRange / 2));
-          posArr.setZ(vi, z); // raw Z, scaled below
-        }
-      }
-
-      // Second pass: scale Z for visualization and apply colors
-      const gzRange = gridZMax - gridZMin || 0.001;
-      const gzScale = Math.min(gxRange || 1, gyRange || 1) * 0.3;
-      const colors: number[] = [];
-      for (let i = 0; i < posArr.count; i++) {
-        const z = posArr.getZ(i);
-        const t = (z - gridZMin) / gzRange;
-        posArr.setZ(i, t * gzScale);
-        const [r, g, b] = viridis(t);
-        colors.push(r / 255, g / 255, b / 255);
-      }
-      geom.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-
-      // Bounds for dot/label/arrow placement come from the grid
-      const xMin = grid.x[0]!;
-      const yMin = grid.y[0]!;
-      const xRange = gxRange || 1, yRange = gyRange || 1;
-      const zMin = gridZMin, zRange = gzRange;
-
-      geom.computeVertexNormals();
-      const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-      const mesh = new THREE.Mesh(geom, mat);
-      _svScene.add(mesh);
-      _svItems.push(mesh);
-
-      // Measured points as ONE InstancedMesh (same fix as the main viewer, F7):
-      // one draw call instead of N scene meshes. With dense maps (the 5000-point
-      // test grid) per-point meshes made rotate/zoom visibly choppy here while
-      // the main viewer stayed fluent.
-      const dotGeom = new THREE.SphereGeometry(Math.min(xRange, yRange) * 0.015, 8, 8);
-      const dotMat = new THREE.MeshBasicMaterial({ color: 0xff3333 });
-      const zScale = Math.min(xRange, yRange) * 0.3;
-      const labelFs = Math.max(xRange, yRange) * 0.03;
-      const dots = new THREE.InstancedMesh(dotGeom, dotMat, pts.length);
-      const _m = new THREE.Matrix4();
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i]!;
-        _m.makeTranslation(p[0] - xMin - xRange / 2, p[1] - yMin - yRange / 2,
-                           (p[2] - zMin) / zRange * zScale);
-        dots.setMatrixAt(i, _m);
-      }
-      dots.instanceMatrix.needsUpdate = true;
-      _svScene.add(dots);
-      _svItems.push(dots);
-
-      // Z-value labels: each is a separate GPU text object (own draw call) AND is
-      // billboarded per rendered frame — thousands are both unreadable and the
-      // dominant rotate/zoom cost. Real probe maps are tens-to-hundreds of points;
-      // past the threshold the numbers are visual noise, so skip them (loudly).
-      const LABELS_MAX = 250;
-      if (pts.length <= LABELS_MAX) {
-        for (const p of pts) {
-          const sx = p[0] - xMin - xRange / 2;
-          const sy = p[1] - yMin - yRange / 2;
-          const sz = (p[2] - zMin) / zRange * zScale;
-          const lbl = new Text();
-          lbl.font = LABEL_FONT_URL;
-          lbl.text = p[2].toFixed(3);
-          lbl.fontSize = labelFs;
-          lbl.color = fgColor;
-          lbl.anchorX = "center";
-          lbl.anchorY = "middle";
-          lbl.outlineWidth = "4%";
-          lbl.outlineColor = bgColor;
-          lbl.depthWrite = false;
-          lbl.position.set(sx, sy, sz + zScale * 0.08 + Math.min(xRange, yRange) * 0.025);
-          lbl.sync(_svRenderOnce);   // on-demand render: repaint once the glyphs exist
-          _svScene.add(lbl);
-          _svLabels.push(lbl);
-        }
-      } else {
-        console.info(`[surface] ${pts.length} probe points > ${LABELS_MAX} — per-point Z labels hidden for readability/performance`);
-      }
-
-      // Lighting
-      const ambient = new THREE.AmbientLight(0xffffff, 0.5);
-      const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-      dirLight.position.set(1, 1, 2);
-      _svScene.add(ambient);
-      _svScene.add(dirLight);
-      _svItems.push(ambient, dirLight);
-
-      // X/Y/Z axis arrows with labels
-      const arrowLen = Math.max(xRange, yRange) * 0.18;
-      const arrowOrigin = new THREE.Vector3(-xRange / 2 - arrowLen * 0.3, -yRange / 2 - arrowLen * 0.3, 0);
-      const xArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), arrowOrigin, arrowLen, AXIS_HEX.x, arrowLen * 0.15, arrowLen * 0.08);
-      const yArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), arrowOrigin, arrowLen, AXIS_HEX.y, arrowLen * 0.15, arrowLen * 0.08);
-      const zArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), arrowOrigin, arrowLen, AXIS_HEX.z, arrowLen * 0.15, arrowLen * 0.08);
-      _svScene.add(xArrow, yArrow, zArrow);
-      _svItems.push(xArrow, yArrow, zArrow);
-
-      const axisFs = arrowLen * 0.35;
-      for (const [text, color, offset] of [
-        ["X", AXIS_CSS.x, new THREE.Vector3(arrowLen * 1.15, 0, 0)],
-        ["Y", AXIS_CSS.y, new THREE.Vector3(0, arrowLen * 1.15, 0)],
-        ["Z", AXIS_CSS.z, new THREE.Vector3(0, 0, arrowLen * 1.15)],
-      ] as [string, string, InstanceType<typeof THREE.Vector3>][]) {
-        const lbl = new Text();
-        lbl.font = LABEL_FONT_URL;
-        lbl.text = text;
-        lbl.fontSize = axisFs;
-        lbl.color = color;
-        lbl.anchorX = "center";
-        lbl.anchorY = "middle";
-        lbl.outlineWidth = "4%";
-        lbl.outlineColor = bgColor;
-        lbl.depthWrite = false;
-        lbl.position.copy(arrowOrigin).add(offset);
-        lbl.sync(_svRenderOnce);
-        _svScene.add(lbl);
-        _svLabels.push(lbl);
-      }
-
-      // Zoom to fit — compute bounding box of all scene objects
-      const box = new THREE.Box3().setFromObject(_svScene);
-      const center = box.getCenter(new THREE.Vector3());
-      const sphere = box.getBoundingSphere(new THREE.Sphere());
-      const fov = _svCamera.fov * (Math.PI / 180);
-      const dist = sphere.radius / Math.sin(fov / 2) * 1.1;
-      const dir = new THREE.Vector3(1, -1, 1).normalize();
-      _svCamera.position.copy(center).addScaledVector(dir, dist);
-      _svControls.target.copy(center);
-      _svControls.update();
-      _svRenderOnce();  // render-on-demand: paint the new data once
-    });
-}
 
 // Auto-fetch probe results when entering surface tab
 watch(probeView, (view) => {
-  if (view === 'surface' && !props.surfacePoints?.length) {
-    emit('getProbeResults');
-  }
-});
-
-// Render inline viewer when active (surface tab + points exist).
-// scheduleRender() debounces all triggers into a single 150ms-delayed render,
-// preventing double WebGL-context creation (tab-switch + compGrid reply) that
-// would block the JS main thread for 600ms–3s and miss client heartbeats.
-watch(surfaceViewerActive, (active) => {
-  if (active) {
-    emit("getCompGrid");
-    scheduleRender();
-  } else {
-    if (_renderTimer) { clearTimeout(_renderTimer); _renderTimer = null; }
-    if (_threeCleanup) { _threeCleanup(); _threeCleanup = null; }
-  }
-});
-
-// Re-render when comp grid arrives while viewer is active
-watch(() => props.compGrid, () => {
-  if (surfaceViewerActive.value) scheduleRender();
-});
-
-// Re-render when surface points arrive (first visit or new scan)
-watch(() => props.surfacePoints, (pts) => {
-  if (surfaceViewerActive.value && pts?.length) scheduleRender();
-});
-
-// Re-render when theme changes while viewer is active
-watch(themeMode, () => {
-  if (surfaceViewerActive.value) scheduleRender();
+  if (view !== 'surface') return;
+  if (!props.surfacePoints?.length) emit('getProbeResults');
+  emit("getCompGrid");
 });
 
 // Fetch grid when compensation.py increments the version counter (loadMap done)
@@ -719,9 +400,6 @@ watch(() => props.compGridVersion, (ver, prev) => {
   if (ver !== prev) emit("getCompGrid");
 });
 
-onUnmounted(() => {
-  if (_threeCleanup) { _threeCleanup(); _threeCleanup = null; }
-});
 
 // fmt → fmtNum imported from format.ts
 
@@ -754,6 +432,18 @@ function fmtR(key: string): string {
         </div>
         <MachineBtn v-if="isDev" type="simTrip" @click="emit('simTrip')">Sim Trip</MachineBtn>
         <MachineBtn type="abort" @click="emit('abort')" />
+        <MoreMenu v-if="probeView === 'surface' && surfaceFull" label="More surface map settings">
+          <div class="sub">Method</div>
+          <ChoiceGroup label="Compensation method" :options="METHOD_OPTIONS" :modelValue="compMethod" :act="methodAct" />
+          <div class="sep"></div>
+          <!-- The layer is THIS device's viewer setting: greyed until the
+               device is saved (M8) -->
+          <Gate :open="deviceState === 'saved'" :reason="deviceSettingsBlock()">
+            <MachineToggle gate="viewerSetting" :modelValue="surfaceLayerVisible"
+              @update:modelValue="emit('toggleSurfaceLayer', $event!)" label="Show Surface" />
+          </Gate>
+          <MachineBtn type="surfaceRefresh" title="Reload the recorded points and the compensation grid" @click="refreshSurface">Reload Data</MachineBtn>
+        </MoreMenu>
       </div>
     </div>
 
@@ -1228,87 +918,26 @@ function fmtR(key: string): string {
 
     <!-- ─── Surface Map ─── -->
     <template v-else-if="probeView === 'surface'">
-      <div v-if="compOnlyNote" class="statusNote warn" role="status">{{ compOnlyNote }}</div>
-      <div v-if="surfaceFull" class="formGrid">
-        <div class="sub">Scan Grid</div>
-        <FormField v-for="f in SCAN_FIELDS" :key="f.key" :label="f.label" :unit="unitText(f.unit, linearUnit)" :state="states[f.key]">
-          <template #default="{ input }">
-            <MachineInput v-bind="input" gate="scanParam" type="number" v-model.number="params[f.key]"
-                          :min="f.min" :max="f.max" :integer="f.integer" @change="saveParams(f.key)" />
-          </template>
-          <template #help>{{ f.help }}</template>
-        </FormField>
+      <div v-if="compUnanswered" class="statusNote warn row-controls" role="status">
+        <span>Compensation does not answer</span>
+        <MachineBtn type="compOff" @click="emit('setCompensation', false)">Switch Off</MachineBtn>
       </div>
-
-      <div v-if="surfaceFull" class="sep"></div>
-
-      <div class="row-sections">
-        <div v-if="surfaceFull" ref="surfaceContainer" class="surface3d no-drag-scroll">
-          <!-- State, not silence (UI-10): loading, nothing recorded yet, or a
-               failure with its reason and a retry — never a toast for an
-               absent file. -->
-          <div v-if="!surfacePoints?.length && surfaceState?.points === 'loading'" class="emptyState loading">Loading surface map…</div>
-          <div v-else-if="surfaceState?.points === 'error'" class="statusNote error surfaceError" role="alert">
-            <span>Surface points: {{ surfaceState.pointsError }}</span>
-            <MachineBtn type="retry" @click="emit('getProbeResults')">Retry</MachineBtn>
-          </div>
-          <div v-else-if="!surfacePoints?.length" class="emptyState">No surface map recorded yet</div>
-        </div>
-        <div class="compPanel stack-controls">
-          <template v-if="surfaceFull">
-          <MachineBtn type="surfaceScan" data-probe-op="surface_scan" @click="runSurfaceScan">Start Scan</MachineBtn>
-          <MachineBtn type="surfaceRefresh" @click="refreshSurface"
-                      :title="surfaceState?.points === 'loading' || surfaceState?.grid === 'loading' ? 'Loading…' : 'Reload the recorded points and the compensation grid'">
-            {{ surfaceState?.points === 'loading' || surfaceState?.grid === 'loading' ? 'Loading…' : 'Reload Data' }}
-          </MachineBtn>
-          <div v-if="surfaceState?.grid === 'error'" class="statusNote error" role="alert">
-            <span>Grid: {{ surfaceState.gridError }}</span>
-            <MachineBtn type="retry" @click="emit('getCompGrid')">Retry</MachineBtn>
-          </div>
-          <div v-else-if="surfaceState?.grid === 'empty'" class="emptyState">No compensation grid yet</div>
-          <div class="sep"></div>
-          </template>
-          <div class="row-tight">
-            <span class="compDot" :class="{ on: eoffsetEnabled === true }"></span>
-            <span>Compensation: <b class="stable-width"><span :class="{ alt: eoffsetEnabled !== true }">ON</span><span :class="{ alt: eoffsetEnabled !== false }">OFF</span><span :class="{ alt: eoffsetEnabled !== null }">{{ NO_VALUE }}</span></b></span>
-          </div>
+      <SurfaceGuide v-if="surfaceFull" v-model:params="params" :probing="probing" :linearUnit="linearUnit" :map="map"
+        :on="eoffsetEnabled" :eoffsetZ="eoffsetZ" :rotaryTilted="rotaryTilted" :surfacePoints="surfacePoints" :surfaceState="surfaceState"
+        :states="states" :sectionLine="sectionLine" :probeTool="heldProbe.probeTool" :canProbe="featureShown.probing.value" @save="saveParams(...$event)" @probe="runGuideProbe"
+        @scan="runSurfaceScan" @compensation="emit('setCompensation', $event)" @retryPoints="emit('getProbeResults')"
+        @retryGrid="emit('getCompGrid')" @openTab="emit('openTab', $event)" />
+      <template v-else>
+        <div v-if="compOnlyNote" class="statusNote warn" role="status">{{ compOnlyNote }}</div>
+        <div class="row-controls">
+          <span>Compensation: <b>{{ eoffsetEnabled === null ? NO_VALUE : eoffsetEnabled ? "ON" : "OFF" }}</b></span>
           <span v-if="eoffsetZ != null" class="text-muted mono">Z: {{ fmtNum(eoffsetZ, 4) }}</span>
-          <template v-if="surfaceFull">
-          <div class="sep"></div>
-          <div class="sub">Method</div>
-          <ChoiceGroup label="Compensation method" :options="METHOD_OPTIONS" :modelValue="compMethod" :act="methodAct" />
-          <div class="sep"></div>
-          <!-- The layer is THIS device's viewer setting: greyed until the
-               device is saved (M8) -->
-          <Gate :open="deviceState === 'saved'" :reason="deviceSettingsBlock()">
-            <MachineToggle gate="viewerSetting" :modelValue="surfaceLayerVisible"
-              @update:modelValue="emit('toggleSurfaceLayer', $event!)" label="Show Surface" />
-          </Gate>
-          </template>
-          <div class="sep"></div>
-          <!-- Tighter permission than the catalog gate, the case CLAUDE.md
-               allows: turning comp OFF stays available under `ready` (the safe
-               direction), but turning it ON needs `surfaceComp` — every rotary
-               parked at zero. Both classes are backend-derived; this only
-               chooses which one applies to which direction. -->
-          <MachineToggle gate="compToggle" :modelValue="eoffsetEnabled === true"
-            :disabled="probing || (eoffsetEnabled !== true && (!can.surfaceComp || !surfaceFull || !mapReady))"
-            @update:modelValue="onCompToggle" label="Enable Compensation" />
-          <div v-if="compUnanswered" class="statusNote warn row-controls" role="status">
-            <span>Compensation does not answer</span>
-            <MachineBtn type="compOff" @click="emit('setCompensation', false)">Switch Off</MachineBtn>
-          </div>
-          <div v-if="surfaceFull && !mapReady && surfacePoints?.length" class="statusNote warn">No complete map — scan first</div>
-          <div v-if="eoffsetEnabled === true && rotaryTilted" class="statusNote warn" role="alert">
-            Compensation active with a rotary off zero — the Z shim does not
-            tilt with the tool and is no longer valid for this orientation.
-          </div>
+          <MachineBtn type="compOff" :disabled="eoffsetEnabled !== true" @click="emit('setCompensation', false)">Turn Off</MachineBtn>
         </div>
-      </div>
-
+      </template>
     </template>
 
-    <template v-if="probeView !== 'surface' || surfaceFull">
+    <template v-if="probeView !== 'surface'">
     <div class="sep"></div>
 
     <!-- What the next probe runs with: the shared settings live in Settings ›
@@ -1581,37 +1210,5 @@ html.touch-device .gridSection.calSection { height: auto; min-height: 368px; }
   font-size: var(--fs-md);
   font-variant-numeric: tabular-nums;
   font-weight: var(--fw-semibold);
-}
-
-/* ─── Surface Map ─── */
-.compPanel {
-  flex-shrink: 0;
-  min-width: 140px;
-}
-.compDot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-round);
-  background: var(--border);
-  flex-shrink: 0;
-}
-.compDot.on {
-  background: var(--ok);
-  box-shadow: 0 0 6px var(--ok);
-}
-.surface3d {
-  flex: 1;
-  min-width: 0;
-  height: 350px;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  touch-action: none;
-  position: relative;
-}
-
-
-/* Surface-map error notice inside the 3D box: layout only. */
-.surfaceError {
-  align-items: flex-start;
 }
 </style>

@@ -20,7 +20,7 @@ describe("the steps are what the machine shows", () => {
     ["scanned, a cutter in, off", { map: MAP }, "done done done done bad", "cut"],
     ["…the pin not read is not OFF", { map: MAP, on: null }, "done done done done todo", "cut"],
     ["on", { map: MAP, on: true }, "done done done done done", "cut"],
-    ["a map from before the last homing", { map: { ...MAP, earlier: true } }, "done done done todo bad", "scan"],
+    ["a map from before the last homing", { map: { ...MAP, earlier: true } }, "done done done todo bad", "cut"],
     ["on without a map in the frame", { on: true }, "todo todo todo todo done", "cut"],
     ["the old misses are nothing once a map is there", { map: MAP, missed: 3, on: true }, "done done done done done", "cut"],
   ])("%s", (_n, over, want, start) => {

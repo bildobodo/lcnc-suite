@@ -1,5 +1,6 @@
 import { inject, type InjectionKey } from "vue";
-import { confirmedSection, serverSettingsReady } from "./defaults";
+import { confirmedSection, loadMachineDefaults, serverSettingsReady } from "./defaults";
+import { useFire } from "./permissions";
 import { toolsetterSetup, TOOLSETTER_PENDING_REASON, type ToolsetterSetup } from "./toolsetterSetup";
 
 export {
@@ -24,4 +25,18 @@ export function useToolsetterJob(): ToolsetterJob {
   const fn = inject(TOOLSETTER_JOB_KEY);
   if (!fn) throw new Error("useToolsetterJob() called without provider — App.vue provides TOOLSETTER_JOB_KEY");
   return fn;
+}
+
+/** Loading a tool from a panel, by the route the machine is set to: ONE rule
+ *  for the tool table and the guided surface map. Both start motion through
+ *  the gated path (issue #31) and retract with G53 — identity kinematics only
+ *  (machineFrame). */
+export function useLoadTool(): (tool: number) => void {
+  const fire = useFire(), job = useToolsetterJob();
+  return tool => {
+    // The M600 job of every other caller (Codex R15 B1, package 3): a set-up
+    // toolsetter, the gateway's values taken over, then `T<n> M600`.
+    if (loadMachineDefaults().toolChangeMode === "m600") void job(`Load T${tool}`, tool);
+    else fire({ cmd: "tool_change", tool_number: tool }, "machineFrame");
+  };
 }

@@ -454,6 +454,12 @@
      "id": "control:GcodeReferenceDialog.vue|MachineSelect:filter|v-model=filterGroup"
     },
     {
+     "id": "control:GridPicture.vue|g|@lostpointercapture=end($event, false) @pointercancel=end($event, false) @pointerdown=down($event, k.c) @pointermove=move @pointerup=end($event, true)",
+     "family": [
+      "k in corners"
+     ]
+    },
+    {
      "id": "control:HalshowTab.vue|MachineBtn:inline|@click=collapseAllHal"
     },
     {
@@ -903,6 +909,9 @@
      "id": "control:ProbePanel.vue|MachineBtn:compOff|@click=emit('setCompensation', false)"
     },
     {
+     "id": "control:ProbePanel.vue|MachineBtn:compOff|@click=emit('setCompensation', false)#2"
+    },
+    {
      "id": "control:ProbePanel.vue|MachineBtn:dialogCancel|@click=resetAsk = false"
     },
     {
@@ -954,19 +963,10 @@
      "id": "control:ProbePanel.vue|MachineBtn:probeReset|@click=resetCal"
     },
     {
-     "id": "control:ProbePanel.vue|MachineBtn:retry|@click=emit('getCompGrid')"
-    },
-    {
-     "id": "control:ProbePanel.vue|MachineBtn:retry|@click=emit('getProbeResults')"
-    },
-    {
      "id": "control:ProbePanel.vue|MachineBtn:simTrip|@click=emit('simTrip')"
     },
     {
      "id": "control:ProbePanel.vue|MachineBtn:surfaceRefresh|@click=refreshSurface"
-    },
-    {
-     "id": "control:ProbePanel.vue|MachineBtn:surfaceScan|@click=runSurfaceScan"
     },
     {
      "id": "control:ProbePanel.vue|MachineInput:probeParam|@change=saveParams(f.key) v-model.number=params[f.key]",
@@ -1018,22 +1018,6 @@
      ]
     },
     {
-     "id": "control:ProbePanel.vue|MachineInput:scanParam|@change=saveParams(f.key) v-model.number=params[f.key]",
-     "family": [
-      "f in SCAN_FIELDS"
-     ],
-     "members": [
-      "scanX0",
-      "scanX1",
-      "scanY0",
-      "scanY1",
-      "scanXProbes",
-      "scanYProbes",
-      "scanSafeZ",
-      "scanDepthZ"
-     ]
-    },
-    {
      "id": "control:ProbePanel.vue|MachineRadio:probeParam|v-model.number=calAxis"
     },
     {
@@ -1041,9 +1025,6 @@
     },
     {
      "id": "control:ProbePanel.vue|MachineRadio:probeParam|v-model.number=calAxis#3"
-    },
-    {
-     "id": "control:ProbePanel.vue|MachineToggle:compToggle|@update:modelValue=onCompToggle"
     },
     {
      "id": "control:ProbePanel.vue|MachineToggle:probeParam|@update:model-value=saveParams('autoZero') v-model=autoZero"
@@ -1420,6 +1401,57 @@
     },
     {
      "id": "control:StartCheckDialog.vue|MachineBtn:dialogCancel|@click=emit('cancel')"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:compOff|@click=emit('compensation', false)"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:compOn|@click=emit('compensation', true)"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideFit|@click=cuts && takeRect(fitRect(cuts.rect, dragStep(inch)))"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'program')"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'tools')"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'cut'"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'grid'"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'scan'"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'zero'"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideProbe|@click=emit('probe', 'fl')"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:guideProbe|@click=emit('probe', 'z')"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:retry|@click=emit('retryGrid')"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:retry|@click=emit('retryPoints')"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:surfaceScan|@click=emit('scan')"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineBtn:toolLoad|@click=loadTool(probeTool)"
+    },
+    {
+     "id": "control:SurfaceGuide.vue|MachineInput:scanParam|@change=emit('save', [f.key]) v-model.number=params[f.key]",
+     "family": [
+      "f in fields"
+     ]
     },
     {
      "id": "control:TabNav.vue|MachineBtn:{variant === 'main' ? 'tabMain' : 'tabSub'}|@click=emit('update:modelValue', t.id)",
@@ -1826,6 +1858,11 @@
      "expr": "(token, ti) in item.tokens"
     },
     {
+     "file": "GridPicture.vue",
+     "form": "v-for family",
+     "expr": "k in corners"
+    },
+    {
      "file": "HalshowTab.vue",
      "form": "v-for family",
      "expr": "[group, params] of paramGroups"
@@ -1966,6 +2003,11 @@
      "expr": "r in renderedRows"
     },
     {
+     "file": "SurfaceGuide.vue",
+     "form": "v-for family",
+     "expr": "f in fields"
+    },
+    {
      "file": "TabNav.vue",
      "form": "v-for family",
      "expr": "t in tabs"
@@ -2062,6 +2104,9 @@
      "id": "buttonType:compOff"
     },
     {
+     "id": "buttonType:compOn"
+    },
+    {
      "id": "buttonType:coordRead"
     },
     {
@@ -2132,6 +2177,15 @@
     },
     {
      "id": "buttonType:goZero"
+    },
+    {
+     "id": "buttonType:guideFit"
+    },
+    {
+     "id": "buttonType:guideNext"
+    },
+    {
+     "id": "buttonType:guideProbe"
     },
     {
      "id": "buttonType:headerIcon"
@@ -2396,9 +2450,6 @@
     },
     {
      "id": "inputDef:compMethod"
-    },
-    {
-     "id": "inputDef:compToggle"
     },
     {
      "id": "inputDef:coolant"

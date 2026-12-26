@@ -24,7 +24,8 @@
 // style.css (`.tabNav`). The panels are the caller's: `tabIds(base, id)`
 // names the tab and its panel, and the caller renders the panel with
 // `role="tabpanel"` + `aria-labelledby` (hidden panels via v-show or v-if
-// are never focusable).
+// are never focusable). The default slot draws a tab's face (a glyph beside
+// its label — the surface map's steps); the label stays its text.
 import { ref } from "vue";
 import MachineBtn from "./MachineBtn.vue";
 import { tabIds } from "./tabIds";
@@ -81,6 +82,6 @@ function onKeydown(e: KeyboardEvent) {
                 role="tab" :id="tabIds(idBase, t.id).tab" :aria-selected="modelValue === t.id ? 'true' : 'false'"
                 :aria-controls="modelValue === t.id ? tabIds(idBase, t.id).panel : undefined"
                 :tabindex="stop(t.id) ? 0 : -1" :selected="modelValue === t.id"
-                @click="emit('update:modelValue', t.id)">{{ t.label }}</MachineBtn>
+                @click="emit('update:modelValue', t.id)"><slot :tab="t">{{ t.label }}</slot></MachineBtn>
   </div>
 </template>
