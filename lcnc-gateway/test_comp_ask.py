@@ -536,13 +536,23 @@ class TestTheAnswer(base._Handlers):
         self.assertEqual(self.say("on"), {"ok": True})
         self.assertEqual(self.out, [ON, GO_ON, self.RESUME])
         # not by anybody's: an OFF is answered with the map still on Z (Codex
-        # R827 MT-I323); an ON of another stop's question
-        for number in (24, 23):
+        # R827 MT-I323); nor by the ON of another stop's question
+        earlier = self.hal["comp_on_done"]
+        for number in (earlier + 1, earlier):
             self.out.clear()
             self.halt(HALT2)
             self.hal.update(z_eoffset_enable=True, z_eoffset=-0.4, comp_map_on=7, comp_on_done=number)
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_STILL_ON}, number)
             self.assertEqual(self.out, [])
+        # nor by its own one with another switch since
+        self.halt(HALT2)
+        self.follows = False
+        self.assertFalse(self.say("on")["ok"])
+        self.out.clear()
+        self.hal.update(z_eoffset_enable=True, z_eoffset=-0.4, comp_on_done=self.hal["comp_on_done"] + 1)
+        self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_STILL_ON})
+        self.assertEqual(self.out, [])
+        self.follows = True
         # another map is on: not this one's
         self.out.clear()
         self.halt(HALT2)
