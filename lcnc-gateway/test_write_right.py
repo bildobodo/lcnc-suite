@@ -1865,6 +1865,7 @@ class TestHalOutputs(_Right):
                         mock.patch.object(gateway, "_surface_map_refusal", lambda *_a: None), \
                         mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: {
                             **COMP_OFF}), \
+                        mock.patch.object(gateway, "_hal_pin_vars", lambda: True), \
                         mock.patch.object(gateway, "require_no_rotary_tilt", lambda: None):
                     r = self.act(msg, **status)
                 self.assertTrue(asked, r)
