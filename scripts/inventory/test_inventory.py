@@ -154,9 +154,10 @@ def test_ini_codex_r271_a_registered_factory_keeps_its_boundary(case):
 # (3b-2 B): their callers' reads are reads; inside, they stand word for word
 # as INI_BOUNDARY holds them — a read of their own is unresolved, by whatever
 # way (Codex R753 MT-I217) — and outside nothing but the opener is used.
-OPENER, HOLDER = (pa.INI_BOUNDARY[("gateway.py", n)].strip() + "\n" for n in ("_ini_open", "_WriteIni"))
-HOLDER_BASE = ("import linuxcnc\ndef _ini_file(p):\n    return linuxcnc.ini(p)\n" + OPENER + HOLDER
+OPENER, KEEPER, HOLDER = (pa.INI_BOUNDARY[("gateway.py", n)].strip() + "\n" for n in ("_ini_open", "_keep_command_inis", "_WriteIni"))
+HOLDER_BASE = ("import linuxcnc\ndef _ini_file(p):\n    return linuxcnc.ini(p)\n" + OPENER + KEEPER + HOLDER
                + "class _Images:\n    def __init__(self):\n        self.inis: Dict[str, _WriteIni] = {}\n"
+               "_command_inis: Dict[str, '_WriteIni'] = {}\n_keep_command_inis(True)\n"
                "ini = _ini_open(path)\na = ini.find('BASE', 'KEPT')\nb = _ini_open(path).find('BASE', 'SPOT')\n"
                "cfg = _ini_open(path) if path else None\nc = cfg.find('BASE', 'BRANCH')\n")
 
@@ -187,6 +188,11 @@ HOLDER_CASES = {
     "the store by its name": HOLDER_BASE + "for one in getattr(mine, 'inis', {}).values():\n    one.find('EXTRA', 'PROBE')\n",   # R754
     "the store set by its name": HOLDER_BASE + "setattr(mine, 'inis', {1: ini})\n",
     "the store set up with one": HOLDER_BASE + "class B:\n    def f(self):\n        self.inis: dict = {1: ini}\n",
+    "the command's store read": HOLDER_BASE + "_command_inis[key].find('EXTRA', 'COMMAND')\n",
+    "the command's store filled elsewhere": HOLDER_BASE + "def f():\n    global _command_inis\n    _command_inis = other\n",
+    "the command's store named global": HOLDER_BASE + "def f():\n    global _command_inis\n",
+    "the keeper handed on": HOLDER_BASE + "register(_keep_command_inis)\n",
+    "the keeper changed": HOLDER_BASE.replace("if keep else {}", "if keep else other"),
     "the kept one asked past find": HOLDER_BASE + "ini._ask('find', ('EXTRA', 'ASK'))\n",
     "the opener handed on": HOLDER_BASE + "register(_ini_open)\n",
     "the opener bound anew": HOLDER_BASE + "_ini_open = other\n",

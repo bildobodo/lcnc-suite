@@ -113,19 +113,26 @@ FACTORY_FUNCTIONS = {("gateway.py", "_ini_open"), ("gateway.py", "_ini_file"), (
 # happens INSIDE them is held word for word (docstrings aside): any other line
 # there — a read of its own, by whatever way — is unresolved until it is
 # judged and written here (Codex R753 MT-I217). Outside, the class may only be
-# named as a type, and its store (INI_STORES) only be set up.
+# named as a type, its stores (INI_STORES, INI_STORE_NAMES) only be set up
+# empty, and what fills or empties one (INI_KEEPERS) only be called.
 INI_BOUNDARY = {
     ("gateway.py", "_ini_open"): '''
 def _ini_open(path: str) -> Any:
     mine = getattr(_writing, 'mine', None)
-    if mine is None:
-        return _ini_file(path)
     current = current_link()
     key = (None if current is None else current.seq, path)
-    kept = mine[1].inis.get(key)
+    asked = _command_inis.get(key) if _command_inis and (mine is not None or _has_the_turn()) else None
+    if mine is None:
+        return _ini_file(path) if asked is None else asked.opened()
+    kept = mine[1].inis.get(key, asked)
     if kept is None:
         kept = mine[1].inis[key] = _WriteIni(path)
     return kept.opened()
+''',
+    ("gateway.py", "_keep_command_inis"): '''
+def _keep_command_inis(keep: bool) -> None:
+    global _command_inis
+    _command_inis = dict(_writing.mine[1].inis) if keep else {}
 ''',
     ("gateway.py", "_WriteIni"): '''
 class _WriteIni:
@@ -166,6 +173,9 @@ class _WriteIni:
 }
 #: the attribute the opener keeps those objects under, per module
 INI_STORES = {("gateway.py", "inis")}
+#: a module's own store of them, for a whole command (3b-3)
+INI_STORE_NAMES = {("gateway.py", "_command_inis")}
+INI_KEEPERS = {("gateway.py", "_keep_command_inis")}
 # What makes an INI object, the reads it offers and the loads it may take.
 FACTORIES = {"linuxcnc.ini": ("find", "findall"), "configparser.ConfigParser": ("get",)}
 LOADS = {"configparser.ConfigParser": ("read", "read_string", "read_file", "has_section", "has_option")}
@@ -373,17 +383,20 @@ def ini_adapter(sources: dict[str, str], example_inis: dict[str, str]) -> dict:
                     unresolved.append(site(file, "an INI object handed on", ast.unparse(up if up is not None else n)))
             # the boundary's class, store and names past the boundary itself
             elif isinstance(n, ast.Name) and (file, n.id) in INI_BOUNDARY and (file, n.id) not in FACTORY_FUNCTIONS:
-                if not _in_annotation(n, parent):
+                called = (file, n.id) in INI_KEEPERS and isinstance(up, ast.Call) and up.func is n
+                if not called and not _in_annotation(n, parent):
                     unresolved.append(site(file, "the INI holder used outside its boundary", ast.unparse(up if up is not None else n)))
             elif isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)) and (file, n.id) in FACTORY_FUNCTIONS:
                 unresolved.append(site(file, "a factory function's name bound anew", ast.unparse(up if up is not None else n)))
-            elif isinstance(n, ast.Attribute) and (file, n.attr) in INI_STORES:
+            elif (isinstance(n, ast.Attribute) and (file, n.attr) in INI_STORES) or (isinstance(n, ast.Name) and (file, n.id) in INI_STORE_NAMES):
                 if not (isinstance(up, ast.AnnAssign) and up.target is n and isinstance(up.value, ast.Dict) and not up.value.keys):
                     unresolved.append(site(file, "the INI holder's store used outside its boundary", ast.unparse(up if up is not None else n)))
             elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("getattr", "setattr", "delattr", "hasattr") \
                     and len(n.args) > 1 and isinstance(n.args[1], ast.Constant) and (file, n.args[1].value) in INI_STORES:
                 unresolved.append(site(file, "the INI holder's store used outside its boundary", ast.unparse(n)))
-            elif isinstance(n, ast.alias) and (n.asname or n.name) in pins:
+            elif isinstance(n, (ast.Global, ast.Nonlocal)) and any((file, x) in INI_STORE_NAMES for x in n.names):
+                unresolved.append(site(file, "the INI holder's store used outside its boundary", ast.unparse(n)))
+            elif isinstance(n, ast.alias) and ((n.asname or n.name) in pins or (file, n.asname or n.name) in INI_STORE_NAMES):
                 unresolved.append(site(file, "a name of the INI boundary imported", ast.unparse(up)))
             # a registered factory function named without being called
             elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and (file, n.id) in FACTORY_FUNCTIONS \

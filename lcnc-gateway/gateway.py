@@ -796,8 +796,8 @@ def _command_facts() -> None:
     Kept, a command's decision finds them in memory; unreadable, it is asked
     for again before the next command — for THIS one it stays unread, answered
     from memory (_command_inis): asked again in its gate or its write, a disk
-    that does not answer held up the stop behind it. A stop asks for none of it."""
-    global _command_inis
+    that does not answer held up the stop behind it (a stop that comes in
+    meanwhile finds it unread too). A stop asks for none of it."""
     conn = current_link()
     if conn is None:
         return
@@ -813,12 +813,18 @@ def _command_facts() -> None:
         get_tool_tbl_path()
         _settings_store.features()
         if not _facts_in_memory():
-            _command_inis = dict(_writing.mine[1].inis)
+            _keep_command_inis(True)
 
 
 #: The INI as the command that has the turn got it from _command_facts, by
 #: (Link, path) — kept to its end while a fact of it stays unread.
 _command_inis: Dict[Tuple[Any, str], "_WriteIni"] = {}
+
+
+def _keep_command_inis(keep: bool) -> None:
+    """What this thread's read got, for the rest of its command; or nothing any more."""
+    global _command_inis
+    _command_inis = dict(_writing.mine[1].inis) if keep else {}
 
 
 @contextlib.contextmanager
@@ -15110,7 +15116,6 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
 
 
 async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[str]):
-    global _command_inis
     # Acquire the CMD lock before dispatching. Every path that touches CMD.*
     # must hold this lock; see _cmd_lock docstring. `armed` is the client's
     # arm at dispatch, asked again under the lock (_armed_right); `conn_key`
@@ -15167,7 +15172,7 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
                 finally:
                     _stop_write.reset(stop_tok)
                     if msg.get("cmd") not in _WS_STOP_CMDS:
-                        _command_inis = {}      # the next command asks the file anew
+                        _keep_command_inis(False)      # the next command asks the file anew
                     if msg.get("cmd") == "estop":
                         # whatever became of the command: no connection to
                         # LinuxCNC, a write that failed (Codex R713 MT-I173)
