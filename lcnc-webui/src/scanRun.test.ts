@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heightShare, nextPoint, parseScanRun, sameGrid, timeLeft } from "./scanRun";
+import { heightShare, nextPoint, parseScanRun, sameGrid, scanLabelWidth, timeLeft } from "./scanRun";
 
 const RAW = { n: "a.1", v: 3, state: "running", grid: [10, 50, 10, 40, 3, 2], done: 2, missed: 1, left_s: 95, why: null };
 const GRID = { x0: 10, x1: 50, y0: 10, y1: 40, nx: 3, ny: 2 };
@@ -33,4 +33,8 @@ it("the next point follows the scan's way there and back; a missed one is behind
 
 it("a height's share of the colour; one alone stands in the middle", () => {
   expect([heightShare(1, 1, 3), heightShare(2, 1, 3), heightShare(3, 1, 3), heightShare(5, 5, 5)]).toEqual([0, 0.5, 1, 0.5]);
+});
+
+it("a height's width: the figures count, the point and the sign less", () => {
+  expect(["5.01", "-0.30", "12.345"].map(scanLabelWidth)).toEqual([25, 30, 39]);
 });
