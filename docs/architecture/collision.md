@@ -973,7 +973,7 @@ unchanged tables (VP-I117). A view that died with its request, before the page
 was told, was still held by the scrub bar: a program change on a slow PC read
 it, the throw ended the whole page's update and the strip stood still
 (2026-12-24, `display-live.viewer.spec.ts`; [frontend-modules.md](frontend-modules.md),
-`contained.ts`). `viewOf` is a PURE read of the last publication (a request without
+`DisplayPart.vue`). `viewOf` is a PURE read of the last publication (a request without
 tables yet — nothing found so far — reads as one). `stats()` counts every live
 store ONCE — the published, work and held copies and the tables only a still
 published view reads (`byOwner.shown`: the old generation's published copy

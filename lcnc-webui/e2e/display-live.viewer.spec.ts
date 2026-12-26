@@ -6,7 +6,8 @@
 // 1. the defect itself: a contact view let go was still read by the timeline
 //    before the next one was published — only where the publication does not
 //    fit the task it starts in (a slow PC), so the page's clock runs fast here;
-// 2. any throw inside the timeline's or the viewer's update stays there;
+// 2. a throw inside any part's update stays there (isolation, DisplayPart.vue),
+//    and the page names the part that stopped;
 // 3. a page whose own update did stop says so, and the safety keys act on the
 //    machine's state all the same — also between a status's receipt and the
 //    frame that shows it.
@@ -60,9 +61,7 @@ async function expectLive(page: Page) {
   await ctl({ op: "status_delta", data: ESTOP });
   await expect(estopKey(page)).toHaveAccessibleName("Reset E-Stop");
   await expectSafetyLive(page);
-  // a part that stays broken raises the alarm after two beats, and that lies
-  // over the header: the dialog is asked for by the event, not by the pointer
-  await page.getByTitle(/^Messages/).dispatchEvent("click");
+  await page.getByTitle(/^Messages/).click();
   await expect(page.getByRole("dialog", { name: /Messages/ })).toBeVisible();
 }
 /** The safety keys act on the machine's state, whatever else stands still. */
@@ -96,65 +95,182 @@ for (const sim of ["on", "left"] as const) test(`a program change after a simula
   await expect(alarm(page)).toHaveCount(0);
 });
 
-/** Makes the next updates of a part throw where its parent runs them — raw,
- *  past every handler of Vue's own (as the defect did). */
-async function breakPart(page: Page, name: string, how: "update" | "render" = "update") {
-  return await page.evaluate(({ name, how }) => {
-    type I = { type: { __name?: string; name?: string }; subTree: V; update: () => void; render: () => unknown };
-    type V = { component?: I | null; children?: unknown; dynamicChildren?: V[] | null } | null;
+/** What stands on the page as Vue holds it: the components by name, broken on demand. */
+async function vue(page: Page) {
+  await page.evaluate(() => {
+    type Effect = { fn: () => void; scheduler: () => void; _dirty?: boolean };
+    type I = { type: { __name?: string; name?: string }; subTree: V; vnode: V; parent: I | null; props: { name?: string }; effect: Effect; render: () => unknown };
+    type V = { type: unknown; component?: I | null; children?: unknown; dynamicChildren?: V[] | null; patchFlag: number } | null;
     const root = (document.getElementById("app") as unknown as { _vnode: { component: I } })._vnode.component;
-    const find = (v: V, seen = new Set<unknown>()): I | null => {
-      if (!v || typeof v !== "object" || seen.has(v)) return null;
-      seen.add(v);
-      if (v.component) return (v.component.type.__name ?? v.component.type.name) === name ? v.component : find(v.component.subTree, seen);
-      for (const c of [...(v.dynamicChildren ?? []), ...(Array.isArray(v.children) ? v.children as V[] : [])]) { const f = find(c, seen); if (f) return f; }
-      return null;
+    const nameOf = (i: I) => i.type.__name ?? i.type.name ?? "?";
+    const all = (): I[] => {
+      const out = [root], seen = new Set<unknown>();
+      const walk = (v: V) => {
+        if (!v || typeof v !== "object" || seen.has(v)) return;
+        seen.add(v);
+        if (v.component) { out.push(v.component); walk(v.component.subTree); return; }
+        for (const c of [...(v.dynamicChildren ?? []), ...(Array.isArray(v.children) ? v.children as V[] : [])]) walk(c);
+      };
+      walk(root.subTree);
+      return out;
     };
-    const part = find(root.subTree);
-    if (!part) return false;
-    part[how] = () => { throw new Error(`broken on purpose: ${name}`); };
-    return true;
-  }, { name, how });
+    const part = (name: string) => all().find(i => nameOf(i) === "DisplayPart" && i.props.name === name);
+    const of = (name: string) => part(name) ?? all().find(i => nameOf(i) === name);
+    const run = (i: I) => { i.effect._dirty = true; i.effect.scheduler(); setTimeout(() => { i.effect._dirty = false; }); };   // its own update, now
+    (window as unknown as { __vue: unknown }).__vue = {
+      parts: () => all().filter(i => nameOf(i) === "DisplayPart").map(i => i.props.name),
+      /** parts the parent may patch into: dynamic props or slots, or a slot that is no stable one */
+      unstable: () => all().filter(i => nameOf(i) === "DisplayPart" && ((i.vnode!.patchFlag & (8 | 16 | 1024)) || (i.vnode!.children as { _?: number })._ !== 1)).map(i => i.props.name),
+      /** raw, past every handler of Vue's own (as the defect did) — in its parent's patch or its own update; or in its render */
+      break: (name: string, how: "update" | "render") => {
+        const i = of(name);
+        if (!i) return false;
+        const fail = () => { throw new Error(`broken on purpose: ${name}`); };
+        if (how === "render") i.render = fail; else i.effect.fn = fail;
+        run(i);
+        return true;
+      },
+      /** the component right inside a part */
+      child: (name: string) => { const p = part(name)!; const c = all().find(i => i.parent === p && nameOf(i) !== "DisplayPart"); return c ? nameOf(c) : null; },
+      mend: (name: string) => { const i = of(name)!, g = i as unknown as { __render?: () => unknown }; i.render = g.__render!; run(i); },
+      keep: (name: string) => { const i = of(name)!; (i as unknown as { __render: unknown }).__render = i.render; },
+    };
+  });
+  type Api = { parts(): string[]; unstable(): string[]; break(n: string, how: string): boolean; child(n: string): string | null; mend(n: string): void; keep(n: string): void };
+  const call = <T>(fn: keyof Api, ...a: string[]) => page.evaluate(({ fn, a }) =>
+    ((window as unknown as { __vue: Record<string, (...x: string[]) => unknown> }).__vue[fn]!)(...a), { fn, a }) as Promise<T>;
+  return {
+    parts: () => call<string[]>("parts"), unstable: () => call<string[]>("unstable"), child: (n: string) => call<string | null>("child", n),
+    broken: async (n: string, how: "update" | "render" = "update") => expect(await call<boolean>("break", n, how), `${n} is on the page`).toBe(true),
+    keep: (n: string) => call<void>("keep", n), mend: (n: string) => call<void>("mend", n),
+  };
 }
+/** The marks that stand still over two beats. */
+const standing = (page: Page) => page.evaluate(async () => {
+  const read = () => new Map([...document.querySelectorAll<HTMLElement>("[data-display-beat]")].map(e => [e.dataset.displayPart!, e.dataset.displayBeat]));
+  const a = read();
+  await new Promise(r => setTimeout(r, 2200));
+  return [...read()].filter(([k, v]) => a.get(k) === v).map(([k]) => k).sort();
+});
+const said = (page: Page) => page.locator(".statusBanner .bannerContent");
 
-for (const part of ["ScrubBar", "ThreeViewer"]) test(`a throw inside ${part}'s update stops neither the strip nor the dialogs`, async ({ page, context }) => {
+test("each part updates on its own: one after the other fails, and the rest of the page goes on", async ({ page, context }) => {
+  test.setTimeout(240_000);
   const load = await open(page, context);
   await load(CLASHING, "/a.ngc");
   await expect(page.locator(".scrubBar")).toBeVisible();
-  expect(await breakPart(page, part)).toBe(true);
-  await load(PATHLESS, "/b.ngc");
-  await page.waitForTimeout(300);
-  await expectLive(page);
-  // the timeline stands in the viewer's own update: said, and the strip lives on
-  if (part === "ScrubBar") {
-    await expect(alarm(page)).toContainText("Display stopped");
-    await expectSafetyLive(page);
+  const v = await vue(page);
+  const parts = await v.parts();
+  expect(parts.length, "App's and the viewer's").toBeGreaterThan(35);
+  expect(new Set(parts).size).toBe(parts.length);
+  expect(await v.unstable(), "its parent never patches into a part").toEqual([]);
+  // the parts the machine is operated by last, Safety as the very last
+  const LAST = ["3D view", "Position card", "Speeds", "Spindle", "Jog", "Setup", "Machine info", "Banner", "Safety"];
+  const order = [...parts.filter(p => !LAST.includes(p)), ...LAST];
+  expect(order.length).toBe(parts.length);
+  const gone: string[] = [];
+  for (const p of order) {
+    if (p === "3D view") {
+      // everything else is down: named, the first of them on the banner's line
+      expect(await standing(page)).toEqual([...gone].sort());
+      await expect(said(page)).toContainText("stopped — reload the page");
+      await expect(alarm(page), "nothing the machine is operated by").toHaveCount(0);
+      await expectSafetyLive(page);
+    }
+    await v.broken(p);
+    gone.push(p);
+    await ctl({ op: "status_delta", data: { ...(gone.length % 2 ? ESTOP : ON), g5x_index: 1 + gone.length % 6, work_pos: Array(9).fill(gone.length) } });
+    if (p !== "Safety") await expect(estopKey(page), `after ${p}`).toHaveAccessibleName(gone.length % 2 ? "Reset E-Stop" : /E-Stop/);
+    if (p !== "Setup" && !gone.includes("Setup")) await expect(page.locator("input.setupInput[data-pos-axis='0']"), `after ${p}`).toHaveValue(new RegExp(`^${gone.length}\\.`));
   }
+  await expect(alarm(page)).toContainText("Display stopped");
+  await expectSafetyLive(page);   // its own update still runs: the part stopped around it
+});
+
+for (const [part, child] of [["Tools", "ToolTablePanel"], ["Side panel", "TabNav"], ["Timeline", "ScrubBar"]] as const)
+  test(`${child} fails in the update that carries it: "${part} stopped", the strip and the dialogs work`, async ({ page, context }) => {
+    const load = await open(page, context);
+    await load(CLASHING, "/a.ngc");
+    await expect(page.locator(".scrubBar")).toBeVisible();
+    await (await vue(page)).broken(child);
+    await expect(said(page)).toHaveText(`${part} stopped — reload the page`);
+    await expect(page.locator(".statusBanner").getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
+    await expect(alarm(page)).toHaveCount(0);
+    await expectLive(page);
+    // a second look: the dialog closes again, and another tab opens unless the list itself is down
+    await page.getByRole("dialog", { name: /Messages/ }).getByRole("button", { name: /^Close/ }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+test("a dialog that failed is named and closes, and the rest of the page goes on", async ({ page, context }) => {
+  await open(page, context);
+  const v = await vue(page), dialog = page.getByRole("dialog", { name: /Messages/ }), key = page.getByTitle(/^Messages/);
+  await key.click();
+  await expect(dialog).toBeVisible();
+  await v.broken("MessagesDialog");
+  await expect(said(page)).toHaveText("Messages stopped — reload the page");
+  // whether it can open again depends on what was carried into it meanwhile
+  // (a failed patch leaves its part half drawn): that is what the reload is for
+  await key.dispatchEvent("click");
+  await expect(dialog).toHaveCount(0);
+  await expectSafetyLive(page);
+  await page.getByTitle(/^Settings/).click();
+  await expect(page.getByRole("dialog", { name: /Settings/ })).toBeVisible();
+});
+
+test("a render that failed is named until it works again", async ({ page, context }) => {
+  await open(page, context);
+  const v = await vue(page);
+  await v.keep("SimPanel");
+  await v.broken("SimPanel", "render");
+  await expect(said(page)).toHaveText("Sim stopped — reload the page");
+  await v.mend("SimPanel");
+  await page.waitForTimeout(50);
+  await v.mend("SimPanel");
+  await expect(said(page)).not.toContainText("stopped");
 });
 
 test("a page whose own update stopped says so, and its safety keys act on the machine's state", async ({ page, context }) => {
   await open(page, context);
   await expect(estopKey(page)).toHaveAccessibleName("Reset E-Stop");
   await expect(alarm(page)).toHaveCount(0);
-  // the wrapper itself runs in the page's own update; another fixture reaches it
-  expect(await breakPart(page, "ContainedThreeViewer")).toBe(true);
+  await (await vue(page)).broken("App");
   await ctl({ op: "status_delta", data: { ...ESTOP, g5x_index: 3 } });
   await expect(alarm(page)).toContainText("Display stopped");
   await expect(alarm(page).getByRole("button", { name: "Reload" })).toBeVisible();
   await expectSafetyLive(page);
 });
 
-for (const part of ["SafetyStrip", "SetupStrip"]) test(`${part} failing alone, in its own update, is said too`, async ({ page, context }) => {
+for (const part of ["SafetyStrip", "SetupStrip", "SafetyInfo"]) test(`${part} failing alone, in its own update, is said too`, async ({ page, context }) => {
   await open(page, context);
   await page.waitForTimeout(2500);
   await expect(alarm(page), "a live page says nothing").toHaveCount(0);
-  expect(await breakPart(page, part, "render")).toBe(true);
+  await (await vue(page)).broken(part, "render");
   await expect(alarm(page)).toContainText("Display stopped");
+  if (part === "SafetyInfo") await expectSafetyLive(page);   // the keys stay when the info under them goes
 });
+
+for (const [zoom, name] of [[1, "touch-portrait"], [1.5, "touch-portrait"], [1, "touch-fullhd"]] as const)
+  test(`the alarm covers neither the safety keys nor the banner's Abort (${name}, ${zoom * 100} %)`, async ({ page }) => {
+    await openLayout(page, PROFILES[1]!, VIEWPORTS.find(v => v.name === name)!);
+    if (zoom !== 1) await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    await (await vue(page)).broken("App");
+    await expect(alarm(page)).toBeVisible();
+    for (const key of ['.strip [data-control="estop"]', '.strip [data-control="machineOn"]', '.strip [data-control="arm"]', "[data-banner-abort]"])
+      expect(await page.locator(key).evaluate(e => {
+        const r = e.getBoundingClientRect(), b = document.getElementById("display-stopped")!.getBoundingClientRect();
+        return b.height > 0 && r.height > 0 && (r.bottom <= b.top || r.top >= b.bottom || r.right <= b.left || r.left >= b.right);
+      }), key).toBe(true);
+    // over what stands under it, whole, and its Reload can be pressed
+    expect(await alarm(page).evaluate(b => {
+      const r = b.getBoundingClientRect(), k = b.querySelector("button")!, q = k.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && b.scrollWidth <= b.clientWidth && document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2) === k;
+    }), "the bar is whole, its key on top").toBe(true);
+  });
 
 test("a mark takes no place: the last block of every strip section still fills it", async ({ page, context }) => {
   await open(page, context);
-  await expect(page.locator(".stripSection > [data-display-part]")).toHaveCount(2);
+  await expect(page.locator(".stripSection > [data-display-part]")).toHaveCount(3);
   const grow = await page.locator(".stripSection").evaluateAll(all => all.map(s =>
     getComputedStyle([...s.children].filter(c => !(c as HTMLElement).hidden).at(-1)!).flexGrow));
   expect(grow.length).toBeGreaterThan(3);
@@ -249,7 +365,7 @@ test("a viewer that falls away after it was there is said (Codex R801 MT-I285)",
   await expect(mark).toHaveCount(1);
   const at = Number(await mark.getAttribute("data-display-beat"));
   await expect.poll(async () => Number(await mark.getAttribute("data-display-beat")), "one checked beat with it").toBeGreaterThan(at + 1);
-  expect(await breakPart(page, "ThreeViewer", "render")).toBe(true);
+  await (await vue(page)).broken("ThreeViewer", "render");
   await expect(mark).toHaveCount(0);
   await expect(alarm(page)).toContainText("Display stopped");
   await expectSafetyLive(page);

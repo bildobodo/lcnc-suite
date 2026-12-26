@@ -1064,10 +1064,10 @@
      "id": "control:RateRow.vue|MachineSlider:{gate}|@commit=onCommit @draft=draft = $event"
     },
     {
-     "id": "control:SafetyStrip.vue|div|@click.capture=onLockedClick @keydown.capture=onLockedKeydown @pointerdown.capture=onLockedPointerDown"
+     "id": "control:SafetyInfo.vue|MachineBtn:activeCodes|@click=emit('openActiveCodes')"
     },
     {
-     "id": "control:SafetyStrip.vue|MachineBtn:activeCodes|@click=emit('openActiveCodes')"
+     "id": "control:SafetyStrip.vue|div|@click.capture=onLockedClick @keydown.capture=onLockedKeydown @pointerdown.capture=onLockedPointerDown"
     },
     {
      "id": "control:SafetyStrip.vue|MachineBtn:arm|@click=emit('arm', !armed)"

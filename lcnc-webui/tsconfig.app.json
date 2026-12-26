@@ -40,6 +40,7 @@
     "src/routeProjection.test.ts",
     "src/fieldState.test.ts", "src/probeRoutines.test.ts", "src/probeVarFiles.test.ts", "src/settingsWording.test.ts",
     "src/probePanelJobs.test.ts",
+    "src/displayPart.test.ts",
     "src/propShadow.test.ts",
     "src/viewer/sweepHoldSeam.test.ts",
     "src/exampleToolLibrary.test.ts",

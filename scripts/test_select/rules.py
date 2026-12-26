@@ -248,7 +248,7 @@ RULES: tuple[Rule, ...] = (
              "MachineSelect.vue", "MachineRadio.vue", "MachineColor.vue", "Gate.vue",
              "permissions.ts", "machineControls.ts",
              "actionAdmission.ts", "lcnc.ts", "defaults.ts", "settingsSaveStatus.ts", "sectionSave.ts", "confirmedSaves.ts", "fieldState.ts", "textEntry.ts", "RadioGroup.vue",
-             "deviceToken.ts", "contained.ts", "displayGuard.ts", "machineState.ts", "simShown.ts", "features.ts",
+             "deviceToken.ts", "DisplayPart.vue", "displayGuard.ts", "machineState.ts", "simShown.ts", "features.ts",
              "statusWatch.ts", "statusText.ts", "commandDirection.ts", "jogEvidence.ts", "pressGesture.ts",
              "format.ts", "useAxes.ts", "useKeyboardShortcuts.ts", "touchDetect.ts", "focusModality.ts", "previewValidity.ts", "releaseClick.ts", "jogLease.ts",
              "sidePaneNarrow.ts", "stickyHead.ts", "scrollFade.ts", "helpPlacement.ts",
@@ -349,7 +349,7 @@ RULES: tuple[Rule, ...] = (
     Rule(src("wcs.ts", "twpPose.ts"), "fixtures and the plane pose: Setup and the viewer",
          browser=SETUP + VIEWER, live=("twp-buttons",)),
     Rule(src("JogStrip.vue", "jointJog.ts", "jogGesture.ts", "useJogPointers.ts",
-             "SafetyStrip.vue", "safetyFold.ts", "SpeedsStrip.vue", "RateRow.vue", "pendingRate.ts", "overrideRate.ts",
+             "SafetyStrip.vue", "SafetyInfo.vue", "safetyFold.ts", "SpeedsStrip.vue", "RateRow.vue", "pendingRate.ts", "overrideRate.ts",
              "SpindleStrip.vue", "rpmPreselect.ts"),
          "the strip's machine controls", browser=STRIP, live=("twp-buttons",)),
     # the gamepad's jog gestures: its leases, its stops and the one jog

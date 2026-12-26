@@ -30,6 +30,7 @@ TABLE = ROOT / "docs/inventory/funktionen.md"
 # "Bedienort"); a component with controls and no place fails the guard.
 PLACES = {
     "App.vue": "Hauptfenster (Kopf, Banner, MDI, Dialoge)", "SafetyStrip.vue": "Leiste › Sicherheit",
+    "SafetyInfo.vue": "Leiste › Sicherheit",
     "JogStrip.vue": "Leiste › Jog", "SetupStrip.vue": "Leiste › Setup", "SetupActions.vue": "Leiste › Setup",
     "SpeedsStrip.vue": "Leiste › Speeds", "RateRow.vue": "Leiste › Speeds", "SpindleStrip.vue": "Leiste › Spindel",
     "GcodePanel.vue": "Tab „Program“", "FileBrowser.vue": "Tab „Program“ › Dateien", "CodeEditor.vue": "Editor",

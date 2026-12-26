@@ -305,7 +305,7 @@
   {"id": "F-GCODEVIEW", "area": "programm", "name": "G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik",
    "atoms": ["control:GcodePanel.vue|span|*=1", "control:GcodePanel.vue|MachineBtn:inline|@click=emit('showStats')",
              "control:GcodeReferenceDialog.vue|*=4", "control:App.vue|MachineBtn:headerIcon|@click=openGcodeRef()",
-             "control:SafetyStrip.vue|MachineBtn:activeCodes|*=1", "status:data.gcodes", "status:data.mcodes",
+             "control:SafetyInfo.vue|MachineBtn:activeCodes|*=1", "status:data.gcodes", "status:data.mcodes",
              "status:data.program_units", "listener:GcodePanel.vue:*=2"]},
   {"id": "F-PREVIEW", "area": "programm", "name": "Vorschau des Werkzeugwegs",
    "atoms": ["cmd:reparse_preview", "http:GET /preview", "status:preview_*=8", "setting:viewer.previewMode",

@@ -1570,10 +1570,12 @@ label:has(input:disabled, select:disabled) {
   flex-shrink: 0;
 }
 
-/* The page's own update stopped (displayGuard.ts): plain DOM over
-   everything — nothing of the page below it is to be believed. */
+/* A part the machine is operated by stopped updating (displayGuard.ts): plain
+   DOM at the top of the 3D view, over a dialog too. Only its Reload takes a
+   press: what lies under the rest stays reachable (a dialog's X). */
 #display-stopped {
-  position: fixed;
+  position: absolute;
+  pointer-events: none;
   inset: 0 0 auto 0;
   z-index: var(--z-modal-top);
   display: flex;
@@ -1589,6 +1591,8 @@ label:has(input:disabled, select:disabled) {
   font-size: var(--fs-xl);
   font-weight: var(--fw-bold);
 }
+
+#display-stopped button { pointer-events: auto; }
 
 /* Simulation-mode banner (viewer overlay) — must be unmissable: while it
    shows, the 3D model poses along the program, NOT the live machine, and
