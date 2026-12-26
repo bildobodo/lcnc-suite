@@ -10,7 +10,8 @@ import { clearSubfileCache } from "./lcncApi";
 import { mainLinesTrusted, type ScrubTrack } from "./viewer/scrubTrack";
 import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
-import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal } from "./lcncWs";
+import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal, surfaceMap } from "./lcncWs";
+import { mapNotes } from "./surfaceMap";
 import { statusCurrent, statusValidNow } from "./ws/statusStore";
 import { statusStale } from "./statusWatch";
 import { statusStopped } from "./ws/statusStore";
@@ -1258,6 +1259,13 @@ onUnmounted(() => { if (_clockHandle) clearInterval(_clockHandle); });
 /** ---------- display helpers for machine states ---------- */
 // G5x work coordinate system (G54, G55, etc.) — one source: wcs.ts.
 const g5xLabel = computed(() => fixtureLabel(st.value.g5x_index));
+
+/** What the switch-on dialog says of the map: only what changed since its scan. */
+const compMapNotes = computed(() => {
+  if (!surfaceMap.value) return [];
+  const z = st.value.g5x_offset?.[2], g92 = st.value.g92_offset?.[2];
+  return mapNotes(surfaceMap.value, { fixture: st.value.g5x_index ?? null, zeroZ: z == null || g92 == null ? null : z + g92 }, linearUnit.value);
+});
 
 // Override values (raw 0.0-2.0 scale). Returns null until status delivers a
 // real value — never synthesise a default. The watchers below guard with
@@ -2741,6 +2749,7 @@ watch(viewerGcode, (newGcode) => {
               :eoffsetZ="st.eoffset_z ?? null"
               :eoffsetEnabled="st.eoffset_enabled ?? null"
               :compMethod="st.comp_method ?? null"
+              :mapReady="surfaceMap !== null"
               :compGridVersion="st.comp_grid_version ?? 0"
               :surfacePoints="surfacePoints"
               :compGrid="compGrid"
@@ -3151,6 +3160,7 @@ watch(viewerGcode, (newGcode) => {
             <template v-if="compConfirmPending">
               Z axis will move based on the surface compensation map.<br>
               Ensure tool is clear of the workpiece.
+              <div v-for="n in compMapNotes" :key="n" class="statusNote warn">{{ n }}</div>
             </template>
             <template v-else-if="st.eoffset_z != null">
               Z axis will move by approximately

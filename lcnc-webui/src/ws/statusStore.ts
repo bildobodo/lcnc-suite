@@ -17,6 +17,7 @@ import { OPERATOR_DISPLAY, OPERATOR_ERROR, OPERATOR_TEXT } from "../lcnc";
 import { parsePreviewOrigin, parseRunBasis, type PreviewOrigin, type RunBasis } from "../runBasis";
 import { parseDriftDecision, type DriftDecision } from "../viewer/driftWait";
 import { parseCoordBasis, type CoordBasis } from "../coordBasisView";
+import { parseSurfaceMap, type SurfaceMap } from "../surfaceMap";
 import { emitTelemetry } from "./telemetry";
 import { errorDue } from "../displayGuard";
 import type { CalCandidate, ProbeCalibration } from "../calibrationView";
@@ -186,6 +187,9 @@ let _driftDecisionKey = "";
 // reassigned only when it changes. Null: the frame carried none.
 export const coordBasis = ref<CoordBasis | null>(null);
 let _coordBasisKey = "";
+/** The map the compensation may be switched on with; null: none, or not read. */
+export const surfaceMap = ref<SurfaceMap | null>(null);
+let _surfaceMapKey = "";
 // The wait for the active program's own preview (P2b-F1-3, Codex R449
 // MT449-03): every reason that holds its parse, while it holds — the gateway
 // rides it on every frame. Null: no such wait (a publication of it exists,
@@ -972,6 +976,11 @@ export function handleStatusMessage(msg: any, rx?: number, rxWorker?: number): v
     if (cbKey !== _coordBasisKey) {
       _coordBasisKey = cbKey;
       coordBasis.value = parseCoordBasis(msg.coord_basis);
+    }
+    const smKey = msg.surface_map ? JSON.stringify(msg.surface_map) : "";
+    if (smKey !== _surfaceMapKey) {
+      _surfaceMapKey = smKey;
+      surfaceMap.value = parseSurfaceMap(msg.surface_map);
     }
     const rbKey = msg.run_basis ? JSON.stringify(msg.run_basis) : "";
     if (rbKey !== _runBasisKey) {

@@ -17,7 +17,7 @@ import {
 
 import { shownPreviewInvalid } from "./previewValidity";
 import { statusCurrent } from "./ws/statusStore";
-import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, startAdmitted, onStartAdmission, coordBasis, type ViewerInit, type ViewerGcode } from "./lcncWs";
+import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, noteWitnessDone, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewBasisPending, runBasis, previewOrigin, previewDecoding, previewDecodeFailure, gcodeRevision, connected, driftDecision, startAdmitted, onStartAdmission, coordBasis, surfaceMap, type ViewerInit, type ViewerGcode } from "./lcncWs";
 import { droLine } from "./coordBasisView";
 import { driftVerdict, type DriftWait } from "./viewer/driftWait";
 import { loadViewerDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, simulationOn, deviceSettingsBlock, type OnTopLayer, type TrackMode, type Vec3, type Layer } from "./defaults";
@@ -3018,6 +3018,7 @@ function applyState(init: ViewerInit, st: ViewerState) {
   anchorTerms(_liveWcs, _liveAnchor);
   if (workOrigin) {
     workOrigin.position.set(_liveAnchor.ox, _liveAnchor.oy, _liveAnchor.oz);
+    surface.place(surfaceMap.value !== null, _liveAnchor.oz);
     if (roomOrigin) roomOrigin.position.set(_liveAnchor.ox, _liveAnchor.oy, _liveAnchor.oz);
   }
   if (workRotGroup) {
@@ -6729,6 +6730,10 @@ watch(() => props.surfacePoints, (pts) => {
   surface.build(viewerCtx(), pts ?? [], props.compGrid);
 });
 
+watch(() => surfaceMap.value !== null, (machine) => {
+  surface.place(machine, _liveAnchor.oz);
+  if (props.surfacePoints?.length) surface.build(viewerCtx(), props.surfacePoints, props.compGrid);
+});
 watch(() => props.compGrid, () => {
   if (props.surfacePoints?.length) surface.build(viewerCtx(), props.surfacePoints, props.compGrid);
 });

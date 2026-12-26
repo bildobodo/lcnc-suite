@@ -579,7 +579,11 @@ let replies = {};
 const COORD_CONFIRMED = { state: "confirmed", reason: null, path: "python", capability: "ok", delivery: "active",
                           findings: {}, open_rows: [], index_open: false, read: null, last: null, point: null,
                           publication: null };
-let envelope = { coord_basis: COORD_CONFIRMED };
+// a complete scan's map, made just now under the mock's Z zero (surface map
+// stage 1): the compensation may be switched on; a spec sets another or null
+const SURFACE_MAP = { at: 1_700_000_000, points: 25, fixture: 1, zero_z: 0, earlier: false };
+const pristineEnvelope = () => ({ coord_basis: COORD_CONFIRMED, surface_map: SURFACE_MAP });
+let envelope = pristineEnvelope();
 // the identity of the latest announced publication (viewer_gcode_ready): the
 // pristine verdict names it, as the gateway's does (R519 MT-I62) — a spec's
 // own coord_basis names its own
@@ -961,7 +965,7 @@ ctlWss.on("connection", (ws) => {
       refuseWs = false;
       withholdStatus = false;
       replies = {};
-      envelope = { coord_basis: COORD_CONFIRMED };
+      envelope = pristineEnvelope();
       lastPub = null;
       startPolicy = null;
       openAsks.clear();

@@ -54,7 +54,9 @@ The system automatically calculates the spacing between probe points:
    - Move to machine Z0 for safety
    - Move to the starting position (x0, y0)
    - Probe in a snaking pattern (left-to-right, then right-to-left alternating)
-   - Store results in `probe-results.txt
+   - Write its points to `probe-scan.txt`. In the LCNC Suite a COMPLETE scan (every point touched) becomes the map
+     `probe-results.txt`; an aborted or incomplete one changes nothing. The map's X/Y are machine coordinates — no
+     zero, G92 or rotation moves it; its heights follow the Z zero.
 6. Click **"Compensation Enable"** to enable/disable compensation
    - Button turns **green** when compensation is enabled
    - Button is **gray** when compensation is disabled

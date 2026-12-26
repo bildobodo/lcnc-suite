@@ -42,7 +42,7 @@ COMPARE_EXT = {".ini", ".hal", ".ngc", ".py", ".comp"}
 
 #: Runtime artifacts LinuxCNC (or the operator) mutates — never compared.
 ARTIFACT_RE = re.compile(
-    r"(\.var(\.bak)?$|\.tbl$|\.bak(\.|$)|\.log$|^probe-results|position.*\.txt$)",
+    r"(\.var(\.bak)?$|\.tbl$|\.bak(\.|$)|\.log$|^probe-(results|scan)|position.*\.txt$)",
     re.IGNORECASE)
 
 #: Per-install settings lines whose divergence is expected and healthy.
