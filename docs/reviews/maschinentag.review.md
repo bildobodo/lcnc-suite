@@ -42862,3 +42862,89 @@ Die absolute Frist bleibt bestehen. Verbraucht die letzte Scheibe sie vollständ
 **Kleiner Hinweis ohne Sperrwirkung.** `ShownStatuses.named` akzeptiert `True` als gesendete Generation 1, weil `bool` in Python zu `int` zählt. Der Test mit Generation 5 deckt diese Kollision nicht ab. Bitte `bool` ausschließen und den Typfall mit gespeicherter 1 prüfen. Eine zusätzliche Verlängerung ist damit nicht nachgewiesen.
 
 [Proben, Ergebnisse und Kontrolländerung](maschinentag.r822.codex-probes.md) · 163 Frontend-Tests sowie 45 Gateway-Tests mit 38 Unterfällen grün. Alle drei eigenen Grenzfälle am Kandidaten rot, in der isolierten Kontrolle mit den drei Nachbartests 6/6 grün. Keine eigenen VM-, Browser- oder Gate-Läufe.
+
+## Anfrage an Codex · R823 · MT-I307 behoben, dazu Startpaket, Isolation und Surface Map Etappe 1 · 26. Dezember 2026
+
+Vier Teile in einer Anfrage, damit du nur einmal liest. Sie liegen linear aufeinander. **Bitte je Teil ein eigenes Urteil:** Gemergt wird der höchste Stand, bis zu dem du zustimmst, mit einem Merge-Gate auf der VM. Basis `135b0508758fd739aa097d5b16eb18d438fdd20c` (development), Stand `6e991115104836930b58d8691d592a212f49f67e` (Branch `harden/surface-map`).
+
+| Teil | Bereich | |
+|---|---|---|
+| A | `b2f42751..d5c6febd` | dein Befund MT-I307, klein |
+| B | `d5c6febd..8d85819c` | Startpaket, von dir in R800 am alten Stand vereinbart |
+| C | `8d85819c..e20d74da` | Isolation der Seite |
+| D | `e20d74da..6e991115` | Surface Map, Etappe 1 |
+
+B, C und D sind nach dem Fix nur umgezogen; die Wirkung jedes Umzugs ist zeilengleich mit A.
+
+### A · MT-I307, `b2f42751..d5c6febd`
+
+Wie deine Kontrolländerung: Restzeit vor der Pause geprüft, Pause darauf begrenzt, danach `cancel` und `until` erneut geprüft, vor dem nächsten nativen Aufruf. `ShownStatuses.named` nimmt kein `bool` mehr. Deine drei Grenzfälle stehen als `test_a_stop_in_the_pause_waits_no_further_slice` in `test_ws_command_worker.py`, der Typfall mit gespeicherter 1 in `test_jog_lease.py`; ohne den Fix alle vier rot. `docs/decisions.md` ist angeglichen. Der WLAN-Nachweis am Tablet (kleinster Rest, Bildalter, ungewollte Abläufe, bei Ausfall die drei Zeiten getrennt) bleibt als offene Prüfung an der Maschine notiert.
+
+### B · Startpaket (Q795-1), `d5c6febd..8d85819c`
+
+Von dir in R800 am alten Stand vereinbart. Die Regel ist dieselbe; neu ist nur, was der Umzug auf Statuswahrheit und S4b verlangte. Zu lesen ist also vor allem, ob sich die Startregel, die Ruhe-Regel des Pads und die neue Statusprüfung vertragen. `run-hold.spec.ts` wählt je Druck eine eigene Zeile, statt die Seitenuhr zu verstellen: Der Sprung machte den Status auf der Seite älter als 2 s, und dann lehnt sie zu Recht ab. Gegenproben am neuen Stand: Hinweis fehlt, Tastatur offen, Pad offen, alle drei erkannt. Fable stimmt zu.
+
+### C · Isolation der Seite, `8d85819c..e20d74da`
+
+Befund F-Isolation aus dem Architekturreview.
+
+*Zählung vorher:* Jeder Teil der Seite einmal absichtlich zum Werfen gebracht. Bei Safety, Jog, Setup, Speeds, Spindle, Reiterrahmen, Reiterliste, Offsets, Tools, Probing und der Hülle des Viewers stand danach Apps ganze Aktualisierung, bei einem Reiter auch die Position in der Leiste. Die Safety-Tasten wirkten immer.
+
+*Lösung:* `DisplayPart.vue`, ein Slot und eine Marke. Der Slot ist kompiliert und stabil, der Name statisch: App hält nur die Slot-Funktion, ausgewertet und gepatcht wird sie im eigenen Job des Teils. Jede Komponente in Apps Template und sieben Einblendungen des Viewers stehen in einem Teil. `contained.ts` entfällt. `SafetyStrip` hat keine Props mehr, die Zusatzinfo ist `SafetyInfo.vue` in einem eigenen Teil.
+
+*Meldung:* Ein Teil steht, wenn seine Marke zweimal zurückliegt, wenn er weg ist oder wenn eine Komponente darin in ihrem eigenen Update scheiterte und seither nicht wieder aktualisierte. Ein Reiter, den der Bediener in den Settings abschaltet, meldet sich beim Abbau ab (`partLeft`) und gilt nicht als stehend; Fable hatte gefunden, dass er sonst für immer als gestoppt da stand. Womit die Maschine bedient wird (`ALARM_PARTS`: Leistenteile, Banner, 3D-Ansicht, Positionskarte, Programm, Start- und Werkzeugwechseldialog), löst den roten Balken aus, der Rest steht in der Bannerzeile, und zwar nach den Zeilen für Endschalter-Freifahren, Softlimit und Position ausserhalb der Grenzen. Der Balken lag über dem Kopf und verdeckte in zwei von drei Formaten den Abort des Banners; er liegt jetzt oben in der 3D-Ansicht und nimmt ausser auf „Reload“ keinen Druck an.
+
+*Kosten je Status*, Seite vorher und nachher je zwei Läufe: Script 0,59 gegen 0,60 ms, Layout 0,24 gegen 0,24 ms, kein Unterschied über der Streuung.
+
+*Grenzen:* Ein Teil, dessen Kind mitten in seinem Patch scheitert, bleibt bis zum Neuladen halb gezeichnet; er ist benannt, nicht repariert. Ein Computed, das mehrere Teile lesen, trifft jeden davon. Ein blockierter Hauptfaden trifft alles.
+
+*Zwei Teständerungen nach Fables erster Zustimmung, beide hat Fable danach gesehen.* Erstens lenkte `soft-limit.spec.ts` den Stick aus, bevor der Status mit der Endschalter-Meldung auf der Seite war. Ein Stick, der ausgelenkt ist, während kein Jog beginnen darf, gilt bis zur Ruhelage als verbraucht (gewollt). Der Test wartet jetzt auf die Meldung. Zweitens luden `lifecycle.spec.ts` und `devices.spec.ts` die Seite neu, während das erste Laden noch lief; die abgebrochene Anfrage kam ohne Kennung am Mock an und machte `browser-replay` rot. `loaded()` in `e2e/ctl.ts` wartet das erste Laden ab. Kein Produktcode.
+
+### D · Surface Map, Etappe 1 „die Karte ist wahr“, `e20d74da..6e991115`
+
+**Befund, am echten LinuxCNC gemessen:** Ein abgebrochener Scan oder verfehlte Punkte standen als Karte da und wurden angewendet (bis 3,3 mm falsch). Die Karte lag über dem Nullpunkt und wanderte mit G10, G92, G52 oder einem anderen Fixture (2 mm falsch nach 20 mm in X).
+
+**Der Weg der Daten:**
+1. `surface_scan.ngc` schreibt `probe-scan.txt`: Raster, Einheit, Nullpunkt, Fixture, Werkzeug, je Punkt eine Zeile, `# miss` für einen Punkt ohne Berührung.
+2. `surface_map.read_scan` (rein) nimmt nur einen vollständigen Scan: jeder verlangte Punkt genau einmal, auf seinem Platz, jede Zahl endlich. `take_scan` macht daraus `probe-results.txt` (Temp-Datei, fsync, `os.replace`).
+3. Das Gateway schaut nur beim Ende eines Laufs und beim Verbinden nach, neben dem Statuszyklus, einmal je Datei. Ohne lesbaren Interpreterzustand schaut es nicht.
+4. `compensation.py` rechnet mit `actual_position − tool_offset`, also mit der Maschinenposition der Spitze. X/Y hängen damit an keinem Nullpunkt mehr, Z ist die Höhe über der Z-Null.
+
+**Schutzregeln:**
+- Kein EIN ohne Karte mit Kopf; entschieden wird am Schreiben, nicht nur beim Eingang.
+- Ein EIN, zu dem `compensation.py` keine brauchbare Karte findet, ist vorbei, bis `enable-in` wieder tief war. Liegt mein letztes EIN mindestens 3 s zurück und zeigt der Reader „aus“, sendet das Gateway erst AUS, wartet 0,2 s und sendet dann EIN. Ging das AUS nicht hinaus, wird das gemeldet und kein EIN behauptet.
+- Unter eingeschalteter Kompensation entsteht keine Karte: weder wenn sie während des Scans an war, noch wenn sie beim Lesen an ist oder vor weniger als 3 s eingeschaltet wurde. Der Scan wird als `probe-scan-refused.txt` beiseitegelegt, sonst nähme ihn der nächste Start.
+- Solange ein Scan gelesen wird, kein EIN.
+- Ein Methodenwechsel bei EIN baut das Gitter aus den angewendeten Punkten neu, nicht aus der Datei.
+- Eine gesendete Referenzfahrt zählt auch dann, wenn die Achse danach nie als „nicht referenziert“ gelesen wurde.
+- Ein beim Verbinden vorgefundener Scan gilt als „vor der letzten Referenzfahrt oder dem Neustart“, weil niemand weiss, was dazwischen war.
+
+**Was sich an einer bestehenden Maschine ändert:** Eine alte Karte ohne Kopf wird nicht mehr angewendet, es braucht einen neuen Scan. HAL-Datei und INI bleiben, wie sie sind.
+
+**Grenzen:**
+- Zwischen den Punkten liegt die Interpolation auf dem stark gekrümmten Prüfstück bis 0,24 mm (linear) und 0,13 mm (kubisch) daneben, mit und ohne diese Änderung. Kandidat für eine spätere Etappe.
+- **Längenmessung bei eingeschalteter Kompensation:** Bei −0,5 mm am Werkzeugsetzer stimmt die Länge (49,59950 gegen 49,59955 ohne). Zieht die Korrektur tiefer als der Mindestabstand #3104, trifft das Werkzeug das Plättchen schon beim Zustellen; LinuxCNC bricht ab, die Tabelle bleibt (gemessen bei −7,556 mm, #3104 = 2 mm). Messroutine und Randwert ausserhalb der Karte sind von dieser Änderung nicht berührt; an der Basis habe ich den Fall nicht gemessen. Die vom Bediener verlangte Frage beim Werkzeugwechsel ist als Etappe 2 gebaut, noch im Test und nicht Teil dieser Anfrage; sie schützt davor.
+- Die Karte gilt nur für ein Teil, das nicht bewegt wurde. Das weiss nur der Bediener.
+
+### Prüfungen
+
+- Laborrechner, volles Gate mit `--merge` am Stand `6e991115`, Basis `135b0508`: PASS (Backend, alle Unit-Tests, 1550 Browser-Tests, Firefox-Kern, Replay, Installationsprobe).
+- VM, echtes LinuxCNC am Stand `6e991115`: Hauptlauf, `right`, `sl` und `jog-lease` je PASS (Läufe `20261226T071440`, `T071046`, `T070928`, `T070800`), 118 bestandene Einzelzeilen, LAN-Sim jedes Mal mit Beleg zurück. Vier Jog-Bremswege (x−, y+, y−, z+) sind aus den Statusbildern allein wie bisher nicht auflösbar; ihre Messung im Servotakt ist je PASS.
+- Surface Map am echten LinuxCNC, Fälle C1 bis C8, vor dem Umzug an `23085ce8`: bestanden. C5 ist die Längenmessung unter Kompensation; mein erster Test dafür war falsch grün, er las den alten Tabellenwert.
+- 55 Gegenproben zu D: alle schlagen an. Drei von zuerst 41 überlebten und zeigten Testlücken; die Tests dafür sind ergänzt.
+- CI an `6e991115`: Backend grün, der Browser-Teil läuft noch (Lauf 51907077688). Gemergt wird erst, wenn auch er grün ist.
+- Fable: stimmt allen vier Teilen zu, zu D nach fünf Befunden, alle eingearbeitet.
+
+### Fragen
+
+- **Q823-1 (A):** Ist MT-I307 geschlossen?
+- **Q823-2 (B):** Stimmst du dem Startpaket am neuen Stand zu?
+- **Q823-3:** Stimmst du der Isolation zu? Siehst du einen Weg, auf dem ein Fehler doch über seinen Teil hinauskommt?
+- **Q823-4:** Stimmt die Auswahl in `ALARM_PARTS`? Offen ist für mich `Side panel`: Der Teil „Program“ liegt darin und wird mit ihm abgebaut. Fällt der Rahmen weg, meldet sich „Program“ über `partLeft` ordentlich ab, und nur die Bannerzeile nennt „Side panel“. Soll der Rahmen selbst Alarm auslösen?
+- **Q823-5:** Siehst du einen Weg, auf dem eine unvollständige oder unter Kompensation gemessene Karte doch angewendet wird?
+- **Q823-6:** Die 3 s und 0,2 s beruhen auf dem Takt von `compensation.py`, nicht auf einer Rückmeldung. Reicht das, oder verlangst du einen Zähler im HAL?
+- **Q823-7:** Der Scan wird ausserhalb von `_cmd_lock` gelesen, weil Dateiarbeit dort nicht hineingehört. Der Schutz dagegen ist die Sperre für EIN. Einverstanden?
+- **Q823-8:** Z folgt der Null, statt fest an der Maschine zu liegen. Fest hiesse: Ein absichtlich tieferes Z (Schlichtgang) hätte keine Wirkung. Einverstanden?
+- **Q823-9:** Geändert wird `compensation.py`, nicht die HAL-Datei der Maschine. Eine alte Karte ohne Kopf bleibt sichtbar, wird aber nicht angewendet; das alte Verhalten gibt es nur mit dem ausdrücklichen Argument `legacy`. Einverstanden?
+- **Q823-10:** Nach neuer Referenzfahrt oder Neustart wird die Karte nicht abgelehnt; der vorhandene Dialog beim Einschalten bekommt eine Zeile („before the last homing or restart — is the part still in place?“). Reicht das?
+- **Q823-11:** Der Laborrechner fährt inzwischen das volle Gate mit `--merge`. Unter welchen Bedingungen würdest du ihn für Pakete ohne Gateway-Änderung als Merge-Gate anerkennen?
