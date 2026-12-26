@@ -113,6 +113,10 @@ test("a held stick after the move-off record appeared: its reversal STOP and its
     a[0] = vx; a[1] = vy;
   }, [x, y]);
   await open(page, { limit_state: [X_PAST_MIN] }, { gamepad: { jogEnabled: true, mapping: { btn_rt: "none" } } });
+  // the limit state is there (above, the keyboard's case): a stick deflected
+  // while no jog may start is spent until it is back at rest — by design
+  await expect(btn(page, "X-")).toBeDisabled();
+  await expect(btn(page, "X+")).toBeEnabled();
   await stick(1);                                   // X+: the move-off starts
   await expect.poll(async () => (await sent()).filter((c) => c.cmd === "jog_cont").length).toBe(1);
   const L = (await sent()).find((c) => c.cmd === "jog_cont")!.lease;
