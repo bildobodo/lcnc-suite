@@ -24,9 +24,10 @@ class Frame(NamedTuple):
 
 
 def _between(a: Frame, b: Frame) -> int:
-    """How many the reader numbered between the two and nobody saw."""
+    """How many the reader numbered between the two and nobody saw (on another
+    connection it counts anew: there the proof begins anew anyway)."""
     x, y = a.snap.get("seq"), b.snap.get("seq")
-    return y - x - 1 if isinstance(x, int) and isinstance(y, int) and a.conn == b.conn else 0
+    return y - x - 1 if isinstance(x, int) and isinstance(y, int) else 0
 
 
 class CompProof:

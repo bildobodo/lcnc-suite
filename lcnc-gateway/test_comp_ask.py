@@ -625,6 +625,8 @@ class TestTheAnswer(base._Handlers):
             def stuck(m, answer=answer):
                 if "compensation_go" in m and not m["compensation_go"]:
                     self.out.append(GO_BACK)
+                    if not answer:      # not there yet, and what is behind it may still come
+                        self.hal["comp_go"] = 0
                     return answer
                 r = plain(m)
                 if m.get("compensation_go"):
@@ -634,6 +636,38 @@ class TestTheAnswer(base._Handlers):
                 self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_WORD_LEFT})
             self.assertEqual(self.out, [ON, GO_ON, GO_BACK])
             gateway._comp_open = gateway._comp_owed = None
+
+    def test_a_picture_read_before_it_was_taken_back_does_not_say_it_is_gone(self):
+        self.halt(HALT2)
+        plain, back = gateway._hal_send, []
+
+        def stuck(m):
+            if "compensation_go" in m and not m["compensation_go"]:
+                back.append(time.monotonic())
+                return True
+            r = plain(m)
+            if m.get("compensation_go"):
+                self.asks.now = None
+            return r
+
+        def now():
+            early = bool(back) and time.monotonic() - back[0] < 0.01
+            return {**self.hal, **({"comp_go": 0} if early else {})}, time.monotonic()
+        with unittest.mock.patch.object(gateway, "_hal_send", stuck), unittest.mock.patch.object(gateway, "_reader_current_now", now):
+            self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_WORD_LEFT})
+
+    def test_a_frame_and_its_connection_are_of_one_moment(self):
+        class Bridge:
+            reader_connection = 4
+        bridge, moved = Bridge(), [True]
+
+        def now():
+            bridge.reader_connection += moved[0]
+            return dict(self.hal), time.monotonic()
+        with unittest.mock.patch.object(gateway, "_hal_bridge", bridge), unittest.mock.patch.object(gateway, "_reader_current_now", now):
+            self.assertIsNone(gateway._comp_frame())
+            moved[0] = False
+            self.assertEqual(gateway._comp_frame().conn, 5)
 
     def test_a_cancelled_answer_takes_its_word_back(self):
         """An abort preempts it between the word and the resume."""
