@@ -120,14 +120,31 @@ def test_no_file_ends_the_on_too_and_a_map_made_later_waits_for_a_new_one(comp):
     assert seen == [0, 1]
 
 
-def test_a_file_that_broke_under_an_on_drains_and_goes_off(comp):
+def test_another_method_while_on_keeps_the_points_z_is_moved_by(comp):
+    """Whatever file stands there meanwhile: another map, a broken one, none."""
+    for change in (lambda c: c.write(MACHINE + PLANE.replace(" 1.000", " 9.000")), lambda c: c.write("rubbish\n"),
+                   lambda c: c.file.unlink()):
+        c, seen = comp(), []
+        c.write(MACHINE + PLANE)
+        version = []
+
+        def look():
+            seen.append((c.hal["enable-out"], c.hal["counts"]))
+            version.append(c.hal["grid-version"])
+        c.run(on(c), lambda: setattr(c.stat, "actual_position", (110.0, 205.0) + (0.0,) * 7), look,
+              lambda: change(c), look, lambda: c.hal.__setitem__("method", 0), look)
+        assert seen == [(1, 1000.0)] * 3, c.said.getvalue()
+        assert version == [1, 1, 2]
+
+
+def test_a_grid_that_cannot_be_made_under_an_on_drains_and_goes_off(comp):
     c, seen = comp(), []
     c.write(MACHINE + PLANE)
 
     def look():
         seen.append((c.hal["enable-out"], c.hal["counts"]))
     c.run(on(c), lambda: setattr(c.stat, "actual_position", (115.0, 205.0) + (0.0,) * 7), look,
-          lambda: (c.write("rubbish\n"), c.hal.update({"resolution": 2, "eoffset": 1.5})), look,
+          lambda: c.hal.update({"resolution": 0, "eoffset": 1.5}), look,
           lambda: c.hal.__setitem__("eoffset", 0.0), look)
     assert seen == [(1, 1500.0), (1, 0), (0, 0)]
 

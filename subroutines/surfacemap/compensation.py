@@ -90,16 +90,20 @@ class Compensation :
 	# HAL U32 → scipy griddata method name
 	METHOD_NAMES = {0: "nearest", 1: "linear", 2: "cubic"}
 
-	def loadMap(self) :
+	def loadMap(self, keep=False) :
+		"""The file's points and the grid of the method chosen. keep: only the
+		grid anew - the points are the ones Z is moved by now, whatever file
+		stands there meanwhile."""
 		method = self.METHOD_NAMES.get(int(self.h['method']), 'cubic')
 
 		# data coordinates and values (np.loadtxt reads over the # lines)
-		with open(self.filename) as f:
-			machine = f.readline().rstrip() == self.MACHINE_HEAD
-		data = np.loadtxt(self.filename, dtype=float, delimiter=" ", usecols=(0, 1, 2), ndmin=2)
-		if not np.isfinite(data).all():
-			raise ValueError("a point is no number")
-		self.machine, self.data = machine, data
+		if not keep:
+			with open(self.filename) as f:
+				machine = f.readline().rstrip() == self.MACHINE_HEAD
+			data = np.loadtxt(self.filename, dtype=float, delimiter=" ", usecols=(0, 1, 2), ndmin=2)
+			if not np.isfinite(data).all():
+				raise ValueError("a point is no number")
+			self.machine, self.data = machine, data
 		self.x_data = self.data[:,0]
 		self.y_data = self.data[:,1]
 		self.z_data = self.data[:,2]
@@ -180,11 +184,11 @@ class Compensation :
 				print(f"  Warning: tmp cleanup failed for {tmp_path}: {cleanup_err}")
 
 
-	def tryLoadMap(self) :
+	def tryLoadMap(self, keep=False) :
 		"""The file loaded: True. A file that cannot be is said and ends nothing -
 		an exception here used to end the component."""
 		try:
-			self.loadMap()
+			self.loadMap(keep)
 			return True
 		except Exception as e:
 			print(f"[COMP] map not loaded: {type(e).__name__}: {e}", flush=True)
@@ -310,6 +314,7 @@ class Compensation :
 						currentState = States.LOADMAP
 			
 				elif currentState == States.LOADMAP :
+					applied = prevState == States.RUNNING	# another method while on
 					if currentState != prevState :
 						print("\nCompensation entering LOADMAP state")
 						prevState = currentState
@@ -322,17 +327,17 @@ class Compensation :
 					if not self.h["enable-in"]:
 						currentState = noMap
 						continue
-					if not os.path.isfile(self.filename):
+					if not applied and not os.path.isfile(self.filename):
 						print("[COMP] no map file - not switched on", flush=True)
 						refused, currentState = True, noMap
 						continue
 
-					mapTime = os.path.getmtime(self.filename)
+					mapTime = prevMapTime if applied else os.path.getmtime(self.filename)
 					currentMethod = self.h['method']
 
 					#if mapTime != prevMapTime:
 					if (mapTime != prevMapTime) or (self.h['resolution'] != PrevResolution) or (currentMethod != prevMethod):
-						if not self.tryLoadMap():
+						if not self.tryLoadMap(keep=applied):
 							prevMapTime = 0
 							self.h["counts"] = 0
 							refused, currentState = True, noMap

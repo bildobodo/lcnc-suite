@@ -22,7 +22,7 @@ class TestTheScanIsLookedAt(unittest.IsolatedAsyncioTestCase):
         self.link = types.SimpleNamespace(seq=1)
         self.reloads = []
         for name, value in (("current_link", lambda: self.link), ("_scan_seen", (None, None)), ("_scan_idle", None),
-                            ("_scan_owed", False), ("_scan_looks", False), ("_homings", 0), ("_was_homed", None),
+                            ("_scan_owed", False), ("_scan_looks", False), ("_scan_under_comp", False), ("_homings", 0), ("_was_homed", None),
                             ("_stat_now", lambda: types.SimpleNamespace(ini_filename=os.path.join(d.name, "m.ini"))),
                             ("safe_get", lambda k, default=None: 1.0 if k == "linear_units" else default),
                             ("_surface_scan_ended", lambda: self.reloads.append(1)),
@@ -35,8 +35,8 @@ class TestTheScanIsLookedAt(unittest.IsolatedAsyncioTestCase):
         with open(os.path.join(self.dir, sm.SCAN_FILE), "w") as f:
             f.write(text)
 
-    async def cycle(self, idle, homed=True):
-        gateway._scan_step(idle, homed)
+    async def cycle(self, idle, homed=True, comp_on=False):
+        gateway._scan_step(idle, homed, comp_on)
         for t in [t for t in gateway._bg_tasks if t.get_coro().__name__ == "_look_at_scan"]:
             await t
 
@@ -108,6 +108,44 @@ class TestTheScanIsLookedAt(unittest.IsolatedAsyncioTestCase):
         await self.cycle(True, homed=None)      # … nor does it hide the one around it
         await self.cycle(True, homed=True)
         self.assertTrue(gateway._surface_map_status()["earlier"])
+
+    async def test_a_homing_sent_from_here_counts_though_no_cycle_saw_it(self):
+        await self.cycle(False)
+        self.write(scan())
+        await self.cycle(True)
+        self.assertFalse(gateway._surface_map_status()["earlier"])
+        gateway._homing_sent()
+        await self.cycle(True)
+        self.assertTrue(gateway._surface_map_status()["earlier"])
+
+    async def test_a_scan_under_the_compensation_is_no_map(self):
+        """On at any time of the run, still on, or just sent: said once."""
+        why = (11, "Compensation was on — scan not used, map unchanged")
+        await self.cycle(True)
+        for n, (run, end, sent) in enumerate(((True, False, None), (False, True, None), (False, False, 0.0))):
+            await self.cycle(False)
+            await self.cycle(False, comp_on=run)
+            await self.cycle(False)
+            self.write(scan() + " " * n)
+            if sent is not None:
+                gateway._book_comp_on(True)
+            await self.cycle(True, comp_on=end)
+            self.assertEqual((self.said(), self.reloads), ([why], []), (run, end, sent))
+            await self.cycle(False)
+            await self.cycle(True)
+            self.assertEqual(self.said(), [])
+        gateway._comp_on_sent = None
+        await self.cycle(False)
+        self.write(scan() + "    ")
+        await self.cycle(True)
+        self.assertEqual(self.reloads, [1], "the next scan counts again")
+
+    async def test_no_on_while_a_scan_is_being_read(self):
+        with patch.dict(gateway._surface_map_now, v={"at": 1.0}):
+            self.assertIsNone(gateway._surface_map_refusal())
+            for name in ("_scan_looks", "_scan_owed"):
+                with patch.object(gateway, name, True):
+                    self.assertEqual(gateway._surface_map_refusal(), "Surface scan being read — try again")
 
     async def test_on_asks_for_a_map_a_complete_scan_made(self):
         self.addCleanup(gateway._surface_map_now.update, v=None)

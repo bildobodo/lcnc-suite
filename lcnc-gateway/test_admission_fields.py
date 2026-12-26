@@ -554,7 +554,7 @@ class TestCompensation(_Base):
 
         def run(n, change):
             calls.clear()
-            gateway._comp_on_sent = False
+            gateway._comp_on_sent = None
             raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
             real, box = raw.poll, {"polls": 0, "at": None}
 
@@ -616,7 +616,7 @@ class TestCompensation(_Base):
                 calls.clear()
                 raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
                 gateway._kins_decl_cache = None
-                gateway._comp_on_sent = False
+                gateway._comp_on_sent = None
                 box.update(change=change, changed=False)
                 with mock.patch.object(linuxcnc, "ini", Ini):
                     r = self._send({"cmd": "set_compensation", "enable": True}, rotary_at_zero=True)

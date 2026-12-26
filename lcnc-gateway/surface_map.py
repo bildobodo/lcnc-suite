@@ -170,9 +170,14 @@ class Taken:
     why: Optional[str] = None
 
 
-def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str], at: float) -> Taken:
+def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str], at: float, *,
+              first: bool = False, comp_on: bool = False) -> Taken:
     """The scan file made the map if it is a complete scan not taken yet.
-    `seen`: the file last looked at. A scan older than the map is history."""
+    `seen`: the file last looked at. `first`: found there at the connection —
+    one older than the map is history then; a scan just run is judged by its
+    name alone (a clock set back made it "older" and it went unsaid).
+    `comp_on`: its heights were read with the compensation in Z, or the map
+    would change under it."""
     path, target = os.path.join(folder, SCAN_FILE), os.path.join(folder, MAP_FILE)
     try:
         st = os.stat(path)
@@ -184,11 +189,14 @@ def take_scan(folder: str, units_per_mm: float, session: str, seen: Optional[str
     now = facts_in(folder)
     if now is not None and now["scan"] == scan_id:
         return Taken(scan_id)
-    try:
-        if os.stat(target).st_mtime_ns > st.st_mtime_ns:
-            return Taken(scan_id)
-    except FileNotFoundError:
-        pass
+    if first:
+        try:
+            if os.stat(target).st_mtime_ns > st.st_mtime_ns:
+                return Taken(scan_id)
+        except FileNotFoundError:
+            pass
+    if comp_on:
+        return Taken(scan_id, why="Compensation was on — scan not used, map unchanged")
     try:
         scan = read_scan(_text_of(path) or "", units_per_mm)
     except ScanRefused as e:

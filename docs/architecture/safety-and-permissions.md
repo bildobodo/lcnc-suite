@@ -2623,14 +2623,20 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   the command lock. `compensation.py` holds itself OFF for a file
   without the head `# map 1 machine`, a broken one or none, and lives on. Such an ON is OVER (it used to wait and
   would have moved Z by itself once a map came): only a new edge is a new ON, so the gateway sends OFF first when
-  its last ON is not what the pin shows (`_comp_on_sent`); the word `legacy` as its third argument
+  its last ON is older than 3 s and not what the pin shows (`_comp_on_sent`, `_COMP_LOADS_S` — a younger one may
+  still be loading its map, and an OFF would dip Z); the word `legacy` as its third argument
   applies a head-less file over the work position as before.
+- **No map changes under an ON.** A scan run while Z was compensated is not used ("Compensation was on — scan not
+  used, map unchanged": its heights hold the offset), and no ON goes out while a scan's file is being read.
+  Another method while on makes the grid anew from the points Z is moved by, never from the file.
 - **What the page says.** `surface_map` = `{at, points, fixture, zero_z, earlier}` or null. The switch-on dialog
   names only what changed since the scan (`surfaceMapView.mapNotes`): the Z zero moved, another fixture is active,
   or `earlier` — the map is older than the last homing or this gateway (`_map_session`): machine coordinates hold
-  for the homing they were taken under. None of them refuses. The 3D view hangs the surface in the work group at
+  for the homing they were taken under. A homing counts when a status cycle saw it AND when Home went out from here
+  (a machine that homes in place is unhomed for less than a cycle). None of them refuses. The 3D view hangs the surface in the work group at
   machine X/Y, its height at the live Z zero (`surfaceController.place`).
-- **Limits.** Nothing knows whether the part was moved in the vice. The map is a 3-axis feature as before.
+- **Limits.** Nothing knows whether the part was moved in the vice, nor of a homing in place started past the
+  WebUI (a pendant on halui) between two status cycles. The map is a 3-axis feature as before.
 
 ### The last screen: the HAL heartbeat ends 3 s after the last sign of life (operator 2026-12-16; Codex R708)
 

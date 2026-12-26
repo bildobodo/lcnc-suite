@@ -2624,6 +2624,7 @@ _scan_seen: Tuple[Optional[int], Optional[str]] = (None, None)
 _scan_idle: Optional[bool] = None
 _scan_owed = False      # the interpreter came to rest and the file was not looked at since
 _scan_looks = False     # a look runs
+_scan_under_comp = False    # Z was compensated at some time since the interpreter last left its rest
 
 
 def _map_session() -> str:
@@ -2632,30 +2633,40 @@ def _map_session() -> str:
     return f"{_SCAN_SESSION}.{_homings}"
 
 
-def _scan_step(idle: bool, homed: Optional[bool]) -> None:
+def _homing_sent() -> None:
+    """Home went out from here. Counted at the command too: a machine that
+    homes in place is unhomed for less than a status cycle."""
+    global _homings
+    _homings += 1
+
+
+def _scan_step(idle: bool, homed: Optional[bool], comp_on: bool) -> None:
     """Once per status cycle."""
-    global _homings, _was_homed, _scan_idle, _scan_owed, _scan_looks
+    global _homings, _was_homed, _scan_idle, _scan_owed, _scan_looks, _scan_under_comp
     if homed is True and _was_homed is False:
         _homings += 1
     if homed is not None:
         _was_homed = homed
+    if not idle:
+        _scan_under_comp = comp_on or (_scan_under_comp and _scan_idle is False)
     _scan_owed, _scan_idle = _scan_owed or (idle and _scan_idle is False), idle
     lk, ini = current_link(), getattr(_stat_now(), "ini_filename", None)
     first = lk is not None and _scan_seen[0] != lk.seq
     if lk is None or not ini or not idle or _scan_looks or not (_scan_owed or first):
         return
     _scan_owed, _scan_looks = False, True
-    register_bg_task(asyncio.create_task(_look_at_scan(lk, os.path.dirname(ini), first)))
+    register_bg_task(asyncio.create_task(_look_at_scan(
+        lk, os.path.dirname(ini), first, comp_on or _scan_under_comp or _comp_on_age() < _COMP_LOADS_S)))
 
 
-async def _look_at_scan(lk: Link, folder: str, first: bool) -> None:
+async def _look_at_scan(lk: Link, folder: str, first: bool, comp_on: bool) -> None:
     global _scan_seen, _scan_looks
     try:
         unit = safe_get("linear_units", None)
         if not unit:
             raise RuntimeError("machine unit not read")
         got = await asyncio.to_thread(_surface_map.take_scan, folder, float(unit), _map_session(),
-                                      None if first else _scan_seen[1], time.time())
+                                      None if first else _scan_seen[1], time.time(), first=first, comp_on=comp_on)
         _scan_seen = (lk.seq, got.scan_id)
         if got.made:
             _trace.emit("surface.map_made", points=got.made, scan=got.scan_id)
@@ -2751,27 +2762,39 @@ def _surface_map_status() -> Optional[Dict[str, Any]]:
 
 _surface_map_now: Dict[str, Any] = {"v": None}    # the cycle's, as every frame carries it
 _NO_MAP = "No complete surface map — scan first"
-#: ON was asked for and no OFF since. compensation.py ends an ON it finds no
-#: usable file for and waits for a new one: a pin still TRUE is none.
-_comp_on_sent = False
+_MAP_COMES = "Surface scan being read — try again"
+#: When ON was sent (monotonic) and no OFF since. compensation.py ends an ON
+#: it finds no usable file for and waits for a new one: a pin still TRUE is none.
+_comp_on_sent: Optional[float] = None
 #: s: a few of compensation.py's turns (0.05 s), for it to see the OFF between
 _COMP_EDGE_S = 0.2
+#: s: an ON this young may still be loading its map (its pin rises after it):
+#: no OFF is put before a second one, and no map changes under it
+_COMP_LOADS_S = 3.0
+
+
+def _comp_on_age() -> float:
+    return math.inf if _comp_on_sent is None else time.monotonic() - _comp_on_sent
 
 
 def _book_comp_on(delivered: Any) -> None:
     global _comp_on_sent
-    _comp_on_sent = _comp_on_sent or delivered is not False
+    if delivered is not False:
+        _comp_on_sent = time.monotonic()
 
 
 def _book_comp_off(delivered: Any) -> None:
     global _comp_on_sent
-    _comp_on_sent = _comp_on_sent and delivered is not True
+    if delivered is True:
+        _comp_on_sent = None
 
 
 def _surface_map_refusal() -> Optional[str]:
     """At the write that switches the compensation ON: the map every client is
-    shown. No file is read under the command lock; compensation.py judges the
-    one it loads and stays OFF for any other."""
+    shown, and none on its way. No file is read under the command lock;
+    compensation.py judges the one it loads and stays OFF for any other."""
+    if _scan_looks or _scan_owed:
+        return _MAP_COMES
     return _NO_MAP if _surface_map_now["v"] is None else None
 
 
@@ -3439,7 +3462,7 @@ async def _status_poller():
             _coord_serve_drains(polled_link, not_drained)
 
             with _PARTS.part("surface data"):
-                _scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed)
+                _scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed, _reader_get("z_eoffset_enable") is True)
                 _surface_step()
             with _PARTS.part("compensation data"):
                 _surface_map_now["v"] = _surface_map_status()
@@ -16382,7 +16405,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
                     return why
                 return _surface_map_refusal() if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
             try:
-                if _comp_on_sent and _reader_get("z_eoffset_enable") is False:
+                if _COMP_LOADS_S <= _comp_on_age() < math.inf and _reader_get("z_eoffset_enable") is False:
                     # an ON the component ended (no usable map): the pin still
                     # stands TRUE, and only an edge is a new ON
                     edge = await _admitted_hal_write({"compensation_enable": False}, lambda: None, _book_comp_off)
@@ -18898,6 +18921,12 @@ async def _manual_command(gate: str, armed: bool, *writes: Tuple[CmdOp, Optional
             await _cmd_blocking(conn, command, wait=wait, admit=admit)
     except _NOT_WRITTEN as refused:
         return {"ok": False, "error": str(refused)}
+    except BaseException:       # cut off: it may have gone out
+        if homing:
+            _homing_sent()
+        raise
+    if homing:
+        _homing_sent()
     return {"ok": True}
 
 
