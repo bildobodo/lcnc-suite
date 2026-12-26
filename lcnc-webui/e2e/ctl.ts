@@ -3,7 +3,7 @@
 // One short-lived socket per op: send → first reply → close. The mock answers
 // every ctl message with a JSON {ok, ...} frame, so first-message == reply.
 import WebSocket from "ws";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Frame, type Page, type Request } from "@playwright/test";
 import { mockUrl } from "./mockSlot.mjs";
 
 // The mock of THIS worker (per-worker mock, Codex R262 PM261-02): its slot is
@@ -101,10 +101,23 @@ export async function viewerBuilt(page: Page): Promise<void> {
  *  pv-iso2). Both are waited for by name — the network may be idle before they
  *  began. For every load a spec's reload follows. */
 export async function loaded(page: Page, go: () => Promise<unknown>): Promise<void> {
-  const reads = [/^\/g30$/, /\/Inter-Regular-.*\.woff$/]
-    .map(at => page.waitForResponse(r => at.test(new URL(r.url()).pathname)));
-  await go();
-  for (const read of reads) await (await read).finished();
+  // Only what the NEW document asked for: the page being left reads its G30 too,
+  // and a read the navigation aborts never says it finished (pv-f1).
+  const own = new Set<Request>();
+  let here = false;
+  const arrived = (frame: Frame) => { if (frame === page.mainFrame()) here = true; };
+  const asked = (request: Request) => { if (here) own.add(request); };
+  page.on("framenavigated", arrived);
+  page.on("request", asked);
+  try {
+    const reads = [/^\/g30$/, /\/Inter-Regular-.*\.woff$/]
+      .map(at => page.waitForResponse(r => own.has(r.request()) && at.test(new URL(r.url()).pathname)));
+    await go();
+    for (const read of reads) await (await read).finished();
+  } finally {
+    page.off("framenavigated", arrived);
+    page.off("request", asked);
+  }
   await page.waitForLoadState("networkidle");
 }
 
