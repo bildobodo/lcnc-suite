@@ -80,6 +80,8 @@ test("an old E-Stop picture: the key stops, never resets; Power never switches o
 test("a key press over the gap: neither Reset nor Power on", async ({ page }) => {
   await open(page, { is_estop: true, is_enabled: false, estop: 1, enabled: false });
   const key = strip(page, "estop"), power = strip(page, "machineOn");
+  // a page is armed before this picture: a press begun on "E-Stop" would stop, and say nothing
+  await isReset(page);
   for (const control of [key, power]) {
     await control.focus();
     await page.keyboard.down("Space");
