@@ -21,6 +21,8 @@ const props = defineProps<{
   /** where the corner probe may stand: this far in from both sides, and this far up */
   stepOff: number;
   maxZ: number;
+  /** "mm" or "inch" */
+  unit: string;
 }>();
 
 /** The ONE arrow: one line width, one head. */
@@ -54,14 +56,14 @@ const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : pro
     <text v-if="touched" class="touchedText" :x="other !== null ? 372 : 284" y="156">Touched</text>
   </svg>
 
-  <svg v-else-if="scene === 'zero'" class="guideScene" viewBox="0 0 496 176" role="img" :aria-label="`The probe above the part's front left corner: at most ${stepOff} in and ${maxZ} up`">
+  <svg v-else-if="scene === 'zero'" class="guideScene" viewBox="0 0 496 176" role="img" :aria-label="`The probe above the part's front left corner: at most ${stepOff} ${unit} from it and ${maxZ} ${unit} above`">
     <path class="stock" d="M96 90l114-46 114 46-114 52z" /><path class="solid" d="M96 90v22l114 54 114-54v-22M210 142v24" />
     <g class="axes"><path class="axisX" d="M210 142l48-22" /><path class="axisY" d="M210 142l-48-22" /><path class="axisZ" d="M210 142v-34" /></g>
     <g class="big"><text x="270" y="160">X</text><text x="136" y="160">Y</text><text x="218" y="116">Z</text></g>
     <g class="mark"><ellipse cx="210" cy="86" rx="24" ry="10" /><path d="M210 68v17" stroke-dasharray="4 5" /><path d="M234 80l92-38" /></g>
     <text class="strong" x="332" y="38">Probe here</text>
-    <text x="332" y="58">≤ {{ stepOff }} in from the corner</text>
-    <text x="332" y="76">≤ {{ maxZ }} above</text>
+    <text x="332" y="58">≤ {{ stepOff }} {{ unit }} from the corner</text>
+    <text x="332" y="76">≤ {{ maxZ }} {{ unit }} above</text>
     <ToolGlyph kind="probe" :x="210" :tip="66" :scale="0.52" />
   </svg>
 
