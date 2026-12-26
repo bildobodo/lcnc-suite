@@ -1,10 +1,13 @@
 // DisplayPart.vue / displayGuard.ts: the page's templates keep every part to
 // itself, and a part that stopped is told from a live one. That a throw stays
 // in its part is Vue's own order in the built page: e2e/display-live.viewer.spec.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { parse } from "vue/compiler-sfc";
-import { displayBehind, endsUpdate, errorDue, loadFailed, partOf, partsLabel, raisesAlarm } from "./displayGuard";
+import { createRenderer, defineAsyncComponent, defineComponent, h, nextTick, ref } from "vue";
+import { displayBehind, endsUpdate, errorDue, failedParts, loadFailed, partOf, partsLabel, raisesAlarm, reportVueErrors } from "./displayGuard";
+
+vi.mock("./ws/telemetry", () => ({ emitTelemetry: vi.fn() }));
 
 // Every component App's and the viewer's templates name stands in a part, and
 // every part is one the parent never patches into: a static name as its only
@@ -91,5 +94,54 @@ describe("the display guard", () => {
     expect(errorDue("a", 10_000, m)).toBe(3);
     for (let i = 0; i < 200; i++) errorDue(`e${i}`, 0, m);
     expect(m.size).toBeLessThanOrEqual(50);
+  });
+});
+
+// Vue's own order on a small tree of nodes: what a component's file that never
+// arrives leaves behind (Codex R823 MT-I309, Fable's second look).
+describe("a component whose file never arrives", () => {
+  interface N { children: N[]; parent: N | null }
+  const node = (): N => ({ children: [], parent: null });
+  const detach = (c: N) => { c.parent?.children.splice(c.parent.children.indexOf(c), 1); c.parent = null; };
+  const { createApp } = createRenderer<N, N>({
+    createElement: node, createText: node, createComment: node, setText() {}, setElementText() {}, patchProp() {}, remove: detach,
+    insert(c, p, a) { detach(c); p.children.splice(a ? p.children.indexOf(a) : p.children.length, 0, c); c.parent = p; },
+    parentNode: n => n.parent, nextSibling: n => n.parent?.children[n.parent.children.indexOf(n) + 1] ?? null,
+  });
+  function page() {
+    let fail = () => {};
+    const open = ref(true), value = ref(0);
+    const Late = defineAsyncComponent(() => new Promise<never>((_, no) => { fail = () => no(new Error("not there")); }));
+    const Part = defineComponent({ props: ["name"], setup: (_, { slots }) => () => slots.default!() });
+    (Part as unknown as { __name: string }).__name = "DisplayPart";
+    const app = createApp({ render: () => h(Part, { name: "Tools" }, () => open.value ? [h(Late, { value: value.value })] : []) });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    reportVueErrors(app);
+    app.mount(node());
+    const settle = async () => { await new Promise(r => setTimeout(r)); await nextTick(); };
+    return { open, value, settle, fail: () => fail(), end: () => { app.unmount(); vi.restoreAllMocks(); } };
+  }
+  it("stopped until its place is closed, however often values are handed in; nothing while it loads", async () => {
+    const p = page();
+    await p.settle();
+    expect(failedParts(), "still loading").toEqual([]);
+    p.fail();
+    await p.settle();
+    for (let i = 1; i <= 4; i++) { p.value.value = i; await p.settle(); }
+    expect(failedParts()).toEqual(["Tools"]);
+    p.open.value = false;
+    await p.settle();
+    expect(failedParts()).toEqual([]);
+    p.end();
+  });
+  it("one closed before its load failed leaves nothing", async () => {
+    const p = page();
+    await p.settle();
+    p.open.value = false;
+    await p.settle();
+    p.fail();
+    await p.settle();
+    expect(failedParts()).toEqual([]);
+    p.end();
   });
 });

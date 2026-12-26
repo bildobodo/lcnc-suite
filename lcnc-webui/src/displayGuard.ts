@@ -54,7 +54,10 @@ export function partOf(i: ComponentInternalInstance | null | undefined): string 
 /** The components whose last update failed, each with its part. */
 const failing = new Map<ComponentInternalInstance, string>();
 const watched = new WeakMap<ComponentInternalInstance, { fresh: boolean; final: boolean }>();
+/** The parts with a component whose last update failed. */
+export const failedParts = (): string[] => [...failing.values()];
 export function noteFailed(i: ComponentInternalInstance, final = false): void {
+  if (i.isUnmounted) return;   // a load that fails after its place was closed: nothing stands there
   failing.set(i, partOf(i));
   const w = watched.get(i);
   if (w) { w.fresh = true; w.final ||= final; return; }
@@ -142,7 +145,7 @@ export function startDisplayGuard(): void {
     if (document.hidden) { missed.clear(); return; }
     displayBeat.value++;
     void nextTick().catch(() => {}).then(() => {
-      const now = new Set([...displayBehind(document.querySelectorAll<HTMLElement>("[data-display-beat]"), displayBeat.value, present), ...failing.values()]);
+      const now = new Set([...displayBehind(document.querySelectorAll<HTMLElement>("[data-display-beat]"), displayBeat.value, present), ...failedParts()]);
       for (const p of [...missed.keys()]) if (!now.has(p)) { missed.delete(p); said.delete(p); }
       for (const p of now) missed.set(p, (missed.get(p) ?? 0) + 1);
       const stopped = [...now].filter(p => missed.get(p)! >= MISSED);
