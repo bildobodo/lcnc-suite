@@ -102,7 +102,8 @@ const notProbe = computed(() => tool.value !== null && !probeIn.value ? `T${prop
 // ── The program under the grid ──
 // Read when the program or a zero changes, never per status — in whichever
 // step: that the program runs past the map is said on the step row.
-const programKey = computed(() => JSON.stringify([g5x.value, g92.value, st.value.rotation_xy, st.value.wcs_table]));
+// The fixture with it: another one with the same numbers is another zero.
+const programKey = computed(() => JSON.stringify([fixture.value, g5x.value, g92.value, st.value.rotation_xy, st.value.wcs_table]));
 watch([viewerGcode, programKey], () => {
   const live = g5x.value && g92.value ? { g5x: g5x.value, g92: g92.value, rotationDeg: st.value.rotation_xy ?? 0 } : null;
   program.value = programCuts(viewerGcode.value, live, st.value.wcs_table as WcsTableRow[] | undefined);
