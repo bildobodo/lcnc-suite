@@ -319,6 +319,43 @@ class TestTheInstallationsFacts(unittest.TestCase):
                 self.assertTrue(reply["ok"], reply)
                 self.assertEqual(self.Ini.shut, [])
 
+    def test_one_that_cannot_be_read_is_never_asked_with_the_door_shut(self):
+        """The gate, the handler and the write's thread get the answer of the
+        first look, whose door was open: a disk that fails slowly holds up no
+        stop. The next command asks anew."""
+        opened, broken = [], [True]
+
+        def file(path):
+            lock = gateway._get_cmd_lock()
+            opened.append(lock.locked() and not lock._open)
+            if broken[0]:
+                raise OSError("Input/output error")
+            return self.Ini(path)
+        def asked():
+            """How often since the last look — never with the door shut."""
+            self.assertEqual(set(opened), {False}, opened)
+            n = len(opened)
+            opened.clear()
+            return n
+        with made(_Ask) as case:
+            real = gateway._ini_open
+            self.cold(case)
+            case.enterContext(mock.patch.object(gateway, "_ini_open", real))
+            case.enterContext(mock.patch.object(gateway, "_ini_file", file))
+            msg = {"cmd": "mdi", "text": "G0 X1"}
+            self.counted(case, [msg])
+            first = asked()
+            self.assertEqual(gateway._command_inis, {}, "nothing of it outlives the command")
+            self.counted(case, [msg])
+            self.assertEqual(asked(), first, "asked anew")
+            self.assertIsNone(gateway._servo_period())       # nobody's turn: the file is asked
+            self.assertEqual(asked(), 1)
+            broken[0] = False
+            (reply,), _reads = self.counted(case, [msg])
+            self.assertTrue(reply["ok"], reply)
+            self.assertTrue(gateway._facts_in_memory())
+            self.assertGreaterEqual(asked(), 1)
+
     def test_anew_on_another_link(self):
         with made(_Ask) as case:
             self.cold(case)

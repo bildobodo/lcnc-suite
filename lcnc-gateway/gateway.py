@@ -794,7 +794,10 @@ def _command_facts() -> None:
     empty cache): what commands read of the installation once per Link — the
     INI's facts, the parameter file's numbers, the start record, the settings.
     Kept, a command's decision finds them in memory; unreadable, it is asked
-    for again before the next command. A stop asks for none of it."""
+    for again before the next command — for THIS one it stays unread, answered
+    from memory (_command_inis): asked again in its gate or its write, a disk
+    that does not answer held up the stop behind it. A stop asks for none of it."""
+    global _command_inis
     conn = current_link()
     if conn is None:
         return
@@ -809,6 +812,13 @@ def _command_facts() -> None:
         _macro_folder_path()
         get_tool_tbl_path()
         _settings_store.features()
+        if not _facts_in_memory():
+            _command_inis = dict(_writing.mine[1].inis)
+
+
+#: The INI as the command that has the turn got it from _command_facts, by
+#: (Link, path) — kept to its end while a fact of it stays unread.
+_command_inis: Dict[Tuple[Any, str], "_WriteIni"] = {}
 
 
 @contextlib.contextmanager
@@ -1063,16 +1073,28 @@ def _ini_open(path: str) -> Any:
     (_WriteIni): what the prework could not read stays unread for this
     write's whole decision, whoever asks again — a second open lay behind
     the decision's image (3b-2 B, Codex R750 MT-I209); the next write reads
-    the file anew."""
+    the file anew — unless its command could not read it before its turn's
+    work (_command_facts): then neither its writes nor its own steps on the
+    event loop open it, with the command lock's door shut."""
     mine = getattr(_writing, "mine", None)
-    if mine is None:
-        return _ini_file(path)
     current = current_link()
     key = (None if current is None else current.seq, path)   # a new Link: another LinuxCNC's file
-    kept = mine[1].inis.get(key)
+    asked = _command_inis.get(key) if _command_inis and (mine is not None or _has_the_turn()) else None
+    if mine is None:
+        return _ini_file(path) if asked is None else asked.opened()
+    kept = mine[1].inis.get(key, asked)
     if kept is None:
         kept = mine[1].inis[key] = _WriteIni(path)
     return kept.opened()
+
+
+def _has_the_turn() -> bool:
+    """Is this a step of the command that has the command lock — on the event
+    loop, not in a thread of its?"""
+    try:
+        return asyncio.current_task() is not None and _get_cmd_lock().mine()
+    except RuntimeError:        # no event loop in this thread
+        return False
 
 
 def _ini_file(path: str) -> Any:
@@ -15088,6 +15110,7 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
 
 
 async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[str]):
+    global _command_inis
     # Acquire the CMD lock before dispatching. Every path that touches CMD.*
     # must hold this lock; see _cmd_lock docstring. `armed` is the client's
     # arm at dispatch, asked again under the lock (_armed_right); `conn_key`
@@ -15143,6 +15166,8 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
                             reply = await _end_refused_start(jog_lease, str(msg["cmd"]), reply)
                 finally:
                     _stop_write.reset(stop_tok)
+                    if msg.get("cmd") not in _WS_STOP_CMDS:
+                        _command_inis = {}      # the next command asks the file anew
                     if msg.get("cmd") == "estop":
                         # whatever became of the command: no connection to
                         # LinuxCNC, a write that failed (Codex R713 MT-I173)
