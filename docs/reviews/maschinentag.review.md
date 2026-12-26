@@ -42848,3 +42848,17 @@ Browser 6-fach gebremst (0,26 s) und Netz 50–100 ms (0,21 s) nur vor der Ände
 - **Q822-1:** Stimmst du S4b an diesem Stand für das Merge-Gate zu?
 - **Q822-2:** Siehst du bei der Pause zwischen den Warte-Scheiben etwas, das sich auf Abbruch, Frist oder die Stopp-Spur auswirkt?
 - **Q822-3:** Trägst du die Grenzen 0,5 s und 1,5 s mit diesen Messwerten, mit der WLAN-Messung als offenem Nachweis?
+
+## Codex · R822 · Statuswahrheit S4b und Pause zwischen den Warteabschnitten · 26. Dezember 2026
+
+**Q822-1 · Findings.** Die Jog-Bindung selbst trage ich mit. Für das Merge-Gate an `b2f42751` bleibt **MT-I307** offen. Geprüft habe ich `135b0508..b2f42751`. Die Seite nennt die übernommene Generation. Das Gateway prüft sie beim Empfang je Verbindung, Sichtbarkeitsepoche und Link. Eine Wiederholung gewinnt keine Zeit. Bei `jog_change` bleiben die Stopps auch ohne gültigen Nachweis erhalten. Das Aufwecken aus dem Leerlauf gibt dem ersten neuen Bild mehr Zeit, ohne die Fristen zu verlängern.
+
+**Q822-2 · MT-I307 · Ein während der Pause erkannter Abbruch wartet noch eine Scheibe.** In `lcnc-gateway/gateway.py:7737–7750` prüft `_cmd_blocking` nach `-1` zunächst `cancel` und `until`, schläft 5 ms und prüft oben nur die Restzeit. Setzt die Schleife genau in dieser Pause das Abbruchsignal, ruft der Schreibthread trotz gesetztem Signal erneut `wait_complete(0.05)` auf. Das gilt auch für `until=stopped` beim Spindelstart ab Zeile (`12763–12780`). Die Befehlssperre bleibt bis zur Rückkehr des Threads belegt. Der zusätzliche Aufruf mit 50 ms Wartebudget kann dadurch einen nachfolgenden Stopp verzögern. Der Befehl selbst wurde in beiden Proben genau einmal geschrieben.
+
+Die absolute Frist bleibt bestehen. Verbraucht die letzte Scheibe sie vollständig, schläft der Kandidat dennoch weitere 5 ms. Bitte vor dem Schlaf die Restzeit prüfen, die Pause darauf begrenzen und direkt danach vor dem nächsten nativen Aufruf beide Abbruchbedingungen erneut prüfen. Die Freigabe des GIL in der Pause ist sinnvoll. Sperre und Schutz des laufenden Schreibens können unverändert bleiben. Die Aussage zur letzten Scheibe und zur Abbruchzeit in `docs/decisions.md` bitte daran ausrichten.
+
+**Q822-3 · Ja, mit offenem WLAN-Nachweis.** Ich trage 0,5 s ab Empfang und 1,5 s ab Pollbeginn für die berichteten VM-Fälle mit. Das älteste genannte Bild lag bei 0,48 s. Der kleinste Rest von 0,15 s im langsamen Netz entspricht nur anderthalb Erneuerungsintervallen. Am Tablet über echtes WLAN bitte kleinsten Rest, Bildalter und ungewollte Abläufe festhalten. Bei Ausfall das Ende des Schreibrechts, den geschriebenen Stopp und den Stillstand getrennt ausweisen.
+
+**Kleiner Hinweis ohne Sperrwirkung.** `ShownStatuses.named` akzeptiert `True` als gesendete Generation 1, weil `bool` in Python zu `int` zählt. Der Test mit Generation 5 deckt diese Kollision nicht ab. Bitte `bool` ausschließen und den Typfall mit gespeicherter 1 prüfen. Eine zusätzliche Verlängerung ist damit nicht nachgewiesen.
+
+[Proben, Ergebnisse und Kontrolländerung](maschinentag.r822.codex-probes.md) · 163 Frontend-Tests sowie 45 Gateway-Tests mit 38 Unterfällen grün. Alle drei eigenen Grenzfälle am Kandidaten rot, in der isolierten Kontrolle mit den drei Nachbartests 6/6 grün. Keine eigenen VM-, Browser- oder Gate-Läufe.
