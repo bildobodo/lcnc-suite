@@ -21,6 +21,8 @@ const props = defineProps<{
   editable: boolean;
   /** a scan over this grid: its points so far, and whether it goes on */
   scan?: { points: ScanPoints | null; runs: boolean } | null;
+  /** where the scan before touched nothing: a frame laid around them misses again */
+  missedAt?: readonly (readonly [number, number])[];
 }>();
 const emit = defineEmits<{ (e: "change", rect: GridRect): void }>();
 
@@ -35,7 +37,7 @@ const drag = ref<{ pointer: number; corner: GridCorner; view: GridView; rect: Gr
 const shown = computed<GridJob>(() => ({ ...props.grid, ...(drag.value?.rect ?? {}) }));
 /** While it is scanned the grid fills the picture: its points are what counts. */
 const view = computed(() => drag.value?.view
-  ?? gridView([props.grid, ...(props.scan ? [] : [ZERO, ...(props.cuts ? [props.cuts.rect] : [])])], W, H, PAD));
+  ?? gridView([props.grid, ...(props.scan ? [] : [ZERO, ...(props.cuts ? [props.cuts.rect] : []), ...(props.missedAt ?? []).map(([x, y]) => ({ x0: x, x1: x, y0: y, y1: y }))])], W, H, PAD));
 
 const box = computed(() => {
   const g = shown.value, [l, b] = toPx(view.value, g.x0, g.y0), [r, t] = toPx(view.value, g.x1, g.y1);
@@ -55,7 +57,8 @@ const touched = computed(() => {
   const lo = zs.reduce((a, b) => Math.min(a, b), Infinity), hi = zs.reduce((a, b) => Math.max(a, b), -Infinity);
   return hits.map(([c, r, z]) => ({ at: cell(c, r), z: fmtNum(z, props.inch ? 3 : 2), share: `${Math.round(25 + 75 * heightShare(z, lo, hi))}%` }));
 });
-const missed = computed(() => (props.scan?.points ?? NO_POINTS).missed.map(([c, r]) => cell(c, r)));
+const missed = computed(() => props.scan ? (props.scan.points ?? NO_POINTS).missed.map(([c, r]) => cell(c, r))
+  : (props.missedAt ?? []).map(([x, y]) => toPx(view.value, x, y)));
 const next = computed(() => {
   const n = props.scan?.runs ? nextPoint(shown.value, props.scan.points ?? NO_POINTS) : null;
   return n && cell(...n);
@@ -124,7 +127,6 @@ onUnmounted(() => { drag.value = null; });
           <circle :cx="p.at[0]" :cy="p.at[1]" r="6" :style="{ '--share': p.share }" />
           <text v-if="roomy" :x="p.at[0]" :y="p.at[1] + 18" text-anchor="middle">{{ p.z }}</text>
         </g>
-        <path v-for="(p, i) in missed" :key="`m${i}`" class="missedPoint" :d="`M${p[0] - 6} ${p[1] - 6}l12 12m0 -12l-12 12`" />
         <circle v-if="next" class="nextPoint" :cx="next[0]" :cy="next[1]" r="11" />
       </template>
       <text v-if="!(scan && roomy)" :x="box.l" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x0) }}</text>
@@ -137,6 +139,8 @@ onUnmounted(() => { drag.value = null; });
         <rect class="reach" :x="k.x - 22" :y="k.y - 22" width="44" height="44" />
         <rect class="knob" :x="k.x - 10" :y="k.y - 10" width="20" height="20" rx="4" />
       </g>
+      <!-- over the squares: a corner that missed is the one to drag -->
+      <path v-for="(p, i) in missed" :key="`m${i}`" class="missedPoint" :d="`M${p[0] - 6} ${p[1] - 6}l12 12m0 -12l-12 12`" />
     </template>
   </svg>
 </template>
@@ -156,7 +160,7 @@ onUnmounted(() => { drag.value = null; });
 .point { fill: var(--panel); stroke: var(--fg); stroke-width: 1.5; }
 .touched circle { fill: color-mix(in oklab, var(--info-text) var(--share), var(--panel)); stroke: var(--info-text); stroke-width: 1.5; }
 .gridPicture .touched text { font-size: var(--fs-sm); paint-order: stroke; stroke: var(--bg); stroke-width: 3; }
-.missedPoint { fill: none; stroke: var(--danger-text); stroke-width: 4; }
+.missedPoint { fill: none; stroke: var(--danger-text); stroke-width: 4; pointer-events: none; filter: drop-shadow(0 0 1px var(--panel)) drop-shadow(0 0 1px var(--panel)); }
 .nextPoint { fill: none; stroke: var(--fg); stroke-width: 3; }
 .gridCorner { cursor: grab; }
 .gridCorner:active { cursor: grabbing; }

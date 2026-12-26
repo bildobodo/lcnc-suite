@@ -1,7 +1,17 @@
 /** What the dialog that switches the compensation on says of the map (surfaceMap.ts). */
-import { fmtQty } from "./format";
+import { fmtNum, fmtQty } from "./format";
 import { g5xLabel } from "./wcs";
 import type { SurfaceMap } from "./surfaceMap";
+
+/** The map's own heights over the Z zero: what the compensation adds to Z.
+ *  Null = the points read are not this map's, or none are. */
+export function mapHeights(map: SurfaceMap | null, points: readonly (readonly [number, number, number])[] | null): [number, number] | null {
+  if (!map || points?.length !== map.points) return null;
+  let lo = Infinity, hi = -Infinity;
+  for (const [, , z] of points) { if (z < lo) lo = z; if (z > hi) hi = z; }
+  return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : null;
+}
+export const signedZ = (v: number, inch: boolean): string => `${v < 0 ? "−" : "+"}${fmtNum(Math.abs(v), inch ? 4 : 3)}`;
 
 /** Said from this on (machine units: below what a zero is set to). */
 const MOVED = 0.0005;
