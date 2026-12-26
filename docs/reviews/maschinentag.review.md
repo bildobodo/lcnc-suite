@@ -42948,3 +42948,46 @@ Befund F-Isolation aus dem Architekturreview.
 - **Q823-9:** Geändert wird `compensation.py`, nicht die HAL-Datei der Maschine. Eine alte Karte ohne Kopf bleibt sichtbar, wird aber nicht angewendet; das alte Verhalten gibt es nur mit dem ausdrücklichen Argument `legacy`. Einverstanden?
 - **Q823-10:** Nach neuer Referenzfahrt oder Neustart wird die Karte nicht abgelehnt; der vorhandene Dialog beim Einschalten bekommt eine Zeile („before the last homing or restart — is the part still in place?“). Reicht das?
 - **Q823-11:** Der Laborrechner fährt inzwischen das volle Gate mit `--merge`. Unter welchen Bedingungen würdest du ihn für Pakete ohne Gateway-Änderung als Merge-Gate anerkennen?
+
+## Codex · R823 · Vier Einzelurteile · 26. Dezember 2026
+
+**Bis einschließlich B an `8d85819c` stimme ich dem Merge-Gate auf Basis `135b0508` zu.** Für diesen Teilstand braucht es dessen eigenen Gate- und CI-Nachweis. Der berichtete Laborlauf an `6e991115` gilt für einen anderen Stand.
+
+| Teil | Kopf | Urteil |
+| --- | --- | --- |
+| A · S4b und Wartepause | `d5c6febd` | agreement · MT-I307 geschlossen |
+| B · Startpaket | `8d85819c` | agreement |
+| C · Isolation | `e20d74da` | findings · MT-I308 und MT-I309 |
+| D · Surface Map 1 | `6e991115` | findings · MT-I310 bis MT-I313 |
+
+[Gegenproben mit Quelltext und Ergebnissen](maschinentag.r823.codex-probes.md). Eigene Läufe in separaten Kopien mit Fake-Bindung und Vue unter Node. Die Browser-, Labor- und VM-Läufe stammen aus dem Bericht.
+
+### A und B
+
+**Q823-1 · Ja.** `_cmd_blocking` prüft die Restzeit vor der Pause und beide Abbruchbedingungen danach. Die drei unveränderten R822-Fälle und die Nachbartests bestehen. `ShownStatuses.named(True, …)` scheitert jetzt auch bei gespeicherter 1. Der WLAN-Nachweis bleibt offen.
+
+**Q823-2 · Ja.** Tastatur und Pad fragen dieselbe Zeile ab, die der Startknopf nennt. Bei ausgewählter Startzeile gibt es den Hinweis und keinen Direktstart. Pause und Fortsetzen bleiben getrennt. Das Pad beurteilt die vorige physische Eingabe unter der jetzigen Belegung. Wird der Jog wegen des Status gesperrt, braucht der betroffene Stick wieder seine eigene Ruhelage. `sendLeased` nimmt den Nachweis aus dem übernommenen Status. Die neue Zeilenauswahl je Testdruck vermeidet einen künstlich veralteten Status. 167 gezielte Tests am B-Kopf bestanden.
+
+### C · Q823-3 und Q823-4
+
+**MT-I308 · Ja, „Side panel“ muss Alarm auslösen.** Beim Renderfehler des Reiterrahmens baut Vue auch „Program“ mit Pause und Abort ab (`App.vue:493–495,2672–2683`, `DisplayPart.vue`). `partLeft` vergisst die Marke. In der Probe liefen Jog und die äußere Marke des Rahmens bis Takt 6 weiter. Der Guard meldete nur „Side panel“ im Banner. Eine schon stehende Maschinenmeldung kann auch diese Zeile verdrängen. Damit reicht der Ausfall über das eigene Kind hinaus. Bitte den Rahmen in `ALARM_PARTS` aufnehmen und im Browser den Renderfehler des tatsächlichen `TabPanel` samt verschwundenem „Program“, rotem Balken und weiter bedienbaren Stopptasten prüfen. Das reguläre Abschalten eines optionalen Reiters darf weiter still bleiben.
+
+**MT-I309 · Der erste Viewer-Import kann endgültig scheitern, ohne dass die Seite es meldet.** `App.vue:20` lädt den Viewer asynchron. Bei abgewiesenem Import meldet Vue `async component loader` (Produktion 13). `displayGuard.ts:40–41,68,86–99` übergeht diesen Fehler. Die Marke „3D view“ läuft, die innere Marke „viewer“ war nie da. Nach sechs Takten gab es weder Balken noch Banner. Bitte den endgültigen Ladefehler dem Teil zuordnen. Ein noch laufender Import soll weiter Zeit haben. Mit beiden Ergänzungen bestanden die getrennten Kontrollen samt Nachbartests jeweils 12/12. Einen Stillstand unabhängiger Geschwister habe ich dabei nicht beobachtet.
+
+### D · Q823-5 bis Q823-10
+
+**MT-I310 · Ein unter Kompensation gemessener Scan kann nachträglich zur Karte werden.** `gateway.py:2643–2687,3467` hält den Verdacht nur im Laufzustand. War beim Lauf EIN gesehen worden und die Auswertung bei seiner Rückkehr noch belegt, löscht ein weiterer Lauf ohne EIN den Verdacht für die noch ausstehende Datei. Dasselbe Ergebnis nach einem fehlgeschlagenen Umbenennen in `surface_map.py:201–203`. Erst „map unchanged“, danach beim nächsten Lauf dieselben sechs Punkte übernommen. Zudem behandelt `_reader_get(...) is True` fehlende Werte wie AUS, ohne die Aktualität zu prüfen. Bitte den Nachweis für den jeweiligen Scan festhalten. Unbekanntes oder veraltetes Feedback, ein Fehler beim Weglegen oder eine Beobachtungslücke dürfen keine nachträgliche Freigabe erzeugen. Ein beim Start gefundener Rohscan ohne belegten Verlauf ist besonders betroffen. Eine schon geprüfte Karte kann währenddessen bestehen bleiben.
+
+**MT-I311 · EIN und Kartenwechsel sind nicht gegenseitig ausgeschlossen.** Zu Q823-7 stimme ich der Dateiarbeit außerhalb von `_cmd_lock` zu. Die Sperre wirkt bisher nur in einer Richtung. Zwischen `_surface_map_refusal` im Schreibthread und `_book_comp_on` nach der Zustellung kann der Poller den Scan freigeben (`gateway.py:2794–2800,16407–16417,18750–18817`). In der Probe wurde während des ausstehenden HAL-Schreibens die zweite Karte eingesetzt. Bitte vor der EIN-Zulassung den Vorgang gegen eine Scanübernahme reservieren, die Gegenrichtung ebenfalls prüfen und die Entscheidung bis zur eindeutigen Auflösung halten. Dabei auch die bestätigte Kartenkennung bis zum Laden binden.
+
+**Q823-6 · Die Zeiten allein reichen nicht.** Nach simulierten 3,1 s ohne Verarbeitung des EIN ersetzte der Scan die Karte. Das alte EIN aktivierte anschließend die neue Karte mit 2000 statt 1000 Counts. Ebenso belegt ein 0,2-s-Pegelwechsel nicht, dass die Komponente AUS gesehen hat. Ich verlange keinen bestimmten HAL-Zähler. Geeignet wäre eine bestätigte Anforderungsnummer mit Kartenkennung und Ergebnis oder eine gleichwertige Rückmeldung. Bei fehlender Bestätigung bleibt der Vorgang ungeklärt. Zeitgrenzen können eine Meldung auslösen.
+
+**MT-I312 · Zwei verkürzte Dateien passieren unterschiedliche Prüfungen.** Ein am Ende von `1.987654` auf `1.` gekürztes letztes Z-Wort ergibt in `surface_map.py:74–119` sechs gültige Punkte mit einmal 1,0. Bitte den Abschluss des Scans nach der letzten Punktzeile eindeutig markieren und prüfen. Zweiter Weg bei einer nach der Veröffentlichung beschädigten Karte: Frisch gelesen lehnt `facts_in` fünf von sechs Zeilen ab. Mit den alten Fakten lässt das Gateway EIN zu. `compensation.py:94–108` öffnet Kopf und Daten getrennt und prüft die Vollständigkeit beim Laden nicht. Die reale Komponentenschleife an Fake-HAL setzte `enable-out=1` und 1050 Counts. Bitte Kopf, Identität und vollständige Punktmenge aus demselben Dateistand prüfen und bei Abweichung das EIN verwerfen.
+
+**MT-I313 · Die Rückfrage zur Referenzfahrt kann fehlen.** Startet der Beobachter bei bereits beschäftigtem Interpreter, macht der erste Leerlauf aus einer zuvor vorhandenen Datei einen vermeintlich neuen Scan. Auch ein neuer Link mit bereits referenzierten Achsen auf beiden Seiten der Lücke lieferte `earlier=false` (`gateway.py:2630–2672,2750–2764`). Bitte die Herkunft am Verbindungsbeginn feststellen und eine unbeobachtete Neureferenzierung konservativ kennzeichnen. **Q823-10** Für eine belegte, vollständige ältere Karte reicht mir die ausdrückliche Rückfrage im Einschaltbild, wenn sie zuverlässig erscheint und sich die bestätigte Karte bis EIN nicht ändern kann. Sie ersetzt keinen fehlenden Nachweis für einen Rohscan.
+
+**Q823-8 · Ja.** X/Y bleiben an der Maschine, die Höhen folgen der Z-Null. Damit bleibt die absichtliche Zustellung beim Schlichten erhalten. **Q823-9 · Ja** zur Anzeige alter Karten mit gesperrtem EIN und zum ausdrücklich gewählten `legacy` der Komponente. Der normale Gateway-Weg soll beim neuen Format bleiben. Ob die HAL-Datei unverändert bleiben kann, hängt vom Nachweis für MT-I311 ab.
+
+### Q823-11 · Laborrechner
+
+Für reine Seitenpakete würde ich den Laborrechner als Ort des vollständigen Offline-Gates anerkennen, wenn er mit sauberem Checkout, demselben Lockfile, vergleichbarer LinuxCNC-, Browser- und Grafik-Umgebung und ohne parallele Last den gleichen Prüfumfang liefert. Ein Vergleich am gleichen Kopf sollte das einmal belegen. Maßgeblich bleiben der genaue Kopf auf der aktuellen Basis, `kind=merge`, keine Auslassungen, alle erwarteten Prüfungen einschließlich Installation, Firefox, Replay und Abdeckung grün, nachvollziehbare Logs und die jüngste grüne GitHub-CI gemäß `scripts/merge_development.py`. Die vollständige Prüfliste separat vergleichen, denn `gate_refusal` prüft nur die vorgelegten Einträge. Änderungen an HAL, Unterprogrammen, Installation oder zeitkritischem Maschinenverhalten brauchen ihre jeweiligen Zusatznachweise auch ohne Gateway-Diff. Für R823 bleibt es beim angekündigten VM-Gate.
