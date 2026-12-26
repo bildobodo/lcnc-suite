@@ -13455,3 +13455,17 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What changes for the operator.** Nothing in the usual case. New is one message, for a HAL that no longer answers: "Answer not taken back — abort the program".
 
 **Tests.** `test_comp_ask.py`, `test_write_right.py`.
+
+## 2026-12-26 — The surface map is set up in five steps, each with its picture (surface map stage 3a)
+
+**What was open.** Probing › Surface was a page of fields and switches. Nothing said that the probe comes first, that the zero must be this part's, or that a cutter over a scanned part needs the compensation on.
+
+**Decision (operator, 2026-12-20 and 2026-12-26).** A guided view with graphics that explain themselves and no long texts; it is the normal view, not a second one. The grid is set by dragging its corners or by its fields. Safe Z and Probe Depth stand before the start of the scan, because a Safe Z that is too low drives the probe into a clamp. Method, Show Surface and Reload Data are in More.
+
+**What holds it.** A step is marked by what the machine shows. Zero has no mark until a scan was made under it: nothing else proves that a zero belongs to the part on the table. No step starts another one.
+
+**Rejected.** A wizard that leads on by itself: every step here can move the machine. A switch for the compensation: two people who did not know the software read the green "Compensation On" as the state, so the state stands in the picture and the button says what it does. Marking a step done at a press.
+
+**Not in this step.** The scan's progress and the points that touched nothing (stage 3b), and the guard against tilting with the compensation on (stage 3c).
+
+**Tests.** `surfaceGuide.test.ts`, `surfaceGrid.test.ts`, `surfaceProgram.test.ts`, `surface-guide.spec.ts`.
