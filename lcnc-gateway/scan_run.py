@@ -124,7 +124,7 @@ class ScanRun:
             return
         self.seen = got
         self.looks += 1
-        if not self._times or count > self._times[-1][0]:
+        if count and (not self._times or count > self._times[-1][0]):      # from the first point on: the way to the grid is no pace
             self._times.append((count, now))
 
     @property

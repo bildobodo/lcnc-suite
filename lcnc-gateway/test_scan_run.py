@@ -80,6 +80,7 @@ def test_not_known_what_was_there_the_first_file_seen_is_that_one():
 
 def test_the_time_left_is_from_the_points_seen_to_come():
     r = run()
+    r.look(seen(part(0), "0"), -90.0)       # the file is there, the probe still on its way to the grid
     r.look(seen(part(1), "a"), 10.0)
     r.look(seen(part(3), "b"), 14.0)
     assert r.shown()["left_s"] is None, "two points are no pace"
