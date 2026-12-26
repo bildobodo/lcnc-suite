@@ -60,3 +60,7 @@ export function nextPoint(grid: GridJob, p: Pick<ScanPoints, "hits" | "missed">)
   }
   return null;
 }
+
+/** How wide a height is written under its point (--fs-sm, tabular figures), px. */
+export const scanLabelWidth = (text: string): number =>
+  [...text].reduce((w, c) => w + (c === "." ? 4 : c === "-" ? 5 : 7), 0);
