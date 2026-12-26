@@ -299,6 +299,9 @@ const pageOptions = computed<ChoiceOption<JogPage>[]>(() => [
   { value: "xyz", label: zAxis.value ? "X Y Z" : "X Y", gate: "jogPage" },
   ...extraGroups.value.map(([value, axes]) => ({ value, label: axes.map(a => a.letter).join(" "), gate: "jogPage" as const })),
 ]);
+// The pages' choice makes the head a control's height: the blocks beside the
+// buttons give that back, or the step's two rows no longer fit (touch, landscape).
+const blockGap = computed(() => (paged.value ? "stack-micro" : "stack-tight"));
 function turnPage(v: JogPage) {
   emit("navigate");
   chosenPage.value = v;
@@ -678,7 +681,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
            click / Enter / Space choose), the checked option the confirmed
            state. The step increment is local — the arrows choose. -->
       <div ref="choiceCol" class="choiceCol stack-controls">
-        <div ref="stepBlock" class="choiceBlock stepBlock stack-tight" tabindex="-1"
+        <div ref="stepBlock" class="choiceBlock stepBlock" :class="blockGap" tabindex="-1"
              @pointerdown="holdStep" @keydown="onStepKeydown" @focusin="onStepFocusin" @focusout="onStepFocusout">
           <!-- one increment for every axis: mm (in) on linear, ° on rotary -->
           <span class="label-muted">Step ({{ abcAxes.length > 0 ? `${linearUnit} / °` : linearUnit }})</span>
@@ -697,7 +700,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
             <span v-for="o in incrementOptions" :key="o.value" class="choice" :data-label="o.label">{{ o.label }}</span>
           </div>
         </div>
-        <div class="choiceBlock stack-tight">
+        <div class="choiceBlock" :class="blockGap">
           <span class="label-muted sectionHelp">Mode <HelpIcon label="Mode">Manual ends MDI: lines still waiting are dropped; spindle and coolant keep running.</HelpIcon></span>
           <ChoiceGroup label="Task mode" :options="modeOptions" :modelValue="taskMode" :act="modeAct" />
         </div>
@@ -709,7 +712,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
              TOOL kins (M430), X/Y/Z in the tilted plane as of the last orient
              — always shown on a TWP machine, enabled once a head solve
              exists; its state has a reserved line below. -->
-        <div v-if="kinsType != null" class="choiceBlock stack-tight">
+        <div v-if="kinsType != null" class="choiceBlock" :class="blockGap">
           <!-- The explanation is a tap-friendly help, not a hover title (UX-11). -->
           <span class="label-muted sectionHelp">Kinematics Frame <HelpIcon label="Kinematics Frame"><strong>Machine</strong> — machine axes<br><strong>TCP</strong> — the tip stays on the part as A turns<br><strong>Plane</strong> — tilted plane (G59); re-orient after A moves</HelpIcon></span>
           <ChoiceGroup label="Kinematics frame" :options="frameOptions" :modelValue="kinsMode" :act="frameAct" />
