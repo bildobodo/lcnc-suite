@@ -405,6 +405,8 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["nav", "opens a step of the guided surface map"],
   "SurfaceGuide.vue|MachineBtn:guideNext|@click=keepZero":
     ["nav", "opens a step of the guided surface map"],
+  "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'grid'":
+    ["nav", "opens a step of the guided surface map"],
   "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'scan'":
     ["nav", "opens a step of the guided surface map"],
   "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'cut'":

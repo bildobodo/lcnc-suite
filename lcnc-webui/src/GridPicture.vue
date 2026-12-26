@@ -9,7 +9,7 @@ import { fmtNum } from "./format";
 import { GRID_CORNERS, dragCorner, dragStep, fromPx, gridPoints, gridRefusal, gridView, toPx,
          type GridCorner, type GridJob, type GridRect, type GridView } from "./surfaceGrid";
 import type { ProgramCuts } from "./surfaceProgram";
-import { heightShare, nextPoint, type ScanPoints } from "./scanRun";
+import { heightShare, nextPoint, scanLabelWidth, type ScanPoints } from "./scanRun";
 
 const props = defineProps<{
   grid: GridJob;
@@ -33,8 +33,9 @@ const clip = useId();
  *  away from the finger. */
 const drag = ref<{ pointer: number; corner: GridCorner; view: GridView; rect: GridRect } | null>(null);
 const shown = computed<GridJob>(() => ({ ...props.grid, ...(drag.value?.rect ?? {}) }));
+/** While it is scanned the grid fills the picture: its points are what counts. */
 const view = computed(() => drag.value?.view
-  ?? gridView([props.grid, ZERO, ...(props.cuts ? [props.cuts.rect] : [])], W, H, PAD));
+  ?? gridView([props.grid, ...(props.scan ? [] : [ZERO, ...(props.cuts ? [props.cuts.rect] : [])])], W, H, PAD));
 
 const box = computed(() => {
   const g = shown.value, [l, b] = toPx(view.value, g.x0, g.y0), [r, t] = toPx(view.value, g.x1, g.y1);
@@ -62,7 +63,8 @@ const next = computed(() => {
 /** The heights are written where two points stand far enough apart for them. */
 const roomy = computed(() => {
   const g = shown.value, b = box.value;
-  return (b.r - b.l) / (g.nx - 1) >= 42 && (b.b - b.t) / (g.ny - 1) >= 26;
+  const wide = touched.value.reduce((w, p) => Math.max(w, scanLabelWidth(p.z)), 0);
+  return (b.r - b.l) / (g.nx - 1) >= wide + 2 && (b.b - b.t) / (g.ny - 1) >= 26;
 });
 const program = computed(() => (props.cuts?.lines ?? []).map(l => {
   let d = "";
@@ -107,8 +109,8 @@ onUnmounted(() => { drag.value = null; });
     <defs><clipPath :id="clip"><rect v-if="box.ok" :x="box.l" :y="box.t" :width="box.r - box.l" :height="box.b - box.t" /></clipPath></defs>
     <path v-if="program" class="program beside" :d="program" />
     <path v-if="program" class="program" :d="program" :clip-path="`url(#${clip})`" />
-    <text v-if="programAt" class="programName" :x="programAt[0]" :y="programAt[1] - 6" text-anchor="middle">Program</text>
-    <g class="zero">
+    <text v-if="programAt && !scan" class="programName" :x="programAt[0]" :y="programAt[1] - 6" text-anchor="middle">Program</text>
+    <g v-if="!scan" class="zero">
       <path :d="`M${origin[0]} ${origin[1]}h30`" class="axisX" />
       <path :d="`M${origin[0]} ${origin[1]}v-30`" class="axisY" />
       <circle :cx="origin[0]" :cy="origin[1]" r="4" />
