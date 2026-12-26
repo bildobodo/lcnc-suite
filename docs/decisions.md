@@ -13342,10 +13342,10 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What happened.** The native soft-limit case failed twice in four runs: the first press of a move-off was refused with "Message reader not running — writes paused". Before such a jog the gateway switches motion to joint mode, which takes 0.25–0.36 s, and LinuxCNC's `wait_complete` holds Python's interpreter lock for its whole wait. The wait is cut into 50 ms slices, but between two of them the event loop got only a moment: its next `select` gives the lock away again, often for the next whole slice. The message reader's pings lay unread past their 0.3 s. One of six older runs, before S4b, shows the same standstill.
 
-**Decision.** Five milliseconds with the lock free after every slice that is not the last. The write itself, the order of the writes and the time a cancel needs stay as they are.
+**Decision.** Up to five milliseconds with the lock free between two slices, never past the deadline: a slice that used it up ends the wait at once. A cancel or a stop condition that arrives in the pause ends the wait there; before that was checked it cost one more slice of 50 ms with the command lock held (Codex R822 MT-I307). The write itself, the order of the writes and the most a cancel waits, one slice, stay as they are.
 
 **Measured** on the VM's LinuxCNC, the same case: standstills of the event loop of 0.1 s and more, up to six in a run before (nine runs, the longest 0.24 s), one in six runs after; six of six runs passed. The heartbeat runs in the same loop and gains the same time.
 
 **Rejected.** A longer limit for the message reader: it would hide a reader that really stands. Asking the socket once more before a refusal: it repairs this one consumer and leaves the heartbeat and the jog's renewals waiting.
 
-**Test.** `test_ws_command_worker.py`, `test_the_event_loop_runs_between_two_slices`.
+**Test.** `test_ws_command_worker.py`, `test_the_event_loop_runs_between_two_slices` and `test_a_stop_in_the_pause_waits_no_further_slice`.

@@ -558,6 +558,67 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
             self.assertGreater(between[len(between) // 2], 400, f"loop steps per slice: {between}")
         self._run(body)
 
+    def test_a_stop_in_the_pause_waits_no_further_slice(self):
+        """Codex R822 MT-I307: a cancel or `until` that arrives in the pause
+        ended the wait only after one more slice with the lock held, and the
+        pause was slept with the deadline used up. The stop arrives INSIDE the
+        pause here: the faked sleep sets it and returns once it is seen."""
+        for kind in ("cancel", "until", "deadline"):
+            with self.subTest(kind=kind):
+                sleeps, writes, stop, waits = [], [], threading.Event(), []
+
+                async def body(cmd):
+                    loop = asyncio.get_running_loop()
+                    in_write = gateway._in_write_status
+
+                    async def observed(*args, on_cancel=None, **kw):
+                        def seen():
+                            on_cancel()
+                            stop.set()
+                        return await in_write(*args, on_cancel=seen, **kw)
+
+                    class Clock:
+                        def __getattr__(self, name):
+                            return getattr(time, name)
+
+                        def sleep(self, dt):
+                            sleeps.append(dt)
+                            if kind == "cancel":
+                                loop.call_soon_threadsafe(task.cancel)
+                                stop.wait(5.0)
+                            else:
+                                stop.set()
+
+                    def wait_complete(t):
+                        waits.append(t)
+                        if kind == "deadline":
+                            time.sleep(t)
+                        return -1 if len(waits) < 5 else 1
+                    cmd.wait_complete = wait_complete
+
+                    async def holder():
+                        async with gateway._get_cmd_lock():
+                            return await gateway._cmd_blocking(
+                                gateway.link(), gateway.op(linuxcnc.command.abort),
+                                wait=0.02 if kind == "deadline" else 30.0,
+                                written=lambda: writes.append(1),
+                                until=stop.is_set if kind == "until" else None)
+                    with unittest.mock.patch.object(gateway, "time", Clock()), \
+                            unittest.mock.patch.object(gateway, "_in_write_status", observed):
+                        task = asyncio.create_task(holder())
+                        if kind == "cancel":
+                            with self.assertRaises(asyncio.CancelledError):
+                                await task
+                        else:
+                            rc = await task
+                            self.assertEqual(rc, gateway._RC_WAIT_CANCELLED if kind == "until" else -1)
+                    self.assertFalse(gateway._get_cmd_lock().locked())
+                self._run(body)
+                self.assertEqual(len(waits), 1, "one more slice was waited after the stop")
+                self.assertEqual(len(sleeps), 0 if kind == "deadline" else 1, sleeps)
+                self.assertTrue(all(s <= gateway._CMD_WAIT_BREATH for s in sleeps), sleeps)
+                self.assertEqual(writes, [1], "the command write is booked exactly once")
+
     def test_wait_returns_rc_when_done_and_minus_one_past_deadline(self):
         async def body(cmd):
             lock = gateway._get_cmd_lock()

@@ -7747,7 +7747,14 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                 return rc
             if cancel.is_set() or (until is not None and until()):
                 return _RC_WAIT_CANCELLED
-            time.sleep(_CMD_WAIT_BREATH)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return -1
+            time.sleep(min(_CMD_WAIT_BREATH, left))
+            # what ended the wait meanwhile ends it here, not after one more
+            # slice with the lock held (Codex R822 MT-I307)
+            if cancel.is_set() or (until is not None and until()):
+                return _RC_WAIT_CANCELLED
     # Shield-and-wait (2026-09-03): the caller holds _cmd_lock via `async
     # with`, which RELEASES on CancelledError — but a thread cannot be
     # cancelled, so a plain `await to_thread()` would free the lock while

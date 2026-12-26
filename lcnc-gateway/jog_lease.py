@@ -96,7 +96,7 @@ class ShownStatuses:
     def named(self, raw: Any, epoch: Optional[int], link: Any) -> Optional[Shown]:
         """The status a frame names as shown; None: no number, never sent to
         this connection, of another visibility epoch or of another Link."""
-        if not isinstance(raw, int):
+        if not isinstance(raw, int) or isinstance(raw, bool):   # True == 1
             return None
         row = self._sent.get(raw)
         if row is None or row[1] != epoch or link is None or row[2] is not link:

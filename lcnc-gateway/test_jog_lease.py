@@ -155,6 +155,12 @@ class TestTheSentStatuses(unittest.TestCase):
             with self.subTest(raw=raw, epoch=epoch):
                 self.assertIsNone(s.named(raw, epoch, at))
 
+    def test_true_is_no_number_one(self):
+        link, s = object(), jl.ShownStatuses()   # bool is an int in Python (Codex R822)
+        s.sent(1, 1.0, 3, link)
+        self.assertEqual(s.named(1, 3, link), jl.Shown(1, 1.0))
+        self.assertIsNone(s.named(True, 3, link))
+
     def test_the_oldest_leave_past_the_limit(self):
         link, s = object(), jl.ShownStatuses()
         for g in range(jl.SHOWN_KEPT + 1):
