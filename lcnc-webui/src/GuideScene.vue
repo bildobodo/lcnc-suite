@@ -41,6 +41,11 @@ const zeroY = computed(() => {
   const y = SAFE + (END - SAFE) * props.safeZ / props.depth;
   return Number.isFinite(y) ? Math.min(Math.max(y, 40), 166) : 112;
 });
+/** Where the search ends, over the part's zero. */
+const end = computed(() => {
+  const z = props.safeZ - props.depth;
+  return Number.isFinite(z) ? `${z < 0 ? "−" : ""}${Number(Math.abs(z).toFixed(3))}` : null;
+});
 const WAVE = "c60-42 110-6 170-30s120-18 250 6";
 const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : props.on ? { cls: "on", text: "ON" } : { cls: "off", text: "OFF" });
 </script>
@@ -59,12 +64,12 @@ const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : pro
   <svg v-else-if="scene === 'zero'" class="guideScene" viewBox="0 0 496 176" role="img" :aria-label="`The probe above the part's front left corner: at most ${stepOff} ${unit} from it and ${maxZ} ${unit} above`">
     <path class="stock" d="M96 90l114-46 114 46-114 52z" /><path class="solid" d="M96 90v22l114 54 114-54v-22M210 142v24" />
     <g class="axes"><path class="axisX" d="M210 142l48-22" /><path class="axisY" d="M210 142l-48-22" /><path class="axisZ" d="M210 142v-34" /></g>
-    <g class="big"><text x="270" y="160">X</text><text x="136" y="160">Y</text><text x="218" y="116">Z</text></g>
-    <g class="mark"><ellipse cx="210" cy="86" rx="24" ry="10" /><path d="M210 68v17" stroke-dasharray="4 5" /><path d="M234 80l92-38" /></g>
-    <text class="strong" x="332" y="38">Probe here</text>
+    <g class="big"><text x="270" y="160">X</text><text x="136" y="160">Y</text><text x="188" y="118">Z</text></g>
+    <g class="mark"><ellipse cx="229" cy="122" rx="15" ry="7" /><path d="M229 98v20" stroke-dasharray="4 5" /><path d="M243 116l83-74" /></g>
+    <text class="strong" x="332" y="38">Jog here first</text>
     <text x="332" y="58">≤ {{ stepOff }} {{ unit }} from the corner</text>
     <text x="332" y="76">≤ {{ maxZ }} {{ unit }} above</text>
-    <ToolGlyph kind="probe" :x="210" :tip="66" :scale="0.52" />
+    <ToolGlyph kind="probe" :x="229" :tip="94" :scale="0.52" />
   </svg>
 
   <svg v-else-if="scene === 'heights'" class="guideScene" viewBox="0 0 496 176" role="img"
@@ -81,6 +86,7 @@ const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : pro
     <ToolGlyph kind="probe" :x="113" :tip="57" :scale="0.45" />
     <text x="420" y="50" text-anchor="middle">Safe Z {{ safeZ }}</text>
     <text x="446" y="108" text-anchor="end">Depth {{ depth }}</text>
+    <text v-if="end !== null" x="420" y="167" text-anchor="middle">Z {{ end }}</text>
   </svg>
 
   <svg v-else class="guideScene" viewBox="0 0 496 176" role="img" :aria-label="`Compensation ${TAG.text}`">

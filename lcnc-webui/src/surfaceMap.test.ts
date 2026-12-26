@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
 import { parseSurfaceMap, type SurfaceMap } from "./surfaceMap";
-import { mapNotes } from "./surfaceMapView";
+import { mapHeights, mapNotes, signedZ } from "./surfaceMapView";
 import { createSurfaceController } from "./viewer/surfaceController";
 import type { ViewerCtx } from "./viewer/viewerContext";
 
@@ -13,6 +13,17 @@ describe("the frame's surface_map", () => {
     expect(map()).toEqual({ id: 77, at: RAW.at, points: 25, fixture: 1, zeroZ: -30, earlier: false });
     for (const bad of [null, undefined, 1, {}, { ...RAW, zero_z: null }, { ...RAW, at: NaN }, { ...RAW, id: undefined }, { ...RAW, earlier: undefined }])
       expect(parseSurfaceMap(bad)).toBeNull();
+  });
+});
+
+describe("the heights a map adds to Z", () => {
+  const three = map({ points: 3 });
+  it("the lowest and the highest of its own points; other points are not its own", () => {
+    expect(mapHeights(three, [[0, 0, -0.12], [1, 0, 0.38], [2, 0, 0]])).toEqual([-0.12, 0.38]);
+    for (const bad of [null, [], [[0, 0, 1], [1, 0, 1]], [[0, 0, NaN], [1, 0, NaN], [2, 0, NaN]]] as ([number, number, number][] | null)[])
+      expect(mapHeights(three, bad)).toBeNull();
+    expect(mapHeights(null, [[0, 0, 1]])).toBeNull();
+    expect([signedZ(-0.12, false), signedZ(0.38, true)]).toEqual(["−0.120", "+0.3800"]);
   });
 });
 
