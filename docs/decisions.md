@@ -13464,7 +13464,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What holds it.** A step is marked by what the machine shows. The zero alone is the operator's word ("Keep Zero"): nothing measures that a zero belongs to the part on the table, not even a scan made under it. The word is for exactly that zero and ends when it moves. No step starts another one.
 
-**After the first walk by somebody who did not know the software** (2026-12-26, eleven of twelve guesses right): the program's cuts outside the grid are marked and fitting the grid comes first; the pictures say when the probe touches and where it may stand; the map shows its heights; a map can be used without going through the probe's steps; "Next" has an arrow, so it does not look like a button that moves the machine.
+**After the first walk by somebody who did not know the software** (2026-12-26, eleven of twelve guesses right): the program's cuts outside the grid are marked and fitting the grid comes first (over a map that ends short of them the Grid step carries the "!", and the view opens there: only the step whose ground no longer holds); the pictures say when the probe touches and where it may stand; the map shows its heights; a map can be used without going through the probe's steps; "Next" has an arrow, so it does not look like a button that moves the machine.
 
 **Rejected.** A wizard that leads on by itself: every step here can move the machine. A switch for the compensation: two people who did not know the software read the green "Compensation On" as the state, so the state stands in the picture and the button says what it does. Marking a step done at a press.
 
