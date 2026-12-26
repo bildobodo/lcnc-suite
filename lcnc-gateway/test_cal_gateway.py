@@ -120,6 +120,7 @@ class _Base(unittest.TestCase):
         stat.echo_serial_number = 0
         stat.enabled, stat.estop = True, False
         stat.program_units = 2
+        stat.g92_offset = (0.0,) * 9        # a scan's gate asks for it (R829 MT-I328)
         self.stat = stat
         self.unit = "mm"
         self.var = self.dir / "mill.var"
