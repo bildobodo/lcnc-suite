@@ -6612,7 +6612,7 @@ def _get_source_lock() -> asyncio.Lock:
 @contextlib.asynccontextmanager
 async def _file_turn(lock: asyncio.Lock) -> AsyncIterator[None]:
     """A file's lock (_source_lock, _var_file_lock) for whoever holds the
-    command lock. Who has it may be at a disk (an upload's publish, a macro's
+    command lock (a task without it just waits). Who has it may be at a disk (an upload's publish, a macro's
     delete, a save of the switches; the parameter file's record rows at a
     connect): waited for with the command lock's door open, or a stop behind
     this command would wait for that disk too. A stop that came in meanwhile
