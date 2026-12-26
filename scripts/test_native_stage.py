@@ -6294,7 +6294,7 @@ class SurfaceSim:
         self.zj, self.moves = 0.0, []            # the control point's joint Z (G53 Z0 after the scan)
         self.g54_z, self.free, self.points, self.e = 0.0, True, None, 0.0
         self.enables = self.offs = 0
-        self.map = None
+        self.surface_map = None
         self.tick()
 
     @property
@@ -6319,7 +6319,7 @@ class SurfaceSim:
         g54_x = 5.0 if self.defect == "g54 x" else 0.0
         st = {**_IDLE, "g5x_index": 1, "g5x_offset": [g54_x, 0.0, self.g54_z], "g92_offset": [0.0, 0.0, 0.0],
               "rotation_xy": 0.0, "tool_offset": [0.0, 0.0, 50.0], "tool_number": 99, "eoffset_z": self.e,
-              "eoffset_enabled": self.on, "comp_method": self.method, "surface_map": self.map,
+              "eoffset_enabled": self.on, "comp_method": self.method,
               "comp_grid_version": None if (self.defect == "missing version" and self.on) else self.version,
               "joint_pos": [self.xy[0], self.xy[1], self.zj + self.e], "feed_override_enabled": self.free,
               "current_vel": 0.0, **over}
@@ -6357,7 +6357,7 @@ class SurfaceSim:
             (self.config / nr.SCAN_FILE).write_text("# scan 1 5 5 1 1 99\n" + text)
             if self.defect != "no map":
                 (self.config / nr.MAP_FILE).write_text("# map 1 machine\n" + (text if self.defect != "map cut" else text[:200]))
-                self.map = {"points": len(pts), "earlier": False}
+                self.surface_map = {"points": len(pts), "earlier": False}
             self.tick(2)
             self.free = False
             self.tick(30, interp_state=2, current_vel=20.0, inpos=False)

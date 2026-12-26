@@ -3650,9 +3650,9 @@ def _scan_and_compensate(ctx, c, frames, method0, rows: list, entry) -> None:
     # loaded by compensation.py
     end = time.monotonic() + MAP_RELOAD_S
     while time.monotonic() < end and (c.status.get("comp_grid_version") == v_before
-                                      or c.status.get("surface_map") is None):
+                                      or c.surface_map is None):
         time.sleep(0.05)
-    rows.append(nc.eval_map_made("surface-scan.map-file", points, _scan_points(made), c.status.get("surface_map")))
+    rows.append(nc.eval_map_made("surface-scan.map-file", points, _scan_points(made), c.surface_map))
     rows.append(nc.eval_map_reload("surface-scan.map", v_before, c.status.get("comp_grid_version")))
     ctx["report"]["surface_scan"] = {
         "file": str(results), "moved_aside": aside,
