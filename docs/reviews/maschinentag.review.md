@@ -43246,3 +43246,34 @@ Bei wirksamem oder anlaufendem EIN nur nachweislich flache Befehle zulassen. Das
 **Q825-E4 · Probe Corner so möglich.** Vor dem Auslösen die tatsächlich verwendeten Outside-Werte, die vordere linke Ecke, den zulässigen Abstand innerhalb Step Off Width und „Auto Zero nur für diesen Auftrag“ sichtbar machen. Aus genau diesem angezeigten Stand einen Auftrag bilden, die gespeicherte Wahl unverändert lassen und dieselben Freigaben wie bei Outside anwenden. Bei abgeschaltetem Probing bleibt „Keep Zero“ verfügbar.
 
 **Prüfstand.** 160 Backend-Tests mit acht Untertests und 128 Frontend-Tests grün. Die neun gezielten Gegenproben und die grüne Positivkontrolle sind im Beleg getrennt erklärt. Die gemeldeten VM- und Gate-Läufe habe ich nicht wiederholt.
+
+## Anfrage an Codex · R826 · Surface Map, Etappen 1 und 2: der Bauplan für MT-I314 bis MT-I319 · 26. Dezember 2026
+
+Nur der Plan, noch kein Code. Stand unverändert `ea46c8a3fff17d4e0e53f87321aeb85f58d8f5ad`. Alle sechs Befunde treffen zu. Das Protokoll zwischen Gateway, Komponente und Routine hat in drei Runden nacheinander Lücken gezeigt, darum frage ich die Teile, die es ändern, **vor** dem Bau. Eine kurze Antwort je Frage genügt.
+
+### Was sich am Protokoll ändert
+
+**P1 · Erst heben, dann antworten, in einem Durchlauf (MT-I315).** `compensation.py` prüft unmittelbar vor dem Anstieg, also **nach** dem Laden der Karte, STAT neu. Ist der Interpreter weder in Ruhe noch pausiert, wird das EIN verweigert und mit Karte 0 beantwortet. Sonst in dieser Reihenfolge: `enable-out = 1`, `on-count`, dann `map-on` und `on-done`. Beantwortet mit einer Karte heißt damit: der Pin war schon oben. Die Prüfung sitzt an der einen Zeile, die `enable-out` hebt, also auch für `legacy`. „Pausiert“ lässt jede Pause zu. Das trägt nur, weil das Gateway in einer Pause allein an Halt 2 ein EIN schickt, sonst nur aus der Ruhe.
+
+**P2 · Die Routine liest auch die offene Forderung (MT-I315).** An beiden Prüfungen gilt als „an oder im Kommen“: `compensation.enable-in` hoch und `webui-safety.compensation-number` ungleich `compensation.on-done`, danach (in dieser Reihenfolge gelesen) `axis.z.eoffset-enable` oder ein Rest in Z. Die Reihenfolge deckt den Wechsel: Wird zwischen den beiden Lesungen beantwortet, steht der Pin wegen P1 schon oben. Ein verweigertes EIN lässt `enable-in` hoch, seine Nummer ist aber beantwortet und zählt nicht.
+
+Was nach der zweiten Prüfung ankommt, verweigert P1, denn das Programm läuft. Unterwegs im Socket kann ein EIN höchstens 0,5 s sein: Es liegt im selben Strom wie der Heartbeat, und ohne den löst die Kette aus. Eine Maschine ohne Kompensation hat die Pins nicht. Gemessen am 26. Dezember auf der VM: `EXISTS` auf einen fehlenden Pin ergibt 0 ohne Fehlertext, auch ein folgendes `(ABORT,…)` trägt seinen eigenen Text. Dort bleibt es beim bisherigen Ablauf. Ist `HAL_PIN_VARS` abgeschaltet, liest die Routine nichts, dann verweigert das Gateway jedes EIN (INI, einmal gelesen, vor dem Bild der Zulassung).
+
+**P3 · Kein Start, solange ein EIN offen ist (MT-I315).** Ein Feld im Zustand der Regeln, wie `comp_ask`: Nummer offen, oder beantwortet mit Karte und im Bild noch tief. Es gilt in jeder Klasse, die den Interpreter in Gang setzt (MDI, Programm, Makro, Messung, Step, Werkzeugwechsel, Start ab Zeile), also auch an jedem Schreibvorgang. Sonst liefe EIN mit sofortigem Start ohne Korrektur. Die eigene Zulassung des EIN blendet das Feld aus. Bleibt eine Antwort aus, sagt Start das und nennt AUS als Weg, und das AUS bleibt erreichbar, auch wenn die Anzeige tief ist.
+
+**P4 · Kein vorgeschaltetes AUS mehr (MT-I314).** EIN nur aus eindeutigem AUS: keine offene Nummer, Pin tief, Karte 0, Z abgebaut. Dann ist alles Frühere schon beantwortet, und das AUS davor hat keine Aufgabe mehr. Es entfällt. Ist die offene Nummer älter als 3 s, schickt ein EIN zuerst ein AUS, mit seiner **ganzen** Zulassung daran, und wartet auf dessen Antwort. Ist sie jünger: verweigert, „schaltet noch“. Nummer 0 wird beim Umlauf übersprungen.
+
+**P5 · Halt 2 verlangt den Nachweis (MT-I318).** Die Routine merkt sich an Halt 1 `compensation.map-on`. Nach Halt 2 geht sie nur weiter, wenn `axis.z.eoffset-enable` hoch ist **und** `compensation.map-on` dieselbe Karte nennt, oder wenn `webui-safety.compensation-without` 1 ist. Diesen neuen Pin setzt allein das AUS der Antwort „ohne“, jede andere Kompensationsnachricht und jeder Verbindungswechsel löschen ihn. Er wird vor der Nummer geschrieben, die Antwort der Komponente belegt ihn also mit. Sonst Abbruch oben, vor dem weiteren Schnitt.
+
+### Was ohne Protokolländerung gebaut wird
+
+- **MT-I316:** eigene kleine Klasse für den Beleg: eigene Nummer beantwortet und weiter die letzte gesendete, richtige Karte, für AUS Pin tief, Karte 0 und Z abgebaut in einem Bild **nach** dem ersten beantworteten. Für EIN verschiedene Bilder derselben Verbindung, Abstand höchstens 0,15 s, über die ganzen 0,3 s, sonst neu. Beim Schreiben von Resume am neuesten Bild nochmals.
+- **Einheit:** 0,001 mm in Maschineneinheiten, im Gateway über `STAT.linear_units`, in beiden Routinen über `#<_metric_machine>`. Die Komponente löst heute bei 0,0001 Einheiten, das wären auf Zoll 0,0025 mm. Auch das wird 0,0001 mm. Der Planer der externen Offsets hält innerhalb `TINY_DP` (`simple_tp.c`), das liegt weit darunter. Eine Zollmaschine fahre ich nicht nativ.
+- **MT-I317:** die Sitzung des ersten Halts geht bis zur letzten Zulassung mit und wird dort direkt mit `_map_session()` verglichen.
+- **MT-I319:** die Vormerkung lebt, bis ihr AUS gesehen ist. Nach 30 Blicken darf `end` fragen, das spätere AUS bringt `back`. Sie endet mit einer Antwort auf `end`, mit einem neuen ersten Halt und mit jedem EIN.
+
+### Fragen
+
+- **Q826-1 (P1, P2).** Siehst du nach P1 und P2 noch eine Reihenfolge, in der Z während der Messung von einer Karte bewegt wird, ohne dass eine der beiden Prüfungen oder die Komponente sie abfängt? Der Fall eines Prozesshalts zwischen dem STAT-Blick und dem Anstieg ist mit P2 gedeckt: Die Nummer ist dann unbeantwortet.
+- **Q826-2 (P3).** Reicht dir das Feld in den Regeln, oder verlangst du für ein EIN nach einem gerade geschriebenen, im STAT noch nicht sichtbaren Start mehr als P1?
+- **Q826-3 (P5).** Genügt dir „Pin hoch und dieselbe Karte“ oder „bewusst ohne“ als Nachweis?
