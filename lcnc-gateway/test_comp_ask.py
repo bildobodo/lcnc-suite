@@ -4,6 +4,7 @@ see it on the machine, go on, in this order."""
 import asyncio
 import itertools
 import re
+import threading
 import time
 import unittest
 import unittest.mock
@@ -262,6 +263,21 @@ class TestTheProof(unittest.TestCase):
         p.look(later(0.24))
         self.assertFalse(p.proven(later(0.24), at + 0.24), "it begins anew")
 
+    def test_one_the_reader_numbered_and_nobody_saw_is_a_hole(self):
+        def run(numbers):
+            p, f = comp_proof.CompProof(9, 7, 0.001), None
+            for i, n in enumerate(numbers):
+                f = comp_proof.Frame({"seq": n, "comp_on_done": 9, "comp_map_on": 7, "z_eoffset_enable": True, "z_eoffset": -0.4}, i / 30, 1)
+                p.look(f)
+            return p, f
+        whole, last = run(range(50, 62))
+        self.assertTrue(whole.proven(last, last.at))
+        for step, want in ((1, True), (2, False)):
+            then = last._replace(snap={**last.snap, "seq": 61 + step}, at=last.at + 0.03)
+            self.assertIs(whole.proven(then, then.at), want, "one the look has not come to")
+        holed, last = run([*range(50, 56), *range(57, 63)])
+        self.assertFalse(holed.proven(last, last.at))
+
     def test_an_offs_answer_is_no_ons_whatever_map_is_still_on(self):
         """Codex R827 MT-I323: an OFF is answered before its map is off Z."""
         p = comp_proof.CompProof(24, 7, 0.001)
@@ -275,7 +291,7 @@ OFF = {"compensation_enable": False}
 ON = {"compensation_enable": True, "compensation_map": 7, "compensation_halted": True}      # for the program that stands
 ON_IDLE = {**ON, "compensation_halted": False}
 #: the word the routine goes on by: on again, without
-GO_ON, GO_OFF = ("go", True), ("go", False)
+GO_ON, GO_OFF, GO_BACK = ("go", True), ("go", False), ("go", None)
 CONTROLLER_RESTS = True
 
 
@@ -290,7 +306,7 @@ class TestTheAnswer(base._Handlers):
 
         def hal_send(m):
             if "compensation_go" in m:
-                self.out.append(("go", m["compensation_go"] % 2 == 1))
+                self.out.append(("go", m["compensation_go"] % 2 == 1 if m["compensation_go"] else None))
                 if self.answer is True and self.follows:
                     self.hal["comp_go"] = m["compensation_go"]
                 return self.answer
@@ -309,7 +325,7 @@ class TestTheAnswer(base._Handlers):
             return auto(*a)
         self.cmd.auto = resume
         for name, value in (("_comp_asks", self.asks), ("_hal_send", hal_send), ("_surface_map_now", {"v": self.map}),
-                            ("_reader_fresh_snapshot", lambda: dict(self.hal)), ("_COMP_PROOF_S", 0.2),
+                            ("_reader_fresh_snapshot", lambda: dict(self.hal)), ("_COMP_PROOF_S", 0.2), ("_COMP_PINS_S", 0.02), ("_COMP_WORD_BACK_S", 0.2),
                             ("_reader_current_now", lambda: (dict(self.hal), time.monotonic())),
                             ("_hal_pin_vars", lambda: True), ("_comp_open", None), ("_comp_owed", None), ("_comp_since", 0.0),
                             ("_map_session", lambda: self.homing)):
@@ -462,7 +478,8 @@ class TestTheAnswer(base._Handlers):
                 return await plain(*a, **kw)
             with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
                 self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED}, spoil)
-            self.assertEqual(self.out, [ON, GO_ON])
+            self.assertEqual(self.out, [ON, GO_ON, GO_BACK], "the word with it: no resume passes the stop on it")
+            self.assertEqual(self.hal["comp_go"], 0)
             self.assertIsNotNone(self.asks.now)
             gateway._comp_open = gateway._comp_owed = None
 
@@ -485,7 +502,167 @@ class TestTheAnswer(base._Handlers):
             with unittest.mock.patch.object(gateway, "_cmd_blocking" if held == "the resume" else "_admitted_hal_write", late), \
                     unittest.mock.patch.object(gateway, "_reader_current_now", frame):
                 self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED}, held)
-            self.assertEqual(self.out, [ON, GO_ON] if held == "the resume" else [ON])
+            self.assertEqual(self.out, [ON, GO_ON, GO_BACK] if held == "the resume" else [ON])
+            gateway._comp_open = gateway._comp_owed = None
+
+    def at_the_end(self, change, before="the resume"):
+        """The answer's ON with the reader's frames through the bridge; right
+        before the write named, two buffered ones come at once: `change`,
+        then as it was."""
+        self.out.clear()
+        self.halt(HALT2)
+        bridge, send, resume, feeder = gateway._hal_bridge, gateway._admitted_hal_write, gateway._cmd_blocking, []
+
+        def frame(over=None):
+            bridge._reader_dispatch({**self.hal, "type": "snapshot", **(over or {})})
+
+        async def feed():
+            while True:
+                frame()
+                await asyncio.sleep(1 / 30)
+
+        async def both():
+            feeder[0].cancel()
+            await asyncio.sleep(0.03)
+            frame(change)
+            frame()
+
+        async def hal(msg, *a, **kw):
+            if before == "the word" and "compensation_go" in msg:
+                await both()
+            out = await send(msg, *a, **kw)
+            if msg.get("compensation_enable"):
+                feeder.append(asyncio.create_task(feed()))
+            return out
+
+        async def late(*a, **kw):
+            if before == "the resume":
+                await both()
+            return await resume(*a, **kw)
+        with unittest.mock.patch.multiple(bridge, _reader_current=None, _reader_writer=object(), _reader_state=None), \
+                unittest.mock.patch.multiple(gateway, _reader_current_now=bridge.reader_current, _admitted_hal_write=hal,
+                                             _cmd_blocking=late, _COMP_PROOF_S=1.0):
+            reply = self.say("on")
+        gateway._comp_open = gateway._comp_owed = None
+        return reply
+
+    def test_every_frame_that_comes_in_is_looked_at(self):
+        """Codex R828 MT-I324: two in one step of the loop, and whoever asks
+        for the newest one sees the second."""
+        self.assertEqual(self.at_the_end({}), {"ok": True}, "the control: two that say the same")
+        for before in ("the word", "the resume"):
+            for change in ({"z_eoffset": -0.45}, {"z_eoffset": None}, {"comp_map_on": 0}):
+                with self.subTest(before=before, change=change):
+                    self.assertFalse(self.at_the_end(change, before)["ok"])
+                    self.assertNotIn(self.RESUME, self.out)
+        self.assertEqual(gateway._hal_bridge._reader_looks, [], "none looks on after its answer")
+
+    def test_the_proof_and_the_word_are_of_one_frame(self):
+        """Codex R828 MT-I324: Z moves between two looks of the write's thread."""
+        self.halt(HALT2)
+        plain, looks = gateway._cmd_blocking, []
+
+        def frame():
+            snap = dict(self.hal)
+            if threading.current_thread() is not threading.main_thread():
+                looks.append(1)
+                if len(looks) > 1:
+                    snap["z_eoffset"] = -0.45
+            return snap, time.monotonic()
+
+        async def late(*a, **kw):
+            with unittest.mock.patch.object(gateway, "_reader_current_now", frame):
+                return await plain(*a, **kw)
+        with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
+            self.assertTrue(self.say("on")["ok"])
+        self.assertEqual(len(looks), 1)
+
+    def test_a_word_not_gone_on_by_lets_nobody_past_the_stop(self):
+        """Codex R828 MT-I325: another program's resume after the refusal, in
+        the routine's own blocks."""
+        import test_tool_touch_off_paths as routes
+        self.halt(HALT2)
+        plain, pins = gateway._cmd_blocking, []
+
+        def as_pins(**over):
+            h = {**self.hal, **over}
+            return routes._pins(en=int(h["z_eoffset_enable"]), z=h["z_eoffset"], map=h["comp_map_on"],
+                                number=h["comp_on_done"], done=h["comp_on_done"], go=h["comp_go"])
+
+        async def moved(*a, **kw):
+            pins.append(as_pins())
+            self.hal["z_eoffset"] = -0.45
+            return await plain(*a, **kw)
+        with unittest.mock.patch.object(gateway, "_cmd_blocking", moved):
+            self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED})
+        for now, goes in ((pins[0], True), (as_pins(), False)):
+            r = routes._Routine(routes._pins(**dict(routes.ON_NOW, map=7)), at_m0=lambda p: (p.clear(), p.update(routes._pins())))
+            self.assertTrue(r.block("550"))
+            r.at_m0 = lambda p, now=now: (p.clear(), p.update(now))
+            self.assertIs(r.block("556"), goes, r.said)
+
+    def test_the_word_goes_as_soon_as_its_proof_does(self):
+        """… while it is awaited in the reader: no second proof is waited for."""
+        self.halt(HALT2)
+        plain = gateway._hal_send
+
+        def moved(m):
+            if m.get("compensation_go"):
+                self.out.append(GO_ON)
+                self.hal["z_eoffset"] = -0.45
+                return True
+            return plain(m)
+        with unittest.mock.patch.multiple(gateway, _hal_send=moved, _COMP_PROOF_S=30.0):
+            self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED})
+        self.assertEqual(self.out, [ON, GO_ON, GO_BACK])
+
+    def test_a_word_that_stays_is_said(self):
+        for answer in (False, True):
+            self.out.clear()
+            self.halt(HALT2)
+            plain = gateway._hal_send
+
+            def stuck(m, answer=answer):
+                if "compensation_go" in m and not m["compensation_go"]:
+                    self.out.append(GO_BACK)
+                    return answer
+                r = plain(m)
+                if m.get("compensation_go"):
+                    self.asks.now = None        # the program was aborted meanwhile
+                return r
+            with unittest.mock.patch.object(gateway, "_hal_send", stuck):
+                self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_WORD_LEFT})
+            self.assertEqual(self.out, [ON, GO_ON, GO_BACK])
+            gateway._comp_open = gateway._comp_owed = None
+
+    def test_a_cancelled_answer_takes_its_word_back(self):
+        """An abort preempts it between the word and the resume."""
+        self.halt(HALT2)
+
+        async def cancelled(*_a, **_kw):
+            raise asyncio.CancelledError
+        with unittest.mock.patch.object(gateway, "_cmd_blocking", cancelled), self.assertRaises(asyncio.CancelledError):
+            self.say("on")
+        self.assertEqual(self.out, [ON, GO_ON, GO_BACK])
+
+    def test_a_resume_that_may_be_out_or_not_takes_it_back_one_that_is_does_not(self):
+        """Taken back under a resume that went: the routine ends at the top.
+        Kept without one: somebody else's gets past."""
+        for sent in (False, True):
+            self.out.clear()
+            self.halt(HALT2)
+            plain = gateway._cmd_blocking
+
+            async def broken(*a, sent=sent, plain=plain, **kw):
+                if sent:
+                    await plain(*a, **kw)
+                raise OSError("no answer")
+            with unittest.mock.patch.object(gateway, "_cmd_blocking", broken):
+                try:
+                    self.assertFalse(self.say("on")["ok"])
+                except OSError:
+                    pass
+            self.assertEqual(self.out, [ON, GO_ON, self.RESUME] if sent else [ON, GO_ON, GO_BACK])
             gateway._comp_open = gateway._comp_owed = None
 
     def test_a_write_that_waits_for_its_turn_is_not_a_hole(self):
@@ -567,13 +744,13 @@ class TestTheAnswer(base._Handlers):
             self.halt(HALT2)
 
             def send(m):
-                if "compensation_go" not in m:
+                if not m.get("compensation_go"):
                     return plain(m)
                 self.out.append(GO_OFF)     # not seen in the reader either
                 return answer
             with unittest.mock.patch.object(gateway, "_hal_send", send):
                 self.assertEqual(self.say("without"), {"ok": False, "error": error})
-            self.assertEqual(self.out, [OFF, GO_OFF])
+            self.assertEqual(self.out, [OFF, GO_OFF] if answer is False else [OFF, GO_OFF, GO_BACK], "it may have left")
 
     def test_a_routine_that_cannot_read_the_pins_gets_no_compensation(self):
         """HAL_PIN_VARS = 0: tool_touch_off.ngc would not see it is on."""

@@ -39,12 +39,13 @@ follow the no-silent-fallback rule: an absent snapshot or field returns
 ``None`` all the way to the frontend, never a synthetic default.
 """
 import asyncio
+import contextlib
 import json
 import select
 import threading
 import socket as _socket
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 import lcnc_trace as _trace
 
@@ -195,6 +196,7 @@ class HalBridge:
         # snapshot counts as "now" only on the live connection it came on.
         self._reader_gen = 0
         self._reader_current: Optional[Tuple[int, Tuple[dict, float]]] = None
+        self._reader_looks: List[Callable[[dict, float, int], None]] = []
         self._reader_writer: Optional[asyncio.StreamWriter] = None
         self._reader_lock = asyncio.Lock()
         self._reader_pending: Dict[int, asyncio.Future] = {}
@@ -490,6 +492,8 @@ class HalBridge:
             state = (msg, time.monotonic())
             self._reader_state = state
             self._reader_current = (self._reader_gen, state)
+            for look in tuple(self._reader_looks):
+                look(msg, state[1], self._reader_gen)
         elif mtype == "reply":
             rid = msg.get("id")
             fut = self._reader_pending.pop(rid, None) if isinstance(rid, int) else None
@@ -725,6 +729,17 @@ class HalBridge:
         if cur is None or cur[0] != self._reader_gen or self._reader_writer is None:
             return None
         return cur[1]
+
+    @contextlib.contextmanager
+    def every_snapshot(self, look: Callable[[dict, float, int], None]) -> Iterator[None]:
+        """`look(snapshot, arrival, connection)` for EACH snapshot that comes
+        in, as it is published: `reader_current` alone shows whoever asks now
+        and then only the last of them. It must neither wait nor raise."""
+        self._reader_looks.append(look)
+        try:
+            yield
+        finally:
+            self._reader_looks.remove(look)
 
     @property
     def reader_connection(self) -> int:

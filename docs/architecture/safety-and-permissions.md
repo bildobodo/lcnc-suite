@@ -2721,8 +2721,14 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   frames of the reader or more, none older than 0.15 s behind the last, on one connection; a hole, another number or
   another map starts it anew. The number's direction counts too: an OFF is answered while its map is still in Z. It is
   watched on until the resume (`_comp_watch`), so a write that waits for its turn is no hole and a hole before the
-  write is one (Codex R827 MT-I324). Then the word `compensation-go` (after the measurement) and the resume, each of which
-  asks again at its write whether what was proven is so NOW ("Compensation not steady just now — try again"). An ON of
+  write is one (Codex R827 MT-I324). It looks at EVERY frame as it comes in (`HalBridge.every_snapshot`), not at the
+  last one now and then: two may come at once, and what the first showed counts; one missing in the reader's numbering
+  (`seq`) is a hole. The proof and the routine's word are read from ONE frame (Codex R828 MT-I324). Then the word `compensation-go` (after the measurement) and the resume, each of which
+  asks again at its write whether what was proven is so NOW ("Compensation not steady just now — try again"). An answer
+  that ends without its resume takes the word back (`_comp_word_back`: refused, not delivered for certain, cancelled) and
+  waits until the machine shows it gone, 1 s at most, else "Answer not taken back — abort the program": left there it
+  would let ANYBODY's resume past the second stop on a proof that is broken (Codex R828 MT-I325). Taken back, that resume
+  ends in the routine's abort at the top. Z is not touched by it. An ON of
   an earlier try OF THE SAME QUESTION that is up already is taken, not sent twice — by its own number, never by a
   picture that merely looks like it (`_comp_halt_on`, MT-I323). ON comes back only for the map that moved Z at the
   first stop, named by its id (`comp_map_on`), and not after a homing since, asked at every write ("Homed since the scan — confirm the map again", MT-I317); asked back at rest (`back`) it is the Probing

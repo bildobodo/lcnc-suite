@@ -23,6 +23,12 @@ class Frame(NamedTuple):
     conn: int       # the reader connection it came on
 
 
+def _between(a: Frame, b: Frame) -> int:
+    """How many the reader numbered between the two and nobody saw."""
+    x, y = a.snap.get("seq"), b.snap.get("seq")
+    return y - x - 1 if isinstance(x, int) and isinstance(y, int) and a.conn == b.conn else 0
+
+
 class CompProof:
     """`want`: the map of an ON; None: an OFF. `tol` in machine units."""
 
@@ -54,7 +60,7 @@ class CompProof:
         first, last = self._seen
         if last is not None and (f.at, f.conn) == (last.at, last.conn):
             return
-        gap = last is None or f.at - last.at > GAP_S
+        gap = last is None or f.at - last.at > GAP_S or _between(last, f) > 0
         if gap or not self._stands(f, first):
             first = f if self._shows(f) else None
         self._seen = (first, f)
@@ -67,5 +73,5 @@ class CompProof:
         first, last = self._seen
         if f is None or first is None or last is None or not self._stands(f, first):
             return False
-        return (now - f.at <= GAP_S and f.at - last.at <= GAP_S and f.at > first.at
+        return (now - f.at <= GAP_S and f.at - last.at <= GAP_S and _between(last, f) <= 0 and f.at > first.at
                 and (self._want is None or f.at - first.at >= QUIET_S))

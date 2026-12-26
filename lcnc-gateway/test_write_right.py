@@ -175,7 +175,7 @@ NML_SITES = {
     "_reserved_fixture_heal": (1, "follow-up"),
     "_stamp_wcs_rows": (1, "follow-up"),
     "_ensure_prov_var_rows": (1, "the command's own"),
-    "_comp_answer": (1, "command"),            # the resume: asked again after the switch was seen
+    "_comp_answer.try_it": (1, "command"),            # the resume: asked again after the switch was seen
     "_manual_command": (1, "command"),
     "_synch_interp_params": (1, "either"),
     "_g30_command": (1, "command"),
@@ -188,12 +188,13 @@ HAL_SITES = {
     ("_hal_send", "_estop_holds_hal"): (1, "E-Stop (a stop)"),
     ("_hal_send", "_cmds_machine_state"): (2, "reset: require_armed right before the pulse; then its follow-up"),
     ("_hal_send", "lifespan"): (1, "sign of life: the end"),
+    ("_hal_send", "_comp_word_back"): (1, "the word taken back: the program did not go on by it; closes, moves nothing"),
     ("_hal_send", "ws_endpoint.status_loop"): (1, "the confirmation taken back: its request is gone"),
     ("_hal_write", "_admitted_hal_call"): (1, "command"),
     ("_admitted_hal_call", "_admitted_hal_write.send"): (1, "command"),
     ("_admitted_hal_write", "_cmds_files_and_probing"): (2, "command"),
     ("_admitted_hal_write", "_comp_send"): (1, "command: the compensation's ON or OFF"),
-    ("_admitted_hal_write", "_comp_answer"): (1, "command: the word the program goes on by"),
+    ("_admitted_hal_write", "_comp_answer.try_it"): (1, "command: the word the program goes on by"),
     ("_reader_request", "_reader_configure_extra_pins"): (2, "sets up what is read"),
     ("_reader_request", "_comp_reload"): (1, "follow-up comp_reload"),
     ("_reader_request", "_halshow_value_snapshot"): (1, "reads"),

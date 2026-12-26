@@ -19053,11 +19053,15 @@ _COMP_ASK_GONE = "Question no longer open"
 #: s: the pin and the offset must show the answer within this
 #: (measured 2026-12-26: 0.2–0.75 s)
 _COMP_PROOF_S = 3.0
+#: s: … and that the word for the routine is gone within this
+_COMP_WORD_BACK_S = 1.0
+#: s: a frame that arrives this soon after a pin was set may have been read before
+_COMP_PINS_S = 0.1
+_COMP_WORD_LEFT = "Answer not taken back — abort the program"
 #: s: a reader frame older than this proves nothing about now
 _COMP_NOW_S = 0.5
 
 
-_NO_FRAME = _comp_proof.Frame({}, 0.0, -1)
 #: the ON last sent at a halt: its question and its number. Another try of the
 #: same question goes on by it, by nobody else's (Codex R827 MT-I323)
 _comp_halt_on: Optional[Tuple[_comp_ask.Ask, int]] = None
@@ -19065,22 +19069,41 @@ _comp_halt_on: Optional[Tuple[_comp_ask.Ask, int]] = None
 
 def _comp_frame() -> Optional[_comp_proof.Frame]:
     """The reader's newest frame of the live connection, with its arrival."""
-    cur, conn = _reader_current_now(), _hal_bridge.reader_connection
-    if cur is None or time.monotonic() - cur[1] > _COMP_NOW_S:
+    conn, cur = _hal_bridge.reader_connection, _reader_current_now()
+    if cur is None or conn != _hal_bridge.reader_connection or time.monotonic() - cur[1] > _COMP_NOW_S:
         return None
     return _comp_proof.Frame(cur[0], cur[1], conn)
 
 
 async def _comp_watch(proof: _comp_proof.CompProof) -> None:
-    """Every frame until the program went on: a write may wait for its turn."""
-    while True:
-        proof.look(_comp_frame())
-        await asyncio.sleep(0.02)
+    """Every frame until the program went on, each as it comes in: two may
+    come at once, and what the first one showed counts (Codex R828 MT-I324).
+    Beside it now and then: no frame says that none comes any more."""
+    with _hal_bridge.every_snapshot(lambda *frame: proof.look(_comp_proof.Frame(*frame))):
+        while True:
+            proof.look(_comp_frame())
+            await asyncio.sleep(0.02)
 
 
-async def _comp_seen(shown: Callable[[], bool], asked: Callable[[], bool]) -> bool:
+def _comp_word_back(word: int) -> Callable[[], bool]:
+    """The program did not go on by it: the routine's word is taken back, or
+    whoever resumes the program next gets past the stop on a proof that broke
+    (Codex R828 MT-I325). Nothing is awaited: a cancelled answer takes it back
+    too. Z is not touched. The machine shows it once what this returns is True."""
+    _note_write()
+    sent = _hal_send({"compensation_go": 0})
+    said = time.monotonic()
+    _trace.emit("compensation.word_taken_back", level="info" if sent is True else "error", word=word, delivered=sent)
+
+    def gone() -> bool:
+        f = _comp_frame()       # not one read before the word was gone
+        return sent is True and f is not None and f.at - said > _COMP_PINS_S and f.snap.get("comp_go") != word
+    return gone
+
+
+async def _comp_seen(shown: Callable[[], bool], asked: Callable[[], bool], within: Optional[float] = None) -> bool:
     """Does the machine show it, while the question stands?"""
-    end = time.monotonic() + _COMP_PROOF_S
+    end = time.monotonic() + (_COMP_PROOF_S if within is None else within)
     while asked() and time.monotonic() < end:
         if shown():
             return True
@@ -19167,8 +19190,10 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
         return _compensation_reply("compensation.enable", delivered, enable=on)
     proof = _comp_proof.CompProof(number, want if on else None, _comp_none())
 
-    def proven() -> bool:
-        return proof.proven(_comp_frame(), time.monotonic())
+    def proven(go: Optional[int] = None) -> bool:
+        """… by ONE frame, the routine's word `go` in it too (Codex R828 MT-I324)."""
+        f = _comp_frame()
+        return f is not None and proof.proven(f, time.monotonic()) and (go is None or f.snap.get("comp_go") == go)
 
     def unproven() -> Dict[str, Any]:
         _trace.emit("compensation.answer_unproven", level="warn", on=on)
@@ -19182,34 +19207,57 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
         why = halted()
         if why:
             return why
-        if _comp_open not in (None, number) or not proven():
-            return _COMP_MOVED
-        return None if go is None or worded(go) else _COMP_MOVED
+        return None if _comp_open in (None, number) and proven(go) else _COMP_MOVED
 
-    def worded(go: int) -> bool:
-        return (_comp_frame() or _NO_FRAME).snap.get("comp_go") == go
-    # one watch from the switch to the resume: what was proven once is not so
-    # any more after a hole in what was seen since (Codex R827 MT-I324)
-    watch = register_bg_task(asyncio.create_task(_comp_watch(proof)))
-    try:
+    def said(delivered: Any) -> None:
+        nonlocal word_out
+        word_out = delivered is not False       # not known whether it left: it may be there
+
+    def gone_on() -> None:
+        nonlocal word_out
+        word_out = False        # the routine reads it now
+        _comp_asks.answered(ask)
+
+    async def try_it() -> Dict[str, Any]:
+        nonlocal go
         if not await _comp_seen(proven, stands):
             return unproven()
-        go = None
         if ask.kind == _comp_ask.AGAIN:
             # the routine's own proof that THIS stop was answered, and how: without
             # it no resume, whoever sends it, gets the program past the stop
             # (Codex R825 MT-I318, R826 MT826-03). Any later switch takes it away
-            go = word = _comp_number(on)
-            delivered = await _admitted_hal_write({"compensation_go": word}, lambda: goes_on(None))
+            go = _comp_number(on)
+            delivered = await _admitted_hal_write({"compensation_go": go}, lambda: goes_on(None), said)
             if delivered is not True:
                 return _compensation_reply("compensation.go", delivered, enable=on)
-            if not await _comp_seen(lambda: worded(word) and proven(), stands):
-                return unproven()
+            # it stands only as long as the proof does: no second one is waited for
+            if not await _comp_seen(lambda: proven(go), lambda: stands() and proven()):
+                return unproven() if not stands() or proven() else {"ok": False, "error": _COMP_MOVED}
         await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None, admit=lambda: goes_on(go),
-                            written=lambda: _comp_asks.answered(ask))
+                            written=gone_on)
         return {"ok": True}
+    go: Optional[int] = None
+    word_out = False
+    # one watch from the switch to the resume: what was proven once is not so
+    # any more after a hole in what was seen since (Codex R827 MT-I324)
+    watch = register_bg_task(asyncio.create_task(_comp_watch(proof)))
+    reply: Dict[str, Any] = {}
+    refused: Optional[Exception] = None
+    gone: Optional[Callable[[], bool]] = None
+    try:
+        reply = await try_it()
+    except Exception as e:  # noqa: BLE001 - raised again below, once the word is gone
+        refused = e
     finally:
         watch.cancel()
+        if go is not None and word_out:
+            gone = _comp_word_back(go)
+    if gone is not None and not await _comp_seen(gone, lambda: True, _COMP_WORD_BACK_S):
+        _trace.emit("compensation.word_left", level="error", word=go)
+        return {"ok": False, "error": _COMP_WORD_LEFT}
+    if refused is not None:
+        raise refused
+    return reply
 
 
 def _step_start_refusal(armed: bool) -> Optional[str]:
