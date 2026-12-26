@@ -87,6 +87,7 @@ import { createToolpathController, type ToolpathCtx } from "./viewer/toolpathCon
 import type { ViewerCtx } from "./viewer/viewerContext";
 import { createMachineLighting, MACHINE_SURFACE, createGroundGrid, updateGroundGridColors, createMachineEdgeMaterial } from "./viewer/sceneAppearance";
 import HelpIcon from "./HelpIcon.vue";
+import DisplayPart from "./DisplayPart.vue";
 import ViewCube from "./ViewCube.vue";
 import MachineBtn from "./MachineBtn.vue";
 import CameraPip from "./CameraPip.vue";
@@ -6947,9 +6948,12 @@ defineExpose({
          says SIMULATION and its "?" the rest (the whole sentence ran past
          both edges and over the DRO). -->
     <div class="viewerTop stack-tight">
+    <DisplayPart name="Simulation banner">
     <div v-if="simMode" ref="simBannerEl" class="simBanner overlay-card warn">
       SIMULATION<template v-if="!hudFit.narrow"> &mdash; model shows the program, not the machine</template><HelpIcon v-else label="Simulation">The model shows the program, not the machine; machine controls stay locked until you exit.</HelpIcon>
     </div>
+    </DisplayPart>
+    <DisplayPart name="Position card">
     <div v-show="hudVisible" ref="hudEl" class="hud hudCard overlay-card stack-tight"
          :class="[`hudScale-${hudFit.scale}`, { hudFoldDetails: hudFit.fold >= HUD_FOLD.details || !toolDetailsOpen, hudFoldMach: hudFit.fold >= HUD_FOLD.mach, hudFoldFS: hudFit.fold >= HUD_FOLD.fs, hudFoldTool: hudFit.fold >= HUD_FOLD.tool, hudFoldHead: hudFit.fold >= HUD_FOLD.head, hudFoldCorner: hudFit.fold >= HUD_FOLD.corner }]"
          :data-hud-fit="hudFit.overflow ? 'overflow' : 'fits'">
@@ -6997,16 +7001,20 @@ defineExpose({
       </div>
 
     </div>
+    </DisplayPart>
     </div>
 
     <!-- View navigation cube (top-right) -->
+    <DisplayPart name="View cube">
     <ViewCube
       ref="viewCubeRef"
       :get-camera-quaternion="getMainCameraQuaternion"
       @view-change="applyViewDirection"
     />
+    </DisplayPart>
 
     <!-- Quick-access grid under the ViewCube: Reset, Clear, PIP, Camera follows -->
+    <DisplayPart name="View buttons">
     <div class="viewerQuickGrid">
       <MachineBtn type="viewPreset" aria-label="Reset view" title="Reset view" @click="setView('reset')">Reset</MachineBtn>
       <MachineBtn type="viewPreset" aria-label="Clear backplot" title="Clear backplot" @click="resetBackplot">Clear</MachineBtn>
@@ -7022,10 +7030,13 @@ defineExpose({
         <LocateOff v-else :size="14" />
       </MachineBtn>
     </div>
+    </DisplayPart>
 
     <!-- Camera PIP overlay — gone with the camera switched off (settings split
          package 3): its stream closes with it (the gateway ends it too) -->
+    <DisplayPart name="Camera">
     <CameraPip v-if="cameraShown" data-feature="camera" :visible="pipVisible" @close="closePip" />
+    </DisplayPart>
 
 
     <!-- The bottom edge (design wave D9): the findings card — the mode chip
@@ -7035,6 +7046,7 @@ defineExpose({
          free (fitHud). A finding is a .hudWarn line in this ONE card, never
          a chip of its own (UI-N102). -->
     <div ref="bottomEl" class="viewerBottom stack-tight">
+    <DisplayPart name="Notes">
     <div v-if="(hudVisible && hasHudNotes) || failedParts.length || pathRevealText" class="hudNotes overlay-card stack-tight"
          :class="[`hudScale-${hudFit.scale}`, { needsCompact: hudFit.notesCompact, notesOpen }]">
       <!-- Folded (fitHud's last step): one line, the rest behind a toggle. -->
@@ -7107,9 +7119,11 @@ defineExpose({
            "warning" in the count. -->
       <div v-if="pathRevealText" class="hudWarn hudPinned" data-path-reveal>{{ pathRevealText }}</div>
     </div>
+    </DisplayPart>
 
     <!-- Program-scrub timeline (stage 2) + collision check (stage 3) -->
     <!-- the check as published with its contact views (plan 3.6): never ahead of them -->
+    <DisplayPart name="Timeline">
     <ScrubBar v-if="simShown"
       :collisionBusy="colShown?.busy ?? false"
       :collisionProgress="colShown?.progress ?? 0"
@@ -7137,6 +7151,7 @@ defineExpose({
       :contactViewFor="contactViewFor"
       :contactsVersion="contactsVersion"
     />
+    </DisplayPart>
     </div>
 
     <!-- the last thing this template updates (displayGuard.ts) -->

@@ -406,7 +406,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "ProbePanel.vue|MachineToggle:viewerSetting|@update:modelValue=emit('toggleSurfaceLayer', $event!)":
     ["display", "shows the surface map in the viewer: the free `viewer` section"],
   // ── SafetyStrip.vue ──
-  "SafetyStrip.vue|MachineBtn:activeCodes|@click=emit('openActiveCodes')":
+  "SafetyInfo.vue|MachineBtn:activeCodes|@click=emit('openActiveCodes')":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
   "SafetyStrip.vue|MachineBtn:arm|@click=emit('arm', !armed)":
     ["recovery", "Arm / Disarm: the authorization itself"],

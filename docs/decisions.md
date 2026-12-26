@@ -13230,7 +13230,7 @@ A run's state is bound to its connection, epoch and run id (Codex R738 MT-I195):
 
 **Limits.** Only the viewer is contained; the side pane, the dialogs and the strips still update inside App (the alarm and the store-read safety keys cover them until the isolation package). The other strips still take their state through App. The alarm knows App, the viewer, the Safety and the Setup section; another part that stops alone is in the trace only (Fable's second look).
 
-**Tests.** `display-live.viewer.spec.ts`, `contained.test.ts`, `contactPublisher.test.ts`.
+**Tests.** `display-live.viewer.spec.ts`, `displayPart.test.ts` (was `contained.test.ts`), `contactPublisher.test.ts`.
 
 ## 2026-12-24 — An old status decides nothing (status truth stage 1, plan v5, Codex R805–R808)
 
@@ -13365,3 +13365,19 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **Limits.** The gateway does not know the selection; the rule holds per browser. "Step" with a line selected still begins at the top: it is an action of its own, held on the screen, with no key and no pad button.
 
 **Tests.** `actionAdmission.test.ts`, `useGamepad.test.ts`, `run-hold.spec.ts`.
+
+## 2026-12-26 — Every part of the page fails alone (isolation)
+
+**What was open.** Since 2026-12-24 only the 3D viewer was separated. A failure in a strip section, a tab or a dialog still ended the update of the whole page. Measured by breaking each one on purpose: eleven of them, among them Jog, Setup, Speeds, the tab list and four tabs, stopped the values of everything behind them. The safety keys acted in every case, but they still took their look from the page.
+
+**Decision.** One small component, `DisplayPart`, around every part: header, banner, each strip section, each tab, each dialog, each overlay of the viewer. It updates in a step of its own, so what fails in it stays in it. The safety keys take nothing from the page any more; the machine info under them is a part of its own. A part that stopped is named in the banner; one the machine is operated by raises the red bar.
+
+**The red bar moved.** It lay over the header and covered the banner's Abort in two of three screen formats. It lies at the top of the 3D view now, whose values are among those not to be believed. Only its Reload takes a press.
+
+**Rejected.** Wrapping each component by hand, as with the viewer: thirty wrappers, each with its own list of values, and a forgotten one shows nothing. One part for the whole strip and one for the side pane: a failing tab would take the program's Pause and Abort with it. Drawing a failed part anew by itself: what the failure left half drawn throws again when it is taken away.
+
+**What changes for the operator.** Nothing while all is well. When a part fails, the others go on and the page says which one stopped.
+
+**Limits.** A part whose content failed while it was being drawn stays stopped until the reload. The failure itself is not repaired, it is contained and named. An endless loop in one part still stops the whole page: there is one main thread.
+
+**Tests.** `displayPart.test.ts`, `display-live.viewer.spec.ts`.

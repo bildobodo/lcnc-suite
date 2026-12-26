@@ -3,13 +3,17 @@
 //
 // - every error Vue hands on goes to the console AND the trace (crash.log:
 //   `browser.error.vue`) — before, nothing of it reached either log;
-// - App, the Safety and the Setup section and the viewer each end their
-//   template with a mark that carries `displayBeat` (`data-display-beat`):
-//   an update that does not reach its end leaves the mark behind, a part that
-//   fell away takes it along. Twice in a row: the alarm below — plain DOM,
-//   nothing of it hangs on the page's own update. A part without a mark that
-//   stops alone is in the trace only.
-import { nextTick, ref, type App } from "vue";
+// - every part of the page (DisplayPart.vue) ends with a mark that carries
+//   `displayBeat` (`data-display-beat`), App, the Safety and the Setup section
+//   and the viewer each with one of their own: an update that does not reach
+//   its end leaves the mark behind, a part that fell away takes it along;
+// - a component INSIDE a part that fails in an update of its own leaves the
+//   part's mark alive: the error itself names the part then, until that
+//   component updated again.
+// Twice in a row: a part whose values the machine is operated by
+// (`ALARM_PARTS`) raises the alarm below — plain DOM, nothing of it hangs on
+// the page's own update; any other is named in the banner (`stoppedParts`).
+import { nextTick, onUnmounted, onUpdated, ref, type App, type ComponentInternalInstance } from "vue";
 import { emitTelemetry } from "./ws/telemetry";
 
 export const displayBeat = ref(0);
@@ -30,8 +34,38 @@ export function errorDue(text: string, now: number, m: Map<string, { at: number;
   return (e?.n ?? 0) + 1;
 }
 
+/** Vue's word (or, in a build, its number) for an error that leaves the display
+ *  as it was or empties it: setup, render, the scheduler's flush, an update. A
+ *  handler or a watcher's callback that threw does not. */
+const ENDS_UPDATE = /(?:runtime-(?:0|1|14|15)|setup function|render function|scheduler flush|component update)$/;
+export const endsUpdate = (info: string): boolean => ENDS_UPDATE.test(info);
+
+/** The part a component stands in: its nearest DisplayPart, else App. */
+export function partOf(i: ComponentInternalInstance | null | undefined): string {
+  for (let at = i ?? null; at; at = at.parent) {
+    if ((at.type as { __name?: string }).__name === "DisplayPart") return String(at.props.name);
+  }
+  return "app";
+}
+
+/** The components whose last update failed, each with its part. */
+const failing = new Map<ComponentInternalInstance, string>();
+const watched = new WeakMap<ComponentInternalInstance, { fresh: boolean }>();
+export function noteFailed(i: ComponentInternalInstance): void {
+  failing.set(i, partOf(i));
+  const w = watched.get(i);
+  if (w) { w.fresh = true; return; }
+  const own = { fresh: true };
+  watched.set(i, own);
+  // a render that threw ends in "updated" as well (an empty part): the first
+  // one after a failure proves nothing, the second does
+  onUpdated(() => { if (own.fresh) own.fresh = false; else failing.delete(i); }, i);
+  onUnmounted(() => { failing.delete(i); }, i);
+}
+
 export function reportVueErrors(app: App): void {
   app.config.errorHandler = (err, instance, info) => {
+    if (instance && endsUpdate(info)) noteFailed(instance.$);
     console.error(err);
     const e = err as { message?: unknown; stack?: unknown } | null, msg = String(e?.message ?? err).slice(0, 300);
     const n = errorDue(msg, performance.now());
@@ -41,21 +75,29 @@ export function reportVueErrors(app: App): void {
   };
 }
 
-/** The parts that are always there. The viewer loads later: from its first
- *  mark on it belongs to them (Codex R801 MT-I285). */
+/** What is operated by: a stop of one of these is the alarm. The lower-case
+ *  ones are the marks inside App, SafetyStrip, SetupStrip and ThreeViewer. */
+const ALARM_PARTS: ReadonlySet<string> = new Set(["app", "safety", "setup", "viewer",
+  "Banner", "Safety", "Machine info", "Jog", "Setup", "Speeds", "Spindle", "3D view", "Position card"]);
+export const raisesAlarm = (part: string): boolean => ALARM_PARTS.has(part);
+
+/** The parts that are always there; any other (the viewer loads later) from
+ *  its first mark on (Codex R801 MT-I285). */
 const PARTS = ["app", "safety", "setup"];
-/** The part of the page whose update did not reach its end (its mark is
- *  behind the beat) or that is gone; null: the display is live. */
-export function displayBehind(marks: ArrayLike<{ dataset: { displayBeat?: string; displayPart?: string } }>, beat: number, seen: Set<string>): string | null {
-  const live = new Set<string>();
+/** The parts whose update did not reach its end (the mark is behind the beat)
+ *  or that are gone; empty: the display is live. */
+export function displayBehind(marks: ArrayLike<{ dataset: { displayBeat?: string; displayPart?: string } }>, beat: number, seen: Set<string>): string[] {
+  const live = new Set<string>(), behind = new Set<string>();
   for (let i = 0; i < marks.length; i++) {
     const { displayBeat: at, displayPart: part = "" } = marks[i]!.dataset;
-    if (at !== String(beat)) return part;
-    live.add(part);
+    (at === String(beat) ? live : behind).add(part);
     seen.add(part);
   }
-  return [...PARTS, ...seen].find(p => !live.has(p)) ?? null;
+  for (const p of [...PARTS, ...seen]) if (!live.has(p)) behind.add(p);
+  return [...behind];
 }
+/** The other parts that stopped, for the banner's one line. */
+export const stoppedParts = ref<readonly string[]>([]);
 
 export const DISPLAY_STOPPED = "Display stopped — do not trust its values. Stop with the machine's E-Stop, then reload.";
 
@@ -70,24 +112,29 @@ function showStopped(): void {
   reload.textContent = "Reload";
   reload.addEventListener("click", () => location.reload());
   bar.append(text, reload);
-  document.body.append(bar);
+  // at the top of the 3D view: its values are among those not to be believed,
+  // and nothing pressed to stop lies there — over the header it covered the
+  // banner's Abort. No Vue child: a column drawn anew gets it with the next beat.
+  (document.querySelector(".viewerColumn") ?? document.body).append(bar);
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
 export function startDisplayGuard(): void {
   if (timer !== null) return;
-  let missed = 0, said = false;
-  const seen = new Set<string>();
+  const missed = new Map<string, number>(), said = new Set<string>(), seen = new Set<string>();
   timer = setInterval(() => {
-    if (document.hidden) { missed = 0; return; }
+    if (document.hidden) { missed.clear(); return; }
     displayBeat.value++;
     void nextTick().catch(() => {}).then(() => {
-      const part = displayBehind(document.querySelectorAll<HTMLElement>("[data-display-beat]"), displayBeat.value, seen);
-      missed = part !== null ? missed + 1 : 0;
-      if (missed < MISSED) { if (!missed && said) { said = false; document.getElementById("display-stopped")?.remove(); } return; }
-      showStopped();
-      if (!said) emitTelemetry("error.display_stopped", { part, beat: displayBeat.value });
-      said = true;
+      const now = new Set([...displayBehind(document.querySelectorAll<HTMLElement>("[data-display-beat]"), displayBeat.value, seen), ...failing.values()]);
+      for (const p of [...missed.keys()]) if (!now.has(p)) { missed.delete(p); said.delete(p); }
+      for (const p of now) missed.set(p, (missed.get(p) ?? 0) + 1);
+      const stopped = [...now].filter(p => missed.get(p)! >= MISSED);
+      if (stopped.some(raisesAlarm)) showStopped();
+      else document.getElementById("display-stopped")?.remove();
+      const rest = stopped.filter(p => !raisesAlarm(p));
+      if (rest.join() !== stoppedParts.value.join()) stoppedParts.value = rest;
+      for (const part of stopped) if (!said.has(part)) { said.add(part); emitTelemetry("error.display_stopped", { part, beat: displayBeat.value }); }
     });
   }, BEAT_MS);
 }
