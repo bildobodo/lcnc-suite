@@ -119,9 +119,10 @@ class _Base(unittest.TestCase):
             calls.append({k: v for k, v in req.items() if k != "compensation_number"})
             self.reader.compensation(req)
             return True
-        p = mock.patch.object(gateway, "_hal_write", fake)
-        p.start()
-        self.addCleanup(p.stop)
+        for name, there in (("_hal_write", fake), ("_hal_pin_vars", lambda: True)):    # its INI was read
+            p = mock.patch.object(gateway, name, there)
+            p.start()
+            self.addCleanup(p.stop)
         return calls
 
     def _change_at_read(self, n, change):
@@ -542,6 +543,19 @@ class TestCompensation(_Base):
         self.assertEqual((r["ok"], calls), (False, []))
         self.assertIn("omed", r["error"])
         self.assertEqual((self._send({"cmd": "set_compensation", "enable": False}, homed=False), calls), ({"ok": True}, [self.OFF_SENT]))
+
+    def test_an_ini_that_cannot_be_read_lets_no_on_pass(self):
+        """Nothing in memory and no file: it may say HAL_PIN_VARS = 0 (Codex
+        R827 MT-I322)."""
+        as_read = gateway._hal_pin_vars
+        calls = self._hal_calls()
+        with mock.patch.object(gateway, "_hal_pin_vars", as_read), mock.patch.object(gateway, "_ini_config", None), \
+                mock.patch.object(gateway, "_ini_open", side_effect=OSError("unreadable")), \
+                mock.patch.object(current().stat, "ini_filename", "/missing/this.ini", create=True):
+            self.assertEqual(self._send(self.ON), {"ok": False, "error": gateway._COMP_INI_UNREAD})
+            self.assertEqual(calls, [])
+            self.assertTrue(self._send({"cmd": "set_compensation", "enable": False})["ok"])
+        self.assertEqual(calls, [self.OFF_SENT])
 
     def test_off_stays_unchecked(self):
         calls = self._hal_calls()

@@ -338,6 +338,11 @@ def test_a_machine_without_the_compensation_measures_as_ever():
     for pins in ({}, {EN: 0, Z: 0.0}, {EN: 0, Z: 0.0, RISING: 0}):      # none; not loaded; no gateway's watchdog
         r = _Routine(pins)
         assert (r.block("550"), r.block("553"), r.block("556"), r.said) == (True, True, True, [])
+    # … that compensation is just about to come on (Codex R827 MT-I320): seen at each look
+    r = _Routine({EN: 0, Z: 0.0, RISING: 1}, at_m0=lambda pins: pins.update({RISING: 1}))
+    assert (r.block("550"), r.said) == (False, ["halt", "abort"])
+    r = _Routine({EN: 0, Z: 0.0, RISING: 1})
+    assert (r.block("553"), r.said) == (False, ["abort"])
     r = _Routine({EN: 1, Z: 0.3})       # one that knows none of this is on: it stops, and is found on
     assert (r.block("550"), r.said) == (False, ["halt", "abort"])
 

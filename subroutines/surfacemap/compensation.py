@@ -291,7 +291,7 @@ class Compensation :
 		beside it, once."""
 		fadeHeight = self.h["fade-height"]
 		zPos = self.h["z-pos"]
-		
+
 		if fadeHeight == 0 :
 			compScale = 1
 		elif zPos < fadeHeight :
@@ -300,10 +300,10 @@ class Compensation :
 				compScale = 1
 		else :
 			compScale = 0
-			
+
 		if s.task_state == linuxcnc.STATE_ON :
 			# get the compensation if machine power is on, else set to 0
-			# otherwise we loose compensation eoffset if machine power is cycled 
+			# otherwise we loose compensation eoffset if machine power is cycled
 			# when compensation is enable
 			compensation = self.compensate(s)
 			self.h["scale"] = self.scale

@@ -4,6 +4,7 @@ says so, an unclear send is never ok — and a request names its value: no
 default stands in for a missing switch or method."""
 import collections
 import itertools
+import threading
 import unittest
 import unittest.mock
 
@@ -121,9 +122,15 @@ class TestCompensationDelivery(base._Handlers):
         self._set(ON_CMD, True, component=silent)
         self.snap = None
         self.assertTrue(gateway._comp_coming())
-        self.snap = {"z_eoffset_enable": False, "z_eoffset": 0.0}
-        self.assertFalse(gateway._comp_coming())
-        self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": gateway._COMP_NOT_THERE}, []))
+        # no answer in this picture is not "not there": the reader says that
+        # (Codex R827 MT-I321)
+        for there, coming, error in ((None, True, gateway._COMP_SWITCHING), (True, True, gateway._COMP_SWITCHING), (False, False, gateway._COMP_NOT_THERE)):
+            self.snap = {"z_eoffset_enable": False, "z_eoffset": 0.0, "comp_loaded": there}
+            gateway._comp_open_step()
+            self.assertEqual(gateway._comp_coming(), coming, there)
+            self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": error}, []), there)
+        self.snap = {**self.snap, "comp_loaded": True, "comp_on_done": 0, "comp_map_on": 0}
+        self.assertTrue(gateway._comp_coming(), "loaded again, it finds the ON still asked for")
 
     def test_a_map_with_its_enable_still_down_is_an_on_that_comes(self):
         """Another gateway's ON, as an older compensation.py answers it (R825 PENDING)."""
@@ -190,13 +197,29 @@ class TestCompensationDelivery(base._Handlers):
             self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": gateway._COMP_STILL_ON}, []))
 
     def test_a_routine_that_cannot_read_the_pins_gets_no_on(self):
-        """tool_touch_off.ngc would measure under it unseen. Not read (None) is
-        no word of that: the interpreter's own default is on."""
-        for there, r in ((False, {"ok": False, "error": gateway._COMP_UNSEEN}), (None, {"ok": True})):
+        """tool_touch_off.ngc would measure under it unseen. An INI not read
+        may say so: LinuxCNC's default is one of an INI that was (Codex R827
+        MT-I322). An OFF always goes out."""
+        for there, error in ((False, gateway._COMP_UNSEEN), (None, gateway._COMP_INI_UNREAD)):
             self.pin_vars = there
-            self.assertEqual(self._set(ON_CMD, True)[0], r)
-        self.pin_vars = False
-        self.assertEqual(self._set(OFF_CMD, True)[0], {"ok": True}, "an OFF always")
+            self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": error}, []))
+            self.assertEqual(self._set(OFF_CMD, True)[0], {"ok": True})
+            gateway._comp_open_step()
+
+    def test_an_ini_not_read_yet_is_read_for_the_on_and_no_answer_is_no_yes(self):
+        """Off the loop, and once more with every try."""
+        self.pin_vars, readable, reads = None, False, []
+
+        def read(_owner):
+            if threading.current_thread() is not threading.main_thread():
+                reads.append(readable)
+                self.pin_vars = readable or None
+            return {}, readable
+        with unittest.mock.patch.object(gateway, "_ini_config_of", read):
+            self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": gateway._COMP_INI_UNREAD}, []))
+            readable = True
+            self.assertEqual(self._set(ON_CMD, True)[0], {"ok": True})
+        self.assertEqual(reads, [False, True])
 
     def test_an_offset_left_is_one_in_millimetres(self):
         for units, z, ok in ((1.0, 0.0005, True), (1.0, -0.0005, True), (1.0, 0.002, False), (1 / 25.4, 0.0005, False), (None, 0.0005, False)):

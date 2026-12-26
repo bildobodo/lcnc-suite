@@ -255,15 +255,19 @@ o<200> do
   ;M0 alone does not stop the reading ahead. Task only: a preview has no HAL.
   ;ON is also what is still on its way: an ON or OFF compensation.py has not
   ;answered, or one it is just about to carry out - asked FIRST, the enable after.
+  ;`rising` for itself: a compensation without the WebUI's number has it too.
   ;A pin that is not there (no compensation) EXISTS not.
   o<550> if [#<_task> EQ 1]
     M66 E0 L0
     #<comp_on> = 0
-    o<560> if [EXISTS[#<_hal[compensation.rising]>] AND EXISTS[#<_hal[webui-safety.compensation-number]>]]
-      #<comp_on> = [#<_hal[compensation.rising]> NE 0 OR #<_hal[webui-safety.compensation-number]> NE #<_hal[compensation.on-done]>]
+    o<560> if [EXISTS[#<_hal[compensation.rising]>]]
+      #<comp_on> = #<_hal[compensation.rising]>
     o<560> endif
+    o<570> if [EXISTS[#<_hal[webui-safety.compensation-number]>] AND EXISTS[#<_hal[compensation.on-done]>]]
+      #<comp_on> = [#<comp_on> NE 0 OR #<_hal[webui-safety.compensation-number]> NE #<_hal[compensation.on-done]>]
+    o<570> endif
     o<551> if [EXISTS[#<_hal[axis.z.eoffset-enable]>]]
-      #<comp_on> = [#<comp_on> OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT #<comp_none>]
+      #<comp_on> = [#<comp_on> NE 0 OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT #<comp_none>]
     o<551> endif
     o<552> if [#<comp_on> NE 0]
       #<comp_was_on> = 1
@@ -277,11 +281,14 @@ o<200> do
       M0
       M66 E0 L0
       #<comp_on> = 0
-      o<562> if [EXISTS[#<_hal[compensation.rising]>] AND EXISTS[#<_hal[webui-safety.compensation-number]>]]
-        #<comp_on> = [#<_hal[compensation.rising]> NE 0 OR #<_hal[webui-safety.compensation-number]> NE #<_hal[compensation.on-done]>]
+      o<562> if [EXISTS[#<_hal[compensation.rising]>]]
+        #<comp_on> = #<_hal[compensation.rising]>
       o<562> endif
+      o<571> if [EXISTS[#<_hal[webui-safety.compensation-number]>] AND EXISTS[#<_hal[compensation.on-done]>]]
+        #<comp_on> = [#<comp_on> NE 0 OR #<_hal[webui-safety.compensation-number]> NE #<_hal[compensation.on-done]>]
+      o<571> endif
       o<563> if [EXISTS[#<_hal[axis.z.eoffset-enable]>]]
-        #<comp_on> = [#<comp_on> OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT #<comp_none>]
+        #<comp_on> = [#<comp_on> NE 0 OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT #<comp_none>]
       o<563> endif
       o<557> if [#<comp_on> NE 0]
         ;gone on with it still on, past the WebUI: no tool is changed for nothing
@@ -331,11 +338,14 @@ o<200> do
   o<553> if [#<_task> EQ 1]
     M66 E0 L0
     #<comp_on> = 0
-    o<564> if [EXISTS[#<_hal[compensation.rising]>] AND EXISTS[#<_hal[webui-safety.compensation-number]>]]
-      #<comp_on> = [#<_hal[compensation.rising]> NE 0 OR #<_hal[webui-safety.compensation-number]> NE #<_hal[compensation.on-done]>]
+    o<564> if [EXISTS[#<_hal[compensation.rising]>]]
+      #<comp_on> = #<_hal[compensation.rising]>
     o<564> endif
+    o<572> if [EXISTS[#<_hal[webui-safety.compensation-number]>] AND EXISTS[#<_hal[compensation.on-done]>]]
+      #<comp_on> = [#<comp_on> NE 0 OR #<_hal[webui-safety.compensation-number]> NE #<_hal[compensation.on-done]>]
+    o<572> endif
     o<554> if [EXISTS[#<_hal[axis.z.eoffset-enable]>]]
-      #<comp_on> = [#<comp_on> OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT #<comp_none>]
+      #<comp_on> = [#<comp_on> NE 0 OR #<_hal[axis.z.eoffset-enable]> NE 0 OR ABS[#<_hal[axis.z.eoffset]>] GT #<comp_none>]
     o<554> endif
     o<555> if [#<comp_on> NE 0]
       (ABORT, Compensation is on - switch it off before measuring a tool)

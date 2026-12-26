@@ -276,6 +276,13 @@ def _build_snapshot() -> dict:
         _note_pin_ok("compensation.on-done")
     except Exception as e:
         _note_pin_fail("compensation.on-done", f"'compensation.on-done' failed: {e}")
+    # … and whether it is there at all: no answer in this snapshot is not that
+    # (Codex R827 MT-I321)
+    try:
+        snap["comp_loaded"] = bool(hal.component_exists("compensation"))
+        _note_pin_ok("component compensation")
+    except Exception as e:
+        _note_pin_fail("component compensation", f"component compensation not asked for: {e}")
     if _servo_joints:
         # ONE bracket: the monotonic clock, the servo clock, every joint's
         # pins, the servo clock again, the monotonic clock — all read HERE

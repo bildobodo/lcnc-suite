@@ -88,14 +88,20 @@ def test_the_readers_answer_is_of_one_number_or_none():
     reads: list = []
     ns = {"_snap_seq": 0, "SNAPSHOT_PINS": [], "_servo_joints": 0, "_extra_pins": {}, "_pin_fail_logged": set(),
           "_pin_fail_last_reminder": 0.0, "_note_pin_ok": lambda _k: None, "_note_pin_fail": lambda *_a: None, "time": time,
-          "hal": types.SimpleNamespace(get_value=lambda name: reads.append(name) or answers.pop(0))}
+          "hal": types.SimpleNamespace(get_value=lambda name: reads.append(name) or answers.pop(0), component_exists=lambda name: there[name])}
+    there = {"compensation": True}
     exec(compile(tree, "hal_reader.py", "exec"), ns)
     got = []
     for answers in ([7, 5, 7], [7, 5, 9], [7, 5, 0]):
         snap = ns["_build_snapshot"]()
-        got.append((snap.get("comp_on_done"), snap.get("comp_map_on")))
-    assert got == [(7, 5), (None, None), (None, None)]
+        got.append((snap.get("comp_on_done"), snap.get("comp_map_on"), snap.get("comp_loaded")))
+    assert got == [(7, 5, True), (None, None, True), (None, None, True)]
     assert reads[:3] == ["compensation.on-done", "compensation.map-on", "compensation.on-done"]
+    # not there: its own word, never drawn from the missing pins (Codex R827 MT-I321)
+    there["compensation"] = False
+    assert ns["_build_snapshot"]()["comp_loaded"] is False
+    del there["compensation"]       # not known
+    assert "comp_loaded" not in ns["_build_snapshot"]()
 
 
 def test_the_loop_hands_the_message_here():

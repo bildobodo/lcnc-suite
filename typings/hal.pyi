@@ -3,7 +3,8 @@
 package 2, Codex R352/R353). `hal` re-exports `_hal` (src/hal/halmodule.cc,
 v2.9.4): component("s|s"), its newpin/newparam("sii") → item, getitem("s"),
 ready/exit/unready (no args → None), item access by pin name; get_value("s")
-→ bool (BIT) / int (S32, U32) / float (FLOAT); set_p("ss") → bool, TRUE ON
+→ bool (BIT) / int (S32, U32) / float (FLOAT); component_exists("s") → bool,
+only with a component of one's own; set_p("ss") → bool, TRUE ON
 FAILURE (`PyBool_FromLong(retval != 0)`); get_info_pins / _params / _signals
 → list of dicts (NAME, VALUE, DIRECTION / DRIVER, TYPE). The HAL_* values
 are hal.h's enums (installed /usr/include/linuxcnc/hal.h: BIT 1, FLOAT 2,
@@ -64,6 +65,7 @@ class component:
     def __setitem__(self, name: str, value: object, /) -> None: ...
 
 def get_value(name: str, /) -> bool | int | float: ...
+def component_exists(name: str, /) -> bool: ...
 def set_p(name: str, value: str, /) -> bool: ...
 # one dict per row, the binding's own shape (Py_BuildValue "{s:s,s:N,...}");
 # VALUE / TYPE are None for a type the binding does not decode

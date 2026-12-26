@@ -2821,6 +2821,7 @@ _COMP_NOT_READ = "Compensation state not read — try again"
 _COMP_NOT_THERE = "Compensation not loaded in LinuxCNC, or an older one"
 _COMP_SILENT = "Compensation does not answer — switch it off"
 _COMP_UNSEEN = "Needs HAL_PIN_VARS = 1 in the INI's [RS274NGC]"
+_COMP_INI_UNREAD = "Machine INI not read — try again"
 _COMP_STARTING = "A program or command is starting — try again"
 _COMP_MOVED = "Compensation changed meanwhile — try again"
 _MAP_WAS_NOT_READ = "Map not read at the stop — go on without it"
@@ -2873,15 +2874,16 @@ def _comp_is_off() -> bool:
 
 def _comp_coming() -> bool:
     """An ON is on its way: nothing is started that would run without the
-    correction it was asked for, or measure a tool under it. A compensation
-    that is not there (any more) brings none."""
+    correction it was asked for, or measure a tool under it. An answer that
+    was not read is none; a compensation that is not there (any more) brings
+    none — said by the reader, never taken from a missing answer (Codex R827
+    MT-I321)."""
     snap, owed = _reader_fresh_snapshot(), _comp_owed
     if snap is None:
         return owed is not None
-    done = snap.get("comp_on_done")
-    if done is None:
+    if snap.get("comp_loaded") is False:
         return False
-    return (owed is not None and done not in owed) or (bool(snap.get("comp_map_on")) and snap.get("z_eoffset_enable") is False)
+    return (owed is not None and snap.get("comp_on_done") not in owed) or (bool(snap.get("comp_map_on")) and snap.get("z_eoffset_enable") is False)
 
 
 def _comp_unanswered() -> bool:
@@ -19001,25 +19003,30 @@ async def _comp_send(on: bool, admit: Callable[[], Optional[str]], want: Optiona
 
 
 def _hal_pin_vars() -> Optional[bool]:
-    """May a routine read a HAL pin? None: the INI was not read."""
-    return get_ini_config().get("hal_pin_vars")
+    """May a routine read a HAL pin? As the INI was read, from memory; None:
+    it was not. LinuxCNC's default (on) is one of an INI that says nothing."""
+    config = _ini_config
+    return None if config is None else config.get("hal_pin_vars")
 
 
 def _comp_off_refusal() -> Optional[str]:
     """An ON goes out from an OFF that is one beyond doubt: read, answered, and
     nothing left in Z. So it takes nobody's away, whatever becomes of it
     (Codex R825 MT-I314)."""
-    if _hal_pin_vars() is False:    # tool_touch_off.ngc could not see it
-        return _COMP_UNSEEN
+    seen = _hal_pin_vars()
+    if seen is not True:            # tool_touch_off.ngc could not see it
+        return _COMP_UNSEEN if seen is False else _COMP_INI_UNREAD
     _comp_open_step()
     snap = _reader_fresh_snapshot()
     z = None if snap is None else snap.get("z_eoffset")
     if snap is None or snap.get("z_eoffset_enable") is None or z is None:
         return _COMP_NOT_READ
-    if snap.get("comp_on_done") is None:
+    if snap.get("comp_loaded") is False:
         return _COMP_NOT_THERE
     if _comp_open is not None or _comp_owed is not None:
         return _COMP_SILENT if _comp_unanswered() else _COMP_SWITCHING
+    if snap.get("comp_on_done") is None:
+        return _COMP_NOT_THERE
     return None if snap["z_eoffset_enable"] is False and snap.get("comp_map_on") == 0 and abs(z) <= _comp_none() else _COMP_STILL_ON
 
 
@@ -19028,6 +19035,8 @@ async def _comp_switch_on(admit: Callable[[], Optional[str]], want: int, the_map
     """Compensation ON for the map `want`, admitted whole at its write
     (`the_map`: may it be that map?). Its delivery and its number, or raises
     _WriteRefused with nothing sent."""
+    if _hal_pin_vars() is None:     # not read yet, or the last try failed
+        await asyncio.to_thread(_ini_config_of, current_link())
     why = _comp_off_refusal() or the_map()
     if why:
         raise _WriteRefused(why)
@@ -19045,6 +19054,9 @@ _COMP_NOW_S = 0.5
 
 
 _NO_FRAME = _comp_proof.Frame({}, 0.0, -1)
+#: the ON last sent at a halt: its question and its number. Another try of the
+#: same question goes on by it, by nobody else's (Codex R827 MT-I323)
+_comp_halt_on: Optional[Tuple[_comp_ask.Ask, int]] = None
 
 
 def _comp_frame() -> Optional[_comp_proof.Frame]:
@@ -19053,6 +19065,13 @@ def _comp_frame() -> Optional[_comp_proof.Frame]:
     if cur is None or time.monotonic() - cur[1] > _COMP_NOW_S:
         return None
     return _comp_proof.Frame(cur[0], cur[1], conn)
+
+
+async def _comp_watch(proof: _comp_proof.CompProof) -> None:
+    """Every frame until the program went on: a write may wait for its turn."""
+    while True:
+        proof.look(_comp_frame())
+        await asyncio.sleep(0.02)
 
 
 async def _comp_seen(shown: Callable[[], bool], asked: Callable[[], bool]) -> bool:
@@ -19085,6 +19104,7 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
     (comp_ask.py). At a halt: switch, see it on the machine, go on — in this
     order, each write only while the same question stands in the same pause.
     An abort preempts the wait like any handler's."""
+    global _comp_halt_on
     ask = _comp_asks.now
     if ask is None or ask.id != ask_id:
         return {"ok": False, "error": _COMP_ASK_GONE}
@@ -19130,15 +19150,21 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
     _comp_open_step()
     snap = _reader_fresh_snapshot() or {}
     delivered: Any = True
-    if on and _comp_open is None and snap.get("z_eoffset_enable") is True and snap.get("comp_map_on") == want:
-        number = snap["comp_on_done"]           # an earlier try's: it is on already
+    mine = _comp_halt_on[1] if _comp_halt_on is not None and _comp_halt_on[0] is ask else None
+    if (on and mine is not None and _comp_open is None and snap.get("comp_on_done") == mine
+            and snap.get("z_eoffset_enable") is True and snap.get("comp_map_on") == want):
+        number = mine                           # an earlier try's: it is on already
     elif on:
         delivered, number = await _comp_switch_on(halted, want, the_map, halted=True)
+        _comp_halt_on = (ask, number)
     else:
         delivered, number = await _comp_send(False, halted, measure=ask if ask.kind == _comp_ask.MEASURE else None)
     if delivered is not True:
         return _compensation_reply("compensation.enable", delivered, enable=on)
     proof = _comp_proof.CompProof(number, want if on else None, _comp_none())
+
+    def proven() -> bool:
+        return proof.proven(_comp_frame(), time.monotonic())
 
     def unproven() -> Dict[str, Any]:
         _trace.emit("compensation.answer_unproven", level="warn", on=on)
@@ -19146,33 +19172,40 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
                                        "Compensation unknown — HAL reader stale" if _reader_fresh_snapshot() is None else
                                        "Compensation not on yet — try again" if on else
                                        "Compensation not off yet — try again")}
-    if not await _comp_seen(lambda: proof.look(_comp_frame()), stands):
-        return unproven()
-
     def goes_on(go: Optional[int]) -> Optional[str]:
         """At each write from here on: is what was proven so NOW? A switch
         since then — anybody's — has another number."""
         why = halted()
         if why:
             return why
-        frame = _comp_frame()
-        if _comp_open not in (None, number) or not proof.still(frame):
+        if _comp_open not in (None, number) or not proven():
             return _COMP_MOVED
-        return None if go is None or (frame is not None and frame.snap.get("comp_go") == go) else _COMP_MOVED
-    go = None
-    if ask.kind == _comp_ask.AGAIN:
-        # the routine's own proof that THIS stop was answered, and how: without
-        # it no resume, whoever sends it, gets the program past the stop
-        # (Codex R825 MT-I318, R826 MT826-03). Any later switch takes it away
-        go = _comp_number(on)
-        delivered = await _admitted_hal_write({"compensation_go": go}, lambda: goes_on(None))
-        if delivered is not True:
-            return _compensation_reply("compensation.go", delivered, enable=on)
-        if not await _comp_seen(lambda: (_comp_frame() or _NO_FRAME).snap.get("comp_go") == go, stands):
+        return None if go is None or worded(go) else _COMP_MOVED
+
+    def worded(go: int) -> bool:
+        return (_comp_frame() or _NO_FRAME).snap.get("comp_go") == go
+    # one watch from the switch to the resume: what was proven once is not so
+    # any more after a hole in what was seen since (Codex R827 MT-I324)
+    watch = register_bg_task(asyncio.create_task(_comp_watch(proof)))
+    try:
+        if not await _comp_seen(proven, stands):
             return unproven()
-    await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None, admit=lambda: goes_on(go),
-                        written=lambda: _comp_asks.answered(ask))
-    return {"ok": True}
+        go = None
+        if ask.kind == _comp_ask.AGAIN:
+            # the routine's own proof that THIS stop was answered, and how: without
+            # it no resume, whoever sends it, gets the program past the stop
+            # (Codex R825 MT-I318, R826 MT826-03). Any later switch takes it away
+            go = word = _comp_number(on)
+            delivered = await _admitted_hal_write({"compensation_go": word}, lambda: goes_on(None))
+            if delivered is not True:
+                return _compensation_reply("compensation.go", delivered, enable=on)
+            if not await _comp_seen(lambda: worded(word) and proven(), stands):
+                return unproven()
+        await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None, admit=lambda: goes_on(go),
+                            written=lambda: _comp_asks.answered(ask))
+        return {"ok": True}
+    finally:
+        watch.cancel()
 
 
 def _step_start_refusal(armed: bool) -> Optional[str]:

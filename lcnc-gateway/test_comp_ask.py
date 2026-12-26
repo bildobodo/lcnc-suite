@@ -217,7 +217,8 @@ class TestTheProof(unittest.TestCase):
         down = {"comp_on_done": 8, "comp_map_on": 0, "z_eoffset_enable": False, "z_eoffset": 0.0}
         for f in frames:
             fr = f and comp_proof.Frame({**(down if want is None else up), **f[1]}, f[0], f[2] if len(f) > 2 else 1)
-            if p.look(fr):
+            p.look(fr)
+            if p.proven(fr, f[0] if f else 0.0):
                 return f[0], p, fr
         return None
 
@@ -247,10 +248,27 @@ class TestTheProof(unittest.TestCase):
 
     def test_still_so_is_asked_of_the_picture_of_now(self):
         at, p, last = self.run_(7, *self.every(0, 1))
-        self.assertTrue(p.still(last))
-        self.assertFalse(p.still(None))
+        self.assertTrue(p.proven(last, at))
+        self.assertFalse(p.proven(None, at))
+
+        def later(dt, over=None, conn=1):
+            return comp_proof.Frame({**last.snap, **(over or {})}, at + dt, conn)
+        self.assertTrue(p.proven(later(0.03), at + 0.03), "one the look has not come to")
         for over, conn in (({"z_eoffset": -0.3}, 1), ({"comp_on_done": 10}, 1), ({"z_eoffset_enable": False}, 1), ({}, 2)):
-            self.assertFalse(p.still(comp_proof.Frame({**last.snap, **over}, at + 0.03, conn)), (over, conn))
+            self.assertFalse(p.proven(later(0.03, over, conn), at + 0.03), (over, conn))
+        # Codex R827 MT-I324: behind a hole the same picture is no proof, nor is an old one
+        self.assertFalse(p.proven(later(0.24), at + 0.24))
+        self.assertFalse(p.proven(last, at + 0.24))
+        p.look(later(0.24))
+        self.assertFalse(p.proven(later(0.24), at + 0.24), "it begins anew")
+
+    def test_an_offs_answer_is_no_ons_whatever_map_is_still_on(self):
+        """Codex R827 MT-I323: an OFF is answered before its map is off Z."""
+        p = comp_proof.CompProof(24, 7, 0.001)
+        for i in range(30):
+            f = comp_proof.Frame({"comp_on_done": 24, "comp_map_on": 7, "z_eoffset_enable": True, "z_eoffset": -0.4}, i / 30, 1)
+            p.look(f)
+            self.assertFalse(p.proven(f, f.at))
 
 
 OFF = {"compensation_enable": False}
@@ -448,6 +466,40 @@ class TestTheAnswer(base._Handlers):
             self.assertIsNotNone(self.asks.now)
             gateway._comp_open = gateway._comp_owed = None
 
+    def test_a_hole_in_what_is_seen_after_the_proof_goes_nowhere(self):
+        """Codex R827 MT-I324: 0.24 s without a frame, then the same picture."""
+        for held in ("the resume", "the word"):
+            self.out.clear()
+            self.halt(HALT2)
+            plain, stopped = gateway._cmd_blocking if held == "the resume" else gateway._admitted_hal_write, [None]
+
+            def frame():
+                return dict(self.hal), stopped[0] or time.monotonic()
+
+            async def late(*a, **kw):
+                if held == "the resume" or "compensation_go" in a[0]:
+                    stopped[0] = time.monotonic()
+                    await asyncio.sleep(0.24)
+                    stopped[0] = None
+                return await plain(*a, **kw)
+            with unittest.mock.patch.object(gateway, "_cmd_blocking" if held == "the resume" else "_admitted_hal_write", late), \
+                    unittest.mock.patch.object(gateway, "_reader_current_now", frame):
+                self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED}, held)
+            self.assertEqual(self.out, [ON, GO_ON] if held == "the resume" else [ON])
+            gateway._comp_open = gateway._comp_owed = None
+
+    def test_a_write_that_waits_for_its_turn_is_not_a_hole(self):
+        """The frames go on meanwhile, and somebody looks at each."""
+        self.halt(HALT2)
+        plain = gateway._cmd_blocking
+
+        async def late(*a, **kw):
+            await asyncio.sleep(0.4)
+            return await plain(*a, **kw)
+        with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
+            self.assertEqual(self.say("on"), {"ok": True})
+        self.assertEqual(self.out, [ON, GO_ON, self.RESUME])
+
     def test_a_switch_from_elsewhere_after_the_proof_goes_nowhere(self):
         """Another client's OFF, sent and not answered yet."""
         self.halt(HALT2)
@@ -483,6 +535,14 @@ class TestTheAnswer(base._Handlers):
         self.follows = True
         self.assertEqual(self.say("on"), {"ok": True})
         self.assertEqual(self.out, [ON, GO_ON, self.RESUME])
+        # not by anybody's: an OFF is answered with the map still on Z (Codex
+        # R827 MT-I323); an ON of another stop's question
+        for number in (24, 23):
+            self.out.clear()
+            self.halt(HALT2)
+            self.hal.update(z_eoffset_enable=True, z_eoffset=-0.4, comp_map_on=7, comp_on_done=number)
+            self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_STILL_ON}, number)
+            self.assertEqual(self.out, [])
         # another map is on: not this one's
         self.out.clear()
         self.halt(HALT2)
