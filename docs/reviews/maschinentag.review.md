@@ -44011,3 +44011,11 @@ Zu Teil A: Das Merge-Gate auf der VM ist am Kopf `0f6dfabf` bestanden, und alle 
 **MT-I344.** `watch(page)` übernimmt die tatsächlich sichtbare Seite und meldet den Wechsel an die App (`JogStrip.vue:305–309`). Beim Klick und beim Wegfall von U V W kam jeweils genau ein `jog_lease_end` für die aktive Lease vor dem Loslassen. Das Loslassen erzeugte kein zweites Ende. Nach Rückkehr der Gruppe blieb X Y Z gewählt. Erneutes Wählen der sichtbaren Seite ließ den Stick-Jog weiterlaufen.
 
 **Belege.** Build und 60 Chromium-Fälle bestanden, darunter die zehn Gegenproben aus R838 und sieben zusätzliche Fälle zu Einzelrichtungen, Fokus und Schrittauswahl. [Abläufe und ausführbare Gegenproben](maschinentag.r839.codex-probes.md). Lokaler WebSocket-Mock im temporären Archiv, kein eigener VM-, CI- oder Gate-Lauf. `git diff --check f31db96e..416ff644` ist sauber.
+
+## Nachtrag zu R838, Teil A · der Zähler am Kopf `0f6dfabf` · 27. Dezember 2026
+
+Der angekündigte zweite Lauf ist ausgewertet: 45 von 45 Gegenproben schlagen an, 5346 Backend-Tests bestanden. Der Zähler nannte zwei Stellen mit geschlossener Tür, beide sind kein Zugriff im Betrieb.
+- `_section` und `_thread_to_end` unter `refresh_tool_library_metadata`: Alle gefragten Dateien sind Python-Quelltexte. asyncio schlägt sie im Debug-Modus der Tests für seine Aufrufliste nach. Am Stand `1dc2c959` standen an derselben Stelle noch 20 Einträge zu echten Pfaden, am Kopf keiner.
+- `_coord_instance` unter `_coord_start_read`: der Startbeleg der Instanz. `_command_facts` liest ihn vor jedem Befehl bei offener Tür und behält ihn; der Eintrag kommt nur aus Tests mit absichtlich kaltem Speicher.
+
+LinuxCNC auf der VM am selben Kopf: die Varianten main und right PASS. Damit geht `0f6dfabf` nach `development`.
