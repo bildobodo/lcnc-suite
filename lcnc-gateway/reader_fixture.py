@@ -16,7 +16,7 @@ bridge does: `lose()` and `reconnect()` drop the current view and keep the
 history; `snapshot(age=…)` places the arrival in the past.
 """
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 from unittest import mock
 
 Snapshot = Tuple[Dict[str, Any], float]
@@ -33,8 +33,9 @@ class ReaderStandIn:
         self._history: Optional[Snapshot] = None
         self._current: Optional[Snapshot] = None
         self.stale_sec = gw._hal_bridge.stale_sec
-        #: True: the reader sends the same values on and on, each look finds a new arrival
+        #: True: the reader sends on and on; each look finds a snapshot read just now
         self.ticks = False
+        self._gw = gw
         for name, fn in (("_reader_state_now", self.state), ("_reader_get", self.get),
                          ("_reader_is_stale", self.is_stale)):
             p = mock.patch.object(gw, name, fn)
@@ -79,7 +80,7 @@ class ReaderStandIn:
 
     def current(self) -> Optional[Snapshot]:
         if self.ticks and self._current is not None:
-            self._history = self._current = (self._current[0], time.monotonic())
+            self._history = self._current = read_now(self._gw, self._current[0])
         return self._current
 
     def get(self, field: str) -> Any:
@@ -89,14 +90,27 @@ class ReaderStandIn:
         return self._history is None or time.monotonic() - self._history[1] > self.stale_sec
 
 
+def read_now(gw, pins: Mapping[str, Any]) -> Snapshot:
+    """The same values, read this moment — with LinuxCNC's own Z beside them
+    (axis.z.pos-cmd: STAT's position without the external offset), unless the
+    test says one."""
+    now = time.monotonic()
+    snap = dict(pins)
+    if "z_place" not in snap or snap["z_place"] is None or "of_stat" in snap["z_place"]:
+        pos = getattr(gw.link().stat, "position", None)
+        if pos:
+            snap["z_place"] = {"r0": now, "z": float(pos[2]) - (snap.get("z_eoffset") or 0.0), "r1": now, "of_stat": True}
+    return snap, time.monotonic()
+
+
 def keeps_sending(test, gw) -> None:
-    """Whatever reader the test has: each look at it finds a new arrival of the
-    same values (a height under an offset waits for one, _rfl_z_commanded)."""
+    """Whatever reader the test has: each look at it finds one read just now
+    (a height is a read that began after the question, _rfl_z_commanded)."""
     real = gw._reader_current_now
 
     def current() -> Optional[Snapshot]:
         cur = real()
-        return None if cur is None else (cur[0], time.monotonic())
+        return None if cur is None else read_now(gw, cur[0])
     p = mock.patch.object(gw, "_reader_current_now", current)
     p.start()
     test.addCleanup(p.stop)

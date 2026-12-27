@@ -4,9 +4,10 @@ arming the one-shot #3116 flag, refuse to start on any failure, never leave a
 stale flag behind, and verify the safe-Z step leaves Z at or above machine
 zero — never lowering it (a retract never lowers Z, 2026-09-04)."""
 import asyncio
-import itertools
+import math
 import os
 import sys
+import time
 import unittest
 import unittest.mock
 
@@ -210,13 +211,13 @@ class TestRflSequence(_SeqHarness):
         self.assertEqual(len(self.auto_run_calls), 1)
         self.assertEqual(gateway._rfl_status["phase"], "running")
 
-    def z(self, position, eoffset=0.0, applied=True):
+    def z(self, position, eoffset=0.0):
         """The machine Z as LinuxCNC's status has it, and the offset in it."""
         current().stat.position = (0.0, 0.0, position)
-        self.reader.snapshot(z_eoffset=eoffset, eoffset_applied=applied)
+        self.reader.snapshot(z_eoffset=eoffset)
 
     async def retract(self):
-        with unittest.mock.patch.object(gateway, "_RFL_Z_REST_S", 0.2):
+        with unittest.mock.patch.object(gateway, "_RFL_Z_READ_S", 0.2):
             await gateway._rfl_sequence(7, pre_tool=0, safe_z=True, spindle_dir=None, spindle_speed=0)
         return self.mdi_calls, len(self.auto_run_calls), gateway._rfl_status["phase"]
 
@@ -243,56 +244,62 @@ class TestRflSequence(_SeqHarness):
         self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
         self.assertIn("(at -12.50, needs >= 0)", gateway._rfl_status["error"])
 
-    async def test_a_rest_linuxcnc_does_not_apply_is_not_taken_out(self):
-        self.z(-0.4, -7.5, applied=False)      # it stands at -0.4: a retract is sent
-        current().stat._script = [{}, {"position": (0.0, 0.0, 0.0)}]
-        self.assertEqual(await self.retract(), (["G53 G0 Z0"], 1, "running"))
+    UNREAD = "Z position not read — start again"
 
-    def ramp(self, interpreter, values):
-        """The offset moves: each look at the reader finds the next value, the
-        status beside it is one ahead (it comes the shorter way)."""
-        values = iter(values)
-        now = [next(values)] * 2
-        real = self.reader.current
+    def arrives(self, after, z, age):
+        """A snapshot that comes in `after` s from now, its Z read `age` s before that."""
+        def come():
+            t = time.monotonic() - age
+            self.reader.snapshot(z_eoffset=0.0, z_place={"r0": t, "z": z, "r1": t})
+        asyncio.get_running_loop().call_later(after, come)
 
-        def current_():
-            now[:] = now[1], next(values, now[1])
-            self.reader.snapshot(z_eoffset=now[0], eoffset_applied=True)
-            current().stat.position = (0.0, 0.0, interpreter + now[1])
-            return real()
-        self.reader.current = current_
-        p = unittest.mock.patch.object(gateway._hal_bridge, "reader_current", current_)
-        p.start()
-        self.addCleanup(p.stop)
-
-    async def test_a_moving_offset_is_waited_for_never_taken_for_a_height(self):
-        # an OFF brings a map of -7.5 back to 0: the status is ahead of the
-        # reader, one look would put an interpreter at -1 above the top
-        self.ramp(-1.0, [-7.5, -5.0, -2.5, 0.0])
-        self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
-        self.assertIn("(at -1.00, needs >= 0)", gateway._rfl_status["error"])   # this one never moved
-
-    async def test_an_offset_that_does_not_come_to_rest_moves_nothing(self):
-        self.ramp(-1.0, itertools.count(-7.5, 0.01))
-        self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
-        self.assertEqual(gateway._rfl_status["error"], "Z offset still moving — start again")
-
-    async def test_a_reader_that_sends_nothing_new_moves_nothing(self):
-        self.z(-7.5, -7.5)
+    async def test_a_reading_from_before_the_question_is_no_height(self):
+        # Codex R845 MT-I357: arrived behind it, read before it — it waited on its way
         self.reader.ticks = False
-        self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
-        self.assertEqual(gateway._rfl_status["error"], "Z offset not read — start again")
+        self.z(-42.0)
+        self.arrives(0.02, 1.0, age=0.05)
+        self.arrives(0.06, 2.0, age=0.09)
+        self.arrives(0.10, -1.0, age=0.0)       # read now: below the top, a retract
+        self.arrives(0.12, 0.5, age=0.05)       # …and an old one behind the retract
+        self.arrives(0.16, -1.0, age=0.0)       # it was cut short
+        self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
+        self.assertIn("(at -1.00, needs >= 0)", gateway._rfl_status["error"])
 
-    async def test_an_offset_not_read_moves_nothing(self):
-        for pins in ({"z_eoffset": None, "eoffset_applied": True}, {"z_eoffset": -7.5, "eoffset_applied": None}, None):
-            with self.subTest(pins=pins):
-                self.z(-7.5)
+    async def test_a_reader_with_nothing_read_since_moves_nothing(self):
+        self.reader.ticks = False
+        self.z(0.0)
+        self.arrives(0.02, 0.0, age=0.05)
+        self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
+        self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
+
+    async def test_a_height_not_read_moves_nothing(self):
+        now = time.monotonic() + 60
+        for name, pins in {"no pin": {"z_place": None}, "lost": None, "nan": {"z_place": {"r0": now, "z": math.nan, "r1": now}},
+                           "inf": {"z_place": {"r0": now, "z": math.inf, "r1": now}}}.items():
+            with self.subTest(name):
+                self.z(0.0)
+                current().stat.position = None          # the stand-in has nothing to add
                 if pins is None:
                     self.reader.lose()
                 else:
                     self.reader.snapshot(**pins)
                 self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
-                self.assertEqual(gateway._rfl_status["error"], "Z offset not read — start again")
+                self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
+
+    async def test_a_height_not_read_behind_the_retract_starts_nothing(self):
+        # Codex R845 MT-I359: `nan < -0.5` is no answer
+        for z in (math.nan, math.inf, -math.inf):
+            with self.subTest(z=z):
+                self.mdi_calls.clear()
+                self.z(-42.0)
+                current().stat._script = [{}, {"position": (0.0, 0.0, z)}]
+                self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
+                self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
+
+    async def test_a_machine_without_a_z_has_nothing_to_lift(self):
+        current().stat.axis_mask = 0b11
+        self.reader.lose()
+        self.assertEqual(await self.retract(), ([], 1, "running"))
 
 
 class TestWaitInterpIdle(unittest.IsolatedAsyncioTestCase):
@@ -407,6 +414,15 @@ class TestRflSequenceEntry(_SeqHarness):
                                             entry=entry)
                 self.assertEqual(len(self.auto_run_calls), 1, gateway._rfl_status)
 
+    async def test_an_entry_position_that_is_no_number_blocks_the_start(self):
+        for x in (math.nan, math.inf):
+            with self.subTest(x=x):
+                current().stat.position = (x, -3.0, 0.0)
+                current().stat.g5x_offset = current().stat.g92_offset = (0.0,) * 9
+                await gateway._rfl_sequence(50, pre_tool=0, safe_z=True, spindle_dir=None, spindle_speed=0,
+                                            entry={"x": 12.5, "y": -3.0, "wcs": None, "units": None})
+                self.assertEqual((self.auto_run_calls, gateway._rfl_status["phase"]), ([], "positioning_failed"))
+
     async def test_entry_position_mismatch_blocks_start(self):
         current().stat.position = (99.0, -3.0, 0.0)   # abort left X short
         current().stat.g5x_offset = (0.0,) * 9
@@ -513,6 +529,51 @@ class TestRflSequenceBinding(_SeqHarness):
                                     spindle_speed=0, program=self.bound())
         self.assertEqual(len(self.auto_run_calls), 1)
         self.assertEqual(gateway._rfl_status["phase"], "running")
+
+    def edit(self):
+        with open(self.prog, "a") as f:
+            f.write("(edited)\n")
+
+    async def test_a_program_changed_while_the_height_is_read_moves_nothing(self):
+        # Codex R845 MT-I358: the text is read behind the wait, not before it
+        real, looks = gateway._rfl_z_commanded, []
+
+        async def height():
+            looks.append(1)
+            out = await real()
+            self.edit()
+            return out
+        identity = self.bound()
+        with unittest.mock.patch.object(gateway, "_rfl_z_commanded", height):
+            await gateway._rfl_sequence(4, pre_tool=0, safe_z=True, spindle_dir=None, spindle_speed=0, program=identity)
+        self.assertEqual((len(looks), self.mdi_calls, self.auto_run_calls), (1, [], []))
+        self.assertEqual(gateway._rfl_status["phase"], "program_changed")
+
+    async def test_a_program_changed_while_an_on_is_waited_for_starts_nothing(self):
+        # …at every step that waits for it: before the flag, the retract, the entry, the start
+        steps = ["T5 M600", "#3116=5", "G53 G0 Z0"]
+        for n in range(1, len(steps) + 1):
+            with self.subTest(after=steps[n - 1]):
+                self.fresh_program()
+                identity = self.bound()
+                self.mdi_calls.clear()
+                self.auto_run_calls.clear()
+                current().stat._script = [{}, {}, {"position": (0.0, 0.0, 0.0)}]
+                left = [3]
+
+                def coming(n=n, left=left):
+                    if len(self.mdi_calls) != n or not left[0]:
+                        return False
+                    left[0] -= 1
+                    if left[0] == 1:
+                        self.edit()                 # in the middle of the wait
+                    return True
+                with unittest.mock.patch.object(gateway, "_comp_coming", coming):
+                    await gateway._rfl_sequence(4, pre_tool=5, safe_z=True, spindle_dir=None, spindle_speed=0, program=identity)
+                if gateway._rfl_flag_task is not None:
+                    await asyncio.wait_for(gateway._rfl_flag_task, 2)
+                self.assertEqual((left, self.mdi_calls, self.auto_run_calls), ([0], steps[:n] + ["#3116=0"] * (n > 1), []))
+                self.assertEqual(gateway._rfl_status["phase"], "program_changed")
 
     async def test_the_unchanged_program_runs(self):
         identity = self.bound()

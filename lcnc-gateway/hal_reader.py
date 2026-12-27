@@ -263,6 +263,17 @@ def _build_snapshot() -> dict:
             _note_pin_ok(source)
         except Exception as e:
             _note_pin_fail(source, f"'{source}' failed: {e}")
+    # where the interpreter has Z — LinuxCNC's own pin, the external offset taken
+    # out in the servo thread (axis.c: `pos_cmd = carte_pos_cmd - ext_offset`).
+    # Bracketed like the latch: a height is asked for behind a move, and only a
+    # read that BEGAN after the question answers it (Codex R845 MT-I357)
+    try:
+        r0 = time.monotonic()
+        z = float(hal.get_value("axis.z.pos-cmd"))
+        snap["z_place"] = {"r0": r0, "z": z, "r1": time.monotonic()}
+        _note_pin_ok("axis.z.pos-cmd")
+    except Exception as e:
+        _note_pin_fail("axis.z.pos-cmd", f"'axis.z.pos-cmd' failed: {e}")
     # the compensation's answer is ONE thing: the number of the last ON or OFF it
     # dealt with and the map that moves Z since (0: none). It takes the number
     # away while it writes, so equal numbers around the map mean they belong

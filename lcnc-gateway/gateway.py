@@ -13141,48 +13141,34 @@ def _rfl_entry_mdi(entry: dict) -> str:
     return " ".join(parts)
 
 
-#: s: how long an offset on its way (a compensation just switched on or off) is
-#: waited for before the height behind it counts as not read
-_RFL_Z_REST_S = 2.0
+#: s: how long a reading of Z that began after the question is waited for (the
+#: reader sends one every 33 ms)
+_RFL_Z_READ_S = 2.0
+_RFL_Z_UNREAD = "Z position not read — start again"
 
 
 async def _rfl_z_commanded() -> Tuple[Optional[float], str]:
-    """The machine Z the interpreter stands at — what `G53 Z` and `#<_abs_z>`
-    name — or None and why not. LinuxCNC's `position` carries the external
-    offset it applies; canon takes it out again (GET_EXTERNAL_POSITION,
-    emccanon.cc:2667), and so does this: with a compensation at -7.5 the
-    retract ends at -7.5 there, and stands at 0.
-
-    The two come over different ways, the offset up to a reader period later: a
-    moving one would make a height of its own change. So it counts only at rest,
-    the same in the snapshot before the poll and in one that arrived after it."""
-    def offset() -> Tuple[Optional[float], float]:
-        cur = _reader_current_now()
-        if cur is None or time.monotonic() - cur[1] > _hal_bridge.stale_sec:
-            return None, 0.0
-        z, applied = cur[0].get("z_eoffset"), cur[0].get("eoffset_applied")
-        if z is None or (applied is None and z != 0.0):
-            return None, 0.0
-        return (float(z) if applied else 0.0), cur[1]
-    until = time.monotonic() + _RFL_Z_REST_S
-    why = "Z offset not read — start again"
+    """The machine Z the interpreter stands at NOW — what `G53 Z` and
+    `#<_abs_z>` name — or None and why not. STAT's `position` is not it: that
+    carries the external offset, and with a compensation at -7.5 the retract
+    ends at -7.5 there. LinuxCNC gives it without in one pin of the servo
+    thread, `axis.z.pos-cmd`; two values of two ways (the position here, the
+    offset from the reader) would never belong together for certain. Only a
+    read that BEGAN after this question counts: a snapshot may have waited on
+    its way since before the move (Codex R845 MT-I357)."""
+    link().stat.poll()
+    mask = safe_get("axis_mask", None)
+    if mask and not mask & 4:
+        return 0.0, ""                    # no Z on this machine: nothing to lift
+    asked = time.monotonic()
     while True:
-        before, at = offset()
-        if before is None:
-            return None, "Z offset not read — start again"
-        link().stat.poll()
-        pos = safe_get("position", None)
-        if not pos:
-            return None, "Z position not read — start again"
-        while (now := offset())[0] is not None and now[1] <= at and time.monotonic() < until:
-            await asyncio.sleep(0.01)
-        after, then = now
-        if after is not None and then > at:
-            if abs(after - before) <= 1e-3:
-                return float(pos[2]) - before, ""
-            why = "Z offset still moving — start again"
-        if time.monotonic() >= until:
-            return None, why
+        cur = _reader_current_now()
+        place = None if cur is None else cur[0].get("z_place")
+        if place is not None and place["r0"] > asked:
+            return (place["z"], "") if math.isfinite(place["z"]) else (None, _RFL_Z_UNREAD)
+        if time.monotonic() - asked >= _RFL_Z_READ_S:
+            return None, _RFL_Z_UNREAD
+        await asyncio.sleep(0.01)
 
 
 def _rfl_entry_reached(entry: dict, mu: str):
@@ -13208,7 +13194,7 @@ def _rfl_entry_reached(entry: dict, mu: str):
         if val is None:
             continue
         expected = finite_float(val) * scale + float(g5x[i]) + float(g92[i])
-        if abs(float(pos[i]) - expected) > tol:
+        if not abs(float(pos[i]) - expected) <= tol:        # a NaN is no place either
             return False, f"{key.upper()} at {float(pos[i]):.3f}, expected {expected:.3f}"
     return True, ""
 
@@ -13452,19 +13438,20 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
     flag_armed = False
 
     async def still_bound() -> bool:
-        # Before every step that moves (and before arming the skip flag):
-        # the confirmed program, unchanged. A reply-less refusal would be
-        # silent — the phase carries the reason to every client.
-        why = await _rfl_program_changed(program)
-        if why:
-            _rfl_phase("program_changed", False, f"{why} — confirm Run from line again")
-            return False
+        # Before every step that moves (and before arming the skip flag).
         # An ON the operator asked for between two steps (the question behind the
         # measurement) is answered in a moment: waited for, never a reason to end
         # the run. One that stays unanswered refuses at the step itself.
         until = time.monotonic() + _COMP_ANSWER_S
         while _comp_coming() and time.monotonic() < until:
             await asyncio.sleep(0.05)
+        # The confirmed program, unchanged — read last, behind every wait
+        # (Codex R845 MT-I358). A reply-less refusal would be silent: the
+        # phase carries the reason to every client.
+        why = await _rfl_program_changed(program)
+        if why:
+            _rfl_phase("program_changed", False, f"{why} — confirm Run from line again")
+            return False
         return True
 
     # Every step is a write of this start: its class on a current read, at the
@@ -13526,10 +13513,10 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             # "Safe Z" = at or above machine Z0 (the controlled point, TLO
             # included — the frame G53 addresses: _rfl_z_commanded, the value
             # the interp synchs #<_abs_z> to). Never LOWER Z to get there: on a
-            # config whose Z window
-            # extends above 0 (the TWP sim before its limits were narrowed) a
-            # bare G53 Z0 from above was a descent (2026-09-04). Same
-            # predicate as the #<_abs_z> guard in go_to_zero/home/g30.ngc.
+            # config whose Z window extends above 0 (the TWP sim before its
+            # limits were narrowed) a bare G53 Z0 from above was a descent
+            # (2026-09-04). Same predicate as the #<_abs_z> guard in
+            # go_to_zero/home/g30.ngc.
             z_now, why = await _rfl_z_commanded()
             if z_now is None:
                 _rfl_phase("safe_z_failed", False, why)
@@ -13537,6 +13524,8 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             if z_now >= 0.0:
                 _trace.emit("rfl.safe_z_already_above", z=round(z_now, 3))
             else:
+                if not await still_bound():       # the reading waited
+                    return
                 ok, why = await _rfl_mdi_step("G53 G0 Z0", timeout_s=120.0, admit=step_admit)
                 if not ok:
                     _rfl_phase("safe_z_failed", False, why)

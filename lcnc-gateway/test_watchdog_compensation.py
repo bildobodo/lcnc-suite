@@ -88,7 +88,7 @@ def test_the_readers_answer_is_of_one_number_or_none():
     reads: list = []
     ns = {"_snap_seq": 0, "SNAPSHOT_PINS": [], "_servo_joints": 0, "_extra_pins": {}, "_pin_fail_logged": set(),
           "_pin_fail_last_reminder": 0.0, "_note_pin_ok": lambda _k: None, "_note_pin_fail": lambda *_a: None, "time": time,
-          "hal": types.SimpleNamespace(get_value=lambda name: reads.append(name) or answers.pop(0), component_exists=lambda name: there[name])}
+          "hal": types.SimpleNamespace(get_value=lambda name: 0.0 if name == "axis.z.pos-cmd" else reads.append(name) or answers.pop(0), component_exists=lambda name: there[name])}
     there = {"compensation": True}
     exec(compile(tree, "hal_reader.py", "exec"), ns)
     got = []
@@ -102,6 +102,31 @@ def test_the_readers_answer_is_of_one_number_or_none():
     assert ns["_build_snapshot"]()["comp_loaded"] is False
     del there["compensation"]       # not known
     assert "comp_loaded" not in ns["_build_snapshot"]()
+
+
+def test_the_readers_z_is_linuxcncs_own_read_in_its_bracket():
+    """axis.z.pos-cmd, the external offset already out of it (Codex R845
+    MT-I357): a height counts only when its read began after the question."""
+    src = Path(__file__).with_name("hal_reader.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    tree.body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_build_snapshot"]
+    clock, failed, at = iter(range(100)), [], []
+
+    def value(name):
+        if name == "axis.z.pos-cmd":
+            at.append(next(clock))
+            if len(at) > 1:
+                raise RuntimeError("no such pin")
+            return -1.25
+        return 0
+    ns = {"_snap_seq": 0, "SNAPSHOT_PINS": [], "_servo_joints": 0, "_extra_pins": {}, "_note_pin_ok": lambda _k: None,
+          "_note_pin_fail": lambda k, *_a: failed.append(k), "_pin_fail_last_reminder": 0.0, "_pin_fail_logged": set(),
+          "time": types.SimpleNamespace(time=lambda: 0.0, monotonic=lambda: next(clock)),
+          "hal": types.SimpleNamespace(get_value=value, component_exists=lambda _n: True)}
+    exec(compile(tree, "hal_reader.py", "exec"), ns)
+    place = ns["_build_snapshot"]()["z_place"]
+    assert place["z"] == -1.25 and place["r0"] < at[0] < place["r1"]
+    assert "z_place" not in ns["_build_snapshot"]() and failed == ["axis.z.pos-cmd"]
 
 
 def test_the_loop_hands_the_message_here():
