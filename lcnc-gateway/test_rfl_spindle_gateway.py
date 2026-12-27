@@ -1339,6 +1339,33 @@ class TestTheMachineAtEachStep(_Spin):
             r = self.run_with("direct")
         self.assertEqual((r, self.sent), ({"ok": False, "error": gateway._RFL_FRAME_UNREAD}, []))
 
+    def test_the_direct_way_reads_its_frame_now(self):
+        """Nothing older than the start itself: another page's tool, there since
+        the last read, is the one this start holds. One not read is no frame,
+        though it can be read a moment later."""
+        for old, new, starts in ((3, 5, True), (None, 5, True), (5, None, False)):
+            with self.subTest(old=old, new=new):
+                self.doCleanups()
+                self.setUp()
+                begin, entry = self.prepare("direct"), gateway._start_entry
+
+                async def asked(*a, entry=entry, old=old, new=new):
+                    r = await entry(*a)
+                    self.st.tool_in_spindle, real = old, self.st.poll      # what the last read left
+                    self.st.poll = lambda: (setattr(self.st, "tool_in_spindle", new), real())[1]
+                    return r
+
+                def back():                                                # read again, in the steps before the spindle
+                    self.st.poll = lambda: None
+                    self.st.tool_in_spindle = 5
+                    return None, None
+                self.sync_effect = back
+                with mock.patch.object(gateway, "_start_entry", asked), mock.patch.object(self, "prepare", lambda _w, b=begin: b):
+                    r = self.run_with("direct")
+                self.assertEqual((r["ok"], self.sent), (starts, [FWD, "auto"] if starts else []), r)
+                if not starts:
+                    self.assertEqual(r["error"], gateway._RFL_FRAME_UNREAD)
+
     def test_the_direct_way_compares_the_text_behind_its_steps(self):
         begin = self.prepare("direct")
         self.sync_effect = lambda: (self.enterContext(mock.patch.object(gateway, "program_source", lambda f: "0" * 64)), (None, None))[1]
