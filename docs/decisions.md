@@ -13576,9 +13576,11 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What was open.** On a machine with rotary axes the jog buttons stood in half-height pairs beside the pad: small under a finger, and degrees next to millimetres.
 
-**Decision (operator, 2026-12-20 and 26).** One page per group the machine has: X Y Z, the rotary axes, U V W. Never more than six buttons and Stop on a page. A machine with X Y Z alone stays as it was. Turning a page stops a jog that still runs. Keyboard and gamepad reach every axis whatever is shown.
+**Decision (operator, 2026-12-20 and 26).** One page per group the machine has: X Y Z, the rotary axes, U V W. Never more than six buttons and Stop on a page. A machine with X Y Z alone stays as it was. A page that changes stops a jog that still runs, turned by hand or gone with its group. Keyboard and gamepad reach every axis whatever is shown.
 
 **In one place.** All pages share one spot sized by the largest; the hidden ones are there and invisible. Measuring the first page and giving the others its size was the draft, and it would have been one more thing to be late.
+
+**The focus stays in the block (Codex R838).** A jog key that is closed, hidden with its page or removed with its group used to drop the focus to the page's body, and there an arrow jogs X. The pages' choice takes it, or the step's block where there are no pages: that one swallows the arrows, so a key still pressed chooses no other step.
 
 **Rejected.** Rotary axes and U V W on one page: twelve buttons on nine axes. Keeping the page per machine in the settings: X Y Z after a reload is what one expects.
 

@@ -302,18 +302,12 @@ const pageOptions = computed<ChoiceOption<JogPage>[]>(() => [
 // The pages' choice makes the head a control's height: the blocks beside the
 // buttons give that back, or the step's two rows no longer fit (touch, landscape).
 const blockGap = computed(() => (paged.value ? "stack-micro" : "stack-tight"));
-function turnPage(v: JogPage) {
-  if (v !== page.value) emit("navigate");
-  chosenPage.value = v;
-}
-// The page went by itself (another machine): a key focused on it is hidden
-// now, and on the page's body an arrow jogs — the choice takes the focus.
+// A page that changes stops a running jog, turned by hand or gone with its
+// group (another machine; Codex R838 MT-I344) — and a group that went is no
+// longer chosen: were it to come back, X Y Z stays.
+watch(page, now => { chosenPage.value = now; emit("navigate"); });
+function turnPage(v: JogPage) { chosenPage.value = v; }
 const pagesRef = ref<HTMLElement>();
-watch(page, () => {
-  if (!pagesRef.value?.contains(document.activeElement)) return;
-  const strip = pagesRef.value.closest(".stripSection");
-  void nextTick(() => strip?.querySelector<HTMLElement>('.pageChoice [role="radio"][tabindex="0"]')?.focus());
-}, { flush: "pre" });
 
 // ─── XY grid square sizing (aspect-ratio unreliable in flex) ──
 // Measures the PARENT row (.jogBtns) and applies the same value to both
@@ -418,6 +412,23 @@ function heldAxisRefusal(index: number | undefined, dir: number): string | undef
   if (index != null && index >= 0 && activeJogKeys.has(`${props.axes[index]}${dir > 0 ? "+" : "-"}`)) return undefined;
   return axisRefusal(index, dir);
 }
+// The focus of a jog key or of the pages' choice stays in this block when the
+// element goes: closed (the gate, a limit), hidden with its page, or removed
+// with its group (Codex R838 MT-I343). On the document's body an arrow jogs.
+const keysClosed = computed(() => [can.value.jog, ...xyBtns.value.map(padRefusal),
+  ...props.axes.flatMap((_, i) => [heldAxisRefusal(i, 1), heldAxisRefusal(i, -1)])].join("|"));
+watch([page, pageOptions, keysClosed], () => {
+  const strip = pagesRef.value?.closest(".stripSection"), was = document.activeElement;
+  if (!strip || !was?.closest(".jogPages, .pageChoice") || !strip.contains(was)) return;
+  void nextTick(() => {
+    if (was.isConnected && !was.matches(":disabled") && !was.closest(".pageOff")) return;   // still there
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== was) return;                                 // moved on
+    const choice = strip.querySelector<HTMLElement>('.pageChoice [role="radio"][tabindex="0"]');
+    // without pages the step's block, not its option: arrows still coming choose no step
+    (choice ?? stepBlock.value)?.focus();
+  });
+}, { flush: "pre" });
 function stopAllJog() {
   forceStopAllJogs();
   // An explicit stop ends EVERY lease of this page (P1b): a key or a stick

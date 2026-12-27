@@ -114,12 +114,83 @@ test("a disarmed screen turns the pages and stops; its jog keys are closed", asy
   await expect(strip(page).getByRole("button", { name: "Stop", exact: true })).toBeEnabled();
 });
 
-test("another machine without the shown group: back to X Y Z", async ({ page }) => {
+/** The keyboard jogs, U V W is shown: what the next arrow does depends on the focus alone. */
+async function nineOnUvw(page: Page) {
   await openLayout(page, NINE, VIEWPORTS[4]);
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { keyboard: { jogEnabled: true, buttonsEnabled: true } } } });
   await turn(page, "U V W");
+  await expect(pages(page).getByRole("radio", { name: "U V W", exact: true })).toBeChecked();
+}
+const focusIn = (page: Page) => page.evaluate(() => {
+  const el = document.activeElement;
+  return el?.closest(".pageChoice") ? "choice" : el?.closest(".stepBlock") ? "step" : el?.closest(".jogPages") ? "key" : el?.tagName;
+});
+
+for (const [to, holder] of [[XYZAC, "choice"], [XYZ, "step"]] as const) {
+  for (const from of ["key", "choice"]) {
+    for (const gap of [false, true]) {
+      test(`another machine without the shown group (${to.name}), focus on a ${from}${gap ? ", connection lost between" : ""}: no arrow jogs`, async ({ page }) => {
+        await nineOnUvw(page);
+        const el = from === "key" ? strip(page).getByRole("button", { name: "W+", exact: true })
+          : pages(page).getByRole("radio", { name: "U V W", exact: true });
+        await el.focus();
+        await expect(el).toBeFocused();
+        if (gap) {
+          await ctl({ op: "refuseWs", on: true });
+          try {
+            await ctl({ op: "shutdownClose" });
+            await expect(page.locator(".pill.armed")).toHaveCount(0);
+            await expect.poll(() => focusIn(page), "the key is closed, the choice is not").toBe("choice");
+            await ctl({ op: "setAxes", axes: to.axes });
+          } finally {
+            await ctl({ op: "refuseWs", on: false });
+          }
+          await expect(page.locator(".pill.armed")).toHaveCount(1, { timeout: 20000 });
+          await ctl({ op: "raw", frame: { type: "settings_init", settings: { keyboard: { jogEnabled: true, buttonsEnabled: true } } } });
+        } else {
+          await ctl({ op: "setAxes", axes: to.axes });
+        }
+        await expect(page.locator("input.setupInput")).toHaveCount(to.axes.length);
+        await expect.poll(() => focusIn(page)).toBe(holder);
+        expect(await keys(page)).toEqual(both("X Y Z"));
+        await ctl({ op: "clearCmds" });
+        const step = strip(page).getByRole("radiogroup", { name: "Jog step", exact: true }).getByRole("radio", { checked: true });
+        const chosen = await step.getAttribute("data-label");
+        await page.keyboard.press("ArrowRight", { delay: 300 });
+        await settleLayout(page);
+        expect((await sent()).filter(c => c.cmd?.startsWith("jog_"))).toEqual([]);
+        expect(await step.getAttribute("data-label"), "nor chooses another step").toBe(chosen);
+      });
+    }
+  }
+}
+
+test("a jog key closed under the focus gives it to the choice; a focus that went elsewhere is left alone", async ({ page }) => {
+  await nineOnUvw(page);
   await strip(page).getByRole("button", { name: "W+", exact: true }).focus();
+  await setLayoutState(page, NINE, "disarmed");
+  await expect.poll(() => focusIn(page)).toBe("choice");
+  const other = page.getByRole("tab", { name: "MDI", exact: true });
+  await other.focus();
+  await setLayoutState(page, NINE, "homed");
+  await ctl({ op: "setAxes", axes: XYZ.axes });
+  await expect(pages(page)).toHaveCount(0);
+  await expect(other).toBeFocused();
+});
+
+test("a group that goes stops a running jog once, and is not chosen again when it comes back", async ({ page }) => {
+  await nineOnUvw(page);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await ctl({ op: "clearCmds" });
+  await page.keyboard.down("ArrowRight");
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === "jog_cont").length).toBe(1);
+  const lease = (await sent()).find(c => c.cmd === "jog_cont")!.lease;
+  const ended = async () => (await sent()).filter(c => c.cmd === "jog_lease_end").map(c => c.lease);
   await ctl({ op: "setAxes", axes: XYZAC.axes });
-  await expect(pages(page).getByRole("radio", { name: "X Y Z", exact: true }), "never the page's body: there an arrow jogs").toBeFocused();
+  await expect.poll(ended, "before the key is let go").toEqual([lease]);
+  await page.keyboard.up("ArrowRight");
+  await ctl({ op: "setAxes", axes: NINE.axes });
+  await expect(pages(page).getByRole("radio")).toHaveCount(3);
   await expect(pages(page).getByRole("radio", { name: "X Y Z", exact: true })).toBeChecked();
-  expect(await keys(page)).toEqual(both("X Y Z"));
+  expect(await ended()).toEqual([lease]);
 });
