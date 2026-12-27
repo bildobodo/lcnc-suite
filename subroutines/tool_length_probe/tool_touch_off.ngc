@@ -97,6 +97,7 @@ o<573> if [#<_task> EQ 1 AND #<_selected_tool> NE 0 AND [#<rfl_skip_tool> LE 0 O
   #<turned_b> = [#<_abs_b> - 360 * ROUND[#<_abs_b> / 360]] (WEBUI_POS_READ=B)
   #<turned_c> = [#<_abs_c> - 360 * ROUND[#<_abs_c> / 360]] (WEBUI_POS_READ=C)
   o<574> if [ABS[#<turned_a>] GT 0.05 OR ABS[#<turned_b>] GT 0.05 OR ABS[#<turned_c>] GT 0.05]
+    M66 E0 L0 ;the lines before are driven first: read ahead, the end would come in the middle of a cut
     (ABORT, Rotary axes to 0 first - no tool measured)
   o<574> endif
 o<573> endif

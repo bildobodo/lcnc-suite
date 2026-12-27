@@ -366,7 +366,11 @@ def test_the_rotary_check_comes_before_anything_is_changed():
     at = lines.index("o<573> endif")
     for first in ("M50 P0", "(LOGOPEN,logfile.txt)", "G49"):
         assert at < lines.index(first), first
-    assert not [x for x in lines[:at] if re.match(r"(G|M)\d", x)]
+    # ... but the wait for the lines before it, which are driven to their end:
+    # LinuxCNC reads ahead, and an abort there and then stopped a cut half way
+    codes = [i for i, x in enumerate(lines[:at]) if re.match(r"(G|M)\d", x)]
+    assert [lines[i].split(";")[0].strip() for i in codes] == ["M66 E0 L0"]
+    assert lines[codes[0] + 1].startswith("(ABORT, Rotary axes to 0 first")
 
 
 def test_an_inch_machine_has_an_offset_sooner():

@@ -5085,7 +5085,7 @@ def unmarked_position_reads(text):
 #: nothing for the text scan, its markers act in the canon. Any edit of the
 #: routine changes the hash; the guard (test_start_dep_worker) then fails
 #: until it is checked again.
-MARKED_POS_ROUTINES = frozenset({"f269bd6e2583ad89c04fc2f447ba134a3ad4a98ee443832e7a04452695bf53c4"})  # subroutines/tool_length_probe/tool_touch_off.ngc
+MARKED_POS_ROUTINES = frozenset({"38cedf45d16ece234d4149f551675cb062ca4dcf95f04442a842a3a59db48fb3"})  # subroutines/tool_length_probe/tool_touch_off.ngc
 
 
 #: The suite's TWP Python remaps (docs/reviews/parity-ef.plan.md E4a,

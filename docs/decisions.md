@@ -13684,7 +13684,7 @@ A measurement routine of one's own must leave the work frame as it found it: end
 
 **Decision (operator).** A tool is measured only with every configured rotary axis at 0. Whole turns count as 0; an axis or a position that is not read is no 0.
 
-**One rule in two places.** The gateway's class `toolMeasure` closes Measure Current, a load over M600 and a run from line that measures its tool first, each again on LinuxCNC's own state right before it is written. `tool_touch_off.ngc` asks for itself, before it moves anything or changes the tool: a program, a macro, an MDI line and another client pass no button. A test holds the two tolerances together.
+**One rule in two places.** The gateway's class `toolMeasure` closes Measure Current, a load over M600 and a run from line that measures its tool first, each again on LinuxCNC's own state right before it is written. `tool_touch_off.ngc` asks for itself, before it moves anything or changes the tool: a program, a macro, an MDI line and another client pass no button. A test holds the two tolerances together. The routine lets the lines before it be driven to their end before it aborts: LinuxCNC reads ahead, and an abort at the reading stopped a program in the middle of its last cut (seen on the simulator).
 
 **What measures nothing stays open:** a plain tool change, an unload (`T0 M600` goes to the top and to the change position), and the run-from-line skip of a tool measured a moment ago.
 
