@@ -1123,6 +1123,17 @@ class TestTheMachineAtEachStep(_Spin):
     def prepare(self, way):
         if way == "direct":
             return super().prepare(way)
+        if way == "retract":                # the direct one's job through the sequence, by the same handler
+            msg = self.start("rfl", spindle_dir="forward", spindle_speed=1000, safe_z=True)
+            msg["consent"] = {"ask_id": self.send(msg)["ask"]["ask_id"], "kind": "unchecked"}
+
+            async def handled():
+                r = await gateway.handle_command(msg, True, self.key)
+                if gateway._rfl_task is None:
+                    return r
+                await gateway._rfl_task
+                return gateway._rfl_status
+            return handled
         entry = {"x": 15.0, "y": 25.0, "wcs": self.WCS, "units": None}
         return lambda: gateway._rfl_sequence(2, 5, True, "forward", 1000, entry)
 
@@ -1180,7 +1191,7 @@ class TestTheMachineAtEachStep(_Spin):
     #: each write behind the reading of the height, and where Z must no longer be for it
     HEIGHT = {"G53 G0 Z0": (0.0, 1.0), "G90 G0 X15.0000 Y25.0000": (-0.6, -3.0), FWD: (-0.6, -3.0), "auto": (-0.6, -3.0)}
 
-    def moved_before(self, write, z=None, stat=None, first=None, at_entry=None, at_measure=None, **pins):
+    def moved_before(self, write, z=None, stat=None, first=None, at_entry=None, at_measure=None, way="sequence", **pins):
         """The run from line, Z elsewhere (or its reading another) from the
         moment `write` is handed to its thread: read, decided, and then moved."""
         self.doCleanups()
@@ -1201,7 +1212,7 @@ class TestTheMachineAtEachStep(_Spin):
                 self.pins(**pins)
             return await real(conn, command, **kw)
         with mock.patch.object(gateway, "_cmd_blocking", blocking):
-            r = self.run_with("sequence")
+            r = self.run_with(way)
         self.assertEqual(seen, [1])
         return r
 
@@ -1240,12 +1251,12 @@ class TestTheMachineAtEachStep(_Spin):
         place = {"Y jogged": far, "no number": dict(position=(15.0, math.nan) + (0.0,) * 7)}
         frame = {"zero moved": dict(g5x_offset=(1.0,) + (0.0,) * 8), "G92 moved": dict(g92_offset=(0.0, 1.0) + (0.0,) * 7),
                  "Z moved": dict(g5x_offset=(0.0, 0.0, -5.0) + (0.0,) * 6), "G92 in Z": dict(g92_offset=(0.0, 0.0, 5.0) + (0.0,) * 6),
-                 "turned": dict(rotation_xy=90.0), "the number alone": dict(g5x_index=2),
+                 "turned": dict(rotation_xy=90.0), "in inches": dict(program_units=1), "the number alone": dict(g5x_index=2),
                  # a place that fits the new system and not the entry's
                  "G55, gone there": dict(g5x_index=2, g5x_offset=(10.0,) + (0.0,) * 8, position=(25.0, 25.0) + (0.0,) * 7)}
-        unread = {n: {n: None} for n in ("g5x_index", "g5x_offset", "g92_offset", "rotation_xy", "tool_offset", "tool_in_spindle")}
+        unread = {n: {n: None} for n in ("g5x_index", "g5x_offset", "g92_offset", "rotation_xy", "tool_offset", "tool_in_spindle", "program_units")}
         for facts, writes, why in ((tool, self.SEQUENCE, "Tool or its length changed"), (place, self.SEQUENCE[4:], "X/Y moved meanwhile"),
-                                   (frame, self.SEQUENCE, "Work offsets changed"), (unread, self.SEQUENCE, "Work offsets not read")):
+                                   (frame, self.SEQUENCE, "changed meanwhile"), (unread, self.SEQUENCE, "unit not read")):
             for name, stat in facts.items():
                 for write in writes:
                     with self.subTest(what=name, write=write):
@@ -1288,6 +1299,81 @@ class TestTheMachineAtEachStep(_Spin):
                             self.assertIn(why, r["error"])
                             self.assertEqual(self.sent, writes[:2])
 
+    def test_with_and_without_a_retract_the_same_holds(self):
+        """Codex R849 MT-I366: the direct way — no step before the spindle —
+        let another tool, length or zero go to AUTO behind it."""
+        def z(v):
+            return (0.0, 0.0, v) + (0.0,) * 6
+        first = dict(position=(0.0,) * 9)                    # at the top: neither way moves
+        changes = {"T6": dict(tool_in_spindle=6), "length": dict(tool_offset=z(65.0)), "G92": dict(g92_offset=z(10.0)),
+                   "G5x": dict(g5x_offset=z(10.0)), "turned": dict(rotation_xy=90.0), "G55": dict(g5x_index=2),
+                   "inches": dict(program_units=1),
+                   **{n: {n: None} for n in ("tool_in_spindle", "tool_offset", "g92_offset", "g5x_offset", "rotation_xy", "g5x_index", "program_units")}}
+        for way in ("direct", "retract"):
+            r = self.moved_before("auto", first=first, way=way)
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(self.sent, [FWD, "auto"])
+            for name, change in changes.items():
+                for write, out in ((FWD, []), ("auto", [FWD, OFF])):
+                    with self.subTest(way=way, what=name, write=write):
+                        r = self.moved_before(write, first=first, stat=change, way=way)
+                        self.assertEqual((r["ok"], self.sent), (False, out), r)
+                        self.assertRegex(r["error"], "not read" if None in change.values() else "changed meanwhile")
+
+    def test_the_direct_way_holds_from_before_its_first_step(self):
+        for change, why in ((dict(tool_in_spindle=6), "Tool or its length changed"), (dict(program_units=1), "Program unit")):
+            with self.subTest(change=change):
+                self.doCleanups()
+                self.setUp()
+                begin = self.prepare("direct")
+                self.sync_effect = lambda change=change: ([setattr(self.st, n, v) for n, v in change.items()], (None, None))[1]
+                with mock.patch.object(self, "prepare", lambda _w, b=begin: b):
+                    r = self.run_with("direct")
+                self.assertEqual((r["ok"], self.sent), (False, []), r)
+                self.assertIn(why, r["error"])
+        self.doCleanups()
+        self.setUp()
+        begin = self.prepare("direct")
+        self.st.g5x_offset = None
+        with mock.patch.object(self, "prepare", lambda _w: begin):
+            r = self.run_with("direct")
+        self.assertEqual((r, self.sent), ({"ok": False, "error": gateway._RFL_FRAME_UNREAD}, []))
+
+    def test_the_direct_way_compares_the_text_behind_its_steps(self):
+        begin = self.prepare("direct")
+        self.sync_effect = lambda: (self.enterContext(mock.patch.object(gateway, "program_source", lambda f: "0" * 64)), (None, None))[1]
+        with mock.patch.object(self, "prepare", lambda _w: begin):
+            r = self.run_with("direct")
+        self.assertEqual((r["ok"], self.sent), (False, []), r)
+        self.assertIn("the program text changed on disk", r["error"])
+
+    def test_the_entry_is_in_the_unit_that_was_in_effect(self):
+        """Codex R849 MT-I367: X1 Y2 went out in inches and was looked for in mm."""
+        for word, first, runs_in in ((None, 2, 2), (None, 1, 1), ("G20", 2, 1), ("G21", 1, 2), ("G20", 1, 1)):
+            entry = {"x": 1.0, "y": 2.0, "wcs": None, "units": word}
+            line = (word + " " if word else "") + "G90 G0 X1.0000 Y2.0000"
+            scale = 25.4 if runs_in == 1 else 1.0
+            there = dict(program_units=runs_in, position=(scale, 2 * scale) + (0.0,) * 7)
+            other = dict(program_units=3 - runs_in)
+            whole = ["G53 G0 Z0", line, FWD, "auto"]
+
+            def run(write, line_prepares=entry, first=first, there=there, **kw):
+                with mock.patch.object(self, "prepare", lambda _w: lambda: gateway._rfl_sequence(2, 0, True, "forward", 1000, line_prepares)):
+                    return self.moved_before(write, first=dict(program_units=first), **{"at_entry": there, **kw})
+            with self.subTest(word=word, first=first):
+                r = run("auto")
+                self.assertTrue(r["ok"], r)
+                self.assertEqual(self.sent, whole)
+                for change in (dict(program_units=3 - first), dict(program_units=None)):    # another page's G20 before the line
+                    r = run(line, stat=change)
+                    self.assertEqual((r["ok"], self.sent), (False, whole[:1]), r)
+                r = run("G53 G0 Z0", at_entry={**there, **other})                           # not the one the line went out in
+                self.assertIn("Program unit", r["error"])
+                self.assertEqual(self.sent, whole[:2])
+                r = run(FWD, stat=other)
+                self.assertIn("Program unit", r["error"])
+                self.assertEqual(self.sent, whole[:2])
+
     def test_the_measurement_changes_the_tool_and_nothing_else(self):
         new = dict(tool_in_spindle=5, tool_offset=(0.0, 0.0, 62.0) + (0.0,) * 6)
         old = dict(tool_in_spindle=3, tool_offset=(0.0, 0.0, 45.0) + (0.0,) * 6)
@@ -1295,21 +1381,21 @@ class TestTheMachineAtEachStep(_Spin):
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.sent, self.SEQUENCE)
         for change, why in ((dict(g5x_offset=(0.0, 0.0, 10.0) + (0.0,) * 6), "Work offsets changed"), (dict(g5x_index=2), "Work offsets changed"),
-                            (dict(rotation_xy=None), "Work offsets not read")):
+                            (dict(program_units=1), "Program unit"), (dict(rotation_xy=None), "unit not read")):
             with self.subTest(change=change):
                 r = self.moved_before("T5 M600", first=old, at_measure={**new, **change})
                 self.assertIn(why, r["error"])
                 self.assertEqual(self.sent, ["T5 M600"])
 
     def test_a_frame_not_read_starts_nothing(self):
-        for name in ("tool_in_spindle", "tool_offset", "g5x_index"):
+        for name in ("tool_in_spindle", "tool_offset", "g5x_index", "program_units"):
             with self.subTest(name=name):
                 self.doCleanups()
                 self.setUp()
                 setattr(self.st, name, None)
                 r = self.run_with("sequence")
                 self.assertEqual((r["ok"], self.sent), (False, []), r)
-                self.assertIn("Work offsets not read", r["error"])
+                self.assertIn("unit not read", r["error"])
 
     def test_the_entry_holds_for_the_system_its_line_went_out_in(self):
         """Codex R847 MT-I363: changed while the line ran, though X/Y fits it."""
@@ -1319,7 +1405,7 @@ class TestTheMachineAtEachStep(_Spin):
         self.assertFalse(r["ok"], r)
         self.assertIn("Work offsets changed", r["error"])
         self.assertEqual(self.sent, [*self.SEQUENCE[:4], "#3116=0"])
-        self.ended_before(entry, self.moved_before(entry, stat=dict(rotation_xy=None)), "Work offsets not read")
+        self.ended_before(entry, self.moved_before(entry, stat=dict(rotation_xy=None)), "unit not read")
 
     def test_a_named_system_that_is_active_already_is_held_whole(self):
         """Codex R848 MT-I364: naming G54 gave up what its line went out with."""

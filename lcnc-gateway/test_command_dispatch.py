@@ -26,7 +26,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402  (import after the fake is installed)
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
-    FakeConnection, connect_fake, current, load_program, swap_connection, use)
+    FakeConnection, connect_fake, current, load_program, swap_connection, use, work_frame)
 import fusion_import  # noqa: E402
 import lcnc_trace  # noqa: E402
 import bulk_pipeline  # noqa: E402
@@ -289,6 +289,7 @@ class TestHandlerExecution(unittest.TestCase):
         # task mode stays UNREAD as before — set_mode then sends every switch
         # and cannot verify it, which the tests below count on.
         controller_reads(current().stat, task_mode=None)
+        work_frame(current().stat)
         # ...and the reader too: fresh, the compensation off (the current read
         # takes its reader fields from the live connection, admission stage 1)
         publish_reader(self, gateway, {"z_eoffset_enable": False})

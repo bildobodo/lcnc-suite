@@ -24,7 +24,7 @@ import gateway  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import settings_store  # noqa: E402
 from coord_fixture import with_poller  # noqa: E402
-from link_fixture import load_program  # noqa: E402
+from link_fixture import load_program, work_frame  # noqa: E402
 from reader_fixture import keeps_sending  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 from test_coord_gateway import _Base, _publish, _run  # noqa: E402
@@ -48,6 +48,7 @@ class _StartCoord(_Base):
         _publish(self)
         st = self.conn.stat
         st.gcodes = GCODES
+        work_frame(st, tool_offset=st.tool_offset)
         st.enabled, st.paused = True, False
         # the controller the snapshot describes: the step's own read (admission
         # stage 1) judges E-Stop, power and homing on this poll

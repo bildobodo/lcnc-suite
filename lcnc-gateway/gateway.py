@@ -13148,8 +13148,9 @@ _RFL_Z_UNREAD = "Z position not read — start again"
 _RFL_Z_MOVED = "Z moved meanwhile — start again"
 _RFL_XY_MOVED = "X/Y moved meanwhile — start again"
 _RFL_TOOL_CHANGED = "Tool or its length changed meanwhile — start again"
-_RFL_FRAME_UNREAD = "Work offsets not read — start again"
+_RFL_FRAME_UNREAD = "Tool, work offsets or unit not read — start again"
 _RFL_FRAME_CHANGED = "Work offsets changed meanwhile — start again"
+_RFL_UNIT_CHANGED = "Program unit (G20/G21) changed meanwhile — start again"
 #: how far below the top the retract may have ended
 _RFL_Z_TOP_TOL = 0.5
 
@@ -13212,6 +13213,7 @@ class _RflFrame(NamedTuple):
     g92: Tuple[float, ...]
     tool: Tuple[float, ...]
     turn: float                         # rotation_xy, degrees
+    unit: str                           # what its numbers are in: G20 "in", G21 "mm" (_PROGRAM_UNITS)
 
     def work_xy(self, pos: Sequence[float]) -> Tuple[float, float]:
         """The work X/Y of a machine position, in LinuxCNC's own order: the
@@ -13233,27 +13235,32 @@ def _finite_vector(name: str, at_least: int) -> Optional[Tuple[float, ...]]:
 def _rfl_frame() -> Optional[_RflFrame]:
     """The work frame on the caller's read; None: a part of it is not read —
     never a zero in its place."""
-    fixture, turn, spindle = (safe_get(n, None) for n in ("g5x_index", "rotation_xy", "tool_in_spindle"))
+    fixture, turn, spindle, raw = (safe_get(n, None) for n in ("g5x_index", "rotation_xy", "tool_in_spindle", "program_units"))
+    unit = _PROGRAM_UNITS.get(raw) if isinstance(raw, int) else None
     g5x, g92, tool = (_finite_vector(n, 2) for n in ("g5x_offset", "g92_offset", "tool_offset"))
     if (fixture is None or turn is None or not math.isfinite(turn) or spindle is None or not _spindle_read(spindle)
-            or g5x is None or g92 is None or tool is None):
+            or g5x is None or g92 is None or tool is None or unit is None):
         return None
-    return _RflFrame(spindle, int(fixture), g5x, g92, tool, float(turn))
+    return _RflFrame(spindle, int(fixture), g5x, g92, tool, float(turn), unit)
 
 
 def _rfl_frame_refusal(now: Optional[_RflFrame], held: _RflFrame, wcs: Optional[str] = None,
-                       measured: bool = False) -> Optional[str]:
+                       measured: bool = False, units: Optional[str] = None) -> Optional[str]:
     """The ONE hold of a run from line: tool and work frame are what they were
     (`held`), whatever came between two of its writes. `measured`: behind the
     measurement, which gives a tool and a length of its own (asked by
     _rfl_tool_measured) and touches no work frame. `wcs`: the system the
     entry line named. Was it active already, all stays; did the line really
     switch, only that system's own values — its G5x, its rotation — are new:
-    G92 and the tool's offset hold across systems (Codex R848 MT-I364/365)."""
+    G92 and the tool's offset hold across systems (Codex R848 MT-I364/365).
+    `units`: the G20 / G21 the entry line named; without one its numbers, and
+    the program's, are in the unit that was in effect (R849 MT-I367)."""
     if now is None:
         return _RFL_FRAME_UNREAD
     if not measured and (now.spindle != held.spindle or not _same_vector(now.tool, held.tool)):
         return _RFL_TOOL_CHANGED
+    if now.unit != (_WORD_UNITS[units] if units else held.unit):
+        return _RFL_UNIT_CHANGED
     fixture = _G5X_MAP[wcs] if wcs else held.fixture
     if now.fixture != fixture or not _same_vector(now.g92, held.g92):
         return _RFL_FRAME_CHANGED
@@ -13263,8 +13270,8 @@ def _rfl_frame_refusal(now: Optional[_RflFrame], held: _RflFrame, wcs: Optional[
 
 
 def _rfl_entry_reached(entry: dict, mu: str) -> Tuple[bool, str]:
-    """Does the machine stand at the entry's X/Y, in the work system in effect
-    (which one that is: _rfl_frame_refusal)? An abort mid-move leaves the
+    """Does the machine stand at the entry's X/Y, in the work system and the
+    program unit in effect (which ones those are: _rfl_frame_refusal)? An abort mid-move leaves the
     interp idle with no error text. `mu`: the machine's unit, read before the
     move (Codex R837 MT-I342: never a file on the event loop). On the poll
     its caller made."""
@@ -13273,11 +13280,7 @@ def _rfl_entry_reached(entry: dict, mu: str) -> Tuple[bool, str]:
         return False, _RFL_FRAME_UNREAD
     if pos is None:
         return False, "no position from STAT"
-    scale = 1.0
-    if entry.get("units") == "G20" and mu == "mm":
-        scale = 25.4
-    elif entry.get("units") == "G21" and mu == "in":
-        scale = 1.0 / 25.4
+    scale = _MM_IN[frame.unit] / _MM_IN[mu]
     tol = 0.5 if mu == "mm" else 0.02
     for key, at in zip("xy", frame.work_xy(pos)):
         val = entry.get(key)
@@ -13679,7 +13682,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 return
             link().stat.poll()
             now = _rfl_frame()
-            frame_why = _rfl_frame_refusal(now, held, place[0].get("wcs"))
+            frame_why = _rfl_frame_refusal(now, held, place[0].get("wcs"), units=place[0].get("units"))
             ok, why = (False, frame_why) if frame_why else _rfl_entry_reached(*place)
             if not ok or now is None:
                 _rfl_phase("positioning_failed", False, why)
@@ -14593,6 +14596,8 @@ def _cal_fields(owner: Optional[Link]) -> Dict[str, Any]:
 _LENGTH_UNIT_NAMES = {"mm": "mm", "metric": "mm", "in": "in", "inch": "in", "imperial": "in"}
 _PROGRAM_UNITS = {1: "in", 2: "mm", 3: "cm"}
 _UNIT_WORDS = {"in": "inch (G20)", "mm": "mm (G21)", "cm": "cm"}
+_WORD_UNITS = {"G20": "in", "G21": "mm"}
+_MM_IN = {"in": 25.4, "mm": 1.0, "cm": 10.0}
 
 
 def _ini_of(owner: Optional[Link]) -> str:
@@ -16422,13 +16427,25 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # end comes through `rfl_status` with this seq_id
             return {"ok": True, "rfl": "accepted", "seq_id": seq_id, "toolsetter": ts_note}
 
-        run_admit = _start_admit("run", armed)   # with the first write (3b-2 B, after MT-I203)
+        # no step of its own, and the same hold: the spindle waits before AUTO
+        # is written (Codex R849 MT-I366)
+        link().stat.poll()
+        frame = _rfl_frame()
+        if frame is None:
+            return {"ok": False, "error": _RFL_FRAME_UNREAD}
+        held_frame, class_admit = frame, _start_admit("run", armed)
+
+        def run_admit() -> Optional[str]:        # with the first write (3b-2 B, after MT-I203)
+            return class_admit() or _rfl_frame_refusal(_rfl_frame(), held_frame)
         refused = await _start_guard(armed, program=True, admit=run_admit)
         if refused:
             return refused
         refused, ts_note = await _toolsetter_sync(armed, basis, run_admit)
         if refused:
             return refused
+        why = await _rfl_program_changed(identity)       # the two may have waited
+        if why:
+            return {"ok": False, "error": f"{why} — confirm Run from line again"}
         # the start's class at each write, as Cycle Start (3b-2 B); the spindle
         # and AUTO under this handler's one hold of the lock (C.1)
         try:

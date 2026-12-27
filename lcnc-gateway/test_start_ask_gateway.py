@@ -14,7 +14,7 @@ import tempfile
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
-from link_fixture import connect_fake, current, load_program, use  # noqa: E402
+from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 
@@ -46,7 +46,7 @@ class StartAskBase(unittest.TestCase):
         st.inpos, st.current_vel = True, 0.0
         # the coordinate state in step (G54, G49, no offset): STAT.gcodes ×10
         st.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 540, 490, 980, 640, -1, 970, 911, 80, -1)
-        st.g5x_index, st.tool_offset = 1, (0.0,) * 9
+        work_frame(st)
         st.joint_actual_position = (1.5, -2.0, 30.0) + (0.0,) * 13
         saved = (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gateway._run_basis, gateway._run_seq,
                  gateway._status_runtime.program, dict(gateway._asks.open), gateway._bulk.last_file,

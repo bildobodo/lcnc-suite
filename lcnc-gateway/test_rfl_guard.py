@@ -430,6 +430,7 @@ class TestRflEntry(unittest.TestCase):
         st.position = (10.0, 0.0, 0.0)
         vectors = (None, (), (0.0,), (0.0, math.nan), (None,) * 9)
         for name, bad in {"tool_in_spindle": (None, -1, 5.0, True), "g5x_index": (None,), "rotation_xy": (None, math.nan), "g5x_offset": vectors,
+                          "program_units": (None, 0, 4, 2.0, "mm"),
                           "g92_offset": vectors, "tool_offset": vectors}.items():
             for value in bad:
                 with self.subTest(name=name, value=value):
@@ -437,6 +438,33 @@ class TestRflEntry(unittest.TestCase):
                     self.assertEqual(gateway._rfl_entry_reached(entry, "mm"), (False, gateway._RFL_FRAME_UNREAD))
         work_frame(st)
         self.assertEqual(gateway._rfl_entry_reached(entry, "mm"), (True, ""))
+
+    def test_reached_in_the_unit_in_effect(self):
+        """Codex R849 MT-I367: the numbers are the program's, the place is in
+        the machine's unit."""
+        use(self, stat=_Stat())
+        st, entry = current().stat, {"x": 1.0, "y": 2.0}
+        for units, mu, scale in ((1, "mm", 25.4), (2, "mm", 1.0), (3, "mm", 10.0), (1, "in", 1.0), (2, "in", 1 / 25.4)):
+            with self.subTest(program=units, machine=mu):
+                work_frame(st, program_units=units)
+                st.position = (scale, 2 * scale, 0.0)
+                self.assertEqual(gateway._rfl_entry_reached(entry, mu), (True, ""))
+                st.position = (scale, 2 * scale + 0.6, 0.0)
+                self.assertFalse(gateway._rfl_entry_reached(entry, mu)[0])
+
+    def test_the_unit_is_the_one_in_effect_or_the_one_named(self):
+        use(self, stat=_Stat())
+        frames = {}
+        for unit in (1, 2, 3):
+            work_frame(current().stat, program_units=unit)
+            frames[unit] = gateway._rfl_frame()
+        for was in frames:
+            for now in frames:
+                for word, means in ((None, was), ("G20", 1), ("G21", 2)):
+                    for measured in (False, True):
+                        with self.subTest(was=was, now=now, word=word, measured=measured):
+                            self.assertEqual(gateway._rfl_frame_refusal(frames[now], frames[was], None, measured, word),
+                                             None if now == means else gateway._RFL_UNIT_CHANGED)
 
     def test_what_a_run_from_line_holds(self):
         """The ONE hold (Codex R848): each fact, changed alone, by what the

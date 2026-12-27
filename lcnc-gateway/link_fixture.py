@@ -280,10 +280,10 @@ def _at_rest(raw: Any, cmd: Any, name: str) -> Any:
 
 
 def work_frame(stat, **over):
-    """A work system as every real STAT names one: G54 at zero, not turned —
-    and the tool in the spindle."""
+    """A work system as every real STAT names one: G54 at zero, not turned,
+    in mm — and the tool in the spindle."""
     for name, value in {**dict(tool_in_spindle=0, g5x_index=1, g5x_offset=(0.0,) * 9, g92_offset=(0.0,) * 9, tool_offset=(0.0,) * 9,
-                               rotation_xy=0.0), **over}.items():
+                               rotation_xy=0.0, program_units=2), **over}.items():
         setattr(stat, name, value)
 
 
