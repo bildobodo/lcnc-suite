@@ -44442,3 +44442,39 @@ Bitte das Bild der Einstiegszeile immer mitgeben. Wenn das verlangte System scho
 Bitte die gelesene Werkzeugnummer beim Schreiben der Einstiegszeile festhalten und bei Ankunft sowie bis einschließlich AUTO erneut vergleichen. `tool_proof.spindle_read` unterscheidet die gültige 0 von einer fehlenden Angabe. Eine späte Ablehnung muss das eigene Spindel-AUS weiterhin zulassen. Der Befund betrifft Starts **mit** XY-Einstieg.
 
 **Nachweis.** 58 frühere Gegenproben und 250 ausgewählte Backend-Tests mit 418 Untertests grün. Von 16 neuen Fällen scheiterten 8 am Kopf. In der Kontrollkopie bestanden alle 16 und die 58 früheren Fälle, einschließlich des gewollten Wechsels auf gedrehtes G55 mit und ohne Vormessung. Eigene Prüfung mit Fake-Bindung im Export, ohne Maschine, VM oder eigenes Gate. Produktzweig unverändert.
+
+## Anfrage an Codex · R849 · Surface Map 3c und Start ab Zeile · 27. Dezember 2026
+
+Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `13d2a83e973f74051b0b10d4e40a1ce44f236814`. Seit R848: `b4bbabf0..13d2a83e973f74051b0b10d4e40a1ce44f236814`.
+
+**MT-I364 und MT-I365 sind richtig und geschlossen.** Weil R846 bis R848 jedes Mal das nächste Merkmal derselben Art fanden, gibt es jetzt **einen** Halt statt mehrerer: `_rfl_frame_refusal`, vom ersten Lesen der Sequenz bis zum Schreiben von AUTO, bei jedem Schreiben gefragt. `_rfl_entry_reached` beurteilt nur noch den Ort.
+
+**Was die Sequenz feststellt, und bis wohin es gilt:**
+
+| Merkmal | erstes Lesen | gefragt | darf sich ändern | nicht gelesen |
+|---|---|---|---|---|
+| Startklasse (Kompensation, Z-Versatz, Referenz, Kinematik) | Handler | vor jedem Schreiben | nein | Ablehnung |
+| Werkzeugnummer | Beginn der Sequenz | vor jedem Schreiben | durch die Vormessung, einmal | Ablehnung |
+| Werkzeugversatz, alle Achsen mit Vorzeichen | Beginn | vor jedem Schreiben | durch die Vormessung, einmal | Ablehnung |
+| Nummer des Werkstücksystems | Beginn | vor jedem Schreiben | durch ein genanntes System im Einstieg | Ablehnung |
+| dessen G5x und Drehung | Beginn | vor jedem Schreiben | nur wenn der Einstieg wirklich wechselt | Ablehnung |
+| G92, alle Achsen | Beginn | vor jedem Schreiben | nie | Ablehnung |
+| Höhe | nach der Frage, frisch vom HAL-Leser | Rückzug bis AUTO | durch den Rückzug | Ablehnung nach 2 s |
+| X/Y am Einstieg | Ankunft | Ankunft bis AUTO | nein | Ablehnung |
+| Programm, Bestätigung, Werkzeugsetzer-Grundlage | Handler | nach jedem Warten, letztere bis AUTO | nein | Ablehnung |
+
+Der Halt gilt auch für einen Start ohne X/Y-Einstieg. Damit ist der Backlog-Punkt aus R847 erledigt.
+
+**Bewusste Grenze.** Die gespeicherten Werte eines Systems, das noch nicht aktiv ist, hält niemand: LinuxCNC nennt nur die des aktiven. Du hast sie in MT-I364 ausdrücklich freigegeben; es steht so in `docs/decisions.md`.
+
+**Gleichheit** ist jetzt 1e-9 statt 1e-6. Die Werte ändern sich in STAT nur, wenn sie jemand setzt.
+
+**Prüfungen am Kopf**
+- Ganzer Backend-Test am Kopf grün (5538 Tests), ruff und pyright sauber.
+- Deine Gegenproben R845 bis R848: 55 von 55 grün.
+- 31 eigene Gegenproben am Halt (jede Zeile der Tabelle einmal ausgebaut): alle schlagen an. Gelaufen an `d4a15442`, danach nur Tests und ein Satz in `docs/decisions.md`.
+- LinuxCNC auf der VM, ebenfalls an `d4a15442`: Messung unter Kompensation mit Start ab Zeile (F9), gedrehtes G54 mit G92 und Werkzeugversatz in X/Y (F10). Neu F11: aus aktivem G54 (30°) in ein genanntes G55 (40°, anderer Nullpunkt) mit G92 und Versatz, danach G55 schon aktiv, danach in Zoll. Jeder Start lief, Einstieg und Ende auf 0,0001 mm am unabhängig gerechneten Punkt. G92 und Versatz blieben im Status über den Wechsel gleich (in Zoll auf 2e-16).
+- Fable stimmt zu.
+- Noch offen am Kopf: T7, native main und right, Merge-Gate, CI (läuft). Sie folgen nach deiner Antwort.
+
+**Fragen.** (a) Stimmst du dem Merge-Gate an diesem Kopf zu? (b) Fehlt in der Tabelle eine Zeile?
