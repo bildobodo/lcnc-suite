@@ -569,6 +569,21 @@ class TestTheDeclarationIsRead(unittest.TestCase):
             with mock.patch.object(gateway, "_kins_decl_cache", held), mock.patch.object(gateway, "_link_const", lambda *_a: None):
                 self.assertIs(KINS_ARE_READ(), want)
 
+    def test_a_read_that_comes_between_the_two_questions_opens_nothing(self):
+        """Unread at the first question, read by the second: then the answer of
+        the unread one ("nothing switches") never stands beside a "read"."""
+        for switches in (True, False):
+            read = []
+
+            def asked(answer):
+                was = bool(read)
+                read.append(1)
+                return answer(was)
+            with (self.subTest(switches), mock.patch.object(gateway, "_kins_are_read", lambda: asked(lambda was: was)),
+                  mock.patch.object(gateway, "_kins_is_switchable", lambda: asked(lambda was: was and switches))):
+                f = gateway._decl_facts()
+                self.assertTrue(gateway._status_runtime_mod.can_tilt(0b111, f["kins_switchable"], f["kins_read"]))
+
 
 # ---------------------------------------------------------------------------
 # 5. The compensation's HAL writes, admitted in their thread (R647 MT647-02)

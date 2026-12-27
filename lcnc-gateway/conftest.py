@@ -104,7 +104,8 @@ def _no_host_nml_and_the_connection_as_found(request):
         if not getattr(request.cls or request.module, "COLD_FACTS", False):
             gw._facts_in_memory = lambda: True
         # … the kinematics' declaration among them: unread it closes what asks
-        # for a machine that cannot tilt (test_surface_three_axis reads for real)
+        # for a machine that cannot tilt (test_admission_fields
+        # TestTheDeclarationIsRead reads for real)
         kins_read = gw._kins_are_read
         gw._kins_are_read = lambda: True
         # a consumer failure a test caused never reaches another test's settle (MT-I67)

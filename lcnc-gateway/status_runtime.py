@@ -1828,7 +1828,8 @@ class StatusRuntime:
         # is_estop/is_enabled for the frontend banner, and reuse it for permissions
         # (review #5 — removes the duplicate merge that lived in App.vue).
         _pstate = policy_state_from_payload(
-            payload, armed=True, kins_switchable=self._get_kins_switchable(),
+            payload, armed=True, kins_read=self._get_kins_read(),   # first: see gateway _decl_facts
+            kins_switchable=self._get_kins_switchable(),
             twp_capable=self._get_twp_capable(),
             identity_first=self._get_identity_first(),
             trip_unacked=self._get_trip_unacked(),
@@ -1836,8 +1837,7 @@ class StatusRuntime:
             comp_coming=self._get_comp_coming(),
             coord_without_homing=self._get_coord_without_homing(),
             spindle_before_homing=self._get_spindle_before_homing(),
-            joint_jog_before_homing=self._get_joint_jog_before_homing(),
-            kins_read=self._get_kins_read())
+            joint_jog_before_homing=self._get_joint_jog_before_homing())
         payload.can_tilt = _pstate.can_tilt
         payload.is_estop = _pstate.is_estop
         payload.is_enabled = _pstate.is_enabled

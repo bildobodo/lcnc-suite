@@ -19761,7 +19761,8 @@ def _decl_facts() -> Dict[str, Any]:
     read from the INI once per Link and kept (an unreadable one is read
     again: in a write's thread before its image — _write_prework, a
     decision above its poll; 3b-2 B, Codex R749 MT-I209)."""
-    return {"kins_switchable": _kins_is_switchable(), "kins_read": _kins_are_read(), "twp_capable": _twp_capable(),
+    # read? first: a yes stands for the declaration the next question answers from
+    return {"kins_read": _kins_are_read(), "kins_switchable": _kins_is_switchable(), "twp_capable": _twp_capable(),
             "identity_first": _identity_first(), "coord_without_homing": _coord_without_homing(),
             "spindle_before_homing": _spindle_before_homing(),
             "joint_jog_before_homing": _joint_jog_facts()["enabled"]}

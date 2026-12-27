@@ -13636,8 +13636,8 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Rejected.** Allowing it at 0 and watching the rotary: every way to turn one would have to be known beforehand, a program's included. Hiding the tab: the reason would be nowhere.
 
-**What changes for the operator.** On a mill with X, Y and Z nothing. With a fourth axis Probing › Surface says "Surface map: 3-axis machines only". With a HAL reader that hangs, such a machine starts nothing until its values are read again.
+**What changes for the operator.** On a mill with X, Y and Z nothing. With a fourth axis Probing › Surface says "Surface map: 3-axis machines only". With a HAL reader that hangs, such a machine starts nothing until its values are read again; where the kinematics switch it does not jog either, for its frame is not known then.
 
-**Limits.** A tool change waiting for its confirmation is still confirmed under such an ON: the program runs already. An axis coupled in HAL beside LinuxCNC's own is not seen.
+**Limits.** A tool change waiting for its confirmation is still confirmed under such an ON: the program runs already. An axis coupled in HAL beside LinuxCNC's own is not seen. Every kinematics module but `trivkins` counts as one that may switch, a gantry's or a CoreXY's too: such a machine loses scan and ON, though nothing on it tilts. A machine with a rotary axis whose HAL uses `axis.z.eoffset-enable` for something of its own starts nothing while that is up, and Disable does not reach it. In TCP or Plane with an ON whose OFF does not take, the interface has only the stops: the way out is where the pin was set.
 
 **Tests.** `test_command_policy.py`, `test_compensation_component.py` (the two rules), `test_admission_fields.py`, `test_comp_ask.py`, `test_surface_map.py`, `jointJog.test.ts`, `surface-guide.spec.ts`.
