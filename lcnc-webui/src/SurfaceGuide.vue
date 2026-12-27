@@ -47,7 +47,6 @@ const props = defineProps<{
   /** the pin; null = not read (never OFF) */
   on: boolean | null;
   eoffsetZ: number | null;
-  rotaryTilted: boolean;
   surfacePoints: [number, number, number][] | null;
   surfaceState?: { points: string; pointsError: string | null; grid: string; gridError: string | null };
   states: Record<string, FieldState>;
@@ -250,12 +249,6 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
                      :scan="{ points, runs: shownRun.state === 'running' }" />
         <GuideScene v-else :scene="step === 'scan' ? 'heights' : step" :tool="tool" :probeTool="probeTool" :on="on"
                     :safeZ="params.scanSafeZ" :depth="params.scanDepthZ" :touched="probeInput" :stepOff="stepOff" :maxZ="maxZ" :unit="linearUnit" />
-      </div>
-
-      <!-- The switched-on state is said in every step -->
-      <div v-if="on === true && rotaryTilted" class="statusNote warn" role="alert">
-        Compensation active with a rotary off zero — the Z shim does not
-        tilt with the tool and is no longer valid for this orientation.
       </div>
 
       <div v-if="g92Why && (step === 'zero' || step === 'grid' || step === 'scan')" class="statusNote warn" role="status">

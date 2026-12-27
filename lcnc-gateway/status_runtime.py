@@ -81,6 +81,18 @@ def rotary_at_zero(canonical_pos: Optional[List[float]], axis_mask: int) -> Opti
     return all(abs(canonical_pos[s]) <= ROTARY_ZERO_TOL_DEG for s in configured)
 
 
+def can_tilt(axis_mask: Any, kins_switchable: bool, kins_read: bool) -> bool:
+    """Can this machine tilt or turn the tool against the work? A rotary axis
+    configured, or kinematics that switch — and yes, too, while one of the two
+    is not read. compensation.py keeps the same rule for itself
+    (test_compensation_component holds the two together). Pure."""
+    try:
+        mask = int(axis_mask)
+    except (TypeError, ValueError):
+        return True
+    return mask <= 0 or not kins_read or bool(kins_switchable) or any(mask & (1 << s) for s in _ROTARY_SLOTS)
+
+
 #: Reader field names for the TWP plane. The drawn position is the SUM of
 #: the work offset (twp_o* — helper's -world pins) and the plane-origin
 #: vector (twp_po* — "from the work-offset to the twp origin"): upstream's
@@ -395,6 +407,9 @@ class StatusPayload:
     #: map's XY grid aligned to the work), so probing or applying it tilted is
     #: directionally wrong.
     rotary_at_zero: Optional[bool]
+    #: The tool can be tilted or turned against the work here (can_tilt): no
+    #: surface map. The page says so before anything is probed for one.
+    can_tilt: bool
 
     # coolant
     flood: Optional[bool]
@@ -660,7 +675,8 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
                               spindle_before_homing: bool = False,
                               joint_jog_before_homing: bool = False,
                               comp_ask: Optional[str] = None,
-                              comp_coming: bool = False) -> _PolicyMachineState:
+                              comp_coming: bool = False,
+                              kins_read: bool = False) -> _PolicyMachineState:
     """Build the command-policy MachineState from a status snapshot.
 
     `kins_switchable` is the machine's kins DECLARATION (gateway
@@ -717,6 +733,7 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
         # "no compensation active" (permissive is correct), while an absent
         # rotary reading means "I don't know how the tool is oriented".
         rotary_at_zero=(p.rotary_at_zero is True),
+        can_tilt=can_tilt(getattr(p, "axis_mask", None), kins_switchable, kins_read),
         # Touch-off gates (2026-08-30): the kins mode × active fixture rule.
         # kins_type is the raw switchkins pin (float) — rounded here, once.
         kins_switchable=bool(kins_switchable),
@@ -793,6 +810,7 @@ class StatusRuntime:
         load_tool_library: Callable[[], dict],
         get_fb_scale: Callable[[], float],
         get_kins_switchable: Callable[[], bool] = lambda: True,
+        get_kins_read: Callable[[], bool] = lambda: False,
         get_twp_capable: Callable[[], bool] = lambda: False,
         get_identity_first: Callable[[], bool] = lambda: False,
         get_trip_unacked: Callable[[], bool] = lambda: True,
@@ -839,6 +857,7 @@ class StatusRuntime:
         # (see policy_state_from_payload). The gateway wires _kins_is_switchable,
         # _twp_capable and _identity_first (TWP-08).
         self._get_kins_switchable = get_kins_switchable
+        self._get_kins_read = get_kins_read
         self._get_twp_capable = get_twp_capable
         self._get_identity_first = get_identity_first
         # Button gates D: the unacknowledged trip, COORD without homing, the
@@ -1798,6 +1817,7 @@ class StatusRuntime:
             # see rotary_at_zero().
             rotary_at_zero=rotary_at_zero(
                 to_float_list(safe_get("actual_position", None)), axis_mask),
+            can_tilt=True,
         )
         payload.reader_fresh = bool(self._get_reader_fresh())
         payload.homing_active = homing_active
@@ -1816,7 +1836,9 @@ class StatusRuntime:
             comp_coming=self._get_comp_coming(),
             coord_without_homing=self._get_coord_without_homing(),
             spindle_before_homing=self._get_spindle_before_homing(),
-            joint_jog_before_homing=self._get_joint_jog_before_homing())
+            joint_jog_before_homing=self._get_joint_jog_before_homing(),
+            kins_read=self._get_kins_read())
+        payload.can_tilt = _pstate.can_tilt
         payload.is_estop = _pstate.is_estop
         payload.is_enabled = _pstate.is_enabled
         payload.permissions = evaluate_permissions(_pstate)

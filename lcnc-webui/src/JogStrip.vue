@@ -15,7 +15,7 @@ import ChoiceGroup from "./ChoiceGroup.vue";
 import type { ChoiceOption } from "./choiceGroup";
 import HelpIcon from "./HelpIcon.vue";
 import { TASK_MODE_MANUAL, TASK_MODE_AUTO, TASK_MODE_MDI } from "./lcnc";
-import { jointJogActive, jogAxisJoint, jogDirectionRefusal, jogDiagonalRefusalSl, jointJogHelp, jointJogNote, isMoveOffDirection,
+import { jointJogActive, jogAxisJoint, jogDirectionRefusal, turnRefusal, jogDiagonalRefusalSl, jointJogHelp, jointJogNote, isMoveOffDirection,
   type JointJog, type LimitStateEntry, type MoveOffState } from "./jointJog";
 import {
   ArrowUp, ArrowDown, ArrowLeft, ArrowRight,
@@ -48,6 +48,8 @@ const props = defineProps<{
   /** SL: the soft-limit states ([] none, null unknown) and the move-off record */
   limitState?: LimitStateEntry[] | null;
   moveOff?: MoveOffState | null;
+  /** the surface compensation, as the status reports it; null: not read */
+  compOn?: boolean | null;
   // Jog-frame selector (switchable-kins machines only; industry convention
   // — Heidenhain 3D-ROT manual setting, Siemens WCS/MCS softkey — is an
   // EXPLICIT operator choice of jog frame, prominently indicated).
@@ -399,7 +401,8 @@ function jogName(btn: JogDef): string {
 // axis rule, homed the soft-limit rule — SL plan v1–v5)
 function axisRefusal(index: number | undefined, dir: number): string | undefined {
   if (index == null || index < 0) return undefined;
-  return jogDirectionRefusal(props.jointJog, !!props.homed, props.limitState, props.moveOff, index, dir) ?? undefined;
+  return jogDirectionRefusal(props.jointJog, !!props.homed, props.limitState, props.moveOff, index, dir)
+    ?? turnRefusal(props.axes, index, props.compOn) ?? undefined;
 }
 // A HELD button stays live for its whole press (Codex R545 MT-I75): a
 // refusal published during the press (the move-off record the press itself

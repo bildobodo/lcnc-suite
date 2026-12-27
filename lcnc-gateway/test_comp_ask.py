@@ -16,7 +16,7 @@ import gateway
 import linuxcnc
 import test_button_gates as base
 from comp_ask import AGAIN, BACK, DRAIN_LOOKS, END, MEASURE, CompAsks
-from command_policy import COMMAND_GATES, COMP_COMING, COMP_HALTED, GATE_REQUIREMENTS, gate_refusal
+from command_policy import COMMAND_GATES, COMP_COMING, COMP_HALTED, GATE_REQUIREMENTS, THREE_AXIS_ONLY, gate_refusal
 from link_fixture import current
 from test_command_policy import state
 
@@ -926,6 +926,26 @@ class TestTheAnswer(base._Handlers):
         paused = state(is_paused=True, is_idle=False, is_running=False, comp_coming=True)
         for gate in ("resume", "step"):
             self.assertIsNone(gate_refusal(gate, paused), "a program that stands has its own stops")
+
+    def test_where_the_tool_can_tilt_there_is_only_a_way_without(self):
+        """Switched on by hand on a machine with a rotary axis (Codex R828):
+        off and on it goes, never on; the end's question keeps its two."""
+        for text, choice, want in ((HALT1, "off", [OFF, self.RESUME]), (HALT2, "without", [OFF, GO_OFF, self.RESUME]), (HALT2, "on", None)):
+            with self.subTest(choice=choice):
+                self.out.clear()
+                self.halt(text)
+                self.hal.update(comp_go=0)
+                with unittest.mock.patch.object(current().stat, "axis_mask", 0b1111):
+                    r = self.say(choice, axis_mask=0b1111)
+                self.assertEqual((r, self.out), ({"ok": True}, want) if want else ({"ok": False, "error": THREE_AXIS_ONLY}, []))
+        self.out.clear()
+        self.asks.now = None
+        self.hal.update(z_eoffset_enable=True, z_eoffset=-0.4, comp_map_on=7)
+        cyc(self.asks, "run")
+        cyc(self.asks, "idle")
+        with unittest.mock.patch.object(current().stat, "axis_mask", 0b1111):
+            self.assertEqual(self.say("off", paused=False, axis_mask=0b1111), {"ok": True})
+        self.assertEqual(self.out, [OFF])
 
     def test_a_plain_resume_and_a_step_wait_for_the_answer(self):
         for text in (HALT1, HALT2):

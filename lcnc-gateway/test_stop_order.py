@@ -1513,7 +1513,6 @@ class TestTheMarksOfAStop(_Arrived):
         method go out."""
         on, off, method = ({"cmd": "set_compensation", "enable": True, "map": 3, "earlier": False}, {"cmd": "set_compensation", "enable": False},
                            {"cmd": "set_compensation_method", "method": 1})
-        self.enterContext(mock.patch.object(gateway, "require_no_rotary_tilt", lambda: None))
         self.enterContext(mock.patch.object(gateway, "_surface_map_refusal", lambda *_a: None))
         self.enterContext(mock.patch.object(gateway, "_hal_pin_vars", lambda: True))     # the harness has no INI
         reader = ReaderStandIn(self, gateway)

@@ -12,6 +12,8 @@
 // (operator 2026-10-28: "J2·Z+" in the label widened the Z and rotary
 // buttons).
 
+import { isRotaryAxis } from "./useAxes";
+
 export interface JointJogAxis {
   letter: string;
   joint: number | null;
@@ -68,6 +70,14 @@ export function jointJogHelp(jj: JointJog | null | undefined): string {
 export function jointJogNote(jj: JointJog | null | undefined): string {
   const pct = jj?.fraction != null ? Math.round(jj.fraction * 100) : null;
   return pct != null ? `Joint jog — no soft limits · max ${pct} %` : "Joint jog — no soft limits";
+}
+
+/** No rotary axis turns while the surface compensation is not known to be off
+ *  (the gateway's rule: gateway _turn_refusal) — it moves machine Z alone,
+ *  and only a pin set by hand has it on where an axis turns. Or null. */
+export function turnRefusal(axes: readonly string[], axis: number, compOn: boolean | null | undefined): string | null {
+  if (!isRotaryAxis(axes[axis] ?? "") || !axes.includes("Z") || compOn === false) return null;
+  return compOn ? "Surface compensation on — switch it off first" : "Surface compensation state unknown — HAL reader stale";
 }
 
 // ── SL: the safe move-off from a soft limit (plan SL v1–v5, Codex R539–R544) ──

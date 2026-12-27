@@ -103,6 +103,10 @@ def _no_host_nml_and_the_connection_as_found(request):
         facts = gw._facts_in_memory
         if not getattr(request.cls or request.module, "COLD_FACTS", False):
             gw._facts_in_memory = lambda: True
+        # … the kinematics' declaration among them: unread it closes what asks
+        # for a machine that cannot tilt (test_surface_three_axis reads for real)
+        kins_read = gw._kins_are_read
+        gw._kins_are_read = lambda: True
         # a consumer failure a test caused never reaches another test's settle (MT-I67)
         gw._err_unsecured.clear()
         # an ON one test sent is no ON of the next, nor is a scan it let end
@@ -118,6 +122,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         gw._stop_limits = stop_limits
         gw._status_basis = status_basis
         gw._facts_in_memory = facts
+        gw._kins_are_read = kins_read
         for name, was in kept.items():
             setattr(gw, name, was)
         for container, held in contents:

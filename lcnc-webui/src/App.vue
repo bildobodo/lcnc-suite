@@ -95,7 +95,7 @@ import { noteSimulationAdopted } from "./guidedMarks";
 import { setViewerPerfPage } from "./viewerPerf";
 import { deviceInfo } from "./defaults";
 import { connectionEpoch, onStatusAdopted, statusReceiptOf } from "./ws/statusStore";
-import { jogDirectionRefusal, softLimitBanner, type JointJog, type LimitStateEntry, type MoveOffState } from "./jointJog";
+import { jogDirectionRefusal, turnRefusal, softLimitBanner, type JointJog, type LimitStateEntry, type MoveOffState } from "./jointJog";
 import { forceStopAllJogs, initJogPointerSafety, destroyJogPointerSafety, activeJogKeys } from "./useJogPointers";
 import { endAllLeases, liveLeaseIds } from "./jogLease";
 import {
@@ -983,7 +983,8 @@ const moveOff = computed<MoveOffState | null>(() => (st.value.move_off as MoveOf
 // keyboard and the gamepad (BG-10; SL). isHomed is read at call time
 // (declared below).
 function axisJogRefusal(axis: number, sign: number): string | null {
-  return jogDirectionRefusal(jointJog.value, isHomed.value, limitState.value, moveOff.value, axis, sign);
+  return jogDirectionRefusal(jointJog.value, isHomed.value, limitState.value, moveOff.value, axis, sign)
+    ?? turnRefusal(axes.value, axis, st.value.eoffset_enabled);
 }
 
 // LinuxCNC config name from INI path (e.g. "/home/cnc/.../my-mill/my-mill.ini" → "my-mill")
@@ -2775,7 +2776,7 @@ watch(viewerGcode, (newGcode) => {
               :surfacePoints="surfacePoints"
               :surfaceState="surfaceState"
               :surfaceLayerVisible="viewerLayers.surface"
-              :rotaryTilted="st.rotary_at_zero === false"
+              :canTilt="st.can_tilt === true"
               @toggleSurfaceLayer="(on: boolean) => { viewerLayers.surface = on; viewerRef?.setLayerVisible?.('surface', on); saveViewerDefaults({ ...loadViewerDefaults(), layers: { ...loadViewerDefaults().layers, surface: on } }); }"
               @abort="fire({ cmd: 'abort' }, 'abort')"
               @simTrip="send({ cmd: 'simulate_probe_trip' })"
@@ -3275,6 +3276,7 @@ watch(viewerGcode, (newGcode) => {
         :homed="isHomed"
         :limitState="limitState"
         :moveOff="moveOff"
+        :compOn="st.eoffset_enabled ?? null"
         @update:jogIncrement="jogIncrement = $event"
         @navigate="stopJogOnNavigation"
         :controllerError="controllerError"

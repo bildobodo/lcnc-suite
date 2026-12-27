@@ -83,6 +83,8 @@ class Compensation :
 		self.machine = False	# the loaded map is one fixed at the machine
 		self.mapId = None	# the file the points are from
 		self.gridOf = None	# what the grid was made of: file, resolution, method
+		self.fixedKins = None	# the INI's kinematics never switch; None: not read
+		self.saidNoIni = False
 
 	# The first line of a map the gateway made from a complete scan: its X/Y are
 	# MACHINE coordinates of the tip, so no zero, G92, G52 or rotation - from
@@ -222,6 +224,23 @@ class Compensation :
 			return enable, 0, 0, False
 
 
+	def threeAxis(self, s) :
+		"""Is this a machine that can neither tilt nor turn the tool against the
+		work? No rotary axis, and kinematics that do not switch (trivkins, or none
+		declared). Not read counts as no. The map moves machine Z alone: anywhere
+		else it is a wrong one (the gateway's rule too: status_runtime.can_tilt)."""
+		if self.fixedKins is None:
+			try:
+				ini = linuxcnc.ini(s.ini_filename)
+				self.fixedKins = ((ini.find("KINS", "KINEMATICS") or "").split() or ["trivkins"])[0] == "trivkins"
+			except Exception as e:
+				if not self.saidNoIni:
+					self.saidNoIni = True
+					print(f"[COMP] kinematics not read, nothing is switched on: {type(e).__name__}: {e}", flush=True)
+		mask = s.axis_mask
+		return self.fixedKins is True and mask > 0 and not mask & 0b111000
+
+
 	def rise(self, s, halted) :
 		"""enable-out up: True. Never beside a program, an MDI line or a macro: it
 		may be measuring a tool, and Z would move on top of it. `halted`: this
@@ -342,6 +361,8 @@ class Compensation :
 		# whatever time passes between two reads (surface_scan.ngc)
 		self.h.newpin("on-count", hal.HAL_U32, hal.HAL_OUT)
 		self.h.newpin("rising", hal.HAL_BIT, hal.HAL_OUT)	# see rise()
+		# a map may be made and used here (threeAxis); surface_scan.ngc asks it
+		self.h.newpin("three-axis", hal.HAL_BIT, hal.HAL_OUT)
 		self.h.ready()
 		print(" grid-version pin created (U32 OUT)", flush=True)
 
@@ -365,6 +386,7 @@ class Compensation :
 				
 				# get linuxcnc task_state status for machine on / off transitions
 				s.poll()
+				self.h["three-axis"] = self.threeAxis(s)
 				enableIn, req, want, halted = self.request()
 				# not dealt with yet: an ON is, once its enable is there too (it is
 				# written last), an OFF once the enable fell
@@ -441,7 +463,9 @@ class Compensation :
 						continue
 					why, gridWas = None, self.gridOf
 					currentMethod = self.h['method']
-					if not (applied or asked or self.legacy):
+					if not self.h["three-axis"]:
+						why = "a rotary axis or kinematics that switch: 3-axis machines only"
+					elif not (applied or asked or self.legacy):
 						why = "this ON names no map"
 					elif not applied and not os.path.isfile(self.filename):
 						why = "no map file"

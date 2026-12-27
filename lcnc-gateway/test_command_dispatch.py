@@ -47,7 +47,7 @@ def _payload(**over):
     base = dict(
         estop=False, enabled=True, emc_enable_in=True, homed=True,
         interp_state=linuxcnc.INTERP_IDLE, paused=False, eoffset_enabled=False,
-        rotary_at_zero=True, g92_offset=(0.0,) * 9,
+        rotary_at_zero=True, g92_offset=(0.0,) * 9, axis_mask=0b111,
         # The HAL reader is fresh: its values count as policy inputs (button
         # gates BG-12 — a snapshot that does not say is stale) — and iocontrol
         # asks for no tool change.

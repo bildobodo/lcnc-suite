@@ -9,6 +9,9 @@ from pathlib import Path
 
 import command_policy
 from command_policy import (
+    THREE_AXIS_ONLY,
+    gate_refusal,
+    tilt_comp_refusal,
     permission_reasons,
     semantic_kins,
     plane_frame_check,
@@ -115,7 +118,7 @@ def state(**over) -> MachineState:
     base = dict(
         armed=True, is_estop=False, is_enabled=True, is_homed=True,
         is_idle=True, is_running=False, is_paused=False, eoffset_enabled=False,
-        rotary_at_zero=True,
+        rotary_at_zero=True, can_tilt=False,
         # A plain (non-switchable) machine sitting in G54 with the table at
         # zero — the touch-off gates are open here; TWP tests override.
         kins_switchable=False, kins_type=None, g5x_index=1, twp_active=False,
@@ -285,17 +288,64 @@ class TestCheckCommand(unittest.TestCase):
 
     # ---- surface-map rotary gate ----
 
-    def test_surface_comp_requires_rotaries_at_zero(self):
-        perms = evaluate_permissions(state())
-        self.assertTrue(perms["surfaceComp"])
-        tilted = evaluate_permissions(state(rotary_at_zero=False))
-        self.assertFalse(tilted["surfaceComp"])
-        # …and nothing else closes with it: a tilted machine can still jog,
-        # run, probe normally and touch off.
-        for gate in ("jog", "ready", "probe", "zero", "idle", "abort"):
-            self.assertTrue(tilted[gate], f"{gate} wrongly closed by a rotary tilt")
+    def test_a_surface_map_is_for_machines_that_cannot_tilt(self):
+        """Operator 2026-12-27: whether a rotary stands at 0 is no question."""
+        self.assertTrue(evaluate_permissions(state(rotary_at_zero=False))["surfaceComp"])
+        tilts = state(can_tilt=True, g92_xyz_clean=True)
+        self.assertEqual({g for g, open_ in evaluate_permissions(tilts).items() if open_},
+                         {g for g, open_ in evaluate_permissions(state(g92_xyz_clean=True)).items() if open_} - {"surfaceComp", "surfaceScan"})
+        for gate in ("surfaceComp", "surfaceScan"):
+            self.assertEqual(gate_refusal(gate, tilts), THREE_AXIS_ONLY)
+        self.assertLessEqual(len(THREE_AXIS_ONLY), 60)
 
-    def test_surface_comp_is_probe_plus_rotary(self):
+    #: what makes the interpreter run or go on, or a joint move, by itself
+    GOES = ("ready", "run", "step", "machineFrame", "goZero", "g30Write", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture")
+
+    def test_under_a_foreign_on_nothing_starts_where_the_tool_can_tilt(self):
+        """A pin set by hand: the way in through the gateway is closed (Codex
+        R828). Known to be off, and none on its way — or nothing starts."""
+        foreign = {"on": dict(eoffset_enabled=True), "unread": dict(eoffset_enabled=None), "on its way": dict(comp_coming=True)}
+        ready = dict(motion_still=True, twp_defined=False, g92_xyz_clean=True, rotary_offsets_clean=True)
+        paused = dict(is_paused=True, is_idle=False)
+        for what, comp in foreign.items():
+            for gate in (*self.GOES, "planeFrame"):
+                with self.subTest(what, gate=gate):
+                    self.assertIsNotNone(gate_refusal(gate, state(can_tilt=True, **ready, **comp)))
+            for gate in ("resume", "step"):
+                with self.subTest(what, gate=gate):
+                    self.assertIsNone(gate_refusal(gate, state(can_tilt=True, **paused)))
+                    self.assertIsNotNone(gate_refusal(gate, state(can_tilt=True, **paused, **comp)))
+                    self.assertIsNone(gate_refusal(gate, state(**paused, **comp)), "a 3-axis machine as before")
+            with self.subTest(what, gate="the ways out"):
+                on = state(can_tilt=True, **comp)
+                for gate in ("abort", "always", "spindleStop", "idle"):
+                    self.assertIsNone(gate_refusal(gate, on))
+                self.assertIsNone(gate_refusal("pause", state(can_tilt=True, is_running=True, is_idle=False, **comp)))
+        self.assertEqual(COMMAND_GATES["set_compensation"], "idle")
+        for gate in ("ready", "run", "step"):
+            for comp in ("on", "unread"):
+                self.assertIsNone(gate_refusal(gate, state(**foreign[comp])), "a 3-axis machine as before")
+
+    def test_the_plane_frame_is_no_way_round_it(self):
+        plane = dict(can_tilt=True, kins_switchable=True, twp_capable=True, kins_type=0, twp_defined=True, twp_aligned=True)
+        self.assertIsNone(gate_refusal("planeFrame", state(**plane)))
+        self.assertIsNotNone(gate_refusal("planeFrame", state(**plane, eoffset_enabled=True)))
+
+    def test_z_gets_away_under_a_foreign_on_only_in_the_machine_s_own_frame(self):
+        for comp in (dict(eoffset_enabled=True), dict(eoffset_enabled=None), dict(comp_coming=True)):
+            on = dict(can_tilt=True, **comp)
+            with self.subTest(comp):
+                self.assertIsNone(gate_refusal("jog", state(**on)), "homed, identity")
+                self.assertIsNone(gate_refusal("jog", state(**on, kins_switchable=True, kins_type=0, twp_capable=True)))
+                self.assertIsNotNone(gate_refusal("jog", state(**on, kins_switchable=True, kins_type=1, twp_capable=True)))
+                self.assertIsNotNone(gate_refusal("jog", state(**on, kins_switchable=True, kins_type=None)))
+                self.assertIsNotNone(gate_refusal("jog", state(**on, is_homed=False, joint_jog_before_homing=True)))
+                self.assertIsNone(gate_refusal("jog", state(**comp, is_homed=False, joint_jog_before_homing=True)))
+                self.assertIsNotNone(tilt_comp_refusal(state(**on)), "a rotary axis asks this")
+        self.assertIsNone(tilt_comp_refusal(state(can_tilt=True)))
+        self.assertIsNone(tilt_comp_refusal(state(eoffset_enabled=True)))
+
+    def test_surface_comp_is_probe_and_more(self):
         # It must inherit every requirement of `probe`, not just add one.
         self.assertFalse(evaluate_permissions(state(is_homed=False))["surfaceComp"])
         self.assertFalse(evaluate_permissions(state(eoffset_enabled=True))["surfaceComp"])
@@ -306,17 +356,16 @@ class TestCheckCommand(unittest.TestCase):
         # beside where it was drawn (Codex R829 MT-I328).
         self.assertIsNone(check_command("surface_scan_run", state(g92_xyz_clean=True)))
         self.assertIn("G92", check_command("surface_scan_run", state(g92_xyz_clean=False)) or "")
-        self.assertFalse(evaluate_permissions(state(rotary_at_zero=False, g92_xyz_clean=True))["surfaceScan"])
         self.assertTrue(evaluate_permissions(state(g92_xyz_clean=False))["surfaceComp"])
 
-    def test_compensation_toggle_not_gated_on_rotary(self):
-        # Turning compensation OFF while tilted is the SAFE direction and must
-        # stay available; the ENABLE direction is guarded handler-side.
-        self.assertIsNone(check_command("set_compensation", state(rotary_at_zero=False)))
+    def test_the_compensation_s_off_asks_for_no_machine(self):
+        # OFF is the SAFE direction and stays available everywhere; ON is
+        # guarded handler-side.
+        self.assertIsNone(check_command("set_compensation", state(can_tilt=True, eoffset_enabled=True)))
 
-    def test_unknown_rotary_position_closes_the_gate(self):
-        # MachineState defaults rotary_at_zero to False so a caller that never
-        # supplies it gets the closed gate, not the open one.
+    def test_a_machine_nobody_described_gets_no_surface_map(self):
+        # MachineState defaults can_tilt to True: a caller that never supplies
+        # it gets the closed gate, not the open one.
         bare = MachineState(armed=True, is_estop=False, is_enabled=True, is_homed=True,
                             is_idle=True, is_running=False, is_paused=False,
                             eoffset_enabled=False)

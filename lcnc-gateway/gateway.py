@@ -152,7 +152,7 @@ from gateway_util import (
     PROV_UNKNOWN_KINS,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, needs_rest, command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
+from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, needs_rest, command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -4675,6 +4675,7 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     load_tool_library=lambda: load_tool_library(),
     get_fb_scale=lambda: _fb_scale,
     get_kins_switchable=lambda: _kins_is_switchable(),
+    get_kins_read=lambda: _kins_are_read(),
     get_twp_capable=lambda: _twp_capable(),
     get_identity_first=lambda: _identity_first(),
     # Button gates D: the recovery order, COORD without homing, the spindle
@@ -10627,6 +10628,15 @@ async def _start_jogs(cmd: str, armed: bool, entries,
         _write_lease.reset(lease_tok)
 
 
+def _turn_refusal(state: Any, axes: AbstractSet[int]) -> Optional[str]:
+    """No rotary axis turns under a compensation not known to be off (the jog
+    class leaves X, Y and Z open there: command_policy _R_JOG_COMP). `axes`:
+    as the page counts them, by their place among the axes there are."""
+    letters = _axes_from_mask(int(safe_get("axis_mask", 0) or 0))
+    turns = any(not 0 <= a < len(letters) or letters[a] in "ABC" for a in axes)
+    return tilt_comp_refusal(state) if turns else None
+
+
 async def _start_jogs_admitted(cmd: str, armed: bool, entries,
                                lease_key: Optional[Tuple[str, int]]) -> Dict[str, Any]:
     """jog_cont / jog_incr and their multi forms: `entries` (wire axis, vel,
@@ -10659,7 +10669,7 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             return _lease_refused(why)
     right, axes = _write_right.get(), frozenset(axis for axis, _vel, _dist in entries)
     read = _controller_read(armed)
-    why = _gate_on("jog", read, armed)
+    why = _gate_on("jog", read, armed) or _turn_refusal(read.state, axes)
     if why:
         return {"ok": False, "error": why}
     before_homing = not read.state.is_homed
@@ -10678,7 +10688,7 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         # (Codex R711 MT711-01): none of them starts, whichever way it would go
         if why is None and isinstance(right, _arming.CommandRight) and _arrivals.jog_held_back(right, axes):
             why = STOP_CAME_FIRST
-        why = why or _gate_on("jog", now, armed)
+        why = why or _gate_on("jog", now, armed) or _turn_refusal(now.state, axes)
         if why is None and (not now.state.is_homed) != before_homing:
             why = JOG_HOMING_CHANGED
         return why, now
@@ -11466,28 +11476,6 @@ def require_no_eoffset():
         raise PermissionError("Surface compensation state unknown — HAL reader stale")
     if on:
         raise PermissionError("Surface compensation active — clear the eoffset before editing work offsets")
-
-
-def require_no_rotary_tilt():
-    """Refuse to ENABLE surface-map Z compensation while a rotary axis is off
-    zero.
-
-    The map is a machine-Z shim applied AFTER kinematics: it is only valid with
-    the tool normal to the mapped surface (A=0) and the map's XY grid aligned to
-    the work (C=0 — the map does not ride the platter). Applying it tilted
-    shifts Z in the wrong direction. TWP support made tilted work a first-class
-    thing this machine can do, so this became reachable.
-
-    Only the ENABLE direction is guarded — turning compensation OFF while tilted
-    is the safe direction and must never be blocked. Refuses when the reading is
-    absent (`is True` test), because a gate that cannot see the rotaries must
-    not assume they are parked."""
-    if not (_shared_status is not None and _shared_status.rotary_at_zero is True):
-        raise PermissionError(_COMP_TILT_REFUSAL)
-
-
-_COMP_TILT_REFUSAL = ("Rotary axis not at zero — surface-map Z compensation is a 3-axis "
-                      "feature (the map does not tilt or ride the platter)")
 
 
 #: A protected HTTP write whose connection is not (any more) connected
@@ -16886,7 +16874,8 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         if not isinstance(enable, bool):
             return {"ok": False, "error": "Compensation not sent — on or off missing"}
         if enable:
-            require_no_rotary_tilt()
+            if _live_policy_state(armed).can_tilt:
+                return {"ok": False, "error": THREE_AXIS_ONLY}
             want, asked = msg.get("map"), msg.get("earlier")
             if not isinstance(want, int) or isinstance(want, bool) or not isinstance(asked, bool):
                 return {"ok": False, "error": "Compensation not sent — its map is missing"}
@@ -18709,6 +18698,13 @@ def _kins_is_switchable() -> bool:
         return True
 
 
+def _kins_are_read() -> bool:
+    """Was the INI's kinematics declaration read (none declared counts)? An
+    unread one leaves _kins_is_switchable at False; can_tilt asks for both."""
+    _parse_kins_decl()
+    return _kins_decl_cache is not None
+
+
 def _twp_capable() -> bool:
     """Does this machine run the TWP remap stack? (TWP-08, review 2026-09-14)
 
@@ -19329,25 +19325,32 @@ async def _admitted_hal_write(payload: Dict[str, Any], admit: Callable[[], Optio
 
 def _comp_on_refusal(armed: bool, the_map: Callable[[], Optional[str]]) -> Optional[str]:
     """ON from idle on a current read (admission package stage 1, R647
-    reproduced): its class and the rotaries parked, from ONE STAT poll — a
-    tilt or a power-off since the snapshot refuses; OFF stays unchecked (the
+    reproduced): a machine that cannot tilt, and its class, from ONE STAT
+    poll — a power-off since the snapshot refuses; OFF stays unchecked (the
     safe direction). A start just written still reads idle: it is asked for
     by its claim and by the last command's number (Codex R826 MT826-02)."""
     read = _comp_ask_blind(_controller_read(armed))
-    why = _gate_on("ready", read, armed)
+    why = _no_map_here(read) or _gate_on("ready", read, armed)
     if why:
         return why
     if _source_claims or not serial_reached(safe_get("echo_serial_number", None), _cmd_serial(link().cmd)):
         return _COMP_STARTING
-    return the_map() if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
+    return the_map()
 
 
-def _comp_ask_blind(read: _ControllerRead) -> _ControllerRead:
+def _no_map_here(read: _ControllerRead) -> Optional[str]:
+    """No ON where the tool can tilt (operator 2026-12-27)."""
+    return THREE_AXIS_ONLY if read.state is not None and read.state.can_tilt else None
+
+
+def _comp_ask_blind(read: _ControllerRead, off: bool = False) -> _ControllerRead:
     """The read without the compensation's own two terms: its answer and its
-    ON are not refused for the question or the switch they are."""
+    ON are not refused for the question or the switch they are. `off`: for the
+    write that switches it off — on a machine that can tilt too."""
     if read.state is None:
         return read
-    return _dc_replace(read, state=_dc_replace(read.state, comp_ask=None, comp_coming=False))
+    return _dc_replace(read, state=_dc_replace(read.state, comp_ask=None, comp_coming=False,
+                                               can_tilt=read.state.can_tilt and not off))
 
 
 async def _comp_send(on: bool, admit: Callable[[], Optional[str]], want: Optional[int] = None, *, halted: bool = False,
@@ -19542,14 +19545,12 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
         delivered, _ = await _comp_switch_on(lambda: _comp_on_refusal(armed, the_map) if stands() else _COMP_ASK_GONE, want, the_map)
         return _compensation_reply("compensation.enable", delivered, enable=True)
 
-    def halted() -> Optional[str]:
+    def halted(off: bool = False) -> Optional[str]:
         if not stands():
             return _COMP_ASK_GONE
-        read = _comp_ask_blind(_controller_read(armed))
-        why = _gate_on("resume", read, armed)
-        if why or not on:
-            return why
-        return the_map() if read.state.rotary_at_zero else _COMP_TILT_REFUSAL
+        read = _comp_ask_blind(_controller_read(armed), off)
+        why = (_no_map_here(read) if on else None) or _gate_on("resume", read, armed)
+        return why if why or not on else the_map()
 
     _comp_open_step()
     snap = _reader_fresh_snapshot() or {}
@@ -19562,7 +19563,7 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
         delivered, number = await _comp_switch_on(halted, want, the_map, halted=True)
         _comp_halt_on = (ask, number)
     else:
-        delivered, number = await _comp_send(False, halted, measure=ask if ask.kind == _comp_ask.MEASURE else None)
+        delivered, number = await _comp_send(False, lambda: halted(off=True), measure=ask if ask.kind == _comp_ask.MEASURE else None)
     if delivered is not True:
         return _compensation_reply("compensation.enable", delivered, enable=on)
     proof = _comp_proof.CompProof(number, want if on else None, _comp_none())
@@ -19760,7 +19761,7 @@ def _decl_facts() -> Dict[str, Any]:
     read from the INI once per Link and kept (an unreadable one is read
     again: in a write's thread before its image — _write_prework, a
     decision above its poll; 3b-2 B, Codex R749 MT-I209)."""
-    return {"kins_switchable": _kins_is_switchable(), "twp_capable": _twp_capable(),
+    return {"kins_switchable": _kins_is_switchable(), "kins_read": _kins_are_read(), "twp_capable": _twp_capable(),
             "identity_first": _identity_first(), "coord_without_homing": _coord_without_homing(),
             "spindle_before_homing": _spindle_before_homing(),
             "joint_jog_before_homing": _joint_jog_facts()["enabled"]}
@@ -19769,7 +19770,7 @@ def _decl_facts() -> Dict[str, Any]:
 #: for a STOP's gate, which asks none of them (test_write_window holds it):
 #: the facts unread without a file read before the stop (Codex R750 MT-I210)
 _NO_DECL_FACTS: Dict[str, Any] = {
-    "kins_switchable": False, "twp_capable": False, "identity_first": False, "coord_without_homing": False,
+    "kins_switchable": False, "kins_read": False, "twp_capable": False, "identity_first": False, "coord_without_homing": False,
     "spindle_before_homing": False, "joint_jog_before_homing": False}
 
 

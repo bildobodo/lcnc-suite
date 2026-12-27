@@ -2654,6 +2654,15 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   again"), no scan being read. No file is read under the command lock. `compensation.py` holds itself OFF for a file
   without the head `# map 1 machine`, a broken one or none, and lives on; the word `legacy` as its third argument
   applies a head-less file over the work position, and an ON that names nothing, as before.
+- **Only where nothing can tilt** (operator 2026-12-27, Codex R828): `status_runtime.can_tilt` — a rotary axis
+  configured, kinematics that switch, or one of the two not read — closes scan and ON (`surfaceComp`, `surfaceScan`,
+  `_comp_on_refusal`; the status names it, `can_tilt`, and Probing › Surface says so instead of the steps).
+  `compensation.py` keeps the same rule for itself (`threeAxis`, its pin `compensation.three-axis`): whoever asks, by HAL
+  or `legacy` too, it raises nothing there; `surface_scan.ngc` asks the pin before it changes anything. An ON that is
+  there all the same (the pin set by hand) closes on such a machine what starts the interpreter or lets it go on
+  (`_FLAT_OR_OFF`: known to be off, none on its way), the rotary axes' jog (`_turn_refusal`, `turnRefusal` in
+  jointJog.ts) and every jog outside the machine's own frame; X, Y and Z jog there, the stops and OFF stay open. At a
+  program's question there is only the way without it.
 - **An ON is ONE message** (Codex R824 MT824-02): `{compensation_enable, compensation_number, compensation_map}` to
   `hal_watchdog.py`, which writes map, number, enable — an OFF: enable, number — to its own pins; `compensation.py`
   reads them by name (no net, no HAL file changes). Numbers are odd for an ON, even for an OFF. The component reads the

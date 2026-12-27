@@ -343,6 +343,9 @@ coverage-contract discipline; `DOM_GATED_ONLY` is a ratchet, so a new raw-only c
 fails the suite until someone classifies it.
 
 ### Surface-map rotary gate (`surfaceComp`)
+**Replaced 2026-12-27:** the machine is asked, not where its rotary stands (the entry
+"A surface map only where nothing can tilt" below). OFF is as described here.
+
 **Line:** refuse to **start** surface-map work — probe a new map, or switch
 compensation ON — while any configured rotary is off zero. Do **not** refuse to turn
 compensation OFF, and do **not** auto-disable it mid-cut.
@@ -13620,3 +13623,21 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What changes for the operator.** With a status display that hangs, Pause and Spindle Stop work. Otherwise nothing.
 
 **Tests.** `test_status_age.py` (`TestAStopThatAsksAState`), `test_button_gates_d.py` (`TestManualSpindleOnTheCurrentRead`).
+
+## 2026-12-27 — A surface map only where nothing can tilt
+
+**What was open.** The compensation moves machine Z alone. On a machine with a rotary axis, scan and ON were allowed while every rotary stood at 0. A program, an MDI line, a macro or the jog could turn it afterwards, and the correction was then a wrong one, without a word.
+
+**Decision (operator).** Scan and ON are closed on every machine with a rotary axis or kinematics that switch, whatever stands at 0, and as long as one of the two is not read. OFF stays open everywhere. Using a map there is a package of its own, later.
+
+**One rule in two places.** The gateway decides by `status_runtime.can_tilt`; `compensation.py` keeps the same rule for itself and shows it as `compensation.three-axis`, so an ON from HAL, `legacy` or another client raises nothing. `surface_scan.ngc` asks that pin before it changes or moves anything. A test holds the two rules together.
+
+**A compensation that is on there all the same** (the pin set by hand): nothing that starts the interpreter or lets it go on is admitted until it is known to be off, and no rotary axis jogs. X, Y and Z still jog in the machine's own frame, so that the tool gets away from the work. At a program's question there is only the way without it. Stops are open as ever; nothing is switched off by itself.
+
+**Rejected.** Allowing it at 0 and watching the rotary: every way to turn one would have to be known beforehand, a program's included. Hiding the tab: the reason would be nowhere.
+
+**What changes for the operator.** On a mill with X, Y and Z nothing. With a fourth axis Probing › Surface says "Surface map: 3-axis machines only". With a HAL reader that hangs, such a machine starts nothing until its values are read again.
+
+**Limits.** A tool change waiting for its confirmation is still confirmed under such an ON: the program runs already. An axis coupled in HAL beside LinuxCNC's own is not seen.
+
+**Tests.** `test_command_policy.py`, `test_compensation_component.py` (the two rules), `test_admission_fields.py`, `test_comp_ask.py`, `test_surface_map.py`, `jointJog.test.ts`, `surface-guide.spec.ts`.

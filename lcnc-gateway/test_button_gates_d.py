@@ -36,7 +36,7 @@ def state(**over) -> MachineState:
     base = dict(
         armed=True, is_estop=False, is_enabled=True, is_homed=True,
         is_idle=True, is_running=False, is_paused=False, eoffset_enabled=False,
-        rotary_at_zero=True, kins_switchable=False, kins_type=None, g5x_index=1,
+        rotary_at_zero=True, can_tilt=False, kins_switchable=False, kins_type=None, g5x_index=1,
         twp_active=False, a_at_zero=True, interp_known=True, tool_change_pending=False,
         motion_still=True, task_mode=TASK_MODE_MANUAL, homing_active=False,
         trip_unacked=False,

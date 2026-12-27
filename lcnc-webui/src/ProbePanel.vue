@@ -53,10 +53,9 @@ const props = defineProps<{
   surfaceLayerVisible: boolean;
   /** a complete scan's map: the compensation may go on */
   map: SurfaceMap | null;
-  /** A configured rotary is off zero (backend `rotary_at_zero === false`), so
-   *  an ACTIVE surface map is no longer valid for the tool's orientation. Only
-   *  used for the live truth label — the gating itself is `surfaceComp`. */
-  rotaryTilted: boolean;
+  /** A rotary axis or kinematics that switch (backend `can_tilt`): no surface
+   *  map here — said before anything is probed for one. */
+  canTilt: boolean;
   /** The side pane is narrow: the procedure is chosen by App's select in the
    *  tab bar instead of this grid (design wave D3, DR decision). */
   narrow?: boolean;
@@ -97,8 +96,9 @@ const probeViewLabel = computed(() => PROBE_VIEWS.find(v => v.id === probeView.v
 // The surface view with the surface map OFF shows only the compensation —
 // its state and its OFF (SS334-02: an active offset is never hidden) — unless
 // it is the view in use when the map went off (held whole until left).
-const surfaceFull = computed(() => featureShown.surfaceMap.value || props.heldNote !== null);
+const surfaceFull = computed(() => !props.canTilt && (featureShown.surfaceMap.value || props.heldNote !== null));
 const compOnlyNote = computed(() => surfaceFull.value ? null
+  : props.canTilt ? "Surface map: 3-axis machines only"
   : props.eoffsetEnabled === true ? "Surface map is off — the compensation is still on: disable it here"
   : "Surface map is off — the compensation state is not read");
 
@@ -923,7 +923,7 @@ function fmtR(key: string): string {
         <MachineBtn type="compOff" @click="emit('setCompensation', false)">Disable</MachineBtn>
       </div>
       <SurfaceGuide v-if="surfaceFull" v-model:params="params" :probing="probing" :linearUnit="linearUnit" :map="map"
-        :on="eoffsetEnabled" :eoffsetZ="eoffsetZ" :rotaryTilted="rotaryTilted" :surfacePoints="surfacePoints" :surfaceState="surfaceState"
+        :on="eoffsetEnabled" :eoffsetZ="eoffsetZ" :surfacePoints="surfacePoints" :surfaceState="surfaceState"
         :states="states" :sectionLine="sectionLine" :probeTool="heldProbe.probeTool" :canProbe="featureShown.probing.value" :probeInput="probeInput"
         :stepOff="serverSettingsReady ? heldProbe.stepOffWidth : null" :maxZ="serverSettingsReady ? heldProbe.maxZDistance : null" @save="saveParams(...$event)" @probe="runGuideProbe"
         @scan="runSurfaceScan" @compensation="emit('setCompensation', $event)" @retryPoints="emit('getProbeResults')"

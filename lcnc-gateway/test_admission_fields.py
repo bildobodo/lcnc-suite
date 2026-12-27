@@ -37,6 +37,8 @@ import test_cal_gateway as cal  # noqa: E402
 import test_start_ask_gateway as ask  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 
+KINS_ARE_READ = gateway._kins_are_read      # the product's: conftest stands one in for every test
+
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
 
@@ -501,13 +503,71 @@ class TestKinsMode(_Base):
         self.assertFalse(r["ok"], r)
         self.assertEqual(self._mdi_lines(), [])
 
-    def test_machine_frame_needs_no_reader_field(self):
-        self.reader.lose()
-        with mock.patch.object(gateway, "_settle_kins_type", return_value=None):
-            r = self._send({"cmd": "set_kins_mode", "mode": 0}, kins_type=0, g5x_index=1,
-                           task_mode=linuxcnc.MODE_MDI)
-        self.assertTrue(r["ok"], r)
-        self.assertEqual(len(self._mdi_lines()), 1)
+    def test_machine_frame_needs_no_kinematics_but_the_compensation_off(self):
+        """The way back out of an unread frame; under a compensation nobody
+        read no frame changes on a machine that can tilt (Codex R828)."""
+        for pins, sent in ((dict(z_eoffset_enable=False), 1), (None, 0)):
+            self.cmd.calls.clear()
+            if pins is None:
+                self.reader.lose()
+            else:
+                self.reader.snapshot(**pins)
+            with self.subTest(pins), mock.patch.object(gateway, "_settle_kins_type", return_value=None):
+                r = self._send({"cmd": "set_kins_mode", "mode": 0}, kins_type=0, g5x_index=1,
+                               task_mode=linuxcnc.MODE_MDI)
+                self.assertEqual((r["ok"], len(self._mdi_lines())), (bool(sent), sent), r)
+
+
+class TestAForeignOnOnAMachineThatTilts(_Base):
+    """A compensation switched on by hand on XYZAC (Codex R828): Z gets away,
+    no rotary axis turns, and nothing starts."""
+    JOGS = (({"cmd": "jog_cont", "axis": 2, "vel": 1.0}, True), ({"cmd": "jog_cont", "axis": 3, "vel": 1.0}, False),
+            ({"cmd": "jog_cont", "axis": 4, "vel": -1.0}, False),
+            ({"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 1.0}, {"axis": 3, "vel": 1.0}]}, False))
+
+    def setUp(self):
+        super().setUp()
+        from test_button_gates import controller_reads
+        controller_reads(current().stat)
+        current().stat.joints, current().stat.homed = 5, (1,) * 5 + (0,) * 11
+        self._switchable(twp=False, identity_first=True)
+
+    def _jogs(self):
+        return [a for n, a, _k in self.cmd.calls if n == "jog"]
+
+    def test_the_jog(self):
+        for on in (False, True, None):
+            for msg, linear in self.JOGS:
+                with self.subTest(on=on, msg=msg):
+                    self.cmd.calls.clear()
+                    self.reader.snapshot(kins_type=0, z_eoffset_enable=on)
+                    r = self._send(msg, kins_type=0, axis_mask=0b101111)
+                    self.assertEqual((r["ok"], bool(self._jogs())), (linear or on is False,) * 2, r)
+
+    def test_an_axis_is_counted_by_its_place(self):
+        """X Z C: the third is the one that turns."""
+        current().stat.axis_mask = 0b100101
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=True)
+        for axis, ok in ((1, True), (2, False)):
+            with self.subTest(axis=axis):
+                self.cmd.calls.clear()
+                r = self._send({"cmd": "jog_cont", "axis": axis, "vel": 1.0}, kins_type=0, axis_mask=0b100101)
+                self.assertEqual((r["ok"], bool(self._jogs())), (ok, ok), r)
+
+    def test_switched_on_between_the_check_and_the_write(self):
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
+        self._change_at_read(2, lambda: self.reader.snapshot(kins_type=0, z_eoffset_enable=True))
+        r = self._send(self.JOGS[1][0], kins_type=0, axis_mask=0b101111)
+        self.assertEqual((r["ok"], self._jogs()), (False, []), r)
+
+
+class TestTheDeclarationIsRead(unittest.TestCase):
+    """gateway._kins_are_read, as the product has it: unread is not "none"."""
+
+    def test_it(self):
+        for held, want in ((None, False), (gateway._NO_KINS_DECL, True), ({"type": "trivkins"}, True)):
+            with mock.patch.object(gateway, "_kins_decl_cache", held), mock.patch.object(gateway, "_link_const", lambda *_a: None):
+                self.assertIs(KINS_ARE_READ(), want)
 
 
 # ---------------------------------------------------------------------------
@@ -519,15 +579,40 @@ class TestCompensation(_Base):
     OFF_SENT = {"compensation_enable": False}
     SENT = [{"compensation_enable": True, "compensation_map": 3, "compensation_halted": False}]
 
+    def setUp(self):
+        super().setUp()
+        self.three_axes()
+
+    def three_axes(self):
+        """The machine a surface map is for (operator 2026-12-27)."""
+        st = current().stat
+        st.axis_mask, st.joints, st.homed = 0b111, 3, (1, 1, 1) + (0,) * 6
+        for name in ("_kins_is_switchable", "_twp_capable"):
+            p = mock.patch.object(gateway, name, lambda: False)
+            p.start()
+            self.addCleanup(p.stop)
+
     def assertNoOn(self, calls, why=None):
         self.assertEqual([c for c in calls if c.get("compensation_enable")], [], why)
 
-    def test_repro_tilted_since_the_snapshot(self):
+    def test_no_on_where_the_tool_can_tilt_and_an_off_everywhere(self):
+        """A rotary axis, kinematics that switch, or one of the two not read:
+        each alone, whatever stands at 0 (operator 2026-12-27). In the write's
+        own read too: the snapshot below is of a machine that cannot."""
         calls = self._hal_calls()
-        current().stat.actual_position = (0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-        r = self._send(self.ON, rotary_at_zero=True)
-        self.assertNoOn(calls, r)
-        self.assertEqual(r["error"], gateway._COMP_TILT_REFUSAL)
+        rotary = dict(axis_mask=0b1111)
+        for what, fact, snapshot in (("a rotary axis", None, rotary), ("kinematics that switch", ("_kins_is_switchable", lambda: True), {}),
+                                     ("not read", ("_kins_are_read", lambda: False), {}), ("a rotary axis, at the write", None, {}),
+                                     ("no axes read", None, dict(axis_mask=None))):
+            with self.subTest(what):
+                self.three_axes()
+                if "rotary" in what:
+                    current().stat.axis_mask = 0b1111
+                with mock.patch.object(gateway, *(fact or ("_kins_is_switchable", lambda: False))):
+                    calls.clear()
+                    self.assertEqual(self._send(self.ON, rotary_at_zero=True, **snapshot), {"ok": False, "error": gateway.THREE_AXIS_ONLY})
+                    self.assertEqual(calls, [])
+                    self.assertEqual((self._send({"cmd": "set_compensation", "enable": False}, **snapshot), calls), ({"ok": True}, [self.OFF_SENT]))
 
     def test_switched_off_since_the_snapshot(self):
         calls = self._hal_calls()
@@ -582,15 +667,14 @@ class TestCompensation(_Base):
         self.assertEqual(r, {"ok": True})
 
     def test_on_whatever_poll_sees_the_change(self):
-        # Codex R748 MT-I206 for the HAL message too: switched off, tilted or
+        # Codex R748 MT-I206 for the HAL message too: switched off or
         # unhomed, seen by ANY poll of the write thread — no message after
         # it. A PIN: green before the window too (two polls, the second
         # decides and nothing reads after it); the window makes it hold by
         # construction (test_a_held_window_covers_the_admission)
         raw = link_fixture.raw_status(current().stat)
-        enabled, position, homed = raw.enabled, raw.actual_position, raw.homed
+        enabled, homed = raw.enabled, raw.homed
         changes = (("off", lambda: setattr(raw, "enabled", False)),
-                   ("tilted", lambda: setattr(raw, "actual_position", (0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0))),
                    ("unhomed", lambda: setattr(raw, "homed", (0,) * 16)))
         calls = self._hal_calls()
 
@@ -598,7 +682,7 @@ class TestCompensation(_Base):
             calls.clear()
             gateway._comp_open = gateway._comp_owed = None
             self.reader.snapshot(**COMP_OFF)
-            raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
+            raw.enabled, raw.homed = enabled, homed
             real, box = raw.poll, {"polls": 0, "at": None}
 
             def poll(*a, **k):
@@ -626,11 +710,11 @@ class TestCompensation(_Base):
     def test_on_with_a_change_during_the_declarations_read(self):
         # Codex R749 (b) for the HAL message: the declaration is unread (its
         # [KINS] read fails, read again at every decision) and the machine is
-        # switched off, tilted or unhomed DURING the write thread's first such
+        # switched off or unhomed DURING the write thread's first such
         # read — the image is taken after it and refuses. At 344258dc the
         # INI's name took the image before the read (MT-I209's class).
         raw = link_fixture.raw_status(current().stat)
-        enabled, position, homed = raw.enabled, raw.actual_position, raw.homed
+        enabled, homed = raw.enabled, raw.homed
         raw.ini_filename = "/x/machine.ini"
         self.addCleanup(setattr, gateway, "_kins_decl_cache", gateway._kins_decl_cache)
         calls = self._hal_calls()
@@ -653,11 +737,10 @@ class TestCompensation(_Base):
                 return []
         for what, change in (("unchanged", None),
                              ("off", lambda: setattr(raw, "enabled", False)),
-                             ("tilted", lambda: setattr(raw, "actual_position", (0.0, 0.0, 0.0, 5.0) + (0.0,) * 5)),
                              ("unhomed", lambda: setattr(raw, "homed", (0,) * 16))):
             with self.subTest(what):
                 calls.clear()
-                raw.enabled, raw.actual_position, raw.homed = enabled, position, homed
+                raw.enabled, raw.homed = enabled, homed
                 gateway._kins_decl_cache = None
                 gateway._comp_open = gateway._comp_owed = None
                 self.reader.snapshot(**COMP_OFF)

@@ -31,17 +31,19 @@ class _Hal(dict):
 class Component:
     """`steps`: called once per loop, in turn; the component stops after the last."""
 
-    def __init__(self, tmp_path, monkeypatch, *args, linear_units=1.0):
+    def __init__(self, tmp_path, monkeypatch, *args, linear_units=1.0, axis_mask=0b111, kinematics="trivkins coordinates=XYZ"):
         self.file, self.hal, self.now = tmp_path / "probe-results.txt", _Hal(), [1000]
         self.stat = types.SimpleNamespace(poll=lambda: None, task_state=4, linear_units=linear_units,
-                                          actual_position=(0.0,) * 9, tool_offset=(0.0,) * 9, interp_state=1, paused=False)
+                                          actual_position=(0.0,) * 9, tool_offset=(0.0,) * 9, interp_state=1, paused=False,
+                                          axis_mask=axis_mask, ini_filename="/x/machine.ini")
+        self.kinematics = kinematics        # an exception: the INI cannot be read
         # webui-safety's pins: what the watchdog wrote of the gateway's last message
         self.number, self.want, self.halted = 0, 0, False
         self.pins = {"webui-safety.compensation-number": lambda: self.number, "webui-safety.compensation-map": lambda: self.want,
                      "webui-safety.compensation-halted": lambda: self.halted}
         hal = types.SimpleNamespace(component=lambda _n: self.hal, get_value=lambda name: self.pins[name](), HAL_BIT=0, HAL_IN=0, HAL_OUT=0, HAL_FLOAT=0, HAL_S32=0, HAL_U32=0)
         monkeypatch.setitem(sys.modules, "hal", hal)
-        monkeypatch.setitem(sys.modules, "linuxcnc", types.SimpleNamespace(stat=lambda: self.stat, STATE_ON=4, INTERP_IDLE=1, INTERP_PAUSED=3))
+        monkeypatch.setitem(sys.modules, "linuxcnc", types.SimpleNamespace(stat=lambda: self.stat, ini=self.ini, STATE_ON=4, INTERP_IDLE=1, INTERP_PAUSED=3))
         monkeypatch.setattr(sys, "argv", ["compensation.py", str(self.file), "linear", *args])
         src = open(SOURCE).read().replace("signal.signal(", "(lambda *_a: None)(")
         entry = "comp = Compensation()\ncomp.run()\n"
@@ -49,6 +51,12 @@ class Component:
         self.mod = types.ModuleType("compensation")
         exec(compile(src[:-len(entry)], SOURCE, "exec"), self.mod.__dict__)
         self.said = io.StringIO()
+
+    def ini(self, path):
+        assert path == "/x/machine.ini"
+        if isinstance(self.kinematics, Exception):
+            raise self.kinematics
+        return types.SimpleNamespace(find=lambda s, k: self.kinematics if (s, k) == ("KINS", "KINEMATICS") else None)
 
     def write(self, text):
         self.file.write_text(text)
@@ -422,6 +430,39 @@ def test_the_grid_is_made_once_for_one_file_and_method(comp):
     c.run(on(c), lambda: seen.append(c.hal["grid-version"]), off(c), on(c), lambda: seen.append(c.hal["grid-version"]),
           off(c), lambda: c.write(MACHINE + OTHER), on(c), lambda: seen.append(c.hal["grid-version"]))
     assert seen == [1, 1, 2]
+
+
+@pytest.mark.parametrize("kinematics", ["trivkins coordinates=XYZ", "trivkins", None, "", "trivkins kinstype=BOTH", "xyzac-trt-kins sparm=identityfirst",
+                                        "xyzacb_trsrn", "5axiskins", "somekins", OSError("no file")])
+@pytest.mark.parametrize("mask", [0b111, 0b101, 0b1111, 0b10111, 0b100111, 0b101111, 0b111000111, 0])
+def test_a_map_only_where_nothing_can_tilt_by_the_gateway_s_own_rule(comp, mask, kinematics):
+    """Operator 2026-12-27: a rotary axis, kinematics that switch, or one of
+    the two not read - no ON, whoever asks; an OFF is answered as ever. The
+    gateway closes the way there by status_runtime.can_tilt: the two agree."""
+    import gateway_util
+    import status_runtime
+    read = not isinstance(kinematics, Exception)
+    may = not status_runtime.can_tilt(mask, read and gateway_util.kins_marker_policy(gateway_util.parse_kins_config(kinematics, [])) != "ignore", read)
+    for args in ((), ("legacy",)):
+        c, seen = comp(*args, axis_mask=mask, kinematics=kinematics), []
+        c.write(MACHINE + PLANE)
+
+        def look():
+            seen.append((c.hal["three-axis"], c.hal["enable-out"], c.hal["on-count"] > 0, c.hal["on-done"] == c.number))
+        c.run(on(c), look, off(c), look)
+        assert seen == [(may, may, may, True), (may, 0, may, True)]
+        assert (c.hal["counts"] == 0) and ("3-axis machines only" in c.said.getvalue()) is not may
+
+
+def test_kinematics_that_could_not_be_read_are_read_again(comp):
+    c, seen = comp(kinematics=OSError("not yet")), []
+    c.write(MACHINE + PLANE)
+
+    def there():
+        c.kinematics = "trivkins"
+    c.run(lambda: None, lambda: seen.append(c.hal["three-axis"]), there, lambda: seen.append(c.hal["three-axis"]))
+    assert seen == [False, True]
+    assert c.said.getvalue().count("kinematics not read") == 1
 
 
 def test_the_old_reading_only_when_it_is_asked_for(comp):

@@ -117,7 +117,7 @@ def _holds(cond, hal, names=None):
     """The routine's condition as the interpreter reads it, over these pins."""
     py = re.sub(r"#<_hal\[([^\]]+)\]>", lambda m: repr(float(hal[m[1]])), cond)
     py = re.sub(r"#<(\w+)>", lambda m: repr(float((names or {})[m[1]])), py)
-    for a, b in (("ABS[", "abs["), (" NE ", " != "), (" GT ", " > "), (" OR ", " or "), ("[", "("), ("]", ")")):
+    for a, b in (("ABS[", "abs["), (" NE ", " != "), (" EQ ", " == "), (" GT ", " > "), (" OR ", " or "), ("[", "("), ("]", ")")):
         py = py.replace(a, b)
     return bool(eval(py, {"__builtins__": {}, "abs": abs}))
 
@@ -132,6 +132,10 @@ def test_the_routine_proves_each_row_uncompensated():
     # before anything is changed or moved, behind a wait that ends the reading ahead
     assert not any(re.match(r"[GMTSF]\d", ln) for ln in lines[:begin])
     assert lines[begin + 1] == "M66 E0 L0" and "(ABORT," in lines[begin + 4]
+    # and there: only where the compensation itself would switch on
+    three = re.fullmatch(r"o\d+ if (\[.*\])", lines[begin + 6])[1]
+    assert [_holds(three, {"compensation.three-axis": pin}) for pin in (0, 1)] == [True, False]
+    assert "(ABORT," in lines[begin + 7] and lines[begin + 9] == "o111 endif"
     # the count first, then whether it is off; at a row the other way round
     assert lines[begin + 2] == "#<ons> = #<_hal[compensation.on-count]>"
     assert lines[ask + 2].index("eoffset-enable") < lines[ask + 2].index("on-count")

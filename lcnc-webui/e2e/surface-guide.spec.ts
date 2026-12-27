@@ -56,6 +56,29 @@ test("opens where the work stands: another tool, the probe, a map", async ({ pag
   await expect(step(page, "5 Cut").getByRole("img", { name: "needs attention" }), "a cutter over a scanned part, the compensation off").toBeVisible();
 });
 
+test("where the tool can tilt: said before anything is probed, and the way out of an ON by hand", async ({ page }) => {
+  await openLayout(page, PROFILES[1]!, VIEWPORTS[0]!);
+  const comp = (on: boolean | null) => ctl({ op: "status_delta", data: { can_tilt: true, eoffset_enabled: on, eoffset_z: on ? -0.4 : 0 } });
+  await comp(false);
+  await side(page).getByRole("tab", { name: "Probing", exact: true }).click();
+  await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
+  await expect(side(page).getByText("Surface map: 3-axis machines only", { exact: true })).toBeVisible();
+  await expect(side(page).getByRole("tablist", { name: "Surface map steps" })).toHaveCount(0);
+  await expect(button(page, "Disable")).toBeDisabled();
+  await page.getByRole("radio", { name: "A C", exact: true }).click();
+  const turn = page.getByRole("button", { name: "A+", exact: true });
+  await expect(turn).toBeEnabled();
+  await comp(null);
+  await expect(turn).toBeDisabled();
+  await comp(true);
+  await expect(turn, "Z moves under a map that does not turn with it").toBeDisabled();
+  await ctl({ op: "clearCmds" });
+  await button(page, "Disable").click();
+  await expect.poll(async () => (await cmds("set_compensation")).map(c => c.enable)).toEqual([false]);
+  await comp(false);
+  await expect(turn).toBeEnabled();
+});
+
 test("a press opens a step and sends nothing; the focus stays in the view", async ({ page }) => {
   await open(page, { tool_number: 99 });
   await expect(chosen(page)).toContainText("2 Zero");

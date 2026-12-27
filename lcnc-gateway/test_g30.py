@@ -142,6 +142,8 @@ class _G30Case(unittest.TestCase):
         current().stat.interp_state = linuxcnc.INTERP_IDLE
         current().stat.position = (10.0, 20.0, -5.0, 725.0, 0.0, -370.0, 0.0, 0.0, 0.0)
         current().stat.inpos, current().stat.current_vel = True, 0.0     # the machine stands
+        from reader_fixture import COMP_OFF, ReaderStandIn
+        ReaderStandIn(self, gateway, COMP_OFF)      # a machine that can tilt: known to be off
         for name, value in (("_resolve_var_file_path", lambda: self.path),
                             ("_g30_limits", lambda: {"X": (-250.0, 250.0), "Y": (-70.0, 70.0),
                                                      "Z": (-400.0, 0.0), "A": (-100.0, 50.0)}),

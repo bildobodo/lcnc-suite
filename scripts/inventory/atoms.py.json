@@ -593,6 +593,9 @@
      "id": "status:data.call_level"
     },
     {
+     "id": "status:data.can_tilt"
+    },
+    {
      "id": "status:data.comp_grid_version"
     },
     {
@@ -771,7 +774,8 @@
      "id": "status:data.rotary_abc"
     },
     {
-     "id": "status:data.rotary_at_zero"
+     "id": "status:data.rotary_at_zero",
+     "unread": true
     },
     {
      "id": "status:data.rotation_xy"

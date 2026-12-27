@@ -55,6 +55,11 @@ class MachineState:
     #: gate, not the open one — the machine is built in exactly one place
     #: (policy_state_from_payload), which always sets it.
     rotary_at_zero: bool = False
+    #: The machine can tilt or turn the tool against the work: a rotary axis is
+    #: configured, or its kinematics switch, or one of the two is not read
+    #: (status_runtime.can_tilt). A surface map moves machine Z alone: it is
+    #: for machines that cannot (operator 2026-12-27). True unless said.
+    can_tilt: bool = True
     #: Kinematics-mode inputs for the touch-off gates (2026-08-30). Every
     #: field defaults to the CLOSED reading: an unknown kins on a switchable
     #: machine, an unknown fixture, no active plane, a table not known to be
@@ -223,8 +228,9 @@ _R_EOFFSET_KNOWN: Requirement = (lambda s: s.eoffset_enabled is not None,
 _R_NO_EOFFSET: Requirement = (lambda s: s.eoffset_enabled is False,
                  "Surface compensation on — switch it off first")
 _R_G92_CLEAN: Requirement = (lambda s: s.g92_xyz_clean, "G92 offset active — run G92.1 first")
-_R_ROTARY_ZERO: Requirement = (lambda s: s.rotary_at_zero,
-                  "Rotary not at 0 — surface maps are 3-axis only")
+#: Scan and compensation ON: only where nothing can tilt (operator 2026-12-27).
+THREE_AXIS_ONLY = "Surface map: 3-axis machines only"
+_R_THREE_AXIS: Requirement = (lambda s: not s.can_tilt, THREE_AXIS_ONLY)
 _R_RUNNING: Requirement = (lambda s: s.is_running, "No program running")
 #: A program that stands at the compensation's question goes on by its answer
 #: alone: a plain Resume would measure with the compensation on (the routine
@@ -233,6 +239,25 @@ COMP_HALTED = "Answer the compensation question first"
 _R_NO_COMP_HALT: Requirement = (lambda s: s.comp_ask not in ("measure", "again"), COMP_HALTED)
 COMP_COMING = "Compensation switching on — wait, or switch it off"
 _R_COMP_SETTLED: Requirement = (lambda s: not s.comp_coming, COMP_COMING)
+#: No ON gets there through this gateway or the component; a pin set by hand
+#: does. Where the tool can tilt, nothing starts or goes on under it: provably
+#: off, and none on its way (Codex R828 on Q828-1).
+_FLAT_OR_OFF: Tuple[Requirement, ...] = tuple(
+    ((lambda s, rule=rule: not s.can_tilt or rule(s)), why)
+    for rule, why in (_R_EOFFSET_KNOWN, _R_NO_EOFFSET, _R_COMP_SETTLED))
+
+
+def tilt_comp_refusal(s: "MachineState") -> Optional[str]:
+    """Why nothing may start or go on here: a compensation not known to be off
+    on a machine that can tilt. None = nothing against it. Pure."""
+    return next((why for ok, why in _FLAT_OR_OFF if not ok(s)), None)
+
+
+#: The jog keeps X, Y and Z under one where the frame is certainly the
+#: machine's own (homed, identity): Z must get away from the work. A rotary
+#: axis never (gateway _start_jogs_admitted), a joint jog neither.
+_R_JOG_COMP: Tuple[Requirement, ...] = tuple(
+    ((lambda s, ok=ok: ok(s) or (s.is_homed and semantic_kins(s) == 0)), why) for ok, why in _FLAT_OR_OFF)
 _R_COMP_ASKED: Requirement = (lambda s: s.comp_ask in ("end", "back") or (s.comp_ask is not None and s.is_paused),
                  "No compensation question open")
 _R_NOT_PAUSED: Requirement = (lambda s: not s.is_paused, "Program already paused")
@@ -467,12 +492,12 @@ def step_refusal(s: MachineState) -> Optional[str]:
     kinematics included (button gates BG-09: the stranded Plane-kins state
     refused Cycle Start and let Step through). Pure."""
     if s.is_paused:
-        return None if _R_NO_COMP_HALT[0](s) else COMP_HALTED
+        return COMP_HALTED if not _R_NO_COMP_HALT[0](s) else tilt_comp_refusal(s)
     if not s.is_idle:
         return "Program running — pause first to step"
     if not s.is_homed:
         return _R_HOMED[1]
-    return kins_runnable(s) or (None if _R_COMP_SETTLED[0](s) else COMP_COMING)
+    return kins_runnable(s) or (None if _R_COMP_SETTLED[0](s) else COMP_COMING) or tilt_comp_refusal(s)
 
 
 def machine_frame_required(s: MachineState) -> Optional[str]:
@@ -684,40 +709,40 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # no NEW jog while homing runs (Codex R219 BG-35): motion rejects it
     # (command.c v2.9.4:785/853), and a booked jog's stop would cancel the
     # homing; an unread homing state opens nothing. The stops stay open.
-    "jog":      _BASE + _IDLE + (_R_HOMING_KNOWN, _R_NOT_HOMING, _R_HOMED_OR_JOINT_JOG, _R_JOG_KINS),
+    "jog":      _BASE + _IDLE + (_R_HOMING_KNOWN, _R_NOT_HOMING, _R_HOMED_OR_JOINT_JOG, _R_JOG_KINS) + _R_JOG_COMP,
     "override": _BASE,
     # Every class an interpreter start goes by waits for the compensation's ON
     # to be settled (surface map, Codex R825 MT-I315).
-    "ready":    _BASE + _IDLE + (_R_HOMED, _R_COMP_SETTLED),
+    "ready":    _BASE + _IDLE + (_R_HOMED, _R_COMP_SETTLED) + _FLAT_OR_OFF,
     # Program start (Cycle Start / run-from-line): `ready` plus the
     # kinematics-runnable rule above — a stranded Plane-kins state (post-M2)
     # must not start a program in the tilted frame (2026-09-03).
-    "run":      _BASE + _IDLE + (_R_HOMED, _R_RUNNABLE, _R_COMP_SETTLED),
+    "run":      _BASE + _IDLE + (_R_HOMED, _R_RUNNABLE, _R_COMP_SETTLED) + _FLAT_OR_OFF,
     # G53-moving routines (go-to Home/G30, tool change / toolsetter, probing
     # cycles): identity kinematics only — see machine_frame_required.
-    "machineFrame": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_COMP_SETTLED),
+    "machineFrame": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_COMP_SETTLED) + _FLAT_OR_OFF,
     # G30 Capture (operator P4): machineFrame AND the machine stands — the
     # current position is what gets taken over.
     "g30Capture": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_MOTION_KNOWN, _R_STILL)
                   + _G30_SYNCH,
     # G30 Save (BG-13): machineFrame and a confirming synch is possible.
-    "g30Write": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME) + _G30_SYNCH,
+    "g30Write": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME) + _G30_SYNCH + _FLAT_OR_OFF,
     # The confirmed G30 READ (BG-13): it synchs the interpreter (no motion) —
     # no power or homing term, closed only where the synch is refused (ON +
     # AUTO) and named so.
     "parameterRead": (_R_ARMED,) + _IDLE + (_R_TASK_MODE_KNOWN, _R_READ_POSSIBLE),
     # The → Zero button: Machine frame (subroutine) or Plane frame (retract
     # along the tool axis, then X0 Y0 in the plane); TCP refuses.
-    "goZero":   _BASE + _IDLE + (_R_HOMED, _R_GOZERO, _R_COMP_SETTLED),
+    "goZero":   _BASE + _IDLE + (_R_HOMED, _R_GOZERO, _R_COMP_SETTLED) + _FLAT_OR_OFF,
     # The Plane jog frame radio (set_kins_mode 2): TWP machine, plane
     # defined, head aligned — see plane_frame_check. Machine/TCP stay on
     # `ready` like the MDI remap they run.
-    "planeFrame": _BASE + _IDLE + (_R_HOMED,) + _PLANE_FRAME_RULES,
+    "planeFrame": _BASE + _IDLE + (_R_HOMED,) + _PLANE_FRAME_RULES + _FLAT_OR_OFF,
     # Stops need no arm (button gates BG-08: arm authorizes NEW machine
     # effects; E-Stop was already `always`). Pause interrupts a running
     # sequence — AUTO or MDI; resuming it is new motion and needs arm.
     "pause":    (_R_INTERP_KNOWN, _R_RUNNING, _R_NOT_PAUSED),
-    "resume":   _BASE + (_R_INTERP_KNOWN, _R_PAUSED, _R_NO_COMP_HALT),
+    "resume":   _BASE + (_R_INTERP_KNOWN, _R_PAUSED, _R_NO_COMP_HALT) + _FLAT_OR_OFF,
     # Step out of a pause continues; from idle it is a START (BG-09).
     "step":     _BASE + (_R_INTERP_KNOWN, _R_STEP),
     "abort":    (),
@@ -743,18 +768,17 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # twp_capture_check above.
     "twpCapture": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + _TWP_CAPTURE_RULES,
     # May the operator START surface-map work — probe a new map, or switch
-    # compensation ON? `probe` plus "the tool is normal to the mapped surface
-    # and the map's grid is aligned to the work". Deliberately NOT the gate on
-    # set_compensation itself: that command must stay usable in the DISABLE
-    # direction while tilted, which is the safe direction. The UI uses this
+    # compensation ON? `probe` on a machine that cannot tilt. Deliberately NOT
+    # the gate on set_compensation itself: that command must stay usable in
+    # the DISABLE direction everywhere, which is the safe one. The UI uses this
     # class for the ON affordance and the scan button; the backend enforces it
-    # handler-side (require_no_rotary_tilt) and inside surface_scan.ngc, which
-    # also covers an operator typing the MDI by hand.
-    "surfaceComp": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + (_R_ROTARY_ZERO,),
+    # handler-side (_comp_on_refusal), and the component for whoever comes by
+    # another way: it switches nothing on, and surface_scan.ngc asks its pin.
+    "surfaceComp": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + (_R_THREE_AXIS,),
     # The scan itself: + no G92 X/Y/Z. The routine cancels G92 before it moves
     # (surface_scan.ngc), so a grid laid out under one is scanned beside where
     # the page drew it (Codex R829 MT-I328). An unread G92 refuses too.
-    "surfaceScan": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + (_R_ROTARY_ZERO, _R_G92_CLEAN),
+    "surfaceScan": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + (_R_THREE_AXIS, _R_G92_CLEAN),
     # Program / macro maintenance (button gates BG-14): armed and the
     # interpreter KNOWN idle — no E-Stop or power term, the files are not the
     # machine. The commit adds what the snapshot cannot see (gateway

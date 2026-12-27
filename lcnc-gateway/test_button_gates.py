@@ -38,7 +38,7 @@ def state(**over) -> MachineState:
     base = dict(
         armed=True, is_estop=False, is_enabled=True, is_homed=True,
         is_idle=True, is_running=False, is_paused=False, eoffset_enabled=False,
-        rotary_at_zero=True, kins_switchable=False, kins_type=None, g5x_index=1,
+        rotary_at_zero=True, can_tilt=False, kins_switchable=False, kins_type=None, g5x_index=1,
         twp_active=False, a_at_zero=True, interp_known=True, tool_change_pending=False,
     )
     base.update(over)
@@ -438,7 +438,7 @@ class TestStepHandlerChecksTheStartRule(_Handlers):
         # start re-reads it — TestStartChecksTheControllerNow)
         gateway._kins_is_switchable = lambda: True
         gateway._twp_capable = lambda: True
-        publish_reader(self, gateway, {"kins_type": 2.0, "twp_active": 0})
+        publish_reader(self, gateway, {"kins_type": 2.0, "twp_active": 0, "z_eoffset_enable": False})
 
     def test_auto_step_from_idle_refused_on_a_stranded_plane(self):
         self._strand_now()
@@ -536,7 +536,7 @@ class TestStartChecksTheControllerNow(_Handlers):
     def run_case(self, cmd, stale, current_kins, **snapshot):
         gateway._kins_is_switchable = lambda: True
         gateway._twp_capable = lambda: True
-        publish_reader(self, gateway, {"kins_type": current_kins, "twp_active": False, "twp_defined": False},
+        publish_reader(self, gateway, {"kins_type": current_kins, "twp_active": False, "twp_defined": False, "z_eoffset_enable": False},
                        stale=stale)
 
         async def mode(value, force=False, admit=None):
@@ -647,7 +647,7 @@ def _trace_probe(*_a, **_k):
 class TestStartAfterPreparation(_Handlers):
     def setUp(self):
         super().setUp()
-        self.now = {'kins_type': 0.0, 'twp_active': False}
+        self.now = {'kins_type': 0.0, 'twp_active': False, 'z_eoffset_enable': False}
         gateway._kins_is_switchable = lambda: True
         gateway._twp_capable = lambda: True
         publish_reader(self, gateway, self.now)
@@ -822,7 +822,7 @@ class TestStartWriteQueue(_Handlers):
         current().stat.g5x_index = 1
         gateway._shared_status = _payload(kins_type=0.0, twp_active=False,
                                                g5x_index=1, reader_fresh=True)
-        self.now = {'kins_type': 0.0, 'twp_active': False}
+        self.now = {'kins_type': 0.0, 'twp_active': False, 'z_eoffset_enable': False}
         gateway._kins_is_switchable = lambda: True
         gateway._twp_capable = lambda: True
         publish_reader(self, gateway, self.now)

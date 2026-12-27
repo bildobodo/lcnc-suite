@@ -120,12 +120,11 @@ export type Permissions = {
    *  decision 2026-08-31), no rotary/G92 offsets. One button: G69 → G68.3
    *  at the tool tip → no-move G53.1 P0. Backend: twp_capture_check. */
   twpCapture: boolean;
-  /** surfaceComp: probe + every rotary parked at zero — may START surface-map
-   *  work (scan a new map, switch compensation ON). The map is a machine-Z
-   *  shim applied after kinematics, valid only with the tool normal to the
-   *  mapped surface and the grid aligned to the work. NOT the gate on the
-   *  compensation toggle itself: turning comp OFF while tilted is the safe
-   *  direction and stays available under `ready`. */
+  /** surfaceComp: probe + a machine that cannot tilt — may START surface-map
+   *  work (scan a new map, switch compensation ON). The map moves machine Z
+   *  alone: no rotary axis, no kinematics that switch (operator 2026-12-27).
+   *  NOT the gate on the compensation toggle itself: OFF is the safe direction
+   *  and stays available everywhere. */
   surfaceComp: boolean;
   /** surfaceScan: surfaceComp + no G92 X/Y/Z — the scan's routine cancels G92,
    *  so a grid laid out under one is scanned beside where it was drawn. */

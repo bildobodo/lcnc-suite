@@ -3,7 +3,7 @@
 // homed, or without a declaration, nothing changes.
 import "./testGlobals";
 import { describe, it, expect } from "vitest";
-import { AXIS_NOT_DECLARED, DIAGONAL_BEFORE_HOMING, jogAxisJoint, jogAxisRefusal, jogDiagonalRefusal, jointJogActive, jointJogNote, type JointJog } from "./jointJog";
+import { AXIS_NOT_DECLARED, DIAGONAL_BEFORE_HOMING, jogAxisJoint, jogAxisRefusal, jogDiagonalRefusal, jointJogActive, jointJogNote, turnRefusal, type JointJog } from "./jointJog";
 import { isMoveOffDirection, jogDirectionRefusal, jogDiagonalRefusalSl, softLimitBanner, softLimitRefusal,
   LIMITS_UNREAD_ALL, type LimitStateEntry, type MoveOffState } from "./jointJog";
 
@@ -13,6 +13,20 @@ const XYYZ: JointJog = {
   axes: [{ letter: "X", joint: 0, reason: null }, { letter: "Y", joint: null, reason: GANTRY },
          { letter: "Z", joint: 3, reason: null }],
 };
+
+describe("a compensation switched on by hand where an axis turns", () => {
+  it("closes the rotary axes alone, by their place among the axes there are", () => {
+    for (const on of [true, null, undefined]) {
+      expect(["X", "Z", "C"].map((_, i) => turnRefusal(["X", "Z", "C"], i, on) !== null)).toEqual([false, false, true]);
+      expect(turnRefusal(["X", "Y", "Z"], 2, on)).toBeNull();
+      expect(turnRefusal(["X", "C"], 1, on), "no Z, nothing to compensate").toBeNull();
+      expect(turnRefusal(["X", "Y", "Z", "A"], -1, on)).toBeNull();
+    }
+    expect(turnRefusal(["X", "Y", "Z", "A"], 3, false)).toBeNull();
+    expect(turnRefusal(["X", "Y", "Z", "A"], 3, true)).toMatch(/switch it off/);
+    expect(turnRefusal(["X", "Y", "Z", "A"], 3, null)).toMatch(/unknown/);
+  });
+});
 
 describe("jogging before homing", () => {
   it("is active only before homing and where the machine declares it", () => {
