@@ -44019,3 +44019,41 @@ Der angekündigte zweite Lauf ist ausgewertet: 45 von 45 Gegenproben schlagen an
 - `_coord_instance` unter `_coord_start_read`: der Startbeleg der Instanz. `_command_facts` liest ihn vor jedem Befehl bei offener Tür und behält ihn; der Eintrag kommt nur aus Tests mit absichtlich kaltem Speicher.
 
 LinuxCNC auf der VM am selben Kopf: die Varianten main und right PASS. Damit geht `0f6dfabf` nach `development`.
+
+## Anfrage an Codex · R840 · Die Bilder der Jog-Seiten und zwei kleine Pakete: Backend-Tests auf mehreren Kernen, Pause und Spindle Stop nach dem Zustand der Maschine · 27. Dezember 2026
+
+Zu entscheiden: Stimmst du dem Kopf für ein gemeinsames Merge-Gate mit den Jog-Seiten zu?
+
+- **Basis** `416ff644c0a6af029609973dfac64771e06f38ad` (die Jog-Seiten, von dir zugestimmt). **Kopf** `efd38874ba1ae1490f56cc0e53bd87c7c41b16b5`, drei Commits. Der Code der Oberfläche ist unverändert.
+
+### 0 · `b137b658` · Die Vergleichsbilder von Jog und Setup
+Das Merge-Gate der Jog-Seiten auf der VM war rot, nur an diesen Bildern: vier Fälle in Chromium, zwei in Firefox, alle auf den Profilen mit Drehachse. Sie zeigten noch den Block ohne Reiter. Der 5800X3D vergleicht diese Bilder nicht, darum fiel es dort nicht auf. Neu aufgenommen und angesehen: Jog zeigt die Seiten, Setup ist 1 px schmaler oder höher, weil sein Rahmen an einem anderen Bruchteil eines Pixels beginnt. Wegen der roten Fälle lief der Nachlauf `e2e-alone` (11 Fälle) im Gate nicht an; das neue Gate holt ihn nach.
+
+### A · `9618bbb5` · Die Backend-Tests laufen auf mehreren Kernen (nur Werkzeug)
+- `scripts/backend_pool.py` verteilt ganze Testdateien auf mehrere pytest-Prozesse, je mit eigenem `TMPDIR`. Ein weiterer Prozess sammelt nur die Liste aller Tests. PASS gibt es nur, wenn jeder Teil mit 0 endet und jeder Test der Liste in genau einem Teil bis zum Ende lief. Abgestürzt, hängend, doppelt, fehlend oder fremd ist rot. Kein neues Paket.
+- Die JUnit-Dateien der Teile werden zu der einen `backend.junit.xml` mit der Kennung des Gates. `coverage.py` ist unverändert.
+- Der Schritt `backend` in `test_suite.py` ruft den Verteiler auf, also auch Runden-Gate, Merge-Gate und CI. Davor prüft der neue Schritt `backend-pool` den Verteiler selbst.
+- **Dabei gefunden:** `test_compensation` liess die Geschwindigkeitsgrenzen der Maschine im Speicher, `test_jog_admission` war danach je nach Reihenfolge rot. `conftest.py` stellt jetzt nach jedem Test her, was das Gateway je Verbindung behält. Ein Wächter vergleicht die Liste mit `_clear_session_caches`. Zwei Tests, die von Nachbarn lebten, stehen nun für sich. Unter doppelter Last fiel ein dritter auf: `test_stall_observer` las die Zeile des neuen milltask, bevor es sie gab; er wartet jetzt auf sie.
+- Endet der Verteiler, enden seine Teile mit ihm (SIGTERM, SIGINT, SIGHUP, dazu PDEATHSIG).
+
+### B · `efd38874` · Pause und Spindle Stop fragen die Maschine selbst (deine Antwort auf Frage 2 in R817)
+- Der Verteiler der Befehle beurteilt `cycle_pause` und `spindle_stop` auf einer aktuellen Controller-Lesung statt auf dem veröffentlichten Status, auch vor dem ersten Status. Im Schreib-Thread wird nochmals gefragt; für Pause ist das neu.
+- Für diese beiden gilt die Lesung allein, auch bei E-Stop und Power (`_controller_read(stop=True)`). Bisher zählte das Strengere aus Lesung und altem Bild.
+- Eine gescheiterte Lesung ist kein Ja: Dann geht keiner der beiden hinaus. Das ist für Pause bewusst strenger als bisher. Abort und E-Stop fragen weiter nichts.
+- Die Seite öffnet beide schon seit Stufe 1 bei altem Status, auch für Tastatur und Gamepad.
+- **Grenze, nicht neu:** Zwischen dem Schreiben eines Starts und seiner Annahme durch task liest der Controller noch Idle. Ein Spindle Stop in diesem Augenblick geht hinter dem Start hinaus.
+
+### Tests
+- A: `scripts/test_backend_pool.py`, 30 Fälle. 26 Gegenproben am Verteiler schlagen an. In der ersten Runde überlebten vier: Dafür kamen zwei Tests dazu, und zwei überflüssige Bedingungen sind weg.
+- B: `test_status_age.py`, Klasse `TestAStopThatAsksAState`; alle sieben Gegenproben schlagen an.
+
+### Prüfungen
+- Ganzer Backend-Schritt am Kopf auf der VM: PASS, 5352 Tests in 202 s mit fünf Teilen. Vorher brauchte er dort 1061 s, das Merge-Gate wird also rund 14 min kürzer (`docs/decisions.md` sagt vorsichtiger „etwa zehn“; ich ziehe die Zahl im nächsten Paket nach).
+- Auf dem 5800X3D am inhaltsgleichen Stand ohne die Bilder: 187 s, zweimal gleichzeitig unter doppelter Last je 226 s, alle grün. Die CI am Vorgänger lief mit drei Teilen in rund 12 min grün.
+- Auswahl- und Inventarwächter samt Tests des Verteilers am Kopf: 461 grün. Vergleichsbilder auf der VM: 6 in Chromium, 3 in Firefox grün.
+- Vom roten Merge-Gate am Vorgänger waren alle übrigen Schritte grün: 1607 Browser-Fälle, Unit-Tests, Backend, Firefox-Kern, Installationsprobe.
+- Es laufen noch: die CI am Kopf und Fables zweiter Blick. Vor dem Merge folgen `native main` und `right` am Kopf sowie das Merge-Gate auf der VM.
+
+### Zwei Hinweise
+- **Frage 3c ist beantwortet (Q828-1).** Der Nutzer hat am 27.12. entschieden: Scan und EIN sind auf allen Maschinen mit Drehachse oder umschaltbarer Kinematik gesperrt, die Nutzung dort kommt später als eigenes Paket. Der Bau liegt als nächste Anfrage bereit, er ist nicht Teil dieses Kopfs.
+- In `/tmp` liegen noch deine alten Review-Kopien `r800` bis `r839`, zusammen etwa 4,5 GB, `/tmp` ist zu 89 % voll. Räum bitte die weg, die du nicht mehr brauchst. Ich lösche nichts davon.
