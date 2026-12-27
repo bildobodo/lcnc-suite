@@ -35,7 +35,7 @@ from comp_ask import CompAsks  # noqa: E402
 from reader_fixture import COMP_OFF, keeps_sending  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
 from test_command_policy import state  # noqa: E402
-from link_fixture import current, shown_now  # noqa: E402
+from link_fixture import current, shown_now, work_frame  # noqa: E402
 from test_button_gates import _payload, _RecordingCmd  # noqa: E402
 from test_g30 import _G30Case  # noqa: E402
 from test_jog_lease_gateway import JC, JS, TestClient, _Lease, _Ws  # noqa: E402
@@ -950,7 +950,7 @@ class TestRunFromLine(_Right):
         super().setUp()
         keeps_sending(self, gateway)
         st = current().stat
-        st.tool_in_spindle, st.tool_offset = 5, (0, 0, 45.7, 0, 0, 0, 0, 0, 0)
+        work_frame(st, tool_in_spindle=5, tool_offset=(0.0, 0.0, 45.7) + (0.0,) * 6)
         st.position = (0.0, 0.0, -100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         st.task_state = linuxcnc.STATE_ON
 

@@ -17,7 +17,7 @@ import fake_linuxcnc  # noqa: E402
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gateway_util  # noqa: E402
-from link_fixture import connect_fake, current, load_program, use  # noqa: E402
+from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from reader_fixture import ReaderStandIn  # noqa: E402
 
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
@@ -39,14 +39,6 @@ class _Stat:
     def poll(self):
         if self._script:
             self.__dict__.update(self._script.pop(0))
-
-
-def work_frame(stat, **over):
-    """A work system as every real STAT names one: G54 at zero, not turned —
-    and the tool in the spindle."""
-    for name, value in {**dict(tool_in_spindle=0, g5x_index=1, g5x_offset=(0.0,) * 9, g92_offset=(0.0,) * 9, tool_offset=(0.0,) * 9,
-                               rotation_xy=0.0), **over}.items():
-        setattr(stat, name, value)
 
 
 class _SeqHarness(unittest.IsolatedAsyncioTestCase):

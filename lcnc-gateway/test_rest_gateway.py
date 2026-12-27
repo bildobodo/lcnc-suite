@@ -24,7 +24,7 @@ import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import gateway_util  # noqa: E402
 from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, MACHINE_BUSY  # noqa: E402
-from link_fixture import connect_fake, current  # noqa: E402
+from link_fixture import connect_fake, current, work_frame  # noqa: E402
 import test_admission_fields as fields  # noqa: E402
 import test_coord_gateway as coord  # noqa: E402
 import test_g30 as g30  # noqa: E402
@@ -650,6 +650,7 @@ class TestRunFromLinesSpindle(start._StartCoord):
     def setUp(self):
         super().setUp()
         self.st = self.conn.stat
+        work_frame(self.st)
         cmd = self.ctl.conn.cmd
         self.sent = []
         for name in ("spindle", "auto", "mode"):

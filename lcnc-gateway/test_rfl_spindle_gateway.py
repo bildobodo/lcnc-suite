@@ -25,7 +25,7 @@ import test_write_right as wire  # noqa: E402
 from coord_fixture import with_poller  # noqa: E402
 from reader_fixture import ReaderStandIn  # noqa: E402
 import link_fixture  # noqa: E402
-from link_fixture import FakeConnection, swap_connection  # noqa: E402
+from link_fixture import FakeConnection, swap_connection, work_frame  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 import ws_fanout  # noqa: E402
 
@@ -50,8 +50,7 @@ class _Spin(start._StartCoord):
         self.sent = []                       # spindle directions, "auto", MDI lines
         self.st.joint = tuple({"homing": 0} for _ in range(9))
         self.st.inpos, self.st.current_vel = True, 0.0
-        self.st.g5x_index, self.st.rotation_xy, self.st.g5x_offset, self.st.g92_offset = 1, 0.0, (0.0,) * 9, (0.0,) * 9
-        self.st.tool_in_spindle, self.st.tool_offset = 0, (0.0,) * 9
+        work_frame(self.st)
         self.obeys = True                    # the spindle does as told, at once
         self.at_spindle = lambda: None       # after the start's effect, in its write's thread
         self.at_auto = lambda: None

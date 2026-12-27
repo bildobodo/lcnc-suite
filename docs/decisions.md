@@ -13664,6 +13664,8 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What is not held.** The stored values of a work system that is not active yet: LinuxCNC names only the active one's. Changed before the entry line switches to it, they are what the program would meet in a plain start too.
 
+A measurement routine of one's own must leave the work frame as it found it: ends it in another fixture, with a G92 or a rotation, the run stops behind it. The shipped routines touch the tool and its length alone.
+
 **What it needs.** The gateway and `hal_reader.py` of the same version. With an older reader a run from line with a retract says "Z position not read — start again".
 
 **Tests.** `test_rfl_guard.py`: on, at the top already, upwards, cut short, read before the question, not read, no number, no Z; the text changed during either wait; a reading behind its time; Z, X/Y or the tool changed before each write. `test_watchdog_compensation.py`: the reader's bracket.

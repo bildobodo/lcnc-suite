@@ -13,7 +13,7 @@ from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
-from link_fixture import connect_fake, current, load_program, use  # noqa: E402
+from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, INTERP_READING, MODE_AUTO  # noqa: E402
 from linuxcnc import MODE_MANUAL, MODE_MDI  # noqa: E402
 import settings_store  # noqa: E402
@@ -306,6 +306,7 @@ class TestProgramStartSync(unittest.TestCase):
         # AUTO mode switch too, not only to the start after it — a section
         # saved after the early check leaves the task mode and nothing runs
         current().stat.task_mode = linuxcnc_mode_mdi = gateway.linuxcnc.MODE_MDI
+        work_frame(current().stat)
         basis = gateway._toolsetter_basis()
         saved = gateway._program_start_refusal
 
