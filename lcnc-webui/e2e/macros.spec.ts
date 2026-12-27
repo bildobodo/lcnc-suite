@@ -536,7 +536,7 @@ test("a tap on a row selects it for Run; its name is one Tab stop whose keys sel
   // packet takes the permissions back, the shortcuts shown active, the jog
   // observed while the key is held
   await ctl({ op: "quiet", on: true });
-  await ctl({ op: "status_delta", data: { homed: [1, 1, 1], permissions: { jog: true, ready: true, run: true, machineFrame: true, toolMeasure: true, goZero: true, idle: true, probe: true,
+  await ctl({ op: "status_delta", data: { homed: [1, 1, 1], permissions: { jog: true, ready: true, run: true, machineFrame: true, probeCycle: true, toolMeasure: true, goZero: true, idle: true, probe: true,
     setup: true, sourceWrite: true, toolTableWrite: true, armed: true, always: true, abort: true, safety: true, override: true, zero: true,
     armEnable: true, estopReset: true, programLoad: true } } });
   await ctl({ op: "raw", frame: { type: "settings_init", settings: { macros: { macros: [] }, macroBar: { bar: ["park"] }, keyboard: { jogEnabled: true, buttonsEnabled: true,
@@ -684,7 +684,7 @@ test("one action row: Run and Abort left, More right; its panel, its keys, and a
   // packet takes the permissions back, the shortcuts shown active, the jog
   // observed while the key is held
   await ctl({ op: "quiet", on: true });
-  await ctl({ op: "status_delta", data: { homed: [1, 1, 1], permissions: { jog: true, ready: true, run: true, machineFrame: true, toolMeasure: true, goZero: true, idle: true, probe: true,
+  await ctl({ op: "status_delta", data: { homed: [1, 1, 1], permissions: { jog: true, ready: true, run: true, machineFrame: true, probeCycle: true, toolMeasure: true, goZero: true, idle: true, probe: true,
     setup: true, sourceWrite: true, toolTableWrite: true, armed: true, always: true, abort: true, safety: true, override: true, zero: true,
     armEnable: true, estopReset: true, programLoad: true } } });
   await ctl({ op: "raw", frame: { type: "settings_init", settings: { macros: { macros: [] }, keyboard: { jogEnabled: true, buttonsEnabled: true,

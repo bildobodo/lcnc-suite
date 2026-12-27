@@ -845,6 +845,40 @@ class TestRotaryAtZero(unittest.TestCase):
         self.assertFalse(status_runtime.rotary_at_zero(canonical, self.XYZAC))
 
 
+class TestHeadAndTable(unittest.TestCase):
+    """Probing asks how the HEAD stands; the table's own axes are proven apart
+    (rotary_sides) and only say for which angle a zero holds."""
+    XYZ, XYZAC, XYZABC = 0b111, 0b101111, 0b111111
+    AT = {"zero": [0.0, 0.0, 0.0], "A": [10.0, 0.0, 0.0], "B": [0.0, 10.0, 0.0], "C": [0.0, 0.0, 90.0], "A+C": [10.0, 0.0, 90.0]}
+
+    def test_every_axis_that_is_no_table_axis_has_to_stand_at_zero(self):
+        for mask, tables, upright in ((self.XYZAC, "AC", {"zero", "A", "C", "A+C"}), (self.XYZAC, "C", {"zero", "C"}),
+                                      (self.XYZAC, "A", {"zero", "A"}), (self.XYZAC, "", {"zero"}),
+                                      (self.XYZABC, "A", {"zero", "A"}), (self.XYZ, "", set(self.AT))):
+            for name, abc in self.AT.items():
+                if mask == self.XYZAC and name == "B":
+                    continue                    # it has none
+                with self.subTest(mask=mask, tables=tables, at=name):
+                    self.assertIs(status_runtime.head_upright(abc, mask, frozenset(tables)), name in upright)
+
+    def test_an_angle_not_read_is_not_upright(self):
+        for abc in (None, [float("nan"), 0.0, 0.0]):
+            self.assertIsNone(status_runtime.head_upright(abc, self.XYZAC, frozenset("C")))
+            self.assertFalse(status_runtime.table_turned(abc, self.XYZAC, frozenset("AC")))
+        for mask in (None, 0):
+            self.assertIsNone(status_runtime.head_upright([0.0] * 3, mask, frozenset()))
+            self.assertFalse(status_runtime.table_turned([10.0] * 3, mask, frozenset("A")))
+        # the table's own angle is not asked for: it closes nothing
+        self.assertTrue(status_runtime.head_upright([float("nan"), 0.0, 0.0], self.XYZAC, frozenset("A")))
+
+    def test_the_table_is_turned(self):
+        for tables, turned in (("AC", {"A", "C", "A+C"}), ("C", {"C", "A+C"}), ("", set())):
+            for name in ("zero", "A", "C", "A+C"):
+                with self.subTest(tables=tables, at=name):
+                    self.assertIs(status_runtime.table_turned(self.AT[name], self.XYZAC, frozenset(tables)), name in turned)
+        self.assertFalse(status_runtime.table_turned([0.0, 0.0, 360.0], self.XYZAC, frozenset("C")), "a whole turn is none")
+
+
 class TestWhatIsInZ(unittest.TestCase):
     """The two readings of an external offset: its enable, and what Z carries
     (Codex R842 MT-I350, MT-I352)."""

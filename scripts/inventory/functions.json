@@ -476,7 +476,7 @@
              "routine:probe_left_*=1", "routine:probe_right_*=1", "routine:probe_top_*=4",
              "routine:probe_corner_*=4", "routine:probe_rect_*=3", "routine:probe_round_*=3",
              "routine:probe_ridge_*=2", "routine:probe_valley_*=4", "routine:probe_z_*=1", "status:probe_results",
-             "status:data.probe_*=2", "status:data.probed_position", "status:data.probing", "setting:probe.*=29"],
+             "status:data.probe_*=2", "status:data.probed_position", "status:data.probing", "status:data.table_turned", "ini:DISPLAY/WEBUI_TABLE_AXES", "setting:probe.*=29"],
    "feature": {"switch": "probing", "roles": {
     "control:ProbePanel.vue|MachineBtn:probeCell|@click=run*Probe(op)*=5": "switched",
     "control:ProbePanel.vue|MachineInput:probeParam|*=5": "helper",
@@ -503,6 +503,8 @@
     "status:data.probe_*=2": "readable",
     "status:data.probed_position": "readable",
     "status:data.probing": "readable",
+    "status:data.table_turned": "readable",
+    "ini:DISPLAY/WEBUI_TABLE_AXES": "readable",
     "setting:probe.*=29": "readable"
    }},
    "statements": [
@@ -517,7 +519,7 @@
     {"id": "S8", "kind": "Daten", "text": "Auto Zero und Set Rotation wirken nur, wo eine Routine sie liest: #3031 ist außer bei den acht Winkelroutinen immer 0. Die Tabelle steht gegen die Routinendateien.", "applies": ["alle"], "evidence": [{"layer": "unit", "file": "probeRoutines.test.ts", "title": "every probe routine reads the mode, the eight angle routines the rotation"}, {"layer": "unit", "file": "probeJob.test.ts", "title": "Auto Zero and Set Rotation go out only where they act"}]}
    ]},
   {"id": "F-PROBECAL", "area": "antasten", "name": "Taster kalibrieren",
-   "atoms": ["control:ProbePanel.vue|MachineBtn:probeCell|@click=runCalProbe*=4",
+   "atoms": ["control:ProbePanel.vue|MachineBtn:calCell|@click=runCalProbe*=4",
              "control:ProbePanel.vue|MachineRadio:probeParam|*=3",
              "control:ProbePanel.vue|MachineBtn:probeReset|*=1",
              "control:ProbePanel.vue|MachineBtn:dialogCancel|*=1",
@@ -525,7 +527,7 @@
              "control:ProbePanel.vue|MachineBtn:calApply|*=1", "control:ProbePanel.vue|MachineBtn:calDiscard|*=1",
              "cmd:cal_apply", "cmd:cal_discard", "cmd:cal_reset"],
    "feature": {"switch": "probing", "roles": {
-    "control:ProbePanel.vue|MachineBtn:probeCell|@click=runCalProbe*=4": "switched",
+    "control:ProbePanel.vue|MachineBtn:calCell|@click=runCalProbe*=4": "switched",
     "control:ProbePanel.vue|MachineRadio:probeParam|*=3": "switched",
     "control:ProbePanel.vue|MachineBtn:probeReset|*=1": "switched",
     "control:ProbePanel.vue|MachineBtn:dialogCancel|*=1": "switched",
@@ -824,7 +826,7 @@
              "control:FloatingOverlays.vue|*=1", "listener:inputSession.ts:*=8", "listener:MachineInput.vue:*=2",
              "listener:FloatingOverlays.vue:*=4"]},
   {"id": "SYS-CONTROLS", "area": "system", "name": "Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe",
-   "atoms": ["buttonType:*=128", "inputDef:*=49", "control:Btn.vue|*=1", "control:MachineBtn.vue|*=1",
+   "atoms": ["buttonType:*=129", "inputDef:*=49", "control:Btn.vue|*=1", "control:MachineBtn.vue|*=1",
              "control:MachineChoice.vue|*=1", "control:MachineColor.vue|*=1", "control:MachineInput.vue|*=2",
              "control:MachineRadio.vue|*=1", "control:MachineSelect.vue|*=1", "control:MachineSlider.vue|*=1",
              "control:MachineToggle.vue|*=2", "control:ChoiceGroup.vue|*=1", "control:HelpIcon.vue|*=1",

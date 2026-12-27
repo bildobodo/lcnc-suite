@@ -9,7 +9,7 @@ import { applyClientOverlay, type MachinePermissions } from "./permissions";
 // What the backend broadcasts for a fully-ready machine (computed armed=true):
 // every machine-state gate open except pause/resume (need running/paused).
 const MACHINE_READY: MachinePermissions = {
-  idle: true, jog: true, override: true, ready: true, run: true, machineFrame: true, toolMeasure: true, goZero: true, planeFrame: true,
+  idle: true, jog: true, override: true, ready: true, run: true, machineFrame: true, probeCycle: true, toolMeasure: true, goZero: true, planeFrame: true,
   pause: false, resume: false, step: true, abort: true,
   // the spindle stop at idle; no tool change is pending
   spindleStop: true, toolChangeConfirm: false, compAnswer: false,

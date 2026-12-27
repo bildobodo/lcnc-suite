@@ -21,6 +21,8 @@ import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
 import side_read  # noqa: E402
 import gateway_util  # noqa: E402
+import command_policy  # noqa: E402
+import rotary_sides  # noqa: E402
 import linuxcnc  # noqa: E402
 import features  # noqa: E402
 from cal_runs import COUNTER_FILE, NOT_SETTLED, CalState  # noqa: E402
@@ -856,6 +858,82 @@ class TestTheOneWriterOf3032(_Base):
         self.cmd.calls.clear()
         self.assertTrue(self.probe()["ok"])
         self.assertIn("#3032=0.071200", self.cmd.mdis()[0])
+
+
+class TestTheHeadAtAProbe(_Base):
+    """Operator 2026-12-27: a cycle needs the head upright, the table may stand
+    at an angle; a calibration needs every rotary at 0. Asked at the command
+    and in each write's thread, the table axes among it."""
+    PROBE = {"3014": 99, "3015": 20}
+    CYCLES = {"probe": ("probe_z_minus_wco", PROBE, command_policy.HEAD_NOT_UPRIGHT),
+              "calibration": (ROUTINE, CAL, command_policy.ROTARY_FIRST)}
+
+    def setUp(self):
+        super().setUp()
+        self.stat.axis_mask, self.stat.joints, self.stat.homed = 0b101111, 5, (1,) * 5 + (0,) * 11
+        self.tables = rotary_sides.TableJoints()
+        self.at()
+        rows = [{"letter": L, "joint": j} for j, L in enumerate("XYZAC")]
+        for name, value in (("_table_joints", self.tables), ("_axis_joint_map", lambda *_a: {"axes": rows, "table": frozenset("AC")})):
+            p = unittest.mock.patch.object(gateway, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.tables.take(self.model("AC"))
+
+    def at(self, a=0.0, b=0.0, c=0.0):
+        self.stat.actual_position = self.stat.position = (0.0, 0.0, 0.0, a, b, c, 0.0, 0.0, 0.0)
+
+    @staticmethod
+    def model(letters):
+        """A machine whose table axes are these (joints 3 and 4 are A and C)."""
+        return {"groups": [{"id": "head", "parent": "root"}, {"id": "table", "parent": "root"}], "workGroup": "table", "toolGroup": "head",
+                "kinematics": [{"group": "table" if L in letters else "head", "joint": j, "type": "rotate"} for j, L in ((3, "A"), (4, "C"))]}
+
+    def run_one(self, what):
+        routine, vars_, _why = self.CYCLES[what]
+        self.cmd.calls.clear()
+        r = self.start(vars_, routine)
+        return r, self.cmd.mdis()
+
+    def test_a_turned_table_is_probed_and_not_calibrated_on(self):
+        self.at(a=10.0, c=90.0)
+        r, sent = self.run_one("probe")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(sent[-1], "O<probe_z_minus_wco> CALL")
+        self.cycle(interp_state=linuxcnc.INTERP_IDLE, state=linuxcnc.RCS_DONE, exec_state=2)
+        r, sent = self.run_one("calibration")
+        self.assertEqual((r["ok"], r["error"], sent), (False, command_policy.ROTARY_FIRST, []))
+
+    def test_with_the_axis_in_the_head_neither_goes(self):
+        self.tables.take(self.model("C"))
+        self.at(a=10.0)
+        for what, (_routine, _vars, why) in self.CYCLES.items():
+            r, sent = self.run_one(what)
+            self.assertEqual((r["ok"], r["error"], sent), (False, why, []), what)
+
+    def test_a_model_that_takes_an_axis_away_reaches_the_next_write(self):
+        """Codex R845: judged with A as the table's, a new model says it is the
+        head's before the routine is called."""
+        self.at(a=10.0)
+
+        def taken(text):
+            self.tables.take(self.model("C"))
+        with unittest.mock.patch.object(self.cmd, "on_mdi", taken):
+            r = self.send({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": self.PROBE})
+        self.assertEqual((r["ok"], r["error"]), (False, command_policy.HEAD_NOT_UPRIGHT), r)
+        self.assertEqual(len(self.cmd.mdis()), 1, self.cmd.mdis())
+        self.assertFalse(self.cmd.mdis()[0].startswith("O<"))
+
+    def test_an_axis_turned_behind_the_command_reaches_the_next_write(self):
+        self.tables.take(self.model("C"))
+        for what, (routine, vars_, why) in self.CYCLES.items():
+            with self.subTest(what):
+                self.at()
+                self.cmd.calls.clear()
+                with unittest.mock.patch.object(self.cmd, "on_mdi", lambda _t: self.at(a=10.0)):
+                    r = self.send({"cmd": "probe_run", "routine": routine, "vars": vars_})
+                self.assertEqual((r["ok"], r["error"]), (False, why), r)
+                self.assertEqual([t for t in self.cmd.mdis() if t.startswith("O<")], [])
 
 
 class TestAStoppedAngleProbe(_Base):

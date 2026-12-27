@@ -1979,7 +1979,8 @@ function fire(payload: WsCommand, gate?: keyof Permissions, cooldownMs?: number)
 }
 
 function onRunProbe({ vars, macro }: { vars: Record<string, number>; macro: string }) {
-  void fireJob("Probe", { cmd: "probe_run", routine: macro, vars }, "machineFrame");
+  // a calibration cycle needs every rotary at 0, a probing cycle the head upright
+  void fireJob("Probe", { cmd: "probe_run", routine: macro, vars }, macro.startsWith("probe_cal_") ? "toolMeasure" : "probeCycle");
 }
 function onRunSurface(vars: Record<string, number>) {
   void fireJob("Surface scan", { cmd: "surface_scan_run", vars }, "surfaceScan");
@@ -2779,6 +2780,7 @@ watch(viewerGcode, (newGcode) => {
               :surfaceState="surfaceState"
               :surfaceLayerVisible="viewerLayers.surface"
               :canTilt="st.can_tilt === true"
+              :tableTurned="st.table_turned === true"
               @toggleSurfaceLayer="(on: boolean) => { viewerLayers.surface = on; viewerRef?.setLayerVisible?.('surface', on); saveViewerDefaults({ ...loadViewerDefaults(), layers: { ...loadViewerDefaults().layers, surface: on } }); }"
               @abort="fire({ cmd: 'abort' }, 'abort')"
               @simTrip="send({ cmd: 'simulate_probe_trip' })"

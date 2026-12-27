@@ -56,6 +56,8 @@ const props = defineProps<{
   /** A rotary axis or kinematics that switch (backend `can_tilt`): no surface
    *  map here — said before anything is probed for one. */
   canTilt: boolean;
+  /** A table axis stands off zero (backend `table_turned`). */
+  tableTurned: boolean;
   /** The side pane is narrow: the procedure is chosen by App's select in the
    *  tab bar instead of this grid (design wave D3, DR decision). */
   narrow?: boolean;
@@ -413,6 +415,7 @@ function fmtR(key: string): string {
     <!-- The procedure grid (pinned, four columns — design wave D3) -->
     <TabNav v-if="!narrow" v-model="probeView" :tabs="views" label="Probing procedure" id-base="probe" :columns="4" />
     <div v-if="heldNote" class="statusNote warn" role="status">{{ heldNote }}</div>
+    <div v-if="tableTurned && autoZero && PROBE_SWITCHES[probeView].autoZero" class="statusNote" data-note="table-turned">Zero holds for this table angle only</div>
 
     <div class="stack-sections probePanel scroll-thin fade-scroll" role="tabpanel" :id="tabIds('probe', probeView).panel"
          :aria-labelledby="narrow ? undefined : tabIds('probe', probeView).tab" :aria-label="narrow ? probeViewLabel : undefined">
@@ -712,7 +715,7 @@ function fmtR(key: string): string {
       <!-- Round calibration: buttons + diameter -->
           <div class="calBtnPair">
             <div class="stack-micro">
-              <MachineBtn type="probeCell" class="gridCell" data-probe-op="probe_cal_round_pocket" title="Round hole — edge start" aria-label="Round hole — edge start" @click="runCalProbe('probe_cal_round_pocket')">
+              <MachineBtn type="calCell" class="gridCell" data-probe-op="probe_cal_round_pocket" title="Round hole — edge start" aria-label="Round hole — edge start" @click="runCalProbe('probe_cal_round_pocket')">
                 <svg viewBox="0 0 80 80" class="gridIcon">
                   <path d="M0 0H80V80H0Z M40 18a22 22 0 1 0 0 44a22 22 0 1 0 0-44Z" fill-rule="evenodd" class="workpiece" />
                   <circle cx="5" cy="40" r="3" class="probeTip" />
@@ -726,7 +729,7 @@ function fmtR(key: string): string {
               <span class="label-muted calCaption" aria-hidden="true">Round hole<br />edge start</span>
             </div>
             <div class="stack-micro">
-              <MachineBtn type="probeCell" class="gridCell" data-probe-op="probe_cal_round_boss" title="Round boss — above centre" aria-label="Round boss — above centre" @click="runCalProbe('probe_cal_round_boss')">
+              <MachineBtn type="calCell" class="gridCell" data-probe-op="probe_cal_round_boss" title="Round boss — above centre" aria-label="Round boss — above centre" @click="runCalProbe('probe_cal_round_boss')">
                 <svg viewBox="0 0 80 80" class="gridIcon">
                   <circle cx="40" cy="40" r="22" class="workpiece" />
                   <polygon points="40,18 35,9 45,9" class="arrowHead" />
@@ -753,7 +756,7 @@ function fmtR(key: string): string {
       <!-- Rect calibration: buttons + x/y width -->
           <div class="calBtnPair">
             <div class="stack-micro">
-              <MachineBtn type="probeCell" class="gridCell" data-probe-op="probe_cal_square_pocket" title="Rect pocket — edge start" aria-label="Rect pocket — edge start" @click="runCalProbe('probe_cal_square_pocket')">
+              <MachineBtn type="calCell" class="gridCell" data-probe-op="probe_cal_square_pocket" title="Rect pocket — edge start" aria-label="Rect pocket — edge start" @click="runCalProbe('probe_cal_square_pocket')">
                 <svg viewBox="0 0 80 80" class="gridIcon">
                   <path d="M0 0H80V80H0Z M15 15H65V65H15Z" fill-rule="evenodd" class="workpiece" />
                   <circle cx="5" cy="40" r="3" class="probeTip" />
@@ -767,7 +770,7 @@ function fmtR(key: string): string {
               <span class="label-muted calCaption" aria-hidden="true">Rect pocket<br />edge start</span>
             </div>
             <div class="stack-micro">
-              <MachineBtn type="probeCell" class="gridCell" data-probe-op="probe_cal_square_boss" title="Rect boss — above centre" aria-label="Rect boss — above centre" @click="runCalProbe('probe_cal_square_boss')">
+              <MachineBtn type="calCell" class="gridCell" data-probe-op="probe_cal_square_boss" title="Rect boss — above centre" aria-label="Rect boss — above centre" @click="runCalProbe('probe_cal_square_boss')">
                 <svg viewBox="0 0 80 80" class="gridIcon">
                   <rect x="15" y="15" width="50" height="50" class="workpiece" />
                   <polygon points="40,15 35,6 45,6" class="arrowHead" />

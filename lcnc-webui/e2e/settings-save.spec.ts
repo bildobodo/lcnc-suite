@@ -214,7 +214,7 @@ test("a refused probe value: a probe, a calibration and a scan later no save, no
     if (i === 0) await expect(side.locator('[data-section-line="probe"]')).toHaveText("Probe settings not saved — the defaults apply");
     // the button itself: closed, it sits in a wrapper that takes its class
     const cell = view === "Surface" ? side.getByRole("button", { name: "Start Scan", exact: true })
-      : side.getByRole("tabpanel").locator('button[data-control="probeCell"]').first();
+      : side.getByRole("tabpanel").locator(`button[data-control="${view === "Calibrate" ? "calCell" : "probeCell"}"]`).first();
     await expect(cell).toBeEnabled();
     await cell.scrollIntoViewIfNeeded();
     const box = (await cell.boundingBox())!;

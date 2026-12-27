@@ -902,6 +902,18 @@
      "id": "control:ProbePanel.vue|MachineBtn:calApply|@click=calDecide('cal_apply')"
     },
     {
+     "id": "control:ProbePanel.vue|MachineBtn:calCell|@click=runCalProbe('probe_cal_round_boss')"
+    },
+    {
+     "id": "control:ProbePanel.vue|MachineBtn:calCell|@click=runCalProbe('probe_cal_round_pocket')"
+    },
+    {
+     "id": "control:ProbePanel.vue|MachineBtn:calCell|@click=runCalProbe('probe_cal_square_boss')"
+    },
+    {
+     "id": "control:ProbePanel.vue|MachineBtn:calCell|@click=runCalProbe('probe_cal_square_pocket')"
+    },
+    {
      "id": "control:ProbePanel.vue|MachineBtn:calDiscard|@click=calDecide('cal_discard')"
     },
     {
@@ -921,18 +933,6 @@
      "family": [
       "op in bossGrid"
      ]
-    },
-    {
-     "id": "control:ProbePanel.vue|MachineBtn:probeCell|@click=runCalProbe('probe_cal_round_boss')"
-    },
-    {
-     "id": "control:ProbePanel.vue|MachineBtn:probeCell|@click=runCalProbe('probe_cal_round_pocket')"
-    },
-    {
-     "id": "control:ProbePanel.vue|MachineBtn:probeCell|@click=runCalProbe('probe_cal_square_boss')"
-    },
-    {
-     "id": "control:ProbePanel.vue|MachineBtn:probeCell|@click=runCalProbe('probe_cal_square_pocket')"
     },
     {
      "id": "control:ProbePanel.vue|MachineBtn:probeCell|@click=runGridProbe(op)",
@@ -2095,6 +2095,9 @@
     },
     {
      "id": "buttonType:calApply"
+    },
+    {
+     "id": "buttonType:calCell"
     },
     {
      "id": "buttonType:calDiscard"

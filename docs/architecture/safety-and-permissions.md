@@ -2806,3 +2806,24 @@ Tests: `test_last_screen.py` (the rule alone; whole connections on a real socket
 ### The chain's second end: `motion.enable` (VM fault test, Codex R578/R579, 2026-12-05)
 
 The final signal `webui-estop-final` drives `iocontrol.0.emc-enable-in` AND `motion.enable`. The first makes task E-Stop the machine — only while task's main loop runs (emctaskmain.cc handles the aux E-Stop there). The second is read by the motion controller in the servo thread (control.c:786, "motion stopped by enable input": motion stops, the amplifiers are disabled, the machine goes off) and needs no task. Found because a command send to a task that does not echo holds the GIL for up to 5 s (emcmodule.cc `emcSendCommand`, EMC_COMMAND_TIMEOUT; M9): with milltask stopped by SIGSTOP during a 10 mm/s move, the latch dropped 1 s after the UI E-Stop, yet `motion-enabled` and `amp-enable-out` stayed TRUE and the axis ran on 11 s until task resumed; with the second end netted, the axis stopped in the same sample as the latch, task still stopped, and nothing restarted after SIGCONT. Guard: `test_estop_chain_hal.py` (the final signal reaches both ends; nothing else in the shipped hallib drives `motion.enable`). A machine HAL with its own chain nets ITS final signal (the operator's machine: `estop-ext`, 2026-12-05).
+
+## Rotary axes off zero: probing and measuring (operator 2026-12-27)
+
+- **A tool is measured** (`toolMeasure`) with every configured rotary axis at 0 alone; `tool_touch_off.ngc` asks the
+  same for itself, for a program's M600 passes no gate.
+- **A probing cycle** (`probe_run`, class `probeCycle`) needs the HEAD upright: every rotary axis at 0 that is not a
+  proven table axis (`status_runtime.head_upright`; whole turns count as 0, unread is no 0). The table may stand at
+  an angle. The status says so (`table_turned`), and Probing with Auto Zero on has the line "Zero holds for this
+  table angle only".
+- **The four calibration cycles** (`cal_runs.CAL_ROUTINES`) go by `CALIBRATION_GATE` = `toolMeasure`: a ring on a
+  tilted table gives a wrong radius. The handler picks the class before it builds the admission and carries it to
+  the call.
+- **What proves a table axis** (`rotary_sides.py`): the INI names it (`[DISPLAY] WEBUI_TABLE_AXES`, a line that is
+  partly wrong is not believed) AND every machine model loaded since the start turns the work with that joint and
+  nothing of the tool. A gantry letter has no single joint and is none. The set of joints only shrinks
+  (`TableJoints`, taken under its lock: models are read in viewer threads); it is empty before the first model and,
+  after one that could not be read, until the gateway starts again. Each change is traced (`policy.table_joints`).
+  `_table_axes()` puts INI and model together at every question, so a model that takes an axis away reaches the next
+  write of a job under way. No question reads a file.
+- **Limit.** The routines ask nothing themselves: the interpreter does not know which axis carries the head. Called
+  over MDI or from a program they run as before.

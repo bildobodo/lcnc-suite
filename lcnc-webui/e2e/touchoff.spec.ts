@@ -21,7 +21,7 @@ const frameOption = (page: Page, v: number) =>
 const PERMS_ALL = {
   idle: true, jog: true, override: true, ready: true, run: true, pause: false,
   resume: false, step: true, abort: true, spindleStop: true, probe: true, zero: true,
-  machineFrame: true, toolMeasure: true, goZero: true, planeFrame: true,
+  machineFrame: true, probeCycle: true, toolMeasure: true, goZero: true, planeFrame: true,
   touchoff: true, touchoffRotary: true, twpCapture: true,
   surfaceComp: true, surfaceScan: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true, armed: true, always: true,
   // button gates D
@@ -123,9 +123,9 @@ test.describe('strip layout', () => {
           homed: profile.axes.map(() => 0),
           homed_joints: profile.axes.map(() => false),
           permissions: { ...PERMS_ALL, jog: !profile.kins, touchoff: false,
-            touchoffRotary: false, machineFrame: false, toolMeasure: false, goZero: false, twpCapture: false },
+            touchoffRotary: false, machineFrame: false, probeCycle: false, toolMeasure: false, goZero: false, twpCapture: false },
           permission_reasons: Object.fromEntries(['jog', 'touchoff', 'touchoffRotary',
-            'machineFrame', 'toolMeasure', 'goZero', 'twpCapture'].map(gate => [gate, 'Home all axes first'])),
+            'machineFrame', 'probeCycle', 'toolMeasure', 'goZero', 'twpCapture'].map(gate => [gate, 'Home all axes first'])),
         } });
         await expect(setup.getByRole('button', { name: 'Home All', exact: true })).toBeEnabled();
         await expect(setup.getByRole('button', { name: 'Home Z', exact: true })).toBeEnabled();

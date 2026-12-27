@@ -1,0 +1,121 @@
+"""Where the proven table axes come from in the gateway: the INI line of the
+Link and every machine model loaded (rotary_sides), put together anew at each
+question."""
+import json
+import unittest
+import unittest.mock
+
+import test_command_dispatch as td  # noqa: F401 - the fake binding first, then gateway
+import gateway
+import rotary_sides
+from link_fixture import connect_fake, current
+
+XYZAC = 0b101111
+
+
+class TestTableAxes(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir, self.traces = Path(d.name), []
+        for target, name, value in ((gateway, "_table_joints", rotary_sides.TableJoints()), (gateway, "MACHINE_DIR", self.dir),
+                                    (gateway, "_machine_cfg", {}), (gateway, "_machine_cfg_mtime", None),
+                                    (gateway, "_config_warning_active", False), (gateway, "_config_warning_reason", ""),
+                                    (gateway, "_axis_joint_cache", None),
+                                    (gateway._trace, "emit", lambda tag, **kw: self.traces.append((tag, kw)))):
+            p = unittest.mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def link(self, *lines):
+        said = dict(line.split(" = ") for line in lines)
+
+        class Ini:
+            def find(self, section, key):
+                return said.get(key) if section == "DISPLAY" else "xyzac-trt-kins" if key == "KINEMATICS" else None
+
+            def findall(self, _section, _key):
+                return []
+        p = unittest.mock.patch.object(gateway, "_ini_open", lambda _path: Ini())
+        p.start()
+        self.addCleanup(p.stop)
+        connect_fake(self)
+        st = current().stat
+        st.ini_filename, st.joints, st.axis_mask = "/x/mill.ini", 5, XYZAC
+        gateway._axis_joint_cache = None
+
+    def loads(self, table="AC", text=None):
+        """machine.json, as the viewer's thread reads it."""
+        model = {"groups": [{"id": "head", "parent": "root"}, {"id": "table", "parent": "root"}], "workGroup": "table", "toolGroup": "head",
+                 "kinematics": [{"group": "table" if L in table else "head", "joint": j, "type": "rotate"} for j, L in ((3, "A"), (4, "C"))]}
+        (self.dir / "machine.json").write_text(json.dumps(model) if text is None else text)
+        gateway._load_machine_config()
+
+    def said(self, tag):
+        return [kw for t, kw in self.traces if t == tag]
+
+    BOTH = ("WEBUI_JOINT_AXES = X Y Z A C", "WEBUI_TABLE_AXES = A C")
+
+    def test_the_ini_and_the_model_name_them(self):
+        self.link(*self.BOTH)
+        self.assertEqual(gateway._table_axes(), frozenset(), "no model yet")
+        self.loads()
+        self.assertEqual(gateway._table_axes(), {"A", "C"})
+        self.assertEqual(gateway._decl_facts()["table_axes"], {"A", "C"})
+        self.assertEqual(gateway._NO_DECL_FACTS.keys(), gateway._decl_facts().keys())
+
+    def test_without_a_line_or_the_joint_order_there_is_none(self):
+        for lines in (self.BOTH[:1], self.BOTH[1:]):
+            with self.subTest(lines):
+                self.link(*lines)
+                self.loads()
+                self.assertEqual(gateway._table_axes(), frozenset())
+        self.assertEqual(self.said("policy.table_axes_invalid"), [])
+
+    def test_a_line_that_is_wrong_is_none_and_said(self):
+        self.link(self.BOTH[0], "WEBUI_TABLE_AXES = A B")
+        self.loads()
+        self.assertEqual(gateway._table_axes(), frozenset())
+        self.assertEqual(len(self.said("policy.table_axes_invalid")), 1)
+
+    def test_a_model_edited_meanwhile_takes_away_and_never_gives_back(self):
+        self.link(*self.BOTH)
+        self.loads()
+        self.loads("C")
+        self.assertEqual(gateway._table_axes(), {"C"})
+        self.loads()
+        self.assertEqual(gateway._table_axes(), {"C"})
+        self.assertEqual([(t["before"], t["joints"]) for t in self.said("policy.table_joints")], [(None, [3, 4]), ([3, 4], [4])])
+
+    def test_a_broken_or_missing_model_closes_until_the_restart(self):
+        for how in ("broken", "missing"):
+            with self.subTest(how):
+                gateway._table_joints = rotary_sides.TableJoints()
+                self.traces.clear()
+                self.link(*self.BOTH)
+                self.loads()
+                if how == "broken":
+                    self.loads(text="{")
+                else:
+                    (self.dir / "machine.json").unlink()
+                    gateway._load_machine_config()
+                self.assertEqual(gateway._table_axes(), frozenset())
+                self.assertEqual(self.said("policy.table_joints")[-1]["joints"], [])
+                self.assertEqual(self.said("policy.table_joints")[-1]["level"], "warn")
+                self.loads()
+                self.assertEqual(gateway._table_axes(), frozenset())
+
+    def test_the_question_reads_no_file(self):
+        """The status cycle and a write's thread ask it."""
+        self.link(*self.BOTH)
+        self.loads()
+        self.assertEqual(gateway._table_axes(), {"A", "C"})
+        with unittest.mock.patch.object(gateway, "_ini_open", side_effect=AssertionError("a file")), \
+                unittest.mock.patch.object(gateway, "_load_machine_config", side_effect=AssertionError("a file")):
+            self.assertEqual(gateway._table_axes(), {"A", "C"})
+
+
+if __name__ == "__main__":
+    unittest.main()

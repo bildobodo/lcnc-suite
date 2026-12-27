@@ -152,7 +152,7 @@ from gateway_util import (
     PROV_UNKNOWN_KINS,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, needs_rest, command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, COMMAND_GATES, STATELESS_GATES, kins_runnable, measure_refusal, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
+from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, needs_rest, command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, kins_runnable, measure_refusal, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -179,6 +179,7 @@ import arming as _arming
 from rfl_spindle import Image as SpindleImage, Record as SpindleRecord, SpindleBook, image_of as spindle_image_of
 import jog_lease as _jog_lease_mod
 import soft_limit as _sl
+import rotary_sides                   # which rotary axes carry the table (probing)
 import surface_map as _surface_map
 import scan_run as _scan_runs
 import comp_ask as _comp_ask
@@ -1202,7 +1203,8 @@ def _read_joint_map(ini_filename: Any, joints: Any, axis_mask: Any) -> Optional[
     (gateway_util.axis_joint_rows: a gantry letter, an axis without a joint, a
     count that differs close their rows) — plus each joint's MAX_VELOCITY and
     span ([JOINT_n] MAX_LIMIT − MIN_LIMIT) and each axis' span ([AXIS_L]).
-    {axes: [{letter, joint, reason, max_vel, joint_span, axis_span}], reason}.
+    {axes: [{letter, joint, reason, max_vel, joint_span, axis_span}], reason,
+    table: the letters of `[DISPLAY] WEBUI_TABLE_AXES`}.
     None: no INI named yet, or it cannot be read."""
     if not ini_filename:
         return None
@@ -1232,17 +1234,23 @@ def _read_joint_map(ini_filename: Any, joints: Any, axis_mask: Any) -> Optional[
                                    "axis_span": axis_spans.get(L)} for L in axes], "reason": why}
         if letters is None:
             letters = trivkins_coordinates(ini.find("KINS", "KINEMATICS"))
+        table_line = ini.find("DISPLAY", "WEBUI_TABLE_AXES")
     except Exception as e:  # noqa: BLE001 - unreadable is the closed reading
         _trace.emit_exc("policy.axis_joint_map_unreadable", e)
         return None
     rows, why = axis_joint_rows(letters, joints, axes)
+    try:
+        table = rotary_sides.parse_table_axes(table_line, axes)
+    except ValueError as e:
+        _trace.emit("policy.table_axes_invalid", level="warn", error=str(e)[:80])
+        table = frozenset()
     for r in rows:
         j = r["joint"]
         r["max_vel"] = max_vels[j] if j is not None and j < len(max_vels) else None
         r["joint_span"] = joint_spans[j] if j is not None and j < len(joint_spans) else None
         r["axis_span"] = axis_spans.get(r["letter"])
     _trace.emit("policy.axis_joint_map", level="info", reason=why, axes=[(r["letter"], r["joint"]) for r in rows])
-    return {"axes": rows, "reason": why}
+    return {"axes": rows, "reason": why, "table": table}
 
 
 def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_status: linuxcnc.stat,
@@ -4685,6 +4693,7 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     get_coord_without_homing=lambda: _coord_without_homing(),
     get_spindle_before_homing=lambda: _spindle_before_homing(),
     get_joint_jog_before_homing=lambda: _joint_jog_facts()["enabled"],
+    get_table_axes=lambda: _table_axes(),
     # The reader-derived policy inputs count only while it is fresh (BG-12).
     get_reader_fresh=lambda: not _hal_bridge.reader_is_stale(),
     # Home / Unhome per axis (package 3a F-HOME.S2b; late-bound: defined below)
@@ -14496,6 +14505,10 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
             # it would zero #3032 behind the active record's back
             return {"ok": False, "error": _features.OFFSET_REFUSAL}
         purpose = "calibration" if routine in CAL_ROUTINES else "probe"
+        if purpose == "calibration":        # the dispatcher asked the probing class
+            why = _controller_gate_refusal(CALIBRATION_GATE, armed)
+            if why:
+                return {"ok": False, "error": why}
         vars_to_set, line = msg.get("vars"), f"O<{routine}> CALL"
     elif cmd == "surface_scan_run":
         purpose, vars_to_set, line = "surface", msg.get("vars"), "O<surface_scan> CALL"
@@ -14538,7 +14551,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
     if refused:
         return refused
 
-    job_gate = COMMAND_GATES[cmd]
+    job_gate = CALIBRATION_GATE if purpose == "calibration" else COMMAND_GATES[cmd]
 
     def admit() -> Optional[str]:
         # + the command's class on a current read (admission package stage 1:
@@ -18337,6 +18350,20 @@ def get_machine_units() -> str:
         return "mm"
 
 
+#: the joints every machine model loaded so far names as the table's
+_table_joints = rotary_sides.TableJoints()
+
+
+def _take_table_joints(model: Optional[dict]) -> None:
+    """A machine model was loaded (None: it could not be): what it says about
+    the table counts from now on, for the axes' part in probing."""
+    before, now = _table_joints.take(model)
+    if before != now:
+        _trace.emit("policy.table_joints", level="info" if before is None and model is not None else "warn",
+                    joints=sorted(now), before=None if before is None else sorted(before),
+                    model=None if model is None else "read")
+
+
 def _load_machine_config() -> dict:
     """Load machine model config from machine.json, or return hardcoded defaults."""
     global _config_warning_active, _config_warning_reason
@@ -18350,6 +18377,7 @@ def _load_machine_config() -> dict:
             # the operator fixed the file; don't keep bannering the old state.
             _config_warning_active = False
             _config_warning_reason = ""
+            _take_table_joints(cfg)
             return cfg
         except Exception as e:
             # Wrong geometry is an operator-visible degraded state, not a silent
@@ -18361,6 +18389,7 @@ def _load_machine_config() -> dict:
         _trace.emit("config.machine_json_missing", level="warn", path=str(cfg_path))
         _config_warning_active = True
         _config_warning_reason = "machine.json missing — using default geometry"
+    _take_table_joints(None)
     # Fallback: hardcoded defaults (original PM-25MV setup)
     return {
         "name": "Default",
@@ -19086,6 +19115,15 @@ def _axis_joint_map(owner: Optional["Link"] = None) -> dict:
         _axis_joint_cache = amap
     _owned_store("axis_joint_map", owner, put)
     return amap
+
+
+def _table_axes() -> FrozenSet[str]:
+    """The rotary axes proven to carry the work: named by the INI (fixed for
+    the Link) and by every machine model loaded so far. Put together anew at
+    each question — kept, a model that takes an axis away would not reach the
+    write it closes."""
+    amap = _axis_joint_map()
+    return rotary_sides.table_axes(amap.get("table", frozenset()), amap["axes"], _table_joints.now())
 
 
 def _joint_jog_facts() -> dict:
@@ -20010,14 +20048,14 @@ def _decl_facts() -> Dict[str, Any]:
     return {"kins_read": _kins_are_read(), "kins_switchable": _kins_is_switchable(), "twp_capable": _twp_capable(),
             "identity_first": _identity_first(), "coord_without_homing": _coord_without_homing(),
             "spindle_before_homing": _spindle_before_homing(),
-            "joint_jog_before_homing": _joint_jog_facts()["enabled"]}
+            "joint_jog_before_homing": _joint_jog_facts()["enabled"], "table_axes": _table_axes()}
 
 
 #: for a STOP's gate, which asks none of them (test_write_window holds it):
 #: the facts unread without a file read before the stop (Codex R750 MT-I210)
 _NO_DECL_FACTS: Dict[str, Any] = {
     "kins_switchable": False, "kins_read": False, "twp_capable": False, "identity_first": False, "coord_without_homing": False,
-    "spindle_before_homing": False, "joint_jog_before_homing": False}
+    "spindle_before_homing": False, "joint_jog_before_homing": False, "table_axes": frozenset()}
 
 
 #: the gates of the stops (always, abort, pause, spindleStop)

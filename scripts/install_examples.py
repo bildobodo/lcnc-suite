@@ -36,8 +36,9 @@ RS274_SUITE_KEYS = ("OWORD_NARGS", "NO_DOWNCASE_OWORD", "ON_ABORT_COMMAND")
 # folder (package 5) is the operator's to move.
 # WEBUI_JOINT_AXES (package 3a F-HOME.S2b): an installed 5- or 6-axis copy
 # without it keeps Home per axis closed until a reinstall adds it — added
-# where missing, never replacing the operator's own
-DISPLAY_SUITE_KEYS = ("WEBUI_MACRO_DIR", "WEBUI_JOINT_AXES")
+# where missing, never replacing the operator's own. WEBUI_TABLE_AXES: without
+# it a turned table closes the probing cycles.
+DISPLAY_SUITE_KEYS = ("WEBUI_MACRO_DIR", "WEBUI_JOINT_AXES", "WEBUI_TABLE_AXES")
 # LinuxCNC's INI reader keeps 255 bytes of a line — the rest is silently
 # cut (measured 2026-10-02 with linuxcnc.ini: a 255-byte line reads whole, a
 # 256-byte one loses its last byte; the installed TWP SUBROUTINE_PATH of 246

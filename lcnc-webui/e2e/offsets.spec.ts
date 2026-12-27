@@ -113,7 +113,7 @@ test("the active fixture is named, not only tinted; a row click selects for Clea
 // and Space starts the program), the next keys stay there, the reason stands
 // once under the head, and the focus goes back to the button when the gate
 // opens. Surface compensation on: `probe` closes, jog and run stay open.
-const PERMS_ALL = Object.fromEntries(["idle", "jog", "override", "ready", "run", "machineFrame", "toolMeasure", "g30Capture", "goZero",
+const PERMS_ALL = Object.fromEntries(["idle", "jog", "override", "ready", "run", "machineFrame", "probeCycle", "toolMeasure", "g30Capture", "goZero",
   "planeFrame", "step", "abort", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture", "surfaceComp", "surfaceScan",
   "safety", "setup", "sourceWrite", "toolTableWrite", "armed", "always",
   // button gates D

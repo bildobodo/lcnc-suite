@@ -11,7 +11,7 @@ Pure, but for the lock in TableJoints."""
 from __future__ import annotations
 
 import threading
-from typing import Any, FrozenSet, Iterable, List, Mapping, Optional, Sequence
+from typing import Any, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 ROTARY = "ABC"
 NONE: FrozenSet[int] = frozenset()
@@ -79,11 +79,14 @@ class TableJoints:
         self._lock = threading.Lock()
         self._agreed: Optional[FrozenSet[int]] = None
 
-    def take(self, model: Any) -> None:
-        """A model as it was loaded; None: it could not be."""
+    def take(self, model: Any) -> Tuple[Optional[FrozenSet[int]], FrozenSet[int]]:
+        """A model as it was loaded; None: it could not be. What was agreed
+        before it (None: nothing yet) and what is now."""
         found = table_joints(model)
         with self._lock:
-            self._agreed = found if self._agreed is None else self._agreed & found
+            before = self._agreed
+            now = self._agreed = found if before is None else before & found
+        return before, now
 
     def now(self) -> FrozenSet[int]:
         return self._agreed or NONE

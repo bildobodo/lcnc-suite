@@ -48,6 +48,11 @@ export type Permissions = {
    *  frame and a rotary word swings the head at fixed XYZ joints. Backend:
    *  command_policy.machine_frame_required. */
   machineFrame: boolean;
+  /** probeCycle: machineFrame + the head upright — every rotary at 0 that is
+   *  not a proven table axis. How the table stands is the operator's matter:
+   *  the zero holds for that angle (status `table_turned`). The calibration
+   *  cycles go by toolMeasure. Backend: command_policy HEAD_NOT_UPRIGHT. */
+  probeCycle: boolean;
   /** toolMeasure: machineFrame + every rotary axis at 0 — only then is the
    *  tip where the routine's G53 moves take it. A plain tool change and an
    *  unload measure nothing: they stay machineFrame. Backend:
@@ -155,7 +160,7 @@ export type Permissions = {
 
 /** All gate names, in a stable order. */
 export const GATE_NAMES = [
-  "idle", "jog", "override", "ready", "run", "machineFrame", "toolMeasure", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame",
+  "idle", "jog", "override", "ready", "run", "machineFrame", "probeCycle", "toolMeasure", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame",
   "pause", "resume", "step",
   "abort", "spindleStop", "toolChangeConfirm", "compAnswer", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture",
   "surfaceComp", "surfaceScan", "programLoad", "modeManual", "modeCoord", "spindleManual", "armEnable", "estopReset",
@@ -170,7 +175,7 @@ export const GATE_NAMES = [
  * wrong. `jog` never had a busy term (hold-to-move).
  */
 const BUSY_GATES: ReadonlySet<keyof Permissions> = new Set([
-  "idle", "override", "ready", "run", "machineFrame", "toolMeasure", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame", "probe",
+  "idle", "override", "ready", "run", "machineFrame", "probeCycle", "toolMeasure", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame", "probe",
   "zero", "touchoff", "touchoffRotary", "twpCapture", "surfaceComp", "surfaceScan", "setup", "sourceWrite", "toolTableWrite",
   "programLoad", "modeManual", "modeCoord", "spindleManual",
 ]);

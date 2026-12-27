@@ -20,7 +20,7 @@ import { closeSettings, openSettings } from "./settingsDialog";
 const PERMS_ALL = {
   idle: true, jog: true, override: true, ready: true, run: true, pause: false,
   resume: false, step: true, abort: true, spindleStop: true, probe: true, zero: true,
-  machineFrame: true, toolMeasure: true, goZero: true, planeFrame: true,
+  machineFrame: true, probeCycle: true, toolMeasure: true, goZero: true, planeFrame: true,
   touchoff: true, touchoffRotary: true, twpCapture: true,
   surfaceComp: true, surfaceScan: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true, armed: true, always: true,
   // button gates D

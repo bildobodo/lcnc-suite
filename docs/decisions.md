@@ -13695,3 +13695,21 @@ A measurement routine of one's own must leave the work frame as it found it: end
 **Limits.** A program in TCP whose M600 is refused leaves the machine in the Machine frame, as every abort inside that routine does. The preview does not say beforehand that an M600 will be refused. A run from line without a measurement of its own that skims over an earlier M600 is stopped there by the routine, not before the start. Two routines of the probe_basic bundle that also go to a setter, `toolsetter_wco.ngc` and `probe_spindle_nose.ngc`, do not ask; no button of the web UI starts them.
 
 **Tests.** `test_command_policy.py`, `test_status_runtime.py`, `test_admission_fields.py`, `test_command_dispatch.py`, `test_tool_touch_off_paths.py` (the routine's own check), `toolsetter-setup.spec.ts`.
+
+## 2026-12-27 — Probing needs the head upright, not the table
+
+**What was open.** A probing cycle asked for identity kinematics alone. Its moves go along machine Z and it measures with the probe's side; with the head tilted both are wrong, and it ran all the same.
+
+**Decision (operator).** Probing only with the head upright. A turned or tilted table stays allowed, for work in 3+2, with a short line: the zero holds for this table angle only.
+
+**Which axis is the table's** nobody can read from LinuxCNC. The machine builder says it in the INI (`WEBUI_TABLE_AXES`), and the machine model has to agree. Either alone is not enough: a formally valid model may have the head in the wrong chain, an INI line may be left over from another machine. Without the line every rotary axis counts as the head's, so probing asks for all of them at 0. Closed is the safe side, and one line opens it.
+
+**The model may be edited while the gateway runs.** The proven set only shrinks. A job admitted with fewer axes proven at its write is refused there; one never finds more than it was asked with. A model that could not be read empties the set until the gateway starts again: with LinuxCNC, that is the restart a changed machine needs anyway.
+
+**The calibration cycles need every rotary axis at 0** (Codex R845): a ring on a tilted table gives a wrong radius.
+
+**What changes for the operator.** On a mill with X, Y and Z nothing, and nothing more is read. With a rotary axis: probing with it off 0 asks for the INI line.
+
+**Limit.** Over MDI or from a program the routines run as before; the interpreter does not know which axis carries the head.
+
+**Tests.** `test_rotary_sides.py` (the shipped and broken models, both orders of two models), `test_table_axes_gateway.py`, `test_command_policy.py`, `test_status_runtime.py`, `test_cal_gateway.py` (an axis turned, a model changed between two writes), `probe-calibration.spec.ts`.

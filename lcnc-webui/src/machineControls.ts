@@ -62,9 +62,12 @@ export const BUTTON_TYPES = {
   unhome:         { gate: 'zero',     variant: 'default', size: 'md', hold: true },
 
   // Probe
-  probe:          { gate: 'machineFrame',    variant: 'default', size: 'md', whileProbing: true, hold: true },
+  probe:          { gate: 'probeCycle',      variant: 'default', size: 'md', whileProbing: true, hold: true },
   // A probe-grid cell: the probe cycle's gate and hold, a square glyph cell.
-  probeCell:      { gate: 'machineFrame',    variant: 'default', size: 'cell', whileProbing: true, hold: true },
+  probeCell:      { gate: 'probeCycle',      variant: 'default', size: 'cell', whileProbing: true, hold: true },
+  // A calibration cycle measures the probe itself: every rotary at 0
+  // (command_policy CALIBRATION_GATE).
+  calCell:        { gate: 'toolMeasure',     variant: 'default', size: 'cell', whileProbing: true, hold: true },
   probeReset:     { gate: 'probe',    variant: 'danger',  size: 'md', whileProbing: true },
   // P5: decide the calibration candidate — the writer's arm (operator O-2:
   // any armed client); Discard changes the shared candidate, so it is no `always`
@@ -77,7 +80,7 @@ export const BUTTON_TYPES = {
   // OFF stays open at idle, also while an ON is on its way, which closes `ready`
   compOn:         { gate: 'surfaceComp', variant: 'primary', size: 'md', whileProbing: true },
   compOff:        { gate: 'idle',     variant: 'default', size: 'md', whileProbing: true },
-  guideProbe:     { gate: 'machineFrame', variant: 'default', size: 'md', whileProbing: true, hold: true },
+  guideProbe:     { gate: 'probeCycle', variant: 'default', size: 'md', whileProbing: true, hold: true },
   guideFit:       { gate: 'armed',    variant: 'default', size: 'md' },
   guideNext:      { gate: 'always',   variant: 'default', size: 'md' },
   surfaceScan:    { gate: 'surfaceScan', variant: 'default', size: 'md', whileProbing: true, hold: true },

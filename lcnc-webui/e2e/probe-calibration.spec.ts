@@ -3,6 +3,7 @@ import { ctl, MOCK } from "./ctl";
 import { openLayout, PROFILES, settleLayout, VIEWPORTS, type LayoutViewport } from "./layout-fixtures";
 import { sidewaysOverflow } from "./layout-audit";
 import { closeSettings, openSettings, settingsPanel } from "./settingsDialog";
+import { GATE_NAMES, type Permissions } from "../src/permissions";
 
 // P5 (plan v6; operator 2026-11-23/24): the Calibrate view's offset and
 // candidate, and the probing fields' states — read from the DOM at the desktop,
@@ -460,3 +461,49 @@ for (const theme of ["light", "dark", "hc-light", "hc-dark"]) {
     }
   });
 }
+
+/** Every gate open but these, with their reasons. */
+const closed = (why: Partial<Record<keyof Permissions, string>>, data: object = {}) => ctl({ op: "status_delta", data: { ...data,
+  permissions: Object.fromEntries(GATE_NAMES.map(g => [g, !(g in why) && g !== "pause" && g !== "resume"])), permission_reasons: why } });
+const hintAt = async (page: Page, cell: Locator) => {
+  await expect(cell).toBeDisabled();
+  await cell.locator("xpath=..").click({ force: true });      // the .btnTip wrapper explains
+  return page.locator(".btnHint");
+};
+
+for (const vp of [DESKTOP, FULLHD, NARROW]) {
+  test(`a turned table at ${vp.name}: probing goes on and says what the zero holds for, the calibration waits`, async ({ page }) => {
+    const side = await openView(page, vp, "Outside");
+    const cell = side.locator('button[data-control="probeCell"]').first();
+    const note = side.locator('[data-note="table-turned"]');
+    await expect(note).toHaveCount(0);
+    await closed({ toolMeasure: "Rotary axes to 0 first" }, { table_turned: true });
+    await expect(note).toHaveText("Zero holds for this table angle only");
+    await expect(cell).toBeEnabled();
+    expect(await sidewaysOverflow(side)).toEqual([]);
+    // measured alone, no zero is set
+    await side.getByLabel("Auto Zero", { exact: true }).locator("xpath=ancestor-or-self::label[1]").click();
+    await expect(note).toHaveCount(0);
+    if (vp !== NARROW) {
+      await side.getByRole("tab", { name: "Calibrate", exact: true }).click();
+      await expect(note).toHaveCount(0);
+      const cal = side.locator('button[data-control="calCell"]');
+      await expect(cal).toHaveCount(4);
+      await expect(await hintAt(page, cal.first())).toHaveText("Rotary axes to 0 first");
+    }
+    expect((await sent()).filter(c => c.cmd === "probe_run")).toEqual([]);
+  });
+}
+
+test("a tilted head: no probing cycle, and the cell says what to do", async ({ page }) => {
+  const side = await openView(page, DESKTOP, "Outside");
+  await closed({ probeCycle: "Head not upright — rotary to 0 first", toolMeasure: "Rotary axes to 0 first" });
+  for (const view of ["Outside", "Inside", "Angle", "Boss/Pocket"]) {
+    await side.getByRole("tab", { name: view, exact: true }).click();
+    for (const cell of await side.locator('button[data-control="probeCell"]').all()) await expect(cell).toBeDisabled();
+  }
+  await expect(await hintAt(page, side.locator('button[data-control="probeCell"]').first())).toHaveText("Head not upright — rotary to 0 first");
+  await side.getByRole("tab", { name: "Calibrate", exact: true }).click();
+  await expect(await hintAt(page, side.locator('button[data-control="calCell"]').first())).toHaveText("Rotary axes to 0 first");
+  expect((await sent()).filter(c => c.cmd === "probe_run")).toEqual([]);
+});

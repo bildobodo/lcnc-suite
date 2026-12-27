@@ -407,7 +407,7 @@ gate_row("→ Zero", M, p, "goZero", True)
 gate_row("Cycle Start", M, p, "run", True)
 gate_row("Tool change", M, p, "machineFrame", True)
 gate_row("Tool measure", M, p, "toolMeasure", True)
-gate_row("Probe op", M, p, "machineFrame", True)
+gate_row("Probe op", M, p, "probeCycle", True)
 # A retract never lowers Z. Below machine zero the routines retract to Z0;
 # above it (reachable only while the Z window extends above 0) they keep Z.
 Z_CEIL = z_ceiling()
@@ -557,7 +557,7 @@ gate_row("→ Zero", T, p, "goZero", False)
 gate_row("Cycle Start", T, p, "run", True)
 gate_row("Tool change", T, p, "machineFrame", False)
 gate_row("Tool measure", T, p, "toolMeasure", False)
-gate_row("Probe op", T, p, "machineFrame", False)
+gate_row("Probe op", T, p, "probeCycle", False)
 r = ws_cmd({"cmd": "go_to_zero"})
 # A mode restriction says where the action WORKS (operator 2026-09-25: "Not
 # in TCP — …" read as a statement about the current mode) — command_policy
@@ -607,7 +607,7 @@ gate_row("→ Zero", P, p, "goZero", True)
 gate_row("Cycle Start", P, p, "run", True)
 gate_row("Tool change", P, p, "machineFrame", False)
 gate_row("Tool measure", P, p, "toolMeasure", False)
-gate_row("Probe op", P, p, "machineFrame", False)
+gate_row("Probe op", P, p, "probeCycle", False)
 r = ws_cmd({"cmd": "touchoff", "axes": {"Z": 12.5}})
 d = dro()
 check("Zero Z routes through the plane; DRO reads the entered value", P,

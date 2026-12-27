@@ -35,6 +35,9 @@ from command_policy import (
     kins_runnable,
     machine_frame_required, goto_zero_plan,
     RESERVED_FIXTURES,
+    CALIBRATION_GATE,
+    HEAD_NOT_UPRIGHT,
+    REST_GATES,
 )
 from gateway_util import kins_mode_commands
 
@@ -122,7 +125,7 @@ def state(**over) -> MachineState:
     base = dict(
         armed=True, is_estop=False, is_enabled=True, is_homed=True,
         is_idle=True, is_running=False, is_paused=False, eoffset_enabled=False,
-        rotary_at_zero=True, can_tilt=False, z_flat=True, frame_read=True,
+        rotary_at_zero=True, head_upright=True, can_tilt=False, z_flat=True, frame_read=True,
         # A plain (non-switchable) machine sitting in G54 with the table at
         # zero — the touch-off gates are open here; TWP tests override.
         kins_switchable=False, kins_type=None, g5x_index=1, twp_active=False,
@@ -322,8 +325,26 @@ class TestCheckCommand(unittest.TestCase):
             self.assertIsNotNone(gate_refusal("toolMeasure", s))
         self.assertLessEqual(max(map(len, (ROTARY_FIRST, ROTARY_NOT_READ))), 60)
 
+    def test_a_probing_cycle_needs_the_head_upright_and_no_more(self):
+        """The table may stand at an angle (rotary_at_zero False): the zero
+        holds for it. A calibration cycle needs every rotary at 0."""
+        for upright, why in {True: None, False: HEAD_NOT_UPRIGHT, None: ROTARY_NOT_READ}.items():
+            with self.subTest(upright):
+                s = state(head_upright=upright, rotary_at_zero=False)
+                self.assertEqual(check_command("probe_run", s), why)
+                self.assertEqual(gate_refusal(CALIBRATION_GATE, s), ROTARY_FIRST)
+        tilted = evaluate_permissions(state(head_upright=False))
+        self.assertEqual({g for g, open_ in evaluate_permissions(state()).items() if open_}
+                         - {g for g, open_ in tilted.items() if open_}, {"probeCycle"})
+        for s in (state(kins_switchable=True, identity_first=True, kins_type=1), state(is_homed=False),
+                  state(eoffset_enabled=True, can_tilt=True), state(is_enabled=False)):
+            self.assertEqual(gate_refusal("probeCycle", s), gate_refusal("machineFrame", s))
+            self.assertIsNotNone(gate_refusal("probeCycle", s))
+        self.assertIn(CALIBRATION_GATE, REST_GATES)
+        self.assertLessEqual(len(HEAD_NOT_UPRIGHT), 60)
+
     #: what makes the interpreter run or go on, or a joint move, by itself
-    GOES = ("ready", "run", "step", "machineFrame", "toolMeasure", "goZero", "g30Write", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture")
+    GOES = ("ready", "run", "step", "machineFrame", "probeCycle", "toolMeasure", "goZero", "g30Write", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture")
 
     def test_under_a_foreign_on_nothing_starts_where_the_tool_can_tilt(self):
         """A pin set by hand: the way in through the gateway is closed (Codex

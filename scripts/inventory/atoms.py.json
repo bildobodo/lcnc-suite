@@ -263,6 +263,9 @@
      "id": "ini:DISPLAY/WEBUI_SPINDLE_BEFORE_HOMING"
     },
     {
+     "id": "ini:DISPLAY/WEBUI_TABLE_AXES"
+    },
+    {
      "id": "ini:EMCIO/DB_PROGRAM"
     },
     {
@@ -800,6 +803,9 @@
     },
     {
      "id": "status:data.state"
+    },
+    {
+     "id": "status:data.table_turned"
     },
     {
      "id": "status:data.task_mode"

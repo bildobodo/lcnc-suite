@@ -15,7 +15,7 @@ import { closeSettings, openSettings } from "./settingsDialog";
 const PERMS_ALL = {
   idle: true, jog: true, override: true, ready: true, run: true, pause: false,
   resume: false, step: true, abort: true, spindleStop: true, probe: true, zero: true,
-  machineFrame: true, toolMeasure: true, g30Capture: true, goZero: true, planeFrame: true,
+  machineFrame: true, probeCycle: true, toolMeasure: true, g30Capture: true, goZero: true, planeFrame: true,
   touchoff: true, touchoffRotary: true, twpCapture: true,
   surfaceComp: true, surfaceScan: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true, armed: true, always: true,
   // button gates D
@@ -122,8 +122,8 @@ test("a save LinuxCNC did not confirm is never 'saved'", async ({ page }) => {
 
 test("machine frame only: under TCP, Use Current Position and Save are dimmed with the reason", async ({ page }) => {
   await open(page, STORED);
-  await ctl({ op: "status_delta", data: { kins_type: 1, permissions: { ...PERMS_ALL, machineFrame: false, toolMeasure: false, g30Capture: false },
-    permission_reasons: { machineFrame: "Machine frame only", toolMeasure: "Machine frame only", g30Capture: "Machine frame only" } } });
+  await ctl({ op: "status_delta", data: { kins_type: 1, permissions: { ...PERMS_ALL, machineFrame: false, probeCycle: false, toolMeasure: false, g30Capture: false },
+    permission_reasons: { machineFrame: "Machine frame only", probeCycle: "Machine frame only", toolMeasure: "Machine frame only", g30Capture: "Machine frame only" } } });
   for (const name of ["Use Current Position", "Save G30"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeDisabled();
   }

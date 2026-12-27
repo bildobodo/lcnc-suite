@@ -916,7 +916,8 @@ class TestTheAnswer(base._Handlers):
         correction asked for, or measures under it (Codex R825 MT-I315). What
         stops, stands or moves by hand does not."""
         idle = state(comp_coming=True)
-        waits = {"ready", "run", "step", "machineFrame", "toolMeasure", "goZero", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture", "surfaceComp"}
+        waits = {"ready", "run", "step", "machineFrame", "probeCycle", "toolMeasure", "goZero", "probe", "zero", "touchoff",
+                 "touchoffRotary", "twpCapture", "surfaceComp"}
         self.assertEqual(COMMAND_GATES["set_compensation"], "idle", "an OFF is the way out")
         for gate in GATE_REQUIREMENTS:
             why = gate_refusal(gate, idle)

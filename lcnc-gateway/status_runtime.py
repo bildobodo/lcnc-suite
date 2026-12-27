@@ -32,7 +32,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Optional, Sequence, Tuple, TypeVar
 
 import linuxcnc
 
@@ -97,6 +97,30 @@ def axes_read(axis_mask: Any) -> bool:
         return int(axis_mask) > 0
     except (TypeError, ValueError):
         return False
+
+
+def _axes_among(axis_mask: Any, table_axes: Iterable[str], table: bool) -> int:
+    """The configured axes without the table's (`table`: the table's alone), by
+    their canonical place — neither a joint nor a place in the axis list."""
+    bits = sum(1 << (3 + "ABC".index(L)) for L in table_axes)
+    return int(axis_mask) & (bits if table else ~bits)
+
+
+def head_upright(rotary_abc: Optional[List[float]], axis_mask: Any, table_axes: Iterable[str]) -> Optional[bool]:
+    """Does the tool stand on machine Z — every rotary axis at zero that is not
+    a proven TABLE axis (rotary_sides)? None: the axes or an angle this needs
+    are not read. Pure."""
+    if not axes_read(axis_mask):
+        return None
+    head = _axes_among(axis_mask, table_axes, False)
+    return rotary_at_zero(None if rotary_abc is None else [0.0, 0.0, 0.0, *rotary_abc], head) if head else None
+
+
+def table_turned(rotary_abc: Optional[List[float]], axis_mask: Any, table_axes: Iterable[str]) -> bool:
+    """A proven table axis stands off zero: what is probed now holds for this
+    angle. Pure."""
+    turned = _axes_among(axis_mask, table_axes, True) if axes_read(axis_mask) else 0
+    return bool(turned) and rotary_abc is not None and rotary_at_zero([0.0, 0.0, 0.0, *rotary_abc], turned) is False
 
 
 def can_tilt(axis_mask: Any, kins_switchable: bool, kins_read: bool) -> bool:
@@ -422,6 +446,9 @@ class StatusPayload:
     #: map's XY grid aligned to the work), so probing or applying it tilted is
     #: directionally wrong.
     rotary_at_zero: Optional[bool]
+    #: A proven table axis stands off zero (table_turned): a zero probed now
+    #: holds for this angle only.
+    table_turned: bool
     #: The tool can be tilted or turned against the work here (can_tilt): no
     #: surface map. The page says so before anything is probed for one.
     can_tilt: bool
@@ -717,7 +744,8 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
                               comp_ask: Optional[str] = None,
                               comp_coming: bool = False,
                               kins_read: bool = False,
-                              per_mm: Optional[float] = None) -> _PolicyMachineState:
+                              per_mm: Optional[float] = None,
+                              table_axes: FrozenSet[str] = frozenset()) -> _PolicyMachineState:
     """Build the command-policy MachineState from a status snapshot.
 
     `kins_switchable` is the machine's kins DECLARATION (gateway
@@ -738,6 +766,8 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
     the task-mode and the manual-spindle gates (button gates D);
     `joint_jog_before_homing` (the WEBUI_JOINT_JOG_BEFORE_HOMING switch with
     a valid joint order, package E) for the jog gate; each defaults CLOSED.
+    `table_axes`: the rotary axes proven to carry the work (gateway
+    _table_axes); none said, every rotary counts as the head's.
     `comp_ask` is the compensation's open question (gateway _comp_asks),
     `comp_coming` its ON that is still on its way (gateway _comp_coming).
 
@@ -770,6 +800,7 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
         # None = the axes or their position are not read: the gate that asks
         # says so and refuses.
         rotary_at_zero=p.rotary_at_zero,
+        head_upright=head_upright(getattr(p, "rotary_abc", None), axis_mask, table_axes),
         can_tilt=can_tilt(axis_mask, kins_switchable, kins_read),
         z_flat=eoffset_flat(_reader("eoffset_z"), fresh, axis_mask, per_mm),
         frame_read=bool(kins_read) and axes_read(axis_mask),
@@ -858,6 +889,7 @@ class StatusRuntime:
         get_coord_without_homing: Callable[[], bool] = lambda: False,
         get_spindle_before_homing: Callable[[], bool] = lambda: False,
         get_joint_jog_before_homing: Callable[[], bool] = lambda: False,
+        get_table_axes: Callable[[], FrozenSet[str]] = frozenset,
         get_reader_fresh: Callable[[], bool] = lambda: False,
         get_home_axes: Callable[[], Optional[List[Dict[str, Any]]]] = lambda: None,
         get_soft_limit: Callable[[Any], Tuple[Optional[List[Dict[str, Any]]], Optional[List[str]]]] = lambda _p: ([], None),
@@ -907,6 +939,7 @@ class StatusRuntime:
         self._get_coord_without_homing = get_coord_without_homing
         self._get_spindle_before_homing = get_spindle_before_homing
         self._get_joint_jog_before_homing = get_joint_jog_before_homing
+        self._get_table_axes = get_table_axes
         # The reader's freshness at build time — the policy inputs it feeds
         # count only while it is fresh (BG-12). Default stale = closed.
         self._get_reader_fresh = get_reader_fresh
@@ -1856,7 +1889,7 @@ class StatusRuntime:
             # see rotary_at_zero().
             rotary_at_zero=rotary_at_zero(
                 to_float_list(safe_get("actual_position", None)), axis_mask),
-            can_tilt=True, tilt_refusal=None,
+            table_turned=False, can_tilt=True, tilt_refusal=None,
         )
         payload.reader_fresh = bool(self._get_reader_fresh())
         payload.homing_active = homing_active
@@ -1866,6 +1899,8 @@ class StatusRuntime:
         # One safety-merge: build the policy state once, broadcast its merged
         # is_estop/is_enabled for the frontend banner, and reuse it for permissions
         # (review #5 — removes the duplicate merge that lived in App.vue).
+        tables = self._get_table_axes()
+        payload.table_turned = table_turned(rotary_abc, axis_mask, tables)
         _pstate = policy_state_from_payload(
             payload, armed=True, kins_read=self._get_kins_read(),   # first: see gateway _decl_facts
             kins_switchable=self._get_kins_switchable(),
@@ -1876,7 +1911,7 @@ class StatusRuntime:
             comp_coming=self._get_comp_coming(), per_mm=safe_get("linear_units", None),
             coord_without_homing=self._get_coord_without_homing(),
             spindle_before_homing=self._get_spindle_before_homing(),
-            joint_jog_before_homing=self._get_joint_jog_before_homing())
+            joint_jog_before_homing=self._get_joint_jog_before_homing(), table_axes=tables)
         payload.can_tilt, payload.tilt_refusal = _pstate.can_tilt, tilt_comp_refusal(_pstate)
         payload.is_estop = _pstate.is_estop
         payload.is_enabled = _pstate.is_enabled

@@ -54,6 +54,9 @@ class MachineState:
     #: True without one, None = not read. Asked where a tool is measured. None
     #: unless said: a caller that forgets it gets the CLOSED gate.
     rotary_at_zero: Optional[bool] = None
+    #: The tool stands on machine Z: every rotary axis at zero that is not a
+    #: proven table axis (status_runtime.head_upright); None = not read.
+    head_upright: Optional[bool] = None
     #: The machine can tilt or turn the tool against the work: a rotary axis is
     #: configured, or its kinematics switch, or one of the two is not read
     #: (status_runtime.can_tilt). A surface map moves machine Z alone: it is
@@ -546,6 +549,15 @@ _R_ROTARY_READ: Requirement = (lambda s: s.rotary_at_zero is not None, ROTARY_NO
 _R_ROTARY_ZERO: Requirement = (lambda s: s.rotary_at_zero is True, ROTARY_FIRST)
 
 
+# A probing cycle moves along machine Z and measures with the probe's side: the
+# head has to stand upright. How the TABLE stands is the operator's matter, the
+# zero holds for that angle (operator 2026-12-27). Which axes carry the table is
+# rotary_sides'.
+HEAD_NOT_UPRIGHT = "Head not upright — rotary to 0 first"
+_R_HEAD_READ: Requirement = (lambda s: s.head_upright is not None, ROTARY_NOT_READ)
+_R_HEAD_UPRIGHT: Requirement = (lambda s: s.head_upright is True, HEAD_NOT_UPRIGHT)
+
+
 def measure_refusal(s: MachineState) -> Optional[str]:
     """Why no tool is measured with the rotary axes as they stand — for a run
     from line that measures first: its own class is the start's. Pure."""
@@ -748,8 +760,13 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # G53-moving routines (go-to Home/G30, tool change / toolsetter, probing
     # cycles): identity kinematics only — see machine_frame_required.
     "machineFrame": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_COMP_SETTLED) + _FLAT_OR_OFF,
-    # A tool measurement: machineFrame AND every rotary at 0. A plain tool
-    # change and an unload measure nothing: they stay machineFrame.
+    # A probing cycle: machineFrame AND the head upright.
+    "probeCycle": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_COMP_SETTLED) + _FLAT_OR_OFF
+                  + (_R_HEAD_READ, _R_HEAD_UPRIGHT),
+    # A measurement of the tool or the probe itself: machineFrame AND every
+    # rotary at 0. A plain tool change and an unload measure nothing: they stay
+    # machineFrame. The probe's calibration cycles go by it too (a ring on a
+    # tilted table gives a wrong radius): see CALIBRATION_GATE.
     "toolMeasure": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_COMP_SETTLED) + _FLAT_OR_OFF
                    + (_R_ROTARY_READ, _R_ROTARY_ZERO),
     # G30 Capture (operator P4): machineFrame AND the machine stands — the
@@ -998,7 +1015,8 @@ COMMAND_GATES: Dict[str, str] = {
     # of a client-built `mdi` with `vars`: the gate of the control that
     # starts it (machineControls.ts probeCell / surfaceScan / toolMeasure /
     # toolUnload); its switch is checked on top (features.COMMAND_FEATURES).
-    "probe_run": "machineFrame",
+    # A calibration cycle: CALIBRATION_GATE instead (gateway _run_job).
+    "probe_run": "probeCycle",
     "surface_scan_run": "surfaceScan",
     "tool_measure": "toolMeasure",
     "tool_unload_measure": "machineFrame",
@@ -1137,9 +1155,13 @@ READ_ONLY_COMMANDS = frozenset({
 })
 
 
+#: `probe_run`'s class for the calibration cycles (cal_runs.CAL_ROUTINES)
+CALIBRATION_GATE = "toolMeasure"
+
+
 #: the classes whose commands send MDI, a parameter synch or a mode switch
 #: from an idle controller: they wait for it at rest (gateway._rest_refusal)
-REST_GATES = frozenset({"run", "step", "ready", "probe", "machineFrame", "toolMeasure", "goZero", "touchoff", "twpCapture",
+REST_GATES = frozenset({"run", "step", "ready", "probe", "machineFrame", "probeCycle", "toolMeasure", "goZero", "touchoff", "twpCapture",
                         "surfaceComp", "surfaceScan", "parameterRead", "g30Capture", "g30Write"})
 
 
