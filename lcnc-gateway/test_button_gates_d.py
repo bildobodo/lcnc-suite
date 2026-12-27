@@ -23,7 +23,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 from link_fixture import connect_fake, current, writes_no_toolsetter_value  # noqa: E402
 from command_policy import COMMAND_GATES  # noqa: E402
-from test_button_gates import _Handlers, _payload, _run, controller_reads  # noqa: E402
+from test_button_gates import _Handlers, _payload, _run, closing_at_thread_read, controller_reads  # noqa: E402
 from command_policy import (  # noqa: E402
     G30_NOT_IN_AUTO, READ_NOT_IN_AUTO, GATE_REQUIREMENTS, NOT_ARMED, STATE_UNKNOWN, TASK_MODE_AUTO,
     SPINDLE_OWNED, TASK_MODE_MANUAL, TASK_MODE_MDI, TRIP_UNACKED, UNHOMED_SPINDLE_MANUAL, MachineState,
@@ -159,6 +159,15 @@ class TestSpindleBeforeHoming(unittest.TestCase):
         self.assertFalse(gate("spindleManual", is_homed=False, spindle_before_homing=True,
                               is_idle=False, is_running=True)[0])
         self.assertEqual(gate("spindleManual", armed=False), (False, NOT_ARMED))
+
+    def test_a_paused_programs_spindle_neither_starts_nor_stops(self):
+        """Idle with the pause flag up (Codex R841 MT-I349): started here it
+        could not be stopped here."""
+        for homed in (True, False):
+            for g in ("spindleManual", "spindleStop"):
+                with self.subTest(gate=g, homed=homed):
+                    self.assertEqual(gate(g, is_paused=True, is_homed=homed, spindle_before_homing=True),
+                                     (False, SPINDLE_OWNED))
 
 
 class TestFrontendGateNames(unittest.TestCase):
@@ -497,6 +506,25 @@ class TestManualSpindleOnTheCurrentRead(_Writer):
         self.takes_the_mode(then={"interp_state": linuxcnc.INTERP_READING})
         for cmd, sent in self.each({"task_mode": linuxcnc.MODE_MDI}):
             self.assertEqual(sent, [("mode", (linuxcnc.MODE_MANUAL,))], cmd)
+
+    def test_a_pause_flag_at_idle(self):
+        """The spindle is a paused program's (Codex R841 MT-I349): nothing goes
+        out, not even the switch to MANUAL — the flag up before the first look,
+        or only when the write's thread looks."""
+        for mode in (linuxcnc.MODE_MANUAL, linuxcnc.MODE_AUTO):
+            with self.subTest("before", mode=mode):
+                self.takes_the_mode()
+                for cmd, sent in self.each({"task_mode": mode, "paused": True}):
+                    self.assertEqual(sent, [], cmd)
+            for msg in self.CMDS:
+                with self.subTest("in the thread", mode=mode, cmd=msg["cmd"]):
+                    self.takes_the_mode()
+                    self.cmd.calls.clear()
+                    reads, late = closing_at_thread_read(1, lambda: setattr(current().stat, "paused", True))
+                    with late:
+                        r = self.send(msg, controller={"task_mode": mode, "paused": False})
+                    self.assertEqual((r, self.sent()), ({"ok": False, "error": SPINDLE_OWNED}, []))
+                    self.assertEqual(reads, [1])
 
     def test_no_read_no_command(self):
         self.controller()

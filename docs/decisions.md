@@ -13613,10 +13613,10 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **A read that fails is no yes,** nor is a single value that did not come: E-Stop unread counts as on, and without the pause flag nobody knows whether a program runs. Then neither is sent, with the reason. Abort and E-Stop ask nothing and stay the way out.
 
-**A paused program owns its spindle** also while the interpreter reads idle with the pause flag up. The spindle stop asks for both.
+**A paused program owns its spindle** also while the interpreter reads idle with the pause flag up. The spindle stop asks for both, and so do Fwd, Rev and ± (Codex R841): a spindle started by hand could not be stopped by hand there.
 
 **Rejected.** Sending both without any question: Spindle Stop would take the spindle from under a running program, and a Pause written after a program's end is no stop any more (Codex R817).
 
 **What changes for the operator.** With a status display that hangs, Pause and Spindle Stop work. Otherwise nothing.
 
-**Tests.** `test_status_age.py` (`TestAStopThatAsksAState`), `test_button_gates_d.py`.
+**Tests.** `test_status_age.py` (`TestAStopThatAsksAState`), `test_button_gates_d.py` (`TestManualSpindleOnTheCurrentRead`).

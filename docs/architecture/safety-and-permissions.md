@@ -748,8 +748,10 @@ joint jog before homing in E.
   reads the task mode from its current poll.
 - *The spindle before homing* (operator Q1): `[DISPLAY]
   WEBUI_SPINDLE_BEFORE_HOMING = 1` — exactly "1" (anything else is off, an
-  invalid value traced). `spindleManual` = base + idle + (homed OR the switch
-  in MANUAL); Fwd / Rev / ± use it. Off by default: nothing changes on a
+  invalid value traced). `spindleManual` = base + idle and not paused (Codex
+  R841: what is started here must be stopped here, and Spindle Stop leaves a
+  paused program its spindle) + (homed OR the switch in MANUAL); Fwd / Rev / ±
+  use it. Off by default: nothing changes on a
   machine that does not set it. The exception FINDS MANUAL, never makes it:
   the handlers' own switch to MANUAL is admitted at its write.
 - *At the write* (Codex R216 / R217, BG-04 rest / BG-31 / BG-32): the

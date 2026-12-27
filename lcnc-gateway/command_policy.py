@@ -773,8 +773,9 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     "modeManual": (_R_ARMED,) + _IDLE + _MODE_SWITCH,
     "modeCoord":  (_R_ARMED,) + _IDLE + _MODE_SWITCH + (_R_COORD_REACHABLE,),
     # The manual spindle Fwd / Rev / ± (Q1): `ready`, homing replaced by the
-    # declared exception (MANUAL only).
-    "spindleManual": _BASE + _IDLE + (_R_SPINDLE_HOMING,),
+    # declared exception (MANUAL only). A paused program's spindle is as little
+    # to be started as stopped: what goes on here must go off here (Codex R841).
+    "spindleManual": _BASE + _IDLE + (_R_SPINDLE_FREE, _R_SPINDLE_HOMING),
     # The recovery order (BG-11): ARMING waits for the trip acknowledgement
     # (disarming never waits — the Arm button's other direction), E-Stop
     # Reset needs arm and the acknowledgement. Gates of the UI's directed
