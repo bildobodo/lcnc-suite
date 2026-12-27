@@ -2346,10 +2346,13 @@ for (const size of [{ name: 'the file', lines: GLIDE_LINES, at: 60 }, { name: 'a
 // several lines behind. The code now goes in steps that snap into place
 // (codeGlide.ts): a line that comes sooner than GLIDE.intervalMs after the
 // last step waits, the text rests on a line between steps, and the line the
-// highlight covers is at most intervalMs + stepMs old (the time each line
-// was SENT: it came no sooner). A CAM-like pace — three lines a packet at
+// highlight covers is at most intervalMs + stepMs behind the newest line the
+// PAGE has (its running row, on the page's own frames: a page that stalled
+// for half a second was red here twice against the time a line was sent,
+// 2026-12-27 — the rule is no bound for that, codeGlide.ts). A CAM-like pace — three lines a packet at
 // 30 Hz — and a fast one, eight, where the running row is often past the
 // view's edge and the band, never.
+const FRAME_MS = 17;
 for (const pace of [3, 8]) {
   test(`the code rests on a line between steps: the standing highlight covers a whole row, never an old one — ${pace} lines a packet`, async ({ page, context }) => {
     test.setTimeout(120_000);
@@ -2368,8 +2371,10 @@ for (const pace of [3, 8]) {
     await expect(viewer.locator('.codeLine.active .lineNumber')).toHaveText(String(line));
     await page.waitForTimeout(700);
     // Per animation frame: how far the highlight (the band, else the running
-    // row) is from the nearest row, that row's line, whether it is in view.
-    type F = { t: number; off: number; covered: number; inView: boolean; st: number };
+    // row) is from the nearest row, that row's line, whether it is in view,
+    // and the running line the page has (its row not drawn: at least the
+    // last one drawn).
+    type F = { t: number; off: number; covered: number; run: number; inView: boolean; st: number };
     await page.evaluate(sel => {
       const el = document.querySelector<HTMLElement>(sel)!;
       const w = window as unknown as { __rest: F[]; __restOn: boolean };
@@ -2384,6 +2389,7 @@ for (const pace of [3, 8]) {
             if (dd < d) { d = dd; best = row; }
           }
           w.__rest.push({ t: now, off: d, covered: Number(best?.querySelector('.lineNumber')?.textContent),
+            run: Number((el.querySelector('.codeLine.active .lineNumber') ?? [...el.querySelectorAll('.codeLine .lineNumber')].at(-1))?.textContent),
             inView: r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5, st: el.scrollTop });
         }
         if (w.__restOn) requestAnimationFrame(f);
@@ -2406,13 +2412,22 @@ for (const pace of [3, 8]) {
     const last = frames.findLastIndex((f, i) => i > 0 && f.st !== frames[i - 1]!.st);
     const running = frames.slice(first, last + 1);
     const onRow = running.filter(f => f.off <= 1).length / running.length;
-    // how long the covered line has been out of date: since the next line was sent
+    expect(running.filter(f => !Number.isFinite(f.run)), 'a running line in every frame').toEqual([]);
+    // how long the covered line has been out of date: since the first frame
+    // with a newer one, a frame that came late counted as one frame (the step
+    // is drawn in frames — none, none drawn)
+    const clock = new Map<F, number>();
+    frames.reduce((at, f, i) => {
+      const now = at + (i ? Math.min(FRAME_MS, f.t - frames[i - 1]!.t) : 0);
+      clock.set(f, now);
+      return now;
+    }, 0);
     const stale = running.map(f => {
-      const next = sent.find(x => x.line > f.covered);
-      return next && next.t < f.t ? f.t - next.t : 0;
+      const next = frames.find(x => x.run > f.covered);
+      return next && next.t < f.t ? clock.get(f)! - clock.get(next)! : 0;
     });
     const worst = Math.max(...stale);
-    const bound = GLIDE.intervalMs + GLIDE.stepMs + 34;   // + two frames
+    const bound = GLIDE.intervalMs + GLIDE.stepMs + 2 * FRAME_MS;
     const note = `${running.length} frames: on a row in ${(onRow * 100).toFixed(0)} %, the covered line at most ${worst.toFixed(0)} ms old`;
     test.info().annotations.push({ type: 'rest', description: note });
     expect(running.length, 'the code followed the packets').toBeGreaterThan(60);
