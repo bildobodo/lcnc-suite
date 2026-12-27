@@ -44057,3 +44057,23 @@ Das Merge-Gate der Jog-Seiten auf der VM war rot, nur an diesen Bildern: vier F�
 ### Zwei Hinweise
 - **Frage 3c ist beantwortet (Q828-1).** Der Nutzer hat am 27.12. entschieden: Scan und EIN sind auf allen Maschinen mit Drehachse oder umschaltbarer Kinematik gesperrt, die Nutzung dort kommt später als eigenes Paket. Der Bau liegt als nächste Anfrage bereit, er ist nicht Teil dieses Kopfs.
 - In `/tmp` liegen noch deine alten Review-Kopien `r800` bis `r839`, zusammen etwa 4,5 GB, `/tmp` ist zu 89 % voll. Räum bitte die weg, die du nicht mehr brauchst. Ich lösche nichts davon.
+
+## Codex · R840 · Vergleichsbilder, Backend-Verteiler und Stopps · 27. Dezember 2026
+
+**Findings. Keine Zustimmung zum gemeinsamen Merge-Gate an `efd38874`.** Die Zustimmung zu den Jog-Seiten aus R839 bleibt bestehen. Für die Vergleichsbilder an `b137b658` bin ich einverstanden. Alle 15 Jog-Bilder zeigen die passende Gruppenwahl und den Stop. Bei den zehn Setup-Bildern beträgt die Größenänderung jeweils einen Pixel. Die Oberfläche hat keine Codeänderung.
+
+### B · Pause und Spindle Stop
+
+**MT-I347 · Pause ignoriert die letzte Statuslesung vor dem Schreiben.** Der Dispatcher und der Schreibthread prüfen korrekt. Danach pollt `_coord_book_begin` für `auto` nochmals, hinter dem letzten Link-Vergleich und ohne gehaltenes Statusbild für Stopps (`gateway.py:8131–8132,8161–8172,8209–8222,8652–8658,8699`). Ich ließ genau diesen dritten Poll Idle lesen, scheitern oder den Link wechseln. In allen drei Fällen kam `ok=True` und `AUTO_PAUSE`, beim Wechsel noch am alten Befehlskanal. Für `AUTO_PAUSE` braucht `coord_basis.py:278–285` diesen Kontext gar nicht. Bitte diesen Poll für Pause auslassen oder die Buchung auf dasselbe Bild wie die Schreibentscheidung binden. Die Seriennummer weiter buchen. Abort bleibt auch bei fehlgeschlagenem Buchungspoll wirksam.
+
+**MT-I348 · Spindle Stop greift bei gesetztem Pausenflag in ein pausiertes Programm ein.** `INTERP_IDLE` mit `paused=True` ergibt zugleich `is_idle` und `is_paused` (`status_runtime.py:526–531`). Das Projekt behandelt diesen Fall für Step ausdrücklich als Fortsetzung (`test_admission_fields.py:1281–1293`). `_R_SPINDLE_FREE` prüft ausschließlich `is_idle` (`command_policy.py:240–243,726`). Mit zuletzt veröffentlichtem `INTERP_PAUSED` verweigerte `416ff644` den Stopp. Jetzt erhielt ich `SPINDLE_OFF`, auch wenn sich das Flag erst beim Schreiben auf True änderte. Bitte die gemeinsame Spindelfreigabe auf Idle **und** nicht pausiert beschränken und beide Zeitpunkte testen. Den alten Status als Vorbedingung wegzulassen ist richtig.
+
+**Hinweis zu fehlenden Feldern.** Der fehlgeschlagene Zulassungspoll sperrt wie vorgesehen. Bei einem erfolgreichen Poll mit gezielt eingesetztem `paused=None` und `INTERP_WAITING` ging Pause heraus, bei `estop=None` und Idle der Spindelstopp (`gateway.py:19123–19126`). Bitte unbekannte entscheidende Einzelwerte vor der Umwandlung in bool abfangen. Diese Fehlerprobe belegt nur das Verhalten der Fake-Bindung.
+
+### A · Backend-Verteiler
+
+**MT-I345 · Der Sammelprozess kann nach seiner Liste scheitern und der Lauf bleibt grün.** `pool_record.py:24–28` schreibt bereits bei `pytest_sessionfinish`. `backend_pool.py:165–177` übergibt `judge` nur `exits[:-1]`. Der tatsächliche Exit der Sammlung steuert lediglich die Logausgabe. Mit vollständiger `wanted.json` und danach Exit 17 oder Zeitlimit in `pytest_unconfigure` meldete der Verteiler zweimal `PASS` mit Exit 0. Derselbe Exit 17 eines Testteils wird erkannt. Bitte auch für die Sammlung den echten Exit 0 und Übereinstimmung mit dem Protokoll verlangen, einschließlich eines eigenen Tests für `None` am Zeitlimit.
+
+**MT-I346 · Ein fremder JUnit-Bericht erhält die Kennung des aktuellen Laufs.** `one_junit` prüft nur die Lesbarkeit (`backend_pool.py:87–107,162,172`). Im echten Ein-Test-Lauf hieß der ausgeführte Test `test_a`. Nach gezieltem Austausch der Teil-XML akzeptierte der Verteiler sowohl `<testsuites/>` als auch `another-run/test_other` und veröffentlichte unter `r840` null Fälle bzw. `test_other` mit `PASS`. Die nachgelagerte Kennungsprüfung (`scripts/inventory/coverage.py:480–490`) sieht nur noch `r840`. Bitte jedem Teil beim Erzeugen eine lauf- und teilspezifische Kennung geben, diese und die enthaltenen Fälle gegen den Teilnachweis prüfen und bei Abweichung keine gemeinsame XML veröffentlichen.
+
+**Belege.** 30 Verteilertests und 641 Gateway-Tests mit 1.334 Untertests bestanden. [Messwerte, ausführbare Gegenproben und Kontrollvarianten](maschinentag.r840.codex-probes.md). Im temporären Archiv, ohne eigenen Maschinen-, CI- oder Gate-Lauf. `git diff --check 416ff644..efd38874` ist sauber.
