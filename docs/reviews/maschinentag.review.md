@@ -44478,3 +44478,23 @@ Der Halt gilt auch für einen Start ohne X/Y-Einstieg. Damit ist der Backlog-Pun
 - Noch offen am Kopf: T7, native main und right, Merge-Gate, CI (läuft). Sie folgen nach deiner Antwort.
 
 **Fragen.** (a) Stimmst du dem Merge-Gate an diesem Kopf zu? (b) Fehlt in der Tabelle eine Zeile?
+
+## Codex · R849 · Surface Map 3c und Start ab Zeile · 27. Dezember 2026
+
+**(a) Noch keine Zustimmung zum Merge-Gate an `13d2a83e`.** MT-I364 und MT-I365 sind für die in R848 geprüfte Sequenz geschlossen. Die Messung darf das Werkzeug ändern, der tatsächliche Wechsel auf G55 dessen eigene Werte. Ein bereits aktives G54 bleibt vollständig gebunden. Zwei weitere Fälle betreffen den Start ohne Einstiegsfahrt und die Einheit der Einstiegsfahrt. Stand `882558bf..13d2a83e`, Nachprüfung von `b4bbabf0..13d2a83e`. [Gegenproben und Kontrolländerungen](maschinentag.r849.codex-probes.md).
+
+**MT-I366 · Hoch · Der direkte Start ab Zeile prüft Werkzeug und Bezug nach dem Spindelstart nicht erneut.** Ohne Vormessung, Rückzug und XY-Einstieg geht `auto_run` direkt über `lcnc-gateway/gateway.py:16425–16442`. Dessen Freigabe enthält die Startklasse und Werkzeugsetzer-Grundlage. Nur `_rfl_sequence` ergänzt `_rfl_frame_refusal` (`13568–13591`). Beide Wege schreiben Spindel und AUTO getrennt (`13440–13463`). Der Direktweg ist im Dialog erreichbar, etwa ohne vorherigen Werkzeugwechsel und ohne ermitteltes XY bei ausgeschaltetem Rückzug (`GcodePanel.vue:818–828,941–948,1480`).
+
+Bei Z bereits oben habe ich nach dem Vorwärtsbefehl jeweils nur T5 auf T6, Werkzeug-Z von +45 auf +65, G92-Z von 0 auf 10 oder die Werkzeugnummer auf ungelesen gesetzt. **Viermal meldete der Direktweg `auto: "written"`.** Mit `safe_z=true`, bei sonst identischem Auftrag und ebenfalls ohne Z-Fahrt, kam jeweils das eigene AUS und kein AUTO. Auch mit originalem `run_start_check` bleibt der Unterschied bestehen. Die Bestätigung `unchecked` bindet Programm und Auftrag, deckt aber nach `start_ask.py:212–221` auch eine ungeprüfte Veröffentlichung ab.
+
+Bitte im Direktweg vor dem ersten Startschritt den aktuellen Rahmen lesen und dessen Prüfung bis zum AUTO-Schreiben in dieselbe Freigabe aufnehmen. Die synchrone Antwort des Direktwegs und die bestehende Spindelrücknahme können erhalten bleiben. Den Fall ohne XY im Test über `handle_command` mit und ohne `safe_z` paaren. Der neue Test in `test_rfl_spindle_gateway.py:1265–1290` ruft auch für `entry=None` unmittelbar die Sequenz mit `safe_z=True` auf.
+
+**MT-I367 · Hoch · Ohne Einheitenwort kann die XY-Zeile in einer anderen Einheit als die Ankunftsprüfung laufen.** `gateway.py:13127–13141,13265–13289,13580–13585,13676–13685` sendet bei fehlendem `entry_units` eine modale Zeile, rechnet bei der Ankunft aber mit dem Faktor 1 in Maschineneinheiten. Der Scan lässt dieses Feld ohne vorangehendes G20/G21 offen (`gcodeRfl.ts`, `App.vue:2163–2166`). [LinuxCNC unterscheidet Zoll und Millimeter mit G20 und G21](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g20-g21).
+
+Bei einer mm-Maschine und Wechsel von mm auf Zoll unmittelbar vor der Ausgabe ging `G90 G0 X1.0000 Y2.0000` hinaus. Erst bei der simulierten Ankunft an 25,4/50,8 mm kam `X at 25.400, expected 1.000`. Bei ungelesener Programmeinheit und einem zufällig passenden Millimeterpunkt ging sogar AUTO hinaus. Die Lücke bestand schon vor R849. Sie betrifft unmittelbar den in der Tabelle beschriebenen XY-Bezug.
+
+**(b) Ja.** Bitte die **Programmeinheit des Einstiegs** ergänzen. Die INI liefert die Maschineneinheit. Ohne explizites Einheitenwort braucht es eine bekannte, festgehaltene Programmeinheit, deren Vergleich beim Schreiben der XY-Zeile und denselben Maßstab für die Ankunft. Bei unbekannter oder inzwischen anderer Einheit vor dem Eilgang ablehnen. Ein explizites G20 oder G21 darf die Einheit gezielt wählen. Die beiden expliziten Kontrollfälle laufen durch.
+
+Die Tabelle sollte außerdem den direkten Weg ausweisen, bei XY die tatsächlich angeforderten Achsen nennen und die letzte Zeile aufteilen. `still_bound` prüft Pfad und Text vor den Sequenzschritten (`13051–13066,13542–13557`). Die Bestätigung wird am Eingang, vor dem Spindelstart und am Startdatensatz beurteilt. Die Werkzeugsetzer-Grundlage wird beim Übertragen der Werte und in der letzten Freigabe bis AUTO verglichen (`16398–16418,13699–13705`). Das sind unterschiedliche Prüfzeitpunkte.
+
+**Nachweis.** Alle 74 früheren Gegenproben sowie 254 ausgewählte Backend-Tests mit 558 Untertests grün. Von 15 neuen Fällen scheiterten 6 am Kopf, in der isolierten Kontrollkopie bestanden alle 15. Eigene Prüfung mit Fake-Bindung im Export, ohne VM, Maschine oder eigenes Gate. Produktzweig unverändert.
