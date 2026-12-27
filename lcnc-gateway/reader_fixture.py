@@ -87,3 +87,16 @@ class ReaderStandIn:
 
     def is_stale(self) -> bool:
         return self._history is None or time.monotonic() - self._history[1] > self.stale_sec
+
+
+def keeps_sending(test, gw) -> None:
+    """Whatever reader the test has: each look at it finds a new arrival of the
+    same values (a height under an offset waits for one, _rfl_z_commanded)."""
+    real = gw._reader_current_now
+
+    def current() -> Optional[Snapshot]:
+        cur = real()
+        return None if cur is None else (cur[0], time.monotonic())
+    p = mock.patch.object(gw, "_reader_current_now", current)
+    p.start()
+    test.addCleanup(p.stop)

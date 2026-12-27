@@ -32,7 +32,7 @@ import arming  # noqa: E402
 import gateway  # noqa: E402
 import link_fixture  # noqa: E402
 from comp_ask import CompAsks  # noqa: E402
-from reader_fixture import COMP_OFF  # noqa: E402
+from reader_fixture import COMP_OFF, keeps_sending  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
 from test_command_policy import state  # noqa: E402
 from link_fixture import current, shown_now  # noqa: E402
@@ -948,6 +948,7 @@ class TestRunFromLine(_Right):
 
     def setUp(self):
         super().setUp()
+        keeps_sending(self, gateway)
         st = current().stat
         st.tool_in_spindle, st.tool_offset = 5, (0, 0, 45.7, 0, 0, 0, 0, 0, 0)
         st.position = (0.0, 0.0, -100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)

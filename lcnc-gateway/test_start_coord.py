@@ -25,6 +25,7 @@ import coord_basis as cb  # noqa: E402
 import settings_store  # noqa: E402
 from coord_fixture import with_poller  # noqa: E402
 from link_fixture import load_program  # noqa: E402
+from reader_fixture import keeps_sending  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 from test_coord_gateway import _Base, _publish, _run  # noqa: E402
 
@@ -365,6 +366,7 @@ class TestRunFromLineSequence(_StartCoord):
 
     def setUp(self):
         super().setUp()
+        keeps_sending(self, gateway)
         st = self.conn.stat
         st.tool_in_spindle = 0
         st.position = (10.0, 20.0, -10.0) + (0.0,) * 6              # below the top: the retract moves
