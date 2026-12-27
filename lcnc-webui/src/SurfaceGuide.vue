@@ -24,7 +24,7 @@ import { scanRun, status, viewerGcode } from "./lcncWs";
 import { fetchScanPoints } from "./lcncApi";
 import { sameGrid, timeLeft, type ScanPoints } from "./scanRun";
 import { SCAN_FIELDS, unitText } from "./probeFields";
-import { confirmedToolsetter, loadHoldKey, useLoadTool, useToolsetterJob } from "./toolsetterVars";
+import { confirmedToolsetter, loadHoldKey, useLoadRefusal, useLoadTool, useToolsetterJob } from "./toolsetterVars";
 import { timeOfDay } from "./probeMachine";
 import type { ProbeDefaults } from "./defaults";
 import type { FieldState } from "./fieldState";
@@ -76,7 +76,7 @@ const emit = defineEmits<{
 }>();
 
 const can = usePermissions();
-const loadTool = useLoadTool(), toolsetterJob = useToolsetterJob();
+const loadTool = useLoadTool(), loadRefusal = useLoadRefusal(), toolsetterJob = useToolsetterJob();
 const inch = computed(() => props.linearUnit === "inch");
 
 const grid = computed<GridJob>(() => ({ x0: params.value.scanX0, x1: params.value.scanX1, y0: params.value.scanY0, y1: params.value.scanY1,
@@ -258,7 +258,7 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
 
       <template v-if="step === 'probe'">
         <div class="acts">
-          <MachineBtn v-if="!probeIn" type="toolLoad" variant="primary" :hold-key="loadHoldKey(probeTool)" :disabled="probing" @click="loadTool(probeTool)">Load T{{ probeTool }}</MachineBtn>
+          <MachineBtn v-if="!probeIn" type="toolLoad" variant="primary" :hold-key="loadHoldKey(probeTool)" :disabled="probing || !!loadRefusal" :reason="loadRefusal" @click="loadTool(probeTool)">Load T{{ probeTool }}</MachineBtn>
           <MachineBtn v-else type="guideNext" variant="primary" @click="step = 'zero'">Next<ChevronRight :size="16" aria-hidden="true" /></MachineBtn>
           <MachineBtn v-if="map" type="guideNext" :title="mapLine" @click="step = 'cut'">Use the Map</MachineBtn>
         </div>

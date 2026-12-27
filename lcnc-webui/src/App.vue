@@ -1648,15 +1648,17 @@ async function fireJob(label: string, job: Extract<WsCommand, { cmd: "probe_run"
 async function toolsetterJob(label: string, tool: number): Promise<boolean> {
   const setup = toolsetter.value;
   if (!setup.ok) { pushMessage(OPERATOR_ERROR, `${label} not sent — ${setup.reason}`); return false; }
-  return fireJob(label, tool > 0 ? { cmd: "tool_measure", tool } : { cmd: "tool_unload_measure" }, "machineFrame");
+  // `T0 M600` measures nothing: an unload asks no rotary at 0
+  return tool > 0 ? fireJob(label, { cmd: "tool_measure", tool }, "toolMeasure")
+    : fireJob(label, { cmd: "tool_unload_measure" }, "machineFrame");
 }
 provide(TOOLSETTER_JOB_KEY, toolsetterJob);
 
 function measureAuto() {
   const t = st.value.tool_number;
   if (!t) { pushMessage(OPERATOR_ERROR, "Measure Current — no tool loaded"); return; }
-  if (!permissions.value.machineFrame || st.value.probing) {
-    pushMessage(OPERATOR_ERROR, `Measure Current not sent — ${permissionReasons.value.machineFrame ?? (st.value.probing ? "a probe is running" : "not available")}`);
+  if (!permissions.value.toolMeasure || st.value.probing) {
+    pushMessage(OPERATOR_ERROR, `Measure Current not sent — ${permissionReasons.value.toolMeasure ?? (st.value.probing ? "a probe is running" : "not available")}`);
     return;
   }
   void toolsetterJob("Measure Current", t);

@@ -152,7 +152,7 @@ from gateway_util import (
     PROV_UNKNOWN_KINS,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, needs_rest, command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, COMMAND_GATES, STATELESS_GATES, kins_runnable, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
+from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, needs_rest, command_effect, gate_refusal, NOT_ARMED, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, COMMAND_GATES, STATELESS_GATES, kins_runnable, measure_refusal, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -16387,6 +16387,12 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # The pre-measurement is an M600: it reads the toolsetter's
             # values from the interpreter, never the var file's leftovers.
             return {"ok": False, "error": "Toolsetter parameters missing — not started"}
+        # what every write of this start is admitted on; said before the
+        # operator is asked anything about a run that cannot measure
+        run_admit = _start_admit("run", armed, measures=bool(pre_tool))
+        why = run_admit() if pre_tool else None
+        if why:
+            return {"ok": False, "error": why}
         # ONE basis for the pre-measurement and the program (P2, Codex
         # R308–R309 FI308-02): the server's section, chosen now. The
         # dialog's values must be that section — else refused here, before
@@ -16422,7 +16428,6 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # may be set is cleared first (Codex R18 XZ-11); with a
             # pre-measurement its values carry the clear.
             # the start's class with the first write (3b-2 B, after MT-I203)
-            run_admit = _start_admit("run", armed)
             refused = await _start_guard(armed, clears_flag=bool(pre_tool), program=True, admit=run_admit)
             if refused:
                 return refused
@@ -16459,20 +16464,20 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         frame = _rfl_frame()
         if frame is None:
             return {"ok": False, "error": _RFL_FRAME_UNREAD}
-        held_frame, class_admit = frame, _start_admit("run", armed)
+        held_frame = frame
 
-        def run_admit() -> Optional[str]:        # with the first write (3b-2 B, after MT-I203)
-            return class_admit() or _rfl_frame_refusal(_rfl_frame(), held_frame)
-        refused = await _start_guard(armed, program=True, admit=run_admit)
+        def direct_admit() -> Optional[str]:     # with the first write (3b-2 B, after MT-I203)
+            return run_admit() or _rfl_frame_refusal(_rfl_frame(), held_frame)
+        refused = await _start_guard(armed, program=True, admit=direct_admit)
         if refused:
             return refused
-        refused, ts_note = await _toolsetter_sync(armed, basis, run_admit)
+        refused, ts_note = await _toolsetter_sync(armed, basis, direct_admit)
         if refused:
             return refused
         # the start's class at each write, as Cycle Start (3b-2 B); the spindle
         # and AUTO under this handler's one hold of the lock (C.1)
         try:
-            await _rfl_start_run(start_line, spindle_dir, spindle_speed, _basis_admit(basis, run_admit), sctx,
+            await _rfl_start_run(start_line, spindle_dir, spindle_speed, _basis_admit(basis, direct_admit), sctx,
                                  in_its_worker=True)
         except _StartAsk as a:
             return _start_ask_reply(sctx, a.at, a.decision, a.sit)
@@ -19470,11 +19475,22 @@ def _wcs_write_admit(gate: Optional[str], armed: bool,
     return admit
 
 
-def _start_admit(gate: str, armed: bool) -> Callable[[], Optional[str]]:
+def _start_admit(gate: str, armed: bool, measures: bool = False) -> Callable[[], Optional[str]]:
     """A program start's admission at each of its writes (Codex R217): the
     kinematics on a current read (_program_start_refusal, BG-09) AND the
-    start's class — the interpreter idle among it — on a current read."""
-    return lambda: _program_start_refusal(armed) or _controller_gate_refusal(gate, armed)
+    start's class — the interpreter idle among it — on a current read.
+    `measures`: it measures its tool first, and none is with a rotary axis
+    off zero (command_policy.measure_refusal, on the same read)."""
+    def admit() -> Optional[str]:
+        why = _program_start_refusal(armed)
+        if why:
+            return why
+        read = _controller_read(armed)
+        why = _gate_on(gate, read, armed)
+        if why or not measures or read.state is None:
+            return why
+        return measure_refusal(read.state)
+    return admit
 
 
 _ABORTED_BEFORE_WRITE = "Aborted — nothing sent"

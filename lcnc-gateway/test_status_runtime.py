@@ -819,6 +819,23 @@ class TestRotaryAtZero(unittest.TestCase):
         self.assertIsNone(status_runtime.rotary_at_zero(None, self.XYZAC))
         self.assertIsNone(status_runtime.rotary_at_zero([1.0, 2.0, 3.0], self.XYZAC))
 
+    def test_unread_axes_are_no_three_axis_machine(self):
+        for mask in (None, 0):
+            self.assertIsNone(status_runtime.rotary_at_zero(self.NINE, mask), mask)
+
+    def test_a_three_axis_machine_needs_no_position(self):
+        self.assertTrue(status_runtime.rotary_at_zero(None, self.XYZ))
+
+    def test_whole_turns_are_zero(self):
+        for deg in (360.0, -720.0, 359.97, 360.04):
+            self.assertTrue(status_runtime.rotary_at_zero(self._pos(s5=deg), self.XYZAC), deg)
+        for deg in (180.0, 359.9, 360.1, -90.0):
+            self.assertFalse(status_runtime.rotary_at_zero(self._pos(s5=deg), self.XYZAC), deg)
+
+    def test_a_position_that_is_no_number_is_none(self):
+        for bad in (float("nan"), float("inf")):
+            self.assertIsNone(status_runtime.rotary_at_zero(self._pos(s3=bad), self.XYZAC))
+
     def test_reads_canonical_slots_not_joint_order(self):
         # On XYZAC the joint-ordered array has C at index 4, the canonical one
         # at index 5. Feeding a canonical array with C=90 must be detected;

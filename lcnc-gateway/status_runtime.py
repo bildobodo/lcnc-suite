@@ -66,21 +66,29 @@ _ROTARY_SLOTS = (3, 4, 5)
 ROTARY_ZERO_TOL_DEG = 0.05
 
 
-def rotary_at_zero(canonical_pos: Optional[List[float]], axis_mask: int) -> Optional[bool]:
-    """Are all CONFIGURED rotary axes parked at zero?
+def rotary_at_zero(canonical_pos: Optional[List[float]], axis_mask: Any) -> Optional[bool]:
+    """Are all CONFIGURED rotary axes parked at zero? Whole turns count as zero:
+    the axis points where it did. tool_touch_off.ngc asks the same for itself.
 
     `canonical_pos` is the 9-wide X..W array (STAT.actual_position), NOT the
     joint-ordered machine_pos — on a non-trivkins machine those index
     differently, and this would read the wrong number on exactly the machines
-    that have rotaries. Returns True on a machine with no rotary axes, and None
-    when the position is unreadable (the caller must refuse, not assume). Pure.
+    that have rotaries. Returns True on a machine with no rotary axes — its
+    position is not asked — and None when the axes or the position are
+    unreadable (the caller must refuse, not assume). Pure.
     """
-    if canonical_pos is None or len(canonical_pos) < 6:
+    if not axes_read(axis_mask):
         return None
-    configured = [s for s in _ROTARY_SLOTS if axis_mask & (1 << s)]
+    configured = [s for s in _ROTARY_SLOTS if int(axis_mask) & (1 << s)]
     if not configured:
         return True          # 3-axis machine: nothing can be tilted
-    return all(abs(canonical_pos[s]) <= ROTARY_ZERO_TOL_DEG for s in configured)
+    if canonical_pos is None or len(canonical_pos) < 6:
+        return None
+    turned = [math.remainder(canonical_pos[s], 360.0) if math.isfinite(canonical_pos[s]) else None
+              for s in configured]
+    if None in turned:
+        return None
+    return all(abs(t) <= ROTARY_ZERO_TOL_DEG for t in turned if t is not None)
 
 
 def axes_read(axis_mask: Any) -> bool:
@@ -759,12 +767,9 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
         eoffset_enabled=eoffset_state(_reader("eoffset_enabled"), fresh, axis_mask),
         tool_change_pending=(None if (_tc := _reader("tool_change_requested")) is None
                              else bool(_tc)),
-        # None (position unreadable) reads as NOT at zero: a gate that cannot
-        # see the rotaries must refuse, not assume. This is the opposite of the
-        # eoffset convention above deliberately — an absent eoffset pin means
-        # "no compensation active" (permissive is correct), while an absent
-        # rotary reading means "I don't know how the tool is oriented".
-        rotary_at_zero=(p.rotary_at_zero is True),
+        # None = the axes or their position are not read: the gate that asks
+        # says so and refuses.
+        rotary_at_zero=p.rotary_at_zero,
         can_tilt=can_tilt(axis_mask, kins_switchable, kins_read),
         z_flat=eoffset_flat(_reader("eoffset_z"), fresh, axis_mask, per_mm),
         frame_read=bool(kins_read) and axes_read(axis_mask),

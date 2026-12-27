@@ -208,7 +208,8 @@ TIER 5 — Full ready (requires everything)
   ready ──────────────── base + isIdle + !busy + isHomed + no compensation ON on its way (also run, machineFrame, goZero, step from idle and every !eoffset class)   MDI
   spindleManual ──────── base + isIdle + !isPaused + (homed OR [DISPLAY] WEBUI_SPINDLE_BEFORE_HOMING = 1 in MANUAL) (operator Q1)   Spindle Fwd / Rev / ±
   run ────────────────── ready + kins runnable (Plane kins needs its plane + G59; unknown mode refuses)   Cycle Start, Run from line
-  machineFrame ───────── ready + identity kins (G53 routines: → Home/G30, tool load/measure/unload, probe ops)
+  machineFrame ───────── ready + identity kins (G53 routines: → Home/G30, tool change / unload, probe ops)
+  toolMeasure ────────── machineFrame + every rotary at 0 (whole turns count; unread refuses) — Measure Current, a load over M600, a run from line that measures first; `tool_touch_off.ngc` asks the same for itself. A plain change and an unload stay machineFrame
   g30Capture ─────────── machineFrame + the machine STANDS (STAT.inpos, |current_vel| ≤ 0.001; unknown refuses) + not ON in AUTO   G30 Use Current Position
   g30Write ───────────── machineFrame + not ON in AUTO (BG-13)     Save G30
   goZero ─────────────── ready + a → Zero plan for the mode (Machine: subroutine — Z to machine zero only when below it, rotaries to the fixture's STAMP angle before X/Y; Plane: retract along the tool axis, X0 Y0 in the plane; TCP refuses). A retract NEVER lowers Z (`#<_abs_z>` guard in go_to_zero/home/g30.ngc + the RFL safe-Z step)

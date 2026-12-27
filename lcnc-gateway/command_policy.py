@@ -50,11 +50,10 @@ class MachineState:
     #: is stale, or the pin unread on a machine with a Z axis): the eoffset
     #: gates refuse — unknown is never "no compensation" (button gates BG-12).
     eoffset_enabled: Optional[bool]
-    #: Every configured rotary axis parked at zero (status_runtime.rotary_at_zero).
-    #: Defaults to False so a caller that forgets to supply it gets the CLOSED
-    #: gate, not the open one — the machine is built in exactly one place
-    #: (policy_state_from_payload), which always sets it.
-    rotary_at_zero: bool = False
+    #: Every configured rotary axis parked at zero (status_runtime.rotary_at_zero);
+    #: True without one, None = not read. Asked where a tool is measured. None
+    #: unless said: a caller that forgets it gets the CLOSED gate.
+    rotary_at_zero: Optional[bool] = None
     #: The machine can tilt or turn the tool against the work: a rotary axis is
     #: configured, or its kinematics switch, or one of the two is not read
     #: (status_runtime.can_tilt). A surface map moves machine Z alone: it is
@@ -537,6 +536,22 @@ def machine_frame_required(s: MachineState) -> Optional[str]:
 # names the frame — the JogStrip radio and the typed set_kins_mode command
 # own the number.
 _R_MACHINE_FRAME: Requirement = (lambda s: machine_frame_required(s) is None, _MACHINE_FRAME_ONLY)
+# A tool is measured with every rotary at 0 alone (operator 2026-12-27): with
+# the head tilted its tip is not where the routine's G53 moves take it, and a
+# setter on a turned table is not where it was set up. tool_touch_off.ngc asks
+# the same for itself — a program's M600 passes no gate.
+ROTARY_FIRST = "Rotary axes to 0 first"
+ROTARY_NOT_READ = "Rotary position not read — wait for status"
+_R_ROTARY_READ: Requirement = (lambda s: s.rotary_at_zero is not None, ROTARY_NOT_READ)
+_R_ROTARY_ZERO: Requirement = (lambda s: s.rotary_at_zero is True, ROTARY_FIRST)
+
+
+def measure_refusal(s: MachineState) -> Optional[str]:
+    """Why no tool is measured with the rotary axes as they stand — for a run
+    from line that measures first: its own class is the start's. Pure."""
+    return next((message for ok, message in (_R_ROTARY_READ, _R_ROTARY_ZERO) if not ok(s)), None)
+
+
 # G30 capture takes the CURRENT position (Codex R25 OP-I02): the machine must
 # stand, not merely have an idle interpreter; unknown refuses.
 MOTION_UNKNOWN = "Motion state unknown — wait for status"
@@ -733,6 +748,10 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # G53-moving routines (go-to Home/G30, tool change / toolsetter, probing
     # cycles): identity kinematics only — see machine_frame_required.
     "machineFrame": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_COMP_SETTLED) + _FLAT_OR_OFF,
+    # A tool measurement: machineFrame AND every rotary at 0. A plain tool
+    # change and an unload measure nothing: they stay machineFrame.
+    "toolMeasure": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_COMP_SETTLED) + _FLAT_OR_OFF
+                   + (_R_ROTARY_READ, _R_ROTARY_ZERO),
     # G30 Capture (operator P4): machineFrame AND the machine stands — the
     # current position is what gets taken over.
     "g30Capture": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_MOTION_KNOWN, _R_STILL)
@@ -981,7 +1000,7 @@ COMMAND_GATES: Dict[str, str] = {
     # toolUnload); its switch is checked on top (features.COMMAND_FEATURES).
     "probe_run": "machineFrame",
     "surface_scan_run": "surfaceScan",
-    "tool_measure": "machineFrame",
+    "tool_measure": "toolMeasure",
     "tool_unload_measure": "machineFrame",
     # G30's stored tool-change position (operator P4, Codex R21–R24): a
     # confirming read synchs the interpreter (no motion) — parameterRead, no
@@ -1120,7 +1139,7 @@ READ_ONLY_COMMANDS = frozenset({
 
 #: the classes whose commands send MDI, a parameter synch or a mode switch
 #: from an idle controller: they wait for it at rest (gateway._rest_refusal)
-REST_GATES = frozenset({"run", "step", "ready", "probe", "machineFrame", "goZero", "touchoff", "twpCapture",
+REST_GATES = frozenset({"run", "step", "ready", "probe", "machineFrame", "toolMeasure", "goZero", "touchoff", "twpCapture",
                         "surfaceComp", "surfaceScan", "parameterRead", "g30Capture", "g30Write"})
 
 

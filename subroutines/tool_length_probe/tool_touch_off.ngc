@@ -85,6 +85,22 @@ o<401> endif
 #<tool_diameter_offset_mode> = #3012     (not in use, activates the tool diameter offset position for probe subroutine section)
 #<tool_setter_offset_direction> = #3013  (sets tool setter offset direction to move tool)
 
+;-2b- lcnc-suite: a tool is measured with every rotary axis at 0 alone. With the
+;head tilted its tip is not where the G53 moves below take it, and a setter on a
+;turned table is not where it was set up. Asked before anything is changed or
+;moves, whatever way led here - a program, MDI, a macro, another GUI; the WebUI
+;asks the same at its buttons. Not for T0 (nothing is measured) nor for the
+;run-from-line guard below (measured already). An axis the machine has not reads
+;0; whole turns count as 0. Task only.
+o<573> if [#<_task> EQ 1 AND #<_selected_tool> NE 0 AND [#<rfl_skip_tool> LE 0 OR #<rfl_skip_tool> NE #<_selected_tool> OR #<_selected_tool> NE #<_current_tool>]]
+  #<turned_a> = [#<_abs_a> - 360 * ROUND[#<_abs_a> / 360]] (WEBUI_POS_READ=A)
+  #<turned_b> = [#<_abs_b> - 360 * ROUND[#<_abs_b> / 360]] (WEBUI_POS_READ=B)
+  #<turned_c> = [#<_abs_c> - 360 * ROUND[#<_abs_c> / 360]] (WEBUI_POS_READ=C)
+  o<574> if [ABS[#<turned_a>] GT 0.05 OR ABS[#<turned_b>] GT 0.05 OR ABS[#<turned_c>] GT 0.05]
+    (ABORT, Rotary axes to 0 first - no tool measured)
+  o<574> endif
+o<573> endif
+
 
 ;-3- Create debug mode log file
 o<500> if [#<_task> EQ 1]          ;lcnc-suite: never a log file from the preview

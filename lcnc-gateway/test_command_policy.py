@@ -9,7 +9,10 @@ from pathlib import Path
 
 import command_policy
 from command_policy import (
+    ROTARY_FIRST,
+    ROTARY_NOT_READ,
     THREE_AXIS_ONLY,
+    measure_refusal,
     Z_NOT_FLAT,
     gate_refusal,
     tilt_comp_refusal,
@@ -299,8 +302,28 @@ class TestCheckCommand(unittest.TestCase):
             self.assertEqual(gate_refusal(gate, tilts), THREE_AXIS_ONLY)
         self.assertLessEqual(len(THREE_AXIS_ONLY), 60)
 
+    def test_a_tool_is_measured_with_every_rotary_at_zero_alone(self):
+        """The routine's G53 moves take the tip to the setter only then. A plain
+        change and an unload measure nothing, a probe has its own rule."""
+        said = {True: None, False: ROTARY_FIRST, None: ROTARY_NOT_READ}
+        for at_zero, why in said.items():
+            with self.subTest(at_zero):
+                s = state(rotary_at_zero=at_zero)
+                self.assertEqual(check_command("tool_measure", s), why)
+                self.assertEqual(measure_refusal(s), why)
+                for cmd in ("tool_change", "tool_unload_measure"):
+                    self.assertIsNone(check_command(cmd, s), cmd)
+        turned = evaluate_permissions(state(rotary_at_zero=False))
+        self.assertEqual({g for g, open_ in evaluate_permissions(state()).items() if open_}
+                         - {g for g, open_ in turned.items() if open_}, {"toolMeasure"})
+        for s in (state(kins_switchable=True, identity_first=True, kins_type=1), state(is_homed=False),
+                  state(eoffset_enabled=True, can_tilt=True), state(is_enabled=False)):
+            self.assertEqual(gate_refusal("toolMeasure", s), gate_refusal("machineFrame", s))
+            self.assertIsNotNone(gate_refusal("toolMeasure", s))
+        self.assertLessEqual(max(map(len, (ROTARY_FIRST, ROTARY_NOT_READ))), 60)
+
     #: what makes the interpreter run or go on, or a joint move, by itself
-    GOES = ("ready", "run", "step", "machineFrame", "goZero", "g30Write", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture")
+    GOES = ("ready", "run", "step", "machineFrame", "toolMeasure", "goZero", "g30Write", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture")
 
     def test_under_a_foreign_on_nothing_starts_where_the_tool_can_tilt(self):
         """A pin set by hand: the way in through the gateway is closed (Codex

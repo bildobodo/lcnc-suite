@@ -28,7 +28,7 @@ import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use  # noqa: E402
-from command_policy import COMP_COMING  # noqa: E402
+from command_policy import COMP_COMING, ROTARY_FIRST, ROTARY_NOT_READ  # noqa: E402
 from reader_fixture import COMP_OFF, ReaderStandIn  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 from test_button_gates import closing_at_thread_read  # noqa: E402
@@ -1737,6 +1737,19 @@ class TestFeatureJobGate(_Store, _Base):
         r = self._measure()
         self.assertTrue(r["ok"], r)
         self.assertEqual(self._mdi_lines()[-1], "T5 M600")
+
+    def test_a_rotary_turned_since_the_snapshot(self):
+        """The snapshot still says zero; the poll in the write's thread does not."""
+        st = current().stat
+        st.axis_mask = 0b101111                      # X Y Z A C
+        for pos, why in (((0,) * 9, None), ((0, 0, 0, 10.0, 0, 0, 0, 0, 0), ROTARY_FIRST), ((0, 0, 0, 0, 0, -90.0, 0, 0, 0), ROTARY_FIRST),
+                         ((0, 0, 0, 0, 0, 720.0, 0, 0, 0), None), (None, ROTARY_NOT_READ)):
+            with self.subTest(pos):
+                before = len(self._mdi_lines())
+                st.actual_position = pos
+                r = self._measure()
+                self.assertEqual((r["ok"], r.get("error")), (why is None, why), r)
+                self.assertEqual(len(self._mdi_lines()) > before, why is None, "refused = nothing sent, no value either")
 
     def test_no_measurement_while_an_on_is_on_its_way(self):
         """Codex R825 MT-I315 (PENDING): sent and not answered, or answered with

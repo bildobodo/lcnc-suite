@@ -48,6 +48,11 @@ export type Permissions = {
    *  frame and a rotary word swings the head at fixed XYZ joints. Backend:
    *  command_policy.machine_frame_required. */
   machineFrame: boolean;
+  /** toolMeasure: machineFrame + every rotary axis at 0 — only then is the
+   *  tip where the routine's G53 moves take it. A plain tool change and an
+   *  unload measure nothing: they stay machineFrame. Backend:
+   *  command_policy ROTARY_FIRST. */
+  toolMeasure: boolean;
   /** g30Capture: machineFrame + the machine STANDS (STAT.inpos, |v| ≤
    *  0.001) — G30 Capture takes the current position; an idle interpreter
    *  is no standstill (a manual jog keeps INTERP_IDLE), unknown refuses.
@@ -150,7 +155,7 @@ export type Permissions = {
 
 /** All gate names, in a stable order. */
 export const GATE_NAMES = [
-  "idle", "jog", "override", "ready", "run", "machineFrame", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame",
+  "idle", "jog", "override", "ready", "run", "machineFrame", "toolMeasure", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame",
   "pause", "resume", "step",
   "abort", "spindleStop", "toolChangeConfirm", "compAnswer", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture",
   "surfaceComp", "surfaceScan", "programLoad", "modeManual", "modeCoord", "spindleManual", "armEnable", "estopReset",
@@ -165,7 +170,7 @@ export const GATE_NAMES = [
  * wrong. `jog` never had a busy term (hold-to-move).
  */
 const BUSY_GATES: ReadonlySet<keyof Permissions> = new Set([
-  "idle", "override", "ready", "run", "machineFrame", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame", "probe",
+  "idle", "override", "ready", "run", "machineFrame", "toolMeasure", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame", "probe",
   "zero", "touchoff", "touchoffRotary", "twpCapture", "surfaceComp", "surfaceScan", "setup", "sourceWrite", "toolTableWrite",
   "programLoad", "modeManual", "modeCoord", "spindleManual",
 ]);

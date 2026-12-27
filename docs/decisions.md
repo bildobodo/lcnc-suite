@@ -13677,3 +13677,21 @@ A measurement routine of one's own must leave the work frame as it found it: end
 **What it needs.** The gateway and `hal_reader.py` of the same version. With an older reader a run from line with a retract says "Z position not read — start again".
 
 **Tests.** `test_rfl_guard.py`: on, at the top already, upwards, cut short, read before the question, not read, no number, no Z; the text changed during either wait; a reading behind its time; Z, X/Y or the tool changed before each write. `test_watchdog_compensation.py`: the reader's bracket.
+
+## 2026-12-27 — A tool is measured with the rotary axes at 0
+
+**What was open.** A measurement asked for identity kinematics alone. With the head tilted the tip is not where the routine's G53 moves take it, and a tool setter on a turned table is not where it was set up. Measure Current, a load over M600 and a program's M600 went there all the same.
+
+**Decision (operator).** A tool is measured only with every configured rotary axis at 0. Whole turns count as 0; an axis or a position that is not read is no 0.
+
+**One rule in two places.** The gateway's class `toolMeasure` closes Measure Current, a load over M600 and a run from line that measures its tool first, each again on LinuxCNC's own state right before it is written. `tool_touch_off.ngc` asks for itself, before it changes or moves anything: a program, a macro, an MDI line and another client pass no button. A test holds the two tolerances together.
+
+**What measures nothing stays open:** a plain tool change, an unload (`T0 M600` goes to the top and to the change position), and the run-from-line skip of a tool measured a moment ago.
+
+**Rejected.** Turning the axes to 0 by itself: with work clamped on the table that is a motion nobody asked for. The check in the two `m600.ngc` around the routine instead of in it: the bundled one, for machines without switching kinematics, would not have it.
+
+**What changes for the operator.** On a mill with X, Y and Z nothing. With a rotary axis off zero a program stops at its M600 with "Rotary axes to 0 first - no tool measured"; such a program turns them back before it changes the tool.
+
+**Limits.** A program in TCP whose M600 is refused leaves the machine in the Machine frame, as every abort inside that routine does. The preview does not say beforehand that an M600 will be refused.
+
+**Tests.** `test_command_policy.py`, `test_status_runtime.py`, `test_admission_fields.py`, `test_command_dispatch.py`, `test_tool_touch_off_paths.py` (the routine's own check), `toolsetter-setup.spec.ts`.

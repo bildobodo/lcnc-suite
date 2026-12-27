@@ -163,8 +163,9 @@ DECIDED_REMOVALS = (
 #: The task-path ADDITIONS decided since (surface map stage 2, operator
 #: 2026-12-20): the compensation's two stops and the guard, each a block of
 #: its own, their variables, and the #3105 pause left out where the second stop
-#: stands. Taken out of the routine before the comparison, each found once.
-ADDED_BLOCKS = ("550", "553", "556", "559")
+#: stands. 573: no tool is measured with a rotary axis off zero (operator
+#: 2026-12-27). Taken out of the routine before the comparison, each found once.
+ADDED_BLOCKS = ("550", "553", "556", "559", "573")
 ADDED_VARIABLES = ("#<comp_was_on> = 0 ", "#<comp_map> = 0 ", "#<comp_none> = 0.001 ")
 ADDED_TERM = ("o<504> if [#<comp_was_on> EQ 0 AND #<_task> EQ 1]", "o<504> if [#<_task> EQ 1]")
 
@@ -260,7 +261,7 @@ class _Routine:
         py = re.sub(r"#<(\w+)>", lambda m: repr(self.names[m[1]]), py)
         for a, b in (("NE", "!="), ("GT", ">"), ("LE", "<="), ("EQ", "=="), ("AND", " and "), ("OR", " or "), ("MOD", "%")):
             py = re.sub(rf"(?<=[\d\])]){a}(?=[-\d\[(A])", b, py)
-        return float(eval(py.replace("ABS[", "abs[").replace("[", "(").replace("]", ")"), {"__builtins__": {}, "abs": abs}))
+        return float(eval(py.replace("ABS[", "abs[").replace("ROUND[", "round[").replace("[", "(").replace("]", ")"), {"__builtins__": {}, "abs": abs, "round": round}))
 
     def block(self, label):
         """False once it aborted."""
@@ -283,8 +284,8 @@ class _Routine:
                 self.said.append("halt")
                 if self.at_m0:
                     self.at_m0(self.pins)
-            elif m := re.match(r"#<(COMP_\w+)>=(.*)$", s):
-                self.names[m[1]] = self.value(m[2])
+            elif m := re.match(r"#<((?:COMP|TURNED)_\w+)>=(.*)$", s):
+                self.names[m[1]] = self.value(re.sub(r"\(WEBUI_POS_READ=\w\)$", "", m[2]))
         return True
 
 
@@ -327,6 +328,45 @@ def test_every_look_takes_what_is_still_coming_for_on(over, on):
     assert (r.block("550"), r.said) == (not on, ["halt", "abort"] if on else ["halt"])
     r = _Routine(_pins(**over))
     assert (r.block("553"), r.said) == (not on, ["abort"] if on else [])
+
+
+def _turned(task=1, selected=5, current=3, skip=0, **angles):
+    """What the routine does at its rotary check: True = it goes on."""
+    r = _Routine(_pins())
+    r.names.update(_TASK=task, _SELECTED_TOOL=selected, _CURRENT_TOOL=current, RFL_SKIP_TOOL=skip,
+                   _ABS_A=0.0, _ABS_B=0.0, _ABS_C=0.0)
+    r.names.update({f"_ABS_{k.upper()}": v for k, v in angles.items()})
+    return r.block("573")
+
+
+@pytest.mark.parametrize("axis", ["a", "b", "c"])
+def test_no_tool_is_measured_with_a_rotary_off_zero(axis):
+    for deg, goes in ((0.0, True), (0.04, True), (-0.04, True), (360.0, True), (-720.03, True),
+                      (0.06, False), (10.0, False), (-90.0, False), (180.0, False), (359.9, False)):
+        assert _turned(**{axis: deg}) is goes, deg
+
+
+def test_the_rotary_check_asks_only_where_a_tool_is_measured():
+    assert _turned(selected=0, a=10.0), "T0 is unloaded, nothing is measured"
+    assert _turned(selected=5, current=5, skip=5, a=10.0), "measured before the run from line: skipped below"
+    assert not _turned(selected=5, current=3, skip=5, a=10.0), "that flag is of a tool not in the spindle"
+    assert not _turned(selected=5, current=5, skip=4, a=10.0), "... or of another tool"
+    assert _turned(task=0, a=10.0), "a preview goes on"
+
+
+def test_the_rotary_check_and_the_page_have_one_tolerance():
+    import status_runtime   # noqa: PLC0415
+    text = NEW.read_text(encoding="utf-8")
+    block = text[text.index("o<573> if"):text.index("o<573> endif")]
+    assert re.findall(r"GT ([\d.]+)", block) == [str(status_runtime.ROTARY_ZERO_TOL_DEG)] * 3
+
+
+def test_the_rotary_check_comes_before_anything_is_changed():
+    lines = [x.strip() for x in NEW.read_text(encoding="utf-8").splitlines()]
+    at = lines.index("o<573> endif")
+    for first in ("M50 P0", "(LOGOPEN,logfile.txt)", "G49"):
+        assert at < lines.index(first), first
+    assert not [x for x in lines[:at] if re.match(r"(G|M)\d", x)]
 
 
 def test_an_inch_machine_has_an_offset_sooner():

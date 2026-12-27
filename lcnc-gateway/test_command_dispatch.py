@@ -2117,6 +2117,21 @@ class TestHandlerExecution(unittest.TestCase):
         self.assertIn("not taken over", r["error"])
         self.assertEqual(spawned, [])
 
+    def test_auto_run_measures_no_tool_with_a_rotary_off_zero(self):
+        """Refused before the start question and before a value; a run that
+        measures nothing first is not asked (its M600 asks for itself)."""
+        self._with_program()
+        vals = _ts_section(self)
+        st = gateway.link().stat
+        st.axis_mask, st.actual_position = 0b101111, (0, 0, 0, 10.0, 0, 0, 0, 0, 0)
+        cmd = self._rcs()
+        r, spawned = self._auto_run(pre_tool=5, probe_vars=vals)
+        self.assertEqual((r["ok"], r.get("error")), (False, gateway._controller_gate_refusal("toolMeasure", True)), r)
+        self.assertIn("Rotary axes to 0", r["error"])
+        self.assertEqual((self._mdis(cmd), spawned), ([], []))
+        r, spawned = self._auto_run(safe_z=True)
+        self.assertEqual((r["ok"], len(spawned)), (True, 1), r)
+
     def test_a_sequence_cancelled_before_its_first_step_leaves_no_latch(self):
         # Codex R17 XZ-10: the REAL sequence task, aborted in the tick the
         # handler replied in — before it ran a step, so its body's finally

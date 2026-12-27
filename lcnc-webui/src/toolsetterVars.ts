@@ -1,6 +1,6 @@
-import { computed, inject, type InjectionKey } from "vue";
+import { computed, inject, type ComputedRef, type InjectionKey } from "vue";
 import { confirmedSection, loadMachineDefaults, serverSettingsReady, settingsVersion } from "./defaults";
-import { useFire } from "./permissions";
+import { useFire, usePermissionReasons, usePermissions } from "./permissions";
 import { toolsetterSetup, TOOLSETTER_PENDING_REASON, type ToolsetterSetup } from "./toolsetterSetup";
 
 export {
@@ -33,10 +33,18 @@ const loadRoute = computed(() => { void settingsVersion.value; return loadMachin
  *  it is held, ends it (M7, Codex R829 MT-I326). */
 export const loadHoldKey = (tool: number): string => `load:T${tool}:${loadRoute.value}`;
 
+/** Why a load is closed beyond its button's own class: over M600 it measures
+ *  the tool (toolMeasure), the plain change measures nothing. */
+export function useLoadRefusal(): ComputedRef<string | undefined> {
+  const can = usePermissions(), reasons = usePermissionReasons();
+  return computed(() => loadRoute.value === "m600" && !can.value.toolMeasure
+    ? reasons.value.toolMeasure ?? "Tool measurement not available" : undefined);
+}
+
 /** Loading a tool from a panel, by the route the machine is set to: ONE rule
  *  for the tool table and the guided surface map. Both start motion through
  *  the gated path (issue #31) and retract with G53 — identity kinematics only
- *  (machineFrame). */
+ *  (machineFrame), over M600 with every rotary at 0 too (toolMeasure). */
 export function useLoadTool(): (tool: number) => void {
   const fire = useFire(), job = useToolsetterJob();
   return tool => {

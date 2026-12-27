@@ -12,7 +12,7 @@ import { BUTTON_TYPES, type ButtonDef } from "./machineControls";
 // G53 routine, homing, a probe cycle, the spindle, a jog) — the classes of
 // permissions.ts a motion command is sent under.
 const MOTION_GATES = new Set([
-  "run", "step", "resume", "ready", "machineFrame", "goZero", "zero", "probe",
+  "run", "step", "resume", "ready", "machineFrame", "toolMeasure", "goZero", "zero", "probe",
   "surfaceComp", "surfaceScan", "spindleManual", "jog", "touchoff", "touchoffRotary", "twpCapture",
   "toolChangeConfirm", "compAnswer", "idle",
 ]);

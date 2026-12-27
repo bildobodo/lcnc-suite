@@ -88,7 +88,7 @@ export const BUTTON_TYPES = {
   // its target (holdKey: the tool and the route).
   toolLoad:       { gate: 'machineFrame',    variant: 'default', size: 'md', hold: true },
   // The Tools tab's main action — primary, like Start and Run (operator 2026-10-02)
-  toolMeasure:    { gate: 'machineFrame',    variant: 'primary', size: 'md', whileProbing: true, hold: true },
+  toolMeasure:    { gate: 'toolMeasure',     variant: 'primary', size: 'md', whileProbing: true, hold: true },
   toolUnload:     { gate: 'machineFrame',    variant: 'default', size: 'md', whileProbing: true, hold: true },
 
   // Spindle

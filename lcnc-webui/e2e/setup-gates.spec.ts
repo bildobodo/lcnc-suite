@@ -152,7 +152,7 @@ test("the G30 read: open with the machine off, closed ON in AUTO with the reason
   await open(page);
   await openSettings(page, "Toolsetter");
   const refresh = page.locator('[data-control="g30Read"]');
-  await machine(page, { enabled: false, is_enabled: false }, { idle: false, ready: false, machineFrame: false, parameterRead: true });
+  await machine(page, { enabled: false, is_enabled: false }, { idle: false, ready: false, machineFrame: false, toolMeasure: false, parameterRead: true });
   await expect(refresh, "off: the confirming synch works").toBeEnabled();
   const AUTO = "G30 not confirmed in AUTO — switch to MDI first";
   const READ = "Not readable in AUTO — switch to MDI first";   // parameterRead serves the coordinate Read too (R520)

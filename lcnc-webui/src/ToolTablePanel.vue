@@ -3,7 +3,7 @@ import { ref, shallowRef, computed, nextTick, watch, onMounted, onBeforeUnmount,
 import { touchInput } from "./touchDetect";
 import { awaitReply, connected, request, toolTableVersion } from "./lcncWs";
 import { useFire } from "./permissions";
-import { loadHoldKey, useLoadTool } from "./toolsetterVars";
+import { loadHoldKey, useLoadRefusal, useLoadTool } from "./toolsetterVars";
 import { loadMachineDefaults, type ToolChangeMode } from "./defaults";
 import { TOOL_TYPE_LABELS, toolTypeLabel } from "./toolTypes";
 import { fmtCell } from "./format";
@@ -69,7 +69,7 @@ const props = defineProps<{
 }>();
 
 const fire = useFire();
-const loadTool = useLoadTool();
+const loadTool = useLoadTool(), loadRefusal = useLoadRefusal();
 const toolChangeMode = ref<ToolChangeMode>(loadMachineDefaults().toolChangeMode);
 const unitsPerMm = computed(() => toolUnitsPerMillimeter(props.linearUnit));
 
@@ -1209,6 +1209,7 @@ defineExpose({ openAdd, toggleImportBrowser, uploadLibrary, downloadTable, showI
               <!-- A hold (M7): it starts the tool change; its release's click
                    is not the row's tap (onToolTap skips the button) -->
               <MachineBtn type="toolLoad" :hold-key="loadHoldKey(tool.T)" :title="`Hold to load T${tool.T}`"
+                          :disabled="!!loadRefusal" :reason="loadRefusal"
                           @click="requestToolChange(tool.T)">T{{ tool.T }}</MachineBtn>
             </td>
             <td class="colDesc" :title="rowNotices.get(tool.T)?.full || tool.description">{{ tool.description || tool.remark || "-" }}

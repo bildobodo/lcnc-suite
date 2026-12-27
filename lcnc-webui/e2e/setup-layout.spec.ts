@@ -56,7 +56,7 @@ const SURFACES: Surface[] = [
 ];
 
 const PERMS = (on: boolean) => Object.fromEntries(["idle", "jog", "override", "ready", "run", "step", "abort",
-  "spindleStop", "probe", "zero", "machineFrame", "goZero", "planeFrame", "touchoff", "touchoffRotary",
+  "spindleStop", "probe", "zero", "machineFrame", "toolMeasure", "goZero", "planeFrame", "touchoff", "touchoffRotary",
   "twpCapture", "surfaceComp", "surfaceScan", "safety", "setup", "sourceWrite", "toolTableWrite", "armed", "always",
   "programLoad", "modeManual", "modeCoord", "parameterRead", "g30Write", "spindleManual", "armEnable",
   "estopReset", "g30Capture", "wcsSelect", "toolChangeConfirm"].map(g => [g, on || g === "always" || g === "armEnable" || g === "abort"]));

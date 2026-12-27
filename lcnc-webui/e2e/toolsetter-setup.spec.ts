@@ -22,7 +22,7 @@ import { closeSettings, openSettings } from "./settingsDialog";
 const PERMS_ALL = {
   idle: true, jog: true, override: true, ready: true, run: true, pause: false,
   resume: false, step: true, abort: true, spindleStop: true, probe: true, zero: true,
-  machineFrame: true, goZero: true, planeFrame: true,
+  machineFrame: true, toolMeasure: true, goZero: true, planeFrame: true,
   touchoff: true, touchoffRotary: true, twpCapture: true,
   surfaceComp: true, surfaceScan: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true, armed: true, always: true,
   // button gates D
@@ -89,6 +89,25 @@ test("the gate sits in the call path: a tool-table load in M600 mode sends nothi
   await hold(page, page.getByRole("button", { name: "T7", exact: true }));
   await expect(page.locator(".bannerContent")).toContainText(`Load T7 not sent — ${UNSET}`);
   expect(await sent()).toEqual([]);
+});
+
+test("with a rotary axis off zero nothing measures: Measure Current and the M600 load say so, an unload and the plain change stay open", async ({ page }) => {
+  await open(page, { ...M600, toolsetter: SET_UP });
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  await publishToolTable([{ T: 7, P: 7, Z: -40, D: 6, type: "endmill", description: "Load me" }]);
+  const load = page.getByRole("button", { name: "T7", exact: true });
+  await expect(load).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Measure Current", exact: true })).toBeEnabled();
+  const why = "Rotary axes to 0 first";
+  await ctl({ op: "status_delta", data: { permissions: { ...PERMS_ALL, toolMeasure: false }, permission_reasons: { toolMeasure: why } } });
+  await expect(await reasonAt(page, "Measure Current")).toHaveText(why);
+  await expect(await reasonAt(page, "T7")).toHaveText(why);
+  await expect(page.getByRole("button", { name: "Unload", exact: true })).toBeEnabled();
+  // the plain change measures nothing
+  await ctl({ op: "raw", frame: { type: "settings_changed", settings: { machine: { toolChangeMode: "m6g43" }, toolsetter: SET_UP } } });
+  await expect(load).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Measure Current", exact: true })).toBeDisabled();
+  expect(await sent(), "nothing reached the machine").toEqual([]);
 });
 
 test("a partial section: the form names what is missing, shows unset fields empty, and a change saves only that field", async ({ page }) => {

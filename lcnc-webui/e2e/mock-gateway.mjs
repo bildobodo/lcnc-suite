@@ -402,7 +402,7 @@ const state = {
       // every class the gateway ships (button gates BG-15: a missing class
       // is closed — the client no longer reads run / machineFrame / goZero
       // from ready); planeFrame, g30Capture and the M6 confirmation closed
-      idle: true, jog: true, override: true, ready: true, run: true, machineFrame: true,
+      idle: true, jog: true, override: true, ready: true, run: true, machineFrame: true, toolMeasure: true,
       goZero: true, planeFrame: false, g30Capture: false, pause: false,
       resume: false, step: true, abort: true, spindleStop: true, toolChangeConfirm: false, compAnswer: false,
       probe: true, zero: true,

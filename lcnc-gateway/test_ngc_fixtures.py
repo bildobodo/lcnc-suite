@@ -141,7 +141,7 @@ _NAME_SET = re.compile(r"#<([^>]+)>\s*=")
 _NAME_LOG = re.compile(r"\(\s*LOG\s*,([^)]*)\)", re.I)       # a file is made of these: an unset name leaves its place without a value
 _NAME_EXISTS = re.compile(r"EXISTS\s*\[\s*#<([^>]+)>", re.I)
 # What the interpreter defines itself (interp_namedparams.cc) and these routines use.
-_BUILT_IN = {"_abs_z", "_current_tool", "_metric", "_metric_machine", "_selected_tool", "_spindle_on",
+_BUILT_IN = {"_abs_a", "_abs_b", "_abs_c", "_abs_z", "_current_tool", "_metric", "_metric_machine", "_selected_tool", "_spindle_on",
              "_task", "_value", "_value_returned", "_z"}
 # Upstream's own gaps, none of them on a way the web UI takes in a good run.
 _KNOWN_UNSET = {
