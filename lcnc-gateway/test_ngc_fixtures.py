@@ -138,6 +138,7 @@ class TestSubroutineContracts(unittest.TestCase):
 
 _NAME = re.compile(r"#<([^>]+)>")
 _NAME_SET = re.compile(r"#<([^>]+)>\s*=")
+_NAME_LOG = re.compile(r"\(\s*LOG\s*,([^)]*)\)", re.I)       # a file is made of these: an unset name leaves its place without a value
 _NAME_EXISTS = re.compile(r"EXISTS\s*\[\s*#<([^>]+)>", re.I)
 # What the interpreter defines itself (interp_namedparams.cc) and these routines use.
 _BUILT_IN = {"_abs_z", "_current_tool", "_metric", "_metric_machine", "_selected_tool", "_spindle_on",
@@ -147,15 +148,18 @@ _KNOWN_UNSET = {
     "toolsetter_wco.ngc": {"dust_boot_x_coords", "dust_boot_y_coords", "max_z_distance", "probe_fast_fr", "probe_slow_fr",
                            "tool_setter_height", "tool_touch_x_coords", "tool_touch_y_coords", "z_clearance"},
     "probe_spindle_nose.ngc": {"z"},        # the line before its abort after a failed probe
+    "tool_touch_off.ngc": {"no_pb"},        # a line of its own log
 }
 
 
 def _unset_names(text):
-    """{name: line} of the named parameters read before the file set them."""
+    """{name: line} of the named parameters read before the file set them. By the
+    text's order: a name set in one branch or another sub counts as set, and one
+    EXISTS exempts its name in the whole file."""
     seen, asked, out = set(), {m.lower() for m in _NAME_EXISTS.findall(text)}, {}
     for n, raw in enumerate(text.splitlines(), 1):
         code = strip_gcode_comments(raw).lower()
-        for name in _NAME.findall(_NAME_SET.sub("", code)):
+        for name in _NAME.findall(_NAME_SET.sub("", code) + " ".join(_NAME_LOG.findall(raw.split(";")[0])).lower()):
             if name not in seen | asked | _BUILT_IN and not name.startswith(("_hal[", "_ini[")):
                 out.setdefault(name, n)
         seen |= set(_NAME_SET.findall(code))
@@ -187,7 +191,8 @@ class TestNamedParametersAreSet(unittest.TestCase):
         self.assertEqual(_unset_names("#<a> = 1\n#<b> = [#<a> + #<gone>]"), {"gone": 2})
         self.assertEqual(_unset_names("G0 X#<a>\n#<a> = 1"), {"a": 1})
         self.assertEqual(_unset_names("#<a> = [#<a> + 1]"), {"a": 1})
-        self.assertEqual(_unset_names("(LOG, #<a>)\no1 if [EXISTS[#<b>]]\nG0 X#<b>\n#<c> = #<_task>"), {})
+        self.assertEqual(_unset_names("(LOG,# zero #<a>)"), {"a": 1})
+        self.assertEqual(_unset_names("(DEBUG, #<a>)\no1 if [EXISTS[#<b>]]\nG0 X#<b>\n#<c> = #<_task>"), {})
 
 
 class TestRoutineCallArguments(unittest.TestCase):
