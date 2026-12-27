@@ -17,6 +17,12 @@ GAP_S = 0.15
 TOL_MM = 0.001
 
 
+def none_in(per_mm: Optional[float]) -> float:
+    """What counts as no offset, in machine units (`per_mm`: STAT.linear_units);
+    not read: the smaller of the two."""
+    return TOL_MM * (per_mm if per_mm else 1 / 25.4)
+
+
 class Frame(NamedTuple):
     snap: Mapping[str, Any]
     at: float       # its arrival

@@ -70,7 +70,7 @@ export async function setLayoutState(page: Page, profile: Profile, state: Layout
     twp_defined: state.startsWith('plane'), twp_active: state.startsWith('plane'),
     twp_pose_a: 0, twp_pose_b: 0, twp_pose_c: 0,
     rotary_abc: [state === 'plane-stale' ? 20 : 0, 0, 0],
-    can_tilt: !!profile.kins || profile.axes.some(a => 'ABC'.includes(a)),
+    can_tilt: !!profile.kins || profile.axes.some(a => 'ABC'.includes(a)), tilt_refusal: null,
     permissions, permission_reasons: Object.fromEntries(disabled.map(key => [key, `Unavailable in ${state}: return to a ready machine state`])),
   } });
   // A ctl receipt only acknowledges the mock, not WebSocket delivery or Vue's

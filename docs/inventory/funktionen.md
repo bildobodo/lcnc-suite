@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1297 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1298 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 49 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -514,7 +514,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut** `F-PROBE` | Einstellungen › Probing, Tab „Probing“, Tab „Probing“ › Surface | 86 | 9 | 9 | 0 |
 | **Taster kalibrieren** `F-PROBECAL` | Tab „Probing“ | 19 | 10 | 10 | 0 |
 | **Fläche abtasten (Surface-Scan)** `F-SURFACE` | Tab „Probing“, Tab „Probing“ › Surface | 22 | 5 | 5 | 0 |
-| **Flächenkompensation ein/aus und Interpolation umschalten** `F-COMP` | Dialog, Tab „Probing“, Tab „Probing“ › Surface | 18 | 5 | 5 | 0 |
+| **Flächenkompensation ein/aus und Interpolation umschalten** `F-COMP` | Dialog, Tab „Probing“, Tab „Probing“ › Surface | 19 | 5 | 5 | 0 |
 | **Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch** `F-COMPASK` | Kompensationsfrage (Werkzeugwechsel, Programmende, Abbruch) | 8 | 6 | 6 | 0 |
 
 ### Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut
@@ -754,7 +754,7 @@ Je Schalter (Einstellungen › Features) die Funktionen und was mit ihren Atomen
 | keiner (Ausnahme) | Antast-Auslösung simulieren (nur Sim) `F-SIMTRIP` | bleibt 3 | Diagnose des Taster-Eingangs, nur in Dev-Builds sichtbar, serverseitig nur Arm — benannte Ausnahme (R336), kein Schalter |
 | probing | Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut `F-PROBE` | geschaltet 39, nach Inhalt 1, bleibt lesbar 37, gemeinsam 9 | — |
 | probing | Taster kalibrieren `F-PROBECAL` | geschaltet 19 | — |
-| surfaceMap | Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` | geschaltet 2, nach Inhalt 5, bleibt lesbar 8, bleibt 3 | Kompensation AUS ist immer zugelassen; EIN und die Methode gehören zum Schalter |
+| surfaceMap | Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` | geschaltet 2, nach Inhalt 5, bleibt lesbar 9, bleibt 3 | Kompensation AUS ist immer zugelassen; EIN und die Methode gehören zum Schalter |
 | surfaceMap | Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch `F-COMPASK` | nach Inhalt 5, bleibt 3 | nur die Antwort EIN gehört zum Schalter; jede andere ist immer zugelassen |
 | surfaceMap | Fläche abtasten (Surface-Scan) `F-SURFACE` | geschaltet 20, bleibt lesbar 2 | — |
 | toolsetter | Werkzeuglänge messen (M600) und Werkzeug entladen `F-TOOLMEASURE` | geschaltet 6, bleibt lesbar 3, bleibt 3 | Unload bleibt: mit Toolsetter aus ist der Werkzeugwechsel M6 G43 (ein gespeichertes M600 verweigert das Ausschalten) |

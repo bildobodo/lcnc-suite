@@ -38,7 +38,8 @@ def state(**over) -> MachineState:
     base = dict(
         armed=True, is_estop=False, is_enabled=True, is_homed=True,
         is_idle=True, is_running=False, is_paused=False, eoffset_enabled=False,
-        rotary_at_zero=True, can_tilt=False, kins_switchable=False, kins_type=None, g5x_index=1,
+        rotary_at_zero=True, can_tilt=False, z_flat=True, frame_read=True,
+        kins_switchable=False, kins_type=None, g5x_index=1,
         twp_active=False, a_at_zero=True, interp_known=True, tool_change_pending=False,
     )
     base.update(over)
@@ -183,7 +184,7 @@ def _payload(**over):
     """A duck-typed status snapshot as the builder reads it."""
     base = dict(
         estop=False, enabled=True, emc_enable_in=True, homed=True,
-        interp_state=linuxcnc.INTERP_IDLE, paused=False, eoffset_enabled=False,
+        interp_state=linuxcnc.INTERP_IDLE, paused=False, eoffset_enabled=False, eoffset_z=0.0,
         rotary_at_zero=True, reader_fresh=True, tool_change_requested=False,
         axis_mask=0b111, task_mode=linuxcnc.MODE_MANUAL, homing_active=False,
     )

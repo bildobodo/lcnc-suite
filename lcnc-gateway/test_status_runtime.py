@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import linuxcnc
 
 import status_runtime
+from command_policy import Z_NOT_FLAT
 from gateway_util import ProgramView
 from status_runtime import StatusRuntime, StatusPayload
 
@@ -27,7 +28,7 @@ class _Stat:
 
 
 def _runtime(stat=None, err=None, snapshot=None, tbl_path=None,
-             library=None, fb_scale=60, reader_fresh=None):
+             library=None, fb_scale=60, reader_fresh=None, **more):
     """`reader_fresh`: the HAL reader's freshness — by default fresh when a
     snapshot is scripted (a reader that delivered), stale without one."""
     snap = snapshot if snapshot is not None else {}
@@ -39,7 +40,7 @@ def _runtime(stat=None, err=None, snapshot=None, tbl_path=None,
         get_tool_tbl_path=lambda: tbl_path,
         load_tool_library=lambda: library or {},
         get_fb_scale=lambda: fb_scale,
-        get_reader_fresh=lambda: fresh,
+        get_reader_fresh=lambda: fresh, **more,
     )
 
 
@@ -294,7 +295,7 @@ class TestPollStatus(unittest.TestCase):
         self.assertNotIn("always", p2.permission_reasons)
         # Declared non-switchable: identity, certainly — open in G54 (with a
         # fresh reader that reads the eoffset off: unknown refuses, BG-12).
-        rt = _runtime(stat=self._stat(g5x_index=1), snapshot={"z_eoffset_enable": False})
+        rt = _runtime(stat=self._stat(g5x_index=1), snapshot={"z_eoffset_enable": False, "z_eoffset": 0.0})
         rt._get_kins_switchable = lambda: False
         p3 = rt.poll_status()
         self.assertTrue(p3.permissions["touchoff"])
@@ -824,6 +825,44 @@ class TestRotaryAtZero(unittest.TestCase):
         canonical = self._pos(s5=90.0)
         self.assertEqual(canonical[4], 0.0)      # canonical B, unconfigured
         self.assertFalse(status_runtime.rotary_at_zero(canonical, self.XYZAC))
+
+
+class TestWhatIsInZ(unittest.TestCase):
+    """The two readings of an external offset: its enable, and what Z carries
+    (Codex R842 MT-I350, MT-I352)."""
+    XYZ, XY = 0b111, 0b011
+
+    def test_a_missing_pin_is_explained_by_a_machine_without_z_alone(self):
+        for mask, known in ((self.XY, True), (0b001001, True), (self.XYZ, False), (0, False), (None, False), ("?", False), (-1, False)):
+            with self.subTest(mask=mask):
+                self.assertIs(status_runtime.eoffset_state(None, True, mask), False if known else None)
+                self.assertIs(status_runtime.eoffset_flat(None, True, mask, 1.0), True if known else None)
+
+    def test_a_stale_reader_knows_neither(self):
+        self.assertIsNone(status_runtime.eoffset_state(False, False, self.XY))
+        self.assertIsNone(status_runtime.eoffset_flat(0.0, False, self.XY, 1.0))
+
+    def test_a_micron_is_nothing_in_either_unit(self):
+        inch = 1 / 25.4
+        for z, per_mm, flat in ((0.0, 1.0, True), (0.0009, 1.0, True), (-0.0009, 1.0, True), (0.0011, 1.0, False), (-0.4, 1.0, False),
+                                (0.00003, inch, True), (0.0009, inch, False), (0.0009, None, False), (0.00003, None, True),
+                                (float("nan"), 1.0, None), (float("inf"), 1.0, None), ("x", 1.0, None)):
+            with self.subTest(z=z, per_mm=per_mm):
+                self.assertIs(status_runtime.eoffset_flat(z, True, self.XYZ, per_mm), flat)
+
+    def test_the_status_says_why_nothing_turns(self):
+        """One word for the page: what the jog of a rotary axis is refused by."""
+        stat = TestPollStatus()._stat()
+        for mask, pins, why in ((self.XYZ, dict(z_eoffset_enable=True, z_eoffset=-0.4), None),
+                                (0b101111, dict(z_eoffset_enable=False, z_eoffset=0.0), None),
+                                (0b101111, dict(z_eoffset_enable=False, z_eoffset=-0.4), Z_NOT_FLAT),
+                                (0b101111, dict(z_eoffset_enable=True, z_eoffset=-0.4), "compensation")):
+            with self.subTest(mask=mask, pins=pins):
+                stat.axis_mask = mask
+                p = _runtime(stat=stat, snapshot=pins, get_kins_read=lambda: True, get_kins_switchable=lambda: False).poll_status()
+                self.assertEqual(p.can_tilt, mask != self.XYZ)
+                (self.assertIsNone if why is None else self.assertIsNotNone)(p.tilt_refusal)
+                self.assertIn(why or "", p.tilt_refusal or "")
 
 
 if __name__ == "__main__":

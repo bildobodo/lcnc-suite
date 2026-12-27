@@ -212,7 +212,7 @@ class TestPolicyReaderFieldsParity(unittest.TestCase):
         from test_status_runtime import TestPollStatus, _runtime
         snap = {"emc_enable_in": True, "kins_type": 2.0, "twp_defined": 1, "twp_active": 0,
                 "twp_pose_a": 10.0, "twp_pose_b": 0.0, "twp_pose_c": -5.0,
-                "z_eoffset_enable": True, "tool_change": False}
+                "z_eoffset_enable": True, "z_eoffset": -0.4, "tool_change": False}
         p = _runtime(stat=TestPollStatus()._stat(), snapshot=snap).poll_status()
         fields = status_runtime.policy_reader_fields(snap)
         for name, value in fields.items():
@@ -543,6 +543,48 @@ class TestAForeignOnOnAMachineThatTilts(_Base):
                     self.reader.snapshot(kins_type=0, z_eoffset_enable=on)
                     r = self._send(msg, kins_type=0, axis_mask=0b101111)
                     self.assertEqual((r["ok"], bool(self._jogs())), (linear or on is False,) * 2, r)
+
+    def test_what_is_left_in_z_turns_nothing_and_starts_nothing(self):
+        """The enable off and the offset still there, or not read (Codex R842
+        MT-I350). Z itself gets away; a tenth of a micron is nothing."""
+        self._mode_follows()
+        current().stat.linear_units = 1.0
+        for z, flat in ((0.0, True), (0.0001, True), (-0.4, False), (0.0011, False), (None, False), (float("nan"), False)):
+            for msg, linear in (({"cmd": "mdi", "text": "G0 A1"}, False), *self.JOGS):
+                with self.subTest(z=z, msg=msg), mock.patch.object(gateway, "_active_jogs", {}):
+                    self.cmd.calls.clear()
+                    self.reader.snapshot(kins_type=0, z_eoffset_enable=False, z_eoffset=z)
+                    r = self._send(msg, kins_type=0, axis_mask=0b101111)
+                    if msg["cmd"] == "mdi":
+                        self.assertEqual("mdi" in self._names(), flat, r)
+                    else:
+                        self.assertEqual((r["ok"], bool(self._jogs())), (linear or flat,) * 2, r)
+
+    def test_no_axis_moves_in_a_frame_nobody_read(self):
+        """The kinematics' declaration unread, and the pin says 0: which frame
+        0 is, nobody knows (MT-I351). An off goes out all the same."""
+        with mock.patch.object(gateway, "_kins_are_read", lambda: False), mock.patch.object(gateway, "_kins_is_switchable", lambda: False):
+            for kins in (0, 1, None):
+                self.reader.snapshot(kins_type=kins, z_eoffset_enable=True, z_eoffset=-0.4)
+                for axis in (0, 2, 3):
+                    with self.subTest(kins=kins, axis=axis):
+                        self.cmd.calls.clear()
+                        r = self._send({"cmd": "jog_cont", "axis": axis, "vel": 1.0}, kins_type=kins, axis_mask=0b101111)
+                        self.assertEqual((r["ok"], self._jogs()), (False, []), r)
+            calls = self._hal_calls()
+            self._send({"cmd": "set_compensation", "enable": False}, axis_mask=0b101111)
+            self.assertEqual([c.get("compensation_enable") for c in calls], [False])
+
+    def test_no_axes_explain_no_missing_pin(self):
+        """A mask of 0 names no machine: the pins are missing, not absent
+        (MT-I352)."""
+        current().stat.axis_mask = 0
+        self.reader.snapshot(kins_type=0)
+        for msg in ({"cmd": "mdi", "text": "G0 A1"}, self.JOGS[1][0]):
+            with self.subTest(msg=msg):
+                self.cmd.calls.clear()
+                r = self._send(msg, kins_type=0, axis_mask=0b101111)
+                self.assertEqual((r["ok"], [n for n in self._names() if n in ("mdi", "jog")]), (False, []), r)
 
     def test_an_axis_is_counted_by_its_place(self):
         """X Z C: the third is the one that turns."""
@@ -1293,6 +1335,25 @@ class TestConfirmToolChange(_Base):
 
     def test_replaced_by_the_next_tool_in_the_thread(self):
         r = self._changed_as_the_thread_decides(tool_change=True, tool_prep_number=8, z_eoffset_enable=False)
+        self.assertFalse(r["ok"], r)
+
+    def test_the_program_does_not_go_on_under_a_foreign_on(self):
+        """The confirmation lets it go on, like a Resume (Codex R842 MT-I353):
+        a compensation on, or left in Z, where the tool can tilt."""
+        on = dict(tool_change=True, tool_prep_number=7, z_eoffset_enable=True, z_eoffset=-0.4)
+        left = {**on, "z_eoffset_enable": False}
+        for what, pins in (("on", on), ("left", left)):
+            for tilts in (True, False):
+                with self.subTest(what, tilts=tilts), mock.patch.object(gateway._status_runtime_mod, "can_tilt", lambda *_a, t=tilts: t):
+                    gateway._tool_change_confirmed = None
+                    self.reader.snapshot(**pins)
+                    calls = self._hal_calls()
+                    self.assertIs(self._confirm()["ok"], not tilts)
+                    self.assertEqual((calls, gateway._tool_change_confirmed), ([], None) if tilts else ([{"tool_changed": True}], 41))
+
+    def test_switched_on_between_the_check_and_the_thread(self):
+        with mock.patch.object(gateway._status_runtime_mod, "can_tilt", lambda *_a: True):
+            r = self._changed_as_the_thread_decides(tool_change=True, tool_prep_number=7, z_eoffset_enable=True, z_eoffset=-0.4)
         self.assertFalse(r["ok"], r)
 
     def _preempt_case(self, *, hold_in):

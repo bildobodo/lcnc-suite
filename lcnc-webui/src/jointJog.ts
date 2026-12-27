@@ -72,12 +72,13 @@ export function jointJogNote(jj: JointJog | null | undefined): string {
   return pct != null ? `Joint jog — no soft limits · max ${pct} %` : "Joint jog — no soft limits";
 }
 
-/** No rotary axis turns while the surface compensation is not known to be off
- *  (the gateway's rule: gateway _turn_refusal) — it moves machine Z alone,
- *  and only a pin set by hand has it on where an axis turns. Or null. */
-export function turnRefusal(axes: readonly string[], axis: number, compOn: boolean | null | undefined): string | null {
-  if (!isRotaryAxis(axes[axis] ?? "") || !axes.includes("Z") || compOn === false) return null;
-  return compOn ? "Surface compensation on — switch it off first" : "Surface compensation state unknown — HAL reader stale";
+/** No rotary axis turns while something is, or may be, in Z: a compensation
+ *  moves machine Z alone, and only a pin set by hand has it on where an axis
+ *  turns. `why` is the gateway's own word for it (status `tilt_refusal`), never
+ *  worked out here; a status that does not say is not read. Or null. */
+export function turnRefusal(axes: readonly string[], axis: number, why: string | null | undefined): string | null {
+  if (!isRotaryAxis(axes[axis] ?? "")) return null;
+  return why === undefined ? "Machine state unknown — wait for status" : why;
 }
 
 // ── SL: the safe move-off from a soft limit (plan SL v1–v5, Codex R539–R544) ──

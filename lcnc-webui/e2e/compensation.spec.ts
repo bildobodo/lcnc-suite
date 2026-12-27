@@ -232,3 +232,19 @@ test("stopped during a measurement: on again or left off, by a tap", async ({ pa
   await d.getByRole("button", { name: "Leave off", exact: true }).click();
   await expect.poll(async () => (await answers()).map(a => [a.ask, a.choice])).toEqual([[11, "on"], [11, "without"]]);
 });
+
+test("where the tool can tilt no ON is offered: measured, or stopped in between, there is only the way without", async ({ page }) => {
+  await open(page, { can_tilt: true, eoffset_enabled: false, comp_method: 1, eoffset_z: 0 });
+  const d = page.getByRole("dialog", { name: "Compensation stays off", exact: true });
+  await ask({ id: 21, kind: "again", tool: 5 });
+  await expect(d).toContainText("T5 is measured.");
+  await expect(d).not.toContainText("map");
+  await expect(d.getByRole("button", { name: /^(On|Switch on)/ })).toHaveCount(0);
+  await hold(page, d.getByRole("button", { name: "Continue without", exact: true }));
+  await ask({ id: 22, kind: "back", tool: 5 });
+  await expect(d).toContainText("Off since measuring T5.");
+  await expect(d).not.toContainText("map");
+  await expect(d.getByRole("button", { name: /^(On|Switch on)/ })).toHaveCount(0);
+  await d.getByRole("button", { name: "Leave off", exact: true }).click();
+  await expect.poll(async () => (await answers()).map(a => [a.ask, a.choice])).toEqual([[21, "without"], [22, "without"]]);
+});

@@ -36,6 +36,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 
 import linuxcnc
 
+import comp_proof as _comp_proof
 import cycle_parts as _cycle_parts
 from side_read import RETRY_S, Answer, SideRead
 import lcnc_trace as _trace
@@ -44,6 +45,7 @@ from command_policy import (
     evaluate_permissions,
     motion_still_of,
     permission_reasons,
+    tilt_comp_refusal,
 )
 from gateway_util import (
     joint_window_sides, PROV_A_EPS, atomic_write_bytes, canonical_path, canonical_to_joint_order,
@@ -81,16 +83,21 @@ def rotary_at_zero(canonical_pos: Optional[List[float]], axis_mask: int) -> Opti
     return all(abs(canonical_pos[s]) <= ROTARY_ZERO_TOL_DEG for s in configured)
 
 
+def axes_read(axis_mask: Any) -> bool:
+    """STAT.axis_mask names a machine: no machine has no axis. Pure."""
+    try:
+        return int(axis_mask) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def can_tilt(axis_mask: Any, kins_switchable: bool, kins_read: bool) -> bool:
     """Can this machine tilt or turn the tool against the work? A rotary axis
     configured, or kinematics that switch — and yes, too, while one of the two
     is not read. compensation.py keeps the same rule for itself
     (test_compensation_component holds the two together). Pure."""
-    try:
-        mask = int(axis_mask)
-    except (TypeError, ValueError):
-        return True
-    return mask <= 0 or not kins_read or bool(kins_switchable) or any(mask & (1 << s) for s in _ROTARY_SLOTS)
+    return (not axes_read(axis_mask) or not kins_read or bool(kins_switchable)
+            or any(int(axis_mask) & (1 << s) for s in _ROTARY_SLOTS))
 
 
 #: Reader field names for the TWP plane. The drawn position is the SUM of
@@ -410,6 +417,9 @@ class StatusPayload:
     #: The tool can be tilted or turned against the work here (can_tilt): no
     #: surface map. The page says so before anything is probed for one.
     can_tilt: bool
+    #: Why nothing that turns, starts or goes on is admitted there: something
+    #: is, or may be, in Z (command_policy.tilt_comp_refusal). None: nothing.
+    tilt_refusal: Optional[str]
 
     # coolant
     flood: Optional[bool]
@@ -489,6 +499,16 @@ def capture_g92_xyz_clean(g92_offset) -> bool:
 _Z_AXIS_BIT = 1 << 2
 
 
+def _no_z_axis(axis_mask) -> bool:
+    """A machine without a Z, as READ: a mask of 0 names no machine at all, so
+    it explains no missing pin (Codex R842 MT-I352)."""
+    try:
+        mask = int(axis_mask)
+    except (TypeError, ValueError):
+        return False
+    return mask > 0 and not mask & _Z_AXIS_BIT
+
+
 def eoffset_state(value, reader_fresh: bool, axis_mask) -> Optional[bool]:
     """Surface compensation's Z eoffset as a policy input: True / False, or
     None = unknown (closed). A stale reader is unknown. A fresh reader without
@@ -499,11 +519,23 @@ def eoffset_state(value, reader_fresh: bool, axis_mask) -> Optional[bool]:
         return None
     if value is not None:
         return bool(value)
+    return False if _no_z_axis(axis_mask) else None
+
+
+def eoffset_flat(value, reader_fresh: bool, axis_mask, per_mm) -> Optional[bool]:
+    """Does Z carry nothing of an external offset? The enable does not say:
+    motion keeps what is left when it goes (Codex R842 MT-I350). None = not
+    known, by eoffset_state's rule. `per_mm`: STAT.linear_units; not read: the
+    smaller of the two units. Pure."""
+    if not reader_fresh:
+        return None
+    if value is None:
+        return True if _no_z_axis(axis_mask) else None
     try:
-        has_z = bool(int(axis_mask) & _Z_AXIS_BIT)
+        z = float(value)
     except (TypeError, ValueError):
         return None
-    return None if has_z else False
+    return abs(z) <= _comp_proof.none_in(per_mm) if math.isfinite(z) else None
 
 
 def policy_reader_fields(hal) -> Dict[str, Any]:
@@ -525,7 +557,7 @@ def policy_reader_fields(hal) -> Dict[str, Any]:
         twp_defined=None if twpd is None else bool(twpd),
         twp_active=None if twpa is None else bool(twpa),
         twp_pose_a=get("twp_pose_a"), twp_pose_b=get("twp_pose_b"), twp_pose_c=get("twp_pose_c"),
-        eoffset_enabled=get("z_eoffset_enable"),
+        eoffset_enabled=get("z_eoffset_enable"), eoffset_z=get("z_eoffset"),
         tool_change_requested=get("tool_change"),
     )
 
@@ -676,7 +708,8 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
                               joint_jog_before_homing: bool = False,
                               comp_ask: Optional[str] = None,
                               comp_coming: bool = False,
-                              kins_read: bool = False) -> _PolicyMachineState:
+                              kins_read: bool = False,
+                              per_mm: Optional[float] = None) -> _PolicyMachineState:
     """Build the command-policy MachineState from a status snapshot.
 
     `kins_switchable` is the machine's kins DECLARATION (gateway
@@ -716,15 +749,14 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
     def _reader(name):
         return getattr(p, name, None) if fresh else None
 
-    emc = p.emc_enable_in
+    emc, axis_mask = p.emc_enable_in, getattr(p, "axis_mask", None)
     return _PolicyMachineState(
         armed=armed,
         is_estop=bool(p.estop) or (emc is False),
         is_enabled=bool(p.enabled) and (emc is not False),
         is_homed=bool(p.homed),
         **interp_terms(p.interp_state, p.paused),
-        eoffset_enabled=eoffset_state(_reader("eoffset_enabled"), fresh,
-                                      getattr(p, "axis_mask", None)),
+        eoffset_enabled=eoffset_state(_reader("eoffset_enabled"), fresh, axis_mask),
         tool_change_pending=(None if (_tc := _reader("tool_change_requested")) is None
                              else bool(_tc)),
         # None (position unreadable) reads as NOT at zero: a gate that cannot
@@ -733,7 +765,9 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
         # "no compensation active" (permissive is correct), while an absent
         # rotary reading means "I don't know how the tool is oriented".
         rotary_at_zero=(p.rotary_at_zero is True),
-        can_tilt=can_tilt(getattr(p, "axis_mask", None), kins_switchable, kins_read),
+        can_tilt=can_tilt(axis_mask, kins_switchable, kins_read),
+        z_flat=eoffset_flat(_reader("eoffset_z"), fresh, axis_mask, per_mm),
+        frame_read=bool(kins_read) and axes_read(axis_mask),
         # Touch-off gates (2026-08-30): the kins mode × active fixture rule.
         # kins_type is the raw switchkins pin (float) — rounded here, once.
         kins_switchable=bool(kins_switchable),
@@ -1817,7 +1851,7 @@ class StatusRuntime:
             # see rotary_at_zero().
             rotary_at_zero=rotary_at_zero(
                 to_float_list(safe_get("actual_position", None)), axis_mask),
-            can_tilt=True,
+            can_tilt=True, tilt_refusal=None,
         )
         payload.reader_fresh = bool(self._get_reader_fresh())
         payload.homing_active = homing_active
@@ -1834,11 +1868,11 @@ class StatusRuntime:
             identity_first=self._get_identity_first(),
             trip_unacked=self._get_trip_unacked(),
             comp_ask=self._get_comp_ask(),
-            comp_coming=self._get_comp_coming(),
+            comp_coming=self._get_comp_coming(), per_mm=safe_get("linear_units", None),
             coord_without_homing=self._get_coord_without_homing(),
             spindle_before_homing=self._get_spindle_before_homing(),
             joint_jog_before_homing=self._get_joint_jog_before_homing())
-        payload.can_tilt = _pstate.can_tilt
+        payload.can_tilt, payload.tilt_refusal = _pstate.can_tilt, tilt_comp_refusal(_pstate)
         payload.is_estop = _pstate.is_estop
         payload.is_enabled = _pstate.is_enabled
         payload.permissions = evaluate_permissions(_pstate)

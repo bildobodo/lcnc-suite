@@ -155,8 +155,9 @@ _KNOWN_UNSET = {
 def _unset_names(text):
     """{name: line} of the named parameters read before the file set them. By the
     text's order: a name set in one branch or another sub counts as set, and one
-    EXISTS exempts its name in the whole file."""
-    seen, asked, out = set(), {m.lower() for m in _NAME_EXISTS.findall(text)}, {}
+    EXISTS exempts its name in the whole file (one in a comment asks nothing)."""
+    asked = {m.lower() for raw in text.splitlines() for m in _NAME_EXISTS.findall(strip_gcode_comments(raw))}
+    seen, out = set(), {}
     for n, raw in enumerate(text.splitlines(), 1):
         code = strip_gcode_comments(raw).lower()
         for name in _NAME.findall(_NAME_SET.sub("", code) + " ".join(_NAME_LOG.findall(raw.split(";")[0])).lower()):
@@ -192,6 +193,7 @@ class TestNamedParametersAreSet(unittest.TestCase):
         self.assertEqual(_unset_names("G0 X#<a>\n#<a> = 1"), {"a": 1})
         self.assertEqual(_unset_names("#<a> = [#<a> + 1]"), {"a": 1})
         self.assertEqual(_unset_names("(LOG,# zero #<a>)"), {"a": 1})
+        self.assertEqual(_unset_names("(once: EXISTS[#<a>])\nG0 X#<a> ; EXISTS[#<a>]"), {"a": 2})
         self.assertEqual(_unset_names("(DEBUG, #<a>)\no1 if [EXISTS[#<b>]]\nG0 X#<b>\n#<c> = #<_task>"), {})
 
 

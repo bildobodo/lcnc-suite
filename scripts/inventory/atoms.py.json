@@ -805,6 +805,9 @@
      "id": "status:data.task_mode"
     },
     {
+     "id": "status:data.tilt_refusal"
+    },
+    {
      "id": "status:data.tool_change_info"
     },
     {

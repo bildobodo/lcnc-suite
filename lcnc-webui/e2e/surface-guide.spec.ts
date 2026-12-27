@@ -58,7 +58,10 @@ test("opens where the work stands: another tool, the probe, a map", async ({ pag
 
 test("where the tool can tilt: said before anything is probed, and the way out of an ON by hand", async ({ page }) => {
   await openLayout(page, PROFILES[1]!, VIEWPORTS[0]!);
-  const comp = (on: boolean | null) => ctl({ op: "status_delta", data: { can_tilt: true, eoffset_enabled: on, eoffset_z: on ? -0.4 : 0 } });
+  const LEFT = "Z offset left by a compensation — Power off, then on";
+  const why = (on: boolean | null) => on === false ? null : on ? "Surface compensation on — switch it off first" : "Surface compensation state unknown — HAL reader stale";
+  const comp = (on: boolean | null, z = on ? -0.4 : 0, refusal = why(on)) =>
+    ctl({ op: "status_delta", data: { can_tilt: true, eoffset_enabled: on, eoffset_z: z, tilt_refusal: refusal } });
   await comp(false);
   await side(page).getByRole("tab", { name: "Probing", exact: true }).click();
   await side(page).getByRole("tab", { name: "Surface", exact: true }).click();
@@ -76,6 +79,8 @@ test("where the tool can tilt: said before anything is probed, and the way out o
   await button(page, "Disable").click();
   await page.getByRole("dialog").getByRole("button", { name: "Disable", exact: true }).click();
   await expect.poll(async () => (await cmds("set_compensation")).map(c => c.enable)).toEqual([false]);
+  await comp(false, -0.4, LEFT);
+  await expect(turn, "off, and Z still carries it").toBeDisabled();
   await comp(false);
   await expect(turn).toBeEnabled();
 });

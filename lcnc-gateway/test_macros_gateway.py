@@ -745,7 +745,7 @@ class RunMacro(_Folder):
 
         class Pins(dict):
             def get(self, field, default=None):
-                return {"jog_active": case.jog, "z_eoffset_enable": case.comp,
+                return {"jog_active": case.jog, "z_eoffset_enable": case.comp, "z_eoffset": 0.0,
                         "kins_type": case.kins}.get(field, default)
         publish_reader(self, gateway, Pins())
         p = patch.object(gateway, "permission_reasons", lambda s: {})
@@ -762,7 +762,7 @@ class RunMacro(_Folder):
         from types import SimpleNamespace
         gateway._shared_status = SimpleNamespace(estop=False, enabled=True, emc_enable_in=True, homed=True,
                                                  interp_state=linuxcnc.INTERP_IDLE, paused=False,
-                                                 eoffset_enabled=False, rotary_at_zero=True,
+                                                 eoffset_enabled=False, eoffset_z=0.0, rotary_at_zero=True,
                                                  reader_fresh=True)
         msg = {"cmd": "run_macro", "name": "face_top", "args": [1.5, 400], "revision": rev(FACE)}
         msg.update(over)

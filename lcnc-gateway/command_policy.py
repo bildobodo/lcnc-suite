@@ -60,6 +60,13 @@ class MachineState:
     #: (status_runtime.can_tilt). A surface map moves machine Z alone: it is
     #: for machines that cannot (operator 2026-12-27). True unless said.
     can_tilt: bool = True
+    #: Z carries nothing of an external offset (status_runtime.eoffset_flat).
+    #: Its enable alone does not say so: LinuxCNC keeps what is left when the
+    #: enable goes. None = not read. Asked only where the tool can tilt.
+    z_flat: Optional[bool] = None
+    #: The axes and the kinematics' declaration were READ: only then is "no
+    #: kinematics that switch" the machine's own frame, and a number an axis.
+    frame_read: bool = False
     #: Kinematics-mode inputs for the touch-off gates (2026-08-30). Every
     #: field defaults to the CLOSED reading: an unknown kins on a switchable
     #: machine, an unknown fixture, no active plane, a table not known to be
@@ -239,12 +246,16 @@ COMP_HALTED = "Answer the compensation question first"
 _R_NO_COMP_HALT: Requirement = (lambda s: s.comp_ask not in ("measure", "again"), COMP_HALTED)
 COMP_COMING = "Compensation switching on — wait, or switch it off"
 _R_COMP_SETTLED: Requirement = (lambda s: not s.comp_coming, COMP_COMING)
+#: Motion takes an offset left behind by its enable off with the next Machine on.
+Z_NOT_FLAT = "Z offset left by a compensation — Power off, then on"
+_R_Z_KNOWN: Requirement = (lambda s: s.z_flat is not None, _R_EOFFSET_KNOWN[1])
+_R_Z_FLAT: Requirement = (lambda s: s.z_flat is True, Z_NOT_FLAT)
 #: No ON gets there through this gateway or the component; a pin set by hand
 #: does. Where the tool can tilt, nothing starts or goes on under it: provably
-#: off, and none on its way (Codex R828 on Q828-1).
+#: off, none on its way (Codex R828 on Q828-1), nothing left in Z (R842).
 _FLAT_OR_OFF: Tuple[Requirement, ...] = tuple(
     ((lambda s, rule=rule: not s.can_tilt or rule(s)), why)
-    for rule, why in (_R_EOFFSET_KNOWN, _R_NO_EOFFSET, _R_COMP_SETTLED))
+    for rule, why in (_R_EOFFSET_KNOWN, _R_NO_EOFFSET, _R_COMP_SETTLED, _R_Z_KNOWN, _R_Z_FLAT))
 
 
 def tilt_comp_refusal(s: "MachineState") -> Optional[str]:
@@ -254,10 +265,10 @@ def tilt_comp_refusal(s: "MachineState") -> Optional[str]:
 
 
 #: The jog keeps X, Y and Z under one where the frame is certainly the
-#: machine's own (homed, identity): Z must get away from the work. A rotary
+#: machine's own (homed, identity, both as READ): Z must get away from the work. A rotary
 #: axis never (gateway _start_jogs_admitted), a joint jog neither.
 _R_JOG_COMP: Tuple[Requirement, ...] = tuple(
-    ((lambda s, ok=ok: ok(s) or (s.is_homed and semantic_kins(s) == 0)), why) for ok, why in _FLAT_OR_OFF)
+    ((lambda s, ok=ok: ok(s) or (s.is_homed and s.frame_read and semantic_kins(s) == 0)), why) for ok, why in _FLAT_OR_OFF)
 _R_COMP_ASKED: Requirement = (lambda s: s.comp_ask in ("end", "back") or (s.comp_ask is not None and s.is_paused),
                  "No compensation question open")
 _R_NOT_PAUSED: Requirement = (lambda s: not s.is_paused, "Program already paused")
@@ -699,7 +710,8 @@ _BASE: Requirements = (_R_ARMED, _R_NOT_ESTOP, _R_ENABLED)
 # rule by "the eoffset is known".
 _IDLE: Requirements = (_R_INTERP_KNOWN, _R_IDLE)
 # … and by "no correction is about to come": a zero taken under one is off by it.
-_NO_EOFFSET: Requirements = (_R_EOFFSET_KNOWN, _R_NO_EOFFSET, _R_COMP_SETTLED)
+_COMP_OFF: Requirements = (_R_EOFFSET_KNOWN, _R_NO_EOFFSET, _R_COMP_SETTLED)
+_NO_EOFFSET: Requirements = _COMP_OFF + _FLAT_OR_OFF
 _MODE_SWITCH: Requirements = (_R_MOTION_KNOWN, _R_STANDS, _R_HOMING_KNOWN, _R_NOT_HOMING)
 _G30_SYNCH: Requirements = (_R_TASK_MODE_KNOWN, _R_SYNCH_POSSIBLE)
 
@@ -750,8 +762,9 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # or an MDI runs or pauses the program owns the spindle — Pause / Abort.
     "spindleStop": (_R_NOT_ESTOP, _R_ENABLED, _R_INTERP_KNOWN, _R_SPINDLE_FREE),
     # The manual tool-change confirmation (BG-17): it continues the real
-    # interpreter, so armed — and only for a FRESH pending request.
-    "toolChangeConfirm": (_R_ARMED, _R_TOOL_CHANGE_KNOWN, _R_TOOL_CHANGE_PENDING),
+    # interpreter, so armed — and only for a FRESH pending request. The program
+    # goes on by it: where the tool can tilt, like a Resume (Codex R842).
+    "toolChangeConfirm": (_R_ARMED, _R_TOOL_CHANGE_KNOWN, _R_TOOL_CHANGE_PENDING) + _FLAT_OR_OFF,
     # The answer to the compensation's question (surface map stage 2): the
     # question itself is the state it needs; what an answer switches or resumes
     # is judged at each write (gateway _comp_answer).
@@ -774,11 +787,11 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # class for the ON affordance and the scan button; the backend enforces it
     # handler-side (_comp_on_refusal), and the component for whoever comes by
     # another way: it switches nothing on, and surface_scan.ngc asks its pin.
-    "surfaceComp": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + (_R_THREE_AXIS,),
+    "surfaceComp": _BASE + _IDLE + (_R_HOMED,) + _COMP_OFF + (_R_THREE_AXIS,),
     # The scan itself: + no G92 X/Y/Z. The routine cancels G92 before it moves
     # (surface_scan.ngc), so a grid laid out under one is scanned beside where
     # the page drew it (Codex R829 MT-I328). An unread G92 refuses too.
-    "surfaceScan": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + (_R_THREE_AXIS, _R_G92_CLEAN),
+    "surfaceScan": _BASE + _IDLE + (_R_HOMED,) + _COMP_OFF + (_R_THREE_AXIS, _R_G92_CLEAN),
     # Program / macro maintenance (button gates BG-14): armed and the
     # interpreter KNOWN idle — no E-Stop or power term, the files are not the
     # machine. The commit adds what the snapshot cannot see (gateway

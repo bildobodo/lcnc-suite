@@ -47,6 +47,8 @@ class ReaderStandIn:
     # --- the script --------------------------------------------------------
     def snapshot(self, age: float = 0.0, **pins: Any) -> None:
         """A new snapshot on the live connection, arrived `age` s ago."""
+        if "z_eoffset_enable" in pins:
+            pins.setdefault("z_eoffset", 0.0)       # the reader sends the two together
         snap = (dict(pins), time.monotonic() - age)
         self._history = self._current = snap
 

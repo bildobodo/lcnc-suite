@@ -583,7 +583,7 @@
              "control:App.vue|MachineBtn:dialogCancel|@click=cancelCompToggle",
              "control:SurfaceGuide.vue|MachineBtn:retry|@click=emit('retryGrid')", "cmd:set_compensation",
              "cmd:set_compensation_method", "cmd:get_comp_grid", "http:GET /comp_grid", "status:data.comp_method",
-             "status:data.comp_grid_version", "status:data.eoffset_enabled", "status:data.can_tilt", "status:data.eoffset_z"],
+             "status:data.comp_grid_version", "status:data.eoffset_enabled", "status:data.can_tilt", "status:data.tilt_refusal", "status:data.eoffset_z"],
    "feature": {"switch": "surfaceMap", "note": "Kompensation AUS ist immer zugelassen; EIN und die Methode gehören zum Schalter", "roles": {
     "control:ProbePanel.vue|MachineBtn:compOff|*=2": "stays",
     "control:SurfaceGuide.vue|MachineBtn:comp*=2": "variant",
@@ -600,6 +600,7 @@
     "status:data.comp_grid_version": "readable",
     "status:data.eoffset_enabled": "readable",
     "status:data.can_tilt": "readable",
+    "status:data.tilt_refusal": "readable",
     "status:data.eoffset_z": "readable"
    }},
    "statements": [

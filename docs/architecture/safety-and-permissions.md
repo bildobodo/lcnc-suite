@@ -200,7 +200,7 @@ the server re-checks before the effect. Package A closed what made that false:
   status only `STATELESS_GATES` pass the dispatcher (it used to skip the check).
   Handlers read the reader through `_reader_fresh_get`.
 - *The M6 confirmation* (BG-17) has its own gate `toolChangeConfirm`: armed and
-  a FRESH pending request, closed in simulation (it continues the real
+  a FRESH pending request (where the tool can tilt also nothing in Z), closed in simulation (it continues the real
   interpreter). It names the request it answers (R205): `tool_change_seq`, a
   new number per observed rising edge of `iocontrol.0.tool-change` and per
   tool change while raised (`StatusRuntime.track_tool_change`); the gateway
@@ -2660,9 +2660,12 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   `compensation.py` keeps the same rule for itself (`threeAxis`, its pin `compensation.three-axis`): whoever asks, by HAL
   or `legacy` too, it raises nothing there; `surface_scan.ngc` asks the pin before it changes anything. An ON that is
   there all the same (the pin set by hand) closes on such a machine what starts the interpreter or lets it go on
-  (`_FLAT_OR_OFF`: known to be off, none on its way), the rotary axes' jog (`_turn_refusal`, `turnRefusal` in
-  jointJog.ts) and every jog outside the machine's own frame; X, Y and Z jog there, the stops and OFF stay open. At a
-  program's question there is only the way without it.
+  (`_FLAT_OR_OFF`: known to be off, none on its way, and nothing left in Z — `eoffset_flat`, for motion keeps the
+  offset when its enable goes and drops it at the next Machine on; Codex R842), the M6 confirmation too
+  (`toolChangeConfirm`, judged on one image before the queue and in the write's thread), the rotary axes' jog
+  (`_turn_refusal`; the page takes the status' `tilt_refusal`, `turnRefusal` in jointJog.ts) and every jog outside the
+  machine's own frame, which counts only as READ (`frame_read`); X, Y and Z jog there, the stops and OFF stay open.
+  At a program's question there is only the way without it, and `CompAskDialog` offers no other.
 - **An ON is ONE message** (Codex R824 MT824-02): `{compensation_enable, compensation_number, compensation_map}` to
   `hal_watchdog.py`, which writes map, number, enable — an OFF: enable, number — to its own pins; `compensation.py`
   reads them by name (no net, no HAL file changes). Numbers are odd for an ON, even for an OFF. The component reads the

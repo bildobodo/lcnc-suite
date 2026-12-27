@@ -3064,8 +3064,7 @@ def _comp_overtaken(number: int) -> int:
 def _comp_none() -> float:
     """What counts as no offset in Z, in machine units (STAT.linear_units:
     units per mm); not read: the smaller of the two."""
-    per_mm = safe_get("linear_units", None)
-    return _comp_proof.TOL_MM * (per_mm if per_mm else 1 / 25.4)
+    return _comp_proof.none_in(safe_get("linear_units", None))
 
 
 def _comp_is_off() -> bool:
@@ -16923,7 +16922,13 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "confirm_tool_change":
         require_armed(armed)
         request = msg.get("request")
-        refused = _tool_change_request_refusal(request, _reader_fresh_snapshot())
+
+        def confirm_refusal() -> Optional[str]:
+            """The request, its tool and its number, and — the program goes on
+            by it — its class, on ONE image (Codex R683 MT683-02, R842 MT-I353)."""
+            read = _controller_read(armed)
+            return _tool_change_request_refusal(request, read.hal) or _gate_on("toolChangeConfirm", read, armed)
+        refused = confirm_refusal()
         if refused or not isinstance(request, int):   # (the refusal admits only an int)
             return {"ok": False, "error": refused}
 
@@ -16935,12 +16940,8 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             if delivered is True:
                 _book_tool_change_confirmed(request)
         try:
-            # the request, its tool and its number again on ONE fresh reader
-            # snapshot inside the write thread (Codex R683 MT683-02)
-            delivered = await _admitted_hal_write(
-                {"tool_changed": True},
-                lambda: _tool_change_request_refusal(request, _reader_fresh_snapshot()),
-                book=confirm_book)
+            # … and all of it again inside the write's thread
+            delivered = await _admitted_hal_write({"tool_changed": True}, confirm_refusal, book=confirm_book)
         except _NOT_WRITTEN as refused_late:
             _trace.emit("toolchange.confirm_refused", level="warn", request=request, reason=str(refused_late))
             return {"ok": False, "error": str(refused_late)}
@@ -19140,7 +19141,7 @@ def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None, stop: 
         # payload-shaped, not the wire struct: exactly the fields the rule
         # reads (test_admission_fields holds the two together)
         cast("StatusPayload", now), armed, trip_unacked=_unacked_trip is not None,
-        comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(), **facts)
+        comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(), per_mm=safe_get("linear_units", None), **facts)
     if base is not None:
         state = _dc_replace(state, is_estop=base.is_estop or state.is_estop,
                             is_enabled=base.is_enabled and state.is_enabled)
@@ -19838,6 +19839,7 @@ def _live_policy_state(armed: bool, facts: Optional[Dict[str, Any]] = None):
         raise PermissionError(STATE_UNKNOWN)
     return _policy_state_from_payload(status, armed, trip_unacked=_unacked_trip is not None,
                                       comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(),
+                                      per_mm=safe_get("linear_units", None),
                                       **(_decl_facts() if facts is None else facts))
 
 

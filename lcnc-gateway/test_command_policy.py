@@ -10,6 +10,7 @@ from pathlib import Path
 import command_policy
 from command_policy import (
     THREE_AXIS_ONLY,
+    Z_NOT_FLAT,
     gate_refusal,
     tilt_comp_refusal,
     permission_reasons,
@@ -118,7 +119,7 @@ def state(**over) -> MachineState:
     base = dict(
         armed=True, is_estop=False, is_enabled=True, is_homed=True,
         is_idle=True, is_running=False, is_paused=False, eoffset_enabled=False,
-        rotary_at_zero=True, can_tilt=False,
+        rotary_at_zero=True, can_tilt=False, z_flat=True, frame_read=True,
         # A plain (non-switchable) machine sitting in G54 with the table at
         # zero — the touch-off gates are open here; TWP tests override.
         kins_switchable=False, kins_type=None, g5x_index=1, twp_active=False,
@@ -304,7 +305,8 @@ class TestCheckCommand(unittest.TestCase):
     def test_under_a_foreign_on_nothing_starts_where_the_tool_can_tilt(self):
         """A pin set by hand: the way in through the gateway is closed (Codex
         R828). Known to be off, and none on its way — or nothing starts."""
-        foreign = {"on": dict(eoffset_enabled=True), "unread": dict(eoffset_enabled=None), "on its way": dict(comp_coming=True)}
+        foreign = {"on": dict(eoffset_enabled=True), "unread": dict(eoffset_enabled=None), "on its way": dict(comp_coming=True),
+                   "left in Z": dict(z_flat=False), "Z unread": dict(z_flat=None)}
         ready = dict(motion_still=True, twp_defined=False, g92_xyz_clean=True, rotary_offsets_clean=True)
         paused = dict(is_paused=True, is_idle=False)
         for what, comp in foreign.items():
@@ -316,6 +318,11 @@ class TestCheckCommand(unittest.TestCase):
                     self.assertIsNone(gate_refusal(gate, state(can_tilt=True, **paused)))
                     self.assertIsNotNone(gate_refusal(gate, state(can_tilt=True, **paused, **comp)))
                     self.assertIsNone(gate_refusal(gate, state(**paused, **comp)), "a 3-axis machine as before")
+            with self.subTest(what, gate="the tool change's confirmation"):
+                asked = dict(tool_change_pending=True, is_running=True, is_idle=False)
+                self.assertIsNone(gate_refusal("toolChangeConfirm", state(can_tilt=True, **asked)))
+                self.assertIsNotNone(gate_refusal("toolChangeConfirm", state(can_tilt=True, **asked, **comp)))
+                self.assertIsNone(gate_refusal("toolChangeConfirm", state(**asked, **comp)), "a 3-axis machine as before")
             with self.subTest(what, gate="the ways out"):
                 on = state(can_tilt=True, **comp)
                 for gate in ("abort", "always", "spindleStop", "idle"):
@@ -323,8 +330,19 @@ class TestCheckCommand(unittest.TestCase):
                 self.assertIsNone(gate_refusal("pause", state(can_tilt=True, is_running=True, is_idle=False, **comp)))
         self.assertEqual(COMMAND_GATES["set_compensation"], "idle")
         for gate in ("ready", "run", "step"):
-            for comp in ("on", "unread"):
+            for comp in ("on", "unread", "left in Z", "Z unread"):
                 self.assertIsNone(gate_refusal(gate, state(**foreign[comp])), "a 3-axis machine as before")
+
+    def test_what_is_left_in_z_says_how_it_goes(self):
+        """The enable is off and Z still carries it: motion takes it back with
+        the next Machine on (Codex R842 MT-I350)."""
+        self.assertEqual(gate_refusal("ready", state(can_tilt=True, z_flat=False)), Z_NOT_FLAT)
+        self.assertEqual(gate_refusal("ready", state(can_tilt=True, eoffset_enabled=True, z_flat=False)),
+                         gate_refusal("ready", state(can_tilt=True, eoffset_enabled=True)), "on: that first")
+        self.assertIn("unknown", gate_refusal("ready", state(can_tilt=True, z_flat=None)) or "")
+        self.assertLessEqual(len(Z_NOT_FLAT), 60)
+        for gate in ("safety", "zero"):     # the way there is open: power off and on
+            self.assertEqual(gate_refusal(gate, state(can_tilt=True, z_flat=False)) is None, gate == "safety")
 
     def test_the_plane_frame_is_no_way_round_it(self):
         plane = dict(can_tilt=True, kins_switchable=True, twp_capable=True, kins_type=0, twp_defined=True, twp_aligned=True)
@@ -332,7 +350,7 @@ class TestCheckCommand(unittest.TestCase):
         self.assertIsNotNone(gate_refusal("planeFrame", state(**plane, eoffset_enabled=True)))
 
     def test_z_gets_away_under_a_foreign_on_only_in_the_machine_s_own_frame(self):
-        for comp in (dict(eoffset_enabled=True), dict(eoffset_enabled=None), dict(comp_coming=True)):
+        for comp in (dict(eoffset_enabled=True), dict(eoffset_enabled=None), dict(comp_coming=True), dict(z_flat=False), dict(z_flat=None)):
             on = dict(can_tilt=True, **comp)
             with self.subTest(comp):
                 self.assertIsNone(gate_refusal("jog", state(**on)), "homed, identity")
@@ -340,6 +358,7 @@ class TestCheckCommand(unittest.TestCase):
                 self.assertIsNotNone(gate_refusal("jog", state(**on, kins_switchable=True, kins_type=1, twp_capable=True)))
                 self.assertIsNotNone(gate_refusal("jog", state(**on, kins_switchable=True, kins_type=None)))
                 self.assertIsNotNone(gate_refusal("jog", state(**on, is_homed=False, joint_jog_before_homing=True)))
+                self.assertIsNotNone(gate_refusal("jog", state(**on, frame_read=False)), "a frame nobody read is not the machine's own")
                 self.assertIsNone(gate_refusal("jog", state(**comp, is_homed=False, joint_jog_before_homing=True)))
                 self.assertIsNotNone(tilt_comp_refusal(state(**on)), "a rotary axis asks this")
         self.assertIsNone(tilt_comp_refusal(state(can_tilt=True)))

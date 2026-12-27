@@ -192,7 +192,7 @@ class _SL(_Lease):
         rows = self.hal or [[self.jpos[j], 0.0, True] for j in range(3)]
         r0 = time.monotonic()
         # the compensation known to be off: unread, no jog off the identity frame
-        snap = {"type": "snapshot", "seq": self.snap_seq, "z_eoffset_enable": False}
+        snap = {"type": "snapshot", "seq": self.snap_seq, "z_eoffset_enable": False, "z_eoffset": 0.0}
         if self.servo_on:
             snap["servo_read"] = {"r0": r0, "clock_a": self.clock, "clock_b": self.clock, "r1": r0 + 1e-6,
                                   "joints": [list(r) for r in rows]}

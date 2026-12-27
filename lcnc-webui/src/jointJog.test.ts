@@ -14,17 +14,16 @@ const XYYZ: JointJog = {
          { letter: "Z", joint: 3, reason: null }],
 };
 
-describe("a compensation switched on by hand where an axis turns", () => {
-  it("closes the rotary axes alone, by their place among the axes there are", () => {
-    for (const on of [true, null, undefined]) {
-      expect(["X", "Z", "C"].map((_, i) => turnRefusal(["X", "Z", "C"], i, on) !== null)).toEqual([false, false, true]);
-      expect(turnRefusal(["X", "Y", "Z"], 2, on)).toBeNull();
-      expect(turnRefusal(["X", "C"], 1, on), "no Z, nothing to compensate").toBeNull();
-      expect(turnRefusal(["X", "Y", "Z", "A"], -1, on)).toBeNull();
-    }
-    expect(turnRefusal(["X", "Y", "Z", "A"], 3, false)).toBeNull();
-    expect(turnRefusal(["X", "Y", "Z", "A"], 3, true)).toMatch(/switch it off/);
-    expect(turnRefusal(["X", "Y", "Z", "A"], 3, null)).toMatch(/unknown/);
+describe("something in Z where an axis turns", () => {
+  it("closes the rotary axes alone, by their place among the axes there are, in the gateway's words", () => {
+    const WHY = "Z offset left by a compensation — Power off, then on";
+    expect(["X", "Z", "C"].map((_, i) => turnRefusal(["X", "Z", "C"], i, WHY))).toEqual([null, null, WHY]);
+    expect(turnRefusal(["X", "Y", "Z", "A"], -1, WHY)).toBeNull();
+    expect(turnRefusal(["X", "Y", "Z", "A"], 3, null)).toBeNull();
+  });
+  it("a status that does not say is not read", () => {
+    expect(turnRefusal(["X", "Y", "Z", "A"], 3, undefined)).toMatch(/unknown/);
+    expect(turnRefusal(["X", "Y", "Z", "A"], 0, undefined)).toBeNull();
   });
 });
 

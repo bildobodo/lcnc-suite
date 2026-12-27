@@ -984,7 +984,7 @@ const moveOff = computed<MoveOffState | null>(() => (st.value.move_off as MoveOf
 // (declared below).
 function axisJogRefusal(axis: number, sign: number): string | null {
   return jogDirectionRefusal(jointJog.value, isHomed.value, limitState.value, moveOff.value, axis, sign)
-    ?? turnRefusal(axes.value, axis, st.value.eoffset_enabled);
+    ?? turnRefusal(axes.value, axis, st.value.tilt_refusal);
 }
 
 // LinuxCNC config name from INI path (e.g. "/home/cnc/.../my-mill/my-mill.ini" → "my-mill")
@@ -3118,7 +3118,7 @@ watch(viewerGcode, (newGcode) => {
       <!-- A program at its end leaves the question to whoever is armed: an observer keeps the page. -->
       <DisplayPart name="Compensation question">
       <CompAskDialog v-if="compAsk && (!atRest(compAsk) || armed)" :ask="compAsk" :eoffsetZ="st.eoffset_z ?? null"
-                     :linearUnit="linearUnit" :send="answerCompAsk" @abort="fire({ cmd: 'abort' }, 'abort')" />
+                     :canTilt="st.can_tilt === true" :linearUnit="linearUnit" :send="answerCompAsk" @abort="fire({ cmd: 'abort' }, 'abort')" />
       </DisplayPart>
 
       <DisplayPart name="Macro dialog">
@@ -3276,7 +3276,7 @@ watch(viewerGcode, (newGcode) => {
         :homed="isHomed"
         :limitState="limitState"
         :moveOff="moveOff"
-        :compOn="st.eoffset_enabled ?? null"
+        :tiltRefusal="st.tilt_refusal"
         @update:jogIncrement="jogIncrement = $event"
         @navigate="stopJogOnNavigation"
         :controllerError="controllerError"

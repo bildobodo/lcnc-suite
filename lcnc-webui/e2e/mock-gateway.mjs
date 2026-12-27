@@ -388,7 +388,7 @@ const state = {
   data: {
     estop: false, enabled: true, emc_enable_in: true, homed: true,
     is_estop: false, is_enabled: true,  // backend-merged truth (review #5)
-    interp_state: 1, paused: false, eoffset_enabled: false,
+    interp_state: 1, paused: false, eoffset_enabled: false, tilt_refusal: null,
     work_pos: [12.345, 1.0, -5.5],      // frames.spec asserts the rendered DRO
     // Home / Unhome per axis (package 3a F-HOME.S2b): the gateway names each
     // axis' joint and why Home / Unhome is closed — open here, joint = index
