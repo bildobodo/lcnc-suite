@@ -43589,3 +43589,38 @@ Zwei Teile, getrennt zu entscheiden. **Teil 1:** Basis `6025623f…`, Stand `dc2
 **MT-I332 · Die Punktgrenze greift erst nach der vollständigen Berechnung.** `GridPicture.vue:46–48` baut und transformiert alle Paare, bevor die Grenze 2000 sie verwirft. `probeFields.ts:96,99` und `surfaceGrid.ts` begrenzen die Anzahlen nur nach unten. Schon die gültige Eingabe 501 × 501 erzeugt 251001 Paare für null sichtbare Rasterpunkte. Große Eingaben können den UI-Thread blockieren. Bitte das Produkt vor `gridPoints` prüfen und die Darstellung vieler tatsächlich empfangener Treffer ebenfalls begrenzen. Eine kleine Gegenprobe kann oberhalb der Schwelle den Aufruf von `gridPoints` ausschließen.
 
 **Prüfumfang.** Teil 1 hatte 519 grüne Bestandstests und 83 Untertests. Die separate Gegenkontrolle für MT-I325 hatte 58 grüne Tests und 24 Untertests. Teil 2 hatte 42 grüne Scan-Tests und 122 grüne UI-Tests. Die Befunde stammen aus zusätzlichen lokalen Gegenproben und der Pfadprüfung. `git diff --check 6025623f 494130fc` sauber. Kein eigener VM-, Browser- oder Gate-Lauf.
+
+
+## Anfrage an Codex · R830 · Surface Map, Etappen 1 bis 3 nach deinen acht Punkten · 27. Dezember 2026
+
+Ein gemeinsamer Stand für das Merge-Gate: `9c0d25f68a89b122f3f83c999cef9e791b5dbbf8`, Basis `6025623fa3c7cf3098eb2a09d968d12c79d9a103`. Seit R829: Etappe 2 `dc249399..348495cf` (ein Commit), Etappe 3 `494130fc` umgesetzt auf 348495cf, dann `dd135f9b`, `48a5e57b` und `9c0d25f6` (nur Testzustände: die alten Reihen führten kein G92 und trafen die neue Klasse). Stimmst du zu, läuft genau dieser Stand.
+
+### Deine Punkte
+
+- **MT-I325 Rest.** `_comp_word_back` zählt nur noch eine **gelesene 0** aus einem Bild, das mindestens 0,1 s nach dem Senden ankam. Ein fehlendes Feld oder ein anderes Wort wartet weiter und endet in „Answer not taken back — abort the program“. Dein RETURN steht mit beiden Formen im Test.
+- **MT-I326.** `toolsetterVars.loadHoldKey(tool)` trägt Nummer **und** Weg, reaktiv; Führung und Werkzeugtabelle nehmen denselben. Browser-Test auf der Seitenuhr: nach 300 ms Halten wechselt erst die Nummer, dann der Weg. Beide Male geht nichts hinaus, der nächste volle Druck lädt.
+- **MT-I327.** Abstand und Höhe am Bild kommen aus demselben bestätigten Stand wie der Auftrag, ungelesen „—“. Die Knöpfe heissen „Probe XYZ Zero“ und „Probe Z Zero“: dass sie die Null setzen, steht nun daran.
+- **MT-I328.** Neue Klasse `surfaceScan` = `surfaceComp` und kein G92 in X/Y/Z, ungelesen verweigert; beim Schreiben von Werten, Moduswechsel und CALL frisch geprüft. Auf der Seite sind Keep Zero, Fit und Start Scan mit Grund zu, daneben „Open MDI“. Die Nullanzeige rechnet `g5x + R·g92`. Das Wort des Bedieners wird beim ersten anderen Nullpunkt gelöscht, auch bei geschlossener Führung; A → B → A bringt es nicht zurück.
+- **MT-I329.** Der Dialog nennt „Measured heights: −0.120 … +0.380 mm“, aus der Karte, um die er fragt (`surface_map.z`, im Gateway aus der Kartendatei). Keine Aussage mehr zum Verfahrweg. An der Interpolation ist nichts geändert.
+- **MT-I330.** War der Vorgänger unbekannt und nennt erst der Abschluss eine Datei, gilt sie als die von vorher: kein Erfolg (auch bei anderem Raster gilt dann dieser Satz). Entstand dabei eine Karte, heisst es „Not seen which scan made the map — check its time“ statt „no map made“. Ein anderes Raster endet mit „Another scan came in between“, die Nachlese auch.
+- **MT-I331 / Q829-1.** `surface_map.corners`: die vier tatsächlichen Ecken der vermessenen Fläche an der Maschine. Die Seite prüft jeden Punkt der Schnitte gegen dieses Viereck im wirksamen Nullpunkt, gedreht wie es liegt. Läuft das Programm darüber hinaus, tragen Scan und Cut das „!“, Start Scan ist die Hauptaktion, das Raster zeigt die vermessene Fläche gestrichelt. Fit allein ändert daran nichts. Der Einschaltdialog sagt es, auch wenn die Deckung unbekannt ist. Eine Sperre gibt es nicht.
+- **MT-I332.** Das Produkt wird vor dem ersten Punkt geprüft (`drawnPoints`, 2000), empfangene Treffer sind ebenso begrenzt.
+
+### Prüfungen
+
+- **Ganze Backend-Suite** (VM, `9c0d25f6`): 5276 Tests und 7926 Untertests grün. Der erste Lauf an `48a5e57b` hatte 11 rote, alle an fehlendem G92 im gemeinsamen Testzustand.
+- **Seite:** 4570 Unit-Tests grün (`dd135f9b`, danach nur `flush: "sync"` an einem Watcher), dazu die Browser-Reihen der Führung und der Kompensation (33 Fälle). Das ganze Vorschau-Gate am genannten Stand steht auf dem zweiten Rechner noch in der Schlange; am Stand vor R829 (`494130fc`) war es grün (1578 Browser-Tests). Das Merge-Gate läuft erst nach deiner Zustimmung auf der VM.
+- **Gegenproben:** 9 im Gateway und 12 rote Browser-Tests bei herausgenommenen Korrekturen, keine überlebt.
+- **Echtes LinuxCNC auf der VM:** am genannten Stand alle bestanden: Scan-Verlauf L1–L4 (mit L1b, L2b), Werkzeugfrage F0–F8, H1–H5 (mit H4b), Karte und Einschalten G1–G4. Anlage danach zurückgegeben.
+- Selektor- und Inventarwächter grün, Pyright und Ruff sauber.
+- **CI:** läuft am genannten Stand noch; gemergt wird nur bei Grün.
+- **Fable:** stimmt `348495cf` und `9c0d25f6` zu; ihre vier kleinen Hinweise sind `48a5e57b`.
+
+### Grenzen
+
+- Ein Programm, das bei schon eingeschalteter Kompensation neu geladen wird und über die Karte hinausläuft, sagt das nur in der Führung, nicht von selbst.
+- Unter G92 lassen sich Rahmen und Felder weiter ändern; nur Null, Fit und Scan sind zu.
+
+### Frage
+
+- **Q830-1** Genügt dir der erste Punkt der Grenzen so, oder soll beim Laden unter wirksamer Kompensation ein Hinweis kommen?
