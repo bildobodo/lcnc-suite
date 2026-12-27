@@ -7449,11 +7449,12 @@ class _StartCtx:
     consent: Optional[Dict[str, Any]] = None
     proof: Optional["_sa.StartProof"] = None
     against: Optional[Tuple[Optional[str], Optional[int], Optional[str]]] = None
+    source: Optional[str] = None        # run from line: the text its line, tool and entry were read from
     token: object = dataclass_field(default_factory=object)
 
 
 def _start_ctx_from(msg: Dict[str, Any], action: str, start_line: int, conn_key: Optional[str],
-                    job: Optional[Dict[str, Any]] = None) -> _StartCtx:
+                    job: Optional[Dict[str, Any]] = None, source: Optional[str] = None) -> _StartCtx:
     """The start's question context from its command (the fields are bounded
     by COMMAND_SCHEMA; absent = an old client)."""
     raw_attempt = msg.get("attempt")
@@ -7463,8 +7464,18 @@ def _start_ctx_from(msg: Dict[str, Any], action: str, start_line: int, conn_key:
     consent = msg.get("consent")
     return _StartCtx(action=action, start_line=start_line, claim=claim, old_client=claim is None,
                      attempt=attempt, conn=conn_key, program_id=pid if isinstance(pid, str) else None,
-                     digest=_sa.job_digest(action, start_line, job),
+                     digest=_sa.job_digest(action, start_line, job), source=source,
                      consent=consent if isinstance(consent, dict) else None)
+
+
+def _start_text_refusal(sctx: _StartCtx, source: Optional[str]) -> Optional[str]:
+    """A run from line starts the text it was confirmed on, or nothing: no
+    consent covers another one — `unchecked` gives up the check, and a new
+    preview of the same text is its own to accept (Codex R850 MT-I368).
+    `source`: the fingerprint the caller read anyway; None = not readable."""
+    if sctx.source is None or source == sctx.source:
+        return None
+    return f"the program text {'changed on disk' if source else 'cannot be read'} — confirm Run from line again"
 
 
 def _start_against():
@@ -7710,6 +7721,9 @@ async def _start_before_spindle(sctx: Optional[_StartCtx], stopped: Callable[[],
     files = await _beside(_start_files, file)
     if stopped():
         raise _WriteRefused(STOP_CAME_BEHIND)
+    text = _start_text_refusal(sctx, files[0])
+    if text:
+        raise _WriteRefused(text)
     link().stat.poll()
     verified, why, against = _start_verdict(file, files)
     sit = _start_situation(sctx, verified, why, against)
@@ -7721,7 +7735,12 @@ async def _start_before_spindle(sctx: Optional[_StartCtx], stopped: Callable[[],
 def _start_at_record(sctx: _StartCtx, rb: Dict[str, Any]) -> None:
     """The same rule at the run record (plan v2 §3.2, Codex R502 MT502-01):
     the record's own verdict and the publication it compared with. A start
-    that must ask writes nothing — the record `unsent`, refused "ask"."""
+    that must ask writes nothing — the record `unsent`, refused "ask"; nor
+    does a run from line of another text ("text")."""
+    text = _start_text_refusal(sctx, rb.get("source"))
+    if text:
+        rb["state"], rb["refused"] = "unsent", "text"
+        raise _WriteRefused(text)
     against = rb.get("_against")
     sit = _start_situation(sctx, bool(rb.get("verified")), rb.get("why"), against)
     decision = _sa.decide(sit, sctx.claim, sctx.proof, sctx.digest)
@@ -13061,8 +13080,9 @@ async def _rfl_program_changed(identity) -> Optional[str]:
     loaded = _status_runtime.program.view.loaded
     if not await _beside(_same_file, loaded, identity[0]):
         return f"another program is loaded ({os.path.basename(loaded or '') or 'none'})"
-    if await _beside(program_source, identity[0]) != identity[1]:
-        return "the program text changed on disk"
+    now = await _beside(program_source, identity[0])
+    if now != identity[1]:
+        return f"the program text {'changed on disk' if now else 'cannot be read'}"
     return None
 
 
@@ -16378,7 +16398,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         # from line always asks (never checked, P6-d0) unless the command
         # carries the consent of its own ask
         sctx = _start_ctx_from(msg, "rfl", start_line, conn_key,
-                               job={k: msg[k] for k in _RFL_JOB_FIELDS if k in msg})
+                               job={k: msg[k] for k in _RFL_JOB_FIELDS if k in msg}, source=source)
         asked = await _start_entry(sctx, basis)
         if asked is not None:
             return asked
@@ -16443,9 +16463,6 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         refused, ts_note = await _toolsetter_sync(armed, basis, run_admit)
         if refused:
             return refused
-        why = await _rfl_program_changed(identity)       # the two may have waited
-        if why:
-            return {"ok": False, "error": f"{why} — confirm Run from line again"}
         # the start's class at each write, as Cycle Start (3b-2 B); the spindle
         # and AUTO under this handler's one hold of the lock (C.1)
         try:

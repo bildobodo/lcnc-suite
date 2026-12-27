@@ -28,7 +28,7 @@ from command_policy import STOP_COMMANDS  # noqa: E402
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
 #: what a controller is sent that a stop forbids to follow it
-STARTS = {"mdi", "auto", "program_open", "load_tool_table", "reset_interpreter", "mode", "task_plan_synch", "jog"}
+STARTS = {"mdi", "auto", "program_open", "load_tool_table", "reset_interpreter", "mode", "task_plan_synch", "jog", "spindle"}
 
 
 REAL_INI_OPEN = gateway._ini_open
@@ -116,7 +116,8 @@ class TestAStopAtEveryDoor(unittest.TestCase):
 
         def seen(name, fn):
             def call(*a):
-                sent.append((name, a))
+                if (name, a[:1]) != ("spindle", (linuxcnc.SPINDLE_OFF,)):      # its own spindle's off takes back
+                    sent.append((name, a))
                 return fn(*a)
             return call
 

@@ -1366,13 +1366,54 @@ class TestTheMachineAtEachStep(_Spin):
                 if not starts:
                     self.assertEqual(r["error"], gateway._RFL_FRAME_UNREAD)
 
-    def test_the_direct_way_compares_the_text_behind_its_steps(self):
-        begin = self.prepare("direct")
-        self.sync_effect = lambda: (self.enterContext(mock.patch.object(gateway, "program_source", lambda f: "0" * 64)), (None, None))[1]
-        with mock.patch.object(self, "prepare", lambda _w: begin):
-            r = self.run_with("direct")
-        self.assertEqual((r["ok"], self.sent), (False, []), r)
-        self.assertIn("the program text changed on disk", r["error"])
+    def test_another_text_of_the_program_never_starts(self):
+        """Codex R850 MT-I368: seen before the spindle or at the start's record,
+        it was a start not verified, and `unchecked` covered that."""
+        def edited(text):
+            self.enterContext(mock.patch.object(gateway, "program_source", lambda _f: text))
+        for way in ("direct", "retract"):
+            for text, said in (("0" * 64, "changed on disk"), (None, "cannot be read")):
+                for when, out in (("in the steps before", []), ("before the spindle's check", []), ("the spindle turns", [FWD, OFF]),
+                                  ("the switch to AUTO", [FWD, OFF]), ("the switch to AUTO, no spindle", [])):
+                    with self.subTest(way=way, text=text, when=when):
+                        self.doCleanups()
+                        self.setUp()
+                        self.st.position = (0.0,) * 9
+                        if "no spindle" in when:
+                            real_start = self.start
+                            self.start = lambda action, spindle_dir=None, spindle_speed=None, **over: real_start(action, **over)
+                            self.addCleanup(lambda: vars(self).pop("start", None))
+                        begin, edit = self.prepare(way), lambda text=text: edited(text)
+                        if when == "in the steps before":
+                            self.sync_effect = lambda edit=edit: (edit(), (None, None))[1]
+                        elif when == "before the spindle's check":
+                            check = gateway._start_before_spindle
+                            self.enterContext(mock.patch.object(gateway, "_start_before_spindle", lambda *a, edit=edit, check=check: (edit(), check(*a))[1]))
+                        elif when == "the spindle turns":
+                            self.at_spindle = edit
+                        else:
+                            mode = self.cmd.mode
+                            self.cmd.mode = lambda m, edit=edit, mode=mode: (mode(m), edit() if m == linuxcnc.MODE_AUTO else None)[0]
+                        gateway._run_basis = None
+                        with mock.patch.object(self, "prepare", lambda _w, b=begin: b):
+                            r = self.run_with(way)
+                        self.assertEqual((r["ok"], self.sent), (False, out), r)
+                        self.assertIn(said, r["error"])
+                        self.assertIn("confirm Run from line again", r["error"])
+                        rb = gateway._run_basis
+                        self.assertEqual(rb and (rb["state"], rb["refused"]), ("unsent", "text") if out or "no spindle" in when else None)
+
+    def test_a_new_preview_of_the_same_text_is_no_other_program(self):
+        for way in ("direct", "retract"):
+            with self.subTest(way=way):
+                self.doCleanups()
+                self.setUp()
+                self.st.position = (0.0,) * 9
+                begin = self.prepare(way)
+                self.at_spindle = lambda: setattr(gateway._bulk, "preview_version", 11)
+                with mock.patch.object(self, "prepare", lambda _w, b=begin: b):
+                    r = self.run_with(way)
+                self.assertEqual((r["ok"], self.sent), (True, [FWD, "auto"]), r)
 
     def test_the_entry_is_in_the_unit_that_was_in_effect(self):
         """Codex R849 MT-I367: X1 Y2 went out in inches and was looked for in mm."""

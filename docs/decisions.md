@@ -13664,7 +13664,9 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **The program unit is part of it** (Codex R849). An entry line without G20 or G21 is read in the unit in effect, and so is the program behind it. The arrival was judged in the machine's unit, so an X1 sent in inches was looked for at 1 mm, after the rapid. The unit now belongs to the held frame. The entry line may name another; without a word nothing goes out once the unit changed or is not read. The arrival is judged in the unit in effect.
 
-**The direct way holds the same.** A run from line with no measurement, no retract and no entry does not go through the sequence: the handler starts it itself. It too waits, between the spindle's start and the program's, and had no hold there. It reads the frame before its first step and asks it at every write, and it compares the program's text once more behind its preparing steps.
+**The direct way holds the same.** A run from line with no measurement, no retract and no entry does not go through the sequence: the handler starts it itself. It too waits, between the spindle's start and the program's, and had no hold there. It reads the frame before its first step and asks it at every write.
+
+**The confirmed text to the last** (Codex R850). Both ways read the program's file again before the spindle and at the start's record. Another text counted there as a preview that does not fit, and the consent to start unchecked covers that. But the line, the tool and the entry were read from the confirmed text. So a run from line carries its fingerprint, and another text, or one that cannot be read, starts nothing: a spindle it turned on goes off again. A new preview of the same text may still be accepted unchecked. A normal start is not bound this way: it runs from the top whatever is loaded, and says so.
 
 **What is not held.** The stored values of a work system that is not active yet: LinuxCNC names only the active one's. Changed before the entry line switches to it, they are what the program would meet in a plain start too.
 
