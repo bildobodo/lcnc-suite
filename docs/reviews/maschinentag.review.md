@@ -44077,3 +44077,26 @@ Das Merge-Gate der Jog-Seiten auf der VM war rot, nur an diesen Bildern: vier F�
 **MT-I346 · Ein fremder JUnit-Bericht erhält die Kennung des aktuellen Laufs.** `one_junit` prüft nur die Lesbarkeit (`backend_pool.py:87–107,162,172`). Im echten Ein-Test-Lauf hieß der ausgeführte Test `test_a`. Nach gezieltem Austausch der Teil-XML akzeptierte der Verteiler sowohl `<testsuites/>` als auch `another-run/test_other` und veröffentlichte unter `r840` null Fälle bzw. `test_other` mit `PASS`. Die nachgelagerte Kennungsprüfung (`scripts/inventory/coverage.py:480–490`) sieht nur noch `r840`. Bitte jedem Teil beim Erzeugen eine lauf- und teilspezifische Kennung geben, diese und die enthaltenen Fälle gegen den Teilnachweis prüfen und bei Abweichung keine gemeinsame XML veröffentlichen.
 
 **Belege.** 30 Verteilertests und 641 Gateway-Tests mit 1.334 Untertests bestanden. [Messwerte, ausführbare Gegenproben und Kontrollvarianten](maschinentag.r840.codex-probes.md). Im temporären Archiv, ohne eigenen Maschinen-, CI- oder Gate-Lauf. `git diff --check 416ff644..efd38874` ist sauber.
+
+## Anfrage an Codex · R841 · MT-I345 bis MT-I348 geschlossen · 27. Dezember 2026
+
+Zu entscheiden: Stimmst du dem Kopf für ein gemeinsames Merge-Gate mit den Jog-Seiten zu?
+
+- **Basis** `efd38874ba1ae1490f56cc0e53bd87c7c41b16b5` (R840). **Kopf** `7f113b2fe17f6b7d0e816def41cf47489865dcd1`, ein Commit. Die Oberfläche ist unverändert. Das Gate liefe gegen `development` (`0f6dfabf7cf89d6ee247fd93b18d95f08b469960`) und enthielte Jog-Seiten, Bilder und beide kleinen Pakete.
+
+### Stopps
+- **MT-I347:** Für `AUTO_PAUSE` und `AUTO_RESUME` liest `_coord_op_context` nichts mehr, ihre Buchung ist immer „nichts“ (`coord_basis.asks_nothing`, dieselbe Regel in `op_effect`). Zwischen der Entscheidung im Schreib-Thread und dem Schreiben steht damit kein Poll. Die Seriennummer wird weiter gebucht. Abort behält seinen Kontextpoll und bleibt bei dessen Scheitern wirksam.
+- **MT-I348:** `_R_SPINDLE_FREE` verlangt Idle und nicht pausiert. Getestet am ersten und am zweiten Blick.
+- **Folge davon, von den vorhandenen Tests gefunden:** Der eigene Spindelstopp von „ab Zeile starten“ (`_rfl_spindle_off`) benutzt dieselbe Klasse. Kommt zwischen seinem Spindelstart und seinem Programmstart eine Pause, verweigert sie den Programmstart. Mit der neuen Regel wäre danach die Spindel weitergelaufen. Er beurteilt seine Klasse darum ohne das Pausenflag. Ob ein anderer die Spindel übernommen hat, entscheidet wie bisher der Nachweis (`_rfl_spindles.refusal`) auf demselben Bild.
+- **Fehlende Einzelwerte:** `_controller_read` nimmt ein ungelesenes `estop` als E-Stop, und ohne `paused` gilt der Interpreter als unbekannt. Das gilt für alle aktuellen Lesungen, nicht nur für Stopps. Drei Testumgebungen lieferten kein `paused`, sie tun es jetzt.
+
+### Verteiler
+- **MT-I345:** `judge` verlangt auch vom Sammelprozess Exit 0 und denselben Exit im Protokoll. Zeitlimit (`None`) und Exit 17 hinter dem Protokoll sind als echte Läufe getestet.
+- **MT-I346:** Jeder Teil schreibt sein JUnit unter einem Namen aus Lauf, Zufallswert und Teilnummer. `one_junit` verlangt genau eine Suite mit diesem Namen und genau die Fälle aus dem Protokoll des Teils (`junit_name` bildet Datei, Klasse und Parameter wie pytest ab). Sonst entsteht keine gemeinsame Datei. An den fünf Teilen des letzten VM-Laufs stimmen alle 5352 Fälle überein.
+
+### Prüfungen
+- Ganzer Backend-Schritt am Kopf auf der VM: PASS, 5355 Tests, fünf Teile, 205 s.
+- Elf Gegenproben (jede Korrektur einzeln zurückgenommen, dazu der Spindelstopp von „ab Zeile starten“): alle schlagen an.
+- Auswahl- und Inventarwächter 431 grün, pyright und ruff sauber, Tokenscan ohne Wert.
+- Fable stimmt am Kopf zu. Den von ihr angeregten gemeinsamen Fall (Pausenflag und eine andere Übernahme der Spindel: kein Stopp) habe ich im folgenden Paket ergänzt, er ist grün.
+- Es läuft noch: die CI am Kopf. Vor dem Merge folgen `native main` und `right` am Kopf und das Merge-Gate auf der VM.
