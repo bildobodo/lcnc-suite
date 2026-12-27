@@ -2347,9 +2347,10 @@ for (const size of [{ name: 'the file', lines: GLIDE_LINES, at: 60 }, { name: 'a
 // (codeGlide.ts): a line that comes sooner than GLIDE.intervalMs after the
 // last step waits, the text rests on a line between steps, and the line the
 // highlight covers is at most intervalMs + stepMs behind the newest line the
-// PAGE has (its running row, on the page's own frames: a page that stalled
-// for half a second was red here twice against the time a line was sent,
-// 2026-12-27 — the rule is no bound for that, codeGlide.ts). A CAM-like pace — three lines a packet at
+// PAGE has (its running row, on the page's own frames: under load, with late
+// frames and late packets, the time since a line was SENT reached 650 ms
+// while the band followed what the page knew within 85, 2026-12-27 — the
+// rule is no bound for that, codeGlide.ts). A CAM-like pace — three lines a packet at
 // 30 Hz — and a fast one, eight, where the running row is often past the
 // view's edge and the band, never.
 const FRAME_MS = 17;
