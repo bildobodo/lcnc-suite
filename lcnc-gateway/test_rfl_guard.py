@@ -272,6 +272,23 @@ class TestRflSequence(_SeqHarness):
         self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
         self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
 
+    async def test_a_reading_behind_its_time_is_no_height(self):
+        # Codex R846 MT-I361: read only behind the two seconds, or read in time
+        # and handed over behind them — a gateway that stood still knows neither
+        for read_first in (True, False):
+            with self.subTest(read_first=read_first):
+                self.reader.ticks = False
+                self.z(0.0)
+
+                def come(read_first=read_first):
+                    t = time.monotonic()
+                    time.sleep(0.25)            # the limit is 0.2 here
+                    t = t if read_first else time.monotonic()
+                    self.reader.snapshot(z_eoffset=0.0, z_place={"r0": t, "z": 1.0, "r1": t})
+                asyncio.get_running_loop().call_soon(come)
+                self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
+                self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
+
     async def test_a_height_not_read_moves_nothing(self):
         now = time.monotonic() + 60
         for name, pins in {"no pin": {"z_place": None}, "lost": None, "nan": {"z_place": {"r0": now, "z": math.nan, "r1": now}},

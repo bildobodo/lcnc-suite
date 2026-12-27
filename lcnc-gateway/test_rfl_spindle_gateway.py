@@ -10,6 +10,7 @@ rules themselves: test_rfl_spindle.py.
 """
 import asyncio
 import inspect
+import math
 import threading
 import time
 import unittest
@@ -1160,6 +1161,81 @@ class TestTheMachineAtEachStep(_Spin):
                 self.cmd.mode = lambda mode, real=real, change=change: (real(mode), self.pins(**change))[0]
                 r = self.run_with("sequence")
                 self.assertEqual((r["ok"], self.sent), (False, []), r)
+
+    #: each write behind the reading of the height, and where Z must no longer be for it
+    HEIGHT = {"G53 G0 Z0": (0.0, 1.0), "G90 G0 X15.0000 Y25.0000": (-0.6, -3.0), FWD: (-0.6, -3.0), "auto": (-0.6, -3.0)}
+
+    def moved_before(self, write, z=None, stat=None, **pins):
+        """The run from line, Z elsewhere (or its reading another) from the
+        moment `write` is handed to its thread: read, decided, and then moved."""
+        self.doCleanups()
+        self.setUp()
+        real, seen = gateway._cmd_blocking, []
+
+        async def blocking(conn, command, **kw):
+            if write in (command.name, *command.args) and not seen:
+                seen.append(1)
+                if z is not None:
+                    self.st.position = (*self.st.position[:2], z, *self.st.position[3:])
+                for name, value in (stat or {}).items():
+                    setattr(self.st, name, value)
+                self.reader.ticks = "z_place" not in pins    # a place said here stays
+                self.pins(**pins)
+            return await real(conn, command, **kw)
+        with mock.patch.object(gateway, "_cmd_blocking", blocking):
+            r = self.run_with("sequence")
+        self.assertEqual(seen, [1])
+        return r
+
+    def ended_before(self, write, r, why):
+        out = self.SEQUENCE[:self.SEQUENCE.index(write)]
+        back = ([OFF] if FWD in out else []) + ["#3116=0"]
+        self.assertFalse(r["ok"], r)
+        self.assertIn(why, r["error"])
+        self.assertEqual(self.sent[:len(out)], out)
+        self.assertEqual(sorted(map(str, self.sent[len(out):])), sorted(map(str, back)))
+
+    def test_z_moved_behind_the_reading_ends_it_before_the_write(self):
+        """Codex R846 MT-I360: a G53 decided at -1 went out at +1, down; X/Y,
+        the spindle and the program went out below the top."""
+        for write, places in self.HEIGHT.items():
+            for z in places:
+                with self.subTest(write=write, z=z):
+                    self.ended_before(write, self.moved_before(write, z), "Z moved meanwhile")
+
+    def test_a_height_lost_behind_the_reading_ends_it_too(self):
+        now = time.monotonic
+        for write in self.HEIGHT:
+            fits = -10.0 if write == "G53 G0 Z0" else 0.0
+            for name, place in {"none": lambda: None, "no number": lambda: {"r0": now(), "z": math.nan, "r1": now()},
+                                "old": lambda fits=fits: {"r0": now() - gateway._RFL_Z_READ_S, "z": fits, "r1": now()}}.items():
+                with self.subTest(write=write, place=name):
+                    self.ended_before(write, self.moved_before(write, z_place=place()), "Z position not read")
+
+    def test_what_the_sequence_found_out_holds_to_the_last_write(self):
+        """The same for the tool it measured and for X/Y at the entry: a jog or
+        a line of another page may come between two steps."""
+        far = dict(position=(15.0, 26.0) + (0.0,) * 7)
+        tool = {"another tool": dict(tool_in_spindle=6), "no length": dict(tool_offset=(0.0,) * 9), "unread": dict(tool_offset=None)}
+        place = {"Y jogged": far, "zero moved": dict(g5x_offset=(1.0,) + (0.0,) * 8), "no number": dict(position=(15.0, math.nan) + (0.0,) * 7)}
+        for facts, writes, why in ((tool, self.SEQUENCE[1:], "Tool or its length changed"), (place, self.SEQUENCE[4:], "X/Y moved meanwhile")):
+            for name, stat in facts.items():
+                for write in writes:
+                    with self.subTest(what=name, write=write):
+                        r = self.moved_before(write, stat=stat)
+                        if write == "#3116=5":
+                            self.assertEqual((r["ok"], self.sent), (False, ["T5 M600"]), r)
+                            self.assertIn(why, r["error"])
+                        else:
+                            self.ended_before(write, r, why)
+
+    def test_z_where_the_retract_may_end_goes_on(self):
+        for write in list(self.HEIGHT)[1:]:
+            for z in (-0.4, 5.0):
+                with self.subTest(write=write, z=z):
+                    r = self.moved_before(write, z)
+                    self.assertTrue(r["ok"], r)
+                    self.assertEqual(self.sent, self.SEQUENCE)
 
     def test_an_on_that_is_on_its_way_is_waited_for(self):
         """The operator's answer behind the measurement: a moment later it is

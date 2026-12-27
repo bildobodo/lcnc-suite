@@ -13656,6 +13656,8 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **The text behind every wait** (Codex R845). A run from line waits for a compensation being switched on, and now for the height. The confirmed program is therefore compared after those waits, right before the next write, not before them.
 
+**Asked again at the write** (Codex R846). Between the reading and the line a start waits, for a compensation being switched on, for the lock, for the spindle, and Z may have moved. So the height goes with the start's admission from there on, in the write's own reader snapshot: the retract goes out only while it still leads up, the move to line N's X/Y, the spindle and the program start only while Z is still at the top. Else "Z moved meanwhile — start again", and nothing goes out. The same holds for the other two things the sequence finds out on its way: the measured tool with its length, and X/Y at the entry. A jog or a line of another page can come between two steps. The two seconds are asked before a reading is taken: one that comes in behind them says nothing about now, whenever it was read.
+
 **What it needs.** The gateway and `hal_reader.py` of the same version. With an older reader a run from line with a retract says "Z position not read — start again".
 
-**Tests.** `test_rfl_guard.py`: on, at the top already, upwards, cut short, read before the question, not read, no number, no Z; the text changed during either wait. `test_watchdog_compensation.py`: the reader's bracket.
+**Tests.** `test_rfl_guard.py`: on, at the top already, upwards, cut short, read before the question, not read, no number, no Z; the text changed during either wait; a reading behind its time; Z, X/Y or the tool changed before each write. `test_watchdog_compensation.py`: the reader's bracket.

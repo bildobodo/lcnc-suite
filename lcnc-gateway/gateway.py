@@ -13145,6 +13145,29 @@ def _rfl_entry_mdi(entry: dict) -> str:
 #: reader sends one every 33 ms)
 _RFL_Z_READ_S = 2.0
 _RFL_Z_UNREAD = "Z position not read — start again"
+_RFL_Z_MOVED = "Z moved meanwhile — start again"
+_RFL_XY_MOVED = "X/Y moved meanwhile — start again"
+_RFL_TOOL_CHANGED = "Tool or its length changed meanwhile — start again"
+#: how far below the top the retract may have ended
+_RFL_Z_TOP_TOL = 0.5
+
+
+def _rfl_no_z() -> bool:
+    """A machine without a Z (its axes read): nothing to lift."""
+    mask = safe_get("axis_mask", None)
+    return bool(mask) and not mask & 4
+
+
+def _rfl_z_refusal(retract: bool) -> Optional[str]:
+    """The height, asked again where a line goes out, in the write's own
+    reader snapshot. `retract`: the retract still leads UP; else Z is still
+    at the top."""
+    if _rfl_no_z():
+        return None
+    place = (_reader_fresh_snapshot() or {}).get("z_place")
+    if place is None or not math.isfinite(place["z"]) or time.monotonic() - place["r0"] >= _RFL_Z_READ_S:
+        return _RFL_Z_UNREAD
+    return None if (place["z"] < 0.0 if retract else place["z"] >= -_RFL_Z_TOP_TOL) else _RFL_Z_MOVED
 
 
 async def _rfl_z_commanded() -> Tuple[Optional[float], str]:
@@ -13157,17 +13180,18 @@ async def _rfl_z_commanded() -> Tuple[Optional[float], str]:
     read that BEGAN after this question counts: a snapshot may have waited on
     its way since before the move (Codex R845 MT-I357)."""
     link().stat.poll()
-    mask = safe_get("axis_mask", None)
-    if mask and not mask & 4:
-        return 0.0, ""                    # no Z on this machine: nothing to lift
+    if _rfl_no_z():
+        return 0.0, ""
     asked = time.monotonic()
     while True:
         cur = _reader_current_now()
         place = None if cur is None else cur[0].get("z_place")
-        if place is not None and place["r0"] > asked:
-            return (place["z"], "") if math.isfinite(place["z"]) else (None, _RFL_Z_UNREAD)
+        # The time first: what is only here behind it says nothing about now,
+        # whenever it was read (Codex R846 MT-I361)
         if time.monotonic() - asked >= _RFL_Z_READ_S:
             return None, _RFL_Z_UNREAD
+        if place is not None and place["r0"] > asked:
+            return (place["z"], "") if math.isfinite(place["z"]) else (None, _RFL_Z_UNREAD)
         await asyncio.sleep(0.01)
 
 
@@ -13176,8 +13200,8 @@ def _rfl_entry_reached(entry: dict, mu: str):
     interp idle with no error text). Compares machine position against the WCS
     target + active g5x/g92 offsets — valid because the scan REFUSES rotation/
     G92-mutating programs. `mu`: the machine's unit, read before the move
-    (Codex R837 MT-I342: never a file on the event loop). Returns (ok, reason)."""
-    link().stat.poll()
+    (Codex R837 MT-I342: never a file on the event loop). Returns (ok, reason).
+    On the poll its caller made."""
     g5x = safe_get("g5x_offset", None) or (0.0,) * 9
     g92 = safe_get("g92_offset", None) or (0.0,) * 9
     pos = safe_get("position", None)
@@ -13197,6 +13221,14 @@ def _rfl_entry_reached(entry: dict, mu: str):
         if not abs(float(pos[i]) - expected) <= tol:        # a NaN is no place either
             return False, f"{key.upper()} at {float(pos[i]):.3f}, expected {expected:.3f}"
     return True, ""
+
+
+def _rfl_tool_measured(tool: int) -> Tuple[bool, float]:
+    """Is `tool` in the spindle with a length in effect — on the poll the
+    caller made —, and that length."""
+    tofs = safe_get("tool_offset", None)
+    applied = abs(float(tofs[2])) if tofs else 0.0
+    return safe_get("tool_in_spindle", None) == tool and applied > 1e-9, applied
 
 
 #: run from line's spindle start is taken before its switch to AUTO asks for
@@ -13459,7 +13491,14 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
     # last one (Codex R844 MT-I355: a compensation switched on, or an offset
     # left in Z, since). Only what takes back goes out without it: the flag's
     # clear, the spindle's own off.
-    step_admit = _start_admit("run", True)
+    # With it goes all this sequence FOUND OUT on its way — the tool measured,
+    # the height, X/Y at the entry: a step waits before it is written, and a
+    # jog or a line of another page may have come between (Codex R846 MT-I360).
+    start_admit = _start_admit("run", True)
+    found: Dict[str, Callable[[], Optional[str]]] = {}
+
+    def step_admit() -> Optional[str]:
+        return start_admit() or next((why for why in (ask() for ask in found.values()) if why), None)
     # Whether the machine got to line N's X/Y is judged in its unit: asked for
     # before anything moves — the measurement and the retract come first.
     place: Optional[Tuple[Dict[str, Any], str]] = None      # the entry and that unit
@@ -13480,9 +13519,8 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 _rfl_phase("measure_failed", False, why)
                 return
             link().stat.poll()
-            tofs = safe_get("tool_offset", None)
-            applied = abs(float(tofs[2])) if tofs else 0.0
-            if safe_get("tool_in_spindle", None) != pre_tool or applied <= 1e-9:
+            measured, applied = _rfl_tool_measured(pre_tool)
+            if not measured:
                 _rfl_phase("measure_failed", False,
                            f"verification failed (tool={safe_get('tool_in_spindle', None)}, applied Z={applied:.4f})")
                 return
@@ -13491,6 +13529,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 # during the measurement window — refuse to continue into motion.
                 _rfl_phase("measure_failed", False, "errors during measurement (aborted?)")
                 return
+            found["tool"] = lambda: None if _rfl_tool_measured(pre_tool)[0] else _RFL_TOOL_CHANGED
             if not await still_bound():
                 return
             # Armed as the line BEGINS (Codex R18 XZ-11, R697 MT697-04): a
@@ -13526,18 +13565,20 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             else:
                 if not await still_bound():       # the reading waited
                     return
+                found["z"] = lambda: _rfl_z_refusal(retract=True)
                 ok, why = await _rfl_mdi_step("G53 G0 Z0", timeout_s=120.0, admit=step_admit)
                 if not ok:
                     _rfl_phase("safe_z_failed", False, why)
                     return
                 z_now, why = await _rfl_z_commanded()
-                if z_now is None or z_now < -0.5:
+                if z_now is None or z_now < -_RFL_Z_TOP_TOL:
                     # Move ended early (an abort mid-move leaves interp idle
                     # with no error text) — machine is BELOW safe height;
                     # refuse to start.
                     _rfl_phase("safe_z_failed", False,
                                why or f"Z did not reach safe height (at {z_now:.2f}, needs >= 0)")
                     return
+            found["z"] = lambda: _rfl_z_refusal(retract=False)
         if place is not None:
             # Position preamble: rapid to the XY the program expects at line N
             # (at safe height — the handler forces safe_z on whenever entry is
@@ -13550,10 +13591,13 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             if not ok:
                 _rfl_phase("positioning_failed", False, why)
                 return
+            link().stat.poll()
             ok, why = _rfl_entry_reached(*place)
             if not ok:
                 _rfl_phase("positioning_failed", False, why)
                 return
+            at_entry = place
+            found["xy"] = lambda: None if _rfl_entry_reached(*at_entry)[0] else _RFL_XY_MOVED
         if not await still_bound():
             return
         _rfl_phase("starting")
