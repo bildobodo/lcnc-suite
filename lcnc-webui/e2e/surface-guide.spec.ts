@@ -74,6 +74,7 @@ test("where the tool can tilt: said before anything is probed, and the way out o
   await expect(turn, "Z moves under a map that does not turn with it").toBeDisabled();
   await ctl({ op: "clearCmds" });
   await button(page, "Disable").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Disable", exact: true }).click();
   await expect.poll(async () => (await cmds("set_compensation")).map(c => c.enable)).toEqual([false]);
   await comp(false);
   await expect(turn).toBeEnabled();

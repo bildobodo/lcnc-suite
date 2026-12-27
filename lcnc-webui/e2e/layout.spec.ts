@@ -229,8 +229,9 @@ const NAV_STATES = [
 for (const st of NAV_STATES) {
   test(`${st.name}: side-pane navigation fits its budget (tabs or selects, no clipped name, three form rows)`, async ({ page }) => {
     const viewport = VIEWPORTS.find(v => v.name === st.vp)!;
-    await openLayout(page, PROFILES[1]!, viewport);
-    await setLayoutState(page, PROFILES[1]!, 'homed');
+    // three axes: the surface map's steps are part of what is measured
+    await openLayout(page, PROFILES[0]!, viewport);
+    await setLayoutState(page, PROFILES[0]!, 'homed');
     if (st.zoom !== 1) await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, st.zoom);
     const side = page.locator('.sidePane');
     const inner = await side.evaluate(el => {
