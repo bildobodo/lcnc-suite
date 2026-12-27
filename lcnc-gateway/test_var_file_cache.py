@@ -60,6 +60,17 @@ class TestVarFilePathCache(unittest.TestCase):
         self.assertEqual(r, os.path.join("/cfg", "sim.var"))
         self.assertEqual(self.calls["n"], 2)  # cache miss on filename change
 
+    def test_a_path_asked_for_before_a_reconnect_is_not_kept_after_it(self):
+        use(self, stat=_Stat("/cfg/m.ini"))
+        counting = self._counting_ini
+
+        def slow(path):
+            gateway._status_runtime.invalidate_var_file_path()      # meanwhile
+            return counting(path)
+        gateway.linuxcnc.ini = slow
+        self.assertEqual(gateway._resolve_var_file_path(), os.path.join("/cfg", "sim.var"), "its own caller gets it")
+        self.assertEqual(gateway._status_runtime._var_file_path_cache, (None, None))
+
     def test_transient_failure_is_not_cached(self):
         use(self, stat=_Stat("/cfg/m.ini"))
 

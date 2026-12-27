@@ -6,6 +6,8 @@ module that knows its machine, made anew for every door."""
 import ast
 import asyncio
 import contextlib
+import os
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -70,6 +72,7 @@ class _Cal(cal._Base):
 def made(cls, name="runTest"):
     case = cls(name)
     case.setUp()
+    case.enterContext(mock.patch.object(gateway, "_ts_basis", {}))     # read anew: its door is there every time
     try:
         yield case
     finally:
@@ -149,6 +152,33 @@ class TestAStopAtEveryDoor(unittest.TestCase):
     def test_an_mdi_line(self):
         self.sweep(_Ask, lambda c: {"cmd": "mdi", "text": "G0 X1"})
 
+    def test_a_line_that_writes_the_toolsetter_s_values(self):
+        """… with the booking known and the file there: its values are read
+        for the booking before the line goes out (Codex R835 MT-I335) — never
+        on the event loop, and a stop is through before that read ends."""
+        def before(case):
+            folder = case.enterContext(tempfile.TemporaryDirectory())
+            path = Path(folder, "sim.var")
+            path.write_text("3009\t2.0\n")
+            real, case.reads = os.open, []
+
+            def opened(name, *args, **kw):
+                if name == str(path):
+                    lock = gateway._get_cmd_lock()
+                    case.reads.append((threading.current_thread() is threading.main_thread(), lock.locked() and not lock._open))
+                return real(name, *args, **kw)
+            case.enterContext(mock.patch.object(os, "open", opened))
+            case.enterContext(mock.patch.object(gateway, "_resolve_var_file_path", lambda: str(path)))
+            case.enterContext(mock.patch.object(gateway, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
+            now[:] = [case]
+
+        def held(reply, _before):
+            self.assertLessEqual(set(now[0].reads), {(False, False)})
+            return reply["ok"] is False
+        now = []
+        doors = self.sweep(_Ask, lambda c: {"cmd": "mdi", "text": "#3009=3"}, held=held, before=before)
+        self.assertEqual(now[0].reads, [(False, False)], f"the case: read at the last of {doors} doors")
+
     def test_a_program_start(self):
         """… and it leaves no run and no claim behind (Codex R827 Q1)."""
         def held(reply, before):
@@ -215,7 +245,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
         the table's reload and its library follow it, stop or not: LinuxCNC and
         the file would part otherwise, and neither moves anything."""
         ends = []
-        for at in [None, *range(5)]:
+        for at in [None, *range(7)]:
             with self.subTest(door=at), made(_Load) as case:
                 case.fresh()
                 old = case.table.read_bytes()
@@ -229,13 +259,13 @@ class TestAStopAtEveryDoor(unittest.TestCase):
                 gone = stop.get("before", []) + [n for n, _a in sent]
                 self.assertEqual(gone, ["load_tool_table"] if written else [], reply)
                 ends.append(written)
-        self.assertEqual(ends[:3], [True, False, False], "a stop before the new table: nothing written")
-        self.assertTrue(all(ends[3:]))
+        self.assertEqual(ends[:5], [True, *[False] * 4], "a stop before the new table: nothing written")
+        self.assertTrue(all(ends[5:]))
 
     def test_the_stored_g30(self):
         self.sweep(_G30, lambda c: {"cmd": "set_g30", "values": {"x": 120.0}, "based_on": c.stored()},
                    may=("task_plan_synch",), held=lambda r, before: r["ok"] is ("mdi" in before))
-        self.sweep(_G30, lambda c: {"cmd": "read_g30"}, 
+        self.sweep(_G30, lambda c: {"cmd": "read_g30"},
                    held=lambda r, before: r.get("confirmed") is True or not before)
 
     def test_a_tool_table_taken_from_its_file(self):
@@ -323,6 +353,30 @@ class TestTheInstallationsFacts(unittest.TestCase):
                 self.assertTrue(reply["ok"], reply)
                 self.assertEqual(self.Ini.shut, [])
 
+    def test_a_read_of_the_files_finds_them_with_the_door_open(self):
+        """The tool table and the stored G30 (Codex R835 MT-I336): where they
+        are says the INI — asked before the gate that has the facts read, and
+        for a table that is not there every time anew."""
+        for cmd, there in (("get_tool_table", False), ("tool_table_preview", False), ("get_tool_table", True),
+                           ("tool_table_preview", True), ("read_g30", True)):
+            with self.subTest(cmd, there=there), made(_Ask) as case, tempfile.TemporaryDirectory() as d:
+                ini, table = str(Path(d, "m.ini")), Path(d, "tool.tbl")
+                if there:
+                    table.write_text("T2 P2 Z20 D2\n")
+                facts = {**self.Ini.FACTS, ("EMCIO", "TOOL_TABLE"): str(table)}
+                case.enterContext(mock.patch.dict(os.environ, LCNC_INI_FILE=ini))
+                case.enterContext(mock.patch.multiple(gateway, _tool_tbl_path=None, _tool_scope_cache=None))
+                case.enterContext(mock.patch.object(self.Ini, "FACTS", facts))
+                case.enterContext(mock.patch.object(gateway, "_ini_file", self.Ini))
+                current().stat.ini_filename = ini
+                with gateway._link_lock:
+                    gateway._clear_session_caches()
+                self.Ini.shut.clear()
+                reply = case.send({"cmd": cmd})
+                self.assertEqual(self.Ini.shut, [], reply)
+                if cmd != "read_g30":
+                    self.assertIs(reply["ok"], there, reply)
+
     def test_one_that_cannot_be_read_is_never_asked_with_the_door_shut(self):
         """The gate, the handler and the write's thread get the answer of the
         first look, whose door was open: a disk that fails slowly holds up no
@@ -346,6 +400,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
             self.cold(case)
             case.enterContext(mock.patch.object(gateway, "_ini_open", real))
             case.enterContext(mock.patch.object(gateway, "_ini_file", file))
+            case.enterContext(mock.patch.object(gateway, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
             msg = {"cmd": "mdi", "text": "G0 X1"}
             self.counted(case, [msg])
             first = asked()
@@ -447,6 +502,54 @@ class TestEveryFileThreadHasItsDoor(unittest.TestCase):
             self.assertEqual(len(found[name]), 1, name)
             at = found[name][0]
             self.assertIn(door, "\n".join(lines[at:at + 12]), name)
+
+
+class TestNoCoroutineAsksAFile(unittest.TestCase):
+    """A file asked for on the event loop holds up everybody, the stop first —
+    whatever door is open (Codex R835 MT-I335, MT-I336: three such reads, none
+    of them a thread, so the guard above never saw them)."""
+    #: what asks a disk, by name
+    FILES = {"_resolve_var_file_path", "resolve_var_file_path", "open", "getmtime", "getsize", "isfile", "isdir", "exists", "listdir", "scandir", "realpath", "makedirs",
+             "read_text", "read_bytes", "_ini_open", "_ini_file", "stat_file"}
+    #: read once and kept, all of it before a command's own work (_command_facts) or at the start
+    KEPT = {"_load_all", "_ini_config_of", "get_ini_config", "get_machine_limits", "_coord_instance", "get_nc_files_dir",
+            "_decl_facts", "_kins_is_switchable", "_twp_capable", "_axis_joint_map", "_joint_jog_facts", "_servo_period",
+            "_coord_without_homing", "_spindle_before_homing", "_coord_config", "_declared_linear_unit", "_parse_kins_decl",
+            "_linear_units_word", "_sl_target_tol", "_kins_mode_commands"}
+    #: before the first client, no disk at all (/proc), and the switches of the Debug tab
+    NAMED = {("lifespan", "get_tool_tbl_path"), ("_loop_tick", "_proc_stat_delta"), ("_loop_tick", "_read_rss_kb"),
+             ("ws_endpoint", "makedirs"), ("status_loop", "_log_timing")}
+
+    @staticmethod
+    def calls(function):
+        """What it calls itself — not what a function or lambda inside it does."""
+        todo = list(ast.iter_child_nodes(function))
+        while todo:
+            node = todo.pop()
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                continue
+            if isinstance(node, ast.Call):
+                yield getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+            todo.extend(ast.iter_child_nodes(node))
+
+    def test_each_goes_beside(self):
+        trees = {name: ast.parse(Path(gateway.__file__).with_name(name).read_text())
+                 for name in ("gateway.py", "gateway_util.py", "status_runtime.py", "bulk_pipeline.py")}
+        calls = {}
+        for tree in trees.values():
+            for top in tree.body:
+                for node in top.body if isinstance(top, ast.ClassDef) else [top]:
+                    if (isinstance(node, ast.FunctionDef) and node.name not in self.KEPT
+                            and not any(hasattr(kind, node.name) for kind in (dict, list, set))):
+                        calls.setdefault(node.name, set()).update(self.calls(node))
+        asks, more = set(self.FILES), True
+        while more:
+            more = {name for name, called in calls.items() if name not in asks and called & asks}
+            asks |= more
+        self.assertLessEqual({"get_tool_tbl_path", "_tool_owner", "_ts_file_values", "table_time"}, asks, "it finds what it is for")
+        found = {(node.name, name) for node in ast.walk(trees["gateway.py"]) if isinstance(node, ast.AsyncFunctionDef)
+                 for name in self.calls(node) if name in asks}
+        self.assertEqual(found, self.NAMED, "a coroutine asks through _beside")
 
 
 class TestTheFilesLocks(unittest.TestCase):

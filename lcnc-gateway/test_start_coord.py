@@ -90,7 +90,7 @@ class _StartCoord(_Base):
             return self.sync_effect()
         self.sync_effect = lambda: (None, None)
 
-        def check(f, stat, src, open_drift=None, coord_pending=False):
+        def check(f, stat, src, open_drift=None, coord_pending=False, table_now=None):
             # run_start_check's coordinate term, through its REAL wiring to
             # F-G5X's rule — skipped only when the entry predicts its own read
             # slot (`coord_pending`, as run_start_check does)

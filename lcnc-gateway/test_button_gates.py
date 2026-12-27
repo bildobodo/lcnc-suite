@@ -636,7 +636,7 @@ class TestDisarmJogStopUnhomed(_Handlers):
 # Codex's probe docs/reviews/button-gates.r206.backend.py, adopted as is
 # (its classes) — the probe's prints feed nothing here.
 import socket  # noqa: E402
-from unittest.mock import patch  # noqa: E402
+from unittest.mock import AsyncMock, patch  # noqa: E402
 from hal_bridge import HalBridge  # noqa: E402
 
 
@@ -716,7 +716,7 @@ class TestStartAfterPreparation(_Handlers):
             return None
         with patch.object(gateway,'_begin_run_basis',capture), \
              patch.object(gateway,'_ts_program_writes',lambda:set()), \
-             patch.object(gateway,'_ts_mark_assumed',lambda _:None):
+             patch.object(gateway,'_ts_mark_assumed',AsyncMock()):
             r=self._send({'cmd':'cycle_start'},kins_type=0.0,twp_active=False,g5x_index=1,reader_fresh=True)
         _trace_probe({'case':self.id().split('.')[-1],'reply':r,'commands':self.cmd.names(),'now':self.now})
         self.assertFalse(r['ok'],'The final write must follow all awaited preparation')

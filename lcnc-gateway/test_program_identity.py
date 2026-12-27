@@ -148,7 +148,7 @@ class ThePublicationNamesItsLoad(unittest.TestCase):
             b.generation.new_program("load")
             active["id"] = "E.2"
             self.assertFalse(b.published_is_active())
-            ok, why = b.run_start_check(ngc, types.SimpleNamespace(), "src")
+            ok, why = b.run_start_check(ngc, types.SimpleNamespace(), "src", table_now=(None, None))
             self.assertEqual((ok, why), (False, "no publication of this program"))
             self.assertIsNone(b.pinned_ctx(ngc))
             self.assertFalse(b.refreshes_published(ngc, b.last_mtime))

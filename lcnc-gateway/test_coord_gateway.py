@@ -413,7 +413,7 @@ class TestStart(_Base):
         async def no_sync(*a, **k):
             return None, None
 
-        def check(f, stat, src, open_drift=None, coord_pending=False):
+        def check(f, stat, src, open_drift=None, coord_pending=False, table_now=None):
             # run_start_check's coordinate term: pending at the entry only
             why = None if coord_pending else gateway._coord_basis_unconfirmed()
             return why is None, why

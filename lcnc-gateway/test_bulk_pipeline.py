@@ -876,7 +876,30 @@ class TestRunBinding(unittest.TestCase):
         asyncio.run(self.b.refresh_gcode_preview(self.ngc, reason=reason))
 
     def _check(self, **kw):
-        return self.b.run_start_check(self.ngc, self.live, program_source(self.ngc), **kw)
+        return self.b.run_start_check(self.ngc, self.live, program_source(self.ngc), table_now=self.b.table_time(), **kw)
+
+    def test_what_a_file_gives_the_live_context_is_waited_for_in_the_job(self):
+        """The toolsetter's first booking (Codex R835 MT-I335): there before
+        the context takes it from memory. A pinned parse has its own."""
+        booked = {}
+
+        async def first():
+            await asyncio.sleep(0)
+            booked["n"] = booked.get("n", 0) + 1
+        self.b._before_ctx = first
+        self.b._get_toolsetter_ctx = lambda: dict(booked)
+        self._load()
+        self.assertEqual(self.sent[-1][0]["toolsetter"], {"n": 1})
+        asyncio.run(self.b.refresh_gcode_preview(self.ngc, reason="midrun:table_mtime", pinned=True))
+        self.assertEqual(booked, {"n": 1})
+
+    def test_the_table_s_time_is_of_the_table_the_parse_read(self):
+        self._load()
+        self.assertTrue(self._check()[0], self._check())
+        self.assertEqual(self.b.table_time(), (self.table, 5.0))
+        for now in ((self.table + ".other", 5.0), (self.table, None), (None, None)):
+            self.assertEqual(self.b.run_start_check(self.ngc, self.live, program_source(self.ngc), table_now=now),
+                             (False, "tool table not readable"))
 
     def _run(self, run_id=1):
         ctx = self.b.start_ctx(self.ngc)
@@ -1005,9 +1028,9 @@ class TestRunBinding(unittest.TestCase):
                 os.utime(self.table, (5.0, 5.0))
                 self.assertEqual(self._check(), (True, None))   # restored: the control
         with self.subTest("another program"):
-            self.assertFalse(self.b.run_start_check(self.ngc + "x", self.live, program_source(self.ngc))[0])
+            self.assertFalse(self.b.run_start_check(self.ngc + "x", self.live, program_source(self.ngc), table_now=self.b.table_time())[0])
         with self.subTest("no status"):
-            self.assertFalse(self.b.run_start_check(self.ngc, None, program_source(self.ngc))[0])
+            self.assertFalse(self.b.run_start_check(self.ngc, None, program_source(self.ngc), table_now=self.b.table_time())[0])
         with self.subTest("the caller's open edge"):
             self.assertEqual(self._check(open_drift="toolsetter"), (False, "drift open: toolsetter"))
         with self.subTest("nothing published"):

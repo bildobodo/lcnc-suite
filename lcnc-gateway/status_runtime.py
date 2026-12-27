@@ -806,7 +806,14 @@ class StatusRuntime:
         load_record_path: Optional[str] = None,
         epoch: str = "",
         in_cycle: Callable[[], bool] = lambda: False,
+        open_ini: Callable[[str], Any] = lambda path: linuxcnc.ini(path),
+        store_polled: Callable[[Any, Callable[[], None]], None] = lambda _stat, put: put(),
     ) -> None:
+        # the gateway's one way to open an INI (gateway._ini_open)
+        self._open_ini = open_ini
+        # what a poll of `stat` keeps beyond its own picture: only while that
+        # status channel is the published connection's (Codex R835 MT-I337)
+        self._store_polled = store_polled
         # is this the status cycle? It waits for no file: what it needs of one
         # is read beside it (side_read.py). Any other caller reads here.
         self._in_cycle = in_cycle
@@ -864,6 +871,7 @@ class StatusRuntime:
         # runs once per INI, not per 30 Hz poll. Cleared on reconnect.
         # One value: read and stored from several threads.
         self._var_file_path_cache: Tuple[Optional[str], Optional[str]] = (None, None)
+        self._var_path_epoch = 0        # a path asked for before the invalidation is not kept after it
         # the file's rows, read beside the status; what was read before the
         # gateway wrote the file or asked for it anew is no answer
         self._var_epoch = 0
@@ -921,6 +929,7 @@ class StatusRuntime:
 
     def invalidate_var_file_path(self) -> None:
         """Re-resolve the var-file path on next use (reconnect, P2.1)."""
+        self._var_path_epoch += 1
         self._var_file_path_cache = (None, None)
 
     def mark_var_file_written(self, path: str, at: Optional[float]) -> None:
@@ -976,14 +985,17 @@ class StatusRuntime:
             return default
         return getattr(stat, attr, default)
 
-    def normalize_homed(self, homed_val) -> Optional[bool]:
+    def normalize_homed(self, homed_val, get: Optional[Callable[..., Any]] = None) -> Optional[bool]:
         """LinuxCNC homed confirmation. STAT.homed is a fixed-length tuple of int
         (one slot per possible joint, e.g. length 16); STAT.joints is the configured
         joint count. Slice to that count so unused slots don't drag homed False."""
-        return homed_of(homed_val, self.safe_get("joints", 0))
+        return homed_of(homed_val, (get or self.safe_get)("joints", 0))
 
-    def get_spindle_override(self) -> Optional[float]:
-        val = self.safe_get("spindle_override", None)
+    # `get`: the reader of ONE status image (the poll's); without it, of the
+    # connection there is now
+    def get_spindle_override(self, get: Optional[Callable[..., Any]] = None) -> Optional[float]:
+        get = get or self.safe_get
+        val = get("spindle_override", None)
         if val is not None:
             try:
                 result = float(val)
@@ -992,7 +1004,7 @@ class StatusRuntime:
             except (TypeError, ValueError):
                 pass  # safe-silent: fallback chain handles below
 
-        spindles = self.safe_get("spindle", None)
+        spindles = get("spindle", None)
         if spindles is not None:
             try:
                 s0 = spindles[0]
@@ -1005,12 +1017,12 @@ class StatusRuntime:
 
         return None
 
-    def get_spindle_override_enabled(self) -> Optional[bool]:
+    def get_spindle_override_enabled(self, get: Optional[Callable[..., Any]] = None) -> Optional[bool]:
         """Spindle 0's override switch (M51): the spindle row's
         `override_enabled` — 2.9.4 has no `stat.spindle_override_enabled` (the
         read of that name always got its default True). None when unread:
         never "enabled" for missing data (the UI reads only `=== true`)."""
-        spindles = self.safe_get("spindle", None)
+        spindles = (get or self.safe_get)("spindle", None)
         try:
             return bool(spindles[0]["override_enabled"]) if spindles else None
         except (IndexError, KeyError, TypeError):
@@ -1178,8 +1190,9 @@ class StatusRuntime:
 
         Memoized by INI filename so the INI parse runs once per INI, not on every
         30 Hz poll. A successful resolve AND a configured-but-absent PARAMETER_FILE
-        are both cached (both stable for the INI); only a transient `linuxcnc.ini`
-        failure is left uncached so it retries next tick.
+        are both cached (both stable for the INI); only a transient failure to
+        open the INI is left uncached so it retries next tick. It may open that
+        file: a command asks beside the event loop (gateway._beside).
         """
         ini_path = self.safe_get("ini_filename", None)
         if not ini_path:
@@ -1187,14 +1200,16 @@ class StatusRuntime:
         key, val = self._var_file_path_cache
         if ini_path == key:
             return val
+        epoch = self._var_path_epoch
         try:
-            ini = linuxcnc.ini(ini_path)
+            ini = self._open_ini(ini_path)
         except Exception:
             return None  # transient — don't poison the cache; retry next tick
         var_file = ini.find("RS274NGC", "PARAMETER_FILE")
         if var_file and not os.path.isabs(var_file):
             var_file = os.path.join(os.path.dirname(ini_path), var_file)
-        self._var_file_path_cache = (ini_path, var_file or None)
+        if epoch == self._var_path_epoch:
+            self._var_file_path_cache = (ini_path, var_file or None)
         return var_file or None
 
     def _read_var_rows(self, asked: Tuple[str, int, Optional[float]]) -> Tuple[Optional[float], Dict[str, float]]:
@@ -1382,7 +1397,12 @@ class StatusRuntime:
         stat = self._get_stat()
         if stat is None:
             raise PollFailed("LinuxCNC not connected")
-        safe_get = self.safe_get
+
+        # every field of this picture from the ONE channel it polls: asked for
+        # anew, field by field, a connection that changed in between gave one
+        # fixture's number with another one's offset (Codex R835 MT-I337)
+        def safe_get(attr: str, default: Any = None) -> Any:
+            return getattr(stat, attr, default)
         reader_get = self._reader_get
         # Time STAT.poll() in isolation. Trace shows status_poller.poll_and_serialize
         # holding the loop for 700+ms; we don't know yet whether it's STAT.poll
@@ -1408,7 +1428,7 @@ class StatusRuntime:
 
         # ---- homing (stat-only truth) ----
         homed_val = safe_get("homed", None)
-        homed = self.normalize_homed(homed_val)
+        homed = self.normalize_homed(homed_val, safe_get)
 
         nj = safe_get("joints", 0)
         homed_joints = [bool(x) for x in homed_val[:nj]] if homed_val and nj else None
@@ -1437,9 +1457,9 @@ class StatusRuntime:
         if g5x_index is not None and g5x is not None:
             ci = g5x_index - 1  # STAT.g5x_index is 1-based
             if 0 <= ci < 9:
-                for j, key in enumerate(WCS_AXIS_KEYS):
-                    self.wcs_cache[ci][key] = g5x[j] if len(g5x) > j else 0.0
-                self.wcs_cache[ci]["r"] = rotation_xy if rotation_xy is not None else 0.0
+                active = {key: g5x[j] if len(g5x) > j else 0.0 for j, key in enumerate(WCS_AXIS_KEYS)}
+                active["r"] = rotation_xy if rotation_xy is not None else 0.0
+                self._store_polled(stat, lambda: self.wcs_cache[ci].update(active))
 
         # ---- positions ----
         # Prefer joint_actual_position (live encoder feedback, updates even when
@@ -1651,7 +1671,7 @@ class StatusRuntime:
             asked = (tool_change_tool, tool_change_seq)
             tool_change_info = self._look(self._tc_info, asked).value
 
-        spindle_ovr = self.get_spindle_override()
+        spindle_ovr = self.get_spindle_override(safe_get)
 
         # Spindle speed: pass None through if reader has no snapshot yet (or the
         # pin failed to read this tick). UI consumers handle null with `?? null`.
@@ -1708,7 +1728,7 @@ class StatusRuntime:
             spindle_override=spindle_ovr,
             rapid_override=safe_get("rapidrate", None),
             feed_override_enabled=bool(safe_get("feed_override_enabled", True)),
-            spindle_override_enabled=self.get_spindle_override_enabled(),
+            spindle_override_enabled=self.get_spindle_override_enabled(safe_get),
             block_delete=bool(safe_get("block_delete", 0)),
             optional_stop=bool(safe_get("optional_stop", 0)),
             feed_hold_enabled=bool(safe_get("feed_hold_enabled", 0)),

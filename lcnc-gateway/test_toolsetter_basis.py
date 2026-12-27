@@ -111,6 +111,7 @@ class TestBooking(_BasisCase):
         self.assertFalse(gateway._skip_flag_unknown)
 
     def test_at_start_every_key_is_assumed_from_the_file(self):
+        _run(gateway._ts_ensure())
         ctx = gateway._toolsetter_parse_ctx()
         self.assertEqual(ctx["view"]["state"], "assumed")
         self.assertEqual({self.origin(k) for k in TOOLSETTER_BASIS_KEYS}, {"assumed"})
@@ -156,7 +157,7 @@ class TestBooking(_BasisCase):
         # first is applied, the second unknown, the third as it was
         vals = {str(k): 2000.0 for k in range(3000, 3004)}      # more words first: three chunks
         vals.update({str(k): 2000.0 + k for k in TOOLSETTER_BASIS_KEYS})
-        gateway._ts_ensure()
+        _run(gateway._ts_ensure())
         entered, release = threading.Event(), threading.Event()
         calls = []
         mdi = self.task.mdi
@@ -217,7 +218,7 @@ class TestReadBack(_BasisCase):
     def test_a_confirmed_read_books_the_interpreters_values(self):
         # the file holds 3009 = 3 (a gateway write the interpreter never took);
         # the interpreter holds 9 — the synch publishes ITS values
-        gateway._ts_ensure()
+        _run(gateway._ts_ensure())
         self.task.params[3009] = 9.0
         _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
         self.assertEqual((self.origin(3009), self.value(3009)), ("read", 9.0))
@@ -229,7 +230,7 @@ class TestReadBack(_BasisCase):
         # task_plan_synch and the switch to AUTO could abort a start that
         # lands meanwhile (Codex R118 VP-I71): the basis stays assumed
         from test_g30 import linuxcnc
-        gateway._ts_ensure()
+        _run(gateway._ts_ensure())
         self.task.params[3009] = 9.0
         current().stat.task_state, current().stat.task_mode = linuxcnc.STATE_ON, linuxcnc.MODE_AUTO
         _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
@@ -237,7 +238,7 @@ class TestReadBack(_BasisCase):
         self.assertEqual(self.task.calls, [], "nothing sent")
 
     def test_a_synch_that_publishes_no_new_file_proves_nothing(self):
-        gateway._ts_ensure()
+        _run(gateway._ts_ensure())
         v = gateway._ts_basis_version
         self.task.synch_saves = False
         _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
@@ -245,13 +246,13 @@ class TestReadBack(_BasisCase):
         self.assertEqual(self.origin(3009), "assumed")
 
     def test_a_refused_synch_proves_nothing(self):
-        gateway._ts_ensure()
+        _run(gateway._ts_ensure())
         self.task.synch_rc = 3
         _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
         self.assertEqual(self.origin(3009), "assumed")
 
     def test_an_abort_cancels_the_read_back(self):
-        gateway._ts_ensure()
+        _run(gateway._ts_ensure())
         entered, release = threading.Event(), threading.Event()
         self.task.block = ("synch", entered, release)
 
@@ -285,7 +286,7 @@ class TestEdges(_BasisCase):
         saved = (gateway._bulk.published_toolsetter, gateway._bulk.published_ctx, gateway._bulk.last_file)
         self.addCleanup(lambda: [setattr(gateway._bulk, n, v) for n, v in zip(
             ("published_toolsetter", "published_ctx", "last_file"), saved)])
-        gateway._ts_ensure()
+        _run(gateway._ts_ensure())
         gateway._bulk.published_toolsetter = {"routine": True, "writes": []}
         gateway._bulk.published_ctx = {"toolsetter": {"version": gateway._ts_basis_version}}
         gateway._bulk.last_file = "/p.ngc"
@@ -333,7 +334,7 @@ class TestEdges(_BasisCase):
         rt.program = gateway._status_runtime_mod.LoadedProgram()
         load_program(rt.program, "/p.ngc")
         gateway._bulk.published_toolsetter = {"routine": True, "writes": [3009]}
-        gateway._ts_mark_assumed(gateway._ts_program_writes())
+        _run(gateway._ts_mark_assumed(gateway._ts_program_writes()))
         self.assertEqual(self.origin(3009), "assumed")
         self.assertEqual(self.origin(3010), "applied")
         # a program the scan does not vouch for (another file, no scan): any
@@ -451,7 +452,7 @@ class _HoldBase(_BasisCase):
         p.start()
         self.addCleanup(p.stop)
         # a confirmed basis, published
-        gateway._ts_ensure()
+        _run(gateway._ts_ensure())
         _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
         self.publish()
 
@@ -479,7 +480,7 @@ class _HoldBase(_BasisCase):
         assumed)."""
         v = FILE[3014] if value is None else value
         _run(gateway._apply_probe_vars({"3014": v}, True))
-        gateway._ts_mark_assumed(None)
+        _run(gateway._ts_mark_assumed(None))
 
 
 
@@ -592,7 +593,7 @@ class TestHoldAndAttempt(_HoldBase):
     def test_a_preview_of_the_current_revision_needs_nothing_and_stays_assumed(self):
         """Codex R428: the same-revision exception avoids a repeat — it never
         relabels an assumed basis as confirmed."""
-        gateway._ts_mark_assumed(None)
+        _run(gateway._ts_mark_assumed(None))
         self.publish()                       # a load with the basis assumed
         self.assertIsNone(gateway._ts_drift_reason())
         self.assertIsNone(gateway._ts_open_drift())
@@ -949,8 +950,14 @@ class TestBookingOnTheWire(_BasisCase):
 
     def test_a_connection_gets_the_booking_first_and_then_only_on_a_change(self):
         client = gateway.ClientState(ip="t", ws=None, armed=True)
-        first = gateway._ts_booking_for(client)
-        self.assertIsNotNone(first, "a new connection's first frame carries it")
+
+        async def begin():
+            early = gateway._ts_booking_for(client)
+            await gateway._ts_fill
+            return early, gateway._ts_booking_for(client)
+        early, first = _run(begin())
+        self.assertIsNone(early, "no picture waits for the file")
+        self.assertIsNotNone(first, "the first frame after it was read carries it")
         self.assertEqual(set(first["keys"]), {str(k) for k in TOOLSETTER_BASIS_KEYS})
         self.assertEqual(first["keys"]["3102"], {"value": FILE[3102], "origin": "assumed"})
         self.assertIsNone(gateway._ts_booking_for(client), "unchanged: not again")

@@ -34,7 +34,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
 
 import msgspec as _msgspec
 
@@ -378,6 +378,7 @@ class BulkPipeline:
         get_live_kins: Optional[Callable[[], tuple]] = None,
         get_wcs_off_flat: Optional[Callable[[], Optional[list]]] = None,
         get_toolsetter_ctx: Optional[Callable[[], Optional[dict]]] = None,
+        before_ctx: Optional[Callable[[], Awaitable[None]]] = None,
         get_run_basis: Optional[Callable[[], Optional[dict]]] = None,
         get_coord_basis_unconfirmed: Optional[Callable[[], Optional[str]]] = None,
     ) -> None:
@@ -407,6 +408,9 @@ class BulkPipeline:
         # gateway_util.toolsetter_ctx). None: the worker reads the file as
         # it is (tests, a gateway without the bookkeeping).
         self._get_toolsetter_ctx = get_toolsetter_ctx or (lambda: None)
+        # what the live context takes from memory and a file has to give first:
+        # waited for in the job, never where the context is only compared
+        self._before_ctx = before_ctx
 
         # ---- G-code preview (passthrough bytes; GET /preview) ----
         self.preview_pending: Optional[dict] = None   # {"file"} metadata only — consumers only read .get("file")
@@ -919,7 +923,17 @@ class BulkPipeline:
         ctx = self.pinned_ctx(filepath)
         return copy.deepcopy(ctx) if ctx is not None else None
 
-    def run_start_check(self, filepath: Optional[str], stat, source_now: Optional[str],
+    def table_time(self) -> Tuple[Optional[str], Optional[float]]:
+        """The published parse's tool table file and its time now (None: none,
+        or unreadable) — a file: asked beside the event loop."""
+        path = (self.published_tlo or {}).get("table_path")
+        try:
+            return path, os.path.getmtime(path) if path else None
+        except OSError:
+            return path, None
+
+    def run_start_check(self, filepath: Optional[str], stat, source_now: Optional[str], *,
+                        table_now: Tuple[Optional[str], Optional[float]],
                         open_drift: Optional[str] = None, coord_pending: bool = False) -> tuple:
         """Is the published preview this program's START, for a run about to
         start (plan 1a)? (verified, why). A direct comparison of the
@@ -928,7 +942,9 @@ class BulkPipeline:
         and every drift edge evaluated now, without its debounce or settle
         guard (the tool table, the WCS snapshot, the soft-limit window, and
         `open_drift`, the caller's own: the toolsetter book). Whatever cannot
-        be compared is not verified."""
+        be compared is not verified. `source_now` and `table_now`
+        (table_time) were read before: no disk is asked here, a stop may be
+        waiting (Codex R835 MT-I336)."""
         if (not filepath or self.last_file != filepath or not self.preview_available()
                 or not self.published_is_active()):
             return False, "no publication of this program"
@@ -980,11 +996,7 @@ class BulkPipeline:
         if live is None or self.tool_basis is None or evaluate_start_drift(self.published_tlo, self.tool_basis, live) is not None:
             return False, "another tool start"
         meta = self.published_tlo or {}
-        tpath = meta.get("table_path")
-        try:
-            t_now = os.path.getmtime(tpath) if tpath else None
-        except OSError:
-            t_now = None
+        t_now = table_now[1] if table_now[0] == meta.get("table_path") else None
         if meta.get("table_mtime") is not None and t_now is None:
             return False, "tool table not readable"
         try:
@@ -1357,6 +1369,8 @@ class BulkPipeline:
                 return
             if _gen_at is not None:
                 self.spawned_program_gen = _gen_at[0]
+            if self._before_ctx is not None and not pinned:
+                await self._before_ctx()
             # Snapshot mtime BEFORE the parse: if an edit lands while the subprocess is
             # running, we record the pre-parse mtime, so the poller's next tick still
             # sees a mismatch and re-parses the newest content rather than missing it.

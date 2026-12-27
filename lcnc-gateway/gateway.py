@@ -1303,6 +1303,16 @@ def _owned_store(what: str, owner: Optional[Link], store: Callable[[], None]) ->
     return stored
 
 
+def _store_polled(stat: Any, put: Callable[[], None]) -> None:
+    """Run `put` — what a poll of `stat` keeps beyond its own picture — only
+    while that is the published Link's shared channel (the comparison and the
+    store in one step, as in _owned_store; the poller names the dropped
+    cycle)."""
+    with _link_lock:
+        if _link is not None and _link.status is stat:
+            put()
+
+
 def _own_link_current() -> bool:
     """A completion's re-admission inside a pinned sequence: is the Link it
     wrote and waited on still the published one? (Outside a pin: True.) A
@@ -1832,6 +1842,7 @@ _bulk = _bulk_mod.BulkPipeline(
         _wcs_cache, getattr(_stat_now(), "g92_offset", None)),
     # the toolsetter values the routine reads (M600 plan, section 2)
     get_toolsetter_ctx=lambda: _toolsetter_parse_ctx(),
+    before_ctx=lambda: _ts_ensure(),
     # the run in progress (plan „Prüfung im Lauf“ 1a)
     get_run_basis=lambda: _run_basis,
     # the coordinate basis known unconfirmed (start message, Codex R507)
@@ -4659,6 +4670,8 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     # the gateway's own record, per LinuxCNC instance, in the suite's dir.
     get_instance=lambda: _bound_instance,
     in_cycle=lambda: _in_status_cycle(),
+    open_ini=lambda path: _ini_open(path),
+    store_polled=lambda stat, put: _store_polled(stat, put),
     load_record_path=os.path.join(lcnc_paths.resolve()[0], LOAD_RECORD_NAME),
     # the program identity's first part (P2b-F1-1): this process's epoch
     epoch=_TRIP_EPOCH,
@@ -5248,7 +5261,8 @@ class _ToolOwner:
 
 def _tool_owner() -> _ToolOwner:
     """The owner NOW: the command's Link (current_link: none when its pin is
-    no longer the published one — refusal() then says so)."""
+    no longer the published one — refusal() then says so). It may open the
+    INI: a coroutine asks beside the event loop (_beside)."""
     return _ToolOwner(link=current_link(), instance=_bound_instance, ini_key=_current_ini_path(),
                       table=get_tool_tbl_path(), scope=_tool_table_scope())
 
@@ -5657,7 +5671,7 @@ async def _preview_tool_load() -> Dict[str, Any]:
     table, or why it is not asked — a read (it sends nothing). Its owner
     (Link, instance, configuration) is judged last: a change on the way
     discards the result."""
-    owner = _tool_owner()
+    owner = await _beside(_tool_owner)
     if not owner.table:
         return {"ok": False, "error": "Tool table path not available"}
     try:
@@ -5714,7 +5728,7 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
     request is booked as a JOB (the next `seq`) whatever cancels the client,
     and the reply says it was requested. A refusal raises _WriteRefused (the
     bounded reply), traced."""
-    owner = _tool_owner()
+    owner = await _beside(_tool_owner)
     if owner.link is None or _tool_load_owner(owner) != {k: base[k] for k in ("path", "instance", "ini", "link")}:
         _trace.emit("tools.load_refused", level="warn", reason=TOOL_LOAD_OTHER)
         return {"ok": False, "error": TOOL_LOAD_OTHER}
@@ -5917,7 +5931,7 @@ def _tool_table_watch_step(sig: Optional[Tuple[str, str, int, int, int]]) -> boo
 async def _tool_table_watch_loop() -> None:
     while True:
         await asyncio.sleep(TOOL_TABLE_WATCH_S)
-        path = get_tool_tbl_path()
+        path = await _beside(get_tool_tbl_path)
         if not path:
             continue
         try:
@@ -7246,9 +7260,9 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
         raise _WriteRefused(why_not)
     try:
         file = prog.loaded
-        source = await _beside(program_source, file) if file else None
+        source, table = await _beside(_start_files, file)
         ctx = _bulk.start_ctx(file) if file else None
-        ok, why = _bulk.run_start_check(file, _stat_now(), source, open_drift=_ts_open_drift())
+        ok, why = _bulk.run_start_check(file, _stat_now(), source, table_now=table, open_drift=_ts_open_drift())
         start = _start_snapshot(_stat_now())
         if start_joints is not None:
             start["joints"] = start_joints
@@ -7431,13 +7445,23 @@ def _start_against():
             if _bulk.preview_available() and _bulk.published_is_active() else None)
 
 
-def _start_verdict(file: Optional[str], source: Optional[str], coord_pending: bool = False):
+_StartFiles = Tuple[Optional[str], Tuple[Optional[str], Optional[float]]]
+
+
+def _start_files(file: Optional[str]) -> _StartFiles:
+    """The files a start's check compares, read beside the event loop: the
+    program's fingerprint and the time of the tool table the preview read."""
+    return (program_source(file) if file else None), _bulk.table_time()
+
+
+def _start_verdict(file: Optional[str], files: _StartFiles, coord_pending: bool = False):
     """The ONE start check (P6-d v4 G1): `run_start_check` on a fresh status
     and the publication it compared with, read in the SAME synchronous step
+    (`files`: _start_files, read before it)
     — (verified, why, against). `against` = (published program, version,
     source), None without an active publication. `coord_pending`: the
     entry's prediction of the start's own read slot (_coord_start_pending)."""
-    ok, why = _bulk.run_start_check(file, _stat_now(), source, open_drift=_ts_open_drift(),
+    ok, why = _bulk.run_start_check(file, _stat_now(), files[0], table_now=files[1], open_drift=_ts_open_drift(),
                                     coord_pending=coord_pending)
     return bool(ok), why, _start_against()
 
@@ -7621,7 +7645,7 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
             break
         except Exception as e:  # noqa: BLE001 - traced; not verified below
             _trace.emit_exc("start.entry_poll_failed", e, attempt=n + 1)
-    source = await _beside(program_source, file) if file else None
+    files = await _beside(_start_files, file)
     why_not = _held_back()
     if why_not:
         # nothing is booked yet but the consent, redeemed once (Codex R827 Q1)
@@ -7630,7 +7654,7 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
         pending = _coord_start_pending(sctx)
         if pending:
             _trace.emit("start.coord_pending", action=sctx.action)
-        verified, why, against = _start_verdict(file, source, coord_pending=pending)
+        verified, why, against = _start_verdict(file, files, coord_pending=pending)
     else:
         verified, why, against = False, START_ENTRY_UNREAD, _start_against()
         _trace.emit("start.entry_unread", tries=_START_ENTRY_POLL_TRIES)
@@ -7654,13 +7678,11 @@ async def _start_before_spindle(sctx: Optional[_StartCtx], stopped: Callable[[],
     if sctx is None:
         return
     file = _status_runtime.program.view.loaded
-    source = None
-    if file:
-        source = await _beside(program_source, file)
+    files = await _beside(_start_files, file)
     if stopped():
         raise _WriteRefused(STOP_CAME_BEHIND)
     link().stat.poll()
-    verified, why, against = _start_verdict(file, source)
+    verified, why, against = _start_verdict(file, files)
     sit = _start_situation(sctx, verified, why, against)
     decision = _sa.decide(sit, sctx.claim, sctx.proof, sctx.digest)
     if isinstance(decision, _sa.Ask):
@@ -8023,7 +8045,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         # can reach the interpreter, so neither a cancel nor a timeout after
         # the write skips it (it was booked after the await, on four of five
         # paths). A command that never went out costs only a confirmation.
-        _ts_mark_assumed(ts_keys)
+        await _ts_mark_assumed(ts_keys)
     run_basis = None
     if kind == "auto" and args and args[0] in (getattr(linuxcnc, "AUTO_RUN", None),
                                                getattr(linuxcnc, "AUTO_STEP", None)):
@@ -11645,7 +11667,7 @@ async def _tool_table_for_edit(tbl_path: str) -> Tuple[Optional[List[Dict[str, A
     """(tools, owner, None) — the table as a tool edit rewrites it
     (_tool_edit_basis) and what it was read under — or (None, owner, the
     refusal): nothing is written."""
-    owner = _tool_owner()
+    owner = await _beside(_tool_owner)
     try:
         return await _beside(_tool_edit_basis, tbl_path), owner, None
     except ToolTableUnreadable as e:
@@ -13571,21 +13593,38 @@ def _ts_file_values(keys) -> Dict[int, Optional[float]]:
     return {k: vals[str(k)] for k in keys}
 
 
-def _ts_ensure() -> None:
-    """At the process's start: every key `assumed` from the file."""
+async def _ts_ensure() -> None:
+    """At the process's start: every key `assumed` from the file — read
+    beside the event loop, booked on it (Codex R835 MT-I335)."""
     if not _ts_basis:
-        _ts_book(_ts_file_values(TOOLSETTER_BASIS_KEYS), "assumed")
+        values = await _beside(_ts_file_values, TOOLSETTER_BASIS_KEYS)
+        if not _ts_basis:       # (nobody booked meanwhile)
+            _ts_book(values, "assumed")
 
 
-def _ts_mark_assumed(keys) -> None:
+_ts_fill: Optional[asyncio.Task] = None
+
+
+def _ts_fill_soon() -> None:
+    """The first booking for whoever waits for no file (a page's status
+    loop): under way once, there when it is there."""
+    global _ts_fill
+    if _ts_fill is None or _ts_fill.done():
+        _ts_fill = asyncio.create_task(_ts_ensure())
+        register_bg_task(_ts_fill)
+
+
+async def _ts_mark_assumed(keys) -> None:
     """An MDI line, a macro or a program that may write `keys` (None: any)
     is about to start (_cmd_blocking, before the send): the file's value is
     all that is known — until a confirmed read (the interpreter writes the
-    file only at its next synch)."""
-    _ts_ensure()
+    file only at its next synch). A stop that comes in while the file is
+    read holds the command's write back (_write_refusal); the booking stays —
+    it costs a confirmation."""
+    await _ts_ensure()
     ks = list(TOOLSETTER_BASIS_KEYS) if keys is None else [k for k in keys if k in TOOLSETTER_BASIS_KEYS]
     if ks:
-        _ts_book(_ts_file_values(ks), "assumed")
+        _ts_book(await _beside(_ts_file_values, ks), "assumed")
 
 
 #: the parameters a remapped body is read for: both bookings' keys
@@ -13631,7 +13670,8 @@ def _ts_program_writes():
 
 
 def _toolsetter_parse_ctx() -> dict:
-    _ts_ensure()
+    """The booking as a parse gets it — from memory: the job that parses made
+    sure of the first one (BulkPipeline's `before_ctx`)."""
     return toolsetter_ctx(_ts_basis, _ts_basis_version)
 
 
@@ -13704,7 +13744,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[Link])
                 if lk is None or not _link_is_current(lk):
                     raise NotConnected(LINK_CHANGED)
                 with _pinned_link(), _follow_up("toolsetter_read_back", lk, _CALL_SYNCH):
-                    path = _resolve_var_file_path()
+                    path = await _beside(_resolve_var_file_path)
                     if not path:
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="no parameter file")
                         _ts_readback_ended(attempt, "failed")
@@ -14016,7 +14056,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
                 _probe_book.refused(b, refused)
             return {"mdi_set": False, "applied_keys": [], "persisted": False, "file_error": None,
                     "refused": refused, "not_written": refused, "chunks": states}
-        _ts_ensure()
+        await _ts_ensure()
         inflight: Optional[Dict[int, Optional[float]]] = None
         try:
             # Not running by a current read at each write, as by the poll
@@ -14065,7 +14105,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
                     _probe_book.refused(chunk_v, why_not)
     persisted, file_error = False, None
     if applied:
-        var_file = _resolve_var_file_path()
+        var_file = await _beside(_resolve_var_file_path)
         if not var_file:
             file_error = "no PARAMETER_FILE"
         else:
@@ -14091,9 +14131,11 @@ def _ts_booking_for(client) -> Optional[Dict[str, Any]]:
     R308–R309 FI308-04): {"version", "keys": {var: {"value", "origin"}}} when
     the connection has not seen this version — its first frame, and every
     booking change — else None (never on every frame). The form projects its
-    state from it; the client drops it with the connection."""
+    state from it; the client drops it with the connection. None too while
+    the first one is still being read: no picture waits for that file."""
     if not _ts_basis:
-        _ts_ensure()
+        _ts_fill_soon()
+        return None
     if client.ts_booking_sent == _ts_basis_version:
         return None
     client.ts_booking_sent = _ts_basis_version
@@ -14155,7 +14197,7 @@ async def _toolsetter_sync(armed: bool, basis: Dict[str, Any],
     if not basis.get("ok"):
         _trace.emit("toolsetter.sync", set_up=False, why=basis.get("reason"), digest=basis["digest"])
         return None, note
-    _ts_ensure()
+    await _ts_ensure()
     vals = basis["values"]
     if all((_ts_basis.get(k) or {}).get("origin") in ("applied", "read")
            and (_ts_basis.get(k) or {}).get("value") == v for k, v in vals.items()):
@@ -15753,7 +15795,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "save_tool":
         require_armed(armed)
         tool_num = finite_int(msg["tool_number"], lo=0)
-        tbl_path = get_tool_tbl_path()
+        tbl_path = await _beside(get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
@@ -15797,7 +15839,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "add_tool":
         require_armed(armed)
         tool_num = finite_int(msg["tool_number"], lo=0)
-        tbl_path = get_tool_tbl_path()
+        tbl_path = await _beside(get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
@@ -15842,7 +15884,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         if current == tool_num:
             return {"ok": False, "error": f"Cannot delete T{tool_num} — currently in spindle"}
 
-        tbl_path = get_tool_tbl_path()
+        tbl_path = await _beside(get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
@@ -15869,7 +15911,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         require_armed(armed)
         old_num = finite_int(msg["old_tool_number"], lo=0)
         new_num = finite_int(msg["tool_number"], lo=0)
-        tbl_path = get_tool_tbl_path()
+        tbl_path = await _beside(get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
@@ -16708,7 +16750,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         return await _g30_command(cmd, msg, armed)
 
     if cmd == "list_probe_macros":
-        return {"ok": True, "macros": get_probe_macros()}
+        return {"ok": True, "macros": await _beside(get_probe_macros)}
 
     if cmd == "set_params":
         # A form's values into the interpreter and the var file, by their
@@ -17571,9 +17613,9 @@ async def _read_tool_files(tbl_path: str, have_library: object = None) -> Dict[s
     When it is this read's, the rows leave out the form payload
     (tool_table.FORM_PAYLOAD_FIELDS, and nothing else) and `library.state` is
     "same", else "full"; any other value of it is "full"."""
-    owner = _tool_owner()
+    owner = await _beside(_tool_owner)
     table = _tool_table_name(tbl_path, owner.instance)
-    scope = _tool_table_scope()
+    scope = owner.scope
     attempt = 0
     try:
         while True:
@@ -17625,7 +17667,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
     # ---- Read-only commands (no LinuxCNC connection or arming needed) ----
     try:
         if cmd == "get_tool_table":
-            tbl_path = get_tool_tbl_path()
+            tbl_path = await _beside(get_tool_tbl_path)
             if not tbl_path:
                 return {"ok": False, "error": "Tool table path not available"}
             return await _read_tool_files(tbl_path, msg.get("have_library"))
@@ -18342,7 +18384,7 @@ async def _wcs_records_ready(owner: Link, rows: Sequence[int],
     they could not be read, and are unknown."""
     if not _records_an_angle():
         return {}
-    path = _resolve_var_file_path()
+    path = await _beside(_resolve_var_file_path)
     if path and path not in _prov_rows_ensured:
         await _ensure_prov_var_rows(owner, admit)
     if not path or path not in _prov_rows_ensured:
@@ -18362,7 +18404,7 @@ async def _wcs_record_after_remap(owner: Link) -> None:
     unknown is the remap's decision, on the interpreter's numbers of that
     moment — read, never concluded from what was read before it (R768
     MT-I247). Not read: unknown."""
-    path = _resolve_var_file_path()
+    path = await _beside(_resolve_var_file_path)
     try:
         with _follow_up("plane_record_back", owner, _CALL_SYNCH):
             if path:
@@ -18446,7 +18488,7 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
             return
         conn = owner if owner is not None else link()
         conn.stat.poll()
-        path = _resolve_var_file_path()
+        path = await _beside(_resolve_var_file_path)
         if not _records_an_angle() or not path or path in _prov_rows_ensured:
             return
         slots = {i: [str(n) for n in wcs_prov_params(i).values()] for i in range(1, 10)}
@@ -20584,7 +20626,7 @@ async def upload_gcode(file: UploadFile = File(...), overwrite: int = Query(0),
     nc_dir = get_nc_files_dir()
     dest_path = os.path.join(nc_dir, safe_name)
 
-    if not validate_path_within(dest_path, nc_dir):
+    if not await _beside(validate_path_within, dest_path, nc_dir):
         raise HTTPException(status_code=400, detail="Invalid filename")
 
     try:
@@ -20614,7 +20656,7 @@ async def save_gcode(request: Request, path: str = Query(...),
     nc_dir = get_nc_files_dir()
     abs_path = os.path.abspath(path)
 
-    if not validate_path_within(abs_path, nc_dir):
+    if not await _beside(validate_path_within, abs_path, nc_dir):
         raise HTTPException(status_code=400, detail="Path outside NC files directory")
 
     if not validate_extension(abs_path):
@@ -20623,7 +20665,7 @@ async def save_gcode(request: Request, path: str = Query(...),
             detail=f"Invalid file extension. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
         )
 
-    if not os.path.isfile(abs_path):
+    if not await _beside(os.path.isfile, abs_path):
         raise HTTPException(status_code=404, detail="File not found")
 
     # Stream the raw UTF-8 body through the same bounded atomic chunk-writer as
@@ -21174,7 +21216,7 @@ async def put_macro(request: Request, name: str = Query(...), base: str = Query(
     else:
         _trace.emit("macros.saved", name=name, created=base == "new")
         _macros_changed("saved")
-    return {"ok": True, "macro": _macro_entry(state, name, *await _macro_read_or_raise(state, path))}
+    return {"ok": True, "macro": await _beside(_macro_entry, state, name, *await _macro_read_or_raise(state, path))}
 
 
 @app.post("/macro-upload", dependencies=[Depends(require_token)])
@@ -21200,7 +21242,7 @@ async def upload_macro(file: UploadFile = File(...), replace: Optional[str] = Qu
                                 gate=_macro_write_gate(state, path, replace or "new", x_conn_key))
     _trace.emit("macros.imported", name=fname[:-4], replaced=replace is not None)
     _macros_changed("imported")
-    return {"ok": True, "macro": _macro_entry(state, fname[:-4], *await _macro_read_or_raise(state, path))}
+    return {"ok": True, "macro": await _beside(_macro_entry, state, fname[:-4], *await _macro_read_or_raise(state, path))}
 
 
 @app.delete("/macro", dependencies=[Depends(require_token)])
@@ -21232,7 +21274,7 @@ async def get_tool_table():
     """The tool table FILE as LinuxCNC reads it ([EMCIO] TOOL_TABLE), for
     the Tools tab's Download (operator 2026-10-03): its bytes unchanged, its
     name in X-File-Name."""
-    path = get_tool_tbl_path()
+    path = await _beside(get_tool_tbl_path)
     if not path:
         raise HTTPException(status_code=404, detail="No tool table in the configuration")
     try:
@@ -21304,7 +21346,7 @@ async def import_tool_library(file: UploadFile = File(...)):
         raise HTTPException(status_code=413, detail="Tool library too large (max 16 MB)")
 
     loop = asyncio.get_event_loop()
-    machine_unit = get_ini_config().get("linear_units", "mm")  # on loop (cached; may STAT.poll once)
+    machine_unit = (await _beside(get_ini_config)).get("linear_units", "mm")
     try:
         parsed, skipped = await _bulk.decode_tool_offloaded(raw, machine_unit)
     except ValueError as e:
@@ -21313,7 +21355,7 @@ async def import_tool_library(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="No tools found in library")
 
     # Count existing tools for warning (file read off the loop)
-    tbl_path = get_tool_tbl_path()
+    tbl_path = await _beside(get_tool_tbl_path)
     existing_count = 0
     if tbl_path:
         try:
@@ -21324,7 +21366,7 @@ async def import_tool_library(file: UploadFile = File(...)):
     refresh = None
     refresh_error = None
     try:
-        if get_ini_config().get("linear_units") != machine_unit:
+        if (await _beside(get_ini_config)).get("linear_units") != machine_unit:
             raise ValueError("Machine units are unavailable; metadata refresh is disabled")
         async with _get_cmd_lock():
             refresh_plan = await _plan_current_metadata_refresh(raw, parsed, skipped, machine_unit)
@@ -21360,13 +21402,13 @@ async def refresh_tool_library_metadata(file: UploadFile = File(...), revision: 
     raw = await file.read(MAX_TOOL_LIBRARY_SIZE + 1)
     if len(raw) > MAX_TOOL_LIBRARY_SIZE:
         raise HTTPException(status_code=413, detail="Tool library too large (max 16 MB)")
-    machine_unit = get_ini_config().get("linear_units")
+    machine_unit = (await _beside(get_ini_config)).get("linear_units")
     try:
-        _metadata_refresh_context(machine_unit)
+        await _beside(_metadata_refresh_context, machine_unit)
         assert machine_unit is not None   # the context admits only "mm" / "in"
         parsed, skipped = await _bulk.decode_tool_offloaded(raw, machine_unit)
         async with _get_cmd_lock():
-            if get_ini_config().get("linear_units") != machine_unit:
+            if (await _beside(get_ini_config)).get("linear_units") != machine_unit:
                 raise ValueError("Machine units changed; preview the library again")
             plan = await _plan_current_metadata_refresh(raw, parsed, skipped, machine_unit)
             if plan["revision"] != revision:
@@ -21392,7 +21434,7 @@ async def apply_tool_library_import(
     if len(raw) > MAX_TOOL_LIBRARY_SIZE:
         raise HTTPException(status_code=413, detail="Tool library too large (max 16 MB)")
 
-    machine_unit = get_ini_config().get("linear_units", "mm")  # on loop (cached; may STAT.poll once)
+    machine_unit = (await _beside(get_ini_config)).get("linear_units", "mm")
     try:
         parsed, _skipped = await _bulk.decode_tool_offloaded(raw, machine_unit)
     except ValueError as e:
@@ -21400,7 +21442,7 @@ async def apply_tool_library_import(
     if not parsed:
         raise HTTPException(status_code=400, detail="No tools found")
 
-    owner = _tool_owner()
+    owner = await _beside(_tool_owner)
     tbl_path = owner.table
     if not tbl_path:
         raise HTTPException(status_code=500, detail="Tool table path not available")
@@ -22057,7 +22099,7 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
     position), set_g30 {values, based_on} (a confirmed write). Every step
     under _cmd_lock (the caller) and _var_file_lock; nothing claims a value
     the fresh file did not show (Codex R21–R24)."""
-    path = _resolve_var_file_path()
+    path = await _beside(_resolve_var_file_path)
     if not path:
         return {"ok": False, "confirmed": False, "error": "No parameter file — G30 not confirmed"}
     wrapped = await _beside(_g30_wrapped) if cmd == "capture_g30" else set()
@@ -24405,11 +24447,11 @@ if _DIST_PATH is not None and _DIST_PATH.is_dir():
 
     @app.get("/")
     async def spa_index():
-        return _serve_index()
+        return await _beside(_serve_index)
 
     @app.get("/index.html")
     async def spa_index_html():
-        return _serve_index()
+        return await _beside(_serve_index)
 
     # Catch-all for assets — MUST come after the explicit index routes above.
     app.mount("/", StaticFiles(directory=_dist, html=True), name="spa")

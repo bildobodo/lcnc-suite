@@ -53,6 +53,11 @@ def whose(status):
         value = getattr(status, field)
         out.add({a: 0, b: 1}.get(value, f"{field}={value}"))
     out.add({11.0: 0, 22.0: 1}.get((status.joint_pos or [None])[0], f"joint_pos={status.joint_pos}"))
+    # the fixture's number and its offset are of one poll: neither connection
+    # ever has the other's X in its own fixture — also not the picture after
+    for row, foreign in ((0, 2.0), (1, 1.0)):
+        if status.wcs_table[row]["x"] == foreign:
+            out.add(f"{status.wcs_table[row]['name']} X{foreign:g}")
     return out
 
 
@@ -195,6 +200,20 @@ class TestOneLinkOnePicture(unittest.TestCase):
                 self.assertTrue(self.until(lambda: bool(dropped)))
                 self.more(2)
             self.assertEqual(dropped, ["poll"])
+
+    def test_a_poll_keeps_nothing_for_a_connection_that_is_gone(self):
+        """Its picture is dropped — and the row it would leave for the next
+        one with it (Codex R835 MT-I337)."""
+        kept = []
+        stat = gateway._link.status if gateway._link is not None else None
+        gateway._store_polled(linuxcnc.stat(), lambda: kept.append("another's"))
+        self.assertEqual(kept, [])
+        if stat is None:
+            swap_connection(connection(0))
+            self.addCleanup(swap_connection, None)
+            stat = gateway._link.status
+        gateway._store_polled(stat, lambda: kept.append("its own"))
+        self.assertEqual(kept, ["its own"])
 
     def test_replaced_or_lost_in_a_later_part(self):
         with self.running():
