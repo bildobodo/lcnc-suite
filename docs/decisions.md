@@ -13708,7 +13708,7 @@ A measurement routine of one's own must leave the work frame as it found it: end
 
 **The calibration cycles need every rotary axis at 0** (Codex R845): a ring on a tilted table gives a wrong radius.
 
-**What changes for the operator.** On a mill with X, Y and Z nothing, and nothing more is read. With a rotary axis: probing with it off 0 asks for the INI line.
+**What changes for the operator.** On a mill with X, Y and Z nothing, and nothing more is read. With a rotary axis: probing with it off 0 is closed until the INI names it a table axis.
 
 **Limit.** Over MDI or from a program the routines run as before; the interpreter does not know which axis carries the head.
 

@@ -2427,12 +2427,22 @@ for (const pace of [3, 8]) {
       return next && next.t < f.t ? clock.get(f)! - clock.get(next)! : 0;
     });
     const worst = Math.max(...stale);
+    // against the time a line was sent, the usual frame: a running row drawn
+    // late, or a step that blocks the page, is no single stall. Three frames
+    // of THIS page on top: the line's, the step's first and its last.
+    const ages = running.map(f => {
+      const next = sent.find(x => x.line > f.covered);
+      return next && next.t < f.t ? f.t - next.t : 0;
+    }).sort((a, b) => a - b);
+    const usual = ages[Math.floor(ages.length / 2)]!;
+    const usualBound = GLIDE.intervalMs + GLIDE.stepMs + 3 * Math.max(FRAME_MS, (running.at(-1)!.t - running[0]!.t) / (running.length - 1));
     const bound = GLIDE.intervalMs + GLIDE.stepMs + 2 * FRAME_MS;
-    const note = `${running.length} frames: on a row in ${(onRow * 100).toFixed(0)} %, the covered line at most ${worst.toFixed(0)} ms old`;
+    const note = `${running.length} frames: on a row in ${(onRow * 100).toFixed(0)} %, the covered line at most ${worst.toFixed(0)} ms old, usually ${usual.toFixed(0)} since the next was sent`;
     test.info().annotations.push({ type: 'rest', description: note });
     expect(running.length, 'the code followed the packets').toBeGreaterThan(60);
     expect(onRow, `the highlight covers a whole row while the text rests — ${note}`).toBeGreaterThanOrEqual(0.3);
     expect(worst, `the covered line is at most ${bound} ms old — ${note}`).toBeLessThanOrEqual(bound);
+    expect(usual, `usually at most ${usualBound.toFixed(0)} ms since the next line was sent — ${note}`).toBeLessThanOrEqual(usualBound);
     expect(running.filter(f => !f.inView), 'the highlight in view in every frame').toEqual([]);
     // never ahead: the covered line was sent before the frame
     expect(running.filter(f => !sent.some(x => x.line >= f.covered && x.t <= f.t) && f.covered > 60), 'never ahead of the running line').toEqual([]);

@@ -1016,7 +1016,7 @@ COMMAND_GATES: Dict[str, str] = {
     # of a client-built `mdi` with `vars`: the gate of the control that
     # starts it (machineControls.ts probeCell / surfaceScan / toolMeasure /
     # toolUnload); its switch is checked on top (features.COMMAND_FEATURES).
-    # A calibration cycle: CALIBRATION_GATE instead (gateway _run_job).
+    # A calibration cycle: CALIBRATION_GATE instead (gateway _feature_job).
     "probe_run": "probeCycle",
     "surface_scan_run": "surfaceScan",
     "tool_measure": "toolMeasure",
