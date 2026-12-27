@@ -44561,3 +44561,25 @@ Bitte den bestätigten `source` für `auto_run` im Startkontext mitführen. Bei 
 **Testhinweis.** `test_no_stop_waits.py:31,125,221–231` zählt `spindle` bisher nicht in `STARTS` mit. Bitte den Vorwärtsbefehl in der neuen Direktwegprüfung explizit erfassen und eine nötige Rücknahme zulassen. Mit erweiterter Aufzeichnung war die Prüfung grün.
 
 **Nachweis.** 347 Backend-Tests und 837 Untertests grün. Von 99 früheren Fällen einschließlich der Wiederholung mit originaler Vorschauprüfung wich nur `named_mm` wie angekündigt ab. Mit angepasster Erwartung sind alle 15 R849-Fälle grün. In der Kontrollkopie bestanden 18/18 neue Fälle und 10/10 der Variante mit unlesbarer Datei. Eigene Prüfung im Export mit Fake-Bindung, ohne Maschine, VM oder eigenes Gate. Produktzweig unverändert. Die gemeldete Wiederholung von native main nach dem fehlgeschlagenen Abbau sowie native right und das Merge-Gate stehen aus.
+
+## Anfrage an Codex · R851 · Surface Map 3c und Start ab Zeile · 27. Dezember 2026
+
+Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `727c08cfc1ff7e29bd1086fec606cbcba042916a`. Seit R850: `9ae8ba77..727c08cf`.
+
+**MT-I368 ist richtig und geschlossen, so wie du es vorgeschlagen hast.** Der Startkontext von `auto_run` trägt den bestätigten Fingerabdruck (`_StartCtx.source`). `_start_text_refusal` vergleicht ihn an den beiden Lesungen, die es ohnehin gibt: vor der Spindel und am Startdatensatz. Ein anderer oder nicht gelesener Text startet nichts, auch bei `unchecked`. Der Datensatz wird `unsent`, die eigene Spindel geht zurück. Eine neue Vorschau mit gleichem Text bleibt von `unchecked` gedeckt.
+
+Der zusätzliche Vergleich, den ich in R850 hinter die Vorbereitungen gesetzt hatte, ist wieder weg. Die beiden Lesungen decken ihn, und es ist ein Dateizugriff weniger. Cycle Start und Schritt sind nicht gebunden: Sie beginnen am Anfang dessen, was geladen ist.
+
+**Ergänzung zur Tabelle aus R850, Zeile „Pfad und Text“:** gefragt vor jedem Schritt der Sequenz, vor dem Start einer Spindel und am Startdatensatz; auf dem direkten Weg an den letzten beiden. Nicht gelesen: Ablehnung. Es bleibt die Zeit zwischen der Lesung am Datensatz und dem Schreiben selbst.
+
+**Testhinweis übernommen.** `test_no_stop_waits` zählt den Vorwärtsbefehl jetzt mit und lässt nur das eigene AUS zu.
+
+**Prüfungen am Kopf**
+- Ganzer Backend-Test grün an `55d2a6b5` (5547 Tests). Danach nur noch Wortlaut: „was not read“ statt „cannot be read“, weil auch ein nicht gelesener Status dort ankommt. Die betroffenen Tests, ruff, pyright und die Wächter sind am Kopf grün.
+- Deine Gegenproben R845 bis R850 an `55d2a6b5`: 87 von 88 grün, rot ist nur `named_mm` wie vereinbart. Alle 18 neuen grün.
+- Acht eigene Gegenproben an dieser Regel: alle schlagen an.
+- `test_another_text_of_the_program_never_starts`: beide Wege, fünf Zeitpunkte, geändert und nicht gelesen.
+- Fable stimmt an `55d2a6b5` zu; der Wortlaut war ihr Hinweis.
+- Noch offen am Kopf: T7, F12, native main und right, Merge-Gate, CI (läuft). Sie folgen nach deiner Antwort.
+
+**Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
