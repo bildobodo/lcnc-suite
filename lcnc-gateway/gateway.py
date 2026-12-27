@@ -823,7 +823,9 @@ async def _errand_turn() -> AsyncIterator[None]:
     outlives its command, and so what that one had read or not: each turn has
     its facts before its work, as a command has them — asked for with the
     door open, and one that stays unread stays so for this turn (Codex R837
-    MT-I341). A stop that comes in meanwhile holds back what follows."""
+    MT-I341). A stop that comes in meanwhile holds back what follows where a
+    command's right came along (run from line); a follow-up and an import are
+    held by their own admission."""
     async with _get_cmd_lock():
         try:
             if not _facts_in_memory():
@@ -13421,7 +13423,16 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             _rfl_phase("program_changed", False, f"{why} — confirm Run from line again")
         return why is None
 
+    # Whether the machine got to line N's X/Y is judged in its unit: asked for
+    # before anything moves — the measurement and the retract come first.
+    place: Optional[Tuple[Dict[str, Any], str]] = None      # the entry and that unit
     try:
+        if entry and (entry.get("x") is not None or entry.get("y") is not None):
+            unit = await _beside(_declared_linear_unit)
+            if unit is None:
+                _rfl_phase("positioning_failed", False, "Machine unit not read — set [TRAJ] LINEAR_UNITS")
+                return
+            place = (entry, unit)
         if pre_tool:
             if not await still_bound():
                 return
@@ -13488,24 +13499,19 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                     _rfl_phase("safe_z_failed", False,
                                f"Z did not reach safe height (at {float(pos[2]):.2f}, needs >= 0)")
                     return
-        if entry and (entry.get("x") is not None or entry.get("y") is not None):
+        if place is not None:
             # Position preamble: rapid to the XY the program expects at line N
             # (at safe height — the handler forces safe_z on whenever entry is
             # given), so the RFL entry's modal Y/Z moves run at the RIGHT X/Y
-            # instead of wherever the machine happens to stand. Whether it got
-            # there is judged in the machine's unit: not known, not moved.
-            unit = await _beside(_declared_linear_unit)
-            if unit is None:
-                _rfl_phase("positioning_failed", False, "Machine unit not read — start again")
-                return
+            # instead of wherever the machine happens to stand.
             if not await still_bound():
                 return
             _rfl_phase("positioning")
-            ok, why = await _rfl_mdi_step(_rfl_entry_mdi(entry), timeout_s=120.0)
+            ok, why = await _rfl_mdi_step(_rfl_entry_mdi(place[0]), timeout_s=120.0)
             if not ok:
                 _rfl_phase("positioning_failed", False, why)
                 return
-            ok, why = _rfl_entry_reached(entry, unit)
+            ok, why = _rfl_entry_reached(*place)
             if not ok:
                 _rfl_phase("positioning_failed", False, why)
                 return

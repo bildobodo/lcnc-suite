@@ -391,6 +391,7 @@ class TestRunFromLineSequence(_StartCoord):
         async def applied(*a, **k):
             return None, True
         p = um.patch.multiple(gateway, _rfl_wait_interp_idle=idle, _toolsetter_basis=lambda: basis,
+                              _declared_linear_unit=lambda: "mm",     # the harness has no INI
                               _apply_probe_vars=applied, _basis_refusal=lambda b: None)
         p.start()
         self.addCleanup(p.stop)

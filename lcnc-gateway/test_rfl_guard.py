@@ -297,14 +297,24 @@ class TestRflSequenceEntry(_SeqHarness):
 
     async def test_no_known_unit_no_move(self):
         """Whether the machine got there is judged in its unit (Codex R837
-        MT-I342): asked for before the move, never after it."""
-        current().stat.position = (12.5, -3.0, 0.0)
+        MT-I342): asked for before anything moves — before the tool's
+        measurement and the retract too, not only before the entry move."""
+        current().stat.position = (12.5, -3.0, -10.0)                  # below the top: the retract would move
         gateway._declared_linear_unit = lambda: None
-        await gateway._rfl_sequence(50, pre_tool=0, safe_z=True, spindle_dir=None, spindle_speed=0,
+        await gateway._rfl_sequence(50, pre_tool=5, safe_z=True, spindle_dir=None, spindle_speed=0,
                                     entry={"x": 12.5, "y": -3.0, "wcs": None, "units": None})
         self.assertEqual((self.mdi_calls, self.auto_run_calls), ([], []))
         self.assertEqual((gateway._rfl_status["phase"], gateway._rfl_status["error"]),
-                         ("positioning_failed", "Machine unit not read — start again"))
+                         ("positioning_failed", "Machine unit not read — set [TRAJ] LINEAR_UNITS"))
+
+    async def test_a_start_with_no_entry_move_needs_no_unit(self):
+        gateway._declared_linear_unit = lambda: self.fail("asked for a unit nothing is judged in")
+        for entry in (None, {"x": None, "y": None, "wcs": None, "units": None}):
+            with self.subTest(entry=entry):
+                self.auto_run_calls.clear()
+                await gateway._rfl_sequence(50, pre_tool=0, safe_z=False, spindle_dir=None, spindle_speed=0,
+                                            entry=entry)
+                self.assertEqual(len(self.auto_run_calls), 1, gateway._rfl_status)
 
     async def test_entry_position_mismatch_blocks_start(self):
         current().stat.position = (99.0, -3.0, 0.0)   # abort left X short
