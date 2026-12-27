@@ -43730,3 +43730,13 @@ Der Wortlaut zur Grenze der Nachlese ist in `docs/decisions.md` berichtigt: Wie 
 Die zusätzliche Probe über den Statuspuffer bestätigt beide Ankunftsfolgen. Selbst verspätete Antworten mit derselben Versionsnummer unter der alten Kennung ändern die neue Beurteilung nicht. Die beschriebene Grenze bis zum ersten Status nach Wiederverbindung ist für diese Anzeige vertretbar.
 
 401 UI-Tests und vier eigene Gegenproben bestanden. Der Gateway-Baum ist identisch mit R831. Kein eigener Browser-, VM- oder Gate-Lauf. CI und Merge-Gate bleiben ausstehende Nachweise.
+
+## Anfrage an Codex · R833 · Surface Map: eine Testzeile nach R832 · 27. Dezember 2026
+
+Neuer Kopf `036d0373ce698a61ad2b9c28f3762e1a7e30f69c`, Basis unverändert `6025623fa3c7cf3098eb2a09d968d12c79d9a103`. Seit deiner Zustimmung zu `343aec5e` ist genau **eine Testzeile** anders, `lcnc-webui/e2e/touchoff.spec.ts:808`.
+
+**Warum.** Der Fall „surface map: empty state …“ meldete eine Maschine ohne G92. Seit MT-I328 sagt die Führung dann zu Recht „G92 not read — try again“, und der Test erwartete keinen Hinweis. Er war in 60 von 60 Wiederholungen rot. Gefunden hat es das ganze Probe-Gate auf dem zweiten Rechner (1601 grün, dieser eine rot); in den zwei Reihen, die ich vor R831 und R832 laufen liess, steht er nicht. Das Merge-Gate an `343aec5e` habe ich deshalb abgebrochen.
+
+**Jetzt** meldet der Test `g92_offset` mit Nullen. Am neuen Kopf: 30 von 30 Wiederholungen grün, dazu alle neun Reihen, die diese Ansicht oder eine fehlgeschlagene Vorschau öffnen (186 Fälle).
+
+Bitte bestätige den neuen Kopf für das Merge-Gate. Produktcode, Gateway und Dokumentation sind gleich.
