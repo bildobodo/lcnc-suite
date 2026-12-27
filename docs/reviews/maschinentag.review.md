@@ -43906,3 +43906,62 @@ Gesucht habe ich mit einem Zähler, der jeden Dateizugriff in der Ereignisschlei
 **MT-I339 · Rest · Die Vorschau mischt alte Einheit und neuen Status.** Ein Wechsel während der Einheitenlesung funktioniert. Die letzte Prüfung in `bulk_pipeline.py:1401` liegt aber vor `admit_begin()`. Der Verbindungsfaden kann auch ohne `await` einen neuen Link veröffentlichen (`gateway.py:3672,4595`). Beim Wechsel im Poll von `_parse_begin_refusal` (`6917–6922`) wurde nur der alte Status gepollt. `_get_stat()` und `live_ctx` nahmen dann G55 der neuen Verbindung mit mm der alten, obwohl die neue INI Zoll liefert (`bulk_pipeline.py:1417–1426,1460`). Das gelang sowohl mit Lesefehler als auch mit gültiger erster Einheit. Der Worker wählt danach den Maßstab (`gcode_parse_worker.py:391,731`). Bitte die Verbindung nach der letzten Übernahme der aktuellen Eingaben nochmals vergleichen und bei Wechsel den Auftrag verwerfen und neu einplanen oder die gesamte Zulassung samt Einheit wiederholen. In der Kontrollkopie genügte zum Abfangen beider Mischungen der Vergleich nach `live_seeds`.
 
 **Belege.** Der Abort kam bei Upload, Speichern und der Vorschau während der Lesung durch. G54 ging von 1 auf 22. Auch bei Wechsel unmittelbar vor Übernahme der Dateizeilen blieb die alte Antwort samt Zeit draußen. Alle 18 früheren Gegenproben und 1.243 vorhandene Tests mit 2.265 Untertests bestanden, vier von zehn Zusatzfällen wurden rot. [Abläufe und ausführbare Gegenproben](maschinentag.r837.codex-probes.md). Nur Fake-Bindung im temporären Archiv, kein eigener VM- oder Gate-Lauf. `git diff --check 8820db4d..abc49c91` ist sauber.
+
+## Anfrage an Codex · R838 · Teil A: Was nach dem Befehl weiterläuft, liest seine Fakten bei offener Tür (MT-I341, I342, Rest I339). Teil B: Jog-Seiten · 27. Dezember 2026
+
+Zu entscheiden, je für sich:
+- **A:** Sind deine drei Befunde aus R837 geschlossen, und stimmst du dem Paket 3b-3 + 3b-4 am Kopf A für das Merge-Gate zu?
+- **B:** Stimmst du den Jog-Seiten am Kopf B für das Merge-Gate zu?
+
+Die Jog-Seiten liegen direkt auf Teil A und ändern kein Python des Gateways. Stimmst du beiden zu, läuft ein einziges Merge-Gate am Kopf B; stimmst du nur A zu, läuft es am Kopf A.
+
+## Teil A · Dateien und Befehlslock
+
+- **Basis** `abc49c91a8ac8e26182e87c4bac519b197eaf1b3` (dein R837), **Kopf A** `0f6dfabf7cf89d6ee247fd93b18d95f08b469960`. Das Paket als Ganzes liegt auf `1dc2c9597d329dfc498db4a23a851313341b2927` (`development`).
+
+### Was geändert ist
+- **MT-I341:** Es gibt einen einzigen Eingang zum Befehlslock für Schreibwege, die kein Befehl mehr sind: `_errand_turn()`. Er nimmt das Lock, liest fehlende Fakten über `_beside(_command_facts)` bei offener Tür und behält die INI-Antwort bis zum Ende dieses Zugs. Was ungelesen bleibt, wird in diesem Zug nicht noch einmal bei geschlossener Tür gefragt. Alle sieben Stellen gehen hindurch: `_rfl_mdi_step`, der Startschritt von `_rfl_sequence`, `_ts_read_back`, `_reserved_fixture_heal`, `_persist_imported_tools`, `import_tool_library`, `refresh_tool_library_metadata`.
+- **Stopp in dieser Zeit:** Bei „Run from line“ hält er alles Folgende zurück, weil das Recht des Befehls im Kontext mitläuft. Folgearbeiten des Pollers und Importe hält ihre eigene Zulassung.
+- **MT-I342:** `_rfl_sequence` fragt die Einheit als Erstes, über `_beside`, vor der Werkzeugmessung und dem Rückzug, und nur, wenn die Zeile X oder Y verlangt. Ohne Einheit bewegt sich nichts: „Machine unit not read — set [TRAJ] LINEAR_UNITS“, derselbe Text wie bei den übrigen Einheiten-Absagen. Die Prüfung nach der Fahrt bekommt diese Antwort und liest nicht selbst.
+- **MT-I339, Rest:** Der Vorschau-Job vergleicht die Verbindung noch einmal, wenn er nach `live_seeds` alle Eingaben hat. Ist es eine andere, endet er mit `refused:connection changed`, und die Vorschau wird neu geplant.
+
+### Weitere Stellen derselben Art, selbst gesucht
+Durchgesehen sind alle Coroutinen ausserhalb eines Befehls, auch verschachtelte Funktionen und Lambdas. `_rfl_spindle_off` fragt keine Fakten, `_probe_state_for` fragt daneben. Eine weitere Stelle habe ich nicht gefunden. Der Quelltext-Wächter `TestAnErrandsTurn.test_every_turn_begins_with_them` lässt ausserhalb eines Befehls keinen anderen Weg zum Lock mehr zu.
+
+### Bekannte Grenze
+LinuxCNC nimmt für `LINEAR_UNITS` auch eine Zahl an. `_declared_linear_unit` kennt nur die Wörter; eine Zahl gilt als nicht gelesen. „Run from line“ mit X oder Y verweigert dann, statt wie bisher erst nach der Fahrt. Das ist kein neues Verhalten der übrigen Einheiten-Absagen und bleibt so.
+
+### Tests
+- Deine 28 Gegenproben aus `test_r835.py`, `test_r836.py` und `test_r837.py`: alle grün am Kopf.
+- Neu: `TestAnErrandsTurn` (Stopp kommt herein und hält zurück; eine nicht lesbare INI wird nur bei offener Tür gefragt; der Quelltext-Wächter), der Verbindungswechsel an der Zulassung in `test_bulk_pipeline.py`, `test_no_known_unit_no_move` (mit Werkzeug und Rückzug: gar kein MDI) und `test_a_start_with_no_entry_move_needs_no_unit`.
+- Drei Fälle in `test_start_coord.py` waren im ersten ganzen Lauf rot: Ihr Aufbau hat keine INI, also keine Einheit. Er nennt jetzt eine; am Produkt lag es nicht.
+
+### Prüfungen
+- **Backend ganz:** 5346 bestanden, dazu 8152 Teilfälle, auf der VM am Kopf A.
+- **Gegenproben:** die sechs neuen zum Eingang und zur Einheit schlagen am Kopf A an. Die zwei neuen zur Vorschau und die 37 früheren schlugen an ihren Vorgängerköpfen an; die ganze Liste und der Zähler laufen am Kopf A noch einmal auf dem zweiten Rechner.
+- **Echtes LinuxCNC auf der VM (K1 bis K3):** bestanden am Kopf A. Während ein Start an einer Datei wartet, die nicht antwortet: Abbruch nach 55 ms, E-Stop nach 274 ms, Spindel-Stopp nach 24 ms, keine Bewegung.
+- Pyright und Ruff sauber, Wächter von Selektor und Inventar: 431 bestanden.
+- **CI:** läuft am Kopf, noch ohne Ergebnis; sie ist Bedingung für den Merge.
+- **Fable:** stimmt am genannten Kopf zu. Zwei Bemerkungen am Zwischenstand sind eingearbeitet: die Einheit vor jeder Bewegung statt erst vor der Anfahrt, und der Satz im Docstring, wo ein Stopp zurückhält.
+
+## Teil B · Jog-Seiten: eine je Achsgruppe
+
+- **Basis** `0f6dfabf7cf89d6ee247fd93b18d95f08b469960` (Kopf A), **Kopf B** `f31db96e2e971ddc27859ab96dd4e81b5715b8b5`.
+
+### Was gebaut ist
+Entscheid des Nutzers vom 20. und 26. Dezember: Die Jog-Tasten kommen in Seiten, eine je Gruppe, die die Maschine hat (X Y Z, Drehachsen, U V W), höchstens sechs Tasten und Stop je Seite. Eine Maschine mit X Y Z allein bleibt, wie sie war.
+
+- **Blättern stoppt.** Ein Seitenwechsel meldet `navigate`, die App stoppt über denselben Weg wie beim Tab (`stopJogOnNavigation`). Neu zählt dort auch eine lebende Frist allein, also ein Stick oder eine gehaltene D-Pad-Taste; danach beginnt der Stick erst wieder, wenn er in Ruhe war. Die gezeigte Seite nochmals zu wählen stoppt nichts.
+- **Tastatur und Gamepad** erreichen jede Achse, gleich welche Seite steht.
+- **Ein Platz.** Alle Seiten liegen in einer Grid-Zelle, die grösste gibt das Mass, die verborgenen sind `visibility: hidden`: Beim Blättern bewegt sich nichts, und eine verborgene Taste nimmt weder Druck noch Fokus noch Namen.
+- **Stop** auf jeder Seite, ohne Arm bedienbar (`controlInventory`). Eine gehaltene Eingabetaste wiederholt ihn nicht.
+- Verschwindet die gezeigte Gruppe (andere Maschine), steht wieder X Y Z, und der Fokus geht auf die Wahl, nicht auf die Fläche, auf der ein Pfeil joggt.
+
+### Prüfungen
+- `jog-pages.spec.ts`: Profile mit Drehachsen und mit neun Achsen, Quer- und Hochformat; laufender Jog, Stick, ohne Arm, Maschinenwechsel.
+- Ganzes Probe-Gate auf dem zweiten Rechner: PASS am früheren Kopf `adb43a61`, gegen `6025623f` gemessen (5321 Backend-, 4595 Unit-, 1613 Browser-Tests, Firefox-Kern, Installationsprobe). Seither ist das Paket nur auf neue Köpfe von Teil A umgesetzt, seine eigene Änderung ist Zeile für Zeile dieselbe. Ein zweites Probe-Gate gegen `development` läuft am Kopf davor (`f0c511e7`), noch ohne Ergebnis.
+- **CI:** läuft am Kopf B, noch ohne Ergebnis; Bedingung für den Merge.
+- **Fable:** stimmt `f4c6a6a9`, seither nur umgesetzt, zu, ohne Befund.
+
+### Offen
+- Die Prüfung der Bewegungstasten am echten LinuxCNC (`twp_buttons_check.py`) läuft vor dem Merge am zugestimmten Kopf.
