@@ -386,6 +386,7 @@ class BulkPipeline:
         get_wcs_off_flat: Optional[Callable[[], Optional[list]]] = None,
         get_toolsetter_ctx: Optional[Callable[[], Optional[dict]]] = None,
         before_ctx: Optional[Callable[[], Awaitable[None]]] = None,
+        get_connection: Callable[[], Any] = lambda: None,
         get_run_basis: Optional[Callable[[], Optional[dict]]] = None,
         get_coord_basis_unconfirmed: Optional[Callable[[], Optional[str]]] = None,
     ) -> None:
@@ -418,6 +419,8 @@ class BulkPipeline:
         # what the live context takes from memory and a file has to give first:
         # waited for in the job, never where the context is only compared
         self._before_ctx = before_ctx
+        #: whose INI the machine unit comes from: compared by identity
+        self._get_connection = get_connection
 
         # ---- G-code preview (passthrough bytes; GET /preview) ----
         self.preview_pending: Optional[dict] = None   # {"file"} metadata only — consumers only read .get("file")
@@ -1090,16 +1093,17 @@ class BulkPipeline:
             size = 0
         return int(max(1500, size * self._PARSE_MS_PER_BYTE))
 
-    def live_ctx(self, filepath: str, stat) -> dict:
+    def live_ctx(self, filepath: str, stat, units: Optional[str] = None) -> dict:
         """The context an UNPINNED parse of `filepath` reads now — ONE
         builder for the job and the failed-attempt observer (M1, MT583-02),
-        so both name the same inputs. `nice` is added by the job."""
+        so both name the same inputs. `nice` is added by the job, `units`
+        read by it; the observer's are in memory, or not yet there (NotYet)."""
         active_idx = getattr(stat, "g5x_index", None) if stat is not None else None
         _live_kt, _live_kf = self._get_live_kins()
         ctx = {
             "file": filepath,
             "ini_path": getattr(stat, "ini_filename", None) if stat is not None else None,
-            "units": self._get_machine_units(),
+            "units": self._get_machine_units() if units is None else units,
             "var_patches": self._build_wcs_rotation_patches(),
             "g5x_index": active_idx if isinstance(active_idx, int) else 1,
             # Fifth freshness input: live switchkins type + plane frame
@@ -1387,6 +1391,15 @@ class BulkPipeline:
             # program hashes in ~0.2 s, the GIL released.
             expected_ms = await asyncio.to_thread(self.expected_parse_ms, filepath)
             _mtime_at_parse, _source_at_parse = await asyncio.to_thread(_time_then_source, filepath)
+            # The unit from the INI, after a new connection a file again: read
+            # beside the loop, for the connection the context is made for —
+            # an INI that cannot be read is this answer too (Codex R836 MT-I339)
+            units: Optional[str] = None
+            while not pinned:
+                conn = self._get_connection()
+                units = await asyncio.to_thread(self._get_machine_units)
+                if self._get_connection() is conn:
+                    break
             # ... and the load again after that await (MT-I29): a load
             # during the hash discards the job before its admission and its
             # worker (no refusal, no restart asked — another program)
@@ -1444,7 +1457,7 @@ class BulkPipeline:
                 active_idx = ctx.get("g5x_index")
                 _live_kt, _live_kf = ctx.get("kins_type"), ctx.get("kins_frame")
             else:
-                ctx = self.live_ctx(filepath, stat)
+                ctx = self.live_ctx(filepath, stat, units)
                 active_idx = ctx["g5x_index"]
                 _live_kt, _live_kf = ctx["kins_type"], ctx["kins_frame"]
                 if reason not in self.LOAD_REASONS and self.refreshes_published(filepath, _mtime_at_parse):

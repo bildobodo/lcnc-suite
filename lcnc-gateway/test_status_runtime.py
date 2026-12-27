@@ -413,19 +413,19 @@ class TestPollStatus(unittest.TestCase):
         self._var(1.0, 2.0, 5.0)
         rt.adopt_wcs_row(0, {"x": 8.0}, self.at)
         # a read begun before the take-over ends after it
-        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch)
+        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch, rt._var_path_epoch)
         self.assertEqual([rt.wcs_cache[0]["x"], rt.wcs_cache[0]["y"], rt.wcs_cache[1]["x"]], [8.0, 2.0, 5.0],
                          "only what the file cannot know stays")
         # the gateway's own write carries the old row on
         self._var(1.0, 2.0, 5.0)
         rt.mark_var_file_written(self.var, os.path.getmtime(self.var))
-        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch)
+        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch, rt._var_path_epoch)
         self.assertEqual(rt.wcs_cache[0]["x"], 8.0)
         # the next synch knows it all, and so does every file after it
         self._var(9.0)
         for x in (9.0, 9.5):
             self._var(x)
-            rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch)
+            rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch, rt._var_path_epoch)
             self.assertEqual(rt.wcs_cache[0]["x"], x)
         self.assertIsNone(rt._var_ahead)
         rt.adopt_wcs_row(0, {}, self.at)
@@ -450,7 +450,7 @@ class TestPollStatus(unittest.TestCase):
                     rt._wcs_from_file()
                 under_way = rt._var_epoch
                 rt.adopt_wcs_row(0, {"x": 8.0}, None)
-                rt._put_wcs_rows(old, self.at, under_way)
+                rt._put_wcs_rows(old, self.at, under_way, rt._var_path_epoch)
                 self.assertEqual((rt.wcs_cache[0]["x"], rt.wcs_cache[0]["y"], rt._var_ahead[0]), (8.0, 2.0, None),
                                  "asked before: its time is not the reference")
                 for _ in range(2):      # read anew, and again: the same old file
@@ -461,6 +461,56 @@ class TestPollStatus(unittest.TestCase):
                 self._var(9.0)
                 rt._wcs_from_file()
                 self.assertEqual((rt.wcs_cache[0]["x"], rt._var_ahead), (9.0, None), "the next synch")
+
+    def test_rows_read_for_another_connection_are_none_of_this_one(self):
+        """The same INI, another LinuxCNC: what was read of the file before
+        brings neither rows nor a time — and holds up nobody's own read
+        (Codex R836 MT-I340: G54 1, 77, 77, 22)."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        self.var = os.path.join(d, "m.var")
+        real, begun, let_go, ended = status_runtime.read_var_file, threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(let_go.set)
+
+        def slow(path, wanted):
+            rows = real(path, wanted)
+            if not begun.is_set():
+                begun.set()
+                let_go.wait(5)
+                ended.set()
+            return rows
+        for way in ("the cycle", "seed"):
+            with self.subTest(way), mock.patch.object(status_runtime, "read_var_file", slow):
+                for e in (begun, let_go, ended):
+                    e.clear()
+                stat = self._stat()
+                stat.ini_filename = "/m.ini"
+                rt = _runtime(stat=stat)
+                rt._in_cycle, rt.resolve_var_file_path = (lambda: True), lambda: self.var
+                rt.wcs_cache[0]["x"] = 1.0
+                self._var(77.0)
+                old = threading.Thread(target=rt.seed_wcs_cache, daemon=True)
+                if way == "seed":
+                    old.start()
+                else:
+                    rt._wcs_from_file()
+                self.assertTrue(begun.wait(5))
+                rt.invalidate_var_file_path()
+                self._var(22.0)
+                seen, end = {rt.wcs_cache[0]["x"]}, time.monotonic() + 5
+                while 22.0 not in seen and time.monotonic() < end:
+                    rt._wcs_from_file()
+                    seen.add(rt.wcs_cache[0]["x"])
+                    time.sleep(0.005)
+                self.assertEqual((seen, ended.is_set()), ({1.0, 22.0}, False), "beside the old read")
+                let_go.set()
+                self.assertTrue(ended.wait(5))
+                if way == "seed":
+                    old.join(5)
+                for _ in range(20):
+                    rt._wcs_from_file()
+                    self.assertEqual((rt.wcs_cache[0]["x"], rt._wcs_var_file_mtime), (22.0, self.at))
+                    time.sleep(0.005)
 
     def test_wcs_prov_a_rides_the_injected_getter_absent_is_none(self):
         p = _runtime(stat=self._stat()).poll_status()

@@ -932,8 +932,11 @@ class StatusRuntime:
     # ---- invalidation hooks (reconnect paths) ----
 
     def invalidate_var_file_path(self) -> None:
-        """Re-resolve the var-file path on next use (reconnect, P2.1)."""
-        self._var_path_epoch += 1
+        """Another connection, or none (P2.1): the var-file path is resolved
+        on the next use, and what was read of the file for the old one is no
+        row of the new one's (Codex R836 MT-I340)."""
+        with self._var_lock:
+            self._var_path_epoch += 1
         self._var_file_path_cache = (None, None)
 
     def mark_var_file_written(self, path: str, at: Optional[float]) -> None:
@@ -1217,7 +1220,7 @@ class StatusRuntime:
             self._var_file_path_cache = (ini_path, var_file or None)
         return var_file or None
 
-    def _read_var_rows(self, asked: Tuple[str, int, Optional[float]]) -> Tuple[Optional[float], Dict[str, float]]:
+    def _read_var_rows(self, asked: Tuple[str, int, Optional[float], int]) -> Tuple[Optional[float], Dict[str, float]]:
         """The parameter file's time and, when that is not the time known, its
         fixture rows. No file for a moment (LinuxCNC replaces it): neither."""
         path = self.resolve_var_file_path()
@@ -1232,20 +1235,25 @@ class StatusRuntime:
         ini = self.safe_get("ini_filename", None)
         if not ini:
             return
-        known = self._wcs_var_file_mtime
-        asked = (ini, self._var_epoch, known)
+        known, conn = self._wcs_var_file_mtime, self._var_path_epoch
+        # (the connection in the key: the new one asks for itself, however long
+        # the old one's read stands)
+        asked = (ini, self._var_epoch, known, conn)
         got = self._look(self._var_side, asked)
         if got.value is None or got.value[0] is None:
             return
         # (the time known brings no rows — and stands for the one a take-over
         # could not read)
-        self._put_wcs_rows(got.value[1], got.value[0], asked[1])
-        if got.value[0] != known:
-            self._wcs_var_file_mtime = got.value[0]
+        self._put_wcs_rows(got.value[1], got.value[0], asked[1], conn)
 
-    def _put_wcs_rows(self, rows: Dict[str, float], at: Optional[float], epoch: int) -> None:
-        """The rows of the file of the time `at`, asked for in `epoch`."""
+    def _put_wcs_rows(self, rows: Dict[str, float], at: Optional[float], epoch: int, conn: int) -> None:
+        """The rows of the file of the time `at`, asked for in `epoch`, and
+        that time: both, or neither once the connection `conn` they were read
+        for is another's."""
         with self._var_lock:
+            if conn != self._var_path_epoch:
+                return
+            self._wcs_var_file_mtime = at
             ahead = self._var_ahead
             if ahead is not None and at is not None:
                 if ahead[0] is None:
@@ -1261,6 +1269,7 @@ class StatusRuntime:
     def seed_wcs_cache(self) -> None:
         """Re-read the WCS cache from the var file. Safe to call repeatedly."""
         try:
+            conn = self._var_path_epoch     # before the path: that is the connection's
             var_file = self.resolve_var_file_path()
             if not var_file:
                 return
@@ -1269,8 +1278,7 @@ class StatusRuntime:
                 at = os.path.getmtime(var_file)     # before the rows: a file written meanwhile is read again
             except OSError:
                 at = None
-            self._put_wcs_rows(read_var_file(var_file, set(_WCS_VARS)), at, epoch)
-            self._wcs_var_file_mtime = at
+            self._put_wcs_rows(read_var_file(var_file, set(_WCS_VARS)), at, epoch, conn)
         except Exception as e:
             _trace.emit("wcs.seed_cache_failed", level="warn",
                         exc=type(e).__name__, msg=str(e))

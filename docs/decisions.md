@@ -13550,7 +13550,9 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **Files asked for on the event loop (Codex R835).** Three reads were in no thread at all, so no door helped: the toolsetter's values before an MDI line that writes them, the place of the tool table for its two reads, and the parameter file's path for the stored G30. Whoever reads a file on the event loop holds up everybody. They go to a thread now, with the door open, and so do the reads of the same kind a search over the gateway found: the tool table's time at a program start, the list of probing routines, a few HTTP routes. The first booking of the toolsetter's values is read in the background; no picture waits for it. A resume and a step out of a pause read those values first too, if the program may write them: a Pause or an abort that comes in meanwhile holds them back, as it does every other start. A test looks at every coroutine of the gateway, the status and the preview and names a new such read.
 
-**Tests.** `test_no_stop_waits.py`, `test_command_lock.py`, `test_stop_order.py`, `test_link_ownership.py`.
+**After a new connection (Codex R836).** What is read of the INI once per connection is in memory for a command, which reads it before its work. Whoever is no command found a file there: the program folder for an upload or a save, the machine unit for the preview's job, the kinematics for the HAL reader's pins. These three read beside the event loop now; the last two ask again if the connection changed meanwhile. A coordinate read whose connection is gone opens no INI any more. The test no longer takes the kept facts as harmless everywhere, only in commands and what they call, and in five named places.
+
+**Tests.** `test_no_stop_waits.py`, `test_bulk_pipeline.py`, `test_command_lock.py`, `test_stop_order.py`, `test_link_ownership.py`.
 
 ## 2026-12-26 — A status picture is one connection's (admission package 3b-4, Codex R827)
 
@@ -13564,6 +13566,6 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What changes for the operator.** Nothing: one picture of thirty a second is missing when LinuxCNC's connection changes.
 
-**What a dropped picture leaves behind (Codex R835).** The dropped cycle had already put a row into the table of the fixtures, with the old connection's number and the new one's offset: G54 showed G55's X in the pictures that followed. Every field of a poll now comes from the one status channel it polled, and the row is kept only while that channel is the published connection's.
+**What a dropped picture leaves behind (Codex R835).** The dropped cycle had already put a row into the table of the fixtures, with the old connection's number and the new one's offset: G54 showed G55's X in the pictures that followed. Every field of a poll now comes from the one status channel it polled, and the row is kept only while that channel is the published connection's. The same holds for the rows read from the parameter file (Codex R836): a read begun for the old connection brings neither rows nor a time, and the new connection reads for itself while the old read still stands.
 
-**Tests.** `test_status_one_link.py`.
+**Tests.** `test_status_one_link.py`, `test_status_runtime.py`.

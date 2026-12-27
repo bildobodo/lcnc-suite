@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import fake_linuxcnc
-from link_fixture import current
+from link_fixture import current, publish
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
@@ -445,6 +445,63 @@ class TestTheInstallationsFacts(unittest.TestCase):
                 self.assertEqual(reads, [])
 
 
+class TestAfterANewConnection(unittest.TestCase):
+    """Nothing of the INI is in memory yet, and not everybody who asks is a
+    command (Codex R836 MT-I338): asked for beside the event loop."""
+    COLD_FACTS = True
+
+    def test_the_program_folder_for_an_upload_or_a_save(self):
+        for route in ("upload", "save"):
+            with self.subTest(route), made(_Ask) as case, tempfile.TemporaryDirectory() as d:
+                threads, lent, real = [], [], CommandLock.lent
+
+                class Ini(TestTheInstallationsFacts.Ini):
+                    def find(self, section, key, threads=threads, d=d):
+                        if key == "PROGRAM_PREFIX":
+                            threads.append(threading.current_thread() is threading.main_thread())
+                            return d
+                        return super().find(section, key)
+                current().stat.ini_filename = os.path.join(d, "m.ini")
+                publish(current().stat, case.cmd)
+                self.assertIsNone(gateway._nc_files_dir, "the case")
+                case.writer.armed_link = gateway.link()
+                case.enterContext(mock.patch.object(gateway, "_ini_open", Ini))
+                case.enterContext(mock.patch.dict(os.environ, {"LCNC_INI_FILE": current().stat.ini_filename}))
+                case.enterContext(mock.patch.object(gateway, "_atomic_stream_upload", return_value=3))
+                case.enterContext(mock.patch.object(CommandLock, "lent", lambda lock, r=real, n=lent: (n.append(1), r(lock))[1]))
+                gateway._cmd_lock = None
+                if route == "upload":
+                    self.assertTrue(asyncio.run(gateway.upload_gcode(mock.Mock(filename="new.ngc"), 0, case.writer.conn_key))["ok"])
+                else:
+                    with self.assertRaises(gateway.HTTPException) as said:
+                        asyncio.run(gateway.save_gcode(None, os.path.join(d, "missing.ngc"), case.writer.conn_key))
+                    self.assertEqual(said.exception.status_code, 404)
+                self.assertEqual(threads, [False])
+
+    def test_the_kinematics_for_the_readers_pins(self):
+        """… and for the connection that stands when they are named."""
+        with made(_Ask) as case:
+            stat, pushed, threads = current().stat, {}, []
+
+            def declared():
+                threads.append(threading.current_thread() is threading.main_thread())
+                if len(threads) == 1:
+                    stat.joints = 5
+                    publish(stat, case.cmd)
+                    return None
+                return {"module": "xyzac-trt-kins", "coordinates": "XYZAC", "family": "trt"}
+
+            async def request(what, **kw):
+                pushed[what] = kw
+            stat.joints = 3
+            for name, value in (("_parse_kins_decl", declared), ("_twp_capable", lambda: False), ("_reader_request", request),
+                                ("_hal_bridge", mock.Mock(reader_connected=True)), ("load_settings", dict)):
+                case.enterContext(mock.patch.object(gateway, name, value))
+            asyncio.run(gateway._reader_configure_extra_pins())
+        self.assertEqual((threads, pushed["set_servo_read"]), ([False, False], {"joints": 5}))
+        self.assertIn("kins_type", pushed["set_extra_pins"]["pins"])
+
+
 class TestFileWorkEndsUnderItsLock(unittest.IsolatedAsyncioTestCase):
     async def test_a_cancel_waits_for_the_thread(self):
         """… or the next command would work on a file still being written."""
@@ -524,13 +581,14 @@ class TestNoCoroutineAsksAFile(unittest.TestCase):
     FILES = {"_resolve_var_file_path", "resolve_var_file_path", "open", "getmtime", "getsize", "isfile", "isdir", "exists", "listdir", "scandir", "realpath", "makedirs",
              "read_text", "read_bytes", "_ini_open", "_ini_file", "stat_file",
              "unlink", "is_file", "is_dir", "rename", "mkstemp", "glob", "ini"}
-    #: read once and kept, all of it before a command's own work (_command_facts) or at the start
-    KEPT = {"_load_all", "_ini_config_of", "get_ini_config", "get_machine_limits", "_coord_instance", "get_nc_files_dir",
+    #: read once per connection and kept, all of it before a command's own work (_command_facts): in memory for a
+    #: command and what it calls, and for nobody else — right after a new connection it is a file (Codex R836 MT-I338)
+    KEPT = {"_load_all", "_ini_config_of", "get_ini_config", "get_machine_limits", "_coord_instance",
             "_decl_facts", "_kins_is_switchable", "_twp_capable", "_axis_joint_map", "_joint_jog_facts", "_servo_period",
             "_coord_without_homing", "_spindle_before_homing", "_coord_config", "_declared_linear_unit", "_parse_kins_decl",
             "_linear_units_word", "_sl_target_tol", "_kins_mode_commands"}
     #: before the first client, no disk at all (/proc), and the switches of the Debug tab
-    NAMED = {("lifespan", "get_tool_tbl_path"), ("_loop_tick", "_proc_stat_delta"), ("_loop_tick", "_read_rss_kb"),
+    NAMED = {("lifespan", "get_tool_tbl_path"), ("lifespan", "get_nc_files_dir"), ("_loop_tick", "_proc_stat_delta"), ("_loop_tick", "_read_rss_kb"),
              ("ws_endpoint", "makedirs"), ("status_loop", "_log_timing")}
 
     @staticmethod
@@ -544,6 +602,19 @@ class TestNoCoroutineAsksAFile(unittest.TestCase):
             if isinstance(node, ast.Call):
                 yield getattr(node.func, "id", None) or getattr(node.func, "attr", None)
             todo.extend(ast.iter_child_nodes(node))
+
+    #: no command, and yet in memory: the poller's own asks are answered from memory (_reads_ini_here), and what it
+    #: has planned or a command has begun goes on with facts it read, on the same connection or not at all
+    FOLLOW = {"_status_poller", "status_loop", "_reserved_fixture_heal", "_rfl_sequence", "_comp_watch"}
+
+    @classmethod
+    def KEPT_OR(cls, calls):                                    # noqa: N802
+        """What is kept, and whoever asks for it."""
+        asks, more = set(cls.KEPT), {""}
+        while more:
+            more = {n for n, called in calls.items() if n not in asks and called & asks}
+            asks |= more
+        return asks
 
     def test_each_goes_beside(self):
         trees = {name: ast.parse(Path(gateway.__file__).with_name(name).read_text())
@@ -560,6 +631,14 @@ class TestNoCoroutineAsksAFile(unittest.TestCase):
             more = {name for name, called in calls.items() if name not in asks and called & asks}
             asks |= more
         self.assertLessEqual({"get_tool_tbl_path", "_tool_owner", "_ts_file_values", "table_time"}, asks, "it finds what it is for")
+        coroutines = {node.name: set(self.calls(node)) for tree in trees.values() for node in ast.walk(tree)
+                      if isinstance(node, ast.AsyncFunctionDef)}
+        commands, more = {n for n in coroutines if n.startswith("_cmds_")} | {"_handle_command_impl"}, {""}
+        while more:
+            more = {c for n in commands for c in coroutines.get(n, ()) if c in coroutines} - commands
+            commands |= more
+        cold = {(n, c) for n, called in coroutines.items() if n not in commands | self.FOLLOW for c in called & self.KEPT_OR(calls)}
+        self.assertEqual(cold, set(), "outside a command nothing is sure to be kept")
         found = {(node.name, name) for tree in trees.values() for node in ast.walk(tree) if isinstance(node, ast.AsyncFunctionDef)
                  for name in self.calls(node) if name in asks}
         self.assertEqual(found, self.NAMED, "a coroutine asks through _beside")

@@ -1546,7 +1546,13 @@ async def _reader_configure_extra_pins() -> None:
     # preamble hasn't executed yet. Only on configs whose declared kins
     # can actually switch: on trivkins the pin doesn't exist and would sit
     # in the reader's missing-pin reminder forever.
-    _kins_decl = _parse_kins_decl()
+    # (read beside the loop, for the connection that stands afterwards: this
+    # follows a new one, whose INI nobody may have read yet)
+    while True:
+        _owner = current_link()
+        _kins_decl, _twp = await _beside(lambda: (_parse_kins_decl(), _twp_capable()))
+        if current_link() is _owner:
+            break
     if kins_marker_policy(_kins_decl) != "ignore":
         pins["kins_type"] = "motion.switchkins-type"
     # TWP plane frame (phase 3 residual): the three pins g53x_core set_p's at
@@ -1565,11 +1571,10 @@ async def _reader_configure_extra_pins() -> None:
     # every joint — ini.N.home_sequence, changeable at run time (Codex R364),
     # never the INI's — so a home group closes its axes' buttons. Unread (the
     # reader stale, a LinuxCNC without the pin): Home per axis closed.
-    _owner = current_link()
     _njoints = getattr(_owner.stat, "joints", None) if _owner is not None else None
     for _j in range(_njoints if isinstance(_njoints, int) else 0):
         pins[f"home_seq_{_j}"] = f"ini.{_j}.home_sequence"
-    if _twp_capable() and _kins_decl is not None:   # the policy's twp_capable — ONE predicate (TWP-08)
+    if _twp and _kins_decl is not None:   # the policy's twp_capable — ONE predicate (TWP-08)
         _kp = f"{_kins_decl['module']}_kins."
         pins["kins_pre_rot"] = f"{_kp}pre-rot"
         pins["kins_primary_angle"] = f"{_kp}primary-angle"
@@ -1847,6 +1852,7 @@ _bulk = _bulk_mod.BulkPipeline(
     # the toolsetter values the routine reads (M600 plan, section 2)
     get_toolsetter_ctx=lambda: _toolsetter_parse_ctx(),
     before_ctx=lambda: _ts_ensure(),
+    get_connection=lambda: current_link(),
     # the run in progress (plan „Prüfung im Lauf“ 1a)
     get_run_basis=lambda: _run_basis,
     # the coordinate basis known unconfirmed (start message, Codex R507)
@@ -9001,7 +9007,7 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
         return False, "Coordinates not confirmed — no full read here"
     else:
         return False, COORD_TXT_UNKNOWN
-    cfg = _coord_config(conn)
+    cfg = _coord_config_kept(conn)      # the command's facts; of a connection that is gone none, and no file
 
     def _standing_at() -> Tuple[Optional[str], Tuple[float, ...], Tuple[int, ...], Any]:
         # one poll says all four: standing, where, the axes, the fixture
@@ -9380,7 +9386,7 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
     writes (3b-2 A)."""
     if route != "plane" and not 1 <= p <= 9:
         return f"Active fixture index {p} out of range", None, False
-    cfg = _coord_config(conn)
+    cfg = _coord_config_kept(conn)
     path = _coord_path()
     need = _coord_need_touchoff(route, p)
     seq = conn.seq
@@ -20627,7 +20633,7 @@ async def upload_gcode(file: UploadFile = File(...), overwrite: int = Query(0),
             detail=f"Invalid file extension. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
         )
 
-    nc_dir = get_nc_files_dir()
+    nc_dir = await _beside(get_nc_files_dir)
     dest_path = os.path.join(nc_dir, safe_name)
 
     if not await _beside(validate_path_within, dest_path, nc_dir):
@@ -20657,7 +20663,7 @@ async def save_gcode(request: Request, path: str = Query(...),
     so there's no on-loop encode either. Only the atomic write+fsync is offloaded.
     """
     _require_writer(x_conn_key)   # a protected write (button gates BG-14)
-    nc_dir = get_nc_files_dir()
+    nc_dir = await _beside(get_nc_files_dir)
     abs_path = os.path.abspath(path)
 
     if not await _beside(validate_path_within, abs_path, nc_dir):
