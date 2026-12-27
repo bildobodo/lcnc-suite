@@ -132,9 +132,9 @@ class TestAStopAtEveryDoor(unittest.TestCase):
         return reply, stopped, sent, doors[0]
 
     def sweep(self, cls, make, name="runTest", held=lambda reply, _before: reply["ok"] is False, before=lambda case: None,
-              more=lambda case: [], may=()):
+              more=lambda case: [], may=(), says=(gateway.STOP_FIRST_PRESS,)):
         """`may`: what may still go out once the command's own effect had (it
-        proves that effect, and moves nothing)."""
+        proves that effect, and moves nothing). `says`: how it is worded."""
         with made(cls, name) as case:
             before(case)
             reply, _none, sent, doors = self.run_it(case, make(case))
@@ -149,7 +149,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
                 self.assertEqual([n for n, _a in sent if not (stop["before"] and n in may)] + more(case), [], reply)
                 self.assertTrue(held(reply, stop["before"]), reply)
                 if reply["ok"] is False:
-                    self.assertEqual(reply["error"], gateway.STOP_FIRST_PRESS, "it says why")
+                    self.assertIn(reply["error"], says, "it says why")
         return doors
 
     def test_an_mdi_line(self):
@@ -217,6 +217,18 @@ class TestAStopAtEveryDoor(unittest.TestCase):
             case.enterContext(mock.patch.object(gateway, "_rfl_start", lambda *_a, **k: (
                 case.started.append("sequence"), gateway._rfl_current.update({"seq_id": 77, "attempt": k["start_ctx"].attempt}))))
         self.sweep(_Ask, lambda c: {**job(c), "consent": c.consent}, before=asked, more=lambda c: c.started)
+
+    def test_a_run_from_line_the_direct_way(self):
+        """Nothing to do before it: the handler writes the start itself."""
+        for spindle in ({}, {"spindle_dir": "forward", "spindle_speed": 500}):
+            def job(case, spindle=spindle):
+                return {"cmd": "auto_run", "line": 2, "attempt": 1, "check": {"calc": "none"}, **spindle, **program(case)}
+
+            def asked(case, job=job):
+                case.consent = {"ask_id": case.send(job(case))["ask"]["ask_id"], "kind": "unchecked"}
+            with self.subTest(spindle=bool(spindle)):
+                self.sweep(_Ask, lambda c, job=job: {**job(c), "consent": c.consent}, before=asked,
+                           says=(gateway.STOP_FIRST_PRESS, *([gateway.STOP_CAME_BEHIND] if spindle else [])))    # a spindle asks for itself
 
     def test_a_load(self):
         with mock.patch.object(gateway, "get_nc_files_dir", lambda: "/tmp"), \
