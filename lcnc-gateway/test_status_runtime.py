@@ -8,6 +8,7 @@ import time
 import unittest
 from unittest import mock
 from types import SimpleNamespace
+from typing import Any, cast
 
 import linuxcnc
 
@@ -849,6 +850,14 @@ class TestWhatIsInZ(unittest.TestCase):
                                 (float("nan"), 1.0, None), (float("inf"), 1.0, None), ("x", 1.0, None)):
             with self.subTest(z=z, per_mm=per_mm):
                 self.assertIs(status_runtime.eoffset_flat(z, True, self.XYZ, per_mm), flat)
+
+    def test_the_frame_is_read_only_with_axes_and_declaration(self):
+        for mask, kins, read in ((self.XYZ, True, True), (0b101111, True, True), (0, True, False), (None, True, False), (self.XYZ, False, False)):
+            with self.subTest(mask=mask, kins=kins):
+                p = SimpleNamespace(**{f: None for f in ("emc_enable_in", "interp_state", "paused", "rotary_at_zero")},
+                                    estop=False, enabled=True, homed=True, axis_mask=mask)
+                s = status_runtime.policy_state_from_payload(cast(Any, p), armed=True, kins_switchable=False, kins_read=kins)
+                self.assertIs(s.frame_read, read)
 
     def test_the_status_says_why_nothing_turns(self):
         """One word for the page: what the jog of a rotary axis is refused by."""

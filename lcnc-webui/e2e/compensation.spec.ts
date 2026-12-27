@@ -234,7 +234,8 @@ test("stopped during a measurement: on again or left off, by a tap", async ({ pa
 });
 
 test("where the tool can tilt no ON is offered: measured, or stopped in between, there is only the way without", async ({ page }) => {
-  await open(page, { can_tilt: true, eoffset_enabled: false, comp_method: 1, eoffset_z: 0 });
+  await open(page, { eoffset_enabled: false, comp_method: 1, eoffset_z: 0 });
+  await ctl({ op: "status_delta", data: { can_tilt: true } });      // (such a machine has no Cut step to open)
   const d = page.getByRole("dialog", { name: "Compensation stays off", exact: true });
   await ask({ id: 21, kind: "again", tool: 5 });
   await expect(d).toContainText("T5 is measured.");

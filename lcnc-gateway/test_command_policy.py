@@ -349,6 +349,12 @@ class TestCheckCommand(unittest.TestCase):
         self.assertIsNone(gate_refusal("planeFrame", state(**plane)))
         self.assertIsNotNone(gate_refusal("planeFrame", state(**plane, eoffset_enabled=True)))
 
+    def test_a_state_that_does_not_say_is_the_closed_one(self):
+        """What a builder forgets: the tool can tilt, Z and the frame unread."""
+        s = MachineState(armed=True, is_estop=False, is_enabled=True, is_homed=True, is_idle=True, is_running=False,
+                         is_paused=False, eoffset_enabled=False)
+        self.assertEqual((s.can_tilt, s.z_flat, s.frame_read), (True, None, False))
+
     def test_z_gets_away_under_a_foreign_on_only_in_the_machine_s_own_frame(self):
         for comp in (dict(eoffset_enabled=True), dict(eoffset_enabled=None), dict(comp_coming=True), dict(z_flat=False), dict(z_flat=None)):
             on = dict(can_tilt=True, **comp)
