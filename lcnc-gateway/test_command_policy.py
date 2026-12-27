@@ -397,7 +397,12 @@ class TestCheckCommand(unittest.TestCase):
         """What a builder forgets: the tool can tilt, Z, the frame and the rotary axes unread."""
         s = MachineState(armed=True, is_estop=False, is_enabled=True, is_homed=True, is_idle=True, is_running=False,
                          is_paused=False, eoffset_enabled=False)
-        self.assertEqual((s.can_tilt, s.z_flat, s.frame_read, s.rotary_at_zero), (True, None, False, None))
+        self.assertEqual((s.can_tilt, s.z_flat, s.frame_read, s.rotary_at_zero, s.head_upright), (True, None, False, None, None))
+
+    def test_what_moves_from_an_idle_controller_waits_for_its_rest(self):
+        for cmd in ("probe_run", "surface_scan_run", "mdi", "cycle_start"):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(command_policy.needs_rest({"cmd": cmd}))
 
     def test_z_gets_away_under_a_foreign_on_only_in_the_machine_s_own_frame(self):
         for comp in (dict(eoffset_enabled=True), dict(eoffset_enabled=None), dict(comp_coming=True), dict(z_flat=False), dict(z_flat=None)):

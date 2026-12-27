@@ -13,7 +13,7 @@ from typing import Any, cast
 import linuxcnc
 
 import status_runtime
-from command_policy import Z_NOT_FLAT
+from command_policy import HEAD_NOT_UPRIGHT, Z_NOT_FLAT
 from gateway_util import ProgramView
 from status_runtime import StatusRuntime, StatusPayload
 
@@ -923,6 +923,19 @@ class TestWhatIsInZ(unittest.TestCase):
                 self.assertEqual(p.can_tilt, mask != self.XYZ)
                 (self.assertIsNone if why is None else self.assertIsNotNone)(p.tilt_refusal)
                 self.assertIn(why or "", p.tilt_refusal or "")
+
+    def test_the_status_knows_the_table_from_the_head(self):
+        """The published gates and the page's note go by the proven table axes."""
+        stat = TestPollStatus()._stat()
+        stat.axis_mask = 0b101111
+        for tables, a, turned, probing in (("AC", 30.0, True, True), ("C", 30.0, False, False), ("AC", 0.0, False, True), ("", 0.0, False, True)):
+            with self.subTest(tables=tables, a=a):
+                stat.actual_position = (0.0, 0.0, 0.0, a, 0.0, 0.0, 0.0, 0.0, 0.0)
+                p = _runtime(stat=stat, snapshot=dict(z_eoffset_enable=False, z_eoffset=0.0), get_kins_read=lambda: True,
+                             get_kins_switchable=lambda: False, get_table_axes=lambda t=tables: frozenset(t)).poll_status()
+                self.assertIs(p.table_turned, turned)
+                why = (p.permission_reasons or {}).get("probeCycle")
+                self.assertEqual(why == HEAD_NOT_UPRIGHT, not probing, why)
 
 
 if __name__ == "__main__":

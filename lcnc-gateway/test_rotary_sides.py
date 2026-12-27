@@ -25,6 +25,18 @@ def test_the_shipped_models(name):
     assert rs.table_joints(model(name)) == SHIPPED[name]
 
 
+@pytest.mark.parametrize("ini", [p["ini"] for p in json.loads((REPO / "examples/sim_config/profiles.json").read_text())["profiles"]])
+def test_a_shipped_profile_names_the_table_axes_its_model_proves(ini):
+    said = {}
+    for line in (REPO / "examples/sim_config" / ini).read_text().splitlines():
+        key, eq, value = line.partition("=")
+        if eq and key.strip().startswith("WEBUI_"):
+            said[key.strip()] = value.strip()
+    order = said.get("WEBUI_JOINT_AXES", "X Y Z").split()
+    folder = "examples/sim_config/" + said["WEBUI_MACHINE_DIR"] if "WEBUI_MACHINE_DIR" in said else "lcnc-gateway/machine"
+    assert rs.parse_table_axes(said.get("WEBUI_TABLE_AXES"), order) == {order[j] for j in rs.table_joints(model(folder))}
+
+
 def changed(fn):
     m = copy.deepcopy(model())
     fn(m)

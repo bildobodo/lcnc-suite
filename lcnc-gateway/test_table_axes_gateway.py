@@ -65,6 +65,7 @@ class TestTableAxes(unittest.TestCase):
         self.assertEqual(gateway._table_axes(), {"A", "C"})
         self.assertEqual(gateway._decl_facts()["table_axes"], {"A", "C"})
         self.assertEqual(gateway._NO_DECL_FACTS.keys(), gateway._decl_facts().keys())
+        self.assertEqual(gateway._status_runtime._get_table_axes(), {"A", "C"}, "the published status asks the same")
 
     def test_without_a_line_or_the_joint_order_there_is_none(self):
         for lines in (self.BOTH[:1], self.BOTH[1:]):
