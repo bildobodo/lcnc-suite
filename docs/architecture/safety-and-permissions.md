@@ -2820,7 +2820,7 @@ The final signal `webui-estop-final` drives `iocontrol.0.emc-enable-in` AND `mot
   the call.
 - **What proves a table axis** (`rotary_sides.py`): the INI names it (`[DISPLAY] WEBUI_TABLE_AXES`, a line that is
   partly wrong is not believed) AND every machine model loaded since the start turns the work with that joint and
-  nothing of the tool. A turn the viewer leaves out (no direction, an axis of no length) proves nothing. A gantry letter has no single joint and is none;
+  nothing of the tool. A turn the viewer leaves out (no direction, an axis of no length) proves nothing, nor does a joint of two entries (one may undo the other). A gantry letter has no single joint and is none;
   nor is an axis whose joint `WEBUI_JOINT_AXES` and the kinematics line's own `coordinates=` name differently (both
   traced `policy.table_axes_joint_unsure`; the jog and Home keep the display's order). The set of joints only shrinks
   (`TableJoints`, taken under its lock: models are read in viewer threads); it is empty before the first model and,

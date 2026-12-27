@@ -13704,7 +13704,7 @@ A measurement routine of one's own must leave the work frame as it found it: end
 
 **Which axis is the table's** nobody can read from LinuxCNC. The machine builder says it in the INI (`WEBUI_TABLE_AXES`), and the machine model has to agree. Either alone is not enough: a formally valid model may have the head in the wrong chain, an INI line may be left over from another machine. Without the line every rotary axis counts as the head's, so probing asks for all of them at 0. Closed is the safe side, and one line opens it.
 
-**Three more ways to a wrong table axis** (Codex R853): two joint orders in the INI that differ (the axis is none, the jog's mapping stays), an entry of the model the viewer draws nothing of (no proof), and a model read while the last status is polled (the axes are narrowed again behind the poll). The line about the angle shows as soon as ONE table axis is read off 0.
+**Three more ways to a wrong table axis** (Codex R853): two joint orders in the INI that differ (the axis is none, the jog's mapping stays), an entry of the model the viewer draws nothing of or two of one joint, which may undo each other (no proof, R854), and a model read while the last status is polled (the axes are narrowed again behind the poll). The line about the angle shows as soon as ONE table axis is read off 0.
 
 **The model may be edited while the gateway runs.** The proven set only shrinks. A job admitted with fewer axes proven at its write is refused there; one never finds more than it was asked with. A model that could not be read empties the set until the gateway starts again: with LinuxCNC, that is the restart a changed machine needs anyway.
 

@@ -60,6 +60,8 @@ def turns(m, joint):
     ("the joint moves the head besides", lambda m: m["kinematics"].append({"group": "z_head", "joint": 3, "type": "rotate", "direction": "x"}), {4}),
     ("no way to turn", lambda m: turns(m, 3).pop("direction"), {4}),
     ("a direction nobody knows", lambda m: turns(m, 3).update(direction="X"), {4}),
+    ("a second entry turns it back", lambda m: m["kinematics"].append({**turns(m, 3), "sign": -turns(m, 3).get("sign", 1)}), {4}),
+    ("it is there twice", lambda m: m["kinematics"].append(dict(turns(m, 3))), {4}),
     ("one entry of the joint draws nothing", lambda m: m["kinematics"].append({"group": "a_yoke", "joint": 3, "type": "rotate"}), {4}),
     *[(f"axis {axis}", lambda m, axis=axis: turns(m, 3).update(axis=axis), {4}) for axis in
       ([0, 0, 0], [1, 0], [1, 0, 0, 0], [], "x", 1, [None, 0, 1], [True, 0, 0], ["1", 0, 0], [float("nan"), 0, 1],

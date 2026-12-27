@@ -64,8 +64,8 @@ def _rotates(entry: Mapping[str, Any]) -> bool:
 
 def table_joints(model: Any) -> FrozenSet[int]:
     """The joints of machine.json that turn the work and nothing of the tool.
-    A model this cannot be read from has none; nor has a joint that moves
-    anything besides."""
+    A model this cannot be read from has none; nor has a joint of two entries:
+    it moves something besides, or one undoes the other (Codex R854 MT-I374)."""
     try:
         groups = model["groups"]
         parents = {g["id"]: g["parent"] for g in groups}
@@ -80,7 +80,7 @@ def table_joints(model: Any) -> FrozenSet[int]:
             if not isinstance(joint, int) or isinstance(joint, bool):
                 return NONE
             moves.setdefault(joint, []).append(_rotates(k) and k["group"] in work and k["group"] not in tool)
-        return frozenset(j for j, all_of in moves.items() if all(all_of))
+        return frozenset(j for j, turned in moves.items() if turned == [True])
     except (KeyError, TypeError, AttributeError, OverflowError):
         return NONE
 
