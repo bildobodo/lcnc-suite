@@ -13606,8 +13606,8 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
     start_admit = _start_admit("run", True)
     found: Dict[str, Callable[[], Optional[str]]] = {}
 
-    def step_admit() -> Optional[str]:
-        return start_admit() or next((why for why in (ask() for ask in found.values()) if why), None)
+    def step_admit(start: Callable[[], Optional[str]] = start_admit) -> Optional[str]:
+        return start() or next((why for why in (ask() for ask in found.values()) if why), None)
 
     def hold(frame: _RflFrame) -> None:
         found["frame"] = lambda: _rfl_frame_refusal(_rfl_frame(), frame)
@@ -13634,8 +13634,8 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             err_mark = _errors_total
             # and a rotary axis jogged since the handler's look: seen here (and
             # by the routine itself)
-            ok, why = await _rfl_mdi_step(f"T{pre_tool} M600", timeout_s=240.0,
-                                          admit=_start_admit("run", True, measures=True))
+            measures = _start_admit("run", True, measures=True)
+            ok, why = await _rfl_mdi_step(f"T{pre_tool} M600", timeout_s=240.0, admit=lambda: step_admit(measures))
             if not ok:
                 _rfl_phase("measure_failed", False, why)
                 return
