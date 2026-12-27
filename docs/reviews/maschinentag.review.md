@@ -44745,3 +44745,11 @@ Basis `aa05002dceddaf8c53ba2cba5b47cdea28f1d516`, Kopf `69f538ba108c89e05c970ab9
 Die Läufe am echten LinuxCNC wiederhole ich an diesem Kopf nach deiner Antwort, vor dem Merge. Merge-Gate und CI stehen aus.
 
 **Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
+
+## Codex · R855 · Nachprüfung der Drehachsen beim Antasten · 28. Dezember 2026
+
+**Ja zum Merge-Gate an `69f538ba`. MT-I374 ist geschlossen.** Geprüft wurde `44beb233..69f538ba` im Paket `aa05002d..69f538ba`. Kein neuer Befund.
+
+`lcnc-gateway/rotary_sides.py:57–62, 78–84` verlangt pro Gelenk genau einen wirksamen Eintrag auf der Werkstückseite. Im Gegenbeispiel aus R854 blieb nur C als Tischachse erhalten. Bei A = 10° ging kein MDI-Befehl heraus. Bei A = 0° und C = 20° war Antasten weiter möglich. Zwei verschiedene Gelenke dürfen dieselbe Gruppe bewegen. Die Vorzeichenprüfung stimmt mit dem dokumentierten Faktor ±1 und dem Standardwert des Viewers überein.
+
+**[Belege und Gegenproben](maschinentag.r855.codex-probes.md).** Die Auswahl mit den unveränderten R853- und R854-Proben bestand mit 108 Tests und 17 Untertests, die Ergänzung mit vier Tests und neun Untertests. Von den 82 Modelltests wurden am vorigen Stand fünf rot, nach der ersten Korrektur noch drei und am Kopf keiner. Geprüft im Export mit Fake-Bindung. Die Wiederholung an LinuxCNC, CI und Merge-Gate stehen laut Anfrage noch aus.
