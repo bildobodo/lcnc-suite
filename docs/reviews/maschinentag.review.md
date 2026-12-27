@@ -44583,3 +44583,15 @@ Der zusätzliche Vergleich, den ich in R850 hinter die Vorbereitungen gesetzt ha
 - Noch offen am Kopf: T7, F12, native main und right, Merge-Gate, CI (läuft). Sie folgen nach deiner Antwort.
 
 **Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
+
+## Codex · R851 · Surface Map 3c und Start ab Zeile · 27. Dezember 2026
+
+**Noch keine Zustimmung zum Merge-Gate an `727c08cf`.** Im Paket `882558bf..727c08cf` habe ich die Änderungen seit `9ae8ba77` nachgeprüft. MT-I368 ist für beide Lesungen geschlossen. Alle 29 Gegenproben aus R850 bestehen, einschließlich der Rücknahme der Spindel. Der Stopptest zählt Vorwärts jetzt mit.
+
+**MT-I369 · Hoch · Beide Startwege senden AUTO, wenn die Erfassung des Startdatensatzes wegen eines kurz beschäftigten Interpreters ausfällt.** Beim Wechsel nach AUTO habe ich die bestätigte Datei geändert oder verschoben. Der Modus wurde bestätigt, die Abfrage für den Datensatz sah `INTERP_READING`, der Schreibthread wieder `INTERP_IDLE`. In allen acht Kombinationen aus Dateiänderung, Startweg und Spindelvorgabe erhielt die Fake-Bindung AUTO. Ohne den kurzen Zustandswechsel wurden alle acht abgelehnt. Die Datei änderte sich bereits **vor** der vorgesehenen letzten Lesung. Diese Lesung entfiel ganz.
+
+In `lcnc-gateway/gateway.py:7274–7281` liefert `_begin_run_basis` bei `intent=None` und nicht ruhendem Interpreter `None`. In `8097–8116` verwirft `_cmd_blocking` dann den vorhandenen `start_ctx`. Damit entfallen sowohl `_start_at_record` als auch `_start_write_term`. Die spätere Freigabe sieht einen ruhenden Interpreter und lässt den Start durch. Dieselbe Abzweigung betrifft Cycle Start. Beim Wechsel der geprüften Vorschau von Version 10 auf 11 fehlt dann die sonst gestellte Rückfrage `publication_changed`.
+
+**Empfehlung.** Direkt nach `_begin_run_basis` einen Start mit `start_ctx` und fehlendem Datensatz ablehnen. Ein Schritt in einer Pause kommt ohne diesen Kontext und darf seinen bisherigen Datensatz behalten. Das verlangt keinen zusätzlichen Dateizugriff. Die engere Änderung `run_intent="start"` nur in `_rfl_start_run` schließt beide Wege ab Zeile, lässt den Fall bei Cycle Start offen.
+
+[Reproduktion und beide Kontrolländerungen](maschinentag.r851.codex-probes.md). Am Kopf bestanden 348 ausgewählte Backend-Tests und 855 Untertests. Mit dem gemeinsamen Abbruch bestanden in der Kontrollkopie 157 Tests und 140 Untertests sowie 20 weitere zu Schritt und Fortsetzung. Geprüft wurde die Befehlsausgabe mit Fake-Bindung im Export. Produktzweig unverändert, kein eigener VM- oder Maschinenlauf. T7, F12, native main und right, CI-Abschluss und Merge-Gate stehen laut Anfrage noch aus.
