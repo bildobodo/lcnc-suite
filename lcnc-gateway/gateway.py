@@ -816,6 +816,23 @@ def _command_facts() -> None:
             _keep_command_inis(True)
 
 
+@contextlib.asynccontextmanager
+async def _errand_turn() -> AsyncIterator[None]:
+    """The command lock for a write that is no command's own: a step of run
+    from line, a follow-up planned by the poller, a tool import. A sequence
+    outlives its command, and so what that one had read or not: each turn has
+    its facts before its work, as a command has them — asked for with the
+    door open, and one that stays unread stays so for this turn (Codex R837
+    MT-I341). A stop that comes in meanwhile holds back what follows."""
+    async with _get_cmd_lock():
+        try:
+            if not _facts_in_memory():
+                await _beside(_command_facts)
+            yield
+        finally:
+            _keep_command_inis(False)
+
+
 #: The INI as the command that has the turn got it from _command_facts, by
 #: (Link, path) — kept to its end while a fact of it stays unread.
 _command_inis: Dict[Tuple[Any, str], "_WriteIni"] = {}
@@ -6004,7 +6021,7 @@ async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
     token = _current_action.set(act)
     how = "error"
     try:
-        async with _get_cmd_lock():
+        async with _errand_turn():
             job: _ToolWriteJob = await _section(section())
         how = "ok"
     except asyncio.CancelledError:
@@ -13099,7 +13116,7 @@ async def _rfl_mdi_step(text: str, timeout_s: float, began: Optional[Callable[[]
     """One locked MDI dispatch + lock-free completion wait. Returns (ok, reason).
     `began`: called in the write's thread right before the line goes out.
     `admit`: the step's own admission, at the switch and at the line."""
-    async with _get_cmd_lock():
+    async with _errand_turn():
         blocked = reject_if_auto_running()
         if blocked:
             return False, blocked.get("error", "busy")
@@ -13135,18 +13152,18 @@ def _rfl_entry_mdi(entry: dict) -> str:
     return " ".join(parts)
 
 
-def _rfl_entry_reached(entry: dict):
+def _rfl_entry_reached(entry: dict, mu: str):
     """Verify the preamble move actually landed (an abort mid-move leaves the
     interp idle with no error text). Compares machine position against the WCS
     target + active g5x/g92 offsets — valid because the scan REFUSES rotation/
-    G92-mutating programs. Returns (ok, reason)."""
+    G92-mutating programs. `mu`: the machine's unit, read before the move
+    (Codex R837 MT-I342: never a file on the event loop). Returns (ok, reason)."""
     link().stat.poll()
     g5x = safe_get("g5x_offset", None) or (0.0,) * 9
     g92 = safe_get("g92_offset", None) or (0.0,) * 9
     pos = safe_get("position", None)
     if not pos:
         return False, "no position from STAT"
-    mu = get_machine_units()
     scale = 1.0
     if entry.get("units") == "G20" and mu == "mm":
         scale = 25.4
@@ -13475,7 +13492,12 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             # Position preamble: rapid to the XY the program expects at line N
             # (at safe height — the handler forces safe_z on whenever entry is
             # given), so the RFL entry's modal Y/Z moves run at the RIGHT X/Y
-            # instead of wherever the machine happens to stand.
+            # instead of wherever the machine happens to stand. Whether it got
+            # there is judged in the machine's unit: not known, not moved.
+            unit = await _beside(_declared_linear_unit)
+            if unit is None:
+                _rfl_phase("positioning_failed", False, "Machine unit not read — start again")
+                return
             if not await still_bound():
                 return
             _rfl_phase("positioning")
@@ -13483,14 +13505,14 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             if not ok:
                 _rfl_phase("positioning_failed", False, why)
                 return
-            ok, why = _rfl_entry_reached(entry)
+            ok, why = _rfl_entry_reached(entry, unit)
             if not ok:
                 _rfl_phase("positioning_failed", False, why)
                 return
         if not await still_bound():
             return
         _rfl_phase("starting")
-        async with _get_cmd_lock():
+        async with _errand_turn():
             # The handler's admission is minutes old: the same current read
             # decides — early, and again at the write itself, after the mode
             # switch (button gates BG-09 / BG-12, Codex R206).
@@ -13747,7 +13769,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[Link])
     if attempt is None:
         attempt = _ts_attempt_key()   # a direct call; the poll passes the one it created
     try:
-        async with _get_cmd_lock():
+        async with _errand_turn():
             async with _file_turn(_get_var_file_lock()):
                 # the parameter file, the synch's mode check, the synch, its
                 # wait, the file read AND the booking on ONE Link (package 2b,
@@ -17989,7 +18011,7 @@ async def _reserved_fixture_heal(lk: Optional[Link]) -> None:
         # and on ONE Link: the switch to MDI and the G54 that relies on it
         # (Codex R359 VM-I06, the same rule outside a command); the tick's
         # rules again once the lock is held, and at each write
-        async with _get_cmd_lock():
+        async with _errand_turn():
             if lk is None or not _link_is_current(lk):
                 _trace.emit("twp.reserved_fixture_heal_deferred", level="info",
                             index=_reserved_heal_pending, why=LINK_CHANGED)
@@ -21385,7 +21407,7 @@ async def import_tool_library(file: UploadFile = File(...)):
     try:
         if (await _beside(get_ini_config)).get("linear_units") != machine_unit:
             raise ValueError("Machine units are unavailable; metadata refresh is disabled")
-        async with _get_cmd_lock():
+        async with _errand_turn():
             refresh_plan = await _plan_current_metadata_refresh(raw, parsed, skipped, machine_unit)
         refresh = {k: refresh_plan[k] for k in ("rows", "updated", "skipped", "revision")}
         existing_count = refresh_plan["existing_count"]
@@ -21424,7 +21446,7 @@ async def refresh_tool_library_metadata(file: UploadFile = File(...), revision: 
         await _beside(_metadata_refresh_context, machine_unit)
         assert machine_unit is not None   # the context admits only "mm" / "in"
         parsed, skipped = await _bulk.decode_tool_offloaded(raw, machine_unit)
-        async with _get_cmd_lock():
+        async with _errand_turn():
             if (await _beside(get_ini_config)).get("linear_units") != machine_unit:
                 raise ValueError("Machine units changed; preview the library again")
             plan = await _plan_current_metadata_refresh(raw, parsed, skipped, machine_unit)

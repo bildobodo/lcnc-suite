@@ -52,7 +52,9 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
             "_errors_total": gateway._errors_total,
             "_skip_flag_unknown": getattr(gateway, "_skip_flag_unknown", None),
             "_program_start_refusal": gateway._program_start_refusal,
+            "_declared_linear_unit": gateway._declared_linear_unit,
         }
+        gateway._declared_linear_unit = lambda: "mm"
         gateway._cmd_lock = None  # fresh lock per asyncio loop (test pattern)
         gateway._rfl_task = gateway._rfl_flag_task = None
         gateway._rfl_status = None
@@ -271,11 +273,11 @@ class TestRflEntry(unittest.TestCase):
         current().stat.g5x_offset = (100.0, 50.0) + (0.0,) * 7
         current().stat.g92_offset = (0.0,) * 9
         current().stat.position = (112.5, 47.0, 0.0)
-        ok, why = gateway._rfl_entry_reached({"x": 12.5, "y": -3.0})
+        ok, why = gateway._rfl_entry_reached({"x": 12.5, "y": -3.0}, "mm")
         self.assertTrue(ok, why)
         # off by 5mm in Y → refused
         current().stat.position = (112.5, 42.0, 0.0)
-        ok, why = gateway._rfl_entry_reached({"x": 12.5, "y": -3.0})
+        ok, why = gateway._rfl_entry_reached({"x": 12.5, "y": -3.0}, "mm")
         self.assertFalse(ok)
         self.assertIn("Y", why)
 
@@ -293,6 +295,17 @@ class TestRflSequenceEntry(_SeqHarness):
         self.assertEqual(len(self.auto_run_calls), 1)
         self.assertEqual(gateway._rfl_status["phase"], "running")
 
+    async def test_no_known_unit_no_move(self):
+        """Whether the machine got there is judged in its unit (Codex R837
+        MT-I342): asked for before the move, never after it."""
+        current().stat.position = (12.5, -3.0, 0.0)
+        gateway._declared_linear_unit = lambda: None
+        await gateway._rfl_sequence(50, pre_tool=0, safe_z=True, spindle_dir=None, spindle_speed=0,
+                                    entry={"x": 12.5, "y": -3.0, "wcs": None, "units": None})
+        self.assertEqual((self.mdi_calls, self.auto_run_calls), ([], []))
+        self.assertEqual((gateway._rfl_status["phase"], gateway._rfl_status["error"]),
+                         ("positioning_failed", "Machine unit not read — start again"))
+
     async def test_entry_position_mismatch_blocks_start(self):
         current().stat.position = (99.0, -3.0, 0.0)   # abort left X short
         current().stat.g5x_offset = (0.0,) * 9
@@ -302,6 +315,7 @@ class TestRflSequenceEntry(_SeqHarness):
                                     entry={"x": 12.5, "y": -3.0, "wcs": None, "units": None})
         self.assertEqual(self.auto_run_calls, [])
         self.assertEqual(gateway._rfl_status["phase"], "positioning_failed")
+        self.assertIn("expected 12.500", gateway._rfl_status["error"])
 
 
 class TestRflSequenceBinding(_SeqHarness):

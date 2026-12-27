@@ -31,6 +31,9 @@ CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the c
 STARTS = {"mdi", "auto", "program_open", "load_tool_table", "reset_interpreter", "mode", "task_plan_synch", "jog"}
 
 
+REAL_INI_OPEN = gateway._ini_open
+
+
 class _Ask(starts.StartAskBase):
     def runTest(self):
         pass
@@ -445,6 +448,76 @@ class TestTheInstallationsFacts(unittest.TestCase):
                 self.assertEqual(reads, [])
 
 
+class TestAnErrandsTurn(unittest.TestCase):
+    """What writes after its command, or for none (Codex R837 MT-I341): the
+    facts its command had not read are asked for with the door open."""
+    COLD_FACTS = True
+    Ini, cold = TestTheInstallationsFacts.Ini, TestTheInstallationsFacts.cold
+
+    def test_every_turn_begins_with_them(self):
+        found = set()
+        for top in ast.walk(ast.parse(Path(gateway.__file__).read_text())):
+            if isinstance(top, ast.AsyncFunctionDef):
+                found |= {top.name for node in ast.walk(top) if isinstance(node, ast.AsyncWith) for i in node.items
+                          if "_get_cmd_lock()" in {ast.unparse(e) for e in ast.walk(i.context_expr) if isinstance(e, ast.Call)}
+                          and not any(isinstance(e, ast.Attribute) for e in ast.walk(i.context_expr))}
+        self.assertEqual(found, {"_errand_turn"}, "async with _errand_turn()")
+
+    def test_an_ini_that_cannot_be_read_is_asked_with_the_door_open_only(self):
+        asked = []
+
+        class Unread(TestTheInstallationsFacts.Ini):
+            def __init__(self, path):
+                asked.append(path)
+                super().__init__(path)
+                raise OSError("not readable")
+        with made(_Ask) as case:
+            self.cold(case)
+            case.enterContext(mock.patch.object(gateway, "_ini_open", REAL_INI_OPEN))
+            case.enterContext(mock.patch.object(gateway, "_ini_file", Unread))
+            case.enterContext(mock.patch.object(gateway, "_rfl_wait_interp_idle", mock.AsyncMock(return_value=(True, ""))))
+            Unread.shut.clear()
+            gateway._cmd_lock = None
+
+            async def steps():
+                with gateway._pinned_link():
+                    for text in ("G53 G0 Z0", "G0 X1"):
+                        n = len(asked)
+                        await gateway._rfl_mdi_step(text, 1.0)
+                        self.assertGreater(len(asked), n, "the next turn asks the file anew")
+                        self.assertEqual(gateway._command_inis, {})
+            asyncio.run(steps())
+            self.assertEqual((Unread.shut, case.writes().count("mdi")), ([], 2))
+
+    def test_a_stop_comes_in_meanwhile_and_holds_it_back(self):
+        with made(_Ask) as case:
+            self.cold(case)
+            page, other = case.writer, gateway.ClientState(ip="b", ws=None, armed=True)
+            page.armed_link = other.armed_link = gateway.link()
+            begun, go_on = threading.Event(), threading.Event()
+            self.addCleanup(go_on.set)
+            gateway._shared_status = starts._payload(inpos=True, current_vel=0.0)
+            gateway._cmd_lock = None
+
+            async def go():
+                gateway._write_right.set(gateway._receipt_right(page, "auto_run"))
+                with gateway._pinned_link():
+                    step = asyncio.create_task(gateway._rfl_mdi_step("G0 X1", 1.0))
+                self.assertTrue(await asyncio.to_thread(begun.wait, 5))
+                gateway._write_right.set(gateway._receipt_right(other, "abort"))
+                reply = await asyncio.wait_for(gateway.handle_command({"cmd": "abort"}, True, other.conn_key), 2)
+                go_on.set()
+                with self.assertRaises(gateway._WriteRefused) as said:
+                    await step
+                return reply, str(said.exception)
+            with mock.patch.object(gateway, "_command_facts", lambda: (begun.set(), go_on.wait(5))), \
+                    mock.patch.dict(gateway._clients, {1: page, 2: other}), \
+                    mock.patch.object(case.cmd, "abort", lambda: setattr(case.cmd, "serial", case.cmd.serial + 1), create=True):
+                reply, said = asyncio.run(go())
+            self.assertTrue(reply["ok"], reply)
+            self.assertEqual((said, case.writes()), (gateway.STOP_FIRST_PRESS, []))
+
+
 class TestAfterANewConnection(unittest.TestCase):
     """Nothing of the INI is in memory yet, and not everybody who asks is a
     command (Codex R836 MT-I338): asked for beside the event loop."""
@@ -617,10 +690,10 @@ class TestNoCoroutineAsksAFile(unittest.TestCase):
                 yield getattr(node.func, "id", None) or getattr(node.func, "attr", None)
             todo.extend(ast.iter_child_nodes(node))
 
-    #: no command, and yet in memory: the status cycle's asks are answered from there (_reads_ini_here), the heal is
-    #: planned once they are, and run from line goes on with its command's, on its Link or not at all (_pinned_link)
+    #: no command, and yet in memory: the status cycle's asks are answered from there (_reads_ini_here), and the heal
+    #: is planned once they are
     FOLLOW = {("_status_poller", "_reserved_fixture_heal_tick"), ("_status_poller", "_sl_tick"), ("status_loop", "_probe_state_for"),
-              ("_reserved_fixture_heal", "_reserved_heal_check"), ("_rfl_sequence", "_rfl_entry_reached")}
+              ("_reserved_fixture_heal", "_reserved_heal_check")}
 
     @classmethod
     def KEPT_OR(cls, calls):                                    # noqa: N802

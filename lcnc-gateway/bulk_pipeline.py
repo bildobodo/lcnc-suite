@@ -1395,6 +1395,7 @@ class BulkPipeline:
             # beside the loop, for the connection the context is made for —
             # an INI that cannot be read is this answer too (Codex R836 MT-I339)
             units: Optional[str] = None
+            conn: Any = None
             while not pinned:
                 conn = self._get_connection()
                 units = await asyncio.to_thread(self._get_machine_units)
@@ -1493,6 +1494,16 @@ class BulkPipeline:
             else:
                 # the observer reads the same (live_seeds — MT583-02)
                 _seed_rot, _seed_wcs, _tlo_seed = self.live_seeds(stat)
+                # ... every live input is taken now. The connection comes from
+                # a thread, at an admission's poll too: one unit with another
+                # one's fixture is no context (Codex R837) — asked again
+                if self._get_connection() is not conn:
+                    _gen_published["why"] = "refused:connection changed"
+                    self.reparse_pending = True
+                    self.reparse_pending_reason = reason
+                    _trace.emit("gcode.parse_refused_at_begin", job=job, file=os.path.basename(filepath),
+                                reason=reason, why="connection changed")
+                    return
             self.cancel_reason = None
             if job is None:      # a direct call (a test): numbered here
                 self.job_seq += 1

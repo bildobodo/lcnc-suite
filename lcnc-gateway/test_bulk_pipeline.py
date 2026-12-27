@@ -668,13 +668,14 @@ class TestTheUnitIsReadBesideTheLoop(unittest.TestCase):
             for p in (ini, ngc):
                 Path(p).write_text("M2\n")
             sent, asked = [], []
+            self.b = None
 
             def read():
                 asked.append(threading.current_thread() is loop)
                 return unit()
             b = BulkPipeline(get_stat=lambda: types.SimpleNamespace(ini_filename=ini), get_machine_units=read,
                              build_wcs_rotation_patches=lambda: {}, get_connection=link)
-            b.admit_begin = admit
+            b.admit_begin, self.b = admit, b
             b._run_gcode_worker_blocking = lambda ctx, _t: (sent.append(msgspec.msgpack.decode(ctx)["units"]),
                                                             (0, b"x" * 8, b"__SCHEMA__\t8\n"))[1]
             loop = threading.current_thread()
@@ -691,6 +692,14 @@ class TestTheUnitIsReadBesideTheLoop(unittest.TestCase):
             links.append(2)
             return "in" if len(links) == 2 else "mm"
         self.assertEqual(self.job(unit, lambda: links[-1]), (["mm"], [False, False]))
+
+    def test_a_connection_that_comes_at_the_admission(self):
+        """… in the connect thread, no await needed (Codex R837): one unit with
+        another one's fixture is no context — not begun, and asked again."""
+        links = [1]
+        self.assertEqual(self.job(lambda: "mm", lambda: links[-1], admit=lambda: links.append(2)), ([], [False]))
+        self.assertEqual((self.b.reparse_pending, self.b.reparse_pending_reason, self.b.inflight), (True, "file", None))
+        self.assertEqual(self.job(lambda: "in", lambda: links[-1]), (["in"], [False]), "the next one")
 
     def test_before_the_begin_is_admitted(self):
         order = []
