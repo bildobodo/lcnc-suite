@@ -228,7 +228,12 @@ the server re-checks before the effect. Package A closed what made that false:
   running-and-not-paused (AUTO or MDI), `spindleStop` is on + idle without arm
   or homing and sends the direct NML stop without a MANUAL switch (task takes it
   in MANUAL, MDI and AUTO at idle; a run that started since the snapshot is
-  refused — the program owns the spindle). The client overlay never closes a
+  refused — the program owns the spindle). Both are judged on the controller's
+  own state, by the dispatcher and again in the write's thread
+  (`_STOPS_JUDGED_NOW`, `_controller_read(stop=True)`), never on the published
+  status: that one may stand, or be of before the start they are to stop
+  (Codex R817). A failed read sends neither; Abort and E-Stop ask nothing. The
+  client overlay never closes a
   stop (`STOP_GATES`), `cycle_pause` / `spindle_stop` are never debounced and
   are stop-class in the gateway queue. Resume, Step and the M6 confirmation are
   no stops. **Deviation until package C:** the Abort and Pause buttons inside the

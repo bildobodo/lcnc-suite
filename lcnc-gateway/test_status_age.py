@@ -14,7 +14,8 @@ import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 import ws_fanout  # noqa: E402
-from link_fixture import connect_fake, current, publish  # noqa: E402
+from link_fixture import connect_fake, current, publish, raw_status  # noqa: E402
+from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
 
 #: every command that goes through on an old status, as the page's own table
@@ -102,6 +103,74 @@ class TestThroughTheDispatcher(_Aged):
     def test_before_the_first_status_it_is_the_old_word(self):
         self.assertEqual(self.send({"cmd": "mdi", "text": "G0X0"}),
                          {"ok": False, "error": "Machine status not read yet — wait"})
+
+
+class TestAStopThatAsksAState(_Aged):
+    """Pause (something runs) and the spindle stop (machine on, idle) are
+    judged on the controller NOW, never on the published status (Codex R817
+    Q2): that one may be of before the start they are to stop."""
+
+    PAUSE, OFF = {"cmd": "cycle_pause"}, {"cmd": "spindle_stop"}
+    RUNS = dict(task_mode=linuxcnc.MODE_AUTO, interp_state=linuxcnc.INTERP_WAITING)
+
+    def controller(self, **now):
+        controller_reads(current().stat, **now)
+
+    def send(self, msg):
+        return _run(gateway.handle_command(msg, False))
+
+    def test_the_old_picture_closes_neither(self):
+        for age in (0.1, 3, None):
+            with self.subTest(age=age):
+                self.cmd.calls.clear()
+                self.published(age=age)                                # idle, as before the start
+                self.controller(**self.RUNS)
+                self.assertTrue(self.send(self.PAUSE)["ok"])
+                self.published(age=age, **self.RUNS)                   # running, as before the end
+                self.controller(interp_state=linuxcnc.INTERP_IDLE)
+                self.assertTrue(self.send(self.OFF)["ok"])
+                self.published(age=age, estop=True, enabled=False)     # off, as before Power on
+                self.assertTrue(self.send(self.OFF)["ok"])
+                self.assertEqual([(n, a[0]) for n, a, _kw in self.cmd.calls],
+                                 [("auto", linuxcnc.AUTO_PAUSE)] + [("spindle", linuxcnc.SPINDLE_OFF)] * 2)
+
+    def test_nor_does_none_at_all(self):
+        self.assertIsNone(gateway._shared_status)
+        self.controller(**self.RUNS)
+        self.assertTrue(self.send(self.PAUSE)["ok"])
+        self.controller(interp_state=linuxcnc.INTERP_IDLE)
+        self.assertTrue(self.send(self.OFF)["ok"])
+
+    def test_the_old_picture_opens_neither(self):
+        self.published(**self.RUNS)
+        self.assertFalse(self.send(self.PAUSE)["ok"])                  # nothing runs any more
+        self.published()
+        self.controller(**self.RUNS)
+        self.assertFalse(self.send(self.OFF)["ok"])                    # the program's spindle
+        self.controller(interp_state=linuxcnc.INTERP_IDLE, estop=True)
+        self.assertFalse(self.send(self.OFF)["ok"])
+        self.assertEqual(self.cmd.calls, [])
+        self.assertEqual([d["cmd"] for d in self.denied()], ["cycle_pause", "spindle_stop", "spindle_stop"])
+
+    def test_an_unread_controller_is_no_yes(self):
+        self.published(**self.RUNS)
+        with mock.patch.object(raw_status(current().stat), "poll", side_effect=RuntimeError("gone")) as poll:
+            for msg in (self.PAUSE, self.OFF):
+                self.assertEqual(self.send(msg), {"ok": False, "error": gateway._STATUS_NOT_READ})
+        self.assertEqual(poll.call_count, 2)
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_a_program_that_ended_while_the_pause_waited_is_not_paused_at_rest(self):
+        self.published(**self.RUNS)
+        self.controller(**self.RUNS)
+        blocking = gateway._cmd_blocking
+
+        async def late(*a, **kw):
+            self.controller(interp_state=linuxcnc.INTERP_IDLE)
+            return await blocking(*a, **kw)
+        with mock.patch.object(gateway, "_cmd_blocking", late):
+            self.assertFalse(self.send(self.PAUSE)["ok"])
+        self.assertEqual(self.cmd.calls, [])
 
 
 class TestThePollersOwn(unittest.TestCase):
