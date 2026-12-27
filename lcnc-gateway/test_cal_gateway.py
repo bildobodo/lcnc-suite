@@ -996,7 +996,10 @@ class TestAStoppedAngleProbe(_Base):
 
     def test_the_poller_asks_after_every_poll(self):
         text = Path(gateway.__file__).read_text()
-        poller = text[text.index("st, status_dict = await loop.run_in_executor(_poll_pool, _poll_and_serialize)"):][:400]
+        poller = text[text.index("st, status_dict = await loop.run_in_executor(_poll_pool, _poll_and_serialize)"):]
+        # the only way past it is a poll of a connection that is no longer
+        # the one (a dropped cycle), and it stands outside every condition
+        self.assertEqual(poller[:poller.index("_probe_turn_tick(")].count("continue\n"), 1)
         self.assertIn("            _probe_turn_tick(polled_link, t0)\n", poller)
 
     def test_a_refused_off_says_nothing_of_a_probe_that_ends_well(self):
