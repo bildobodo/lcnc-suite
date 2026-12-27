@@ -136,6 +136,60 @@ class TestSubroutineContracts(unittest.TestCase):
                 self.assertFalse(any(w[0] in "ABC" for w in l.split()[1:]), l)
 
 
+_NAME = re.compile(r"#<([^>]+)>")
+_NAME_SET = re.compile(r"#<([^>]+)>\s*=")
+_NAME_EXISTS = re.compile(r"EXISTS\s*\[\s*#<([^>]+)>", re.I)
+# What the interpreter defines itself (interp_namedparams.cc) and these routines use.
+_BUILT_IN = {"_abs_z", "_current_tool", "_metric", "_metric_machine", "_selected_tool", "_spindle_on",
+             "_task", "_value", "_value_returned", "_z"}
+# Upstream's own gaps, none of them on a way the web UI takes in a good run.
+_KNOWN_UNSET = {
+    "toolsetter_wco.ngc": {"dust_boot_x_coords", "dust_boot_y_coords", "max_z_distance", "probe_fast_fr", "probe_slow_fr",
+                           "tool_setter_height", "tool_touch_x_coords", "tool_touch_y_coords", "z_clearance"},
+    "probe_spindle_nose.ngc": {"z"},        # the line before its abort after a failed probe
+}
+
+
+def _unset_names(text):
+    """{name: line} of the named parameters read before the file set them."""
+    seen, asked, out = set(), {m.lower() for m in _NAME_EXISTS.findall(text)}, {}
+    for n, raw in enumerate(text.splitlines(), 1):
+        code = strip_gcode_comments(raw).lower()
+        for name in _NAME.findall(_NAME_SET.sub("", code)):
+            if name not in seen | asked | _BUILT_IN and not name.startswith(("_hal[", "_ini[")):
+                out.setdefault(name, n)
+        seen |= set(_NAME_SET.findall(code))
+    return out
+
+
+class TestNamedParametersAreSet(unittest.TestCase):
+    """A named parameter nobody set ends the routine where it is read ("Named
+    parameter #<_wcs_base> not defined"): taking the rotary check out of the
+    surface scan took the only line that set one with it, and every scan was
+    refused — seen by the native run alone."""
+
+    def test_no_shipped_routine_reads_a_name_it_never_set(self):
+        bad, known = {}, {}
+        for path in _ngc_files():
+            if not os.path.relpath(path, _ROOT).startswith(("subroutines", "examples")):
+                continue
+            with open(path, errors="replace") as f:
+                unset = _unset_names(f.read())
+            name = os.path.basename(path)
+            known[name] = set(unset) & _KNOWN_UNSET.get(name, set())
+            left = {k: v for k, v in unset.items() if k not in known[name]}
+            if left:
+                bad[name] = left
+        self.assertEqual(bad, {})
+        self.assertEqual({k: known.get(k) for k in _KNOWN_UNSET}, _KNOWN_UNSET)
+
+    def test_the_check_sees_a_missing_and_a_late_one(self):
+        self.assertEqual(_unset_names("#<a> = 1\n#<b> = [#<a> + #<gone>]"), {"gone": 2})
+        self.assertEqual(_unset_names("G0 X#<a>\n#<a> = 1"), {"a": 1})
+        self.assertEqual(_unset_names("#<a> = [#<a> + 1]"), {"a": 1})
+        self.assertEqual(_unset_names("(LOG, #<a>)\no1 if [EXISTS[#<b>]]\nG0 X#<b>\n#<c> = #<_task>"), {})
+
+
 class TestRoutineCallArguments(unittest.TestCase):
     """A call passes a parameter's VALUE: `[#3017]`, never the bare number
     `[3017]` — the routine takes its argument as a value (#4 = 3017 → the

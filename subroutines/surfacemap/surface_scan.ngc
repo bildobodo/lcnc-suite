@@ -141,10 +141,12 @@ o<surface_scan> sub
   ; points are given in, a line per point with or without contact - and the
   ; gateway makes it the map only when every point is there.
   ; Points and grid are in PROGRAM units, the zero (#5221...) in MACHINE units.
-  #<zero_x> = #[#<_wcs_base> + 1]
-  #<zero_y> = #[#<_wcs_base> + 2]
-  #<zero_z> = #[#<_wcs_base> + 3]
-  #<zero_r> = #[#<_wcs_base> + 10]
+  ; #5220 is the active WCS number (G54=1); its block starts at 5200 + n*20.
+  #<wcs_base> = [5200 + [#5220 * 20]]
+  #<zero_x> = #[#<wcs_base> + 1]
+  #<zero_y> = #[#<wcs_base> + 2]
+  #<zero_z> = #[#<wcs_base> + 3]
+  #<zero_r> = #[#<wcs_base> + 10]
   (LOGOPEN,probe-scan.txt)
   (LOG,# scan 1 #<xprobes> #<yprobes> #<_metric> #5220 #5400)
   (LOG,# grid #<x0> #<x1> #<y0> #<y1>)
