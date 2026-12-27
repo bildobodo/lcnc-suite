@@ -78,12 +78,11 @@ test("with the table turned a held probe button still sends its routine", async 
   await side.getByRole('tab', { name: 'Outside', exact: true }).click();
   await ctl({ op: 'status_delta', data: { table_turned: true, permission_reasons: { toolMeasure: 'Rotary axes to 0 first' },
     permissions: Object.fromEntries(GATE_NAMES.map(g => [g, g !== 'toolMeasure' && g !== 'pause' && g !== 'resume'])) } });
-  // the note is the sign that the page has this status
-  await side.getByLabel('Auto Zero', { exact: true }).locator('xpath=ancestor-or-self::label[1]').click();
+  // the note is the sign that the page has this status. Auto Zero comes from
+  // the server: switched here, its numbers follow once saved, and their moment
+  // of "busy" ends a hold under way (said at the button)
+  await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { probe: { autoZero: true } } } });
   await expect(side.locator('[data-note="table-turned"]')).toBeVisible();
-  // the switch's own numbers follow once it is saved, and their moment of
-  // "busy" ends a hold under way (said at the button): the press comes after it
-  await expect.poll(async () => (await sent()).filter(c => c.cmd === 'set_params').length, { message: 'the saved switch reached the machine' }).toBe(1);
   const cell = side.getByRole('tabpanel').locator('.gridCell').first();
   await expect(cell).toBeEnabled();
   await ctl({ op: 'clearCmds' });

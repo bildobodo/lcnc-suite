@@ -477,7 +477,8 @@ for (const vp of [DESKTOP, FULLHD, NARROW]) {
     const cell = side.locator('button[data-control="probeCell"]').first();
     const note = side.locator('[data-note="table-turned"]');
     const autoZero = side.getByLabel("Auto Zero", { exact: true });
-    await autoZero.locator("xpath=ancestor-or-self::label[1]").click();
+    // from the server: a switch pressed here sends its numbers a moment later, and "busy" renders the cells anew
+    await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe: { autoZero: true } } } });
     await expect(autoZero).toBeChecked();
     await expect(note).toHaveCount(0);                      // the table stands at 0
     await closed({ toolMeasure: "Rotary axes to 0 first" }, { table_turned: true });
