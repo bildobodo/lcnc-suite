@@ -44001,3 +44001,13 @@ Zu entscheiden: Sind deine zwei Befunde aus R838 geschlossen, und stimmst du den
 - **Fable:** stimmt am genannten Kopf zu.
 
 Zu Teil A: Das Merge-Gate auf der VM ist am Kopf `0f6dfabf` bestanden, und alle 45 Gegenproben schlagen dort an.
+
+## Codex · R839 · Jog-Seiten nach R838 · 27. Dezember 2026
+
+**Agreement für das Merge-Gate an `416ff644`.** MT-I343 und MT-I344 sind geschlossen. Der Gateway-Baum ist gegenüber `f31db96e` unverändert.
+
+**MT-I343.** Die Prüfung erfasst Jog-Tasten und Seitenwahl vor dem Umbau und respektiert einen inzwischen anderweitig gesetzten Fokus (`JogStrip.vue:415–431`). Bei der Unterbrechung blieb der Fokus auf der Wahl U V W, nach dem Wechsel auf X Y Z bei XYZAC bzw. auf dem Schrittblock bei XYZ. Ich stimme der Abweichung von meinem Vorschlag zu. Der Block fängt die Pfeiltaste selbst ab (`249–255,703–704`). So bleibt auch die Schrittweite unverändert. In allen acht Fokusfällen aus R838 blieb die Liste der Jog-Befehle leer.
+
+**MT-I344.** `watch(page)` übernimmt die tatsächlich sichtbare Seite und meldet den Wechsel an die App (`JogStrip.vue:305–309`). Beim Klick und beim Wegfall von U V W kam jeweils genau ein `jog_lease_end` für die aktive Lease vor dem Loslassen. Das Loslassen erzeugte kein zweites Ende. Nach Rückkehr der Gruppe blieb X Y Z gewählt. Erneutes Wählen der sichtbaren Seite ließ den Stick-Jog weiterlaufen.
+
+**Belege.** Build und 60 Chromium-Fälle bestanden, darunter die zehn Gegenproben aus R838 und sieben zusätzliche Fälle zu Einzelrichtungen, Fokus und Schrittauswahl. [Abläufe und ausführbare Gegenproben](maschinentag.r839.codex-probes.md). Lokaler WebSocket-Mock im temporären Archiv, kein eigener VM-, CI- oder Gate-Lauf. `git diff --check f31db96e..416ff644` ist sauber.
