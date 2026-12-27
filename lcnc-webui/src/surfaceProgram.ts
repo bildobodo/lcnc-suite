@@ -21,9 +21,9 @@ export type ProgramAnswer = { cuts: ProgramCuts; onMap: boolean | null; part?: s
 export interface ProgramState {
   /** a program is loaded, whether its path is here or not */
   loaded?: boolean;
-  /** the preview of it is not current: its last parse failed */
+  /** the preview of it is not current: its last parse failed, or this page could not read it */
   failed?: boolean;
-  /** its file changed: the path here is the old one's */
+  /** its file changed, or its newer version is on the way: the path here is the old one's */
   changed?: boolean;
 }
 

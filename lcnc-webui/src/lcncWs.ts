@@ -75,7 +75,7 @@ export {
 // sees "preview is stale" rather than a possibly outdated toolpath.
 export {
   viewerInit, viewerGcode, toolTableVersion, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, previewLoadError, previewParseError,
-  previewDecoding, previewDecodeFailure,
+  previewDecoding, previewDecodeFailure, previewJob,
   previewRefusal,
   gcodeProgramId, gcodeLinesBound, gcodeTextState, activeProgramId, previewWaitView,
   type ViewerPart, type KinematicsList, type ViewerInit, type ViewerGcode,

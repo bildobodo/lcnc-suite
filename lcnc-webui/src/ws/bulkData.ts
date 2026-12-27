@@ -710,6 +710,18 @@ export const previewDecoding = ref(false);
 // `n` makes every failure a change of its own.
 export const previewDecodeFailure = ref<{ file: string | null; version: number; n: number } | null>(null);
 let _decodeFailures = 0;
+/** The latest announced publication of THIS page's preview — the load and the
+ *  version it names — and whether its decode failed. The path on the page is
+ *  that publication's only when it carries both (Codex R831 MT-I334: within
+ *  one load a new version comes under the same load, and the old path stays
+ *  on the page until it is decoded, or for good when that fails). */
+export interface PreviewJob { programId: string | null; version: number; failed: boolean }
+export const previewJob = shallowRef<PreviewJob | null>(null);
+/** The decode outstanding failed: said as an event and kept with its job. */
+function _decodeFailed(version: number): void {
+  previewDecodeFailure.value = { file: _previewLastFile, version, n: ++_decodeFailures };
+  previewJob.value = { programId: _previewLastProgram, version, failed: true };
+}
 // The PUBLISHED program revision, `<file>#<version>` of the latest
 // viewer_gcode_ready — set on ARRIVAL, before the text fetch, so a hold
 // bound to it (Start / Step / Resume / Run from line) is cancelled the
@@ -1044,7 +1056,7 @@ function _ensurePreviewWorker(): Worker {
       // bound to the job's own load (its answer's identity), never to the
       // active one at arrival (MT-I31)
       _previewErr.value = { programId: m.programId ?? null, text: `/preview failed: ${m.error}` };
-      previewDecodeFailure.value = { file: _previewLastFile, version: m.version, n: ++_decodeFailures };
+      _decodeFailed(m.version);
       if (_previewLastVersion === m.version) _previewLastVersion = -1;  // allow retry
       return;
     }
@@ -1070,9 +1082,7 @@ function _ensurePreviewWorker(): Worker {
     previewDecoding.value = false;
     console.error("previewWorker error", ev.message);
     _previewWorkerErr.value = `preview worker error: ${ev.message}`;
-    if (_previewLastVersion >= 0) {
-      previewDecodeFailure.value = { file: _previewLastFile, version: _previewLastVersion, n: ++_decodeFailures };
-    }
+    if (_previewLastVersion >= 0) _decodeFailed(_previewLastVersion);
     _previewLastVersion = -1;
   };
   return _previewWorker;
@@ -1121,6 +1131,7 @@ function _fetchPreview(version: number, file: string | null, programId: string |
   _previewLastFile = file;
   _previewLastProgram = programId;
   _previewLastSource = originSource;
+  previewJob.value = { programId, version, failed: false };
   _postPreview(version, file, _basisFor(version, file));
 }
 
@@ -1154,6 +1165,7 @@ export function handleViewerInit(msg: { data?: ViewerInit | null }): void {
  * viewer_gcode_ready.
  */
 export function handleViewerGcode(msg: { data?: ViewerGcode | null }): void {
+  previewJob.value = null;
   _heldGcode.value = msg.data ?? null;
   // the empty state (an unload) has no identity: shown as nothing
   viewerGcode.value = msg.data ?? null;

@@ -3,7 +3,7 @@
 // one notice while it IS on (Codex R830: the guide may be closed, and that
 // dialog does not come a second time).
 import { computed, watch, type ComputedRef } from "vue";
-import { activeProgramId, previewDecodeFailure, previewRefresh, pushMessage, status, surfaceMap, viewerGcode } from "./lcncWs";
+import { activeProgramId, previewJob, previewOrigin, previewRefresh, pushMessage, status, surfaceMap, viewerGcode } from "./lcncWs";
 import { OPERATOR_DISPLAY } from "./lcnc";
 import { shownPreviewInvalid } from "./previewValidity";
 import { coverageOf, liveZero, programCuts, type Coverage, type ProgramState } from "./surfaceProgram";
@@ -15,11 +15,18 @@ const INTERP_IDLE = 1;
 /** What the page holds of the loaded program (the same object while it says the same). */
 export const programState = computed<ProgramState>(before => {
   const id = activeProgramId.value, file = status.value?.data?.active_file, r = previewRefresh.value;
+  // Which publication the page should hold, from both that name one — the
+  // announcement and the status, whichever came first: the path here is it
+  // only when it carries the same load AND version (Codex R831 MT-I334).
+  const g = viewerGcode.value;
+  const own = <T extends { programId: string | null; version: number }>(p: T | null) => (p && id && p.programId === id ? p : null);
+  const here = (p: { version: number }) => !!g && g.programId === id && g.publishedVersion === p.version;
+  const job = own(previewJob.value), origin = own(previewOrigin.value);
   const now = {
     loaded: !!(id || file),
-    failed: shownPreviewInvalid.value || (!viewerGcode.value && !!file && previewDecodeFailure.value?.file === file),
+    failed: shownPreviewInvalid.value || (!!job?.failed && !here(job) && (!origin || origin.version === job.version)),
     // (a zero or a tool read again leaves the path what it is: surfaceProgram asks the zeros itself)
-    changed: r?.reason === "file" && !r.first && r.programId === id,
+    changed: (r?.reason === "file" && !r.first && r.programId === id) || [job, origin].some(p => p && !here(p)),
   };
   return before && before.loaded === now.loaded && before.failed === now.failed && before.changed === now.changed ? before : now;
 });

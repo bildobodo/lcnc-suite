@@ -13519,3 +13519,17 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What changes for the operator.** The one message; "Not known whether the program stays in the scanned area" also in the guide; "Fit to Program" is closed, with the reason, for a preview that ended at an error.
 
 **Tests.** `test_scan_run.py`, `surfaceCoverage.test.ts`, `surfaceProgram.test.ts`, `surfaceGrid.test.ts`, `surface-guide.spec.ts`.
+
+## 2026-12-27 — The path is judged as the version that is named now (surface map stage 3, Codex R831)
+
+**What was open.** A program changed on disk while it is loaded keeps its load and gets a new version. Until the page has read that version, and for good when reading it fails, the old path stays on the page. It was still judged: "within the scanned area" for a program that had just grown past it, and Fit took the old size. A failure once seen was also laid to the next load of the same file.
+
+**Decision.** Both that name the version, the announcement and the status, must agree with the path on the page, in load and version, whichever came first. Until then the answer waits; when reading the named version failed it is not known, and that is said. The failure is kept with its load and version and goes with them.
+
+**Rejected.** Comparing by the greater version: the numbers begin anew with the gateway. Taking the old path off the page: the viewer shows on purpose what it has while a new one is read.
+
+**Limit.** A points file that is replaced before its last look keeps the last points seen; how many are missing then is not bounded.
+
+**What changes for the operator.** Right after a file is changed the guide says "Preview not ready", and "Not known" when the page could not read the new one.
+
+**Tests.** `surfaceCoverage.test.ts`.
