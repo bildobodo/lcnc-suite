@@ -1069,6 +1069,7 @@ class TestTheMachineAtEachStep(_Spin):
     flag's clear, the spindle's own off."""
     SEQUENCE = ["T5 M600", "#3116=5", "G53 G0 Z0", "G90 G0 X15.0000 Y25.0000", FWD, "auto"]
     MASK = 0b101111                             # X Y Z A C
+    WCS = None                                  # the work system the entry names
     COMES_UP = {"switched on": dict(z_eoffset_enable=True, z_eoffset=-0.4),
                 "left in Z": dict(z_eoffset_enable=False, z_eoffset=-0.4),
                 "Z unread": dict(z_eoffset_enable=False, z_eoffset=None),
@@ -1079,12 +1080,13 @@ class TestTheMachineAtEachStep(_Spin):
         st = self.st
         st.axis_mask, st.linear_units, st.joints, st.homed = self.MASK, 1.0, 5, (1,) * 5 + (0,) * 11
         st.position, st.tool_offset = (0.0, 0.0, -10.0) + (0.0,) * 6, (0.0, 0.0, 45.0) + (0.0,) * 6
-        st.g5x_offset = st.g92_offset = (0.0,) * 9
+        st.g5x_index, st.rotation_xy, st.g5x_offset, st.g92_offset = 1, 0.0, (0.0,) * 9, (0.0,) * 9
         st.tool_in_spindle = 5
         self.reader = ReaderStandIn(self, gateway)
         self.reader.ticks = True
         self.pins()
         self.changes_after, self.change = None, {}
+        self.at_entry = {}                  # what else is so once the entry line went out
         p = mock.patch.multiple(gateway, **START_ADMISSION, _kins_is_switchable=lambda: False,
                                 _kins_are_read=lambda: True, _declared_linear_unit=lambda: "mm",
                                 _rfl_wait_interp_idle=lambda t: asyncio.sleep(0, (True, "")))
@@ -1096,8 +1098,10 @@ class TestTheMachineAtEachStep(_Spin):
             real_mdi(line)
             if line.startswith("G53"):
                 st.position = (0.0,) * 9
-            elif line.startswith("G90"):
+            elif "G90" in line:
                 st.position = (15.0, 25.0) + (0.0,) * 7
+                for name, value in self.at_entry.items():
+                    setattr(st, name, value)
             self.sent_one()
 
         def spindle(*a):
@@ -1116,7 +1120,7 @@ class TestTheMachineAtEachStep(_Spin):
     def prepare(self, way):
         if way == "direct":
             return super().prepare(way)
-        entry = {"x": 15.0, "y": 25.0, "wcs": None, "units": None}
+        entry = {"x": 15.0, "y": 25.0, "wcs": self.WCS, "units": None}
         return lambda: gateway._rfl_sequence(2, 5, True, "forward", 1000, entry)
 
     def run_with(self, way, after=None, change=None):
@@ -1165,11 +1169,14 @@ class TestTheMachineAtEachStep(_Spin):
     #: each write behind the reading of the height, and where Z must no longer be for it
     HEIGHT = {"G53 G0 Z0": (0.0, 1.0), "G90 G0 X15.0000 Y25.0000": (-0.6, -3.0), FWD: (-0.6, -3.0), "auto": (-0.6, -3.0)}
 
-    def moved_before(self, write, z=None, stat=None, **pins):
+    def moved_before(self, write, z=None, stat=None, first=None, at_entry=None, **pins):
         """The run from line, Z elsewhere (or its reading another) from the
         moment `write` is handed to its thread: read, decided, and then moved."""
         self.doCleanups()
         self.setUp()
+        self.at_entry = at_entry or {}
+        for name, value in (first or {}).items():
+            setattr(self.st, name, value)
         real, seen = gateway._cmd_blocking, []
 
         async def blocking(conn, command, **kw):
@@ -1217,9 +1224,16 @@ class TestTheMachineAtEachStep(_Spin):
         a line of another page may come between two steps."""
         far = dict(position=(15.0, 26.0) + (0.0,) * 7)
         tool = {"another tool": dict(tool_in_spindle=6), "no length": dict(tool_offset=(0.0,) * 9),
-                "another length": dict(tool_offset=(0.0, 0.0, 44.9) + (0.0,) * 6), "unread": dict(tool_offset=None)}
-        place = {"Y jogged": far, "zero moved": dict(g5x_offset=(1.0,) + (0.0,) * 8), "no number": dict(position=(15.0, math.nan) + (0.0,) * 7)}
-        for facts, writes, why in ((tool, self.SEQUENCE[1:], "Tool or its length changed"), (place, self.SEQUENCE[4:], "X/Y moved meanwhile")):
+                "another length": dict(tool_offset=(0.0, 0.0, 44.9) + (0.0,) * 6), "unread": dict(tool_offset=None),
+                "turned round": dict(tool_offset=(0.0, 0.0, -45.0) + (0.0,) * 6), "beside": dict(tool_offset=(5.0, 0.0, 45.0) + (0.0,) * 6)}
+        place = {"Y jogged": far, "no number": dict(position=(15.0, math.nan) + (0.0,) * 7)}
+        frame = {"zero moved": dict(g5x_offset=(1.0,) + (0.0,) * 8), "G92 moved": dict(g92_offset=(0.0, 1.0) + (0.0,) * 7),
+                 "turned": dict(rotation_xy=90.0), "the number alone": dict(g5x_index=2),
+                 # a place that fits the new system and not the entry's
+                 "G55, gone there": dict(g5x_index=2, g5x_offset=(10.0,) + (0.0,) * 8, position=(25.0, 25.0) + (0.0,) * 7)}
+        unread = {n: {n: None} for n in ("g5x_index", "g5x_offset", "g92_offset", "rotation_xy")}
+        for facts, writes, why in ((tool, self.SEQUENCE[1:], "Tool or its length changed"), (place, self.SEQUENCE[4:], "X/Y moved meanwhile"),
+                                   (frame, self.SEQUENCE[4:], "Work offsets changed"), (unread, self.SEQUENCE[4:], "Work offsets not read")):
             for name, stat in facts.items():
                 for write in writes:
                     with self.subTest(what=name, write=write):
@@ -1229,6 +1243,47 @@ class TestTheMachineAtEachStep(_Spin):
                             self.assertIn(why, r["error"])
                         else:
                             self.ended_before(write, r, why)
+
+    def test_a_length_below_zero_is_a_length_and_keeps_its_sign(self):
+        """Codex R847 MT-I362: the magnitude alone was held."""
+        def tool(z):
+            return dict(tool_offset=(0.0, 0.0, z) + (0.0,) * 6)
+        for write in self.SEQUENCE[2:]:
+            with self.subTest(write=write):
+                self.ended_before(write, self.moved_before(write, first=tool(-45.0), stat=tool(45.0)), "Tool or its length changed")
+        self.assertTrue(self.moved_before("auto", first=tool(-45.0), stat=tool(-45.0))["ok"])
+        for gone in (tool(0.0), dict(tool_offset=None)):        # within the tolerance of a very small one
+            self.ended_before("auto", self.moved_before("auto", first=tool(5e-7), stat=gone), "Tool or its length changed")
+
+    def test_the_entry_holds_for_the_system_its_line_went_out_in(self):
+        """Codex R847 MT-I363: changed while the line ran, though X/Y fits it."""
+        entry = self.SEQUENCE[3]
+        other = dict(g5x_index=2, g5x_offset=(10.0,) + (0.0,) * 8, position=(25.0, 25.0) + (0.0,) * 7)
+        r = self.moved_before("T5 M600", at_entry=other)
+        self.assertFalse(r["ok"], r)
+        self.assertIn("Work offsets changed", r["error"])
+        self.assertEqual(self.sent, [*self.SEQUENCE[:4], "#3116=0"])
+        self.ended_before(entry, self.moved_before(entry, stat=dict(rotation_xy=None)), "Work offsets not read")
+
+    def test_a_turned_work_system_is_no_reason_to_stop(self):
+        turned = dict(rotation_xy=90.0, g5x_offset=(40.0, 10.0) + (0.0,) * 7)      # its X15 Y25 is machine 15 / 25
+        r = self.moved_before("auto", first=turned)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.sent, self.SEQUENCE)
+
+    def test_a_named_system_is_the_entrys(self):
+        up = dict(g5x_index=2)
+        with mock.patch.object(type(self), "WCS", "G55"):
+            named = ["G55 G90 G0 X15.0000 Y25.0000" if "G90" in str(s) else s for s in self.SEQUENCE]
+            r = self.moved_before("auto", at_entry=up)                     # the line itself switches to it
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(self.sent, named)
+            r = self.moved_before("T5 M600")                               # it did not come up
+            self.assertIn("Work offsets changed", r["error"])
+            self.assertEqual(self.sent, [*named[:4], "#3116=0"])
+            r = self.moved_before("auto", at_entry=up, stat=dict(g5x_index=1))
+            self.assertIn("Work offsets changed", r["error"])
+            self.assertNotIn("auto", self.sent)
 
     def test_z_where_the_retract_may_end_goes_on(self):
         for write in list(self.HEIGHT)[1:]:

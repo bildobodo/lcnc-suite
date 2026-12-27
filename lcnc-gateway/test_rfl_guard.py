@@ -40,6 +40,13 @@ class _Stat:
             self.__dict__.update(self._script.pop(0))
 
 
+def work_frame(stat, **over):
+    """A work system as every real STAT names one: G54 at zero, not turned."""
+    for name, value in {**dict(g5x_index=1, g5x_offset=(0.0,) * 9, g92_offset=(0.0,) * 9, tool_offset=(0.0,) * 9,
+                               rotation_xy=0.0), **over}.items():
+        setattr(stat, name, value)
+
+
 class _SeqHarness(unittest.IsolatedAsyncioTestCase):
     """Common monkeypatching for _rfl_sequence tests."""
 
@@ -67,12 +74,16 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
                                                             "spindle": lambda *a: None,
                                                             "mode": lambda *a: None, "serial": 0})())
 
+        work_frame(current().stat)
         self.reader = ReaderStandIn(self, gateway, {"z_eoffset": 0.0, "eoffset_applied": False})
         self.reader.ticks = True
 
         test = self
 
         async def _fake_mdi_step(text, timeout_s, began=None, admit=None):
+            why = admit() if admit is not None else None      # the real one's last question
+            if why:
+                raise gateway._WriteRefused(why)
             if began is not None:
                 began()   # the line goes out
             test.mdi_calls.append(text)
@@ -390,8 +401,7 @@ class TestRflEntry(unittest.TestCase):
 
     def test_reached_with_g5x_offset(self):
         use(self, stat=_Stat())
-        current().stat.g5x_offset = (100.0, 50.0) + (0.0,) * 7
-        current().stat.g92_offset = (0.0,) * 9
+        work_frame(current().stat, g5x_offset=(100.0, 50.0) + (0.0,) * 7)
         current().stat.position = (112.5, 47.0, 0.0)
         ok, why = gateway._rfl_entry_reached({"x": 12.5, "y": -3.0}, "mm")
         self.assertTrue(ok, why)
@@ -400,6 +410,40 @@ class TestRflEntry(unittest.TestCase):
         ok, why = gateway._rfl_entry_reached({"x": 12.5, "y": -3.0}, "mm")
         self.assertFalse(ok)
         self.assertIn("Y", why)
+
+    def test_reached_in_the_work_system_and_not_beside_it(self):
+        """LinuxCNC's order (Codex R847 MT-I363): G92 added, turned, then G5x
+        and the tool's offset. X10 Y0 with G92 X1 Y2, turned by 90 degrees."""
+        use(self, stat=_Stat())
+        st, entry = current().stat, {"x": 10.0, "y": 0.0}
+        work_frame(st, g5x_offset=(100.0, 50.0) + (0.0,) * 7, g92_offset=(1.0, 2.0) + (0.0,) * 7,
+                   tool_offset=(3.0, 4.0, 45.0) + (0.0,) * 6, rotation_xy=90.0)
+        there = (100.0 - 2.0 + 3.0, 50.0 + 11.0 + 4.0, 0.0)
+        st.position = there
+        self.assertEqual(gateway._rfl_entry_reached(entry, "mm"), (True, ""))
+        for turn in (0.0, -90.0, 96.0):
+            st.rotation_xy = turn
+            self.assertFalse(gateway._rfl_entry_reached(entry, "mm")[0], turn)
+        st.rotation_xy = 90.0
+        for axis, other, i in (("x", "y", 1), ("y", "x", 0)):        # work X lies along machine Y here
+            st.position = tuple(v + 5.0 * (k == i) for k, v in enumerate(there))
+            self.assertFalse(gateway._rfl_entry_reached({axis: entry[axis]}, "mm")[0], axis)
+            self.assertTrue(gateway._rfl_entry_reached({other: entry[other]}, "mm")[0], other)
+
+    def test_nothing_is_reached_in_a_work_system_not_read(self):
+        use(self, stat=_Stat())
+        st, entry = current().stat, {"x": 10.0, "y": 0.0}
+        st.position = (10.0, 0.0, 0.0)
+        vectors = (None, (), (0.0,), (0.0, math.nan), (None,) * 9)
+        for name, bad in {"g5x_index": (None,), "rotation_xy": (None, math.nan), "g5x_offset": vectors,
+                          "g92_offset": vectors, "tool_offset": vectors}.items():
+            for value in bad:
+                with self.subTest(name=name, value=value):
+                    work_frame(st, **{name: value})
+                    self.assertEqual(gateway._rfl_entry_reached(entry, "mm"), (False, gateway._RFL_FRAME_UNREAD))
+        work_frame(st)
+        self.assertEqual(gateway._rfl_entry_reached({**entry, "wcs": "G54"}, "mm"), (True, ""))
+        self.assertEqual(gateway._rfl_entry_reached({**entry, "wcs": "G55"}, "mm"), (False, gateway._RFL_FRAME_CHANGED))
 
 
 class TestRflSequenceEntry(_SeqHarness):
