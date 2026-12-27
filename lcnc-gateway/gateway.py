@@ -13623,7 +13623,10 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 return
             _rfl_phase("measuring")
             err_mark = _errors_total
-            ok, why = await _rfl_mdi_step(f"T{pre_tool} M600", timeout_s=240.0, admit=step_admit)
+            # and a rotary axis jogged since the handler's look: seen here (and
+            # by the routine itself)
+            ok, why = await _rfl_mdi_step(f"T{pre_tool} M600", timeout_s=240.0,
+                                          admit=_start_admit("run", True, measures=True))
             if not ok:
                 _rfl_phase("measure_failed", False, why)
                 return

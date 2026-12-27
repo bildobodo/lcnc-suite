@@ -1081,6 +1081,7 @@ class TestTheMachineAtEachStep(_Spin):
         st = self.st
         st.axis_mask, st.linear_units, st.joints, st.homed = self.MASK, 1.0, 5, (1,) * 5 + (0,) * 11
         st.position, st.tool_offset = (0.0, 0.0, -10.0) + (0.0,) * 6, (0.0, 0.0, 45.0) + (0.0,) * 6
+        st.actual_position = (0.0,) * 9
         st.tool_in_spindle = 5
         self.reader = ReaderStandIn(self, gateway)
         self.reader.ticks = True
@@ -1553,6 +1554,24 @@ class TestTheMachineAtEachStep(_Spin):
                     r = self.moved_before(write, z)
                     self.assertTrue(r["ok"], r)
                     self.assertEqual(self.sent, self.SEQUENCE)
+
+    def test_a_rotary_off_zero_stops_the_measuring_line_alone(self):
+        """Turned since the handler's look: no tool is measured there. Behind the
+        measurement the table may stand anywhere."""
+        turned = (0.0,) * 5 + (90.0, 0.0, 0.0, 0.0)
+        self.st.actual_position = turned
+        r = self.run_with("sequence")
+        self.assertEqual((r["ok"], r["error"], self.sent), (False, "Rotary axes to 0 first", []))
+        self.doCleanups()
+        self.setUp()
+        real = self.cmd.mdi
+
+        def mdi(line):
+            real(line)
+            self.st.actual_position = turned
+        self.cmd.mdi = mdi
+        self.assertTrue(self.run_with("sequence")["ok"])
+        self.assertEqual(self.sent, self.SEQUENCE)
 
     def test_an_on_that_is_on_its_way_is_waited_for(self):
         """The operator's answer behind the measurement: a moment later it is

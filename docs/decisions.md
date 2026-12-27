@@ -13684,7 +13684,7 @@ A measurement routine of one's own must leave the work frame as it found it: end
 
 **Decision (operator).** A tool is measured only with every configured rotary axis at 0. Whole turns count as 0; an axis or a position that is not read is no 0.
 
-**One rule in two places.** The gateway's class `toolMeasure` closes Measure Current, a load over M600 and a run from line that measures its tool first, each again on LinuxCNC's own state right before it is written. `tool_touch_off.ngc` asks for itself, before it changes or moves anything: a program, a macro, an MDI line and another client pass no button. A test holds the two tolerances together.
+**One rule in two places.** The gateway's class `toolMeasure` closes Measure Current, a load over M600 and a run from line that measures its tool first, each again on LinuxCNC's own state right before it is written. `tool_touch_off.ngc` asks for itself, before it moves anything or changes the tool: a program, a macro, an MDI line and another client pass no button. A test holds the two tolerances together.
 
 **What measures nothing stays open:** a plain tool change, an unload (`T0 M600` goes to the top and to the change position), and the run-from-line skip of a tool measured a moment ago.
 
@@ -13692,6 +13692,6 @@ A measurement routine of one's own must leave the work frame as it found it: end
 
 **What changes for the operator.** On a mill with X, Y and Z nothing. With a rotary axis off zero a program stops at its M600 with "Rotary axes to 0 first - no tool measured"; such a program turns them back before it changes the tool.
 
-**Limits.** A program in TCP whose M600 is refused leaves the machine in the Machine frame, as every abort inside that routine does. The preview does not say beforehand that an M600 will be refused.
+**Limits.** A program in TCP whose M600 is refused leaves the machine in the Machine frame, as every abort inside that routine does. The preview does not say beforehand that an M600 will be refused. A run from line without a measurement of its own that skims over an earlier M600 is stopped there by the routine, not before the start. Two routines of the probe_basic bundle that also go to a setter, `toolsetter_wco.ngc` and `probe_spindle_nose.ngc`, do not ask; no button of the web UI starts them.
 
 **Tests.** `test_command_policy.py`, `test_status_runtime.py`, `test_admission_fields.py`, `test_command_dispatch.py`, `test_tool_touch_off_paths.py` (the routine's own check), `toolsetter-setup.spec.ts`.
