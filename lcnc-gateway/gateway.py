@@ -8649,8 +8649,8 @@ def _coord_op_context(conn: Link, command: "CmdOp", cfg: Dict[str, Any]) -> _cb.
     the last own serial, the controller DONE and IDLE and nothing was booked
     since the last read."""
     ctx = _cb.OpContext(hook_configured=cfg["hook"], remapped=cfg["remapped"] or frozenset())
-    if command.name not in ("mode", "abort", "auto"):
-        return ctx
+    if command.name not in ("mode", "abort", "auto") or _cb.asks_nothing(command.name, command.args):
+        return ctx      # and no poll between a Pause's own decision and its write (Codex R840 MT-I347)
     try:
         conn.stat.poll()
     except Exception as e:  # noqa: BLE001 - no poll: nothing proven
@@ -13378,7 +13378,13 @@ async def _rfl_spindle_off(rec: SpindleRecord) -> Dict[str, Any]:
     then the record's terms)."""
     def admit() -> Optional[str]:
         began = time.monotonic()
-        why = _controller_gate_refusal("spindleStop", False)
+        read = _controller_read(False, _NO_DECL_FACTS, stop=True)
+        if read.state is not None:
+            # a pause that came between its spindle and its start refused the
+            # start: no program owns the spindle then — whether another took
+            # it is the record's to say, below
+            read = _dc_replace(read, state=_dc_replace(read.state, is_paused=False))
+        why = _gate_on("spindleStop", read, False)
         conn = link()
         img = _spindle_image(conn.stat, conn, began)     # the poll the class has just judged
         _rfl_spindle_judge(img)
@@ -19120,10 +19126,13 @@ def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None, stop: 
     # are STAT's own only while G54 is active; another fixture reads closed
     g54_row = ([{"a": g5x_off[3], "b": g5x_off[4], "c": g5x_off[5]}]
                if g5x == 1 and g5x_off is not None and len(g5x_off) >= 6 else None)
+    # a value the poll did not bring is unknown, never the open one: E-Stop
+    # counts as on, and without the pause flag running and paused are one
+    estop, paused = safe_get("estop", None), safe_get("paused", None)
     now = SimpleNamespace(
-        estop=bool(safe_get("estop", True)), enabled=bool(safe_get("enabled", False)),
+        estop=estop is None or bool(estop), enabled=bool(safe_get("enabled", False)),
         homed=bool(_status_runtime_mod.homed_of(safe_get("homed", None), joints)),
-        interp_state=safe_get("interp_state", None), paused=safe_get("paused", None),
+        interp_state=None if paused is None else safe_get("interp_state", None), paused=paused,
         axis_mask=axis_mask,
         rotary_at_zero=None if axis_mask is None else _status_runtime_mod.rotary_at_zero(pos, axis_mask),
         rotary_abc=pos[3:6] if pos is not None and len(pos) >= 6 else None,

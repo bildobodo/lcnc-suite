@@ -160,6 +160,46 @@ class TestAStopThatAsksAState(_Aged):
         self.assertEqual(poll.call_count, 2)
         self.assertEqual(self.cmd.calls, [])
 
+    def test_a_value_the_poll_did_not_bring_opens_neither(self):
+        for msg, now in ((self.PAUSE, dict(self.RUNS, paused=None)), (self.PAUSE, dict(self.RUNS, interp_state=None)),
+                         (self.OFF, dict(estop=None)), (self.OFF, dict(enabled=None)), (self.OFF, dict(paused=None)),
+                         (self.OFF, dict(interp_state=None))):
+            with self.subTest(msg["cmd"], now=now):
+                self.controller(**now)
+                self.assertFalse(self.send(msg)["ok"])
+                self.assertEqual(self.cmd.calls, [])
+
+    def at_read(self, n, change):
+        """`change` as the n-th poll of the controller brings it."""
+        st, seen = raw_status(current().stat), []
+
+        def poll():
+            seen.append(1)
+            if len(seen) == n:
+                change()
+        return mock.patch.object(st, "poll", poll), seen
+
+    def test_a_paused_program_keeps_its_spindle_whatever_the_interpreter_says(self):
+        """INTERP_IDLE with the pause flag up is a paused program (Codex R840
+        MT-I348), at the first look and at the write's own."""
+        idle = linuxcnc.INTERP_IDLE
+        for n in (1, 2):
+            with self.subTest(at=n):
+                self.controller(interp_state=idle)
+                patch, seen = self.at_read(n, lambda: self.controller(interp_state=idle, paused=True))
+                with patch:
+                    self.assertEqual(self.send(self.OFF), {"ok": False, "error": command_policy.SPINDLE_OWNED})
+                self.assertEqual((len(seen), self.cmd.calls), (n, []))
+
+    def test_nothing_is_read_between_the_pauses_decision_and_its_write(self):
+        """Two looks, the dispatcher's and the write's own; what the machine
+        does behind the second is behind the write (Codex R840 MT-I347)."""
+        self.controller(**self.RUNS)
+        patch, seen = self.at_read(3, lambda: self.fail("a third look, and nobody judges it"))
+        with patch:
+            self.assertTrue(self.send(self.PAUSE)["ok"])
+        self.assertEqual((len(seen), [(n, a[0]) for n, a, _kw in self.cmd.calls]), (2, [("auto", linuxcnc.AUTO_PAUSE)]))
+
     def test_a_program_that_ended_while_the_pause_waited_is_not_paused_at_rest(self):
         self.published(**self.RUNS)
         self.controller(**self.RUNS)

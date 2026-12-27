@@ -21,7 +21,8 @@ GOOD = {
     "test_b.py": ("import unittest\nclass T(unittest.TestCase):\n"
                   "    def test_subs(self):\n        for i in range(3):\n            with self.subTest(i=i): self.assertTrue(i < 3)\n"
                   "    @unittest.skip('not here')\n    def test_skipped(self): pass\n"),
-    "test_c.py": "def test_c(tmp_path): assert tmp_path.is_dir()\n",
+    "test_c.py": ("import pytest\ndef test_c(tmp_path): assert tmp_path.is_dir()\n"
+                  "class TestIn:\n    @pytest.mark.parametrize('w', ['a[0]::b/c.py', 'ä\\x01 <&>'])\n    def test_w(self, w): pass\n"),
     "test_left_out.py": "def test_never(): assert False\n",
 }
 
@@ -56,7 +57,7 @@ def alive(pid: int) -> bool:
 def test_every_test_runs_once_and_the_junit_is_one(tmp_path):
     rc, said = pool(tree(tmp_path), tmp_path / "out")
     assert rc == 0, said
-    assert "3 parts, 6 tests, 2 skipped" in said
+    assert "3 parts, 8 tests, 2 skipped" in said
     suites = list(ET.parse(tmp_path / "out/backend.junit.xml").getroot().iter("testsuite"))
     assert [s.get("name") for s in suites] == ["run-7"]
     cases = {(c.get("classname"), c.get("name")) for c in suites[0].iter("testcase")}
@@ -64,7 +65,8 @@ def test_every_test_runs_once_and_the_junit_is_one(tmp_path):
     assert (suites[0].get("failures"), suites[0].get("errors"), suites[0].get("skipped")) == ("0", "0", "2")
     ran = [t for i in range(3) for t in json.loads((tmp_path / f"out/backend-parts/part{i}.json").read_text())["done"]]
     assert sorted(ran) == ["test_a.py::test_n[1]", "test_a.py::test_n[2]", "test_a.py::test_not_now", "test_b.py::T::test_skipped",
-                           "test_b.py::T::test_subs", "test_c.py::test_c"]
+                           "test_b.py::T::test_subs", "test_c.py::TestIn::test_w[\\xe4\\x01 <&>]",
+                           "test_c.py::TestIn::test_w[a[0]::b/c.py]", "test_c.py::test_c"]
 
 
 @pytest.mark.parametrize("bad, word", [
@@ -138,22 +140,25 @@ WANT = {"ids": ["f::a", "f::b", "g::c"], "done": [], "exit": 0}
 
 
 def test_the_judgement_of_a_whole_run():
-    assert bp.judge(WANT, [A, B], [0, 0]) == []
+    assert bp.judge(WANT, [A, B], [0, 0, 0]) == []
 
 
 @pytest.mark.parametrize("want, parts, exits, word", [
-    (WANT, [A, B], [0, 1], "part 1: exit 1"),
-    (WANT, [A, B], [0, None], "part 1: stopped at the time limit"),
-    (WANT, [A, None], [0, 0], "part 1: no record"),
-    (WANT, [A, {**B, "exit": 1}], [0, 0], "recorded exit 1, ended with 0"),
-    (WANT, [A, {**B, "done": []}], [0, 0], "g::c: ran to the end 0 times"),
-    (WANT, [A, {"ids": [], "done": [], "exit": 0}], [0, 0], "g::c: collected 0 times"),
-    (WANT, [A, {**B, "done": ["g::c", "g::c"]}], [0, 0], "g::c: ran to the end 2 times"),
-    (WANT, [A, A], [0, 0], "f::a: collected 2 times"),
-    (WANT, [A, {**B, "ids": ["g::c", "h::d"]}], [0, 0], "h::d: collected 1 times, expected 0"),
-    (None, [A, B], [0, 0], "not collected"),
-    ({**WANT, "exit": 2}, [A, B], [0, 0], "not collected"),
-    ({**WANT, "ids": []}, [A, B], [0, 0], "not collected"),
+    (WANT, [A, B], [0, 1, 0], "part 1: exit 1"),
+    (WANT, [A, B], [0, None, 0], "part 1: stopped at the time limit"),
+    (WANT, [A, None], [0, 0, 0], "part 1: no record"),
+    (WANT, [A, {**B, "exit": 1}], [0, 0, 0], "recorded exit 1, ended with 0"),
+    (WANT, [A, {**B, "done": []}], [0, 0, 0], "g::c: ran to the end 0 times"),
+    (WANT, [A, {"ids": [], "done": [], "exit": 0}], [0, 0, 0], "g::c: collected 0 times"),
+    (WANT, [A, {**B, "done": ["g::c", "g::c"]}], [0, 0, 0], "g::c: ran to the end 2 times"),
+    (WANT, [A, A], [0, 0, 0], "f::a: collected 2 times"),
+    (WANT, [A, {**B, "ids": ["g::c", "h::d"]}], [0, 0, 0], "h::d: collected 1 times, expected 0"),
+    (None, [A, B], [0, 0, 0], "not collected"),
+    ({**WANT, "exit": 2}, [A, B], [0, 0, 0], "not collected"),
+    ({**WANT, "ids": []}, [A, B], [0, 0, 0], "not collected"),
+    # the collecting process: its list was whole, its end was not (Codex R840 MT-I345)
+    (WANT, [A, B], [0, 0, 17], "the list: exit 17"),
+    (WANT, [A, B], [0, 0, None], "the list: stopped at the time limit"),
 ])
 def test_the_judgement_names_what_is_missing(want, parts, exits, word):
     assert any(word in w for w in bp.judge(want, parts, exits))
@@ -161,7 +166,51 @@ def test_the_judgement_names_what_is_missing(want, parts, exits, word):
 
 def test_a_damaged_part_makes_no_junit(tmp_path):
     (tmp_path / "p.xml").write_text("<testsuites><testsuite")
-    assert bp.one_junit([tmp_path / "p.xml"], "s", tmp_path / "d.xml") and not (tmp_path / "d.xml").exists()
+    assert bp.one_junit([(tmp_path / "p.xml", "own", A)], "s", tmp_path / "d.xml") and not (tmp_path / "d.xml").exists()
+
+
+CASE = '<testcase classname="f" name="{}"/>'
+
+
+@pytest.mark.parametrize("name, tests, good", [
+    ("own", ("a", "b"), True),
+    ("another-run", ("a", "b"), False),
+    ("own", ("a",), False),                 # one of the part's is missing
+    ("own", ("a", "b", "other"), False),    # one ran elsewhere
+    (None, (), False),
+], ids=["its own", "another run's", "short", "a foreign test", "empty"])
+def test_a_junit_is_taken_only_as_the_part_made_it(tmp_path, name, tests, good):
+    """Codex R840 MT-I346: any readable file got this run's name."""
+    p, d = tmp_path / "p.xml", tmp_path / "d.xml"
+    p.write_text("<testsuites>" + (f'<testsuite name="{name}" tests="{len(tests)}">' + "".join(map(CASE.format, tests)) + "</testsuite>"
+                                   if name else "") + "</testsuites>")
+    assert (bp.one_junit([(p, "own", A)], "s", d) == [], d.exists()) == (good, good)
+    assert bp.one_junit([(p, "own", None)], "s", tmp_path / "none.xml") and not (tmp_path / "none.xml").exists()
+
+
+AFTER = """
+import os, time
+from pathlib import Path
+def pytest_unconfigure(config):
+    record = Path(os.environ["BACKEND_POOL_RECORD"])
+    assert record.exists()      # written: what comes now comes behind it
+    if config.option.collectonly == {collects}:
+        {what}
+"""
+
+
+@pytest.mark.parametrize("collects, what, word", [
+    (True, "os._exit(17)", "the list: exit 17"),
+    (True, "time.sleep(60)", "the list: stopped at the time limit"),
+    (False, "os._exit(17)", "part 0: exit 17"),
+    (False, "record.with_suffix('.xml').write_text('<testsuites/>')", "not this part's own"),
+])
+def test_what_goes_wrong_behind_the_record_is_red(tmp_path, collects, what, word):
+    gw = tree(tmp_path)
+    (gw / "conftest.py").write_text(AFTER.format(collects=collects, what=what))
+    rc, said = pool(gw, tmp_path / "out", timeout=8)
+    assert rc == 1 and word in said, said
+    assert (tmp_path / "out/backend.junit.xml").exists() == ("own" not in word)
 
 
 def test_a_junit_that_was_not_made_makes_the_run_red(tmp_path, monkeypatch, capsys):

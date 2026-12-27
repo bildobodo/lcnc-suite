@@ -105,7 +105,7 @@ class FakeController:
         st, cmd = conn.stat, conn.cmd
         st.echo_serial_number = 0
         st.state = linuxcnc.RCS_DONE
-        st.interp_state = linuxcnc.INTERP_IDLE
+        st.interp_state, st.paused = linuxcnc.INTERP_IDLE, False
         st.task_mode = linuxcnc.MODE_MDI
         st.task_state = linuxcnc.STATE_ON
         st.inpos, st.current_vel = True, 0.0

@@ -270,6 +270,12 @@ class OpContext:
     remapped: FrozenSet[str] = frozenset()
 
 
+def asks_nothing(name: str, args: Sequence[Any]) -> bool:
+    """Its effect is nothing, whatever the machine does: no context is read
+    for it."""
+    return name == "auto" and bool(args) and args[0] in (AUTO_RESUME, AUTO_PAUSE)
+
+
 def op_effect(name: str, args: Sequence[Any], ctx: OpContext) -> Effect:
     """The coordinate inputs ONE controller write may change — classified by
     the NML operation, never by the web command that wrote it. Unknown: ALL."""
@@ -281,7 +287,7 @@ def op_effect(name: str, args: Sequence[Any], ctx: OpContext) -> Effect:
             return ALL
         if sub == AUTO_STEP:
             return ALL if ctx.interp_idle is not False else NOTHING   # a step from idle starts a program
-        if sub in (AUTO_RESUME, AUTO_PAUSE):
+        if asks_nothing(name, args):
             return NOTHING
         return ALL
     if name == "abort":

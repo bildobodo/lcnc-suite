@@ -6,11 +6,12 @@
 Whole test FILES go to N pytest processes, each with a TMPDIR of its own (a
 gateway is one process's: its module state is what the tests set). A further
 process only collects: its list is what has to run. The run is a PASS when
-every part ended with 0 and every test of that list ran to its end in exactly
-one part — a part killed, hung, or short of a test is a failure, never a
-smaller number. The parts' JUnit files become ONE, `DIR/backend.junit.xml`,
-with the run's id as its suite name (the coverage binds to it), and only when
-every part wrote its own. Needs no package beyond pytest (Codex report 5, 2026-12-26)."""
+every process ended with 0, the collecting one too, and every test of that
+list ran to its end in exactly one part — a part killed, hung, or short of a
+test is a failure, never a smaller number. The parts' JUnit files become ONE,
+`DIR/backend.junit.xml`, with the run's id as its suite name (the coverage
+binds to it), and only when each is the part's own: under the name this run
+gave it, with the tests of the part's record. Needs no package beyond pytest (Codex report 5, 2026-12-26)."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +19,7 @@ import ctypes
 import json
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -64,15 +66,16 @@ def share(files: list[str], n: int) -> list[list[str]]:
 
 
 def judge(wanted: Optional[dict[str, Any]], parts: list[Optional[dict[str, Any]]], exits: list[Optional[int]]) -> list[str]:
-    """Why this run is no PASS; [] when it is one."""
+    """Why this run is no PASS; [] when it is one. `exits`: the parts', then
+    the collecting process's."""
     why = []
-    for i, (rec, rc) in enumerate(zip(parts, exits)):
+    for name, rec, rc in zip((*(f"part {i}" for i in range(len(parts))), "the list"), (*parts, wanted), exits, strict=True):
         if rc != 0:
-            why.append(f"part {i}: " + ("stopped at the time limit" if rc is None else f"exit {rc}"))
+            why.append(f"{name}: " + ("stopped at the time limit" if rc is None else f"exit {rc}"))
         if rec is None:
-            why.append(f"part {i}: no record — it did not reach its end")
+            why.append(f"{name}: no record — it did not reach its end")
         elif rec["exit"] != rc:
-            why.append(f"part {i}: recorded exit {rec['exit']}, ended with {rc}")
+            why.append(f"{name}: recorded exit {rec['exit']}, ended with {rc}")
     if wanted is None or wanted["exit"] != 0 or not wanted["ids"]:
         return [*why, "the list of tests was not collected"]
     want = Counter(wanted["ids"])
@@ -84,19 +87,35 @@ def judge(wanted: Optional[dict[str, Any]], parts: list[Optional[dict[str, Any]]
     return why
 
 
-def one_junit(sources: list[Path], suite: str, dest: Path) -> list[str]:
-    """The parts' JUnit files as one suite. Its counts are the parts' sums."""
+def junit_name(nodeid: str) -> tuple[str, str]:
+    """A test's `classname` and `name` in pytest's JUnit file."""
+    path, bracket, params = nodeid.partition("[")
+    names = path.split("::")
+    names[0] = names[0].replace("/", ".").removesuffix(".py")
+    return ".".join(names[:-1]), names[-1] + bracket + params
+
+
+def one_junit(sources: list[tuple[Path, str, Optional[dict[str, Any]]]], suite: str, dest: Path) -> list[str]:
+    """The parts' JUnit files as one suite, its counts the parts' sums. Each
+    with the suite name this run gave the part and the part's record: another
+    name, or other tests than the record says ran, and there is none."""
     total: Counter[str] = Counter()
     seconds, cases = 0.0, []
-    for p in sources:
+    for p, own, rec in sources:
         try:
             suites = list(ET.parse(p).getroot().iter("testsuite"))
         except (OSError, ET.ParseError) as e:
             return [f"{p.name}: not read ({e})"]
-        for s in suites:
-            total.update({k: int(s.get(k, "0")) for k in ("tests", "failures", "errors", "skipped")})
-            seconds += float(s.get("time", "0"))
-            cases += list(s)
+        if [s.get("name") for s in suites] != [own]:
+            return [f"{p.name}: not this part's own"]
+        s = suites[0]
+        named = {(c.get("classname", ""), c.get("name", "")) for c in s.iter("testcase")}
+        ran = {junit_name(t) for t in rec["done"]} if rec else set()
+        if named != ran:
+            return [f"{p.name}: {len(named ^ ran)} tests are not in both, it and the record: {sorted(named ^ ran)[:3]}"]
+        total.update({k: int(s.get(k, "0")) for k in ("tests", "failures", "errors", "skipped")})
+        seconds += float(s.get("time", "0"))
+        cases += list(s)
     root = ET.Element("testsuites")
     out = ET.SubElement(root, "testsuite", name=suite, time=f"{seconds:.3f}", **{k: str(total[k]) for k in
                                                                                ("tests", "failures", "errors", "skipped")})
@@ -141,6 +160,7 @@ def run(gateway: Path, out: Path, workers: int, suite: str, timeout: float) -> i
     work.mkdir(parents=True, exist_ok=False)
     (work / "plan.json").write_text(json.dumps(parts, indent=1) + "\n")
     procs: list[subprocess.Popen[bytes]] = []
+    names = [f"{suite}/{secrets.token_hex(4)}/part{i}" for i in range(len(parts))]     # in no other run's file
 
     def start(name: str, args: list[str], tmp: str) -> None:
         env = {**os.environ, "TMPDIR": tmp, "BACKEND_POOL_RECORD": str(work / f"{name}.json"), "PYTHONUNBUFFERED": "1",
@@ -159,7 +179,7 @@ def run(gateway: Path, out: Path, workers: int, suite: str, timeout: float) -> i
         try:
             for i, files in enumerate(parts):
                 (Path(tmp) / str(i)).mkdir()
-                start(f"part{i}", [f"--junitxml={work / f'part{i}.xml'}", *files], str(Path(tmp) / str(i)))
+                start(f"part{i}", [f"--junitxml={work / f'part{i}.xml'}", "-o", f"junit_suite_name={names[i]}", *files], str(Path(tmp) / str(i)))
             (Path(tmp) / "c").mkdir()
             start("wanted", ["--collect-only"], str(Path(tmp) / "c"))
             while any(p.poll() is None for p in procs) and time.monotonic() - t0 < timeout:
@@ -168,8 +188,8 @@ def run(gateway: Path, out: Path, workers: int, suite: str, timeout: float) -> i
         finally:
             _end(procs)
     records = [_record(work / f"part{i}.json") for i in range(len(parts))]
-    why = judge(_record(work / "wanted.json"), records, exits[:-1])
-    why += one_junit([work / f"part{i}.xml" for i in range(len(parts))], suite, dest)
+    why = judge(_record(work / "wanted.json"), records, exits)
+    why += one_junit([(work / f"part{i}.xml", names[i], records[i]) for i in range(len(parts))], suite, dest)
     red = []
     for name in (*(f"part{i}" for i in range(len(parts))), "wanted"):
         text = (work / f"{name}.log").read_text(errors="replace")

@@ -240,7 +240,7 @@ _R_PAUSED: Requirement = (lambda s: s.is_paused, "No program paused")
 # The spindle stop while a program or an MDI runs or pauses: the program owns
 # the spindle (button gates BG-18) — the dimmed stop names the stops that work.
 SPINDLE_OWNED = "Program owns the spindle — use Pause or Abort"
-_R_SPINDLE_FREE: Requirement = (lambda s: s.is_idle, SPINDLE_OWNED)
+_R_SPINDLE_FREE: Requirement = (lambda s: s.is_idle and not s.is_paused, SPINDLE_OWNED)
 _R_NO_TOOL_CHANGE: Requirement = (lambda s: s.tool_change_pending is False,
                      "Tool change pending — finish it first")
 _R_TOOL_CHANGE_KNOWN: Requirement = (lambda s: s.tool_change_pending is not None,

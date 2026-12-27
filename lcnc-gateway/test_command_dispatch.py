@@ -2781,7 +2781,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         # The interpreter idle: every mode switch is admitted at its write
         # only onto a KNOWN idle interpreter; a jog reads power and homing
         # now (button gates package E).
-        current().stat.interp_state = linuxcnc.INTERP_IDLE
+        current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_IDLE, False
         current().stat.estop, current().stat.enabled = False, True
         current().stat.joints, current().stat.homed = 5, (1,) * 5 + (0,) * 4
         # no homing runs (R219 BG-35), every joint and axis inside its window,

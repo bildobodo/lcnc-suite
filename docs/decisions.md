@@ -13592,7 +13592,7 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What was open.** The gateway's tests ran one after the other, about fifteen minutes in every gate, while the other cores stood idle.
 
-**Decision.** `scripts/backend_pool.py` gives whole test files to several pytest processes. A separate process collects the list of all tests, and the step passes only when each of them ran to its end in exactly one part and every part ended with 0.
+**Decision.** `scripts/backend_pool.py` gives whole test files to several pytest processes. A separate process collects the list of all tests, and the step passes only when each of them ran to its end in exactly one part and every process ended with 0, the collecting one too. The parts' JUnit files become one only when each carries the name this run gave it and the very tests of its part's record.
 
 **Why whole files.** The gateway keeps its state in the module. A process of its own keeps two files from sharing it, which threads or single tests in turn would not.
 
@@ -13600,7 +13600,8 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What it found.** A test file left the machine's speed limits behind, and another passed or failed by whether it came after it. What the gateway remembers per connection is now put back after each test; every file passes alone.
 
-**What changes for the operator.** Nothing in the product. A merge gate is about ten minutes shorter.
+**What changes for the operator.** Nothing in the product. A merge gate is about fourteen minutes shorter
+(measured on the VM: 202 s with five parts where one process took 1061 s).
 
 **Tests.** `test_backend_pool.py`.
 
@@ -13608,9 +13609,11 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **What was open.** The two stops that ask a state, Pause (something runs) and Spindle Stop (machine on, idle), were judged on the status the gateway had published last. When its status loop stands, that picture is of some moment ago: a Pause was refused because the picture still showed the machine at rest.
 
-**Decision.** Both are judged on LinuxCNC's own state, read at that moment: when the command arrives, and again right before it is written. For them that read stands alone; the older picture neither closes nor opens them.
+**Decision.** Both are judged on LinuxCNC's own state, read at that moment: when the command arrives, and again right before it is written. For them that read stands alone; the older picture neither closes nor opens them. Behind the second one nothing is read any more: the write follows its decision (the coordinate booking used to look once more, and nobody judged what it saw).
 
-**A read that fails is no yes.** Then neither is sent, with the reason. Abort and E-Stop ask nothing and stay the way out.
+**A read that fails is no yes,** nor is a single value that did not come: E-Stop unread counts as on, and without the pause flag nobody knows whether a program runs. Then neither is sent, with the reason. Abort and E-Stop ask nothing and stay the way out.
+
+**A paused program owns its spindle** also while the interpreter reads idle with the pause flag up. The spindle stop asks for both.
 
 **Rejected.** Sending both without any question: Spindle Stop would take the spindle from under a running program, and a Pause written after a program's end is no stop any more (Codex R817).
 
