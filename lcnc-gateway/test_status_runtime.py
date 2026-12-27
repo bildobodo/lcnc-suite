@@ -413,19 +413,19 @@ class TestPollStatus(unittest.TestCase):
         self._var(1.0, 2.0, 5.0)
         rt.adopt_wcs_row(0, {"x": 8.0}, self.at)
         # a read begun before the take-over ends after it
-        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch, rt._var_path_epoch)
+        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch, rt._var_path_epoch, None)
         self.assertEqual([rt.wcs_cache[0]["x"], rt.wcs_cache[0]["y"], rt.wcs_cache[1]["x"]], [8.0, 2.0, 5.0],
                          "only what the file cannot know stays")
         # the gateway's own write carries the old row on
         self._var(1.0, 2.0, 5.0)
         rt.mark_var_file_written(self.var, os.path.getmtime(self.var))
-        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch, rt._var_path_epoch)
+        rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch, rt._var_path_epoch, None)
         self.assertEqual(rt.wcs_cache[0]["x"], 8.0)
         # the next synch knows it all, and so does every file after it
         self._var(9.0)
         for x in (9.0, 9.5):
             self._var(x)
-            rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch, rt._var_path_epoch)
+            rt._put_wcs_rows(status_runtime.read_var_file(self.var, set(status_runtime._WCS_VARS)), self.at, rt._var_epoch, rt._var_path_epoch, None)
             self.assertEqual(rt.wcs_cache[0]["x"], x)
         self.assertIsNone(rt._var_ahead)
         rt.adopt_wcs_row(0, {}, self.at)
@@ -450,7 +450,7 @@ class TestPollStatus(unittest.TestCase):
                     rt._wcs_from_file()
                 under_way = rt._var_epoch
                 rt.adopt_wcs_row(0, {"x": 8.0}, None)
-                rt._put_wcs_rows(old, self.at, under_way, rt._var_path_epoch)
+                rt._put_wcs_rows(old, self.at, under_way, rt._var_path_epoch, None)
                 self.assertEqual((rt.wcs_cache[0]["x"], rt.wcs_cache[0]["y"], rt._var_ahead[0]), (8.0, 2.0, None),
                                  "asked before: its time is not the reference")
                 for _ in range(2):      # read anew, and again: the same old file
@@ -461,6 +461,37 @@ class TestPollStatus(unittest.TestCase):
                 self._var(9.0)
                 rt._wcs_from_file()
                 self.assertEqual((rt.wcs_cache[0]["x"], rt._var_ahead), (9.0, None), "the next synch")
+
+    def test_a_time_said_while_the_file_is_asked_stands(self):
+        """The gateway writes the file itself, or forces a read, between a
+        cycle's question and its answer (Fable's look at afce37e8)."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        self.var = os.path.join(d, "m.var")
+        for way in ("our own write", "a forced read"):
+            with self.subTest(way):
+                stat = self._stat()
+                stat.ini_filename = "/m.ini"
+                rt = _runtime(stat=stat)
+                rt.resolve_var_file_path = lambda: self.var
+                self._var(1.0)
+                rt._wcs_from_file()
+                self.assertEqual((rt.wcs_cache[0]["x"], rt._wcs_var_file_mtime), (1.0, self.at))
+                rt.wcs_cache[0]["x"] = 8.0      # from the live datum
+                look = rt._look
+
+                def meanwhile(*a, look=look, way=way, rt=rt):
+                    got = look(*a)
+                    if way == "our own write":
+                        self._var(1.0)
+                        rt.mark_var_file_written(self.var, self.at)
+                    else:
+                        rt.invalidate_wcs_mtime()
+                    return got
+                with mock.patch.object(rt, "_look", meanwhile):
+                    rt._wcs_from_file()
+                rt._wcs_from_file()
+                self.assertEqual(rt.wcs_cache[0]["x"], 8.0 if way == "our own write" else 1.0)
 
     def test_rows_read_for_another_connection_are_none_of_this_one(self):
         """The same INI, another LinuxCNC: what was read of the file before
@@ -486,7 +517,7 @@ class TestPollStatus(unittest.TestCase):
                 stat = self._stat()
                 stat.ini_filename = "/m.ini"
                 rt = _runtime(stat=stat)
-                rt._in_cycle, rt.resolve_var_file_path = (lambda: True), lambda: self.var
+                rt._in_cycle, rt.resolve_var_file_path = (lambda: threading.current_thread() is threading.main_thread()), lambda: self.var
                 rt.wcs_cache[0]["x"] = 1.0
                 self._var(77.0)
                 old = threading.Thread(target=rt.seed_wcs_cache, daemon=True)
@@ -507,6 +538,7 @@ class TestPollStatus(unittest.TestCase):
                 self.assertTrue(ended.wait(5))
                 if way == "seed":
                     old.join(5)
+                self.assertEqual((rt.wcs_cache[0]["x"], rt._wcs_var_file_mtime), (22.0, self.at), "and after it")
                 for _ in range(20):
                     rt._wcs_from_file()
                     self.assertEqual((rt.wcs_cache[0]["x"], rt._wcs_var_file_mtime), (22.0, self.at))

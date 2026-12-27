@@ -8584,6 +8584,8 @@ def _coord_config(conn: Optional[Link]) -> Dict[str, Any]:
     if cur is not None and cur["seq"] == seq:
         return cur
     cfg = _coord_config_unread(seq)
+    if conn is not None and conn is not current_link():
+        return cfg      # gone: its INI is opened no more, and nothing is kept in place of the next one's
     path = None
     try:
         path = _link_const(conn, "ini_filename")
@@ -9007,7 +9009,7 @@ async def _coord_read_attempt(conn: Link, rows: Iterable[int], deliberate: bool,
         return False, "Coordinates not confirmed — no full read here"
     else:
         return False, COORD_TXT_UNKNOWN
-    cfg = _coord_config_kept(conn)      # the command's facts; of a connection that is gone none, and no file
+    cfg = _coord_config(conn)
 
     def _standing_at() -> Tuple[Optional[str], Tuple[float, ...], Tuple[int, ...], Any]:
         # one poll says all four: standing, where, the axes, the fixture
@@ -9386,7 +9388,7 @@ async def _coord_touchoff_admission(conn: Link, route: str, p: int, values: Mapp
     writes (3b-2 A)."""
     if route != "plane" and not 1 <= p <= 9:
         return f"Active fixture index {p} out of range", None, False
-    cfg = _coord_config_kept(conn)
+    cfg = _coord_config(conn)
     path = _coord_path()
     need = _coord_need_touchoff(route, p)
     seq = conn.seq
@@ -17926,6 +17928,11 @@ def _reserved_fixture_heal_tick(st, polled_link: Optional["Link"] = None) -> Non
         return
     if _due_refusal(owner, still=True) is not None:
         return                 # not begun at an error: due again once the controller rests
+    # the heal judges on them, on this Link and in no thread: asked for beside
+    # the cycle here, and not begun before they are all in memory
+    _decl_facts()
+    if None in (_kins_decl_cache, _coord_without_homing_cache, _spindle_before_homing_cache, _joint_jog_cache):
+        return
     try:
         _reserved_heal_task = asyncio.get_running_loop().create_task(_reserved_fixture_heal(current_link()))
     except RuntimeError as exc:  # no loop — should not happen in the status loop

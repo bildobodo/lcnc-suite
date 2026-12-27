@@ -945,8 +945,8 @@ class StatusRuntime:
         Adopt its new mtime so the next poll does not reseed all nine axis
         rows from disk — those disk rows are the shutdown-stale values and
         would clobber a row the gateway seeded from the live datum."""
-        self._wcs_var_file_mtime = at
         with self._var_lock:
+            self._wcs_var_file_mtime = at
             if at is not None and self._var_ahead is not None:
                 # our write carries the file's old rows on: still behind
                 self._var_ahead = (at, *self._var_ahead[1:])
@@ -1244,16 +1244,20 @@ class StatusRuntime:
             return
         # (the time known brings no rows — and stands for the one a take-over
         # could not read)
-        self._put_wcs_rows(got.value[1], got.value[0], asked[1], conn)
+        self._put_wcs_rows(got.value[1], got.value[0], asked[1], conn, known)
 
-    def _put_wcs_rows(self, rows: Dict[str, float], at: Optional[float], epoch: int, conn: int) -> None:
-        """The rows of the file of the time `at`, asked for in `epoch`, and
-        that time: both, or neither once the connection `conn` they were read
-        for is another's."""
+    def _put_wcs_rows(self, rows: Dict[str, float], at: Optional[float], epoch: int, conn: int,
+                      known: Optional[float]) -> None:
+        """The rows of the file of the time `at`, asked for in `epoch`: none
+        once the connection `conn` they were read for is another's. The time
+        too, in the same step — unless the one `known` at the question is no
+        longer the one known: our own write or a forced read said another
+        meanwhile, and that one stands."""
         with self._var_lock:
             if conn != self._var_path_epoch:
                 return
-            self._wcs_var_file_mtime = at
+            if self._wcs_var_file_mtime == known:
+                self._wcs_var_file_mtime = at
             ahead = self._var_ahead
             if ahead is not None and at is not None:
                 if ahead[0] is None:
@@ -1269,7 +1273,7 @@ class StatusRuntime:
     def seed_wcs_cache(self) -> None:
         """Re-read the WCS cache from the var file. Safe to call repeatedly."""
         try:
-            conn = self._var_path_epoch     # before the path: that is the connection's
+            conn, known = self._var_path_epoch, self._wcs_var_file_mtime     # before the path: that is the connection's
             var_file = self.resolve_var_file_path()
             if not var_file:
                 return
@@ -1278,7 +1282,7 @@ class StatusRuntime:
                 at = os.path.getmtime(var_file)     # before the rows: a file written meanwhile is read again
             except OSError:
                 at = None
-            self._put_wcs_rows(read_var_file(var_file, set(_WCS_VARS)), at, epoch, conn)
+            self._put_wcs_rows(read_var_file(var_file, set(_WCS_VARS)), at, epoch, conn, known)
         except Exception as e:
             _trace.emit("wcs.seed_cache_failed", level="warn",
                         exc=type(e).__name__, msg=str(e))

@@ -478,6 +478,20 @@ class TestAfterANewConnection(unittest.TestCase):
                     self.assertEqual(said.exception.status_code, 404)
                 self.assertEqual(threads, [False])
 
+    def test_a_connection_that_is_gone_has_its_ini_opened_no_more(self):
+        """A coordinate read goes on for the one it began with; what it finds
+        is not kept in place of the new one's either."""
+        with made(_Ask) as case:
+            gone = gateway.link()
+            current().stat.ini_filename = "/m.ini"
+            publish(current().stat, case.cmd)
+            case.enterContext(mock.patch.object(gateway, "_ini_open", TestTheInstallationsFacts.Ini))
+            kept = gateway._coord_config(gateway.link())
+            self.assertEqual((kept["unit_mm"], gateway._coord_cfg is kept), (1.0, True), "the case")
+            with mock.patch.object(gateway, "_ini_open", side_effect=AssertionError("opened")):
+                self.assertEqual(gateway._coord_config(gone), gateway._coord_config_unread(gone.seq))
+            self.assertIs(gateway._coord_cfg, kept)
+
     def test_the_kinematics_for_the_readers_pins(self):
         """… and for the connection that stands when they are named."""
         with made(_Ask) as case:
@@ -603,9 +617,10 @@ class TestNoCoroutineAsksAFile(unittest.TestCase):
                 yield getattr(node.func, "id", None) or getattr(node.func, "attr", None)
             todo.extend(ast.iter_child_nodes(node))
 
-    #: no command, and yet in memory: the poller's own asks are answered from memory (_reads_ini_here), and what it
-    #: has planned or a command has begun goes on with facts it read, on the same connection or not at all
-    FOLLOW = {"_status_poller", "status_loop", "_reserved_fixture_heal", "_rfl_sequence", "_comp_watch"}
+    #: no command, and yet in memory: the status cycle's asks are answered from there (_reads_ini_here), the heal is
+    #: planned once they are, and run from line goes on with its command's, on its Link or not at all (_pinned_link)
+    FOLLOW = {("_status_poller", "_reserved_fixture_heal_tick"), ("_status_poller", "_sl_tick"), ("status_loop", "_probe_state_for"),
+              ("_reserved_fixture_heal", "_reserved_heal_check"), ("_rfl_sequence", "_rfl_entry_reached")}
 
     @classmethod
     def KEPT_OR(cls, calls):                                    # noqa: N802
@@ -637,8 +652,8 @@ class TestNoCoroutineAsksAFile(unittest.TestCase):
         while more:
             more = {c for n in commands for c in coroutines.get(n, ()) if c in coroutines} - commands
             commands |= more
-        cold = {(n, c) for n, called in coroutines.items() if n not in commands | self.FOLLOW for c in called & self.KEPT_OR(calls)}
-        self.assertEqual(cold, set(), "outside a command nothing is sure to be kept")
+        cold = {(n, c) for n, called in coroutines.items() if n not in commands for c in called & self.KEPT_OR(calls)}
+        self.assertEqual(cold, self.FOLLOW, "outside a command nothing is sure to be kept")
         found = {(node.name, name) for tree in trees.values() for node in ast.walk(tree) if isinstance(node, ast.AsyncFunctionDef)
                  for name in self.calls(node) if name in asks}
         self.assertEqual(found, self.NAMED, "a coroutine asks through _beside")

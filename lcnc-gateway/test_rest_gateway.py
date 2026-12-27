@@ -800,6 +800,8 @@ class TestNotDue(unittest.TestCase):
         for name, value in change.items():
             setattr(self.st, name, value)
 
+    HEAL_FACTS = ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache", "_joint_jog_cache")
+
     def test_the_heal(self):
         began = []
 
@@ -807,7 +809,8 @@ class TestNotDue(unittest.TestCase):
             began.append(self.clock[0])
         for name, value in (("_reserved_heal_checked", True), ("_reserved_heal_pending", 7),
                             ("_reserved_heal_inflight", False), ("_reserved_heal_last_try", 0.0),
-                            ("_reserved_heal_task", None), ("_reserved_fixture_heal", heal)):
+                            ("_reserved_heal_task", None), ("_reserved_fixture_heal", heal),
+                            *((fact, {}) for fact in self.HEAL_FACTS)):
             p = mock.patch.object(gateway, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -816,7 +819,8 @@ class TestNotDue(unittest.TestCase):
         async def ticks(seconds):
             for _ in range(int(seconds * 10)):
                 self.clock[0] += 0.1
-                gateway._reserved_fixture_heal_tick(st)
+                with mock.patch.object(gateway, "_decl_facts", dict):
+                    gateway._reserved_fixture_heal_tick(st)
                 await asyncio.sleep(0)
         with mock.patch.object(gateway.time, "monotonic", lambda: self.clock[0]):
             for name, change, _why in self.UNREST:
@@ -825,6 +829,10 @@ class TestNotDue(unittest.TestCase):
                     asyncio.run(ticks(11))
                     self.assertEqual(began, [])
             self.rest({})
+            for fact in self.HEAL_FACTS:        # it would open the INI on the loop for one that is not there
+                with self.subTest(fact), mock.patch.object(gateway, fact, None):
+                    asyncio.run(ticks(0.2))
+                    self.assertEqual(began, [])
             asyncio.run(ticks(0.2))
             self.assertTrue(began, "due again")
 
