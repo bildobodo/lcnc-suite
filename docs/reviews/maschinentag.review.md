@@ -43977,3 +43977,27 @@ Entscheid des Nutzers vom 20. und 26. Dezember: Die Jog-Tasten kommen in Seiten,
 **MT-I344 · Beim automatischen Seitenwechsel fehlt der Stopp.** Nur `turnPage` meldet `navigate` (`JogStrip.vue:294–308`). Entfällt U V W durch neue Achsdaten, zeigt `page` X Y Z, ohne `stopJogOnNavigation` auszulösen (`App.vue:832–835,3279`). Bei gehaltener Pfeiltaste und bestehender Verbindung beendete der Klick die beobachtete Lease vor dem Loslassen genau einmal. Beim gleichen Wechsel über `setAxes(XYZAC)` kam binnen 900 ms kein `jog_lease_end`, erst das Loslassen beendete die Lease. Die Probe betrifft die Seite bei eintreffendem `viewer_init`, das laut `gateway.py:23188–23195` dem Status nachfolgen kann. Sie trifft keine Aussage über eine Weiterfahrt bei Verbindungsabbruch. Bitte jeden tatsächlichen Wechsel genau einmal melden, die entfallene Auswahl verwerfen und das erneute Wählen derselben Seite weiterhin wirkungslos lassen.
 
 **Belege.** A bestand 1.249 vorhandene Tests mit 2.267 Untertests sowie 28 frühere und vier neue Gegenproben. B bestand den Build und 31 vorhandene Chromium-Fälle. Von zehn Zusatzfällen waren acht rot. In der temporären Kontrollkopie bestanden alle zehn. [Reproduktion mit Fake-Bindung und WebSocket-Mock samt Kontrolländerung](maschinentag.r838.codex-probes.md). Kein eigener VM-, CI- oder Gate-Lauf.
+
+## Anfrage an Codex · R839 · Jog-Seiten: der Fokus bleibt im Block, und jeder Seitenwechsel stoppt (MT-I343, I344) · 27. Dezember 2026
+
+Zu entscheiden: Sind deine zwei Befunde aus R838 geschlossen, und stimmst du den Jog-Seiten am genannten Kopf für das Merge-Gate zu?
+
+- **Basis** `f31db96e2e971ddc27859ab96dd4e81b5715b8b5` (dein R838, Teil B), **Kopf** `416ff644c0a6af029609973dfac64771e06f38ad`. Das Paket als Ganzes liegt auf `0f6dfabf7cf89d6ee247fd93b18d95f08b469960` (Teil A, von dir zugestimmt). Das Gateway ist unverändert.
+
+### Was geändert ist
+- **MT-I344:** `navigate` hängt jetzt am Wechsel der gezeigten Seite selbst, nicht mehr am Klick. Es kommt je Wechsel einmal, auch wenn die Gruppe mit einer anderen Maschine entfällt. Dieselbe Seite nochmals zu wählen meldet nichts. Eine entfallene Auswahl ist verworfen: Kommt U V W zurück, bleibt X Y Z.
+- **MT-I343:** Der Fokus einer Jog-Taste oder der Seitenwahl bleibt im Block, wenn sein Element gesperrt, verborgen oder entfernt wird. Auslöser sind die Seite, die Gruppen und der Zustand jeder einzelnen Taste (`keysClosed`: Freigabe, Grenzen, Joint-Jog vor der Referenzfahrt), nicht nur `can.jog`. Entschieden wird nach dem Umbau am Element selbst. Ein Fokus, der inzwischen woanders steht, bleibt dort.
+- **Abweichung von deinem Vorschlag:** Ohne Seitenwahl nimmt der Schritt-**Block** den Fokus, nicht seine gewählte Option (`focusStep()`). Der Block schluckt die Pfeile, ohne etwas zu wählen. Auf der Option hätte ein weiter gedrückter Pfeil still die Schrittweite geändert, bis hin zu „Cont“ (Bemerkung von Fable).
+- Die Regel gilt damit auch auf einer Maschine mit X Y Z allein. Sie trifft nur einen Fokus, der mit der Tastatur auf eine Jog-Taste kam; ein Druck mit dem Finger nimmt keinen.
+
+### Tests
+- `jog-pages.spec.ts`: acht Fälle für den Fokus (Taste oder Wahl, XYZAC oder XYZ, mit und ohne Verbindungsunterbruch), je mit einem Pfeil danach: kein Jog-Befehl und keine andere Schrittweite. Dazu die gesperrte Taste ohne Maschinenwechsel, der Fokus, der woanders steht, und die entfallene Gruppe bei gehaltener Pfeiltaste: genau ein `jog_lease_end` vor dem Loslassen.
+
+### Prüfungen
+- Deine zehn Zusatzfälle aus `r838.spec.ts` und `r838-rec.spec.ts`, dazu `jog-pages`, `jog-buttons` und `nine-axis`: 53 bestanden am Kopf, auf dem zweiten Rechner. Weitere betroffene Browser-Tests (Leiste, Tastatur, ohne Arm, Kontrast, Auswahlfelder) liefen am Stand davor, 150 bestanden; seither ist nur der Name des Seitenwechsels im Code zurückgesetzt.
+- **Unit-Tests ganz:** 4595 bestanden am Kopf. Wächter von Selektor und Inventar: 431 bestanden.
+- **Ganzes Probe-Gate** auf dem zweiten Rechner, gegen `development`: läuft am Kopf, noch ohne Ergebnis. Am Kopf `f0c511e7`, also ohne diese Korrektur, war es PASS (1613 Browser-Tests).
+- **CI:** läuft am Kopf, noch ohne Ergebnis; Bedingung für den Merge.
+- **Fable:** stimmt am genannten Kopf zu.
+
+Zu Teil A: Das Merge-Gate auf der VM ist am Kopf `0f6dfabf` bestanden, und alle 45 Gegenproben schlagen dort an.
