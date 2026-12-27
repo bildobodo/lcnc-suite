@@ -1403,6 +1403,35 @@ class TestTheMachineAtEachStep(_Spin):
                         rb = gateway._run_basis
                         self.assertEqual(rb and (rb["state"], rb["refused"]), ("unsent", "text") if out or "no spindle" in when else None)
 
+    def test_an_interpreter_busy_at_the_record_starts_nothing(self):
+        """Codex R851 MT-I369: the last reading of the text fell away with the
+        record, and the write saw the interpreter idle again."""
+        for way in ("direct", "retract"):
+            for spindle in (True, False):
+                with self.subTest(way=way, spindle=spindle):
+                    self.doCleanups()
+                    self.setUp()
+                    self.st.position = (0.0,) * 9
+                    if not spindle:
+                        real_start = self.start
+                        self.start = lambda action, spindle_dir=None, spindle_speed=None, **over: real_start(action, **over)
+                        self.addCleanup(lambda: vars(self).pop("start", None))
+                    begin, real = self.prepare(way), gateway._begin_run_basis
+
+                    async def busy(*a, real=real, **k):
+                        self.st.interp_state = linuxcnc.INTERP_READING
+                        try:
+                            return await real(*a, **k)
+                        finally:
+                            self.st.interp_state = linuxcnc.INTERP_IDLE
+                    gateway._run_basis = None
+                    with mock.patch.object(gateway, "_begin_run_basis", busy), \
+                            mock.patch.object(self, "prepare", lambda _w, b=begin: b):
+                        r = self.run_with(way)
+                    self.assertEqual((r["ok"], self.sent), (False, [FWD, OFF] if spindle else []), r)
+                    self.assertIn(gateway._STEP_STATE_CHANGED, r["error"])
+                    self.assertIsNone(gateway._run_basis)
+
     def test_a_new_preview_of_the_same_text_is_no_other_program(self):
         for way in ("direct", "retract"):
             with self.subTest(way=way):

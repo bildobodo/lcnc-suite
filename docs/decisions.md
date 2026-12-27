@@ -13668,6 +13668,8 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 
 **The confirmed text to the last** (Codex R850). Both ways read the program's file again before a spindle is started and at the start's record. Another text counted there as a preview that does not fit, and the consent to start unchecked covers that. But the line, the tool and the entry were read from the confirmed text. So a run from line carries its fingerprint, and another text, or one that was not read, starts nothing: a spindle it turned on goes off again. A new preview of the same text may still be accepted unchecked. A normal start is not bound this way: it runs from the top whatever is loaded, and says so.
 
+**No start without its record** (Codex R851). The record is taken only when the interpreter reads idle. Read busy for that one moment and idle again at the write, a start went out with no record: the last reading of the text and the start question fell away with it, for Cycle Start too. Such a start is now refused with "Machine state changed — press again". A step in a paused program has no record of its own and keeps the run's.
+
 **What is not held.** The stored values of a work system that is not active yet: LinuxCNC names only the active one's. Changed before the entry line switches to it, they are what the program would meet in a plain start too.
 
 A measurement routine of one's own must leave the work frame as it found it: ends it in another fixture, with a G92, a rotation or another program unit, the run stops behind it. The shipped routines touch the tool and its length alone.

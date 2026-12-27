@@ -7260,7 +7260,7 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
     idle): this poll must show the interpreter idle WITHOUT a pause, else —
     a failed poll too — the start is refused before AUTO (_WriteRefused,
     nothing written). None: the callers without a branch (a program start)
-    — the rule above."""
+    — the rule above; no record then refuses the start (_cmd_blocking)."""
     global _run_basis, _run_seq
     if intent == "continue":
         return None
@@ -8102,6 +8102,12 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
         run_basis = await _begin_run_basis(_auto_start_line(args),
                                            step=args[0] == getattr(linuxcnc, "AUTO_STEP", None),
                                            intent=run_intent)
+        if run_basis is None and start_ctx is not None:
+            # a start without its record was asked nothing: the interpreter was
+            # busy for that one read, and idle again at the write's (Codex R851
+            # MT-I369). A step in a pause comes without a start context.
+            _trace.emit("run_basis.no_record", level="warn", action=start_ctx.action)
+            raise _WriteRefused(_STEP_STATE_CHANGED)
         if run_basis is not None and start_ctx is not None:
             # the start question at the record (start message, R502
             # MT502-01): the same rule on the record's own verdict; a start
@@ -8113,7 +8119,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
                 return (orig_admit() if orig_admit is not None else None) or _start_write_term(start_ctx, run_basis)
             admit = _fenced_admit
         else:
-            start_ctx = None   # no new run: nothing to decide, no fence
+            start_ctx = None   # a step in a pause, no new run: nothing to decide, no fence
     try:
         if claim is None and kind:
             async with _file_turn(_get_source_lock()):

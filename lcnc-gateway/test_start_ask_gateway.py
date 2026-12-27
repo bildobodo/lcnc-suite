@@ -286,6 +286,27 @@ class TestTheRecordAndTheWrite(StartAskBase):
         self.assertEqual(self.autos(), [])
         self.assertEqual((gateway._run_basis["state"], gateway._run_basis["refused"]), ("unsent", "ask"))
 
+    def test_an_interpreter_busy_at_the_record_starts_nothing(self):
+        """Codex R851 MT-I369: read busy once, idle again at the write — the
+        start went out without its record and without the question."""
+        real, st = gateway._begin_run_basis, current().stat
+        for state in (linuxcnc.INTERP_READING, linuxcnc.INTERP_WAITING):
+            for version in (10, 11):
+                with self.subTest(state=state, version=version):
+                    async def busy(*a, version=version, state=state, **k):
+                        self.publish(version)
+                        st.interp_state = state
+                        try:
+                            return await real(*a, **k)
+                        finally:
+                            st.interp_state = linuxcnc.INTERP_IDLE
+                    self.publish(10)
+                    gateway._run_basis = None
+                    with unittest.mock.patch.object(gateway, "_begin_run_basis", busy):
+                        r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
+                    self.assertEqual((r["ok"], r["error"]), (False, gateway._STEP_STATE_CHANGED))
+                    self.assertEqual((self.autos(), gateway._run_basis), ([], None))
+
     def test_a_change_just_before_the_write_thread_asks_at_the_write(self):
         real = gateway._start_admit
         calls = {"n": 0}
