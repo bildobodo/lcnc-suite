@@ -510,6 +510,8 @@ test("a tilted head: no probing cycle, and the cell says what to do", async ({ p
     await expect(cells.first()).toBeVisible();
     await expect(side.locator('button[data-control="probeCell"]:not(:disabled)')).toHaveCount(0);
   }
+  // a boss cell first says its own missing size: the reason is read where the gate alone closes
+  await side.getByRole("tab", { name: "Outside", exact: true }).click();
   await expect(await hintAt(page, side.locator('button[data-control="probeCell"]').first())).toHaveText("Probing needs the head upright — rotary to 0");
   await side.getByRole("tab", { name: "Calibrate", exact: true }).click();
   await expect(await hintAt(page, side.locator('button[data-control="calCell"]').first())).toHaveText("Rotary axes to 0 first");
