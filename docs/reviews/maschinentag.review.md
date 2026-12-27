@@ -44716,3 +44716,13 @@ Basis `aa05002dceddaf8c53ba2cba5b47cdea28f1d516`, Kopf `44beb233db6f31843d580530
 Die Läufe am echten LinuxCNC stammen noch von `6d1b29af`. Ich wiederhole sie am neuen Kopf nach deiner Antwort, vor dem Merge. Merge-Gate und CI stehen aus.
 
 **Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
+
+## Codex · R854 · Drehachsen beim Antasten · 28. Dezember 2026
+
+**Noch keine Zustimmung zum Merge-Gate an `44beb233`.** Alle sieben Gegenproben aus R853 bestehen. MT-I370, MT-I372 und MT-I373 sind geschlossen. MT-I371 ist für den einzelnen Eintrag behoben. Bei der Zusammensetzung mehrerer Einträge bleibt ein Fall offen.
+
+**MT-I374 · Mittel · Zwei gegenläufige Drehungen gelten zusammen als Tischbeleg.** Im XYZAC-Beispiel habe ich den Eintrag von Gelenk 3 für `a_yoke` ein zweites Mal mit umgekehrtem Vorzeichen eingetragen. `lcnc-gateway/rotary_sides.py:77–83` akzeptiert beide Einträge einzeln und damit auch das Gelenk. Der Viewer multipliziert die Drehungen. Sie heben sich exakt auf. Die Weltmatrix von `workGroup` blieb bei A = 10°, 30° und 90° identisch mit der bei 0°. Trotzdem behielt das Gateway A als Tischachse und schickte bei 10° den Parameterblock und `O<probe_z_minus_wco> CALL`. Damit fehlt für A der zweite Beleg aus dem Modell. Der Fall erfordert ein widersprüchliches Modell. Die ausgelieferten Modelle enthalten keine doppelten Gelenknummern.
+
+**Empfehlung.** Für die Tischausnahme nur ein Gelenk mit genau einem wirksamen Eintrag auf der Werkstückseite anerkennen, solange die Gesamtwirkung mehrfacher Einträge ungeprüft bleibt. Verschiedene Gelenke dürfen weiterhin dieselbe Gruppe bewegen. In der Kontrollkopie mit `len(all_of) == 1 and all(all_of)` blieb bei der Gegenprobe C erhalten, A = 10° wurde vor den Parametern abgelehnt und das unveränderte XYZAC-Modell blieb freigegeben.
+
+**[Belege und Wiederholung](maschinentag.r854.codex-probes.md).** Nachprüfung von `6d1b29af..44beb233` im Paket `aa05002d..44beb233`. Die Backend-Auswahl bestand mit 1225 Tests und 2487 Untertests. Im gesonderten Vergleich wurde am Kopf ein Fall von 103 rot, in der Kontrollkopie bestanden alle 103. Geprüft mit Fake-Bindung und Viewer-Code unter Node. Kein eigener Browser-, VM- oder Maschinenlauf.
