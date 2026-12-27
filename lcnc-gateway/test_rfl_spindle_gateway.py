@@ -157,6 +157,17 @@ class TestEndedBetween(_Spin):
             self.assertFalse(self.book.watching(self.link.seq), "the stop was seen")
             self.assertIsNone(self.book.shown())
 
+    def test_a_pause_leaves_it_to_the_one_who_took_it(self):
+        """The pause flag up refuses the start, not this stop — that another
+        write took the spindle meanwhile does (Codex R840 MT-I348)."""
+        for way in self.each():
+            self.refuse_auto()
+            pause = self.at_spindle
+            self.at_spindle = lambda pause=pause: pause() or self.book.takeover(self.link.seq)
+            self.go(way)
+            self.assertTrue(self.st.paused)
+            self.assertEqual(self.sent, [FWD])
+
     def test_a_disarm_at_the_auto_write(self):
         # nothing of this client's goes out any more — the stop is no such write
         def refusal(call=(), job=None):
