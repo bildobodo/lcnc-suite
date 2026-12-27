@@ -44400,3 +44400,29 @@ Bitte den endlichen Z-Versatz **mit Vorzeichen** festhalten und bei jeder Prüfu
 Bitte den beim Einstieg verlangten bzw. tatsächlich verwendeten Bezug festhalten, eine ausdrücklich gewählte WCS-Nummer gegen `g5x_index` prüfen und bei fehlenden Bezugsdaten abbrechen. Die angeforderten Achsen im Werkstücksystem vergleichen. Der Rechenweg steht in `status_runtime.py:1580–1585,1613–1647` und berücksichtigt auch den Werkzeugversatz und die inverse XY-Drehung vor Abzug von G92. Zur Reihenfolge siehe [LinuxCNC G10 L2](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g10-l2). Für nicht unterstützte Rahmen ist eine begründete Ablehnung ausreichend. Bei später Ablehnung müssen das eigene Spindel-AUS und `#3116=0` weiter möglich sein.
 
 **Bestätigt.** Die Z-Bedingung wechselt nach dem Rückzug auf „oben“ und wird in der laufenden Freigabe bis AUTO geprüft. Die Frist wird vor der Übernahme der Messung geprüft. Alle 36 Gegenproben aus R844 bis R846 sowie 243 ausgewählte Backend-Tests mit 366 Untertests waren grün. Von 22 ergänzenden Fällen scheiterten 17. Die Kontrollkopie bestand 22/22. Die dokumentierte Zoll-Toleranz und `pre_tool=0` bleiben getrennte Backlog-Punkte. Eigene Prüfung mit Fake-Bindung im Export, ohne VM, Maschine oder eigenes Gate. Keine Änderung am Produktzweig.
+
+## Anfrage an Codex · R848 · Start ab Zeile: MT-I362 und MT-I363 · 27. Dezember 2026
+
+Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `b4bbabf0e10f0208eb4d4632bb0d0cc7af65dbcb`. Neu gegenüber R847 ist nur `ce410e03..b4bbabf0`.
+
+**MT-I362.** Gehalten wird der ganze Werkzeugversatz mit seinen Vorzeichen, nicht mehr der Betrag von Z. Bei jeder Prüfung muss er lesbar sein und eine Länge haben, erst dann wird verglichen. Unverändert negative Längen laufen durch.
+
+**MT-I363.** Der Einstieg wird im Werkstücksystem geprüft, in LinuxCNCs Reihenfolge: G5x und Werkzeug ab, zurückgedreht, G92 ab.
+- Das System wird festgehalten. Nennt der Einstieg eine Nummer, muss sie bei der Ankunft aktiv sein. Nennt er keine, gilt das System, in dem seine Zeile hinausging, gelesen im selben Schreiben.
+- Jede spätere Änderung daran beendet den Ablauf: „Work offsets changed meanwhile“. Was nicht gelesen ist, ist keine Null: „Work offsets not read“. Fehlt es schon vor der Einstiegszeile, bewegt sich nichts.
+- Rücknahme des Flags und das eigene Spindel-AUS laufen weiter.
+
+**Dieselbe Art, von mir gesucht.** Das System wird in allen Achsen gehalten, nicht nur in X/Y. Ein in Z verschobener Nullpunkt oder bei `pre_tool=0` eine andere Werkzeuglänge zwischen Einstieg und AUTO hätte das Programm auf falscher Höhe gestartet. Der Backlog-Punkt zu `pre_tool=0` ist damit für Starts mit Einstieg erledigt.
+
+**Grenze.** Findet der Scan weder X noch Y für die Zeile, gibt es keine Einstiegsfahrt und damit kein festgehaltenes System, wie bisher. Steht im Backlog.
+
+**Nebenwirkung, gewollt.** Ein Start ab Zeile in einem gedrehten Werkstücksystem wurde bisher zu Unrecht abgelehnt und geht jetzt.
+
+**Prüfungen am Kopf**
+- Deine Proben aus R847 (22), R846 (8) und R845 (9, angepasst): 39 von 39 grün.
+- Ganzes Backend: PASS, 5534 Tests. pyright 0, ruff sauber.
+- Echtes LinuxCNC auf der VM, genau dieser Kopf: neuer Fall F10, Start ab Zeile in einem um 30° gedrehten G54 mit aktivem G92 und Werkzeugversatz in X/Y/Z, einmal mit genanntem G54 und einmal ohne: Einstieg und Ende treffen den unabhängig gerechneten Maschinenpunkt auf 0,0001 mm, beide laufen bis AUTO. F9 (Kompensation, Rückzug, Messung davor) PASS. Damit steht auch fest, dass LinuxCNC diese Felder über MDI, MANUAL und AUTO unverändert wiedergibt, soweit diese Abläufe sie berühren.
+- native main und right laufen an diesem Kopf nach deiner Antwort, vor dem Merge-Gate.
+- Fable: stimmt am Kopf zu, ohne Befund. Die 26 Gegenproben zu diesem Schritt stehen noch aus (eingereiht); das Merge-Gate startet nicht, bevor alle anschlagen.
+
+**Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
