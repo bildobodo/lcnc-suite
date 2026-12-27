@@ -5,6 +5,7 @@ import { PROFILES, VIEWPORTS, openLayout } from './layout-fixtures';
 import { readFileSync } from 'node:fs';
 import { PROBE_FALLBACK, calibrationVarMap, probeVarMap, surfaceVarMap } from '../src/probeVars';
 import type { ProbeDefaults } from '../src/defaults';
+import { GATE_NAMES } from '../src/permissions';
 
 // A probe button sends its routine with the panel's values (test strategy
 // step 2, Codex R251): no spec ever pressed one — every probe on every
@@ -68,6 +69,24 @@ for (const form of FORMS) {
     expect((await sent()).filter(c => c.cmd === 'mdi'), `${form.sub}: no client-built line`).toEqual([]);
   });
 }
+
+test("with the table turned a held probe button still sends its routine", async ({ page }) => {
+  // the page's own gate for the job is the probing cycle's, not the measurement's
+  await openLayout(page, PROFILES[0]!, VIEWPORTS.find(v => v.name === 'desktop')!);
+  const side = page.locator('.sidePane');
+  await side.getByRole('tab', { name: 'Probing', exact: true }).click();
+  await side.getByRole('tab', { name: 'Outside', exact: true }).click();
+  await ctl({ op: 'status_delta', data: { table_turned: true, permission_reasons: { toolMeasure: 'Rotary axes to 0 first' },
+    permissions: Object.fromEntries(GATE_NAMES.map(g => [g, g !== 'toolMeasure' && g !== 'pause' && g !== 'resume'])) } });
+  // the note is the sign that the page has this status
+  await side.getByLabel('Auto Zero', { exact: true }).locator('xpath=ancestor-or-self::label[1]').click();
+  await expect(side.locator('[data-note="table-turned"]')).toBeVisible();
+  const cell = side.getByRole('tabpanel').locator('.gridCell').first();
+  await expect(cell).toBeEnabled();
+  await ctl({ op: 'clearCmds' });
+  await hold(page, cell);
+  await expect.poll(async () => (await sent()).filter(c => c.cmd === 'probe_run').length, { message: 'one probe_run' }).toBe(1);
+});
 
 test("Surface: a held Start Scan sends the surface_scan_run job with the panel's numbers", async ({ page }) => {
   // The function inventory's F-SURFACE S1: the scan's values are the panel's

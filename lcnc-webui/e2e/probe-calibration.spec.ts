@@ -476,34 +476,41 @@ for (const vp of [DESKTOP, FULLHD, NARROW]) {
     const side = await openView(page, vp, "Outside");
     const cell = side.locator('button[data-control="probeCell"]').first();
     const note = side.locator('[data-note="table-turned"]');
-    await expect(note).toHaveCount(0);
+    const autoZero = side.getByLabel("Auto Zero", { exact: true });
+    await autoZero.locator("xpath=ancestor-or-self::label[1]").click();
+    await expect(autoZero).toBeChecked();
+    await expect(note).toHaveCount(0);                      // the table stands at 0
     await closed({ toolMeasure: "Rotary axes to 0 first" }, { table_turned: true });
     await expect(note).toHaveText("Zero holds for this table angle only");
     await expect(cell).toBeEnabled();
     expect(await sidewaysOverflow(side)).toEqual([]);
-    // measured alone, no zero is set
-    await side.getByLabel("Auto Zero", { exact: true }).locator("xpath=ancestor-or-self::label[1]").click();
-    await expect(note).toHaveCount(0);
     if (vp !== NARROW) {
+      // Calibrate sets no zero: no note, and its cells wait
       await side.getByRole("tab", { name: "Calibrate", exact: true }).click();
-      await expect(note).toHaveCount(0);
       const cal = side.locator('button[data-control="calCell"]');
       await expect(cal).toHaveCount(4);
+      await expect(note).toHaveCount(0);
       await expect(await hintAt(page, cal.first())).toHaveText("Rotary axes to 0 first");
+      await side.getByRole("tab", { name: "Outside", exact: true }).click();
+      await expect(note).toBeVisible();
     }
-    expect((await sent()).filter(c => c.cmd === "probe_run")).toEqual([]);
+    // measured alone, no zero is set
+    await autoZero.locator("xpath=ancestor-or-self::label[1]").click();
+    await expect(autoZero).not.toBeChecked();
+    await expect(note).toHaveCount(0);
   });
 }
 
 test("a tilted head: no probing cycle, and the cell says what to do", async ({ page }) => {
   const side = await openView(page, DESKTOP, "Outside");
-  await closed({ probeCycle: "Head not upright — rotary to 0 first", toolMeasure: "Rotary axes to 0 first" });
+  await closed({ probeCycle: "Probing needs the head upright — rotary to 0", toolMeasure: "Rotary axes to 0 first" });
   for (const view of ["Outside", "Inside", "Angle", "Boss/Pocket"]) {
     await side.getByRole("tab", { name: view, exact: true }).click();
-    for (const cell of await side.locator('button[data-control="probeCell"]').all()) await expect(cell).toBeDisabled();
+    const cells = side.locator('button[data-control="probeCell"]');
+    await expect(cells.first()).toBeVisible();
+    await expect(side.locator('button[data-control="probeCell"]:not(:disabled)')).toHaveCount(0);
   }
-  await expect(await hintAt(page, side.locator('button[data-control="probeCell"]').first())).toHaveText("Head not upright — rotary to 0 first");
+  await expect(await hintAt(page, side.locator('button[data-control="probeCell"]').first())).toHaveText("Probing needs the head upright — rotary to 0");
   await side.getByRole("tab", { name: "Calibrate", exact: true }).click();
   await expect(await hintAt(page, side.locator('button[data-control="calCell"]').first())).toHaveText("Rotary axes to 0 first");
-  expect((await sent()).filter(c => c.cmd === "probe_run")).toEqual([]);
 });

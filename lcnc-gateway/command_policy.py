@@ -553,7 +553,8 @@ _R_ROTARY_ZERO: Requirement = (lambda s: s.rotary_at_zero is True, ROTARY_FIRST)
 # head has to stand upright. How the TABLE stands is the operator's matter, the
 # zero holds for that angle (operator 2026-12-27). Which axes carry the table is
 # rotary_sides'.
-HEAD_NOT_UPRIGHT = "Head not upright — rotary to 0 first"
+#: said as what probing needs: a turned axis not proven a table's gets it too
+HEAD_NOT_UPRIGHT = "Probing needs the head upright — rotary to 0"
 _R_HEAD_READ: Requirement = (lambda s: s.head_upright is not None, ROTARY_NOT_READ)
 _R_HEAD_UPRIGHT: Requirement = (lambda s: s.head_upright is True, HEAD_NOT_UPRIGHT)
 
