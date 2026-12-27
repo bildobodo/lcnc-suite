@@ -215,6 +215,30 @@ class TestOneLinkOnePicture(unittest.TestCase):
         gateway._store_polled(stat, lambda: kept.append("its own"))
         self.assertEqual(kept, ["its own"])
 
+    def test_a_poll_reads_all_of_its_own_connection(self):
+        """Replaced at the poll itself: every field is still the polled one's,
+        the derived ones too, and its fixture row is not kept."""
+        self.addCleanup(swap_connection, None)
+        first, second = connection(0), connection(1)
+        ones, others = ({"speed": 0.0, "direction": 0, "brake": 0, "override": o, "override_enabled": e} for o, e in ((0.5, True), (0.9, False)))
+        for conn, joints, spindle in ((first, 3, ones), (second, 5, others)):
+            conn.stat.homed, conn.stat.joints, conn.stat.spindle = (1, 1, 1) + (0,) * 13, joints, (spindle,)
+        swap_connection(first)
+
+        def on_read(name):
+            if name == "poll":
+                swap_connection(second)
+                gateway._wcs_cache[0]["x"] = -9.0
+        polled = gateway._link
+        object.__setattr__(polled, "status", _Counted(raw_status(polled.status), on_read))
+        with patch.object(gateway, "_in_status_cycle", lambda: True):
+            status = gateway.poll_status()
+        self.assertIsNot(gateway._link, polled, "the case")
+        self.assertEqual((status.g5x_index, status.tool_number, status.enabled, status.estop, status.joint_pos[0]),
+                         (1, 4, True, False, 11.0))
+        self.assertEqual((status.homed, status.spindle_override, status.spindle_override_enabled), (True, 0.5, True))
+        self.assertEqual(gateway._wcs_cache[0]["x"], -9.0, "the next connection's row stands")
+
     def test_replaced_or_lost_in_a_later_part(self):
         with self.running():
             for part in ("_comp_ask_step", "_surface_step", "_preview_step", "_reserved_fixture_heal_tick", "_quiet_step"):

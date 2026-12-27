@@ -21,7 +21,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
-from link_fixture import connect_fake, current  # noqa: E402
+from link_fixture import connect_fake, current, writes_no_toolsetter_value  # noqa: E402
 from command_policy import COMMAND_GATES  # noqa: E402
 from test_button_gates import _Handlers, _payload, _run, controller_reads  # noqa: E402
 from command_policy import (  # noqa: E402
@@ -701,6 +701,7 @@ class TestAtTheWrite(_Writer):
                 self.assertEqual(self.names(), [])
 
     def test_cycle_start_and_step(self):
+        writes_no_toolsetter_value(self)       # the first thread is the first write's
         busy = {"cycle_start": "Machine busy — wait until it is idle",
                 "auto_step": "Program running — pause first to step"}
         for cmd in ("cycle_start", "auto_step"):

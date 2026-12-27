@@ -1307,14 +1307,14 @@ def _owned_store(what: str, owner: Optional[Link], store: Callable[[], None]) ->
     return stored
 
 
-def _store_polled(stat: Any, put: Callable[[], None]) -> None:
-    """Run `put` — what a poll of `stat` keeps beyond its own picture — only
+def _store_polled(stat: Any, store: Callable[[], None]) -> None:
+    """Run `store` — what a poll of `stat` keeps beyond its own picture — only
     while that is the published Link's shared channel (the comparison and the
     store in one step, as in _owned_store; the poller names the dropped
     cycle)."""
     with _link_lock:
         if _link is not None and _link.status is stat:
-            put()
+            store()
 
 
 def _own_link_current() -> bool:
@@ -4675,7 +4675,7 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     get_instance=lambda: _bound_instance,
     in_cycle=lambda: _in_status_cycle(),
     parameter_file=lambda ini_path: _parameter_file_of(ini_path),
-    store_polled=lambda stat, put: _store_polled(stat, put),
+    store_polled=lambda stat, store: _store_polled(stat, store),
     load_record_path=os.path.join(lcnc_paths.resolve()[0], LOAD_RECORD_NAME),
     # the program identity's first part (P2b-F1-1): this process's epoch
     epoch=_TRIP_EPOCH,

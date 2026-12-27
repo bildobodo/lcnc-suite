@@ -113,6 +113,7 @@ def running(log):
 class TestTheOrderOfArrival(_Right):
     def setUp(self):
         super().setUp()
+        link_fixture.writes_no_toolsetter_value(self)      # no door but the test's own
         self.enterContext(mock.patch.dict(gateway._clients))
         class Log(list):
             def append(_self, call):                       # noqa: N805 — the recorder's own list
@@ -1656,6 +1657,7 @@ class TestTwoPagesAtTheLock(_Wire):
         self.assertEqual([a for n, a, _k in self.cmd.calls if n == "mdi"], [])
 
     def test_a_program_that_goes_on(self):
+        link_fixture.writes_no_toolsetter_value(self)
         def follow(name, args):
             if name != "auto":
                 return {}

@@ -989,17 +989,18 @@ class StatusRuntime:
             return default
         return getattr(stat, attr, default)
 
-    def normalize_homed(self, homed_val, get: Optional[Callable[..., Any]] = None) -> Optional[bool]:
+    def normalize_homed(self, homed_val, safe_get: Optional[Callable[..., Any]] = None) -> Optional[bool]:
         """LinuxCNC homed confirmation. STAT.homed is a fixed-length tuple of int
         (one slot per possible joint, e.g. length 16); STAT.joints is the configured
         joint count. Slice to that count so unused slots don't drag homed False."""
-        return homed_of(homed_val, (get or self.safe_get)("joints", 0))
+        safe_get = safe_get or self.safe_get
+        return homed_of(homed_val, safe_get("joints", 0))
 
-    # `get`: the reader of ONE status image (the poll's); without it, of the
+    # `safe_get`: the reader of ONE status image (the poll's); without it, of the
     # connection there is now
-    def get_spindle_override(self, get: Optional[Callable[..., Any]] = None) -> Optional[float]:
-        get = get or self.safe_get
-        val = get("spindle_override", None)
+    def get_spindle_override(self, safe_get: Optional[Callable[..., Any]] = None) -> Optional[float]:
+        safe_get = safe_get or self.safe_get
+        val = safe_get("spindle_override", None)
         if val is not None:
             try:
                 result = float(val)
@@ -1008,7 +1009,7 @@ class StatusRuntime:
             except (TypeError, ValueError):
                 pass  # safe-silent: fallback chain handles below
 
-        spindles = get("spindle", None)
+        spindles = safe_get("spindle", None)
         if spindles is not None:
             try:
                 s0 = spindles[0]
@@ -1021,12 +1022,13 @@ class StatusRuntime:
 
         return None
 
-    def get_spindle_override_enabled(self, get: Optional[Callable[..., Any]] = None) -> Optional[bool]:
+    def get_spindle_override_enabled(self, safe_get: Optional[Callable[..., Any]] = None) -> Optional[bool]:
         """Spindle 0's override switch (M51): the spindle row's
         `override_enabled` — 2.9.4 has no `stat.spindle_override_enabled` (the
         read of that name always got its default True). None when unread:
         never "enabled" for missing data (the UI reads only `=== true`)."""
-        spindles = (get or self.safe_get)("spindle", None)
+        safe_get = safe_get or self.safe_get
+        spindles = safe_get("spindle", None)
         try:
             return bool(spindles[0]["override_enabled"]) if spindles else None
         except (IndexError, KeyError, TypeError):

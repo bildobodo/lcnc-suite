@@ -54,6 +54,7 @@ import unittest
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional
+from unittest import mock
 
 import linuxcnc
 
@@ -472,6 +473,13 @@ def swap_connection(conn: Optional[FakeConnection]) -> None:
     """Replace the connection NOW (mid-test — a reconnect, a revocation);
     the test's earlier connect_fake / disconnect restores at its end."""
     _install(conn)
+
+
+def writes_no_toolsetter_value(test) -> None:
+    """The loaded program is scanned and names none, and the booking is there:
+    a start, a step and a resume read no file before they go out."""
+    test.enterContext(mock.patch.object(gateway, "_ts_program_writes", frozenset))
+    test.enterContext(mock.patch.object(gateway, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
 
 
 _shown_numbers = itertools.count(1)

@@ -365,6 +365,13 @@ def _write_verify_blob(blob: bytes) -> str:
     return path
 
 
+def _forget_blob(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
 #: the `pinned` trace field, only on a pinned parse (a trace field: any value)
 _PINNED: Dict[str, Any] = {"pinned": True}
 
@@ -1378,6 +1385,7 @@ class BulkPipeline:
             # checked after it: the publication names exactly the text it was
             # parsed from, or none (Codex R17 XZ-07). Off the loop — a 44 MB
             # program hashes in ~0.2 s, the GIL released.
+            expected_ms = await asyncio.to_thread(self.expected_parse_ms, filepath)
             _mtime_at_parse, _source_at_parse = await asyncio.to_thread(_time_then_source, filepath)
             # ... and the load again after that await (MT-I29): a load
             # during the hash discards the job before its admission and its
@@ -1459,7 +1467,6 @@ class BulkPipeline:
             # (same STAT fields, ms apart — the drift edge's settle guard
             # absorbs that), the live kins type/frame the ctx carries, and
             # the fixture table + g92 the var-file patches were built from.
-            expected_ms = self.expected_parse_ms(filepath)
             # a niced parse (pinned, or a drift re-parse) gets the longer
             # stall leash and stays out of the duration history (P2a-3:
             # keyed on the priority, not on `pinned`)
@@ -1876,11 +1883,8 @@ class BulkPipeline:
             self.scheduled = None
             self.gcode_parse_proc = None
             self.inflight = None
-            if _verify_path:
-                try:
-                    os.unlink(_verify_path)
-                except OSError:
-                    pass
+            if _verify_path:        # last: the job is over whatever the disk does
+                await asyncio.shield(asyncio.to_thread(_forget_blob, _verify_path))
 
     # ---- surface / comp grid file loading ----
 

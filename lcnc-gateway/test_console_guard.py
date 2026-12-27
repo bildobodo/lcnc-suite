@@ -437,6 +437,14 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
                                              "_status_runtime.adopt_wcs_row"}, (put.lineno, calls))
         self.assertIn("_owned_store", funcs)
 
+    def test_what_a_poll_keeps_only_assigns(self):
+        """gateway._store_polled runs it under the lock too."""
+        tree = ast.parse((HERE / "status_runtime.py").read_text(), "status_runtime.py")
+        kept = [n.args[1] for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "self._store_polled"]
+        self.assertEqual([type(k) for k in kept], [ast.Lambda])
+        calls = {ast.unparse(c.func) for k in kept for c in ast.walk(k) if isinstance(c, ast.Call)}
+        self.assertEqual(calls, {"self.wcs_cache[ci].update"})
+
     def test_every_body_under_the_rows_lock_is_in_memory(self):
         """status_runtime's `_var_lock` is taken under _link_lock (M535's row):
         whoever holds it — the poll's thread too — reads no file, says nothing

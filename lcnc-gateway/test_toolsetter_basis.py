@@ -948,6 +948,30 @@ class TestBookingOnTheWire(_BasisCase):
     gateway's booking, published per connection — on its first frame and on
     every booking change, never on every frame."""
 
+    def test_the_first_booking_is_read_once(self):
+        """However many pages ask meanwhile — and a value booked while the
+        file is read stands: it is the newer one."""
+        reads, real, go = [], gateway._ts_file_values, threading.Event()
+
+        def slow(keys):
+            reads.append(1)
+            values = real(keys)
+            go.wait(5)
+            return values
+
+        async def begin():
+            gateway._ts_booking_for(gateway.ClientState(ip="t", ws=None, armed=True))
+            first = gateway._ts_fill
+            await asyncio.sleep(0.02)
+            gateway._ts_booking_for(gateway.ClientState(ip="u", ws=None, armed=True))
+            self.assertIs(gateway._ts_fill, first)
+            gateway._ts_book({3102: -170.0}, "applied")
+            go.set()
+            await first
+        with mock.patch.object(gateway, "_ts_file_values", slow), mock.patch.object(gateway, "_ts_fill", None):
+            _run(begin())
+        self.assertEqual((len(reads), self.origin(3102), self.value(3102)), (1, "applied", -170.0))
+
     def test_a_connection_gets_the_booking_first_and_then_only_on_a_change(self):
         client = gateway.ClientState(ip="t", ws=None, armed=True)
 

@@ -121,7 +121,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
             cmd.serial += 1
         calls = {n: seen(n, getattr(cmd, n)) for n in STARTS if hasattr(cmd, n)}
         gateway._cmd_lock = gateway._var_file_lock = gateway._source_lock = None
-        gateway._shared_status = starts._payload(inpos=True, current_vel=0.0)
+        gateway._shared_status = starts._payload(**{"inpos": True, "current_vel": 0.0, **getattr(case, "status", {})})
         with mock.patch.dict(gateway._clients, {811: page, 812: other}), mock.patch.object(CommandLock, "lent", lent), \
                 mock.patch.multiple(cmd, create=True, abort=getattr(cmd, "abort", aborted), **calls):
             page.armed_link = other.armed_link = gateway.link()
@@ -178,6 +178,18 @@ class TestAStopAtEveryDoor(unittest.TestCase):
         now = []
         doors = self.sweep(_Ask, lambda c: {"cmd": "mdi", "text": "#3009=3"}, held=held, before=before)
         self.assertEqual(now[0].reads, [(False, False)], f"the case: read at the last of {doors} doors")
+
+    def test_a_program_that_goes_on(self):
+        """A resume and a step out of a pause: the program may write the
+        toolsetter's values too, so they are read first — and a Pause or an
+        abort that comes in meanwhile is the newer word."""
+        def before(case):
+            st = current().stat
+            st.task_mode, st.interp_state, st.paused = linuxcnc.MODE_AUTO, linuxcnc.INTERP_PAUSED, True
+            case.status = {"task_mode": linuxcnc.MODE_AUTO, "interp_state": linuxcnc.INTERP_PAUSED, "paused": True}
+        for cmd in ("cycle_resume", "auto_step"):
+            with self.subTest(cmd=cmd):
+                self.sweep(_Ask, lambda c, cmd=cmd: {"cmd": cmd}, before=before)
 
     def test_a_program_start(self):
         """… and it leaves no run and no claim behind (Codex R827 Q1)."""
@@ -510,7 +522,8 @@ class TestNoCoroutineAsksAFile(unittest.TestCase):
     of them a thread, so the guard above never saw them)."""
     #: what asks a disk, by name
     FILES = {"_resolve_var_file_path", "resolve_var_file_path", "open", "getmtime", "getsize", "isfile", "isdir", "exists", "listdir", "scandir", "realpath", "makedirs",
-             "read_text", "read_bytes", "_ini_open", "_ini_file", "stat_file"}
+             "read_text", "read_bytes", "_ini_open", "_ini_file", "stat_file",
+             "unlink", "is_file", "is_dir", "rename", "mkstemp", "glob", "ini"}
     #: read once and kept, all of it before a command's own work (_command_facts) or at the start
     KEPT = {"_load_all", "_ini_config_of", "get_ini_config", "get_machine_limits", "_coord_instance", "get_nc_files_dir",
             "_decl_facts", "_kins_is_switchable", "_twp_capable", "_axis_joint_map", "_joint_jog_facts", "_servo_period",
@@ -547,7 +560,7 @@ class TestNoCoroutineAsksAFile(unittest.TestCase):
             more = {name for name, called in calls.items() if name not in asks and called & asks}
             asks |= more
         self.assertLessEqual({"get_tool_tbl_path", "_tool_owner", "_ts_file_values", "table_time"}, asks, "it finds what it is for")
-        found = {(node.name, name) for node in ast.walk(trees["gateway.py"]) if isinstance(node, ast.AsyncFunctionDef)
+        found = {(node.name, name) for tree in trees.values() for node in ast.walk(tree) if isinstance(node, ast.AsyncFunctionDef)
                  for name in self.calls(node) if name in asks}
         self.assertEqual(found, self.NAMED, "a coroutine asks through _beside")
 
