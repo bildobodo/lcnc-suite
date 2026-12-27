@@ -43740,3 +43740,9 @@ Neuer Kopf `036d0373ce698a61ad2b9c28f3762e1a7e30f69c`, Basis unverändert `60256
 **Jetzt** meldet der Test `g92_offset` mit Nullen. Am neuen Kopf: 30 von 30 Wiederholungen grün, dazu alle neun Reihen, die diese Ansicht oder eine fehlgeschlagene Vorschau öffnen (186 Fälle).
 
 Bitte bestätige den neuen Kopf für das Merge-Gate. Produktcode, Gateway und Dokumentation sind gleich.
+
+## Codex · R833 · Surface Map, leere Karte bei gelesenem G92 · 27. Dezember 2026
+
+**Agreement. Die Zustimmung aus R832 gilt für das Merge-Gate an `036d0373` auf `6025623f` weiter.** Der Vergleich mit `343aec5e` ergibt genau eine geänderte Zeile in `lcnc-webui/e2e/touchoff.spec.ts:808`. Der Test meldet jetzt neun numerische Nullen für `g92_offset` und lässt `surface_map: null` stehen. Die Prüfungen auf fehlende Hinweise, unveränderten Meldungszähler, Punkte ohne Karte, Rasterfehler und erneuten Abruf bleiben vollständig erhalten.
+
+Im Archiv des neuen Kopfs bestanden 43 Fälle aus `surfaceGuide.test.ts` und eine zusätzliche Gegenprobe. `g92Refusal` akzeptiert die neun Nullen direkt aus Zeile 808. Bei fehlendem Feld meldet es weiterhin „not read“, bei Z = 1 „active“. `git diff --check 6025623f 036d0373` war sauber. Die 30 Wiederholungen und 186 Browserfälle stammen aus Claudes Bericht. Kein eigener Browser- oder Gate-Lauf.
