@@ -370,3 +370,72 @@ class TestInTheGateway(ScanCycles):
 
     def test_the_frame_carries_it(self):
         self.assertIn('status_msg["surface_scan"] = _scan_run.shown() if _scan_run is not None else None', inspect.getsource(gateway.ws_endpoint))
+
+    async def _last_point(self, cached, miss):
+        """Five of six points are read, then the sixth comes and with it the end
+        — while the reader still holds the look before (Codex R830 MT-I333)."""
+        now = [100.0]
+        side = gateway.SideRead("scan points", lambda k: sr.read_file(k[0]), refresh_s=0.4, clock=lambda: now[0])
+        with patch.object(gateway, "_in_status_cycle", lambda: cached), patch.object(gateway, "_scan_side", side):
+            await self.cycle(True)
+            r = self.call()
+            self.ctl["echo_serial_number"] = 8
+            self.write(part(5))
+            for _ in range(200):
+                await self.cycle(False)
+                if self.shown()[1] == 5:
+                    break
+                await asyncio.sleep(0.002)
+            self.assertEqual(self.shown()[1], 5)
+            now[0] += 0.1
+            self.write(scan(body=lambda rows: rows[:-1] + ["# miss 0.000000 10.000000"]) if miss else scan())
+            await self.cycle(True)
+            await self.cycle(True)
+            for _ in range(10):
+                now[0] += 0.5
+                await asyncio.sleep(0.005)
+                await self.cycle(True)
+            self.assertEqual((self.shown()[:3], r.points()["missed"], r.open),
+                             ((("stopped", 5, 1), [[0, 1]], False) if miss else (("done", 6, 0), [], False)))
+            # a scan written over it from outside is not this one's: it keeps its own
+            self.write(part(3))
+            now[0] += 5
+            await self.cycle(True)
+            self.assertEqual(self.shown()[1], 5 if miss else 6)
+
+    async def test_the_last_point_is_seen_here_and_now(self):
+        await self._last_point(False, False)
+
+    async def test_the_last_point_is_seen_beside_the_status_cycle(self):
+        await self._last_point(True, False)
+
+    async def test_the_last_miss_is_seen_here_and_now(self):
+        await self._last_point(False, True)
+
+    async def test_the_last_miss_is_seen_beside_the_status_cycle(self):
+        await self._last_point(True, True)
+
+    async def _taken_over(self, cached):
+        """The complete file was there before, unlooked at; the look at the
+        points finds it before the map is made of it (Codex R830 MT-I330)."""
+        side = gateway.SideRead("scan points", lambda k: sr.read_file(k[0]), refresh_s=0.4)
+        with patch.object(gateway, "_in_status_cycle", lambda: cached), patch.object(gateway, "_scan_side", side):
+            self.write(scan())
+            r = self.call()
+            self.assertEqual(r.before, sr.UNKNOWN)
+            self.ctl["echo_serial_number"] = 8
+            for _ in range(200):
+                await self.cycle(False)
+                if r.before != sr.UNKNOWN:
+                    break
+                await asyncio.sleep(0.002)
+            self.assertNotEqual(r.before, sr.UNKNOWN)
+            await self.cycle(True)
+            await self.cycle(True)
+            self.assertEqual((self.reloads, self.shown()), ([1], ("stopped", 0, 0, sr.WHOSE)))
+
+    async def test_a_map_made_of_a_file_assumed_to_be_there_is_said_so_here_and_now(self):
+        await self._taken_over(False)
+
+    async def test_and_beside_the_status_cycle(self):
+        await self._taken_over(True)

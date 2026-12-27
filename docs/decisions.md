@@ -13507,3 +13507,15 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What changes for the operator.** With G92 active the guide says so and offers the MDI tab. The dialog says when the loaded program cuts beside the scanned area.
 
 **Tests.** `surface-guide.spec.ts`, `surfaceGuide.test.ts`, `surfaceProgram.test.ts`, `surfaceMap.test.ts`, `surfaceGrid.test.ts`, `test_scan_run.py`, `test_surface_map.py`, `test_command_policy.py`.
+
+## 2026-12-27 — Not all of it read is not "within" (surface map stage 3, Codex R830)
+
+**What was open.** The last point of a scan could stay unseen for good: the status asked the reader for the points, got the look of a moment before, and took the file one point later for another scan's. The map was right, the count and the red cross were not. Whether an unseen scan's map was named as such hung on which of two looks came first. A preview that stopped after its first cuts, was refused or not there yet let the switch-on dialog say nothing about the map's rim. Thousands of missed points were all drawn once the grid was opened.
+
+**Decision.** The points are read once more under a key of their own after the run's end is known. That the file there before was only assumed is remembered. The guide and the dialog share one answer about the program, and an incomplete path never gives a yes; nothing is fitted to it. A program loaded while the compensation is on gets one message when it runs beside the map or cannot be judged.
+
+**Rejected.** A banner, or a closed start, for a program beside the map: at the rim the correction ends, which may be wanted. Judging while a program runs: one that sets its own zeros would bring a message per zero.
+
+**What changes for the operator.** The one message; "Not known whether the program stays in the scanned area" also in the guide; "Fit to Program" is closed, with the reason, for a preview that ended at an error.
+
+**Tests.** `test_scan_run.py`, `surfaceCoverage.test.ts`, `surfaceProgram.test.ts`, `surfaceGrid.test.ts`, `surface-guide.spec.ts`.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRAWN, GRID_CORNERS, dragCorner, drawnPoints, dragStep, fitRect, fromPx, gridPoints, gridRefusal, gridView, toPx, type GridJob, type GridRect } from "./surfaceGrid";
+import { DRAWN, GRID_CORNERS, dragCorner, drawnPoints, dragStep, fitRect, fromPx, gridPoints, gridRefusal, gridView, toPx, type GridJob, type GridRect , missedPlaces } from "./surfaceGrid";
 
 const G: GridJob = { x0: 13, x1: 77, y0: 8, y1: 72, nx: 5, ny: 5 };
 
@@ -65,4 +65,12 @@ it("draws the points that can be told apart and asks before it makes the first (
 it("the points come in the routine's order: there and back", () => {
   expect(gridPoints({ x0: 0, x1: 2, y0: 0, y1: 1, nx: 3, ny: 2 })).toEqual([[0, 0], [1, 0], [2, 0], [2, 1], [1, 1], [0, 1]]);
   expect(gridPoints({ ...G, nx: 1 })).toEqual([]);
+});
+
+it("what touched nothing is placed in the grid, and never more than can be told apart", () => {
+  const g = { x0: 10, x1: 30, y0: 0, y1: 10, nx: 3, ny: 2 };
+  expect(missedPlaces(g, [[0, 0], [2, 1]])).toEqual([[10, 0], [30, 10]]);
+  const n = 400, all = Array.from({ length: n * n }, (_, i): [number, number] => [i % n, Math.floor(i / n)]);
+  const got = missedPlaces({ x0: 0, x1: n - 1, y0: 0, y1: n - 1, nx: n, ny: n }, all);
+  expect([got.length, got[got.length - 1]]).toEqual([DRAWN, [n - 1, n - 1]]);
 });

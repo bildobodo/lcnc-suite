@@ -18,6 +18,12 @@ export const DRAWN = 2000;
  *  the first is made (a typed 5000 × 5000 froze the page, Codex R829 MT-I332). */
 export const drawnPoints = (g: GridJob): [number, number][] => g.nx * g.ny <= DRAWN ? gridPoints(g) : [];
 
+/** Where the scan's points `missed` (column, row) lie — of more than can be told
+ *  apart the newest: bounded before the first is placed (Codex R830 MT-I332).
+ *  How many there were is the status's to say. */
+export const missedPlaces = (g: GridJob, missed: readonly (readonly [number, number])[]): [number, number][] =>
+  missed.slice(-DRAWN).map(([c, r]) => [g.x0 + c * (g.x1 - g.x0) / (g.nx - 1), g.y0 + r * (g.y1 - g.y0) / (g.ny - 1)]);
+
 const finite = (...v: number[]) => v.every(Number.isFinite);
 
 /** Why the routine would refuse this grid (surface_scan.ngc o100–o105), in the

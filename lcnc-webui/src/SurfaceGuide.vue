@@ -29,13 +29,14 @@ import { timeOfDay } from "./probeMachine";
 import type { ProbeDefaults } from "./defaults";
 import type { FieldState } from "./fieldState";
 import type { SurfaceMap } from "./surfaceMap";
-import { BESIDE_MAP, measuredZ } from "./surfaceMapView";
+import { BESIDE_MAP, UNKNOWN_MAP, measuredZ } from "./surfaceMapView";
 import type { WcsTableRow } from "./viewer/wcsEpochs";
 import { GUIDE_LABELS, GUIDE_STEPS, covers, cutterIn, depthNote, g92Refusal, guideStart, guideStates, type GuideFacts, type GuideStep } from "./surfaceGuide";
 import { keptZero, scanZero, zeroNow as keyNow } from "./surfaceKept";
 import { toolOffsetWarning } from "./viewer/toolOffsetState";
-import { dragStep, fitRect, gridRefusal, type GridJob, type GridRect } from "./surfaceGrid";
-import { liveZero, programCuts, toWork, type ProgramAnswer } from "./surfaceProgram";
+import { dragStep, fitRect, missedPlaces, gridRefusal, type GridJob, type GridRect } from "./surfaceGrid";
+import { coverageOf, liveZero, programCuts, toWork, type ProgramAnswer } from "./surfaceProgram";
+import { programState } from "./surfaceCoverage";
 import { wcsTerms } from "./viewer/partFrame";
 
 const props = defineProps<{
@@ -91,11 +92,12 @@ const g92Why = computed(() => g92Refusal(g92.value));
 const fixture = computed<number | null>(() => st.value.g5x_index ?? null);
 // The program's answer, and what it is of.
 const program = shallowRef<ProgramAnswer>({ why: "Program not read yet" });
-const readFor = shallowRef<[unknown, string | null, number | undefined]>([null, null, undefined]);
+const readFor = shallowRef<unknown[]>([]);
+const asked = () => [viewerGcode.value, keyNow.value, props.map?.id, programState.value];
 /** The answer is of what stands there now. */
-const current = computed(() => readFor.value[0] === viewerGcode.value && readFor.value[1] === keyNow.value && readFor.value[2] === props.map?.id);
+const current = computed(() => asked().every((v, i) => v === readFor.value[i]));
 const cuts = computed(() => "cuts" in program.value ? program.value.cuts : null);
-const noFit = computed(() => g92Why.value ?? ("why" in program.value ? program.value.why : undefined));
+const noFit = computed(() => g92Why.value ?? ("why" in program.value ? program.value.why : program.value.part));
 /** A cutter without a length on a machine with a toolsetter: measuring it is
  *  the next thing. Without a toolsetter a length of 0 may be how it is run. */
 const unmeasured = computed(() => featureShown.toolsetter.value && !st.value.tool_length && cutterIn({ tool: tool.value, probeTool: props.probeTool }));
@@ -103,10 +105,16 @@ const setter = computed(() => confirmedToolsetter());
 // The scan that runs, or the last one over the grid the form holds now.
 const run = computed(() => { const r = scanRun.value; return r && (r.state === "running" || r.state === "ended" || sameGrid(r.grid, grid.value)) ? r : null; });
 const scanning = computed(() => run.value?.state === "running" || run.value?.state === "ended");
+/** Of a program known only in part: that it runs out of the grid, never that it does not. */
+const covered = computed(() => {
+  if (!cuts.value || gridRefusal(grid.value) !== null || g92Why.value !== null || !current.value) return null;
+  const all = covers(grid.value, cuts.value.rect);
+  return all && "part" in program.value ? null : all;
+});
 const facts = computed<GuideFacts>(() => ({
   tool: tool.value, probeTool: props.probeTool, map: props.map, on: props.on,
   zeroKept: keyNow.value !== null && keyNow.value === keptZero.value,
-  covered: cuts.value && gridRefusal(grid.value) === null && g92Why.value === null && current.value ? covers(grid.value, cuts.value.rect) : null,
+  covered: covered.value,
   onMap: current.value && "onMap" in program.value ? program.value.onMap : null,
   unmeasured: unmeasured.value, gridWhy: gridRefusal(grid.value), scan: run.value?.state ?? null, missed: run.value?.missed ?? 0,
 }));
@@ -120,9 +128,9 @@ const notProbe = computed(() => tool.value !== null && !probeIn.value ? `T${prop
 // step: that the program runs past the map is said on the step row.
 // The fixture with it: another one with the same numbers is another zero.
 const programKey = computed(() => JSON.stringify([fixture.value, g5x.value, g92.value, st.value.rotation_xy, st.value.wcs_table]));
-watch([viewerGcode, programKey, () => props.map?.id], () => {
-  program.value = programCuts(viewerGcode.value, live.value, st.value.wcs_table as WcsTableRow[] | undefined, props.map?.corners ?? null);
-  readFor.value = [viewerGcode.value, keyNow.value, props.map?.id];
+watch([viewerGcode, programKey, () => props.map?.id, programState], () => {
+  program.value = programCuts(viewerGcode.value, live.value, st.value.wcs_table as WcsTableRow[] | undefined, props.map?.corners ?? null, programState.value);
+  readFor.value = asked();
 }, { immediate: true });
 /** The map's area as the grid's fields count. */
 const scannedAt = computed(() => props.map && live.value ? toWork(live.value, props.map.corners) : null);
@@ -176,8 +184,7 @@ const missedRun = shallowRef<{ n: string; at: [number, number][] } | null>(null)
 watch([points, run], () => {
   const r = run.value, p = points.value;
   if (r?.state !== "stopped" || p?.n !== r.n || !p.missed.length) return;
-  const g = r.grid;
-  missedRun.value = { n: r.n, at: p.missed.map(([c, l]) => [g.x0 + c * (g.x1 - g.x0) / (g.nx - 1), g.y0 + l * (g.y1 - g.y0) / (g.ny - 1)]) };
+  missedRun.value = { n: r.n, at: missedPlaces(r.grid, p.missed) };
 });
 const missedAt = computed(() => {
   const m = missedRun.value, z = scanZero.value;
@@ -206,6 +213,7 @@ const shortDepth = computed(() => depthNote(params.value.scanSafeZ, params.value
 const heights = computed(() => props.map && `Z ${measuredZ(props.map, inch.value)}`);
 /** The map does not hold the program: only another scan helps. */
 const rescan = computed(() => facts.value.onMap === false && !scanning.value);
+const unsure = computed(() => props.map && current.value && !scanning.value && ["unknown", "waits"].includes(coverageOf(program.value)));
 const lengthWarn = computed(() => st.value.tool_number ? toolOffsetWarning(st.value) : null);
 /** A tool that cuts, and whose length is known: only then is ON the next thing. */
 const cutReady = computed(() => cutterIn(facts.value) && !!st.value.tool_length);
@@ -310,7 +318,7 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
           <MachineBtn type="retry" @click="emit('retryGrid')">Retry</MachineBtn>
         </div>
         <div v-if="!map && surfacePoints?.length" class="statusNote warn">No complete map — scan first</div>
-        <div v-if="rescan" class="statusNote warn" role="status">{{ BESIDE_MAP }}</div>
+        <div v-if="rescan || unsure" class="statusNote warn" role="status">{{ rescan ? BESIDE_MAP : UNKNOWN_MAP }}</div>
       </template>
 
       <template v-if="step === 'scan'">

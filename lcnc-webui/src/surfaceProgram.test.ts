@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { liveZero, programCuts, toWork } from "./surfaceProgram";
+import { coverageOf, liveZero, programCuts, toWork } from "./surfaceProgram";
 import type { ViewerGcode } from "./ws/bulkData";
 import type { WcsEpoch } from "./viewer/wcsEpochs";
 
@@ -80,5 +80,33 @@ describe("says why it cannot", () => {
   });
   it("rotaries parked at zero turn nothing", () => {
     expect(programCuts(g(SQUARE, { feedAbc: new Float32Array(15), feedMode: new Uint8Array(5) }), live(), undefined)).toHaveProperty("cuts");
+  });
+});
+
+describe("a program whose path is not all here is never within the map (Codex R830 MT-I331)", () => {
+  const AREA: [number, number][] = [[100, 200], [140, 200], [140, 230], [100, 230]];
+  const ask = (p: ViewerGcode | null, how: Parameters<typeof programCuts>[4] = { loaded: true }) => programCuts(p, live(), undefined, AREA, how);
+  const refused = { message: "refused", line: 3 };
+  it.each<[string, () => ReturnType<typeof programCuts>, string]>([
+    ["no program", () => ask(null, {}), "none"],
+    ["a program without cuts", () => ask(g([])), "none"],
+    ["whole", () => ask(g(SQUARE)), "within"],
+    ["whole, and past the map", () => ask(g([[0, 0, 0], [41, 0, 0]])), "beside"],
+    ["its path not here yet", () => ask(null), "waits"],
+    ["its file changed", () => ask(g(SQUARE), { loaded: true, changed: true }), "waits"],
+    ["its last parse failed", () => ask(g(SQUARE), { loaded: true, failed: true }), "unknown"],
+    ["refused", () => ask(g([], { parse_refused: refused })), "unknown"],
+    ["refused after a cut", () => ask(g(SQUARE, { parse_refused: refused })), "unknown"],
+    ["stopped before the first cut", () => ask(g([], { parse_error: "bad" })), "unknown"],
+    ["stopped after a cut within", () => ask(g(SQUARE, { parse_error: "bad", error_line: 5 })), "unknown"],
+    ["stopped after a cut past the map", () => ask(g([[0, 0, 0], [41, 0, 0]], { parse_error: "bad" })), "beside"],
+  ])("%s", (_n, a, want) => { expect(coverageOf(a())).toBe(want); });
+  it("what is there of a stopped one is drawn, and says that it is a part", () => {
+    expect(ask(g(SQUARE, { parse_error: "bad" }))).toMatchObject({ cuts: { rect: { x0: 0, x1: 40 } }, part: "Preview ends at an error — set the grid by hand" });
+    expect(ask(g(SQUARE))).not.toHaveProperty("part");
+  });
+  it("every reason fits the control it is said at", () => {
+    for (const a of [ask(null), ask(g([], { parse_refused: refused })), ask(g([], { parse_error: "x" })), ask(g(SQUARE), { failed: true })])
+      expect("why" in a && a.why.length).toBeLessThanOrEqual(60);
   });
 });

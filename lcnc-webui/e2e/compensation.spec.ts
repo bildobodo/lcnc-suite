@@ -26,7 +26,7 @@ async function open(page: Page, status: Record<string, unknown>) {
   const side = page.locator(".sidePane");
   await side.getByRole("tab", { name: "Probing", exact: true }).click();
   await side.getByRole("tab", { name: "Surface", exact: true }).click();
-  await ctl({ op: "status_delta", data: status });
+  await ctl({ op: "status_delta", data: { active_file: "", program_id: null, ...status } });
   await stepTab(page, "Cut").click();
   await ctl({ op: "clearCmds" });
 }

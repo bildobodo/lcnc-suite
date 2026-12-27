@@ -4,6 +4,7 @@ import { parseSurfaceMap, type SurfaceMap } from "./surfaceMap";
 import { mapNotes, measuredZ } from "./surfaceMapView";
 import { createSurfaceController } from "./viewer/surfaceController";
 import type { ViewerCtx } from "./viewer/viewerContext";
+import type { Coverage } from "./surfaceProgram";
 
 const RAW = { id: 77, at: new Date(2026, 11, 25, 17, 5).getTime() / 1000, points: 25, fixture: 1, zero_z: -30, z: [-0.12, 0.38], corners: [[0, 0], [10, 0], [10, 5], [0, 5]], earlier: false };
 const map = (o: Partial<typeof RAW> = {}): SurfaceMap => parseSurfaceMap({ ...RAW, ...o })!;
@@ -34,10 +35,10 @@ describe("what the switch-on dialog says of the map", () => {
     expect(mapNotes(map(), { fixture: 2, zeroZ: -50 }, "mm")).toEqual(["Scanned in G54 — the height follows G55's Z zero."]);
   });
   it("the program past the scanned area, or not known: said; no program: nothing", () => {
-    const say = (onMap?: boolean | null) => mapNotes(map(), { fixture: 1, zeroZ: -30, onMap }, "mm");
-    expect([say(), say(true)]).toEqual([[], []]);
-    expect(say(false)).toEqual(["The program cuts beside the scanned area — scan again."]);
-    expect(say(null)).toEqual(["Not known whether the program stays in the scanned area."]);
+    const say = (cover?: Coverage) => mapNotes(map(), { fixture: 1, zeroZ: -30, cover }, "mm");
+    expect([say(), say("none"), say("within")]).toEqual([[], [], []]);
+    expect(say("beside")).toEqual(["The program cuts beside the scanned area — scan again."]);
+    for (const c of ["unknown", "waits"] as const) expect(say(c)).toEqual(["Not known whether the program stays in the scanned area."]);
   });
   it("an unread zero is said, never taken as unmoved", () => {
     for (const now of [{ fixture: null, zeroZ: -30 }, { fixture: 1, zeroZ: null }])

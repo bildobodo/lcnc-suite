@@ -2717,7 +2717,9 @@ def _scan_run_step(polled_at: float, polled_link: Optional[Link]) -> None:
         if _scan_owed is None:
             _scan_owed = _map_session()
     if run.open and ini:
-        got = _look(_scan_side, (os.path.dirname(ini), run.n))
+        # the scan it came to is in the key: what was read before that is known
+        # is a point short of it, not another scan's file (Codex R830 MT-I333)
+        got = _look(_scan_side, (os.path.dirname(ini), run.n, run.result.scan_id if run.result else None))
         if got.ready:
             run.look(got.value, time.monotonic())
 

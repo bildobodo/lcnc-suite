@@ -2677,7 +2677,7 @@ Tests: `test_side_read.py`; `test_cycle_reads.py` — a tripwire on every open, 
   or `earlier` — the map is older than the last homing or this gateway (`_map_session`): machine coordinates hold
   for the homing they were taken under. A homing counts when a status cycle saw it AND when Home went out from here
   (a machine that homes in place is unhomed for less than a cycle); a map made of a scan found at the connection is
-  `earlier` from the start. None of them refuses. It also says when the loaded program cuts beside the scanned area, or that this is not known. The 3D view hangs the surface in the work group at
+  `earlier` from the start. None of them refuses. It also says when the loaded program cuts beside the scanned area, or that this is not known (no complete preview of it: Codex R830); while the compensation is on, a program loaded then is judged the same way and said in one message. The 3D view hangs the surface in the work group at
   machine X/Y, its height at the live Z zero (`surfaceController.place`).
 - **Whose scan it is.** The session is the gateway's life, the connection and the homings, taken at the run's END,
   not at the look. The file there when a run BEGINS is not that run's; a homing seen or sent while a run seems to go on

@@ -91,6 +91,8 @@ class ScanRun:
     why: Optional[str] = None
     seen: Optional[Seen] = None
     looks: int = 0                          # how often what it shows changed
+    #: `before` was seen only after the CALL: that it is not this run's own is assumed
+    assumed: bool = False
     result: Optional[surface_map.Taken] = None
     gone: bool = False
     #: when its CALL was written, and its serial (gateway: the rest behind it)
@@ -100,14 +102,16 @@ class ScanRun:
     _times: List[Tuple[int, float]] = field(default_factory=list)
 
     def look(self, got: Optional[Seen], now: float) -> None:
-        """The file as just read. After the run's rest too: the last points."""
+        """The file as just read. After the run's rest too: the last points —
+        by a read begun after `result` was known (the caller's: an older one
+        shows the file a point earlier, and that is another file by its name)."""
         if got is None or not self.open:
             return
         if self.result is not None and got.file != self.result.scan_id:
             self.gone = True                # another scan has written over it since
             return
         if self.before == UNKNOWN:
-            self.before = got.file
+            self.before, self.assumed = got.file, True
         if got.file == self.before or not _same_grid(got.grid, self.grid):
             return
         count = len(got.hits) + len(got.missed)
@@ -136,13 +140,13 @@ class ScanRun:
         """What the look number `look` at the scan's file came to (surface_map.take_scan)."""
         if got.waits or self.state != "ended" or look <= self.rest_look:
             return
-        whose = None
         if self.before == UNKNOWN and got.scan_id != UNKNOWN:
-            # it ended before any look told its file from the one there before:
-            # whose this is cannot be said, and no success is claimed (R829 MT-I330)
-            self.before, whose = got.scan_id, WHOSE if got.made else None
+            # it ended before any look told its file from the one there before
+            self.before, self.assumed = got.scan_id, True
         if got.scan_id == self.before != UNKNOWN:       # it opened none: what the one before came to is not its own
-            got = surface_map.Taken(got.scan_id, why=whose)
+            # … and where that is only assumed, a map made now is said to be of
+            # a scan nobody saw, whichever look came first (R829, R830 MT-I330)
+            got = surface_map.Taken(got.scan_id, why=WHOSE if self.assumed and got.made else None)
         elif got.grid is not None and not _same_grid(got.grid, self.grid):
             got, self.gone = surface_map.Taken(got.scan_id, why=ANOTHER), True
         self.result = got

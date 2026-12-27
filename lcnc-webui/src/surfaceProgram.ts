@@ -11,8 +11,29 @@ export interface ProgramCuts {
   /** polylines [x, y, …], thinned to what the picture can show */
   lines: number[][];
 }
-/** `onMap`: every cut lies in the area the map was scanned over (null = no map). */
-export type ProgramAnswer = { cuts: ProgramCuts; onMap: boolean | null } | { why: string };
+/** `onMap`: every cut lies in the area the map was scanned over (null = no map,
+ *  or not to be told). `part`: the cuts are only the program's beginning — why.
+ *  Without cuts: `why`, and whether that is about to change (`waits`) or stays
+ *  open (`never`); neither: there is nothing to tell. */
+export type ProgramAnswer = { cuts: ProgramCuts; onMap: boolean | null; part?: string } | { why: string; open?: "waits" | "never" };
+
+/** What the page holds of the loaded program beside its path (surfaceCoverage.ts). */
+export interface ProgramState {
+  /** a program is loaded, whether its path is here or not */
+  loaded?: boolean;
+  /** the preview of it is not current: its last parse failed */
+  failed?: boolean;
+  /** its file changed: the path here is the old one's */
+  changed?: boolean;
+}
+
+/** The loaded program against the scanned area, for whoever says it (Codex
+ *  R830 MT-I331): `none` = no program, or one without cuts. */
+export type Coverage = "within" | "beside" | "waits" | "unknown" | "none";
+export function coverageOf(a: ProgramAnswer): Coverage {
+  if ("why" in a) return a.open === "waits" ? "waits" : a.open === "never" ? "unknown" : "none";
+  return a.onMap === false ? "beside" : a.onMap ? "within" : a.part ? "unknown" : "none";
+}
 
 /** The zero in effect as the status has it; null = not all of it read. */
 export function liveZero(d: { g5x_offset?: number[]; g92_offset?: number[]; rotation_xy?: number } | null | undefined): PartFrameWcs | null {
@@ -45,12 +66,16 @@ const THIN = 1 / 400;
 
 /** `area`: the map's corners at the machine. */
 export function programCuts(g: ViewerGcode | null, live: PartFrameWcs | null, table: readonly WcsTableRow[] | undefined,
-                            area: readonly (readonly [number, number])[] | null = null): ProgramAnswer {
-  if (!g?.feedPos?.length) return { why: "No program with cuts loaded" };
-  if (!live) return { why: "Zero not read — try again" };
+                            area: readonly (readonly [number, number])[] | null = null, how: ProgramState = {}): ProgramAnswer {
+  if (how.failed) return { why: "Preview stopped — set the grid by hand", open: "never" };
+  if (how.changed || (!g && how.loaded)) return { why: "Preview not ready — wait for it", open: "waits" };
+  if (g?.parse_refused) return { why: "Preview refused the program — set the grid by hand", open: "never" };
+  const part = g?.parse_error ? "Preview ends at an error — set the grid by hand" : undefined;
+  if (!g?.feedPos?.length) return part ? { why: part, open: "never" } : { why: "No program with cuts loaded" };
+  if (!live) return { why: "Zero not read — try again", open: "waits" };
   // A turned part or a tilted plane is no flat picture — and no surface map.
-  if (turns(g.feedAbc) || g.feedMode?.some(m => m !== 0)) return { why: "The program turns the part — set the grid by hand" };
-  if (previewWcsStaleFor(g.wcsEvents, g.wcs_basis, table, live)) return { why: "Preview is of another zero — wait for it" };
+  if (turns(g.feedAbc) || g.feedMode?.some(m => m !== 0)) return { why: "The program turns the part — set the grid by hand", open: "never" };
+  if (previewWcsStaleFor(g.wcsEvents, g.wcs_basis, table, live)) return { why: "Preview is of another zero — wait for it", open: "waits" };
   const pos = g.wcsEvents?.length
     ? rebasePositions(g.feedPos, g.feedWcs, epochTermsFor(g.wcsEvents, live, table), wcsTerms(tipWcs(live))) : g.feedPos;
   const rect = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
@@ -61,9 +86,12 @@ export function programCuts(g: ViewerGcode | null, live: PartFrameWcs | null, ta
     if (y < rect.y0) rect.y0 = y;
     if (y > rect.y1) rect.y1 = y;
   }
-  if (!Object.values(rect).every(Number.isFinite)) return { why: "Preview has no usable cuts" };
+  if (!Object.values(rect).every(Number.isFinite)) return { why: "Preview has no usable cuts", open: "never" };
+  // what is there runs past the area: so does the whole; within, that says
+  // nothing of the rest
+  const onMap = area ? within(pos, toWork(live, area)) : null;
   return { cuts: { rect, lines: thin(pos, g.feedBreaks, Math.max(rect.x1 - rect.x0, rect.y1 - rect.y0) * THIN) },
-           onMap: area ? within(pos, toWork(live, area)) : null };
+           ...(part ? { onMap: onMap === false ? false : null, part } : { onMap }) };
 }
 
 const turns = (abc: Float32Array | undefined): boolean => !!abc?.some(v => Math.abs(v) > 1e-3);

@@ -78,10 +78,10 @@
      "id": "control:App.vue|MachineBtn:dialogDanger|@click=confirmTabLeave"
     },
     {
-     "id": "control:App.vue|MachineBtn:dialogIdle|@click=confirmCompToggle"
+     "id": "control:App.vue|MachineBtn:dialogIdle|@click=switchComp"
     },
     {
-     "id": "control:App.vue|MachineBtn:dialogReady|@click=confirmCompToggle"
+     "id": "control:App.vue|MachineBtn:dialogReady|@click=switchComp"
     },
     {
      "id": "control:App.vue|MachineBtn:fileBrowse|@click=toolTableRef?.openLoad()"

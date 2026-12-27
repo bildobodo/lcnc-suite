@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "./test";
+import { encode } from "@msgpack/msgpack";
 import { ctl } from "./ctl";
+import { fulfillPreview } from "./programFixture";
 import { PROFILES, VIEWPORTS, openLayout, settleLayout, type LayoutViewport } from "./layout-fixtures";
 import { measureLayout, sidewaysOverflow } from "./layout-audit";
 import { holdMouse, installHoldClock, onPageClock } from "./holdClock";
@@ -21,7 +23,7 @@ async function open(page: Page, status: Record<string, unknown> = {}, probe: Rec
                     viewport: LayoutViewport = VIEWPORTS[0]!) {
   await openLayout(page, PROFILES[0]!, viewport);
   await ctl({ op: "raw", frame: { type: "settings_init", settings: { probe } } });
-  await ctl({ op: "status_delta", data: { tool_number: 5, eoffset_enabled: false, g5x_index: 1, g5x_offset: [505, 510, -30, 0, 0, 0, 0, 0, 0],
+  await ctl({ op: "status_delta", data: { active_file: "", program_id: null, tool_number: 5, eoffset_enabled: false, g5x_index: 1, g5x_offset: [505, 510, -30, 0, 0, 0, 0, 0, 0],
                                           g92_offset: Array(9).fill(0), rotation_xy: 0, ...status }, envelope: { surface_map: map } });
   const area = side(page).getByRole("combobox", { name: "Side panel", exact: true });
   if (await area.count()) {
@@ -329,6 +331,44 @@ test("a program that runs past the map: a larger frame is no larger map, only an
   await button(page, "Enable").click();
   await expect(dialog).toContainText("Measured heights:");
   await expect(dialog).not.toContainText("scanned area");
+});
+
+// Codex R830 MT-I331: a path that is only the program's beginning lies in the
+// map as far as it goes, and says nothing of the rest.
+for (const [name, over, fit] of [
+  ["stopped at an error", { parse_error: "Bad number format", error_line: 5 }, "Preview ends at an error — set the grid by hand"],
+  ["refused", { feed: [], feed_lines: [], parse_refused: { message: "Plane not defined", line: 5 } }, "Preview refused the program — set the grid by hand"],
+] as const) test(`a preview ${name}: that nobody knows whether it stays in the map is said, and nothing is fitted to it`, async ({ page, context }) => {
+  await context.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: "application/octet-stream",
+    body: Buffer.from(encode({ file: "/leak.ngc", feed: [[1, 1, 0], [10, 5, 0]], feed_lines: [1, 2], rapid: [], ...over })) }));
+  const map = { ...MAP, zero_z: 0, corners: [[0, 0], [20, 0], [20, 20], [0, 20]] };
+  await open(page, { tool_number: 5, tool_length: 50, g5x_offset: Array(9).fill(0) }, { scanX0: 0, scanX1: 20, scanY0: 0, scanY1: 20 }, map);
+  const unsure = side(page).getByText("Not known whether the program stays in the scanned area", { exact: true });
+  await expect(chosen(page)).toContainText("5 Cut");
+  await expect(unsure, "no program").toHaveCount(0);
+  await ctl({ op: "loadGcode" });
+  await expect(unsure).toBeVisible();
+  await button(page, "Enable").click();
+  const dialog = page.getByRole("dialog", { name: "Enable surface compensation?" });
+  await expect(dialog).toContainText("Not known whether the program stays in the scanned area.");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await step(page, "3 Grid").click();
+  await expect(button(page, "Fit to Program")).toBeDisabled();
+  await button(page, "Fit to Program").click({ force: true });
+  await expect(page.getByText(fit, { exact: true })).toBeVisible();
+});
+
+test("a program loaded past the map while the compensation is on: one message, whatever tab is open", async ({ page }) => {
+  await open(page, { tool_number: 5, tool_length: 50, eoffset_enabled: true, interp_state: 1, g5x_offset: Array(9).fill(0) }, {},
+             { ...MAP, zero_z: 0, corners: [[0, 0], [20, 0], [20, 20], [0, 20]] });
+  await side(page).getByRole("tab", { name: "Offsets", exact: true }).click();
+  await ctl({ op: "loadGcode", programId: "mock.beside" });
+  await expect(page.getByTitle("Messages (1)", { exact: true })).toBeVisible();
+  await ctl({ op: "loadGcode", programId: "mock.beside" });
+  await ctl({ op: "status_delta", data: { g5x_offset: [0, 0, -3, 0, 0, 0, 0, 0, 0] } });
+  await page.getByTitle("Messages (1)", { exact: true }).click();
+  await expect(page.getByRole("dialog", { name: /^Messages/ }).getByText("Compensation on: the program cuts beside the scanned area", { exact: true })).toHaveCount(1);
+  expect(await cmds("set_compensation", "abort"), "nothing is switched").toEqual([]);
 });
 
 test("a grid of millions of points is counted, not drawn; the zero's picture has the settings the job runs with", async ({ page }) => {

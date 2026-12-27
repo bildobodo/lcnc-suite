@@ -12,7 +12,7 @@ import { showBtnHint } from "./btnHint";
 import { latestPress, stopOutcomeText } from "./stopOutcome";
 import { connectWs, connected, status, send, request, awaitReply, armed, lastReply, viewerGcode, previewOrigin, previewBasisPending, previewDecoding, rflStatus, startAskVoided, runBasis, viewerInit, gcodeContent, gcodeRevision, gcodeTextRevision, gcodeTextSource, gcodeProgramId, gcodeLinesBound, activeProgramId, previewWaitView, lcncError, latency, networkLatency, messages, unreadCount, dismissMessage, clearAllMessages, markMessagesRead, pushMessage, safetyTrip, tripReasonLabel, acknowledgeSafetyTrip, readerStale, safetyChainIncomplete, configWarning, previewLoadError, previewParseError, previewRefusal, previewFailed, previewRefresh, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, serverShuttingDown, statusFresh, sendStop, lastSendRefusal, surfaceMap, compAsk, compUnanswered } from "./lcncWs";
 import { mapNotes, measuredZ } from "./surfaceMapView";
-import { liveZero, programCuts } from "./surfaceProgram";
+import { coverageSaid, useCoverage, useCoverageNotice } from "./surfaceCoverage";
 import { statusCurrent, statusValidNow } from "./ws/statusStore";
 import { statusStale } from "./statusWatch";
 import { statusStopped } from "./ws/statusStore";
@@ -1263,20 +1263,19 @@ onUnmounted(() => { if (_clockHandle) clearInterval(_clockHandle); });
 // G5x work coordinate system (G54, G55, etc.) — one source: wcs.ts.
 const g5xLabel = computed(() => fixtureLabel(st.value.g5x_index));
 
-/** The loaded program against the map the switch-on dialog is about: asked
- *  while it is open, again only when the zero, the program or the map changes. */
-const compZero = computed(() => compMap.value ? JSON.stringify([liveZero(st.value), st.value.wcs_table]) : null);
-const compOnMap = computed(() => {
-  if (!compMap.value || !compZero.value || !viewerGcode.value?.feedPos?.length) return undefined;
-  const [live, table] = JSON.parse(compZero.value);
-  const got = programCuts(viewerGcode.value, live, table ?? undefined, compMap.value.corners);
-  return "onMap" in got ? got.onMap : null;
-});
+/** The loaded program against the map the switch-on dialog is about — and,
+ *  while the compensation is on, against the one it works with (one message). */
+const compCover = useCoverage(() => compMap.value);
+useCoverageNotice();
+function switchComp() {
+  if (compConfirmPending.value) coverageSaid(compMap.value, compCover.value);
+  confirmCompToggle();
+}
 /** What the switch-on dialog says of the map: only what changed since its scan. */
 const compMapNotes = computed(() => {
   if (!compMap.value) return [];
   const z = st.value.g5x_offset?.[2], g92 = st.value.g92_offset?.[2];
-  return mapNotes(compMap.value, { fixture: st.value.g5x_index ?? null, zeroZ: z == null || g92 == null ? null : z + g92, onMap: compOnMap.value }, linearUnit.value);
+  return mapNotes(compMap.value, { fixture: st.value.g5x_index ?? null, zeroZ: z == null || g92 == null ? null : z + g92, cover: compCover.value }, linearUnit.value);
 });
 
 // Override values (raw 0.0-2.0 scale). Returns null until status delivers a
@@ -3206,8 +3205,8 @@ watch(viewerGcode, (newGcode) => {
           </div>
           <template #actions>
             <MachineBtn type="dialogCancel" @click="cancelCompToggle">Cancel</MachineBtn>
-            <MachineBtn v-if="compConfirmPending" type="dialogReady" @click="confirmCompToggle">Enable</MachineBtn>
-            <MachineBtn v-else type="dialogIdle" @click="confirmCompToggle">Disable</MachineBtn>
+            <MachineBtn v-if="compConfirmPending" type="dialogReady" @click="switchComp">Enable</MachineBtn>
+            <MachineBtn v-else type="dialogIdle" @click="switchComp">Disable</MachineBtn>
           </template>
       </DialogFrame>
       </DisplayPart>
