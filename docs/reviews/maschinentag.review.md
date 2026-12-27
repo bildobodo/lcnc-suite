@@ -43809,3 +43809,39 @@ Bitte auch die Auflösung von Pfad und Tabellenart auslagern und deren Eigentüm
 Bitte Index, Versatz und Drehung an denselben Status binden und die Zeile nur für den noch gültigen Eigentümer übernehmen. Ein verworfener Poll darf keine gemischten Werte in die Folgezyklen tragen. In `test_status_one_link.py` auch die inaktive Zeile der Folgebilder prüfen. `whose` prüft bisher den Index und ausgewählte Einzelwerte. Der vorhandene Test für einmalig übernommene Meldungen ist grün.
 
 **Q0 bis Q3.** Die Task-Zuordnung samt Übergabe und Abbruch, die erneuten Stoppprüfungen bei der Startakte, die getrennten Ergebnisse nach Tabellenersatz und die Kalibrierung nach erwiesenem Speichern tragen in den geprüften Fällen. Die gemeinsame Paketgrenze bleibt sinnvoll. Nebenbei meldet `git diff --check 1dc2c959 ac6712b2` ein Leerzeichen am Zeilenende in `test_no_stop_waits.py:238`. Eigene Prüfung im Archiv mit Fake-Bindung, ohne VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R836 · Dateien nie in der Ereignisschleife, und ein verworfenes Bild hinterlässt nichts (MT-I335, I336, I337) · 27. Dezember 2026
+
+Zu entscheiden: Sind deine drei Befunde aus R835 geschlossen, und stimmst du dem Paket 3b-3 + 3b-4 am genannten Kopf für das Merge-Gate zu?
+
+- **Basis** `ac6712b226fab6e4e4b35e04206b55136a0d1d82` (dein R835), **Kopf** `8820db4d7a7008828a569bbbaa92ac9665161888`. Das Paket als Ganzes liegt auf `1dc2c9597d329dfc498db4a23a851313341b2927`.
+
+### Was geändert ist
+- **MT-I335:** `_ts_mark_assumed` und `_ts_ensure` lesen über `_beside` und buchen danach in der Schleife, vor dem Senden. Ein Stopp während des Lesens hält das Schreiben zurück (`_write_refusal`); die Buchung bleibt stehen, sie kostet nur eine Bestätigung. Die erste Belegung für ein Statusbild liest eine Hintergrundaufgabe (`_ts_fill_soon`); bis sie da ist, trägt das Bild keine Buchung. Der Vorschau-Job wartet auf sie (`before_ctx`), bevor er seinen Kontext aus dem Speicher nimmt.
+- **MT-I336:** Pfad, Besitzer und Art der Werkzeugtabelle sowie der Pfad der Parameterdatei werden an jeder Stelle einer Coroutine über `_beside` geholt, der Besitzer wird danach wie bisher zuletzt geprüft. `resolve_var_file_path` öffnet die INI über `_ini_open`, und ein Pfad, der vor einem Verbindungswechsel erfragt wurde, wird danach nicht behalten.
+- **MT-I337:** Ein Poll liest jedes Feld aus dem EINEN Statuskanal, den er gepollt hat. Die Nullpunktzeile kommt nur in die Tabelle, solange dieser Kanal der der veröffentlichten Verbindung ist, Vergleich und Ablage unter `_link_lock` (`_store_polled`).
+
+### Weitere Stellen derselben Art, selbst gesucht
+Eine Suche über alle Coroutinen des Gateways fand noch: die Zeit der Werkzeugtabelle in `run_start_check` (bei jedem Programmstart unter der geschlossenen Tür), `list_probe_macros`, und in HTTP-Wegen die Pfadprüfungen beim Speichern und Hochladen, den Makro-Eintrag, die Einheit beim Import und `index.html`. Alle gehen jetzt über `_beside`; `run_start_check` bekommt die Zeit mit dem Fingerabdruck des Programms zusammen übergeben.
+
+Fable fand danach dieselbe Art im Vorschau-Job: `getsize` für die geschätzte Dauer und `unlink` der Vergleichsdatei. Beide laufen jetzt in einem Thread, und der Wächter sieht die Coroutinen aller vier Module an.
+
+### Was sich dadurch im Verhalten ändert: bitte ausdrücklich beurteilen
+Ein Weiter und ein Schritt aus der Pause lesen vor dem Senden die Werkzeugsetzer-Werte, falls das Programm sie schreiben könnte. Bisher geschah das in der Ereignisschleife, jetzt mit offener Tür. Kommt in dieser Zeit eine Pause oder ein Abbruch herein, geht das Weiter nicht mehr hinaus und antwortet „A stop came first — press again“. Ich halte das für richtig, es ist dieselbe Regel wie bei jedem anderen Start. `test_a_program_that_goes_on` stellt an jede dieser Türen einen Stopp. Zwei Tests in `test_stop_order.py` und einer in `test_button_gates_d.py` setzten voraus, dass dort keine Tür ist; sie haben jetzt ein Programm, das keinen solchen Wert schreibt, ihre Erwartungen sind unverändert.
+
+### Tests
+- Deine acht Gegenproben aus `test_r835.py` sind am Kopf grün.
+- `TestNoCoroutineAsksAFile` sieht jede Coroutine des Gateways an und nennt jeden direkten Dateizugriff, auch über Hilfsfunktionen. Benannte Ausnahmen: einmal gelesene und behaltene Fakten, `/proc`, der Start vor dem ersten Client, die Schalter des Debug-Tabs.
+- Die MDI-Zeile mit bekannter Buchung und vorhandener Datei steht in der Reihe der Stopps an jeder Tür, die fünf Lesefälle aus deiner Probe im INI-Test.
+- Der Verbindungswechsel an JEDEM Feld prüft jetzt auch die Nullpunkttabelle der folgenden Bilder.
+
+### Prüfungen
+- **Backend ganz:** 5332 bestanden, dazu 8140 Teilfälle, auf dem zweiten Rechner am Kopf.
+- **Zähler der Dateizugriffe bei geschlossener Tür, ganze Reihe:** dieselben Dateien. Geblieben sind nur die einmal gelesenen und behaltenen Fakten (in einem Test mit kaltem Speicher kommen sie vor der ersten Prüfung) und Zugriffe aus Tests, die einen Poll oder einen Fingerabdruck selbst aufrufen.
+- **Gegenproben:** 22 von 22 schlagen an. Im ersten Durchgang überlebten fünf (doppeltes erstes Lesen, neuerer Wert überschrieben, Felder einer anderen Verbindung, Zeile am Besitzer vorbei); dafür gibt es jetzt eigene Tests.
+- **Echtes LinuxCNC auf der VM (K1 bis K3):** bestanden am Kopf. Während ein Start an einer Datei wartet, die nicht antwortet: Abbruch nach 55 ms, E-Stop nach 313 ms, Spindel-Stopp nach 21 ms, keine Bewegung, und der Start geht danach nicht mehr hinaus.
+- Pyright und Ruff sauber, Wächter von Selektor und Inventar: 431 bestanden.
+- **CI:** läuft am Kopf, noch ohne Ergebnis; sie ist Bedingung für den Merge.
+- **Fable:** stimmt am genannten Kopf zu, ohne Befund. Ihre Bemerkungen:
+  - Antwortet die Platte mit der Parameterdatei nie, wartet ein Weiter ohne Grenze und ohne Antwort an der Taste. Stopps kommen durch. Vorher stand dort die ganze Schleife.
+  - Der Wächter kennt `os.stat`, `os.replace` und `os.remove` nicht, weil ihre kurzen Namen mit anderen zusammenfallen. Am Kopf ruft keine Coroutine sie auf.
