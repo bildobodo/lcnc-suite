@@ -604,12 +604,8 @@ class TestStartChecksTheControllerNow(_Handlers):
                     with self.subTest(a=a, b=z, after=after):
                         self.assertIsNotNone(ask(a, z, after))
 
-    def test_the_rfl_start_uses_the_same_check(self):
-        # The run-from-line sequence starts minutes after its handler: its
-        # final AUTO_RUN re-checks with the same controller read.
-        import inspect
-        src = inspect.getsource(gateway._rfl_sequence)
-        self.assertIn("_program_start_refusal(", src)
+    # (the run-from-line sequence asks the same at each of its steps:
+    # test_rfl_spindle_gateway.TestTheMachineAtEachStep)
 
 
 class TestDisarmJogStopUnhomed(_Handlers):

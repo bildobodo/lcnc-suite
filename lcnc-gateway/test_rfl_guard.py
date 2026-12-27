@@ -51,7 +51,7 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
             "_rfl_status": gateway._rfl_status,
             "_errors_total": gateway._errors_total,
             "_skip_flag_unknown": getattr(gateway, "_skip_flag_unknown", None),
-            "_program_start_refusal": gateway._program_start_refusal,
+            "_start_admit": gateway._start_admit,
             "_declared_linear_unit": gateway._declared_linear_unit,
         }
         gateway._declared_linear_unit = lambda: "mm"
@@ -82,10 +82,11 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
                 test.auto_run_calls.append(command.args)
             return 0
 
-        # The kinematics rule of a program start is test_button_gates'
-        # (TestStartChecksTheControllerNow / TestStartAfterPreparation); here
-        # the machine is runnable.
-        gateway._program_start_refusal = lambda armed: None
+        # What a program start is admitted on is test_button_gates'
+        # (TestStartChecksTheControllerNow / TestStartAfterPreparation) and, at
+        # each step, test_rfl_spindle_gateway's (TestTheMachineAtEachStep);
+        # here the machine is runnable.
+        gateway._start_admit = lambda gate, armed, **_kw: (lambda: None)
 
         gateway._rfl_mdi_step = _fake_mdi_step
         gateway.set_mode = _fake_set_mode

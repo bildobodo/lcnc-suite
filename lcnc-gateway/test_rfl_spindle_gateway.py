@@ -22,6 +22,7 @@ import rfl_spindle  # noqa: E402
 import test_start_coord as start  # noqa: E402
 import test_write_right as wire  # noqa: E402
 from coord_fixture import with_poller  # noqa: E402
+from reader_fixture import ReaderStandIn  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import FakeConnection, swap_connection  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
@@ -1057,3 +1058,96 @@ class TestAStopReceivedAfterTheStart(_Spin):
             right = gateway._receipt_right(ws_fanout.ClientState(ip="", ws=mock.Mock()), cmd)
             gateway._arrivals.stopped("program", gateway._arrivals.next())
             self.assertEqual(gateway._stopped_since(right, ("spindle", FWD, 1000.0), None) is not None, held)
+
+
+class TestTheMachineAtEachStep(_Spin):
+    """Codex R844 MT-I355: a compensation switched on, an offset left in Z or an
+    unread one on a machine that can tilt, come up at ANY point of a run from
+    line, ends it before its next write. The handler judged the start; its last
+    step runs minutes later. What takes back goes out all the same: the skip
+    flag's clear, the spindle's own off."""
+    SEQUENCE = ["T5 M600", "#3116=5", "G53 G0 Z0", "G90 G0 X15.0000 Y25.0000", FWD, "auto"]
+    MASK = 0b101111                             # X Y Z A C
+    COMES_UP = {"switched on": dict(z_eoffset_enable=True, z_eoffset=-0.4),
+                "left in Z": dict(z_eoffset_enable=False, z_eoffset=-0.4),
+                "Z unread": dict(z_eoffset_enable=False, z_eoffset=None)}
+
+    def setUp(self):
+        super().setUp()
+        st = self.st
+        st.axis_mask, st.linear_units, st.joints, st.homed = self.MASK, 1.0, 5, (1,) * 5 + (0,) * 11
+        st.position, st.tool_offset = (0.0, 0.0, -10.0) + (0.0,) * 6, (0.0, 0.0, 45.0) + (0.0,) * 6
+        st.g5x_offset = st.g92_offset = (0.0,) * 9
+        st.tool_in_spindle = 5
+        self.reader = ReaderStandIn(self, gateway)
+        self.pins()
+        self.changes_after, self.change = None, {}
+        p = mock.patch.multiple(gateway, **START_ADMISSION, _kins_is_switchable=lambda: False,
+                                _kins_are_read=lambda: True, _declared_linear_unit=lambda: "mm",
+                                _rfl_wait_interp_idle=lambda t: asyncio.sleep(0, (True, "")))
+        p.start()
+        self.addCleanup(p.stop)
+        real_mdi, real_spindle = self.cmd.mdi, self.cmd.spindle
+
+        def mdi(line):
+            real_mdi(line)
+            if line.startswith("G53"):
+                st.position = (0.0,) * 9
+            elif line.startswith("G90"):
+                st.position = (15.0, 25.0) + (0.0,) * 7
+            self.sent_one()
+
+        def spindle(*a):
+            real_spindle(*a)
+            self.sent_one()
+        self.cmd.mdi, self.cmd.spindle = mdi, spindle
+
+    def pins(self, **over):
+        self.reader.snapshot(**{**dict(kins_type=0, z_eoffset_enable=False, z_eoffset=0.0, comp_map_on=0), **over})
+
+    def sent_one(self):
+        if len(self.sent) == self.changes_after:
+            self.pins(**self.change)
+
+    def prepare(self, way):
+        if way == "direct":
+            return super().prepare(way)
+        entry = {"x": 15.0, "y": 25.0, "wcs": None, "units": None}
+        return lambda: gateway._rfl_sequence(2, 5, True, "forward", 1000, entry)
+
+    def run_with(self, way, after=None, change=None):
+        """The run, `change` published once `after` writes are out."""
+        self.changes_after, self.change = after, change or {}
+        if after == 0 and way == "direct":
+            begin = self.prepare(way)           # its question was asked before
+            with mock.patch.object(self, "prepare", lambda _w: (self.pins(**self.change), begin)[1]):
+                return self.go(way, after=0.6)
+        if after == 0:
+            self.pins(**self.change)
+        return self.go(way, after=0.6)
+
+    def test_nothing_comes_up_and_it_runs(self):
+        for way in self.each():
+            r = self.run_with(way)
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(self.sent, self.SEQUENCE if way == "sequence" else [FWD, "auto"])
+
+    def test_what_comes_up_after_any_write_ends_it_before_the_next(self):
+        for name, change in self.COMES_UP.items():
+            for way in self.each():
+                writes = self.SEQUENCE if way == "sequence" else [FWD, "auto"]
+                for n in range(len(writes)):
+                    with self.subTest(what=name, after=n):
+                        self.doCleanups()
+                        self.setUp()
+                        r = self.run_with(way, n, change)
+                        self.assertFalse(r["ok"], r)
+                        self.assertEqual(self.sent[:n], writes[:n])
+                        # what is given back, and nothing else
+                        back = ([OFF] if FWD in writes[:n] else []) + (["#3116=0"] if "#3116=5" in writes[:n] else [])
+                        self.assertEqual(sorted(map(str, self.sent[n:])), sorted(map(str, back)))
+                        self.assertNotIn("not cleared", r["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

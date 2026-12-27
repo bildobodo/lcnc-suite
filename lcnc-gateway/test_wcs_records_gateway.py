@@ -1110,6 +1110,30 @@ class TestPlane(_Machine):
         self.assertEqual(self._capture(), {"ok": True})
         self.assertReturnsTo(0.0)
 
+    def test_a_capture_goes_on_only_while_nothing_is_in_z(self):
+        """Codex R844 MT-I356: G69 was asked, the steps that build the plane and
+        set its zero were not — an offset left in Z since then stood in it."""
+        steps = ("G69", "G68.3", "M530", "o<twp_touchoff>")
+        for name, pins in (("switched on", dict(z_eoffset_enable=True)), ("left in Z", dict(z_eoffset=-0.4)),
+                           ("Z unread", dict(z_eoffset=None))):
+            for n, step in enumerate(steps, 1):
+                with self.subTest(name, after=step):
+                    self.doCleanups()
+                    self.setUp()
+                    real = self.cmd.mdi
+
+                    def mdi(line, real=real, step=step, pins=pins):
+                        if line.startswith(step):
+                            self.pins.update(pins)
+                        return real(line)
+                    self.cmd.mdi = mdi
+                    r = self._capture()
+                    lines = [ln for ln in self._mdi_lines() if ln.startswith(steps)]
+                    self.assertEqual([ln.startswith(s) for ln, s in zip(lines, steps, strict=False)], [True] * n, lines)
+                    self.assertEqual(r["ok"], n == len(steps), r)
+                    if n < len(steps):
+                        self.assertTrue(r["error"].startswith("Capture stopped after"), r)
+
     def test_a_capture_on_an_unknown_row_is_refused_before_its_first_step(self):
         self._send(Z_ALONE)
         n = len(self._mdi_lines())

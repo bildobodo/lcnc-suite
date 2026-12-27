@@ -13416,6 +13416,12 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             _rfl_phase("program_changed", False, f"{why} — confirm Run from line again")
         return why is None
 
+    # Every step is a write of this start: its class on a current read, at the
+    # switch and at the line — what the handler judged is minutes old by the
+    # last one (Codex R844 MT-I355: a compensation switched on, or an offset
+    # left in Z, since). Only what takes back goes out without it: the flag's
+    # clear, the spindle's own off.
+    step_admit = _start_admit("run", True)
     # Whether the machine got to line N's X/Y is judged in its unit: asked for
     # before anything moves — the measurement and the retract come first.
     place: Optional[Tuple[Dict[str, Any], str]] = None      # the entry and that unit
@@ -13431,7 +13437,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 return
             _rfl_phase("measuring")
             err_mark = _errors_total
-            ok, why = await _rfl_mdi_step(f"T{pre_tool} M600", timeout_s=240.0)
+            ok, why = await _rfl_mdi_step(f"T{pre_tool} M600", timeout_s=240.0, admit=step_admit)
             if not ok:
                 _rfl_phase("measure_failed", False, why)
                 return
@@ -13458,7 +13464,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 nonlocal flag_armed
                 global _skip_flag_unknown
                 flag_armed = _skip_flag_unknown = True
-            ok, why = await _rfl_mdi_step(f"#3116={pre_tool}", timeout_s=10.0, began=flag_began)
+            ok, why = await _rfl_mdi_step(f"#3116={pre_tool}", timeout_s=10.0, began=flag_began, admit=step_admit)
             if not ok:
                 _rfl_phase("flag_failed", False, why)
                 return
@@ -13479,7 +13485,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             if z_now is not None and z_now >= 0.0:
                 _trace.emit("rfl.safe_z_already_above", z=round(z_now, 3))
             else:
-                ok, why = await _rfl_mdi_step("G53 G0 Z0", timeout_s=120.0)
+                ok, why = await _rfl_mdi_step("G53 G0 Z0", timeout_s=120.0, admit=step_admit)
                 if not ok:
                     _rfl_phase("safe_z_failed", False, why)
                     return
@@ -13500,7 +13506,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             if not await still_bound():
                 return
             _rfl_phase("positioning")
-            ok, why = await _rfl_mdi_step(_rfl_entry_mdi(place[0]), timeout_s=120.0)
+            ok, why = await _rfl_mdi_step(_rfl_entry_mdi(place[0]), timeout_s=120.0, admit=step_admit)
             if not ok:
                 _rfl_phase("positioning_failed", False, why)
                 return
@@ -13517,7 +13523,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             # switch (button gates BG-09 / BG-12, Codex R206).
             # …and the toolsetter basis the handler chose, unchanged up to
             # the AUTO write (P2, Codex R309)
-            admit = _basis_admit(basis, lambda: _program_start_refusal(True))
+            admit = _basis_admit(basis, step_admit)
             why = admit()
             if why:
                 _rfl_phase("failed", False, why)
@@ -17409,13 +17415,19 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
 
         step_link: Optional[Link] = None     # the Link the last step was written through
 
-        async def capture_step(line: str, wait: int, step_admit: Optional[Callable[[], Optional[str]]] = None,
+        # G69 is the class's (`twpCapture`); the steps after it make the plane
+        # that class forbids. What holds for them all — on, idle, homed, no
+        # compensation and nothing left in Z — is `probe`, on a current read at
+        # each write (Codex R844 MT-I356).
+        goes_on = _gate_admit("probe", armed)
+
+        async def capture_step(line: str, wait: int, step_admit: Callable[[], Optional[str]] = goes_on,
                                began: Optional[Callable[[], None]] = None) -> int:
             nonlocal step_link
             with capture_part(line):
                 step_link = link()
                 return await _cmd_blocking(step_link, op(linuxcnc.command.mdi, line), wait=wait, admit=step_admit, began=began)
-        rc = await capture_step("G69", 10, admit)   # the first write only: G68.3 defines the plane the class forbids
+        rc = await capture_step("G69", 10, admit)
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="G69")
             return {"ok": False, "error": "Capture plane failed at G69 — see the error channel"}
