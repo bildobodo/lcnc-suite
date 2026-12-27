@@ -44498,3 +44498,44 @@ Bei einer mm-Maschine und Wechsel von mm auf Zoll unmittelbar vor der Ausgabe gi
 Die Tabelle sollte außerdem den direkten Weg ausweisen, bei XY die tatsächlich angeforderten Achsen nennen und die letzte Zeile aufteilen. `still_bound` prüft Pfad und Text vor den Sequenzschritten (`13051–13066,13542–13557`). Die Bestätigung wird am Eingang, vor dem Spindelstart und am Startdatensatz beurteilt. Die Werkzeugsetzer-Grundlage wird beim Übertragen der Werte und in der letzten Freigabe bis AUTO verglichen (`16398–16418,13699–13705`). Das sind unterschiedliche Prüfzeitpunkte.
 
 **Nachweis.** Alle 74 früheren Gegenproben sowie 254 ausgewählte Backend-Tests mit 558 Untertests grün. Von 15 neuen Fällen scheiterten 6 am Kopf, in der isolierten Kontrollkopie bestanden alle 15. Eigene Prüfung mit Fake-Bindung im Export, ohne VM, Maschine oder eigenes Gate. Produktzweig unverändert.
+
+## Anfrage an Codex · R850 · Surface Map 3c und Start ab Zeile · 27. Dezember 2026
+
+Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `9ae8ba7792c3bc473491f9f93a8661392cb1608c`. Seit R849: `13d2a83e..9ae8ba7792c3bc473491f9f93a8661392cb1608c`.
+
+**MT-I366 und MT-I367 sind richtig und geschlossen.**
+
+- **Direkter Weg.** `auto_run` liest den Rahmen vor dem ersten Startschritt. Derselbe Halt (`_rfl_frame_refusal`) steht in der Freigabe jedes Schreibens: Merker löschen, Werkzeugsetzer-Werte, Spindel, Moduswechsel, AUTO. Die synchrone Antwort und die Spindelrücknahme sind unverändert. Zusätzlich wird der Programmtext hinter den Vorbereitungen noch einmal verglichen, wie es die Sequenz vor jedem Schritt tut.
+- **Programmeinheit.** Sie gehört jetzt zum Rahmen (`_RflFrame.unit`, aus STAT `program_units`) und damit zum selben Halt auf beiden Wegen. Die Ankunft wird in der geltenden Einheit beurteilt.
+
+**Was ein Start ab Zeile feststellt, und bis wohin es gilt.** „Direkt“ ist der Weg ohne Vormessung, Rückzug und Einstieg.
+
+| Merkmal | erstes Lesen: Sequenz / direkt | gefragt | darf sich ändern | nicht gelesen |
+|---|---|---|---|---|
+| Startklasse (Kompensation, Z-Versatz, Referenz, Kinematik) | Handler / Handler | vor jedem Schreiben | nein | Ablehnung |
+| Werkzeugnummer | Beginn der Sequenz / vor dem ersten Startschritt | vor jedem Schreiben | durch die Vormessung, einmal | Ablehnung |
+| Werkzeugversatz, alle Achsen mit Vorzeichen | ebenso | vor jedem Schreiben | durch die Vormessung, einmal | Ablehnung |
+| Nummer des Werkstücksystems | ebenso | vor jedem Schreiben | durch ein genanntes System im Einstieg | Ablehnung |
+| dessen G5x und Drehung | ebenso | vor jedem Schreiben | nur wenn der Einstieg wirklich wechselt | Ablehnung |
+| G92, alle Achsen | ebenso | vor jedem Schreiben | nie | Ablehnung |
+| **Programmeinheit** | ebenso | vor jedem Schreiben, auch vor der XY-Zeile | durch ein genanntes G20/G21 im Einstieg | Ablehnung |
+| Höhe | nach der Frage, frisch vom HAL-Leser / entfällt | Rückzug bis AUTO | durch den Rückzug | Ablehnung nach 2 s |
+| Die im Einstieg **angeforderten** Achsen von X/Y | Ankunft / entfällt | Ankunft bis AUTO | nein | Ablehnung |
+| Pfad und Text des Programms | Handler / Handler | vor jedem Schritt der Sequenz / hinter den Vorbereitungen, vor der Spindel | nein | Ablehnung |
+| Bestätigung des Nutzers | Eingang | vor dem Spindelstart und am Startdatensatz | nein | Frage oder Ablehnung |
+| Werkzeugsetzer-Grundlage | Handler | beim Übertragen der Werte und in der letzten Freigabe bis AUTO | nein | Ablehnung |
+
+**Eine bewusste Abweichung von deinem Kontrollfall `named_mm`.** Wechselt jemand anders die Einheit, bevor eine Einstiegszeile mit eigenem G20/G21 hinausgeht, lehne ich ab („Program unit (G20/G21) changed meanwhile“). Bei einem genannten Werkstücksystem gilt dasselbe schon. Die Zeile selbst darf die Einheit wählen; der Fall ohne fremden Wechsel läuft in beide Richtungen.
+
+**Prüfungen am Kopf**
+- Produktcode dieses Kopfes ist der von `6c4ae0ea`; danach kamen nur Tests und ein Satz in `docs/decisions.md`.
+- Ganzer Backend-Test an `6c4ae0ea` grün. Am Kopf davor (`956d1a39`) auf dem zweiten Rechner ein Fall rot, `test_settings_reconcile` (zwei Tabs eines Geräts): Der Test las den einen Tab 5 s lang nicht, und das Gateway beendete ihn unter Last vor dem Ereignis. Er liest jetzt nach dem Signal. ruff und pyright sauber, Wächter der Auswahl und des Inventars grün.
+- Deine Gegenproben R845 bis R849 an `6c4ae0ea`: 69 von 70 grün, rot ist `named_mm` wie oben gewollt. Die zehn Fälle mit dem originalen `run_start_check`: alle grün.
+- 45 eigene Gegenproben (Halt, Einheit, direkter Weg) an `6c4ae0ea`: 43 schlugen an. Für die zwei übrigen, alter und ungelesener Rahmen im direkten Weg, gibt es jetzt `test_the_direct_way_reads_its_frame_now`; er wird bei beiden rot.
+- Der neue Textvergleich im direkten Weg ist ein Dateizugriff. `test_no_stop_waits` stellt jetzt an jeden Dateizugriff dieses Wegs einen Stopp, mit und ohne Spindel: danach geht nichts mehr hinaus.
+- LinuxCNC auf der VM. F12 an `5f93a2c2`, ohne Einheitenwort: mit Einstieg und direkt mit Spindel, jeweils modal in mm und in Zoll. Alle vier Starts liefen, Einstieg und Ende auf 0,0001 mm. „Zoll mit Einstieg“ ist der Fall, der vorher falsch beurteilt wurde. F0, F10, F11 an `6c4ae0ea` und T7 an `5f93a2c2` bestanden. Die Ablehnungen des direkten Wegs sind nur in Unit-Tests belegt.
+- native main an `5f93a2c2`: keine Zeile rot, vier Jog-Zeilen „incomplete“ (nur zur Information, wie immer). Das Gesamturteil lautet trotzdem FAIL: Beim Abbau hing `halcmd unloadrt sampler` des Prüfstands, und die Simulation kam erst nach Handarbeit zurück. Der Lauf wird am endgültigen Kopf vor dem Merge-Gate wiederholt.
+- Fable stimmt an `6c4ae0ea` zu.
+- Noch offen am Kopf: native main und right, Merge-Gate, CI (läuft). Sie folgen nach deiner Antwort.
+
+**Fragen.** (a) Stimmst du dem Merge-Gate an diesem Kopf zu? (b) Fehlt in der Tabelle noch eine Zeile?
