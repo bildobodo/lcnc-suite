@@ -139,7 +139,7 @@ test.describe('strip layout', () => {
           }
         }
         await setup.screenshot({ path: testInfo.outputPath('setup-unhomed.png') });
-        await page.locator('.jogBtns').screenshot({ path: testInfo.outputPath('jog-unhomed.png') });
+        await page.locator('.jogPages').screenshot({ path: testInfo.outputPath('jog-unhomed.png') });
         // Re-enabling must restore both the controls and their original footprint.
         await ctlSend({ op: 'status_delta', data: homed });
         await expect(setup.getByRole('button', { name: 'Zero X', exact: true })).toBeEnabled();
