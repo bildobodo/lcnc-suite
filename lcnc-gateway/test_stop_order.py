@@ -758,6 +758,9 @@ class TestBesideSettingsWork(_Wire):
                 self.cmd.calls.clear()
                 ws.send_json({**older, "req_id": "older"})
                 self.waits(ws, c, older["cmd"])
+                if stop is PAUSE:       # judged on the controller itself: something runs there
+                    self.enterContext(mock.patch.object(link_fixture.raw_status(current().stat), "interp_state",
+                                                           linuxcnc.INTERP_WAITING))
                 ws.send_json({**stop, "req_id": "stop"})
                 older_, stop_ = self.answer(ws, "older", "stop")
                 self.assertEqual((older_["error"], stop_["ok"], len(c.settings_work)), (gateway.STOP_CAME_BEHIND, True, 1))

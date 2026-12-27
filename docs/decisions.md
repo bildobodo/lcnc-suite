@@ -13603,3 +13603,17 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What changes for the operator.** Nothing in the product. A merge gate is about ten minutes shorter.
 
 **Tests.** `test_backend_pool.py`.
+
+## 2026-12-27 — Pause and Spindle Stop ask the machine itself, not the last picture of it
+
+**What was open.** The two stops that ask a state, Pause (something runs) and Spindle Stop (machine on, idle), were judged on the status the gateway had published last. When its status loop stands, that picture is of some moment ago: a Pause was refused because the picture still showed the machine at rest.
+
+**Decision.** Both are judged on LinuxCNC's own state, read at that moment: when the command arrives, and again right before it is written. For them that read stands alone; the older picture neither closes nor opens them.
+
+**A read that fails is no yes.** Then neither is sent, with the reason. Abort and E-Stop ask nothing and stay the way out.
+
+**Rejected.** Sending both without any question: Spindle Stop would take the spindle from under a running program, and a Pause written after a program's end is no stop any more (Codex R817).
+
+**What changes for the operator.** With a status display that hangs, Pause and Spindle Stop work. Otherwise nothing.
+
+**Tests.** `test_status_age.py` (`TestAStopThatAsksAState`), `test_button_gates_d.py`.

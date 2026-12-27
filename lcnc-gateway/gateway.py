@@ -852,7 +852,7 @@ def _write_status(conn: Optional[Link], files: bool = False) -> Iterator[None]:
     what a write did, under `_cmd_lock`: `conn.stat` is that thread's own
     channel until the end. The lock holds one such thread at a time; a second
     one is a defect — traced, and its status stays unread (its admission
-    refuses, a stop still goes out), never shared and never waited for.
+    refuses; the stops that ask no state still go out), never shared and never waited for.
     `files`: a thread that writes a file, beside which a stop writes — on the
     channel of its own (Link.file_status)."""
     if conn is None:     # no connection: nothing to read, the admission says so
@@ -16479,7 +16479,13 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "cycle_pause":
         # Interrupting a running sequence is a stop (BG-08); resuming it
         # is new motion and keeps require_armed below.
-        await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), wait=None)
+        # Judged on a current read by the dispatcher and again in the write's
+        # thread: a program that ended meanwhile is not paused at rest.
+        try:
+            await _cmd_blocking(link(), op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), wait=None,
+                                admit=_gate_admit("pause", armed))
+        except _NOT_WRITTEN as refused:
+            return {"ok": False, "error": str(refused)}
         return {"ok": True}
 
     if cmd == "cycle_resume":
@@ -16527,16 +16533,13 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # spindle stop in MANUAL, MDI and AUTO while the interpreter is
         # idle. A program or an MDI that started since the gate's
         # snapshot owns the spindle: refused, Pause / Abort are the stops.
-        # The published class on a current read before the queue (the early
-        # reason) AND inside the write's thread right before the write (3b-2
+        # Its class on a current read before the queue (the dispatcher, the
+        # early reason) AND inside the write's thread right before the write (3b-2
         # E, Codex R683 / MT714-05): a program started while the stop waited
         # for its thread is no longer the operator's to stop — nothing sent.
-        admit = _gate_admit("spindleStop", armed)
-        why = admit()
-        if why:
-            return {"ok": False, "error": why}
         try:
-            await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None, admit=admit)
+            await _cmd_blocking(link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None,
+                                admit=_gate_admit("spindleStop", armed))
         except _NOT_WRITTEN as refused:
             return {"ok": False, "error": str(refused)}
         return {"ok": True}
@@ -17758,7 +17761,15 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
     # (feedback_no_silent_fallbacks).
     if cmd not in _WS_STOP_CMDS and not _facts_in_memory():
         await _beside(_command_facts)       # before the gate: the machine's declaration is one of them
-    if _shared_status is not None:
+    if cmd in _STOPS_JUDGED_NOW:
+        # Pause and the spindle stop ask a state, and the published one may be
+        # of before the start they are to stop, or stand (Codex R817 Q2): the
+        # controller is asked now, here and again in the write's thread
+        _deny = _controller_gate_refusal(COMMAND_GATES[cmd], armed)
+        if _deny is not None:
+            _trace.emit("ws.command_denied", level="warn", cmd=cmd, reason=_deny)
+            return {"ok": False, "error": _deny}
+    elif _shared_status is not None:
         # a status that is not of now decides nothing (G3) — asked under the
         # lock, so in both passes of a load or unload
         _old = _age_refusal(cmd)
@@ -19055,7 +19066,7 @@ class _ControllerRead:
     facts: Optional[Dict[str, Any]] = None
 
 
-def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None) -> _ControllerRead:
+def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None, stop: bool = False) -> _ControllerRead:
     """The decision's fields on a CURRENT read — the dispatcher judged on
     the published snapshot, up to a poll old (33 ms in MDI/AUTO, 200 ms in
     MANUAL); an active fixture, a kinematics frame, a compensation, a tilt or
@@ -19076,15 +19087,19 @@ def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None) -> _Co
     manual spindle; a homed jog's own rule for it is _sl_unknown_kins_states). Arm, the trip and the declaration facts are the
     snapshot's — `facts` for a caller that asks none of them (a stop reads
     no file, R750 MT-I210). A failed poll is no read. Built by the snapshot's own rule
-    (policy_state_from_payload over a payload-shaped read)."""
-    if _shared_status is None:
+    (policy_state_from_payload over a payload-shaped read).
+
+    `stop`: for a stop the poll stands ALONE, E-Stop and power too. The
+    snapshot may be of before the start it is to stop, or there may be none;
+    held against a stop, the stricter of the two is the wrong one."""
+    if _shared_status is None and not stop:
         return _ControllerRead(None, None, _STATUS_NOT_READ)
     # the declaration facts ONCE, ABOVE the poll (3b-2 B, Codex R749
     # MT-I209): each an INI read the first time — read after the poll, a
     # wait aged the image the decision judges (the second read here did
     # that since admission package stage 1)
     facts = _decl_facts() if facts is None else facts
-    base = _live_policy_state(armed, facts)
+    base = None if stop else _live_policy_state(armed, facts)
     try:
         link().stat.poll()
     except Exception as e:  # noqa: BLE001 - no poll, no command
@@ -19121,8 +19136,9 @@ def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None) -> _Co
         # reads (test_admission_fields holds the two together)
         cast("StatusPayload", now), armed, trip_unacked=_unacked_trip is not None,
         comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(), **facts)
-    state = _dc_replace(state, is_estop=base.is_estop or state.is_estop,
-                        is_enabled=base.is_enabled and state.is_enabled)
+    if base is not None:
+        state = _dc_replace(state, is_estop=base.is_estop or state.is_estop,
+                            is_enabled=base.is_enabled and state.is_enabled)
     return _ControllerRead(state, hal, None, facts)
 
 
@@ -19144,7 +19160,7 @@ def _controller_gate_refusal(gate: str, armed: bool) -> Optional[str]:
     early reason) and as a write's `admit` inside its thread (Codex R217:
     _gate_admit, _start_admit), where it polls STAT itself."""
     if gate in _STOP_COMMAND_GATES:       # a stop reads no file (R750 MT-I210)
-        return _gate_on(gate, _controller_read(armed, _NO_DECL_FACTS), armed)
+        return _gate_on(gate, _controller_read(armed, _NO_DECL_FACTS, stop=True), armed)
     return _gate_on(gate, _controller_read(armed), armed)
 
 
@@ -19750,6 +19766,9 @@ _NO_DECL_FACTS: Dict[str, Any] = {
 
 #: the gates of the stops (always, abort, pause, spindleStop)
 _STOP_COMMAND_GATES = frozenset(COMMAND_GATES[c] for c in STOP_COMMANDS)
+#: the stops that ask a state (Pause: something runs; the spindle stop: machine
+#: on and idle): never the published one, always the controller's own
+_STOPS_JUDGED_NOW = frozenset(c for c in STOP_COMMANDS if COMMAND_GATES[c] not in STATELESS_GATES)
 
 
 #: How old the published status may be for a command to be judged on it: the
