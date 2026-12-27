@@ -13223,12 +13223,13 @@ def _rfl_entry_reached(entry: dict, mu: str):
     return True, ""
 
 
-def _rfl_tool_measured(tool: int) -> Tuple[bool, float]:
-    """Is `tool` in the spindle with a length in effect — on the poll the
-    caller made —, and that length."""
+def _rfl_tool_measured(tool: int, length: Optional[float] = None) -> Tuple[bool, float]:
+    """Is `tool` in the spindle with a length in effect (`length`: with that
+    one) — on the poll the caller made —, and the length."""
     tofs = safe_get("tool_offset", None)
     applied = abs(float(tofs[2])) if tofs else 0.0
-    return safe_get("tool_in_spindle", None) == tool and applied > 1e-9, applied
+    fits = applied > 1e-9 if length is None else abs(applied - length) <= 1e-6
+    return safe_get("tool_in_spindle", None) == tool and fits, applied
 
 
 #: run from line's spindle start is taken before its switch to AUTO asks for
@@ -13529,7 +13530,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 # during the measurement window — refuse to continue into motion.
                 _rfl_phase("measure_failed", False, "errors during measurement (aborted?)")
                 return
-            found["tool"] = lambda: None if _rfl_tool_measured(pre_tool)[0] else _RFL_TOOL_CHANGED
+            found["tool"] = lambda: None if _rfl_tool_measured(pre_tool, applied)[0] else _RFL_TOOL_CHANGED
             if not await still_bound():
                 return
             # Armed as the line BEGINS (Codex R18 XZ-11, R697 MT697-04): a

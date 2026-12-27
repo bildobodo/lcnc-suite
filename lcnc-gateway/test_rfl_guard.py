@@ -285,8 +285,13 @@ class TestRflSequence(_SeqHarness):
                     time.sleep(0.25)            # the limit is 0.2 here
                     t = t if read_first else time.monotonic()
                     self.reader.snapshot(z_eoffset=0.0, z_place={"r0": t, "z": 1.0, "r1": t})
-                asyncio.get_running_loop().call_soon(come)
-                self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
+                real = gateway._rfl_z_commanded
+
+                def asked(real=real, come=come):
+                    asyncio.get_running_loop().call_soon(come)      # runs once the question is asked
+                    return real()
+                with unittest.mock.patch.object(gateway, "_rfl_z_commanded", asked):
+                    self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
                 self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
 
     async def test_a_height_not_read_moves_nothing(self):

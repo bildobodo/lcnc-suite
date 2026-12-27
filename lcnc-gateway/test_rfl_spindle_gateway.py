@@ -1216,7 +1216,8 @@ class TestTheMachineAtEachStep(_Spin):
         """The same for the tool it measured and for X/Y at the entry: a jog or
         a line of another page may come between two steps."""
         far = dict(position=(15.0, 26.0) + (0.0,) * 7)
-        tool = {"another tool": dict(tool_in_spindle=6), "no length": dict(tool_offset=(0.0,) * 9), "unread": dict(tool_offset=None)}
+        tool = {"another tool": dict(tool_in_spindle=6), "no length": dict(tool_offset=(0.0,) * 9),
+                "another length": dict(tool_offset=(0.0, 0.0, 44.9) + (0.0,) * 6), "unread": dict(tool_offset=None)}
         place = {"Y jogged": far, "zero moved": dict(g5x_offset=(1.0,) + (0.0,) * 8), "no number": dict(position=(15.0, math.nan) + (0.0,) * 7)}
         for facts, writes, why in ((tool, self.SEQUENCE[1:], "Tool or its length changed"), (place, self.SEQUENCE[4:], "X/Y moved meanwhile")):
             for name, stat in facts.items():
