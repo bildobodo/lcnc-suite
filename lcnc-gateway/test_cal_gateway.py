@@ -903,6 +903,7 @@ class TestTheHeadAtAProbe(_Base):
         self.cycle(interp_state=linuxcnc.INTERP_IDLE, state=linuxcnc.RCS_DONE, exec_state=2)
         r, sent = self.run_one("calibration")
         self.assertEqual((r["ok"], r["error"], sent), (False, command_policy.ROTARY_FIRST, []))
+        self.assertEqual(gateway._cal_last_reserved, 0, "refused before it takes a run's number from the file")
 
     def test_with_the_axis_in_the_head_neither_goes(self):
         self.tables.take(self.model("C"))

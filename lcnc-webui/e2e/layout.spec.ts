@@ -2429,15 +2429,17 @@ for (const pace of [3, 8]) {
     const worst = Math.max(...stale);
     // against the time a line was sent, the usual frame: a running row drawn
     // late, or a step that blocks the page, is no single stall. Three frames
-    // of THIS page on top: the line's, the step's first and its last.
+    // of THIS page on top: the line's, the step's first and its last — 40 ms
+    // each at most: a page slower than that is no excuse for a slower step.
     const ages = running.map(f => {
       const next = sent.find(x => x.line > f.covered);
       return next && next.t < f.t ? f.t - next.t : 0;
     }).sort((a, b) => a - b);
     const usual = ages[Math.floor(ages.length / 2)]!;
-    const usualBound = GLIDE.intervalMs + GLIDE.stepMs + 3 * Math.max(FRAME_MS, (running.at(-1)!.t - running[0]!.t) / (running.length - 1));
+    const usualBound = GLIDE.intervalMs + GLIDE.stepMs + 3 * Math.min(40, Math.max(FRAME_MS, (running.at(-1)!.t - running[0]!.t) / (running.length - 1)));
     const bound = GLIDE.intervalMs + GLIDE.stepMs + 2 * FRAME_MS;
-    const note = `${running.length} frames: on a row in ${(onRow * 100).toFixed(0)} %, the covered line at most ${worst.toFixed(0)} ms old, usually ${usual.toFixed(0)} since the next was sent`;
+    const gap = Math.max(...running.slice(1).map((f, i) => f.t - running[i]!.t));
+    const note = `${running.length} frames, ${gap.toFixed(0)} ms the longest: on a row in ${(onRow * 100).toFixed(0)} %, the covered line at most ${worst.toFixed(0)} ms old, usually ${usual.toFixed(0)} since the next was sent`;
     test.info().annotations.push({ type: 'rest', description: note });
     expect(running.length, 'the code followed the packets').toBeGreaterThan(60);
     expect(onRow, `the highlight covers a whole row while the text rests — ${note}`).toBeGreaterThanOrEqual(0.3);
