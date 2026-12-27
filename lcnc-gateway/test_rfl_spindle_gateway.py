@@ -1372,7 +1372,7 @@ class TestTheMachineAtEachStep(_Spin):
         def edited(text):
             self.enterContext(mock.patch.object(gateway, "program_source", lambda _f: text))
         for way in ("direct", "retract"):
-            for text, said in (("0" * 64, "changed on disk"), (None, "cannot be read")):
+            for text, said in (("0" * 64, "changed on disk"), (None, "was not read")):
                 for when, out in (("in the steps before", []), ("before the spindle's check", []), ("the spindle turns", [FWD, OFF]),
                                   ("the switch to AUTO", [FWD, OFF]), ("the switch to AUTO, no spindle", [])):
                     with self.subTest(way=way, text=text, when=when):

@@ -7472,10 +7472,10 @@ def _start_text_refusal(sctx: _StartCtx, source: Optional[str]) -> Optional[str]
     """A run from line starts the text it was confirmed on, or nothing: no
     consent covers another one — `unchecked` gives up the check, and a new
     preview of the same text is its own to accept (Codex R850 MT-I368).
-    `source`: the fingerprint the caller read anyway; None = not readable."""
+    `source`: the fingerprint the caller read anyway; None = not read."""
     if sctx.source is None or source == sctx.source:
         return None
-    return f"the program text {'changed on disk' if source else 'cannot be read'} — confirm Run from line again"
+    return f"the program text {'changed on disk' if source else 'was not read'} — confirm Run from line again"
 
 
 def _start_against():
@@ -13082,7 +13082,7 @@ async def _rfl_program_changed(identity) -> Optional[str]:
         return f"another program is loaded ({os.path.basename(loaded or '') or 'none'})"
     now = await _beside(program_source, identity[0])
     if now != identity[1]:
-        return f"the program text {'changed on disk' if now else 'cannot be read'}"
+        return f"the program text {'changed on disk' if now else 'was not read'}"
     return None
 
 
