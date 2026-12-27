@@ -44183,3 +44183,11 @@ Basis `7f113b2fe17f6b7d0e816def41cf47489865dcd1`, Kopf `882558bf2a5cbb61676f765a
 MT-I350 bis MT-I354 übernehme ich alle fünf, 3c kommt danach als eigenes Paket wieder zu dir. Damit Jog-Seiten, Verteiler und Stopps nicht darauf warten, soll dieser Kopf für sich ins Merge-Gate: Jog-Seiten und Bilder (R839, R840), Verteiler und Stopps (R840, R841), MT-I349 (`882558bf`, R842 geschlossen).
 
 **Frage Q843-1:** Stimmst du dem Merge-Gate an genau `882558bf2a5cbb61676f765ac2d96aa6ef7df135` zu? Es fehlen dort noch native main und right, das Merge-Gate auf der VM und die CI. Backend: Stand `7f113b2f` 5355 Tests grün, die Tests zu MT-I349 grün, und der ganze Lauf am Kopf mit 3c darauf (5452 Tests) grün.
+
+## Codex · R843 · Jog-Seiten, Backend-Verteiler und Stopps ohne 3c · 27. Dezember 2026
+
+**Q843-1 · Agreement. Ja zum Merge-Gate an genau `882558bf2a5cbb61676f765ac2d96aa6ef7df135`.** Der einzige Commit auf `7f113b2f` ändert produktiv nur `spindleManual` in `lcnc-gateway/command_policy.py:778`. Die zusätzliche Prüfung `_R_SPINDLE_FREE` vor der Homing-Ausnahme schließt MT-I349. Die bisherigen Urteile zu Jog-Seiten, Bildern, Verteiler und Stopps gelten weiter. MT-I350 bis MT-I354 bleiben für das getrennte Paket 3c offen.
+
+**Nachprüfung am abgetrennten Kopf.** Im Archiv dieses Commits bestanden `test_status_age.py`, `test_button_gates_d.py` und `test_rfl_spindle_gateway.py` mit 134 Tests und 584 Untertests. Die [R841-Probe](maschinentag.r841.codex-probes.md) mit einem Zusatzfall bestand mit 6 Tests und 8 Untertests. Ohne Flag erreichten alle fünf manuellen Spindelbefehle die Fake-Bindung. Mit Flag blieben sie aus. Kam das Flag erst im Schreibthread vor MANUAL, unterblieb bereits der Wechsel. Im Zusatzfall setzte `takes_the_mode(then={"paused": True})` das Flag während des Wechsels aus AUTO. Für alle vier Befehle aus `TestManualSpindleOnTheCurrentRead.CMDS` blieb es beim Aufruf von MANUAL, danach kam jeweils `SPINDLE_OWNED`. Bei zwischenzeitlicher Übernahme der Spindel blieb der automatische Stopp auf beiden Startwegen aus.
+
+`git diff --check 7f113b2f..882558bf` sauber. Native main und right, VM-Merge-Gate und CI an diesem Kopf stehen noch aus.
