@@ -13197,10 +13197,15 @@ async def _rfl_z_commanded() -> Tuple[Optional[float], str]:
         await asyncio.sleep(0.01)
 
 
+def _same_vector(a: Sequence[float], b: Sequence[float]) -> bool:
+    return len(a) == len(b) and all(abs(x - y) <= 1e-6 for x, y in zip(a, b))
+
+
 class _RflFrame(NamedTuple):
-    """What turns a program's X/Y into a place of the machine, of ONE read."""
+    """What turns a program's words into a place of the machine, of ONE read —
+    every axis of it: a Z moved behind the entry is another work system too."""
     fixture: int                        # g5x_index: 1 = G54
-    g5x: Tuple[float, ...]              # each X, Y
+    g5x: Tuple[float, ...]
     g92: Tuple[float, ...]
     tool: Tuple[float, ...]
     turn: float                         # rotation_xy, degrees
@@ -13213,9 +13218,9 @@ class _RflFrame(NamedTuple):
         return (x * math.cos(a) + y * math.sin(a) - self.g92[0], y * math.cos(a) - x * math.sin(a) - self.g92[1])
 
     def same(self, other: "_RflFrame") -> bool:
-        def flat(f: "_RflFrame") -> Tuple[float, ...]:
-            return (*f.g5x, *f.g92, *f.tool, f.turn)
-        return self.fixture == other.fixture and all(abs(a - b) <= 1e-6 for a, b in zip(flat(self), flat(other)))
+        return self.fixture == other.fixture and all(
+            _same_vector(a, b) for a, b in zip((self.g5x, self.g92, self.tool, (self.turn,)),
+                                               (other.g5x, other.g92, other.tool, (other.turn,))))
 
 
 def _finite_vector(name: str, at_least: int) -> Optional[Tuple[float, ...]]:
@@ -13234,7 +13239,7 @@ def _rfl_frame() -> Optional[_RflFrame]:
     g5x, g92, tool = (_finite_vector(n, 2) for n in ("g5x_offset", "g92_offset", "tool_offset"))
     if fixture is None or turn is None or not math.isfinite(turn) or g5x is None or g92 is None or tool is None:
         return None
-    return _RflFrame(int(fixture), g5x[:2], g92[:2], tool[:2], float(turn))
+    return _RflFrame(int(fixture), g5x, g92, tool, float(turn))
 
 
 def _rfl_entry_reached(entry: dict, mu: str, used: Optional[_RflFrame] = None) -> Tuple[bool, str]:
@@ -13277,8 +13282,7 @@ def _rfl_tool_measured(tool: int, was: Optional[Tuple[float, ...]] = None) -> Tu
     that offset, its signs too — Codex R847 MT-I362) — on the poll the caller
     made —, and the offset."""
     now = _finite_vector("tool_offset", 3)
-    fits = now is not None and abs(now[2]) > 1e-9 and (
-        was is None or len(now) == len(was) and all(abs(a - b) <= 1e-6 for a, b in zip(now, was)))
+    fits = now is not None and abs(now[2]) > 1e-9 and (was is None or _same_vector(now, was))
     return safe_get("tool_in_spindle", None) == tool and fits, now
 
 

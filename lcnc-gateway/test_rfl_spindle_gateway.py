@@ -1228,6 +1228,7 @@ class TestTheMachineAtEachStep(_Spin):
                 "turned round": dict(tool_offset=(0.0, 0.0, -45.0) + (0.0,) * 6), "beside": dict(tool_offset=(5.0, 0.0, 45.0) + (0.0,) * 6)}
         place = {"Y jogged": far, "no number": dict(position=(15.0, math.nan) + (0.0,) * 7)}
         frame = {"zero moved": dict(g5x_offset=(1.0,) + (0.0,) * 8), "G92 moved": dict(g92_offset=(0.0, 1.0) + (0.0,) * 7),
+                 "Z moved": dict(g5x_offset=(0.0, 0.0, -5.0) + (0.0,) * 6), "G92 in Z": dict(g92_offset=(0.0, 0.0, 5.0) + (0.0,) * 6),
                  "turned": dict(rotation_xy=90.0), "the number alone": dict(g5x_index=2),
                  # a place that fits the new system and not the entry's
                  "G55, gone there": dict(g5x_index=2, g5x_offset=(10.0,) + (0.0,) * 8, position=(25.0, 25.0) + (0.0,) * 7)}
@@ -1254,6 +1255,16 @@ class TestTheMachineAtEachStep(_Spin):
         self.assertTrue(self.moved_before("auto", first=tool(-45.0), stat=tool(-45.0))["ok"])
         for gone in (tool(0.0), dict(tool_offset=None)):        # within the tolerance of a very small one
             self.ended_before("auto", self.moved_before("auto", first=tool(5e-7), stat=gone), "Tool or its length changed")
+
+    def test_a_run_that_measures_nothing_holds_its_length_too(self):
+        def prepare(_way):
+            entry = {"x": 15.0, "y": 25.0, "wcs": None, "units": None}
+            return lambda: gateway._rfl_sequence(2, 0, True, "forward", 1000, entry)
+        with mock.patch.object(self, "prepare", prepare):
+            r = self.moved_before("auto", stat=dict(tool_offset=(0.0, 0.0, 40.0) + (0.0,) * 6))
+            self.assertIn("Work offsets changed", r["error"])
+            self.assertEqual(self.sent, [*self.SEQUENCE[2:5], OFF])
+            self.assertTrue(self.moved_before("auto")["ok"])
 
     def test_the_entry_holds_for_the_system_its_line_went_out_in(self):
         """Codex R847 MT-I363: changed while the line ran, though X/Y fits it."""
