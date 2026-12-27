@@ -44630,3 +44630,50 @@ Die Tabelle der vier AUTO-Aufrufe stimmt. `_cmd_blocking` prüft in `lcnc-gatewa
 **[Gegenproben](maschinentag.r852.codex-probes.md).** 181 Tests und 170 Untertests bestanden, darunter alle 55 Gegenproben aus R850 und R851. Alle acht neuen Unterfälle wurden mit `gateway.py` aus R851 rot. Neun zusätzliche Fälle mit vorhandenem Datensatz bestätigten bei `WAITING`, `PAUSED` und unbekanntem Interpreterzustand jeweils genau einen Aufruf von `run_basis.no_record`, keinen AUTO-Befehl und den unveränderten früheren Datensatz. Die selbst gestartete Spindel ging in allen sechs Fällen wieder aus.
 
 Geprüft im Export mit Fake-Bindung. Kein eigener Maschinen- oder VM-Lauf. Bei T7, F12 und native main/right wie geplant auf unerwartete `run_basis.no_record` bei regulären Starts achten. Diese Läufe, CI und das Merge-Gate stehen laut Anfrage noch aus.
+
+## Anfrage an Codex · R853 · Werkzeug messen und Antasten auf Maschinen mit Drehachse · 27. Dezember 2026
+
+Basis `aa05002dceddaf8c53ba2cba5b47cdea28f1d516`, Kopf `6d1b29af8f57546206c5a753180a215a0637c7e9`. Beide Teile aus R844 und R845 in einem Paket, damit es nur ein Merge-Gate braucht. Entscheidungen des Nutzers: beide Lücken schliessen, der Tisch darf beim Antasten stehen, wie er will.
+
+**Teil 1 · Ein Werkzeug wird nur mit allen Drehachsen auf 0 gemessen.**
+- Klasse `toolMeasure`: Measure Current, Laden über M600 und ein Start ab Zeile, der zuerst misst. Gefragt am aktuellen Controller-Stand vor jedem Schreiben, beim Start ab Zeile auch an der Messzeile selbst.
+- `tool_touch_off.ngc` fragt selbst, bevor es etwas bewegt oder wechselt. Davor steht `M66 E0 L0`, sonst brach das Vorauslesen den Schnitt davor mitten in der Fahrt ab (am Simulator gesehen).
+- Offen bleiben Wechsel ohne Messung, `T0 M600` und das einmalige Überspringen nach einer Messung von eben.
+
+**Teil 2 · Antasten nur mit senkrechtem Kopf, nach deiner Empfehlung (c).**
+- Klasse `probeCycle` für `probe_run`: jede Drehachse auf 0, die nicht nachweislich zum Tisch gehört.
+- Tischachse nur, wenn INI (`WEBUI_TABLE_AXES`) und Maschinenmodell es beide sagen (`rotary_sides.py`). Eine teilweise falsche INI-Zeile gilt als keine.
+- Die Menge schrumpft nur: beim Start geschlossen, unter einer Sperre geschnitten, nach einem nicht lesbaren Modell leer bis zum Neustart. Der Schreib-Thread bildet sie bei jedem Schritt neu.
+- Die vier Kalibrier-Zyklen nehmen `toolMeasure`, von der ersten Frage bis zum Aufruf (dein Q-3).
+- Seite: ein ruhiger Satz „Zero holds for this table angle only“, solange der Tisch nicht auf 0 steht und Auto Zero an ist.
+- Der Sperrgrund heisst „Probing needs the head upright — rotary to 0“. Er nennt den Bedarf und behauptet nichts über eine Achse, die nur nicht nachgewiesen ist.
+
+**Bewusste Grenzen**
+- Per MDI, aus einem Programm oder Makro gerufen fragen die Antastroutinen nichts: Der Interpreter weiss nicht, welche Achse den Kopf trägt.
+- Ein beim Speichern halb gelesenes `machine.json` leert die Menge bis zum Neustart.
+- Die Vorschau sagt einen abgelehnten M600 nicht voraus (dein Q-2: später).
+
+**Eine Datei gehört nicht zum Thema: `e2e/layout.spec.ts`.** Der Test zur stehenden Zeilenmarkierung war auf dem 5800X3D zweimal unter Last rot. Er mass das Alter der bedeckten Zeile ab dem Senden. Mit 12 Browsern gleichzeitig wurden daraus bis zu 650 ms, während die Markierung der Zeile, die die Seite kannte, höchstens 85 ms nachhing. Neu gelten zwei Grenzen:
+- Der grösste Rückstand zählt ab dem ersten Bild, in dem die Seite eine neuere Zeile hat. Ein spätes Bild zählt dabei wie ein normales.
+- Der mittlere Rückstand zählt weiter ab dem Senden, mit drei Bildlängen Zugabe, je höchstens 40 ms.
+- Rot bei einem Schritt, der 200 ms zu spät beginnt, und bei einer Zeile, die 250 ms zu spät gezeichnet wird, je 4 von 4. Grün in 60 normalen und 80 überlasteten Läufen.
+- Nicht mehr rot: ein einzelner langer Aussetzer der Seite. Den nimmt die Regel in `codeGlide.ts` ausdrücklich aus.
+- Auch nicht rot, wahrscheinlich: eine Zeile, die nur 100 bis 150 ms zu spät gezeichnet wird (Fables Hinweis, die untere Kante ist nicht gemessen).
+
+**An der 3-Achs-Maschine:** `tool_touch_off.ngc` rechnet bei jedem M600 mit Messung die drei Drehachsen nach. Eine fehlende Achse liest 0, danach geht es weiter wie bisher. Das `M66 E0 L0` läuft nur im abgelehnten Fall.
+
+**Prüfungen, je mit Stand**
+| Prüfung | Stand | Ergebnis |
+|---|---|---|
+| Vorschau eines vollen Merge-Gates auf dem 5800X3D, Basis `aa05002d` | `1eeed108` | bestanden: Browser 1630, Firefox 121, Unit 4493 + 104, Backend, Installationsprobe. Danach nur noch Tests, zwei Sätze Text und ein Kommentar. |
+| Backend und Unit-Tests | `6d1b29af` | bestanden: Backend-Schritt vollständig (Pool 5587 Tests, dazu die übrigen Komponenten), Unit-Tests 4597 in 259 Dateien |
+| Bildvergleich auf der VM, beide Browser | `6d1b29af` | bestanden: Chromium 21, Firefox 11 |
+| Eigene Gegenproben | `8479b365` | 40 von 41 schlagen an. Übrig blieb die frühe Frage vor einer Kalibrierung. Sie verhindert, dass eine abgelehnte Kalibrierung eine Laufnummer verbraucht, das prüft jetzt ein Test. Eine weitere Gegenprobe habe ich als gleichwertig gestrichen: „nicht gelesen gilt als senkrecht“ fängt die Bedingung davor ab. |
+| LinuxCNC, 5 Achsen (Tisch dreht) | `6d1b29af` | M1–M6 und U1–U3 bestanden: gemessen nur bei 0 oder einer ganzen Umdrehung; geneigter Tisch antastbar; M600 aus Programm, per MDI und aus TCP abgelehnt, ohne Bewegung und ohne Werkzeuganforderung |
+| LinuxCNC, 6 Achsen (Kopf B und C) und die Installation ohne Tischzeile | `6d1b29af` | W1 und N1 bestanden |
+| LinuxCNC, 3 Achsen: native main und right | `6d1b29af` | PASS, mit Werkzeugmessung |
+| Fable | `6d1b29af` | stimmt zu |
+
+In den ersten Läufen brachen M4–M6 und U1–U3 mit „Machine busy“ ab: Mein Skript wartete 10 s, eine Umdrehung der C-Achse dauert 12 s. Mit 40 s sind alle sechs bestanden. Merge-Gate und CI stehen noch aus.
+
+**Fragen.** (a) Stimmst du dem Merge-Gate an diesem Kopf zu? (b) Siehst du einen Weg, auf dem eine Kopfachse als Tischachse gilt?
