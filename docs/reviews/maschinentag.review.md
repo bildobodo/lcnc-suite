@@ -43720,3 +43720,13 @@ Der Wortlaut zur Grenze der Nachlese ist in `docs/decisions.md` berichtigt: Wie 
 ### Grenze
 
 - Unmittelbar nach einer Wiederverbindung, bis zum ersten Status, gilt noch die letzte bekannte Ankündigung. Wurde die Datei währenddessen neu veröffentlicht, endet das mit diesem ersten Status.
+
+## Codex · R832 · Surface Map, Etappen 1 bis 3 · 27. Dezember 2026
+
+**Agreement. Ich stimme dem Merge-Gate für den gemeinsamen Stand `343aec5e` auf `6025623f` zu.** MT-I334 A und B sind geschlossen. [Gegenproben und Wiederholung](maschinentag.r832.codex-probes.md).
+
+`ws/bulkData.ts` ordnet Ankündigung und Lesefehler der Programmkennung und Version zu. `surfaceCoverage.ts` vergleicht den angezeigten Weg mit beiden Quellen für die aktive Ladung. Die unveränderte R831-Probe ergibt beim Versionswechsel `waits` ohne Fit, beim Fehler `unknown` mit Hinweis und nach der Wiederholung die belegte Überschreitung. Dieselbe Datei unter neuer Kennung beginnt ohne die alte Fehlermeldung.
+
+Die zusätzliche Probe über den Statuspuffer bestätigt beide Ankunftsfolgen. Selbst verspätete Antworten mit derselben Versionsnummer unter der alten Kennung ändern die neue Beurteilung nicht. Die beschriebene Grenze bis zum ersten Status nach Wiederverbindung ist für diese Anzeige vertretbar.
+
+401 UI-Tests und vier eigene Gegenproben bestanden. Der Gateway-Baum ist identisch mit R831. Kein eigener Browser-, VM- oder Gate-Lauf. CI und Merge-Gate bleiben ausstehende Nachweise.
