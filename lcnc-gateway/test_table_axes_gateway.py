@@ -29,12 +29,12 @@ class TestTableAxes(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def link(self, *lines):
+    def link(self, *lines, kins="xyzac-trt-kins"):
         said = dict(line.split(" = ") for line in lines)
 
         class Ini:
             def find(self, section, key):
-                return said.get(key) if section == "DISPLAY" else "xyzac-trt-kins" if key == "KINEMATICS" else None
+                return said.get(key) if section == "DISPLAY" else kins if key == "KINEMATICS" else None
 
             def findall(self, _section, _key):
                 return []
@@ -49,7 +49,7 @@ class TestTableAxes(unittest.TestCase):
     def loads(self, table="AC", text=None):
         """machine.json, as the viewer's thread reads it."""
         model = {"groups": [{"id": "head", "parent": "root"}, {"id": "table", "parent": "root"}], "workGroup": "table", "toolGroup": "head",
-                 "kinematics": [{"group": "table" if L in table else "head", "joint": j, "type": "rotate"} for j, L in ((3, "A"), (4, "C"))]}
+                 "kinematics": [{"group": "table" if L in table else "head", "joint": j, "type": "rotate", "direction": "x" if L == "A" else "z"} for j, L in ((3, "A"), (4, "C"))]}
         (self.dir / "machine.json").write_text(json.dumps(model) if text is None else text)
         gateway._load_machine_config()
 
@@ -74,6 +74,28 @@ class TestTableAxes(unittest.TestCase):
                 self.loads()
                 self.assertEqual(gateway._table_axes(), frozenset())
         self.assertEqual(self.said("policy.table_axes_invalid"), [])
+
+    def test_an_axis_whose_joint_two_orders_name_differently_is_none(self):
+        """Codex R853 MT-I370: joint 3 turns the table — A by the display's
+        order, C by the kinematics' own."""
+        for kins, left in (("trivkins coordinates=XYZCA", ""), ("trivkins coordinates=xyzac kinstype=BOTH", "AC"), ("trivkins", "AC"),
+                           ("xyzac-trt-kins coordinates=XYZCA", ""), ("xyzac-trt-kins coordinates=XYZAC", "AC"),
+                           ("trivkins coordinates=XYZAB", ""), ("trivkins coordinates=XYZACA", ""), ("trivkins coordinates=XYZA?", ""),
+                           ("trivkins coordinates=", ""), ("trivkins coordinates=YXZAC", "AC"),
+                           ("trivkins coordinates=XYZAC coordinates=XYZCA", "")):
+            with self.subTest(kins):
+                self.traces.clear()
+                self.link(*self.BOTH, kins=kins)
+                self.loads()
+                self.assertEqual(gateway._table_axes(), frozenset(left))
+                unsure = sorted(set("AC") - set(left))
+                self.assertEqual([t["axes"] for t in self.said("policy.table_axes_joint_unsure")], [unsure] if unsure else [])
+                self.assertEqual([r["joint"] for r in gateway._axis_joint_map()["axes"]], [0, 1, 2, 3, 4], "the jog's mapping is the display's")
+
+    def test_only_the_axis_they_differ_on_is_none(self):
+        self.link("WEBUI_JOINT_AXES = X Y Z A C", "WEBUI_TABLE_AXES = A C", kins="xyzac-trt-kins coordinates=XYZAZ")
+        self.loads()
+        self.assertEqual(gateway._table_axes(), {"A"})
 
     def test_a_line_that_is_wrong_is_none_and_said(self):
         self.link(self.BOTH[0], "WEBUI_TABLE_AXES = A B")

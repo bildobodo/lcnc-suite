@@ -87,6 +87,8 @@ from gateway_util import (
     limit_span,
     NO_JOINT_MAX_VEL,
     parse_joint_letters,
+    joint_agreed,
+    kins_joint_orders,
     trivkins_coordinates,
     ALLOWED_EXTENSIONS,
     AXIS_LETTERS,
@@ -1204,7 +1206,8 @@ def _read_joint_map(ini_filename: Any, joints: Any, axis_mask: Any) -> Optional[
     count that differs close their rows) — plus each joint's MAX_VELOCITY and
     span ([JOINT_n] MAX_LIMIT − MIN_LIMIT) and each axis' span ([AXIS_L]).
     {axes: [{letter, joint, reason, max_vel, joint_span, axis_span}], reason,
-    table: the letters of `[DISPLAY] WEBUI_TABLE_AXES`}.
+    table: the letters of `[DISPLAY] WEBUI_TABLE_AXES`, without those whose
+    joint the kinematics line states otherwise}.
     None: no INI named yet, or it cannot be read."""
     if not ini_filename:
         return None
@@ -1232,8 +1235,9 @@ def _read_joint_map(ini_filename: Any, joints: Any, axis_mask: Any) -> Optional[
             why = "WEBUI_JOINT_AXES invalid — axis letters in joint order"
             return {"axes": [{"letter": L, "joint": None, "reason": why, "max_vel": None, "joint_span": None,
                                    "axis_span": axis_spans.get(L)} for L in axes], "reason": why}
+        kins_line = ini.find("KINS", "KINEMATICS")
         if letters is None:
-            letters = trivkins_coordinates(ini.find("KINS", "KINEMATICS"))
+            letters = trivkins_coordinates(kins_line)
         table_line = ini.find("DISPLAY", "WEBUI_TABLE_AXES")
     except Exception as e:  # noqa: BLE001 - unreadable is the closed reading
         _trace.emit_exc("policy.axis_joint_map_unreadable", e)
@@ -1244,6 +1248,10 @@ def _read_joint_map(ini_filename: Any, joints: Any, axis_mask: Any) -> Optional[
     except ValueError as e:
         _trace.emit("policy.table_axes_invalid", level="warn", error=str(e)[:80])
         table = frozenset()
+    if unsure := table - joint_agreed(rows, kins_joint_orders(kins_line), joints, axes):
+        # no single joint, or two orders that differ: which one turns is open
+        _trace.emit("policy.table_axes_joint_unsure", level="warn", axes=sorted(unsure))
+        table -= unsure
     for r in rows:
         j = r["joint"]
         r["max_vel"] = max_vels[j] if j is not None and j < len(max_vels) else None
@@ -19122,7 +19130,12 @@ def _table_axes() -> FrozenSet[str]:
     the Link) and by every machine model loaded so far. Put together anew at
     each question — kept, a model that takes an axis away would not reach the
     write it closes."""
-    amap = _axis_joint_map()
+    return _tables_of(_axis_joint_map())
+
+
+def _tables_of(amap: dict) -> FrozenSet[str]:
+    """_table_axes of a mapping already in hand: memory alone, for the moment
+    after a poll."""
     return rotary_sides.table_axes(amap.get("table", frozenset()), amap["axes"], _table_joints.now())
 
 
@@ -19373,12 +19386,17 @@ def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None, stop: 
     # wait aged the image the decision judges (the second read here did
     # that since admission package stage 1)
     facts = _decl_facts() if facts is None else facts
+    table_map = _axis_joint_map() if facts["table_axes"] else None
     base = None if stop else _live_policy_state(armed, facts)
     try:
         link().stat.poll()
     except Exception as e:  # noqa: BLE001 - no poll, no command
         _trace.emit_exc("policy.controller_poll_failed", e)
         return _ControllerRead(None, None, _STATUS_NOT_READ)
+    if table_map is not None:
+        # the image's angles with the table axes of NOW: a model that took one
+        # away before the axis moved is known here (Codex R853 MT-I372)
+        facts = {**facts, "table_axes": facts["table_axes"] & _tables_of(table_map)}
     hal = _reader_fresh_snapshot()
     joints = safe_get("joints", 0)
     try:

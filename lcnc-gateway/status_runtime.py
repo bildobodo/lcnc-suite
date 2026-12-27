@@ -118,9 +118,12 @@ def head_upright(rotary_abc: Optional[List[float]], axis_mask: Any, table_axes: 
 
 def table_turned(rotary_abc: Optional[List[float]], axis_mask: Any, table_axes: Iterable[str]) -> bool:
     """A proven table axis stands off zero: what is probed now holds for this
-    angle. Pure."""
-    turned = _axes_among(axis_mask, table_axes, True) if axes_read(axis_mask) else 0
-    return bool(turned) and rotary_abc is not None and rotary_at_zero([0.0, 0.0, 0.0, *rotary_abc], turned) is False
+    angle. One is enough, whatever another one's angle that was not read
+    (Codex R853 MT-I373). Pure."""
+    if rotary_abc is None or not axes_read(axis_mask):
+        return False
+    tables = _axes_among(axis_mask, table_axes, True)
+    return any(rotary_at_zero([0.0, 0.0, 0.0, *rotary_abc], tables & 1 << s) is False for s in _ROTARY_SLOTS)
 
 
 def can_tilt(axis_mask: Any, kins_switchable: bool, kins_read: bool) -> bool:

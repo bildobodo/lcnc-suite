@@ -1237,18 +1237,30 @@ def parse_joint_letters(value):
     return letters
 
 
+def kins_joint_orders(kinematics_value):
+    """The joint orders the kinematics line states itself: the letters of each
+    `coordinates=` of whichever module, in joint order; [] for one that is no
+    such list. Pure."""
+    said = [t.split("=", 1)[1].upper() for t in str(kinematics_value or "").split()[1:]
+            if t.lower().startswith("coordinates=")]
+    return [list(letters) if all(c in _JOINT_LETTERS for c in letters) else [] for letters in said]
+
+
 def trivkins_coordinates(kinematics_value):
     """trivkins' own joint order — its `coordinates=` parameter, letters in
     joint order (XYYZ: two joints carry Y) — or None: another module, or
     trivkins without the parameter (its default is not guessed). Pure."""
-    tokens = str(kinematics_value or "").split()
-    if not tokens or tokens[0] != "trivkins":
-        return None
-    for t in tokens[1:]:
-        if t.lower().startswith("coordinates="):
-            letters = [c.upper() for c in t.split("=", 1)[1] if not c.isspace()]
-            return letters if letters and all(c in _JOINT_LETTERS for c in letters) else None
-    return None
+    orders = kins_joint_orders(kinematics_value) if str(kinematics_value or "").split()[:1] == ["trivkins"] else []
+    return (orders[0] or None) if orders else None
+
+
+def joint_agreed(rows, orders, joints, axes):
+    """The letters of `rows` (axis_joint_rows) whose joint every one of
+    `orders` names too: where two declared orders contradict each other
+    nobody knows which axis the joint turns (Codex R853 MT-I370). Pure."""
+    others = [{r["letter"]: r["joint"] for r in axis_joint_rows(said, joints, axes)[0]} for said in orders]
+    return frozenset(r["letter"] for r in rows
+                     if r["joint"] is not None and all(o.get(r["letter"]) == r["joint"] for o in others))
 
 
 def axis_joint_rows(joint_letters, joints, axes):

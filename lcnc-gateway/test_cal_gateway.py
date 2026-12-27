@@ -887,7 +887,7 @@ class TestTheHeadAtAProbe(_Base):
     def model(letters):
         """A machine whose table axes are these (joints 3 and 4 are A and C)."""
         return {"groups": [{"id": "head", "parent": "root"}, {"id": "table", "parent": "root"}], "workGroup": "table", "toolGroup": "head",
-                "kinematics": [{"group": "table" if L in letters else "head", "joint": j, "type": "rotate"} for j, L in ((3, "A"), (4, "C"))]}
+                "kinematics": [{"group": "table" if L in letters else "head", "joint": j, "type": "rotate", "direction": "x" if L == "A" else "z"} for j, L in ((3, "A"), (4, "C"))]}
 
     def run_one(self, what):
         routine, vars_, _why = self.CYCLES[what]
@@ -924,6 +924,38 @@ class TestTheHeadAtAProbe(_Base):
         self.assertEqual((r["ok"], r["error"]), (False, command_policy.HEAD_NOT_UPRIGHT), r)
         self.assertEqual(len(self.cmd.mdis()), 1, self.cmd.mdis())
         self.assertFalse(self.cmd.mdis()[0].startswith("O<"))
+
+    def test_a_model_taken_while_the_last_status_is_read_decides_with_it(self):
+        """Codex R853 MT-I372: the table axes were asked for before the poll;
+        in it a new model takes A away, and only then A turns. The image shows
+        the new angle, so it goes with the new axes."""
+        poll, taken = self.stat.poll, []
+
+        def sample():
+            mine = getattr(gateway._writing, "mine", None)
+            if self.cmd.mdis() and mine and mine[1]._held and not taken:
+                taken.append(self.tables.take(self.model("C")))
+                self.at(a=10.0)
+            return poll()
+        with unittest.mock.patch.object(self.stat, "poll", sample):
+            r, sent = self.run_one("probe")
+        self.assertEqual(len(taken), 1)
+        self.assertEqual((r["ok"], r["error"]), (False, command_policy.HEAD_NOT_UPRIGHT), r)
+        self.assertEqual([t[:1] for t in sent], ["#"])
+
+    def test_no_file_is_read_behind_that_status(self):
+        """…and the axes of that moment come out of memory."""
+        poll, seen = self.stat.poll, []
+        real = gateway._axis_joint_map
+
+        def sample():
+            seen.append("poll")
+            return poll()
+        with unittest.mock.patch.object(self.stat, "poll", sample), \
+                unittest.mock.patch.object(gateway, "_axis_joint_map", lambda *a: (seen.append("map"), real(*a))[1]):
+            read = gateway._controller_read(True)
+        self.assertIsNotNone(read.state)
+        self.assertEqual((seen.count("poll"), seen[-1]), (1, "poll"), seen)
 
     def test_an_axis_turned_behind_the_command_reaches_the_next_write(self):
         self.tables.take(self.model("C"))

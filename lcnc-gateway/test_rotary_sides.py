@@ -57,7 +57,15 @@ def turns(m, joint):
     ("the axis hangs on neither", lambda m: (m["groups"].append({"id": "aside", "parent": "root"}), turns(m, 3).update(group="aside")), {4}),
     ("it slides", lambda m: turns(m, 3).update(type="translate"), {4}),
     ("no type said", lambda m: turns(m, 3).pop("type"), {4}),
-    ("the joint moves the head besides", lambda m: m["kinematics"].append({"group": "z_head", "joint": 3, "type": "rotate"}), {4}),
+    ("the joint moves the head besides", lambda m: m["kinematics"].append({"group": "z_head", "joint": 3, "type": "rotate", "direction": "x"}), {4}),
+    ("no way to turn", lambda m: turns(m, 3).pop("direction"), {4}),
+    ("a direction nobody knows", lambda m: turns(m, 3).update(direction="X"), {4}),
+    ("one entry of the joint draws nothing", lambda m: m["kinematics"].append({"group": "a_yoke", "joint": 3, "type": "rotate"}), {4}),
+    *[(f"axis {axis}", lambda m, axis=axis: turns(m, 3).update(axis=axis), {4}) for axis in
+      ([0, 0, 0], [1, 0], [1, 0, 0, 0], [], "x", 1, [None, 0, 1], [True, 0, 0], ["1", 0, 0], [float("nan"), 0, 1],
+       [float("inf"), 0, 0], [1e-200, 0, 0], [1e200, 0, 0])],
+    *[(f"sign {sign}", lambda m, sign=sign: turns(m, 3).update(sign=sign), {4}) for sign in (0, "1", True, float("nan"), float("inf"))],
+    ("a number past every float", lambda m: turns(m, 3).update(axis=[10 ** 400, 0, 0]), set()),
     ("work and tool are one", lambda m: m.update(toolGroup=m["workGroup"]), set()),
     ("no work group", lambda m: m.pop("workGroup"), set()),
     ("a group nobody knows", lambda m: m.update(toolGroup="nowhere"), set()),
@@ -68,6 +76,13 @@ def turns(m, joint):
 ])
 def test_a_model_that_does_not_prove_it(what, wrong, left):
     assert rs.table_joints(changed(wrong)) == left
+
+
+@pytest.mark.parametrize("way", [{"axis": [1, 0, 0]}, {"axis": [0.0, -0.7, 0.7]}, {"axis": None}, {"sign": -1}, {"sign": None}, {"sign": 0.5}])
+def test_every_way_the_viewer_turns_by(way):
+    assert rs.table_joints(changed(lambda m: turns(m, 3).update(way))) == {3, 4}
+    if way.get("axis"):         # …which goes before the direction
+        assert rs.table_joints(changed(lambda m: (turns(m, 3).update(way), turns(m, 3).pop("direction")))) == {3, 4}
 
 
 @pytest.mark.parametrize("junk", [None, [], {}, "x", 3, {"groups": None}, {"groups": [1], "kinematics": []}])

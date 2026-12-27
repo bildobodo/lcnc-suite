@@ -878,6 +878,13 @@ class TestHeadAndTable(unittest.TestCase):
                     self.assertIs(status_runtime.table_turned(self.AT[name], self.XYZAC, frozenset(tables)), name in turned)
         self.assertFalse(status_runtime.table_turned([0.0, 0.0, 360.0], self.XYZAC, frozenset("C")), "a whole turn is none")
 
+    def test_one_turned_axis_is_enough_beside_one_not_read(self):
+        nan = float("nan")          # Codex R853 MT-I373
+        for abc, tables, turned in (([10.0, 0.0, nan], "AC", True), ([nan, 0.0, 90.0], "AC", True), ([nan, 0.0, nan], "AC", False),
+                                    ([10.0, 0.0, nan], "C", False), ([0.0, 0.0, nan], "AC", False), ([0.0, 10.0, 0.0], "ABC", False)):
+            with self.subTest(abc=abc, tables=tables):
+                self.assertIs(status_runtime.table_turned(abc, self.XYZAC, frozenset(tables)), turned)
+
 
 class TestWhatIsInZ(unittest.TestCase):
     """The two readings of an external offset: its enable, and what Z carries

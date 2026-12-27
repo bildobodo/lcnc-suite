@@ -10,6 +10,7 @@ and a rotary axis that is none has to stand at 0 (Codex R844 Q-1, R845).
 Pure, but for the lock in TableJoints."""
 from __future__ import annotations
 
+import math
 import threading
 from typing import Any, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -44,6 +45,23 @@ def _chain(group: Any, parents: Mapping[str, Any]) -> Optional[List[str]]:
     return seen
 
 
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _rotates(entry: Mapping[str, Any]) -> bool:
+    """Does the viewer turn anything by this entry (viewer/kinematics.ts:
+    `axis` goes before `direction`, one with neither is left out)? An entry it
+    draws nothing of proves nothing (Codex R853 MT-I371)."""
+    axis, sign = entry.get("axis"), entry.get("sign")
+    if entry.get("type") != "rotate" or not (sign is None or (_number(sign) and 0 < abs(sign) < math.inf)):
+        return False
+    if axis is None:
+        return entry.get("direction") in ("x", "y", "z")
+    return (isinstance(axis, list) and len(axis) == 3 and all(map(_number, axis))
+            and 0 < sum(float(v) * float(v) for v in axis) < math.inf)      # its length, as THREE takes it
+
+
 def table_joints(model: Any) -> FrozenSet[int]:
     """The joints of machine.json that turn the work and nothing of the tool.
     A model this cannot be read from has none; nor has a joint that moves
@@ -61,9 +79,9 @@ def table_joints(model: Any) -> FrozenSet[int]:
             joint = k["joint"]
             if not isinstance(joint, int) or isinstance(joint, bool):
                 return NONE
-            moves.setdefault(joint, []).append(k.get("type") == "rotate" and k["group"] in work and k["group"] not in tool)
+            moves.setdefault(joint, []).append(_rotates(k) and k["group"] in work and k["group"] not in tool)
         return frozenset(j for j, all_of in moves.items() if all(all_of))
-    except (KeyError, TypeError, AttributeError):
+    except (KeyError, TypeError, AttributeError, OverflowError):
         return NONE
 
 

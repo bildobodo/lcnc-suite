@@ -2820,10 +2820,13 @@ The final signal `webui-estop-final` drives `iocontrol.0.emc-enable-in` AND `mot
   the call.
 - **What proves a table axis** (`rotary_sides.py`): the INI names it (`[DISPLAY] WEBUI_TABLE_AXES`, a line that is
   partly wrong is not believed) AND every machine model loaded since the start turns the work with that joint and
-  nothing of the tool. A gantry letter has no single joint and is none. The set of joints only shrinks
+  nothing of the tool. A turn the viewer leaves out (no direction, an axis of no length) proves nothing. A gantry letter has no single joint and is none;
+  nor is an axis whose joint `WEBUI_JOINT_AXES` and the kinematics line's own `coordinates=` name differently (traced
+  `policy.table_axes_joint_unsure`; the jog and Home keep the display's order). The set of joints only shrinks
   (`TableJoints`, taken under its lock: models are read in viewer threads); it is empty before the first model and,
   after one that could not be read, until the gateway starts again. Each change is traced (`policy.table_joints`).
   `_table_axes()` puts INI and model together at every question, so a model that takes an axis away reaches the next
-  write of a job under way. No question reads a file.
+  write of a job under way. No question reads a file. A decision on a status image narrows the axes once more AFTER the
+  poll (`_controller_read`): a model taken during it is known before the axis it takes away can have moved.
 - **Limit.** The routines ask nothing themselves: the interpreter does not know which axis carries the head. Called
   over MDI or from a program they run as before.
