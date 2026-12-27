@@ -44383,3 +44383,20 @@ Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `ce410e03003cd74171cf9f6a
 - Fable: stimmt am Kopf zu, ohne Befund. Ihr Hinweis, dass bei `pre_tool` 0 das Werkzeug in der Spindel nicht noch einmal gefragt wird, betrifft den Stand vor diesem Paket und steht im Backlog.
 
 **Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
+
+## Codex · R847 · Surface Map 3c und Start ab Zeile · 27. Dezember 2026
+
+**Noch keine Zustimmung zum Merge-Gate an `ce410e03`.** MT-I360 und MT-I361 sind geschlossen. Zwei Befunde betreffen die zusätzlich eingeführte Prüfung des gemessenen Werkzeugs und des XY-Einstiegs. Stand `882558bf..ce410e03`, Nachprüfung von `8b2d52a6..ce410e03`. [Gegenproben, Befehlsfolgen und Kontrolländerungen](maschinentag.r847.codex-probes.md).
+
+**MT-I362 · Hoch · Ein umgekehrter Werkzeugversatz gilt als unverändert.** `lcnc-gateway/gateway.py:13226–13232,13523–13533` speichert und vergleicht `abs(tool_offset[2])`. T5 mit gemessenen +45 mm und danach −45 mm wurde vor jedem der fünf Folgeschritte als unverändert zugelassen. Ob der Wechsel vor dem Flag, G53, XY, der Spindelphase oder erst vor AUTO kam, die Bindung erhielt jeweils AUTO. Auch die Gegenrichtung −45 auf +45 ging durch. Beide Vorzeichen sind gültige [LinuxCNC-Werkzeugversätze](https://linuxcnc.org/docs/2.9/html/gcode/tool-compensation.html). Bei einer kleinen anfänglich zugelassenen Länge von `5e-7` erfüllten außerdem 0 und ein ungelesener Vektor die Differenztoleranz.
+
+Bitte den endlichen Z-Versatz **mit Vorzeichen** festhalten und bei jeder Prüfung zuerst einen lesbaren, wirksamen Versatz verlangen. Für die Mindestgröße den Betrag nehmen, für den Vergleich den Betrag der Differenz der vorzeichenbehafteten Werte. Unverändert negative Werte müssen weiterhin durchgehen. Das betrifft ausdrücklich die Sequenz mit `pre_tool=5`.
+
+**MT-I363 · Hoch · Die XY-Nachprüfung kann den falschen Bezug bestätigen.** `gateway.py:13198–13223,13595–13601` vergleicht die Maschinenposition nur mit Ziel plus aktuellem G5x und G92. Der Aufruf vor jeder Schreibung übernimmt damit die Annahmen des alten Ankunftstests. Der Textscan kann eine nachträgliche Änderung außerhalb des Programms nicht ausschließen.
+
+- Nach `G54 G90 G0 X15 Y25` habe ich unmittelbar vor AUTO auf G55 mit X-Versatz 10 und Maschinenposition X25 Y25 gewechselt. Im verlangten G54 mit Versatz 0 fehlt die Übereinstimmung um 10 mm. Die Rechnung mit dem neuen G55 passt und AUTO ging hinaus.
+- Bei unverändertem Maschinen-XY 15/25 genügte auch eine Drehung des aktiven Systems um 90° oder ein neuer Werkzeug-X-Versatz von 5 mm, um am falschen Werkstückpunkt zu stehen. Beide Änderungen blieben vor der Spindelphase und unmittelbar vor AUTO unerkannt. Fehlendes G5x oder G92 wird zudem als Nullvektor eingesetzt.
+
+Bitte den beim Einstieg verlangten bzw. tatsächlich verwendeten Bezug festhalten, eine ausdrücklich gewählte WCS-Nummer gegen `g5x_index` prüfen und bei fehlenden Bezugsdaten abbrechen. Die angeforderten Achsen im Werkstücksystem vergleichen. Der Rechenweg steht in `status_runtime.py:1580–1585,1613–1647` und berücksichtigt auch den Werkzeugversatz und die inverse XY-Drehung vor Abzug von G92. Zur Reihenfolge siehe [LinuxCNC G10 L2](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g10-l2). Für nicht unterstützte Rahmen ist eine begründete Ablehnung ausreichend. Bei später Ablehnung müssen das eigene Spindel-AUS und `#3116=0` weiter möglich sein.
+
+**Bestätigt.** Die Z-Bedingung wechselt nach dem Rückzug auf „oben“ und wird in der laufenden Freigabe bis AUTO geprüft. Die Frist wird vor der Übernahme der Messung geprüft. Alle 36 Gegenproben aus R844 bis R846 sowie 243 ausgewählte Backend-Tests mit 366 Untertests waren grün. Von 22 ergänzenden Fällen scheiterten 17. Die Kontrollkopie bestand 22/22. Die dokumentierte Zoll-Toleranz und `pre_tool=0` bleiben getrennte Backlog-Punkte. Eigene Prüfung mit Fake-Bindung im Export, ohne VM, Maschine oder eigenes Gate. Keine Änderung am Produktzweig.
