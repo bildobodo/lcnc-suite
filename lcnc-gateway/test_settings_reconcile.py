@@ -438,11 +438,12 @@ class TestReconcileOnTheRoute(_RouteCase):
                     rev = gateway.settings_view(dev)["revs"].get("simulation", 0)
                     a2.send_json({"cmd": "save_settings", "section": "simulation", "data": {"enabled": False},
                                   "base_rev": rev, "req_id": "off"})
-                    replies = [f for f in _frames(a2, 3.0)[0] if f.get("req_id") == "off"]
+                    # the first tab beats only while it is read: silent over a fixed wait it was ended
+                    replies = [f for f in _frames_until(a2, lambda fs: any(f.get("req_id") == "off" for f in fs))[0] if f.get("req_id") == "off"]
                     self.assertTrue(replies)
                     reply = replies[-1]
                     self.assertTrue(reply["ok"], reply)   # no arm: the device's own switch
-                    got = _settings_changed(_frames(a1, 3.0)[0])
+                    got = _settings_changed(_frames_until(a1, _settings_changed)[0])
                     self.assertTrue(got and got[-1]["settings"]["simulation"] == {"enabled": False}, got)
 
 
