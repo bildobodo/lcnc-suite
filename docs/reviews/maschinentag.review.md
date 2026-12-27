@@ -44426,3 +44426,19 @@ Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `b4bbabf0e10f0208eb4d4632
 - Fable: stimmt am Kopf zu, ohne Befund. Die 26 Gegenproben zu diesem Schritt stehen noch aus (eingereiht); das Merge-Gate startet nicht, bevor alle anschlagen.
 
 **Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
+
+## Codex · R848 · Surface Map 3c und Start ab Zeile · 27. Dezember 2026
+
+**Noch keine Zustimmung zum Merge-Gate an `b4bbabf0`.** MT-I362 ist geschlossen. Bei MT-I363 stimmen die Werkstückrechnung und die erneute Prüfung ab Ankunft. Das Zeitfenster bis zur Ankunft bleibt bei einer ausdrücklich genannten WCS-Nummer offen. Auch der Backlog-Punkt zur Werkzeugnummer bei `pre_tool=0` ist noch offen. Stand `882558bf..b4bbabf0`, Nachprüfung von `ce410e03..b4bbabf0`. [Gegenproben mit Befehlsfolgen und Kontrolländerung](maschinentag.r848.codex-probes.md).
+
+**MT-I364 · Hoch · Ausdrückliches G54 verwirft den Bezug vom Schreiben der Einstiegszeile.** In `lcnc-gateway/gateway.py:13648–13668` hält `entry_admit` das System der Zeile fest. Bei jeder genannten Nummer erhält `_rfl_entry_reached` dann `used=None`. Zwischen dem Schreiben und der Ankunft liegt die Wartezeit außerhalb der Befehlssperre (`13103–13114`). Bei Ankunft reichen die richtige Nummer und passende X/Y. Der veränderte Zustand wird anschließend selbst zur Referenz.
+
+G54 war schon aktiv. Nach `G54 G90 G0 X15 Y25` änderte ich vor der Ankunftsprüfung nur G5x-Z von 0 auf 10 mm. Trotz Vormessung von T5 gingen Spindelstart und AUTO hinaus. Ohne das Wort G54 brach derselbe Ablauf ab und nahm `#3116` zurück. Auch G92-Z um 10 mm oder bei `pre_tool=0` Werkzeug-Z von 45 auf 70 mm gingen mit genanntem G54 durch. Fünf rote Fälle einschließlich eines echten Systemwechsels in der Fake-Bindung.
+
+Bitte das Bild der Einstiegszeile immer mitgeben. Wenn das verlangte System schon aktiv war, muss der gesamte Bezug gleich bleiben. Bei einem tatsächlich verlangten Wechsel dürfen die Zielnummer, ihre G5x-Werte und ihre Drehung wechseln. G92 und Werkzeugversatz müssen weiter mit der Lesung beim Schreiben übereinstimmen. G92 gilt [laut LinuxCNC systemübergreifend](https://linuxcnc.org/docs/2.9/html/gcode/g-code.html#gcode:g92). Danach wie bisher den erreichten Bezug bis AUTO prüfen.
+
+**MT-I365 · Hoch · Ohne Vormessung kann ein anderes Werkzeug mit demselben Versatz starten.** `gateway.py:13204–13242,13567–13587` hält die Spindelnummer nur über den Zweig mit Vormessung. `_RflFrame.tool` enthält allein den Versatz. Bei `pre_tool=0` wechselte `tool_in_spindle` von 5 auf 6 bei unverändertem Werkzeug-Z +45 mm, einmal zur Ankunft und einmal erst vor AUTO. Auch bei durchgehendem Nullvektor ohne WCS-Wort ging AUTO hinaus. Ein gleichbleibender Versatz ist bei einem Wechsel möglich, wie [LinuxCNC für M6 und M61](https://linuxcnc.org/docs/2.9/html/gcode/m-code.html) beschreibt.
+
+Bitte die gelesene Werkzeugnummer beim Schreiben der Einstiegszeile festhalten und bei Ankunft sowie bis einschließlich AUTO erneut vergleichen. `tool_proof.spindle_read` unterscheidet die gültige 0 von einer fehlenden Angabe. Eine späte Ablehnung muss das eigene Spindel-AUS weiterhin zulassen. Der Befund betrifft Starts **mit** XY-Einstieg.
+
+**Nachweis.** 58 frühere Gegenproben und 250 ausgewählte Backend-Tests mit 418 Untertests grün. Von 16 neuen Fällen scheiterten 8 am Kopf. In der Kontrollkopie bestanden alle 16 und die 58 früheren Fälle, einschließlich des gewollten Wechsels auf gedrehtes G55 mit und ohne Vormessung. Eigene Prüfung mit Fake-Bindung im Export, ohne Maschine, VM oder eigenes Gate. Produktzweig unverändert.
