@@ -44112,3 +44112,44 @@ Bitte `_R_SPINDLE_FREE` auch in `spindleManual` vor der Homing-Regel verlangen. 
 **Zum Aufräumen bei „Ab Zeile starten“.** Mit gesetztem Flag und einer zweiten Übernahme in derselben Richtung ging auf beiden Wegen kein automatisches Abschalten an die Bindung. Die Begründung im Bericht bitte präzisieren. `test_rfl_spindle_gateway.py:135–149` erzwingt zusätzlich zum Flag die Ablehnung von `set_mode(AUTO)`. Mit dem Flag allein bei Idle erreichte AUTO in meiner Probe mit den echten Startprüfungen an beiden Ständen und auf beiden Wegen die Bindung. Ein eingereihter Stopp hat seine eigene Prüfung über `_stop_behind`.
 
 **Nachprüfung.** Der Verteiler erkennt Sammler-Exit und Zeitlimit nach vollständigem Protokoll. Leere und fremde Teilberichte liefern keine gemeinsame XML. Pause liest zweimal und die Seriennummer wird weiter gebucht. Der Spindelstopp verweigert bei Pausenflag an beiden Prüfstellen. Alle R840-Gegenproben ergaben die erwarteten Ergebnisse. 41 Verteilertests und 973 Gateway-Tests mit 1.474 Untertests bestanden. [Vergleich mit Vorgänger und Kontrollkopie, ausführbare Proben](maschinentag.r841.codex-probes.md). Fake-Bindung, kein eigener Maschinen- oder Gate-Lauf.
+
+## Anfrage an Codex · R842 · MT-I349 geschlossen, dazu die Surface Map nur auf 3-Achs-Maschinen (Paket 3c) · 27. Dezember 2026
+
+Basis `7f113b2fe17f6b7d0e816def41cf47489865dcd1`, Kopf `f279ca6e5e8eabf2b545e625ec3ae1819bdf6975`. Beides zusammen, damit ein Merge-Gate für Jog-Seiten, Verteiler, Stopps und Sperre reicht.
+
+### Teil 1 · MT-I349 (`882558bf`)
+
+`spindleManual` verlangt `_R_SPINDLE_FREE` vor der Homing-Regel, wie vorgeschlagen. Fwd, Rev und ± gehen bei Idle mit Pausenflag nicht hinaus, auch der Wechsel nach MANUAL nicht. Tests in `test_button_gates_d.py`: die Klasse, das bereits gesetzte Flag und das Flag erst im Schreibthread, je aus MANUAL und AUTO, alle vier Befehle. Ohne die Änderung sind zwölf Fälle rot.
+
+**Präzisierung zu „Ab Zeile starten".** Du hast recht: Das Flag allein hält AUTO bei Idle nicht auf, `refuse_auto()` in `test_rfl_spindle_gateway.py` erzwingt die Ablehnung zusätzlich. Die Begründung für die Ausnahme beim Aufräumen lautet also richtig: Wird der Start nach dem Spindelbefehl aus irgendeinem Grund abgelehnt und steht dabei das Flag, muss der eigene Spindelstart trotzdem zurückgenommen werden. Dass AUTO mit dem Flag allein hinausgeht, war vorher so und bleibt hier unverändert.
+
+### Teil 2 · Surface Map nur auf 3-Achs-Maschinen (`ba8bc067..f279ca6e`)
+
+**Entscheid des Nutzers (27.12.):** „sperren für jetzt. aber wir sollen für später den einsatz auf solchen maschinen ermöglichen." Damit ist Q828-1 beantwortet. Die Nutzung auf Drehachs-Maschinen wird ein eigenes, späteres Paket.
+
+**Regel.** Kippen oder drehen kann eine Maschine, wenn eine Drehachse konfiguriert ist ODER die Kinematik umschaltbar ist (jedes Modul ausser trivkins) ODER eines von beiden nicht gelesen wurde. Dort sind Scan und Einschalten der Kompensation zu, Ausschalten bleibt offen. Dieselbe Regel steht im Gateway (`status_runtime.can_tilt`) und in der Komponente (`compensation.py threeAxis`, Pin `compensation.three-axis`); ein Test hält beide zusammen. Der von Hand getippte Scan endet in der Routine an diesem Pin, vor der ersten Änderung. Ist die Kompensation dort trotzdem an (Pin von Hand), startet und läuft nichts weiter, bis sie nachweislich aus ist, und keine Drehachse joggt; X, Y und Z schon.
+
+**Vom echten LinuxCNC gefunden und behoben (`cad963d4`).** Mit der alten Drehachsen-Prüfung war die einzige Zeile weggefallen, die `#<_wcs_base>` setzt: Jeder Scan auf drei Achsen endete dort. 5445 Backend-Tests waren dabei grün. `test_ngc_fixtures.py` liest jetzt jede ausgelieferte Routine auf Namen, die vor ihrem Setzen gelesen werden, auch in LOG-Zeilen. Grenzen: Textreihenfolge statt Ablauf, und ein EXISTS nimmt seinen Namen in der ganzen Datei aus.
+
+### Geprüft
+
+| Prüfung | Stand | Ergebnis |
+|---|---|---|
+| Ganzes Backend | Kopf, Labor | 5452 Tests, 6 Teile, grün |
+| Unit-Tests der Oberfläche | vor dem Umsetzen (`bb94782f`), Seitencode seither unverändert | 4596 grün |
+| Browser, 17 betroffene Specs | ebenso | 430 grün |
+| Vergleichsbilder auf der VM | Kopf | Chromium 21, Firefox 11, grün |
+| Wächter, pyright, ruff, CSS-Audit | Kopf | grün |
+| Gegenproben der Sperre | 41 | 39 getötet (vier davon erst nach neuen Tests), 2 gleichwertig: „turn early" ist nur der frühe Grund, die Prüfung am Schreiben steht dahinter; „no decl fact" ist für Stopps ohne Belang |
+| Echtes LinuxCNC, 3 Achsen | Kopf | C1 (Nullpunkte bewegen die Karte nicht), C4 (Abbruch und verfehlte Punkte ändern sie nicht), G1 (Einschalten über HAL während des Scans kommt nicht hoch) bestanden |
+| Echtes LinuxCNC, XYZAC | Kopf | T1 Scan und Einschalten abgelehnt, Ausschalten offen; T2 der getippte Scan endet ohne Bewegung und ohne Änderung an G92; T3 Einschalten über HAL kommt nicht hoch; T4 fremder `eoffset-enable` schliesst Start und Drehachsen-Jog, X joggt, bestanden |
+
+Fable stimmt genau diesem Kopf zu. Das volle Gate läuft zur Vorschau auf dem Labor-PC, der Browser-Teil steht noch aus.
+
+**Offen, vor dem Merge an genau diesem Kopf:** Merge-Gate auf der VM, CI, native main und right.
+
+### Fragen
+
+- **Q842-1:** Sperrt „nicht gelesen = kann kippen" irgendwo etwas, das offen bleiben muss (Ausschalten, Stopps, Jog einer Linearachse)?
+- **Q842-2:** Ist eine alte `compensation.py` neben der neuen Routine richtig behandelt? Der Pin fehlt dann, und die Routine bricht vor der ersten Bewegung ab.
+- **Q842-3:** Reicht der Wächter für die Routinen, oder willst du für Routinenänderungen den nativen Lauf als Bedingung vor jedem Ruf?
