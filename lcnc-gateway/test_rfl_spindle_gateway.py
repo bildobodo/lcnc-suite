@@ -895,7 +895,7 @@ class TestAStopBetweenItsWrites(_Spin):
             return self.at_mode(linuxcnc.MODE_AUTO)(lambda: (halt(), shut.append("Not armed")))
         for way in self.each():
             shut.clear()
-            with mock.patch.object(gateway, "_start_admit", lambda *a: lambda: shut[0] if shut else None):
+            with mock.patch.object(gateway, "_start_admit", lambda *a, **_kw: lambda: shut[0] if shut else None):
                 self.in_line(way, at, [FWD, OFF])
 
     def test_at_the_run_record(self):

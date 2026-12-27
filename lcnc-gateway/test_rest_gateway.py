@@ -721,7 +721,7 @@ class TestTheStartsCoordinateRead(start._StartCoord):
                 box.setdefault("at", len(self.ctl.calls))
                 return "Class closed"
             return None
-        with mock.patch.object(gateway, "_start_admit", lambda kind, armed: admit):
+        with mock.patch.object(gateway, "_start_admit", lambda kind, armed, **_kw: admit):
             r = self.send(self.start("start"))
         return asked[0], box.get("at"), r
 

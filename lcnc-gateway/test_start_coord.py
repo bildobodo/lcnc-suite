@@ -100,7 +100,7 @@ class _StartCoord(_Base):
             return why is None, why
         p = um.patch.multiple(
             gateway, _start_guard=no_guard, _toolsetter_sync=no_sync, _toolsetter_basis=lambda: None,
-            _basis_admit=lambda basis, admit: admit, _start_admit=lambda kind, armed: (lambda: None),
+            _basis_admit=lambda basis, admit: admit, _start_admit=lambda kind, armed, **_kw: (lambda: None),
             _program_start_refusal=lambda *a, **k: None, _ts_open_drift=lambda: None,
             program_source=lambda f: SRC)
         q = um.patch.multiple(gateway._bulk, run_start_check=check, preview_available=lambda: True,

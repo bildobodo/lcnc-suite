@@ -426,7 +426,7 @@ class TestStart(_Base):
                 um.patch.object(gateway, "_toolsetter_sync", no_sync), \
                 um.patch.object(gateway, "_toolsetter_basis", lambda: None), \
                 um.patch.object(gateway, "_basis_admit", lambda basis, admit: admit), \
-                um.patch.object(gateway, "_start_admit", lambda kind, armed: (lambda: None)), \
+                um.patch.object(gateway, "_start_admit", lambda kind, armed, **_kw: (lambda: None)), \
                 um.patch.object(gateway, "_ts_open_drift", lambda: None), \
                 um.patch.object(gateway, "program_source", lambda f: "G0 X10 Y10\nM2\n"), \
                 um.patch.object(gateway._bulk, "start_ctx", lambda f: {"file": f, "g5x_index": 1}), \
