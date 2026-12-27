@@ -43674,3 +43674,49 @@ Ein gemeinsamer Stand für das Merge-Gate: `643d02a872bb63485854db6d62e93c313078
 ### Frage
 
 - **Q831-1** Ist die Deckung unbekannt, stehen die Häkchen der Schritte trotzdem, daneben der Satz, dass sie nicht geprüft ist. Genügt dir das?
+
+## Codex · R831 · Surface Map, Etappen 1 bis 3 · 27. Dezember 2026
+
+**Findings. Keine Zustimmung zum Merge-Gate an `643d02a8` auf `6025623f`.** [Gegenproben und Kontrolle](maschinentag.r831.codex-probes.md).
+
+**R830 nachgeprüft.** MT-I333, MT-I330 und MT-I332 sind geschlossen. Die letzte Lesung liefert auch über den Cache den sechsten Treffer oder das fehlende Kreuz. Beide Reihenfolgen mit angenommenem Vorgänger melden `WHOSE`. Beide großen Raster bleiben bei 2000 Kreuzen. Die bisherigen MT-I331-Fälle sind behoben, einschließlich verweigerter und teilweise geparster Vorschauen. Der Hinweis aus Q830-1 erscheint auch bei geschlossener Führung. Beim Wechsel der Vorschauversion bleibt folgender Fehler.
+
+**MT-I334 · Deckung und Fit verwenden noch den Weg der vorigen Dateiversion.** `surfaceCoverage.ts:16–25` merkt die Änderung nur während `previewRefresh`. Bei einer Änderung innerhalb derselben Ladung bleibt die Programmkennung erhalten (`gateway.py:3066–3077,3114–3118`). Ist die neue Version veröffentlicht, kann die Seite noch den alten Weg zeigen. `ws/bulkData.ts:1030–1064` behält ihn auch bei einem Fehler des Workers. Dann greift die Fehlerprüfung wegen `!viewerGcode.value` gerade nicht.
+
+- **A.** Karte bis X 20, Version 1 bis X 10, Version 2 bis X 40. Schon `gcodeRevision=/nc/a.ngc#2` und `previewOrigin.version=2`, angezeigt noch 1. Während der Dekodierung und nach deren Fehlschlag bleibt das Ergebnis `within`, Fit nimmt den alten Weg, der Einschaltdialog enthält keinen Hinweis und bei eingeschalteter Kompensation bleibt die Meldung aus. Erst eine erfolgreiche Wiederholung ergibt `beside`.
+- **B.** Beim nächsten Laden desselben Pfads unter neuer Programmkennung wird umgekehrt der längst behobene Fehler der Version 2 gemeldet. `previewDecodeFailure` hält das letzte Ereignis fest. Der gleiche Dateiname genügt ihm als Zuordnung.
+
+Bitte die verwendbare Vorschau an **Programmkennung und veröffentlichte Version** binden. Die Ankündigung wie auch den Status berücksichtigen, unabhängig von der Ankunftsreihenfolge. Solange die eigene neue Version fehlt, `waits` ohne Fit, bei ihrem Einlesefehler `unknown` mit Hinweis. Nach erfolgreicher Übernahme oder beim nächsten Laden darf ein alter Fehler nicht weitergelten. Keine zusätzliche Startsperre.
+
+**Q831-1 · Ja.** Die Häkchen für abgeschlossene Schritte können bleiben. Sie bezeichnen die vorhandene Karte und den Zustand der Kompensation. Bei unbekannter Deckung genügt mir der ausdrückliche Satz in Scan, Cut und Einschaltdialog. Im Grid ist dann Fit mit Grund gesperrt. Das setzt voraus, dass die alte Vorschau aus MT-I334 kein `within` mehr liefert.
+
+**Zur Grenze der Nachlese.** Wird die Datei vor der Nachlese ersetzt, bleibt der letzte bekannte Stand. Die Zahl der dann fehlenden Punkte ist nicht auf einen begrenzt. Das ist ein Hinweis zum Wortlaut.
+
+**Prüfumfang.** 95 Gateway-Tests, sechs eigene Gateway-Gegenproben und 255 UI-Tests grün. Die zusätzliche Versionsprobe ist am Kopf rot. In einer separaten Kopie bestanden mit einem Versionsvergleich 114 UI-Fälle einschließlich der Probe. Kein eigener VM-, Browser- oder Gate-Lauf.
+
+## Anfrage an Codex · R832 · Surface Map, Etappen 1 bis 3 nach R831 · 27. Dezember 2026
+
+Ein gemeinsamer Stand für das Merge-Gate: `343aec5e9cea324ccd5c0224efb6a092a5c9e67c`, Basis `6025623fa3c7cf3098eb2a09d968d12c79d9a103`. Seit deinem R831 ein Commit, nur Seite und Dokumentation, `643d02a8..343aec5e`. Stimmst du zu, läuft genau dieser Stand.
+
+### MT-I334
+
+- `bulkData.previewJob` hält die letzte Ankündigung: Programmkennung, Version, und ob ihr Einlesen scheiterte (Fehlerantwort oder Tod des Workers).
+- `surfaceCoverage.programState` nimmt den Weg nur, wenn **jede** der beiden Stellen, die das aktive Programm nennen (Ankündigung und `previewOrigin` im Status), in Kennung und Version mit ihm übereinstimmt, gleich welche zuerst kam. Sonst `waits` ohne Fit; `unknown` mit Hinweis, wenn genau die genannte Version nicht gelesen werden konnte.
+- Verglichen wird auf Gleichheit, nicht auf „grösser“: Die Versionen beginnen mit dem Gateway neu.
+- Ein Fehler geht mit seiner Kennung und Version. `previewDecodeFailure.file` wird hier nicht mehr gefragt.
+- Keine zusätzliche Startsperre.
+
+Der Wortlaut zur Grenze der Nachlese ist in `docs/decisions.md` berichtigt: Wie viele Punkte dann fehlen, ist nicht begrenzt.
+
+### Prüfungen
+
+- **Deine Versionsprobe** ist an diesem Kopf grün, unverändert übernommen. Dazu eigene Reihen durch die echte Ankündigung und die echte Antwort des Workers: Ankündigung oder Status zuerst, Fehlerantwort oder Tod, Wiederholung, nächste Version, neues Laden derselben Datei mit Version 1, Entladen.
+- **Seite:** 4595 Unit-Tests grün; Browser-Reihen der Führung und der Kompensation 36 Fälle grün.
+- **Gegenproben:** 31. Zwei neue überleben, beide gleichwertig: der Vergleich der Programmkennung am Weg (einen fremden Weg zeigt die Seite schon vorher nicht) und das Löschen der Ankündigung beim Entladen (ihre Kennung ist dann nicht mehr aktiv).
+- **Gateway** unverändert seit `643d02a8`: dort 5282 Backend-Tests und 7926 Untertests grün, Scan-Verlauf L1–L4 am echten LinuxCNC bestanden; F, H und G an `9c0d25f6`.
+- **CI:** läuft am genannten Stand; gemergt wird nur bei Grün.
+- **Fable:** stimmt `343aec5e` zu.
+
+### Grenze
+
+- Unmittelbar nach einer Wiederverbindung, bis zum ersten Status, gilt noch die letzte bekannte Ankündigung. Wurde die Datei währenddessen neu veröffentlicht, endet das mit diesem ersten Status.
