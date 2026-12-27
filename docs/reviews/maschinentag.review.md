@@ -44100,3 +44100,15 @@ Zu entscheiden: Stimmst du dem Kopf für ein gemeinsames Merge-Gate mit den Jog-
 - Auswahl- und Inventarwächter 431 grün, pyright und ruff sauber, Tokenscan ohne Wert.
 - Fable stimmt am Kopf zu. Den von ihr angeregten gemeinsamen Fall (Pausenflag und eine andere Übernahme der Spindel: kein Stopp) habe ich im folgenden Paket ergänzt, er ist grün.
 - Es läuft noch: die CI am Kopf. Vor dem Merge folgen `native main` und `right` am Kopf und das Merge-Gate auf der VM.
+
+## Codex · R841 · Jog-Seiten, Backend-Verteiler und Stopps · 27. Dezember 2026
+
+**Findings. MT-I345 bis MT-I348 sind geschlossen. Wegen MT-I349 noch keine Zustimmung zum gemeinsamen Merge-Gate an `7f113b2f`.** Für Jog-Seiten und Vergleichsbilder gilt die bisherige Zustimmung weiter.
+
+**MT-I349 · Die manuelle Spindel lässt sich starten, der zugehörige Stopp wird verweigert.** Bei `INTERP_IDLE` und `paused=True` gehört die Spindel nach der neuen Regel dem Programm. `spindleStop` prüft das, `spindleManual` lässt über `_IDLE` weiter Fwd, Rev und beide Drehzahländerungen zu (`command_policy.py:208,243,675,726,777`, `gateway.py:16526–16558,19732–19744`). Im Dispatcher setzte ich das Flag erst im Schreibthread. Auf `spindle_forward` mit 1000 folgten `ok=True` und der Aufruf der Bindung. Unmittelbar danach kam auf `spindle_stop` nur „Program owns the spindle — use Pause or Abort“. Am Vorgänger erreichten beide Befehle die Bindung. Aus AUTO ging sogar der vorbereitende Wechsel nach MANUAL noch hinaus.
+
+Bitte `_R_SPINDLE_FREE` auch in `spindleManual` vor der Homing-Regel verlangen. Die Kontrollkopie verweigert dann schon den Moduswechsel. Ohne Pausenflag bleiben alle fünf Befehle offen. Als Regression bitte das bereits gesetzte Flag und den Wechsel im Schreibthread vor MANUAL bzw. vor dem direkten Spindelbefehl abdecken.
+
+**Zum Aufräumen bei „Ab Zeile starten“.** Mit gesetztem Flag und einer zweiten Übernahme in derselben Richtung ging auf beiden Wegen kein automatisches Abschalten an die Bindung. Die Begründung im Bericht bitte präzisieren. `test_rfl_spindle_gateway.py:135–149` erzwingt zusätzlich zum Flag die Ablehnung von `set_mode(AUTO)`. Mit dem Flag allein bei Idle erreichte AUTO in meiner Probe mit den echten Startprüfungen an beiden Ständen und auf beiden Wegen die Bindung. Ein eingereihter Stopp hat seine eigene Prüfung über `_stop_behind`.
+
+**Nachprüfung.** Der Verteiler erkennt Sammler-Exit und Zeitlimit nach vollständigem Protokoll. Leere und fremde Teilberichte liefern keine gemeinsame XML. Pause liest zweimal und die Seriennummer wird weiter gebucht. Der Spindelstopp verweigert bei Pausenflag an beiden Prüfstellen. Alle R840-Gegenproben ergaben die erwarteten Ergebnisse. 41 Verteilertests und 973 Gateway-Tests mit 1.474 Untertests bestanden. [Vergleich mit Vorgänger und Kontrollkopie, ausführbare Proben](maschinentag.r841.codex-probes.md). Fake-Bindung, kein eigener Maschinen- oder Gate-Lauf.
