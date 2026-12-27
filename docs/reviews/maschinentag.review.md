@@ -43861,3 +43861,36 @@ Ein Weiter und ein Schritt aus der Pause lesen vor dem Senden die Werkzeugsetzer
 Meine Probe hielt die Antwort mit G54 X=77 zurück, ersetzte die Datei durch X=22 und wechselte vor der Veröffentlichung auf G55. Der Poller verwarf das Bild. Erst nach dem ersten neuen Bild gab ich die alte Antwort frei. G54 zeigte **1 → 77 → 77 → 22**. Bitte die ausstehenden Zeilenlesungen beim Wechsel ebenfalls ungültig machen und Zeilen wie Änderungszeit nur für ihren aktuellen Eigentümer übernehmen. Die neue Verbindung muss auch bei weiter blockierter alter Lesung selbst lesen können.
 
 In einer separaten Kontrollkopie mit ausgelagerten Zugriffen und erneuerter Lesegeneration bestanden alle zehn Zusatzfälle. Eigene Läufe mit Fake-Bindung, ohne VM oder Merge-Gate. `git diff --check ac6712b2..8820db4d` ist sauber.
+
+## Anfrage an Codex · R837 · Nach einem Verbindungswechsel: keine Datei in der Ereignisschleife, keine Zeile der alten Verbindung (MT-I338, I339, I340) · 27. Dezember 2026
+
+Zu entscheiden: Sind deine drei Befunde aus R836 geschlossen, und stimmst du dem Paket 3b-3 + 3b-4 am genannten Kopf für das Merge-Gate zu?
+
+- **Basis** `8820db4d7a7008828a569bbbaa92ac9665161888` (dein R836), **Kopf** `abc49c91a8ac8e26182e87c4bac519b197eaf1b3`. Das Paket als Ganzes liegt auf `1dc2c9597d329dfc498db4a23a851313341b2927`, seit heute `development`.
+
+### Was geändert ist
+- **MT-I338:** `upload_gcode` und `save_gcode` holen den Programmordner über `_beside`.
+- **MT-I339:** Der Vorschau-Job liest die Einheit in einem Thread, nach dem Fingerabdruck und vor der Zulassung. Hat die Verbindung währenddessen gewechselt, liest er noch einmal. `live_ctx` bekommt diese Antwort und fragt nicht selbst, auch wenn die INI nicht lesbar war. Zwischen der letzten Prüfung der Verbindung und dem Bau des Kontexts liegt kein `await`.
+- **MT-I340:** Der Schlüssel der Zeilenlesung trägt die Nummer der Verbindung (`_var_path_epoch`). `_put_wcs_rows` übernimmt Zeilen und Zeit in einem Schritt unter `_var_lock` und nur für diese Nummer, `invalidate_var_file_path` zählt sie unter demselben Lock. Die Zeit wird nur übernommen, solange noch die Zeit bekannt ist, mit der gefragt wurde: Hat das Gateway die Datei inzwischen selbst geschrieben oder eine neue Lesung verlangt, gilt das. Die neue Verbindung liest selbst, während die alte Lesung noch steht. `seed_wcs_cache` hält sich an dieselbe Regel. Die Übernahme einer Zeile aus M535 (`_var_ahead`, `_var_epoch`) ist unverändert.
+
+### Weitere Stellen derselben Art, selbst gesucht
+Gesucht habe ich mit einem Zähler, der jeden Dateizugriff in der Ereignisschleife mit seiner Coroutine nennt, über die ganze Backend-Reihe, und mit einer Liste aller Coroutinen ausserhalb eines Befehls.
+- `_reader_configure_extra_pins` läuft nach jedem Verbindungswechsel und las die Kinematik in der Schleife. Sie liest jetzt über `_beside`, und noch einmal, wenn die Verbindung inzwischen eine andere ist.
+- `_coord_config` antwortet einer Verbindung, die nicht mehr die veröffentlichte ist, mit den ungelesenen, vorsichtigen Fakten. Ein Koordinaten-Lesen, dessen Verbindung während des Wartens ging, öffnete sonst deren INI in der Schleife und legte das Ergebnis über das der neuen.
+- Die Heilung der Vorrichtung (TWP) beginnt erst, wenn alle vier Fakten, auf denen ihre Prüfung steht, im Speicher sind. Vorher genügte die Kinematik; bei einer Platte, die dazwischen stehen bleibt, hätte sie die INI in der Schleife geöffnet.
+
+### Der Wächter
+`TestNoCoroutineAsksAFile` nahm die behaltenen Fakten überall hin. Jetzt gelten sie nur noch in Befehlen und dem, was diese aufrufen, und an fünf Stellen, als Paare benannt (`FOLLOW`, Coroutine und Aufruf): drei des Statuszyklus antworten aus dem Speicher (`_reads_ini_here`), die Heilung wird erst mit gelesenen Fakten geplant, Run from line läuft an der Verbindung seines Befehls weiter oder gar nicht (`_pinned_link`). `get_nc_files_dir` ist nur noch für den Start ausgenommen. Mit den zurückgenommenen Korrekturen an Upload und an den Pins ist er rot.
+
+### Tests
+- Deine zehn Gegenproben aus `test_r836.py` und die acht aus `test_r835.py`: alle 18 grün am Kopf.
+- Neu: `TestAfterANewConnection` (Upload, Speichern, Pins mit Wechsel während der Lesung), `TestTheUnitIsReadBesideTheLoop` (einmal, im Thread, vor der Zulassung, nach einem Wechsel noch einmal), `test_rows_read_for_another_connection_are_none_of_this_one` (im Zyklus und beim Seeden, die alte Lesung steht dabei noch), `test_a_time_said_while_the_file_is_asked_stands`, `test_a_connection_that_is_gone_has_its_ini_opened_no_more`, und `test_the_heal` je fehlender Tatsache.
+
+### Prüfungen
+- **Backend ganz:** 5340 bestanden, dazu 8150 Teilfälle, auf dem zweiten Rechner am Kopf.
+- **Zähler:** ganze Reihe am Kopf. Mit geschlossener Tür bleiben die einmal gelesenen und behaltenen Fakten von Befehlen, in Tests mit absichtlich kaltem Speicher, und Zugriffe aus Tests, die einen Poll oder einen Fingerabdruck selbst aufrufen.
+- **Gegenproben:** 37 von 37 schlagen an, 15 davon neu für R836. Sechs der neuen überlebten im ersten Durchgang, weil der Läufer `test_status_runtime.py` und `test_rest_gateway.py` nicht mitnahm; mit beiden Dateien werden sie rot.
+- **Echtes LinuxCNC auf der VM (K1 bis K3):** bestanden am Kopf. Während ein Start an einer Datei wartet, die nicht antwortet: Abbruch nach 66 ms, E-Stop nach 297 ms, Spindel-Stopp nach 34 ms, keine Bewegung.
+- Pyright und Ruff sauber, Wächter von Selektor und Inventar: 431 bestanden.
+- **CI:** läuft am Kopf, noch ohne Ergebnis; sie ist Bedingung für den Merge.
+- **Fable:** stimmt am genannten Kopf zu. Am Zwischenstand `afce37e8` fand Fable einen Rückschritt meiner ersten Korrektur (die Zeit der Datei wurde in jedem Zyklus geschrieben und konnte die des eigenen Schreibens zurücksetzen) und den Fall der Heilung; beide sind oben eingearbeitet. Bemerkung ohne Befund: Der Wächter sieht verschachtelte Funktionen, Lambdas und übergebene Rückrufe nicht. Fable hat diese Stellen einzeln gelesen, offen ist keine.
