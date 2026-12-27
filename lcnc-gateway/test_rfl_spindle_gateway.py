@@ -1070,7 +1070,8 @@ class TestTheMachineAtEachStep(_Spin):
     MASK = 0b101111                             # X Y Z A C
     COMES_UP = {"switched on": dict(z_eoffset_enable=True, z_eoffset=-0.4),
                 "left in Z": dict(z_eoffset_enable=False, z_eoffset=-0.4),
-                "Z unread": dict(z_eoffset_enable=False, z_eoffset=None)}
+                "Z unread": dict(z_eoffset_enable=False, z_eoffset=None),
+                "homing lost": dict(homed=False)}      # the start's whole class, not this rule alone
 
     def setUp(self):
         super().setUp()
@@ -1102,7 +1103,8 @@ class TestTheMachineAtEachStep(_Spin):
             self.sent_one()
         self.cmd.mdi, self.cmd.spindle = mdi, spindle
 
-    def pins(self, **over):
+    def pins(self, homed=True, **over):
+        self.st.homed = (int(homed),) * 5 + (0,) * 11
         self.reader.snapshot(**{**dict(kins_type=0, z_eoffset_enable=False, z_eoffset=0.0, comp_map_on=0), **over})
 
     def sent_one(self):
@@ -1147,6 +1149,39 @@ class TestTheMachineAtEachStep(_Spin):
                         back = ([OFF] if FWD in writes[:n] else []) + (["#3116=0"] if "#3116=5" in writes[:n] else [])
                         self.assertEqual(sorted(map(str, self.sent[n:])), sorted(map(str, back)))
                         self.assertNotIn("not cleared", r["error"])
+
+    def test_what_comes_up_with_the_switch_to_mdi_stops_the_line(self):
+        for name, change in self.COMES_UP.items():
+            with self.subTest(what=name):
+                self.doCleanups()
+                self.setUp()
+                real = self.cmd.mode
+                self.cmd.mode = lambda mode, real=real, change=change: (real(mode), self.pins(**change))[0]
+                r = self.run_with("sequence")
+                self.assertEqual((r["ok"], self.sent), (False, []), r)
+
+    def test_an_on_that_is_on_its_way_is_waited_for(self):
+        """The operator's answer behind the measurement: a moment later it is
+        settled, and the run goes on. Unanswered, the step refuses."""
+        for settles in (True, False):
+            with self.subTest(settles=settles):
+                self.doCleanups()
+                self.setUp()
+                asked = []
+
+                def coming(asked=asked, settles=settles):
+                    if "#3116=5" not in self.sent:
+                        return False
+                    asked.append(1)
+                    return not settles or len(asked) < 4
+                with mock.patch.multiple(gateway, _comp_coming=coming, _COMP_ANSWER_S=3.0 if settles else 0.2):
+                    r = self.run_with("sequence")
+                if settles:
+                    self.assertTrue(r["ok"], r)
+                    self.assertEqual(self.sent, self.SEQUENCE)
+                else:
+                    self.assertIn("switching on", r["error"])
+                    self.assertEqual(self.sent, ["T5 M600", "#3116=5", "#3116=0"])
 
 
 if __name__ == "__main__":

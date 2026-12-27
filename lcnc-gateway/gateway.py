@@ -13414,7 +13414,14 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
         why = await _rfl_program_changed(program)
         if why:
             _rfl_phase("program_changed", False, f"{why} — confirm Run from line again")
-        return why is None
+            return False
+        # An ON the operator asked for between two steps (the question behind the
+        # measurement) is answered in a moment: waited for, never a reason to end
+        # the run. One that stays unanswered refuses at the step itself.
+        until = time.monotonic() + _COMP_ANSWER_S
+        while _comp_coming() and time.monotonic() < until:
+            await asyncio.sleep(0.05)
+        return True
 
     # Every step is a write of this start: its class on a current read, at the
     # switch and at the line — what the handler judged is minutes old by the
