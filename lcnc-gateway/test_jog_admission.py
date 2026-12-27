@@ -784,6 +784,7 @@ class TestAnIniThatDoesNotOpen(_SL):
     def trial(self, change, error):
         """The interpreter begins to read at the first open `change` its
         image ("before"), or at the first one after it."""
+        gateway.get_machine_limits()        # a jog asks for its speed limit first: read, as by a client's connect
         st, opened = link_fixture.raw_status(current().stat), {"before": 0, "after": 0}
         self.addCleanup(setattr, st, "interp_state", st.interp_state)
 

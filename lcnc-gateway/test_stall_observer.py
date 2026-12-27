@@ -236,7 +236,8 @@ def test_milltask_replaced_is_a_new_series(stage):   # 6
     stage.until(lambda: stage.rows("stall.end"))
     assert [c["ended"] for c in stage.rows("stall.end")[0]["causes"]] in (["identity_changed"], ["unknown"])
     assert stage.rows("stall.end")[0]["outcome"] == "unresolved"
-    assert [r["milltask"] for r in stage.rows("stall.milltask") if r["state"] == "resolved"][-1] == stage.mill.pid
+    # the end comes with the old one's death, the new one's name when it is looked for next
+    stage.until(lambda: [r["milltask"] for r in stage.rows("stall.milltask") if r["state"] == "resolved"][-1] == stage.mill.pid)
 
 
 @pytest.mark.parametrize("folder", ["Mill", "Fräse"])

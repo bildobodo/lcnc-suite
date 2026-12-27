@@ -137,19 +137,22 @@ class TestSuiteRunner(unittest.TestCase):
     def test_the_backend_junit_carries_the_gate_s_run_id_as_its_suite_name(self):
         """Replay 5c (Codex R396, VM-I33's class): the coverage binds the
         gateway's evidence to the backend step's JUnit only under the run id the
-        gate made — pytest writes it as the suite name."""
+        gate made — backend_pool.py writes it as the suite name (its own tests:
+        scripts/test_backend_pool.py)."""
         out = Path("/tmp/out")
         cmd = next(c for c in suite.offline_commands("backend", out, "backend-r1") if c[0] == "backend")[1]
-        self.assertIn(f"--junitxml={out / 'backend.junit.xml'}", cmd)
-        self.assertEqual(cmd[cmd.index("-o") + 1], "junit_suite_name=backend-r1")
+        self.assertEqual(Path(cmd[1]).name, "backend_pool.py")
+        self.assertEqual(cmd[cmd.index("--out") + 1], str(out))
+        self.assertEqual(cmd[cmd.index("--suite") + 1], "backend-r1")
         plain = next(c for c in suite.offline_commands("backend") if c[0] == "backend")[1]
-        self.assertNotIn("-o", plain)
+        self.assertNotIn("--suite", plain)
 
     def test_offline_discovers_tests_and_contains_no_live_gate(self):
         commands = suite.offline_commands("all")
-        # the Python lint and type check first (issue #36, plan vor-maschine), then the backend pytest
-        self.assertEqual([c[0] for c in commands[:3]], ["ruff", "pyright", "backend"])
-        self.assertEqual(commands[2][1][-2:], ["-m", "pytest"])
+        # the Python lint and type check first (issue #36, plan vor-maschine), then the backend's
+        # runner on several cores with its own proof before it
+        self.assertEqual([c[0] for c in commands[:4]], ["ruff", "pyright", "backend-pool", "backend"])
+        self.assertEqual(Path(commands[3][1][1]).name, "backend_pool.py")
         # backend, 5axis-model, audit-css (the scoped-CSS linter's pytest pins,
         # WP2 2026-09-20: scripts/ is outside the gateway's testpaths),
         # review-handshake (its pytest pins, 2461d04 2026-09-26),
@@ -170,7 +173,7 @@ class TestSuiteRunner(unittest.TestCase):
         # + firefox-units and frontend-firefox-core (the pinned Firefox core, R385)
         # + merge-development (the merge script: the gate's PASS and a green
         #   GitHub run for the exact commit, operator 2026-12-16)
-        self.assertEqual(len(commands), 21)
+        self.assertEqual(len(commands), 22)
         self.assertEqual([c[0] for c in commands[-2:]], ["frontend-browser", "frontend-firefox-core"])
         self.assertIn("replay", [name for name, _, _ in commands])
         self.assertIn("audit-css", [name for name, _, _ in commands])

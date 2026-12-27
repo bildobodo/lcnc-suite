@@ -13587,3 +13587,19 @@ The tick can also hide a defect: it brings back what a page cleared by itself. A
 **What changes for the operator.** On the milling machine nothing: it has three axes.
 
 **Tests.** `jog-pages.spec.ts`.
+
+## 2026-12-27 — The gateway's tests on several cores, without a new package
+
+**What was open.** The gateway's tests ran one after the other, about fifteen minutes in every gate, while the other cores stood idle.
+
+**Decision.** `scripts/backend_pool.py` gives whole test files to several pytest processes. A separate process collects the list of all tests, and the step passes only when each of them ran to its end in exactly one part and every part ended with 0.
+
+**Why whole files.** The gateway keeps its state in the module. A process of its own keeps two files from sharing it, which threads or single tests in turn would not.
+
+**Rejected.** `pytest-xdist`: one more package in every environment, and a lost worker is its own judgement there; here the list is compared. Splitting files by hand: the split would age.
+
+**What it found.** A test file left the machine's speed limits behind, and another passed or failed by whether it came after it. What the gateway remembers per connection is now put back after each test; every file passes alone.
+
+**What changes for the operator.** Nothing in the product. A merge gate is about ten minutes shorter.
+
+**Tests.** `test_backend_pool.py`.
