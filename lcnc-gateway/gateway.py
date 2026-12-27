@@ -14378,10 +14378,10 @@ def _linear_units_word(path: str) -> Optional[str]:
     raw = _ini_open(path).find("TRAJ", "LINEAR_UNITS")
     word = str(raw) if raw else None
     if path == _link_const(owner, "ini_filename"):
-        def keep() -> None:
+        def put() -> None:
             global _linear_units_cache
             _linear_units_cache = (path, word)
-        _owned_store("linear_units", owner, keep)
+        _owned_store("linear_units", owner, put)
     return word
 
 
