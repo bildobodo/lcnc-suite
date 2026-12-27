@@ -139,11 +139,12 @@ def offline_commands(component, out=None, run_id=None):
         # each — the coverage binds a statement's evidence to them
         # (scripts/inventory/coverage.py reads <out>/backend.junit.xml); the
         # gate's run id is its suite name — a JUnit of another run is no
-        # evidence of this one (Codex R396, VM-I33's class)
-        commands.append(("backend", [python(), "-m", "pytest",
-                                     *([f"--junitxml={out / 'backend.junit.xml'}"] if out is not None else []),
-                                     *(["-o", f"junit_suite_name={run_id}"] if run_id else [])],
-                         ROOT / "lcnc-gateway"))
+        # evidence of this one (Codex R396, VM-I33's class). On several cores
+        # (scripts/backend_pool.py), whose own proof comes right before it
+        commands.append(("backend-pool", [python(), "-m", "pytest", str(ROOT / "scripts/test_backend_pool.py")], ROOT))
+        commands.append(("backend", [python(), str(ROOT / "scripts/backend_pool.py"),
+                                     "--out", str(out or ROOT / "runlogs/test-suite"),
+                                     *(["--suite", run_id] if run_id else [])], ROOT / "lcnc-gateway"))
         commands.append(("5axis-model", [python(), str(ROOT / "scripts/test_5axis_xyzac.py")], ROOT))
         # Explicit: the backend pytest runs in lcnc-gateway with testpaths=["."]
         # and never discovers scripts/ — the CSS linter's own pins ride here.

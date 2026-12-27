@@ -32,6 +32,16 @@ def _host_nml_unreachable() -> bool:
     return False
 
 
+#: What the gateway keeps of ONE connection (_clear_session_caches) and the
+#: time it stays quiet for: after a test they are what they were before it. A
+#: limit read under one test's machine refused the jogs of whichever file came
+#: next (test_compensation before test_jog_admission) — by the order alone.
+KEPT_PER_LINK = ("_nc_files_dir", "_linear_units_cache", "_kins_mode_cmd_cache", "_ini_config", "_machine_limits",
+                 "_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache", "_joint_jog_cache",
+                 "_axis_joint_cache", "_coord_inst", "_coord_cfg", "_quiet_from")
+KEPT_CONTENTS = ("_viewer_init_cache", "_prov_cache", "_prov_rows_ensured")     # containers: what is in them
+
+
 class _DirectCall:
     """The right of a test that calls a handler or a write itself (admission
     package stage 3a): no reader received a frame there, so the test says it —
@@ -67,6 +77,8 @@ def _no_host_nml_and_the_connection_as_found(request):
     saved_probe = before = source_before = trip_before = None
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
+    kept = {} if gw is None else {name: getattr(gw, name) for name in KEPT_PER_LINK}
+    contents = [] if gw is None else [(c, c.copy()) for c in (getattr(gw, name) for name in KEPT_CONTENTS)]
     if gw is not None:
         saved_probe = gw._nml_connectable
         gw._nml_connectable = _host_nml_unreachable
@@ -106,6 +118,11 @@ def _no_host_nml_and_the_connection_as_found(request):
         gw._stop_limits = stop_limits
         gw._status_basis = status_basis
         gw._facts_in_memory = facts
+        for name, was in kept.items():
+            setattr(gw, name, was)
+        for container, held in contents:
+            container.clear()
+            container.update(held)
     gw = sys.modules.get("gateway")
     if gw is not None and "link_fixture" in sys.modules:
         import link_fixture

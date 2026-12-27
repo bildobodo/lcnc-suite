@@ -1851,3 +1851,20 @@ class TheTestSessionHasNoHostConnection(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
+    """What _clear_session_caches clears is what a test can leave to whichever
+    file its process runs next (scripts/backend_pool.py shares the files out):
+    conftest.py names every one of them."""
+    import ast
+    import inspect
+
+    import conftest
+    body = ast.parse(inspect.getsource(gateway._clear_session_caches)).body[0]
+    named = {name for node in ast.walk(body) if isinstance(node, ast.Global) for name in node.names}
+    emptied = {node.func.value.id for node in ast.walk(body) if isinstance(node, ast.Call)
+               and isinstance(node.func, ast.Attribute) and node.func.attr == "clear" and isinstance(node.func.value, ast.Name)}
+    assert named and emptied
+    assert named <= set(conftest.KEPT_PER_LINK)
+    assert emptied == set(conftest.KEPT_CONTENTS)

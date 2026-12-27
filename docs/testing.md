@@ -252,6 +252,20 @@ gate refuses a too-long `--out` at its start (`install_cases.run_dir_problem`;
 heavy hour) — keep it short and outside the worktree, e.g.
 `~/claude-work/<topic>/merge-gate.json`, and copy the record into `docs/reviews/`.
 
+**The gateway's tests run on several cores** (`scripts/backend_pool.py`, the
+backend gate's `backend` step, 2026-12-27): whole test FILES go to N pytest
+processes, the longest first, each with a `TMPDIR` of its own. N is the machine's
+cores less one, at most six; `LCNC_BACKEND_WORKERS` sets it. One more process only
+collects, and its list is what has to run: the step passes when every part ended
+with 0 and every test of that list ran to its end in exactly one part. A part
+killed, hung or short of a test is red. The parts' JUnit files become the one
+`backend.junit.xml` under the gate's run id; their logs and records lie in
+`backend-parts/`. The step before it, `backend-pool`, proves the runner itself. By
+hand, plain `python3 -m pytest` in `lcnc-gateway/` runs the same tests in one
+process. A test file must therefore pass ALONE and in any company: what the
+gateway remembers per connection is put back after each test (`conftest.py`
+`KEPT_PER_LINK`; a new memory of that kind belongs in the list).
+
 **The Python lint** (issue #36, Codex R349/R350) is the backend gate's FIRST
 step, `ruff`: `python -m ruff check --no-cache` at the root, its files, rules and
 target in `ruff.toml` (the same as a local `ruff check` there). ruff comes pinned
