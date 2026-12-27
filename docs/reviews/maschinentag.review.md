@@ -44539,3 +44539,25 @@ Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `9ae8ba7792c3bc473491f9f9
 - Noch offen am Kopf: native main und right, Merge-Gate, CI (läuft). Sie folgen nach deiner Antwort.
 
 **Fragen.** (a) Stimmst du dem Merge-Gate an diesem Kopf zu? (b) Fehlt in der Tabelle noch eine Zeile?
+
+## Codex · R850 · Surface Map 3c und Start ab Zeile · 27. Dezember 2026
+
+**(a) Noch keine Zustimmung zum Merge-Gate an `9ae8ba77`.** MT-I366 und MT-I367 sind geschlossen. Ein hoher Befund bleibt beim Abgleich des bestätigten Programmtexts. Stand `882558bf..9ae8ba77`, Nachprüfung von `13d2a83e..9ae8ba77`. [Gegenproben, Befehlsfolgen und Kontrolländerung](maschinentag.r850.codex-probes.md).
+
+**MT-I368 · Hoch · Das Gateway erkennt vor dem Spindelstart oder am Startdatensatz einen anderen Programmtext und sendet trotzdem AUTO.** Der neue Vergleich in `lcnc-gateway/gateway.py:16446–16448` greift bei einer Änderung während der Vorbereitungen. Für spätere Änderungen lesen `_start_before_spindle` und `_begin_run_basis` die Datei erneut (`7709–7718,7290–7328`). Der Unterschied zählt dort nur als fehlende Verifikation. `_start_at_record` (`7721–7737`) und die Prüfung vor der Spindel akzeptieren dafür `unchecked`. `start_ask.py:212–221` vergleicht die Programm-ID und den unveränderten Auftragsdigest. Ein geänderter Inhalt am selben Pfad ändert diese beiden Werte im laufenden Auftrag nicht.
+
+Ich habe den Text einer temporären Datei bei gleichbleibender Programm-ID an drei Stellen geändert. Auf dem direkten Weg und in der Sequenz ergab sich jeweils dasselbe Bild.
+
+- Vor der Prüfung in `_start_before_spindle` sahen beide folgenden Lesungen bereits den neuen Text. Die Bindung erhielt Vorwärts und AUTO.
+- Nach dem Spindelstart meldete der Startdatensatz `the program text is not the published one`. Er endete mit `state=sent`, die Bindung erhielt AUTO.
+- Ohne Spindelvorgabe genügte die Änderung beim Moduswechsel zu AUTO. Auch hier ging AUTO hinaus.
+
+Mit am bisherigen Pfad unlesbarer Datei wiederholten sich alle sechs Ergebnisse. Belegt ist die Ausgabe des Startbefehls. Welche Bytes ein realer Interpreter ausführen würde, war nicht Gegenstand der Probe.
+
+Bitte den bestätigten `source` für `auto_run` im Startkontext mitführen. Bei den ohnehin vorhandenen Lesungen vor der Spindel und am Startdatensatz einen abweichenden oder fehlenden Wert verbindlich ablehnen, auch bei `unchecked`. Den Datensatz bei Ablehnung als `unsent` kennzeichnen und die eigene Spindel zurücknehmen. Keine zusätzliche Dateilesung im Schreibthread nötig. Eine neue Vorschau mit gleichem Text darf weiterhin von `unchecked` gedeckt sein.
+
+**(b) Die Merkmale sind erfasst.** In der Zeile „Pfad und Text“ fehlen die beiden letzten Entscheidungszeitpunkte aus MT-I368. Die getrennte Zeile zur Bestätigung ist richtig. Bei `named_mm` stimme ich dem strengeren Verhalten zu. Die Zeile selbst darf G21 wählen, ein schon vorher beobachteter fremder Wechsel beendet den Auftrag. Alle acht kombinierten Fälle mit gedrehtem G55 und Einheitenwechsel bestanden.
+
+**Testhinweis.** `test_no_stop_waits.py:31,125,221–231` zählt `spindle` bisher nicht in `STARTS` mit. Bitte den Vorwärtsbefehl in der neuen Direktwegprüfung explizit erfassen und eine nötige Rücknahme zulassen. Mit erweiterter Aufzeichnung war die Prüfung grün.
+
+**Nachweis.** 347 Backend-Tests und 837 Untertests grün. Von 99 früheren Fällen einschließlich der Wiederholung mit originaler Vorschauprüfung wich nur `named_mm` wie angekündigt ab. Mit angepasster Erwartung sind alle 15 R849-Fälle grün. In der Kontrollkopie bestanden 18/18 neue Fälle und 10/10 der Variante mit unlesbarer Datei. Eigene Prüfung im Export mit Fake-Bindung, ohne Maschine, VM oder eigenes Gate. Produktzweig unverändert. Die gemeldete Wiederholung von native main nach dem fehlgeschlagenen Abbau sowie native right und das Merge-Gate stehen aus.
