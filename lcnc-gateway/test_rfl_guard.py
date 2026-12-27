@@ -31,6 +31,7 @@ class _Stat:
         self.tool_in_spindle = 0
         self.tool_offset = (0.0,) * 9
         self.position = (0.0, 0.0, 0.0)
+        self.g5x_index, self.rotation_xy, self.g5x_offset, self.g92_offset = 1, 0.0, (0.0,) * 9, (0.0,) * 9
         self.joint, self.joints = ({"homing": 0},) * 3, 3
         self.__dict__.update(kw)
         self._script = []   # list of dicts applied successively on poll()
@@ -41,8 +42,9 @@ class _Stat:
 
 
 def work_frame(stat, **over):
-    """A work system as every real STAT names one: G54 at zero, not turned."""
-    for name, value in {**dict(g5x_index=1, g5x_offset=(0.0,) * 9, g92_offset=(0.0,) * 9, tool_offset=(0.0,) * 9,
+    """A work system as every real STAT names one: G54 at zero, not turned —
+    and the tool in the spindle."""
+    for name, value in {**dict(tool_in_spindle=0, g5x_index=1, g5x_offset=(0.0,) * 9, g92_offset=(0.0,) * 9, tool_offset=(0.0,) * 9,
                                rotation_xy=0.0), **over}.items():
         setattr(stat, name, value)
 
@@ -197,7 +199,7 @@ class TestRflSequence(_SeqHarness):
         current().stat.position = (0.0, 0.0, -42.0)
         # poll 1 (decide) leaves Z at -42 → the retract is sent; poll 2 (verify)
         # sees the move landed at machine zero.
-        current().stat._script = [{}, {"position": (0.0, 0.0, 0.0)}]
+        current().stat._script = [{}, {}, {"position": (0.0, 0.0, 0.0)}]
         await gateway._rfl_sequence(7, pre_tool=0, safe_z=True,
                                     spindle_dir=None, spindle_speed=0)
         self.assertEqual(self.mdi_calls, ["G53 G0 Z0"])
@@ -236,7 +238,7 @@ class TestRflSequence(_SeqHarness):
         # On the VM (2026-12-27): the map on at -7.5, the retract ended at the
         # top less the map, and every such start was refused as too low.
         self.z(-42.0, -7.5)
-        current().stat._script = [{}, {"position": (0.0, 0.0, -7.5)}]
+        current().stat._script = [{}, {}, {"position": (0.0, 0.0, -7.5)}]
         self.assertEqual(await self.retract(), (["G53 G0 Z0"], 1, "running"))
 
     async def test_at_the_top_under_a_compensation_nothing_is_sent(self):
@@ -246,12 +248,12 @@ class TestRflSequence(_SeqHarness):
     async def test_an_offset_upwards_is_no_height(self):
         # 2 mm above the top by a +3 offset: the interpreter stands at -1
         self.z(2.0, 3.0)
-        current().stat._script = [{}, {"position": (0.0, 0.0, 3.0)}]
+        current().stat._script = [{}, {}, {"position": (0.0, 0.0, 3.0)}]
         self.assertEqual(await self.retract(), (["G53 G0 Z0"], 1, "running"))
 
     async def test_a_retract_cut_short_is_seen_under_a_compensation_too(self):
         self.z(-42.0, -7.5)
-        current().stat._script = [{}, {"position": (0.0, 0.0, -20.0)}]
+        current().stat._script = [{}, {}, {"position": (0.0, 0.0, -20.0)}]
         self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
         self.assertIn("(at -12.50, needs >= 0)", gateway._rfl_status["error"])
 
@@ -325,7 +327,7 @@ class TestRflSequence(_SeqHarness):
             with self.subTest(z=z):
                 self.mdi_calls.clear()
                 self.z(-42.0)
-                current().stat._script = [{}, {"position": (0.0, 0.0, z)}]
+                current().stat._script = [{}, {}, {"position": (0.0, 0.0, z)}]
                 self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
                 self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
 
@@ -435,21 +437,52 @@ class TestRflEntry(unittest.TestCase):
         st, entry = current().stat, {"x": 10.0, "y": 0.0}
         st.position = (10.0, 0.0, 0.0)
         vectors = (None, (), (0.0,), (0.0, math.nan), (None,) * 9)
-        for name, bad in {"g5x_index": (None,), "rotation_xy": (None, math.nan), "g5x_offset": vectors,
+        for name, bad in {"tool_in_spindle": (None, -1, 5.0, True), "g5x_index": (None,), "rotation_xy": (None, math.nan), "g5x_offset": vectors,
                           "g92_offset": vectors, "tool_offset": vectors}.items():
             for value in bad:
                 with self.subTest(name=name, value=value):
                     work_frame(st, **{name: value})
                     self.assertEqual(gateway._rfl_entry_reached(entry, "mm"), (False, gateway._RFL_FRAME_UNREAD))
         work_frame(st)
-        self.assertEqual(gateway._rfl_entry_reached({**entry, "wcs": "G54"}, "mm"), (True, ""))
-        self.assertEqual(gateway._rfl_entry_reached({**entry, "wcs": "G55"}, "mm"), (False, gateway._RFL_FRAME_CHANGED))
+        self.assertEqual(gateway._rfl_entry_reached(entry, "mm"), (True, ""))
+
+    def test_what_a_run_from_line_holds(self):
+        """The ONE hold (Codex R848): each fact, changed alone, by what the
+        line in between may change — nothing, a named system that is active
+        already, one it switches to, the measurement."""
+        use(self, stat=_Stat())
+        st = current().stat
+
+        def frame(**over):
+            work_frame(st, **over)
+            return gateway._rfl_frame()
+
+        def z(v):
+            return (0.0, 0.0, v) + (0.0,) * 6
+        base = dict(tool_in_spindle=5, tool_offset=z(45.0))
+        held = frame(**base)
+        tool, sys, none = gateway._RFL_TOOL_CHANGED, gateway._RFL_FRAME_CHANGED, None
+        #                                      nothing G54   G55 (gone there)  measured
+        for name, over, *whys in (
+                ("nothing", {},                    none, none, sys, none),
+                ("number", {"tool_in_spindle": 6}, tool, tool, tool, none),
+                ("length", {"tool_offset": z(70.0)}, tool, tool, tool, none),
+                ("G92 in Z", {"g92_offset": z(10.0)}, sys, sys, sys, sys),
+                ("G5x in Z", {"g5x_offset": z(10.0)}, sys, sys, none, sys),
+                ("turned", {"rotation_xy": 90.0},  sys, sys, none, sys),
+                ("fixture", {"g5x_index": 2},      sys, sys, none, sys)):
+            for why, (wcs, there, measured) in zip(whys, ((None, {}, False), ("G54", {}, False),
+                                                          ("G55", {} if name == "nothing" else {"g5x_index": 2}, False), (None, {}, True))):
+                with self.subTest(changed=name, wcs=wcs, measured=measured):
+                    now = frame(**{**base, **there, **over})
+                    self.assertEqual(gateway._rfl_frame_refusal(now, held, wcs, measured), why)
+        self.assertEqual(gateway._rfl_frame_refusal(None, held), gateway._RFL_FRAME_UNREAD)
 
 
 class TestRflSequenceEntry(_SeqHarness):
     async def test_entry_positions_then_runs(self):
         current().stat.position = (12.5, -3.0, -100.0)   # below safe height → retract sent
-        current().stat._script = [{}, {"position": (12.5, -3.0, 0.0)}]
+        current().stat._script = [{}, {}, {"position": (12.5, -3.0, 0.0)}]
         current().stat.g5x_offset = (0.0,) * 9
         current().stat.g92_offset = (0.0,) * 9
         await gateway._rfl_sequence(50, pre_tool=0, safe_z=True,
@@ -590,7 +623,7 @@ class TestRflSequenceBinding(_SeqHarness):
                 gateway._bulk.preview_version += 1
             return True, ""
         gateway._rfl_mdi_step = step
-        current().stat._script = [{}, {}, {"position": (0.0, 0.0, 0.0)}]
+        current().stat._script = [{}, {}, {}, {"position": (0.0, 0.0, 0.0)}]
         await gateway._rfl_sequence(4, pre_tool=5, safe_z=True, spindle_dir=None,
                                     spindle_speed=0, program=self.bound())
         self.assertEqual(len(self.auto_run_calls), 1)
@@ -624,7 +657,7 @@ class TestRflSequenceBinding(_SeqHarness):
                 identity = self.bound()
                 self.mdi_calls.clear()
                 self.auto_run_calls.clear()
-                current().stat._script = [{}, {}, {"position": (0.0, 0.0, 0.0)}]
+                current().stat._script = [{}, {}, {}, {"position": (0.0, 0.0, 0.0)}]
                 left = [3]
 
                 def coming(n=n, left=left):
@@ -643,7 +676,7 @@ class TestRflSequenceBinding(_SeqHarness):
 
     async def test_the_unchanged_program_runs(self):
         identity = self.bound()
-        current().stat._script = [{}, {}, {"position": (0.0, 0.0, 0.0)}]
+        current().stat._script = [{}, {}, {}, {"position": (0.0, 0.0, 0.0)}]
         await gateway._rfl_sequence(4, pre_tool=5, safe_z=True, spindle_dir=None,
                                     spindle_speed=0, program=identity)
         self.assertEqual(self.mdi_calls, ["T5 M600", "#3116=5", "G53 G0 Z0"])
