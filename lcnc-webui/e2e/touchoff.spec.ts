@@ -805,7 +805,7 @@ test("surface map: empty state without a toast, error with retry, points load wi
   await expect(page.locator("input.setupInput").first()).toBeVisible();
   await ctlSend({ op: "quiet", on: true });
   try {
-    await ctlSend({ op: "status_delta", data: { permissions: PERMS_ALL }, envelope: { surface_map: null } });
+    await ctlSend({ op: "status_delta", data: { permissions: PERMS_ALL, g92_offset: [0, 0, 0, 0, 0, 0, 0, 0, 0] }, envelope: { surface_map: null } });
     await page.getByRole("tab", { name: "Probing", exact: true }).click();
     await page.getByRole("tab", { name: "Surface", exact: true }).click();
     await page.getByRole("tab", { name: "4 Scan" }).click();
