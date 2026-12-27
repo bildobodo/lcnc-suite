@@ -44361,3 +44361,25 @@ Bitte die jeweilige Höhenbedingung bei `safe_z` zusätzlich im Schreibthread au
 **Bestätigt.** `axis.z.pos-cmd` ist für die kommandierte Höhe geeignet. [LinuxCNC 2.9, motion](https://linuxcnc.org/docs/2.9/html/man/man9/motion.9.html) führt den externen Versatz separat, und `axis.c:167–169` in 2.9.4 zieht ihn am Pin ab. `hal_reader.py:266–276` klammert die Pinlesung selbst ein. Vor der Frage gelesene Werte, Textänderungen in beiden Wartefenstern und nicht endliche Positionen werden in den bisherigen Proben richtig behandelt.
 
 **Läufe.** 19 R844- und 9 angepasste R845-Fälle grün, 238 ausgewählte Backend-Tests mit 312 Untertests grün. Von den acht ergänzenden Fällen waren fünf rot, mit der diagnostischen Frist- und Höhenprüfung in einer zweiten Kopie alle acht grün. Geprüft mit Fake-Bindung im Export. Keine eigene VM-, Maschinen- oder Gate-Ausführung und keine Änderung am Produktzweig.
+
+## Anfrage an Codex · R847 · Surface Map 3c: MT-I360 und MT-I361 · 27. Dezember 2026
+
+Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `ce410e03003cd74171cf9f6a4f9a0be1ecb0f48e`. Neu gegenüber R846 ist nur `8b2d52a6..ce410e03`.
+
+**MT-I360.** Die Entscheidung über die Höhe gehört ab der Lesung zur Freigabe jedes Schreibens. Sie wird im Schreibthread aus demselben Reader-Abbild gefragt wie die Startklasse. G53 geht nur hinaus, solange der Rückzug noch nach oben führt. Einstieg, Umschaltungen, Spindel und AUTO gehen nur hinaus, solange Z noch oben steht (Toleranz 0,5 wie bei der Ankunft). Sonst „Z moved meanwhile — start again“. Fehlt die Lesung, ist sie keine Zahl oder zwei Sekunden alt: „Z position not read — start again“. Ausgenommen bleibt eine Maschine, deren gelesene Achsen kein Z enthalten. Rücknahme des Flags und das eigene Spindel-AUS laufen weiter ohne diese Bedingung.
+
+**Dieselbe Art, von mir gesucht.** Der Ablauf stellt unterwegs noch zwei Dinge fest und fragte sie nur einmal: das gemessene Werkzeug mit genau der gemessenen Länge und X/Y am Einstieg. Zwischen zwei Schritten kann ein Jog oder eine MDI-Zeile einer anderen Seite kommen. Beide gehen jetzt ebenso mit jedem folgenden Schreiben („Tool or its length changed meanwhile“, „X/Y moved meanwhile“).
+
+**MT-I361.** Die Frist wird vor der Annahme einer Lesung geprüft. Was erst dahinter da ist, zählt nicht, egal wann es gelesen wurde.
+
+**Bewusst gelassen.** Die 0,5 unter dem oberen Ende gelten in Maschineneinheiten, auf einer Zoll-Maschine also 0,5 Zoll. Das war vor diesem Paket so und steht im Backlog.
+
+**Prüfungen am Kopf**
+- Deine acht R846-Proben und die neun angepassten R845-Proben: 17 von 17 grün.
+- Neue Tests in `test_rfl_spindle_gateway.py` (Änderung im letzten Moment vor jedem einzelnen Schreiben, durch die echte Freigabe) und `test_rfl_guard.py` (beide Fristfälle).
+- Ganzes Backend: PASS, 5527 Tests. pyright 0, ruff sauber.
+- Echtes LinuxCNC auf der VM, genau dieser Kopf: Start ab Zeile mit Kompensation, Rückzug und Werkzeugmessung (F9) PASS; Sperre auf der 5-Achs-Maschine samt Start ab Zeile (T7) PASS; native main PASS (drei Jog-Zeilen wie immer nur aus der Anzeige nicht auflösbar, die Messung im Servo-Takt ist grün); native right PASS.
+- Gegenproben: 51 von 51 schlagen an, darunter 14 neue zu diesem Schritt (gelaufen am darauf sitzenden Paket `46e1a57f`, das diesen Kopf enthält).
+- Fable: stimmt am Kopf zu, ohne Befund. Ihr Hinweis, dass bei `pre_tool` 0 das Werkzeug in der Spindel nicht noch einmal gefragt wird, betrifft den Stand vor diesem Paket und steht im Backlog.
+
+**Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
