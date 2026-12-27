@@ -1094,6 +1094,10 @@ def _ini_open(path: str) -> Any:
     return kept.opened()
 
 
+def _parameter_file_of(ini_path: str) -> Optional[str]:
+    return _ini_open(ini_path).find("RS274NGC", "PARAMETER_FILE")
+
+
 def _has_the_turn() -> bool:
     """Is this a step of the command that has the command lock — on the event
     loop, not in a thread of its?"""
@@ -4670,7 +4674,7 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     # the gateway's own record, per LinuxCNC instance, in the suite's dir.
     get_instance=lambda: _bound_instance,
     in_cycle=lambda: _in_status_cycle(),
-    open_ini=lambda path: _ini_open(path),
+    parameter_file=lambda ini_path: _parameter_file_of(ini_path),
     store_polled=lambda stat, put: _store_polled(stat, put),
     load_record_path=os.path.join(lcnc_paths.resolve()[0], LOAD_RECORD_NAME),
     # the program identity's first part (P2b-F1-1): this process's epoch

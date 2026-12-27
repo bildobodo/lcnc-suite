@@ -778,6 +778,10 @@ _WCS_VARS: Dict[str, Tuple[int, str]] = {
 RECORD_WAIT_S = 2.0
 
 
+def parameter_file_of(ini_path: str) -> Optional[str]:
+    return linuxcnc.ini(ini_path).find("RS274NGC", "PARAMETER_FILE")
+
+
 class StatusRuntime:
     def __init__(
         self,
@@ -806,11 +810,11 @@ class StatusRuntime:
         load_record_path: Optional[str] = None,
         epoch: str = "",
         in_cycle: Callable[[], bool] = lambda: False,
-        open_ini: Callable[[str], Any] = lambda path: linuxcnc.ini(path),
+        parameter_file: Callable[[str], Optional[str]] = parameter_file_of,
         store_polled: Callable[[Any, Callable[[], None]], None] = lambda _stat, put: put(),
     ) -> None:
-        # the gateway's one way to open an INI (gateway._ini_open)
-        self._open_ini = open_ini
+        # the INI's PARAMETER_FILE — the gateway opens an INI one way (_ini_open)
+        self._parameter_file = parameter_file
         # what a poll of `stat` keeps beyond its own picture: only while that
         # status channel is the published connection's (Codex R835 MT-I337)
         self._store_polled = store_polled
@@ -1202,10 +1206,9 @@ class StatusRuntime:
             return val
         epoch = self._var_path_epoch
         try:
-            ini = self._open_ini(ini_path)
+            var_file = self._parameter_file(ini_path)
         except Exception:
             return None  # transient — don't poison the cache; retry next tick
-        var_file = ini.find("RS274NGC", "PARAMETER_FILE")
         if var_file and not os.path.isabs(var_file):
             var_file = os.path.join(os.path.dirname(ini_path), var_file)
         if epoch == self._var_path_epoch:
