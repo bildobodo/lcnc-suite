@@ -189,6 +189,9 @@ class TestAStopAtEveryDoor(unittest.TestCase):
     def test_a_probing_cycle(self):
         self.sweep(_Cal, lambda c: {"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": {"3014": 99, "3015": 20}})
 
+    def test_a_surface_scan(self):
+        self.sweep(_Cal, lambda c: {"cmd": "surface_scan_run", "vars": {"3014": 99, "3050": 0}})
+
     def test_a_line_with_its_values(self):
         self.sweep(_Cal, lambda c: {"cmd": "mdi", "text": "T5 M600", "vars": {"3014": 99, "3015": 20}})
 
@@ -297,6 +300,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
         at 8286febb)."""
         values = {"3014": 99, "3015": 20}
         for msg in ({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": values},
+                    {"cmd": "surface_scan_run", "vars": {"3014": 99, "3050": 0}},
                     {"cmd": "set_params", "sets": {"probe": values}}, {"cmd": "cal_reset"},
                     {"cmd": "probe_run", "routine": cal.ROUTINE, "vars": cal.CAL}):
             with self.subTest(msg), made(_Cal) as case:
