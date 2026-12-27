@@ -50,11 +50,12 @@ def _number(value: Any) -> bool:
 
 
 def _rotates(entry: Mapping[str, Any]) -> bool:
-    """Does the viewer turn anything by this entry (viewer/kinematics.ts:
-    `axis` goes before `direction`, one with neither is left out)? An entry it
-    draws nothing of proves nothing (Codex R853 MT-I371)."""
+    """Does the viewer turn the group by this joint's angle (viewer/
+    kinematics.ts: `axis` goes before `direction`, one with neither is left
+    out; `sign` is a factor)? An entry it draws nothing of proves nothing
+    (Codex R853 MT-I371)."""
     axis, sign = entry.get("axis"), entry.get("sign")
-    if entry.get("type") != "rotate" or not (sign is None or (_number(sign) and 0 < abs(sign) < math.inf)):
+    if entry.get("type") != "rotate" or not (sign is None or (_number(sign) and abs(sign) == 1)):
         return False
     if axis is None:
         return entry.get("direction") in ("x", "y", "z")

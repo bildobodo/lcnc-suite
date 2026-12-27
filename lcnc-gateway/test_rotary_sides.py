@@ -66,7 +66,7 @@ def turns(m, joint):
     *[(f"axis {axis}", lambda m, axis=axis: turns(m, 3).update(axis=axis), {4}) for axis in
       ([0, 0, 0], [1, 0], [1, 0, 0, 0], [], "x", 1, [None, 0, 1], [True, 0, 0], ["1", 0, 0], [float("nan"), 0, 1],
        [float("inf"), 0, 0], [1e-200, 0, 0], [1e200, 0, 0])],
-    *[(f"sign {sign}", lambda m, sign=sign: turns(m, 3).update(sign=sign), {4}) for sign in (0, "1", True, float("nan"), float("inf"))],
+    *[(f"sign {sign}", lambda m, sign=sign: turns(m, 3).update(sign=sign), {4}) for sign in (0, "1", True, 1e-9, 0.5, 2, float("nan"), float("inf"))],
     ("a number past every float", lambda m: turns(m, 3).update(axis=[10 ** 400, 0, 0]), set()),
     ("work and tool are one", lambda m: m.update(toolGroup=m["workGroup"]), set()),
     ("no work group", lambda m: m.pop("workGroup"), set()),
@@ -80,7 +80,7 @@ def test_a_model_that_does_not_prove_it(what, wrong, left):
     assert rs.table_joints(changed(wrong)) == left
 
 
-@pytest.mark.parametrize("way", [{"axis": [1, 0, 0]}, {"axis": [0.0, -0.7, 0.7]}, {"axis": None}, {"sign": -1}, {"sign": None}, {"sign": 0.5}])
+@pytest.mark.parametrize("way", [{"axis": [1, 0, 0]}, {"axis": [0.0, -0.7, 0.7]}, {"axis": None}, {"sign": -1}, {"sign": None}, {"sign": 1.0}])
 def test_every_way_the_viewer_turns_by(way):
     assert rs.table_joints(changed(lambda m: turns(m, 3).update(way))) == {3, 4}
     if way.get("axis"):         # …which goes before the direction
