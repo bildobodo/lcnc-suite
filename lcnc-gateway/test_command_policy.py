@@ -368,8 +368,8 @@ class TestCheckCommand(unittest.TestCase):
         # it gets the closed gate, not the open one.
         bare = MachineState(armed=True, is_estop=False, is_enabled=True, is_homed=True,
                             is_idle=True, is_running=False, is_paused=False,
-                            eoffset_enabled=False)
-        self.assertFalse(evaluate_permissions(bare)["surfaceComp"])
+                            eoffset_enabled=False, interp_known=True)
+        self.assertEqual(gate_refusal("surfaceComp", bare), THREE_AXIS_ONLY)
 
     def test_simulate_probe_trip_requires_armed_only(self):
         # Gating it on idle/ready would break its only purpose: exercising a

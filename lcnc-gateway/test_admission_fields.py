@@ -554,6 +554,13 @@ class TestAForeignOnOnAMachineThatTilts(_Base):
                 r = self._send({"cmd": "jog_cont", "axis": axis, "vel": 1.0}, kins_type=0, axis_mask=0b100101)
                 self.assertEqual((r["ok"], bool(self._jogs())), (ok, ok), r)
 
+    def test_axes_not_read_turn(self):
+        """Which axis it is nobody knows then: it may be the one that turns."""
+        self.reader.snapshot(kins_type=0, z_eoffset_enable=True)
+        self._change_at_read(2, lambda: setattr(current().stat, "axis_mask", None))
+        r = self._send(self.JOGS[0][0], kins_type=0, axis_mask=0b101111)
+        self.assertEqual((r["ok"], self._jogs()), (False, []), r)
+
     def test_switched_on_between_the_check_and_the_write(self):
         self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
         self._change_at_read(2, lambda: self.reader.snapshot(kins_type=0, z_eoffset_enable=True))
@@ -583,6 +590,22 @@ class TestTheDeclarationIsRead(unittest.TestCase):
                   mock.patch.object(gateway, "_kins_is_switchable", lambda: asked(lambda was: was and switches))):
                 f = gateway._decl_facts()
                 self.assertTrue(gateway._status_runtime_mod.can_tilt(0b111, f["kins_switchable"], f["kins_read"]))
+
+    def test_the_status_says_it_by_the_gateways_own_facts(self):
+        """What the page opens the surface map by: a plain mill is told so."""
+        from test_status_runtime import TestPollStatus
+        for mask, read, switches, tilts in ((0b111, True, False, False), (0b111, False, False, True),
+                                            (0b111, True, True, True), (0b1111, True, False, True)):
+            with (self.subTest(mask=mask, read=read, switches=switches), mock.patch.object(gateway, "_kins_are_read", lambda: read),
+                  mock.patch.object(gateway, "_kins_is_switchable", lambda: switches)):
+                st = TestPollStatus()._stat()
+                st.axis_mask = mask
+                own = gateway._status_runtime
+                rt = status_runtime.StatusRuntime(
+                    get_stat=lambda st=st: st, get_err=lambda: None, reader_get=lambda _k: None, get_tool_tbl_path=lambda: None,
+                    load_tool_library=lambda: {}, get_fb_scale=lambda: 60,
+                    get_kins_switchable=own._get_kins_switchable, get_kins_read=own._get_kins_read)
+                self.assertIs(rt.poll_status().can_tilt, tilts)
 
 
 # ---------------------------------------------------------------------------
