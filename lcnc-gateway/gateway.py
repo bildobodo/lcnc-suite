@@ -13141,6 +13141,30 @@ def _rfl_entry_mdi(entry: dict) -> str:
     return " ".join(parts)
 
 
+#: s: how long the retract's end is read again before it counts as not reached:
+#: the offset's snapshot is a reader period older than the position beside it,
+#: and a compensation just switched on is still on its way to its value
+_RFL_Z_SETTLE_S = 2.0
+
+
+def _rfl_z_commanded() -> Tuple[Optional[float], str]:
+    """The machine Z the interpreter stands at — what `G53 Z` and `#<_abs_z>`
+    name — on a poll taken now, or None and why not. LinuxCNC's `position`
+    carries the external offset it applies; canon takes it out again
+    (GET_EXTERNAL_POSITION, emccanon.cc:2667), and so does this: with a
+    compensation at -7.5 the retract ends at -7.5 there, and stands at 0."""
+    link().stat.poll()
+    pos = safe_get("position", None)
+    if not pos:
+        return None, "Z position not read — start again"
+    snap = _reader_fresh_snapshot()
+    z = None if snap is None else snap.get("z_eoffset")
+    applied = None if snap is None else snap.get("eoffset_applied")
+    if z is None or (applied is None and z != 0.0):
+        return None, "Z offset not read — start again"
+    return float(pos[2]) - (float(z) if applied else 0.0), ""
+
+
 def _rfl_entry_reached(entry: dict, mu: str):
     """Verify the preamble move actually landed (an abort mid-move leaves the
     interp idle with no error text). Compares machine position against the WCS
@@ -13480,31 +13504,33 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 return
             _rfl_phase("safe_z")
             # "Safe Z" = at or above machine Z0 (the controlled point, TLO
-            # included — the frame G53 addresses; stat.position IS
-            # motion.traj.position, the value the interp synchs #<_abs_z>
-            # from). Never LOWER Z to get there: on a config whose Z window
+            # included — the frame G53 addresses: _rfl_z_commanded, the value
+            # the interp synchs #<_abs_z> to). Never LOWER Z to get there: on a
+            # config whose Z window
             # extends above 0 (the TWP sim before its limits were narrowed) a
             # bare G53 Z0 from above was a descent (2026-09-04). Same
             # predicate as the #<_abs_z> guard in go_to_zero/home/g30.ngc.
-            link().stat.poll()
-            pos = safe_get("position", None)
-            z_now = float(pos[2]) if pos else None
-            if z_now is not None and z_now >= 0.0:
+            z_now, why = _rfl_z_commanded()
+            if z_now is None:
+                _rfl_phase("safe_z_failed", False, why)
+                return
+            if z_now >= 0.0:
                 _trace.emit("rfl.safe_z_already_above", z=round(z_now, 3))
             else:
                 ok, why = await _rfl_mdi_step("G53 G0 Z0", timeout_s=120.0, admit=step_admit)
                 if not ok:
                     _rfl_phase("safe_z_failed", False, why)
                     return
-                link().stat.poll()
-                pos = safe_get("position", None)
-                if pos and float(pos[2]) < -0.5:
-                    # Move ended early (an abort mid-move leaves interp idle
-                    # with no error text) — machine is BELOW safe height;
-                    # refuse to start.
-                    _rfl_phase("safe_z_failed", False,
-                               f"Z did not reach safe height (at {float(pos[2]):.2f}, needs >= 0)")
-                    return
+                until = time.monotonic() + _RFL_Z_SETTLE_S
+                while (now := _rfl_z_commanded())[0] is None or now[0] < -0.5:
+                    if time.monotonic() >= until:
+                        # Move ended early (an abort mid-move leaves interp idle
+                        # with no error text) — machine is BELOW safe height;
+                        # refuse to start.
+                        _rfl_phase("safe_z_failed", False, now[1] if now[0] is None else
+                                   f"Z did not reach safe height (at {now[0]:.2f}, needs >= 0)")
+                        return
+                    await asyncio.sleep(0.05)
         if place is not None:
             # Position preamble: rapid to the XY the program expects at line N
             # (at safe height — the handler forces safe_z on whenever entry is

@@ -7,6 +7,7 @@ import asyncio
 import os
 import sys
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import fake_linuxcnc  # noqa: E402
@@ -15,6 +16,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gateway_util  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use  # noqa: E402
+from reader_fixture import ReaderStandIn  # noqa: E402
 
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
@@ -62,6 +64,8 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
         connect_fake(self, stat=_Stat(), cmd=type("C", (), {"auto": lambda *a: None,
                                                             "spindle": lambda *a: None,
                                                             "mode": lambda *a: None, "serial": 0})())
+
+        self.reader = ReaderStandIn(self, gateway, {"z_eoffset": 0.0, "eoffset_applied": False})
 
         test = self
 
@@ -203,6 +207,62 @@ class TestRflSequence(_SeqHarness):
         self.assertEqual(self.mdi_calls, [])
         self.assertEqual(len(self.auto_run_calls), 1)
         self.assertEqual(gateway._rfl_status["phase"], "running")
+
+    def z(self, position, eoffset=0.0, applied=True):
+        """The machine Z as LinuxCNC's status has it, and the offset in it."""
+        current().stat.position = (0.0, 0.0, position)
+        self.reader.snapshot(z_eoffset=eoffset, eoffset_applied=applied)
+
+    async def retract(self):
+        with unittest.mock.patch.object(gateway, "_RFL_Z_SETTLE_S", 0.2):
+            await gateway._rfl_sequence(7, pre_tool=0, safe_z=True, spindle_dir=None, spindle_speed=0)
+        return self.mdi_calls, len(self.auto_run_calls), gateway._rfl_status["phase"]
+
+    async def test_a_compensation_is_no_missing_height(self):
+        # On the VM (2026-12-27): the map on at -7.5, the retract ended at the
+        # top less the map, and every such start was refused as too low.
+        self.z(-42.0, -7.5)
+        current().stat._script = [{}, {"position": (0.0, 0.0, -7.5)}]
+        self.assertEqual(await self.retract(), (["G53 G0 Z0"], 1, "running"))
+
+    async def test_at_the_top_under_a_compensation_nothing_is_sent(self):
+        self.z(-7.5, -7.5)
+        self.assertEqual(await self.retract(), ([], 1, "running"))
+
+    async def test_an_offset_upwards_is_no_height(self):
+        # 2 mm above the top by a +3 offset: the interpreter stands at -1
+        self.z(2.0, 3.0)
+        current().stat._script = [{}, {"position": (0.0, 0.0, 3.0)}]
+        self.assertEqual(await self.retract(), (["G53 G0 Z0"], 1, "running"))
+
+    async def test_a_retract_cut_short_is_seen_under_a_compensation_too(self):
+        self.z(-42.0, -7.5)
+        current().stat._script = [{}, {"position": (0.0, 0.0, -20.0)}]
+        self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
+        self.assertIn("(at -12.50, needs >= 0)", gateway._rfl_status["error"])
+
+    async def test_a_rest_linuxcnc_does_not_apply_is_not_taken_out(self):
+        self.z(-0.4, -7.5, applied=False)      # it stands at -0.4: a retract is sent
+        current().stat._script = [{}, {"position": (0.0, 0.0, 0.0)}]
+        self.assertEqual(await self.retract(), (["G53 G0 Z0"], 1, "running"))
+
+    async def test_a_compensation_on_its_way_is_waited_for(self):
+        # the position is newer than the offset beside it: read again, not refused
+        self.z(-42.0, 0.0)
+        current().stat._script = [{}, {"position": (0.0, 0.0, -3.0)}]
+        asyncio.get_running_loop().call_later(0.1, lambda: self.z(-3.0, -3.0))
+        self.assertEqual(await self.retract(), (["G53 G0 Z0"], 1, "running"))
+
+    async def test_an_offset_not_read_moves_nothing(self):
+        for pins in ({"z_eoffset": None, "eoffset_applied": True}, {"z_eoffset": -7.5, "eoffset_applied": None}, None):
+            with self.subTest(pins=pins):
+                self.z(-7.5)
+                if pins is None:
+                    self.reader.lose()
+                else:
+                    self.reader.snapshot(**pins)
+                self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
+                self.assertEqual(gateway._rfl_status["error"], "Z offset not read — start again")
 
 
 class TestWaitInterpIdle(unittest.IsolatedAsyncioTestCase):
