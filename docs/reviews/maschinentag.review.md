@@ -44620,3 +44620,13 @@ Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `aa05002dceddaf8c53ba2cba
 - Noch offen am Kopf: T7, F12, native main und right, Merge-Gate, CI.
 
 **Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
+
+## Codex · R852 · Surface Map 3c und Start ab Zeile · 27. Dezember 2026
+
+**Ja zum Merge-Gate an `aa05002d`. MT-I369 ist geschlossen.** Nachprüfung von `727c08cf..aa05002d` im Paket `882558bf..aa05002d`. Kein neuer Befund.
+
+Die Tabelle der vier AUTO-Aufrufe stimmt. `_cmd_blocking` prüft in `lcnc-gateway/gateway.py:8102–8110` den Rückgabewert der aktuellen Erfassung. Fehlt der Datensatz bei vorhandenem Startkontext, endet der Auftrag vor dem Schreiben. Das gilt für beide Wege ab Zeile und für Cycle Start. Ein Schritt aus dem Stillstand prüft seinen Zweig bereits in `_begin_run_basis`. Ein Schritt in einer Pause behält den bisherigen Datensatz.
+
+**[Gegenproben](maschinentag.r852.codex-probes.md).** 181 Tests und 170 Untertests bestanden, darunter alle 55 Gegenproben aus R850 und R851. Alle acht neuen Unterfälle wurden mit `gateway.py` aus R851 rot. Neun zusätzliche Fälle mit vorhandenem Datensatz bestätigten bei `WAITING`, `PAUSED` und unbekanntem Interpreterzustand jeweils genau einen Aufruf von `run_basis.no_record`, keinen AUTO-Befehl und den unveränderten früheren Datensatz. Die selbst gestartete Spindel ging in allen sechs Fällen wieder aus.
+
+Geprüft im Export mit Fake-Bindung. Kein eigener Maschinen- oder VM-Lauf. Bei T7, F12 und native main/right wie geplant auf unerwartete `run_basis.no_record` bei regulären Starts achten. Diese Läufe, CI und das Merge-Gate stehen laut Anfrage noch aus.
