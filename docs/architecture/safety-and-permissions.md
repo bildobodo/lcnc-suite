@@ -2821,8 +2821,8 @@ The final signal `webui-estop-final` drives `iocontrol.0.emc-enable-in` AND `mot
 - **What proves a table axis** (`rotary_sides.py`): the INI names it (`[DISPLAY] WEBUI_TABLE_AXES`, a line that is
   partly wrong is not believed) AND every machine model loaded since the start turns the work with that joint and
   nothing of the tool. A turn the viewer leaves out (no direction, an axis of no length) proves nothing. A gantry letter has no single joint and is none;
-  nor is an axis whose joint `WEBUI_JOINT_AXES` and the kinematics line's own `coordinates=` name differently (traced
-  `policy.table_axes_joint_unsure`; the jog and Home keep the display's order). The set of joints only shrinks
+  nor is an axis whose joint `WEBUI_JOINT_AXES` and the kinematics line's own `coordinates=` name differently (both
+  traced `policy.table_axes_joint_unsure`; the jog and Home keep the display's order). The set of joints only shrinks
   (`TableJoints`, taken under its lock: models are read in viewer threads); it is empty before the first model and,
   after one that could not be read, until the gateway starts again. Each change is traced (`policy.table_joints`).
   `_table_axes()` puts INI and model together at every question, so a model that takes an axis away reaches the next
@@ -2830,3 +2830,5 @@ The final signal `webui-estop-final` drives `iocontrol.0.emc-enable-in` AND `mot
   poll (`_controller_read`): a model taken during it is known before the axis it takes away can have moved.
 - **Limit.** The routines ask nothing themselves: the interpreter does not know which axis carries the head. Called
   over MDI or from a program they run as before.
+- **Limit.** Only an order the INI states is compared: a bare `trivkins` (its own order is X Y Z A B C U V W) or
+  a `coordinates=` that stands in a HAL file is not seen, and `WEBUI_JOINT_AXES` counts as declared.
