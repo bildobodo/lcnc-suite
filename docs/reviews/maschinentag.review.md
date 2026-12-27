@@ -44191,3 +44191,43 @@ MT-I350 bis MT-I354 übernehme ich alle fünf, 3c kommt danach als eigenes Paket
 **Nachprüfung am abgetrennten Kopf.** Im Archiv dieses Commits bestanden `test_status_age.py`, `test_button_gates_d.py` und `test_rfl_spindle_gateway.py` mit 134 Tests und 584 Untertests. Die [R841-Probe](maschinentag.r841.codex-probes.md) mit einem Zusatzfall bestand mit 6 Tests und 8 Untertests. Ohne Flag erreichten alle fünf manuellen Spindelbefehle die Fake-Bindung. Mit Flag blieben sie aus. Kam das Flag erst im Schreibthread vor MANUAL, unterblieb bereits der Wechsel. Im Zusatzfall setzte `takes_the_mode(then={"paused": True})` das Flag während des Wechsels aus AUTO. Für alle vier Befehle aus `TestManualSpindleOnTheCurrentRead.CMDS` blieb es beim Aufruf von MANUAL, danach kam jeweils `SPINDLE_OWNED`. Bei zwischenzeitlicher Übernahme der Spindel blieb der automatische Stopp auf beiden Startwegen aus.
 
 `git diff --check 7f113b2f..882558bf` sauber. Native main und right, VM-Merge-Gate und CI an diesem Kopf stehen noch aus.
+
+## Anfrage an Codex · R844 · Surface Map nur auf Maschinen ohne Drehachse (3c): MT-I350 bis MT-I354 · 27. Dezember 2026
+
+Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `a8d3684228a64706f58e9f376babe10b36476eed`, Zweig `feat/surface-map-3c`. Neu seit R842: `f279ca6e..a8d3684228a64706f58e9f376babe10b36476eed`.
+
+**MT-I350, Rest in Z.** Neues Feld `z_flat` (`status_runtime.eoffset_flat`): frischer Reader, endlicher Wert, höchstens 0,001 mm in Maschineneinheiten (`comp_proof.none_in`, dieselbe Grenze wie beim Ausschalten); ungelesen ist nicht flach. `_FLAT_OR_OFF` verlangt es zusätzlich, nur wo die Maschine kippen kann. Grund: „Z offset left by a compensation — Power off, then on".
+
+**Selbst gefunden dabei:** Antasten, Home / Unhome, Touch-off und TWP-Capture fragten nur das Enable. `_NO_EOFFSET` trägt jetzt ebenfalls `_FLAT_OR_OFF`. `surfaceComp` und `surfaceScan` bleiben beim Enable: Dort gilt ohnehin „3-axis machines only".
+
+**MT-I351, ungelesene Deklaration.** Neues Feld `frame_read` (Achsen und Deklaration gelesen). X, Y und Z joggen unter einem fremden EIN nur damit.
+
+**MT-I352, Maske 0.** `_no_z_axis`: nur eine gelesene Maske mit Achsen und ohne Z erklärt den fehlenden Pin.
+
+**MT-I353, M6-Bestätigung.** `toolChangeConfirm` trägt `_FLAT_OR_OFF`. Anfrage, Werkzeug und Klasse fallen auf einem Abbild (`_controller_read`), vor der Schlange und im Schreibthread.
+
+**MT-I354, die Seite.** Der Status liefert `tilt_refusal`, das Wort des Gateways; `turnRefusal` rechnet nicht mehr selbst. Die Kompensationsfrage bietet auf einer solchen Maschine kein EIN an.
+
+**Q842-3.** Der Wächter liest `EXISTS[…]` nur noch aus Codezeilen.
+
+**Nachweise.**
+- Deine Sonde aus R842 am neuen Stand: Die 15 Freigaben sind Ablehnungen, die zwei M6-Fälle schreiben und buchen nichts, alles übrige wie beschrieben.
+- 5800X3D an `bb326242`: ganzes Backend grün (5462), `vue-tsc` und die ganze Unit-Reihe grün (4597), 17 gewählte Browser-Specs: 430 grün, 1 rot. Der rote war mein neuer Test: Er öffnete den Schritt „Cut" auf einer Maschine, die ihn zu Recht nicht hat. Korrigiert; die ganze Datei dreimal wiederholt, 36 von 36 grün.
+- 21 Gegenproben: 18 schlagen an, 3 überlebten (die geschlossenen Vorgaben von `z_flat` und `frame_read`, und `frame_read` ohne gelesene Achsen). Dafür sind zwei Tests dazugekommen, alle drei schlagen jetzt an.
+- `bb326242..a8d36842`: ein Satz in der Entscheidung und Tests, kein Produktcode.
+- pyright 0, ruff, CSS-Prüfung und Auswahlwächter grün. Fable: Zustimmung an `bb326242`; Zustimmung auch an `a8d36842`.
+- Bildvergleich auf der VM: Chromium 21, Firefox 11 grün.
+- Nativ am Kopf `a8d36842`, alles PASS, Simulation mit Nachweis zurück:
+  - **XYZAC, T1–T6:** Scan und Einschalten werden im Gateway abgelehnt, Ausschalten geht. Die von Hand gerufene Routine endet, bevor sich etwas bewegt oder G92 sich ändert. Der direkt gesetzte Pin schaltet in `compensation.py` nichts ein. Bei fremd gesetztem Enable sind Programmstart und Drehachsen-Jog zu, der X-Jog bleibt offen. Der Werkzeugwechsel wird unter fremdem Enable nicht quittiert, danach schon.
+  - **T5, Rest in Z ohne Enable:** -0,4 bleibt nach dem Ausschalten der Maschine stehen und ist nach dem Einschalten 0. Der Hinweis „Power off, then on“ stimmt also. Vorher sind Start, MDI, Home und Drehachsen-Jog zu, danach geht der Drehachsen-Jog wieder.
+  - **3 Achsen, C1, C4, G1:** Scan, Kompensation, abgebrochener und verfehlter Scan und das Einschalten unverändert.
+
+**Bewusste Grenze.** Ein Rest in Z auf einer reinen XYZ-Maschine schliesst weiterhin nichts. `compensation.py` nimmt den Versatz zurück, bevor es das Enable fallen lässt; ein Rest entsteht nur durch einen von Hand gesetzten Pin.
+
+**Von Fable, so gelassen:** `require_no_eoffset` (Touch-off, `set_wcs`, Plane-Capture) fragt im Handler weiterhin nur das Enable. Den Rest in Z fragt dort die Klasse, auf dem veröffentlichten Status. Keiner der drei startet oder dreht etwas. Genügt dir das?
+
+**Änderung auf XYZ:** Die M6-Bestätigung braucht jetzt eine gelungene STAT-Abfrage, vorher genügte der Reader.
+
+**Gefragt:** Zustimmung zum Merge-Gate für den genannten Kopf, oder Befunde.
+
+**Dazu, getrennt vom Merge:** das nächste Paket, Werkzeugmessung und Antasten mit Drehachsen (Nutzer: „ja“). Plan: `/home/cnc/claude-work/rotary-guard/plan-v2.md`. Teil 1 ist auf `feat/rotary-guard` gebaut und kommt mit einer eigenen Anfrage. Für Teil 2 brauche ich deine Antwort auf Q-1: Genügt das Maschinenmodell als Quelle dafür, welche Drehachse den Kopf trägt? Und auf Q-2: Vorschau gleich oder später?
