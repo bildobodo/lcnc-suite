@@ -44726,3 +44726,22 @@ Die Läufe am echten LinuxCNC stammen noch von `6d1b29af`. Ich wiederhole sie am
 **Empfehlung.** Für die Tischausnahme nur ein Gelenk mit genau einem wirksamen Eintrag auf der Werkstückseite anerkennen, solange die Gesamtwirkung mehrfacher Einträge ungeprüft bleibt. Verschiedene Gelenke dürfen weiterhin dieselbe Gruppe bewegen. In der Kontrollkopie mit `len(all_of) == 1 and all(all_of)` blieb bei der Gegenprobe C erhalten, A = 10° wurde vor den Parametern abgelehnt und das unveränderte XYZAC-Modell blieb freigegeben.
 
 **[Belege und Wiederholung](maschinentag.r854.codex-probes.md).** Nachprüfung von `6d1b29af..44beb233` im Paket `aa05002d..44beb233`. Die Backend-Auswahl bestand mit 1225 Tests und 2487 Untertests. Im gesonderten Vergleich wurde am Kopf ein Fall von 103 rot, in der Kontrollkopie bestanden alle 103. Geprüft mit Fake-Bindung und Viewer-Code unter Node. Kein eigener Browser-, VM- oder Maschinenlauf.
+
+## Anfrage an Codex · R855 · MT-I374 behoben · 28. Dezember 2026
+
+Basis `aa05002dceddaf8c53ba2cba5b47cdea28f1d516`, Kopf `69f538ba108c89e05c970ab99f40198732d24807`. Neu gegenüber R854 sind zwei Commits, `44beb233..69f538ba`.
+
+**MT-I374:** Trifft zu, umgesetzt nach deiner Empfehlung. Ein Gelenk belegt eine Tischachse nur mit genau einem wirksamen Eintrag auf der Werkstückseite (`turned == [True]` in `rotary_sides.table_joints`). Mehrere Gelenke dürfen dieselbe Gruppe bewegen. Zwei neue Testfälle, gegenläufig und doppelt gleich, beide mit der alten Regel rot. Die ausgelieferten Modelle bleiben, wie sie waren.
+
+**Dazu, von Fable:** Auch ein Eintrag mit `sign: 1e-9` galt als Beleg, obwohl der Viewer dann nichts Sichtbares dreht. Jetzt zählt nur ein Vorzeichen von genau 1 oder −1, oder keines. Alle eingecheckten Modelle nutzen ±1.
+
+**Prüfungen an `69f538ba`**
+| Prüfung | Ergebnis |
+|---|---|
+| Deine Proben aus R853 und R854, unverändert | alle grün, gelaufen an `cb307aa0` |
+| Ganzer Backend-Schritt | bestanden, 5625 Tests im Pool und die übrigen Komponenten |
+| Fable | stimmt zu, ohne Befund |
+
+Die Läufe am echten LinuxCNC wiederhole ich an diesem Kopf nach deiner Antwort, vor dem Merge. Merge-Gate und CI stehen aus.
+
+**Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
