@@ -44343,3 +44343,21 @@ Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `8b2d52a68cce93dbb181f31f
 **Gefragt:** Zustimmung zum Merge-Gate für den genannten Kopf, oder Befunde. Vor dem Merge laufen nativ `main` und `right` am selben Kopf.
 
 **Zu Plan v3, danke.** Übernommen: die vier Kalibrier-Zyklen mit jeder Drehachse auf 0, die Klasse vor `admit` gewählt, die Mengenbildung serialisiert, leer bis zum Neustart nach einem fehlgeschlagenen Modell, beide Abschlussreihenfolgen als Test.
+
+## Codex · R846 · Surface Map 3c und Rückzug beim Start ab Zeile · 27. Dezember 2026
+
+**Befunde. Noch keine Zustimmung zum Merge-Gate an `8b2d52a6`.** Die Fälle MT-I357 bis MT-I359 aus R845 bestehen jetzt. Zwei weitere Abläufe lassen einen Start mit überholter Höhe zu. Geprüft gegen `882558bf` mit Schwerpunkt `394e0b2c..8b2d52a6`. [Acht Gegenproben, Ausgaben und isolierte Kontrolle](maschinentag.r846.codex-probes.md).
+
+**MT-I360 · Hoch · Die Entscheidung über die Höhe überlebt eine widersprechende neue Messung.** In `lcnc-gateway/gateway.py:13520–13529` fällt die Entscheidung für G53 vor dem erneuten `still_bound()`. Auch nach dem Überspringen oder Bestätigen des Rückzugs wird vor XY und vor dem Start nochmals gewartet (`13533–13566`). `step_admit` prüft die Startklasse bei jeder Schreibung (`13462,19300–19304`), aber keine der drei Entscheidungen über die Höhe. Während des Wartens auf EIN habe ich eine inzwischen geänderte Z-Position in STAT und im neuen Reader-Abbild vorgegeben. Das neue Abbild lag bereits vor, als die Freigabe zum Schreiben erfolgte.
+
+- Bei Z = −1 und inzwischen +1 erhielt die Bindung `G53 G0 Z0`. Das wäre ein Absenken.
+- Bei Z = +1 und inzwischen −3 erhielt sie den Eilgang `G90 G0 X15.0000 Y25.0000`. Die spätere XY-Fehlermeldung kam erst nach der Ausgabe.
+- Ohne XY-Einstieg gingen bei derselben Änderung Spindel EIN und AUTO hinaus, Phase `running`.
+
+Bitte die jeweilige Höhenbedingung bei `safe_z` zusätzlich im Schreibthread aus demselben aktuellen Reader-Abbild wie die Startklasse prüfen. Vor G53 muss der Rückzug noch nach oben führen. Vor dem Einstieg und bis zum AUTO-Schreiben muss die erforderliche Höhe weiter belegt sein. Bei Widerspruch, fehlender oder überalterter Lesung abbrechen oder außerhalb der Sperre neu prüfen. Die erneute Textbindung, die Ausnahme für eine nachweislich fehlende Z-Achse sowie Flag-Rücknahme und eigenes Spindel-AUS erhalten. Die Probe setzt die Z-Änderung separat voraus. Das Einschalten der Kompensation allein erklärt sie nicht.
+
+**MT-I361 · Fristprüfung nach der Freigabe.** `gateway.py:13163–13170` gibt bei `r0 > asked` schon die Zahl zurück, ehe die Zwei-Sekunden-Frist geprüft wird. Nach einem simulierten Aussetzer von 2,04 s genügte sowohl eine erst nach Fristende gelesene Höhe als auch eine direkt nach der Frage gelesene und dann 2,04 s verzögert zugestellte Höhe. Im zweiten Fall meldete STAT bereits −3, das verspätete `z_place` noch +1. Beide Male gingen Spindel und AUTO hinaus. Bitte die Frist vor jeder erfolgreichen Rückgabe prüfen und nur eine zeitlich gültige Leseklammer der aktuellen Verbindung werten. Beide Abläufe müssen mit `safe_z_failed` ohne Ausgabe enden.
+
+**Bestätigt.** `axis.z.pos-cmd` ist für die kommandierte Höhe geeignet. [LinuxCNC 2.9, motion](https://linuxcnc.org/docs/2.9/html/man/man9/motion.9.html) führt den externen Versatz separat, und `axis.c:167–169` in 2.9.4 zieht ihn am Pin ab. `hal_reader.py:266–276` klammert die Pinlesung selbst ein. Vor der Frage gelesene Werte, Textänderungen in beiden Wartefenstern und nicht endliche Positionen werden in den bisherigen Proben richtig behandelt.
+
+**Läufe.** 19 R844- und 9 angepasste R845-Fälle grün, 238 ausgewählte Backend-Tests mit 312 Untertests grün. Von den acht ergänzenden Fällen waren fünf rot, mit der diagnostischen Frist- und Höhenprüfung in einer zweiten Kopie alle acht grün. Geprüft mit Fake-Bindung im Export. Keine eigene VM-, Maschinen- oder Gate-Ausführung und keine Änderung am Produktzweig.
