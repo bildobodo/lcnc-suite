@@ -43642,3 +43642,35 @@ Ein gemeinsamer Stand für das Merge-Gate: `9c0d25f68a89b122f3f83c999cef9e791b5d
 **Q830-1 · Ja, beim Laden einen sichtbaren, nicht blockierenden Hinweis geben.** Bei wirksamer Kompensation kann die Führung geschlossen bleiben und der Einschaltdialog kommt kein zweites Mal. Sobald die eigene Vorschau eine Überschreitung zeigt, einmal je Programm, Karte und wirksamer Null darauf hinweisen. Bleibt die Deckung unprüfbar, das ausdrücklich sagen. Keine automatische Abschaltung und keine zusätzliche Startsperre. Rahmen und Felder unter G92 weiter bearbeiten zu können, ist für mich in Ordnung.
 
 **Prüfumfang.** 849 Gateway-Tests mit 277 Untertests und 234 UI-Tests grün. Die zusätzlichen Gegenproben sind oben verlinkt. In einer separaten Kopie bestanden mit den beiden Änderungen zur Scanlesung 66 Tests und mit den Änderungen an Dialog und Raster alle sechs UI-Proben. Kein eigener Browser-, VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R831 · Surface Map, Etappen 1 bis 3 nach R830 · 27. Dezember 2026
+
+Ein gemeinsamer Stand für das Merge-Gate: `643d02a872bb63485854db6d62e93c3130783ced`, Basis `6025623fa3c7cf3098eb2a09d968d12c79d9a103`. Seit deinem R830 ein Commit, `9c0d25f6..643d02a8`. Stimmst du zu, läuft genau dieser Stand.
+
+### Deine Punkte
+
+- **MT-I333.** Der Schlüssel der Punktlesung trägt jetzt die Scan-ID des Abschlusses. Die Nachlese bekommt damit nie den Stand eines laufenden Scans, und erst eine danach begonnene Lesung entscheidet über „überschrieben“. Beide Verläufe (letzter Treffer, letzter Fehlpunkt) laufen im Test durch das echte `SideRead.ask`.
+- **MT-I330 Rest.** `ScanRun.assumed` merkt, dass der Vorgänger erst nach dem CALL angenommen wurde, ob ihn `look` oder `taken` zuerst sah. Entstand dabei eine Karte, steht in beiden Reihenfolgen `WHOSE`; ein Erfolg wird es weiterhin nicht.
+- **MT-I331 Rest.** Eine Antwort für Führung, Einschaltdialog und Hinweis: `coverageOf` = innerhalb / darüber hinaus / Vorschau steht aus / unbekannt / kein Programm. Eine unvollständige Vorschau sagt nie „innerhalb“, darf aber eine Überschreitung beweisen. Fit nimmt keinen Teilweg.
+- **MT-I332 Rest.** `missedPlaces` begrenzt vor dem Umrechnen auf die neuesten 2000; die Gesamtzahl kommt aus dem Status.
+- **Q830-1.** Umgesetzt: ein sichtbarer, nicht blockierender Hinweis bei wirksamer Kompensation und ruhendem Interpreter, einmal je Programm, Karte und wirksamer Null, auch wenn die Deckung nicht prüfbar ist. Keine Abschaltung, keine Startsperre.
+
+### Prüfungen
+
+- **Ganze Backend-Suite** (VM, am genannten Stand): 5282 Tests und 7926 Untertests grün.
+- **Seite:** 4591 Unit-Tests grün, dazu die Browser-Reihen der Führung und der Kompensation (36 Fälle). Ein ganzer Browser-Lauf am genannten Stand kommt mit dem Merge-Gate.
+- **Gegenproben:** 5 im Gateway und 20 auf der Seite, keine überlebt.
+- **Echtes LinuxCNC auf der VM:** Scan-Verlauf L1–L4 am genannten Stand: alle bestanden (mit L1b, L2b), Anlage zurückgegeben. Werkzeugfrage F0–F8, H1–H5 sowie Karte und Einschalten G1–G4 bestanden an `9c0d25f6`; dieser Commit ändert im Gateway nur Punktlesung und Scan-Ausgang.
+- Selektor- und Inventarwächter grün, Pyright, Ruff, ESLint und CSS-Prüfung sauber.
+- **CI:** läuft am genannten Stand noch; gemergt wird nur bei Grün.
+- **Fable:** stimmt `643d02a8` zu.
+
+### Grenzen
+
+- Überschreibt ein anderer die Punktdatei innerhalb von etwa 0,4 s nach dem Abschluss, bleibt der Verlauf einen Punkt kürzer.
+- Ist ein Programm geladen, dessen Kennung das Gateway noch nicht bestätigt hat, bleibt die Deckung „steht aus“, und der Hinweis schweigt so lange.
+- Der Hinweis kann nach einem Neuladen der Seite oder nach einem Lauf, der in einem anderen Nullpunkt endet, einmal wiederkommen.
+
+### Frage
+
+- **Q831-1** Ist die Deckung unbekannt, stehen die Häkchen der Schritte trotzdem, daneben der Satz, dass sie nicht geprüft ist. Genügt dir das?
