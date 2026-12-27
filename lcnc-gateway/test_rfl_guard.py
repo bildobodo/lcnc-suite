@@ -4,6 +4,7 @@ arming the one-shot #3116 flag, refuse to start on any failure, never leave a
 stale flag behind, and verify the safe-Z step leaves Z at or above machine
 zero — never lowering it (a retract never lowers Z, 2026-09-04)."""
 import asyncio
+import itertools
 import os
 import sys
 import unittest
@@ -66,6 +67,7 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
                                                             "mode": lambda *a: None, "serial": 0})())
 
         self.reader = ReaderStandIn(self, gateway, {"z_eoffset": 0.0, "eoffset_applied": False})
+        self.reader.ticks = True
 
         test = self
 
@@ -214,7 +216,7 @@ class TestRflSequence(_SeqHarness):
         self.reader.snapshot(z_eoffset=eoffset, eoffset_applied=applied)
 
     async def retract(self):
-        with unittest.mock.patch.object(gateway, "_RFL_Z_SETTLE_S", 0.2):
+        with unittest.mock.patch.object(gateway, "_RFL_Z_REST_S", 0.2):
             await gateway._rfl_sequence(7, pre_tool=0, safe_z=True, spindle_dir=None, spindle_speed=0)
         return self.mdi_calls, len(self.auto_run_calls), gateway._rfl_status["phase"]
 
@@ -246,12 +248,40 @@ class TestRflSequence(_SeqHarness):
         current().stat._script = [{}, {"position": (0.0, 0.0, 0.0)}]
         self.assertEqual(await self.retract(), (["G53 G0 Z0"], 1, "running"))
 
-    async def test_a_compensation_on_its_way_is_waited_for(self):
-        # the position is newer than the offset beside it: read again, not refused
-        self.z(-42.0, 0.0)
-        current().stat._script = [{}, {"position": (0.0, 0.0, -3.0)}]
-        asyncio.get_running_loop().call_later(0.1, lambda: self.z(-3.0, -3.0))
-        self.assertEqual(await self.retract(), (["G53 G0 Z0"], 1, "running"))
+    def ramp(self, interpreter, values):
+        """The offset moves: each look at the reader finds the next value, the
+        status beside it is one ahead (it comes the shorter way)."""
+        values = iter(values)
+        now = [next(values)] * 2
+        real = self.reader.current
+
+        def current_():
+            now[:] = now[1], next(values, now[1])
+            self.reader.snapshot(z_eoffset=now[0], eoffset_applied=True)
+            current().stat.position = (0.0, 0.0, interpreter + now[1])
+            return real()
+        self.reader.current = current_
+        p = unittest.mock.patch.object(gateway._hal_bridge, "reader_current", current_)
+        p.start()
+        self.addCleanup(p.stop)
+
+    async def test_a_moving_offset_is_waited_for_never_taken_for_a_height(self):
+        # an OFF brings a map of -7.5 back to 0: the status is ahead of the
+        # reader, one look would put an interpreter at -1 above the top
+        self.ramp(-1.0, [-7.5, -5.0, -2.5, 0.0])
+        self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
+        self.assertIn("(at -1.00, needs >= 0)", gateway._rfl_status["error"])   # this one never moved
+
+    async def test_an_offset_that_does_not_come_to_rest_moves_nothing(self):
+        self.ramp(-1.0, itertools.count(-7.5, 0.01))
+        self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
+        self.assertEqual(gateway._rfl_status["error"], "Z offset still moving — start again")
+
+    async def test_a_reader_that_sends_nothing_new_moves_nothing(self):
+        self.z(-7.5, -7.5)
+        self.reader.ticks = False
+        self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
+        self.assertEqual(gateway._rfl_status["error"], "Z offset not read — start again")
 
     async def test_an_offset_not_read_moves_nothing(self):
         for pins in ({"z_eoffset": None, "eoffset_applied": True}, {"z_eoffset": -7.5, "eoffset_applied": None}, None):

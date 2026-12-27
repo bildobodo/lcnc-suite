@@ -33,6 +33,8 @@ class ReaderStandIn:
         self._history: Optional[Snapshot] = None
         self._current: Optional[Snapshot] = None
         self.stale_sec = gw._hal_bridge.stale_sec
+        #: True: the reader sends the same values on and on, each look finds a new arrival
+        self.ticks = False
         for name, fn in (("_reader_state_now", self.state), ("_reader_get", self.get),
                          ("_reader_is_stale", self.is_stale)):
             p = mock.patch.object(gw, name, fn)
@@ -76,6 +78,8 @@ class ReaderStandIn:
         return self._history
 
     def current(self) -> Optional[Snapshot]:
+        if self.ticks and self._current is not None:
+            self._history = self._current = (self._current[0], time.monotonic())
         return self._current
 
     def get(self, field: str) -> Any:

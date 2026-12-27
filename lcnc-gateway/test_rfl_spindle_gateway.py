@@ -1081,6 +1081,7 @@ class TestTheMachineAtEachStep(_Spin):
         st.g5x_offset = st.g92_offset = (0.0,) * 9
         st.tool_in_spindle = 5
         self.reader = ReaderStandIn(self, gateway)
+        self.reader.ticks = True
         self.pins()
         self.changes_after, self.change = None, {}
         p = mock.patch.multiple(gateway, **START_ADMISSION, _kins_is_switchable=lambda: False,
