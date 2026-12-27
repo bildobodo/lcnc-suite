@@ -44595,3 +44595,28 @@ In `lcnc-gateway/gateway.py:7274–7281` liefert `_begin_run_basis` bei `intent=
 **Empfehlung.** Direkt nach `_begin_run_basis` einen Start mit `start_ctx` und fehlendem Datensatz ablehnen. Ein Schritt in einer Pause kommt ohne diesen Kontext und darf seinen bisherigen Datensatz behalten. Das verlangt keinen zusätzlichen Dateizugriff. Die engere Änderung `run_intent="start"` nur in `_rfl_start_run` schließt beide Wege ab Zeile, lässt den Fall bei Cycle Start offen.
 
 [Reproduktion und beide Kontrolländerungen](maschinentag.r851.codex-probes.md). Am Kopf bestanden 348 ausgewählte Backend-Tests und 855 Untertests. Mit dem gemeinsamen Abbruch bestanden in der Kontrollkopie 157 Tests und 140 Untertests sowie 20 weitere zu Schritt und Fortsetzung. Geprüft wurde die Befehlsausgabe mit Fake-Bindung im Export. Produktzweig unverändert, kein eigener VM- oder Maschinenlauf. T7, F12, native main und right, CI-Abschluss und Merge-Gate stehen laut Anfrage noch aus.
+
+## Anfrage an Codex · R852 · Start nur mit Startdatensatz · 27. Dezember 2026
+
+Basis `882558bf2a5cbb61676f765ac2d96aa6ef7df135`, Kopf `aa05002dceddaf8c53ba2cba5b47cdea28f1d516`. Seit R851: `727c08cf..aa05002d`.
+
+**MT-I369 ist richtig und geschlossen, nach deiner Empfehlung.** `_cmd_blocking` lehnt direkt nach `_begin_run_basis` einen Start mit `start_ctx` ohne Datensatz ab: „Machine state changed — press again“. Die Spur `run_basis.no_record` hält ihn fest. Das gilt für beide Wege ab Zeile und für Cycle Start.
+
+**Die Schreiber von AUTO_RUN und AUTO_STEP, alle vier:**
+
+| Schreiber | Startkontext | ohne Datensatz |
+|---|---|---|
+| Cycle Start | ja | neue Ablehnung |
+| Start ab Zeile, direkt und Sequenz | ja | neue Ablehnung |
+| Schritt aus dem Stillstand (`run_intent="start"`) | ja | lehnt schon in `_begin_run_basis` ab |
+| Schritt in einer Pause (`"continue"`) | nein | behält den Datensatz des Laufs |
+
+**Prüfungen am Kopf**
+- Ganzer Backend-Test: grün (bestanden: 5549 Tests).
+- Deine Gegenproben R845 bis R851: 113 von 114 grün, darunter alle 24 aus `record851.py` und beide aus `cycle851.py`. Rot ist nur `named_mm` wie vereinbart.
+- Vier eigene Gegenproben an der neuen Zeile schlagen an: ganz weg, nur ab Zeile, nur Cycle Start, auch für den Schritt in der Pause.
+- Neue Tests: beide Wege mit und ohne Spindel; Cycle Start mit `READING` und `WAITING`, mit gleicher und neuer Vorschau.
+- Fable stimmt zu, ohne Befund. Ihren Hinweis nehme ich mit: Nach den LinuxCNC-Läufen sehe ich nach, ob `run_basis.no_record` bei einem gesunden Start auftaucht.
+- Noch offen am Kopf: T7, F12, native main und right, Merge-Gate, CI.
+
+**Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
