@@ -813,10 +813,42 @@ class TestTheLastPagesSocket(wire._Wire):
 
 
 class TestAPageEndsThePauseWithoutOne(wire._Wire):
-    """With no page the poller pauses; the next page gets its first status at
-    once, whatever is left of the pause (native case last-screen-back: 0.4 s)."""
+    """With no page the poller pauses; the next page ends the pause, whatever
+    is left of it (native case last-screen-back: 0.4 s). Its first frame may
+    still be the picture from before it: what counts is the new one."""
 
-    def test_the_first_status_of_a_page_that_returns(self):
+    def new_picture(self, ws, before):
+        self.frames = []
+        self.pump(ws, 2, until=lambda f: (f.get("trip_basis") or {}).get("gen", 0) > before)
+        self.assertTrue([f for f in self.frames if (f.get("trip_basis") or {}).get("gen", 0) > before])
+
+    def test_a_page_that_comes_during_the_look(self):
+        """Codex R858 MT-I375: the look runs in its executor, no pause is there
+        to be ended yet — none follows."""
+        looks, on, woke = threading.Event(), threading.Event(), threading.Event()
+        end = gateway._end_idle_rest
+
+        def look(_stat):
+            looks.set()
+            on.wait(3)
+
+        def wake():
+            self.assertIsNone(gateway._poll_rest)
+            end()
+            woke.set()
+        with mock.patch.object(gateway, "_WATCH_WITHOUT_A_PAGE_S", 60.0), \
+                mock.patch.object(gateway._rfl_spindles, "stopping", lambda: True), \
+                mock.patch.object(gateway, "_rfl_spindle_seen", look), \
+                mock.patch.object(gateway, "_end_idle_rest", wake), self.http() as http:
+            self.addCleanup(on.set)
+            self.assertTrue(looks.wait(2))
+            before = gateway._status_gen
+            with http.websocket_connect("/ws") as ws:
+                self.assertTrue(woke.wait(2))
+                on.set()
+                self.new_picture(ws, before)
+
+    def test_a_page_that_returns(self):
         def soon(cond, seconds=2.0):
             end = time.monotonic() + seconds
             while not cond() and time.monotonic() < end:
@@ -832,8 +864,8 @@ class TestAPageEndsThePauseWithoutOne(wire._Wire):
                     pass
                 soon(lambda: not gateway._clients and gateway._poll_rest is not None)
                 before = gateway._status_gen
-                with http.websocket_connect("/ws"):
-                    soon(lambda: gateway._status_gen > before)
+                with http.websocket_connect("/ws") as ws:
+                    self.new_picture(ws, before)
 
 
 class TestAStopBetweenItsWrites(_Spin):

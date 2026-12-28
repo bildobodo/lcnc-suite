@@ -3688,7 +3688,8 @@ async def _status_poller():
                     _idle_last_log = _cycle_start
                 if _rfl_spindles.stopping():
                     await _watch_without_a_page()
-                    await _idle_rest(_WATCH_WITHOUT_A_PAGE_S)
+                    if not _clients:     # one that came during the look woke nobody (R858)
+                        await _idle_rest(_WATCH_WITHOUT_A_PAGE_S)
                 else:
                     await _idle_rest(_POLLER_WITHOUT_A_PAGE_S)
                 continue
