@@ -207,7 +207,8 @@ class AReceiverThatFails(_Base):
 
     def test_at_the_begin_nothing_was_written(self):
         claim, obs = self.failing("began", wait=None)
-        self.assertEqual((claim.state, obs), ("unsent", []))
+        # the coordinate book waits for no serial of it: another's echo is another's
+        self.assertEqual((claim.state, obs, self.coord), ("unsent", [], ["_coord_write_failed"]))
         self.assertEqual(self.cmd.calls, [("mdi", "G10 L2 P1 X9")])
 
     def test_after_a_write_that_raised(self):

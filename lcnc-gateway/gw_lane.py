@@ -686,6 +686,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                 try:
                     began()
                 except BaseException:
+                    gw_coords._coord_write_failed(conn)   # …its serial: no other's write passes for this one
                     _refused_before()   # nothing written; what the begin booked stays unknown
                     raise
             gw_state._note_write()   # the quiet send's hold (Q-F16-1 v3.1 A)
@@ -711,7 +712,9 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                 if run_basis is not None:
                     run_basis["state"] = "unsent"   # no run
                 if raised is not None:
-                    raised(e)   # the caller's own, once the lane's books are kept: it may fail
+                    # the caller's own, once the lane's books are kept: it may fail.
+                    # They may not: a jog's stop is booked here
+                    raised(e)
                 raise
             gw_coords._coord_write_ended(conn, getattr(conn.cmd, "serial", None), command.name)
             gw_state._note_write()   # …and again from the write's end
