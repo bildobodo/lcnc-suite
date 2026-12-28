@@ -289,6 +289,7 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   expect(await three.boundingBox(), "a message that comes moves nothing").toEqual(place);
   await three.click();
   await page.getByRole("dialog", { name: /^Messages/ }).getByRole("button", { name: "Clear All", exact: true }).click();
+  await page.getByRole("dialog").last().getByRole("button", { name: "Clear All", exact: true }).click();
   await page.getByRole("button", { name: "Close messages", exact: true }).click();
   await expect(three).toHaveAccessibleName("Messages");
   expect(await three.boundingBox()).toEqual(place);

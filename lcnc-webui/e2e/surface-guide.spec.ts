@@ -332,14 +332,15 @@ test("Grid: a side's handle moves that side alone, inside the frame the whole of
   expect(d - c, "as deep as before").toBeCloseTo(y1 - 10.25, 6);
   expect(c).toBeGreaterThan(10.25);
   expect([await field("X Probes"), await field("Y Probes")]).toEqual([5, 4]);
-  await expect.poll(async () => (await cmds("save_settings")).length).toBe(3);
+  await expect.poll(async () => (await cmds("save_settings")).at(-1)?.data as Record<string, number>).toMatchObject({ scanX0: a, scanX1: b, scanY0: c, scanY1: d });
+  const saves = (await cmds("save_settings")).length;
   // a tap, and a finger that trembles
   await pull("body", 0, 0);
   await pull("x1y1", 2, 2);
   await pull("y0", 1, -2);
   await page.waitForTimeout(400);
   expect(await all()).toEqual([a, b, c, d]);
-  expect((await cmds("save_settings")).length).toBe(3);
+  expect((await cmds("save_settings")).length).toBe(saves);
 });
 
 test("Grid: held at the picture's edge the picture opens up, and the side goes on without letting go", async ({ page }) => {
@@ -604,8 +605,10 @@ for (const vp of VIEWPORTS) {
         return { inside: r.top >= q.top && r.bottom <= q.bottom + 0.5, over: p.scrollHeight - p.clientHeight, at: p.scrollTop };
       });
       expect(acts, name).toMatchObject({ inside: true, at: 0 });
-      if (vp.name === "touch-fullhd") expect(acts.over, `${name}: all of it without scrolling`).toBe(0);
       heights.push(await side(page).locator(".picture").evaluate(e => Math.round(e.getBoundingClientRect().height)));
+      // a picture higher than the least takes what is left, never more
+      if (vp.name === "touch-fullhd") expect(heights.at(-1), "higher than it was (operator 2026-12-28)").toBeGreaterThan(180);
+      if (vp.name === "touch-fullhd" || heights.at(-1)! > 175) expect(acts.over, `${name}: all of it without scrolling, picture ${heights.at(-1)}`).toBe(0);
       await info.attach(`${vp.name}-${name}.png`, { body: await side(page).screenshot(), contentType: "image/png" });
     }
     // … Cut at its fullest: on, with a cutter that has no length

@@ -3712,7 +3712,8 @@ watch(viewerGcode, (newGcode) => {
   flex: 0 1 auto;
   min-width: 0;
 }
-.messagesFace { display: grid; justify-items: center; }
+/* never what makes the button taller than the Abort beside it */
+.messagesFace { display: grid; justify-items: center; margin-block: calc(-1 * var(--gap-micro)); }
 .messagesFace > span { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: var(--gap-tight); white-space: pre; font-variant-numeric: tabular-nums; }
 .messagesWidest { visibility: hidden; }
 .messagesFace .unread { background: currentColor; }
