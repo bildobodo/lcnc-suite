@@ -389,9 +389,9 @@ def the(name: str) -> ast.stmt:
 def source_of(name: str) -> str:
     """The text of what defines `name`: `inspect.getsource` would give the
     part's own, where another part's names stand with their file."""
-    s = the(name)
-    first = min([s.lineno, *[d.lineno for d in getattr(s, "decorator_list", [])]])
-    return "".join(text().splitlines(keepends=True)[first - 1:s.end_lineno])
+    found = the(name)
+    first = min([found.lineno, *[d.lineno for d in getattr(found, "decorator_list", [])]])
+    return "".join(text().splitlines(keepends=True)[first - 1:found.end_lineno])
 
 
 def waits(node: ast.AST) -> List[int]:
