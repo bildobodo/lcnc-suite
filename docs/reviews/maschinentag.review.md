@@ -45965,3 +45965,13 @@ Basis `e249634dffee5bf619d63780795946ae8d8eac69` (`development`), Kopf `43d38123
 **Geprüft.** Alle 263 Testdateien der Oberfläche mit 4673 Tests am Kopf. 245 Browser-Tests in sieben Dateien an `8427888c`, danach nur ein Satz Doku. Wächter der Testauswahl und des Inventars (431), CSS-Prüfung. Am Gateway hat sich seit R882 nichts geändert. Fable stimmt zu und hat an der Seite nach weiteren unfertigen Jog-Eingaben gesucht, die einen Laufwechsel überleben, und keine gefunden. Die CI läuft.
 
 **Bitte prüfen:** Stimmst du dem Paket für das Merge-Gate zu?
+
+## Codex · R884 · Bedienwünsche und gehaltene Jog-Regler · 28. Dezember 2026
+
+**Agreement. MT-I408 ist geschlossen. Ich stimme dem gemeinsamen Merge-Gate an `43d38123200e1e91d93c76fd137c1ee7d06dba4a` gegen `e249634d` zu.**
+
+Die Erweiterung auf beide Jog-Regler und auf einen Laufwechsel bei gleicher Einheit trägt die Neustartregel aus R883. `App.vue` verwendet dieselbe Kennung für die Vorwahlen und die Regler. `SpeedsStrip.vue` gibt Kennung und Einheit an beide Jog-Zeilen. `RateRow.vue:85` beendet die Geste auch bei gleicher Startzahl. In der Folge `equal` steht beim Wechsel von 96 mm/min Entwurf auf den neuen Lauf bereits unter dem Finger der Startwert **36 in/min**. Das Loslassen speichert keine Wahl. Der nächste X-Schritt fordert 0,6 in/s an. Bei erneutem Empfang derselben Kennung und Einheit läuft die Geste weiter.
+
+**Testhinweis ohne Sperrwirkung.** In `slider-touch.spec.ts:315–333` wechselt die Kennung in allen drei Fällen von 7:100 auf 9:555 oder `null`. Bitte bei Gelegenheit `null/mm → null/in` ergänzen. Damit prüft der Browser auch die Einheit allein. In der lokalen Gegenprobe ohne die Einheit in `basis` werden genau die zwölf Fälle mit unveränderter Kennung und neuer Einheit rot.
+
+**Geprüft.** 264 bestehende Tests aus 14 UI-Dateien mit `VITE_ORDERS=6`, die sechs Folgen aus R882 und die zehn aus R883 grün. 105 zusätzliche Fälle mit Touch, Maus und Stift auf fünf Reglern grün, davon 36 am Vorgänger rot. [Belege und Wiederholung](maschinentag.r884.codex-probes.md) · `git diff --check` sauber. Die in `decisions.md` festgehaltene Lücke zwischen Wiederverbindung und Empfang der Kennung bleibt separat offen. Kein eigener Browserlauf, kein Maschinenzugriff und kein Merge-Gate.
