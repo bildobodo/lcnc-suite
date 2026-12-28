@@ -3326,6 +3326,29 @@ def _self_restart(why: str) -> None:
         os._exit(1)
 
 
+class _InstanceTells(NamedTuple):
+    """What a connect and the end of the process ask and tell above them."""
+    launcher: Callable[[], _session_bind.LauncherBinding]   # who started this process
+    source: Callable[[], Any]           # the message source a new Link carries
+    connected: Callable[[], None]       # a Link was published
+    changed: Callable[[], None]         # LinuxCNC's pid is another one (or gone)
+
+
+_instance_told: Optional[_InstanceTells] = None
+
+
+def _instance_tells(tells: _InstanceTells) -> None:
+    """Who hears of a connect registers itself, before the first one."""
+    global _instance_told
+    _instance_told = tells
+
+
+def _tells_of_the_instance() -> _InstanceTells:
+    if _instance_told is None:
+        raise RuntimeError("the connect was not told who hears of it")
+    return _instance_told
+
+
 _shutdown_requested = False
 
 
@@ -3394,7 +3417,8 @@ def _request_process_shutdown(reason: str) -> None:
     _trace.console(f"[SAFETY] shutdown requested: {reason}")
     if fake:
         return
-    launcher_pid = _launcher_bind.get("launcher_pid") if _launcher_bind.get("mode") == "launcher" else None
+    bind = _instance_told.launcher() if _instance_told is not None else None
+    launcher_pid = bind.get("launcher_pid") if bind is not None and bind.get("mode") == "launcher" else None
     try:
         if launcher_pid and os.getppid() == launcher_pid:
             os.kill(launcher_pid, signal.SIGTERM)
@@ -3501,6 +3525,7 @@ def _try_connect_lcnc() -> bool:
     global _lcnc_pid, _ever_connected, _bound_instance
     if gw_link._instance_ended:
         return False  # bound instance ended: never re-bind
+    tells = _tells_of_the_instance()
     found = gw_link._link               # a failing attempt revokes only the Link it found
     # The session caches (INI config, payload bounds #27, kins declaration,
     # the homing / jog switches, the parameter file's path P2.1) are cleared
@@ -3519,7 +3544,7 @@ def _try_connect_lcnc() -> bool:
         watch_status = linuxcnc.stat()   # the poller's own, for the open spindle records
         file_status = linuxcnc.stat()    # … and of the thread that writes a file (3b-3)
         cmd = linuxcnc.command()
-        err = _message_source    # never error_channel(): err_reader.py is its only reader (F-FLOOD)
+        err = tells.source()     # never error_channel(): err_reader.py is its only reader (F-FLOOD)
         stat.poll()  # verify it actually works
         write_status.poll()
         watch_status.poll()
@@ -3555,7 +3580,7 @@ def _try_connect_lcnc() -> bool:
         _ever_connected = True
         # Re-arm warn-once flags so a STAT field that disappears across a
         # reconnect produces a fresh log line instead of being suppressed.
-        _status_runtime.reset_warn_flags()
+        tells.connected()
         print(f"[VINIT] try_connect_lcnc OK, pid={_lcnc_pid}", flush=True)
         return True
     except Exception as e:
@@ -3586,7 +3611,7 @@ def check_lcnc_instance(seen: Any) -> bool:
     # PID changed (appeared, disappeared, or different instance)
     old_pid = _lcnc_pid
     _lcnc_pid = pid
-    _status_runtime.invalidate_wcs_mtime()  # force WCS re-seed from var file on next poll
+    _tells_of_the_instance().changed()      # the WCS rows are seeded anew from the var file on the next poll
     if pid is None:
         _trace.console(f"[VINIT] check_lcnc_instance: PID gone (was {old_pid}), disconnecting")
         gw_link._revoke_link("the LinuxCNC pid is gone")
@@ -3679,6 +3704,10 @@ def _forget_the_tool_table() -> None:
 # its result into the new Link's caches).
 gw_link._link_tells(gw_facts._session.clear, _forget_the_program_folder, _forget_the_tool_table,
                     _status_runtime.invalidate_var_file_path)
+_instance_tells(_InstanceTells(launcher=lambda: _launcher_bind,
+                               source=lambda: _message_source,
+                               connected=lambda: _status_runtime.reset_warn_flags(),
+                               changed=lambda: _status_runtime.invalidate_wcs_mtime()))
 
 # Best-effort connection at startup (gateway still runs if LinuxCNC isn't up yet)
 _trace.emit("boot.lcnc_connect_start")

@@ -111,6 +111,27 @@ class TestBindOnce(_Policy):
         self.assertIn("session.rebind", self._tags())
         self.assertEqual(self.shutdowns, [])
 
+    def test_a_connect_carries_the_message_source_and_arms_the_warnings_anew(self):
+        rt = gateway._status_runtime
+        rt._machine_pos_warned = rt._spindle_warned = rt._err_poll_warned = True
+        self.assertTrue(gateway.try_connect_lcnc())
+        self.assertIs(gw_link._link.err, gateway._message_source)
+        self.assertEqual((rt._machine_pos_warned, rt._spindle_warned, rt._err_poll_warned), (False, False, False))
+
+    def test_another_pid_has_the_work_zeros_read_anew(self):
+        rt, was = gateway._status_runtime, gateway._status_runtime._wcs_var_file_mtime
+        self.addCleanup(setattr, rt, "_wcs_var_file_mtime", was)
+        gateway._lcnc_pid, rt._wcs_var_file_mtime = 1, 12.0
+        self.assertTrue(looked())
+        self.assertIsNone(rt._wcs_var_file_mtime)
+
+    def test_a_connect_nobody_hears_of_is_refused_loudly(self):
+        home = link_fixture.home("_instance_told")
+        with link_fixture.replaced(_instance_told=None), self.assertRaisesRegex(RuntimeError, "not told who hears"):
+            gateway.try_connect_lcnc()
+        self.assertIsNotNone(home._instance_told)
+        self.assertFalse(is_connected())
+
     def test_unresolved_pid_connects_unbound(self):
         gateway._bind_once_enabled = lambda: True
         gateway._get_lcnc_pid = lambda: 424242          # no such /proc entry (test_ws_lifecycle style)
