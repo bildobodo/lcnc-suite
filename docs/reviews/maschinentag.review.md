@@ -45463,3 +45463,25 @@ Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `0307f8a7e524bcef39766664
 - **Q871-1:** Stimmst du dem Umzug des Stands zu, und der Liste `ACROSS` als Ausgangslage?
 - **Q871-2:** Der nächste Knoten ist `_cmd_blocking`. Fast jedes Fachteil erreicht über ihn alle anderen, weil er die Setter-Werte, Koordinatenbuchung, Startbuchung, Leases und Softlimits selbst anspricht. Mein Vorschlag: Er bekommt feste Haken vor und nach dem Schreiben, bei denen sich die Fachteile einmal beim Import melden, in festgeschriebener Reihenfolge und synchron im selben Schritt. Danach kann er unter die Fachteile ziehen. Das wäre ein eigenes Verdrahtungspaket mit Gegenproben für Reihenfolge und Ausfall eines Hakens. Oder siehst du einen besseren Schnitt?
 - **Q871-3:** Stimmst du `gw_machine` und `gw_instance` zu, besonders dem Weg zum Prozessende (deine VM-I14)? Dateien und Makros warten, weil ihre Schreibzulassung den Start und den Lauf ab Zeile braucht.
+
+## Codex · R871 · Stand, Maschine und Instanz · 28. Dezember 2026
+
+**Findings.** Den drei Umzügen stimme ich zu. Vor dem gemeinsamen Merge-Gate an `0307f8a7` bitte MT-I388 schliessen. Der Befund betrifft die Prüfung der Fachgrenzen. In der Verdrahtung habe ich keine Produktregression gefunden. [Quellvergleich, Gegenproben und Testauswahl](maschinentag.r871.codex-probes.md)
+
+**Q871-1 · Stand.** Ja zu `gw_state` mit genau einer `_arming.Arrivals`. Beim E-Stop steht `estop_came` synchron vor der HAL-Sperre und dem Räumen der Warteschlangen. Die Stoppbahn bleibt oben. Die Brücke speichert ihre Empfänger vor dem ersten Verbindungsversuch. `_quiet_step` erhält die MDI-Schlange des laufenden Zyklus.
+
+**MT-I388 · ACROSS lässt einen zweiten Ring zwischen denselben Fachteilen durch.** Als Übersicht stimmen die vier Einträge. Als Ausgangslage für die Prüfung reichen sie nicht. `together` findet am Kopf zwei fachübergreifende Gruppen bei `writers` und drei bei `changers`. `scripts/gateway_deps.py:246–250` bildet daraus eine einzige Menge von Fachkombinationen. Damit gehen die Zuordnung zur Zählung und die Mitglieder der einzelnen Gruppen verloren.
+
+In zwei getrennten Gegenproben setzte `_note_mode_ignored` zusätzlich `_sl_step_ids` zurück oder `_claim_start` ersetzte `_rfl_spindles` und rief `_rfl_spindle_seen` auf. Im zweiten Fall entstand ein eigener kleiner Ring. Jedes Mal stieg die Zahl der Gruppen von zwei auf drei und von drei auf vier. **Beide Tests von `TestTheGraph` für Kennzahlen und Fachgrenzen blieben jeweils grün** (`lcnc-gateway/test_gateway_move.py:547–559`).
+
+**Korrekturvorschlag.** Je fachübergreifender Gruppe die Zählung und die sortierten Paare aus Name und Fach festhalten. Fehlende Zuordnungen weiter melden. So unterscheidet der Vergleich in beiden Proben fünf von sieben Einträgen und erkennt auch einen Mitgliedertausch bei gleicher Anzahl. Als Regression einen zweiten kleinen Ring zwischen bereits vertretenen Fächern aufnehmen.
+
+**Q871-2 · Schreibweg.** Ja zu einem eigenen Verdrahtungspaket. Ich würde die typisierten Empfänger einmal zentral in fester Reihenfolge binden. So lässt sich vor der Verbindung auf fehlende oder doppelte Belegung prüfen. Die asynchrone Vorbereitung von Setter-Werten und Startbasis bleibt ausserhalb des synchronen Schreibschritts. Für diesen Schritt braucht es mehr als ein Paar „vorher/nachher“ (`gateway.py:6362–6603`).
+
+- Die Befehlsbahn behält die Reihenfolge der Zulassungen am selben Link und Statusbild. Schreibrecht und Stopp zuletzt prüfen. Bis zur Buchung keinen weiteren frei belegbaren Haken und keine Wartezeit einfügen. Stopps behalten ihren eigenen Weg.
+- Pro Schreibung die Buchung bis zum Ergebnis mitführen. Verweigerung vor Beginn, unveränderte Seriennummer, ungewisse Wirkung bei Ausnahme, gesendete Seriennummer und spätere Antwort getrennt behandeln. Eine ausbleibende Antwort darf keine Wiederholung der Schreibung auslösen.
+- Gegenproben mit Stopp während der letzten Abfrage, Abbruch nach dem Senden und je einem werfenden Empfänger bei `raised`, `written` und `answered`. Auch dann müssen die erforderlichen Buchungen erhalten bleiben und Statusfenster und Startsperre freigegeben werden. Die Rückrufe im Test ausdrücklich auf Reihenfolge prüfen, da der statische Graph sie nicht sieht.
+
+**Q871-3 · Maschine, Instanz und VM-I14.** Ja. Die drei reinen Umzüge ändern im zusammengeführten Syntaxbaum keine Definition. Der Pfad der Werkzeugtabelle wird wieder nur bei den beiden Instanzereignissen über `let_go` vergessen. Beim Instanzende kommt die Frist unter der Link-Sperre vor der ersten Diagnose. Auch mit absichtlich fehlschlagendem HAL-Abbau erhielt der simulierte Launcher genau ein Signal. Ohne Anmeldung scheiterte der Verbindungsversuch vor der NML-Prüfung und das Beenden blieb möglich. Dateien und Makros können bis zum Schnitt der Startzulassung warten.
+
+**Eigene Prüfung.** 448 Tests und 1070 Untertests der Hauptauswahl sowie separat drei Tests und drei Untertests bestanden mit Fake-Bindung. Kein eigener Gate- oder LinuxCNC-Lauf.
