@@ -845,7 +845,7 @@ class TestNotDue(unittest.TestCase):
         st = SimpleNamespace(active_file="/p.ngc", enabled=True, task_mode=MDI, state=DONE, current_vel=0.0)
         for name, value in (("published_toolsetter", {"routine": True}), ("last_file", "/p.ngc"),
                             ("published_is_active", lambda: True)):
-            p = mock.patch.object(gateway._bulk, name, value)
+            p = mock.patch.object(gw_state._bulk, name, value)
             p.start()
             self.addCleanup(p.stop)
         with mock.patch.multiple(gateway, _ts_readback_tried=None, _ts_readback_task=None,

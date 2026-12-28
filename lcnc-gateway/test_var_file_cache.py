@@ -11,6 +11,7 @@ import fake_linuxcnc  # noqa: E402
 
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 from link_fixture import use  # noqa: E402
 
 
@@ -21,7 +22,7 @@ class _Stat:
 
 class TestVarFilePathCache(unittest.TestCase):
     def setUp(self):
-        gateway._status_runtime.invalidate_var_file_path()
+        gw_state._status_runtime.invalidate_var_file_path()
         self._orig_ini = gateway.linuxcnc.ini
         self.calls = {"n": 0}
         test = self
@@ -40,7 +41,7 @@ class TestVarFilePathCache(unittest.TestCase):
 
     def tearDown(self):
         gateway.linuxcnc.ini = self._orig_ini
-        gateway._status_runtime.invalidate_var_file_path()
+        gw_state._status_runtime.invalidate_var_file_path()
 
     def test_parses_ini_once_for_same_filename(self):
         use(self, stat=_Stat("/cfg/machine.ini"))
@@ -65,11 +66,11 @@ class TestVarFilePathCache(unittest.TestCase):
         counting = self._counting_ini
 
         def slow(path):
-            gateway._status_runtime.invalidate_var_file_path()      # meanwhile
+            gw_state._status_runtime.invalidate_var_file_path()      # meanwhile
             return counting(path)
         gateway.linuxcnc.ini = slow
         self.assertEqual(gateway._resolve_var_file_path(), os.path.join("/cfg", "sim.var"), "its own caller gets it")
-        self.assertEqual(gateway._status_runtime._var_file_path_cache, (None, None))
+        self.assertEqual(gw_state._status_runtime._var_file_path_cache, (None, None))
 
     def test_transient_failure_is_not_cached(self):
         use(self, stat=_Stat("/cfg/m.ini"))
@@ -79,7 +80,7 @@ class TestVarFilePathCache(unittest.TestCase):
 
         gateway.linuxcnc.ini = _raise
         self.assertIsNone(gateway._resolve_var_file_path())
-        self.assertEqual(gateway._status_runtime._var_file_path_cache, (None, None))  # not poisoned
+        self.assertEqual(gw_state._status_runtime._var_file_path_cache, (None, None))  # not poisoned
 
         gateway.linuxcnc.ini = self._counting_ini  # recovers
         self.assertEqual(gateway._resolve_var_file_path(), os.path.join("/cfg", "sim.var"))

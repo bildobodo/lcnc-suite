@@ -591,8 +591,8 @@ class TestASequenceCutShort(_Right):
             # (the parameter file's time: asked once the line is out)
             for name, value in (("wcs_cache", rows), ("_var_ahead", None),
                                 ("var_file_time", lambda: 42.0 if self.lines() else 1.0)):
-                stack.enter_context(mock.patch.object(gateway._status_runtime, name, value))
-            stack.callback(lambda: setattr(self, "ahead", gateway._status_runtime._var_ahead))
+                stack.enter_context(mock.patch.object(gw_state._status_runtime, name, value))
+            stack.callback(lambda: setattr(self, "ahead", gw_state._status_runtime._var_ahead))
             self.cmd.calls.clear()
             self.writer.armed, self.writer.armed_link = True, gw_link.link()
             was = current().cmd
@@ -747,7 +747,7 @@ class TestASequenceCutShort(_Right):
         self.writer.armed, self.writer.armed_link = True, gw_link.link()
         with mock.patch.object(gateway, "_settle_datum_after_m535", settles), \
                 mock.patch.object(gateway, "_adopt_m535_datum", adopt), \
-                mock.patch.object(gateway, "_wcs_cache", rows), mock.patch.object(gateway._status_runtime, "wcs_cache", rows), mock.patch.object(gw_facts._session, "prov", prov):
+                mock.patch.object(gateway, "_wcs_cache", rows), mock.patch.object(gw_state._status_runtime, "wcs_cache", rows), mock.patch.object(gw_facts._session, "prov", prov):
             r = self.act({"cmd": "twp_capture"})
         self.assertEqual(r, {"ok": False, "error": "Plane captured — connection changed, offset not read back"})
         self.assertEqual((rows[0]["x"], prov), (0.0, {}))
@@ -1132,7 +1132,7 @@ class _TwoPrograms:
 
     def setUp(self):
         super().setUp()
-        rt, mod = gateway._status_runtime, gateway._status_runtime_mod
+        rt, mod = gw_state._status_runtime, gateway._status_runtime_mod
         nc = self.enterContext(tempfile.TemporaryDirectory())
         self.a, self.b = (str(Path(nc) / n) for n in ("A.ngc", "B.ngc"))
         for f in (self.a, self.b):

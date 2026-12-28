@@ -149,7 +149,7 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
                                 read_comp_grid_file=lambda _ini: {"z": object()}).items():
             self.assertTrue(hasattr(self.b, name), name)
             setattr(self.b, name, value)
-        p = patch.object(gateway, "_bulk", self.b)
+        p = patch.object(gw_state, "_bulk", self.b)
         p.start()
         self.addCleanup(p.stop)
 
@@ -201,7 +201,7 @@ class TestThePollItself(unittest.TestCase):
 
     def test_only_an_unanswered_poll_is_a_poll_that_failed(self):
         connect_fake(self)
-        run = gateway._status_runtime
+        run = gw_state._status_runtime
         stat = run._get_stat()
         self.assertIsNotNone(stat)
         with patch.object(run, "_get_stat", lambda: SimpleNamespace(poll=_boom)), \

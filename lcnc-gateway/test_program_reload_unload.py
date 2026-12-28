@@ -147,9 +147,9 @@ class TestThePollerPublishesTheReload(unittest.TestCase):
             self.addCleanup(lambda k=k, had=hasattr(stat, k), old=getattr(stat, k, None):
                             setattr(stat, k, old) if had else delattr(stat, k))
             setattr(stat, k, v)
-        gateway._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
+        gw_state._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
         sha = lambda text: hashlib.sha256(text.encode()).hexdigest()   # noqa: E731
-        with patch.object(gateway, "_bulk", b), using(cmd=cmd), \
+        with patch.object(gw_state, "_bulk", b), using(cmd=cmd), \
                 patch.object(gateway, "get_nc_files_dir", return_value=self.nc), \
                 TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             last_beat = [0.0]
@@ -164,7 +164,7 @@ class TestThePollerPublishesTheReload(unittest.TestCase):
                         last_beat[0] = time.monotonic()
                     if until(msg):
                         return msg
-                prog = gateway._status_runtime.program
+                prog = gw_state._status_runtime.program
                 self.fail(f"no {what} within {limit} s — loaded={getattr(prog, 'loaded', '?')} "
                           f"active={getattr(gw_state._shared_status, 'active_file', '?')} "
                           f"last_file={b.last_file} running={b.refresh_running} src={b.published_source} "
@@ -207,7 +207,7 @@ class TestAnUnloadEmptiesProgramAndPreview(_Admission):
             self.assertTrue(b.preview_available())
             current().stat.task_mode = linuxcnc.MODE_AUTO
             current().stat.interp_state = linuxcnc.INTERP_IDLE
-            program = gateway._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
+            program = gw_state._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
             program.update(None, True, time.monotonic())
             replies = []
 
@@ -220,7 +220,7 @@ class TestAnUnloadEmptiesProgramAndPreview(_Admission):
                 gw_link._cmd_lock = None
                 asyncio.run(gateway._execute_client_command(901, self.writer, None, dict(msg)))
                 return replies[-1]
-            with patch.object(gateway, "_bulk", b), patch.object(gateway, "_client_reply", reply), \
+            with patch.object(gw_state, "_bulk", b), patch.object(gateway, "_client_reply", reply), \
                     patch.object(gateway, "get_nc_files_dir", return_value=nc):
                 self.assertTrue(send({"cmd": "load_file", "path": str(prog)})["ok"], replies)
                 program.update(str(prog), True, time.monotonic())
@@ -242,7 +242,7 @@ class TestAnUnloadEmptiesProgramAndPreview(_Admission):
         replies = []
         gw_state._shared_status = _payload()
         gw_link._cmd_lock = None
-        with patch.object(gateway, "_bulk", b), patch.object(gateway, "_client_reply", lambda _c, m: replies.append(m) or True):
+        with patch.object(gw_state, "_bulk", b), patch.object(gateway, "_client_reply", lambda _c, m: replies.append(m) or True):
             asyncio.run(gateway._execute_client_command(901, self.writer, None, {"cmd": "reparse_preview"}))
         self.assertTrue(replies[-1]["ok"], replies)
         self.assertEqual((b.reparse_pending, b.failed_attempt), (True, None))

@@ -286,15 +286,15 @@ class TestEdges(_BasisCase):
 
     def setUp(self):
         super().setUp()
-        saved = (gateway._bulk.published_toolsetter, gateway._bulk.published_ctx, gateway._bulk.last_file)
-        self.addCleanup(lambda: [setattr(gateway._bulk, n, v) for n, v in zip(
+        saved = (gw_state._bulk.published_toolsetter, gw_state._bulk.published_ctx, gw_state._bulk.last_file)
+        self.addCleanup(lambda: [setattr(gw_state._bulk, n, v) for n, v in zip(
             ("published_toolsetter", "published_ctx", "last_file"), saved)])
         _run(gateway._ts_ensure())
-        gateway._bulk.published_toolsetter = {"routine": True, "writes": []}
-        gateway._bulk.published_ctx = {"toolsetter": {"version": gateway._ts_basis_version}}
-        gateway._bulk.last_file = "/p.ngc"
+        gw_state._bulk.published_toolsetter = {"routine": True, "writes": []}
+        gw_state._bulk.published_ctx = {"toolsetter": {"version": gateway._ts_basis_version}}
+        gw_state._bulk.last_file = "/p.ngc"
         # the published payload is the loaded program's own (P2b-F1-1: by identity)
-        _own = mock.patch.object(gateway._bulk, "published_is_active", return_value=True)
+        _own = mock.patch.object(gw_state._bulk, "published_is_active", return_value=True)
         _own.start()
         self.addCleanup(_own.stop)
 
@@ -304,7 +304,7 @@ class TestEdges(_BasisCase):
         self.assertEqual(gateway._ts_drift_reason(), "toolsetter")
         gateway._ts_reparse_asked()
         self.assertIsNone(gateway._ts_drift_reason(), "once per version")
-        gateway._bulk.published_toolsetter = {"routine": False, "writes": []}
+        gw_state._bulk.published_toolsetter = {"routine": False, "writes": []}
         _run(gateway._apply_probe_vars({"3009": 9.0}, True))
         self.assertIsNone(gateway._ts_drift_reason(), "a program without the routine")
 
@@ -324,24 +324,24 @@ class TestEdges(_BasisCase):
         gateway._ts_readback_tried = None
         moving = type("M", (_St,), {"current_vel": 3.0})
         self.assertFalse(gateway._ts_read_back_due(moving))
-        gateway._bulk.published_toolsetter = {"routine": False, "writes": []}
+        gw_state._bulk.published_toolsetter = {"routine": False, "writes": []}
         self.assertFalse(gateway._ts_read_back_due(_St), "a program without the routine")
-        gateway._bulk.published_toolsetter = {"routine": True, "writes": []}
+        gw_state._bulk.published_toolsetter = {"routine": True, "writes": []}
         _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertFalse(gateway._ts_read_back_due(_St), "confirmed")
 
     def test_a_program_start_makes_the_keys_its_text_writes_assumed(self):
         _run(gateway._apply_probe_vars({str(k): 5.0 for k in TOOLSETTER_BASIS_KEYS}, True))
-        rt = gateway._status_runtime
+        rt = gw_state._status_runtime
         self.addCleanup(setattr, rt, "program", rt.program)
         rt.program = gateway._status_runtime_mod.LoadedProgram()
         load_program(rt.program, "/p.ngc")
-        gateway._bulk.published_toolsetter = {"routine": True, "writes": [3009]}
+        gw_state._bulk.published_toolsetter = {"routine": True, "writes": [3009]}
         _run(gateway._ts_mark_assumed(gateway._ts_program_writes()))
         self.assertEqual(self.origin(3009), "assumed")
         self.assertEqual(self.origin(3010), "applied")
         # a program the scan does not vouch for (another file, no scan): any
-        gateway._bulk.last_file = "/other.ngc"
+        gw_state._bulk.last_file = "/other.ngc"
         self.assertIsNone(gateway._ts_program_writes())
 
 
@@ -436,13 +436,13 @@ class _HoldBase(_BasisCase):
         gateway._ts_readback_outcomes = __import__("collections").OrderedDict()
         gateway._ts_hold_said = (None, frozenset())
         bulk = ("published_toolsetter", "published_ctx", "last_file", "published_source")
-        saved_b = [getattr(gateway._bulk, n) for n in bulk]
-        self.addCleanup(lambda: [setattr(gateway._bulk, n, v) for n, v in zip(bulk, saved_b)])
-        gateway._bulk.published_toolsetter = {"routine": True, "writes": []}
-        gateway._bulk.last_file = "/p.ngc"
-        gateway._bulk.published_source = "src-1"
+        saved_b = [getattr(gw_state._bulk, n) for n in bulk]
+        self.addCleanup(lambda: [setattr(gw_state._bulk, n, v) for n, v in zip(bulk, saved_b)])
+        gw_state._bulk.published_toolsetter = {"routine": True, "writes": []}
+        gw_state._bulk.last_file = "/p.ngc"
+        gw_state._bulk.published_source = "src-1"
         # the published payload is the loaded program's own (P2b-F1-1: by identity)
-        _own = mock.patch.object(gateway._bulk, "published_is_active", return_value=True)
+        _own = mock.patch.object(gw_state._bulk, "published_is_active", return_value=True)
         _own.start()
         self.addCleanup(_own.stop)
         self.events = []
@@ -461,7 +461,7 @@ class _HoldBase(_BasisCase):
 
     def publish(self):
         """The current input became the published parse's."""
-        gateway._bulk.published_ctx = {"toolsetter": gateway._toolsetter_parse_ctx()}
+        gw_state._bulk.published_ctx = {"toolsetter": gateway._toolsetter_parse_ctx()}
 
     def tags(self, tag):
         return [f for t, f in self.events if t == tag]
@@ -600,7 +600,7 @@ class TestHoldAndAttempt(_HoldBase):
         self.publish()                       # a load with the basis assumed
         self.assertIsNone(gateway._ts_drift_reason())
         self.assertIsNone(gateway._ts_open_drift())
-        self.assertEqual(gateway._bulk.published_ctx["toolsetter"]["view"]["state"], "assumed")
+        self.assertEqual(gw_state._bulk.published_ctx["toolsetter"]["view"]["state"], "assumed")
 
     def test_a_recurring_input_after_a_failed_attempt_is_a_new_attempt(self):
         """MT427-01: A → B (its parse failed) → A → B: the second B is a new
@@ -618,16 +618,16 @@ class TestHoldAndAttempt(_HoldBase):
         _run(gateway._apply_probe_vars({"3009": 50.0}, True))
         gateway._ts_reparse_asked()
         self.assertIsNone(gateway._ts_drift_reason())
-        gateway._bulk.published_source = "src-2"                   # a new version of the file
+        gw_state._bulk.published_source = "src-2"                   # a new version of the file
         self.assertEqual(gateway._ts_drift_reason(), "toolsetter")
 
     def test_a_masked_toolsetter_reason_is_said_and_booked(self):
         _run(gateway._apply_probe_vars({"3009": 50.0}, True))
-        with mock.patch.object(gateway._bulk, "schedule_refresh", return_value=True):
+        with mock.patch.object(gw_state._bulk, "schedule_refresh", return_value=True):
             self.assertTrue(gateway._schedule_drift_refresh("/p.ngc", "wcsoff:G54:z", "toolsetter"))
         self.assertEqual([f["by"] for f in self.tags("gcode.reparse_toolsetter_masked")], ["wcsoff:G54:z"])
         self.assertIsNone(gateway._ts_drift_reason(), "the other edge's parse reads it: booked")
-        with mock.patch.object(gateway._bulk, "schedule_refresh", return_value=False):
+        with mock.patch.object(gw_state._bulk, "schedule_refresh", return_value=False):
             self.assertFalse(gateway._schedule_drift_refresh("/p.ngc", "rotary:A", "toolsetter"))
         self.assertEqual(len(self.tags("gcode.reparse_toolsetter_masked")), 1, "nothing scheduled: nothing said")
 
@@ -679,7 +679,7 @@ class TestReadbackEnds(_HoldBase):
         self.assertIsNone(self.poll())
         self.assertEqual(gateway._ts_readback_outcome[1], "failed")
         old_version, anchor = gateway._ts_basis_version, gateway._ts_hold_anchor
-        gateway._bulk.published_source = "src-2"      # a new version of the file, the book still assumed
+        gw_state._bulk.published_source = "src-2"      # a new version of the file, the book still assumed
         self.publish()
         self.task.synch_rc = 1
         self.assertEqual(gateway._ts_basis_version, old_version)

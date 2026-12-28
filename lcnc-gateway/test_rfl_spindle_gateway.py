@@ -99,7 +99,7 @@ class _Spin(start._StartCoord):
 
     def poll(self):
         """One cycle of the status poller, as far as it concerns the spindle."""
-        gateway._status_runtime.on_poll(gw_link.link().status)
+        gw_state._status_runtime.on_poll(gw_link.link().status)
         gateway._rfl_spindle_tick()
 
     async def polls(self, seconds):
@@ -319,7 +319,7 @@ class TestNotProvablyOurs(_Spin):
             self.assertIsNone(self.book.shown())
 
     def poll_alone(self):
-        gateway._status_runtime.on_poll(gw_link.link().status)
+        gw_state._status_runtime.on_poll(gw_link.link().status)
 
     def test_the_power_and_the_spindle_of_two_polls_end_nothing(self):
         """Codex R760 MT-I230: the event loop polls the shared status between
@@ -1500,7 +1500,7 @@ class TestTheMachineAtEachStep(_Spin):
                 self.setUp()
                 self.st.position = (0.0,) * 9
                 begin = self.prepare(way)
-                self.at_spindle = lambda: setattr(gateway._bulk, "preview_version", 11)
+                self.at_spindle = lambda: setattr(gw_state._bulk, "preview_version", 11)
                 with mock.patch.object(self, "prepare", lambda _w, b=begin: b):
                     r = self.run_with(way)
                 self.assertEqual((r["ok"], self.sent), (True, [FWD, "auto"]), r)

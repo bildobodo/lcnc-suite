@@ -57,13 +57,13 @@ class _StartCoord(_Base):
         # the controller the snapshot describes: the step's own read (admission
         # stage 1) judges E-Stop, power and homing on this poll
         st.estop, st.homed, st.joints = 0, (1, 1, 1), 3
-        b = gateway._bulk
-        saved = (gateway._status_runtime.program, b.last_file, b.published_program, b.preview_version,
+        b = gw_state._bulk
+        saved = (gw_state._status_runtime.program, b.last_file, b.published_program, b.preview_version,
                  b.published_source, b.published_toolsetter, dict(gateway._asks.open), gateway._run_basis,
                  gateway._skip_flag_unknown, gateway._rfl_task, gateway._calc_gen._fence)
 
         def restore():
-            (gateway._status_runtime.program, b.last_file, b.published_program, b.preview_version,
+            (gw_state._status_runtime.program, b.last_file, b.published_program, b.preview_version,
              b.published_source, b.published_toolsetter, opn, gateway._run_basis, gateway._skip_flag_unknown,
              gateway._rfl_task, gateway._calc_gen._fence) = saved
             gateway._asks.open.clear()
@@ -72,7 +72,7 @@ class _StartCoord(_Base):
         gateway._asks.open.clear()
         gateway._skip_flag_unknown = False
         gateway._rfl_task = None
-        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, time.monotonic())
         load_program(program, "/x.ngc")
         self.pid = gateway._active_program_id()
@@ -100,14 +100,14 @@ class _StartCoord(_Base):
             # run_start_check's coordinate term, through its REAL wiring to
             # F-G5X's rule — skipped only when the entry predicts its own read
             # slot (`coord_pending`, as run_start_check does)
-            why = None if coord_pending else gateway._bulk._get_coord_basis_unconfirmed()
+            why = None if coord_pending else gw_state._bulk._get_coord_basis_unconfirmed()
             return why is None, why
         p = um.patch.multiple(
             gateway, _start_guard=no_guard, _toolsetter_sync=no_sync, _toolsetter_basis=lambda: None,
             _basis_admit=lambda basis, admit: admit, _start_admit=lambda kind, armed, **_kw: (lambda: None),
             _program_start_refusal=lambda *a, **k: None, _ts_open_drift=lambda: None,
             program_source=lambda f: SRC)
-        q = um.patch.multiple(gateway._bulk, run_start_check=check, preview_available=lambda: True,
+        q = um.patch.multiple(gw_state._bulk, run_start_check=check, preview_available=lambda: True,
                               published_is_active=lambda: True, start_ctx=lambda f: {"file": f, "g5x_index": 1})
         for x in (p, q):
             x.start()

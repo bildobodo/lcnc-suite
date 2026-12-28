@@ -1236,7 +1236,7 @@ class TestHandlerExecution(unittest.TestCase):
         disk, published as that version (`published` overrides).
         `pending_load`: a load sent after it and not yet observed."""
         import time as _time, unittest.mock
-        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
         load_program(program, self.prog)
         if pending_load:
@@ -1251,17 +1251,17 @@ class TestHandlerExecution(unittest.TestCase):
 
         async def _fake_sequence(*a, **k):
             spawned.append((a, k))
-        with unittest.mock.patch.object(gateway._bulk, "preview_version", published_version), \
-                unittest.mock.patch.object(gateway._bulk, "published_source",
+        with unittest.mock.patch.object(gw_state._bulk, "preview_version", published_version), \
+                unittest.mock.patch.object(gw_state._bulk, "published_source",
                                            source if published is None else published), \
                 unittest.mock.patch.object(gateway, "_rfl_sequence", _fake_sequence), \
-                unittest.mock.patch.object(gateway._bulk, "reparse_pending", False), \
-                unittest.mock.patch.object(gateway._bulk, "reparse_pending_reason", None), \
-                unittest.mock.patch.object(gateway._bulk, "refresh_running", False), \
-                unittest.mock.patch.object(gateway._bulk, "published_program",
+                unittest.mock.patch.object(gw_state._bulk, "reparse_pending", False), \
+                unittest.mock.patch.object(gw_state._bulk, "reparse_pending_reason", None), \
+                unittest.mock.patch.object(gw_state._bulk, "refresh_running", False), \
+                unittest.mock.patch.object(gw_state._bulk, "published_program",
                                            active if published_program == "active" else published_program):
             r = self._send(msg)
-            self.reparse_requested = (gateway._bulk.reparse_pending, gateway._bulk.reparse_pending_reason)
+            self.reparse_requested = (gw_state._bulk.reparse_pending, gw_state._bulk.reparse_pending_reason)
         return r, spawned
 
     def _with_program(self):
@@ -1278,18 +1278,18 @@ class TestHandlerExecution(unittest.TestCase):
         # pre-measurement) left a program that writes #3009 under a `read`
         # basis; MDI, cycle start and step booked only after their await.
         from gateway_util import TOOLSETTER_BASIS_KEYS
-        saved = (dict(gateway._ts_basis), gateway._ts_basis_version, gateway._bulk.last_file,
-                 gateway._bulk.published_toolsetter)
+        saved = (dict(gateway._ts_basis), gateway._ts_basis_version, gw_state._bulk.last_file,
+                 gw_state._bulk.published_toolsetter)
         self.addCleanup(lambda: [setattr(gateway, "_ts_basis", saved[0]),
                                  setattr(gateway, "_ts_basis_version", saved[1]),
-                                 setattr(gateway._bulk, "last_file", saved[2]),
-                                 setattr(gateway._bulk, "published_toolsetter", saved[3])])
+                                 setattr(gw_state._bulk, "last_file", saved[2]),
+                                 setattr(gw_state._bulk, "published_toolsetter", saved[3])])
         self._with_program()
         Path(self.prog).write_text("G21 G90\nG0 X1 Y1 Z0\n#3009=4\nG0 X2\nM2\n")
-        gateway._bulk.last_file = self.prog
-        gateway._bulk.published_toolsetter = {"routine": False, "writes": [3009]}
+        gw_state._bulk.last_file = self.prog
+        gw_state._bulk.published_toolsetter = {"routine": False, "writes": [3009]}
         # the published payload is the loaded program's own (P2b-F1-1: by identity)
-        _own = _patch.object(gateway._bulk, "published_is_active", return_value=True)
+        _own = _patch.object(gw_state._bulk, "published_is_active", return_value=True)
         _own.start()
         self.addCleanup(_own.stop)
         cmd = self._rcs()
@@ -1326,16 +1326,16 @@ class TestHandlerExecution(unittest.TestCase):
     # ---- plan „Prüfung im Lauf“ 1a: the run basis, taken before the start ----
     def _run_basis_setup(self):
         import time as _time
-        saved = (gateway._run_basis, gateway._run_seq, gateway._bulk.last_file,
-                 gateway._status_runtime.program, getattr(current().stat, "paused", None))
+        saved = (gateway._run_basis, gateway._run_seq, gw_state._bulk.last_file,
+                 gw_state._status_runtime.program, getattr(current().stat, "paused", None))
         self.addCleanup(lambda: [setattr(gateway, "_run_basis", saved[0]),
                                  setattr(gateway, "_run_seq", saved[1]),
-                                 setattr(gateway._bulk, "last_file", saved[2]),
-                                 setattr(gateway._status_runtime, "program", saved[3]),
+                                 setattr(gw_state._bulk, "last_file", saved[2]),
+                                 setattr(gw_state._status_runtime, "program", saved[3]),
                                  setattr(current().stat, "paused", saved[4])])
         self._with_program()
-        gateway._bulk.last_file = self.prog
-        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        gw_state._bulk.last_file = self.prog
+        gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
         load_program(program, self.prog)
         cmd = self._rcs()
@@ -1462,17 +1462,17 @@ class TestHandlerExecution(unittest.TestCase):
                 ("capture failed, run from 5", linuxcnc.AUTO_RUN, 5, "capture", 5)):
             with self.subTest(name):
                 self._idle_auto()
-                saved_ctx = gateway._bulk.start_ctx
+                saved_ctx = gw_state._bulk.start_ctx
                 try:
                     if fail == "poll":
                         current().stat.poll = failing_poll
                     else:
-                        gateway._bulk.start_ctx = lambda f: 1 / 0
+                        gw_state._bulk.start_ctx = lambda f: 1 / 0
                     a = (code,) if line is None else (code, line)
                     asyncio.run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.auto, *a), wait=None))
                 finally:
                     current().stat.poll = poll
-                    gateway._bulk.start_ctx = saved_ctx
+                    gw_state._bulk.start_ctx = saved_ctx
                 rb = gateway._run_basis
                 self.assertFalse(rb["verified"])
                 self.assertEqual(rb["state"], "sent")
@@ -1537,8 +1537,8 @@ class TestHandlerExecution(unittest.TestCase):
         _cmd, seen = self._run_basis_setup()
         self._idle_auto()
         ctx = {"file": self.prog, "g5x_index": 1}
-        with unittest.mock.patch.object(gateway._bulk, "start_ctx", lambda f: dict(ctx)), \
-                unittest.mock.patch.object(gateway._bulk, "run_start_check", lambda *a, **k: (True, None)):
+        with unittest.mock.patch.object(gw_state._bulk, "start_ctx", lambda f: dict(ctx)), \
+                unittest.mock.patch.object(gw_state._bulk, "run_start_check", lambda *a, **k: (True, None)):
             self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
         run_a = gateway._run_basis
         self.assertTrue(run_a["verified"])
@@ -1551,18 +1551,18 @@ class TestHandlerExecution(unittest.TestCase):
                 raise RuntimeError("status channel gone")
         for name, patch in (
                 ("the poll", lambda: setattr(current().stat, "poll", failing_poll)),
-                ("a step after it", lambda: setattr(gateway._bulk, "start_ctx", lambda f: 1 / 0))):
+                ("a step after it", lambda: setattr(gw_state._bulk, "start_ctx", lambda f: 1 / 0))):
             with self.subTest(name):
                 self._idle_auto()
                 seen.clear()
                 before = gateway._run_seq
-                saved_ctx = gateway._bulk.start_ctx
+                saved_ctx = gw_state._bulk.start_ctx
                 try:
                     patch()
                     r = self._send({"cmd": "cycle_start"})
                 finally:
                     current().stat.poll = poll
-                    gateway._bulk.start_ctx = saved_ctx
+                    gw_state._bulk.start_ctx = saved_ctx
                 self.assertTrue(r["ok"], r)
                 self.assertEqual([s[0] for s in seen], [linuxcnc.AUTO_RUN], "the start went out")
                 rb = gateway._run_basis
@@ -1613,8 +1613,8 @@ class TestHandlerExecution(unittest.TestCase):
         self._run_basis_setup()
         self._idle_auto()
         ctx = {"file": self.prog, "g5x_index": 1, "var_patches": {"5221": "1.0"}}
-        with unittest.mock.patch.object(gateway._bulk, "start_ctx", lambda f: dict(ctx)), \
-                unittest.mock.patch.object(gateway._bulk, "run_start_check",
+        with unittest.mock.patch.object(gw_state._bulk, "start_ctx", lambda f: dict(ctx)), \
+                unittest.mock.patch.object(gw_state._bulk, "run_start_check",
                                            lambda *a, **k: (True, None)):
             self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
         rb = gateway._run_basis
@@ -1622,13 +1622,13 @@ class TestHandlerExecution(unittest.TestCase):
         self.assertIsNone(rb["why"])
         self.assertEqual(rb["ctx"], ctx)
         self.assertEqual(rb["ctx_digest"], ctx_digest(ctx))
-        self.assertEqual(rb["tool_basis_rev"], gateway._bulk.tool_basis_rev)
+        self.assertEqual(rb["tool_basis_rev"], gw_state._bulk.tool_basis_rev)
         self.assertEqual(gateway._run_basis_status()["ctx_digest"], ctx_digest(ctx))
         self.assertIs(gateway._run_for_pin(self.prog), rb)
         self.assertIsNone(gateway._run_for_pin(self.prog + "x"), "another program")
         # no context, no verified start — whatever the comparison said
-        with unittest.mock.patch.object(gateway._bulk, "start_ctx", lambda f: None), \
-                unittest.mock.patch.object(gateway._bulk, "run_start_check",
+        with unittest.mock.patch.object(gw_state._bulk, "start_ctx", lambda f: None), \
+                unittest.mock.patch.object(gw_state._bulk, "run_start_check",
                                            lambda *a, **k: (True, None)):
             self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
         self.assertFalse(gateway._run_basis["verified"])
@@ -1704,26 +1704,26 @@ class TestHandlerExecution(unittest.TestCase):
                          (None, 48.2, None))
 
     def test_the_toolsetter_book_is_an_open_edge_at_the_start(self):
-        saved = (gateway._bulk.published_toolsetter, gateway._bulk.published_ctx,
+        saved = (gw_state._bulk.published_toolsetter, gw_state._bulk.published_ctx,
                  gateway._ts_basis_version)
-        self.addCleanup(lambda: [setattr(gateway._bulk, "published_toolsetter", saved[0]),
-                                 setattr(gateway._bulk, "published_ctx", saved[1]),
+        self.addCleanup(lambda: [setattr(gw_state._bulk, "published_toolsetter", saved[0]),
+                                 setattr(gw_state._bulk, "published_ctx", saved[1]),
                                  setattr(gateway, "_ts_basis_version", saved[2])])
-        gateway._bulk.published_toolsetter = {"routine": True}
-        gateway._bulk.published_ctx = {"toolsetter": {"version": 3}}
+        gw_state._bulk.published_toolsetter = {"routine": True}
+        gw_state._bulk.published_ctx = {"toolsetter": {"version": 3}}
         gateway._ts_basis_version = 3
         self.assertIsNone(gateway._ts_open_drift())
         gateway._ts_basis_version = 4
         self.assertEqual(gateway._ts_open_drift(), "toolsetter")
-        gateway._bulk.published_toolsetter = {"routine": False}
+        gw_state._bulk.published_toolsetter = {"routine": False}
         self.assertIsNone(gateway._ts_open_drift(), "a program without the routine")
         # the start's check hears it
         import unittest.mock
         self._run_basis_setup()
         self._idle_auto()
-        gateway._bulk.published_toolsetter = {"routine": True}
+        gw_state._bulk.published_toolsetter = {"routine": True}
         heard = []
-        with unittest.mock.patch.object(gateway._bulk, "run_start_check",
+        with unittest.mock.patch.object(gw_state._bulk, "run_start_check",
                                         lambda *a, **k: heard.append(k.get("open_drift")) or (True, None)):
             asyncio.run(gateway._begin_run_basis(0))
         self.assertEqual(heard, ["toolsetter"])
@@ -1766,7 +1766,7 @@ class TestHandlerExecution(unittest.TestCase):
         def read(path):
             reads.append(path)
             if len(reads) == 2:           # the handler's own (the first: the dialog's)
-                gateway._status_runtime.program.request_unload()
+                gw_state._status_runtime.program.request_unload()
             return real(path)
         with unittest.mock.patch.object(gateway, "program_source", read):
             r, spawned = self._auto_run(safe_z=True)
@@ -1828,7 +1828,7 @@ class TestHandlerExecution(unittest.TestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
         gw_link._cmd_lock = None
-        with unittest.mock.patch.object(gateway, "_status_runtime", rt), \
+        with unittest.mock.patch.object(gw_state, "_status_runtime", rt), \
                 unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
             _run(scenario())
         gw_link._cmd_lock = None
@@ -1870,7 +1870,7 @@ class TestHandlerExecution(unittest.TestCase):
         cmd = self._rcs()
         self._answer(cmd, "program_open", rc)
         gw_link._cmd_lock = None
-        with unittest.mock.patch.object(gateway, "_status_runtime", rt), \
+        with unittest.mock.patch.object(gw_state, "_status_runtime", rt), \
                 unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
             r = self._send({"cmd": "load_file", "path": path})
         gw_link._cmd_lock = None
@@ -1960,7 +1960,7 @@ class TestHandlerExecution(unittest.TestCase):
                 swap_connection(FakeConnection(stat=stat))      # replaced while the open is waited for
             cmd.program_open = program_open
             gw_link._cmd_lock = None
-            with unittest.mock.patch.object(gateway, "_status_runtime", rt), \
+            with unittest.mock.patch.object(gw_state, "_status_runtime", rt), \
                     unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
                 r = self._send({"cmd": "load_file", "path": a})
             gw_link._cmd_lock = None
@@ -2023,7 +2023,7 @@ class TestHandlerExecution(unittest.TestCase):
                 release.set()
                 return await task
             gw_link._cmd_lock = None
-            with unittest.mock.patch.object(gateway, "_status_runtime", rt), \
+            with unittest.mock.patch.object(gw_state, "_status_runtime", rt), \
                     unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
                 r = _run(scenario())
             gw_link._cmd_lock = None
@@ -2043,7 +2043,7 @@ class TestHandlerExecution(unittest.TestCase):
             self._answer(self._rcs(), "reset_interpreter", 3)
             import unittest.mock
             gw_link._cmd_lock = None
-            with unittest.mock.patch.object(gateway, "_status_runtime", rt):
+            with unittest.mock.patch.object(gw_state, "_status_runtime", rt):
                 r = self._send({"cmd": "unload_file"})
             gw_link._cmd_lock = None
             self.assertFalse(r["ok"], r)
@@ -2144,7 +2144,7 @@ class TestHandlerExecution(unittest.TestCase):
         import time as _time, unittest.mock
         self._with_program()
         self._rcs()
-        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
         load_program(program, self.prog)
         gw_state._shared_status = _payload()
@@ -2162,9 +2162,9 @@ class TestHandlerExecution(unittest.TestCase):
             with unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
                 load = await gateway.handle_command({"cmd": "load_file", "path": self.prog}, True, self.key)
             return r, load
-        with unittest.mock.patch.object(gateway._bulk, "preview_version", 7), \
-                unittest.mock.patch.object(gateway._bulk, "published_source", gateway.program_source(self.prog)), \
-                unittest.mock.patch.object(gateway._bulk, "published_program", gateway._active_program_id()):
+        with unittest.mock.patch.object(gw_state._bulk, "preview_version", 7), \
+                unittest.mock.patch.object(gw_state._bulk, "published_source", gateway.program_source(self.prog)), \
+                unittest.mock.patch.object(gw_state._bulk, "published_program", gateway._active_program_id()):
             r, load = _run(scenario())
         self.assertTrue(r["ok"], r)
         self.assertEqual((gateway._rfl_status or {}).get("phase"), "aborted", "the end is reported")
@@ -2192,7 +2192,7 @@ class TestHandlerExecution(unittest.TestCase):
         self._with_program()
         current().stat.task_mode = linuxcnc.MODE_AUTO
         current().stat.interp_state = linuxcnc.INTERP_IDLE
-        with unittest.mock.patch.object(gateway._status_runtime, "withdraw_load_proof", return_value=False), \
+        with unittest.mock.patch.object(gw_state._status_runtime, "withdraw_load_proof", return_value=False), \
                 unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
             for msg in ({"cmd": "load_file", "path": self.prog}, {"cmd": "unload_file"}):
                 r = self._send(msg)
@@ -2210,7 +2210,7 @@ class TestHandlerExecution(unittest.TestCase):
             sub = Path(nc) / "sub.ngc"; sub.write_text("o<sub> sub\no<sub> endsub\nM2\n")
             current().stat.task_mode = linuxcnc.MODE_AUTO
             current().stat.interp_state = linuxcnc.INTERP_IDLE
-            program = gateway._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
+            program = gw_state._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
             program.update(None, True, _time.monotonic())          # first sight: nothing open
             with unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=nc):
                 r = self._send({"cmd": "load_file", "path": str(prog)})
@@ -2264,9 +2264,9 @@ class TestAnOldClientsStartWithTheQuestionInPlace(unittest.TestCase):
         TestHandlerExecution.setUp(self)
         TestHandlerExecution._with_program(self)
         import time as _time
-        saved = gateway._status_runtime.program
-        self.addCleanup(lambda: setattr(gateway._status_runtime, "program", saved))
-        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        saved = gw_state._status_runtime.program
+        self.addCleanup(lambda: setattr(gw_state._status_runtime, "program", saved))
+        gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
         load_program(program, self.prog)
 
@@ -2638,24 +2638,24 @@ class TestTerminateParseProc(unittest.TestCase):
         import asyncio
 
         proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        gateway._bulk.gcode_parse_proc = proc
+        gw_state._bulk.gcode_parse_proc = proc
         try:
             async def _owner():
                 try:
                     await asyncio.sleep(30)          # mimic awaiting the parse worker
                 finally:
-                    gateway._bulk.gcode_parse_proc = None  # _refresh's finally clears it
+                    gw_state._bulk.gcode_parse_proc = None  # _refresh's finally clears it
 
             async def _drive():
                 task = gateway.register_bg_task(asyncio.ensure_future(_owner()))
                 await asyncio.sleep(0.02)             # let the owner reach its await
-                captured = gateway._bulk.gcode_parse_proc  # <-- capture BEFORE cancel (the fix)
+                captured = gw_state._bulk.gcode_parse_proc  # <-- capture BEFORE cancel (the fix)
                 task.cancel()
                 try:
                     await task
                 except asyncio.CancelledError:
                     pass
-                self.assertIsNone(gateway._bulk.gcode_parse_proc)  # owner cleared the global
+                self.assertIsNone(gw_state._bulk.gcode_parse_proc)  # owner cleared the global
                 await bulk_pipeline.terminate_parse_proc(captured)  # captured handle still reaps it
 
             _run(_drive())
@@ -2665,7 +2665,7 @@ class TestTerminateParseProc(unittest.TestCase):
                 proc.kill()
                 proc.wait()
             gateway._bg_tasks.clear()
-            gateway._bulk.gcode_parse_proc = None
+            gw_state._bulk.gcode_parse_proc = None
 
 
 # The start question (start message, Codex R502–R504) is not this module's
@@ -2778,14 +2778,14 @@ class TestFusionWorkerSubprocess(unittest.TestCase):
         lib = ('{"data":[{"type":"flat end mill","unit":"millimeters",'
                '"post-process":{"number":3},"geometry":{"DC":6.0},'
                '"description":"6mm endmill"}]}').encode()
-        parsed, skipped = gateway._bulk._run_tool_import_worker_blocking(lib, "mm", timeout=30.0)
+        parsed, skipped = gw_state._bulk._run_tool_import_worker_blocking(lib, "mm", timeout=30.0)
         self.assertEqual(parsed[0]["T"], 3)
         self.assertEqual(parsed[0]["D"], 6.0)
         self.assertEqual(skipped, [])
 
     def test_worker_invalid_library_maps_to_valueerror(self):
         with self.assertRaises(ValueError):
-            gateway._bulk._run_tool_import_worker_blocking(b'{"nope":1}', "mm", timeout=30.0)
+            gw_state._bulk._run_tool_import_worker_blocking(b'{"nope":1}', "mm", timeout=30.0)
 
 
 class TestGoToZeroAndJogStopDispatch(unittest.TestCase):

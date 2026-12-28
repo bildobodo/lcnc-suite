@@ -134,7 +134,7 @@ class InterleavedSocket(CutSocket):
 class TestConcurrentRecovery(base._Handlers):
     def setUp(self):
         super().setUp()
-        rt=gateway._status_runtime
+        rt=gw_state._status_runtime
         saved=(rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed)
         rt.tool_change_seq,rt.tool_change_tool=41,7
         gateway._tool_change_confirmed=None

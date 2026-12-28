@@ -438,6 +438,10 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
         boot = [n.lineno for n in self.tree.body for c in ast.walk(n) if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
                 and isinstance(c, ast.Call) and ast.unparse(c.func) == "try_connect_lcnc"]
         self.assertTrue(boot and told[0].lineno < min(boot), (told[0].lineno, boot))
+        for made in ("_the_bulk_is", "_the_runtime_is"):     # one object for every part, before there is a Link
+            calls = [n.lineno for n in ast.walk(self.tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == made]
+            self.assertEqual(len(calls), 1, made)
+            self.assertLess(calls[0], min(boot), made)
         self.assertEqual(self._calls(self._of("_forget_the_program_folder")), set())
         # session_caches: test_the_caches_own_steps_are_in_memory
         runtime = ast.parse((HERE / "status_runtime.py").read_text(), "status_runtime.py")

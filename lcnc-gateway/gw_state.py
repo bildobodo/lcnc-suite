@@ -34,6 +34,7 @@ from command_policy import gate_refusal, NOT_ARMED, STATE_UNKNOWN
 import arming as _arming
 import comp_ask as _comp_ask
 from jog_lease import LeaseTable as _LeaseTable
+import bulk_pipeline as _bulk_mod
 import status_runtime as _status_runtime_mod
 from status_runtime import StatusPayload
 import ws_fanout as _ws_fanout_mod
@@ -817,3 +818,20 @@ def _live_policy_state(armed: bool, facts: Optional[Dict[str, Any]] = None):
                                       comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(),
                                       per_mm=gw_link.safe_get("linear_units"),
                                       **(gw_facts._decl_facts() if facts is None else facts))
+
+
+#: The parse pipeline and the status runtime: each made ONCE, in gateway.py and
+#: before the first connect (test_console_guard), with what they ask of the
+#: parts above — and the same object for every part from then on.
+_bulk: _bulk_mod.BulkPipeline
+_status_runtime: _status_runtime_mod.StatusRuntime
+
+
+def _the_bulk_is(made: _bulk_mod.BulkPipeline) -> None:
+    global _bulk
+    _bulk = made
+
+
+def _the_runtime_is(made: _status_runtime_mod.StatusRuntime) -> None:
+    global _status_runtime
+    _status_runtime = made

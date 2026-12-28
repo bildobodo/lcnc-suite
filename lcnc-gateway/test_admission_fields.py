@@ -651,7 +651,7 @@ class TestTheDeclarationIsRead(unittest.TestCase):
                   mock.patch.object(gw_facts, "_kins_is_switchable", lambda: switches)):
                 st = TestPollStatus()._stat()
                 st.axis_mask = mask
-                own = gateway._status_runtime
+                own = gw_state._status_runtime
                 rt = status_runtime.StatusRuntime(
                     get_stat=lambda st=st: st, get_err=lambda: None, reader_get=lambda _k: None, get_tool_tbl_path=lambda: None,
                     load_tool_library=lambda: {}, get_fb_scale=lambda: 60,
@@ -1307,7 +1307,7 @@ class TestConfirmToolChange(_Base):
 
     def setUp(self):
         super().setUp()
-        rt = gateway._status_runtime
+        rt = gw_state._status_runtime
         for name in ("tool_change_seq", "tool_change_tool"):
             self.addCleanup(setattr, rt, name, getattr(rt, name))
         rt.tool_change_seq, rt.tool_change_tool = 41, 7
@@ -1612,7 +1612,7 @@ class TestRunRecordIntent(_Base):
         current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_IDLE, False
         program = gateway_util.LoadedProgram()
         load_program(program, "/a.ngc", gen=3)
-        self.enterContext(mock.patch.object(gateway._status_runtime, "program", program))
+        self.enterContext(mock.patch.object(gw_state._status_runtime, "program", program))
 
         def read(_path):
             load_program(program, "/b.ngc", before="/a.ngc", gen=4)
@@ -1724,7 +1724,7 @@ class TestSoftLimitKins(_Base):
     def test_the_gateways_own_runtime_passes_it_on(self):
         seen = []
         with mock.patch.object(gateway, "_sl_status_now", lambda p=None: (seen.append(p), ([], None))[1]):
-            gateway._status_runtime._get_soft_limit("this poll's policy")
+            gw_state._status_runtime._get_soft_limit("this poll's policy")
         self.assertEqual(seen, ["this poll's policy"])
 
 

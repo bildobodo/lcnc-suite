@@ -235,14 +235,14 @@ class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
             gateway._source_claims.append(gateway._StartClaim("mdi"))
 
         def loading():
-            gateway._status_runtime._changing = True
+            gw_state._status_runtime._changing = True
         for what, do, why in (("a start", claim, "A program or macro is starting or running — wait"),
                               ("a load", loading, "A program is loading — wait"),
                               ("the owner", lambda: setattr(gw_instance, "_bound_instance", (5, 5)), gw_link.LINK_CHANGED)):
             with self.subTest(what):
                 self.fresh()
                 gateway._source_claims.clear()
-                gateway._status_runtime._changing = False
+                gw_state._status_runtime._changing = False
                 msg, before = EDITS["add_tool"](self), self.files()
                 r = self.edit(msg, do)
                 self.refused(r, why)
@@ -280,7 +280,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
             p = patch.object(link_fixture.home(name), name, val)
             p.start()
             self.addCleanup(p.stop)
-        p = patch.object(gateway._status_runtime, "_changing", False)
+        p = patch.object(gw_state._status_runtime, "_changing", False)
         p.start()
         self.addCleanup(p.stop)
 
@@ -428,12 +428,12 @@ class TestMTI35ProgramsAndMacros(_Folder):
 
         def admitted_then_parsed(*a, **k):
             why = real(*a, **k)
-            gateway._bulk.inflight = {"file": str(self.prog)}
+            gw_state._bulk.inflight = {"file": str(self.prog)}
             return why
         for begins in (False, True):
             with self.subTest(begins=begins):
                 before, gen = self.disk(), gateway._calc_gen.snapshot()
-                with patch.object(gateway._bulk, "inflight", None), patch.object(gateway._bulk, "last_file", None), \
+                with patch.object(gw_state._bulk, "inflight", None), patch.object(gw_state._bulk, "last_file", None), \
                         patch.object(gateway, "_write_admission_refusal", admitted_then_parsed if begins else real):
                     r = self.run_job("save")
                 self.put_back(before)

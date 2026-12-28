@@ -1139,24 +1139,13 @@ def _live_kins_frame_of(st):
     return [float(v) for v in f] if all(v is not None for v in f) else None
 
 
-#: The parse pipeline and the status runtime: each made ONCE, below, before
-#: the first connect (test_console_guard) — with what they ask of the parts
-#: above —, and the same object for every part from then on.
-_bulk: _bulk_mod.BulkPipeline
-_status_runtime: _status_runtime_mod.StatusRuntime
 
 
-def _the_bulk_is(made: _bulk_mod.BulkPipeline) -> None:
-    global _bulk
-    _bulk = made
 
 
-def _the_runtime_is(made: _status_runtime_mod.StatusRuntime) -> None:
-    global _status_runtime
-    _status_runtime = made
 
 
-_the_bulk_is(_bulk_mod.BulkPipeline(
+gw_state._the_bulk_is(_bulk_mod.BulkPipeline(
     get_stat=lambda: gw_link._stat_now(),
     get_machine_units=lambda: gw_machine.get_machine_units(),
     build_wcs_rotation_patches=lambda: _build_wcs_rotation_patches(),
@@ -1835,13 +1824,13 @@ def _take_messages(raw_errs: Any) -> Tuple[List[Any], Dict[str, float]]:
 def _surface_step() -> None:
     """The surface scan's data for the clients, and what an INI change voids."""
     _cur_ini = getattr(gw_link._stat_now(), "ini_filename", None)
-    _bulk.invalidate_caches_for_ini(_cur_ini)
+    gw_state._bulk.invalidate_caches_for_ini(_cur_ini)
 
     # the file there is at the first connect, then each finished scan's
-    if not _bulk.surface_initialized and _cur_ini:
+    if not gw_state._bulk.surface_initialized and _cur_ini:
         got = _look(_surface_side, _surface_key(_cur_ini))
         if got.ready:
-            _bulk.surface_read(got.value)
+            gw_state._bulk.surface_read(got.value)
 
 
 _surface_scans = 0      # finished scans: each one's file is another
@@ -1854,7 +1843,7 @@ def _surface_key(ini: str) -> Tuple[str, Optional[int], int]:
 
 def _read_surface(asked: Tuple[str, Optional[int], int]) -> Optional[Tuple[list, bytes]]:
     """The scan's points and their bytes together, or neither."""
-    pts = _bulk.read_probe_results_file(asked[0])
+    pts = gw_state._bulk.read_probe_results_file(asked[0])
     return (pts, _msgspec.msgpack.encode(pts)) if pts else None
 
 
@@ -2057,7 +2046,7 @@ def _surface_scan_ended() -> None:
     of that — the compensation hears of it."""
     global _surface_scans
     _surface_scans += 1
-    _bulk.surface_is_another()
+    gw_state._bulk.surface_is_another()
     # the scan's own connection, taken before anything waits (stage 3a)
     register_bg_task(asyncio.create_task(_comp_reload(gw_link.current_link())))
 
@@ -2081,7 +2070,7 @@ async def _comp_reload(scan_lk: Optional[gw_link.Link]) -> None:
 
 def _read_comp_grid(asked: Tuple[str, Optional[int], Any]) -> Optional[Tuple[dict, bytes]]:
     """The grid and its bytes together, or neither."""
-    grid = _bulk.read_comp_grid_file(asked[0])
+    grid = gw_state._bulk.read_comp_grid_file(asked[0])
     return (grid, _msgspec.msgpack.encode(grid)) if grid else None
 
 
@@ -2093,13 +2082,13 @@ def _comp_grid_step(st: Any) -> None:
     each new one the compensation.grid-version HAL pin names. It counts as
     shown only once it was read."""
     ini, ver = getattr(gw_link._stat_now(), "ini_filename", None), st.comp_grid_version
-    if not ini or (_bulk.grid_initialized and (ver is None or ver == _bulk.last_comp_hal_ver)):
+    if not ini or (gw_state._bulk.grid_initialized and (ver is None or ver == gw_state._bulk.last_comp_hal_ver)):
         return
     lk = gw_link.current_link()
     got = _look(_grid_side, (ini, lk.seq if lk is not None else None, ver))
     if not got.ready:
         return
-    _bulk.grid_read(got.value, ver)
+    gw_state._bulk.grid_read(got.value, ver)
 
 
 def _map_facts_of(asked: Tuple[str, Optional[int], int]) -> Optional[dict]:
@@ -2208,14 +2197,14 @@ _table_time_side: SideRead[Optional[float]] = SideRead("tool table time", _file_
 def _program_time(path: str) -> side_read.Answer[Optional[float]]:
     """The program file's time, bound to the latest parse: that one looked at
     the file itself, a time read before it is no edit after it."""
-    asked = (path, _bulk.last_scheduled_job)
+    asked = (path, gw_state._bulk.last_scheduled_job)
     return _look(_program_time_side, asked)
 
 
 def _tool_table_time(tlo_meta: Any) -> Optional[float]:
     """The tool table's time; None: unreadable, or not looked at since the
     publication it is compared with."""
-    asked = ((tlo_meta or {}).get("table_path"), _bulk.preview_version)
+    asked = ((tlo_meta or {}).get("table_path"), gw_state._bulk.preview_version)
     return _look(_table_time_side, asked).value
 
 
@@ -2233,15 +2222,15 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
     # path after an in-place edit (web editor Save, or an external
     # edit) keeps active_file constant, so without the mtime check the
     # preview would never re-parse and the UI would show stale content.
-    if _bulk.published_tlo is not None:
-        _tool_table_time(_bulk.published_tlo)     # (asked every cycle: at a drift check it is of now)
+    if gw_state._bulk.published_tlo is not None:
+        _tool_table_time(gw_state._bulk.published_tlo)     # (asked every cycle: at a drift check it is of now)
     if st.active_file:
         _read = _program_time(st.active_file)
         if not _read.ready:
             return False, time.monotonic()        # nothing is decided on a file not looked at yet
         # File momentarily absent (e.g. mid atomic-write swap):
         # leave _bulk.last_mtime as-is; next tick re-checks.
-        _cur_mtime = _read.value if _read.value is not None else _bulk.last_mtime
+        _cur_mtime = _read.value if _read.value is not None else gw_state._bulk.last_mtime
     else:
         _cur_mtime = None
     # The edge is the program IDENTITY (P2b-F1-1, Codex R449/R450 C1):
@@ -2251,14 +2240,14 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
     # unresolved change): a parse there would read the old path under
     # the new generation and turn the real load into a restart.
     _pid = st.program_id
-    _pub_active = bool(_pid) and _pid == _bulk.published_program
-    file_changed = preview_file_changed(st.active_file, _cur_mtime, _bulk.last_file, _bulk.last_mtime,
-                                        _pid, _bulk.published_program)
+    _pub_active = bool(_pid) and _pid == gw_state._bulk.published_program
+    file_changed = preview_file_changed(st.active_file, _cur_mtime, gw_state._bulk.last_file, gw_state._bulk.last_mtime,
+                                        _pid, gw_state._bulk.published_program)
     # reparse_pending: an operator Reparse that arrived during an
     # in-flight parse (or any Reparse — the flag is the request,
     # the cache keys are no longer cleared for it).
     _now = time.monotonic()
-    _bulk.hold_pose(st.rotary_abc, _now)
+    gw_state._bulk.hold_pose(st.rotary_abc, _now)
     # M1 (R584 rest A): a failed attempt of this program at this file
     # time still standing — its full attempt key read from the LIVE
     # inputs, publication or not — is no file edge: one failure, one
@@ -2266,36 +2255,36 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
     # (one statement: the file edge's chain is read from here on —
     # test_calc_lifetime_gateway's `_file_edge_chain`)
     _fe = preview_file_edge_action(
-        file_changed, _bulk.reparse_pending, _bulk.refresh_running,
-        _bulk.inflight, st.active_file if st.program_id else None, _cur_mtime,
-        failed_hold=(file_changed and _bulk.failed_attempt is not None
-                     and _bulk.failed_holds(st.program_id, st.active_file, _cur_mtime)))
+        file_changed, gw_state._bulk.reparse_pending, gw_state._bulk.refresh_running,
+        gw_state._bulk.inflight, st.active_file if st.program_id else None, _cur_mtime,
+        failed_hold=(file_changed and gw_state._bulk.failed_attempt is not None
+                     and gw_state._bulk.failed_holds(st.program_id, st.active_file, _cur_mtime)))
     _rw = _restart_wait(st, file_changed) if _fe == "schedule" else None
     if _rw is not None:
         # A restart (reparse_pending) waits for the input actions'
         # observed end and the debounce, a discarded one for idle too
         # (P2b-3); a new file never waits
-        if _bulk.wait_is_news():
-            _trace.emit("gcode.parse_waits_for_actions", why=_rw, reason=_bulk.reparse_pending_reason)
+        if gw_state._bulk.wait_is_news():
+            _trace.emit("gcode.parse_waits_for_actions", why=_rw, reason=gw_state._bulk.reparse_pending_reason)
         _fe = None
-    if _fe == "schedule" and not rotary_hold_settled(_bulk.rotary_hold, st.rotary_abc, _now):
+    if _fe == "schedule" and not rotary_hold_settled(gw_state._bulk.rotary_hold, st.rotary_abc, _now):
         # A parse spawned mid-jog seeds the moving pose and is doomed
         # on the next tick (inflight_doomed_reason below): the START
         # waits for the rotary pose to hold still for 1 s. Linear
         # motion never defers — the payload does not depend on XYZ.
-        if _bulk.wait_is_news():
+        if gw_state._bulk.wait_is_news():
             _trace.emit("gcode.parse_waits_for_settle", live=st.rotary_abc)
         _fe = None
     # (`and st.active_file`: what preview_file_edge_action already
     # requires for any action — said here for the type check)
     if _fe is not None and st.active_file:
         if _fe == "schedule":
-            _bulk.wait_is_over()
-            if _bulk.schedule_refresh(
+            gw_state._bulk.wait_is_over()
+            if gw_state._bulk.schedule_refresh(
                     st.active_file,
-                    _bulk.reparse_pending_reason or ("file" if file_changed else "reparse"),
+                    gw_state._bulk.reparse_pending_reason or ("file" if file_changed else "reparse"),
                     _spawn_preview_task, program_id=st.program_id):
-                _dd_decide("parse", _bulk.last_scheduled_job)
+                _dd_decide("parse", gw_state._bulk.last_scheduled_job)
         else:
             # The running parse is for another file/mtime, or the
             # operator asked for a fresh one: its result is stale
@@ -2304,7 +2293,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
             # per parse). A running parse for THIS file+mtime is
             # left alone (preview_file_edge_action) — file_changed
             # holds until it publishes.
-            _bulk.cancel_inflight(_fe.split(":", 1)[1])
+            gw_state._bulk.cancel_inflight(_fe.split(":", 1)[1])
     elif (
         # Doomed in-flight parse (2026-09-12): the rotary pose has
         # ALREADY left the running parse's seed — its result is wrong
@@ -2312,15 +2301,15 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         # no debounce) instead of letting it run through the whole
         # jog. reparse_pending restarts it, and the settle gate above
         # holds that restart until the pose has come to rest.
-        _bulk.refresh_running
-        and _bulk.inflight is not None
+        gw_state._bulk.refresh_running
+        and gw_state._bulk.inflight is not None
         and bool(st.active_file)
-        and (_doom := inflight_doomed_reason(_bulk.inflight, st.rotary_abc)) is not None
+        and (_doom := inflight_doomed_reason(gw_state._bulk.inflight, st.rotary_abc)) is not None
     ):
         _trace.emit("gcode.inflight_doomed", reason=_doom,
-                    seed=_bulk.inflight.get("rotary_seed"), live=st.rotary_abc)
-        _bulk.ask_reparse(_doom)
-        _bulk.cancel_inflight(_doom)
+                    seed=gw_state._bulk.inflight.get("rotary_seed"), live=st.rotary_abc)
+        gw_state._bulk.ask_reparse(_doom)
+        gw_state._bulk.cancel_inflight(_doom)
     elif (
         # P2b-3: a running parse of an older generation — an input
         # write began after its snapshot, or another program: its
@@ -2328,24 +2317,24 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         # load on the machine is the point). Under the same program
         # the restart is asked for; it waits for the actions' end
         # and idle (_restart_wait).
-        _bulk.refresh_running
-        and _bulk.inflight is not None
-        and inflight_outdated(_bulk.inflight.get("gen"), _calc_gen.snapshot())
+        gw_state._bulk.refresh_running
+        and gw_state._bulk.inflight is not None
+        and inflight_outdated(gw_state._bulk.inflight.get("gen"), _calc_gen.snapshot())
     ):
-        if _calc_gen.snapshot()[0] == _bulk.inflight["gen"][0]:
-            _bulk.ask_reparse(f"discarded:{_calc_gen.last_why() or 'input'}")
-        _bulk.cancel_inflight("generation")
+        if _calc_gen.snapshot()[0] == gw_state._bulk.inflight["gen"][0]:
+            gw_state._bulk.ask_reparse(f"discarded:{_calc_gen.last_why() or 'input'}")
+        gw_state._bulk.cancel_inflight("generation")
     elif (
         # A pinned (mid-run) parse whose run has ended (operator
         # 2026-10-20): its preview is for no run any more, and the
         # idle edges below re-parse from the machine's state now —
         # cancel it at once, they decide (one parse, not two).
-        _bulk.refresh_running
-        and _bulk.inflight is not None
+        gw_state._bulk.refresh_running
+        and gw_state._bulk.inflight is not None
         and (_ended := pinned_parse_outlived(
-            _bulk.inflight, st.interp_state == linuxcnc.INTERP_IDLE)) is not None
+            gw_state._bulk.inflight, st.interp_state == linuxcnc.INTERP_IDLE)) is not None
     ):
-        _bulk.cancel_inflight(_ended)
+        gw_state._bulk.cancel_inflight(_ended)
     elif (
         # In-flight supersede (2026-09-05): the drift edges below are
         # gated on `not refresh_running`, so an edge raised DURING a
@@ -2358,25 +2347,25 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         # cancel it when one fires; reparse_pending restarts it with
         # fresh inputs. Same idle gate, settle guards and 2 s
         # debounce (inflight_stale_reason, pure).
-        _bulk.refresh_running
-        and _bulk.inflight is not None
+        gw_state._bulk.refresh_running
+        and gw_state._bulk.inflight is not None
         and bool(st.active_file)
         and drift_gate_open(
             st.active_file, False, True,
             st.interp_state == linuxcnc.INTERP_IDLE, st.current_vel,
-            time.monotonic() - _bulk.tlo_check_ts)
+            time.monotonic() - gw_state._bulk.tlo_check_ts)
     ):
-        _bulk.inputs_looked_at()
+        gw_state._bulk.inputs_looked_at()
         _wflat = wcs_offset_flat_from_table(st.wcs_table, st.g92_offset)
         _stale = inflight_stale_reason(
-            _bulk.inflight, st.rotary_abc, _bulk.rotary_check_prev,
+            gw_state._bulk.inflight, st.rotary_abc, gw_state._bulk.rotary_check_prev,
             st.kins_type, _live_kins_frame_of(st), _wflat,
-            _bulk.wcsoff_check_prev, live_start=_bulk.live_start(st))
-        _bulk.pose_seen(st.rotary_abc)
-        _bulk.offsets_seen(_wflat)
+            gw_state._bulk.wcsoff_check_prev, live_start=gw_state._bulk.live_start(st))
+        gw_state._bulk.pose_seen(st.rotary_abc)
+        gw_state._bulk.offsets_seen(_wflat)
         if _stale:
-            _bulk.ask_reparse(_stale)
-            _bulk.cancel_inflight(_stale)
+            gw_state._bulk.ask_reparse(_stale)
+            gw_state._bulk.cancel_inflight(_stale)
     elif (
         # Schema edge (P1): the published payload's wire-format stamp
         # disagrees with the schema this gateway was started with —
@@ -2388,15 +2377,15 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         # fixes nothing; the client banner carries the signal instead.
         bool(st.active_file)
         and _pub_active   # (the active program's own publication — P2b-F1-1)
-        and not _bulk.refresh_running
-        and _bulk.preview_available()
-        and _bulk.published_schema != PREVIEW_SCHEMA
-        and _bulk.schema_reparse_attempted != (_bulk.last_file, _bulk.last_mtime)
+        and not gw_state._bulk.refresh_running
+        and gw_state._bulk.preview_available()
+        and gw_state._bulk.published_schema != PREVIEW_SCHEMA
+        and gw_state._bulk.schema_reparse_attempted != (gw_state._bulk.last_file, gw_state._bulk.last_mtime)
     ):
-        _bulk.schema_reparse_tried()
+        gw_state._bulk.schema_reparse_tried()
         _trace.emit("gcode.schema_stale_reparse", level="warn",
-                    published=_bulk.published_schema, expected=PREVIEW_SCHEMA)
-        _bulk.schedule_refresh(st.active_file, "schema", _spawn_preview_task, program_id=st.program_id)
+                    published=gw_state._bulk.published_schema, expected=PREVIEW_SCHEMA)
+        gw_state._bulk.schedule_refresh(st.active_file, "schema", _spawn_preview_task, program_id=st.program_id)
     elif st.active_file and _pub_active and midrun_table_gate_open(   # (the file, and its own publication — P2b-F1-1)
         # Mid-run tool-table edge (operator 2026-09-29): the program
         # measured a tool (T13 M600 → G10 L1) and goes on cutting —
@@ -2406,38 +2395,38 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         # PINNED (bulk_pipeline.pinned_ctx) and the table read live,
         # niced; only the table signals count (evaluate_tlo_drift
         # table_only) — the run's own G43 / M6 are no drift.
-        st.active_file, _bulk.refresh_running, _bulk.preview_available(),
+        st.active_file, gw_state._bulk.refresh_running, gw_state._bulk.preview_available(),
         st.task_mode == linuxcnc.MODE_AUTO,
         st.interp_state == linuxcnc.INTERP_IDLE,
-        time.monotonic() - _bulk.tlo_check_ts,
+        time.monotonic() - gw_state._bulk.tlo_check_ts,
     ):
-        _bulk.inputs_looked_at()
+        gw_state._bulk.inputs_looked_at()
         _mdrift = None
-        if _bulk.published_tlo is not None:
-            _tt_cur, _rows = _tool_table_now(_bulk.published_tlo)
+        if gw_state._bulk.published_tlo is not None:
+            _tt_cur, _rows = _tool_table_now(gw_state._bulk.published_tlo)
             _mdrift = evaluate_tlo_drift(
-                _bulk.published_tlo, _tt_cur, None,
+                gw_state._bulk.published_tlo, _tt_cur, None,
                 table_rows=_rows, table_only=True)
         _mact, _mwhy = midrun_table_action(
             _mdrift,
-            bool(_bulk.published_ctx) and _bulk.published_ctx.get("file") == st.active_file and _pub_active,
-            bool(_bulk.published_params) and _bulk.published_params.get("text") is not None,
-            _bulk.pin_unsupported)
+            bool(gw_state._bulk.published_ctx) and gw_state._bulk.published_ctx.get("file") == st.active_file and _pub_active,
+            bool(gw_state._bulk.published_params) and gw_state._bulk.published_params.get("text") is not None,
+            gw_state._bulk.pin_unsupported)
         # (an action only with a drift — midrun_table_action — and a
         # "stale" one always with its reason: said for the type check)
-        if (_mact == "pinned" and _mdrift and _bulk.failed_attempt is not None
-                and _bulk.failed_holds(st.program_id, st.active_file, _cur_mtime, pinned=True)):
+        if (_mact == "pinned" and _mdrift and gw_state._bulk.failed_attempt is not None
+                and gw_state._bulk.failed_holds(st.program_id, st.active_file, _cur_mtime, pinned=True)):
             pass    # the pinned attempt failed on this table: no new one (M1, Fable on R590)
         elif _mact == "pinned" and _mdrift:
             _trace.emit("gcode.reparse_table_midrun", reason=_mdrift,
                         tool=st.tool_number)
-            _bulk.schedule_refresh(st.active_file, "midrun:" + _mdrift,
+            gw_state._bulk.schedule_refresh(st.active_file, "midrun:" + _mdrift,
                                    _spawn_preview_task, pinned=True,
                                    run=_run_for_pin(st.active_file), program_id=st.program_id)
         elif _mact == "stale" and _mdrift and _mwhy:
             # No faithful re-parse before idle: the viewer keeps the
             # path muted and says why (MR-I04).
-            _bulk.mark_table_stale(_mdrift, _mwhy)
+            gw_state._bulk.mark_table_stale(_mdrift, _mwhy)
     elif (
         # TLO drift edge (W2 P4): the per-line limit flags bake the
         # parse-time tool table, so a toolsetter re-measure after
@@ -2450,17 +2439,17 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         # too, so a payload whose __TLO__ line was absent or
         # malformed never re-seeded its rotary pose at all.
         st.active_file and _pub_active and drift_gate_open(   # (drift of the active program's own publication — P2b-F1-1)
-            st.active_file, _bulk.refresh_running, _bulk.preview_available(),
+            st.active_file, gw_state._bulk.refresh_running, gw_state._bulk.preview_available(),
             st.interp_state == linuxcnc.INTERP_IDLE, st.current_vel,
-            time.monotonic() - _bulk.tlo_check_ts)
+            time.monotonic() - gw_state._bulk.tlo_check_ts)
         # P2b-3: no input action held or observed, all clients, and
         # the debounce from its OBSERVED end
         and _actions_quiet()
     ):
-        _bulk.inputs_looked_at()
+        gw_state._bulk.inputs_looked_at()
         _drift = None
         _dd_unsettled = False   # an edge still settling decides nothing yet (P2b-2)
-        _tlo_meta = _bulk.published_tlo
+        _tlo_meta = gw_state._bulk.published_tlo
         if _tlo_meta is not None:
             _tt_cur, _rows = _tool_table_now(_tlo_meta)
             _drift = evaluate_tlo_drift(
@@ -2471,7 +2460,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
                 # is VERIFIED by a parse at it, published only when
                 # a consumer would see a difference (bulk_pipeline).
                 _drift = evaluate_start_drift(
-                    _tlo_meta, _bulk.tool_basis, _bulk.live_start(st))
+                    _tlo_meta, gw_state._bulk.tool_basis, gw_state._bulk.live_start(st))
         if _drift is None:
             # Rotary-pose drift (W6): the payload poses every
             # uncommanded-rotary segment at the PARSE-time pose; a
@@ -2486,18 +2475,18 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
             # full debounce interval, and never while the trajectory
             # reports motion.
             _rdrift = evaluate_rotary_drift(
-                _bulk.published_rotary_seed, st.rotary_abc)
+                gw_state._bulk.published_rotary_seed, st.rotary_abc)
             _rsettled = (
                 not st.current_vel
                 and rotary_drift_settled(
-                    _bulk.rotary_check_prev, st.rotary_abc)
+                    gw_state._bulk.rotary_check_prev, st.rotary_abc)
             )
-            _bulk.pose_seen(st.rotary_abc)
+            gw_state._bulk.pose_seen(st.rotary_abc)
             _dd_unsettled = bool(_rdrift and not _rsettled)
             if _rdrift and _rsettled:
                 _trace.emit("gcode.reparse_rotary_drift",
                             reason=_rdrift,
-                            seed=_bulk.published_rotary_seed,
+                            seed=gw_state._bulk.published_rotary_seed,
                             live=st.rotary_abc)
                 _drift = _rdrift
             elif _rdrift is None:
@@ -2510,12 +2499,12 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
                 # type/frame change is a discrete step (no settle
                 # needed); same idle gate and 2 s debounce.
                 _kdrift = evaluate_kins_drift(
-                    _bulk.published_kins_seed, st.kins_type,
+                    gw_state._bulk.published_kins_seed, st.kins_type,
                     _live_kins_frame_of(st))
                 if _kdrift:
                     _trace.emit("gcode.reparse_kins_drift",
                                 reason=_kdrift,
-                                seed=_bulk.published_kins_seed,
+                                seed=gw_state._bulk.published_kins_seed,
                                 live=st.kins_type)
                     _drift = _kdrift
                 else:
@@ -2532,10 +2521,10 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
                     _wflat = wcs_offset_flat_from_table(
                         st.wcs_table, st.g92_offset)
                     _wdrift = evaluate_wcs_offset_drift(
-                        _bulk.published_wcs_off, _wflat)
+                        gw_state._bulk.published_wcs_off, _wflat)
                     _wsettled = (_wflat is not None
-                                 and _wflat == _bulk.wcsoff_check_prev)
-                    _bulk.offsets_seen(_wflat)
+                                 and _wflat == gw_state._bulk.wcsoff_check_prev)
+                    gw_state._bulk.offsets_seen(_wflat)
                     _dd_unsettled = bool(_wdrift and not _wsettled)
                     if _wdrift and _wsettled:
                         _trace.emit("gcode.reparse_wcsoff_drift",
@@ -2550,7 +2539,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
                         # stale. Fires only for a live-sourced
                         # window, so it cannot loop.
                         _ldrift = evaluate_limits_drift(
-                            _bulk.published_limits, st.joint_limits,
+                            gw_state._bulk.published_limits, st.joint_limits,
                             gw_facts._axes_from_mask(int(getattr(st, "axis_mask", 0) or 0)))
                         if _ldrift:
                             _trace.emit("gcode.reparse_limits_drift",
@@ -2568,21 +2557,21 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         if _drift:
             _de = _drift_edge(st, st.active_file, _drift, _ts_reason)
             if _de == "scheduled":
-                _dd_decide("parse", _bulk.last_scheduled_job)
+                _dd_decide("parse", gw_state._bulk.last_scheduled_job)
             elif _de == "failed":
                 _dd_decide("none")   # no parse comes: the attempt failed on these inputs (M1)
         elif not _dd_unsettled and _ts_hold_reason(st) is None:
             _dd_decide("none")   # a complete evaluation: no edge (P2b-2)
-    elif not st.active_file and (_bulk.last_file is not None
-                                 or _bulk.preview_available()):
+    elif not st.active_file and (gw_state._bulk.last_file is not None
+                                 or gw_state._bulk.preview_available()):
         # Unload: one contract (clear_preview — it was dead code
         # diverged from an inline copy here). The preview_available
         # term keeps the branch reachable when the keys were cleared
         # by something other than an unload.
         _calc_gen.new_program("unload")   # P2b-3: a late parse end publishes nothing
-        _bulk.cancel_inflight("unload")
-        _bulk.clear_preview()
-        _bulk.no_reparse()
+        gw_state._bulk.cancel_inflight("unload")
+        gw_state._bulk.clear_preview()
+        gw_state._bulk.no_reparse()
     return file_changed, _now
 
 
@@ -2816,8 +2805,8 @@ async def _status_poller():
             with _PARTS.part("idle edge"):
                 # the idle transition opens a drift decision (P2b-2)
                 _dd_idle_edge(st.interp_state == linuxcnc.INTERP_IDLE)
-                if _bulk.unloading and not st.active_file:
-                    _bulk.unload_is(False)   # the unload settled (P2b-3)
+                if gw_state._bulk.unloading and not st.active_file:
+                    gw_state._bulk.unload_is(False)   # the unload settled (P2b-3)
             with _PARTS.part("preview"):
                 file_changed, _now = _preview_step(st)
                 # the wait for the active program's own preview, named (P2b-F1-3)
@@ -2899,7 +2888,7 @@ async def _status_poller():
             # lower bound of a fresh display's delay (R376 Q-L4).
             _qreason, _qnow = "decision_failed", time.monotonic()   # (never quiet on a decision that failed)
             with _PARTS.part("quiet send"):
-                _qreason, _qnow = gw_state._quiet_step(st, _status_runtime.queued_mdi)
+                _qreason, _qnow = gw_state._quiet_step(st, gw_state._status_runtime.queued_mdi)
             if gw_link.current_link() is not polled_link:
                 # asked last: whatever this cycle read of the connection, it
                 # read before. Its messages go out with the next picture.
@@ -2920,9 +2909,9 @@ async def _status_poller():
                 poll_cycle=_cycle_of_poll,
                 p1_quiet=gw_state._ADAPTIVE_POLL_ENABLED and _qreason is None,
                 hold_over=_qnow >= gw_state._quiet_from, quiet_reason=_qreason,
-                joint_linear=_status_runtime.joint_linear, joint_count=_status_runtime.joint_count,
-                axis_linear=_status_runtime.axis_linear,
-                pos_origin=dict(_status_runtime.pos_origin)))
+                joint_linear=gw_state._status_runtime.joint_linear, joint_count=gw_state._status_runtime.joint_count,
+                axis_linear=gw_state._status_runtime.axis_linear,
+                pos_origin=dict(gw_state._status_runtime.pos_origin)))
             _cycle_fault = None
             gw_state._ws_fanout.tick_begins(gw_state._status_gen)
 
@@ -3318,7 +3307,7 @@ async def _in_settings_write(fn: Callable[..., Any], *args: Any) -> Any:
 # Injected deps are late-bound lambdas: STAT/ERR/_fb_scale rebind on reconnect /
 # settings change, and load_tool_library is defined further down this module.
 # Legacy names rebind to bound methods so the ~100 call sites read unchanged.
-_the_runtime_is(_status_runtime_mod.StatusRuntime(
+gw_state._the_runtime_is(_status_runtime_mod.StatusRuntime(
     get_stat=lambda: gw_link._stat_now(),
     get_err=lambda: gw_link._err_now(),
     reader_get=gw_state._hal_bridge.reader_get,
@@ -3359,17 +3348,17 @@ _the_runtime_is(_status_runtime_mod.StatusRuntime(
     epoch=gw_state._TRIP_EPOCH,
 ))
 # run from line's open spindle looks behind each poll, in its thread (3b-2 C)
-_status_runtime.on_poll = lambda stat: _rfl_spindle_seen(stat)
-normalize_homed = _status_runtime.normalize_homed
-get_spindle_override = _status_runtime.get_spindle_override
-poll_status = _status_runtime.poll_status
-_poll_and_serialize = _status_runtime.poll_and_serialize
-_poll_is_active = _status_runtime.poll_is_active
-_stat_poll_timed = _status_runtime.stat_poll_timed
-_update_program_timer = _status_runtime.update_program_timer
-_seed_wcs_cache = _status_runtime.seed_wcs_cache
-_resolve_var_file_path = _status_runtime.resolve_var_file_path
-_wcs_cache = _status_runtime.wcs_cache  # stable list — handlers mutate rows in place
+gw_state._status_runtime.on_poll = lambda stat: _rfl_spindle_seen(stat)
+normalize_homed = gw_state._status_runtime.normalize_homed
+get_spindle_override = gw_state._status_runtime.get_spindle_override
+poll_status = gw_state._status_runtime.poll_status
+_poll_and_serialize = gw_state._status_runtime.poll_and_serialize
+_poll_is_active = gw_state._status_runtime.poll_is_active
+_stat_poll_timed = gw_state._status_runtime.stat_poll_timed
+_update_program_timer = gw_state._status_runtime.update_program_timer
+_seed_wcs_cache = gw_state._status_runtime.seed_wcs_cache
+_resolve_var_file_path = gw_state._status_runtime.resolve_var_file_path
+_wcs_cache = gw_state._status_runtime.wcs_cache  # stable list — handlers mutate rows in place
 to_float_list = _status_runtime_mod.to_float_list
 _read_var_file = _status_runtime_mod.read_var_file
 _write_var_file_updates = _status_runtime_mod.write_var_file_updates
@@ -3395,10 +3384,10 @@ def _forget_the_tool_table() -> None:
 # the parameter file's path. Forgotten with every change of the Link, and
 # filled only through _owned_store (Codex R360 VM-I08: an old reader published
 # its result into the new Link's caches).
-gw_link._link_tells(gw_facts._session.clear, _forget_the_program_folder, _status_runtime.invalidate_var_file_path)
+gw_link._link_tells(gw_facts._session.clear, _forget_the_program_folder, gw_state._status_runtime.invalidate_var_file_path)
 gw_instance._instance_tells(gw_instance._InstanceTells(
     launcher=lambda: _launcher_bind, source=lambda: _message_source, let_go=_forget_the_tool_table,
-    connected=lambda: _status_runtime.reset_warn_flags(), changed=lambda: _status_runtime.invalidate_wcs_mtime()))
+    connected=lambda: gw_state._status_runtime.reset_warn_flags(), changed=lambda: gw_state._status_runtime.invalidate_wcs_mtime()))
 
 # Best-effort connection at startup (gateway still runs if LinuxCNC isn't up yet)
 _trace.emit("boot.lcnc_connect_start")
@@ -4822,14 +4811,14 @@ def _keep_claims(keep: List[_StartClaim]) -> None:
 # it past the handler's return until the ONE completion decision ends them
 # (gateway_util.controller_done) or a named unknown outcome.
 _calc_gen = Generation()
-_bulk.generation = _calc_gen   # the publication checks it (bulk_pipeline)
+gw_state._bulk.generation = _calc_gen   # the publication checks it (bulk_pipeline)
 # The program identity (P2b-F1-1, Codex R449 MT449-02): `<epoch>.<program
 # generation of the load>` — the status names the loaded program's, every
 # publication the one it was spawned under; a restored record takes the
 # generation at its first sight.
-_status_runtime.program.gen_now = lambda: _calc_gen.snapshot()[0]
-_bulk.epoch = gw_state._TRIP_EPOCH
-_bulk.on_job_end = lambda job, end: _dd_job_ended(job, end)   # the decision keeps its job's end (R446 MT-I27)
+gw_state._status_runtime.program.gen_now = lambda: _calc_gen.snapshot()[0]
+gw_state._bulk.epoch = gw_state._TRIP_EPOCH
+gw_state._bulk.on_job_end = lambda job, end: _dd_job_ended(job, end)   # the decision keeps its job's end (R446 MT-I27)
 _actions = ActionLedger()
 # the action the running handler belongs to (set by the client's command
 # worker; asyncio.to_thread copies it into the write's thread)
@@ -4849,7 +4838,7 @@ def _var_file_write_began(why: str) -> Callable[[str, Dict[str, Any]], Any]:
 
 def _parse_file_names() -> Tuple[Optional[str], Optional[str]]:
     """The published and the running parse's file, as they name them."""
-    return _bulk.last_file, (_bulk.inflight or {}).get("file")
+    return gw_state._bulk.last_file, (gw_state._bulk.inflight or {}).get("file")
 
 
 def _file_publish_effect(dest_path: str) -> "contextlib.AbstractContextManager[None]":
@@ -4914,18 +4903,18 @@ def _program_began(why: str, load: Optional[str] = None,
     if why == "load":
         # a new program: a discard of the old one's parse asks for nothing
         # more — its file edge is a real load (Codex R446 MT-I28)
-        _bulk.no_reparse_of_a_discarded()
+        gw_state._bulk.no_reparse_of_a_discarded()
     # the status names the unloaded program until the unload settles: no
     # parse of it may start in that gap (native p2b at 934ca971: the file
     # edge restarted the cancelled load parse as job 2)
-    _bulk.unload_is(why == "unload")
+    gw_state._bulk.unload_is(why == "unload")
     _actions.wrote_file(_current_action.get(), why)
     if load is not None:
         # the load context with its own identity, before the open (P2b-F1-1)
         # and LAST here: what fails above sends no open, and a load begun
         # without one would cost the program loaded before
         before = _open_file_at_the_write()
-        _status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0], names=names)
+        gw_state._status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0], names=names)
     return gen[0]
 
 
@@ -4949,7 +4938,7 @@ async def _load_proof_withdrawn() -> bool:
     global _record_withdrawal
     why = "the last withdrawal still waits for the disk"
     if _record_withdrawal is None or _record_withdrawal.done():
-        _record_withdrawal = _record_pool.submit(_status_runtime.withdraw_load_proof)
+        _record_withdrawal = _record_pool.submit(gw_state._status_runtime.withdraw_load_proof)
         try:
             return await asyncio.wait_for(asyncio.wrap_future(_record_withdrawal), LOAD_RECORD_WAIT_S)
         except asyncio.TimeoutError:
@@ -5108,8 +5097,8 @@ def _dd_decide(state: str, job: Optional[int] = None) -> None:
         return
     _drift_decision = {"state": state, "gen": _drift_decision["gen"], "round": _drift_decision["round"],
                        **({"job": job} if job is not None else {})}
-    if job is not None and job in _bulk.job_ends:
-        _drift_decision.update(_bulk.job_ends[job])   # it ended already
+    if job is not None and job in gw_state._bulk.job_ends:
+        _drift_decision.update(gw_state._bulk.job_ends[job])   # it ended already
     _trace.emit("gcode.drift_decision", state=state, job=job, gen=_drift_decision["gen"],
                 round=_drift_decision["round"])
 
@@ -5136,10 +5125,10 @@ def _drift_decision_status() -> Optional[Dict[str, Any]]:
     d = _drift_decision
     if d is None:
         return None
-    if d["state"] == "pending" and _bulk.refresh_running and _bulk.inflight is not None \
-            and _bulk.inflight.get("gen") == tuple(d["gen"]):
+    if d["state"] == "pending" and gw_state._bulk.refresh_running and gw_state._bulk.inflight is not None \
+            and gw_state._bulk.inflight.get("gen") == tuple(d["gen"]):
         # a parse of exactly this generation already runs: it is the decision
-        _dd_decide("parse", _bulk.inflight.get("job"))
+        _dd_decide("parse", gw_state._bulk.inflight.get("job"))
         d = _drift_decision or d
     return dict(d)
 
@@ -5156,7 +5145,7 @@ def _restart_wait(st, file_changed: bool) -> Optional[str]:
     compares with the last PUBLISHED path and stays true through a first load
     whose parse was cancelled unpublished — by a discard or a rotary edge
     alike (the preview waits, named; Cycle Start is not blocked)."""
-    if _bulk.unloading:
+    if gw_state._bulk.unloading:
         return "unloading"
     # a real LOAD: a new program generation whose parse has not been spawned
     # yet — bound to the program's identity, never to a reason's text
@@ -5187,21 +5176,21 @@ _preview_wait: Optional[Dict[str, Any]] = None
 def _preview_wait_tick(st, file_changed: bool, now: float) -> None:
     global _preview_wait
     pid = st.program_id
-    if not pid or not st.active_file or _bulk.published_program == pid:
+    if not pid or not st.active_file or gw_state._bulk.published_program == pid:
         _preview_wait = None
         return
-    inf, sch = _bulk.inflight, _bulk.scheduled
-    if _bulk.refresh_running and ((inf is not None and _bulk.program_id_of(inf.get("gen")) == pid)
+    inf, sch = gw_state._bulk.inflight, gw_state._bulk.scheduled
+    if gw_state._bulk.refresh_running and ((inf is not None and gw_state._bulk.program_id_of(inf.get("gen")) == pid)
                                   or (inf is None and sch is not None and sch.get("program_id") == pid)):
         _preview_wait = None   # its parse is scheduled or running: preview_refresh names it
         return
     reasons = preview_hold_reasons(
-        unloading=_bulk.unloading, skip_quiet=bool(file_changed) and _own_load_unparsed(),
+        unloading=gw_state._bulk.unloading, skip_quiet=bool(file_changed) and _own_load_unparsed(),
         busy=_actions.busy_all(), quiet=_actions_quiet(),
         interp_idle=st.interp_state == linuxcnc.INTERP_IDLE, current_vel=st.current_vel,
-        rotary_settled=rotary_hold_settled(_bulk.rotary_hold, st.rotary_abc, now))
+        rotary_settled=rotary_hold_settled(gw_state._bulk.rotary_hold, st.rotary_abc, now))
     prev = _preview_wait
-    end = _bulk.last_unpublished_end
+    end = gw_state._bulk.last_unpublished_end
     _preview_wait = {
         "program_id": pid, "file": os.path.basename(st.active_file), "reasons": reasons,
         "since_ms": prev["since_ms"] if prev is not None and prev.get("program_id") == pid else int(time.time() * 1000),
@@ -5220,14 +5209,14 @@ def _preview_wait_status() -> Optional[Dict[str, Any]]:
 def _active_program_id() -> Optional[str]:
     """The loaded program's identity now (P2b-F1-1) — None while none is
     proven."""
-    return _status_runtime.program.view.program_id(gw_state._TRIP_EPOCH)
+    return gw_state._status_runtime.program.view.program_id(gw_state._TRIP_EPOCH)
 
 
 def _own_load_unparsed() -> bool:
     """The active program is a load THIS process wrote whose program
     generation has not spawned a parse yet (P2b-F1-1)."""
-    prog = _status_runtime.program.view
-    return prog.own and prog.program_id(gw_state._TRIP_EPOCH) is not None and _bulk.spawned_program_gen != prog.gen
+    prog = gw_state._status_runtime.program.view
+    return prog.own and prog.program_id(gw_state._TRIP_EPOCH) is not None and gw_state._bulk.spawned_program_gen != prog.gen
 
 
 def _parse_begin_refusal() -> Optional[str]:
@@ -5252,8 +5241,8 @@ def _parse_begin_refusal() -> Optional[str]:
     return None
 
 
-_bulk.get_active_program = _active_program_id
-_bulk.admit_begin = _parse_begin_refusal
+gw_state._bulk.get_active_program = _active_program_id
+gw_state._bulk.admit_begin = _parse_begin_refusal
 
 
 def _release_action(action: Optional[_Action], how: str) -> None:
@@ -5467,7 +5456,7 @@ def _start_snapshot(stat) -> Dict[str, Any]:
         tool, getattr(stat, "tool_table", None), getattr(stat, "tool_offset", None))
     return {"g5x_index": getattr(stat, "g5x_index", None), "g5x_offset": vec("g5x_offset"),
             "g92_offset": vec("g92_offset"), "rotation_xy": getattr(stat, "rotation_xy", None),
-            "wcs_table": [row.copy() for row in _status_runtime.wcs_cache],
+            "wcs_table": [row.copy() for row in gw_state._status_runtime.wcs_cache],
             "tool_number": tool, "tool_diameter": diameter, "tool_length": length,
             "tool_table_z": table_z, "tool_offset": vec("tool_offset"),
             "rotary": rotary_seed_values(getattr(stat, "axis_mask", 0) or 0,
@@ -5529,11 +5518,11 @@ def _unverified_run_basis(why: str, start_line: Optional[int]) -> Dict[str, Any]
     to nothing by it."""
     global _run_basis, _run_seq
     _run_seq += 1
-    prog = _status_runtime.program.view
+    prog = gw_state._status_runtime.program.view
     file = prog.loaded
     rb = {"run_id": _run_seq, "state": "sending", "file": file, "source": None, "version": None,
           "program_id": prog.program_id(gw_state._TRIP_EPOCH),
-          "ctx": None, "ctx_digest": None, "tool_basis_rev": _bulk.tool_basis_rev,
+          "ctx": None, "ctx_digest": None, "tool_basis_rev": gw_state._bulk.tool_basis_rev,
           "start": None, "start_line": start_line, "verified": False, "why": why,
           "verified_against": None, "accepted": None, "_against": None}
     _run_basis = rb
@@ -5586,15 +5575,15 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
     # plan E5, Codex R122 answer 2): the start a run check binds the
     # program's start-dependent beginning to.
     start_joints, joints_why = _start_joints_now(gw_link._stat_now())
-    prog = _status_runtime.program.view     # the file and ITS identity, through the await below
+    prog = gw_state._status_runtime.program.view     # the file and ITS identity, through the await below
     why_not = _held_back()                  # before the file work and behind it: no record of a run a stop ended
     if why_not:
         raise gw_state._WriteRefused(why_not)
     try:
         file = prog.loaded
         source, table = await _beside(_start_files, file)
-        ctx = _bulk.start_ctx(file) if file else None
-        ok, why = _bulk.run_start_check(file, gw_link._stat_now(), source, table_now=table, open_drift=_ts_open_drift())
+        ctx = gw_state._bulk.start_ctx(file) if file else None
+        ok, why = gw_state._bulk.run_start_check(file, gw_link._stat_now(), source, table_now=table, open_drift=_ts_open_drift())
         start = _start_snapshot(gw_link._stat_now())
         if start_joints is not None:
             start["joints"] = start_joints
@@ -5612,15 +5601,15 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
     # the publication the check compared with, read in the SAME step as the
     # check (no await since): the start question's record decision is made
     # against it (start message, Codex R502 MT502-01) — server-side only
-    against = ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
-               if _bulk.preview_available() and _bulk.published_is_active() else None)
+    against = ((gw_state._bulk.published_program, gw_state._bulk.preview_version, gw_state._bulk.published_source)
+               if gw_state._bulk.preview_available() and gw_state._bulk.published_is_active() else None)
     _run_seq += 1
     rb = {"run_id": _run_seq, "state": "sending", "file": file, "source": source,
           # the program identity at the start's capture (P2b-F1-1); the
           # version only of this program's own publication
           "program_id": prog.program_id(gw_state._TRIP_EPOCH),
-          "version": _bulk.preview_version if _bulk.last_file == file and _bulk.published_is_active() else None,
-          "ctx": ctx, "ctx_digest": _bulk_mod.ctx_digest(ctx), "tool_basis_rev": _bulk.tool_basis_rev,
+          "version": gw_state._bulk.preview_version if gw_state._bulk.last_file == file and gw_state._bulk.published_is_active() else None,
+          "ctx": ctx, "ctx_digest": _bulk_mod.ctx_digest(ctx), "tool_basis_rev": gw_state._bulk.tool_basis_rev,
           "start": start, "start_line": start_line, "verified": bool(ok and ctx is not None),
           "why": why if not ok else (None if ctx is not None else "no published start"),
           "accepted": None, "_against": against,
@@ -5645,7 +5634,7 @@ def _ts_open_drift() -> Optional[str]:
     runs the routine — whether or not a re-parse was asked for already
     (_ts_drift_reason asks once per version; a start is verified only on the
     values it will run with)."""
-    pts = _bulk.published_toolsetter
+    pts = gw_state._bulk.published_toolsetter
     if not pts or not pts.get("routine"):
         return None
     pv, pub = _ts_published_input()
@@ -5780,8 +5769,8 @@ def _start_text_refusal(sctx: _StartCtx, source: Optional[str]) -> Optional[str]
 def _start_against():
     """The publication a start decision names: (published program, version,
     source), None without an active publication."""
-    return ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
-            if _bulk.preview_available() and _bulk.published_is_active() else None)
+    return ((gw_state._bulk.published_program, gw_state._bulk.preview_version, gw_state._bulk.published_source)
+            if gw_state._bulk.preview_available() and gw_state._bulk.published_is_active() else None)
 
 
 _StartFiles = Tuple[Optional[str], Tuple[Optional[str], Optional[float]]]
@@ -5790,7 +5779,7 @@ _StartFiles = Tuple[Optional[str], Tuple[Optional[str], Optional[float]]]
 def _start_files(file: Optional[str]) -> _StartFiles:
     """The files a start's check compares, read beside the event loop: the
     program's fingerprint and the time of the tool table the preview read."""
-    return (program_source(file) if file else None), _bulk.table_time()
+    return (program_source(file) if file else None), gw_state._bulk.table_time()
 
 
 def _start_verdict(file: Optional[str], files: _StartFiles, coord_pending: bool = False):
@@ -5800,7 +5789,7 @@ def _start_verdict(file: Optional[str], files: _StartFiles, coord_pending: bool 
     — (verified, why, against). `against` = (published program, version,
     source), None without an active publication. `coord_pending`: the
     entry's prediction of the start's own read slot (_coord_start_pending)."""
-    ok, why = _bulk.run_start_check(file, gw_link._stat_now(), files[0], table_now=files[1], open_drift=_ts_open_drift(),
+    ok, why = gw_state._bulk.run_start_check(file, gw_link._stat_now(), files[0], table_now=files[1], open_drift=_ts_open_drift(),
                                     coord_pending=coord_pending)
     return bool(ok), why, _start_against()
 
@@ -5865,7 +5854,7 @@ def _ts_predicted_open_drift(basis: Dict[str, Any], may_write) -> Optional[str]:
     program writes" where the scan proves a write site, "toolsetter inputs
     cannot be confirmed before start" where its write set is unknown (Codex
     R507). `may_write`: True / "unknown" / False. None: no edge predicted."""
-    pts = _bulk.published_toolsetter
+    pts = gw_state._bulk.published_toolsetter
     if not pts or not pts.get("routine"):
         return None
     if may_write == "unknown":
@@ -5952,7 +5941,7 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
     poll and the handler's own text hash, the two predictions (§3.5).
     Returns the ask reply, or None — go on (the proof, if any, is on
     `sctx`)."""
-    prog = _status_runtime.program.view
+    prog = gw_state._status_runtime.program.view
     active = prog.program_id(gw_state._TRIP_EPOCH)
     if sctx.program_id is not None and sctx.program_id != active:
         return {"ok": False, "error": "Program changed — start again"}
@@ -6016,7 +6005,7 @@ async def _start_before_spindle(sctx: Optional[_StartCtx], stopped: Callable[[],
     that came in meanwhile (`stopped`) ends the start (Codex R758 MT-I227)."""
     if sctx is None:
         return
-    file = _status_runtime.program.view.loaded
+    file = gw_state._status_runtime.program.view.loaded
     files = await _beside(_start_files, file)
     if stopped():
         raise gw_state._WriteRefused(STOP_CAME_BEHIND)
@@ -6082,16 +6071,16 @@ def _start_write_term(sctx: _StartCtx, rb: Dict[str, Any]) -> Optional[str]:
     coord = _coord_start_reason(gw_link._stat_now())
 
     def same() -> bool:
-        now = ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
-               if _bulk.preview_available() and _bulk.published_is_active() else None)
+        now = ((gw_state._bulk.published_program, gw_state._bulk.preview_version, gw_state._bulk.published_source)
+               if gw_state._bulk.preview_available() and gw_state._bulk.published_is_active() else None)
         return now == against
     if _calc_gen.fence_if(sctx.token, same):
         if not coord:
             return None
         why, now = coord, against
     else:
-        now = _calc_gen.read(lambda: ((_bulk.published_program, _bulk.preview_version, _bulk.published_source)
-                                      if _bulk.preview_available() and _bulk.published_is_active() else None))
+        now = _calc_gen.read(lambda: ((gw_state._bulk.published_program, gw_state._bulk.preview_version, gw_state._bulk.published_source)
+                                      if gw_state._bulk.preview_available() and gw_state._bulk.published_is_active() else None))
         why = coord or "publication changed"
     sit = _start_situation(sctx, False, why, now)
     decision = _sa.decide(sit, sctx.claim, sctx.proof, sctx.digest)
@@ -7526,8 +7515,8 @@ def _coord_pub_need() -> Optional[Tuple[int, set]]:
     LATER (v4 §2.4): every system it switches to, the start's own when it
     returns to it (a switch away and back loads the STORED row); a
     publication without the record (an older worker's): every row."""
-    ctx = _bulk.published_ctx or {}
-    params = _bulk.published_params or {}
+    ctx = gw_state._bulk.published_ctx or {}
+    params = gw_state._bulk.published_params or {}
     pub_index = ctx.get("g5x_index")
     if not isinstance(pub_index, int) or not 1 <= pub_index <= 9:
         return None
@@ -7605,7 +7594,7 @@ def _coord_basis_unconfirmed_now() -> Optional[str]:
     read's STORED rows). Else a reason. Zero arguments, synchronous, no file
     I/O: the seam run_start_check calls (the start branch's
     `_coord_basis_unconfirmed()` at the same place)."""
-    bulk = _bulk
+    bulk = gw_state._bulk
     ctx = bulk.published_ctx or {}
     params = bulk.published_params or {}
     pn = _coord_pub_need()
@@ -7807,7 +7796,7 @@ def _wcs_lost_answer(owner: gw_link.Link) -> Dict[str, Any]:
 
 def _wcs_file_identity() -> Optional[Tuple[str, int]]:
     """The parameter file's path and inode now (None: no file)."""
-    path = _status_runtime.resolve_var_file_path()
+    path = gw_state._status_runtime.resolve_var_file_path()
     if not path:
         return None
     try:
@@ -7901,7 +7890,7 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: gw_link.Lin
              for field, value in fields.items()]
 
     def adopt() -> None:
-        _status_runtime.put_wcs_cells(cells)
+        gw_state._status_runtime.put_wcs_cells(cells)
     if not gw_link._owned_store("wcs_read_back", owner, adopt):
         _trace.emit("wcs.read_back_link_changed", level="warn", what=what, source=source, seq=owner.seq)
         return WCS_TXT_LINK_CHANGED
@@ -7914,7 +7903,7 @@ def _coord_publication_verdict() -> Dict[str, Any]:
     capture: (version, program id) read before and after the judgement — a
     publication that changed in between names no identity (the page then
     withholds Clear)."""
-    b = _bulk
+    b = gw_state._bulk
     if not b.published_ctx:
         return {"publication": "no publication", "publication_id": None}
     ident0 = (b.preview_version, b.published_program)
@@ -9796,7 +9785,7 @@ def _write_admission_refusal(conn_key=None, *, tool_table: bool = False,
         why = _rfl_busy_reason()
         if why:
             return why
-        return "A program is loading — wait" if _status_runtime.program_changing and not own_change else None
+        return "A program is loading — wait" if gw_state._status_runtime.program_changing and not own_change else None
 
     why = standing()
     if why:
@@ -10941,10 +10930,10 @@ def _tool_change_request_refusal(request, snap: Optional[Mapping[str, Any]]) -> 
         return "Tool change request unknown — HAL reader stale"
     if snap.get("tool_change") is not True:
         return "No tool change pending"
-    current = _status_runtime.tool_change_seq
+    current = gw_state._status_runtime.tool_change_seq
     prep = snap.get("tool_prep_number")
     if (not isinstance(request, int) or isinstance(request, bool) or request != current
-            or prep is None or int(round(float(prep))) != _status_runtime.tool_change_tool):
+            or prep is None or int(round(float(prep))) != gw_state._status_runtime.tool_change_tool):
         return "Tool change request changed — confirm again"
     if request == _tool_change_confirmed:
         return "Tool change already confirmed"
@@ -11215,7 +11204,7 @@ async def _rfl_program_changed(identity) -> Optional[str]:
     and the re-parse moves the version on while the text stays."""
     if identity is None:
         return None
-    loaded = _status_runtime.program.view.loaded
+    loaded = gw_state._status_runtime.program.view.loaded
     if not await _beside(_same_file, loaded, identity[0]):
         return f"another program is loaded ({os.path.basename(loaded or '') or 'none'})"
     now = await _beside(program_source, identity[0])
@@ -12037,10 +12026,10 @@ def _mdi_writes(text: str, probing: bool) -> Tuple[Optional[FrozenSet[int]], Any
 def _ts_program_writes():
     """The keys the LOADED program may write (the worker's text scan), None:
     any, or no scan of exactly that program."""
-    pts = _bulk.published_toolsetter
-    loaded = _status_runtime.program.view.loaded
-    if (not pts or not loaded or _bulk.last_file != loaded      # by its name: no disk is asked here
-            or not _bulk.published_is_active()):
+    pts = gw_state._bulk.published_toolsetter
+    loaded = gw_state._status_runtime.program.view.loaded
+    if (not pts or not loaded or gw_state._bulk.last_file != loaded      # by its name: no disk is asked here
+            or not gw_state._bulk.published_is_active()):
         return None
     return pts.get("writes")
 
@@ -12191,8 +12180,8 @@ def _ts_read_back_due(st) -> bool:
     """Read the values back now? A loaded program that runs the routine, a
     basis not confirmed, once per (basis version, program), the machine
     standing with no command in flight (idle gate: the caller)."""
-    pts = _bulk.published_toolsetter
-    if not pts or not pts.get("routine") or _bulk.last_file != st.active_file or not _bulk.published_is_active():
+    pts = gw_state._bulk.published_toolsetter
+    if not pts or not pts.get("routine") or gw_state._bulk.last_file != st.active_file or not gw_state._bulk.published_is_active():
         return False
     if toolsetter_basis_view(_ts_basis)["state"] == "confirmed":
         return False
@@ -12240,8 +12229,8 @@ def _drift_edge(st, active_file: str, drift: str, ts_reason: Optional[str]) -> s
     # failure's, no new attempt. Asked BEFORE scheduling: the job-start check
     # comes after the schedule and the source hash, so a level edge would
     # hash the file and flip `preview_refresh` every debounce period.
-    if _bulk.failed_attempt is not None:
-        if _bulk.failed_holds(getattr(st, "program_id", None), active_file, _program_time(active_file).value):
+    if gw_state._bulk.failed_attempt is not None:
+        if gw_state._bulk.failed_holds(getattr(st, "program_id", None), active_file, _program_time(active_file).value):
             return "failed"
     # The specific edge ("wcsoff:G54:x", "rotary:A", "kins:type", "tlo:…") is
     # the reason the trace and the operator's banner carry — not the bare
@@ -12259,7 +12248,7 @@ def _schedule_drift_refresh(active_file: str, drift: str, ts_reason: Optional[st
     (`gcode.reparse_toolsetter_masked`, never hidden behind the other edge)
     and its attempt booked (P2a, Codex R428). `program_id`: the status's
     identity of `active_file` — the job is bound to it (Codex R452 MT-I29)."""
-    if not _bulk.schedule_refresh(active_file, drift, _spawn_preview_task, program_id=program_id):
+    if not gw_state._bulk.schedule_refresh(active_file, drift, _spawn_preview_task, program_id=program_id):
         return False
     if drift == "toolsetter":
         _ts_reparse_asked()
@@ -12273,7 +12262,7 @@ def _ts_program_identity() -> Tuple[Optional[str], Optional[str]]:
     """The published program: its path and the source fingerprint it was
     parsed from (a new version of the file is another program). Compared with
     itself alone: the path as LinuxCNC names it, no file asked."""
-    return (_bulk.last_file or None, _bulk.published_source)
+    return (gw_state._bulk.last_file or None, gw_state._bulk.published_source)
 
 
 def _ts_reparse_asked() -> None:
@@ -12285,7 +12274,7 @@ def _ts_reparse_asked() -> None:
 
 def _ts_published_input() -> Tuple[Optional[int], Optional[Dict[str, Any]]]:
     """(version, ctx entry) of the toolsetter input the published parse read."""
-    ts = (_bulk.published_ctx or {}).get("toolsetter") or {}
+    ts = (gw_state._bulk.published_ctx or {}).get("toolsetter") or {}
     return ts.get("version"), (ts if ts else None)
 
 
@@ -12297,7 +12286,7 @@ def _ts_drift_reason() -> Optional[str]:
     in its view — never relabelled confirmed); across revisions the CONTENT
     decides, and only two fully confirmed inputs are equal
     (toolsetter_inputs_equal)."""
-    pts = _bulk.published_toolsetter
+    pts = gw_state._bulk.published_toolsetter
     if not pts or not pts.get("routine"):
         return None
     pv, pub = _ts_published_input()
@@ -12498,7 +12487,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
             try:
                 async with _file_turn(_get_var_file_lock()):
                     await _var_file_thread(_var_file_write_began("var_file"), var_file, applied)
-                    _status_runtime.mark_var_file_written(var_file, await _var_file_thread(_file_time, (var_file,)))
+                    gw_state._status_runtime.mark_var_file_written(var_file, await _var_file_thread(_file_time, (var_file,)))
                 persisted = True
             except Exception as e:  # noqa: BLE001 — the take-over stands; the file's failure is named
                 file_error = f"{type(e).__name__}: {e}"
@@ -13504,7 +13493,7 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
     reply = await _handle_locked(msg, armed, conn_key)
     if reply is not _WITHDRAW_PROOF:
         return reply
-    _status_runtime.begin_program_change()      # still the admission's own step: nothing was awaited since
+    gw_state._status_runtime.begin_program_change()      # still the admission's own step: nothing was awaited since
     try:
         if not await _load_proof_withdrawn():
             nothing = "nothing loaded" if msg["cmd"] == "load_file" else "nothing unloaded"
@@ -13515,7 +13504,7 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
         finally:
             _proof_withdrawn.reset(token)
     finally:
-        _status_runtime.end_program_change()
+        gw_state._status_runtime.end_program_change()
 
 
 async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[str]):
@@ -14470,16 +14459,16 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         # A load or unload under way (R18 XZ-08): the interpreter may
         # already have another program open. ONE view for all of it: the
         # compared program is the one whose text is read and run (R702 MT-I155).
-        prog = _status_runtime.program.view
+        prog = gw_state._status_runtime.program.view
         if (not isinstance(confirmed, str) or version is None or not isinstance(source, str)
                 or prog.change_pending
                 or confirmed != prog.loaded and not await _beside(_same_file, confirmed, prog.loaded)
-                or finite_int(version) != _bulk.preview_version
-                or source != _bulk.published_source
+                or finite_int(version) != gw_state._bulk.preview_version
+                or source != gw_state._bulk.published_source
                 # the same LOAD the dialog showed (P2b-F1-2): a reload of the
                 # same path is another program, its old publication too
                 or not isinstance(program_id, str) or program_id != prog.program_id(gw_state._TRIP_EPOCH)
-                or program_id != _bulk.published_program):
+                or program_id != gw_state._bulk.published_program):
             return {"ok": False, "error": "Program changed — confirm Run from line again"}
         # The text on disk NOW must still be the confirmed one (Codex R17
         # XZ-07): the version moves only after a re-parse, so a file
@@ -14492,8 +14481,8 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # "wait for the preview" must come true: the poller's file
             # edge sees the path and the mtime only, which an edit can
             # keep. A parse already running checks its own text.
-            if not _bulk.refresh_running:
-                _bulk.ask_reparse("file")
+            if not gw_state._bulk.refresh_running:
+                gw_state._bulk.ask_reparse("file")
                 _trace.emit("gcode.reparse_requested", by="auto_run", why="text changed on disk")
             return {"ok": False, "error": "Program changed on disk — wait for the preview"}
         identity = (prog.loaded, source)
@@ -15041,7 +15030,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # else none in time — or it came through a Link replaced meanwhile
             # (no confirmation for this one, Fable's check of f4ba0f31)
             if begun is not None:
-                _status_runtime.program.open_answered(begun, opened, time.monotonic())
+                gw_state._status_runtime.program.open_answered(begun, opened, time.monotonic())
         if opened is False:
             return {"ok": False, "error": "LinuxCNC did not open the program"}
         # The reply names its load's identity (P2b-F1-1, R451): what shows is
@@ -15065,23 +15054,23 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # it (P2b-3) — its late end publishes nothing
             rc_abort = await _cmd_blocking(gw_link.link(), op(linuxcnc.command.abort),
                                            admit=_interp_idle_refusal, began=unload_began)
-            _bulk.cancel_inflight("unload")
-            _bulk.no_reparse()
+            gw_state._bulk.cancel_inflight("unload")
+            gw_state._bulk.no_reparse()
             rc_reset = await _cmd_blocking(gw_link.link(), op(linuxcnc.command.reset_interpreter))
             if _cmd_rc_failed(rc_abort) or _cmd_rc_failed(rc_reset):
                 # Refused or unanswered: the old program may still be
                 # open — named unconfirmed, never loaded (Codex R19).
-                _status_runtime.program.abandon_change("the unload was refused")
-                _bulk.unload_is(False)
+                gw_state._status_runtime.program.abandon_change("the unload was refused")
+                gw_state._bulk.unload_is(False)
                 return {"ok": False, "error": "LinuxCNC did not unload the program"}
-            _status_runtime.program.request_unload()
+            gw_state._status_runtime.program.request_unload()
         except BaseException:
             # Cut short on its way: the loaded program is not known
             # (Codex R18 XZ-08) — never the old one again. Refused before its
             # first write, nothing was on its way: the program stays loaded.
             if went_out:
-                _status_runtime.program.abandon_change("the unload was cut short")
-                _bulk.unload_is(False)
+                gw_state._status_runtime.program.abandon_change("the unload was cut short")
+                gw_state._bulk.unload_is(False)
             raise
         return {"ok": True}
 
@@ -15181,11 +15170,11 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         # was swallowed whenever a parse was already in flight (its
         # completion rewrote them — replied ok, nothing respawned), and
         # it also made the poller's unload branch unreachable.
-        _bulk.ask_reparse()
-        _bulk.try_the_failed_again()      # the operator asks
+        gw_state._bulk.ask_reparse()
+        gw_state._bulk.try_the_failed_again()      # the operator asks
         _trace.emit("gcode.reparse_requested",
-                    deferred=bool(_bulk.refresh_running))
-        if _bulk.refresh_running:
+                    deferred=bool(gw_state._bulk.refresh_running))
+        if gw_state._bulk.refresh_running:
             _trace.emit("gcode.reparse_deferred")
         return {"ok": True}
 
@@ -15580,7 +15569,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # remap published, once it has settled.
             _adopt_m535_datum(*await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                               whole=mask == 7, owner=_cconn, step="touchoff.plane",     # its loss: the answer below
-                              file_at=await _beside(_status_runtime.var_file_time))
+                              file_at=await _beside(gw_state._status_runtime.var_file_time))
             if mask != 7:
                 await _wcs_record_after_remap(_cconn)
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
@@ -15638,7 +15627,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                  if _p_after == p and len(off) >= 3 else [])
 
         def adopt_row() -> None:
-            _status_runtime.put_wcs_cells(cells)
+            gw_state._status_runtime.put_wcs_cells(cells)
         # the row IS written, and what was read belongs to the Link it was
         # written through: one replaced since takes nothing over and is said
         # as that — never "try again" (R701 MT-I149), and no success whatever
@@ -15839,7 +15828,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                     **_wcs_record_note([1])}
         if not _adopt_m535_datum(*await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                                  whole=True, owner=step_link, step="twp.capture",
-                                 file_at=await _beside(_status_runtime.var_file_time)):
+                                 file_at=await _beside(gw_state._status_runtime.var_file_time)):
             return {"ok": False, "error": CAPTURE_TXT_LINK_CHANGED}
         _trace.emit("twp.capture", level="info", tip=tip)
         return {"ok": True, **_wcs_record_note([1])}
@@ -16056,7 +16045,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
 
         if cmd == "get_probe_results":
             ini = getattr(gw_link._stat_now(), "ini_filename", None)
-            pts = await _beside(_bulk.read_probe_results_file, ini) if ini else []
+            pts = await _beside(gw_state._bulk.read_probe_results_file, ini) if ini else []
             return {"ok": True, "points": pts}
 
         if cmd == "get_comp_grid":
@@ -16788,7 +16777,7 @@ async def _ensure_prov_var_rows(owner: Optional[gw_link.Link] = None, admit: Opt
                 put.update({str(n["stamped"]): PROV_STAMPED, str(n["kins"]): PROV_UNKNOWN_KINS})
             if put:
                 await _var_file_thread(_var_file_write_began("var_file_rows"), path, put)
-                _status_runtime.mark_var_file_written(path, await _var_file_thread(_file_time, (path,)))
+                gw_state._status_runtime.mark_var_file_written(path, await _var_file_thread(_file_time, (path,)))
                 _ino, have = await _var_file_thread(read_var_snapshot, path, keys)
         still = [k for k in keys if have[k] is None]
         if still:
@@ -16886,7 +16875,7 @@ def _adopt_m535_datum(datum, proven: bool, *, whole: bool, owner: Optional[gw_li
     stamp = {"kins": 0.0, "a": 0.0, **row}
 
     def adopt_datum() -> None:
-        _status_runtime.adopt_wcs_row(0, row, file_at)
+        gw_state._status_runtime.adopt_wcs_row(0, row, file_at)
         if row and proven and whole:
             gw_facts._session.prove(1, stamp)
     if not gw_link._owned_store("m535_datum", owner, adopt_datum):
@@ -17839,13 +17828,13 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
             print(f"[SHUTDOWN] {_elapsed()} WS close timed out", flush=True)
         print(f"[SHUTDOWN] {_elapsed()} closed {len(snapshot)} WS connection(s)", flush=True)
 
-    _shutdown_tool_import_proc = _bulk.tool_import_proc  # (tool import worker — same race as review #2)
+    _shutdown_tool_import_proc = gw_state._bulk.tool_import_proc  # (tool import worker — same race as review #2)
     # Capture the in-flight parse handle BEFORE cancelling background tasks
     # (review #2): cancelling _bulk.refresh_gcode_preview runs its finally, which
     # clears _bulk.gcode_parse_proc — but the to_thread worker + subprocess keep
     # running. Reading the global in step 6 would then see None and orphan the
     # child. Hold the handle here so step 6 can still terminate it.
-    _shutdown_parse_proc = _bulk.gcode_parse_proc
+    _shutdown_parse_proc = gw_state._bulk.gcode_parse_proc
 
     # 3. Cancel background tasks. Must precede step 4: _heartbeat_loop toggles
     # the heartbeat field via _hal_send; if still running when step 4 writes
@@ -18989,7 +18978,7 @@ async def import_tool_library(file: UploadFile = File(...)):
     loop = asyncio.get_event_loop()
     machine_unit = (await _beside(gw_facts.get_ini_config)).get("linear_units", "mm")
     try:
-        parsed, skipped = await _bulk.decode_tool_offloaded(raw, machine_unit)
+        parsed, skipped = await gw_state._bulk.decode_tool_offloaded(raw, machine_unit)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not parsed and not skipped:
@@ -19047,7 +19036,7 @@ async def refresh_tool_library_metadata(file: UploadFile = File(...), revision: 
     try:
         await _beside(_metadata_refresh_context, machine_unit)
         assert machine_unit is not None   # the context admits only "mm" / "in"
-        parsed, skipped = await _bulk.decode_tool_offloaded(raw, machine_unit)
+        parsed, skipped = await gw_state._bulk.decode_tool_offloaded(raw, machine_unit)
         async with _errand_turn():
             if (await _beside(gw_facts.get_ini_config)).get("linear_units") != machine_unit:
                 raise ValueError("Machine units changed; preview the library again")
@@ -19077,7 +19066,7 @@ async def apply_tool_library_import(
 
     machine_unit = (await _beside(gw_facts.get_ini_config)).get("linear_units", "mm")
     try:
-        parsed, _skipped = await _bulk.decode_tool_offloaded(raw, machine_unit)
+        parsed, _skipped = await gw_state._bulk.decode_tool_offloaded(raw, machine_unit)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not parsed:
@@ -19304,7 +19293,7 @@ def get_preview(request: Request, v: Optional[int] = None, p: Optional[str] = No
     serve that instead — both variants are produced once per parse, so
     per-fetch CPU stays at zero.
     """
-    served = _bulk.preview_served
+    served = gw_state._bulk.preview_served
     if served is None:
         raise HTTPException(status_code=404, detail="No preview cached")
     version, program, gz, raw = served
@@ -19348,7 +19337,7 @@ def get_preview(request: Request, v: Optional[int] = None, p: Optional[str] = No
         if peak > 1 or handler_ms > 50:
             print(
                 f"[FANOUT] preview peak={peak} handler_ms={handler_ms:.0f} "
-                f"bytes={_bulk.preview_raw_len}B v={version}",
+                f"bytes={gw_state._bulk.preview_raw_len}B v={version}",
                 flush=True,
             )
 
@@ -19361,17 +19350,17 @@ def get_surface_points(v: Optional[int] = None):
     stall the event loop past the HAL heartbeat window. `v` is advisory —
     a cache-buster so each version is a distinct URL.
     """
-    if _bulk.surface_bytes is None:
+    if gw_state._bulk.surface_bytes is None:
         raise HTTPException(status_code=404, detail="No surface data")
     t_start = time.monotonic()
     peak = _fanout_enter("surface_points")
     try:
         return Response(
-            content=_bulk.surface_bytes,
+            content=gw_state._bulk.surface_bytes,
             media_type="application/x-msgpack",
             headers={
                 "Cache-Control": "public, max-age=31536000, immutable",
-                "X-Surface-Version": str(_bulk.surface_version),
+                "X-Surface-Version": str(gw_state._bulk.surface_version),
             },
         )
     finally:
@@ -19380,7 +19369,7 @@ def get_surface_points(v: Optional[int] = None):
         if peak > 1 or handler_ms > 50:
             print(
                 f"[FANOUT] surface_points peak={peak} handler_ms={handler_ms:.0f} "
-                f"bytes={len(_bulk.surface_bytes)}B v={_bulk.surface_version}",
+                f"bytes={len(gw_state._bulk.surface_bytes)}B v={gw_state._bulk.surface_version}",
                 flush=True,
             )
 
@@ -19403,17 +19392,17 @@ def get_comp_grid(v: Optional[int] = None):
     Same pattern as /surface_points — keeps the up-to-~80 KB grid off the
     single-threaded WS writer.
     """
-    if _bulk.grid_bytes is None:
+    if gw_state._bulk.grid_bytes is None:
         raise HTTPException(status_code=404, detail="No comp grid")
     t_start = time.monotonic()
     peak = _fanout_enter("comp_grid")
     try:
         return Response(
-            content=_bulk.grid_bytes,
+            content=gw_state._bulk.grid_bytes,
             media_type="application/x-msgpack",
             headers={
                 "Cache-Control": "public, max-age=31536000, immutable",
-                "X-Comp-Grid-Version": str(_bulk.grid_version),
+                "X-Comp-Grid-Version": str(gw_state._bulk.grid_version),
             },
         )
     finally:
@@ -19422,7 +19411,7 @@ def get_comp_grid(v: Optional[int] = None):
         if peak > 1 or handler_ms > 50:
             print(
                 f"[FANOUT] comp_grid peak={peak} handler_ms={handler_ms:.0f} "
-                f"bytes={len(_bulk.grid_bytes)}B v={_bulk.grid_version}",
+                f"bytes={len(gw_state._bulk.grid_bytes)}B v={gw_state._bulk.grid_version}",
                 flush=True,
             )
 
@@ -20357,7 +20346,7 @@ async def _execute_client_command(client_id: int, client, ws: Optional[WebSocket
         if msg.get("cmd") == "unload_file" and reply.get("ok"):
             # reset_interpreter doesn't clear stat.file, so the shared
             # poller's file-change edge won't fire.
-            _bulk.forget_the_publication()
+            gw_state._bulk.forget_the_publication()
     _client_reply(client, {"type": "reply", "cmd": msg.get("cmd"), **_echo, **reply})
 
 
@@ -20450,7 +20439,7 @@ async def ws_endpoint(ws: WebSocket):
         # Cold path (file loaded but not yet parsed): schedule a refresh; the
         # client's status_loop picks up the ping on the next version bump.
         # File *content* is fetched separately via GET /gcode.
-        _init_preview_ver = _bulk.preview_version
+        _init_preview_ver = gw_state._bulk.preview_version
         _t = time.monotonic()
         _gcode_path = "no-file"
         try:
@@ -20459,7 +20448,7 @@ async def ws_endpoint(ws: WebSocket):
             # The LOADED program (LoadedProgram), never the interpreter's raw
             # open file — a sub left open after an MDI error is no program
             # to preview (Codex R16 XZ-08: the second adoption site).
-            initial_file = _status_runtime.program.view.loaded
+            initial_file = gw_state._status_runtime.program.view.loaded
             if initial_file:
                 # Only the ACTIVE program's own publication (P2b-F1-1). A
                 # connect never schedules a parse: the poller's edge, under
@@ -20467,18 +20456,18 @@ async def ws_endpoint(ws: WebSocket):
                 # publication (a reconnect during a run started an unpinned
                 # parse under it — Codex R448 MT-I28).
                 cache_hit = (
-                    _bulk.preview_pending is not None
-                    and _bulk.preview_pending.get("file") == initial_file
-                    and _bulk.preview_available()
-                    and _bulk.published_is_active()
+                    gw_state._bulk.preview_pending is not None
+                    and gw_state._bulk.preview_pending.get("file") == initial_file
+                    and gw_state._bulk.preview_available()
+                    and gw_state._bulk.published_is_active()
                 )
                 if cache_hit:
                     await ws_send_json(ws, {
                         "type": "viewer_gcode_ready",
-                        "version": _bulk.preview_version,
+                        "version": gw_state._bulk.preview_version,
                         "file": initial_file,
-                        "program_id": _bulk.published_program,
-                        "origin": _bulk.preview_origin_status(),
+                        "program_id": gw_state._bulk.published_program,
+                        "origin": gw_state._bulk.preview_origin_status(),
                     })
                     _gcode_path = "cache-hit-sent"
                 else:
@@ -20719,13 +20708,13 @@ async def ws_endpoint(ws: WebSocket):
                         safety_trip_acked=gw_state._last_trip_ack,
                         reader_stale=gw_state._reader_is_stale(),
                         safety_chain=_safety_chain_reason(),
-                        preview_refresh=_bulk.preview_refresh_status(),
-                        preview_failed=_bulk.preview_failed_status(),
-                        preview_invalid=_bulk.preview_invalid_status(),
-                        preview_revalidated=_bulk.preview_revalidated_status(),
-                        preview_table_stale=_bulk.table_stale,
-                        preview_tool_basis=_bulk.tool_basis_status(),
-                        preview_origin=_bulk.preview_origin_status(),
+                        preview_refresh=gw_state._bulk.preview_refresh_status(),
+                        preview_failed=gw_state._bulk.preview_failed_status(),
+                        preview_invalid=gw_state._bulk.preview_invalid_status(),
+                        preview_revalidated=gw_state._bulk.preview_revalidated_status(),
+                        preview_table_stale=gw_state._bulk.table_stale,
+                        preview_tool_basis=gw_state._bulk.tool_basis_status(),
+                        preview_origin=gw_state._bulk.preview_origin_status(),
                         drift_decision=_drift_decision_status(),
                         preview_wait=_preview_wait_status(),
                         run_basis=_run_basis_status(),
@@ -20999,17 +20988,17 @@ async def ws_endpoint(ws: WebSocket):
                     # the single-threaded WS writer stalled the event loop past
                     # the HAL heartbeat window. File content is fetched via
                     # GET /gcode; preview data is fetched via GET /preview.
-                    if _bulk.preview_version != _last_gcode_preview_version:
-                        _last_gcode_preview_version = _bulk.preview_version
-                        pending = _bulk.preview_pending
-                        if _bulk.preview_available() and pending is not None:
+                    if gw_state._bulk.preview_version != _last_gcode_preview_version:
+                        _last_gcode_preview_version = gw_state._bulk.preview_version
+                        pending = gw_state._bulk.preview_pending
+                        if gw_state._bulk.preview_available() and pending is not None:
                             try:
                                 await _send_or_end({
                                     "type": "viewer_gcode_ready",
-                                    "version": _bulk.preview_version,
+                                    "version": gw_state._bulk.preview_version,
                                     "file": pending.get("file"),
-                                    "program_id": _bulk.published_program,
-                                    "origin": _bulk.preview_origin_status(),
+                                    "program_id": gw_state._bulk.published_program,
+                                    "origin": gw_state._bulk.preview_origin_status(),
                                 })
                             except RuntimeError:
                                 pass  # safe-silent: WS closed between iteration start and send
@@ -21022,25 +21011,25 @@ async def ws_endpoint(ws: WebSocket):
                     # Surface points: cached msgpack lives on the server; send a
                     # tiny version ping so each client fetches via GET /surface_points
                     # off the WS writer.
-                    if _bulk.surface_version != _last_surface_version:
-                        _last_surface_version = _bulk.surface_version
-                        if _bulk.surface_bytes is not None:
+                    if gw_state._bulk.surface_version != _last_surface_version:
+                        _last_surface_version = gw_state._bulk.surface_version
+                        if gw_state._bulk.surface_bytes is not None:
                             try:
                                 await _send_or_end({
                                     "type": "surface_points_ready",
-                                    "version": _bulk.surface_version,
+                                    "version": gw_state._bulk.surface_version,
                                 })
                             except RuntimeError:
                                 pass  # safe-silent: WS closed between iteration start and send
 
                     # Compensation grid: same pattern — fetch via GET /comp_grid.
-                    if _bulk.grid_version != _last_comp_grid_version:
-                        _last_comp_grid_version = _bulk.grid_version
-                        if _bulk.grid_bytes is not None:
+                    if gw_state._bulk.grid_version != _last_comp_grid_version:
+                        _last_comp_grid_version = gw_state._bulk.grid_version
+                        if gw_state._bulk.grid_bytes is not None:
                             try:
                                 await _send_or_end({
                                     "type": "comp_grid_ready",
-                                    "version": _bulk.grid_version,
+                                    "version": gw_state._bulk.grid_version,
                                 })
                             except RuntimeError:
                                 pass  # safe-silent: WS closed between iteration start and send

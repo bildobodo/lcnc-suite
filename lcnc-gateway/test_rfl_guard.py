@@ -565,7 +565,7 @@ class TestRflSequenceBinding(_SeqHarness):
 
     def setUp(self):
         super().setUp()
-        self._orig_program = gateway._status_runtime.program
+        self._orig_program = gw_state._status_runtime.program
         self.fresh_program()
 
     def fresh_program(self):
@@ -578,7 +578,7 @@ class TestRflSequenceBinding(_SeqHarness):
         self.prog = os.path.join(tmp.name, "a.ngc")
         with open(self.prog, "w") as f:
             f.write("T5 M600\nG0 X10 Y20\nG1 X11\nM2\n")
-        self.program = gateway._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
+        self.program = gw_state._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
         self.program.update(None, True, _time.monotonic())
         load_program(self.program, self.prog)
         current().stat.tool_in_spindle = 5
@@ -586,7 +586,7 @@ class TestRflSequenceBinding(_SeqHarness):
         current().stat.position = (0.0, 0.0, -100.0)
 
     def tearDown(self):
-        gateway._status_runtime.program = self._orig_program
+        gw_state._status_runtime.program = self._orig_program
         super().tearDown()
 
     async def test_a_program_change_during_the_measurement_starts_nothing(self):
@@ -643,7 +643,7 @@ class TestRflSequenceBinding(_SeqHarness):
                 began()   # the line goes out
             self.mdi_calls.append(text)
             if text == "T5 M600":
-                gateway._bulk.preview_version += 1
+                gw_state._bulk.preview_version += 1
             return True, ""
         gateway._rfl_mdi_step = step
         current().stat._script = [{}, {}, {}, {"position": (0.0, 0.0, 0.0)}]

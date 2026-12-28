@@ -24,6 +24,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 from bulk_pipeline import BulkPipeline  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -376,7 +377,7 @@ class TheBeginAdmission(unittest.TestCase):
         S.inpos, S.current_vel = True, 0.0
         with patch.object(type(current().stat), "poll", side_effect=RuntimeError("no poll")):
             self.assertEqual(gateway._parse_begin_refusal(), "unread", "a failed poll is no read")
-        self.assertIs(gateway._bulk.admit_begin, gateway._parse_begin_refusal)
+        self.assertIs(gw_state._bulk.admit_begin, gateway._parse_begin_refusal)
 
 
 class TheRestoredProgramIsARestart(unittest.TestCase):
@@ -390,10 +391,10 @@ class TheRestoredProgramIsARestart(unittest.TestCase):
         prog.restore("/a.ngc")
         prog.update("/a.ngc", False, 0.0)
         from calc_lifetime import ActionLedger
-        with patch.object(gateway._status_runtime, "program", prog), \
+        with patch.object(gw_state._status_runtime, "program", prog), \
              patch.object(gateway, "_actions", ActionLedger()), \
-             patch.object(gateway._bulk, "spawned_program_gen", None), \
-             patch.object(gateway._bulk, "unloading", False):
+             patch.object(gw_state._bulk, "spawned_program_gen", None), \
+             patch.object(gw_state._bulk, "unloading", False):
             self.assertFalse(gateway._own_load_unparsed(), "restored: no own load")
             self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_READING, 1.0), True), "not_idle")
 
@@ -401,11 +402,11 @@ class TheRestoredProgramIsARestart(unittest.TestCase):
         prog = LoadedProgram()
         prog.update(None, True, 0.0)
         _load(prog, "/a.ngc", 5)
-        with patch.object(gateway._status_runtime, "program", prog), \
-             patch.object(gateway._bulk, "spawned_program_gen", 4):
+        with patch.object(gw_state._status_runtime, "program", prog), \
+             patch.object(gw_state._bulk, "spawned_program_gen", 4):
             self.assertTrue(gateway._own_load_unparsed())
-        with patch.object(gateway._status_runtime, "program", prog), \
-             patch.object(gateway._bulk, "spawned_program_gen", 5):
+        with patch.object(gw_state._status_runtime, "program", prog), \
+             patch.object(gw_state._bulk, "spawned_program_gen", 5):
             self.assertFalse(gateway._own_load_unparsed(), "its parse spawned: a restart")
 
 
@@ -413,7 +414,7 @@ class ThePreviewRouteServesOneTuple(unittest.TestCase):
 
     def setUp(self):
         self.client = TestClient(gateway.app)
-        p = patch.object(gateway._bulk, "preview_served", (41, "E.3", None, b"payload-41"))
+        p = patch.object(gw_state._bulk, "preview_served", (41, "E.3", None, b"payload-41"))
         p.start()
         self.addCleanup(p.stop)
 
@@ -431,7 +432,7 @@ class ThePreviewRouteServesOneTuple(unittest.TestCase):
         real_enter = gateway._fanout_enter
 
         def enter(kind):
-            gateway._bulk.preview_served = (42, "E.4", None, b"payload-42")   # published meanwhile
+            gw_state._bulk.preview_served = (42, "E.4", None, b"payload-42")   # published meanwhile
             return real_enter(kind)
         with patch.object(gateway, "_fanout_enter", side_effect=enter):
             r = self.client.get("/preview", params={"v": 41, "p": "E.3"})
@@ -439,7 +440,7 @@ class ThePreviewRouteServesOneTuple(unittest.TestCase):
                          (200, "41", "E.3", b"payload-41"))
 
     def test_nothing_published_is_404(self):
-        with patch.object(gateway._bulk, "preview_served", None):
+        with patch.object(gw_state._bulk, "preview_served", None):
             self.assertEqual(self.client.get("/preview", params={"v": 1}).status_code, 404)
 
 

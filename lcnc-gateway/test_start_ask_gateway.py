@@ -51,13 +51,13 @@ class StartAskBase(unittest.TestCase):
         work_frame(st)
         st.joint_actual_position = (1.5, -2.0, 30.0) + (0.0,) * 13
         saved = (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gateway._run_basis, gateway._run_seq,
-                 gateway._status_runtime.program, dict(gateway._asks.open), gateway._bulk.last_file,
-                 gateway._bulk.published_program, gateway._bulk.preview_version, gateway._bulk.published_source,
+                 gw_state._status_runtime.program, dict(gateway._asks.open), gw_state._bulk.last_file,
+                 gw_state._bulk.published_program, gw_state._bulk.preview_version, gw_state._bulk.published_source,
                  gateway._calc_gen._fence)
         def restore():
             (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gateway._run_basis, gateway._run_seq,
-             gateway._status_runtime.program, opn, gateway._bulk.last_file, gateway._bulk.published_program,
-             gateway._bulk.preview_version, gateway._bulk.published_source, gateway._calc_gen._fence) = saved
+             gw_state._status_runtime.program, opn, gw_state._bulk.last_file, gw_state._bulk.published_program,
+             gw_state._bulk.preview_version, gw_state._bulk.published_source, gateway._calc_gen._fence) = saved
             gateway._asks.open.clear(); gateway._asks.open.update(opn)
         self.addCleanup(restore)
         gateway._skip_flag_unknown = False
@@ -76,22 +76,22 @@ class StartAskBase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.prog = str(Path(tmp.name) / "a.ngc")
         Path(self.prog).write_text("G0 X10\nG1 X11 F100\nM2\n")
-        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, time.monotonic())
         load_program(program, self.prog)
         self.pid = gateway._active_program_id()
-        gateway._bulk.last_file = self.prog
+        gw_state._bulk.last_file = self.prog
         self.publish(10)
         self.verdict = (True, None)
         p = unittest.mock.patch.multiple(
-            gateway._bulk, run_start_check=lambda *a, **k: self.verdict,
+            gw_state._bulk, run_start_check=lambda *a, **k: self.verdict,
             preview_available=lambda: True, published_is_active=lambda: True, start_ctx=lambda f: {"ctx": 1})
         p.start()
         self.addCleanup(p.stop)
         # no toolsetter routine in this program: no prediction
-        pts = gateway._bulk.published_toolsetter
-        gateway._bulk.published_toolsetter = None
-        self.addCleanup(lambda: setattr(gateway._bulk, "published_toolsetter", pts))
+        pts = gw_state._bulk.published_toolsetter
+        gw_state._bulk.published_toolsetter = None
+        self.addCleanup(lambda: setattr(gw_state._bulk, "published_toolsetter", pts))
         # the coordinate basis CONFIRMED (F-G5X's START term answers None): the
         # question is this module's subject — the real rule at the entry, the
         # record and the write's last term: test_start_coord.py
@@ -100,9 +100,9 @@ class StartAskBase(unittest.TestCase):
         self.addCleanup(c.stop)
 
     def publish(self, version):
-        gateway._bulk.published_program = self.pid
-        gateway._bulk.preview_version = version
-        gateway._bulk.published_source = gateway.program_source(self.prog)
+        gw_state._bulk.published_program = self.pid
+        gw_state._bulk.preview_version = version
+        gw_state._bulk.published_source = gateway.program_source(self.prog)
 
     def send(self, msg):
         gw_state._shared_status = _payload()
@@ -225,7 +225,7 @@ class TestTheEntryPoll(StartAskBase):
         self.addCleanup(p.stop)
         # the verdict follows the controller's fixture (the "another fixture" term)
         self.verdict = None
-        q = unittest.mock.patch.object(gateway._bulk, "run_start_check",
+        q = unittest.mock.patch.object(gw_state._bulk, "run_start_check",
                                        lambda *a, **k: (True, None) if st.g5x_index == 1 else (False, "another fixture"))
         q.start()
         self.addCleanup(q.stop)
@@ -592,7 +592,7 @@ class TestTheToolsetterPrediction(StartAskBase):
 
     def setUp(self):
         super().setUp()
-        gateway._bulk.published_toolsetter = {"routine": True, "writes": []}
+        gw_state._bulk.published_toolsetter = {"routine": True, "writes": []}
         reads = []
         p = unittest.mock.patch.multiple(
             gateway, _ts_file_values=lambda keys: reads.append(list(keys)) or {k: None for k in keys},
@@ -618,7 +618,7 @@ class TestTheToolsetterPrediction(StartAskBase):
         for writes, why in (([3009], "toolsetter values the program writes"),
                             (None, "toolsetter inputs cannot be confirmed before start")):
             with self.subTest(writes=writes):
-                gateway._bulk.published_toolsetter = {"routine": True, "writes": writes}
+                gw_state._bulk.published_toolsetter = {"routine": True, "writes": writes}
                 self.reads.clear(); self.cmd.calls.clear(); self.lock_states.clear()
                 r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
                 self.assertFalse(r["ok"], r)
@@ -630,7 +630,7 @@ class TestTheToolsetterPrediction(StartAskBase):
                                  "under the dispatcher's _cmd_lock, no _var_file_lock")
 
     def test_a_program_that_writes_none_of_them_is_not_asked_by_this_term(self):
-        gateway._bulk.published_toolsetter = {"routine": True, "writes": [3200]}
+        gw_state._bulk.published_toolsetter = {"routine": True, "writes": [3200]}
         r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertTrue(r["ok"], r)
         self.assertEqual(len(self.autos()), 1)
@@ -646,7 +646,7 @@ class TestTheCoordinateTerm(StartAskBase):
     def test_between_the_entry_and_the_record_it_asks_at_the_record(self):
         from gateway_util import COORD_INCONSISTENT
         verdicts = iter([(True, None), (False, COORD_INCONSISTENT)])
-        with unittest.mock.patch.object(gateway._bulk, "run_start_check", lambda *a, **k: next(verdicts)):
+        with unittest.mock.patch.object(gw_state._bulk, "run_start_check", lambda *a, **k: next(verdicts)):
             r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertEqual((r["ok"], r["ask"]["at"], r["ask"]["why"]), (False, "record", COORD_INCONSISTENT))
         self.assertEqual(self.autos(), [])

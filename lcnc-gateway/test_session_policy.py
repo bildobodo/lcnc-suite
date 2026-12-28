@@ -35,7 +35,7 @@ def looked():
 class _Policy(unittest.TestCase):
     def setUp(self):
         restore_after(self)   # the connection the tests make through try_connect_lcnc
-        rt = gateway._status_runtime
+        rt = gw_state._status_runtime
         self.addCleanup(setattr, rt, "_wcs_var_file_mtime", rt._wcs_var_file_mtime)
         self.saved = {k: getattr(link_fixture.home(k), k) for k in (
             "_bound_instance", "_instance_ended", "_shutdown_requested",
@@ -137,14 +137,14 @@ class TestBindOnce(_Policy):
         self.assertEqual(self.shutdowns, [])
 
     def test_a_connect_carries_the_message_source_and_arms_the_warnings_anew(self):
-        rt = gateway._status_runtime
+        rt = gw_state._status_runtime
         rt._machine_pos_warned = rt._spindle_warned = rt._err_poll_warned = True
         self.assertTrue(gw_instance.try_connect_lcnc())
         self.assertIs(gw_link._link.err, gateway._message_source)
         self.assertEqual((rt._machine_pos_warned, rt._spindle_warned, rt._err_poll_warned), (False, False, False))
 
     def test_another_pid_has_the_work_zeros_read_anew(self):
-        rt = gateway._status_runtime
+        rt = gw_state._status_runtime
         gw_instance._lcnc_pid, rt._wcs_var_file_mtime = 1, 12.0
         self.assertTrue(looked())
         self.assertIsNone(rt._wcs_var_file_mtime)

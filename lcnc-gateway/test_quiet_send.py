@@ -993,7 +993,7 @@ class TheRealRule(_Route):
 
     def setUp(self):
         super().setUp()
-        rt = gateway._status_runtime
+        rt = gw_state._status_runtime
         for k, v in (("_reader_get", {"tool_change": False, "z_eoffset": 0.0}.get),
                      ("_get_reader_fresh", lambda: True)):
             self.addCleanup(setattr, rt, k, getattr(rt, k))

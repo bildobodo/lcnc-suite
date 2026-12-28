@@ -188,7 +188,7 @@ class _Base(unittest.TestCase):
         polled = gw_link.current_link()
         gateway._release_after_poll(t0, polled)
         f = gateway._cal_fields(polled)
-        msgs, why = gateway._status_runtime.read_errors(polled.err if polled else None,
+        msgs, why = gw_state._status_runtime.read_errors(polled.err if polled else None,
                                                         drain=gateway._cal_wants_drain(f, polled))
         return gateway._cal_status_cycle(t0, polled, f, self.stat.estop, self.stat.enabled, msgs, why)
 

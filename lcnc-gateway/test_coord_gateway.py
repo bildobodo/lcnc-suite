@@ -333,7 +333,7 @@ class TestDetectorPath(_Base):
 
 def _publish(self):
     """A shown publication of G54 at 0 with TLO Z50 (the TestStart fixture)."""
-    b = gateway._bulk
+    b = gw_state._bulk
     if True:
         saved = (b.published_ctx, b.published_params, b.tool_basis)
         self.addCleanup(lambda: (setattr(b, "published_ctx", saved[0]), setattr(b, "published_params", saved[1]),
@@ -389,18 +389,18 @@ class TestStart(_Base):
         st.estop, st.enabled, st.joints, st.homed, st.paused = False, True, 3, (1, 1, 1) + (0,) * 6, False
         st.joint = tuple({"homing": 0} for _ in range(9))
         st.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 540, 430, 980, 640, -1, 970, 911, 80, -1)   # G54, G43
-        b = gateway._bulk
-        saved = (gateway._run_basis, gateway._run_seq, gateway._status_runtime.program, b.last_file,
+        b = gw_state._bulk
+        saved = (gateway._run_basis, gateway._run_seq, gw_state._status_runtime.program, b.last_file,
                  b.published_program, b.preview_version, b.published_source, b.published_toolsetter,
                  dict(gateway._asks.open))
         self.addCleanup(lambda: (setattr(gateway, "_run_basis", saved[0]), setattr(gateway, "_run_seq", saved[1]),
-                                 setattr(gateway._status_runtime, "program", saved[2]),
+                                 setattr(gw_state._status_runtime, "program", saved[2]),
                                  setattr(b, "last_file", saved[3]), setattr(b, "published_program", saved[4]),
                                  setattr(b, "preview_version", saved[5]), setattr(b, "published_source", saved[6]),
                                  setattr(b, "published_toolsetter", saved[7]),
                                  gateway._asks.open.clear(), gateway._asks.open.update(saved[8])))
         import time as _time
-        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
         load_program(program, "/x.ngc")
         pid = gateway._active_program_id()
@@ -433,10 +433,10 @@ class TestStart(_Base):
                 um.patch.object(gateway, "_start_admit", lambda kind, armed, **_kw: (lambda: None)), \
                 um.patch.object(gateway, "_ts_open_drift", lambda: None), \
                 um.patch.object(gateway, "program_source", lambda f: "G0 X10 Y10\nM2\n"), \
-                um.patch.object(gateway._bulk, "start_ctx", lambda f: {"file": f, "g5x_index": 1}), \
-                um.patch.object(gateway._bulk, "preview_available", lambda: True), \
-                um.patch.object(gateway._bulk, "published_is_active", lambda: True), \
-                um.patch.object(gateway._bulk, "run_start_check", check):
+                um.patch.object(gw_state._bulk, "start_ctx", lambda f: {"file": f, "g5x_index": 1}), \
+                um.patch.object(gw_state._bulk, "preview_available", lambda: True), \
+                um.patch.object(gw_state._bulk, "published_is_active", lambda: True), \
+                um.patch.object(gw_state._bulk, "run_start_check", check):
             gw_state._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
 
             async def go():
@@ -458,10 +458,10 @@ class TestStart(_Base):
     def test_stored_row_selected_later_differs(self):
         """G25 (R510): stored G54 X5, applied and patch X0; G55 then G54 → not verified."""
         self.ctl.interp["params[5221]"] = 5.0
-        gateway._bulk.published_params["g5x_selects"] = [2, 1]
+        gw_state._bulk.published_params["g5x_selects"] = [2, 1]
         _run(with_poller(self.ctl, gateway._coord_start_read("test")))
         self.assertEqual(gateway._coord_basis_unconfirmed(), "publication built from another G54 table")
-        gateway._bulk.published_params["g5x_selects"] = []          # staying in G54: verified
+        gw_state._bulk.published_params["g5x_selects"] = []          # staying in G54: verified
         self.assertIsNone(gateway._coord_basis_unconfirmed())
 
     def test_a_read_that_raises_never_refuses_the_start(self):
@@ -970,9 +970,9 @@ class TestR518NamedRows(_Base):
                 new.write_text("".join(f"{5221 + i} {value if i == 0 else 0.0}\n" for i in range(first, 10)))
                 new.replace(p)
             self.ctl.conn.cmd.task_plan_synch = synch
-        saved = gateway._status_runtime.resolve_var_file_path
-        gateway._status_runtime.resolve_var_file_path = lambda: str(p)
-        self.addCleanup(setattr, gateway._status_runtime, "resolve_var_file_path", saved)
+        saved = gw_state._status_runtime.resolve_var_file_path
+        gw_state._status_runtime.resolve_var_file_path = lambda: str(p)
+        self.addCleanup(setattr, gw_state._status_runtime, "resolve_var_file_path", saved)
 
     def test_detector_needs_a_fresh_complete_file(self):
         for kind in ("absent", "unchanged", "partial"):
@@ -1381,7 +1381,7 @@ class TestF1OwnParamWrites(_Base):
                 return _run(with_poller(self.ctl, send()))
             with um.patch.object(gateway, "_records_an_angle", lambda: True), \
                     um.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
-                    um.patch.object(gateway._status_runtime, "resolve_var_file_path", lambda: var):
+                    um.patch.object(gw_state._status_runtime, "resolve_var_file_path", lambda: var):
                 r, booked = self._booked(go)
         self.assertTrue(r["ok"], r)
         self.assertIn("task_plan_synch", [b.get("op") for b in booked], "the record's read opened the basis")

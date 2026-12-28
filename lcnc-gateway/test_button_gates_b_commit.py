@@ -61,7 +61,7 @@ class TestMacroWritesRunTheSourceWriteRule(_Folder):
             p = patch.object(link_fixture.home(name), name, val)
             p.start()
             self.addCleanup(p.stop)
-        p = patch.object(gateway._status_runtime, "_changing", False)
+        p = patch.object(gw_state._status_runtime, "_changing", False)
         p.start()
         self.addCleanup(p.stop)
         self.before = (self.mdir / "face_top.ngc").read_bytes()
@@ -89,7 +89,7 @@ class TestMacroWritesRunTheSourceWriteRule(_Folder):
         self.assertEqual(result.get("http"), 409, result)
 
     def test_a_program_load_refuses_a_macro_save(self):
-        gateway._status_runtime._changing = True
+        gw_state._status_runtime._changing = True
         self.assertIsNotNone(gateway._write_admission_refusal(self.conn_key))
         self.assert_untouched(self.put())
 
@@ -99,7 +99,7 @@ class TestMacroWritesRunTheSourceWriteRule(_Folder):
         self.assert_untouched(self.put())
 
     def test_a_program_load_refuses_a_macro_delete(self):
-        gateway._status_runtime._changing = True
+        gw_state._status_runtime._changing = True
         self.assert_untouched(self.delete())
 
     def test_no_controller_status_refuses_a_macro_save(self):

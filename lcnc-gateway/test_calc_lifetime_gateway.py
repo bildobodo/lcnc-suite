@@ -94,7 +94,7 @@ class _Base(unittest.TestCase):
             p = patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
-        p = patch.object(gateway._bulk, "generation", self.gen)
+        p = patch.object(gw_state._bulk, "generation", self.gen)
         p.start()
         self.addCleanup(p.stop)
         gateway._source_claims.clear()
@@ -140,15 +140,15 @@ class TheBeginIsBeforeTheEffect(_Base):
         async def go():
             t = asyncio.ensure_future(self.mdi(wait=None))
             await asyncio.to_thread(self.cmd.entered.wait, 5)
-            ok = gateway._bulk._publish_in_generation(snap, lambda: applied.append(1), 7, "/p.ngc", "publish")
+            ok = gw_state._bulk._publish_in_generation(snap, lambda: applied.append(1), 7, "/p.ngc", "publish")
             self.cmd.block.set()
             await t
             return ok
-        with patch.object(gateway._bulk, "reparse_pending", False):
+        with patch.object(gw_state._bulk, "reparse_pending", False):
             self.assertFalse(_run(go()))
             self.assertEqual(applied, [])
-            self.assertTrue(gateway._bulk.reparse_pending, "the same program: a restart is asked for")
-            self.assertEqual(gateway._bulk.reparse_pending_reason, "discarded:mdi")
+            self.assertTrue(gw_state._bulk.reparse_pending, "the same program: a restart is asked for")
+            self.assertEqual(gw_state._bulk.reparse_pending_reason, "discarded:mdi")
 
     def test_a_refusal_before_the_write_invalidates_nothing(self):
         """Plan guard 6: the admission refuses → nothing written, the
@@ -307,7 +307,7 @@ class TheModeSwitchByItsEffect(_Base):
                 await gateway.set_mode(linuxcnc.MODE_MDI)
             self.in_action("probe_run" if how == "preparation" else "set_mode", handler)
             self.assertNotEqual(self.gen.snapshot(), snap, how)
-            self.assertFalse(gateway._bulk._publish_in_generation(snap, lambda: None, 1, "/p.ngc", "publish"), how)
+            self.assertFalse(gw_state._bulk._publish_in_generation(snap, lambda: None, 1, "/p.ngc", "publish"), how)
 
     def test_no_switch_and_manual_invalidate_nothing(self):
         """Plan guard 17: the mode task is in already → nothing written; a
@@ -339,7 +339,7 @@ class TheFileWritersBegin(_Base):
                                                gateway._tool_owner(), lambda library: None)
         self.assertEqual(len(seen), 1)
         self.assertNotEqual(seen[0], snap, "the generation moved BEFORE the file")
-        self.assertFalse(gateway._bulk._publish_in_generation(snap, lambda: None, 1, "/p.ngc", "publish"))
+        self.assertFalse(gw_state._bulk._publish_in_generation(snap, lambda: None, 1, "/p.ngc", "publish"))
 
     def test_a_load_is_a_new_program_and_an_action_that_wrote(self):
         """The native run named a load `refused_before_write`: its begin is a
@@ -365,9 +365,9 @@ class TheUnload(_Base):
         discarded, and no restart is asked for (another program)."""
         snap = self.gen.snapshot()
         self.gen.new_program("unload")
-        with patch.object(gateway._bulk, "reparse_pending", False):
-            self.assertFalse(gateway._bulk._publish_in_generation(snap, lambda: None, 1, "/p.ngc", "publish"))
-            self.assertFalse(gateway._bulk.reparse_pending)
+        with patch.object(gw_state._bulk, "reparse_pending", False):
+            self.assertFalse(gw_state._bulk._publish_in_generation(snap, lambda: None, 1, "/p.ngc", "publish"))
+            self.assertFalse(gw_state._bulk.reparse_pending)
 
 
 if __name__ == "__main__":
@@ -383,7 +383,7 @@ class TheDriftDecision(_Base):
         super().setUp()
         for name, value in (("job_ends", __import__("collections").OrderedDict()), ("refresh_running", False),
                             ("inflight", None)):
-            p = patch.object(gateway._bulk, name, value)
+            p = patch.object(gw_state._bulk, name, value)
             p.start()
             self.addCleanup(p.stop)
 
@@ -419,11 +419,11 @@ class TheDriftDecision(_Base):
         gateway._dd_pending("idle")
         gateway._dd_decide("parse", 7)
         self.assertNotIn("published", gateway._drift_decision_status())
-        gateway._bulk._note_job_end(7, {"version": 12})
+        gw_state._bulk._note_job_end(7, {"version": 12})
         self.assertEqual(gateway._drift_decision_status()["published"], 12)
         gateway._dd_pending("idle")
         gateway._dd_decide("parse", 8)
-        gateway._bulk._note_job_end(8, {"why": "discarded"})
+        gw_state._bulk._note_job_end(8, {"why": "discarded"})
         self.assertEqual(gateway._drift_decision_status()["why"], "discarded")
 
     def test_a_new_round_of_the_same_generation_has_its_own_number(self):
@@ -450,28 +450,28 @@ class TheDriftDecision(_Base):
         for end, key, val in (({"version": 107}, "published", 107), ({"why": "cancelled:generation"}, "why", "cancelled:generation")):
             gateway._dd_pending("idle")
             gateway._dd_decide("parse", 7)
-            gateway._bulk._note_job_end(7, end)
+            gw_state._bulk._note_job_end(7, end)
             for job in range(8, 8 + 3 * 16):
-                gateway._bulk._note_job_end(job, {"version": 100 + job})
-            self.assertNotIn(7, gateway._bulk.job_ends, "the store is bounded")
+                gw_state._bulk._note_job_end(job, {"version": 100 + job})
+            self.assertNotIn(7, gw_state._bulk.job_ends, "the store is bounded")
             self.assertEqual(gateway._drift_decision_status().get(key), val, end)
 
     def test_a_job_that_ended_before_the_decision_named_it(self):
-        gateway._bulk._note_job_end(9, {"version": 33})
+        gw_state._bulk._note_job_end(9, {"version": 33})
         gateway._dd_pending("idle")
         gateway._dd_decide("parse", 9)
         self.assertEqual(gateway._drift_decision_status()["published"], 33)
 
     def test_a_parse_of_this_generation_already_running_is_the_decision(self):
         gateway._dd_pending("idle")
-        gateway._bulk.refresh_running = True
-        gateway._bulk.inflight = {"job": 4, "gen": tuple(self.gen.snapshot())}
+        gw_state._bulk.refresh_running = True
+        gw_state._bulk.inflight = {"job": 4, "gen": tuple(self.gen.snapshot())}
         d = gateway._drift_decision_status()
         self.assertEqual((d["state"], d["job"]), ("parse", 4))
 
     def test_a_running_parse_of_an_older_generation_is_not(self):
-        gateway._bulk.refresh_running = True
-        gateway._bulk.inflight = {"job": 4, "gen": tuple(self.gen.snapshot())}
+        gw_state._bulk.refresh_running = True
+        gw_state._bulk.inflight = {"job": 4, "gen": tuple(self.gen.snapshot())}
         self.gen.began("mdi")
         gateway._dd_pending("action:mdi")
         self.assertEqual(gateway._drift_decision_status()["state"], "pending")
@@ -488,8 +488,8 @@ class TheRestartWaits(_Base):
     def test_a_discarded_parse_restarts_only_at_idle(self):
         # the program's parse was spawned under this program generation: a
         # schedule again is a restart (Codex R447 MT-I28 A — by identity)
-        with patch.object(gateway._bulk, "reparse_pending_reason", "discarded:mode"), \
-             patch.object(gateway._bulk, "spawned_program_gen", self.gen.snapshot()[0]):
+        with patch.object(gw_state._bulk, "reparse_pending_reason", "discarded:mode"), \
+             patch.object(gw_state._bulk, "spawned_program_gen", self.gen.snapshot()[0]):
             self.clock.t += 10      # no action, the debounce long past
             self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_READING), False), "not_idle")
             self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE, 5.0), False), "not_idle")
@@ -498,18 +498,18 @@ class TheRestartWaits(_Base):
             # `file_changed` — repeating it is a restart, not a load (R446 MT-I28)
             self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_READING), True), "not_idle")
             # whatever reason cancelled it — a rotary edge's too
-            with patch.object(gateway._bulk, "reparse_pending_reason", "rotary:A"):
+            with patch.object(gw_state._bulk, "reparse_pending_reason", "rotary:A"):
                 self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_READING, 1.0), True), "not_idle")
         # a new program generation whose parse was never spawned — a load THIS
         # process wrote: it skips the actions' quiet window, never the run or
         # a move (P2b-F1-1, Codex R450 MT450-01)
-        with patch.object(gateway._bulk, "spawned_program_gen", None), \
+        with patch.object(gw_state._bulk, "spawned_program_gen", None), \
              patch.object(gateway, "_own_load_unparsed", return_value=True):
             self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_READING), True), "not_idle")
             self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE, 1.0), True), "not_idle")
             self.assertIsNone(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), True))
         # a restored program (no own load) is a restart: it waits for the quiet window too
-        with patch.object(gateway._bulk, "spawned_program_gen", None), \
+        with patch.object(gw_state._bulk, "spawned_program_gen", None), \
              patch.object(gateway, "_own_load_unparsed", return_value=False):
             a = self.ledger.hold("probe_run")
             self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), True), "held:probe_run")
@@ -520,7 +520,7 @@ class TheRestartWaits(_Base):
         without the program, the file edge restarted the cancelled load parse
         (job 2). The unload's begin holds every schedule — a new file too —
         until no program is active; a load's begin or a failed unload ends it."""
-        with patch.object(gateway._bulk, "unloading", False):
+        with patch.object(gw_state._bulk, "unloading", False):
             gateway._program_began("unload")
             self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), True), "unloading")
             gateway._program_began("load")
@@ -531,7 +531,7 @@ class TheRestartWaits(_Base):
         self.assertEqual(src.count("_bulk.unload_is(False)"), 3, "settled, refused, cut short")
 
     def test_every_restart_waits_for_the_actions(self):
-        with patch.object(gateway._bulk, "reparse_pending_reason", "reparse"):
+        with patch.object(gw_state._bulk, "reparse_pending_reason", "reparse"):
             a = self.ledger.hold("probe_run")
             self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), False), "held:probe_run")
             self.ledger.release(a, "refused")
@@ -610,7 +610,7 @@ class TheFirstLoadsRestart(_Base):
                                                    b.published_program),
               "_spawn_preview_task": lambda c: None, "_dd_decide": lambda *a: None, "_trace": type("T", (), {"emit": lambda *a, **k: None})()}
         # an own load (this process) whose generation spawned nothing yet
-        with patch.object(gateway, "_bulk", b), patch.object(gateway, "_own_load_unparsed", return_value=not spawned):
+        with patch.object(gw_state, "_bulk", b), patch.object(gateway, "_own_load_unparsed", return_value=not spawned):
             exec(_file_edge_chain(), ns)
         return scheduled, ns["file_changed"]
 
@@ -642,11 +642,11 @@ class TheFirstLoadsRestart(_Base):
             self.assertEqual(scheduled, [], f"no unpinned parse under the run / a move ({interp}, {vel})")
 
     def test_a_load_clears_the_old_programs_discard(self):
-        with patch.object(gateway._bulk, "reparse_pending", True), \
-             patch.object(gateway._bulk, "reparse_pending_reason", "discarded:mode"), \
-             patch.object(gateway._bulk, "unloading", False):
+        with patch.object(gw_state._bulk, "reparse_pending", True), \
+             patch.object(gw_state._bulk, "reparse_pending_reason", "discarded:mode"), \
+             patch.object(gw_state._bulk, "unloading", False):
             gateway._program_began("load")
-            self.assertEqual((gateway._bulk.reparse_pending, gateway._bulk.reparse_pending_reason), (False, None))
+            self.assertEqual((gw_state._bulk.reparse_pending, gw_state._bulk.reparse_pending_reason), (False, None))
 
 
 class TheFileWritersOwnTheirEnd(_Base):
@@ -701,8 +701,8 @@ class TheFileWritersOwnTheirEnd(_Base):
                 seen["error"] = type(e).__name__
         with patch.object(gateway, "_macro_folder_path", return_value=folder), \
              patch.object(gateway.os, "replace", side_effect=blocked), \
-             patch.object(gateway._bulk, "unloading", False), \
-             patch.object(gateway._bulk, "reparse_pending_reason", None):
+             patch.object(gw_state._bulk, "unloading", False), \
+             patch.object(gw_state._bulk, "reparse_pending_reason", None):
             _run(scenario())
         return seen
 
@@ -817,8 +817,8 @@ class TheRunningFileWriterHoldsToItsEnd(_Base):
         with patch.object(gateway, "_macro_folder_path", return_value=folder), \
              patch.object(gateway.os, "replace", side_effect=blocked_replace), \
              patch.object(gateway.os, "unlink", side_effect=unlink), \
-             patch.object(gateway._bulk, "unloading", False), \
-             patch.object(gateway._bulk, "reparse_pending_reason", None):
+             patch.object(gw_state._bulk, "unloading", False), \
+             patch.object(gw_state._bulk, "reparse_pending_reason", None):
             _run(scenario())
         return seen
 
@@ -905,7 +905,7 @@ class TheRotaryCancelOfTheFirstLoad(_Base):
               "inflight_outdated": inflight_outdated, "_calc_gen": self.gen,
               "_spawn_preview_task": lambda c: None, "_dd_decide": lambda *a: None,
               "_trace": SimpleNamespace(emit=lambda *a, **k: None)}
-        with patch.object(gateway, "_bulk", b):
+        with patch.object(gw_state, "_bulk", b):
             exec(code, ns)          # rotary and generation invalidation compete
             ns["_now"] = 101.1
             exec(code, ns)          # cancelled, the pose settled, the program still runs
@@ -913,7 +913,7 @@ class TheRotaryCancelOfTheFirstLoad(_Base):
         self.assertFalse(any(c[0] == "schedule" for c in calls), calls)
         # at the run's end, still: it restarts
         st.interp_state, st.current_vel = linuxcnc.INTERP_IDLE, 0.0
-        with patch.object(gateway, "_bulk", b):
+        with patch.object(gw_state, "_bulk", b):
             ns["_now"] = 103.0
             exec(code, ns)
         self.assertEqual([c for c in calls if c[0] == "schedule"], [("schedule", "rotary:A", False)])

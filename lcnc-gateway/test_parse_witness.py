@@ -270,12 +270,13 @@ class TestEdgesAskTheMarkerFirst(unittest.TestCase):
 
     def test_a_standing_failure_holds_the_drift_edge_and_schedules_nothing(self):
         import gateway
+        import gw_state
         from unittest import mock
         st = type("St", (), {"program_id": "e.5"})
         b = mock.Mock()
         b.failed_attempt = {"program_id": "e.5"}
         b.failed_holds = mock.Mock(return_value=True)
-        with mock.patch.object(gateway, "_bulk", b), \
+        with mock.patch.object(gw_state, "_bulk", b), \
              mock.patch.object(gateway, "_ts_hold_reason", return_value=None), \
              mock.patch.object(gateway, "_schedule_drift_refresh", return_value=True) as sched:
             for _ in range(5):        # five debounce periods

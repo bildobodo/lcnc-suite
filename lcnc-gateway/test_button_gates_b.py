@@ -121,18 +121,18 @@ class _Admission(_Handlers):
     def setUp(self):
         super().setUp()
         saved = (dict(gw_state._clients), list(gateway._source_claims), gateway._rfl_task,
-                 gateway._rfl_flag_task, gateway._status_runtime._changing)
+                 gateway._rfl_flag_task, gw_state._status_runtime._changing)
         self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(saved[0]),
                                  gateway._source_claims.__setitem__(slice(None), saved[1]),
                                  setattr(gateway, "_rfl_task", saved[2]),
                                  setattr(gateway, "_rfl_flag_task", saved[3]),
-                                 setattr(gateway._status_runtime, "_changing", saved[4])))
+                                 setattr(gw_state._status_runtime, "_changing", saved[4])))
         gw_state._clients.clear()
         self.writer = ClientState(ip="a", ws=None, armed=True)
         gw_state._clients[901] = self.writer
         gateway._source_claims.clear()
         gateway._rfl_task = gateway._rfl_flag_task = None
-        gateway._status_runtime._changing = False
+        gw_state._status_runtime._changing = False
         publish_reader(self, gateway, dict(READER_AT_REST))
 
 
@@ -165,7 +165,7 @@ class TestWriteAdmission(_Admission):
         self.assertIsNotNone(self.admit())
 
     def test_a_load_in_progress_is_refused(self):
-        gateway._status_runtime._changing = True
+        gw_state._status_runtime._changing = True
         self.assertIsNotNone(self.admit())
 
     def test_a_running_interpreter_is_refused(self):

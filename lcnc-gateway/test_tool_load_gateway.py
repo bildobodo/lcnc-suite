@@ -777,12 +777,12 @@ class TestTheGuardsReads(_Load):
             gateway._source_claims.append(gateway._StartClaim("mdi"))
 
         def loading():
-            gateway._status_runtime._changing = True
+            gw_state._status_runtime._changing = True
         for what, do, why in (("a start", claim, "A program or macro is starting or running — wait"),
                               ("a load", loading, "A program is loading — wait")):
             with self.subTest(what):
                 self.fresh()
-                gateway._status_runtime._changing = False
+                gw_state._status_runtime._changing = False
                 self.hand_edit()
                 msg = self.message()
                 reached, release, _n, patches = _held_poll(self, 2)

@@ -223,16 +223,16 @@ class TestProgramStartSync(unittest.TestCase):
         # a program known to write no toolsetter key (Codex R105: a start
         # books what the program may write as assumed — unknown, every key,
         # and the next start would sync again, rightly)
-        saved = (gateway._bulk.last_file, gateway._bulk.published_toolsetter, gateway._remap_env)
-        self.addCleanup(lambda: (setattr(gateway._bulk, "last_file", saved[0]),
-                                 setattr(gateway._bulk, "published_toolsetter", saved[1]),
+        saved = (gw_state._bulk.last_file, gw_state._bulk.published_toolsetter, gateway._remap_env)
+        self.addCleanup(lambda: (setattr(gw_state._bulk, "last_file", saved[0]),
+                                 setattr(gw_state._bulk, "published_toolsetter", saved[1]),
                                  setattr(gateway, "_remap_env", saved[2])))
         self._with_program()
-        gateway._bulk.last_file = self.prog
-        gateway._bulk.published_toolsetter = {"routine": False, "writes": []}
+        gw_state._bulk.last_file = self.prog
+        gw_state._bulk.published_toolsetter = {"routine": False, "writes": []}
         gateway._remap_env = lambda: gateway.RemapEnv([], [])
         # the published payload is the loaded program's own (P2b-F1-1: by identity)
-        _own = unittest.mock.patch.object(gateway._bulk, "published_is_active", return_value=True)
+        _own = unittest.mock.patch.object(gw_state._bulk, "published_is_active", return_value=True)
         _own.start()
         self.addCleanup(_own.stop)
         # the scanned program IS the loaded one (else _ts_program_writes is
@@ -240,9 +240,9 @@ class TestProgramStartSync(unittest.TestCase):
         # the Link this double's `auto` was not recognised as a start at all
         # (its recorder is named `record`), which hid the missing load.
         import time as _time
-        loaded = gateway._status_runtime.program
-        self.addCleanup(lambda: setattr(gateway._status_runtime, "program", loaded))
-        gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
+        loaded = gw_state._status_runtime.program
+        self.addCleanup(lambda: setattr(gw_state._status_runtime, "program", loaded))
+        gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
         load_program(program, self.prog)
         self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])

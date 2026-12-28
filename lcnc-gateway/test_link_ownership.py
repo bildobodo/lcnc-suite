@@ -1833,7 +1833,7 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
         for name in ("_instance_ended", "_shutdown_deadline", "_nc_files_dir", "_nc_files_ini", "_request_process_shutdown",
                      "_hal_disconnect", "_arm_shutdown_deadline"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
-        self.addCleanup(gateway._status_runtime.invalidate_var_file_path)
+        self.addCleanup(gw_state._status_runtime.invalidate_var_file_path)
         gw_link._instance_ended = False
         gw_instance._hal_disconnect = lambda: None
         gw_instance._request_process_shutdown = lambda reason: None
@@ -1852,12 +1852,12 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
         gw_facts._session.prove(3, {"a": 0.0})
         gw_facts._session.rows_are_there("row")
         gateway._nc_files_dir = "/the/old/one"
-        gateway._status_runtime._var_file_path_cache = (self.ini, "/the/old/one.var")
+        gw_state._status_runtime._var_file_path_cache = (self.ini, "/the/old/one.var")
 
     def kept(self):
         caches = gw_facts._session
         out = {name: value for name in caches.__slots__ if (value := getattr(caches, name))}
-        paths = {"folder": gateway._nc_files_dir, "parameter file": gateway._status_runtime._var_file_path_cache[1]}
+        paths = {"folder": gateway._nc_files_dir, "parameter file": gw_state._status_runtime._var_file_path_cache[1]}
         return {**out, **{name: path for name, path in paths.items() if path}}
 
     def test_revoked_without_a_successor(self):
@@ -1983,7 +1983,7 @@ def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
     import conftest
     import session_caches
     assert gw_link._on_link_change == (gw_facts._session.clear, gateway._forget_the_program_folder,
-                                       gateway._status_runtime.invalidate_var_file_path)
+                                       gw_state._status_runtime.invalidate_var_file_path)
     assert gw_instance._instance_told.let_go is gateway._forget_the_tool_table
     for forgets in ("_forget_the_program_folder", "_forget_the_tool_table"):
         body = ast.parse(gateway_source.source_of(forgets)).body[0]

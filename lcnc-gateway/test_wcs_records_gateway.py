@@ -108,7 +108,7 @@ class _Machine(_Base):
                 r.clear()
                 r.update(old)
         self.addCleanup(restore)
-        for target in (gateway, gateway._status_runtime):
+        for target in (gateway, gw_state._status_runtime):
             name = "_resolve_var_file_path" if target is gateway else "resolve_var_file_path"
             p = mock.patch.object(target, name, lambda: self.var)
             p.start()
@@ -241,7 +241,7 @@ class _Machine(_Base):
 
     def shown(self, row=1):
         """The status: the angle, and whether it is unknown."""
-        st = gateway._status_runtime
+        st = gw_state._status_runtime
         return st._get_prov_a()[row - 1], st._get_prov_open()[row - 1]
 
     def assertReturnsTo(self, a):
@@ -303,7 +303,7 @@ class TestTheBlock(_Machine):
                 self.assertNotIn("record", r)
             self.assertFalse(any("#" in x for x in self._mdi_lines()))
             self.assertTrue(self.zero()[0]["ok"])
-        self.assertIsNone(gateway._status_runtime._get_prov_open())
+        self.assertIsNone(gw_state._status_runtime._get_prov_open())
 
 
 class TestTheOldAngleDoesNotComeBack(_Machine):

@@ -146,7 +146,7 @@ def a_loaded_machine():
                 setattr(stat, field, value)
             program = gateway._status_runtime_mod.LoadedProgram()
             load_program(program, os.path.join(d, "a.ngc"))
-            run = gateway._status_runtime
+            run = gw_state._status_runtime
             with patch.object(run, "program", program), patch.object(gw_instance, "_bound_instance", (424242, 7)), \
                     patch.object(run, "_load_record_path", os.path.join(d, "loaded.json")), \
                     patch.object(run, "_recorded", object()), \
@@ -184,7 +184,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
 
     def test_none_with_a_preview_to_compare(self):
         """The idle edges over a published preview, and a failed attempt."""
-        b = gateway._bulk
+        b = gw_state._bulk
         for what in ("published", "failed"):
             with self.subTest(what), a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, \
                     client.websocket_connect("/ws"), contextlib.ExitStack() as put:
@@ -209,7 +209,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
 
     def test_none_for_a_tool_table_changed_during_a_run(self):
         """The one mid-run edge: the pinned parse, bound to the run it is of."""
-        b, runs = gateway._bulk, []
+        b, runs = gw_state._bulk, []
         with a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, \
                 client.websocket_connect("/ws"), contextlib.ExitStack() as put:
             file = os.path.join(d, "a.ngc")
@@ -234,7 +234,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             self.assertEqual({_of_the_product(k) for k in seen}, set(), seen)
 
     def test_none_for_the_tool_of_a_pending_change(self):
-        run = gateway._status_runtime
+        run = gw_state._status_runtime
         reader = {"tool_change": True, "tool_prep_number": 1}
         with a_loaded_machine() as d, patch.object(run, "_reader_get", reader.get), \
                 patch.object(run, "_get_tool_tbl_path", lambda: os.path.join(d, "tool.tbl")), \
@@ -267,7 +267,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         the status goes on; once they answer, what they say is there."""
         gate, real = threading.Event(), (builtins.open, os.stat, _Ini)
         self.addCleanup(gate.set)
-        b = gateway._bulk
+        b = gw_state._bulk
         with a_loaded_machine() as d, contextlib.ExitStack() as put, ws_worker.TestClient(gateway.app) as client:
             def held(fn):
                 def asks(path, *a, **k):
@@ -613,7 +613,7 @@ class TestWhatAnAnswerIsBoundTo(unittest.TestCase):
 
     def test_a_finished_scan_has_a_file_of_its_own(self):
         self.fresh("_surface_side")
-        b, points = gateway._bulk, [[[1.0, 1.0, 1.0]]]
+        b, points = gw_state._bulk, [[[1.0, 1.0, 1.0]]]
 
         async def run():
             with patch.object(b, "read_probe_results_file", lambda _ini: points[0]), \
@@ -635,12 +635,12 @@ class TestWhatAnAnswerIsBoundTo(unittest.TestCase):
         """A time from before the parse began would look like an edit after it:
         the file saved just before the parse was parsed twice."""
         self.fresh("_program_time_side")
-        with tempfile.NamedTemporaryFile(suffix=".ngc") as f, patch.object(gateway._bulk, "last_scheduled_job", 7):
+        with tempfile.NamedTemporaryFile(suffix=".ngc") as f, patch.object(gw_state._bulk, "last_scheduled_job", 7):
             os.utime(f.name, (1000, 1000))
             self.assertTrue(ws_worker._until(lambda: gateway._program_time(f.name).ready))
             self.assertEqual(gateway._program_time(f.name).value, 1000)
             os.utime(f.name, (2000, 2000))
-            gateway._bulk.last_scheduled_job = 8
+            gw_state._bulk.last_scheduled_job = 8
             seen = []
             self.assertTrue(ws_worker._until(lambda: seen.append(gateway._program_time(f.name)) or seen[-1].ready))
             self.assertEqual([a.value for a in seen if a.ready], [2000])

@@ -83,7 +83,7 @@ class PollSource:
         return getattr(self.raw, name)
 
     async def read(self, drain: bool) -> err_client.Batch:
-        msgs, why = gateway._status_runtime.read_errors(self.raw, drain=drain)
+        msgs, why = gw_state._status_runtime.read_errors(self.raw, drain=drain)
         return err_client.Batch(msgs, why=why)
 
     def settle(self, batch: err_client.Batch) -> Optional[str]:

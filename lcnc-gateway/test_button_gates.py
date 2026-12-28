@@ -471,7 +471,7 @@ class TestToolChangeConfirmHandler(_Handlers):
 
     def setUp(self):
         super().setUp()
-        rt = gateway._status_runtime
+        rt = gw_state._status_runtime
         saved = (rt.tool_change_seq, rt.tool_change_tool, gateway._tool_change_confirmed)
         rt.tool_change_seq, rt.tool_change_tool = 5, 7
         gateway._tool_change_confirmed = None
@@ -762,7 +762,7 @@ class SocketDouble:
 class TestToolChangeDelivery(_Handlers):
     def setUp(self):
         super().setUp()
-        rt=gateway._status_runtime
+        rt=gw_state._status_runtime
         saved=(rt.tool_change_seq, rt.tool_change_tool, gateway._tool_change_confirmed)
         rt.tool_change_seq,rt.tool_change_tool=41,7
         gateway._tool_change_confirmed=None
@@ -937,7 +937,7 @@ class PartialSocket:
 class TestPartialToolConfirmation(_Handlers):
     def setUp(self):
         super().setUp()
-        rt=gateway._status_runtime
+        rt=gw_state._status_runtime
         saved=(rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed)
         rt.tool_change_seq,rt.tool_change_tool=41,7
         gateway._tool_change_confirmed=None
