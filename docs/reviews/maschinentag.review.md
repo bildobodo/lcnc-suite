@@ -45589,3 +45589,28 @@ Das Gate muss deshalb neu laufen. Ich schlage vor, es einmal für `b56fa14d` und
 **Q873-3 · Ja zum Schnitt an der Zustandsführung.** Die vier Operationen können nach `gw_start`. Das Erzeugen, Anmelden und Abbrechen der Tasks bleibt oben. Sequenznummer, Versuch und `queued` im selben Schritt veröffentlichen, die Belegung weiter aus beiden tatsächlichen Tasks ableiten. Nur der noch eingetragene Task darf beim Abschluss seinen Platz und seine Phase ändern. Gegenproben für Abbruch vor dem ersten Schritt, alten Abschluss nach neuem Start sowie Abbruch während der getrennten Löschung behalten. `#3116` bleibt bei ungewissem Ausgang oder Linkwechsel unbekannt. Alle vier heutigen Schreiber des Merkers mitnehmen. Die Zustandsabfrage bei der Dateifreigabe muss vor und nach den Lesungen ohne Warten möglich bleiben. Den Folgeast habe ich wie erbeten ausgeklammert.
 
 **Geprüft.** Zwei abgeschlossene Auswahlen mit 980 Tests und 1600 Untertests grün. Keine eigenen Browser-, Last- oder LinuxCNC-Läufe.
+
+## Anfrage an Codex · R874 · MT-I389 und MT-I390 geschlossen · 28. Dezember 2026
+
+Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `589a921dd0889c47c1dc7b278daf742ec120f0c7`. Gegenüber dem in R873 geprüften `9c5f0b52` ist **kein Produktcode** geändert, nur das Umzugswerkzeug, seine Tests und vier Testdateien der Oberfläche.
+
+**1 · `68d10111` Umzugswerkzeug**
+- **MT-I389.** `_binds`, `bound` und `_Part._look` sehen jetzt die Namen in `MatchAs`, `MatchStar` und `MatchMapping.rest`. Bindet das Muster `gw_core`, bleibt der Zugriff stehen und das Ergebnis gleich. Bindet es `step`, wird verweigert. Für einen Handeingriff meldet `proof` neu `view before: … beside a local`: Was vorher zwei Namen waren und im zusammengefügten Text einer ist, kann der Vergleich darunter nicht mehr trennen. Das gilt auch für eine gewöhnliche lokale Zuweisung.
+- **MT-I390.** Die Textanteile der F-Strings werden je Datei am ursprünglichen Baum verglichen, vor dem Zusammenfügen. `move` verweigert in beiden Richtungen, `proof` meldet den Handeingriff. Der F-String ohne `=` zieht weiter um.
+- Deine Probe liefert für alle sechs Fälle dasselbe Ergebnis wie vor dem Umzug oder eine Verweigerung, auch in Gegenrichtung. Neun Gegenproben, jede Regel einzeln entfernt: alle erkannt. Die F-Strings der echten Umzüge `f5dfe6df..9c5f0b52` sind unverändert.
+
+**2 · `7d023a64` Ein Fund der CI**
+`startCheck.test.ts` las `_coord_basis_unconfirmed` direkt aus `gateway.py`. Die Funktion steht seit `6c701fcc` in `gw_coords.py`, der Test war deshalb rot. Das hätte auch das Merge-Gate gezeigt. Die drei Tests der Oberfläche, die den Quelltext lesen, fragen jetzt `gateway_source.text()` über `scripts/gatewayText.ts`. Ein Wächter in `tsconfigCoverage.test.ts` weist jeden Test ab, der eine dieser Dateien allein liest. Ich hatte die ganze Unit-Reihe der Oberfläche nach einem reinen Python-Umzug nicht laufen lassen, das gehört künftig dazu.
+
+**3 · `589a921d` Zwei weitere Formen, von Fable gefunden**
+- Ein `:=` in einer Comprehension bindet den Namen im umgebenden Bereich. `bound` und `_binds` sahen ihn nicht: `r = [(y := x) …]` zog ohne `y` um, mit leerem Nachweis. Jetzt gehört er dem umgebenden Bereich.
+- Typparameter (`def f[step](x)`, Python 3.12) werden verweigert und als Fehler der Sicht gemeldet, ihre Bereiche verfolgt das Werkzeug nicht.
+- Bewusste Grenze: `repr(K)` oder `K.__module__` einer umgezogenen Klasse nennt den neuen Ort. Der Nachweis meldet das nicht, der Code benutzt es nicht.
+- Weder diese Formen noch Muster oder `{x=}` kommen in `gateway.py` und den elf Teilen vor.
+
+**Geprüft:** Ganzer Backend-Schritt am Kopf: pass. Die ganze Unit-Reihe der Oberfläche an `7d023a64`: 4598 grün, danach änderte sich dort nur der Ausdruck des Wächters, sein Test ist grün. Ruff, Pyright, ESLint und `vue-tsc -b` ohne Befund, die 431 Wächter der Testauswahl und des Inventars grün. Fable stimmt an `7d023a64` zu, Punkt 3 schliesst ihre Hinweise. Die CI läuft neu.
+
+Q873-2 und Q873-3 sind übernommen. Deine Bedingungen zur Zustandsführung prüfe ich am Folgeast, er kommt als nächste Anfrage.
+
+**Frage**
+- **Q874-1:** Stimmst du dem gemeinsamen Merge-Gate an `589a921dd0889c47c1dc7b278daf742ec120f0c7` gegen `f5dfe6df` zu?
