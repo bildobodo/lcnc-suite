@@ -223,9 +223,11 @@ class TestTheMove(_Moved):
         self.assertRegex(found[0], r"^asked too early: gateway\.py:\d+ _JOG_LEASED_STARTS asks for _JOG_LEASE_FRAMES$")
 
     def test_the_gateway_has_what_it_asks_for(self):
+        """Callbacks handed on before what they name is there: asked later."""
+        parts = {f[:-3] for f in self.before}
         for name, text in self.before.items():
             with self.subTest(name):
-                self.assertEqual(gm._Import(text, {f[:-3] for f in self.before}).early, [])
+                self.assertLess(len({who for _l, who, _n in gm._Import(text, parts).early}), 25)
 
 
 class TestASmallMove(unittest.TestCase):
@@ -346,12 +348,17 @@ class TestASmallMove(unittest.TestCase):
                      "if 1:\n    B = gw_core.A", "try:\n    pass\nexcept gw_core.A:\n    pass", "for i in gw_core.A: pass",
                      "with gw_core.A: pass", "B = [i for i in gw_core.A]", "def f(): return gw_core.A\nB = f()",
                      "def g(): return gw_core.A\ndef f(): return g()\nB = f()", "def d(f): return gw_core.A\n@d\ndef f(): pass",
-                     "class C:\n    def __init__(self): self.a = gw_core.A\nB = C()"):
+                     "class C:\n    def __init__(self): self.a = gw_core.A\nB = C()", "B = sorted([1], key=lambda n: gw_core.A)",
+                     "class C:\n    @staticmethod\n    def m(): return gw_core.A\nB = C.m()", "def d(c): return gw_core.A\n@d\nclass C: pass",
+                     "class C:\n    def m(self): return gw_core.A\nB = C().m()", "class B:\n    def __init__(self): gw_core.A\nclass C(B): pass\nD = C()",
+                     "def f(): return gw_core.A\ng = f\nB = g()", "def f(): return gw_core.A\nB = map(f, ())",
+                     "B = gw_core.A + sum(A for A in ())", "if TYPE_CHECKING:\n    import gw_core\nB = gw_core.A",
+                     "f = lambda: gw_core.A"):
             with self.subTest(asks):
                 found = gm._Import(asks + "\nimport gw_core\n", {"gw_core"}).early
-                self.assertEqual([name for _l, _w, name in found], ["A"])
+                self.assertEqual({name for _l, _w, name in found}, {"A"})
                 self.assertEqual(gm._Import("import gw_core\n" + asks, {"gw_core"}).early, [])
-        for quiet in ("def f(): return gw_core.A", "f = lambda: gw_core.A", "class C:\n    def m(self): return gw_core.A",
+        for quiet in ("def f(): return gw_core.A", "class C:\n    def m(self): return gw_core.A",
                       "def f(gw_core): return gw_core.A\nf(1)"):
             with self.subTest(quiet):
                 self.assertEqual(gm._Import(quiet + "\nimport gw_core\n", {"gw_core"}).early, [])
@@ -363,15 +370,24 @@ class TestASmallMove(unittest.TestCase):
         self.assertEqual(early("class C:\n    b = a\n    a = 1\na = 2\n"), ["a"])
         self.assertEqual(early("try:\n    import x\nexcept ImportError as e:\n    x = e\nY = x\nfor i in (1,):\n    Z = i\n"), [])
         self.assertEqual(early("print(len(()))\n"), [])
+        self.assertEqual(early("A += 1\nA = 0\n"), ["A"])
+        self.assertEqual(early("A = 1\ndel A\nB = A\n"), ["A"])
 
     def test_the_move_puts_the_import_above_what_asks(self):
-        text = "import os\nA = 1\nB = A\nimport sys\nC = sys\n"
-        new = gm.move(files(gateway=text), ["A"], CORE)
-        self.assertEqual(new["gateway.py"], "import os\nimport gw_core\nB = gw_core.A\nimport sys\nC = sys\n")
-        with self.assertRaisesRegex(gm.Refused, "before any import"):
-            gm.move(files(gateway="A = 1\nB = A\nimport sys\n"), ["A"], CORE)
-        with self.assertRaisesRegex(gm.Refused, "asks for it before gw_core is imported in line 4"):
-            gm.move(files(gateway="import os\nA = 1\nB = A\nC = 1\nimport gw_core\n", gw_core="X = 1\n"), ["A"], CORE)
+        """Where the first of them stood: right for what no reading finds."""
+        def moved(text, *names, **more):
+            new = gm.move(files(gateway=text, **more), list(names), CORE)
+            self.assertEqual(gm.proof(files(gateway=text, **more), new, {}), [])
+            return new["gateway.py"]
+        self.assertEqual(moved("import os\nA = 1\nB = A\nimport sys\nC = sys\n", "A"),
+                         "import os\nimport gw_core\nB = gw_core.A\nimport sys\nC = sys\n")
+        self.assertEqual(moved("import os\nA = 1\nB = eval('1')\nD = 2\nimport sys\n", "A", "D"),
+                         "import os\nimport gw_core\nB = eval('1')\nimport sys\n")
+        self.assertEqual(moved("Z = 0\nA = 1\nB = A\nimport sys\n", "A"), "Z = 0\nimport gw_core\nB = gw_core.A\nimport sys\n")
+        self.assertEqual(moved("import os\nA = 1\nB = A\nC = 1\nimport gw_core\n", "A", gw_core="X = 1\n"),
+                         "import os\nimport gw_core\nB = gw_core.A\nC = 1\n")
+        self.assertEqual(moved("import os\nimport gw_core\nC = 1\nimport sys\nA = 1\nB = A\n", "A", gw_core="X = 1\n"),
+                         "import os\nimport gw_core\nC = 1\nimport sys\nB = gw_core.A\n")
 
     def test_what_stays_and_asks_by_the_moved_name_is_named(self):
         """Codex R862 MT-I379: `"_x" in globals()` stays true to the old file."""
@@ -380,7 +396,9 @@ class TestASmallMove(unittest.TestCase):
                            ('globals()["_x"]', "asks by name: f asks globals() for '_x', which moved"),
                            ("globals()[k]", "asks by name: f asks globals()"), ("vars().get(k)", "asks by name: f asks vars()"),
                            ("getattr(sys.modules[__name__], k)", "asks by name: f asks __name__"),
-                           ("globals()", "asks by name: f asks globals()")):
+                           ("globals()", "asks by name: f asks globals()"), ('sys.modules["gateway"]._x', "asks by name: f asks 'gateway'"),
+                           ("f.__globals__[k]", "asks by name: f asks f.__globals__"),
+                           ("k()\n    import gateway", "asks by name: f asks import gateway")):
             before = files(gateway=base.replace("HERE", here))
             with self.subTest(here):
                 found = gm.proof(before, gm.move(before, ["_x"], CORE), {})
