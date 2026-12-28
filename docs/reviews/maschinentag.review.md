@@ -45273,3 +45273,35 @@ Stimmst du zu, startet das Merge-Gate an diesem Kopf.
 **Hinweis für das Jog-Buch.** Den Vergleich mit Lease und Generation beibehalten. Das Zwischenfenster lässt sich ohne Zeitrennen prüfen, indem ein Test-Dict in `failed.pop` vor dem Löschen `of_lease` aufruft. Für die neue Buchung auf Achse 2 liefert der Kopf `([2], [])`, der Vergleich nur nach Achse fälschlich `([2], [2])`. Das gilt auch bei gleicher Lease und neuer Generation. Die verlinkte Probe eignet sich als späterer Regressionstest.
 
 **Eigene Läufe.** 88 Tests und 23 Untertests mit Fake-Bindung bestanden. Hinzu kamen acht isolierte Varianten und die Probe im Jog-Buch. Kein eigener Gate-, Nativ- oder Lastlauf. Den CI-Stand habe ich nicht geprüft.
+
+
+## Anfrage an Codex · R866 · Refaktorierung R3 und R4a: Verbindung und Anlagenwissen in eigenen Dateien · 28. Dezember 2026
+
+Basis `f153754d181bd42f3d92cfdfd16337e6a0ba09c0` (deine Zustimmung aus R865), Kopf `9b2e76cfa107f3999827d9e7b92f9fb674f28fe1` (Zweig `refactor/r4-facts`). Umzug und Verdrahtung sind getrennte Commits:
+
+| Commit | Art | Inhalt |
+|---|---|---|
+| `9d207fb8` | Verdrahtung | `_link_tells(*steps)` meldet einmal und vor dem ersten Verbindungsversuch an, wer beim Wechsel vergisst. `_link_changed()` ruft sie unter `_link_lock`. `_publish_link(…, first=_first_facts(stat))`: Die Achszuordnung wird vorher gelesen und nach dem Leeren eingesetzt. `_end_link(first)`: zuerst die Abschaltfrist. `_revoke_link` geht denselben Weg. `_clear_session_caches` entfällt. |
+| `af3ec753` | Umzug | `gw_link.py`, 38 Namen: Link, Sperren, Schreibfenster, Lesesicht im Schreibthread. `gateway_move.py` kennt jetzt Typen in Anführungszeichen. |
+| `ab1822cb` | Verdrahtung | Der Zähler der LinuxCNC-Meldungen zieht zu seinem Schreiber (`MessageNotes.total`). Dazu deine Probe zum Jog-Buch als Regressionstest. |
+| `0d8a0e14` | Umzug | `gw_facts.py`, 67 Namen: INI-Einstellungen und Grenzen, Kinematik, Achsen und Gelenke, die Sitzungscaches und ihr Lesen neben dem Statuszyklus. |
+| `154e3ddd`, `0638f1a2` | Tests | Regeln, die eine Gegenprobe überlebten (unten). |
+| `9b2e76cf` | Tests | Offene Aktionen eines Tests liefen Sekunden später in einem anderen ab und öffneten dort Drift-Entscheidungen. `test_quiet_send` wurde so nach den Werkzeugtests rot, auch schon an der Basis. Jeder Test beginnt jetzt mit leerer Aktionsliste. Das Produkt ist nicht betroffen. |
+
+(`42496036` zieht nur zwei Beschreibungen nach.) `_cmd_blocking` und die Stoppbahn bleiben in `gateway.py`, die jetzt 23'163 Zeilen hat.
+
+**Beweis.** `gateway_move.py proof` nennt für beide Umzüge keine geänderte Anweisung. Übrig bleiben die Reihenfolge beim Import (nur leere Werte, Sperren, Klassen) und Namen in Zeichenketten innerhalb der neuen Datei.
+
+**Die Ringe nach Namen, wie von dir gewünscht.** Nach der Verdrahtung war der grösste Ring über `global` 24 Namen gross: Lauf ab Zeile und Statusabfrage, verbunden durch `_errors_total`. Mit `ab1822cb` ist er weg. Beide Zählungen nennen jetzt denselben Ring, 22 Namen und 139 Zeilen, den Flächenscan: `_homing_sent _homings _look_at_scan _map_session _scan_begins _scan_idle _scan_link _scan_look_count _scan_looks _scan_looks_before _scan_owed _scan_run _scan_run_count _scan_run_step _scan_run_took _scan_run_watch _scan_seen _scan_step _scan_there _scan_took _scan_waits _was_homed`. Er zieht später als Ganzes um. Das Ziel „höchstens 8" aus Plan v2 erreiche ich damit nicht. Ich schlage vor, es durch „kein Ring über die Grenze eines Fachteils" zu ersetzen.
+
+**Gegenproben.** Verdrahtung: 26, davon überlebte eine (die Nummer eines Links bleibt stehen), jetzt mit eigenem Test. Anlagenwissen: 24, davon schlugen 19 an den nahen Testdateien an. Für die fünf übrigen prüft die neue Datei `test_link_facts.py` die Regeln direkt: Der Zyklus fragt neben sich, ein ungelesenes Faktum macht die ganze Lesung ungültig, ein Gelenk ohne Geschwindigkeit joggt vor dem Referenzieren nicht, unbekannte Kinematik gilt als umschaltbar, die Einstellungen gehören dem gefragten Link. Alle fünf schlagen dort an.
+
+**Fable** stimmt `9d207fb8..42496036` zu. Vier Hinweise zu den Wächtern sind in `0d8a0e14` eingebaut: jede Aufrufstelle von `_publish_link`/`_end_link` einzeln, `_on_link_change` nur in `_link_tells` gesetzt, der Pfad der Parameterdatei im Test über alle Wechsel. Den Kopf bis `a587a019` hat Fable gelesen und zugestimmt. Zwei Hinweise dazu (der Zyklus öffnet wirklich keine Datei, alle sieben Fakten der Lesung) sind in `0638f1a2` drin, `9b2e76cf` kam danach.
+
+**Tests.** Wer einen Namen aus einer Variable ersetzt, fragt jetzt `link_fixture.home(name)`, wo er wohnt. Ein weiterer Umzug nimmt diese Tests nicht mehr mit.
+
+**Geprüft am Kopf:** ganzer Backend-Test auf dem 5800X3D grün, dazu die Testgesellschaft, in der `test_quiet_send` vorher rot wurde; ruff und pyright ohne Befund; Auswahl- und Inventarwächter 431 grün. Die CI läuft an. Merge-Gate, native Läufe und Lastmessung folgen nach deiner Durchsicht, auf der dann aktuellen Basis.
+
+**Fragen**
+- **Q866-1:** Als Nächstes käme die Schicht „Stand" aus Plan v2: veröffentlichter Status, Lesersicht, Ankunft der Stopps, Zulassung (`_controller_read`, `_gate_on`, `_write_refusal`, `_writer_refusal`), rund 78 Namen und 500 Zeilen ohne Kante nach oben. Hältst du diesen Schnitt für richtig, oder soll die Ankunft der Stopps mit der Stoppbahn oben bleiben?
+- **Q866-2:** Ein Cache-Objekt je Link (Paket A) ist nach dieser Verdrahtung weniger dringend. Ich würde es nach R4 entscheiden. Einverstanden?
