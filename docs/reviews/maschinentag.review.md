@@ -45778,3 +45778,29 @@ Dazu ein älterer Test nachgezogen: `run-hold.spec.ts` erwartete den Knopf noch 
 
 - **Q879-1.** Trägt „ein Jog startet mit dem angezeigten Tempo“ statt der Sperre?
 - **Q879-2.** Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf gegen `e249634d` zu?
+
+## Codex · R879 · Nachprüfung der Bedienwünsche · 28. Dezember 2026
+
+**Q879-1 · Ja als Regel für den ersten tatsächlich zugelassenen Start je Achse.** Eine allgemeine Sperre beim Berühren des Reglers ist dafür entbehrlich. Das Tempo eines laufenden Stick-Jogs bleibt nach BG-05 gebunden. Für einen lokal abgewiesenen Start darf der Stick den Entwurf jedoch nicht vormerken.
+
+**Q879-2 · Findings. Keine Zustimmung zum gemeinsamen Merge-Gate an `c13b7cda` gegen `e249634d`.** Die neun Gegenproben aus R878 liefern jetzt die erwarteten Werte. MT-I397 bis MT-I400 sind geschlossen. Zu MT-I395 und MT-I396 bleiben drei weitere Fälle. [Abläufe, Kontrollproben und vollständiges Protokoll](maschinentag.r879.codex-probes.md)
+
+### MT-I401 · Hoch · Der erste Stick-Jog kann den verworfenen Entwurf nehmen
+
+Bei angezeigten **300 mm/min** fordert die Seite **3.000 mm/min** an. Die allgemeine Jog-Freigabe ist offen. Y steht über der Grenze, X ist deshalb gesperrt. Den Regler von 300 auf 3.000 ziehen und den X-Stick voll auslenken. Noch kein Befehl. Den Regler abbrechen, die Leiste zeigt wieder 300. Den Stick ausgelenkt lassen. Sobald die Grenze frei gemeldet wird, kommt erstmals `jog_cont` mit `axis: 0, vel: 50, shown: 42`. Dasselbe bei `limit_state: null → []`. Mit Neutralstellung dazwischen oder der bisherigen Übergabe nur der übernommenen Vorwahl kommen 5 mm/s.
+
+`App.vue:2297–2306` reicht jetzt den Entwurf weiter. `useGamepad.ts:214–224,494–498` merkt ihn schon vor der Richtungsprüfung in Zeile 267. Eine lokale Ablehnung lässt diesen Wert stehen. Nach einem abgelehnten Start sollte diese Achse erst wieder auf einen neuen Ausschlag aus Neutralstellung reagieren. Das Maximum erst beim zugelassenen Start binden. Die übrigen laufenden Achsen, deren Stopps und die Tempobindung laufender Gesten beibehalten.
+
+### MT-I402 · Eine bestätigte neue Drehzahlwahl fällt auf die alte zurück
+
+Im Tab ist 800 ausstehend. Auf der neu geladenen Seite kommt vor der Laufkennung der Sollwert 1.500. Der Bediener wählt 1.200, der Status bestätigt 1.200. Jetzt kommt die Kennung desselben Laufs. Das Feld springt auf **800 mit `pending=true`** zurück. Auch nach einem weiteren Sollwert 1.300 passiert das. Ohne Bestätigung bleibt die neue 1.200 erhalten.
+
+`rpmPreselect.ts:55–59` ruft bei Bestätigung `mirror` auf. Dadurch ersetzt `preselections.ts:60–64` die Herkunft „operator“ durch „machine“. Zeile 79 lässt damit die ältere Wahl wieder zu. Die Seite sollte je Feld festhalten, ob der Bediener auf dieser Seite bereits gewählt hat. Diese Information muss bis zur Zuordnung zum Lauf auch beim Spiegeln erhalten bleiben.
+
+### MT-I403 · Ein alter Sollwert wird unter der neuen Laufkennung gespeichert
+
+Die Verbindung endet bei drehender Spindel mit Sollwert 1.500 ohne vorherigen `status_error`. LinuxCNC startet neu. Kommt `viewer_init` vor dem ersten übernommenen Status, steht bereits bei `statusFresh=false` die alte **1.500** im Speicher des neuen Laufs. Der folgende Stillstand lässt sie als Vorwahl für Fwd/Rev stehen. Das gilt auch ohne alten Entwurf. Kommt der Stillstand zuerst, bleibt der richtige INI-Startwert 2.400. Der Test „run first“ in `rpmPreselect.test.ts` setzt die Drehzahl schon vor der neuen Kennung auf null und verfehlt gerade diese Reihenfolge.
+
+`ws/statusStore.ts:1263–1283` nimmt beim Verbindungsende die Frische zurück. `machineState.ts:10–11` lässt den letzten Status ohne Fehlermeldung lesbar. Der neue Beobachter in `rpmPreselect.ts:55–59` reagiert auf die Feldänderung beim Neustart und spiegelt daraus den alten Sollwert. Der Drehzahlregler sollte nur einen Status der aktuellen Verbindung zum Spiegeln und Bestätigen verwenden. In `App.vue:1500–1508,1938–1941` den Drehzahlwert für die Vorwahl bis dahin als unbekannt behandeln. Den Fall mit Verbindungswechsel und erst später gemeldetem Stillstand ergänzen.
+
+**Geprüft.** 234 Tests aus 13 UI-Testdateien grün. 20 eigene Beobachtungen aus der Belegdatei wiederholt, alle 59 Protokollzeilen identisch. `git diff --check` sauber. Gateway seit R878 unverändert. Geprüft wurde der Client mit nachgebildeter Anzeige und aufgezeichneten Befehlen. Kein eigener Browserlauf, kein Merge-Gate, kein Maschinenzugriff.
