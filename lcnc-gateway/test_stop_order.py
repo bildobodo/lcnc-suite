@@ -30,6 +30,8 @@ import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
+import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 from link_fixture import shown_now  # noqa: E402
@@ -91,7 +93,7 @@ def is_stop(arrival):
 
 def word(msg):
     """What a command a stop came after answers."""
-    return gateway.STOP_CAME_FIRST if msg["cmd"].startswith("jog_") else gateway.STOP_FIRST_PRESS
+    return gw_state.STOP_CAME_FIRST if msg["cmd"].startswith("jog_") else gw_state.STOP_FIRST_PRESS
 
 
 def starts(name, args):
@@ -116,7 +118,7 @@ class TestTheOrderOfArrival(_Right):
     def setUp(self):
         super().setUp()
         link_fixture.writes_no_toolsetter_value(self)      # no door but the test's own
-        self.enterContext(mock.patch.dict(gateway._clients))
+        self.enterContext(mock.patch.dict(gw_state._clients))
         class Log(list):
             def append(_self, call):                       # noqa: N805 — the recorder's own list
                 self.log.append((_who.get(), call[0], call[1]))
@@ -127,7 +129,7 @@ class TestTheOrderOfArrival(_Right):
     def client(self):
         c = gateway.ClientState(ip="t", ws=None, armed=True)
         c.armed_link = gw_link.link()
-        gateway._clients[1000 + len(gateway._clients)] = c
+        gw_state._clients[1000 + len(gw_state._clients)] = c
         return c
 
     def play(self, name, door):
@@ -135,12 +137,12 @@ class TestTheOrderOfArrival(_Right):
         first. (the replies, the log, where each arrival ended in the log)."""
         before, arrivals = CASES[name]
         paused = dict(task_mode=linuxcnc.MODE_AUTO, interp_state=linuxcnc.INTERP_PAUSED, paused=True) if name in PAUSED else {}
-        gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **paused})
+        gw_state._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **paused})
         controller_reads(current().stat, **paused)
         current().stat.axis_mask = 7
         gateway._jogs.rows.clear()
         gateway._jogs.failed.clear()
-        gw_link._cmd_lock, gateway._jog_leases = None, gateway._LeaseTable()
+        gw_link._cmd_lock, gw_state._jog_leases = None, jog_lease.LeaseTable()
         self.log = []
         gesture, done = self.client(), {}
 
@@ -152,9 +154,9 @@ class TestTheOrderOfArrival(_Right):
                 while gateway._jogs.rows and 0 in gateway._jogs.rows:
                     await asyncio.sleep(0.001)
             elif what == EXPIRY:
-                r = await gateway._expire_jog_lease(gateway._jog_leases.get((by.conn_key, 3)))
+                r = await gateway._expire_jog_lease(gw_state._jog_leases.get((by.conn_key, 3)))
             else:
-                gateway._write_right.set(gateway._receipt_right(by, what["cmd"]))
+                gw_state._write_right.set(gateway._receipt_right(by, what["cmd"]))
                 if "lease" in what:
                     gateway._receive_jog_lease(by.conn_key, what, shown_now())
                 r = await gateway.handle_command(what, by.armed, by.conn_key)
@@ -254,7 +256,7 @@ class TestPassedByAStop(_Right):
 
     def passed(self, msg, stop=STOP, before=()):
         async def arrive(what):
-            gateway._write_right.set(gateway._receipt_right(self.writer, what["cmd"]))
+            gw_state._write_right.set(gateway._receipt_right(self.writer, what["cmd"]))
             gateway._receive_jog_lease(self.ck, what, shown_now())
             return await gateway.handle_command(what, True, self.ck)
 
@@ -272,7 +274,7 @@ class TestPassedByAStop(_Right):
             first = await waits if waits else None
             await _settled()
             return first, reply
-        gw_link._cmd_lock, gateway._jog_leases = None, gateway._LeaseTable()
+        gw_link._cmd_lock, gw_state._jog_leases = None, jog_lease.LeaseTable()
         gateway._jogs.rows.clear()
         current().stat.axis_mask = 7
         return asyncio.run(go())
@@ -282,7 +284,7 @@ class TestPassedByAStop(_Right):
         for off, on, call, arg in (("machine_off", "machine_on", "state", linuxcnc.STATE_OFF),
                                    ("flood_off", "flood_on", "flood", linuxcnc.FLOOD_OFF),
                                    ("mist_off", "mist_on", "mist", linuxcnc.MIST_OFF)):
-            for cmd, error, went in ((off, None, [(call, (arg,))]), (on, gateway.STOP_FIRST_PRESS, [])):
+            for cmd, error, went in ((off, None, [(call, (arg,))]), (on, gw_state.STOP_FIRST_PRESS, [])):
                 with self.subTest(cmd=cmd):
                     reply, _stop = self.passed({"cmd": cmd})
                     self.assertEqual((reply["ok"], reply.get("error")), (error is None, error))
@@ -299,7 +301,7 @@ class TestPassedByAStop(_Right):
         """It waited behind a command of its own connection: a start received
         meanwhile is the newer one."""
         async def run(right, msg):
-            gateway._write_right.set(right)
+            gw_state._write_right.set(right)
             return await gateway.handle_command(msg, True, self.ck)
 
         async def go():
@@ -312,7 +314,7 @@ class TestPassedByAStop(_Right):
                     await asyncio.create_task(run(stop, STOP))
             return [r.get("error") for r in await asyncio.gather(*starts)]
         gw_link._cmd_lock = None
-        self.assertEqual(asyncio.run(go()), [gateway.STOP_CAME_FIRST, None])
+        self.assertEqual(asyncio.run(go()), [gw_state.STOP_CAME_FIRST, None])
         self.assertEqual(self.cmd.names(), ["spindle"])
 
     def test_a_change_of_one_axis_ends_its_whole_gesture(self):
@@ -321,12 +323,12 @@ class TestPassedByAStop(_Right):
         naming the old one is refused."""
         other = {"cmd": "jog_cont", "axis": 2, "vel": 1.0, "lease": 4}
         _none, reply = self.passed(None, CHANGE, before=(LEASED, {**JOG_Y, "lease": 3}, other))
-        self.assertEqual(reply, {"ok": False, "error": gateway.STOP_CAME_FIRST})
+        self.assertEqual(reply, {"ok": False, "error": gw_state.STOP_CAME_FIRST})
         self.assertEqual([a for _n, a, _k in self.cmd.calls], [(JS, 0, 0), (JS, 0, 1)])
         self.assertEqual(sorted(gateway._jogs.rows), [2])
 
         async def again():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             return await gateway.handle_command(LEASED, True, self.ck)
         gw_link._cmd_lock = None
         self.assertFalse(asyncio.run(again())["ok"])
@@ -347,12 +349,12 @@ class _Arrived(_Right):
         """The frames are received as listed and run in `order` (their places),
         from nothing booked; the replies by place."""
         gateway._jogs.rows.clear()
-        gateway._jog_leases, gw_link._cmd_lock = gateway._LeaseTable(), None
+        gw_state._jog_leases, gw_link._cmd_lock = jog_lease.LeaseTable(), None
         current().stat.axis_mask = 7
         self.cmd.calls.clear()
         replies = {}
         if status:
-            gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **status})
+            gw_state._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **status})
 
         async def go():
             rights = []
@@ -361,7 +363,7 @@ class _Arrived(_Right):
                 if "lease" in msg:
                     gateway._receive_jog_lease(self.ck, msg, shown_now())
             for i in order:
-                gateway._write_right.set(rights[i])
+                gw_state._write_right.set(rights[i])
                 replies[i] = await gateway.handle_command(frames[i], True, self.ck)
             await _settled()
         asyncio.run(go())
@@ -390,9 +392,9 @@ class TestTheQueueBehindAStop(_Arrived):
             with self.subTest(start=start, stop=stop):
                 # in MDI: not even the switch to MANUAL goes out
                 controller_reads(current().stat, task_mode=linuxcnc.MODE_MDI)
-                self.assertEqual(self.after_the_stop(start, stop), {"ok": False, "error": gateway.STOP_CAME_FIRST})
+                self.assertEqual(self.after_the_stop(start, stop), {"ok": False, "error": gw_state.STOP_CAME_FIRST})
                 self.assertEqual((self.cmd.calls, gateway._jogs.rows), ([], {}))
-                self.assertIsNone(gateway._jog_leases.get((self.ck, 3)), "its gesture is over")
+                self.assertIsNone(gw_state._jog_leases.get((self.ck, 3)), "its gesture is over")
 
     def test_every_axis_where_the_number_of_axes_is_not_read(self):
         """An axis no machine has names nothing: the stop is for every one."""
@@ -400,9 +402,9 @@ class TestTheQueueBehindAStop(_Arrived):
         for stop in ({"cmd": "jog_stop", "axis": 9}, {"cmd": "jog_stop_multi", "axes": [0] * 10}):
             for axis in (0, 8):
                 start = {"cmd": "jog_cont", "axis": axis, "vel": 5.0}
-                self.assertEqual(self.after_the_stop(start, stop)["error"], gateway.STOP_CAME_FIRST)
+                self.assertEqual(self.after_the_stop(start, stop)["error"], gw_state.STOP_CAME_FIRST)
         self.assertNotEqual(self.after_the_stop({"cmd": "jog_cont", "axis": 1, "vel": 5.0},
-                                                {"cmd": "jog_stop", "axis": 8}).get("error"), gateway.STOP_CAME_FIRST)
+                                                {"cmd": "jog_stop", "axis": 8}).get("error"), gw_state.STOP_CAME_FIRST)
 
     def test_what_goes_out_all_the_same(self):
         for start, stop, call in ((JOG_Y, STOP, "jog"), (JOG, {"cmd": "jog_stop_multi", "axes": []}, "jog"),
@@ -431,7 +433,7 @@ class TestTheQueueBehindAStop(_Arrived):
     def test_an_older_stop_takes_nothing_back(self):
         """Two connections' stops, the newer one first: the newer one counts."""
         a = self.run_in((2, 0, 1), STOP, JOG, STOPS)
-        self.assertEqual(a[1], {"ok": False, "error": gateway.STOP_CAME_FIRST})
+        self.assertEqual(a[1], {"ok": False, "error": gw_state.STOP_CAME_FIRST})
         self.assertEqual(self.cmd.calls, [])
 
     def test_one_stop_for_an_axis_named_twice(self):
@@ -455,7 +457,7 @@ class TestTheQueueBehindAStopAtTheLimit(_Arrived, _SL):
                 with self.subTest(start=start, stop=stop):
                     self.controller(task_mode=linuxcnc.MODE_MDI)
                     late, _stop = self.run_in((1, 0), start, stop)
-                    self.assertEqual(late, {"ok": False, "error": gateway.STOP_CAME_FIRST})
+                    self.assertEqual(late, {"ok": False, "error": gw_state.STOP_CAME_FIRST})
                     # no MANUAL, no joint mode, no step — and no record of one
                     self.assertEqual((self.cmd.calls, gateway._move_off, gateway._jogs.rows), ([], None, {}))
         self.controller()
@@ -471,17 +473,17 @@ class TestTheQueueBehindAStopAtTheLimit(_Arrived, _SL):
             with self.subTest(at=at):
                 self.motion = "teleop"
                 self.controller()
-                real = gateway._controller_read
+                real = gw_state._controller_read
 
                 def read(armed, at=at, real=real):
                     # the stop has its turn while this write asks its first question
                     if (gw_link._writing.mine if hasattr(gw_link._writing, "mine") else None) and \
                             self.cmd.names() == left:
-                        gateway._arrivals.jogs_stopped([0], gateway._arrivals.next())
+                        gw_state._arrivals.jogs_stopped([0], gw_state._arrivals.next())
                     return real(armed)
-                with mock.patch.object(gateway, "_controller_read", read):
+                with mock.patch.object(gw_state, "_controller_read", read):
                     reply = self.run_in((0,), LEASED)[0]
-                self.assertEqual(reply, {"ok": False, "error": gateway.STOP_CAME_FIRST})
+                self.assertEqual(reply, {"ok": False, "error": gw_state.STOP_CAME_FIRST})
                 self.assertEqual((self.cmd.names(), gateway._move_off), (left, None))
 
 
@@ -495,7 +497,7 @@ class TestTheQueueBehindAStopBeforeHoming(_Arrived):
         for start in (LEASED, {"cmd": "jog_incr", "axis": 0, "vel": 1.0, "distance": 1.0}):
             with self.subTest(start=start):
                 late, _stop = self.run_in((1, 0), start, STOP, homed=False)
-                self.assertEqual(late, {"ok": False, "error": gateway.STOP_CAME_FIRST})
+                self.assertEqual(late, {"ok": False, "error": gw_state.STOP_CAME_FIRST})
                 self.assertEqual(self.cmd.calls, [])
                 self.assertEqual(self.run_in((1, 0), start, {"cmd": "jog_stop", "axis": 1}, homed=False)[0], {"ok": True})
 
@@ -539,7 +541,7 @@ class TestInTheQueue(_Wire):
                 older, newer, jogs = self.play(stop)
                 self.assertFalse(older["ok"])
                 if stop is STOP:
-                    self.assertEqual(older["error"], gateway.STOP_CAME_FIRST)
+                    self.assertEqual(older["error"], gw_state.STOP_CAME_FIRST)
                 self.assertTrue(newer["ok"], newer)
                 self.assertEqual(jogs, [(JC, 0, 1, 6.0)])
 
@@ -661,7 +663,7 @@ class TestInTheQueue(_Wire):
                 lock.result(2)
                 self.assertTrue(self.answer(other, "stop")[0]["ok"])
                 older, newer = self.answer(ws, "older", "newer")
-                self.assertEqual((older["ok"], older["error"], newer["ok"]), (False, gateway.STOP_CAME_FIRST, True))
+                self.assertEqual((older["ok"], older["error"], newer["ok"]), (False, gw_state.STOP_CAME_FIRST, True))
                 self.assertEqual(self.writes(), [(JC, 0, 1, 6.0)])
 
     def test_switching_off_is_known_at_its_receipt(self):
@@ -692,7 +694,7 @@ class TestBesideSettingsWork(_Wire):
         with self.http() as http, self.page(http) as ws, http.websocket_connect("/ws") as other:
             other.send_json({"cmd": "hello", "session": "other"})
             self.until(other, lambda: any(c.session_id == "other" and not c.settings_work
-                                          for c in gateway._clients.values()))
+                                          for c in gw_state._clients.values()))
             c = self.client()
             for msg in first:
                 ws.send_json({**msg, "req_id": "first"})
@@ -805,7 +807,7 @@ class TestBesideSettingsWork(_Wire):
             c.settings_work[3] = asyncio.ensure_future(job.wait())
 
             def place(n):
-                gateway._write_right.set(arming.CommandRight(c, 0, None, True, n))
+                gw_state._write_right.set(arming.CommandRight(c, 0, None, True, n))
             place(stop_at if stop_at < 5 else 5)
             if stop_at < 5:
                 gateway._stop_came(c)
@@ -840,7 +842,7 @@ class TestBesideSettingsWork(_Wire):
             ws.send_json({**LEASED, "req_id": "start"})
             ws.send_json({**CHANGE, "req_id": "change"})
             self.until(ws, lambda: c.cmd_queue.qsize() == 2)
-            self.pump(ws, gateway._jog_leases.ttl + 0.15)
+            self.pump(ws, gw_state._jog_leases.ttl + 0.15)
             self.let.set()
             free()
             self.assertEqual([r["ok"] for r in self.answer(ws, "start", "change")], [False, False])
@@ -860,8 +862,8 @@ class TestBesideSettingsWork(_Wire):
             ws.send_json({**LEASED, "req_id": "early"})
             at = time.monotonic()
             self.waits(ws, c, "jog_cont")
-            self.pump(ws, gateway._jog_leases.ttl + 0.15)
-            self.assertGreater(time.monotonic() - at, gateway._jog_leases.ttl)
+            self.pump(ws, gw_state._jog_leases.ttl + 0.15)
+            self.assertGreater(time.monotonic() - at, gw_state._jog_leases.ttl)
             free()
             early, = self.answer(ws, "early")
             # the stop the gateway owes a lease that ran out passed it, waiting
@@ -871,7 +873,7 @@ class TestBesideSettingsWork(_Wire):
         with self.busy() as (ws, _other, c, free):
             ws.send_json({**LEASED, "req_id": "held"})
             self.waits(ws, c, "jog_cont")
-            self.pump(ws, gateway._jog_leases.ttl + 0.15, renew=[3])
+            self.pump(ws, gw_state._jog_leases.ttl + 0.15, renew=[3])
             free()
             self.assertTrue(self.answer(ws, "held")[0]["ok"])
             ws.send_json({"cmd": "jog_lease_end", "lease": 3})
@@ -1068,7 +1070,7 @@ class TestACallThatSentNothing(_Right):
         gateway._end_client_leases(self.ck, why="abort")                  # its arrival
         self.cmd.broken.add("abort")
         self.assertEqual(self.send({"cmd": "abort"}), {"ok": False, "error": gateway.NOT_SENT})
-        self.assertEqual([lz.key for lz in gateway._jog_leases.unsettled(("abort",))], [(self.ck, 1)],
+        self.assertEqual([lz.key for lz in gw_state._jog_leases.unsettled(("abort",))], [(self.ck, 1)],
                          "the lease's own timer still owes the stop")
         self.assertEqual(self.stopped(), ([(JS, 0, 0)], {}))
 
@@ -1108,8 +1110,8 @@ class TestACallThatSentNothing(_Right):
         with link_fixture.without_connection():
             self.assertEqual(self.act({"cmd": "estop"}), {"ok": False, "error": "LinuxCNC not connected"})
         self.assertEqual((self.hal, gateway._estop_hold), ([{"connected": False}], True))
-        self.assertEqual([lz.key for lz in gateway._jog_leases.unsettled(("estop",))], [(self.ck, 1)])
-        with mock.patch.object(gateway, "_unacked_trip", None), mock.patch.object(gateway, "_hb_life", gateway.HeartbeatLife(3)):
+        self.assertEqual([lz.key for lz in gw_state._jog_leases.unsettled(("estop",))], [(self.ck, 1)])
+        with mock.patch.object(gw_state, "_unacked_trip", None), mock.patch.object(gateway, "_hb_life", gateway.HeartbeatLife(3)):
             r = self.act({"cmd": "estop_reset"})
         self.assertFalse(gateway._estop_hold, r)
 
@@ -1165,14 +1167,14 @@ class TestEveryStopHasItsThread(_Right):
     def going_out(self, stop, running_program=False):
         """The calls `stop()` makes with every common thread taken."""
         over = dict(task_mode=linuxcnc.MODE_AUTO, interp_state=linuxcnc.INTERP_WAITING) if running_program else {}
-        gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **over})
+        gw_state._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **over})
         controller_reads(current().stat, **over)
-        gw_link._cmd_lock, gateway._jog_leases = None, gateway._LeaseTable()
+        gw_link._cmd_lock, gw_state._jog_leases = None, jog_lease.LeaseTable()
         gateway._jogs.rows.clear()
         free = threading.Event()
 
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             if not running_program:
                 gateway._receive_jog_lease(self.ck, LEASED, shown_now())
                 self.assertTrue((await gateway.handle_command(LEASED, True, self.ck))["ok"])
@@ -1193,7 +1195,7 @@ class TestEveryStopHasItsThread(_Right):
             return lambda: gateway.handle_command(msg, False, self.ck)
 
         async def expiry():
-            await gateway._expire_jog_lease(gateway._jog_leases.get((self.ck, 3)))
+            await gateway._expire_jog_lease(gw_state._jog_leases.get((self.ck, 3)))
 
         async def disarm():
             gateway._revoke(self.writer, "disarm")
@@ -1258,14 +1260,14 @@ class TestEveryStopHasItsThread(_Right):
                   dict(interp_state=linuxcnc.INTERP_READING, task_mode=linuxcnc.MODE_AUTO),
                   dict(interp_state=linuxcnc.INTERP_PAUSED, paused=True, task_mode=linuxcnc.MODE_AUTO)]
         for over in states:
-            gateway._shared_status = _payload(**over)
+            gw_state._shared_status = _payload(**over)
             for cmd in sorted(gateway._WS_STOP_CMDS):
                 got = set()
                 for mask in range(2 ** len(gateway._NO_DECL_FACTS)):
                     # a fact that names axes says none or one, every other no or yes
                     facts = {k: ("AC" if mask >> i & 1 else "") if k == "table_axes" else bool(mask >> i & 1)
                              for i, k in enumerate(gateway._NO_DECL_FACTS)}
-                    got.add(gateway.check_command(cmd, gateway._live_policy_state(True, facts)))
+                    got.add(gateway.check_command(cmd, gw_state._live_policy_state(True, facts)))
                 with self.subTest(cmd=cmd, state=over):
                     self.assertEqual(len(got), 1, got)
 
@@ -1298,15 +1300,15 @@ class TestEveryStopHasItsThread(_Right):
         for name, axes in cases.items():
             with self.subTest(name), link_fixture.unread(LINK_FACTS), \
                     mock.patch.object(gateway.linuxcnc, "ini", Ini):
-                gateway._shared_status = _payload(inpos=True, current_vel=0.0)
-                gw_link._cmd_lock, gateway._jog_leases = None, gateway._LeaseTable()
+                gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
+                gw_link._cmd_lock, gw_state._jog_leases = None, jog_lease.LeaseTable()
                 gateway._jogs.rows.clear()
                 self.cmd.calls.clear()
 
                 def send(msg):
                     gateway._receive_jog_lease(self.ck, msg, shown_now())
                     if name == "expired" and msg is not LEASED:
-                        gateway._jog_leases.get((self.ck, 3)).deadline = time.monotonic() - 0.001
+                        gw_state._jog_leases.get((self.ck, 3)).deadline = time.monotonic() - 0.001
                     gw_link._cmd_lock = None
                     return asyncio.run(gateway.handle_command(msg, True, self.ck))
                 self.assertTrue(send(LEASED)["ok"])
@@ -1349,7 +1351,7 @@ class TestEveryStopHasItsThread(_Right):
                 with self.subTest(error=error, declared=declared, cmd=msg["cmd"]), \
                         link_fixture.unread(LINK_FACTS), \
                         mock.patch.object(gateway.linuxcnc, "ini", Ini):
-                    gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+                    gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
                     gw_link._cmd_lock = None
                     gateway._jogs.rows.clear()
                     self.cmd.calls.clear()
@@ -1398,7 +1400,7 @@ class TestEveryStopHasItsThread(_Right):
                 with self.subTest(declared=declared, fails=fails, cmd=msg["cmd"], vel=msg.get("vel")), \
                         link_fixture.unread(LINK_FACTS), \
                         mock.patch.object(gateway.linuxcnc, "ini", Ini):
-                    gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+                    gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
                     gw_link._cmd_lock = None
                     gateway._jogs.rows.clear()
                     self.cmd.calls.clear()
@@ -1454,20 +1456,20 @@ class TestTheMarksOfAStop(_Arrived):
     def test_received_before_the_stop_it_does_not_go_out(self):
         faster = {"cmd": "spindle_increase"}
         for start, stop, state, why in (
-                (FWD, OFF, self.AT_REST, gateway.STOP_FIRST_PRESS),
-                (faster, OFF, self.AT_REST, gateway.STOP_FIRST_PRESS),
-                (MDI, OFF, self.AT_REST, gateway.STOP_FIRST_PRESS),
-                (self.MACRO, OFF, self.AT_REST, gateway.STOP_FIRST_PRESS),
-                (MDI, PAUSE, self.AT_REST, gateway.STOP_FIRST_PRESS),
-                (RESUME, PAUSE, self.IN_PAUSE, gateway.STOP_FIRST_PRESS),
-                (STEP, PAUSE, self.IN_PAUSE, gateway.STOP_FIRST_PRESS),
-                (RESUME, OFF, self.IN_PAUSE, gateway.STOP_FIRST_PRESS),
-                (RESUME, self.MACHINE_OFF, self.IN_PAUSE, gateway.OFF_CAME_FIRST),
-                (STEP, self.MACHINE_OFF, self.IN_PAUSE, gateway.OFF_CAME_FIRST),
-                (FWD, self.MACHINE_OFF, self.AT_REST, gateway.OFF_CAME_FIRST),
-                (faster, self.MACHINE_OFF, self.AT_REST, gateway.OFF_CAME_FIRST),
-                (MDI, self.MACHINE_OFF, self.AT_REST, gateway.OFF_CAME_FIRST),
-                (self.ON, self.MACHINE_OFF, self.IS_OFF, gateway.OFF_CAME_FIRST)):
+                (FWD, OFF, self.AT_REST, gw_state.STOP_FIRST_PRESS),
+                (faster, OFF, self.AT_REST, gw_state.STOP_FIRST_PRESS),
+                (MDI, OFF, self.AT_REST, gw_state.STOP_FIRST_PRESS),
+                (self.MACRO, OFF, self.AT_REST, gw_state.STOP_FIRST_PRESS),
+                (MDI, PAUSE, self.AT_REST, gw_state.STOP_FIRST_PRESS),
+                (RESUME, PAUSE, self.IN_PAUSE, gw_state.STOP_FIRST_PRESS),
+                (STEP, PAUSE, self.IN_PAUSE, gw_state.STOP_FIRST_PRESS),
+                (RESUME, OFF, self.IN_PAUSE, gw_state.STOP_FIRST_PRESS),
+                (RESUME, self.MACHINE_OFF, self.IN_PAUSE, gw_state.OFF_CAME_FIRST),
+                (STEP, self.MACHINE_OFF, self.IN_PAUSE, gw_state.OFF_CAME_FIRST),
+                (FWD, self.MACHINE_OFF, self.AT_REST, gw_state.OFF_CAME_FIRST),
+                (faster, self.MACHINE_OFF, self.AT_REST, gw_state.OFF_CAME_FIRST),
+                (MDI, self.MACHINE_OFF, self.AT_REST, gw_state.OFF_CAME_FIRST),
+                (self.ON, self.MACHINE_OFF, self.IS_OFF, gw_state.OFF_CAME_FIRST)):
             with self.subTest(start=start, stop=stop):
                 (late, _stop), wrote = self.in_order((1, 0), start, stop, state)
                 self.assertEqual((late, wrote), ({"ok": False, "error": why}, []))
@@ -1506,9 +1508,9 @@ class TestTheMarksOfAStop(_Arrived):
                 # in MDI: not even the switch to MANUAL goes out
                 controller_reads(current().stat, task_mode=linuxcnc.MODE_MDI)
                 late, off = self.run_in((1, 0), start, self.MACHINE_OFF)
-                self.assertEqual((late, off["ok"]), ({"ok": False, "error": gateway.OFF_CAME_FIRST}, True))
+                self.assertEqual((late, off["ok"]), ({"ok": False, "error": gw_state.OFF_CAME_FIRST}, True))
                 self.assertEqual([(n, a) for n, a, _k in self.cmd.calls], [("state", (linuxcnc.STATE_OFF,))])
-                self.assertIsNone(gateway._jog_leases.get((self.ck, 3)), "its gesture is over")
+                self.assertIsNone(gw_state._jog_leases.get((self.ck, 3)), "its gesture is over")
                 controller_reads(current().stat)
                 self.assertTrue(self.run_in((0, 1), start, self.MACHINE_OFF)[0]["ok"], "in its turn")
 
@@ -1528,22 +1530,22 @@ class TestTheMarksOfAStop(_Arrived):
                                        ((1, 0), off, self.MACHINE_OFF, True), ((1, 0), method, self.MACHINE_OFF, True),
                                        ((1, 0), on, PAUSE, True), ((1, 0), on, OFF, True)):
             with self.subTest(order=order, msg=msg, stop=stop), \
-                    mock.patch.object(gateway, "_hal_write", side_effect=write) as sent:
-                gateway._comp_open = gateway._comp_owed = None
+                    mock.patch.object(gw_state, "_hal_write", side_effect=write) as sent:
+                gw_state._comp_open = gw_state._comp_owed = None
                 reader.snapshot(**COMP_OFF)
                 controller_reads(current().stat, **self.AT_REST)
                 reply = self.run_in(order, msg, stop, **self.AT_REST)[0]
                 self.assertEqual((reply["ok"], sent.call_count), (went, int(went)), reply)
                 if not went:
-                    self.assertEqual(reply["error"], gateway.OFF_CAME_FIRST)
+                    self.assertEqual(reply["error"], gw_state.OFF_CAME_FIRST)
 
     def test_a_change_behind_the_off_still_stops(self):
         controller_reads(current().stat)
         began, change, off = self.run_in((0, 2, 1), LEASED, CHANGE, self.MACHINE_OFF)
-        self.assertEqual((began["ok"], off["ok"], change), (True, True, {"ok": False, "error": gateway.OFF_CAME_FIRST}))
+        self.assertEqual((began["ok"], off["ok"], change), (True, True, {"ok": False, "error": gw_state.OFF_CAME_FIRST}))
         self.assertEqual([(n, a[0]) for n, a, _k in self.cmd.calls],
                          [("jog", JC), ("state", linuxcnc.STATE_OFF), ("jog", JS)])
-        self.assertEqual((gateway._jogs.rows, gateway._jog_leases.get((self.ck, 3))), ({}, None))
+        self.assertEqual((gateway._jogs.rows, gw_state._jog_leases.get((self.ck, 3))), ({}, None))
 
     def test_a_refused_stop_counts_a_refused_off_does_not(self):
         """Who pressed Stop meant to stop: the program that owns the spindle
@@ -1552,7 +1554,7 @@ class TestTheMarksOfAStop(_Arrived):
         controller_reads(current().stat, **self.IN_PAUSE)
         late, stop = self.run_in((1, 0), RESUME, OFF, **self.IN_PAUSE)
         self.assertFalse(stop["ok"], "the program owns the spindle")
-        self.assertEqual(late, {"ok": False, "error": gateway.STOP_FIRST_PRESS})
+        self.assertEqual(late, {"ok": False, "error": gw_state.STOP_FIRST_PRESS})
         controller_reads(current().stat, **self.IS_OFF)
         real = gateway._cmd_blocking
 
@@ -1566,7 +1568,7 @@ class TestTheMarksOfAStop(_Arrived):
         async def worded(*a):              # as the dispatcher does
             try:
                 return await handle(*a)
-            except gateway._WriteRefused as refused:
+            except gw_state._WriteRefused as refused:
                 return {"ok": False, "error": str(refused)}
         with mock.patch.object(gateway, "_cmd_blocking", refuses_off), mock.patch.object(gateway, "handle_command", worded):
             for start, state in ((self.ON, self.IS_OFF), (FWD, self.AT_REST), (JOG, {}), (self.HOME_ALL, {})):
@@ -1578,21 +1580,21 @@ class TestTheMarksOfAStop(_Arrived):
         """The read job's lines set nothing going; a program start's are held
         with the start."""
         job = types.SimpleNamespace(owns=lambda name, args: args == ("(own)",))
-        gateway._arrivals.stopped("program", gateway._arrivals.next())
+        gw_state._arrivals.stopped("program", gw_state._arrivals.next())
         older = 0
         starts_it = [(cmd, "(own)", True) for cmd in ("cycle_start", "auto_run", "auto_step", "cycle_resume")]
         for cmd, line, held in (("mdi", "(own)", False), ("mdi", "G0 X1", True), *starts_it):
             right = arming.CommandRight(None, 0, None, True, older, cmd)
             with self.subTest(cmd=cmd, line=line):
-                self.assertEqual(gateway._arrivals.held_back(
-                    right, gateway._stop_marks(right, ("mdi", line), job)) is not None, held)
+                self.assertEqual(gw_state._arrivals.held_back(
+                    right, gw_state._stop_marks(right, ("mdi", line), job)) is not None, held)
         for cmd in ("jog_cont", "jog_cont_multi", "jog_incr", "jog_incr_multi", "jog_change", "home", "home_all"):
             right = arming.CommandRight(None, 0, None, True, older, cmd)
             for call in (("require_armed",), ("mode", linuxcnc.MODE_MANUAL), ("teleop_enable", 1), ("jog", JC, 0, 0, 5.0)):
-                self.assertEqual(gateway._stop_marks(right, call, None), {"power"}, "at every write of it")
+                self.assertEqual(gw_state._stop_marks(right, call, None), {"power"}, "at every write of it")
         reset = arming.CommandRight(None, 0, None, True, older, "estop_reset")
         for state, marks in ((linuxcnc.STATE_ESTOP_RESET, set()), (linuxcnc.STATE_ON, {"power"})):
-            self.assertEqual(gateway._stop_marks(reset, ("state", state), None), marks)
+            self.assertEqual(gw_state._stop_marks(reset, ("state", state), None), marks)
 
 
 class TestTwoPagesAtTheLock(_Wire):
@@ -1616,8 +1618,8 @@ class TestTwoPagesAtTheLock(_Wire):
                 setattr(st, k, v)
 
             def adopted():
-                pol = gateway._live_policy_state(True)
-                return (gateway._shared_status.enabled == st.enabled
+                pol = gw_state._live_policy_state(True)
+                return (gw_state._shared_status.enabled == st.enabled
                         and (not st.paused or pol.is_paused) and pol.is_running == (
                             st.interp_state == linuxcnc.INTERP_READING))
             self.until(a, adopted)
@@ -1660,7 +1662,7 @@ class TestTwoPagesAtTheLock(_Wire):
                               lambda *_a: {})
         # the line before it had not gone out either: it read its macro files
         # (REMAP, the called routines) with the door open, and the stop passed (3b-3)
-        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (False, True, False, gateway.STOP_FIRST_PRESS))
+        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (False, True, False, gw_state.STOP_FIRST_PRESS))
         self.assertEqual([a for n, a, _k in self.cmd.calls if n == "mdi"], [])
 
     def test_a_program_that_goes_on(self):
@@ -1672,7 +1674,7 @@ class TestTwoPagesAtTheLock(_Wire):
             return {"paused": not on, "interp_state": linuxcnc.INTERP_READING if on else linuxcnc.INTERP_PAUSED}
         x, m, s = self.triple(RESUME, RESUME, PAUSE, dict(
             task_mode=linuxcnc.MODE_AUTO, interp_state=linuxcnc.INTERP_PAUSED, paused=True), follow)
-        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gateway.STOP_FIRST_PRESS))
+        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gw_state.STOP_FIRST_PRESS))
 
     def test_off_and_on_again(self):
         """Codex R771 MT-I248: the other page's Off and On between — what was
@@ -1691,7 +1693,7 @@ class TestTwoPagesAtTheLock(_Wire):
                 mode = linuxcnc.MODE_MDI if call == "mdi" else linuxcnc.MODE_MANUAL
                 x, m, s = self.triple(OVERRIDE, old, {"cmd": "machine_off"},
                                       dict(enabled=True, task_state=linuxcnc.STATE_ON, task_mode=mode), follow, then_on=True)
-                self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gateway.OFF_CAME_FIRST))
+                self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gw_state.OFF_CAME_FIRST))
                 self.assertEqual([(n, a) for n, a, _k in self.cmd.calls if n in ("state", call)],
                                  [("state", (linuxcnc.STATE_OFF,)), ("state", (linuxcnc.STATE_ON,))])
 
@@ -1700,5 +1702,5 @@ class TestTwoPagesAtTheLock(_Wire):
             return {} if name != "state" else {"task_state": args[0], "enabled": args[0] == linuxcnc.STATE_ON}
         x, m, s = self.triple({"cmd": "machine_on"}, {"cmd": "machine_on"}, {"cmd": "machine_off"},
                               dict(enabled=False, task_state=linuxcnc.STATE_OFF), follow)
-        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gateway.OFF_CAME_FIRST))
+        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gw_state.OFF_CAME_FIRST))
         self.assertEqual([a[0] for n, a, _k in self.cmd.calls if n == "state"], [linuxcnc.STATE_ON, linuxcnc.STATE_OFF])

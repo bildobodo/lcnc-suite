@@ -14,6 +14,7 @@ from pathlib import Path
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, INTERP_READING, MODE_AUTO  # noqa: E402
 from linuxcnc import MODE_MANUAL, MODE_MDI  # noqa: E402
@@ -207,7 +208,7 @@ class TestProgramStartSync(unittest.TestCase):
         current().stat.task_mode = MODE_AUTO
         payload = td._payload(interp_state=INTERP_PAUSED, is_paused=True, is_running=True, task_mode=MODE_AUTO)
         for cmd in ("auto_step", "cycle_resume"):
-            gateway._shared_status = payload
+            gw_state._shared_status = payload
             td._run(gateway.handle_command({"cmd": cmd}, True, self.key))
         self.assertEqual(self.toolsetter_mdis(), [])
 
@@ -381,7 +382,7 @@ class TestGetProbeVarsRemoved(unittest.TestCase):
             def find(self, section, var):
                 return "m.var" if (section, var) == ("RS274NGC", "PARAMETER_FILE") else None
         current().stat.ini_filename = ini   # the test's own stat (connect_fake above)
-        gateway._shared_status = td._payload()
+        gw_state._shared_status = td._payload()
         with unittest.mock.patch.object(gateway.linuxcnc, "ini", _Ini, create=True):
             r = td._run(gateway.handle_command({"cmd": "get_probe_vars", "vars": [3102]}, True))
         self.assertFalse(r["ok"], r)

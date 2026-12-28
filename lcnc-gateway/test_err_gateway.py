@@ -21,6 +21,7 @@ import linuxcnc  # noqa: E402
 import err_client as ec  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 from cal_runs import DrainRequest  # noqa: E402
 import link_fixture  # noqa: E402
@@ -65,7 +66,7 @@ class TestWriteAdmission(unittest.TestCase):
     def test_refused_at_the_entry_nothing_written(self):
         conn = self.install(_Source(ec.WRITES_PAUSED))
         with mock.patch.object(gateway._trace, "emit") as said:
-            with self.assertRaises(gateway._WriteRefused) as e:
+            with self.assertRaises(gw_state._WriteRefused) as e:
                 _run(gateway._cmd_blocking(gw_link._link, gateway.op(linuxcnc.command.abort), wait=None))
         self.assertEqual(str(e.exception), ec.WRITES_PAUSED)
         self.assertEqual(conn.cmd.serial, 0)
@@ -78,7 +79,7 @@ class TestWriteAdmission(unittest.TestCase):
         src = _Source(None, ec.WRITES_PAUSED)
         conn = self.install(src)
         with mock.patch.object(gateway._trace, "emit") as said:
-            with self.assertRaises(gateway._WriteRefused):
+            with self.assertRaises(gw_state._WriteRefused):
                 _run(gateway._cmd_blocking(gw_link._link, gateway.op(linuxcnc.command.abort), wait=None))
         self.assertEqual(conn.cmd.serial, 0)
         self.assertEqual(src.asked, 2)
@@ -92,7 +93,7 @@ class TestWriteAdmission(unittest.TestCase):
 
     def test_a_link_without_a_source_is_refused(self):
         conn = self.install(object())
-        with self.assertRaises(gateway._WriteRefused):
+        with self.assertRaises(gw_state._WriteRefused):
             _run(gateway._cmd_blocking(gw_link._link, gateway.op(linuxcnc.command.abort), wait=None))
         self.assertEqual(conn.cmd.serial, 0)
 
@@ -114,7 +115,7 @@ class TestWriteAdmission(unittest.TestCase):
     def test_an_ordinary_command_is_refused_with_the_reason(self):
         conn = self.install(_Source(ec.WRITES_PAUSED))
         with mock.patch.object(gateway, "_cmd_blocking", wraps=gateway._cmd_blocking):
-            with self.assertRaises(gateway._WriteRefused):
+            with self.assertRaises(gw_state._WriteRefused):
                 _run(gateway._cmd_blocking(gw_link._link, gateway.op(linuxcnc.command.feedrate, 1.0), wait=None))
         self.assertEqual(conn.cmd.serial, 0)
 
@@ -138,9 +139,9 @@ class TestLossConsequences(unittest.TestCase):
         cal = mock.Mock()
         ledger = mock.Mock()
         ledger.book.return_value = 7
-        notices = gateway._err_notes.words.copy()
-        self.addCleanup(lambda: (gateway._err_notes.words.clear(), gateway._err_notes.words.extend(notices)))
-        gateway._err_notes.words.clear()
+        notices = gw_state._err_notes.words.copy()
+        self.addCleanup(lambda: (gw_state._err_notes.words.clear(), gw_state._err_notes.words.extend(notices)))
+        gw_state._err_notes.words.clear()
         with mock.patch.object(gateway, "_cal_drains", [drain_req]), \
                 mock.patch.object(gateway, "_coord_drains", [coord_drain]), \
                 mock.patch.object(gateway, "_coord_reads", [read]), \
@@ -153,7 +154,7 @@ class TestLossConsequences(unittest.TestCase):
         self.assertTrue(read.lost)
         cal.note_messages_lost.assert_called_once()
         self.assertEqual(ledger.book.call_args.args[0], gateway._cb.ALL)
-        self.assertEqual(list(gateway._err_notes.words), [], "the words are the episode's (on_notice), not the act's")
+        self.assertEqual(list(gw_state._err_notes.words), [], "the words are the episode's (on_notice), not the act's")
 
     def test_a_failing_step_never_spares_the_others(self):
         """Codex R536 MT-I68: the ALL booking fails — the drains, the reads
@@ -306,12 +307,12 @@ class TestLossConsequences(unittest.TestCase):
         self.assertIsNone(r.src.owed)
 
     def test_an_episode_notice_reaches_the_message_center(self):
-        notices = gateway._err_notes.words.copy()
-        self.addCleanup(lambda: (gateway._err_notes.words.clear(), gateway._err_notes.words.extend(notices)))
-        gateway._err_notes.words.clear()
+        notices = gw_state._err_notes.words.copy()
+        self.addCleanup(lambda: (gw_state._err_notes.words.clear(), gw_state._err_notes.words.extend(notices)))
+        gw_state._err_notes.words.clear()
         gateway._err_on_notice("Messages lost (45 in 17–137) in all")
         said = (11, "Message reader: Messages lost (45 in 17–137) in all")
-        self.assertEqual(list(gateway._err_notes.words), [said])
+        self.assertEqual(list(gw_state._err_notes.words), [said])
         self.assertEqual(gateway._take_messages([(12, "from LinuxCNC")])[0], [(12, "from LinuxCNC"), said])
         self.assertEqual(gateway._take_messages([])[0], [], "said once")
 
@@ -346,7 +347,7 @@ class TestEveryConsumerMustComplete(unittest.TestCase):
         self.assertIn(consumer, proof)
         self.assertTrue(any(w.startswith(ec.UNSECURED) for w in r.losses), r.losses)
         self.assertFalse(r.src.released, "a new boundary before the next release")
-        self.assertEqual(gateway._err_notes.failed, [], "read once by the settle")
+        self.assertEqual(gw_state._err_notes.failed, [], "read once by the settle")
 
     def coord(self, link, batch, **patches):
         with mock.patch.object(gateway, "_coord_observe", patches.get("observe", mock.Mock())), \

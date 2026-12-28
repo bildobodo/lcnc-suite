@@ -28,6 +28,7 @@ linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current, without_connection  # noqa: E402
 from command_policy import NOT_ARMED, STATE_UNKNOWN  # noqa: E402
@@ -151,7 +152,7 @@ class TestWsToolEditsReadTheCurrentWriter(_Admission):
         }
 
     def run_edit(self, msg, during_read):
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         gw_link._cmd_lock = None
         replies, writes = [], []
 
@@ -188,10 +189,10 @@ class TestWsToolEditsReadTheCurrentWriter(_Admission):
 
     def test_a_disconnect_while_the_table_is_read_writes_nothing(self):
         def gone():
-            gateway._clients.pop(901, None)
+            gw_state._clients.pop(901, None)
         replies, writes = self.run_edit(self.MSGS["save_tool"], gone)
         self.assertEqual(writes, [])
-        self.assertIn(gateway.CONN_UNKNOWN, replies[-1]["error"])
+        self.assertIn(gw_state.CONN_UNKNOWN, replies[-1]["error"])
 
     def test_control_an_armed_writer_writes(self):
         for cmd, msg in self.MSGS.items():
@@ -248,7 +249,7 @@ class TestAnAdmittedPersistEndsUnderItsLock(_Admission):
             real_write(str(table), _row(0.))
             load_into(current().stat, table)   # LinuxCNC holds it: the edit's basis is proven (MT-TF1)
             nonrandom(self)
-            gateway._shared_status = _payload()
+            gw_state._shared_status = _payload()
 
             def reply(_client, msg):   # into the outbox (central Abort, R506)
                 order.append("reply")
@@ -352,7 +353,7 @@ class TestSettingsDecideInsideTheStoreLock(_Admission):
                 try:
                     await until(entered)
                     if disconnect:
-                        gateway._clients.pop(901)
+                        gw_state._clients.pop(901)
                     elif not retain_arm:
                         self.writer.armed = False
                 finally:

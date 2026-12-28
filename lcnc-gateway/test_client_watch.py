@@ -15,6 +15,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 from test_last_screen import _Screens  # noqa: E402
 from ws_fanout import ClientState  # noqa: E402
@@ -23,7 +24,7 @@ from ws_fanout import ClientState  # noqa: E402
 class TestASilentScreen(_Screens):
     def armed(self, hidden=False):
         ws = self.screen()
-        c = list(gateway._clients.values())[-1]
+        c = list(gw_state._clients.values())[-1]
         ws.send_json({"cmd": "heartbeat"})
         ws.send_json({"cmd": "arm", "armed": True})
         if hidden:
@@ -35,7 +36,7 @@ class TestASilentScreen(_Screens):
         """The status poll gives nothing new, or this process' status sends
         wait — from now on."""
         if what == "poll":
-            return mock.patch.multiple(gateway, _published=None, _status_event=None, _start_status_poller=lambda: None)
+            return link_fixture.replaced(_published=None, _status_event=None, _start_status_poller=lambda: None)
         if what == "send":
             async def waits(*_a, **_k):
                 await asyncio.sleep(30)
@@ -59,7 +60,7 @@ class TestASilentScreen(_Screens):
         (told,) = self.h.tags("safety.hb_stall_disarmed")
         self.assertGreater(told["hb_age_ms"], self.LIMIT * 1000)
         if other is not None:
-            (watcher,) = [x for x in gateway._clients.values() if x is not c]
+            (watcher,) = [x for x in gw_state._clients.values() if x is not c]
             self.assertIsNone(watcher.ending, "who gives its sign is not touched")
 
     @staticmethod
@@ -81,8 +82,8 @@ class TestASilentScreen(_Screens):
         for what in ("nothing", "poll"):
             with self.subTest(stands=what):
                 ws = self.screen()
-                self.until(lambda: next(iter(gateway._clients.values())).reader_live)
-                (c,) = gateway._clients.values()
+                self.until(lambda: next(iter(gw_state._clients.values())).reader_live)
+                (c,) = gw_state._clients.values()
                 with self.stands(what):
                     last = self.alive(ws, seconds=0.2)
                     self.until(lambda: c.ending is not None)
@@ -90,14 +91,14 @@ class TestASilentScreen(_Screens):
                     self.assertEqual(c.ending, "heartbeat timeout")
                     self.assertIn(b"Heartbeat timeout", self.said(ws), "it was told the close")
                     ws.close()               # a silent page answers no close: its socket ends
-                    self.until(lambda: not gateway._clients)
+                    self.until(lambda: not gw_state._clients)
 
     def test_one_whose_page_answers_nothing_goes_too(self):
         """Its page neither answers the close nor ends the socket."""
         for what, hidden in (("nothing", False), ("nothing", True), ("poll", False), ("poll", True)):
             with self.subTest(stands=what, hidden=hidden):
                 ws = self.screen()
-                (c,) = gateway._clients.values()
+                (c,) = gw_state._clients.values()
                 ws.send_json({"cmd": "tab_visibility", "hidden": hidden, "epoch": 1})
                 self.until(lambda: c.reader_live and c.hidden == hidden)
                 time.sleep(0.05)
@@ -105,7 +106,7 @@ class TestASilentScreen(_Screens):
                 with self.stands(what):
                     self.alive(ws, seconds=0.2)
                     self.until(lambda: c.ending is not None)
-                    self.until(lambda: not gateway._clients, seconds=2)   # not the library's 20 s
+                    self.until(lambda: not gw_state._clients, seconds=2)   # not the library's 20 s
                 self.assertEqual([t for t, _f in self.h.events[told:] if t.startswith("ws.") and t != "ws.conn.viewer_init"],
                                  ["ws.disconnect"], "no send of it fails meanwhile")
 
@@ -122,7 +123,7 @@ class TestASilentScreen(_Screens):
         with mock.patch.object(gw_link, "current_link", lambda: None), mock.patch.object(gateway, "try_connect_lcnc", slow):
             ws = self.screen()
             self.until(began.is_set)
-            (c,) = gateway._clients.values()
+            (c,) = gw_state._clients.values()
             self.alive(ws, seconds=self.LIMIT * 2.5)
             self.assertEqual((c.reader_live, c.ending, c.silent_since), (False, None, None))
             gate.set()
@@ -166,7 +167,7 @@ for _hidden in (False, True):            # a gateway of its own each: a silent l
 class TestOneLook(unittest.TestCase):
     def setUp(self):
         link_fixture.connect_fake(self)
-        self.enterContext(mock.patch.dict(gateway._clients, {}, clear=True))
+        self.enterContext(mock.patch.dict(gw_state._clients, {}, clear=True))
         self.ended = []
         self.enterContext(mock.patch.object(gateway, "_disarm_silent", lambda cid, _c: self.ended.append(cid)))
 
@@ -175,7 +176,7 @@ class TestOneLook(unittest.TestCase):
         c.reader_live = True
         for k, v in over.items():
             setattr(c, k, v)
-        gateway._clients[cid] = c
+        gw_state._clients[cid] = c
         return c
 
     def test_the_second_in_a_row_ends_it(self):

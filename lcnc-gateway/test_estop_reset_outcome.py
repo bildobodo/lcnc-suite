@@ -21,6 +21,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_ws_command_worker import _Harness, _arm, _drain, _is_reply  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -175,8 +176,8 @@ class TestTheHandler(unittest.TestCase):
             waits.set()                    # written: the handler waits for what the controller shows
             return await real(*a)
         # (nothing of the test before: its status, its publication, its loop's event)
-        with _Harness() as h, patch.object(gateway, "_shared_status", None), patch.object(gateway, "_published", None), \
-                patch.object(gateway, "_status_event", None), patch.object(gateway, "_estop_reset_outcome", outcome):
+        with _Harness() as h, patch.object(gw_state, "_shared_status", None), patch.object(gw_state, "_published", None), \
+                patch.object(gw_state, "_status_event", None), patch.object(gateway, "_estop_reset_outcome", outcome):
             stat = current().stat
             stat.task_state, stat.estop, stat.enabled = ESTOP, 1, False
             stat.echo_serial_number = 10 ** 6          # the controller took every write

@@ -33,6 +33,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import lcnc_trace  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import using  # noqa: E402
@@ -225,7 +226,7 @@ class TestSlowHandlerKeepsHeartbeats(unittest.TestCase):
                         if f.get("type") in STATUS_FAMILY and "armed" in f:
                             self.assertTrue(f["armed"], "client was disarmed during the slow handler")
                     age = client.portal.call(
-                        lambda: time.monotonic() - next(iter(gateway._clients.values())).last_hb_mono)
+                        lambda: time.monotonic() - next(iter(gw_state._clients.values())).last_hb_mono)
                     self.assertLess(age, 1.0)
             self.assertEqual(h.tags("safety.hb_stall_disarmed"), [])
             slow_ev = h.tags("ws.command_slow")
@@ -1013,7 +1014,7 @@ class TestOrphanHandOff(unittest.TestCase):
                 stand_in, received = _stand_in(h._orig[2], {"jog_stop"}, ev, log), {}
 
                 async def handle(msg, armed, conn_key=None):
-                    received[msg.get("req_id")] = gateway._write_right.get().received
+                    received[msg.get("req_id")] = gw_state._write_right.get().received
                     return await stand_in(msg, armed, conn_key)
                 gateway.handle_command = handle
                 with client.websocket_connect("/ws") as ws:
@@ -1147,7 +1148,7 @@ class TestNoSocketWaitInAStopsPath(unittest.TestCase):
 
 
 def _by_session(session):
-    (c,) = [c for c in gateway._clients.values() if c.session_id == session]
+    (c,) = [c for c in gw_state._clients.values() if c.session_id == session]
     return c
 
 

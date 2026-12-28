@@ -21,6 +21,7 @@ import command_lock  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 import rfl_spindle  # noqa: E402
 import test_start_coord as start  # noqa: E402
@@ -80,7 +81,7 @@ class _Spin(start._StartCoord):
         self.book = gateway.SpindleBook()
         for target, name, value in ((gateway, "_rfl_spindles", self.book), (gateway, "_stop_lane", gateway._StopLaneState()),
                                     (rfl_spindle, "GRACE_S", self.GRACE), (gateway, "_rfl_status", None),
-                                    (gateway, "_shared_status", _payload(task_mode=linuxcnc.MODE_MANUAL))):
+                                    (gw_state, "_shared_status", _payload(task_mode=linuxcnc.MODE_MANUAL))):
             p = mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -112,7 +113,7 @@ class _Spin(start._StartCoord):
         for `after` seconds. What the way answered (None: cancelled)."""
         begin = self.prepare(way)
         self.sent.clear()
-        gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MANUAL)
+        gw_state._shared_status = _payload(task_mode=linuxcnc.MODE_MANUAL)
 
         async def body():
             task = asyncio.ensure_future(begin())
@@ -149,7 +150,7 @@ class _Spin(start._StartCoord):
     def _mode_refuses(self, real):
         async def set_mode(mode, *a, **k):
             if mode == linuxcnc.MODE_AUTO:
-                raise gateway._WriteRefused("no start now")
+                raise gw_state._WriteRefused("no start now")
             return await real(mode, *a, **k)
         return set_mode
 
@@ -179,7 +180,7 @@ class TestEndedBetween(_Spin):
         def refusal(call=(), job=None):
             return "Not armed" if call[:1] == ("auto",) or call[:2] == ("spindle", OFF) else None
         for way in self.each():
-            with mock.patch.object(gateway, "_write_refusal", refusal):
+            with mock.patch.object(gw_state, "_write_refusal", refusal):
                 self.go(way)
             self.assertEqual(self.sent, [FWD, OFF])
 
@@ -209,7 +210,7 @@ class TestEndedBetween(_Spin):
 
     def test_the_class_closed_before_the_spindle_starts_nothing(self):
         for way in self.each():
-            with mock.patch.object(gateway, "_write_refusal",
+            with mock.patch.object(gw_state, "_write_refusal",
                                    lambda call=(), job=None: "Not armed" if call[:1] == ("spindle",) else None):
                 self.go(way)
             self.assertEqual(self.sent, [])
@@ -233,7 +234,7 @@ class TestEndedBetween(_Spin):
 
                 async def body():
                     async with gw_link._get_cmd_lock():
-                        with self.assertRaises(gateway._WriteRefused):
+                        with self.assertRaises(gw_state._WriteRefused):
                             await gateway._rfl_start_run(2, "forward", 1000, admit, None)
                     await self.polls(0.1)
                 start._run(with_poller(self.ctl, body()))
@@ -264,12 +265,12 @@ class TestEndedBetween(_Spin):
             self.refuse_auto()
             begin = self.prepare(way)
             self.sent.clear()
-            gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MANUAL)
+            gw_state._shared_status = _payload(task_mode=linuxcnc.MODE_MANUAL)
 
             async def body():
                 try:
                     await begin()
-                except gateway._WriteRefused:
+                except gw_state._WriteRefused:
                     pass
                 self.poll()
                 await asyncio.sleep(0.02)
@@ -543,7 +544,7 @@ class TestTheStartsOwnAnswer(_Spin):
                 page.armed, page.armed_link = True, gw_link.link()
 
                 def stop():
-                    page.stop_came = gateway._arrivals.next()
+                    page.stop_came = gw_state._arrivals.next()
                 line = []
                 if stop_at in ("while it waits", "another screen's, in line"):
                     self.at_spindle = stop if stop_at == "while it waits" else lambda: line.append(1)
@@ -554,7 +555,7 @@ class TestTheStartsOwnAnswer(_Spin):
                 async def of_the_page(*a, **kw):
                     if stop_at == "before the start":
                         stop()
-                    gateway._write_right.set(gateway._receipt_right(page))
+                    gw_state._write_right.set(gateway._receipt_right(page))
                     return await real(*a, **kw)
 
                 async def asks(*a):
@@ -700,7 +701,7 @@ class TestTheLastPageGone(_Spin):
         """(the record, how long its job stood)"""
         begin, reached, on = self.prepare(way), threading.Event(), threading.Event()
         self.sent.clear()
-        real_wait, clients = self.cmd.wait_complete, dict(gateway._clients)
+        real_wait, clients = self.cmd.wait_complete, dict(gw_state._clients)
 
         def wait(*a):
             if self.sent != [FWD]:
@@ -714,7 +715,7 @@ class TestTheLastPageGone(_Spin):
         async def body():
             task = asyncio.ensure_future(begin())
             await asyncio.to_thread(reached.wait, 3)
-            gateway._clients.clear()             # the page's end …
+            gw_state._clients.clear()             # the page's end …
             task.cancel()                        # … and its handler's
             on.set()
             await asyncio.gather(task, return_exceptions=True)
@@ -731,7 +732,7 @@ class TestTheLastPageGone(_Spin):
         try:
             return start._run(body())
         finally:
-            gateway._clients.update(clients)
+            gw_state._clients.update(clients)
 
     def test_the_spindle_is_switched_off_once(self):
         for way in self.each():
@@ -759,7 +760,7 @@ class TestTheLastPageGone(_Spin):
         self.enterContext(mock.patch.object(type(self.link.watch_status), "poll", polls))
 
         async def idle():
-            with mock.patch.object(gateway, "_clients", {}), mock.patch.object(gateway, "_POLLER_WITHOUT_A_PAGE_S", 0.01):
+            with mock.patch.object(gw_state, "_clients", {}), mock.patch.object(gateway, "_POLLER_WITHOUT_A_PAGE_S", 0.01):
                 poller = asyncio.ensure_future(gateway._status_poller())
                 await asyncio.sleep(0.1)
                 poller.cancel()
@@ -807,7 +808,7 @@ class TestTheLastPagesSocket(wire._Wire):
                 ws.send_json({"cmd": "auto_run", "line": 2, "spindle_dir": "forward", "spindle_speed": 1000})
                 self.assertTrue(waiting.wait(2))
             soon(lambda: self.tags("ws.command_cancelled_on_disconnect"))
-            self.assertEqual((spindle(), gateway._clients), ([FWD], {}))
+            self.assertEqual((spindle(), gw_state._clients), ([FWD], {}))
             on.set()
             soon(book.stopping)
             st.echo_serial_number, st.spindle = self.cmd.serial, RUNS
@@ -845,7 +846,7 @@ class TestAPageEndsThePauseWithoutOne(wire._Wire):
                 mock.patch.object(gateway, "_end_idle_rest", wake), self.http() as http:
             self.addCleanup(on.set)
             self.assertTrue(looks.wait(2))
-            before = gateway._status_gen
+            before = gw_state._status_gen
             with http.websocket_connect("/ws") as ws:
                 self.assertTrue(woke.wait(2))
                 on.set()
@@ -865,8 +866,8 @@ class TestAPageEndsThePauseWithoutOne(wire._Wire):
                     mock.patch.object(gateway._rfl_spindles, "stopping", lambda: owed), self.http() as http:
                 with self.page(http):
                     pass
-                soon(lambda: not gateway._clients and gateway._poll_rest is not None)
-                before = gateway._status_gen
+                soon(lambda: not gw_state._clients and gateway._poll_rest is not None)
+                before = gw_state._status_gen
                 with http.websocket_connect("/ws") as ws:
                     self.new_picture(ws, before)
 
@@ -941,7 +942,7 @@ class TestAStopBetweenItsWrites(_Spin):
                     return real(window)
                 return mock.patch.object(gw_link._WriteStatus, "poll", poll)
             for way in self.each():
-                with self.subTest(before=before, sent=sent), mock.patch.multiple(gateway, **START_ADMISSION):
+                with self.subTest(before=before, sent=sent), link_fixture.replaced(**START_ADMISSION):
                     if not sent:
                         self.st.task_mode = before
                     self.in_line(way, at, ways_off)
@@ -1002,18 +1003,18 @@ class TestAStopBetweenItsWrites(_Spin):
 
         async def then(task):
             saved = asyncio.get_running_loop().create_future()
-            page.settings_work[gateway._arrivals.next()] = saved
+            page.settings_work[gw_state._arrivals.next()] = saved
 
             async def waits():
-                gateway._write_right.set(gateway._receipt_right(page))
+                gw_state._write_right.set(gateway._receipt_right(page))
                 return await gateway._begins(page, {"cmd": "mdi", "text": "G0 X1"})
             older = asyncio.ensure_future(waits())
             await asyncio.sleep(0)
-            passed = gateway._arrivals.passed
+            passed = gw_state._arrivals.passed
             await asyncio.wait({task})
             await self.polls(0.1)
             saved.set_result(None)
-            box.update(begins=await older, passed=gateway._arrivals.passed - passed)
+            box.update(begins=await older, passed=gw_state._arrivals.passed - passed)
         self.go("direct", then=then)
         self.assertEqual((self.offs(), box, page.passed_by), (1, {"begins": True, "passed": 0}, 0))
 
@@ -1055,8 +1056,8 @@ class TestAStopReceivedAfterTheStart(_Spin):
     """Codex R766 MT766-04 / R767 MT767-01: the run from line was received
     first and comes to its writes after the other page's Pause, Spindle Stop or
     Machine Off (R771) had their turn."""
-    STOPS = {"cycle_pause": gateway.STOP_FIRST_PRESS, "spindle_stop": gateway.STOP_FIRST_PRESS,
-             "machine_off": gateway.OFF_CAME_FIRST}
+    STOPS = {"cycle_pause": gw_state.STOP_FIRST_PRESS, "spindle_stop": gw_state.STOP_FIRST_PRESS,
+             "machine_off": gw_state.OFF_CAME_FIRST}
     first = ""                  # the stop that has its turn before the start's first write
 
     def prepare(self, way):
@@ -1070,7 +1071,7 @@ class TestAStopReceivedAfterTheStart(_Spin):
             # nothing runs yet: a pause is refused, and counts all the same
             await asyncio.create_task(self.stopping(page, self.first))
             self.sent.clear()                       # the stop's own write
-            gateway._write_right.set(right)
+            gw_state._write_right.set(right)
             try:
                 return await begin()
             except PermissionError as refused:      # worded by the dispatcher
@@ -1084,7 +1085,7 @@ class TestAStopReceivedAfterTheStart(_Spin):
 
     async def stopping(self, page, stop):
         """The stop with the place of its own receipt."""
-        gateway._write_right.set(gateway._receipt_right(page, stop))
+        gw_state._write_right.set(gateway._receipt_right(page, stop))
         return await gateway.handle_command({"cmd": stop}, True, self.key)
 
     def test_before_the_spindle_nothing_goes_out(self):
@@ -1117,8 +1118,8 @@ class TestAStopReceivedAfterTheStart(_Spin):
         """The pause holds back a program's spindle, not the operator's."""
         for cmd, held in (("auto_run", True), ("spindle_forward", False)):
             right = gateway._receipt_right(ws_fanout.ClientState(ip="", ws=mock.Mock()), cmd)
-            gateway._arrivals.stopped("program", gateway._arrivals.next())
-            self.assertEqual(gateway._stopped_since(right, ("spindle", FWD, 1000.0), None) is not None, held)
+            gw_state._arrivals.stopped("program", gw_state._arrivals.next())
+            self.assertEqual(gw_state._stopped_since(right, ("spindle", FWD, 1000.0), None) is not None, held)
 
 
 class TestTheMachineAtEachStep(_Spin):
@@ -1148,7 +1149,7 @@ class TestTheMachineAtEachStep(_Spin):
         self.changes_after, self.change = None, {}
         self.at_entry = {}                  # what else is so once the entry line went out
         self.at_measure = {}                # … once the measurement did
-        p = mock.patch.multiple(gateway, **START_ADMISSION, _rfl_wait_interp_idle=lambda t: asyncio.sleep(0, (True, "")))
+        p = link_fixture.replaced(**START_ADMISSION, _rfl_wait_interp_idle=lambda t: asyncio.sleep(0, (True, "")))
         p.start()
         self.addCleanup(p.stop)
         p = mock.patch.multiple(gw_facts, _kins_is_switchable=lambda: False, _kins_are_read=lambda: True,
@@ -1648,7 +1649,7 @@ class TestTheMachineAtEachStep(_Spin):
                         return False
                     asked.append(1)
                     return not settles or len(asked) < 4
-                with mock.patch.multiple(gateway, _comp_coming=coming, _COMP_ANSWER_S=3.0 if settles else 0.2):
+                with link_fixture.replaced(_comp_coming=coming, _COMP_ANSWER_S=3.0 if settles else 0.2):
                     r = self.run_with("sequence")
                 if settles:
                     self.assertTrue(r["ok"], r)

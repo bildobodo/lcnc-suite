@@ -32,7 +32,9 @@ import arming  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
+import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
 from comp_ask import CompAsks  # noqa: E402
 from reader_fixture import COMP_OFF, keeps_sending  # noqa: E402
@@ -368,7 +370,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
         alone = [h.lineno for h in ast.walk(tree) if isinstance(h, ast.ExceptHandler) and h.type is not None
                  and any(isinstance(n, ast.Name) and n.id == "_WriteRefused" for n in ast.walk(h.type))]
         self.assertEqual(alone, [], "catch _NOT_WRITTEN")
-        self.assertEqual(set(gateway._NOT_WRITTEN), {gateway._WriteRefused, gw_link.NotConnected})
+        self.assertEqual(set(gateway._NOT_WRITTEN), {gw_state._WriteRefused, gw_link.NotConnected})
 
     def test_only_the_named_places_set_a_right(self):
         self.assertEqual(sorted(w for name, attr, w in self.src.attrs if (name, attr) == ("_write_right", "set")),
@@ -473,10 +475,10 @@ class _Right(_Lease):
     def setUp(self):
         super().setUp()
         self.writer.armed_link = gw_link.link()
-        self.enterContext(mock.patch.object(gateway, "_shared_status", _payload(inpos=True, current_vel=0.0)))
+        self.enterContext(mock.patch.object(gw_state, "_shared_status", _payload(inpos=True, current_vel=0.0)))
         self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
         self.hal = []
-        self.enterContext(mock.patch.object(gateway, "_hal_send", lambda p: (self.hal.append(dict(p)), True)[1]))
+        self.enterContext(mock.patch.object(gw_state, "_hal_send", lambda p: (self.hal.append(dict(p)), True)[1]))
         self.cmd.wait_complete = lambda *_a: linuxcnc.RCS_DONE
 
     def revoke(self):
@@ -486,10 +488,10 @@ class _Right(_Lease):
         return [a[0] for n, a, _k in self.cmd.calls if n == "mdi"]
 
     def act(self, msg, at=None, in_the_thread=False, change=None, after=None, **status):
-        gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **status})
+        gw_state._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **status})
 
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             with contextlib.ExitStack() as stack:
                 if at is not None:
                     stack.enter_context(_at_a_write(at, change or self.revoke, in_the_thread))
@@ -542,10 +544,10 @@ class TestASequenceCutShort(_Right):
                   mock.patch.object(gateway, "require_no_eoffset", lambda: None),
                   mock.patch.object(gateway, "touchoff_route", lambda *_a: ("mdi", None)),
                   mock.patch.object(gateway, "touchoff_expect_check", lambda *_a: None),
-                  mock.patch.object(gateway, "_live_policy_state", lambda _a: fstate),
+                  mock.patch.object(gw_state, "_live_policy_state", lambda _a: fstate),
                   # the touch-off's one read (MT-I202) and its class, stubbed alike
-                  mock.patch.object(gateway, "_controller_read", lambda _a: gateway._ControllerRead(fstate, {}, None)),
-                  mock.patch.object(gateway, "_gate_on", lambda *_a: None),
+                  mock.patch.object(gw_state, "_controller_read", lambda _a: gw_state._ControllerRead(fstate, {}, None)),
+                  mock.patch.object(gw_state, "_gate_on", lambda *_a: None),
                   mock.patch.object(gateway, "_coord_touchoff_admission", admitted),
                   mock.patch.object(gateway, "_stamp_wcs_provenance", mock.AsyncMock(return_value={}))):
             self.enterContext(p)
@@ -580,7 +582,7 @@ class TestASequenceCutShort(_Right):
                                 ("touchoff_route", lambda *_a: (route, None)),
                                 ("touchoff_expect_check", lambda *_a: None),
                                 ("_live_policy_state", lambda _a: fstate),
-                                ("_controller_read", lambda _a: gateway._ControllerRead(fstate, {}, None)),
+                                ("_controller_read", lambda _a: gw_state._ControllerRead(fstate, {}, None)),
                                 ("_gate_on", lambda *_a: None),   # MT-I202: the one read's class
                                 ("_coord_touchoff_admission", admitted), ("_reader_get", pins.get),
                                 ("_wcs_cache", rows), ("prov", prov)):
@@ -669,7 +671,7 @@ class TestASequenceCutShort(_Right):
         seen = []
 
         async def read_back(what, rows, owner):
-            seen.append(("read", list(rows), type(gateway._write_right.get()).__name__))
+            seen.append(("read", list(rows), type(gw_state._write_right.get()).__name__))
             return None
 
         async def stamp(rows, xyz, **kw):
@@ -708,7 +710,7 @@ class TestASequenceCutShort(_Right):
             return None, False
         adopt = gateway._adopt_m535_datum
         for p in (mock.patch.object(gateway, "twp_capture_check", lambda _s: None),
-                  mock.patch.object(gateway, "_live_policy_state", lambda _a: pstate),
+                  mock.patch.object(gw_state, "_live_policy_state", lambda _a: pstate),
                   mock.patch.object(gateway, "_reader_get", reader.get),
                   mock.patch.object(gateway, "require_no_eoffset", lambda: None),
                   mock.patch.object(gateway, "check_command", lambda *_a, **_k: None),
@@ -751,10 +753,10 @@ class TestASequenceCutShort(_Right):
 
     def leased(self, msg):
         """As `act`, the frame received first: its lease begins there."""
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
 
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             r = await gateway.handle_command(self.receive(msg), True, self.ck)
             await _settled()
             return r
@@ -972,7 +974,7 @@ class TestRunFromLine(_Right):
 
     def run_from_line(self, at, after=None):
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer, "auto_run"))
+            gw_state._write_right.set(gateway._receipt_right(self.writer, "auto_run"))
             with contextlib.ExitStack() as stack:
                 if at is not None:
                     stack.enter_context(_at_a_write(at, self.revoke, True))
@@ -1032,12 +1034,12 @@ class TestRunFromLine(_Right):
                 tasks = []
                 self.cmd.calls.clear()
                 current().stat.position = (0.0, 0.0, -100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-                gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+                gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
                 with self.subTest(after=step, waiting_in_line=waiting), \
                         mock.patch.object(gateway, "_rfl_wait_interp_idle", idle):
                     lines, auto, status = self.run_from_line(None)
                     self.assertEqual((lines, auto, len(tasks)), (["T5 M600", *sent], [], 1), status)
-                    self.assertEqual((status["phase"], status["error"]), ("failed", gateway.STOP_FIRST_PRESS), status)
+                    self.assertEqual((status["phase"], status["error"]), ("failed", gw_state.STOP_FIRST_PRESS), status)
 
 
 class TestTheFollowUpsReachNothingElse(_Right):
@@ -1046,7 +1048,7 @@ class TestTheFollowUpsReachNothingElse(_Right):
 
     def write(self, line, change=None, **scope):
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             lk = gw_link.link()
             with gateway._follow_up("wcs_stamp", lk, ("mdi", "M1"), **scope):
                 if change is not None:
@@ -1062,7 +1064,7 @@ class TestTheFollowUpsReachNothingElse(_Right):
 
     def test_another_line_and_another_link(self):
         for line, change, why in (("M2", None, arming.NO_RIGHT), ("M1", _replace_link, LC)):
-            with self.subTest(line=line), self.assertRaises(gateway._WriteRefused) as e:
+            with self.subTest(line=line), self.assertRaises(gw_state._WriteRefused) as e:
                 self.write(line, change)
             self.assertEqual(str(e.exception), why)
         self.assertEqual(self.lines(), [])
@@ -1071,12 +1073,12 @@ class TestTheFollowUpsReachNothingElse(_Right):
         traced = []
 
         async def go():
-            gateway._write_right.set(None)
+            gw_state._write_right.set(None)
             async with gw_link._get_cmd_lock():
                 await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
         gw_link._cmd_lock = None
         with mock.patch.object(gateway._trace, "emit", lambda tag, **kw: traced.append((tag, kw))), \
-                self.assertRaises(gateway._WriteRefused) as e:
+                self.assertRaises(gw_state._WriteRefused) as e:
             asyncio.run(go())
         self.assertEqual((str(e.exception), self.cmd.calls), (arming.NO_RIGHT, []))
         self.assertIn(("write.no_right", {"level": "error", "call": "mdi"}), traced)
@@ -1088,9 +1090,9 @@ class TestG30IsShownAfterTheDisarm(_G30Case):
     def run_it(self, at, after=None):
         c = gateway.ClientState(ip="g", ws=None, armed=True)
         c.armed_link = gw_link.link()
-        self.enterContext(mock.patch.dict(gateway._clients, {931: c}, clear=True))
+        self.enterContext(mock.patch.dict(gw_state._clients, {931: c}, clear=True))
         self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         nth = []
 
         def match(name, args):
@@ -1098,7 +1100,7 @@ class TestG30IsShownAfterTheDisarm(_G30Case):
             return at(name, nth.count(name))
 
         async def go():
-            gateway._write_right.set(gateway._receipt_right(c))
+            gw_state._write_right.set(gateway._receipt_right(c))
             with (_after_a_write(_line("#5181"), after) if after is not None
                   else _at_a_write(match, lambda: gateway._revoke(c, "disarm"), True)):
                 r = await gateway.handle_command({"cmd": "set_g30", "values": {"x": 120.0},
@@ -1366,7 +1368,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         """They stand in line for the lock: the change has begun when the
         first lets go of it, and the second's refusal does not end it."""
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             with self.rt._record_lock:
                 load, unload = [asyncio.ensure_future(gateway.handle_command(m, True, self.ck)) for m in self.changes()]
                 refused = await asyncio.wait_for(unload, 1)
@@ -1389,7 +1391,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
             completed = gateway._coord_completion
 
             async def go():
-                gateway._write_right.set(gateway._receipt_right(self.writer))
+                gw_state._write_right.set(gateway._receipt_right(self.writer))
                 load = asyncio.ensure_future(gateway.handle_command({"cmd": "load_file", "path": self.b}, True, self.ck))
                 loop, cut = asyncio.get_running_loop(), threading.Event()
 
@@ -1414,7 +1416,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         for cut in (False, True):
             with self.subTest(cancelled=cut):
                 async def go(cut=cut):
-                    gateway._write_right.set(gateway._receipt_right(self.writer))
+                    gw_state._write_right.set(gateway._receipt_right(self.writer))
                     load = asyncio.ensure_future(gateway.handle_command({"cmd": "load_file", "path": self.b}, True, self.ck))
                     loop, done = asyncio.get_running_loop(), threading.Event()
 
@@ -1470,7 +1472,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         self.cmd.program_open = program_open
 
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             load = asyncio.ensure_future(gateway.handle_command({"cmd": "load_file", "path": self.b}, True, self.ck))
             turns = 0
             while turns < 20:           # the loop runs on while the load waits for the disk
@@ -1495,7 +1497,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         async def go():
             # one common thread: a withdrawal in it would stop whoever needs one
             asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             load = asyncio.ensure_future(gateway.handle_command(self.changes()[0], True, self.ck))
             while gateway._record_withdrawal is None or not gateway._record_withdrawal.running():
                 await asyncio.sleep(0.005)
@@ -1564,7 +1566,7 @@ class TestTheToolTablesLoad(_Tools):
             return data
 
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             await gateway._execute_client_command(901, self.writer, None, {
                 "cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)})
         gw_link._cmd_lock = None
@@ -1598,7 +1600,7 @@ class TestATableThatHangs(_Tools):
         self.cmd = _RecordingCmd()
         self.io.jog, self.io.abort, self.io.mode = self.cmd.jog, self.cmd.abort, self.cmd.mode
         self.io.wait_complete = lambda *_a: linuxcnc.RCS_DONE
-        self.enterContext(mock.patch.object(gateway, "_jog_leases", gateway._LeaseTable()))
+        self.enterContext(mock.patch.object(gw_state, "_jog_leases", jog_lease.LeaseTable()))
         self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
         self.enterContext(mock.patch.object(gateway, "_shutting_down", False))
         self.enterContext(mock.patch.dict(gateway._jogs.rows, clear=True))
@@ -1608,7 +1610,7 @@ class TestATableThatHangs(_Tools):
 
     def command(self, msg):
         gateway._receive_jog_lease(self.writer.conn_key, msg, shown_now())
-        gateway._write_right.set(dataclasses.replace(gateway._write_right.get(), cmd=msg["cmd"]))
+        gw_state._write_right.set(dataclasses.replace(gw_state._write_right.get(), cmd=msg["cmd"]))
         return asyncio.create_task(gateway.handle_command(msg, True, self.writer.conn_key))
 
     def hanging(self, before, during):
@@ -1617,13 +1619,13 @@ class TestATableThatHangs(_Tools):
         reached, release, read = threading.Event(), threading.Event(), gateway._read_table_bytes
 
         def hangs(path):
-            if getattr(gateway._write_right.get(), "name", "") == "tool_table_reload":
+            if getattr(gw_state._write_right.get(), "name", "") == "tool_table_reload":
                 reached.set()
                 assert release.wait(5)
             return read(path)
 
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             await before()
             edit = self.command({"cmd": "add_tool", "tool_number": 8})
             try:
@@ -1654,7 +1656,7 @@ class TestATableThatHangs(_Tools):
 
     def test_the_jogs_stop_whoever_owes_it(self):
         async def expiry(_edit):
-            await asyncio.sleep(max(0, gateway._jog_leases.get((self.writer.conn_key, 1)).deadline - time.monotonic()))
+            await asyncio.sleep(max(0, gw_state._jog_leases.get((self.writer.conn_key, 1)).deadline - time.monotonic()))
 
         async def disarmed(_edit):
             gateway._revoke(self.writer, "disarm")
@@ -1671,7 +1673,7 @@ class TestATableThatHangs(_Tools):
         for how in (expiry, disarmed, let_go, gesture_end, faulted_change):
             with self.subTest(how=how.__name__):
                 self.cmd.calls.clear()
-                self.io.loads, gateway._jog_leases = 0, gateway._LeaseTable()
+                self.io.loads, gw_state._jog_leases = 0, jog_lease.LeaseTable()
                 self.writer.armed, self.writer.armed_link = True, gw_link.link()
                 self.table.write_text(TABLE)
                 self.io.show()
@@ -1710,7 +1712,7 @@ class TestATableThatHangs(_Tools):
             older = gateway._receipt_right(self.writer)
             self.fence = asyncio.create_task(gateway._sl_fence_stop(rec))
             await self.out((JS, 1, 0))
-            self.assertEqual([gateway._arrivals.holds_back(r) for r in (older, gateway._receipt_right(self.writer))],
+            self.assertEqual([gw_state._arrivals.holds_back(r) for r in (older, gateway._receipt_right(self.writer))],
                              [True, False])
         r = self.hanging(before, during)
         self.assertEqual((r["reload"], self.io.loads, gateway._jogs.rows), ("reload not sent", 0, {}), r)
@@ -1720,7 +1722,7 @@ class TestATableThatHangs(_Tools):
         async def during(_edit):
             r = await asyncio.wait_for(self.command(
                 {"cmd": "jog_change", "stop": [0], "axes": [{"axis": 1, "vel": 5.0}], "lease": 1}), 1)
-            self.assertEqual((r, self.jogs()[1:]), ({"ok": False, "error": gateway.STOP_CAME_FIRST}, [(JS, 0, 0)]))
+            self.assertEqual((r, self.jogs()[1:]), ({"ok": False, "error": gw_state.STOP_CAME_FIRST}, [(JS, 0, 0)]))
         current().stat.axis_mask = 7
         self.assertTrue(self.hanging(self.jogging, during)["ok"])
         self.assertEqual((self.jogs()[1:], gateway._jogs.rows, self.io.loads), ([(JS, 0, 0)], {}, 1))
@@ -1772,7 +1774,7 @@ class TestATableThatHangs(_Tools):
 
         def torn(path):
             data, same, mtime = read(path)
-            return data, same and getattr(gateway._write_right.get(), "name", "") != "tool_table_reload", mtime
+            return data, same and getattr(gw_state._write_right.get(), "name", "") != "tool_table_reload", mtime
         with mock.patch.object(gateway, "_read_table_bytes", torn):
             r = self.hanging(nothing, nothing)
         self.assertEqual((r["reload"], self.io.loads), ("reload not sent", 0))
@@ -1808,7 +1810,7 @@ class TestHalOutputs(_Right):
             return {"ok": True}
 
         async def go():
-            gateway._write_right.set(gateway._receipt_right(self.writer))
+            gw_state._write_right.set(gateway._receipt_right(self.writer))
             async with gw_link._get_cmd_lock():
                 t = asyncio.create_task(gateway.handle_command(msg, True, self.ck))
                 await asyncio.sleep(0.01)
@@ -1816,7 +1818,7 @@ class TestHalOutputs(_Right):
                     self.revoke()
             out.append(await t)
             await _settled()
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         gw_link._cmd_lock = None
         with mock.patch.object(gateway, "_estop_hold", True), \
                 mock.patch.object(gateway._hb_life, "beating", True), \
@@ -1864,17 +1866,17 @@ class TestHalOutputs(_Right):
                         self.writer.armed = False
                     return out
                 with mock.patch.object(gw_link, "_link_is_current", current), \
-                        mock.patch.object(gateway, "_controller_read", lambda _a: gateway._ControllerRead(state(), None, None, None)), \
-                        mock.patch.object(gateway, "_gate_on", lambda *_a: None), \
+                        mock.patch.object(gw_state, "_controller_read", lambda _a: gw_state._ControllerRead(state(), None, None, None)), \
+                        mock.patch.object(gw_state, "_gate_on", lambda *_a: None), \
                         mock.patch.object(gateway, "check_command", lambda *_a, **_k: None, create=True), \
                         mock.patch.object(gateway, "_surface_map_refusal", lambda *_a: None), \
-                        mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: {
+                        mock.patch.object(gw_state, "_reader_fresh_snapshot", lambda: {
                             **COMP_OFF}), \
                         mock.patch.object(gateway, "_hal_pin_vars", lambda: True):
                     r = self.act(msg, **status)
                 self.assertTrue(asked, r)
                 self.assertEqual((r, self.hal), ({"ok": False, "error": NOT_ARMED}, []))
-                self.assertIsNone(gateway._comp_open, "an ON that never left is not open")
+                self.assertIsNone(gw_state._comp_open, "an ON that never left is not open")
 
     def test_an_answer_about_the_compensation_keeps_asking(self):
         """Each write of `comp_answer` asks the right: disarmed at its switch
@@ -1905,18 +1907,18 @@ class TestHalOutputs(_Right):
                         self.writer.armed = False
                     return True
                 msg = {"cmd": "comp_answer", "ask": asks.now.id, "choice": "off"}
-                with self.subTest(halt=halt, cut=cut), mock.patch.object(gateway, "_comp_asks", asks), \
-                        mock.patch.object(gateway, "_hal_send", send), \
+                with self.subTest(halt=halt, cut=cut), mock.patch.object(gw_state, "_comp_asks", asks), \
+                        mock.patch.object(gw_state, "_hal_send", send), \
                         mock.patch.object(gateway, "_COMP_PROOF_S", 0.2), \
-                        mock.patch.object(gateway, "_reader_current_now", lambda: (dict(pins), time.monotonic())), \
-                        mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: dict(pins)):
+                        mock.patch.object(gw_state, "_reader_current_now", lambda: (dict(pins), time.monotonic())), \
+                        mock.patch.object(gw_state, "_reader_fresh_snapshot", lambda: dict(pins)):
                     if cut == "at the switch":
-                        real = gateway._admitted_hal_write
+                        real = gw_state._admitted_hal_write
 
                         async def revoked(*a, real=real, **k):
                             self.revoke()
                             return await real(*a, **k)
-                        with mock.patch.object(gateway, "_admitted_hal_write", revoked):
+                        with mock.patch.object(gw_state, "_admitted_hal_write", revoked):
                             r = self.act(msg, interp_state=st.interp_state, paused=halt)
                     else:
                         r = self.act(msg, interp_state=st.interp_state, paused=halt)
@@ -1941,7 +1943,7 @@ class TestHalOutputs(_Right):
             self.hal.append(dict(p))
             new.append(_replace_link())
             return True
-        with mock.patch.object(gateway, "_estop_hold", True), mock.patch.object(gateway, "_hal_send", pulse):
+        with mock.patch.object(gateway, "_estop_hold", True), mock.patch.object(gw_state, "_hal_send", pulse):
             r = self.act({"cmd": "estop_reset"})
             self.assertEqual(r, {"ok": False, "error": "Connection changed — NML reset not sent"})
             self.assertEqual((self.hal, self.cmd.calls, new[0].calls), ([{"trip_reset": True}], [], []))
@@ -1967,7 +1969,7 @@ class TestHalOutputs(_Right):
 
     def sim_trip(self, revoke_before):
         ran = []
-        real = gateway._write_refusal
+        real = gw_state._write_refusal
         asked = []
 
         def refusal(*a):
@@ -1981,7 +1983,7 @@ class TestHalOutputs(_Right):
         def run(argv, **_kw):
             ran.append(argv[1:])
             return types.SimpleNamespace(returncode=0, stderr="")
-        with mock.patch.object(gateway, "_write_refusal", refusal), mock.patch.object(gateway.subprocess, "run", run):
+        with mock.patch.object(gw_state, "_write_refusal", refusal), mock.patch.object(gateway.subprocess, "run", run):
             r = self.act({"cmd": "simulate_probe_trip"})
         return r, ran
 
@@ -2053,7 +2055,7 @@ class TestAStopGoesToItsOwnLink(_Right):
     its jog was booked on, or not at all — and said once."""
 
     def disarm_with(self, change=None, between=None):
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
 
         async def go():
             async with gw_link._get_cmd_lock():
@@ -2125,7 +2127,7 @@ class TestAStopGoesToItsOwnLink(_Right):
                 async with gw_link._get_cmd_lock():
                     await gateway._send_jog_stop(0, conn=conn)
             gw_link._cmd_lock = None
-            with self.assertRaises(gateway._WriteRefused) as caught:
+            with self.assertRaises(gw_state._WriteRefused) as caught:
                 asyncio.run(go())
             return str(caught.exception)
         b = _replace_link()
@@ -2261,7 +2263,7 @@ class _Wire(_Ws):
     def setUp(self):
         super().setUp()
         self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
-        self.enterContext(mock.patch.object(gateway, "_unacked_trip", None))
+        self.enterContext(mock.patch.object(gw_state, "_unacked_trip", None))
         self.enterContext(mock.patch.object(gateway, "_shutting_down", False))
         self.began, self.let = threading.Event(), threading.Event()
         self.events = []
@@ -2304,7 +2306,7 @@ class _Wire(_Ws):
             yield ws
 
     def client(self, session="jog-lease"):
-        return next(c for c in gateway._clients.values() if c.session_id == session)
+        return next(c for c in gw_state._clients.values() if c.session_id == session)
 
     def slow(self, ws, lock=False):
         self.began.clear()
@@ -2573,8 +2575,8 @@ class TestAnAbortAgainstAnArm(_Wire):
                 async def before(cid, cl, sock, msg):
                     if msg.get("req_id") == "on" and not self.began.is_set():
                         self.began.set()
-                        cid = next(i for i, x in gateway._clients.items() if (x is c) != from_other)
-                        gateway._stop_arrival("abort", cid, gateway._clients[cid], {"cmd": "abort"})
+                        cid = next(i for i, x in gw_state._clients.items() if (x is c) != from_other)
+                        gateway._stop_arrival("abort", cid, gw_state._clients[cid], {"cmd": "abort"})
                         await asyncio.sleep(0)     # where the cancel lands: not begun
                     return await execute(cid, cl, sock, msg)
                 with mock.patch.object(gateway, "_execute_client_command", before):
@@ -2635,7 +2637,7 @@ class TestALoadWaitsForItsDisk(_TwoPrograms, _Wire):
                 t = time.monotonic()
                 ws.send_json({"cmd": "jog_lease_end", "lease": 7, "req_id": "end"})
                 self.until(ws, lambda: (JS, 0, 0) in self.writes())
-                self.assertLess(time.monotonic() - t, gateway._jog_leases.ttl + 0.5)
+                self.assertLess(time.monotonic() - t, gw_state._jog_leases.ttl + 0.5)
                 self.assertIsNone(self.reply("load"))
                 ws.send_json({"cmd": "abort", "req_id": "stop"})
                 self.answer(ws, "load", "stop")
@@ -2736,7 +2738,7 @@ class TestAResume(_Wire):
 
     def wait_gone(self):
         end = time.monotonic() + 3
-        while gateway._clients and time.monotonic() < end:
+        while gw_state._clients and time.monotonic() < end:
             time.sleep(0.01)
 
     def test_a_connection_whose_end_is_decided_is_armed_by_nothing(self):
@@ -2748,12 +2750,12 @@ class TestAResume(_Wire):
             self.wait_gone()
             self.assertEqual(self.left(), "granted")
             with http.websocket_connect("/ws") as ws:
-                self.until(ws, lambda: len(gateway._clients) == 1)
-                c = next(iter(gateway._clients.values()))
+                self.until(ws, lambda: len(gw_state._clients) == 1)
+                c = next(iter(gw_state._clients.values()))
                 http.portal.call(lambda: gateway._connection_ends(c, "heartbeat timeout"))
                 self.assertFalse(self.hello(ws)["armed"])
                 self.assertEqual((c.armed, c.armed_link), (False, None))
-                self.assertEqual(gateway._writer_refusal(c.conn_key), "Not armed — press Arm")
+                self.assertEqual(gw_state._writer_refusal(c.conn_key), "Not armed — press Arm")
                 self.assertTrue(self.tags("session.resume_denied_connection_ending"))
             self.wait_gone()
             self.assertEqual(self.left(), "granted")

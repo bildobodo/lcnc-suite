@@ -23,6 +23,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 from link_fixture import connect_fake, current, writes_no_toolsetter_value  # noqa: E402
 from command_policy import COMMAND_GATES  # noqa: E402
 from test_button_gates import _Handlers, _payload, _run, closing_at_thread_read, controller_reads  # noqa: E402
@@ -204,14 +205,14 @@ class _Writer(_Handlers):
 
     def setUp(self):
         super().setUp()
-        clients, claims = dict(gateway._clients), list(gateway._source_claims)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(clients),
+        clients, claims = dict(gw_state._clients), list(gateway._source_claims)
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(clients),
                                  gateway._source_claims.__setitem__(slice(None), claims)))
-        gateway._clients.clear()
+        gw_state._clients.clear()
         gateway._source_claims.clear()
         self.writer = gateway.ClientState(ip="d", ws=None, armed=True)
-        gateway._clients[921] = self.writer
-        p = mock.patch.object(gateway, "_unacked_trip", None)
+        gw_state._clients[921] = self.writer
+        p = mock.patch.object(gw_state, "_unacked_trip", None)
         p.start()
         self.addCleanup(p.stop)
         self.controller()
@@ -226,7 +227,7 @@ class _Writer(_Handlers):
         """`msg` under the snapshot `over`; the controller reads the same
         unless `controller` says what it reads now. The snapshot stands
         unless `over` says otherwise."""
-        gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **over})
+        gw_state._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **over})
         if controller is None:
             controller = {k: over[k] for k in self._MIRRORED if k in over}
             if "homing_active" in over:
@@ -285,7 +286,7 @@ class _Writer(_Handlers):
                 r = await gateway.handle_command(msg, True, self.writer.conn_key)
             self.assertGreaterEqual(len(queued), at, "the write was queued")
             return r
-        gateway._shared_status = snapshot if snapshot is not None else _payload(inpos=True, current_vel=0.0)
+        gw_state._shared_status = snapshot if snapshot is not None else _payload(inpos=True, current_vel=0.0)
         gw_link._cmd_lock = None
         return asyncio.run(go())
 
@@ -365,12 +366,12 @@ class TestRecoveryHandler(_Writer):
     """BG-11: E-Stop Reset waits for the acknowledgement — the policy says so."""
 
     def test_reset_with_an_unacknowledged_trip(self):
-        with mock.patch.object(gateway, "_unacked_trip", {"reason": "hb"}):
+        with mock.patch.object(gw_state, "_unacked_trip", {"reason": "hb"}):
             r = self.send({"cmd": "estop_reset"}, estop=True, enabled=False)
         self.assertEqual(r, {"ok": False, "error": TRIP_UNACKED})
 
     def test_reset_before_the_first_status_is_refused(self):
-        gateway._shared_status = None
+        gw_state._shared_status = None
         r = _run(gateway.handle_command({"cmd": "estop_reset"}, True, self.writer.conn_key))
         self.assertFalse(r["ok"], r)
 
@@ -454,7 +455,7 @@ class TestModeOnTheCurrentRead(_Writer):
                 self.cmd.calls.clear()
                 self.controller()
                 setattr(current().stat, attr, None)
-                gateway._shared_status = _payload(inpos=True, current_vel=0.0)   # published: all known
+                gw_state._shared_status = _payload(inpos=True, current_vel=0.0)   # published: all known
                 gw_link._cmd_lock = None
                 r = _run(gateway.handle_command({"cmd": "set_mode", "mode": linuxcnc.MODE_MDI},
                                                 True, self.writer.conn_key))
@@ -532,7 +533,7 @@ class TestManualSpindleOnTheCurrentRead(_Writer):
     def test_no_read_no_command(self):
         self.controller()
         current().stat.poll = mock.Mock(side_effect=OSError("nml"))
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         gw_link._cmd_lock = None
         r = _run(gateway.handle_command(self.CMDS[0], True, self.writer.conn_key))
         self.assertEqual(r, {"ok": False, "error": "Machine status not read — try again"})

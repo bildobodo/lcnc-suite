@@ -25,6 +25,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 from gateway_util import read_var_snapshot, g30_window_refusal  # noqa: E402
@@ -157,7 +158,7 @@ class _G30Case(unittest.TestCase):
 
     def send(self, msg, **status):
         from test_command_dispatch import _payload
-        gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **status})
+        gw_state._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **status})
         return _run(gateway.handle_command(msg, True))
 
     def stored(self):
@@ -336,7 +337,7 @@ class TestG30Read(_G30Case):
                 (lambda: setattr(current().stat, "current_vel", 12.0), "Machine moving — capture once it stands"),
                 (lambda: setattr(current().stat, "inpos", False), "Machine moving — capture once it stands"),
                 (lambda: setattr(current().stat, "current_vel", None), "Motion state unknown — wait for status"),
-                (lambda: setattr(gateway, "_shared_status", __import__("test_command_dispatch")._payload(
+                (lambda: setattr(gw_state, "_shared_status", __import__("test_command_dispatch")._payload(
                     inpos=True, current_vel=0.0, homed=False)), "Not homed — press Home All")):
             with self.subTest(error=error):
                 current().stat.inpos, current().stat.current_vel = True, 0.0
@@ -388,7 +389,7 @@ class TestG30Read(_G30Case):
             (lambda: pin.pop("kins_type"), "Kinematics mode unknown — HAL reader stale"),
             (lambda: stale.update(now=True), "Kinematics mode unknown — HAL reader stale"),
             (lambda: setattr(current().stat, "poll", poll_fails), "Machine status not read — capture again"),
-            (lambda: setattr(gateway, "_shared_status", None), "Machine status not read — capture again"),
+            (lambda: setattr(gw_state, "_shared_status", None), "Machine status not read — capture again"),
         )
         for change, error in cases:
             with self.subTest(error=error), self.switchable(pin, stale=lambda: stale["now"]):
@@ -413,7 +414,7 @@ class TestG30Read(_G30Case):
         # A machine whose DECLARATION cannot switch has no kins pin at all:
         # its frame is identity by construction, a successful poll suffices.
         with unittest.mock.patch.object(gw_facts, "_kins_is_switchable", lambda: False), \
-             unittest.mock.patch.object(gateway, "_reader_is_stale", lambda: True), \
+             unittest.mock.patch.object(gw_state, "_reader_is_stale", lambda: True), \
              unittest.mock.patch.object(gateway, "_reader_get", lambda name: None):
             r = self.send({"cmd": "capture_g30"})
         self.assertEqual(r["ok"], True, r)
@@ -431,7 +432,7 @@ class TestG30Read(_G30Case):
         # the live connection's "now" (admission stage 1: the capture reads its
         # frame through reader_current) — the same pins, stale past stale_sec
         stack.enter_context(unittest.mock.patch.object(
-            gateway._hal_bridge, "reader_current",
+            gw_state._hal_bridge, "reader_current",
             lambda: (pin, time.monotonic() - (3600.0 if stale() else 0.0))))
         return stack
 
@@ -537,7 +538,7 @@ class TestG30Exclusive(_G30Case):
 
         async def scenario():
             from test_command_dispatch import _payload
-            gateway._shared_status = _payload()
+            gw_state._shared_status = _payload()
             g30 = asyncio.ensure_future(gateway.handle_command(
                 {"cmd": "set_g30", "values": {"x": 120.0}, "based_on": self.stored()}, True))
             while not entered.is_set():
@@ -625,7 +626,7 @@ class TestG30Exclusive(_G30Case):
 
         async def scenario():
             from test_command_dispatch import _payload
-            gateway._shared_status = _payload()
+            gw_state._shared_status = _payload()
             with unittest.mock.patch.object(gateway, "_write_var_file_updates", slow_write), \
                     unittest.mock.patch.object(gateway, "read_var_snapshot", snap), \
                     unittest.mock.patch.object(gateway.linuxcnc, "ini", _Ini):

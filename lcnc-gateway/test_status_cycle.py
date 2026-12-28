@@ -23,6 +23,7 @@ import bulk_pipeline  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 import status_runtime  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
@@ -73,18 +74,18 @@ class TestAPartThatFails(unittest.TestCase):
         """Over the app: the part throws in EVERY cycle; the publication goes on,
         its status is the machine's, the trace names the part."""
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
             owner = gw_link.current_link()
             for name, fn, broken in PARTS:
                 with self.subTest(part=name, by=fn), _traced() as said, patch.object(link_fixture.home(fn), fn, broken), \
-                        patch.object(gateway, "_ADAPTIVE_POLL_ENABLED", True):
+                        patch.object(gw_state, "_ADAPTIVE_POLL_ENABLED", True):
                     ws.send_json({"cmd": "heartbeat"})      # (a page that says nothing is closed)
-                    at = gateway._published.gen
-                    self.assertTrue(ws_worker._until(lambda at=at: gateway._published.gen >= at + 7), "no publication")
+                    at = gw_state._published.gen
+                    self.assertTrue(ws_worker._until(lambda at=at: gw_state._published.gen >= at + 7), "no publication")
                     self.assertIn(name, [k.get("part") for tag, k in said if tag == "poller.part_failed"])
                     self.assertFalse([t for t, _k in said if t == "poller.cycle_failed"], said)
                     self.assertIs(gw_link.current_link(), owner)
-                    self.assertIsNotNone(gateway._published.status)
+                    self.assertIsNotNone(gw_state._published.status)
 
     def test_every_part_in_the_source_has_its_row(self):
         src = gateway_source.source_of("_status_poller")
@@ -93,12 +94,12 @@ class TestAPartThatFails(unittest.TestCase):
 
     def test_a_quiet_decision_that_failed_is_never_quiet(self):
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
-            with patch.object(gateway, "_quiet_step", _boom), patch.object(gateway, "_ADAPTIVE_POLL_ENABLED", True):
-                at = gateway._published.gen
-                self.assertTrue(ws_worker._until(lambda: gateway._published.gen >= at + 3))
-                self.assertFalse(gateway._published.p1_quiet)
-                self.assertEqual(gateway._published.quiet_reason, "decision_failed")
+            self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
+            with patch.object(gw_state, "_quiet_step", _boom), patch.object(gw_state, "_ADAPTIVE_POLL_ENABLED", True):
+                at = gw_state._published.gen
+                self.assertTrue(ws_worker._until(lambda: gw_state._published.gen >= at + 3))
+                self.assertFalse(gw_state._published.p1_quiet)
+                self.assertEqual(gw_state._published.quiet_reason, "decision_failed")
 
     def test_it_says_so_every_10_s_with_the_count(self):
         now, said = [100.0], []
@@ -125,10 +126,10 @@ class TestTheMessages(unittest.TestCase):
         given_up = []
 
         async def read(_src, _drain):
-            gateway._err_notes.failed.clear()
+            gw_state._err_notes.failed.clear()
             return Batch([(11, "x")])
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
             with patch.object(gateway, "_err_read", read), patch.object(gateway, "_take_messages", _boom), \
                     patch.object(gateway, "_err_abandon", lambda _s, _b, why: given_up.append(why)):
                 self.assertTrue(ws_worker._until(lambda: given_up))
@@ -187,7 +188,7 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
 
         async def request(*a, **k):
             asked.append(k.get("pin"))
-        with patch.object(gateway, "_reader_request", request), patch.object(gateway, "_write_refusal", lambda *_a: None):
+        with patch.object(gateway, "_reader_request", request), patch.object(gw_state, "_write_refusal", lambda *_a: None):
             scans = gateway._surface_scans
             gateway._surface_scan_ended()
             await asyncio.gather(*[t for t in gateway._bg_tasks if t.get_coro().__name__ == "_comp_reload"])
@@ -217,24 +218,24 @@ class TestThePollItself(unittest.TestCase):
         """The core throws in every cycle: nothing is published — and the
         connection, and with it every stop, stays (it was revoked after five)."""
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
             owner = gw_link.current_link()
             with _traced() as said, patch.object(gateway, "_sl_tick", _boom), \
                     patch.object(gateway, "_STATUS_STOPPED_S", 0.6):
                 time.sleep(0.1)
-                at = gateway._published.gen
+                at = gw_state._published.gen
                 frame = {}
                 deadline = time.monotonic() + 8
                 while frame.get("type") != "status_stopped" and time.monotonic() < deadline:
                     raw = ws.receive()
                     frame = msgspec.msgpack.decode(raw["bytes"]) if raw.get("bytes") else json.loads(raw["text"])
-                self.assertGreater(frame.pop("at"), gateway._published.trip_basis["t_pub"])
+                self.assertGreater(frame.pop("at"), gw_state._published.trip_basis["t_pub"])
                 self.assertEqual(frame, {"type": "status_stopped", "part": "poll_and_serialize",
                                          "why": "ValueError: part broken"})
-                self.assertEqual(gateway._published.gen, at)
+                self.assertEqual(gw_state._published.gen, at)
                 self.assertIs(gw_link.current_link(), owner)
                 self.assertIn("poller.cycle_failed", [t for t, _k in said])
-            self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at), "it goes on by itself")
+            self.assertTrue(ws_worker._until(lambda: gw_state._published.gen > at), "it goes on by itself")
             self.assertIsNone(gateway._cycle_fault)
 
     def test_an_abandoned_cycle_leaves_the_next_one_nothing(self):
@@ -244,13 +245,13 @@ class TestThePollItself(unittest.TestCase):
 
         def once(*a):
             if not broken:
-                gateway._err_notes.consumer_failed("coordinates")
-                broken.append(list(gateway._err_notes.failed))
+                gw_state._err_notes.consumer_failed("coordinates")
+                broken.append(list(gw_state._err_notes.failed))
                 raise ValueError("before anything was settled")
-            seen.append(list(gateway._err_notes.failed))
+            seen.append(list(gw_state._err_notes.failed))
             return settle(*a)
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
             with patch.object(gateway, "_err_settle", once):
                 self.assertTrue(ws_worker._until(lambda: seen))
         self.assertEqual((broken, seen[0]), ([["coordinates"]], []))
@@ -260,7 +261,7 @@ class TestThePollItself(unittest.TestCase):
             raise status_runtime.PollFailed("no answer")
         revoked = []
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
             with patch.object(gw_link, "_revoke_link", revoked.append), \
                     patch.object(gateway, "_poll_and_serialize", unanswered):
                 self.assertTrue(ws_worker._until(lambda: revoked))
@@ -272,7 +273,7 @@ class TestThePollItself(unittest.TestCase):
         for name, row in (("always", ["answered"]), ("between", ["not"] * 4 + ["answered"])):
             with self.subTest(name), ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, \
                     client.websocket_connect("/ws"):
-                self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+                self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
                 revoked, n = [], [0]
 
                 def poll(row=row, n=n):
@@ -298,7 +299,7 @@ class TestThePollItself(unittest.TestCase):
                 raise ValueError("part broken")
             return False
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
             with _traced() as said, patch.object(gw_link, "_revoke_link", revoked.append), \
                     patch.object(gateway, "_instance_look", SimpleNamespace(
                         ask=lambda _key: side_read.Answer(True, 1))), \
@@ -310,7 +311,7 @@ class TestThePollItself(unittest.TestCase):
 
     def test_a_poller_that_ended_is_started_again(self):
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
 
             class Ended(BaseException):
                 pass
@@ -320,8 +321,8 @@ class TestThePollItself(unittest.TestCase):
             with _traced() as said:
                 with patch.object(gateway, "_sl_tick", end):
                     self.assertTrue(ws_worker._until(lambda: gw_facts._status_poller_task.done()))
-                at = gateway._published.gen
-                self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at))
+                at = gw_state._published.gen
+                self.assertTrue(ws_worker._until(lambda: gw_state._published.gen > at))
                 self.assertIn("poller.ended", [t for t, _k in said])
 
 
@@ -342,7 +343,7 @@ class TestTheWatch(unittest.TestCase):
         return SimpleNamespace(ip="10.0.0.1", status_stopped_said=None)
 
     def published(self, at, link=None):
-        gateway._published = SimpleNamespace(link=link or self.link, trip_basis={"t_pub": at})
+        gw_state._published = SimpleNamespace(link=link or self.link, trip_basis={"t_pub": at})
 
     def look(self, *times):
         for t in times:

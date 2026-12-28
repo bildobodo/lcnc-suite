@@ -23,6 +23,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 from command_policy import (  # noqa: E402
@@ -262,7 +263,7 @@ class TestPolicyInputsFromTheSnapshot(unittest.TestCase):
     """BG-12 at the builder: the reader's values only while it is fresh."""
 
     def _state(self, **over):
-        return gateway._policy_state_from_payload(_payload(**over), armed=True, kins_switchable=True)
+        return gw_state._policy_state_from_payload(_payload(**over), armed=True, kins_switchable=True)
 
     def test_a_stale_reader_leaves_its_inputs_unknown(self):
         s = self._state(reader_fresh=False, kins_type=0.0, eoffset_enabled=False,
@@ -282,7 +283,7 @@ class TestPolicyInputsFromTheSnapshot(unittest.TestCase):
     def test_a_snapshot_without_freshness_is_stale(self):
         p = _payload(kins_type=0.0)
         del p.reader_fresh
-        s = gateway._policy_state_from_payload(p, armed=True, kins_switchable=True)
+        s = gw_state._policy_state_from_payload(p, armed=True, kins_switchable=True)
         self.assertIsNone(s.kins_type)
 
     def test_an_unread_interpreter_is_unknown_not_idle(self):
@@ -351,17 +352,17 @@ class _Handlers(unittest.TestCase):
         # current read takes its reader fields from the live connection
         # (admission package stage 1)
         publish_reader(self, gateway, {"z_eoffset_enable": False})
-        saved = dict(shared=gateway._shared_status, reader_get=gateway._reader_get,
-                     stale=gateway._reader_is_stale, switchable=gw_facts._kins_is_switchable,
+        saved = dict(shared=gw_state._shared_status, reader_get=gateway._reader_get,
+                     stale=gw_state._reader_is_stale, switchable=gw_facts._kins_is_switchable,
                      capable=gw_facts._twp_capable, jogs=dict(gateway._jogs.rows),
                      skip=gateway._skip_flag_unknown)
         gw_facts._kins_is_switchable = lambda: False
         gateway._skip_flag_unknown = False
 
         def restore():
-            gateway._shared_status = saved["shared"]
+            gw_state._shared_status = saved["shared"]
             gateway._reader_get = saved["reader_get"]
-            gateway._reader_is_stale = saved["stale"]
+            gw_state._reader_is_stale = saved["stale"]
             gw_facts._kins_is_switchable = saved["switchable"]
             gw_facts._twp_capable = saved["capable"]
             gateway._jogs.rows.clear()
@@ -370,7 +371,7 @@ class _Handlers(unittest.TestCase):
         self.addCleanup(restore)
 
     def _send(self, msg, armed=True, **over):
-        gateway._shared_status = _payload(**over)
+        gw_state._shared_status = _payload(**over)
         return _run(gateway.handle_command(msg, armed))
 
 
@@ -416,7 +417,7 @@ class TestNoStatusYet(_Handlers):
     """BG-12: before the first status only the stateless gates pass."""
 
     def _send_without_status(self, msg, armed=True):
-        gateway._shared_status = None
+        gw_state._shared_status = None
         return _run(gateway.handle_command(msg, armed))
 
     def test_a_machine_command_is_refused(self):
@@ -487,7 +488,7 @@ class TestToolChangeConfirmHandler(_Handlers):
             msg["request"] = request
         import unittest.mock
         # a delivered message, as watchdog_send reports it (BG-20)
-        with unittest.mock.patch.object(gateway, "_hal_send", lambda m: sent.append(m) or True), \
+        with unittest.mock.patch.object(gw_state, "_hal_send", lambda m: sent.append(m) or True), \
                 unittest.mock.patch.object(gateway, "check_command", lambda *_a: None):
             r = self._send(msg, interp_state=linuxcnc.INTERP_READING)
         return r, sent
@@ -544,7 +545,7 @@ class TestStartChecksTheControllerNow(_Handlers):
 
         async def mode(value, force=False, admit=None):
             if admit is not None and admit():   # the real one's write admission (R217)
-                raise gateway._WriteRefused(admit())
+                raise gw_state._WriteRefused(admit())
             self.cmd.calls.append(("mode", (value,), {}))
             current().stat.task_mode = value
         old = dict(kins_type=0.0, twp_active=False, g5x_index=1, reader_fresh=True)
@@ -584,9 +585,9 @@ class TestStartChecksTheControllerNow(_Handlers):
         of the two may start, the kins of one with the plane of the other may."""
         gw_facts._kins_is_switchable = lambda: True
         gw_facts._twp_capable = lambda: True
-        gateway._shared_status = _payload(kins_type=2.0, twp_active=True, g5x_index=6, reader_fresh=True)
+        gw_state._shared_status = _payload(kins_type=2.0, twp_active=True, g5x_index=6, reader_fresh=True)
         current().stat.g5x_index = 6
-        bridge, plane = gateway._hal_bridge, {"kins_type": 2.0, "twp_active": True, "twp_defined": True}
+        bridge, plane = gw_state._hal_bridge, {"kins_type": 2.0, "twp_active": True, "twp_defined": True}
 
         def ask(a, b=None, after=None):
             class Snapshot(dict):
@@ -683,7 +684,7 @@ class TestStartAfterPreparation(_Handlers):
         self.assertIn('auto', self.cmd.names())
 
     def test_rfl_rechecks_after_its_final_mode_change(self):
-        gateway._shared_status=_payload(kins_type=0.0,twp_active=False,g5x_index=1,reader_fresh=True)
+        gw_state._shared_status=_payload(kins_type=0.0,twp_active=False,g5x_index=1,reader_fresh=True)
         original_mode=self.cmd.mode
         def mode(value):
             original_mode(value)
@@ -782,7 +783,7 @@ class TestToolChangeDelivery(_Handlers):
     def test_dropped_send_is_not_a_permanently_confirmed_request(self):
         sock=SocketDouble(True)
         self.bridge._wd_sock=sock
-        with patch.object(gateway,'_hal_send',self.bridge.watchdog_send):
+        with patch.object(gw_state,'_hal_send',self.bridge.watchdog_send):
             first=self.confirm()
             sock.timeout=False
             second=self.confirm()
@@ -795,7 +796,7 @@ class TestToolChangeDelivery(_Handlers):
     def test_control_delivered_only_once(self):
         sock=SocketDouble(False)
         self.bridge._wd_sock=sock
-        with patch.object(gateway,'_hal_send',self.bridge.watchdog_send):
+        with patch.object(gw_state,'_hal_send',self.bridge.watchdog_send):
             first=self.confirm()
             second=self.confirm()
         self.assertTrue(first['ok'])
@@ -819,7 +820,7 @@ class TestStartWriteQueue(_Handlers):
         super().setUp()
         current().stat.task_mode = linuxcnc.MODE_AUTO
         current().stat.g5x_index = 1
-        gateway._shared_status = _payload(kins_type=0.0, twp_active=False,
+        gw_state._shared_status = _payload(kins_type=0.0, twp_active=False,
                                                g5x_index=1, reader_fresh=True)
         self.now = {'kins_type': 0.0, 'twp_active': False, 'z_eoffset_enable': False}
         gw_facts._kins_is_switchable = lambda: True
@@ -956,7 +957,7 @@ class TestPartialToolConfirmation(_Handlers):
     def test_partial_timeout_then_retry_cannot_book_a_dropped_message(self):
         sock=PartialSocket(self.rx)
         self.bridge._wd_sock=sock
-        with patch.object(gateway,'_hal_send',self.bridge.watchdog_send):
+        with patch.object(gw_state,'_hal_send',self.bridge.watchdog_send):
             first=self.confirm()
             self.assertFalse(first['ok'])
             second=self.confirm()
@@ -971,7 +972,7 @@ class TestPartialToolConfirmation(_Handlers):
     def test_control_complete_message_sets_pin_and_is_booked_once(self):
         sock=PartialSocket(self.rx,partial=False)
         self.bridge._wd_sock=sock
-        with patch.object(gateway,'_hal_send',self.bridge.watchdog_send):
+        with patch.object(gw_state,'_hal_send',self.bridge.watchdog_send):
             first=self.confirm();second=self.confirm()
         self.assertTrue(first['ok'])
         self.assertFalse(second['ok'])

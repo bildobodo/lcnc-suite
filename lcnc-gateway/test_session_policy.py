@@ -15,6 +15,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import is_connected, restore_after, swap_connection  # noqa: E402
 import session_bind  # noqa: E402
@@ -44,16 +45,16 @@ class _Policy(unittest.TestCase):
         gw_link._instance_ended = False
         gateway._shutdown_requested = False
         swap_connection(None)   # the tests start without a connection (restore_after puts it back)
-        gateway._hal_bridge._wd_reject_reason = None
-        gateway._hal_bridge._reader_reject_reason = None
+        gw_state._hal_bridge._wd_reject_reason = None
+        gw_state._hal_bridge._reader_reject_reason = None
 
     def tearDown(self):
         for k, v in self.saved.items():
             setattr(link_fixture.home(k), k, v)
         session_bind.instance_for_pid = self.saved_ifp
         gateway._trace.emit = self.real_emit
-        gateway._hal_bridge._wd_reject_reason = None
-        gateway._hal_bridge._reader_reject_reason = None
+        gw_state._hal_bridge._wd_reject_reason = None
+        gw_state._hal_bridge._reader_reject_reason = None
 
     def _tags(self):
         return [t for t, _ in self.emits]
@@ -71,7 +72,7 @@ class TestBindOnce(_Policy):
         self.assertTrue(gateway._bound_instance_alive())
         self.assertFalse(looked())   # bound + alive → nothing to do
         self.assertEqual(self.shutdowns, [])
-        hello = gateway._hal_bridge._hello()
+        hello = gw_state._hal_bridge._hello()
         self.assertEqual(hello["instance"], {"pid": os.getpid(), "start": gateway._bound_instance[1]})
 
     def test_instance_end_shuts_down_and_never_rebinds(self):
@@ -116,7 +117,7 @@ class TestBindOnce(_Policy):
         self.assertTrue(gateway.try_connect_lcnc())
         self.assertIsNone(gateway._bound_instance)
         self.assertIn("session.bind_unresolved", self._tags())
-        self.assertIsNone(gateway._hal_bridge._hello()["instance"])  # helpers would not admit us
+        self.assertIsNone(gw_state._hal_bridge._hello()["instance"])  # helpers would not admit us
         self.assertEqual(self.shutdowns, [])
 
     def test_watch_loop_detects_end_without_clients(self):
@@ -152,7 +153,7 @@ class TestBindOnce(_Policy):
 
     def test_banner_carries_helper_reason(self):
         gateway._gw_start_mono = time.monotonic() - 1000  # grace expired
-        gateway._hal_bridge._wd_reject_reason = "duplicate_gateway"
+        gw_state._hal_bridge._wd_reject_reason = "duplicate_gateway"
         reason = gateway._safety_chain_reason()
         self.assertIn("duplicate_gateway", reason)
 

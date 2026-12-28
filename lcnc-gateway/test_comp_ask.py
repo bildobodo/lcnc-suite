@@ -13,6 +13,7 @@ from pathlib import Path
 
 import comp_proof
 import gateway
+import gw_state
 import link_fixture
 import linuxcnc
 import test_button_gates as base
@@ -389,7 +390,7 @@ class TestTheAnswer(base._Handlers):
             def snap():
                 n[0] += 1
                 return {**self.hal, "z_eoffset_enable": True, "z_eoffset": -0.01 * (n[0] // looks)}, time.monotonic()
-            with unittest.mock.patch.object(gateway, "_reader_current_now", snap):
+            with unittest.mock.patch.object(gw_state, "_reader_current_now", snap):
                 self.assertEqual(self.say("on")["error"], "Compensation not on yet — try again", looks)
             self.assertEqual(self.out, [ON])
             self.out.clear()
@@ -410,7 +411,7 @@ class TestTheAnswer(base._Handlers):
 
     def test_a_map_never_read_is_said_to_be_that(self):
         self.halt(HALT2)
-        with unittest.mock.patch.object(gateway._comp_asks, "now", replace(gateway._comp_asks.now, map=None)):
+        with unittest.mock.patch.object(gw_state._comp_asks, "now", replace(gw_state._comp_asks.now, map=None)):
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._MAP_WAS_NOT_READ})
             self.assertEqual(self.out, [])
             self.assertTrue(self.say("without")["ok"])
@@ -431,11 +432,11 @@ class TestTheAnswer(base._Handlers):
         """No second ON on top of the first, however long it takes: an OFF is
         the way out, and it is the operator's (Codex R826 MT826-02)."""
         self.halt(HALT2)
-        with unittest.mock.patch.object(gateway, "_hal_send", lambda m: self.out.append(m) or True):
+        with unittest.mock.patch.object(gw_state, "_hal_send", lambda m: self.out.append(m) or True):
             self.assertEqual(self.say("on"), {"ok": False, "error": "Compensation not on yet — try again"})
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_SWITCHING})
             self.assertFalse(gateway._comp_unanswered())
-            gateway._comp_since -= gateway._COMP_ANSWER_S
+            gw_state._comp_since -= gateway._COMP_ANSWER_S
             self.assertTrue(gateway._comp_unanswered())
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_SILENT})
             self.assertEqual([m["compensation_enable"] for m in self.out], [True])
@@ -446,7 +447,7 @@ class TestTheAnswer(base._Handlers):
     def frames(self, frame):
         """`frame(n)`: what the reader's n-th look since now finds."""
         n = itertools.count()
-        p = unittest.mock.patch.object(gateway, "_reader_current_now", lambda: frame(next(n)))
+        p = unittest.mock.patch.object(gw_state, "_reader_current_now", lambda: frame(next(n)))
         p.start()
         self.addCleanup(p.stop)
         return p
@@ -463,7 +464,7 @@ class TestTheAnswer(base._Handlers):
     def test_what_was_so_before_it_was_asked_proves_nothing(self):
         """Delivered, not answered: an OFF is no OFF yet though the pins say so."""
         self.halt(HALT2)
-        with unittest.mock.patch.object(gateway, "_hal_send", lambda m: self.out.append(m) or True):
+        with unittest.mock.patch.object(gw_state, "_hal_send", lambda m: self.out.append(m) or True):
             self.assertEqual(self.say("without")["error"], "Compensation not off yet — try again")
         self.assertEqual(len(self.out), 1)
 
@@ -482,14 +483,14 @@ class TestTheAnswer(base._Handlers):
             self.assertEqual(self.out, [ON, GO_ON, GO_BACK], "the word with it: no resume passes the stop on it")
             self.assertEqual(self.hal["comp_go"], 0)
             self.assertIsNotNone(self.asks.now)
-            gateway._comp_open = gateway._comp_owed = None
+            gw_state._comp_open = gw_state._comp_owed = None
 
     def test_a_hole_in_what_is_seen_after_the_proof_goes_nowhere(self):
         """Codex R827 MT-I324: 0.24 s without a frame, then the same picture."""
         for held in ("the resume", "the word"):
             self.out.clear()
             self.halt(HALT2)
-            plain, stopped = gateway._cmd_blocking if held == "the resume" else gateway._admitted_hal_write, [None]
+            plain, stopped = gateway._cmd_blocking if held == "the resume" else gw_state._admitted_hal_write, [None]
 
             def frame():
                 return dict(self.hal), stopped[0] or time.monotonic()
@@ -500,11 +501,12 @@ class TestTheAnswer(base._Handlers):
                     await asyncio.sleep(0.24)
                     stopped[0] = None
                 return await plain(*a, **kw)
-            with unittest.mock.patch.object(gateway, "_cmd_blocking" if held == "the resume" else "_admitted_hal_write", late), \
-                    unittest.mock.patch.object(gateway, "_reader_current_now", frame):
+            name = "_cmd_blocking" if held == "the resume" else "_admitted_hal_write"
+            with unittest.mock.patch.object(link_fixture.home(name), name, late), \
+                    unittest.mock.patch.object(gw_state, "_reader_current_now", frame):
                 self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED}, held)
             self.assertEqual(self.out, [ON, GO_ON, GO_BACK] if held == "the resume" else [ON])
-            gateway._comp_open = gateway._comp_owed = None
+            gw_state._comp_open = gw_state._comp_owed = None
 
     def at_the_end(self, change, before="the resume"):
         """The answer's ON with the reader's frames through the bridge; right
@@ -512,7 +514,7 @@ class TestTheAnswer(base._Handlers):
         then as it was."""
         self.out.clear()
         self.halt(HALT2)
-        bridge, send, resume, feeder = gateway._hal_bridge, gateway._admitted_hal_write, gateway._cmd_blocking, []
+        bridge, send, resume, feeder = gw_state._hal_bridge, gw_state._admitted_hal_write, gateway._cmd_blocking, []
 
         def frame(over=None):
             bridge._reader_dispatch({**self.hal, "type": "snapshot", **(over or {})})
@@ -541,10 +543,10 @@ class TestTheAnswer(base._Handlers):
                 await both()
             return await resume(*a, **kw)
         with unittest.mock.patch.multiple(bridge, _reader_current=None, _reader_writer=object(), _reader_state=None), \
-                unittest.mock.patch.multiple(gateway, _reader_current_now=bridge.reader_current, _admitted_hal_write=hal,
+                link_fixture.replaced(_reader_current_now=bridge.reader_current, _admitted_hal_write=hal,
                                              _cmd_blocking=late, _COMP_PROOF_S=1.0):
             reply = self.say("on")
-        gateway._comp_open = gateway._comp_owed = None
+        gw_state._comp_open = gw_state._comp_owed = None
         return reply
 
     def test_every_frame_that_comes_in_is_looked_at(self):
@@ -556,7 +558,7 @@ class TestTheAnswer(base._Handlers):
                 with self.subTest(before=before, change=change):
                     self.assertFalse(self.at_the_end(change, before)["ok"])
                     self.assertNotIn(self.RESUME, self.out)
-        self.assertEqual(gateway._hal_bridge._reader_looks, [], "none looks on after its answer")
+        self.assertEqual(gw_state._hal_bridge._reader_looks, [], "none looks on after its answer")
 
     def test_the_proof_and_the_word_are_of_one_frame(self):
         """Codex R828 MT-I324: Z moves between two looks of the write's thread."""
@@ -572,7 +574,7 @@ class TestTheAnswer(base._Handlers):
             return snap, time.monotonic()
 
         async def late(*a, **kw):
-            with unittest.mock.patch.object(gateway, "_reader_current_now", frame):
+            with unittest.mock.patch.object(gw_state, "_reader_current_now", frame):
                 return await plain(*a, **kw)
         with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
             self.assertTrue(self.say("on")["ok"])
@@ -605,7 +607,7 @@ class TestTheAnswer(base._Handlers):
     def test_the_word_goes_as_soon_as_its_proof_does(self):
         """… while it is awaited in the reader: no second proof is waited for."""
         self.halt(HALT2)
-        plain = gateway._hal_send
+        plain = gw_state._hal_send
 
         def moved(m):
             if m.get("compensation_go"):
@@ -613,7 +615,7 @@ class TestTheAnswer(base._Handlers):
                 self.hal["z_eoffset"] = -0.45
                 return True
             return plain(m)
-        with unittest.mock.patch.multiple(gateway, _hal_send=moved, _COMP_PROOF_S=30.0):
+        with link_fixture.replaced(_hal_send=moved, _COMP_PROOF_S=30.0):
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED})
         self.assertEqual(self.out, [ON, GO_ON, GO_BACK])
 
@@ -621,7 +623,7 @@ class TestTheAnswer(base._Handlers):
         for answer in (False, True):
             self.out.clear()
             self.halt(HALT2)
-            plain = gateway._hal_send
+            plain = gw_state._hal_send
 
             def stuck(m, answer=answer):
                 if "compensation_go" in m and not m["compensation_go"]:
@@ -633,14 +635,14 @@ class TestTheAnswer(base._Handlers):
                 if m.get("compensation_go"):
                     self.asks.now = None        # the program was aborted meanwhile
                 return r
-            with unittest.mock.patch.object(gateway, "_hal_send", stuck):
+            with unittest.mock.patch.object(gw_state, "_hal_send", stuck):
                 self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_WORD_LEFT})
             self.assertEqual(self.out, [ON, GO_ON, GO_BACK])
-            gateway._comp_open = gateway._comp_owed = None
+            gw_state._comp_open = gw_state._comp_owed = None
 
     def test_a_picture_read_before_it_was_taken_back_does_not_say_it_is_gone(self):
         self.halt(HALT2)
-        plain, back = gateway._hal_send, []
+        plain, back = gw_state._hal_send, []
 
         def stuck(m):
             if "compensation_go" in m and not m["compensation_go"]:
@@ -654,14 +656,14 @@ class TestTheAnswer(base._Handlers):
         def now():
             early = bool(back) and time.monotonic() - back[0] < 0.01
             return {**self.hal, **({"comp_go": 0} if early else {})}, time.monotonic()
-        with unittest.mock.patch.object(gateway, "_hal_send", stuck), unittest.mock.patch.object(gateway, "_reader_current_now", now):
+        with unittest.mock.patch.object(gw_state, "_hal_send", stuck), unittest.mock.patch.object(gw_state, "_reader_current_now", now):
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_WORD_LEFT})
 
     def test_a_word_not_read_any_more_is_not_one_taken_back(self):
         # what hal_reader leaves out of its picture (a failed read), and a word of somebody else's
         for left in ({}, {"comp_go": 99}):
             self.halt(HALT2)
-            plain, back = gateway._hal_send, []
+            plain, back = gw_state._hal_send, []
 
             def stuck(m, back=back, plain=plain):
                 if "compensation_go" in m and not m["compensation_go"]:
@@ -675,9 +677,9 @@ class TestTheAnswer(base._Handlers):
             def now(back=back, left=left):
                 snap = {k: v for k, v in self.hal.items() if not (back and k == "comp_go")}
                 return {**snap, **(left if back else {})}, time.monotonic()
-            with unittest.mock.patch.multiple(gateway, _hal_send=stuck, _reader_current_now=now, _COMP_WORD_BACK_S=0.4):
+            with link_fixture.replaced(_hal_send=stuck, _reader_current_now=now, _COMP_WORD_BACK_S=0.4):
                 self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_WORD_LEFT}, left)
-            gateway._comp_open = gateway._comp_owed = None
+            gw_state._comp_open = gw_state._comp_owed = None
 
     def test_a_frame_and_its_connection_are_of_one_moment(self):
         class Bridge:
@@ -687,7 +689,7 @@ class TestTheAnswer(base._Handlers):
         def now():
             bridge.reader_connection += moved[0]
             return dict(self.hal), time.monotonic()
-        with unittest.mock.patch.object(gateway, "_hal_bridge", bridge), unittest.mock.patch.object(gateway, "_reader_current_now", now):
+        with unittest.mock.patch.object(gw_state, "_hal_bridge", bridge), unittest.mock.patch.object(gw_state, "_reader_current_now", now):
             self.assertIsNone(gateway._comp_frame())
             moved[0] = False
             self.assertEqual(gateway._comp_frame().conn, 5)
@@ -720,7 +722,7 @@ class TestTheAnswer(base._Handlers):
                 except OSError:
                     pass
             self.assertEqual(self.out, [ON, GO_ON, self.RESUME] if sent else [ON, GO_ON, GO_BACK])
-            gateway._comp_open = gateway._comp_owed = None
+            gw_state._comp_open = gw_state._comp_owed = None
 
     def test_a_write_that_waits_for_its_turn_is_not_a_hole(self):
         """The frames go on meanwhile, and somebody looks at each."""
@@ -740,7 +742,7 @@ class TestTheAnswer(base._Handlers):
         plain = gateway._cmd_blocking
 
         async def late(*a, **kw):
-            gateway._comp_open = 4242
+            gw_state._comp_open = 4242
             return await plain(*a, **kw)
         with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED})
@@ -749,13 +751,13 @@ class TestTheAnswer(base._Handlers):
     def test_homed_while_it_is_awaited_goes_nowhere(self):
         """Codex R825 MT-I317: the map's homing is asked for at every write."""
         self.halt(HALT2)
-        plain = gateway._hal_send
+        plain = gw_state._hal_send
 
         def homed(m):
             r = plain(m)
             self.homing += 1
             return r
-        with unittest.mock.patch.object(gateway, "_hal_send", homed):
+        with unittest.mock.patch.object(gw_state, "_hal_send", homed):
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._MAP_EARLIER})
         self.assertEqual(self.out, [ON])
 
@@ -795,7 +797,7 @@ class TestTheAnswer(base._Handlers):
         self.assertEqual(self.out, [])
 
     def test_no_word_for_the_routine_is_no_going_on(self):
-        plain = gateway._hal_send
+        plain = gw_state._hal_send
         for answer, error in ((False, "Compensation not sent — try again"), (None, "Compensation unclear — check the display"), (True, "Compensation not off yet — try again")):
             self.out.clear()
             self.halt(HALT2)
@@ -805,7 +807,7 @@ class TestTheAnswer(base._Handlers):
                     return plain(m)
                 self.out.append(GO_OFF)     # not seen in the reader either
                 return answer
-            with unittest.mock.patch.object(gateway, "_hal_send", send):
+            with unittest.mock.patch.object(gw_state, "_hal_send", send):
                 self.assertEqual(self.say("without"), {"ok": False, "error": error})
             self.assertEqual(self.out, [OFF, GO_OFF] if answer is False else [OFF, GO_OFF, GO_BACK], "it may have left")
 
@@ -897,8 +899,8 @@ class TestTheAnswer(base._Handlers):
     def test_a_reader_that_is_gone_is_named(self):
         self.follows = False
         self.halt(HALT1)
-        with unittest.mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: None), \
-                unittest.mock.patch.object(gateway, "_reader_current_now", lambda: None):
+        with unittest.mock.patch.object(gw_state, "_reader_fresh_snapshot", lambda: None), \
+                unittest.mock.patch.object(gw_state, "_reader_current_now", lambda: None):
             self.assertEqual(self.say("off"), {"ok": False, "error": "Compensation unknown — HAL reader stale"})
 
     def test_the_gates(self):

@@ -25,6 +25,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import settings_store  # noqa: E402
@@ -163,9 +164,9 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
     def test_none(self):
         with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, tripwire() as seen, \
                 client.websocket_connect("/ws"):
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
-            at = gateway._published.gen
-            self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at + 40, 8))
+            self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
+            at = gw_state._published.gen
+            self.assertTrue(ws_worker._until(lambda: gw_state._published.gen > at + 40, 8))
         found = {_of_the_product(k) for k in seen}
         self.assertEqual(found, set(), "\n" + "\n".join(f"{n} {k}" for k, n in seen.items()))
 
@@ -173,7 +174,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         """What a page is given at its opening, and every frame after it."""
         with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, tripwire(loop=True) as seen, \
                 client.websocket_connect("/ws") as ws:
-            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
             frames = [f for _t, f in ws_worker._drain(ws, 2.0)]
             self.assertIn("viewer_init", [f.get("type") for f in frames])
         found = {_of_the_product(k) for k in seen}
@@ -186,9 +187,9 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             with self.subTest(what), a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, \
                     client.websocket_connect("/ws"), contextlib.ExitStack() as put:
                 file, asked = os.path.join(d, "a.ngc"), []
-                self.assertTrue(ws_worker._until(lambda file=file: gateway._published
-                                                 and gateway._published.status.active_file == file))
-                pid = gateway._published.status.program_id
+                self.assertTrue(ws_worker._until(lambda file=file: gw_state._published
+                                                 and gw_state._published.status.active_file == file))
+                pid = gw_state._published.status.program_id
                 failed = {"program_id": pid, "file": file, "mtime": os.path.getmtime(file), "key": "k", "job": 1}
                 for name, value in (("last_file", file), ("last_mtime", os.path.getmtime(file)),
                                     ("published_schema", gateway.PREVIEW_SCHEMA), ("preview_bytes", b"x"),
@@ -210,8 +211,8 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         with a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, \
                 client.websocket_connect("/ws"), contextlib.ExitStack() as put:
             file = os.path.join(d, "a.ngc")
-            self.assertTrue(ws_worker._until(lambda: gateway._published and gateway._published.status.active_file == file))
-            st = gateway._published.status
+            self.assertTrue(ws_worker._until(lambda: gw_state._published and gw_state._published.status.active_file == file))
+            st = gw_state._published.status
             run = {"verified": True, "state": "sent", "file": file, "program_id": st.program_id}
             for obj, name, value in ((b, "last_file", file), (b, "last_mtime", os.path.getmtime(file)),
                                      (b, "published_schema", gateway.PREVIEW_SCHEMA), (b, "preview_bytes", b"x"),
@@ -236,8 +237,8 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         with a_loaded_machine() as d, patch.object(run, "_reader_get", reader.get), \
                 patch.object(run, "_get_tool_tbl_path", lambda: os.path.join(d, "tool.tbl")), \
                 ws_worker.TestClient(gateway.app) as client, tripwire() as seen, client.websocket_connect("/ws"):
-            self.assertTrue(ws_worker._until(lambda: gateway._published and gateway._published.status.tool_change_info))
-            self.assertEqual({k: gateway._published.status.tool_change_info[k] for k in "DZ"}, {"D": 6.0, "Z": 10.0})
+            self.assertTrue(ws_worker._until(lambda: gw_state._published and gw_state._published.status.tool_change_info))
+            self.assertEqual({k: gw_state._published.status.tool_change_info[k] for k in "DZ"}, {"D": 6.0, "Z": 10.0})
         self.assertEqual({_of_the_product(k) for k in seen}, set(), seen)
 
     def test_a_page_has_its_status_while_its_viewer_init_is_not_built(self):
@@ -278,20 +279,20 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                                      (gw_facts, "_link_facts", side_read.SideRead("link facts", gw_facts._read_link_facts)),
                                      (builtins, "open", held(real[0])), (os, "stat", held(real[1])), (linuxcnc, "ini", held(real[2]))):
                 put.enter_context(patch.object(obj, name, value))
-            surface, grid, before = b.surface_version, b.grid_version, gateway._published
+            surface, grid, before = b.surface_version, b.grid_version, gw_state._published
             with client.websocket_connect("/ws"):
-                self.assertTrue(ws_worker._until(lambda: gateway._published is not before, 3))
-                at = gateway._published.gen
-                self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at + 40, 4))
+                self.assertTrue(ws_worker._until(lambda: gw_state._published is not before, 3))
+                at = gw_state._published.gen
+                self.assertTrue(ws_worker._until(lambda: gw_state._published.gen > at + 40, 4))
                 self.assertEqual((b.surface_version, b.grid_version, gateway._cal_migrated), (surface, grid, {}))
-                self.assertEqual(gateway._published.status.home_axes, [], "what the INI would say is closed")
+                self.assertEqual(gw_state._published.status.home_axes, [], "what the INI would say is closed")
                 gate.set()
                 self.assertTrue(ws_worker._until(lambda: b.surface_version > surface and b.grid_version > grid
-                                                 and gateway._cal_migrated and gateway._published.status.active_file
-                                                 and len(gateway._published.status.home_axes) == 3, 5))
+                                                 and gateway._cal_migrated and gw_state._published.status.active_file
+                                                 and len(gw_state._published.status.home_axes) == 3, 5))
                 self.assertEqual((b.surface_pending, b.grid_pending), ([[1.0, 2.0, 3.0]], {"nx": 1}))
-                self.assertEqual([r["joint"] for r in gateway._published.status.home_axes], [0, 1, 2])
-                self.assertEqual(gateway._quiet_tol, (gw_link.current_link().seq, 0.0005))
+                self.assertEqual([r["joint"] for r in gw_state._published.status.home_axes], [0, 1, 2])
+                self.assertEqual(gw_state._quiet_tol, (gw_link.current_link().seq, 0.0005))
 
     def test_a_tool_file_that_does_not_answer_holds_no_page_up(self):
         """The tool data stands from before the page, then over two tool
@@ -312,8 +313,8 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 for tool in (1, 2, 3):
                     before = len(asked)
                     stat.tool_in_spindle = tool
-                    self.assertTrue(ws_worker._until(lambda tool=tool: gateway._published
-                                                     and gateway._published.status.tool_number == tool))
+                    self.assertTrue(ws_worker._until(lambda tool=tool: gw_state._published
+                                                     and gw_state._published.status.tool_number == tool))
                     frames = [f for _t, f in ws_worker._drain(ws, 1.0) if f.get("type") in ("status", "status_delta")]
                     self.assertGreater(len(frames), 3, f"T{tool}")
                     self.assertFalse([f for f in frames if "tool_meta" in f])
@@ -355,7 +356,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             def poll():
                 polls.append(1)
                 return real()
-            with patch.object(gateway, "_clients", {1: SimpleNamespace(status_stopped_said=None)}), \
+            with patch.object(gw_state, "_clients", {1: SimpleNamespace(status_stopped_said=None)}), \
                     patch.object(gateway, "_poll_and_serialize", poll), \
                     patch.object(gateway, "_instance_look", side_read.SideRead(
                         "instance", gateway._look_at_instance, refresh_s=0.05)):
@@ -468,10 +469,10 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 with patch.object(settings_store, "atomic_write_bytes", disk):
                     saved = saver.submit(lambda: [put(s, revs[s]) for s in ("viewer", "display")])
                     self.assertTrue(ws_worker._until(begun.is_set))
-                    at, gen = time.monotonic(), gateway._published.gen
+                    at, gen = time.monotonic(), gw_state._published.gen
                     ws.send_json({"cmd": "heartbeat"})
                     got = [(t - at, f.get("type")) for t, f in ws_worker._drain(ws, 1.5, hb_every=0)]
-                    gen = gateway._published.gen - gen
+                    gen = gw_state._published.gen - gen
                     let_go.set()
                     self.assertEqual(saved.result(10), [200, 200])
             self.assertEqual(writes[:2], [writes[0], writes[0] + 1], "the case: a new version, then the held write")
@@ -553,9 +554,9 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                                      ("_rfl_spindle_tick", reads, True), ("_surface_step", beside, False)):
             with self.subTest(at=name), a_loaded_machine(), patch.object(link_fixture.home(name), name, planted), \
                     ws_worker.TestClient(gateway.app) as client, tripwire() as seen, client.websocket_connect("/ws"):
-                self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
-                at = gateway._published.gen
-                self.assertTrue(ws_worker._until(lambda at=at: gateway._published.gen > at + 3))
+                self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
+                at = gw_state._published.gen
+                self.assertTrue(ws_worker._until(lambda at=at: gw_state._published.gen > at + 3))
             self.assertEqual(any("test_cycle_reads.py:reads" in k for k in seen), trips, seen)
 
 

@@ -7,8 +7,10 @@ import types
 import unittest
 from unittest.mock import patch
 
+import err_notes  # noqa: E402
 import gateway
 import gw_link
+import gw_state
 import link_fixture  # noqa: E402
 import surface_map as sm
 from test_surface_map import scan
@@ -32,7 +34,7 @@ class ScanCycles(unittest.IsolatedAsyncioTestCase):
                             ("_stat_now", lambda: types.SimpleNamespace(ini_filename=os.path.join(d.name, "m.ini"))),
                             ("safe_get", lambda k, default=None: 1.0 if k == "linear_units" else default),
                             ("_surface_scan_ended", lambda: self.reloads.append(1)),
-                            ("_err_notes", gateway.MessageNotes())):
+                            ("_err_notes", err_notes.MessageNotes())):
             p = patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -42,14 +44,14 @@ class ScanCycles(unittest.IsolatedAsyncioTestCase):
             f.write(text)
 
     async def cycle(self, idle, homed=True):
-        gateway._comp_open_step()
+        gw_state._comp_open_step()
         gateway._scan_step(idle, homed)
         for t in [t for t in gateway._bg_tasks if t.get_coro().__name__ == "_look_at_scan"]:
             await t
 
     def said(self):
-        got = list(gateway._err_notes.words)
-        gateway._err_notes.words.clear()
+        got = list(gw_state._err_notes.words)
+        gw_state._err_notes.words.clear()
         return got
 
 
@@ -223,7 +225,7 @@ class TestTheScanIsLookedAt(ScanCycles):
             self.write(scan() + "\n" * nth)     # another size: two writes can share a time
             off = {"z_eoffset_enable": False, "comp_map_on": 0, "comp_on_done": 1}
             self.hal = off if busy == "open" else busy
-            gateway._comp_open = 5 if busy == "open" else None
+            gw_state._comp_open = 5 if busy == "open" else None
             await self.cycle(True)
             with patch.object(gateway, "_look_at_scan") as looks:
                 for _ in range(3):
@@ -232,7 +234,7 @@ class TestTheScanIsLookedAt(ScanCycles):
             self.assertEqual((self.said(), self.reloads), ([], []), busy)
             with patch.dict(gateway._surface_map_now, v={"id": 1, "earlier": False}):
                 self.assertEqual(gateway._surface_map_refusal(1, False), "Surface scan being read — try again")
-            self.hal, gateway._comp_open = off, None
+            self.hal, gw_state._comp_open = off, None
             await self.cycle(True)
             self.assertEqual(self.reloads, [1], busy)
             self.assertFalse(gateway._surface_map_status()["earlier"])
@@ -271,9 +273,9 @@ class TestTheScanIsLookedAt(ScanCycles):
                 ({"comp_on_done": 4, "comp_map_on": 0}, 5, 5, []), (None, 5, 5, []), ({}, 5, 5, []),
                 ({"comp_on_done": 5, "comp_map_on": 9}, 5, None, []), ({"comp_on_done": 5, "comp_map_on": 0}, 5, None, not_on),
                 ({"comp_on_done": 6, "comp_map_on": 0}, 6, None, [])):
-            self.hal, self.link, gateway._comp_open = hal, types.SimpleNamespace(seq=2), number
-            gateway._comp_open_step()
-            self.assertEqual((gateway._comp_open, self.said()), (still, said), (hal, number))
+            self.hal, self.link, gw_state._comp_open = hal, types.SimpleNamespace(seq=2), number
+            gw_state._comp_open_step()
+            self.assertEqual((gw_state._comp_open, self.said()), (still, said), (hal, number))
 
     async def test_a_scan_is_that_runs_whose_end_was_seen(self):
         """Codex R824: made, and ended, between two cycles; homed; the next
@@ -305,14 +307,14 @@ class TestTheScanIsLookedAt(ScanCycles):
             await self.cycle(True)
             await self.cycle(False)
             self.write(scan() + "\n" * (1 + homed_since))
-            gateway._comp_open = 5
+            gw_state._comp_open = 5
             await self.cycle(True)
             if homed_since:
                 gateway._homing_sent()
             await self.cycle(False)     # another program in between
             await self.cycle(True)
             self.assertEqual(self.reloads, [])
-            gateway._comp_open = None
+            gw_state._comp_open = None
             await self.cycle(True)
             self.assertEqual((self.reloads, gateway._surface_map_status()["earlier"]), ([1], homed_since))
 

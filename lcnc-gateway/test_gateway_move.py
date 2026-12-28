@@ -117,16 +117,10 @@ class TestTheGuardsAfterAMove(_Moved):
                 self.assertTrue(self.run_guard(*guard, self.changed("_t_pub = time.monotonic()", b)))
 
     def test_a_second_tick_beside_the_publication_is_found_in_a_part_too(self):
-        """Codex R862 MT-I380: `gw_core._status_gen` is `_status_gen`."""
-        guard, key = self.GUARDS[10], "                    pub = _published\n"
-        base = self.changed("_shared_status, _published, _status_gen = status, tick, tick.gen",
-                            "_shared_status, _published = status, tick\n    _generation(tick.gen)", self.before)
-        base = self.changed("global _shared_status, _published, _status_gen, _status_event", "global _shared_status, _published, _status_event", base)
-        base["gateway.py"] += "\n\ndef _generation(n):\n    global _status_gen\n    _status_gen = n\n"
-        moved = gm.move(base, ["_status_gen", "_generation"], CORE)
-        self.assertEqual(gm.proof(base, moved, {}), [])
-        self.assertEqual(self.run_guard(*guard, moved), [])
-        self.assertTrue(self.run_guard(*guard, self.changed(key, key + "                    _ = gw_core._status_gen\n", moved)))
+        """Codex R862 MT-I380: `gw_state._status_gen` is `_status_gen`."""
+        guard, key = self.GUARDS[10], "                    pub = gw_state._published\n"
+        self.assertEqual(self.run_guard(*guard, self.before), [])
+        self.assertTrue(self.run_guard(*guard, self.changed(key, key + "                    _ = gw_state._status_gen\n", self.before)))
 
     def test_the_words_are_read_in_any_form(self):
         """Codex R862 MT-I381."""

@@ -21,6 +21,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 import tool_proof  # noqa: E402
 from command_policy import (COMMAND_GATES, COMMAND_SCHEMA, NOT_ARMED, READ_ONLY_COMMANDS, REASON_MAX_CHARS,  # noqa: E402
@@ -107,7 +108,7 @@ class TestThePreview(_Load):
         self.assertEqual(p["saved_at"], st.st_mtime)
         self.assertEqual(p["base"], {
             "path": str(Path(self.table).resolve()), "instance": "111:111", "ini": INI,
-            "link": f"{gateway._TRIP_EPOCH}.{gw_link._link.seq}",
+            "link": f"{gw_state._TRIP_EPOCH}.{gw_link._link.seq}",
             "rev": tool_proof.content_rev(self.table.read_bytes()),
             "memory": tool_proof.memory_rev(self.conn.stat.tool_table, 0)})
 
@@ -212,7 +213,7 @@ class TestTheRead(_Load):
     def test_load_refusal_and_owner(self):
         r = self.read()
         self.assertEqual((r["load_refusal"], r["edit_refusal"]), (None, None))
-        self.assertEqual(r["owner"], {"ini": INI, "link": f"{gateway._TRIP_EPOCH}.{gw_link._link.seq}"})
+        self.assertEqual(r["owner"], {"ini": INI, "link": f"{gw_state._TRIP_EPOCH}.{gw_link._link.seq}"})
         self.hand_edit()
         r = self.read()
         self.assertEqual((r["proof"]["state"], r["load_refusal"], r["edit_refusal"]),
@@ -596,7 +597,7 @@ class TestTheComparison(_Load):
     def test_another_owner_of_the_comparison(self):
         self.hand_edit()
         for k, v in (("path", "/cfg/other.tbl"), ("instance", "9:9"), ("ini", "/cfg/other.ini"),
-                     ("link", f"{gateway._TRIP_EPOCH}.999999")):
+                     ("link", f"{gw_state._TRIP_EPOCH}.999999")):
             with self.subTest(k):
                 self.not_requested(self.load(**{k: v}), "Another LinuxCNC or table file — check again")
 
@@ -708,7 +709,7 @@ class TestTheGuardsReads(_Load):
     write's thread, changed on the event loop."""
 
     LOST = {"disarm": (lambda s: setattr(s.writer, "armed", False), NOT_ARMED),
-            "unregister": (lambda s: gateway._clients.pop(901, None), gateway.CONN_UNKNOWN),
+            "unregister": (lambda s: gw_state._clients.pop(901, None), gw_state.CONN_UNKNOWN),
             "Link": (lambda s: s.another(), gw_link.LINK_CHANGED),
             "INI": (lambda s: setattr(s.conn.stat, "ini_filename", "/cfg/other.ini"), gw_link.LINK_CHANGED),
             "instance": (lambda s: setattr(gateway, "_bound_instance", (222, 222)), gw_link.LINK_CHANGED)}
@@ -846,7 +847,7 @@ class TestTheGuardsReads(_Load):
                 ("no pocket pin", lambda: self.reader.pop("tool_prep_pocket"), UNKNOWN),
                 ("a preparation under way", lambda: self.reader.update(tool_prepare=True), PREPARING),
                 ("a stale reader", lambda: self.arrived(stale=True), stale),
-                ("no snapshot", lambda: setattr(gateway._hal_bridge, "_reader_state", None), stale)):
+                ("no snapshot", lambda: setattr(gw_state._hal_bridge, "_reader_state", None), stale)):
             with self.subTest(what):
                 self.fresh()
                 self.hand_edit(ROWS.replace("Z50", "Z51"))
@@ -916,7 +917,7 @@ class TestTheGuardsReads(_Load):
         self.hand_edit()
         order = []
         real_admit, real_bytes, real_stat, real_writer = (gateway._write_admission_refusal, gateway._read_table_bytes,
-                                                          gateway._stat_tool_table, gateway._writer_refusal)
+                                                          gateway._stat_tool_table, gw_state._writer_refusal)
 
         def admission(*a, **kw):
             got = real_admit(*a, **kw)
@@ -927,7 +928,7 @@ class TestTheGuardsReads(_Load):
         with patch.object(gateway, "_write_admission_refusal", admission), \
                 patch.object(gateway, "_read_table_bytes", lambda p: order.append("bytes") or real_bytes(p)), \
                 patch.object(gateway, "_stat_tool_table", lambda o=None: order.append("table") or real_stat(o)), \
-                patch.object(gateway, "_writer_refusal", lambda k: order.append("writer") or real_writer(k)):
+                patch.object(gw_state, "_writer_refusal", lambda k: order.append("writer") or real_writer(k)):
             self.send(msg)
         cut = order[:order.index("NML") + 1]
         self.assertEqual(cut, ["writer", "writer", "admitted",            # the early admission: its first and last word
@@ -1020,8 +1021,8 @@ class TestAStopFromAnotherClient(_Load):
     def setUp(self):
         super().setUp()
         self.other = ClientState(ip="b", ws=None, armed=True)
-        gateway._clients[902] = self.other
-        for p in (patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gateway, "_hal_send", lambda *_a, **_k: None),
+        gw_state._clients[902] = self.other
+        for p in (patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gw_state, "_hal_send", lambda *_a, **_k: None),
                   patch.object(gateway, "_estop_hold", gateway._estop_hold)):
             p.start()
             self.addCleanup(p.stop)

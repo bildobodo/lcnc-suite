@@ -45,6 +45,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import msgspec  # noqa: E402
 
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 from settings_store import SettingsStore, token_hash  # noqa: E402
 from test_ws_command_worker import _Harness  # noqa: E402
 
@@ -223,19 +224,19 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
         self.addCleanup(p.stop)
         # what the gateway tells the HAL watchdog (the grace's final drop)
         self.hal = []
-        real_hal = gateway._hal_send
+        real_hal = gw_state._hal_send
 
         def hal(msg):
             self.hal.append(dict(msg))
             return real_hal(msg)
-        p = unittest.mock.patch.object(gateway, "_hal_send", hal)
+        p = unittest.mock.patch.object(gw_state, "_hal_send", hal)
         p.start()
         self.addCleanup(p.stop)
         self.srv = _Server()
         self.addCleanup(self.srv.stop)
 
     def _connect(self):
-        before = set(gateway._clients)
+        before = set(gw_state._clients)
         ws = _RawWs(self.srv.port)
         self.addCleanup(ws.close)
         ws.send_json({"cmd": "hello", "session": "bp", "resume_armed": False, "device_token": TOK})
@@ -246,7 +247,7 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
             if f.get("type") == "settings_init":
                 dev = f["device"]["id"]
         self.assertIsNotNone(dev, "the settings_init came")
-        ids = set(gateway._clients) - before
+        ids = set(gw_state._clients) - before
         self.assertEqual(len(ids), 1)
         return ws, ids.pop(), dev
 
@@ -261,7 +262,7 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
         self.assertTrue(self.held.wait(5), "the stop lane took the Abort and writes it")
 
     def _assert_ended(self, cid, why_prefix):
-        self.assertTrue(self._wait(lambda: cid not in gateway._clients, 8),
+        self.assertTrue(self._wait(lambda: cid not in gw_state._clients, 8),
                         f"the endpoint's cleanup ran: the client is gone (trace: "
                         f"{[(t, f) for t, f in self.h.events if t.startswith(('ws.', 'status.'))][-12:]}, "
                         f"tasks: {self.srv.tasks()})")
@@ -289,7 +290,7 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
     def test_hidden_a_settings_frame_the_peer_does_not_read_ends_the_connection(self):
         ws, cid, dev = self._connect()
         ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 1})
-        self.assertTrue(self._wait(lambda: gateway._clients[cid].hidden, 3))
+        self.assertTrue(self._wait(lambda: gw_state._clients[cid].hidden, 3))
         self._abort_accepted(ws)
         # from here the peer reads nothing and keeps its end open
         rev = gateway.settings_view(dev)["revs"].get("simulation", 0)

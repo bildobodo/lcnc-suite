@@ -21,6 +21,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import command_policy as cp  # noqa: E402
 from gateway_util import step_span_refusal, STEP_TRAVEL_UNKNOWN, axis_joint_rows, limit_span  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
@@ -298,7 +299,7 @@ class _Dispatch(unittest.TestCase):
     def send(self, msg, armed=True):
         # a machine every gate admits — standing, its fixture read — so a
         # refusal here is the PAYLOAD's (the gate runs first in the dispatch)
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0, g5x_index=1)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0, g5x_index=1)
         return _run(gateway.handle_command(msg, armed))
 
     def booked(self):
@@ -311,7 +312,7 @@ class TestRefusedBeforeAnyWrite(_Dispatch):
         # comp_answer's gate asks for an open question: with one, the payload is judged
         asks = gateway._comp_ask.CompAsks()
         asks._open("end")
-        p = unittest.mock.patch.object(gateway, "_comp_asks", asks)
+        p = unittest.mock.patch.object(gw_state, "_comp_asks", asks)
         p.start()
         self.addCleanup(p.stop)
 
@@ -512,14 +513,14 @@ class TestTheTripAcknowledgementNamesItsTrip(unittest.TestCase):
     def test_only_the_current_trip_id_acknowledges_it(self):
         from fastapi.testclient import TestClient
         from test_ws_command_worker import _Harness, _decode
-        saved = (gateway._unacked_trip, gateway._last_trip_ack)
-        self.addCleanup(lambda: setattr(gateway, "_unacked_trip", saved[0]) or
-                        setattr(gateway, "_last_trip_ack", saved[1]))
+        saved = (gw_state._unacked_trip, gw_state._last_trip_ack)
+        self.addCleanup(lambda: setattr(gw_state, "_unacked_trip", saved[0]) or
+                        setattr(gw_state, "_last_trip_ack", saved[1]))
         with _Harness():
             with TestClient(gateway.app) as client:
                 with client.websocket_connect("/ws") as ws:
                     ws.send_json({"cmd": "hello", "session": "trip", "resume_armed": False})
-                    gateway._unacked_trip = {"id": "e1-2", "reason": "heartbeat"}
+                    gw_state._unacked_trip = {"id": "e1-2", "reason": "heartbeat"}
 
                     def ack(**kw):
                         ws.send_json({"cmd": "safety_trip_ack", **kw})
@@ -533,11 +534,11 @@ class TestTheTripAcknowledgementNamesItsTrip(unittest.TestCase):
                         with self.subTest(kw=kw):
                             r = ack(**kw)
                             self.assertFalse(r["ok"], r)
-                            self.assertEqual(gateway._unacked_trip["id"], "e1-2", "the trip stays")
+                            self.assertEqual(gw_state._unacked_trip["id"], "e1-2", "the trip stays")
                     r = ack(id="e1-2")
                     self.assertTrue(r["ok"], r)
-                    self.assertIsNone(gateway._unacked_trip)
-                    self.assertEqual(gateway._last_trip_ack, {"id": "e1-2"})
+                    self.assertIsNone(gw_state._unacked_trip)
+                    self.assertEqual(gw_state._last_trip_ack, {"id": "e1-2"})
                     r = ack(id="e1-2")          # a repeat after the acknowledgement: nothing to clear
                     self.assertFalse(r["ok"], r)
 
@@ -581,7 +582,7 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
 
     def step(self, distance, beyond=(), mode=None, **over):
         current().stat.motion_mode = mode
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0, g5x_index=1, joints_beyond_limit=list(beyond),
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0, g5x_index=1, joints_beyond_limit=list(beyond),
                                           **over)
         self.cmd.calls.clear()
         return _run(gateway.handle_command({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": distance}, True))
@@ -686,7 +687,7 @@ class TestTheMdiLine(_Dispatch):
         for p in ("/" + "p" * 254 + ".ngc", "/prog\u0000.ngc"):
             with self.subTest(n=len(p.encode())):
                 self.cmd.calls.clear()
-                with self.assertRaises(gateway._WriteRefused):
+                with self.assertRaises(gw_state._WriteRefused):
                     _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.program_open, p), wait=None))
                 self.assertEqual(self.cmd.calls, [])
 
@@ -697,9 +698,9 @@ class TestTheMdiLine(_Dispatch):
                 "twp_active": 0, "jog_active": 0, "z_eoffset": z_eoffset}
         books = []
         with unittest.mock.patch.object(gateway, "_skip_flag_unknown", False), \
-                unittest.mock.patch.object(gateway, "_reader_is_stale", lambda: False), \
+                unittest.mock.patch.object(gw_state, "_reader_is_stale", lambda: False), \
                 unittest.mock.patch.object(gateway, "_reader_get", lambda key: pins.get(key)), \
-                unittest.mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: dict(pins)), \
+                unittest.mock.patch.object(gw_state, "_reader_fresh_snapshot", lambda: dict(pins)), \
                 unittest.mock.patch.object(gateway, "_ts_book", lambda *a, **k: books.append((a, k))), \
                 unittest.mock.patch.object(gateway, "_resolve_var_file_path", lambda: None):
             return self.send(msg), books
@@ -809,6 +810,6 @@ class TestTheMdiLine(_Dispatch):
         for line in ("G0 X1\u0000", "G4 P0 (" + "ä" * 130 + ")"):
             with self.subTest(line=line[:12]):
                 self.cmd.calls.clear()
-                with self.assertRaises(gateway._WriteRefused):
+                with self.assertRaises(gw_state._WriteRefused):
                     _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, line), wait=None))
                 self.assertEqual(self.cmd.calls, [])

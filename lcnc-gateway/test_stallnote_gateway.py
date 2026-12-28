@@ -11,6 +11,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 import stallnote  # noqa: E402
 import test_stop_order as so  # noqa: E402
 
@@ -61,7 +62,7 @@ class TestAWrite(so._Right):
         self.assertEqual(self.notes.rows, [("begin", "abort"), ("end", stallnote.RAISED)])
 
     def test_a_refused_one_leaves_none(self):
-        with mock.patch.object(gateway, "_write_refusal", lambda *_a: "planted"):
+        with mock.patch.object(gw_state, "_write_refusal", lambda *_a: "planted"):
             self.assertFalse(self.send(so.FWD)["ok"])
         self.assertNotIn(("begin", "spindle"), self.notes.rows)
 
@@ -85,7 +86,7 @@ class TestTheHeartbeat(unittest.TestCase):
             if not fails:
                 task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        with notes.on(), mock.patch.object(gateway, "_hb_life", life), mock.patch.object(gateway, "_hal_send"), \
+        with notes.on(), mock.patch.object(gateway, "_hb_life", life), mock.patch.object(gw_state, "_hal_send"), \
                 mock.patch.object(gateway, "POLL_HZ", 1000), mock.patch.object(gateway, "_bound_instance", (7, 8)):
             asyncio.run(go())
         return notes.rows

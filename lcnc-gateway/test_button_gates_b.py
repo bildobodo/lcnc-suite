@@ -20,6 +20,7 @@ from unittest import mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 import settings_store  # noqa: E402
@@ -85,13 +86,13 @@ class _Clients(unittest.TestCase):
     """A registry with an armed and a disarmed connection."""
 
     def setUp(self):
-        saved = dict(gateway._clients)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(saved)))
-        gateway._clients.clear()
+        saved = dict(gw_state._clients)
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(saved)))
+        gw_state._clients.clear()
         self.armed = ClientState(ip="a", ws=None, armed=True)
         self.disarmed = ClientState(ip="b", ws=None, armed=False)
-        gateway._clients[901] = self.armed
-        gateway._clients[902] = self.disarmed
+        gw_state._clients[901] = self.armed
+        gw_state._clients[902] = self.disarmed
 
 
 class TestConnKey(_Clients):
@@ -100,18 +101,18 @@ class TestConnKey(_Clients):
         self.assertNotEqual(self.armed.conn_key, self.disarmed.conn_key)
 
     def test_the_writer_is_its_connection(self):
-        self.assertIsNone(gateway._writer_refusal(self.armed.conn_key))
-        self.assertEqual(gateway._writer_refusal(self.disarmed.conn_key), NOT_ARMED)
+        self.assertIsNone(gw_state._writer_refusal(self.armed.conn_key))
+        self.assertEqual(gw_state._writer_refusal(self.disarmed.conn_key), NOT_ARMED)
         for key in (None, "", "no-such-key"):
             with self.subTest(key=key):
-                self.assertEqual(gateway._writer_refusal(key), gateway.CONN_UNKNOWN)
+                self.assertEqual(gw_state._writer_refusal(key), gw_state.CONN_UNKNOWN)
 
     def test_a_closed_connection_writes_nothing(self):
         # gone from the registry the moment the cleanup starts (the finally's
         # first step) — no grace for a key whose connection ended
         key = self.armed.conn_key
-        gateway._clients.pop(901)
-        self.assertEqual(gateway._writer_refusal(key), gateway.CONN_UNKNOWN)
+        gw_state._clients.pop(901)
+        self.assertEqual(gw_state._writer_refusal(key), gw_state.CONN_UNKNOWN)
 
 
 class _Admission(_Handlers):
@@ -119,16 +120,16 @@ class _Admission(_Handlers):
 
     def setUp(self):
         super().setUp()
-        saved = (dict(gateway._clients), list(gateway._source_claims), gateway._rfl_task,
+        saved = (dict(gw_state._clients), list(gateway._source_claims), gateway._rfl_task,
                  gateway._rfl_flag_task, gateway._status_runtime._changing)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(saved[0]),
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(saved[0]),
                                  gateway._source_claims.__setitem__(slice(None), saved[1]),
                                  setattr(gateway, "_rfl_task", saved[2]),
                                  setattr(gateway, "_rfl_flag_task", saved[3]),
                                  setattr(gateway._status_runtime, "_changing", saved[4])))
-        gateway._clients.clear()
+        gw_state._clients.clear()
         self.writer = ClientState(ip="a", ws=None, armed=True)
-        gateway._clients[901] = self.writer
+        gw_state._clients[901] = self.writer
         gateway._source_claims.clear()
         gateway._rfl_task = gateway._rfl_flag_task = None
         gateway._status_runtime._changing = False
@@ -509,7 +510,7 @@ class TestWsToolEditAdmittedAtTheWrite(_Admission):
         p.start()
         self.addCleanup(p.stop)
         publish_reader(self, gateway, {**READER_AT_REST, "tool_change": True})   # fresh: a request now
-        gateway._shared_status = _payload(tool_change_requested=False)   # the snapshot did not know
+        gw_state._shared_status = _payload(tool_change_requested=False)   # the snapshot did not know
         from tool_expect_fixture import row_expect
         exp = row_expect(tbl, [{"T": 1, "P": 1, "X": 0.0, "Y": 0.0, "Z": 0.0, "D": 3.0, "remark": ""}], {}, 1)
         r = _run(gateway.handle_command({"cmd": "save_tool", "tool_number": 1, "z_offset": 1.5, "expected": exp},
@@ -549,12 +550,12 @@ class TestHelloCarriesTheConnectionsKey(unittest.TestCase):
                 ws.send_json({"cmd": "hello", "session": "bg-key", "resume_armed": False})
                 keys = replies(ws, 2, deadline)
                 self.assertEqual(keys[0], keys[1], "one key per connection, not per hello")
-                self.assertEqual(gateway._writer_refusal(keys[0]), NOT_ARMED, "connected, not armed")
+                self.assertEqual(gw_state._writer_refusal(keys[0]), NOT_ARMED, "connected, not armed")
             for _ in range(200):
-                if gateway._writer_refusal(keys[0]) == gateway.CONN_UNKNOWN:
+                if gw_state._writer_refusal(keys[0]) == gw_state.CONN_UNKNOWN:
                     break
                 time.sleep(0.01)
-            self.assertEqual(gateway._writer_refusal(keys[0]), gateway.CONN_UNKNOWN)
+            self.assertEqual(gw_state._writer_refusal(keys[0]), gw_state.CONN_UNKNOWN)
 
 
 if __name__ == "__main__":

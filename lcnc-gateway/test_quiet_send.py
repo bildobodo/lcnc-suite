@@ -45,6 +45,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from side_read import SideRead  # noqa: E402
@@ -360,24 +361,24 @@ class _Route(unittest.TestCase):
         self.h = _Harness()
         self.h.__enter__()
         self.addCleanup(self.h.__exit__)
-        saved = (gateway._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gateway._quiet_from,
+        saved = (gw_state._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gw_state._quiet_from,
                  gateway._HB_STALL_SEC, gateway.load_tool_library_marked, gateway._tool_meta_version,
-                 gateway.get_machine_units, gateway._quiet_tol, gw_facts._link_facts,
+                 gateway.get_machine_units, gw_state._quiet_tol, gw_facts._link_facts,
                  gateway._TOOL_META_RETRY_S)
 
         def restore():
-            (gateway._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gateway._quiet_from,
+            (gw_state._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gw_state._quiet_from,
              gateway._HB_STALL_SEC, gateway.load_tool_library_marked, gateway._tool_meta_version,
-             gateway.get_machine_units, gateway._quiet_tol, gw_facts._link_facts,
+             gateway.get_machine_units, gw_state._quiet_tol, gw_facts._link_facts,
              gateway._TOOL_META_RETRY_S) = saved
         self.addCleanup(restore)
-        gateway._ADAPTIVE_POLL_ENABLED = True
-        gateway._quiet_from = 0.0
+        gw_state._ADAPTIVE_POLL_ENABLED = True
+        gw_state._quiet_from = 0.0
         # the fake binding has no INI: no unit is declared and the bound would
         # be 0 (every change counts — the safe default); a mm machine here
         gateway.get_machine_units = lambda: "mm"
         gw_facts._link_facts = _declares("mm")
-        gateway._quiet_tol = (object(), 0.0)   # re-read on the first cycle
+        gw_state._quiet_tol = (object(), 0.0)   # re-read on the first cycle
         if not type(self).real_rule:
             status_runtime.quiet_reason = lambda st, stale, ref, tol, queued: (type(self).reason, ref)
         # every decision, for the failure messages: what kept frames going
@@ -471,12 +472,12 @@ class _Route(unittest.TestCase):
             ws.__exit__(None, None, None)
 
     def connect(self, client, session):
-        before = set(gateway._clients)
+        before = set(gw_state._clients)
         ws = client.websocket_connect("/ws").__enter__()
         ws.send_json({"cmd": "hello", "session": session, "resume_armed": False})
         self.frames(ws, 0.3)
-        cid = (set(gateway._clients) - before).pop()
-        return ws, gateway._clients[cid]
+        cid = (set(gw_state._clients) - before).pop()
+        return ws, gw_state._clients[cid]
 
     def changes(self, t0, t1):
         """The real changes decided between t0 and t1 (a change holds 2 s)."""
@@ -500,9 +501,9 @@ class AQuietMachine(_Route):
             with self.opened(client, "quiet") as ws:
                 self.settle(ws)
                 for _try in range(4):
-                    gen0, calls[:] = gateway._status_gen, []
+                    gen0, calls[:] = gw_state._status_gen, []
                     got = self.frames(ws, 3.0)
-                    pubs, looks = gateway._status_gen - gen0, len(calls)
+                    pubs, looks = gw_state._status_gen - gen0, len(calls)
                     changes = self.changes(got[0][0] - 2.1, got[-1][0])
                     if not changes:
                         break   # a window no real change (and its hold) touched
@@ -646,9 +647,9 @@ class AQuietMachine(_Route):
                 self.settle(ws)
                 self.dithering(0, 0.0003)
                 for _try in range(4):
-                    gen0 = gateway._status_gen
+                    gen0 = gw_state._status_gen
                     got = self.frames(ws, 3.0)
-                    pubs = gateway._status_gen - gen0
+                    pubs = gw_state._status_gen - gen0
                     if not self.changes(got[0][0] - 2.1, got[-1][0]):
                         break
         why = collections.Counter(r for t, r in self.decisions if got[0][0] <= t <= got[-1][0])
@@ -668,9 +669,9 @@ class AQuietMachine(_Route):
                 self.settle(ws)
                 self.dithering(3, 0.0003)
                 self.frames(ws, 0.3)
-                gen0 = gateway._status_gen
+                gen0 = gw_state._status_gen
                 got = self.frames(ws, 2.0)
-                pubs = gateway._status_gen - gen0
+                pubs = gw_state._status_gen - gen0
         why = collections.Counter(r for t, r in self.decisions if got[0][0] <= t <= got[-1][0])
         self.assertGreater(len(got), 0.8 * pubs, (len(got), pubs, why))
         self.assertGreater(why["data:joint_pos"], 0.5 * pubs, why)
@@ -830,9 +831,9 @@ class AQuietMachine(_Route):
                 path.write_text(json.dumps(bad))
                 gateway._tool_meta_version += 1
                 version = gateway._tool_meta_version
-                gen0, dec0 = gateway._status_gen, len(self.decisions)
+                gen0, dec0 = gw_state._status_gen, len(self.decisions)
                 bad_frames = self.frames(ws, 1.5)
-                pubs, passes = gateway._status_gen - gen0, len(self.decisions) - dec0
+                pubs, passes = gw_state._status_gen - gen0, len(self.decisions) - dec0
                 path.write_text(json.dumps({"/ini": {"7": dict(geo, oal=70)}}))
                 t_fixed = time.monotonic()
                 good = self.frames(ws, 1.5)
@@ -965,11 +966,11 @@ class TheHeldWindow(_Route):
     reason = "unknown"   # no activity, and the quiet send stays off
 
     def test_the_first_window_counts_from_the_first_poll(self):
-        saved = (gateway._quiet_held_start, gateway._QUIET_HELD_WINDOW_S)
-        self.addCleanup(lambda: (setattr(gateway, "_quiet_held_start", saved[0]),
-                                 setattr(gateway, "_QUIET_HELD_WINDOW_S", saved[1])))
-        gateway._quiet_held_start = None
-        gateway._QUIET_HELD_WINDOW_S = 1.0
+        saved = (gw_state._quiet_held_start, gw_state._QUIET_HELD_WINDOW_S)
+        self.addCleanup(lambda: (setattr(gw_state, "_quiet_held_start", saved[0]),
+                                 setattr(gw_state, "_QUIET_HELD_WINDOW_S", saved[1])))
+        gw_state._quiet_held_start = None
+        gw_state._QUIET_HELD_WINDOW_S = 1.0
         traced = []
         with mock.patch.object(gateway._trace, "emit",
                                lambda tag, *a, **kw: traced.append((time.monotonic(), tag, kw))):
@@ -996,8 +997,8 @@ class TheRealRule(_Route):
                      ("_get_reader_fresh", lambda: True)):
             self.addCleanup(setattr, rt, k, getattr(rt, k))
             setattr(rt, k, v)
-        self.addCleanup(setattr, gateway, "_reader_is_stale", gateway._reader_is_stale)
-        gateway._reader_is_stale = lambda: False
+        self.addCleanup(setattr, gw_state, "_reader_is_stale", gw_state._reader_is_stale)
+        gw_state._reader_is_stale = lambda: False
         for k, v in (("interp_state", linuxcnc.INTERP_IDLE), ("current_vel", 0.0), ("inpos", True),
                      ("paused", False)):
             if hasattr(self.stat, k):
@@ -1014,9 +1015,9 @@ class TheRealRule(_Route):
                 for k, v in stat.items():
                     setattr(self.stat, k, v)
                 self.frames(ws, 0.3)
-                gen0 = gateway._status_gen
+                gen0 = gw_state._status_gen
                 got = self.frames(ws, 2.0)
-                pubs = gateway._status_gen - gen0
+                pubs = gw_state._status_gen - gen0
         return skipping, len(got), pubs
 
     def test_a_queued_mdi_command_sends_every_publication(self):
@@ -1037,11 +1038,11 @@ class TheUnitBound(_Route):
     def bound_with(self, declared):
         gw_facts._link_facts = _declares(declared)
         gateway.get_machine_units = lambda: "mm"
-        gateway._quiet_tol = (object(), 0.0)   # read again on the first cycle
+        gw_state._quiet_tol = (object(), 0.0)   # read again on the first cycle
         with TestClient(gateway.app) as client:
             with self.opened(client, "unit") as ws:
                 self.frames(ws, 0.5)
-        return gateway._quiet_tol[1]
+        return gw_state._quiet_tol[1]
 
     def test_only_a_recognised_unit_gives_a_bound(self):
         self.assertEqual(self.bound_with(None), 0.0)
@@ -1054,14 +1055,14 @@ class TheHalWrite(unittest.TestCase):
     R653 MT-I119); the heartbeat path stays untouched."""
 
     def test_the_hold_counts_from_the_end_of_the_write(self):
-        saved = (gateway._hal_send, gateway._quiet_from)
-        self.addCleanup(lambda: (setattr(gateway, "_hal_send", saved[0]),
-                                 setattr(gateway, "_quiet_from", saved[1])))
-        gateway._quiet_from = 0.0
-        gateway._hal_send = lambda payload: (time.sleep(0.3), True)[1]
+        saved = (gw_state._hal_send, gw_state._quiet_from)
+        self.addCleanup(lambda: (setattr(gw_state, "_hal_send", saved[0]),
+                                 setattr(gw_state, "_quiet_from", saved[1])))
+        gw_state._quiet_from = 0.0
+        gw_state._hal_send = lambda payload: (time.sleep(0.3), True)[1]
         t0 = time.monotonic()
-        self.assertTrue(gateway._hal_write({"tool_changed": True}))
-        self.assertGreaterEqual(gateway._quiet_from, t0 + 0.3 + wf.QUIET_HOLD_S - 0.01)
+        self.assertTrue(gw_state._hal_write({"tool_changed": True}))
+        self.assertGreaterEqual(gw_state._quiet_from, t0 + 0.3 + wf.QUIET_HOLD_S - 0.01)
 
     def test_every_command_write_goes_through_it(self):
         src = gateway_source.text()
@@ -1082,9 +1083,9 @@ class AnActiveMachine(_Route):
         with TestClient(gateway.app) as client:
             with self.opened(client, "active") as ws:
                 self.frames(ws, 0.5)
-                gen0 = gateway._status_gen
+                gen0 = gw_state._status_gen
                 got = self.frames(ws, 2.0)
-                pubs = gateway._status_gen - gen0
+                pubs = gw_state._status_gen - gen0
         self.assertGreater(len(got), 0.85 * pubs, (len(got), pubs))
 
     def test_a_failed_tool_meta_read_books_nothing_on_a_sent_frame(self):
@@ -1127,15 +1128,15 @@ class ManualIsTheModeReason(_Route):
             else:
                 self.addCleanup(lambda k=k: hasattr(stat, k) and delattr(stat, k))
             setattr(stat, k, v)
-        real_stale = gateway._reader_is_stale
-        self.addCleanup(setattr, gateway, "_reader_is_stale", real_stale)
-        gateway._reader_is_stale = lambda: False
+        real_stale = gw_state._reader_is_stale
+        self.addCleanup(setattr, gw_state, "_reader_is_stale", real_stale)
+        gw_state._reader_is_stale = lambda: False
         with TestClient(gateway.app) as client:
             with self.opened(client, "manual") as ws:
                 self.settle(ws)
-                gen0 = gateway._status_gen
+                gen0 = gw_state._status_gen
                 got = self.frames(ws, 2.0)
-                pubs = gateway._status_gen - gen0
+                pubs = gw_state._status_gen - gen0
         self.assertLess(pubs, 16, f"the poller was not at the idle rate: {pubs} in 2 s")
         self.assertGreaterEqual(len(got), pubs - 1, (len(got), pubs))
         self.assertNotIn(None, [r for _t, r in self.decisions[-pubs:]], "MANUAL skipped a frame")

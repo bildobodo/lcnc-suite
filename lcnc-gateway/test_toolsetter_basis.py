@@ -22,6 +22,7 @@ import unittest
 from test_g30 import _G30Case, _run
 import gateway  # noqa: E402  (test_g30 installed the fake binding first)
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import FakeConnection, current, load_program, swap_connection  # noqa: E402
 from gateway_util import (TOOLSETTER_BASIS_KEYS, RemapEnv, toolsetter_basis_view,  # noqa: E402
@@ -768,7 +769,7 @@ class TestStartWrites(_BasisCase):
         gateway._ts_book({**FILE, 3009: 3.0}, "read")
         self.task.params[3009] = 3.0
         gateway._skip_flag_unknown = False
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         entered, release = threading.Event(), threading.Event()
         mdi = self.task.mdi
 
@@ -810,7 +811,7 @@ class TestRemapBodies(_BasisCase):
     def _mdi(self, text):
         from test_command_dispatch import _payload
         gateway._skip_flag_unknown = False
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         return _run(gateway.handle_command({"cmd": "mdi", "text": text}, True))
 
     def test_a_remapped_code_books_what_its_body_writes(self):

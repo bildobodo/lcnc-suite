@@ -32,15 +32,16 @@ class ReaderStandIn:
     def __init__(self, test, gw, pins: Optional[Dict[str, Any]] = None, *, age: float = 0.0):
         self._history: Optional[Snapshot] = None
         self._current: Optional[Snapshot] = None
-        self.stale_sec = gw._hal_bridge.stale_sec
+        import gw_state  # the gateway is loaded by now: a test handed it over
+        self.stale_sec = gw_state._hal_bridge.stale_sec
         #: True: the reader sends on and on; each look finds a snapshot read just now
         self.ticks = False
-        for name, fn in (("_reader_state_now", self.state), ("_reader_get", self.get),
-                         ("_reader_is_stale", self.is_stale)):
-            p = mock.patch.object(gw, name, fn)
+        for held, name, fn in ((gw, "_reader_state_now", self.state), (gw, "_reader_get", self.get),
+                               (gw_state, "_reader_is_stale", self.is_stale)):
+            p = mock.patch.object(held, name, fn)
             p.start()
             test.addCleanup(p.stop)
-        p = mock.patch.object(gw._hal_bridge, "reader_current", self.current)
+        p = mock.patch.object(gw_state._hal_bridge, "reader_current", self.current)
         p.start()
         test.addCleanup(p.stop)
         if pins is not None:
@@ -106,11 +107,12 @@ def read_now(pins: Mapping[str, Any]) -> Snapshot:
 def keeps_sending(test, gw) -> None:
     """Whatever reader the test has: each look at it finds one read just now
     (a height is a read that began after the question, _rfl_z_commanded)."""
-    real = gw._reader_current_now
+    import gw_state
+    real = gw_state._reader_current_now
 
     def current() -> Optional[Snapshot]:
         cur = real()
         return None if cur is None else read_now(cur[0])
-    p = mock.patch.object(gw, "_reader_current_now", current)
+    p = mock.patch.object(gw_state, "_reader_current_now", current)
     p.start()
     test.addCleanup(p.stop)

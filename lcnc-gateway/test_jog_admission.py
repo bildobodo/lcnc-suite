@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import jog_lease  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -105,7 +106,7 @@ class TestARefusedStartEndsItsGesture(_Lease):
         self.receive(first)
         second = self.receive({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": [{"axis": 0, "vel": -5.0}],
                                "via": "gamepad"})
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         gw_link._cmd_lock = None
         replies = []
 
@@ -127,7 +128,7 @@ class TestARefusedStartEndsItsGesture(_Lease):
         cases = {
             "gate": (start, mock.patch.object(gateway, "check_command", return_value="Homing in progress"), True),
             "class at the write": (start, mock.patch.object(
-                gateway, "_gate_on", side_effect=[None, "Homing in progress"]), True),
+                gw_state, "_gate_on", side_effect=[None, "Homing in progress"]), True),
             "switch": (start, mock.patch.object(gateway, "_feature_refusal", side_effect=lambda f: (
                 "Gamepad switched off" if f == "gamepad" else None)), True),
             "arm": (start, mock.patch.object(gateway, "check_command", return_value=None), False),
@@ -141,7 +142,7 @@ class TestARefusedStartEndsItsGesture(_Lease):
         }
         for name, (first, refuse, armed) in cases.items():
             with self.subTest(name):
-                gateway._jog_leases = jog_lease.LeaseTable()
+                gw_state._jog_leases = jog_lease.LeaseTable()
                 self.cmd.calls.clear()
                 a, b = self.in_turn(first, refuse=refuse, armed=armed)
                 self.assertFalse(a["ok"], a)
@@ -379,7 +380,7 @@ class _Switchable(_SL):
         """Nothing written, booked or under a lease yet."""
         self.cmd.calls.clear()
         gateway._jogs.rows.clear()
-        gateway._jog_leases = jog_lease.LeaseTable()
+        gw_state._jog_leases = jog_lease.LeaseTable()
 
     def both(self, change=lambda: None, at=1):
         """X and Y started together under one lease, the machine changed
@@ -571,7 +572,7 @@ class TestUnknownKinematics(_Switchable):
                     place()
                     self.refused_untouched(self.one(axis), sl.KINS_UNREAD)
                     # the status says it on every button, before the press
-                    states, _jbl = gateway._sl_status_now(gateway._controller_read(True).state)
+                    states, _jbl = gateway._sl_status_now(gw_state._controller_read(True).state)
                     self.assertEqual([(x["letter"], x["reason"]) for x in states], [(L, sl.KINS_UNREAD) for L in "XYZ"])
 
     def test_it_holds_at_the_write(self):
@@ -624,13 +625,13 @@ class TestUnsupportedKinematics(_Switchable):
         self.kins_raw = 2.0
         self.in_mode("teleop")
         with mock.patch.object(gateway, "check_command", return_value=None):
-            read = gateway._controller_read(True)
+            read = gw_state._controller_read(True)
             before = gateway._jog_basis(read.state)
             self.kins_raw = 3.0
-            now = gateway._controller_read(True)
+            now = gw_state._controller_read(True)
             self.assertIsNone(gateway._jog_basis_refusal(before, gateway._jog_basis(now.state), 0, set()))
             for r in (read, now):
-                self.assertIn("unsupported", gateway._gate_on("jog", r, True))
+                self.assertIn("unsupported", gw_state._gate_on("jog", r, True))
         for at in (1, 2):
             with self.subTest(at=at):
                 self.kins_raw = 1.0
@@ -657,7 +658,7 @@ class TestTheMoveOffsReasonAtItsSwitches(_SL):
 
     def switched(self, change, mode, motion="teleop"):
         self.cmd.calls.clear()
-        gateway._jog_leases = jog_lease.LeaseTable()
+        gw_state._jog_leases = jog_lease.LeaseTable()
         self.motion = motion
         self.at(-0.5, 1.0, -1.0)
         current().stat.task_mode = mode

@@ -21,6 +21,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 
 
 class _StubBridge:
@@ -39,16 +40,16 @@ class TestExtraPinsKinsGating(unittest.TestCase):
             pushed[req] = kwargs
             return {"ok": True}
 
-        orig = (gw_facts._parse_kins_decl, gateway._hal_bridge,
+        orig = (gw_facts._parse_kins_decl, gw_state._hal_bridge,
                 gateway._reader_request, gateway.load_settings)
         gw_facts._parse_kins_decl = lambda: kins_decl
-        gateway._hal_bridge = _StubBridge()
+        gw_state._hal_bridge = _StubBridge()
         gateway._reader_request = fake_request
         gateway.load_settings = lambda: {}
         try:
             asyncio.run(gateway._reader_configure_extra_pins())
         finally:
-            (gw_facts._parse_kins_decl, gateway._hal_bridge,
+            (gw_facts._parse_kins_decl, gw_state._hal_bridge,
              gateway._reader_request, gateway.load_settings) = orig
         self.assertIn("set_extra_pins", pushed)
         self.last_pushed = pushed
@@ -183,14 +184,14 @@ class TestHealthArmedClients(unittest.TestCase):
     forever. A silent fallback inside the feature built to remove one."""
 
     def _health(self, states):
-        orig = dict(gateway._clients)
-        gateway._clients.clear()
-        gateway._clients.update(states)
+        orig = dict(gw_state._clients)
+        gw_state._clients.clear()
+        gw_state._clients.update(states)
         try:
             return gateway.health()
         finally:
-            gateway._clients.clear()
-            gateway._clients.update(orig)
+            gw_state._clients.clear()
+            gw_state._clients.update(orig)
 
     def test_counts_armed_client_values_not_dict_keys(self):
         class _C:

@@ -7,8 +7,10 @@ import threading
 import unittest
 import unittest.mock
 
+import err_notes  # noqa: E402
 import gateway
 import gw_facts
+import gw_state
 import link_fixture
 import test_button_gates as base
 from link_fixture import current
@@ -39,7 +41,7 @@ class TestCompensationDelivery(base._Handlers):
         self.sent, self.open_at, self.refusals, self.pin_vars = [], [], [], True
         for name, value in (("_comp_open", None), ("_comp_owed", None), ("_comp_since", 0.0), ("_comp_count", itertools.count(10)),
                             ("_hal_pin_vars", lambda: self.pin_vars),
-                            ("_reader_fresh_snapshot", lambda: self.snap), ("_err_notes", gateway.MessageNotes()),
+                            ("_reader_fresh_snapshot", lambda: self.snap), ("_err_notes", err_notes.MessageNotes()),
                             ("check_command", lambda *_a: None), ("_surface_map_refusal", self._refusal)):
             p = unittest.mock.patch.object(link_fixture.home(name), name, value)
             p.start()
@@ -59,12 +61,12 @@ class TestCompensationDelivery(base._Handlers):
 
         def hal_send(m):
             self.sent.append(m)
-            self.open_at.append(gateway._comp_open)
+            self.open_at.append(gw_state._comp_open)
             out = left.pop(0) if len(left) > 1 else left[0]
             if out is not False and "compensation_number" in m:
                 (component or self.answered)(m)
             return out
-        with unittest.mock.patch.object(gateway, "_hal_send", hal_send):
+        with unittest.mock.patch.object(gw_state, "_hal_send", hal_send):
             r = self._send(msg)
         return r, self.sent
 
@@ -73,9 +75,9 @@ class TestCompensationDelivery(base._Handlers):
         it can switch on (Codex R824 MT824-02), and no OFF of its own that
         would take another's away when the ON is refused (R825 MT-I314)."""
         self.assertEqual(self._set(ON_CMD, True), ({"ok": True}, [on(21)]))
-        self.assertEqual((self.open_at, gateway._comp_open), ([21], 21), "open before its write, until its answer")
-        gateway._comp_open_step()
-        self.assertEqual((gateway._comp_open, list(gateway._err_notes.words)), (None, []))
+        self.assertEqual((self.open_at, gw_state._comp_open), ([21], 21), "open before its write, until its answer")
+        gw_state._comp_open_step()
+        self.assertEqual((gw_state._comp_open, list(gw_state._err_notes.words)), (None, []))
 
     def test_no_on_goes_out_on_top_of_one_on_its_way(self):
         """Nor of an OFF. What the machine says now is of before it; an OFF by
@@ -84,15 +86,15 @@ class TestCompensationDelivery(base._Handlers):
             pass
         for what, open_, owed in ((ON_CMD, 21, True), (OFF_CMD, 22, False)):
             self._set(what, True, component=silent)
-            self.assertEqual((gateway._comp_open, gateway._comp_owed is not None), (open_, owed))
+            self.assertEqual((gw_state._comp_open, gw_state._comp_owed is not None), (open_, owed))
             self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": gateway._COMP_SWITCHING}, []))
-            gateway._comp_since -= gateway._COMP_ANSWER_S
+            gw_state._comp_since -= gateway._COMP_ANSWER_S
             self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": gateway._COMP_SILENT}, []))
             self.assertEqual(self._set(OFF_CMD, True)[0], {"ok": True})
             self.assertEqual(self._set(ON_CMD, True)[0], {"ok": True})
             self._set(OFF_CMD, True)
-            gateway._comp_open_step()
-            gateway._comp_count = itertools.count(11)
+            gw_state._comp_open_step()
+            gw_state._comp_count = itertools.count(11)
 
     def test_an_on_is_coming_until_one_that_ends_it_is_answered(self):
         """The ON itself, or whatever went out after it. An OFF that overtook
@@ -103,15 +105,15 @@ class TestCompensationDelivery(base._Handlers):
 
         def done(number, **over):
             self.snap = {**self.snap, "comp_on_done": number, **over}
-            gateway._comp_open_step()
-            return gateway._comp_coming()
-        self.assertFalse(gateway._comp_coming())
+            gw_state._comp_open_step()
+            return gw_state._comp_coming()
+        self.assertFalse(gw_state._comp_coming())
         self._set(OFF_CMD, True, component=silent)
-        self.assertFalse(gateway._comp_coming(), "an OFF brings nothing")
+        self.assertFalse(gw_state._comp_coming(), "an OFF brings nothing")
         for ends in ("on", "off", "watchdog"):
-            gateway._comp_count = itertools.count(10)
+            gw_state._comp_count = itertools.count(10)
             done(8)
-            gateway._comp_open = None
+            gw_state._comp_open = None
             self._set(ON_CMD, True, component=silent)
             self.assertEqual(self._set(OFF_CMD, True, component=silent)[1], [off(22)])
             self.assertTrue(done(8), "an old answer")
@@ -119,24 +121,24 @@ class TestCompensationDelivery(base._Handlers):
             self.assertFalse(done({"on": 21, "off": 22, "watchdog": 22}[ends], comp_map_on=77 if on else 0, z_eoffset_enable=on))
             self.snap.update(comp_map_on=0, z_eoffset_enable=False)
         # what is not there (any more) brings none; not read says nothing new
-        gateway._comp_open = None
+        gw_state._comp_open = None
         self._set(ON_CMD, True, component=silent)
         self.snap = None
-        self.assertTrue(gateway._comp_coming())
+        self.assertTrue(gw_state._comp_coming())
         # no answer in this picture is not "not there": the reader says that
         # (Codex R827 MT-I321)
         for there, coming, error in ((None, True, gateway._COMP_SWITCHING), (True, True, gateway._COMP_SWITCHING), (False, False, gateway._COMP_NOT_THERE)):
             self.snap = {"z_eoffset_enable": False, "z_eoffset": 0.0, "comp_loaded": there}
-            gateway._comp_open_step()
-            self.assertEqual(gateway._comp_coming(), coming, there)
+            gw_state._comp_open_step()
+            self.assertEqual(gw_state._comp_coming(), coming, there)
             self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": error}, []), there)
         self.snap = {**self.snap, "comp_loaded": True, "comp_on_done": 0, "comp_map_on": 0}
-        self.assertTrue(gateway._comp_coming(), "loaded again, it finds the ON still asked for")
+        self.assertTrue(gw_state._comp_coming(), "loaded again, it finds the ON still asked for")
 
     def test_a_map_with_its_enable_still_down_is_an_on_that_comes(self):
         """Another gateway's ON, as an older compensation.py answers it (R825 PENDING)."""
         self.snap = {**self.snap, "comp_on_done": 23, "comp_map_on": 3}
-        self.assertTrue(gateway._comp_coming())
+        self.assertTrue(gw_state._comp_coming())
         self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": gateway._COMP_STILL_ON}, []))
 
     def test_no_on_beside_a_start(self):
@@ -150,9 +152,9 @@ class TestCompensationDelivery(base._Handlers):
 
     def test_the_numbers(self):
         """Odd on, even off, never 0; the watchdog's own OFF is the next even one."""
-        with unittest.mock.patch.object(gateway, "_comp_count", itertools.count(2**31 - 1)):
-            self.assertEqual([gateway._comp_number(o) for o in (True, False, True)], [2**32 - 1, 2, 5])
-        self.assertEqual([gateway._comp_overtaken(n) for n in (7, 2**32 - 3, 2**32 - 1)], [8, 2**32 - 2, 2])
+        with unittest.mock.patch.object(gw_state, "_comp_count", itertools.count(2**31 - 1)):
+            self.assertEqual([gw_state._comp_number(o) for o in (True, False, True)], [2**32 - 1, 2, 5])
+        self.assertEqual([gw_state._comp_overtaken(n) for n in (7, 2**32 - 3, 2**32 - 1)], [8, 2**32 - 2, 2])
 
     def test_a_delivered_request_is_ok(self):
         self.assertEqual(self._set(OFF_CMD, True), ({"ok": True}, [off(20)]))
@@ -171,15 +173,15 @@ class TestCompensationDelivery(base._Handlers):
     def test_only_what_may_have_left_is_open(self):
         """Else what was open before it is again: its answer is still owed."""
         for answer, still, coming in ((True, 21, True), (None, 21, True), (False, None, False)):
-            gateway._comp_open = gateway._comp_owed = None
-            gateway._comp_count = itertools.count(10)
+            gw_state._comp_open = gw_state._comp_owed = None
+            gw_state._comp_count = itertools.count(10)
             self._set(ON_CMD, answer, component=lambda _m: None)
-            self.assertEqual((gateway._comp_open, gateway._comp_owed is not None), (still, coming), answer)
-        gateway._comp_open, gateway._comp_owed = 9, frozenset((9, 10))
+            self.assertEqual((gw_state._comp_open, gw_state._comp_owed is not None), (still, coming), answer)
+        gw_state._comp_open, gw_state._comp_owed = 9, frozenset((9, 10))
         self._set(OFF_CMD, False)
-        self.assertEqual((gateway._comp_open, gateway._comp_owed), (9, {9, 10}))
+        self.assertEqual((gw_state._comp_open, gw_state._comp_owed), (9, {9, 10}))
         self._set(OFF_CMD, True, component=lambda _m: None)
-        self.assertEqual((gateway._comp_open, gateway._comp_owed), (24, {9, 10, 24}), "a delivery is no answer")
+        self.assertEqual((gw_state._comp_open, gw_state._comp_owed), (24, {9, 10, 24}), "a delivery is no answer")
 
     def test_a_refused_on_sends_nothing_and_is_not_open(self):
         """Before the ON and inside its write: the OFF or ON that stands there
@@ -187,9 +189,9 @@ class TestCompensationDelivery(base._Handlers):
         for nth in (0, 1):
             self.refusals = [None] * nth + [gateway._NO_MAP]
             r, sent = self._set(ON_CMD, True)
-            self.assertEqual((r, sent, gateway._comp_open, gateway._comp_owed), ({"ok": False, "error": gateway._NO_MAP}, [], None, None), nth)
+            self.assertEqual((r, sent, gw_state._comp_open, gw_state._comp_owed), ({"ok": False, "error": gateway._NO_MAP}, [], None, None), nth)
         self.assertEqual(self._set(ON_CMD, True)[0], {"ok": True})      # answered: not up yet as this reader saw it
-        there = (gateway._comp_open, dict(self.snap))
+        there = (gw_state._comp_open, dict(self.snap))
         self.refusals = [None, "changed"]
         self.assertEqual(self._set(ON_CMD, True)[1], [])
         self.assertEqual(self.snap, there[1])
@@ -205,7 +207,7 @@ class TestCompensationDelivery(base._Handlers):
             self.pin_vars = there
             self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": error}, []))
             self.assertEqual(self._set(OFF_CMD, True)[0], {"ok": True})
-            gateway._comp_open_step()
+            gw_state._comp_open_step()
 
     def test_an_ini_not_read_yet_is_read_for_the_on_and_no_answer_is_no_yes(self):
         """Off the loop, and once more with every try."""
@@ -224,7 +226,7 @@ class TestCompensationDelivery(base._Handlers):
 
     def test_an_offset_left_is_one_in_millimetres(self):
         for units, z, ok in ((1.0, 0.0005, True), (1.0, -0.0005, True), (1.0, 0.002, False), (1 / 25.4, 0.0005, False), (None, 0.0005, False)):
-            gateway._comp_open = gateway._comp_owed = None
+            gw_state._comp_open = gw_state._comp_owed = None
             self.snap = {"z_eoffset_enable": False, "z_eoffset": z, "comp_on_done": 5, "comp_map_on": 0}
             with unittest.mock.patch.object(current().stat, "linear_units", units, create=True):
                 self.assertEqual(self._set(ON_CMD, True)[0]["ok"], ok, (units, z))

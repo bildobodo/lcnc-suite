@@ -19,6 +19,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from link_fixture import current  # noqa: E402
@@ -124,7 +125,7 @@ class _SL(_Lease):
         p = mock.patch.object(gateway.linuxcnc, "ini", _ParsedIni)
         p.start()
         self.addCleanup(p.stop)
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         self.jpos = [0.0, 0.0, 0.0]
         self.jw, self.aw = list(JW), list(AW)
         self.motion = "teleop"
@@ -138,10 +139,10 @@ class _SL(_Lease):
         self.addCleanup(p.stop)
         # "now" for an admission comes from the LIVE connection (R547): the
         # bridge's reader_current serves the same reader (None when it is off)
-        p = mock.patch.object(gateway._hal_bridge, "reader_current", self._reader_state)
+        p = mock.patch.object(gw_state._hal_bridge, "reader_current", self._reader_state)
         p.start()
         self.addCleanup(p.stop)
-        p = mock.patch.object(gateway, "_reader_fresh_snapshot", lambda: self._snap())
+        p = mock.patch.object(gw_state, "_reader_fresh_snapshot", lambda: self._snap())
         p.start()
         self.addCleanup(p.stop)
         self.controller()
@@ -549,7 +550,7 @@ class TheLiveReader(_SL):
 
             async def jog(lease):
                 msg = self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": lease})
-                gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+                gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
                 before = len(self.incr_writes())
                 r = await gateway.handle_command(msg, True, self.ck)
                 return r, len(self.incr_writes()) - before
@@ -559,7 +560,7 @@ class TheLiveReader(_SL):
                             mock.AsyncMock(side_effect=[(r1, w1), (r2, w2)])), \
                  mock.patch.object(bridge, "_reader_handshake", mock.AsyncMock(return_value=("admitted", []))), \
                  mock.patch("hal_bridge.asyncio.sleep", sleep), \
-                 mock.patch.object(gateway, "_hal_bridge", bridge), \
+                 mock.patch.object(gw_state, "_hal_bridge", bridge), \
                  mock.patch.object(gateway, "_reader_state_now", bridge.reader_state):
                 task = asyncio.create_task(bridge.reader_recv_loop())
                 try:
@@ -769,7 +770,7 @@ class TheExceptions(_SL):
     def test_unknown_kins_never_falls_into_the_fallback(self):
         gw_facts._kins_is_switchable = lambda: True        # a switchable machine, its type unread
         self.at(-0.5, 0.0, -1.0)
-        gateway._shared_status = gateway._shared_status   # (unchanged)
+        gw_state._shared_status = gw_state._shared_status   # (unchanged)
         r = self.send_as(self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1}),
                          joints_beyond_limit=["X"])
         self.assertEqual(r, {"ok": False, "error": sl.KINS_UNREAD})

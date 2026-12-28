@@ -25,6 +25,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_util  # noqa: E402
 import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -100,7 +101,7 @@ class _Base(unittest.TestCase):
 
     # --- helpers -------------------------------------------------------------
     def _send(self, msg, **state):
-        gateway._shared_status = _payload(**state)
+        gw_state._shared_status = _payload(**state)
         return _run(gateway.handle_command(msg, True))
 
     def _mdi_lines(self):
@@ -134,7 +135,7 @@ class _Base(unittest.TestCase):
         """Run `change` when _controller_read is called for the n-th time
         (1 = the handler's check before the queue): the controller changes
         between the build and the write."""
-        real = gateway._controller_read
+        real = gw_state._controller_read
         count = [0]
 
         def read(armed):
@@ -142,7 +143,7 @@ class _Base(unittest.TestCase):
             if count[0] == n:
                 change()
             return real(armed)
-        p = mock.patch.object(gateway, "_controller_read", read)
+        p = mock.patch.object(gw_state, "_controller_read", read)
         p.start()
         self.addCleanup(p.stop)
         return count
@@ -162,7 +163,7 @@ class TestReaderBinding(_Base):
 
     def test_a_fresh_snapshot_of_the_live_connection(self):
         self.reader.snapshot(kins_type=0)
-        self.assertEqual(gateway._reader_fresh_snapshot(), {"kins_type": 0})
+        self.assertEqual(gw_state._reader_fresh_snapshot(), {"kins_type": 0})
         self.assertEqual(gateway._reader_fresh_get("kins_type"), 0)
 
     def test_older_than_a_period_but_inside_the_bound_counts(self):
@@ -170,14 +171,14 @@ class TestReaderBinding(_Base):
         self.assertEqual(gateway._reader_fresh_get("kins_type"), 0)
 
     def test_past_the_bound_is_unknown(self):
-        self.reader.snapshot(age=gateway._hal_bridge.stale_sec + 0.5, kins_type=0)
-        self.assertIsNone(gateway._reader_fresh_snapshot())
+        self.reader.snapshot(age=gw_state._hal_bridge.stale_sec + 0.5, kins_type=0)
+        self.assertIsNone(gw_state._reader_fresh_snapshot())
 
     def test_a_loss_leaves_nothing_now_while_the_history_is_young(self):
         self.reader.snapshot(kins_type=0)
         self.reader.lose()
-        self.assertFalse(gateway._reader_is_stale(), "the display's history is still young")
-        self.assertIsNone(gateway._reader_fresh_snapshot())
+        self.assertFalse(gw_state._reader_is_stale(), "the display's history is still young")
+        self.assertIsNone(gw_state._reader_fresh_snapshot())
         self.assertIsNone(gateway._reader_fresh_get("kins_type"))
 
     def test_a_new_registration_before_its_first_snapshot_is_unknown(self):
@@ -238,7 +239,7 @@ class TestControllerRead(_Base):
     def test_every_field_the_rule_reads_is_on_the_read(self):
         # the read is payload-shaped, not the wire struct (a cast): a field
         # the rule gains and the read lacks would read "unknown" silently
-        real, seen = gateway._policy_state_from_payload, []
+        real, seen = gw_state._policy_state_from_payload, []
 
         class Recorder:
             def __init__(self, p):
@@ -247,12 +248,12 @@ class TestControllerRead(_Base):
             def __getattr__(self, name):
                 seen.append((name, hasattr(self._p, name)))
                 return getattr(self._p, name)
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
-        with mock.patch.object(gateway, "_policy_state_from_payload",
-                               lambda p, *a, **kw: real(p if p is gateway._shared_status else Recorder(p),
+        with mock.patch.object(gw_state, "_policy_state_from_payload",
+                               lambda p, *a, **kw: real(p if p is gw_state._shared_status else Recorder(p),
                                                         *a, **kw)):
-            self.assertIsNotNone(gateway._controller_read(True).state)
+            self.assertIsNotNone(gw_state._controller_read(True).state)
         self.assertGreater(len(seen), 15, "the read went through the rule")
         self.assertEqual([n for n, there in seen if not there], [])
 
@@ -261,36 +262,36 @@ class TestControllerRead(_Base):
         self.reader.snapshot(kins_type=1, z_eoffset_enable=False)   # trt: raw 1 identity
         current().stat.g5x_index = 3
         current().stat.actual_position = (0.0, 0.0, 0.0, 12.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-        gateway._shared_status = _payload(g5x_index=1, kins_type=0, rotary_at_zero=True)
-        r = gateway._controller_read(True)
+        gw_state._shared_status = _payload(g5x_index=1, kins_type=0, rotary_at_zero=True)
+        r = gw_state._controller_read(True)
         self.assertEqual(r.state.g5x_index, 3)
         self.assertEqual(r.state.kins_type, 1)
         self.assertFalse(r.state.rotary_at_zero)
 
     def test_a_stale_reader_closes_only_what_needs_it(self):
         self.reader.lose()
-        gateway._shared_status = _payload()
-        r = gateway._controller_read(True)
+        gw_state._shared_status = _payload()
+        r = gw_state._controller_read(True)
         self.assertIsNone(r.hal)
-        self.assertIsNone(gateway._gate_on("jog", r, True), "a jog needs no reader field")
-        self.assertIsNone(gateway._gate_on("modeManual", r, True))
-        self.assertIsNotNone(gateway._gate_on("probe", r, True), "the eoffset is unknown")
+        self.assertIsNone(gw_state._gate_on("jog", r, True), "a jog needs no reader field")
+        self.assertIsNone(gw_state._gate_on("modeManual", r, True))
+        self.assertIsNotNone(gw_state._gate_on("probe", r, True), "the eoffset is unknown")
 
     def test_no_status_is_no_read(self):
-        gateway._shared_status = None
-        r = gateway._controller_read(True)
+        gw_state._shared_status = None
+        r = gw_state._controller_read(True)
         self.assertIsNone(r.state)
-        self.assertEqual(gateway._gate_on("ready", r, True), gateway._STATUS_NOT_READ)
+        self.assertEqual(gw_state._gate_on("ready", r, True), gw_state._STATUS_NOT_READ)
 
     def test_a_failed_poll_is_no_read(self):
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         with mock.patch.object(current().stat, "poll", side_effect=RuntimeError("nml")):
-            r = gateway._controller_read(True)
+            r = gw_state._controller_read(True)
         self.assertIsNone(r.state)
 
     def test_estop_from_the_snapshots_safety_chain_still_counts(self):
-        gateway._shared_status = _payload(emc_enable_in=False)   # the HAL chain is the snapshot's
-        r = gateway._controller_read(True)
+        gw_state._shared_status = _payload(emc_enable_in=False)   # the HAL chain is the snapshot's
+        r = gw_state._controller_read(True)
         self.assertTrue(r.state.is_estop)
 
     def test_the_declaration_is_read_once_and_above_the_poll(self):
@@ -315,13 +316,13 @@ class TestControllerRead(_Base):
         def poll(*a, **k):
             order.append("poll")
             return real_poll(*a, **k)
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         with mock.patch.object(linuxcnc, "ini", unreadable), mock.patch.object(raw, "poll", poll):
-            r = gateway._controller_read(True)
+            r = gw_state._controller_read(True)
             self.assertIsNotNone(r.state)
             n = len(order)
             raw.enabled = False      # a refusal: _gate_on judges the snapshot once more
-            self.assertIsNotNone(gateway._gate_on("ready", gateway._controller_read(True), True))
+            self.assertIsNotNone(gw_state._gate_on("ready", gw_state._controller_read(True), True))
         self.assertIn("ini", order, "the case did not happen: the INI was not read")
         self.assertEqual(order.count("poll"), 2, order)
         for part in (order[:n], order[n:]):
@@ -352,13 +353,13 @@ class TestControllerRead(_Base):
         def ini(path):
             opened.append(path)
             return WithoutKins()
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         with mock.patch.object(linuxcnc, "ini", ini):
-            self.assertIsNotNone(gateway._controller_read(True).state)
+            self.assertIsNotNone(gw_state._controller_read(True).state)
             self.assertTrue(opened, "the case did not happen: the INI was not read")
             first = len(opened)
             for _ in range(2):
-                self.assertIsNotNone(gateway._controller_read(True).state)
+                self.assertIsNotNone(gw_state._controller_read(True).state)
             self.assertIsNone(gw_facts._parse_kins_decl())
         self.assertEqual(len(opened), first, "a read INI without a declaration was opened again")
 
@@ -761,7 +762,7 @@ class TestCompensation(_Base):
 
         def run(n, change):
             calls.clear()
-            gateway._comp_open = gateway._comp_owed = None
+            gw_state._comp_open = gw_state._comp_owed = None
             self.reader.snapshot(**COMP_OFF)
             raw.enabled, raw.homed = enabled, homed
             real, box = raw.poll, {"polls": 0, "at": None}
@@ -823,7 +824,7 @@ class TestCompensation(_Base):
                 calls.clear()
                 raw.enabled, raw.homed = enabled, homed
                 gw_facts._session.kins_decl = None
-                gateway._comp_open = gateway._comp_owed = None
+                gw_state._comp_open = gw_state._comp_owed = None
                 self.reader.snapshot(**COMP_OFF)
                 box.update(change=change, changed=False)
                 with mock.patch.object(linuxcnc, "ini", Ini):
@@ -853,8 +854,8 @@ class TestCompensation(_Base):
         sign = threading.Event()
         sign.set()
         ctx = contextvars.copy_context()
-        ctx.run(gateway._cmd_abort_sign.set, sign)
-        gateway._shared_status = _payload()
+        ctx.run(gw_state._cmd_abort_sign.set, sign)
+        gw_state._shared_status = _payload()
 
         async def go():
             gw_link._cmd_lock = None
@@ -862,7 +863,7 @@ class TestCompensation(_Base):
                 gateway.handle_command({"cmd": "set_compensation_method", "method": 1}, True), context=ctx)
         r = asyncio.run(go())
         self.assertEqual(calls, [])
-        self.assertEqual(r["error"], gateway._ABORTED_BEFORE_WRITE)
+        self.assertEqual(r["error"], gw_state._ABORTED_BEFORE_WRITE)
 
 
 # ---------------------------------------------------------------------------
@@ -883,10 +884,10 @@ class TestAdmittedHalCall(_Base):
             self.asked.append(1)
             during()
             return None
-        return gateway._admitted_hal_call(conn or gw_link.link(), {"x": 1}, admit, sign)
+        return gw_state._admitted_hal_call(conn or gw_link.link(), {"x": 1}, admit, sign)
 
     def _refused(self, why, **kw):
-        with self.assertRaises(gateway._WriteRefused) as cm:
+        with self.assertRaises(gw_state._WriteRefused) as cm:
             self._call(**kw)
         self.assertEqual(str(cm.exception), why)
         self.assertEqual(self.calls, [])
@@ -913,9 +914,9 @@ class TestAdmittedHalCall(_Base):
             conn.stat.poll()
             seen.append(polls[0])
             return None
-        with mock.patch.object(st, "poll", poll), mock.patch.object(gateway, "_write_refusal", right):
+        with mock.patch.object(st, "poll", poll), mock.patch.object(gw_state, "_write_refusal", right):
             with gw_link._write_status(conn):
-                self.assertTrue(gateway._admitted_hal_call(conn, {"x": 1}, admit, None))
+                self.assertTrue(gw_state._admitted_hal_call(conn, {"x": 1}, admit, None))
                 conn.stat.poll()
         self.assertEqual(seen, [1, 1], "one image for the admission and the right")
         self.assertEqual(polls[0], 2, "after the decision: anew")
@@ -928,7 +929,7 @@ class TestAdmittedHalCall(_Base):
     def test_aborted_before_it_begins_asks_nothing(self):
         sign = threading.Event()
         sign.set()
-        self._refused(gateway._ABORTED_BEFORE_WRITE, sign=sign)
+        self._refused(gw_state._ABORTED_BEFORE_WRITE, sign=sign)
         self.assertEqual(self.asked, [])
 
     def test_another_link_before_it_begins_asks_nothing(self):
@@ -944,7 +945,7 @@ class TestAdmittedHalCall(_Base):
 
     def test_aborted_during_the_admission(self):
         sign = threading.Event()
-        self._refused(gateway._ABORTED_BEFORE_WRITE, sign=sign, during=sign.set)
+        self._refused(gw_state._ABORTED_BEFORE_WRITE, sign=sign, during=sign.set)
         self.assertEqual(self.asked, [1])
 
 
@@ -963,11 +964,11 @@ class TestDisconnectSign(unittest.TestCase):
             return None
 
         async def handler(msg, armed, conn_key=None):
-            r = await gateway._admitted_hal_write({"x": 1}, held)
+            r = await gw_state._admitted_hal_write({"x": 1}, held)
             replies.append(r)
             return {"ok": True}
         with ws_worker._Harness() as h, \
-                mock.patch.object(gateway, "_hal_write", lambda req: (sent.append(dict(req)), True)[1]):
+                mock.patch.object(gw_state, "_hal_write", lambda req: (sent.append(dict(req)), True)[1]):
             gateway.handle_command = handler
             with ws_worker.TestClient(gateway.app) as client:
                 with client.websocket_connect("/ws") as ws:
@@ -996,7 +997,7 @@ class TestDisconnectSign(unittest.TestCase):
         step) runs; `act(client)` ends the connection or the gateway."""
         entered, release, ended = threading.Event(), threading.Event(), threading.Event()
         observed, sent = [], []
-        real, call = getattr(link_fixture.home(name), name), gateway._admitted_hal_call
+        real, call = getattr(link_fixture.home(name), name), gw_state._admitted_hal_call
 
         def held():
             entered.set()
@@ -1015,11 +1016,11 @@ class TestDisconnectSign(unittest.TestCase):
                 ended.set()
 
         async def handler(msg, armed, conn_key=None):
-            await gateway._admitted_hal_write({"x": 1}, held)
+            await gw_state._admitted_hal_write({"x": 1}, held)
             return {"ok": True}
         with ws_worker._Harness() as h, mock.patch.object(link_fixture.home(name), name, freed), \
-                mock.patch.object(gateway, "_admitted_hal_call", call_to_end), \
-                mock.patch.object(gateway, "_hal_write", lambda req: (sent.append(dict(req)), True)[1]):
+                mock.patch.object(gw_state, "_admitted_hal_call", call_to_end), \
+                mock.patch.object(gw_state, "_hal_write", lambda req: (sent.append(dict(req)), True)[1]):
             gateway.handle_command = handler
             act(h, entered)
         self.assertEqual(observed, [True], "the thread was not released in the window")
@@ -1034,7 +1035,7 @@ class TestDisconnectSign(unittest.TestCase):
                     ws.send_json({"cmd": "mdi", "text": "G4 P0"})
                     self.assertTrue(entered.wait(5))
                 self.assertTrue(h.wait_tag("ws.disconnect", 5.0))
-        self.assertEqual(self._released_by("_drain_queue", lambda q: not gateway._clients, act), [])
+        self.assertEqual(self._released_by("_drain_queue", lambda q: not gw_state._clients, act), [])
 
     def test_disconnected_during_the_admission_sends_nothing(self):
         self.assertEqual(self._run_case(disconnect=True), ([], []))
@@ -1047,30 +1048,30 @@ class TestDisconnectSign(unittest.TestCase):
         def held():
             entered.set()
             return None if release.wait(5) else "timed out"
-        saved = dict(gateway._clients), set(gateway._bg_tasks)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(saved[0]),
+        saved = dict(gw_state._clients), set(gateway._bg_tasks)
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(saved[0]),
                                  gateway._bg_tasks.clear(), gateway._bg_tasks.update(saved[1])))
         connect_fake(self)
 
         async def go():
-            gateway._clients.clear()
+            gw_state._clients.clear()
             gateway._bg_tasks.clear()
             sign, ctx = threading.Event(), contextvars.copy_context()
-            ctx.run(gateway._cmd_abort_sign.set, sign)
+            ctx.run(gw_state._cmd_abort_sign.set, sign)
             task = gateway.register_bg_task(asyncio.create_task(
-                gateway._admitted_hal_write({"x": 1}, held), context=ctx))
+                gw_state._admitted_hal_write({"x": 1}, held), context=ctx))
             busy, idle = (gateway.ClientState(ip="t", ws=None) for _ in range(2))
             busy.cmd_abort_sign, busy.cmd_inflight_msg = sign, {"cmd": "mdi", "text": "x"}
-            gateway._clients.update({99: busy, 98: idle})
+            gw_state._clients.update({99: busy, 98: idle})
             self.assertTrue(await asyncio.to_thread(entered.wait, 5))
             tasks = gateway._cancel_bg_tasks()
             release.set()
             self.assertEqual(tasks, [task])
             return await asyncio.gather(*tasks, return_exceptions=True)
-        with mock.patch.object(gateway, "_hal_write", lambda req: (sent.append(dict(req)), True)[1]):
+        with mock.patch.object(gw_state, "_hal_write", lambda req: (sent.append(dict(req)), True)[1]):
             out = asyncio.run(go())
         self.assertEqual(sent, [])
-        self.assertIsInstance(out[0], (asyncio.CancelledError, gateway._WriteRefused))
+        self.assertIsInstance(out[0], (asyncio.CancelledError, gw_state._WriteRefused))
 
 
 class TestServerSideEnd(unittest.TestCase):
@@ -1085,7 +1086,7 @@ class TestServerSideEnd(unittest.TestCase):
         the commands begun, the traces)."""
         entered, release, ended, waited = (threading.Event() for _ in range(4))
         sent, begun, at, holds = [], [], [], []
-        call, close, hold = gateway._admitted_hal_call, gateway.WebSocket.close, gateway._actions.hold
+        call, close, hold = gw_state._admitted_hal_call, gateway.WebSocket.close, gateway._actions.hold
 
         def held():
             entered.set()
@@ -1100,7 +1101,7 @@ class TestServerSideEnd(unittest.TestCase):
         async def handler(msg, armed_now, conn_key=None):
             begun.append(msg.get("text") or msg["cmd"])
             if msg["cmd"] == "mdi":
-                await gateway._admitted_hal_write({"n": msg["text"]}, held if msg["text"] == "first" else lambda: None)
+                await gw_state._admitted_hal_write({"n": msg["text"]}, held if msg["text"] == "first" else lambda: None)
             return {"ok": True}
 
         async def at_close(ws, code=1000, reason=None):
@@ -1115,17 +1116,17 @@ class TestServerSideEnd(unittest.TestCase):
         def call_later(client):
             # every queued frame read, then the end
             async def go():
-                (c,), end = gateway._clients.values(), time.monotonic() + 3
+                (c,), end = gw_state._clients.values(), time.monotonic() + 3
                 while (c.cmd_queue.qsize() < len(queue) or (disarm and c.armed)) and time.monotonic() < end:
                     await asyncio.sleep(0.005)
                 self.assertEqual((c.cmd_queue.qsize(), c.armed), (len(queue), armed and not disarm))
                 await trigger(c)
             client.portal.call(go)
         with ws_worker._Harness() as h, mock.patch.object(gateway.WebSocket, "close", at_close), \
-                mock.patch.object(gateway, "_admitted_hal_call", call_to_end), \
+                mock.patch.object(gw_state, "_admitted_hal_call", call_to_end), \
                 mock.patch.object(gateway._actions, "hold",
                                   lambda *a, **kw: (holds.append(hold(*a, **kw)), holds[-1])[1]), \
-                mock.patch.object(gateway, "_hal_write", lambda req: (sent.append(req["n"]), True)[1]):
+                mock.patch.object(gw_state, "_hal_write", lambda req: (sent.append(req["n"]), True)[1]):
             gateway.handle_command = handler
             with ws_worker.TestClient(gateway.app) as client:
                 try:
@@ -1153,7 +1154,7 @@ class TestServerSideEnd(unittest.TestCase):
         ws_endpoint_task().cancel()
 
     async def _end_connection(self, c):
-        (cid, _c), = gateway._clients.items()
+        (cid, _c), = gw_state._clients.items()
         await gateway._end_ws_connection(c.ws, c, cid, ws_endpoint_task(), "status send delivered nothing")
 
     async def _stall(self, c):
@@ -1205,7 +1206,7 @@ class TestServerSideEnd(unittest.TestCase):
         waiting = []
 
         async def both():
-            (cid, c), = gateway._clients.items()
+            (cid, c), = gw_state._clients.items()
             gone, task = asyncio.Event(), ws_endpoint_task()
 
             async def close(_ws, code=1000, reason=None):
@@ -1249,13 +1250,13 @@ class TestServerSideEnd(unittest.TestCase):
         with ws_worker._Harness() as h, ws_worker.TestClient(gateway.app) as client:
             try:
                 with client.websocket_connect("/ws"), mock.patch.object(gateway.WebSocket, "close", close):
-                    self.assertTrue(ws_worker._until(lambda: len(gateway._clients) == 1))
-                    (c,) = gateway._clients.values()
+                    self.assertTrue(ws_worker._until(lambda: len(gw_state._clients) == 1))
+                    (c,) = gw_state._clients.values()
                     gateway._HB_STALL_SEC = 0.05   # the harness restores it
                     try:
                         self.assertTrue(entered.wait(4))
                         self.assertTrue(h.wait_tag("ws.disconnect", gateway._END_CLOSE_S + 1))
-                        self.assertEqual((c.ending, gateway._clients), ("heartbeat timeout", {}))
+                        self.assertEqual((c.ending, gw_state._clients), ("heartbeat timeout", {}))
                         self.assertFalse(returned.is_set(), "else this shows nothing")
                     finally:
                         let.set()
@@ -1278,8 +1279,8 @@ class TestServerSideEnd(unittest.TestCase):
     def test_the_lifespans_end_ends_every_connection_first(self):
         # before the goodbye broadcast is awaited
         seen = []
-        saved = dict(gateway._clients)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(saved)))
+        saved = dict(gw_state._clients)
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(saved)))
 
         async def send(ws, obj):
             seen.append((obj["type"], c.ending, c.cmd_abort_sign.is_set()))
@@ -1288,7 +1289,7 @@ class TestServerSideEnd(unittest.TestCase):
         c.cmd_abort_sign, c.cmd_inflight_msg = threading.Event(), {"cmd": "mdi", "text": "x"}
         with ws_worker._Harness(), mock.patch.object(gateway, "ws_send_json", send):
             with ws_worker.TestClient(gateway.app) as client:
-                client.portal.call(gateway._clients.__setitem__, 77, c)
+                client.portal.call(gw_state._clients.__setitem__, 77, c)
         self.assertEqual(seen, [("server_shutdown", "shutdown", True)])
 
 
@@ -1305,7 +1306,7 @@ class TestConfirmToolChange(_Base):
         rt.tool_change_seq, rt.tool_change_tool = 41, 7
         gateway._tool_change_confirmed = None
         self.reader.snapshot(tool_change=True, tool_prep_number=7, z_eoffset_enable=False)
-        gateway._shared_status = _payload(tool_change_requested=True)
+        gw_state._shared_status = _payload(tool_change_requested=True)
 
     def _confirm(self):
         return _run(gateway.handle_command({"cmd": "confirm_tool_change", "request": 41}, True))
@@ -1379,21 +1380,21 @@ class TestConfirmToolChange(_Base):
                 entered.set()
                 release.wait(5)
             return real(request, snap)
-        clients = dict(gateway._clients)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(clients)))
+        clients = dict(gw_state._clients)
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(clients)))
 
         async def go():
             gw_link._cmd_lock = None
             sign = threading.Event()
             ctx = contextvars.copy_context()
-            ctx.run(gateway._cmd_abort_sign.set, sign)
+            ctx.run(gw_state._cmd_abort_sign.set, sign)
             task = asyncio.create_task(
                 gateway.handle_command({"cmd": "confirm_tool_change", "request": 41}, True), context=ctx)
             client = SimpleNamespace(cmd_inflight_task=task, cmd_inflight="confirm_tool_change",
                                      cmd_inflight_since_mono=time.monotonic(), cmd_preempted_by=None,
                                      cmd_abort_sign=sign)
-            gateway._clients.clear()
-            gateway._clients[99] = client
+            gw_state._clients.clear()
+            gw_state._clients[99] = client
             # bounded: a write that never asks in its thread ends red, not hung
             end = time.monotonic() + 5
             while not entered.is_set() and not task.done() and time.monotonic() < end:
@@ -1409,7 +1410,7 @@ class TestConfirmToolChange(_Base):
                 return "finished"
             except asyncio.CancelledError:
                 return "cancelled"
-        with mock.patch.object(gateway, "_hal_write", hal), \
+        with mock.patch.object(gw_state, "_hal_write", hal), \
                 mock.patch.object(gateway, "_tool_change_request_refusal", refusal):
             outcome = asyncio.run(go())
         return outcome, sent
@@ -1582,12 +1583,12 @@ class TestRunRecordIntent(_Base):
 
     def test_start_on_a_pause_is_refused_before_auto(self):
         current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_PAUSED, True
-        with self.assertRaisesRegex(gateway._WriteRefused, "press again"):
+        with self.assertRaisesRegex(gw_state._WriteRefused, "press again"):
             asyncio.run(gateway._begin_run_basis(0, step=True, intent="start"))
 
     def test_start_on_idle_with_the_pause_flag_is_refused(self):
         current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_IDLE, True
-        with self.assertRaises(gateway._WriteRefused):
+        with self.assertRaises(gw_state._WriteRefused):
             asyncio.run(gateway._begin_run_basis(0, step=True, intent="start"))
 
     def test_without_an_intent_the_old_rule(self):
@@ -1612,7 +1613,7 @@ class TestRunRecordIntent(_Base):
         with mock.patch.object(gateway, "program_source", read):
             out = asyncio.run(gateway._begin_run_basis(0))
         self.assertEqual(program.loaded, "/b.ngc")
-        self.assertEqual((out["file"], out["program_id"]), ("/a.ngc", f"{gateway._TRIP_EPOCH}.3"))
+        self.assertEqual((out["file"], out["program_id"]), ("/a.ngc", f"{gw_state._TRIP_EPOCH}.3"))
 
 
 # ---------------------------------------------------------------------------
@@ -1685,7 +1686,7 @@ class TestStepStartRecord(ask.StartAskBase):
         self._at_the_record(fail)
         r = self.send(msg)
         self.assertEqual(failed, [1])
-        self.assertEqual(r, {"ok": False, "error": gateway._STATUS_NOT_READ})
+        self.assertEqual(r, {"ok": False, "error": gw_state._STATUS_NOT_READ})
         self.assertEqual(self._autos(), [])
 
 
@@ -1696,8 +1697,8 @@ class TestSoftLimitKins(_Base):
 
     def test_the_given_policy_decides_not_the_snapshot(self):
         self._switchable(twp=True)
-        gateway._shared_status = _payload(kins_type=0)       # the previous poll: identity
-        now = gateway._policy_state_from_payload(_payload(kins_type=1), True, kins_switchable=True,
+        gw_state._shared_status = _payload(kins_type=0)       # the previous poll: identity
+        now = gw_state._policy_state_from_payload(_payload(kins_type=1), True, kins_switchable=True,
                                                  twp_capable=True)
         self.assertEqual(gateway._sl_kins_class(now), 1)
         self.assertEqual(gateway._sl_kins_class(), 0, "without a policy: the snapshot, as before")
@@ -1757,12 +1758,12 @@ class TestFeatureJobGate(_Store, _Base):
         a map while the enable is still down. It asks nobody whose it is."""
         for pins, owed in (({**COMP_OFF}, frozenset((23, 24))), ({**COMP_OFF, "comp_map_on": 3, "comp_on_done": 23}, None)):
             self.reader.snapshot(**pins)
-            gateway._comp_owed = owed
+            gw_state._comp_owed = owed
             r = self._measure()
             self.assertEqual((r["ok"], r["error"]), (False, COMP_COMING), pins)
             self.assertNotIn("T5 M600", self._mdi_lines())
         self.reader.snapshot(**COMP_OFF)
-        gateway._comp_owed = None
+        gw_state._comp_owed = None
         self.assertTrue(self._measure()["ok"])
 
     def test_not_homed_since_the_snapshot(self):
@@ -1849,7 +1850,7 @@ class TestHomeAndHeal(_Base):
         # the gate's read shows a group; the snapshot after it shows none:
         # the admission takes both from the SAME read (R684)
         self._sequences(self.ALONE)
-        real = gateway._controller_read
+        real = gw_state._controller_read
 
         def read(armed):
             self._sequences(self.GROUP)
@@ -1857,7 +1858,7 @@ class TestHomeAndHeal(_Base):
                 return real(armed)
             finally:
                 self._sequences(self.ALONE)
-        with mock.patch.object(gateway, "_controller_read", read):
+        with mock.patch.object(gw_state, "_controller_read", read):
             r = self._send({"cmd": "home", "axis": 0})
         self.assertFalse(r["ok"], r)
         self.assertIn("together", r["error"])
@@ -1866,7 +1867,7 @@ class TestHomeAndHeal(_Base):
     def test_the_heal_waits_for_its_class(self):
         current().stat.g5x_index = 7
         self.reader.snapshot(twp_active=0, z_eoffset_enable=False)
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         with mock.patch.object(gw_facts, "_twp_capability", lambda: True):
             self.assertEqual(gateway._reserved_heal_check(), (None, ""))
             current().stat.homed = (0,) * 9
@@ -2159,7 +2160,7 @@ class TestClassAtTheFirstWrite(_Base):
         raw.task_mode = self.MDI
         del raw.rotation_xy
         r = self._before_any_thread({"cmd": "twp_capture"}, **{**self.CAPTURE_SNAPSHOT, "task_mode": self.MDI})
-        self.assertEqual(r, {"ok": False, "error": gateway._STATUS_NOT_READ})
+        self.assertEqual(r, {"ok": False, "error": gw_state._STATUS_NOT_READ})
         self.assertEqual(self._sent(), [])
 
     def test_capture_with_a_rotation_after_g69(self):
@@ -2287,7 +2288,7 @@ class TestClassAtTheFirstWrite(_Base):
         raw.poll = poll
         self.addCleanup(lambda: raw.__dict__.pop("poll", None))
         r = self._send(self.TOUCH, kins_type=0, g5x_index=1)
-        self.assertEqual(r, {"ok": False, "error": gateway._STATUS_NOT_READ})
+        self.assertEqual(r, {"ok": False, "error": gw_state._STATUS_NOT_READ})
         self.assertEqual(self._sent(), [], "neither the switch nor a row")
 
     def test_a_touch_off_from_manual_whatever_poll_sees_the_change(self):

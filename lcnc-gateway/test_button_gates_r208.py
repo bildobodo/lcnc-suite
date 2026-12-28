@@ -15,6 +15,7 @@ import time
 import unittest
 from unittest.mock import AsyncMock, patch
 import gw_link
+import gw_state
 import test_button_gates as base
 from hal_bridge import HalBridge
 from link_fixture import using
@@ -101,7 +102,7 @@ class TestStartClaimBookkeeping(base._Handlers):
              patch.object(gateway,'_begin_run_basis',begin), \
              patch.object(gateway,'_ts_program_writes',lambda:set()), \
              patch.object(gateway,'_ts_mark_assumed',AsyncMock()):
-            with self.assertRaises(gateway._WriteRefused):
+            with self.assertRaises(gw_state._WriteRefused):
                 base._run(gateway._cmd_blocking(gw_link.link(),gateway.op(linuxcnc.command.auto,linuxcnc.AUTO_RUN,0),
                                                wait=None,admit=lambda:'refused by probe'))
         self.assertEqual(writes,[])
@@ -141,7 +142,7 @@ class TestConcurrentRecovery(base._Handlers):
             rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed=saved
         self.addCleanup(restore)
         base.publish_reader(self, gateway, {'tool_change': True, 'tool_prep_number': 7})
-        gateway._shared_status=base._payload(tool_change_requested=True,tool_change_tool=7,
+        gw_state._shared_status=base._payload(tool_change_requested=True,tool_change_tool=7,
                         tool_change_seq=41,interp_state=linuxcnc.INTERP_WAITING)
 
     def exercise(self,interleave):
@@ -166,7 +167,7 @@ class TestConcurrentRecovery(base._Handlers):
             if not interleave:
                 replies['heartbeat']=b.watchdog_send({'heartbeat':True,'connected':True})
             replies['repeat']=await gateway.handle_command({'cmd':'confirm_tool_change','request':41},True)
-        with patch.object(gateway,'_hal_send',b.watchdog_send):
+        with patch.object(gw_state,'_hal_send',b.watchdog_send):
             base._run(run())
         print(json.dumps({'case':self.id().split('.')[-1],'replies':replies,
                           'fragments':sock.fragments,'pins':rx['comp'],

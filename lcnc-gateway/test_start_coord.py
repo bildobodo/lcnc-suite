@@ -23,6 +23,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import settings_store  # noqa: E402
@@ -77,10 +78,10 @@ class _StartCoord(_Base):
         self.pid = gateway._active_program_id()
         b.last_file, b.published_program, b.preview_version, b.published_source = "/x.ngc", self.pid, 10, SRC
         b.published_toolsetter = None
-        clients = dict(gateway._clients)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(clients)))
+        clients = dict(gw_state._clients)
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(clients)))
         self.writer = gateway.ClientState(ip="t", ws=None, armed=True)
-        gateway._clients[913] = self.writer
+        gw_state._clients[913] = self.writer
         self.key = self.writer.conn_key
         self.order = []
         cmd = self.ctl.conn.cmd
@@ -125,7 +126,7 @@ class _StartCoord(_Base):
 
     # ---- the commands ----
     def send(self, msg):
-        gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
+        gw_state._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
 
         async def go():
             return await gateway.handle_command(msg, True, self.key)
@@ -419,7 +420,7 @@ class TestRunFromLineSequence(_StartCoord):
         self.assertEqual((r["ask"]["at"], r["ask"]["reason"]), ("entry", "run_from_line"))
         ask = r["ask"]
         self.order.clear()
-        gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
+        gw_state._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
 
         async def go():
             r2 = await gateway.handle_command({**job, "consent": {"ask_id": ask["ask_id"], "kind": "unchecked"}},

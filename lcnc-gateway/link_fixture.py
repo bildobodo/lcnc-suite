@@ -62,6 +62,7 @@ import err_client
 import gateway
 import gw_link
 import gw_facts
+import gw_state
 import gateway_source
 from jog_lease import Shown
 from lcnc_iface import OPTIONAL_STAT_FIELDS, STAT_FIELDS
@@ -213,7 +214,7 @@ def _install_wait_notes() -> None:
         _note_wait("ini.open")
         return _IniSeen(opener(path))
     gw_link._ini_file = ini_file
-    release, note_write = gw_link._WriteStatus.release, gateway._note_write
+    release, note_write = gw_link._WriteStatus.release, gw_state._note_write
 
     def released(self: Any) -> None:
         # on a refusal's way out nothing goes out: no call to be late for
@@ -226,7 +227,7 @@ def _install_wait_notes() -> None:
         _released.write = None
         note_write()
     gw_link._WriteStatus.release = released   # type: ignore[method-assign]
-    gateway._note_write = about_to_call
+    gw_state._note_write = about_to_call
     lock = lcnc_trace.CoordinatedFileHandler._lock
 
     def log_lock(self: Any) -> Any:
@@ -297,6 +298,15 @@ def home(name: str) -> Any:
         if name in vars(held) and name not in vars(gateway):
             return held
     return gateway
+
+
+@contextlib.contextmanager
+def replaced(**values: Any) -> Iterator[None]:
+    """`mock.patch.multiple` over the gateway's names, each where it lives."""
+    with contextlib.ExitStack() as stack:
+        for name, value in values.items():
+            stack.enter_context(mock.patch.object(home(name), name, value))
+        yield
 
 
 @contextlib.contextmanager
@@ -407,7 +417,7 @@ def basis_by_hand(basis: Any) -> Any:
     keeps its own age and Link."""
     def now() -> Any:
         real = basis()
-        if real is None and gateway._shared_status is not None:
+        if real is None and gw_state._shared_status is not None:
             return (time.monotonic(), gw_link.current_link())
         return real
     return now

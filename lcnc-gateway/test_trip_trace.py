@@ -22,6 +22,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import restore_after  # noqa: E402
 from test_ws_smoke import STATUS_FAMILY, _decode  # noqa: E402
@@ -42,8 +43,8 @@ class TestTheTripAndItsAcknowledgementAreTraced(unittest.TestCase):
         self.assertTrue(gateway.try_connect_lcnc(), "fake linuxcnc must connect")
         for name in ("_unacked_trip", "_last_fault_latched", "_trip_baseline_seen"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
-        gateway._unacked_trip, gateway._last_fault_latched, gateway._trip_baseline_seen = None, None, False
-        bridge = gateway._hal_bridge
+        gw_state._unacked_trip, gw_state._last_fault_latched, gw_state._trip_baseline_seen = None, None, False
+        bridge = gw_state._hal_bridge
         self.addCleanup(setattr, bridge, "_reader_state", bridge._reader_state)
         self.events, self.bundles = [], []
         real_emit = gateway._trace.emit
@@ -59,7 +60,7 @@ class TestTheTripAndItsAcknowledgementAreTraced(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def latch(self, level: bool):
-        gateway._hal_bridge._reader_state = ({"trip_latched": level}, time.monotonic() + FAR)
+        gw_state._hal_bridge._reader_state = ({"trip_latched": level}, time.monotonic() + FAR)
 
     def test_trip_and_ack_along_the_poller_and_the_reader(self):
         self.latch(False)
@@ -122,30 +123,30 @@ class TestOneTripAtATime(unittest.TestCase):
 
     def setUp(self):
         for name, value in (("_unacked_trip", None), ("_last_trip_ack", None), ("_last_fault_latched", None),
-                            ("_trip_baseline_seen", False), ("_trip_seq", gateway._trip_seq)):
+                            ("_trip_baseline_seen", False), ("_trip_seq", gw_state._trip_seq)):
             self.enterContext(unittest.mock.patch.object(link_fixture.home(name), name, value))
         self.enterContext(unittest.mock.patch.object(gateway._trace, "emit"))
 
     def _look(self, *levels):
-        return [gateway._look_at_the_latch(level) for level in levels]
+        return [gw_state._look_at_the_latch(level) for level in levels]
 
     def test_a_latch_found_set_is_no_trip(self):
         self.assertEqual(self._look(None, True, True), [False] * 3)
-        self.assertIsNone(gateway._unacked_trip)
+        self.assertIsNone(gw_state._unacked_trip)
 
     def test_a_second_edge_leaves_the_trip_that_waits(self):
         self.assertEqual(self._look(False, True, True), [False, True, False])
-        first = dict(gateway._unacked_trip)
+        first = dict(gw_state._unacked_trip)
         self.assertEqual(self._look(False, True), [False, False])
-        self.assertEqual(gateway._unacked_trip, first)
+        self.assertEqual(gw_state._unacked_trip, first)
 
     def test_an_acknowledged_trip_is_over_and_the_next_is_another(self):
         self._look(False, True)
-        first = gateway._unacked_trip["id"]
-        gateway._acknowledge_the_trip()
-        self.assertEqual((gateway._unacked_trip, gateway._last_trip_ack), (None, {"id": first}))
+        first = gw_state._unacked_trip["id"]
+        gw_state._acknowledge_the_trip()
+        self.assertEqual((gw_state._unacked_trip, gw_state._last_trip_ack), (None, {"id": first}))
         self.assertEqual(self._look(True, False, True), [False, False, True])
-        self.assertNotEqual(gateway._unacked_trip["id"], first)
+        self.assertNotEqual(gw_state._unacked_trip["id"], first)
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 from link_fixture import FakeConnection, raw_status, swap_connection  # noqa: E402
@@ -157,8 +158,8 @@ class TestOneLinkOnePicture(unittest.TestCase):
         said = [[(11, "first"), value("x_probed_width", 1), value("x_center_probed", 2)],
                 [(11, "second"), value("x_probed_width", 3)]]
         with self.running():
-            read, quiet, state = gateway._err_read, gateway._quiet_step, {"cycle": 0}
-            counted, dropped = gateway._err_notes.total, []
+            read, quiet, state = gateway._err_read, gw_state._quiet_step, {"cycle": 0}
+            counted, dropped = gw_state._err_notes.total, []
 
             async def reading(src, wants):
                 batch = await read(src, wants)
@@ -171,19 +172,19 @@ class TestOneLinkOnePicture(unittest.TestCase):
                 if state["cycle"] == 1 and "at" not in state:
                     state["at"] = len(self.made)
                     self.swap(1)
-                    state["counted"] = gateway._err_notes.total
+                    state["counted"] = gw_state._err_notes.total
                 return quiet(st, queued)
 
             def emit(tag, **k):
                 if tag == "poller.cycle_dropped":
                     dropped.append(k["at"])
-            with patch.object(gateway, "_err_read", reading), patch.object(gateway, "_quiet_step", step), \
+            with patch.object(gateway, "_err_read", reading), patch.object(gw_state, "_quiet_step", step), \
                     patch.object(gateway._trace, "emit", emit):
                 self.assertTrue(self.until(lambda: "at" in state and len(self.made) >= state["at"] + 3))
             at = state["at"]
             self.assertEqual([errs for _l, _v, errs in self.made[at:at + 3]], [["first", "second"], [], []])
             self.assertEqual(self.probed[at:at + 3], [{"x_width": 3.0, "x_center": 2.0}, {}, {}])
-            self.assertEqual((state["counted"], gateway._err_notes.total), (counted, counted + 2))
+            self.assertEqual((state["counted"], gw_state._err_notes.total), (counted, counted + 2))
             self.assertEqual(dropped, ["publication"])
 
     def test_a_cycle_dropped_at_the_poll_is_on_record(self):

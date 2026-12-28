@@ -23,6 +23,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 from settings_store import SettingsStore, token_hash  # noqa: E402
 from test_ws_command_worker import _Harness, _drain  # noqa: E402
 
@@ -268,17 +269,17 @@ class _Connections(unittest.TestCase):
         p = unittest.mock.patch.object(gateway, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)
-        saved = dict(gateway._clients)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(saved)))
-        gateway._clients.clear()
+        saved = dict(gw_state._clients)
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(saved)))
+        gw_state._clients.clear()
         self.admin = gateway.ClientState(ip="a", ws=None, armed=True)
-        gateway._clients[1] = self.admin
+        gw_state._clients[1] = self.admin
         self._next = 2
 
     def connect(self, token=None, ip="10.0.0.7"):
         """A registered connection whose hello ran (bound, unsaved or unbound)."""
         c = gateway.ClientState(ip=ip, ws=None)
-        gateway._clients[self._next] = c
+        gw_state._clients[self._next] = c
         msg = {"device_token": token} if token is not None else {}
         asyncio.run(gateway._bind_device(c, self._next, ip, msg))
         self._next += 1
@@ -308,7 +309,7 @@ class TestBindAndDelete(_Connections):
     def test_a_delete_after_the_bind_is_refused(self):
         old = self.store.save_device(token_hash(TOK_B), "Old", None)
         c = gateway.ClientState(ip="b", ws=None)
-        gateway._clients[2] = c
+        gw_state._clients[2] = c
         real = self.store.bind
         seen = []
 
@@ -317,7 +318,7 @@ class TestBindAndDelete(_Connections):
                 claim(pid)
                 # inside the lock, right after the claim: the delete's
                 # admission (asked under the same lock) sees the connection
-                seen.append(any(x.device_id == pid for x in gateway._clients.values()))
+                seen.append(any(x.device_id == pid for x in gw_state._clients.values()))
             return real(token, address, claim_then_try_delete, claim_unsaved)
         with unittest.mock.patch.object(self.store, "bind", bind):
             asyncio.run(gateway._bind_device(c, 2, "10.0.0.7", {"device_token": TOK_B}))
@@ -392,8 +393,8 @@ class TestDeviceSave(_Connections):
 
     def test_a_sender_gone_before_the_admission_makes_nothing(self):
         c1, c2 = self.connect(TOK_A), self.connect(TOK_A)
-        for k in [k for k, v in gateway._clients.items() if v is c1]:
-            del gateway._clients[k]             # the disconnect: no store lock
+        for k in [k for k, v in gw_state._clients.items() if v is c1]:
+            del gw_state._clients[k]             # the disconnect: no store lock
         r = self.save(c1)
         self.assertEqual((r["ok"], r["error"]), (False, gateway.DEVICE_SAVE_GONE))
         self.assertEqual(self.store.list_devices(), [])
@@ -404,8 +405,8 @@ class TestDeviceSave(_Connections):
         real = self.store._save_all
 
         def gone_while_writing(data):
-            for k in [k for k, v in gateway._clients.items() if v is c1]:
-                del gateway._clients[k]
+            for k in [k for k, v in gw_state._clients.items() if v is c1]:
+                del gw_state._clients[k]
             real(data)
         with unittest.mock.patch.object(self.store, "_save_all", gone_while_writing):
             r = self.save(c1)

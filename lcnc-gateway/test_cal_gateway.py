@@ -18,9 +18,11 @@ import unittest.mock
 from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
+import err_notes  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import side_read  # noqa: E402
@@ -194,7 +196,7 @@ class _Base(unittest.TestCase):
         """`coro` beside a status poller cycling every few ms."""
         async def both():
             gw_link._cmd_lock = gateway._source_lock = gateway._var_file_lock = gateway._cal_lock = None
-            gateway._shared_status = td._payload()
+            gw_state._shared_status = td._payload()
 
             async def poller():
                 while True:
@@ -351,7 +353,7 @@ class TestTheCall(_Base):
 
         async def disarm(conn):
             why = await orig(conn)
-            gateway._clients[911].armed = False
+            gw_state._clients[911].armed = False
             return why
         with unittest.mock.patch.object(gateway, "_cal_drain_proof", disarm):
             r = self.start()
@@ -365,7 +367,7 @@ class TestTheCall(_Base):
             at = 0
             while True:
                 at += 1
-                calls, sent, writer = [], [], gateway._clients[911]
+                calls, sent, writer = [], [], gw_state._clients[911]
 
                 def idle(how=how, at=at, calls=calls, sent=sent):
                     r = real()
@@ -373,13 +375,13 @@ class TestTheCall(_Base):
                     if len(calls) == at:
                         sent.append(len(self.cmd.mdis()))
                         if how == "disarm":
-                            gateway._clients[911].armed = False
+                            gw_state._clients[911].armed = False
                         else:
-                            gateway._clients.pop(911)
+                            gw_state._clients.pop(911)
                     return r
                 with unittest.mock.patch.object(gateway, "_interp_idle_refusal", idle):
                     r = self.start()
-                gateway._clients[911] = writer
+                gw_state._clients[911] = writer
                 writer.armed = True
                 gateway._cal.run = gateway._cal.candidate = None
                 if len(calls) < at:
@@ -570,7 +572,7 @@ class TestApply(_Base):
             async def then(record, admit, origin, how=how):
                 out = await orig(record, admit, origin)
                 if how == "disarm":
-                    gateway._clients[911].armed = False
+                    gw_state._clients[911].armed = False
                 else:
                     self.store.save_section("features", {**{f: True for f in features.FEATURES}, "probing": False},
                                             base_rev=self.store.view_for(None)["revs"].get("features", 0), writer="o")
@@ -581,7 +583,7 @@ class TestApply(_Base):
             self.assertTrue(r["ok"])
             self.assertEqual(r["machine"]["outcome"], "saved_not_written", how)
             self.assertEqual(len(self.cmd.mdis()), n, how)
-            gateway._clients[911].armed = True
+            gw_state._clients[911].armed = True
             self.record(0.2)
 
     def test_a_switch_saved_while_the_machine_step_is_admitted_is_refused(self):
@@ -626,7 +628,7 @@ class TestApply(_Base):
             at = 0
             while True:
                 at += 1
-                run, writer, calls = self.offered(), gateway._clients[911], []
+                run, writer, calls = self.offered(), gw_state._clients[911], []
                 # what the machine holds: another value (an earlier pass took 0.0712)
                 gateway._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
 
@@ -635,16 +637,16 @@ class TestApply(_Base):
                     calls.append(1)
                     if len(calls) == at:
                         if how == "disarm":
-                            gateway._clients[911].armed = False
+                            gw_state._clients[911].armed = False
                         elif how == "gone":
-                            gateway._clients.pop(911)
+                            gw_state._clients.pop(911)
                         else:
                             swap_connection(FakeConnection(stat=self.stat, cmd=self.cmd, err=self.err))
                     return why
                 n = len(self.cmd.mdis())
                 with unittest.mock.patch.object(gateway, "_controller_gate_refusal", gate):
                     r = self.apply(run)
-                gateway._clients[911] = writer
+                gw_state._clients[911] = writer
                 writer.armed = True
                 self.record(0.2)
                 if len(calls) < at:
@@ -672,14 +674,14 @@ class TestApply(_Base):
         for how, why in (("disarm", "Not armed"), ("gone", "Connection unknown"), ("switch", "Probing is off"),
                          ("rev", "The active offset changed since this run"), ("link", "connection changed")):
             run = self.offered()
-            writer, real = gateway._clients[911], self.store.write_calibration
+            writer, real = gw_state._clients[911], self.store.write_calibration
             before = []
 
             def meddle(record, admit, how=how, real=real, before=before, **kw):
                 if how == "disarm":
-                    gateway._clients[911].armed = False
+                    gw_state._clients[911].armed = False
                 elif how == "gone":
-                    gateway._clients.pop(911)
+                    gw_state._clients.pop(911)
                 elif how == "link":
                     swap_connection(FakeConnection(stat=self.stat, cmd=self.cmd, err=self.err))
                 elif how == "switch":
@@ -696,7 +698,7 @@ class TestApply(_Base):
             self.assertIn(why, r["error"], how)
             self.assertEqual((self.rec(), self.store.version), before[0], f"{how}: a refusal writes and bumps nothing")
             self.assertEqual(len(self.cmd.mdis()), n, how)
-            gateway._clients[911] = writer
+            gw_state._clients[911] = writer
             writer.armed = True
             self.store.save_section("features", {f: True for f in features.FEATURES},
                                     base_rev=self.store.view_for(None)["revs"]["features"], writer="other")
@@ -760,7 +762,7 @@ class TestApply(_Base):
 
     def test_two_clients_exactly_one_decision(self):
         second = gateway.ClientState(ip="u", ws=None, armed=True)
-        gateway._clients[912] = second
+        gw_state._clients[912] = second
         for first, then, why in (("cal_apply", "cal_apply", "Already applied"), ("cal_apply", "cal_discard", "Already applied"),
                                  ("cal_discard", "cal_apply", "Discarded meanwhile"),
                                  ("cal_discard", "cal_discard", "Discarded meanwhile")):
@@ -787,7 +789,7 @@ class TestApply(_Base):
         n = len(self.cmd.calls)
         self.assertTrue(self.send({"cmd": "cal_discard", "run": run})["ok"])
         self.assertEqual((self.rec()["value"], len(self.cmd.calls), self.wire()["cal_candidate"]["state"]), (0.2, n, "discarded"))
-        gateway._clients[911].armed = False
+        gw_state._clients[911].armed = False
         self.assertIn("Not armed", self.send({"cmd": "cal_discard", "run": run})["error"])
 
     def test_no_candidate_is_said(self):
@@ -819,7 +821,7 @@ class TestReset(_Base):
         self.assertEqual((self.rec()["value"], self.cmd.mdis()), (0.2, []))
 
     def test_the_record_s_write_is_admitted_at_the_commit(self):
-        gateway._clients[911].armed = False
+        gw_state._clients[911].armed = False
         self.assertIn("Not armed", self.send({"cmd": "cal_reset"})["error"])
         self.assertEqual(self.rec()["value"], 0.2)
 
@@ -962,7 +964,7 @@ class TestTheHeadAtAProbe(_Base):
             return poll()
         with unittest.mock.patch.object(self.stat, "poll", sample), \
                 unittest.mock.patch.object(gw_facts, "_axis_joint_map", lambda *a: (seen.append("map"), real(*a))[1]):
-            read = gateway._controller_read(True)
+            read = gw_state._controller_read(True)
         self.assertIsNotNone(read.state)
         self.assertEqual((seen.count("poll"), seen[-1]), (1, "poll"), seen)
 
@@ -987,7 +989,7 @@ class TestAStoppedAngleProbe(_Base):
 
     def setUp(self):
         super().setUp()
-        for name, value in (("_err_notes", gateway.MessageNotes()), ("_probe_turn", None)):
+        for name, value in (("_err_notes", err_notes.MessageNotes()), ("_probe_turn", None)):
             p = unittest.mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -1026,7 +1028,7 @@ class TestAStoppedAngleProbe(_Base):
             r = await gateway.handle_command(self.JOBS[job]["job"], True, self.key)
             self.assertTrue(r["ok"], r)
             self.poll(interp_state=2, state=2, rotation_xy=0.0)
-            self.assertEqual(len(gateway._err_notes.words), 0, "it runs")
+            self.assertEqual(len(gw_state._err_notes.words), 0, "it runs")
             with unittest.mock.patch.object(self.cmd, "abort", through), unittest.mock.patch.object(self.cmd, "state", through):
                 if stop:
                     r = await gateway.handle_command({"cmd": stop}, True, self.key)
@@ -1043,7 +1045,7 @@ class TestAStoppedAngleProbe(_Base):
             for _ in range(3):
                 self.poll(**{**self.IDLE, **(end or {})})
         asyncio.run(go())
-        return [t for _k, t in gateway._err_notes.words]
+        return [t for _k, t in gw_state._err_notes.words]
 
     TEXT = ["Probe stopped: rotation now 0.000°, was 17.000° — check it and the work zero"]
 
@@ -1052,7 +1054,7 @@ class TestAStoppedAngleProbe(_Base):
             for early in (False, True):
                 with self.subTest(stop=stop, early=early):
                     self.stat.rotation_xy = 17.0
-                    gateway._err_notes.words.clear()
+                    gw_state._err_notes.words.clear()
                     self.assertEqual(self.case(stop, early), self.TEXT)
 
     def test_an_off_that_ends_in_an_error(self):
@@ -1081,7 +1083,7 @@ class TestAStoppedAngleProbe(_Base):
                 ("through, then the rotation cleared", None, "angle_measure", ("G10 L2 P1 R0", back, {"rotation_xy": 0.0}), [])):
             with self.subTest(what):
                 self.stat.rotation_xy, self.stat.g5x_offset, self.stat.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
-                gateway._err_notes.words.clear()
+                gw_state._err_notes.words.clear()
                 self.assertEqual(self.case(stop, job=job, then=then), said)
                 self.assertIsNone(gateway._probe_turn)
 
@@ -1112,7 +1114,7 @@ class TestAStoppedAngleProbe(_Base):
         except linuxcnc.error:
             pass
         self.poll(**self.IDLE)
-        self.assertEqual((list(gateway._err_notes.words), gateway._probe_turn), ([], None))
+        self.assertEqual((list(gw_state._err_notes.words), gateway._probe_turn), ([], None))
 
     def test_the_poller_asks_after_every_poll(self):
         text = gateway_source.text()
@@ -1129,7 +1131,7 @@ class TestAStoppedAngleProbe(_Base):
         r = asyncio.run(gateway.handle_command({"cmd": "machine_off"}, False, self.key))
         self.assertFalse(r["ok"], r)
         self.poll(**self.IDLE, rotation_xy=17.0)
-        self.assertEqual((list(gateway._err_notes.words), gateway._probe_turn), ([], None))
+        self.assertEqual((list(gw_state._err_notes.words), gateway._probe_turn), ([], None))
 
 
 class TestTheUnits(_Base):
@@ -1681,7 +1683,7 @@ class TestASaveBeforeTheMigration(_TwoInis):
                    "_v2": {"schema": 2, "template": {}, "devices": {}, "revs": {"probe": rev}}})
 
     def ws(self, data, base):
-        return asyncio.run(gateway._ws_save_settings(gateway._clients[911], {
+        return asyncio.run(gateway._ws_save_settings(gw_state._clients[911], {
             "cmd": "save_settings", "section": "probe", "data": data, "base_rev": base}))
 
     def http(self, data, base):

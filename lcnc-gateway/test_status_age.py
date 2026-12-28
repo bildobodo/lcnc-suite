@@ -13,6 +13,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 import ws_fanout  # noqa: E402
 from link_fixture import connect_fake, current, publish, raw_status  # noqa: E402
@@ -30,7 +31,7 @@ class _Aged(unittest.TestCase):
         self.cmd = _RecordingCmd()
         connect_fake(self, cmd=self.cmd)
         self.said = []
-        for obj, name, value in ((gateway, "_published", None), (gateway, "_shared_status", None)):
+        for obj, name, value in ((gw_state, "_published", None), (gw_state, "_shared_status", None)):
             p = mock.patch.object(obj, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -40,8 +41,8 @@ class _Aged(unittest.TestCase):
 
     def published(self, age=0.0, link=None, **state):
         st = _payload(**state)
-        gateway._shared_status = st
-        gateway._published = ws_fanout.StatusPublication(
+        gw_state._shared_status = st
+        gw_state._published = ws_fanout.StatusPublication(
             gen=1, status=st, status_dict={}, data_msgpack=None, errors=[], clients_list=[], probe_updates={},
             trip_basis={}, t_poll=None if age is None else time.monotonic() - age, link=link or gw_link.current_link())
 
@@ -136,7 +137,7 @@ class TestAStopThatAsksAState(_Aged):
                                  [("auto", linuxcnc.AUTO_PAUSE)] + [("spindle", linuxcnc.SPINDLE_OFF)] * 2)
 
     def test_nor_does_none_at_all(self):
-        self.assertIsNone(gateway._shared_status)
+        self.assertIsNone(gw_state._shared_status)
         self.controller(**self.RUNS)
         self.assertTrue(self.send(self.PAUSE)["ok"])
         self.controller(interp_state=linuxcnc.INTERP_IDLE)
@@ -157,7 +158,7 @@ class TestAStopThatAsksAState(_Aged):
         self.published(**self.RUNS)
         with mock.patch.object(raw_status(current().stat), "poll", side_effect=RuntimeError("gone")) as poll:
             for msg in (self.PAUSE, self.OFF):
-                self.assertEqual(self.send(msg), {"ok": False, "error": gateway._STATUS_NOT_READ})
+                self.assertEqual(self.send(msg), {"ok": False, "error": gw_state._STATUS_NOT_READ})
         self.assertEqual(poll.call_count, 2)
         self.assertEqual(self.cmd.calls, [])
 
@@ -221,14 +222,14 @@ class TestThePollersOwn(unittest.TestCase):
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client:
             begun = time.monotonic()      # (an earlier test's publication may still stand)
             with client.websocket_connect("/ws"):
-                self.assertTrue(ws_worker._until(lambda: gateway._published is not None
-                                                 and (gateway._published.t_poll or 0.0) > begun))
-                t0, pub = time.monotonic(), gateway._published
+                self.assertTrue(ws_worker._until(lambda: gw_state._published is not None
+                                                 and (gw_state._published.t_poll or 0.0) > begun))
+                t0, pub = time.monotonic(), gw_state._published
                 self.assertIs(pub.link, gw_link.current_link())
                 self.assertLess(t0 - pub.t_poll, 1.0)
                 self.assertLessEqual(pub.t_poll, pub.trip_basis["t_pub"])
                 self.assertTrue(ws_worker._until(lambda: gateway._status_basis() is not None
-                                                 and gateway._published.status is gateway._shared_status))
+                                                 and gw_state._published.status is gw_state._shared_status))
                 self.assertIsNone(gateway._age_refusal("mdi"))
 
 

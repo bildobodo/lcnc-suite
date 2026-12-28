@@ -27,6 +27,7 @@ import linuxcnc
 import coord_basis as cb
 import gateway
 import gw_link
+import gw_state
 
 
 def _cfg(delivery: str, conn: Any) -> Dict[str, Any]:
@@ -36,9 +37,9 @@ def _cfg(delivery: str, conn: Any) -> Dict[str, Any]:
 
 def delivery(testcase: unittest.TestCase, mode: str) -> None:
     """The Link's INI facts with `mode` as the delivery (no INI read)."""
-    saved = gateway._coord_config
-    gateway._coord_config = lambda conn: _cfg(mode, conn)
-    testcase.addCleanup(setattr, gateway, "_coord_config", saved)
+    saved = gw_state._coord_config
+    gw_state._coord_config = lambda conn: _cfg(mode, conn)
+    testcase.addCleanup(setattr, gw_state, "_coord_config", saved)
 
 
 def interim(testcase: unittest.TestCase) -> None:

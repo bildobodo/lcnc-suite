@@ -12,8 +12,10 @@ from unittest.mock import patch
 
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
+import err_notes  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from calc_lifetime import ActionLedger, Generation  # noqa: E402
@@ -154,7 +156,7 @@ class TheBeginIsBeforeTheEffect(_Base):
         snap = self.gen.snapshot()
 
         async def handler():
-            with self.assertRaises(gateway._WriteRefused):
+            with self.assertRaises(gw_state._WriteRefused):
                 await self.mdi(wait=None, admit=lambda: "Machine busy")
         a = self.in_action("touchoff", handler)
         self.assertEqual(self.gen.snapshot(), snap)
@@ -340,7 +342,7 @@ class TheDriftDecision(_Base):
         before = gateway._drift_decision_status()
 
         async def handler():
-            with self.assertRaises(gateway._WriteRefused):
+            with self.assertRaises(gw_state._WriteRefused):
                 await self.mdi(wait=None, admit=lambda: "busy")
         self.in_action("touchoff", handler)
         self.assertEqual(gateway._drift_decision_status(), before, "nothing written: no decision opened")
@@ -869,13 +871,13 @@ class AProbeThatStoppedTurned(_Base):
     def setUp(self):
         super().setUp()
         current().stat.rotation_xy, current().stat.g5x_offset, current().stat.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
-        for name, value in (("_err_notes", gateway.MessageNotes()), ("_probe_turn", None)):
+        for name, value in (("_err_notes", err_notes.MessageNotes()), ("_probe_turn", None)):
             p = patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
 
     def said(self):
-        return list(gateway._err_notes.words)
+        return list(gw_state._err_notes.words)
 
     def probe(self, measures=False):
         S = current().stat
@@ -911,7 +913,7 @@ class AProbeThatStoppedTurned(_Base):
     def test_an_error_end_and_another_ui_s_stop_are_stops_too(self):
         for end in ({"state": RCS_ERROR}, {"echo_serial_number": -400}):   # (another writer counts for itself)
             current().stat.rotation_xy = 17.0
-            gateway._err_notes.words.clear()
+            gw_state._err_notes.words.clear()
             self.probe()
             self.over(rotation_xy=0.0, **end)
             self.assertEqual(self.said(), [(13, self.TEXT)], end)
@@ -934,7 +936,7 @@ class AProbeThatStoppedTurned(_Base):
         for measures, xy, said in ((True, (5.5, 6.0, 7.0), 0), (True, (5.0, 6.5, 7.0), 0), (True, (5.0, 6.0, 1.0), 1),
                                    (False, (5.5, 6.5, 7.0), 1)):   # never its to set: cut before its very last line
             current().stat.rotation_xy, current().stat.g5x_offset = 17.0, (5.0, 6.0, 7.0)
-            gateway._err_notes.words.clear()
+            gw_state._err_notes.words.clear()
             self.probe(measures)
             self.over(rotation_xy=0.0, g5x_offset=xy)
             self.assertEqual((len(self.said()), gateway._probe_turn), (said, None), (measures, xy))
@@ -1028,7 +1030,7 @@ class AProbeThatStoppedTurned(_Base):
 
     def test_a_refused_call_leaves_no_record_and_a_raised_one_is_watched(self):
         conn = gw_link.link()
-        with self.assertRaises(gateway._WriteRefused):
+        with self.assertRaises(gw_state._WriteRefused):
             _run(self.mdi("o<x> call", wait=None, admit=lambda: "no", began=lambda: gateway._probe_turn_begins(conn, False)))
         self.assertIsNone(gateway._probe_turn)
         # the binding raised: LinuxCNC may have taken the line all the same

@@ -16,6 +16,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import arming  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 from gateway_util import HeartbeatLife  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
@@ -55,7 +56,7 @@ class _Estop(_Lane):
 
     def run_it(self, body):
         async def go():
-            gateway._shared_status = _payload(estop=True, enabled=False)
+            gw_state._shared_status = _payload(estop=True, enabled=False)
             await body()
         asyncio.run(go())
 
@@ -66,7 +67,7 @@ class _Estop(_Lane):
 
     def receive(self, c, cmd):
         """The reader's step for a stop."""
-        gateway._write_right.set(gateway._receipt_right(c, cmd))
+        gw_state._write_right.set(gateway._receipt_right(c, cmd))
         return gateway._stop_arrival(cmd, 1, c, {"cmd": cmd})
 
     def reset(self, c):
@@ -74,7 +75,7 @@ class _Estop(_Lane):
         right = gateway._receipt_right(c, "estop_reset")
 
         async def work():
-            gateway._write_right.set(right)
+            gw_state._write_right.set(right)
             await gateway._execute_client_command(1, c, None, {"cmd": "estop_reset"})
         return asyncio.get_running_loop().create_task(work())
 

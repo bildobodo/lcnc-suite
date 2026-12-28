@@ -29,6 +29,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
@@ -78,7 +79,7 @@ class _Commit(_Owner):
         self.table.write_text(TABLE)
         load_into(self.conn.stat, self.table)
         self.store.save(json.loads(json.dumps(LIBRARY)), ini_key=INI)
-        gateway._clients[901] = self.writer
+        gw_state._clients[901] = self.writer
         self.writer.armed = True
         self.io.loads, self.others[:] = 0, []
         self.events.clear()
@@ -204,7 +205,7 @@ class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
         return self.held(1, job, hook)
 
     LOST = {"disarm": (lambda s: setattr(s.writer, "armed", False), NOT_ARMED),
-            "disconnect": (lambda s: gateway._clients.pop(901, None), gateway.CONN_UNKNOWN)}
+            "disconnect": (lambda s: gw_state._clients.pop(901, None), gw_state.CONN_UNKNOWN)}
 
     def test_an_edit_whose_writer_is_lost_at_the_final_poll_writes_nothing(self):
         for what, (do, why) in self.LOST.items():
@@ -273,7 +274,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
         super().setUp()
         self.prog = self.nc / "part.ngc"
         self.prog.write_text("G0 X0\n")
-        self.writer = next(c for c in gateway._clients.values() if c.conn_key == self.conn_key)
+        self.writer = next(c for c in gw_state._clients.values() if c.conn_key == self.conn_key)
         for name, val in (("_source_lock", None), ("_rfl_task", None), ("_rfl_flag_task", None)):
             p = patch.object(link_fixture.home(name), name, val)
             p.start()
@@ -340,10 +341,10 @@ class TestMTI35ProgramsAndMacros(_Folder):
             self.writer.armed = False
 
         def disconnect():
-            for k in [k for k, c in gateway._clients.items() if c is self.writer]:
-                gateway._clients.pop(k)
-        key = next(k for k, c in gateway._clients.items() if c is self.writer)
-        for what, do, why in (("disarm", disarm, NOT_ARMED), ("disconnect", disconnect, gateway.CONN_UNKNOWN)):
+            for k in [k for k, c in gw_state._clients.items() if c is self.writer]:
+                gw_state._clients.pop(k)
+        key = next(k for k, c in gw_state._clients.items() if c is self.writer)
+        for what, do, why in (("disarm", disarm, NOT_ARMED), ("disconnect", disconnect, gw_state.CONN_UNKNOWN)):
             for name in self.JOBS:
                 with self.subTest(what, job=name):
                     before = self.disk()
@@ -353,7 +354,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
                     r, _n = self.polls_of(name, n, do)
                     after = self.disk()
                     self.put_back(before)
-                    gateway._clients[key] = self.writer
+                    gw_state._clients[key] = self.writer
                     self.writer.armed = True
                     self.assertEqual(after, before, (name, r))
                     self.assertEqual(r.get("http"), 409, (name, r))
@@ -813,7 +814,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
         client's stop got)."""
         reached, release = threading.Event(), threading.Event()
         other = ClientState(ip="b", ws=None, armed=True)
-        gateway._clients[902] = other
+        gw_state._clients[902] = other
 
         def load():
             reached.set()
@@ -848,10 +849,10 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             return task, locked, got, took
         with patch.object(self.io, "load_tool_table", load), \
                 patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), \
-                patch.object(gateway, "_hal_send", lambda *_a, **_k: None), \
+                patch.object(gw_state, "_hal_send", lambda *_a, **_k: None), \
                 patch.object(gateway, "_estop_hold", gateway._estop_hold):
             out = asyncio.run(run())
-        gateway._clients.pop(902, None)
+        gw_state._clients.pop(902, None)
         return out
 
     def test_an_abort_of_another_client_and_a_second_cancel(self):
@@ -937,7 +938,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
                 901, self.writer, None, WITH_METADATA["save_tool"][0](self)))
             task.add_done_callback(gateway._retrieve_task_exc)
             self.assertTrue(await asyncio.to_thread(reached.wait, 5))
-            gateway._clients.pop(901)              # the cleanup's first step, then the worker's cancel
+            gw_state._clients.pop(901)              # the cleanup's first step, then the worker's cancel
             task.cancel()
             await asyncio.sleep(0.02)
             self.assertTrue(gw_link._get_cmd_lock().locked())

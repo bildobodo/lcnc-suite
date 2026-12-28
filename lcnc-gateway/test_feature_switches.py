@@ -21,6 +21,7 @@ import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 from link_fixture import current  # noqa: E402
 import features  # noqa: E402
 from linuxcnc import INTERP_READING  # noqa: E402
@@ -122,7 +123,7 @@ class TestTheChangeIsAdmitted(_Store, unittest.TestCase):
         self.assertEqual(self.cmd.calls, [], "a switch sent a machine command")
 
     def test_not_armed_refused(self):
-        gateway._clients[911].armed = False
+        gw_state._clients[911].armed = False
         self.assertIn("Not armed", self.refused("features", off("camera")))
         self.assertEqual(self.store.features(), ALL_ON)
 
@@ -210,7 +211,7 @@ class TestEachSwitch(_Store, unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         self.hal = []
-        p = unittest.mock.patch.object(gateway, "_hal_send", lambda m: (self.hal.append(m), True)[1])
+        p = unittest.mock.patch.object(gw_state, "_hal_send", lambda m: (self.hal.append(m), True)[1])
         p.start()
         self.addCleanup(p.stop)
         # the form's unit and the interpreter's program unit (P5-1 c): both mm
@@ -389,7 +390,7 @@ class TestTheJobs(_Store, unittest.TestCase):
                         # the booking's facts read already, as after any write:
                         # the write's own INI (_WriteIni) has no answer yet, so
                         # a unit read after the image is a file read there
-                        gateway._coord_config(gw_link.link())
+                        gw_state._coord_config(gw_link.link())
                         r = self._send(msg)
                     names = [n for n, _a, _k in self.cmd.calls if n in ("mode", "mdi")]
                     if not change:   # the control: the switch, the values (and the routine)

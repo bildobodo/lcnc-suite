@@ -23,6 +23,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -99,7 +100,7 @@ class _Tools(_Admission):
             p.start()
             self.addCleanup(p.stop)
         gw_link._cmd_lock = None
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
 
     def library(self):
         return json.loads(json.dumps(self.store.load(ini_key=INI)))
@@ -453,10 +454,10 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
         super().setUp()
         self.io.immediate = False
         self.other = ClientState(ip="b", ws=None, armed=True)
-        gateway._clients[902] = self.other
+        gw_state._clients[902] = self.other
         for p in (patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0),
                   patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.002),
-                  patch.object(gateway, "_hal_send", lambda *_a, **_k: None),
+                  patch.object(gw_state, "_hal_send", lambda *_a, **_k: None),
                   patch.object(gateway, "_estop_hold", gateway._estop_hold)):
             p.start()
             self.addCleanup(p.stop)
@@ -800,7 +801,7 @@ class TestMTI35TheAdmissionAfterTheCheck(_Tools):
     def refused(self, hook, why, *, held=False):
         for cmd, make in self.EDITS.items():
             with self.subTest(cmd, held=held):
-                gateway._clients[901] = self.writer
+                gw_state._clients[901] = self.writer
                 self.writer.armed = True
                 r, before, reads = self.at_the_second_read(hook, make(self), held=held)
                 self.assertGreaterEqual(reads, 2, "the write thread's check ran")
@@ -817,7 +818,7 @@ class TestMTI35TheAdmissionAfterTheCheck(_Tools):
         self.refused(lambda: setattr(self.writer, "armed", False), NOT_ARMED, held=True)
 
     def test_a_connection_lost_while_the_check_reads(self):
-        self.refused(lambda: gateway._clients.pop(901, None), gateway.CONN_UNKNOWN, held=True)
+        self.refused(lambda: gw_state._clients.pop(901, None), gw_state.CONN_UNKNOWN, held=True)
 
     def test_a_program_started_while_the_check_reads(self):
         stat = current().stat
@@ -1060,14 +1061,14 @@ class TestMTI37TheEditIsOneOwners(_Owner):
                 self.restored()
                 msg = self.EDITS["add_tool"](self)
                 before = self.table.read_bytes()
-                real, calls = gateway._reader_fresh_snapshot, []
+                real, calls = gw_state._reader_fresh_snapshot, []
 
                 def fresh():
                     calls.append(1)
                     if len(calls) == 2:     # the second admission, after its poll
                         do()
                     return real()
-                with patch.object(gateway, "_reader_fresh_snapshot", fresh):
+                with patch.object(gw_state, "_reader_fresh_snapshot", fresh):
                     r = self.send(msg)
                 self.assertEqual((r["ok"], r.get("error")), (False, gw_link.LINK_CHANGED), r)
                 self.assertEqual(self.table.read_bytes(), before)

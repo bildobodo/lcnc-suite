@@ -21,6 +21,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
@@ -763,7 +764,7 @@ class RunMacro(_Folder):
 
     def send(self, **over):
         from types import SimpleNamespace
-        gateway._shared_status = SimpleNamespace(estop=False, enabled=True, emc_enable_in=True, homed=True,
+        gw_state._shared_status = SimpleNamespace(estop=False, enabled=True, emc_enable_in=True, homed=True,
                                                  interp_state=linuxcnc.INTERP_IDLE, paused=False,
                                                  eoffset_enabled=False, eoffset_z=0.0, rotary_at_zero=True,
                                                  reader_fresh=True)

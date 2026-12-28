@@ -15,6 +15,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
@@ -62,10 +63,10 @@ class StartAskBase(unittest.TestCase):
         gateway._skip_flag_unknown = False
         gateway._rfl_task = gateway._rfl_flag_task = None
         gateway._asks.open.clear()
-        clients = dict(gateway._clients)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(clients)))
+        clients = dict(gw_state._clients)
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(clients)))
         self.writer = gateway.ClientState(ip="t", ws=None, armed=True)
-        gateway._clients[912] = self.writer
+        gw_state._clients[912] = self.writer
         self.key = self.writer.conn_key
         claims = list(gateway._source_claims)
         self.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), claims))
@@ -104,7 +105,7 @@ class StartAskBase(unittest.TestCase):
         gateway._bulk.published_source = gateway.program_source(self.prog)
 
     def send(self, msg):
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         return _run(gateway.handle_command(msg, True, self.key))
 
     def autos(self):
@@ -162,8 +163,8 @@ class TestTheEntry(StartAskBase):
         # another connection cannot redeem it
         r = self.send(self.start(attempt=4))
         other = gateway.ClientState(ip="u", ws=None, armed=True)
-        gateway._clients[913] = other
-        gateway._shared_status = _payload()
+        gw_state._clients[913] = other
+        gw_state._shared_status = _payload()
         r2 = _run(gateway.handle_command(self.start(attempt=4, consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}),
                                          True, other.conn_key))
         self.assertIn("ask", r2)
@@ -456,8 +457,8 @@ class TestTheVoid(StartAskBase):
     def two_asks(self):
         a1 = self.send(self.start())["ask"]["ask_id"]
         self.other = gateway.ClientState(ip="u", ws=None, armed=True)
-        gateway._clients[914] = self.other
-        gateway._shared_status = _payload()
+        gw_state._clients[914] = self.other
+        gw_state._shared_status = _payload()
         a7 = _run(gateway.handle_command(self.start(attempt=7), True, self.other.conn_key))["ask"]["ask_id"]
         self.assertEqual(len(gateway._asks.open), 2)
         return a1, a7
@@ -496,7 +497,7 @@ class TestTheVoid(StartAskBase):
     def test_an_undelivered_word_is_traced_and_the_void_stands(self):
         self.two_asks()
         self.writer.outbox_closed = True                       # this connection is closing
-        del gateway._clients[914]                              # the other one is gone
+        del gw_state._clients[914]                              # the other one is gone
         self.arrive("abort", self.writer, 912)
         self.assertEqual(gateway._asks.open, {})
         und = sorted((f["attempt"], f["why"]) for t, f in self.events if t == "start.ask_void_undelivered")
@@ -526,7 +527,7 @@ class TestTheDispositionBoundary(StartAskBase):
 
         async def go():
             gw_link._cmd_lock = None
-            gateway._shared_status = _payload()
+            gw_state._shared_status = _payload()
             task = asyncio.ensure_future(gateway.handle_command(
                 self.start(check={"calc": "ended", "result": "full-clear", "version": 10}), True, self.key))
             if gate_at == "thread":

@@ -18,6 +18,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
@@ -79,7 +80,7 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
         async def _fake_mdi_step(text, timeout_s, began=None, admit=None):
             why = admit() if admit is not None else None      # the real one's last question
             if why:
-                raise gateway._WriteRefused(why)
+                raise gw_state._WriteRefused(why)
             if began is not None:
                 began()   # the line goes out
             test.mdi_calls.append(text)
@@ -91,7 +92,7 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
         async def _fake_cmd_blocking(conn, command, wait=None, admit=None, **_kw):   # start_ctx (start message)
             # the real one's last check before the write (button gates BG-09)
             if admit is not None and admit():
-                raise gateway._WriteRefused(admit())
+                raise gw_state._WriteRefused(admit())
             if command.name == "auto" and command.args and command.args[0] == linuxcnc.AUTO_RUN:
                 test.auto_run_calls.append(command.args)
             return 0
@@ -152,7 +153,7 @@ class TestRflSequence(_SeqHarness):
                 began()   # the line goes out
             test.mdi_calls.append(text)
             if "M600" in text:
-                gateway._err_notes.total += 1   # abort → "probe interrupted" error
+                gw_state._err_notes.total += 1   # abort → "probe interrupted" error
             return (True, "")
 
         gateway._rfl_mdi_step = _mdi_with_error
@@ -689,7 +690,7 @@ class TestRflSequenceBinding(_SeqHarness):
                     if left[0] == 1:
                         self.edit()                 # in the middle of the wait
                     return True
-                with unittest.mock.patch.object(gateway, "_comp_coming", coming):
+                with unittest.mock.patch.object(gw_state, "_comp_coming", coming):
                     await gateway._rfl_sequence(4, pre_tool=5, safe_z=True, spindle_dir=None, spindle_speed=0, program=identity)
                 if gateway._rfl_flag_task is not None:
                     await asyncio.wait_for(gateway._rfl_flag_task, 2)

@@ -27,6 +27,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 import gateway_util  # noqa: E402
 import link_fixture  # noqa: E402
@@ -42,7 +43,7 @@ LATCH_PIN = "webui-hb-latch.fault-out"
 class TheLatchInputIsWhatReaderGetGives(unittest.TestCase):
 
     def _bridge(self, state):
-        b = gateway._hal_bridge
+        b = gw_state._hal_bridge
         self.addCleanup(setattr, b, "_reader_state", b._reader_state)
         b._reader_state = state
         return b
@@ -268,12 +269,12 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
         gateway._get_lcnc_pid = lambda: 424242
         gateway._nml_connectable = lambda: True
         self.assertTrue(gateway.try_connect_lcnc(), "fake linuxcnc must connect")
-        b = gateway._hal_bridge
+        b = gw_state._hal_bridge
         self.addCleanup(setattr, b, "_reader_state", b._reader_state)
         # each test starts without a publication: a tick of another test
         # (or a switched one) is never this session's first frame
-        self.addCleanup(setattr, gateway, "_published", gateway._published)
-        gateway._published = None
+        self.addCleanup(setattr, gw_state, "_published", gw_state._published)
+        gw_state._published = None
         now = time.monotonic()
         self.read = [now - 0.002, now - 0.001]
         b._reader_state = ({"type": "snapshot", "trip_latched": False, "seq": 41, "latch_read": self.read}, now)
@@ -306,7 +307,7 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
         for f in frames:
             tb = f.get("trip_basis")
             self.assertIsInstance(tb, dict, f"{f['type']} without trip_basis")
-            self.assertEqual(tb["epoch"], gateway._TRIP_EPOCH)
+            self.assertEqual(tb["epoch"], gw_state._TRIP_EPOCH)
             self.assertIs(tb["latched"], False)
             self.assertEqual(tb["reader_seq"], 41)
             self.assertEqual(list(tb["read"]), self.read)
@@ -349,10 +350,10 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
         real = gateway.build_viewer_init
 
         def switching(*a, **k):
-            pub = gateway._published
+            pub = gw_state._published
             seen["pub"] = pub
             other = dict(pub.status_dict or {}, active_file="/SWITCHED.ngc")
-            gateway._published = ws_fanout.StatusPublication(
+            gw_state._published = ws_fanout.StatusPublication(
                 gen=pub.gen + 1000, status=pub.status, status_dict=other,
                 data_msgpack=(gateway._msgpack_encoder.encode(other) if pub.data_msgpack is not None else None),
                 errors=[], clients_list=[], probe_updates={},
@@ -395,10 +396,10 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
 
         def switching(*a, **k):
             if marked.get("armed") and "pub" not in seen:
-                pub = gateway._published
+                pub = gw_state._published
                 seen["pub"] = pub
                 other = dict(pub.status_dict or {}, active_file="/SWITCHED.ngc")
-                gateway._published = ws_fanout.StatusPublication(
+                gw_state._published = ws_fanout.StatusPublication(
                     gen=pub.gen + 1000, status=pub.status, status_dict=other, data_msgpack=None,
                     errors=[], clients_list=[], probe_updates={},
                     trip_basis={**pub.trip_basis, "gen": pub.gen + 1000, "reader_seq": 999})
@@ -438,12 +439,12 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
 
         def keep(_msg):
             if "pub" not in kept:
-                pub = gateway._published
+                pub = gw_state._published
                 kept["pub"] = pub
                 kept["before"] = json.dumps([pub.status_dict, pub.trip_basis, pub.errors], sort_keys=True, default=str)
         self._frames(5, keep)
         pub = kept["pub"]
-        self.assertIsNot(gateway._published, pub, "later ticks were published and sent")
+        self.assertIsNot(gw_state._published, pub, "later ticks were published and sent")
         self.assertEqual(json.dumps([pub.status_dict, pub.trip_basis, pub.errors], sort_keys=True, default=str),
                          kept["before"])
 

@@ -24,6 +24,7 @@ import coord_fixture
 import gateway
 import gw_link
 import gw_facts
+import gw_state
 import link_fixture
 from command_policy import WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN
 from link_fixture import current
@@ -47,7 +48,7 @@ def _refusing(prefix):
 
     async def refuse(conn, command, *a, **k):
         if command.name == "mdi" and command.args[0].startswith(prefix):
-            raise gateway._WriteRefused("closed meanwhile")
+            raise gw_state._WriteRefused("closed meanwhile")
         return await real(conn, command, *a, **k)
     with mock.patch.object(gateway, "_cmd_blocking", refuse):
         yield
@@ -127,7 +128,7 @@ class _Machine(_Base):
         async def go():
             reached, real = asyncio.Event(), getattr(gateway, at[0])
             with mock.patch.object(gateway, at[0], at[1](real, reached)):
-                gateway._shared_status = _payload(**{"g5x_index": 1, "kins_type": 0, **state})
+                gw_state._shared_status = _payload(**{"g5x_index": 1, "kins_type": 0, **state})
                 task = asyncio.ensure_future(gateway.handle_command(msg, True))
                 await asyncio.wait_for(reached.wait(), 5)
                 task.cancel()
@@ -502,7 +503,7 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
                     release.wait(5)
                 return real(path, keys)
             with mock.patch.object(gateway, "read_var_snapshot", slow):
-                gateway._shared_status = _payload(g5x_index=1, kins_type=0)
+                gw_state._shared_status = _payload(g5x_index=1, kins_type=0)
                 task = asyncio.create_task(gateway.handle_command({"cmd": "go_to_zero"}, True))
                 try:
                     await asyncio.wait_for(reached.wait(), 5)
@@ -1036,7 +1037,7 @@ class TestPlane(_Machine):
         self.assertReturnsTo(0.0)
 
     def test_the_read_after_a_partial_one_is_refused(self):
-        with mock.patch.object(gateway, "_synch_interp_params", side_effect=gateway._WriteRefused("closed")):
+        with mock.patch.object(gateway, "_synch_interp_params", side_effect=gw_state._WriteRefused("closed")):
             r = self._touch_off(Z=0.0)
         self.assertEqual((r["ok"], r["record"], self.shown()), (True, "G54: record not confirmed", (None, True)))
 

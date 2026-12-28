@@ -27,7 +27,7 @@ PREFIX = "gw_"
 
 #: the parts from the bottom up: one may use those before it, never one after
 #: it. `gateway.py` is the edge, above all of them.
-LAYERS: Tuple[str, ...] = ("gw_halview.py", "gw_link.py", "gw_facts.py")
+LAYERS: Tuple[str, ...] = ("gw_halview.py", "gw_phase.py", "gw_link.py", "gw_facts.py", "gw_state.py")
 
 _Fn = (ast.FunctionDef, ast.AsyncFunctionDef)
 _IN_A_STRING = re.compile(r"\w+(\.\w+)*$")

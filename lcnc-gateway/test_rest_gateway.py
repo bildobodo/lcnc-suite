@@ -24,6 +24,7 @@ import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, MACHINE_BUSY  # noqa: E402
@@ -258,7 +259,7 @@ class TestRightBehindAnother(order._Wire):
     def one(self, **controller):
         with self.http() as http, self.page(http) as ws:
             self.ws_http = http
-            c = next(iter(gateway._clients.values()))
+            c = next(iter(gw_state._clients.values()))
             st = current().stat
             st.task_mode = MDI
             for k, v in controller.items():
@@ -299,7 +300,7 @@ class TestRightBehindAnother(order._Wire):
     def begins(client, msg, place=5):
         """_begins for a command that came as the `place`-th."""
         async def go():
-            gateway._write_right.set(arming.CommandRight(client, 0, None, True, place))
+            gw_state._write_right.set(arming.CommandRight(client, 0, None, True, place))
             return await gateway._begins(client, msg)
         return asyncio.run(go())
 
@@ -364,7 +365,7 @@ class TestRightBehindAnother(order._Wire):
     def test_a_stop_of_another_screen_ends_the_wait_for_the_settings_too(self):
         async def go():
             c, never = ws_fanout.ClientState(ip="", ws=mock.Mock()), asyncio.Event()
-            gateway._write_right.set(arming.CommandRight(c, 0, None, True, 5))
+            gw_state._write_right.set(arming.CommandRight(c, 0, None, True, 5))
             c.settings_work[3] = asyncio.ensure_future(never.wait())
             waits = asyncio.ensure_future(gateway._begins(c, self.MDI))
             await asyncio.sleep(0)
@@ -577,8 +578,8 @@ class TestReselect(fields._Base):
 
     def test_changed_between_the_check_and_the_write(self):
         # whichever controller read finds it — the write's own is the last
-        real, asked = gateway._controller_read, []
-        with mock.patch.object(gateway, "_controller_read", lambda armed: (asked.append(1), real(armed))[1]):
+        real, asked = gw_state._controller_read, []
+        with mock.patch.object(gw_state, "_controller_read", lambda armed: (asked.append(1), real(armed))[1]):
             self.assertTrue(self.reselect()["ok"])
         self.assertGreater(len(asked), 1)
         for n in range(1, len(asked) + 1):       # (the count of the run above)
@@ -592,7 +593,7 @@ class TestReselect(fields._Base):
                     if len(asked) == n:
                         self.st.task_mode = MDI
                     return real(armed)
-                with mock.patch.object(gateway, "_controller_read", read):
+                with mock.patch.object(gw_state, "_controller_read", read):
                     r = self.reselect()
                 self.assertFalse(r["ok"], r)
                 self.assertIn(gateway.MODE_CHANGED, r["error"])

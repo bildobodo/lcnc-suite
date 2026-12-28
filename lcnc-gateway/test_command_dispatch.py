@@ -26,6 +26,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402  (import after the fake is installed)
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
@@ -158,28 +159,28 @@ class TestPolicyStateMerge(unittest.TestCase):
     server-side from the frontend isEstop/isEnabled computeds (issue #14)."""
 
     def test_safety_chain_open_forces_estop_and_disables(self):
-        s = gateway._policy_state_from_payload(
+        s = gw_state._policy_state_from_payload(
             _payload(estop=False, enabled=True, emc_enable_in=False), armed=True)
         self.assertTrue(s.is_estop)     # estop OR chain-open
         self.assertFalse(s.is_enabled)  # enabled AND emc is not False
 
     def test_stat_estop_alone_is_estop(self):
         self.assertTrue(
-            gateway._policy_state_from_payload(_payload(estop=True), armed=True).is_estop)
+            gw_state._policy_state_from_payload(_payload(estop=True), armed=True).is_estop)
 
     def test_emc_none_is_not_chain_open(self):
         # None (reader stale / pin unavailable) must NOT read as a chain trip.
-        s = gateway._policy_state_from_payload(_payload(emc_enable_in=None), armed=True)
+        s = gw_state._policy_state_from_payload(_payload(emc_enable_in=None), armed=True)
         self.assertFalse(s.is_estop)
         self.assertTrue(s.is_enabled)
 
     def test_running_and_paused_derivation(self):
-        run = gateway._policy_state_from_payload(
+        run = gw_state._policy_state_from_payload(
             _payload(interp_state=linuxcnc.INTERP_READING), armed=True)
         self.assertTrue(run.is_running)
         self.assertFalse(run.is_idle)
         self.assertFalse(run.is_paused)
-        paused = gateway._policy_state_from_payload(
+        paused = gw_state._policy_state_from_payload(
             _payload(interp_state=linuxcnc.INTERP_READING, paused=True), armed=True)
         self.assertTrue(paused.is_paused)
         self.assertFalse(paused.is_running)
@@ -187,15 +188,15 @@ class TestPolicyStateMerge(unittest.TestCase):
     def test_interp_paused_counts_as_paused_even_if_flag_lags(self):
         # review #1: INTERP_PAUSED with STAT.paused momentarily False must still
         # read as paused, so the resume gate stays open during that transient.
-        s = gateway._policy_state_from_payload(
+        s = gw_state._policy_state_from_payload(
             _payload(interp_state=linuxcnc.INTERP_PAUSED, paused=False), armed=True)
         self.assertTrue(s.is_paused)
         self.assertFalse(s.is_running)
         self.assertFalse(s.is_idle)
 
     def test_armed_passthrough(self):
-        self.assertTrue(gateway._policy_state_from_payload(_payload(), armed=True).armed)
-        self.assertFalse(gateway._policy_state_from_payload(_payload(), armed=False).armed)
+        self.assertTrue(gw_state._policy_state_from_payload(_payload(), armed=True).armed)
+        self.assertFalse(gw_state._policy_state_from_payload(_payload(), armed=False).armed)
 
 
 class TestDispatchEnforcement(unittest.TestCase):
@@ -205,7 +206,7 @@ class TestDispatchEnforcement(unittest.TestCase):
         connect_fake(self)
 
     def _send(self, msg, armed=True, **state):
-        gateway._shared_status = _payload(**state)
+        gw_state._shared_status = _payload(**state)
         return _run(gateway.handle_command(msg, armed))
 
     def test_cycle_start_denied_unhomed(self):
@@ -240,7 +241,7 @@ class TestDispatchEnforcement(unittest.TestCase):
         # review #3: the gate sees a snapshot (idle -> step allowed) but the
         # handler re-polls and finds the program running -> it must REJECT, not
         # fall through and re-start the program.
-        gateway._shared_status = _payload()        # idle snapshot -> gate allows
+        gw_state._shared_status = _payload()        # idle snapshot -> gate allows
         class _RunningStat:
             task_mode = linuxcnc.MODE_AUTO
             interp_state = linuxcnc.INTERP_READING
@@ -265,7 +266,7 @@ class TestNotOverBlocked(unittest.TestCase):
         # say via kins_switchable=_kins_is_switchable(); the builder's default
         # (True + no kins reading) is the CLOSED "unknown" state, which the
         # run / machineFrame gates refuse by design.
-        st = gateway._policy_state_from_payload(_payload(), armed=True, kins_switchable=False)
+        st = gw_state._policy_state_from_payload(_payload(), armed=True, kins_switchable=False)
         for cmd in ("mdi", "cycle_start", "jog_cont", "save_tool", "set_wcs",
                     "home", "spindle_forward", "set_feed_override"):
             self.assertIsNone(
@@ -274,7 +275,7 @@ class TestNotOverBlocked(unittest.TestCase):
 
     def test_jog_stop_never_policy_denied(self):
         # Safety: stopping must pass even fully disarmed / estopped.
-        st = gateway._policy_state_from_payload(
+        st = gw_state._policy_state_from_payload(
             _payload(estop=True), armed=False)
         self.assertIsNone(gateway.check_command("jog_stop", st))
 
@@ -312,10 +313,10 @@ class TestHandlerExecution(unittest.TestCase):
         # The sending connection, registered and armed: a load / unload is
         # admitted at its commit for THIS connection (button gates BG-03, the
         # BG-14 rule).
-        clients = dict(gateway._clients)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(clients)))
+        clients = dict(gw_state._clients)
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(clients)))
         writer = gateway.ClientState(ip="t", ws=None, armed=True)
-        gateway._clients[911] = writer
+        gw_state._clients[911] = writer
         self.key = writer.conn_key
         # No start claim left over from another test: the status poller that
         # would release it does not run here (_release_start_claims).
@@ -324,7 +325,7 @@ class TestHandlerExecution(unittest.TestCase):
         gateway._source_claims.clear()
 
     def _send(self, msg):
-        gateway._shared_status = _payload()   # ready -> passes policy
+        gw_state._shared_status = _payload()   # ready -> passes policy
         return _run(gateway.handle_command(msg, True, self.key))
 
     def test_tool_change_queues_offset_after_m6_without_waiting_for_operator(self):
@@ -395,7 +396,7 @@ class TestHandlerExecution(unittest.TestCase):
         gw_facts._kins_is_switchable = lambda: True
         self.addCleanup(lambda: setattr(gw_facts, "_kins_is_switchable", sw))
         publish_reader(self, gateway, {"kins_type": 0.0, "z_eoffset_enable": False})
-        gateway._shared_status = _payload(joints_beyond_limit=["Z"], kins_type=0.0, reader_fresh=True)
+        gw_state._shared_status = _payload(joints_beyond_limit=["Z"], kins_type=0.0, reader_fresh=True)
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 2, "vel": -5.0}, True))
         self.assertTrue(r["ok"])
         self.assertEqual(self.cmd.args_of("teleop_enable"), (0,))
@@ -416,7 +417,7 @@ class TestHandlerExecution(unittest.TestCase):
         current().stat.axis_mask = 0b111111
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
         joint_outside(current().stat, 2)
-        gateway._shared_status = _payload(joints_beyond_limit=["Z"])
+        gw_state._shared_status = _payload(joints_beyond_limit=["Z"])
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 2, "vel": -5.0}, True))
         self.assertEqual(r, {"ok": False, "error": "Z has no single joint — move-off closed"})
         self.assertIsNone(self.cmd.args_of("jog"))
@@ -426,7 +427,7 @@ class TestHandlerExecution(unittest.TestCase):
         current().stat.axis_mask = 0b111111
         current().stat.motion_mode = getattr(linuxcnc, "TRAJ_MODE_FREE", 1)   # left there by the recovery jog (fake binding lacks the constant)
         takes_teleop(self.cmd)
-        gateway._shared_status = _payload(joints_beyond_limit=[], homed=True)
+        gw_state._shared_status = _payload(joints_beyond_limit=[], homed=True)
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 2, "vel": -5.0}, True))
         self.assertTrue(r["ok"])
         self.assertEqual(self.cmd.args_of("teleop_enable"), (1,))
@@ -599,7 +600,7 @@ class TestHandlerExecution(unittest.TestCase):
                 return []
         facts = {"declaration": gw_facts._decl_facts, "mapping": gw_facts._axis_joint_map,
                  "servo period": gw_facts._servo_period,
-                 "coordinates": lambda: gateway._coord_config(gw_link.link())}
+                 "coordinates": lambda: gw_state._coord_config(gw_link.link())}
         for way in ("nml", "hal"):
             for name, read in facts.items():
                 with self.subTest(way=way, fact=name):
@@ -624,9 +625,9 @@ class TestHandlerExecution(unittest.TestCase):
                             await gateway._cmd_blocking(lk, gateway.op(linuxcnc.command.flood, linuxcnc.FLOOD_OFF),
                                                         wait=None, admit=admit)
                         else:
-                            await gw_link._in_write_status(lk, gateway._admitted_hal_call, lk, {"x": 1}, admit, None)
+                            await gw_link._in_write_status(lk, gw_state._admitted_hal_call, lk, {"x": 1}, admit, None)
                     with unittest.mock.patch.object(linuxcnc, "ini", ini), \
-                            unittest.mock.patch.object(gateway, "_hal_write", lambda _p: True):
+                            unittest.mock.patch.object(gw_state, "_hal_write", lambda _p: True):
                         asyncio.run(write())
                     self.assertEqual(imaged, [True], "the case did not happen: no image in the admission")
                     self.assertIn("before", opened, "the case did not happen: the facts were not cold")
@@ -639,7 +640,7 @@ class TestHandlerExecution(unittest.TestCase):
         current().stat.ini_filename = "/x/machine.ini"
         facts = {"declaration": gw_facts._decl_facts, "mapping": gw_facts._axis_joint_map,
                  "servo period": gw_facts._servo_period,
-                 "coordinates": lambda: gateway._coord_config(gw_link.link())}
+                 "coordinates": lambda: gw_state._coord_config(gw_link.link())}
 
         class Ini:
             def __init__(self, _path):
@@ -765,7 +766,7 @@ class TestHandlerExecution(unittest.TestCase):
         cmd = self._rcs(block=lambda: (entered.set(), release.wait(5)))
 
         async def scenario():
-            gateway._shared_status = _payload()
+            gw_state._shared_status = _payload()
             task = asyncio.ensure_future(gateway.handle_command(
                 {"cmd": "mdi", "text": "T5 M600", "vars": {"3100": 150}}, True))
             for _ in range(400):                 # 2 s: the values' wait must be reached
@@ -1131,19 +1132,19 @@ class TestHandlerExecution(unittest.TestCase):
             return real(*a, **k)
         snaps = iter([({"kins_type": k}, _time.monotonic()) for k in range(6)])
         with _patch.object(st, "poll", poll), \
-                _patch.object(gateway, "_reader_current_now", lambda: next(snaps)):
+                _patch.object(gw_state, "_reader_current_now", lambda: next(snaps)):
             with gw_link._write_status(conn):
                 held = gw_link._writing.mine[1]
                 held.hold()
                 conn.stat.poll()
                 conn.stat.poll()
-                a, b = gateway._reader_fresh_snapshot(), gateway._reader_fresh_snapshot()
+                a, b = gw_state._reader_fresh_snapshot(), gw_state._reader_fresh_snapshot()
                 self.assertEqual(polls[0], 1, "one poll in the window")
                 self.assertIs(a, b, "one reader snapshot in the window")
                 held.release()
                 conn.stat.poll()
                 self.assertEqual(polls[0], 2, "after the window: anew")
-                self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 1)
+                self.assertEqual(gw_state._reader_fresh_snapshot()["kins_type"], 1)
                 fail[0], polls[0] = True, 0
                 held.hold()
                 with self.assertRaises(linuxcnc.error):
@@ -1151,14 +1152,14 @@ class TestHandlerExecution(unittest.TestCase):
                 with self.assertRaises(linuxcnc.error):
                     conn.stat.poll()
                 self.assertEqual(polls[0], 1, "a failed image stays unread: no second poll")
-                self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 2)   # the window's
+                self.assertEqual(gw_state._reader_fresh_snapshot()["kins_type"], 2)   # the window's
                 fail[0] = False
                 held.release()
                 conn.stat.poll()
                 conn.stat.poll()
                 self.assertEqual(polls[0], 3, "no window: every poll reads")
-                self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 3)
-                self.assertEqual(gateway._reader_fresh_snapshot()["kins_type"], 4)
+                self.assertEqual(gw_state._reader_fresh_snapshot()["kins_type"], 3)
+                self.assertEqual(gw_state._reader_fresh_snapshot()["kins_type"], 4)
 
     def test_a_stop_goes_out_whatever_a_poll_shows(self):
         # the stops keep their own path: a failing poll, an unhomed one —
@@ -1242,7 +1243,7 @@ class TestHandlerExecution(unittest.TestCase):
             program.request_load(pending_load, _time.monotonic())
         source = gateway.program_source(self.prog)
         # the load the dialog showed (P2b-F1-2): the active identity, published as it
-        active = gateway._active_program_id() or f"{gateway._TRIP_EPOCH}.0"
+        active = gateway._active_program_id() or f"{gw_state._TRIP_EPOCH}.0"
         msg = {"cmd": "auto_run", "line": 4, "file": self.prog, "version": 7, "source": source,
                "program_id": active}
         msg.update(over)
@@ -1434,7 +1435,7 @@ class TestHandlerExecution(unittest.TestCase):
         for kind in ("auto_step", "cycle_resume", "auto_step"):
             with self.subTest(kind):
                 self.auto_writes.clear()
-                gateway._shared_status = _payload(paused=True, interp_state=linuxcnc.INTERP_PAUSED)
+                gw_state._shared_status = _payload(paused=True, interp_state=linuxcnc.INTERP_PAUSED)
                 self.assertTrue(_run(gateway.handle_command({"cmd": kind}, True))["ok"])
                 self.assertEqual(len(self.auto_writes), 1, "the write went out")
                 self.assertIs(gateway._run_basis, first, "the same run")
@@ -1584,7 +1585,7 @@ class TestHandlerExecution(unittest.TestCase):
         for kind in ("auto_step", "cycle_resume"):
             with self.subTest(kind):
                 seen.clear()
-                gateway._shared_status = _payload(paused=True, interp_state=linuxcnc.INTERP_PAUSED)
+                gw_state._shared_status = _payload(paused=True, interp_state=linuxcnc.INTERP_PAUSED)
                 self.assertTrue(_run(gateway.handle_command({"cmd": kind}, True))["ok"])
                 self.assertEqual(len(seen), 1)
                 self.assertIs(gateway._run_basis, first, "the same run")
@@ -1813,7 +1814,7 @@ class TestHandlerExecution(unittest.TestCase):
         setattr(cmd, blocking_call, blocking)
 
         async def scenario():
-            gateway._shared_status = _payload()
+            gw_state._shared_status = _payload()
             task = asyncio.ensure_future(gateway.handle_command(msg, True, self.key))
             for _ in range(400):
                 if entered.is_set() or task.done():
@@ -2010,7 +2011,7 @@ class TestHandlerExecution(unittest.TestCase):
             cmd.program_open = program_open
 
             async def scenario():
-                gateway._shared_status = _payload()
+                gw_state._shared_status = _payload()
                 task = asyncio.ensure_future(gateway.handle_command({"cmd": "load_file", "path": a}, True, self.key))
                 for _ in range(400):
                     if entered.is_set() or task.done():
@@ -2146,7 +2147,7 @@ class TestHandlerExecution(unittest.TestCase):
         gateway._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
         load_program(program, self.prog)
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
 
         async def scenario():
             r = await gateway.handle_command(
@@ -2294,7 +2295,7 @@ class TestPayloadValidation(unittest.TestCase):
         connect_fake(self)
 
     def _send(self, msg):
-        gateway._shared_status = _payload()   # ready -> passes policy
+        gw_state._shared_status = _payload()   # ready -> passes policy
         return _run(gateway.handle_command(msg, True))
 
     def _assert_validation_rejection(self, r, contains):
@@ -2719,7 +2720,7 @@ class TestPayloadBoundsReachCmd(unittest.TestCase):
         gw_facts._session.machine_limits = self._saved_limits
 
     def _send(self, msg):
-        gateway._shared_status = _payload()   # ready -> passes policy
+        gw_state._shared_status = _payload()   # ready -> passes policy
         return _run(gateway.handle_command(msg, True))
 
     def _refused(self, msg, *never_called):
@@ -2824,7 +2825,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self._switchable = gw_facts._kins_is_switchable
         self._capable = gw_facts._twp_capable
         self._reader_get = gateway._reader_get
-        self._reader_is_stale = gateway._reader_is_stale
+        self._reader_is_stale = gw_state._reader_is_stale
         self._identity_first = gw_facts._identity_first
         self._kins_cmd_cache = gw_facts._session.kins_mode_commands
         self._prov = dict(gw_facts._session.prov)
@@ -2845,7 +2846,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         gw_facts._kins_is_switchable = self._switchable
         gw_facts._twp_capable = self._capable
         gateway._reader_get = self._reader_get
-        gateway._reader_is_stale = self._reader_is_stale
+        gw_state._reader_is_stale = self._reader_is_stale
         gw_facts._identity_first = self._identity_first
         gw_facts._session.kins_mode_commands = self._kins_cmd_cache
         gw_facts._session.prov.clear()
@@ -2897,7 +2898,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         gw_facts._session.kins_mode_commands = dict(cmds)
 
     def _send(self, msg, **state):
-        gateway._shared_status = _payload(**state)
+        gw_state._shared_status = _payload(**state)
         self._mirror(state)
         return _run(gateway.handle_command(msg, True))
 

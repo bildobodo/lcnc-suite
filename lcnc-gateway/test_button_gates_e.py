@@ -17,6 +17,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from command_policy import evaluate_permissions, permission_reasons  # noqa: E402
@@ -462,8 +463,8 @@ class TestNoSwitchOntoARunningInterpreter(_Writer):
         # active, no plane (fresh reader), the snapshot ready — the MDI then
         # starts at the write, which its thread refuses
         current().stat.g5x_index = 7
-        self.addCleanup(setattr, gateway, "_shared_status", gateway._shared_status)
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        self.addCleanup(setattr, gw_state, "_shared_status", gw_state._shared_status)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         # no plane on the live connection's fresh snapshot (the heal reads
         # the plane, the fixture and its gate from ONE read, stage 1)
         publish_reader(self, gateway, {"twp_active": 0, "z_eoffset_enable": False})
@@ -733,7 +734,7 @@ class TestJoggingBeforeHoming(_Writer):
         self.controller()
         current().stat.homed = (1, 1, 0) + (0,) * 13
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_FREE
-        gateway._shared_status = _payload(homed=False, inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(homed=False, inpos=True, current_vel=0.0)
         gw_link._cmd_lock = None
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 0, "vel": 9.0}, True, self.writer.conn_key))
         self.assertTrue(r["ok"], r)
@@ -802,13 +803,13 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         joint_outside(current().stat, "XYZ".index(axis_letter))
         gw_facts._kins_is_switchable = lambda: True
         publish_reader(self, gateway, {"kins_type": 0.0, "z_eoffset_enable": False})
-        gateway._shared_status = _payload(homed=True, inpos=True, current_vel=0.0,
+        gw_state._shared_status = _payload(homed=True, inpos=True, current_vel=0.0,
                                           joints_beyond_limit=[axis_letter], kins_type=0.0, reader_fresh=True)
 
     def test_homing_lost_while_queued_keeps_no_uncapped_speed(self):
         self.beyond_limit("X")
         r = self.at_the_write({"cmd": "jog_cont", "axis": 0, "vel": 9.0}, self.lose_homing,
-                              snapshot=gateway._shared_status)
+                              snapshot=gw_state._shared_status)
         self.assertEqual(r, {"ok": False, "error": self.LOST})
         self.assertEqual(self.jogs(), [])
 
@@ -816,7 +817,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         self.order("XYYZ")
         self.beyond_limit("Y", joints=4)
         r = self.at_the_write({"cmd": "jog_cont", "axis": 1, "vel": 1.0}, self.lose_homing,
-                              snapshot=gateway._shared_status)
+                              snapshot=gw_state._shared_status)
         self.assertEqual(r, {"ok": False, "error": self.LOST})
         self.assertEqual(self.jogs(), [])
 
@@ -824,7 +825,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         # the second axis' write meets the lost homing
         self.beyond_limit("X")
         r = self.at_the_write({"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 9.0}, {"axis": 1, "vel": 9.0}]},
-                              self.lose_homing, at=2, snapshot=gateway._shared_status)
+                              self.lose_homing, at=2, snapshot=gw_state._shared_status)
         self.assertEqual(r, {"ok": False, "error": self.LOST})
         self.assertEqual([(a[0], a[2]) for a in self.jogs()], [(linuxcnc.JOG_CONTINUOUS, 0), (linuxcnc.JOG_STOP, 0)],
                          "only the first axis was written, and no lease ends it: stopped (R702 MT-I157)")
@@ -860,7 +861,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
     def test_a_written_jog_survives_a_cancel(self):
         self.controller(homed=False)
         current().stat.homed = (0,) * 16
-        gateway._shared_status = _payload(homed=False, inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(homed=False, inpos=True, current_vel=0.0)
 
         async def go():
             loop = asyncio.get_running_loop()
@@ -917,7 +918,7 @@ class TestAWriteOutlastsEveryCancel(_Writer):
         self.addCleanup(p.stop)
         self.controller(homed=False)
         current().stat.homed = (0,) * 16
-        gateway._shared_status = _payload(homed=False, inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(homed=False, inpos=True, current_vel=0.0)
 
     def jogs(self):
         return [a for n, a, _k in self.cmd.calls if n == "jog"]

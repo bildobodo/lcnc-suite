@@ -19,6 +19,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import lcnc_trace  # noqa: E402
@@ -75,7 +76,7 @@ class _Lane(unittest.TestCase):
             p = mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
-        p = mock.patch.dict(gateway._clients, {}, clear=True)
+        p = mock.patch.dict(gw_state._clients, {}, clear=True)
         p.start()
         self.addCleanup(p.stop)
         self.events = []
@@ -93,7 +94,7 @@ class _Lane(unittest.TestCase):
 
     def client(self, cid, armed=True):
         c = ClientState(ip=f"c{cid}", ws=None, armed=armed)
-        gateway._clients[cid] = c
+        gw_state._clients[cid] = c
         return c
 
     @staticmethod
@@ -271,16 +272,16 @@ class TestArrivalTransaction(_Lane):
             now = time.monotonic()
             gateway._receive_jog_lease(a.conn_key, {"cmd": "jog_cont", "lease": 3}, shown_now())
             gateway._receive_jog_lease(b.conn_key, {"cmd": "jog_cont", "lease": 7}, shown_now())
-            self.assertTrue(gateway._jog_leases.is_live((b.conn_key, 7), now))
+            self.assertTrue(gw_state._jog_leases.is_live((b.conn_key, 7), now))
             gateway._stop_arrival("abort", 1, a, {"cmd": "abort"})
-            self.assertFalse(gateway._jog_leases.is_live((a.conn_key, 3), time.monotonic()))
-            self.assertFalse(gateway._jog_leases.is_live((b.conn_key, 7), time.monotonic()))
-            self.assertEqual(gateway._jog_leases.get((b.conn_key, 7)).ended_by, "abort",
+            self.assertFalse(gw_state._jog_leases.is_live((a.conn_key, 3), time.monotonic()))
+            self.assertFalse(gw_state._jog_leases.is_live((b.conn_key, 7), time.monotonic()))
+            self.assertEqual(gw_state._jog_leases.get((b.conn_key, 7)).ended_by, "abort",
                              "the written abort settles it (one stop, not a second at its deadline)")
             told = [f for f in self.outbox(b) if f.get("type") == "jog_lease_expired"]
             self.assertEqual(told, [{"type": "jog_lease_expired", "id": 7, "axes": [], "stop_failed": [],
                                      "reason": "abort"}], "the page ends that gesture without words")
-            await self.settle(lambda: self.cmd.stops() and gateway._jog_leases.get((b.conn_key, 7)) is None)
+            await self.settle(lambda: self.cmd.stops() and gw_state._jog_leases.get((b.conn_key, 7)) is None)
         asyncio.run(body())
 
     def test_every_arrival_runs_the_whole_transaction_a_join_too(self):
@@ -302,7 +303,7 @@ class TestArrivalTransaction(_Lane):
             self.assertIsNot(j1, j2, "a taken job takes no join: a later arrival is a new job")
             self.assertIs(j2, j3, "the pending job is joined")
             self.assertEqual(voids, ["abort", "abort", "abort"], "S1's void at EVERY arrival")
-            self.assertFalse(gateway._jog_leases.is_live((b.conn_key, 9), time.monotonic()))
+            self.assertFalse(gw_state._jog_leases.is_live((b.conn_key, 9), time.monotonic()))
             self.assertEqual(self.queued(b), [])
             release.set()
             await owner
@@ -424,7 +425,7 @@ class TestStopLane(_Lane):
             a, b, c = self.client(1), self.client(2), self.client(3)
 
             def abort(i, by):
-                gateway._write_right.set(gateway._receipt_right(by, "abort"))
+                gw_state._write_right.set(gateway._receipt_right(by, "abort"))
                 gateway._stop_arrival("abort", i, by, {"cmd": "abort"})
             lock = gw_link._get_cmd_lock()
             async with lock:
@@ -436,7 +437,7 @@ class TestStopLane(_Lane):
                 await self.settle(lambda: len(lock._line) == 1)
                 async with lock.lent():
                     await self.settle(lambda: self.cmd.stops() == [("abort",)])
-            self.assertEqual([gateway._arrivals.holds_back(r) for r in rights], [True, True, False])
+            self.assertEqual([gw_state._arrivals.holds_back(r) for r in rights], [True, True, False])
         asyncio.run(body())
 
     def test_the_lane_runs_on_after_a_failing_job(self):
@@ -477,7 +478,7 @@ class TestStopLane(_Lane):
             a, b = self.client(1), self.client(2)
             release, owner = await self.hold_lock()
             gateway._stop_arrival("abort", 1, a, {"cmd": "abort", "req_id": "gone"})
-            del gateway._clients[1]
+            del gw_state._clients[1]
             release.set()
             await owner
             await self.settle(lambda: self.tags("ws.stop_reply_undelivered"))
@@ -549,7 +550,7 @@ class TestOutbox(_Lane):
             async def close(ws, peer):
                 closes.append(peer)
             a.ws = object()
-            with mock.patch.object(gateway._ws_fanout, "_safe_ws_close", close):
+            with mock.patch.object(gw_state._ws_fanout, "_safe_ws_close", close):
                 for i in range(gateway._WS_REPLY_OUTBOX_MAX):
                     self.assertTrue(gateway._client_reply(a, {"type": "reply", "i": i}))
                 self.assertFalse(gateway._client_reply(a, {"type": "reply", "cmd": "abort", "req_id": "over"}))

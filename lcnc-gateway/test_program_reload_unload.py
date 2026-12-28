@@ -27,6 +27,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 from link_fixture import current, restore_after, using  # noqa: E402
 import gateway_util  # noqa: E402
@@ -164,7 +165,7 @@ class TestThePollerPublishesTheReload(unittest.TestCase):
                         return msg
                 prog = gateway._status_runtime.program
                 self.fail(f"no {what} within {limit} s — loaded={getattr(prog, 'loaded', '?')} "
-                          f"active={getattr(gateway._shared_status, 'active_file', '?')} "
+                          f"active={getattr(gw_state._shared_status, 'active_file', '?')} "
                           f"last_file={b.last_file} running={b.refresh_running} src={b.published_source} "
                           f"inflight={b.inflight} pending={b.reparse_pending} hold={b.rotary_hold} "
                           f"err={getattr(b, 'last_error', None)}")
@@ -214,7 +215,7 @@ class TestAnUnloadEmptiesProgramAndPreview(_Admission):
                 return True
 
             def send(msg):
-                gateway._shared_status = _payload()
+                gw_state._shared_status = _payload()
                 gw_link._cmd_lock = None
                 asyncio.run(gateway._execute_client_command(901, self.writer, None, dict(msg)))
                 return replies[-1]
@@ -238,7 +239,7 @@ class TestAnUnloadEmptiesProgramAndPreview(_Admission):
         b.failed_attempt = {"job": 3}
         current().stat.interp_state = linuxcnc.INTERP_IDLE
         replies = []
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         gw_link._cmd_lock = None
         with patch.object(gateway, "_bulk", b), patch.object(gateway, "_client_reply", lambda _c, m: replies.append(m) or True):
             asyncio.run(gateway._execute_client_command(901, self.writer, None, {"cmd": "reparse_preview"}))

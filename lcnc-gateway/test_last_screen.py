@@ -23,6 +23,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import ws_fanout  # noqa: E402
@@ -150,10 +151,10 @@ class _Screens(unittest.TestCase):
         self.addCleanup(self.srv.stop)
 
     def screen(self):
-        n = len(gateway._clients)
+        n = len(gw_state._clients)
         ws = _RawWs(self.srv.port)
         self.addCleanup(ws.close)
-        self.until(lambda: len(gateway._clients) == n + 1)
+        self.until(lambda: len(gw_state._clients) == n + 1)
         return ws
 
     def until(self, pred, seconds=5.0):
@@ -198,7 +199,7 @@ class TestTheLastScreen(_Screens):
         ws = self.screen()
         last = self.alive(ws, seconds=0.4)
         self.assertEndsAfter(last)
-        self.assertEqual(len(gateway._clients), 1, "its close is still awaited")
+        self.assertEqual(len(gw_state._clients), 1, "its close is still awaited")
         self.assertBeatsUnbroken()
         (told,) = self.h.wait_tag("hal.heartbeat_ended")
         self.assertEqual(told["clients"], 1)
@@ -207,7 +208,7 @@ class TestTheLastScreen(_Screens):
         self.until(lambda: not gateway._hb_life.held)
         n = len(self.hal.sent)
         ws.leave()
-        self.until(lambda: not gateway._clients)
+        self.until(lambda: not gw_state._clients)
         time.sleep(0.3)
         self.assertEqual(self.hal.sent[n:], [])
         # … and one that comes back starts the heartbeat again (the latch holds)
@@ -254,7 +255,7 @@ class TestTheLastScreen(_Screens):
         """Its connection is still open — an arm renewed the stall check's
         clock —, its last sign is older than the term."""
         ws, living = self.screen(), self.screen()
-        (client, _other) = gateway._clients.values()
+        (client, _other) = gw_state._clients.values()
         self.alive(living, seconds=self.LIMIT * 0.9)
         client.last_hb_mono = time.monotonic()
         last = self.alive(living, seconds=self.LIMIT * 0.3)
@@ -267,7 +268,7 @@ class TestTheLastScreen(_Screens):
         ws = self.screen()
         last = self.alive(ws, seconds=0.3)
         time.sleep(self.LIMIT * 0.5)
-        (client,) = gateway._clients.values()
+        (client,) = gw_state._clients.values()
         self.srv.loop.call_soon_threadsafe(gateway._connection_ends, client, "test")
         time.sleep(0.05)
         ws.send_json({"cmd": "heartbeat"})
@@ -283,14 +284,14 @@ class TestTheLastScreen(_Screens):
             with unittest.mock.patch.object(gateway, "_WS_REPLY_OUTBOX_MAX", 0):
                 gateway._client_reply(c, {"type": "reply"})
         real = gateway._screen_left
-        for closes in (overflow, lambda c: gateway._ws_fanout.close_from_here(c.ws, "test")):
+        for closes in (overflow, lambda c: gw_state._ws_fanout.close_from_here(c.ws, "test")):
             with self.subTest(closes=closes.__name__):
                 for _round in range(6):
                     self.hal.sent.clear()
                     ws = self.screen()
                     last = self.alive(ws, seconds=0.3)
                     time.sleep(self.LIMIT * 0.6)
-                    (client,) = gateway._clients.values()
+                    (client,) = gw_state._clients.values()
                     read = []
                     with unittest.mock.patch.object(gateway, "_screen_left",
                                                     lambda c, code: (read.append(code), real(c, code))):
@@ -298,7 +299,7 @@ class TestTheLastScreen(_Screens):
                         self.until(lambda c=client: c.closed_here)
                         ws.leave()
                         self.until(self.ends)
-                        self.until(lambda: not gateway._clients)
+                        self.until(lambda: not gw_state._clients)
                     self.until(lambda: not gateway._hb_life.held)
                     if read:
                         break
@@ -316,7 +317,7 @@ class TestTheLastScreen(_Screens):
         self.alive(ws, seconds=0.3)
         time.sleep(self.LIMIT * 0.6)
         ws.leave()                                 # 0.6 + 0.7 of the term: more than one
-        self.until(lambda: not gateway._clients)
+        self.until(lambda: not gw_state._clients)
         time.sleep(self.LIMIT * 0.7)
         self.alive(self.screen(), seconds=self.LIMIT * 1.5)
         self.assertEqual(self.ends(), [])
@@ -334,7 +335,7 @@ class TestTheLastScreen(_Screens):
         silent, living = self.screen(), self.screen()
         self.alive(living, seconds=self.LIMIT * 1.5)
         silent.close()
-        self.until(lambda: len(gateway._clients) == 1)
+        self.until(lambda: len(gw_state._clients) == 1)
         other = self.screen()
         self.alive(other, living, seconds=0.2)
         other.leave()                      # one that leaves beside it touches the pin no more
@@ -357,7 +358,7 @@ class TestTheReceipt(_Screens):
             time.sleep(0.05)
             self.alive(ws, seconds=0.6)
             self.assertEqual(self.ends(), [])
-            self.assertEqual([c.ending for c in gateway._clients.values()], [None], "nor is its connection")
+            self.assertEqual([c.ending for c in gw_state._clients.values()], [None], "nor is its connection")
 
     def test_the_first_overdue_look_ends_no_connection(self):
         """The looks one by one: what a stall leaves unread arrives between two."""
@@ -365,13 +366,13 @@ class TestTheReceipt(_Screens):
         ws = self.screen()
         with unittest.mock.patch.object(gateway, "_hb_stalled", lambda *_a: looks.append(1) or True):
             self.until(lambda: ws.send_json({"cmd": "heartbeat"}) or len(looks) > 6)
-        self.assertEqual([c.ending for c in gateway._clients.values()], [None])
+        self.assertEqual([c.ending for c in gw_state._clients.values()], [None])
 
     def test_a_screen_whose_settings_wait_lives_and_stays_armed(self):
         """… and is heard meanwhile."""
         ws, let, heard = self.screen(), threading.Event(), []
         self.addCleanup(let.set)
-        (client,) = gateway._clients.values()
+        (client,) = gw_state._clients.values()
         with unittest.mock.patch.object(gateway, "connection_settings_view", lambda _c: let.wait(10)), \
                 unittest.mock.patch.object(gateway.gw_halview, "_invalidate_halshow_topology", lambda: heard.append(1)):
             client.armed, client.armed_link = True, gw_link._link
@@ -387,7 +388,7 @@ class TestTheReceipt(_Screens):
         """A screen whose settings wait until the returned event is set."""
         ws, let = self.screen(), threading.Event()
         self.addCleanup(let.set)
-        client = list(gateway._clients.values())[-1]
+        client = list(gw_state._clients.values())[-1]
         real = gateway.connection_settings_view
         p = unittest.mock.patch.object(gateway, "connection_settings_view", lambda c: let.wait(10) and real(c))
         p.start()
@@ -415,7 +416,7 @@ class TestTheReceipt(_Screens):
         ws.leave()
         gone = time.monotonic()
         self.assertEndsAfter(gone)
-        self.until(lambda: not gateway._clients)
+        self.until(lambda: not gw_state._clients)
         let.set()
         self.until(lambda: not client.settings_work)
         n = len(self.ends())
@@ -433,10 +434,10 @@ class TestTheReceipt(_Screens):
                     ws.leave()
                 else:
                     reader = self.task("ws_endpoint") or self.task("run_asgi")
-                    ((cid, _c),) = gateway._clients.items()
+                    ((cid, _c),) = gw_state._clients.items()
                     asyncio.run_coroutine_threadsafe(
                         gateway._end_ws_connection(client.ws, client, cid, reader, "test"), self.srv.loop)
-                self.until(lambda: not gateway._clients)
+                self.until(lambda: not gw_state._clients)
                 self.assertEqual(len(client.settings_work), 1)
                 let.set()
                 self.until(lambda client=client: not client.settings_work)
@@ -451,7 +452,7 @@ class TestTheReceipt(_Screens):
             with self.subTest(how):
                 ws = self.screen()
                 getattr(ws, how)()
-                self.until(lambda: not gateway._clients)
+                self.until(lambda: not gw_state._clients)
                 self.until(lambda: not any("ws_endpoint" in n for n in self.srv.tasks()))
 
 
@@ -511,9 +512,9 @@ class TestTheLatchIsSecured(_Screens):
         """E-Stop Reset during the hold is refused; one already under way when
         the heartbeat ends leaves `connected` down."""
         async def run(armed):
-            (c,) = gateway._clients.values()
+            (c,) = gw_state._clients.values()
             c.armed, c.armed_link = True, gw_link.link()
-            gateway._write_right.set(gateway._receipt_right(c, "estop_reset"))
+            gw_state._write_right.set(gateway._receipt_right(c, "estop_reset"))
             return await gateway._cmds_machine_state("estop_reset", {"cmd": "estop_reset"}, armed, None)
 
         def reset(armed=True):
@@ -530,13 +531,13 @@ class TestTheLatchIsSecured(_Screens):
             return {"ok": True}
         with unittest.mock.patch.object(gateway, "_cmd_blocking", blocking), \
                 unittest.mock.patch.object(gateway, "_estop_reset_outcome", outcome), \
-                unittest.mock.patch.object(gateway, "_unacked_trip", None):
+                unittest.mock.patch.object(gw_state, "_unacked_trip", None):
             self.assertEqual(reset(), {"ok": True})
             ((_t, last),) = [(t, m) for t, m in self.hal.sent if t >= at[0] and "heartbeat" not in m]
             self.assertEqual(last, {"connected": False})
             for stale, why in ((False, "Safety latch not confirmed yet — try again"),
                                (True, "Safety latch unknown — HAL reader stale")):
-                with unittest.mock.patch.object(gateway, "_reader_is_stale", lambda s=stale: s):
+                with unittest.mock.patch.object(gw_state, "_reader_is_stale", lambda s=stale: s):
                     self.assertEqual(reset(), {"ok": False, "error": why})
             self.assertEqual(len(at), 1)
 
@@ -548,7 +549,7 @@ class TestTheLatchIsSecured(_Screens):
         with unittest.mock.patch.object(gateway, "_estop_hold", True):
             time.sleep(0.1)
             ws.leave()
-            self.until(lambda: not gateway._clients)
+            self.until(lambda: not gw_state._clients)
             n = len(self.hal.sent)
             self.alive(self.screen(), seconds=0.3)
             self.assertTrue(gateway._estop_hold)

@@ -28,6 +28,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 from link_fixture import current, using  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
 from test_button_gates_b import _Admission  # noqa: E402
@@ -109,7 +110,7 @@ class _ToolEdit(_Admission):
 
     def send(self, msg):
         msg = self.with_expect(msg)
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         gw_link._cmd_lock = None
         current().stat.tool_in_spindle = 0
         load_into(current().stat, self.table)    # LinuxCNC holds the file as it is now

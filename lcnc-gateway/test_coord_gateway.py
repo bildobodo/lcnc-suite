@@ -13,6 +13,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -71,7 +72,7 @@ class TestBooking(_Base):
     def test_a_refused_write_books_nothing(self):
         self.read()
         rev = self.snap().rev
-        with self.assertRaises(gateway._WriteRefused):
+        with self.assertRaises(gw_state._WriteRefused):
             _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "G55"), wait=1,
                                        admit=lambda: "no"))
         self.assertEqual(self.snap().rev, rev)
@@ -405,10 +406,10 @@ class TestStart(_Base):
         pid = gateway._active_program_id()
         b.last_file, b.published_program, b.preview_version = "/x.ngc", pid, 10
         b.published_source, b.published_toolsetter = "G0 X10 Y10\nM2\n", None
-        clients = dict(gateway._clients)
-        self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(clients)))
+        clients = dict(gw_state._clients)
+        self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(clients)))
         writer = gateway.ClientState(ip="t", ws=None, armed=True)
-        gateway._clients[914] = writer
+        gw_state._clients[914] = writer
 
         async def no_guard(*a, **k):
             return None
@@ -436,7 +437,7 @@ class TestStart(_Base):
                 um.patch.object(gateway._bulk, "preview_available", lambda: True), \
                 um.patch.object(gateway._bulk, "published_is_active", lambda: True), \
                 um.patch.object(gateway._bulk, "run_start_check", check):
-            gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
+            gw_state._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
 
             async def go():
                 return await gateway.handle_command(
@@ -503,10 +504,10 @@ class TestStart(_Base):
 
 def _touchoff_setup(self):
     if True:
-        saved = (gw_facts._kins_is_switchable, gateway._shared_status)
+        saved = (gw_facts._kins_is_switchable, gw_state._shared_status)
         gw_facts._kins_is_switchable = lambda: False
         self.addCleanup(lambda: (setattr(gw_facts, "_kins_is_switchable", saved[0]),
-                                 setattr(gateway, "_shared_status", saved[1])))
+                                 setattr(gw_state, "_shared_status", saved[1])))
         st = self.ctl.conn.stat
         st.estop, st.enabled, st.joints, st.homed = False, True, 3, (1, 1, 1) + (0,) * 6
         st.joint = tuple({"homing": 0} for _ in range(9))
@@ -520,7 +521,7 @@ class TestTouchoff(_Base):
         _touchoff_setup(self)
 
     def send(self, axes):
-        gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+        gw_state._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
 
         async def go():
             return await gateway.handle_command({"cmd": "touchoff", "axes": axes}, True)
@@ -617,7 +618,7 @@ class TestTouchoff(_Base):
         confirmed basis and the class on ONE read at the last write — it
         wrote P1 with ok:true when G55 came between the comparison's poll
         and the class's read."""
-        real = gateway._controller_read
+        real = gw_state._controller_read
         hit = [0]
 
         def read(armed):
@@ -630,7 +631,7 @@ class TestTouchoff(_Base):
                     break
                 f = f.f_back
             return real(armed)
-        with unittest.mock.patch.object(gateway, "_controller_read", read):
+        with unittest.mock.patch.object(gw_state, "_controller_read", read):
             r = self.send({"Z": 0.0})
         self.assertEqual(hit[0], 1, "the last write's admit read")
         self.assertFalse(r["ok"], r)
@@ -645,7 +646,7 @@ class TestOffsetsRead(_Base):
     def send(self):
         async def go():
             return await gateway.handle_command({"cmd": "coord_read"}, True)
-        gateway._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
+        gw_state._shared_status = _payload(task_mode=linuxcnc.MODE_MDI)
         return _run(with_poller(self.ctl, go()))
 
     def test_confirms_on_a_python_path(self):
@@ -655,7 +656,7 @@ class TestOffsetsRead(_Base):
 
     def test_is_closed_on_in_auto(self):
         """Q508-1a: no automatic switch out of ON + AUTO — the gate refuses."""
-        gateway._shared_status = _payload(task_mode=linuxcnc.MODE_AUTO, enabled=True)
+        gw_state._shared_status = _payload(task_mode=linuxcnc.MODE_AUTO, enabled=True)
 
         async def go():
             return await gateway.handle_command({"cmd": "coord_read"}, True)
@@ -718,9 +719,9 @@ class TestR518(_Base):
             self.assertEqual(cb.mdi_effect(w + "100", frozenset({w})), cb.ALL, w)
         # through the writer's booking: a confirmed basis, a remapped F written → ALL before the write
         self.read()
-        saved = gateway._coord_config
-        gateway._coord_config = lambda conn: {**saved(conn), "remapped": frozenset({"F"})}
-        self.addCleanup(setattr, gateway, "_coord_config", saved)
+        saved = gw_state._coord_config
+        gw_state._coord_config = lambda conn: {**saved(conn), "remapped": frozenset({"F"})}
+        self.addCleanup(setattr, gw_state, "_coord_config", saved)
         _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "S100"), wait=1))
         self.assertEqual(self.cls(cb.need_display()), cb.CONFIRMED, "S is not remapped here: no invalidation")
         _run(gateway._cmd_blocking(self.link, gateway.op(linuxcnc.command.mdi, "F100"), wait=1))
@@ -859,7 +860,7 @@ class TestR518NamedRows(_Base):
     clear is no success; a DONE takes the table from the controller."""
 
     def _send(self, msg):
-        gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+        gw_state._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
 
         async def go():
             return await gateway.handle_command(msg, True)
@@ -1337,7 +1338,7 @@ class TestF1OwnParamWrites(_Base):
         self.ctl._answer = answer
 
         def go():
-            gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+            gw_state._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
 
             async def send():
                 return await gateway.handle_command({"cmd": "set_wcs", "target": "G54", "x": 7, "y": 3, "z": 0}, True)
@@ -1372,7 +1373,7 @@ class TestF1OwnParamWrites(_Base):
                 f.writelines(f"{k}\t0.000000\n" for k in sorted({*range(5221, 5231), *n.values()}))
 
             def go():
-                gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+                gw_state._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
 
                 async def send():
                     return await gateway.handle_command(
@@ -1404,7 +1405,7 @@ class TestF1OwnParamWrites(_Base):
 
     def test_a_user_mdi_through_the_command_books_all(self):
         self.read()
-        gateway._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
+        gw_state._shared_status = _payload(g5x_index=1, task_mode=linuxcnc.MODE_MDI)
 
         async def send():
             return await gateway.handle_command({"cmd": "mdi", "text": "#3116=0.000000"}, True)   # byte-identical with an own write

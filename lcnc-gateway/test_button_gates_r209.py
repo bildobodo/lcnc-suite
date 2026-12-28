@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import test_button_gates as base
+import gw_state
 from hal_bridge import HalBridge
 
 gateway,linuxcnc=base.gateway,base.linuxcnc
@@ -53,7 +54,7 @@ class TestBusyM6(base._Handlers):
                              tool_change_requested=True,tool_change_tool=7,tool_change_seq=41,
                              interp_state=linuxcnc.INTERP_WAITING)
         try:
-            with patch.object(gateway,'_hal_send',b.watchdog_send):
+            with patch.object(gw_state,'_hal_send',b.watchdog_send):
                 t0=time.monotonic();first=confirm();elapsed=time.monotonic()-t0
                 self.assertFalse(first['ok'])
                 self.assertIn('not sent',first['error'])

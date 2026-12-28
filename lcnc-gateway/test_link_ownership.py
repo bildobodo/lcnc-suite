@@ -28,6 +28,7 @@ fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -393,9 +394,9 @@ class TheWritersOwnStatus(unittest.TestCase):
             if self.stat.fails:
                 with self.assertRaises(linuxcnc.error):
                     st.poll()
-            cfg = gateway._coord_config(gw_link.link())
+            cfg = gw_state._coord_config(gw_link.link())
             return cfg["hook"], cfg["remapped"], cfg["unit_mm"]
-        with mock.patch.object(gateway, "_coord_cfg", None), mock.patch.object(linuxcnc, "ini", Ini):
+        with mock.patch.object(gw_state, "_coord_cfg", None), mock.patch.object(linuxcnc, "ini", Ini):
             self.stat.fails = True
             self.assertEqual(self.write(facts), (False, frozenset({"M6"}), 1.0))
             self.stat.fails = False
@@ -413,9 +414,9 @@ class TheWritersOwnStatus(unittest.TestCase):
             raise OSError("not readable")
 
         def facts(_st):
-            cfg = gateway._coord_config(gw_link.link())
+            cfg = gw_state._coord_config(gw_link.link())
             return cfg["hook"], cfg["remapped"], cfg["unit_mm"]
-        with mock.patch.object(gateway, "_coord_cfg", None), mock.patch.object(linuxcnc, "ini", unreadable):
+        with mock.patch.object(gw_state, "_coord_cfg", None), mock.patch.object(linuxcnc, "ini", unreadable):
             self.assertEqual([self.write(facts) for _ in range(2)], [(True, None, None)] * 2)
         self.assertEqual(opened, ["/x/machine.ini"])
 
@@ -428,7 +429,7 @@ class TheWritersOwnStatus(unittest.TestCase):
             return conn.stat is conn.status, conn.write_status_lock.locked() or conn.file_status_lock.locked()
 
         def refused():
-            raise gateway._WriteRefused("no")
+            raise gw_state._WriteRefused("no")
 
         async def go(files):
             loop = asyncio.get_running_loop()
@@ -438,7 +439,7 @@ class TheWritersOwnStatus(unittest.TestCase):
                 def after():
                     return loop.run_in_executor(one if files else gw_link._command_pool, seen)
                 for end in (lambda: conn.stat.interp_state, refused, lambda: 1 / 0):
-                    with contextlib.suppress(gateway._WriteRefused, ZeroDivisionError):
+                    with contextlib.suppress(gw_state._WriteRefused, ZeroDivisionError):
                         await gw_link._in_write_status(conn, end, files=files)
                     self.assertEqual(await after(), (True, False))
                 held = threading.Event()
@@ -511,11 +512,11 @@ class TheWritersOwnStatus(unittest.TestCase):
                 await gateway._cmd_blocking(conn, gateway.op(linuxcnc.command.abort), wait=None)
             finally:
                 gateway._stop_write.reset(stop)
-            with self.assertRaises(gateway._WriteRefused) as e:
+            with self.assertRaises(gw_state._WriteRefused) as e:
                 await gateway._cmd_blocking(conn, gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=None,
                                             admit=gateway._interp_idle_refusal)
             return str(e.exception)
-        gateway._shared_status = None
+        gw_state._shared_status = None
         with conn.write_status_lock, mock.patch.object(gateway._trace, "emit") as said:
             why = asyncio.run(both())
         self.assertTrue(why)
@@ -804,7 +805,7 @@ def _heal_read(case):
     def read(armed):
         st = gw_link.link().stat
         st.poll()
-        return gateway._ControllerRead(types.SimpleNamespace(g5x_index=getattr(st, "g5x_index", None)),
+        return gw_state._ControllerRead(types.SimpleNamespace(g5x_index=getattr(st, "g5x_index", None)),
                                        case.plane, None)
     return read
 
@@ -930,7 +931,7 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
             return None
         gateway._start_guard = no_guard
         gateway.reject_if_auto_running = lambda: None
-        gateway._shared_status = None   # (handlers called directly below)
+        gw_state._shared_status = None   # (handlers called directly below)
         # the class on a current read (3b-2 B) is not this test's subject:
         # with no status at all it would refuse every handler here
         p = mock.patch.object(gateway, "_controller_gate_refusal", lambda gate, armed: None)
@@ -1006,9 +1007,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         for name, value in (("_controller_read", _heal_read(self)),
                             ("_gate_on", lambda gate, read, armed: self.not_ready),
                             ("_twp_capability", lambda: True)):
-            # create=True: the red check runs these against the product
-            # before _twp_capability existed
-            p = mock.patch.object(link_fixture.home(name), name, value, create=True)
+            p = mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
 
@@ -1422,7 +1421,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         def replaced_then_read_tcp():
             swap_connection(FakeConnection(stat=stat))
             return False                       # the new Link's declaration: a TCP trunnion
-        with mock.patch.object(gw_facts, "_twp_capability", replaced_then_read_tcp, create=True):
+        with mock.patch.object(gw_facts, "_twp_capability", replaced_then_read_tcp):
             asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
         self.assertEqual(gateway._reserved_heal_pending, 7, "a pinned-out heal dropped its job")
@@ -1486,7 +1485,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         gateway._reserved_heal_pending = 7
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
-        with mock.patch.object(gw_facts, "_twp_capability", lambda: False, create=True):
+        with mock.patch.object(gw_facts, "_twp_capability", lambda: False):
             asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
         self.assertIsNone(gateway._reserved_heal_pending)
@@ -1495,7 +1494,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         gateway._reserved_heal_pending = 7
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
-        with mock.patch.object(gw_facts, "_twp_capability", lambda: True, create=True), \
+        with mock.patch.object(gw_facts, "_twp_capability", lambda: True), \
                 mock.patch.object(gateway, "_reader_fresh_get", lambda f: None):
             asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
@@ -1552,9 +1551,7 @@ class AnAbortDuringTheHeal(unittest.TestCase):
         for name, value in (("_controller_read", _heal_read(self)),
                             ("_gate_on", lambda gate, read, armed: self.not_ready),
                             ("_twp_capability", lambda: True)):
-            # create=True: the red check runs these against the product
-            # before _twp_capability existed
-            p = mock.patch.object(link_fixture.home(name), name, value, create=True)
+            p = mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
 

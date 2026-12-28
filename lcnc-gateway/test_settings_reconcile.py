@@ -43,6 +43,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import ws_fanout  # noqa: E402
 from settings_reconcile import settings_reconcile  # noqa: E402
@@ -383,7 +384,7 @@ class _RouteCase(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def _new_client_id(self, before):
-        ids = set(gateway._clients) - before
+        ids = set(gw_state._clients) - before
         self.assertEqual(len(ids), 1)
         return ids.pop()
 
@@ -466,7 +467,7 @@ class TestTerminalSendEndsTheConnection(_RouteCase):
         p.start()
         self.addCleanup(p.stop)
         with TestClient(gateway.app) as client:
-            before = set(gateway._clients)
+            before = set(gw_state._clients)
             with client.websocket_connect("/ws") as ws:
                 dev = _hello(ws, TOK_A, "t")["device"]["id"]
                 cid = self._new_client_id(before)
@@ -475,9 +476,9 @@ class TestTerminalSendEndsTheConnection(_RouteCase):
                 _frames_, closed = _frames(ws, 5.0)
                 self.assertTrue(closed, "the socket was closed")
                 deadline = time.monotonic() + 3.0
-                while cid in gateway._clients and time.monotonic() < deadline:
+                while cid in gw_state._clients and time.monotonic() < deadline:
                     time.sleep(0.05)
-                self.assertNotIn(cid, gateway._clients, "the endpoint's cleanup ran (the reader ended)")
+                self.assertNotIn(cid, gw_state._clients, "the endpoint's cleanup ran (the reader ended)")
                 ended = [e for e in self.h.tags("ws.connection_ended") if e.get("client_id") == cid]
                 self.assertEqual(len(ended), 1, ended)
                 disc = [e for e in self.h.wait_tag("ws.disconnect") if e.get("client_id") == cid]
@@ -488,7 +489,7 @@ class TestTerminalSendEndsTheConnection(_RouteCase):
 
     def test_a_timed_out_send_whose_close_is_scheduled(self):
         async def behave(ws, obj):
-            asyncio.create_task(gateway._ws_fanout._safe_ws_close(ws, "test"))
+            asyncio.create_task(gw_state._ws_fanout._safe_ws_close(ws, "test"))
             return (0.1, 0)
         why, _ = self._case(behave)
         self.assertEqual(why, "settings_changed send delivered nothing")
@@ -549,7 +550,7 @@ class TestSettingsOneOrder(_RouteCase):
             with patch, client.websocket_connect("/ws") as ws:
                 ws.send_json({"cmd": "hello", "session": "new-r555", "resume_armed": False, "device_token": TOK_A})
                 self.assertTrue(held.wait(3))
-                c = next(c for c in gateway._clients.values() if c.device_id == dev)
+                c = next(c for c in gw_state._clients.values() if c.device_id == dev)
                 try:
                     self.assertEqual((c.settings_ready, c.settings_sent, c.settings_ver, c.settings_queued),
                                      (False, None, None, 1), "nothing booked while the init waits (R555)")
@@ -571,7 +572,7 @@ class TestSettingsOneOrder(_RouteCase):
             _save(self.store, dev, True)
             on, _ = _frames_until(ws, _settings_wire)
             self.assertEqual(_settings_wire(on), [("settings_changed", True)])
-            c = next(c for c in gateway._clients.values() if c.device_id == dev)
+            c = next(c for c in gw_state._clients.values() if c.device_id == dev)
             with patch:
                 ws.send_json({"cmd": "get_settings"})
                 self.assertTrue(held.wait(3), "the old ON view reached its outbox sender")
@@ -607,7 +608,7 @@ class TestSettingsOneOrder(_RouteCase):
             _save(self.store, dev, True)
             on, _ = _frames_until(ws, _settings_wire)
             self.assertEqual(_settings_wire(on), [("settings_changed", True)])
-            c = next(c for c in gateway._clients.values() if c.device_id == dev)
+            c = next(c for c in gw_state._clients.values() if c.device_id == dev)
             with unittest.mock.patch.object(gateway, "settings_view", reading):
                 arm.set()
                 ws.send_json({"cmd": "get_settings"})

@@ -17,6 +17,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 from gateway_util import (axis_joint_rows, home_admission, home_targets, unhome_admission,  # noqa: E402
                           HOME_SEQUENCE_UNKNOWN)
 from link_fixture import connect_fake, current  # noqa: E402
@@ -125,7 +126,7 @@ class _HomeDispatch(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def send(self, msg):
-        gateway._shared_status = _payload()
+        gw_state._shared_status = _payload()
         return _run(gateway.handle_command(msg, True))
 
     def writes(self):

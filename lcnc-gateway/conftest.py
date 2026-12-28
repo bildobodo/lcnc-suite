@@ -89,9 +89,9 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     IsolatedAsyncioTestCase copies its context when it is created."""
     for module in _parts():
         hold(module)
-    gw = sys.modules.get("gateway")
-    if gw is not None:
-        gw._write_right.set(_DirectCall())
+    gw_state = sys.modules.get("gw_state")
+    if gw_state is not None:
+        gw_state._write_right.set(_DirectCall())
 
 
 def _session_as_found(caches):
@@ -119,11 +119,11 @@ def _no_host_nml_and_the_connection_as_found(request):
     itself. A start's claim on the program source ends only on a status that
     proves the command done; a test that starts something ends without one, so
     the claims after a test are the ones before it."""
-    gw, known = sys.modules.get("gateway"), sys.modules.get("gw_facts")
+    gw, known, gw_state = (sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state"))
     saved_probe = before = source_before = trip_before = None
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
-    kept = {} if gw is None else {name: getattr(gw, name) for name in KEPT_PER_LINK}
+    kept = {name: (held, getattr(held, name)) for name in KEPT_PER_LINK for held in (gw_state, gw) if name in vars(held or object)}
     session = None if known is None else _session_as_found(known._session)
     if gw is not None and known is not None:
         saved_probe = gw._nml_connectable
@@ -131,7 +131,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         core = sys.modules["gw_link"]
         before = core._link
         claims_before = list(gw._source_claims)
-        trip_before = gw._unacked_trip
+        trip_before = gw_state._unacked_trip
         # the gateway's own message source (F-FLOOD) is the reader's stream —
         # in a test there is no reader: a connection the test makes through
         # the gateway's own path (try_connect_lcnc) carries a READY test
@@ -156,14 +156,14 @@ def _no_host_nml_and_the_connection_as_found(request):
         kins_read = known._kins_are_read
         known._kins_are_read = lambda: True
         # a consumer failure a test caused never reaches another test's settle (MT-I67)
-        gw._err_notes.failed.clear()
+        gw_state._err_notes.failed.clear()
         # an action one test began and no status ended runs out later — and would
         # open a drift decision in the middle of another test
         gw._actions = type(gw._actions)()
         gw._drift_decision = {"state": "none", "gen": [0, 0], "round": gw._dd_round, "why": "start"}
         gw._dd_prev_idle = None
         # an ON one test sent is no ON of the next, nor is a scan it let end
-        gw._comp_open = gw._comp_owed = None
+        gw_state._comp_open = gw_state._comp_owed = None
         gw._scan_looks, gw._scan_owed, gw._scan_waits = False, None, None
         link_fixture.SHARED_READS.clear()
         link_fixture.AGED_WAITS.clear()
@@ -176,8 +176,8 @@ def _no_host_nml_and_the_connection_as_found(request):
         gw._status_basis = status_basis
         gw._facts_in_memory = facts
         known._kins_are_read = kins_read
-        for name, was in kept.items():
-            setattr(gw, name, was)
+        for name, (held, was) in kept.items():
+            setattr(held, name, was)
         session()
     gw = sys.modules.get("gateway")
     if gw is not None and "link_fixture" in sys.modules:
@@ -198,13 +198,13 @@ def _no_host_nml_and_the_connection_as_found(request):
         raise AssertionError(f"the test left the gateway's connection changed: {before!r} -> {leaked!r}")
     if gw is not None and source_before is not None:
         gw._message_source = source_before
-    if gw is not None and gw._unacked_trip is not trip_before:
+    if gw is not None and gw_state._unacked_trip is not trip_before:
         # every later test that arms would be refused ("Safety trip not
         # acknowledged"), far from its cause (CI of 2026-12-17)
-        left, gw._unacked_trip = gw._unacked_trip, trip_before
+        left, gw_state._unacked_trip = gw_state._unacked_trip, trip_before
         raise AssertionError(f"the test left a safety trip behind: {trip_before!r} -> {left!r}")
     if gw is not None:
-        gw._err_notes.failed.clear()
+        gw_state._err_notes.failed.clear()
     # what decides a write is one poll of the write's own channel (Codex R695
     # MT-I145): the shared one may change between two fields
     assert shared is None, shared

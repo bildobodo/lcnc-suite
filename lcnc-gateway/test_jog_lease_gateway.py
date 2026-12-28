@@ -35,6 +35,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import command_lock  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -60,7 +61,7 @@ class _Lease(_Writer):
         p = mock.patch.object(gateway, "_shutting_down", False)
         p.start()
         self.addCleanup(p.stop)
-        p = mock.patch.object(gateway, "_jog_leases", jog_lease.LeaseTable())
+        p = mock.patch.object(gw_state, "_jog_leases", jog_lease.LeaseTable())
         p.start()
         self.addCleanup(p.stop)
         self.ck = self.writer.conn_key
@@ -79,7 +80,7 @@ class _Lease(_Writer):
         return msg
 
     def lease(self, lease_id, ck=None):
-        return gateway._jog_leases.get((ck or self.ck, lease_id))
+        return gw_state._jog_leases.get((ck or self.ck, lease_id))
 
     def run_out(self, lease_id, ck=None):
         """The lease's deadline is past — what its timer would find."""
@@ -88,7 +89,7 @@ class _Lease(_Writer):
     def expire(self, lease_id, ck=None):
         lz = self.lease(lease_id, ck)
         self.run_out(lease_id, ck)
-        self.assertIsNone(gateway._jog_leases.due(lz.key, time.monotonic()))
+        self.assertIsNone(gw_state._jog_leases.due(lz.key, time.monotonic()))
         gw_link._cmd_lock = None
         _run(gateway._expire_jog_lease(lz))
 
@@ -119,7 +120,7 @@ class _Lease(_Writer):
         return self.send_as(msg, ck)
 
     def send_as(self, msg, ck=None, armed=True, **over):
-        gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **over})
+        gw_state._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **over})
         gw_link._cmd_lock = None
         return _run(gateway.handle_command(msg, armed, ck or self.ck))
 
@@ -129,7 +130,7 @@ class _Lease(_Writer):
         name and its first arguments; a read of its admission: the lease
         lived when that admission began. Returns the reply and the calls
         written when the end was decided."""
-        gateway._shared_status = _payload(inpos=True, current_vel=0.0)
+        gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         gw_link._cmd_lock = None
         real, blocking, at = getattr(link_fixture.home(name), name), gateway._cmd_blocking, []
         this = contextvars.ContextVar("this write", default=False)
@@ -166,7 +167,7 @@ class _Lease(_Writer):
 
     def second_connection(self):
         other = gateway.ClientState(ip="e", ws=None, armed=True)
-        gateway._clients[922] = other
+        gw_state._clients[922] = other
         return other.conn_key
 
 
@@ -239,7 +240,7 @@ class TestTheExpiry(_Lease):
         self.assertEqual(self.notes, [(self.ck, {"type": "jog_lease_expired", "id": 1, "axes": [0, 1],
                                                  "stop_failed": []})])
         self.assertIsNone(self.lease(1), "forgotten — and its id stays dead")
-        self.assertEqual(gateway._jog_leases.renew(self.ck, [1], time.monotonic(), shown_now()), [1])
+        self.assertEqual(gw_state._jog_leases.renew(self.ck, [1], time.monotonic(), shown_now()), [1])
 
     def test_an_expired_lease_leaves_an_axis_another_gesture_took(self):
         """Codex R425 MT425-01: A's lease runs out while B already took the
@@ -345,7 +346,7 @@ class TestTheOwedStop(_Lease):
         self.jog(1, axis=0)
         gateway._end_client_leases(self.ck, why="abort")
         self.assertEqual(self.send_as({"cmd": "abort"})["ok"], True)
-        self.assertEqual(gateway._jog_leases.unsettled(("abort",)), [])
+        self.assertEqual(gw_state._jog_leases.unsettled(("abort",)), [])
         # the next gesture's abort is refused at its write: the stop stays owed
         self.jog(2, axis=1)
         gateway._end_client_leases(self.ck, why="abort")
@@ -354,7 +355,7 @@ class TestTheOwedStop(_Lease):
             raise linuxcnc.error("abort refused")
         self.cmd.abort = refuse
         self.send_as({"cmd": "abort"})
-        self.assertEqual([lz.lease_id for lz in gateway._jog_leases.unsettled(("abort",))], [2])
+        self.assertEqual([lz.lease_id for lz in gw_state._jog_leases.unsettled(("abort",))], [2])
         self.run_out(2)
         self.fire(2)
         self.assertIn((JS, 0, 1), self.stops())
@@ -363,7 +364,7 @@ class TestTheOwedStop(_Lease):
         self.jog(1)
         gateway._end_client_leases(self.ck, why="estop")
         self.send_as({"cmd": "estop"})
-        self.assertEqual(gateway._jog_leases.unsettled(("estop", "abort")), [])
+        self.assertEqual(gw_state._jog_leases.unsettled(("estop", "abort")), [])
 
     def test_a_client_stop_settles_only_a_lease_no_booking_names(self):
         self.jog(1, axis=0)
@@ -371,7 +372,7 @@ class TestTheOwedStop(_Lease):
         gateway._end_client_leases(self.ck, why="disarm")
         gateway._jogs.rows.pop(0)                 # X's stop was written; Y's failed (still booked)
         gateway._settle_leases_ended_by(("disarm",), self.ck, only_unowned=True)
-        self.assertEqual([lz.lease_id for lz in gateway._jog_leases.unsettled(("disarm",))], [2])
+        self.assertEqual([lz.lease_id for lz in gw_state._jog_leases.unsettled(("disarm",))], [2])
         self.run_out(2)
         self.fire(2)
         self.assertEqual(self.stops(), [(JS, 0, 1)], "the owed stop of the failed one, at its deadline")
@@ -622,7 +623,7 @@ class TestTheWriteLink(_Lease):
         row = gateway._jogs.rows[0]
         gateway._jogs.rows[0] = row[:4] + (object(),)    # booked through another Link meanwhile
         gw_link._cmd_lock = None
-        with self.assertRaises(gateway._WriteRefused) as cm:
+        with self.assertRaises(gw_state._WriteRefused) as cm:
             _run(gateway._send_jog_stop(0, owner=owner))
         self.assertEqual(str(cm.exception), gateway.JOG_STOP_LINK_CHANGED)
         self.assertEqual(self.stops(), [])
@@ -787,9 +788,9 @@ class _Ws(unittest.TestCase):
     def setUp(self):
         # arm() waits for the first status: never one an earlier test left (an
         # E-Stop of it refused the first jog, by the order of the files — R689)
-        self.enterContext(mock.patch.object(gateway, "_shared_status", None))
+        self.enterContext(mock.patch.object(gw_state, "_shared_status", None))
         # … nor its publication: a status of another Link is none a jog may name
-        self.enterContext(mock.patch.object(gateway, "_published", None))
+        self.enterContext(mock.patch.object(gw_state, "_published", None))
         saved = link_fixture.snapshot()
         self.addCleanup(link_fixture.restore, saved)
         orig = (gateway._get_lcnc_pid, gateway._nml_connectable, gateway.handle_command)
@@ -814,10 +815,10 @@ class _Ws(unittest.TestCase):
         jogs = dict(gateway._jogs.rows)
         self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(jogs)))
         gateway._jogs.rows.clear()
-        p = mock.patch.object(gateway, "_jog_leases", jog_lease.LeaseTable())
+        p = mock.patch.object(gw_state, "_jog_leases", jog_lease.LeaseTable())
         p.start()
         self.addCleanup(p.stop)
-        b = gateway._hal_bridge
+        b = gw_state._hal_bridge
         self.addCleanup(setattr, b, "_reader_state", b._reader_state)
         self.bridge = b
         self.fresh_reader()
@@ -886,10 +887,10 @@ class _Ws(unittest.TestCase):
         ws.send_json = lambda m: raw({"shown": self.shown(), **m} if "lease" in m or "ids" in m else m)
         ws.send_json({"cmd": "hello", "session": "jog-lease", "resume_armed": False})
         ws.send_json({"cmd": "arm", "armed": True})
-        self.pump(ws, 8.0, until=lambda f: gateway._shared_status is not None and any(
+        self.pump(ws, 8.0, until=lambda f: gw_state._shared_status is not None and any(
             g.get("type") == "reply" and g.get("armed") is True for g in self.frames) and self.shown() is not None)
-        self.assertIsNotNone(gateway._shared_status, "no status within 8 s")
-        self.conn_key = next(c.conn_key for c in gateway._clients.values())
+        self.assertIsNotNone(gw_state._shared_status, "no status within 8 s")
+        self.conn_key = next(c.conn_key for c in gw_state._clients.values())
 
     def reply(self, req_id):
         for f in self.frames:
@@ -972,7 +973,7 @@ class TestTheReceiptAnchor(_Ws):
     def test_a_status_polled_before_the_page_was_shown_is_none_it_decides_by(self):
         with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             self.arm(ws)
-            c = next(iter(gateway._clients.values()))
+            c = next(iter(gw_state._clients.values()))
             c.show_cycle, before = 10 ** 9, c.show_cycle      # every poll from now on began before the show
             shown = self.shown()
             self.pump(ws, 3.0, until=lambda f: f.get("trip_basis", {}).get("gen", 0) > shown + 2)
@@ -1124,7 +1125,7 @@ class TestTheClientsLeasesEnd(_Ws):
             ws.send_json({"cmd": "arm", "armed": False, "req_id": "d6"})
             self.pump(ws, 2.0, until=lambda f: f.get("type") == "reply" and f.get("armed") is False)
             self.assertEqual(self.writes()[-1], (JS, 0, 0), "the disarm stops the jog")
-            self.assertFalse(gateway._jog_leases.is_live((self.conn_key, 6), time.monotonic()))
+            self.assertFalse(gw_state._jog_leases.is_live((self.conn_key, 6), time.monotonic()))
             self.pump(ws, 1.0, until=lambda f: f.get("type") == "jog_lease_expired" and f.get("id") == 6)
             told = [f for f in self.frames if f.get("type") == "jog_lease_expired" and f.get("id") == 6]
             self.assertEqual(told[0].get("reason"), "disarm")
@@ -1175,9 +1176,9 @@ class TestTheClientsLeasesEnd(_Ws):
                 self.pump(ws, 2.0, until=lambda f: f.get("req_id") == "j7", renew=[7])
                 key = self.conn_key
             deadline = time.monotonic() + 3.0
-            while gateway._jog_leases.leases_of(key) and time.monotonic() < deadline:
+            while gw_state._jog_leases.leases_of(key) and time.monotonic() < deadline:
                 time.sleep(0.02)
-            self.assertEqual(gateway._jog_leases.leases_of(key), [])
+            self.assertEqual(gw_state._jog_leases.leases_of(key), [])
             while gateway._jogs.rows and time.monotonic() < deadline:
                 time.sleep(0.02)
             self.assertEqual(self.writes()[-1], (JS, 0, 0), "the armed disconnect stops it")
@@ -1231,7 +1232,7 @@ class TestADecidedEndStartsNoJog(_Ws):
             await close(ws, code=code, reason=reason)
 
         async def end():
-            (cid, c), = gateway._clients.items()
+            (cid, c), = gw_state._clients.items()
             deadline = time.monotonic() + 2
             while c.cmd_queue.qsize() < len(queued) and time.monotonic() < deadline:
                 await asyncio.sleep(0.005)

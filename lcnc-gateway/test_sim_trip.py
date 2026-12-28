@@ -14,6 +14,7 @@ from unittest.mock import patch
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_state  # noqa: E402
 
 
 class Halcmd:
@@ -97,7 +98,7 @@ class TestTheHandlerOwnsItToTheEnd(unittest.TestCase):
 
     def setUp(self):
         self.setUp_handler()
-        gateway._shared_status = td._payload()      # a status read: the gate has its inputs
+        gw_state._shared_status = td._payload()      # a status read: the gate has its inputs
         self.events = []
         p = patch.object(gateway._trace, "emit", lambda ev, **kw: self.events.append((ev, kw)))
         p.start()

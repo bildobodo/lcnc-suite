@@ -23,6 +23,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_state  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from unittest.mock import patch  # noqa: E402
@@ -70,7 +71,7 @@ class _Guard(_Commit):
 
     def arrived(self, snapshot=None, stale=False):
         """The bridge's newest snapshot: the test's reader, or `snapshot`."""
-        gateway._hal_bridge._reader_state = (self.reader if snapshot is None else snapshot,
+        gw_state._hal_bridge._reader_state = (self.reader if snapshot is None else snapshot,
                                              time.monotonic() + (-3600.0 if stale else 3600.0))
 
     def prepare(self, index, tool, pocket):
@@ -284,7 +285,7 @@ class TestWhatIsNotKnown(_Guard):
             self.arrived(stale=True)
         self.each(change, "Tool change request unknown — HAL reader stale")
         # no snapshot ever arrived
-        self.each(lambda: setattr(gateway._hal_bridge, "_reader_state", None),
+        self.each(lambda: setattr(gw_state._hal_bridge, "_reader_state", None),
                   "Tool change request unknown — HAL reader stale")
 
     def test_one_snapshot_decides(self):
@@ -304,7 +305,7 @@ class TestWhatIsNotKnown(_Guard):
                 def seen(self, field):
                     taken.append(field)
                     if field == after:
-                        gateway._hal_bridge._reader_state = (b, time.monotonic() + 3600.0)
+                        gw_state._hal_bridge._reader_state = (b, time.monotonic() + 3600.0)
 
                 def get(self, field, default=None):
                     value = super().get(field, default)
@@ -346,7 +347,7 @@ class TestWhatIsNotKnown(_Guard):
             return stale if len(taken) == 1 else fresh
         # the live connection's "now" (admission stage 1: reader_current, never
         # the cached history a display reads)
-        with patch.object(gateway._hal_bridge, "reader_current", state):
+        with patch.object(gw_state._hal_bridge, "reader_current", state):
             self.assertEqual(gateway._write_admission_refusal(self.writer.conn_key, tool_table=True),
                              "Tool change request unknown — HAL reader stale")
         self.assertEqual(len(taken), 1, "one snapshot")
@@ -494,7 +495,7 @@ class TestTheWriterAfterTheNewReads(_Guard):
         self.lost(lambda: setattr(self.writer, "armed", False), NOT_ARMED)
 
     def test_unregistered(self):
-        self.lost(lambda: gateway._clients.pop(901, None), gateway.CONN_UNKNOWN)
+        self.lost(lambda: gw_state._clients.pop(901, None), gw_state.CONN_UNKNOWN)
 
     def test_a_start_claimed(self):
         self.lost(lambda: gateway._source_claims.append(gateway._StartClaim("mdi")),

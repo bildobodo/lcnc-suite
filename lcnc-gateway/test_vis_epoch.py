@@ -26,6 +26,7 @@ import anyio  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 import link_fixture  # noqa: E402
 import ws_fanout  # noqa: E402
 from test_ws_command_worker import _Harness, _decode  # noqa: E402
@@ -93,12 +94,12 @@ class TestOnTheRoute(unittest.TestCase):
 
     def test_the_reader_takes_an_integer_epoch_and_refuses_a_bool_or_negative(self):
         with TestClient(gateway.app) as client:
-            before = set(gateway._clients)
+            before = set(gw_state._clients)
             with client.websocket_connect("/ws") as ws:
                 ws.send_json({"cmd": "hello", "session": "ep", "resume_armed": False})
                 _status_frames(ws, 0.5)
-                cid = (set(gateway._clients) - before).pop()
-                c = gateway._clients[cid]
+                cid = (set(gw_state._clients) - before).pop()
+                c = gw_state._clients[cid]
                 ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 5})
                 _status_frames(ws, 0.5)
                 self.assertEqual((c.vis_epoch, c.hidden), (5, False))
@@ -148,13 +149,13 @@ class TestOnTheRoute(unittest.TestCase):
             self.addCleanup(lambda: hasattr(stat, "task_mode") and delattr(stat, "task_mode"))
         stat.task_mode = MANUAL
         with TestClient(gateway.app) as client:
-            before = set(gateway._clients)
+            before = set(gw_state._clients)
             with client.websocket_connect("/ws") as ws:
                 ws.send_json({"cmd": "hello", "session": "ep3", "resume_armed": False})
                 ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 1})
                 self.assertTrue(held.wait(10), "the status loop reached its viewer_init send")
-                cid = (set(gateway._clients) - before).pop()
-                c = gateway._clients[cid]
+                cid = (set(gw_state._clients) - before).pop()
+                c = gw_state._clients[cid]
                 # the page hides, the machine starts a program, the page shows
                 ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 2})
                 stat.task_mode = AUTO
@@ -200,12 +201,12 @@ class TestOnTheRoute(unittest.TestCase):
             self.addCleanup(lambda: hasattr(stat, "task_mode") and delattr(stat, "task_mode"))
         stat.task_mode = MANUAL
         with TestClient(gateway.app) as client:
-            before = set(gateway._clients)
+            before = set(gw_state._clients)
             with client.websocket_connect("/ws") as ws:
                 ws.send_json({"cmd": "hello", "session": "ep4", "resume_armed": False})
                 ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 1})
                 _status_frames(ws, 3.0, stop=lambda f: f.get("vis_epoch") == 1)
-                c = gateway._clients[(set(gateway._clients) - before).pop()]
+                c = gw_state._clients[(set(gw_state._clients) - before).pop()]
                 block.set()
                 self.assertTrue(in_poll.wait(5), "a poll read MANUAL and holds")
                 ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 2})

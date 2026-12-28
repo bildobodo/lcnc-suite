@@ -13,6 +13,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 import gateway
 import gw_link
+import gw_state
 import link_fixture
 from tool_io_fixture import READER_AT_REST, publish_reader
 from ws_fanout import ClientState
@@ -47,8 +48,8 @@ def armed_writer(testcase, *, tool_change=False) -> str:
     testcase.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), claims))
     client = ClientState(ip="test-writer", ws=no_socket(), armed=True)
     slot = -(id(client) % 1_000_000) - 1   # negative: never a real client id
-    gateway._clients[slot] = client
-    testcase.addCleanup(gateway._clients.pop, slot, None)
+    gw_state._clients[slot] = client
+    testcase.addCleanup(gw_state._clients.pop, slot, None)
     # an idle interpreter, read now (the admission polls the connection's
     # stat): on the TEST's connection — without one the admission answers
     # "Machine state unknown", which no writer test means (package 2b: this
@@ -66,7 +67,7 @@ def armed_writer(testcase, *, tool_change=False) -> str:
         # single reads) these pins over what it reads already
         inner = gateway._reader_get
         read = {**READER_AT_REST, "tool_change": tool_change}
-        state = gateway._hal_bridge.reader_state()
+        state = gw_state._hal_bridge.reader_state()
         publish_reader(testcase, gateway, {**(state[0] if state else {}), **read})
         for name, value in (("_reader_is_stale", lambda: False),
                             ("_reader_get", lambda f: read[f] if f in read else inner(f))):
