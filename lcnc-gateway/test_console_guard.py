@@ -405,7 +405,7 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
     #: the ledger's own lock, which never calls out and never takes _link_lock)
     ALLOWED = {"Link", "_link_changed", "first", "store", "_actions.apply"}
     #: who is told of every change of the Link, in this order (_link_tells)
-    TOLD = ["_session.clear", "_forget_the_program_folder", "_forget_the_tool_table", "_status_runtime.invalidate_var_file_path"]
+    TOLD = ["_session.clear", "_forget_the_program_folder", "_status_runtime.invalidate_var_file_path"]
 
     def setUp(self):
         self.tree = gateway_source.tree()
@@ -436,8 +436,7 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
         boot = [n.lineno for n in self.tree.body for c in ast.walk(n) if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
                 and isinstance(c, ast.Call) and ast.unparse(c.func) == "try_connect_lcnc"]
         self.assertTrue(boot and told[0].lineno < min(boot), (told[0].lineno, boot))
-        for forgets in ("_forget_the_program_folder", "_forget_the_tool_table"):
-            self.assertEqual(self._calls(self._of(forgets)), set())
+        self.assertEqual(self._calls(self._of("_forget_the_program_folder")), set())
         # session_caches: test_the_caches_own_steps_are_in_memory
         runtime = ast.parse((HERE / "status_runtime.py").read_text(), "status_runtime.py")
         forget = self._of("invalidate_var_file_path", runtime)

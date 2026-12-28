@@ -133,7 +133,8 @@ class _InstanceTells(NamedTuple):
     launcher: Callable[[], _session_bind.LauncherBinding]   # who started this process
     source: Callable[[], Any]           # the message source a new Link carries
     connected: Callable[[], None]       # a Link was published
-    changed: Callable[[], None]         # LinuxCNC's pid is another one (or gone)
+    let_go: Callable[[], None]          # the LinuxCNC there was is gone, or another one is there
+    changed: Callable[[], None]         # its pid is another one than at the last look (or none)
 
 
 _instance_told: Optional[_InstanceTells] = None
@@ -383,17 +384,20 @@ def check_lcnc_instance(seen: Any) -> bool:
         if not gw_link._instance_ended and seen is False:
             _on_instance_ended("instance check")
         return False
+    tells = _tells_of_the_instance()
     pid = seen
     if pid == _lcnc_pid:
         if pid is None and gw_link.current_link() is not None:
             print("[VINIT] check_lcnc_instance: PID=None but was connected, resetting", flush=True)
             gw_link._revoke_link("no LinuxCNC pid")
+            tells.let_go()
             return True
         return False
     # PID changed (appeared, disappeared, or different instance)
     old_pid = _lcnc_pid
     _lcnc_pid = pid
-    _tells_of_the_instance().changed()      # the WCS rows are seeded anew from the var file on the next poll
+    tells.let_go()
+    tells.changed()                         # the WCS rows are seeded anew from the var file on the next poll
     if pid is None:
         _trace.console(f"[VINIT] check_lcnc_instance: PID gone (was {old_pid}), disconnecting")
         gw_link._revoke_link("the LinuxCNC pid is gone")

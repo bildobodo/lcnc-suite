@@ -3366,23 +3366,22 @@ def _forget_the_program_folder() -> None:
 
 
 def _forget_the_tool_table() -> None:
-    """Another connection: the INI may name another table, or have changed."""
+    """Another LinuxCNC: the INI may name another table, or have changed. Not
+    at every change of the connection — who asks next reads the INI again."""
     global _tool_tbl_path, _tool_tbl_ini
     _tool_tbl_path = _tool_tbl_ini = None
 
 
 # What belongs to a Link: the session caches read through it (INI config,
 # payload bounds, kins declaration, kins-mode commands, the homing / jog
-# switches, the viewer init, the proven offset records), the program folder,
-# the tool table's and the parameter file's path. Forgotten with every change of the Link, and
+# switches, the viewer init, the proven offset records), the program folder and
+# the parameter file's path. Forgotten with every change of the Link, and
 # filled only through _owned_store (Codex R360 VM-I08: an old reader published
 # its result into the new Link's caches).
-gw_link._link_tells(gw_facts._session.clear, _forget_the_program_folder, _forget_the_tool_table,
-                    _status_runtime.invalidate_var_file_path)
-gw_instance._instance_tells(gw_instance._InstanceTells(launcher=lambda: _launcher_bind,
-                               source=lambda: _message_source,
-                               connected=lambda: _status_runtime.reset_warn_flags(),
-                               changed=lambda: _status_runtime.invalidate_wcs_mtime()))
+gw_link._link_tells(gw_facts._session.clear, _forget_the_program_folder, _status_runtime.invalidate_var_file_path)
+gw_instance._instance_tells(gw_instance._InstanceTells(
+    launcher=lambda: _launcher_bind, source=lambda: _message_source, let_go=_forget_the_tool_table,
+    connected=lambda: _status_runtime.reset_warn_flags(), changed=lambda: _status_runtime.invalidate_wcs_mtime()))
 
 # Best-effort connection at startup (gateway still runs if LinuxCNC isn't up yet)
 _trace.emit("boot.lcnc_connect_start")

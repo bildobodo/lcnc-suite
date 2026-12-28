@@ -21,6 +21,8 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
+import pytest
+
 import fake_linuxcnc
 
 fake_linuxcnc.install()
@@ -1949,9 +1951,10 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_another_connection_asks_the_ini_for_its_tool_table(tmp_path, monkeypatch):
-    """The path is kept while the connection stands; a changed INI counts from
-    the next change of the connection on."""
+@pytest.mark.parametrize("found, seen", [(11, 12), (11, None), (None, None)])
+def test_another_linuxcnc_asks_the_ini_for_its_tool_table(tmp_path, monkeypatch, found, seen):
+    """The path is kept while LinuxCNC is the same, through a connection lost
+    and made anew too; a changed INI counts once it is another one, or gone."""
     now = ["a.tbl"]
     for name in ("a.tbl", "b.tbl"):
         (tmp_path / name).write_text("")
@@ -1962,7 +1965,13 @@ def test_another_connection_asks_the_ini_for_its_tool_table(tmp_path, monkeypatc
     now[0] = "b.tbl"
     assert gateway.get_tool_tbl_path() == str(tmp_path / "a.tbl")
     gw_link._revoke_link("a test")
+    assert gateway.get_tool_tbl_path() == str(tmp_path / "a.tbl")
+    link_fixture.publish(_ModeStat(linuxcnc.MODE_MANUAL))
+    assert gateway.get_tool_tbl_path() == str(tmp_path / "a.tbl")
+    with link_fixture.replaced(_lcnc_pid=found, _hal_disconnect=lambda: None):
+        assert gw_instance.check_lcnc_instance(seen)
     assert gateway.get_tool_tbl_path() == str(tmp_path / "b.tbl")
+    link_fixture.swap_connection(None)
 
 
 def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
@@ -1974,7 +1983,8 @@ def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
     import conftest
     import session_caches
     assert gw_link._on_link_change == (gw_facts._session.clear, gateway._forget_the_program_folder,
-                                       gateway._forget_the_tool_table, gateway._status_runtime.invalidate_var_file_path)
+                                       gateway._status_runtime.invalidate_var_file_path)
+    assert gw_instance._instance_told.let_go is gateway._forget_the_tool_table
     for forgets in ("_forget_the_program_folder", "_forget_the_tool_table"):
         body = ast.parse(gateway_source.source_of(forgets)).body[0]
         named = {name for node in ast.walk(body) if isinstance(node, ast.Global) for name in node.names}
