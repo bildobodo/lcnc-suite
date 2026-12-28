@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { gatewayText } from "../scripts/gatewayText";
 import type { SimSweepView } from "./simPanelStore";
 import { claimOf, CONSEQUENCE, pageCheck, startAction, startHoldKey, startLines, startTitle, startWhyWords,
          type PageCheckInputs, type StartAsk } from "./startCheck";
@@ -130,7 +131,7 @@ describe("the gateway's whys in the operator's words (≤ 60)", () => {
     expect(startWhyWords("controller coordinate state not read")).toBe("Controller coordinate state not read");
     expect(startWhyWords("toolsetter inputs cannot be confirmed before start")).toBe("Toolsetter inputs cannot be confirmed before start");
   });
-  const gw = readFileSync(fileURLToPath(new URL("../../lcnc-gateway/gateway.py", import.meta.url)), "utf8");
+  const gw = gatewayText();
   // F-G5X's coordinate reasons, VERBATIM (≤ 60): every literal its START term
   // can give — coord_basis.basis_reason / publication_refusal, the unproven
   // rotation, the gateway's _coord_basis_unconfirmed(_now) — and its finding

@@ -80,3 +80,17 @@ describe("every TypeScript file is type-checked by some project", () => {
     expect(refs).toEqual(["./tsconfig.app.json", "./tsconfig.node.json", "./tsconfig.test.json"]);
   });
 });
+
+// A name moves between gateway.py and its parts (gw_*.py): who reads one file
+// of them alone finds it gone after the next move.
+describe("the gateway is read as one text", () => {
+  it("through scripts/gatewayText.ts, in no test by hand", () => {
+    const alone = /(?:readFileSync|open)\([^\n]*(?:gateway|gw_[a-z]+)\.py\b/;
+    const hand = [...walk(join(ROOT, "src")), ...walk(join(ROOT, "e2e")), ...walk(join(ROOT, "scripts"))]
+      .filter((f) => /\.(?:ts|mjs)$/.test(f) && !f.endsWith("tsconfigCoverage.test.ts") && alone.test(readFileSync(f, "utf8")))
+      .map((f) => relative(ROOT, f));
+    expect(hand).toEqual([]);
+    expect(alone.test('readFileSync(new URL("../../lcnc-gateway/gateway.py", import.meta.url))')).toBe(true);
+    expect(alone.test("readFileSync(`${GATEWAY}/gateway.py`, 'utf8')")).toBe(true);
+  });
+});

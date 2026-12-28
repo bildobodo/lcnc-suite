@@ -4,8 +4,8 @@
 // words as the file's own cause (TF-2, plan v3 §3). Node-side: it asks Python.
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { gatewayText } from "../scripts/gatewayText";
 import { LOAD_OUTDATED } from "./toolLoad";
 import { LOAD_UNKNOWN } from "./toolTableRead";
 
@@ -24,7 +24,7 @@ print(json.dumps(sorted(tool_proof.LOAD_UNKNOWN)))`;
 // source (importing the gateway would bind the live controller)
 describe("the words of an outdated comparison", () => {
   it("are the gateway's", () => {
-    const src = readFileSync(`${GATEWAY}/gateway.py`, "utf8");
+    const src = gatewayText();
     const gw = ["OTHER", "FILE_CHANGED", "MEMORY_CHANGED", "REMOVED_CHANGED"]
       .map(k => new RegExp(`^TOOL_LOAD_${k} = "([^"]+)"$`, "m").exec(src)?.[1]);
     const py = `import sys, json; sys.path.insert(0, ${JSON.stringify(GATEWAY)}); import tool_proof

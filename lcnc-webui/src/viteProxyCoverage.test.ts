@@ -8,8 +8,9 @@
 // mock, so none of them could see it. This test ties the two lists together.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
+import { gatewayText } from "../scripts/gatewayText";
 
-const gateway = readFileSync(new URL("../../lcnc-gateway/gateway.py", import.meta.url), "utf8");
+const gateway = gatewayText();
 const vite = readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8");
 
 /** Gateway HTTP routes, by their first path segment. */
