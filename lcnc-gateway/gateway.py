@@ -1139,7 +1139,24 @@ def _live_kins_frame_of(st):
     return [float(v) for v in f] if all(v is not None for v in f) else None
 
 
-_bulk = _bulk_mod.BulkPipeline(
+#: The parse pipeline and the status runtime: each made ONCE, below, before
+#: the first connect (test_console_guard) — with what they ask of the parts
+#: above —, and the same object for every part from then on.
+_bulk: _bulk_mod.BulkPipeline
+_status_runtime: _status_runtime_mod.StatusRuntime
+
+
+def _the_bulk_is(made: _bulk_mod.BulkPipeline) -> None:
+    global _bulk
+    _bulk = made
+
+
+def _the_runtime_is(made: _status_runtime_mod.StatusRuntime) -> None:
+    global _status_runtime
+    _status_runtime = made
+
+
+_the_bulk_is(_bulk_mod.BulkPipeline(
     get_stat=lambda: gw_link._stat_now(),
     get_machine_units=lambda: gw_machine.get_machine_units(),
     build_wcs_rotation_patches=lambda: _build_wcs_rotation_patches(),
@@ -1157,7 +1174,7 @@ _bulk = _bulk_mod.BulkPipeline(
     get_run_basis=lambda: _run_basis,
     # the coordinate basis known unconfirmed (start message, Codex R507)
     get_coord_basis_unconfirmed=lambda: _coord_basis_unconfirmed(),
-)
+))
 
 
 _status_tick_stats = gw_state._ws_fanout.tick_stats
@@ -3301,7 +3318,7 @@ async def _in_settings_write(fn: Callable[..., Any], *args: Any) -> Any:
 # Injected deps are late-bound lambdas: STAT/ERR/_fb_scale rebind on reconnect /
 # settings change, and load_tool_library is defined further down this module.
 # Legacy names rebind to bound methods so the ~100 call sites read unchanged.
-_status_runtime = _status_runtime_mod.StatusRuntime(
+_the_runtime_is(_status_runtime_mod.StatusRuntime(
     get_stat=lambda: gw_link._stat_now(),
     get_err=lambda: gw_link._err_now(),
     reader_get=gw_state._hal_bridge.reader_get,
@@ -3340,7 +3357,7 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     load_record_path=os.path.join(lcnc_paths.resolve()[0], LOAD_RECORD_NAME),
     # the program identity's first part (P2b-F1-1): this process's epoch
     epoch=gw_state._TRIP_EPOCH,
-)
+))
 # run from line's open spindle looks behind each poll, in its thread (3b-2 C)
 _status_runtime.on_poll = lambda stat: _rfl_spindle_seen(stat)
 normalize_homed = _status_runtime.normalize_homed
@@ -5450,7 +5467,7 @@ def _start_snapshot(stat) -> Dict[str, Any]:
         tool, getattr(stat, "tool_table", None), getattr(stat, "tool_offset", None))
     return {"g5x_index": getattr(stat, "g5x_index", None), "g5x_offset": vec("g5x_offset"),
             "g92_offset": vec("g92_offset"), "rotation_xy": getattr(stat, "rotation_xy", None),
-            "wcs_table": [row.copy() for row in _wcs_cache],
+            "wcs_table": [row.copy() for row in _status_runtime.wcs_cache],
             "tool_number": tool, "tool_diameter": diameter, "tool_length": length,
             "tool_table_z": table_z, "tool_offset": vec("tool_offset"),
             "rotary": rotary_seed_values(getattr(stat, "axis_mask", 0) or 0,
