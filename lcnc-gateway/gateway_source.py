@@ -18,7 +18,7 @@ from __future__ import annotations
 import ast
 import bisect
 from pathlib import Path
-from typing import Dict, Iterator, List, NamedTuple, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple, Union
 
 HERE = Path(__file__).resolve().parent
 ROOT_PART = "gateway.py"
@@ -127,7 +127,7 @@ class _Part:
                     isinstance(x, ast.Constant) and isinstance(x.value, str) and self._module(x.value) for x in n.args):
                 self._fault(n, "a part imported by its name in a string")
         for n in inner:
-            within = getattr(n, "body")  # a lambda's is one expression
+            within: Any = n.body  # type: ignore[attr-defined]  # a lambda's is one expression
             body = ast.Module(body=within if isinstance(within, list) else [ast.Expr(within)], type_ignores=[])
             holder = _Scope(n, body)
             self._look(holder, here)
@@ -143,6 +143,10 @@ class _Scope(ast.AST):
     def __init__(self, fn: ast.AST, body: ast.Module) -> None:
         super().__init__()
         self.body, self.args, self.lineno = body, fn.args, getattr(fn, "lineno", 1)  # type: ignore[attr-defined]
+
+
+def _word(n: Union[ast.Name, ast.Attribute, ast.alias]) -> str:
+    return n.id if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else n.name
 
 
 def _called(n: ast.Call) -> Optional[str]:
@@ -261,6 +265,8 @@ class Joined:
                 if part not in owners.get(use.attr, []):
                     out.append(f"{name}:{use.lineno}: {part} defines no `{use.attr}`")
             for fn in ast.walk(p.tree):
+                if name != ROOT_PART and isinstance(fn, (ast.Name, ast.Attribute, ast.alias)) and _word(fn) in ("FastAPI", "APIRouter"):
+                    out.append(f"{name}: a route outside gateway.py, where the page's tests read them (viteProxyCoverage.test.ts)")
                 if isinstance(fn, ast.Global):
                     out += [f"{name}:{fn.lineno}: `global {g}`, whose value is not here"
                             for g in fn.names if g not in p.defs]

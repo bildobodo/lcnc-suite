@@ -92,6 +92,12 @@ class TestAPartMoved(unittest.TestCase):
             faults = joined(gateway="import gw_core\nLIMIT2 = 1\n", gw_core="def set_it():\n    global LIMIT2\n    LIMIT2 = 2\n").faults()
         self.assertEqual(faults, ["gw_core.py:2: `global LIMIT2`, whose value is not here"])
 
+    def test_a_route_stays_where_the_pages_tests_read_it(self):
+        for line in ("from fastapi import APIRouter\nr = APIRouter()\n", "import fastapi\nr = fastapi.APIRouter()\n"):
+            with self.subTest(line), layers("gw_core.py"):
+                self.assertTrue([f for f in joined(gateway="import gw_core\nx = gw_core.r\n", gw_core=line).faults()
+                                 if "a route outside gateway.py" in f])
+
     def test_a_part_uses_only_what_stands_below_it(self):
         """Codex R858: red however small the ring is."""
         up = dict(gateway="import gw_low\nimport gw_high\na = gw_high.h()\n", gw_low="import gw_high\ndef l():\n    return gw_high.h()\n",

@@ -769,6 +769,36 @@ Evidence is bound statically in this step (the named file holds the title);
 whether it ran and passed is the coverage of a run (step 5c, "The coverage of a
 run": the merge gate's `coverage` step).
 
+## Taking the gateway apart (refactoring R0; Codex R857 / R858)
+
+A part of the gateway is a file `lcnc-gateway/gw_*.py`, listed bottom-up in
+`gateway_source.LAYERS`; `gateway.py` stays the edge on top (the app, its
+routes, the lifespan). A part is used as `gw_part.name`, never `from gw_part
+import name`: such a copy is what a test's replacement does not reach.
+
+- **`lcnc-gateway/gateway_source.py`** — ONE view of the source: every part
+  joined into one text, each where its first import runs it, `gw_part.name`
+  written as `name`. A guard that reads the gateway's source reads it here
+  (`text()`, `tree()`), never `gateway.py` by its path: a moved function would
+  leave its sight without a word. `faults()` is empty or says why the view or
+  the hierarchy does not hold (an import from above, a name in two parts, a
+  part not in LAYERS, a `global` away from its value, a route in a part).
+- **`scripts/gateway_deps.py`** — the names as a graph, and the knot: the
+  names that hang together once every value lives with the functions that
+  rebind it. `test_gateway_move.py` pins the numbers; they only become
+  smaller, and a smaller one is written down there.
+- **`scripts/gateway_move.py`** — `move <part.py> <name…>` moves, `proof
+  <base>` compares before and after: no statement changed, the order at the
+  import kept, no default taken from a value that changes later, and every
+  test that still replaces a name at its old place.
+- **The tests' side** — `conftest._Held`: a name SET on a gateway part that
+  does not have it raises. `test_gateway_move.py` runs the real guards on the
+  real source with the command lock moved out, then with something wrong put
+  beside it in either file.
+
+What the tools do not see: a container changed in place, a function handed
+over as a value, a name inside a string.
+
 ## Scoped-CSS / design-token linter
 
 `npm run lint:css` (= `python3 scripts/audit-scoped-css.py`) scans every

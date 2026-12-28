@@ -19,6 +19,7 @@ from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import side_read  # noqa: E402
 import gateway_util  # noqa: E402
 import command_policy  # noqa: E402
@@ -1106,7 +1107,7 @@ class TestAStoppedAngleProbe(_Base):
         self.assertEqual((list(gateway._err_notices), gateway._probe_turn), ([], None))
 
     def test_the_poller_asks_after_every_poll(self):
-        text = Path(gateway.__file__).read_text()
+        text = gateway_source.text()
         poller = text[text.index("st, status_dict = await loop.run_in_executor(_poll_pool, _poll_and_serialize)"):]
         # the only way past it is a poll of a connection that is no longer
         # the one (a dropped cycle), and it stands outside every condition
