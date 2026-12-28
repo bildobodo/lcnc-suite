@@ -69,6 +69,63 @@ class TestPreviewContract(unittest.TestCase):
         self.assertGreater(b.grid_version, 0)
 
 
+class TestTheWritesFromOutside(unittest.TestCase):
+    """What the gateway's commands and its poller change here goes through
+    one operation each (refactoring R2)."""
+
+    def setUp(self):
+        self.b = _pipeline()
+
+    def test_a_reparse_asked_for_without_a_reason_keeps_the_one_said(self):
+        self.b.ask_reparse("rotary:A")
+        self.b.ask_reparse()
+        self.assertEqual((self.b.reparse_pending, self.b.reparse_pending_reason), (True, "rotary:A"))
+        self.b.no_reparse()
+        self.assertEqual((self.b.reparse_pending, self.b.reparse_pending_reason), (False, "rotary:A"))
+
+    def test_another_program_ends_only_what_a_discarded_parse_asked(self):
+        for reason, after in (("discarded:g5x", (False, None)), ("file", (True, "file")), (None, (True, None))):
+            with self.subTest(reason):
+                self.b.reparse_pending, self.b.reparse_pending_reason = True, reason
+                self.b.no_reparse_of_a_discarded()
+                self.assertEqual((self.b.reparse_pending, self.b.reparse_pending_reason), after)
+
+    def test_a_failed_attempt_is_tried_once_more(self):
+        with mock.patch.object(bulk_pipeline._trace, "emit") as said:
+            self.b.try_the_failed_again()
+            said.assert_not_called()
+            self.b.failed_attempt = {"job": 7}
+            self.b.try_the_failed_again()
+        self.assertIsNone(self.b.failed_attempt)
+        said.assert_called_once_with("gcode.failed_attempt_cleared", why="operator", job=7)
+
+    def test_a_file_that_is_not_there_leaves_what_is_shown(self):
+        for read, data, version, shown in (
+                (lambda got: self.b.surface_read(got), "surface", "surface_version", "surface_initialized"),
+                (lambda got: self.b.grid_read(got, 4), "grid", "grid_version", "grid_initialized")):
+            with self.subTest(data):
+                was = getattr(self.b, version)
+                read(({"a": 1}, b"a"))
+                self.assertEqual((getattr(self.b, version), getattr(self.b, shown)), (was + 1, True))
+                read(None)
+                self.assertEqual((getattr(self.b, data + "_pending"), getattr(self.b, data + "_bytes"),
+                                  getattr(self.b, version)), ({"a": 1}, b"a", was + 1))
+        self.assertEqual(self.b.last_comp_hal_ver, 4)
+        self.b.surface_is_another()
+        self.assertEqual((self.b.surface_initialized, self.b.surface_bytes), (False, b"a"))
+
+    def test_an_answered_unload_forgets_the_publication(self):
+        names = ("preview_pending", "preview_bytes", "preview_bytes_gz", "preview_served", "published_program",
+                 "published_source", "last_file", "last_mtime")
+        for name in names:
+            setattr(self.b, name, "old")
+        self.b.published_ctx = {"file": "/a.ngc"}
+        was = self.b.preview_version
+        self.b.forget_the_publication()
+        self.assertEqual([getattr(self.b, n) for n in names], [None] * len(names))
+        self.assertEqual((self.b.preview_version, self.b.published_ctx), (was + 1, {"file": "/a.ngc"}))
+
+
 class TestSchemaStampRecording(unittest.TestCase):
     """The published payload's wire-format stamp (P1) is parsed from the
     worker's `__SCHEMA__` stderr line — the stdout payload is passthrough

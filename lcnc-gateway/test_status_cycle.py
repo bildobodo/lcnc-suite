@@ -20,6 +20,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import cycle_parts  # noqa: E402
 import side_read  # noqa: E402
+import bulk_pipeline  # noqa: E402
 import gateway  # noqa: E402
 import status_runtime  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
@@ -134,11 +135,15 @@ class TestTheMessages(unittest.TestCase):
 class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self):
-        self.b = SimpleNamespace(surface_pending=["old"], surface_bytes=b"old", surface_version=3,
-                                 surface_initialized=False, caches_ini=None, grid_pending=["g"], grid_bytes=b"g",
-                                 grid_version=5, grid_initialized=True, last_comp_hal_ver=1,
-                                 read_probe_results_file=lambda _ini: [object()],
-                                 read_comp_grid_file=lambda _ini: {"z": object()})
+        self.b = bulk_pipeline.BulkPipeline(get_stat=lambda: None, get_machine_units=lambda: "mm",
+                                            build_wcs_rotation_patches=dict)
+        for name, value in dict(surface_pending=["old"], surface_bytes=b"old", surface_version=3,
+                                surface_initialized=False, caches_ini=None, grid_pending=["g"], grid_bytes=b"g",
+                                grid_version=5, grid_initialized=True, last_comp_hal_ver=1,
+                                read_probe_results_file=lambda _ini: [object()],
+                                read_comp_grid_file=lambda _ini: {"z": object()}).items():
+            self.assertTrue(hasattr(self.b, name), name)
+            setattr(self.b, name, value)
         p = patch.object(gateway, "_bulk", self.b)
         p.start()
         self.addCleanup(p.stop)

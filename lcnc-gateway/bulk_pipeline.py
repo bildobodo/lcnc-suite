@@ -810,6 +810,69 @@ class BulkPipeline:
         self.rotary_check_prev = None
         self.wcsoff_check_prev = None
 
+    def forget_the_publication(self) -> None:
+        """An unload was answered: the payload goes and the version rises, so
+        every client's status loop sends an empty viewer_gcode in the next
+        cycle. The rest goes with clear_preview, once the interpreter shows
+        no file."""
+        self.preview_pending = None
+        self.preview_bytes = None
+        self.preview_bytes_gz = None
+        self.preview_served = None
+        self.published_program = None
+        self.published_source = None
+        self.preview_version += 1
+        self.last_file = None
+        self.last_mtime = None
+
+    def ask_reparse(self, reason: Optional[str] = None) -> None:
+        """A parse is wanted, now or when the running one has ended. Without
+        a reason the one said before stays."""
+        self.reparse_pending = True
+        if reason is not None:
+            self.reparse_pending_reason = reason
+
+    def no_reparse(self) -> None:
+        """None is wanted any more (an unload)."""
+        self.reparse_pending = False
+
+    def no_reparse_of_a_discarded(self) -> None:
+        """Another program comes: what the old one's discarded parse asked
+        for is over; its own file edge is a load."""
+        if str(self.reparse_pending_reason or "").startswith("discarded:"):
+            self.reparse_pending, self.reparse_pending_reason = False, None
+
+    def try_the_failed_again(self) -> None:
+        """A failed attempt holds the edge no longer (M1)."""
+        if self.failed_attempt is not None:
+            _trace.emit("gcode.failed_attempt_cleared", why="operator", job=self.failed_attempt.get("job"))
+            self.failed_attempt = None
+
+    def unload_is(self, under_way: bool) -> None:
+        """Under way until the status shows no file, or it failed."""
+        self.unloading = under_way
+
+    def surface_is_another(self) -> None:
+        """A scan has ended: its file is read by the next cycle."""
+        self.surface_initialized = False
+
+    def surface_read(self, got: Optional[Tuple[Any, bytes]]) -> None:
+        """The scan's file was read; None: there is none, the one shown stays."""
+        if got:
+            self.surface_pending, self.surface_bytes = got
+            self.surface_version += 1
+        self.surface_initialized = True
+
+    def grid_read(self, got: Optional[Tuple[Any, bytes]], hal_ver: Any) -> None:
+        """The compensation's grid of `hal_ver` was read; None: none there."""
+        if got:
+            self.grid_pending, self.grid_bytes = got
+            self.grid_version += 1
+            print(f"[COMP] publish v={self.grid_version} trigger={'hal' if self.grid_initialized else 'init'} "
+                  f"hal_ver={hal_ver} bytes={len(got[1])}B", flush=True)
+        self.last_comp_hal_ver = hal_ver
+        self.grid_initialized = True
+
     def invalidate_caches_for_ini(self, cur_ini: Optional[str]) -> None:
         """INI-change invalidation (issue #29): if the active INI changed under
         a persistent gateway, the surface/comp caches hold the previous

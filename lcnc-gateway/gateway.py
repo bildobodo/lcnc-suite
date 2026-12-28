@@ -2759,33 +2759,14 @@ def _take_messages(raw_errs: Any) -> Tuple[List[Any], Dict[str, float]]:
 
 def _surface_step() -> None:
     """The surface scan's data for the clients, and what an INI change voids."""
-    # INI-change invalidation (issue #29): if the active INI changed
-    # under a persistent gateway, the surface/comp caches hold the
-    # previous config's data. Reset the init flags + clear pending/bytes
-    # and bump versions so clients refetch — the init blocks below then
-    # reload from the new config's result files (or stay empty).
     _cur_ini = getattr(_stat_now(), "ini_filename", None)
-    if _cur_ini and _bulk.caches_ini is not None and _bulk.caches_ini != _cur_ini:
-        _bulk.surface_initialized = False
-        _bulk.grid_initialized = False
-        _bulk.surface_pending = None
-        _bulk.surface_bytes = None
-        _bulk.grid_pending = None
-        _bulk.grid_bytes = None
-        _bulk.surface_version += 1
-        _bulk.grid_version += 1
-        _trace.emit("cache.ini_changed_invalidated", old=_bulk.caches_ini, new=_cur_ini)
-    if _cur_ini:
-        _bulk.caches_ini = _cur_ini
+    _bulk.invalidate_caches_for_ini(_cur_ini)
 
     # the file there is at the first connect, then each finished scan's
     if not _bulk.surface_initialized and _cur_ini:
         got = _look(_surface_side, _surface_key(_cur_ini))
         if got.ready:
-            if got.value:
-                _bulk.surface_pending, _bulk.surface_bytes = got.value
-                _bulk.surface_version += 1
-            _bulk.surface_initialized = True
+            _bulk.surface_read(got.value)
 
 
 _surface_scans = 0      # finished scans: each one's file is another
@@ -3001,7 +2982,7 @@ def _surface_scan_ended() -> None:
     of that — the compensation hears of it."""
     global _surface_scans
     _surface_scans += 1
-    _bulk.surface_initialized = False
+    _bulk.surface_is_another()
     # the scan's own connection, taken before anything waits (stage 3a)
     register_bg_task(asyncio.create_task(_comp_reload(current_link())))
 
@@ -3043,13 +3024,7 @@ def _comp_grid_step(st: Any) -> None:
     got = _look(_grid_side, (ini, lk.seq if lk is not None else None, ver))
     if not got.ready:
         return
-    if got.value:
-        _bulk.grid_pending, _bulk.grid_bytes = got.value
-        _bulk.grid_version += 1
-        print(f"[COMP] publish v={_bulk.grid_version} trigger={'hal' if _bulk.grid_initialized else 'init'} "
-              f"hal_ver={ver} bytes={len(got.value[1])}B", flush=True)
-    _bulk.last_comp_hal_ver = ver
-    _bulk.grid_initialized = True
+    _bulk.grid_read(got.value, ver)
 
 
 def _map_facts_of(asked: Tuple[str, Optional[int], int]) -> Optional[dict]:
@@ -3325,8 +3300,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
     ):
         _trace.emit("gcode.inflight_doomed", reason=_doom,
                     seed=_bulk.inflight.get("rotary_seed"), live=st.rotary_abc)
-        _bulk.reparse_pending = True
-        _bulk.reparse_pending_reason = _doom
+        _bulk.ask_reparse(_doom)
         _bulk.cancel_inflight(_doom)
     elif (
         # P2b-3: a running parse of an older generation — an input
@@ -3340,8 +3314,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         and inflight_outdated(_bulk.inflight.get("gen"), _calc_gen.snapshot())
     ):
         if _calc_gen.snapshot()[0] == _bulk.inflight["gen"][0]:
-            _bulk.reparse_pending = True
-            _bulk.reparse_pending_reason = f"discarded:{_calc_gen.last_why() or 'input'}"
+            _bulk.ask_reparse(f"discarded:{_calc_gen.last_why() or 'input'}")
         _bulk.cancel_inflight("generation")
     elif (
         # A pinned (mid-run) parse whose run has ended (operator
@@ -3383,8 +3356,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         _bulk.rotary_check_prev = st.rotary_abc
         _bulk.wcsoff_check_prev = _wflat
         if _stale:
-            _bulk.reparse_pending = True
-            _bulk.reparse_pending_reason = _stale
+            _bulk.ask_reparse(_stale)
             _bulk.cancel_inflight(_stale)
     elif (
         # Schema edge (P1): the published payload's wire-format stamp
@@ -3591,7 +3563,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         _calc_gen.new_program("unload")   # P2b-3: a late parse end publishes nothing
         _bulk.cancel_inflight("unload")
         _bulk.clear_preview()
-        _bulk.reparse_pending = False
+        _bulk.no_reparse()
     return file_changed, _now
 
 
@@ -3877,7 +3849,7 @@ async def _status_poller():
                 # the idle transition opens a drift decision (P2b-2)
                 _dd_idle_edge(st.interp_state == linuxcnc.INTERP_IDLE)
                 if _bulk.unloading and not st.active_file:
-                    _bulk.unloading = False   # the unload settled (P2b-3)
+                    _bulk.unload_is(False)   # the unload settled (P2b-3)
             with _PARTS.part("preview"):
                 file_changed, _now = _preview_step(st)
                 # the wait for the active program's own preview, named (P2b-F1-3)
@@ -6650,12 +6622,11 @@ def _program_began(why: str, load: Optional[str] = None,
     if why == "load":
         # a new program: a discard of the old one's parse asks for nothing
         # more — its file edge is a real load (Codex R446 MT-I28)
-        if str(_bulk.reparse_pending_reason or "").startswith("discarded:"):
-            _bulk.reparse_pending, _bulk.reparse_pending_reason = False, None
+        _bulk.no_reparse_of_a_discarded()
     # the status names the unloaded program until the unload settles: no
     # parse of it may start in that gap (native p2b at 934ca971: the file
     # edge restarted the cancelled load parse as job 2)
-    _bulk.unloading = why == "unload"
+    _bulk.unload_is(why == "unload")
     _actions.wrote_file(_current_action.get(), why)
     if load is not None:
         # the load context with its own identity, before the open (P2b-F1-1)
@@ -16443,8 +16414,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # edge sees the path and the mtime only, which an edit can
             # keep. A parse already running checks its own text.
             if not _bulk.refresh_running:
-                _bulk.reparse_pending = True
-                _bulk.reparse_pending_reason = "file"
+                _bulk.ask_reparse("file")
                 _trace.emit("gcode.reparse_requested", by="auto_run", why="text changed on disk")
             return {"ok": False, "error": "Program changed on disk — wait for the preview"}
         identity = (prog.loaded, source)
@@ -17018,13 +16988,13 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             rc_abort = await _cmd_blocking(link(), op(linuxcnc.command.abort),
                                            admit=_interp_idle_refusal, began=unload_began)
             _bulk.cancel_inflight("unload")
-            _bulk.reparse_pending = False
+            _bulk.no_reparse()
             rc_reset = await _cmd_blocking(link(), op(linuxcnc.command.reset_interpreter))
             if _cmd_rc_failed(rc_abort) or _cmd_rc_failed(rc_reset):
                 # Refused or unanswered: the old program may still be
                 # open — named unconfirmed, never loaded (Codex R19).
                 _status_runtime.program.abandon_change("the unload was refused")
-                _bulk.unloading = False
+                _bulk.unload_is(False)
                 return {"ok": False, "error": "LinuxCNC did not unload the program"}
             _status_runtime.program.request_unload()
         except BaseException:
@@ -17033,7 +17003,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # first write, nothing was on its way: the program stays loaded.
             if went_out:
                 _status_runtime.program.abandon_change("the unload was cut short")
-                _bulk.unloading = False
+                _bulk.unload_is(False)
             raise
         return {"ok": True}
 
@@ -17133,11 +17103,8 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         # was swallowed whenever a parse was already in flight (its
         # completion rewrote them — replied ok, nothing respawned), and
         # it also made the poller's unload branch unreachable.
-        _bulk.reparse_pending = True
-        if _bulk.failed_attempt is not None:
-            # the operator asks: a failed attempt is tried once more (M1)
-            _trace.emit("gcode.failed_attempt_cleared", why="operator", job=_bulk.failed_attempt.get("job"))
-            _bulk.failed_attempt = None
+        _bulk.ask_reparse()
+        _bulk.try_the_failed_again()      # the operator asks
         _trace.emit("gcode.reparse_requested",
                     deferred=bool(_bulk.refresh_running))
         if _bulk.refresh_running:
@@ -23143,18 +23110,8 @@ async def _execute_client_command(client_id: int, client, ws: Optional[WebSocket
     else:
         if msg.get("cmd") == "unload_file" and reply.get("ok"):
             # reset_interpreter doesn't clear stat.file, so the shared
-            # poller's file-change edge won't fire. Clear the shared
-            # cache and bump the version so every client's status_loop
-            # sends an empty viewer_gcode on the next cycle.
-            _bulk.preview_pending = None
-            _bulk.preview_bytes = None
-            _bulk.preview_bytes_gz = None
-            _bulk.preview_served = None
-            _bulk.published_program = None
-            _bulk.published_source = None
-            _bulk.preview_version += 1
-            _bulk.last_file = None
-            _bulk.last_mtime = None
+            # poller's file-change edge won't fire.
+            _bulk.forget_the_publication()
     _client_reply(client, {"type": "reply", "cmd": msg.get("cmd"), **_echo, **reply})
 
 
