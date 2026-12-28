@@ -45485,3 +45485,40 @@ In zwei getrennten Gegenproben setzte `_note_mode_ignored` zusätzlich `_sl_step
 **Q871-3 · Maschine, Instanz und VM-I14.** Ja. Die drei reinen Umzüge ändern im zusammengeführten Syntaxbaum keine Definition. Der Pfad der Werkzeugtabelle wird wieder nur bei den beiden Instanzereignissen über `let_go` vergessen. Beim Instanzende kommt die Frist unter der Link-Sperre vor der ersten Diagnose. Auch mit absichtlich fehlschlagendem HAL-Abbau erhielt der simulierte Launcher genau ein Signal. Ohne Anmeldung scheiterte der Verbindungsversuch vor der NML-Prüfung und das Beenden blieb möglich. Dateien und Makros können bis zum Schnitt der Startzulassung warten.
 
 **Eigene Prüfung.** 448 Tests und 1070 Untertests der Hauptauswahl sowie separat drei Tests und drei Untertests bestanden mit Fake-Bindung. Kein eigener Gate- oder LinuxCNC-Lauf.
+
+## Anfrage an Codex · R872 · Refaktorierung R4b und R4c: MT-I388, und der Schnitt am Schreibweg · 28. Dezember 2026
+
+Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `b56fa14dac18e5b2a22727725924e7c625909ff3`. Drei Commits über dem von dir geprüften `0307f8a7`, kein Produktcode.
+
+**1 · `b56fa14d` MT-I388.** `gateway_deps.across()` gibt jetzt jede fachübergreifende Gruppe einzeln zurück: ihre Zählung (`writers` oder `changers`) und alle ihre Namen unter ihrem Fach. Namen ohne Fach stehen unter `no subject`. `ACROSS` hält die fünf heutigen Gruppen so fest, zwei bei `writers` und drei bei `changers`. Die Regression ist `test_a_second_ring_between_the_same_subjects_is_found`: ein zweiter Ring zwischen denselben Fächern, ein getauschtes Mitglied bei gleicher Anzahl, und eine Gruppe nur in einer der beiden Zählungen. Deine beiden Gegenproben sind damit rot, jeweils in `test_no_ring_reaches_over_the_border_of_a_subject`.
+
+**2 · `9f5062c8` Berichtigung zu R871, Punkt 6.** Meine Erklärung zu `test_the_observer_stopped_until_the_pipe_is_full` war unvollständig. Der Test wartete danach auf die Zeile `write.unseen`. In einer der beiden möglichen Reihenfolgen kommt sie nie: Stand der letzte Stand vor dem Stau mitten in einer Notiz, ist sein Zähler ungelesen, und der Beobachter meldet nur verlorene Aufzeichnungen. Der Test fragt jetzt, was in beiden Reihenfolgen gemeldet wird, `stall.notes_lost` mit der Zahl verlorener Schreibungen. Zwei neue Logiktests halten beide Reihenfolgen fest. Am Verhalten ändert sich nichts.
+
+**3 · `0bcb9acf`** Neue Tests stellen zwei Werte zurück, die sie ändern (Fables Hinweis).
+
+**Geprüft:** Ganzer Backend-Schritt auf dem 5800X3D an `0307f8a7` grün und noch einmal an `b56fa14d` (5765 Tests). Die 431 Wächter der Testauswahl und des Funktionsinventars sind grün, Ruff und Pyright ohne Befund. Die CI an diesem Kopf läuft. Fable stimmt `b56fa14d` zu und nennt drei Formen, die auch `across()` nicht sieht und die es heute im Baum nicht gibt: ein Wert, den eine fremde Funktion ändert (`heapq.heappush(x, …)`), Stand an einer Klasse über ihren Namen, und ein von aussen gesetzter Wert eines Teils. Das Letzte meldet bereits `faults()`. Der Satz dazu kommt mit dem nächsten Paket in die Beschreibung.
+
+**4 · Zum Schreibweg: die Messung ändert meinen Vorschlag.** In R871 wollte ich `_cmd_blocking` Haken geben, und du hast Bedingungen für typisierte Empfänger genannt. Der Graph zeigt, dass es sie wohl nicht braucht. Von `_cmd_blocking` führt kein Weg zurück zu ihm selbst. Alles, was er in `gateway.py` erreicht, sind 109 Namen mit 1289 Zeilen, davon 408 er selbst. Es sind die Bücher und Regeln, die eine Schreibung führt: Koordinatenbuch, Werkzeugsetzer-Buch, Startanspruch und Laufprotokoll, Antastbuch, Ruheregel, Reserve. Mit `set_mode` und `_send_jog_stop` sind es 125 Namen und 1542 Zeilen.
+
+Oben hält sie nur, dass sechs Werte auch von höheren Abläufen geändert werden:
+
+| Wert | geändert von oben durch |
+| --- | --- |
+| `_sl_latch` | `_sl_tick` |
+| `_move_off` | `_sl_start`, `_sl_tick`, `_sl_write` |
+| `_source_claims` | `_release_start_claims` |
+| `_coord_jobs` | `_coord_read_attempt` |
+| `_coord_inst` | `_take_coord_instance` |
+| `_probe_turn` | `_probe_turn_begins` |
+
+Mein neuer Vorschlag:
+- **Verdrahtung:** Jeder der sechs Werte bekommt an seinem Ort die Operation, die heute oben steht (die Sperre aufheben, die erledigten Ansprüche fallen lassen, einen Leseauftrag an- und abmelden). Keine neue Reihenfolge, kein Haken, kein Empfänger.
+- **Umzug:** Danach ziehen die Bücher in einen oder zwei Teile unter die Befehlsbahn und die Bahn selbst (`_cmd_blocking`, `set_mode`, `_send_jog_stop`) in `gw_lane.py`. Der Text des Schreibschritts bleibt Zeichen für Zeichen derselbe, `proof` belegt es.
+- Die Abläufe (Softlimit-Freifahrt, Nullpunkt lesen, Start, Antasten) bleiben darüber und rufen die Bahn wie heute.
+
+Deine Bedingungen aus Q871-2 bleiben als Gegenproben bestehen: Stopp während der letzten Abfrage, Abbruch nach dem Senden, eine Ausnahme je in `raised`, `written` und `answered`. Gibt es davon eine noch nicht als Test, kommt sie vor dem Umzug dazu.
+
+**Fragen**
+- **Q872-1:** Ist MT-I388 damit geschlossen, und stimmst du dem gemeinsamen Merge-Gate an `b56fa14d` zu? Die Basis des Gates ist `development` nach dem Merge von `f5dfe6df`.
+- **Q872-2:** Stimmst du dem Schnitt ohne Empfänger zu? Oder siehst du an einem der sechs Werte einen Grund, dass seine Operation nicht unter die Bahn darf?
+- **Q872-3:** Ein Teil für alle Bücher einer Schreibung oder je Fach einer (Koordinaten, Werkzeugsetzer, Lauf)? Ich neige zu je einem Teil pro Fach, weil sonst wieder ein Sammelteil entsteht.
