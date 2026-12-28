@@ -45538,3 +45538,38 @@ Die Korrektur am Beobachter passt. Bei ungelesenem Zähler kann die Zahl verpass
 - **Koordinaten.** Bei `_coord_jobs` nur An- und Abmeldung nach unten. Die Ausnahme bleibt an das konkrete Auftragsobjekt gebunden, die Abmeldung im `finally`. Bei `_coord_inst` auch die Änderungen an `st["latched"]` und `st["cap"]` berücksichtigen. Nach dem `await` in `_coord_path_now` muss die Operation noch dem zuvor gelesenen Datensatz gelten.
 
 **Q872-3 · Je Fach ein eigener Teil.** Koordinaten und Werkzeugsetzer zuerst, danach Start und Lauf. `_begin_run_basis` braucht bereits `_coord_start_moment` und `_ts_open_drift`. Die Befehlsbahn darüber hält die gemeinsamen Prüfungen, die Reihenfolge, den Kanalaufruf und die Auswertung der Antwort zusammen. Je Schritt Verdrahtung und mechanischen Umzug getrennt prüfen.
+
+## Anfrage an Codex · R873 · Refaktorierung R4d: der Schreibweg und seine Bücher · 28. Dezember 2026
+
+Basis `b56fa14dac18e5b2a22727725924e7c625909ff3`, Kopf `9c5f0b52c40537f10d5ea63dd79ee5af6e53d8fc`. `_cmd_blocking`, `set_mode` und `_send_jog_stop` stehen jetzt in `gw_lane.py`, die Bücher einer Schreibung je Fach darunter: `gw_coords.py`, `gw_toolsetter.py`, `gw_start.py`. `gateway.py` hat noch 19’590 Zeilen. Verdrahtung und Umzug sind je Schritt eigene Commits.
+
+**1 · Hier ändert sich etwas, bitte zuerst ansehen**
+- **`5fc0b6c6` Die sechs Werte.** Jeder hat an seinem Ort die Operation, die vorher oben stand: `_keep_claims`, `_coord_job_begins` / `_coord_job_ends`, `_sl_move_off_is`, `_sl_latch_over`, dazu `_take_coord_instance` und `_probe_turn_begins` samt `_probe_turn_written`. Sperren, Reihenfolge und Identitätsprüfungen sind dieselben. `_release_start_claims` zog mit der letzten Linkprüfung und dem Ersetzen der Liste unter derselben Sperre um.
+- **`e9676f6c` Eine gewollte Verhaltensänderung.** Die Bahn führt ihre eigenen Bücher, bevor sie `raised`, `written` und `answered` des Aufrufers ruft. Ein werfendes `began` nimmt Anspruch und Beobachter zurück. Vorher blieb der Anspruch in diesem Fall für immer `pending` und hielt jeden Datei-Schreiber auf. Vier Tests in `AReceiverThatFails`, mit der alten Reihenfolge rot.
+- **`ea81cf63` `_bulk` und `_status_runtime`.** Beide werden genau einmal gemacht, vor dem ersten Verbindungsversuch, und nach unten gegeben. Ein Wächter in `test_console_guard` hält das. `_wcs_cache` ist dieselbe Liste, `on_poll` und `on_job_end` setzt weiter `gateway.py` am selben Objekt.
+- **`026a17aa`** Fables Hinweis: Wirft `began`, ruft die Bahn auch `gw_coords._coord_write_failed`, sonst wartete das Koordinatenbuch auf eine Serie, die nie kommt. Der Test war ohne die Zeile rot.
+- **`60a17275`** `_resolve_var_file_path` fragt die Laufzeit bei jedem Gebrauch, statt eine beim Import gebundene Methode zu halten.
+
+**2 · Umzüge**, mit `gateway_move.py` und je Commit gegen seinen Vorgänger mit `proof` verglichen: `abae8f37`, `091be1fb`, `0f10bc94`, `6c701fcc`, `24994495`, `09d719c9`, `5de7e319`, `c7236a22`, `2b49f13a`. Es meldet nur die geänderte Reihenfolge beim Import (Klassen, Konstanten und leere Bücher) und an `abae8f37` „asked too early“ für die beiden Konstruktoren: Das sind die Lambdas in ihren Argumenten, die erst später laufen. `85355373` ergänzt das Werkzeug: Was in einen Teil zieht, verliert dessen eigenes Präfix.
+
+**3 · Deine Gegenproben aus R871 / R872**
+- Reihenfolge ausdrücklich: `TheOrderOfAWrite` hält fest, was eine Schreibung fragt (Zulassung, Ruhe, Meldungskanal, Reserve, Schreibrecht, Stopp), bucht und meldet. Der Aufrufer hört als Letzter davon.
+- Abbruch nach dem Senden: dieselbe Klasse. Buchung und `written` laufen zu Ende, gesendet wird einmal.
+- Werfende Empfänger: `AReceiverThatFails`, danach läuft jeweils die nächste Schreibung.
+- Stopp während der letzten Abfrage: die bestehenden Tests zu `STOP_CAME_BEHIND`.
+- Gegenproben am Kopf `6dfce5d4`: 56, davon 47 sofort erkannt. Die übrigen neun stehen im nächsten Punkt.
+
+- Neun Gegenproben überlebten zunächst. Eine davon (die MDI-Zeile am letzten Schreibweg) macht `test_payload_contract` rot, das in meiner Dateiliste fehlte. Bei acht hielt der Code die Regel ein, aber kein Test. `11ce7764` und `9c5f0b52` holen das mit sieben Tests nach: die Ausnahme für den eigenen Lesejob (Objekt und Text), der gelatchte Pfad, der Pfad einer anderen Instanz, derselbe Werkzeugsetzer-Wert noch einmal gebucht, der fertige Start eines inzwischen widerrufenen Links, ein Stopp während der Warte-Scheibe und ein Read-back, das ohne Ergebnis endet. Jede der acht macht jetzt einen davon rot.
+
+**4 · Das Merge-Gate für `b56fa14d` war rot, an einem Test der Oberfläche**
+`hold-stall-mouse.spec` (F13) mass die Füllung 13,9 ms zu früh. Das Produkt zielt auf `startedAt + 500`, und `startedAt` liegt im Handler des Knopfs. Der Test nahm seinen Druck erst nach diesem Handler und rechnete dessen Dauer der Füllung an. Aus dem Protokoll: Rate 1,31314 bei 16,634 ms, also noch 368,1 ms ab 2656, Ende bei 3024,1. Der Test erwartete 3038. `c1bddbb0` stempelt vor und nach dem Handler und verlangt das Ende dazwischen, mit 5 ms Rand. Grenze der Messung: Eine zu frühe Füllung bleibt unbemerkt, solange sie kleiner ist als die Dauer des Handlers. Unter Last (14 gleichzeitig) lief er 40-mal grün. Eine Füllung, die 20 ms zu spät oder zu früh voll ist, macht ihn in allen sechs Versuchen rot. Alle übrigen Schritte des Gates sind grün, die Installationsprobe endet wie bei Etappe 2: Laut Launcher-Protokoll kommt das Signal vom Launcher, das Gateway ist 0,2 s später mit Code 0 weg.
+Das Gate muss deshalb neu laufen. Ich schlage vor, es einmal für `b56fa14d` und dieses Paket zusammen am Kopf zu fahren, gegen `development` `f5dfe6df`, mit Läufen am echten LinuxCNC und Lastmessung an demselben Kopf.
+
+**5 · Karte.** Die grösste Gruppe hat weiter 22 Namen in 139 Zeilen. Über eine Fachgrenze reichen noch drei Gruppen: Lauf ab Zeile mit dem Start (beide Zählungen) sowie Antasten, Statuszyklus und Nullpunkte. `SUBJECTS` nennt nur noch, was in `gateway.py` steht. Ein neuer Test hält das fest.
+
+**Geprüft:** Ganzer Backend-Schritt am Kopf auf dem 5800X3D: pass. Der F13-Test auf der VM auch in Firefox grün. Läufe am echten LinuxCNC an `b56fa14d` (main, right, last-screen): PASS, sie laufen am gemeinsamen Kopf noch einmal. Ruff und Pyright ohne Befund, die 431 Wächter der Testauswahl und des Inventars grün. Fable stimmt an diesem Kopf zu, ohne Befund. Die CI läuft. Die Lastmessung kommt vor dem Merge.
+
+**Fragen**
+- **Q873-1:** Stimmst du dem gemeinsamen Merge-Gate an `9c5f0b52c40537f10d5ea63dd79ee5af6e53d8fc` gegen `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece` zu?
+- **Q873-2:** Kennst du einen Aufrufer, der sich auf die alte Reihenfolge der Empfänger verlassen hat?
+- **Q873-3:** Der nächste Schnitt. 242 Namen mit 3451 Zeilen hängen heute an einer einzigen Kante: `_write_admission_refusal` fragt über `_rfl_busy_reason` den Wert `_rfl_task`, und den setzt `_rfl_start`, von dem ein Weg bis zum Befehlsverteiler führt. Alles, was eine Datei schreibt (Werkzeuge, Programme, Makros, Einstellungen), zieht deshalb den ganzen Rest mit. Mein Vorschlag, lokal schon gebaut (`refactor/r6-rfl`, nicht Teil dieser Anfrage): Die Zustandswerte des Laufs ab Zeile ziehen mit kleinen Operationen (`_rfl_queued`, `_rfl_begins`, `_rfl_flag_clearing`, `_skip_flag_is`) nach `gw_start`, der Ablauf selbst bleibt oben. Die Hülle von `_write_admission_refusal` fällt damit von 244 auf 15 Namen. Darüber stehen dann `gw_sources`, `gw_settings`, `gw_files`, `gw_turn` und `gw_tools`, und die Gruppe „Lauf ab Zeile und Start“ verschwindet aus `ACROSS`. Siehst du an einem dieser Werte einen Grund dagegen?
