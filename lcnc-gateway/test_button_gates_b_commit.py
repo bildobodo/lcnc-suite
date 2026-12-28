@@ -198,6 +198,17 @@ class TestWsToolEditsReadTheCurrentWriter(_Admission):
                 self.assertEqual(len(writes), 1, (cmd, replies))
                 self.assertTrue(replies[-1]["ok"], replies)
 
+    def test_an_edit_tells_the_pages_the_library_changed(self):
+        """A page gets the tool's metadata anew once its version moved — and
+        only for an edit that was written."""
+        before = gateway._tool_meta_version
+        self.run_edit(self.MSGS["save_tool"], lambda: setattr(self.writer, "armed", False))
+        self.assertEqual(gateway._tool_meta_version, before)
+        self.writer.armed = True
+        replies, _writes = self.run_edit(self.MSGS["save_tool"], lambda: None)
+        self.assertTrue(replies[-1]["ok"], replies)
+        self.assertEqual(gateway._tool_meta_version, before + 1)
+
 
 class TestAnAdmittedPersistEndsUnderItsLock(_Admission):
     """BG-22: a cancelled tool-table persist keeps _cmd_lock to its END —

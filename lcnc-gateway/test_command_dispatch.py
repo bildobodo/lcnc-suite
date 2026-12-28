@@ -3161,6 +3161,26 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self.assertEqual(r["index"], 3)
         self.assertEqual(self._mdi_lines(), ["G10 L20 P3 Z-4.250000"])
 
+    def test_the_offsets_read_back_are_the_touched_rows(self):
+        gateway._kins_is_switchable = lambda: True
+        gateway._twp_capable = lambda: True
+        rows = [row.copy() for row in gateway._wcs_cache]
+
+        def restore():
+            for row, was in zip(gateway._wcs_cache, rows):
+                row.clear()
+                row.update(was)
+        self.addCleanup(restore)
+        stat = current().stat
+        stat.g5x_index = 3
+        self.addCleanup(setattr, stat, "g5x_offset", getattr(stat, "g5x_offset", None))
+        stat.g5x_offset = [11.0, 12.0, 13.0]
+        r = self._send({"cmd": "touchoff", "axes": {"X": 1.5}}, kins_type=0, g5x_index=3)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual([gateway._wcs_cache[2][k] for k in "xyz"], [11.0, 12.0, 13.0])
+        self.assertEqual([row for i, row in enumerate(gateway._wcs_cache) if i != 2],
+                         [row for i, row in enumerate(rows) if i != 2])
+
     def test_touchoff_does_not_adopt_a_readback_from_a_different_row(self):
         """If the active fixture changed across the write, STAT.g5x_offset
         describes a different row — the cache must not take it."""

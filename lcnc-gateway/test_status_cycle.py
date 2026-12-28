@@ -234,6 +234,24 @@ class TestThePollItself(unittest.TestCase):
             self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at), "it goes on by itself")
             self.assertIsNone(gateway._cycle_fault)
 
+    def test_an_abandoned_cycle_leaves_the_next_one_nothing(self):
+        """A consumer failed and the cycle broke before its settle: the batch
+        was given up with it, and the next cycle's messages are its own."""
+        settle, seen, broken = gateway._err_settle, [], []
+
+        def once(*a):
+            if not broken:
+                gateway._err_notes.consumer_failed("coordinates")
+                broken.append(list(gateway._err_notes.failed))
+                raise ValueError("before anything was settled")
+            seen.append(list(gateway._err_notes.failed))
+            return settle(*a)
+        with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
+            self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
+            with patch.object(gateway, "_err_settle", once):
+                self.assertTrue(ws_worker._until(lambda: seen))
+        self.assertEqual((broken, seen[0]), ([["coordinates"]], []))
+
     def test_five_unanswered_polls_end_the_connection(self):
         def unanswered():
             raise status_runtime.PollFailed("no answer")

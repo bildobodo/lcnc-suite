@@ -711,10 +711,15 @@ class WsFanout:
     def leave(self, client_id: int) -> Optional[ClientState]:
         return self.clients.pop(client_id, None)
 
-    def tick_begins(self, gen: int, expected: int) -> None:
-        """A tick was published: what its sends cost counts from here."""
+    def tick_begins(self, gen: int) -> None:
+        """A tick was published: what its sends cost counts from here, the
+        count of who is to get it included (Codex R864). Hidden tabs are not
+        expected — they skip the send loop on purpose, and counting them would
+        flag every tick as an outlier. A client with a send still in flight
+        stays in the count: a send wedged across ticks shows."""
+        started = time.monotonic()
         self.tick_stats.update({
-            "gen": gen, "tick_start": time.monotonic(), "expected": expected,
+            "gen": gen, "tick_start": started, "expected": sum(1 for c in self.clients.values() if not c.hidden),
             "done": 0, "encode_sum": 0.0, "send_sum": 0.0, "send_max": 0.0,
             "bytes_sum": 0, "bytes_max": 0, "tool_meta_count": 0, "skipped": 0,
         })

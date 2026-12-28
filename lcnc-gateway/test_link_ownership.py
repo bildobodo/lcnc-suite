@@ -862,10 +862,10 @@ class SetModeReadsItsOwnLink(unittest.TestCase):
         self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(saved)))
         gateway._jogs.rows.clear()
 
-    def run_set_mode(self):
+    def run_set_mode(self, mode=linuxcnc.MODE_MDI):
         async def go():
             async with gateway._get_cmd_lock():
-                await gateway.set_mode(linuxcnc.MODE_MDI)
+                await gateway.set_mode(mode)
         asyncio.run(go())
 
     def test_an_ignored_switch_on_the_old_link_is_not_confirmed_by_the_new(self):
@@ -895,6 +895,17 @@ class SetModeReadsItsOwnLink(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.run_set_mode()
         self.assertEqual(gateway._jogs.rows, {0: (0, 0)}, "a replaced Link must not clear this one's jogs")
+
+    def test_a_mode_there_already_ends_the_jogs_task_cannot_have(self):
+        """No switch is written: MDI and AUTO refuse to run beside a jog, so a
+        booking left over is of a jog that ended. MANUAL says nothing."""
+        for mode, left in ((linuxcnc.MODE_MDI, {}), (linuxcnc.MODE_AUTO, {}), (linuxcnc.MODE_MANUAL, {0: (0, 0)})):
+            with self.subTest(mode):
+                stat = _ModeStat(mode)
+                connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
+                gateway._jogs.rows[0] = (0, 0)
+                self.run_set_mode(mode)
+                self.assertEqual((gateway._jogs.rows, self.events), (left, []))
 
     def test_the_switch_on_an_unchanged_link_goes_through(self):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)

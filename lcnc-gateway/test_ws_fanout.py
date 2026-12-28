@@ -5,6 +5,7 @@ The WebSocket is stubbed (record / hang / raise); no gateway import.
 import asyncio
 import types
 import unittest
+from unittest import mock
 
 import msgspec
 
@@ -195,7 +196,9 @@ class TestTheTicksCost(unittest.TestCase):
 
     def setUp(self):
         self.fan = WsFanout(set_phase=_noop_phase)
-        self.fan.tick_begins(7, expected=2)
+        for n in (1, 2):
+            self.fan.join(n, ClientState(ip="x", ws=None))
+        self.fan.tick_begins(7)
 
     def of(self, *names):
         return tuple(self.fan.tick_stats[n] for n in names)
@@ -219,11 +222,26 @@ class TestTheTicksCost(unittest.TestCase):
     def test_a_new_tick_counts_anew_in_the_same_object(self):
         stats = self.fan.tick_stats
         self.fan.tick_sent(7, 1.0, 5.0, 100, True)
-        self.fan.tick_begins(8, expected=1)
+        self.fan.clients[2].hidden = True      # skips the send loop on purpose
+        self.fan.tick_begins(8)
         self.assertIs(self.fan.tick_stats, stats)
         self.assertEqual(self.of("gen", "expected", "done", "send_max", "bytes_max", "tool_meta_count", "skipped"), (8, 1, 0, 0.0, 0, 0, 0))
 
+    def test_the_ticks_time_starts_before_its_clients_are_counted(self):
+        """Codex R864: the outlier line's wall time holds the count too."""
+        now = [100.0]
+
+        class Slow(dict):
+            def values(self):
+                now[0] += 2.0
+                return super().values()
+        self.fan.clients = Slow(self.fan.clients)
+        with mock.patch.object(ws_fanout.time, "monotonic", lambda: now[0]):
+            self.fan.tick_begins(9)
+        self.assertEqual(self.of("tick_start", "expected"), (100.0, 2))
+
     def test_who_joins_is_in_the_registry_until_it_leaves(self):
+        self.fan.clients.clear()
         c, registry = ClientState(ip="x", ws=None), self.fan.clients
         self.assertIs(self.fan.join(3, c), c)
         self.assertEqual(registry, {3: c})

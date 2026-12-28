@@ -3899,12 +3899,7 @@ async def _status_poller():
                 axis_linear=_status_runtime.axis_linear,
                 pos_origin=dict(_status_runtime.pos_origin)))
             _cycle_fault = None
-            # Exclude hidden tabs from expected — they intentionally skip the
-            # send loop, so counting them as "expected to finish" would flag
-            # every tick as an outlier and spam the log. send_pending peers
-            # stay in the count: if a send actually wedges across ticks, the
-            # outlier log should still fire.
-            _ws_fanout.tick_begins(_status_gen, sum(1 for c in _clients.values() if not c.hidden))
+            _ws_fanout.tick_begins(_status_gen)
 
         except Exception as e:
             if _open_batch is not None:

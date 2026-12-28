@@ -309,7 +309,10 @@ class TestLossConsequences(unittest.TestCase):
         self.addCleanup(lambda: (gateway._err_notes.words.clear(), gateway._err_notes.words.extend(notices)))
         gateway._err_notes.words.clear()
         gateway._err_on_notice("Messages lost (45 in 17–137) in all")
-        self.assertEqual(list(gateway._err_notes.words), [(11, "Message reader: Messages lost (45 in 17–137) in all")])
+        said = (11, "Message reader: Messages lost (45 in 17–137) in all")
+        self.assertEqual(list(gateway._err_notes.words), [said])
+        self.assertEqual(gateway._take_messages([(12, "from LinuxCNC")])[0], [(12, "from LinuxCNC"), said])
+        self.assertEqual(gateway._take_messages([])[0], [], "said once")
 
 
 class TestEveryConsumerMustComplete(unittest.TestCase):
