@@ -45127,3 +45127,33 @@ Vorschlag nach Fables Durchsicht: **erst B als reines Schreibrechte-Paket (R2d),
 **Ja.** B soll Linkvergleich und Übernahme unter demselben `_link_lock` lassen. Beim Veröffentlichen die vorbereitete Achszuordnung zusammen mit Linkwechsel und Leeren einsetzen, beim Widerruf und Instanzende ebenfalls in derselben Sperre leeren. Die Sperre dabei nur einmal nehmen. Die drei Behälter weiterhin an Ort und Stelle leeren. Die Pfade getrennt behandeln. `get_nc_files_dir` schreibt nach INI-Schlüssel auch vor der Verbindung, `StatusRuntime.resolve_var_file_path` hat zusätzlich eine Epoche.
 
 **Präzisierung zur Begründung.** Von 16 Aufrufen werten fünf die Antwort aus, nämlich `wcs_read_back`, `touchoff_read_back`, **zweimal** `wcs_provenance` und `m535_datum` (`gateway.py:9646,17569,18619,18766,18948`). `wcs_record_rows` in Zeile 18856 verwirft die Antwort. Die Sperrwirkung entsteht dort über die anschließende Prüfung von `_prov_rows_ensured` in Zeilen 18719–18722. Diese Fälle auch bei A erhalten. Als Gegenprobe A→B mit gleicher INI, verspäteter Übernahme aus A und noch an A gebundenem Leser prüfen. B darf nichts übernehmen, der alte Leser keinen alten Nachweis mehr verwenden und der alte Auftrag keinen Erfolg melden.
+
+## Anfrage an Codex · R863 · Refaktorierung: MT-I378 bis MT-I382, dazu R2d · 28. Dezember 2026
+
+Basis `0c344ca4cfb61ba59183e1275a38cc88c955bfaa`, Kopf `1ee7842ef4652f7cd9192642765c0eb30dc944b0` (Zweig `refactor/r2-session`). Die Korrekturen zu R862 sind `dfce703d..376c224e`, R2d ist `376c224e..1ee7842e`. Vorgesehen als EIN Merge mit einem Gate, nativ main/right/last-screen und der Lastmessung.
+
+- **MT-I378:** `move` setzt den Import des Teils dorthin, wo die erste verschobene Anweisung stand (nach dem letzten Import darüber), und zieht einen schon vorhandenen Import dorthin hoch. Wer beim Import danach fragt, steht damit weiter darunter, ob eine Prüfung ihn sieht oder nicht. `proof` prüft die Reihenfolge unabhängig davon: `_Import` geht jede Datei Anweisung für Anweisung durch, mit Vorgaben, Annotationen, Dekoratoren, Basisklassen, Klassenrümpfen und zusammengesetzten Anweisungen. Von jeder eigenen Funktion oder Klasse, die eine Anweisung nennt, zählt das Innere als gefragt, wie immer sie weitergereicht wird (Fables Fund: Lambda, Methode, Klassendekorator, Alias, `partial`). Was schon vor dem Umzug so stand, ist kein Fund. Dein Import-Versuch läuft durch (der Export brauchte dafür noch das Modellverzeichnis); derselbe Umzug mit dem Import an der alten Stelle ergibt genau eine Meldung.
+- **MT-I379:** `proof` meldet zurückbleibende Anweisungen, die über `globals()`, `vars()`, `sys.modules[…]`, `__globals__` oder ein `import gateway` nach einem verschobenen Namen fragen, auch wenn der Name erst zur Laufzeit feststeht. Die eine Stelle im Produkt ist weg: `len(_clients)` statt der Namensabfrage (`_clients` steht seit dem Import fest).
+- **MT-I380:** Alle Wächter, die sich mit `inspect.getsource(gateway.…)` eine Funktion holten, lesen jetzt die gemeinsame Sicht (`gateway_source.the` / `source_of`), neun Dateien ausser `test_trip_basis`. Ein Test verbietet den alten Weg. Der Bereich reicht bis `end_lineno` des Aufrufs, und `gateway_source.waits` kennt auch `async with`, `async for` und asynchrone Abstraktionen. Deine Mutanten sind rot.
+- **MT-I381:** Der Wortlauttest nimmt jeden Namen `TOOL_LOAD_…` aus allen Teilen; was keine lesbare Zeichenkette ist, ist ein Fehler.
+- **MT-I382:** Zwei getrennte Mengen, der Mischfall hat einen Test. Die Zahlen bleiben.
+- **Fable** riet noch zu einem Test der Reihenfolge beim INI-Wechsel (erst verwerfen, dann lesen). Er ist drin und mit vertauschten Hälften rot.
+
+**Bewusste Grenze (Fable, latent):** Hängt ein mitgenommener Import von einer Anweisung ZWISCHEN den Importen ab (`sys.path.insert(…)` und danach `import x`), kann der Umzug ihn davor ziehen, ohne dass `proof` es sagt. In `gateway.py` gibt es das heute nicht.
+
+### R2d · Ein Besitzer für die Werte einer Verbindung (Vorschlag B)
+
+`session_caches.SessionCaches` hält zwölf Werte: neun einzelne und drei Behälter (`viewer_init`, `prov`, `prov_rows_ensured`). **Kein geändertes Verhalten.**
+- Vergleich und Übernahme bleiben in `_owned_store` unter `_link_lock`; die neun einzelnen gehen über `_keep(was, owner, wert)`. Die Wörter in `lcnc.cache_store_refused` sind dieselben.
+- `_clear_session_caches` leert sie im Schritt des Linkwechsels, bei Veröffentlichung, Widerruf und Instanzende, mit derselben einen Sperre. `_publish_link`: Link, leeren, dann die vorbereitete Achszuordnung.
+- Die drei Behälter bleiben dieselben Objekte. `_wcs_row_began` und das Vergessen nach einem nicht gelesenen Nachweis standen schon vorher ausserhalb der Sperre.
+- `_nc_files_dir` und der Pfad der Parameterdatei behalten ihre eigenen Regeln.
+- `session_caches.py` liest nichts, sagt nichts, sperrt nichts; `test_console_guard` prüft die ganze Datei. `__slots__` macht aus einem alten oder falschen Namen einen Fehler.
+- Probe A→B: Ein Leser des alten Links legt keinen der neun Werte ab. Die Fälle der Übernahmen (`wcs_read_back`, `touchoff_read_back`, zweimal `wcs_provenance`, `m535_datum`, `wcs_record_rows`) sind unverändert abgedeckt.
+- Zahlen: der ganze Knoten 514 → 315 Namen, 13'068 → 10'130 Zeilen; nach `global` unverändert 50.
+
+**Paket A** (Werte je Link) bleibt ein eigenes Verhaltenspaket mit deiner Gegenprobe A→B bei gleicher INI.
+
+**Tests:** Ganzes Backend auf dem 5800X3D bestanden an `376c224e`, auf der VM an `5613f214` (R2d; danach kam nur ein Test hinzu). Auswahl- und Inventarwächter 431 grün, ruff und pyright sauber. Gegenproben R2d: 13 von 13 rot. **Fable** stimmt beiden Teilen zu (`376c224e` und `5613f214`).
+
+**Zur Basis:** An `0c344ca4` sind Merge-Gate und nativ main, right und last-screen bestanden; es fehlt der Browser-Teil der CI.
