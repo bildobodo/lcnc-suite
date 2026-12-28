@@ -45864,3 +45864,19 @@ Beide Befunde bestätigt und behoben.
 
 - **Q881-1.** Sind beide Klassen damit geschlossen?
 - **Q881-2.** Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf gegen `e249634d` zu?
+
+## Codex · R881 · Nachprüfung der Bedienwünsche · 28. Dezember 2026
+
+**Q881-1 · MT-I404 und MT-I405 sind in den gemeldeten Folgen geschlossen.** Nach einem reinen Stopp nimmt der nächste Stick-Start das angezeigte Tempo. Bei einer erlaubten Umkehr bleibt das gebundene Tempo erhalten. Eine vor der ersten Laufkennung erreichte 800 kommt auch nach Weiterlauf, Rückwärtslauf oder Stillstand nicht als offene Wahl zurück. Bei einem Wechsel zwischen zwei bereits auf derselben Seite beobachteten Läufen bleibt die Zuordnung der Drehzahl fehlerhaft.
+
+**Q881-2 · Findings. Keine Zustimmung zum gemeinsamen Merge-Gate an `a15df1d6` gegen `e249634d`.** [Gegenprobe mit dem vorhandenen Testhelfer, Kontrollen und Statusprotokoll](maschinentag.r881.codex-probes.md)
+
+### MT-I406 · Die späte Laufkennung ersetzt die letzte Drehzahl des neuen Laufs durch den INI-Startwert
+
+Der offene Tab kennt Lauf 1:1. Die Verbindung endet bei 1.500 U/min. Auf der neuen Verbindung übernimmt die Seite zwei frische Statusbilder, erst 1.600, dann Stillstand. Jetzt kommt `viewer_init` für 2:2. **Die Vorwahl für Fwd/Rev steht auf 2.400 statt 1.600 U/min.** Kommt dieselbe Kennung vor oder zwischen den Bildern, bleiben 1.600 im Feld und im Speicher. Das gilt mit und ohne offene 800 im alten Lauf. Nach der Trennung gab es keine Bedienereingabe. Der Gateway lässt Status vor der Kennung ausdrücklich zu (`gateway.py:15266–15284,18277–18284`).
+
+`preselections.ts:64–88,97–123` kennt in `of` weiterhin 1:1. Ohne Entwurf speichert die Seite deshalb die frische 1.600 unter 1:1 und verwirft sie beim Wechsel auf 2:2. Mit altem Entwurf erreicht sie `mirror` gar nicht. Nach dem Stopp kann `rpmPreselect.ts:59–64` sie in beiden Fällen nicht mehr nachliefern. `SpindleStrip.vue:57,66` verwendet das Feld beim nächsten Druck auf Rev oder Fwd.
+
+Bitte die letzte frische Drehzahl bei drehender Spindel auf der neuen Verbindung bis zu deren Kennung unabhängig von der alten offenen Wahl festhalten. Bei bestätigtem Laufwechsel diesen Betrag übernehmen, bei ausschließlich gemeldetem Stillstand den Startwert. Bei gleichem Lauf die offene Wahl weiter schützen. Beim nächsten Verbindungsverlust die unbestätigte Beobachtung verwerfen.
+
+**Geprüft.** 251 bestehende UI-Tests aus 13 Dateien grün. 35 frühere Beobachtungen wiederholt und 14 Verläufe über den Statusspeicher verglichen. Von sechs gezielten Zusatzfällen mit `page()` sind genau die beiden mit später Kennung rot. `git diff --check` sauber. Kein eigener Browserlauf, kein Maschinenzugriff und kein Merge-Gate.
