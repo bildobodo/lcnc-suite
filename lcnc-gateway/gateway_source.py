@@ -80,7 +80,7 @@ class _Part:
                 g = n.args
                 outside = [*g.defaults, *[d for d in g.kw_defaults if d], *getattr(n, "decorator_list", []),
                            *[x.annotation for x in (*g.posonlyargs, *g.args, *g.kwonlyargs, g.vararg, g.kwarg) if x and x.annotation],
-                           *([n.returns] if getattr(n, "returns", None) else [])]
+                           *([n.returns] if not isinstance(n, ast.Lambda) and n.returns else [])]
                 todo.extend(outside)
                 continue
             todo.extend(ast.iter_child_nodes(n))
@@ -127,7 +127,8 @@ class _Part:
                     isinstance(x, ast.Constant) and isinstance(x.value, str) and self._module(x.value) for x in n.args):
                 self._fault(n, "a part imported by its name in a string")
         for n in inner:
-            body = ast.Module(body=n.body if isinstance(n.body, list) else [ast.Expr(n.body)], type_ignores=[])
+            within = getattr(n, "body")  # a lambda's is one expression
+            body = ast.Module(body=within if isinstance(within, list) else [ast.Expr(within)], type_ignores=[])
             holder = _Scope(n, body)
             self._look(holder, here)
 
