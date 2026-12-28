@@ -175,6 +175,63 @@ class TheBeginIsBeforeTheEffect(_Base):
         self.assertEqual(a.outcome, "unknown")
 
 
+class AReceiverThatFails(_Base):
+    """The lane keeps its own books before it calls the caller's (Codex R871):
+    one that fails takes neither them nor the write's window with it."""
+
+    def setUp(self):
+        super().setUp()
+        self.coord = []
+        for name in ("_coord_write_failed", "_coord_completion"):
+            p = patch.object(link_fixture.home(name), name, lambda *a, _n=name: self.coord.append(_n))
+            p.start()
+            self.addCleanup(p.stop)
+
+    def failing(self, kind, **kw):
+        def boom(*_a):
+            raise RuntimeError(kind)
+        with self.assertRaisesRegex(RuntimeError, kind):
+            _run(self.mdi(**{kind: boom}, **kw))
+        claim, = gateway._source_claims
+        with self.ledger._lock:
+            obs = [o for a in self.ledger._actions.values() for o in a.observers]
+        # the next write runs: the window is released, the lock's thread is through
+        n = len(self.cmd.calls)
+        current().stat.echo_serial_number = self.cmd.serial      # LinuxCNC took it
+        self.assertEqual(_run(self.mdi("G10 L2 P1 X9", wait=None)), 0)
+        self.assertEqual(self.cmd.calls[n:], [("mdi", "G10 L2 P1 X9")])
+        return claim, obs
+
+    def test_at_the_begin_nothing_was_written(self):
+        claim, obs = self.failing("began", wait=None)
+        self.assertEqual((claim.state, obs), ("unsent", []))
+        self.assertEqual(self.cmd.calls, [("mdi", "G10 L2 P1 X9")])
+
+    def test_after_a_write_that_raised(self):
+        self.cmd.fail_mdi = True
+
+        def boom(e):
+            self.cmd.fail_mdi = False
+            raise RuntimeError("raised")
+        with self.assertRaisesRegex(RuntimeError, "raised"):
+            _run(self.mdi(raised=boom, wait=None))
+        claim, = gateway._source_claims
+        obs, = [o for a in self.ledger._actions.values() for o in a.observers]
+        self.assertEqual((claim.state, obs.write_failed, obs.outcome, self.coord), ("unsent", True, None, ["_coord_write_failed"]))
+        self.assertEqual(_run(self.mdi("G10 L2 P1 X9", wait=None)), 0)
+
+    def test_after_the_write(self):
+        claim, obs = self.failing("written", wait=None)
+        self.assertEqual((claim.state, claim.serial, claim.link_seq), ("sent", 1, gw_link.link().seq))
+        self.assertEqual([(o.state, o.serial) for o in obs], [("sent", 1)])
+        self.assertEqual(self.cmd.calls[0], ("mdi", "G10 L2 P1 X0"))
+
+    def test_at_the_answer(self):
+        claim, obs = self.failing("answered")
+        self.assertEqual((claim.state, claim.serial, self.coord), ("sent", 1, ["_coord_completion"]))
+        self.assertEqual([(o.state, o.serial) for o in obs], [("sent", 1)])
+
+
 class TheObserverOwnsTheAction(_Base):
     def test_the_handler_return_is_no_end_and_the_proof_is(self):
         """Plan guards 10/11 (Rest A): the CALL goes with wait=None, the

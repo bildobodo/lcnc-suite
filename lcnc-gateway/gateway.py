@@ -6518,7 +6518,11 @@ async def _cmd_blocking(conn: gw_link.Link, command: CmdOp, wait: Optional[float
             if _may_take_spindle(command, kind, coord_job):
                 _rfl_spindles.takeover(conn.seq)
             if began is not None:
-                began()
+                try:
+                    began()
+                except BaseException:
+                    _refused_before()   # nothing written; what the begin booked stays unknown
+                    raise
             gw_state._note_write()   # the quiet send's hold (Q-F16-1 v3.1 A)
             before = _cmd_serial(conn.cmd)
             try:
@@ -6534,8 +6538,6 @@ async def _cmd_blocking(conn: gw_link.Link, command: CmdOp, wait: Optional[float
                     _trace.emit("lcnc.write_not_sent", level="error", op=command.name, serial=before)
                     raise _NotSent(NOT_SENT)
             except BaseException as e:
-                if raised is not None:
-                    raised(e)
                 _coord_write_failed(conn)  # booked at the begin: its effect stays unknown
                 if obs is not None:
                     _actions.failed(obs)   # its effect is unknown — never "not written"
@@ -6543,6 +6545,8 @@ async def _cmd_blocking(conn: gw_link.Link, command: CmdOp, wait: Optional[float
                     claim.state = "unsent"   # nothing reached the controller
                 if run_basis is not None:
                     run_basis["state"] = "unsent"   # no run
+                if raised is not None:
+                    raised(e)   # the caller's own, once the lane's books are kept: it may fail
                 raise
             _coord_write_ended(conn, getattr(conn.cmd, "serial", None), command.name)
             gw_state._note_write()   # …and again from the write's end
@@ -6553,8 +6557,6 @@ async def _cmd_blocking(conn: gw_link.Link, command: CmdOp, wait: Optional[float
                 _calc_gen.fence_release(start_ctx.token)
         if obs is not None:
             _actions.sent(obs, getattr(conn.cmd, "serial", None), conn.seq)
-        if written is not None:
-            written()
         if run_basis is not None:
             run_basis["state"] = "sent"
         if claim is not None:
@@ -6562,6 +6564,8 @@ async def _cmd_blocking(conn: gw_link.Link, command: CmdOp, wait: Optional[float
             claim.link_seq = conn.seq
             claim.sent_t = time.monotonic()
             claim.state = "sent"
+        if written is not None:
+            written()   # last, as above
 
     def _run() -> int:
         # the trace's output waits for its file's lock: this thread's records
@@ -6578,9 +6582,9 @@ async def _cmd_blocking(conn: gw_link.Link, command: CmdOp, wait: Optional[float
                 return -1
             rc = conn.cmd.wait_complete(min(_CMD_WAIT_SLICE, remaining))
             if rc != -1:
+                _coord_completion(rc, command)   # an own ERROR ran the error path (v3 §2.4 d)
                 if answered is not None:
                     answered(rc)
-                _coord_completion(rc, command)   # an own ERROR ran the error path (v3 §2.4 d)
                 return rc
             if cancel.is_set() or (until is not None and until()):
                 return _RC_WAIT_CANCELLED
