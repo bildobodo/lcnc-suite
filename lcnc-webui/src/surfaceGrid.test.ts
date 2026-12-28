@@ -54,6 +54,16 @@ describe("a dragged frame", () => {
       expect(gridRefusal({ ...G, ...r })).toBeNull();
     }
   });
+  it("one step from the opposite side is as near as it comes, at every place of the inch grid (Codex R878 MT-I398)", () => {
+    const step = dragStep(true), at = (n: number) => Number((n * step).toFixed(3));
+    expect(dragGrip({ x0: 0.15, x1: 1.15, y0: 0, y1: 1 }, { x: "x1" }, -1.01, 0, step)).toEqual({ x0: 0.15, x1: 0.2, y0: 0, y1: 1 });
+    for (let n = -80; n <= 80; n++) {
+      const v = at(n);
+      expect(dragGrip({ x0: v, x1: v + 1, y0: 0, y1: 1 }, { x: "x1" }, -1.01, 0, step).x1, `x1 onto ${v}`).toBe(at(n + 1));
+      expect(dragGrip({ x0: v - 1, x1: v, y0: 0, y1: 1 }, { x: "x0" }, 1.01, 0, step).x0, `x0 onto ${v}`).toBe(at(n - 1));
+      expect(dragGrip({ x0: 0, x1: 1, y0: v, y1: v + 1 }, { y: "y1" }, 0, -1.01, step).y1, `y1 onto ${v}`).toBe(at(n + 1));
+    }
+  });
   it("the whole frame goes by whole steps, its size to the last digit", () => {
     const odd = { x0: 12.437, x1: 77.3, y0: -8.71, y1: 71.2 }, r = dragGrip(odd, GRID_BODY, -20.4, 3.6, 1);
     expect(r).toEqual({ x0: -7.563, x1: 57.3, y0: -4.71, y1: 75.2 });

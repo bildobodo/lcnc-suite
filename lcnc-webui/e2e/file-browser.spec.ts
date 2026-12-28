@@ -19,12 +19,12 @@ const DEEP = [...TOP.slice(1).map(f => ({ ...f, folder: "" })),
   { name: "part2.ngc", type: "file", path: "/nc/alt/part2.ngc", size: 91, modified: T - 3 * DAY, folder: "alt" },
   { name: "ring.ngc", type: "file", path: "/nc/alt/2025/ring.ngc", size: 12, modified: T - 500 * DAY, folder: "alt/2025" }];
 
-async function openFiles(page: Page, vp: LayoutViewport = VIEWPORTS[0]!, whole = true) {
+async function openFiles(page: Page, vp: LayoutViewport = VIEWPORTS[0]!, whole = true, deepFiles: { folder: string }[] = DEEP) {
   const asked: string[] = [];
   await page.route(url => url.pathname === "/files", route => {
     const q = new URL(route.request().url()).searchParams, sub = q.get("subdir") ?? "", deep = q.get("deep") === "true";
     asked.push(`${sub}${deep ? "+" : ""}`);
-    return route.fulfill({ json: { ok: true, nc_dir: "/nc", subdir: sub, ...(deep ? { entries: DEEP.filter(f => f.folder.startsWith(sub)), whole } : { entries: sub ? [] : TOP }) } });
+    return route.fulfill({ json: { ok: true, nc_dir: "/nc", subdir: sub, ...(deep ? { entries: deepFiles.filter(f => f.folder.startsWith(sub)), whole } : { entries: sub ? [] : TOP }) } });
   });
   await openLayout(page, PROFILES[0]!, vp);
   await clickMore(page.locator(".ctrlRow"), "Files");
@@ -75,8 +75,49 @@ test("the search finds in every folder below, says where, reads once, and opens 
 
 test("a search that did not see every folder says so", async ({ page }) => {
   const { browser } = await openFiles(page, VIEWPORTS[0]!, false);
-  await browser.getByRole("textbox", { name: "Search files" }).fill("ring");
-  await expect(browser.getByText("Not every folder was searched — open one first", { exact: true })).toBeVisible();
+  const search = browser.getByRole("textbox", { name: "Search files" }), part = browser.getByText("Not every folder was searched — open one first", { exact: true });
+  await search.fill("ring");
+  await expect(part).toBeVisible();
+  // … however much it found (Codex R878 MT-I399)
+  await search.fill("nothing like it");
+  await expect(browser.getByText("No matching files", { exact: true })).toBeVisible();
+  await expect(part).toBeVisible();
+});
+
+test("more rows than are shown and folders not searched: both are said (Codex R878 MT-I399)", async ({ page }) => {
+  const { browser } = await openFiles(page, VIEWPORTS[0]!, false, Array.from({ length: 301 }, (_, i) =>
+    ({ name: `job${i}.ngc`, type: "file", path: `/nc/jobs/job${i}.ngc`, size: 1, modified: T, folder: "jobs" })));
+  await browser.getByRole("textbox", { name: "Search files" }).fill("job");
+  await expect(browser.locator(".fileItem")).toHaveCount(300);
+  await expect(browser.getByText("1 more — add a word", { exact: true })).toHaveCount(1);
+  await expect(browser.getByText("Not every folder was searched — open one first", { exact: true })).toHaveCount(1);
+});
+
+test("a word typed while the folder is still being read keeps its search (Codex R878 MT-I400)", async ({ page }) => {
+  await openLayout(page, PROFILES[0]!, VIEWPORTS[0]!);
+  let answer = () => {};
+  const held = new Promise<void>(done => { answer = done; });
+  await page.route(url => url.pathname === "/files", async route => {
+    const q = new URL(route.request().url()).searchParams, deep = q.get("deep") === "true";
+    if (!deep) await held;
+    return route.fulfill({ json: { ok: true, nc_dir: "/nc", subdir: q.get("subdir") ?? "", ...(deep ? { entries: DEEP, whole: true } : { entries: TOP }) } });
+  });
+  await clickMore(page.locator(".ctrlRow"), "Files");
+  const browser = page.getByRole("region", { name: "Server programs" }), search = browser.getByRole("textbox", { name: "Search files" });
+  await search.fill("ring");
+  await expect(browser.locator(".fileItem")).toHaveCount(1);
+  answer();
+  await expect(browser, "the folder is read").toHaveAttribute("aria-busy", "false");
+  await expect(search).toHaveValue("ring");
+  await expect(browser.locator(".fileItem")).toHaveCount(1);
+  // another folder is another list: the word ends there
+  await search.fill("");
+  await browser.getByRole("button", { name: "alt", exact: true }).click();
+  await expect(browser.locator(".browserPath")).toContainText("alt");
+  await search.fill("ring");
+  await browser.getByRole("button", { name: "Parent folder", exact: true }).click();
+  await expect(search).toHaveValue("");
+  await expect(browser.getByRole("button", { name: "alt", exact: true })).toBeVisible();
 });
 
 for (const vp of VIEWPORTS) test(`${vp.name}: heads over their columns, nothing runs out`, async ({ page }, info) => {

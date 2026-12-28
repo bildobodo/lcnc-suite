@@ -653,8 +653,8 @@ test("a selected line: the space bar and the gamepad start nothing and say so on
   await expect(page.getByRole("button", { name: `Start L${n}`, exact: true })).toBeEnabled();
   await page.clock.runFor(1000);
   expect(await starts(), "never by itself").toEqual([]);
-  await expect(page.getByRole("button", { name: "Messages (0)", exact: true }), "none unread").toBeVisible();
-  await page.getByRole("button", { name: "Messages (0)", exact: true }).click();
+  await expect(page.locator("[data-banner-messages]"), "none unread").toHaveAccessibleName(/^\d+ messages$/);
+  await page.locator("[data-banner-messages]").click();
   expect(n, "four presses, lines 2 to 5").toBe(5);
   for (let i = 2; i <= n; i++) await expect(page.locator("td.msgText").filter({ hasText: said(i) }), "one per press").toHaveCount(1);
 });

@@ -310,6 +310,57 @@ test("jog speed: a drag follows in steps, the readout shows the draft, the relea
   expect(await sent(), "a preselection sends nothing").toEqual([]);
 });
 
+// Codex R878 MT-I395: the page learnt the LinuxCNC run late and took back what
+// had been chosen before the reload — behind a held slider. A key then asked
+// for 3000 mm/min under a shown 600.
+test("a jog runs at the speed that is shown: the draft of a held slider, and the new one at once when it changes under the finger", async ({ page }) => {
+  const cdp = await open(page);
+  const machine = (lcnc_run: string, default_jog_velocity: number) => ctl({ op: "setViewerInit", data: { units: "mm", axes: ["X", "Y", "Z"], parts: [], kinematics: [],
+    stl_base_url: "/machine/", lcnc_run, ini_config: { default_jog_velocity, max_jog_velocity: 100 } } });
+  await ctl({ op: "raw", frame: { type: "settings_init", settings: { keyboard: { jogEnabled: true, buttonsEnabled: true } } } });
+  await machine("7:100", 10);
+  const s = speeds(page).getByRole("slider", { name: "Jog speed", exact: true }), readout = rowOf(page, "Jog speed").locator(".rateValue");
+  await expect(s).toHaveAttribute("max", "100");
+  await expect(readout).toHaveText("600 mm/min");
+  await s.scrollIntoViewIfNeeded();
+  const jog = async (why: string) => {
+    const shown = Number((await readout.textContent())!.trim().split(" ")[0]);
+    await expect(s, why).toHaveAttribute("aria-valuetext", `${shown} mm/min`);
+    await ctl({ op: "clearCmds" });
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => (await sent()).filter(c => c.cmd === "jog_incr" || c.cmd === "jog_cont").map(c => Math.round(Number(c.vel) * 60)), why).toEqual([shown]);
+    return shown;
+  };
+  const b = (await s.boundingBox())!, p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  await touch(cdp, "touchStart", p.x, p.y);
+  for (let d = 2; d <= 24; d += 2) await touch(cdp, "touchMove", p.x + d, p.y);
+  expect(await jog("the draft under the finger")).toBeGreaterThan(600);
+  // back at its start, the finger still down: nothing on the screen says so
+  for (let d = 22; d >= 0; d -= 2) await touch(cdp, "touchMove", p.x + d, p.y);
+  await expect(readout).toHaveText("600 mm/min");
+  await machine("9:555", 50);
+  await expect(readout, "shown at once, the finger still down").toHaveText("3000 mm/min");
+  expect(await jog("changed under the finger")).toBe(3000);
+  // that drag is over: neither a move nor the late release takes the value back
+  await touch(cdp, "touchMove", p.x - 30, p.y);
+  await expect(readout).toHaveText("3000 mm/min");
+  await touch(cdp, "touchEnd");
+  expect(await jog("after the late release")).toBe(3000);
+  // … also when the drag stood away from its start
+  await touch(cdp, "touchStart", p.x, p.y);
+  for (let d = 2; d <= 24; d += 2) await touch(cdp, "touchMove", p.x - d, p.y);
+  await expect(readout).not.toHaveText("3000 mm/min");
+  await machine("11:1", 20);
+  await expect(readout).toHaveText("1200 mm/min");
+  await touch(cdp, "touchEnd");
+  expect(await jog("a second one")).toBe(1200);
+  // a cancelled drag leaves the speed that was
+  await touch(cdp, "touchStart", p.x, p.y);
+  for (let d = 2; d <= 24; d += 2) await touch(cdp, "touchMove", p.x + d, p.y);
+  await touch(cdp, "touchCancel");
+  expect(await jog("cancelled")).toBe(1200);
+});
+
 // − / + (S2): ONE step per press from the SHOWN value — a value handed over
 // stays shown (muted) until its echo, so three presses inside one status
 // interval are three steps; a held key repeats nothing; a step never moves

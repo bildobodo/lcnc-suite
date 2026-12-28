@@ -55,6 +55,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "update:jogVel", v: number): void;
   (e: "update:angularJogVel", v: number): void;
+  /** A held slider's value: a jog started now runs at what is shown. */
+  (e: "jogDraft", which: "linear" | "rotary", v: number | null): void;
   (e: "override", which: "feed" | "spindle" | "rapid", percent: number): void;
 }>();
 
@@ -80,12 +82,12 @@ const rotaryReset = computed(() => `Reset rotary jog speed to ${perMin(props.def
                :modelValue="jogVel" :format="linearText"
                :resetValue="defaultJogVel" :resetText="String(perMin(defaultJogVel))" :resetLabel="linearReset"
                :min="minJogVel" :max="maxJogVel" :step="0.1" :pressStep="maxJogVel * JOG_STEP_FRACTION"
-               @commit="emit('update:jogVel', $event)" @reset="emit('update:jogVel', defaultJogVel)" />
+               @draft="emit('jogDraft', 'linear', $event)" @commit="emit('update:jogVel', $event)" @reset="emit('update:jogVel', defaultJogVel)" />
       <RateRow v-if="hasRotary" label="Jog rotary" name="rotary jog speed" kind="jog" gate="jogSpeed"
                :modelValue="angularJogVel" :format="rotaryText"
                :resetValue="defaultAngularJogVel" :resetText="String(perMin(defaultAngularJogVel))" :resetLabel="rotaryReset"
                :min="minAngularJogVel" :max="maxAngularJogVel" :step="0.1" :pressStep="maxAngularJogVel * JOG_STEP_FRACTION"
-               @commit="emit('update:angularJogVel', $event)" @reset="emit('update:angularJogVel', defaultAngularJogVel)" />
+               @draft="emit('jogDraft', 'rotary', $event)" @commit="emit('update:angularJogVel', $event)" @reset="emit('update:angularJogVel', defaultAngularJogVel)" />
       <Gate gate="override" class="stack-tight">
         <RateRow label="Feed" name="feed override" kind="override" gate="feedOverride"
                  :modelValue="feed" :pending="feedPending" :format="pct"

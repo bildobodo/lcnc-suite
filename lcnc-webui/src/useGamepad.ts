@@ -50,8 +50,8 @@ const NO_BUTTONS: Record<LogicalButton, boolean> = resolveLogical([], [], null).
 const DPAD_BUTTONS: readonly LogicalButton[] = ["dpad_up", "dpad_down", "dpad_left", "dpad_right"];
 
 export function useGamepad(deps: {
-  jogVel: Ref<number>;
-  angularJogVel: Ref<number>;
+  jogVel: Readonly<Ref<number>>;
+  angularJogVel: Readonly<Ref<number>>;
   jogIncrement: Ref<number>;
   permissions: ComputedRef<Permissions>;
   /** The sender (App: lcncWs.send through viaGamepad): the req_id a leased

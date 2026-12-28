@@ -17,13 +17,17 @@
 // speed reaches the field's value — a SENT Fwd / Rev is not a taken one (the
 // gateway may refuse it), so sending ends nothing. The speed the spindle
 // already turns at, entered again, is no draft.
-import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
+//
+// The rule holds whatever changed: turning and nothing pending, the field shows
+// the commanded speed — also when a restart of LinuxCNC took the pending value
+// away or put a start value into the field AFTER the status had come (Codex
+// R878 MT-I396). `pending` belongs to the preselection (preselections.ts keeps
+// it over a reload and ends it with the run).
+import { computed, watch, type ComputedRef, type Ref } from "vue";
 
 export interface RpmPreselect {
   /** |commanded speed|; null while unread. */
   commandedRpm: ComputedRef<number | null>;
-  /** The field holds a value the controller has not taken. */
-  pending: Ref<boolean>;
   /** The operator sets the field. */
   set: (v: number) => void;
 }
@@ -34,24 +38,25 @@ export function useRpmPreselect(opts: {
   /** The spindle turns (from its direction, not its speed). */
   spinning: Ref<boolean>;
   /** The field's value. */
-  field: Ref<number>;
-  /** The field now holds the operator's or the machine's value (not the INI default). */
-  written: () => void;
+  field: Readonly<Ref<number>>;
+  /** The field holds a value the controller has not taken. */
+  pending: Ref<boolean>;
+  /** The operator's value goes into the field. */
+  choose: (v: number) => void;
+  /** The machine's commanded speed goes into the field. */
+  mirror: (v: number) => void;
 }): RpmPreselect {
-  const { speed, spinning, field, written } = opts;
+  const { speed, spinning, field, pending, choose, mirror } = opts;
   const commandedRpm = computed(() => speed.value == null ? null : Math.abs(speed.value));
-  const pending = ref(false);
   function set(v: number) {
-    field.value = v;
-    written();
+    choose(v);
     pending.value = !(spinning.value && v === commandedRpm.value);
   }
-  watch([commandedRpm, spinning], ([v, on]) => {
+  watch([commandedRpm, spinning, field, pending], ([v, on]) => {
     // standing (or a zero speed) leaves the last value as the staging value
     if (!on || v == null || v === 0) return;
-    written();
-    if (v === field.value) { pending.value = false; return; }
-    if (!pending.value) field.value = v;
+    if (v === field.value) pending.value = false;
+    if (!pending.value) mirror(v);
   });
-  return { commandedRpm, pending, set };
+  return { commandedRpm, set };
 }

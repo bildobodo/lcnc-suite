@@ -70,10 +70,11 @@ export function dragGrip(rect: GridRect, g: GridGrip, dx: number, dy: number, st
     const sx = onStep(dx, step), sy = onStep(dy, step), to = (v: number, d: number) => Number((v + d).toFixed(6));
     return { x0: to(rect.x0, sx), x1: to(rect.x1, sx), y0: to(rect.y0, sy), y1: to(rect.y1, sy) };
   }
+  // the opposite side in steps; one that lies ON a step counts as it, whatever
+  // its last bit says (0.15 / 0.05 = 2.9999…, Codex R878 MT-I398)
   const side = (v: number, low: boolean, other: number) => {
-    const s = onStep(v, step);
-    if (low) return s < other ? s : onStep(Math.ceil(other / step - 1) * step, step);
-    return s > other ? s : onStep(Math.floor(other / step + 1) * step, step);
+    const n = Math.round(v / step), at = other / step;
+    return onStep((low ? Math.min(n, Math.ceil(at - 1e-6) - 1) : Math.max(n, Math.floor(at + 1e-6) + 1)) * step, step);
   };
   const out = { ...rect };
   if (g.x && dx) out[g.x] = side(rect[g.x] + dx, g.x === "x0", g.x === "x0" ? rect.x1 : rect.x0);

@@ -13728,4 +13728,8 @@ The operator, after the acceptance on the mill.
 
 **Jog speed, jog step, spindle speed.** They lived in the page alone: a reload set the jog speed from 300 back to 3000 mm/min. Now they follow the overrides' rule — kept over a reload, start values after a restart of LinuxCNC. Rejected: keeping them for good (the day would begin with yesterday's forgotten value). The page needs to tell the two cases apart, so `viewer_init` names the LinuxCNC run.
 
+**What is shown is what a jog takes** (Codex R878). The value taken back after a reload can arrive under a finger that holds the slider: the bar showed 600 mm/min and an arrow key asked for 3000. Now the drag ends there and the new speed shows; a jog started during a drag runs at the drag's value. Rejected: closing the jog keys while the slider is held — they would dim at every touch of it.
+
+**A spindle speed prepared while the spindle turns** keeps its protection over the reload and loses it with the run; before, the first status after a reload overwrote it.
+
 **Tests.** `preselections.test.ts`, `disarmed.spec.ts`, `surfaceGrid.test.ts`, `guideHeights.test.ts`, `fileRows.test.ts`, `test_program_files.py`, `test_tool_files.py`, `surface-guide.spec.ts`, `file-browser.spec.ts`, `feedback-channels.spec.ts`.

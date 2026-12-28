@@ -2,17 +2,21 @@
 // reports it negative in reverse (measured on the sim 2026-12-09: Rev 1000 →
 // −1000, + → −1100). A held draft survives the status until the controller
 // takes it (BG-27) — in both directions.
+import "./testGlobals";
 import { describe, it, expect } from "vitest";
-import { nextTick, ref } from "vue";
+import { effectScope, nextTick, ref } from "vue";
+import { usePreselections } from "./preselections";
 import { useRpmPreselect } from "./rpmPreselect";
 
 function setup(start = 1000) {
   const speed = ref<number | null>(0);
   const spinning = ref(false);
   const field = ref(start);
-  let writes = 0;
-  const p = useRpmPreselect({ speed, spinning, field, written: () => { writes++; } });
-  return { speed, spinning, field, p, writes: () => writes };
+  const pending = ref(false);
+  let mirrors = 0;
+  const p = { ...useRpmPreselect({ speed, spinning, field, pending, choose: v => { field.value = v; },
+    mirror: v => { field.value = v; mirrors++; } }), pending };
+  return { speed, spinning, field, p, writes: () => mirrors };
 }
 
 /** A status frame: the direction and the signed commanded speed. */
@@ -90,4 +94,70 @@ describe("a draft against the running speed (BG-27)", () => {
     s.p.set(1200);
     expect(s.p.pending.value).toBe(true);
   });
+
+  it("nothing pending and the spindle turning: the field shows its speed, whatever changed (Codex R878 MT-I396)", async () => {
+    const s = setup(800);
+    await status(s, 1, 1500);
+    s.p.set(800);
+    await status(s, 1, 1600);
+    expect(s.field.value).toBe(800);
+    // LinuxCNC restarted: the choice ends, the start value goes in — after the status had come
+    s.p.pending.value = false;
+    s.field.value = 2400;
+    await nextTick();
+    expect(s.field.value).toBe(1600);
+    s.field.value = 2400;                    // the start value alone
+    await nextTick();
+    expect(s.field.value).toBe(1600);
+    s.p.set(800);
+    await nextTick();
+    s.p.pending.value = false;               // the choice alone: the start value was the same
+    await nextTick();
+    expect(s.field.value).toBe(1600);
+  });
+});
+
+describe("the preselections and the spindle field together (Codex R878 MT-I396)", () => {
+  const STARTS = { rpm: 2400 };
+  function page() {
+    const run = ref<string | null>(null), starts = ref<typeof STARTS | null>(null);
+    const speed = ref<number | null>(null), spinning = ref(false);
+    const scope = effectScope();
+    const s = scope.run(() => {
+      const kept = usePreselections({ before: { rpm: 1000 }, starts, run });
+      return { kept, rpm: useRpmPreselect({ speed, spinning, field: kept.values.rpm, pending: kept.pending.rpm,
+        choose: v => kept.choose("rpm", v), mirror: v => kept.mirror("rpm", v) }) };
+    })!;
+    const init = async (r: string) => { run.value = r; starts.value = { ...STARTS }; await nextTick(); };
+    const turns = async (v: number) => { speed.value = v; spinning.value = v !== 0; await nextTick(); };
+    const now = () => [s.kept.values.rpm.value, s.kept.pending.rpm.value];
+    return { init, turns, now, set: s.rpm.set, close: () => scope.stop() };
+  }
+  for (const order of ["run first", "status first"]) {
+    it(`a value prepared while the spindle turns survives the reload (${order})`, async () => {
+      sessionStorage.clear();
+      const a = page();
+      await a.init("1:1"); await a.turns(1500);
+      a.set(800);
+      await nextTick();
+      a.close();
+      const b = page();
+      if (order === "run first") { await b.init("1:1"); await b.turns(1500); } else { await b.turns(1500); await b.init("1:1"); }
+      expect(b.now()).toEqual([800, true]);
+      await b.turns(800);
+      expect(b.now(), "taken").toEqual([800, false]);
+      await b.turns(900);
+      expect(b.now(), "and followed again").toEqual([900, false]);
+    });
+    it(`a restart of LinuxCNC ends it on the open page (${order})`, async () => {
+      sessionStorage.clear();
+      const a = page();
+      await a.init("1:1"); await a.turns(1500);
+      a.set(800);
+      await nextTick();
+      if (order === "run first") { await a.turns(0); await a.init("2:2"); expect(a.now()).toEqual([2400, false]); await a.turns(1600); }
+      else { await a.turns(1600); await a.init("2:2"); }
+      expect(a.now()).toEqual([1600, false]);
+    });
+  }
 });

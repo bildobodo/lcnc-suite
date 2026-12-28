@@ -32,8 +32,8 @@ import { JogGestures, type JogGesture } from "./jogGesture";
 import { requestDirectStart, type StartContext } from "./actionAdmission";
 
 interface UseKeyboardShortcutsOptions {
-  jogVel: Ref<number>;
-  angularJogVel: Ref<number>;
+  jogVel: Readonly<Ref<number>>;
+  angularJogVel: Readonly<Ref<number>>;
   jogIncrement: Ref<number>;
   axes: ComputedRef<string[]>;
   permissions: Ref<Permissions>;

@@ -88,9 +88,12 @@ function endSearch() {
 watch(looking, on => { if (on) void look(); else endSearch(); if (listRef.value) listRef.value.scrollTop = 0; });
 const matches = computed(() => matchingFiles(found.value?.entries ?? [], search.value));
 const rows = computed(() => sortedFiles(looking.value ? matches.value : files.value, sort.value).slice(0, looking.value ? SHOWN : undefined));
-const more = computed(() => !looking.value || !found.value ? ""
-  : matches.value.length > SHOWN ? `${matches.value.length - SHOWN} more — add a word`
-  : found.value.whole === false ? "Not every folder was searched — open one first" : "");
+/** What the list does not show: rows past the last one, and — whatever was
+ *  found — folders the search did not reach (Codex R878 MT-I399). */
+const more = computed(() => !looking.value || !found.value ? [] : [
+  ...(matches.value.length > SHOWN ? [`${matches.value.length - SHOWN} more — add a word`] : []),
+  ...(found.value.whole === false ? ["Not every folder was searched — open one first"] : []),
+]);
 const again = () => looking.value ? look() : browse(failedDirectory.value ?? undefined);
 const fileName = (f: FileEntry) => f.folder ? `${f.name} in ${f.folder}` : f.name;
 
@@ -104,8 +107,10 @@ async function browse(next = subdir.value) {
     if (controller.signal.aborted) return;
     files.value = data.entries;
     directory.value = data.directory;
+    // the same folder read again (or for the first time, with a word typed
+    // meanwhile) keeps the search (Codex R878 MT-I400)
+    if (data.subdir !== subdir.value) search.value = "";
     subdir.value = data.subdir;
-    search.value = "";
     if (listRef.value) listRef.value.scrollTop = 0;
   } catch (e) {
     if (controller.signal.aborted) return;
@@ -167,8 +172,10 @@ onMounted(() => browse());
         <span class="fileSize">{{ entry.size != null ? formatSize(entry.size) : "" }}</span>
       </button>
       <div v-if="busy || waiting" class="emptyState loading emptyBrowser" role="status">{{ waiting ? "Searching…" : "Loading…" }}</div>
-      <div v-else-if="!rows.length && !error" class="emptyState emptyBrowser">{{ looking ? "No matching files" : emptyText }}</div>
-      <div v-else-if="more" class="emptyState emptyBrowser" role="status">{{ more }}</div>
+      <template v-else>
+        <div v-if="!rows.length && !error" class="emptyState emptyBrowser">{{ looking ? "No matching files" : emptyText }}</div>
+        <div v-for="m in more" :key="m" class="emptyState emptyBrowser" role="status">{{ m }}</div>
+      </template>
     </div>
   </div>
 </template>

@@ -1854,6 +1854,11 @@ onUnmounted(() => {
 // jogVel in machine units/s, angularJogVel in deg/s for the rotary axes;
 // jogIncrement: 0 = continuous, > 0 = distance in machine units
 const { jogVel, angularJogVel, jogIncrement } = preselect.values;
+// A jog runs at the speed the row SHOWS: while its slider is held that is the
+// draft, for the screen, the keys and the gamepad alike (Codex R878 MT-I395).
+const jogDraft = reactive<{ linear: number | null; rotary: number | null }>({ linear: null, rotary: null });
+const shownJogVel = computed(() => jogDraft.linear ?? jogVel.value);
+const shownAngularJogVel = computed(() => jogDraft.rotary ?? angularJogVel.value);
 
 // Axis list from viewer_init (gateway derives from axis_mask). Empty until
 // viewer_init arrives — axis-dependent UI is gated behind `armed` anyway.
@@ -1931,8 +1936,8 @@ function setAngularJogVel(v: number) { preselect.choose("angularJogVel", v); }
 // — its MAGNITUDE (reverse is negative in LinuxCNC, F4) — unless the operator
 // holds a value the controller has not taken (BG-27). rpmPreselect.ts.
 const { commandedRpm, set: setRpmPreselect } = useRpmPreselect({
-  speed: spindleSpeed, spinning: isSpinning, field: rpmInput,
-  written: () => preselect.chosen("rpm"),
+  speed: spindleSpeed, spinning: isSpinning, field: rpmInput, pending: preselect.pending.rpm,
+  choose: v => preselect.choose("rpm", v), mirror: v => preselect.mirror("rpm", v),
 });
 
 /**
@@ -2260,8 +2265,8 @@ const {
   stopJogs: stopKeyboardJogs,
   jogActive: keyboardJogActive,
 } = useKeyboardShortcuts({
-  jogVel,
-  angularJogVel,
+  jogVel: shownJogVel,
+  angularJogVel: shownAngularJogVel,
   jogIncrement,
   axes,
   permissions,
@@ -2290,8 +2295,8 @@ const gamepadGated = computed(() => settingsDialogOpen.value);
 // Every command the pad sends says so (`via`, settings split package 3): with
 // the gamepad switched off the gateway refuses it — its stops excepted.
 const gamepad = useGamepad({
-  jogVel,
-  angularJogVel,
+  jogVel: shownJogVel,
+  angularJogVel: shownAngularJogVel,
   jogIncrement,
   permissions,
   send: (cmd) => send(viaGamepad(cmd)),
@@ -3271,8 +3276,8 @@ watch(viewerGcode, (newGcode) => {
         v-show="stripVis('jog')"
         data-strip="jog"
         :axes="axes"
-        :jogVel="jogVel"
-        :angularJogVel="angularJogVel"
+        :jogVel="shownJogVel"
+        :angularJogVel="shownAngularJogVel"
         :linearUnit="linearUnit"
         :jogIncrement="jogIncrement"
         :iniIncrements="iniIncrements"
@@ -3376,6 +3381,7 @@ watch(viewerGcode, (newGcode) => {
         :maxSpindleOverride="maxSpindleOverride"
         @update:jogVel="setJogVel"
         @update:angularJogVel="setAngularJogVel"
+        @jogDraft="(which, v) => jogDraft[which] = v"
         @override="setOverride"
       />
       </DisplayPart>

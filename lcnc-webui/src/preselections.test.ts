@@ -84,8 +84,7 @@ describe("the preselections behave like the overrides (operator 2026-12-28)", ()
 
   it("the machine's commanded speed counts as chosen", async () => {
     const p = page();
-    p.chosen("rpm");
-    p.values.rpm.value = 1500;
+    p.mirror("rpm", 1500);
     await p.init("7:100");
     expect(p.now().rpm).toBe(1500);
   });
@@ -101,15 +100,83 @@ describe("the preselections behave like the overrides (operator 2026-12-28)", ()
     b.choose("jogVel", 6);
     await b.init(null, { ...STARTS, rpm: 3000 });
     expect(b.now(), "the choice stands").toEqual({ ...STARTS, jogVel: 6, rpm: 3000 });
+    // … and what is chosen now belongs to no run (Codex R878 MT-I397)
+    const before = sessionStorage.getItem(PRESELECT_KEY);
+    b.choose("jogVel", 20);
+    b.choose("jogIncrement", 1);
+    await nextTick();
+    expect(sessionStorage.getItem(PRESELECT_KEY)).toBe(before);
+    const c = page();
+    await c.init("7:100");
+    expect(c.now()).toEqual({ ...STARTS, jogVel: 6 });
+    // the same run named again: the page's choices are its choices
+    await b.init("7:100", { ...STARTS, rpm: 3000 });
+    const d = page();
+    await d.init("7:100");
+    expect(d.now()).toEqual({ ...STARTS, jogVel: 20, jogIncrement: 1 });
+  });
+
+  it("a choice the controller has not taken is kept as one, and ends with the run (Codex R878 MT-I396)", async () => {
+    const a = page();
+    await a.init("7:100");
+    a.choose("rpm", 800);
+    a.pending.rpm.value = true;
+    await nextTick();
+    for (const first of ["the run", "the machine's speed"]) {
+      const b = page();
+      if (first === "the machine's speed") b.mirror("rpm", 1500);
+      await b.init("7:100");
+      expect([b.now().rpm, b.pending.rpm.value], first).toEqual([800, true]);
+    }
+    // set on this page: newer than what was kept
+    const c = page();
+    c.choose("rpm", 1500);
+    await c.init("7:100");
+    expect([c.now().rpm, c.pending.rpm.value]).toEqual([1500, false]);
+    // … also over the machine's speed that was there first
+    a.choose("rpm", 810);   // kept again as not taken
+    await nextTick();
+    const d = page();
+    d.mirror("rpm", 1500);
+    d.choose("rpm", 1200);
+    await d.init("7:100");
+    expect(d.now().rpm).toBe(1200);
+    // taken by the controller: kept as taken
+    a.choose("rpm", 900);
+    a.pending.rpm.value = true;
+    await nextTick();
+    a.pending.rpm.value = false;
+    await nextTick();
+    const e = page();
+    await e.init("7:100");
+    expect([e.now().rpm, e.pending.rpm.value]).toEqual([900, false]);
+    a.pending.rpm.value = true;
+    await a.init("9:555");
+    expect([a.now().rpm, a.pending.rpm.value]).toEqual([2400, false]);
+  });
+
+  it("the machine's own speed, come before the run was known, is newer than a kept one that was taken", async () => {
+    const a = page();
+    await a.init("7:100");
+    a.choose("rpm", 800);
+    await nextTick();
+    const b = page();
+    b.mirror("rpm", 1500);
+    await b.init("7:100");
+    expect(b.now().rpm).toBe(1500);
   });
 
   it("damaged or missing storage is no value", async () => {
-    for (const text of ["{", "null", "[]", '{"run":"7:100"}', '{"run":"7:100","values":{"jogVel":"fast","jogIncrement":-1,"rpm":null}}']) {
+    for (const text of ["{", "null", "[]", '{"run":"7:100"}', '{"run":"7:100","values":{"jogVel":"fast","jogIncrement":-1,"rpm":null},"pending":"rpm"}']) {
       sessionStorage.setItem(PRESELECT_KEY, text);
       const p = page();
       await p.init("7:100");
       expect(p.now(), text).toEqual(STARTS);
     }
+    sessionStorage.setItem(PRESELECT_KEY, '{"run":"7:100","values":{"jogVel":5},"pending":null}');
+    const q = page();
+    await q.init("7:100");
+    expect(q.now()).toEqual({ ...STARTS, jogVel: 5 });
     const get = vi.spyOn(sessionStorage, "getItem").mockImplementation(() => { throw new Error("denied"); });
     const set = vi.spyOn(sessionStorage, "setItem").mockImplementation(() => { throw new Error("denied"); });
     const p = page();

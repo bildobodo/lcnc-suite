@@ -6,7 +6,7 @@
 // wrong way from a value outside the range); the reset returns to its value.
 // The row decides nothing about sending: it emits `commit` with the new
 // value and `reset`; the owner sends (overrides) or stores (jog speeds).
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Minus, Plus } from "lucide-vue-next";
 import MachineBtn from "./MachineBtn.vue";
 import MachineSlider from "./MachineSlider.vue";
@@ -50,6 +50,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "commit", v: number): void;
+  /** What the row shows while the slider is held, null again at its end. */
+  (e: "draft", v: number | null): void;
   (e: "reset"): void;
 }>();
 
@@ -65,6 +67,18 @@ const text = computed(() => (shown.value == null ? NO_VALUE : props.format(shown
 // value is normal.
 const warn = computed(() => props.kind === "override" && !props.pending
   && shown.value != null && shown.value !== props.resetValue);
+
+function onDraft(v: number | null) {
+  draft.value = v;
+  emit("draft", v);
+}
+onBeforeUnmount(() => { if (draft.value != null) emit("draft", null); });
+
+// A jog speed changed by something else than this row while the slider is held
+// (the page learnt the LinuxCNC run and took back what was chosen before the
+// reload): the interaction ends, the row shows the speed that acts now (Codex
+// R878 MT-I395). An override keeps its draft: the status goes on under it.
+watch(() => props.modelValue, () => { if (props.kind === "jog") slider.value?.cancel(); });
 
 function onCommit(v: number) {
   if (v !== props.modelValue) emit("commit", v);
@@ -109,7 +123,7 @@ const sliderName = computed(() => props.name.charAt(0).toUpperCase() + props.nam
     <MachineSlider ref="slider" drag="relative" held :gate="gate" :aria-label="sliderName" :aria-valuetext="text"
                    :modelValue="modelValue ?? resetValue" :min="min" :max="max" :step="step" :disabled="disabled"
                    class="rateSlider"
-                   @draft="draft = $event"
+                   @draft="onDraft"
                    @commit="onCommit" />
     <MachineBtn v-if="kind === 'jog'" type="jogSpeedStep" :aria-label="raiseName" :title="raiseName" @keydown="noRepeat" @click="press(1)"><Plus :size="14" /></MachineBtn>
     <MachineBtn v-else type="rateStep" :disabled="disabled" :reason="reason" :aria-label="raiseName" :title="raiseName" @keydown="noRepeat" @click="press(1)"><Plus :size="14" /></MachineBtn>
