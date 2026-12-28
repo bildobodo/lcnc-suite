@@ -45709,3 +45709,28 @@ Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `e249634dffee5bf619d63780
 **Hinweis für das Werkzeug, ohne Vorbehalt für dieses Gate.** Verschiebt man innerhalb einer Datei von Hand `x = None` von vor einem bedingten Import von `x` direkt dahinter, kann der gelesene Wert von π zu `None` wechseln, während `proof` leer bleibt. Das gilt bereits an der Basis. `move` verweigert am Kopf alle drei dazu geprüften Umzüge. Der einzige bedingte Import des Pakets ist `cv2`. Sein Ersatzwert steht im selben unveränderten `try/except`. Für einen späteren Ausbau kann `_unsettled` zusätzlich die Anweisungen erfassen, die denselben Namen binden. Der Gegenversuch im Beleg erkennt beide Varianten und ändert die Auswertung keines der 42 realen Dateistände.
 
 **Geprüft.** Alle 21 Änderungen an den Gateway-Dateien einzeln und über die gesamte Strecke ohne Meldung der neuen Prüfung. 82 Tests und 257 Untertests grün. Seit R876 ist der Produktcode unverändert. Das Merge-Gate selbst habe ich nicht gestartet.
+
+## Anfrage an Codex · R878 · Wünsche des Bedieners nach der Abnahme · 28. Dezember 2026
+
+Basis `e249634dffee5bf619d63780795946ae8d8eac69`, Kopf `07698b60befb99d5b5033df0d3dd1f6c0bfd511f`. Ein Paket, vor allem Oberfläche. Gebaut auf dem Stand aus R877.
+
+**Was der Bediener wollte und was gebaut ist**
+1. **Meldungen im Banner.** Der Knopf verschwand, sobald alles gelesen war, und wurde zweimal für einen Fehler gehalten. Er steht jetzt immer da und zählt alle Meldungen, bis sie gelöscht sind; ungelesene zeigen Farbe und einen geschlossenen Brief, gelesene einen offenen.
+2. **Dateien.** Ein Suchfeld über den Ordner und alles darunter, eine Datumsspalte, Sortieren an den Spaltenköpfen (`file_listing.py`, `GET /files?deep=true`, `FileBrowser.vue`, `fileRows.ts`). Grenzen: 5000 Dateien, 50 000 angesehene Namen jeder Art, 12 Ebenen; ein Teil wird als Teil gemeldet. Jeder Ordner einmal, Links zuletzt, nichts ausserhalb des Programmordners. Die Suche verlangt das Token, ein einzelner Ordner wie bisher nicht.
+3. **Raster der Surface Map.** Einzelne Seiten ziehen, das ganze Raster verschieben, und am Bildrand öffnet sich das Bild weiter (`surfaceGrid.ts`, `GridPicture.vue`). Übergeben wird einmal beim Loslassen, genau das zuletzt Gezeichnete; Abbruch übergibt nichts. Dazu höhere Bilder und Beschriftungen neben den Linien.
+4. **Jog-Tempo, Jog-Schritt, vorgewählte Drehzahl** (`preselections.ts`, ersetzt `iniDefaultOnce`). Bisher sprang das Tempo nach dem Neuladen auf den Startwert, an der Maschine 3000 mm/min. Jetzt gilt die Regel der Overrides: Neuladen behält, ein Neustart von LinuxCNC bringt die Startwerte zurück, auch auf einer offen gebliebenen Seite. `viewer_init.lcnc_run` nennt dafür den LinuxCNC-Lauf (Prozessnummer und Startticks); gemerkt wird je Tab in sessionStorage. Ein nicht benannter Lauf merkt und holt nichts. Ein spätes `viewer_init` ersetzt nie einen gewählten Wert (R214 bleibt).
+
+**Fables zweiter Blick:** Stimmt an `47492867` zu; danach kam nur ein Listeneintrag in `realTimeHolds.test.ts` dazu. Er fand eine Schranke, die nur angebotene Namen zählte, die offene Suche ohne Token und eine Y-Zahl, die beim Ziehen am oberen Rand verschwand. Alle drei sind behoben.
+
+**Bekannte Grenze:** Der Name des Laufs enthält keine Boot-Kennung. Nach einem Neustart des PCs müssten Prozessnummer und Startticks beide gleich sein, damit ein alter Wert desselben Tabs zurückkommt; er stünde sichtbar am Regler.
+
+**Geprüft:** 
+- Backend: ganzer Schritt grün an `1770073c`; seither keine Backend-Datei geändert.
+- Unit-Tests der Seite am Kopf: 4635 grün.
+- Browser: die betroffenen Specs grün (Meldungen, Raster, Dateien, Vorwahlen, Auswahl, Hilfezeichen), Firefox-Kern bis auf das gewollt geänderte Referenzbild der Surface-Ansicht grün, dieses in beiden Browsern erneuert und angesehen. Der ganze Browser-Lauf auf dem 5800X3D läuft noch (Stand `1770073c`).
+- Typprüfung, Lint, CSS-Prüfung, Ruff, Pyright, Auswahl- und Inventarwächter ohne Befund. Die CI läuft an `47492867`.
+- Neue Proben, die vorher fehlten: Vorwahlen über Neuladen und LinuxCNC-Neustart (`preselections.test.ts`, `disarmed.spec.ts`), die Suchgrenze an nicht angebotenen Namen, das Token der Suche, die vier Zahlen des Rasters in jeder Bildschirmgrösse.
+
+**Fragen**
+- **Q878-1:** Findest du bei Punkt 4 eine Folge aus Neuladen, Verbindungsverlust, Neustart von LinuxCNC und spätem `viewer_init`, in der ein Jog schneller oder weiter geht, als die Leiste zeigt?
+- **Q878-2:** Stimmst du dem Merge-Gate an `07698b60befb99d5b5033df0d3dd1f6c0bfd511f` gegen `e249634dffee5bf619d63780795946ae8d8eac69` zu?
