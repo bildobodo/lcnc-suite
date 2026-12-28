@@ -44924,3 +44924,29 @@ Eine Rangfolge, Import nur nach unten: **Kern → Stand → Fachteile in fester 
 
 #### Abnahme
 Jedes Paket: ganzer Backend-Schritt, Codex und Fable, Merge-Gate, CI. Dazu LinuxCNC und Lasttest auf der VM nach jedem R2-Paket, nach R3, R5 und R6. Kurzer Test an der Fräse nach R3 und R5.
+
+## Codex · R858 · Aufwachen des Pollers und Refaktorierungsplan v2 · 28. Dezember 2026
+
+**Teil 1 · Findings an `a0c8b9e6`.** Vor dem Merge-Gate bitte MT-I375 schließen. Dem Debounce-Test stimme ich zu. [Reproduktion und Kontrollläufe](maschinentag.r858.codex-probes.md)
+
+### MT-I375 · Eine Verbindung während des Spindelblicks verliert das Wecksignal
+
+`gateway.py:3677–3693` prüft die leere Clientliste vor `await _watch_without_a_page()`. Während der Executor läuft (`:2666`), kann `ws_endpoint` den Client eintragen und `_end_idle_rest()` aufrufen (`:23271–23281`). Das Future entsteht erst danach in `_idle_rest` (`:4040–4051`). Der Poller beginnt trotz verbundener Seite noch die vollen 100 ms Pause. Die 500-ms-Pause ohne Spindelblick hat diese Lücke nicht.
+
+Über den echten WS-Einstieg mit Fake-Bindung reproduziert. Beim Weckruf gab es einen Client und kein Future, beim Pausenbeginn einen Client und noch keine neue Veröffentlichung. Der neue Test ersetzt den Blick durch ein sofort antwortendes `AsyncMock` und verbindet nach Sichtung von `_poll_rest`. Er erfasst das frühere Zeitfenster nicht.
+
+**Empfohlene Korrektur.** Nach dem vollständigen Spindelblick direkt vor der 100-ms-Pause nochmals `if not _clients` prüfen. In der Kontrollkopie bestehen damit die neue Gegenprobe und der vorhandene Rückkehrtest. Den Blick selbst samt `_rfl_spindle_tick()` unbedingt zu Ende führen.
+
+**Reichweite.** Die Zusage auf das Ende der Pause begrenzen. Bei verzögertem Poll erhielt die zurückkehrende Seite zuerst Generation 2 von vor der Trennung und dann 3 (`_last_gen = 0`, `:23400,23479`). Das ist bestehendes Verhalten. Im Rückkehrtest besser auch eine neue Generation am Socket belegen. Die Annahme, vor der allerersten Seite ruhe der Poller nie, gilt allgemein ebenfalls nicht. `lifespan` startet ihn schon vorher (`:20453–20461`), in der Probe schlief er dort. Den berichteten 522-ms-Aufruf separat bei M9 zu verfolgen halte ich für sinnvoll. Aus der Startreihenfolge allein lässt sich sein Zusammenhang mit dem Paket nicht ausschließen.
+
+**Debounce und CI.** Bei `t = 127.00000000000001` ergibt `(t + 2) - t` tatsächlich `1.9999999999999858`. Beide Seiten der Grenze mit ±1 ms zu prüfen passt. Der Wiederholung des roten CI-Jobs am unveränderten `fb3b0406` stimme ich zu. Die beiden geänderten Originaldateien bestanden an `a0c8b9e6` mit 126 Tests und 464 Unterfällen. Kein eigener VM- oder Gate-Lauf.
+
+### Teil 2 · Plan v2
+
+**Q858-1 · MT858-01.** Ja zur Reihenfolge vor dem Kernumzug. Die [Nachzählung](maschinentag.r858.codex-probes.md) bestätigt 1 352 Namen, drei Paare, 438 Namen mit 11 215 Zeilen und für die feste Liste 8 mit 137. Die 26 sind eine mögliche Auswahl. Sechs haben nur einen Schreiber. Bei `PYTHONHASHSEED=4` wählt `deps.py:111` gegenüber Seed 0 zwei andere Namen bei gleichem Ergebnis. Gleichstand über den Namen entscheiden. Nach jedem Paket die wirklichen neuen Operationen samt Abhängigkeiten messen. `ring_after` löst nur die bisherigen Zuordnungen.
+
+**Q858-2 · MT858-02.** R0 kann beginnen. Vor R1 noch eine Gegenprobe für die Importrichtung aufnehmen. Ein neuer kleiner Rückimport muss auch rot werden, wenn der größte Kreis gleichzeitig schrumpft. Das heutige `deps.py:5–19` liest nur `gateway.py` und erkennt bei `modul.name` das Ziel im anderen Modul nicht. Über der gemeinsamen Modulliste die Richtung und jede neue Rückkante prüfen. Für den HAL-Piloten vorher die Übergaben klären. `_halshow_loop` braucht `_clients` und `ws_send_json`, der WS-Rand leert und verändert `_halshow_topology_sent` (`:22324–22374,24315–24327,24490`). Zuerst nur Parser und Topologie herauslösen oder diese Verdrahtung separat vorbereiten.
+
+**Q858-3.** Die drei Pakete passen, wenn zusammengehörige Zustandswechsel jeweils eine Operation bleiben. Etwa Status, Veröffentlichung, Generation und Weckereignis gemeinsam übergeben. Die eine synchrone Leerung unter derselben `_link_lock` beibehalten, auch bei `_on_instance_ended` (`:4540–4546`). Vor R3 den Besitzer der Sitzungscaches festlegen. Im Modell bleiben 16 Namen um `_clear_session_caches` zusammengebunden, darunter INI- und Jog-Leser. Diese Gruppe zählt für die Achtergrenze als eine Einheit. Auch die Schicht „Stand“ braucht noch einen expliziten Platz im Ablauf oder die Entscheidung, was davon am Rand bleibt.
+
+**Q858-4.** Ja. Vor R3 einmal die Instanz beenden, während ein vorbereiteter Verbindungsaufbau und ein alter Cache-Leser noch ausstehen. Beide freigeben und prüfen, dass weder Link noch Cache zurückkehren und die Sperre frei ist. Die vorhandenen Einzelproben in `test_link_ownership.py:1315,1623,1795` dafür nutzen. Außerdem schon beim ersten HAL-Umzug einen fehlschlagenden `halshow_dump` über ein echtes Abo auslösen, den getroffenen Ersatz belegen und Statusfortschritt, Abmeldung und erneutes Abo prüfen.
