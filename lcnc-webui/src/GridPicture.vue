@@ -147,7 +147,7 @@ const ends = computed(() => {
   // beside the frame's corners; dragged to the picture's edge: inside them
   const far = b.r + PAD.right > W.value + 1;
   const x = far ? Math.min(b.r - 18, W.value - 6) : b.r + 17;
-  return { x0: xAt(b.l), x1: xAt(b.r), y0: { x, y: b.b + (far ? -14 : 4) }, y1: { x, y: b.t + (far ? 22 : 4) }, side: far ? "end" as const : "start" as const };
+  return { x0: xAt(b.l), x1: xAt(b.r), y0: { x, y: b.b + (far ? -14 : 4) }, y1: { x, y: far ? b.t + 22 : Math.max(b.t + 4, 14) }, side: far ? "end" as const : "start" as const };
 });
 
 function at(e: PointerEvent): [number, number] {
