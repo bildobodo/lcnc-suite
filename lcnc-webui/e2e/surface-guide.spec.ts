@@ -607,7 +607,7 @@ for (const vp of VIEWPORTS) {
       expect(acts, name).toMatchObject({ inside: true, at: 0 });
       heights.push(await side(page).locator(".picture").evaluate(e => Math.round(e.getBoundingClientRect().height)));
       // a picture higher than the least takes what is left, never more
-      if (vp.name === "touch-fullhd") expect(heights.at(-1), "higher than it was (operator 2026-12-28)").toBeGreaterThan(180);
+      if (vp.name === "touch-fullhd") expect(heights.at(-1), "higher than it was (operator 2026-12-28)").toBeGreaterThan(name === "3 Grid" ? 230 : 205);
       if (vp.name === "touch-fullhd" || heights.at(-1)! > 175) expect(acts.over, `${name}: all of it without scrolling, picture ${heights.at(-1)}`).toBe(0);
       await info.attach(`${vp.name}-${name}.png`, { body: await side(page).screenshot(), contentType: "image/png" });
     }
@@ -640,6 +640,9 @@ for (const vp of VIEWPORTS) {
     expect((await measureLayout(side(page), "stopped")).issues, "stopped").toEqual([]);
     heights.push(await side(page).locator(".picture").evaluate(e => Math.round(e.getBoundingClientRect().height)));
     await info.attach(`${vp.name}-stopped.png`, { body: await side(page).screenshot(), contentType: "image/png" });
+    // one height, the grid's own one higher where the pane has the room
+    const grid = heights.splice(2, 1)[0]!;
     expect(new Set(heights).size, `${heights}`).toBe(1);
+    expect(grid).toBeGreaterThanOrEqual(heights[0]!);
   });
 }

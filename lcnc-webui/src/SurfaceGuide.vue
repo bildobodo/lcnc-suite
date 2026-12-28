@@ -289,8 +289,8 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
           <!-- the grid's six: the picture over them says what each is -->
           <template v-if="step !== 'grid'" #help>{{ f.help }}</template>
         </FormField>
-        <!-- What the job runs with stands where the job starts; a refused field, everywhere -->
-        <div v-if="step === 'scan' || sectionLine.refused" class="sectionLine" :class="{ refused: sectionLine.refused }" :title="sectionLine.text" role="status"
+        <!-- A refused field is said in every step; what the job runs with, where the job starts (below) -->
+        <div v-if="sectionLine.refused" class="sectionLine refused" :title="sectionLine.text" role="status"
              data-section-line="probe">{{ sectionLine.text }}</div>
       </div>
 
@@ -324,7 +324,12 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
           <span v-if="run.missed" class="text-warn">{{ run.missed }} touched nothing</span>
           <span v-if="left" class="text-muted">{{ left }}</span>
         </div>
-        <div v-else-if="map || !stopped" class="between"><b>{{ count }}</b><span class="text-muted">{{ mapLine }}<template v-if="heights"> · {{ heights }}</template></span></div>
+        <!-- One line for both: the picture has the room of the second -->
+        <div v-else class="between">
+          <b v-if="map || !stopped">{{ count }}</b>
+          <span v-if="!sectionLine.refused" class="sectionLine" role="status" data-section-line="probe">{{ sectionLine.text }}</span>
+          <span v-if="map || !stopped" class="text-muted">{{ map ? `Map of ${timeOfDay(map.at * 1000)}` : mapLine }}<template v-if="heights"> · {{ heights }}</template></span>
+        </div>
         <div class="acts">
           <MachineBtn v-if="stopped && run?.missed" type="guideNext" variant="primary" @click="step = 'grid'">Change Grid</MachineBtn>
           <MachineBtn type="surfaceScan" :variant="(map && !rescan) || scanning || (stopped && run?.missed) ? undefined : 'primary'" data-probe-op="surface_scan" :disabled="!!(g92Why ?? facts.gridWhy ?? notProbe)"
@@ -360,12 +365,14 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
 <style scoped>
 .stepFace { position: relative; display: grid; justify-items: center; }
 .stepMark { position: absolute; top: 0; right: calc(-1 * var(--gap-controls)); font-weight: var(--fw-bold); font-size: var(--fs-lg); }
-/* One height in every step: nothing below it moves when a step is opened —
-   and all the pane has left beside the steps, the fields and the buttons of
-   the fullest one (operator 2026-12-28: higher), read from the pane
-   (.probePanel.guided), so a note that comes never moves a field. */
+/* As high as the pane allows (operator 2026-12-28): what the steps, the fields
+   and the buttons of the fullest step leave of it (.probePanel.guided) — one
+   height in every step, but the grid's, which has a line less under it and is
+   the one that is worked in. Read from the pane, never from what is under the
+   picture: a note that comes moves no field. */
 .picture { height: clamp(169px, calc(100cqh - var(--guide-rest)), 58cqw); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); overflow: hidden; }
 /* What to do next stands at the pane's edge however low the pane is. */
 .acts { position: sticky; bottom: 0; z-index: var(--z-pane-overlay); margin-top: calc(-1 * var(--gap-tight)); padding-top: var(--gap-tight); background: var(--panel); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: var(--gap-controls); }
+[data-guide="grid"] .picture { height: clamp(169px, calc(100cqh - var(--guide-rest) + var(--guide-line)), 58cqw); }
 .between { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--gap-controls); }
 </style>
