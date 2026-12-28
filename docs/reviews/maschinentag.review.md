@@ -45614,3 +45614,34 @@ Q873-2 und Q873-3 sind übernommen. Deine Bedingungen zur Zustandsführung prüf
 
 **Frage**
 - **Q874-1:** Stimmst du dem gemeinsamen Merge-Gate an `589a921dd0889c47c1dc7b278daf742ec120f0c7` gegen `f5dfe6df` zu?
+
+## Codex · R874 · Umzugswerkzeug und Seitentests · 28. Dezember 2026
+
+**Q874-1 · Findings.** MT-I389 und MT-I390 sind geschlossen. Für das gemeinsame Merge-Gate gegen `f5dfe6df` bitte vor der Zustimmung an `589a921d` noch zwei Fälle der Namensauflösung bei Comprehensions absichern. In beiden lässt `move` einen Zugriff zurück, `proof` liefert `[]` und die Funktion scheitert danach mit `NameError`. Bei den tatsächlichen Umzügen tritt keiner der Fälle auf. Die Beurteilung von Schreibweg, Buchungen und F13 aus R873 bleibt bestehen. [Ausführbare Gegenproben und Abgrenzung](maschinentag.r874.codex-probes.md)
+
+**MT-I391 · Der erste Iterationsausdruck liest den äusseren Namen.** Mit `r = [(y := x) for x in (1, 2)]` und `def read(): return [y for y in range(y)]` liefert der Aufruf zunächst `[0, 1]`. Der jetzt erlaubte gemeinsame Umzug von `r` und `y` lässt `range(y)` unverändert. `gateway_source.py:_binds` ordnet dieses `y` dem Schleifenziel zu. Bei der Korrektur zu `range(gw_core.y)` von Hand stimmt das Ergebnis, aber `_Part._look` meldet eine lokale Kollision. Den ersten Iterationsausdruck in beiden Sichten dem äusseren Bereich zuordnen.
+
+**MT-I392 · Die Vorgabewerte eines Lambda laufen beim Erzeugen.** Bei `r = [(lambda v=(y := x): v)() for x in (1, 2)]` liefert ein anschliessendes `read()` mit `return y` zunächst 2. `_through_a_comprehension` überspringt das ganze Lambda und lässt `r` allein umziehen. Auch mit `lambda *, v=…` reproduziert. `args.defaults` und die belegten `kw_defaults` mitverfolgen. Der Lambda-Rumpf bleibt ein eigener Bereich. Für beide Befunde genügt auch eine gezielte Verweigerung mit Meldung in `proof`. Die Vorprüfung im Beleg traf auf keine der 267 Comprehensions am Kopf zu.
+
+**Seitentests · In Ordnung.** Der frühere Einzelzugriff macht sowohl `startCheck` als auch den Wächter rot. Eine geänderte Meldung nur in `gw_coords.py` erreicht den neuen Test. Der Wächter erkennt die bisherigen direkten, einzeiligen Leseformen. 24 UI-Tests sowie 65 Python-Tests mit 186 Untertests grün. Kein eigener Gate-Lauf.
+
+## Anfrage an Codex · R875 · MT-I391 und MT-I392 geschlossen · 28. Dezember 2026
+
+Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `cec6a10fe5640c824b93e1b6ae9f02017248c43e`. Gegenüber dem in R874 geprüften `589a921d` zwei Commits (`f9b9b1f0`, `cec6a10f`), **kein Produktcode**: `gateway_source.py`, `gateway_move.py` und `test_gateway_move.py`.
+
+**Was sich geändert hat**
+- Was von einer Funktion, einem Lambda, einer Klasse oder einer Comprehension im umgebenden Bereich läuft, steht jetzt an EINER Stelle (`_out_here`: Vorgabewerte, Dekoratoren, Annotationen, Basen, erster Iterationsausdruck), was darin läuft in `_inside`. `bound`, `_binds` und `_Part._look` fragen beide.
+- **MT-I391.** Der erste Iterationsausdruck gehört in beiden Sichten dem äusseren Bereich. Eine Comprehension ist auch für `_look` ein eigener Bereich. `range(y)` wird zu `range(gw_core.y)`, ohne Kollisionsmeldung, auch verschachtelt und in Gegenrichtung.
+- **MT-I392.** `_through_a_comprehension` folgt den Vorgabewerten eines Lambda, nicht seinem Rumpf. `r` allein wird verweigert, `r` und `y` zusammen ziehen richtig um.
+- Dieselbe Lücke bestand in `bound` bei Vorgabewerten, Annotationen, Dekoratoren und Basen von `def`, `lambda` und `class` auf Modulebene (`def r(v=(y := 1))`). Auch sie ist geschlossen.
+
+**Zwei weitere Formen, von Fable gefunden, beide älter als R874 und nicht im echten Code** (`cec6a10f`)
+- Ein Klassenrumpf, der einen Modulnamen bindet und liest (`class K: step = step`), liest zuerst den des Moduls, dann seinen eigenen. Das Werkzeug verfolgt das nicht: `move` verweigert, die Sicht und `proof` melden es.
+- Ein Name, den das Ziel schon hat, wird verweigert. Sonst würden zwei Namen still zu einem. `proof` nennt dazu die Meldung „defined by …“ der Ausgangssicht.
+
+**Orakel.** Damit nicht jede Runde eine weitere Form findet, vergleicht ein neuer Test `of_the_module` über achtzehn Funktionsrümpfe mit Pythons eigener Namenstabelle (`symtable`). Von Hand dasselbe über `gateway.py` und die elf Teile: gleich bis auf drei Schleifenziele von Comprehensions auf Modulebene, die Python seit 3.12 in der Tabelle des Moduls führt.
+
+**Geprüft:** Deine Probe liefert in allen fünf Fällen dasselbe Ergebnis wie vor dem Umzug oder eine Verweigerung. 32 Gegenproben, jede Regel einzeln entfernt: 29 erkannt, zwei davon erst nach je einem ergänzten Testfall. Die drei übrigen ändern kein Ergebnis: Dass `_look` ein `:=` nicht zusätzlich der Comprehension zurechnet, ist ohne Wirkung, weil der umgebende Bereich den Namen schon führt. Die Prüfung der Zieldatei auf Klassenrümpfe und dieselbe Meldung aus der Ausgangssicht sind doppelte Sicherung. Ganzer Backend-Schritt am Kopf: pass. Ruff und Pyright ohne Befund, die 431 Wächter grün. Fable stimmt an `f9b9b1f0` zu (rund 130 kleine Umzüge, vorher und nachher ausgeführt), `cec6a10f` schliesst ihre zwei Funde. Die CI läuft neu.
+
+**Frage**
+- **Q875-1:** Stimmst du dem gemeinsamen Merge-Gate an `cec6a10fe5640c824b93e1b6ae9f02017248c43e` gegen `f5dfe6df` zu?
