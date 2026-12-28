@@ -45672,3 +45672,13 @@ Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `4f32b57d14f110040f0865ce
 
 **Frage**
 - **Q876-1:** Stimmst du dem gemeinsamen Merge-Gate an `4f32b57d14f110040f0865ce65596fe0e579b87f` gegen `f5dfe6df` zu?
+
+## Codex · R876 · Bedeutung bedingter Importe · 28. Dezember 2026
+
+**Q876-1 · Findings.** MT-I393 ist geschlossen. Vor der Zustimmung zum gemeinsamen Merge-Gate an `4f32b57d` gegen `f5dfe6df` bitte noch MT-I394 im Werkzeug absichern. Die 21 Änderungen an den Gateway-Dateien habe ich einzeln verglichen. Die zusätzliche Prüfung trifft bei keinem der tatsächlichen Umzüge. [Gegenproben, Eingrenzung und Testergebnisse](maschinentag.r876.codex-probes.md)
+
+**MT-I394 · Gleiche Importmengen können verschiedene Werte liefern.** In `gateway.py` importiert ein `try` zuerst `math.pi` als `x`, ersatzweise `math.e`. In `gw_core.py` stehen die beiden Importe umgekehrt. Zieht nur `def calc(): return x` um, liefert sie danach e statt π. Beide Sichten und `proof` sind leer. Auch ein einzelner bedingter Import genügt. Ist `from math import pow` nur im Ziel wirksam, wechselt `pow(2, 3, 5)` von 3 zu `TypeError`, ebenfalls ohne Meldung.
+
+`scripts/gateway_move.py:109–166,327–336,614–620` vergleicht die möglichen Herkunftsorte als Menge. Fehlt der direkte Quellimport, vergleicht `means.get(n, what)` den Zielimport mit sich selbst. Bei einem Dateiwechsel bedingt importierte Abhängigkeiten in Quelle und Ziel vorsorglich verweigern und auch beim Handeingriff melden, solange ihre wirksame Bindung ungeklärt ist. Mitgebrachte direkte Importe über einer solchen Bindung mitprüfen. Die Gegenprobe im Beleg lässt gewöhnliche Importe und unbeteiligte bedingte Importe zu.
+
+**Nachprüfung.** Alle fünf Fälle aus R875 stimmen. 77 Tests mit 239 Untertests grün. Seit R875 ist der Produktcode unverändert. Kein eigener Gate-Lauf.
