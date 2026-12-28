@@ -380,6 +380,33 @@ def tree() -> ast.Module:
     return joined().tree
 
 
+def the(name: str) -> ast.stmt:
+    """The one statement that defines `name`, in whatever part."""
+    [found] = [s for s in tree().body if name in bound(s)]
+    return found
+
+
+def source_of(name: str) -> str:
+    """The text of what defines `name`: `inspect.getsource` would give the
+    part's own, where another part's names stand with their file."""
+    s = the(name)
+    first = min([s.lineno, *[d.lineno for d in getattr(s, "decorator_list", [])]])
+    return "".join(text().splitlines(keepends=True)[first - 1:s.end_lineno])
+
+
+def waits(node: ast.AST) -> List[int]:
+    """The lines under `node` where a coroutine may let another run: each
+    `await`, and what waits without the word (`async with` at both its ends,
+    `async for` at each turn, an async comprehension)."""
+    out: List[int] = []
+    for n in ast.walk(node):
+        if isinstance(n, (ast.Await, ast.AsyncFor, ast.AsyncWith)):
+            out += [n.lineno, n.end_lineno or n.lineno]
+        elif isinstance(n, ast.comprehension) and n.is_async:
+            out += [n.target.lineno, n.iter.end_lineno or n.iter.lineno]
+    return sorted(set(out))
+
+
 def functions(node: ast.AST) -> Iterator[Tuple[str, ast.AST]]:
     """Every function and class under `node` with its dotted name."""
     todo: List[Tuple[str, ast.AST]] = [("", node)]

@@ -13,7 +13,6 @@ IDENTITY end to end on the gateway side.
 - A connect never schedules a parse."""
 import ast
 import asyncio
-import inspect
 import os
 import tempfile
 import types
@@ -96,8 +95,8 @@ class TheIdentityEdge(unittest.TestCase):
         self.assertIsNone(preview_file_edge_action(False, True, False, None, None, 1.0))
 
     def test_the_poller_passes_the_identity(self):
-        self.assertIn("_preview_step(st)", inspect.getsource(gateway._status_poller))
-        src = inspect.getsource(gateway._preview_step)
+        self.assertIn("_preview_step(st)", gateway_source.source_of("_status_poller"))
+        src = gateway_source.source_of("_preview_step")
         self.assertIn("preview_file_changed(st.active_file, _cur_mtime, _bulk.last_file, _bulk.last_mtime,\n"
                       "                                        _pid, _bulk.published_program)", src)
         # (the failed-attempt hold follows as its own keyword — M1)
@@ -324,7 +323,7 @@ class TheJobIsBoundAtItsSchedule(unittest.TestCase):
         src = gateway_source.text()
         self.assertEqual(src.count("_spawn_preview_task, program_id=st.program_id"), 2)
         self.assertIn("run=_run_for_pin(st.active_file), program_id=st.program_id)", src)
-        self.assertIn('program_id=getattr(st, "program_id", None)', inspect.getsource(gateway._drift_edge))
+        self.assertIn('program_id=getattr(st, "program_id", None)', gateway_source.source_of("_drift_edge"))
 
 
 class TheBeginAdmission(unittest.TestCase):
@@ -447,22 +446,22 @@ class ThePreviewRouteServesOneTuple(unittest.TestCase):
 class TheConnectNeverSchedules(unittest.TestCase):
 
     def test_the_websocket_endpoint_plans_no_parse(self):
-        tree = ast.parse(inspect.getsource(gateway.ws_endpoint))
+        tree = ast.parse(gateway_source.source_of("ws_endpoint"))
         calls = [ast.unparse(n) for n in ast.walk(tree)
                  if isinstance(n, ast.Call) and getattr(n.func, "attr", None) == "schedule_refresh"]
         self.assertEqual(calls, [], "the poller's edge, under its restart wait, is the one scheduler")
-        src = inspect.getsource(gateway.ws_endpoint)
+        src = gateway_source.source_of("ws_endpoint")
         self.assertIn("and _bulk.published_is_active()", src, "only the active program's publication is announced")
 
 
 class TheLoadReplyNamesItsLoad(unittest.TestCase):
 
     def test_the_reply_names_the_generation_its_load_began_under(self):
-        src = inspect.getsource(gateway._cmds_files_and_probing)
+        src = gateway_source.source_of("_cmds_files_and_probing")
         self.assertIn('begun = _program_began("load", abs_path, names)', src)
         self.assertIn('"program_id": f"{_TRIP_EPOCH}.{begun}"', src)
         self.assertIn("_status_runtime.program.request_load(load, time.monotonic(), before=before, gen=gen[0], names=names)",
-                      inspect.getsource(gateway._program_began))
+                      gateway_source.source_of("_program_began"))
 
 
 if __name__ == "__main__":

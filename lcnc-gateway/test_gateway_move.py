@@ -20,6 +20,8 @@ import gateway_source as gs  # noqa: E402
 import link_fixture  # noqa: E402
 import test_console_guard  # noqa: E402
 import test_no_stop_waits  # noqa: E402
+import test_tool_load_gateway  # noqa: E402
+import test_trip_basis  # noqa: E402
 import test_write_right  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,7 +70,10 @@ class TestTheGuardsAfterAMove(_Moved):
               (test_write_right.TestTheSourceKeepsTheLists, "test_every_hal_output_and_process_end_is_named"),
               (test_write_right.TestTheSourceKeepsTheLists, "test_nml_leaves_at_one_place"),
               (test_write_right.TestTheSourceKeepsTheLists, "test_only_the_named_places_set_a_right"),
-              (test_console_guard.NothingUnderTheLinkLockWrites, "test_every_body_under_the_lock_calls_only_the_known_steps")]
+              (test_console_guard.NothingUnderTheLinkLockWrites, "test_every_body_under_the_lock_calls_only_the_known_steps"),
+              (test_trip_basis.ThePollerReadsOnceAndPublishesOnce, "test_no_await_between_the_read_and_the_publication"),
+              (test_trip_basis.TheClientLoopReadsThePublicationOnce, "test_status_loop_reads_published_once_and_no_tick_global"),
+              (test_tool_load_gateway.TestTheVocabulary, "test_the_gateways_words")]
 
     def test_a_move_alone_changes_nothing(self):
         for case, name in self.GUARDS:
@@ -91,6 +96,46 @@ class TestTheGuardsAfterAMove(_Moved):
         a, b = "async def _errand_turn(", "async def _errand_turn_of_another_name("
         self.assertEqual(src.count(a), 1)
         self.assertTrue(self.run_guard(*self.GUARDS[0], {**self.after, "gateway.py": src.replace(a, b)}))
+
+    def changed(self, a, b, src=None):
+        src = src or self.after
+        self.assertEqual(src["gateway.py"].count(a), 1, a)
+        return {**src, "gateway.py": src["gateway.py"].replace(a, b)}
+
+    def test_a_wait_among_the_publications_arguments_is_found(self):
+        """Codex R862 MT-I380: the call ends below the line it begins in."""
+        guard = self.GUARDS[9]
+        call = "gen=_gen, status=st,"
+        for b in ("gen=_gen, status=await asyncio.sleep(0, result=st),", "gen=_gen, status=[x async for x in st],"):
+            with self.subTest(b):
+                self.assertTrue(self.run_guard(*guard, self.changed(call, b)))
+        for b in ("async with st:\n            pass\n        _t_pub = time.monotonic()",
+                  "async for _x in st:\n            pass\n        _t_pub = time.monotonic()"):
+            with self.subTest(b):
+                self.assertTrue(self.run_guard(*guard, self.changed("_t_pub = time.monotonic()", b)))
+
+    def test_a_second_tick_beside_the_publication_is_found_in_a_part_too(self):
+        """Codex R862 MT-I380: `gw_core._status_gen` is `_status_gen`."""
+        guard, key = self.GUARDS[10], "                    pub = _published\n"
+        base = self.changed("_shared_status, _published, _status_gen = status, tick, tick.gen",
+                            "_shared_status, _published = status, tick\n    _generation(tick.gen)", self.before)
+        base = self.changed("global _shared_status, _published, _status_gen, _status_event", "global _shared_status, _published, _status_event", base)
+        base["gateway.py"] += "\n\ndef _generation(n):\n    global _status_gen\n    _status_gen = n\n"
+        moved = gm.move(base, ["_status_gen", "_generation"], CORE)
+        self.assertEqual(gm.proof(base, moved, {}), [])
+        self.assertEqual(self.run_guard(*guard, moved), [])
+        self.assertTrue(self.run_guard(*guard, self.changed(key, key + "                    _ = gw_core._status_gen\n", moved)))
+
+    def test_the_words_are_read_in_any_form(self):
+        """Codex R862 MT-I381."""
+        moved = gm.move(self.before, ["TOOL_LOAD_OTHER"], CORE)
+        self.assertEqual(self.run_guard(*self.GUARDS[11], moved), [])
+        said = 'TOOL_LOAD_OTHER = "Another LinuxCNC or table file — check again"'
+        self.assertIn(said, moved[CORE])
+        for b in ('TOOL_LOAD_OTHER = "File loaded"', 'TOOL_LOAD_OTHER: str = "File loaded"', 'TOOL_LOAD_OTHER = f"File {1}"',
+                  'TOOL_LOAD_OTHER = " ".join(("File", "loaded"))'):
+            with self.subTest(b):
+                self.assertTrue(self.run_guard(*self.GUARDS[11], {**moved, CORE: moved[CORE].replace(said, b)}))
 
     def test_a_wait_in_a_part_is_one_of_the_gateways(self):
         """The run-time guard knows the gateway's code by its file."""
@@ -161,6 +206,26 @@ class TestTheMove(_Moved):
                          "gw_core._cmd_lock = None\n"}
         self.assertEqual(gm.proof(self.before, self.after, tests),
                          ["t.py: gateway._cmd_lock lives in gw_core", "t.py: gateway._get_cmd_lock lives in gw_core"])
+
+
+    def test_the_part_is_imported_before_it_is_asked(self):
+        """Codex R862 MT-I378: `_JOG_LEASED_STARTS` asks at the import."""
+        new = gm.move(self.before, ["_JOG_LEASE_FRAMES"], CORE)
+        self.assertEqual(gm.proof(self.before, new, {}), [])
+        lines = new["gateway.py"].splitlines()
+        at, asks = lines.index("import gw_core"), next(i for i, x in enumerate(lines) if x.startswith("_JOG_LEASED_STARTS ="))
+        self.assertLess(at, asks)
+        self.assertIn("gw_core._JOG_LEASE_FRAMES", lines[asks])
+        del lines[at]
+        lines.insert(lines.index("import gw_halview"), "import gw_core")
+        found = gm.proof(self.before, {**new, "gateway.py": "\n".join(lines) + "\n"}, {})
+        self.assertEqual(len(found), 1, found)
+        self.assertRegex(found[0], r"^asked too early: gateway\.py:\d+ _JOG_LEASED_STARTS asks for _JOG_LEASE_FRAMES$")
+
+    def test_the_gateway_has_what_it_asks_for(self):
+        for name, text in self.before.items():
+            with self.subTest(name):
+                self.assertEqual(gm._Import(text, {f[:-3] for f in self.before}).early, [])
 
 
 class TestASmallMove(unittest.TestCase):
@@ -272,6 +337,59 @@ class TestASmallMove(unittest.TestCase):
             with self.subTest(before):
                 self.finds(before, after, "import order:")
 
+    def test_what_asks_before_it_has_is_named(self):
+        """Each place that is worked out while the file is imported."""
+        for asks in ("B = gw_core.A", "def f(x=gw_core.A): pass", "def f(*, x=gw_core.A): pass", "def f(x: gw_core.A): pass",
+                     "def f() -> gw_core.A: pass", "B: gw_core.A = 1", "@gw_core.A\ndef f(): pass", "f = lambda x=gw_core.A: x",
+                     "class C(gw_core.A): pass", "class C(metaclass=gw_core.A): pass", "class C:\n    k = gw_core.A",
+                     "class C:\n    k: gw_core.A", "class C:\n    def m(self, x=gw_core.A): pass", "if gw_core.A: pass",
+                     "if 1:\n    B = gw_core.A", "try:\n    pass\nexcept gw_core.A:\n    pass", "for i in gw_core.A: pass",
+                     "with gw_core.A: pass", "B = [i for i in gw_core.A]", "def f(): return gw_core.A\nB = f()",
+                     "def g(): return gw_core.A\ndef f(): return g()\nB = f()", "def d(f): return gw_core.A\n@d\ndef f(): pass",
+                     "class C:\n    def __init__(self): self.a = gw_core.A\nB = C()"):
+            with self.subTest(asks):
+                found = gm._Import(asks + "\nimport gw_core\n", {"gw_core"}).early
+                self.assertEqual([name for _l, _w, name in found], ["A"])
+                self.assertEqual(gm._Import("import gw_core\n" + asks, {"gw_core"}).early, [])
+        for quiet in ("def f(): return gw_core.A", "f = lambda: gw_core.A", "class C:\n    def m(self): return gw_core.A",
+                      "def f(gw_core): return gw_core.A\nf(1)"):
+            with self.subTest(quiet):
+                self.assertEqual(gm._Import(quiet + "\nimport gw_core\n", {"gw_core"}).early, [])
+
+    def test_a_name_of_its_own_asked_before_it_is_there(self):
+        early = lambda text: [name for _l, _w, name in gm._Import(textwrap.dedent(text), set()).early]     # noqa: E731
+        self.assertEqual(early("B = A\nA = 1\n"), ["A"])
+        self.assertEqual(early("class C:\n    a = 1\n    b = a\nD = [a for a in (1,)]\na = 1\n"), [])
+        self.assertEqual(early("class C:\n    b = a\n    a = 1\na = 2\n"), ["a"])
+        self.assertEqual(early("try:\n    import x\nexcept ImportError as e:\n    x = e\nY = x\nfor i in (1,):\n    Z = i\n"), [])
+        self.assertEqual(early("print(len(()))\n"), [])
+
+    def test_the_move_puts_the_import_above_what_asks(self):
+        text = "import os\nA = 1\nB = A\nimport sys\nC = sys\n"
+        new = gm.move(files(gateway=text), ["A"], CORE)
+        self.assertEqual(new["gateway.py"], "import os\nimport gw_core\nB = gw_core.A\nimport sys\nC = sys\n")
+        with self.assertRaisesRegex(gm.Refused, "before any import"):
+            gm.move(files(gateway="A = 1\nB = A\nimport sys\n"), ["A"], CORE)
+        with self.assertRaisesRegex(gm.Refused, "asks for it before gw_core is imported in line 4"):
+            gm.move(files(gateway="import os\nA = 1\nB = A\nC = 1\nimport gw_core\n", gw_core="X = 1\n"), ["A"], CORE)
+
+    def test_what_stays_and_asks_by_the_moved_name_is_named(self):
+        """Codex R862 MT-I379: `"_x" in globals()` stays true to the old file."""
+        base = "import sys\n_x = {}\ndef f(k):\n    return HERE\n"
+        for here, want in (('len(_x) if "_x" in globals() else 0', "asks by name: f asks globals() for '_x', which moved"),
+                           ('globals()["_x"]', "asks by name: f asks globals() for '_x', which moved"),
+                           ("globals()[k]", "asks by name: f asks globals()"), ("vars().get(k)", "asks by name: f asks vars()"),
+                           ("getattr(sys.modules[__name__], k)", "asks by name: f asks __name__"),
+                           ("globals()", "asks by name: f asks globals()")):
+            before = files(gateway=base.replace("HERE", here))
+            with self.subTest(here):
+                found = gm.proof(before, gm.move(before, ["_x"], CORE), {})
+                self.assertTrue([f for f in found if f.startswith(want)], found)
+        for here in ('"another" in globals()', "vars(k)", "k.__name__"):
+            before = files(gateway=base.replace("HERE", here))
+            with self.subTest(here):
+                self.assertEqual(gm.proof(before, gm.move(before, ["_x"], CORE), {}), [])
+
     def test_a_value_taken_at_the_import_is_named(self):
         before = files(gateway="now = 1\ndef tick():\n    global now\n    now = 2\ndef ask(x=now):\n    return x\n")
         after = files(gateway="import gw_core\ndef ask(x=gw_core.now):\n    return x\n",
@@ -304,6 +422,11 @@ class TestTheGraph(unittest.TestCase):
         '''))
         self.assertEqual(d.changers, {"box": {"key", "field", "gone", "counted", "emptied"}, "log": {"added"}})
         self.assertEqual(d.writers, {})
+
+    def test_who_rebinds_and_who_changes_are_two_lists(self):
+        """Codex R862 MT-I382."""
+        d = gd.Deps(files(gateway="x = {}\ndef replace():\n    global x\n    x = {}\ndef edit(): x.clear()\n"))
+        self.assertEqual((d.writers, d.changers), ({"x": {"replace"}}, {"x": {"replace", "edit"}}))
 
     def test_the_whole_knot_counts_both(self):
         d = gd.Deps(files(gateway='''

@@ -9,7 +9,6 @@ rules themselves: test_rfl_spindle.py.
     the program took it                                    -> no stop, not said
 """
 import asyncio
-import inspect
 import math
 import threading
 import time
@@ -19,6 +18,7 @@ from unittest import mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import rfl_spindle  # noqa: E402
 import test_start_coord as start  # noqa: E402
 import test_write_right as wire  # noqa: E402
@@ -683,9 +683,9 @@ class TestTheLane(_Spin):
         self.assertIsNotNone(self.book.shown())
 
     def test_the_poller_and_the_envelope_ask_the_book(self):
-        poller = inspect.getsource(gateway._status_poller)
+        poller = gateway_source.source_of("_status_poller")
         self.assertLess(poller.index("_note_poll(t0, polled_link)"), poller.index("_rfl_spindle_tick()"))
-        self.assertIn("rfl_spindle_open=_rfl_spindles.shown()", inspect.getsource(gateway.ws_endpoint))
+        self.assertIn("rfl_spindle_open=_rfl_spindles.shown()", gateway_source.source_of("ws_endpoint"))
 
 
 class TestTheLastPageGone(_Spin):

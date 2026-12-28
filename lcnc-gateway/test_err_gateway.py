@@ -8,9 +8,7 @@ The message source here is a test double with the production interface
 test_err_client.py and test_err_link.py."""
 import ast
 import asyncio
-import inspect
 import os
-import textwrap
 import unittest
 from unittest import mock
 
@@ -22,6 +20,7 @@ import linuxcnc  # noqa: E402
 
 import err_client as ec  # noqa: E402
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 from cal_runs import DrainRequest  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import connect_fake  # noqa: E402
@@ -427,7 +426,7 @@ class TestTheCycleOrder(unittest.TestCase):
     center); the decisions and the drains come after it."""
 
     def calls_in_order(self):
-        src = textwrap.dedent(inspect.getsource(gateway._status_poller))
+        src = gateway_source.source_of("_status_poller")
         tree = ast.parse(src)
         order = []
         for node in ast.walk(tree):
@@ -448,8 +447,8 @@ class TestTheCycleOrder(unittest.TestCase):
         self.assertNotIn("_coord_status_cycle", at)
 
     def test_the_consumers_serve_no_drain(self):
-        for fn in (gateway._cal_consume, gateway._coord_consume):
-            src = inspect.getsource(fn)
+        for fn in ("_cal_consume", "_coord_consume"):
+            src = gateway_source.source_of(fn)
             self.assertNotIn("_serve_cal_drains", src)
             self.assertNotIn("_coord_drains", src)
 

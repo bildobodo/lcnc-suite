@@ -1,7 +1,6 @@
 """One surface scan as it runs (scan_run.py, and the gateway's part of it):
 which file is this attempt's, how far it is, and what became of it."""
 import asyncio
-import inspect
 import json
 import threading
 import types
@@ -12,6 +11,7 @@ import pytest
 from fastapi import HTTPException
 
 import gateway
+import gateway_source
 import scan_run as sr
 import surface_map as sm
 from test_surface_gateway import ScanCycles
@@ -369,7 +369,7 @@ class TestInTheGateway(ScanCycles):
             gateway.get_surface_scan(first)
 
     def test_the_frame_carries_it(self):
-        self.assertIn('status_msg["surface_scan"] = _scan_run.shown() if _scan_run is not None else None', inspect.getsource(gateway.ws_endpoint))
+        self.assertIn('status_msg["surface_scan"] = _scan_run.shown() if _scan_run is not None else None', gateway_source.source_of("ws_endpoint"))
 
     async def _last_point(self, cached, miss):
         """Five of six points are read, then the sixth comes and with it the end

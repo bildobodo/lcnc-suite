@@ -27,7 +27,6 @@ On the route (the real client loop, a TestClient):
 import asyncio
 import collections
 import contextlib
-import inspect
 import json
 import pathlib
 import re
@@ -1069,10 +1068,10 @@ class TheHalWrite(unittest.TestCase):
         # ADMITTED write, whose thread half sends through _hal_write too
         for key in ('{"compensation_method": method}', '{"tool_changed": True}'):
             self.assertRegex(src, r"_admitted_hal_write\(\s*" + re.escape(key))
-        self.assertIn("await _admitted_hal_write(message, admit, book)", inspect.getsource(gateway._comp_send))
+        self.assertIn("await _admitted_hal_write(message, admit, book)", gateway_source.source_of("_comp_send"))
         self.assertEqual(src.count('"compensation_enable":'), 1, "only _comp_send names it")
-        self.assertIn("return _hal_write(payload)", inspect.getsource(gateway._admitted_hal_call))
-        self.assertNotIn("_hal_send", inspect.getsource(gateway._admitted_hal_call))
+        self.assertIn("return _hal_write(payload)", gateway_source.source_of("_admitted_hal_call"))
+        self.assertNotIn("_hal_send", gateway_source.source_of("_admitted_hal_call"))
 
 
 class AnActiveMachine(_Route):

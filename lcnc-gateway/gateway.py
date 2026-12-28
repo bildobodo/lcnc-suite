@@ -2281,7 +2281,7 @@ async def _loop_tick():
                 executor_qsize=_executor_qsize(),
                 gc_counts=list(gc.get_count()),
                 rss_kb=_read_rss_kb(),
-                clients=len(_clients) if "_clients" in globals() else 0,
+                clients=len(_clients),
                 **ps,
             )
         except asyncio.CancelledError:

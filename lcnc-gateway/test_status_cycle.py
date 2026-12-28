@@ -4,7 +4,6 @@ the part; only a poll LinuxCNC does not answer speaks against the connection;
 a cycle that publishes nothing for 5 s is said by a task of its own."""
 import asyncio
 import contextlib
-import inspect
 import json
 import re
 import time
@@ -22,6 +21,7 @@ import cycle_parts  # noqa: E402
 import side_read  # noqa: E402
 import bulk_pipeline  # noqa: E402
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import status_runtime  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 from err_client import Batch  # noqa: E402
@@ -84,7 +84,7 @@ class TestAPartThatFails(unittest.TestCase):
                     self.assertIsNotNone(gateway._published.status)
 
     def test_every_part_in_the_source_has_its_row(self):
-        src = inspect.getsource(gateway._status_poller)
+        src = gateway_source.source_of("_status_poller")
         named = set(re.findall(r'_PARTS\.(?:part|failed)\("([^"]+)"', src))
         self.assertEqual(named, {name for name, _f, _b in PARTS})
 
@@ -169,6 +169,14 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
             gateway._surface_step()
         self.assertEqual((self.b.caches_ini, self.b.grid_bytes, self.b.grid_version), ("/b.ini", None, 6))
         self.assertIsNone(self.b.grid_pending)
+
+    async def test_the_other_inis_scan_is_shown_in_the_same_step(self):
+        """First what the old one showed is void, then its file is read."""
+        self.b.read_probe_results_file = lambda ini: [[1.0, 2.0, 3.0]] if ini == "/b.ini" else []
+        for ini in ("/a.ini", "/b.ini"):
+            with patch.object(gateway, "_stat_now", lambda ini=ini: SimpleNamespace(ini_filename=ini)):
+                gateway._surface_step()
+        self.assertEqual((self.b.surface_pending, self.b.surface_version, self.b.surface_initialized), ([[1.0, 2.0, 3.0]], 5, True))
 
     async def test_the_compensation_hears_of_the_scan_all_the_same(self):
         asked = []

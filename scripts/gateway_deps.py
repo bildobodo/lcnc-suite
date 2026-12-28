@@ -127,7 +127,7 @@ class Deps:
                         if v in self.at:
                             writers[v].add(f)
         #: a value and the functions that rebind it
-        self.writers: Graph = {v: writers[v] for v in sorted(writers)}
+        self.writers: Graph = {v: set(writers[v]) for v in sorted(writers)}
         # a local of the same name is not the value
         ours = {id(n) for n in _source().of_the_module(self.joined.tree)}
         for f in self.functions:

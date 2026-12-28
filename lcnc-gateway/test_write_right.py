@@ -331,8 +331,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
         block = next(n.body for n in ast.walk(tree) if isinstance(n, ast.If) and n.lineno < asked < pulse.lineno
                      and any(s.lineno == asked for s in n.body) and any(s.lineno <= pulse.lineno <= s.end_lineno for s in n.body))
         between = [s for s in block if asked <= s.lineno <= pulse.lineno]
-        self.assertEqual([type(n).__name__ for s in between for n in ast.walk(s)
-                          if isinstance(n, (ast.Await, ast.AsyncFor, ast.AsyncWith))], [])
+        self.assertEqual([line for s in between for line in gateway_source.waits(s)], [])
         self.assertEqual([ast.unparse(s) for s in between],
                          ["require_armed(armed)", "right = _write_right.get()",
                           "def _estop_since() -> bool:\n    return _arrivals.estop_since(right)",

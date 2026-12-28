@@ -18,6 +18,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import lcnc_trace  # noqa: E402
 import link_fixture  # noqa: E402
@@ -597,8 +598,7 @@ class TestStartAskSeam(unittest.TestCase):
         """The start package's S1 lands in _void_start_asks_at_stop (its own
         step 3 of _stop_arrival, plan v2 §8.3): the arrival calls it before
         the preemption, in the same loop step (M29)."""
-        import inspect
-        src = inspect.getsource(gateway._stop_arrival)
+        src = gateway_source.source_of("_stop_arrival")
         self.assertLess(src.index("_void_start_asks_at_stop(by)"), src.index("_preempt_inflight(by=by"))
         self.assertIn("_tell_start_asks_voided_at_stop(voided, by)", src)
 

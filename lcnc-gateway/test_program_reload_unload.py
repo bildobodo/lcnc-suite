@@ -14,7 +14,6 @@ empties the program and the preview — along their actual paths.
 import ast
 import asyncio
 import hashlib
-import inspect
 import os
 import tempfile
 import time
@@ -27,6 +26,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 from link_fixture import current, restore_after, using  # noqa: E402
 import gateway_util  # noqa: E402
 from bulk_pipeline import BulkPipeline  # noqa: E402
@@ -59,8 +59,8 @@ class TestTheFileEdge(unittest.TestCase):
         self.assertFalse(f(None, None, "/p.ngc", 1.0), "nothing loaded")
 
     def test_the_poller_decides_its_edge_with_it(self):
-        self.assertIn("_preview_step(st)", inspect.getsource(gateway._status_poller))
-        tree = ast.parse(inspect.getsource(gateway._preview_step))
+        self.assertIn("_preview_step(st)", gateway_source.source_of("_status_poller"))
+        tree = ast.parse(gateway_source.source_of("_preview_step"))
         assigned = [n for n in ast.walk(tree) if isinstance(n, ast.Assign)
                     and isinstance(n.value, ast.Call) and getattr(n.value.func, "id", None) == "preview_file_changed"]
         self.assertEqual(len(assigned), 1, "_preview_step computes its file edge through preview_file_changed")

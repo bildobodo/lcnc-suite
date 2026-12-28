@@ -1153,8 +1153,12 @@ class TestTheVocabulary(unittest.TestCase):
         names = sorted(set(re.findall(r'"(tools\.load_[a-z_]+)"', src)))
         self.assertEqual(names, ["tools.load_observation_failed", "tools.load_refused", "tools.load_requested",
                                  "tools.load_values_not_shown", "tools.load_values_shown"])
-        words = [st.value.value for st in gateway_source.tree().body if isinstance(st, ast.Assign) and isinstance(st.value, ast.Constant)
-                 and isinstance(st.value.value, str) and gateway_source.bound(st)[0].startswith("TOOL_LOAD_")]
+        words = []
+        for name in sorted(n for n in gateway_source.joined().owners() if n.startswith("TOOL_LOAD_")):
+            value = getattr(gateway_source.the(name), "value", None)
+            self.assertTrue(isinstance(value, ast.Constant) and isinstance(value.value, str), f"{name}: words this test cannot read")
+            words.append(value.value)
+        self.assertGreater(len(words), 4)
         words += [v for k, v in vars(tool_proof).items() if k.startswith(("LOAD_", "REMOVAL_")) and isinstance(v, str)]
         self.assertGreater(len(words), 14)
         for w in [*names, *words]:

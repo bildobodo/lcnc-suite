@@ -14,11 +14,9 @@ hold so the native driver can tell a fresh display of the trip from an old one.
   never mixes two ticks even when a tick is published while it is built.
 """
 import ast
-import inspect
 import json
 import os
 import tempfile
-import textwrap
 import time
 import unittest
 
@@ -91,9 +89,8 @@ class TheLatchInputIsWhatReaderGetGives(unittest.TestCase):
 
 
 # ── the source: one read at the evaluation, no await to the publication ─────
-def _function(src_obj, name=None):
-    tree = ast.parse(textwrap.dedent(inspect.getsource(src_obj)))
-    fn = tree.body[0]
+def _function(of, name=None):
+    fn = gateway_source.the(of)
     if name is None:
         return fn
     return next(n for n in ast.walk(fn) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name)
@@ -106,7 +103,7 @@ def _calls(fn, name):
 class ThePollerReadsOnceAndPublishesOnce(unittest.TestCase):
 
     def setUp(self):
-        self.fn = _function(gateway._status_poller)
+        self.fn = _function("_status_poller")
 
     def test_the_input_comes_from_one_read_at_the_evaluation(self):
         [call] = _calls(self.fn, "trip_latch_input")
@@ -116,7 +113,7 @@ class ThePollerReadsOnceAndPublishesOnce(unittest.TestCase):
         assign = next(n for n in ast.walk(self.fn) if isinstance(n, ast.Assign) and n.value is call)
         self.assertIsInstance(ev.args[0], ast.Name, "the automaton takes a name bound from that read, no new read")
         self.assertEqual(ev.args[0].id, assign.targets[0].elts[0].id, "the automaton takes that read's input")
-        [inner] = _calls(_function(gateway._look_at_the_latch), "evaluate_trip_latch")
+        [inner] = _calls(_function("_look_at_the_latch"), "evaluate_trip_latch")
         self.assertEqual(inner.args[0].id, "level", "… and hands on what it was given")
         # every other read of the latch field — by name or as an attribute call —
         # in its function: the ONE named exception is the safety chain's PRESENCE
@@ -142,10 +139,10 @@ class ThePollerReadsOnceAndPublishesOnce(unittest.TestCase):
         rebinds = [n for n in ast.walk(gateway_source.tree()) if isinstance(n, ast.Name) and n.id == "_published"
                    and isinstance(n.ctx, ast.Store)]
         self.assertEqual(len(rebinds), 2, "ONE rebind of the publication, in _publish (and its first None)")
-        self.assertIsInstance(_function(gateway._publish), ast.FunctionDef, "no await in it")
-        start, end = call.lineno, pub.lineno
+        self.assertIsInstance(_function("_publish"), ast.FunctionDef, "no await in it")
+        start, end = call.lineno, pub.end_lineno        # its arguments are worked out before it
         self.assertLess(start, end)
-        awaits = [n.lineno for n in ast.walk(self.fn) if isinstance(n, ast.Await) and start <= n.lineno <= end]
+        awaits = [line for line in gateway_source.waits(self.fn) if start <= line <= end]
         self.assertEqual(awaits, [], "an await here lets a client or the reader interleave")
 
     def test_t_pub_is_stamped_right_before_the_rebind(self):
@@ -158,7 +155,7 @@ class ThePollerReadsOnceAndPublishesOnce(unittest.TestCase):
 class TheClientLoopReadsThePublicationOnce(unittest.TestCase):
 
     def test_status_loop_reads_published_once_and_no_tick_global(self):
-        loop = _function(gateway.ws_endpoint, "status_loop")
+        loop = _function("ws_endpoint", "status_loop")
         loads = [n for n in ast.walk(loop) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)]
         self.assertEqual(sum(n.id == "_published" for n in loads), 1, "ONE read per frame")
         for stale in ("_shared_status", "_status_gen"):

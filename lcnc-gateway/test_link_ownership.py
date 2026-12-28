@@ -26,6 +26,7 @@ import fake_linuxcnc
 fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import (FakeConnection, connect_fake, current, disconnect, raw_status, restore_after,  # noqa: E402
@@ -1858,10 +1859,9 @@ def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
     file its process runs next (scripts/backend_pool.py shares the files out):
     conftest.py names every one of them."""
     import ast
-    import inspect
 
     import conftest
-    body = ast.parse(inspect.getsource(gateway._clear_session_caches)).body[0]
+    body = ast.parse(gateway_source.source_of("_clear_session_caches")).body[0]
     named = {name for node in ast.walk(body) if isinstance(node, ast.Global) for name in node.names}
     emptied = {node.func.value.id for node in ast.walk(body) if isinstance(node, ast.Call)
                and isinstance(node.func, ast.Attribute) and node.func.attr == "clear" and isinstance(node.func.value, ast.Name)}

@@ -1,6 +1,7 @@
 """The gateway's parts as one text (gateway_source; refactoring R0), and what
 the guards make of a part moved out of `gateway.py` (Codex R857, R858)."""
 import ast
+import re
 import textwrap
 import unittest
 from unittest import mock
@@ -97,6 +98,32 @@ class TestAPartMoved(unittest.TestCase):
         with layers("gw_core.py"):
             faults = joined(gateway="import gw_core\nLIMIT2 = 1\n", gw_core="def set_it():\n    global LIMIT2\n    LIMIT2 = 2\n").faults()
         self.assertEqual(faults, ["gw_core.py:2: `global LIMIT2`, whose value is not here", "gw_core.py:3: `LIMIT2` is not here"])
+
+    def test_a_wait_is_seen_without_its_word(self):
+        fn = ast.parse(textwrap.dedent("""
+            async def f():
+                a = 1
+                async with b:
+                    c = 2
+                async for d in e: g(d)
+                h = [i async for i in j]
+                k(1,
+                  l=await m)
+        """))
+        self.assertEqual(gs.waits(fn), [4, 5, 6, 7, 9])
+
+    def test_one_functions_source_is_the_views(self):
+        with mock.patch.object(gs, "sources", lambda: {
+                "gateway.py": "import gw_a\n@gw_a.deco\ndef f():\n    return gw_a.x\n", "gw_a.py": "x = 1\ndef deco(g):\n    return g\n"}):
+            self.assertEqual(gs.source_of("f"), "@deco\ndef f():\n    return x\n")
+            self.assertEqual(gs.source_of("x"), "x = 1\n")
+
+    def test_no_guard_asks_a_functions_own_file(self):
+        """There another part's names stand with their file, and a guard that
+        looks for the bare name sees none (Codex R862 MT-I380)."""
+        found = [f"{p.name}: {m[0]}" for d in (gs.HERE, gs.HERE.parent / "scripts") for p in sorted(d.rglob("test_*.py"))
+                 if ".venv" not in p.parts for m in re.finditer(r"getsource(?:lines)?\((?:gateway|gw_\w+)\.", p.read_text())]
+        self.assertEqual(found, [])
 
     def test_a_route_stays_where_the_pages_tests_read_it(self):
         for line in ("from fastapi import APIRouter\nr = APIRouter()\n", "import fastapi\nr = fastapi.APIRouter()\n"):

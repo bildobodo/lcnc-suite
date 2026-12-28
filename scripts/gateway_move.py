@@ -21,7 +21,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Set, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gateway_deps as gd  # noqa: E402
@@ -89,10 +89,17 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     imports = [_only(s, used) for s in tree.body if isinstance(s, (ast.Import, ast.ImportFrom)) and set(gs.imported(s)) & used]
     old = files.get(to, "")
     head = "\n".join(i for i in imports if i not in old)
-    last = max(i for i, s in enumerate(ast.parse(rest).body) if isinstance(s, (ast.Import, ast.ImportFrom)) and s.col_offset == 0)
     out = rest.splitlines(keepends=True)
-    if not re.search(rf"^import {part}$", rest, re.M):
-        out.insert(ast.parse(rest).body[last].end_lineno or 0, f"import {part}\n")
+    body_ = ast.parse(rest).body
+    there = next((s.lineno for s in body_ if isinstance(s, ast.Import) and part in gs.imported(s)), None)
+    first = min((line for line, _who, _name in _Import(rest, {part}).early), default=None)
+    if there is None:
+        ends = [s.end_lineno or 0 for s in body_ if isinstance(s, (ast.Import, ast.ImportFrom)) and (first is None or s.lineno < first)]
+        if not ends:
+            raise Refused(f"{frm}:{first} asks for it before any import")
+        out.insert(max(ends), f"import {part}\n")
+    elif first is not None:
+        raise Refused(f"{frm}:{first} asks for it before {part} is imported in line {there}")
     if old:
         body = old.rstrip("\n") + "\n\n\n" + moved
         if head:
@@ -116,6 +123,120 @@ def _after_docstring(old: str, head: str) -> str:
     lines, first = old.rstrip("\n").splitlines(), ast.parse(old).body[0]
     at = first.end_lineno if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) else 0
     return "\n".join([*lines[:at], head, *lines[at or 0:]])
+
+
+# ---- what a file has when it asks ---------------------------------------
+
+def _early(n: ast.AST) -> Iterator[ast.AST]:
+    """`n` and what under it is worked out where it stands: of a function its
+    defaults, decorators and annotations, not its inside."""
+    yield n
+    kids: List[Optional[ast.AST]] = list(ast.iter_child_nodes(n))
+    if isinstance(n, (*_Fn, ast.Lambda)):
+        a = n.args
+        kids = [*a.defaults, *a.kw_defaults, *getattr(n, "decorator_list", []), getattr(n, "returns", None),
+                *[x.annotation for x in (*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg) if x]]
+    for k in kids:
+        if k is not None:
+            yield from _early(k)
+
+
+class _Import:
+    """One file while it is imported, statement by statement: what it has, and
+    what it asks for before it has it. Told from the file alone, so a fault of
+    `move` shows in it like any other."""
+
+    def __init__(self, text: str, parts: Set[str]) -> None:
+        self.gs, self.parts, tree = gd._source(), parts, ast.parse(text)
+        self.ours = self._bound(tree) | parts
+        self.inside = {s.name: s for s in tree.body if isinstance(s, (*_Fn, ast.ClassDef))}
+        self.have: Set[str] = set()
+        #: (line, the statement's name, what it asks for)
+        self.early: List[Tuple[int, str, str]] = []
+        for s in tree.body:
+            self._step(s, (self.gs.bound(s) or [_short(s)])[0], s.lineno, self.have, set())
+
+    def _bound(self, n: ast.AST) -> Set[str]:
+        return self.gs._binds(n if isinstance(n, ast.Module) else ast.Module(body=[n], type_ignores=[]))[0]
+
+    def _step(self, s: ast.stmt, who: str, line: int, into: Set[str], hidden: Set[str]) -> None:
+        """`into`: where its names go, the file or a class's inside."""
+        bodies = [b for f in ("body", "orelse", "finalbody") for b in [getattr(s, f, None)] if b]
+        bodies += [h.body for h in [*getattr(s, "handlers", []), *getattr(s, "cases", [])]]
+        if isinstance(s, _Fn) or not bodies:
+            self._ask(s, who, line, hidden)
+        else:
+            within = {id(x) for b in bodies for x in b}
+            heads = [k for k in ast.iter_child_nodes(s) if id(k) not in within]
+            for h in heads:
+                self._ask(h, who, line, hidden, within)
+            if isinstance(s, ast.ClassDef):
+                into, outer = set(), into
+                for x in s.body:
+                    self._step(x, who, line, into, into)
+                outer.add(s.name)
+                return
+            into |= {n.id for h in heads for n in ast.walk(h) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and id(n) not in within}
+            into |= {h.name for h in getattr(s, "handlers", []) if h.name}
+            for b in bodies:
+                for x in b:
+                    self._step(x, who, line, into, hidden)
+        into |= self._bound(s)
+
+    def _ask(self, n: ast.AST, who: str, line: int, hidden: Set[str], without: Iterable[int] = ()) -> None:
+        nodes = [x for x in _early(n)]
+        if without:                                 # a handler's or a case's own statements come later
+            later = {id(y) for x in nodes if id(x) in set(without) for y in ast.walk(x)}
+            nodes = [x for x in nodes if id(x) not in later]
+        turns = {t.id for x in nodes if isinstance(x, ast.comprehension) for t in ast.walk(x.target) if isinstance(t, ast.Name)}
+        self._names(nodes, [x for x in nodes if isinstance(x, ast.Name)], who, line, hidden | turns)
+        seen: Set[str] = set()
+        todo = self._called(nodes)
+        while todo:
+            name = todo.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            d = self.inside[name]
+            runs = [d] if isinstance(d, _Fn) else [x for x in d.body if isinstance(x, _Fn) and x.name in ("__init__", "__new__", "__post_init__")]
+            for fn in runs:
+                all_ = list(ast.walk(fn))
+                self._names(all_, self.gs.of_the_module(ast.Module(body=[fn], type_ignores=[])), who, line, set())
+                todo += self._called(all_)
+
+    def _called(self, nodes: Iterable[ast.AST]) -> List[str]:
+        out: List[str] = []
+        for n in nodes:
+            for f in [n.func] if isinstance(n, ast.Call) else getattr(n, "decorator_list", []):
+                if isinstance(f, ast.Name) and f.id in self.inside:
+                    out.append(f.id)
+        return out
+
+    def _names(self, nodes: Iterable[ast.AST], names: Iterable[ast.Name], who: str, line: int, hidden: Set[str]) -> None:
+        of_a_part = {id(n.value): n.attr for n in nodes if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                     and n.value.id in self.parts}
+        for n in names:
+            if isinstance(n.ctx, ast.Load) and n.id in self.ours and n.id not in self.have | hidden:
+                self.early.append((line, who, of_a_part.get(id(n), n.id)))
+
+
+def _asks_by_name(s: ast.stmt) -> Iterator[Tuple[str, Optional[str]]]:
+    """`globals()`, `vars()`, `sys.modules[…]` in a statement, with the name
+    asked for there when it stands there as a string."""
+    up = {id(k): n for n in ast.walk(s) for k in ast.iter_child_nodes(n)}
+    for n in ast.walk(s):
+        table = isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("globals", "vars", "locals") and not n.args
+        if not table and not (isinstance(n, ast.Name) and n.id == "__name__" and "sys.modules" in ast.unparse(up.get(id(n), n))):
+            continue
+        by = up.get(id(n))
+        key: Optional[ast.AST] = None
+        if isinstance(by, ast.Subscript):
+            key = by.slice
+        elif isinstance(by, ast.Compare):
+            key = by.left
+        elif isinstance(by, ast.Attribute) and isinstance(up.get(id(by)), ast.Call):
+            key = next(iter(up[id(by)].args), None)  # type: ignore[attr-defined]
+        yield ast.unparse(n), key.value if isinstance(key, ast.Constant) and isinstance(key.value, str) else None
 
 
 # ---- the proof ----------------------------------------------------------
@@ -224,6 +345,10 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
     if sorted(ours[0]) == sorted(ours[1]) and ours[0] != ours[1]:
         m = difflib.SequenceMatcher(None, ours[0], ours[1], autojunk=False)
         out += [f"import order: import {x}" for tag, i, k, _p, _q in m.get_opcodes() if tag != "equal" for x in ours[0][i:k]]
+    # each file has what it asks for when it asks (`gw_core` too: its import may stand below)
+    was_early = {(who, n) for text_ in before.values() for _l, who, n in _Import(text_, {f[:-3] for f in before}).early}
+    out += list(dict.fromkeys(f"asked too early: {file}:{line} {who} asks for {n}" for file, text_ in after.items()
+                              for line, who, n in _Import(text_, {f[:-3] for f in after}).early if (who, n) not in was_early))
     was, now = b.owners(), a.owners()
     moved = {n for n in now if n in was and now[n] != was[n]}
     deps = gd.Deps(after)
@@ -240,6 +365,10 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
             out += [f"its own file: {names[0]} asks {w}" for w in sorted(own)]
             words = {n.value for n in ast.walk(s) if isinstance(n, ast.Constant) and isinstance(n.value, str)} & set(now)
             out += [f"named in a string: {names[0]} says {w!r}" for w in sorted(words)]
+        elif moved:                         # what stays asks its own file, where the name is no longer
+            who = (names or [_short(s)])[0]
+            out += [f"asks by name: {who} asks {table} for " + ("what is not to be seen" if key is None else f"{key!r}, which moved")
+                    for table, key in _asks_by_name(s) if key is None or key in moved]
     # what the tests put in its place
     for file, src in sorted(tests.items()):
         for part, name in sorted(set(_replaced(src))):
