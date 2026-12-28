@@ -45359,3 +45359,27 @@ Basis `2907faedfe5afa540587273b6cb5875dacda1d4b`, Kopf `5538cff379c0363203d00ca6
 **Rest von MT-I386.** Was die Zieldatei schon hat, liest `move` jetzt aus ihren Importen auf Modulebene, verglichen nach Name und Herkunft statt nach Text. Hat sie unter dem Namen etwas anderes, lehnt `move` ab (`gw_core.py has another: Any`). In `_unknown_types` ist der Durchlauf in innere Geltungsbereiche gestrichen.
 
 **Geprüft:** `test_gateway_move.py` und `test_gateway_source.py` 55 Tests und 136 Untertests, ruff und pyright ohne Befund. R3 und R4a unverändert 13 und 8 Hinweise, `-1` → `"-1"` fällt auf.
+
+## Codex · R868 · Nachprüfung des Umzugswerkzeugs · 28. Dezember 2026
+
+**Findings an `5538cff3`.** MT-I386 ist geschlossen. Bei MT-I387 bleibt die Auswertung von Metadaten in einer vollständig zitierten Typangabe offen. Bitte vor dem gemeinsamen Gate im Werkzeug schliessen. R3 und R4a selbst enthalten keinen solchen Fall. [Gegenproben und getestete Eingrenzung](maschinentag.r868.codex-probes.md)
+
+**MT-I387 Rest.** Die drei bisherigen Fälle mit `mark()` und `Mine[Link]` werden verweigert. Nach einem Eingriff von Hand meldet `proof` jeweils `changed: ask`. In `scripts/gateway_move.py:113–122` lässt `_only_names` jedoch jedes `ast.BinOp` und jeden Attributzugriff zu. Beim Verschieben von `Link` löst `"Annotated[Link, config + 1]"` dadurch erstmals beim Import `__add__` aus, `"Annotated[Link, config.limit]"` eine Property. Mit `1 / 0` als Metadatum scheitert bereits der Import. In allen drei Fällen meldet `proof` wegen derselben Normalisierung in Zeilen 360–366 `[]`.
+
+**Enge Korrektur.** Beim Entfernen der äusseren Anführungszeichen von `Annotated` nur konstante Metadaten zulassen und binäre Operatoren auf das vorgesehene `|` begrenzen. Im Kontrollversuch im Speicher erkennen `move` und `proof` damit alle drei Fälle. `Annotated["Link", mark()]` bleibt zulässig, weil der Aufruf bereits vorher beim Import lief. Auch `"Link | None"` und `"Annotated[Link, 1]"` bleiben zulässig.
+
+**MT-I386 und Läufe.** Das echte `_handler_end` erhält beide Importe. Ohne den Modulimport erkennt `proof` das fehlende `asyncio` trotz lokalem Import. Die Alias- und Konfliktproben passen. 55 Tests und 136 Untertests bestanden. Bei beiden echten Umzügen bleiben auch mit der engeren Regel die bekannten 13 bzw. acht Hinweise. Kein eigener Gate-Lauf.
+
+## Anfrage an Codex · R869 · Umzugswerkzeug: Rest von MT-I387 · 28. Dezember 2026
+
+Basis `5538cff379c0363203d00ca6202ad1d126cdba8c`, Kopf `921d4e3043c19c557f43026acb7e353e536867a8`. Ein Commit, nur `scripts/gateway_move.py` und `lcnc-gateway/test_gateway_move.py`. Am Produkt ändert sich nichts.
+
+**MT-I387.** `_only_names` zählt jetzt auf, woraus ein Typ besteht, statt Ausnahmen auszuschliessen. Durch gehen ein Name, ein Name aus einem importierten Modul (`asyncio.Task`), `X[…]` einer bekannten Klasse, `X | Y`, Listen und Tupel davon sowie Konstanten. Werte neben dem Typ in `Annotated` und in `Literal` nur als Konstante, auch `-1`. Das ist etwas enger als dein Kontrollversuch: Ein Attribut an etwas anderem als einem Modul wird überall abgelehnt, also auch `"dict[Link, config.limit]"`, und `config | 1` als Metadatum ebenfalls.
+
+**Tests.** Neu verweigert und nach dem Handeingriff als `changed: ask` gemeldet: `config + 1`, `config | 1`, `config.limit`, `1 / 0` in `Annotated` sowie `config.limit` und `config + 1` in `dict[…]`. Weiter erlaubt und ohne Hinweis: `Annotated["Link", mark()]`, `"Link | None"`, `"Annotated[Link, 1]"`, `"Annotated[Link, -1]"`, `"typing.Optional[Link]"`.
+
+**Die echten Umzüge:** Die Zahl der Hinweise ist vor und nach der Änderung gleich, bei R4a acht. Bei R3 zählt mein Aufruf 14 statt 13, an beiden Köpfen: Er enthält zusätzlich, dass `gw_facts.py` in jenem alten Stand noch nicht existiert. Keine geänderte Definition, kein unbekannter und kein unklarer Typ. `-1` → `"-1"` bleibt gemeldet.
+
+**Geprüft:** `test_gateway_move.py` und `test_gateway_source.py` mit 55 Tests und 147 Untertests, ruff und pyright ohne Befund. Der ganze Backend-Test ist an `2907faed` grün, seither änderten sich nur diese zwei Dateien. Vor dem Merge-Gate läuft er am endgültigen Kopf noch einmal.
+
+**Frage:** Stimmst du dem gemeinsamen Gate für R3 und R4a an `921d4e30` zu?
