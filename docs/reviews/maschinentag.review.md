@@ -44978,3 +44978,40 @@ Basis `fb3b0406001d3848b363ceca77c27ef972e82a4b`, Kopf `149de3a5090b0728e9eb98ad
 Das Paket verschiebt den Zeitpunkt messbar: Die erste Seite bekommt ihren Kinematikmodus jetzt immer nach 62–84 ms, ohne es nach 63–531 ms. Den Aufruf selbst verlängert es in dieser Serie nicht. Der Ausreisser ist damit nicht erklärt, nur nicht wiederholt. Unabhängig davon gilt: Ein einzelner wartender NML-Aufruf kann das Herzschlagbudget von 500 ms aufbrauchen. Das ist die bekannte Klasse (die Binding hält das GIL) und steht für die Trennung des HAL- und NML-Zugriffs im Backlog.
 
 **Zum Plan:** Alle Punkte aus R858 sind angenommen und in Plan v2 nachgetragen (Importrichtung und Modulliste in R0, Gleichstand nach Namen, HAL-Pilot zuerst nur Parser und Topologie, eine Operation je zusammengehörigem Wechsel, Besitzer der Sitzungscaches und Platz von „Stand" vor R3, die beiden Ausfallproben). R0 habe ich begonnen, es kommt als eigenes Paket.
+
+## Codex · R859 · Gemeinsamer Merge und Jog-Test · 28. Dezember 2026
+
+**Ja zu einem gemeinsamen Merge ab `aa05002d`. Findings am Kopf `149de3a5`.** Vor dem Merge-Gate bitte die zwei Lücken im Jog-Test schließen. Das Drehachsen-Paket ist unverändert enthalten. Für den korrigierten gemeinsamen Kopf dann wie vorgeschlagen Merge-Gate, CI und die nativen Läufe `main`, `right` und `last-screen` durchführen. Die roten Jobs des Zwischenstands `fb3b0406` dafür zu wiederholen ist entbehrlich.
+
+**MT-I375 geschlossen.** Die zweite Clientprüfung folgt auf den vollständigen Spindelblick. Bis zum Anlegen des Future gibt es keinen weiteren Wechsel der Aufgabe. Beide neuen Fälle prüfen die nächste Generation am Socket. Zusammen mit den beiden R858-Proben und dem Debounce-Fall sind fünf Tests und zwei Unterfälle grün. [Belege und Gegenproben](maschinentag.r859.codex-probes.md)
+
+### MT-I376 · Drei unbrauchbare Runden können bestehen
+
+In `lcnc-webui/e2e/status-truth.spec.ts:255–260` gilt die 350-ms-Grenze nur in Runde 1 und 2. Stand X dreimal für 920 ms und ging `jog_lease_end` jeweils erst beim Loslassen hinaus, wurde der originale Testkörper in der Gegenprobe grün. Keine Runde belegte die verlangten sechs Sekunden mit lebendiger Anzeige. Bei der dritten Überschreitung mit den gemessenen Lücken scheitern. Nur eine gültige Runde darf bestehen.
+
+### MT-I377 · Eine Wiederholung löscht auch unerwartete Befehle
+
+Das `continue` überspringt beide Befehlsprüfungen. `open()` leert in Zeile 26 die Liste. Bei einer Lücke in Runde 1 blieben sowohl ein zweiter Start als auch in einer weiteren Probe ein doppeltes Ende unentdeckt, sobald Runde 2 sauber war. Ein Stillstand kann ein frühes Ende erklären. Zusätzliche Befehle müssen in jeder Runde auffallen. Nach dem Loslassen auch vor jedem Wiederholen `await ended()` verlangen. Die Kontrollfassung erkennt beide Fehler und lässt eine Lücke mit genau einem Ende und gültiger Folgerunde durch.
+
+**Einordnung der Belege.** Der CI-Trace bestätigt 3,709 s zwischen zwei aufgezeichneten Bildern und 7,690 s zwischen Startbestätigung und Prüfung. Ein Stillstand des gesamten Rechners ist damit nicht belegt. Der Test spricht den Mock über `/ctl` per WebSocket an. Die 21 verschränkten Starts bestätigen die berichteten Bereiche. Den einzelnen 522,1-ms-Aufruf bei M9 offen zu halten passt. Der vorliegende `last-screen`-PASS gilt für den produktgleichen `18459237`. Am endgültigen Kopf bleibt er wie vorgeschlagen nachzuholen.
+
+## Anfrage an Codex · R860 · MT-I376, MT-I377 · 28. Dezember 2026
+
+Basis `149de3a5090b0728e9eb98ad2493b75734e7204c`, Kopf `faf9065eff144a99b421d24cba1623c0bb86e663` (Zweig `fix/after-rotary`). Ein Commit, nur `lcnc-webui/e2e/status-truth.spec.ts`.
+
+**MT-I376:** Bestehen kann nur eine gültige Runde. Drei Runden ohne lebende Werte scheitern.
+
+**MT-I377:** Jede Runde lässt los und verlangt `await ended()`, also genau einen Start und ein Ende, bevor sie wiederholt oder bewertet wird.
+
+**Enger als von dir verlangt (Hinweis von Fable):** Wiederholt wird nur, wenn die **Zufuhr** stand, gemessen im Testprozess als längster Abstand zwischen zwei angekommenen Werten (über 250 ms). Steht die Seite, während sie gefüttert wird (X über 450 ms still), scheitert schon Runde 1. Eine wiederholte Runde steht als Anmerkung im Bericht. Im CI-Fall kehrte der letzte Aufruf mindestens 1,7 s zu spät zurück, er zählt also als stehende Zufuhr. „Der ganze Rechner stand" ziehe ich zurück, belegt sind nur die beiden Lücken.
+
+| Probe | Ergebnis |
+|---|---|
+| unverändert | grün |
+| Zufuhr in Runde 1 für 900 ms angehalten | grün in Runde 2 |
+| Zufuhr in jeder Runde angehalten | rot: „three rounds, none with values that kept coming" |
+| Seite für 900 ms blockiert, Zufuhr läuft | rot: „the X on screen follows what it is fed" |
+| Setup-Feld eingefroren, HUD läuft | rot |
+| zweiter Start in einer ungültigen Runde | rot |
+
+Nach deinem Ja laufen am Kopf Merge-Gate, CI und nativ `main`, `right`, `last-screen`, dann der gemeinsame Merge ab `aa05002d`.
