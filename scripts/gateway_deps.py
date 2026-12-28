@@ -69,7 +69,7 @@ SUBJECTS: Dict[str, str] = {
     "work zeros": "_coord_* _take_coord_instance _reserved_*",
     "files and macros": "_nc_files_* get_nc_files_dir _forget_the_program_folder _source_lock _get_source_lock _macro_* _macros_* "
                         "_check_macro_folder _var_file_lock _get_var_file_lock",
-    "tools": "_tool_* get_tool_tbl_path _reload_tool_table _book_tool_* ",
+    "tools": "_tool_* get_tool_tbl_path _forget_the_tool_table _reload_tool_table _book_tool_*",
     "the toolsetter's values": "_ts_*",
     "run from line": "_rfl_* _skip_flag_unknown _apply_probe_vars_detail",
     "the start": "_start_guard _cmds_mdi_and_frames _claim_start _release_start_claims _source_claims _asks _void_start_asks "

@@ -550,8 +550,7 @@ class TestTheGraph(unittest.TestCase):
 
     #: what still reaches over a border; each goes with the part that parts it (the goal: none, Codex R866)
     ACROSS = ["probing + the status cycle + work zeros", "run from line + the start",
-              "the command lane and the stops + the soft limits", "the command lane and the stops + the soft limits + work zeros",
-              "the instance + tools"]
+              "the command lane and the stops + the soft limits", "the command lane and the stops + the soft limits + work zeros"]
 
     def test_no_ring_reaches_over_the_border_of_a_subject(self):
         """All rings and every value with its writers, in both counts: the

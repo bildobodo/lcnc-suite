@@ -1947,6 +1947,22 @@ if __name__ == "__main__":
     unittest.main()
 
 
+def test_another_connection_asks_the_ini_for_its_tool_table(tmp_path, monkeypatch):
+    """The path is kept while the connection stands; a changed INI counts from
+    the next change of the connection on."""
+    now = ["a.tbl"]
+    for name in ("a.tbl", "b.tbl"):
+        (tmp_path / name).write_text("")
+    monkeypatch.setenv("LCNC_INI_FILE", str(tmp_path / "m.ini"))
+    monkeypatch.setattr(gw_facts, "_ini_open", lambda _p: types.SimpleNamespace(find=lambda *_a: now[0]))
+    gateway._forget_the_tool_table()
+    assert gateway.get_tool_tbl_path() == str(tmp_path / "a.tbl")
+    now[0] = "b.tbl"
+    assert gateway.get_tool_tbl_path() == str(tmp_path / "a.tbl")
+    gw_link._revoke_link("a test")
+    assert gateway.get_tool_tbl_path() == str(tmp_path / "b.tbl")
+
+
 def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
     """What a change of the Link clears is what a test can leave to whichever
     file its process runs next (scripts/backend_pool.py shares the files out):
@@ -1956,10 +1972,11 @@ def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
     import conftest
     import session_caches
     assert gw_link._on_link_change == (gw_facts._session.clear, gateway._forget_the_program_folder,
-                                       gateway._status_runtime.invalidate_var_file_path)
-    body = ast.parse(gateway_source.source_of("_forget_the_program_folder")).body[0]
-    named = {name for node in ast.walk(body) if isinstance(node, ast.Global) for name in node.names}
-    assert named and named <= set(conftest.KEPT_PER_LINK)
+                                       gateway._forget_the_tool_table, gateway._status_runtime.invalidate_var_file_path)
+    for forgets in ("_forget_the_program_folder", "_forget_the_tool_table"):
+        body = ast.parse(gateway_source.source_of(forgets)).body[0]
+        named = {name for node in ast.walk(body) if isinstance(node, ast.Global) for name in node.names}
+        assert named and named <= set(conftest.KEPT_PER_LINK), forgets
     # … and of the caches all, whatever a later one is called
     caches = session_caches.SessionCaches()
     back = conftest._session_as_found(caches)

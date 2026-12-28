@@ -3580,7 +3580,7 @@ def check_lcnc_instance(seen: Any) -> bool:
     In memory only, on the loop. Returns True if reconnect needed
     (legacy/rebind mode only — with bind-once the end of the bound instance
     shuts the gateway down and this returns False)."""
-    global _lcnc_pid, _tool_tbl_path, _tool_tbl_ini
+    global _lcnc_pid
     if _bound_for_good():
         if not gw_link._instance_ended and seen is False:
             _on_instance_ended("instance check")
@@ -3590,15 +3590,11 @@ def check_lcnc_instance(seen: Any) -> bool:
         if pid is None and gw_link.current_link() is not None:
             print("[VINIT] check_lcnc_instance: PID=None but was connected, resetting", flush=True)
             gw_link._revoke_link("no LinuxCNC pid")
-            _tool_tbl_path = None  # re-resolve on next connection
-            _tool_tbl_ini = None
             return True
         return False
     # PID changed (appeared, disappeared, or different instance)
     old_pid = _lcnc_pid
     _lcnc_pid = pid
-    _tool_tbl_path = None  # config may have changed, re-resolve from INI
-    _tool_tbl_ini = None
     _status_runtime.invalidate_wcs_mtime()  # force WCS re-seed from var file on next poll
     if pid is None:
         _trace.console(f"[VINIT] check_lcnc_instance: PID gone (was {old_pid}), disconnecting")
@@ -3678,13 +3674,20 @@ def _forget_the_program_folder() -> None:
 
 
 
+def _forget_the_tool_table() -> None:
+    """Another connection: the INI may name another table, or have changed."""
+    global _tool_tbl_path, _tool_tbl_ini
+    _tool_tbl_path = _tool_tbl_ini = None
+
+
 # What belongs to a Link: the session caches read through it (INI config,
 # payload bounds, kins declaration, kins-mode commands, the homing / jog
-# switches, the viewer init, the proven offset records), the program folder and
-# the parameter file's path. Forgotten with every change of the Link, and
+# switches, the viewer init, the proven offset records), the program folder,
+# the tool table's and the parameter file's path. Forgotten with every change of the Link, and
 # filled only through _owned_store (Codex R360 VM-I08: an old reader published
 # its result into the new Link's caches).
-gw_link._link_tells(gw_facts._session.clear, _forget_the_program_folder, _status_runtime.invalidate_var_file_path)
+gw_link._link_tells(gw_facts._session.clear, _forget_the_program_folder, _forget_the_tool_table,
+                    _status_runtime.invalidate_var_file_path)
 
 # Best-effort connection at startup (gateway still runs if LinuxCNC isn't up yet)
 _trace.emit("boot.lcnc_connect_start")
