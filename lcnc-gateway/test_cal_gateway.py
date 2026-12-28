@@ -415,6 +415,7 @@ class TestTheCall(_Base):
 
                 def call(text, raises=raises, began=began, cut=cut):
                     if text.startswith("O<"):
+                        self.stat.interp_state = linuxcnc.INTERP_READING     # it runs from its write on
                         began.set()
                         assert cut.wait(3)
                         if raises:
@@ -428,7 +429,11 @@ class TestTheCall(_Base):
                     await asyncio.sleep(0.02)
                     cut.set()
                     await asyncio.wait({job})
+                    # cycles of the poller come in between, as on a busy machine
+                    # (GitHub, 2026-12-28: one found the controller at rest)
+                    await asyncio.sleep(0.05)
                     return job.cancelled()
+                self.stat.interp_state = linuxcnc.INTERP_IDLE
                 self.cmd.on_mdi = call
                 self.assertTrue(self.run_async(go()))
                 c, run = gateway._cal.candidate, gateway._cal.run
