@@ -17,6 +17,7 @@ events.
 """
 import asyncio
 import ctypes
+import re
 import threading
 import time
 import unittest
@@ -31,6 +32,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import lcnc_trace  # noqa: E402
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import using  # noqa: E402
 
@@ -160,7 +162,8 @@ class TestAFrameSaysTheArmAsItIs(unittest.TestCase):
             ws.send_json({"cmd": "arm", "armed": armed})
             return _drain(ws, 8.0, 0.5, stop=lambda f: _is_reply(f) and f.get("armed") is armed)
 
-        with _Harness(), unittest.mock.patch.object(gateway._ToolMetaRead, "read", read):
+        with _Harness(), unittest.mock.patch.object(gateway._ToolMetaRead, "read", read), \
+             unittest.mock.patch.object(gateway, "_tool_meta_version", gateway._tool_meta_version):
             with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
                 ws.send_json({"cmd": "hello", "session": "armframe", "resume_armed": False})
                 say(ws, first)
@@ -185,13 +188,12 @@ class TestAFrameSaysTheArmAsItIs(unittest.TestCase):
         self.assertEqual([f["armed"] for f in seen], [False] * 3)
 
     def test_nothing_is_waited_for_between_the_frame_and_its_send(self):
-        with open(gateway.__file__, encoding="utf-8") as f:
-            text = f.read()
+        text = gateway_source.text()
         begin, end = "_ws_fanout_mod.build_status_envelope(", "await ws_send_measured(ws, status_msg)"
         self.assertEqual((text.count(begin), text.count(end)), (1, 1))
         between = text[text.index(begin):text.index(end)]
         self.assertEqual([line.strip() for line in between.splitlines()
-                          if "await " in line.split("#")[0]], [])
+                          if re.search(r"\b(await|async)\b", line.split("#")[0])], [])
 
 
 class TestSlowHandlerKeepsHeartbeats(unittest.TestCase):
