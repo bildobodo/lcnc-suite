@@ -480,18 +480,25 @@ class TestASmallMove(unittest.TestCase):
                 gm.move(self.typed(how), ["ask"], CORE)
 
     MARKS = ("from typing import Annotated\ncalls = []\ndef mark():\n    calls.append(1)\n    return 1\n"
-             "class Mine:\n    def __class_getitem__(cls, k):\n        calls.append(k)\n        return k\n")
+             "class Mine:\n    def __class_getitem__(cls, k):\n        calls.append(k)\n        return k\n"
+             "class Settings:\n    limit = property(lambda self: mark())\n    def __add__(self, k):\n        return mark() + k\n"
+             "    __or__ = __add__\nconfig = Settings()\n")
 
     def test_what_ran_when_asked_does_not_run_at_the_import(self):
         """Codex R867 MT-I387: out of its quotes a type is worked out at once."""
-        for how in ('"Annotated[Link, mark()]"', "\"Annotated['Link', mark()]\"", '"Mine[Link]"'):
+        for how in ('"Annotated[Link, mark()]"', "\"Annotated['Link', mark()]\"", '"Mine[Link]"',
+                    '"Annotated[Link, config + 1]"', '"Annotated[Link, config | 1]"', '"Annotated[Link, config.limit]"',
+                    '"Annotated[Link, 1 / 0]"', '"dict[Link, config.limit]"', '"dict[Link, config + 1]"'):
             with self.subTest(how):
                 before = self.typed(how, self.MARKS)
                 with self.assertRaisesRegex(gm.Refused, "quotes that cannot go .*: Link"):
                     gm.move(before, ["Link"], CORE)
                 self.assertIn("changed: ask", gm.proof(before, self.typed(how[1:-1].replace("'", ""), self.MARKS), {}))
-        before = self.typed('Annotated["Link", mark()]', self.MARKS)       # ran at the import before as well
-        self.assertEqual(gm.proof(before, gm.move(before, ["Link"], CORE), {}), [])
+        for how in ('Annotated["Link", mark()]',        # ran at the import before as well
+                    '"Link | None"', '"Annotated[Link, 1]"', '"Annotated[Link, -1]"', '"typing.Optional[Link]"'):
+            with self.subTest(how):
+                before = self.typed(how, "import typing\n" + self.MARKS)
+                self.assertEqual(gm.proof(before, gm.move(before, ["Link"], CORE), {}), [])
 
     def test_an_import_inside_a_function_is_no_import_of_the_file(self):
         """Codex R867 MT-I386."""

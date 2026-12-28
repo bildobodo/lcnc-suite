@@ -112,14 +112,28 @@ def _quoted(tree: ast.AST, means: Dict[str, str]) -> Iterator[Tuple[ast.Constant
 
 def _only_names(says: ast.expr, means: Dict[str, str]) -> bool:
     """Nothing in it does anything when it is worked out: out of its quotes a
-    type is worked out at the import, not when somebody asks for it."""
-    if isinstance(says, ast.Subscript) and _generic(says.value, means) == "unclear":
-        return False
-    if isinstance(says, ast.UnaryOp) and not isinstance(says.operand, ast.Constant):
-        return False
-    return isinstance(says, (ast.Name, ast.Attribute, ast.Subscript, ast.BinOp, ast.UnaryOp, ast.Tuple, ast.List,
-                             ast.Constant)) and all(
-        _only_names(x, means) for x in ast.iter_child_nodes(says) if isinstance(x, ast.expr))
+    type is worked out at the import, not when somebody asks for it. Let
+    through is what a type is written of — a name, one of an imported module,
+    `X[…]`, `X | Y` — and as a value beside it only a constant (Codex R868:
+    `config + 1` and `config.limit` run code as `mark()` does)."""
+    if isinstance(says, ast.Subscript):
+        kind = _generic(says.value, means)
+        inside = says.slice.elts if isinstance(says.slice, ast.Tuple) else [says.slice]
+        types = {"value": 0, "first": 1}.get(kind, len(inside))
+        return kind != "unclear" and _only_names(says.value, means) and all(
+            _only_names(x, means) for x in inside[:types]) and all(_constant(x) for x in inside[types:])
+    if isinstance(says, ast.BinOp):
+        return isinstance(says.op, ast.BitOr) and _only_names(says.left, means) and _only_names(says.right, means)
+    if isinstance(says, ast.Attribute):
+        root = ast.unparse(says).split(".")[0]
+        return root in means and ":" not in means[root]
+    if isinstance(says, (ast.Tuple, ast.List)):
+        return all(_only_names(x, means) for x in says.elts)
+    return isinstance(says, (ast.Name, ast.Constant))
+
+
+def _constant(e: ast.expr) -> bool:
+    return isinstance(e.operand if isinstance(e, ast.UnaryOp) else e, ast.Constant)
 
 
 def _named(says: ast.expr, means: Dict[str, str]) -> Set[str]:
