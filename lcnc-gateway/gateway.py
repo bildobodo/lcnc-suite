@@ -5260,6 +5260,16 @@ class _ToolWriteJob:
 _tool_write_seq = 0
 #: the NEWEST write's job (its `outcome` None: LinuxCNC's load still awaited)
 _tool_write_job: Optional[_ToolWriteJob] = None
+
+
+def _book_tool_write(**what: Any) -> _ToolWriteJob:
+    """The newest write's (or load's) job, under the next number."""
+    global _tool_write_seq, _tool_write_job
+    _tool_write_job = job = _ToolWriteJob(seq=_tool_write_seq + 1, **what)
+    _tool_write_seq = job.seq
+    return job
+
+
 #: the post-write jobs of the command running in this context (handle_command
 #: waits for them once _cmd_lock is released — the editing client's reply
 #: follows LinuxCNC's load of its write)
@@ -5435,7 +5445,6 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
     after that; a change in between it alone sees. The command lock is LENT
     for that read: a disk that hangs holds up every other command, no stop
     (R704 MT-I162)."""
-    global _tool_write_seq, _tool_write_job
     outcome: Optional[str] = None
     began: List[bool] = []
 
@@ -5469,10 +5478,7 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
             _trace.emit_exc("tools.watch_baseline_failed", e)
         if sig is not None and owner.refusal() is None:
             _tool_table_watch["sig"] = sig
-    _tool_write_seq += 1
-    job = _ToolWriteJob(seq=_tool_write_seq, scan=_tool_scan(data), owner=owner, outcome=outcome)
-    _tool_write_job = job
-    return job
+    return _book_tool_write(scan=_tool_scan(data), owner=owner, outcome=outcome)
 
 
 async def _finish_tool_write(data: bytes, library: dict, owner: _ToolOwner) -> _ToolWriteJob:
@@ -5808,7 +5814,6 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
         return why or (TOOL_LOAD_PREEMPTED if preempted.is_set() else None)
 
     async def section() -> None:
-        global _tool_write_seq, _tool_write_job
         nonlocal file
         began: List[bool] = []
         unclear: Optional[str] = None
@@ -5826,11 +5831,9 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
                 raise
             unclear = f"{type(e).__name__}: {e}"
         read = got[0]
-        _tool_write_seq += 1
-        job = _ToolWriteJob(seq=_tool_write_seq, scan=read.scan, owner=owner,
-                            load=_ToolLoad(rev=read.rev, basis=read.proof["state"],
-                                           why="unknown" if unclear else None))
-        _tool_write_job = job
+        job = _book_tool_write(scan=read.scan, owner=owner,
+                               load=_ToolLoad(rev=read.rev, basis=read.proof["state"],
+                                              why="unknown" if unclear else None))
         jobs.append(job)
         _trace.emit("tools.load_requested", level="warn" if unclear else "info", seq=job.seq, rev=read.rev,
                     basis=read.proof["state"], changed=len(read.proof["differs"]), added=len(read.proof["extra"]),
@@ -13946,6 +13949,21 @@ def _ts_attempt_key() -> tuple:
     return (_ts_basis_version, _ts_program_identity())
 
 
+def _ts_readback_begins(attempt: tuple, read: "Coroutine[Any, Any, None]") -> None:
+    """THE read-back from here on: the attempt, that it was tried, its task."""
+    global _ts_readback_task, _ts_readback_tried, _ts_readback_current
+    _ts_readback_tried = _ts_readback_current = attempt
+    task = asyncio.create_task(read)
+    task.add_done_callback(lambda t: _ts_readback_task_done(t, attempt))
+    _ts_readback_task = task
+
+
+def _ts_readback_due_again() -> None:
+    """The attempt reached nobody: the next idle poll may begin it again."""
+    global _ts_readback_tried
+    _ts_readback_tried = None
+
+
 def _ts_readback_ended(attempt: tuple, outcome: str, why: Optional[str] = None) -> None:
     """Book the read-back's outcome for exactly its attempt (P2a-2, Codex
     R428/R430): confirmed, failed, aborted or not_admitted — the hold reads
@@ -13991,7 +14009,6 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[Link])
     written to the machine. Under _cmd_lock then _var_file_lock; an abort cancels it
     (_preempt_inflight). A failure leaves the basis as it was, said. `lk`: the
     Link the poll planned it on — it synchs there or not at all (stage 3a)."""
-    global _ts_readback_tried
     # the same synch confirms the probe's values (P5), and the offset records
     # the page shows (3b-2 D)
     records = range(1, 10) if _records_an_angle() else range(0)
@@ -14035,7 +14052,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[Link])
         # the next idle poll (the latch that keeps it to once per version and
         # program is released). Only for THESE: a file PermissionError is the
         # file's (below) and keeps the latch (Fable's check of f4ba0f31).
-        _ts_readback_tried = None
+        _ts_readback_due_again()
         _ts_readback_ended(attempt, "not_admitted")
         _trace.emit("toolsetter.read_back_failed", level="warn", why="link", exc=type(e).__name__, msg=str(e))
         return
@@ -14088,15 +14105,11 @@ def _ts_poll(st) -> Optional[str]:
     due; the re-parse reason when the published parse read another input —
     unless the edge is HELD for the read-back (P2a-2): the tick that starts
     the read-back never reports the drift it is about to confirm away."""
-    global _ts_readback_task, _ts_readback_tried, _ts_readback_current
     if _ts_read_back_due(st):
         # the attempt and its identity taken HERE, at the task's creation
         # (Codex R430 MT-I15): a cancel before its first step still ends it
         attempt = _ts_attempt_key()
-        _ts_readback_tried = _ts_readback_current = attempt
-        task = asyncio.create_task(_ts_read_back(st.active_file, attempt, current_link()))
-        task.add_done_callback(lambda t, a=attempt: _ts_readback_task_done(t, a))
-        _ts_readback_task = task
+        _ts_readback_begins(attempt, _ts_read_back(st.active_file, attempt, current_link()))
     reason = _ts_drift_reason()
     if reason is None or _ts_hold_reason(st) is not None:
         return None
