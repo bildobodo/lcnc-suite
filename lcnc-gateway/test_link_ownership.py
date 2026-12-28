@@ -1869,9 +1869,15 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
         self.assertEqual(self.kept(), {})
 
     def test_another_link_of_the_same_ini_starts_with_its_own_joints_only(self):
-        with mock.patch.object(gw_facts, "_read_joint_map", lambda *_a: {"axes": "the new one's"}):
-            new = link_fixture.publish(self.old.status)
+        self.enterContext(mock.patch.object(gw_facts, "_read_joint_map", lambda *_a: {"axes": "the new one's"}))
+        new = link_fixture.publish(self.old.status)
         self.assertIs(gw_link._link, new)
+        # what is kept by a Link's number (the INI of a command, the coordinate
+        # config, a side read) is no other Link's, one gone in between or not
+        gw_link._revoke_link("test")
+        third = link_fixture.publish(self.old.status)
+        self.assertLess(self.old.seq, new.seq)
+        self.assertLess(new.seq, third.seq)
         self.assertEqual(self.kept(), {"axis_joint_map": {"axes": "the new one's"}})
         self.assertFalse(gw_facts._keep("ini_config", self.old, {"late": 1}))
 
