@@ -750,7 +750,7 @@ class TestASmallMove(unittest.TestCase):
             with self.subTest(here=here, there=there):
                 with self.assertRaises(gm.Refused):
                     gm.move(before, ["calc"], "gw_core.py")
-                self.assertIn("reads what is imported under a condition: def calc():: " + says[:3].rstrip("("), gm.proof(before, by_hand, {}))
+                self.assertIn("imported under a condition, and asked of another file: calc: " + says[:3].rstrip("("), gm.proof(before, by_hand, {}))
 
     def test_a_plain_import_and_one_nobody_asks_for_are_no_hindrance(self):
         other = "try:\n    from math import pi as x\nexcept ImportError:\n    from math import e as x\n"
@@ -780,7 +780,21 @@ class TestASmallMove(unittest.TestCase):
         for one in ("print(x)\n", "def f(a: 'x'): pass\n"):
             before, after = (files(gateway="import gw_core\n" + first + a, gw_core=first + b) for a, b in ((one, ""), ("", one)))
             with self.subTest(one=one):
-                self.assertIn("reads what is imported under a condition: ", "\n".join(gm.proof(before, after, {})))
+                self.assertIn("imported under a condition, and asked of another file: ", "\n".join(gm.proof(before, after, {})))
+
+    def test_one_that_stays_and_asks_the_other_file_is_told(self):
+        """Nothing moves: `x` becomes `gw_core.x`, or it moves to a third part and asks the second."""
+        one = "try:\n    from math import pi as x\nexcept ImportError:\n    from math import e as x\n"
+        two = "try:\n    from math import e as x\nexcept ImportError:\n    from math import pi as x\n"
+        head = "import gw_core\n" + one
+        before = files(gateway=head + "def calc(): return x\n", gw_core=two)
+        told = "imported under a condition, and asked of another file: calc: x"
+        self.assertIn(told, gm.proof(before, files(gateway=head + "def calc(): return gw_core.x\n", gw_core=two), {}))
+        # the same file is asked, however it is written
+        inside = files(gateway="import gw_core\n", gw_core=two + "def calc(): return x\n")
+        outside = files(gateway="import gw_core\ndef calc(): return gw_core.x\n", gw_core=two)
+        for b, a in ((inside, outside), (outside, inside)):
+            self.assertEqual([x for x in gm.proof(b, a, {}) if "condition" in x], [])
 
     def test_an_import_of_everything_is_refused(self):
         for gateway_, there in (("from math import *\nstep = 7\n", ""), ("step = 7\n", "from math import *\n")):

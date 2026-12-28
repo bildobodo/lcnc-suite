@@ -142,24 +142,31 @@ class _Has:
         return {n.id for n in self.gs.of_the_module(self.tree)} - set(self.means)
 
 
-def _reads(files: Dict[str, str]) -> Dict[Tuple[str, str], Set[str]]:
-    """{(whose, a name): what it means} of every name each statement of the
-    parts reads, `gw_core.x` as the `x` there: a move changes none of it."""
-    has = {name: _Has(text) for name, text in files.items()}
-    out: Dict[Tuple[str, str], Set[str]] = {}
-    for h in has.values():
-        for s in h.tree.body:
+def _asked(files: Dict[str, str]) -> Iterator[Tuple[str, str, str]]:
+    """(whose, a name, the file it is asked of) for every name each statement
+    of the parts reads: `x` of its own file, `gw_core.x` of that one."""
+    gs = gd._source()
+    for file, text in files.items():
+        tree = ast.parse(text)
+        for s in tree.body:
             if isinstance(s, (ast.Import, ast.ImportFrom)):
                 continue
-            who, one = ", ".join(h.gs.bound(s)) or "a statement", ast.Module(body=[s], type_ignores=[])
-            ours = {id(n): n for n in h.gs.of_the_module(one)}
+            who = ", ".join(gs.bound(s)) or "a statement"
+            ours = {id(n): n for n in gs.of_the_module(ast.Module(body=[s], type_ignores=[]))}
             for x in ast.walk(s):
-                if isinstance(x, ast.Attribute) and id(x.value) in ours and f"{ast.unparse(x.value)}.py" in has:
-                    out.setdefault((who, x.attr), set()).update(has[f"{ast.unparse(x.value)}.py"].of(x.attr))
-            names = {n.id for n in ours.values()} | _type_names(s, _meanings(h.tree))
-            for n in names:
-                if f"{n}.py" not in has:
-                    out.setdefault((who, n), set()).update(h.of(n))
+                if isinstance(x, ast.Attribute) and id(x.value) in ours and f"{ast.unparse(x.value)}.py" in files:
+                    yield who, x.attr, f"{ast.unparse(x.value)}.py"
+            for n in {n.id for n in ours.values()} | _type_names(s, _meanings(tree)):
+                if f"{n}.py" not in files:
+                    yield who, n, file
+
+
+def _reads(files: Dict[str, str]) -> Dict[Tuple[str, str], Set[str]]:
+    """{(whose, a name): what it means}: a move changes none of it."""
+    has = {name: _Has(text) for name, text in files.items()}
+    out: Dict[Tuple[str, str], Set[str]] = {}
+    for who, n, file in _asked(files):
+        out.setdefault((who, n), set()).update(has[file].of(n))
     return out
 
 
@@ -401,30 +408,18 @@ def _unsettled(text: str) -> Dict[str, List[str]]:
     return how
 
 
-def _moved_onto_a_condition(before: Dict[str, str], after: Dict[str, str]) -> List[str]:
-    """What stands in another file than before and reads such a name, there or
-    where it came from, and such a name that a file imports otherwise now."""
-    gs, out = gd._source(), set()
-    at = [{file: _unsettled(t) for file, t in files.items()} for files in (before, after)]
-    for file in {*before, *after}:
-        b, a = at[0].get(file, {}), at[1].get(file, {})
-        direct = [_meanings(ast.parse(files.get(file, ""))) for files in (before, after)]
-        out |= {f"imported under a condition, and otherwise now: {file}: {n}" for n in {*b, *a}
-                if b.get(n) != a.get(n) or direct[0].get(n) != direct[1].get(n)}
-
-    def stands(files: Dict[str, str]) -> Dict[str, Dict[str, ast.stmt]]:
-        return {file: {k: s for s in ast.parse(t).body if not isinstance(s, (ast.Import, ast.ImportFrom))
-                       for k in (gs.bound(s) or [ast.unparse(s)])} for file, t in files.items()}
-    was, now = stands(before), stands(after)
-    for file, has in now.items():
-        for k in has.keys() - was.get(file, {}).keys():
-            left = [f for f, had in was.items() if k in had]
-            for f, s in [(file, has[k]), *[(f, was[f][k]) for f in left]]:
-                text = (after if f == file else before)[f]
-                reads = {n.id for n in gs.of_the_module(ast.Module(body=[s], type_ignores=[]))} | _type_names(s, _meanings(ast.parse(text)))
-                risk = {*at[1].get(file, {}), *[n for x in left for n in at[0][x]]}
-                out |= {f"reads what is imported under a condition: {_short(s)}: {n}" for n in reads & risk}
-    return sorted(out)
+def _by_another_condition(before: Dict[str, str], after: Dict[str, str]) -> List[str]:
+    """Such a name that is asked of another file than before, or that its file
+    imports otherwise now."""
+    b, a = ({file: _unsettled(t) for file, t in files.items()} for files in (before, after))
+    out = [f"imported under a condition, and otherwise now: {file}: {n}" for file in sorted({*b, *a})
+           for n in sorted({*b.get(file, {}), *a.get(file, {})}) if b.get(file, {}).get(n) != a.get(file, {}).get(n)]
+    at: List[Dict[Tuple[str, str], collections.Counter]] = [{}, {}]
+    for files, where in zip((before, after), at):
+        for who, n, file in _asked(files):
+            where.setdefault((who, n), collections.Counter())[file] += 1
+    return out + [f"imported under a condition, and asked of another file: {who}: {n}" for who, n in sorted(at[0].keys() & at[1].keys())
+                  if at[0][who, n] != at[1][who, n] and (any(n in b[f] for f in at[0][who, n]) or any(n in a[f] for f in at[1][who, n]))]
 
 
 def _twice(text: str) -> Set[str]:
@@ -658,7 +653,7 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
     out += [f"reads another: {who}: {n} is {' or '.join(sorted(ra[who, n]))}" for who, n in sorted(rb.keys() & ra.keys()) if rb[who, n] != ra[who, n]]
     had = {file: _Has(text_).means for file, text_ in before.items()}
     out += [f"`import *`: which names it brings is not in {file}" for file, text_ in after.items() if "*" in _Has(text_).means]
-    out += _moved_onto_a_condition(before, after)
+    out += _by_another_condition(before, after)
     out += [f"{file} had another: {n}" for n, files in sorted(a.owners().items()) for file in files
             if n in had.get(file, {}) and file not in b.owners().get(n, [])]
 
