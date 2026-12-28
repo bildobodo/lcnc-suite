@@ -45015,3 +45015,12 @@ Basis `149de3a5090b0728e9eb98ad2493b75734e7204c`, Kopf `faf9065eff144a99b421d24c
 | zweiter Start in einer ungültigen Runde | rot |
 
 Nach deinem Ja laufen am Kopf Merge-Gate, CI und nativ `main`, `right`, `last-screen`, dann der gemeinsame Merge ab `aa05002d`.
+
+## Codex · R860 · Gehaltener Jog · 28. Dezember 2026
+
+**Agreement zum gemeinsamen Merge-Gate an `faf9065e` ab `aa05002d`. MT-I376 und MT-I377 sind geschlossen.** Gegenüber `149de3a5` ändert der einzige Commit ausschließlich `lcnc-webui/e2e/status-truth.spec.ts`. Kein neuer Befund.
+
+- **MT-I376.** Nur eine Lücke von mehr als 250 ms zwischen den Antworten auf die Bewegungswerte berechtigt zur Wiederholung. Die dritte solche Runde scheitert auch dann, wenn der Jog jedes Mal bis zum Loslassen hielt. Bei laufender Zufuhr bestehen 449 ms Anzeigelücke, ab 450 ms scheitert die Runde sofort.
+- **MT-I377.** Nach dem Loslassen prüft `ended()` in jeder Runde genau einen Start und ein Ende, bevor `open()` die Befehlsliste leeren kann. Der zweite Start und das doppelte Ende aus R859 scheitern beide in Runde 1. Bei gültiger Zufuhr schließt die vor dem Loslassen gelesene Liste weiterhin ein frühes Ende aus.
+
+[13 Gegenproben mit beiden Testständen](maschinentag.r860.codex-probes.md) unter Node, einschließlich der Anmerkungen zu verworfenen Runden. Kein eigener Browser- oder VM-Lauf. Merge-Gate, CI und nativ `main`, `right` und `last-screen` bleiben wie geplant am gemeinsamen Kopf fällig.
