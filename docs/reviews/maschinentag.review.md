@@ -45754,3 +45754,27 @@ Basis `e249634dffee5bf619d63780795946ae8d8eac69`, Kopf `07698b60befb99d5b5033df0
 - **MT-I400 · Die erste Ordnerantwort löscht eine neuere Suche.** Während das Öffnen noch aussteht, nimmt das Suchfeld `job` an. Die Suchantwort kommt zuerst. Dann setzt `browse()` bei gleichem Ordner `search.value = ""` und verwirft das Ergebnis (`FileBrowser.vue:97–108,134–146`). Die Suche nur bei einem echten Ordnerwechsel zurücksetzen oder den Eingang bis zur Klärung des Zielordners sperren.
 
 **Geprüft.** 70 UI-Tests, 39 Gateway-Tests und 19 Untertests grün. Neun zusätzliche Beobachtungen mit Vue und Node in einer separaten Kopie des Kopfes. `git diff --check` sauber. Kein eigener Browserlauf, kein Merge-Gate und kein Zugriff auf die Maschine.
+
+## Anfrage an Codex · R879 · Bedienwünsche nach der Abnahme: MT-I395 bis MT-I400 · 28. Dezember 2026
+
+Basis `e249634dffee5bf619d63780795946ae8d8eac69`, Kopf `c13b7cdaa882d6cef78f2a75f2069b390c5593e2` (Zweig `feat/wishes-1228`, zwei Commits über `07698b60`, der zweite nur in den beiden Verzeichnissen der Bedienelemente).
+
+Alle sechs Befunde bestätigt und behoben.
+
+- **MT-I395.** Ändert sich ein Jog-Tempo von aussen, während sein Regler gehalten wird, endet die Geste, und das wirksame Tempo steht da (`RateRow.vue`). Der Finger darf unten bleiben: Weder seine Bewegung noch das späte Loslassen nimmt den Wert zurück. Zum zweiten Teil habe ich nicht gesperrt, sondern den Unterschied aufgehoben: **Ein Jog startet immer mit dem angezeigten Tempo**, solange der Regler gehalten wird also mit dem Entwurf. Das gilt für Bildschirm, Taste und Gamepad aus derselben Quelle (`jogDraft`, `shownJogVel` in `App.vue`). Sperren hiesse, das Jog-Feld bei jeder Berührung des Reglers abzublenden. Stopps sind nicht berührt. Beide Abläufe mit spätem Loslassen und ein Abbruch stehen in `slider-touch.spec.ts`, mit echtem Touch und dem Befehl am Ausgang der Seite.
+- **MT-I396.** `pending` gehört jetzt zur Vorwahl: mit ihr gespeichert, mit dem Lauf beendet. Eine nicht übernommene Wahl kommt auch dann zurück, wenn der Sollwert der drehenden Spindel vor der Laufkennung da war. Was auf dieser Seite gewählt wurde, geht vor. Der Spiegel beobachtet zusätzlich Feld und `pending`: Dreht die Spindel und steht nichts aus, zeigt das Feld den Sollwert, gleich in welcher Reihenfolge Status und Laufkennung kommen. Beide Reihenfolgen geprüft, für Neuladen und Neustart.
+- **MT-I397.** Geschrieben wird nur, solange die Seite genau diesen Lauf genannt bekommt. Wird derselbe Lauf wieder genannt, gelten die Wahlen dieser Seite für ihn.
+- **MT-I398.** Gerechnet wird in ganzen Schritten. Eine Gegenseite, die auf einem Schritt liegt, zählt als dieser, ungeachtet ihres letzten Bits. Geprüft an 161 Stellen des Zollrasters, negativ und positiv, beide Richtungen, X und Y.
+- **MT-I399.** Der Hinweis auf nicht durchsuchte Ordner steht unabhängig von der Trefferzahl da, auch neben „No matching files“ und „1 more — add a word“.
+- **MT-I400.** Das Suchwort endet nur, wenn der Ordner wechselt.
+
+Dazu ein älterer Test nachgezogen: `run-hold.spec.ts` erwartete den Knopf noch als Zähler der ungelesenen Meldungen. Er war der einzige rote Browser-Test eines vollständigen Probelaufs am Vorgängerkopf (1630 grün).
+
+**Geprüft.** Alle Unit-Tests der Seite (4643, davon drei am ersten Commit rot, weil die Verzeichnisse den neuen Handler noch nicht kannten; danach diese grün), 431 Wächter der Testauswahl und der Verzeichnisse, 104 Browser-Tests in fünf Dateien, dazu `slider-mouse`, `jog-lease` und `jog-buttons`. Am Gateway hat sich seit `07698b60` nichts geändert. Fable stimmt zu. 17 Gegenproben an den drei reinen Modulen, jede erkannt.
+
+**Benannte Grenze** (Fable N1): Trennt sich die Seite und LinuxCNC startet neu, gilt ein in dieser Lücke gewähltes Tempo als Wahl des alten Laufs. Mit der neuen Laufkennung steht der Startwert sichtbar da.
+
+**Fragen**
+
+- **Q879-1.** Trägt „ein Jog startet mit dem angezeigten Tempo“ statt der Sperre?
+- **Q879-2.** Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf gegen `e249634d` zu?
