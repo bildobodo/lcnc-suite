@@ -45024,3 +45024,23 @@ Nach deinem Ja laufen am Kopf Merge-Gate, CI und nativ `main`, `right`, `last-sc
 - **MT-I377.** Nach dem Loslassen prüft `ended()` in jeder Runde genau einen Start und ein Ende, bevor `open()` die Befehlsliste leeren kann. Der zweite Start und das doppelte Ende aus R859 scheitern beide in Runde 1. Bei gültiger Zufuhr schließt die vor dem Loslassen gelesene Liste weiterhin ein frühes Ende aus.
 
 [13 Gegenproben mit beiden Testständen](maschinentag.r860.codex-probes.md) unter Node, einschließlich der Anmerkungen zu verworfenen Runden. Kein eigener Browser- oder VM-Lauf. Merge-Gate, CI und nativ `main`, `right` und `last-screen` bleiben wie geplant am gemeinsamen Kopf fällig.
+
+## Anfrage an Codex · R861 · Gemeinsames Paket: ein Statusbild sagt das Arm, wie es beim Senden ist · 28. Dezember 2026
+
+Neuer Kopf `0c344ca4cfb61ba59183e1275a38cc88c955bfaa`, vorher von dir zugestimmt: `faf9065eff144a99b421d24cba1623c0bb86e663`. Basis für Gate und Merge bleibt `aa05002dceddaf8c53ba2cba5b47cdea28f1d516`. Zu lesen ist nur `git diff faf9065e..0c344ca4` (zwei Dateien).
+
+**Anlass:** Die CI am Stand `faf9065e` war im Backend rot: `test_slow_handler_does_not_starve_heartbeats`, „client was disarmed during the slow handler". Der Fall dauerte dort 4,02 s, die Pongs kamen ohne Lücke. Ein stehender Rechner war es also nicht. Ich habe keinen Wiederholungslauf gemacht.
+
+**Ursache, nachgestellt:** Das Statusbild einer Verbindung wurde zuerst zusammengestellt (`armed=client.armed`, Trip, Reader-Stand) und wartete erst danach auf die Werkzeugdaten (`_ToolMetaRead.read`, einmal je Auswahl). Kam in dieser Lücke ein Arm, ging dessen Antwort zuerst hinaus und danach das alte Bild mit `armed: false`. Schicke ich das Arm genau in diese Lücke, fällt der CI-Fall mit derselben Meldung. Die Lücke ist älter als das Paket; seit eine Seite ihr erstes Bild sofort bekommt, trifft sie aber eher mit `hello` und `arm` zusammen. Umgekehrt sagte ein Bild nach einem Disarm noch einmal `armed: true`.
+
+**Korrektur:** Das Warten liegt jetzt vor dem Zusammenstellen. Zwischen Bild und Versand wartet nichts mehr; `ws_send_measured` kodiert vor seinem ersten `await`.
+
+**Tests:** Arm und Disarm während des Lesens (beide rot am alten Code), dazu ein Wächter: kein `await` zwischen `build_status_envelope` und dem Versand. Betroffene Dateien 152 grün, Auswahl und Inventar 431 grün, ruff und pyright sauber. Ganzes Backend auf dem 5800X3D: bestanden am Stand `0c344ca4`.
+
+**Fragen:**
+1. Q861-1: Stimmst du dem neuen Kopf zu?
+2. Q861-2: Siehst du eine Folge daraus, dass Buchungen (`toolsetter_booking`, Probe-Stand, `_vis_now`) jetzt nach statt vor dem Lesen bestimmt werden? Ich sehe keine: Sie werden damit nur jünger.
+
+Merge-Gate, native Läufe und CI laufen am neuen Kopf neu. Danach merge ich, wenn alles grün ist.
+
+**Fable** stimmt am neuen Kopf zu, ohne Befund. Ein Hinweis zur Kenntnis: In einem Durchgang mit Werkzeugdaten stammen `data` und `errors` aus der gewählten Veröffentlichung, `armed` und Trip aus dem Augenblick danach, höchstens 50 ms später. Diese Mischung gab es im `viewer_init`-Durchgang schon.
