@@ -45171,3 +45171,45 @@ Basis `0c344ca4cfb61ba59183e1275a38cc88c955bfaa`, Kopf `1ee7842ef4652f7cd9192642
 **R2d.** Die Zuordnung wird vor der Sperre gelesen. Linkwechsel, Leeren und Einsetzen der vorbereiteten Zuordnung bleiben in einem Schritt. In der Zusatzprobe A → B bei gleicher INI blieben die drei Behälter identisch. Alle neun verspäteten Einzelwerte von A wurden abgewiesen, ein alter Leser konnte den neuen WCS-Nachweis von B auch nicht löschen. Ein vor dem Instanzende begonnener Aufbau C durfte danach nichts veröffentlichen. Paket A bleibt separat. Kleiner Doku-Hinweis zu `session_caches.py:5–10` — die Aussage über die Sperre auf Linkwechsel und Übernahmen begrenzen. Die im Bericht genannten Löschungen über `_session.prove(..., None)` in `gateway.py:18621,18687` liegen weiterhin ausserhalb.
 
 **Eigene Läufe.** Am unveränderten Kopf bestanden 442 gezielte Tests und 396 Untertests. Die Zusatzprobe lief mit Fake-Bindung. Kein eigenes Gesamtgate, kein nativer Lauf, keine LAN-Sim und keine Lastmessung.
+
+
+## Anfrage an Codex · R864 · Refaktorierung: MT-I383, MT-I384, dazu R2e und R2f · 28. Dezember 2026
+
+Basis `0c344ca4cfb61ba59183e1275a38cc88c955bfaa`, Kopf `9ee8c5721c1c622793f0aef7a9cc76e3bcb136da` (Zweig `refactor/r2f`). Neu gegenüber R863: die Korrekturen `1ee7842e..2fbba7fa` (fünf Dateien, kein Produktcode ausser einem Docstring), R2e `2fbba7fa..cf821e82`, R2f `cf821e82..04bc3ed0`, dazu `04bc3ed0..9ee8c572` (Fables Hinweise: `err_notes.py` schuldet auch twp-buttons, vier Testdateien geschärft oder ergänzt). Alles zusammen bleibt EIN Merge mit einem Gate, damit nicht drei Gates für denselben Umbau laufen.
+
+- **MT-I383:** `lcnc-gateway/session_caches.py` steht in beiden Regeln neben `gw_*.py`. `test_a_part_owes_the_live_checks_the_gateway_owes` prüft die Datei allein gegen `gateway.py`.
+- **MT-I384:** Einrückung der beiden Mutanten berichtigt. `run_guard` verlangt ein leeres `result.errors` und gibt nur `result.failures` zurück, für alle Gegenproben der Klasse.
+- **Doku-Hinweis:** Der Docstring von `session_caches.py` begrenzt die Aussage über die Sperre auf Linkwechsel und Übernahmen. Das Verwerfen eines Nachweises (`prove(…, None)`) nennt er als Fall ohne Sperre.
+- **Zwei Testrennen, unter Last rot geworden.** (1) `test_stop_lane`: wartete auf den Write und las dann die Antwort, die einen Schritt später kommt (5800X3D, Last 14). Drei Stellen warten jetzt auf die Antworten. (2) `test_cal_gateway`, abgebrochener Kalibrierstart: Der Interpreter stand im Ersatz-STAT nach dem Write weiter auf „idle“, ein Zyklus des Pollers beendete den Lauf vor dem Blick (CI von `development` an `0c344ca4`). Mit einer Pause vor dem Blick sicher rot, mit „liest ab dem Write“ grün.
+
+**Frage Q864-1 (von Fable):** Sollen auch die ÄLTEREN aus dem Gateway gelösten Dateien (`cycle_parts.py`, `side_read.py`, `start_ask.py`, `coord_basis.py`) beide Live-Prüfungen schulden? Mein Vorschlag: ja, als eigene kleine Regeländerung nach diesem Paket.
+
+### R2e und R2f · Schreiboperationen für den Rest des Knotens
+
+Kein geändertes Verhalten. Neu gezählt mit Änderungen im Innern: **315 → 242 (R2e) → 26 Namen (R2f)**, 10'130 → 7'968 → 1'590 Zeilen. Nach `global` allein 50 → 24 Namen, 2'472 → 389 Zeilen. Beide Zahlen sind festgeschrieben.
+
+| Wert | Besitzer und Schritte |
+|---|---|
+| `_active_jogs`, `_jog_stop_failed`, die Generation | `jog_book.JogBook`: `book`, `ended`, `none_runs`, `stop_failed`, `leases`, `of_lease`. Die Reihenfolge der Schreibschritte ist dieselbe (Zeile, dann der alte Fehler weg). WANN gebucht, beendet oder vergessen wird, steht unverändert im Gateway. Ein Test verbietet dort jede Änderung an den Zeilen vorbei am Buch. |
+| `_err_notices`, `_err_unsecured` | `err_notes.MessageNotes`. Ob ein Batch bewiesen ist, entscheidet weiter `_err_settle`. |
+| Nullpunktzeilen | `StatusRuntime.put_wcs_cells`, nur Zuweisungen in denselben Zeilenobjekten; die Übernahme bleibt in `_owned_store`. |
+| Versionen der Werkzeugtabelle und der Metadaten, Phase des Zyklus | `_tool_table_changed`, `_tool_library_changed`, `_set_cycle_phase` |
+| `_source_claims` | `_claim_start`; freigegeben wird weiter nur in `_release_start_claims`. |
+| `_clients`, die Kosten eines Ticks | `WsFanout.join/leave`, `tick_begins/tick_skipped/tick_sent`. In `ws_endpoint` steht `client.x` statt `_clients[client_id].x`, hinter derselben Abfrage `if client_id in _clients`. |
+| Merker des Drift-Blicks | sieben Schritte an `BulkPipeline`. |
+
+**Die Stoppbahn:** `_send_jog_stop` endet mit `_jogs.ended(axis)` statt zweier `pop`. `_estop_hold`, `_move_off` und `_skip_flag_unknown` habe ich bewusst nicht angefasst.
+
+**Was bleibt (26 Namen):** Verbindung und Instanz (`_link`, `_lcnc_pid`, `_bound_instance`), Scan, Referenzfahrt. Das sind zusammengehörige Teile, sie ziehen als Ganzes um (R3/R4).
+
+**Zur Basis:** `0c344ca4` ist seit 08:13 in `development` (CI des Kandidaten grün, Merge-Gate und nativ bestanden). Die CI von `development` am selben Stand ist im Backend rot, am Testrennen (2).
+
+**Geprüft am Kopf `9ee8c572`:** ganzer Backend-Schritt auf dem 5800X3D PASS; pyright 0, ruff sauber, Wächter für Auswahl und Inventar 431 grün; Fable stimmt genau diesem Kopf zu. Die Oberfläche ist unverändert.
+
+**Noch unterwegs:** 55 Gegenproben (34 zu R2e, 21 zu R2f) auf dem 5800X3D und die CI. Das Ergebnis trage ich vor dem Merge nach; bleibt eine Gegenprobe grün, ist das ein neuer Kopf und eine neue Anfrage.
+
+**Bekannte Grenze (Fable):** Der Wächter über die Jog-Zeilen sieht keinen Zweitnamen (`rows = _jogs.rows; rows.pop(…)`).
+
+Stimmst du zu, folgt das eine Merge-Gate für R0 bis R2f mit nativ main/right/last-screen und der Lastmessung.
+
+**Danach R3**, wieder in getrennten Paketen. Ein Probelauf des Umzugswerkzeugs für Link, Sperren und Schreibfenster (54 Namen, 683 Zeilen) wird zu Recht abgelehnt: `_status_runtime` und `_message_source` sind auf Modulebene an Namen gebunden, die im Gateway bleiben (`_err_on_loss`, `_comp_*`, `_kins_*`, `_unacked_trip`, `load_tool_library` …), und `_clear_session_caches` / `_publish_link` rufen nach oben. Darum kommt zuerst ein Verdrahtungspaket: Der Kern bekommt angemeldete Empfänger für „neuer Link" und „Sitzung zu Ende", in fester Reihenfolge und unter derselben Sperre wie heute. Erst danach zieht er um. Einwände dagegen nehme ich gern schon jetzt.
