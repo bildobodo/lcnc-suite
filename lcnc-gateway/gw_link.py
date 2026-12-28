@@ -14,6 +14,8 @@ it. How a connect is tried, and what an instance's end means for the process,
 stands in gw_instance (`_try_connect_lcnc`, `_on_instance_ended`).
 
 Used as `gw_link.name`, never `from gw_link import` (gateway_source.py)."""
+from typing import Concatenate, ParamSpec
+from lcnc_iface import COMMAND_METHODS
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
@@ -519,3 +521,36 @@ async def _thread_to_end(inner, on_cancel: Optional[Callable[[], None]] = None):
         if not inner.cancelled():
             inner.exception()   # retrieved: never "exception was never retrieved"
         raise
+
+
+@dataclass(frozen=True)
+class CmdOp:
+    """One command for _cmd_blocking: the binding's method NAME and its
+    positional arguments — run on the write's own Link."""
+    name: str
+    args: Tuple[object, ...]
+
+
+_CmdP = ParamSpec("_CmdP")
+
+
+def op(method: Callable[Concatenate[Any, _CmdP], object], *args: _CmdP.args, **kwargs: _CmdP.kwargs) -> CmdOp:
+    """`op(linuxcnc.command.jog, linuxcnc.JOG_STOP, jf, axis)` — the method
+    of the binding's CLASS (the type check holds the arguments to its
+    overloads: the form the sub-operation needs) and its arguments. The name
+    is the method's own (`_start_kind` reads it — a start's claim, run basis
+    and toolsetter booking hang on it): only a command the code is known to
+    call, never a keyword (the binding takes none)."""
+    if kwargs:
+        raise TypeError("the LinuxCNC binding takes positional arguments only")
+    name = getattr(method, "__name__", "")
+    if name not in COMMAND_METHODS:
+        raise ValueError(f"not a LinuxCNC command the gateway calls: {name!r}")
+    return CmdOp(name=name, args=tuple(args))
+
+
+def _cmd_serial(cmd: Any) -> Optional[int]:
+    """The number of the last command written on this channel; None: the
+    binding offers none, so nothing is concluded from it."""
+    serial = getattr(cmd, "serial", None)
+    return serial if isinstance(serial, int) else None

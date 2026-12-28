@@ -26,8 +26,8 @@ import linuxcnc
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import replace as _dc_replace
-from typing import (AbstractSet, Any, AsyncIterator, Awaitable, Callable, Concatenate, Coroutine, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, NamedTuple, Optional,
-                    ParamSpec, Sequence, Set, Tuple, Union)
+from typing import (AbstractSet, Any, AsyncIterator, Awaitable, Callable, Coroutine, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, NamedTuple, Optional,
+                    Sequence, Set, Tuple, Union)
 from fastapi.staticfiles import StaticFiles
 import re
 from urllib.parse import urlsplit
@@ -52,7 +52,6 @@ import err_client as _errc            # F-FLOOD: the message reader's stream (th
 import coord_basis as _cb             # F-G5X step 1: the coordinate basis (pure)
 import ini_start_record as _isr       # F-G5X step 1: the instance's INI start record
 import stallnote as _stallnote        # M9: notes for the stall observer (no-ops until the lifespan starts them)
-from lcnc_iface import COMMAND_METHODS   # op() admits only these names
 
 # ---- Session binding: die with the launcher (2026-09-13) ----
 # PR_SET_PDEATHSIG when the launcher started us (LCNC_LAUNCHER_PID). The
@@ -670,30 +669,10 @@ def _parameter_file_of(ini_path: str) -> Optional[str]:
 
 
 
-@dataclass(frozen=True)
-class CmdOp:
-    """One command for _cmd_blocking: the binding's method NAME and its
-    positional arguments — run on the write's own Link."""
-    name: str
-    args: Tuple[object, ...]
 
 
-_CmdP = ParamSpec("_CmdP")
 
 
-def op(method: Callable[Concatenate[Any, _CmdP], object], *args: _CmdP.args, **kwargs: _CmdP.kwargs) -> CmdOp:
-    """`op(linuxcnc.command.jog, linuxcnc.JOG_STOP, jf, axis)` — the method
-    of the binding's CLASS (the type check holds the arguments to its
-    overloads: the form the sub-operation needs) and its arguments. The name
-    is the method's own (`_start_kind` reads it — a start's claim, run basis
-    and toolsetter booking hang on it): only a command the code is known to
-    call, never a keyword (the binding takes none)."""
-    if kwargs:
-        raise TypeError("the LinuxCNC binding takes positional arguments only")
-    name = getattr(method, "__name__", "")
-    if name not in COMMAND_METHODS:
-        raise ValueError(f"not a LinuxCNC command the gateway calls: {name!r}")
-    return CmdOp(name=name, args=tuple(args))
 
 if gw_instance._ALLOW_REBIND:
     print("[SAFETY] WEBUI_ALLOW_REBIND=1 — this gateway will re-bind to a NEW LinuxCNC "
@@ -1913,7 +1892,7 @@ def _scan_run_watch(conn: gw_link.Link, values: Mapping[str, Any]) -> Dict[str, 
     def written(*_a: Any) -> None:
         global _scan_run
         run = made[0]
-        run.serial, run.sent_t = _cmd_serial(conn.cmd), time.monotonic()
+        run.serial, run.sent_t = gw_link._cmd_serial(conn.cmd), time.monotonic()
         _scan_run = run
     return {"began": began, "written": written, "raised": written}
 
@@ -3829,7 +3808,7 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
                 why = await gw_state._beside(file_changed)
             if why:
                 raise gw_state._WriteRefused(why)
-            await _cmd_blocking(owner.link, op(linuxcnc.command.load_tool_table), wait=None,
+            await _cmd_blocking(owner.link, gw_link.op(linuxcnc.command.load_tool_table), wait=None,
                                 admit=owner.refusal, began=lambda: began.append(True))
     except Exception as e:  # noqa: BLE001 — named: the table is written, its reload alone did not happen
         tried = began and not isinstance(e, _NotSent)
@@ -4188,7 +4167,7 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
             if isinstance(read_now, str):
                 raise gw_state._WriteRefused(read_now)
             file = read_now
-            await _cmd_blocking(conn, op(linuxcnc.command.load_tool_table), wait=None, admit=admit,
+            await _cmd_blocking(conn, gw_link.op(linuxcnc.command.load_tool_table), wait=None, admit=admit,
                                 began=lambda: began.append(True))
         except Exception as e:  # noqa: BLE001 — before its begin: refused; after it: whether it reached LinuxCNC is unknown
             if not began or isinstance(e, _NotSent):
@@ -5290,7 +5269,7 @@ def _probe_turn_begins(conn: gw_link.Link, measures: bool) -> None:
 def _probe_turn_written(conn: gw_link.Link) -> None:
     p = _probe_turn
     if p is not None:
-        p.serial, p.sent_t = _cmd_serial(conn.cmd), time.monotonic()
+        p.serial, p.sent_t = gw_link._cmd_serial(conn.cmd), time.monotonic()
 
 
 def _probe_turn_tick(seen: Optional[gw_link.Link], began: Optional[float] = None) -> None:
@@ -5663,11 +5642,6 @@ class _NotSent(gw_state._WriteRefused):
     emcmodule.cc; CMS::write_raw numbers each written message anew)."""
 
 
-def _cmd_serial(cmd: Any) -> Optional[int]:
-    """The number of the last command written on this channel; None: the
-    binding offers none, so nothing is concluded from it."""
-    serial = getattr(cmd, "serial", None)
-    return serial if isinstance(serial, int) else None
 
 
 #: A write that did not go out, however its sequence noticed: refused in its
@@ -6139,7 +6113,7 @@ def _rest_refusal(conn: gw_link.Link, name: str, follows: Optional[int] = None, 
     except Exception as e:  # noqa: BLE001 - no poll, no write
         _trace.emit_exc("policy.rest_poll_failed", e)
         return gw_state._STATUS_NOT_READ
-    fields, serial = _rest_fields(conn.stat), _cmd_serial(conn.cmd)
+    fields, serial = _rest_fields(conn.stat), gw_link._cmd_serial(conn.cmd)
     if follows is not None:
         return controller_follow_refusal(fields, serial, follows, _CONTROLLER_CONSTS)
     why = controller_rest_refusal(fields, serial, _CONTROLLER_CONSTS)
@@ -6169,7 +6143,7 @@ def _due_refusal(conn: Optional[gw_link.Link], still: bool = False) -> Optional[
     `still`: the machine must stand too (a synch, a switch)."""
     if conn is None:
         return gw_link.LINK_CHANGED
-    return (controller_rest_refusal(_rest_fields(conn.stat), _cmd_serial(conn.cmd), _CONTROLLER_CONSTS)
+    return (controller_rest_refusal(_rest_fields(conn.stat), gw_link._cmd_serial(conn.cmd), _CONTROLLER_CONSTS)
             or (_still_refusal(conn.stat) if still else None))
 
 
@@ -6187,7 +6161,7 @@ def _note_kind(name: str, args: Tuple[Any, ...]) -> str:
         return name
 
 
-async def _cmd_blocking(conn: gw_link.Link, command: CmdOp, wait: Optional[float] = _CMD_WAIT_TIMEOUT,
+async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Optional[float] = _CMD_WAIT_TIMEOUT,
                         claim: Optional["_StartClaim"] = None,
                         admit: Optional[Callable[[], Optional[str]]] = None,
                         written: Optional[Callable[[], None]] = None,
@@ -6513,13 +6487,13 @@ async def _cmd_blocking(conn: gw_link.Link, command: CmdOp, wait: Optional[float
                     _refused_before()   # nothing written; what the begin booked stays unknown
                     raise
             gw_state._note_write()   # the quiet send's hold (Q-F16-1 v3.1 A)
-            before = _cmd_serial(conn.cmd)
+            before = gw_link._cmd_serial(conn.cmd)
             try:
                 noted = _stallnote.RAISED
                 _stallnote.begin(_note_kind(command.name, args))   # the ONE place a command goes to LinuxCNC
                 try:
                     getattr(conn.cmd, command.name)(*args)
-                    sent = before is None or _cmd_serial(conn.cmd) != before
+                    sent = before is None or gw_link._cmd_serial(conn.cmd) != before
                     noted = _stallnote.RETURNED if sent else _stallnote.NOT_SENT
                 finally:
                     _stallnote.end(noted)
@@ -6658,7 +6632,7 @@ async def set_mode(mode: TaskMode, force: bool = False,
     def _admit_switch() -> Optional[str]:
         # the caller's class first: its reason is the more specific one
         return (admit() if admit is not None else None) or _interp_idle_refusal()
-    rc = await _cmd_blocking(c, op(linuxcnc.command.mode, mode), admit=_admit_switch, chosen=chosen,
+    rc = await _cmd_blocking(c, gw_link.op(linuxcnc.command.mode, mode), admit=_admit_switch, chosen=chosen,
                              stopped=stopped)
     if _cmd_rc_failed(rc):
         _trace.emit("task.mode_switch_refused", level="warn", mode=mode, rc=rc)
@@ -6900,7 +6874,7 @@ def _coord_own_rec(seq: int) -> Dict[str, Any]:
     return rec
 
 
-def _coord_op_context(conn: gw_link.Link, command: "CmdOp", cfg: Dict[str, Any]) -> _cb.OpContext:
+def _coord_op_context(conn: gw_link.Link, command: gw_link.CmdOp, cfg: Dict[str, Any]) -> _cb.OpContext:
     """What the booking knows at the write's BEGIN — read in the write
     thread itself (v3 §2.3: "empty" is proven only there): for a mode
     switch, an abort and an AUTO write a fresh poll gives the mode, the
@@ -6941,7 +6915,7 @@ def _coord_job_ends(job: _cb.ReadJob) -> None:
     _coord_jobs.remove(job)
 
 
-def _coord_book_begin(conn: gw_link.Link, command: "CmdOp", job: Optional[_cb.ReadJob],
+def _coord_book_begin(conn: gw_link.Link, command: gw_link.CmdOp, job: Optional[_cb.ReadJob],
                       own: Optional[_OwnParamWrite] = None) -> None:
     """The BOOKING at the write's BEGIN (v2 §2.2) — in the write thread,
     after the admission and the second Link check, right before the NML
@@ -7012,7 +6986,7 @@ def _coord_write_failed(conn: gw_link.Link) -> None:
         rec["any"] = False
 
 
-def _coord_completion(rc: int, command: "CmdOp") -> None:
+def _coord_completion(rc: int, command: gw_link.CmdOp) -> None:
     """(v3 §2.4 d) an own write ending in ERROR ran the MDI error path and
     emcAbortCleanup (the hook): ALL, reason own_error."""
     if rc == getattr(linuxcnc, "RCS_ERROR", 3):
@@ -7331,7 +7305,7 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
         rev0 = _coord_ledger.snapshot().rev
         last_serial = None
         for line in job.lines:
-            rc = await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=COORD_LINE_WAIT_S, coord_job=job,
+            rc = await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=COORD_LINE_WAIT_S, coord_job=job,
                                      admit=admit)
             serial = getattr(conn.cmd, "serial", None)
             if rc == getattr(linuxcnc, "RCS_ERROR", 3):
@@ -8045,7 +8019,7 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None, conn: Opti
     # the move-off record waits on this stop's own serial (SL, plan v4 §1.3)
     sl_began, sl_written, sl_raised = _sl_record_stop_hooks(axis, "stop", lk)
     try:
-        await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_STOP, jf, arg), wait=None,
+        await _cmd_blocking(lk, gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_STOP, jf, arg), wait=None,
                             admit=admit, began=sl_began, written=sl_written)
     except BaseException as e:
         sl_raised()
@@ -8744,7 +8718,7 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         await set_mode(linuxcnc.MODE_MANUAL, admit=finding_admit)
         lk.stat.poll()
         if gw_link.safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:
-            rc = await _cmd_blocking(lk, op(linuxcnc.command.teleop_enable, 0), wait=2, admit=finding_admit)
+            rc = await _cmd_blocking(lk, gw_link.op(linuxcnc.command.teleop_enable, 0), wait=2, admit=finding_admit)
             _trace.emit("jog.joint_mode_beyond_limit", level="warn", joints=[letter], rc=rc,
                         msg="soft-limit move-off — joint mode")
     except _NOT_WRITTEN as refused:
@@ -8825,7 +8799,7 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         box["rec"].write_raised()
         book()
     try:
-        rc = await _cmd_blocking(lk, op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, 1, joint, sign * speed, distance),
+        rc = await _cmd_blocking(lk, gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, 1, joint, sign * speed, distance),
                                  wait=None, admit=jog_admit, began=began, written=written, raised=raised)
     except _NOT_WRITTEN as refused:
         return {"ok": False, "error": str(refused)}
@@ -9021,8 +8995,8 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
                     unclear = axis
                 book(sent=False)
                 _trace.emit_exc("jog.write_failed", e, cmd=cmd, axis=axis)
-            jog = (op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel) if dist is None
-                   else op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, jf, arg, vel, dist))
+            jog = (gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel) if dist is None
+                   else gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, jf, arg, vel, dist))
             rc = await _cmd_blocking(lk, jog, wait=None, admit=jog_admit, written=book, raised=raised)
             _trace_jog(cmd, axis, jf, arg, vel=vel, dist=dist, rc=rc,
                        lease=lease_key[1] if lease_key is not None and dist is None else None)
@@ -9206,14 +9180,14 @@ async def _jog_take_mode(jf: int, identity: bool, beyond: List[int], admit: Call
     if gw_link.safe_get("motion_mode", None) == _jog_motion_mode(jf):
         return
     if jf:
-        rc = await _cmd_blocking(gw_link.link(), op(linuxcnc.command.teleop_enable, 0), wait=2, admit=admit)
+        rc = await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.teleop_enable, 0), wait=2, admit=admit)
         _trace.emit("jog.joint_mode_beyond_limit", level="warn", joints=beyond,
                     rc=rc, msg="joint(s) outside their soft-limit window — jogging in joint mode")
     else:
         why = _teleop_return_refusal(identity)            # before the queue: the early reason
         if why:
             raise gw_state._WriteRefused(why)
-        rc = await _cmd_blocking(gw_link.link(), op(linuxcnc.command.teleop_enable, 1), wait=2,
+        rc = await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.teleop_enable, 1), wait=2,
                                  admit=_teleop_return_admit(identity, admit))
         _trace.emit("jog.teleop_restored", level="info", rc=rc)
 
@@ -10571,7 +10545,7 @@ async def _rest_first(client: "ClientState", msg: Mapping[str, Any], place: int)
         except Exception as e:  # noqa: BLE001 - the write's own poll says it
             _trace.emit_exc("policy.rest_poll_failed", e)
             return True
-        if not controller_settling(_rest_fields(conn.stat), _cmd_serial(conn.cmd), _CONTROLLER_CONSTS):
+        if not controller_settling(_rest_fields(conn.stat), gw_link._cmd_serial(conn.cmd), _CONTROLLER_CONSTS):
             return True
         if stopped:
             return False
@@ -11240,7 +11214,7 @@ async def _rfl_mdi_step(text: str, timeout_s: float, began: Optional[Callable[[]
         if blocked:
             return False, blocked.get("error", "busy")
         await set_mode(linuxcnc.MODE_MDI, admit=admit)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.mdi, text), wait=None, began=began, admit=admit)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, text), wait=None, began=began, admit=admit)
     return await _rfl_wait_interp_idle(timeout_s)
 
 
@@ -11447,7 +11421,7 @@ _SPINDLE_DIRECTIONS: Dict[str, Literal[-1, 1]] = {"forward": linuxcnc.SPINDLE_FO
 _SKIP_FLAG_CLEAR = "#3116=0"
 
 
-def _may_take_spindle(command: "CmdOp", kind: Optional[str], coord_job: Optional[_cb.ReadJob]) -> bool:
+def _may_take_spindle(command: gw_link.CmdOp, kind: Optional[str], coord_job: Optional[_cb.ReadJob]) -> bool:
     """May this write take the spindle from who started it: a spindle command,
     an MDI line, a program's start / step / resume. Not the gateway's own
     lines that hold no spindle word: the skip flag's clear, a read job's."""
@@ -11505,7 +11479,7 @@ class _RflSpindle:
 
     def on_written(self) -> None:
         if self.rec is not None:
-            _rfl_spindles.sent(self.rec, _cmd_serial(self.conn.cmd))
+            _rfl_spindles.sent(self.rec, gw_link._cmd_serial(self.conn.cmd))
 
     def on_answered(self, _rc: int) -> None:
         """The start answered: look at once, on this thread's own channel."""
@@ -11531,7 +11505,7 @@ class _RflSpindle:
 
     def auto_written(self) -> None:
         if self.rec is not None:
-            _rfl_spindles.auto_sent(self.rec, _cmd_serial(self.conn.cmd))
+            _rfl_spindles.auto_sent(self.rec, gw_link._cmd_serial(self.conn.cmd))
 
     def left(self, why: str) -> None:
         """The start is through or given up. Nothing awaited: a second cancel
@@ -11574,7 +11548,7 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
             await set_mode(linuxcnc.MODE_MANUAL, admit=admit, stopped=stopped)
             conn = gw_link.link()
             spin = _RflSpindle(conn, spindle_dir, spindle_speed)
-            rc = await _cmd_blocking(conn, op(linuxcnc.command.spindle, spin.direction, spindle_speed),
+            rc = await _cmd_blocking(conn, gw_link.op(linuxcnc.command.spindle, spin.direction, spindle_speed),
                                      wait=_RFL_SPINDLE_WAIT_S, admit=admit, at_rest=True, began=spin.on_began,
                                      raised=spin.on_raised, written=spin.on_written, answered=spin.on_answered,
                                      until=stopped, stopped=stopped)
@@ -11590,7 +11564,7 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
         # the switch admitted in its own write thread too (Codex R311
         # FI-I38): a section saved after the early check switches nothing
         await set_mode(linuxcnc.MODE_AUTO, admit=admit, stopped=stopped)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None,
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, start_line), wait=None,
                             admit=admit, start_ctx=start_ctx, stopped=stopped,
                             **({"began": spin.auto_began, "raised": spin.auto_raised,
                                 "written": spin.auto_written} if spin is not None else {}))
@@ -11649,7 +11623,7 @@ async def _rfl_spindle_off(rec: SpindleRecord) -> Dict[str, Any]:
             with gw_link._pinned_link():
                 tok = gw_state._stop_write.set(True)
                 try:
-                    await _cmd_blocking(gw_link.link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None,
+                    await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None,
                                         admit=admit)
                 finally:
                     gw_state._stop_write.reset(tok)
@@ -12427,7 +12401,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
 
                 def begun(st: Dict[str, Any] = state) -> None:
                     st["state"] = "written_unknown"     # from here: an effect, until its end is proven
-                ret = await _cmd_blocking(conn, op(linuxcnc.command.mdi, chunk), wait=5, admit=admit,
+                ret = await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, chunk), wait=5, admit=admit,
                                           began=begun, probe_job=job, coord_own=_OwnParamWrite(chunk))
                 inflight = None
                 if _cmd_rc_failed(ret):   # success is RCS_DONE (1), not 0
@@ -12689,7 +12663,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
             watch = _scan_run_watch(conn, vars_to_set)
         # the CALL goes with wait=None: the reply comes long before the
         # routine ends — its observer owns the action past this return (P2b-3)
-        await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=None, admit=admit,
+        await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=None, admit=admit,
                             probe_effect=effect, probe_job=cmd, **watch)
     except _NOT_WRITTEN as refused:
         _actions.stopped_short(_current_action.get())   # after its chunks: partial (P2b-3)
@@ -13180,7 +13154,7 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
                          axis=int(sent.get("3036", 0)), size=size_of(routine, sent), base_rev=base_rev,
                          was=rec.get("value"))
             try:
-                await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=None, admit=admit,
+                await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=None, admit=admit,
                                     began=lambda: _cal.call_began(run),
                                     written=lambda: _cal.call_sent(run, getattr(conn.cmd, "serial", None)),
                                     probe_effect=effect, probe_job="calibration")
@@ -13619,7 +13593,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "estop":
         # the HAL chain goes down at its turn's end, whatever became of this
         # (_handle_locked)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.state, linuxcnc.STATE_ESTOP), wait=None,
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.state, linuxcnc.STATE_ESTOP), wait=None,
                             began=lambda: _cal.note_end_of_machine(WHY_ESTOP))
         _settle_leases_ended_by(("estop", "abort"))   # written: every motion stops (MT-I08)
         _actions.end_all("aborted")   # task flushed its queues: no proof follows (P2b-3)
@@ -13682,7 +13656,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         def _reset_written() -> None:
             booked.update(serial=getattr(conn.cmd, "serial", None), t=time.monotonic())
         try:
-            await _cmd_blocking(conn, op(linuxcnc.command.state, linuxcnc.STATE_ESTOP_RESET), wait=None,
+            await _cmd_blocking(conn, gw_link.op(linuxcnc.command.state, linuxcnc.STATE_ESTOP_RESET), wait=None,
                                 written=_reset_written, stopped=_estop_since)
         except _NOT_WRITTEN as refused:
             if _estop_since():
@@ -13705,7 +13679,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # Same edge-detection defense as estop_reset (issue #14).
         if gw_state._reader_get("emc_enable_in") is False:
             return {"ok": False, "error": "Safety chain is open — cannot turn machine on"}
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.state, linuxcnc.STATE_ON), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.state, linuxcnc.STATE_ON), wait=None)
         return {"ok": True}
 
     if cmd == "machine_off":
@@ -13720,7 +13694,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
             if place is not None:
                 gw_state._arrivals.stopped(_arming.POWER, place)
             _cal.note_end_of_machine(WHY_OFF)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.state, linuxcnc.STATE_OFF), wait=None, began=off_began)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.state, linuxcnc.STATE_OFF), wait=None, began=off_began)
         return {"ok": True}
 
     if cmd == "set_mode":
@@ -13773,7 +13747,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
             _cal.note_end_of_machine(WHY_ABORT)
             sl_began()
         try:
-            await _cmd_blocking(ab_lk, op(linuxcnc.command.abort), wait=None,
+            await _cmd_blocking(ab_lk, gw_link.op(linuxcnc.command.abort), wait=None,
                                 began=ab_began, written=sl_written)
         except BaseException:
             sl_raised()
@@ -13838,7 +13812,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             # The operator's own line names the flag: no longer known.
             _skip_flag_unknown = True
         await set_mode(linuxcnc.MODE_MDI, admit=admit)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.mdi, text), wait=None,
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, text), wait=None,
                             admit=lambda: admit() or _interp_idle_refusal())
         return reply
 
@@ -13922,7 +13896,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
                 raise ValueError("Machine status not read — try again")
             if _mode_ignored_seq != seq0:
                 raise ValueError("LinuxCNC ignored the mode switch (a jog) — nothing started")
-            await _cmd_blocking(gw_link.link(), op(linuxcnc.command.mdi, call["line"]), wait=None, claim=claim, admit=admit)
+            await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, call["line"]), wait=None, claim=claim, admit=admit)
         except BaseException:
             if claim.state == "pending":
                 claim.state = "unsent"
@@ -14004,7 +13978,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         conn = gw_link.link()
         try:
             await set_mode(linuxcnc.MODE_MDI, admit=kins_admit, conn=conn)
-            await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=None, admit=kins_admit)
+            await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=None, admit=kins_admit)
         except _NOT_WRITTEN as refused:
             _trace.emit("kins_mode.refused", level="warn", reason=str(refused), mode=mode, at="write")
             return {"ok": False, "error": str(refused)}
@@ -14108,7 +14082,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             for i, line in enumerate(lines):
                 # the first line is admitted on its own read; a later one
                 # follows its own sent line (the interpreter is busy with it)
-                await _cmd_blocking(conn, op(linuxcnc.command.mdi, line), wait=None,
+                await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=None,
                                     admit=zero_admit if i == 0 else None)
         except _NOT_WRITTEN as refused:
             _trace.emit("goto.zero_refused", level="warn", reason=str(refused), at="write")
@@ -14319,12 +14293,12 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         # never wait for the operator here while holding _cmd_lock.
         conn = gw_link.link()
         m6_serial: List[Optional[int]] = []
-        await _cmd_blocking(conn, op(linuxcnc.command.mdi, f"T{tool_num} M6"), wait=None, admit=admit,
-                            written=lambda: m6_serial.append(_cmd_serial(conn.cmd)))
+        await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, f"T{tool_num} M6"), wait=None, admit=admit,
+                            written=lambda: m6_serial.append(gw_link._cmd_serial(conn.cmd)))
         try:
             # behind THIS M6 only: the last command written here, exactly its
             # echo, no line waiting (3b-2 A, Codex R717 MT717-01)
-            await _cmd_blocking(conn, op(linuxcnc.command.mdi, f"G43 H{tool_num}" if tool_num else "G49"), wait=None,
+            await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, f"G43 H{tool_num}" if tool_num else "G49"), wait=None,
                                 follows=m6_serial[0] if m6_serial[0] is not None else -1)
         except _NOT_WRITTEN as refused:
             # the change is LinuxCNC's already: say what it runs without
@@ -14355,7 +14329,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # known and paused — no homing, no new start); the run record
             # stays as it is (intent "continue", R685 / R686).
             try:
-                await _cmd_blocking(gw_link.link(), op(linuxcnc.command.auto, linuxcnc.AUTO_STEP), wait=None,
+                await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_STEP), wait=None,
                                     admit=lambda: _controller_gate_refusal("resume", armed),
                                     run_intent="continue")
             except _NOT_WRITTEN as refused:
@@ -14398,7 +14372,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                 return {"ok": False, "error": why}
             await set_mode(linuxcnc.MODE_AUTO, admit=admit)
             try:
-                await _cmd_blocking(gw_link.link(), op(linuxcnc.command.auto, linuxcnc.AUTO_STEP), wait=None, admit=admit,
+                await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_STEP), wait=None, admit=admit,
                                     start_ctx=sctx, run_intent="start")
             except _StartAsk as a:
                 return _start_ask_reply(sctx, a.at, a.decision, a.sit)
@@ -14706,13 +14680,13 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
 
     if cmd == "home_all":
         require_armed(armed)
-        return await _manual_command("zero", armed, (op(linuxcnc.command.home, -1), None), homing=True)  # -1: all axes
+        return await _manual_command("zero", armed, (gw_link.op(linuxcnc.command.home, -1), None), homing=True)  # -1: all axes
 
     if cmd == "unhome_all":
         require_armed(armed)
         return await _manual_command("zero", armed,
-                                     (op(linuxcnc.command.teleop_enable, 0), _CMD_WAIT_TIMEOUT),  # unhome requires joint mode
-                                     (op(linuxcnc.command.unhome, -1), None))  # -1 unhomes all axes
+                                     (gw_link.op(linuxcnc.command.teleop_enable, 0), _CMD_WAIT_TIMEOUT),  # unhome requires joint mode
+                                     (gw_link.op(linuxcnc.command.unhome, -1), None))  # -1 unhomes all axes
 
     if cmd == "home":
         # Per AXIS (package 3a F-HOME.S2b; operator Q349-1, Q363-4; Codex
@@ -14731,7 +14705,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         joint, why = home_admission(gw_facts._axis_joint_map()["axes"], _home_sequences(), axis)
         if why or joint is None:
             return {"ok": False, "error": why or f"No joint for axis {axis}"}
-        return await _manual_command("zero", armed, (op(linuxcnc.command.home, joint), None), extra=home_admit,
+        return await _manual_command("zero", armed, (gw_link.op(linuxcnc.command.home, joint), None), extra=home_admit,
                                      homing=True)
 
     if cmd == "unhome":
@@ -14742,8 +14716,8 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         if why or joint is None:
             return {"ok": False, "error": why or "No joint for this axis"}
         return await _manual_command("zero", armed,
-                                     (op(linuxcnc.command.teleop_enable, 0), _CMD_WAIT_TIMEOUT),  # unhome requires joint mode
-                                     (op(linuxcnc.command.unhome, joint), None))
+                                     (gw_link.op(linuxcnc.command.teleop_enable, 0), _CMD_WAIT_TIMEOUT),  # unhome requires joint mode
+                                     (gw_link.op(linuxcnc.command.unhome, joint), None))
 
     if cmd == "cycle_start":
         require_armed(armed)
@@ -14773,7 +14747,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": why}
         await set_mode(linuxcnc.MODE_AUTO, admit=admit)
         try:
-            await _cmd_blocking(gw_link.link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None, admit=admit,
+            await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None, admit=admit,
                                 start_ctx=sctx)
         except _StartAsk as a:
             return _start_ask_reply(sctx, a.at, a.decision, a.sit)
@@ -14785,7 +14759,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # Judged on a current read by the dispatcher and again in the write's
         # thread: a program that ended meanwhile is not paused at rest.
         try:
-            await _cmd_blocking(gw_link.link(), op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), wait=None,
+            await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), wait=None,
                                 admit=_gate_admit("pause", armed))
         except _NOT_WRITTEN as refused:
             return {"ok": False, "error": str(refused)}
@@ -14798,7 +14772,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # package stage 1, Codex R683 MT683-03): task executes a late
         # PLAN_RESUME in any state (emctaskmain.cc 2.9.4, Fable).
         try:
-            await _cmd_blocking(gw_link.link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None,
+            await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None,
                                 admit=lambda: _controller_gate_refusal("resume", armed))
         except _NOT_WRITTEN as refused:
             return {"ok": False, "error": str(refused)}
@@ -14810,25 +14784,25 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # MAX_FEED_OVERRIDE (was a hardcoded 2.0 here, which accepted 200%
         # on a machine whose builder declared 150%).
         scale = finite_float(msg["scale"])   # required (validate_payload)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.feedrate, scale), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.feedrate, scale), wait=None)
         return {"ok": True, "scale": scale}
 
     if cmd == "set_spindle_override":
         require_armed(armed)
         # Range from the INI's MIN/MAX_SPINDLE_OVERRIDE (COMMAND_SCHEMA).
         scale = finite_float(msg["scale"])   # required (validate_payload)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.spindleoverride, scale), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.spindleoverride, scale), wait=None)
         return {"ok": True, "scale": scale}
 
     if cmd == "spindle_forward":
         require_armed(armed)
         speed = finite_float(msg["speed"])   # required, 0 valid (validate_payload)
-        return await _manual_command("spindleManual", armed, (op(linuxcnc.command.spindle, linuxcnc.SPINDLE_FORWARD, speed), None))
+        return await _manual_command("spindleManual", armed, (gw_link.op(linuxcnc.command.spindle, linuxcnc.SPINDLE_FORWARD, speed), None))
 
     if cmd == "spindle_reverse":
         require_armed(armed)
         speed = finite_float(msg["speed"])   # required, 0 valid (validate_payload)
-        return await _manual_command("spindleManual", armed, (op(linuxcnc.command.spindle, linuxcnc.SPINDLE_REVERSE, speed), None))
+        return await _manual_command("spindleManual", armed, (gw_link.op(linuxcnc.command.spindle, linuxcnc.SPINDLE_REVERSE, speed), None))
 
     if cmd == "spindle_stop":
         # The spindle stop at idle (button gates BG-18): no arm, no
@@ -14841,7 +14815,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # E, Codex R683 / MT714-05): a program started while the stop waited
         # for its thread is no longer the operator's to stop — nothing sent.
         try:
-            await _cmd_blocking(gw_link.link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None,
+            await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None,
                                 admit=_gate_admit("spindleStop", armed))
         except _NOT_WRITTEN as refused:
             return {"ok": False, "error": str(refused)}
@@ -14849,30 +14823,30 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
 
     if cmd == "spindle_increase":
         require_armed(armed)
-        return await _manual_command("spindleManual", armed, (op(linuxcnc.command.spindle, linuxcnc.SPINDLE_INCREASE), None))
+        return await _manual_command("spindleManual", armed, (gw_link.op(linuxcnc.command.spindle, linuxcnc.SPINDLE_INCREASE), None))
 
     if cmd == "spindle_decrease":
         require_armed(armed)
-        return await _manual_command("spindleManual", armed, (op(linuxcnc.command.spindle, linuxcnc.SPINDLE_DECREASE), None))
+        return await _manual_command("spindleManual", armed, (gw_link.op(linuxcnc.command.spindle, linuxcnc.SPINDLE_DECREASE), None))
 
     if cmd == "flood_on":
         require_armed(armed)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.flood, linuxcnc.FLOOD_ON), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.flood, linuxcnc.FLOOD_ON), wait=None)
         return {"ok": True}
 
     if cmd == "flood_off":
         require_armed(armed)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.flood, linuxcnc.FLOOD_OFF), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.flood, linuxcnc.FLOOD_OFF), wait=None)
         return {"ok": True}
 
     if cmd == "mist_on":
         require_armed(armed)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.mist, linuxcnc.MIST_ON), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mist, linuxcnc.MIST_ON), wait=None)
         return {"ok": True}
 
     if cmd == "mist_off":
         require_armed(armed)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.mist, linuxcnc.MIST_OFF), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mist, linuxcnc.MIST_OFF), wait=None)
         return {"ok": True}
 
     if cmd == "set_rapid_override":
@@ -14880,26 +14854,26 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # 0–100% (COMMAND_SCHEMA; 1.0 is LinuxCNC's own ceiling, not a
         # machine-declared one, so it is a named constant there).
         scale = finite_float(msg["scale"])   # required (validate_payload)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.rapidrate, scale), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.rapidrate, scale), wait=None)
         return {"ok": True, "scale": scale}
 
     if cmd == "set_optional_stop":
         require_armed(armed)
         value = msg["value"] is True   # required, a JSON boolean (validate_payload)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.set_optional_stop, value), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.set_optional_stop, value), wait=None)
         return {"ok": True}
 
     if cmd == "set_block_delete":
         require_armed(armed)
         value = msg["value"] is True   # required, a JSON boolean (validate_payload)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.set_block_delete, value), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.set_block_delete, value), wait=None)
         return {"ok": True}
 
     if cmd == "set_max_velocity":
         require_armed(armed)
         # Range from the INI's TRAJ MAX_LINEAR_VELOCITY (COMMAND_SCHEMA).
         velocity = finite_float(msg["velocity"])   # required (validate_payload)
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.maxvel, velocity), wait=None)
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.maxvel, velocity), wait=None)
         return {"ok": True, "velocity": velocity}
     return _UNHANDLED
 
@@ -14996,7 +14970,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # The open's own status settles it: task has handled the open
             # when the send returns, so the first wait slice answers
             # (sliced — never a GIL-held wait_complete).
-            await _cmd_blocking(gw_link.link(), op(linuxcnc.command.program_open, abs_path), wait=5,
+            await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.program_open, abs_path), wait=5,
                                 admit=_interp_idle_refusal, began=open_begins, answered=open_answers,
                                 raised=open_failed)
         finally:
@@ -15035,11 +15009,11 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # a new program generation right before the unload's first
             # write; a parse still running is cancelled and nothing restarts
             # it (P2b-3) — its late end publishes nothing
-            rc_abort = await _cmd_blocking(gw_link.link(), op(linuxcnc.command.abort),
+            rc_abort = await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                            admit=_interp_idle_refusal, began=unload_began)
             gw_state._bulk.cancel_inflight("unload")
             gw_state._bulk.no_reparse()
-            rc_reset = await _cmd_blocking(gw_link.link(), op(linuxcnc.command.reset_interpreter))
+            rc_reset = await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.reset_interpreter))
             if _cmd_rc_failed(rc_abort) or _cmd_rc_failed(rc_reset):
                 # Refused or unanswered: the old program may still be
                 # open — named unconfirmed, never loaded (Codex R19).
@@ -15334,7 +15308,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         for p in indices:
             line, own = _wcs_row_line(f"G10 L2 P{p} {zero_parts}", p)
             try:
-                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5, began=_wcs_row_began(p), coord_own=own,
+                rc = await _cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5, began=_wcs_row_began(p), coord_own=own,
                                          admit=_wcs_write_admit(None if written else COMMAND_GATES[cmd], armed, [p]))
             except _NOT_WRITTEN as refused:
                 if not written:
@@ -15541,7 +15515,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                     f"[{values.get('Y', 0.0):.6f}] [{values.get('Z', 0.0):.6f}]")
             _datum_before = _status_runtime_mod.assemble_twp_datum(gw_state._reader_get)
             _seq_before = gw_state._reader_get("twp_datum_seq")
-            rc = await _cmd_blocking(_cconn, op(linuxcnc.command.mdi, line), wait=30, admit=_cadmit,
+            rc = await _cmd_blocking(_cconn, gw_link.op(linuxcnc.command.mdi, line), wait=30, admit=_cadmit,
                                      began=_wcs_row_began(1))
             if _cmd_rc_failed(rc):
                 _trace.emit("touchoff.plane_failed", level="warn", rc=rc, line=line)
@@ -15586,7 +15560,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         if _p_target != p:
             return {"ok": False, "error": COORD_TXT_CHANGED}
         line, own = _wcs_row_line(f"G10 L20 P{p} {words}", p) if named_xyz else (f"G10 L20 P{p} {words}", None)
-        rc = await _cmd_blocking(_cconn, op(linuxcnc.command.mdi, line), wait=5, admit=_cadmit, coord_own=own,
+        rc = await _cmd_blocking(_cconn, gw_link.op(linuxcnc.command.mdi, line), wait=5, admit=_cadmit, coord_own=own,
                                  began=_wcs_row_began(p) if named_xyz else None)
         if _cmd_rc_failed(rc):
             _trace.emit("touchoff.mdi_failed", level="warn", rc=rc, words=words)
@@ -15726,7 +15700,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             nonlocal step_link
             with capture_part(line):
                 step_link = gw_link.link()
-                return await _cmd_blocking(step_link, op(linuxcnc.command.mdi, line), wait=wait, admit=step_admit, began=began)
+                return await _cmd_blocking(step_link, gw_link.op(linuxcnc.command.mdi, line), wait=wait, admit=step_admit, began=began)
         rc = await capture_step("G69", 10, admit)
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="G69")
@@ -15858,7 +15832,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         owner = gw_link.link()                     # the Link the write and its read-back belong to (R520)
         prior = (await _wcs_records_ready(owner, [p] if len(named) < 3 else [], row_admit) if named else None) or {}
         ci = p - 1
-        rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5, admit=row_admit, coord_own=own,
+        rc = await _cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5, admit=row_admit, coord_own=own,
                                  began=_wcs_row_began(p) if named else None)
         if _cmd_rc_failed(rc):
             # F-G5X (v2 §7, R518 MT-I57, R519 Rest B): an ERROR or an unknown
@@ -16348,7 +16322,7 @@ async def _reserved_fixture_heal(lk: Optional[gw_link.Link]) -> None:
                 if reject_if_auto_running():
                     return
                 await set_mode(linuxcnc.MODE_MDI, admit=_reserved_heal_admit)
-                rc = await _cmd_blocking(gw_link.link(), op(linuxcnc.command.mdi, "G54"), wait=5,
+                rc = await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G54"), wait=5,
                                          admit=_reserved_heal_admit)
                 if _cmd_rc_failed(rc):
                     _trace.emit("twp.reserved_fixture_heal_failed", level="warn",
@@ -16523,7 +16497,7 @@ async def _stamp_wcs_rows(indices, values_by_index, named: AbstractSet[str],
                     f"#{n['x']}={xyz[0]:.6f} #{n['y']}={xyz[1]:.6f} "
                     f"#{n['z']}={xyz[2]:.6f} #{n['stamped']}={PROV_STAMPED:.6f}")
             with _follow_up("wcs_stamp", owner, ("mdi", line)):
-                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5,
+                rc = await _cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5,
                                          coord_own=_OwnParamWrite(line))
             if _cmd_rc_failed(rc):
                 # wait_complete said no (1) or timed out (-1): the record may
@@ -16752,7 +16726,7 @@ async def _ensure_prov_var_rows(owner: Optional[gw_link.Link] = None, admit: Opt
                     _trace.emit("wcs.provenance_rows_damaged", level="warn", path=path, index=i, missing=missing[i])
                     return                      # the first command that needs them heals them
                 line = wcs_unknown_words(i)
-                rc = await _cmd_blocking(owner, op(linuxcnc.command.mdi, line), wait=5, admit=admit,
+                rc = await _cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5, admit=admit,
                                          coord_own=_OwnParamWrite(line))
                 if _cmd_rc_failed(rc):
                     raise OSError(f"record rows of {_WCS_NAMES[i - 1]} not healed (rc {rc})")
@@ -17115,7 +17089,7 @@ def _comp_on_refusal(armed: bool, the_map: Callable[[], Optional[str]]) -> Optio
     why = _no_map_here(read) or gw_state._gate_on("ready", read, armed)
     if why:
         return why
-    if _source_claims or not serial_reached(gw_link.safe_get("echo_serial_number", None), _cmd_serial(gw_link.link().cmd)):
+    if _source_claims or not serial_reached(gw_link.safe_get("echo_serial_number", None), gw_link._cmd_serial(gw_link.link().cmd)):
         return _COMP_STARTING
     return the_map()
 
@@ -17364,7 +17338,7 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
             # it stands only as long as the proof does: no second one is waited for
             if not await _comp_seen(lambda: proven(go), lambda: stands() and proven()):
                 return unproven() if not stands() or proven() else {"ok": False, "error": _COMP_MOVED}
-        await _cmd_blocking(gw_link.link(), op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None, admit=lambda: goes_on(go),
+        await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None, admit=lambda: goes_on(go),
                             written=gone_on)
         return {"ok": True}
     go: Optional[int] = None
@@ -17462,7 +17436,7 @@ NOT_SENT = "Not sent to LinuxCNC — try again"
 JOG_STOP_BEFORE_HOMING = "Jog stop not sent — press Abort, then Home"
 
 
-async def _manual_command(gate: str, armed: bool, *writes: Tuple[CmdOp, Optional[float]],
+async def _manual_command(gate: str, armed: bool, *writes: Tuple[gw_link.CmdOp, Optional[float]],
                           extra: Optional[Callable[[gw_state._ControllerRead], Optional[str]]] = None,
                           homing: bool = False) -> Dict[str, Any]:
     """A manual command behind its own switch to MANUAL — the spindle's Fwd /
@@ -19511,7 +19485,7 @@ async def _synch_interp_params() -> Tuple[Optional[int], str]:
     if (gw_link.safe_get("task_state", None) == linuxcnc.STATE_ON
             and gw_link.safe_get("task_mode", None) == linuxcnc.MODE_AUTO):
         return None, "auto"
-    return await _cmd_blocking(gw_link.link(), op(linuxcnc.command.task_plan_synch), wait=5), "task_plan_synch"
+    return await _cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.task_plan_synch), wait=5), "task_plan_synch"
 
 
 class _G30Unconfirmed(Exception):
@@ -19651,7 +19625,7 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
             return {"ok": False, "confirmed": True, "values": by_letter, "error": why}
         await set_mode(linuxcnc.MODE_MDI, admit=admit)
         conn = gw_link.link()
-        rc = await _cmd_blocking(conn, op(linuxcnc.command.mdi, " ".join(f"#{keys[L]}={v:.6f}" for L, v in values.items())), wait=5,
+        rc = await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, " ".join(f"#{keys[L]}={v:.6f}" for L, v in values.items())), wait=5,
                                  admit=admit)
         if _cmd_rc_failed(rc):
             return {"ok": False, "confirmed": False, "error": "LinuxCNC did not take the G30 values"}

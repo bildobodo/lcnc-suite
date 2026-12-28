@@ -378,20 +378,20 @@ class TestNotProvablyOurs(_Spin):
             self.open_and_said()
 
     def test_another_screens_spindle_start_in_the_same_direction(self):
-        self.taken_by(lambda: gateway.op(linuxcnc.command.spindle, FWD, 1000))
+        self.taken_by(lambda: gw_link.op(linuxcnc.command.spindle, FWD, 1000))
 
     def test_another_screens_mdi_line(self):
-        self.taken_by(lambda: gateway.op(linuxcnc.command.mdi, "M3 S1000"))
+        self.taken_by(lambda: gw_link.op(linuxcnc.command.mdi, "M3 S1000"))
 
     def test_the_gateways_own_skip_flag_clear_takes_nothing(self):
         may = gateway._may_take_spindle
-        for command, kind, takes in ((gateway.op(linuxcnc.command.mdi, "#3116=0"), "mdi", False),
-                                     (gateway.op(linuxcnc.command.mdi, "#3116=5"), "mdi", True),
-                                     (gateway.op(linuxcnc.command.mdi, "M3 S1000"), "mdi", True),
-                                     (gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), "auto", True),
-                                     (gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), None, False),
-                                     (gateway.op(linuxcnc.command.spindle, OFF), None, True),
-                                     (gateway.op(linuxcnc.command.mode, linuxcnc.MODE_AUTO), None, False)):
+        for command, kind, takes in ((gw_link.op(linuxcnc.command.mdi, "#3116=0"), "mdi", False),
+                                     (gw_link.op(linuxcnc.command.mdi, "#3116=5"), "mdi", True),
+                                     (gw_link.op(linuxcnc.command.mdi, "M3 S1000"), "mdi", True),
+                                     (gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), "auto", True),
+                                     (gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), None, False),
+                                     (gw_link.op(linuxcnc.command.spindle, OFF), None, True),
+                                     (gw_link.op(linuxcnc.command.mode, linuxcnc.MODE_AUTO), None, False)):
             with self.subTest(command.name, args=command.args):
                 self.assertEqual(may(command, kind, None), takes)
 

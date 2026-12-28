@@ -103,7 +103,7 @@ class TestStartClaimBookkeeping(base._Handlers):
              patch.object(gateway,'_ts_program_writes',lambda:set()), \
              patch.object(gateway,'_ts_mark_assumed',AsyncMock()):
             with self.assertRaises(gw_state._WriteRefused):
-                base._run(gateway._cmd_blocking(gw_link.link(),gateway.op(linuxcnc.command.auto,linuxcnc.AUTO_RUN,0),
+                base._run(gateway._cmd_blocking(gw_link.link(),gw_link.op(linuxcnc.command.auto,linuxcnc.AUTO_RUN,0),
                                                wait=None,admit=lambda:'refused by probe'))
         self.assertEqual(writes,[])
         self.assertEqual(basis['state'],'unsent')

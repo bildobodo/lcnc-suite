@@ -1311,7 +1311,7 @@ class TestTheBookingInTheGateway(_Base):
 
         async def go():
             async with gw_link._get_cmd_lock():
-                await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.reset_interpreter))
+                await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.reset_interpreter))
         gw_link._cmd_lock = None
         asyncio.run(go())
         self.assertEqual(self.booked(3015), ("unknown", None))

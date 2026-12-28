@@ -380,7 +380,7 @@ class TestCmdBlockingHoldsLockThroughCancel(unittest.TestCase):
                 async def holder():
                     async with lock:
                         with using(cmd=channel):
-                            await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.abort),
+                            await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                                         wait=None)
                 t = asyncio.create_task(holder())
                 await asyncio.to_thread(started.wait, 2.0)
@@ -568,7 +568,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
 
             async def holder():
                 async with lock:
-                    return await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.abort),
+                    return await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                                        wait=30.0)
             t = asyncio.create_task(holder())
             await asyncio.to_thread(started.wait, 2.0)
@@ -611,7 +611,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
                     await asyncio.sleep(0)
             spinner = asyncio.create_task(spin())
             async with gw_link._get_cmd_lock():
-                rc = await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.abort), wait=5.0)
+                rc = await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort), wait=5.0)
             spinner.cancel()
             self.assertEqual(rc, 1)
             between = sorted(b - a for a, b in zip(seen, seen[1:]))
@@ -659,7 +659,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
                     async def holder():
                         async with gw_link._get_cmd_lock():
                             return await gateway._cmd_blocking(
-                                gw_link.link(), gateway.op(linuxcnc.command.abort),
+                                gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                 wait=0.02 if kind == "deadline" else 30.0,
                                 written=lambda: writes.append(1),
                                 until=stop.is_set if kind == "until" else None)
@@ -684,12 +684,12 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
             lock = gw_link._get_cmd_lock()
             cmd.release.set()
             async with lock:
-                self.assertEqual(await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.abort),
+                self.assertEqual(await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                                              wait=5.0), 1)
             cmd.release.clear()
             t0 = time.monotonic()
             async with lock:
-                self.assertEqual(await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.abort),
+                self.assertEqual(await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                                              wait=0.12), -1)
             self.assertLess(time.monotonic() - t0, 0.5)
             self.assertTrue(gateway._cmd_rc_failed(gateway._RC_WAIT_CANCELLED))

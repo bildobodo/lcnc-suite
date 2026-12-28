@@ -1055,7 +1055,7 @@ class TestTheFollowUpsReachNothingElse(_Right):
                 if change is not None:
                     change()
                 async with gw_link._get_cmd_lock():
-                    return await gateway._cmd_blocking(lk, gateway.op(linuxcnc.command.mdi, line), wait=None)
+                    return await gateway._cmd_blocking(lk, gw_link.op(linuxcnc.command.mdi, line), wait=None)
         gw_link._cmd_lock = None
         return asyncio.run(go())
 
@@ -1076,7 +1076,7 @@ class TestTheFollowUpsReachNothingElse(_Right):
         async def go():
             gw_state._write_right.set(None)
             async with gw_link._get_cmd_lock():
-                await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
+                await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
         gw_link._cmd_lock = None
         with mock.patch.object(gateway._trace, "emit", lambda tag, **kw: traced.append((tag, kw))), \
                 self.assertRaises(gw_state._WriteRefused) as e:

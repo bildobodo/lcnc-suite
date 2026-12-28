@@ -101,7 +101,7 @@ class _Base(unittest.TestCase):
         self.addCleanup(gateway._source_claims.clear)
 
     def mdi(self, line="G10 L2 P1 X0", **kw):
-        return gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, line), **kw)
+        return gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, line), **kw)
 
     def poll(self, dt=0.05, **values):
         """One status poll of the current Link, begun `dt` later."""

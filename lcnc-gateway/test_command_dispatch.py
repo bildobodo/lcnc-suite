@@ -622,7 +622,7 @@ class TestHandlerExecution(unittest.TestCase):
                     async def write(way=way, admit=admit):
                         lk = gw_link.link()
                         if way == "nml":
-                            await gateway._cmd_blocking(lk, gateway.op(linuxcnc.command.flood, linuxcnc.FLOOD_OFF),
+                            await gateway._cmd_blocking(lk, gw_link.op(linuxcnc.command.flood, linuxcnc.FLOOD_OFF),
                                                         wait=None, admit=admit)
                         else:
                             await gw_link._in_write_status(lk, gw_state._admitted_hal_call, lk, {"x": 1}, admit, None)
@@ -1407,7 +1407,7 @@ class TestHandlerExecution(unittest.TestCase):
                     r = self._auto_run(line=2)[0]
                 elif kind == "rfl_write":
                     asyncio.run(gateway._cmd_blocking(gw_link.link(),
-                                gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 13), wait=None))
+                                gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 13), wait=None))
                     r = {"ok": True}
                 else:
                     r = self._send({"cmd": kind})
@@ -1427,7 +1427,7 @@ class TestHandlerExecution(unittest.TestCase):
         _cmd, seen = self._run_basis_setup()
         self._idle_auto()
         asyncio.run(gateway._cmd_blocking(gw_link.link(),
-                    gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 13), wait=None))
+                    gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 13), wait=None))
         first = gateway._run_basis
         self.assertEqual((first["start_line"], first["state"]), (13, "sent"))
         current().stat.interp_state = linuxcnc.INTERP_PAUSED
@@ -1469,7 +1469,7 @@ class TestHandlerExecution(unittest.TestCase):
                     else:
                         gw_state._bulk.start_ctx = lambda f: 1 / 0
                     a = (code,) if line is None else (code, line)
-                    asyncio.run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.auto, *a), wait=None))
+                    asyncio.run(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, *a), wait=None))
                 finally:
                     current().stat.poll = poll
                     gw_state._bulk.start_ctx = saved_ctx
@@ -1511,7 +1511,7 @@ class TestHandlerExecution(unittest.TestCase):
             lock = gateway._get_source_lock()
             await lock.acquire()
             try:
-                t = asyncio.ensure_future(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None))
+                t = asyncio.ensure_future(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None))
                 for _ in range(400):
                     await asyncio.sleep(0.005)
                     if gateway._run_basis is not None and gateway._run_basis.get("state") == "sending":

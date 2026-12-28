@@ -217,7 +217,7 @@ class TestAGesture(fields._Base):
                 self.at({"state": ERROR, "queued_mdi_commands": 1}, MANUAL)
                 token = gw_state._stop_write.set(stop)
                 self.addCleanup(gw_state._stop_write.reset, token)
-                write = gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mode, MANUAL), wait=None)
+                write = gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mode, MANUAL), wait=None)
                 if stop:
                     fields._run(write)
                 else:

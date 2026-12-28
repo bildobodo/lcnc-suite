@@ -93,7 +93,7 @@ class LinkOwnership(unittest.TestCase):
     def _write(self, claim, wait=1.0):
         async def go():
             async with gw_link._get_cmd_lock():
-                return await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=wait,
+                return await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G4 P0"), wait=wait,
                                                    claim=claim, admit=self._admit)
         return asyncio.run(go())
 
@@ -162,7 +162,7 @@ class EntryPathsWithoutConnection(unittest.TestCase):
 
         async def go():
             async with gw_link._get_cmd_lock():
-                return await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=1.0, claim=_claim())
+                return await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G4 P0"), wait=1.0, claim=_claim())
         with mock.patch.object(gw_link, "_in_command_thread", gone_at_dispatch):
             with self.assertRaises(PermissionError):
                 asyncio.run(go())
@@ -173,20 +173,20 @@ class TheLinkContracts(unittest.TestCase):
     """The Link's own contracts (package 2b, VM352-02)."""
 
     def test_op_names_only_a_known_command_and_takes_no_keyword(self):
-        self.assertEqual(gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 3),
-                         gateway.CmdOp("auto", (linuxcnc.AUTO_RUN, 3)))
+        self.assertEqual(gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 3),
+                         gw_link.CmdOp("auto", (linuxcnc.AUTO_RUN, 3)))
         with self.assertRaises(ValueError):
-            gateway.op(len, [1])                       # not a LinuxCNC command
+            gw_link.op(len, [1])                       # not a LinuxCNC command
         with self.assertRaises(TypeError):
-            gateway.op(linuxcnc.command.mdi, command="G0")   # the binding takes no keyword
+            gw_link.op(linuxcnc.command.mdi, command="G0")   # the binding takes no keyword
 
     def test_the_start_kind_reads_the_ops_name(self):
         for code, kind in ((linuxcnc.AUTO_RUN, "auto"), (linuxcnc.AUTO_STEP, "auto"),
                            (linuxcnc.AUTO_RESUME, "auto"), (linuxcnc.AUTO_PAUSE, None)):
-            c = gateway.op(linuxcnc.command.auto, code) if code != linuxcnc.AUTO_RUN \
-                else gateway.op(linuxcnc.command.auto, code, 0)
+            c = gw_link.op(linuxcnc.command.auto, code) if code != linuxcnc.AUTO_RUN \
+                else gw_link.op(linuxcnc.command.auto, code, 0)
             self.assertEqual(gateway._start_kind(c.name, c.args), kind, code)
-        m = gateway.op(linuxcnc.command.mdi, "G0 X1")
+        m = gw_link.op(linuxcnc.command.mdi, "G0 X1")
         self.assertEqual(gateway._start_kind(m.name, m.args), "mdi")
 
     def test_the_link_lock_is_never_held_across_a_write_or_a_wait(self):
@@ -206,7 +206,7 @@ class TheLinkContracts(unittest.TestCase):
 
         async def go():
             async with gw_link._get_cmd_lock():
-                return await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G4 P0"),
+                return await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G4 P0"),
                                                    wait=1.0, claim=_claim())
         self.assertEqual(asyncio.run(go()), linuxcnc.RCS_DONE)
         self.assertEqual(held, [("write", False), ("wait", False)])
@@ -513,11 +513,11 @@ class TheWritersOwnStatus(unittest.TestCase):
         async def both():
             stop = gw_state._stop_write.set(True)
             try:
-                await gateway._cmd_blocking(conn, gateway.op(linuxcnc.command.abort), wait=None)
+                await gateway._cmd_blocking(conn, gw_link.op(linuxcnc.command.abort), wait=None)
             finally:
                 gw_state._stop_write.reset(stop)
             with self.assertRaises(gw_state._WriteRefused) as e:
-                await gateway._cmd_blocking(conn, gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=None,
+                await gateway._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, "G4 P0"), wait=None,
                                             admit=gateway._interp_idle_refusal)
             return str(e.exception)
         gw_state._shared_status = None
@@ -953,7 +953,7 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
             async with gw_link._get_cmd_lock():
                 with gw_link._pinned_link():
                     await gateway.set_mode(linuxcnc.MODE_MDI)
-                    await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
+                    await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
         with self.assertRaises((PermissionError, gw_link.NotConnected)):
             asyncio.run(go())
         self.assertEqual([e[1] for e in self.events], [("mode", linuxcnc.MODE_MDI)], "the MDI text went to the new Link")
