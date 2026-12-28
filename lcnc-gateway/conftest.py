@@ -19,6 +19,7 @@ that needs a connection installs its own (link_fixture.connect_fake), one
 that connects through the gateway's own path patches ``_get_lcnc_pid`` /
 ``_nml_connectable`` and restores the Link (link_fixture.restore_after).
 """
+import gc
 import sys
 import types
 
@@ -81,6 +82,14 @@ class _DirectCall:
 
     def refusal(self, *_args: object, **_kw: object) -> None:
         return None
+
+
+def pytest_collection_finish() -> None:
+    """Every test module and test is loaded now and stays: a full collection
+    would go through all of it again and stop a test for up to half a second
+    (measured in CI) — longer than a jog lease lives."""
+    gc.collect()
+    gc.freeze()
 
 
 @pytest.hookimpl(tryfirst=True)
