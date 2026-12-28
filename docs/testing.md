@@ -786,7 +786,8 @@ import name`: such a copy is what a test's replacement does not reach.
   part, a local beside a part's own name, a route in a part).
 - **`scripts/gateway_deps.py`** — the names as a graph, and the knot: the
   names that hang together once every value lives with the functions that
-  rebind it. `test_gateway_move.py` pins the numbers; they only become
+  rebind it — and, the whole of it, with those that change what is in it
+  (`x[k] = …`, `x.field = …`, `x.clear()`). `test_gateway_move.py` pins the numbers; they only become
   smaller, and a smaller one is written down there.
 - **`scripts/gateway_move.py`** — `move <part.py> <name…>` moves, `proof
   <base>` compares before and after: no statement changed, the order at the

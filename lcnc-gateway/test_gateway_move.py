@@ -280,11 +280,45 @@ class TestASmallMove(unittest.TestCase):
 
 
 class TestTheGraph(unittest.TestCase):
-    MOST = {"ring_names": 50, "ring_lines": 2475, "plain_rings": 3, "values_with_several_writers": 40}
+    MOST = {"ring_names": 50, "ring_lines": 2475, "plain_rings": 3, "values_with_several_writers": 40,
+            "whole_ring_names": 558, "whole_ring_lines": 14836, "values_with_several_changers": 55}
 
     def test_the_knot_only_becomes_smaller(self):
         now = gd.Deps().numbers()
         self.assertEqual({k: now[k] for k in self.MOST}, self.MOST)
+
+    def test_a_value_is_changed_by_what_changes_its_inside(self):
+        """Counted by `global` alone the knot looked untied (Fable's look at R2)."""
+        d = gd.Deps(files(gateway='''
+            box, log, other = {}, [], {}
+            def key(): box["a"]["b"] = 1
+            def field(): box.name = 1
+            def gone(): del box["a"]
+            def counted(): box["n"] += 1
+            def emptied(): box["a"].clear()
+            def added(): log.append(1)
+            def read(): return box["a"], log.count(1), other.get(1)
+            def local():
+                box = {}
+                box["a"] = 1
+        '''))
+        self.assertEqual(d.changers, {"box": {"key", "field", "gone", "counted", "emptied"}, "log": {"added"}})
+        self.assertEqual(d.writers, {})
+
+    def test_the_whole_knot_counts_both(self):
+        d = gd.Deps(files(gateway='''
+            a, box = 0, {}
+            def one():
+                global a
+                a = 1
+            def two():
+                box["k"] = 1
+                three()
+            def three(): return four()
+            def four(): box.clear()
+        '''))
+        self.assertEqual(d.writers_ring().names, [])
+        self.assertEqual(d.writers_ring(by_what=d.changers).names, ["box", "four", "three", "two"])
 
     def test_values_live_with_their_writers(self):
         knot = files(gateway='''

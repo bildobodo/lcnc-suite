@@ -5283,8 +5283,8 @@ _tool_write_job: Optional[_ToolWriteJob] = None
 def _book_tool_write(**what: Any) -> _ToolWriteJob:
     """The newest write's (or load's) job, under the next number."""
     global _tool_write_seq, _tool_write_job
-    _tool_write_job = job = _ToolWriteJob(seq=_tool_write_seq + 1, **what)
-    _tool_write_seq = job.seq
+    _tool_write_seq += 1
+    _tool_write_job = job = _ToolWriteJob(seq=_tool_write_seq, **what)
     return job
 
 

@@ -8,11 +8,14 @@ level) does not count — a function's own use does.
 Two questions:
 - `writers_ring`: every value has to live with the functions that rebind it
   (`global`). Which names hang together then? This is the knot; an operation
-  at a value's owner unties it, and it may only become smaller.
+  at a value's owner unties it, and it may only become smaller. Asked twice:
+  for the values rebound, and with what is changed inside them too (`x[k] = …`,
+  `x.field = …`, `x.clear()`) — the second is the whole of it.
 - `edges`: which part uses which.
 
-It sees names. A container changed in place (`x[k] = …`, `x.clear()`), a
-function handed over as a value, and what a string names it does not see.
+It sees names. A value changed under another name (`box = x; box[k] = …`), by
+a method of its own class, a function handed over as a value, and what a
+string names it does not see.
 
     python3 -I scripts/gateway_deps.py            # the numbers, the knot
 """
@@ -29,6 +32,22 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Set
 GATEWAY = Path(__file__).resolve().parents[1] / "lcnc-gateway"
 _Fn = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 Graph = Dict[str, Set[str]]
+#: what changes a list, a dict, a set or a deque in place
+_CHANGES = {"add", "append", "appendleft", "clear", "difference_update", "discard", "extend", "insert", "pop", "popitem",
+            "popleft", "remove", "reverse", "rotate", "setdefault", "sort", "update"}
+
+
+def _inside(node: ast.AST) -> Optional[ast.expr]:
+    """The value `node` changes the inside of, None: it changes none."""
+    if isinstance(node, (ast.Subscript, ast.Attribute)) and isinstance(node.ctx, (ast.Store, ast.Del)):
+        at: ast.expr = node.value
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _CHANGES:
+        at = node.func.value
+    else:
+        return None
+    while isinstance(at, (ast.Subscript, ast.Attribute)):
+        at = at.value
+    return at
 
 
 def _source():
@@ -109,6 +128,15 @@ class Deps:
                             writers[v].add(f)
         #: a value and the functions that rebind it
         self.writers: Graph = {v: writers[v] for v in sorted(writers)}
+        # a local of the same name is not the value
+        ours = {id(n) for n in _source().of_the_module(self.joined.tree)}
+        for f in self.functions:
+            for n in ast.walk(self.at[f]):
+                to = _inside(n)
+                if isinstance(to, ast.Name) and id(to) in ours and to.id in self.at and to.id not in self.functions:
+                    writers[to.id].add(f)
+        #: … or change what is in it
+        self.changers: Graph = {v: writers[v] for v in sorted(writers)}
 
     def _uses(self, stmt: ast.stmt) -> Set[str]:
         out: Set[str] = set()
@@ -122,9 +150,10 @@ class Deps:
     def lines(self, names: Iterable[str]) -> int:
         return sum((self.at[n].end_lineno or 0) - self.at[n].lineno + 1 for n in names if n in self.functions)
 
-    def writers_ring(self, given: Iterable[str] = ()) -> Ring:
-        """The biggest ring when each value lives with its writers; those
-        `given` have an operation of their own already."""
+    def writers_ring(self, given: Iterable[str] = (), by_what: Optional[Graph] = None) -> Ring:
+        """The biggest ring when each value lives with its writers (or with
+        those in `by_what`); those `given` have an operation of their own
+        already."""
         free = set(given)
         up = {n: n for n in self.at}
 
@@ -133,7 +162,7 @@ class Deps:
                 up[n] = up[up[n]]
                 n = up[n]
             return n
-        for value, by in self.writers.items():
+        for value, by in (self.writers if by_what is None else by_what).items():
             if value not in free:
                 for f in sorted(by):
                     up[find(f)] = find(value)
@@ -173,11 +202,13 @@ class Deps:
         return {a: {b: sorted(names) for b, names in sorted(to.items())} for a, to in sorted(out.items())}
 
     def numbers(self) -> Dict[str, int]:
-        ring = self.writers_ring()
+        ring, whole = self.writers_ring(), self.writers_ring(by_what=self.changers)
         plain = rings(self.uses)
         return {"names": len(self.at), "ring_names": len(ring.names), "ring_lines": ring.lines,
+                "whole_ring_names": len(whole.names), "whole_ring_lines": whole.lines,
                 "plain_rings": len(plain), "plain_ring_names": sum(map(len, plain)),
-                "values_with_several_writers": sum(len(b) > 1 for b in self.writers.values())}
+                "values_with_several_writers": sum(len(b) > 1 for b in self.writers.values()),
+                "values_with_several_changers": sum(len(b) > 1 for b in self.changers.values())}
 
 
 def main() -> int:
