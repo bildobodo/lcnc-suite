@@ -144,6 +144,11 @@ def rings(graph: Graph) -> List[List[str]]:
     return sorted(out, key=lambda g: (-len(g), g))
 
 
+class Across(NamedTuple):
+    count: str                  # "writers" or "changers"
+    names: Dict[str, str]       # subject -> its names in the group
+
+
 class Ring(NamedTuple):
     names: List[str]
     lines: int
@@ -242,11 +247,19 @@ class Deps:
             return self.part[name]
         return next((s for s, words in SUBJECTS.items() for w in words.split() if fnmatch.fnmatchcase(name, w)), "")
 
-    def across(self) -> List[str]:
-        """What reaches over the border of a subject, in either count."""
-        out = {tuple(sorted({self.subject(n) or f"{n} (no subject)" for n in m}))
-               for by in (self.writers, self.changers) for m in self.together(by)}
-        return [" + ".join(s) for s in sorted(out) if len(s) > 1 or "(no subject)" in s[0]]
+    def across(self) -> List[Across]:
+        """What reaches over the border of a subject: every group of either
+        count, each with all its names under their subjects. The subjects
+        alone would hide a second group between the same two (Codex R871)."""
+        out = []
+        for count, by in (("writers", self.writers), ("changers", self.changers)):
+            for m in self.together(by):
+                names: Dict[str, List[str]] = collections.defaultdict(list)
+                for n in m:
+                    names[self.subject(n) or "no subject"].append(n)
+                if len(names) > 1 or "no subject" in names:
+                    out.append(Across(count, {s: " ".join(names[s]) for s in sorted(names)}))
+        return out
 
     def enough(self, size: int = 8) -> List[str]:
         """Values whose own operation leaves no ring above `size` names: one
@@ -291,8 +304,8 @@ def main() -> int:
     choice = d.enough()
     left = d.writers_ring(choice)
     print(f"{len(choice)} operations leave {len(left.names)} names, {left.lines} lines: {' '.join(choice)}")
-    for s in d.across():
-        print(f"ACROSS {s}")
+    for count, names in d.across():
+        print(f"ACROSS ({count}) " + " + ".join(f"{s}: {n}" for s, n in names.items()))
     for a, to in d.edges().items():
         for b, names in to.items():
             print(f"{a} -> {b}: {len(names)}")

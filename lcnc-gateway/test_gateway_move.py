@@ -548,30 +548,66 @@ class TestTheGraph(unittest.TestCase):
         now = gd.Deps().numbers()
         self.assertEqual({k: now[k] for k in self.MOST}, self.MOST)
 
-    #: what still reaches over a border; each goes with the part that parts it (the goal: none, Codex R866)
-    ACROSS = ["probing + the status cycle + work zeros", "run from line + the start",
-              "the command lane and the stops + the soft limits", "the command lane and the stops + the soft limits + work zeros"]
+    #: what still reaches over a border, every group of each count with all its
+    #: names; each goes with the part that parts it (the goal: none, Codex R866)
+    RUN = {"run from line": "_apply_probe_vars_detail _rfl_busy_reason _rfl_clear_flag _rfl_current _rfl_finished"
+                            " _rfl_flag_task _rfl_phase _rfl_seq_counter _rfl_sequence _rfl_start _rfl_status _rfl_task"
+                            " _skip_flag_unknown",
+           "the start": "_cmds_mdi_and_frames _start_guard"}
+    LANE = {"the command lane and the stops": "_cmd_blocking _send_jog_stop set_mode",
+            "the soft limits": "_move_off _sl_fence_stop _sl_latch _sl_latch_holds _sl_latch_set _sl_move_off_public"
+                               " _sl_record_stop_hooks _sl_start _sl_tick _sl_write"}
+    ACROSS = [
+        ("writers", RUN),
+        ("writers", LANE),
+        ("changers", RUN),
+        ("changers", {**LANE, "work zeros": "_coord_book_begin _coord_jobs _coord_last _coord_read_attempt _coord_reads"}),
+        ("changers", {"probing": "_surface_map_now",
+                      "the status cycle": "_cycle_fault _reconnect_fails _shared_timing _status_poller",
+                      "work zeros": "_coord_wire_now"})]
 
     def test_no_ring_reaches_over_the_border_of_a_subject(self):
         """All rings and every value with its writers, in both counts: the
         biggest alone would hide a small one beside it."""
         self.assertEqual(gd.Deps().across(), self.ACROSS)
 
+    def across(self, body, **parts):
+        return gd.Deps(files(gateway=body, **parts)).across()
+
     def test_what_reaches_over_a_border_is_found(self):
+        """Each group with its count and its names."""
+        both = {"the start": "start", "tools": "_tool_a"}
+        claim = {"the start": "_claim start", "tools": "_tool_a"}
         with mock.patch.object(gd, "SUBJECTS", {"tools": "_tool_*", "the start": "start _claim"}):
             for body, says in (
-                    ("_tool_a = 0\ndef start():\n    global _tool_a\n    _tool_a = 1\n", ["the start + tools"]),     # one writer
-                    ("_tool_a = {}\ndef start(): _tool_a.clear()\n", ["the start + tools"]),                         # its inside
-                    ("def _tool_a(): start()\ndef start(): _tool_a()\n", ["the start + tools"]),                     # a ring without a value
+                    ("_tool_a = 0\ndef start():\n    global _tool_a\n    _tool_a = 1\n",
+                     [("writers", both), ("changers", both)]),                                                    # one writer
+                    ("_tool_a = {}\ndef start(): _tool_a.clear()\n", [("changers", both)]),                      # its inside
+                    ("def _tool_a(): start()\ndef start(): _tool_a()\n", [("writers", both), ("changers", both)]),  # no value
                     ("_claim = 0\ndef start():\n    global _claim\n    _claim = 1\n    _tool_a()\n"
                      "def _tool_a(): other()\ndef other(): return 1\n", []),                                    # used, no ring
                     ("_claim = 0\ndef start():\n    global _claim\n    _claim = _tool_a()\ndef _tool_a(): return _claim\n",
-                     ["the start + tools"]),                                                                         # over the value
-                    ("x = 0\ndef f():\n    global x\n    x = 1\n", ["f (no subject) + x (no subject)"])):
+                     [("writers", claim), ("changers", claim)]),                                                 # over the value
+                    ("x = 0\ndef f():\n    global x\n    x = 1\n",
+                     [("writers", {"no subject": "f x"}), ("changers", {"no subject": "f x"})])):
                 with self.subTest(body):
-                    self.assertEqual(gd.Deps(files(gateway=body)).across(), says)
-            low = files(gateway="import gw_low\ndef start(): gw_low.box.clear()\n", gw_low="box = {}\n")
-            self.assertEqual(gd.Deps(low).across(), ["gw_low.py + the start"])
+                    self.assertEqual(self.across(body), says)
+            self.assertEqual(self.across("import gw_low\ndef start(): gw_low.box.clear()\n", gw_low="box = {}\n"),
+                             [("changers", {"gw_low.py": "box", "the start": "start"})])
+
+    def test_a_second_ring_between_the_same_subjects_is_found(self):
+        """Codex R871 MT-I388: the subjects alone stayed the same."""
+        one = "_tool_a = 0\ndef start():\n    global _tool_a\n    _tool_a = 1\n"
+        two = one + "_tool_b = 0\ndef start_more():\n    global _tool_b\n    _tool_b = 1\n"
+        other = one.replace("_tool_a", "_tool_b")
+        with mock.patch.object(gd, "SUBJECTS", {"tools": "_tool_*", "the start": "start*"}):
+            a, b = {"the start": "start", "tools": "_tool_a"}, {"the start": "start_more", "tools": "_tool_b"}
+            self.assertEqual(self.across(one), [("writers", a), ("changers", a)])
+            self.assertEqual(self.across(two), [("writers", a), ("writers", b), ("changers", a), ("changers", b)])
+            self.assertNotEqual(self.across(other), self.across(one), "as many names, another one")
+            # …and one more where only the inside is changed: in its own count
+            inside = one + "_tool_b = {}\ndef start_more(): _tool_b.clear()\n"
+            self.assertEqual(self.across(inside), [("writers", a), ("changers", a), ("changers", b)])
 
     def test_a_value_is_changed_by_what_changes_its_inside(self):
         """Counted by `global` alone the knot looked untied (Fable's look at R2)."""
