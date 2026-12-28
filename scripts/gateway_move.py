@@ -19,6 +19,7 @@ import builtins
 import collections
 import copy
 import difflib
+import importlib
 import re
 import subprocess
 import sys
@@ -67,16 +68,31 @@ def _meanings(tree: ast.Module) -> Dict[str, str]:
     return {k: v for s in tree.body for k, v in gd._source().imported(s).items()}
 
 
+def _is_type(module: str, names: List[str]) -> bool:
+    """A class of the standard library, or what `typing` writes types with —
+    and no value of it: `os.environ[…]` reads one."""
+    try:
+        it: object = importlib.import_module(module)
+        for n in names:
+            it = getattr(it, n)
+    except (ImportError, AttributeError):
+        return False
+    return isinstance(it, type) or getattr(it, "__module__", "") == "typing"
+
+
 def _generic(e: ast.expr, means: Dict[str, str]) -> str:
     """What the `X` of `X[…]` makes of a string in it: "value" (Literal),
     "first" (Annotated: a type, then values), "type", or "unclear" — a class of
     our own or of somebody else's may take it for anything."""
+    if not isinstance(e, (ast.Name, ast.Attribute)):
+        return "unclear"
     root, *rest = ast.unparse(e).split(".")
     module, _, name = means.get(root, "").partition(":")
     last = [*filter(None, [name]), *rest][-1:]
     if module in ("typing", "typing_extensions") and last in (["Literal"], ["Annotated"]):
         return "value" if last == ["Literal"] else "first"
-    stands = module.split(".")[0] in sys.stdlib_module_names if module else root in dir(builtins)
+    stands = (module.split(".")[0] in sys.stdlib_module_names and _is_type(module, [*filter(None, [name]), *rest])
+              if module else _is_type("builtins", [root, *rest]))
     return "type" if stands else "unclear"
 
 
@@ -115,7 +131,8 @@ def _only_names(says: ast.expr, means: Dict[str, str]) -> bool:
     type is worked out at the import, not when somebody asks for it. Let
     through is what a type is written of — a name, one of an imported module,
     `X[…]`, `X | Y` — and as a value beside it only a constant (Codex R868:
-    `config + 1` and `config.limit` run code as `mark()` does)."""
+    `config + 1` and `config.limit` run code as `mark()` does). One step from
+    the module, no more: `m.current().Item` calls (R869)."""
     if isinstance(says, ast.Subscript):
         kind = _generic(says.value, means)
         inside = says.slice.elts if isinstance(says.slice, ast.Tuple) else [says.slice]
@@ -125,8 +142,7 @@ def _only_names(says: ast.expr, means: Dict[str, str]) -> bool:
     if isinstance(says, ast.BinOp):
         return isinstance(says.op, ast.BitOr) and _only_names(says.left, means) and _only_names(says.right, means)
     if isinstance(says, ast.Attribute):
-        root = ast.unparse(says).split(".")[0]
-        return root in means and ":" not in means[root]
+        return isinstance(says.value, ast.Name) and ":" not in means.get(says.value.id, ":")
     if isinstance(says, (ast.Tuple, ast.List)):
         return all(_only_names(x, means) for x in says.elts)
     return isinstance(says, (ast.Name, ast.Constant))
@@ -200,6 +216,7 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     imports = [i for s in tree.body if isinstance(s, (ast.Import, ast.ImportFrom)) for i in [_only(s, used, has)] if i]
     other = {n for s in tree.body for n in gs.imported(s)} & used & {n for s in there.body for n in (*gs.bound(s), *gs.imported(s))}
     other -= {n for n in other if _same_import(n, tree, there)}
+    other |= {n for n, what in _under_a_condition(there) if n in used and means.get(n, what) != what}
     if other:
         raise Refused(f"{to} has another: {', '.join(sorted(other))}")
     head = "\n".join(imports)
@@ -237,6 +254,25 @@ def _same_import(name: str, one: ast.Module, two: ast.Module) -> bool:
     """`name` is the same import on both files' own level."""
     a, b = _meanings(one).get(name), _meanings(two).get(name)
     return a is not None and a == b
+
+
+def _under_a_condition(tree: ast.Module) -> Set[Tuple[str, str]]:
+    """{(name, what it is)} of the imports below an `if`, `try`, `with` … of
+    the file's own level: they bind its names as those above them do."""
+    out, todo = set(), [x for s in tree.body for x in ast.iter_child_nodes(s) if not isinstance(s, (*_Fn, ast.ClassDef))]
+    while todo:
+        n = todo.pop()
+        if not isinstance(n, (*_Fn, ast.ClassDef, ast.Lambda)):
+            out |= set(gd._source().imported(n).items())
+            todo.extend(ast.iter_child_nodes(n))
+    return out
+
+
+def _twice(text: str) -> Set[str]:
+    """The names a file imports as two different things."""
+    tree = ast.parse(text)
+    means = _meanings(tree)
+    return {n for n, what in _under_a_condition(tree) if means.get(n, what) != what}
 
 
 def _only(stmt: ast.stmt, used: Set[str], has: Set[Tuple[str, str, str]]) -> str:
@@ -494,6 +530,7 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
     was_early = {(who, n) for text_ in before.values() for _l, who, n in _Import(text_, {f[:-3] for f in before}).early}
     out += list(dict.fromkeys(f"asked too early: {file}:{line} {who} asks for {n}" for file, text_ in after.items()
                               for line, who, n in _Import(text_, {f[:-3] for f in after}).early if (who, n) not in was_early))
+    out += [f"imported twice: {file}: {n}" for file, text_ in after.items() for n in sorted(_twice(text_) - _twice(before.get(file, "")))]
     # … and what its types in quotes name
     was_unknown = set().union(*map(_unknown_types, before.values()))
     out += [f"type unknown: {file}: {who} says {n}" for file, text_ in after.items() for who, n in sorted(_unknown_types(text_) - was_unknown)]

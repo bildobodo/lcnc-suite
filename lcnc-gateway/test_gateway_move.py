@@ -488,16 +488,19 @@ class TestASmallMove(unittest.TestCase):
         """Codex R867 MT-I387: out of its quotes a type is worked out at once."""
         for how in ('"Annotated[Link, mark()]"', "\"Annotated['Link', mark()]\"", '"Mine[Link]"',
                     '"Annotated[Link, config + 1]"', '"Annotated[Link, config | 1]"', '"Annotated[Link, config.limit]"',
+                    '"dict[Link, provider.current().Item]"', '"dict[Link, provider.config.limit]"', '"dict[os.environ[\'X\'], Link]"',
                     '"Annotated[Link, 1 / 0]"', '"dict[Link, config.limit]"', '"dict[Link, config + 1]"'):
             with self.subTest(how):
-                before = self.typed(how, self.MARKS)
+                before = self.typed(how, "import os\nimport provider\n" + self.MARKS)
                 with self.assertRaisesRegex(gm.Refused, "quotes that cannot go .*: Link"):
                     gm.move(before, ["Link"], CORE)
-                self.assertIn("changed: ask", gm.proof(before, self.typed(how[1:-1].replace("'", ""), self.MARKS), {}))
+                by_hand = self.typed(how[1:-1].replace("'Link'", "Link"), "import os\nimport provider\n" + self.MARKS)
+                self.assertIn("changed: ask", gm.proof(before, by_hand, {}))
         for how in ('Annotated["Link", mark()]',        # ran at the import before as well
-                    '"Link | None"', '"Annotated[Link, 1]"', '"Annotated[Link, -1]"', '"typing.Optional[Link]"'):
+                    '"Link | None"', '"Annotated[Link, 1]"', '"Annotated[Link, -1]"', '"typing.Optional[Link]"',
+                    '"os.PathLike[Link]"', '"type[Link]"', '"typing.Callable[..., Link]"', '"dict[Link, provider.Item]"'):
             with self.subTest(how):
-                before = self.typed(how, "import typing\n" + self.MARKS)
+                before = self.typed(how, "import os\nimport provider\nimport typing\n" + self.MARKS)
                 self.assertEqual(gm.proof(before, gm.move(before, ["Link"], CORE), {}), [])
 
     def test_an_import_inside_a_function_is_no_import_of_the_file(self):
@@ -518,6 +521,21 @@ class TestASmallMove(unittest.TestCase):
         before = files(gateway=head + ends, gw_core="Any = 3\n")
         with self.assertRaisesRegex(gm.Refused, "gw_core.py has another: Any"):
             gm.move(before, ["ends"], CORE)
+
+    def test_an_import_under_a_condition_is_one_of_the_file(self):
+        """Fable: below an `if` it took the name from the import the move brought."""
+        head = "import gw_core\nfrom os.path import join\ndef f():\n    return join('a', 'b')\n"
+        other = "    from posixpath import basename as join\n"
+        for core in (f"if True:\n{other}", f"try:\n{other}finally:\n    pass\n", f"for _ in (1,):\n    if _:\n    {other}"):
+            with self.subTest(core):
+                before = files(gateway=head, gw_core=core)
+                with self.assertRaisesRegex(gm.Refused, "gw_core.py has another: join"):
+                    gm.move(before, ["f"], CORE)
+                by_hand = files(gateway="import gw_core\nfrom os.path import join\n",
+                                gw_core="from os.path import join\n" + core + "def f():\n    return join('a', 'b')\n")
+                self.assertIn("imported twice: gw_core.py: join", gm.proof(before, by_hand, {}))
+        before = files(gateway=head, gw_core="if True:\n    from os.path import join\n")
+        self.assertEqual(gm.proof(before, gm.move(before, ["f"], CORE), {}), [])
 
     def test_a_value_taken_at_the_import_is_named(self):
         before = files(gateway="now = 1\ndef tick():\n    global now\n    now = 2\ndef ask(x=now):\n    return x\n")
