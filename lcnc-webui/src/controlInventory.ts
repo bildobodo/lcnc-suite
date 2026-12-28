@@ -131,7 +131,7 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["local", "lowers a jog speed preselection one step (BG-05): no command; a running jog keeps its start values"],
   "RateRow.vue|MachineBtn:jogSpeedStep|@click=press(1) @keydown=noRepeat":
     ["local", "raises a jog speed preselection one step (BG-05): no command; a running jog keeps its start values"],
-  "RateRow.vue|MachineSlider:{gate}|@commit=onCommit @draft=draft = $event":
+  "RateRow.vue|MachineSlider:{gate}|@commit=onCommit @draft=onDraft":
     ["internal", "each row's slider carries its own catalog gate: a jog speed (jogSpeed) is a free preselection (BG-05); an override (feed / spindle / rapidOverride) is gated `override` and sits in SpeedsStrip's <Gate gate=\"override\">"],
   // ── StartCheckDialog.vue ──
   "StartCheckDialog.vue|MachineBtn:dialogCancel|@click=emit('cancel')":
