@@ -2824,7 +2824,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         use(self, cmd=self.cmd)
         self._switchable = gw_facts._kins_is_switchable
         self._capable = gw_facts._twp_capable
-        self._reader_get = gateway._reader_get
+        self._reader_get = gw_state._reader_get
         self._reader_is_stale = gw_state._reader_is_stale
         self._identity_first = gw_facts._identity_first
         self._kins_cmd_cache = gw_facts._session.kins_mode_commands
@@ -2845,7 +2845,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         gateway._skip_flag_unknown = self._skip_flag
         gw_facts._kins_is_switchable = self._switchable
         gw_facts._twp_capable = self._capable
-        gateway._reader_get = self._reader_get
+        gw_state._reader_get = self._reader_get
         gw_state._reader_is_stale = self._reader_is_stale
         gw_facts._identity_first = self._identity_first
         gw_facts._session.kins_mode_commands = self._kins_cmd_cache

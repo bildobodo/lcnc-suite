@@ -835,3 +835,26 @@ def _the_bulk_is(made: _bulk_mod.BulkPipeline) -> None:
 def _the_runtime_is(made: _status_runtime_mod.StatusRuntime) -> None:
     global _status_runtime
     _status_runtime = made
+
+
+_reader_get = _hal_bridge.reader_get
+
+
+async def _beside(fn: Callable[..., gw_link._T], *args: Any, **kw: Any) -> gw_link._T:
+    """File work: in a thread, and no stop waits for a disk (3b-3). The command
+    lock's holder opens its door for it and goes on once the work has ended —
+    through a cancel too — and the stop that came in has left. What a stop
+    forbids, the holder's next write asks (_write_refusal); what a start has
+    booked before it, _held_back. Anyone else has no door to open."""
+    lock = gw_link._get_cmd_lock()
+    if not lock.mine():
+        return await asyncio.to_thread(fn, *args, **kw)
+    async with lock.aside():
+        return await gw_link._thread_to_end(asyncio.ensure_future(asyncio.to_thread(fn, *args, **kw)))
+
+
+#: a STOP's writes pass the message reader's admission (F-FLOOD v2 §3) — set
+#: by the caller's class: handle_command for the stop commands
+#: (_WS_STOP_CMDS, ONE source), _send_jog_stop for every jog stop; a jog
+#: START clears it (_start_jogs: jog_change's start half is no stop)
+_stop_write: contextvars.ContextVar[bool] = contextvars.ContextVar("stop_write", default=False)

@@ -42,7 +42,7 @@ def publish_reader(testcase: Any, gateway: Any, fields: Any, stale: bool = False
         fields.setdefault("z_eoffset", 0.0)     # the reader sends the two together
     arrived = time.monotonic() + (-3600.0 if stale else 3600.0)    # (a test may take its time)
     for owner, name, value in ((bridge, "_reader_state", (fields, arrived)),
-                               (gateway, "_reader_get", bridge.reader_get),
+                               (gw_state, "_reader_get", bridge.reader_get),
                                (gw_state, "_reader_is_stale", bridge.reader_is_stale)):
         testcase.addCleanup(setattr, owner, name, getattr(owner, name))
         setattr(owner, name, value)

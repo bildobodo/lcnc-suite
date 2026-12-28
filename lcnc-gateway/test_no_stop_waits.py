@@ -619,7 +619,7 @@ class TestFileWorkEndsUnderItsLock(unittest.IsolatedAsyncioTestCase):
 
         async def holder():
             async with lock:
-                await gateway._beside(work)
+                await gw_state._beside(work)
 
         async def after():
             async with lock:

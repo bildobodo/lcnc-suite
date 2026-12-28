@@ -123,7 +123,7 @@ class TestWriteAdmission(unittest.TestCase):
     def test_the_stop_class_ends_with_the_stop(self):
         self.install(_Source(ec.WRITES_PAUSED))
         _run(gateway.handle_command({"cmd": "abort"}, True))
-        self.assertFalse(gateway._stop_write.get())
+        self.assertFalse(gw_state._stop_write.get())
 
 
 class TestLossConsequences(unittest.TestCase):

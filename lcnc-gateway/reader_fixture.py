@@ -8,7 +8,7 @@ connection's first snapshot (Codex R547). What a display reads is the
 cached history: `reader_state` / `reader_get` / `reader_is_stale`, which
 keep the last snapshot through a loss.
 
-A test that scripts only `gateway._reader_get` and `gw_state._reader_is_stale`
+A test that scripts only `gw_state._reader_get` and `gw_state._reader_is_stale`
 leaves the admission view on the real (empty) bridge, so an admission would
 see nothing while the test believes it set the pins. This stand-in serves
 both views from ONE script, and lets a test make them disagree the way the
@@ -36,7 +36,7 @@ class ReaderStandIn:
         self.stale_sec = gw_state._hal_bridge.stale_sec
         #: True: the reader sends on and on; each look finds a snapshot read just now
         self.ticks = False
-        for held, name, fn in ((gw, "_reader_state_now", self.state), (gw, "_reader_get", self.get),
+        for held, name, fn in ((gw, "_reader_state_now", self.state), (gw_state, "_reader_get", self.get),
                                (gw_state, "_reader_is_stale", self.is_stale)):
             p = mock.patch.object(held, name, fn)
             p.start()

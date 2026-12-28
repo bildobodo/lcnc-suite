@@ -65,7 +65,7 @@ def armed_writer(testcase, *, tool_change=False) -> str:
     if tool_change is not None:
         # the snapshot the admission takes whole, and (a test that fakes the
         # single reads) these pins over what it reads already
-        inner = gateway._reader_get
+        inner = gw_state._reader_get
         read = {**READER_AT_REST, "tool_change": tool_change}
         state = gw_state._hal_bridge.reader_state()
         publish_reader(testcase, gateway, {**(state[0] if state else {}), **read})

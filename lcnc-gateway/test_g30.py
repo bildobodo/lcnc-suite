@@ -415,7 +415,7 @@ class TestG30Read(_G30Case):
         # its frame is identity by construction, a successful poll suffices.
         with unittest.mock.patch.object(gw_facts, "_kins_is_switchable", lambda: False), \
              unittest.mock.patch.object(gw_state, "_reader_is_stale", lambda: True), \
-             unittest.mock.patch.object(gateway, "_reader_get", lambda name: None):
+             unittest.mock.patch.object(gw_state, "_reader_get", lambda name: None):
             r = self.send({"cmd": "capture_g30"})
         self.assertEqual(r["ok"], True, r)
         self.assertEqual(r["current"], {"X": 10.0, "Y": 20.0, "Z": -5.0, "A": 725.0, "C": 350.0})

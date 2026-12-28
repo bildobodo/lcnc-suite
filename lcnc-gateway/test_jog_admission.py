@@ -76,17 +76,17 @@ class TestAStartIsNoStop(_Lease):
             seen = []
 
             async def start(*_a):
-                seen.append(gateway._stop_write.get())
+                seen.append(gw_state._stop_write.get())
                 raise end
 
             async def change():
-                tok = gateway._stop_write.set(True)
+                tok = gw_state._stop_write.set(True)
                 try:
                     with self.assertRaises(type(end)):
                         await gateway._start_jogs("jog_change", True, [(0, 5.0, None)], (self.ck, 1))
-                    return gateway._stop_write.get(), gateway._write_lease.get()
+                    return gw_state._stop_write.get(), gateway._write_lease.get()
                 finally:
-                    gateway._stop_write.reset(tok)
+                    gw_state._stop_write.reset(tok)
             with self.subTest(type(end).__name__), mock.patch.object(gateway, "_start_jogs_admitted", start):
                 self.assertEqual(_run(change()), (True, None))
                 self.assertEqual(seen, [False])

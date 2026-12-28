@@ -352,7 +352,7 @@ class _Handlers(unittest.TestCase):
         # current read takes its reader fields from the live connection
         # (admission package stage 1)
         publish_reader(self, gateway, {"z_eoffset_enable": False})
-        saved = dict(shared=gw_state._shared_status, reader_get=gateway._reader_get,
+        saved = dict(shared=gw_state._shared_status, reader_get=gw_state._reader_get,
                      stale=gw_state._reader_is_stale, switchable=gw_facts._kins_is_switchable,
                      capable=gw_facts._twp_capable, jogs=dict(gateway._jogs.rows),
                      skip=gateway._skip_flag_unknown)
@@ -361,7 +361,7 @@ class _Handlers(unittest.TestCase):
 
         def restore():
             gw_state._shared_status = saved["shared"]
-            gateway._reader_get = saved["reader_get"]
+            gw_state._reader_get = saved["reader_get"]
             gw_state._reader_is_stale = saved["stale"]
             gw_facts._kins_is_switchable = saved["switchable"]
             gw_facts._twp_capable = saved["capable"]

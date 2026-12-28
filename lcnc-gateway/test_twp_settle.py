@@ -6,7 +6,7 @@ touch-off landing on the same datum burned the whole 3 s timeout (measured
 published the datum, and the settle returns the tick that shows the new
 epoch. A helper without the pin falls back to the value test, said once.
 
-Harness: fake linuxcnc binding, `gateway._reader_get` replaced by a scripted
+Harness: fake linuxcnc binding, `gw_state._reader_get` replaced by a scripted
 snapshot sequence (a new snapshot per seq read — the settle reads the seq
 first each tick, then the datum from the same snapshot), `lcnc_trace.emit`
 recorded.
@@ -21,6 +21,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import lcnc_trace  # noqa: E402
 import gateway  # noqa: E402
+import gw_state  # noqa: E402
 
 
 def _snap(seq, x, y=2.0, z=3.0):
@@ -47,20 +48,20 @@ class _Script:
 def _settle(snaps, before, before_seq, timeout_s=3.0):
     sc = _Script(snaps)
     events = []
-    orig = (gateway._reader_get, lcnc_trace.emit)
+    orig = (gw_state._reader_get, lcnc_trace.emit)
     real = lcnc_trace.emit
 
     def rec(tag, level="info", msg="", **fields):
         events.append((tag, dict(fields)))
         return real(tag, level, msg, **fields)
-    gateway._reader_get = sc.get
+    gw_state._reader_get = sc.get
     lcnc_trace.emit = rec
     t0 = time.monotonic()
     try:
         out = asyncio.run(gateway._settle_datum_after_m535(
             before, before_seq=before_seq, timeout_s=timeout_s, period_s=0.005))
     finally:
-        gateway._reader_get, lcnc_trace.emit = orig
+        gw_state._reader_get, lcnc_trace.emit = orig
     return out, events, time.monotonic() - t0, sc
 
 

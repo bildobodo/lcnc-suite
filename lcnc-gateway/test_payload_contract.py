@@ -699,7 +699,7 @@ class TestTheMdiLine(_Dispatch):
         books = []
         with unittest.mock.patch.object(gateway, "_skip_flag_unknown", False), \
                 unittest.mock.patch.object(gw_state, "_reader_is_stale", lambda: False), \
-                unittest.mock.patch.object(gateway, "_reader_get", lambda key: pins.get(key)), \
+                unittest.mock.patch.object(gw_state, "_reader_get", lambda key: pins.get(key)), \
                 unittest.mock.patch.object(gw_state, "_reader_fresh_snapshot", lambda: dict(pins)), \
                 unittest.mock.patch.object(gateway, "_ts_book", lambda *a, **k: books.append((a, k))), \
                 unittest.mock.patch.object(gateway, "_resolve_var_file_path", lambda: None):

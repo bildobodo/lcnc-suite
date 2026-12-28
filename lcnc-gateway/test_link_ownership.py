@@ -511,11 +511,11 @@ class TheWritersOwnStatus(unittest.TestCase):
         conn = gw_link.link()
 
         async def both():
-            stop = gateway._stop_write.set(True)
+            stop = gw_state._stop_write.set(True)
             try:
                 await gateway._cmd_blocking(conn, gateway.op(linuxcnc.command.abort), wait=None)
             finally:
-                gateway._stop_write.reset(stop)
+                gw_state._stop_write.reset(stop)
             with self.assertRaises(gw_state._WriteRefused) as e:
                 await gateway._cmd_blocking(conn, gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=None,
                                             admit=gateway._interp_idle_refusal)

@@ -620,7 +620,7 @@ async def _errand_turn() -> AsyncIterator[None]:
     async with gw_link._get_cmd_lock():
         try:
             if not _facts_in_memory():
-                await _beside(_command_facts)
+                await gw_state._beside(_command_facts)
             yield
         finally:
             gw_facts._keep_command_inis(False)
@@ -880,7 +880,7 @@ async def _reader_configure_extra_pins() -> None:
     # follows a new one, whose INI nobody may have read yet)
     while True:
         _owner = gw_link.current_link()
-        _kins_decl, _twp = await _beside(lambda: (gw_facts._parse_kins_decl(), gw_facts._twp_capable()))
+        _kins_decl, _twp = await gw_state._beside(lambda: (gw_facts._parse_kins_decl(), gw_facts._twp_capable()))
         if gw_link.current_link() is _owner:
             break
     if kins_marker_policy(_kins_decl) != "ignore":
@@ -1124,9 +1124,9 @@ def _live_kins_for_parse():
     — the fifth freshness input. Reader-sourced, same pins the status
     snapshot carries; None on untracked configs / absent snapshot (the
     worker then seeds nothing, honestly)."""
-    kt = _reader_get("kins_type")
-    fr = (_reader_get("kins_pre_rot"), _reader_get("kins_primary_angle"),
-          _reader_get("kins_secondary_angle"))
+    kt = gw_state._reader_get("kins_type")
+    fr = (gw_state._reader_get("kins_pre_rot"), gw_state._reader_get("kins_primary_angle"),
+          gw_state._reader_get("kins_secondary_angle"))
     read = [v for v in fr if v is not None]
     frame = [float(v) for v in read] if len(read) == len(fr) else None   # all three, or none
     return (int(round(kt)) if kt is not None else None, frame)
@@ -1224,7 +1224,6 @@ def _compensation_reply(event: str, delivered: Optional[bool], **fields) -> dict
     return {"ok": False, "error": "Compensation unclear — check the display"}
 _reader_recv_loop = gw_state._hal_bridge.reader_recv_loop
 _reader_request = gw_state._hal_bridge.reader_request
-_reader_get = gw_state._hal_bridge.reader_get
 _reader_state_now = gw_state._hal_bridge.reader_state
 
 
@@ -1696,17 +1695,6 @@ async def _section(coro: Coroutine[Any, Any, gw_link._T], on_cancel: Optional[Ca
         return await gw_link._thread_to_end(task, on_cancel=on_cancel)
 
 
-async def _beside(fn: Callable[..., gw_link._T], *args: Any, **kw: Any) -> gw_link._T:
-    """File work: in a thread, and no stop waits for a disk (3b-3). The command
-    lock's holder opens its door for it and goes on once the work has ended —
-    through a cancel too — and the stop that came in has left. What a stop
-    forbids, the holder's next write asks (_write_refusal); what a start has
-    booked before it, _held_back. Anyone else has no door to open."""
-    lock = gw_link._get_cmd_lock()
-    if not lock.mine():
-        return await asyncio.to_thread(fn, *args, **kw)
-    async with lock.aside():
-        return await gw_link._thread_to_end(asyncio.ensure_future(asyncio.to_thread(fn, *args, **kw)))
 
 
 async def _var_file_thread(fn, *args):
@@ -3075,11 +3063,6 @@ def _start_message_reader() -> None:
     _message_task = register_bg_task(asyncio.get_event_loop().create_task(link.run()))
 
 
-#: a STOP's writes pass the message reader's admission (F-FLOOD v2 §3) — set
-#: by the caller's class: handle_command for the stop commands
-#: (_WS_STOP_CMDS, ONE source), _send_jog_stop for every jog stop; a jog
-#: START clears it (_start_jogs: jog_change's start half is no stop)
-_stop_write: contextvars.ContextVar[bool] = contextvars.ContextVar("stop_write", default=False)
 #: the jog lease every write of the running START stands under (Codex R690
 #: MT-I143): set by _start_jogs for the whole start — the switch to MANUAL,
 #: the teleop switch, each jog, the move-off — and read by _cmd_blocking as
@@ -3843,7 +3826,7 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
         with _follow_up("tool_table_reload", owner.link, ("load_tool_table",)):
             why = owner.refusal()
             if why is None:
-                why = await _beside(file_changed)
+                why = await gw_state._beside(file_changed)
             if why:
                 raise gw_state._WriteRefused(why)
             await _cmd_blocking(owner.link, op(linuxcnc.command.load_tool_table), wait=None,
@@ -3855,7 +3838,7 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
                     seq=_tool_write_seq + 1, exc=type(e).__name__, msg=str(e))
     if owner.table:
         try:
-            sig = await _beside(_tool_table_file_sig, owner.table, owner)
+            sig = await gw_state._beside(_tool_table_file_sig, owner.table, owner)
         except Exception as e:  # noqa: BLE001 — named; the watch then counts our write too: one ping more
             sig = None
             _trace.emit_exc("tools.watch_baseline_failed", e)
@@ -3876,7 +3859,7 @@ async def _finish_tool_write(data: bytes, library: dict, owner: _ToolOwner) -> _
     writer section, whose end this is."""
     job = await _reload_tool_table(data, owner)
     try:
-        await _beside(save_tool_library, library, ini_key=owner.ini_key)
+        await gw_state._beside(save_tool_library, library, ini_key=owner.ini_key)
     except Exception as e:  # noqa: BLE001 — named: the table is written, its metadata alone are not
         job.metadata = "not saved"
         _trace.emit_exc("tools.metadata_not_saved", e, seq=job.seq, ini_key=owner.ini_key)
@@ -4108,11 +4091,11 @@ async def _preview_tool_load() -> Dict[str, Any]:
     table, or why it is not asked — a read (it sends nothing). Its owner
     (Link, instance, configuration) is judged last: a change on the way
     discards the result."""
-    owner = await _beside(_tool_owner)
+    owner = await gw_state._beside(_tool_owner)
     if not owner.table:
         return {"ok": False, "error": "Tool table path not available"}
     try:
-        reply = await _beside(_tool_load_preview, owner)
+        reply = await gw_state._beside(_tool_load_preview, owner)
     except OSError as e:
         _trace.emit("tools.table_unread", level="warn", tbl_path=owner.table, exc=type(e).__name__, msg=str(e))
         return {"ok": False, "error": f"Tool table not read — {e.strerror or type(e).__name__}"}
@@ -4165,7 +4148,7 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
     request is booked as a JOB (the next `seq`) whatever cancels the client,
     and the reply says it was requested. A refusal raises _WriteRefused (the
     bounded reply), traced."""
-    owner = await _beside(_tool_owner)
+    owner = await gw_state._beside(_tool_owner)
     if owner.link is None or _tool_load_owner(owner) != {k: base[k] for k in ("path", "instance", "ini", "link")}:
         _trace.emit("tools.load_refused", level="warn", reason=TOOL_LOAD_OTHER)
         return {"ok": False, "error": TOOL_LOAD_OTHER}
@@ -4201,7 +4184,7 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
         unclear: Optional[str] = None
         try:
             why = await gw_link._in_write_status(conn, before_the_read)
-            read_now = why or await _beside(read_it)
+            read_now = why or await gw_state._beside(read_it)
             if isinstance(read_now, str):
                 raise gw_state._WriteRefused(read_now)
             file = read_now
@@ -4363,7 +4346,7 @@ def _tool_table_watch_step(sig: Optional[Tuple[str, str, int, int, int]]) -> boo
 async def _tool_table_watch_loop() -> None:
     while True:
         await asyncio.sleep(TOOL_TABLE_WATCH_S)
-        path = await _beside(get_tool_tbl_path)
+        path = await gw_state._beside(get_tool_tbl_path)
         if not path:
             continue
         try:
@@ -5461,7 +5444,7 @@ def _start_snapshot(stat) -> Dict[str, Any]:
             "tool_table_z": table_z, "tool_offset": vec("tool_offset"),
             "rotary": rotary_seed_values(getattr(stat, "axis_mask", 0) or 0,
                                          getattr(stat, "actual_position", None)),
-            "eoffset_z": _reader_get("z_eoffset"), "eoffset_enabled": _reader_get("z_eoffset_enable")}
+            "eoffset_z": gw_state._reader_get("z_eoffset"), "eoffset_enabled": gw_state._reader_get("z_eoffset_enable")}
 
 
 def _start_joints_now(stat) -> Tuple[Optional[List[float]], Optional[str]]:
@@ -5581,7 +5564,7 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
         raise gw_state._WriteRefused(why_not)
     try:
         file = prog.loaded
-        source, table = await _beside(_start_files, file)
+        source, table = await gw_state._beside(_start_files, file)
         ctx = gw_state._bulk.start_ctx(file) if file else None
         ok, why = gw_state._bulk.run_start_check(file, gw_link._stat_now(), source, table_now=table, open_drift=_ts_open_drift())
         start = _start_snapshot(gw_link._stat_now())
@@ -5973,7 +5956,7 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
             break
         except Exception as e:  # noqa: BLE001 - traced; not verified below
             _trace.emit_exc("start.entry_poll_failed", e, attempt=n + 1)
-    files = await _beside(_start_files, file)
+    files = await gw_state._beside(_start_files, file)
     why_not = _held_back()
     if why_not:
         # nothing is booked yet but the consent, redeemed once (Codex R827 Q1)
@@ -6006,7 +5989,7 @@ async def _start_before_spindle(sctx: Optional[_StartCtx], stopped: Callable[[],
     if sctx is None:
         return
     file = gw_state._status_runtime.program.view.loaded
-    files = await _beside(_start_files, file)
+    files = await gw_state._beside(_start_files, file)
     if stopped():
         raise gw_state._WriteRefused(STOP_CAME_BEHIND)
     text = _start_text_refusal(sctx, files[0])
@@ -6343,7 +6326,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: CmdOp, wait: Optional[float
     # F-FLOOD (v2 §3, Q528-1): an ordinary write only while the message
     # reader is ready — here at the write's entry and again at its start in
     # the write thread (below); a stop passes under the stop contract
-    is_stop = _stop_write.get()
+    is_stop = gw_state._stop_write.get()
     if not is_stop:
         _why = _err_admission(conn)
         if _why:
@@ -6369,7 +6352,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: CmdOp, wait: Optional[float
         if kind == "mdi":
             # which parameters the line may write: the INI's REMAPs and the
             # subroutines it names — files, so beside the lock (3b-3)
-            probe_keys, ts_keys = await _beside(_mdi_writes, str(args[0]) if args else "",
+            probe_keys, ts_keys = await gw_state._beside(_mdi_writes, str(args[0]) if args else "",
                                                 isinstance(probe_effect, _ByText))
             if not isinstance(probe_effect, _ByText):
                 probe_keys = probe_effect
@@ -6859,9 +6842,9 @@ async def _coord_path_now() -> str:
     step (before every name read and every `;py,` attempt, v6 §2.2) — a
     difference latches UNKNOWN until a new instance, across a gateway restart
     too (R513)."""
-    st = await _beside(_coord_instance)
+    st = await gw_state._beside(_coord_instance)
     rec = st["record"] or {}
-    cur = await _beside(_isr.current_sha, rec["ini"]) if rec.get("ini") else None
+    cur = await gw_state._beside(_isr.current_sha, rec["ini"]) if rec.get("ini") else None
     path, latched = _cb.current_path(st["start_path"], rec.get("sha256"), cur, st["latched"])
     if latched and not st["latched"]:
         st["latched"] = True
@@ -6871,7 +6854,7 @@ async def _coord_path_now() -> str:
         _coord_ledger.book(_cb.ALL, "path_unknown")
         if st["instance"]:
             try:
-                await _beside(_isr.save_capability, st["log_dir"], st["instance"], st["cap"], path_latched=True)
+                await gw_state._beside(_isr.save_capability, st["log_dir"], st["instance"], st["cap"], path_latched=True)
             except OSError as e:
                 _trace.emit_exc("coord.capability_save_failed", e)
     return path
@@ -6885,7 +6868,7 @@ async def _coord_set_capability(cap: str) -> None:
     st["cap"] = cap
     if st["instance"]:
         try:
-            await _beside(_isr.save_capability, st["log_dir"], st["instance"], cap, path_latched=st["latched"])
+            await gw_state._beside(_isr.save_capability, st["log_dir"], st["instance"], cap, path_latched=st["latched"])
         except OSError as e:
             _trace.emit_exc("coord.capability_save_failed", e)
 
@@ -6978,7 +6961,7 @@ def _coord_book_begin(conn: gw_link.Link, command: "CmdOp", job: Optional[_cb.Re
             eff = _cb.own_param_write_effect(own.text)    # NONE only on the exact list (F1)
     else:
         # a stop reads no file on its way: unread, the conservative facts
-        cfg = _coord_config_kept(conn) if _stop_write.get() else gw_state._coord_config(conn)
+        cfg = _coord_config_kept(conn) if gw_state._stop_write.get() else gw_state._coord_config(conn)
         if command.name == "mdi" and cfg["remapped"] is None:
             eff = _cb.ALL                      # the REMAPs unread: any code may be one
         else:
@@ -7239,7 +7222,7 @@ def _coord_stat_side(conn: gw_link.Link, cfg: Dict[str, Any], axes: Sequence[int
         return None, "status not read"
     eoff = [0.0] * 9
     if 2 in axes:
-        z, applied = _reader_get("z_eoffset"), _reader_get("eoffset_applied")
+        z, applied = gw_state._reader_get("z_eoffset"), gw_state._reader_get("eoffset_applied")
         if z is None or applied is None or gw_state._reader_is_stale():
             return None, COORD_TXT_EOFFSET
         eoff[2] = float(z) if applied else 0.0
@@ -7834,7 +7817,7 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: gw_link.Lin
     read (R520 MT-I57 Rest A — a file read that returns after a reconnect
     adopts nothing into the table). None, or why not (nothing adopted; the
     caller stamps nothing)."""
-    before = await _beside(_wcs_file_identity)
+    before = await gw_state._beside(_wcs_file_identity)
     try:
         rc, how = await _synch_interp_params()
     except _NotAtRest as refused:
@@ -7860,7 +7843,7 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: gw_link.Lin
         else:
             _trace.emit("wcs.read_back_read_not_adopted", level="warn", what=what, why=why)
     if source is None:
-        after = await _beside(_wcs_file_identity)
+        after = await gw_state._beside(_wcs_file_identity)
         if after is None or (before is not None and after == before):
             _trace.emit("wcs.read_back_file_not_fresh", level="warn", what=what, before=before, after=after)
             return "Work offset written — table not read back"
@@ -8057,7 +8040,7 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None, conn: Opti
             return JOG_STOP_LINK_CHANGED
         over = _jog_over(lk.stat, jf, arg)
         return over
-    stop_tok = _stop_write.set(True)     # a jog stop, whoever asks (disarm, lease, the stop commands)
+    stop_tok = gw_state._stop_write.set(True)     # a jog stop, whoever asks (disarm, lease, the stop commands)
     lease_tok = _write_lease.set(None)   # a stop needs no live lease — also inside a leased start
     # the move-off record waits on this stop's own serial (SL, plan v4 §1.3)
     sl_began, sl_written, sl_raised = _sl_record_stop_hooks(axis, "stop", lk)
@@ -8071,7 +8054,7 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None, conn: Opti
         _trace.emit("jog.stop_not_needed", level="info", axis=axis, jf=jf, arg=arg, why=over)
     finally:
         _write_lease.reset(lease_tok)
-        _stop_write.reset(stop_tok)
+        gw_state._stop_write.reset(stop_tok)
     _jogs.ended(axis)
 
 
@@ -8860,11 +8843,11 @@ async def _start_jogs(cmd: str, armed: bool, entries,
     start half went past the message reader's admission and the soft-limit
     fence with it. The stops inside a start set their own (_send_jog_stop)."""
     lease_tok = _write_lease.set(lease_key)
-    stop_tok = _stop_write.set(False)
+    stop_tok = gw_state._stop_write.set(False)
     try:
         return await _start_jogs_admitted(cmd, armed, entries, lease_key)
     finally:
-        _stop_write.reset(stop_tok)
+        gw_state._stop_write.reset(stop_tok)
         _write_lease.reset(lease_tok)
 
 
@@ -9893,9 +9876,9 @@ async def _tool_table_for_edit(tbl_path: str) -> Tuple[Optional[List[Dict[str, A
     """(tools, owner, None) — the table as a tool edit rewrites it
     (_tool_edit_basis) and what it was read under — or (None, owner, the
     refusal): nothing is written."""
-    owner = await _beside(_tool_owner)
+    owner = await gw_state._beside(_tool_owner)
     try:
-        return await _beside(_tool_edit_basis, tbl_path), owner, None
+        return await gw_state._beside(_tool_edit_basis, tbl_path), owner, None
     except ToolTableUnreadable as e:
         _trace.emit("tools.table_unreadable", level="warn", tbl_path=tbl_path, msg=str(e))
         return None, owner, f"{e} — nothing written"
@@ -11205,9 +11188,9 @@ async def _rfl_program_changed(identity) -> Optional[str]:
     if identity is None:
         return None
     loaded = gw_state._status_runtime.program.view.loaded
-    if not await _beside(_same_file, loaded, identity[0]):
+    if not await gw_state._beside(_same_file, loaded, identity[0]):
         return f"another program is loaded ({os.path.basename(loaded or '') or 'none'})"
-    now = await _beside(program_source, identity[0])
+    now = await gw_state._beside(program_source, identity[0])
     if now != identity[1]:
         return f"the program text {'changed on disk' if now else 'was not read'}"
     return None
@@ -11664,12 +11647,12 @@ async def _rfl_spindle_off(rec: SpindleRecord) -> Dict[str, Any]:
         # it ends no command of any page (no _stop_turn; Codex R758 MT-I228)
         async with gw_link._get_cmd_lock().stop(errand=True):
             with gw_link._pinned_link():
-                tok = _stop_write.set(True)
+                tok = gw_state._stop_write.set(True)
                 try:
                     await _cmd_blocking(gw_link.link(), op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None,
                                         admit=admit)
                 finally:
-                    _stop_write.reset(tok)
+                    gw_state._stop_write.reset(tok)
         why = None
         return {"ok": True}
     except _NOT_WRITTEN as refused:
@@ -11728,7 +11711,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
     place: Optional[Tuple[Dict[str, Any], str]] = None      # the entry and that unit
     try:
         if entry and (entry.get("x") is not None or entry.get("y") is not None):
-            unit = await _beside(gw_facts._declared_linear_unit)
+            unit = await gw_state._beside(gw_facts._declared_linear_unit)
             if unit is None:
                 _rfl_phase("positioning_failed", False, "Machine unit not read — set [TRAJ] LINEAR_UNITS")
                 return
@@ -11962,7 +11945,7 @@ async def _ts_ensure() -> None:
     """At the process's start: every key `assumed` from the file — read
     beside the event loop, booked on it (Codex R835 MT-I335)."""
     if not _ts_basis:
-        values = await _beside(_ts_file_values, TOOLSETTER_BASIS_KEYS)
+        values = await gw_state._beside(_ts_file_values, TOOLSETTER_BASIS_KEYS)
         if not _ts_basis:       # (nobody booked meanwhile)
             _ts_book(values, "assumed")
 
@@ -11989,7 +11972,7 @@ async def _ts_mark_assumed(keys) -> None:
     await _ts_ensure()
     ks = list(TOOLSETTER_BASIS_KEYS) if keys is None else [k for k in keys if k in TOOLSETTER_BASIS_KEYS]
     if ks:
-        _ts_book(await _beside(_ts_file_values, ks), "assumed")
+        _ts_book(await gw_state._beside(_ts_file_values, ks), "assumed")
 
 
 #: the parameters a remapped body is read for: both bookings' keys
@@ -12123,7 +12106,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[gw_lin
                 if lk is None or not gw_link._link_is_current(lk):
                     raise gw_link.NotConnected(gw_link.LINK_CHANGED)
                 with gw_link._pinned_link(), _follow_up("toolsetter_read_back", lk, _CALL_SYNCH):
-                    path = await _beside(_resolve_var_file_path)
+                    path = await gw_state._beside(_resolve_var_file_path)
                     if not path:
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="no parameter file")
                         _ts_readback_ended(attempt, "failed")
@@ -12480,7 +12463,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
                     _probe_book.refused(chunk_v, why_not)
     persisted, file_error = False, None
     if applied:
-        var_file = await _beside(_resolve_var_file_path)
+        var_file = await gw_state._beside(_resolve_var_file_path)
         if not var_file:
             file_error = "no PARAMETER_FILE"
         else:
@@ -12621,7 +12604,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
     routine = None
     if cmd == "probe_run":
         routine = msg["routine"]   # required (validate_payload)
-        if not isinstance(routine, str) or routine not in await _beside(get_probe_macros):
+        if not isinstance(routine, str) or routine not in await gw_state._beside(get_probe_macros):
             return {"ok": False, "error": "Not a probe routine — reload the page"}
         if routine == "probe_cal_reset":
             # it would zero #3032 behind the active record's back
@@ -12663,7 +12646,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
     effect: Union[_ByText, Optional[FrozenSet[int]]] = _BY_TEXT
     if routine is not None or cmd == "surface_scan_run":
         name = routine if routine is not None else "surface_scan"
-        effect, reads_offset = await _beside(_routine_facts, name)
+        effect, reads_offset = await gw_state._beside(_routine_facts, name)
         if purpose == "probe" and reads_offset:
             value, why = _active_offset()
             if why:
@@ -13171,9 +13154,9 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
             if why:
                 _trace.emit("cal.not_settled", level="warn", why=why)
                 return {"ok": False, "error": NOT_SETTLED}
-            path = await _beside(lambda: os.path.join(os.path.dirname(os.path.realpath(ini_path)), COUNTER_FILE))
+            path = await gw_state._beside(lambda: os.path.join(os.path.dirname(os.path.realpath(ini_path)), COUNTER_FILE))
             try:
-                n, created = await _beside(reserve_run, path, os.path.basename(ini_path), _cal_last_reserved)
+                n, created = await gw_state._beside(reserve_run, path, os.path.basename(ini_path), _cal_last_reserved)
             except CounterError as e:
                 _trace.emit("cal.run_not_reserved", level="warn", why=str(e))
                 return {"ok": False, "error": str(e)}
@@ -13252,7 +13235,7 @@ async def _cal_store(record: Dict[str, Any], admit, origin: _CalOrigin) -> Dict[
             _trace.emit_exc("cal.store_failed", e)
             out["error"] = "settings file not written"
     try:
-        await _beside(write)
+        await gw_state._beside(write)
     except asyncio.CancelledError:
         out["cancelled"] = True
     return out
@@ -13544,7 +13527,7 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
                 # a STOP's writes pass the message reader's admission (F-FLOOD
                 # v2 §3: stops stay reachable under the existing stop
                 # contract) — by the COMMAND's class, never by the binding op
-                stop_tok = _stop_write.set(msg.get("cmd") in _WS_STOP_CMDS)
+                stop_tok = gw_state._stop_write.set(msg.get("cmd") in _WS_STOP_CMDS)
                 try:
                     # a refused start ends its jog lease HERE, whatever refused
                     # it — a reply or an exception: the one place every refusal
@@ -13562,7 +13545,7 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
                         if jog_lease is not None and not reply.get("ok"):
                             reply = await _end_refused_start(jog_lease, str(msg["cmd"]), reply)
                 finally:
-                    _stop_write.reset(stop_tok)
+                    gw_state._stop_write.reset(stop_tok)
                     if msg.get("cmd") not in _WS_STOP_CMDS:
                         gw_facts._keep_command_inis(False)      # the next command asks the file anew
                     if msg.get("cmd") == "estop":
@@ -13720,7 +13703,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         if gw_link.safe_get("estop", True):
             return {"ok": False, "error": "Cannot Machine On while in E-stop"}
         # Same edge-detection defense as estop_reset (issue #14).
-        if _reader_get("emc_enable_in") is False:
+        if gw_state._reader_get("emc_enable_in") is False:
             return {"ok": False, "error": "Safety chain is open — cannot turn machine on"}
         await _cmd_blocking(gw_link.link(), op(linuxcnc.command.state, linuxcnc.STATE_ON), wait=None)
         return {"ok": True}
@@ -13876,13 +13859,13 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "Not a macro name"}
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{64}", revision):
             return {"ok": False, "error": "Missing revision — reload the macros"}
-        mstate = await _beside(macro_dir_state)
+        mstate = await gw_state._beside(macro_dir_state)
         if mstate["problems"]:
             return {"ok": False, "error": mstate["problems"][0]}
         # The operator's values against the file's header BEFORE anything is
         # written (package 3a A2, R363): _start_guard may switch to MDI and
         # write #3116. The binding build below stays the one under the lock.
-        pre, frame0 = await _beside(_macro_call_precheck, mstate, name, revision, values)
+        pre, frame0 = await gw_state._beside(_macro_call_precheck, mstate, name, revision, values)
         if pre:
             return {"ok": False, "error": pre}
         # 3b-2 B: the macro's class (`probe`, a `FRAME machine` header adds
@@ -13907,7 +13890,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "A jog is active — release it"}
         async with _file_turn(_get_source_lock()):
             try:
-                got = await _beside(_macro_now, mstate, name)   # the list's admission (Codex R70 VP-I33)
+                got = await gw_state._beside(_macro_now, mstate, name)   # the list's admission (Codex R70 VP-I33)
             except _MacroOutside as e:
                 return {"ok": False, "error": str(e)}
             if got is None:
@@ -14143,7 +14126,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "save_tool":
         require_armed(armed)
         tool_num = finite_int(msg["tool_number"], lo=0)
-        tbl_path = await _beside(get_tool_tbl_path)
+        tbl_path = await gw_state._beside(get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
@@ -14187,7 +14170,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "add_tool":
         require_armed(armed)
         tool_num = finite_int(msg["tool_number"], lo=0)
-        tbl_path = await _beside(get_tool_tbl_path)
+        tbl_path = await gw_state._beside(get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
@@ -14232,7 +14215,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         if current == tool_num:
             return {"ok": False, "error": f"Cannot delete T{tool_num} — currently in spindle"}
 
-        tbl_path = await _beside(get_tool_tbl_path)
+        tbl_path = await gw_state._beside(get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
@@ -14259,7 +14242,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         require_armed(armed)
         old_num = finite_int(msg["old_tool_number"], lo=0)
         new_num = finite_int(msg["tool_number"], lo=0)
-        tbl_path = await _beside(get_tool_tbl_path)
+        tbl_path = await gw_state._beside(get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
@@ -14462,7 +14445,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         prog = gw_state._status_runtime.program.view
         if (not isinstance(confirmed, str) or version is None or not isinstance(source, str)
                 or prog.change_pending
-                or confirmed != prog.loaded and not await _beside(_same_file, confirmed, prog.loaded)
+                or confirmed != prog.loaded and not await gw_state._beside(_same_file, confirmed, prog.loaded)
                 or finite_int(version) != gw_state._bulk.preview_version
                 or source != gw_state._bulk.published_source
                 # the same LOAD the dialog showed (P2b-F1-2): a reload of the
@@ -14474,7 +14457,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
         # XZ-07): the version moves only after a re-parse, so a file
         # rewritten since the publication still carries the old version.
         # The binding is never stamped from the file found at arrival.
-        current = await _beside(program_source, prog.loaded)
+        current = await gw_state._beside(program_source, prog.loaded)
         if current is None:
             return {"ok": False, "error": "Program file unreadable — not started"}
         if current != source:
@@ -14945,7 +14928,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             if not validate_extension(abs_path):
                 return "Invalid file extension"
             return {name: canonical_path(name) for name in (abs_path, now) if name}
-        names = await _beside(look)
+        names = await gw_state._beside(look)
         if isinstance(names, str):
             return {"ok": False, "error": names}
         # Before the record and the open: program_open sends PLAN_CLOSE
@@ -15113,7 +15096,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         return await _g30_command(cmd, msg, armed)
 
     if cmd == "list_probe_macros":
-        return {"ok": True, "macros": await _beside(get_probe_macros)}
+        return {"ok": True, "macros": await gw_state._beside(get_probe_macros)}
 
     if cmd == "set_params":
         # A form's values into the interpreter and the var file, by their
@@ -15444,7 +15427,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # between is the named boundary, caught by the last write's check.
         _known = dict(values)
         if route != "plane" and "Z" in _known:
-            _z_now = _reader_get("z_eoffset")
+            _z_now = gw_state._reader_get("z_eoffset")
             if _z_now is None:
                 return {"ok": False, "error": "Z eoffset not delivered by the HAL reader — touch-off refused"}
             _known["Z"] = _known["Z"] + finite_float(_z_now)
@@ -15556,8 +15539,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             mask = (1 if "X" in values else 0) | (2 if "Y" in values else 0) | (4 if "Z" in values else 0)
             line = (f"o<twp_touchoff> call [{mask}] [{values.get('X', 0.0):.6f}] "
                     f"[{values.get('Y', 0.0):.6f}] [{values.get('Z', 0.0):.6f}]")
-            _datum_before = _status_runtime_mod.assemble_twp_datum(_reader_get)
-            _seq_before = _reader_get("twp_datum_seq")
+            _datum_before = _status_runtime_mod.assemble_twp_datum(gw_state._reader_get)
+            _seq_before = gw_state._reader_get("twp_datum_seq")
             rc = await _cmd_blocking(_cconn, op(linuxcnc.command.mdi, line), wait=30, admit=_cadmit,
                                      began=_wcs_row_began(1))
             if _cmd_rc_failed(rc):
@@ -15569,7 +15552,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # remap published, once it has settled.
             _adopt_m535_datum(*await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                               whole=mask == 7, owner=_cconn, step="touchoff.plane",     # its loss: the answer below
-                              file_at=await _beside(gw_state._status_runtime.var_file_time))
+                              file_at=await gw_state._beside(gw_state._status_runtime.var_file_time))
             if mask != 7:
                 await _wcs_record_after_remap(_cconn)
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
@@ -15581,7 +15564,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             return _wcs_link_lost(_cconn) or {"ok": True, "route": "plane", "index": 6, "coord": _cnote,
                                               **_wcs_record_note([1])}
         if "Z" in values:
-            z_eoff = _reader_get("z_eoffset")
+            z_eoff = gw_state._reader_get("z_eoffset")
             if z_eoff is None:
                 # The comp eoffset must be added back so the WCS does not
                 # absorb it; an undelivered value is unknown, not 0.
@@ -15778,7 +15761,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # the M68 the remap queued — bounded wait on the reader
         # snapshot (<=2 s), never a blind dwell, loud on timeout.
         for _ in range(40):
-            if _reader_get("twp_defined"):
+            if gw_state._reader_get("twp_defined"):
                 break
             await asyncio.sleep(0.05)
         else:
@@ -15801,13 +15784,13 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # the caller (and the operator's next action) sees TOOL kins
         # actually in force, or an honest failure.
         for _ in range(40):
-            _kt = _reader_get("kins_type")
+            _kt = gw_state._reader_get("kins_type")
             if _kt is not None and int(round(finite_float(_kt))) == 2:
                 break
             await asyncio.sleep(0.05)
         else:
             _trace.emit("twp.capture_failed", level="warn", step="orient_settle",
-                        kins_type=_reader_get("kins_type"))
+                        kins_type=gw_state._reader_get("kins_type"))
             return {"ok": False, "error": "Capture: the orient did not enter TOOL "
                     "kinematics — see the error channel"}
         # Final step: touch off THROUGH the plane at the tip (the proven
@@ -15819,8 +15802,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # the ONE datum (G54, table frame) at the tip — the operator's
         # ask verbatim ("touch off the plane at the tool tip"). The
         # remap stamps the provenance itself (kins 0 / A 0).
-        _datum_before = _status_runtime_mod.assemble_twp_datum(_reader_get)
-        _seq_before = _reader_get("twp_datum_seq")
+        _datum_before = _status_runtime_mod.assemble_twp_datum(gw_state._reader_get)
+        _seq_before = gw_state._reader_get("twp_datum_seq")
         rc = await capture_step("o<twp_touchoff> call [7] [0] [0] [0]", 30, began=_wcs_row_began(1))
         if _cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="M535 zero")
@@ -15828,7 +15811,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                     **_wcs_record_note([1])}
         if not _adopt_m535_datum(*await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                                  whole=True, owner=step_link, step="twp.capture",
-                                 file_at=await _beside(gw_state._status_runtime.var_file_time)):
+                                 file_at=await gw_state._beside(gw_state._status_runtime.var_file_time)):
             return {"ok": False, "error": CAPTURE_TXT_LINK_CHANGED}
         _trace.emit("twp.capture", level="info", tip=tip)
         return {"ok": True, **_wcs_record_note([1])}
@@ -15981,14 +15964,14 @@ async def _read_tool_files(tbl_path: str, have_library: object = None) -> Dict[s
     When it is this read's, the rows leave out the form payload
     (tool_table.FORM_PAYLOAD_FIELDS, and nothing else) and `library.state` is
     "same", else "full"; any other value of it is "full"."""
-    owner = await _beside(_tool_owner)
+    owner = await gw_state._beside(_tool_owner)
     table = _tool_table_name(tbl_path, owner.instance)
     scope = owner.scope
     attempt = 0
     try:
         while True:
             attempt += 1
-            data, scan, proof = await _beside(_tool_files_attempt, tbl_path, scope, owner)
+            data, scan, proof = await gw_state._beside(_tool_files_attempt, tbl_path, scope, owner)
             if proof["state"] != "partial" or attempt >= TOOL_READ_ATTEMPTS:
                 break
             await asyncio.sleep(TOOL_READ_RETRY_S)
@@ -15996,7 +15979,7 @@ async def _read_tool_files(tbl_path: str, have_library: object = None) -> Dict[s
         _trace.emit("tools.table_unread", level="warn", tbl_path=tbl_path, exc=type(e).__name__, msg=str(e))
         return {"ok": False, "error": f"Tool table not read — {e.strerror or type(e).__name__}"}
     try:
-        library, lib_rev = await _beside(load_tool_library_with_rev, strict=True, ini_key=owner.ini_key)
+        library, lib_rev = await gw_state._beside(load_tool_library_with_rev, strict=True, ini_key=owner.ini_key)
     except ToolLibraryUnreadable as e:
         _trace.emit("tools.library_unread", level="warn", msg=str(e))
         return {"ok": False, "error": f"Tool library {e} — check tool_library.json"}
@@ -16012,7 +15995,7 @@ async def _read_tool_files(tbl_path: str, have_library: object = None) -> Dict[s
                     differs=[d["T"] for d in proof["differs"]][:20], missing=proof["missing"][:20],
                     extra=proof["extra"][:20], unread=len(unread), ends_newline=proof["ends_newline"])
     current_tool = _spindle_tool(owner.link)
-    load_why = await _beside(_tool_load_words, data, scan, proof, current_tool)
+    load_why = await gw_state._beside(_tool_load_words, data, scan, proof, current_tool)
     reply = {"ok": True, "tools": merged, "current_tool": current_tool,
              "table": table, "proof": {**proof, "attempts": attempt}, "unread": unread,
              "edit_refusal": _tool_basis_refusal(proof, scan, load_why), "load_refusal": load_why,
@@ -16035,7 +16018,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
     # ---- Read-only commands (no LinuxCNC connection or arming needed) ----
     try:
         if cmd == "get_tool_table":
-            tbl_path = await _beside(get_tool_tbl_path)
+            tbl_path = await gw_state._beside(get_tool_tbl_path)
             if not tbl_path:
                 return {"ok": False, "error": "Tool table path not available"}
             return await _read_tool_files(tbl_path, msg.get("have_library"))
@@ -16045,14 +16028,14 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
 
         if cmd == "get_probe_results":
             ini = getattr(gw_link._stat_now(), "ini_filename", None)
-            pts = await _beside(gw_state._bulk.read_probe_results_file, ini) if ini else []
+            pts = await gw_state._beside(gw_state._bulk.read_probe_results_file, ini) if ini else []
             return {"ok": True, "points": pts}
 
         if cmd == "get_comp_grid":
             ini_path = getattr(gw_link._stat_now(), "ini_filename", None)
             config_dir = os.path.dirname(ini_path) if ini_path else ""
             path = os.path.join(config_dir, "probe-results-grid.json")
-            if not await _beside(os.path.isfile, path):
+            if not await gw_state._beside(os.path.isfile, path):
                 # No grid yet (nothing scanned) is a STATE, not a failure:
                 # every ok:false lands in the operator's message center, and
                 # "Reload Data" on a fresh machine raised "No grid file" each
@@ -16066,7 +16049,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
                     except (json.JSONDecodeError, ValueError):
                         return None, "Invalid grid file"
 
-            grid, err = await _beside(_load_grid)
+            grid, err = await gw_state._beside(_load_grid)
             if err:
                 return {"ok": False, "error": err}
             return {"ok": True, "comp_grid": grid}
@@ -16085,7 +16068,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
     # Denials are bounded + traced — never silently dropped
     # (feedback_no_silent_fallbacks).
     if cmd not in _WS_STOP_CMDS and not _facts_in_memory():
-        await _beside(_command_facts)       # before the gate: the machine's declaration is one of them
+        await gw_state._beside(_command_facts)       # before the gate: the machine's declaration is one of them
     if cmd in _STOPS_JUDGED_NOW:
         # Pause and the spindle stop ask a state, and the published one may be
         # of before the start they are to stop, or stand (Codex R817 Q2): the
@@ -16489,7 +16472,7 @@ async def _stamp_wcs_provenance(indices, values_by_index,
                         reason="no joint position")
             return out
         a_val = float(joints[a_joint])
-        kins = _reader_get("kins_type")
+        kins = gw_state._reader_get("kins_type")
         # A machine with no switchable kins is always identity: a known 0,
         # not a guess. A switchable machine whose reader snapshot is missing
         # is genuinely unknown — record NOTHING rather than a plausible 0,
@@ -16653,7 +16636,7 @@ async def _wcs_records_ready(owner: gw_link.Link, rows: Sequence[int],
     they could not be read, and are unknown."""
     if not _records_an_angle():
         return {}
-    path = await _beside(_resolve_var_file_path)
+    path = await gw_state._beside(_resolve_var_file_path)
     if path and path not in gw_facts._session.prov_rows_ensured:
         await _ensure_prov_var_rows(owner, admit)
     if not path or path not in gw_facts._session.prov_rows_ensured:
@@ -16673,7 +16656,7 @@ async def _wcs_record_after_remap(owner: gw_link.Link) -> None:
     unknown is the remap's decision, on the interpreter's numbers of that
     moment — read, never concluded from what was read before it (R768
     MT-I247). Not read: unknown."""
-    path = await _beside(_resolve_var_file_path)
+    path = await gw_state._beside(_resolve_var_file_path)
     try:
         with _follow_up("plane_record_back", owner, _CALL_SYNCH):
             if path:
@@ -16754,7 +16737,7 @@ async def _ensure_prov_var_rows(owner: Optional[gw_link.Link] = None, admit: Opt
             return
         conn = owner if owner is not None else gw_link.link()
         conn.stat.poll()
-        path = await _beside(_resolve_var_file_path)
+        path = await gw_state._beside(_resolve_var_file_path)
         if not _records_an_angle() or not path or path in gw_facts._session.prov_rows_ensured:
             return
         slots = {i: [str(n) for n in wcs_prov_params(i).values()] for i in range(1, 10)}
@@ -16817,8 +16800,8 @@ async def _settle_datum_after_m535(before, *, before_seq=None, timeout_s: float 
     seq_said = False
     for _ in range(max(1, int(timeout_s / period_s))):
         # Same snapshot for both reads (no await between them).
-        now_seq = _reader_get("twp_datum_seq")
-        now = _status_runtime_mod.assemble_twp_datum(_reader_get)
+        now_seq = gw_state._reader_get("twp_datum_seq")
+        now = _status_runtime_mod.assemble_twp_datum(gw_state._reader_get)
         adv = _status_runtime_mod.datum_seq_advanced(before_seq, now_seq)
         if adv is True:
             _trace.emit("twp.datum_settled", ms=round((time.monotonic() - t0) * 1000),
@@ -16943,7 +16926,7 @@ async def _settle_kins_type(expect_raw: int, timeout_s: float = 1.0) -> Optional
 
     The MDI has already completed when this runs; the 30 Hz reader snapshot
     needs a tick or two to carry the new pin value."""
-    if _reader_get("kins_type") is None:
+    if gw_state._reader_get("kins_type") is None:
         # The pin is not sampled on this machine (non-switchable, or no
         # snapshot has ever arrived). Waiting cannot make it appear: whole
         # snapshots arrive at 30 Hz, so a registered pin is there from the
@@ -16952,7 +16935,7 @@ async def _settle_kins_type(expect_raw: int, timeout_s: float = 1.0) -> Optional
     deadline = time.monotonic() + timeout_s
     got = None
     while True:
-        raw = _reader_get("kins_type")
+        raw = gw_state._reader_get("kins_type")
         if raw is not None:
             got = int(round(float(raw)))
             if got == expect_raw:
@@ -17188,7 +17171,7 @@ async def _comp_switch_on(admit: Callable[[], Optional[str]], want: int, the_map
     (`the_map`: may it be that map?). Its delivery and its number, or raises
     _WriteRefused with nothing sent."""
     if _hal_pin_vars() is None:     # not read yet, or the last try failed
-        await _beside(gw_facts._ini_config_of, gw_link.current_link())
+        await gw_state._beside(gw_facts._ini_config_of, gw_link.current_link())
     why = _comp_off_refusal() or the_map()
     if why:
         raise gw_state._WriteRefused(why)
@@ -18261,10 +18244,10 @@ async def upload_gcode(file: UploadFile = File(...), overwrite: int = Query(0),
             detail=f"Invalid file extension. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
         )
 
-    nc_dir = await _beside(get_nc_files_dir)
+    nc_dir = await gw_state._beside(get_nc_files_dir)
     dest_path = os.path.join(nc_dir, safe_name)
 
-    if not await _beside(validate_path_within, dest_path, nc_dir):
+    if not await gw_state._beside(validate_path_within, dest_path, nc_dir):
         raise HTTPException(status_code=400, detail="Invalid filename")
 
     try:
@@ -18291,10 +18274,10 @@ async def save_gcode(request: Request, path: str = Query(...),
     so there's no on-loop encode either. Only the atomic write+fsync is offloaded.
     """
     _require_writer(x_conn_key)   # a protected write (button gates BG-14)
-    nc_dir = await _beside(get_nc_files_dir)
+    nc_dir = await gw_state._beside(get_nc_files_dir)
     abs_path = os.path.abspath(path)
 
-    if not await _beside(validate_path_within, abs_path, nc_dir):
+    if not await gw_state._beside(validate_path_within, abs_path, nc_dir):
         raise HTTPException(status_code=400, detail="Path outside NC files directory")
 
     if not validate_extension(abs_path):
@@ -18303,7 +18286,7 @@ async def save_gcode(request: Request, path: str = Query(...),
             detail=f"Invalid file extension. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
         )
 
-    if not await _beside(os.path.isfile, abs_path):
+    if not await gw_state._beside(os.path.isfile, abs_path):
         raise HTTPException(status_code=404, detail="File not found")
 
     # Stream the raw UTF-8 body through the same bounded atomic chunk-writer as
@@ -18847,7 +18830,7 @@ async def put_macro(request: Request, name: str = Query(...), base: str = Query(
     else:
         _trace.emit("macros.saved", name=name, created=base == "new")
         _macros_changed("saved")
-    return {"ok": True, "macro": await _beside(_macro_entry, state, name, *await _macro_read_or_raise(state, path))}
+    return {"ok": True, "macro": await gw_state._beside(_macro_entry, state, name, *await _macro_read_or_raise(state, path))}
 
 
 @app.post("/macro-upload", dependencies=[Depends(require_token)])
@@ -18873,7 +18856,7 @@ async def upload_macro(file: UploadFile = File(...), replace: Optional[str] = Qu
                                 gate=_macro_write_gate(state, path, replace or "new", x_conn_key))
     _trace.emit("macros.imported", name=fname[:-4], replaced=replace is not None)
     _macros_changed("imported")
-    return {"ok": True, "macro": await _beside(_macro_entry, state, fname[:-4], *await _macro_read_or_raise(state, path))}
+    return {"ok": True, "macro": await gw_state._beside(_macro_entry, state, fname[:-4], *await _macro_read_or_raise(state, path))}
 
 
 @app.delete("/macro", dependencies=[Depends(require_token)])
@@ -18905,7 +18888,7 @@ async def get_tool_table():
     """The tool table FILE as LinuxCNC reads it ([EMCIO] TOOL_TABLE), for
     the Tools tab's Download (operator 2026-10-03): its bytes unchanged, its
     name in X-File-Name."""
-    path = await _beside(get_tool_tbl_path)
+    path = await gw_state._beside(get_tool_tbl_path)
     if not path:
         raise HTTPException(status_code=404, detail="No tool table in the configuration")
     try:
@@ -18934,7 +18917,7 @@ async def _plan_current_metadata_refresh(raw: bytes, parsed: list, skipped: list
                                          machine_unit: str) -> dict:
     # Caller holds _cmd_lock, shared with every WS tool edit. Keep I/O, copying
     # and JSON hashing off the event loop, just like the import decoder.
-    ini_key, tbl_path = await _beside(_metadata_refresh_context, machine_unit)
+    ini_key, tbl_path = await gw_state._beside(_metadata_refresh_context, machine_unit)
 
     def build():
         table = parse_tool_table(tbl_path)
@@ -18945,8 +18928,8 @@ async def _plan_current_metadata_refresh(raw: bytes, parsed: list, skipped: list
         plan["existing_count"] = len(table)
         return plan
 
-    plan = await _beside(build)
-    if await _beside(_metadata_refresh_context, machine_unit) != (ini_key, tbl_path):
+    plan = await gw_state._beside(build)
+    if await gw_state._beside(_metadata_refresh_context, machine_unit) != (ini_key, tbl_path):
         raise ValueError("Machine configuration changed; preview the library again")
     return plan
 
@@ -18976,7 +18959,7 @@ async def import_tool_library(file: UploadFile = File(...)):
         raise HTTPException(status_code=413, detail="Tool library too large (max 16 MB)")
 
     loop = asyncio.get_event_loop()
-    machine_unit = (await _beside(gw_facts.get_ini_config)).get("linear_units", "mm")
+    machine_unit = (await gw_state._beside(gw_facts.get_ini_config)).get("linear_units", "mm")
     try:
         parsed, skipped = await gw_state._bulk.decode_tool_offloaded(raw, machine_unit)
     except ValueError as e:
@@ -18985,7 +18968,7 @@ async def import_tool_library(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="No tools found in library")
 
     # Count existing tools for warning (file read off the loop)
-    tbl_path = await _beside(get_tool_tbl_path)
+    tbl_path = await gw_state._beside(get_tool_tbl_path)
     existing_count = 0
     if tbl_path:
         try:
@@ -18996,7 +18979,7 @@ async def import_tool_library(file: UploadFile = File(...)):
     refresh = None
     refresh_error = None
     try:
-        if (await _beside(gw_facts.get_ini_config)).get("linear_units") != machine_unit:
+        if (await gw_state._beside(gw_facts.get_ini_config)).get("linear_units") != machine_unit:
             raise ValueError("Machine units are unavailable; metadata refresh is disabled")
         async with _errand_turn():
             refresh_plan = await _plan_current_metadata_refresh(raw, parsed, skipped, machine_unit)
@@ -19032,13 +19015,13 @@ async def refresh_tool_library_metadata(file: UploadFile = File(...), revision: 
     raw = await file.read(MAX_TOOL_LIBRARY_SIZE + 1)
     if len(raw) > MAX_TOOL_LIBRARY_SIZE:
         raise HTTPException(status_code=413, detail="Tool library too large (max 16 MB)")
-    machine_unit = (await _beside(gw_facts.get_ini_config)).get("linear_units")
+    machine_unit = (await gw_state._beside(gw_facts.get_ini_config)).get("linear_units")
     try:
-        await _beside(_metadata_refresh_context, machine_unit)
+        await gw_state._beside(_metadata_refresh_context, machine_unit)
         assert machine_unit is not None   # the context admits only "mm" / "in"
         parsed, skipped = await gw_state._bulk.decode_tool_offloaded(raw, machine_unit)
         async with _errand_turn():
-            if (await _beside(gw_facts.get_ini_config)).get("linear_units") != machine_unit:
+            if (await gw_state._beside(gw_facts.get_ini_config)).get("linear_units") != machine_unit:
                 raise ValueError("Machine units changed; preview the library again")
             plan = await _plan_current_metadata_refresh(raw, parsed, skipped, machine_unit)
             if plan["revision"] != revision:
@@ -19064,7 +19047,7 @@ async def apply_tool_library_import(
     if len(raw) > MAX_TOOL_LIBRARY_SIZE:
         raise HTTPException(status_code=413, detail="Tool library too large (max 16 MB)")
 
-    machine_unit = (await _beside(gw_facts.get_ini_config)).get("linear_units", "mm")
+    machine_unit = (await gw_state._beside(gw_facts.get_ini_config)).get("linear_units", "mm")
     try:
         parsed, _skipped = await gw_state._bulk.decode_tool_offloaded(raw, machine_unit)
     except ValueError as e:
@@ -19072,7 +19055,7 @@ async def apply_tool_library_import(
     if not parsed:
         raise HTTPException(status_code=400, detail="No tools found")
 
-    owner = await _beside(_tool_owner)
+    owner = await gw_state._beside(_tool_owner)
     tbl_path = owner.table
     if not tbl_path:
         raise HTTPException(status_code=500, detail="Tool table path not available")
@@ -19600,10 +19583,10 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
     position), set_g30 {values, based_on} (a confirmed write). Every step
     under _cmd_lock (the caller) and _var_file_lock; nothing claims a value
     the fresh file did not show (Codex R21–R24)."""
-    path = await _beside(_resolve_var_file_path)
+    path = await gw_state._beside(_resolve_var_file_path)
     if not path:
         return {"ok": False, "confirmed": False, "error": "No parameter file — G30 not confirmed"}
-    wrapped = await _beside(_g30_wrapped) if cmd == "capture_g30" else set()
+    wrapped = await gw_state._beside(_g30_wrapped) if cmd == "capture_g30" else set()
     gw_link.link().stat.poll()
     letters = _g30_letters()
     keys = {L: str(g30_param(L)) for L in letters}
@@ -19613,7 +19596,7 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
     if cmd == "set_g30":
         values = {str(k).upper(): finite_float(v) for k, v in msg["values"].items()}
         based = {str(k).upper(): finite_float(v) for k, v in (msg.get("based_on") or {}).items()}
-        limits = await _beside(_g30_limits)
+        limits = await gw_state._beside(_g30_limits)
         why = g30_window_refusal(values, letters, limits)
         if why:
             return {"ok": False, "error": why}
@@ -21927,11 +21910,11 @@ if _DIST_PATH is not None and _DIST_PATH.is_dir():
 
     @app.get("/")
     async def spa_index():
-        return await _beside(_serve_index)
+        return await gw_state._beside(_serve_index)
 
     @app.get("/index.html")
     async def spa_index_html():
-        return await _beside(_serve_index)
+        return await gw_state._beside(_serve_index)
 
     # Catch-all for assets — MUST come after the explicit index routes above.
     app.mount("/", StaticFiles(directory=_dist, html=True), name="spa")
